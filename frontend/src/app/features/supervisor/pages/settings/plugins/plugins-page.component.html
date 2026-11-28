@@ -212,7 +212,7 @@
                   type="checkbox"
                   [checked]="installation.enabled"
                   [disabled]="isPending(installation.id)"
-                  (change)="toggleEnabled(installation)"
+                  (change)="toggleEnabled(installation, $event)"
                   [attr.aria-label]="
                     (installation.enabled
                       ? 'supervisor.settings.plugins.disableAria'

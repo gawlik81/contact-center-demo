@@ -98,3 +98,4 @@
 - [FE-136 odtwarzanie kart (2026-10-31)](./project_fe136_recovery.md) – active-contacts, planowanie slotow, overflow notice, callNotRestored dla PHONE IN_PROGRESS, re-login przez reset() w shellu
 - [FE-148 unified async accept (2026-11-04)](./project_fe148_async_accept.md) – AsyncContactAcceptService, jedyny nadawca POST accept dla EMAIL/SOCIAL (live, mount karty, recovery)
 - [FE-163 CR fixes (2026-11-08)](./project_fe163_cr_fixes.md) – recovery merge vs live parks, reconcileContact (409), promotion revalidation, rezerwa PHONE bezwarunkowa (decyzja właściciela)
+- [Checkbox revert on error + SKIP_ERROR_TOAST (2026-11-28)](./feedback_checkbox_revert_on_error.md) – native checkbox revert by hand, one toast per handled error

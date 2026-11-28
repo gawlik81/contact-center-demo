@@ -142,6 +142,12 @@ final class RuntimeTestPluginBuilder {
      * aktywacji.
      */
     static Path buildJarThatThrowsOnActivate(String fullyQualifiedClassName) throws IOException {
+        return buildJarThatThrowsOnActivate(fullyQualifiedClassName, "java/lang/RuntimeException");
+    }
+
+    /** onActivate throws {@code throwableInternalName} (needs a {@code (String)} constructor), e.g. an {@code Error}. */
+    static Path buildJarThatThrowsOnActivate(String fullyQualifiedClassName, String throwableInternalName)
+            throws IOException {
         String internalName = fullyQualifiedClassName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
         cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null,
@@ -151,10 +157,10 @@ final class RuntimeTestPluginBuilder {
         MethodVisitor onActivate = cw.visitMethod(Opcodes.ACC_PUBLIC, "onActivate",
                 "(Lcom/contactcenter/pluginsdk/PluginContext;)V", null, null);
         onActivate.visitCode();
-        onActivate.visitTypeInsn(Opcodes.NEW, "java/lang/RuntimeException");
+        onActivate.visitTypeInsn(Opcodes.NEW, throwableInternalName);
         onActivate.visitInsn(Opcodes.DUP);
         onActivate.visitLdcInsn("plugin testowy, który celowo zawodzi");
-        onActivate.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/RuntimeException", "<init>",
+        onActivate.visitMethodInsn(Opcodes.INVOKESPECIAL, throwableInternalName, "<init>",
                 "(Ljava/lang/String;)V", false);
         onActivate.visitInsn(Opcodes.ATHROW);
         onActivate.visitMaxs(0, 0);
@@ -381,5 +387,62 @@ final class RuntimeTestPluginBuilder {
             Files.write(jarPath, baos.toByteArray());
         }
         return jarPath;
+    }
+
+    /**
+     * Builds an "upload-format" copy of {@code jar}: the same entries plus {@code META-INF/plugin-manifest.json}
+     * whose {@code checksumSha256} is the content digest of the entries (manifest excluded) - exactly what
+     * {@code PluginValidationServiceImpl} accepts and {@code plugin_version.checksum_sha256} stores. Consequently the
+     * SHA-256 of the whole file differs from that checksum (the regression this builder exists for).
+     */
+    static Path withUploadManifest(Path jar) throws IOException {
+        java.util.Map<String, byte[]> entries = readEntries(jar);
+        String digest = PluginTestDigest.of(jar);
+        entries.put(com.contactcenter.domain.plugin.PluginContentDigest.MANIFEST_ENTRY,
+                ("{\"checksumSha256\":\"" + digest + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return writeEntries(entries);
+    }
+
+    /** Copy of {@code jar} with every non-manifest class entry's bytes altered (a tampered object in storage). */
+    static Path tampered(Path jar) throws IOException {
+        java.util.Map<String, byte[]> entries = readEntries(jar);
+        for (var e : entries.entrySet()) {
+            if (e.getKey().endsWith(".class")) {
+                byte[] copy = java.util.Arrays.copyOf(e.getValue(), e.getValue().length + 1);
+                e.setValue(copy);
+            }
+        }
+        return writeEntries(entries);
+    }
+
+    private static java.util.Map<String, byte[]> readEntries(Path jar) throws IOException {
+        java.util.Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            var en = zip.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                if (!e.isDirectory()) {
+                    try (var in = zip.getInputStream(e)) {
+                        entries.put(e.getName(), in.readAllBytes());
+                    }
+                }
+            }
+        }
+        return entries;
+    }
+
+    private static Path writeEntries(java.util.Map<String, byte[]> entries) throws IOException {
+        Path out = Files.createTempFile("runtime-test-plugin-upload-", ".jar");
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
+             ZipOutputStream zos = new ZipOutputStream(baos)) {
+            for (var e : entries.entrySet()) {
+                zos.putNextEntry(new ZipEntry(e.getKey()));
+                zos.write(e.getValue());
+                zos.closeEntry();
+            }
+            zos.finish();
+            Files.write(out, baos.toByteArray());
+        }
+        return out;
     }
 }

@@ -237,7 +237,7 @@ public class PluginAdminController {
                             + "(ponów po wygaśnięciu kwarantanny, zakonczeniu watkow albo po zmianie wersji/konfiguracji)",
                             content = @Content(mediaType = "application/problem+json",
                                     schema = @Schema(implementation = ProblemDetail.class))),
-                    @ApiResponse(responseCode = "500", description = "Aktywacja runtime nie powiodła się (onActivate/timeout/REVOKED)")
+                    @ApiResponse(responseCode = "422", description = "Aktywacja runtime nie powiodła się (JAR niedostępny/uszkodzony, onActivate); 409 kwarantanna/timeout; 503 przeciążenie puli")
             }
     )
     public ResponseEntity<Void> enable(

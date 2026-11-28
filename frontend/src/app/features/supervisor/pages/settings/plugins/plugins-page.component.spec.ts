@@ -1,11 +1,16 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { errorHandlerInterceptor } from '../../../../../core/interceptors/error-handler.interceptor';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { of, throwError } from 'rxjs';
 import { PluginsPageComponent } from './plugins-page.component';
 import { PluginAdminService } from '../../../../plugins/services/plugin-admin.service';
 import { NotificationService } from '../../../../../core/services/notification.service';
-import { PluginVersionDto } from '../../../../plugins/models/plugin.model';
+import {
+  PluginVersionDto,
+  TenantPluginInstallationDto,
+} from '../../../../plugins/models/plugin.model';
 
 const mockVersion: PluginVersionDto = {
   id: 'v1',
@@ -190,5 +195,189 @@ describe('PluginsPageComponent – overwrite upload', () => {
 
     expect(conflictAlert()).toBeNull();
     expect(errorSpy).toHaveBeenCalledWith(UPLOAD_ERROR_PL);
+  });
+});
+
+describe('PluginsPageComponent – toggle enable/disable, rollback, permissions', () => {
+  const SERVER_ERROR = 'Błąd serwera, spróbuj ponownie.';
+
+  function installation(
+    id: string,
+    enabled: boolean,
+    installedAt = '2026-01-01T10:00:00Z',
+  ): TenantPluginInstallationDto {
+    return {
+      id,
+      tenantId: 't1',
+      pluginVersionId: `pv-${id}`,
+      pluginKey: 'crm-sync',
+      displayName: 'CRM Sync',
+      version: '1.0.0',
+      enabled,
+      grantedPermissions: [],
+      healthStatus: 'HEALTHY',
+      consecutiveFailureCount: 0,
+      manualActions: [],
+      uiPanels: [],
+      installedByUserId: 'u1',
+      installedAt,
+      updatedAt: installedAt,
+      configuredKeys: [],
+    };
+  }
+
+  let fixture: ComponentFixture<PluginsPageComponent>;
+  let component: PluginsPageComponent;
+  let httpMock: HttpTestingController;
+  let errorSpy: ReturnType<typeof vi.fn>;
+  let warningSpy: ReturnType<typeof vi.fn>;
+  let successSpy: ReturnType<typeof vi.fn>;
+
+  /** Real PluginAdminService + real global error interceptor, only HTTP is mocked. */
+  async function setup(items: TenantPluginInstallationDto[]): Promise<void> {
+    errorSpy = vi.fn();
+    warningSpy = vi.fn();
+    successSpy = vi.fn();
+
+    await TestBed.configureTestingModule({
+      imports: [
+        PluginsPageComponent,
+        TranslocoTestingModule.forRoot({
+          langs: { pl: { common: { errorServer: SERVER_ERROR } } },
+          translocoConfig: { availableLangs: ['pl'], defaultLang: 'pl' },
+        }),
+      ],
+      providers: [
+        provideHttpClient(withInterceptors([errorHandlerInterceptor])),
+        provideHttpClientTesting(),
+        {
+          provide: NotificationService,
+          useValue: { success: successSpy, error: errorSpy, warning: warningSpy, info: vi.fn() },
+        },
+      ],
+    }).compileComponents();
+
+    httpMock = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(PluginsPageComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    httpMock.expectOne('/api/supervisor/plugins').flush(items);
+    httpMock.expectOne('/api/supervisor/plugins/catalog').flush([]);
+    fixture.detectChanges();
+  }
+
+  afterEach(() => httpMock.verify());
+
+  function toasts(): number {
+    return errorSpy.mock.calls.length + warningSpy.mock.calls.length;
+  }
+
+  function toggleInput(): HTMLInputElement {
+    return fixture.nativeElement.querySelector('.pp-toggle input') as HTMLInputElement;
+  }
+
+  function clickToggle(): void {
+    toggleInput().click(); // native click flips DOM state and fires "change"
+    fixture.detectChanges();
+  }
+
+  function flushToggle(
+    action: 'enable' | 'disable',
+    status: number,
+    body: object | null = null,
+  ): void {
+    httpMock
+      .expectOne(`/api/supervisor/plugins/installations/i1/${action}`)
+      .flush(body, { status, statusText: 'x' });
+    fixture.detectChanges();
+  }
+
+  it('enable: po błędzie 500 przełącznik wraca do OFF, dokładnie jeden toast (interceptor)', async () => {
+    await setup([installation('i1', false)]);
+
+    clickToggle();
+    flushToggle('enable', 500);
+
+    expect(toggleInput().checked).toBe(false);
+    expect(component.installations()[0].enabled).toBe(false);
+    expect(toasts()).toBe(1);
+    expect(errorSpy).toHaveBeenCalledWith(SERVER_ERROR);
+  });
+
+  it('disable: po błędzie przełącznik wraca do ON, dokładnie jeden toast', async () => {
+    await setup([installation('i1', true)]);
+
+    clickToggle();
+    flushToggle('disable', 500);
+
+    expect(toggleInput().checked).toBe(true);
+    expect(component.installations()[0].enabled).toBe(true);
+    expect(toasts()).toBe(1);
+  });
+
+  it('enable: 422 z ProblemDetail - jeden toast z detail (z interceptora), przełącznik wraca', async () => {
+    await setup([installation('i1', false)]);
+
+    clickToggle();
+    flushToggle('enable', 422, { detail: 'Plugin nie mógł zostać aktywowany.' });
+
+    expect(toasts()).toBe(1);
+    expect(warningSpy).toHaveBeenCalledWith('Plugin nie mógł zostać aktywowany.');
+    expect(toggleInput().checked).toBe(false);
+  });
+
+  it('enable: 401 nie pokazuje żadnego toastu komponentu (obsługuje auth), przełącznik wraca', async () => {
+    await setup([installation('i1', false)]);
+
+    clickToggle();
+    flushToggle('enable', 401);
+
+    expect(toasts()).toBe(0);
+    expect(toggleInput().checked).toBe(false);
+  });
+
+  it('enable: sukces przełącza stan na ON bez toastu błędu', async () => {
+    await setup([installation('i1', false)]);
+
+    clickToggle();
+    flushToggle('enable', 200);
+
+    expect(toggleInput().checked).toBe(true);
+    expect(component.installations()[0].enabled).toBe(true);
+    expect(toasts()).toBe(0);
+    expect(successSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rollback: błąd 429 pokazuje jeden toast z detail (z interceptora)', async () => {
+    await setup([installation('i1', true, '2026-02-01T10:00:00Z'), installation('i0', false)]);
+
+    component.rollback(component.installations()[0]);
+    httpMock
+      .expectOne('/api/supervisor/plugins/installations/i1/rollback/i0')
+      .flush({ detail: 'Zbyt wiele operacji.' }, { status: 429, statusText: 'x' });
+
+    expect(toasts()).toBe(1);
+    expect(warningSpy).toHaveBeenCalledWith('Zbyt wiele operacji.');
+  });
+
+  it('permission toggle: stan DOM zawsze zgodny z sygnałem', async () => {
+    await setup([]);
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    HTMLDialogElement.prototype.close = vi.fn();
+    component.openInstallDialog({ ...mockVersion, permissions: ['crm.read'] });
+    fixture.detectChanges();
+    const box = fixture.nativeElement.querySelector(
+      '.pp-permissions-list input',
+    ) as HTMLInputElement;
+
+    box.click();
+    fixture.detectChanges();
+    expect(component.isPermissionGranted('crm.read')).toBe(true);
+    expect(box.checked).toBe(true);
+
+    box.click();
+    fixture.detectChanges();
+    expect(component.isPermissionGranted('crm.read')).toBe(false);
+    expect(box.checked).toBe(false);
   });
 });

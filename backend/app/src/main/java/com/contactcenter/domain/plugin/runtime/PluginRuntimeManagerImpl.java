@@ -5,6 +5,7 @@ import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.plugin.ExtensionPoint;
 import com.contactcenter.domain.plugin.PluginCatalogQueryService;
+import com.contactcenter.domain.plugin.PluginContentDigest;
 import com.contactcenter.domain.plugin.PluginStorageService;
 import com.contactcenter.domain.plugin.PluginVersion;
 import com.contactcenter.domain.plugin.TenantPluginInstallation;
@@ -326,7 +327,7 @@ class PluginRuntimeManagerImpl implements PluginRuntimeManager {
 
         // BE-246: bajty zweryfikowane wzgledem checksumu z katalogu PRZED zapisem na dysk i zaladowaniem
         Path localJarPath = obtainVerifiedJar(installationId, pluginVersion);
-        String jarChecksum = pluginVersion.getChecksumSha256().toLowerCase(java.util.Locale.ROOT);
+        String jarChecksum = PluginJarIntegrity.normalizeDigest(pluginVersion.getChecksumSha256());
         long jarSize = -1L;
         long jarModified = -1L;
         try {
@@ -385,9 +386,14 @@ class PluginRuntimeManagerImpl implements PluginRuntimeManager {
                 }
                 throw e; // typed: the caller (and the metrics) tell a hanging plugin from a saturated pool
             }
-            throw new PluginActivationException(
-                    "onActivate() nie powiodło się dla installationId=" + installationId
-                            + ", pluginKey=" + pluginKey + ": " + e.getMessage(), e);
+            String failure = "onActivate() nie powiodło się dla installationId=" + installationId
+                    + ", pluginKey=" + pluginKey + ": " + e.getMessage();
+            // the plugin's own code threw (e.g. missing configuration) -> typed, so the API can say "check the config"
+            // Refused ONLY here (onActivate of this load), only when the plugin threw an Exception: an Error
+            // (NoClassDefFoundError, LinkageError...) means a broken package, not a configuration problem
+            throw e instanceof CallbackFailedException cf && cf.getCause() instanceof Exception
+                    ? new PluginActivationRefusedException(failure, e)
+                    : new PluginActivationException(failure, e);
         }
 
         // Ekstrakcja zasobów UI (BE-107, ARCHITECTURE.md §11.10) — best-effort w sensie "nie
@@ -643,7 +649,14 @@ class PluginRuntimeManagerImpl implements PluginRuntimeManager {
     // =========================================================================
 
     /** JAR pobrany i zweryfikowany przez {@link #verifyJarBeforeReload}, czekający na {@code load()} tej instalacji. */
-    private record PreparedJar(String objectKey, String checksumSha256, Path path) {
+    private record PreparedJar(String objectKey, String contentDigest, Path path, String stat) {
+    }
+
+    /** Test seam: directory for the downloaded JAR copies ({@code null} = system temp dir). */
+    private volatile Path localCacheDir;
+
+    void setLocalCacheDirForTests(Path dir) {
+        this.localCacheDir = dir;
     }
 
     private final Map<UUID, PreparedJar> preparedJars = new ConcurrentHashMap<>();
@@ -659,10 +672,10 @@ class PluginRuntimeManagerImpl implements PluginRuntimeManager {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Wersja pluginu nie istnieje: " + installation.getPluginVersionId()));
         // rzuca PluginActivationException przy niezgodnym checksumie - nic nie trafia na dysk
-        Path path = downloadJarToLocalCache(pluginVersion.getJarObjectKey(), pluginVersion.getChecksumSha256());
+        String expected = PluginJarIntegrity.normalizeDigest(pluginVersion.getChecksumSha256());
+        Path path = downloadJarToLocalCache(pluginVersion.getJarObjectKey(), expected);
         PreparedJar previous = preparedJars.put(installationId, new PreparedJar(
-                pluginVersion.getJarObjectKey(), pluginVersion.getChecksumSha256().trim().toLowerCase(java.util.Locale.ROOT),
-                path));
+                pluginVersion.getJarObjectKey(), expected, path, PluginJarIntegrity.statOf(path)));
         if (previous != null) {
             deleteQuietly(previous.path());
         }
@@ -704,45 +717,86 @@ class PluginRuntimeManagerImpl implements PluginRuntimeManager {
         }
     }
 
-    /** Zużywa JAR przygotowany przez {@link #verifyJarBeforeReload} (jeśli pasuje do katalogu) albo pobiera go na nowo. */
+    /**
+     * Zużywa JAR przygotowany przez {@link #verifyJarBeforeReload} (jeśli pasuje do katalogu) albo pobiera go na nowo.
+     * Między przygotowaniem a load() leży cały unload + onDeactivate starej wersji, więc plik mógł zostać zmieniony na
+     * dysku: stat (rozmiar + mtime) jest sprawdzany ponownie, a przy różnicy digest liczony od nowa - niezweryfikowany
+     * plik nigdy nie trafia do classloadera.
+     */
     private Path obtainVerifiedJar(UUID installationId, PluginVersion pluginVersion) {
+        String expected = PluginJarIntegrity.normalizeDigest(pluginVersion.getChecksumSha256());
         PreparedJar prepared = preparedJars.remove(installationId);
         if (prepared != null) {
-            String expected = pluginVersion.getChecksumSha256() == null ? ""
-                    : pluginVersion.getChecksumSha256().trim().toLowerCase(java.util.Locale.ROOT);
             if (prepared.objectKey().equals(pluginVersion.getJarObjectKey())
-                    && prepared.checksumSha256().equals(expected) && Files.isRegularFile(prepared.path())) {
+                    && prepared.contentDigest().equals(expected) && Files.isRegularFile(prepared.path())
+                    && preparedFileStillVerified(prepared, expected)) {
                 return prepared.path();
             }
             deleteQuietly(prepared.path());
         }
-        return downloadJarToLocalCache(pluginVersion.getJarObjectKey(), pluginVersion.getChecksumSha256());
+        return downloadJarToLocalCache(pluginVersion.getJarObjectKey(), expected);
+    }
+
+    private static boolean preparedFileStillVerified(PreparedJar prepared, String expected) {
+        String stat = PluginJarIntegrity.statOf(prepared.path());
+        if (stat != null && stat.equals(prepared.stat())) {
+            return true;
+        }
+        log.warn("[PluginRuntime] Przygotowany JAR '{}' zmienił się na dysku po weryfikacji - ponowna weryfikacja digestu",
+                prepared.path());
+        try {
+            return expected.equalsIgnoreCase(PluginJarIntegrity.contentDigest(prepared.path()));
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**
-     * Pobiera JAR i odmawia ładowania, gdy jego SHA-256 różni się od {@code expectedChecksumSha256} z katalogu
+     * Pobiera JAR i odmawia ładowania, gdy jego <em>content digest</em> ({@link PluginContentDigest}: wpisy ZIP bez
+     * manifestu, NIE hash całego pliku) różni się od {@code expectedContentDigest} z katalogu
      * ({@code plugin_version.checksum_sha256}) - magazyn obiektów nie rewaliduje treści przy odczycie, a nadpisanie
-     * wersji w miejscu zmienia wiersz i klucz obiektu w osobnych krokach. Bajty niezgodne z katalogiem nigdy nie
-     * trafiają na dysk ani do classloadera.
+     * wersji w miejscu zmienia wiersz i klucz obiektu w osobnych krokach. Plik tymczasowy jest usuwany przy KAŻDEJ
+     * porażce (zapis, odczyt ZIP, niezgodność); bajty niezgodne z katalogiem nigdy nie trafiają do classloadera.
+     * Komunikat wyjątku zawiera szczegóły (tylko do logów); {@code GlobalExceptionHandler} zwraca klientowi
+     * komunikat ogólny.
      */
-    private Path downloadJarToLocalCache(String jarObjectKey, String expectedChecksumSha256) {
+    private Path downloadJarToLocalCache(String jarObjectKey, String expectedContentDigest) {
+        String expected = PluginJarIntegrity.normalizeDigest(expectedContentDigest);
         byte[] jarBytes = pluginStorageService.downloadJar(jarObjectKey);
-        String actual = PluginJarIntegrity.sha256Hex(jarBytes);
-        if (expectedChecksumSha256 == null || !actual.equalsIgnoreCase(expectedChecksumSha256.trim())) {
-            throw new PluginActivationException(
-                    "JAR pluginu niezgodny z checksumem z katalogu (odmowa ładowania): objectKey=" + jarObjectKey
-                            + ", oczekiwany=" + expectedChecksumSha256 + ", rzeczywisty=" + actual);
-        }
+        Path tempFile = null;
+        boolean accepted = false;
         try {
-            Path tempFile = Files.createTempFile("plugin-runtime-", ".jar");
-            Files.write(tempFile, jarBytes, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
-            // Lokalny cache na dysku węzła — wzorzec analogiczny do stub MP3 w RecordingServiceImpl
-            // i tempFile w PluginValidationServiceImpl (Files.createTempFile, brak dedykowanego
-            // katalogu scratch w projekcie poza systemowym java.io.tmpdir).
+            try {
+                tempFile = localCacheDir == null
+                        ? Files.createTempFile("plugin-runtime-", ".jar")
+                        : Files.createTempFile(localCacheDir, "plugin-runtime-", ".jar");
+                Files.write(tempFile, jarBytes, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+                // Lokalny cache na dysku węzła — wzorzec analogiczny do stub MP3 w RecordingServiceImpl
+                // i tempFile w PluginValidationServiceImpl (Files.createTempFile, brak dedykowanego
+                // katalogu scratch w projekcie poza systemowym java.io.tmpdir).
+            } catch (IOException e) {
+                throw new PluginActivationException(
+                        "Nie można zapisać JAR-a pluginu do lokalnego cache: " + jarObjectKey, e);
+            }
+            String actual;
+            try {
+                actual = PluginContentDigest.ofJar(tempFile);
+            } catch (IOException e) {
+                throw new PluginActivationException(
+                        "JAR pluginu nie jest czytelnym archiwum ZIP lub przekracza limit rozmiaru (odmowa ładowania):"
+                                + " objectKey=" + jarObjectKey, e);
+            }
+            if (!actual.equalsIgnoreCase(expected)) {
+                throw new PluginActivationException(
+                        "JAR pluginu niezgodny z checksumem (content digest) z katalogu (odmowa ładowania): objectKey="
+                                + jarObjectKey + ", oczekiwany=" + expected + ", rzeczywisty=" + actual);
+            }
+            accepted = true;
             return tempFile;
-        } catch (IOException e) {
-            throw new PluginActivationException(
-                    "Nie można zapisać JAR-a pluginu do lokalnego cache: " + jarObjectKey, e);
+        } finally {
+            if (!accepted) {
+                deleteQuietly(tempFile);
+            }
         }
     }
 
@@ -785,6 +839,13 @@ class PluginRuntimeManagerImpl implements PluginRuntimeManager {
     private static final int CB_RUNNING = 1;
     private static final int CB_DONE = 2;
     private static final int CB_ORPHANED = 3;
+
+    /** The callback itself threw (plugin code) - neutral: callers decide how to classify it. Internal only. */
+    private static final class CallbackFailedException extends PluginActivationException {
+        CallbackFailedException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
 
     /**
      * Runs a lifecycle callback with a timeout. Three different failures, three different exceptions (BE-244 N2):
@@ -848,7 +909,7 @@ class PluginRuntimeManagerImpl implements PluginRuntimeManager {
                     callbackName + "() przekroczyło timeout " + callbackTimeoutMs + " ms dla tenant=" + tenantId
                             + ", pluginKey=" + pluginKey, callbackName, e);
         } catch (ExecutionException e) {
-            throw new PluginActivationException(
+            throw new CallbackFailedException(
                     callbackName + "() rzuciło wyjątek dla tenant=" + tenantId + ", pluginKey=" + pluginKey
                             + ": " + e.getCause().getMessage(), e.getCause());
         } catch (InterruptedException e) {

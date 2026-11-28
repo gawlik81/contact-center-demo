@@ -312,7 +312,7 @@ class PluginRuntimeSyncCrossInstanceIntegrationTest {
         Path jar = RuntimeTestPluginBuilder.buildMinimalJar(PLUGIN_CLASS);
         TEMP_JARS.add(jar);
         byte[] jarBytes = Files.readAllBytes(jar);
-        jarSha256 = PluginJarIntegrity.sha256Hex(jarBytes);
+        jarSha256 = PluginTestDigest.of(jarBytes);
         STORAGE.put("plugins/" + PLUGIN_KEY + "/plugin.jar", jarBytes);
         // the SAME configured id on both replicas: the random suffix must keep them apart
         a = start("shared-id");
@@ -514,7 +514,7 @@ class PluginRuntimeSyncCrossInstanceIntegrationTest {
         manifest.put("entryPointClass", "com.acme.DoesNotExist");
         manifest.put("extensionPoints", List.of("POST_CONTACT_END"));
         STORAGE.put("plugins/broken/plugin.jar", new byte[]{1, 2, 3});
-        String brokenSha = PluginJarIntegrity.sha256Hex(new byte[]{1, 2, 3});
+        String brokenSha = "a".repeat(64);
         DB.versions.put(versionId, PluginVersion.builder().id(versionId).plugin(plugin).version("1.0.0")
                 .jarObjectKey("plugins/broken/plugin.jar").checksumSha256(brokenSha).manifestJson(manifest)
                 .sdkVersion("1.x").status(PluginVersion.PluginVersionStatus.VALIDATED).uploadedAt(Instant.now())
@@ -681,7 +681,7 @@ class PluginRuntimeSyncCrossInstanceIntegrationTest {
         Fixture f = installInDatabase(true);
         b.manager().load(f.tenantId(), f.installationId());
         PluginInstanceHandle before = b.manager().findActiveHandle(f.installationId()).orElseThrow();
-        assertThat(before.jarChecksumSha256()).isEqualTo(jarSha256);
+        assertThat(before.jarContentDigest()).isEqualTo(jarSha256);
 
         // in-place overwrite (what PluginStorageServiceImpl does): same version row, NEW object key and checksum
         byte[] replaced = withExtraEntry(STORAGE.get("plugins/" + PLUGIN_KEY + "/plugin.jar"));
@@ -689,10 +689,10 @@ class PluginRuntimeSyncCrossInstanceIntegrationTest {
         STORAGE.put(newKey, replaced);
         PluginVersion version = DB.versions.get(f.versionId());
         version.setJarObjectKey(newKey);
-        version.setChecksumSha256(PluginJarIntegrity.sha256Hex(replaced)); // no event at all
+        version.setChecksumSha256(PluginTestDigest.of(replaced)); // no event at all
 
         await().atMost(Duration.ofSeconds(10)).until(() -> b.manager().findActiveHandle(f.installationId())
-                .map(h -> !h.equals(before) && PluginJarIntegrity.sha256Hex(replaced).equals(h.jarChecksumSha256()))
+                .map(h -> !h.equals(before) && PluginTestDigest.of(replaced).equals(h.jarContentDigest()))
                 .orElse(false));
     }
 

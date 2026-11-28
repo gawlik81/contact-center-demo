@@ -174,6 +174,31 @@ class GlobalExceptionHandlerMvcTest {
             throw new com.contactcenter.domain.plugin.runtime.PluginActivationException("secret JAR path /x/y");
         }
 
+        @GetMapping("/plugin-checksum-mismatch")
+        String pluginChecksumMismatch() {
+            throw new com.contactcenter.domain.plugin.runtime.PluginActivationException(
+                    "JAR pluginu niezgodny z checksumem (content digest) z katalogu (odmowa ładowania): "
+                            + "objectKey=plugins/crm/1.0.0/plugin.jar, oczekiwany=f5cbf1cc, rzeczywisty=b8691726");
+        }
+
+        @GetMapping("/plugin-refused")
+        String pluginRefused() {
+            throw new com.contactcenter.domain.plugin.runtime.PluginActivationRefusedException(
+                    "onActivate() rzuciło wyjątek: Plugin wymaga konfiguracji 'crmUrlTemplate' (apiKey=SECRET123)",
+                    new IllegalStateException("x"));
+        }
+
+        @GetMapping("/plugin-timeout")
+        String pluginTimeout() {
+            throw new com.contactcenter.domain.plugin.runtime.PluginActivationTimeoutException(
+                    "onActivate timeout", "onActivate", null);
+        }
+
+        @GetMapping("/plugin-capacity")
+        String pluginCapacity() {
+            throw new com.contactcenter.domain.plugin.runtime.PluginLifecycleCapacityException("pool full", null);
+        }
+
         @GetMapping("/boom")
         String boom() {
             throw new IllegalStateException("SQL error: table secret_table");
@@ -327,12 +352,55 @@ class GlobalExceptionHandlerMvcTest {
     }
 
     @Test
-    @DisplayName("BE-244: zwykły PluginActivationException nadal 500 bez wycieku szczegółów (tylko kwarantanna to 409)")
-    void plainPluginActivationStays500() throws Exception {
+    @DisplayName("422 - PluginActivationException: komunikat ogólny, bez objectKey/hashy/ścieżek (szczegóły tylko w logu)")
+    void pluginActivationIs422WithoutLeakingDetails() throws Exception {
         ResultActions r = mockMvc.perform(get("/probe/plugin-activation"));
-        r.andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.title").value("Wewnętrzny błąd serwera"))
-                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("/x/y"))));
+        assertProblem(r, 422);
+        r.andExpect(jsonPath("$.title").value("Aktywacja wtyczki nie powiodła się"))
+                .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("plugin-activation-failed")))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.notNullValue()))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("/x/y"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("oczekiwany"))));
+    }
+
+    @Test
+    @DisplayName("422 - JAR niezgodny z checksumem: ani objectKey, ani hashe nie trafiają do odpowiedzi")
+    void tamperedJarIs422WithoutHashes() throws Exception {
+        ResultActions r = mockMvc.perform(get("/probe/plugin-checksum-mismatch"));
+        assertProblem(r, 422);
+        r.andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("f5cbf1cc"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("b8691726"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("plugins/crm/1.0.0/plugin.jar"))));
+    }
+
+    @Test
+    @DisplayName("422 - PluginActivationRefusedException: osobny type/title, wskazówka o konfiguracji, bez treści wyjątku wtyczki")
+    void pluginActivationRefusedIs422WithoutPluginMessage() throws Exception {
+        ResultActions r = mockMvc.perform(get("/probe/plugin-refused"));
+        assertProblem(r, 422);
+        r.andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("plugin-activation-refused")))
+                .andExpect(jsonPath("$.title").value("Wtyczka odrzuciła aktywację"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("skontaktuj się z administratorem platformy")))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("logach"))))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("konfigurację")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("crmUrlTemplate"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("SECRET123"))));
+    }
+
+    @Test
+    @DisplayName("409 - PluginActivationTimeoutException (najbardziej szczegółowy handler wygrywa z bazowym 422)")
+    void pluginActivationTimeoutIs409() throws Exception {
+        assertProblem(mockMvc.perform(get("/probe/plugin-timeout")), 409);
+    }
+
+    @Test
+    @DisplayName("503 + Retry-After - PluginLifecycleCapacityException")
+    void pluginCapacityIs503() throws Exception {
+        ResultActions r = mockMvc.perform(get("/probe/plugin-capacity"));
+        assertProblem(r, 503);
+        r.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                .string("Retry-After", "30"));
     }
 
     @Test

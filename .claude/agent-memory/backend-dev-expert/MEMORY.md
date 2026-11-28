@@ -164,3 +164,4 @@
 - [BE-244 wykonawcy sync + kwarantanna onActivate (EPIC-33)](project_be244_executors_quarantine.md) — 5 pul, rate limit assetów, unload pod lockiem, pułapki testów (ghost w kolejce, spin bytecode)
 - [BE-245 degraded_reason V153 (tura 83)](project_be245_degraded_reason_v153.md) — enum DegradedReason, CAS po reason, effectiveDegradedReason (legacy), obwod nadpisuje config, 409 kwarantanna
 - [BE-244 poprawki po review (tura 83)](project_be244_review_fixes_tura83.md) — PluginRevocation w handle/kontekscie, limity osieroconych per (tenant, wtyczka), klucz koalescencji do konca zadania, markDegradedByCircuit CAS
+- [Plugin checksum = content digest](feedback_plugin_checksum_is_content_digest.md) — PluginContentDigest, nie hash pliku; BE-246 bug 500 na enable, 422 handler

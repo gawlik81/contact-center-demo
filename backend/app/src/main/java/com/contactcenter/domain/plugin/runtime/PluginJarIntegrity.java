@@ -1,20 +1,18 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import com.contactcenter.domain.plugin.PluginContentDigest;
+
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 
 /**
- * SHA-256 of plugin JARs and the cheap "did the local copy change" pre-check (BE-246).
+ * Content digest of plugin JARs and the cheap "did the local copy change" pre-check (BE-246).
  *
  * <p>Two different questions, two different costs:
  * <ul>
- *   <li><em>Does the JAR we are about to load match the catalog?</em> - hashed ONCE, from the bytes just downloaded
- *       ({@link #sha256Hex(byte[])}), compared with {@code plugin_version.checksum_sha256}. A mismatch refuses the
+ *   <li><em>Does the JAR we are about to load match the catalog?</em> - digested ONCE, from the bytes just downloaded
+ *       ({@link PluginContentDigest}: entries minus the manifest, NOT a whole-file hash), compared with {@code plugin_version.checksum_sha256}. A mismatch refuses the
  *       load (the object storage does not revalidate on read, and an in-place overwrite changes the row and the object
  *       key in separate steps).</li>
  *   <li><em>Was the JAR replaced afterwards?</em> - reconciliation compares the checksum remembered in the handle with
@@ -27,20 +25,21 @@ final class PluginJarIntegrity {
     private PluginJarIntegrity() {
     }
 
-    static String sha256Hex(byte[] bytes) {
-        return HexFormat.of().formatHex(digest().digest(bytes));
+    /**
+     * The ONE place where a catalog checksum ({@code plugin_version.checksum_sha256}) is normalized for comparison
+     * (trim + lowercase). A missing/blank value is a broken catalog row: refuse the load with a controlled
+     * {@link PluginActivationException} instead of an NPE.
+     */
+    static String normalizeDigest(String catalogChecksum) {
+        if (catalogChecksum == null || catalogChecksum.isBlank()) {
+            throw new PluginActivationException("Wersja pluginu nie ma checksumu w katalogu (odmowa ładowania)");
+        }
+        return catalogChecksum.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
-    static String sha256Hex(Path file) throws IOException {
-        MessageDigest digest = digest();
-        try (InputStream in = Files.newInputStream(file)) {
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = in.read(buffer)) > 0) {
-                digest.update(buffer, 0, read);
-            }
-        }
-        return HexFormat.of().formatHex(digest.digest());
+    /** Content digest of a JAR on disk (see {@link PluginContentDigest}; NOT a whole-file hash). */
+    static String contentDigest(Path file) throws IOException {
+        return PluginContentDigest.ofJar(file);
     }
 
     /** {@code size:mtimeMillis} of the file, or {@code null} when it cannot be read (deleted). */
@@ -60,7 +59,7 @@ final class PluginJarIntegrity {
      * @param acceptedStat stat already proven to hold the expected content (initially the stat recorded at load)
      */
     static boolean localCopyChanged(PluginInstanceHandle handle, String acceptedStat) {
-        if (handle.jarChecksumSha256() == null || handle.localJarPath() == null) {
+        if (handle.jarContentDigest() == null || handle.localJarPath() == null) {
             return false;
         }
         String stat = statOf(handle.localJarPath());
@@ -71,17 +70,9 @@ final class PluginJarIntegrity {
             return false;
         }
         try {
-            return !handle.jarChecksumSha256().equalsIgnoreCase(sha256Hex(handle.localJarPath()));
+            return !handle.jarContentDigest().equalsIgnoreCase(contentDigest(handle.localJarPath()));
         } catch (IOException e) {
             return true;
-        }
-    }
-
-    private static MessageDigest digest() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 niedostępne w JVM", e);
         }
     }
 }

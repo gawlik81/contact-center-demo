@@ -64,6 +64,12 @@ public class PluginVersion {
     @Column(name = "jar_object_key", nullable = false, length = 500)
     private String jarObjectKey;
 
+    /**
+     * Content digest of the JAR as defined by {@link PluginContentDigest} - NOT a SHA-256 of the whole file: it
+     * covers all non-directory ZIP entries except {@code META-INF/plugin-manifest.json} (which holds this very
+     * value), sorted by name, hashing entry name + entry bytes. Equals {@code manifest.checksumSha256}. Every
+     * integrity check (upload and runtime) must use {@link PluginContentDigest}, never a plain file hash.
+     */
     @Column(name = "checksum_sha256", nullable = false, length = 64)
     private String checksumSha256;
 

@@ -61,6 +61,9 @@ class PluginRuntimeManagerImplSyncTest {
     @Mock private ContactService contactService;
     @Mock private PluginAssetExtractionService assets;
 
+    @org.junit.jupiter.api.io.TempDir
+    Path cacheDir;
+
     private PluginRuntimeManagerImpl manager;
     private final List<Path> jars = new ArrayList<>();
     private final AtomicInteger downloads = new AtomicInteger();
@@ -68,6 +71,7 @@ class PluginRuntimeManagerImplSyncTest {
     @BeforeEach
     void setUp() throws IOException {
         manager = new PluginRuntimeManagerImpl(catalog, storage, registry, customerService, contactService, assets);
+        manager.setLocalCacheDirForTests(cacheDir); // isolated: file counts below cannot be disturbed by other tests
         when(assets.extract(any(), any())).thenReturn(false);
         Path jar = RuntimeTestPluginBuilder.buildMinimalJar(CLASS_NAME);
         jars.add(jar);
@@ -77,7 +81,7 @@ class PluginRuntimeManagerImplSyncTest {
             return bytes;
         });
         PluginVersion version = version(PluginVersion.PluginVersionStatus.VALIDATED);
-        version.setChecksumSha256(PluginJarIntegrity.sha256Hex(bytes));
+        version.setChecksumSha256(PluginTestDigest.of(bytes));
         when(catalog.findVersionById(VERSION)).thenReturn(Optional.of(version));
     }
 
@@ -137,9 +141,173 @@ class PluginRuntimeManagerImplSyncTest {
 
         PluginInstanceHandle handle = manager.load(TENANT, id);
 
-        assertThat(handle.jarChecksumSha256()).isEqualTo(PluginJarIntegrity.sha256Hex(Files.readAllBytes(jars.get(0))));
+        assertThat(handle.jarContentDigest()).isEqualTo(PluginTestDigest.of(Files.readAllBytes(jars.get(0))));
         assertThat(handle.jarSizeBytes()).isEqualTo(Files.size(handle.localJarPath()));
         assertThat(handle.jarStat()).isEqualTo(PluginJarIntegrity.statOf(handle.localJarPath()));
+    }
+
+    // ----- regression: checksum_sha256 = content digest (entries minus manifest), NOT a whole-file hash --------
+
+    private PluginVersion uploadFormatCatalogEntry(Path uploadJar) {
+        PluginVersion version = version(PluginVersion.PluginVersionStatus.VALIDATED);
+        version.setChecksumSha256(PluginTestDigest.of(uploadJar)); // what upload validation stores
+        when(catalog.findVersionById(VERSION)).thenReturn(Optional.of(version));
+        return version;
+    }
+
+    private static String wholeFileSha256(byte[] bytes) throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    @Test
+    @DisplayName("REGRESJA: JAR w formacie uploadu (manifest z checksumem) ładuje się - checksum katalogu to content digest, nie hash pliku")
+    void uploadFormatJarLoads() throws Exception {
+        Path uploadJar = RuntimeTestPluginBuilder.withUploadManifest(jars.get(0));
+        jars.add(uploadJar);
+        byte[] bytes = Files.readAllBytes(uploadJar);
+        PluginVersion version = uploadFormatCatalogEntry(uploadJar);
+        when(storage.downloadJar(anyString())).thenReturn(bytes);
+        assertThat(version.getChecksumSha256()).isNotEqualToIgnoringCase(wholeFileSha256(bytes));
+        UUID id = installation(UUID.randomUUID());
+
+        PluginInstanceHandle handle = manager.load(TENANT, id);
+
+        assertThat(handle.jarContentDigest()).isEqualTo(version.getChecksumSha256());
+        verify(registry).register(any(), any());
+    }
+
+    @Test
+    @DisplayName("REGRESJA: verifyJarBeforeReload + load na JAR-ze w formacie uploadu - jedno pobranie, sukces")
+    void uploadFormatJarVerifyThenLoad() throws Exception {
+        Path uploadJar = RuntimeTestPluginBuilder.withUploadManifest(jars.get(0));
+        jars.add(uploadJar);
+        byte[] bytes = Files.readAllBytes(uploadJar);
+        uploadFormatCatalogEntry(uploadJar);
+        // doAnswer: when(storage.downloadJar(..)) would invoke the setUp stub and bump the counter
+        doAnswer(inv -> {
+            downloads.incrementAndGet();
+            return bytes;
+        }).when(storage).downloadJar(anyString());
+        UUID id = installation(UUID.randomUUID());
+
+        manager.verifyJarBeforeReload(TENANT, id);
+        manager.load(TENANT, id);
+
+        assertThat(downloads.get()).isEqualTo(1);
+        verify(registry).register(any(), any());
+    }
+
+    @Test
+    @DisplayName("REGRESJA: podmieniony JAR (inna treść niż digest w katalogu) jest odrzucony przy load i przy verifyJarBeforeReload")
+    void tamperedUploadFormatJarIsRefused() throws Exception {
+        Path uploadJar = RuntimeTestPluginBuilder.withUploadManifest(jars.get(0));
+        jars.add(uploadJar);
+        uploadFormatCatalogEntry(uploadJar); // digest of the genuine JAR
+        Path tampered = RuntimeTestPluginBuilder.tampered(uploadJar);
+        jars.add(tampered);
+        when(storage.downloadJar(anyString())).thenReturn(Files.readAllBytes(tampered));
+        UUID id = installation(UUID.randomUUID());
+
+        assertThatThrownBy(() -> manager.load(TENANT, id))
+                .isInstanceOf(PluginActivationException.class).hasMessageContaining("checksum");
+        assertThatThrownBy(() -> manager.verifyJarBeforeReload(TENANT, id))
+                .isInstanceOf(PluginActivationException.class).hasMessageContaining("checksum");
+        verify(registry, never()).register(any(), any());
+    }
+
+    // ----- review fixes: prepared JAR re-check (W1), temp file cleanup (W3), null checksum (N8) -----------------
+
+    private long runtimeTempFiles() throws IOException {
+        try (var files = Files.list(cacheDir)) {
+            return files.filter(f -> f.getFileName().toString().startsWith("plugin-runtime-")).count();
+        }
+    }
+
+    @Test
+    @DisplayName("W1: przygotowany JAR zmieniony na dysku po weryfikacji NIE jest ładowany - ponowne pobranie")
+    void preparedJarTamperedOnDiskIsNotLoaded() throws Exception {
+        UUID id = installation(UUID.randomUUID());
+        manager.verifyJarBeforeReload(TENANT, id);
+        Path prepared = preparedPath(id);
+        Files.write(prepared, Files.readAllBytes(addJar(RuntimeTestPluginBuilder.tampered(jars.get(0)))));
+
+        PluginInstanceHandle handle = manager.load(TENANT, id);
+
+        assertThat(downloads.get()).as("re-downloaded instead of using the tampered file").isEqualTo(2);
+        assertThat(PluginTestDigest.of(handle.localJarPath())).isEqualTo(PluginTestDigest.of(jars.get(0)));
+        assertThat(handle.localJarPath()).isNotEqualTo(prepared);
+        assertThat(prepared).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("W1: sam touch przygotowanego JAR-a (treść ta sama) -> digest zgodny, bez ponownego pobrania")
+    void preparedJarTouchedOnlyIsStillUsed() throws Exception {
+        UUID id = installation(UUID.randomUUID());
+        manager.verifyJarBeforeReload(TENANT, id);
+        Path prepared = preparedPath(id);
+        Files.setLastModifiedTime(prepared, java.nio.file.attribute.FileTime.fromMillis(
+                Files.getLastModifiedTime(prepared).toMillis() + 60_000));
+
+        PluginInstanceHandle handle = manager.load(TENANT, id);
+
+        assertThat(downloads.get()).isEqualTo(1);
+        assertThat(handle.localJarPath()).isEqualTo(prepared);
+    }
+
+    @Test
+    @DisplayName("W1: zmieniony przygotowany plik + storage też oddaje złą treść -> odmowa, nic nie zostaje na dysku")
+    void preparedJarTamperedAndStorageTamperedIsRefused() throws Exception {
+        UUID id = installation(UUID.randomUUID());
+        manager.verifyJarBeforeReload(TENANT, id);
+        Path prepared = preparedPath(id);
+        byte[] bad = Files.readAllBytes(addJar(RuntimeTestPluginBuilder.tampered(jars.get(0))));
+        Files.write(prepared, bad);
+        doAnswer(inv -> bad).when(storage).downloadJar(anyString());
+        long before = runtimeTempFiles();
+
+        assertThatThrownBy(() -> manager.load(TENANT, id)).isInstanceOf(PluginActivationException.class);
+
+        assertThat(prepared).doesNotExist();
+        assertThat(runtimeTempFiles()).isLessThan(before);
+        verify(registry, never()).register(any(), any());
+    }
+
+    @Test
+    @DisplayName("W3: niezgodny digest i uszkodzony ZIP - plik tymczasowy plugin-runtime-*.jar jest usuwany")
+    void downloadFailuresLeaveNoTempFile() throws Exception {
+        UUID id = installation(UUID.randomUUID());
+        long before = runtimeTempFiles();
+
+        doAnswer(inv -> Files.readAllBytes(addJar(RuntimeTestPluginBuilder.tampered(jars.get(0)))))
+                .when(storage).downloadJar(anyString());
+        assertThatThrownBy(() -> manager.load(TENANT, id)).isInstanceOf(PluginActivationException.class)
+                .isNotInstanceOf(PluginActivationRefusedException.class) // package failure, not "plugin refused"
+                .hasMessageContaining("checksum");
+
+        doAnswer(inv -> new byte[]{1, 2, 3, 4}).when(storage).downloadJar(anyString());
+        assertThatThrownBy(() -> manager.load(TENANT, id)).isInstanceOf(PluginActivationException.class);
+        assertThatThrownBy(() -> manager.verifyJarBeforeReload(TENANT, id))
+                .isInstanceOf(PluginActivationException.class);
+
+        assertThat(runtimeTempFiles()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("N8: brak checksumu w katalogu -> kontrolowany PluginActivationException (nie NPE), load i verify")
+    void nullChecksumIsControlledFailure() {
+        PluginVersion v = version(PluginVersion.PluginVersionStatus.VALIDATED);
+        v.setChecksumSha256(null);
+        when(catalog.findVersionById(VERSION)).thenReturn(Optional.of(v));
+        UUID id = installation(UUID.randomUUID());
+
+        assertThatThrownBy(() -> manager.load(TENANT, id)).isInstanceOf(PluginActivationException.class);
+        assertThatThrownBy(() -> manager.verifyJarBeforeReload(TENANT, id))
+                .isInstanceOf(PluginActivationException.class);
+    }
+
+    private Path addJar(Path p) {
+        jars.add(p);
+        return p;
     }
 
     @Test
@@ -252,7 +420,7 @@ class PluginRuntimeManagerImplSyncTest {
         jars.add(other);
         byte[] otherBytes = Files.readAllBytes(other);
         PluginVersion changed = version(PluginVersion.PluginVersionStatus.VALIDATED);
-        changed.setChecksumSha256(PluginJarIntegrity.sha256Hex(otherBytes));
+        changed.setChecksumSha256(PluginTestDigest.of(otherBytes));
         when(catalog.findVersionById(VERSION)).thenReturn(Optional.of(changed));
         org.mockito.Mockito.doAnswer(inv -> { // doAnswer: `when(...)` would invoke the old stub and count a download
             downloads.incrementAndGet();

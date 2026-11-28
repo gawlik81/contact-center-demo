@@ -64,7 +64,7 @@ class PluginRuntimeSyncServiceImplJarTest {
                 new SimpleMeterRegistry(), registration);
         when(manager.loadedHandles()).thenReturn(List.of());
         jar = Files.createTempFile("sync-jar-test-", ".jar");
-        Files.writeString(jar, "original", StandardCharsets.UTF_8);
+        writeZip(jar, "original", false);
     }
 
     @AfterEach
@@ -74,9 +74,40 @@ class PluginRuntimeSyncServiceImplJarTest {
         Files.deleteIfExists(jar);
     }
 
+    /** Writes a real ZIP (the content digest needs one): a class entry with {@code content}, optionally a manifest. */
+    private static void writeZip(Path target, String content, boolean withManifest) throws IOException {
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(target))) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("com/acme/P.class"));
+            zos.write(content.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            if (withManifest) {
+                zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/plugin-manifest.json"));
+                zos.write(("{\"checksumSha256\":\"" + "x".repeat(64) + "\"}").getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("REGRESJA: kopia w formacie uploadu (z manifestem) - digest != hash pliku, a odświeżony mtime nie powoduje przeładowania")
+    void uploadFormatCopyUsesContentDigest() throws Exception {
+        writeZip(jar, "original", true);
+        PluginInstanceHandle handle = handleLoadedFromLocalCopy();
+        byte[] whole = Files.readAllBytes(jar);
+        String wholeFileSha = java.util.HexFormat.of()
+                .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(whole));
+        assertThat(handle.jarContentDigest()).isNotEqualTo(wholeFileSha);
+        dbHas(handle.jarContentDigest(), handle);
+        Files.setLastModifiedTime(jar, FileTime.fromMillis(handle.jarModifiedMillis() + 60_000));
+
+        sync.reconcileInstallation(TENANT, INSTALLATION, true, false);
+
+        verify(manager, never()).unload(any(), any());
+    }
+
     private PluginInstanceHandle handleLoadedFromLocalCopy() throws IOException {
         return new PluginInstanceHandle(INSTALLATION, TENANT, "k", null, null, jar, Optional.empty(), List.of(),
-                VERSION, System.currentTimeMillis(), null, PluginJarIntegrity.sha256Hex(jar), Files.size(jar),
+                VERSION, System.currentTimeMillis(), null, PluginTestDigest.of(jar), Files.size(jar),
                 Files.getLastModifiedTime(jar).toMillis());
     }
 
@@ -110,7 +141,7 @@ class PluginRuntimeSyncServiceImplJarTest {
     @DisplayName("checksum w katalogu zgodny z załadowanym i plik lokalny bez zmian -> nic się nie dzieje (bez hashowania)")
     void unchangedJarIsLeftAlone() throws IOException {
         PluginInstanceHandle handle = handleLoadedFromLocalCopy();
-        dbHas(handle.jarChecksumSha256().toUpperCase(), handle); // case-insensitive comparison
+        dbHas(handle.jarContentDigest().toUpperCase(), handle); // case-insensitive comparison
 
         sync.reconcileInstallation(TENANT, INSTALLATION, true, false);
 
@@ -122,8 +153,8 @@ class PluginRuntimeSyncServiceImplJarTest {
     @DisplayName("KRYTERIUM: lokalna kopia JAR zmieniona na dysku (inny rozmiar/mtime i inny hash) -> przeładowanie")
     void modifiedLocalCopyReloads() throws IOException {
         PluginInstanceHandle handle = handleLoadedFromLocalCopy();
-        dbHas(handle.jarChecksumSha256(), handle);
-        Files.writeString(jar, "tampered-content", StandardCharsets.UTF_8);
+        dbHas(handle.jarContentDigest(), handle);
+        writeZip(jar, "tampered-content", false);
 
         sync.reconcileInstallation(TENANT, INSTALLATION, true, false);
 
@@ -135,7 +166,7 @@ class PluginRuntimeSyncServiceImplJarTest {
     @DisplayName("sam touch (mtime inny, treść ta sama) nie przeładowuje wtyczki i nie jest hashowany przy każdym przebiegu")
     void touchedButIdenticalCopyIsNotReloaded() throws IOException {
         PluginInstanceHandle handle = handleLoadedFromLocalCopy();
-        dbHas(handle.jarChecksumSha256(), handle);
+        dbHas(handle.jarContentDigest(), handle);
         Files.setLastModifiedTime(jar, FileTime.fromMillis(handle.jarModifiedMillis() + 60_000));
 
         sync.reconcileInstallation(TENANT, INSTALLATION, true, false);
@@ -149,7 +180,7 @@ class PluginRuntimeSyncServiceImplJarTest {
     @DisplayName("usunięta lokalna kopia JAR -> przeładowanie (pobranie od nowa)")
     void deletedLocalCopyReloads() throws IOException {
         PluginInstanceHandle handle = handleLoadedFromLocalCopy();
-        dbHas(handle.jarChecksumSha256(), handle);
+        dbHas(handle.jarContentDigest(), handle);
         Files.delete(jar);
 
         sync.reconcileInstallation(TENANT, INSTALLATION, true, false);

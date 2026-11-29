@@ -11,7 +11,8 @@ import java.util.List;
  * Lista w {@link SecurityConfig} jest zsynchronizowana z tą listą, ale używa
  * wzorców Spring Security (z {@code /**}), więc jest utrzymywana osobno.
  *
- * <p>Dodając nowy publiczny endpoint: zaktualizuj obie listy.
+ * <p>Dodając nowy publiczny endpoint: zaktualizuj obie listy. Zdecyduj też, czy
+ * {@code CrossTenantAspect} ma wyciszać ERROR dla tego prefiksu (BE-261: test spójności to wymusi).
  */
 @Component
 public class PublicPathsConfig {

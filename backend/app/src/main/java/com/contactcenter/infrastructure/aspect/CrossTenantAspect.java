@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -48,6 +49,27 @@ public class CrossTenantAspect {
     public static final String FIND_ACTIVE_HANDLE = "findActiveHandle";
     public static final String RUNTIME_SYNC_CLASS = "PluginRuntimeSyncServiceImpl";
     public static final String ENSURE_INSTALLATION_LOADED = "ensureInstallationLoaded";
+
+    /**
+     * BE-261: prefiksy publiczne, pod którymi brak TenantContext w wątku HTTP jest oczekiwany
+     * (ERROR wyciszony do TRACE). Podlista {@code PublicPathsConfig.PUBLIC_PREFIXES}, z jednym
+     * znanym wyjątkiem ({@code /api/auth/mfa/}, patrz test spójności). Semantyka: {@code startsWith}.
+     *
+     * <p>Dodając publiczny prefiks w {@code PublicPathsConfig} zdecyduj, czy trafia tu (wyciszenie),
+     * czy na jawną listę „publiczne, ale nie wyciszane" w teście spójności.
+     */
+    public static final List<String> EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT = List.of(
+            // Auth: login/refresh nie wymagają JWT (mfa/ – wpis nadmiarowy, patrz test spójności)
+            "/api/auth/login",
+            "/api/auth/refresh",
+            "/api/auth/mfa/",
+            "/api/telephony/webhook",
+            "/api/telephony/hold-music",
+            "/api/public/",
+            "/api/oauth/",
+            "/api/webhooks/",
+            "/api/logs"
+    );
 
     // =========================================================================
     // Pointcuty
@@ -238,20 +260,14 @@ public class CrossTenantAspect {
 
     /**
      * Publiczne ścieżki, dla których brak TenantContext jest oczekiwany.
-     * Musi być spójne z {@code TenantFilter.PUBLIC_PATH_PREFIXES} (źródłem prawdy dla
-     * ścieżek publicznych jest też {@code security/PublicPathsConfig}).
+     *
+     * <p>Źródłem prawdy dla ścieżek publicznych jest {@code security/PublicPathsConfig}
+     * (używane przez {@code TenantFilter}). Ta lista to ŚWIADOMA podlista – nie jest z niej
+     * wyprowadzana automatycznie, bo wtedy każdy nowy publiczny endpoint po cichu traciłby
+     * alarm ERROR. Spójność pilnuje {@code CrossTenantAspectPublicPathConsistencyTest} (BE-261).
      */
     private boolean isExpectedPublicPath(String uri) {
-        // Auth endpoints: TenantContext nie jest ustawiony celowo (login/refresh nie wymagają JWT)
-        return uri.startsWith("/api/auth/login")
-            || uri.startsWith("/api/auth/refresh")
-            || uri.startsWith("/api/auth/mfa/")
-            || uri.startsWith("/api/telephony/webhook")
-            || uri.startsWith("/api/telephony/hold-music")
-            || uri.startsWith("/api/public/")
-            || uri.startsWith("/api/oauth/")
-            || uri.startsWith("/api/webhooks/")
-            || uri.startsWith("/api/logs");
+        return EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT.stream().anyMatch(uri::startsWith);
     }
 
     /**

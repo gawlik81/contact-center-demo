@@ -5938,3 +5938,75 @@ Zakres: te same dwa pliki. Review statyczny, bez mvn.
 - D1 (źródło prawdy z `PublicPathsConfig`) świadomie odłożone — akceptuję; po przeniesieniu wyciszenia do `isPluginAssetRuntimeLookup` problem rozjazdu list dotyczy mniej, bo `isExpectedPublicPath` wróciło do stanu sprzed zmiany.
 
 **Ocena po poprawkach: ⭐⭐⭐⭐½ (4.5/5)** — zakres wyciszenia jest teraz tak wąski, jak obiecywał ticket, a testy dowodzą zarówno wyciszenia, jak i zachowania ERROR dla każdej sąsiedniej kombinacji; zostają drobiazgi (N1 koszt wyjątku na wątkach async, N2 kruchość nazw klas). Można mergować.
+
+---
+
+## Review: BE-261 (CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT + CrossTenantAspectPublicPathConsistencyTest + Javadoc PublicPathsConfig) — 2026-11-29
+
+Zakres: niezacommitowane zmiany na `chore/be-261-aspect-public-paths` (CrossTenantAspect.java, PublicPathsConfig.java, nowy test). Review statyczny, bez mvn (verify leci równolegle).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Zgodność 1:1 potwierdzona: `git diff` pokazuje te same 9 prefiksów w tej samej kolejności (login, refresh, mfa/, telephony/webhook, telephony/hold-music, public/, oauth/, webhooks/, logs); `startsWith` i `||` zastąpione przez `stream().anyMatch(uri::startsWith)` — semantyka i obsługa `null` (NPE przy `null` jak wcześniej; wywołanie chronione `requestUri != null`, l.190) identyczne. `isPluginAssetRuntimeLookup` (BE-259) bez zmian w diffie.
+
+### ⚠️ Security Concerns
+- **[CrossTenantAspect.java:61-71, wpis `/api/auth/mfa/`]** Zweryfikowane: wpis jest nadmiarowy. `/api/auth/mfa/setup|verify` NIE są w `PublicPathsConfig`, ani w `permitAll` `SecurityConfig`; `TenantFilter` wymaga Bearer JWT i ustawia `TenantContext` (SUPER_ADMIN ma osobną gałąź aspektu). Wpis wycisza więc realny wyciek/brak kontekstu pod MFA (osłabienie detekcji, R1 w odwrotną stronę). Świadome pozostawienie w BE-261 jest poprawne (wymóg 1:1) — usunięcie to osobny, mały ticket (zmiana zachowania + zaktualizowanie `ASPECT_ONLY_EXCEPTIONS` i przypadku `/api/auth/mfa/verify` w `silencedPaths_noError`, które przejdzie do „ERROR").
+- **[JwtAuthFilter.java:63-75 vs PublicPathsConfig]** Rozjazd zweryfikowany: `JwtAuthFilter.PUBLIC_PATH_PREFIXES` ma 9 wpisów, brakuje `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`. Skutki: brak skutku bezpieczeństwa (każda z tych ścieżek jest `permitAll` w SecurityConfig; nieważny token → filtr i tak przepuszcza bez SecurityContext, błąd łapany `catch`). Skutek funkcjonalny/wydajnościowy: gdy żądanie na te ścieżki niesie Bearer (głównie `/api/logs` — FE wysyła logi z tokenem — oraz handshake `/ws*`), JwtAuthFilter robi niepotrzebnie parse + MGET Redis + `loadUserByUsername` (DB/cache) na każde żądanie, a awaria Redis daje `log.warn` zamiast ciszy. Dodatkowo nieważny token na `/api/logs` nie powoduje już odmowy, ale generuje szum DEBUG/WARN. Priorytet: P3 (niski), ale to dokładnie ta sama klasa błędu „ręczna kopia listy", którą BE-261 gasi w aspekcie — warto zlikwidować (patrz follow-upy).
+
+### 🏗️ Architecture / Pattern Violations
+- **[3 listy publicznych ścieżek]** Po BE-261 nadal istnieją cztery kopie: `PublicPathsConfig` (TenantFilter), `SecurityConfig` (wzorce), `JwtAuthFilter` (własna, niepełna) i aspekt (podlista). Test spójności pilnuje tylko pary aspekt↔PublicPathsConfig; `JwtAuthFilter` i `SecurityConfig` pozostają bez straży. Czyste rozwiązanie: `JwtAuthFilter` korzysta z `PublicPathsConfig.PUBLIC_PREFIXES` (jak `TenantFilter`) — ale uwaga: dla `/api/logs` zmieni to zachowanie (token nie jest już parsowany), więc przed zmianą potwierdzić, że `FrontendLogController` nie czyta `SecurityContext`/użytkownika.
+- **[SecurityConfig.java:39]** Komentarz „Dodano endpointy MFA (/api/auth/mfa/**) i logout do listy publicznych" jest nieprawdziwy (ani MFA, ani logout nie są w `permitAll`; dowód: `AuthController`, brak wpisu w `authorizeHttpRequests`). Wprowadza w błąd — to prawdopodobne źródło nadmiarowego wpisu w aspekcie. Poprawić komentarz (trywialne).
+- **[`/ws` przez startsWith]** Zweryfikowane: `startsWith("/ws")` w `TenantFilter` pasuje do `/wsfoo`, `/api/logs` do `/api/logsX`, `/api/telephony/webhook` do `/api/telephony/webhooks…`, `/api-docs`/`/swagger-ui` analogicznie. Skutek dziś: brak (grep po `*Mapping("/ws|/api/logs|/api/telephony/webhook…")` — tylko oczekiwane kontrolery). Ryzyko teoretyczne: przyszły endpoint o takim prefiksie dostałby `permitAll` tylko jeśli pasuje wzorzec Spring (`/ws/**` nie pasuje do `/wsfoo` → wymagałby auth), ale `TenantFilter` pominąłby ustawienie `TenantContext` → aspekt zgłosi ERROR (czyli detekcja działa, a w przypadku `/ws` aspekt jest celowo NIE wyciszony — to dobra decyzja). P4, dokumentacyjnie; opcjonalnie dopisać slash (`/ws/`) po sprawdzeniu klienta SockJS/STOMP.
+- Test spójności jest zgodny z wariantem „jawna podlista + test", który ticket dopuszcza (zakres: „ALBO test spójności"); decyzja R1 (nie wyprowadzać automatycznie) jest właściwa.
+
+### 🔧 Improvements & Suggestions
+- **T1 (ważne, jakość testu)** `exceptionLists_noStaleEntriesOrOverlap` — trzy asercje bez `.as(...)`; po wywaleniu komunikat to goła różnica AssertJ („Expecting ... to contain ...") bez wskazania, którą listę poprawić. Dodać `.as(...)` z instrukcją (jak w dwóch pierwszych testach), np. „PUBLIC_NOT_SILENCED zawiera prefiks, którego nie ma już w PublicPathsConfig — usuń wpis".
+- **T2 (średnie, nieaktualne wpisy)** Brak sprawdzenia, że `ASPECT_ONLY_EXCEPTIONS` nie pokrywa się z `PublicPathsConfig.PUBLIC_PREFIXES`. Gdyby `/api/auth/mfa/` kiedyś trafił do PublicPathsConfig (albo do aspektu zniknął), wyjątek zostanie jako martwy wpis bez alarmu (częściowo łapie to `containsAll` dla aspektu, ale nie odwrotnie). Dodać: `assertThat(PUBLIC_PREFIXES).doesNotContainAnyElementsOf(ASPECT_ONLY_EXCEPTIONS)`.
+- **T3 (średnie)** Test porównuje listy dosłownie (exact string), nie semantykę `startsWith`. Poszerzenie prefiksu po jednej stronie (np. `/api/logs` → `/api/log`) zostanie wykryte jako „orphan" (OK), ale zawężenie w PublicPathsConfig (`/api/logs` → `/api/logs/`) pozostawi aspekt jako orphan — też wykryte. Czyli pokrycie wystarczające; warto jednak dodać asercję unikalności (`doesNotHaveDuplicates()`) obu list — `List.of` dopuszcza duplikaty, a `removeAll` je maskuje.
+- **T4 (średnie, runtime)** Parametryzowane przypadki runtime są ręcznie spisaną kopią — nie dowodzą, że KAŻDY element stałej jest wyciszany. Dodać test `@MethodSource` po `EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (URI = prefiks + `"x"`/sam prefiks → 0 ERROR). Wtedy refaktor `isExpectedPublicPath`, który zignorowałby stałą, nie przejdzie niezauważony. Brak też przypadku look-alike dokumentującego semantykę startsWith (`/wsfoo`, `/api/logsX` — dla ścisłości, że zachowanie jest świadome).
+- **T5 (nit)** Przypadki „brak ERROR" nie asercją TRACE (poziom ustawiony na DEBUG) — to samo zastrzeżenie co D3 w BE-259: `errorsFor == 0` przejdzie także przy wcześniejszym `return`. Przy czystym `TenantContext` nie zachodzi; opcjonalnie `setLevel(TRACE)` + asercja `[CrossTenant][Public]`.
+- **T6 (nit)** `@ParameterizedTest` dla `/ws-native` oraz `/plugin-ui-sdk.js`: dobre. Javadoc testu: tekst o `/api/auth/mfa/` w `ASPECT_ONLY_EXCEPTIONS` jest rzetelny; Javadoc aspektu ("z jednym znanym wyjątkiem") — spójny.
+- **Izolacja testu (OK):** brak Spring-kontekstu, instancja aspektu `new`, logger: `setLevel` przywracany (null = dziedziczenie, legalne), `detachAppender` + `stop`, `RequestContextHolder.resetRequestAttributes()` i `TenantContext.clear()` w `@BeforeEach`/`@AfterEach`. Brak konfiguracji równoległego wykonania JUnit w repo (grep) — dzielony logger z `CrossTenantAspectPublicPathLoggingTest` jest bezpieczny; przy przyszłym włączeniu parallel dodać `@ResourceLock`. Test nie startuje mocków poza `JoinPoint/Signature` (bez `MockitoExtension`, więc brak strict-stubs — poprawne).
+- **Mutowalność:** `List.of(...)` jest niemodyfikowalna (zarówno `EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT`, jak i `PublicPathsConfig.PUBLIC_PREFIXES`); `public static final` bez możliwości mutacji z zewnątrz — OK. Test kopiuje do `new ArrayList<>` przed `removeAll` (poprawnie, nie modyfikuje stałych). Publiczny modyfikator konieczny (inny pakiet testu); akceptowalne.
+- **Javadoc:** zwięzły i poprawny; wskazuje decyzję „wyciszyć czy nie" przy dodawaniu prefiksu (PublicPathsConfig → test). Drobne: komentarz kodu po polsku (zgodnie z istniejącym stylem pliku; CLAUDE.md wymaga angielskich komentarzy — ten sam, wcześniej odnotowany, niespójny styl repo).
+
+### ✅ Positive Observations
+- Zachowanie runtime 1:1 udokumentowane i potwierdzone testem w obie strony: 9 wyciszanych prefiksów (w tym `/api/auth/mfa/verify`) nie loguje ERROR, a 9 publicznych-niewyciszanych przypadków (`/ws`, `/ws/info`, `/ws-native`, actuator, api-docs, swagger, `/webhooks/`, `/plugin-assets/…`, `/plugin-ui-sdk.js`) nadal loguje dokładnie 1 ERROR — spełnia AC2 ticketu.
+- Test naprawdę wywali się przy dodaniu prefiksu tylko w jednym miejscu: dodanie do aspektu → `orphans` niepuste; dodanie do `PublicPathsConfig` → `unclassified` niepuste; usunięcie z `PublicPathsConfig` wpisu z `PUBLIC_NOT_SILENCED` lub z aspektu wpisu z `ASPECT_ONLY_EXCEPTIONS` → trzeci test. Komunikaty `.as()` w dwóch pierwszych testach wskazują dokładnie, co zrobić.
+- Wariant „jawna podlista + test" świadomie unika automatycznego wyciszania nowych publicznych endpointów (R1); zastosowano uzasadnione, opisane wyjątki z komentarzem „dlaczego".
+- Wzorcowa higiena stanu (logger, RequestContextHolder, TenantContext) i pisanie bez Spring-kontekstu — test jest szybki.
+- Agent implementujący uczciwie zgłosił nadmiarowy `/api/auth/mfa/` i rozjazdy zamiast ich po cichu „naprawiać" (zachowanie 1:1).
+
+### Zweryfikowane twierdzenia agenta implementującego
+1. `/api/auth/mfa/` nadmiarowy — **prawda** (follow-up, P3).
+2. `JwtAuthFilter.PUBLIC_PATH_PREFIXES` rozjechany — **prawda**; brak skutku bezpieczeństwa, skutek: niepotrzebny koszt Redis+DB i szum logów na `/api/logs`/`/ws*` z Bearerem — P3/P4.
+3. Nieprawdziwy komentarz SecurityConfig:39 — **prawda** (trywialny fix, można do tego samego follow-upu).
+4. `/ws` łapie `/wsfoo` — **prawda** (też `/api/logsX`, `/api/telephony/webhooks…`); brak realnych kontrolerów, skutek tylko teoretyczny — P4.
+
+### Rekomendowane follow-upy
+1. (P3) Ticket „ujednolicenie list publicznych": `JwtAuthFilter` → `PublicPathsConfig.PUBLIC_PREFIXES` (po potwierdzeniu, że `FrontendLogController` nie potrzebuje Authentication); ewentualnie test spójności `SecurityConfig` ↔ `PublicPathsConfig` (np. na bazie `MockMvc`/`RequestMatcher`).
+2. (P3) Usunąć `/api/auth/mfa/` z aspektu (+ `ASPECT_ONLY_EXCEPTIONS`, przesunąć przypadek testowy) i poprawić komentarz `SecurityConfig:39`.
+3. (P4) Prefiksy ze slashem (`/ws/`, `/api/logs/`) — tylko po weryfikacji klientów.
+4. Drobne w tym PR-ze (nieblokujące): T1, T2, T4 (opcjonalnie T3/T5).
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Refaktor zgodny 1:1, bez bugów i z rzetelnie wyłapywanym rozjazdem w obu kierunkach; odejmuję za komunikaty bez `.as()` w teście „stale/overlap" (T1), brak sprawdzenia nakładania `ASPECT_ONLY_EXCEPTIONS` z `PublicPathsConfig` (T2) i ręczną kopię przypadków runtime (T4). Do merge'u po drobnych poprawkach T1/T2 (lub bez nich, jako follow-up).
+
+### Re-review: BE-261 po poprawkach (T1–T5, komentarz SecurityConfig) — 2026-11-29
+
+Zakres: CrossTenantAspectPublicPathConsistencyTest.java, SecurityConfig.java (diff), reszta bez zmian. Review statyczny, bez mvn.
+
+**Zamknięte**
+- **T1** — wszystkie trzy asercje w `exceptionLists_noStaleEntriesOrOverlap` mają `.as(...)` z instrukcją naprawy.
+- **T2** — nowy `aspectOnlyExceptions_notInPublicPaths` (`doesNotContainAnyElementsOf`) poprawnie wykrywa martwy wyjątek.
+- **T3** — `lists_noDuplicates` obejmuje wszystkie cztery listy.
+- **T4** — `silencedUris()`/`notSilencedUris()` generowane ze stałych (prefiks i prefiks+`x/y`; dla niewyciszanych prefiks i prefiks+`/x`, plus `/ws/info`). Refaktor ignorujący stałą nie przejdzie. 
+- **T5** — logger na TRACE; test wyciszania asercją wymaga wpisu `[CrossTenant][Public]` (komunikat istnieje w aspekcie, l.191), a test niewyciszanych — jego braku. Test przestał więc przechodzić „przypadkiem" przy innym wcześniejszym `return`.
+- **Komentarz SecurityConfig** — zmiana wyłącznie w Javadoc, treść zgodna ze stanem faktycznym (MFA/logout wymagają JWT; publiczne tylko login/refresh). Brak zmian logiki.
+
+**Pozostałe (wszystkie nit, nic nie blokuje)**
+- N1: `prefix + "/x"` dla `/plugin-assets/` i `/webhooks/` daje `//x` (podwójny slash) — test nadal poprawny (ERROR, bo metoda `anyMethod` nie jest wyjątkiem BE-259), ale URI nie jest realistyczny; kosmetyka.
+- N2: brak przypadku look-alike dokumentującego semantykę `startsWith` (`/wsfoo`, `/api/logsX`) — opcjonalne, dotyczy follow-upu o prefiksach ze slashem.
+- N3: niezmienne zastrzeżenie równoległego JUnit (`@ResourceLock` gdyby włączono parallel) — w repo parallel nie jest włączone.
+- Follow-upy z pierwszego review pozostają otwarte i poza zakresem BE-261: usunięcie nadmiarowego `/api/auth/mfa/` z aspektu (P3), `JwtAuthFilter` → `PublicPathsConfig` (P3), prefiksy ze slashem (P4).
+
+**Ocena po poprawkach: ⭐⭐⭐⭐½ (4.5/5)** — wszystkie uwagi T1–T5 zamknięte poprawnie, test jest czytelny, pilnuje spójności w obu kierunkach i faktycznego runtime; zostają tylko kosmetyczne nity. Można mergować.

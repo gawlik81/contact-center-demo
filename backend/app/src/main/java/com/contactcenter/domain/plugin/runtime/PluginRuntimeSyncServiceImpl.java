@@ -680,11 +680,11 @@ class PluginRuntimeSyncServiceImpl implements PluginRuntimeSync, PluginSyncBus.L
      * JAR was modified/removed (stat every pass, a hash only when the stat differs from the accepted one).
      */
     private boolean jarReplaced(PluginInstanceHandle loaded, PluginVersion version) {
-        if (loaded.jarChecksumSha256() == null) {
+        if (loaded.jarContentDigest() == null) {
             return false; // unknown (test handle)
         }
         String catalogChecksum = version.getChecksumSha256();
-        if (catalogChecksum != null && !loaded.jarChecksumSha256().equalsIgnoreCase(catalogChecksum.trim())) {
+        if (catalogChecksum != null && !loaded.jarContentDigest().equalsIgnoreCase(catalogChecksum.trim())) {
             return true;
         }
         UUID id = loaded.installationId();

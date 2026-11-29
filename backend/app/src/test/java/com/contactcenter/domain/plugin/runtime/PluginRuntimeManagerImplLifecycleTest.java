@@ -111,7 +111,7 @@ class PluginRuntimeManagerImplLifecycleTest {
         manifest.put("entryPointClass", className);
         manifest.put("extensionPoints", List.of("POST_CONTACT_END"));
         PluginVersion version = PluginVersion.builder().id(versionId).plugin(plugin).version("1.0.0")
-                .jarObjectKey("key-" + versionId).checksumSha256(PluginJarIntegrity.sha256Hex(bytes))
+                .jarObjectKey("key-" + versionId).checksumSha256(PluginTestDigest.of(bytes))
                 .manifestJson(manifest).sdkVersion("1.x").status(PluginVersion.PluginVersionStatus.VALIDATED)
                 .uploadedAt(Instant.now()).build();
         when(catalog.findVersionById(versionId)).thenReturn(Optional.of(version));

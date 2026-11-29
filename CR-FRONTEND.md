@@ -3378,3 +3378,70 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐½ (4,5/5) — Mała, poprawna zmiana z solidnym testem na realnym stosie interceptorów; brak uwag wymaganych (W) i rekomendowanych (R) dotyczących tej poprawki, tylko nity (komentarz o 403, nazewnictwo testów, sprzężenie z `isAuthEndpoint`).
+
+---
+
+## Review fix/plugin-jar-checksum-verify (FE) — 2026-11-28
+
+Zakres: `plugin-admin.service.ts`, `plugins-page.component.{ts,html,scss,spec.ts}` (git diff -- frontend/). Testy: `npx ng test --watch=false --include=.../plugins/**` -> 17/17 zielone (uwaga: `npx vitest run` bezposrednio nie dziala — brak globali, trzeba `ng test`).
+
+### Bugs / Critical Issues
+- **W1 — plugins-page.component.ts `errorMessage()` + `SKIP_ERROR_TOAST` na enable/disable/rollback: regresja w obsludze 401/403/0/404/400.** Po pominieciu globalnego toastu komponent dla WSZYSTKIEGO poza 409/422/429/503 pokazuje generyczne "Nie udalo sie zmienic stanu pluginu". Skutki: (a) 403 traci "Brak uprawnien" (`common.errorForbidden`), (b) status 0 traci "Brak polaczenia" (`common.errorNetwork`), (c) 400/404 traca komunikat serwera, (d) **401 po nieudanym refreshu** (interceptor auth przekierowuje na /login i celowo NIE pokazuje toastu) teraz daje dodatkowy, mylacy toast bledu przed/po przekierowaniu. Nic nie jest "polykane po cichu" (toast zawsze jest), ale komunikat jest gorszy niz przed zmiana. Fix: nie dublowac logiki — albo (preferowane) usunac `SKIP_ERROR_TOAST` z enable/disable/rollback (globalny interceptor juz dla 4xx pokazuje `detail`, patrz W2) i w komponencie tylko cofac checkbox; albo w komponencie zwracac `null`/brak toastu dla 401 i delegowac 0/403/404 do tych samych kluczy `common.*`.
+- **W2 — przesłanka zmiany jest nieaktualna: globalny interceptor JUZ pokazuje `detail`.** `error-handler.interceptor.ts` `extractServerMessage` czyta `message -> detail -> error` dla kazdego 4xx (409/422/429 -> warning z detail; 5xx -> `common.errorServer`). Komentarze w `plugin-admin.service.ts` ("globalny interceptor nie czyta pola detail", takze przy `uploadJar`) sa wiec nieprawdziwe. Dwa toasty z testu przegladarkowego to byl 5xx/422 z generycznym detail + toast komponentu — rozwiazaniem jest jeden mechanizm, nie kopiowanie logiki. Obecnie logika sanity (300 znakow, `<`) jest zduplikowana, a kolejnosc kluczy rozna (komponent: detail->message, interceptor: message->detail). Fix: wyeksportowac `extractServerMessage`/`usableServerText` z interceptora (lub wspolny util) i uzyc w komponencie; poprawic komentarze w serwisie.
+
+### Security Concerns
+- **Brak XSS.** `toast-container.component.ts` renderuje `{{ toast.message }}` (interpolacja, escapowana) i `role="alert"`; brak `[innerHTML]`. Filtr `startsWith('<')` jest tylko kosmetyczny (stronki WAF), nie zabezpieczenie — OK. `detail` z backendu (generyczny) nie wycieka stack trace'ow dzieki limitowi 300 i whitelistcie statusow; 5xx slusznie ida przez fallback.
+- Uwaga (N): 503/429 `detail` z infrastruktury (np. nginx JSON) moze byc po angielsku/technicznie; whitelista statusow to akceptuje.
+
+### Architecture / Pattern Violations
+- Standalone + `ChangeDetectionStrategy.OnPush` + signals (`installations`, `pendingActionIds`) zachowane; `takeUntilDestroyed` uzyty. Brak naruszen. Jedyna uwaga: bezposrednia mutacja DOM (`checkbox.checked = ...`) w komponencie — akceptowalna jako obejscie natywnego stanu checkboxa, ale patrz N1 (alternatywa deklaratywna).
+
+### Improvements & Suggestions
+- **Poprawnosc revertu (wszystkie sciezki):** sukces — model `enabled = !enabled`, `[checked]` zgodny z natywnym stanem (OK, test "sukces"); blad enable i disable — `checkbox.checked = installation.enabled` przywraca stan (OK, 2 testy). Uwaga: `installation` to domkniete stare obiekt; jesli w trakcie lotu `loadInstallations()` podmieni liste, revert uzywa starej wartosci (marginalne, N).
+- **N1 — galaz `isPending` jest praktycznie martwa:** `[disabled]="isPending(...)"` uniemożliwia zdarzenie `change` na wylaczonym inpucie; wejscie do galezi wymagaloby kliku miedzy `setPending` a CD. Nie szkodzi, ale nie ma na nia testu (brak pokrycia). Albo usunac, albo dodac test przez bezposrednie wywolanie `toggleEnabled(inst, fakeEvent)` z pending.
+- **N2 — alternatywa deklaratywna:** `(click)`+`$event.preventDefault()` i sterowanie `[checked]` wylacznie z modelu (pesymistycznie) eliminuje reczne cofanie i problem rozjazdu DOM/modelu u zrodla; wtedy checkbox zmienia sie dopiero po sukcesie (spojne z tekstem etykiety "Wlaczony/Wylaczony", ktory tez zalezy od modelu). Obecnie podczas lotu suwak pokazuje nowy stan, a etykieta/aria-label stary — niespojnosc wizualna do konca requestu.
+- **N3 — a11y:** po revercie natywny stan `checked` jest poprawny, wiec stan czytany przez SR zgodny; jednak `aria-label` zmienia sie wraz ze stanem ("Wylacz X"/"Wlacz X") na checkboxie — zla praktyka (nazwa + stan podwajaja informacje, SR czyta "Wylacz X, zaznaczone"). Stala nazwa ("Plugin X aktywny") + natywny stan jest bezpieczniejsza (pre-existing). Dodatkowo `disabled` na fokusowanym inpucie w trakcie lotu odbiera fokus klawiaturze — rozwaz `aria-disabled`/`aria-busy` zamiast `disabled`, albo zwrot fokusu po zakonczeniu. Toast ma `role="alert"`, wiec blad jest oglaszany.
+- **N4 — SCSS (`.pp-toggle { position: relative }` + `top/left: 0` na inpucie):** hipoteza jest wiarygodna. Absolutny input bez `top/left` ma "static position", a bez `position:relative` na rodzicu containing block to najblizszy pozycjonowany przodek (np. karta/kontener ze scrollem); `focus()` na klik scrolluje przeglad do tego elementu (stad skok "w gore"). Zmiana naprawia klasyczny problem visually-hidden checkbox. Zalecam jednak wzorzec pelny: `margin:-1px; overflow:hidden; clip: rect(0 0 0 0); white-space:nowrap; pointer-events:none` oraz weryfikacje w przegladarce (przed/po) — bo scroll-shift mogl pochodzic tez z zniknieciu/pojawieniu toastu (kontener `position:fixed`?), a nie tylko z fokusa. Nie potwierdzone testem — oznacz jako hipoteze w commicie.
+- **N5 — testy (jakosc dobra, luki):** testy uzywaja prawdziwego klikniecia DOM i sprawdzaja `input.checked`, wiec realnie lapia regresje bledu #1 (zweryfikowane logicznie: bez revertu `checked` zostaje true). Brakuje: (a) testu 401/403/status 0 (potwierdzilby W1 — dzis oczekiwany wynik to fallback), (b) testu sciezki pending, (c) testu `detail` nie-string / >300 znakow (jest tylko HTML), (d) spec serwisu dla `SKIP_ERROR_TOAST` na `enable/disable/rollback` (jest tylko dla uploadJar, `plugin-admin.service.spec.ts:77`), (e) testu "jeden toast" na prawdziwym stosie interceptorow (obecnie mockowany serwis — nie dowodzi braku dubletu z interceptora). Test "permission toggle" ma ten sam wzorzec, ale nie dotyczy tej zmiany (dobry dodatek).
+- **N6 — i18n detailu serwera:** `detail` jest w jezyku serwera (PL, "user-oriented Polish copy" wg komentarza interceptora). Dla UI wielojezycznego (pl/en/de) to akceptowalne jako stan przejsciowy, ale docelowo backend powinien zwracac stabilny kod (`errorCode`/`type`) mapowany na klucze Transloco; przy generycznym detail dla `PluginActivationException` (422) i tak fallback i18n bylby lepszy niz tekst serwera. Do zapisu jako dlug techniczny.
+- **N7 — drobne:** `[409,422,429,503].includes` jako stala modulu (`HANDLED_STATUSES`); `event?: Event` opcjonalny — template zawsze go przekazuje, mozna uczynic wymaganym i uproscic.
+
+### Positive Observations
+- Test na realnym DOM (`input.click()` + `detectChanges`) odtwarza dokladnie blad z przegladarki, zamiast mockowac sygnaly.
+- `takeUntilDestroyed`, `setPending` w obu galeziach (next/error), brak wyciekow stanu pending.
+- Sanity filtry (dlugosc, HTML) i bezpieczne renderowanie w toascie; zero `innerHTML`.
+- Sensowna diagnoza przyczyny (natywny stan checkboxa vs. niezmienione bindowanie przy OnPush).
+
+### Summary
+⭐⭐⭐½ (3,5/5) — Rewert checkboxa jest poprawny i dobrze przetestowany, ale `SKIP_ERROR_TOAST` + wlasny `errorMessage` dubluja istniejaca logike interceptora (ktory juz pokazuje `detail`) i pogarszaja komunikaty dla 401/403/0/400; wymagane W1/W2 przed merge.
+
+### Re-review (W1–W2) — 2026-11-29
+
+Zakres: `git diff -- frontend/` (service + spec, plugins-page ts/html/scss/spec). Bez uruchamiania testów (verify: lint 0, format OK, 1348 testów).
+
+#### Weryfikacja poprawek
+- **W1 — zamknięte.** `enable/disable/rollback` nie mają już `SKIP_ERROR_TOAST` (spec serwisu `it.each` potwierdza `false`), więc 401 (cisza), 403, status 0, 404, 5xx i 4xx z `detail` obsługuje wyłącznie interceptor. Komponent nie ma własnych toastów błędów.
+- **W2 — zamknięte.** `errorMessage()` usunięte, zero duplikacji `extractServerMessage`. Komentarze w serwisie poprawione (uploadJar: 409 inline + toast komponentu dla reszty — zgodne z kodem; enable: błąd pokazuje interceptor).
+- Ścieżka błędu: `setPending(false)` + `checkbox.checked = installation.enabled` — poprawna dla enable i disable (testy klikają natywny input, nie mockują sygnałów). Rollback po błędzie: tylko `setPending(false)`, brak zmiany modelu, lista nie jest przeładowywana — stan UI spójny.
+- Testy używają prawdziwego serwisu + `errorHandlerInterceptor` przez `HttpTestingController`, więc dowodzą "dokładnie jeden toast" (500/422/429) i braku toastu przy 401.
+- SCSS: pełny wzorzec visually-hidden + `input:focus-visible + &__track` (kompiluje się poprawnie do `.pp-toggle__track`, ten sam wzorzec co istniejące `input:disabled + &__track`). `event` jest teraz wymagany (zamknięte N7b).
+
+#### Bugs / Critical Issues
+_None identified._ Brak uwag W.
+
+#### Uwagi (N, nieblokujące)
+- **N1 — martwe klucze i18n.** `supervisor.settings.plugins.errorToggle` i `errorRollback` nie są już nigdzie używane (grep po `src/` — tylko `public/i18n/{pl,en,de,uk}.json:2520/2524`). Usuń z 4 plików lub zostaw świadomie; nie robi to szkody, ale to martwy tekst do utrzymania.
+- **N2 — fokus (z N3 poprzedniego review, nadal otwarte).** `[disabled]="isPending(...)"` na sfokusowanym inpucie odbiera fokus użytkownikowi klawiatury na czas żądania, a po zakończeniu fokus nie wraca (ani po sukcesie, ani po błędzie — po Space użytkownik "gubi się" na `body`). Rozwiązanie: po zakończeniu (`next`/`error`) `checkbox?.focus()` jeśli `document.activeElement` jest `body`, albo `aria-disabled` + ignorowanie zmiany zamiast `disabled`. Nowy `:focus-visible` na tracku tego nie rozwiązuje (wskaźnik jest, ale po disable znika).
+- **N3 — test: wyciek mocka prototypu.** Test "permission toggle" przypisuje `HTMLDialogElement.prototype.showModal/close = vi.fn()` bez przywracania (spec:365), co zostaje w środowisku do końca pliku/workera. Użyj `vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(...)` + `afterEach(vi.restoreAllMocks)`. Dodatkowo test dotyczy innej zmiany (permission toggle) niż poprawka W1/W2 — OK jako dodatek, ale ogranicza spójność describe'a.
+- **N4 — luki w pokryciu.** Brak testów dla 403 i status 0 (przez interceptor — wystarczyłby jeden `it.each`), oraz gałęzi `isPending` w `toggleEnabled` (nadal praktycznie nieosiągalna przez DOM przy `disabled`; wywołanie bezpośrednie z atrapą `Event` by ją pokryło lub usunąć gałąź). Test sukcesu nie sprawdza braku dodatkowego `HttpTestingController` żądania (verify w afterEach to pokrywa — OK).
+- **N5 — stale closure przy revercie** (bez zmian, marginalne): przy `loadInstallations()` w locie revert używa starej wartości `installation.enabled`; przy wyścigu z rollbackiem tej samej instalacji nie jest to osiągalne (oba blokowane przez pending).
+- **N6 — SCSS:** `clip: rect(0,0,0,0)` jest deprecated (zastępuje je `clip-path`, który już jest) — można usunąć; brak `pointer-events: none` jest nieszkodliwy (1px, kliknięcie obsługuje label).
+- Nadal otwarte jako dług z poprzedniego review: stała nazwa a11y zamiast zmieniającego się `aria-label` (N3-a11y), `detail` serwera nielokalizowany (N6-i18n).
+
+#### Positive Observations
+- Jeden mechanizm obsługi błędów (interceptor) zamiast dwóch; komponent robi tylko sprzątanie stanu UI.
+- Testy na realnym stosie HTTP + interceptor + natywny klik DOM — wiarygodnie wyłapują oba pierwotne błędy (podwójny toast, rozjazd DOM/model).
+- Spec serwisu przypina kontrakt "enable/disable/rollback bez SKIP_ERROR_TOAST", co chroni przed powrotem W1.
+
+### Summary (re-review)
+⭐⭐⭐⭐½ (4,5/5) — W1 i W2 skutecznie zamknięte bez regresji; zostają tylko nity (martwe klucze i18n, utrata fokusu przy `disabled`, wyciek mocka prototypu w teście); można mergować.

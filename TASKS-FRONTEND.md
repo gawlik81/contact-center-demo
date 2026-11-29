@@ -7999,11 +7999,14 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - [ ] Badge DEGRADED na liście wtyczek pokazuje przyczynę (tekst/tooltip, i18n pl/en/de/uk) wg `degradedReason`; nieznana/brak wartości → komunikat ogólny
 - [ ] 409 kwarantanny przy `enable`/rollback → czytelny komunikat (bez surowego błędu HTTP, bez globalnego toastu duplikującego), wskazujący, że wtyczka jest chwilowo zablokowana i kiedy spróbować ponownie
 - [ ] Dostępność (a11y): przyczyna dostępna nie tylko kolorem
+- [ ] Komunikaty 422 `plugin-activation-failed` / `plugin-activation-refused` (backend zwraca je od poprawki z 2026-11-28, BE-246) są pokazywane przez globalny interceptor (jeden toast z `detail`); rozważyć mapowanie `type` (a docelowo `reason` z BE-260) na klucze Transloco pl/en/de/uk zamiast polskiego `detail` z serwera, bez zdublowanego toastu
+- [ ] Nieblokujące follow-upy z re-review FE (CR-FRONTEND 4,5/5, poprawka przełącznika wtyczek): N1 usunąć nieużywane klucze i18n `supervisor.settings.plugins.errorToggle` / `errorRollback` (pl/en/de/uk); N2 `disabled` na sfokusowanym przełączniku odbiera fokus klawiaturze w trakcie żądania — przywrócić `focus()` po zakończeniu albo użyć `aria-disabled`; N3 spec nadpisuje `HTMLDialogElement.prototype.showModal/close` bez przywracania — `vi.spyOn` + restore; N4 dodać testy błędów 403 i status 0; N6 zbędne `clip` przy `clip-path` w stylu visually-hidden
 - [ ] Testy komponentu/serwisu; lint 0 błędów, format OK, `npm test` zielone
 
 **Ryzyka:** (R1) kształt treści 409 może się zmienić w BE-258 (N-G) — opierać się na kodzie błędu, nie na tekście.
 **Nie wchodzi w zakres:** zmiany BE/DB, runbook (BE-258).
-**Zależności:** `Zależy od` BE-245 ✅, BE-246 ✅; `Blokuje` brak; powiązane: BE-244 ✅, DB-103 ✅, BE-258, DB-104.
+**Zależności:** `Zależy od` BE-245 ✅, BE-246 ✅; `Blokuje` brak; powiązane: BE-244 ✅, DB-103 ✅, BE-258, DB-104, BE-260 (`reason` w ProblemDetail aktywacji).
+**Nota (poprawka po turze 83, 2026-11-28, gałąź `fix/plugin-jar-checksum-verify`):** przy regresji BE-246 poprawiono też FE bez osobnego ticketu — przełącznik włączania wtyczki wraca do stanu z modelu po błędzie enable/disable (natywny checkbox + OnPush); błędy enable/disable/rollback pokazuje tylko globalny interceptor (jeden toast z `detail`), usunięto zdublowaną logikę; ukryty input przełącznika z pełnym wzorcem visually-hidden + widoczny focus (koniec przesunięcia strony po toastach). CR-FRONTEND 3,5/5 (W1–W2 poprawione) → 4,5/5 (W1–W2 zamknięte, bez blokerów); `/verify` FE: lint 0 błędów, format OK, 1348 testów. Status FE-177 bez zmian (⬜).
 
 ---
 

@@ -49,7 +49,7 @@ import java.util.UUID;
  * @param configFingerprint odcisk (SHA-256) konfiguracji instalacji widzianej przez {@code onActivate} (BE-245,
  *                        {@link PluginConfigFingerprint}) — rekoncyliacja przeładowuje wtyczkę, gdy konfiguracja w DB
  *                        ma inny odcisk; {@code null} = nieznany (uchwyty testowe) i wtedy konfiguracji się nie porównuje
- * @param jarChecksumSha256 SHA-256 (hex) JAR-a, z którego załadowano uchwyt (BE-246) - zweryfikowany względem
+ * @param jarContentDigest SHA-256 (hex) JAR-a, z którego załadowano uchwyt (BE-246) - zweryfikowany względem
  *                        {@code plugin_version.checksum_sha256} PRZED załadowaniem; rekoncyliacja przeładowuje wtyczkę,
  *                        gdy katalog ma już inny checksum (nadpisanie JAR-a tej samej wersji w miejscu);
  *                        {@code null} = nieznany (uchwyty testowe) i wtedy checksumu się nie porównuje
@@ -71,7 +71,7 @@ public record PluginInstanceHandle(
         UUID pluginVersionId,
         long loadedAtMillis,
         String configFingerprint,
-        String jarChecksumSha256,
+        String jarContentDigest,
         long jarSizeBytes,
         long jarModifiedMillis,
         PluginRevocation revocation) {
@@ -95,11 +95,11 @@ public record PluginInstanceHandle(
             UUID pluginVersionId,
             long loadedAtMillis,
             String configFingerprint,
-            String jarChecksumSha256,
+            String jarContentDigest,
             long jarSizeBytes,
             long jarModifiedMillis) {
         this(installationId, tenantId, pluginKey, entryPoint, classLoader, localJarPath, uiAssetsDir,
-                grantedPermissions, pluginVersionId, loadedAtMillis, configFingerprint, jarChecksumSha256,
+                grantedPermissions, pluginVersionId, loadedAtMillis, configFingerprint, jarContentDigest,
                 jarSizeBytes, jarModifiedMillis, new PluginRevocation());
     }
 

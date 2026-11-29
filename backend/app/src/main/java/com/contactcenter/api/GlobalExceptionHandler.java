@@ -6,6 +6,10 @@ import com.contactcenter.domain.exception.AiConfigNotFoundException;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.AiSummaryGenerationException;
 import com.contactcenter.domain.exception.ConflictException;
+import com.contactcenter.domain.plugin.runtime.PluginActivationException;
+import com.contactcenter.domain.plugin.runtime.PluginActivationRefusedException;
+import com.contactcenter.domain.plugin.runtime.PluginActivationTimeoutException;
+import com.contactcenter.domain.plugin.runtime.PluginLifecycleCapacityException;
 import com.contactcenter.domain.plugin.runtime.PluginQuarantinedException;
 import com.contactcenter.domain.exception.EtlSyncInProgressException;
 import com.contactcenter.domain.exception.RoutingRuleConflictException;
@@ -559,6 +563,95 @@ public class GlobalExceptionHandler {
 
         log.warn("[API][Plugin] Aktywacja odrzucona - kwarantanna: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * Activation of a plugin installation failed (JAR missing/corrupt/replaced, classloading, entry point,
+     * {@code onActivate}) - HTTP 422: the request was understood but the plugin version cannot be activated; the
+     * installation stays disabled (the enable
+     * endpoint is not transactional: the DB is untouched because {@code load()} runs BEFORE the enable write).
+     * The client gets a GENERIC message only:
+     * object keys, hashes and class names stay in the log (they describe storage internals and aid probing).
+     * Subclasses with their own handlers (quarantine 409, timeout 409, capacity 503) win over this one.
+     */
+    @ExceptionHandler(PluginActivationException.class)
+    public ResponseEntity<ProblemDetail> handlePluginActivationException(
+            PluginActivationException ex, WebRequest request) {
+
+        String message = "Nie udało się aktywować wtyczki. Pakiet wtyczki jest niedostępny lub nieprawidłowy; "
+                + "skontaktuj się z administratorem platformy.";
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+        problem.setType(URI.create(ERROR_BASE_URI + "plugin-activation-failed"));
+        problem.setTitle("Aktywacja wtyczki nie powiodła się");
+        problem.setDetail(message);
+        problem.setProperty("message", message); // mirrors "detail" for the frontend interceptor
+        problem.setProperty("timestamp", Instant.now());
+
+        log.error("[API][Plugin] Aktywacja wtyczki nie powiodła się: {}", ex.getMessage(), ex);
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(problem);
+    }
+
+    /**
+     * The plugin's own {@code onActivate} threw (typically missing/invalid configuration) - HTTP 422 with a hint to
+     * check the configuration. The plugin's exception message is third-party text (may echo config/secrets), so it
+     * stays in the server log only.
+     */
+    @ExceptionHandler(PluginActivationRefusedException.class)
+    public ResponseEntity<ProblemDetail> handlePluginActivationRefusedException(
+            PluginActivationRefusedException ex, WebRequest request) {
+
+        String message = "Wtyczka odrzuciła aktywację. Sprawdź konfigurację wtyczki (wymagane parametry) "
+                + "i spróbuj ponownie; jeśli problem się powtarza, skontaktuj się z administratorem platformy.";
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+        problem.setType(URI.create(ERROR_BASE_URI + "plugin-activation-refused"));
+        problem.setTitle("Wtyczka odrzuciła aktywację");
+        problem.setDetail(message);
+        problem.setProperty("message", message);
+        problem.setProperty("timestamp", Instant.now());
+
+        // the single WARN (third-party text, truncated); the full stack trace only at DEBUG
+        String logged = ex.getMessage() == null ? "" : ex.getMessage();
+        if (logged.length() > 500) {
+            logged = logged.substring(0, 500) + "...[obcięto]";
+        }
+        log.warn("[API][Plugin] Wtyczka odrzuciła aktywację: {}", logged);
+        log.debug("[API][Plugin] Wtyczka odrzuciła aktywację - stacktrace", ex);
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(problem);
+    }
+
+    /** {@code onActivate}/{@code onDeactivate} did not finish in time - the installation is quarantined: HTTP 409. */
+    @ExceptionHandler(PluginActivationTimeoutException.class)
+    public ResponseEntity<ProblemDetail> handlePluginActivationTimeoutException(
+            PluginActivationTimeoutException ex, WebRequest request) {
+
+        String message = "Wtyczka nie zakończyła aktywacji w wymaganym czasie i została wstrzymana. "
+                + "Spróbuj ponownie później lub zmień wersję wtyczki.";
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setType(URI.create(ERROR_BASE_URI + "plugin-activation-timeout"));
+        problem.setTitle("Przekroczono czas aktywacji wtyczki");
+        problem.setDetail(message);
+        problem.setProperty("message", message);
+        problem.setProperty("timestamp", Instant.now());
+
+        log.warn("[API][Plugin] Timeout aktywacji wtyczki: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /** The lifecycle callback pool is saturated (nothing wrong with the plugin) - HTTP 503 + Retry-After. */
+    @ExceptionHandler(PluginLifecycleCapacityException.class)
+    public ResponseEntity<ProblemDetail> handlePluginLifecycleCapacityException(
+            PluginLifecycleCapacityException ex, WebRequest request) {
+
+        String message = "Platforma jest chwilowo przeciążona operacjami na wtyczkach. Spróbuj ponownie za chwilę.";
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        problem.setType(URI.create(ERROR_BASE_URI + "plugin-capacity"));
+        problem.setTitle("Brak wolnych zasobów dla wtyczek");
+        problem.setDetail(message);
+        problem.setProperty("message", message);
+        problem.setProperty("timestamp", Instant.now());
+
+        log.warn("[API][Plugin] Pula callbacków wtyczek przeciążona: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "30").body(problem);
     }
 
     @ExceptionHandler(ConflictException.class)

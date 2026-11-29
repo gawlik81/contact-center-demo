@@ -36,7 +36,8 @@ import java.util.List;
  *       i BCryptPasswordEncoder(12)</li>
  *   <li>Dodano {@link AuthenticationManager} bean (do wstrzyknięcia w AuthService)</li>
  *   <li>Dodano CORS konfigurację dla Angular SPA</li>
- *   <li>Dodano endpointy MFA (/api/auth/mfa/**) i logout do listy publicznych</li>
+ *   <li>Endpointy MFA (/api/auth/mfa/**) i logout wymagają Bearer JWT (NIE są publiczne –
+ *       publiczne są tylko /api/auth/login i /api/auth/refresh)</li>
  * </ul>
  *
  * <p>Kolejność filtrów (od pierwszego do ostatniego):

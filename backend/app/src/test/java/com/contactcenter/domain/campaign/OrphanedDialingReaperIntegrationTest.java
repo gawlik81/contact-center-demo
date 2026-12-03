@@ -76,10 +76,12 @@ class OrphanedDialingReaperIntegrationTest {
     @AfterEach
     void cleanUp() {
         jdbc.update("DELETE FROM contact WHERE tenant_id = ?", tenantId);
+        jdbc.update("DELETE FROM scheduled_callback WHERE tenant_id = ?", tenantId);
         jdbc.update("DELETE FROM campaign_contact WHERE tenant_id = ?", tenantId);
         jdbc.update("DELETE FROM campaign WHERE tenant_id = ?", tenantId);
         jdbc.update("DELETE FROM app_user WHERE tenant_id = ?", tenantId);
         for (UUID t : extraTenants) {
+            jdbc.update("DELETE FROM scheduled_callback WHERE tenant_id = ?", t);
             jdbc.update("DELETE FROM campaign_contact WHERE tenant_id = ?", t);
             jdbc.update("DELETE FROM campaign WHERE tenant_id = ?", t);
             jdbc.update("DELETE FROM app_user WHERE tenant_id = ?", t);
@@ -183,6 +185,110 @@ class OrphanedDialingReaperIntegrationTest {
         Tenant t = mock(Tenant.class);
         when(t.getId()).thenReturn(id);
         return t;
+    }
+
+    // ---- BE-237: callbacks stuck in PROCESSING ------------------------------------------------------------
+
+    private UUID processingCallback(UUID tenant, UUID agent, int minutesAgo) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO scheduled_callback (callback_id, tenant_id, agent_id, phone, scheduled_at, status, "
+                + "updated_at) VALUES (?, ?, ?, '+48600000099', NOW(), 'PROCESSING', "
+                + "NOW() - (? * INTERVAL '1 minute'))", id, tenant, agent, minutesAgo);
+        return id;
+    }
+
+    private String callbackStatus(UUID id) {
+        return jdbc.queryForObject("SELECT status FROM scheduled_callback WHERE callback_id = ?", String.class, id);
+    }
+
+    @Test
+    @DisplayName("BE-237: zawieszony PROCESSING starszy niz prog -> COMPLETED gdy kontakt istnieje, FAILED (nie PENDING) gdy brak; licznik per outcome; swiezy nietkniety; idempotentne")
+    void resetsStuckProcessingCallbacks() {
+        UUID agentA = newAgent();
+        UUID agentB = newAgent();
+        UUID agentC = newAgent();
+        UUID placed = processingCallback(tenantId, agentA, 30);
+        UUID neverPlaced = processingCallback(tenantId, agentB, 30);
+        UUID fresh = processingCallback(tenantId, agentC, 1);
+        jdbc.update("INSERT INTO contact (tenant_id, agent_id, channel, direction, status, callback_id) "
+                + "VALUES (?, ?, 'PHONE', 'OUTBOUND', 'ACTIVE', ?)", tenantId, agentA, placed);
+
+        assertThat(reaper.reapStuckCallbacksForTenant(tenantId)).isEqualTo(2);
+
+        assertThat(callbackStatus(placed)).as("call was placed (contact carries callback_id)").isEqualTo("COMPLETED");
+        assertThat(callbackStatus(neverPlaced)).as("no contact: never re-dialled automatically").isEqualTo("FAILED");
+        assertThat(meters.get(LockSkipMetrics.METRIC_CALLBACK_RESET).tag("outcome", "completed").counter().count())
+                .isEqualTo(1.0);
+        assertThat(meters.get(LockSkipMetrics.METRIC_CALLBACK_RESET).tag("outcome", "failed").counter().count())
+                .isEqualTo(1.0);
+        assertThat(callbackStatus(fresh)).as("younger than the stale threshold").isEqualTo("PROCESSING");
+        assertThat(reaper.reapStuckCallbacksForTenant(tenantId)).as("second run is a no-op").isZero();
+    }
+
+    @Test
+    @DisplayName("BE-237 N1: kampanijny callback PROCESSING bez kontaktu -> FAILED i rekord kampanii zwolniony z DIALING (NO_ANSWER / NOT_REACHED), nigdy PENDING; rekord juz w innym statusie / z wlascicielem nietkniety")
+    void stuckCampaignCallbackReleasesItsDialingRecord() {
+        // campaign default max_attempts / retry_delay come from the schema defaults
+        UUID agent = newAgent();
+        UUID retry = campaignRecord("DIALING", 1, null);
+        UUID exhausted = campaignRecord("DIALING", 99, null);
+        UUID movedOn = campaignRecord("COMPLETED", 1, null);
+        UUID ownedByDialer = campaignRecord("DIALING", 1, agent);
+        UUID cbRetry = campaignCallback(agent, retry);
+        UUID cbExhausted = campaignCallback(newAgent(), exhausted);
+        UUID cbMoved = campaignCallback(newAgent(), movedOn);
+        UUID cbOwned = campaignCallback(newAgent(), ownedByDialer);
+
+        assertThat(reaper.reapStuckCallbacksForTenant(tenantId)).isEqualTo(4);
+
+        assertThat(callbackStatus(cbRetry)).isEqualTo("FAILED");
+        assertThat(callbackStatus(cbExhausted)).isEqualTo("FAILED");
+        assertThat(callbackStatus(cbMoved)).isEqualTo("FAILED");
+        assertThat(callbackStatus(cbOwned)).isEqualTo("FAILED");
+        assertThat(row(retry)).containsEntry("status", "NO_ANSWER");
+        assertThat(row(retry).get("next_attempt_at")).isNotNull();
+        assertThat(row(exhausted)).containsEntry("status", "NOT_REACHED");
+        assertThat(row(exhausted).get("next_attempt_at")).isNull();
+        assertThat(row(movedOn)).as("another flow moved it on").containsEntry("status", "COMPLETED");
+        assertThat(row(ownedByDialer)).as("owned by the progressive dialer").containsEntry("status", "DIALING");
+        assertThat(meters.find(LockSkipMetrics.METRIC_DIALING_REAPED).counter().count()).isEqualTo(2.0);
+    }
+
+    private UUID campaignRecord(String status, int attempts, UUID dialingAgent) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO campaign_contact (record_id, campaign_id, tenant_id, phone, status, attempt_count, "
+                + "dialing_agent_id, last_attempt_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, "
+                + "NOW() - INTERVAL '30 minutes', NOW() - INTERVAL '30 minutes')",
+                id, campaignId, tenantId, "+4862" + Math.abs(id.hashCode() % 10_000_000), status, attempts,
+                dialingAgent);
+        return id;
+    }
+
+    private UUID campaignCallback(UUID agent, UUID recordId) {
+        // INSERT (not UPDATE): trg_callback_updated_at would refresh the stale updated_at
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO scheduled_callback (callback_id, tenant_id, agent_id, campaign_id, "
+                + "campaign_contact_record_id, phone, scheduled_at, status, updated_at) VALUES (?, ?, ?, ?, ?, "
+                + "'+48600000098', NOW(), 'PROCESSING', NOW() - INTERVAL '30 minutes')",
+                id, tenantId, agent, campaignId, recordId);
+        return id;
+    }
+
+    @Test
+    @DisplayName("BE-237 (RLS, rola ograniczona): reset callbackow rusza tylko tenanta z kontekstu")
+    void resetsStuckCallbacksOnlyForTheContextTenantUnderRls() {
+        UUID[] other = tenantWithOrphan();
+        UUID otherAgent = jdbc.queryForObject("SELECT user_id FROM app_user WHERE tenant_id = ?", UUID.class,
+                other[0]);
+        UUID otherCallback = processingCallback(other[0], otherAgent, 30);
+        UUID mine = processingCallback(tenantId, newAgent(), 30);
+        OrphanedDialingReaper restricted = new OrphanedDialingReaper(mock(TenantService.class), restrictedJdbc,
+                new DataSourceTransactionManager(restrictedPool), new LockSkipMetrics(meters), 10);
+
+        assertThat(restricted.reapStuckCallbacksForTenant(tenantId)).isEqualTo(1);
+
+        assertThat(callbackStatus(mine)).isEqualTo("FAILED");
+        assertThat(callbackStatus(otherCallback)).as("other tenant untouched").isEqualTo("PROCESSING");
     }
 
     @Test

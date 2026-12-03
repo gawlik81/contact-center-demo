@@ -1636,16 +1636,22 @@ limitem async (ta sama blokada), manual dialer `POST /api/dialer/manual/call` (P
 2. **Połączenie wychodzące inicjowane przez agenta** (INSERT `QUEUED` + `agent_id` po `initiateCall` w adapterze telefonii).
    Zapis jest widziany jako obciążenie przez pozostałe ścieżki, ale sam nie bierze blokady; okno wyścigu = od decyzji do
    commitu INSERT-a (setki ms przy wywołaniu Twilio przed INSERT-em).
-3. **Callback agenta (`ScheduledCallbackExecutor`) - tylko częściowo (P1).** Przed inicjacją idzie bramka
+3. **Callback agenta (`ScheduledCallbackExecutor`) - domknięty (P1 + BE-237).** Przed inicjacją idzie bramka
    `CampaignContactRepository#checkAgentVoiceFree` (blokada agenta + sprawdzenie; zajęty/lock timeout -> callback wraca do
-   `PENDING`), więc callback nie wystartuje na agencie z dzwoniącym lub trwającym połączeniem. Okno od zwolnienia blokady do
-   INSERT-a kontaktu w `initiateCall` zostaje: DIALING callbacku ma `dialing_agent_id = NULL` CELOWO (BE-173 M-1: reaper
-   cofnąłby go do `PENDING` z błędnym `attempt_count`, test `CampaignContactDialingAgentIntegrationTest`), a callback
-   nie-kampanijny nie ma w ogóle rekordu `campaign_contact`. Domknięcie wymaga widocznej rezerwacji agenta (nowa kolumna
-   z nazwą opisową, nie przeciążanie `dialing_agent_id`, + obsługa w reaperze) = migracja i decyzja projektowa -> osobny ticket.
+   `PENDING`). Okno od zwolnienia blokady do INSERT-a kontaktu w `initiateCall` (pełny RTT Twilio) pokrywa sam wiersz
+   `scheduled_callback`: trzecia część predykatu `OccupiedSlot.VOICE_LOAD_CONDITION_SQL` traktuje `status = 'PROCESSING'`
+   z `updated_at` młodszym niż `OccupiedSlot.CALLBACK_RESERVATION_TTL_SECONDS` (120 s) jako obciążenie głosowe agenta
+   (routing, dialer, manual, batch routingu - jedno źródło SQL). Bramka callbacku wyklucza własny `callback_id`
+   (`IS DISTINCT FROM`), więc callback nie blokuje sam siebie. `updated_at` ustawia trigger `trg_callback_updated_at`
+   (każdy UPDATE), więc zawieszony `PROCESSING` przestaje blokować po TTL, a `OrphanedDialingReaper` resetuje go po
+   `dialer.dialing-reaper.stale-after-minutes` (min. 5 min): jest kontakt z `callback_id` -> `COMPLETED`, brak -> `FAILED` (decyzja właściciela: crash między Twilio a INSERT-em kontaktu jest nieodróżnialny od „nie wykonano", a drugie połączenie do klienta jest gorsze - bez automatycznego ponowienia, supervisor planuje ręcznie; WARN z id bez PII, licznik `callback.processing.reset{outcome=completed|failed}`; `FAILED` dopuszcza V154). Dla callbacku kampanijnego w tej samej instrukcji zwalniany jest powiązany `campaign_contact` (DIALING bez właściciela, którego reaper DIALING nie widzi) wg reguły reapera DIALING: `NO_ANSWER` z opóźnieniem kampanii albo `NOT_REACHED` po wyczerpaniu prób, nigdy `PENDING`/`CALLBACK`; tylko rekord nadal w DIALING bez `dialing_agent_id` (licznik `dialer.orphaned_dialing.reaped`). Znana luka (osobny ticket BE-265): crash po INSERT-cie kontaktu, a przed zapisem kluczy Redis `dialer:call:*` zostawia callback `COMPLETED`, ale rekord kampanii w DIALING bez właściciela - nie zwalnia go ani handler rozłączenia, ani żaden reaper.
+   DIALING callbacku nadal ma `dialing_agent_id = NULL` CELOWO (BE-173 M-1). Bez migracji (indeks
+   `idx_scheduled_callback_agent_status`). Ograniczenie: dwa callbacki tego samego agenta brane równolegle przez DWIE
+   instancje widzą nawzajem swój `PROCESSING` i oba cofają się do `PENDING` na ten tick - w praktyce wyklucza to
+   ShedLock `ScheduledCallbackExecutor_executeScheduledCallbacks` (jedna instancja na cykl).
 4. **Okno „INSERT kontaktu po claimie"** dialera/manual: między commitem claimu a INSERT-em kontaktu agenta chroni go rekord
    `DIALING` z `dialing_agent_id` (widoczny w predykacie), więc to nie jest dziura; dziurą jest tylko to, czego rekord
-   nie obejmuje (pkt 2 i 3).
+   nie obejmuje (pkt 2).
 5. **Predictive:** brak (kampanie PREDICTIVE wykluczone z `dialPass`). **IVR:** wstawia `QUEUED` bez agenta i idzie przez
    routing (objęty). `acceptIfAssigned` (ASSIGNED -> ACTIVE) nie zwiększa obciążenia, a reset `ASSIGNED -> QUEUED` je zwalnia.
 

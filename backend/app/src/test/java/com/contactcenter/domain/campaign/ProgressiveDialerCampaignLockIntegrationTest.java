@@ -583,7 +583,8 @@ class ProgressiveDialerCampaignLockIntegrationTest {
         // inline every positional parameter (agent, tenant, then the voice-load ones) so EXPLAIN sees literals
         String inlined = ProgressiveDialerServiceImpl.AGENT_STILL_FREE_SQL;
         for (Object param : ProgressiveDialerServiceImpl.agentStillFreeParams(agent, tenantId)) {
-            inlined = inlined.replaceFirst("\\?::uuid", "'" + param + "'::uuid");
+            // BE-237: the last voice-load parameter (excluded callback id) is NULL here
+            inlined = inlined.replaceFirst("\\?::uuid", param == null ? "NULL::uuid" : "'" + param + "'::uuid");
         }
         final String sql = inlined;
 

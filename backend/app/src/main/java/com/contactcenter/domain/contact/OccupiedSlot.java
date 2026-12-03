@@ -57,7 +57,29 @@ public final class OccupiedSlot {
     public static final String VOICE_DIALING_LOAD_SQL = "d.status = 'DIALING'";
 
     /**
-     * BE-230: the ONE predicate "agent holds a voice load" (boolean expression, 4 positional parameters, see
+     * BE-237: how long a {@code PROCESSING} callback reserves its agent. A callback leaves no other visible trace
+     * between the gate ({@code checkAgentVoiceFree}, lock released at commit) and the contact INSERT that
+     * {@code TwilioTelephonyAdapter#initiateCall} does only AFTER the Twilio REST call - so for that window the
+     * {@code PROCESSING} row itself is the reservation. 120 s = far above a normal Twilio RTT (hundreds of ms to a few
+     * seconds) and above the SDK's own HTTP timeouts, yet short enough that a crashed instance blocks the agent
+     * for 2 minutes at most (the row is reset later by {@code OrphanedDialingReaper}, which waits much longer than
+     * this TTL so it never resets a call that is merely slow). A compile-time constant on purpose: it is part of the
+     * shared SQL fragment, so routing, the dialer and the callback gate cannot be configured apart.
+     */
+    public static final int CALLBACK_RESERVATION_TTL_SECONDS = 120;
+
+    /**
+     * BE-237: callback half of the voice load (alias {@code s}, table {@code scheduled_callback}): a callback in
+     * {@code PROCESSING} (taken by the executor, call about to be placed) whose {@code updated_at} (bumped by the
+     * PENDING to PROCESSING transition) is within {@link #CALLBACK_RESERVATION_TTL_SECONDS}. {@code is_deleted}
+     * matches the partial index {@code idx_scheduled_callback_agent_status (tenant_id, agent_id, status)}.
+     * Combine with {@code s.agent_id} / {@code s.tenant_id}.
+     */
+    public static final String VOICE_CALLBACK_LOAD_SQL = "s.status = 'PROCESSING' AND s.is_deleted = FALSE"
+            + " AND s.updated_at > NOW() - INTERVAL '" + CALLBACK_RESERVATION_TTL_SECONDS + " seconds'";
+
+    /**
+     * BE-230: the ONE predicate "agent holds a voice load" (boolean expression, 7 positional parameters, see
      * {@link #voiceLoadParams}). Every writer that must respect agent exclusivity builds its SQL from this fragment:
      * routing ({@link #VOICE_LOAD_EXISTS_SQL}), the progressive dialer ({@code AGENT_STILL_FREE_SQL}) and the batch
      * probe of the routing engine ({@link #VOICE_LOAD_AGENTS_SQL}) - so the predicate cannot drift between them.
@@ -66,7 +88,12 @@ public final class OccupiedSlot {
             "(EXISTS (SELECT 1 FROM contact c WHERE c.agent_id = ?::uuid AND c.tenant_id = ?::uuid AND "
                     + VOICE_CONTACT_LOAD_SQL + ")"
                     + " OR EXISTS (SELECT 1 FROM campaign_contact d WHERE d.tenant_id = ?::uuid"
-                    + " AND d.dialing_agent_id = ?::uuid AND " + VOICE_DIALING_LOAD_SQL + "))";
+                    + " AND d.dialing_agent_id = ?::uuid AND " + VOICE_DIALING_LOAD_SQL + ")"
+                    // BE-237: a callback being placed. The last parameter is the callback asking (null = none), so a
+                    // callback's own gate does not see its own PROCESSING row; NULL-safe: IS DISTINCT FROM.
+                    + " OR EXISTS (SELECT 1 FROM scheduled_callback s WHERE s.tenant_id = ?::uuid"
+                    + " AND s.agent_id = ?::uuid AND " + VOICE_CALLBACK_LOAD_SQL
+                    + " AND s.callback_id IS DISTINCT FROM ?::uuid))";
 
     /**
      * BE-230: single-agent voice load probe, TRUE = busy. Parameters: {@link #voiceLoadParams}. MUST be evaluated
@@ -84,19 +111,37 @@ public final class OccupiedSlot {
                     + " AND c.agent_id IN (:agentIds) AND " + VOICE_CONTACT_LOAD_SQL
                     + " UNION SELECT d.dialing_agent_id FROM campaign_contact d"
                     + " WHERE d.tenant_id = CAST(:tenantId AS uuid) AND d.dialing_agent_id IN (:agentIds)"
-                    + " AND " + VOICE_DIALING_LOAD_SQL;
+                    + " AND " + VOICE_DIALING_LOAD_SQL
+                    + " UNION SELECT s.agent_id FROM scheduled_callback s"
+                    + " WHERE s.tenant_id = CAST(:tenantId AS uuid) AND s.agent_id IN (:agentIds)"
+                    + " AND " + VOICE_CALLBACK_LOAD_SQL;
 
     /** Parameters of {@link #VOICE_LOAD_CONDITION_SQL} / {@link #VOICE_LOAD_EXISTS_SQL}, in the order of the {@code ?}. */
     public static Object[] voiceLoadParams(UUID agentId, UUID tenantId) {
+        return voiceLoadParams(agentId, tenantId, null);
+    }
+
+    /**
+     * Same, for a callback's own gate: {@code excludeCallbackId} is the callback asking - its own PROCESSING row does
+     * not count (BE-237); {@code null} = no exclusion (routing, dialer, manual dial).
+     */
+    public static Object[] voiceLoadParams(UUID agentId, UUID tenantId, UUID excludeCallbackId) {
         String agent = agentId.toString();
         String tenant = tenantId.toString();
-        return new Object[]{agent, tenant, tenant, agent};
+        String excluded = excludeCallbackId == null ? null : excludeCallbackId.toString();
+        return new Object[]{agent, tenant, tenant, agent, tenant, agent, excluded};
     }
 
     /** {@link #VOICE_LOAD_EXISTS_SQL} on the connection of the current transaction; call under the agent lock. */
     public static boolean hasVoiceLoad(JdbcTemplate jdbcTemplate, UUID tenantId, UUID agentId) {
+        return hasVoiceLoad(jdbcTemplate, tenantId, agentId, null);
+    }
+
+    /** As above, ignoring the PROCESSING reservation of {@code excludeCallbackId} (a callback's own gate). */
+    public static boolean hasVoiceLoad(JdbcTemplate jdbcTemplate, UUID tenantId, UUID agentId,
+                                       UUID excludeCallbackId) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(VOICE_LOAD_EXISTS_SQL, Boolean.class,
-                voiceLoadParams(agentId, tenantId)));
+                voiceLoadParams(agentId, tenantId, excludeCallbackId)));
     }
 
     private OccupiedSlot() {

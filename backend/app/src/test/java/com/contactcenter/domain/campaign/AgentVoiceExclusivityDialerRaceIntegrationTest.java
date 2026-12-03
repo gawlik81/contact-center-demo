@@ -106,6 +106,7 @@ class AgentVoiceExclusivityDialerRaceIntegrationTest {
     @AfterEach
     void cleanUp() {
         seed.update("DELETE FROM contact WHERE tenant_id = ?", tenantId);
+        seed.update("DELETE FROM scheduled_callback WHERE tenant_id = ?", tenantId);
         seed.update("DELETE FROM campaign_contact WHERE tenant_id = ?", tenantId);
         seed.update("DELETE FROM campaign WHERE tenant_id = ?", tenantId);
         seed.update("DELETE FROM queue WHERE tenant_id = ?", tenantId);
@@ -270,6 +271,29 @@ class AgentVoiceExclusivityDialerRaceIntegrationTest {
             assertThat(dialingFor(agent) + assignedFor(agent)).as("double booking detected, iteration %d", i)
                     .isEqualTo(2);
         }
+    }
+
+    @Test
+    @DisplayName("BE-237: callback PROCESSING rezerwuje agenta takze przed dialerem (AGENT_NOT_FREE); po TTL claim przechodzi")
+    void processingCallbackBlocksDialerClaimUntilTtl() {
+        UUID agent = insertAgent();
+        insertPendingRecord();
+        UUID callbackId = UUID.randomUUID();
+        seed.update("INSERT INTO scheduled_callback (callback_id, tenant_id, agent_id, phone, scheduled_at, status, "
+                + "updated_at) VALUES (?, ?, ?, '+48600000001', NOW(), 'PROCESSING', NOW())", callbackId, tenantId,
+                agent);
+
+        assertThat(dial(agent)).isEqualTo(ProgressiveDialerServiceImpl.ClaimOutcome.AGENT_NOT_FREE);
+        assertThat(dialingFor(agent)).isZero();
+
+        // trg_callback_updated_at stamps NOW() on every UPDATE, so "older than the TTL" is seeded as a fresh INSERT
+        seed.update("DELETE FROM scheduled_callback WHERE callback_id = ?", callbackId);
+        seed.update("INSERT INTO scheduled_callback (callback_id, tenant_id, agent_id, phone, scheduled_at, status, "
+                + "updated_at) VALUES (?, ?, ?, '+48600000001', NOW(), 'PROCESSING', NOW() - (? * INTERVAL '1 second'))",
+                UUID.randomUUID(), tenantId, agent,
+                com.contactcenter.domain.contact.OccupiedSlot.CALLBACK_RESERVATION_TTL_SECONDS + 30);
+        assertThat(dial(agent)).as("reservation older than the TTL").isEqualTo(
+                ProgressiveDialerServiceImpl.ClaimOutcome.CLAIMED);
     }
 
     @Test

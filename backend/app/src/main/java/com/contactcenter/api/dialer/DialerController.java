@@ -191,7 +191,7 @@ public class DialerController {
      * <p>Pole {@code agentName} jest rozwiązywane przez jeden batch SELECT po wszystkich unikalnych
      * agentId na stronie – brak problemu N+1.
      *
-     * @param status  filtr statusu (null = wszystkie statusy: PENDING/PROCESSING/COMPLETED/CANCELLED)
+     * @param status  filtr statusu (null = wszystkie statusy: PENDING/PROCESSING/COMPLETED/CANCELLED/FAILED)
      * @param agentId filtr po agentId (tylko SUPERVISOR/ADMIN); AGENT ignoruje ten parametr
      * @param sortDir kierunek sortowania po scheduled_at (ASC/DESC, domyślnie ASC)
      * @param page    numer strony (0-based, domyślnie 0)
@@ -211,7 +211,7 @@ public class DialerController {
         }
     )
     public ResponseEntity<PagedResponse<CallbackListItemResponse>> listCallbacks(
-            @Parameter(description = "Filtr statusu: PENDING, PROCESSING, COMPLETED, CANCELLED (null = wszystkie)")
+            @Parameter(description = "Filtr statusu: PENDING, PROCESSING, COMPLETED, CANCELLED, FAILED (null = wszystkie)")
             @RequestParam(required = false) String status,
             @Parameter(description = "Filtr po agentId – tylko SUPERVISOR/ADMIN; AGENT ignoruje ten parametr")
             @RequestParam(required = false) UUID agentId,

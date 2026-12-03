@@ -92,6 +92,28 @@ public final class VoiceAssignmentHarness implements AutoCloseable {
         }));
     }
 
+    /**
+     * Test-scope control (BE-237): the production routing shape (per-agent lock, voice-load check, conditional UPDATE),
+     * but with a CALLER-SUPPLIED load predicate instead of {@link OccupiedSlot#VOICE_LOAD_EXISTS_SQL}. Lets a test
+     * run routing with the pre-BE-237 predicate (no callback branch) without any production switch.
+     *
+     * @param loadSql    boolean-returning SELECT, true = agent busy
+     * @param loadParams its positional parameters
+     */
+    public AssignmentResult assignWithPredicate(UUID tenantId, UUID contactId, Instant startedAt, UUID agentId,
+                                                UUID queueId, String loadSql, Object[] loadParams) {
+        return withTenant(tenantId, () -> tx.execute(status -> {
+            jdbc.queryForRowSet("SELECT set_tenant_context(?::uuid)", tenantId.toString());
+            if (!com.contactcenter.infrastructure.lock.AgentAssignmentLock.tryAcquire(jdbc, tenantId, agentId, 500)) {
+                return AssignmentResult.AGENT_LOCK_TIMEOUT;
+            }
+            if (Boolean.TRUE.equals(jdbc.queryForObject(loadSql, Boolean.class, loadParams))) {
+                return AssignmentResult.AGENT_BUSY;
+            }
+            return repository.assignIfQueued(contactId, tenantId, startedAt, agentId, queueId, null, false);
+        }));
+    }
+
     /** The routing engine's batch probe (S7) through the real repository (Hibernate native query). */
     public java.util.Set<UUID> findAgentIdsWithVoiceLoad(UUID tenantId, java.util.Collection<UUID> agentIds) {
         TenantContext.setTenantId(tenantId);

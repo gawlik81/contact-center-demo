@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.domain.contact.AssignmentResult;
 import com.contactcenter.domain.contact.OccupiedSlot;
 import com.contactcenter.domain.contact.VoiceAssignmentHarness;
 import com.contactcenter.infrastructure.lock.AdvisoryLockKeys;
@@ -60,6 +61,7 @@ class AgentVoiceExclusivityGatesIntegrationTest {
     private static JdbcTemplate appJdbc;
     private static AnnotationConfigApplicationContext ctx;
     private static CampaignContactRepository repository;
+    private static ScheduledCallbackRepository callbackRepository;
     private static VoiceAssignmentHarness harness;
     private static TransactionTemplate tx;
 
@@ -73,11 +75,12 @@ class AgentVoiceExclusivityGatesIntegrationTest {
         String password = PostgresTestDatabase.createRestrictedLoginRole(seed, ROLE);
         appPool = PostgresTestDatabase.pool(ROLE, password, 6);
         appJdbc = new JdbcTemplate(appPool);
-        ctx = JpaTestContext.create(appPool, new Class<?>[]{}, new Class<?>[]{CampaignContactRepository.class}, c -> {
+        ctx = JpaTestContext.create(appPool, new Class<?>[]{}, new Class<?>[]{CampaignContactRepository.class, ScheduledCallbackRepository.class}, c -> {
             c.getBeanFactory().registerSingleton("jdbcTemplate", appJdbc);
             c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
         });
         repository = ctx.getBean(CampaignContactRepository.class);
+        callbackRepository = ctx.getBean(ScheduledCallbackRepository.class);
         tx = new TransactionTemplate(ctx.getBean(PlatformTransactionManager.class));
         harness = VoiceAssignmentHarness.create(appPool);
     }
@@ -103,8 +106,10 @@ class AgentVoiceExclusivityGatesIntegrationTest {
     void tearDown() {
         TenantContext.clear();
         seed.update("DELETE FROM contact WHERE tenant_id = ?", tenantId);
+        seed.update("DELETE FROM scheduled_callback WHERE tenant_id = ?", tenantId);
         seed.update("DELETE FROM campaign_contact WHERE tenant_id = ?", tenantId);
         seed.update("DELETE FROM campaign WHERE tenant_id = ?", tenantId);
+        seed.update("DELETE FROM queue WHERE tenant_id = ?", tenantId);
         seed.update("DELETE FROM app_user WHERE tenant_id = ?", tenantId);
     }
 
@@ -118,6 +123,48 @@ class AgentVoiceExclusivityGatesIntegrationTest {
     private void insertContact(UUID agent, String channel, String status) {
         seed.update("INSERT INTO contact (tenant_id, agent_id, channel, direction, status) "
                 + "VALUES (?, ?, ?, 'OUTBOUND', ?)", tenantId, agent, channel, status);
+    }
+
+    /**
+     * A callback row as the executor leaves it after {@code updateStatusIfPending}: {@code agent_id} set, status as
+     * given, {@code updated_at} = {@code ageSeconds} ago.
+     */
+    private UUID insertCallback(UUID agent, String status, int ageSeconds, boolean deleted) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO scheduled_callback (callback_id, tenant_id, agent_id, phone, scheduled_at, status, "
+                + "is_deleted, updated_at) VALUES (?, ?, ?, '+48600000001', NOW(), ?, ?, "
+                + "NOW() - (? * INTERVAL '1 second'))", id, tenantId, agent, status, deleted, ageSeconds);
+        return id;
+    }
+
+    private UUID insertCallback(UUID agent, String status, int ageSeconds) {
+        return insertCallback(agent, status, ageSeconds, false);
+    }
+
+    private UUID insertQueue() {
+        UUID queue = UUID.randomUUID();
+        seed.update("INSERT INTO queue (queue_id, tenant_id, name, routing_strategy) "
+                + "VALUES (?, ?, 'Q BE-237', CAST('FIRST_AVAILABLE' AS routing_strategy))", queue, tenantId);
+        return queue;
+    }
+
+    private Map<String, Object> insertQueuedInbound(UUID queue) {
+        return seed.queryForMap("INSERT INTO contact (tenant_id, queue_id, channel, direction, status) "
+                + "VALUES (?, ?, 'PHONE', 'INBOUND', 'QUEUED') RETURNING contact_id, started_at", tenantId, queue);
+    }
+
+    private AssignmentResult route(Map<String, Object> contact, UUID agent, UUID queue) {
+        try {
+            return harness.assignProduction(tenantId, (UUID) contact.get("contact_id"),
+                    ((java.sql.Timestamp) contact.get("started_at")).toInstant(), agent, queue);
+        } finally {
+            TenantContext.setTenantId(tenantId);   // the harness clears the thread's context after each call
+        }
+    }
+
+    private int openVoiceContacts(UUID agent) {
+        return seed.queryForObject("SELECT count(*) FROM contact WHERE agent_id = ? AND channel = 'PHONE' "
+                + "AND status IN ('QUEUED','ASSIGNED','ACTIVE','ON_HOLD')", Integer.class, agent);
     }
 
     private UUID insertRecord(String status, UUID dialingAgent) {
@@ -202,6 +249,31 @@ class AgentVoiceExclusivityGatesIntegrationTest {
         insertRecord("PENDING", null);
         agents.put("campaign_contact PENDING", pending);
         expected.put("campaign_contact PENDING", false);
+        // BE-237: callback reservation (scheduled_callback PROCESSING within the TTL)
+        UUID cbFresh = insertAgent();
+        insertCallback(cbFresh, "PROCESSING", 5);
+        agents.put("callback PROCESSING (fresh)", cbFresh);
+        expected.put("callback PROCESSING (fresh)", true);
+        UUID cbStale = insertAgent();
+        insertCallback(cbStale, "PROCESSING", OccupiedSlot.CALLBACK_RESERVATION_TTL_SECONDS + 30);
+        agents.put("callback PROCESSING (older than TTL)", cbStale);
+        expected.put("callback PROCESSING (older than TTL)", false);
+        UUID cbPending = insertAgent();
+        insertCallback(cbPending, "PENDING", 5);
+        agents.put("callback PENDING", cbPending);
+        expected.put("callback PENDING", false);
+        UUID cbCompleted = insertAgent();
+        insertCallback(cbCompleted, "COMPLETED", 5);
+        agents.put("callback COMPLETED", cbCompleted);
+        expected.put("callback COMPLETED", false);
+        UUID cbDeleted = insertAgent();
+        insertCallback(cbDeleted, "PROCESSING", 5, true);
+        agents.put("callback PROCESSING (is_deleted)", cbDeleted);
+        expected.put("callback PROCESSING (is_deleted)", false);
+        UUID cbOfOther = insertAgent();
+        insertCallback(other, "PROCESSING", 5);
+        agents.put("callback PROCESSING (another agent)", cbOfOther);
+        expected.put("callback PROCESSING (another agent)", false);
         UUID none = insertAgent();
         agents.put("no load", none);
         expected.put("no load", false);
@@ -224,6 +296,281 @@ class AgentVoiceExclusivityGatesIntegrationTest {
             assertThat(repositoryBusy.contains(agent)).as("batch through ContactRepository: %s", scenario)
                     .isEqualTo(want);
         });
+    }
+
+    // =========================================================================
+    // BE-237: a PROCESSING callback reserves its agent
+    // =========================================================================
+
+    @Test
+    @DisplayName("BE-237: callback PROCESSING blokuje agenta w routingu (AGENT_BUSY), a jego wlasna bramka go nie widzi (FREE); inny callback / manual -> BUSY")
+    void processingCallbackBlocksRoutingAndOtherGatesButNotItself() {
+        UUID agent = insertAgent();
+        UUID queue = insertQueue();
+        Map<String, Object> contact = insertQueuedInbound(queue);
+        UUID own = insertCallback(agent, "PROCESSING", 1);
+        UUID someoneElse = UUID.randomUUID();
+        UUID record = insertRecord("PENDING", null);
+
+        assertThat(inTx(() -> repository.checkAgentVoiceFree(tenantId, agent, own)))
+                .as("callback does not block itself").isEqualTo(AgentGate.FREE);
+        assertThat(inTx(() -> repository.checkAgentVoiceFree(tenantId, agent, someoneElse)))
+                .as("another callback does").isEqualTo(AgentGate.BUSY);
+        assertThat(inTx(() -> repository.checkAgentVoiceFree(tenantId, agent))).isEqualTo(AgentGate.BUSY);
+        assertThat(inTx(() -> repository.markAsDialingForAgent(record, campaignId, tenantId, agent)))
+                .as("manual dial of the same agent").isEqualTo(AgentGate.BUSY);
+        assertThat(route(contact, agent, queue)).isEqualTo(AssignmentResult.AGENT_BUSY);
+        assertThat(openVoiceContacts(agent)).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-237: PROCESSING starszy niz TTL przestaje blokowac (routing przydziela, bramka FREE); tuz przed TTL jeszcze blokuje")
+    void staleProcessingCallbackNoLongerBlocks() {
+        UUID queue = insertQueue();
+        UUID stale = insertAgent();
+        insertCallback(stale, "PROCESSING", OccupiedSlot.CALLBACK_RESERVATION_TTL_SECONDS + 5);
+        UUID almost = insertAgent();
+        insertCallback(almost, "PROCESSING", OccupiedSlot.CALLBACK_RESERVATION_TTL_SECONDS - 20);
+
+        assertThat(inTx(() -> repository.checkAgentVoiceFree(tenantId, stale))).isEqualTo(AgentGate.FREE);
+        assertThat(route(insertQueuedInbound(queue), stale, queue)).isEqualTo(AssignmentResult.ASSIGNED);
+        assertThat(inTx(() -> repository.checkAgentVoiceFree(tenantId, almost))).isEqualTo(AgentGate.BUSY);
+    }
+
+    /**
+     * What the executor + {@code initiateCall} do, step by step. With {@code reserveFirst} the row starts as PENDING
+     * and the real {@code updateStatusIfPending} takes it to PROCESSING ({@code afterReserve} runs right after that
+     * commit); otherwise the row is already PROCESSING. Then the gate (own id excluded), {@code betweenGateAndInsert}
+     * (the Twilio REST call), the contact INSERT ({@code QUEUED} with {@code agent_id}, as the adapters do) and
+     * COMPLETED. A busy gate sends it back to PENDING.
+     */
+    private AgentGate callbackFlow(UUID callbackId, UUID agent, boolean reserveFirst, Runnable afterReserve,
+                                   Runnable betweenGateAndInsert) {
+        TenantContext.setTenantId(tenantId);
+        try {
+            if (reserveFirst) {
+                Integer reservedRows = tx.execute(st -> callbackRepository.updateStatusIfPending(callbackId,
+                        tenantId, "PROCESSING"));
+                assertThat(reservedRows).isEqualTo(1);
+                afterReserve.run();
+            }
+            AgentGate gate = inTx(() -> repository.checkAgentVoiceFree(tenantId, agent, callbackId));
+            if (gate != AgentGate.FREE) {
+                seed.update("UPDATE scheduled_callback SET status = 'PENDING' WHERE callback_id = ?", callbackId);
+                return gate;
+            }
+            betweenGateAndInsert.run();
+            seed.update("INSERT INTO contact (tenant_id, agent_id, channel, direction, status, callback_id) "
+                    + "VALUES (?, ?, 'PHONE', 'OUTBOUND', 'QUEUED', ?)", tenantId, agent, callbackId);
+            seed.update("UPDATE scheduled_callback SET status = 'COMPLETED' WHERE callback_id = ?", callbackId);
+            return gate;
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    /** The row is already PROCESSING (reserved earlier by the test). */
+    private AgentGate callbackFlow(UUID callbackId, UUID agent, Runnable betweenGateAndInsert) {
+        return callbackFlow(callbackId, agent, false, () -> { }, betweenGateAndInsert);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(15, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("latch timeout");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    @DisplayName("BE-237: okno bramka -> INSERT kontaktu: z rezerwacja routing dostaje AGENT_BUSY; KONTROLA bez rezerwacji -> podwojny przydzial")
+    void windowBetweenGateAndContactInsert() {
+        UUID queue = insertQueue();
+
+        // with the reservation (row PROCESSING, fresh): routing in the window is refused, one voice load in the end
+        UUID guarded = insertAgent();
+        UUID guardedCb = insertCallback(guarded, "PROCESSING", 0);
+        AssignmentResult[] inWindow = new AssignmentResult[1];
+        AgentGate gate = callbackFlow(guardedCb, guarded,
+                () -> inWindow[0] = route(insertQueuedInbound(queue), guarded, queue));
+        assertThat(gate).isEqualTo(AgentGate.FREE);
+        assertThat(inWindow[0]).isEqualTo(AssignmentResult.AGENT_BUSY);
+        assertThat(openVoiceContacts(guarded)).isEqualTo(1);
+
+        // CONTROL = the pre-BE-237 state: the very same flow, but the callback leaves no visible reservation
+        // (the row's updated_at is outside the TTL, i.e. the predicate does not see it). Routing in the window wins,
+        // then the callback's contact lands on the same agent: two voice contacts on one agent.
+        UUID unguarded = insertAgent();
+        UUID unguardedCb = insertCallback(unguarded, "PROCESSING", OccupiedSlot.CALLBACK_RESERVATION_TTL_SECONDS + 60);
+        AgentGate controlGate = callbackFlow(unguardedCb, unguarded,
+                () -> inWindow[0] = route(insertQueuedInbound(queue), unguarded, queue));
+        assertThat(controlGate).isEqualTo(AgentGate.FREE);
+        assertThat(inWindow[0]).isEqualTo(AssignmentResult.ASSIGNED);
+        assertThat(openVoiceContacts(unguarded)).as("without the reservation: double booking").isEqualTo(2);
+    }
+
+    /** Start order of one race iteration. */
+    private enum Order { SIMULTANEOUS, ROUTING_FIRST, CALLBACK_RESERVES_FIRST }
+
+    @Test
+    @DisplayName("BE-237: wyscig callback x routing o jednego agenta (x100, prawdziwy Postgres, callback od PENDING): dokladnie jeden zwyciezca, nigdy 2 polaczenia; obie kolejnosci wystapily")
+    void callbackVersusRoutingExactlyOneWins() throws Exception {
+        UUID queue = insertQueue();
+        int callbackWins = 0;
+        int routingWins = 0;
+        int freeRaceCallbackWins = 0;
+        int freeRaceRoutingWins = 0;
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 100; i++) {
+                Order order = Order.values()[i % 3];
+                UUID agent = insertAgent();
+                UUID callbackId = insertCallback(agent, "PENDING", 0);
+                Map<String, Object> contact = insertQueuedInbound(queue);
+                CyclicBarrier barrier = new CyclicBarrier(2);
+                CountDownLatch routingDone = new CountDownLatch(1);
+                CountDownLatch reserved = new CountDownLatch(1);
+                Future<AgentGate> cb = pool.submit(() -> {
+                    barrier.await(10, TimeUnit.SECONDS);
+                    if (order == Order.ROUTING_FIRST) {
+                        await(routingDone);
+                    }
+                    return callbackFlow(callbackId, agent, true, reserved::countDown, () -> {
+                        try {
+                            Thread.sleep(2);   // the Twilio REST round trip
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    });
+                });
+                Future<AssignmentResult> rt = pool.submit(() -> {
+                    barrier.await(10, TimeUnit.SECONDS);
+                    if (order == Order.CALLBACK_RESERVES_FIRST) {
+                        await(reserved);
+                    }
+                    try {
+                        return route(contact, agent, queue);
+                    } finally {
+                        routingDone.countDown();
+                    }
+                });
+                AgentGate gate = cb.get(30, TimeUnit.SECONDS);
+                AssignmentResult routed = rt.get(30, TimeUnit.SECONDS);
+
+                boolean callbackWon = gate == AgentGate.FREE;
+                boolean routingWon = routed == AssignmentResult.ASSIGNED;
+                assertThat(callbackWon ^ routingWon).as("exactly one winner, iteration %d (%s: gate=%s, routed=%s)",
+                        i, order, gate, routed).isTrue();
+                assertThat(openVoiceContacts(agent)).as("voice load, iteration %d (%s)", i, order).isEqualTo(1);
+                if (callbackWon) {
+                    callbackWins++;
+                    assertThat(routed).isEqualTo(AssignmentResult.AGENT_BUSY);
+                } else {
+                    routingWins++;
+                    assertThat(gate).isEqualTo(AgentGate.BUSY);
+                    assertThat(seed.queryForObject("SELECT status FROM scheduled_callback WHERE callback_id = ?",
+                            String.class, callbackId)).as("backed-off callback returns to PENDING").isEqualTo("PENDING");
+                }
+                switch (order) {
+                    case ROUTING_FIRST -> assertThat(routingWon).as("routing started first, iteration %d", i).isTrue();
+                    case CALLBACK_RESERVES_FIRST -> assertThat(callbackWon)
+                            .as("the reservation was committed before routing, iteration %d", i).isTrue();
+                    case SIMULTANEOUS -> {
+                        if (callbackWon) {
+                            freeRaceCallbackWins++;
+                        } else {
+                            freeRaceRoutingWins++;
+                        }
+                    }
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(callbackWins + routingWins).isEqualTo(100);
+        // by construction both orders occur (34 iterations force each); the free-running third is informational:
+        // either side may win it, so it is reported but not asserted as a ratio
+        assertThat(routingWins).as("routing won at least once").isPositive();
+        assertThat(callbackWins).as("callback won at least once").isPositive();
+        System.out.printf("BE-237 race: callback %d / routing %d (free-running: %d / %d)%n", callbackWins,
+                routingWins, freeRaceCallbackWins, freeRaceRoutingWins);
+    }
+
+    /** Pre-BE-237 predicate, test scope: the production fragments WITHOUT the callback branch. */
+    private static final String LEGACY_VOICE_LOAD_SQL = "SELECT (EXISTS (SELECT 1 FROM contact c WHERE "
+            + "c.agent_id = ?::uuid AND c.tenant_id = ?::uuid AND " + OccupiedSlot.VOICE_CONTACT_LOAD_SQL + ")"
+            + " OR EXISTS (SELECT 1 FROM campaign_contact d WHERE d.tenant_id = ?::uuid AND d.dialing_agent_id = ?::uuid"
+            + " AND " + OccupiedSlot.VOICE_DIALING_LOAD_SQL + "))";
+
+    @Test
+    @DisplayName("BE-237 KONTROLA: ten sam wyscig (callback od PENDING, routing w oknie bramka->INSERT) z predykatem sprzed BE-237 (bez galezi callbacku) -> podwojny przydzial w kazdej iteracji")
+    void controlLegacyPredicateDoubleBooksInTheRace() throws Exception {
+        // guard: the legacy SQL really is the production predicate minus the callback branch
+        assertThat(OccupiedSlot.VOICE_LOAD_CONDITION_SQL)
+                .startsWith(LEGACY_VOICE_LOAD_SQL.substring("SELECT ".length(), LEGACY_VOICE_LOAD_SQL.length() - 1));
+        UUID queue = insertQueue();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 30; i++) {
+                UUID agent = insertAgent();
+                UUID callbackId = insertCallback(agent, "PENDING", 0);
+                Map<String, Object> contact = insertQueuedInbound(queue);
+                CountDownLatch gateDone = new CountDownLatch(1);
+                CountDownLatch routingDone = new CountDownLatch(1);
+                // the callback thread parks in the Twilio RTT window until routing has passed its (legacy) check;
+                // the window is synchronised on purpose: a free-running control would be flaky
+                Future<AgentGate> cb = pool.submit(() -> callbackFlow(callbackId, agent, true, () -> { }, () -> {
+                    gateDone.countDown();
+                    await(routingDone);
+                }));
+                Future<AssignmentResult> rt = pool.submit(() -> {
+                    await(gateDone);
+                    try {
+                        return harness.assignWithPredicate(tenantId, (UUID) contact.get("contact_id"),
+                                ((java.sql.Timestamp) contact.get("started_at")).toInstant(), agent, queue,
+                                LEGACY_VOICE_LOAD_SQL, new Object[]{agent.toString(), tenantId.toString(),
+                                        tenantId.toString(), agent.toString()});
+                    } finally {
+                        routingDone.countDown();
+                    }
+                });
+                assertThat(cb.get(30, TimeUnit.SECONDS)).isEqualTo(AgentGate.FREE);
+                assertThat(rt.get(30, TimeUnit.SECONDS)).isEqualTo(AssignmentResult.ASSIGNED);
+                assertThat(openVoiceContacts(agent)).as("without the callback branch: double booking, iteration %d", i)
+                        .isEqualTo(2);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("BE-237 R1: sonda rezerwacji callbacku korzysta z idx_scheduled_callback_agent_status (EXPLAIN, 20k wierszy po ANALYZE)")
+    void callbackReservationProbeUsesTheAgentStatusIndex() {
+        List<UUID> agents = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            agents.add(insertAgent());
+        }
+        String agentArray = "ARRAY['" + String.join("','", agents.stream().map(UUID::toString).toList())
+                + "']::uuid[]";
+        seed.update("INSERT INTO scheduled_callback (tenant_id, agent_id, phone, scheduled_at, status, updated_at) "
+                + "SELECT ?, (" + agentArray + ")[1 + (i % 20)], '+48600000001', NOW(), "
+                + "CASE WHEN i % 500 = 0 THEN 'PROCESSING' ELSE 'COMPLETED' END, NOW() - (i * INTERVAL '1 minute') "
+                + "FROM generate_series(1, 20000) AS i", tenantId);
+        seed.execute("ANALYZE scheduled_callback");
+
+        // enable_seqscan = off (transaction-local) makes the test independent of planner statistics / cost settings:
+        // it asks "CAN the probe use the index", which is what the index definition guarantees
+        List<String> plan = new TransactionTemplate(new DataSourceTransactionManager(superPool)).execute(st -> {
+            seed.execute("SET LOCAL enable_seqscan = off");
+            return seed.queryForList("EXPLAIN " + OccupiedSlot.VOICE_LOAD_EXISTS_SQL, String.class,
+                    OccupiedSlot.voiceLoadParams(agents.get(3), tenantId));
+        });
+
+        assertThat(String.join("\n", plan)).contains("idx_scheduled_callback_agent_status");
     }
 
     // =========================================================================

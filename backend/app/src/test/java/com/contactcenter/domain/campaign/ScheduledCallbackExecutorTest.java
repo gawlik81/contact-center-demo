@@ -8,6 +8,10 @@ import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.security.TenantContext;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -92,7 +97,7 @@ class ScheduledCallbackExecutorTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
 
         // BE-230 P1: by default the agent holds no voice load
-        when(campaignContactRepository.checkAgentVoiceFree(any(), any())).thenReturn(AgentGate.FREE);
+        when(campaignContactRepository.checkAgentVoiceFree(any(), any(), any())).thenReturn(AgentGate.FREE);
     }
 
     @AfterEach
@@ -274,7 +279,7 @@ class ScheduledCallbackExecutorTest {
     void executeScheduledCallbacks_agentHoldsVoiceLoad_callbackRevertedToPending() {
         ScheduledCallback callback = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, "+48123456789");
         givenDueAgentCallbackWithAvailableAgent(callback);
-        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID)).thenReturn(AgentGate.BUSY);
+        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID)).thenReturn(AgentGate.BUSY);
 
         executor.executeScheduledCallbacks();
 
@@ -289,7 +294,7 @@ class ScheduledCallbackExecutorTest {
     void executeScheduledCallbacks_agentLockTimeout_callbackRevertedToPending() {
         ScheduledCallback callback = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, "+48123456789");
         givenDueAgentCallbackWithAvailableAgent(callback);
-        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID)).thenReturn(AgentGate.LOCK_TIMEOUT);
+        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID)).thenReturn(AgentGate.LOCK_TIMEOUT);
 
         executor.executeScheduledCallbacks();
 
@@ -297,6 +302,59 @@ class ScheduledCallbackExecutorTest {
         verify(callbackRepository).updateStatus(CALLBACK_ID, "PENDING", TENANT_ID);
         verify(lockSkipMetrics).recordAgentSkipped(LockSkipMetrics.SOURCE_CALLBACK, LockSkipMetrics.REASON_LOCK_TIMEOUT);
         verify(lockSkipMetrics, never()).recordAgentContention(any());
+    }
+
+    @Test
+    @DisplayName("BE-237: cofniecie callbacku (agent zajety) loguje na DEBUG (nie INFO) i zwieksza metryke contention przy kazdym ticku")
+    void executeScheduledCallbacks_repeatedBackOff_debugLogAndMetric() {
+        ScheduledCallback callback = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, "+48123456789");
+        givenDueAgentCallbackWithAvailableAgent(callback);
+        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID)).thenReturn(AgentGate.BUSY);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(ScheduledCallbackExecutor.class);
+        Level previous = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            executor.executeScheduledCallbacks();
+            executor.executeScheduledCallbacks();
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previous);
+        }
+
+        List<ILoggingEvent> backOffs = appender.list.stream()
+                .filter(e -> e.getFormattedMessage().contains("cofam callback")).toList();
+        assertThat(backOffs).hasSize(2).allMatch(e -> e.getLevel() == Level.DEBUG);
+        verify(lockSkipMetrics, times(2)).recordAgentContention(LockSkipMetrics.SOURCE_CALLBACK);
+    }
+
+    @Test
+    @DisplayName("BE-237 D6: wyjatek w bramce nie przerywa partii - callback wraca do PENDING (WARN), kolejny jest realizowany, Twilio nie ruszone dla pierwszego")
+    void executeScheduledCallbacks_gateThrows_revertsToPendingAndContinuesBatch() {
+        UUID secondId = UUID.randomUUID();
+        UUID secondAgent = UUID.randomUUID();
+        ScheduledCallback first = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, "+48123456789");
+        ScheduledCallback second = buildCallback(secondId, TENANT_ID, secondAgent, "+48123456780");
+        when(tenantService.getActiveTenants()).thenReturn(List.of(activeTenant));
+        when(callbackRepository.findDueCallbacks(eq(TENANT_ID), anyInt())).thenReturn(List.of(first, second));
+        when(callbackRepository.updateStatusIfPending(any(), eq(TENANT_ID), eq("PROCESSING"))).thenReturn(1);
+        AppUser available = mock(AppUser.class);
+        when(available.getStatus()).thenReturn(AppUser.UserStatus.AVAILABLE);
+        when(userService.findAgentByIdAndTenantId(any(), eq(TENANT_ID))).thenReturn(java.util.Optional.of(available));
+        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID))
+                .thenThrow(new IllegalStateException("db down"));
+        CallSession session = mock(CallSession.class);
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
+
+        executor.executeScheduledCallbacks();
+
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "PENDING", TENANT_ID);
+        verify(telephonyAdapter, times(1)).initiateCall(eq(TENANT_ID), any(), eq("+48123456780"), eq(secondAgent),
+                any(), eq(secondId));
+        verify(callbackRepository).updateStatus(secondId, "COMPLETED", TENANT_ID);
     }
 
     @Test
@@ -309,7 +367,7 @@ class ScheduledCallbackExecutorTest {
 
         executor.executeScheduledCallbacks();
 
-        verify(campaignContactRepository, never()).checkAgentVoiceFree(any(), any());
+        verify(campaignContactRepository, never()).checkAgentVoiceFree(any(), any(), any());
     }
 
     // =========================================================================
@@ -442,7 +500,7 @@ class ScheduledCallbackExecutorTest {
         executor.executeScheduledCallbacks();
 
         // then – brak zapisu DIALING w campaign_contact (BE-230: jedyna interakcja to bramka wyłączności agenta)
-        verify(campaignContactRepository).checkAgentVoiceFree(TENANT_ID, AGENT_ID);
+        verify(campaignContactRepository).checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID);
         verify(campaignContactRepository, never()).markAsDialingForCallback(any(), any(), any());
         verifyNoMoreInteractions(campaignContactRepository);
 

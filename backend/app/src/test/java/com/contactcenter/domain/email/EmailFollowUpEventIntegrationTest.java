@@ -138,6 +138,7 @@ class EmailFollowUpEventIntegrationTest {
     void tearDown() {
         TenantContext.clear();
         jdbc.update("DELETE FROM email_message WHERE tenant_id = ?", tenantId);
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(jdbc, "Tenant BE-154 %", "Tenant B BE-154 %");
     }
 
     /** Real agent + contact rows: the atomic UPDATE re-checks the contact state in the database. */

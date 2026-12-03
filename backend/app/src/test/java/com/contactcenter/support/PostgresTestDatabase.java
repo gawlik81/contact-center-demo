@@ -104,6 +104,20 @@ public final class PostgresTestDatabase {
         return password;
     }
 
+    /**
+     * Usuwa wiersze {@code contact} tenantow o nazwach pasujacych do wzorcow {@code LIKE}. Kontenery sa wspoldzielone
+     * w obrebie JVM, a {@code contact_default} jest zbiorem danych dla planisty: porzucone otwarte kontakty (QUEUED/
+     * ASSIGNED/ACTIVE/ON_HOLD) zawyzaja statystyki partycji i psuja testy kosztowe EXPLAIN w innych klasach
+     * ({@code ProgressiveDialerCampaignLockIntegrationTest#agentFreeProbeUsesV151Indexes}). Test, ktory zatwierdza
+     * kontakty, sprzata je w {@code @AfterEach}/{@code @AfterAll} tym helperem (lub wlasnym DELETE ... WHERE tenant_id).
+     */
+    public static void purgeContactsOfTenantsNamed(JdbcTemplate jdbc, String... nameLikePatterns) {
+        for (String pattern : nameLikePatterns) {
+            jdbc.update("DELETE FROM contact WHERE tenant_id IN (SELECT tenant_id FROM tenant WHERE name LIKE ?)",
+                    pattern);
+        }
+    }
+
     /** Wstawia tenanta (minimalny wiersz) i zwraca jego UUID. */
     public static UUID insertTenant(JdbcTemplate jdbc, String name) {
         UUID tenantId = UUID.randomUUID();

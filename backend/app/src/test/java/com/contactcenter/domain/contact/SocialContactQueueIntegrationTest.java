@@ -77,6 +77,7 @@ class SocialContactQueueIntegrationTest {
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(jdbc, "Tenant BE-155 %", "Other BE-154 %", "Other BE-168 %");
     }
 
     private Contact socialContact(String channel, UUID queue) {

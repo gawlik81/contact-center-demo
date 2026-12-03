@@ -3445,3 +3445,42 @@ _None identified._ Brak uwag W.
 
 ### Summary (re-review)
 ⭐⭐⭐⭐½ (4,5/5) — W1 i W2 skutecznie zamknięte bez regresji; zostają tylko nity (martwe klucze i18n, utrata fokusu przy `disabled`, wyciek mocka prototypu w teście); można mergować.
+
+## Review: FE-178 — obsługa statusu `FAILED` w listach callbacków (agent + supervisor) — 2026-12-03
+
+Zakres: `git diff -- frontend/` (callback.model.ts, 2 strony callbacków ts/html/scss, i18n pl/en/de/uk) + 2 nowe specy. Bez zmian poza zakresem (BE/DB, "zaplanuj ponownie" nietknięte).
+
+#### Wymagane
+_Brak blokerów._
+
+#### Do rozważenia
+- **W1 — typ nieszczery wobec drutu.** `callback.model.ts:88` i `:52` (`status: CallbackStatus`) obiecują zamknięty zbiór, a ticket sam mówi, że backend może wysłać nieznany status. Ścieżka "unknown" w komponentach jest więc nieosiągalna w typach (stąd `status: string` w helperach i rzutowanie `as CallbackListItem` w specach). Działa poprawnie w runtime (`isCallbackStatus` nie przecieka — to jest guard, nie cast), ale typ DTO kłamie. Opcja: `status: CallbackStatus | (string & {})` w DTO odpowiedzi (a `CallbackStatus` zostawić dla `CallbackListParams.status`, czyli requestu), wtedy spec nie potrzebuje rzutowań. Komentarz w l. 1-5 przyznaje to ("not exhaustive on the wire"), więc rozbieżność jest świadoma — ale wtedy typ powinien ją odzwierciedlać.
+- **W2 — duplikacja helperów etykiet.** `agent-callbacks-page.component.ts:173-179` i `supervisor-callbacks-page.component.ts:211-218` mają identyczne `getStatusLabel`/`getStatusClass` różniące się tylko prefiksem i18n (`agent.callbacksPage.statusLabels` vs `supervisor.callbacks.statusLabels`; oba słowniki mają identyczne wartości w pl/en). Wspólny helper `callbackStatusLabel(transloco, status, keyPrefix)` w modelu lub wspólny klucz `common.callbackStatus.*` usunąłby 2x4 duplikaty tłumaczeń i ryzyko rozjazdu przy kolejnym statusie. Nie blokuje, ale to trzeci taki ticket w tym obszarze.
+- **W3 — cross-feature i18n (potwierdzone).** Strona agenta czyta `supervisor.callbacks.status*` w filtrze (`agent-callbacks-page.component.html:29-33`), a strona supervisora `agent.callbacks.filterStatusLabel` (`supervisor-callbacks-page.component.html:26`) — to drugie to NOWE sprzężenie dodane w tym diffie (wcześniej twardy polski string). Pierwsze jest pre-existing i diff tylko je rozszerza o `statusFailed`, więc nie jest to regres; ale warto wynieść do `common.*` (razem z W2) zamiast pogłębiać. Jedyny drugi `statusFailed` w repo (`supervisor.settings.dataRetention.history`) to inny kontekst — brak kolizji.
+- **W4 — `isEditable()` nadal porównuje do literału** (`agent-...ts:192`, `supervisor-...ts:230`). Poprawne i testowane (FAILED i nieznany → disabled), ale nie wykorzystuje nowego typu; `status === 'PENDING'` nie ma ochrony kompilatora przed literówką. Drobiazg.
+- **W5 — testy: duplikat 1:1 między dwoma specami** (cały plik skopiowany, ~100 linii). Rozważ współdzielony `describe` factory. Poza tym testy są behawioralne (render DOM, klasa badge, tekst, disabled na przyciskach) i asercja `toHaveBeenLastCalledWith(expect.objectContaining({ status: 'FAILED' }))` faktycznie weryfikuje parametr przekazany do serwisu — ale to granica serwisu (mock `listCallbacks`), nie URL `?status=FAILED`. Test `callback.service` na query-param nie dodany; `callback.service.ts` nie ma w ogóle speca (sprawdzone) — serializacja `status` do query-param nie jest nigdzie testowana (luka względem kryterium "przekazuje go do API"). Brak też bezpośrednich testów jednostkowych `isCallbackStatus`/`callbackStatusBadgeClass` (pokryte pośrednio).
+- **W6 — brak testu parytetu kluczy i18n** w tym diffie; ticket go wymaga ("test parytetu kluczy zielony"). Globalny `core/i18n/i18n-key-parity.spec.ts` istnieje i pokrywa pliki (diff dodaje klucze we wszystkich 4 plikach, 3 miejsca, wartości sprawdzone: Nieudane/Failed/Fehlgeschlagen/Невдале) — W6 zamknięte.
+
+#### Nity
+- `supervisor-callbacks-page.component.html:117` i agent `:100`: `aria-label` na `<span>` bez roli jest ignorowany/niezalecany przez czytniki (ARIA: naming prohibited on generic) i dubluje widoczny tekst; tekst `Nieudane` w badge już zapewnia a11y "nie tylko kolor". Pre-existing wzorzec; można usunąć zamiast przenosić do i18n.
+- `getStatusLabel` zwraca surową wartość (`:174`/`:212`) — zgodne z ticketem; surowy `MYSTERY` w UI jest akceptowalny jako diagnostyka.
+- `*.scss`: `&--red` dopisane po `&--grey` w obu plikach (duplikat reguł badge w 2 SCSS — pre-existing). Tokeny `--danger-soft`/`--danger-text` istnieją w `styles.scss:155-156` (light) i `:215-216` (dark), brak hex i fallbacków. OK.
+- `agent-callbacks-page.component.ts:75`: `isCallbackStatus(status) ? status : null` — poprawnie zastępuje rzutowanie; `|| null` dla pustego stringa zachowane semantycznie.
+
+#### Positive Observations
+- `isCallbackStatus` jako prawdziwy type guard + `Record<CallbackStatus, CallbackBadgeClass>` daje wyczerpalność w czasie kompilacji (nowy status bez klasy = błąd kompilacji), a nieznany → `badge--grey` bez wyjątku.
+- Nieznana wartość filtra nie trafia do API (test `BOGUS → null`).
+- Dwa twarde polskie aria-label w supervisorze przeniesione do i18n (efekt uboczny, ale zgodny z konwencją).
+- Zakres dyscyplinowany: brak ruszania BE/DB ani "zaplanuj ponownie".
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Poprawna, bezpieczna typowo i dobrze przetestowana zmiana bez blokerów; zostają do rozważenia nieszczery typ DTO (W1), duplikacja helperów/i18n między stronami (W2/W3) i brak potwierdzenia testu serializacji `status` w serwisie (W5).
+
+#### Re-review FE-178 (W1-W5 + helper testowy) — 2026-12-03
+
+- **W1-W6 zamknięte.** `CallbackStatusWire` w odpowiedziach (`CallbackListItem`), `CallbackListParams.status` zostaje `CallbackStatus`; `callbackStatusLabel`/`callbackStatusBadgeClass`/`isCallbackEditable` w modelu; wspólny namespace `common.callbackStatus.*` + `common.callbackStatusFilterLabel` usuwa sprzężenie agent<->supervisor; martwy `aria-label` ze `<span>` usunięty; nowe `callback.service.spec.ts` (query `status=FAILED`, pominięty dla null) i `callback.model.spec.ts`.
+- **Helper `callback-status-page.spec-helper.ts` — nie wycieka do bundla, ale jest w programie TS aplikacji (N1, nit).** `tsconfig.app.json` ma `include: src/**/*.ts`, `exclude: src/**/*.spec.ts`, więc plik `*.spec-helper.ts` jest kompilowany z aplikacją. Do bundla nie trafia (esbuild idzie od `main.ts`, nikt z kodu aplikacji go nie importuje). Sprawdzone: `tsc`/`ngc -p tsconfig.app.json --noEmit` czyste, a typy vitest wchodzą tylko przez jawny import (`types: []`). Ryzyka: (a) type-check aplikacji zależy od devDependency vitest/@angular/core/testing i importu JSON z `public/` — kruche przy zmianie tsconfig; (b) w repo nie ma konwencji dla helperów testowych (brak innych `*.spec-helper.ts`/`testing/`), więc to nowy precedens. Zalecenie: dodać `"src/**/*.spec-helper.ts"` do `exclude` w `tsconfig.app.json` i do `include` w `tsconfig.spec.json` (lub zmienić nazwę na `*.spec-helper.spec.ts`-bezpieczny wzorzec); wtedy helper jest typowany tylko pod testami. Nie blokuje.
+- Pozostałe: brak nowych uwag; `isCallbackEditable` z typowaną stałą domyka W4.
+
+### Summary (re-review)
+⭐⭐⭐⭐½ (4,5/5) — wszystkie uwagi zaadresowane, brak must-fix; zostaje drobny nit z wyłączeniem helpera testowego z kompilacji aplikacji.

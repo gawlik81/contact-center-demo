@@ -138,14 +138,25 @@
                     type="button"
                     class="btn-call"
                     [class.btn-call--loading]="callingRecordId() === record.recordId"
+                    [class.btn-call--cooldown]="cooldownSeconds() > 0"
                     [disabled]="!isAvailable() || callingRecordId() !== null"
+                    [attr.aria-disabled]="cooldownSeconds() > 0 ? true : null"
                     (click)="callRecord(row.group, record)"
-                    [attr.aria-label]="'Zadzwon do ' + record.phone"
+                    [attr.aria-label]="
+                      cooldownSeconds() > 0
+                        ? ('agent.manualCampaign.callRetryIn'
+                          | transloco: { phone: record.phone, seconds: cooldownSeconds() })
+                        : ('agent.manualCampaign.callTo' | transloco: { phone: record.phone })
+                    "
                     [attr.aria-busy]="callingRecordId() === record.recordId"
                     [title]="isAvailable() ? '' : ('agent.manualCampaign.changeStatusToCall' | transloco)"
                   >
                     @if (callingRecordId() === record.recordId) {
                       <span class="btn-call__spinner" aria-hidden="true"></span>
+                    } @else if (cooldownSeconds() > 0) {
+                      <span class="btn-call__cooldown" aria-hidden="true">{{
+                        'agent.manualCampaign.cooldownSeconds' | transloco: { seconds: cooldownSeconds() }
+                      }}</span>
                     } @else {
                       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="13" height="13">
                         <path

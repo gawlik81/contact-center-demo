@@ -1,5 +1,10 @@
 {
   "common": {
+    "appUpdate": {
+      "message": "Eine neue Version der Anwendung ist verfügbar — bitte Seite neu laden",
+      "refresh": "Neu laden",
+      "dismiss": "Hinweis schließen"
+    },
     "save": "Speichern",
     "cancel": "Abbrechen",
     "delete": "Löschen",
@@ -611,7 +616,14 @@
       "errorLoad": "Kampagnen konnten nicht geladen werden.",
       "callError": "Anruf konnte nicht initiiert werden.",
       "callRecordNotFound": "Datensatz nicht gefunden.",
-      "callInitiating": "Anruf wird initiiert an"
+      "callInitiating": "Anruf wird initiiert an",
+      "callTo": "{{ phone }} anrufen",
+      "callRetryIn": "Wählen pausiert, erneut versuchen in {{ seconds }} s ({{ phone }})",
+      "callSystemBusy": "System vorübergehend ausgelastet, bitte gleich erneut versuchen",
+      "callAgentBusy": "Sie haben bereits ein aktives Gespräch oder einen laufenden Wählvorgang. Beenden Sie es, bevor Sie erneut anrufen.",
+      "callRecordUnavailable": "Dieser Datensatz wurde von einem anderen Agenten übernommen oder hat den Status geändert. Die Liste wurde aktualisiert.",
+      "callOutcomeUnknown": "Serverfehler: Der Anruf wurde möglicherweise bereits ausgelöst. Prüfen Sie Softphone und Datensatzstatus, bevor Sie erneut anrufen.",
+      "cooldownSeconds": "{{ seconds }} s"
     },
     "emailContact": {
       "loadingLabel": "E-Mail-Nachrichten werden geladen",

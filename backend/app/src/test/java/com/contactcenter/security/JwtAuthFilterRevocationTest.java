@@ -6,6 +6,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -15,6 +18,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,6 +26,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @DisplayName("JwtAuthFilter (BE-249): znacznik 'uniewaznione od' i bramka statusu tenanta na sciezce HTTP")
@@ -129,5 +134,58 @@ class JwtAuthFilterRevocationTest {
         run();
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    // ---- BE-263: sciezki publiczne = PublicPathsConfig.PUBLIC_PREFIXES (jedno zrodlo prawdy) ----
+
+    static Stream<String> publicPrefixes() {
+        return PublicPathsConfig.PUBLIC_PREFIXES.stream();
+    }
+
+    @ParameterizedTest
+    @MethodSource("publicPrefixes")
+    @DisplayName("kazdy prefiks PublicPathsConfig jest publiczny dla JwtAuthFilter (tez z dopisanym sufiksem)")
+    void everyPublicPrefixIsPublicForJwtFilter(String prefix) {
+        assertThat(filter.isPublicPath(prefix)).isTrue();
+        assertThat(filter.isPublicPath(prefix + "x")).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/agents", "/api/auth/mfa/verify", "/api/auth/logout",
+            "/api/integrations", "/api/campaigns"})
+    @DisplayName("sciezki chronione nie sa publiczne dla JwtAuthFilter")
+    void protectedPathsAreNotPublic(String path) {
+        assertThat(filter.isPublicPath(path)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/logs", "/ws/info", "/ws-native", "/api/oauth/FACEBOOK/callback",
+            "/api/webhooks/whatsapp", "/plugin-assets/x/index.html", "/plugin-ui-sdk.js"})
+    @DisplayName("publiczna sciezka z Bearer: brak parse/blacklisty/loadUser, filterChain wywolany")
+    void publicPathWithBearerSkipsAllProcessing(String path) throws Exception {
+        boolean post = path.startsWith("/api/logs") || path.startsWith("/api/webhooks/");
+        MockHttpServletRequest request = new MockHttpServletRequest(post ? "POST" : "GET", path);
+        request.setRequestURI(path);
+        request.addHeader("Authorization", "Bearer tok");
+        MockFilterChain chain = mock(MockFilterChain.class);
+
+        filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+        verifyNoInteractions(jwtParser, blacklist, userDetailsService, revocation, gate);
+        verify(chain).doFilter(any(), any());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    @DisplayName("regresja: sciezka chroniona z Bearer nadal przechodzi przez parse")
+    void protectedPathWithBearerStillParsesToken() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/agents");
+        request.setRequestURI("/api/agents");
+        request.addHeader("Authorization", "Bearer tok");
+
+        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        verify(jwtParser).parse("tok");
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
     }
 }

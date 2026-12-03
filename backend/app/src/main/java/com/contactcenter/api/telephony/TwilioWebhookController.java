@@ -133,7 +133,7 @@ public class TwilioWebhookController {
    * Brak odpowiedzi lub niepoprawny Content-Type skutkuje błędem 12300 i rozłączeniem.
    *
    * <p>Endpoint jest <strong>publiczny</strong> (bez JWT) – dodany do SecurityConfig
-   * i TenantFilter.PUBLIC_PATH_PREFIXES przez prefix {@code /api/telephony/webhook}.
+   * i {@code PublicPathsConfig.PUBLIC_PREFIXES} przez prefix {@code /api/telephony/webhook}.
    *
    * <p><strong>Uwaga:</strong> wyjątki obsługiwane lokalnie (try/catch) – nigdy nie
    * propagują do {@link com.contactcenter.api.GlobalExceptionHandler}, który zwróciłby

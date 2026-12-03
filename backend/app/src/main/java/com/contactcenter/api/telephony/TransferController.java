@@ -28,7 +28,7 @@ import java.util.UUID;
  * w ramach statusu – alfabetycznie po nazwisku.
  *
  * <p>Endpoint wymaga JWT – nie jest publiczny. Nie należy dodawać go
- * do {@code TenantFilter.PUBLIC_PATH_PREFIXES}.
+ * do {@code PublicPathsConfig.PUBLIC_PREFIXES}.
  */
 @Slf4j
 @RestController

@@ -14,7 +14,7 @@ import java.util.UUID;
  * Rekordy tworzone są przez {@link com.contactcenter.domain.campaign.DialerCallbackHandlerImpl}
  * gdy agent ustawi dyspozycję CALLBACK po rozmowie.
  *
- * <p>Statusy: PENDING → PROCESSING → COMPLETED | CANCELLED.
+ * <p>Statusy: PENDING → PROCESSING → COMPLETED | CANCELLED | FAILED (V154).
  * Dialer pobiera rekordy w statusie PENDING, których {@code scheduledAt <= NOW()}.
  */
 @Entity
@@ -73,7 +73,7 @@ public class ScheduledCallback {
     private String notes;
 
     /**
-     * Status callbacku. Wartości: PENDING, PROCESSING, COMPLETED, CANCELLED.
+     * Status callbacku. Wartości: PENDING, PROCESSING, COMPLETED, CANCELLED, FAILED (V154).
      * Mapuje na VARCHAR(20) w PostgreSQL.
      */
     @Column(name = "status", nullable = false, length = 20)

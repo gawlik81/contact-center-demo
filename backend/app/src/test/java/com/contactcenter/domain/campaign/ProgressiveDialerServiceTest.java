@@ -126,7 +126,8 @@ class ProgressiveDialerServiceTest {
         // BE-230: per-agent lock acquired (AgentAssignmentLock runs through a ConnectionCallback) and the probe says
         // "AVAILABLE, no voice load" (one row: available + voice_busy)
         when(jdbcTemplate.execute(any(org.springframework.jdbc.core.ConnectionCallback.class))).thenReturn(true);
-        when(jdbcTemplate.queryForMap(contains("FROM app_user"), any(), any(), any(), any(), any(), any()))
+        when(jdbcTemplate.queryForMap(contains("FROM app_user"), any(), any(), any(), any(), any(), any(), any(), any(),
+                any()))
                 .thenReturn(Map.of("available", true, "voice_busy", false));
         when(jdbcTemplate.update(contains("SET status = 'DIALING'"), any(), any(), any(), any(), any(), any()))
                 .thenReturn(1);

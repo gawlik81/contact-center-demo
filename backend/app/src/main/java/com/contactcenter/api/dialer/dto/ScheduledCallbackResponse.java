@@ -19,7 +19,7 @@ import java.util.UUID;
  * @param lastName        nazwisko klienta (może być null)
  * @param scheduledAt     zaplanowany moment wykonania oddzwonienia
  * @param notes           notatka agenta (może być null)
- * @param status          aktualny status callbacku (PENDING, PROCESSING, COMPLETED, CANCELLED)
+ * @param status          aktualny status callbacku (PENDING, PROCESSING, COMPLETED, CANCELLED, FAILED)
  * @param createdAt       moment utworzenia rekordu
  * @param sourceType      źródło callbacku (CAMPAIGN_CALLBACK, INBOUND_CALLBACK)
  * @param originContactId UUID kontaktu źródłowego dla INBOUND_CALLBACK (może być null)

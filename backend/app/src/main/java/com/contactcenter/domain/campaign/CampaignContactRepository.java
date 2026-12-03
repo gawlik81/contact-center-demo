@@ -347,19 +347,26 @@ class CampaignContactRepository extends TenantAwareRepository {
      * first (bounded wait), so a routing / dialer claim that already passed its own check and is about to write
      * finishes (commits) before the load is read - the read is never stale against an in-flight claimer.
      *
-     * <p><strong>Limit of this gate:</strong> a callback leaves NO visible reservation (its DIALING record has
-     * {@code dialing_agent_id = NULL} by design, BE-173 M-1; a non-campaign callback has no campaign record at all)
-     * until {@code initiateCall} inserts the contact, so a claim in that gap still sees the agent as free. See
-     * 04-backend.md section 4.6 "paths outside the lock".
+     * <p>BE-237: the window after this gate (lock released at commit) up to the contact INSERT of
+     * {@code initiateCall} is covered by the callback's own {@code PROCESSING} row, which
+     * {@link OccupiedSlot#VOICE_LOAD_CONDITION_SQL} counts as a voice load for {@link OccupiedSlot#CALLBACK_RESERVATION_TTL_SECONDS}.
+     * The 3-argument form excludes the asking callback's own row (it is PROCESSING before it gets here).
      */
     @Transactional
     public AgentGate checkAgentVoiceFree(UUID tenantId, UUID agentId) {
+        return checkAgentVoiceFree(tenantId, agentId, null);
+    }
+
+    /** @param callbackId the callback asking (its own PROCESSING reservation is ignored); null = none */
+    @Transactional
+    public AgentGate checkAgentVoiceFree(UUID tenantId, UUID agentId, UUID callbackId) {
         assertSameTenant(tenantId);
         setTenantContextInDb(tenantId);
         if (!AgentAssignmentLock.tryAcquire(jdbcTemplate, tenantId, agentId, agentLockTimeoutMs)) {
             return AgentGate.LOCK_TIMEOUT;
         }
-        return OccupiedSlot.hasVoiceLoad(jdbcTemplate, tenantId, agentId) ? AgentGate.BUSY : AgentGate.FREE;
+        return OccupiedSlot.hasVoiceLoad(jdbcTemplate, tenantId, agentId, callbackId)
+                ? AgentGate.BUSY : AgentGate.FREE;
     }
 
     /**

@@ -158,54 +158,23 @@ class ScheduledCallbackExecutor {
             return;
         }
 
-        if (callback.getAgentId() != null) {
-            boolean agentAvailable = userService
-                    .findAgentByIdAndTenantId(callback.getAgentId(), callback.getTenantId())
-                    .map(agent -> agent.getStatus() == AppUser.UserStatus.AVAILABLE)
-                    .orElse(false);
-
-            if (!agentAvailable) {
-                log.info("[CallbackExecutor] Agent {} niedostępny – cofam callback {} do PENDING",
-                        callback.getAgentId(), callback.getCallbackId());
-                callbackRepository.updateStatus(callback.getCallbackId(), "PENDING", callback.getTenantId());
-                return;
-            }
-
-            // BE-230 P1: the agent is AVAILABLE per status, but may still hold a voice contact (ringing ASSIGNED,
-            // outbound QUEUED) or a DIALING record - checked under the per-agent lock shared with routing / dialer.
-            // Busy or lock timeout: the callback goes back to PENDING and is retried on the next tick.
-            AgentGate gate = campaignContactRepository.checkAgentVoiceFree(callback.getTenantId(),
-                    callback.getAgentId());
-            if (gate != AgentGate.FREE) {
-                if (gate == AgentGate.BUSY) {
-                    lockSkipMetrics.recordAgentContention(LockSkipMetrics.SOURCE_CALLBACK);
-                } else {
-                    lockSkipMetrics.recordAgentSkipped(LockSkipMetrics.SOURCE_CALLBACK,
-                            LockSkipMetrics.REASON_LOCK_TIMEOUT);
-                }
-                log.info("[CallbackExecutor] Agent {} ma połączenie głosowe / lock niedostępny ({}) – cofam callback {} do PENDING",
-                        callback.getAgentId(), gate, callback.getCallbackId());
-                callbackRepository.updateStatus(callback.getCallbackId(), "PENDING", callback.getTenantId());
-                return;
-            }
-        }
-
         boolean isCampaignCallback = callback.getCampaignId() != null
                 && callback.getCampaignContactRecordId() != null;
 
-        log.info("[CallbackExecutor] Inicjowanie oddzwonienia: callbackId={}, phone={}, agentId={}, tenant={}, kampanijny={}",
-                callback.getCallbackId(), maskPhone(callback.getPhone()),
-                callback.getAgentId(), callback.getTenantId(), isCampaignCallback);
-
-        // Dla callbacków kampanijnych: ustaw status DIALING bez inkrementowania attempt_count
-        if (isCampaignCallback) {
-            campaignContactRepository.markAsDialingForCallback(
-                    callback.getCampaignContactRecordId(),
-                    callback.getCampaignId(),
-                    callback.getTenantId()
-            );
-            log.debug("[CallbackExecutor] campaign_contact {} → DIALING (callback attempt, bez inkrementacji attempt_count)",
-                    callback.getCampaignContactRecordId());
+        // BE-237: everything up to (not including) the Twilio call. An exception here (DB error in the gate, in
+        // markAsDialingForCallback, in the agent lookup) means NO call was placed, so the callback goes back to
+        // PENDING instead of staying PROCESSING (which would now also reserve the agent) and the batch goes on.
+        boolean proceed;
+        try {
+            proceed = prepareDial(callback, isCampaignCallback);
+        } catch (Exception e) {
+            log.warn("[CallbackExecutor] Błąd przed inicjacją połączenia dla callbackId={} – cofam do PENDING: {}",
+                    callback.getCallbackId(), e.getMessage(), e);
+            revertToPendingQuietly(callback);
+            return;
+        }
+        if (!proceed) {
+            return;
         }
 
         try {
@@ -251,7 +220,7 @@ class ScheduledCallbackExecutor {
         } catch (TelephonyAdapter.TelephonyException e) {
             log.error("[CallbackExecutor] Błąd telefonii dla callbackId={}: {}",
                     callback.getCallbackId(), e.getMessage(), e);
-            callbackRepository.updateStatus(callback.getCallbackId(), "FAILED", callback.getTenantId());
+            markFailedQuietly(callback);
             // Cofnij DIALING → CALLBACK: initiateCall() nie zostało wykonane, rekord musi wrócić do kolejki
             if (isCampaignCallback) {
                 campaignContactRepository.revertDialingToCallback(
@@ -267,7 +236,7 @@ class ScheduledCallbackExecutor {
         } catch (Exception e) {
             log.error("[CallbackExecutor] Nieoczekiwany błąd dla callbackId={}: {}",
                     callback.getCallbackId(), e.getMessage(), e);
-            callbackRepository.updateStatus(callback.getCallbackId(), "FAILED", callback.getTenantId());
+            markFailedQuietly(callback);
             if (isCampaignCallback) {
                 campaignContactRepository.revertDialingToCallback(
                         callback.getCampaignContactRecordId(),
@@ -278,6 +247,92 @@ class ScheduledCallbackExecutor {
                 log.warn("[CallbackExecutor] campaign_contact {} cofnięty DIALING → CALLBACK po nieoczekiwanym błędzie (callbackId={})",
                         callback.getCampaignContactRecordId(), callback.getCallbackId());
             }
+        }
+    }
+
+    /**
+     * Pre-dial steps: agent availability, the voice-load gate and, for campaign callbacks, DIALING without an
+     * attempt increment.
+     *
+     * @return false = the callback was backed off to PENDING (agent unavailable / busy / lock timeout)
+     */
+    private boolean prepareDial(ScheduledCallback callback, boolean isCampaignCallback) {
+        if (callback.getAgentId() != null) {
+            boolean agentAvailable = userService
+                    .findAgentByIdAndTenantId(callback.getAgentId(), callback.getTenantId())
+                    .map(agent -> agent.getStatus() == AppUser.UserStatus.AVAILABLE)
+                    .orElse(false);
+
+            if (!agentAvailable) {
+                lockSkipMetrics.recordAgentSkipped(LockSkipMetrics.SOURCE_CALLBACK,
+                        LockSkipMetrics.REASON_STATUS_CHANGED);
+                log.debug(
+                        "[CallbackExecutor] Agent {} niedostępny – cofam callback {} do PENDING",
+                        callback.getAgentId(), callback.getCallbackId());
+                callbackRepository.updateStatus(callback.getCallbackId(), "PENDING", callback.getTenantId());
+                return false;
+            }
+
+            // BE-230 P1: the agent is AVAILABLE per status, but may still hold a voice contact (ringing ASSIGNED,
+            // outbound QUEUED) or a DIALING record - checked under the per-agent lock shared with routing / dialer.
+            // Busy or lock timeout: the callback goes back to PENDING and is retried on the next tick.
+            // BE-237: the callback is already PROCESSING (a reservation visible to routing / dialer from now on until
+            // the contact exists), so its own id is excluded - it must not block itself.
+            AgentGate gate = campaignContactRepository.checkAgentVoiceFree(callback.getTenantId(),
+                    callback.getAgentId(), callback.getCallbackId());
+            if (gate != AgentGate.FREE) {
+                if (gate == AgentGate.BUSY) {
+                    lockSkipMetrics.recordAgentContention(LockSkipMetrics.SOURCE_CALLBACK);
+                } else {
+                    lockSkipMetrics.recordAgentSkipped(LockSkipMetrics.SOURCE_CALLBACK,
+                            LockSkipMetrics.REASON_LOCK_TIMEOUT);
+                }
+                // DEBUG: the same callback is retried every tick; the volume is visible in the lock-skip metrics
+                log.debug(
+                        "[CallbackExecutor] Agent {} ma połączenie głosowe / lock niedostępny ({}) – cofam callback {} do PENDING",
+                        callback.getAgentId(), gate, callback.getCallbackId());
+                callbackRepository.updateStatus(callback.getCallbackId(), "PENDING", callback.getTenantId());
+                return false;
+            }
+        }
+
+        log.info("[CallbackExecutor] Inicjowanie oddzwonienia: callbackId={}, phone={}, agentId={}, tenant={}, kampanijny={}",
+                callback.getCallbackId(), maskPhone(callback.getPhone()),
+                callback.getAgentId(), callback.getTenantId(), isCampaignCallback);
+
+        // Dla callbacków kampanijnych: ustaw status DIALING bez inkrementowania attempt_count
+        if (isCampaignCallback) {
+            campaignContactRepository.markAsDialingForCallback(
+                    callback.getCampaignContactRecordId(),
+                    callback.getCampaignId(),
+                    callback.getTenantId()
+            );
+            log.debug("[CallbackExecutor] campaign_contact {} → DIALING (callback attempt, bez inkrementacji attempt_count)",
+                    callback.getCampaignContactRecordId());
+        }
+        return true;
+    }
+
+    /**
+     * FAILED after a telephony / unexpected error; never throws, so the campaign record is still reverted and the
+     * batch goes on. If even this write fails the row stays PROCESSING and {@code OrphanedDialingReaper} settles it.
+     */
+    private void markFailedQuietly(ScheduledCallback callback) {
+        try {
+            callbackRepository.updateStatus(callback.getCallbackId(), "FAILED", callback.getTenantId());
+        } catch (Exception e) {
+            log.error("[CallbackExecutor] Nie udało się zapisać FAILED dla callbacku {} (zostanie rozstrzygnięty przez reaper): {}",
+                    callback.getCallbackId(), e.getMessage());
+        }
+    }
+
+    /** Back to PENDING after a failure that happened before any call was placed; never throws. */
+    private void revertToPendingQuietly(ScheduledCallback callback) {
+        try {
+            callbackRepository.updateStatus(callback.getCallbackId(), "PENDING", callback.getTenantId());
+        } catch (Exception e) {
+            log.warn("[CallbackExecutor] Nie udało się cofnąć callbacku {} do PENDING (zostanie zresetowany przez reaper): {}",
+                    callback.getCallbackId(), e.getMessage());
         }
     }
 

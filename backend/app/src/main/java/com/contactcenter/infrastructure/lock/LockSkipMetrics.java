@@ -38,6 +38,14 @@ public class LockSkipMetrics {
      * {@code reason} ({@value #REASON_STATUS_CHANGED} | {@value #REASON_LOCK_TIMEOUT}).
      */
     public static final String METRIC_AGENT_SKIPPED = "agent.assignment.skipped";
+    /**
+     * BE-237: callbacks stuck in PROCESSING reset by the reaper. Tag {@code outcome}: {@value #OUTCOME_COMPLETED}
+     * (a contact carries the callback id, the call was placed) | {@value #OUTCOME_FAILED} (no contact: marked FAILED,
+     * never retried automatically - a second call to the customer is the worse failure; V154 allows the status).
+     */
+    public static final String METRIC_CALLBACK_RESET = "callback.processing.reset";
+    public static final String OUTCOME_COMPLETED = "completed";
+    public static final String OUTCOME_FAILED = "failed";
     public static final String SOURCE_ROUTING = "routing";
     public static final String SOURCE_DIALER = "dialer";
     public static final String SOURCE_CALLBACK = "callback";
@@ -56,6 +64,8 @@ public class LockSkipMetrics {
     private final Counter routingSkipped;
     private final Counter callStateLost;
     private final Counter dialingReaped;
+    private final Counter callbackResetCompleted;
+    private final Counter callbackResetFailed;
 
     public LockSkipMetrics(MeterRegistry meterRegistry) {
         for (String source : SOURCES) {
@@ -69,6 +79,8 @@ public class LockSkipMetrics {
         this.routingSkipped = meterRegistry.counter(METRIC, "type", TYPE_ROUTING);
         this.callStateLost = meterRegistry.counter(METRIC_CALL_STATE_LOST);
         this.dialingReaped = meterRegistry.counter(METRIC_DIALING_REAPED);
+        this.callbackResetCompleted = meterRegistry.counter(METRIC_CALLBACK_RESET, "outcome", OUTCOME_COMPLETED);
+        this.callbackResetFailed = meterRegistry.counter(METRIC_CALLBACK_RESET, "outcome", OUTCOME_FAILED);
     }
 
     /** Increments the skip counter for the given type (counters are registered once, no per-call lookup). */
@@ -92,5 +104,10 @@ public class LockSkipMetrics {
 
     public void recordDialingReaped(int count) {
         dialingReaped.increment(count);
+    }
+
+    /** BE-237: stuck PROCESSING callbacks reset by the reaper, per outcome ({@code OUTCOME_*}). */
+    public void recordCallbackReset(String outcome, int count) {
+        (OUTCOME_FAILED.equals(outcome) ? callbackResetFailed : callbackResetCompleted).increment(count);
     }
 }

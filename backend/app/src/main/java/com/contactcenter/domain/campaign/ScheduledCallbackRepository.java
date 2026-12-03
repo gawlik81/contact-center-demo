@@ -480,7 +480,7 @@ class ScheduledCallbackRepository extends TenantAwareRepository {
      * <p>Używane przez dialer przy zmianie statusu PENDING → PROCESSING lub COMPLETED.
      *
      * @param callbackId UUID callbacku
-     * @param newStatus  nowy status (PENDING, PROCESSING, COMPLETED, CANCELLED)
+     * @param newStatus  nowy status (PENDING, PROCESSING, COMPLETED, CANCELLED, FAILED)
      * @param tenantId   UUID tenanta (walidacja cross-tenant)
      * @return liczba zaktualizowanych wierszy (0 gdy callback nie istnieje lub inny tenant)
      */

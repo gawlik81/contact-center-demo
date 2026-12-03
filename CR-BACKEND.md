@@ -6010,3 +6010,63 @@ Zakres: CrossTenantAspectPublicPathConsistencyTest.java, SecurityConfig.java (di
 - Follow-upy z pierwszego review pozostają otwarte i poza zakresem BE-261: usunięcie nadmiarowego `/api/auth/mfa/` z aspektu (P3), `JwtAuthFilter` → `PublicPathsConfig` (P3), prefiksy ze slashem (P4).
 
 **Ocena po poprawkach: ⭐⭐⭐⭐½ (4.5/5)** — wszystkie uwagi T1–T5 zamknięte poprawnie, test jest czytelny, pilnuje spójności w obu kierunkach i faktycznego runtime; zostają tylko kosmetyczne nity. Można mergować.
+
+---
+
+## Review: BE-262 + BE-263 (CrossTenantAspect, JwtAuthFilter, PublicPathsConfig, testy) — 2026-12-03
+
+Zakres: CrossTenantAspect.java, JwtAuthFilter.java, PublicPathsConfig.java, Javadoc w PublicController/TransferController/TwilioWebhookController, CrossTenantAspectPublicPathConsistencyTest.java, JwtAuthFilterRevocationTest.java. Review statyczny + grep, bez uruchamiania mvn.
+
+### Weryfikacja założeń BE-263 (kluczowe ryzyko R1)
+- `SecurityContextHolder` jest w całym `src/main` używany WYŁĄCZNIE w `JwtAuthFilter` — żaden kontroler/serwis nie czyta SecurityContext, a w `api/telemetry`, `api/plugin/PluginAssetController`, `api/social` nie ma `@AuthenticationPrincipal`/`Principal`/`Authentication`. Twierdzenie potwierdzone.
+- `FrontendLogController`: userId/tenantId pochodzą z body (`entry.userId()`, `sanitize`), MDC `feTenantId/feUserId` — z tożsamości tokenu nic nie czyta.
+- WS: jedyny punkt auth to `WebSocketAuthInterceptor` (STOMP CONNECT → `StompPrincipal`); w `src/main` brak `HandshakeInterceptor`/`DefaultHandshakeHandler`/`getUserPrincipal`. `WebSocketFanoutSubscriber` używa Principal ze STOMP, nie z HTTP.
+- Wszystkie nowo pomijane prefiksy mają `permitAll` w `SecurityConfig` (`/ws/**`, `/ws-native/**`, `/api/logs`, `/api/webhooks/**`, `/plugin-assets/**`, `/plugin-ui-sdk.js`), a `/api/oauth/*/callback` jest permitAll. Jedyny kontroler pod `/api/oauth/` to callback (`SocialOAuthController:149`); pozostałe metody tego kontrolera są pod `/api/integrations/**` (poza listą, nadal JWT). Brak mapowania pod `/api/oauth/` innego niż callback → brak regresji 401. Gdyby w przyszłości powstał (np. `/api/oauth/x`), i tak już dziś byłby 401 (TenantFilter go pomija, a SecurityConfig wymaga authenticated) — zmiana BE-263 tego nie pogarsza.
+- Look-alike: grep po `@*Mapping`/`@RequestMapping` — brak mapowań zaczynających się od `/ws…` (poza endpointami STOMP `/ws`, `/ws-native`) i `/api/logs…` (poza `/api/logs`). Brak bypassu ani regresji; i tak TenantFilter już traktował je jako publiczne, więc BE-263 niczego nie rozszerza ponad realny stan efektywny poza samym JwtAuthFilter. Bezpieczeństwo: skip JwtAuthFilter nie nadaje uprawnień (autoryzację robi SecurityConfig), look-alike z `anyRequest().authenticated()` dostałby 401 (brak authentication), nie dostęp.
+- BE-262: `/api/auth/mfa/**` nie jest w `PublicPathsConfig` ani permitAll → wymaga JWT, TenantFilter ustawia TenantContext; SUPER_ADMIN (null tenant) ma osobną gałąź aspektu. Usunięcie wpisu poprawne.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._ Efekt netto jest dodatni: żądania na ścieżki publiczne z (np. unieważnionym) Bearerem nie wykonują już parse + MGET Redis + loadUser, a awaria Redis nie generuje WARN na `/api/logs`/`/ws*`.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Jedno źródło prawdy (`PublicPathsConfig`) dla `TenantFilter` i `JwtAuthFilter`, zgodnie z regułą „dwa miejsca" z CLAUDE.md (reszta: SecurityConfig).
+
+### Wymagane (must-fix)
+_Brak._
+
+### Do rozważenia
+- **R1 (P4)** `JwtAuthFilter.isPublicPath` i `TenantFilter.isPublicPath` to dwie identyczne kopie logiki `PUBLIC_PREFIXES.stream().anyMatch(path::startsWith)`. Lista jest już jedna, ale semantykę dopasowania (startsWith) można zdryfować osobno. Rozważ `PublicPathsConfig.isPublic(String path)` (static) i użycie w obu filtrach — wtedy test `everyPublicPrefixIsPublicForJwtFilter` można przenieść do jednego miejsca.
+- **R2** Ticket BE-263 sugerował „rozważyć test spójności SecurityConfig ↔ PublicPathsConfig ↔ JwtAuthFilter". Zrobiono spójność JwtAuthFilter↔PublicPathsConfig (przez wspólną stałą + test), ale SecurityConfig ↔ PublicPathsConfig nadal jest utrzymywane ręcznie (np. `/api/oauth/` vs `/api/oauth/*/callback`; `/api/logs` vs `/api/logs`). Dobrze byłoby jawnie zapisać decyzję „nie robimy" w TASKS-BACKEND albo założyć follow-up (MockMvc po każdym prefiksie: brak 401/403 bez JWT).
+- **R3** Test BE-263 `everyPublicPrefixIsPublicForJwtFilter` weryfikuje tylko `isPublicPath` na prefiksie i prefiksie+`x`, a nie integralność z `TenantFilter`. Skoro `TenantFilter.isPublicPath` jest private, dublowanie nie jest pilnowane testem; po R1 to się rozwiąże.
+- **R4** Brak testu look-alike dokumentującego aktualne zachowanie (`/wsfoo`, `/api/logsX` → public). Ticket nazywa to P4, ale jeden przypadek „charakteryzujący" pomógłby przy przyszłej zmianie na prefiksy ze slashem.
+
+### Nity
+- N1: w obu testach pełne FQN inline (`org.junit.jupiter.params.provider.ValueSource`, `java.util.UUID`, `org.mockito.Mockito.verifyNoInteractions`) zamiast importów — niespójne ze stylem pliku.
+- N2: `JwtAuthFilter` Javadoc klasy — linia `<p>Dla publicznych endpointów ({@link ...}) filtr przepuszcza…` > 120 znaków; zawiń.
+- N3: `publicPathWithBearerSkipsAllProcessing` używa metody POST dla wszystkich ścieżek (w tym `/ws/info`, `/plugin-ui-sdk.js` — realnie GET); filtr nie zależy od metody, więc to kosmetyka.
+- N4: komentarz Javadoc w `PublicPathsConfig` mówi, że lista w `SecurityConfig` jest „zsynchronizowana" — bez testu to deklaracja, nie gwarancja (por. R2).
+
+### ✅ Positive Observations
+- Test `protectedPathWithBearerStillParsesToken` jest dobrą regresją odwrotną (chronione ścieżki nadal parsują token) a `verifyNoInteractions(jwtParser, blacklist, userDetailsService, revocation, gate)` realnie dowodzi kryterium akceptacji „brak parse/MGET/loadUser".
+- Nowy test MFA sprawdza oba kierunki (z TenantContext 0 ERROR, bez — 1 ERROR, brak wpisu trace), więc pokrywa R1 z BE-262 i nie przechodzi przypadkiem.
+- Usunięcie `ASPECT_ONLY_EXCEPTIONS` upraszcza test spójności (ścisła podlista) i usuwa martwy test.
+- Zmiany w Javadoc kontrolerów (PublicController, TransferController, TwilioWebhookController) poprawiają nieaktualne odwołania do nieistniejących `PUBLIC_PATH_PREFIXES`.
+- Autor uczciwie odnotował notatkę P4 o look-alike w Javadoc `PublicPathsConfig` zamiast cichej zmiany prefiksów.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — Refaktor poprawny i bezpieczny: wszystkie założenia R1 potwierdzone grepem (SecurityContext czytany tylko w JwtAuthFilter, WS auth wyłącznie w STOMP CONNECT, każdy nowo pomijany prefiks ma permitAll, brak look-alike mapowań), testy dowodzą kryteriów akceptacji; zostają drobne uwagi (duplikacja `isPublicPath` w dwóch filtrach, brak testu SecurityConfig↔PublicPathsConfig, nity stylistyczne). Brak must-fix; można mergować.
+
+### Re-review: BE-262 + BE-263 po poprawkach (R1, R3, R4, nity) — 2026-12-03
+
+Zakres: git diff tych samych plików + TenantFilter.java + nowy PublicPathsConfigTest.java. Review statyczny.
+
+- **R1/R3 zamknięte** — `PublicPathsConfig.isPublic(path)` (static, null-safe) używane przez `JwtAuthFilter.isPublicPath` i `TenantFilter.isPublicPath`; semantyka startsWith jest w jednym miejscu, zgodność filtrów wynika z konstrukcji.
+- **R4 zamknięte** — `PublicPathsConfigTest` charakteryzuje look-alike (`/wsfoo`, `/api/logsX` → true) z komentarzem „zaktualizuj przy zmianie na prefiksy ze slashem"; obejmuje też null, ścieżki chronione (w tym `/api/auth/mfa/verify`) i każdy prefiks.
+- **R2** — świadomie odroczone do BE-264; Javadoc `PublicPathsConfig` uczciwie mówi, że `SecurityConfig` jest utrzymywany ręcznie i nietestowany.
+- **Nity** — importy zamiast FQN, zawinięty Javadoc, GET/POST per ścieżka: wykonane.
+- Nowe uwagi: brak. Drobiazg (nit): testy `JwtAuthFilterRevocationTest.everyPublicPrefixIsPublicForJwtFilter` i `PublicPathsConfigTest.everyPrefixIsPublic` częściowo się dublują — akceptowalne (jeden pilnuje delegacji z filtra, drugi samej metody).
+
+**Ocena po poprawkach: ⭐⭐⭐⭐⭐ (5/5)** — wszystkie uwagi zamknięte lub świadomie odroczone z follow-upem, brak nowych problemów.

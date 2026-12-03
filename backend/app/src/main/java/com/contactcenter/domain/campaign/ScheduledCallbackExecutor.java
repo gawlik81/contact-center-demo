@@ -58,6 +58,7 @@ class ScheduledCallbackExecutor {
     private final CampaignContactRepository campaignContactRepository;
     private final StringRedisTemplate redisTemplate;
     private final LockSkipMetrics lockSkipMetrics;
+    private final ProgressiveDialerService progressiveDialerService;
 
     @Value("${dialer.callback-executor.batch-size:50}")
     private int batchSize;
@@ -177,10 +178,11 @@ class ScheduledCallbackExecutor {
             return;
         }
 
+        CallSession session;
         try {
             String fromNumber = resolveCallbackFromNumber(callback.getTenantId());
 
-            CallSession session = telephonyAdapter.initiateCall(
+            session = telephonyAdapter.initiateCall(
                     callback.getTenantId(),
                     fromNumber,
                     callback.getPhone(),
@@ -188,40 +190,12 @@ class ScheduledCallbackExecutor {
                     callback.getCampaignId(),   // campaignId – null dla callbacków inbound (nie kampanijnych)
                     callback.getCallbackId()    // powiąż kontakt z oddzwonieniem
             );
-
-            // Dla callbacków kampanijnych: zapisz klucze Redis umożliwiające obsługę wyniku przez DialerCallbackHandler
-            if (isCampaignCallback && session != null && session.getCallId() != null) {
-                String callSid = session.getCallId();
-                String redisCallKey = "dialer:call:" + callSid;
-                String redisCallbackMarkerKey = "dialer:callback-attempt:" + callSid;
-
-                // Format zgodny z DialerCallbackHandler.onCallHangup(): recordId,campaignId,agentId,tenantId
-                // agentId może być null dla callbacków bez przypisanego agenta – używamy zero UUID jako placeholder
-                UUID agentId = callback.getAgentId();
-                String agentIdStr = agentId != null ? agentId.toString() : "00000000-0000-0000-0000-000000000000";
-                String callState = callback.getCampaignContactRecordId() + ","
-                        + callback.getCampaignId() + ","
-                        + agentIdStr
-                        + "," + callback.getTenantId();
-
-                redisTemplate.opsForValue().set(redisCallKey, callState, 1800, TimeUnit.SECONDS);
-                redisTemplate.opsForValue().set(redisCallbackMarkerKey, "true", 1800, TimeUnit.SECONDS);
-
-                log.debug("[CallbackExecutor] Redis: dialer:call:{}={}, dialer:callback-attempt:{}=true (TTL 1800s)",
-                        callSid, callState, callSid);
-            }
-
-            // Sukces – oznacz callback jako COMPLETED
-            callbackRepository.updateStatus(callback.getCallbackId(), "COMPLETED", callback.getTenantId());
-
-            log.info("[CallbackExecutor] Oddzwonienie zakończone sukcesem: callbackId={}",
-                    callback.getCallbackId());
-
         } catch (TelephonyAdapter.TelephonyException e) {
+            // Definite rejection by the provider: no call exists, the record goes back to the callback queue.
             log.error("[CallbackExecutor] Błąd telefonii dla callbackId={}: {}",
                     callback.getCallbackId(), e.getMessage(), e);
             markFailedQuietly(callback);
-            // Cofnij DIALING → CALLBACK: initiateCall() nie zostało wykonane, rekord musi wrócić do kolejki
+            // Cofnij DIALING → CALLBACK: połączenie nie powstało, rekord musi wrócić do kolejki
             if (isCampaignCallback) {
                 campaignContactRepository.revertDialingToCallback(
                         callback.getCampaignContactRecordId(),
@@ -232,21 +206,81 @@ class ScheduledCallbackExecutor {
                 log.warn("[CallbackExecutor] campaign_contact {} cofnięty DIALING → CALLBACK po błędzie telefonii (callbackId={})",
                         callback.getCampaignContactRecordId(), callback.getCallbackId());
             }
-
+            return;
         } catch (Exception e) {
-            log.error("[CallbackExecutor] Nieoczekiwany błąd dla callbackId={}: {}",
-                    callback.getCallbackId(), e.getMessage(), e);
+            // BE-266 / R1: anything else (SDK timeout / ApiConnectionException, failure after the REST call) = OUTCOME
+            // UNKNOWN: the call may exist. NEVER revert to CALLBACK / PENDING (second call to the customer): the
+            // callback is FAILED (never retried automatically, same owner rule as the BE-237 reaper) and the campaign
+            // record follows the "may have been placed" resolution (NO_ANSWER with floored delay / NOT_REACHED).
+            lockSkipMetrics.recordCallOutcomeUnknown(LockSkipMetrics.SOURCE_CALLBACK);
+            log.warn("[CallbackExecutor] initiateCall zakończone wyjątkiem o nieznanym wyniku (callbackId={}, "
+                    + "tenant={}): {} - bez ponownego dzwonienia", callback.getCallbackId(), callback.getTenantId(),
+                    e.getClass().getSimpleName());
             markFailedQuietly(callback);
-            if (isCampaignCallback) {
-                campaignContactRepository.revertDialingToCallback(
-                        callback.getCampaignContactRecordId(),
-                        callback.getCampaignId(),
-                        callback.getTenantId(),
-                        callback.getScheduledAt()
-                );
-                log.warn("[CallbackExecutor] campaign_contact {} cofnięty DIALING → CALLBACK po nieoczekiwanym błędzie (callbackId={})",
-                        callback.getCampaignContactRecordId(), callback.getCallbackId());
+            releaseCampaignRecordQuietly(callback, isCampaignCallback);
+            return;
+        }
+
+        // BE-266: from here the call EXISTS. Nothing below may revert the callback / record to a re-dialable state;
+        // a failure is logged (WARN, no PII) and resolved safely.
+        if (isCampaignCallback && session != null && session.getCallId() != null) {
+            try {
+                saveCampaignCallbackRedisState(callback, session.getCallId());
+            } catch (Exception e) {
+                lockSkipMetrics.recordCallStateLost(LockSkipMetrics.SOURCE_CALLBACK);
+                log.warn("[CallbackExecutor] Połączenie zainicjowane, ale zapis stanu w Redis nie powiódł się "
+                        + "(callbackId={}, rekord={}, tenant={}): {} - rekord DIALING -> NO_ANSWER/NOT_REACHED, "
+                        + "callback COMPLETED (bez ponownego dzwonienia)",
+                        callback.getCallbackId(), callback.getCampaignContactRecordId(), callback.getTenantId(),
+                        e.getMessage());
+                releaseCampaignRecordQuietly(callback, true);
             }
+        }
+
+        // Sukces – oznacz callback jako COMPLETED (kontakt istnieje). Błąd tego zapisu nie cofa niczego:
+        // wiersz zostaje PROCESSING, a reaper (BE-237) rozstrzyga go na COMPLETED, bo kontakt istnieje.
+        try {
+            callbackRepository.updateStatus(callback.getCallbackId(), "COMPLETED", callback.getTenantId());
+            log.info("[CallbackExecutor] Oddzwonienie zakończone sukcesem: callbackId={}",
+                    callback.getCallbackId());
+        } catch (Exception e) {
+            log.warn("[CallbackExecutor] Połączenie zainicjowane, ale zapis COMPLETED dla callbacku {} nie powiódł się "
+                    + "(zostanie rozstrzygnięty przez reaper): {}", callback.getCallbackId(), e.getMessage());
+        }
+    }
+
+    /** Redis keys that let {@code DialerCallbackHandler} settle the result of a campaign callback call. */
+    private void saveCampaignCallbackRedisState(ScheduledCallback callback, String callSid) {
+        String redisCallKey = "dialer:call:" + callSid;
+        String redisCallbackMarkerKey = "dialer:callback-attempt:" + callSid;
+
+        // Format zgodny z DialerCallbackHandler.onCallHangup(): recordId,campaignId,agentId,tenantId
+        // agentId może być null dla callbacków bez przypisanego agenta – używamy zero UUID jako placeholder
+        UUID agentId = callback.getAgentId();
+        String agentIdStr = agentId != null ? agentId.toString() : "00000000-0000-0000-0000-000000000000";
+        String callState = callback.getCampaignContactRecordId() + ","
+                + callback.getCampaignId() + ","
+                + agentIdStr
+                + "," + callback.getTenantId();
+
+        redisTemplate.opsForValue().set(redisCallKey, callState, 1800, TimeUnit.SECONDS);
+        redisTemplate.opsForValue().set(redisCallbackMarkerKey, "true", 1800, TimeUnit.SECONDS);
+
+        log.debug("[CallbackExecutor] Redis: dialer:call:{}={}, dialer:callback-attempt:{}=true (TTL 1800s)",
+                callSid, callState, callSid);
+    }
+
+    /** "Call may have been placed" resolution of the linked campaign record; never throws. */
+    private void releaseCampaignRecordQuietly(ScheduledCallback callback, boolean isCampaignCallback) {
+        if (!isCampaignCallback) {
+            return;
+        }
+        try {
+            progressiveDialerService.releaseCallbackDialAfterMayHaveBeenPlaced(
+                    callback.getCampaignContactRecordId(), callback.getCampaignId(), callback.getTenantId());
+        } catch (Exception e) {
+            log.error("[CallbackExecutor] Nie udało się wyjść z DIALING dla rekordu {} (callbackId={}) - zostaje reaperowi: {}",
+                    callback.getCampaignContactRecordId(), callback.getCallbackId(), e.getMessage());
         }
     }
 

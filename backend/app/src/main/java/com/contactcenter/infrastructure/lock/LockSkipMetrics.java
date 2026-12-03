@@ -25,7 +25,7 @@ public class LockSkipMetrics {
 
     /**
      * A call was placed but its Redis state could not be saved (record moved out of DIALING). BE-238: tag {@code source}
-     * ({@value #SOURCE_DIALER} | {@value #SOURCE_MANUAL}).
+     * ({@value #SOURCE_DIALER} | {@value #SOURCE_MANUAL} | {@value #SOURCE_CALLBACK}).
      */
     public static final String METRIC_CALL_STATE_LOST = "dialer.call_state_lost";
     /**

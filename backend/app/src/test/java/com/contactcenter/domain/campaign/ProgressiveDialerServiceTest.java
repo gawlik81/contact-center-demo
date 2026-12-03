@@ -415,7 +415,6 @@ class ProgressiveDialerServiceTest {
         verify(jdbcTemplate).update(eq(ProgressiveDialerServiceImpl.CALL_STATE_LOST_SQL), eq(3), eq(3),
                 eq(ProgressiveDialerServiceImpl.MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES),
                 eq(RECORD_ID.toString()), eq(CAMPAIGN_ID.toString()), eq(TENANT_ID.toString()));
-        verify(campaignContactRepository, never()).revertDialingToPending(any(), any(), any());
     }
 
     @Test
@@ -437,7 +436,6 @@ class ProgressiveDialerServiceTest {
                 eq(RECORD_ID.toString()), eq(CAMPAIGN_ID.toString()), eq(TENANT_ID.toString()));
         assertThat(ProgressiveDialerServiceImpl.CALL_STATE_LOST_SQL).doesNotContain("'PENDING'")
                 .contains("status = 'DIALING'").contains("dialing_agent_id = NULL");
-        verify(campaignContactRepository, never()).revertDialingToPending(any(), any(), any());
     }
 
     @Test

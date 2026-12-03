@@ -407,8 +407,16 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
             });
             return false;
         } catch (RuntimeException e) {
-            // Wcześniej cofała to transakcja obejmująca całość; teraz cofamy claim jawnie (DIALING -> PENDING).
-            revertClaimQuietly(recordId, campaignId, tenantId);
+            // BE-266 / R1: wyjątek inny niż TelephonyException (timeout / ApiConnectionException SDK, błąd po create())
+            // = WYNIK NIEZNANY: żądanie mogło dotrzeć do Twilio i połączenie może żyć. NIGDY DIALING -> PENDING
+            // (drugie połączenie do klienta). Rekord -> NO_ANSWER z opóźnieniem (z minimum) / NOT_REACHED, agent
+            // zwolniony (dialing_agent_id czyszczone); wyjątek propaguje się dalej, a finally wywołującego zwalnia token.
+            lockSkipMetrics.recordCallOutcomeUnknown(LockSkipMetrics.SOURCE_DIALER);
+            log.warn("[Dialer] initiateCall zakończone wyjątkiem o nieznanym wyniku (kontakt={}, kampania={}, "
+                    + "tenant={}): {} - rekord DIALING -> NO_ANSWER/NOT_REACHED (bez PENDING)",
+                    recordId, campaignId, tenantId, e.getClass().getSimpleName());
+            releaseMayHaveBeenPlaced(recordId, campaignId, tenantId,
+                    campaign.getMaxAttempts(), campaign.getRetryDelayMinutes());
             throw e;
         }
 
@@ -424,13 +432,8 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
             log.error("[Dialer] Połączenie {} zainicjowane, ale zapis stanu w Redis nie powiódł się (kontakt {}, "
                     + "kampania {}): {} - rekord przenoszony z DIALING do NO_ANSWER/NOT_REACHED",
                     session.getCallId(), recordId, campaignId, e.getMessage(), e);
-            try {
-                inTx(() -> markCallStateLost(recordId, campaignId, tenantId,
-                        campaign.getMaxAttempts(), campaign.getRetryDelayMinutes()));
-            } catch (RuntimeException ex) {
-                log.error("[Dialer] Nie udało się wyjść z DIALING dla kontaktu {} (kampania {}) - zostaje reaperowi: {}",
-                        recordId, campaignId, ex.getMessage(), ex);
-            }
+            releaseMayHaveBeenPlaced(recordId, campaignId, tenantId,
+                    campaign.getMaxAttempts(), campaign.getRetryDelayMinutes());
         }
 
         // BE-085: Zapisz powiązanie contact ↔ campaign_contact_record i zaktualizuj last_contact_id
@@ -592,16 +595,6 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
             txTemplate = template;
         }
         return template.execute(status -> work.get());
-    }
-
-    /** Compensation for an unexpected failure after the claim: DIALING -> PENDING, never throws. */
-    private void revertClaimQuietly(UUID recordId, UUID campaignId, UUID tenantId) {
-        try {
-            campaignContactRepository.revertDialingToPending(recordId, campaignId, tenantId);
-        } catch (RuntimeException e) {
-            log.error("[Dialer] Nie udało się cofnąć DIALING -> PENDING dla kontaktu {} (kampania {}): {}",
-                    recordId, campaignId, e.getMessage(), e);
-        }
     }
 
     // =========================================================================
@@ -987,8 +980,8 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
     /**
      * Floor of the retry delay in the manual "call may have been placed" resolution: even a campaign with
      * {@code retry_delay_minutes = 0} must not let another agent / the dialer re-dial at once while the first call may
-     * still be live. Applied ONLY to the manual path (the shared {@code CALL_STATE_LOST_SQL} and the progressive
-     * dialer's own handling are untouched).
+     * still be live. Applied to every "may have been placed" resolution (manual, progressive dialer - BE-266 - and
+     * the scheduled-callback executor) through {@link #releaseMayHaveBeenPlaced}.
      */
     static final int MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES = 5;
 
@@ -1006,15 +999,38 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
         releaseMayHaveBeenPlaced(recordId, campaignId, tenantId, maxAttempts, retryDelayMinutes);
     }
 
-    private void releaseMayHaveBeenPlaced(UUID recordId, UUID campaignId, UUID tenantId,
-                                          int maxAttempts, int retryDelayMinutes) {
+    /**
+     * The one "call may have been placed" resolution (BE-266): DIALING -> NO_ANSWER with
+     * {@code max(retryDelayMinutes, MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES)} / NOT_REACHED, never PENDING. Never throws
+     * (a failure is left to the reaper).
+     */
+    @Override
+    public void releaseMayHaveBeenPlaced(UUID recordId, UUID campaignId, UUID tenantId,
+                                         int maxAttempts, int retryDelayMinutes) {
         int delay = Math.max(retryDelayMinutes, MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES);
         try {
             inTx(() -> markCallStateLost(recordId, campaignId, tenantId, maxAttempts, delay));
         } catch (RuntimeException ex) {
-            log.error("[ManualDialer] Nie udało się wyjść z DIALING dla rekordu {} (kampania {}) - zostaje reaperowi: {}",
+            log.error("[Dialer] Nie udało się wyjść z DIALING dla rekordu {} (kampania {}) - zostaje reaperowi: {}",
                     recordId, campaignId, ex.getMessage(), ex);
         }
+    }
+
+    @Override
+    public void releaseCallbackDialAfterMayHaveBeenPlaced(UUID recordId, UUID campaignId, UUID tenantId) {
+        int maxAttempts = DialerCallbackHandlerImpl.DEFAULT_MAX_ATTEMPTS;
+        int retryDelayMinutes = DialerCallbackHandlerImpl.DEFAULT_RETRY_DELAY_MINUTES;
+        try {
+            Campaign campaign = campaignRepository.findById(campaignId, tenantId).orElse(null);
+            if (campaign != null) {
+                maxAttempts = campaign.getMaxAttempts();
+                retryDelayMinutes = campaign.getRetryDelayMinutes();
+            }
+        } catch (RuntimeException e) {
+            log.warn("[CallbackExecutor] Nie udało się wczytać kampanii {} - używam wartości domyślnych: {}",
+                    campaignId, e.getMessage());
+        }
+        releaseMayHaveBeenPlaced(recordId, campaignId, tenantId, maxAttempts, retryDelayMinutes);
     }
 
     @Transactional

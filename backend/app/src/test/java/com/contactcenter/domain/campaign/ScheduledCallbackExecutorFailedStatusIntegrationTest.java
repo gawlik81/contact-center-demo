@@ -82,7 +82,8 @@ class ScheduledCallbackExecutorFailedStatusIntegrationTest {
         telephony = mock(TelephonyAdapter.class);
         executor = new ScheduledCallbackExecutor(tenantService, callbackRepository, telephony,
                 mock(UserService.class), mock(TenantTwilioConfigService.class), mock(CampaignContactRepository.class),
-                mock(StringRedisTemplate.class), new LockSkipMetrics(new SimpleMeterRegistry()));
+                mock(StringRedisTemplate.class), new LockSkipMetrics(new SimpleMeterRegistry()),
+                realDialerService());
         ReflectionTestUtils.setField(executor, "batchSize", 10);
         ReflectionTestUtils.setField(executor, "defaultOutboundNumber", "+48000000000");
     }
@@ -90,6 +91,22 @@ class ScheduledCallbackExecutorFailedStatusIntegrationTest {
     @AfterEach
     void cleanUp() {
         seed.update("DELETE FROM scheduled_callback WHERE tenant_id = ?", tenantId);
+        seed.update("DELETE FROM campaign_contact WHERE tenant_id = ?", tenantId);
+        seed.update("DELETE FROM campaign WHERE tenant_id = ?", tenantId);
+    }
+
+    /** Real "may have been placed" resolution (real SQL on real Postgres); the campaign has retry_delay 0. */
+    private ProgressiveDialerService realDialerService() {
+        CampaignRepository campaignRepository = mock(CampaignRepository.class);
+        when(campaignRepository.findById(any(), any())).thenAnswer(inv -> java.util.Optional.of(
+                Campaign.builder().campaignId(inv.getArgument(0)).tenantId(inv.getArgument(1)).name("c")
+                        .maxAttempts(3).retryDelayMinutes(0).build()));
+        return new ProgressiveDialerServiceImpl(campaignRepository, mock(CampaignAssignmentRepository.class),
+                mock(CampaignContactRepository.class), mock(com.contactcenter.domain.contact.ContactService.class),
+                mock(UserService.class), telephony, mock(StringRedisTemplate.class), seed,
+                mock(TenantTwilioConfigService.class),
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(superPool),
+                new LockSkipMetrics(new SimpleMeterRegistry()));
     }
 
     private UUID dueCallback() {
@@ -127,5 +144,49 @@ class ScheduledCallbackExecutorFailedStatusIntegrationTest {
 
         assertThat(status(first)).isEqualTo("FAILED");
         assertThat(status(second)).as("the batch was not aborted").isEqualTo("FAILED");
+    }
+
+    @Test
+    @DisplayName("BE-266 R1: nieznany wynik initiateCall dla callbacku kampanijnego -> callback FAILED, rekord NO_ANSWER/NOT_REACHED (nigdy CALLBACK/PENDING)")
+    void unknownOutcomeOfCampaignCallbackNeverRedials() {
+        UUID campaignId = UUID.randomUUID();
+        seed.update("INSERT INTO campaign (campaign_id, tenant_id, name) VALUES (?, ?, ?)",
+                campaignId, tenantId, "BE-266 " + campaignId);
+        UUID retry = campaignRecord(campaignId, "+48600100001", 1);
+        UUID exhausted = campaignRecord(campaignId, "+48600100002", 3);
+        UUID cb1 = campaignCallback(campaignId, retry, "+48600100001");
+        UUID cb2 = campaignCallback(campaignId, exhausted, "+48600100002");
+        when(telephony.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("connect timeout"));
+
+        executor.executeScheduledCallbacks();
+
+        assertThat(status(cb1)).isEqualTo("FAILED");
+        assertThat(status(cb2)).isEqualTo("FAILED");
+        assertThat(seed.queryForMap("SELECT status, dialing_agent_id, next_attempt_at IS NOT NULL AS has_next "
+                + "FROM campaign_contact WHERE record_id = ?", retry))
+                .containsEntry("status", "NO_ANSWER").containsEntry("dialing_agent_id", null)
+                .containsEntry("has_next", true);
+        assertThat(seed.queryForObject("SELECT EXTRACT(EPOCH FROM (next_attempt_at - updated_at))::int "
+                + "FROM campaign_contact WHERE record_id = ?", Integer.class, retry))
+                .as("floor 5 min despite retry_delay 0").isEqualTo(300);
+        assertThat(seed.queryForObject("SELECT status FROM campaign_contact WHERE record_id = ?", String.class,
+                exhausted)).isEqualTo("NOT_REACHED");
+    }
+
+    private UUID campaignRecord(UUID campaignId, String phone, int attempts) {
+        UUID id = UUID.randomUUID();
+        // the state markAsDialingForCallback leaves: DIALING, no owner, attempt not incremented
+        seed.update("INSERT INTO campaign_contact (record_id, campaign_id, tenant_id, phone, status, attempt_count, "
+                + "last_attempt_at) VALUES (?, ?, ?, ?, 'DIALING', ?, NOW())", id, campaignId, tenantId, phone, attempts);
+        return id;
+    }
+
+    private UUID campaignCallback(UUID campaignId, UUID recordId, String phone) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO scheduled_callback (callback_id, tenant_id, phone, scheduled_at, status, campaign_id, "
+                + "campaign_contact_record_id) VALUES (?, ?, ?, NOW() - INTERVAL '1 minute', 'PENDING', ?, ?)",
+                id, tenantId, phone, campaignId, recordId);
+        return id;
     }
 }

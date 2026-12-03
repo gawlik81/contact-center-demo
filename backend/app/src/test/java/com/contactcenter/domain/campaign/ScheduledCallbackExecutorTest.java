@@ -74,6 +74,9 @@ class ScheduledCallbackExecutorTest {
     @Mock
     private LockSkipMetrics lockSkipMetrics;
 
+    @Mock
+    private ProgressiveDialerService progressiveDialerService;
+
     @InjectMocks
     private ScheduledCallbackExecutor executor;
 
@@ -470,6 +473,89 @@ class ScheduledCallbackExecutorTest {
 
         // Callback oznaczony jako COMPLETED
         verify(callbackRepository).updateStatus(CALLBACK_ID, "COMPLETED", TENANT_ID);
+    }
+
+    // =========================================================================
+    // BE-266: nieznany wynik / awaria po udanym initiateCall nigdy nie cofa do re-dialu
+    // =========================================================================
+
+    private ScheduledCallback givenDueCampaignCallback() {
+        ScheduledCallback callback = buildCampaignCallback(CALLBACK_ID, TENANT_ID, AGENT_ID,
+                "+48123456789", CAMPAIGN_ID, RECORD_ID);
+        when(tenantService.getActiveTenants()).thenReturn(List.of(activeTenant));
+        when(callbackRepository.findDueCallbacks(eq(TENANT_ID), anyInt())).thenReturn(List.of(callback));
+        when(callbackRepository.updateStatusIfPending(eq(CALLBACK_ID), eq(TENANT_ID), eq("PROCESSING")))
+                .thenReturn(1);
+        when(userService.findAgentByIdAndTenantId(AGENT_ID, TENANT_ID))
+                .thenReturn(java.util.Optional.of(buildAvailableAgent(AGENT_ID, TENANT_ID)));
+        return callback;
+    }
+
+    @Test
+    @DisplayName("BE-266: awaria Redis PO udanym initiateCall -> callback COMPLETED, rekord 'may have been placed', nigdy revert/FAILED/PENDING")
+    void campaignCallback_redisFailsAfterSuccessfulCall_neverRevertsOrFails() {
+        givenDueCampaignCallback();
+        CallSession session = mock(CallSession.class);
+        when(session.getCallId()).thenReturn("CA_redis_down");
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
+        doThrow(new org.springframework.data.redis.RedisConnectionFailureException("redis down"))
+                .when(valueOps).set(anyString(), anyString(), anyLong(), any(TimeUnit.class));
+
+        executor.executeScheduledCallbacks();
+
+        verify(telephonyAdapter, times(1)).initiateCall(any(), any(), any(), any(), any(), any());
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "COMPLETED", TENANT_ID);
+        verify(callbackRepository, never()).updateStatus(eq(CALLBACK_ID), eq("FAILED"), any());
+        verify(callbackRepository, never()).updateStatus(eq(CALLBACK_ID), eq("PENDING"), any());
+        verify(campaignContactRepository, never()).revertDialingToCallback(any(), any(), any(), any());
+        verify(progressiveDialerService).releaseCallbackDialAfterMayHaveBeenPlaced(RECORD_ID, CAMPAIGN_ID, TENANT_ID);
+        verify(lockSkipMetrics).recordCallStateLost(LockSkipMetrics.SOURCE_CALLBACK);
+    }
+
+    @Test
+    @DisplayName("BE-266: bledny zapis COMPLETED po udanym polaczeniu nie cofa rekordu kampanii (zostaje reaperowi)")
+    void campaignCallback_completedWriteFailsAfterSuccessfulCall_doesNotRevert() {
+        givenDueCampaignCallback();
+        CallSession session = mock(CallSession.class);
+        when(session.getCallId()).thenReturn("CA_ok");
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
+        doThrow(new IllegalStateException("db down"))
+                .when(callbackRepository).updateStatus(CALLBACK_ID, "COMPLETED", TENANT_ID);
+
+        executor.executeScheduledCallbacks();
+
+        verify(callbackRepository, never()).updateStatus(eq(CALLBACK_ID), eq("FAILED"), any());
+        verify(campaignContactRepository, never()).revertDialingToCallback(any(), any(), any(), any());
+        verify(progressiveDialerService, never()).releaseCallbackDialAfterMayHaveBeenPlaced(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("BE-266 R1: wyjatek runtime z initiateCall (wynik nieznany) -> callback FAILED, rekord 'may have been placed', BEZ revertDialingToCallback")
+    void campaignCallback_unknownOutcomeFromInitiateCall_noRedial() {
+        givenDueCampaignCallback();
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("connect timeout"));
+
+        executor.executeScheduledCallbacks();
+
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "FAILED", TENANT_ID);
+        verify(campaignContactRepository, never()).revertDialingToCallback(any(), any(), any(), any());
+        verify(progressiveDialerService).releaseCallbackDialAfterMayHaveBeenPlaced(RECORD_ID, CAMPAIGN_ID, TENANT_ID);
+        verify(lockSkipMetrics).recordCallOutcomeUnknown(LockSkipMetrics.SOURCE_CALLBACK);
+    }
+
+    @Test
+    @DisplayName("BE-266: TelephonyException (jednoznaczne odrzucenie) nadal cofa DIALING -> CALLBACK")
+    void campaignCallback_definiteRejection_stillRevertsToCallback() {
+        givenDueCampaignCallback();
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new TelephonyAdapter.TelephonyException("rejected"));
+
+        executor.executeScheduledCallbacks();
+
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "FAILED", TENANT_ID);
+        verify(campaignContactRepository).revertDialingToCallback(eq(RECORD_ID), eq(CAMPAIGN_ID), eq(TENANT_ID), any());
+        verify(progressiveDialerService, never()).releaseCallbackDialAfterMayHaveBeenPlaced(any(), any(), any());
     }
 
     // =========================================================================

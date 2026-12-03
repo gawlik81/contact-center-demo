@@ -85,7 +85,15 @@
       "negative": "Negative",
       "neutral": "Neutral",
       "warning": "Warning"
-    }
+    },
+    "callbackStatus": {
+      "PENDING": "Pending",
+      "PROCESSING": "Processing",
+      "COMPLETED": "Completed",
+      "CANCELLED": "Cancelled",
+      "FAILED": "Failed"
+    },
+    "callbackStatusFilterLabel": "Filter by status"
   },
   "auth": {
     "sessionEnded": "Session ended – please sign in again",
@@ -802,7 +810,6 @@
       "title": "My callbacks",
       "filterStatus": "Status",
       "filterSort": "Sort",
-      "filterStatusLabel": "Filter by status",
       "filterSortLabel": "Sort callbacks",
       "statusAll": "All",
       "statusPending": "Pending",
@@ -942,12 +949,6 @@
       "errorLoad": "Failed to load callbacks. Please try again.",
       "cancelSuccess": "Callback cancelled",
       "cancelError": "Failed to cancel callback. Please try again.",
-      "statusLabels": {
-        "PENDING": "Pending",
-        "PROCESSING": "Processing",
-        "COMPLETED": "Completed",
-        "CANCELLED": "Cancelled"
-      },
       "paginationLabel": "Page navigation"
     },
     "customersTab": {
@@ -2044,10 +2045,6 @@
       "emptyText": "No callbacks.",
       "loadingLabel": "Loading...",
       "filtersLabel": "Callback list filters",
-      "statusPending": "Pending",
-      "statusProcessing": "In progress",
-      "statusCompleted": "Completed",
-      "statusCancelled": "Cancelled",
       "agentLabel": "Agent",
       "allAgents": "All agents",
       "sortLabel": "Sort",
@@ -2066,13 +2063,7 @@
       "showing": "Showing",
       "ofCallbacks": "callbacks",
       "confirmBody": "Are you sure you want to cancel callback to",
-      "confirmScheduled": "scheduled for",
-      "statusLabels": {
-        "PENDING": "Pending",
-        "PROCESSING": "Processing",
-        "COMPLETED": "Completed",
-        "CANCELLED": "Cancelled"
-      }
+      "confirmScheduled": "scheduled for"
     },
     "contactsReport": {
       "title": "Contacts report",

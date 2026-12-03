@@ -85,7 +85,15 @@
       "negative": "Негативний",
       "neutral": "Нейтральний",
       "warning": "Попередження"
-    }
+    },
+    "callbackStatus": {
+      "PENDING": "Очікує",
+      "PROCESSING": "В обробці",
+      "COMPLETED": "Завершено",
+      "CANCELLED": "Скасовано",
+      "FAILED": "Невдале"
+    },
+    "callbackStatusFilterLabel": "Фільтрувати за статусом"
   },
   "auth": {
     "sessionEnded": "Сесію завершено – увійдіть знову",
@@ -802,7 +810,6 @@
       "title": "Мої передзвони",
       "filterStatus": "Статус",
       "filterSort": "Сортування",
-      "filterStatusLabel": "Фільтрувати за статусом",
       "filterSortLabel": "Сортувати передзвони",
       "statusAll": "Всі",
       "statusPending": "Очікує",
@@ -942,12 +949,6 @@
       "errorLoad": "Не вдалося завантажити список зворотних дзвінків.",
       "cancelSuccess": "Зворотний дзвінок скасовано",
       "cancelError": "Не вдалося скасувати зворотний дзвінок.",
-      "statusLabels": {
-        "PENDING": "Очікує",
-        "PROCESSING": "В обробці",
-        "COMPLETED": "Завершено",
-        "CANCELLED": "Скасовано"
-      },
       "paginationLabel": "Навігація по сторінках"
     },
     "customersTab": {
@@ -2044,10 +2045,6 @@
       "emptyText": "Немає передзвонів.",
       "loadingLabel": "Завантаження...",
       "filtersLabel": "Фільтри списку зворотних дзвінків",
-      "statusPending": "Очікує",
-      "statusProcessing": "В процесі",
-      "statusCompleted": "Завершені",
-      "statusCancelled": "Скасовані",
       "agentLabel": "Агент",
       "allAgents": "Всі агенти",
       "sortLabel": "Сортування",
@@ -2066,13 +2063,7 @@
       "showing": "Відображення",
       "ofCallbacks": "зворотних дзвінків",
       "confirmBody": "Ви впевнені, що хочете скасувати зворотний дзвінок до",
-      "confirmScheduled": "запланований на",
-      "statusLabels": {
-        "PENDING": "Очікує",
-        "PROCESSING": "В обробці",
-        "COMPLETED": "Завершено",
-        "CANCELLED": "Скасовано"
-      }
+      "confirmScheduled": "запланований на"
     },
     "contactsReport": {
       "title": "Звіт контактів",

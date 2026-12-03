@@ -85,7 +85,15 @@
       "negative": "Negativ",
       "neutral": "Neutral",
       "warning": "Warnung"
-    }
+    },
+    "callbackStatus": {
+      "PENDING": "Ausstehend",
+      "PROCESSING": "In Bearbeitung",
+      "COMPLETED": "Abgeschlossen",
+      "CANCELLED": "Storniert",
+      "FAILED": "Fehlgeschlagen"
+    },
+    "callbackStatusFilterLabel": "Nach Status filtern"
   },
   "auth": {
     "sessionEnded": "Sitzung beendet – bitte erneut anmelden",
@@ -802,7 +810,6 @@
       "title": "Meine Rückrufe",
       "filterStatus": "Status",
       "filterSort": "Sortieren",
-      "filterStatusLabel": "Nach Status filtern",
       "filterSortLabel": "Rückrufe sortieren",
       "statusAll": "Alle",
       "statusPending": "Ausstehend",
@@ -942,12 +949,6 @@
       "errorLoad": "Rückrufe konnten nicht geladen werden.",
       "cancelSuccess": "Rückruf storniert",
       "cancelError": "Rückruf konnte nicht storniert werden.",
-      "statusLabels": {
-        "PENDING": "Ausstehend",
-        "PROCESSING": "In Bearbeitung",
-        "COMPLETED": "Abgeschlossen",
-        "CANCELLED": "Storniert"
-      },
       "paginationLabel": "Seitennavigation"
     },
     "customersTab": {
@@ -2044,10 +2045,6 @@
       "emptyText": "Keine Rückrufe.",
       "loadingLabel": "Wird geladen...",
       "filtersLabel": "Filter der Rückrufliste",
-      "statusPending": "Ausstehend",
-      "statusProcessing": "In Bearbeitung",
-      "statusCompleted": "Abgeschlossen",
-      "statusCancelled": "Storniert",
       "agentLabel": "Agent",
       "allAgents": "Alle Agenten",
       "sortLabel": "Sortieren",
@@ -2066,12 +2063,6 @@
       "errorLoad": "Rückrufe konnten nicht geladen werden.",
       "ofCallbacks": "Rückrufe",
       "showing": "Anzeigen",
-      "statusLabels": {
-        "CANCELLED": "Storniert",
-        "COMPLETED": "Abgeschlossen",
-        "PENDING": "Ausstehend",
-        "PROCESSING": "In Bearbeitung"
-      },
       "successCancel": "Rückruf wurde storniert."
     },
     "contactsReport": {

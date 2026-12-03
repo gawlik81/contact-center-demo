@@ -202,6 +202,11 @@
     background: var(--neutral-soft);
     color: var(--neutral-text);
   }
+
+  &--red {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+  }
 }
 
 // ── Responsive column hiding ────────────────────────────────────────────────

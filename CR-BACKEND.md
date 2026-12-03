@@ -6070,3 +6070,77 @@ Zakres: git diff tych samych plików + TenantFilter.java + nowy PublicPathsConfi
 - Nowe uwagi: brak. Drobiazg (nit): testy `JwtAuthFilterRevocationTest.everyPublicPrefixIsPublicForJwtFilter` i `PublicPathsConfigTest.everyPrefixIsPublic` częściowo się dublują — akceptowalne (jeden pilnuje delegacji z filtra, drugi samej metody).
 
 **Ocena po poprawkach: ⭐⭐⭐⭐⭐ (5/5)** — wszystkie uwagi zamknięte lub świadomie odroczone z follow-upem, brak nowych problemów.
+
+## BE-237 — Rezerwacja agenta przy callbacku (PROCESSING jako rezerwacja) — 2026-12-03
+
+Zakres: OccupiedSlot, CampaignContactRepository, ScheduledCallbackExecutor, OrphanedDialingReaper, 04-backend.md + 6 klas testowych. Uruchomiono `AgentVoiceExclusivityGatesIntegrationTest` (15/15) i `OrphanedDialingReaperIntegrationTest` (6/6), JDK 21 — zielone.
+
+### Weryfikacja punktów z zapytania
+- **Bindy (pkt 1):** kolejność 7 parametrów `{agent, tenant, tenant, agent, tenant, agent, excluded}` zgadza się z kolejnością `?` w `VOICE_LOAD_CONDITION_SQL` (contact: agent,tenant; campaign_contact: tenant,agent; scheduled_callback: tenant,agent,callback_id). `AGENT_STILL_FREE_SQL` (2 + 7), `hasVoiceLoad`, `markAsDialingForAgent` (ContactRepository:1276) i `checkAgentVoiceFree` używają wspólnych helperów — brak ręcznego składania parametrów. UNION w `VOICE_LOAD_AGENTS_SQL` ma jawny `tenant_id` + `agent_id IN`; typ kolumny (uuid) spójny z pozostałymi gałęziami. `IS DISTINCT FROM ?::uuid` jest NULL-safe.
+- **Cykl życia (pkt 2):** `scheduled_callback` NIE zostaje PROCESSING na czas rozmowy — po `initiateCall` executor od razu ustawia COMPLETED (ScheduledCallbackExecutor:264); handler końca rozmowy nie zmienia statusu callbacku. Zatem długa rozmowa > 10 min nie koliduje z reaperem; PROCESSING starszy niż 10 min = wyłącznie awaria. Brak ryzyka „COMPLETED w trakcie rozmowy → nieoczekiwany status".
+- **Trigger (pkt 4):** `trg_callback_updated_at` przedłuża rezerwację tylko przy UPDATE wiersza PROCESSING; poza executorem nikt go nie robi (anulowanie PROCESSING blokuje kontroler). Akceptowalne, najwyżej +2 min.
+- **Multi-tenancy (pkt 7):** reaper — `set_tenant_context` w transakcji per tenant + jawny `tenant_id` w obu UPDATE-ach i w EXISTS na `contact` (indeks `idx_contact_callback_id (tenant_id, callback_id)` z V040), test RLS rolą ograniczoną jest; `TenantContext.clear()` w finally. `checkAgentVoiceFree` zachowuje `assertSameTenant` + `setTenantContextInDb`. Żaden nowy zapis nie omija repozytorium tenant-aware.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._
+
+### Wymagane (must-fix)
+_Brak._
+
+### Do rozważenia
+- **D1 (P2) OrphanedDialingReaper.java:121-128 (`STUCK_CALLBACK_NEVER_PLACED_SQL`) — PROCESSING bez kontaktu → PENDING może zdublować połączenie.** Kontakt powstaje dopiero po REST do Twilio (TwilioTelephonyAdapter ~l.411-425), więc crash instancji między `Call.creator.create()` a `persistOutboundContact` daje PROCESSING bez kontaktu mimo wykonanego połączenia; reset do PENDING = drugie połączenie do klienta po ≤ ~15 min (10 min próg + do 5 min interwału). Prawdopodobieństwo bardzo niskie (okno = RTT Twilio + crash), spójne z udokumentowaną luką reapera DIALING, więc nie blokuję. Ale: (a) druga główna przyczyna „bez kontaktu" jest bezpieczna (wyjątek z `markAsDialingForCallback` / bramki poza try — callback zostaje PROCESSING, połączenia nie było), więc PENDING jest tu poprawny; (b) różnica kosztów jest asymetryczna (podwójne połączenie do klienta vs. opóźniony callback). Zalecenie: albo FAILED + WARN z id (wymaga ręcznej decyzji / widoczne w UI), albo zostawić PENDING, ale dodać limit wieku względem `scheduled_at` (np. nie wskrzeszać callbacku starszego niż N h — dziś wskrzeszony callback odpala natychmiast, także w środku nocy) i metrykę/licznik zamiast samego WARN. Minimum: jawnie zapisać decyzję w 04-backend.md (jest wzmianka w Javadoc klasy, brak w ticketach/ryzykach).
+- **D2 (P3) AgentVoiceExclusivityGatesIntegrationTest `callbackVersusRoutingExactlyOneWins` (l.~381-420) — wyścig jest praktycznie zdegenerowany.** Wiersz callbacku jest PROCESSING (updated_at=NOW) PRZED barierą, więc routing w każdej iteracji widzi rezerwację i zwraca AGENT_BUSY; callback zawsze wygrywa (`routingWins` nigdy > 0; test nie ma asercji `routingWins > 0` ani `callbackWins > 0`, więc tego nie wykryje). Warunek `callbackWon ^ routingWon` jest spełniony trywialnie. To zgodne z projektem (rezerwacja działa od `updateStatusIfPending`), ale ×100 nie „obciąża" okna bramka→INSERT, tylko je sekwencjonuje. Realne okno (routing, który zdążył sprawdzić obciążenie PRZED commitem PROCESSING) chroni blokada agenta + bramka widząca ASSIGNED kontakt — to warto symulować: zacząć iterację od callbacku PENDING i niech wątek callbacku robi `updateStatusIfPending` na barierze (PENDING→PROCESSING w pętli), wtedy zwycięzca faktycznie bywa różny, a test ma sens statystyczny. Alternatywnie dodać komentarz „deterministyczny: zawsze callback" i zredukować do 1 iteracji + test odwrotnej kolejności (routing ASSIGNED przed PROCESSING → bramka BUSY).
+- **D3 (P3) `windowBetweenGateAndContactInsert` (kontrola):** „bez rezerwacji" jest odtworzone przez postarzenie `updated_at` poza TTL, a nie przez usunięcie gałęzi predykatu. Dowodzi, że okno istnieje, gdy predykat nie widzi wiersza (czyli to, o co pyta AC), ale nie jest to prawdziwa kontrola przed-BE-237 i nie jest częścią pętli ×100 z AC. Akceptowalne; wystarczy opisać to w nazwie testu.
+- **D4 (P3) Dwa callbacki tego samego agenta w tym samym ticku na różnych instancjach** (każdy PROCESSING, każdy widzi cudzą rezerwację → oba BUSY → oba z powrotem PENDING). ShedLock na executorze zwykle to wyklucza (jedna instancja = sekwencyjnie), ale po failoverze/ShedLock expiry możliwy chwilowy „wzajemny back-off" (bez utraty — retry w następnym ticku). Nie wymaga działania; wspomnieć w dokumentacji albo tie-break po `callback_id` (`s.callback_id < ?`), jeśli kiedyś pojawi się obserwowalny livelock.
+- **D5 (P3) ScheduledCallbackExecutor.java:64-72, 303-315 (zbiór „logged once"):** poprawne wątkowo (`ConcurrentHashMap.newKeySet`, check-then-clear nieatomowe, ale skutek to co najwyżej dodatkowy INFO). Eviction = `clear()` przy 10k → po wyczyszczeniu burst INFO dla wszystkich aktywnych backoffów; wpisy callbacków anulowanych/wygasłych/FAILED nigdy nie są usuwane (tylko `remove` przy sukcesie bramki) — to wyciek ograniczony do 10k UUID (~kilkaset KB), więc OK. Semantyka multi-instance: stan per instancja, po failoverze znowu jeden INFO — akceptowalne dla higieny logów. Czy over-engineered? Lekko — prostsze byłoby `log.debug` zawsze + licznik metryki (`recordAgentContention` już jest) albo INFO tylko gdy `attempt`/wiek callbacku przekracza próg. Zostawiłbym, ale zamiast `clear()` rozważyć Caffeine/`LinkedHashMap` z limitem lub po prostu pominięcie czyszczenia ścieżek `FAILED/CANCELLED`.
+- **D6 (P3) Pętla `processCallbacksForTenant` + wyjątek w `processCallback` poza try (np. `checkAgentVoiceFree` rzuca, `markAsDialingForCallback` rzuca)** przerywa pętlę całej partii i zostawia callback PROCESSING (teraz dodatkowo blokuje agenta do 2 min i do 10 min do resetu). Stan istniał przed BE-237, ale rezerwacja zwiększa jego koszt. Rozważ try/catch wokół bramki i `markAsDialingForCallback` cofający do PENDING (lub FAILED) — albo catch per callback w pętli.
+- **D7 (P3) Wydajność R1:** dodatkowy `EXISTS` na agenta w routingu oparty na `idx_scheduled_callback_agent_status (tenant_id, agent_id, status) WHERE is_deleted=FALSE` (V032; V129 go zachowuje) — zgodny z predykatem (`is_deleted = FALSE` jest w SQL). Test EXPLAIN przechodzi, ale jest wrażliwy na statystyki planera: 20 agentów × 1000 wierszy/agent, jeden tenant; asercja „brak Seq Scan on scheduled_callback" może zachwiać się przy zmianie wersji PG lub `random_page_cost`. Dla odporności: `SET LOCAL enable_seqscan = off` albo asercja tylko na obecność indeksu w planie (druga asercja jest redundantna). Dodatkowo: tabela ma indeks `(tenant_id, scheduled_at)` pod `findDueCallbacks` — brak problemu.
+
+### Nity
+- OccupiedSlot.java:60-70 Javadoc i komentarz `CALLBACK_RESERVATION_TTL_SECONDS` długi — OK, ale „2 minutes" w TASKS i 120 s w kodzie: zsynchronizować w 04-backend.md.
+- OrphanedDialingReaper.java:159-170 — `reapStuckCallbacksForTenant` w tej samej pętli co `reapForTenant`, ale `total` nie liczy resetów callbacków; log zbiorczy na końcu nie zawiera ich. Drobiazg (jest log per tenant).
+- OrphanedDialingReaper.java: dwa osobne UPDATE-y w jednej transakcji (READ COMMITTED) — kontakt wstawiony pomiędzy nimi daje spójny wynik (NOT EXISTS go zobaczy), więc OK; warto jednak jednym zdaniem to uzasadnić w komentarzu.
+- ScheduledCallbackExecutorTest — test „INFO tylko raz" używa FQN logbacka inline (jak w poprzednich reviewach) zamiast importów.
+- `ProgressiveDialerCampaignLockIntegrationTest` / `ProgressiveDialerServiceTest`: zmiany mechaniczne (liczba parametrów) — poprawne.
+
+### ✅ Positive Observations
+- Jedno źródło prawdy dla predykatu (stała `VOICE_CALLBACK_LOAD_SQL` użyta w gałęzi EXISTS i w UNION batcha), TTL jako stała kompilacji — routing, dialer, bramka callbacku i manual nie mogą się rozjechać; macierz S1 rozszerzona o 6 scenariuszy (fresh/stale/PENDING/COMPLETED/is_deleted/inny agent).
+- Wykluczenie własnego `callback_id` przez `IS DISTINCT FROM` (NULL-safe) zamiast osobnej ścieżki SQL; test dowodzi „callback nie blokuje sam siebie, inny callback i manual tak".
+- Próg reapera (min 5 min) wyraźnie powyżej TTL rezerwacji (2 min) i RTT Twilio; test z kontaktem → COMPLETED / bez → PENDING / świeży nietknięty / idempotentny + osobny test RLS rolą ograniczoną.
+- Brak migracji (wykorzystany istniejący indeks), spójnie z AC; uczciwie zaktualizowany Javadoc „limit of this gate".
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Predykat, bindy i UNION są poprawne we wszystkich miejscach wywołania, reaper bezpieczny pod względem multi-tenancy i cyklu życia callbacku (brak must-fix); odejmuję za luki testowe (test wyścigu ×100 jest de facto sekwencyjny, kontrola nie usuwa predykatu), potencjalny double-dial przy resecie do PENDING (D1, spójne z istniejącym reaperem DIALING) i kruchy EXPLAIN. Można mergować po decyzji w sprawie D1/D2.
+
+### Re-review BE-237 (po poprawkach D1-D7 + V154) — 2026-12-03
+
+Zakres: diff Java/testów, V154, ScheduledCallbackExecutorFailedStatusIntegrationTest (statycznie). Konwencja: małe migracje opisuję w CR-BACKEND przy ticketcie, więc V154 tutaj (CR-DATABASE nie dopisywany).
+
+**V154 (DB-105)** — poprawna: DROP IF EXISTS + ADD CHECK (…, 'FAILED') NOT VALID + VALIDATE; tylko poszerza zbiór, więc istniejące wiersze przechodzą. Funkcje GDPR (V095/V096/V098/V146) nie filtrują po statusie callbacku poza `CASE WHEN status IN ('PENDING','PROCESSING') THEN 'CANCELLED' ELSE status END` — FAILED zostaje FAILED, brak zależności. Indeksy częściowe filtrują na PENDING/PROCESSING, RLS bez zmian. Wykryty błąd V032↔executor (UPDATE FAILED łamał CHECK) jest realny i teraz domknięty testem na prawdziwym PG. Nity: (a) komentarz o NOT VALID/VALIDATE jest myląco optymistyczny — w jednej transakcji Flyway ADD CONSTRAINT trzyma ACCESS EXCLUSIVE do commitu, więc trik nic nie daje (komentarz to przyznaje; można uprościć do zwykłego ADD CONSTRAINT); (b) rozważ `SET LOCAL lock_timeout` przy migracji na tabeli z ruchem.
+
+### Wymagane (must-fix)
+_Brak._
+
+### Do rozważenia (nowe)
+- **N1 (P2) OrphanedDialingReaper — FAILED dla callbacku kampanijnego zostawia `campaign_contact` w DIALING na stałe.** Callback kampanijny przed Twilio robi `markAsDialingForCallback` (DIALING, `dialing_agent_id = NULL`). Reaper DIALING celowo pomija takie rekordy (`STALE_FILTER: dialing_agent_id IS NOT NULL`), a nowy reset callbacku do FAILED nie cofa rekordu (w ścieżce błędu robi to `revertDialingToCallback`). Efekt: rekord kampanii wisi w DIALING bez właściciela, nie wraca do kolejki i blokuje m.in. strażnik 409 w GdprRepository:114. Przed zmianą D1 (PENDING) executor ponawiał i rekord się rozwiązywał; teraz nikt. Zalecenie: w ścieżce `NEVER_PLACED` (i opcjonalnie PLACED) dla wierszy z `campaign_id`/`campaign_contact_record_id` wykonać odpowiednik `revertDialingToCallback` / ustawić NO_ANSWER-NOT_REACHED zgodnie z regułą reapera (bez PENDING, by nie dwukrotnie dzwonić), albo rozszerzyć reaper DIALING o rekordy z callbackiem FAILED. Dodać test (callback kampanijny PROCESSING bez kontaktu → rekord nie zostaje DIALING).
+- **N2 (P3) Frontend** nieobsługujący FAILED (osobny ticket FE) — do czasu jego wdrożenia callbacki FAILED trafią do UI z nieznanym statusem; upewnić się, że lista nie zakłada zamkniętego zbioru.
+- **N3 (P3) `revertToPendingQuietly` po wyjątku w `prepareDial`:** jeśli wyjątek wystąpił PO `markAsDialingForCallback`, rekord kampanii zostaje DIALING (callback wróci do PENDING i następny tick ponownie go oznaczy — OK), ale przy trwałym błędzie loop WARN co tick; akceptowalne.
+
+### Zamknięcie poprzednich uwag
+- D1 — decyzja właściciela (FAILED) spójna z asymetrią kosztów; WARN bez PII, licznik `callback.processing.reset{outcome}`; poprawne. Reszta w N1.
+- D2/D3 — wg opisu i diffu: start z PENDING z realnym `updateStatusIfPending`, rotacja kolejności, kontrola z predykatem sprzed BE-237 zbudowanym ze stałych prod (`assignWithPredicate`) — zgodne z intencją review; nie uruchamiałem ponownie testów wyścigu (zgłoszone 4313 zielone).
+- D5 — zbiór usunięty, DEBUG + metryki (`REASON_STATUS_CHANGED`) — prostsze, OK.
+- D6 — `prepareDial` w try/catch, cofnięcie do PENDING, partia kontynuowana — OK.
+- D7 — EXPLAIN pod `enable_seqscan = off` z asercją nazwy indeksu — OK.
+- Nity (total w reaperze, komentarz READ COMMITTED, jeden builder SQL, importy) — zrobione; builder `formatted()` ma stałe wartości, brak ryzyka injection.
+
+**Ocena po poprawkach: ⭐⭐⭐⭐ (4/5)** — poprzednie uwagi zamknięte, V154 poprawna; jedna nowa luka N1 (osierocony DIALING kampanijny po resecie do FAILED) do domknięcia lub świadomego odroczenia z ticketem; brak must-fix.
+
+### Re-review 2 BE-237 (N1 + nit V154) — 2026-12-03
+- **N1 zamknięte.** Jeden CTE (`failed` → `released`) w tej samej transakcji: rekord kampanii zwalniany tylko gdy nadal `DIALING` i `dialing_agent_id IS NULL`, z dopasowaniem `record_id` + `campaign_id` + `tenant_id` (przez `failed`), reguła NO_ANSWER z opóźnieniem / NOT_REACHED zgodna z reaperem DIALING (nigdy PENDING). Rekord należący do dialera (agent ustawiony) i rekord przeniesiony przez inny flow pozostają nietknięte — pokrywa to test `stuckCampaignCallbackReleasesItsDialingRecord` (4 przypadki + licznik `dialer.orphaned_dialing.reaped` = 2). Data-modifying CTE jest referencjonowane w SELECT, więc wykona się niezależnie od planu; typy kolumn UNION ALL zgodne.
+- **V154:** NOT VALID/VALIDATE usunięte, `SET LOCAL lock_timeout = '10s'` (spójnie z V129/V150/V151), komentarz uczciwy. OK.
+- **Luka na ścieżce COMPLETED** (crash po INSERT kontaktu, przed kluczami Redis `dialer:call:*` → rekord kampanii DIALING z NULL właścicielem): zgadzam się, że poza zakresem BE-237 (inny mechanizm awarii, wymaga decyzji o rozstrzygnięciu wyniku, bez ryzyka podwójnego połączenia) — osobny mały ticket, z odnotowaniem w 04-backend.md.
+- Nowych uwag brak. **Ocena końcowa: ⭐⭐⭐⭐½ (4.5/5)** — brak must-fix, wszystkie uwagi zamknięte lub świadomie odroczone.

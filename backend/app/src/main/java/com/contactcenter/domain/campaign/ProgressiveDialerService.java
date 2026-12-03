@@ -191,6 +191,27 @@ public interface ProgressiveDialerService {
     void markRecordAsError(UUID recordId, UUID campaignId, UUID tenantId);
 
     /**
+     * BE-238 (manual dialer): the call WAS placed but its Redis state could not be saved (nothing can match the hangup
+     * webhook / ring timeout to the record). Resolution "the call may have been placed": conditional DIALING ->
+     * NO_ANSWER (NOT_REACHED when {@code attempt_count >= maxAttempts}), {@code dialing_agent_id} cleared, NEVER PENDING
+     * (that would double-dial). The retry delay is floored at
+     * {@link ProgressiveDialerServiceImpl#MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES} so nobody can re-dial while the
+     * first call may still be live. Counts {@code dialer.call_state_lost{source=manual}}. Never throws.
+     */
+    void releaseManualDialAfterCallStateLost(UUID recordId, UUID campaignId, UUID tenantId,
+                                             int maxAttempts, int retryDelayMinutes);
+
+    /**
+     * BE-238 / R1 (manual dialer): {@code initiateCall} failed with something other than a definite Twilio rejection
+     * ({@code TelephonyException}): SDK timeout / connection error, or any failure after the REST call - the OUTCOME IS
+     * UNKNOWN, the call may exist. Same resolution as {@link #releaseManualDialAfterCallStateLost} (NO_ANSWER with a
+     * floored retry delay / NOT_REACHED, never PENDING), counted as {@code dialer.call_outcome_unknown{source=manual}}.
+     * Never throws.
+     */
+    void releaseManualDialAfterUnknownOutcome(UUID recordId, UUID campaignId, UUID tenantId,
+                                              int maxAttempts, int retryDelayMinutes);
+
+    /**
      * Ustawia {@code last_contact_id} na rekordzie campaign_contact po wydzwonieniu (manualnym lub automatycznym).
      *
      * @param recordId   UUID rekordu campaign_contact

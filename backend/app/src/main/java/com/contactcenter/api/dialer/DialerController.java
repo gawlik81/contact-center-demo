@@ -11,6 +11,7 @@ import com.contactcenter.api.dialer.dto.ManualCampaignRecordsResponse;
 import com.contactcenter.api.dialer.dto.RescheduleCallbackRequest;
 import com.contactcenter.api.dialer.dto.UpdateCallbackRequest;
 import com.contactcenter.api.dialer.dto.ScheduledCallbackResponse;
+import com.contactcenter.domain.exception.AgentLockTimeoutException;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
@@ -746,7 +747,8 @@ public class DialerController {
             @ApiResponse(responseCode = "400", description = "Błąd walidacji – brakujące pola"),
             @ApiResponse(responseCode = "403", description = "Brak uprawnień – tylko AGENT"),
             @ApiResponse(responseCode = "404", description = "Kampania lub rekord nie istnieje"),
-            @ApiResponse(responseCode = "409", description = "Kampania nie jest MANUAL/RUNNING, rekord nie jest PENDING albo agent ma już połączenie głosowe / trwające wybieranie (error=AGENT_BUSY) albo rekord zajęty przez innego agenta (error=RECORD_UNAVAILABLE)")
+            @ApiResponse(responseCode = "409", description = "Kampania nie jest MANUAL/RUNNING, rekord nie jest PENDING albo agent ma już połączenie głosowe / trwające wybieranie (error=AGENT_BUSY) albo rekord zajęty przez innego agenta (error=RECORD_UNAVAILABLE)"),
+            @ApiResponse(responseCode = "503", description = "Lock agenta niedostępny w limicie czasu (error=AGENT_LOCK_TIMEOUT) – chwilowe przeciążenie serwera; nagłówek Retry-After (sekundy), nic nie zapisano")
         }
     )
     public ResponseEntity<ManualCallResponse> initiateManualCall(
@@ -805,7 +807,8 @@ public class DialerController {
                 case RECORD_UNAVAILABLE -> new InvalidOperationException("RECORD_UNAVAILABLE",
                         "Rekord " + request.recordId() + " nie jest już dostępny do wydzwonienia "
                                 + "(został zajęty przez innego agenta lub zmienił status)");
-                default -> new InvalidOperationException("AGENT_LOCK_TIMEOUT",
+                // BE-238: transient server-side contention -> 503 + Retry-After (not a 409 state conflict)
+                default -> new AgentLockTimeoutException(
                         "Nie udało się zarezerwować agenta do połączenia (system zajęty) – spróbuj ponownie za chwilę");
             };
         }
@@ -822,31 +825,61 @@ public class DialerController {
                     request.recordId(), request.campaignId(), tenantId);
             throw new InvalidOperationException(
                     "Błąd inicjowania połączenia: " + e.getMessage());
+        } catch (RuntimeException e) {
+            // BE-238 / R1: wyjątek inny niż TelephonyException (timeout / ApiConnectionException SDK, błąd po create())
+            // = WYNIK NIEZNANY: żądanie mogło dotrzeć do Twilio i połączenie może żyć. NIGDY nie cofamy do PENDING
+            // (drugie połączenie do klienta). Rekord -> NO_ANSWER z opóźnieniem (z minimum) / NOT_REACHED, agent
+            // zwolniony od razu; kontakt QUEUED/ACTIVE (jeśli powstał) nadal go trzyma w VOICE_LOAD. Ponowienie
+            // później jest akceptowalne, zdublowane połączenie nie.
+            log.warn("[ManualDialer] initiateCall zakończone wyjątkiem o nieznanym wyniku (rekord={}, kampania={}, "
+                    + "tenant={}): {} - rekord DIALING -> NO_ANSWER/NOT_REACHED (bez PENDING)",
+                    request.recordId(), request.campaignId(), tenantId, e.getClass().getSimpleName());
+            progressiveDialerService.releaseManualDialAfterUnknownOutcome(
+                    request.recordId(), request.campaignId(), tenantId,
+                    campaign.getMaxAttempts(), campaign.getRetryDelayMinutes());
+            throw e;
         }
 
         // Zapisz stan połączenia w Redis – DialerCallbackHandler użyje klucza dialer:call:{callSid}
         // przy webhooku call.hangup, aby zaktualizować campaign_contact z DIALING → COMPLETED/NO_ANSWER/FAILED.
-        // Bez tego wpisu handler pomija webhook i rekord pozostaje na zawsze w statusie DIALING.
-        progressiveDialerService.saveCallState(
-                session.getCallId(),
-                request.recordId(),
-                request.campaignId(),
-                agentId,
-                tenantId
-        );
-        // Ustaw klucz ring timeout – checkRingTimeouts() uzna brak tego klucza za NO_ANSWER.
-        // Bez tego wywołania każde połączenie manualne jest natychmiast rozłączane przez scheduler.
-        progressiveDialerService.scheduleNoAnswerTimeout(
-                session.getCallId(),
-                campaign.getRingTimeoutSeconds()
-        );
+        // Ustaw też klucz ring timeout – checkRingTimeouts() uzna brak tego klucza za NO_ANSWER.
+        // BE-238 (b): po udanym initiateCall połączenie ISTNIEJE. Gdy Redis padnie, nic nie rozpozna go po webhooku
+        // (rekord zostałby DIALING do ok. 15 min). Rekord NIE wraca do PENDING (dubel połączenia, R1): przechodzi do
+        // NO_ANSWER z opóźnieniem kampanii / NOT_REACHED (reguła reapera "połączenie mogło powstać"), agent zwolniony.
+        // Odpowiedź 200 nadal wracaj - połączenie jest realne i agent musi je obsłużyć.
+        try {
+            progressiveDialerService.saveCallState(
+                    session.getCallId(),
+                    request.recordId(),
+                    request.campaignId(),
+                    agentId,
+                    tenantId
+            );
+            progressiveDialerService.scheduleNoAnswerTimeout(
+                    session.getCallId(),
+                    campaign.getRingTimeoutSeconds()
+            );
+        } catch (RuntimeException e) {
+            log.warn("[ManualDialer] Połączenie {} zainicjowane, ale zapis stanu w Redis nie powiódł się "
+                    + "(rekord={}, kampania={}, tenant={}): {} - rekord przenoszony z DIALING do NO_ANSWER/NOT_REACHED",
+                    session.getCallId(), request.recordId(), request.campaignId(), tenantId, e.getMessage(), e);
+            progressiveDialerService.releaseManualDialAfterCallStateLost(
+                    request.recordId(), request.campaignId(), tenantId,
+                    campaign.getMaxAttempts(), campaign.getRetryDelayMinutes());
+        }
 
         // Powiąż contact ↔ campaign_contact_record – bez tego UI pokazuje "Brak prób wydzwonienia".
+        // Połączenie już istnieje - błąd powiązania nie może zamienić udanego dialu w 500 (jak w dialerze progresywnym).
         if (session.getContactId() != null) {
-            contactService.updateCampaignContactRecordId(
-                    session.getContactId(), request.recordId(), tenantId);
-            progressiveDialerService.updateLastContactId(
-                    request.recordId(), request.campaignId(), session.getContactId());
+            try {
+                contactService.updateCampaignContactRecordId(
+                        session.getContactId(), request.recordId(), tenantId);
+                progressiveDialerService.updateLastContactId(
+                        request.recordId(), request.campaignId(), session.getContactId());
+            } catch (RuntimeException e) {
+                log.warn("[ManualDialer] Połączenie {} zainicjowane, ale zapis powiązania contact↔rekord {} nie "
+                        + "powiódł się: {}", session.getCallId(), request.recordId(), e.getMessage(), e);
+            }
         }
 
         log.info("[ManualDialer] Połączenie zainicjowane ręcznie: kampania={}, rekord={}, agent={}, callId={}, tenant={}",

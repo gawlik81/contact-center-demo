@@ -151,8 +151,49 @@ class OrphanedDialingReaperIntegrationTest {
         assertThat(row(unlinked)).as("placed but never linked: matched by campaign + agent + started_at")
                 .containsEntry("status", "NO_ANSWER");
         assertThat(reaped).as("neverPlaced, placedClosed, exhausted, unlinked").isEqualTo(4);
-        var counter = meters.find(LockSkipMetrics.METRIC_DIALING_REAPED).counter();
-        assertThat(counter.count()).isEqualTo((double) reaped);
+        assertThat(reapedCount(LockSkipMetrics.SOURCE_DIALER)).as("progressive campaign").isEqualTo((double) reaped);
+        assertThat(reapedCount(LockSkipMetrics.SOURCE_MANUAL)).isZero();
+    }
+
+    private double reapedCount(String source) {
+        var counter = meters.find(LockSkipMetrics.METRIC_DIALING_REAPED).tag("source", source).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    @Test
+    @DisplayName("BE-238: rekordy manual dialera (kampania MANUAL) sa reapowane i liczone pod source=manual")
+    void reapsManualDialerRecordsAndTagsThemAsManual() {
+        UUID manualCampaign = UUID.randomUUID();
+        jdbc.update("INSERT INTO campaign (campaign_id, tenant_id, name, dialer_type) VALUES (?, ?, ?, 'MANUAL')",
+                manualCampaign, tenantId, "BE-238 manual " + manualCampaign);
+        UUID neverPlaced = manualRecord(manualCampaign, "+48600000101");
+        UUID placed = manualRecord(manualCampaign, "+48600000102");
+        UUID progressive = dialing(30, 1, true, "+48600000103");
+        jdbc.update("INSERT INTO contact (tenant_id, agent_id, campaign_id, channel, direction, status, "
+                + "campaign_contact_record_id) VALUES (?, ?, ?, 'PHONE', 'OUTBOUND', 'COMPLETED', ?)",
+                tenantId, agentOf.get(placed), manualCampaign, placed);
+
+        int reaped = reaper.reapForTenant(tenantId);
+
+        assertThat(reaped).isEqualTo(3);
+        assertThat(row(neverPlaced)).as("never placed: attempt given back").containsEntry("status", "PENDING")
+                .containsEntry("attempt_count", 0);
+        assertThat(row(placed)).as("placed: never PENDING (double dial)").containsEntry("status", "NO_ANSWER");
+        assertThat(row(progressive)).containsEntry("status", "PENDING");
+        assertThat(reapedCount(LockSkipMetrics.SOURCE_MANUAL)).isEqualTo(2.0);
+        assertThat(reapedCount(LockSkipMetrics.SOURCE_DIALER)).isEqualTo(1.0);
+    }
+
+    /** Stale DIALING claimed by the manual dialer (dialing_agent_id set) in a MANUAL campaign. */
+    private UUID manualRecord(UUID manualCampaign, String phone) {
+        UUID agent = newAgent();
+        UUID id = UUID.randomUUID();
+        agentOf.put(id, agent);
+        jdbc.update("INSERT INTO campaign_contact (record_id, campaign_id, tenant_id, phone, status, attempt_count, "
+                + "dialing_agent_id, last_attempt_at, updated_at) VALUES (?, ?, ?, ?, 'DIALING', 1, ?, "
+                + "NOW() - INTERVAL '30 minutes', NOW() - INTERVAL '30 minutes')",
+                id, manualCampaign, tenantId, phone, agent);
+        return id;
     }
 
     @Test
@@ -251,7 +292,7 @@ class OrphanedDialingReaperIntegrationTest {
         assertThat(row(exhausted).get("next_attempt_at")).isNull();
         assertThat(row(movedOn)).as("another flow moved it on").containsEntry("status", "COMPLETED");
         assertThat(row(ownedByDialer)).as("owned by the progressive dialer").containsEntry("status", "DIALING");
-        assertThat(meters.find(LockSkipMetrics.METRIC_DIALING_REAPED).counter().count()).isEqualTo(2.0);
+        assertThat(reapedCount(LockSkipMetrics.SOURCE_CALLBACK)).isEqualTo(2.0);
     }
 
     private UUID campaignRecord(String status, int attempts, UUID dialingAgent) {
@@ -316,7 +357,7 @@ class OrphanedDialingReaperIntegrationTest {
         when(tenantService.getActiveTenants()).thenReturn(tenants);
         JdbcTemplate failing = spy(restrictedJdbc);
         doThrow(new DataAccessResourceFailureException("db hiccup")).when(failing)
-                .update(anyString(), eq(bad[0].toString()), any());
+                .queryForList(anyString(), eq(bad[0].toString()), any());
         OrphanedDialingReaper restricted = new OrphanedDialingReaper(tenantService, failing,
                 new DataSourceTransactionManager(restrictedPool), new LockSkipMetrics(meters), 10);
 

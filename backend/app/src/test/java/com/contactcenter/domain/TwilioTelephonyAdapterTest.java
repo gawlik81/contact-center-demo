@@ -861,6 +861,51 @@ class TwilioTelephonyAdapterTest {
                         .hasMessageContaining("Twilio");
             }
         }
+
+        private CallCreator creatorReturning(Object result) {
+            CallCreator mockCreator = mock(CallCreator.class);
+            when(mockCreator.setStatusCallback(any(java.net.URI.class))).thenReturn(mockCreator);
+            when(mockCreator.setStatusCallbackMethod(any())).thenReturn(mockCreator);
+            when(mockCreator.setStatusCallbackEvent(anyList())).thenReturn(mockCreator);
+            if (result instanceof RuntimeException ex) {
+                when(mockCreator.create(any(com.twilio.http.TwilioRestClient.class))).thenThrow(ex);
+            } else {
+                when(mockCreator.create(any(com.twilio.http.TwilioRestClient.class))).thenReturn((Call) result);
+            }
+            return mockCreator;
+        }
+
+        @Test
+        @DisplayName("BE-238 R1: awaria po udanym create() (publikacja zdarzenia) NIE rzuca - sesja z callSid wraca")
+        void postCreateFailuresDoNotThrow() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                Call call = mock(Call.class);
+                when(call.getSid()).thenReturn(CALL_SID);
+                when(call.getStatus()).thenReturn(null); // unmappable status must not break a placed call
+                CallCreator creator = creatorReturning(call);
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+                doThrow(new RuntimeException("rabbit down")).when(eventPublisher)
+                        .publishOutbound(any(), any(), any(), any(), any(), any());
+
+                com.contactcenter.domain.telephony.CallSession session =
+                        adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null);
+
+                assertThat(session.getCallId()).isEqualTo(CALL_SID);
+            }
+        }
+
+        @Test
+        @DisplayName("BE-238 R1: timeout / ApiConnectionException = wynik nieznany -> NIE TelephonyException (wolajacy nie moze oznaczyc 'nie powstalo')")
+        void connectionFailureIsAnUnknownOutcomeNotATelephonyException() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator creator = creatorReturning(new com.twilio.exception.ApiConnectionException("timeout"));
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class)
+                        .isNotInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
     }
 
     // =========================================================================

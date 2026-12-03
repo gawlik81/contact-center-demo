@@ -11,6 +11,7 @@ import com.contactcenter.domain.campaign.DialerCallbackHandler;
 import com.contactcenter.domain.campaign.ProgressiveDialerService;
 import com.contactcenter.domain.campaign.ScheduledCallbackService;
 import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.exception.AgentLockTimeoutException;
 import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
@@ -26,9 +27,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.sql.Timestamp;
 import java.util.Map;
@@ -38,13 +43,22 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * POST /api/dialer/manual/call - BE-230 gate mapping (AGENT_BUSY / RECORD_UNAVAILABLE / AGENT_LOCK_TIMEOUT -> 409
+ * POST /api/dialer/manual/call - BE-230 gate mapping (AGENT_BUSY / RECORD_UNAVAILABLE -> 409, AGENT_LOCK_TIMEOUT -> 503
  * problem+json with a machine-readable {@code error} code) and the "no call without a reservation" invariant.
  */
 @ExtendWith(MockitoExtension.class)
@@ -70,9 +84,12 @@ class DialerManualCallGateTest {
     private DialerController dialerController;
 
     private final ManualCallRequest request = new ManualCallRequest(CAMPAIGN_ID, RECORD_ID);
+    private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
+        mockMvc = MockMvcBuilders.standaloneSetup(dialerController)
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
         TenantContext.setTenantId(TENANT_ID);
         TenantContext.setUserId(AGENT_ID);
         Campaign campaign = Campaign.builder().campaignId(CAMPAIGN_ID).tenantId(TENANT_ID).name("manual")
@@ -87,51 +104,117 @@ class DialerManualCallGateTest {
         TenantContext.clear();
     }
 
-    private InvalidOperationException refusedWith(AgentGate gate) {
+    private ResultActions postManualCall(AgentGate gate) throws Exception {
         when(progressiveDialerService.markRecordAsDialingForAgent(RECORD_ID, CAMPAIGN_ID, TENANT_ID, AGENT_ID))
                 .thenReturn(gate);
-        InvalidOperationException[] holder = new InvalidOperationException[1];
-        assertThatThrownBy(() -> dialerController.initiateManualCall(request))
-                .isInstanceOfSatisfying(InvalidOperationException.class, e -> holder[0] = e);
+        ResultActions result = mockMvc.perform(post("/api/dialer/manual/call").accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"campaignId\":\"" + CAMPAIGN_ID + "\",\"recordId\":\"" + RECORD_ID + "\"}"));
         // a refused claim never reaches the telephony adapter
         verify(telephonyAdapter, never()).initiateCall(any(), any(), any(), any(), any(), any());
-        return holder[0];
-    }
-
-    private ProblemDetail asProblem(InvalidOperationException e) {
-        ResponseEntity<ProblemDetail> response = new GlobalExceptionHandler()
-                .handleInvalidOperationException(e, mock(org.springframework.web.context.request.WebRequest.class));
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        return response.getBody();
+        return result;
     }
 
     @Test
     @DisplayName("BUSY -> 409 problem+json, error=AGENT_BUSY, bez polaczenia")
-    void busyAgentIsRefusedWith409() {
-        InvalidOperationException e = refusedWith(AgentGate.BUSY);
-
-        ProblemDetail problem = asProblem(e);
-        assertThat(problem.getStatus()).isEqualTo(409);
-        assertThat(problem.getProperties()).containsEntry("error", "AGENT_BUSY");
-        assertThat(problem.getDetail()).contains("aktywne połączenie");
+    void busyAgentIsRefusedWith409() throws Exception {
+        postManualCall(AgentGate.BUSY)
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("AGENT_BUSY"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("aktywne połączenie")));
     }
 
     @Test
     @DisplayName("RECORD_UNAVAILABLE -> 409 problem+json, error=RECORD_UNAVAILABLE, bez polaczenia")
-    void unavailableRecordIsRefusedWith409() {
-        InvalidOperationException e = refusedWith(AgentGate.RECORD_UNAVAILABLE);
-
-        ProblemDetail problem = asProblem(e);
-        assertThat(problem.getStatus()).isEqualTo(409);
-        assertThat(problem.getProperties()).containsEntry("error", "RECORD_UNAVAILABLE");
-        assertThat(problem.getDetail()).contains(RECORD_ID.toString());
+    void unavailableRecordIsRefusedWith409() throws Exception {
+        postManualCall(AgentGate.RECORD_UNAVAILABLE)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("RECORD_UNAVAILABLE"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(RECORD_ID.toString())));
     }
 
     @Test
-    @DisplayName("LOCK_TIMEOUT -> 409 problem+json, error=AGENT_LOCK_TIMEOUT")
-    void lockTimeoutIsRefusedWith409() {
-        ProblemDetail problem = asProblem(refusedWith(AgentGate.LOCK_TIMEOUT));
-        assertThat(problem.getProperties()).containsEntry("error", "AGENT_LOCK_TIMEOUT");
+    @DisplayName("BE-238: LOCK_TIMEOUT -> 503 problem+json + Retry-After, error=AGENT_LOCK_TIMEOUT, bez wyciekow, bez polaczenia")
+    void lockTimeoutIsRefusedWith503AndRetryAfter() throws Exception {
+        postManualCall(AgentGate.LOCK_TIMEOUT)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After",
+                        String.valueOf(AgentLockTimeoutException.DEFAULT_RETRY_AFTER_SECONDS)))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.error").value("AGENT_LOCK_TIMEOUT"))
+                .andExpect(jsonPath("$.type").value("https://contactcenter.io/errors/agent-lock-timeout"))
+                .andExpect(jsonPath("$.stackTrace").doesNotExist())
+                .andExpect(jsonPath("$.trace").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("Retry-After >= czas oczekiwania na lock (500 ms), w calych sekundach")
+    void retryAfterCoversTheLockWait() {
+        assertThat(AgentLockTimeoutException.DEFAULT_RETRY_AFTER_SECONDS).isGreaterThanOrEqualTo(1);
+        assertThat(new AgentLockTimeoutException("x", 0).getRetryAfterSeconds()).as("floor 1 s").isEqualTo(1);
+    }
+
+    // ---- BE-238 (a): wyjatek runtime po bramce, przed powstaniem polaczenia
+
+    @Test
+    @DisplayName("BE-238 R1: RuntimeException z initiateCall (wynik nieznany) -> NO_ANSWER/NOT_REACHED, NIGDY PENDING, agent zwolniony, wyjatek propagowany")
+    void runtimeFailureWithUnknownOutcomeNeverRevertsToPending() {
+        when(progressiveDialerService.markRecordAsDialingForAgent(RECORD_ID, CAMPAIGN_ID, TENANT_ID, AGENT_ID))
+                .thenReturn(AgentGate.FREE);
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("boom"));
+
+        assertThatThrownBy(() -> dialerController.initiateManualCall(request))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(progressiveDialerService).releaseManualDialAfterUnknownOutcome(eq(RECORD_ID), eq(CAMPAIGN_ID),
+                eq(TENANT_ID), anyInt(), anyInt());
+        verify(progressiveDialerService, never()).markRecordAsError(any(), any(), any());
+        verify(progressiveDialerService, never()).saveCallState(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("TelephonyException nadal -> ERROR (trwaly blad), bez cofania do PENDING")
+    void telephonyFailureStillMarksError() {
+        when(progressiveDialerService.markRecordAsDialingForAgent(RECORD_ID, CAMPAIGN_ID, TENANT_ID, AGENT_ID))
+                .thenReturn(AgentGate.FREE);
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new TelephonyAdapter.TelephonyException("twilio 21219"));
+
+        assertThatThrownBy(() -> dialerController.initiateManualCall(request))
+                .isInstanceOf(InvalidOperationException.class);
+
+        verify(progressiveDialerService).markRecordAsError(RECORD_ID, CAMPAIGN_ID, TENANT_ID);
+        verify(progressiveDialerService, never()).releaseManualDialAfterUnknownOutcome(any(), any(), any(), anyInt(),
+                anyInt());
+    }
+
+    // ---- BE-238 (b): awaria Redis po udanym initiateCall
+
+    @Test
+    @DisplayName("BE-238 (b): awaria Redis po udanym initiateCall -> NO_ANSWER/NOT_REACHED (nie PENDING), 200, jedno polaczenie")
+    void redisFailureAfterTheCallNeverMakesTheRecordRedialable() {
+        when(progressiveDialerService.markRecordAsDialingForAgent(RECORD_ID, CAMPAIGN_ID, TENANT_ID, AGENT_ID))
+                .thenReturn(AgentGate.FREE);
+        CallSession session = mock(CallSession.class);
+        when(session.getCallId()).thenReturn("CA1");
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
+        doThrow(new RedisConnectionFailureException("down")).when(progressiveDialerService)
+                .saveCallState(any(), any(), any(), any(), any());
+
+        ResponseEntity<ManualCallResponse> response = dialerController.initiateManualCall(request);
+
+        assertThat(response.getStatusCode()).as("the call exists - the agent must get it").isEqualTo(HttpStatus.OK);
+        verify(telephonyAdapter, times(1)).initiateCall(any(), any(), any(), any(), any(), any());
+        verify(progressiveDialerService).releaseManualDialAfterCallStateLost(eq(RECORD_ID), eq(CAMPAIGN_ID),
+                eq(TENANT_ID), anyInt(), anyInt());
+        verify(progressiveDialerService, never()).releaseManualDialAfterUnknownOutcome(any(), any(), any(), anyInt(),
+                anyInt());
+        verify(progressiveDialerService, never()).markRecordAsError(any(), any(), any());
+        verify(progressiveDialerService, never()).scheduleNoAnswerTimeout(any(), anyInt());
     }
 
     @Test

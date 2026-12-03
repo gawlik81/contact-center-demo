@@ -348,6 +348,11 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
    *
    * <p>Odpowiedź TwiML pod {@code statusCallbackUrl} definiuje zachowanie po odebraniu.
    *
+   * <p>Kontrakt wyjątków (BE-238, R1): {@link TelephonyException} = Twilio ODRZUCIŁO żądanie ({@code ApiException}) -
+   * połączenie na pewno nie powstało. Inny {@link RuntimeException} (np. {@code ApiConnectionException}, timeout SDK)
+   * oznacza WYNIK NIEZNANY - żądanie mogło dotrzeć do Twilio, więc wołający nie może ponawiać połączenia od razu.
+   * Po udanym {@code create()} adapter już nie rzuca (Redis / RabbitMQ / mapowanie statusu: tylko WARN).
+   *
    * @throws TelephonyException gdy Twilio API zwróci błąd lub brak numeru telefonu w konfiguracji
    */
   @Override
@@ -429,26 +434,27 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         contactId = null;
       }
 
-      log.info("[TwilioAdapter] Połączenie wychodzące zainicjowane: callSid={}, status={}, to={}, contactId={}",
-          callSid, call.getStatus(), to, contactId);
+      // BE-238 (R1): od tego miejsca połączenie ISTNIEJE w Twilio. Żaden skutek uboczny poniżej (log, mapowanie statusu,
+      // Redis, RabbitMQ) nie może rzucić - wyjątek po create() sprawiłby, że wołający uzna połączenie za niepowstałe
+      // i ponowi je (drugie połączenie do klienta). Błąd = WARN (bez numerów) i zwrot sesji z callSid.
+      CallSession session = buildSessionAfterCreate(call, callSid, tenantId, agentId, from, to, contactId);
 
-      CallSession session = CallSession.builder()
-          .callId(callSid)
-          .tenantId(tenantId)
-          .agentId(agentId)
-          .from(from)
-          .to(to)
-          .status(mapTwilioStatus(call.getStatus()))
-          .startedAt(Instant.now())
-          .contactId(contactId)
-          .direction("OUTBOUND")
-          .customerCallSid(callSid)  // SID wychodzącego połączenia klienta (CA...)
-          .build();
-
-      saveSession(session);
+      try {
+        saveSession(session);
+      }
+      catch (RuntimeException e) {
+        log.warn("[TwilioAdapter] Połączenie {} utworzone, ale zapis sesji w Redis nie powiódł się: {}",
+            callSid, e.getMessage());
+      }
 
       // Publikuj CALL_OUTBOUND (nie CALL_INCOMING) – frontend odróżnia kierunek po typie eventu
-      eventPublisher.publishOutbound(callSid, contactId, tenantId, agentId, from, to);
+      try {
+        eventPublisher.publishOutbound(callSid, contactId, tenantId, agentId, from, to);
+      }
+      catch (RuntimeException e) {
+        log.warn("[TwilioAdapter] Połączenie {} utworzone, ale publikacja CALL_OUTBOUND nie powiodła się: {}",
+            callSid, e.getMessage());
+      }
 
       return session;
 
@@ -471,6 +477,37 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       throw new TelephonyException(contactId != null ? contactId.toString() : null,
           "Nie można zainicjować połączenia przez Twilio: " + e.getMessage(), e);
     }
+  }
+
+  /**
+   * Builds the session of a call that Twilio has already accepted. Never throws: an unmappable status or a failing
+   * log argument must not turn a placed call into an exception (BE-238, R1).
+   */
+  private CallSession buildSessionAfterCreate(Call call, String callSid, UUID tenantId, UUID agentId,
+                                              String from, String to, UUID contactId) {
+    CallSession.CallStatus status;
+    try {
+      log.info("[TwilioAdapter] Połączenie wychodzące zainicjowane: callSid={}, status={}, contactId={}",
+          callSid, call.getStatus(), contactId);
+      status = mapTwilioStatus(call.getStatus());
+    }
+    catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Połączenie {} utworzone, ale nie udało się zmapować statusu Twilio: {}",
+          callSid, e.getMessage());
+      status = CallSession.CallStatus.RINGING;
+    }
+    return CallSession.builder()
+        .callId(callSid)
+        .tenantId(tenantId)
+        .agentId(agentId)
+        .from(from)
+        .to(to)
+        .status(status)
+        .startedAt(Instant.now())
+        .contactId(contactId)
+        .direction("OUTBOUND")
+        .customerCallSid(callSid)  // SID wychodzącego połączenia klienta (CA...)
+        .build();
   }
 
   /**

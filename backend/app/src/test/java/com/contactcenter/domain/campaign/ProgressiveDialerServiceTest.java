@@ -401,4 +401,53 @@ class ProgressiveDialerServiceTest {
         dialerService.markRecordAsDialingForAgent(RECORD_ID, CAMPAIGN_ID, TENANT_ID, AGENT_ID);
         verify(lockSkipMetrics, never()).recordAgentContention(any());
     }
+
+    // =========================================================================
+    // BE-238: manual dialer - kompensacje po bramce
+    // =========================================================================
+
+    @Test
+    @DisplayName("releaseManualDialAfterUnknownOutcome: metryka call_outcome_unknown{manual}, ten sam UPDATE (nigdy PENDING), floor opoznienia")
+    void releaseManualDialAfterUnknownOutcomeAppliesFloor() {
+        dialerService.releaseManualDialAfterUnknownOutcome(RECORD_ID, CAMPAIGN_ID, TENANT_ID, 3, 0);
+
+        verify(lockSkipMetrics).recordCallOutcomeUnknown(LockSkipMetrics.SOURCE_MANUAL);
+        verify(jdbcTemplate).update(eq(ProgressiveDialerServiceImpl.CALL_STATE_LOST_SQL), eq(3), eq(3),
+                eq(ProgressiveDialerServiceImpl.MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES),
+                eq(RECORD_ID.toString()), eq(CAMPAIGN_ID.toString()), eq(TENANT_ID.toString()));
+        verify(campaignContactRepository, never()).revertDialingToPending(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("floor opoznienia nie skraca dluzszego opoznienia kampanii")
+    void floorKeepsALongerCampaignDelay() {
+        dialerService.releaseManualDialAfterCallStateLost(RECORD_ID, CAMPAIGN_ID, TENANT_ID, 3, 60);
+
+        verify(jdbcTemplate).update(eq(ProgressiveDialerServiceImpl.CALL_STATE_LOST_SQL), eq(3), eq(3), eq(60),
+                eq(RECORD_ID.toString()), eq(CAMPAIGN_ID.toString()), eq(TENANT_ID.toString()));
+    }
+
+    @Test
+    @DisplayName("releaseManualDialAfterCallStateLost: metryka call_state_lost{source=manual}, UPDATE warunkowy (NO_ANSWER/NOT_REACHED), nigdy PENDING")
+    void releaseManualDialAfterCallStateLostMovesToNoAnswerFamily() {
+        dialerService.releaseManualDialAfterCallStateLost(RECORD_ID, CAMPAIGN_ID, TENANT_ID, 3, 60);
+
+        verify(lockSkipMetrics).recordCallStateLost(LockSkipMetrics.SOURCE_MANUAL);
+        verify(jdbcTemplate).update(eq(ProgressiveDialerServiceImpl.CALL_STATE_LOST_SQL), eq(3), eq(3), eq(60),
+                eq(RECORD_ID.toString()), eq(CAMPAIGN_ID.toString()), eq(TENANT_ID.toString()));
+        assertThat(ProgressiveDialerServiceImpl.CALL_STATE_LOST_SQL).doesNotContain("'PENDING'")
+                .contains("status = 'DIALING'").contains("dialing_agent_id = NULL");
+        verify(campaignContactRepository, never()).revertDialingToPending(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("releaseManualDialAfterCallStateLost: blad bazy nie propaguje sie (zostaje reaperowi)")
+    void releaseManualDialAfterCallStateLostNeverThrows() {
+        when(jdbcTemplate.update(anyString(), any(Object[].class)))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"));
+
+        dialerService.releaseManualDialAfterCallStateLost(RECORD_ID, CAMPAIGN_ID, TENANT_ID, 3, 60);
+
+        verify(lockSkipMetrics).recordCallStateLost(LockSkipMetrics.SOURCE_MANUAL);
+    }
 }

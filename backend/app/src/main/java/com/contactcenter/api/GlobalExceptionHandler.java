@@ -16,6 +16,7 @@ import com.contactcenter.domain.exception.RoutingRuleConflictException;
 import com.contactcenter.domain.exception.TwilioApiException;
 import com.contactcenter.domain.exception.WhatsAppApiException;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.exception.AgentLockTimeoutException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.exception.RateLimitExceededException;
@@ -689,6 +690,27 @@ public class GlobalExceptionHandler {
 
         log.warn("[API] Niedozwolona operacja domenowa: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * BE-238: per-agent lock not obtained within the lock timeout - transient server-side contention, HTTP 503 with
+     * {@code Retry-After} (seconds); {@code error=AGENT_LOCK_TIMEOUT} stays the machine-readable code. No stack trace.
+     */
+    @ExceptionHandler(AgentLockTimeoutException.class)
+    public ResponseEntity<ProblemDetail> handleAgentLockTimeoutException(
+            AgentLockTimeoutException ex, WebRequest request) {
+
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        problem.setType(URI.create(ERROR_BASE_URI + "agent-lock-timeout"));
+        problem.setTitle("Agent chwilowo niedostępny dla operacji");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("timestamp", Instant.now());
+        problem.setProperty("error", AgentLockTimeoutException.ERROR_CODE);
+
+        log.warn("[API] Lock agenta niedostępny w limicie czasu (503, Retry-After={}s)", ex.getRetryAfterSeconds());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(problem);
     }
 
     /**

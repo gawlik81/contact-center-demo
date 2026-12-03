@@ -420,7 +420,7 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
             saveCallState(session.getCallId(), recordId, campaignId, agentId, tenantId);
             scheduleNoAnswerTimeout(session.getCallId(), campaign.getRingTimeoutSeconds());
         } catch (RuntimeException e) {
-            lockSkipMetrics.recordCallStateLost();
+            lockSkipMetrics.recordCallStateLost(LockSkipMetrics.SOURCE_DIALER);
             log.error("[Dialer] Połączenie {} zainicjowane, ale zapis stanu w Redis nie powiódł się (kontakt {}, "
                     + "kampania {}): {} - rekord przenoszony z DIALING do NO_ANSWER/NOT_REACHED",
                     session.getCallId(), recordId, campaignId, e.getMessage(), e);
@@ -982,6 +982,39 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
             case FREE -> { /* claimed */ }
         }
         return gate;
+    }
+
+    /**
+     * Floor of the retry delay in the manual "call may have been placed" resolution: even a campaign with
+     * {@code retry_delay_minutes = 0} must not let another agent / the dialer re-dial at once while the first call may
+     * still be live. Applied ONLY to the manual path (the shared {@code CALL_STATE_LOST_SQL} and the progressive
+     * dialer's own handling are untouched).
+     */
+    static final int MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES = 5;
+
+    @Override
+    public void releaseManualDialAfterCallStateLost(UUID recordId, UUID campaignId, UUID tenantId,
+                                                    int maxAttempts, int retryDelayMinutes) {
+        lockSkipMetrics.recordCallStateLost(LockSkipMetrics.SOURCE_MANUAL);
+        releaseMayHaveBeenPlaced(recordId, campaignId, tenantId, maxAttempts, retryDelayMinutes);
+    }
+
+    @Override
+    public void releaseManualDialAfterUnknownOutcome(UUID recordId, UUID campaignId, UUID tenantId,
+                                                     int maxAttempts, int retryDelayMinutes) {
+        lockSkipMetrics.recordCallOutcomeUnknown(LockSkipMetrics.SOURCE_MANUAL);
+        releaseMayHaveBeenPlaced(recordId, campaignId, tenantId, maxAttempts, retryDelayMinutes);
+    }
+
+    private void releaseMayHaveBeenPlaced(UUID recordId, UUID campaignId, UUID tenantId,
+                                          int maxAttempts, int retryDelayMinutes) {
+        int delay = Math.max(retryDelayMinutes, MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES);
+        try {
+            inTx(() -> markCallStateLost(recordId, campaignId, tenantId, maxAttempts, delay));
+        } catch (RuntimeException ex) {
+            log.error("[ManualDialer] Nie udało się wyjść z DIALING dla rekordu {} (kampania {}) - zostaje reaperowi: {}",
+                    recordId, campaignId, ex.getMessage(), ex);
+        }
     }
 
     @Transactional

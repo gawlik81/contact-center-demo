@@ -30,10 +30,10 @@ import static org.mockito.Mockito.mock;
 
 /**
  * BE-173 code review M-1 / S-2: the invariant "campaign_contact.dialing_agent_id is meaningful only while status =
- * DIALING" (V151 trigger + CHECK + Java writers) and the guarded {@code revertDialingToPending}. Real repository under a
+ * DIALING" (V151 trigger + CHECK + Java writers). Real repository under a
  * restricted (RLS) role.
  */
-@DisplayName("campaign_contact.dialing_agent_id: niezmiennik V151 i revertDialingToPending (BE-173 M-1/S-2)")
+@DisplayName("campaign_contact.dialing_agent_id: niezmiennik V151 (BE-173 M-1)")
 class CampaignContactDialingAgentIntegrationTest {
 
     private static final String ROLE = "be173_cc_app_role";
@@ -151,22 +151,5 @@ class CampaignContactDialingAgentIntegrationTest {
     @DisplayName("CHECK: właściciel poza DIALING nie do zapisania (INSERT)")
     void checkConstraintRejectsOwnerOutsideDialing() {
         assertThatThrownBy(() -> record("PENDING", agentA, 0)).isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
-    @DisplayName("S-2: revertDialingToPending nie rusza rekordu, który callback Twilio zdążył przenieść z DIALING")
-    void revertOnlyTouchesRecordsStillDialing() {
-        UUID moved = record("CONNECTED", null, 1);
-        tx.executeWithoutResult(s -> repository.revertDialingToPending(moved, campaignId, tenantId));
-        assertThat(column(moved, "status")).isEqualTo("CONNECTED");
-        assertThat(column(moved, "attempt_count")).isEqualTo(1);
-
-        UUID stillDialing = record("PENDING", null, 0);
-        superJdbc.update("UPDATE campaign_contact SET status = 'DIALING', dialing_agent_id = ?, attempt_count = 1 "
-                + "WHERE record_id = ?", agentA, stillDialing);
-        tx.executeWithoutResult(s -> repository.revertDialingToPending(stillDialing, campaignId, tenantId));
-        assertThat(column(stillDialing, "status")).isEqualTo("PENDING");
-        assertThat(column(stillDialing, "attempt_count")).isEqualTo(0);
-        assertThat(column(stillDialing, "dialing_agent_id")).isNull();
     }
 }

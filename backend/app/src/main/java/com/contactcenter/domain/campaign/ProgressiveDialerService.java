@@ -212,6 +212,23 @@ public interface ProgressiveDialerService {
                                               int maxAttempts, int retryDelayMinutes);
 
     /**
+     * BE-266: the shared "call may have been placed" resolution (conditional DIALING -> NO_ANSWER with
+     * {@code max(retryDelayMinutes, MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES)} / NOT_REACHED, {@code dialing_agent_id}
+     * cleared, NEVER PENDING). Used by the progressive dialer, manual dialer and the scheduled-callback executor; no
+     * metric is recorded here (callers count their own). Never throws.
+     */
+    void releaseMayHaveBeenPlaced(UUID recordId, UUID campaignId, UUID tenantId,
+                                  int maxAttempts, int retryDelayMinutes);
+
+    /**
+     * BE-266 (scheduled-callback executor): a callback call was (or may have been) placed but the executor's own
+     * bookkeeping failed, or {@code initiateCall} had an unknown outcome. Resolves the linked campaign record with
+     * {@link #releaseMayHaveBeenPlaced} using the campaign's {@code max_attempts} / {@code retry_delay_minutes}
+     * (defaults 3 / 60 when the campaign cannot be loaded). Never throws.
+     */
+    void releaseCallbackDialAfterMayHaveBeenPlaced(UUID recordId, UUID campaignId, UUID tenantId);
+
+    /**
      * Ustawia {@code last_contact_id} na rekordzie campaign_contact po wydzwonieniu (manualnym lub automatycznym).
      *
      * @param recordId   UUID rekordu campaign_contact

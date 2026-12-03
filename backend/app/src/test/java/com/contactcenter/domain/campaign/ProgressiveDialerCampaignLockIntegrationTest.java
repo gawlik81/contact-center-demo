@@ -587,6 +587,9 @@ class ProgressiveDialerCampaignLockIntegrationTest {
             assertThat(expected).hasMessage("boom");
         }
         assertThat(redis).as("token released").doesNotContainKey("dialer:agent:" + agent);
+        // BE-266: unknown outcome -> NO_ANSWER (not PENDING), the agent is not left behind a DIALING record
+        assertThat(countStatus(campaign1, "NO_ANSWER")).isEqualTo(1);
+        assertThat(countStatus(campaign1, "DIALING")).isZero();
 
         adapterFailure = null;
         UUID holderAgent = insertAgent("AVAILABLE");
@@ -786,7 +789,7 @@ class ProgressiveDialerCampaignLockIntegrationTest {
     }
 
     @Test
-    @DisplayName("błąd telefonii: kontakt ERROR (jak dotąd); nieoczekiwany wyjątek: claim cofnięty, wyjątek propagowany")
+    @DisplayName("błąd telefonii: kontakt ERROR (jak dotąd); BE-266: nieoczekiwany wyjątek = wynik nieznany -> NO_ANSWER (nigdy PENDING), wyjątek propagowany, metryka")
     void failuresAfterClaimAreCompensated() {
         insertContacts(campaign1, 2);
         UUID agent = insertAgent("AVAILABLE");
@@ -805,7 +808,54 @@ class ProgressiveDialerCampaignLockIntegrationTest {
         } catch (IllegalStateException expected) {
             assertThat(expected).hasMessage("boom");
         }
-        verify(a.contactRepository).revertDialingToPending(any(UUID.class), any(UUID.class), any(UUID.class));
+        assertThat(countStatus(campaign1, "NO_ANSWER")).isEqualTo(1);
+        assertThat(countStatus(campaign1, "PENDING")).as("the attempt is not given back").isZero();
+        assertThat(countStatus(campaign1, "DIALING")).isZero();
+        assertThat(seed.queryForObject("SELECT count(*) FROM campaign_contact WHERE campaign_id = ? "
+                + "AND dialing_agent_id IS NOT NULL", Integer.class, campaign1)).isZero();
+        var counter = a.meters.find(LockSkipMetrics.METRIC_CALL_OUTCOME_UNKNOWN)
+                .tag("source", LockSkipMetrics.SOURCE_DIALER).counter();
+        assertThat(counter).isNotNull();
+        assertThat(counter.count()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("BE-266: nieznany wynik + retry_delay=0 -> floor 5 min; wyczerpane próby -> NOT_REACHED (next_attempt_at NULL)")
+    void unknownOutcomeAppliesDelayFloorAndExhaustionRule() {
+        insertContacts(campaign1, 1);
+        UUID agent = insertAgent("AVAILABLE");
+        Campaign zeroDelay = Campaign.builder().campaignId(campaign1).tenantId(tenantId).name("c").status("RUNNING")
+                .dialerType("PROGRESSIVE").allAgents(true).schedule(Map.of()).maxAttempts(3).retryDelayMinutes(0)
+                .build();
+        Instance a = new Instance(poolA, List.of(zeroDelay));
+        adapterFailure = new IllegalStateException("boom");
+        try {
+            a.service.initiateDialForAgent(agent, tenantId);
+            org.junit.jupiter.api.Assertions.fail("expected IllegalStateException");
+        } catch (IllegalStateException expected) {
+            // propagated
+        }
+        Integer delaySeconds = seed.queryForObject("SELECT EXTRACT(EPOCH FROM (next_attempt_at - updated_at))::int "
+                + "FROM campaign_contact WHERE campaign_id = ? AND status = 'NO_ANSWER'", Integer.class, campaign1);
+        assertThat(delaySeconds).as("floor of 5 min despite retry_delay_minutes = 0 (both stamps come from the same tx NOW())")
+                .isEqualTo(ProgressiveDialerServiceImpl.MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES * 60);
+
+        // exhausted attempts: max_attempts = 1, the claim is the 1st attempt -> NOT_REACHED
+        seed.update("UPDATE campaign_contact SET status = 'PENDING', attempt_count = 0, next_attempt_at = NULL "
+                + "WHERE campaign_id = ?", campaign1);
+        redis.clear();
+        Campaign oneAttempt = Campaign.builder().campaignId(campaign1).tenantId(tenantId).name("c").status("RUNNING")
+                .dialerType("PROGRESSIVE").allAgents(true).schedule(Map.of()).maxAttempts(1).retryDelayMinutes(0)
+                .build();
+        Instance b = new Instance(poolA, List.of(oneAttempt));
+        try {
+            b.service.initiateDialForAgent(agent, tenantId);
+            org.junit.jupiter.api.Assertions.fail("expected IllegalStateException");
+        } catch (IllegalStateException expected) {
+            // propagated
+        }
+        assertThat(seed.queryForMap("SELECT status, next_attempt_at FROM campaign_contact WHERE campaign_id = ?",
+                campaign1)).containsEntry("status", "NOT_REACHED").containsEntry("next_attempt_at", null);
     }
 
     @Test

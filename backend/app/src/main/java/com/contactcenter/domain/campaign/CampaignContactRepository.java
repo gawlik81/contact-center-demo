@@ -479,39 +479,6 @@ class CampaignContactRepository extends TenantAwareRepository {
         );
     }
 
-    /**
-     * Wycofuje status rekordu z DIALING z powrotem na PENDING (rollback przy błędzie telefonii).
-     *
-     * <p>Warunkowe ({@code AND status = 'DIALING'}, BE-173 S-2): jeśli w międzyczasie callback Twilio przeniósł rekord
-     * dalej (CONNECTED/NO_ANSWER), nic nie jest nadpisywane i licznik prób nie jest zmniejszany.
-     *
-     * @param recordId   UUID rekordu
-     * @param campaignId UUID kampanii
-     * @param tenantId   UUID tenanta
-     */
-    @Transactional
-    public void revertDialingToPending(UUID recordId, UUID campaignId, UUID tenantId) {
-        setTenantContextInDb(tenantId);
-        jdbcTemplate.execute("SELECT set_tenant_context(?::uuid)", (PreparedStatementCallback<Void>) ps -> { ps.setString(1, tenantId.toString()); ps.execute(); return null; });
-
-        jdbcTemplate.update(
-                """
-                UPDATE campaign_contact
-                SET status = 'PENDING',
-                    dialing_agent_id = NULL,
-                    attempt_count = GREATEST(attempt_count - 1, 0),
-                    updated_at = NOW()
-                WHERE record_id = ?::uuid
-                  AND campaign_id = ?::uuid
-                  AND tenant_id = ?::uuid
-                  AND status = 'DIALING'
-                """,
-                recordId.toString(),
-                campaignId.toString(),
-                tenantId.toString()
-        );
-    }
-
     // =========================================================================
     // Odczyt – rekordy PENDING dla kampanii manualnych (widok agenta)
     // =========================================================================

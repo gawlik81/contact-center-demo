@@ -154,8 +154,7 @@ public class TenantFilter extends OncePerRequestFilter {
      * Lista publicznych ścieżek zarządzana centralnie w {@link PublicPathsConfig}.
      */
     private boolean isPublicPath(String path) {
-        return PublicPathsConfig.PUBLIC_PREFIXES.stream()
-                .anyMatch(path::startsWith);
+        return PublicPathsConfig.isPublic(path);
     }
 
     /**

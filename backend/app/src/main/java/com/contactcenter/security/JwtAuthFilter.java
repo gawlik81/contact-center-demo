@@ -25,7 +25,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Date;
-import java.util.Set;
 
 /**
  * Filtr HTTP ustawiający {@link org.springframework.security.core.context.SecurityContext}
@@ -46,7 +45,8 @@ import java.util.Set;
  *   <li>{@code UsernamePasswordAuthenticationFilter} – pomijany (STATELESS)</li>
  * </ol>
  *
- * <p>Dla publicznych endpointów filtr przepuszcza żądanie bez autentykacji
+ * <p>Dla publicznych endpointów ({@link PublicPathsConfig#PUBLIC_PREFIXES}) filtr przepuszcza żądanie
+ * bez autentykacji
  * (SecurityContext pozostaje pusty – Spring Security sprawdza to w autoryzacji).
  */
 @Slf4j
@@ -55,24 +55,6 @@ import java.util.Set;
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
-
-    /**
-     * Publiczne ścieżki – te same co w TenantFilter i SecurityConfig.
-     * Dla tych ścieżek filtr nie próbuje autentykować (brak wymogu JWT).
-     */
-    private static final Set<String> PUBLIC_PATH_PREFIXES = Set.of(
-            "/actuator/health",
-            "/api-docs",
-            "/swagger-ui",
-            "/api/auth/login",
-            "/api/auth/refresh",
-            "/api/public/",
-            "/webhooks/",
-            // Webhook VoIP – weryfikacja przez X-Webhook-Secret (nie przez JWT)
-            "/api/telephony/webhook",
-            // Hold music TwiML – wywoływany przez Twilio jako waitUrl w Conference (bez JWT)
-            "/api/telephony/hold-music"
-    );
 
     private final JwtParser jwtParser;
     private final TokenBlacklistService tokenBlacklistService;
@@ -171,7 +153,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     // Metody pomocnicze
     // =========================================================================
 
-    private boolean isPublicPath(String path) {
-        return PUBLIC_PATH_PREFIXES.stream().anyMatch(path::startsWith);
+    /**
+     * Publiczne ścieżki – jedno źródło prawdy: {@link PublicPathsConfig#PUBLIC_PREFIXES}
+     * (tak samo jak w {@link TenantFilter}). Dla tych ścieżek filtr nie próbuje autentykować (BE-263).
+     */
+    boolean isPublicPath(String path) {
+        return PublicPathsConfig.isPublic(path);
     }
 }

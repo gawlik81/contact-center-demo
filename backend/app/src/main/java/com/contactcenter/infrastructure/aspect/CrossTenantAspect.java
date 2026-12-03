@@ -52,17 +52,18 @@ public class CrossTenantAspect {
 
     /**
      * BE-261: prefiksy publiczne, pod którymi brak TenantContext w wątku HTTP jest oczekiwany
-     * (ERROR wyciszony do TRACE). Podlista {@code PublicPathsConfig.PUBLIC_PREFIXES}, z jednym
-     * znanym wyjątkiem ({@code /api/auth/mfa/}, patrz test spójności). Semantyka: {@code startsWith}.
+     * (ERROR wyciszony do TRACE). Ścisła podlista {@code PublicPathsConfig.PUBLIC_PREFIXES}
+     * (BE-262: bez wyjątków tylko-w-aspekcie; test spójności to wymusza). Semantyka: {@code startsWith}.
+     * Endpointy MFA ({@code /api/auth/mfa/**}) wymagają JWT, więc TenantContext jest tam ustawiony
+     * i ewentualny jego brak ma logować ERROR.
      *
      * <p>Dodając publiczny prefiks w {@code PublicPathsConfig} zdecyduj, czy trafia tu (wyciszenie),
      * czy na jawną listę „publiczne, ale nie wyciszane" w teście spójności.
      */
     public static final List<String> EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT = List.of(
-            // Auth: login/refresh nie wymagają JWT (mfa/ – wpis nadmiarowy, patrz test spójności)
+            // Auth: login/refresh nie wymagają JWT (MFA wymaga JWT – celowo nie wyciszane, BE-262)
             "/api/auth/login",
             "/api/auth/refresh",
-            "/api/auth/mfa/",
             "/api/telephony/webhook",
             "/api/telephony/hold-music",
             "/api/public/",

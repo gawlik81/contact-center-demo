@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -22,6 +23,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -36,14 +38,6 @@ import static org.mockito.Mockito.when;
 class CrossTenantAspectPublicPathConsistencyTest {
 
     /**
-     * Wpisy aspektu spoza PublicPathsConfig. {@code /api/auth/mfa/}: endpointy MFA (setup/verify) wymagają
-     * Bearer JWT (nie są w PUBLIC_PREFIXES ani w permitAll SecurityConfig), więc TenantFilter ustawia
-     * TenantContext (SUPER_ADMIN obsługuje osobna gałąź aspektu). Wpis jest nadmiarowy; nie usuwamy go
-     * w BE-261 (zachowanie runtime bez zmian).
-     */
-    private static final List<String> ASPECT_ONLY_EXCEPTIONS = List.of("/api/auth/mfa/");
-
-    /**
      * Publiczne, ale świadomie NIE wyciszane (brak TenantContext tu nadal = ERROR):
      * /ws, /ws-native – handshake bez domenowych serwisów, JWT w STOMP CONNECT;
      * /actuator/health, /api-docs, /swagger-ui, /plugin-ui-sdk.js – statyka/infra, nie woła serwisów domenowych;
@@ -55,16 +49,14 @@ class CrossTenantAspectPublicPathConsistencyTest {
             "/plugin-assets/", "/plugin-ui-sdk.js");
 
     @Test
-    @DisplayName("każdy prefiks aspektu jest w PublicPathsConfig albo na liście wyjątków")
+    @DisplayName("każdy prefiks aspektu jest w PublicPathsConfig (ścisła podlista, BE-262)")
     void aspectPrefixes_subsetOfPublicPaths() {
         List<String> orphans = new ArrayList<>(CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT);
         orphans.removeAll(PublicPathsConfig.PUBLIC_PREFIXES);
-        orphans.removeAll(ASPECT_ONLY_EXCEPTIONS);
 
         assertThat(orphans)
                 .as("Prefiksy w CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT, których nie ma w "
-                        + "PublicPathsConfig.PUBLIC_PREFIXES. Usuń je z aspektu albo dodaj do PublicPathsConfig "
-                        + "(lub, z uzasadnieniem, do ASPECT_ONLY_EXCEPTIONS).")
+                        + "PublicPathsConfig.PUBLIC_PREFIXES. Usuń je z aspektu albo dodaj do PublicPathsConfig.")
                 .isEmpty();
     }
 
@@ -89,23 +81,10 @@ class CrossTenantAspectPublicPathConsistencyTest {
                 .as("PUBLIC_NOT_SILENCED zawiera prefiks, którego nie ma już w PublicPathsConfig.PUBLIC_PREFIXES. "
                         + "Usuń nieaktualny wpis z PUBLIC_NOT_SILENCED.")
                 .containsAll(PUBLIC_NOT_SILENCED);
-        assertThat(CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT)
-                .as("ASPECT_ONLY_EXCEPTIONS zawiera prefiks, którego nie ma w aspekcie. "
-                        + "Usuń nieaktualny wpis z ASPECT_ONLY_EXCEPTIONS.")
-                .containsAll(ASPECT_ONLY_EXCEPTIONS);
         assertThat(PUBLIC_NOT_SILENCED)
                 .as("Prefiks jest jednocześnie wyciszany w aspekcie i na liście PUBLIC_NOT_SILENCED. "
                         + "Zostaw go tylko w jednym miejscu.")
                 .doesNotContainAnyElementsOf(CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT);
-    }
-
-    @Test
-    @DisplayName("ASPECT_ONLY_EXCEPTIONS nie pokrywa się z PublicPathsConfig (martwy wyjątek)")
-    void aspectOnlyExceptions_notInPublicPaths() {
-        assertThat(PublicPathsConfig.PUBLIC_PREFIXES)
-                .as("Prefiks z ASPECT_ONLY_EXCEPTIONS jest już w PublicPathsConfig.PUBLIC_PREFIXES – wyjątek jest "
-                        + "martwy. Usuń go z ASPECT_ONLY_EXCEPTIONS.")
-                .doesNotContainAnyElementsOf(ASPECT_ONLY_EXCEPTIONS);
     }
 
     @Test
@@ -119,8 +98,6 @@ class CrossTenantAspectPublicPathConsistencyTest {
                 .doesNotHaveDuplicates();
         assertThat(PUBLIC_NOT_SILENCED)
                 .as("Duplikat w PUBLIC_NOT_SILENCED – usuń powtórzony wpis.").doesNotHaveDuplicates();
-        assertThat(ASPECT_ONLY_EXCEPTIONS)
-                .as("Duplikat w ASPECT_ONLY_EXCEPTIONS – usuń powtórzony wpis.").doesNotHaveDuplicates();
     }
 
     // ---- zachowanie runtime: szersze prefiksy nadal ERROR, wyciszane nie ----
@@ -204,5 +181,18 @@ class CrossTenantAspectPublicPathConsistencyTest {
     void silencedPaths_noError(String uri) {
         assertThat(errorsFor(uri)).isZero();
         assertThat(hasPublicTrace()).as("brak wpisu trace [CrossTenant][Public] dla %s", uri).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/auth/mfa/setup", "/api/auth/mfa/verify"})
+    @DisplayName("BE-262: MFA wymaga JWT – z TenantContext brak ERROR, bez TenantContext ERROR (brak wyciszenia)")
+    void mfaPaths_errorOnlyWithoutTenantContext(String uri) {
+        TenantContext.setTenantId(UUID.randomUUID());
+        assertThat(errorsFor(uri)).as("normalny przepływ MFA (TenantContext ustawiony przez TenantFilter)").isZero();
+        assertThat(hasPublicTrace()).isFalse();
+
+        TenantContext.clear();
+        assertThat(errorsFor(uri)).as("brak TenantContext pod MFA nie może być wyciszony").isEqualTo(1);
+        assertThat(hasPublicTrace()).isFalse();
     }
 }

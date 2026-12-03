@@ -7,9 +7,11 @@ import java.util.List;
 /**
  * Centralna lista publicznych ścieżek HTTP (bez wymaganego JWT).
  *
- * <p>Używana przez {@link TenantFilter} do pominięcia weryfikacji tokenu.
- * Lista w {@link SecurityConfig} jest zsynchronizowana z tą listą, ale używa
- * wzorców Spring Security (z {@code /**}), więc jest utrzymywana osobno.
+ * <p>Jedno źródło prawdy dla {@link TenantFilter} i {@link JwtAuthFilter} (pominięcie weryfikacji tokenu).
+ * Prefiksy dopasowywane są przez {@code startsWith}; te bez końcowego slasha ({@code /ws}, {@code /api/logs})
+ * łapią też look-alike ({@code /wsfoo}) – dziś brak takich mapowań, prefiksów celowo nie zmieniamy (BE-263, P4).
+ * Lista w {@link SecurityConfig} używa wzorców Spring Security (z {@code /**}) i jest
+ * utrzymywana ręcznie – zgodność z tą listą nie jest pokryta testem (osobny ticket).
  *
  * <p>Dodając nowy publiczny endpoint: zaktualizuj obie listy. Zdecyduj też, czy
  * {@code CrossTenantAspect} ma wyciszać ERROR dla tego prefiksu (BE-261: test spójności to wymusi).
@@ -49,4 +51,12 @@ public class PublicPathsConfig {
             // (EPIC-28, ticket uzupełniający kontrakt FE-099 nieprzewidziany w BE-107).
             "/plugin-ui-sdk.js"
     );
+
+    /**
+     * Czy ścieżka jest publiczna (dopasowanie {@code startsWith} do {@link #PUBLIC_PREFIXES}).
+     * Wspólna logika {@link TenantFilter} i {@link JwtAuthFilter}; {@code null} -> {@code false}.
+     */
+    public static boolean isPublic(String path) {
+        return path != null && PUBLIC_PREFIXES.stream().anyMatch(path::startsWith);
+    }
 }

@@ -57,13 +57,13 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 31 | 0 | 19 | 0 | 50 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 24 | 0 | 37 | 0 | 61 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 26 | 0 | 36 | 0 | 62 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| **RAZEM** | | **198** | **0** | **66** | **3** | **267** | |
+| **RAZEM** | | **200** | **0** | **65** | **3** | **268** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -209,8 +209,9 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-259 | Publiczny `/plugin-assets/{installationId}/**` woła `findActiveHandle` i `ensureInstallationLoaded` bez `TenantContext` → `CrossTenantAspect` loguje ERROR przy każdym żądaniu assetu (zależy od BE-246 ✅; powiązane BE-247; P2, S; poprawka po turze 83) | ✅ Ukończone (2026-11-29) |
 | BE-260 | Follow-upy z review poprawki checksum JAR (BE-246): N1 koszt pełnej dekompresji digestu, N2 `ofJar(byte[])` tylko w testach, N5 `PluginStorageException` → 500 (ujednolicić, np. 503), N6 status REVOKED + pole `reason` w ProblemDetail, N7 `Retry-After` konfigurowalne, A2 rollback zapisuje DB przed `load`, sprzątanie osieroconych obiektów MinIO po overwrite wersji (zależy od BE-246 ✅; powiązane BE-258, BE-259, FE-177; P2, M; poprawka po turze 83) | ⬜ Do zrobienia |
 | BE-261 | `CrossTenantAspect.isExpectedPublicPath` to ręczna kopia prefiksów publicznych — oprzeć na `PublicPathsConfig` albo dodać test spójności, bez poszerzania zakresu wyciszenia (`PUBLIC_PREFIXES` jest szersze, np. `/ws`) (zależy od BE-259 ✅; powiązane BE-246 ✅, BE-260; P3, S; poprawka po turze 83, BE-259) | ✅ Ukończone (2026-11-29) |
-| BE-262 | BE-261 follow-up: usunąć nadmiarowy wpis `/api/auth/mfa/` z `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (MFA wymaga JWT, `TenantFilter` ustawia `TenantContext`; wpis wycisza realny brak kontekstu) (zależy od BE-261 ✅; powiązane BE-263; P3, S; poprawka po turze 83, BE-261) | ⬜ Do zrobienia |
-| BE-263 | BE-261 follow-up: ujednolicić `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES` (brakuje `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`) + test spójności SecurityConfig ↔ PublicPathsConfig; notka P4 o look-alike prefiksach bez slasha (zależy od BE-261 ✅; powiązane BE-262; P3, S/M; poprawka po turze 83, BE-261) | ⬜ Do zrobienia |
+| BE-262 | BE-261 follow-up: usunąć nadmiarowy wpis `/api/auth/mfa/` z `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (MFA wymaga JWT, `TenantFilter` ustawia `TenantContext`; wpis wycisza realny brak kontekstu) (zależy od BE-261 ✅; powiązane BE-263, BE-264; P3, S; poprawka po turze 83, BE-261) | ✅ Ukończone (2026-12-03) |
+| BE-263 | BE-261 follow-up: ujednolicić `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES` (brakuje `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`) + test spójności SecurityConfig ↔ PublicPathsConfig; notka P4 o look-alike prefiksach bez slasha (zależy od BE-261 ✅; powiązane BE-262, BE-264; P3, S/M; poprawka po turze 83, BE-261) | ✅ Ukończone (2026-12-03) |
+| BE-264 | BE-262/BE-263 follow-up (R2 z review): test spójności `SecurityConfig` ↔ `PublicPathsConfig` (MockMvc/kontekst security: każdy prefiks z `PUBLIC_PREFIXES` bez JWT nie daje 401/403; każdy `permitAll` ma pokrycie w `PublicPathsConfig`) + drobna uwaga: CLAUDE.md wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES` (zależy od BE-263 ✅; powiązane BE-261 ✅, BE-262 ✅; P3, S/M; poprawka po turze 83, BE-262/BE-263) | ⬜ Do zrobienia |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -8532,7 +8533,7 @@ backend/app/src/test/java/com/contactcenter/
 
 ## EPIC-32 – UX i dostępność stanowiska agenta
 
-**Ukończone 31/50** · ✅ 31 · 🔧 0 · ⬜ 19 · 🚫 0 (poprawka po turze 83, BE-261, 2026-11-29: bez zmian w EPIC-32; BE-261 ✅ oraz nowe BE-262, BE-263 w EPIC-33; następne wolne BE-264, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-259, 2026-11-29: bez zmian w EPIC-32; BE-259 ✅ i nowy BE-261 w EPIC-33; następne wolne BE-262, FE-178, DB-105 (V154 wolna); wcześniej tura 83, 2026-11-28: bez zmian w EPIC-32; BE-244/245/246 ✅ i nowy BE-258 w EPIC-33; następne wolne BE-259, FE-178, DB-105 (V154 wolna); wcześniej dopisek do tury 82, 2026-11-28: bez zmian w EPIC-32; nowy BE-257 trafił do EPIC-33; następne wolne BE-258, FE-177, DB-103 (V153 wolna); wcześniej tura 82, 2026-11-26: bez zmian w EPIC-32; nowe BE-254…BE-256 trafiły do EPIC-33; następne wolne BE-257, FE-177, DB-103 (V153 wolna); wcześniej tura 81, 2026-11-25: bez zmian w EPIC-32; nowe BE-249…BE-253 trafiły do EPIC-33; następne wolne BE-254, FE-174, DB-101; wcześniej tura 80, 2026-11-19: bez zmian w EPIC-32; nowe BE-244…BE-248 trafiły do EPIC-33; następne wolne BE-249, FE-173, DB-101; wcześniej tura 79, 2026-11-14: bez zmian w EPIC-32; BE-235 nadal ⬜ — decyzja produktowa; nowe BE-236…BE-243 trafiły do EPIC-33; następne wolne BE-244, FE-172, DB-101; wcześniej tura 78, 2026-11-14, gałąź `feature/epic33-routing-locks-and-ws-adr`, niezacommitowane: nowy ⬜ BE-235 [DECYZJA PRODUKTOWA] (kanał `/topic/tenant/{id}/agents` dostępny dla AGENT; wynik BE-229); następne wolne BE-236, FE-171, DB-101; wcześniej tura 77, 2026-11-13, gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane: BE-224 ✅ (`OccupiedSlot.IN_PROGRESS_STATUSES_SQL`, guard usuwania kolejki) i BE-196 ✅ (sprzątanie EML odpowiedzi w `RecordingRetentionJob`; indeks DB-099 ✅/V150); nowe ⬜ BE-225 (decyzja produktowa: odwrotna negacja statusów w ETL/`CustomerRepository`) i BE-226 (`findTenantIdsWithEml`); następne wolne BE-229, FE-169, DB-100; wcześniej tura 76, 2026-11-12, gałąź `fix/etl-liveness-api-and-agent-slots`, niezacommitowane: BE-223 ✅ (żywotność ETL na serwerze), BE-204 ✅ (Redis `session:agent:*` po dialerze) i BE-207 ✅ (`OccupiedSlot`, spójna definicja slotu); nowy ⬜ BE-224 (pozostałe definicje „aktywnych kontaktów”); następne wolne BE-225, FE-169, DB-099; wcześniej tura 75 cd. 2, 2026-11-12, gałąź `fix/etl-db-timestamps-and-liveness-ui`, niezacommitowane: BE-222 ✅ (znaczniki czasu z bazy) i nowy ⬜ BE-223 (żywotność ETL na serwerze, blokuje FE-168); następne wolne BE-224, FE-169, DB-099; wcześniej tura 75 cd., 2026-11-11, gałąź `fix/etl-alert-cooldown-and-cdc-window`, niezacommitowane: BE-214 ✅ (cooldown alertów ETL w Redis) i BE-216 ✅ (strażnik CDC `MIN(xact_start)`); nowy ⬜ BE-222 (stemplowanie czasu po stronie bazy); następne wolne BE-223, FE-168, DB-099; wcześniej tura 75, 2026-11-11, gałąź `fix/etl-dw-correctness`, PR #63 zmergowany do `develop`: BE-215 ✅ (ClickHouse DW odporny na duplikaty, V003) i BE-221 ✅ (`findAvailableAgents` tylko rola AGENT); bez nowych ticketów, następne wolne BE-222, FE-168, DB-099; wcześniej tura 74 dopisek 3, 2026-11-08: weryfikacja local-demo po PR #62, nowy ⬜ BE-221; wcześniej tura 74 dopisek 2, 2026-11-08: BE-209 ✅; nowe ⬜ BE-218, BE-219, BE-220; wcześniej tura 74: BE-210 ✅, BE-213 ✅, nowe ⬜ BE-215, BE-216, BE-217; następny wolny numer BE: BE-225)
+**Ukończone 31/50** · ✅ 31 · 🔧 0 · ⬜ 19 · 🚫 0 (poprawka po turze 83, BE-262/BE-263, 2026-12-03: bez zmian w EPIC-32; BE-262 ✅, BE-263 ✅ oraz nowy BE-264 w EPIC-33; następne wolne BE-265, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-261, 2026-11-29: bez zmian w EPIC-32; BE-261 ✅ oraz nowe BE-262, BE-263 w EPIC-33; następne wolne BE-264, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-259, 2026-11-29: bez zmian w EPIC-32; BE-259 ✅ i nowy BE-261 w EPIC-33; następne wolne BE-262, FE-178, DB-105 (V154 wolna); wcześniej tura 83, 2026-11-28: bez zmian w EPIC-32; BE-244/245/246 ✅ i nowy BE-258 w EPIC-33; następne wolne BE-259, FE-178, DB-105 (V154 wolna); wcześniej dopisek do tury 82, 2026-11-28: bez zmian w EPIC-32; nowy BE-257 trafił do EPIC-33; następne wolne BE-258, FE-177, DB-103 (V153 wolna); wcześniej tura 82, 2026-11-26: bez zmian w EPIC-32; nowe BE-254…BE-256 trafiły do EPIC-33; następne wolne BE-257, FE-177, DB-103 (V153 wolna); wcześniej tura 81, 2026-11-25: bez zmian w EPIC-32; nowe BE-249…BE-253 trafiły do EPIC-33; następne wolne BE-254, FE-174, DB-101; wcześniej tura 80, 2026-11-19: bez zmian w EPIC-32; nowe BE-244…BE-248 trafiły do EPIC-33; następne wolne BE-249, FE-173, DB-101; wcześniej tura 79, 2026-11-14: bez zmian w EPIC-32; BE-235 nadal ⬜ — decyzja produktowa; nowe BE-236…BE-243 trafiły do EPIC-33; następne wolne BE-244, FE-172, DB-101; wcześniej tura 78, 2026-11-14, gałąź `feature/epic33-routing-locks-and-ws-adr`, niezacommitowane: nowy ⬜ BE-235 [DECYZJA PRODUKTOWA] (kanał `/topic/tenant/{id}/agents` dostępny dla AGENT; wynik BE-229); następne wolne BE-236, FE-171, DB-101; wcześniej tura 77, 2026-11-13, gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane: BE-224 ✅ (`OccupiedSlot.IN_PROGRESS_STATUSES_SQL`, guard usuwania kolejki) i BE-196 ✅ (sprzątanie EML odpowiedzi w `RecordingRetentionJob`; indeks DB-099 ✅/V150); nowe ⬜ BE-225 (decyzja produktowa: odwrotna negacja statusów w ETL/`CustomerRepository`) i BE-226 (`findTenantIdsWithEml`); następne wolne BE-229, FE-169, DB-100; wcześniej tura 76, 2026-11-12, gałąź `fix/etl-liveness-api-and-agent-slots`, niezacommitowane: BE-223 ✅ (żywotność ETL na serwerze), BE-204 ✅ (Redis `session:agent:*` po dialerze) i BE-207 ✅ (`OccupiedSlot`, spójna definicja slotu); nowy ⬜ BE-224 (pozostałe definicje „aktywnych kontaktów”); następne wolne BE-225, FE-169, DB-099; wcześniej tura 75 cd. 2, 2026-11-12, gałąź `fix/etl-db-timestamps-and-liveness-ui`, niezacommitowane: BE-222 ✅ (znaczniki czasu z bazy) i nowy ⬜ BE-223 (żywotność ETL na serwerze, blokuje FE-168); następne wolne BE-224, FE-169, DB-099; wcześniej tura 75 cd., 2026-11-11, gałąź `fix/etl-alert-cooldown-and-cdc-window`, niezacommitowane: BE-214 ✅ (cooldown alertów ETL w Redis) i BE-216 ✅ (strażnik CDC `MIN(xact_start)`); nowy ⬜ BE-222 (stemplowanie czasu po stronie bazy); następne wolne BE-223, FE-168, DB-099; wcześniej tura 75, 2026-11-11, gałąź `fix/etl-dw-correctness`, PR #63 zmergowany do `develop`: BE-215 ✅ (ClickHouse DW odporny na duplikaty, V003) i BE-221 ✅ (`findAvailableAgents` tylko rola AGENT); bez nowych ticketów, następne wolne BE-222, FE-168, DB-099; wcześniej tura 74 dopisek 3, 2026-11-08: weryfikacja local-demo po PR #62, nowy ⬜ BE-221; wcześniej tura 74 dopisek 2, 2026-11-08: BE-209 ✅; nowe ⬜ BE-218, BE-219, BE-220; wcześniej tura 74: BE-210 ✅, BE-213 ✅, nowe ⬜ BE-215, BE-216, BE-217; następny wolny numer BE: BE-225)
 
 > Epik frontendowy (tickety FE-114…FE-136 w `TASKS-FRONTEND.md`). Tickety BE: BE-153 (tura 50, 2026-10-23, zależność follow-upu FE-130) oraz BE-154, BE-155, BE-156 (tura 51, 2026-10-23 — odkrycia `/impeccable shape` dla FE-121/FE-122, poza zakresem briefu; nie blokują FE-125) oraz BE-157 (tura 52, 2026-10-23 — lista aktywnych kontaktów agenta, zatwierdzona przez właściciela; blokuje FE-136) oraz BE-158 (tura 53, 2026-10-23 — odkrycie `test-suite-expert` przy `AgentSelfControllerTest`; nie blokują FE-125). BE-155 dotyczy kanału z EPIC-06 (social), ale jako bug odkryty w EPIC-32 jest liczony tutaj. BE-155 ✅ i BE-158 ✅ (2026-10-28). BE-159 (propozycja z code review BE-155/BE-158, 2026-10-28) — numerowany ⬜, do oceny właściciela. Tura 55 (2026-10-29): BE-160 ✅ (zwrot kontaktu do kolejki, `POST /api/contacts/{id}/release`; FE-132 zależy od BE-160). Tura 57 (2026-10-29): FE-123 ✅; nowy FE-137 (migracja `px` w `@media`); odtwarzanie kontaktu `ACTIVE` po ponownym zalogowaniu zapisane jako uwaga w BE-157/FE-136 (bez nowego ticketu BE). BE-157 ✅ (tura 64, 2026-10-31, `fcb8fe5a`; odblokował FE-136 ✅). Tura 64 (2026-10-31): nowe BE-161 (nieznana ścieżka API zwraca 500 zamiast 404; wynik FE-136) i BE-162 (oznaczenie `assigned-contact` jako deprecated; wynik BE-157/FE-136), oba ⬜; FE-148 i FE-149 w `TASKS-FRONTEND.md`, DB-088 w `TASKS-DATABASE.md` (zał. 2026-10-31, ⬜). Tura 65 (2026-11-04): BE-161 ✅ (handler `NoResourceFoundException` → 404 oraz — odstępstwo — `HttpRequestMethodNotSupportedException` → 405 z `Allow`) i BE-162 ✅ (deprecation `assigned-contact`); nowy BE-163 ⬜ (pozostałe wyjątki Spring MVC); FE-148 ✅ w `TASKS-FRONTEND.md`. Tura 66 (2026-11-04): BE-153 ✅ (po DB-089 ✅, V144) i BE-154 ✅ (zdarzenie WS `CONTACT_MESSAGE_RECEIVED` + nowa ścieżka follow-up e-mail `EmailFollowUpJoiner`, zatwierdzona przez właściciela); odblokowały FE-130 ✅ i FE-135 ✅ w `TASKS-FRONTEND.md`; nowe BE-164…BE-170 ⬜ (wyniki CR i weryfikacji BE-153/BE-154) oraz FE-150…FE-154 ⬜ w `TASKS-FRONTEND.md`. Tura 68 (2026-11-04, gałąź `fix/email-thread-preview-eml`): BE-164 ✅ (podgląd całego wątku + osobny EML dla każdej wiadomości; po DB-094 ✅/V145 i DB-095 ✅/V146 w `TASKS-DATABASE.md`; FE-156 ✅ w `TASKS-FRONTEND.md`); nowe BE-196…BE-199 ⬜ (numery BE-171…BE-195 zajął EPIC-33 w turze 67) oraz FE-157…FE-160 ⬜ w `TASKS-FRONTEND.md`. Tura 69 (2026-11-05, gałąź `fix/agent-email-thread-and-errors`): BE-163 ✅ (wspólna obsługa wyjątków Spring MVC → `problem+json`; FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ w `TASKS-FRONTEND.md`); nowe BE-200 ✅ (tura 71, 2026-11-06), BE-201…BE-203 ⬜ oraz FE-161, FE-162 ⬜ w `TASKS-FRONTEND.md`. Tura 70 (2026-11-06, gałąź `fix/agent-status-events-and-social-join`): BE-165 ✅ (dialer `AFTER_CONTACT` publikuje `agent.status.changed`), BE-166 ✅ (zapis tego samego statusu jest cichy) i BE-168 ✅ (social: `FOR SHARE` na kontakcie przed zapisem wiadomości); nowe BE-204…BE-206 ⬜ (luki z CR; bez nowych ticketów FE/DB). Tura 72 (2026-11-07): BE-156 ✅, BE-159 ✅, DB-096/DB-097 ✅; nowe BE-207…BE-209 ⬜ i FE-163 ⬜. Tura 73 (2026-11-07, zgłoszenie użytkownika — „agenci-duchy”: status AVAILABLE nigdy nie wygasa po zamknięciu karty/restarcie): nowe BE-210 ⬜ (wykrywanie obecności i automatyczny OFFLINE) i BE-211 ⬜ (poziom logu pollu routingu) oraz FE-164 ⬜ w `TASKS-FRONTEND.md`; bez nowych ticketów DB (ewentualny DB-099 — DB-098 zajął w dopisku 2 ticket indeksów CDC — tylko jeśli BE-210 zdecyduje o kolumnie ostatniej aktywności). Tura 73 (dopisek, 2026-11-07): nowy BE-212 ⬜ ([BUG] fałszywy alarm lagu ETL przy braku zmian w źródle; domena ETL/DW z EPIC-10, który pozostaje ✅ 5/5 — ticket liczony tutaj jako backlog, razem z BE-211). Tura 73 (dopisek 2, 2026-11-07, gałąź `fix/routing-conditional-assignment-and-limits`, niezacommitowane): BE-211 ✅ (log pollu routingu na DEBUG) i BE-212 ✅ (lag ETL = wiek najstarszej niezsynchronizowanej zmiany, alert żywotności `checkJobLiveness`, `alertType`); CR „Review: BE-211 + BE-212 — 2026-11-07” 3,5/5 APPROVE WITH FIXES, 0 must-fix, `mvn verify` 3089 testów (0 F, 0 E, 1 pominięty); nowe BE-213 ⬜ ([BUG] P1: utrata danych ETL przy backlogu > LIMIT i wyścig `computeMax*`; domena EPIC-10), BE-214 ⬜ (cooldown alertów ETL), DB-098 ⬜ w `TASKS-DATABASE.md` (indeksy wyrażeniowe CDC) i FE-165 ⬜ w `TASKS-FRONTEND.md` (JOB_STALE/JOB_ERROR w panelu admin-metrics); BE-172 dopisano `checkJobLiveness`. Rekoncyliacja liczników (tura 73): tabela „Indeks wg EPIC” była nieaktualna (RAZEM 153/52/208 przy faktycznych 159/54/216 przed turą). Następne wolne numery: BE-215, FE-166, DB-099 (EPIC-33 zajął BE-171…BE-195, FE-155, DB-090…DB-093 w turze 67).
 
@@ -10103,8 +10104,9 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 24/61** · ✅ 24 · 🔧 0 · ⬜ 37 · 🚫 0
+**Ukończone 26/62** · ✅ 26 · 🔧 0 · ⬜ 36 · 🚫 0
 
+> **Poprawka po turze 83, BE-262 i BE-263 (2026-12-03, gałąź `chore/be-262-263-public-paths` (z `develop` f645e082, po merge PR #79), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików testów zielonych; BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-262 i ✅ BE-263 (CR-BACKEND, wspólny wpis: 4,5/5 → re-review 5/5; brak must-fix; R2 odroczone do BE-264) oraz nowy ⬜ BE-264 (P3, S/M; test spójności `SecurityConfig` ↔ `PublicPathsConfig`; zależy od BE-263 ✅). Liczniki EPIC-33 BE: 26/62. Następne wolne: BE-265, FE-178, DB-105.
 > **Poprawka po turze 83, BE-261 (2026-11-29, gałąź `chore/be-261-aspect-public-paths` (z `develop` e6213beb, po merge PR #78), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1348 testów; BE `mvn verify`: 4249 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-261 (CR-BACKEND 4/5 → re-review 4,5/5) oraz nowe ⬜ BE-262 (P3, S; usunąć nadmiarowy `/api/auth/mfa/` z wyciszeń aspektu) i BE-263 (P3, S/M; ujednolicić `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES`); oba zależą od BE-261 ✅. Liczniki EPIC-33 BE: 24/61. Następne wolne: BE-264, FE-178, DB-105.
 > **Poprawka po turze 83, BE-259 (2026-11-29, gałąź `fix/be-259-plugin-assets-tenant-context` (z `develop` aa4100c3, po merge PR #77), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1348 testów; BE `mvn verify`: 4209 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-259 (CR-BACKEND 4/5 → re-review 4,5/5) i nowy ⬜ BE-261 (P3, S; follow-up D1: spójność `isExpectedPublicPath` z `PublicPathsConfig`; zależy od BE-259 ✅). Liczniki EPIC-33 BE: 23/59. Następne wolne: BE-262, FE-178, DB-105.
 
@@ -11793,7 +11795,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Złożoność:** S
 **Zależy od:** BE-259 ✅
 **Status:** ✅ Ukończone (2026-11-29; założony 2026-11-29, poprawka po turze 83, BE-259, gałąź `fix/be-259-plugin-assets-tenant-context`; źródło: CR-BACKEND — uwaga D1 przy BE-259; nie pasuje tematycznie do BE-260 (plugin runtime); wykonanie na gałęzi `chore/be-261-aspect-public-paths`, niezacommitowane; BE `mvn verify`: 4249 testów, 0F/0E/1S, BUILD SUCCESS)
-**Blokuje:** brak; powiązane: BE-259 ✅, BE-246 ✅, BE-260, BE-262, BE-263
+**Blokuje:** brak; powiązane: BE-259 ✅, BE-246 ✅, BE-260, BE-262 ✅, BE-263 ✅, BE-264
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (porządek bezpieczeństwa/infrastruktury multi-tenancy; brak osobnego epiku bezpieczeństwa)
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
 
@@ -11811,7 +11813,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Ryzyka:** (R1) przypadkowe poszerzenie wyciszenia osłabia wykrywanie braku `TenantContext`; (R2) zmiana zbieżna z przyszłymi zmianami BE-247.
 **Nie wchodzi w zakres:** `isPluginAssetRuntimeLookup` i plugin runtime (BE-259 ✅, BE-260); zapytania poza RLS (BE-247).
-**Zależności:** `Zależy od` BE-259 ✅ (spełnione); `Blokuje` brak; powiązane: BE-246 ✅, BE-260, BE-262 (follow-up: nadmiarowy `/api/auth/mfa/`), BE-263 (follow-up: `JwtAuthFilter.PUBLIC_PATH_PREFIXES`).
+**Zależności:** `Zależy od` BE-259 ✅ (spełnione); `Blokuje` brak; powiązane: BE-246 ✅, BE-260, BE-262 ✅ (follow-up: nadmiarowy `/api/auth/mfa/`; zrealizowany 2026-12-03), BE-263 ✅ (follow-up: `JwtAuthFilter.PUBLIC_PATH_PREFIXES`; zrealizowany 2026-12-03), BE-264 (follow-up: test spójności `SecurityConfig` ↔ `PublicPathsConfig`).
 
 **Notatka wykonania (2026-11-29, gałąź `chore/be-261-aspect-public-paths` (z `develop` e6213beb, po merge PR #78), zmiany niezacommitowane):**
 - **Wybrany wariant:** „jawna podlista + test spójności” (NIE wyprowadzanie listy aspektu z `PublicPathsConfig` — automatycznie wyciszałoby każdy nowy publiczny endpoint, ryzyko R1). `CrossTenantAspect`: lista 9 prefiksów wydzielona do `public static final List<String> EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (te same prefiksy, ta sama kolejność); `isExpectedPublicPath` = `anyMatch(uri::startsWith)` — semantyka runtime 1:1; `isPluginAssetRuntimeLookup` (BE-259) bez zmian. Javadoc: źródło prawdy `PublicPathsConfig`, aspekt to świadoma podlista. `PublicPathsConfig` Javadoc: dodając publiczny prefiks zdecyduj o wyciszaniu w aspekcie (wymusza test). `SecurityConfig`: poprawiony tylko nieprawdziwy komentarz Javadoc (~l.39) — MFA i logout wymagają JWT, publiczne tylko `/api/auth/login` i `/api/auth/refresh`; konfiguracja bez zmian.
@@ -11819,7 +11821,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **Testy:** nowy `CrossTenantAspectPublicPathConsistencyTest` (40 testów): spójność w obu kierunkach (prefiks tylko w aspekcie albo tylko w `PublicPathsConfig` → fail z instrukcją), brak martwych/nakładających się wyjątków, brak duplikatów, przypadki runtime generowane ze stałych (`@MethodSource`): wyciszane → 0 ERROR + wpis trace `[CrossTenant][Public]`, niewyciszane → 1 ERROR. Celowane `CrossTenantAspect*Test`: 66/0F/0E.
 - **Review:** CR-BACKEND 4/5 (T1 komunikaty asercji, T2 martwy wyjątek, T3 duplikaty, T4 `@MethodSource`, T5 dowód gałęzi trace — poprawione + komentarz `SecurityConfig`), re-review 4,5/5 (pozostały kosmetyczne N1–N3).
 - **/verify:** FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1348 testów; BE `mvn verify`: 4249 testów, 0F/0E/1S, BUILD SUCCESS.
-- **Follow-upy:** BE-262, BE-263.
+- **Follow-upy:** BE-262 ✅, BE-263 ✅ (oba zrealizowane 2026-12-03), BE-264 (R2 z review BE-262/BE-263).
 
 
 ### BE-262 – Usunięcie nadmiarowego `/api/auth/mfa/` z wyciszeń `CrossTenantAspect`
@@ -11828,8 +11830,8 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** S
 **Zależy od:** BE-261 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-11-29, poprawka po turze 83, BE-261; źródło: CR-BACKEND / notatka wykonania BE-261)
-**Blokuje:** brak; powiązane: BE-261 ✅, BE-263
+**Status:** ✅ Ukończone (2026-12-03; założony 2026-11-29, poprawka po turze 83, BE-261; źródło: CR-BACKEND / notatka wykonania BE-261; wykonanie na gałęzi `chore/be-262-263-public-paths`, wspólnie z BE-263, niezacommitowane; BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS)
+**Blokuje:** brak; powiązane: BE-261 ✅, BE-263 ✅, BE-264
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
 
@@ -11840,14 +11842,24 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - W `CrossTenantAspectPublicPathConsistencyTest` usunąć `ASPECT_ONLY_EXCEPTIONS` (lub zostawić pustą) i przypadek `/api/auth/mfa/verify`.
 
 **Kryteria akceptacji:**
-- [ ] Wpis `/api/auth/mfa/` usunięty z aspektu
-- [ ] Test spójności bez listy `ASPECT_ONLY_EXCEPTIONS` (lub pusta)
-- [ ] Brak ERROR w normalnym przepływie MFA (test z ustawionym `TenantContext`)
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] Wpis `/api/auth/mfa/` usunięty z aspektu
+- [x] Test spójności bez listy `ASPECT_ONLY_EXCEPTIONS` (lub pusta)
+- [x] Brak ERROR w normalnym przepływie MFA (test z ustawionym `TenantContext`)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4300 testów, 0F/0E/1S
 
 **Ryzyka:** (R1) jeśli któryś wątek MFA faktycznie działa bez `TenantContext`, usunięcie ujawni ERROR — zbadać w teście przepływu MFA.
 **Nie wchodzi w zakres:** `JwtAuthFilter.PUBLIC_PATH_PREFIXES` (BE-263).
-**Zależności:** `Zależy od` BE-261 ✅ (spełnione); `Blokuje` brak; powiązane: BE-263.
+**Zależności:** `Zależy od` BE-261 ✅ (spełnione); `Blokuje` brak; powiązane: BE-263 ✅ (wspólna gałąź i wspólny wpis review), BE-264 (follow-up: test spójności `SecurityConfig` ↔ `PublicPathsConfig`).
+
+**Notatka wykonania (2026-12-03, gałąź `chore/be-262-263-public-paths` (z `develop` f645e082, po merge PR #79), zmiany niezacommitowane):**
+- Usunięto `/api/auth/mfa/` z `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (Javadoc zaktualizowany). Lista aspektu jest teraz ścisłym podzbiorem `PublicPathsConfig.PUBLIC_PREFIXES`.
+- `CrossTenantAspectPublicPathConsistencyTest`: usunięto `ASPECT_ONLY_EXCEPTIONS` i powiązane testy. Nowy test parametryzowany dla `/api/auth/mfa/setup` i `/api/auth/mfa/verify`: z `TenantContext` 0 ERROR; po `TenantContext.clear()` dokładnie 1 ERROR i brak trace `[CrossTenant][Public]`.
+- R1 sprawdzone: na `/api/auth/mfa/*` nie ma kroku MFA przed uwierzytelnieniem. `AuthController` `GET /mfa/setup` i `POST /mfa/verify` przyjmują `@AuthenticationPrincipal`, więc wymagają Bearer JWT. MFA podczas logowania idzie przez `/api/auth/login`, które nadal jest wyciszone.
+- **Review:** CR-BACKEND, wspólny wpis BE-262 + BE-263 (zob. notatka BE-263): 4,5/5, brak must-fix; re-review 5/5.
+- **/verify:** BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90/90 plików testów zielonych.
+- **Follow-up:** BE-264.
+
+
 
 
 ### BE-263 – Ujednolicenie `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES`
@@ -11856,8 +11868,8 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** S/M
 **Zależy od:** BE-261 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-11-29, poprawka po turze 83, BE-261; źródło: CR-BACKEND / notatka wykonania BE-261)
-**Blokuje:** brak; powiązane: BE-261 ✅, BE-262
+**Status:** ✅ Ukończone (2026-12-03; założony 2026-11-29, poprawka po turze 83, BE-261; źródło: CR-BACKEND / notatka wykonania BE-261; wykonanie na gałęzi `chore/be-262-263-public-paths`, wspólnie z BE-262, niezacommitowane; BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS)
+**Blokuje:** brak; powiązane: BE-261 ✅, BE-262 ✅, BE-264
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
 
@@ -11866,18 +11878,60 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Zakres:**
 - Przed zmianą sprawdzić, czy `FrontendLogController` (i handshake WS) nie czyta `SecurityContext`.
 - Ujednolicić listę (najlepiej jedno źródło: `PublicPathsConfig`) i poprawić Javadoc.
-- Rozważyć test spójności `SecurityConfig` ↔ `PublicPathsConfig` ↔ `JwtAuthFilter`.
+- Rozważyć test spójności `SecurityConfig` ↔ `PublicPathsConfig` ↔ `JwtAuthFilter` (część `JwtAuthFilter` ↔ `PublicPathsConfig` zrobiona tu; część `SecurityConfig` ↔ `PublicPathsConfig` przeniesiona do BE-264).
 - Notka P4: prefiksy bez slasha (`/ws`, `/api/logs`) przez `startsWith` łapią look-alike (`/wsfoo`, `/api/logsX`) — dziś brak takich mapowań; rozważyć prefiksy ze slashem po sprawdzeniu klientów SockJS/STOMP.
 
 **Kryteria akceptacji:**
-- [ ] Brak odczytu `SecurityContext` w `FrontendLogController` i handshake WS potwierdzony (grep/test)
-- [ ] `JwtAuthFilter.PUBLIC_PATH_PREFIXES` zgodne z `PublicPathsConfig.PUBLIC_PREFIXES` (test spójności)
-- [ ] Żądanie `/api/logs` / handshake `/ws*` z nagłówkiem Bearer nie wykonuje parse/MGET Redis/`loadUserByUsername` (test)
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] Brak odczytu `SecurityContext` w `FrontendLogController` i handshake WS potwierdzony (grep/test) — `SecurityContextHolder` w `src/main` tylko w `JwtAuthFilter`; brak HandshakeInterceptor/HandshakeHandler
+- [x] `JwtAuthFilter.PUBLIC_PATH_PREFIXES` zgodne z `PublicPathsConfig.PUBLIC_PREFIXES` (test spójności) — lista prywatna usunięta, `PublicPathsConfig.isPublic(path)` używane w obu filtrach; test zgodności w `JwtAuthFilterRevocationTest`
+- [x] Żądanie `/api/logs` / handshake `/ws*` z nagłówkiem Bearer nie wykonuje parse/MGET Redis/`loadUserByUsername` (test)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4300 testów, 0F/0E/1S
 
 **Ryzyka:** (R1) endpoint publiczny, który jednak czyta tożsamość z tokenu, straci kontekst uwierzytelnienia — sprawdzić przed zmianą; (R2) zmiana prefiksów na ze-slashem może zepsuć klientów SockJS/STOMP.
 **Nie wchodzi w zakres:** lista wyciszeń `CrossTenantAspect` (BE-261 ✅, BE-262).
-**Zależności:** `Zależy od` BE-261 ✅ (spełnione); `Blokuje` brak; powiązane: BE-262.
+**Zależności:** `Zależy od` BE-261 ✅ (spełnione); `Blokuje` brak; powiązane: BE-262 ✅ (wspólna gałąź i wspólny wpis review), BE-264 (follow-up: test spójności `SecurityConfig` ↔ `PublicPathsConfig`).
+
+**Notatka wykonania (2026-12-03, gałąź `chore/be-262-263-public-paths` (z `develop` f645e082, po merge PR #79), zmiany niezacommitowane):**
+- `JwtAuthFilter`: usunięta prywatna lista `PUBLIC_PATH_PREFIXES`. Nowa metoda `PublicPathsConfig.isPublic(path)` (static, null-safe, `startsWith`) jest używana przez `JwtAuthFilter.isPublicPath` i `TenantFilter.isPublicPath`, więc jest jedno źródło prawdy i jedna semantyka dopasowania. `JwtAuthFilter` pomija teraz dodatkowo: `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`.
+- **R1 (sprawdzone przez implementera i niezależnie przez reviewera):** `SecurityContextHolder` występuje w `src/main` tylko w `JwtAuthFilter`; `FrontendLogController`, `SocialWebhookController` i `PluginAssetController` nie czytają principal; callback OAuth (jedyne mapowanie pod `/api/oauth/`) ustawia `TenantContext` ze stanu w Redis; WS: uwierzytelnianie tylko w STOMP CONNECT (`WebSocketAuthInterceptor` → `StompPrincipal`), brak HandshakeInterceptor/HandshakeHandler; każdy nowo pomijany prefiks ma `permitAll` w `SecurityConfig`; brak chronionych mapowań look-alike (`/ws…`, `/api/logs…`).
+- **Javadoc:** `PublicPathsConfig` (jedno źródło prawdy dla `TenantFilter` i `JwtAuthFilter`; `SecurityConfig` utrzymywany ręcznie i bez testu → BE-264; notka P4 o prefiksach bez slasha), `JwtAuthFilter`, a także poprawione nieaktualne odniesienia do `PUBLIC_PATH_PREFIXES` w `PublicController`, `TwilioWebhookController` i `TransferController`.
+- **Testy:** nowy `PublicPathsConfigTest` (każdy prefiks oraz prefiks+sufiks, ścieżki chronione, null, charakteryzacja look-alike: `/wsfoo`, `/api/logsX` → true jako znany problem P4). Rozszerzony `JwtAuthFilterRevocationTest`: zgodność z `PUBLIC_PREFIXES`; ścieżki chronione nie są publiczne; żądanie z Bearer na `/api/logs`, `/ws/info`, `/ws-native`, `/api/oauth/FACEBOOK/callback`, `/api/webhooks/whatsapp`, `/plugin-assets/...`, `/plugin-ui-sdk.js` → `verifyNoInteractions` dla parsera, blacklisty, userDetails, revocation i gate; test regresji: `/api/agents` nadal parsuje token.
+- **Review (CR-BACKEND, wspólny wpis BE-262 + BE-263):** 4,5/5, brak must-fix. Poprawione: R1 (duplikacja `isPublicPath` w dwóch filtrach), R3 (brak testu zgodności z `TenantFilter`), R4 (brak testu look-alike) i nity. R2 (test `SecurityConfig` ↔ `PublicPathsConfig`) odroczone do BE-264. Re-review 5/5.
+- **/verify:** BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90/90 plików testów zielonych.
+- **Follow-up:** BE-264.
+
+
+### BE-264 – Test spójności `SecurityConfig` ↔ `PublicPathsConfig`
+
+**Typ:** Testing / Hardening (Backend, bezpieczeństwo)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S/M
+**Zależy od:** BE-263 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-03, poprawka po turze 83, BE-262/BE-263; źródło: CR-BACKEND, R2 z review BE-262 + BE-263)
+**Blokuje:** brak; powiązane: BE-261 ✅, BE-262 ✅, BE-263 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (ten sam epik co BE-262/BE-263)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Po BE-263 `PublicPathsConfig.PUBLIC_PREFIXES` jest jednym źródłem prawdy dla `TenantFilter` i `JwtAuthFilter` (`PublicPathsConfig.isPublic`), ale lista `permitAll` w `SecurityConfig` jest utrzymywana ręcznie i nie ma testu spójności. Nowy publiczny prefiks dodany tylko w jednym z dwóch miejsc kończy się odwrotnym efektem niż zamierzony (401/403 mimo wpisu w `PublicPathsConfig`, albo ścieżka `permitAll` bez pominięcia w filtrach i z fałszywym ERROR `CrossTenantAspect`).
+
+**Zakres:**
+- Test na MockMvc lub w kontekście security (np. `@SpringBootTest`/`@WebMvcTest` z `SecurityConfig` i filtrami):
+  - dla każdego prefiksu z `PublicPathsConfig.PUBLIC_PREFIXES` żądanie bez JWT nie dostaje 401/403 (uwaga: kształty matcherów w `SecurityConfig` różnią się od prefiksów, np. `/api/oauth/*/callback`, `/ws/**`; test musi zbudować reprezentatywną ścieżkę per prefiks);
+  - w drugą stronę: każdy `permitAll` w `SecurityConfig` ma pokrycie w `PublicPathsConfig`.
+- Jawna lista wyjątków (jeśli jakiś `permitAll` celowo nie jest w `PublicPathsConfig`) z uzasadnieniem, w stylu testu z BE-261.
+- Drobna uwaga do poprawy przez właściciela (poza zakresem kodu): sekcja „Nowy publiczny endpoint — dwa miejsca” w `CLAUDE.md` wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES`; powinno być `PublicPathsConfig.PUBLIC_PREFIXES`.
+
+**Kryteria akceptacji:**
+- [ ] Test: każdy prefiks z `PUBLIC_PREFIXES` (reprezentatywna ścieżka) bez JWT nie daje 401/403
+- [ ] Test: każdy `permitAll` z `SecurityConfig` ma pokrycie w `PublicPathsConfig` (lub jest na jawnej liście wyjątków z uzasadnieniem)
+- [ ] Test negatywny: dodanie prefiksu tylko w jednym miejscu kończy się niepowodzeniem z czytelnym komunikatem
+- [ ] Uwaga o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` w `CLAUDE.md` przekazana właścicielowi (zmiana pliku poza zakresem ticketu)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) różne kształty matcherów (`/api/oauth/*/callback`, `/ws/**`) — fałszywe alarmy przy naiwnym dopasowaniu; (R2) test kontekstu security wydłuża `mvn verify` — preferować lekki `@WebMvcTest`/standalone, jeśli wystarczy.
+**Nie wchodzi w zakres:** zmiana `SecurityConfig` ani `PublicPathsConfig` (chyba że test ujawni realny rozjazd — wtedy osobny ticket lub jawna poprawka); look-alike prefiksy bez slasha (notka P4 w `PublicPathsConfig`); lista wyciszeń `CrossTenantAspect` (BE-261 ✅, BE-262 ✅); edycja `CLAUDE.md` (właściciel).
+**Zależności:** `Zależy od` BE-263 ✅ (spełnione); `Blokuje` brak; powiązane: BE-261 ✅, BE-262 ✅, BE-263 ✅.
+
 
 ---
 

@@ -27,7 +27,8 @@ import java.util.UUID;
  * dialled again, campaign counters are inflated and the GDPR guard (409) refuses to anonymise that customer.
  *
  * <p>Scope: ONLY records claimed for an agent ({@code dialing_agent_id IS NOT NULL}, V151) - the progressive dialer's
- * claim and, since BE-230, the manual dialer's claim ({@code markAsDialingForAgent}) - whose
+ * claim and, since BE-230, the manual dialer's claim ({@code markAsDialingForAgent}, campaigns with
+ * {@code dialer_type = MANUAL}; BE-238 tags the reaped-records metric {@code source=manual|dialer}) - whose
  * {@code updated_at} is older than {@code dialer.dialing-reaper.stale-after-minutes} (default 10 min, far above the
  * 30 s ring timeout). Callback dials also use DIALING (with
  * {@code dialing_agent_id = NULL}) and are left to their own flow.
@@ -90,6 +91,7 @@ class OrphanedDialingReaper {
               AND NOT EXISTS (SELECT 1 FROM contact k WHERE """ + " " + CONTACT_OF_DIAL + """
                   AND k.status IN (""" + OccupiedSlot.AGENT_LOAD_STATUSES_SQL + """
               ))
+            RETURNING (c.dialer_type = 'MANUAL') AS manual
             """;
 
     /** Params: tenant, staleMinutes. No contact at all: the call was never placed. */
@@ -99,9 +101,12 @@ class OrphanedDialingReaper {
                    dialing_agent_id = NULL,
                    attempt_count = GREATEST(cc.attempt_count - 1, 0),
                    updated_at = NOW()
-             WHERE""" + STALE_FILTER + """
+              FROM campaign c
+             WHERE c.campaign_id = cc.campaign_id
+              AND""" + STALE_FILTER + """
               AND NOT EXISTS (SELECT 1 FROM contact k WHERE """ + " " + CONTACT_OF_DIAL + """
               )
+            RETURNING (c.dialer_type = 'MANUAL') AS manual
             """;
 
     /**
@@ -241,7 +246,7 @@ class OrphanedDialingReaper {
             if (released > 0) {
                 log.warn("[DialingReaper] tenant={}: {} rekordów kampanii zwolnionych z DIALING po zawieszonym "
                         + "callbacku (NO_ANSWER/NOT_REACHED wg reguły reapera DIALING)", tenantId, released);
-                metrics.recordDialingReaped(released);
+                metrics.recordDialingReaped(LockSkipMetrics.SOURCE_CALLBACK, released);
             }
             metrics.recordCallbackReset(LockSkipMetrics.OUTCOME_COMPLETED, placed);
             metrics.recordCallbackReset(LockSkipMetrics.OUTCOME_FAILED, failed.size());
@@ -250,22 +255,38 @@ class OrphanedDialingReaper {
         return reset == null ? 0 : reset;
     }
 
+    /** Records moved out of DIALING in one tenant pass, split by the metric source. */
+    private record ReapedCounts(int manual, int dialer) {
+        int total() {
+            return manual + dialer;
+        }
+    }
+
     /** @return number of records moved out of DIALING for the tenant */
     int reapForTenant(UUID tenantId) {
-        Integer reaped = transactionTemplate.execute(status -> {
+        ReapedCounts counts = transactionTemplate.execute(status -> {
             jdbcTemplate.queryForRowSet("SELECT set_tenant_context(?::uuid)", tenantId.toString());
-            int placed = jdbcTemplate.update(PLACED_CLOSED_SQL, tenantId.toString(), staleAfterMinutes);
-            int never = jdbcTemplate.update(NEVER_PLACED_SQL, tenantId.toString(), staleAfterMinutes);
-            if (placed + never > 0) {
+            List<Map<String, Object>> placed = jdbcTemplate.queryForList(PLACED_CLOSED_SQL, tenantId.toString(),
+                    staleAfterMinutes);
+            List<Map<String, Object>> never = jdbcTemplate.queryForList(NEVER_PLACED_SQL, tenantId.toString(),
+                    staleAfterMinutes);
+            if (placed.size() + never.size() > 0) {
                 log.warn("[DialingReaper] tenant={}: {} po wykonanym połączeniu (NO_ANSWER/NOT_REACHED), {} bez "
-                        + "połączenia (PENDING)", tenantId, placed, never);
+                        + "połączenia (PENDING)", tenantId, placed.size(), never.size());
             }
-            return placed + never;
+            int manual = countManual(placed) + countManual(never);
+            return new ReapedCounts(manual, placed.size() + never.size() - manual);
         });
-        int count = reaped == null ? 0 : reaped;
-        if (count > 0) {
-            metrics.recordDialingReaped(count);
+        if (counts == null || counts.total() == 0) {
+            return 0;
         }
-        return count;
+        // metrics only after the commit (a rolled-back reap must not be counted)
+        metrics.recordDialingReaped(LockSkipMetrics.SOURCE_MANUAL, counts.manual());
+        metrics.recordDialingReaped(LockSkipMetrics.SOURCE_DIALER, counts.dialer());
+        return counts.total();
+    }
+
+    private static int countManual(List<Map<String, Object>> rows) {
+        return (int) rows.stream().filter(r -> Boolean.TRUE.equals(r.get("manual"))).count();
     }
 }

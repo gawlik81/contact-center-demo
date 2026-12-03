@@ -1581,7 +1581,7 @@ Dialer, granice transakcji: `initiateDialForAgent` NIE jest już `@Transactional
 liczby wierszy; commit zwalnia blokadę; dopiero potem `telephonyAdapter.initiateCall` (poza transakcją). Błąd telefonii
 oznacza kontakt `ERROR` (jak dotąd), nieoczekiwany wyjątek cofa claim (`revertDialingToPending`). Granica bezpieczeństwa:
 awaria JVM między commitem claim a zakończeniem wywołania zostawia rekord w `DIALING` (wcześniej cofała go transakcja);
-osierocone `DIALING` sprząta `OrphanedDialingReaper` (V151: `campaign_contact.dialing_agent_id`; wiersz 25 tabeli). Błąd zapisu stanu Redis po udanym `initiateCall` przenosi rekord do NO_ANSWER/NOT_REACHED (nigdy PENDING: dubel połączenia), licznik `dialer.call_state_lost`. Limit kanałów kampanii progresywnej =
+osierocone `DIALING` sprząta `OrphanedDialingReaper` (V151: `campaign_contact.dialing_agent_id`; wiersz 25 tabeli). Błąd zapisu stanu Redis po udanym `initiateCall` przenosi rekord do NO_ANSWER/NOT_REACHED (nigdy PENDING: dubel połączenia), licznik `dialer.call_state_lost{source=dialer|manual}`. Manual dialer (BE-238, R1 - nigdy drugie połączenie): `TelephonyException` (Twilio odrzuciło żądanie) -> `ERROR`; każdy inny wyjątek z `initiateCall` (timeout / `ApiConnectionException`, błąd po `create()`) to WYNIK NIEZNANY i, tak samo jak awaria Redis po udanym `initiateCall`, zwalnia rekord do NO_ANSWER (opóźnienie kampanii, min. 5 min) / NOT_REACHED, nigdy PENDING, agent wolny od razu (otwarty kontakt nadal go trzyma w VOICE_LOAD); liczniki `dialer.call_outcome_unknown{source=manual}` i `dialer.call_state_lost{source=manual}`. `TwilioTelephonyAdapter.initiateCall` po udanym `create()` już nie rzuca (Redis/RabbitMQ/status: WARN). Reaper reaper liczy rekordy w `dialer.orphaned_dialing.reaped{source=manual|dialer|callback}` (manual = kampania `dialer_type=MANUAL`). Limit kanałów kampanii progresywnej =
 liczba wolnych agentów (jedno połączenie wychodzące na agenta; brak kolumny „max linii").
 Routing: przebieg pogrupowany po kolejkach (faza 1 bez blokady: kolejka social/ERROR; faza 2: kolejka pod blokadą);
 skrót „agent z telefonem zajęty do następnego wyzwalacza" pozostaje wspólny dla przebiegu.
@@ -1611,7 +1611,7 @@ REPEATABLE READ snapshot byłby zamrożony przed blokadą i wyłączność cicho
 *Ograniczony czas oczekiwania (S5).* Blokada agenta jest pobierana z `lock_timeout` (`agent-assignment.lock-timeout-ms`,
 domyślnie 500 ms, spójnie z `dialer.campaign-lock.wait-ms`) w SAVEPOINT (`AgentAssignmentLock`): `55P03` nie zatruwa
 transakcji, wołający dostaje `AGENT_LOCK_TIMEOUT` (routing: agent pominięty jak przy `AGENT_BUSY`; dialer:
-`ClaimOutcome.AGENT_LOCK_TIMEOUT`; callback wraca do `PENDING`; manual: 409) i nic nie jest zapisane. `lock_timeout` jest
+`ClaimOutcome.AGENT_LOCK_TIMEOUT`; callback wraca do `PENDING`; manual: **503 + `Retry-After: 2`**, `error=AGENT_LOCK_TIMEOUT` - BE-238; `AGENT_BUSY`/`RECORD_UNAVAILABLE` zostają 409) i nic nie jest zapisane. `lock_timeout` jest
 przywracany zaraz po pobraniu, więc nie wycieka na blokady wierszy kolejnych zapisów.
 
 *Metryki.* `agent.assignment.contention{source=routing|dialer|callback|manual}` = WYŁĄCZNIE prawdziwa konkurencja (agent ma już

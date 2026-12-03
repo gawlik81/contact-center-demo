@@ -23,9 +23,17 @@ public class LockSkipMetrics {
     public static final String TYPE_DIALER = "dialer";
     public static final String TYPE_ROUTING = "routing";
 
-    /** Dialer: a call was placed but its Redis state could not be saved (record moved out of DIALING). */
+    /**
+     * A call was placed but its Redis state could not be saved (record moved out of DIALING). BE-238: tag {@code source}
+     * ({@value #SOURCE_DIALER} | {@value #SOURCE_MANUAL}).
+     */
     public static final String METRIC_CALL_STATE_LOST = "dialer.call_state_lost";
-    /** Dialer reaper: DIALING records without a live call put back into the dialling flow. */
+    /**
+     * Dialer reaper: DIALING records without a live call put back into the dialling flow. BE-238: tag {@code source} =
+     * {@value #SOURCE_MANUAL} (campaign {@code dialer_type = MANUAL}) | {@value #SOURCE_DIALER} (progressive claim) |
+     * {@value #SOURCE_CALLBACK} (record released after a stuck PROCESSING callback, BE-237). Sum over the tag for the total.
+     */
+    public static final String METRIC_CALL_OUTCOME_UNKNOWN = "dialer.call_outcome_unknown";
     public static final String METRIC_DIALING_REAPED = "dialer.orphaned_dialing.reaped";
 
     /**
@@ -62,14 +70,18 @@ public class LockSkipMetrics {
     private final Map<String, Counter> agentSkipped = new HashMap<>();
     private final Counter dialerSkipped;
     private final Counter routingSkipped;
-    private final Counter callStateLost;
-    private final Counter dialingReaped;
+    private final Map<String, Counter> callStateLost = new HashMap<>();
+    private final Map<String, Counter> callOutcomeUnknown = new HashMap<>();
+    private final Map<String, Counter> dialingReaped = new HashMap<>();
     private final Counter callbackResetCompleted;
     private final Counter callbackResetFailed;
 
     public LockSkipMetrics(MeterRegistry meterRegistry) {
         for (String source : SOURCES) {
             agentContention.put(source, meterRegistry.counter(METRIC_AGENT_CONTENTION, "source", source));
+            callStateLost.put(source, meterRegistry.counter(METRIC_CALL_STATE_LOST, "source", source));
+            callOutcomeUnknown.put(source, meterRegistry.counter(METRIC_CALL_OUTCOME_UNKNOWN, "source", source));
+            dialingReaped.put(source, meterRegistry.counter(METRIC_DIALING_REAPED, "source", source));
             for (String reason : REASONS) {
                 agentSkipped.put(source + '/' + reason,
                         meterRegistry.counter(METRIC_AGENT_SKIPPED, "source", source, "reason", reason));
@@ -77,8 +89,6 @@ public class LockSkipMetrics {
         }
         this.dialerSkipped = meterRegistry.counter(METRIC, "type", TYPE_DIALER);
         this.routingSkipped = meterRegistry.counter(METRIC, "type", TYPE_ROUTING);
-        this.callStateLost = meterRegistry.counter(METRIC_CALL_STATE_LOST);
-        this.dialingReaped = meterRegistry.counter(METRIC_DIALING_REAPED);
         this.callbackResetCompleted = meterRegistry.counter(METRIC_CALLBACK_RESET, "outcome", OUTCOME_COMPLETED);
         this.callbackResetFailed = meterRegistry.counter(METRIC_CALLBACK_RESET, "outcome", OUTCOME_FAILED);
     }
@@ -98,12 +108,27 @@ public class LockSkipMetrics {
         agentSkipped.get(source + '/' + reason).increment();
     }
 
-    public void recordCallStateLost() {
-        callStateLost.increment();
+    /** @param source {@code SOURCE_DIALER} | {@code SOURCE_MANUAL} */
+    public void recordCallStateLost(String source) {
+        counter(callStateLost, source).increment();
     }
 
-    public void recordDialingReaped(int count) {
-        dialingReaped.increment(count);
+    /** R1 (BE-238): {@code initiateCall} failed with an unknown outcome (the call may exist). */
+    public void recordCallOutcomeUnknown(String source) {
+        counter(callOutcomeUnknown, source).increment();
+    }
+
+    private static Counter counter(Map<String, Counter> counters, String source) {
+        Counter counter = source == null ? null : counters.get(source);
+        if (counter == null) {
+            throw new IllegalArgumentException("Unknown metric source: " + source);
+        }
+        return counter;
+    }
+
+    /** @param source {@code SOURCE_MANUAL} | {@code SOURCE_DIALER} | {@code SOURCE_CALLBACK} */
+    public void recordDialingReaped(String source, int count) {
+        counter(dialingReaped, source).increment(count);
     }
 
     /** BE-237: stuck PROCESSING callbacks reset by the reaper, per outcome ({@code OUTCOME_*}). */

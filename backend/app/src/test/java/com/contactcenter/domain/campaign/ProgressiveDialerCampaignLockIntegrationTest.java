@@ -6,6 +6,7 @@ import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.tenant.TenantTwilioConfigService;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.infrastructure.lock.AdvisoryLockKeys;
+import com.contactcenter.domain.contact.OccupiedSlot;
 import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.zaxxer.hikari.HikariDataSource;
@@ -517,9 +518,59 @@ class ProgressiveDialerCampaignLockIntegrationTest {
         Integer delayMinutes = seed.queryForObject("SELECT EXTRACT(EPOCH FROM (next_attempt_at - NOW()))::int / 60 "
                 + "FROM campaign_contact WHERE campaign_id = ?", Integer.class, campaign1);
         assertThat(delayMinutes).as("retry delay of the campaign (default 60 min)").isBetween(58, 60);
-        var counter = a.meters.find(LockSkipMetrics.METRIC_CALL_STATE_LOST).counter();
+        var counter = a.meters.find(LockSkipMetrics.METRIC_CALL_STATE_LOST)
+                .tag("source", LockSkipMetrics.SOURCE_DIALER).counter();
         assertThat(counter).isNotNull();
         assertThat(counter.count()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("BE-238 R1: manual dial z nieznanym wynikiem / utrata stanu -> NO_ANSWER z floorem 5 min (nie PENDING), agent zwolniony; otwarty kontakt nadal go blokuje")
+    void manualDialWithUnknownOutcomeIsNeverRedialable() {
+        UUID agentWithContact = insertAgent("AVAILABLE");
+        UUID agentWithoutContact = insertAgent("AVAILABLE");
+        // campaign retry delay 0: without the floor the record would be re-dialable at once
+        seed.update("UPDATE campaign SET retry_delay_minutes = 0, max_attempts = 3 WHERE campaign_id = ?", campaign1);
+        UUID placed = claimedManualRecord(campaign1, agentWithContact, 1, "+48600200001");
+        UUID unknown = claimedManualRecord(campaign1, agentWithoutContact, 1, "+48600200002");
+        UUID exhausted = claimedManualRecord(campaign1, insertAgent("AVAILABLE"), 3, "+48600200003");
+        // the call of the first record exists: contact QUEUED with agent_id, as persistOutboundContact leaves it
+        seed.update("INSERT INTO contact (tenant_id, agent_id, campaign_id, channel, direction, status, "
+                + "campaign_contact_record_id) VALUES (?, ?, ?, 'PHONE', 'OUTBOUND', 'QUEUED', ?)",
+                tenantId, agentWithContact, campaign1, placed);
+        Instance a = new Instance(poolA, List.of());
+
+        a.service.releaseManualDialAfterCallStateLost(placed, campaign1, tenantId, 3, 0);
+        a.service.releaseManualDialAfterUnknownOutcome(unknown, campaign1, tenantId, 3, 0);
+        a.service.releaseManualDialAfterUnknownOutcome(exhausted, campaign1, tenantId, 3, 0);
+
+        for (UUID id : List.of(placed, unknown)) {
+            assertThat(seed.queryForMap("SELECT status, dialing_agent_id FROM campaign_contact WHERE record_id = ?", id))
+                    .containsEntry("status", "NO_ANSWER").containsEntry("dialing_agent_id", null);
+            Integer delayMinutes = seed.queryForObject("SELECT EXTRACT(EPOCH FROM (next_attempt_at - NOW()))::int / 60 "
+                    + "FROM campaign_contact WHERE record_id = ?", Integer.class, id);
+            assertThat(delayMinutes).as("floor MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES").isBetween(3, 5);
+        }
+        assertThat(seed.queryForMap("SELECT status, next_attempt_at FROM campaign_contact WHERE record_id = ?", exhausted))
+                .containsEntry("status", "NOT_REACHED").containsEntry("next_attempt_at", null);
+        assertThat(countStatus(campaign1, "PENDING")).as("never back to the dialling flow").isZero();
+        assertThat(countStatus(campaign1, "DIALING")).isZero();
+        // the agent block from dialing_agent_id is gone; the open contact (if the call exists) still occupies the agent
+        assertThat(OccupiedSlot.hasVoiceLoad(seed, tenantId, agentWithoutContact, null)).isFalse();
+        assertThat(OccupiedSlot.hasVoiceLoad(seed, tenantId, agentWithContact, null)).isTrue();
+        assertThat(a.meters.find(LockSkipMetrics.METRIC_CALL_OUTCOME_UNKNOWN)
+                .tag("source", LockSkipMetrics.SOURCE_MANUAL).counter().count()).isEqualTo(2.0);
+        assertThat(a.meters.find(LockSkipMetrics.METRIC_CALL_STATE_LOST)
+                .tag("source", LockSkipMetrics.SOURCE_MANUAL).counter().count()).isEqualTo(1.0);
+    }
+
+    /** DIALING record as {@code markAsDialingForAgent} leaves it (agent claim, attempt counted). */
+    private UUID claimedManualRecord(UUID campaignId, UUID agent, int attempts, String phone) {
+        UUID id = UUID.randomUUID();
+        seed.update("INSERT INTO campaign_contact (record_id, campaign_id, tenant_id, phone, status, attempt_count, "
+                + "dialing_agent_id, last_attempt_at) VALUES (?, ?, ?, ?, 'DIALING', ?, ?, NOW())",
+                id, campaignId, tenantId, phone, attempts, agent);
+        return id;
     }
 
     @Test

@@ -161,6 +161,8 @@ class RecordingRetentionEmlOnlyIntegrationTest {
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+        jdbc.update("DELETE FROM email_message WHERE tenant_id IN (SELECT tenant_id FROM tenant WHERE name LIKE '% BE-196 %')");
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(jdbc, "Tenant A BE-196 %", "Tenant B BE-196 %");
     }
 
     // -------------------------------------------------------------------------

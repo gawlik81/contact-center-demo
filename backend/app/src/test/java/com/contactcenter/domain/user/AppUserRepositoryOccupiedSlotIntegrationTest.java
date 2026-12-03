@@ -51,6 +51,7 @@ class AppUserRepositoryOccupiedSlotIntegrationTest {
 
     @AfterAll
     static void stop() {
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(jdbc, "T BE-207 %", "T1 BE-207 %", "T2 BE-207 %");
         JpaTestContext.close(ctx);
         pool.close();
     }

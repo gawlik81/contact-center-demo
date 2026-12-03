@@ -52,6 +52,8 @@ class EmailMessageTenantDiscoveryIntegrationTest {
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+        jdbc.update("DELETE FROM email_message WHERE tenant_id IN (SELECT tenant_id FROM tenant WHERE name LIKE 'T_ BE-196 %')");
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(jdbc, "T_ BE-196 %");
     }
 
     private static Instant daysAgo(int d) {

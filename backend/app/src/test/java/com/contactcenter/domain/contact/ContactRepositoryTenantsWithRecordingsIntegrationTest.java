@@ -54,6 +54,7 @@ class ContactRepositoryTenantsWithRecordingsIntegrationTest {
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(jdbc, "R_ BE-196 %");
     }
 
     private void contact(UUID tenant, String channel, String recordingUrl, boolean ended) {

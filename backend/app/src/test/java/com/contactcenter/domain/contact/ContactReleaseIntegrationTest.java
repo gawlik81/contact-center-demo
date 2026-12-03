@@ -162,6 +162,7 @@ class ContactReleaseIntegrationTest {
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(jdbc, "Tenant BE-160 %", "Other BE-160 %");
     }
 
     private UUID insertAgent(String tag) {

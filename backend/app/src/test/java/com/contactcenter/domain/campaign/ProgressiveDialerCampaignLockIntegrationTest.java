@@ -594,6 +594,13 @@ class ProgressiveDialerCampaignLockIntegrationTest {
         Probe probe = seed.execute((org.springframework.jdbc.core.ConnectionCallback<Probe>) con -> {
             con.setAutoCommit(false);
             try (var st = con.createStatement()) {
+                // Isolation from foreign data. The planner's row estimate for the V151 partial-index scan is
+                // reltuples * sel(tenant) * sel(agent) * sel(status IN open), and sel(status) comes from the shared
+                // per-JVM database: open contacts that OTHER test classes committed into contact_default (CI saw
+                // rows=73..93 instead of rows=4, i.e. index cost 140..173 against a seq scan of 406..425, ratio < 3)
+                // inflate it and make the cost ratio depend on test-class order. Closing them INSIDE this transaction
+                // (undone by the rollback, before the ANALYZE below) leaves only this test's own rows in the sample.
+                st.execute("UPDATE contact SET status = 'COMPLETED' WHERE status IN ('QUEUED', 'ASSIGNED', 'ACTIVE', 'ON_HOLD')");
                 // closed history of the agent (the heap the old, non-partial indexes would have to walk) + ONE open
                 // contact and ONE DIALING record (what the probes look for)
                 st.execute("INSERT INTO contact (tenant_id, agent_id, channel, direction, status) SELECT '"

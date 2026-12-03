@@ -89,6 +89,11 @@ class SocialFollowUpEventIntegrationTest {
         superuserPool.close();
     }
 
+    @org.junit.jupiter.api.AfterEach
+    void purgeContacts() {
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(jdbc, "Tenant BE-154 social %");
+    }
+
     @BeforeEach
     void setUp() {
         reset(broadcaster, contactService, integrations, queueResolver);

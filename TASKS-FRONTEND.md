@@ -55,7 +55,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
 | EPIC-32 | UX i dostępność stanowiska agenta | 38 | 0 | 16 | 0 | 54 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 5 | 0 | 6 | 0 | 11 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 5 | 0 | 8 | 0 | 13 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
 | **Razem** | | **155** | **0** | **26** | **1** | **182** |
 
@@ -128,6 +128,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-176 – Komunikat po zamknięciu sesji bez rozróżnienia przyczyny (N6, N8) (Niski, S; po FE-173 ✅; powiązane FE-172, BE-249 ✅; tura 82) — ⬜ (Do zrobienia)
 - FE-177 – Lista wtyczek: przyczyna DEGRADED przy badge (`degradedReason`: CIRCUIT_OPEN / CONFIG_LOAD_FAILED) + komunikat przy 409 kwarantanny przy enable/rollback (Niski/Średni, S; po BE-245 ✅, BE-246 ✅, DB-103 ✅; powiązane BE-244 ✅; tura 83) — ⬜ (Do zrobienia)
 - FE-178 – Callbacki: obsługa statusu `FAILED` w UI agenta i supervisora (typy `CallbackStatus`, badge/etykieta + i18n pl/en/de/uk, opcja filtra, brak założenia zamkniętego zbioru statusów; ewentualne „zaplanuj ponownie” poza zakresem — `PUT /callbacks/{id}` wymaga PENDING) (Średni, S; po BE-237 ✅, DB-105 ✅; powiązane BE-265; poprawka po turze 83, BE-237) — ✅ (Ukończone 2026-12-03, poprawka po turze 83; CR-FRONTEND 4/5 → 4,5/5; follow-up: „zaplanuj ponownie” dla `FAILED` poza zakresem)
+- FE-179 – Automatyczne odzyskanie po nieudanym ładowaniu leniwego fragmentu JS po wdrożeniu nowej wersji (wykrycie `ChunkLoadError` / „Failed to fetch dynamically imported module”, jednorazowy reload z zabezpieczeniem przed pętlą albo komunikat „Dostępna nowa wersja — odśwież”, i18n pl/en/de/uk, test Vitest, opcjonalnie `no-cache` dla `index.html` w nginx) (Niski, S; bez zależności blokujących; powiązane FE-178 (zaobserwowane przy teście FE-178 na local-demo); poprawka po turze 83, BE-238) — ⬜ (Do zrobienia)
+- FE-180 – Panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT` (jeden toast zamiast dwóch, komunikat „System chwilowo zajęty”, przycisk Dial nieaktywny przez `Retry-After`, rozróżnienie 409 `AGENT_BUSY`/`RECORD_UNAVAILABLE` po polu `error`, i18n pl/en/de/uk) (Niski, S; po BE-238 ✅; poprawka po turze 83, BE-238) — ⬜ (Do zrobienia)
 
 ---
 
@@ -5941,7 +5943,7 @@ Nie zgadywałem że działa — DTO i przepływ zweryfikowane statycznie (kod ź
 
 ## EPIC-32 – UX i dostępność stanowiska agenta
 
-**Ukończone 38/54** (✅ 38 · 🔧 0 · ⬜ 16 · 🚫 0; poprawka po turze 83, FE-178 (2026-12-03): bez zmian w EPIC-32 FE (FE-178 ✅ w EPIC-33); następne wolne FE-179; wcześniej poprawka po turze 83, BE-237 (2026-12-03): bez zmian w EPIC-32 FE (nowy FE-178 w EPIC-33); następne wolne FE-179; wcześniej tura 82 (2026-11-26): bez zmian w EPIC-32 FE (FE-173 ✅ i nowe FE-174…FE-176 w EPIC-33); następne wolne FE-177; wcześniej tura 81 (2026-11-25): bez zmian w EPIC-32 FE (nowy FE-173 w EPIC-33); następne wolne FE-174; wcześniej tura 80 (2026-11-19): bez zmian w EPIC-32 FE (FE-171 ✅ oraz nowy FE-172 w EPIC-33); następne wolne FE-173; wcześniej tura 79 (2026-11-14): bez zmian w EPIC-32 FE (FE-169 ✅ i FE-170 ✅ oraz nowy FE-171 w EPIC-33); następne wolne FE-172; wcześniej tura 78 (2026-11-14): bez zmian w EPIC-32 FE (nowe FE-169 i FE-170 trafiły do EPIC-33; FE-168 leży w tej sekcji pliku, ale jego epik to EPIC-32); następne wolne FE-171; wcześniej tura 77 (2026-11-13): bez zmian FE (zamknięte BE-171/172/224/196, DB-090/099; nowe BE-225…228); następne wolne FE-169; wcześniej tura 76 (2026-11-12): FE-168 ✅ (linia żywotności ETL z pola serwera BE-223 ✅, region `aria-live`) i FE-160 ✅ (test parytetu kluczy i18n, domknięty razem z FE-168); następne wolne FE-169; wcześniej tura 75 cd. 2 (2026-11-12): FE-165 ✅, nowy FE-168 ⬜ (zależy od BE-223); następne wolne FE-169; wcześniej tura 74 dopisek 2 (2026-11-08): FE-163 ✅, FE-149 ⬜ (częściowo zrealizowane w FE-163; korekta: wcześniej błędnie ✅), nowy FE-167 ⬜; wcześniej tura 74 (2026-11-08): FE-164 ✅, nowy FE-166 ⬜; FE-165 dołożony w turze 73 (dopisek 2, 2026-11-07, wynik CR BE-212) jako ⬜ backlog; rekoncyliacja tabeli (EPIC-32 było 33/16/49 przy faktycznych 33/17/50); FE-163 dołożony w turze 72, 2026-11-07, jako ⬜ backlog; FE-164 dołożony w turze 73, 2026-11-07, jako ⬜ backlog) — status epiku: ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia). FE-127, FE-128 i FE-129 ✅ zdjęły ostatnie blokery. **Backlog epiku pozostaje otwarty (⬜), epiku nie blokował:** FE-137…FE-140, FE-142, FE-144, FE-146, FE-149, FE-151, FE-152, FE-154, FE-158, FE-160…FE-162 oraz BE-156, BE-159, BE-165…BE-170, BE-196…BE-203 (FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ i BE-163 ✅ zamknięte w turze 69; BE-164 ✅ i FE-156 ✅ zamknięte w turze 68; BE-161 ✅, BE-162 ✅ i FE-148 ✅ zamknięte w turze 65; FE-130 ✅, FE-135 ✅, BE-153 ✅ i BE-154 ✅ zamknięte w turze 66; precedens: EPIC-30 — zamknięty z otwartymi ⬜ DB-069/BE-137). **Wynik:** audyt `/impeccable audit` 12/20 → 15/20 (niedobór 1 pkt wobec celu ≥ 16 zaakceptowany przez właściciela, R1), krytyka 17/40 → 30/40, 0 × P0/P1. **Dług weryfikacji ręcznej (niewykonany):** czytnik ekranu (m.in. `tablist` z `aria-owns`, regiony live), prawdziwe połączenie Twilio/ACW (otwarte kryterium FE-114), emulacja `prefers-reduced-motion` (→ FE-142), ekrany admina/supervisora (wymagają MFA w local-demo: podpowiedzi umiejętności, napisy ról, walidacje po zmianie języka, toasty kolejki; FE-126/FE-127/FE-128), przegląd tłumaczeń de/uk przez native speakera (dług z FE-113).
+**Ukończone 38/54** (✅ 38 · 🔧 0 · ⬜ 16 · 🚫 0; poprawka po turze 83, BE-238 (2026-12-03): bez zmian w EPIC-32 FE (nowe FE-179 i FE-180 w EPIC-33); następne wolne FE-181; wcześniej poprawka po turze 83, FE-178 (2026-12-03): bez zmian w EPIC-32 FE (FE-178 ✅ w EPIC-33); następne wolne FE-179; wcześniej poprawka po turze 83, BE-237 (2026-12-03): bez zmian w EPIC-32 FE (nowy FE-178 w EPIC-33); następne wolne FE-179; wcześniej tura 82 (2026-11-26): bez zmian w EPIC-32 FE (FE-173 ✅ i nowe FE-174…FE-176 w EPIC-33); następne wolne FE-177; wcześniej tura 81 (2026-11-25): bez zmian w EPIC-32 FE (nowy FE-173 w EPIC-33); następne wolne FE-174; wcześniej tura 80 (2026-11-19): bez zmian w EPIC-32 FE (FE-171 ✅ oraz nowy FE-172 w EPIC-33); następne wolne FE-173; wcześniej tura 79 (2026-11-14): bez zmian w EPIC-32 FE (FE-169 ✅ i FE-170 ✅ oraz nowy FE-171 w EPIC-33); następne wolne FE-172; wcześniej tura 78 (2026-11-14): bez zmian w EPIC-32 FE (nowe FE-169 i FE-170 trafiły do EPIC-33; FE-168 leży w tej sekcji pliku, ale jego epik to EPIC-32); następne wolne FE-171; wcześniej tura 77 (2026-11-13): bez zmian FE (zamknięte BE-171/172/224/196, DB-090/099; nowe BE-225…228); następne wolne FE-169; wcześniej tura 76 (2026-11-12): FE-168 ✅ (linia żywotności ETL z pola serwera BE-223 ✅, region `aria-live`) i FE-160 ✅ (test parytetu kluczy i18n, domknięty razem z FE-168); następne wolne FE-169; wcześniej tura 75 cd. 2 (2026-11-12): FE-165 ✅, nowy FE-168 ⬜ (zależy od BE-223); następne wolne FE-169; wcześniej tura 74 dopisek 2 (2026-11-08): FE-163 ✅, FE-149 ⬜ (częściowo zrealizowane w FE-163; korekta: wcześniej błędnie ✅), nowy FE-167 ⬜; wcześniej tura 74 (2026-11-08): FE-164 ✅, nowy FE-166 ⬜; FE-165 dołożony w turze 73 (dopisek 2, 2026-11-07, wynik CR BE-212) jako ⬜ backlog; rekoncyliacja tabeli (EPIC-32 było 33/16/49 przy faktycznych 33/17/50); FE-163 dołożony w turze 72, 2026-11-07, jako ⬜ backlog; FE-164 dołożony w turze 73, 2026-11-07, jako ⬜ backlog) — status epiku: ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia). FE-127, FE-128 i FE-129 ✅ zdjęły ostatnie blokery. **Backlog epiku pozostaje otwarty (⬜), epiku nie blokował:** FE-137…FE-140, FE-142, FE-144, FE-146, FE-149, FE-151, FE-152, FE-154, FE-158, FE-160…FE-162 oraz BE-156, BE-159, BE-165…BE-170, BE-196…BE-203 (FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ i BE-163 ✅ zamknięte w turze 69; BE-164 ✅ i FE-156 ✅ zamknięte w turze 68; BE-161 ✅, BE-162 ✅ i FE-148 ✅ zamknięte w turze 65; FE-130 ✅, FE-135 ✅, BE-153 ✅ i BE-154 ✅ zamknięte w turze 66; precedens: EPIC-30 — zamknięty z otwartymi ⬜ DB-069/BE-137). **Wynik:** audyt `/impeccable audit` 12/20 → 15/20 (niedobór 1 pkt wobec celu ≥ 16 zaakceptowany przez właściciela, R1), krytyka 17/40 → 30/40, 0 × P0/P1. **Dług weryfikacji ręcznej (niewykonany):** czytnik ekranu (m.in. `tablist` z `aria-owns`, regiony live), prawdziwe połączenie Twilio/ACW (otwarte kryterium FE-114), emulacja `prefers-reduced-motion` (→ FE-142), ekrany admina/supervisora (wymagają MFA w local-demo: podpowiedzi umiejętności, napisy ról, walidacje po zmianie języka, toasty kolejki; FE-126/FE-127/FE-128), przegląd tłumaczeń de/uk przez native speakera (dług z FE-113).
 
 > Źródło: krytyka `/impeccable critique` z 2026-10-21 (`.impeccable/critique/2026-10-21T18-41-51Z__frontend-src-app-features-agent.md`, 17/40, 2 × P0, 3 × P1), audyt `/impeccable audit` z 2026-10-22 (12/20 „Acceptable”; 4 × P1, P2, P3), review `CR-FRONTEND.md` „Review: Agent surface — hardening momentu połączenia przychodzącego” (2026-10-21, 3,5/5), `PRODUCT.md` (agent ma pierwszeństwo; WCAG 2.1 AA; pełna obsługa z klawiatury; „żaden tekst nie na sztywno w jednym języku”) i `DESIGN.md` (The Lamp Rule, The Token-Only Rule, The One Family Rule, The Flat-at-Rest Rule; `.impeccable/design.json`). Zakres wg decyzji właściciela: „Wszystko”; priorytet „Moment dzwonienia” (zrobiony — FE-114); ACW/dyspozycja ma być **stanem karty kontaktu (niemodalnym)**, nie blokującą nakładką; skróty: Ctrl+Alt+Enter odbierz, Ctrl+Alt+Backspace rozłącz/odrzuć, Ctrl+Alt+M wycisz, `?` ściąga.
 > **Zakres:** wyłącznie frontend (powierzchnia `agent` + shell). Tickety BE epiku (w `TASKS-BACKEND.md`): BE-153 (`statusSince`, tura 50) oraz z tury 51 BE-154 (zdarzenie WS nowej wiadomości), BE-155 (BUG: kanał social nie dociera do agenta), BE-156 (limit równoległych kontaktów w routingu). Pytanie o backend dla FE-122 rozstrzygnięte w briefie (2026-10-23): ACW dokańcza otwarte kontakty, bez zmian BE. Pytanie o backend dla FE-136 rozstrzygnięte w turze 52 (2026-10-23): ticket BE-157 (lista aktywnych kontaktów agenta). Tura 55 (2026-10-29): dołożony BE-160 (`POST /api/contacts/{id}/release`, ✅) — zależność FE-132 → BE-160.
@@ -7700,7 +7702,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 5/11** (✅ 5 · 🔧 0 · ⬜ 6 · 🚫 0) — status epiku: 🔧 W toku (poprawka po turze 83, FE-178, 2026-12-03: FE-178 ✅ (status `FAILED` callbacków w UI agenta i supervisora; CR-FRONTEND 4/5 → 4,5/5; FE 94 pliki / 1382 testy); bez nowych ticketów, następne wolne FE-179; wcześniej poprawka po turze 83, BE-237, 2026-12-03: nowy FE-178 ⬜ (status `FAILED` callbacków w UI; zależy od BE-237 ✅ i DB-105 ✅); bez zmian statusów FE; następne wolne FE-179; wcześniej tura 83, 2026-11-28: nowy FE-177 ⬜ (przyczyna DEGRADED + 409 kwarantanny w UI; zależy od BE-245/BE-246 ✅); bez zmian statusów FE; następne wolne FE-178; wcześniej dopisek do tury 82, 2026-11-28: kryterium przeglądarkowe FE-173 zamknięte, `POST /auth/logout` z `SKIP_ERROR_TOAST` (CR 4,5/5), FE 1338 testów; bez nowych ticketów FE, następne wolne FE-177; tura 82, 2026-11-26: FE-173 ✅ (CR 3,5/5 → 4,5/5 → 5/5; kryterium przeglądarkowe było otwarte do wdrożenia BE-249); nowe FE-174, FE-175, FE-176 ⬜ (follow-upy FE-173); wcześniej tura 81, 2026-11-25: nowy FE-173 ⬜ (obsługa zamknięcia sesji WS przez serwer po BE-233 ✅; follow-upy FE z CR BE-233); wcześniej tura 80, 2026-11-19: FE-171 ✅ (klasyfikacja po `headers['code']`, CR 4/5 → 4,5/5, kryterium 3 odroczone); nowy FE-172 ⬜ (usunięcie fallbacku po wdrożeniu BE-236); wcześniej tura 79, 2026-11-14: FE-169 ✅ i FE-170 ✅; nowy FE-171 ⬜; epik w przeważającej części backendowy/infrastrukturalny; tu tickety FE wynikające ze skalowania poziomego i z BE-229: FE-155, FE-169, FE-170 (dwa ostatnie dołożone w turze 78, 2026-11-14) i FE-171 (tura 79); tickety BE: BE-171…BE-195, DB: DB-090…DB-093)
+**Ukończone 5/13** (✅ 5 · 🔧 0 · ⬜ 8 · 🚫 0) — status epiku: 🔧 W toku (poprawka po turze 83, BE-238, 2026-12-03: nowe FE-179 ⬜ (automatyczne odzyskanie po nieudanym ładowaniu chunka JS po wdrożeniu; zaobserwowane przy teście FE-178) i FE-180 ⬜ (panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT`; zależy od BE-238 ✅); bez zmian statusów FE; liczniki EPIC-33 FE 5/13; następne wolne FE-181; wcześniej poprawka po turze 83, FE-178, 2026-12-03: FE-178 ✅ (status `FAILED` callbacków w UI agenta i supervisora; CR-FRONTEND 4/5 → 4,5/5; FE 94 pliki / 1382 testy); bez nowych ticketów, następne wolne FE-179; wcześniej poprawka po turze 83, BE-237, 2026-12-03: nowy FE-178 ⬜ (status `FAILED` callbacków w UI; zależy od BE-237 ✅ i DB-105 ✅); bez zmian statusów FE; następne wolne FE-179; wcześniej tura 83, 2026-11-28: nowy FE-177 ⬜ (przyczyna DEGRADED + 409 kwarantanny w UI; zależy od BE-245/BE-246 ✅); bez zmian statusów FE; następne wolne FE-178; wcześniej dopisek do tury 82, 2026-11-28: kryterium przeglądarkowe FE-173 zamknięte, `POST /auth/logout` z `SKIP_ERROR_TOAST` (CR 4,5/5), FE 1338 testów; bez nowych ticketów FE, następne wolne FE-177; tura 82, 2026-11-26: FE-173 ✅ (CR 3,5/5 → 4,5/5 → 5/5; kryterium przeglądarkowe było otwarte do wdrożenia BE-249); nowe FE-174, FE-175, FE-176 ⬜ (follow-upy FE-173); wcześniej tura 81, 2026-11-25: nowy FE-173 ⬜ (obsługa zamknięcia sesji WS przez serwer po BE-233 ✅; follow-upy FE z CR BE-233); wcześniej tura 80, 2026-11-19: FE-171 ✅ (klasyfikacja po `headers['code']`, CR 4/5 → 4,5/5, kryterium 3 odroczone); nowy FE-172 ⬜ (usunięcie fallbacku po wdrożeniu BE-236); wcześniej tura 79, 2026-11-14: FE-169 ✅ i FE-170 ✅; nowy FE-171 ⬜; epik w przeważającej części backendowy/infrastrukturalny; tu tickety FE wynikające ze skalowania poziomego i z BE-229: FE-155, FE-169, FE-170 (dwa ostatnie dołożone w turze 78, 2026-11-14) i FE-171 (tura 79); tickety BE: BE-171…BE-195, DB: DB-090…DB-093)
 
 ### FE-168 – Panel admin-metrics: linia żywotności ETL z pola serwera (BE-223) zamiast progu i zegara klienta + pominięte nity FE-165
 
@@ -7733,7 +7735,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Zależności:** `Zależy od` BE-223 ✅, FE-165 ✅; `Blokuje` brak; powiązane: FE-160 ✅, BE-223 ✅.
 
 
-> **Numeracja:** FE-155 (poprzedni najwyższy: FE-154). Następny wolny numer FE: FE-174 (FE-156…FE-168 zajął EPIC-32 w turach 68–75; FE-169/FE-170 tura 78; FE-171 tura 79; FE-172 tura 80; FE-173 tura 81). FE-174…FE-176 tura 82. Następny wolny numer po turze 82: FE-177. FE-177 tura 83. Następny wolny numer po turze 83: FE-178. FE-178 poprawka po turze 83, BE-237 (2026-12-03). Następny wolny numer: FE-179. FE-178 ✅ zamknięty 2026-12-03 (bez nowych numerów).
+> **Numeracja:** FE-155 (poprzedni najwyższy: FE-154). Następny wolny numer FE: FE-174 (FE-156…FE-168 zajął EPIC-32 w turach 68–75; FE-169/FE-170 tura 78; FE-171 tura 79; FE-172 tura 80; FE-173 tura 81). FE-174…FE-176 tura 82. Następny wolny numer po turze 82: FE-177. FE-177 tura 83. Następny wolny numer po turze 83: FE-178. FE-178 poprawka po turze 83, BE-237 (2026-12-03). Następny wolny numer: FE-179. FE-178 ✅ zamknięty 2026-12-03 (bez nowych numerów). FE-179 i FE-180 poprawka po turze 83, BE-238 (2026-12-03). Następny wolny numer: FE-181.
 
 ### FE-155 – Odporność klienta WebSocket na zmianę instancji: backoff z jitterem, wykrywanie martwego połączenia, deduplikacja zdarzeń
 
@@ -8038,7 +8040,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 **Ryzyka:** (R1) rozjazd nazw statusów z backendem — źródłem prawdy jest `ScheduledCallbackResponse`/Javadoc dopisany w BE-237; (R2) brak endpointu ponownego zaplanowania może wymagać decyzji produktowej.
 **Nie wchodzi w zakres:** zmiany BE/DB, „zaplanuj ponownie” dla `FAILED` (jw.), luka COMPLETED po stronie BE (BE-265).
-**Zależności:** `Zależy od` BE-237 ✅ (spełnione), DB-105 ✅ (spełnione); `Blokuje` brak; powiązane: BE-265 (⬜; luka COMPLETED po stronie BE, bez wpływu na UI), BE-237 ✅, DB-105 ✅ (źródło statusu `FAILED`), FE-177 (ten sam epik, osobny obszar UI).
+**Zależności:** `Zależy od` BE-237 ✅ (spełnione), DB-105 ✅ (spełnione); `Blokuje` brak; powiązane: BE-265 (⬜; luka COMPLETED po stronie BE, bez wpływu na UI), BE-237 ✅, DB-105 ✅ (źródło statusu `FAILED`), FE-177 (ten sam epik, osobny obszar UI), FE-179 (⬜; problem z ładowaniem chunka zaobserwowany przy teście FE-178 na local-demo).
 **Notatka wykonania (2026-12-03, poprawka po turze 83, FE-178):** gałąź `feature/fe-178-callback-failed-status` (z `develop` 706d3f92, po merge PR #82), zmiany niezacommitowane.
 - **Model `callback.model.ts`:** `CALLBACK_STATUSES` i typ `CallbackStatus` (PENDING/PROCESSING/COMPLETED/CANCELLED/FAILED); `CallbackStatusWire = CallbackStatus | (string & {})` dla odpowiedzi API (uczciwy wobec nieznanych wartości), parametry filtra mają zamknięty `CallbackStatus`; funkcje pomocnicze `isCallbackStatus`, `callbackStatusBadgeClass`, `callbackStatusLabel`, `isCallbackEditable` (typowana stała `EDITABLE_CALLBACK_STATUS`).
 - **Strony agenta i supervisora:** rzutowania na zamknięty zbiór zastąpione type-guardem; nieznany status → neutralny `badge--grey` z surową wartością, bez wyjątku; nieznana wartość filtra → `null` do API; opcja `FAILED` w filtrach obu list; akcje edycji i anulowania tylko dla `PENDING` (niedostępne dla `FAILED` i nieznanego statusu).
@@ -8049,6 +8051,70 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - **Review (CR-FRONTEND):** 4/5, brak must-fix; poprawione W1 (typ DTO), W2/W3 (duplikacja i sprzężenie i18n), W4 (`isEditable`), W5 (testy serwisu i helperów), nit aria-label; re-review 4,5/5, nit tsconfig dla spec-helperów poprawiony.
 - **`/verify`:** FE lint 0 błędów (10 ostrzeżeń sprzed zmiany), format OK, 94 pliki / 1382 testy zielone, build OK; BE `mvn verify -pl app` (JDK 21): 4314 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS.
 - **Poza zakresem (bez zmian):** „zaplanuj ponownie” dla `FAILED` — backend pozwala edytować tylko `PENDING` (`PUT /api/dialer/callbacks/{id}` → 409).
+
+### FE-179 – Automatyczne odzyskanie po nieudanym ładowaniu leniwego fragmentu JS po wdrożeniu nowej wersji
+
+**Typ:** Hardening / Bug (Frontend, obsługa błędów, infrastruktura FE)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-03, poprawka po turze 83, BE-238; źródło: obserwacja przy teście FE-178 na local-demo)
+**Blokuje:** brak; powiązane: FE-178 ✅ (w trakcie jego testu zaobserwowano problem), FE-173 ✅ (inna ścieżka odzyskiwania po stronie klienta — sesja WS)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (spójnie z FE-177/FE-178 i wdrożeniami wielu replik; widoki FE nie mają osobnego epiku infrastruktury w tym pliku)
+**Wykonawca:** `angular-frontend-expert` + `impeccable` (polecenie: `harden`; ścieżki: `frontend/src/app/core/` (`GlobalErrorHandler`/`AppErrorHandler`), konfiguracja routera, opcjonalnie konfiguracja nginx)
+
+**Opis:** Zaobserwowane 2026-12-03 przy teście FE-178 na local-demo: karta otwarta przed przebudową; przy wejściu w leniwie ładowany widok stary `main-*.js` żąda nieistniejącego `chunk-*.js`, serwer odpowiada 404 + `index.html`, a przeglądarka zgłasza błąd MIME „text/html” oraz „error loading dynamically imported module”. Efekt: pusty widok i dwa wpisy ERROR (`GlobalErrorHandler`, `AppErrorHandler`), bez drogi wyjścia dla użytkownika poza ręcznym odświeżeniem.
+
+**Zakres:**
+- Wykrycie błędu ładowania chunka (`ChunkLoadError` / „Failed to fetch dynamically imported module” / „error loading dynamically imported module”) w `GlobalErrorHandler` albo w obsłudze błędów routera.
+- Jednorazowy pełny reload z zabezpieczeniem przed pętlą (np. flaga w `sessionStorage`) albo komunikat „Dostępna nowa wersja — odśwież”.
+- i18n pl/en/de/uk wraz z testem parytetu kluczy.
+- Test Vitest (wykrycie błędu, jednokrotność reloadu, brak pętli, zwykłe błędy bez efektu ubocznego).
+- Opcjonalnie: nagłówki cache dla `index.html` w nginx (`no-cache`) — sprawdzić obecną konfigurację; bez zmiany, jeśli już ustawione.
+
+**Kryteria akceptacji:**
+- [ ] Błąd ładowania chunka po wdrożeniu nowej wersji kończy się jednorazowym automatycznym przeładowaniem strony albo czytelnym komunikatem „Dostępna nowa wersja — odśwież”; brak pustego widoku bez wyjścia
+- [ ] Zabezpieczenie przed pętlą reloadu (druga awaria w tej samej sesji → komunikat zamiast kolejnego reloadu)
+- [ ] Błędy niezwiązane z ładowaniem chunka nie wyzwalają reloadu; log ERROR nie jest zdublowany dla tego przypadku
+- [ ] Klucze i18n pl/en/de/uk, test parytetu kluczy zielony
+- [ ] Test Vitest; lint 0 błędów, format OK, `npm test` zielone
+- [ ] (opcjonalnie) `index.html` serwowany z `Cache-Control: no-cache` — potwierdzone w konfiguracji nginx
+
+**Ryzyka:** (R1) pętla przeładowań przy realnie niedostępnym chunku (np. awaria CDN) — obowiązkowa flaga w `sessionStorage` z kluczem per wersja/sesja; (R2) utrata niezapisanego stanu formularza przy automatycznym reloadzie — rozważyć komunikat zamiast reloadu na widokach z formularzami; (R3) komunikaty błędów różnią się między przeglądarkami — dopasowanie po kilku wzorcach.
+**Nie wchodzi w zakres:** zmiany BE/DB, strategia wersjonowania i wdrożeń (blue/green), service worker.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: FE-178 ✅ (miejsce zaobserwowania), FE-173 ✅.
+
+### FE-180 – Panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT` i rozróżnienie 409 po polu `error`
+
+**Typ:** Feature / Hardening (Frontend, panel agenta — manual dialer)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-238 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-03, poprawka po turze 83, BE-238; źródło: CR-BACKEND „Review BE-238” — kontrakt 503 `AGENT_LOCK_TIMEOUT` z `Retry-After: 2` jest po stronie BE gotowy, UI go nie obsługuje)
+**Blokuje:** brak; powiązane: BE-238 ✅ (kontrakt 503 + `Retry-After: 2`, problem+json z polem `error`), BE-266 (inne ścieżki dialera, bez wpływu na UI)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-238)
+**Wykonawca:** `angular-frontend-expert` + `impeccable` (polecenia: `harden`, `clarify`; ścieżki: `frontend/src/app/features/agent/` (`manual-campaign-panel.component.ts`), `frontend/src/app/core/` (`error-handler.interceptor.ts`))
+
+**Opis:** Od BE-238 `POST /dialer/manual/call` zwraca 503 + `Retry-After: 2` z `error=AGENT_LOCK_TIMEOUT` przy przekroczeniu oczekiwania na lock agenta (409 pozostaje dla `AGENT_BUSY` i `RECORD_UNAVAILABLE`). Dziś przy 503 globalny `error-handler.interceptor.ts` (status ≥ 500) pokazuje toast `common.errorServer`, a panel `manual-campaign-panel.component.ts` w `callRecord()` drugi toast `agent.manualCampaign.callError` — razem podwójny toast. Panel nie czyta `Retry-After` ani pola `error`.
+
+**Zakres:**
+- `SKIP_ERROR_TOAST` dla odpowiedzi 503 na `/dialer/manual/call` (jeden komunikat zamiast dwóch).
+- Komunikat „System chwilowo zajęty, spróbuj za chwilę” dla `error=AGENT_LOCK_TIMEOUT`.
+- Przycisk Dial nieaktywny przez czas `Retry-After` (albo jedna automatyczna ponowna próba).
+- Rozróżnienie 409 `AGENT_BUSY` i `RECORD_UNAVAILABLE` po polu `error` (osobne komunikaty).
+- i18n pl/en/de/uk wraz z testem parytetu kluczy.
+- Test Vitest (503 z/bez `Retry-After`, oba warianty 409, pojedynczy toast).
+
+**Kryteria akceptacji:**
+- [ ] Przy 503 `AGENT_LOCK_TIMEOUT` użytkownik widzi dokładnie jeden komunikat „System chwilowo zajęty…” (bez zdublowanego toastu z interceptora)
+- [ ] Przycisk Dial jest nieaktywny przez czas `Retry-After` (domyślnie 2 s, gdy nagłówka brak) albo wykonywana jest jedna automatyczna ponowna próba; stan komunikowany tekstem, nie tylko kolorem
+- [ ] 409 `AGENT_BUSY` i `RECORD_UNAVAILABLE` mają osobne, zrozumiałe komunikaty wybierane po polu `error`, nie po tekście
+- [ ] Klucze i18n pl/en/de/uk, test parytetu kluczy zielony
+- [ ] Testy Vitest; lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) wyjątek `SKIP_ERROR_TOAST` tylko dla tej ścieżki — nie wyciszać 5xx globalnie; (R2) automatyczne ponowienie bez limitu mogłoby zapętlić wybieranie — maks. jedna próba; (R3) nagłówek `Retry-After` może być w formie daty HTTP — obsłużyć sekundy, resztę traktować jak domyślne.
+**Nie wchodzi w zakres:** zmiany BE/DB (kontrakt gotowy w BE-238), pozostałe ścieżki dialera (BE-266), `Retry-After` dla innych endpointów.
+**Zależności:** `Zależy od` BE-238 ✅ (spełnione); `Blokuje` brak; powiązane: BE-238 ✅, BE-266, FE-179 (ten sam epik, osobny obszar).
 
 ---
 

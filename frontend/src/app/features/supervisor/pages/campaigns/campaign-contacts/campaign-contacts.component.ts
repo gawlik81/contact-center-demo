@@ -17,6 +17,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, finalize, of } from 'rxjs';
 import { CampaignService } from '../../../services/campaign.service';
 import { DialerService } from '../../../../../features/agent/services/dialer.service';
+import { mapManualCallError } from '../../../../../features/agent/services/manual-call-error';
 import { AuthService } from '../../../../../core/services/auth.service';
 import { NotificationService } from '../../../../../core/services/notification.service';
 import {
@@ -287,23 +288,19 @@ export class CampaignContactsComponent implements OnInit, AfterViewInit {
             ),
           );
         },
-        error: (err) => {
-          if (err.status === 409) {
-            const msg: string =
-              err.error?.message ??
-              this.translocoService.translate('supervisor.campaignContacts.errors.callFailed');
-            this.notificationService.error(msg);
-          } else if (err.status === 404) {
-            this.notificationService.error(
-              this.translocoService.translate('supervisor.campaignContacts.errors.callNotFound'),
-            );
-          } else {
-            this.notificationService.error(
-              this.translocoService.translate('supervisor.campaignContacts.errors.callFailed'),
-            );
-          }
-        },
+        error: (err: unknown) => this.handleCallError(err),
       });
+  }
+
+  /** One message per failure: the request skips the global toast (see mapManualCallError). */
+  private handleCallError(err: unknown): void {
+    const result = mapManualCallError(err);
+    if (result.messageKey !== null) {
+      const message = result.text ?? this.translocoService.translate<string>(result.messageKey);
+      if (result.level === 'warning') this.notificationService.warning(message);
+      else this.notificationService.error(message);
+    }
+    if (result.refreshRecords) this.loadContacts();
   }
 
   readonly firstItemIndex = (): number => this.currentPage() * PAGE_SIZE + 1;

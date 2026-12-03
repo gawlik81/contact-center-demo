@@ -1,5 +1,10 @@
 {
   "common": {
+    "appUpdate": {
+      "message": "A new version of the application is available — refresh the page",
+      "refresh": "Refresh",
+      "dismiss": "Dismiss message"
+    },
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
@@ -611,7 +616,14 @@
       "errorLoad": "Failed to load campaigns.",
       "callError": "Failed to initiate call. Please try again.",
       "callRecordNotFound": "Record not found.",
-      "callInitiating": "Initiating call to"
+      "callInitiating": "Initiating call to",
+      "callTo": "Call {{ phone }}",
+      "callRetryIn": "Dialing paused, try again in {{ seconds }} s ({{ phone }})",
+      "callSystemBusy": "System temporarily busy, please try again shortly",
+      "callAgentBusy": "You already have an active call or a dial in progress. Finish it before calling again.",
+      "callRecordUnavailable": "This record was taken by another agent or its status changed. The list has been refreshed.",
+      "callOutcomeUnknown": "Server error: the call may already have been initiated. Check the softphone and the record status before calling again.",
+      "cooldownSeconds": "{{ seconds }} s"
     },
     "emailContact": {
       "loadingLabel": "Loading email messages",

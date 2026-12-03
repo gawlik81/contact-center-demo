@@ -106,7 +106,7 @@ function extractServerMessage(error: HttpErrorResponse): string | null {
  * Trimmed, short, non-HTML text or null. A plain-string body is typically an error page from a
  * proxy/WAF (HTML), which must never reach a toast.
  */
-function usableServerText(value: unknown): string | null {
+export function usableServerText(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const text = value.trim();
   if (!text || text.length > MAX_SERVER_MESSAGE_LENGTH || text.startsWith('<')) return null;

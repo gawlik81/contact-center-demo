@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, catchError, finalize, of, switchMap, timer } from 'rxjs';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DialerService } from '../../services/dialer.service';
+import { mapManualCallError } from '../../services/manual-call-error';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { AgentStatus } from '../../models/agent-status.model';
 import {
@@ -46,11 +47,19 @@ export class ManualCampaignPanelComponent implements OnInit {
   protected readonly campaignRows = signal<CampaignRow[]>([]);
   protected readonly callingRecordId = signal<string | null>(null);
 
+  /** Seconds left of the dial pause after 503 AGENT_LOCK_TIMEOUT; 0 = dialing allowed. */
+  protected readonly cooldownSeconds = signal(0);
+  private cooldownTimer: ReturnType<typeof setInterval> | null = null;
+
   protected readonly isAvailable = computed(() => this.agentStatus() === 'AVAILABLE');
 
   protected readonly totalPending = computed(() =>
     this.campaignRows().reduce((sum, row) => sum + row.group.records.length, 0),
   );
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.clearCooldownTimer());
+  }
 
   ngOnInit(): void {
     // Initial load + 30s polling
@@ -109,6 +118,7 @@ export class ManualCampaignPanelComponent implements OnInit {
   protected callRecord(group: ManualCampaignGroup, record: ManualCampaignRecord): void {
     if (this.callingRecordId() !== null) return;
     if (!this.isAvailable()) return;
+    if (this.cooldownSeconds() > 0) return;
 
     this.callingRecordId.set(record.recordId);
     this.dialerService
@@ -139,21 +149,43 @@ export class ManualCampaignPanelComponent implements OnInit {
             `${this.transloco.translate('agent.manualCampaign.callInitiating')} ${displayName} (${record.phone})`,
           );
         },
-        error: (err) => {
-          if (err.status === 409) {
-            const msg: string = err.error?.message ?? '';
-            this.notifications.error(
-              msg || this.transloco.translate('agent.manualCampaign.callError'),
-            );
-          } else if (err.status === 404) {
-            this.notifications.error(
-              this.transloco.translate('agent.manualCampaign.callRecordNotFound'),
-            );
-          } else {
-            this.notifications.error(this.transloco.translate('agent.manualCampaign.callError'));
-          }
-        },
+        error: (err: unknown) => this.handleCallError(err),
       });
+  }
+
+  /** One message per failure: the request skips the global error toast (see mapManualCallError). */
+  private handleCallError(err: unknown): void {
+    const result = mapManualCallError(err);
+    if (result.retryAfterSeconds !== null) {
+      // Nothing was written, no call placed. Pause dialing; never retry automatically.
+      this.startCooldown(result.retryAfterSeconds);
+    }
+    if (result.messageKey !== null) {
+      const message = result.text ?? this.transloco.translate<string>(result.messageKey);
+      if (result.level === 'warning') this.notifications.warning(message);
+      else this.notifications.error(message);
+    }
+    if (result.refreshRecords) this.refresh();
+  }
+
+  private startCooldown(seconds: number): void {
+    this.clearCooldownTimer();
+    // Deadline instead of tick counting: background tabs throttle timers.
+    const deadline = Date.now() + seconds * 1000;
+    const update = (): void => {
+      const left = Math.max(Math.ceil((deadline - Date.now()) / 1000), 0);
+      this.cooldownSeconds.set(left);
+      if (left === 0) this.clearCooldownTimer();
+    };
+    this.cooldownSeconds.set(seconds);
+    this.cooldownTimer = setInterval(update, 500);
+  }
+
+  private clearCooldownTimer(): void {
+    if (this.cooldownTimer !== null) {
+      clearInterval(this.cooldownTimer);
+      this.cooldownTimer = null;
+    }
   }
 
   protected readonly trackByCampaignId = (_i: number, row: CampaignRow) => row.group.campaignId;

@@ -1,11 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { AppUpdateBannerComponent } from './shared/components/app-update-banner/app-update-banner.component';
 import { ToastContainerComponent } from './shared/components/toast/toast-container.component';
 import { IncomingCallAlertService } from './features/agent/services/incoming-call-alert.service';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, ToastContainerComponent],
+  imports: [RouterOutlet, ToastContainerComponent, AppUpdateBannerComponent],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })

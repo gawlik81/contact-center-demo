@@ -1,5 +1,10 @@
 {
   "common": {
+    "appUpdate": {
+      "message": "Dostępna nowa wersja aplikacji — odśwież stronę",
+      "refresh": "Odśwież",
+      "dismiss": "Zamknij komunikat"
+    },
     "save": "Zapisz",
     "cancel": "Anuluj",
     "delete": "Usuń",
@@ -611,7 +616,14 @@
       "errorLoad": "Nie udało się pobrać kampanii.",
       "callError": "Nie udało się zainicjować połączenia. Spróbuj ponownie.",
       "callRecordNotFound": "Rekord nie został znaleziony.",
-      "callInitiating": "Inicjowanie połączenia do"
+      "callInitiating": "Inicjowanie połączenia do",
+      "callTo": "Zadzwoń do {{ phone }}",
+      "callRetryIn": "Wybieranie wstrzymane, spróbuj za {{ seconds }} s ({{ phone }})",
+      "callSystemBusy": "System chwilowo zajęty, spróbuj za chwilę",
+      "callAgentBusy": "Masz już aktywne połączenie lub trwa wybieranie. Dokończ je, zanim zadzwonisz ponownie.",
+      "callRecordUnavailable": "Ten rekord został już pobrany przez innego agenta lub zmienił status. Lista została odświeżona.",
+      "callOutcomeUnknown": "Błąd serwera: połączenie mogło zostać zainicjowane. Sprawdź softphone i status rekordu, zanim zadzwonisz ponownie.",
+      "cooldownSeconds": "{{ seconds }} s"
     },
     "emailContact": {
       "loadingLabel": "Ładowanie wiadomości email",

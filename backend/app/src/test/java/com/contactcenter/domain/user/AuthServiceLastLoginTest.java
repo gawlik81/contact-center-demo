@@ -77,7 +77,8 @@ class AuthServiceLastLoginTest {
         authService = new AuthServiceImpl(authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
                 loginRateLimiter, userService, pendingLoginTracker,
-                webSocketSessionTerminator, tenantStatusGate);
+                webSocketSessionTerminator, tenantStatusGate,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any())).thenReturn("access");
         when(jwtService.generateRefreshTokenValue()).thenReturn("refresh");
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);

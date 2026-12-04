@@ -97,6 +97,9 @@ class AuthServiceTest {
     @Mock private com.contactcenter.domain.websocket.WebSocketSessionTerminator webSocketSessionTerminator;
     @Mock private com.contactcenter.domain.tenant.TenantStatusGate tenantStatusGate;
 
+    private final io.micrometer.core.instrument.MeterRegistry meters =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+
     private AuthService authService;
 
     @BeforeEach
@@ -105,7 +108,7 @@ class AuthServiceTest {
                 authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService,
                 passwordEncoder, loginRateLimiter, userService, pendingLoginTracker,
-                webSocketSessionTerminator, tenantStatusGate
+                webSocketSessionTerminator, tenantStatusGate, meters
         );
 
         // Wspólne defaulty
@@ -394,7 +397,9 @@ class AuthServiceTest {
             when(refreshTokenRepository.findByToken(anyString())).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest("unknown-token")))
-                    .isInstanceOf(InvalidTokenException.class);
+                    .isInstanceOf(InvalidTokenException.class)
+                    .hasMessage(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+            assertRefreshRejected("unknown_token");
         }
 
         @Test
@@ -406,7 +411,9 @@ class AuthServiceTest {
             when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(expired));
 
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
-                    .isInstanceOf(InvalidTokenException.class);
+                    .isInstanceOf(InvalidTokenException.class)
+                    .hasMessage(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+            assertRefreshRejected("expired_token");
         }
 
         @Test
@@ -417,7 +424,30 @@ class AuthServiceTest {
             when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(revoked));
 
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
-                    .isInstanceOf(InvalidTokenException.class);
+                    .isInstanceOf(InvalidTokenException.class)
+                    .hasMessage(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+            assertRefreshRejected("revoked_token");
+        }
+
+        @Test
+        @DisplayName("BE-271: użytkownik z tokenu nie istnieje -> ten sam detail co pozostałe odmowy, licznik user_not_found")
+        void refresh_userNotFound_throwsUniformInvalidTokenException() {
+            when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(buildRefreshToken(false)));
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(InvalidTokenException.class)
+                    .hasMessage(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+            assertRefreshRejected("user_not_found");
+        }
+
+        /** BE-271: exactly one increment, for the expected reason only (closed tag set, no other reason counted). */
+        private void assertRefreshRejected(String reasonTag) {
+            for (AuthServiceImpl.RefreshRejection r : AuthServiceImpl.RefreshRejection.values()) {
+                var counter = meters.find(AuthServiceImpl.METRIC_REFRESH_REJECTED).tag("reason", r.tag()).counter();
+                assertThat(counter == null ? 0.0 : counter.count()).as(r.tag())
+                        .isEqualTo(r.tag().equals(reasonTag) ? 1.0 : 0.0);
+            }
         }
 
         @Test
@@ -431,6 +461,19 @@ class AuthServiceTest {
 
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
                     .isInstanceOf(DisabledException.class);
+            assertRefreshRejected("user_inactive"); // BE-271: counted, response unchanged
+        }
+
+        @Test
+        @DisplayName("BE-271: nieaktywny tenant -> DisabledException bez zmian, licznik tenant_inactive")
+        void refresh_inactiveTenant_countedAndStillDisabledException() {
+            when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(buildRefreshToken(false)));
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(buildUser(false, false, true)));
+            when(tenantStatusGate.isBlocked(any())).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(DisabledException.class).hasMessage("Tenant jest nieaktywny");
+            assertRefreshRejected("tenant_inactive");
         }
     }
 

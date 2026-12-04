@@ -99,7 +99,8 @@ class AuthServiceLastLoginIntegrationTest {
                             tenantService, passwordEncoder, mock(LoginRateLimiter.class),
                             mock(UserService.class), mock(PendingLoginTracker.class),
                             mock(com.contactcenter.domain.websocket.WebSocketSessionTerminator.class),
-                            mock(com.contactcenter.domain.tenant.TenantStatusGate.class)));
+                            mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
+                            new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
                 });
         authService = ctx.getBean(AuthService.class);
     }

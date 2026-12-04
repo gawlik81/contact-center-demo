@@ -23,6 +23,7 @@ import com.contactcenter.domain.exception.RateLimitExceededException;
 import com.contactcenter.domain.exception.ResourceLimitExceededException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.user.InvalidTokenException;
+import com.contactcenter.security.AuthErrorMessages;
 import com.contactcenter.security.MfaService;
 import jakarta.persistence.EntityNotFoundException;
 import org.hibernate.exception.GenericJDBCException;
@@ -223,7 +224,8 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Nieprawidłowy lub wygasły refresh token – HTTP 401.
+     * Nieprawidłowy lub wygasły refresh token – HTTP 401. KAŻDY {@code InvalidTokenException} dostaje jednolity
+     * {@code detail} ({@link AuthErrorMessages#UNIFORM_DETAIL}), niezależnie od komunikatu wyjątku (BE-271).
      */
     @ExceptionHandler(InvalidTokenException.class)
     public ResponseEntity<ProblemDetail> handleInvalidTokenException(
@@ -232,10 +234,11 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
         problem.setType(URI.create(ERROR_BASE_URI + "invalid-token"));
         problem.setTitle("Nieprawidłowy token");
-        problem.setDetail(ex.getMessage());
+        // BE-271: the same detail as every other 401 (BE-257); the reason is only in the log and the refresh counter
+        problem.setDetail(AuthErrorMessages.UNIFORM_DETAIL);
         problem.setProperty("timestamp", Instant.now());
 
-        log.debug("[API][Auth] Nieprawidłowy refresh token: {}", ex.getMessage());
+        log.debug("[API][Auth] Nieprawidłowy refresh token");
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problem);
     }
 

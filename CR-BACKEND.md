@@ -6419,3 +6419,127 @@ Uruchomiono: `UnauthorizedEntryPointTest` (3), `TenantFilterTest`, `RevokedToken
 - **Nit:** przy `user_not_found`/`auth_unavailable` brak testow w `TenantFilterTest`, ale pokrywa je `RevokedTokenReturns401MvcTest` (`user_not_found` e2e) - wystarcza.
 
 **Ocena: 5/5** - wszystkie uwagi z review zaadresowane, zachowana semantyka i testy; pozostaje tylko niski follow-up (refresh) i do sprawdzenia mapowanie `DisabledException`.
+
+
+---
+
+## Review: BE-269 (agent view = routable QUEUED) — 2026-12-04
+
+Pliki: `ContactRepository.java` (routableQueuedPredicate, findQueuedContacts, findQueuedContactsForAgentView), `ContactChannels.java` (Javadoc), `QueuelessPhoneContactRoutingIntegrationTest` (+3 testy), `ContactRepositoryTestBridge`. Uruchomiono: `QueuelessPhoneContactRoutingIntegrationTest` 8/8 zielone (JDK 21).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Semantyka zgodna z ticketem: PHONE/legacy NULL bez `queue_id` wypada z widoku i nie zuzywa `LIMIT 50`; EMAIL/CHAT/SOCIAL_* bez kolejki zostaja.
+
+### ⚠️ Security Concerns
+- Fragment SQL: `routableQueuedPredicate(String alias)` skleja alias do SQL, ale wywolania to tylko stale `"contact"` i `"c"` (package-private static, Javadoc: "nigdy dane uzytkownika"). Brak wstrzykniecia dzis. Hardening (Minor): zamiast `String` przyjac enum/whitelist albo `assert alias.matches("[a-z_]+")`.
+
+### 🏗️ Architecture / Pattern Violations
+- **[Major/Minor] Ankieta pominieta przez implementera — wykonana tutaj.** Zapytania dotykajace QUEUED:
+  - `countWaitingByQueueId`, `TransferQueueStatsRepository` (GROUP BY queue_id) — filtruja po `queue_id`, wiec PHONE bez kolejki juz wykluczone; bez zmian.
+  - `getAvgCurrentWaitSeconds` (SupervisorMetricsService KPI avg_wait) — jawnie `queue_id IS NOT NULL` (komentarz o IVR); spojne.
+  - `abandonIfStillQueued`, `findStaleQueuedContacts` (l. ~1881), `markErrorIfQueuedWithoutQueue`, `assignAgent` — operacje sprzatajace/przydzialu, celowo nie uzywaja predykatu.
+  - `findActiveSocialContact...` — dopasowanie follow-up po nadawcy, inna semantyka.
+  - `calls_in_ivr` liczone z sesji IVR (Redis), nie z widoku agenta.
+  - Wniosek: widok supervisora/wallboard/admin NIE korzysta z `findQueuedContactsForAgentView` (jedyny konsument: `RoutingServiceImpl.buildQueueUpdate`, WS `queue-agent-update`). Zmiana nie wplywa na liczniki supervisora. Brak zapytania "QUEUED bez filtra queue_id" w widokach agent/supervisor poza ww.
+- FE: `QueueStateService` ustawia `queueItems` z `payload.items`; `queueName` tylko w `queue-panel.component.html:37`. Rozmowcy IVR znikaja z panelu agenta (zamierzone). Brak liczby "w IVR" w tym widoku (potwierdzone grepem). Uwaga: badge/licznik panelu liczy items, wiec spadnie — zamierzone.
+- **[Minor]** Ticket wymagal "wspolny fragment SQL albo test parytetu; powiazanie z BE-270". Zrobiono wspolny fragment (OK), ale definicja async nadal zdublowana wzgledem `ContactChannels.isAsync` (Javadoc "keep in sync") — BE-270 otwarte, akceptowalne.
+
+### 🔧 Improvements & Suggestions
+- **[Minor] Test parytetu slabszy niz opis.** `agentViewAndRoutingSelectSameContacts` porownuje listy w tej samej kolejnosci (`queued_at ASC`) — dobrze — ale: (a) wszystkie wiersze mieszcza sie w LIMIT 50, wiec nie sprawdza parytetu pod limitem; (b) brak legacy `channel IS NULL` (COALESCE 'PHONE') — to galaz predykatu bez testu w widoku; (c) brak kontaktu o innym statusie i innego tenanta (izolacja). Dodac przypadki NULL channel + inny tenant.
+- **[Nit]** `""" + routableQueuedPredicate("c") + """` + pusta linia w text blocku — dziala, ale brzydkie; wydzielic `String sql = ... .formatted(...)`/stala skladana wczesniej. Fragment `LIKE 'SOCIAL%'` w native query — zgodny z poprzednim kodem.
+- **[Nit]** Test bridge: `findQueuedContactsForAgentView` dodane do bridge — OK.
+
+### ✅ Positive Observations
+- Test z 60 wierszami bez kolejki + 1 z kolejka realnie dowodzi, ze limit nie jest zuzywany (assert `containsExactly`, sprawdza tez `queueName`).
+- Alias jako parametr trafnie uzasadniony (LEFT JOIN queue ma `queue_id`).
+- Zachowanie async bez kolejki jawnie utrwalone testem.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawna, minimalna zmiana z dobrym testem regresji; do domkniecia: rozszerzenie testu parytetu (NULL channel, limit, tenant) i ankieta (wykonana w tym review: brak wplywu na widoki supervisora).
+
+---
+
+## Review: BE-202 (limity uploadu nginx vs Spring) — 2026-12-04
+
+Pliki: `nginx/nginx-local-demo.conf`, `DEPLOYMENT.md` (7.4 prod, sekcja local-demo/25+, nowa sekcja "Limity uploadu"), `application.yml` (komentarz), `UploadLimitsConsistencyTest` (2/2 zielone).
+
+### 🐛 Bugs / Critical Issues
+- **Brak Major/Critical po enumeracji endpointow** (wymog krytyczny — domyslne 5m). Zbadane: `MultipartFile`/`consumes MULTIPART` wystepuja TYLKO w `PluginUploadController` (`POST /api/supervisor/plugins`), `CustomerImportController` (`/api/customers/import`, `/json`), `CampaignImportController` (`/api/campaigns/{id}/contacts/import`, `/json`), `EmailAttachmentController` (`/api/email/attachments/upload`) — wszystkie 4 grupy pokryte regexem; FE `FormData` uzywany wylacznie w 5 serwisach odpowiadajacych tym endpointom. Brak awatarow/logo/IVR audio/knowledge base upload. Twilio webhooki (`/api/telephony/webhook/twilio/*`) to `form-urlencoded` z `@RequestParam` (male); nagrania pobiera serwer od Twilio (nie przez nginx klienta). Duze listy w `@RequestBody`: tylko `FrontendLogController` (`List<FrontendLogRequest>`) — poza 5m dopuszcza je jedynie walidacja; `PluginManualActionController` maly DTO. `/ws` (STOMP): limit ramki nie podlega `client_max_body_size` (upgrade) — bez wplywu; SockJS xhr-send POST < 5m (STOMP message-size w Springu mniejszy). `/contact-center-recordings/` (MinIO presigned) — GET (pobieranie), brak uploadu klienta; limit 5m dotyczylby tylko PUT, nie uzywane. Eksporty (`/reports/agents/export`, `/tenants/export`, `GdprController /export`) — GET/POST z malym body. Wniosek: ryzyko 5m dla "reszty" niskie.
+- **[Minor] Regex a metoda.** `location ~` nie rozroznia metod; komentarz/DEPLOYMENT pisza "POST", co jest nieprecyzyjne: GET/PUT/DELETE tez dostaja 56m na tych URI (m.in. `GET /api/supervisor/plugins`). Efekt praktyczny znikomy; doprecyzowac opis ("URI", nie "POST") lub `if ($request_method ...)` niepotrzebne.
+- **[Minor] Trailing slash `/?$`.** Spring 6 nie mapuje `/import/` (404), wiec nginx przepuszcza 56m na URL, ktory i tak zwroci 404. Usunac `/?` dla scislosci. Query string poprawnie ignorowany (location dopasowuje sam URI). Znormalizowane/zakodowane `%2F` w `{id}` -> spada na 5m (bezpiecznie).
+
+### ⚠️ Security Concerns
+- **[Minor/Informational] 56m przed autoryzacja.** `client_max_body_size` obowiazuje zanim JwtAuthFilter odrzuci 401, wiec na 4 URI anonim moze wyslac do 56 MB (nginx buforuje body do pliku tymczasowego; `proxy_request_buffering on` domyslnie) — ale jest to poprawa wzgledem poprzednich 50m dla CALEGO API. `limit_req` (api_limit, burst 200) zachowany; brak `auth_limit`. Akceptowalne; wspomniec w R1 ticketu (zrobione czesciowo w docs).
+- Regex location nie omija limitow: `limit_req` skopiowany; w prod nie ma `add_header` w `/api/` (naglowki z poziomu server dziedziczone — nowy location nie definiuje wlasnych `add_header`, wiec dziedziczenie dziala; HSTS obecny). Nie przesłania `/api/auth/`, `/ws`, `/actuator`, `/plugin-assets/`, `/plugin-ui-sdk.js`, `/api/telephony/webhook/` (rozlaczne prefiksy). W prod sekcji 7.4 timeout wysylania 120s vs 60s na `/api/` — zamierzone.
+
+### 🏗️ Architecture / Pattern Violations
+- **[Minor] Duplikacja 3 kopii konfiguracji** (local-demo + 2 fragmenty DEPLOYMENT.md) bez automatycznej kontroli: `UploadLimitsConsistencyTest` czyta tylko `nginx-local-demo.conf`. Kopie w DEPLOYMENT.md moga zdryfowac. Rozwazyc test ekstrahujacy bloki z DEPLOYMENT.md.
+- Kopia w DEPLOYMENT.md sekcja local-demo ma `X-Forwarded-Proto https`, prod `$scheme` — zgodne z kontekstem.
+
+### 🔧 Improvements & Suggestions
+- **[Major-ish test gap -> Minor] Test nie wykrywa nowego endpointu multipart poza regexem** (czego wymaga DEPLOYMENT: "dopisz do regexu"). Dodac test skanujacy kontrolery po `MULTIPART_FORM_DATA_VALUE` i dopasowujacy sciezki do regexu z conf — to byloby realne zabezpieczenie przed regresja "5m ucina nowy upload".
+- **[Minor]** Test `find(nginx, "\\n    client_max_body_size...")` zalezy od wciecia (4 spacje) — kruchy; uzyc `(?m)^\s{4}client_max_body_size`/ograniczyc do bloku `http`.
+- **[Minor] 413 body:** poprawny JSON; `Content-Type: application/problem+json; charset=utf-8` (charset_types ustawione); `type`/`title`/`status`/`detail`/`message` identyczne ze Springiem (`GlobalExceptionHandler.problem`). `error_page 413` nie przechwytuje odpowiedzi upstreamu (brak `proxy_intercept_errors`) — Spring 413 przechodzi bez zmian (poprawnie). `timestamp`: nginx `$time_iso8601` daje `2026-12-04T10:00:00+00:00` (offset, czas lokalny kontenera) vs Spring `Instant` (`...Z`, z ulamkami) — oba poprawne ISO-8601, ale format roznic; rozwazyc `Z` dla konsystencji (nie blokuje). Brak pola `instance` jak w Springu (Spring tez go nie ustawia w `problem()`). Naglowki: w prod dziedziczy HSTS z server; local-demo nie ma zadnych (CORS niepotrzebny, same-origin).
+- **[Minor] Ryzyko UX:** gdy body > limit i klient wciaz wysyla, nginx odpowiada 413 i zamyka polaczenie; przeglada­rki moga zglosic blad sieci (status 0) zamiast 413 mimo problem+json. `lingering_close` (domyslnie on) lagodzi, ale nie zweryfikowane w przegladarce — test reczny z FE (50-56 MB i >56 MB) polecany; FE przy status 0 pokaze komunikat sieciowy.
+- Testy funkcjonalne curl w nginx:1.26 wg implementera — nie powtarzano; skladnia konfiguracji logicznie poprawna.
+
+### ✅ Positive Observations
+- Limit uploadu 56m >= max-request-size 55MB (+1 MiB zapasu) i obnizenie domyslnego z 50m do 5m — mniejsza powierzchnia DoS, zgodne z R1 ticketu.
+- Kontrakt 413 problem+json zgodny z BE-163; Spring 413 nie jest przechwytywany.
+- Dobra dokumentacja ("Limity uploadu") z tabela zrodel prawdy; komentarze w application.yml.
+- Test konsystencji zielony (2/2), sprawdza nginx >= Spring oraz default < Spring.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — kompletna i poprawna enumeracja endpointow uploadu, brak blokera; do poprawy: test nie chroni przed pominieciem nowego multipart endpointu, dryf kopii w DEPLOYMENT.md i niescisle "POST" w opisie.
+
+
+---
+
+## Re-review: BE-269 — 2026-12-04
+
+(Bez uruchamiania mvn — weryfikacja zbiorcza trwa równolegle; ocena na podstawie odczytu kodu.)
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- Whitelist aliasu `{contact, c}` -> `IllegalArgumentException` zamyka uwagę o hardeningu (`Set.of`, stała statyczna). Rzucenie wyjątku przy złym aliasie jest wykonywane przed konkatenacją — OK.
+- Test parytetu: 40 QUEUED z kolejką + 15 async bez kolejki = 55 > LIMIT 50, wyklucza PHONE bez kolejki, EMAIL ACTIVE i EMAIL QUEUED innego tenanta; asercje `hasSize(50)` i `containsExactlyElementsOf` (ta sama kolejność), `doesNotContain(active, foreign)`. To domyka luki (limit, status, tenant). Uzasadnienie braku testu `channel IS NULL` (kolumna NOT NULL, V007) jest sensowne — gałąź COALESCE pozostaje martwa/defensywna.
+- **[Nit]** Drobne: test `agentViewExcludesQueuelessPhone...` nie zmieniony — OK. Brak testu jednostkowego na wyjątek whitelisty (1 linia `assertThatThrownBy`) — opcjonalnie.
+- **[Nit]** Nie ma sprawdzenia, że porządek przy równym `queued_at` jest deterministyczny; w teście każdy wiersz ma inny `queued_at` (+i s), więc OK.
+
+### ✅ Positive Observations
+- Wszystkie 3 uwagi z poprzedniego review zaadresowane; dowód limitu 50 realnie wzmocniony.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — zamknięte; pozostały tylko opcjonalne nity.
+
+---
+
+## Re-review: BE-202 — 2026-12-04
+
+### Weryfikacja
+- `docker run --rm nginx:1.26-alpine nginx -t` (z `--add-host` dla upstreamów) na `nginx/nginx-local-demo.conf`: syntax ok, test successful.
+- Regex (bez `/?`) sprawdzony dla realnych ścieżek: `/api/supervisor/plugins`, `/api/customers/import[/json]`, `/api/campaigns/{uuid}/contacts/import[/json]`, `/api/email/attachments/upload` — wszystkie True; `/api/customers/import/` i `/api/supervisor/plugins/1` — False (zgodnie z założeniem). Identyczny regex w config + obu kopiach DEPLOYMENT.md (l. 464, 1731).
+- DEPLOYMENT.md zawiera dokładnie 2 bloki ` ```nginx ` z upload location (sprawdzone skryptem) — założenie testu "exactly 2" jest dziś prawdziwe. Notka o statusie 0 jest w l. ~568.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### 🔧 Improvements & Suggestions — odporność skanera `everyMultipartEndpointIsCoveredByNginxUploadLocation`
+- **Zmienne ścieżki:** `replaceAll("\\{[^}]+}", UUID)` obsługuje `{id}`, `{jobId}` i `{x:regex}` (zamiana całego tokenu). Bez ograniczeń typu; UUID pasuje do `[^/]+`. OK. Jeśli kiedyś segment zmienny będzie w środku regexu nginx z innym ograniczeniem (np. tylko cyfry) — UUID wprowadzi false positive; mało prawdopodobne.
+- **Ścieżki klasowe z wieloma wartościami:** obsługiwane (iloczyn `basePaths x methodPaths`). Pusta ścieżka klasowa/metody -> `""`. Klasa bez `@RequestMapping` -> `""`. Konkatenacja `b + mp` zakłada wiodący `/` w mp (Spring też normalizuje brak slasha — rzadkie; Minor).
+- **Warianty `@RequestMapping(method=POST)`:** `findMergedAnnotation(RequestMapping)` obejmuje `@PostMapping` i `@RequestMapping` oba; aliasy `value`/`path` rozwiązywane przez merged annotation. OK.
+- **Minor — luki detekcji multipart:** (a) `consumes = MULTIPART` tylko na poziomie KLASY nie jest wykrywane (sprawdzany tylko `mapping` metody) — użyć `findMergedAnnotation` dla klasy i metody razem; (b) parametry `MultipartHttpServletRequest` / `jakarta.servlet.http.Part` / `@RequestParam Map<String, MultipartFile>` — ten ostatni złapie `contains("MultipartFile")`, ale `MultipartHttpServletRequest` i `Part` nie; (c) `getDeclaredMethods()` pomija metody odziedziczone z abstrakcyjnej klasy bazowej kontrolera; (d) `consumes` z `MediaType.MULTIPART_FORM_DATA_VALUE` porównywane dosłownie — wariant `"multipart/*"` lub `MULTIPART_MIXED` pominięty. Wszystko to są luki hipotetyczne (dzisiejsze 5 endpointów wykryte); samokontrola skanera (assert znanych ścieżek, w tym `/json`) mitiguje ryzyko cichego "zero znalezionych".
+- **Minor:** `Class.forName(name)` inicjalizuje klasy (static init) — lepiej `Class.forName(name, false, loader)`. Wykluczanie `test-classes` po ścieżce `CodeSource` działa na Linux/Windows (oba zawierają "test-classes"), ale jest heurystyką.
+- **Założenie "dokładnie 2 bloki":** celowo twarde — czerwony test przy dodaniu/usunięciu kopii wymusza decyzję; akceptowalne, komunikat (`as(...)`) jasny. Uwaga: gdyby ktoś zmienił fence na ` ```conf`, test zgłosi 0 bloków (też czerwono — dobrze).
+- `parse()`: pierwszy `client_max_body_size` w tekście jako domyślny (http-level) — komentarze `#` nie pasują dzięki `^\s*`; w blokach DEPLOYMENT.md poprawne (sprawdzone ręcznie równością rekordów). Kruche tylko przy przeniesieniu dyrektywy ponad http-level — akceptowalne.
+- **Timestamp:** pozostawiony `$time_iso8601` z komentarzem — akceptuję (poprawny ISO-8601, `+00:00`).
+- **Opis metod:** komentarz "dopasowanie wyłącznie po ŚCIEŻCE; metodę egzekwuje Spring" jest poprawny.
+- Nie powtarzano testów mvn (zakaz) — 4 testy nie były uruchomione w tym re-review; zalecam potwierdzenie wynikiem trwającego `mvn verify`.
+
+### ✅ Positive Observations
+- Skaner reflection + samokontrola + test dryfu kopii DEPLOYMENT.md domykają główne ryzyko ("nowy multipart poza regexem") i dryf dokumentacji.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — wszystkie uwagi adresowane; pozostają hipotetyczne luki detekcji multipart (klasowe `consumes`, `Part`, metody dziedziczone) i `Class.forName` z inicjalizacją — Minor/Nit.

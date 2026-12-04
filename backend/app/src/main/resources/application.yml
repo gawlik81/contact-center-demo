@@ -119,6 +119,9 @@ spring:
   # wymuszany na poziomie kontrolera) i pluginów (PluginUploadController, limit 50MB
   # wymuszany na poziomie kontrolera + PluginValidationService). Limit globalny musi
   # pokryć największy przypadek (pluginy), więc jest ustawiony na 50MB/55MB.
+  # BE-202: nginx (location uploadowy) musi mieć client_max_body_size >= max-request-size (56m),
+  # inaczej 413 z nginx jest HTML-em zamiast problem+json. Opis: DEPLOYMENT.md "Limity uploadu".
+  # Pilnuje tego UploadLimitsConsistencyTest.
   # ---------------------------------------------------------------------------
   servlet:
     multipart:

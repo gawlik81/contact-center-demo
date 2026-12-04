@@ -12,6 +12,7 @@ import {
   RECONNECT_MAX_DELAY_MS,
   WAKE_DEBOUNCE_MS,
   WebSocketService,
+  classifyCloseReason,
   classifyStompError,
   computeReconnectDelay,
   computeTokenReconnectDelay,
@@ -194,20 +195,13 @@ describe('computeReconnectDelay / classifyStompError (FE-169)', () => {
     expect(computeReconnectDelay(50, () => 0.999999)).toBe(RECONNECT_MAX_DELAY_MS);
   });
 
-  it('tells authorization and token errors from other ERROR frames', () => {
-    const f = (message?: string): { headers: Record<string, string> } => ({
-      headers: message ? { message } : {},
-    });
-    expect(classifyStompError(f('Brak uprawnień do wskazanej destynacji STOMP'))).toBe('FORBIDDEN');
-    expect(classifyStompError(f('Nieprawidłowy token JWT: expired'))).toBe('TOKEN');
-    expect(classifyStompError(f('Brak tokenu uwierzytelniającego.'))).toBe('TOKEN');
-    // The backend wraps JwtParser claim errors in "Nieprawidłowy token JWT: ...".
-    expect(
-      classifyStompError(f("Nieprawidłowy token JWT: Nieprawidłowy format UUID w claim 'sub'")),
-    ).toBe('TOKEN');
-    expect(classifyStompError(f("Nieprawidłowy format UUID w claim 'sub'"))).toBe('OTHER');
-    expect(classifyStompError(f('Broker unavailable'))).toBe('OTHER');
-    expect(classifyStompError(f())).toBe('OTHER');
+  it('never classifies by the message text (FE-172)', () => {
+    const f = (message: string): { headers: Record<string, string> } => ({ headers: { message } });
+    expect(classifyStompError(f('Brak uprawnień do wskazanej destynacji STOMP'))).toBe('OTHER');
+    expect(classifyStompError(f('Nieprawidłowy token JWT: expired'))).toBe('OTHER');
+    expect(classifyStompError(f('Brak tokenu uwierzytelniającego.'))).toBe('OTHER');
+    expect(classifyStompError({ headers: {} })).toBe('OTHER');
+    expect(classifyStompError({})).toBe('OTHER');
   });
 
   describe('by native `code` header (FE-171)', () => {
@@ -231,11 +225,11 @@ describe('computeReconnectDelay / classifyStompError (FE-169)', () => {
       expect(classifyStompError(withCode('toString'))).toBe('OTHER');
     });
 
-    it('treats an empty code as absent and uses the message fallback', () => {
+    it('treats an empty code as absent: OTHER, whatever the message says', () => {
       expect(classifyStompError(withCode('', 'Brak uprawnień do wskazanej destynacji'))).toBe(
-        'FORBIDDEN',
+        'OTHER',
       );
-      expect(classifyStompError(withCode('', 'Nieprawidłowy token JWT'))).toBe('TOKEN');
+      expect(classifyStompError(withCode('', 'Nieprawidłowy token JWT'))).toBe('OTHER');
     });
 
     it('warns once per unknown code', () => {
@@ -263,7 +257,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
   let activate: ReturnType<typeof vi.fn>;
   let refresh: ReturnType<typeof vi.fn>;
   let authenticated = true;
-  const err = (message: string) => client.onStompError({ headers: { message } } as never);
+  const err = (code?: string) => client.onStompError({ headers: code ? { code } : {} } as never);
   const drop = () => client.onWebSocketClose({} as never);
   const current = () => (service as unknown as { client: Client }).client;
   const subscribeSpy = () => vi.mocked(Client.prototype.subscribe);
@@ -347,7 +341,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
   });
 
   it('an authorization ERROR stops reconnecting and exposes FORBIDDEN', async () => {
-    err('Brak uprawnień do wskazanej destynacji STOMP');
+    err('WS_FORBIDDEN');
     drop(); // the server closes the session after ERROR
     await vi.advanceTimersByTimeAsync(60000);
     expect(activate).not.toHaveBeenCalled();
@@ -387,7 +381,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
   });
 
   it('an unrelated ERROR frame is a transient drop and is retried', async () => {
-    err('Broker unavailable');
+    err();
     expect(service.connectionState()).toBe('ERROR');
     drop();
     await vi.advanceTimersByTimeAsync(1000);
@@ -395,7 +389,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
   });
 
   it('a token ERROR refreshes the token once and reconnects at once', async () => {
-    err('Nieprawidłowy token JWT: expired');
+    err('WS_TOKEN_EXPIRED');
     drop();
     await vi.advanceTimersByTimeAsync(1);
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -403,10 +397,10 @@ describe('WebSocketService reconnect (FE-169)', () => {
   });
 
   it('a second token ERROR without a successful connect gives up: SESSION_EXPIRED', async () => {
-    err('Nieprawidłowy token JWT: expired');
+    err('WS_TOKEN_EXPIRED');
     drop();
     await vi.advanceTimersByTimeAsync(1);
-    err('Nieprawidłowy token JWT: expired');
+    err('WS_TOKEN_EXPIRED');
     drop();
     await vi.advanceTimersByTimeAsync(60000);
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -416,11 +410,161 @@ describe('WebSocketService reconnect (FE-169)', () => {
 
   it('a failed token refresh gives up: SESSION_EXPIRED', async () => {
     refresh.mockReturnValue(throwError(() => new Error('401')));
-    err('Brak tokenu uwierzytelniającego.');
+    err('WS_TOKEN_MISSING');
     drop();
     await vi.advanceTimersByTimeAsync(60000);
     expect(activate).not.toHaveBeenCalled();
     expect(service.connectionState()).toBe('SESSION_EXPIRED');
+  });
+
+  describe('close reason (FE-182)', () => {
+    const dropWith = (reason?: string) =>
+      client.onWebSocketClose((reason === undefined ? {} : { reason }) as never);
+
+    it('classifies only an exact, trimmed known code', () => {
+      expect(classifyCloseReason('WS_FORBIDDEN')).toBe('FORBIDDEN');
+      expect(classifyCloseReason('  WS_TOKEN_INVALID ')).toBe('TOKEN');
+      expect(classifyCloseReason('WS_INTERNAL')).toBe('OTHER');
+      expect(classifyCloseReason('')).toBeNull();
+      expect(classifyCloseReason(undefined)).toBeNull();
+      expect(classifyCloseReason('ws_forbidden')).toBeNull();
+      expect(classifyCloseReason('Going away')).toBeNull();
+      expect(classifyCloseReason('x WS_FORBIDDEN')).toBeNull();
+      expect(classifyCloseReason('toString')).toBeNull();
+    });
+
+    it('ERROR with a code stops reconnecting (primary path)', async () => {
+      err('WS_FORBIDDEN');
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(service.connectionState()).toBe('FORBIDDEN');
+      expect(activate).not.toHaveBeenCalled();
+    });
+
+    it('close with WS_FORBIDDEN and no ERROR frame halts like the ERROR would', async () => {
+      dropWith('WS_FORBIDDEN');
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(service.connectionState()).toBe('FORBIDDEN');
+      expect(activate).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it('close with a token code refreshes once and reconnects at once', async () => {
+      dropWith('WS_TOKEN_EXPIRED');
+      expect(service.renewingSession()).toBe(true);
+      await vi.advanceTimersByTimeAsync(TOKEN_RECONNECT_JITTER_MS + 1);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(activate).toHaveBeenCalledTimes(1);
+    });
+
+    it('close with WS_INTERNAL is a plain reconnect with backoff', async () => {
+      dropWith('WS_INTERNAL');
+      expect(service.connectionState()).toBe('ERROR');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(refresh).not.toHaveBeenCalled();
+      expect(activate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([[undefined], [''], ['   '], ['Going away'], ['WS_SOMETHING_NEW']])(
+      'close with reason %j keeps the plain-drop behaviour',
+      async (reason) => {
+        dropWith(reason);
+        expect(service.connectionState()).toBe('DISCONNECTED');
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(refresh).not.toHaveBeenCalled();
+        expect(activate).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('ERROR then close with the same code is handled once (token: one refresh)', async () => {
+      err('WS_TOKEN_EXPIRED');
+      dropWith('WS_TOKEN_EXPIRED');
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(activate).toHaveBeenCalledTimes(1);
+      expect(service.connectionState()).not.toBe('SESSION_EXPIRED');
+    });
+
+    it('ERROR then close with the same code is handled once (forbidden)', async () => {
+      err('WS_FORBIDDEN');
+      dropWith('WS_FORBIDDEN');
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(service.connectionState()).toBe('FORBIDDEN');
+      expect(activate).not.toHaveBeenCalled();
+    });
+
+    it('ERROR with a code wins over a different close reason of the same connection', async () => {
+      err('WS_INTERNAL');
+      dropWith('WS_FORBIDDEN');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(service.connectionState()).not.toBe('FORBIDDEN');
+      expect(activate).toHaveBeenCalledTimes(1);
+    });
+
+    it('the next connection attempt is classified afresh', async () => {
+      err('WS_INTERNAL');
+      dropWith();
+      await vi.advanceTimersByTimeAsync(1000); // reconnect: beforeConnect re-arms the guard
+      client.beforeConnect?.(client);
+      dropWith('WS_FORBIDDEN');
+      expect(service.connectionState()).toBe('FORBIDDEN');
+    });
+
+    it('a late close of a superseded socket with WS_FORBIDDEN does not halt the new attempt', async () => {
+      const oldSocket = {};
+      const newSocket = {};
+      const wsGetter = vi.spyOn(Client.prototype, 'webSocket', 'get');
+      wsGetter.mockReturnValue(oldSocket as never);
+      err('WS_INTERNAL'); // OTHER: reconnect scheduled
+      await vi.advanceTimersByTimeAsync(1000);
+      client.beforeConnect?.(client); // new attempt starts, errorHandled re-armed
+      wsGetter.mockReturnValue(newSocket as never);
+      client.onWebSocketClose({ target: oldSocket, reason: 'WS_FORBIDDEN' } as never);
+      expect(service.connectionState()).not.toBe('FORBIDDEN');
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(service.isTerminal()).toBe(false);
+      // the new socket's own close is still classified
+      client.onWebSocketClose({ target: newSocket, reason: 'WS_FORBIDDEN' } as never);
+      expect(service.connectionState()).toBe('FORBIDDEN');
+      wsGetter.mockRestore();
+    });
+
+    it('a stable connection closed with WS_TOKEN_EXPIRED re-arms the refresh budget (FE-173)', async () => {
+      client.onConnect({} as never);
+      dropWith('WS_TOKEN_EXPIRED'); // first token close: one refresh
+      await vi.advanceTimersByTimeAsync(TOKEN_RECONNECT_JITTER_MS + 1);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      client.beforeConnect?.(client);
+      client.onConnect({} as never);
+      await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS);
+      dropWith('WS_TOKEN_EXPIRED'); // stable: earns a new refresh instead of SESSION_EXPIRED
+      await vi.advanceTimersByTimeAsync(TOKEN_RECONNECT_JITTER_MS + 1);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(service.connectionState()).not.toBe('SESSION_EXPIRED');
+    });
+
+    it('a short-lived connection closed with WS_TOKEN_EXPIRED twice ends in SESSION_EXPIRED', async () => {
+      client.onConnect({} as never);
+      dropWith('WS_TOKEN_EXPIRED');
+      await vi.advanceTimersByTimeAsync(TOKEN_RECONNECT_JITTER_MS + 1);
+      client.beforeConnect?.(client);
+      client.onConnect({} as never);
+      await vi.advanceTimersByTimeAsync(1000);
+      dropWith('WS_TOKEN_EXPIRED');
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(service.connectionState()).toBe('SESSION_EXPIRED');
+    });
+
+    it('ERROR without a code is a transient drop: reconnect with growing backoff, no loop', async () => {
+      err();
+      expect(service.connectionState()).toBe('ERROR');
+      drop();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(refresh).not.toHaveBeenCalled();
+      expect(activate).toHaveBeenCalledTimes(1);
+      expect(service.connectionState()).not.toBe('FORBIDDEN');
+      expect(service.connectionState()).not.toBe('SESSION_EXPIRED');
+    });
   });
 
   it('disconnect() cancels a pending retry', async () => {
@@ -436,7 +580,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
     service.connect();
     activate.mockClear();
     old.onWebSocketClose({} as never);
-    old.onStompError({ headers: { message: 'Brak uprawnień' } } as never);
+    old.onStompError({ headers: { code: 'WS_FORBIDDEN' } } as never);
     await vi.advanceTimersByTimeAsync(60000);
     expect(activate).not.toHaveBeenCalled();
     expect(service.connectionState()).toBe('CONNECTING');
@@ -453,7 +597,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
   });
 
   it('a transient ERROR schedules the retry itself, without waiting for a close (S3)', async () => {
-    err('Broker unavailable');
+    err();
     await vi.advanceTimersByTimeAsync(500);
     expect(activate).toHaveBeenCalledTimes(1);
   });
@@ -462,7 +606,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
     client.onConnect({} as never);
     const pending = new Subject<unknown>();
     refresh.mockReturnValue(pending);
-    err('Nieprawidłowy token JWT: expired');
+    err('WS_TOKEN_EXPIRED');
     expect(service.connectionState()).toBe('DISCONNECTED');
     drop();
     await vi.advanceTimersByTimeAsync(60000);
@@ -475,7 +619,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
   it('a refresh finishing after disconnect()+connect() does not touch the new session (S2)', async () => {
     const pending = new Subject<unknown>();
     refresh.mockReturnValue(pending);
-    err('Nieprawidłowy token JWT: expired');
+    err('WS_TOKEN_EXPIRED');
     service.disconnect();
     service.connect();
     activate.mockClear();
@@ -677,7 +821,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
 
     it('a transient ERROR also keeps the banner flag off (only token renewals are silent)', () => {
       connected();
-      err('Broker unavailable');
+      err();
       expect(service.renewingSession()).toBe(false);
     });
   });
@@ -715,7 +859,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
     });
 
     it('never retries from a terminal state', async () => {
-      err('Brak uprawnień do wskazanej destynacji STOMP');
+      err('WS_FORBIDDEN');
       await wake(new Event('online'));
       await vi.advanceTimersByTimeAsync(60000);
       expect(activate).not.toHaveBeenCalled();
@@ -724,7 +868,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
 
   it('connect() resumes from a terminal state and keeps registered topics', async () => {
     service.registerTopic('/topic/x');
-    err('Brak uprawnień do wskazanej destynacji STOMP');
+    err('WS_FORBIDDEN');
     expect(service.isTerminal()).toBe(true);
     expect(service.isDown()).toBe(true);
     service.connect();
@@ -796,7 +940,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
   });
 
   describe('resumeAfterRejection (N3)', () => {
-    const forbid = () => err('Brak uprawnień do wskazanej destynacji STOMP');
+    const forbid = () => err('WS_FORBIDDEN');
     const http = () => TestBed.inject(HttpTestingController);
 
     it('success: re-reads the profile, then connects', () => {

@@ -85,36 +85,37 @@ const WS_ERROR_CODE_KIND: Readonly<Record<string, WsErrorKind>> = {
 const MAX_WARNED_UNKNOWN_CODES = 32; // bounds the set against a flood of distinct codes
 const warnedUnknownCodes = new Set<string>();
 
+/**
+ * Exact, case-sensitive match: the backend always sends the enum name verbatim. Shared by the ERROR
+ * frame and the close-reason paths, so both classify identically. Null for an unknown code.
+ */
+function kindOfCode(code: string): WsErrorKind | null {
+  return Object.hasOwn(WS_ERROR_CODE_KIND, code) ? WS_ERROR_CODE_KIND[code] : null;
+}
+
 export function classifyStompError(frame: { headers?: Record<string, string> }): WsErrorKind {
+  // Only the `code` header decides. The `message` text is never read (BE-236 N1: it is a constant,
+  // non-revealing text). A frame without `code` is a plain transient drop: reconnect with backoff.
   const code = frame.headers?.['code'];
-  // An empty `code` counts as absent and falls through to the text fallback.
-  if (code) {
-    // Exact, case-sensitive match: the backend always sends the enum name verbatim.
-    if (Object.hasOwn(WS_ERROR_CODE_KIND, code)) return WS_ERROR_CODE_KIND[code];
-    // A future terminal code would loop on backoff until the client learns it: make it visible.
-    if (warnedUnknownCodes.size < MAX_WARNED_UNKNOWN_CODES && !warnedUnknownCodes.has(code)) {
-      warnedUnknownCodes.add(code);
-      console.warn('[WS] unknown STOMP error code, treating as transient:', code);
-    }
-    return 'OTHER';
+  if (!code) return 'OTHER';
+  const known = kindOfCode(code);
+  if (known) return known;
+  // A future terminal code would loop on backoff until the client learns it: make it visible.
+  if (warnedUnknownCodes.size < MAX_WARNED_UNKNOWN_CODES && !warnedUnknownCodes.has(code)) {
+    warnedUnknownCodes.add(code);
+    console.warn('[WS] unknown STOMP error code, treating as transient:', code);
   }
-  return classifyByMessageText(frame.headers?.['message'] ?? '');
+  return 'OTHER';
 }
 
 /**
- * Fallback for ERROR frames WITHOUT a `code` header (rolling deploy against a backend older than
- * BE-236). Texts: "Brak uprawnień do wskazanej destynacji STOMP", "Brak tokenu uwierzytelniającego",
- * "Nieprawidłowy token JWT: ..." (this one also wraps JwtParser's claim errors).
- * TODO(FE-171): remove this fallback when BE-236 is deployed on EVERY backend instance (no old
- * instance can answer a client any more, i.e. after the rolling deploy has finished in production).
- * Not a date: the trigger is that deployment. Until then a frame without `code` keeps its current
- * behaviour.
+ * FE-182 (BE-268): when the ERROR frame is lost the server still puts the same code, as a bare
+ * string, into the close frame's `reason`. Returns the kind only for an exact (trimmed) known code;
+ * an empty or unknown reason (proxy text, normal close) yields null and keeps the plain-drop path.
  */
-function classifyByMessageText(text: string): WsErrorKind {
-  const message = text.toLowerCase();
-  if (message.includes('uprawnie')) return 'FORBIDDEN';
-  if (message.includes('token')) return 'TOKEN';
-  return 'OTHER';
+export function classifyCloseReason(reason: string | null | undefined): WsErrorKind | null {
+  const code = reason?.trim();
+  return code ? kindOfCode(code) : null;
 }
 
 /**
@@ -173,6 +174,8 @@ export class WebSocketService {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   /** Set by a terminal ERROR: the close that follows must not schedule a reconnect. */
   private halted = false;
+  /** An ERROR frame or a close reason of the current connection was already classified (FE-182). */
+  private errorHandled = false;
   /** One token refresh per outage; re-armed only by a connection that stayed up (loop guard). */
   private tokenRefreshTried = false;
   /** When the current connection came up; null while there is none. */
@@ -245,6 +248,7 @@ export class WebSocketService {
     this.connectionState.set('CONNECTING');
     this.reconnectAttempt = 0;
     this.halted = false;
+    this.errorHandled = false;
     this.tokenRefreshTried = false;
     this.connectedAt = null;
     this.renewingSession.set(false);
@@ -257,6 +261,7 @@ export class WebSocketService {
       // stompjs' own loop is off: it has no jitter. Reconnects are scheduled in scheduleReconnect().
       reconnectDelay: 0,
       beforeConnect: (client: Client) => {
+        this.errorHandled = false; // a new connection attempt starts with a clean slate
         if (this.connectionState() !== 'CONNECTING') this.connectionState.set('CONNECTING');
         // Always read the current token so reconnects use the refreshed one
         client.connectHeaders = {
@@ -300,6 +305,7 @@ export class WebSocketService {
           frame.headers?.['message'] ?? frame,
         );
         this.stopPresencePing();
+        this.errorHandled = true; // the close that follows carries the same code: ignore it
         this.handleStompError(classifyStompError(frame));
       },
       onWebSocketError: (event) => {
@@ -309,9 +315,26 @@ export class WebSocketService {
         this.stopPresencePing();
         this.connectionState.set('ERROR');
       },
-      onWebSocketClose: () => {
+      onWebSocketClose: (event) => {
         // A late close of a replaced client (logout -> login) must not touch the new one.
         if (this.client !== client) return;
+        // A late close of a superseded socket (same client, new attempt already created its
+        // socket) must not be applied to the new attempt: neither its reason nor its reconnect.
+        const closed = (event as { target?: unknown } | undefined)?.target;
+        if (closed && client.webSocket && closed !== client.webSocket) return;
+        // FE-182: the ERROR frame was lost, the close reason carries the code. Handled once per
+        // connection: an ERROR frame that arrived first already took this path.
+        const reasonKind = this.errorHandled ? null : classifyCloseReason(event?.reason);
+        if (reasonKind) {
+          this.errorHandled = true;
+          this.stopPresencePing();
+          // OTHER surfaces as ERROR (not DISCONNECTED): the server named a failure, so the banner
+          // treats it as an error state, same as the equivalent ERROR frame.
+          // TOKEN ends the connection itself (it must see connectedAt for the loop guard).
+          if (reasonKind !== 'TOKEN') this.noteConnectionEnded();
+          this.handleStompError(reasonKind);
+          return;
+        }
         this.noteConnectionEnded();
         this.stopPresencePing();
         if (this.halted) return;

@@ -1,8 +1,10 @@
 package com.contactcenter.security;
 
+import com.contactcenter.infrastructure.websocket.WsCloseReasonRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.Nullable;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.web.socket.messaging.StompSubProtocolErrorHandler;
@@ -44,11 +46,23 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
     private final LongSupplier nanoClock;
     private final AtomicLong lastBadFrameWarn;
 
+    /** BE-268: receives the code of every ERROR frame so the following close can carry it in its reason (may be null). */
+    private final WsCloseReasonRegistry closeReasons;
+
     public StompErrorCodeHandler() {
-        this(System::nanoTime);
+        this(null, System::nanoTime);
+    }
+
+    public StompErrorCodeHandler(WsCloseReasonRegistry closeReasons) {
+        this(closeReasons, System::nanoTime);
     }
 
     StompErrorCodeHandler(LongSupplier nanoClock) {
+        this(null, nanoClock);
+    }
+
+    StompErrorCodeHandler(WsCloseReasonRegistry closeReasons, LongSupplier nanoClock) {
+        this.closeReasons = closeReasons;
         this.nanoClock = nanoClock;
         this.lastBadFrameWarn = new AtomicLong(nanoClock.getAsLong() - WARN_INTERVAL_NANOS);
     }
@@ -74,6 +88,10 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
                 log.error("[WS-Error] Nieoczekiwany błąd przetwarzania ramki STOMP -> {}", code, ex);
             }
         }
+        // BE-268: with clientMessage == null (unparseable frame) there is no session id, so this is a no-op and the
+        // following PROTOCOL_ERROR close falls back to WS_INTERNAL in WsCloseReasonDecoratorFactory - the same code
+        // the frame carries in that case (resolveCode gives WS_INTERNAL without a StompRejectedException).
+        recordCloseReason(clientMessage != null ? clientMessage : base, code);
         return withCode(base, code, sanitizeMessage);
     }
 
@@ -85,10 +103,27 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
             return null;
         }
         // kod z wcześniejszego etapu (np. ERROR zbudowany przez aplikację z własnym code) zostaje bez zmian
-        if (StompHeaderAccessor.wrap(base).getFirstNativeHeader(WsErrorCode.HEADER) != null) {
+        String existing = StompHeaderAccessor.wrap(base).getFirstNativeHeader(WsErrorCode.HEADER);
+        if (existing != null) {
+            recordCloseReason(base, parseCode(existing));
             return base;
         }
+        recordCloseReason(base, WsErrorCode.WS_INTERNAL);
         return withCode(base, WsErrorCode.WS_INTERNAL, false);
+    }
+
+    private void recordCloseReason(Message<?> message, WsErrorCode code) {
+        if (closeReasons != null) {
+            closeReasons.record(SimpMessageHeaderAccessor.getSessionId(message.getHeaders()), code);
+        }
+    }
+
+    private static WsErrorCode parseCode(String value) {
+        try {
+            return WsErrorCode.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            return WsErrorCode.WS_INTERNAL;
+        }
     }
 
     private static Message<byte[]> withCode(Message<byte[]> base, WsErrorCode code, boolean sanitizeMessage) {

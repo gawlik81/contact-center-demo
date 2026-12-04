@@ -55,6 +55,12 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
 
     /** Stałe komunikaty odrzucenia (nagłówek {@code message}); {@code ExpectedStompRejectionLogFilter} wycisza po nich duplikat ERROR Springa. */
     public static final String BLACKLISTED_MESSAGE = "Token został unieważniony";
+    /**
+     * BE-236 N1: constant {@code message} for a JWT that fails parsing (invalid or expired). The parser message is NEVER
+     * echoed to the client (it reveals why the token was refused); the client classifies by the {@code code} header and
+     * the detail stays in the server log.
+     */
+    public static final String INVALID_TOKEN_MESSAGE = "Nieprawidłowy token JWT";
     public static final String UNVERIFIABLE_MESSAGE = "Nie można zweryfikować tokenu";
     public static final String TENANT_INACTIVE_MESSAGE = "Konto organizacji jest nieaktywne";
 
@@ -115,7 +121,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             log.warn("[WS-Auth] Nieprawidłowy token JWT – odrzucam połączenie: {}", e.getMessage());
             // BE-236: wygasły token ma osobny kod (FE odświeża token i łączy ponownie), reszta = WS_TOKEN_INVALID
             WsErrorCode code = isExpired(e) ? WsErrorCode.WS_TOKEN_EXPIRED : WsErrorCode.WS_TOKEN_INVALID;
-            throw rejected(code, "Nieprawidłowy token JWT: " + e.getMessage(), e);
+            throw rejected(code, INVALID_TOKEN_MESSAGE, e);
         }
 
         // BE-233/BE-249: te same warunki co w JwtAuthFilter (HTTP) - blacklista, znacznik "unieważnione od", status

@@ -1,5 +1,7 @@
 package com.contactcenter.infrastructure.config;
 
+import com.contactcenter.infrastructure.websocket.WsCloseReasonDecoratorFactory;
+import com.contactcenter.infrastructure.websocket.WsCloseReasonRegistry;
 import com.contactcenter.security.StompDestinationAuthorizationInterceptor;
 import com.contactcenter.security.StompErrorCodeHandler;
 import com.contactcenter.security.WebSocketAuthInterceptor;
@@ -11,6 +13,7 @@ import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
 import java.util.List;
@@ -43,6 +46,18 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final WebSocketAuthInterceptor webSocketAuthInterceptor;
     private final StompDestinationAuthorizationInterceptor destinationAuthorizationInterceptor;
+    private final io.micrometer.core.instrument.MeterRegistry meters;
+
+    /** BE-268: error code of the last ERROR frame per session -> reason of the following close (not a bean on purpose). */
+    private WsCloseReasonRegistry closeReasons;
+
+    /** Created on first use (startup, single-threaded) so it can export its metrics. */
+    private WsCloseReasonRegistry closeReasons() {
+        if (closeReasons == null) {
+            closeReasons = new WsCloseReasonRegistry(meters);
+        }
+        return closeReasons;
+    }
 
     /** Dozwolone origins WebSocket – analogicznie do CORS w SecurityConfig. */
     @Value("${websocket.allowed-origins:http://localhost:4200,http://localhost:3000}")
@@ -114,7 +129,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         // BE-236: stabilny nagłówek `code` w ramce STOMP ERROR (kontrakt z FE); dotyczy obu endpointów
-        registry.setErrorHandler(new StompErrorCodeHandler());
+        registry.setErrorHandler(new StompErrorCodeHandler(closeReasons()));
 
         // Endpoint z SockJS – zachowany dla kompatybilności
         registry.addEndpoint("/ws")
@@ -128,6 +143,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
         log.info("[WebSocket] STOMP endpointy zarejestrowane: /ws (SockJS), /ws-native (plain WS). Allowed origins: {}",
                 allowedOrigins);
+    }
+
+    /**
+     * BE-268: the close that follows an ERROR frame carries the BE-236 code in {@code CloseStatus.reason}
+     * (fallback for a lost ERROR frame; close status stays 1002). Does not change the order of ERROR and close.
+     */
+    @Override
+    public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
+        registration.addDecoratorFactory(new WsCloseReasonDecoratorFactory(closeReasons()));
     }
 
     // =========================================================================

@@ -80,6 +80,27 @@ class StompErrorCodeHandlerTest {
     }
 
     @Test
+    @DisplayName("BE-268: null clientMessage (brak sessionId) -> brak zapisu kodu zamkniecia (fallback WS_INTERNAL w "
+            + "dekoratorze); z sessionId kod jest zapisany")
+    void closeReasonRecording_noSessionIdIsNoOp_sessionIdRecorded() {
+        var registry = org.mockito.Mockito.mock(com.contactcenter.infrastructure.websocket.WsCloseReasonRegistry.class);
+        StompErrorCodeHandler recording = new StompErrorCodeHandler(registry);
+
+        recording.handleClientMessageProcessingError(null, new RuntimeException("junk"));
+        org.mockito.Mockito.verify(registry).record(org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq(WsErrorCode.WS_INTERNAL));
+
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setSessionId("sess-1");
+        accessor.setDestination("/topic/x");
+        accessor.setLeaveMutable(true);
+        Message<byte[]> frame = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+        recording.handleClientMessageProcessingError(frame,
+                new StompRejectedException(WsErrorCode.WS_FORBIDDEN, "x"));
+        org.mockito.Mockito.verify(registry).record("sess-1", WsErrorCode.WS_FORBIDDEN);
+    }
+
+    @Test
     @DisplayName("handleErrorMessageToClient: ERROR bez code dostaje WS_INTERNAL, istniejący code zostaje")
     void errorMessageToClient_getsDefaultCode_orKeepsExisting() {
         StompHeaderAccessor plain = StompHeaderAccessor.create(StompCommand.ERROR);

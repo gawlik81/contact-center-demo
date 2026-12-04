@@ -3595,3 +3595,45 @@ _None identified._ Refaktor `command$` + `cancel()`: zewnętrzny `switchMap` uns
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zaadresowane poprawnie, brak regresji; można mergować.
+
+## Review: FE-182 + FE-172 — 2026-12-04
+
+`ng test --include websocket.service.spec.ts` - 83/83 zielone.
+
+### Blocker
+_None identified._
+
+### Major
+_None identified._
+
+### Minor
+- **websocket.service.ts:257 (beforeConnect) / :311** `errorHandled` jest zerowany w `beforeConnect`. Ścieżka ERROR (OTHER) planuje reconnect od razu, nie czekając na close; jeśli opóźniony close starego gniazda dotrze PO `beforeConnect` nowej próby (backoff krótszy niż zamknięcie transportu), jego `reason` zostanie zaklasyfikowany jako zdarzenie NOWEGO połączenia (np. stary WS_FORBIDDEN zatrzyma świeże połączenie, które jeszcze nie zawiodło; WS_TOKEN -> dodatkowy refresh). Wcześniej opóźniony close dawał tylko zbędne scheduleReconnect. Mitigacja: numeruj próbę (`attemptId` inkrementowany w `beforeConnect`, a w onWebSocketClose porównuj z id gniazda/`event.target`) albo ignoruj close, gdy `connectionState()==='CONNECTING'` i połączenie nie było jeszcze nawiązane. Ryzyko niskie, ale test "next attempt classified afresh" nie obejmuje tej kolejności.
+- **websocket.service.ts:316-323** Ścieżka reason dla `OTHER` (WS_INTERNAL, fallback każdego 1002) ustawia stan `ERROR` (baner offline) i pomija `halted`/DISCONNECTED, w przeciwieństwie do zwykłego dropu. Zmiana zachowania dla niezdekodowanej ramki / 1002 z innego powodu. Akceptowalne (to ten sam efekt co ERROR bez kodu), ale warto wiedzieć; test `close with WS_INTERNAL` to pokrywa.
+- **spec** Brak testu dla zdublowanego `noteConnectionEnded` w ścieżce TOKEN przez close (loop guard FE-173: stabilne połączenie >= STABLE_CONNECTION_MS zamknięte z reason WS_TOKEN_* nie powinno sumować `tokenRefreshTried`). Logika jest poprawna (handleStompError(TOKEN) sam wywołuje noteConnectionEnded, a wyjątek `!== 'TOKEN'` unika podwójnego), ale bez testu regresyjnego łatwo ją zepsuć. Dodaj: connectedAt stabilny -> close('WS_TOKEN_EXPIRED') -> drugi cykl dostaje nowy refresh.
+
+### Nit
+- **classifyStompError** i **classifyCloseReason** duplikują lookup `Object.hasOwn(WS_ERROR_CODE_KIND, ...)`; wyciągnij `kindOfCode(code)`.
+- Komentarz "TOKEN ends the connection itself" - dobry; dodaj, że ERROR+close TOKEN wywołuje `noteConnectionEnded` dwa razy (drugi no-op).
+
+### Weryfikacje (bez uwag)
+- Dedup ERROR+close: `errorHandled` ustawiane w onStompError i w ścieżce reason; testy dla token (jeden refresh) i forbidden. ERROR z kodem ma pierwszeństwo przed innym reason.
+- Brak podwójnego refreshu: `renewSession` używa współdzielonego single-flight `auth.refresh()`; `halted=true` blokuje zwykły retry w kolejnym close.
+- Exact match po `trim()`, `Object.hasOwn` (test 'toString' chroni przed prototypem); nieznany/pusty reason -> null -> dotychczasowy plain drop.
+- FE-172: usunięcie `classifyByMessageText` zgodne z BE-236 N1 (stały message); ERROR bez code -> OTHER/reconnect z backoffem. Ryzyko rolling-deploy ze starym backendem (bez code) świadomie zaakceptowane - upewnij się, że BE-236 jest wdrożone na wszystkich instancjach przed wydaniem FE.
+
+### Positive Observations
+- Testy przepisane na kody zamiast tekstów, osobny `describe` FE-182 z `it.each` dla reasonów nieznanych/pustych.
+
+### Summary
+⭐⭐⭐⭐ (4/5) - poprawna, dobrze przetestowana zmiana; jedyne realne ryzyko to opóźniony close starego gniazda klasyfikowany w nowej próbie połączenia.
+
+## Re-review: FE-182 + FE-172 — 2026-12-04
+
+`ng test --include websocket.service.spec.ts` - 86/86 zielone.
+
+- Stale close: `onWebSocketClose` ignoruje zdarzenie, gdy `event.target !== client.webSocket` (przy braku `target` zachowanie jak dotąd) - domyka opisany wyścig; test na dokładną kolejność dodany.
+- Testy FE-173 na ścieżce close-reason TOKEN, wspólny `kindOfCode`, komentarz OTHER->ERROR - zaadresowane.
+- Nit: guard działa tylko gdy `client.webSocket` istnieje; zdarzenia bez `target` (stare mocki) nie są filtrowane - w produkcji stompjs zawsze ustawia target.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) - wszystkie uwagi zaadresowane, można mergować.

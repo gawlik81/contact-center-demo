@@ -29,9 +29,10 @@ public class LockSkipMetrics {
      */
     public static final String METRIC_CALL_STATE_LOST = "dialer.call_state_lost";
     /**
-     * Dialer reaper: DIALING records without a live call put back into the dialling flow. BE-238: tag {@code source} =
+     * Dialer reaper: DIALING records without a live call released to NO_ANSWER / NOT_REACHED (never PENDING). BE-238: tag {@code source} =
      * {@value #SOURCE_MANUAL} (campaign {@code dialer_type = MANUAL}) | {@value #SOURCE_DIALER} (progressive claim) |
-     * {@value #SOURCE_CALLBACK} (record released after a stuck PROCESSING callback, BE-237). Sum over the tag for the total.
+     * {@value #SOURCE_CALLBACK} (record released after a stuck PROCESSING callback, BE-237) |
+     * {@value #SOURCE_CALLBACK_COMPLETED} (record left DIALING after its callback finished, BE-265). Sum over the tag for the total.
      */
     public static final String METRIC_CALL_OUTCOME_UNKNOWN = "dialer.call_outcome_unknown";
     public static final String METRIC_DIALING_REAPED = "dialer.orphaned_dialing.reaped";
@@ -58,12 +59,20 @@ public class LockSkipMetrics {
     public static final String SOURCE_DIALER = "dialer";
     public static final String SOURCE_CALLBACK = "callback";
     public static final String SOURCE_MANUAL = "manual";
+    /**
+     * BE-265: only for {@link #METRIC_DIALING_REAPED} - a campaign record left in DIALING (no owner) after its callback
+     * already finished (crash between the contact INSERT and the Redis keys), released by the reaper.
+     */
+    public static final String SOURCE_CALLBACK_COMPLETED = "callback_completed";
     /** The agent was no longer AVAILABLE when the dialer claimed (status changed between trigger and claim). */
     public static final String REASON_STATUS_CHANGED = "status_changed";
     /** The per-agent lock was not obtained within the lock timeout (stuck holder). */
     public static final String REASON_LOCK_TIMEOUT = "lock_timeout";
 
     private static final List<String> SOURCES = List.of(SOURCE_ROUTING, SOURCE_DIALER, SOURCE_CALLBACK, SOURCE_MANUAL);
+    /** Sources valid for {@link #METRIC_DIALING_REAPED}: the common ones plus {@link #SOURCE_CALLBACK_COMPLETED}. */
+    private static final List<String> REAPED_SOURCES = List.of(SOURCE_ROUTING, SOURCE_DIALER, SOURCE_CALLBACK,
+            SOURCE_MANUAL, SOURCE_CALLBACK_COMPLETED);
     private static final List<String> REASONS = List.of(REASON_STATUS_CHANGED, REASON_LOCK_TIMEOUT);
 
     private final Map<String, Counter> agentContention = new HashMap<>();
@@ -81,11 +90,13 @@ public class LockSkipMetrics {
             agentContention.put(source, meterRegistry.counter(METRIC_AGENT_CONTENTION, "source", source));
             callStateLost.put(source, meterRegistry.counter(METRIC_CALL_STATE_LOST, "source", source));
             callOutcomeUnknown.put(source, meterRegistry.counter(METRIC_CALL_OUTCOME_UNKNOWN, "source", source));
-            dialingReaped.put(source, meterRegistry.counter(METRIC_DIALING_REAPED, "source", source));
             for (String reason : REASONS) {
                 agentSkipped.put(source + '/' + reason,
                         meterRegistry.counter(METRIC_AGENT_SKIPPED, "source", source, "reason", reason));
             }
+        }
+        for (String source : REAPED_SOURCES) {
+            dialingReaped.put(source, meterRegistry.counter(METRIC_DIALING_REAPED, "source", source));
         }
         this.dialerSkipped = meterRegistry.counter(METRIC, "type", TYPE_DIALER);
         this.routingSkipped = meterRegistry.counter(METRIC, "type", TYPE_ROUTING);
@@ -126,7 +137,7 @@ public class LockSkipMetrics {
         return counter;
     }
 
-    /** @param source {@code SOURCE_MANUAL} | {@code SOURCE_DIALER} | {@code SOURCE_CALLBACK} */
+    /** @param source {@code SOURCE_MANUAL} | {@code SOURCE_DIALER} | {@code SOURCE_CALLBACK} | {@code SOURCE_CALLBACK_COMPLETED} */
     public void recordDialingReaped(String source, int count) {
         counter(dialingReaped, source).increment(count);
     }

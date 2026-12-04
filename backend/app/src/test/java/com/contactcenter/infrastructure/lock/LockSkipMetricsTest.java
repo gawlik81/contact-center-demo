@@ -29,6 +29,17 @@ class LockSkipMetricsTest {
     }
 
     @Test
+    @DisplayName("BE-265: source=callback_completed ważny tylko dla orphaned_dialing.reaped")
+    void callbackCompletedSourceIsValidOnlyForDialingReaped() {
+        metrics.recordDialingReaped(LockSkipMetrics.SOURCE_CALLBACK_COMPLETED, 2);
+
+        assertThat(registry.get(LockSkipMetrics.METRIC_DIALING_REAPED).tag("source", "callback_completed")
+                .counter().count()).isEqualTo(2.0);
+        assertThatThrownBy(() -> metrics.recordCallStateLost(LockSkipMetrics.SOURCE_CALLBACK_COMPLETED))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("nieznany / null source -> czytelny IllegalArgumentException, nie NPE")
     void unknownSourceIsRejectedClearly() {
         assertThatThrownBy(() -> metrics.recordCallStateLost("nope")).isInstanceOf(IllegalArgumentException.class);

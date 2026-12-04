@@ -365,6 +365,9 @@ class RoutingServiceImpl implements RoutingService {
                     }
                 }
 
+                // BE-231: PHONE (non-async) contacts without a queue never reach this pass (findQueuedContacts
+                // excludes them: the IVR sets the queue later, orphans are ABANDONED by terminateStaleQueuedContacts).
+                // Only async channels without a queue (EMAIL/CHAT; social is healed above) can still get here.
                 if (contact.getQueueId() == null) {
                     log.warn("[RoutingService] Kontakt bez queueId – kończę ze statusem ERROR: contactId={}",
                             contact.getContactId());

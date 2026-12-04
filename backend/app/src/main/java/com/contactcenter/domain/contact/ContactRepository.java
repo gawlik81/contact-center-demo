@@ -1786,6 +1786,12 @@ class ContactRepository extends TenantAwareRepository {
    *
    * <p>Limit 50 – chroni przed zbyt dużym batche'm w jednym wywołaniu listenera.
    *
+   * <p>BE-231: kontakty kanałów synchronicznych (PHONE, także legacy channel NULL) BEZ {@code queue_id} są
+   * wykluczane - kolejkę nadaje im IVR dopiero na końcu przepływu (inbound zapisany przez webhook jako QUEUED
+   * bez kolejki), więc nie są jeszcze routowalne i nie mogą zajmować miejsc w limicie. Osierocone sprząta
+   * {@code terminateStaleQueuedContacts} (ABANDONED po 30 min). Kanały asynchroniczne (EMAIL/CHAT/SOCIAL_*)
+   * zostają (BE-155: kolejka domyślna social).
+   *
    * @param tenantId UUID tenanta
    * @return lista oczekujących kontaktów posortowana od najstarszych (queuedAt ASC)
    */
@@ -1801,6 +1807,9 @@ class ContactRepository extends TenantAwareRepository {
                 SELECT * FROM contact
                 WHERE tenant_id = CAST(:tenantId AS uuid)
                   AND status    = 'QUEUED'
+                  AND (queue_id IS NOT NULL
+                       OR COALESCE(channel, 'PHONE') IN ('EMAIL', 'CHAT')
+                       OR COALESCE(channel, 'PHONE') LIKE 'SOCIAL%')
                 ORDER BY queued_at ASC NULLS LAST
                 LIMIT 50
                 """,

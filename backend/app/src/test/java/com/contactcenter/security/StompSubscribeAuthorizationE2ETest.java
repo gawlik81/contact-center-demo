@@ -1,6 +1,7 @@
 package com.contactcenter.security;
 
 import com.contactcenter.domain.presence.AgentPresenceRegistry;
+import com.contactcenter.support.StompConnectedSendTracker;
 import com.contactcenter.infrastructure.config.WebSocketConfig;
 import com.contactcenter.api.websocket.WebSocketController;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -78,7 +79,8 @@ class StompSubscribeAuthorizationE2ETest {
             JacksonAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class})
     @Import({WebSocketConfig.class, WebSocketAuthInterceptor.class,
             StompDestinationAuthorizationInterceptor.class, WebSocketController.class,
-            com.contactcenter.infrastructure.websocket.WebSocketSessionRegistry.class, com.contactcenter.infrastructure.websocket.WebSocketSessionProperties.class})
+            com.contactcenter.infrastructure.websocket.WebSocketSessionRegistry.class, com.contactcenter.infrastructure.websocket.WebSocketSessionProperties.class,
+            StompConnectedSendTracker.class})
     static class TestApp {
         @Bean
         JwtParser jwtParser() {
@@ -151,6 +153,9 @@ class StompSubscribeAuthorizationE2ETest {
 
     @Autowired
     MeterRegistry meters;
+
+    @Autowired
+    StompConnectedSendTracker connectTracker;
 
     private final List<StompSession> sessions = new CopyOnWriteArrayList<>();
 
@@ -422,6 +427,20 @@ class StompSubscribeAuthorizationE2ETest {
                     + (authorizationHeader == null ? "" : "Authorization:" + authorizationHeader + "\n") + "\n");
         }
 
+        /**
+         * CONNECT + oczekiwanie na CONNECTED i na to, az SERWER skonczy go wysylac (BE-254). Klient dostaje CONNECTED, gdy
+         * watek serwera jeszcze trzyma blokade wysylki sesji; ERROR wyslany w tym oknie (odrzucony SUBSCRIBE wyslany
+         * natychmiast po CONNECTED) trafia tylko do bufora, a zamkniecie sesji zaraz po ERROR wyrzuca bufor - klient widzi
+         * zamkniete polaczenie bez ramki ERROR (patrz StompConnectedSendTracker). Test kontraktu `code` nie moze
+         * prowokowac tego wyscigu.
+         */
+        void connectAndAwaitReady(String authorizationHeader) throws Exception {
+            int before = connectTracker.connectedSent();
+            connect(authorizationHeader);
+            awaitFrame("CONNECTED");
+            connectTracker.awaitConnectedSentAfter(before);
+        }
+
         /** Czeka na ramke o podanej komendzie i zwraca jej naglowki (message z odescapowanym `\c`). */
         java.util.Map<String, String> awaitFrame(String command) throws InterruptedException {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
@@ -501,8 +520,7 @@ class StompSubscribeAuthorizationE2ETest {
     @DisplayName("WS_FORBIDDEN: SUBSCRIBE cudzego tenanta po poprawnym CONNECT; message bez zmian")
     void errorCode_forbidden() throws Exception {
         try (RawStomp raw = new RawStomp()) {
-            raw.connect("Bearer agent1");
-            raw.awaitFrame("CONNECTED");
+            raw.connectAndAwaitReady("Bearer agent1");
             raw.send("SUBSCRIBE\nid:sub-0\ndestination:/topic/tenant/" + T2 + "/agents\n\n");
             var error = raw.awaitFrame("ERROR");
             assertThat(error).containsEntry("code", "WS_FORBIDDEN");
@@ -573,8 +591,7 @@ class StompSubscribeAuthorizationE2ETest {
 
     private void forbiddenSubscribe() throws Exception {
         try (RawStomp raw = new RawStomp()) {
-            raw.connect("Bearer agent1");
-            raw.awaitFrame("CONNECTED");
+            raw.connectAndAwaitReady("Bearer agent1");
             raw.send("SUBSCRIBE\nid:sub-0\ndestination:/topic/tenant/" + T2 + "/agents\n\n");
             assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_FORBIDDEN");
             assertThat(raw.closed.await(15, TimeUnit.SECONDS)).isTrue();

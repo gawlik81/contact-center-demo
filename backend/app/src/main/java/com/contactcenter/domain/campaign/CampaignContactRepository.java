@@ -374,7 +374,7 @@ class CampaignContactRepository extends TenantAwareRepository {
      * {@code dialing_agent_id = agentId} in ONE transaction - exactly the progressive dialer's claim
      * ({@code ProgressiveDialerServiceImpl#claimNextContact}), so the agent is visible as "dialling" to routing and
      * the progressive dialer from this commit on (the manual dial IS a claim for that agent; unlike a callback it
-     * increments {@code attempt_count}, so the reaper's give-back of a never-placed call is correct for it).
+     * increments {@code attempt_count}; the reaper keeps that attempt consumed - it never gives it back).
      * Cleared by the existing DIALING exits ({@code DialerCallbackHandler}, {@code markAsError}, reaper).
      *
      * <p>The UPDATE is a compare-and-set on the source status ({@code PENDING / NO_ANSWER / FAILED} - the statuses the

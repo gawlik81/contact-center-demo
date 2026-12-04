@@ -122,7 +122,7 @@ class OrphanedDialingReaperIntegrationTest {
     }
 
     @Test
-    @DisplayName("bez połączenia -> PENDING z oddaną próbą; po połączeniu -> NO_ANSWER/NOT_REACHED; żywe, świeże i cudze nietknięte")
+    @DisplayName("bez kontaktu -> NO_ANSWER z opóźnieniem >= 5 min i zużytą próbą (nigdy PENDING); po połączeniu -> NO_ANSWER/NOT_REACHED; żywe, świeże i cudze nietknięte")
     void reapsOnlyOrphansAndPicksTheRightTarget() {
         UUID neverPlaced = dialing(30, 1, true, "+48600000001");
         UUID placedClosed = dialing(30, 1, true, "+48600000002");
@@ -140,7 +140,8 @@ class OrphanedDialingReaperIntegrationTest {
 
         int reaped = reaper.reapForTenant(tenantId);
 
-        assertThat(row(neverPlaced)).containsEntry("status", "PENDING").containsEntry("attempt_count", 0);
+        assertThat(row(neverPlaced)).containsEntry("status", "NO_ANSWER").containsEntry("attempt_count", 1);
+        assertThat(row(neverPlaced).get("next_attempt_at")).isNotNull();
         assertThat(row(placedClosed)).containsEntry("status", "NO_ANSWER");
         assertThat(row(placedClosed).get("next_attempt_at")).isNotNull();
         assertThat(row(exhausted)).containsEntry("status", "NOT_REACHED");
@@ -176,10 +177,10 @@ class OrphanedDialingReaperIntegrationTest {
         int reaped = reaper.reapForTenant(tenantId);
 
         assertThat(reaped).isEqualTo(3);
-        assertThat(row(neverPlaced)).as("never placed: attempt given back").containsEntry("status", "PENDING")
-                .containsEntry("attempt_count", 0);
+        assertThat(row(neverPlaced)).as("no contact = may have been placed: never PENDING, attempt consumed")
+                .containsEntry("status", "NO_ANSWER").containsEntry("attempt_count", 1);
         assertThat(row(placed)).as("placed: never PENDING (double dial)").containsEntry("status", "NO_ANSWER");
-        assertThat(row(progressive)).containsEntry("status", "PENDING");
+        assertThat(row(progressive)).containsEntry("status", "NO_ANSWER");
         assertThat(reapedCount(LockSkipMetrics.SOURCE_MANUAL)).isEqualTo(2.0);
         assertThat(reapedCount(LockSkipMetrics.SOURCE_DIALER)).isEqualTo(1.0);
     }
@@ -316,6 +317,38 @@ class OrphanedDialingReaperIntegrationTest {
     }
 
     @Test
+    @DisplayName("BE-265: DIALING z wlascicielem bez kontaktu, retry_delay=0 -> NO_ANSWER z floorem >= 5 min; wyczerpane proby -> NOT_REACHED; owner wyczyszczony, proba zuzyta")
+    void noContactAppliesDelayFloorAndExhaustionRule() {
+        jdbc.update("UPDATE campaign SET retry_delay_minutes = 0 WHERE campaign_id = ?", campaignId);
+        UUID retry = dialing(30, 1, true, "+48600000021");
+        UUID exhausted = dialing(30, 3, true, "+48600000022");
+
+        assertThat(reaper.reapForTenant(tenantId)).isEqualTo(2);
+
+        assertThat(row(retry)).containsEntry("status", "NO_ANSWER").containsEntry("attempt_count", 1);
+        assertThat(jdbc.queryForObject("SELECT next_attempt_at - NOW() >= INTERVAL '4 minutes 50 seconds' "
+                + "FROM campaign_contact WHERE record_id = ?", Boolean.class, retry)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT dialing_agent_id IS NULL FROM campaign_contact WHERE record_id = ?",
+                Boolean.class, retry)).isTrue();
+        assertThat(row(exhausted)).containsEntry("status", "NOT_REACHED").containsEntry("attempt_count", 3);
+        assertThat(row(exhausted).get("next_attempt_at")).isNull();
+    }
+
+    @Test
+    @DisplayName("BE-237 N1: floor 5 min takze dla zwolnienia rekordu po zawieszonym callbacku (retry_delay=0)")
+    void stuckCampaignCallbackReleaseAppliesDelayFloor() {
+        jdbc.update("UPDATE campaign SET retry_delay_minutes = 0 WHERE campaign_id = ?", campaignId);
+        UUID rec = campaignRecord("DIALING", 1, null);
+        campaignCallback(newAgent(), rec);
+
+        assertThat(reaper.reapStuckCallbacksForTenant(tenantId)).isEqualTo(1);
+
+        assertThat(row(rec)).containsEntry("status", "NO_ANSWER");
+        assertThat(jdbc.queryForObject("SELECT next_attempt_at - NOW() >= INTERVAL '4 minutes 50 seconds' "
+                + "FROM campaign_contact WHERE record_id = ?", Boolean.class, rec)).isTrue();
+    }
+
+    @Test
     @DisplayName("BE-237 (RLS, rola ograniczona): reset callbackow rusza tylko tenanta z kontekstu")
     void resetsStuckCallbacksOnlyForTheContextTenantUnderRls() {
         UUID[] other = tenantWithOrphan();
@@ -342,7 +375,7 @@ class OrphanedDialingReaperIntegrationTest {
 
         assertThat(restricted.reapForTenant(t1[0])).as("set_tenant_context works under NOBYPASSRLS").isEqualTo(1);
 
-        assertThat(row(t1[1])).containsEntry("status", "PENDING");
+        assertThat(row(t1[1])).containsEntry("status", "NO_ANSWER");
         assertThat(row(t2[1])).as("other tenant untouched").containsEntry("status", "DIALING");
     }
 
@@ -363,8 +396,8 @@ class OrphanedDialingReaperIntegrationTest {
 
         restricted.reapOrphanedDialing();
 
-        assertThat(row(t1[1])).containsEntry("status", "PENDING");
-        assertThat(row(t2[1])).as("tenant after the failing one is still processed").containsEntry("status", "PENDING");
+        assertThat(row(t1[1])).containsEntry("status", "NO_ANSWER");
+        assertThat(row(t2[1])).as("tenant after the failing one is still processed").containsEntry("status", "NO_ANSWER");
         assertThat(row(bad[1])).as("failed tenant rolled back, left for the next run").containsEntry("status", "DIALING");
         assertThat(TenantContext.getTenantIdOrNull()).as("TenantContext cleared in finally").isNull();
     }

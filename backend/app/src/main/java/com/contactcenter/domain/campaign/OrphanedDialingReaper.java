@@ -31,7 +31,7 @@ import java.util.UUID;
  * {@code dialer_type = MANUAL}; BE-238 tags the reaped-records metric {@code source=manual|dialer}) - whose
  * {@code updated_at} is older than {@code dialer.dialing-reaper.stale-after-minutes} (default 10 min, far above the
  * 30 s ring timeout). Callback dials also use DIALING (with
- * {@code dialing_agent_id = NULL}) and are left to their own flow.
+ * {@code dialing_agent_id = NULL}) and are left to their own flow (BE-237 / BE-265 rules below).
  * For every such record, in this order:
  * <ol>
  *   <li>a linked contact is still OPEN (QUEUED/ASSIGNED/ACTIVE/ON_HOLD) - a live call: untouched;</li>
@@ -39,9 +39,10 @@ import java.util.UUID;
  *       claim) but is closed - the call was placed and its outcome is unknown: NO_ANSWER with the campaign retry
  *       delay, or NOT_REACHED when attempts are exhausted (same rule as {@code handleNoAnswer}); never PENDING
  *       (that would double-dial);</li>
- *   <li>no contact at all - the call was never placed: back to PENDING, the claim's attempt is given back.
- *       Known gap: a crash between the Twilio API call and the contact INSERT also lands here and can double-dial
- *       (no idempotency key on {@code initiateCall}).</li>
+ *   <li>no contact at all - the call MAY have been placed (a crash between the Twilio API call and the contact
+ *       INSERT is indistinguishable from "never placed"): NO_ANSWER with {@code max(retry_delay, 5 min)}
+ *       ({@code MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES}) or NOT_REACHED when attempts are exhausted, the claim's attempt
+ *       stays consumed; never PENDING (owner decision, BE-265 - no automatic re-dial on an unknown outcome).</li>
  * </ol>
  * Per tenant one short transaction ({@code set_tenant_context} is transaction-local, RLS), tenant context set and
  * cleared per tenant. Class S job (ShedLock): the statements are idempotent, so an expired lock only repeats no-ops.
@@ -54,6 +55,42 @@ import java.util.UUID;
  * (owner decision: a crash between the Twilio call and the contact INSERT is indistinguishable from "never placed",
  * and a second call to the customer is the worse outcome, so no automatic retry; a supervisor re-schedules manually).
  * WARN with ids (no PII), counter {@code callback.processing.reset{outcome=completed|failed}}.
+ *
+ * <p>BE-265: a third rule closes the remaining crash window of a CAMPAIGN callback. The executor sets the record
+ * {@code DIALING} (with {@code dialing_agent_id = NULL}), places the call (the contact is INSERTed inside
+ * {@code initiateCall}) and only afterwards writes the Redis keys {@code dialer:call:*} and the callback status. A
+ * crash after the contact INSERT leaves the callback PROCESSING (-> COMPLETED above) and the record DIALING without an
+ * owner, which neither the hangup webhook (no Redis key) nor the DIALING rule (needs an owner) nor the PROCESSING rule
+ * (callback no longer PROCESSING) ever sees. The same hole exists when the instance dies after the callback was
+ * written FAILED / the Redis write failed but before the record release. {@link #RELEASE_AFTER_FINISHED_CALLBACK_SQL}
+ * therefore releases such a record. It is identified through the existing link
+ * {@code scheduled_callback.campaign_contact_record_id} + {@code campaign_id} (V054) and the contact through
+ * {@code contact.callback_id} (V040) - no new column. Conditions (all must hold):
+ * <ul>
+ *   <li>record DIALING, {@code dialing_agent_id IS NULL}, {@code updated_at} older than the PROCESSING-rule threshold
+ *       ({@code max(5, stale-after-minutes)}, far above any Twilio RTT, so a live executor is never touched);</li>
+ *   <li>a callback of the record that is no longer in flight (COMPLETED / FAILED / CANCELLED) and was finished for THIS
+ *       dial - heuristic {@code updated_at >= record.last_attempt_at} ({@code markAsDialingForCallback} sets
+ *       {@code last_attempt_at}, a later COMPLETED / FAILED write moves the callback's {@code updated_at} past it, so an
+ *       older callback normally does not match; there is no hard per-dial key). The CURRENT dial's callback is
+ *       PENDING / PROCESSING while in flight, and any such non-deleted callback of the record blocks the rule
+ *       (NOT EXISTS: it owns the record, the executor sets DIALING itself). {@code is_deleted} is deliberately not
+ *       filtered for finished callbacks (a soft-deleted finished callback still proves the dial), but a soft-deleted
+ *       PENDING / PROCESSING one does not block;</li>
+ *   <li>three-way rule on the contacts carrying that callback id: an OPEN contact (QUEUED/ASSIGNED/ACTIVE/ON_HOLD) or
+ *       one closed / updated less than the threshold ago (hangup webhook may still be settling the record) -> untouched
+ *       (releasing would risk a second call); only closed contacts -> released; NO contact -> released too ("may have
+ *       been placed": callback FAILED by the executor or the contact purged - indistinguishable from a lost INSERT, and a
+ *       second call is the worse outcome, so never PENDING / CALLBACK).</li>
+ * </ul>
+ * Release = {@code NO_ANSWER} or {@code NOT_REACHED} when attempts are exhausted ({@code next_attempt_at}
+ * cleared), owner cleared. Delay: closed contact (the call certainly happened) = plain {@code retry_delay}, like
+ * {@link #PLACED_CLOSED_SQL}; NO contact ("may have been placed") = {@code max(retry_delay,
+ * MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES)}. Trade-off: if the instance dies after a definite Twilio rejection
+ * ({@code TelephonyException}) wrote FAILED but before {@code revertDialingToCallback}, the record is released to
+ * NO_ANSWER (delayed) instead of CALLBACK - indistinguishable from the unknown-outcome case, so the safe side wins. A late hangup
+ * webhook still turns the released record into COMPLETED (BE-266 rule). Counter
+ * {@code dialer.orphaned_dialing.reaped{source=callback_completed}}.
  */
 @Slf4j
 @Component
@@ -94,16 +131,22 @@ class OrphanedDialingReaper {
             RETURNING (c.dialer_type = 'MANUAL') AS manual
             """;
 
-    /** Params: tenant, staleMinutes. No contact at all: the call was never placed. */
-    static final String NEVER_PLACED_SQL = """
+    /**
+     * Params: tenant, staleMinutes. No contact at all: the call MAY have been placed (a crash between the Twilio API
+     * call and the contact INSERT is indistinguishable from "never placed", and a second call to the customer is the
+     * worse outcome). Owner decision: NEVER PENDING - NO_ANSWER with {@code max(retry_delay, 5 min)} or NOT_REACHED
+     * when the attempts are exhausted; the claim's attempt stays consumed ({@code markAsDialing} incremented it).
+     */
+    static final String NO_CONTACT_SQL = """
             UPDATE campaign_contact cc
-               SET status = 'PENDING',
+               SET status = CASE WHEN cc.attempt_count >= c.max_attempts THEN 'NOT_REACHED' ELSE 'NO_ANSWER' END,
+                   next_attempt_at = CASE WHEN cc.attempt_count >= c.max_attempts THEN NULL
+                                          ELSE NOW() + (GREATEST(c.retry_delay_minutes, %d) * INTERVAL '1 minute') END,
                    dialing_agent_id = NULL,
-                   attempt_count = GREATEST(cc.attempt_count - 1, 0),
                    updated_at = NOW()
               FROM campaign c
              WHERE c.campaign_id = cc.campaign_id
-              AND""" + STALE_FILTER + """
+              AND""".formatted(ProgressiveDialerServiceImpl.MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES) + STALE_FILTER + """
               AND NOT EXISTS (SELECT 1 FROM contact k WHERE """ + " " + CONTACT_OF_DIAL + """
               )
             RETURNING (c.dialer_type = 'MANUAL') AS manual
@@ -137,7 +180,8 @@ class OrphanedDialingReaper {
      * customer is never called twice; a supervisor re-schedules manually (FAILED allowed by V154).
      * For a campaign callback the linked {@code campaign_contact} (set to DIALING with {@code dialing_agent_id = NULL}
      * by the executor, so the DIALING reaper above never sees it) is released in the SAME statement, by the DIALING
-     * reaper's rule for "the call may have been placed": NO_ANSWER with the campaign retry delay, NOT_REACHED when the
+     * reaper's rule for "the call may have been placed": NO_ANSWER with {@code max(retry delay, 5 min)}
+     * ({@code MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES}), NOT_REACHED when the
      * attempts are exhausted, never PENDING / CALLBACK. Only a record still DIALING without an owner is touched.
      */
     static final String STUCK_CALLBACK_NEVER_PLACED_SQL = """
@@ -147,7 +191,7 @@ class OrphanedDialingReaper {
                 UPDATE campaign_contact cc
                    SET status = CASE WHEN cc.attempt_count >= c.max_attempts THEN 'NOT_REACHED' ELSE 'NO_ANSWER' END,
                        next_attempt_at = CASE WHEN cc.attempt_count >= c.max_attempts THEN NULL
-                                              ELSE NOW() + (c.retry_delay_minutes * INTERVAL '1 minute') END,
+                                              ELSE NOW() + (GREATEST(c.retry_delay_minutes, %d) * INTERVAL '1 minute') END,
                        dialing_agent_id = NULL,
                        updated_at = NOW()
                   FROM failed f, campaign c
@@ -162,7 +206,62 @@ class OrphanedDialingReaper {
             SELECT 'F' AS kind, f.callback_id, f.agent_id FROM failed f
             UNION ALL
             SELECT 'R', r.record_id, NULL FROM released r
-            """;
+            """.formatted(ProgressiveDialerServiceImpl.MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES);
+
+    /**
+     * BE-265. Params: tenant, staleMinutes (twice: record and contact recency). Release of a campaign record left
+     * DIALING without an owner after its callback finished; see the class comment for the conditions. The contact
+     * lookup uses idx_contact_callback_id (V040). The callback lookup deliberately does not filter
+     * {@code is_deleted} (a soft-deleted finished callback still proves the dial), so the partial index
+     * idx_scheduled_callback_cc_record (V054) is not usable; the candidate set (stale DIALING without owner) is
+     * normally empty, so no new index / migration.
+     */
+    static final String RELEASE_AFTER_FINISHED_CALLBACK_SQL = """
+            UPDATE campaign_contact cc
+               SET status = CASE WHEN cc.attempt_count >= c.max_attempts THEN 'NOT_REACHED' ELSE 'NO_ANSWER' END,
+                   next_attempt_at = CASE WHEN cc.attempt_count >= c.max_attempts THEN NULL
+                                          ELSE NOW() + (GREATEST(c.retry_delay_minutes,
+                                                                 CASE WHEN EXISTS (SELECT 1 FROM scheduled_callback s2
+                                                                                     JOIN contact k2 ON k2.tenant_id = s2.tenant_id
+                                                                                                    AND k2.callback_id = s2.callback_id
+                                                                                    WHERE s2.tenant_id = cc.tenant_id
+                                                                                      AND s2.campaign_contact_record_id = cc.record_id
+                                                                                      AND s2.campaign_id = cc.campaign_id
+                                                                                      AND s2.updated_at >= cc.last_attempt_at)
+                                                                      THEN 0 ELSE %d END) * INTERVAL '1 minute') END,
+                   dialing_agent_id = NULL,
+                   updated_at = NOW()
+              FROM campaign c
+             WHERE c.campaign_id = cc.campaign_id
+               AND c.tenant_id = cc.tenant_id
+               AND cc.tenant_id = ?::uuid
+               AND cc.status = 'DIALING'
+               AND cc.dialing_agent_id IS NULL
+               AND cc.last_attempt_at IS NOT NULL
+               AND cc.updated_at < NOW() - (? * INTERVAL '1 minute')
+               AND EXISTS (SELECT 1 FROM scheduled_callback s
+                            WHERE s.tenant_id = cc.tenant_id
+                              AND s.campaign_contact_record_id = cc.record_id
+                              AND s.campaign_id = cc.campaign_id
+                              AND s.status IN ('COMPLETED', 'FAILED', 'CANCELLED')
+                              AND s.updated_at >= cc.last_attempt_at)
+               AND NOT EXISTS (SELECT 1 FROM scheduled_callback s
+                                WHERE s.tenant_id = cc.tenant_id
+                                  AND s.campaign_contact_record_id = cc.record_id
+                                  AND s.status IN ('PENDING', 'PROCESSING')
+                                  AND s.is_deleted = FALSE)
+               AND NOT EXISTS (SELECT 1 FROM scheduled_callback s
+                                 JOIN contact k ON k.tenant_id = s.tenant_id AND k.callback_id = s.callback_id
+                                WHERE s.tenant_id = cc.tenant_id
+                                  AND s.campaign_contact_record_id = cc.record_id
+                                  AND s.campaign_id = cc.campaign_id
+                                  AND s.updated_at >= cc.last_attempt_at
+                                  AND (k.status IN (%s)
+                                       OR COALESCE(k.ended_at, k.updated_at, k.started_at)
+                                          >= NOW() - (? * INTERVAL '1 minute')))
+            RETURNING cc.record_id
+            """.formatted(ProgressiveDialerServiceImpl.MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES,
+            OccupiedSlot.AGENT_LOAD_STATUSES_SQL);
 
     private final TenantService tenantService;
     private final JdbcTemplate jdbcTemplate;
@@ -206,6 +305,13 @@ class OrphanedDialingReaper {
             } catch (Exception e) {
                 log.error("[DialingReaper] Błąd resetu callbacków PROCESSING dla tenanta {}: {}", tenant.getId(),
                         e.getMessage(), e);
+            }
+            // BE-265: after the PROCESSING reset, so a callback just settled to COMPLETED is already visible here
+            try {
+                total += reapRecordsOfFinishedCallbacksForTenant(tenant.getId());
+            } catch (Exception e) {
+                log.error("[DialingReaper] Błąd zwalniania rekordów po zakończonych callbackach dla tenanta {}: {}",
+                        tenant.getId(), e.getMessage(), e);
             } finally {
                 TenantContext.clear();
             }
@@ -255,6 +361,30 @@ class OrphanedDialingReaper {
         return reset == null ? 0 : reset;
     }
 
+    /**
+     * BE-265: releases campaign records left DIALING (no owner) after their callback finished (see the class comment).
+     * One short transaction per tenant ({@code set_tenant_context} is transaction-local, RLS); the metric is recorded
+     * after the commit.
+     *
+     * @return number of records released for the tenant
+     */
+    int reapRecordsOfFinishedCallbacksForTenant(UUID tenantId) {
+        List<Map<String, Object>> released = transactionTemplate.execute(status -> {
+            jdbcTemplate.queryForRowSet("SELECT set_tenant_context(?::uuid)", tenantId.toString());
+            return jdbcTemplate.queryForList(RELEASE_AFTER_FINISHED_CALLBACK_SQL, tenantId.toString(),
+                    callbackStaleAfterMinutes, callbackStaleAfterMinutes);
+        });
+        if (released == null || released.isEmpty()) {
+            return 0;
+        }
+        // record ids only - no phone numbers / names (PII)
+        log.warn("[DialingReaper] tenant={}: {} rekordów kampanii zwolnionych z DIALING po zakończonym callbacku "
+                + "(NO_ANSWER/NOT_REACHED, bez PENDING): {}", tenantId, released.size(),
+                released.stream().map(r -> r.get("record_id")).toList());
+        metrics.recordDialingReaped(LockSkipMetrics.SOURCE_CALLBACK_COMPLETED, released.size());
+        return released.size();
+    }
+
     /** Records moved out of DIALING in one tenant pass, split by the metric source. */
     private record ReapedCounts(int manual, int dialer) {
         int total() {
@@ -268,11 +398,11 @@ class OrphanedDialingReaper {
             jdbcTemplate.queryForRowSet("SELECT set_tenant_context(?::uuid)", tenantId.toString());
             List<Map<String, Object>> placed = jdbcTemplate.queryForList(PLACED_CLOSED_SQL, tenantId.toString(),
                     staleAfterMinutes);
-            List<Map<String, Object>> never = jdbcTemplate.queryForList(NEVER_PLACED_SQL, tenantId.toString(),
+            List<Map<String, Object>> never = jdbcTemplate.queryForList(NO_CONTACT_SQL, tenantId.toString(),
                     staleAfterMinutes);
             if (placed.size() + never.size() > 0) {
-                log.warn("[DialingReaper] tenant={}: {} po wykonanym połączeniu (NO_ANSWER/NOT_REACHED), {} bez "
-                        + "połączenia (PENDING)", tenantId, placed.size(), never.size());
+                log.warn("[DialingReaper] tenant={}: {} po wykonanym połączeniu, {} bez kontaktu (mogło wyjść) - "
+                        + "wszystkie NO_ANSWER/NOT_REACHED, bez PENDING", tenantId, placed.size(), never.size());
             }
             int manual = countManual(placed) + countManual(never);
             return new ReapedCounts(manual, placed.size() + never.size() - manual);

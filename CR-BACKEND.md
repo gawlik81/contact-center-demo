@@ -6278,3 +6278,54 @@ Zakres: `OrphanedDialingReaper` (`RELEASE_AFTER_FINISHED_CALLBACK_SQL`, `reapRec
 - Nity z pierwszego review pozostajace: nazwa zmiennej `reclaimed` (status COMPLETED), martwy `markAsDialing`/`markRecordAsDialing` i nieaktualny komentarz V151.
 
 **Wymagane / do poprawy:** brak.
+
+---
+
+## Review: BE-254 — stabilizacja flaky WS testow (StompConnectedSendTracker, StompSubscribeAuthorizationE2ETest, WebSocketSessionLifecycleIntegrationTest) — 2026-12-04
+
+**Branch:** fix/be-254-fe-152-ws-flake-resync (niezacommitowane)
+**Zakres:** tylko testy (`support/StompConnectedSendTracker`, `security/StompSubscribeAuthorizationE2ETest`, `domain/websocket/WebSocketSessionLifecycleIntegrationTest`). Zero zmian w `src/main` - kryterium "no production logic change" spelnione. Uruchomione: oba testy razem 34/34 zielone.
+
+**Ocena: 4/5.** Root cause trafny i potwierdzony w zrodle Spring 6.1.14, oczekiwanie deterministyczne, bez zmian produkcyjnych; do poprawy drobne kwestie (zalozenie sekwencyjnosci licznika, utrata pokrycia drugiego przebiegu lokalnego, brak follow-upu produkcyjnego).
+
+### Bugs / Critical
+_None identified._
+
+### Weryfikacja root cause (Spring 6.1.14, `ConcurrentWebSocketSessionDecorator`)
+- Potwierdzone w zrodle: `sendMessage` -> `buffer.add` -> `tryFlushMessageBuffer()` (tryLock; `flushLock.unlock()` w `finally` PO `delegate.sendMessage`); gdy lock zajety: TRACE "Another send already in progress" i `break`. Petla `while(true){poll; if (message==null || shouldNotSend()) break;}` - `shouldNotSend()` = `limitExceeded || closeInProgress`. `close()` ustawia `closeInProgress`, wiec ERROR zbuforowany przez drugi watek i wyrzucony przez watek trzymajacy lock po `close` nigdy nie wyjdzie. Mechanizm zgodny z logiem implementera (buffer size 97 bytes tuz przed close).
+- Tracker synchronizuje sie na wlasciwym zdarzeniu: `ExecutorSubscribableChannel.SendTask.run` -> `handler.handleMessage` (az do powrotu z `decorator.sendMessage`, czyli po `unlock`) -> `triggerAfterMessageHandled`. `ExecutorChannelInterceptor` jest wywolywany tylko dla kanalu z executorem (clientOutboundChannel ma) - dziala (testy zielone). `ex != null` tez liczone - akceptowalne, bo lock i tak zwolniony.
+- Baseline brany PRZED `connect` -> CONNECTED nie moze byc obsluzony przed baseline. OK.
+
+### Minor
+- **M1 [StompConnectedSendTracker, caly licznik]** Licznik jest globalny per kontekst, a synchronizacja to `count > baseline`, nie korelacja z sesja. Poprawne tylko dla polaczen otwieranych sekwencyjnie (udokumentowane w Javadoc). Realne luki: (a) `Client` z `connectFailure != null` (timeout klienta) pomija await, a pozno nadchodzace CONNECT_ACK moze podbic licznik i falszywie zwolnic nastepny await -> test wraca do pierwotnego flake (nie daje false-negative). (b) Wszystkie obecne uzycia sa sekwencyjne (sprawdzono `new Client(...)` w petlach: l.436-439, 593, 712-723), ale nic tego nie egzekwuje. Poprawka (opcjonalna): licznik per `sessionId` - w interceptorze `SimpMessageHeaderAccessor.getSessionId(headers)` -> `ConcurrentHashMap<String,Boolean>`/`Set`, a `RawStomp`/`Client` nie zna sessionId serwera... wiec prostsze: zostawic licznik, ale dodac do Javadoc jawne ostrzezenie "nie uzywac w testach z rownoleglymi polaczeniami" (jest, ale slabo widoczne) i `@Timeout`-owy komunikat `as(...)` w Awaitility (`await().alias("CONNECTED fully sent")`) - dzis przy timeoucie 30 s komunikat jest ogolny.
+- **M2 [StompConnectedSendTracker:46]** Timeout 30 s na `until` w Awaitility: tracker jest rzadko zawodny, ale gdy sie zepsuje (np. zmiana typu naglowka na CONNECT_ACK), kazdy test lifecycle zapłaci 30 s zanim padnie. Rozwaz 10 s + `.alias`.
+- **M3 [WebSocketSessionLifecycleIntegrationTest:629-634]** Await na marker nie osłabia celu testu ("stary token odrzucony po zamknieciu sesji") - on go precyzuje, bo test zalezal od nieudokumentowanej kolejnosci zdarzen, a Javadoc terminatora wprost opisuje okno. Ale: test nie weryfikuje juz niczego o oknie / drugim przebiegu `local` (`runSteps` -> `runSafely(local)` po markerze), ktory jest wlasnie zabezpieczeniem tego okna. Sprawdzono: nie ma w repo testu, ktory to pokrywa deterministycznie. Zalecenie: osobny test jednostkowy `WebSocketSessionTerminatorImpl` (konstruktor testowy z direct executor) z markerem blokujacym sie na latchu: sesja otwarta miedzy pierwszym zamknieciem a markerem zostaje zamknieta po odblokowaniu. Nie blokuje merge.
+- **M4 [WebSocketSessionLifecycleIntegrationTest:633]** `Instant.now().minusSeconds(30)` to nowy czas liczony po zdarzeniu, a nie `iat` tokena (`now_at_creation - 30`); dziala, bo marker (eventAt) > obie wartosci, ale kruche gdyby kiedys marker uzywal `<=`/granularnosci sekundy lub zegar testu skoczyl. Lepiej wyciagnac `iat` z tokena albo uzyc stalej `Instant issuedAt` wyliczonej raz przy tworzeniu tokenu (`tokenOfSession` ma `now - ageSeconds`).
+- **M5 [Style]** Mieszanie jezykow w komentarzach: testowa klasa `StompSubscribeAuthorizationE2ETest` ma komentarze po polsku (bez diakrytykow - zgodne z otoczeniem), `WebSocketSessionLifecycleIntegrationTest` w nowym komentarzu l.629 i l.320 po angielsku, przy polskim `@DisplayName` i reszcie komentarzy - spojnosc w obrebie pliku: lifecycle ma mieszanke, wiec akceptowalne. FQCN `com.contactcenter.support.StompConnectedSendTracker` w kodzie zamiast importu (3 miejsca) - zgodne z istniejacym stylem tych plikow (FQCN w @Import), ale import czytelniejszy.
+
+### Pytania z briefu
+1. **Kontekst / cache.** Tracker jako `WebSocketMessageBrokerConfigurer` dodany przez `@Import` w zagniezdzonych `TestApp`/`InstanceApp` - klucze cache kontekstu dotycza tylko tych dwoch klas (kazda ma wlasna klase konfiguracji; InstanceApp budowany przez `SpringApplicationBuilder`, nie z cache Spring TestContext). Zadnych innych testow nie dotyka. `DelegatingWebSocketMessageBrokerConfiguration` zbiera wszystkie configurery - dodatkowy interceptor jest dopisywany do listy, nie zastepuje produkcyjnego `WebSocketConfig`.
+2. **Produkcja.** Realny, ale niskiego ryzyka: ERROR wyslany w oknie mikrosekund po CONNECTED moze zniknac (klient widzi zamkniecie bez ramki). Dotyczy tylko zamkniec "tuz po CONNECT" (odrzucony SUBSCRIBE zaraz po CONNECTED, ROLE_CHANGED/logout w tej samej chwili); ERROR na etapie CONNECT (bez poprzedzajacego CONNECTED) nie ma okna - potwierdzone, testy l.477-511 i `internalErrorIsLoggedAsError` laczą sie przez `connect(...)` bez CONNECTED. Skutek na FE (`websocket.service.ts` `WS_ERROR_CODE_KIND`): zamkniecie bez ramki -> zwykly reconnect z backoffem (OTHER); dla WS_FORBIDDEN ponowny SUBSCRIBE dostanie ERROR (okno juz nie wystepuje) -> samonaprawa; dla tokenu CONNECT zostanie odrzucony ramka ERROR z `code`. Rekomendacja: ticket Minor/Low (nie blokuje). BE: opcjonalnie dodac kod do `CloseStatus.reason` (ramka close nie przechodzi przez bufor; np. `new CloseStatus(1008, "WS_FORBIDDEN")`) jako deterministyczny fallback; FE: traktowac close z reason jako rownowaznik ERROR `code`. Nie zmieniac kolejnosci/odroczenia close w stosie Spring (ryzyko regresji, korzysc znikoma).
+3. **Osłabienie testu.** Patrz M3 - cel testu zachowany; utracone pokrycie (drugi przebieg lokalny) warto uzupelnic osobnym testem.
+
+### Pozytywy
+- Root cause poparty dowodem (TRACE log, rozklad awarii pod obciazeniem przed/po, kontrole negatywne), nie zgadywanie; zero zmian produkcyjnych.
+- Deterministyczne oczekiwanie na zdarzenie serwera zamiast wydluzania timeoutu; Javadoc trackera wyjasnia dlaczego i kiedy nie uzywac.
+- Await na marker zamiast sleepa; Awaitility z limitem; kontrola negatywna wykonana i cofnieta.
+- `Client` ctor dodaje oczekiwanie centralnie - wszystkie testy lifecycle zyskuja ochrone bez zmian wywolan.
+
+### Summary
+4/5 - poprawna, dobrze udokumentowana stabilizacja testow z trafnym root cause; drobne uwagi (licznik globalny, utrata pokrycia drugiego przebiegu `runSteps`, kruchy `iat`) bez wplywu na merge.
+
+### Re-review: BE-254 — 2026-12-04
+
+**Ocena: 4.5/5.** M1-M5 zaadresowane; brak Critical/Major. Bez uruchamiania mvn (trwa pelny verify) - analiza z kodu.
+
+- **M3 (kluczowe) - test `sessionOpenedBetweenFirstCloseAndMarkerIsClosedBySecondPass` faktycznie padnie bez drugiego `runSafely(local)`.** Dowod z kodu: `closeUser` zwraca `open.getAndSet(0)` i dopisuje "close"; krok markera dopisuje "marker" i robi `open.incrementAndGet()` (symulacja reconnectu w oknie). Bez drugiego przebiegu `order == [close, marker]` -> `containsExactly("close","marker","close")` pada, a `open.get() == 1` -> `isZero()` pada (dwie niezalezne asercje). Mutacje: zamiana kolejnosci (marker przed local) -> `[marker, close, close]` pada; usuniecie markera -> `[close, close]` pada; usuniecie pierwszego local -> pada. Executor bezposredni (konstruktor testowy), wiec asercje nie ścigaja sie z watkiem. Stuby `thenAnswer` sa uzyte (brak problemu ze strict stubs). Nit: nie sprawdza, ze `publishCloseUser` nastepuje PO drugim przebiegu (tylko `verify` wywolania) - `InOrder` domknalby kontrakt "close -> marker -> close -> publish".
+- **M1:** Javadoc z jawnym WARNING (licznik globalny, sekwencyjnie, brak timeoutu-i-dalej) + `.alias(...)`. Wyjasnienie, ze odrzucony CONNECT nie generuje CONNECT_ACK, jest poprawne (ERROR idzie inna sciezka), wiec ominiecie awaitu przy `connectFailure` jest uzasadnione. OK.
+- **M2:** 10 s w trackerze, 30 s tylko dla markera - OK.
+- **M4:** `issuedAt` liczone raz i uzyte w tokenie i `isRevoked` - OK. Nit: token skladany recznie (`nowSeconds + 600 + 30`, `nowSeconds - 30`) duplikuje logike `tokenOfSession` (unikalnosc stringa po `ageSeconds`) - przy zmianie helpera latwo o rozjazd; komentarz "The token's iat is now - 30 s (tokenOfSession)" jest nieaktualny (teraz token nie powstaje przez `tokenOfSession`). Lepiej dodac przeciazenie helpera przyjmujace `now`.
+- **M5:** importy zamiast FQCN w `StompConnectedSendTracker` uzyciach - OK.
+- Wciaz nieobjete (zalecenie produkcyjne bez zmian): opcjonalny follow-up Low - kod w `CloseStatus.reason` jako fallback utraconego ERROR.
+
+**Do poprawy (nity, nie blokuja):** `InOrder` w tescie M3; aktualizacja komentarza/duplikacja helpera tokenu w `oldTokenCannotReconnectAfterSessionWasClosed`.

@@ -98,6 +98,31 @@ class WebSocketSessionTerminatorImplTest {
     }
 
     @Test
+    @DisplayName("BE-254/M3: sesja otwarta w oknie miedzy lokalnym zamknieciem a zapisem znacznika jest zamykana "
+            + "drugim przebiegiem lokalnym (po znaczniku)")
+    void sessionOpenedBetweenFirstCloseAndMarkerIsClosedBySecondPass() {
+        java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger(1);
+        java.util.List<String> order = new java.util.ArrayList<>();
+        // the "registry": closeUser closes whatever is open at that moment and reports the count
+        when(closer.closeUser(TENANT, USER, SessionCloseReason.ROLE_CHANGED)).thenAnswer(inv -> {
+            order.add("close");
+            return open.getAndSet(0);
+        });
+        // while the marker is being written (Redis round trip) a client reconnects with the SAME, still valid token
+        when(revocation.revokeUserTokensIssuedBefore(any(), any())).thenAnswer(inv -> {
+            order.add("marker");
+            open.incrementAndGet();
+            return true;
+        });
+
+        terminator.closeUserSessions(TENANT, USER, SessionCloseReason.ROLE_CHANGED);
+
+        assertThat(order).as("local close -> marker -> local close AGAIN").containsExactly("close", "marker", "close");
+        assertThat(open.get()).as("session registered in the window was closed by the second pass").isZero();
+        verify(bus).publishCloseUser(TENANT, USER, SessionCloseReason.ROLE_CHANGED);
+    }
+
+    @Test
     @DisplayName("Rollback: afterCommit nie jest wolane, wiec sesje zostaja")
     void rollbackKeepsSessions() {
         TransactionSynchronizationManager.initSynchronization();

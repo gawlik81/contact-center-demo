@@ -190,6 +190,11 @@ export class WebSocketService {
    */
   private readonly _onConnectCallbacks = new Set<() => void>();
 
+  /** Callbacks fired only on a RE-connect (FE-152): a connect after an earlier one was lost. */
+  private readonly _onReconnectCallbacks = new Set<() => void>();
+  /** True once this session had a successful connect; reset by disconnect() (logout). */
+  private hasConnectedOnce = false;
+
   /**
    * Registers a callback that will be called on every successful STOMP connect,
    * including reconnects. Returns an unregister function that removes the callback.
@@ -201,6 +206,17 @@ export class WebSocketService {
   onConnect(callback: () => void): () => void {
     this._onConnectCallbacks.add(callback);
     return () => this._onConnectCallbacks.delete(callback);
+  }
+
+  /**
+   * Registers a callback fired on a real RE-connect only: the link was up before in this session,
+   * dropped, and is up again (transport drop, STOMP error, silent token renewal). Not fired on the
+   * first connect. Events sent during the gap are not replayed, so consumers use this to resync.
+   * Returns an unregister function.
+   */
+  onReconnect(callback: () => void): () => void {
+    this._onReconnectCallbacks.add(callback);
+    return () => this._onReconnectCallbacks.delete(callback);
   }
 
   /**
@@ -257,6 +273,18 @@ export class WebSocketService {
         this.resubscribeExtraTopics();
         this.startPresencePing();
         this._onConnectCallbacks.forEach((cb) => cb());
+        const isReconnect = this.hasConnectedOnce;
+        this.hasConnectedOnce = true;
+        if (isReconnect) {
+          // Each consumer on its own: one throwing callback must not starve the others.
+          this._onReconnectCallbacks.forEach((cb) => {
+            try {
+              cb();
+            } catch (err) {
+              console.error('[WS] onReconnect callback failed:', err);
+            }
+          });
+        }
       },
       onDisconnect: () => {
         if (this.client !== client) return;
@@ -313,6 +341,7 @@ export class WebSocketService {
       this.client = null;
     }
     this._extraTopics.clear();
+    this.hasConnectedOnce = false;
     this.connectionState.set('DISCONNECTED');
   }
 

@@ -3534,3 +3534,64 @@ Pozostałe nity (nie blokują):
 - Brak testów jednostkowych samego `mapManualCallError` dla 0/403/404 (pokryte pośrednio tylko 401/503/409 w supervisorze) — opcjonalne.
 
 Ocena po re-review: ⭐⭐⭐⭐½ (4,5/5) — wszystkie should-fix i nity zamknięte, bez regresji; można mergować. Brak must-fix i should-fix.
+
+## Review: FE-152 (resync zakładek email/social po reconnect WS) — 2026-12-04
+
+Zakres: websocket.service.ts, agent-shell, contact-resync.service.ts, contact-thread-sync.store.ts, contact-tab.store.ts, email/social service (`silent`), email-contact / social-contact + specy. Testy (5 plików, 89 testów) przechodzą (`ng test --include`; goły `vitest run` nie działa w tym repo). Prettier OK.
+
+### Bugs / Critical Issues
+_Brak Critical._
+
+- **Major — contact-resync.service.ts:~118 (`hasNewInboundEmail`)** `lastPage > mark.newestPage` zwraca `true` bez czytania stron. Wątek, który urósł o stronę z samymi OUTBOUND (odpowiedź z innego kanału/sesji, auto-reply), daje fałszywe UNREAD, wbrew regule "tylko INBOUND" z ticketu/komentarza. Dokumentowane jako świadome, ale kosztuje 1 GET więcej, nie jest to "niemożliwe": przy `lastPage > newestPage` odczytać stronę `lastPage` (jedna dodatkowa GET tylko w tym rzadkim przypadku) i sprawdzić INBOUND. Brak testu na ten wariant (test "more pages count as news" utrwala zachowanie).
+
+### Security Concerns
+_None identified._ Żądania idą istniejącymi endpointami z JWT (tenant/agent po stronie BE); `silent` to tylko `SKIP_ERROR_TOAST`. Flaga jest opcjonalna i domyślnie `false`, więc zwykłe przepływy nadal pokazują błędy.
+
+### Architecture / Pattern Violations
+- **Minor — contact-resync.service.ts:55 / agent-shell** Serwis jest `providedIn: 'root'`, a `DestroyRef` to root injector: `unregister` i subskrypcja `run$` żyją do końca aplikacji, nie do zniszczenia shella/wylogowania. Funkcjonalnie bezpieczne (po logout `tabs` puste, `threadSync.clear()`), ale trwające odpytywanie (timer jittera / probe w locie) nie jest anulowane przy `ngOnDestroy` shella. Dodać `reset()`/`cancel()` (np. `run$.next` z flagą lub osobny `Subject` w `switchMap`) wołane z shella obok `threadSync.clear()`.
+- **Minor — contact-thread-sync.store.ts `refresh$`** Zwykły `Subject`: żądanie wysłane, zanim świeżo zamontowana karta zdąży zasubskrybować w `ngOnInit`, ginie. Skutek łagodny (montaż ładuje świeży wątek), ale warto to skomentować.
+
+### Improvements & Suggestions
+- **Minor — websocket.service.ts:276** `onReconnect` odpala też przy cichym odnowieniu tokenu i `resumeAfterRejection` (gdy wiadomości mogły nie zginąć) — akceptowalne (koszt: 1 GET/kartę, jitter 0-1,5 s, concurrency 3), ale zasługuje na jawną wzmiankę w JSDoc (jest) i ewentualny próg "luka > X s" w przyszłości. Wyjątki w callbackach (`forEach`) przerwałyby kolejne callbacki — owinąć w try/catch.
+- **Minor — email/social `requestRefresh`** Logika `pendingSilent` jest poprawna (zdarzenie live = głośne, resync = ciche, reset do `true` po pobraniu kolejki, przekazanie w `finalize`/po `loadThread`), ale **brak testu** na downgrade/upgrade przez `refreshPending` (resync w trakcie lotu + live event => następny GET nie jest silent). Dodać.
+- **Minor — social-contact.component.ts** Kolejka `refreshPending` jest sprawdzana tylko w `finalize`/po `loadMessages`; przy błędzie `loadMessages(initial)` oczekująca flaga zostaje — to samo w mailu (`!root`). Bez wpływu na UX.
+- **Nit — contact-resync.service.spec.ts** Jitter nie jest stubowany (`Math.random`), testy przesuwają zegar o pełne `RESYNC_JITTER_MS` — deterministyczne i nie flaky, ale test "second reconnect cancels" polega na 10 ms przed jitterem, co przy `Math.random()≈0` mogłoby odpalić run wcześniej (praktycznie niemożliwe, jednak `vi.spyOn(Math,'random')` by to wykluczył).
+- **Nit — email.service.ts / social-contact.service.ts** Import `SKIP_ERROR_TOAST` w social po `@angular/common/http`, a przed `rxjs` (kolejność importów niespójna z email). Zduplikowany ternary `silent ? getThread(...,true) : getThread(...)` w `readTail`/`requestRefresh` służy tylko zgodności z istniejącymi spy w testach — uprościć do `getThread(..., silent)`.
+- **Nit — contact-thread-sync.store.ts** `ThreadMark` zapisywany przez efekt przy każdej zmianie sygnałów (także `loadMore` starszych stron) — tanie, ale `note` mógłby pomijać identyczne wartości.
+
+### Weryfikacja punktów z prośby
+- **Kierunek stronicowania:** email (oldest-first, `newestPage` z `FE-150`) oraz social (newest-first, `slice(0, idx)`) obsłużone poprawnie; wątek o >1 stronę większy = news (patrz Major wyżej); social bez znanego `newestId` => cała strona nowa (OK).
+- **Baseline po wysłaniu/live:** karta zamontowana aktualizuje znacznik przez `effect` po każdym refreshu/wysyłce (social dopisuje `sent`; email po wysłaniu zamyka kartę). Dla nieaktywnej karty baseline jest zamrożony do chwili ostatniego pokazania; live INBOUND ustawia UNREAD, a kolejny reconnect ustawia je ponownie (idempotentne), po otwarciu karty znacznik się odświeża — brak fałszywych UNREAD po przeczytaniu.
+- **Wyścigi:** probe porównuje ze znacznikiem sprzed żądania, ale `markUnread` ponownie sprawdza `isActive`/istnienie zakładki w momencie `tap` — karta aktywowana/zamknięta w trakcie nie dostaje flagi. `resyncTab` odczytuje stan zakładki w chwili przetwarzania (po jitterze). `switchMap` anuluje poprzedni przebieg.
+- **Wyciek subskrypcji:** karty używają `takeUntilDestroyed`; usługa — root DestroyRef (patrz wyżej); `onReconnect` zwraca funkcję wyrejestrowującą; `hasConnectedOnce` resetowany w `disconnect()`.
+- **Testy:** pokrycie ticketu (reconnect, brak nowych, błąd nie blokuje, concurrency, anulowanie, calendar, PHONE) dobre; luki: pendingSilent oraz scenariusz "OUTBOUND-only na nowej stronie".
+
+### Positive Observations
+- Czyste rozdzielenie: store bez zależności od WS, usługa orkiestrująca, karty reużywają ścieżki FE-153 (jedno GET, bez skeletonu).
+- Ograniczony fan-out (jitter + `mergeMap(…,3)` + `switchMap`) i `catchError(()=>EMPTY)` per karta; `markUnread` współdzielone z `noteMessageReceived` (jedne reguły).
+- `silent` opcjonalne i domyślnie wyłączone — brak ukrywania błędów w normalnych przepływach.
+- Czyszczenie `threadSync.clear()` przy zniszczeniu shella; `prune` nieistniejących zakładek.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna, dobrze ograniczona implementacja zgodna z ticketem; do poprawy: fałszywe UNREAD przy dodatkowej stronie OUTBOUND (Major, tani fix), anulowanie przebiegu przy wylogowaniu oraz brakujący test przełączania `pendingSilent`.
+
+## Re-review: FE-152 — 2026-12-04
+
+Zweryfikowano poprawki po pierwszym review. Testy (5 plików) zielone, Prettier OK.
+
+### Bugs / Critical Issues
+_None identified._ Major (fałszywe UNREAD przy nowej stronie OUTBOUND) zamknięty: `threadGrewToPage` + dokładnie jedna dodatkowa cicha GET strony najnowszej, UNREAD tylko przy INBOUND; `hasNewInboundEmail` obsługuje wyłącznie tę samą stronę. Kompromis (przy wzroście o >1 stronę strony pośrednie nie są czytane) jest świadomy, ograniczony i opisany w komentarzu.
+
+### Architecture / Pattern Violations
+_None identified._ Refaktor `command$` + `cancel()`: zewnętrzny `switchMap` unsubskrybuje zarówno timer jittera, jak i wewnętrzny `resyncAll` (probe w locie, w tym drugi GET), więc anulowanie jest kompletne (wcześniej drugi switchMap probe'ów nie anulował). `cancel()` w `ngOnDestroy` shella + `tabStore.reset()` + `threadSync.clear()`: po ponownym logowaniu serwis (singleton) przyjmuje kolejny `start`, bo `switchMap` nie kończy się po `EMPTY`. `onReconnect` rejestrowane raz w konstruktorze singletona. Ścieżka "stary stan": reconnect po zniszczeniu shella uruchamia przebieg na pustym `tabs` (no-op); żaden probe nie przeżywa `cancel()`, więc nie ma zapisu `markUnread` do nowej sesji.
+
+### Improvements & Suggestions
+- **Nit** `note()` porównuje przez `JSON.stringify` — poprawne i tanie przy tak małym obiekcie.
+- **Nit** Ternary `silent ? ... : ...` zostawiony świadomie (kompatybilność `toHaveBeenCalledWith`) — akceptowalne.
+- **Nit** Anulowanie nie obejmuje zgłoszonego już `requestRefresh` do zamontowanej karty (karta ginie razem z shellem — bez znaczenia).
+
+### Positive Observations
+- try/catch per callback `onReconnect` z testem; stub `Math.random`; testy cancel, pojedynczej rejestracji, pendingSilent i wariantów OUTBOUND/INBOUND/brak wzrostu.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zaadresowane poprawnie, brak regresji; można mergować.

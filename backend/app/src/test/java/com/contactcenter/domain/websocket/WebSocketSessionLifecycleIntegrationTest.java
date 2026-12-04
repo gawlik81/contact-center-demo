@@ -18,6 +18,7 @@ import com.contactcenter.security.StompDestinationAuthorizationInterceptor;
 import com.contactcenter.security.TokenBlacklistService;
 import com.contactcenter.security.WebSocketAuthInterceptor;
 import com.contactcenter.support.RedisTestContainer;
+import com.contactcenter.support.StompConnectedSendTracker;
 import com.contactcenter.support.TcpForwarder;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -90,7 +91,7 @@ class WebSocketSessionLifecycleIntegrationTest {
             WebSocketSessionRegistry.class, WebSocketSessionCloser.class, WebSocketSessionControlBus.class,
             WebSocketSessionControlConfig.class, WebSocketSessionTerminatorImpl.class,
             com.contactcenter.security.TokenRevocationService.class, WebSocketChannelSigner.class,
-            WebSocketHmacProperties.class})
+            WebSocketHmacProperties.class, StompConnectedSendTracker.class})
     static class InstanceApp {
 
         @Bean
@@ -174,6 +175,10 @@ class WebSocketSessionLifecycleIntegrationTest {
 
         com.contactcenter.security.TokenRevocationService revocation() {
             return ctx.getBean(com.contactcenter.security.TokenRevocationService.class);
+        }
+
+        StompConnectedSendTracker connectTracker() {
+            return ctx.getBean(StompConnectedSendTracker.class);
         }
 
         double gauge() {
@@ -289,6 +294,7 @@ class WebSocketSessionLifecycleIntegrationTest {
             stomp.setTaskScheduler(scheduler);
             StompHeaders connect = new StompHeaders();
             connect.add("Authorization", "Bearer " + token);
+            int connectedSentBefore = instance.connectTracker().connectedSent();
             var future = stomp.connectAsync("ws://localhost:" + instance.port() + "/ws-native",
                     new WebSocketHttpHeaders(), connect, new StompSessionHandlerAdapter() {
                         @Override
@@ -311,6 +317,12 @@ class WebSocketSessionLifecycleIntegrationTest {
                 session = future.get(10, TimeUnit.SECONDS);
             } catch (Exception e) {
                 connectFailure = e;
+            }
+            if (connectFailure == null) {
+                // BE-254: CONNECTED reached the client, but the server thread may still hold the session send lock; an
+                // ERROR sent now (a close ordered right after connect) would be buffered and discarded by the close.
+                // Wait until the server really finished sending CONNECTED, so the ERROR contract is tested, not that race.
+                instance.connectTracker().awaitConnectedSentAfter(connectedSentBefore);
             }
         }
 
@@ -609,12 +621,21 @@ class WebSocketSessionLifecycleIntegrationTest {
         UUID tenant = UUID.randomUUID();
         UUID user = UUID.randomUUID();
         UUID sid = UUID.randomUUID();
-        String oldToken = tokenOfSession("SUPERVISOR", tenant, user, sid, 30);
+        // issued-at fixed ONCE, at token creation (the same instant the token carries as its iat claim)
+        long nowSeconds = Instant.now().getEpochSecond();
+        Instant oldTokenIssuedAt = Instant.ofEpochSecond(nowSeconds - 30);
+        String oldToken = token("SUPERVISOR", tenant, user, nowSeconds + 600 + 30, nowSeconds - 30, sid);
         Client victim = new Client(a, oldToken);
         assertThat(victim.connected()).isTrue();
 
         a.terminator().closeUserSessions(tenant, user, SessionCloseReason.ROLE_CHANGED);
         awaitClosedWithCode(victim, "WS_TOKEN_INVALID");
+        // BE-254: the terminator closes the local session FIRST and writes the "revoked since" marker afterwards (see its
+        // Javadoc: the window is documented and closed by the second local pass). The closed victim therefore proves only
+        // step 1; reconnecting with the old token before step 2 legitimately succeeds. Wait for the marker (what this test
+        // is about) instead of racing it. The token's iat is "now - 30 s" (tokenOfSession).
+        await().alias("revoked-since marker written for the old token").atMost(Duration.ofSeconds(30))
+                .until(() -> a.revocation().isRevoked(user, sid, oldTokenIssuedAt));
 
         Client sameTokenOnA = new Client(a, oldToken);
         assertThat(sameTokenOnA.awaitErrorCode()).as("A").isEqualTo("WS_TOKEN_INVALID");

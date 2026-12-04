@@ -749,6 +749,52 @@ describe('WebSocketService reconnect (FE-169)', () => {
     expect(topics).toEqual(['/topic/user/u-1/events', '/topic/tenant/t-1/agents']);
   });
 
+  describe('onReconnect (FE-152)', () => {
+    it('does not fire on the first connect, fires on every later connect after a drop', async () => {
+      const cb = vi.fn();
+      service.onReconnect(cb);
+      client.onConnect({} as never);
+      expect(cb).not.toHaveBeenCalled();
+      drop();
+      await vi.advanceTimersByTimeAsync(30000);
+      client.onConnect({} as never);
+      expect(cb).toHaveBeenCalledTimes(1);
+      drop();
+      await vi.advanceTimersByTimeAsync(30000);
+      client.onConnect({} as never);
+      expect(cb).toHaveBeenCalledTimes(2);
+    });
+
+    it('a throwing callback does not stop the next one', async () => {
+      const next = vi.fn();
+      service.onReconnect(() => {
+        throw new Error('boom');
+      });
+      service.onReconnect(next);
+      client.onConnect({} as never);
+      drop();
+      await vi.advanceTimersByTimeAsync(30000);
+      client.onConnect({} as never);
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops firing after unregister and starts over after disconnect (new session)', () => {
+      const cb = vi.fn();
+      const unregister = service.onReconnect(cb);
+      client.onConnect({} as never);
+      unregister();
+      client.onConnect({} as never);
+      expect(cb).not.toHaveBeenCalled();
+
+      const again = vi.fn();
+      service.onReconnect(again);
+      service.disconnect();
+      service.connect();
+      current().onConnect({} as never); // first connect of the new session
+      expect(again).not.toHaveBeenCalled();
+    });
+  });
+
   describe('resumeAfterRejection (N3)', () => {
     const forbid = () => err('Brak uprawnień do wskazanej destynacji STOMP');
     const http = () => TestBed.inject(HttpTestingController);

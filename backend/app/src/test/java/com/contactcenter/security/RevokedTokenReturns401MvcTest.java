@@ -42,13 +42,28 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @WebMvcTest(controllers = AgentSelfController.class)
 @Import({AgentSelfController.class, SecurityConfig.class, PasswordEncoderConfig.class, JwtAuthFilter.class,
-        TenantFilter.class, UserDetailsServiceImpl.class, com.contactcenter.api.GlobalExceptionHandler.class})
+        TenantFilter.class, UserDetailsServiceImpl.class, com.contactcenter.api.GlobalExceptionHandler.class,
+        UnauthorizedEntryPoint.class, UnauthorizedMetrics.class})
 @DisplayName("Uniewazniony token -> 401 (authenticationEntryPoint), brak uprawnien -> 403")
 class RevokedTokenReturns401MvcTest {
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
     static class MinimalBootConfig {
+    }
+
+    /**
+     * Rejestr metryk dla licznika security.unauthorized (BE-257). Slice @WebMvcTest NIE dostarcza MeterRegistry
+     * (bez tego kontekst nie startuje), więc bean jest bezwarunkowy: gdyby slice kiedyś go dostarczył, test padnie
+     * głośno na NoUniqueBeanDefinition zamiast po cichu podmieniać rejestr (@ConditionalOnMissingBean w zwykłej
+     * konfiguracji zależy od kolejności rejestracji, stąd był kruchy).
+     */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class MetersConfig {
+        @org.springframework.context.annotation.Bean
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry testMeterRegistry() {
+            return new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        }
     }
 
     private static final String UNIFORM_DETAIL = "Brak uwierzytelnienia lub token nieważny. Zaloguj się ponownie.";
@@ -59,6 +74,7 @@ class RevokedTokenReturns401MvcTest {
     private static final Instant IAT = Instant.parse("2026-11-26T10:00:00Z");
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private io.micrometer.core.instrument.MeterRegistry meters;
 
     @MockBean private JwtParser jwtParser;
     @MockBean private TokenBlacklistService tokenBlacklistService;
@@ -86,6 +102,18 @@ class RevokedTokenReturns401MvcTest {
         when(userDetailsService.loadUserByUsername(anyString())).thenReturn(
                 new User("u@example.com", "x", List.of(new SimpleGrantedAuthority("ROLE_" + role))));
         return "Bearer tok";
+    }
+
+    private double unauthorizedCount(String reason) {
+        var c = meters.find("security.unauthorized").tag("reason", reason).counter();
+        return c == null ? 0 : c.count();
+    }
+
+    private void expect401(String header, String reason) throws Exception {
+        double before = unauthorizedCount(reason);
+        expect401(header);
+        org.assertj.core.api.Assertions.assertThat(unauthorizedCount(reason)).as("security.unauthorized{reason=%s}", reason)
+                .isEqualTo(before + 1);
     }
 
     private void expect401(String header) throws Exception {
@@ -121,12 +149,31 @@ class RevokedTokenReturns401MvcTest {
     @DisplayName("token niepoprawny/wygasly (JwtValidationException) -> 401")
     void invalidToken_returns401() throws Exception {
         when(jwtParser.parse("tok")).thenThrow(new JwtParser.JwtValidationException("Token JWT wygasl"));
+        double before = unauthorizedCount("invalid_token");
         mockMvc.perform(get(URL).header("Authorization", "Bearer tok"))
                 .andExpect(status().isUnauthorized())
+                // BE-257: ten sam detail co entry point, bez komunikatu parsera
+                .andExpect(jsonPath("$.detail").value(UNIFORM_DETAIL))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("wygasl"))))
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value("https://contactcenter.io/errors/unauthorized"))
                 .andExpect(header().string("WWW-Authenticate", "Bearer"));
         verifyNoInteractions(contactService);
+        org.assertj.core.api.Assertions.assertThat(unauthorizedCount("invalid_token")).isEqualTo(before + 1);
+    }
+
+    @Test
+    @DisplayName("BE-257: token wygasly -> 401, licznik reason=expired (nie invalid_token), ten sam detail")
+    void expiredToken_isCountedSeparately() throws Exception {
+        when(jwtParser.parse("tok")).thenThrow(new JwtParser.JwtValidationException("Token JWT wygasl",
+                new io.jsonwebtoken.ExpiredJwtException(null, null, "exp")));
+        double expired = unauthorizedCount("expired");
+        double invalid = unauthorizedCount("invalid_token");
+        mockMvc.perform(get(URL).header("Authorization", "Bearer tok"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value(UNIFORM_DETAIL));
+        org.assertj.core.api.Assertions.assertThat(unauthorizedCount("expired")).isEqualTo(expired + 1);
+        org.assertj.core.api.Assertions.assertThat(unauthorizedCount("invalid_token")).isEqualTo(invalid);
     }
 
     @Test
@@ -135,7 +182,7 @@ class RevokedTokenReturns401MvcTest {
         String h = bearer("AGENT");
         when(tokenRevocationService.isBlacklistedOrRevoked(any(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("redis down"));
-        expect401(h);
+        expect401(h, "auth_unavailable");
     }
 
     @Test
@@ -181,7 +228,7 @@ class RevokedTokenReturns401MvcTest {
     void blacklistedToken_returns401() throws Exception {
         String h = bearer("AGENT");
         when(tokenRevocationService.isBlacklistedOrRevoked(eq("bl:tok"), any(), any(), any())).thenReturn(true);
-        expect401(h);
+        expect401(h, "revoked");
     }
 
     @Test
@@ -189,7 +236,7 @@ class RevokedTokenReturns401MvcTest {
     void revokedSince_returns401() throws Exception {
         String h = bearer("AGENT");
         when(tokenRevocationService.isBlacklistedOrRevoked(any(), eq(USER), eq(SID), eq(IAT))).thenReturn(true);
-        expect401(h);
+        expect401(h, "revoked");
     }
 
     @Test
@@ -197,7 +244,7 @@ class RevokedTokenReturns401MvcTest {
     void inactiveTenant_returns401() throws Exception {
         String h = bearer("AGENT");
         when(tenantStatusGate.isBlocked(TENANT)).thenReturn(true);
-        expect401(h);
+        expect401(h, "tenant_blocked");
     }
 
     @Test
@@ -206,7 +253,7 @@ class RevokedTokenReturns401MvcTest {
         String h = bearer("AGENT");
         when(userDetailsService.loadUserByUsername(anyString()))
                 .thenThrow(new org.springframework.security.core.userdetails.UsernameNotFoundException("gone"));
-        expect401(h);
+        expect401(h, "user_not_found");
     }
 
     @Test

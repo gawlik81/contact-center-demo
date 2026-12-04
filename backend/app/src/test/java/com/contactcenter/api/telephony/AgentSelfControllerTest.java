@@ -74,7 +74,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @WebMvcTest(controllers = AgentSelfController.class)
 @Import({AgentSelfController.class, SecurityConfig.class, PasswordEncoderConfig.class, JwtAuthFilter.class, TenantFilter.class,
-        UserDetailsServiceImpl.class, com.contactcenter.api.GlobalExceptionHandler.class})
+        UserDetailsServiceImpl.class, com.contactcenter.api.GlobalExceptionHandler.class,
+        com.contactcenter.security.UnauthorizedEntryPoint.class})
 @DisplayName("AgentSelfController - GET /api/agent/me/**")
 class AgentSelfControllerTest {
 
@@ -96,6 +97,7 @@ class AgentSelfControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @MockBean private com.contactcenter.security.UnauthorizedMetrics unauthorizedMetrics;
     @MockBean private JwtParser jwtParser;
     @MockBean private TokenBlacklistService tokenBlacklistService;
     @MockBean private com.contactcenter.security.TokenRevocationService tokenRevocationService;

@@ -6329,3 +6329,93 @@ _None identified._
 - Wciaz nieobjete (zalecenie produkcyjne bez zmian): opcjonalny follow-up Low - kod w `CloseStatus.reason` jako fallback utraconego ERROR.
 
 **Do poprawy (nity, nie blokuja):** `InOrder` w tescie M3; aktualizacja komentarza/duplikacja helpera tokenu w `oldTokenCannotReconnectAfterSessionWasClosed`.
+
+## Review: BE-231 — 2026-12-04
+
+Zakres: `RoutingServiceImpl` (guard `isWithinQueuelessGrace`), `application.yml`, `RoutingServiceTest`, `QueuelessPhoneContactRoutingIntegrationTest`, `ContactRepositoryTestBridge`. Uruchomiono: `RoutingServiceTest`, `QueuelessPhoneContactRoutingIntegrationTest` (4/4 zielone, Testcontainers).
+
+### Bugs / Critical Issues
+- **[Major] RoutingServiceImpl:~377 / application.yml `queueless-grace-ms`** Stały zegar 120 s to zgadywanie czasu trwania IVR, a nie warunek logiczny. `IvrEngineServiceImpl` ustawia `queue_id` dopiero na końcu przepływu (l.385/1320/1735), a `updateQueueId` działa tylko dla `status IN ('QUEUED','IVR')` - kontakt, który routing zakończył `ERROR`, nigdy już nie dostanie kolejki (0 wierszy, tylko WARN), więc dzwoniący w IVR dłuższym niż 2 min (menu wielopoziomowe, długie prompty, oczekiwanie na DTMF) nadal dostaje martwy rekord w trakcie połączenia. Okno zmniejszyło częstość błędu, nie usunęło go. Zalecenie: nie ERROR-ować PHONE bez kolejki w ogóle w tej ścieżce (zostawić sprzątaniu `terminateStaleQueuedContacts` -> ABANDONED po 30 min) albo filtr `queue_id IS NOT NULL OR channel social/async OR age > próg` w SQL; minimum: zmierzyć/udokumentować maks. czas IVR i dobrać próg z zapasem (lub spiąć z timeoutem IVR).
+- **[Minor→Major przy ruchu] ContactRepository.findQueuedContacts (LIMIT 50) + guard** Pominięte młode kontakty bez kolejki NADAL zajmują sloty w `LIMIT 50` (sort `queued_at ASC`). Wcześniej były w tym samym przebiegu natychmiast kasowane (ERROR), teraz przez ≤2 min siedzą w oknie. Przy ≥50 jednoczesnych rozmówców w IVR (realne w godzinach szczytu) nowsze kontakty ZE kolejką wypadają poza okno, aż IVR-owcy dostaną kolejkę/zestarzeją się. Starsze kontakty z kolejką NIE są blokowane (młode bez kolejki są najnowsze w sortowaniu), więc to nie klasyczny head-of-line, tylko ogon. Zalecenie: wykluczyć je w SQL (`AND (queue_id IS NOT NULL OR ...)`), co jednocześnie realizuje drugą połowę propozycji z ticketu; dodać test z >50 młodymi wierszami.
+
+### Security Concerns
+_None identified._ Guard nie omija izolacji tenanta (`tenantId` w snapshot, zapis przez `markErrorIfQueuedWithoutQueue` z `assertSameTenant`).
+
+### Architecture / Pattern Violations
+- **[Minor] ContactRepositoryTestBridge** Public fasada na package-private repozytorium w `src/test` pod pakietem `domain.contact` jest akceptowalna (nie wycieka do main, test-only, wzorzec z `JpaTestContext`), ale to duplikat sygnatur repozytorium (6 metod) do utrzymania. Czystsze: test w pakiecie `domain.contact` (dostęp do repo) z `RoutingServiceImpl` jako package-private nie zadziała (inny pakiet) - więc most jest uzasadniony; alternatywa to wystawić `ContactService`-owe metody i użyć prawdziwego `ContactServiceImpl`. Nie blokuje.
+- **[Minor] Zegar** `queuedAt`/`startedAt` ustawia JVM instancji webhooka (`Instant.now()` w `TwilioTelephonyAdapter`), porównanie w JVM instancji routingu - przy wielu instancjach (EPIC-33) dryf zegara przesuwa okno o skew; przy 120 s pomijalne. `updateQueueId` dla statusu IVR ustawia `queued_at = NOW()` (czas DB) - dla kontaktów QUEUED bez kolejki nie ma znaczenia.
+
+### Improvements & Suggestions
+- **[Minor] Semantyka `isAsync`**: gwardia obejmuje wszystko poza EMAIL/CHAT/SOCIAL (PHONE i `null` legacy). OUTBOUND z agentem jest pomijany wcześniej, a ad-hoc/callback OUTBOUND wstawiany ma `agentId` (TwilioTelephonyAdapter:2945), więc nie ma legalnego kontaktu bez kolejki, który guard błędnie opóźni - ale OUTBOUND QUEUED bez agenta i kolejki (gdyby powstał) dostaje 2 min zwłoki zamiast natychmiastowego ERROR. Nazwa logu "Kontakt PHONE" myląca dla `null`-channel; rozważ `ContactChannels.isPhone(...)`/jawne `!isAsync`.
+- **[Nit] Ścieżka ERROR vs ABANDONED**: kontakt, który porzucił IVR, kończy `ERROR` po 2 min (przebieg routingu), a nie `ABANDONED` po 30 min (sprzątanie) - dwa różne statusy końcowe dla tego samego zdarzenia biznesowego; wpływa na metryki (supervisor/DW zliczają ERROR jako błąd systemowy). Do świadomej decyzji.
+- **[Nit]** `@Value` na polu z inicjalizatorem + `application.yml` z `${ROUTING_QUEUELESS_GRACE_MS:120000}` - OK; dodać wpis do dokumentacji env (DEPLOYMENT.md).
+- **[Nit]** Test `QueuelessPhone...`: ścieżka ERROR dla "starego" używa prawdziwego repo, ale `ContactService` zamockowany - akceptowalne; brak testu granicy progu (np. 119 s/121 s) i brak testu wyścigu (IVR ustawia `queue_id` między odczytem a `markError`) - pokrywa go warunkowy UPDATE, ale nie testem.
+
+### Positive Observations
+- Poprawna ocena przypadku z dowodem na prawdziwej bazie (test `queuelessPhoneContactIsVisibleToRoutingPass`), guard zlokalizowany w jednym miejscu, ścieżka ERROR i warunkowy UPDATE (`queue_id IS NULL AND agent_id IS NULL`) zachowane; test 30-min sprzątania na prawdziwym repo.
+- Kontrola, że świeży kontakt bez kolejki nie blokuje routowalnego w tym samym przebiegu (`continue` zamiast `return`).
+
+### Summary
+3.5/5 - poprawne, przetestowane, ale próg czasowy nie zamyka okna wyścigu (IVR >2 min nadal martwi kontakt), a pominięte wiersze nadal konsumują LIMIT 50; filtr SQL byłby trwalszy.
+
+## Review: BE-257 — 2026-12-04
+
+Zakres: `UnauthorizedResponseWriter`, `UnauthorizedEntryPoint`, `UnauthorizedMetrics`, `TenantFilter`, `JwtAuthFilter`, `SecurityConfig`, testy. Uruchomiono: `UnauthorizedEntryPointTest` (3), `TenantFilterTest` (zagnieżdżone, w tym 3 nowe), `RevokedTokenReturns401MvcTest` (13) - wszystkie zielone.
+
+### Bugs / Critical Issues
+_None identified._ Weryfikacja liczenia: (1) brak/zły token/brak tenant_id -> 401 zapisuje `TenantFilter` i NIE woła `chain.doFilter`, więc entry point nie jest osiągany -> liczone raz (JwtAuthFilter dla `INVALID_TOKEN` tylko stawia atrybut, nie liczy); test `invalidToken_returns401` sprawdza `+1` dla dokładnie `invalid_token` (podwójne liczenie dałoby +2 przez `reasonOf`). (2) unieważniony/tenant blokowany/awaria Redis/brak usera -> przechodzi TenantFilter, odmawia entry point -> raz. (3) dispatch ERROR: `OncePerRequestFilter` nie filtruje ERROR, `dispatcherTypeMatchers(ERROR).permitAll()` -> entry point nie wołany; negatywna kontrola w 13 testach nadal jest.
+
+### Security Concerns
+- **[Minor] Wyciek parsera** - brak: wszystkie 3 ścieżki TenantFilter i entry point idą przez `UnauthorizedResponseWriter.write(response, mapper)` (brak parametru detail, więc nie da się regresji bez zmiany API). Komunikat parsera wyłącznie `log.trace`; `JwtAuthFilter` `log.warn(e.getMessage())` w gałęzi `Exception` jest tylko logiem. `GlobalExceptionHandler:198/232` (też 401) poza zakresem - warto sprawdzić, czy nie wstawia komunikatów wewnętrznych (osobny ticket).
+- **[Nit] Wyrocznia czasowa/zachowanie**: jednolity detail usuwa rozróżnienie przyczyn dla klienta - pożądane; nagłówek `WWW-Authenticate: Bearer` bez `error="invalid_token"` (RFC 6750) jest zgodny z decyzją o braku wyroczni.
+
+### Architecture / Pattern Violations
+_None identified._ Kolejność filtrów (`JwtAuthFilter` -> `TenantFilter`) nie zmieniona (`addFilterAfter(tenantFilter, JwtAuthFilter.class)`), brak nowych publicznych endpointów (reguła dwóch miejsc nie dotyczy), `accessDeniedHandler` = 403 bez zmian, TenantContext w `finally` bez zmian, brak wpływu na izolację tenanta.
+
+### Improvements & Suggestions
+- **[Minor] Obserwowalność po zdegradowaniu logu**: `INVALID_TOKEN` zbiera wygasły, zły podpis, zły issuer i zły format w jednym tagu, a komunikat zszedł z DEBUG na TRACE - przy awarii (rotacja klucza RS256, skew zegara) operator widzi skok `invalid_token` bez przyczyny. Rozważ podział na `expired`/`bad_signature` (zamknięty enum, kardynalność nadal mała) jeśli `JwtValidationException` niesie typ; ewentualnie sampling logu DEBUG.
+- **[Minor] `no_credentials` jako szum**: każdy skaner/healthcheck bez tokenu na ścieżce niepublicznej inkrementuje licznik; do alertu używać proporcji `revoked`/`tenant_blocked`/`auth_error`, nie sumy. Opisać w BE-183.
+- **[Minor] `auth_error` łączy awarię Redis i `UsernameNotFoundException`** (usunięty użytkownik z ważnym tokenem) - różne sygnały operacyjne (infrastruktura vs. dane); rozdzielić (`redis_error` vs `user_not_found`) lub log WARN już rozróżnia, ale metryka nie.
+- **[Nit] Redundancja**: `markReason(INVALID_TOKEN)` w `JwtAuthFilter` jest nieosiągalne dla entry pointu (TenantFilter zawsze odpowiada wcześniej na niepoprawny token); martwy kod - albo komentarz "zabezpieczenie na wypadek zmiany kolejności filtrów".
+- **[Nit] Atrybut żądania**: bezpieczny wątkowo (per-request, wątek obsługi filtrów, ASYNC dispatch nie przechodzi przez `OncePerRequestFilter`); statyczne `markReason`/`reasonOf` w klasie-beanie - OK. `meters.counter(name, tag)` przy każdym 401 to lookup w mapie rejestru; akceptowalne (opcjonalnie cache `EnumMap<Reason, Counter>`).
+- **[Nit] Test `MetersConfig`**: `@ConditionalOnMissingBean` w `@TestConfiguration` (nie auto-config) jest kruchy co do kolejności; wystarczy zwykły `@Bean`/`@MockBean`.
+- **[Nit] i18n**: detail po polsku, spójny z `GlobalExceptionHandler` i resztą API (brak mechanizmu i18n backendu; FE-173 mapuje 401 na jeden komunikat) - OK. Usunięcie instruktażowego "Wymagany nagłówek: Authorization: Bearer" jest akceptowalne: API jest konsumowane przez własne SPA, a dokumentacja kontraktu jest w OpenAPI; klienci zewnętrzni dostają `WWW-Authenticate: Bearer`.
+- **[Nit] AC prometheus**: licznik widoczny przez `/actuator/metrics/security.unauthorized` (w repo brak `micrometer-registry-prometheus`, w prod `include: ...prometheus`, eksport `enabled:false` w bazowym yml) - weryfikacja przez `MeterRegistry` wystarcza, ale odnotować w tickecie odstępstwo od AC.
+- **Kardynalność**: tag z zamkniętego enuma (7 wartości), brak path/tenant/user - OK.
+
+### Positive Observations
+- Zmiana API writera (usunięcie parametru `detail`) czyni regresję wycieku niemożliwą strukturalnie; test sprawdza zarówno równość z entry pointem, jak i brak tekstu parsera.
+- Entry point jako bean ułatwia test izolowany; testy E2E w `RevokedTokenReturns401MvcTest` dokładnie asertują `+1` per przyczyna (wychwytuje podwójne liczenie).
+- Zachowana semantyka 401 vs 403 i filtrów.
+
+### Summary
+4.5/5 - czysty, dobrze przetestowany follow-up bez błędów; drobne uwagi dotyczą granularności metryki i martwej gałęzi w JwtAuthFilter.
+
+## Re-review: BE-231 — 2026-12-04
+
+Uruchomiono: `QueuelessPhoneContactRoutingIntegrationTest` (5/5), `RoutingServiceTest` - zielone.
+
+- **Poprzedni Major (okno 120 s vs czas IVR) - zamkniety.** Decyzja "never ERROR": kontakt PHONE bez kolejki w ogole nie wchodzi do przebiegu, wiec nie ma progu do zgadywania; osierocone sprzata `terminateStaleQueuedContacts` (ABANDONED po 30 min), test 31 min na prawdziwej bazie. Test IVR `updateQueueId` -> routowalny w nastepnym przebiegu domyka petle.
+- **Poprzedni Minor (LIMIT 50) - zamkniety.** Filtr w SQL przed `LIMIT`, test regresji z 60 wierszami bez kolejki.
+- **Zgodnosc predykatu z `chk_contact_channel` (V025, jedyna definicja; brak pozniejszych ALTER):** dozwolone `PHONE, EMAIL, SOCIAL_FACEBOOK, SOCIAL_INSTAGRAM, SOCIAL_WHATSAPP`. `LIKE 'SOCIAL%'` lapie wszystkie trzy (i bylby szerszy niz Java `isSocial`, ktory wymaga `SOCIAL` lub `SOCIAL_`; roznica teoretyczna, bo CHECK blokuje np. `SOCIALX`). `CHAT` NIE jest dozwolone przez CHECK - klauzula `IN ('EMAIL','CHAT')` jest martwa dla CHAT, ale niegrozna i spojna z `ContactChannels.isAsync` (Javadoc to wprost dokumentuje). `channel` jest `NOT NULL` (V007), wiec `COALESCE(channel,'PHONE')` jest tylko defensywne (legacy null niemozliwy). Tak samo zapisany jest bliznak w l.1130 (`channel IN ('EMAIL','CHAT') OR LIKE 'SOCIAL%%'`) i `findStaleQueuedContacts` (l.1866).
+- **Single source of truth - [Minor]:** predykat SQL to trzecia kopia logiki `isAsync` (Java + l.1130 + l.1811; `findStale...` ma wariant odwrotny). Kopie sa dzis zgodne, ale nic tego nie egzekwuje; dodanie kanalu wymaga zmiany 3-4 miejsc. Zalecenie (nie blokuje): test parytetu - dla kazdej wartosci z `chk_contact_channel` (+ `CHAT`) porownac `ContactChannels.isAsync(ch)` z wynikiem `findQueuedContacts` dla wiersza bez kolejki, albo stala `ContactChannels.ASYNC_SQL_PREDICATE`. Nie ma tez testu EMAIL/SOCIAL bez kolejki w prawdziwej bazie (test exclusion - sprawdz, czy obejmuje tez przypadek "zostaje").
+- **Sciezka ERROR w `RoutingServiceImpl`:** komentarz mowi "osiagalna tylko dla EMAIL/CHAT"; poprawnie - social jest leczone wczesniej (BE-155), a PHONE wykluczony. Realnie osiagalna tylko dla EMAIL (CHAT niedozwolony). OK.
+- **EXPLAIN:** ten sam Bitmap Index Scan, 1,2 -> 2,1 ms na 20k wierszy - akceptowalne; filtr nie wpływa na indeks.
+- **Zgloszone, niezmienione - agent sidebar (`findQueuedContactsForAgentView`, LIMIT 50):** pokazuje kontakty PHONE bez kolejki (rozmowcy jeszcze w IVR) i one zajmuja jego limit. To realny, osobny problem UX: agent widzi w kolejce rozmowce, ktorego nie moze przejac, a przy >=50 jednoczesnych w IVR prawdziwa kolejka jest obcinana. **Zalecam osobny ticket (P2 Should, S):** ta sama selekcja co `findQueuedContacts` (wspolny fragment SQL), z LEFT JOIN do `queue` juz tam jest; sprawdzic, czy FE nie polega na widocznosci wiersza z `queueName = null`.
+- **Nit:** zmiana zachowania statusu koncowego - rozmowca, ktory rozlaczyl sie w IVR, jest teraz ABANDONED po 30 min zamiast ERROR po 2 min; do czasu sprzatania zalicza sie do QUEUED w metrykach (liczniki kolejki bez kolejki / `queued` w DW). Sprawdzic supervisor metrics, czy licza QUEUED bez filtra kolejki (nie zweryfikowano - poza diffem).
+
+**Ocena: 4.5/5** - rozwiazanie strukturalne zamiast progu, zamyka oba wczesniejsze znaleziska z testami na prawdziwej bazie; pozostaje duplikacja predykatu kanalow i niezałatwiony sidebar.
+
+## Re-review: BE-257 — 2026-12-04
+
+Uruchomiono: `UnauthorizedEntryPointTest` (3), `TenantFilterTest`, `RevokedTokenReturns401MvcTest` (14) - zielone.
+
+- **`expired` - OK.** `JwtParser` rzuca `JwtValidationException("...", e)` z przyczyna `ExpiredJwtException` (l.139-141), wiec `isExpired()` (`getCause() instanceof`) dziala; `TenantFilter` uzywa `reasonOf(e)`. Zbior tagow nadal zamkniety (enum). Uwaga: `JwtAuthFilter` nie markuje tej galezi (TenantFilter odpowiada pierwszy) - zgodne z komentarzem; usuniety martwy `markReason(INVALID_TOKEN)` zamyka wczesniejszy Nit.
+- **Podzial `auth_error`:** `UsernameNotFoundException` -> `user_not_found` (osobny catch przed `Exception`, TRACE), reszta -> `auth_unavailable` (WARN). Kolejnosc catch poprawna (`UsernameNotFoundException` nie jest `JwtValidationException`). Zamyka wczesniejszy Minor. Uwaga: `UsernameNotFoundException` z uzytkownika nieaktywnego/zablokowanego - zalezy od `UserDetailsServiceImpl`; jesli nieaktywny rzuca `DisabledException`, laduje w `auth_unavailable` i daje fałszywy alarm infrastruktury (do sprawdzenia, nie zweryfikowano).
+- **Podwojne liczenie:** bez zmian, nadal raz na 401 (testy `+1` per przyczyna, 14 testow).
+- **MetersConfig:** bezwarunkowy `SimpleMeterRegistry` w `@TestConfiguration` - OK, zamyka Nit.
+- **`GlobalExceptionHandler`:** potwierdzam brak wycieku komunikatu parsera w zakresie tego ticketu.
+- **Enumeracja na `/api/auth/refresh` (`AuthServiceImpl:236`, `InvalidTokenException("Użytkownik nie istnieje")`):** wymaga poprawnie podpisanego refresh tokenu (RS256) dla usunietego uzytkownika, wiec atakujacy bez waznego tokenu nie moze testowac istnienia kont - ryzyko enumeracji NISKIE; to raczej niespojnosc kontraktu (rozny tekst vs jednolity 401). **Zalecam maly ticket P3 (XS/S):** ujednolicic komunikaty refresh do jednego ("Sesja nieważna...") i dodac licznik; nie blokuje.
+- **Nit:** przy `user_not_found`/`auth_unavailable` brak testow w `TenantFilterTest`, ale pokrywa je `RevokedTokenReturns401MvcTest` (`user_not_found` e2e) - wystarcza.
+
+**Ocena: 5/5** - wszystkie uwagi z review zaadresowane, zachowana semantyka i testy; pozostaje tylko niski follow-up (refresh) i do sprawdzenia mapowanie `DisabledException`.

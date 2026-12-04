@@ -103,15 +103,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     claims.userId(), claims.sessionId(), claims.issuedAt())) {
                 // Bez SecurityContext -> authenticationEntryPoint zwróci 401 (front odświeża/wylogowuje tylko na 401).
                 // DEBUG: front odpytuje API co kilka sekund, więc po unieważnieniu byłoby to dziesiątki wpisów INFO
-                log.debug("[JwtAuthFilter] Token unieważniony (blacklista/znacznik). Odmowa dostępu dla userId={}",
-                        claims.userId());
+                // Odmowę liczy UnauthorizedEntryPoint (security.unauthorized{reason=revoked}) zamiast logu DEBUG.
+                UnauthorizedMetrics.markReason(request, UnauthorizedMetrics.Reason.REVOKED);
                 filterChain.doFilter(request, response);
                 return;
             }
             // Krok 2b (BE-249): status tenanta (lokalny cache TTL 30 s, SUPER_ADMIN bez tenanta pomijany)
             if (tenantStatusGate.isBlocked(claims.tenantId())) {
-                log.debug("[JwtAuthFilter] Tenant nieaktywny. Odmowa dostępu dla userId={}, tenantId={}",
-                        claims.userId(), claims.tenantId());
+                UnauthorizedMetrics.markReason(request, UnauthorizedMetrics.Reason.TENANT_BLOCKED);
                 filterChain.doFilter(request, response);
                 return;
             }
@@ -139,10 +138,17 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         } catch (JwtValidationException e) {
             // Nieprawidłowy/wygasły token – przepuszczamy bez SecurityContext
-            log.debug("[JwtAuthFilter] Walidacja JWT nieudana: {}", e.getMessage());
+            // Nieosiągalne dla chronionej ścieżki odmowy: TenantFilter (następny w łańcuchu) sam odpowie 401 i policzy
+            // przyczynę, więc tu bez markReason.
+            log.trace("[JwtAuthFilter] Walidacja JWT nieudana: {}", e.getMessage());
+        } catch (org.springframework.security.core.userdetails.UsernameNotFoundException e) {
+            // Użytkownik z poprawnego tokenu usunięty/nieaktywny - 401 przez entry point (reason=user_not_found)
+            UnauthorizedMetrics.markReason(request, UnauthorizedMetrics.Reason.USER_NOT_FOUND);
+            log.trace("[JwtAuthFilter] Użytkownik z tokenu nie istnieje: {}", e.getMessage());
         } catch (Exception e) {
             // Nieoczekiwany błąd (w tym awaria Redis przy blackliście/znaczniku) – logujemy i przepuszczamy ŻĄDANIE
             // dalej BEZ SecurityContext, więc chroniony endpoint odpowie 401 przez authenticationEntryPoint (nie nadajemy uprawnień awaryjnie)
+            UnauthorizedMetrics.markReason(request, UnauthorizedMetrics.Reason.AUTH_UNAVAILABLE);
             log.warn("[JwtAuthFilter] Nieoczekiwany błąd podczas przetwarzania JWT: {}", e.getMessage());
         }
 

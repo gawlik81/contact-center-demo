@@ -59,6 +59,7 @@ public class TenantFilter extends OncePerRequestFilter {
 
     private final JwtParser jwtParser;
     private final ObjectMapper objectMapper;
+    private final UnauthorizedMetrics unauthorizedMetrics;
 
     // =========================================================================
     // Główna logika filtra
@@ -89,8 +90,7 @@ public class TenantFilter extends OncePerRequestFilter {
             String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
             if (!StringUtils.hasText(authHeader) || !authHeader.startsWith(BEARER_PREFIX)) {
                 log.debug("[TenantFilter] Brak nagłówka Authorization dla: {}", path);
-                sendUnauthorized(response, "Brak tokenu uwierzytelniającego. " +
-                        "Wymagany nagłówek: Authorization: Bearer <token>");
+                sendUnauthorized(response, UnauthorizedMetrics.Reason.NO_CREDENTIALS);
                 return;
             }
 
@@ -100,8 +100,9 @@ public class TenantFilter extends OncePerRequestFilter {
             try {
                 claims = jwtParser.parse(token);
             } catch (JwtValidationException e) {
-                log.debug("[TenantFilter] Nieprawidłowy token JWT dla {}: {}", path, e.getMessage());
-                sendUnauthorized(response, "Nieprawidłowy token: " + e.getMessage());
+                // BE-257: komunikat parsera tylko do logu (nie do odpowiedzi); odmowy liczy metryka
+                log.trace("[TenantFilter] Nieprawidłowy token JWT dla {}: {}", path, e.getMessage());
+                sendUnauthorized(response, UnauthorizedMetrics.reasonOf(e));
                 return;
             }
 
@@ -111,7 +112,7 @@ public class TenantFilter extends OncePerRequestFilter {
             // ale chroni przed nieoczekiwanym stanem (np. spreparowany/uszkodzony token).
             if (claims.tenantId() == null && !"SUPER_ADMIN".equals(claims.role())) {
                 log.warn("[TenantFilter] Token bez tenant_id dla roli innej niż SUPER_ADMIN: role={}", claims.role());
-                sendUnauthorized(response, "Nieprawidłowy token: brak wymaganego tenant_id");
+                sendUnauthorized(response, UnauthorizedMetrics.Reason.MISSING_TENANT);
                 return;
             }
 
@@ -164,12 +165,13 @@ public class TenantFilter extends OncePerRequestFilter {
      * {@code ExceptionTranslationFilter}. Błąd musi być zapisany bezpośrednio
      * do {@code HttpServletResponse}.
      *
-     * <p>Zapis idzie przez {@link UnauthorizedResponseWriter}, wspolny z {@code authenticationEntryPoint}
-     * w {@link SecurityConfig} (ten sam {@code type}/{@code title}/{@code WWW-Authenticate}); nie duplikuj
-     * tej logiki lokalnie.
+     * <p>Zapis idzie przez {@link UnauthorizedResponseWriter}, wspolny z {@link UnauthorizedEntryPoint}
+     * (ten sam {@code type}/{@code title}/{@code detail}/{@code WWW-Authenticate}); nie duplikuj tej logiki
+     * lokalnie ani nie wkładaj do {@code detail} komunikatów parsera. Każde 401 liczy {@code security.unauthorized}.
      */
-    private void sendUnauthorized(HttpServletResponse response, String detail) throws IOException {
-        UnauthorizedResponseWriter.write(response, objectMapper, detail);
+    private void sendUnauthorized(HttpServletResponse response, UnauthorizedMetrics.Reason reason) throws IOException {
+        unauthorizedMetrics.record(reason);
+        UnauthorizedResponseWriter.write(response, objectMapper);
     }
 
     /**

@@ -529,11 +529,11 @@ class RoutingServiceTest {
         }
 
         @Test
-        @DisplayName("kontakt nie-social bez queueId nadal kończy się ERROR (bez zmiany)")
+        @DisplayName("BE-231: kontakt asynchroniczny (EMAIL) bez queueId nadal kończy się ERROR; PHONE tu nie trafia (wykluczony w SQL)")
         void shouldStillErrorNonSocialContactWithoutQueue() {
             Contact voice = Contact.builder()
                     .contactId(CONTACT_ID).tenantId(TENANT_ID).queueId(null)
-                    .channel("PHONE").direction("INBOUND").status("QUEUED")
+                    .channel("EMAIL").direction("INBOUND").status("QUEUED")
                     .startedAt(Instant.now()).queuedAt(Instant.now()).build();
             when(contactService.findQueuedContacts(TENANT_ID)).thenReturn(List.of(voice));
 
@@ -654,7 +654,7 @@ class RoutingServiceTest {
         void errorPathZeroRowsIsSilent() {
             Contact voice = Contact.builder()
                     .contactId(CONTACT_ID).tenantId(TENANT_ID).queueId(null)
-                    .channel("PHONE").direction("INBOUND").status("QUEUED")
+                    .channel("EMAIL").direction("INBOUND").status("QUEUED")
                     .startedAt(Instant.now()).queuedAt(Instant.now()).build();
             when(contactService.findQueuedContacts(TENANT_ID)).thenReturn(List.of(voice));
             when(contactService.markQueuedContactWithoutQueueAsError(eq(voice), any(Instant.class)))

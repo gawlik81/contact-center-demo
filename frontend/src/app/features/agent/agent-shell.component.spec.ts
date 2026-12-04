@@ -33,6 +33,7 @@ describe('AgentShellComponent logout cleanup', () => {
             connect: vi.fn(),
             disconnect: vi.fn(),
             onConnect: vi.fn(() => () => undefined),
+            onReconnect: vi.fn(() => () => undefined),
             events$: NEVER,
           },
         },

@@ -47,11 +47,15 @@ import { AsyncContactAcceptService } from '../../../services/async-contact-accep
 import { ContactConflictService, isConflict } from '../../../services/contact-conflict.service';
 import { ContactService } from '../../../services/contact.service';
 import { ContactDraftStore } from '../../../services/contact-draft.store';
+import {
+  ContactThreadSyncStore,
+  EMAIL_THREAD_PAGE_SIZE,
+} from '../../../services/contact-thread-sync.store';
 import { EmailReplyService } from '../../../services/email-reply.service';
 import { EmailThreadMessageComponent } from './email-thread-message/email-thread-message.component';
 import { AiSummaryPanelComponent } from '../../../../../shared/components/ai-summary-panel/ai-summary-panel.component';
 
-const THREAD_PAGE_SIZE = 20;
+const THREAD_PAGE_SIZE = EMAIL_THREAD_PAGE_SIZE;
 
 /** Contiguous run of thread pages starting at page `from`. */
 interface ThreadTail {
@@ -153,7 +157,23 @@ export class EmailContactComponent implements OnInit {
     return html.trim().length > 0 && !this.sending();
   });
 
+  private readonly threadSync = inject(ContactThreadSyncStore);
+
   constructor() {
+    // Publish the newest message shown: after a WebSocket reconnect the resync compares it with
+    // the server while this card is not mounted (FE-152).
+    effect(() => {
+      const root = this.rootMessage();
+      const last = this.thread().at(-1);
+      if (!root || !last || this.loading() || this.error()) return;
+      this.threadSync.note(this.contactId(), {
+        channel: 'EMAIL',
+        rootId: root.threadRootMessageId ?? root.messageIdHeader ?? root.id,
+        newestPage: this.newestPage(),
+        lastId: last.id,
+      });
+    });
+
     // A send that failed while this card was unmounted is reported once when it is shown again.
     effect(() => {
       const contactId = this.contactId();
@@ -213,6 +233,13 @@ export class EmailContactComponent implements OnInit {
     // no-op (guard); it matters for a tab opened by a path that did not.
     this.asyncAccept.accept(this.contactId());
     this.subscribeToWsEvents();
+    // Reconnect resync (FE-152): the same silent single-GET refresh, no skeleton, no toast.
+    this.threadSync.refreshRequests$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        filter((id) => id === this.contactId()),
+      )
+      .subscribe(() => this.requestRefresh(true));
 
     this.templateSearchControl.valueChanges
       .pipe(startWith(''), debounceTime(150), takeUntilDestroyed(this.destroyRef))
@@ -274,7 +301,7 @@ export class EmailContactComponent implements OnInit {
           this.newestPage.set(tail.from + tail.responses.length - 1);
           this.loading.set(false);
           this.scrollToNewestMessage();
-          if (this.refreshPending) this.requestRefresh();
+          if (this.refreshPending) this.requestRefresh(this.pendingSilent);
         },
         error: () => {
           // Keep the opened message visible: the agent can still read and answer it.
@@ -371,8 +398,11 @@ export class EmailContactComponent implements OnInit {
    *   newest MAX_CATCH_UP_PAGES pages are read and flagged `reset`, so the fan-out stays bounded.
    * A message arriving at a page boundary is thus picked up by the follow-up read, not lost.
    */
-  private readTail(rootId: string, page: number): Observable<ThreadTail> {
-    const read = (p: number) => this.emailService.getThread(rootId, p, THREAD_PAGE_SIZE);
+  private readTail(rootId: string, page: number, silent = false): Observable<ThreadTail> {
+    const read = (p: number) =>
+      silent
+        ? this.emailService.getThread(rootId, p, THREAD_PAGE_SIZE, true)
+        : this.emailService.getThread(rootId, p, THREAD_PAGE_SIZE);
     return read(page).pipe(
       switchMap((res): Observable<ThreadTail> => {
         const last = Math.max(0, res.totalPages - 1);
@@ -447,23 +477,28 @@ export class EmailContactComponent implements OnInit {
   private syncPin: (() => void) | null = null;
   private refreshInFlight = false;
   private refreshPending = false;
+  /** Whether the queued refresh may stay silent: a live event queued meanwhile makes it loud. */
+  private pendingSilent = true;
 
-  private requestRefresh(): void {
+  /** `silent` (resync) keeps the global error toast off; a live event refresh is not silent. */
+  private requestRefresh(silent = false): void {
     if (this.destroyed) return;
     const root = this.rootMessage();
     if (this.loading() || this.refreshInFlight || !root) {
+      this.pendingSilent = this.refreshPending ? this.pendingSilent && silent : silent;
       this.refreshPending = true;
       return;
     }
     this.refreshPending = false;
+    this.pendingSilent = true;
     this.refreshInFlight = true;
     const rootId = root.threadRootMessageId ?? root.messageIdHeader ?? root.id;
-    this.readTail(rootId, this.newestPage())
+    this.readTail(rootId, this.newestPage(), silent)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => {
           this.refreshInFlight = false;
-          if (this.refreshPending) this.requestRefresh();
+          if (this.refreshPending) this.requestRefresh(this.pendingSilent);
         }),
       )
       .subscribe({

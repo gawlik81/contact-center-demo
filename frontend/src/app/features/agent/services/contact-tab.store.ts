@@ -81,14 +81,19 @@ export class ContactTabStore {
    * covers the contact tabs (then the agent is not looking at it, so it counts as inactive).
    */
   noteMessageReceived(payload: ContactMessageReceivedPayload): void {
-    const tab = this.tabs().find((t) => t.contactId === payload.contactId);
+    this.markUnread(payload.contactId, payload.channel);
+  }
+
+  /** Same rules as noteMessageReceived, for a caller that knows only contact and channel (FE-152). */
+  markUnread(contactId: string, channel: 'EMAIL' | 'SOCIAL'): void {
+    const tab = this.tabs().find((t) => t.contactId === contactId);
     if (
       !tab ||
       (tab.isActive && !this.calendarOpen()) ||
       (tab.type !== 'EMAIL' && tab.type !== 'SOCIAL')
     )
       return;
-    if (tab.type !== payload.channel) return;
+    if (tab.type !== channel) return;
     if (this.unreadIds().has(tab.contactId)) return;
     this.unreadIds.update((ids) => new Set(ids).add(tab.contactId));
   }

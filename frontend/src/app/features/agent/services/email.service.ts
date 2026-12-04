@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { PagedResponse } from '../../../core/models/paged-response.model';
+import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
 
 export interface EmailAttachment {
   filename: string;
@@ -108,11 +109,14 @@ export class EmailService {
     threadRootMessageId: string,
     page: number,
     size: number,
+    silent = false,
   ): Observable<PagedResponse<EmailMessage>> {
     const params = new HttpParams().set('page', page.toString()).set('size', size.toString());
+    // `silent`: a background refresh (FE-152) must not raise the global error toast.
+    const context = silent ? new HttpContext().set(SKIP_ERROR_TOAST, true) : undefined;
     return this.http.get<PagedResponse<EmailMessage>>(
       `/api/email/threads/${encodeURIComponent(threadRootMessageId)}`,
-      { params },
+      { params, context },
     );
   }
 

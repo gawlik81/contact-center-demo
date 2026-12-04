@@ -25,6 +25,10 @@ import { ContactMessageReceivedPayload, WsEvent } from '../../../models/ws-event
 import { ContactTabStatus } from '../../../models/contact-tab.model';
 import { AsyncContactAcceptService } from '../../../services/async-contact-accept.service';
 import { ContactDraftStore } from '../../../services/contact-draft.store';
+import {
+  ContactThreadSyncStore,
+  SOCIAL_PAGE_SIZE,
+} from '../../../services/contact-thread-sync.store';
 
 @Component({
   selector: 'cc-social-contact',
@@ -46,6 +50,7 @@ export class SocialContactComponent implements OnInit {
   private readonly transloco = inject(TranslocoService);
   private readonly drafts = inject(ContactDraftStore);
   private readonly asyncAccept = inject(AsyncContactAcceptService);
+  private readonly threadSync = inject(ContactThreadSyncStore);
 
   protected readonly loading = signal(true);
   protected readonly loadingMore = signal(false);
@@ -75,6 +80,13 @@ export class SocialContactComponent implements OnInit {
 
   constructor() {
     this.destroyRef.onDestroy(() => (this.destroyed = true));
+    // Publish the newest message shown: after a WebSocket reconnect the resync compares it with
+    // the server while this card is not mounted (FE-152).
+    effect(() => {
+      const newest = this.messages().at(-1);
+      if (!newest || this.loading() || this.error()) return;
+      this.threadSync.note(this.contactId(), { channel: 'SOCIAL', newestId: newest.messageId });
+    });
     // Keep the reply draft in the store so it survives switching to another tab.
     effect(() => {
       const text = this.replyText();
@@ -91,6 +103,13 @@ export class SocialContactComponent implements OnInit {
     this.draftRestored = true;
     this.loadMessages(0, true);
     this.subscribeToWsEvents();
+    // Reconnect resync (FE-152): the same silent refresh, no skeleton, no toast.
+    this.threadSync.refreshRequests$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        filter((id) => id === this.contactId()),
+      )
+      .subscribe(() => this.requestRefresh(true));
   }
 
   private loadMessages(page: number, initial: boolean): void {
@@ -158,17 +177,24 @@ export class SocialContactComponent implements OnInit {
 
   private refreshInFlight = false;
   private refreshPending = false;
+  /** Whether the queued refresh may stay silent: a live event queued meanwhile makes it loud. */
+  private pendingSilent = true;
 
-  private requestRefresh(): void {
+  /** `silent` (resync) keeps the global error toast off; a live event refresh is not silent. */
+  private requestRefresh(silent = false): void {
     if (this.destroyed) return;
     if (this.loading() || this.refreshInFlight) {
+      this.pendingSilent = this.refreshPending ? this.pendingSilent && silent : silent;
       this.refreshPending = true;
       return;
     }
     this.refreshPending = false;
+    this.pendingSilent = true;
     this.refreshInFlight = true;
-    this.socialService
-      .getMessages(this.contactId(), 0, 20)
+    const request$ = silent
+      ? this.socialService.getMessages(this.contactId(), 0, SOCIAL_PAGE_SIZE, true)
+      : this.socialService.getMessages(this.contactId(), 0, SOCIAL_PAGE_SIZE);
+    request$
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => {
@@ -191,7 +217,7 @@ export class SocialContactComponent implements OnInit {
   }
 
   private flushPendingRefresh(): void {
-    if (this.refreshPending) this.requestRefresh();
+    if (this.refreshPending) this.requestRefresh(this.pendingSilent);
   }
 
   private isNearBottom(): boolean {

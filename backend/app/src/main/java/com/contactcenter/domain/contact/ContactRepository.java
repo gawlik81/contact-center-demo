@@ -1778,6 +1778,30 @@ class ContactRepository extends TenantAwareRepository {
   // BE-019: Routing – pobieranie oczekujących kontaktów
   // =========================================================================
 
+  /** Whitelist of table aliases accepted by {@link #routableQueuedPredicate} (the value is concatenated into SQL). */
+  private static final java.util.Set<String> ROUTABLE_PREDICATE_ALIASES = java.util.Set.of("contact", "c");
+
+  /**
+   * Wspólny fragment SQL „routowalne QUEUED" (BE-231/BE-269): kontakt ma kolejkę albo jest kanałem
+   * asynchronicznym (EMAIL/CHAT/SOCIAL_*; legacy NULL channel traktowany jak PHONE). Używany przez
+   * {@link #findQueuedContacts} i {@link #findQueuedContactsForAgentView}.
+   *
+   * <p>Alias jest parametrem, bo w widoku agenta tabela {@code queue} też ma kolumnę {@code queue_id}
+   * (niekwalifikowana nazwa byłaby niejednoznaczna). Definicja „async" musi być zgodna z
+   * {@link ContactChannels#isAsync} (BE-270: jedno źródło prawdy / test parytetu).
+   *
+   * @param alias alias (lub nazwa) tabeli contact w zapytaniu - tylko z białej listy {@code contact}/{@code c}
+   *              (wartość trafia do SQL przez konkatenację); inny alias = {@link IllegalArgumentException}
+   */
+  static String routableQueuedPredicate(String alias) {
+    if (!ROUTABLE_PREDICATE_ALIASES.contains(alias)) {
+      throw new IllegalArgumentException("Unsupported contact table alias: " + alias);
+    }
+    return "(" + alias + ".queue_id IS NOT NULL"
+        + " OR COALESCE(" + alias + ".channel, 'PHONE') IN ('EMAIL', 'CHAT')"
+        + " OR COALESCE(" + alias + ".channel, 'PHONE') LIKE 'SOCIAL%')";
+  }
+
   /**
    * Pobiera kontakty ze statusem QUEUED dla danego tenanta (oczekujące na przydzielenie agenta).
    *
@@ -1807,9 +1831,8 @@ class ContactRepository extends TenantAwareRepository {
                 SELECT * FROM contact
                 WHERE tenant_id = CAST(:tenantId AS uuid)
                   AND status    = 'QUEUED'
-                  AND (queue_id IS NOT NULL
-                       OR COALESCE(channel, 'PHONE') IN ('EMAIL', 'CHAT')
-                       OR COALESCE(channel, 'PHONE') LIKE 'SOCIAL%')
+                  AND """ + routableQueuedPredicate("contact") + """
+
                 ORDER BY queued_at ASC NULLS LAST
                 LIMIT 50
                 """,
@@ -2883,6 +2906,10 @@ class ContactRepository extends TenantAwareRepository {
    * Gdy klient jest znany – zwraca imię i nazwisko; w przeciwnym razie {@code remote_address}.
    * Limit 50 – spójny z {@link #findQueuedContacts}.
    *
+   * <p>BE-269: selekcja „routowalne QUEUED" jest wspólna z {@link #findQueuedContacts}
+   * ({@link #routableQueuedPredicate}) - PHONE bez {@code queue_id} (rozmówca w IVR) nie jest pokazywany
+   * i nie zużywa limitu; kanały async (EMAIL/CHAT/SOCIAL_*) bez kolejki zostają widoczne (jak dotąd).
+   *
    * @param tenantId UUID tenanta
    * @return lista projekcji {@link QueuedContactView} posortowana wg queued_at ASC
    */
@@ -2913,6 +2940,8 @@ class ContactRepository extends TenantAwareRepository {
                   AND cu.tenant_id   = c.tenant_id
             WHERE c.tenant_id = CAST(? AS uuid)
               AND c.status    = 'QUEUED'
+              AND """ + routableQueuedPredicate("c") + """
+
             ORDER BY c.queued_at ASC NULLS LAST
             LIMIT 50
             """,

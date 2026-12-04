@@ -5,6 +5,7 @@ import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactRepositoryTestBridge;
 import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.contact.QueuedContactView;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.queue.QueueAssignmentService;
 import com.contactcenter.domain.queue.QueueService;
@@ -151,6 +152,78 @@ class QueuelessPhoneContactRoutingIntegrationTest {
 
         assertThat(pass).extracting(Contact::getContactId).contains(older.getContactId());
         assertThat(pass).allMatch(c -> c.getQueueId() != null);
+    }
+
+    private Contact insertAsyncQueueless(String channel, Instant queuedAt) {
+        Contact contact = Contact.builder().contactId(UUID.randomUUID()).tenantId(tenantId).queueId(null)
+                .channel(channel).direction("INBOUND").status("QUEUED").remoteAddress("x@example.com")
+                .queuedAt(queuedAt).startedAt(queuedAt).createdAt(queuedAt).updatedAt(queuedAt).build();
+        repository.insert(contact);
+        return contact;
+    }
+
+    @Test
+    @DisplayName("BE-269: widok agenta nie zwraca PHONE QUEUED bez kolejki i one nie zuzywaja LIMIT 50")
+    void agentViewExcludesQueuelessPhoneAndTheyDoNotConsumeLimit() {
+        UUID queueId = insertQueue();
+        Contact queued = insertPhone(queueId, Instant.now().minusSeconds(100));
+        for (int i = 0; i < 60; i++) {
+            insertQueuelessPhone(Instant.now().minusSeconds(500));
+        }
+
+        List<QueuedContactView> view = repository.findQueuedContactsForAgentView(tenantId);
+
+        assertThat(view).extracting(QueuedContactView::contactId).containsExactly(queued.getContactId());
+        assertThat(view.get(0).queueName()).isEqualTo("Q BE-231");
+    }
+
+    @Test
+    @DisplayName("BE-269: kanaly async (EMAIL, SOCIAL_*) bez kolejki pozostaja widoczne w widoku agenta (zachowanie bez zmian)")
+    void agentViewKeepsQueuelessAsyncChannels() {
+        Contact email = insertAsyncQueueless("EMAIL", Instant.now().minusSeconds(300));
+        Contact social = insertAsyncQueueless("SOCIAL_FACEBOOK", Instant.now().minusSeconds(200));
+        Contact phone = insertQueuelessPhone(Instant.now().minusSeconds(400));
+
+        assertThat(repository.findQueuedContactsForAgentView(tenantId)).extracting(QueuedContactView::contactId)
+                .containsExactly(email.getContactId(), social.getContactId())
+                .doesNotContain(phone.getContactId());
+    }
+
+    /**
+     * Note: {@code contact.channel} is NOT NULL (V007), so the legacy "NULL channel = PHONE" branch of
+     * {@code routableQueuedPredicate} cannot be exercised on a real row.
+     */
+    @Test
+    @DisplayName("BE-269 parytet: widok agenta i findQueuedContacts wybieraja ten sam zbior (>50 wierszy, bez innego tenanta i nie-QUEUED)")
+    void agentViewAndRoutingSelectSameContacts() {
+        UUID queueId = insertQueue();
+        Instant base = Instant.now().minusSeconds(10_000);
+        // 55 routable rows (> LIMIT 50): with queue, plus async without queue
+        for (int i = 0; i < 40; i++) {
+            insertPhone(queueId, base.plusSeconds(i));
+        }
+        for (int i = 0; i < 15; i++) {
+            insertAsyncQueueless(i % 2 == 0 ? "EMAIL" : "SOCIAL_WHATSAPP", base.plusSeconds(100 + i));
+        }
+        // excluded from both queries: PHONE without queue, non-QUEUED status, another tenant
+        insertQueuelessPhone(base.minusSeconds(500));
+        Contact active = insertAsyncQueueless("EMAIL", base.minusSeconds(400));
+        jdbc.update("UPDATE contact SET status = 'ACTIVE' WHERE contact_id = ?", active.getContactId());
+        UUID otherTenant = PostgresTestDatabase.insertTenant(jdbc, "Tenant BE-231 other " + UUID.randomUUID());
+        Contact foreign = Contact.builder().contactId(UUID.randomUUID()).tenantId(otherTenant).queueId(null)
+                .channel("EMAIL").direction("INBOUND").status("QUEUED").remoteAddress("o@example.com")
+                .queuedAt(base.minusSeconds(300)).startedAt(base).createdAt(base).updatedAt(base).build();
+        TenantContext.setTenantId(otherTenant);
+        repository.insert(foreign);
+        TenantContext.setTenantId(tenantId);
+
+        List<UUID> routing = repository.findQueuedContacts(tenantId).stream().map(Contact::getContactId).toList();
+        List<UUID> view = repository.findQueuedContactsForAgentView(tenantId).stream()
+                .map(QueuedContactView::contactId).toList();
+
+        assertThat(routing).hasSize(50);
+        assertThat(view).containsExactlyElementsOf(routing);
+        assertThat(routing).doesNotContain(active.getContactId(), foreign.getContactId());
     }
 
     @Test

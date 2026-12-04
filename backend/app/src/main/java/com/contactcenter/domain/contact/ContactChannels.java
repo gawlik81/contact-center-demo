@@ -33,6 +33,10 @@ public final class ContactChannels {
      * Note: {@code CHAT} is NOT a persisted channel today ({@code chk_contact_channel} allows PHONE, EMAIL,
      * SOCIAL_*); it is kept so a future chat channel is automatically treated as async (limit, release, cleanup
      * decisions must be revisited when it is added).
+     *
+     * <p>The SQL twin of this definition is {@code ContactRepository#routableQueuedPredicate} (shared by
+     * {@code findQueuedContacts} and {@code findQueuedContactsForAgentView}); keep both in sync (BE-270 tracks a
+     * single source of truth / parity test).
      */
     public static boolean isAsync(String channel) {
         return "EMAIL".equals(channel) || "CHAT".equals(channel) || isSocial(channel);

@@ -40,6 +40,10 @@ public final class ContactRepositoryTestBridge {
         return repository.findQueuedContacts(tenantId);
     }
 
+    public List<QueuedContactView> findQueuedContactsForAgentView(UUID tenantId) {
+        return repository.findQueuedContactsForAgentView(tenantId);
+    }
+
     public int markErrorIfQueuedWithoutQueue(Contact c, Instant endedAt) {
         return repository.markErrorIfQueuedWithoutQueue(c.getContactId(), c.getTenantId(), c.getStartedAt(), endedAt);
     }

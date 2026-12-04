@@ -6543,3 +6543,51 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — wszystkie uwagi adresowane; pozostają hipotetyczne luki detekcji multipart (klasowe `consumes`, `Part`, metody dziedziczone) i `Class.forName` z inicjalizacją — Minor/Nit.
+
+## Review: BE-268 + BE-271 (+BE-236 N1) — 2026-12-04
+
+Testy uruchomione lokalnie (JDK 21): WsCloseReasonDecoratorFactoryTest (5), StompSubscribeAuthorizationE2ETest (19), StompErrorCodeHandlerTest (10), AuthServiceTest (nested), WebSocketAuthInterceptorTest, GlobalExceptionHandlerTest - zielone.
+
+### Blocker
+_None identified._
+
+### Major
+- **AuthServiceImpl.java:~270-282 (BE-271)** Metryka `auth.refresh.rejected` nie obejmuje odmów `DisabledException` (użytkownik nieaktywny, tenant nieaktywny) - dwóch z czterech realnych powodów odrzucenia refresh poza `InvalidTokenException`. Dashboard/alert "odmowy refresh" zaniży liczbę po dezaktywacji tenanta (dokładnie scenariusz masowych odmów). Dodaj `USER_INACTIVE`, `TENANT_INACTIVE` do `RefreshRejection` i inkrementuj przed rzuceniem `DisabledException` (wyjątek i jego odpowiedź zostają). Jeśli celowo poza zakresem - nazwij licznik/Javadoc "invalid token" i zapisz follow-up.
+
+### Minor
+- **WsCloseReasonRegistry.java:28-33** Silne odrzucenie przy 10k wpisach jest bezgłośne - fallback WS_INTERNAL zamiast `WS_TOKEN_INVALID` oznacza dla klienta zwykły reconnect ze starym tokenem zamiast refresh. Dodaj licznik `ws.close_reason.dropped` + `log.warn` raz na N s. Sprawdzenie `size() < MAX` i `put` nie jest atomowe (przekroczenie o liczbę wątków - nieszkodliwe, ale komentarz "bounded" jest przybliżony).
+- **StompErrorCodeHandler.java:91** Dla `clientMessage == null` używany jest `base`, który nie ma sessionId (dekodowanie/parsowanie ramki) -> `record` jest cichym no-opem i opiera się na fallbacku. Zachowanie poprawne, ale warto komentarz oraz test "bez sessionId nie zapisuje".
+- **GlobalExceptionHandler.java:235 / UnauthorizedResponseWriter.java:21** `UnauthorizedResponseWriter` upubliczniono tylko dla stałej, a handler używa FQCN inline. Czytelniej: publiczna stała w osobnym `AuthMessages`/`UnauthorizedDetail`, zwykły import. Handler dla `InvalidTokenException` jest globalny: dziś wyjątek jest rzucany WYŁĄCZNIE w `AuthServiceImpl.refresh` (sprawdzone grepem - brak reset hasła/zaproszeń), więc nie połyka niczego innego; ale każde przyszłe użycie dostanie jednolity detail - dodaj Javadoc na `InvalidTokenException`/handlerze.
+- **AuthServiceImpl.java:~270** Odpowiedź dla nieaktywnego usera/tenanta różni się od jednolitego 401 (DisabledException) - pozostaje wyrocznia "token poprawny, konto wyłączone". Świadoma decyzja? Jeśli tak, odnotuj w BE-257/271.
+- **StompSubscribeAuthorizationE2ETest closeReasonArrivesEvenWhenErrorFrameMayBeLost** Test nie dowodzi zgubienia ramki: klient i tak ją odbiera do kolejki, a asercja `isBetween(0, 10)` jest tautologią (bezwartościowa). Realnie pokrycie "ramka zgubiona" daje tylko test jednostkowy dekoratora (record bez żadnej ramki). Usuń tautologię albo zasymuluj zgubienie (zamknij sesję przez `WebSocketSession.close` po stronie serwera bez wysyłania ERROR / lub zablokuj outbound) i zweryfikuj reason.
+- **WsCloseReasonDecoratorFactory.java:70** `status.getReason() != null` pomija zamknięcia 1002 z własnym reason - OK; ale `CloseStatus.PROTOCOL_ERROR` z pustym `""` reason też nie jest nadpisany. Nit.
+
+### Nit
+- Fallback WS_INTERNAL dla każdego 1002 bez kodu: poprawny (klient robi reconnect z backoffem, zgodnie z "nieznany błąd"), ale pomieszanie "ramka niezdekodowana" z "wewnętrzny błąd" - zostaw w Javadoc (jest).
+- `WebSocketConfig.closeReasons` jako pole poza beanem: OK i bezpieczne wieloinstancyjnie (rejestr jest lokalny per instancja, klucz = sessionId lokalnej sesji), ale nie da się go wstrzyknąć/zmierzyć (brak gauge rozmiaru). Rozważ `Gauge` na `size()`.
+
+### Weryfikacje (bez uwag)
+- Kolejność close vs ERROR bez zmian: dekorator opakowuje sesję przekazywaną do `SubProtocolWebSocketHandler`; Spring owija ją w `ConcurrentWebSocketSessionDecorator` jeszcze raz, więc jego close/lock/bufor działają jak wcześniej; `close(CloseStatus)` jest jedynym nadpisaniem. Brak `instanceof`/unwrap sesji w repozytorium (terminator, registry, closer operują na sessionId).
+- Sprzątanie: `afterConnectionClosed` dekoratora wywoływane dla każdej ścieżki (także zamknięcie transportu przez klienta) + `take` przy własnym close. Brak wycieku poza dropem >10k.
+- reason = bare enum name (<=~20 B), brak PII. Test E2E dla CONNECT/SUBSCRIBE/closer potwierdza kody 1002 + reason.
+- BE-236 N1: stały `message`, szczegół tylko w logu. Poprawne.
+- Kardynalność `auth.refresh.rejected`: 4 tagi (zamknięty enum), bez tokenów/id. OK.
+
+### Positive Observations
+- Rejestr zapisywany PRZED wysłaniem ramki (odporny na jej utratę); dekorator tylko na statusie 1002 bez reason - minimalna ingerencja; wyczerpujący test jednostkowy (wszystkie wartości `WsErrorCode`, limit 123 B).
+- Test `assertRefreshRejected` sprawdza dokładnie jeden inkrement i zero w pozostałych tagach.
+
+### Summary
+⭐⭐⭐⭐ (4/5) - solidna, minimalnie inwazyjna implementacja bez blockerów; do poprawy: kompletność metryki (DisabledException), zbędna tautologia w teście "zgubionej ramki", brak sygnału przy dropie rejestru.
+
+## Re-review: BE-268 + BE-271 (+BE-236 N1) — 2026-12-04
+
+Testy (JDK 21, foreground): StompSubscribeAuthorizationE2ETest 19/19, WsCloseReasonDecoratorFactoryTest 6/6, StompErrorCodeHandlerTest 11/11, GlobalExceptionHandlerTest (nested) 26/26 - zielone.
+
+- Major (metryka bez user/tenant inactive): naprawione - `USER_INACTIVE`/`TENANT_INACTIVE` liczone przed rzuceniem, odpowiedzi bez zmian.
+- Registry: licznik dropu, WARN co 10 s (CAS), gauge rozmiaru, udokumentowana przybliżona granica - OK. Nit: `meters.gauge(..., codes, ...)` trzyma słabą referencję, ale mapa jest silnie trzymana przez rejestr - bezpieczne.
+- Komentarz/test null-sessionId, `AuthErrorMessages.UNIFORM_DETAIL`, test E2E bez tautologii - zaadresowane.
+- Otwarte (świadomie): wyrocznia DisabledException (BE-256).
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) - wszystkie uwagi zaadresowane, brak regresji; można mergować.

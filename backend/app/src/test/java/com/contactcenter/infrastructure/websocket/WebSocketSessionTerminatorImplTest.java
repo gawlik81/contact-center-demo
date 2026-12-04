@@ -119,7 +119,12 @@ class WebSocketSessionTerminatorImplTest {
 
         assertThat(order).as("local close -> marker -> local close AGAIN").containsExactly("close", "marker", "close");
         assertThat(open.get()).as("session registered in the window was closed by the second pass").isZero();
-        verify(bus).publishCloseUser(TENANT, USER, SessionCloseReason.ROLE_CHANGED);
+        // the envelope for the other instances goes out only AFTER the second local pass
+        var inOrder = inOrder(closer, revocation, bus);
+        inOrder.verify(closer).closeUser(TENANT, USER, SessionCloseReason.ROLE_CHANGED);
+        inOrder.verify(revocation).revokeUserTokensIssuedBefore(any(), any());
+        inOrder.verify(closer).closeUser(TENANT, USER, SessionCloseReason.ROLE_CHANGED);
+        inOrder.verify(bus).publishCloseUser(TENANT, USER, SessionCloseReason.ROLE_CHANGED);
     }
 
     @Test

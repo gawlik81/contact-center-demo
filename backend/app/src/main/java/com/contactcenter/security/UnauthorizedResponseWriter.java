@@ -25,9 +25,10 @@ final class UnauthorizedResponseWriter {
     /**
      * Jedyny {@code detail} każdej odpowiedzi 401 (BE-257): bez komunikatów parsera JWT i bez rozróżnienia przyczyn
      * (brak tokenu / zły token / unieważniony) - klient nie dostaje wyroczni; przyczynę widać tylko w metryce
-     * {@code security.unauthorized{reason}}.
+     * {@code security.unauthorized{reason}}. Od BE-271 używany także w odmowach {@code /api/auth/refresh}
+     * ({@code auth.refresh.rejected{reason}}).
      */
-    static final String UNIFORM_DETAIL = "Brak uwierzytelnienia lub token nieważny. Zaloguj się ponownie.";
+    static final String UNIFORM_DETAIL = AuthErrorMessages.UNIFORM_DETAIL;
 
     private UnauthorizedResponseWriter() {
     }

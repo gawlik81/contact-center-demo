@@ -311,6 +311,24 @@ class WebSocketAuthInterceptorTest {
                     .isInstanceOfSatisfying(StompRejectedException.class,
                             e -> assertThat(e.getCode()).isEqualTo(WsErrorCode.WS_TOKEN_INVALID));
         }
+
+        @Test
+        @DisplayName("BE-236 N1: komunikat parsera JWT nie wycieka do nagłówka message (stała, także dla wygasłego)")
+        void parserMessageDoesNotLeakIntoRejectionMessage() {
+            for (JwtValidationException parserFailure : new JwtValidationException[]{
+                    new JwtValidationException("Nieprawidłowy podpis tokenu JWT: sekret-szczegół-parsera"),
+                    new JwtValidationException("sekret-szczegół-parsera wygasł",
+                            new io.jsonwebtoken.ExpiredJwtException(null, null, "sekret-szczegół-parsera"))}) {
+                org.mockito.Mockito.doThrow(parserFailure).when(jwtParser).parse(anyString());
+                Message<?> message = buildConnectMessage("Bearer x.y.z", null);
+
+                assertThatThrownBy(() -> interceptor.preSend(message, channel))
+                        .isInstanceOfSatisfying(StompRejectedException.class, e -> {
+                            assertThat(e.getMessage()).isEqualTo(WebSocketAuthInterceptor.INVALID_TOKEN_MESSAGE);
+                            assertThat(e.getMessage()).doesNotContain("sekret").doesNotContain("podpis");
+                        });
+            }
+        }
     }
 
     // =========================================================================

@@ -18,6 +18,7 @@ import com.contactcenter.domain.websocket.SessionCloseReason;
 import com.contactcenter.domain.websocket.WebSocketSessionTerminator;
 import com.contactcenter.security.*;
 import com.contactcenter.security.JwtParser.JwtClaims;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
@@ -74,6 +75,44 @@ class AuthServiceImpl implements AuthService {
     private final PendingLoginTracker pendingLoginTracker;
     private final WebSocketSessionTerminator webSocketSessionTerminator;
     private final TenantStatusGate tenantStatusGate;
+    private final MeterRegistry meters;
+
+    /** BE-271: counter of refused {@code /api/auth/refresh} calls, tag {@code reason} from {@link RefreshRejection}. */
+    static final String METRIC_REFRESH_REJECTED = "auth.refresh.rejected";
+
+    /**
+     * BE-271: closed set of the reasons a refresh is refused with {@link InvalidTokenException}. The client always gets
+     * the same 401 {@code detail}; the reason is visible only in the DEBUG log and in this tag (low cardinality: never
+     * a token, user or tenant id).
+     */
+    enum RefreshRejection {
+        /** The refresh token value is unknown. */
+        UNKNOWN_TOKEN,
+        /** The refresh token was revoked (logout, rotation replay). */
+        REVOKED_TOKEN,
+        /** The refresh token passed its expiry. */
+        EXPIRED_TOKEN,
+        /** The refresh token points at a user that no longer exists. */
+        USER_NOT_FOUND,
+        /** The user is inactive (refused with DisabledException, not InvalidTokenException - see BE-256). */
+        USER_INACTIVE,
+        /** The user's tenant is INACTIVE (refused with DisabledException - see BE-256). */
+        TENANT_INACTIVE;
+
+        String tag() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    private void countRefreshRejected(RefreshRejection reason) {
+        meters.counter(METRIC_REFRESH_REJECTED, "reason", reason.tag()).increment();
+    }
+
+    private InvalidTokenException refreshRefused(RefreshRejection reason) {
+        countRefreshRejected(reason);
+        log.debug("[Auth] Refresh odrzucony: reason={}", reason);
+        return new InvalidTokenException(AuthErrorMessages.UNIFORM_DETAIL);
+    }
 
     // =========================================================================
     // Login
@@ -222,21 +261,24 @@ class AuthServiceImpl implements AuthService {
         RefreshToken refreshToken = refreshTokenRepository.findByToken(request.refreshToken())
                 .orElseThrow(() -> {
                     log.warn("[Auth] Nieznany refresh token: {}", maskToken(request.refreshToken()));
-                    return new InvalidTokenException("Nieprawidłowy refresh token");
+                    return refreshRefused(RefreshRejection.UNKNOWN_TOKEN);
                 });
 
         if (!refreshToken.isValid()) {
             log.warn("[Auth] Użyto wygasłego lub unieważnionego refresh tokenu. userId={}",
                     refreshToken.getUserId());
-            throw new InvalidTokenException("Refresh token wygasł lub został unieważniony");
+            throw refreshRefused(refreshToken.isRevoked() ? RefreshRejection.REVOKED_TOKEN
+                    : RefreshRejection.EXPIRED_TOKEN);
         }
 
         // Pobierz użytkownika i unieważnij stary token (rotation)
         AppUser user = appUserRepository.findById(refreshToken.getUserId())
-                .orElseThrow(() -> new InvalidTokenException("Użytkownik nie istnieje"));
+                .orElseThrow(() -> refreshRefused(RefreshRejection.USER_NOT_FOUND));
 
         if (!user.isActive()) {
             log.warn("[Auth] Próba refresh dla nieaktywnego użytkownika: userId={}", user.getId());
+            // counted, but the 403 response is deliberately unchanged (disabled-account differences: BE-256)
+            countRefreshRejected(RefreshRejection.USER_INACTIVE);
             throw new DisabledException("Konto użytkownika jest nieaktywne");
         }
 
@@ -245,6 +287,7 @@ class AuthServiceImpl implements AuthService {
         // (bez tenanta) pomijany bez żadnego odczytu.
         if (tenantStatusGate.isBlocked(user.getTenantId())) {
             log.warn("[Auth] Próba refresh użytkownika nieaktywnego tenanta: userId={}", user.getId());
+            countRefreshRejected(RefreshRejection.TENANT_INACTIVE); // response unchanged (BE-256)
             throw new DisabledException("Tenant jest nieaktywny");
         }
 

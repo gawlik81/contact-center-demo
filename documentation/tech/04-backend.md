@@ -1080,6 +1080,13 @@ głębokość, odporna na cykle); interceptory rzucają `StompRejectedException(
 | `WS_INTERNAL` | każdy inny wyjątek; ramka ma ogólny `message` bez szczegółów wewnętrznych, przyczyna logowana na ERROR | `StompErrorCodeHandler` |
 
 Po każdej ramce ERROR sesja jest zamykana. Klient traktuje nieznany (przyszły) kod jak `WS_INTERNAL`.
+**Kod w `CloseStatus.reason` (BE-268, fallback dla zgubionej ramki ERROR):** zamknięcie po ramce ERROR ma status `1002`
+(PROTOCOL_ERROR, jak w Springu) i `reason` równy DOKŁADNIE kodowi z ramki (np. `WS_FORBIDDEN`; bez prefiksu, spacji, identyfikatorów).
+Close po PROTOCOL_ERROR bez zapisanego kodu (np. nieparsowalna ramka) niesie `WS_INTERNAL`. Zamknięcia sesji po
+unieważnieniu/terminie (`WebSocketSessionCloser`): `WS_TOKEN_INVALID` (logout, dezaktywacja, zmiana roli/hasła, dezaktywacja
+tenanta) lub `WS_TOKEN_EXPIRED` (exp tokenu, twardy limit). Ramka ERROR pozostaje ścieżką główną; `reason` jest best-effort
+(proxy mogą go obciąć). Nagłówek `message` przy odrzuceniu JWT jest STAŁY (`Nieprawidłowy token JWT`) - komunikat parsera
+nie wycieka do klienta (BE-236 N1); klient klasyfikuje wyłącznie po `code`/`reason`.
 Uwagi: `WS_TOKEN_EXPIRED` jest zgłaszany WYŁĄCZNIE przy CONNECT/STOMP (wygaśnięcie tokenu w trakcie otwartej sesji nie
 generuje żadnego ERROR); `WS_NO_SESSION` to błąd protokołu klienta (SUBSCRIBE/SEND przed poprawnym CONNECT), a NIE sygnał
 do odświeżenia tokenu — klient łączy się ponownie z backoffem; ramki nieparsowalne też dostają `WS_INTERNAL` (log: WARN bez

@@ -86,7 +86,8 @@ class AuthServiceSessionTest {
     void setUp() {
         authService = new AuthServiceImpl(authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
-                loginRateLimiter, userService, pendingLoginTracker, terminator, tenantStatusGate);
+                loginRateLimiter, userService, pendingLoginTracker, terminator, tenantStatusGate,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         Tenant tenant = new Tenant();
         tenant.setName("T");
         when(tenantService.findTenantEntity(any())).thenReturn(Optional.of(tenant));

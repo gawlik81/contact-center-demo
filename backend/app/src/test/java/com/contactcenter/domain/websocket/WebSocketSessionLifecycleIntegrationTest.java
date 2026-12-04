@@ -272,7 +272,11 @@ class WebSocketSessionLifecycleIntegrationTest {
 
     /** A token of login session {@code sid} issued {@code ageSeconds} ago. */
     private static String tokenOfSession(String role, UUID tenant, UUID user, UUID sid, long ageSeconds) {
-        long now = Instant.now().getEpochSecond();
+        return tokenOfSession(role, tenant, user, sid, ageSeconds, Instant.now().getEpochSecond());
+    }
+
+    /** As above, with the "now" (epoch seconds) fixed by the caller so it can assert on the exact {@code iat}. */
+    private static String tokenOfSession(String role, UUID tenant, UUID user, UUID sid, long ageSeconds, long now) {
         return token(role, tenant, user, now + 600 + ageSeconds /* unique string per age */, now - ageSeconds, sid);
     }
 
@@ -621,10 +625,10 @@ class WebSocketSessionLifecycleIntegrationTest {
         UUID tenant = UUID.randomUUID();
         UUID user = UUID.randomUUID();
         UUID sid = UUID.randomUUID();
-        // issued-at fixed ONCE, at token creation (the same instant the token carries as its iat claim)
+        // "now" fixed ONCE: the token's iat claim and the instant asserted on the revocation marker are the same value
         long nowSeconds = Instant.now().getEpochSecond();
         Instant oldTokenIssuedAt = Instant.ofEpochSecond(nowSeconds - 30);
-        String oldToken = token("SUPERVISOR", tenant, user, nowSeconds + 600 + 30, nowSeconds - 30, sid);
+        String oldToken = tokenOfSession("SUPERVISOR", tenant, user, sid, 30, nowSeconds);
         Client victim = new Client(a, oldToken);
         assertThat(victim.connected()).isTrue();
 
@@ -633,7 +637,7 @@ class WebSocketSessionLifecycleIntegrationTest {
         // BE-254: the terminator closes the local session FIRST and writes the "revoked since" marker afterwards (see its
         // Javadoc: the window is documented and closed by the second local pass). The closed victim therefore proves only
         // step 1; reconnecting with the old token before step 2 legitimately succeeds. Wait for the marker (what this test
-        // is about) instead of racing it. The token's iat is "now - 30 s" (tokenOfSession).
+        // is about) instead of racing it.
         await().alias("revoked-since marker written for the old token").atMost(Duration.ofSeconds(30))
                 .until(() -> a.revocation().isRevoked(user, sid, oldTokenIssuedAt));
 

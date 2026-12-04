@@ -80,6 +80,7 @@ class StompSubscribeAuthorizationE2ETest {
     @Import({WebSocketConfig.class, WebSocketAuthInterceptor.class,
             StompDestinationAuthorizationInterceptor.class, WebSocketController.class,
             com.contactcenter.infrastructure.websocket.WebSocketSessionRegistry.class, com.contactcenter.infrastructure.websocket.WebSocketSessionProperties.class,
+            com.contactcenter.infrastructure.websocket.WebSocketSessionCloser.class,
             StompConnectedSendTracker.class})
     static class TestApp {
         @Bean
@@ -156,6 +157,9 @@ class StompSubscribeAuthorizationE2ETest {
 
     @Autowired
     StompConnectedSendTracker connectTracker;
+
+    @Autowired
+    com.contactcenter.infrastructure.websocket.WebSocketSessionCloser sessionCloser;
 
     private final List<StompSession> sessions = new CopyOnWriteArrayList<>();
 
@@ -402,6 +406,7 @@ class StompSubscribeAuthorizationE2ETest {
     private final class RawStomp implements AutoCloseable {
         final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
         final CountDownLatch closed = new CountDownLatch(1);
+        volatile CloseStatus closeStatus;
         final WebSocketSession ws;
 
         RawStomp() throws Exception {
@@ -413,9 +418,16 @@ class StompSubscribeAuthorizationE2ETest {
 
                 @Override
                 public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+                    closeStatus = status;
                     closed.countDown();
                 }
             }, "ws://localhost:" + port + "/ws-native").get(10, TimeUnit.SECONDS);
+        }
+
+        /** BE-268: the close status the CLIENT saw (waits for the close). */
+        CloseStatus awaitClose() throws InterruptedException {
+            assertThat(closed.await(15, TimeUnit.SECONDS)).as("polaczenie zamkniete").isTrue();
+            return closeStatus;
         }
 
         void send(String frame) throws Exception {
@@ -489,7 +501,7 @@ class StompSubscribeAuthorizationE2ETest {
             raw.connect("Bearer expired");
             var error = raw.awaitFrame("ERROR");
             assertThat(error).containsEntry("code", "WS_TOKEN_EXPIRED");
-            assertThat(error.get("message")).isEqualTo("Nieprawid\u0142owy token JWT: Token JWT wygasl");
+            assertThat(error.get("message")).isEqualTo("Nieprawid\u0142owy token JWT"); // BE-236 N1: constant, no parser text
         }
     }
 
@@ -500,7 +512,7 @@ class StompSubscribeAuthorizationE2ETest {
             raw.connect("Bearer garbage");
             var error = raw.awaitFrame("ERROR");
             assertThat(error).containsEntry("code", "WS_TOKEN_INVALID");
-            assertThat(error.get("message")).isEqualTo("Nieprawid\u0142owy token JWT: bad token");
+            assertThat(error.get("message")).isEqualTo("Nieprawid\u0142owy token JWT"); // BE-236 N1
         }
     }
 
@@ -537,6 +549,83 @@ class StompSubscribeAuthorizationE2ETest {
             var error = raw.awaitFrame("ERROR");
             assertThat(error).containsEntry("code", "WS_INTERNAL");
             assertThat(error.get("message")).doesNotContain("secret").doesNotContain("jdbc");
+        }
+    }
+
+    // ---- BE-268: kod bledu rowniez w CloseStatus.reason (fallback dla zgubionej ramki ERROR) ----
+
+    private static void assertCloseReason(CloseStatus status, String expectedCode) {
+        assertThat(status.getCode()).as("close status code").isEqualTo(1002);
+        assertThat(status.getReason()).as("close reason = bare BE-236 code").isEqualTo(expectedCode);
+    }
+
+    @Test
+    @DisplayName("BE-268: close po odrzuceniu niesie w reason dokladnie ten sam kod co ramka ERROR (kazdy z kodow z CONNECT/SUBSCRIBE)")
+    void closeReasonEqualsErrorFrameCode() throws Exception {
+        try (RawStomp raw = new RawStomp()) {
+            raw.connect(null);
+            assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_TOKEN_MISSING");
+            assertCloseReason(raw.awaitClose(), "WS_TOKEN_MISSING");
+        }
+        try (RawStomp raw = new RawStomp()) {
+            raw.connect("Bearer expired");
+            assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_TOKEN_EXPIRED");
+            assertCloseReason(raw.awaitClose(), "WS_TOKEN_EXPIRED");
+        }
+        try (RawStomp raw = new RawStomp()) {
+            raw.connect("Bearer garbage");
+            assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_TOKEN_INVALID");
+            assertCloseReason(raw.awaitClose(), "WS_TOKEN_INVALID");
+        }
+        try (RawStomp raw = new RawStomp()) {
+            raw.send("SUBSCRIBE\nid:sub-0\ndestination:/topic/user/" + AGENT1 + "/events\n\n");
+            assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_NO_SESSION");
+            assertCloseReason(raw.awaitClose(), "WS_NO_SESSION");
+        }
+        try (RawStomp raw = new RawStomp()) {
+            raw.connectAndAwaitReady("Bearer agent1");
+            raw.send("SUBSCRIBE\nid:sub-0\ndestination:/topic/tenant/" + T2 + "/agents\n\n");
+            assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_FORBIDDEN");
+            assertCloseReason(raw.awaitClose(), "WS_FORBIDDEN");
+        }
+        try (RawStomp raw = new RawStomp()) {
+            raw.connect("Bearer boom");
+            assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_INTERNAL");
+            assertCloseReason(raw.awaitClose(), "WS_INTERNAL");
+        }
+    }
+
+    @Test
+    @DisplayName("BE-268: reason jest poprawny rowniez przy wyscigowym czasie (SUBSCRIBE zaraz po CONNECTED, bez czekania "
+            + "na tracker); czy ramka ERROR zginela zalezy od wyscigu BE-254 - prawdziwy przypadek bez ramki pokrywa "
+            + "WsCloseReasonDecoratorFactoryTest")
+    void closeReasonIsCorrectUnderRacyTiming() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            try (RawStomp raw = new RawStomp()) {
+                raw.connect("Bearer agent1");
+                // NO awaiting of the send tracker: the rejected SUBSCRIBE races with the CONNECTED send (BE-254 window)
+                raw.send("SUBSCRIBE\nid:sub-0\ndestination:/topic/tenant/" + T2 + "/agents\n\n");
+                assertCloseReason(raw.awaitClose(), "WS_FORBIDDEN");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("BE-268: zamkniecie sesji po uniewaznieniu/terminie (WebSocketSessionCloser) -> reason WS_TOKEN_INVALID / WS_TOKEN_EXPIRED")
+    void sessionCloserCloseCarriesReason() throws Exception {
+        try (RawStomp raw = new RawStomp()) {
+            raw.connectAndAwaitReady("Bearer agent1");
+            assertThat(sessionCloser.closeUser(T1, AGENT1, com.contactcenter.domain.websocket.SessionCloseReason.LOGOUT))
+                    .isEqualTo(1);
+            assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_TOKEN_INVALID");
+            assertCloseReason(raw.awaitClose(), "WS_TOKEN_INVALID");
+        }
+        try (RawStomp raw = new RawStomp()) {
+            raw.connectAndAwaitReady("Bearer agent1");
+            assertThat(sessionCloser.closeUser(T1, AGENT1,
+                    com.contactcenter.domain.websocket.SessionCloseReason.TOKEN_EXPIRED)).isEqualTo(1);
+            assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_TOKEN_EXPIRED");
+            assertCloseReason(raw.awaitClose(), "WS_TOKEN_EXPIRED");
         }
     }
 

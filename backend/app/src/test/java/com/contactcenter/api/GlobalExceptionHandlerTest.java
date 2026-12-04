@@ -54,6 +54,17 @@ class GlobalExceptionHandlerTest {
         webRequest = new ServletWebRequest(request);
     }
 
+    @Test
+    @DisplayName("BE-271: InvalidTokenException -> 401 z jednolitym detail (nie z komunikatem wyjątku)")
+    void invalidToken_returnsUniformDetail() {
+        ResponseEntity<ProblemDetail> response = handler.handleInvalidTokenException(
+                new com.contactcenter.domain.user.InvalidTokenException("sekretny-powod"), webRequest);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody().getDetail())
+                .isEqualTo(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+    }
+
     // =========================================================================
     // Testy CrossTenantAccessException – kryterium akceptacji BE-002
     // =========================================================================

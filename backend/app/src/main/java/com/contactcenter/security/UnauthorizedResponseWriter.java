@@ -22,14 +22,21 @@ final class UnauthorizedResponseWriter {
 
     static final String ERROR_BASE_URI = "https://contactcenter.io/errors/";
 
+    /**
+     * Jedyny {@code detail} każdej odpowiedzi 401 (BE-257): bez komunikatów parsera JWT i bez rozróżnienia przyczyn
+     * (brak tokenu / zły token / unieważniony) - klient nie dostaje wyroczni; przyczynę widać tylko w metryce
+     * {@code security.unauthorized{reason}}.
+     */
+    static final String UNIFORM_DETAIL = "Brak uwierzytelnienia lub token nieważny. Zaloguj się ponownie.";
+
     private UnauthorizedResponseWriter() {
     }
 
-    static void write(HttpServletResponse response, ObjectMapper objectMapper, String detail) throws IOException {
+    static void write(HttpServletResponse response, ObjectMapper objectMapper) throws IOException {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
         problem.setType(URI.create(ERROR_BASE_URI + "unauthorized"));
         problem.setTitle("Brak uwierzytelnienia");
-        problem.setDetail(detail);
+        problem.setDetail(UNIFORM_DETAIL);
         // String zamiast Instant – ObjectMapper w filtrze może nie mieć modułu JSR310
         problem.setProperty("timestamp", Instant.now().toString());
 

@@ -50,11 +50,13 @@ class TenantFilterTest {
 
     private TenantFilter tenantFilter;
     private ObjectMapper objectMapper;
+    private io.micrometer.core.instrument.simple.SimpleMeterRegistry meters;
 
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        tenantFilter = new TenantFilter(jwtParser, objectMapper);
+        meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        tenantFilter = new TenantFilter(jwtParser, objectMapper, new UnauthorizedMetrics(meters));
     }
 
     @AfterEach
@@ -369,6 +371,97 @@ class TenantFilterTest {
             tenantFilter.doFilter(request, response, filterChain);
 
             assertThat(TenantContext.getTenantIdOrNull()).isNull();
+        }
+    }
+
+    // =========================================================================
+    // BE-257: jednolity detail 401 + licznik odmów
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-257: jednolity detail 401 (bez komunikatów parsera) i licznik security.unauthorized")
+    class UniformDetailAndMetrics {
+
+        private String detailOf(MockHttpServletResponse response) throws Exception {
+            return objectMapper.readTree(response.getContentAsString()).get("detail").asText();
+        }
+
+        private MockHttpServletResponse writtenByEntryPoint() throws Exception {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            new UnauthorizedEntryPoint(objectMapper, new UnauthorizedMetrics(
+                    new io.micrometer.core.instrument.simple.SimpleMeterRegistry()))
+                    .commence(new MockHttpServletRequest("GET", "/api/contacts"), response, null);
+            return response;
+        }
+
+        private double count(String reason) {
+            io.micrometer.core.instrument.Counter c = meters.find("security.unauthorized").tag("reason", reason).counter();
+            return c == null ? 0 : c.count();
+        }
+
+        @Test
+        @DisplayName("JwtValidationException: ten sam detail co UnauthorizedEntryPoint, komunikat parsera nieujawniony")
+        void invalidToken_hasUniformDetailWithoutParserMessage() throws Exception {
+            when(jwtParser.parse(anyString()))
+                    .thenThrow(new JwtValidationException("Nieprawidłowy token JWT: sekret-szczegół-parsera"));
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/contacts");
+            request.addHeader("Authorization", "Bearer bad.token");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            tenantFilter.doFilter(request, response, filterChain);
+
+            assertThat(response.getStatus()).isEqualTo(401);
+            assertThat(detailOf(response)).isEqualTo(UnauthorizedResponseWriter.UNIFORM_DETAIL)
+                    .isEqualTo(detailOf(writtenByEntryPoint()));
+            assertThat(response.getContentAsString()).doesNotContain("sekret-szczegół-parsera")
+                    .doesNotContain("Nieprawidłowy token");
+            assertThat(response.getHeader("WWW-Authenticate")).isEqualTo("Bearer");
+            assertThat(count("invalid_token")).isEqualTo(1.0);
+        }
+
+        @Test
+        @DisplayName("wygasły token: reason=expired (nie invalid_token), ten sam jednolity detail")
+        void expiredToken_isCountedAsExpired() throws Exception {
+            when(jwtParser.parse(anyString())).thenThrow(new JwtValidationException("Token JWT wygasł",
+                    new io.jsonwebtoken.ExpiredJwtException(null, null, "exp")));
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/contacts");
+            request.addHeader("Authorization", "Bearer old.token");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            tenantFilter.doFilter(request, response, filterChain);
+
+            assertThat(detailOf(response)).isEqualTo(UnauthorizedResponseWriter.UNIFORM_DETAIL);
+            assertThat(count("expired")).isEqualTo(1.0);
+            assertThat(count("invalid_token")).isZero();
+        }
+
+        @Test
+        @DisplayName("brak nagłówka Authorization: jednolity detail (bez instrukcji o nagłówku) i licznik no_credentials")
+        void missingHeader_hasUniformDetail() throws Exception {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            tenantFilter.doFilter(new MockHttpServletRequest("GET", "/api/contacts"), response, filterChain);
+
+            assertThat(detailOf(response)).isEqualTo(UnauthorizedResponseWriter.UNIFORM_DETAIL);
+            assertThat(count("no_credentials")).isEqualTo(1.0);
+        }
+
+        @Test
+        @DisplayName("token bez tenant_id (rola inna niż SUPER_ADMIN): jednolity detail i licznik missing_tenant")
+        void missingTenantClaim_hasUniformDetail() throws Exception {
+            java.time.Instant now = java.time.Instant.now();
+            when(jwtParser.parse(anyString())).thenReturn(new JwtClaims(null, USER_ID, ROLE, "u@example.com",
+                    now.plusSeconds(60), now, null));
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/contacts");
+            request.addHeader("Authorization", "Bearer no.tenant");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            tenantFilter.doFilter(request, response, filterChain);
+
+            assertThat(response.getStatus()).isEqualTo(401);
+            assertThat(detailOf(response)).isEqualTo(UnauthorizedResponseWriter.UNIFORM_DETAIL);
+            assertThat(count("missing_tenant")).isEqualTo(1.0);
+            verifyNoInteractions(filterChain);
         }
     }
 }

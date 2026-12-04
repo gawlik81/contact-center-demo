@@ -1,6 +1,5 @@
 package com.contactcenter.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -61,6 +60,7 @@ public class SecurityConfig {
     private final JwtAuthFilter jwtAuthFilter;
     private final UserDetailsServiceImpl userDetailsService;
     private final PasswordEncoder passwordEncoder;
+    private final UnauthorizedEntryPoint unauthorizedEntryPoint;
 
     /** Dozwolone origins CORS – nadpisywalne przez ENV var (prod: domena SPA). */
     @Value("${cors.allowed-origins:http://localhost:4200,http://localhost:3000}")
@@ -103,7 +103,7 @@ public class SecurityConfig {
      */
     @Bean
     @Order(2)
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
             // CSRF – wyłączone (REST API z JWT; CSRF chroni tylko session-based auth)
             .csrf(AbstractHttpConfigurer::disable)
@@ -120,9 +120,7 @@ public class SecurityConfig {
             // poprawnie podpisanego, ale unieważnionego przez JwtAuthFilter (blacklista, revoked-since, tenant
             // nieaktywny), a frontend odświeża/wylogowuje wyłącznie na 401. accessDeniedHandler (uwierzytelniony
             // bez uprawnień) pozostaje domyślny -> 403.
-            .exceptionHandling(eh -> eh.authenticationEntryPoint((request, response, ex) ->
-                UnauthorizedResponseWriter.write(response, objectMapper,
-                    "Brak uwierzytelnienia lub token nieważny. Zaloguj się ponownie.")))
+            .exceptionHandling(eh -> eh.authenticationEntryPoint(unauthorizedEntryPoint))
 
             // Reguły autoryzacji
             // Lista publicznych ścieżek zsynchronizowana z PublicPathsConfig.PUBLIC_PREFIXES

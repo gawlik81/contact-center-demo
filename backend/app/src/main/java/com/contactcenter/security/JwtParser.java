@@ -288,5 +288,10 @@ public class JwtParser {
         public JwtValidationException(String message, Throwable cause) {
             super(message, cause);
         }
+
+        /** BE-257: true gdy token jest poprawny, ale wygasł (przyczyna = {@link ExpiredJwtException}). */
+        public boolean isExpired() {
+            return getCause() instanceof ExpiredJwtException;
+        }
     }
 }

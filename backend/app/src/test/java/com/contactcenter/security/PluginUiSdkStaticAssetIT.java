@@ -50,7 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @WebMvcTest(controllers = FrontendLogController.class)
 @Import({SecurityConfig.class, PasswordEncoderConfig.class, JwtAuthFilter.class, TenantFilter.class,
-        UserDetailsServiceImpl.class})
+        UserDetailsServiceImpl.class, UnauthorizedEntryPoint.class})
 @DisplayName("GET /plugin-ui-sdk.js – plik statyczny PluginUiSdk, publiczny bez JWT (EPIC-28)")
 class PluginUiSdkStaticAssetIT {
 
@@ -62,6 +62,9 @@ class PluginUiSdkStaticAssetIT {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockBean
+    private UnauthorizedMetrics unauthorizedMetrics;
 
     @MockBean
     private JwtParser jwtParser;

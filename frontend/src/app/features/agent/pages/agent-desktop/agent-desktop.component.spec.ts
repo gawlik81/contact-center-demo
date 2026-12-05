@@ -88,6 +88,7 @@ describe('AgentDesktopComponent ringing behaviour', () => {
           useValue: {
             events$: new Subject(),
             connectionState: wsState,
+            displayState: wsState,
             resuming: signal(false),
             renewingSession: wsRenewing,
             registerTopic,

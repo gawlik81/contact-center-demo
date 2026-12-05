@@ -7,6 +7,14 @@ import { Client } from '@stomp/stompjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service';
 import {
+  DEDUPE_MAX_ENTRIES,
+  DEDUPE_WINDOW_MS,
+  EventDeduper,
+  HEARTBEAT_INCOMING_MS,
+  HEARTBEAT_OUTGOING_MS,
+  HEARTBEAT_TOLERANCE_MULTIPLIER,
+  RECONNECT_NOTICE_DELAY_MS,
+  wsEventDedupeKey,
   PRESENCE_PING_DESTINATION,
   PRESENCE_PING_INTERVAL_MS,
   RECONNECT_MAX_DELAY_MS,
@@ -983,3 +991,430 @@ describe('WebSocketService reconnect (FE-169)', () => {
     });
   });
 });
+
+describe('WebSocketService resilience (FE-155)', () => {
+  let service: WebSocketService;
+  let client: Client;
+  let connected = false;
+  let subscribe: ReturnType<typeof vi.fn>;
+  const handlers = new Map<string, ((m: { body: string }) => void)[]>();
+  const handles: { dest: string; unsubscribe: ReturnType<typeof vi.fn> }[] = [];
+  const open = () => {
+    connected = true;
+    client.onConnect({} as never);
+  };
+  const drop = () => {
+    connected = false;
+    client.onWebSocketClose({} as never);
+  };
+  const received: { eventType: string }[] = [];
+  const deliver = (dest: string, event: unknown) =>
+    handlers.get(dest)?.forEach((h) => h({ body: JSON.stringify(event) }));
+  const msg = (id: string) => ({
+    eventType: 'CONTACT_MESSAGE_RECEIVED',
+    payload: { contactId: 'c', channel: 'EMAIL', messageId: id, receivedAt: 'x' },
+  });
+  const status = (since: string | null, st = 'AVAILABLE') => ({
+    eventType: 'AGENT_STATUS_CHANGED',
+    payload: { agentId: 'u-1', status: st, statusSince: since },
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    connected = false;
+    handlers.clear();
+    handles.length = 0;
+    received.length = 0;
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    vi.spyOn(Client.prototype, 'activate').mockImplementation(() => undefined);
+    vi.spyOn(Client.prototype, 'deactivate').mockResolvedValue(undefined);
+    vi.spyOn(Client.prototype, 'publish').mockImplementation(() => undefined);
+    subscribe = vi.spyOn(Client.prototype, 'subscribe').mockImplementation(((
+      dest: string,
+      cb: (m: { body: string }) => void,
+    ) => {
+      handlers.set(dest, [...(handlers.get(dest) ?? []), cb]);
+      const handle = { dest, unsubscribe: vi.fn() };
+      handles.push(handle);
+      return handle;
+    }) as never);
+    vi.spyOn(Client.prototype, 'connected', 'get').mockImplementation(() => connected);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: AuthService,
+          useValue: {
+            getAccessToken: () => 't',
+            currentUserId: () => 'u-1',
+            currentTenantId: () => 't-1',
+            refresh: () => of({}),
+          },
+        },
+      ],
+    });
+    service = TestBed.inject(WebSocketService);
+    service.events$.subscribe((e) => received.push(e));
+    service.connect();
+    client = (service as unknown as { client: Client }).client;
+  });
+
+  afterEach(() => {
+    service.disconnect();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  describe('heartbeat', () => {
+    it('enables the incoming heartbeat with a tolerance margin', () => {
+      expect(HEARTBEAT_INCOMING_MS).toBeGreaterThan(0);
+      expect(client.heartbeatIncoming).toBe(HEARTBEAT_INCOMING_MS);
+      expect(client.heartbeatOutgoing).toBe(HEARTBEAT_OUTGOING_MS);
+      expect(client.heartbeatToleranceMultiplier).toBe(HEARTBEAT_TOLERANCE_MULTIPLIER);
+    });
+  });
+
+  describe('subscriptions exactly once', () => {
+    it('many reconnects subscribe each destination once per connect, never twice', async () => {
+      service.registerTopic('/topic/extra');
+      for (let i = 0; i < 4; i++) {
+        open();
+        drop();
+        await vi.advanceTimersByTimeAsync(30000);
+      }
+      const per = (dest: string) => subscribe.mock.calls.filter((c) => c[0] === dest).length;
+      expect(per('/topic/user/u-1/events')).toBe(4);
+      expect(per('/topic/tenant/t-1/agents')).toBe(4);
+      expect(per('/topic/extra')).toBe(4);
+    });
+
+    it('registerTopic on a live link subscribes once, however often it is called', () => {
+      open();
+      service.registerTopic('/topic/x');
+      service.registerTopic('/topic/x');
+      expect(subscribe.mock.calls.filter((c) => c[0] === '/topic/x')).toHaveLength(1);
+    });
+
+    it('a second onConnect of the same session does not leave two live handlers', () => {
+      open();
+      open();
+      const live = handlers.get('/topic/user/u-1/events') ?? [];
+      // two subscribe() calls happened, but the first handle was cancelled; deliver via the last
+      live.at(-1)?.({ body: JSON.stringify(msg('m-live')) });
+      expect(received.filter((e) => e.eventType === 'CONTACT_MESSAGE_RECEIVED')).toHaveLength(1);
+    });
+  });
+
+  describe('unregisterTopic and subscription order (FE-155 review)', () => {
+    it('unregisterTopic cancels the live subscription and it is not restored after a reconnect', async () => {
+      service.registerTopic('/topic/extra');
+      open();
+      const extra = handles.find((h) => h.dest === '/topic/extra');
+      expect(extra).toBeDefined();
+      service.unregisterTopic('/topic/extra');
+      expect(extra?.unsubscribe).toHaveBeenCalledTimes(1);
+      drop();
+      await vi.advanceTimersByTimeAsync(30000);
+      open();
+      expect(subscribe.mock.calls.filter((c) => c[0] === '/topic/extra')).toHaveLength(1);
+      // registering it again works (the map entry is gone)
+      service.registerTopic('/topic/extra');
+      expect(subscribe.mock.calls.filter((c) => c[0] === '/topic/extra')).toHaveLength(2);
+    });
+
+    it('unregisterTopic cannot cancel the core user/tenant subscriptions', () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      open();
+      service.unregisterTopic('/topic/user/u-1/events');
+      service.unregisterTopic('/topic/tenant/t-1/agents');
+      handles
+        .filter((h) => h.dest.startsWith('/topic/user') || h.dest.startsWith('/topic/tenant'))
+        .forEach((h) => expect(h.unsubscribe).not.toHaveBeenCalled());
+    });
+
+    it('a new session never unsubscribes handles of the previous one (ids restart at sub-0)', async () => {
+      open();
+      const first = [...handles];
+      drop();
+      await vi.advanceTimersByTimeAsync(30000);
+      open();
+      first.forEach((h) => expect(h.unsubscribe).not.toHaveBeenCalled());
+    });
+
+    it('a second onConnect of the same session cancels the old handles BEFORE subscribing again', () => {
+      open();
+      const first = [...handles];
+      open();
+      const lastUnsub = Math.max(...first.map((h) => h.unsubscribe.mock.invocationCallOrder[0]));
+      const firstNewSubscribe = Math.min(...subscribe.mock.invocationCallOrder.slice(first.length));
+      expect(lastUnsub).toBeLessThan(firstNewSubscribe);
+    });
+  });
+
+  describe('event dedupe', () => {
+    beforeEach(open);
+
+    it('the same CONTACT_MESSAGE_RECEIVED twice produces one event, a new messageId passes', () => {
+      deliver('/topic/user/u-1/events', msg('m-1'));
+      deliver('/topic/user/u-1/events', msg('m-1'));
+      deliver('/topic/tenant/t-1/agents', msg('m-1'));
+      deliver('/topic/user/u-1/events', msg('m-2'));
+      expect(received).toHaveLength(2);
+    });
+
+    it('the same AGENT_STATUS_CHANGED twice is one event; a different statusSince or status passes', () => {
+      deliver('/topic/user/u-1/events', status('2026-01-01T10:00:00Z'));
+      deliver('/topic/user/u-1/events', status('2026-01-01T10:00:00Z'));
+      deliver('/topic/user/u-1/events', status('2026-01-01T10:05:00Z'));
+      deliver('/topic/user/u-1/events', status('2026-01-01T10:05:00Z', 'BREAK'));
+      expect(received).toHaveLength(3);
+    });
+
+    it('AGENT_STATUS_CHANGED with another reason is a different event', () => {
+      const withReason = {
+        eventType: 'AGENT_STATUS_CHANGED',
+        payload: {
+          agentId: 'u-1',
+          status: 'OFFLINE',
+          statusSince: '2026-01-01T10:00:00Z',
+          reason: 'PRESENCE_TIMEOUT',
+        },
+      };
+      deliver('/topic/user/u-1/events', status('2026-01-01T10:00:00Z', 'OFFLINE'));
+      deliver('/topic/user/u-1/events', withReason);
+      deliver('/topic/user/u-1/events', withReason);
+      expect(received).toHaveLength(2);
+    });
+
+    it('events without a key are never dropped', () => {
+      deliver('/topic/user/u-1/events', status(null));
+      deliver('/topic/user/u-1/events', status(null));
+      deliver('/topic/user/u-1/events', { eventType: 'QUEUE_UPDATE', payload: { items: [] } });
+      deliver('/topic/user/u-1/events', { eventType: 'QUEUE_UPDATE', payload: { items: [] } });
+      expect(received).toHaveLength(4);
+    });
+
+    it('survives a reconnect: a replayed event is still dropped', async () => {
+      deliver('/topic/user/u-1/events', msg('m-1'));
+      drop();
+      await vi.advanceTimersByTimeAsync(30000);
+      open();
+      deliver('/topic/user/u-1/events', msg('m-1'));
+      expect(received).toHaveLength(1);
+    });
+
+    it('dedupe keys', () => {
+      expect(wsEventDedupeKey(msg('a') as never)).toBe('cmr:a');
+      expect(wsEventDedupeKey({ eventType: 'PONG', payload: null } as never)).toBeNull();
+      expect(wsEventDedupeKey(msg('') as never)).toBeNull();
+    });
+  });
+
+  describe('EventDeduper is bounded', () => {
+    it('evicts the oldest key past the cap and forgets keys after the window', () => {
+      const d = new EventDeduper();
+      for (let i = 0; i < DEDUPE_MAX_ENTRIES + 10; i++) d.isDuplicate(`k${i}`, 1000);
+      expect(d.isDuplicate('k0', 1000)).toBe(false); // evicted, seen again
+      expect(d.isDuplicate(`k${DEDUPE_MAX_ENTRIES + 9}`, 1000)).toBe(true);
+      expect(d.isDuplicate('fresh', 0)).toBe(false);
+      expect(d.isDuplicate('fresh', DEDUPE_WINDOW_MS - 1)).toBe(true);
+      expect(d.isDuplicate('fresh', DEDUPE_WINDOW_MS + 1)).toBe(false);
+    });
+  });
+
+  describe('debounced displayState', () => {
+    it('a short drop never shows; a drop longer than the delay does; recovery is immediate', async () => {
+      open();
+      expect(service.displayState()).toBe('CONNECTED');
+      drop();
+      expect(service.connectionState()).toBe('DISCONNECTED');
+      expect(service.displayState()).toBe('CONNECTED');
+      await vi.advanceTimersByTimeAsync(600); // reconnect attempt starts, still within the delay
+      open();
+      await vi.advanceTimersByTimeAsync(RECONNECT_NOTICE_DELAY_MS * 2);
+      expect(service.displayState()).toBe('CONNECTED');
+
+      drop();
+      await vi.advanceTimersByTimeAsync(RECONNECT_NOTICE_DELAY_MS - 1);
+      expect(service.displayState()).toBe('CONNECTED');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(service.displayState()).toBe('DISCONNECTED');
+      open();
+      expect(service.displayState()).toBe('CONNECTED');
+    });
+
+    it('terminal states are not delayed', () => {
+      open();
+      client.onStompError({ headers: { code: 'WS_FORBIDDEN' } } as never);
+      expect(service.displayState()).toBe('FORBIDDEN');
+    });
+
+    it('disconnect() resets at once and leaves no pending timer', async () => {
+      open();
+      drop();
+      service.disconnect();
+      expect(service.displayState()).toBe('DISCONNECTED');
+      await vi.advanceTimersByTimeAsync(RECONNECT_NOTICE_DELAY_MS * 2);
+      expect(service.displayState()).toBe('DISCONNECTED');
+    });
+  });
+});
+
+describe('WebSocketService dead-link detection (FE-155)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: AuthService,
+          useValue: {
+            getAccessToken: () => 't',
+            currentUserId: () => 'u-1',
+            currentTenantId: () => 't-1',
+          },
+        },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  /** Real Client over fake sockets; the factory is set before the first activate(). */
+  const boot = async () => {
+    const sockets: FakeSocket[] = [];
+    const svc = TestBed.inject(WebSocketService);
+    const original = Client.prototype.activate;
+    vi.spyOn(Client.prototype, 'activate').mockImplementation(function (this: Client) {
+      this.webSocketFactory = () => {
+        const ws = new FakeSocket();
+        sockets.push(ws);
+        return ws as never;
+      };
+      return original.call(this);
+    });
+    svc.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    return { svc, sockets };
+  };
+  const pings = (ws: FakeSocket) => ws.sent.filter((f) => f === '\n').length;
+
+  it('contract with BE-274: CONNECT offers heart-beat:30000,10000 and PINGs every 30 s (Interval fallback without Worker)', async () => {
+    vi.stubGlobal('Worker', undefined); // no Worker: stompjs falls back to setInterval
+    const { svc, sockets } = await boot();
+    expect(sockets[0].sent[0]).toContain('heart-beat:30000,10000');
+    sockets[0].serverSends('CONNECTED\nversion:1.2\nheart-beat:10000,30000\n\n\0');
+    await vi.advanceTimersByTimeAsync(29000);
+    expect(pings(sockets[0])).toBe(0);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(pings(sockets[0])).toBe(1);
+    svc.disconnect();
+  });
+
+  it('with Worker available the outgoing heartbeat runs in the Worker, not in setInterval', async () => {
+    const workers: FakeWorker[] = [];
+    class FakeWorker {
+      onmessage: ((m: { data: number }) => void) | null = null;
+      constructor() {
+        workers.push(this);
+      }
+      terminate(): void {
+        // nothing to stop in the double
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    const urlApi = URL as unknown as { createObjectURL?: unknown };
+    const hadCreate = urlApi.createObjectURL;
+    urlApi.createObjectURL = () => 'blob:fake';
+    try {
+      const { svc, sockets } = await boot();
+      sockets[0].serverSends('CONNECTED\nversion:1.2\nheart-beat:10000,30000\n\n\0');
+      expect(workers).toHaveLength(1);
+      // The timer path is idle: a full interval later no ping went out without the Worker's tick.
+      await vi.advanceTimersByTimeAsync(31000);
+      expect(pings(sockets[0])).toBe(0);
+      workers[0].onmessage?.({ data: 30000 });
+      expect(pings(sockets[0])).toBe(1);
+      svc.disconnect();
+    } finally {
+      urlApi.createObjectURL = hadCreate;
+    }
+  });
+
+  it('a server without heartbeats (0,0) is never closed for silence', async () => {
+    const { svc, sockets } = await boot();
+    sockets[0].serverSends('CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\0');
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(sockets[0].closed).toBe(false);
+    expect(svc.connectionState()).toBe('CONNECTED');
+    expect(pings(sockets[0])).toBe(0);
+    svc.disconnect();
+  });
+
+  it('server silence closes the socket (stompjs ponger) and the normal backoff reconnect follows', async () => {
+    const sockets: FakeSocket[] = [];
+    const svc = TestBed.inject(WebSocketService);
+    // Real Client, fake sockets: the factory is set before the first activate().
+    const original = Client.prototype.activate;
+    vi.spyOn(Client.prototype, 'activate').mockImplementation(function (this: Client) {
+      this.webSocketFactory = () => {
+        const ws = new FakeSocket();
+        sockets.push(ws);
+        return ws as never;
+      };
+      return original.call(this);
+    });
+    svc.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
+    sockets[0].serverSends('CONNECTED\nversion:1.2\nheart-beat:10000,30000\n\n\0');
+    expect(svc.connectionState()).toBe('CONNECTED');
+    // Server frames keep arriving: the link is alive.
+    await vi.advanceTimersByTimeAsync(20000);
+    sockets[0].serverSends('\n');
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(svc.connectionState()).toBe('CONNECTED');
+    // Last server frame at t = 20 s; the check at t = 60 s sees more than 3 x 10 s of silence.
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(sockets[0].closed).toBe(true);
+    expect(svc.connectionState()).toBe('DISCONNECTED');
+    // One backoff wait (0.5 s with random = 0), then exactly one new socket.
+    await vi.advanceTimersByTimeAsync(600);
+    expect(sockets).toHaveLength(2);
+    svc.disconnect();
+  });
+});
+
+/** Minimal WebSocket double for a real stompjs handler. */
+class FakeSocket {
+  readyState = 1;
+  binaryType = 'arraybuffer';
+  closed = false;
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onclose: ((e: object) => void) | null = null;
+  onerror: ((e: object) => void) | null = null;
+  constructor() {
+    queueMicrotask(() => this.onopen?.());
+  }
+  sent: string[] = [];
+  send(data: string): void {
+    this.sent.push(data);
+  }
+  close(): void {
+    this.closed = true;
+    this.readyState = 3;
+    this.onclose?.({ target: this });
+  }
+  serverSends(data: string): void {
+    this.onmessage?.({ data });
+  }
+}

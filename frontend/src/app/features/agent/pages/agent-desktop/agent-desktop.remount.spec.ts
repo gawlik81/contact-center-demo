@@ -87,7 +87,11 @@ describe('AgentDesktopComponent contact body remount (real template)', () => {
       providers: [
         {
           provide: WebSocketService,
-          useValue: { events$: new Subject(), connectionState: signal('CONNECTED') },
+          useValue: {
+            events$: new Subject(),
+            connectionState: signal('CONNECTED'),
+            displayState: signal('CONNECTED'),
+          },
         },
         { provide: AuthService, useValue: { currentTenantId: signal('t-1') } },
         {

@@ -151,9 +151,10 @@ export class AgentDesktopComponent implements OnInit {
   protected readonly hotkeys = inject(AgentHotkeysService);
   protected readonly shortcuts = AGENT_SHORTCUTS;
 
-  protected readonly connectionState = this.ws.connectionState;
+  // The debounced UI state (FE-155): a sub-second drop does not flash the banner/indicator.
+  protected readonly connectionState = this.ws.displayState;
   // Deliberate local copy of WebSocketService.isDown (everything except CONNECTED/CONNECTING): the
-  // desktop specs mock WebSocketService with connectionState only. Keep both rules in sync.
+  // desktop specs mock WebSocketService with displayState only. Keep both rules in sync.
   // A silent session renewal (token close -> refresh -> reconnect, FE-173) is not "offline" for the
   // banner: it lasts seconds and happens routinely.
   protected readonly isOffline = computed(

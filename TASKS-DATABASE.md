@@ -4946,7 +4946,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 **Ryzyka:** (R1) koszt zapisu dodatkowego indeksu na gorącej tabeli — stąd bramka wolumenowa; (R2) kolizja numeru migracji z DB-106/DB-104 — numer potwierdzić w dniu realizacji; (R3) tworzenie indeksu na dużej partycjonowanej tabeli — okno i blokady per partycja.
 **Nie wchodzi w zakres:** zmiany zapytań webhooków/BE-232, zmiana modelu `channel_metadata`.
-**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-232, DB-106, DB-104.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-232 ✅ (2026-12-05; lookup połączenia w adapterze i reaperze wywołuje wyszukiwanie po `sip_call_id`; ticket BE-232 odsyła tu jako do brakującego indeksu), DB-106, DB-104.
 
 ---
 

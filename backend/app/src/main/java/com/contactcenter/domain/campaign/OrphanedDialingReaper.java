@@ -1,12 +1,14 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.domain.contact.OccupiedSlot;
+import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
-import com.contactcenter.domain.contact.OccupiedSlot;
 import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.security.TenantContext;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,6 +17,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,7 +49,13 @@ import java.util.UUID;
  *       ({@code MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES}) or NOT_REACHED when attempts are exhausted, the claim's attempt
  *       stays consumed; never PENDING (owner decision, BE-265 - no automatic re-dial on an unknown outcome).</li>
  * </ol>
- * Per tenant one short transaction ({@code set_tenant_context} is transaction-local, RLS), tenant context set and
+ * BE-232: for the records of rule 3 the reaper also asks the telephony provider (outside any transaction, at most
+ * {@code dialer.dialing-reaper.twilio-lookup.max-per-pass} requests and {@code ...budget-seconds} per tenant pass; the
+ * first UNKNOWN stops the lookups of the pass - circuit breaker) whether a call to the record's number exists since
+ * the claim. This is TELEMETRY ONLY ({@code dialer.call_lookup{source=reaper}}, {@code dialer.call_state_lost{source=reaper}}
+ * on UNKNOWN): the matching is heuristic (number format, list consistency), so FOUND / NOT_FOUND / UNKNOWN all keep the
+ * rule above - NO_ANSWER with at least 5 min, never PENDING (owner decision: unknown outcome = never redial).
+ * Per tenant short transactions ({@code set_tenant_context} is transaction-local, RLS), tenant context set and
  * cleared per tenant. Class S job (ShedLock): the statements are idempotent, so an expired lock only repeats no-ops.
  *
  * <p>BE-237: the same job also resets callbacks stuck in {@code scheduled_callback.status = 'PROCESSING'} (instance
@@ -136,6 +147,7 @@ class OrphanedDialingReaper {
      * call and the contact INSERT is indistinguishable from "never placed", and a second call to the customer is the
      * worse outcome). Owner decision: NEVER PENDING - NO_ANSWER with {@code max(retry_delay, 5 min)} or NOT_REACHED
      * when the attempts are exhausted; the claim's attempt stays consumed ({@code markAsDialing} incremented it).
+     * BE-232: the provider lookup does NOT change this outcome (see the class comment).
      */
     static final String NO_CONTACT_SQL = """
             UPDATE campaign_contact cc
@@ -150,6 +162,20 @@ class OrphanedDialingReaper {
               AND NOT EXISTS (SELECT 1 FROM contact k WHERE """ + " " + CONTACT_OF_DIAL + """
               )
             RETURNING (c.dialer_type = 'MANUAL') AS manual
+            """;
+
+    /**
+     * BE-232. Params: tenant, staleMinutes, limit. Records the no-contact rule will release, with what the provider
+     * lookup needs (destination + claim time). Oldest first; the limit caps the lookups per pass (R2).
+     */
+    static final String NO_CONTACT_CANDIDATES_SQL = """
+            SELECT cc.record_id, cc.phone, cc.last_attempt_at
+              FROM campaign_contact cc
+             WHERE""" + STALE_FILTER + """
+              AND NOT EXISTS (SELECT 1 FROM contact k WHERE """ + " " + CONTACT_OF_DIAL + """
+              )
+             ORDER BY cc.updated_at
+             LIMIT ?
             """;
 
     /**
@@ -268,18 +294,37 @@ class OrphanedDialingReaper {
     private final TransactionTemplate transactionTemplate;
     private final LockSkipMetrics metrics;
     private final int staleAfterMinutes;
+    /** BE-232: Twilio existence lookup for the no-contact rule; {@code null} = lookup disabled (tests / no adapter). */
+    private final TelephonyAdapter telephonyAdapter;
+    private final int lookupMaxPerPass;
+    /** Wall-clock budget of the lookups in one tenant pass (the rest of the candidates count as UNKNOWN). */
+    private final Duration lookupBudget;
     /** BE-237: never below 5 min, i.e. always well above the callback reservation TTL (2 min). */
     private final int callbackStaleAfterMinutes;
 
+    /** Test-only: no provider lookup (BE-232), every no-contact record gets the "may have been placed" rule. */
     OrphanedDialingReaper(TenantService tenantService, JdbcTemplate jdbcTemplate,
                           PlatformTransactionManager transactionManager, LockSkipMetrics metrics,
-                          @Value("${dialer.dialing-reaper.stale-after-minutes:10}") int staleAfterMinutes) {
+                          int staleAfterMinutes) {
+        this(tenantService, jdbcTemplate, transactionManager, metrics, staleAfterMinutes, null, 0, 0);
+    }
+
+    @Autowired
+    OrphanedDialingReaper(TenantService tenantService, JdbcTemplate jdbcTemplate,
+                          PlatformTransactionManager transactionManager, LockSkipMetrics metrics,
+                          @Value("${dialer.dialing-reaper.stale-after-minutes:10}") int staleAfterMinutes,
+                          @Autowired(required = false) TelephonyAdapter telephonyAdapter,
+                          @Value("${dialer.dialing-reaper.twilio-lookup.max-per-pass:5}") int lookupMaxPerPass,
+                          @Value("${dialer.dialing-reaper.twilio-lookup.budget-seconds:60}") int lookupBudgetSeconds) {
         this.tenantService = tenantService;
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.metrics = metrics;
         this.staleAfterMinutes = Math.max(2, staleAfterMinutes);
         this.callbackStaleAfterMinutes = Math.max(5, staleAfterMinutes);
+        this.telephonyAdapter = telephonyAdapter;
+        this.lookupMaxPerPass = Math.max(0, lookupMaxPerPass);
+        this.lookupBudget = Duration.ofSeconds(Math.max(0, lookupBudgetSeconds));
     }
 
     /**
@@ -385,36 +430,86 @@ class OrphanedDialingReaper {
         return released.size();
     }
 
-    /** Records moved out of DIALING in one tenant pass, split by the metric source. */
-    private record ReapedCounts(int manual, int dialer) {
-        int total() {
-            return manual + dialer;
+    /** @return number of records moved out of DIALING for the tenant */
+    int reapForTenant(UUID tenantId) {
+        // 1. call placed, closed contact (transactional, no external I/O)
+        List<Map<String, Object>> placed = transactionTemplate.execute(status -> {
+            jdbcTemplate.queryForRowSet("SELECT set_tenant_context(?::uuid)", tenantId.toString());
+            return jdbcTemplate.queryForList(PLACED_CLOSED_SQL, tenantId.toString(), staleAfterMinutes);
+        });
+        // 2. no contact at all: provider lookup (telemetry only), OUTSIDE any transaction, BEFORE the release
+        lookupNoContactCandidates(tenantId);
+        // 3. release (the statement re-checks "no contact" itself, so a contact inserted meanwhile is left alone)
+        List<Map<String, Object>> never = transactionTemplate.execute(status -> {
+            jdbcTemplate.queryForRowSet("SELECT set_tenant_context(?::uuid)", tenantId.toString());
+            return jdbcTemplate.queryForList(NO_CONTACT_SQL, tenantId.toString(), staleAfterMinutes);
+        });
+        List<Map<String, Object>> placedRows = placed == null ? List.of() : placed;
+        List<Map<String, Object>> neverRows = never == null ? List.of() : never;
+        int total = placedRows.size() + neverRows.size();
+        if (total == 0) {
+            return 0;
+        }
+        log.warn("[DialingReaper] tenant={}: {} po wykonanym połączeniu, {} bez kontaktu (mogło wyjść) - "
+                + "wszystkie NO_ANSWER/NOT_REACHED, bez PENDING", tenantId, placedRows.size(), neverRows.size());
+        int manual = countManual(placedRows) + countManual(neverRows);
+        // metrics only after the commit (a rolled-back reap must not be counted)
+        metrics.recordDialingReaped(LockSkipMetrics.SOURCE_MANUAL, manual);
+        metrics.recordDialingReaped(LockSkipMetrics.SOURCE_DIALER, total - manual);
+        return total;
+    }
+
+    /**
+     * BE-232: asks the telephony provider whether a call exists for the no-contact candidates. TELEMETRY ONLY - the
+     * release rule does not depend on the answer. Bounded: at most {@code lookupMaxPerPass} requests, a wall-clock
+     * budget per pass, and a circuit breaker - the first UNKNOWN (connection error / 429 / timeout) stops the lookups of
+     * the pass, the remaining candidates are counted as UNKNOWN without a request. Never throws.
+     */
+    private void lookupNoContactCandidates(UUID tenantId) {
+        if (telephonyAdapter == null || lookupMaxPerPass == 0) {
+            return;
+        }
+        try {
+            List<LookupCandidate> candidates = transactionTemplate.execute(status -> {
+                jdbcTemplate.queryForRowSet("SELECT set_tenant_context(?::uuid)", tenantId.toString());
+                return jdbcTemplate.query(NO_CONTACT_CANDIDATES_SQL, (rs, i) -> {
+                    Timestamp at = rs.getTimestamp("last_attempt_at");
+                    return new LookupCandidate(rs.getString("record_id"), rs.getString("phone"),
+                            at == null ? null : at.toInstant());
+                }, tenantId.toString(), staleAfterMinutes, lookupMaxPerPass);
+            });
+            long deadline = System.nanoTime() + lookupBudget.toNanos();
+            boolean stopped = false;
+            for (LookupCandidate c : candidates == null ? List.<LookupCandidate>of() : candidates) {
+                TelephonyAdapter.CallLookup result = TelephonyAdapter.CallLookup.UNKNOWN;
+                if (!stopped && System.nanoTime() - deadline >= 0) {
+                    stopped = true;
+                    log.warn("[DialingReaper] tenant={}: budżet czasu lookupów w Twilio wyczerpany - reszta jako UNKNOWN",
+                            tenantId);
+                }
+                if (!stopped && c.phone() != null && c.since() != null) {
+                    result = telephonyAdapter.findOutboundCall(tenantId, c.phone(), c.since());
+                    if (result == TelephonyAdapter.CallLookup.UNKNOWN) {
+                        stopped = true; // circuit breaker: the provider is unreachable / throttling
+                    }
+                }
+                metrics.recordCallLookup(LockSkipMetrics.SOURCE_REAPER, result.name());
+                if (result == TelephonyAdapter.CallLookup.UNKNOWN) {
+                    metrics.recordCallStateLost(LockSkipMetrics.SOURCE_REAPER);
+                    log.warn("[DialingReaper] tenant={}: stan połączenia dla rekordu {} nieustalony w Twilio - "
+                            + "reguła \"mogło wyjść\", bez ponownego wybierania", tenantId, c.recordId());
+                } else if (result == TelephonyAdapter.CallLookup.FOUND) {
+                    log.warn("[DialingReaper] tenant={}: rekord {} bez kontaktu, ale połączenie istnieje w Twilio - "
+                            + "reguła \"mogło wyjść\", bez ponownego wybierania", tenantId, c.recordId());
+                }
+            }
+        } catch (RuntimeException e) {
+            // telemetry only: any failure leaves the release untouched
+            log.warn("[DialingReaper] tenant={}: błąd sprawdzania połączeń w Twilio: {}", tenantId, e.getMessage());
         }
     }
 
-    /** @return number of records moved out of DIALING for the tenant */
-    int reapForTenant(UUID tenantId) {
-        ReapedCounts counts = transactionTemplate.execute(status -> {
-            jdbcTemplate.queryForRowSet("SELECT set_tenant_context(?::uuid)", tenantId.toString());
-            List<Map<String, Object>> placed = jdbcTemplate.queryForList(PLACED_CLOSED_SQL, tenantId.toString(),
-                    staleAfterMinutes);
-            List<Map<String, Object>> never = jdbcTemplate.queryForList(NO_CONTACT_SQL, tenantId.toString(),
-                    staleAfterMinutes);
-            if (placed.size() + never.size() > 0) {
-                log.warn("[DialingReaper] tenant={}: {} po wykonanym połączeniu, {} bez kontaktu (mogło wyjść) - "
-                        + "wszystkie NO_ANSWER/NOT_REACHED, bez PENDING", tenantId, placed.size(), never.size());
-            }
-            int manual = countManual(placed) + countManual(never);
-            return new ReapedCounts(manual, placed.size() + never.size() - manual);
-        });
-        if (counts == null || counts.total() == 0) {
-            return 0;
-        }
-        // metrics only after the commit (a rolled-back reap must not be counted)
-        metrics.recordDialingReaped(LockSkipMetrics.SOURCE_MANUAL, counts.manual());
-        metrics.recordDialingReaped(LockSkipMetrics.SOURCE_DIALER, counts.dialer());
-        return counts.total();
-    }
+    private record LookupCandidate(String recordId, String phone, Instant since) { }
 
     private static int countManual(List<Map<String, Object>> rows) {
         return (int) rows.stream().filter(r -> Boolean.TRUE.equals(r.get("manual"))).count();

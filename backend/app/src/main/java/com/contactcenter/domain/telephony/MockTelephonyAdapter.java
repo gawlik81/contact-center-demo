@@ -62,6 +62,19 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
     // TelephonyAdapter implementation
     // =========================================================================
 
+    /**
+     * Same rules as the Twilio adapter: same number, started at most {@link #LOOKUP_CLOCK_SKEW_SECONDS} s before
+     * {@code since}, and not yet linked to a contact (a session with a contact is "already linked").
+     */
+    @Override
+    public CallLookup findOutboundCall(UUID tenantId, String to, Instant since) {
+        Instant lowerBound = since.minusSeconds(LOOKUP_CLOCK_SKEW_SECONDS);
+        boolean found = sessions.values().stream().anyMatch(s -> tenantId.equals(s.getTenantId())
+                && to != null && to.equals(s.getTo()) && s.getContactId() == null
+                && s.getStartedAt() != null && !s.getStartedAt().isBefore(lowerBound));
+        return found ? CallLookup.FOUND : CallLookup.NOT_FOUND;
+    }
+
     @Override
     public CallSession initiateCall(UUID tenantId, String from, String to, UUID agentId, UUID campaignId, UUID callbackId) {
         String callId = generateCallId();

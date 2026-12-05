@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { usableServerText } from '../../../core/interceptors/error-handler.interceptor';
+import { usableServerText } from '../../core/interceptors/error-handler.interceptor';
 
 const DEFAULT_RETRY_AFTER_S = 2;
 const MAX_RETRY_AFTER_S = 30;

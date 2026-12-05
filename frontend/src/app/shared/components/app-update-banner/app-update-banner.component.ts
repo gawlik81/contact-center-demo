@@ -11,15 +11,30 @@ import { AppUpdateService } from '../../../core/services/app-update.service';
   template: `
     @if (update.updateAvailable()) {
       <div class="banner">
-        <p class="banner__text">{{ 'common.appUpdate.message' | transloco }}</p>
-        <button type="button" class="banner__action" (click)="update.reload()">
-          {{ 'common.appUpdate.refresh' | transloco }}
+        <p class="banner__text">
+          {{
+            (update.confirmingReload()
+              ? 'common.appUpdate.confirmMessage'
+              : 'common.appUpdate.message'
+            ) | transloco
+          }}
+        </p>
+        <button type="button" class="banner__action" (click)="update.requestReload()">
+          {{
+            (update.confirmingReload()
+              ? 'common.appUpdate.confirmRefresh'
+              : 'common.appUpdate.refresh'
+            ) | transloco
+          }}
         </button>
         <button
           type="button"
           class="banner__dismiss"
-          [attr.aria-label]="'common.appUpdate.dismiss' | transloco"
-          (click)="update.dismiss()"
+          [attr.aria-label]="
+            (update.confirmingReload() ? 'common.appUpdate.cancel' : 'common.appUpdate.dismiss')
+              | transloco
+          "
+          (click)="update.confirmingReload() ? update.cancelReload() : update.dismiss()"
         >
           <span aria-hidden="true">&times;</span>
         </button>

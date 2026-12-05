@@ -5,7 +5,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import pl from '../../../../../../public/i18n/pl.json';
 import { errorHandlerInterceptor } from '../../../../core/interceptors/error-handler.interceptor';
 import { NotificationService } from '../../../../core/services/notification.service';
-import { parseRetryAfterSeconds } from '../../services/manual-call-error';
+import { parseRetryAfterSeconds } from '../../../../shared/utils/manual-call-error.util';
 import { ManualCampaignPanelComponent } from './manual-campaign-panel.component';
 
 const GROUPS = [
@@ -105,7 +105,10 @@ describe('ManualCampaignPanelComponent dial errors (FE-180)', () => {
     expect(notifications.warning).toHaveBeenCalledWith('System chwilowo zajęty, spróbuj za chwilę');
     expect(callButtons().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
     expect(callButtons()[0].textContent).toContain('3 s');
-    expect(callButtons()[0].getAttribute('aria-label')).toContain('3 s');
+    // Constant label during the pause (no per-second changes for screen readers).
+    expect(callButtons()[0].getAttribute('aria-label')).toBe(
+      'Wybieranie wstrzymane, spróbuj za chwilę (+48111222333)',
+    );
 
     await vi.advanceTimersByTimeAsync(2000);
     fixture.detectChanges();

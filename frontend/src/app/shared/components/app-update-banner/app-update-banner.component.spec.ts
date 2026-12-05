@@ -8,11 +8,20 @@ import { AppUpdateBannerComponent } from './app-update-banner.component';
 
 describe('AppUpdateBannerComponent (FE-179)', () => {
   const updateAvailable = signal(false);
-  const svc = { updateAvailable, reload: vi.fn(), dismiss: vi.fn() };
+  const confirmingReload = signal(false);
+  const svc = {
+    updateAvailable,
+    confirmingReload,
+    requestReload: vi.fn(),
+    cancelReload: vi.fn(),
+    dismiss: vi.fn(),
+  };
 
   beforeEach(() => {
     updateAvailable.set(false);
-    svc.reload.mockReset();
+    confirmingReload.set(false);
+    svc.requestReload.mockReset();
+    svc.cancelReload.mockReset();
     svc.dismiss.mockReset();
     TestBed.configureTestingModule({
       imports: [
@@ -41,8 +50,23 @@ describe('AppUpdateBannerComponent (FE-179)', () => {
     const [refresh, dismiss] = Array.from(el.querySelectorAll('button'));
     refresh.click();
     dismiss.click();
-    expect(svc.reload).toHaveBeenCalledTimes(1);
+    expect(svc.requestReload).toHaveBeenCalledTimes(1);
     expect(svc.dismiss).toHaveBeenCalledTimes(1);
     expect(dismiss.getAttribute('aria-label')).toBe(pl.common.appUpdate.dismiss);
+  });
+
+  it('switches copy to a confirmation while a reload would lose data (FE-181 c)', async () => {
+    updateAvailable.set(true);
+    confirmingReload.set(true);
+    const f = TestBed.createComponent(AppUpdateBannerComponent);
+    await f.whenStable();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).toContain(pl.common.appUpdate.confirmMessage);
+    const [refresh, cancel] = Array.from(el.querySelectorAll('button'));
+    expect(refresh.textContent).toContain(pl.common.appUpdate.confirmRefresh);
+    expect(cancel.getAttribute('aria-label')).toBe(pl.common.appUpdate.cancel);
+    cancel.click();
+    expect(svc.cancelReload).toHaveBeenCalledTimes(1);
+    expect(svc.dismiss).not.toHaveBeenCalled();
   });
 });

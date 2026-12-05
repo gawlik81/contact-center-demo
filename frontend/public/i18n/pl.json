@@ -3,7 +3,10 @@
     "appUpdate": {
       "message": "Dostępna nowa wersja aplikacji — odśwież stronę",
       "refresh": "Odśwież",
-      "dismiss": "Zamknij komunikat"
+      "dismiss": "Zamknij komunikat",
+      "confirmMessage": "Odświeżenie przerwie trwającą rozmowę lub usunie niezapisane dane. Odświeżyć mimo to?",
+      "confirmRefresh": "Odśwież mimo to",
+      "cancel": "Anuluj odświeżenie"
     },
     "save": "Zapisz",
     "cancel": "Anuluj",
@@ -614,7 +617,7 @@
       "callRecordNotFound": "Rekord nie został znaleziony.",
       "callInitiating": "Inicjowanie połączenia do",
       "callTo": "Zadzwoń do {{ phone }}",
-      "callRetryIn": "Wybieranie wstrzymane, spróbuj za {{ seconds }} s ({{ phone }})",
+      "callPaused": "Wybieranie wstrzymane, spróbuj za chwilę ({{ phone }})",
       "callSystemBusy": "System chwilowo zajęty, spróbuj za chwilę",
       "callAgentBusy": "Masz już aktywne połączenie lub trwa wybieranie. Dokończ je, zanim zadzwonisz ponownie.",
       "callRecordUnavailable": "Ten rekord został już pobrany przez innego agenta lub zmienił status. Lista została odświeżona.",

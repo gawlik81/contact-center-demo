@@ -139,13 +139,12 @@
                     class="btn-call"
                     [class.btn-call--loading]="callingRecordId() === record.recordId"
                     [class.btn-call--cooldown]="cooldownSeconds() > 0"
-                    [disabled]="!isAvailable() || callingRecordId() !== null"
-                    [attr.aria-disabled]="cooldownSeconds() > 0 ? true : null"
+                    [disabled]="!isAvailable()"
+                    [attr.aria-disabled]="callingRecordId() !== null || cooldownSeconds() > 0 ? true : null"
                     (click)="callRecord(row.group, record)"
                     [attr.aria-label]="
                       cooldownSeconds() > 0
-                        ? ('agent.manualCampaign.callRetryIn'
-                          | transloco: { phone: record.phone, seconds: cooldownSeconds() })
+                        ? ('agent.manualCampaign.callPaused' | transloco: { phone: record.phone })
                         : ('agent.manualCampaign.callTo' | transloco: { phone: record.phone })
                     "
                     [attr.aria-busy]="callingRecordId() === record.recordId"

@@ -3,7 +3,10 @@
     "appUpdate": {
       "message": "Eine neue Version der Anwendung ist verfügbar — bitte Seite neu laden",
       "refresh": "Neu laden",
-      "dismiss": "Hinweis schließen"
+      "dismiss": "Hinweis schließen",
+      "confirmMessage": "Beim Neuladen wird das laufende Gespräch beendet oder es gehen ungespeicherte Daten verloren. Trotzdem neu laden?",
+      "confirmRefresh": "Trotzdem neu laden",
+      "cancel": "Neuladen abbrechen"
     },
     "save": "Speichern",
     "cancel": "Abbrechen",
@@ -614,7 +617,7 @@
       "callRecordNotFound": "Datensatz nicht gefunden.",
       "callInitiating": "Anruf wird initiiert an",
       "callTo": "{{ phone }} anrufen",
-      "callRetryIn": "Wählen pausiert, erneut versuchen in {{ seconds }} s ({{ phone }})",
+      "callPaused": "Wählen pausiert, gleich erneut versuchen ({{ phone }})",
       "callSystemBusy": "System vorübergehend ausgelastet, bitte gleich erneut versuchen",
       "callAgentBusy": "Sie haben bereits ein aktives Gespräch oder einen laufenden Wählvorgang. Beenden Sie es, bevor Sie erneut anrufen.",
       "callRecordUnavailable": "Dieser Datensatz wurde von einem anderen Agenten übernommen oder hat den Status geändert. Die Liste wurde aktualisiert.",

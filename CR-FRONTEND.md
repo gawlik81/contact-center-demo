@@ -3754,3 +3754,73 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — wszystkie uwagi zaadresowane poprawnie i bez regresji etykiet; do domknięcia tylko brakujący neutralny styl wariantu `--other`.
+
+---
+
+## Review: FE-181 (pozostałości FE-179/FE-180) — 2026-12-05
+
+Weryfikacja: `npm run lint` 0 błędów (10 ostrzeżeń no-console, nie z tego diffu), `format:check` OK, `npm test` 110 plików / 1545 testów zielone, `nginx -t` (nginx:1.26-alpine) OK. Zakres: punkty (a)-(f) z ticketu.
+
+### 🐛 Bugs / Critical Issues
+- **[Major] `app-update.service.ts` (`requestReload`/`confirmingReload`, ~l.76-121)** Stan potwierdzenia nigdy nie wygasa ani nie jest weryfikowany ponownie. Gdy rozmowa się skończy (albo formularz zostanie zapisany) po pierwszym kliknięciu, baner dalej straszy „przerwie trwającą rozmowę", a przycisk to „Odśwież mimo to". Kolejne kliknięcie przeładuje, ale komunikat jest już nieprawdziwy. Poprawka: `confirmingReload` jako `computed`/efekt zależny od `isReloadBlocked() || hasUnsavedInput()` (blockery to zwykłe funkcje, więc sensowniej sprawdzać przy każdym kliknięciu i dodatkowo zerować flagę timerem ~10 s), albo w `requestReload` przy flagi=true ponownie sprawdzić blockery i jeśli zniknęły, od razu przeładować.
+- **[Minor] `app-update-banner.component.ts` (przycisk ×, ~l.30-40) + `dismiss()`** W trybie potwierdzenia przycisk z etykietą „Anuluj odświeżenie" wywołuje `dismiss()`, czyli zamyka cały baner (`updateAvailable=false`). Użytkownik, który się rozmyślił, traci informację o nowej wersji do następnego błędu chunka. Etykieta obiecuje coś węższego niż robi kod; test to utrwala (`updateAvailable` false). Poprawka: osobna metoda `cancelReload()` zerująca tylko `confirmingReload` (baner wraca do „Odśwież"); „Zamknij komunikat" zostaje wyłącznie w trybie normalnym.
+- **[Minor] `app-update-banner.component.ts` (przycisk akcji)** Dwuklik (albo ponowne kliknięcie w tym samym miejscu, bo przycisk zmienia tylko tekst) natychmiast potwierdza i przeładowuje, czyli zabezpieczenie jest łatwe do obejścia przez odruch. Poprawka: ignorować kolejne kliknięcie przez ~400-500 ms od wejścia w potwierdzenie albo przenieść fokus na „Anuluj" (bezpieczniejszy domyślny wybór).
+
+### ⚠️ Security Concerns
+_None identified._ Nagłówki: `nginx-spa.conf` nie ma dziś `add_header` na poziomie `server`, więc nowy `location ^~ /i18n/` nic nie wyłącza z dziedziczenia (CSP/HSTS ustawia warstwa wyżej — sprawdź, czy nie ingress/proxy przed kontenerem; w tym repo `Dockerfile.frontend` kopiuje tylko ten plik). Komentarz w pliku o pułapce `add_header` jest trafiony; warto go rozszerzyć o `/i18n/`.
+
+### 🏗️ Architecture / Pattern Violations
+- **[Minor] `features/agent/services/dial-cooldown.ts`** Klasa jest używana przez supervisora (`import ../../../../../features/agent/...`), czyli import cross-feature (ten sam wzorzec co `mapManualCallError`). Przenieść oba do `shared/` lub `core/` przy najbliższej okazji (nie blokuje).
+- **[Minor] `dial-cooldown.ts` — brak własnego specu** Cała logika (restart `start()` w trakcie, wyczyszczenie interwału na `onDestroy`, zejście do 0 i `clear()`, deadline vs. tick) jest testowana tylko pośrednio przez spec supervisora. Brak testu wycieku: „po destroy komponentu nie zostaje aktywny interwał" (`vi.getTimerCount() === 0`). Dodać `dial-cooldown.spec.ts` na fake timers.
+- **[Nit] `dial-cooldown.ts:17-27`** `start()` po `onDestroy` założyłby nowy interwał bez właściciela. W obu komponentach chroni to `takeUntilDestroyed` w `callRecord`, więc ryzyko teoretyczne, ale tani guard (`destroyed` flaga) zamyka klasę.
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `app-update.service.ts` `hasUnsavedInput` (~l.157-166)** Fałszywe trafienia: `input.ng-dirty` obejmuje także pola filtrów/wyszukiwarek (dirty po wpisaniu), a wstępnie wypełniony edytor `contenteditable` (np. cytat odpowiedzi w `email-contact.component.html:259`, `adhoc-email-modal.component.html:236`) blokuje reload mimo braku zmian użytkownika. Konsekwencja jest łagodna (baner zamiast auto-reloadu, zgodnie z komentarzem), ale reload jest wtedy zawsze ręczny na stronie e-mail; zaakceptowalne, warto odnotować w tickecie. Brak trafień dla ukrytych/zamkniętych komponentów jest poprawny, bo `@if`/`@defer` nie trzyma ich w DOM; natomiast elementy w `<dialog>` zamkniętym, ale wyrenderowanym, i `hidden`/`display:none` będą liczone (DOM-only) — dodać `:not([hidden])` nie ma sensu bez `checkVisibility()`, więc zostawić i udokumentować.
+- **[Minor] `hasUnsavedInput`** Selektor `[contenteditable="true"]` pomija `contenteditable=""`, `contenteditable` bez wartości i `plaintext-only` (też edytowalne). Użyć `[contenteditable]:not([contenteditable="false"])`. Koszt dwóch `querySelectorAll` jest pomijalny (wywoływane tylko przy błędzie chunka i kliknięciu), więc bez obaw o wydajność.
+- **[Minor] `campaign-contacts.component.html:~172-195` (fokus)** `[disabled]="callingRecordId() !== null"` nadal jest ustawione w trakcie żądania, więc przycisk, który wywołał błąd, w części przeglądarek traci fokus zanim zacznie się cooldown; `aria-disabled` zachowuje fokus tylko w samym cooldownie. Kryterium „fokus zachowany" jest więc spełnione połowicznie. Poprawka: w trakcie żądania też użyć `aria-disabled` + guard w `callRecord` (już jest) zamiast `disabled`, albo po `finalize` przywrócić fokus na przycisk wiersza (`recordId`). Dotyczy także panelu agenta (zachowanie sprzed zmiany, nie regresja).
+- **[Minor] Dostępność odliczania** Plusem: tekst „N s" jest `aria-hidden`, a `aria-label` zmienia się co sekundę bez regionu `aria-live`, więc czytnik nie jest spamowany. Minus: zmiana nazwy sfokusowanego przycisku bywa w NVDA/JAWS doczytywana, a ogłoszenie początku pauzy opiera się wyłącznie na toaście ostrzeżenia. Rozważyć stały `aria-label` w trakcie pauzy („Wybieranie wstrzymane, spróbuj za chwilę") i jeden komunikat na starcie, a licznik zostawić tylko wizualnie.
+- **[Minor] Supervisor: cooldown jest globalny dla wszystkich wierszy** (jeden `DialCooldown` na komponent, przyciski w każdym wierszu liczą w dół jednocześnie i każdy ma własny `aria-label` odświeżany co sekundę). To poprawne semantycznie (blokada agenta jest per konto), ale przy 50-100 wierszach to 50-100 aktualizacji DOM/s; sensowne jest ograniczenie renderu licznika do wiersza, który wywołał błąd, a pozostałym dać tylko `aria-disabled` bez licznika.
+- **[Nit] `nginx-spa.conf:11-17`** `try_files $uri =404` jest domyślnym zachowaniem prefiksowego location ze `root`, ale zmiana jest dobra: brakujący `/i18n/xx.json` zwraca 404 zamiast `index.html` z 200 (wcześniej Transloco dostawał HTML i błąd parsowania). `^~` jest poprawne (regex `\.(js|css|...)$` nie obejmuje `.json`, więc konfliktu nie ma). `gzip` działa (`application/json` jest na liście), ETag/Last-Modified domyślnie włączone, więc `no-cache` daje 304. Dodać do komentarza, że `/i18n/` bez końcowego `/` spada do SPA fallback (bez znaczenia, nikt tak nie woła).
+- **[Nit] Testy `app-update.service.spec.ts`** Test (f) sprząta `document.body.innerHTML` na końcu, ale nie w `finally`/`afterEach`; przy nieudanej asercji zaśmieci kolejne testy. Przenieść do `afterEach`. Brak testu „blokada znika między kliknięciami" (patrz Major wyżej) oraz asercji, że `requestReload` w trybie potwierdzenia nie przeładowuje po `dismiss()`.
+- **[Nit] i18n** Parytet 4 języków zachowany (`confirmMessage/confirmRefresh/cancel`), forma bezosobowa/bezpośrednia spójna z resztą. PL: „Odświeżyć mimo to?" OK. Diakrytyki poprawne.
+
+### ✅ Positive Observations
+- (d) świadomie bez rozróżnienia 503 proxy vs problem+json: decyzja zgodna z zasadą właściciela (wynik nieznany = nie dzwonić ponownie), z testem i komentarzem — słuszne, bo content-type łatwo podrobić/utracić przez proxy.
+- Przepięcie panelu agenta na `DialCooldown` jest behawioralnie równoważne (ten sam deadline, ten sam interwał 500 ms, ta sama kolejność: start cooldownu przed toastem); testy FE-180 zielone bez zmian. Kolejność pól (`destroyRef` przed `new DialCooldown(...)`) poprawna w obu komponentach.
+- `callRecord` guarduje po `cooldownSeconds() > 0`, więc `aria-disabled` nie jest jedyną blokadą; test sprawdza brak żądania i brak automatycznego ponowienia.
+- `manual-call-error.spec.ts` pokrywa granice `parseRetryAfterSeconds` (0, ujemne, ułamek, data HTTP, limit 30) niezależnie od komponentów.
+- Nginx: `nginx -t` przechodzi, `^~` poprawnie wybrane, komentarz o pułapce `add_header`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawny, zwarty zakres z dobrymi testami i bez regresji panelu agenta; do poprawy przed zamknięciem głównie stan potwierdzenia reloadu (nieaktualny komunikat po zniknięciu blokera, „Anuluj" zamyka cały baner, podatność na dwuklik) oraz brak specu `DialCooldown` i niepełne zachowanie fokusu.
+
+---
+
+## Re-review: FE-181 — 2026-12-05
+
+Weryfikacja: `npm run lint` 0 błędów (10 ostrzeżeń no-console spoza diffu), `format:check` OK, `npm test` 111 plików / 1553 testy zielone. Brak odwołań do usuniętego klucza `callRetryIn` (tylko `callPaused`, parytet pl/en/de/uk OK, stary import `agent/services/manual-call-error` nigdzie nie został).
+
+### Status poprzednich uwag
+- Major (nieaktualne potwierdzenie): naprawione — `requestReload` przy każdym kliknięciu sprawdza blokery (brak blokad → reload od razu), TTL 10 s zerowany przez `cancelReload()`. OK.
+- × w trybie potwierdzenia: `cancelReload()`, baner zostaje. OK. Ponowne kliknięcie „Odśwież" po anulowaniu wchodzi w potwierdzenie od nowa (timer czyszczony, `confirmEnteredAt` ustawiany ponownie) — spójne.
+- Dwuklik: 500 ms okna ignorowania. OK.
+- `aria-disabled` zamiast `disabled`: klawiatura (Enter/Space) i klik nadal wywołują `callRecord`, ale blokują go guardy (`callingRecordId`, `cooldownSeconds`, w panelu agenta także `isAvailable`). Przyciski są `type="button"`, poza `<form>`, więc submit nie wchodzi w grę. W panelu agenta `[disabled]="!isAvailable()"` zostaje (świadomie). OK.
+- Stały `aria-label` (`callPaused`), licznik tylko w wierszu z 503 (`cooldownRecordId`), przeniesienie do `shared/utils` z `dial-cooldown.util.spec.ts` i guardem `destroyed`: OK.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `app-update.service.ts` konstruktor (listener `input`)** Listener na `document` w fazie capture nigdy nie jest zdejmowany. Dla serwisu `providedIn: 'root'` w aplikacji to akceptowalne (życie = życie strony), a koszt to jedno `closest()` na zdarzenie `input` (pomijalny). Problem jest w testach: każdy `TestBed.resetTestingModule()` tworzy nowy serwis i dokłada kolejny listener na ten sam globalny `document` (wyciek między testami, test (f) robi to w pętli). Poprawka: `inject(DestroyRef).onDestroy(() => doc.removeEventListener('input', handler, true))` z nazwaną funkcją.
+- **[Minor] `app-update.service.ts` (`confirmTimer`)** Timer 10 s nie jest czyszczony przy destroy serwisu (tylko w testach istotne) i przy ścieżce „blokady zniknęły → `reload()`" po wcześniejszym `cancelReload` nie ma stale timera — OK; przy `dismiss()` czyszczony. Wystarczy dopisać cleanup w tym samym `onDestroy`.
+- **[Minor] `hasUnsavedInput` + `editedEditors`** Edytor liczy się dopiero po zdarzeniu `input`, więc kopia robocza przywrócona programowo (np. z autozapisu/localStorage) nie blokuje auto-reloadu — świadomy kompromis, wart jednej linijki w komentarzu. `data-reload-safe` nie jest nigdzie użyty (martwy punkt rozszerzenia); dodać go na polach filtrów list albo usunąć do czasu użycia.
+- **[Nit] `campaign-contacts.component.ts`** `cooldownRecordId` nie jest zerowane po końcu odliczania; bez skutku (warunek wymaga `cooldownSeconds() > 0`), ale czytelniej zerować razem z licznikiem.
+- **[Nit] Stan „w trakcie żądania" z `aria-disabled`** Czytnik nie dostaje już natywnego „niedostępny" na pozostałych wierszach w trakcie żądania, tylko `aria-disabled`; to poprawne, a wiersz wywołujący ma `aria-busy`.
+
+### ✅ Positive Observations
+- Wszystkie poprzednie uwagi (Major + 3 Minor + nity) zaadresowane, każda z testem; brak dryfu zakresu.
+- Guardy w `callRecord` pokrywają `aria-disabled` w obu komponentach, więc nie ma obejścia przez klawiaturę.
+- Styl `[aria-disabled='true']` spójny z `:hover:not(...)`; kontrast wiersza z cooldownem zachowany.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — poprawki są kompletne i poprawne, bez blockerów; do domknięcia drobny cleanup listenera `input`/timera w `onDestroy` serwisu (głównie dla izolacji testów).

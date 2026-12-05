@@ -225,4 +225,53 @@ class StompErrorCodeHandlerTest {
             logger.detachAppender(appender);
         }
     }
+
+    @Test
+    @DisplayName("BE-274: ws.heartbeat.timeout rosnie tylko dla ERROR 'Session closed.' bez code")
+    void heartbeatTimeoutCounter_countsOnlySpringSessionClosedWithoutCode() {
+        var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        StompErrorCodeHandler counting = new StompErrorCodeHandler(null, meters);
+
+        counting.handleErrorMessageToClient(error("Session closed.", null));
+        counting.handleErrorMessageToClient(error("Session closed.", "WS_FORBIDDEN")); // ma code -> nie to
+        counting.handleErrorMessageToClient(error("app error", null));
+
+        assertThat(meters.get(StompErrorCodeHandler.METRIC_HEARTBEAT_TIMEOUT).counter().count()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("BE-274: log timeoutu max 1 / 10 s; licznik liczy kazde zdarzenie")
+    void heartbeatTimeoutLog_isRateLimited_counterCountsEvery() {
+        var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        long[] now = {0};
+        StompErrorCodeHandler counting = new StompErrorCodeHandler(null, () -> now[0], meters);
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(StompErrorCodeHandler.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            now[0] = java.util.concurrent.TimeUnit.SECONDS.toNanos(100);
+            for (int i = 0; i < 5; i++) {
+                counting.handleErrorMessageToClient(error("Session closed.", null));
+            }
+            assertThat(appender.list).hasSize(1);
+            now[0] += java.util.concurrent.TimeUnit.SECONDS.toNanos(11);
+            counting.handleErrorMessageToClient(error("Session closed.", null));
+            assertThat(appender.list).hasSize(2);
+            assertThat(appender.list.get(1).getFormattedMessage()).contains("4 more suppressed");
+        } finally {
+            logger.detachAppender(appender);
+        }
+        assertThat(meters.get(StompErrorCodeHandler.METRIC_HEARTBEAT_TIMEOUT).counter().count()).isEqualTo(6.0);
+    }
+
+    private static Message<byte[]> error(String text, String code) {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.ERROR);
+        accessor.setMessage(text);
+        if (code != null) {
+            accessor.setNativeHeader(WsErrorCode.HEADER, code);
+        }
+        accessor.setLeaveMutable(true);
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+    }
 }

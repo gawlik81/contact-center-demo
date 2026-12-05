@@ -1184,6 +1184,37 @@ niezależnie od ważności tokenu. Teraz:
   przed BE-249 nie mają `sid`, więc per-urządzeniowy znacznik ich nie obejmuje (do `exp`, max TTL access tokenu); zapis
   znacznika przy martwym Redis jest pomijany (licznik `auth.token.revocation.mark.failures`).
 
+**Heartbeat STOMP serwera (BE-274, warunek FE-155).** `WebSocketConfig` włącza heartbeat SimpleBrokera: CONNECTED zwraca
+`heart-beat:10000,30000` (`sx` = serwer wysyła co 10 s, `sy` = serwer oczekuje od klienta co 30 s). Konfiguracja
+`websocket.heartbeat.*`: `WEBSOCKET_HEARTBEAT_SERVER_OUTGOING_MS` (10000), `WEBSOCKET_HEARTBEAT_SERVER_INCOMING_MS` (30000),
+`0` wyłącza dany kierunek, oba `0` = brak heartbeatu (i brak schedulera).
+Heartbeat obsługuje dedykowany `ThreadPoolTaskScheduler` (`wsHeartbeatTaskScheduler`, 1 wątek `cc-ws-heartbeat-*`, izolacja od `messageBrokerTaskScheduler`/SockJS i od `taskScheduler` aplikacji, koszt: 1 wątek; zamykany przez `shutdownNow()`) zadeklarowany
+z `autowireCandidate=false` - nie zmienia wstrzykiwania `TaskScheduler` (IVR, sweeper obecności) i jest przekazywany do brokera
+jawnie.
+
+- **Negocjacja** (klient `heart-beat:cx,cy`; w @stomp/stompjs `cx` = `heartbeatOutgoing`, `cy` = `heartbeatIncoming`):
+  serwer->klient co `max(cy, sx)`, klient->serwer co `max(cx, sy)`; kierunek jest aktywny tylko gdy OBIE strony podały >0.
+  Zadanie brokera tyka co `min(sx, sy)` (10 s). Uwaga na zachowanie Springa 6.1: po wysłaniu heartbeatu nie odświeża
+  znacznika zapisu, więc w bezczynności heartbeat idzie co TICK (10 s), a nie co negocjowane `max(cy, sx)` - klient dostaje ramki
+  częściej niż prosił (bezpieczne); pierwszy heartbeat nie wcześniej niż `max(cy, sx)` po CONNECT.
+- **Brak heartbeatów klienta**: gdy klient podał `cx>0` i milczy dłużej niż `3 x max(cx, sy)` (domyślnie 90 s; wykrycie
+  do kolejnego ticku, max ok. +10 s), broker usuwa subskrypcje i serwer wysyła ERROR `message:Session closed.`
+  `code:WS_INTERNAL`, po czym zamyka transport `1002` z `reason=WS_INTERNAL` (brak kodu w `WsCloseReasonRegistry` ->
+  ścieżka `WS_INTERNAL`; FE: reconnect z backoffem). **Obserwowalność**: licznik `ws.heartbeat.timeout` (bez tagów) rośnie przy każdym takim zamknięciu (rozpoznanie: ERROR `Session closed.` bez `code` w `StompErrorCodeHandler`, dopasowanie dokładne) i jest log INFO z sessionId (max 1 / 10 s, z „N more suppressed”; licznik liczy każde zdarzenie). Licznik rośnie też dla DISCONNECT BEZ `receipt` od klientów innych niż stompjs (Spring odpowiada wtedy tym samym ERROR „Session closed.”; stompjs zawsze wysyła `receipt`); przy starcie WARN, gdy `server-incoming-ms` w (0, 15000). Klient z `cx=0` nigdy nie jest zamykany z tego powodu. Ramka heartbeat od klienta
+  (`\n`) przechodzi przez `StompDestinationAuthorizationInterceptor` (dopuszczony wyjątek) i odświeża czas odczytu.
+  Heartbeat nie jest obecnością: obecność agenta nadal odświeża tylko `/app/ping` (BE-210); martwa sesja bez heartbeatu jest
+  zamykana i wtedy `SessionDisconnectEvent` czyści rejestry (`WebSocketSessionRegistry`, presence).
+- **Wymagania dla klienta (FE-155)**: `HEARTBEAT_OUTGOING_MS` = **30000** (>= `sy`; niższe zostanie podniesione do `sy`, `0` wyłącza
+  kontrolę ciszy po stronie serwera) i `HEARTBEAT_INCOMING_MS` = **10000** (>= `sx`; klient uznaje połączenie za martwe po 3 x
+  max(incoming, sx) = 30 s). Klient MUSI faktycznie wysyłać heartbeaty co `HEARTBEAT_OUTGOING_MS`, inaczej serwer zamknie sesję po
+  90 s. Dlaczego `sy`=30 s: Chrome „intensive throttling” w ukrytej karcie (po ok. 5 min) ogranicza timery do ok. 1/min, więc
+  heartbeat klienta co 20 s mógłby przychodzić co ~60 s, a przy progu 3x20 = 60 s serwer zamykałby sesje agentów z aplikacją
+  w tle; przy 3x30 = 90 s jest zapas.
+- **Proxy**: `proxy_read_timeout`/`proxy_send_timeout` dla `/ws` (obejmuje `/ws-native`) musi być > najdłuższy interwał
+  ciszy (30 s); `nginx/nginx-local-demo.conf` ma 3600 s - OK. Przy własnym ingressie/LB ustaw idle timeout > 90 s (np. 120 s).
+- Testy: `StompHeartbeatE2ETest` (surowy klient WS, skrócone wartości 200/300 ms): CONNECTED z `heart-beat`, ramki `\n`,
+  negocjacja, zamknięcie milczącego klienta, podtrzymanie sesji heartbeatami klienta, dedykowany scheduler, licznik `ws.heartbeat.timeout`; `WebSocketProdConfigurationTest` (domyślne 10000/30000, ostrzeżenie dla zbyt niskiego `sy`).
+
 ---
 
 ## 3. Multi-tenancy

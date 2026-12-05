@@ -8,9 +8,11 @@ import com.contactcenter.security.WebSocketAuthInterceptor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
@@ -63,6 +65,45 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${websocket.allowed-origins:http://localhost:4200,http://localhost:3000}")
     private List<String> allowedOrigins;
 
+    /** BE-274: below this {@code sy} (ms) the startup WARN about throttled background tabs is logged. */
+    static final long MIN_SAFE_SERVER_INCOMING_MS = 15_000;
+
+    /**
+     * BE-274: {@code sx} of the STOMP {@code heart-beat:sx,sy} of the server = how often the server sends a heartbeat
+     * (the client may ask for a slower one, the effective interval is max(cy, sx)). 0 disables that direction; both
+     * {@code sx} and {@code sy} 0 = no heartbeat.
+     */
+    @Value("${websocket.heartbeat.server-outgoing-ms:10000}")
+    private long heartbeatServerOutgoingMs;
+
+    /**
+     * BE-274: {@code sy} = how often the server wants a heartbeat from the client (effective max(cx, sy)); the server
+     * drops a session silent for 3x that (see Javadoc of {@link #configureMessageBroker}). 0 disables the check.
+     */
+    @Value("${websocket.heartbeat.server-incoming-ms:30000}")
+    private long heartbeatServerIncomingMs;
+
+    /**
+     * BE-274: dedicated scheduler of the broker heartbeat (one cheap task per tick that walks the sessions of this
+     * instance). Spring already provides {@code messageBrokerTaskScheduler} (used by the SockJS/broker infrastructure)
+     * next to the application's {@code taskScheduler}; a separate one isolates the heartbeat from SockJS timers and
+     * from the application tasks (IVR timeouts, presence sweeper), so a slow task there cannot delay heartbeats
+     * and trigger false timeouts. Cost: one extra thread. It is deliberately NOT an {@code autowireCandidate}, so
+     * the injection of {@code TaskScheduler} elsewhere is unchanged; it is still a managed bean (shut down with the
+     * context) and is handed to the broker explicitly in {@link #configureMessageBroker}.
+     */
+    @Bean(name = "wsHeartbeatTaskScheduler", autowireCandidate = false)
+    public ThreadPoolTaskScheduler wsHeartbeatTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("cc-ws-heartbeat-");
+        scheduler.setRemoveOnCancelPolicy(true);
+        // waitForTasksToComplete=false means shutdownNow() (interrupts the running tick): the task is periodic and
+        // stateless, so nothing is lost and shutdown is not delayed.
+        scheduler.setWaitForTasksToCompleteOnShutdown(false);
+        return scheduler;
+    }
+
     // =========================================================================
     // Broker configuration
     // =========================================================================
@@ -76,6 +117,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
      *   <li>{@code /user} – prefiks brokera wymagany przez {@code @SendToUser} (PONG); klient nie może go subskrybować (allow-lista BE-229)</li>
      * </ul>
      *
+     * <p>Heartbeat (BE-274): the broker sends {@code \n} frames and, when the client announced {@code cx>0}, closes a
+     * session that has been silent for 3 x max(cx, sy) (Spring's {@code HEARTBEAT_MULTIPLIER}); the check runs every
+     * min(sx, sy) ms, so the real detection time is up to that much longer. The close is: STOMP ERROR "Session
+     * closed." with {@code code:WS_INTERNAL} followed by close 1002 with reason {@code WS_INTERNAL} (no registry code
+     * is recorded; the frontend reconnects with backoff). Spring does not refresh the write time after a heartbeat, so
+     * once idle the server heartbeat goes out every tick (min(sx, sy)), not every max(cy, sx).
+     *
      * <p>Application destination prefix {@code /app} – wiadomości z tym prefixem
      * trafiają do {@code @MessageMapping} metod w kontrolerach.
      *
@@ -85,7 +133,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         // In-memory broker dla /topic (broadcast) i /user (unicast)
-        registry.enableSimpleBroker("/topic", "/user");
+        var simpleBroker = registry.enableSimpleBroker("/topic", "/user");
+
+        // BE-274: server heartbeat (without it a client with heartbeatIncoming > 0 would drop every connection, FE-155).
+        // Both 0 = heartbeat off (the broker refuses heartbeat values without a scheduler, so none is given then).
+        warnIfIncomingTooLow();
+        if (heartbeatServerOutgoingMs > 0 || heartbeatServerIncomingMs > 0) {
+            simpleBroker.setHeartbeatValue(new long[] {heartbeatServerOutgoingMs, heartbeatServerIncomingMs})
+                    .setTaskScheduler(wsHeartbeatTaskScheduler());
+        }
 
         // BE-175 (review S7): brokerChannel is synchronous (SimpleBroker runs on the publishing thread); messages can
         // only be reordered on the multi-threaded clientOutboundChannel. Preserve the publish order up to the client
@@ -101,6 +157,23 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.setUserDestinationPrefix("/user");
 
         log.info("[WebSocket] Message broker skonfigurowany: /topic, /user | app prefix: /app");
+    }
+
+    /**
+     * BE-274: sy below 15 s makes the client heartbeat (every max(cx, sy)) so frequent that the 3x limit falls below
+     * what a throttled background tab (Chrome intensive throttling, ~1 timer/min) can deliver - agents with the app in
+     * the background would be disconnected. 0 (off) is not a risk of this kind.
+     */
+    public static boolean isIncomingHeartbeatRisky(long serverIncomingMs) {
+        return serverIncomingMs > 0 && serverIncomingMs < MIN_SAFE_SERVER_INCOMING_MS;
+    }
+
+    private void warnIfIncomingTooLow() {
+        if (isIncomingHeartbeatRisky(heartbeatServerIncomingMs)) {
+            log.warn("[WebSocket] websocket.heartbeat.server-incoming-ms={} < {}: risk of closing sessions of throttled "
+                    + "background browser tabs (limit = 3 x max(cx, sy)). Recommended: 30000.",
+                    heartbeatServerIncomingMs, MIN_SAFE_SERVER_INCOMING_MS);
+        }
     }
 
     // =========================================================================
@@ -129,7 +202,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         // BE-236: stabilny nagłówek `code` w ramce STOMP ERROR (kontrakt z FE); dotyczy obu endpointów
-        registry.setErrorHandler(new StompErrorCodeHandler(closeReasons()));
+        registry.setErrorHandler(new StompErrorCodeHandler(closeReasons(), meters));
 
         // Endpoint z SockJS – zachowany dla kompatybilności
         registry.addEndpoint("/ws")

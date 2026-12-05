@@ -17,6 +17,11 @@ import { ReportsService } from '../../services/reports.service';
 import { UserService } from '../../services/user.service';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { AgentReportFilters, AgentReportRow } from '../../models/report.model';
+import {
+  REPORT_CHANNEL_OPTIONS,
+  reportChannelFamily,
+  toReportChannel,
+} from '../../../../core/models/report-channel.model';
 import { UserResponse } from '../../models/user.model';
 import { PagedResponse } from '../../models/user.model';
 
@@ -48,7 +53,13 @@ export class ReportsComponent implements OnInit {
   readonly pageSize = 20;
   readonly agents = signal<UserResponse[]>([]);
 
-  readonly channels = ['CALL', 'EMAIL', 'CHAT', 'SOCIAL'];
+  readonly channels = REPORT_CHANNEL_OPTIONS;
+  readonly channelFamily = reportChannelFamily;
+
+  channelLabelKey(channel: string): string | null {
+    const family = reportChannelFamily(channel);
+    return this.channels.find((c) => c.value === family)?.labelKey ?? null;
+  }
 
   private formatDate(d: Date): string {
     const yyyy = d.getFullYear();
@@ -135,15 +146,27 @@ export class ReportsComponent implements OnInit {
         dateFrom: params['dateFrom'],
         dateTo: params['dateTo'] ?? this.defaultDateTo,
         agentId: params['agentId'] ?? '',
-        channel: params['channel'] ?? '',
+        channel: toReportChannel(params['channel']),
       });
     }
+    this.dropInvalidChannelFromUrl(params['channel']);
     if (params['page']) {
       const page = parseInt(params['page'], 10);
       if (!isNaN(page) && page >= 0) {
         this.currentPage.set(page);
       }
     }
+  }
+
+  /** A stale or invalid `channel` param (e.g. CHAT) is removed from the URL, not just ignored. */
+  private dropInvalidChannelFromUrl(raw: unknown): void {
+    if (raw === undefined || toReportChannel(raw)) return;
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { channel: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   private buildFilters(): AgentReportFilters {
@@ -153,7 +176,8 @@ export class ReportsComponent implements OnInit {
       dateTo: v.dateTo ?? this.defaultDateTo,
     };
     if (v.agentId) filters.agentId = v.agentId;
-    if (v.channel) filters.channel = v.channel;
+    const channel = toReportChannel(v.channel);
+    if (channel) filters.channel = channel;
     return filters;
   }
 

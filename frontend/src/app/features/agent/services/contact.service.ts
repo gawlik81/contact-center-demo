@@ -11,6 +11,7 @@ import {
   RelatedItem,
   SetDispositionRequest,
 } from '../../../core/models/contact.model';
+import { ReportChannel } from '../../../core/models/report-channel.model';
 import { PagedResponse } from '../../../core/models/paged-response.model';
 
 export type {
@@ -25,7 +26,7 @@ export type {
 export interface ContactFilterParams {
   dateFrom?: string;
   dateTo?: string;
-  channel?: string;
+  channel?: ReportChannel;
   status?: string;
   queueId?: string;
   campaignId?: string;

@@ -106,7 +106,7 @@ class ContactServiceReleaseTest {
     }
 
     @ParameterizedTest(name = "{0} {1} -> QUEUED, zdarzenia i contact.queued")
-    @ValueSource(strings = {"EMAIL:ASSIGNED", "EMAIL:ACTIVE", "CHAT:ASSIGNED", "CHAT:ACTIVE",
+    @ValueSource(strings = {"EMAIL:ASSIGNED", "EMAIL:ACTIVE",
             "SOCIAL_FACEBOOK:ACTIVE", "SOCIAL_INSTAGRAM:ASSIGNED", "SOCIAL_WHATSAPP:ACTIVE"})
     @DisplayName("kanal async w stanie agenta: warunkowy UPDATE, zamkniecie AGENT, otwarcie QUEUE, publikacja")
     void releasesAsyncContactHeldByAgent(String channelAndStatus) {

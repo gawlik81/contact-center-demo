@@ -498,7 +498,7 @@ class DefaultRoutingEngineTest {
             when(contactService.countOpenAsyncContactsByAgents(eq(TENANT_ID), eq(QUEUE_ID), anyList()))
                     .thenReturn(Map.of(AGENT_A, 3L, AGENT_B, 5L));
 
-            assertThat(engine.findBestAgent(limited(strategy, "CHAT", null, 3))).isEmpty();
+            assertThat(engine.findBestAgent(limited(strategy, "SOCIAL_FACEBOOK", null, 3))).isEmpty();
         }
 
         @org.junit.jupiter.params.ParameterizedTest
@@ -616,12 +616,12 @@ class DefaultRoutingEngineTest {
         }
 
         @Test
-        @DisplayName("kontakt async (EMAIL/CHAT): obciazenie glosowe w ogole nie jest sprawdzane")
+        @DisplayName("kontakt async (EMAIL/SOCIAL): obciazenie glosowe w ogole nie jest sprawdzane")
         void asyncContactIsNotFilteredByVoiceLoad() {
             stubScan(TENANT_ID, List.of(AGENT_A));
 
             assertThat(engine.findBestAgent(voice("FIRST_AVAILABLE", "EMAIL", null))).isPresent();
-            assertThat(engine.findBestAgent(voice("FIRST_AVAILABLE", "CHAT", null))).isPresent();
+            assertThat(engine.findBestAgent(voice("FIRST_AVAILABLE", "SOCIAL_FACEBOOK", null))).isPresent();
 
             verify(contactService, never()).findAgentIdsWithVoiceLoad(any(), any());
         }

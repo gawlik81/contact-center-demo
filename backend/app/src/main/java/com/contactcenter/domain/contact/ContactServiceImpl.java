@@ -682,7 +682,7 @@ class ContactServiceImpl implements ContactService {
     }
 
     // =========================================================================
-    // Przyjęcie kontaktu przez agenta (EMAIL / CHAT – potwierdzenie odebrania)
+    // Przyjęcie kontaktu przez agenta (EMAIL / SOCIAL – potwierdzenie odebrania)
     // =========================================================================
 
     @Transactional
@@ -729,7 +729,7 @@ class ContactServiceImpl implements ContactService {
     }
 
     // =========================================================================
-    // Porzucenie kontaktu przez agenta (EMAIL / CHAT – anulowanie bez odpowiedzi)
+    // Porzucenie kontaktu przez agenta (EMAIL / SOCIAL – anulowanie bez odpowiedzi)
     // =========================================================================
 
     @Transactional
@@ -792,7 +792,7 @@ class ContactServiceImpl implements ContactService {
 
         if (!ContactChannels.isAsync(contact.getChannel())) {
             throw new InvalidOperationException(
-                    "Zwrot do kolejki dotyczy tylko kanałów asynchronicznych (EMAIL, CHAT, SOCIAL): " + contactId);
+                    "Zwrot do kolejki dotyczy tylko kanałów asynchronicznych (EMAIL, SOCIAL): " + contactId);
         }
 
         // Idempotency - already waiting in the queue with no agent. Ownership cannot be proven here (agent_id

@@ -1127,12 +1127,12 @@ class ContactRepository extends TenantAwareRepository {
          AND queue_id  = CAST(:queueId AS uuid)
          AND agent_id IN (:agentIds)
          AND status IN (%s)
-         AND (channel IN ('EMAIL', 'CHAT') OR channel LIKE 'SOCIAL%%')
+         AND %s
        GROUP BY agent_id
-      """.formatted(OccupiedSlot.STATUSES_SQL);
+      """.formatted(OccupiedSlot.STATUSES_SQL, ContactChannels.asyncSqlPredicate("channel"));
 
   /**
-   * Open ASYNC contacts (EMAIL/CHAT/SOCIAL*; statuses ASSIGNED/ACTIVE/ON_HOLD) per agent in ONE queue (BE-156).
+   * Open ASYNC contacts (EMAIL/SOCIAL*; statuses ASSIGNED/ACTIVE/ON_HOLD) per agent in ONE queue (BE-156).
    * Phone contacts are never counted. Agents without open contacts are absent from the map.
    */
   @Transactional(readOnly = true)
@@ -1697,8 +1697,10 @@ class ContactRepository extends TenantAwareRepository {
       params.put("status", status);
     }
     if (channel != null && !channel.isBlank()) {
-      sql.append(" AND channel = CAST(:channel AS VARCHAR)");
-      params.put("channel", channel);
+      sql.append(" AND ").append(ContactChannels.channelFilterSql("channel", channel));
+      if (!ContactChannels.isChannelFamilyFilter(channel)) {
+        params.put("channel", channel);
+      }
     }
     if (dateFrom != null) {
       sql.append(" AND started_at >= :dateFrom");
@@ -1783,12 +1785,13 @@ class ContactRepository extends TenantAwareRepository {
 
   /**
    * Wspólny fragment SQL „routowalne QUEUED" (BE-231/BE-269): kontakt ma kolejkę albo jest kanałem
-   * asynchronicznym (EMAIL/CHAT/SOCIAL_*; legacy NULL channel traktowany jak PHONE). Używany przez
+   * asynchronicznym (EMAIL/SOCIAL_*; legacy NULL channel traktowany jak PHONE). Używany przez
    * {@link #findQueuedContacts} i {@link #findQueuedContactsForAgentView}.
    *
    * <p>Alias jest parametrem, bo w widoku agenta tabela {@code queue} też ma kolumnę {@code queue_id}
    * (niekwalifikowana nazwa byłaby niejednoznaczna). Definicja „async" musi być zgodna z
-   * {@link ContactChannels#isAsync} (BE-270: jedno źródło prawdy / test parytetu).
+   * {@link ContactChannels#isAsync}: fragment generuje {@link ContactChannels#asyncSqlPredicate} (BE-270, test parytetu
+   * {@code ContactChannelsSqlParityIntegrationTest}).
    *
    * @param alias alias (lub nazwa) tabeli contact w zapytaniu - tylko z białej listy {@code contact}/{@code c}
    *              (wartość trafia do SQL przez konkatenację); inny alias = {@link IllegalArgumentException}
@@ -1798,8 +1801,7 @@ class ContactRepository extends TenantAwareRepository {
       throw new IllegalArgumentException("Unsupported contact table alias: " + alias);
     }
     return "(" + alias + ".queue_id IS NOT NULL"
-        + " OR COALESCE(" + alias + ".channel, 'PHONE') IN ('EMAIL', 'CHAT')"
-        + " OR COALESCE(" + alias + ".channel, 'PHONE') LIKE 'SOCIAL%')";
+        + " OR " + ContactChannels.asyncSqlPredicate("COALESCE(" + alias + ".channel, 'PHONE')") + ")";
   }
 
   /**
@@ -1813,7 +1815,7 @@ class ContactRepository extends TenantAwareRepository {
    * <p>BE-231: kontakty kanałów synchronicznych (PHONE, także legacy channel NULL) BEZ {@code queue_id} są
    * wykluczane - kolejkę nadaje im IVR dopiero na końcu przepływu (inbound zapisany przez webhook jako QUEUED
    * bez kolejki), więc nie są jeszcze routowalne i nie mogą zajmować miejsc w limicie. Osierocone sprząta
-   * {@code terminateStaleQueuedContacts} (ABANDONED po 30 min). Kanały asynchroniczne (EMAIL/CHAT/SOCIAL_*)
+   * {@code terminateStaleQueuedContacts} (ABANDONED po 30 min). Kanały asynchroniczne (EMAIL/SOCIAL_*)
    * zostają (BE-155: kolejka domyślna social).
    *
    * @param tenantId UUID tenanta
@@ -1849,6 +1851,23 @@ class ContactRepository extends TenantAwareRepository {
   // =========================================================================
 
   /**
+   * SQL of {@link #findStaleQueuedContacts}: non-async channels only (explicit {@code NOT (...)}; BE-270).
+   * The channel predicate is the sole {@code %s}; the query has no other {@code %} characters.
+   */
+  static final String STALE_QUEUED_SQL = """
+      SELECT * FROM contact
+      WHERE tenant_id = CAST(:tenantId AS uuid)
+        AND status    = 'QUEUED'
+        AND NOT %s
+        AND (
+            queued_at < :olderThan
+            OR channel_metadata->>'callStatus' IN ('failed', 'busy', 'no-answer', 'canceled')
+            OR (channel_metadata->>'error')::boolean = true
+        )
+      ORDER BY queued_at ASC
+      """.formatted(ContactChannels.asyncSqlPredicate("COALESCE(channel, 'PHONE')"));
+
+  /**
    * Zwraca kontakty w statusie QUEUED, które są uznawane za "błędne" i powinny zostać
    * zakończone ze statusem ERROR.
    *
@@ -1862,9 +1881,8 @@ class ContactRepository extends TenantAwareRepository {
    * </ul>
    *
    * <p>BE-156: kontakty EMAIL i SOCIAL_* są POMIJANE (mogą czekać na agenta bez limitu czasu - agent może być
-   * zajęty/pełny dłużej niż 30 min); sprzątanie dotyczy tylko telefonu (CHAT nie jest dziś
-   * persystowanym kanałem - {@code chk_contact_channel}; gdyby został dodany, trzeba zdecydować świadomie, czy
-   * ma być tu porzucany).
+   * zajęty/pełny dłużej niż 30 min); sprzątanie dotyczy tylko telefonu (warunek to negacja
+   * {@link ContactChannels#asyncSqlPredicate}, BE-270; CHAT nie jest persystowanym kanałem - {@code chk_contact_channel}).
    *
    * <p>Brak limitu wynikowego – caller ({@link com.contactcenter.domain.contact.ContactService})
    * przetwarza cały batch w jednej transakcji.
@@ -1882,19 +1900,7 @@ class ContactRepository extends TenantAwareRepository {
 
     @SuppressWarnings("unchecked")
     List<Contact> results = em.createNativeQuery(
-            """
-                SELECT * FROM contact
-                WHERE tenant_id = CAST(:tenantId AS uuid)
-                  AND status    = 'QUEUED'
-                  AND COALESCE(channel, 'PHONE') <> 'EMAIL'
-                  AND COALESCE(channel, 'PHONE') NOT LIKE 'SOCIAL%'
-                  AND (
-                      queued_at < :olderThan
-                      OR channel_metadata->>'callStatus' IN ('failed', 'busy', 'no-answer', 'canceled')
-                      OR (channel_metadata->>'error')::boolean = true
-                  )
-                ORDER BY queued_at ASC
-                """,
+            STALE_QUEUED_SQL,
             Contact.class)
         .setParameter("tenantId", tenantId.toString())
         .setParameter("olderThan", olderThan)
@@ -2508,8 +2514,10 @@ class ContactRepository extends TenantAwareRepository {
       params.put("queueId", queueId.toString());
     }
     if (channel != null && !channel.isBlank()) {
-      sql.append("  AND c.channel = CAST(:channel AS VARCHAR)\n");
-      params.put("channel", channel);
+      sql.append("  AND ").append(ContactChannels.channelFilterSql("c.channel", channel)).append("\n");
+      if (!ContactChannels.isChannelFamilyFilter(channel)) {
+        params.put("channel", channel);
+      }
     }
   }
 
@@ -2908,7 +2916,7 @@ class ContactRepository extends TenantAwareRepository {
    *
    * <p>BE-269: selekcja „routowalne QUEUED" jest wspólna z {@link #findQueuedContacts}
    * ({@link #routableQueuedPredicate}) - PHONE bez {@code queue_id} (rozmówca w IVR) nie jest pokazywany
-   * i nie zużywa limitu; kanały async (EMAIL/CHAT/SOCIAL_*) bez kolejki zostają widoczne (jak dotąd).
+   * i nie zużywa limitu; kanały async (EMAIL/SOCIAL_*) bez kolejki zostają widoczne (jak dotąd).
    *
    * @param tenantId UUID tenanta
    * @return lista projekcji {@link QueuedContactView} posortowana wg queued_at ASC

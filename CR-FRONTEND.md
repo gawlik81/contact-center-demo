@@ -3637,3 +3637,57 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) - wszystkie uwagi zaadresowane, można mergować.
+
+---
+
+## Review: FE report channel filters (BE-201) — 2026-12-04
+
+Zakres: `report.model.ts` (+spec), `reports.service.channel.spec.ts`, `contacts-report.component.{ts,html}`, `reports-placeholder.component.{ts,html,scss}`, `contact.service.ts`, i18n (en/pl/de/uk). Uruchomiono: `report.model.spec.ts` + `reports.service.channel.spec.ts` - 7/7 zielone.
+
+### Blocker
+_None identified._
+
+### Major
+_None identified._
+
+### Minor
+- **contacts-report.component.ts:164-167 / reports-placeholder.component.ts:147-150** Sanityzacja `toReportChannel(params['channel'])` odbywa sie przy patchowaniu formularza z URL, ale `queryParams['channel'] = v.channel` (contacts-report.ts:204) czyta juz wartosc z formularza - spojne. Jednak uzytkownik z zakladka `?channel=CHAT` dostaje po cichu "wszystkie kanaly" bez zadnej informacji (lista pokazuje wszystko, a URL nadal zawiera `channel=CHAT` do pierwszego odswiezenia filtra). Fix: po sanityzacji zsynchronizowac URL (`router.navigate(..., { replaceUrl: true })`) albo pokazac toast; w najmniejszej wersji - zignorowac.
+- **Brak specow komponentow** `contacts-report` i `reports-placeholder` (w katalogach nie ma `*.spec.ts`), wiec sanityzacja URL, mapowanie rodzin w badge'ach (`isSocial`, `channelFamily`, `channelLabelKey`) i klasa `--call` -> PHONE sa pokryte tylko posrednio przez `report.model.spec.ts`. Dodaj spec: `?channel=CHAT` -> pusty select; wiersz `SOCIAL_WHATSAPP` -> klasa `channel-badge--social` i etykieta "Social Media".
+- **reports-placeholder.component.html:~165** `[attr.aria-label]="'Kanal: ' + row.channel"` pokazuje surowa wartosc (np. `SOCIAL_WHATSAPP`) zamiast etykiety i jest zahardkodowane po polsku bez diakrytykow (powtarzajacy sie wzorzec, tu pre-existing). Fix: uzyc `channelLabelKey(row.channel) | transloco` + klucz i18n `supervisor.contactsReport.channelPrefix` jak w contacts-report.
+- **contacts-report.component.ts:`getChannelLabel`/`isSocial`** Etykieta dla `SOCIAL_FACEBOOK/INSTAGRAM/WHATSAPP` jest teraz zawsze "Social Media" - tracona jest informacja o platformie w tabeli (wczesniej wyswietlano surowy kod `SOCIAL_FACEBOOK`, wiec to zmiana widoczna dla uzytkownika). Akceptowalne wg ticketu, ale rozwaz etykiety per platforma jako follow-up.
+- **Select w reports-placeholder.component.html** `aria-label="Filtruj po kanale"` zahardkodowany obok `<label for>` - redundantny i nieprzetlumaczony; label wystarcza.
+
+### Nit
+- `ContactFilterParams.channel?: ReportChannel` w `agent/services/contact.service.ts` importuje typ z `features/supervisor/models` - zaleznosc feature agent -> supervisor. Lepiej przeniesc `ReportChannel`/`REPORT_CHANNELS` do `core/models` (bo `/api/contacts` jest wspoldzielone).
+- `toReportChannel(v.channel) || undefined` przy buildowaniu filtrow jest podwojna sanityzacja (formularz juz zawiera tylko opcje z selecta); nieszkodliwe.
+
+### Weryfikacja punktow z zadania
+- **Sanityzacja URL**: `toReportChannel` zwraca `''` dla wszystkiego poza `PHONE|EMAIL|SOCIAL` (w tym `CALL`, `CHAT`, `SOCIAL_FACEBOOK`, nie-string) - poprawne, bo select oferuje tylko rodziny. Backend przyjmuje tez `SOCIAL_*`, wiec zakladka z `channel=SOCIAL_FACEBOOK` zostanie zignorowana (dopuszczalne).
+- **Inne ekrany wysylajace CALL/CHAT**: grep po `frontend/src` - jedyni nadawcy parametru `channel` to `contact.service.ts:141` i `reports.service.ts:49`, oba typowane `ReportChannel`. `CALL`/`CHAT` zostaly tylko w typach agent desktop (`ContactType 'CHAT'` w `contact.model.ts:9`, `customer-profile.model.ts:13`) - swiadomie poza zakresem (follow-up), nie wysylane jako filtr. `agent-recovery.service.ts` tylko mapuje channel z odpowiedzi.
+- **i18n parity**: `channelChat` usuniety w 4 jezykach; klucze `channelPhone/channelEmail/channelSocial` istnieja w en/pl/de/uk; brak pozostalych odwolan do `channelChat` w `src`/`public`. `reports-placeholder` korzysta z kluczy `supervisor.contactsReport.*` (krzyzowy namespace) - dziala, ale sprzega dwa ekrany.
+- **Slug `validation-failed` vs `validation-error`**: FE nie ma logiki zalezne od sluga (brak odwolan w interceptorze/serwisach), wiec roznica nie ma wplywu; interceptor opiera sie na statusie/`detail`. Uwaga: eksporty CSV/XLSX raportow ida przez blob - przy 400 body jest Blobem, wiec komunikat walidacji nie zostanie wyswietlony (pre-existing, zmniejszone ryzyko, bo select nie wysle blednej wartosci).
+
+### ✅ Positive Observations
+- Jedno zrodlo (`REPORT_CHANNELS` -> typ unii -> opcje selecta), wiec literowka w kanale to blad kompilacji; `reportChannelFamily` czysto mapuje `SOCIAL_*`.
+- Naprawiony ukryty blad: badge telefonu byl kluczowany na `'CALL'`, a backend zwraca `PHONE`.
+- Usuniete martwe style `--chat` i klucze i18n we wszystkich 4 jezykach.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — zmiana poprawna i spojna z backendem, bez regresji; do domkniecia brak specow komponentow dla sanityzacji URL/badge'y oraz drobne kwestie a11y/i18n (aria-label) i kierunek zaleznosci agent -> supervisor.
+
+### Re-review: FE report channel filters (BE-201) — 2026-12-04
+
+Testy (foreground, `ng test`): `report-channel.model.spec`, `reports.service.channel.spec`, specy obu komponentow - 4 pliki, 15/15 zielone. `filterChannelLabel` usuniety z kodu i i18n (brak odwolan).
+
+**Blocker / Major:** _None identified._
+
+**Weryfikacja poprawek**
+- Stale `channel` -> `dropInvalidChannelFromUrl` z `replaceUrl` i `queryParamsHandling: 'merge'`: poprawnie; po usunieciu param jest `undefined`, wiec brak petli nawigacji (puste `channel=` tez jest czyszczone raz). Naprawione.
+- `aria-label` badge'a: `channelPrefix` + etykieta rodziny (fallback surowa wartosc). Naprawione. Redundantny `aria-label` selecta usuniety. Naprawione.
+- Typy w `core/models/report-channel.model.ts` (zaleznosc agent -> supervisor usunieta), podwojna sanityzacja usunieta (`const channel = toReportChannel(v.channel)`). Naprawione.
+- Specy komponentow dodane dla obu stron. Naprawione.
+
+**Nit:** `npx tsc -p tsconfig.app.json` zglasza tylko brak wygenerowanego `environments/version` (artefakt builda, niezwiazany ze zmiana). Etykieta platformy SOCIAL_* wciaz zbiorcza "Social Media" (swiadoma decyzja).
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zaadresowane, testy zielone, brak regresji.

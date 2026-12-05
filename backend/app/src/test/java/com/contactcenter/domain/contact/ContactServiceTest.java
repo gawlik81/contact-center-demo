@@ -1667,7 +1667,7 @@ class ContactServiceTest {
     class AssignQueuedContactVoiceExclusivityTests {
 
         @Test
-        @DisplayName("kontakt PHONE (i legacy bez kanalu) -> repozytorium dostaje exclusiveVoice=true; EMAIL/CHAT -> false")
+        @DisplayName("kontakt PHONE (i legacy bez kanalu) -> repozytorium dostaje exclusiveVoice=true; EMAIL/SOCIAL -> false")
         void passesVoiceExclusivityByChannel() {
             UUID queue = UUID.randomUUID();
             when(contactRepository.assignIfQueued(any(), any(), any(), any(), any(), any(), eq(true)))
@@ -1681,7 +1681,7 @@ class ContactServiceTest {
             Contact email = buildContact(CONTACT_ID, "QUEUED");
             email.setChannel("EMAIL");
             Contact chat = buildContact(CONTACT_ID, "QUEUED");
-            chat.setChannel("CHAT");
+            chat.setChannel("SOCIAL_FACEBOOK");
 
             assertThat(contactService.assignQueuedContact(phone, AGENT_ID, queue, null))
                     .isEqualTo(AssignmentResult.AGENT_BUSY);

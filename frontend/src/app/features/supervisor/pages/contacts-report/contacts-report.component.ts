@@ -1,5 +1,10 @@
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
+  REPORT_CHANNEL_OPTIONS,
+  reportChannelFamily,
+  toReportChannel,
+} from '../../../../core/models/report-channel.model';
+import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
@@ -57,12 +62,7 @@ export class ContactsReportComponent implements OnInit {
 
   readonly selectedContactId = signal<string | null>(null);
 
-  readonly channels: { value: string; labelKey: string }[] = [
-    { value: 'PHONE', labelKey: 'supervisor.contactsReport.channelPhone' },
-    { value: 'EMAIL', labelKey: 'supervisor.contactsReport.channelEmail' },
-    { value: 'CHAT', labelKey: 'supervisor.contactsReport.channelChat' },
-    { value: 'SOCIAL', labelKey: 'supervisor.contactsReport.channelSocial' },
-  ];
+  readonly channels = REPORT_CHANNEL_OPTIONS;
   readonly statuses = [
     'COMPLETED',
     'ABANDONED',
@@ -164,7 +164,7 @@ export class ContactsReportComponent implements OnInit {
       this.filterForm.patchValue({
         dateFrom: params['dateFrom'],
         dateTo: params['dateTo'] ?? this.defaultDateTo,
-        channel: params['channel'] ?? '',
+        channel: toReportChannel(params['channel']),
         status: params['status'] ?? '',
         queueId: params['queueId'] ?? '',
         remoteAddress: params['remoteAddress'] ?? '',
@@ -172,6 +172,7 @@ export class ContactsReportComponent implements OnInit {
         durationMax: params['durationMax'] ? Number(params['durationMax']) : null,
       });
     }
+    this.dropInvalidChannelFromUrl(params['channel']);
     if (params['page']) {
       const page = parseInt(params['page'], 10);
       if (!isNaN(page) && page >= 0) {
@@ -180,12 +181,24 @@ export class ContactsReportComponent implements OnInit {
     }
   }
 
+  /** A stale or invalid `channel` param (e.g. CHAT) is removed from the URL, not just ignored. */
+  private dropInvalidChannelFromUrl(raw: unknown): void {
+    if (raw === undefined || toReportChannel(raw)) return;
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { channel: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   private buildFilters(): ContactFilterParams {
     const v = this.filterForm.getRawValue();
     const filters: ContactFilterParams = {};
     if (v.dateFrom) filters.dateFrom = v.dateFrom;
     if (v.dateTo) filters.dateTo = v.dateTo;
-    if (v.channel) filters.channel = v.channel;
+    const channel = toReportChannel(v.channel);
+    if (channel) filters.channel = channel;
     if (v.status) filters.status = v.status;
     if (v.queueId) filters.queueId = v.queueId;
     if (v.remoteAddress) filters.remoteAddress = v.remoteAddress;
@@ -362,8 +375,12 @@ export class ContactsReportComponent implements OnInit {
     return translated === key ? status : translated;
   }
 
+  isSocial(channel: string): boolean {
+    return reportChannelFamily(channel) === 'SOCIAL';
+  }
+
   getChannelLabel(channel: string): string {
-    const ch = this.channels.find((c) => c.value === channel);
+    const ch = this.channels.find((c) => c.value === reportChannelFamily(channel));
     return ch ? this.translocoService.translate(ch.labelKey) : channel;
   }
 

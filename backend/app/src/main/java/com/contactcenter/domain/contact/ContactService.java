@@ -509,7 +509,7 @@ public interface ContactService {
     Set<UUID> findAgentIdsWithVoiceLoad(UUID tenantId, Collection<UUID> agentIds);
 
     /**
-     * BE-156: number of open ASYNC contacts (EMAIL/CHAT/SOCIAL*; ASSIGNED/ACTIVE/ON_HOLD) per agent in one queue.
+     * BE-156: number of open ASYNC contacts (EMAIL/SOCIAL*; ASSIGNED/ACTIVE/ON_HOLD) per agent in one queue.
      * Agents with none are absent from the result.
      */
     Map<UUID, Long> countOpenAsyncContactsByAgents(UUID tenantId, UUID queueId, List<UUID> agentIds);

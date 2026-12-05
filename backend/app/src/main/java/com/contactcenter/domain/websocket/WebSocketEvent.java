@@ -225,7 +225,7 @@ public record WebSocketEvent(
      * @param tenantId           UUID tenanta
      * @param agentId            UUID agenta
      * @param contactId          UUID kontaktu
-     * @param channel            kanał kontaktu (np. "PHONE", "CHAT", "EMAIL") – mapowany jako {@code type} w Angular
+     * @param channel            kanał kontaktu (np. "PHONE", "EMAIL", "SOCIAL") – mapowany jako {@code type} w Angular
      * @param customerName       nazwa wyświetlana klienta (adres email lub numer telefonu)
      * @param customerIdentifier identyfikator klienta (adres email lub numer telefonu)
      * @param queueName          nazwa kolejki
@@ -466,7 +466,7 @@ public record WebSocketEvent(
      * Payload dla eventów przydzielenia kontaktu.
      *
      * <p>Pole {@code type} odpowiada interfejsowi Angular {@code ContactAssignedPayload.type}
-     * (wartości: "PHONE", "CHAT", "EMAIL", "SOCIAL") i pochodzi z pola {@code channel} encji Contact.
+     * (wartości: "PHONE", "EMAIL", "SOCIAL") i pochodzi z pola {@code channel} encji Contact.
      *
      * <p>Pole {@code customerId} jest nullable – ustawiane gdy kontakt ma przypisanego klienta
      * (po naprawie Problemu 1: EmailContactCreator lookup po emailu). Używane przez frontend

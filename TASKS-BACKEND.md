@@ -10049,7 +10049,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **Review:** CR-BACKEND Review 4,5/5 → Re-review 5/5; CR-FRONTEND Review 4/5 → Re-review 5/5.
 - **`/verify` (2026-12-04):** przed pierwszym pełnym przebiegiem BE (4421 testów) wykryto regresję `isAsync(null)` (wspólna z BE-270) – naprawione; pełny `mvn verify` po poprawce: 4419 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1491 testów; ponowny /verify po przeniesieniu na develop 968a3b38: BE `mvn clean verify -pl app` (JDK 21) 4433 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1509 testów.
 - **Follow-upy (nowe tickety):** BE-272 (ujednolicenie typu błędu walidacji), FE-184 (osobne etykiety/podkanały SOCIAL_* w raportach), FE-185 (usunięcie martwego `'CHAT'` ze stanowiska agenta).
-
+- **Smoke test na local-demo (2026-12-05, `develop` 38e4206b; zmerge'owane w PR #92, merge 38e4206b):** `/api/reports/agents` i oba eksporty: `channel=CALL`/`CHAT` → 400 `validation-error`; PHONE 15 wierszy + EMAIL 2 = 17 bez filtra; SOCIAL i SOCIAL_FACEBOOK 0 (tenant nie ma kontaktów social — zachowanie rodziny SOCIAL pokryte `ContactChannelFilterIntegrationTest`); `/api/contacts`: CALL/CHAT → 400 `validation-failed`, PHONE 421 (tylko PHONE), EMAIL 55 (tylko EMAIL); i18n bez `channelChat`/`filterChannelLabel` w zbudowanym frontendzie; 0 błędów ERROR w logach backendu. Bez zmian statusu.
 
 ### BE-202 – Spójne limity uploadu: nginx `client_max_body_size` vs Spring `max-request-size`
 
@@ -12223,6 +12223,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **`/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy.**
 - **Akcja po merge:** przebudować obrazy backendu i frontendu na local-demo (migracje niepotrzebne).
 - **Follow-upy:** brak nowych; FE-182 ✅ (klient czyta kod z `reason`).
+- **Potwierdzenie w przeglądarce i merge (2026-12-05):** zmerge'owane do `develop` w PR #91 (merge 968a3b38); na local-demo z `develop` 38e4206b zabroniona subskrypcja STOMP daje 1 ramkę ERROR z `code: WS_FORBIDDEN`, a serwer zamyka WebSocket kodem 1002 z `reason` = `WS_FORBIDDEN`; klient nie wchodzi w pętlę reconnectu (szczegóły — notatka FE-172 w `TASKS-FRONTEND.md`). Bez zmian statusu.
 
 ### BE-269 – Sidebar agenta: `findQueuedContactsForAgentView` pokazuje QUEUED PHONE bez kolejki (rozmówcy w IVR) i zajmuje jego `LIMIT 50` — ujednolicenie selekcji z `findQueuedContacts`
 
@@ -12323,6 +12324,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **`/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy.**
 - **Akcja po merge:** przebudować obrazy backendu i frontendu na local-demo (migracje niepotrzebne).
 - **Follow-upy:** BE-256 (różnica odpowiedzi dla wyłączonego konta), BE-183 (rejestr Prometheus — licznik widoczny w `/actuator/metrics`).
+- **Smoke test na local-demo (2026-12-05, `develop` 38e4206b; zmerge'owane w PR #91, merge 968a3b38):** `POST /api/auth/refresh` z błędnym tokenem → 401 z jednolitym `detail` (z nagłówkiem tenanta i bez); 0 błędów ERROR w logach backendu. Bez zmian statusu.
 
 ---
 

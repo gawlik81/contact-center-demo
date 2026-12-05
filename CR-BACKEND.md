@@ -6702,3 +6702,84 @@ Testy (JDK 21, foreground, `-Dtest`): `GlobalExceptionHandlerMvcTest` 30/30, `Ch
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — poprawki trafnie i kompletnie zamykają poprzednie uwagi, inne wyjątki Spring MVC nietknięte, wynik deterministyczny, testy zielone; zostaje drobna luka: alias w ścieżce CVE (proxy CGLIB) bez testu.
+
+---
+
+## Review: BE-232 (idempotencja initiateCall dialera) — 2026-12-05
+
+Zakres: `TwilioTelephonyAdapter` (recoverCallAfterLostCreate / findRecentCall / findOutboundCall), `TelephonyAdapter` + `MockTelephonyAdapter`, `OrphanedDialingReaper` (reapForTenant w 3 krokach), `LockSkipMetrics`, testy (`TwilioTelephonyAdapterTest$LostCreateResponse` 6, `OrphanedDialingReaperTwilioLookupIntegrationTest` 7), `documentation/tech/04-backend.md`. Uruchomione celowo (JDK 21): `TwilioTelephonyAdapterTest*` + `OrphanedDialingReaper*` - wszystko zielone (0 F / 0 E).
+
+### 🐛 Bugs / Critical Issues
+- **[Major] TwilioTelephonyAdapter.java:~560 (`findRecentCall`)** — zwraca PIERWSZE połączenie z `To`(+`From`) o `date_created >= start próby − 30 s`. Margines 30 s działa w obie strony: wcześniejsze połączenie na ten sam numer w ostatnich 30 s przed próbą (poprzednia próba/inna kampania/manual dial po progresywnym, ten sam `From` tenanta) zostanie uznane za utracone połączenie tej próby (fałszywe FOUND). W adapterze skutek jest gorszy niż w reaperze: połączenie jest ADOPTOWANE, a jego TwiML ma konferencję `contact-<inny UUID>`, więc `persistOutboundContact` zapisuje nasz `contactId` z cudzym `callSid` -> klient i agent w różnych konferencjach (brak audio), sesja/kontakt wskazują nie to połączenie, a rzeczywiste połączenie tej próby (jeśli powstało) jest osierocone. Poprawka: nie adoptować na samej zgodności czasowej. Opcje: (a) skew tylko dla zegara (np. 5 s) i dodatkowo odrzucać kandydata, którego `sid` już istnieje w `contact.sip_call_id` tenanta (`contactService.findContactIdByCallSid`), (b) zamiast adopcji w razie niejednoznaczności (>1 kandydat w oknie albo kandydat znany w DB) traktować jako UNKNOWN, (c) najlepiej weryfikować dopasowanie po konferencji (pobrać TwiML jest niemożliwe, ale można szukać po `Conference` friendlyName `contact-<contactId>` — `Conference.reader().setFriendlyName(...)` — to jedyna deterministyczna korelacja z tą próbą; to realizuje „klucz idempotencji" z opisu ticketu).
+- **[Major] Okno wyścigu webhook ↔ adopcja (TwilioTelephonyAdapter.java:428-442 + 1936-1990)** — po timeoucie `create()` (SDK domyślnie ~30 s read) i lookupie (kolejne do ~30 s) mija nawet ok. minuty zanim `persistOutboundContact` zapisze kontakt i sesję Redis. W tym czasie StatusCallback `initiated/ringing` dla tego połączenia trafia do `handleWebhookStatusUpdate`, który przy `existing == null` odtwarza „minimalną sesję" z `contactId=null` i zapisuje ją w Redis (`saveSession`) — potem `initiateCall` nadpisuje sesję, ale zdarzenia z okna (RINGING/ANSWERED) mogły już pójść z `contactId=null` i bez agenta (dialer nie zna jeszcze `callId`, `saveCallState` w dialerze dopiero po powrocie). Komentarz z linii 382 („wyścig eliminowany") był prawdziwy dla okna ms, nie dla okna ~minuty. Potrzebny test/świadoma decyzja; minimum: udokumentować, że ścieżka odzyskana jest „best effort" dla agenta, i nie liczyć na `ring timeout` bez sesji.
+
+### ⚠️ Security Concerns
+- **[Minor]** Logi `lookup`: numery nie są logowane (tylko tenant/typ wyjątku) — OK. Natomiast `log.info` z `to=` na wejściu `initiateCall` (istniejące, linia ~370) loguje pełny numer — poza zakresem, bez zmian w tym tickecie.
+
+### 🏗️ Architecture / Pattern Violations
+- **[Major] OrphanedDialingReaper.java:~485-520 (`confirmAbsentInTwilio`) — czas pętli vs ShedLock.** Do 20 sekwencyjnych zapytań na tenanta, każde bez własnego limitu czasu (domyślne timeouty SDK: connect 10 s / read ~30 s; brak ustawionego klienta HTTP z krótszym timeoutem — `buildClientForTenant`/`buildGlobalClient`). Przy awarii Twilio: 20 × ~30-40 s ≈ 10-13 min na JEDNEGO tenanta, a pętla idzie po wszystkich tenantach, przy `lockAtMostFor=PT15M`. Blokada wygaśnie w trakcie przebiegu -> druga instancja startuje równolegle (instrukcje są idempotentne, więc brak korupcji, ale dubluje się ruch do Twilio i znosi sens limitu R2). Poprawka: (1) budżet czasu na przebieg (np. `deadline = now + 60 s`, po przekroczeniu reszta = UNKNOWN bez wywołań), (2) wyłącznik po pierwszym UNKNOWN z błędu połączenia w danym tenancie (circuit-breaker: kolejne kandydatury od razu UNKNOWN), (3) krótszy timeout dedykowanego klienta lookupu.
+- **[Major] Ścieżka adaptera: lookup wydłuża blokadę wątku dialera.** `create()` (do ~30 s) + lookup (do ~30 s) dzieją się w wątku, który trzyma token/blokady kampanii/agenta (BE-173). Brak limitu całkowitego. Proponuję krótszy, osobny klient/`HttpClient` dla lookupu (np. 5 s) — lookup jest „best effort".
+- **[Minor] OrphanedDialingReaper.java reapForTenant — kolejność kroków.** `confirmAbsentInTwilio` otwiera własną transakcję (kandydaci), więc w jednym przebiegu są 3 transakcje; PLACED_CLOSED (tx1) i tx3 nie są atomowe względem siebie. Sprawdziłem: tx3 powtarza `STALE_FILTER` (status DIALING, `updated_at` starszy niż próg) i `NOT EXISTS contact`, więc rekord zmieniony/pozyskany między krokami jest pomijany — OK, brak blokad `FOR UPDATE` nie jest problemem, bo UPDATE ma warunek `status='DIALING'` (ostatni zapis wygrywa na poziomie wiersza, Postgres blokuje i re-ewaluuje WHERE w READ COMMITTED). Dwie instancje: ShedLock + idempotentne UPDATE-y. Bez uwag, poza brakiem testu współbieżności.
+- **[Minor] OrphanedDialingReaper.java: dwa konstruktory.** `@Autowired` na 7-arg jest poprawne i `TwilioTelephonyAdapter` jest `@Primary`, więc `TelephonyAdapter` jednoznaczny (Mock tylko `telephony.provider=mock`). `@Autowired(required=false)` na parametrze konstruktora jest wspierane (Spring 5+). Nie uruchamiałem testu ładującego pełny kontekst (ciężki, w innym worktree działa mvn); ryzyko niskie, ale żaden test tego nie potwierdza. Dodać prosty `ApplicationContextRunner` albo wystarczy test `@SpringBootTest` slice — nice-to-have. Stary 5-arg konstruktor jest używany tylko przez testy — rozważyć usunięcie (kod produkcyjny wystawiony na pomyłkę „bez lookupu").
+
+### 🔧 Improvements & Suggestions
+- **[Major — decyzja właściciela] OrphanedDialingReaper.java:~160 (`confirmedAbsentSql(…)`, `noContactSql(0, …)`).** NOT_FOUND daje zwykły `retry_delay` (nawet 1 min), bez 5-minutowego minimum. To jest ponowne wybieranie, na które wpływają błędy dopasowania: (a) brak filtra `From` w `findOutboundCall` (OK, to rozszerza FOUND — bezpieczne), ale (b) `To` jest porównywane dosłownie z `cc.phone`; jeśli numer w bazie nie jest E.164 (import CSV normalizuje tylko częściowo — sprawdzić `CampaignImportServiceImpl`) a Twilio zapisuje znormalizowany, lookup da fałszywe NOT_FOUND = krótsze ponowienie = potencjalny drugi telefon do klienta, dokładnie to, czego zakazuje decyzja BE-265/BE-266 („nieznany wynik -> nie dzwonić"). Dodatkowo lista Twilio jest tylko „prawie natychmiast" spójna. Rekomendacja: albo zostawić minimum 5 min także dla NOT_FOUND (zysk z NOT_FOUND to wtedy tylko metryka/diagnostyka), albo uzależnić skrócenie od jawnej zgody właściciela i od walidacji E.164 (`cc.phone ~ '^\+[1-9][0-9]{6,14}$'`, w przeciwnym razie UNKNOWN). Obecnie kod robi coś, co nie wynika wprost z kryteriów ticketu (kryterium: „nie wybierać ponownie w tej próbie" — ponowienie w kolejnej próbie jest zgodne, ale bez żadnego zabezpieczenia przed fałszywym NOT_FOUND).
+- **[Minor] OrphanedDialingReaper.java (`NO_CONTACT_CANDIDATES_SQL`)**: kandydaci = N najstarszych, ale brak wykluczenia rekordów, dla których już była rozstrzygnięta odpowiedź; ponieważ tx3 zwalnia wszystkie (NO_CONTACT_SQL), kolejka się opróżnia — OK. Lookup działa tylko dla rekordów z `last_attempt_at IS NOT NULL`; null -> UNKNOWN i `call_state_lost{reaper}` — poprawne.
+- **[Minor] Metryki:** kardynalność stała (2 źródła × 3 wyniki; `call_state_lost` +2 źródła) — OK, liczniki pre-rejestrowane. W adapterze `recordLookup` + `recordCallStateLost` przy tym samym zdarzeniu oraz `recordCallOutcomeUnknown(dialer)` w dialerze liczą jedno zdarzenie 3 razy w różnych seriach — opisać w dokumentacji metryk, żeby alert nie sumował `call_state_lost` po wszystkich źródłach.
+- **[Minor] application.yml**: brak jawnego wpisu `dialer.dialing-reaper.twilio-lookup.max-per-pass` (tylko default w `@Value`) i brak ENV (`DIALER_DIALING_REAPER_TWILIO_LOOKUP_MAX_PER_PASS`) przy pozostałych kluczach reapera; dopisać z komentarzem.
+- **[Minor] LockSkipMetrics.recordCallLookup** — `counter(map, key)` rzuca dla nieznanego klucza; w adapterze wynik jest enumem, więc OK, ale w `findOutboundCall` kontraktowo UNKNOWN przy każdym błędzie — spójne.
+- **[Minor] findOutboundCall (Mock):** `s.getStartedAt()` vs `since` bez marginesu, a Twilio ma −30 s — zachowanie mocka różni się od prod (testy na mocku nie wykryją fałszywego FOUND z pierwszego punktu).
+- **[Nit]** Importy w `OrphanedDialingReaper` poza kolejnością (telephony/Autowired wstawione między `net.javacrumbs` a `org.springframework`); `java.sql.Timestamp` i `java.util.Collections` pełnymi nazwami; `neverBoth` — nazwa myląca (to lista `[absent, never]`), lepiej mały `record Released(absent, never)`.
+- **[Nit]** `TwilioTelephonyAdapter`: pole + setter `@Autowired(required=false)` obok `@RequiredArgsConstructor` — niespójne z resztą klasy; `LockSkipMetrics` i tak jest zawsze beanem — wstrzyknąć konstruktorem (`@Nullable` niepotrzebne) albo użyć `ObjectProvider`.
+
+### Aktualność opisu ticketu
+Opis BE-232 nadal mówi o „`revertDialingToPending`" i gałęzi reapera „brak kontaktu -> `PENDING` i `attempt - 1`" — po BE-238/BE-265/BE-266 te ścieżki już nie istnieją (nieznany wynik -> NO_ANSWER/NOT_REACHED, nigdy PENDING), więc agent słusznie uznał opis za nieaktualny. Kryterium 2 („gałąź reapera «brak kontaktu → PENDING» uwzględnia istnienie połączenia") należy przeformułować na „reaper nie skraca opóźnienia, gdy połączenie istnieje/nieznane", a „klucz idempotencji" z opisu NIE został wprowadzony (Twilio Calls.create go nie wspiera) — zastąpiony lookupem po czasie/numerze; ticket powinien to jawnie nazwać ograniczeniem (dopasowanie heurystyczne, patrz Major #1). Kryteria: (1) pokryte testem `lostResponseWithExistingCallIsAdopted` (stub), (2) częściowo (reaper — testy 7), (3) pokryte (`call_state_lost`, wyjątek dalej), (4) do potwierdzenia pełnym `mvn verify`.
+
+### ✅ Positive Observations
+- Lookup tylko na ścieżce niepewnej (`ApiConnectionException`), `ApiException` (jednoznaczne odrzucenie) nie uruchamia lookupu — test `definiteRejectionDoesNotTriggerLookup`; brak dodatkowego ruchu w zdrowej ścieżce (R2).
+- Reaper: wywołanie sieciowe poza transakcją, każda awaria -> bezpieczna reguła domyślna, tx3 ponownie sprawdza warunki (rekord zmieniony między krokami nie jest ruszany), nigdy PENDING; limit na przebieg; `TenantContext` ustawiany/czyszczony w pętli `reapOrphanedDialing`, a adapter dostaje jawne `tenantId` i klienta Twilio tenanta (`resolveRestClient(tenantId)`) — brak przecieku między kontami.
+- Metryki o stałej kardynalności, pre-rejestrowane; logi bez numerów telefonów.
+- Dobre testy na prawdziwym Postgresie dla reapera (rozróżnienie opóźnienia 1 vs 5 min jako wykrywacz reguły), test limitu przebiegu i braku adaptera.
+
+### Brakujące testy
+- Fałszywe FOUND: wcześniejsze połączenie na ten sam numer 10-20 s przed próbą (powinno NIE być adoptowane) — dziś test `callCreatedBeforeTheAttemptIsIgnored` sprawdza tylko starsze niż 30 s.
+- Numer nie-E.164 w `campaign_contact.phone`.
+- Wyścig webhook-przed-adopcją; `persistOutboundContact` zwracające null po adopcji.
+- Zachowanie przy `getRecords()` pustym / `firstPage` rzucającym `ApiException` (np. 429 limit zapytań) — jest pokryte jako „lookupFailure", ale bez rozróżnienia 429 (R1 z ticketu).
+
+### Summary
+⭐⭐⭐ (3/5) — czyste, bezpieczne w kierunku „nie dzwonić" rozwiązanie reapera i adaptera ze zdrowymi testami, ale dopasowanie po numerze i oknie czasowym (−30 s) potrafi adoptować cudze połączenie (rozjazd konferencji/kontaktu), NOT_FOUND ze zwykłym retry_delay łagodzi decyzję właściciela przy kruchym dopasowaniu, a lookup bez budżetu czasu może przekroczyć ShedLock; do poprawy przed merge (Major 1, 3, 4, 5).
+
+---
+
+## Re-review: BE-232 (idempotencja initiateCall dialera) — 2026-12-05
+
+Testy celowane (JDK 21): `TwilioTelephonyAdapterTest*`, `MockTelephonyAdapterTest*`, `OrphanedDialingReaper*` — 147 testów, 0 F / 0 E; w tym `LostCreateResponse` (11), `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2, kontekst Springa — potwierdza wybór konstruktora).
+
+### Status uwag z pierwszego review
+- Major 1 (fałszywe FOUND/adopcja cudzego połączenia): ZAMKNIĘTE w akceptowalnym zakresie. Skew 5 s (wspólna stała w `TelephonyAdapter`, mock zgodny), odrzucanie SID powiązanych z kontaktem, adopcja tylko przy dokładnie 1 kandydacie, 0 / >1 -> UNKNOWN. Uczciwie opisane jako heurystyka (brak deterministycznej korelacji).
+- Major 2 (wyścig webhook <-> adopcja): ZAMKNIĘTE (best-effort, `mergeWithWebhookSession`; świeża sesja ma `direction`/`customerCallSid`, więc nic nie ginie).
+- Major 3/4 (czas lookupu): ZAMKNIĘTE — osobny klient 3 s connect / 4 s read, budżet 60 s, circuit breaker.
+- Major 5 (NOT_FOUND ze zwykłym retry_delay): ZAMKNIĘTE — usunięto `confirmedAbsentSql`, reaper zawsze NO_ANSWER >= 5 min, nigdy PENDING; lookup tylko telemetria.
+- Minor (yml/ENV, stary konstruktor, mock): zamknięte.
+
+### 🐛 Bugs / Critical Issues
+_Brak blokerów._
+
+### 🏗️ Architecture / Pattern Violations
+- **[Minor] TwilioTelephonyAdapter.java `resolveLookupClient`** — wątkowo bezpieczne (volatile + double-checked lock; `TwilioRestClient` tworzony za każdym razem, tanie, współdzieli tylko `NetworkHttpClient`), a brak cache per tenant jest słuszny (zmiana poświadczeń działa bez inwalidacji). Ale współdzielony `NetworkHttpClient` nie jest nigdzie zamykany: dodać `@PreDestroy` (zamknięcie klienta/puli) — przy restartach kontekstu w testach i devtools wycieka pula połączeń. Dodatkowo każdy lookup woła `getDecryptedConfig` (odczyt + deszyfrowanie) w wątku dialera — sprawdzić, czy ma cache; jeśli nie, rozważyć krótki cache klienta (np. Caffeine 1 min) tylko dla lookupu.
+- **[Minor] lookupRecentCalls** — `findContactIdByCallSid` jest wołane w pętli (do 10 zapytań, `channel_metadata->>'sip_call_id'`). Działa w wątku dialera/reapera poprawnie: dostaje jawne `tenantId`, a repozytorium samo woła `setTenantContextInDb`, serwis ma `@Transactional(readOnly)` — nie zależy od `TenantContext`. Optymalizacja: sprawdzić tylko kandydatów po filtrze czasu (już tak jest) — OK; przy wolnym zapytaniu (brak indeksu na `sip_call_id`) sprawdzić plan.
+- **[Minor] mergeWithWebhookSession** — zawsze bierze status z sesji webhooka, nawet gdy status z listy Twilio (świeżo pobrany) jest bardziej zaawansowany (np. webhook „initiated", lista „in-progress"). Rzadkie, bez skutku na dialing; można porównać „rangę" statusu.
+- **[Minor] Circuit breaker** — poprawnie przerywa tylko przy UNKNOWN, nie przy NOT_FOUND/FOUND (potwierdzone w kodzie i testach). Jest per tenant; przy awarii Twilio i wielu tenantach koszt = tenanci × ~7 s (connect + read) w jednym przebiegu pod `lockAtMostFor=PT15M`. Rozważyć wspólny (per przebieg) wyłącznik po 2-3 kolejnych UNKNOWN z różnych tenantów.
+
+### 🔧 Improvements & Suggestions
+- **Czy telemetria jest warta kosztu?** Obecnie lookup reapera nie zmienia żadnej decyzji, a kosztuje do 20 zapytań / tenant / 5 min i dodatkową logikę. Wartość: metryka „ile osieroconych rekordów miało realne połączenie" — przydatna jednorazowo, żeby zmierzyć skalę zjawiska i zweryfikować heurystykę. Rekomendacja: domyślne `max-per-pass` = 5 (albo 0 na prod z włączaniem przez ENV po wdrożeniu), z oceną po kilku tygodniach; jeśli telemetria nie pokaże FOUND > 0, usunąć lookup z reapera i zostawić tylko ścieżkę adaptera.
+- Dopisać do dokumentacji, że `findOutboundCall` w reaperze liczy FOUND dla >= 1 niepowiązanego kandydata (adapter adoptuje tylko przy dokładnie 1) — różnica jest zamierzona, ale łatwo ją pomylić.
+
+### ✅ Positive Observations
+- Kompletna poprawa: stała skew w interfejsie (mock = prod), test wiring kontekstu, testy dla 15 s przed próbą, 2 kandydatów, SID powiązany, 429, persist null, circuit breaker, budżet 0.
+- Zmiana semantyki reapera upraszcza kod (brak drugiego UPDATE-u, brak ścieżki skracającej opóźnienie) i przywraca pełną zgodność z decyzją właściciela.
+- Osobny klient HTTP nie zmienia globalnego klienta `create()`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — wszystkie Majory zaadresowane, bezpieczny kierunek „nie dzwonić" zachowany, testy zielone; do domknięcia drobiazgi (zamykanie `NetworkHttpClient`, rozważenie niższego domyślnego `max-per-pass`); gotowe do merge.

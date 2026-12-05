@@ -331,9 +331,6 @@
     }
   }
 
-  &--chat#{&}--active::after {
-    background: var(--success);
-  }
   &--email#{&}--active::after {
     background: var(--violet);
   }
@@ -495,42 +492,6 @@
   }
 }
 
-// Chat placeholder
-%contact-placeholder-base {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  gap: 0.75rem;
-  text-align: center;
-  color: var(--text-muted);
-  padding: 2.5rem;
-
-  svg {
-    width: 3rem;
-    height: 3rem;
-    opacity: 0.35;
-  }
-
-  p {
-    font-size: 0.9375rem;
-    font-weight: 600;
-    color: var(--text-2);
-    margin: 0;
-  }
-}
-
-.chat-placeholder {
-  @extend %contact-placeholder-base;
-
-  p#{&}__sub {
-    font-size: 0.8125rem;
-    font-weight: 400;
-    color: var(--text-muted);
-  }
-}
-
 // ===== Plugin Side Panel (EPIC-28, FE-100) =====
 
 .plugin-side-panel {
@@ -602,7 +563,7 @@
 }
 
 // Type badge tones for the tab strip (the contact header badge uses the same mixin).
-@each $type in (phone, chat, email, social) {
+@each $type in (phone, email, social) {
   .contact-tab-item--#{$type} .contact-tab__type-badge {
     @include tones.type-tone($type);
   }

@@ -145,7 +145,7 @@ describe('QueuePanelComponent', () => {
 
   it('draws a distinct icon for every channel type', () => {
     const types = Object.keys(TYPE_ICONS) as QueueItem['type'][];
-    expect(types.sort()).toEqual(['CHAT', 'EMAIL', 'PHONE', 'SOCIAL']);
+    expect(types.sort()).toEqual(['EMAIL', 'PHONE', 'SOCIAL']);
     items.set(types.map((type, i) => makeItem({ id: `q-${i}`, type })));
     const fixture = TestBed.createComponent(QueuePanelComponent);
     fixture.detectChanges();
@@ -153,7 +153,7 @@ describe('QueuePanelComponent', () => {
       (fixture.nativeElement as HTMLElement).querySelectorAll('.queue-item__avatar path'),
     ).map((p) => p.getAttribute('d'));
     expect(paths).toEqual(types.map((t) => TYPE_ICONS[t]));
-    expect(new Set(paths).size).toBe(4);
+    expect(new Set(paths).size).toBe(3);
   });
 
   it('exposes the wait time to assistive tech once and hides the visual copy', () => {

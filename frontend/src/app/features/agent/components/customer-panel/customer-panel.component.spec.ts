@@ -168,4 +168,24 @@ describe('CustomerPanelComponent supervisor CTAs (FE-134)', () => {
       pl.agent.customerPanel.viewProfile,
     );
   });
+
+  it('draws history rows of every SOCIAL_* sub-channel with the social tone, unknown ones neutral', () => {
+    const history = (id: string, channel: string) =>
+      ({ id, channel, date: '2026-05-01T10:00:00Z', disposition: 'OK' }) as never;
+    const { root } = render('AGENT', {
+      ...profile,
+      recentContacts: [
+        history('h1', 'SOCIAL_WHATSAPP'),
+        history('h2', 'PHONE'),
+        history('h3', 'FAX'),
+      ],
+    });
+    const icons = Array.from(root.querySelectorAll('.cp__history-channel'));
+    expect(icons[0].classList.contains('cp__history-channel--social')).toBe(true);
+    expect(icons[0].getAttribute('aria-label')).toBe('WhatsApp');
+    expect(icons[1].classList.contains('cp__history-channel--phone')).toBe(true);
+    expect(icons[2].classList.contains('cp__history-channel--other')).toBe(true);
+    expect(icons[2].getAttribute('aria-label')).toBe('FAX');
+    expect(icons[2].querySelector('svg circle')).not.toBeNull();
+  });
 });

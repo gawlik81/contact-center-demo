@@ -77,14 +77,16 @@ describe('ReportsComponent channel filter', () => {
       firstContactResolution: 1,
       channel,
     });
-    fixture.componentInstance.rows.set([row('SOCIAL_WHATSAPP'), row('PHONE')]);
+    fixture.componentInstance.rows.set([row('SOCIAL_WHATSAPP'), row('SOCIAL'), row('PHONE')]);
     fixture.detectChanges();
     const badges = Array.from(el().querySelectorAll('.channel-badge'));
     expect(badges[0].classList.contains('channel-badge--social')).toBe(true);
-    expect(badges[0].textContent?.trim()).toBe('Social Media');
-    expect(badges[0].getAttribute('aria-label')).toBe('Kanał: Social Media');
-    expect(badges[1].classList.contains('channel-badge--call')).toBe(true);
-    expect(badges[1].textContent?.trim()).toBe('Telefon');
+    expect(badges[0].textContent?.trim()).toBe('WhatsApp');
+    expect(badges[0].getAttribute('aria-label')).toBe('Kanał: WhatsApp');
+    expect(badges[1].classList.contains('channel-badge--social')).toBe(true);
+    expect(badges[1].textContent?.trim()).toBe('Social Media');
+    expect(badges[2].classList.contains('channel-badge--call')).toBe(true);
+    expect(badges[2].textContent?.trim()).toBe('Telefon');
   });
 
   it('has no redundant aria-label on the channel select', () => {

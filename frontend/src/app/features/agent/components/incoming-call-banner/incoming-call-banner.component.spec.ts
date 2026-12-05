@@ -152,7 +152,7 @@ describe('IncomingCallBannerComponent', () => {
       });
       store.openTab({
         id: 'tab-other',
-        type: 'CHAT',
+        type: 'SOCIAL',
         contactId: 'c-other',
         customerName: 'Ktos',
         customerIdentifier: 'x',

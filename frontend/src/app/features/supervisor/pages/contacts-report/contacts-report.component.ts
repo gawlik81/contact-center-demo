@@ -1,4 +1,5 @@
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { reportChannelLabelKey } from '../../../../core/models/channel-label';
 import {
   REPORT_CHANNEL_OPTIONS,
   reportChannelFamily,
@@ -380,8 +381,8 @@ export class ContactsReportComponent implements OnInit {
   }
 
   getChannelLabel(channel: string): string {
-    const ch = this.channels.find((c) => c.value === reportChannelFamily(channel));
-    return ch ? this.translocoService.translate(ch.labelKey) : channel;
+    const key = reportChannelLabelKey(channel);
+    return key ? this.translocoService.translate(key) : channel;
   }
 
   getDispositionLabel(label: string | null, code: string | null): string {

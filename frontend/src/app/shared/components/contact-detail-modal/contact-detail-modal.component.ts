@@ -1,3 +1,4 @@
+import { resolveChannelLabel } from '../../../core/models/channel-label';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -91,7 +92,7 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
   readonly headerSubtitle = computed(() => {
     const c = this.contact();
     if (!c) return '';
-    const channel = this.transloco.translate(`contactDetailModal.channelLabels.${c.channel}`);
+    const channel = this.getChannelLabel(c.channel);
     const dir = this.transloco.translate(`contactDetailModal.directionLabels.${c.direction}`);
     const date = c.startedAt
       ? new Date(c.startedAt).toLocaleDateString('pl-PL', {
@@ -416,7 +417,11 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
   }
 
   getChannelLabel(channel: string): string {
-    return this.transloco.translate(`contactDetailModal.channelLabels.${channel}`);
+    return resolveChannelLabel(
+      (k) => this.transloco.translate(k),
+      channel,
+      'contactDetailModal.channelLabels',
+    );
   }
 
   getStatusLabel(status: string): string {

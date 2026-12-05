@@ -146,7 +146,7 @@ export class RecoveryOverflowNoticeComponent {
   }
 
   /**
-   * A parked e-mail/social/chat contact is already accepted: "waiting to be answered" would be
+   * A parked e-mail/social contact is already accepted: "waiting to be answered" would be
    * wrong for it. Only a ringing call (or a channel the desktop does not know) is still ringing.
    */
   protected phaseKey(item: { type: string | null; phase: string }): string {

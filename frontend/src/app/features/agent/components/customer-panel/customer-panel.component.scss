@@ -347,14 +347,15 @@
       color: var(--violet-text, #7e22ce);
     }
 
-    &--chat {
-      background: var(--success-soft, #dcfce7);
-      color: var(--success-text, #15803d);
-    }
-
     &--social {
       background: var(--warning-soft, #fef3c7);
       color: var(--warning-text, #b45309);
+    }
+
+    // Unknown channel: neutral on purpose (L 94.5/42 light, 22/80 dark: well above 3:1).
+    &--other {
+      background: var(--bg-subtle);
+      color: var(--text-2);
     }
   }
 

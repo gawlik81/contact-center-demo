@@ -23,7 +23,7 @@ import { normalizeContactName } from '../models/contact-name';
  * is parked in the overflow list (AgentRecoveryService.overflow), accepted but without a card.
  *
  * - MAX_PHONE_TABS: one softphone line, one PHONE card (a live call or its ACW).
- * - MAX_TOTAL_TABS: cards on the strip, all channels together (EMAIL, CHAT and SOCIAL alike).
+ * - MAX_TOTAL_TABS: cards on the strip, all channels together (EMAIL and SOCIAL alike).
  * One strip slot stays reserved for PHONE while no PHONE card is open, so an incoming call is
  * never displaced by async cards: async cards fill at most MAX_TOTAL_TABS - MAX_PHONE_TABS.
  */
@@ -43,7 +43,7 @@ export function tabLimitReason(counts: TabCounts, type: ContactType): TabLimitRe
     if (counts.phone >= MAX_PHONE_TABS) return 'MAX_PHONE';
     return counts.total >= MAX_TOTAL_TABS ? 'MAX_TOTAL' : null;
   }
-  // EMAIL / CHAT / SOCIAL alike: keep the PHONE slot free while there is no PHONE card.
+  // EMAIL / SOCIAL alike: keep the PHONE slot free while there is no PHONE card.
   const reservedForPhone = Math.max(0, MAX_PHONE_TABS - counts.phone);
   return counts.total + reservedForPhone >= MAX_TOTAL_TABS ? 'MAX_TOTAL' : null;
 }

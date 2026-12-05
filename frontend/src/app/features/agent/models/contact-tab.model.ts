@@ -1,4 +1,4 @@
-export type ContactType = 'PHONE' | 'CHAT' | 'EMAIL' | 'SOCIAL';
+export type ContactType = 'PHONE' | 'EMAIL' | 'SOCIAL';
 export type ContactTabStatus = 'ACTIVE' | 'HOLD' | 'WRAPPING';
 export type CallDirection = 'INBOUND' | 'OUTBOUND';
 
@@ -24,7 +24,7 @@ export interface ContactTab {
   status: ContactTabStatus;
   isActive: boolean;
   startedAt: Date;
-  /** Only set for PHONE tabs; undefined for CHAT/EMAIL */
+  /** Only set for PHONE tabs; undefined for EMAIL/SOCIAL */
   direction?: CallDirection;
   /** Customer UUID – propagated from ContactAssignedPayload when available */
   customerId?: string;

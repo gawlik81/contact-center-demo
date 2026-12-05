@@ -106,7 +106,7 @@ describe('ContactTabStore (FE-133: a new contact does not take the active tab)',
     it('never refuses an async contact for its own limit, only for the strip capacity', () => {
       // MAX_TOTAL_TABS - MAX_PHONE_TABS async cards fit; one slot stays free for a call
       const asyncCapacity = MAX_TOTAL_TABS - MAX_PHONE_TABS;
-      const types = ['EMAIL', 'CHAT', 'SOCIAL', 'EMAIL', 'SOCIAL'] as const;
+      const types = ['EMAIL', 'SOCIAL', 'EMAIL', 'SOCIAL', 'EMAIL'] as const;
       for (let i = 0; i < asyncCapacity; i++) {
         expect(store.openTab(tabInput('a' + i, types[i]))).toBeNull();
       }

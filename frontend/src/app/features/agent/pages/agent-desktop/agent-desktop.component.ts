@@ -70,7 +70,7 @@ const ANNOUNCEMENT_CLEAR_MS = 7000;
  * - HANGUP: live call (active / held / transferring) -> confirm, hang up, the lifecycle moves
  *   the tab to ACW (the disposition is closed by saving, never by removing the tab)
  * - REJECT: ringing call -> confirm, reject
- * - RETURN: EMAIL/SOCIAL/CHAT -> release back to the queue (confirm only with an unsent draft)
+ * - RETURN: EMAIL/SOCIAL -> release back to the queue (confirm only with an unsent draft)
  * - STALE: PHONE tab without a live call -> just remove it
  * - null: not closable (ACW)
  */
@@ -696,7 +696,7 @@ export class AgentDesktopComponent implements OnInit {
    * used; it gets focus back when the confirmation is cancelled).
    * - PHONE live call: confirm, hang up; the tab then goes to ACW instead of disappearing.
    * - PHONE ringing: confirm, reject. PHONE without a call: the stale tab is just removed.
-   * - EMAIL/SOCIAL/CHAT: release to the queue; confirm only when an unsent draft exists.
+   * - EMAIL/SOCIAL: release to the queue; confirm only when an unsent draft exists.
    * - PHONE in ACW: nothing; the reason is announced politely.
    */
   protected requestClose(tab: ContactTab, trigger?: HTMLElement): void {
@@ -768,7 +768,7 @@ export class AgentDesktopComponent implements OnInit {
   }
 
   /**
-   * Returns an EMAIL/SOCIAL/CHAT contact via `POST /contacts/{id}/release`. The tab (and its
+   * Returns an EMAIL/SOCIAL contact via `POST /contacts/{id}/release`. The tab (and its
    * draft) is removed only after the API succeeded. 404/409 mean the contact is no longer this
    * agent's (reassigned, closed): retrying can never succeed, so the tab is removed with an
    * explanation instead of becoming a zombie. Any other error keeps tab and draft.
@@ -868,8 +868,6 @@ export class AgentDesktopComponent implements OnInit {
     switch (tab.type) {
       case 'PHONE':
         return 'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z';
-      case 'CHAT':
-        return 'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z';
       case 'EMAIL':
         return 'M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z';
       case 'SOCIAL':
@@ -882,8 +880,6 @@ export class AgentDesktopComponent implements OnInit {
     switch (tab.type) {
       case 'PHONE':
         return this.transloco.translate('agent.desktop.tabPhone');
-      case 'CHAT':
-        return this.transloco.translate('agent.desktop.tabChat');
       case 'EMAIL':
         return this.transloco.translate('agent.desktop.tabEmail');
       case 'SOCIAL':

@@ -24,7 +24,7 @@ import { ContactAssignedPayload } from '../models/ws-event.model';
 /** Legacy `GET /api/agent/me/assigned-contact` body (used only against an older backend). */
 export interface AssignedContactResponse {
   contactId: string;
-  /** Contact channel: 'PHONE' | 'CHAT' | 'EMAIL' | 'SOCIAL' */
+  /** Contact channel: 'PHONE' | 'EMAIL' | 'SOCIAL' */
   channel: string;
   customerIdentifier: string;
   customerName: string;
@@ -44,7 +44,7 @@ export const CALL_NOT_RESTORED_POLL_MS = 20_000;
  *
  * One call to `GET /api/agent/me/active-contacts` returns every contact the agent still owns;
  * each becomes a card according to its `phase`:
- * - RINGING     PHONE: ringing softphone session as for a fresh assignment. EMAIL/SOCIAL/CHAT: card
+ * - RINGING     PHONE: ringing softphone session as for a fresh assignment. EMAIL/SOCIAL: card
  *               plus `POST /contacts/{id}/accept` (AsyncContactAcceptService: once per contact).
  * - IN_PROGRESS the card only, never `accept` again (the contact is already ACTIVE). A PHONE card
  *               has no live call: the WebRTC leg died with the page, so it is flagged
@@ -801,7 +801,7 @@ interface Fetched {
 }
 
 function toContactType(channel: string): ContactType | null {
-  if (channel === 'PHONE' || channel === 'EMAIL' || channel === 'CHAT') return channel;
+  if (channel === 'PHONE' || channel === 'EMAIL') return channel;
   if (channel === 'SOCIAL' || channel.startsWith('SOCIAL_')) return 'SOCIAL';
   return null;
 }

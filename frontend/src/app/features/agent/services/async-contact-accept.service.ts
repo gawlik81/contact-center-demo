@@ -29,8 +29,7 @@ function isTransient(err: unknown): boolean {
 }
 
 /**
- * Single place that sends `POST /api/contacts/{id}/accept` for asynchronous cards (EMAIL, SOCIAL,
- * CHAT).
+ * Single place that sends `POST /api/contacts/{id}/accept` for asynchronous cards (EMAIL, SOCIAL).
  *
  * The backend moves the contact ASSIGNED -> ACTIVE, which stops ContactAssignmentMonitor from
  * re-sending CONTACT_ASSIGNED and finally re-queueing a contact the agent is already handling.

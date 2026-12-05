@@ -63,8 +63,7 @@ describe('AsyncContactAcceptService (FE-148)', () => {
     service.acceptOpened('PHONE', 'p');
     service.acceptOpened('EMAIL', 'e');
     service.acceptOpened('SOCIAL', 's');
-    service.acceptOpened('CHAT', 'c');
-    expect(acceptContact.mock.calls.map((c) => c[0])).toEqual(['e', 's', 'c']);
+    expect(acceptContact.mock.calls.map((c) => c[0])).toEqual(['e', 's']);
   });
 
   describe('failures', () => {

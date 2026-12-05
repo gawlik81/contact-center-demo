@@ -64,7 +64,6 @@ describe('ContactHeaderComponent', () => {
 
   it.each([
     ['PHONE', 'phone'],
-    ['CHAT', 'chat'],
     ['EMAIL', 'email'],
     ['SOCIAL', 'social'],
   ] as const)('applies the %s tone class to the badge', (type, tone) => {

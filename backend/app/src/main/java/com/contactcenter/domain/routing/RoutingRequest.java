@@ -21,12 +21,12 @@ import java.util.UUID;
  * @param routingStrategy   strategia routingu: ROUND_ROBIN, FIRST_AVAILABLE, SKILL_BASED
  * @param requiredSkills    lista wymaganych skills agenta (pusta = brak wymagań)
  * @param preferredAgentId  UUID preferowanego agenta (sticky agent) lub null
- * @param contactChannel    kanał kontaktu: VOICE, EMAIL, CHAT
+ * @param contactChannel    kanał kontaktu: VOICE, EMAIL, SOCIAL
  * @param eligibleAgentIds  zbiór UUID agentów uprawnionych do obsługi kolejki;
  *                          {@code null} oznacza all_agents=TRUE (brak filtru – wszyscy agenci tenanta)
  * @param excludedAgentIds  agenci wykluczeni dla TEGO kontaktu (anti-ping-pong po zwrocie do kolejki,
  *                          BE-160/BE-156); pusty zbiór = brak wykluczeń. Dotyczy wszystkich strategii i sticky
- * @param maxConcurrentAsyncPerAgent limit otwartych kontaktów ASYNC (EMAIL/CHAT/SOCIAL) agenta w tej kolejce
+ * @param maxConcurrentAsyncPerAgent limit otwartych kontaktów ASYNC (EMAIL/SOCIAL) agenta w tej kolejce
  *                          (BE-156, {@code queue.max_concurrent_contacts_per_agent}); {@code null} = bez limitu
  *                          (kontakt telefoniczny - telefon sterowany statusem BUSY, nie tym limitem)
  * @param retryRound        true gdy to PONOWNE pytanie silnika w tym samym przebiegu (poprzednio wybrany agent

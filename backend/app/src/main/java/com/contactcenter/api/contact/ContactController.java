@@ -11,6 +11,7 @@ import com.contactcenter.api.dialer.dto.CreateInboundCallbackRequest;
 import com.contactcenter.api.dialer.dto.ScheduledCallbackResponse;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.contact.Contact;
+import com.contactcenter.domain.contact.ContactChannels;
 import com.contactcenter.domain.campaign.ScheduledCallback;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.campaign.ScheduledCallbackService;
@@ -167,9 +168,9 @@ public class ContactController {
                      message = "status musi być jednym z: QUEUED, ACTIVE, ON_HOLD, COMPLETED, ABANDONED, TRANSFERRED")
             @RequestParam(required = false) String status,
 
-            @Parameter(description = "Filtr po kanale: PHONE, EMAIL, CHAT, SOCIAL")
-            @Pattern(regexp = "PHONE|EMAIL|CHAT|SOCIAL",
-                     message = "channel musi być jednym z: PHONE, EMAIL, CHAT, SOCIAL")
+            @Parameter(description = "Filtr po kanale: " + ContactChannels.FILTER_VALUES_DESCRIPTION)
+            @Pattern(regexp = ContactChannels.FILTER_REGEX,
+                     message = "channel musi być jednym z: " + ContactChannels.FILTER_VALUES_DESCRIPTION)
             @RequestParam(required = false) String channel,
 
             @Parameter(description = "Filtr od daty started_at (format YYYY-MM-DD, np. 2026-04-01)")

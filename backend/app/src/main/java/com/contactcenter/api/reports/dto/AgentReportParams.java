@@ -22,7 +22,7 @@ import java.util.UUID;
  * @param dateTo   data końcowa zakresu (ISO date, wymagane)
  * @param agentId  filtr po agencie (null = wszystkie)
  * @param queueId  filtr po kolejce (null = wszystkie)
- * @param channel  filtr po kanale: CALL/EMAIL/CHAT/SOCIAL (null = wszystkie)
+ * @param channel  filtr po kanale: wartość z {@link com.contactcenter.domain.contact.ContactChannels#FILTER_REGEX} (null = wszystkie)
  * @param page     numer strony (0-based, domyślnie 0)
  * @param size     rozmiar strony (domyślnie 20, max 100)
  */

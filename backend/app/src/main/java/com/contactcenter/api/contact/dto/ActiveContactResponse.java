@@ -7,7 +7,7 @@ import java.time.Instant;
  * needs to rebuild a contact tab after a page reload, without extra calls.
  *
  * @param contactId          contact UUID as String
- * @param channel            agent desktop type: PHONE, EMAIL, CHAT or SOCIAL (SOCIAL_* family collapsed by
+ * @param channel            agent desktop type: PHONE, EMAIL or SOCIAL (SOCIAL_* family collapsed by
  *                           {@code ContactChannels}, same as {@code assigned-contact})
  * @param direction          INBOUND / OUTBOUND
  * @param status             raw database status: ASSIGNED, ACTIVE, ON_HOLD or COMPLETED

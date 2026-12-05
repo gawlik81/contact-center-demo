@@ -30,7 +30,7 @@ class ContactChannelsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"EMAIL,true", "CHAT,true", "SOCIAL_FACEBOOK,true", "SOCIAL_INSTAGRAM,true", "SOCIAL_WHATSAPP,true",
+    @CsvSource({"EMAIL,true", "CHAT,false", "SOCIAL_FACEBOOK,true", "SOCIAL_INSTAGRAM,true", "SOCIAL_WHATSAPP,true",
             "PHONE,false", "VOICEBOT,false"})
     void isAsync(String channel, boolean expected) {
         assertThat(ContactChannels.isAsync(channel)).isEqualTo(expected);

@@ -38,12 +38,7 @@
       <!-- Channel -->
       <div class="filter-field">
         <label for="channel" class="filter-label">{{ 'supervisor.contactsReport.channelLabel' | transloco }}</label>
-        <select
-          id="channel"
-          class="filter-select"
-          formControlName="channel"
-          [attr.aria-label]="'supervisor.contactsReport.filterChannelLabel' | transloco"
-        >
+        <select id="channel" class="filter-select" formControlName="channel">
           <option value="">{{ 'common.all' | transloco }}</option>
           @for (ch of channels; track ch.value) {
             <option [value]="ch.value">{{ ch.labelKey | transloco }}</option>
@@ -230,8 +225,7 @@
                     class="channel-badge"
                     [class.channel-badge--phone]="row.channel === 'PHONE'"
                     [class.channel-badge--email]="row.channel === 'EMAIL'"
-                    [class.channel-badge--chat]="row.channel === 'CHAT'"
-                    [class.channel-badge--social]="row.channel === 'SOCIAL'"
+                    [class.channel-badge--social]="isSocial(row.channel)"
                     [attr.aria-label]="
                       ('supervisor.contactsReport.channelPrefix' | transloco) + getChannelLabel(row.channel)
                     "

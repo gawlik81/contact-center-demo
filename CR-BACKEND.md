@@ -6591,3 +6591,61 @@ Testy (JDK 21, foreground): StompSubscribeAuthorizationE2ETest 19/19, WsCloseRea
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) - wszystkie uwagi zaadresowane, brak regresji; można mergować.
+
+---
+
+## Review: BE-270 + BE-201 — 2026-12-04
+
+Zakres: `ContactChannels`, `ContactRepository`, `ContactController`, `ReportsController`, testy (`ContactChannelsSqlParityIntegrationTest`, `ContactChannelFilterIntegrationTest`, `ContactControllerChannelFilterMvcTest`, `ReportsControllerChannelFilterMvcTest`). Uruchomiono lokalnie wszystkie 4 klasy: 4+4+11+9 testow zielone.
+
+### Blocker
+_None identified._
+
+### Major
+_None identified._
+
+### Minor
+- **ContactRepository.java:1890** (`findStaleQueuedContacts`) Konstrukcja `AND NOT """ + predicate + """ ⏎ (pusta linia)` dziala tylko dzieki temu, ze Java text block obcina trailing space po `NOT`, a predykat zaczyna sie od `(` -> w SQL wychodzi `NOT(COALESCE(...)...)`. Jest poprawne (potwierdzone testem parytetu), ale kruche i nieczytelne (zmiana na predykat bez nawiasu = `NOTCOALESCE`). Fix: zbudowac SQL jako `String sql = """...AND NOT %s AND (...) ...""".formatted(predicate)` (uwaga: `%` w tresci zapytania - tu brak) albo jawna konkatenacja ze zmienna.
+- **ContactRepository.java:1700 / 2512 + ContactChannels.java:`channelFilterSql`** Filtr rodziny `SOCIAL` jako `channel LIKE 'SOCIAL%'` nie uzyje indeksu `idx_contact_channel_date (tenant_id, channel, started_at)` jako range-scan, jesli kolacja bazy nie jest C (btree bez `text_pattern_ops`); konkretne wartosci (`=`) uzywaja indeksu. Przy tabeli `contact` (niepartycjonowana - brak PARTITION BY dla `contact`) to skan po `tenant_id` + filtr, akceptowalne, ale latwo to naprawic bez utraty "single source": dla filtra rodziny generowac `channel IN ('SOCIAL_FACEBOOK','SOCIAL_INSTAGRAM','SOCIAL_WHATSAPP')` z `PERSISTED_CHANNELS.stream().filter(isSocial)` (stala, brak bindu, indeks-friendly, a parity test i tak pilnuje zgodnosci z CHECK). Dla predykatow async LIKE zostaje (semantyka bez zmian, wartosc ma sens tylko jako warunek na wierszu).
+- **ContactChannelsSqlParityIntegrationTest:~95** Parsowanie CHECK regexem `'([A-Z_]+)'` na `pg_get_constraintdef` zlapie kazdy literal w definicji (np. gdyby ktos dodal do CHECK warunek `... OR channel_metadata ? 'X'`); dzis dziala. Fix (opcjonalny): ograniczyc do fragmentu po `IN (`/`ANY (ARRAY[` albo dodac asercje na liczbe/format. Ponadto test nie wola `findQueuedContactsForAgentView` (alias `c`) ani `OPEN_ASYNC_COUNT_SQL` na prawdziwych wierszach - Javadoc `asyncSqlPredicate` twierdzi, ze parity test "verifies it against every value", ale pokrywa on tylko `findQueuedContacts`, `findStaleQueuedContacts` i sam predykat (z kolumna `channel`). Dodaj petle po CHECK dla `findQueuedContactsForAgentView` i (przez publiczne API) liczenia open-async.
+- **ContactChannelsSqlParityIntegrationTest.nullChannelClassifiedAsPhone** NULL sprawdzany tylko na literale `COALESCE(CAST(NULL AS VARCHAR),'PHONE')`, nie na prawdziwym wierszu `contact.channel IS NULL` przez `findQueuedContacts`/`findStaleQueuedContacts` (to dokladnie focus BE-231 "legacy NULL -> sync"). Kolumna jest nullable (CHECK przepuszcza NULL). Dodaj wiersz z `channel=NULL` do testu ekwiwalencji (insert przez superJdbc) i asercje: nie-routowalny bez kolejki, stale po timeout.
+- **ContactController.java:172 vs ReportsController.java:90** Dwa rozne mechanizmy walidacji (klasowy `@Validated` -> `ConstraintViolationException` slug `validation-failed`; kontroler raportow bez `@Validated` -> Spring 6.1 `HandlerMethodValidationException` slug `validation-error`). Dziala (testy MVC pokrywaja oba), FE nie rozroznia slugow (grep po `validation-failed|validation-error` w `frontend/src` - brak uzyc poza klasami CSS), wiec brak wplywu na interceptor. Ale to utrwala niespojnosc kontraktu API; rozwaz osobny ticket na ujednolicenie slugow (lub wspolny test kontraktu).
+
+### Nit
+- **ContactChannels.java:`FILTER_REGEX`** `@Pattern` jest kotwiczony calosciowo (Hibernate Validator uzywa `matches()`), wiec `PHONE|EMAIL|...` bez grupy jest poprawny; dla czytelnosci mozna opakowac w `(?:...)`.
+- **ContactChannels.java:`channelFilterSql`** Bezpieczenstwo zalezy od konwencji wywolujacego (bind tylko gdy `!isChannelFamilyFilter`). Mozna uniknac rozjazdu bind/placeholder zwracajac para (sql, bindValue) lub metoda `bindChannel(params, channel)` - dzis oba miejsca (`appendFilterConditions`, `appendAgentReportFilters`) sa spojne i przetestowane, wiec tylko nit.
+- Zmiana zachowania warta wzmianki w changelogu: dotad `channel=SOCIAL` w filtrze dawal `channel = 'SOCIAL'` (zawsze 0 wynikow, bo w bazie sa tylko `SOCIAL_*`); teraz zwraca cala rodzine - to poprawka bledu. Filtr listy kontaktow przyjmuje tez (nowe) `SOCIAL_FACEBOOK/INSTAGRAM/WHATSAPP`; raporty dotad nie walidowaly wcale (dowolny string -> 200 z pusta lista), teraz 400 dla `CALL`/`CHAT`/smieci.
+
+### Weryfikacja punktow z zadania
+- **BE-231 "Never ERROR" / `findStaleQueuedContacts`**: rownowazne. Stare: `COALESCE(channel,'PHONE') <> 'EMAIL' AND COALESCE(..) NOT LIKE 'SOCIAL%'`. Nowe: `NOT (COALESCE(..) IN ('EMAIL') OR COALESCE(..) LIKE 'SOCIAL%')`. COALESCE nigdy nie zwraca NULL, wiec brak pulapki 3-wartosciowej logiki NOT; De Morgan identyczny. Pozostale warunki (`queued_at`, `callStatus`, `error`) bez zmian. `routableQueuedPredicate`: `queue_id IS NOT NULL OR COALESCE IN ('EMAIL') OR COALESCE LIKE 'SOCIAL%'` - dokladnie jak wczesniej minus martwy `CHAT`; CHAT nie przejdzie CHECK, wiec zero roznicy runtime.
+- **`OPEN_ASYNC_COUNT_SQL`**: semantyka bez zmian (`channel IN ('EMAIL') OR channel LIKE 'SOCIAL%'`, bez COALESCE jak wczesniej). `.formatted()` bezpieczne: pojedyncze `%` w LIKE jest w argumencie (nie w szablonie), a stare `%%` z szablonu usuniete - sprawdzone, ze w szablonie nie zostalo zadne inne `%`.
+- **SQL injection**: `channelFilterSql`/`asyncSqlPredicate` skladaja SQL wylacznie ze stalych i zaufanych wyrazen kolumn (callsite'y: literaly `"channel"`, `"c.channel"`, `COALESCE(alias.channel,...)` z alias whitelista). Wartosc uzytkownika idzie zawsze przez bind `:channel` (`CAST(:channel AS VARCHAR)`). `@Pattern` dodatkowo zaweza wejscie. OK.
+- **Bind consistency**: `:channel` pojawia sie w SQL dokladnie wtedy, gdy `!isChannelFamilyFilter(channel)`, i tylko wtedy jest w `params` - w obu sciezkach (find+count dziela `appendFilterConditions`; raport i jego count dziela `appendAgentReportFilters`; potwierdzone testami integracyjnymi na realnym PG - rodzina i wartosci dokladne dla listy i raportu).
+- **Partycjonowanie**: `contact` nie jest partycjonowana (V007; w migracjach PARTITION BY dotyczy tabel zdarzen/wiadomosci), wiec pruning nie dotyczy. Indeks - patrz Minor wyzej.
+- **Inni konsumenci `channel`**: tylko 4 miejsca przyjmuja `channel` jako request param (lista kontaktow + 3 endpointy raportow). Po stronie FE jedyni nadawcy to `contact.service.ts:141` i `reports.service.ts:49`, oba zawezone typem `ReportChannel`. WS/DW: brak walidacji `channel` po stronie WS (eventy emituja `toAgentDesktopType`); `dw/migrations` nie zawiera `CHAT`/`CALL` jako walidacji wejscia. Zewnetrzni klienci API wysylajacy `CALL`/`CHAT` dostana 400 (zamierzone, breaking dla raportow - odnotuj w release notes). Inne SQL z literalem kanalu (`EmailMessageRepository:268,391` `c.channel = 'EMAIL'`) sa poza zakresem, ale nie uzywaja stalych `ContactChannels.EMAIL` - drobna niespojnosc z celem "single source".
+
+### ✅ Positive Observations
+- Jedna definicja async (`ASYNC_EXACT_CHANNELS` + prefiks SOCIAL) generuje i Java `isAsync`, i SQL; test parytetu czyta CHECK z zywej bazy (`pg_get_constraintdef`), wiec nowa migracja kanalu wywali test - dokladnie intencja ticketu.
+- Testy integracyjne na prawdziwym PG pod RLS + MVC testy dla obu sciezek walidacji, w tym CALL/CHAT -> 400.
+- Alias whitelista w `routableQueuedPredicate` zachowana.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — zachowanie BE-231 i `OPEN_ASYNC_COUNT_SQL` zweryfikowane jako identyczne, SQL bezpieczny i spojny z bindami; zostaja drobne uwagi: kruchy text-block w `findStaleQueuedContacts`, brak testu na wierszu z NULL channel i widoku agenta w parytecie, `LIKE` bez indeksu dla filtra rodziny.
+
+### Re-review: BE-270 + BE-201 — 2026-12-04
+
+Testy (foreground): `ContactChannelsSqlParityIntegrationTest` 6/6, `ContactChannelFilterIntegrationTest` 4/4, `ContactControllerChannelFilterMvcTest` 11/11, `ReportsControllerChannelFilterMvcTest` 9/9, `QueuelessPhoneContactRoutingIntegrationTest` 8/8 - wszystkie zielone.
+
+**Blocker / Major:** _None identified._
+
+**Weryfikacja poprawek**
+- `STALE_QUEUED_SQL` (ContactRepository:1857): stala + `.formatted`, jawne `AND NOT %s` (predykat ma wlasne nawiasy), jedyny `%` w szablonie; test asercji na tresc SQL. Naprawione.
+- `LIKE` -> generowane `IN (...)`: `channelFilterSql`/`asyncSqlPredicate` biora liste z `PERSISTED_CHANNELS` (+ `isAsync`), bez bindu dla rodziny. Semantyka dla wartosci dozwolonych przez CHECK identyczna; `COALESCE` niepusty, wiec `NOT (... IN ...)` nie ma pulapki NULL. Zysk: btree-friendly. Jedyna roznica: wartosc spoza `PERSISTED_CHANNELS` (np. gole `SOCIAL`, ktorego CHECK i tak nie dopuszcza) nie jest juz async w SQL - zgodne z CHECK, bez wplywu. Naprawione.
+- Parity test: kolumna `channel` jest NOT NULL (asercja zamiast scenariusza NULL; wczesniejsza moja uwaga o NULL byla nieaktualna wzgledem schematu), dodany widok agenta (alias `c`) i open-async count, regex CHECK zawezony do `IN(`/`ARRAY[`. Naprawione.
+- `FILTER_REGEX` opakowany w `(?:...)`. Naprawione.
+- `EmailMessageRepository:268,391` (`c.channel = 'EMAIL'` w text blockach): **akceptuje** - to dokladne porownania pojedynczej wartosci, nie definicja async, nie ma ryzyka dryfu; zmiana na stala wymagalaby `.formatted()` w duzych text blockach (ryzyko `%`). Ewentualnie osobny ticket, bez blokowania.
+
+**Minor / Nit (pozostale, niewymagane):** rozne slugi `validation-failed` vs `validation-error` nadal (bez wplywu na FE; kandydat na osobny ticket).
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zaadresowane poprawnie, brak regresji, testy zielone; mozna mergowac.

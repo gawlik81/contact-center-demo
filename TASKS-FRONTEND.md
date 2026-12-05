@@ -54,10 +54,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-28 | Per-Tenant Plugin (Extension) System | 6 | 0 | 0 | 0 | 6 | ✅ Zakończony |
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
-| EPIC-32 | UX i dostępność stanowiska agenta | 39 | 0 | 16 | 0 | 55 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
+| EPIC-32 | UX i dostępność stanowiska agenta | 39 | 0 | 18 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 9 | 0 | 6 | 0 | 15 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
-| **Razem** | | **160** | **0** | **26** | **1** | **187** |
+| **Razem** | | **160** | **0** | **28** | **1** | **189** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -115,6 +115,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-168 – Panel admin-metrics: linia żywotności ETL z pola serwera (BE-223) zamiast progu i zegara klienta + pominięte nity FE-165 (region `aria-live`, zakodowane `pl-PL` w `formatRelativePast`; opcjonalnie test parytetu i18n — patrz FE-160 ✅) — ✅ (Ukończone 2026-11-12, tura 76; CR 4/5; zależy od BE-223 ✅; niezweryfikowane w przeglądarce — MFA admina; backlog, nie blokuje epiku; Could Have, S)
 - FE-164 – Wsparcie obecności agenta po stronie FE (heartbeat `/app/ping`, komunikat po automatycznym OFFLINE, best-effort `pagehide`; wynik zgłoszenia „agenci-duchy”) — ✅ (Ukończone 2026-11-08, tura 74; CR 4/5; follow-up FE-166; backlog, nie blokuje epiku; Should Have, M)
 - FE-183 – Pozostałości FE-152: sondowanie nieaktywnych kart bez baseline (karta nigdy niepokazana) oraz wzrost wątku e-mail o >1 stronę — ⬜ (Do zrobienia; założony 2026-12-04, poprawka po turze 83, FE-152; zależy od FE-152 ✅; powiązane FE-151, FE-135 ✅; backlog, nie blokuje epiku; Could Have, S)
+- FE-184 – Raporty: osobne etykiety SOCIAL_FACEBOOK/SOCIAL_INSTAGRAM/SOCIAL_WHATSAPP (dziś wszystkie „Social Media”), opcjonalnie podkanały w filtrze (zależy od BE-201 ✅; powiązane FE-185; backlog; Could Have, P3, S) — ⬜ (Do zrobienia; założony 2026-12-04, poprawka po turze 83, BE-201)
+- FE-185 – Usunięcie martwego `'CHAT'` z typów i logiki stanowiska agenta (zależy od BE-201 ✅, BE-270 ✅; powiązane FE-184; backlog; Could Have, P3, S) — ⬜ (Do zrobienia; założony 2026-12-04, poprawka po turze 83, BE-201)
 
 **EPIC-33 – Skalowanie poziome i pojemność platformy**
 
@@ -5946,7 +5948,7 @@ Nie zgadywałem że działa — DTO i przepływ zweryfikowane statycznie (kod ź
 
 ## EPIC-32 – UX i dostępność stanowiska agenta
 
-**Ukończone 39/55** (✅ 39 · 🔧 0 · ⬜ 16 · 🚫 0; poprawka po turze 83, BE-268/FE-182 (2026-12-04): bez zmian w EPIC-32 FE (FE-182 ✅ i FE-172 ✅ w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, BE-254/FE-152 (2026-12-04): FE-152 ✅ oraz nowy FE-183 w EPIC-32 (nowy FE-182 w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, FE-179/FE-180 (2026-12-03): bez zmian w EPIC-32 FE (FE-179 i FE-180 ✅ oraz nowy FE-181 w EPIC-33); następne wolne FE-182; wcześniej poprawka po turze 83, BE-238 (2026-12-03): bez zmian w EPIC-32 FE (nowe FE-179 i FE-180 w EPIC-33); następne wolne FE-181; wcześniej poprawka po turze 83, FE-178 (2026-12-03): bez zmian w EPIC-32 FE (FE-178 ✅ w EPIC-33); następne wolne FE-179; wcześniej poprawka po turze 83, BE-237 (2026-12-03): bez zmian w EPIC-32 FE (nowy FE-178 w EPIC-33); następne wolne FE-179; wcześniej tura 82 (2026-11-26): bez zmian w EPIC-32 FE (FE-173 ✅ i nowe FE-174…FE-176 w EPIC-33); następne wolne FE-177; wcześniej tura 81 (2026-11-25): bez zmian w EPIC-32 FE (nowy FE-173 w EPIC-33); następne wolne FE-174; wcześniej tura 80 (2026-11-19): bez zmian w EPIC-32 FE (FE-171 ✅ oraz nowy FE-172 w EPIC-33); następne wolne FE-173; wcześniej tura 79 (2026-11-14): bez zmian w EPIC-32 FE (FE-169 ✅ i FE-170 ✅ oraz nowy FE-171 w EPIC-33); następne wolne FE-172; wcześniej tura 78 (2026-11-14): bez zmian w EPIC-32 FE (nowe FE-169 i FE-170 trafiły do EPIC-33; FE-168 leży w tej sekcji pliku, ale jego epik to EPIC-32); następne wolne FE-171; wcześniej tura 77 (2026-11-13): bez zmian FE (zamknięte BE-171/172/224/196, DB-090/099; nowe BE-225…228); następne wolne FE-169; wcześniej tura 76 (2026-11-12): FE-168 ✅ (linia żywotności ETL z pola serwera BE-223 ✅, region `aria-live`) i FE-160 ✅ (test parytetu kluczy i18n, domknięty razem z FE-168); następne wolne FE-169; wcześniej tura 75 cd. 2 (2026-11-12): FE-165 ✅, nowy FE-168 ⬜ (zależy od BE-223); następne wolne FE-169; wcześniej tura 74 dopisek 2 (2026-11-08): FE-163 ✅, FE-149 ⬜ (częściowo zrealizowane w FE-163; korekta: wcześniej błędnie ✅), nowy FE-167 ⬜; wcześniej tura 74 (2026-11-08): FE-164 ✅, nowy FE-166 ⬜; FE-165 dołożony w turze 73 (dopisek 2, 2026-11-07, wynik CR BE-212) jako ⬜ backlog; rekoncyliacja tabeli (EPIC-32 było 33/16/49 przy faktycznych 33/17/50); FE-163 dołożony w turze 72, 2026-11-07, jako ⬜ backlog; FE-164 dołożony w turze 73, 2026-11-07, jako ⬜ backlog) — status epiku: ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia). FE-127, FE-128 i FE-129 ✅ zdjęły ostatnie blokery. **Backlog epiku pozostaje otwarty (⬜), epiku nie blokował:** FE-137…FE-140, FE-142, FE-144, FE-146, FE-149, FE-151, FE-152, FE-154, FE-158, FE-160…FE-162 oraz BE-156, BE-159, BE-165…BE-170, BE-196…BE-203 (FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ i BE-163 ✅ zamknięte w turze 69; BE-164 ✅ i FE-156 ✅ zamknięte w turze 68; BE-161 ✅, BE-162 ✅ i FE-148 ✅ zamknięte w turze 65; FE-130 ✅, FE-135 ✅, BE-153 ✅ i BE-154 ✅ zamknięte w turze 66; precedens: EPIC-30 — zamknięty z otwartymi ⬜ DB-069/BE-137). **Wynik:** audyt `/impeccable audit` 12/20 → 15/20 (niedobór 1 pkt wobec celu ≥ 16 zaakceptowany przez właściciela, R1), krytyka 17/40 → 30/40, 0 × P0/P1. **Dług weryfikacji ręcznej (niewykonany):** czytnik ekranu (m.in. `tablist` z `aria-owns`, regiony live), prawdziwe połączenie Twilio/ACW (otwarte kryterium FE-114), emulacja `prefers-reduced-motion` (→ FE-142), ekrany admina/supervisora (wymagają MFA w local-demo: podpowiedzi umiejętności, napisy ról, walidacje po zmianie języka, toasty kolejki; FE-126/FE-127/FE-128), przegląd tłumaczeń de/uk przez native speakera (dług z FE-113).
+**Ukończone 39/57** (✅ 39 · 🔧 0 · ⬜ 18 · 🚫 0; poprawka po turze 83, BE-270/BE-201 (2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane): nowe FE-184 i FE-185 ⬜ (+2 ⬜, +2 w mianowniku; follow-upy BE-201); zmiany FE z BE-201 (R1: filtr kanału w raportach, wspólny `report-channel.model.ts`) wykonane w tamtym tickecie BE bez osobnego ticketu FE; następne wolne BE-273, FE-186, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-268/FE-182 (2026-12-04): bez zmian w EPIC-32 FE (FE-182 ✅ i FE-172 ✅ w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, BE-254/FE-152 (2026-12-04): FE-152 ✅ oraz nowy FE-183 w EPIC-32 (nowy FE-182 w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, FE-179/FE-180 (2026-12-03): bez zmian w EPIC-32 FE (FE-179 i FE-180 ✅ oraz nowy FE-181 w EPIC-33); następne wolne FE-182; wcześniej poprawka po turze 83, BE-238 (2026-12-03): bez zmian w EPIC-32 FE (nowe FE-179 i FE-180 w EPIC-33); następne wolne FE-181; wcześniej poprawka po turze 83, FE-178 (2026-12-03): bez zmian w EPIC-32 FE (FE-178 ✅ w EPIC-33); następne wolne FE-179; wcześniej poprawka po turze 83, BE-237 (2026-12-03): bez zmian w EPIC-32 FE (nowy FE-178 w EPIC-33); następne wolne FE-179; wcześniej tura 82 (2026-11-26): bez zmian w EPIC-32 FE (FE-173 ✅ i nowe FE-174…FE-176 w EPIC-33); następne wolne FE-177; wcześniej tura 81 (2026-11-25): bez zmian w EPIC-32 FE (nowy FE-173 w EPIC-33); następne wolne FE-174; wcześniej tura 80 (2026-11-19): bez zmian w EPIC-32 FE (FE-171 ✅ oraz nowy FE-172 w EPIC-33); następne wolne FE-173; wcześniej tura 79 (2026-11-14): bez zmian w EPIC-32 FE (FE-169 ✅ i FE-170 ✅ oraz nowy FE-171 w EPIC-33); następne wolne FE-172; wcześniej tura 78 (2026-11-14): bez zmian w EPIC-32 FE (nowe FE-169 i FE-170 trafiły do EPIC-33; FE-168 leży w tej sekcji pliku, ale jego epik to EPIC-32); następne wolne FE-171; wcześniej tura 77 (2026-11-13): bez zmian FE (zamknięte BE-171/172/224/196, DB-090/099; nowe BE-225…228); następne wolne FE-169; wcześniej tura 76 (2026-11-12): FE-168 ✅ (linia żywotności ETL z pola serwera BE-223 ✅, region `aria-live`) i FE-160 ✅ (test parytetu kluczy i18n, domknięty razem z FE-168); następne wolne FE-169; wcześniej tura 75 cd. 2 (2026-11-12): FE-165 ✅, nowy FE-168 ⬜ (zależy od BE-223); następne wolne FE-169; wcześniej tura 74 dopisek 2 (2026-11-08): FE-163 ✅, FE-149 ⬜ (częściowo zrealizowane w FE-163; korekta: wcześniej błędnie ✅), nowy FE-167 ⬜; wcześniej tura 74 (2026-11-08): FE-164 ✅, nowy FE-166 ⬜; FE-165 dołożony w turze 73 (dopisek 2, 2026-11-07, wynik CR BE-212) jako ⬜ backlog; rekoncyliacja tabeli (EPIC-32 było 33/16/49 przy faktycznych 33/17/50); FE-163 dołożony w turze 72, 2026-11-07, jako ⬜ backlog; FE-164 dołożony w turze 73, 2026-11-07, jako ⬜ backlog) — status epiku: ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia). FE-127, FE-128 i FE-129 ✅ zdjęły ostatnie blokery. **Backlog epiku pozostaje otwarty (⬜), epiku nie blokował:** FE-137…FE-140, FE-142, FE-144, FE-146, FE-149, FE-151, FE-152, FE-154, FE-158, FE-160…FE-162 oraz BE-156, BE-159, BE-165…BE-170, BE-196…BE-203 (FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ i BE-163 ✅ zamknięte w turze 69; BE-164 ✅ i FE-156 ✅ zamknięte w turze 68; BE-161 ✅, BE-162 ✅ i FE-148 ✅ zamknięte w turze 65; FE-130 ✅, FE-135 ✅, BE-153 ✅ i BE-154 ✅ zamknięte w turze 66; precedens: EPIC-30 — zamknięty z otwartymi ⬜ DB-069/BE-137). **Wynik:** audyt `/impeccable audit` 12/20 → 15/20 (niedobór 1 pkt wobec celu ≥ 16 zaakceptowany przez właściciela, R1), krytyka 17/40 → 30/40, 0 × P0/P1. **Dług weryfikacji ręcznej (niewykonany):** czytnik ekranu (m.in. `tablist` z `aria-owns`, regiony live), prawdziwe połączenie Twilio/ACW (otwarte kryterium FE-114), emulacja `prefers-reduced-motion` (→ FE-142), ekrany admina/supervisora (wymagają MFA w local-demo: podpowiedzi umiejętności, napisy ról, walidacje po zmianie języka, toasty kolejki; FE-126/FE-127/FE-128), przegląd tłumaczeń de/uk przez native speakera (dług z FE-113).
 
 > Źródło: krytyka `/impeccable critique` z 2026-10-21 (`.impeccable/critique/2026-10-21T18-41-51Z__frontend-src-app-features-agent.md`, 17/40, 2 × P0, 3 × P1), audyt `/impeccable audit` z 2026-10-22 (12/20 „Acceptable”; 4 × P1, P2, P3), review `CR-FRONTEND.md` „Review: Agent surface — hardening momentu połączenia przychodzącego” (2026-10-21, 3,5/5), `PRODUCT.md` (agent ma pierwszeństwo; WCAG 2.1 AA; pełna obsługa z klawiatury; „żaden tekst nie na sztywno w jednym języku”) i `DESIGN.md` (The Lamp Rule, The Token-Only Rule, The One Family Rule, The Flat-at-Rest Rule; `.impeccable/design.json`). Zakres wg decyzji właściciela: „Wszystko”; priorytet „Moment dzwonienia” (zrobiony — FE-114); ACW/dyspozycja ma być **stanem karty kontaktu (niemodalnym)**, nie blokującą nakładką; skróty: Ctrl+Alt+Enter odbierz, Ctrl+Alt+Backspace rozłącz/odrzuć, Ctrl+Alt+M wycisz, `?` ściąga.
 > **Zakres:** wyłącznie frontend (powierzchnia `agent` + shell). Tickety BE epiku (w `TASKS-BACKEND.md`): BE-153 (`statusSince`, tura 50) oraz z tury 51 BE-154 (zdarzenie WS nowej wiadomości), BE-155 (BUG: kanał social nie dociera do agenta), BE-156 (limit równoległych kontaktów w routingu). Pytanie o backend dla FE-122 rozstrzygnięte w briefie (2026-10-23): ACW dokańcza otwarte kontakty, bez zmian BE. Pytanie o backend dla FE-136 rozstrzygnięte w turze 52 (2026-10-23): ticket BE-157 (lista aktywnych kontaktów agenta). Tura 55 (2026-10-29): dołożony BE-160 (`POST /api/contacts/{id}/release`, ✅) — zależność FE-132 → BE-160.
@@ -7742,6 +7744,54 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Ryzyka:** (R1) źródło baseline dla karty niepokazanej bez zbędnych zapytań (koszt vs wartość); (R2) wiele stron pośrednich = więcej GET na kartę — wymaga twardego limitu.
 **Nie wchodzi w zakres:** UNREAD poza `/agent/desktop` (FE-151), trwały licznik nieprzeczytanych po stronie serwera, odtwarzanie zdarzeń przez BE.
 **Zależności:** `Zależy od` FE-152 ✅ (spełnione); `Blokuje` brak; powiązane: FE-151, FE-135 ✅, FE-153 ✅.
+
+### FE-184 – Raporty: osobne etykiety i opcjonalne podkanały dla SOCIAL_FACEBOOK / SOCIAL_INSTAGRAM / SOCIAL_WHATSAPP
+
+**Typ:** Feature / Improvement (Frontend, raporty)
+**Priorytet:** Could Have (P3)
+**Złożoność:** S
+**Zależy od:** BE-201 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-04, poprawka po turze 83, BE-201; źródło: notatka wykonania BE-201 — FE mapuje kanały po rodzinie)
+**Czeka na BE:** brak (backend po BE-201 ✅ akceptuje konkretne wartości SOCIAL_* przez dokładne dopasowanie `:channel`)
+**Blokuje:** brak; powiązane: BE-201 ✅, FE-185
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up BE-201)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`
+
+**Opis:** Po BE-201 ✅ raporty (`contacts-report`, `reports-placeholder`) mapują SOCIAL_FACEBOOK, SOCIAL_INSTAGRAM i SOCIAL_WHATSAPP na rodzinę SOCIAL (`reportChannelFamily` w `core/models/report-channel.model.ts`), więc badge i etykiety pokazują wszędzie „Social Media”. Dodać osobne etykiety per podkanał (i18n pl/en/de/uk) oraz — opcjonalnie — podkanały w filtrze kanału, bo backend je akceptuje (`FILTER_REGEX`).
+
+**Kryteria akceptacji:**
+- [ ] Badge/etykieta w tabeli raportu rozróżnia Facebook, Instagram i WhatsApp (test komponentu)
+- [ ] (opcjonalnie) filtr kanału oferuje podkanały obok rodziny SOCIAL; `?channel=` w URL z konkretnym podkanałem przywracany poprawnie, nieznana wartość czyszczona (`replaceUrl`)
+- [ ] i18n pl/en/de/uk kompletne (test parytetu), `aria-label` przetłumaczony
+- [ ] Lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) rozrost listy opcji filtra — zachować rodzinę SOCIAL jako domyślną; (R2) eksporty CSV/XLSX muszą dostać tę samą wartość `channel` co tabela.
+**Nie wchodzi w zakres:** nowe kanały, zmiany backendu, zmiany semantyki filtra rodziny SOCIAL.
+**Zależności:** `Zależy od` BE-201 ✅ (spełnione); `Blokuje` brak; powiązane: FE-185 (ten sam obszar kanałów), BE-272 (typ błędu walidacji, FE od niego nie zależy).
+
+### FE-185 – Usunięcie martwego `'CHAT'` z typów i logiki stanowiska agenta
+
+**Typ:** Refactor (Frontend, stanowisko agenta)
+**Priorytet:** Could Have (P3)
+**Złożoność:** S
+**Zależy od:** BE-201 ✅, BE-270 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-04, poprawka po turze 83, BE-201; źródło: grep po `CHAT` przy BE-201 — kanał nie istnieje w `chk_contact_channel`)
+**Czeka na BE:** brak (BE-201 ✅ i BE-270 ✅ ustaliły zbiór kanałów: PHONE, EMAIL, SOCIAL_*)
+**Blokuje:** brak; powiązane: BE-201 ✅, BE-270 ✅, FE-184, FE-119 ✅ (placeholder CHAT „Czat nie jest jeszcze dostępny”)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up BE-201)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Wartość `'CHAT'` nadal występuje w typach i logice stanowiska agenta, mimo że backend nigdy jej nie zwraca (CHECK `chk_contact_channel`, BE-201 ✅, BE-270 ✅). Usunąć martwą gałąź z: `ContactType` w `core/models/contact.model.ts`, `customer-profile.model.ts`, `features/agent/models/contact-tab.model.ts`, `active-contact.model.ts`, `agent-desktop.component.ts/.html`, `customer-panel.component.ts/.html`, `queue-panel.component.ts`, `contact-tab.store.ts`, `async-contact-accept.service.ts`, `agent-recovery.service.ts`, `contact.service.ts` oraz klucza i18n `channelLabels.CHAT` w customer-detail. Przy usuwaniu sprawdzić, czy placeholder czatu z FE-119 ✅ nadal jest potrzebny.
+
+**Kryteria akceptacji:**
+- [ ] `grep` po `'CHAT'` w `frontend/src` nie znajduje martwej logiki kanału (poza komentarzami/testami negatywnymi, jeśli uzasadnione)
+- [ ] Klucz i18n `channelLabels.CHAT` usunięty we wszystkich 4 językach (test parytetu zielony)
+- [ ] Brak regresji ścieżek PHONE / EMAIL / SOCIAL_* na stanowisku agenta (istniejące testy zielone)
+- [ ] Lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) niektóre gałęzie `switch`/`if` mogą pełnić rolę domyślnego fallbacku — usunięcie CHAT nie może zmienić obsługi nieznanego kanału; (R2) odtwarzanie kart po przeładowaniu (FE-136 ✅) — sprawdzić `agent-recovery.service.ts`.
+**Nie wchodzi w zakres:** implementacja kanału czat, zmiany backendu, raporty supervisora (domknięte w BE-201).
+**Zależności:** `Zależy od` BE-201 ✅, BE-270 ✅ (spełnione); `Blokuje` brak; powiązane: FE-184, FE-119 ✅.
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 

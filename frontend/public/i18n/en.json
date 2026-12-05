@@ -3,7 +3,10 @@
     "appUpdate": {
       "message": "A new version of the application is available — refresh the page",
       "refresh": "Refresh",
-      "dismiss": "Dismiss message"
+      "dismiss": "Dismiss message",
+      "confirmMessage": "Refreshing will end the call in progress or discard unsaved data. Refresh anyway?",
+      "confirmRefresh": "Refresh anyway",
+      "cancel": "Cancel refresh"
     },
     "save": "Save",
     "cancel": "Cancel",
@@ -614,7 +617,7 @@
       "callRecordNotFound": "Record not found.",
       "callInitiating": "Initiating call to",
       "callTo": "Call {{ phone }}",
-      "callRetryIn": "Dialing paused, try again in {{ seconds }} s ({{ phone }})",
+      "callPaused": "Dialing paused, try again shortly ({{ phone }})",
       "callSystemBusy": "System temporarily busy, please try again shortly",
       "callAgentBusy": "You already have an active call or a dial in progress. Finish it before calling again.",
       "callRecordUnavailable": "This record was taken by another agent or its status changed. The list has been refreshed.",

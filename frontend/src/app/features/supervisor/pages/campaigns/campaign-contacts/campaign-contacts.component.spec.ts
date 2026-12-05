@@ -101,4 +101,36 @@ describe('CampaignContactsComponent manual call errors (FE-180)', () => {
     fail(401, {});
     expect(toastCount()).toBe(0);
   });
+
+  describe('Retry-After cooldown (FE-181 a)', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('pauses dialing for Retry-After seconds, without automatic retry', async () => {
+      fail(503, { error: 'AGENT_LOCK_TIMEOUT' }, { 'Retry-After': '3' });
+      expect(component.cooldownSeconds()).toBe(3);
+      expect(component.cooldownRecordId()).toBe('rec-1');
+
+      component.callRecord(CONTACT); // ignored during the pause
+      http.expectNone('/api/dialer/manual/call');
+
+      await vi.advanceTimersByTimeAsync(3500);
+      expect(component.cooldownSeconds()).toBe(0);
+      expect(component.cooldownRecordId()).toBeNull();
+      http.expectNone('/api/dialer/manual/call'); // never retried by itself
+
+      component.callRecord(CONTACT);
+      http.expectOne('/api/dialer/manual/call').flush({}, { status: 200, statusText: 'OK' });
+    });
+
+    it('uses the 2 s default when Retry-After is missing and does not pause for other errors', () => {
+      fail(503, { error: 'AGENT_LOCK_TIMEOUT' });
+      expect(component.cooldownSeconds()).toBe(2);
+    });
+
+    it('409 does not start a cooldown', () => {
+      fail(409, { error: 'AGENT_BUSY' });
+      expect(component.cooldownSeconds()).toBe(0);
+    });
+  });
 });

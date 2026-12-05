@@ -373,8 +373,21 @@
   white-space: nowrap;
   min-width: 100px;
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled):not([aria-disabled='true']) {
     opacity: 0.88;
+  }
+
+  // Request in flight / pause on another row: not actionable, but kept focusable (aria-disabled).
+  &[aria-disabled='true']:not(.btn-call--loading):not(.btn-call--cooldown) {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  // Paused after 503: remaining seconds are shown as text; keep it readable (contrast floor).
+  &--cooldown {
+    opacity: 0.85;
+    cursor: not-allowed;
+    font-variant-numeric: tabular-nums;
   }
 
   &--loading {

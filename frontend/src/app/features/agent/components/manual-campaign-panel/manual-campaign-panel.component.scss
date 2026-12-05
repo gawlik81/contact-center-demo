@@ -63,7 +63,7 @@
       color var(--duration-fast, 120ms),
       background var(--duration-fast, 120ms);
 
-    &:hover:not(:disabled):not(.btn-call--cooldown) {
+    &:hover:not(:disabled):not([aria-disabled='true']) {
       color: var(--accent-text);
       background: var(--accent-soft);
     }
@@ -326,13 +326,18 @@
     background var(--duration-fast, 120ms),
     color var(--duration-fast, 120ms);
 
-  &:hover:not(:disabled):not(.btn-call--cooldown) {
+  &:hover:not(:disabled):not([aria-disabled='true']) {
     background: var(--accent);
     color: var(--accent-fg);
   }
 
   &:disabled {
     opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  &[aria-disabled='true']:not(.btn-call--loading):not(.btn-call--cooldown) {
+    opacity: 0.6;
     cursor: not-allowed;
   }
 

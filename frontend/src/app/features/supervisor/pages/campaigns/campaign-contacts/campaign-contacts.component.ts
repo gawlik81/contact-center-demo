@@ -4,6 +4,7 @@ import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   ElementRef,
   OnInit,
@@ -17,7 +18,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, finalize, of } from 'rxjs';
 import { CampaignService } from '../../../services/campaign.service';
 import { DialerService } from '../../../../../features/agent/services/dialer.service';
-import { mapManualCallError } from '../../../../../features/agent/services/manual-call-error';
+import { DialCooldown } from '../../../../../shared/utils/dial-cooldown.util';
+import { mapManualCallError } from '../../../../../shared/utils/manual-call-error.util';
 import { AuthService } from '../../../../../core/services/auth.service';
 import { NotificationService } from '../../../../../core/services/notification.service';
 import {
@@ -67,6 +69,14 @@ export class CampaignContactsComponent implements OnInit, AfterViewInit {
   readonly currentPage = signal(0);
   readonly selectedStatus = signal<string>('');
   readonly callingRecordId = signal<string | null>(null);
+  private readonly cooldown = new DialCooldown(this.destroyRef);
+  /** Seconds left of the dial pause after 503 AGENT_LOCK_TIMEOUT; 0 = dialing allowed. */
+  readonly cooldownSeconds = this.cooldown.seconds;
+  /** Row that received the 503: only it shows the countdown, the others are just paused. */
+  readonly cooldownRecordId = computed(() =>
+    this.cooldownSeconds() > 0 ? this.cooldownRowId() : null,
+  );
+  private readonly cooldownRowId = signal<string | null>(null);
   readonly expandedRecordId = signal<string | null>(null);
   readonly attempts = signal<ContactAttempt[]>([]);
   readonly attemptsLoading = signal(false);
@@ -269,7 +279,7 @@ export class CampaignContactsComponent implements OnInit, AfterViewInit {
   }
 
   callRecord(contact: CampaignContact): void {
-    if (this.callingRecordId() !== null) return;
+    if (this.callingRecordId() !== null || this.cooldownSeconds() > 0) return;
 
     this.callingRecordId.set(contact.recordId);
     this.dialerService
@@ -288,13 +298,18 @@ export class CampaignContactsComponent implements OnInit, AfterViewInit {
             ),
           );
         },
-        error: (err: unknown) => this.handleCallError(err),
+        error: (err: unknown) => this.handleCallError(err, contact.recordId),
       });
   }
 
   /** One message per failure: the request skips the global toast (see mapManualCallError). */
-  private handleCallError(err: unknown): void {
+  private handleCallError(err: unknown, recordId: string): void {
     const result = mapManualCallError(err);
+    if (result.retryAfterSeconds !== null) {
+      // Nothing was written, no call placed. Pause dialing; never retry automatically.
+      this.cooldownRowId.set(recordId);
+      this.cooldown.start(result.retryAfterSeconds);
+    }
     if (result.messageKey !== null) {
       const message = result.text ?? this.translocoService.translate<string>(result.messageKey);
       if (result.level === 'warning') this.notificationService.warning(message);

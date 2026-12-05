@@ -3,6 +3,8 @@ import { Location } from '@angular/common';
 import { vi } from 'vitest';
 import {
   AppUpdateService,
+  CONFIRM_ARM_DELAY_MS,
+  CONFIRM_TTL_MS,
   PAGE_RELOADER,
   RELOAD_BLOCKERS,
   RELOAD_GUARD_KEY,
@@ -20,6 +22,11 @@ describe('AppUpdateService (FE-179)', () => {
   let reloader: ReturnType<typeof vi.fn>;
   let logger: { error: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn> };
   let store: Map<string, string>;
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+  });
 
   function setup(
     storage?: ReloadGuardStorage | null,
@@ -157,6 +164,119 @@ describe('AppUpdateService (FE-179)', () => {
     expect(reloader).not.toHaveBeenCalled();
     expect(svc.updateAvailable()).toBe(true);
     expect(store.has(RELOAD_GUARD_KEY)).toBe(false);
+  });
+
+  describe('unsaved input heuristic (FE-181 f)', () => {
+    function blockedBy(html: string, type?: (svc: AppUpdateService) => void): boolean {
+      TestBed.resetTestingModule();
+      const svc = setup();
+      document.body.innerHTML = html;
+      type?.(svc);
+      svc.handleChunkLoadError(chunkError());
+      return reloader.mock.calls.length === 0 && svc.updateAvailable();
+    }
+    const typeInto = (selector: string) => () =>
+      document.querySelector(selector)!.dispatchEvent(new Event('input', { bubbles: true }));
+
+    it.each(['<input class="ng-dirty">', '<textarea class="ng-dirty"></textarea>'])(
+      'blocks on a dirty standalone control: %s',
+      (html) => expect(blockedBy(html)).toBe(true),
+    );
+
+    it('blocks on a non-empty editor only after the user typed in it', () => {
+      const html = '<div contenteditable="true">draft reply</div>';
+      expect(blockedBy(html)).toBe(false); // prefilled, untouched
+      expect(blockedBy(html, typeInto('[contenteditable]'))).toBe(true);
+      expect(blockedBy('<div contenteditable>x</div>', typeInto('[contenteditable]'))).toBe(true);
+      expect(blockedBy('<div contenteditable="false">x</div>', typeInto('[contenteditable]'))).toBe(
+        false,
+      );
+      expect(blockedBy('<div contenteditable="true">  </div>', typeInto('[contenteditable]'))).toBe(
+        false,
+      );
+    });
+
+    it('ignores search boxes', () => {
+      expect(blockedBy('<input type="search" class="ng-dirty">')).toBe(false);
+    });
+
+    it('removes its input listener and pending timer when the injector is destroyed', () => {
+      vi.useFakeTimers();
+      const removeSpy = vi.spyOn(document, 'removeEventListener');
+      const svc = setup(undefined, [() => true]);
+      svc.handleChunkLoadError(chunkError());
+      svc.requestReload();
+      expect(vi.getTimerCount()).toBe(1);
+      TestBed.resetTestingModule();
+      expect(removeSpy).toHaveBeenCalledWith('input', expect.any(Function), true);
+      expect(vi.getTimerCount()).toBe(0);
+      removeSpy.mockRestore();
+    });
+  });
+
+  describe('requestReload confirmation (FE-181 c)', () => {
+    beforeEach(() => vi.useFakeTimers());
+
+    it('asks first during a live call, ignores a double click, then reloads', () => {
+      const svc = setup(undefined, [() => true]);
+      svc.handleChunkLoadError(chunkError(), '/agent');
+
+      svc.requestReload();
+      expect(svc.confirmingReload()).toBe(true);
+      svc.requestReload(); // immediate second click (double click)
+      expect(reloader).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(CONFIRM_ARM_DELAY_MS + 1);
+      svc.requestReload();
+      expect(reloader).toHaveBeenCalledWith('/agent');
+    });
+
+    it('reloads without the warning when the blocker disappeared between the clicks', () => {
+      let inCall = true;
+      const svc = setup(undefined, [() => inCall]);
+      svc.handleChunkLoadError(chunkError(), '/agent');
+      svc.requestReload();
+      expect(reloader).not.toHaveBeenCalled();
+
+      inCall = false;
+      svc.requestReload(); // even inside the double-click window: nothing is lost any more
+      expect(reloader).toHaveBeenCalledWith('/agent');
+    });
+
+    it('the confirmation expires on its own', () => {
+      const svc = setup(undefined, [() => true]);
+      svc.handleChunkLoadError(chunkError());
+      svc.requestReload();
+      vi.advanceTimersByTime(CONFIRM_TTL_MS);
+      expect(svc.confirmingReload()).toBe(false);
+      expect(svc.updateAvailable()).toBe(true);
+    });
+
+    it('cancelReload keeps the banner and never reloads; dismiss closes it', () => {
+      const svc = setup(undefined, [() => true]);
+      svc.handleChunkLoadError(chunkError());
+      svc.requestReload();
+      svc.cancelReload();
+      expect(svc.confirmingReload()).toBe(false);
+      expect(svc.updateAvailable()).toBe(true);
+      expect(reloader).not.toHaveBeenCalled();
+
+      svc.requestReload();
+      svc.dismiss();
+      expect(svc.confirmingReload()).toBe(false);
+      expect(svc.updateAvailable()).toBe(false);
+      vi.advanceTimersByTime(CONFIRM_TTL_MS * 2);
+      expect(reloader).not.toHaveBeenCalled();
+    });
+
+    it('reloads immediately when nothing would be lost', () => {
+      const svc = setup(undefined, []);
+      svc.handleChunkLoadError(chunkError());
+      reloader.mockClear();
+      svc.requestReload();
+      expect(svc.confirmingReload()).toBe(false);
+      expect(reloader).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('does not reload during a live call, and reloads once the call has ended', () => {

@@ -1,5 +1,5 @@
 import { DOCUMENT, Location } from '@angular/common';
-import { inject, Injectable, InjectionToken, Injector, signal } from '@angular/core';
+import { DestroyRef, inject, Injectable, InjectionToken, Injector, signal } from '@angular/core';
 import { isChunkLoadError } from '../chunk-load-error';
 import { LoggingService } from './logging.service';
 
@@ -49,6 +49,11 @@ export const RELOAD_GUARD_KEY = 'cc.chunkReload.attemptedAt';
 /** A second chunk failure within this window after an automatic reload shows the banner instead. */
 export const RELOAD_GUARD_WINDOW_MS = 2 * 60 * 1000;
 
+/** The confirmation prompt expires, so a stale warning never outlives the situation. */
+export const CONFIRM_TTL_MS = 10_000;
+/** Clicks within this time after the prompt appeared are ignored (double-click guard). */
+export const CONFIRM_ARM_DELAY_MS = 500;
+
 const LOGGER = 'AppUpdateService';
 
 /**
@@ -72,6 +77,15 @@ export class AppUpdateService {
   /** True when the user must refresh manually (guard tripped, dirty form or no storage). */
   readonly updateAvailable = this._updateAvailable.asReadonly();
 
+  private readonly _confirmingReload = signal(false);
+  /** True after "Refresh" was clicked while a reload would lose a call or unsaved input. */
+  readonly confirmingReload = this._confirmingReload.asReadonly();
+
+  private confirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private confirmEnteredAt = 0;
+  /** Contenteditable hosts the user actually typed in (prefilled quotes alone do not count). */
+  private readonly editedEditors = new WeakSet<Element>();
+
   private lastHandled: unknown;
   /** Set once a reload was triggered: parallel chunk failures of the dying page stay silent. */
   private reloading = false;
@@ -88,7 +102,7 @@ export class AppUpdateService {
     // R2: an automatic reload would discard unsaved input, so ask the user instead.
     if (this.isReloadBlocked()) {
       this.showBanner('live call in progress', error);
-    } else if (this.hasUnsavedForm()) {
+    } else if (this.hasUnsavedInput()) {
       this.showBanner('dirty form on page', error);
     } else if (!this.tryAcquireReloadSlot()) {
       this.showBanner('automatic reload already attempted or unavailable', error);
@@ -100,13 +114,58 @@ export class AppUpdateService {
     return true;
   }
 
-  /** Banner action: reload to the failed navigation target when known. */
+  /** Banner action: reload to the failed navigation target when known (no confirmation). */
   reload(): void {
     this.reloader(this.targetUrl);
   }
 
+  /**
+   * Banner "Refresh" click. A reload would drop a live call or unsaved input, so a click while that
+   * holds only asks for confirmation (`confirmingReload`, expires after CONFIRM_TTL_MS); the next
+   * deliberate click reloads. The blockers are re-evaluated on every click: if nothing would be
+   * lost any more (call ended, form saved) it reloads at once without the warning. Clicks right
+   * after the prompt appeared are ignored so a double click cannot confirm by reflex.
+   */
+  requestReload(): void {
+    if (!this.isReloadBlocked() && !this.hasUnsavedInput()) {
+      this.reload();
+      return;
+    }
+    if (!this._confirmingReload()) {
+      this._confirmingReload.set(true);
+      this.confirmEnteredAt = Date.now();
+      this.confirmTimer = setTimeout(() => this.cancelReload(), CONFIRM_TTL_MS);
+      return;
+    }
+    if (Date.now() - this.confirmEnteredAt < CONFIRM_ARM_DELAY_MS) return;
+    this.reload();
+  }
+
+  /** Leaves the confirmation state; the banner stays and offers "Refresh" again. */
+  cancelReload(): void {
+    if (this.confirmTimer !== null) {
+      clearTimeout(this.confirmTimer);
+      this.confirmTimer = null;
+    }
+    this._confirmingReload.set(false);
+  }
+
   dismiss(): void {
     this._updateAvailable.set(false);
+    this.cancelReload();
+  }
+
+  constructor() {
+    // Remember editors the user typed in (the service is created at bootstrap by the ErrorHandler).
+    const onInput = (event: Event): void => {
+      const host = (event.target as Element | null)?.closest?.('[contenteditable]');
+      if (host) this.editedEditors.add(host);
+    };
+    this.doc.addEventListener('input', onInput, true);
+    inject(DestroyRef).onDestroy(() => {
+      this.doc.removeEventListener('input', onInput, true);
+      this.cancelReload();
+    });
   }
 
   private get logger(): LoggingService {
@@ -131,12 +190,24 @@ export class AppUpdateService {
   }
 
   /**
-   * R2 heuristic, intentionally narrow: only real `<form>` elements marked `ng-dirty` are seen.
-   * Standalone controls, native-dialog modals and signal/store-held state are NOT covered; code
-   * that owns such state should register a predicate via RELOAD_BLOCKERS (the extension point).
+   * R2 heuristic, intentionally narrow (DOM only): a `<form>` or standalone control marked
+   * `ng-dirty` (search boxes, `type=search`, are ignored), or a non-empty contenteditable editor
+   * the user has typed in. A prefilled quote does not block, and neither does a draft restored
+   * programmatically without an `input` event (deliberate trade-off). There is no per-element
+   * opt-out: list filters bound to Forms controls can still count as dirty, which only downgrades
+   * the automatic reload to the banner. Signal/store-held state and closed-but-rendered dialogs
+   * are NOT covered; code that owns such state should register a predicate via RELOAD_BLOCKERS
+   * (the extension point). The heuristic errs on the safe side.
    */
-  private hasUnsavedForm(): boolean {
-    return this.doc.querySelector('form.ng-dirty') !== null;
+  private hasUnsavedInput(): boolean {
+    const dirty = this.doc.querySelector(
+      'form.ng-dirty, input.ng-dirty:not([type="search"]), textarea.ng-dirty, select.ng-dirty',
+    );
+    if (dirty) return true;
+    const editors = this.doc.querySelectorAll('[contenteditable]:not([contenteditable="false"])');
+    return Array.from(editors).some(
+      (el) => this.editedEditors.has(el) && (el.textContent ?? '').trim().length > 0,
+    );
   }
 
   /** Records the attempt; false when a reload happened recently or storage is unusable. */

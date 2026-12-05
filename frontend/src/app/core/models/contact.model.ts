@@ -6,7 +6,7 @@ export interface ContactResponse {
   agentName: string | null;
   queueId?: string;
   campaignId?: string;
-  channel: 'PHONE' | 'EMAIL' | 'CHAT' | 'SOCIAL';
+  channel: 'PHONE' | 'EMAIL' | 'SOCIAL';
   status:
     | 'IVR'
     | 'QUEUED'

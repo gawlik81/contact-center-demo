@@ -249,7 +249,7 @@
       "wsSignIn": "Erneut anmelden",
       "tabLimit": "Sie haben das Limit für aktive Kontakte erreicht.",
       "tabLimitPhone": "Sie können jeweils nur 1 Telefonanruf bearbeiten.",
-      "tabLimitAsync": "Sie haben das Limit von 3 Chat/E-Mail-Kontakten gleichzeitig erreicht.",
+      "tabLimitAsync": "Sie haben das Limit von 3 E-Mail/Social-Media-Kontakten gleichzeitig erreicht.",
       "tabLimitTotal": "Sie haben das Maximum von 4 aktiven Kontakten erreicht.",
       "queueTitle": "Warteschlange",
       "queueEmpty": "Keine wartenden Kontakte",
@@ -264,8 +264,6 @@
       "noActiveContactsSub": "Warten Sie auf eine Kontaktzuweisung oder nehmen Sie einen Anruf aus der Warteschlange an",
       "tabBarLabel": "Aktive Kontakte",
       "contactSince": "Seit",
-      "chatPlaceholder": "Chat ist noch nicht verfügbar",
-      "chatPlaceholderSub": "Dieser Kontakt kann hier nicht bearbeitet werden. Schließen Sie den Tab.",
       "kpiStripLabel": "Agenten-Kennzahlen",
       "kpiHandled": "Bearbeitet",
       "kpiHandledSub": "heute",
@@ -289,7 +287,6 @@
       "viewSwitcher": "Ansicht wechseln",
       "calendar": "Kalender",
       "tabPhone": "Telefon",
-      "tabChat": "Chat",
       "tabEmail": "E-Mail",
       "tabSocial": "Social",
       "replySent": "Antwort gesendet",
@@ -467,7 +464,6 @@
       "channels": {
         "PHONE": "Telefon",
         "EMAIL": "E-Mail",
-        "CHAT": "Chat",
         "SOCIAL": "Social"
       },
       "recentContacts": "Letzte Kontakte",
@@ -1046,7 +1042,6 @@
       "channel": {
         "PHONE": "Telefon",
         "EMAIL": "E-Mail",
-        "CHAT": "Chat",
         "SOCIAL": "Social",
         "UNKNOWN": "Anderer Kanal"
       },
@@ -1702,7 +1697,6 @@
         "PHONE": "Telefon",
         "VOICE": "Telefon",
         "EMAIL": "E-Mail",
-        "CHAT": "Chat",
         "SOCIAL": "Soziale Medien"
       },
       "direction": "Richtung",
@@ -2143,6 +2137,9 @@
       "channelPhone": "Telefon",
       "channelEmail": "E-Mail",
       "channelSocial": "Soziale Medien",
+      "channelFacebook": "Facebook",
+      "channelInstagram": "Instagram",
+      "channelWhatsapp": "WhatsApp",
       "csvColDateTime": "Datum & Uhrzeit",
       "csvColChannel": "Kanal",
       "csvColDirection": "Richtung",
@@ -3091,7 +3088,6 @@
     "channelLabels": {
       "PHONE": "Telefon",
       "EMAIL": "E-Mail",
-      "CHAT": "Chat",
       "SOCIAL": "Social"
     },
     "directionLabels": {

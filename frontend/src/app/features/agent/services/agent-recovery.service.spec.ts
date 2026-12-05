@@ -263,10 +263,10 @@ describe('AgentRecoveryService (FE-136)', () => {
       expect(post.mock.calls[0][0]).toContain('/contacts/late/accept');
     });
 
-    it('SOCIAL counts like EMAIL and CHAT', async () => {
+    it('SOCIAL (any SOCIAL_* sub-channel) counts like EMAIL', async () => {
       respond([
         contact({ contactId: 'a', channel: 'EMAIL' }),
-        contact({ contactId: 'b', channel: 'CHAT' }),
+        contact({ contactId: 'b', channel: 'SOCIAL_WHATSAPP' }),
         contact({ contactId: 's', channel: 'SOCIAL' }),
         contact({ contactId: 's2', channel: 'SOCIAL' }),
       ]);
@@ -304,7 +304,7 @@ describe('AgentRecoveryService (FE-136)', () => {
   });
 
   describe('parked contacts: backend is the source of truth (FE-163)', () => {
-    const assigned = (id: string, type: 'EMAIL' | 'SOCIAL' | 'CHAT' = 'EMAIL') =>
+    const assigned = (id: string, type: 'EMAIL' | 'SOCIAL' = 'EMAIL') =>
       ({
         contactId: id,
         type,
@@ -324,7 +324,7 @@ describe('AgentRecoveryService (FE-136)', () => {
 
     it('agent in two queues with limit 3 (6 async): none rejected, none given back by the front', async () => {
       const ids = ['q1a', 'q1b', 'q1c', 'q2a', 'q2b', 'q2c'];
-      const types = ['EMAIL', 'CHAT', 'SOCIAL', 'EMAIL', 'SOCIAL', 'CHAT'] as const;
+      const types = ['EMAIL', 'SOCIAL', 'SOCIAL', 'EMAIL', 'SOCIAL', 'EMAIL'] as const;
       ids.forEach((id, i) => {
         const reason = tabs.openFromContactAssigned(assigned(id, types[i]));
         if (reason !== null) service.parkAssigned(assigned(id, types[i]), reason);
@@ -562,6 +562,16 @@ describe('AgentRecoveryService (FE-136)', () => {
       expect(tabs.tabs()).toEqual([]);
       expect(service.overflow()).toEqual([
         expect.objectContaining({ contactId: 'u', type: null, reason: 'UNSUPPORTED_CHANNEL' }),
+      ]);
+    });
+
+    it('a legacy CHAT channel is no longer a known type: it is parked, not given a card (FE-185)', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      respond([contact({ contactId: 'c', channel: 'CHAT' })]);
+      await service.recoverAfterReconnect();
+      expect(tabs.tabs()).toEqual([]);
+      expect(service.overflow()).toEqual([
+        expect.objectContaining({ contactId: 'c', type: null, reason: 'UNSUPPORTED_CHANNEL' }),
       ]);
     });
 

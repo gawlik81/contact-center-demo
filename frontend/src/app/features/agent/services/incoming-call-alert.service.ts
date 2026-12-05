@@ -23,7 +23,7 @@ import {
 /**
  * PHONE: the softphone session is RINGING and the agent can answer / reject it
  *        (incoming call, outbound leg ringing for the agent, attended-transfer consult).
- * ASYNC: a non-phone contact (email / chat / social) was assigned; nothing rings.
+ * ASYNC: a non-phone contact (email / social) was assigned; nothing rings.
  * IN_CALL: the PHONE call was answered without leaving the page (a modal was open); the banner
  *          stays as a persistent pointer to the desktop.
  */
@@ -364,7 +364,7 @@ export class IncomingCallAlertService implements OnDestroy {
   }
 
   /**
-   * Non-phone contact (email / chat / social): nothing rings, so no audio and no system
+   * Non-phone contact (email / social): nothing rings, so no audio and no system
    * notification — only a banner when the agent is outside the desktop, with a shortcut to the
    * contact. This service is the single owner of opening non-phone tabs, because the desktop
    * component is not mounted on the other agent routes. On the desktop itself the new tab is

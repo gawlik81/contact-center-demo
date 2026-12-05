@@ -6,7 +6,7 @@ export type ContactPhase = 'RINGING' | 'IN_PROGRESS' | 'WRAP_UP';
 /** Element of `GET /api/agent/me/active-contacts` (instants are ISO-8601 strings). */
 export interface ActiveContactResponse {
   contactId: string;
-  /** PHONE / EMAIL / SOCIAL (SOCIAL_* family collapsed by the backend); CHAT only from old data. */
+  /** PHONE / EMAIL / SOCIAL (SOCIAL_* family collapsed by the backend). */
   channel: string;
   direction?: string | null;
   /** Raw status: ASSIGNED / ACTIVE / ON_HOLD / COMPLETED. */

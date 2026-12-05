@@ -72,7 +72,7 @@ describe('ContactsReportComponent channel filter', () => {
     );
   });
 
-  it('maps SOCIAL_* rows to the social label and badge, PHONE to phone', () => {
+  it('shows each SOCIAL_* sub-channel by name on the social badge, a bare SOCIAL as the family, PHONE as phone', () => {
     create({});
     const row = (channel: string) => ({
       contactId: channel,
@@ -83,12 +83,23 @@ describe('ContactsReportComponent channel filter', () => {
       remoteAddress: 'x',
     });
     const cmp = fixture.componentInstance;
-    cmp.rows.set([row('SOCIAL_WHATSAPP'), row('PHONE')] as never);
+    cmp.rows.set([
+      row('SOCIAL_WHATSAPP'),
+      row('SOCIAL_FACEBOOK'),
+      row('SOCIAL_INSTAGRAM'),
+      row('SOCIAL'),
+      row('PHONE'),
+    ] as never);
     fixture.detectChanges();
     const badges = Array.from(el().querySelectorAll('.channel-badge'));
     expect(badges[0].classList.contains('channel-badge--social')).toBe(true);
-    expect(badges[0].textContent?.trim()).toBe('Social Media');
-    expect(badges[1].classList.contains('channel-badge--phone')).toBe(true);
-    expect(badges[1].textContent?.trim()).toBe('Telefon');
+    expect(badges[0].textContent?.trim()).toBe('WhatsApp');
+    expect(badges[0].getAttribute('aria-label')).toBe('Kanał: WhatsApp');
+    expect(badges[1].textContent?.trim()).toBe('Facebook');
+    expect(badges[2].textContent?.trim()).toBe('Instagram');
+    expect(badges[3].textContent?.trim()).toBe('Social Media');
+    expect(badges[3].classList.contains('channel-badge--social')).toBe(true);
+    expect(badges[4].classList.contains('channel-badge--phone')).toBe(true);
+    expect(badges[4].textContent?.trim()).toBe('Telefon');
   });
 });

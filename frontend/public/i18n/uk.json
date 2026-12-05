@@ -249,7 +249,7 @@
       "wsSignIn": "Увійти знову",
       "tabLimit": "Ви досягли ліміту активних контактів.",
       "tabLimitPhone": "Ви можете обслуговувати лише 1 телефонний дзвінок одночасно.",
-      "tabLimitAsync": "Ви досягли ліміту 3 чат/email контактів одночасно.",
+      "tabLimitAsync": "Ви досягли ліміту 3 email/соціальних контактів одночасно.",
       "tabLimitTotal": "Ви досягли максимального ліміту 4 активних контактів.",
       "queueTitle": "Черга",
       "queueEmpty": "Немає контактів, що очікують",
@@ -264,8 +264,6 @@
       "noActiveContactsSub": "Очікуйте призначення контакту або прийміть дзвінок з черги",
       "tabBarLabel": "Активні контакти",
       "contactSince": "Від",
-      "chatPlaceholder": "Чат ще недоступний",
-      "chatPlaceholderSub": "Цей контакт не можна обробити тут. Закрийте вкладку.",
       "kpiStripLabel": "Показники агента",
       "kpiHandled": "Оброблено",
       "kpiHandledSub": "сьогодні",
@@ -289,7 +287,6 @@
       "viewSwitcher": "Перемикач виду",
       "calendar": "Календар",
       "tabPhone": "Телефон",
-      "tabChat": "Чат",
       "tabEmail": "Email",
       "tabSocial": "Соц. мережі",
       "replySent": "Відповідь надіслана",
@@ -467,7 +464,6 @@
       "channels": {
         "PHONE": "Телефон",
         "EMAIL": "Електронна пошта",
-        "CHAT": "Чат",
         "SOCIAL": "Соцмережі"
       },
       "recentContacts": "Останні контакти",
@@ -1046,7 +1042,6 @@
       "channel": {
         "PHONE": "Телефон",
         "EMAIL": "Електронна пошта",
-        "CHAT": "Чат",
         "SOCIAL": "Соцмережі",
         "UNKNOWN": "Інший канал"
       },
@@ -1702,7 +1697,6 @@
         "PHONE": "Телефон",
         "VOICE": "Телефон",
         "EMAIL": "Email",
-        "CHAT": "Чат",
         "SOCIAL": "Соціальні медіа"
       },
       "direction": "Напрям",
@@ -2143,6 +2137,9 @@
       "channelPhone": "Телефон",
       "channelEmail": "Email",
       "channelSocial": "Соціальні медіа",
+      "channelFacebook": "Facebook",
+      "channelInstagram": "Instagram",
+      "channelWhatsapp": "WhatsApp",
       "csvColDateTime": "Дата і час",
       "csvColChannel": "Канал",
       "csvColDirection": "Напрямок",
@@ -3091,7 +3088,6 @@
     "channelLabels": {
       "PHONE": "Телефон",
       "EMAIL": "Електронна пошта",
-      "CHAT": "Чат",
       "SOCIAL": "Соціальні мережі"
     },
     "directionLabels": {

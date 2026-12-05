@@ -91,7 +91,7 @@ export class ContactService {
   }
 
   /**
-   * Confirms that the agent has opened/accepted an EMAIL or CHAT contact.
+   * Confirms that the agent has opened/accepted an EMAIL or SOCIAL contact.
    * Transitions the contact from ASSIGNED → ACTIVE on the backend, which stops
    * ContactAssignmentMonitor from re-queuing it.
    */
@@ -104,7 +104,7 @@ export class ContactService {
   }
 
   /**
-   * Abandons an EMAIL or CHAT contact without sending a reply.
+   * Abandons an EMAIL or SOCIAL contact without sending a reply.
    * Transitions the contact to ABANDONED on the backend.
    */
   abandonContact(contactId: string, options?: { silent?: boolean }): Observable<ContactResponse> {
@@ -116,7 +116,7 @@ export class ContactService {
   }
 
   /**
-   * Returns an EMAIL/SOCIAL/CHAT contact to the queue (agent cleared) so someone else can take
+   * Returns an EMAIL/SOCIAL contact to the queue (agent cleared) so someone else can take
    * it. Idempotent when it is already queued; 404 = unknown contact, 409 = it is not (or no
    * longer) this agent's, or it is not releasable (PHONE, terminal state).
    * The caller shows its own, status-specific message, so the global error toast is skipped.

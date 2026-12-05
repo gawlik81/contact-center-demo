@@ -113,9 +113,6 @@
     &--phone {
       @include tones.type-tone(phone);
     }
-    &--chat {
-      @include tones.type-tone(chat);
-    }
     &--email {
       @include tones.type-tone(email);
     }

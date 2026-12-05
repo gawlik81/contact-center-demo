@@ -17,6 +17,7 @@ import { ReportsService } from '../../services/reports.service';
 import { UserService } from '../../services/user.service';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { AgentReportFilters, AgentReportRow } from '../../models/report.model';
+import { reportChannelLabelKey } from '../../../../core/models/channel-label';
 import {
   REPORT_CHANNEL_OPTIONS,
   reportChannelFamily,
@@ -57,8 +58,7 @@ export class ReportsComponent implements OnInit {
   readonly channelFamily = reportChannelFamily;
 
   channelLabelKey(channel: string): string | null {
-    const family = reportChannelFamily(channel);
-    return this.channels.find((c) => c.value === family)?.labelKey ?? null;
+    return reportChannelLabelKey(channel);
   }
 
   private formatDate(d: Date): string {

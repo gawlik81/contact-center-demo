@@ -6649,3 +6649,56 @@ Testy (foreground): `ContactChannelsSqlParityIntegrationTest` 6/6, `ContactChann
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zaadresowane poprawnie, brak regresji, testy zielone; mozna mergowac.
+
+## Review: BE-272 (ujednolicenie błędu walidacji parametrów) — 2026-12-05
+
+Zakres: `GlobalExceptionHandler` (handleConstraintViolationException, handleSpringMvcErrorResponse), `ChannelFilterValidationParityMvcTest` (nowy), `GlobalExceptionHandlerMvcTest`, `ReportsControllerChannelFilterMvcTest`, `documentation/tech/04-backend.md`. Testy (JDK 21, foreground): `ChannelFilterValidationParityMvcTest` 2/2, `GlobalExceptionHandlerMvcTest` 28/28, `ReportsControllerChannelFilterMvcTest` 9/9, `ContactControllerChannelFilterMvcTest` 11/11 — zielone.
+
+### 🐛 Bugs / Critical Issues
+- **Blocker:** _None identified._
+- **Major:** _None identified._
+- **Minor — `GlobalExceptionHandler.java:~420`** `Collectors.toMap(..., ConstraintViolation::getMessage, ...)` rzuca NPE przy `null` message (niemożliwe przy standardowych constraintach, możliwe przy własnym walidatorze) i kolejność scalania `"; "` jest niedeterministyczna (Set). Odpowiednik w `extractValidationErrors` ma `!= null ? : "invalid"` — wyrównać i użyć `LinkedHashMap` + `merge`; najlepiej wydzielić wspólny helper dla obu ścieżek (dziś są dwie niezależne implementacje „param→komunikat").
+- **Minor — `extractParamName` (~L436)**: bierze ostatni segment ścieżki, więc dla constraintów na elementach kontenera (`List<@Pattern String>`) klucz to `<list element>`, a dla walidacji zagnieżdżonej tylko liść (kolizje kluczy scalane `"; "`). Ścieżka HMVE daje inny klucz (nazwa parametru Javy). Dla `channel` bez różnic, ale „ten sam kształt" nie obejmuje kluczy dla list/obiektów. Fix: dla CVE brać nazwę parametru metody (`PathImpl` → węzeł `PARAMETER`) i ignorować węzły kontenera.
+
+### ⚠️ Security Concerns
+- Wartości wejściowe nie wyciekają: w obu ścieżkach tylko nazwa parametru + `defaultMessage` constraintu; test sprawdza `doesNotContain("CALL")`. **Uwaga (Nit):** wiarygodność zależy od tego, że komunikaty constraintów nie używają `${validatedValue}` — warto dodać komentarz/regułę, bo `ParameterValidationResult` przekaże taki komunikat 1:1. Statusy niezmienione (400 → 400), zweryfikowane testami. Log DEBUG w CVE loguje mapę błędów (komunikaty, nie wartości) — OK.
+
+### 🏗️ Architecture / Pattern Violations
+- **Major (zakres/kontrakt) — `AdminMetricsController.java:188,219`**: `@Min/@Max` na `@RequestParam` (brak `@Validated`, więc wbudowana walidacja Spring 6.1 → `HandlerMethodValidationException`). Od tej zmiany ten endpoint (`days`, `weeks`) zmienia `type` z `validation-error` na `validation-failed` oraz `title`/`detail` — ta sama zmiana kontraktu co dla raportów, ale **nie ma żadnego testu** (nowy test parytetu pokrywa tylko `ContactController` i `ReportsController`) i nie jest wymieniona w dokumentacji ani w notatce zadania (ticket mówi tylko o `channel`). Fix: dodać do `ChannelFilterValidationParityMvcTest` (lub osobnego testu) przypadek `GET /api/admin/metrics...?days=1`/`weeks=0` oczekujący 400 + `validation-failed` + `errors.days`; dopisać `AdminMetricsController` do release note (R1 z ticketu).
+- **Minor — brak pokrycia testowego wariantów HMVE**: obecne testy pokrywają tylko pojedyncze naruszenie `@RequestParam`. Brak testów: (a) wiele naruszeń naraz (scalanie `"; "` / dwa klucze), (b) naruszenie na `@PathVariable`/`@RequestHeader` (klucz = nazwa parametru Javy, nie nazwa z `@RequestParam("x")` — rozjazd, jeśli nazwa HTTP ≠ nazwa Javy; patrz `EmailAttachmentController:67` jako przykład aliasu), (c) body `@Valid` + constraint na innym parametrze: Spring 6.1 przenosi wtedy walidację body do method validation → HMVE (400 `validation-failed`) zamiast `MethodArgumentNotValidException` (422) — niespójność statusu istniejąca przed zmianą i **niezweryfikowana** przeze mnie wykonaniem; zalecam test + decyzję czy utrzymać (zakres „bez zmian statusów" jest zachowany przez tę zmianę, więc to nie regresja BE-272).
+- Minor: `handleConstraintViolationException` składa odpowiedź osobno (z `ResponseEntity.badRequest().contentType(...)`), podczas gdy HMVE przechodzi przez wspólny `handleSpringMvcErrorResponse`. Wspólne stałe usuwają duplikację napisów, ale nie logiki; rozważyć jeden prywatny `validationFailedResponse(Map<String,String> errors)` użyty przez oba handlery — wtedy parytet wynika z konstrukcji, nie tylko z testu.
+
+### 🔧 Improvements & Suggestions
+- **`ChannelFilterValidationParityMvcTest.java`**: test porównuje `fieldNames`, `title`, `detail`, `message`, ale nie porównuje wartości `errors.channel` między endpointami (komunikaty z CVE i HMVE mogą się różnić, np. `channel musi być...` vs sam komunikat) — dodać `assertThat(errors.channel).isEqualTo(reference...)` lub świadomie udokumentować różnicę. Nie sprawdza `status` w body względem HTTP (sprawdza tylko JSON `status`), ani `Content-Type` dla eksportów (test content-type bierze tylko 2 z 4 URL; użyć tej samej listy). `.andReturn()` bez `andExpect(status().isBadRequest())` — asercja statusu HTTP idzie przez pole JSON; dodać `status().isBadRequest()`.
+- Test używa `@WebMvcTest` z `@EnableAutoConfiguration` + `@SpringBootConfiguration` — spójne z `GlobalExceptionHandlerMvcTest`; jest też duplikat setupu (TenantContext/@MockBean) vs `ContactControllerChannelFilterMvcTest`, akceptowalne.
+- **`GlobalExceptionHandlerMvcTest.handlerMethodValidation`**: asercja `not(containsString("0"))` jest krucha (komunikat `@Min(1)` w innym locale/treści może zawierać cyfrę) — użyć wartości o unikalnym znaczniku (np. `n=-424242` + `doesNotContain("424242")` na całym body). Dodatkowo dodać asercję `type` dla ścieżki CVE w tym pliku (probe z `@Validated`) — dziś tylko parytetowy test to pokrywa.
+- **Dokumentacja:** `documentation/tech/04-backend.md:1280` poprawione, ale `documentation/tech/html/04-backend.html:2576` (wersja HTML) nadal ma stary wiersz `ConstraintViolationException (@RequestParam/@PathVariable)` — niespójność (jeśli HTML jest generowany z MD, zregenerować; jeśli tracked ręcznie, poprawić). `TASKS-BACKEND.md` (BE-272 nadal ⬜; notatki 9020, 10035, 10042, 10052 mówią o `validation-error` — historyczne, ale ticket BE-272 wymaga notatki wykonania z wynikiem grepa FE i release note). Grep po `frontend/src` i `backend/app/src` nie znajduje żadnej zależności od `validation-error` (potwierdzone).
+- Doc: wiersz tabeli jest długi; wygodniej rozbić na dwa zdania/przypis. `@Valid` (422) vs param (400) — dopisać, że `title`/`detail` są generyczne.
+
+### ✅ Positive Observations
+- Wykorzystanie istniejącego helpera `problem(...)` daje `message`=`detail` i `timestamp` w obu ścieżkach; jawny `application/problem+json` także w CVE (wcześniej brak).
+- Statusy 400 zachowane; brak echa wejścia; wspólne stałe `PARAM_VALIDATION_TITLE/DETAIL`.
+- Test parytetu obejmuje cztery endpointy (kontakty, raport, CSV, XLSX) i oba mechanizmy walidacji w jednym kontekście; stare testy BE-201 zaktualizowane spójnie.
+- Brak zależności FE od starego `type` potwierdzony grepem.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — zmiana jest poprawna, minimalna i bezpieczna (statusy bez zmian, bez wycieku wartości, testy zielone); do domknięcia: brak testu/wzmianki o `AdminMetricsController` (ten sam zmieniony kontrakt), niespójna wersja HTML dokumentacji oraz luki testowe (wiele naruszeń, @PathVariable/@RequestHeader, porównanie treści `errors`).
+
+### Re-review: BE-272 — 2026-12-05
+
+Testy (JDK 21, foreground, `-Dtest`): `GlobalExceptionHandlerMvcTest` 30/30, `ChannelFilterValidationParityMvcTest` 2/2, `ReportsControllerChannelFilterMvcTest` 9/9, `ContactControllerChannelFilterMvcTest` 11/11, `AdminMetricsControllerValidationMvcTest` 2/2 — zielone (EXIT 0).
+
+**Blocker / Major:** _None identified._ Uwagi AdminMetricsController (test + doc), HTML doc, wspólny builder, null-safe/deterministyczne scalanie, węzeł PARAMETER, komentarz `${validatedValue}`, testy parytetu — zaadresowane.
+
+**Weryfikacja pytań koordynatora**
+- Wyjęcie HMVE ze `handleSpringMvcErrorResponse`: poprawne. Z handlera usunięto tylko gałąź `instanceof HandlerMethodValidationException`, wpis w `@ExceptionHandler({...})`, `errors` i `extractValidationErrors`; pozostałe wyjątki (415/406/missing param/part/header/cookie/binding/async timeout/generyczne 5xx) bez zmian. Brak niejednoznaczności handlerów (HMVE nie jest podklasą żadnego z pozostałych wyjątków z listy; jego własny handler jest najbardziej specyficzny). Uwaga: HMVE nie przechodzi już przez `er.getHeaders()` — dla 400 nie ma nagłówków, OK. Statusy i `Content-Type` bez zmian.
+- Alias w ścieżce HMVE: `mp.getParameterAnnotation(RequestParam.class).name()` działa dla `@RequestParam("days")`, bo `MethodParameter` zwraca adnotację zsyntetyzowaną (`@AliasFor`) — potwierdza to test `validatedTwo` (nazwa Javy `d`, klucz `days`).
+- Ścieżka CVE (refleksja): koszt pomijalny (tylko na ścieżce błędu, jedno `getMethod` + `getParameters` na naruszenie), wyjątki łykane → fallback do nazwy węzła. Deterministyczność: `TreeMap` (klucze) + `TreeSet` (komunikaty, dedup, kolejność alfabetyczna) + `LinkedHashMap` — wynik deterministyczny, null → `"invalid"`.
+
+**Minor**
+- `GlobalExceptionHandler.resolveAlias` (ok. L520-530): `beanClass.getMethod(...)` na klasie pośrednika CGLIB (`getRootBeanClass` dla kontrolera z `@Validated`/`@PreAuthorize` może zwrócić klasę proxy) zwróci nadpisaną metodę bez adnotacji na parametrach, a `getMostSpecificMethod` tego nie naprawia (metoda już jest z `beanClass`) — wtedy alias cicho przepada i klucz = nazwa Javy (zachowanie jak przed zmianą, brak błędu). Nie zweryfikowałem wykonaniem. Poprawka: `ClassUtils.getUserClass(beanClass)` przed `getMethod`, albo `new MethodParameter(method, index).getParameterAnnotation(...)` (spójnie z HMVE, bez dublowania `name`/`value`). **Brak testu aliasu dla ścieżki CVE** (probe z `@Validated` + `@RequestParam("x") String y`) — dodać, to by tę lukę ujawniło/zamknęło.
+- Stylistyka: pełne kwalifikowane nazwy `jakarta.validation.*`/`java.lang.reflect.*` i importy dopisane w środku bloku importów (po `java.time`) zamiast uporządkowanych; zduplikowane `mp.getParameterAnnotation(...)` x2 w HMVE (zmienne lokalne). Sprawdzić, czy `Collectors` nadal jest używany (inaczej nieużywany import).
+- Pkt 5 (body `@Valid` + constraint na innym parametrze → HMVE 400 zamiast 422): test `bodyViolationWithParamConstraintIs400` utrwala to zachowanie; zgodnie z rozumowaniem agenta status nie zmienił się przez BE-272, ale zalecam założyć osobny ticket na decyzję 400 vs 422 (kontrakt FE), żeby test nie zabetonował niezamierzonego zachowania bez śladu w backlogu.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — poprawki trafnie i kompletnie zamykają poprzednie uwagi, inne wyjątki Spring MVC nietknięte, wynik deterministyczny, testy zielone; zostaje drobna luka: alias w ścieżce CVE (proxy CGLIB) bez testu.

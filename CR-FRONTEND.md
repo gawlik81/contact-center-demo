@@ -3691,3 +3691,66 @@ Testy (foreground, `ng test`): `report-channel.model.spec`, `reports.service.cha
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zaadresowane, testy zielone, brak regresji.
+
+---
+
+## Review: FE-185 + FE-184 (kanały: martwy CHAT, etykiety podkanałów social) — 2026-12-05
+
+Zakres: `git diff -- frontend` w worktree `channel-followups` (36 plików frontendu: 32 w `src`, 4 i18n; +115/−153; backend poza zakresem). Weryfikacja: `npm run lint` 0 błędów (10 ostrzeżeń sprzed zmian), `format:check` OK, `npm test` 108 plików / 1509 testów zielone.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Brak referencji do usuniętych kluczy i18n (`chatPlaceholder*`, `tabChat`, `channels.CHAT`, `channelLabels.CHAT`) ani klas `--chat` / `.chat-placeholder` w `src` i szablonach. Dynamiczne klucze (`contactDetailModal.channelLabels.${…}`, `supervisor.customerDetail.channelLabels.${…}`, `channel-badge--` + `toLowerCase()`) sprawdzone: CHAT nie jest już produkowany (CHECK `chk_contact_channel` w V025 dopuszcza tylko PHONE/EMAIL/SOCIAL_*).
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **[Minor] `agent-desktop.component.scss:495-519`** Po usunięciu `.chat-placeholder` mixin `%contact-placeholder-base` nie ma już żadnego `@extend` (grep: tylko definicja), a nad nim został komentarz `// Chat placeholder`. Martwy SCSS dokładnie w duchu FE-185. Poprawka: usunąć placeholder wraz z komentarzem.
+- **[Minor] `public/i18n/{pl,en,de,uk}.json:252` (`agent.desktop.tabLimitAsync`)** Komunikat dla agenta nadal mówi „limit 3 kontaktów chat/email" (PL/EN/DE/UK), choć to limit kart asynchronicznych EMAIL+SOCIAL, a CHAT nie istnieje. Użytkownik widzi nieprawdziwą nazwę kanału. Poprawka: „email/social" we wszystkich 4 językach (+ ewentualnie test treści).
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `shared/components/contact-detail-modal/contact-detail-modal.component.ts:94,419` oraz `supervisor/pages/customers/customer-detail/customer-detail.component.ts:223`** `translate('…channelLabels.' + channel)` bez fallbacku: nieznany kanał (SOCIAL_FACEBOOK/INSTAGRAM/WHATSAPP już dziś, ewentualny stary CHAT w archiwum) wyświetla surową ścieżkę klucza. Ta zmiana nie pogarsza SOCIAL_*, ale usunięcie `channelLabels.CHAT` (poza listą ticketu) czyni ten sam efekt możliwym dla CHAT. Poprawka: fallback na surową wartość (`translated === key ? channel : translated`, jak w `getStatusLabel`) lub wykorzystanie `reportChannelLabelKey()` ze współdzielonego modelu — dałoby to spójne nazwy Facebook/Instagram/WhatsApp też w modalu i historii klienta (rozszerzenie FE-184).
+- **[Minor] `customer-panel.component.html:165-169`** Klasa `cp__history-channel--{{ item.channel | lowercase }}` i `@switch (item.channel)` bez `@default`: kontakt o nieznanym kanale (np. `SOCIAL_FACEBOOK`, stary CHAT) dostaje badge bez tonu i pustą ikonę SVG (`aria-label` zostaje, więc dostępność nie cierpi). Wcześniej CHAT miał własny wariant. Poprawka: `@default` z ikoną neutralną lub normalizacja kanału (`SOCIAL_*` → `SOCIAL`) przed renderem; zawęzić typ `ContactHistoryItem.channel` świadomie albo zostawić `string`, bo wąski union nie odzwierciedla danych z API.
+- **[Nit] komentarze z „chat"** `agent/services/contact.service.ts:107` („EMAIL or CHAT"), `incoming-call-alert.service.ts:26,367` („email / chat / social"), `recovery-overflow-notice.component.ts:149` („e-mail/social/chat"). Nie są logiką, ale AC1 mówi o braku martwych odniesień; dopisać do sprzątania w tym ticketcie. Komentarze „(e.g. CHAT)" w `contacts-report`/`reports-placeholder` oraz `report-channel.model.ts:3` są uzasadnione (CHAT = 400).
+- **[Nit] `report-channel.model.ts` `reportChannelLabelKey`** Poprawne i czyste: sub-kanał → własny klucz, inne → rodzina, nieznany → `null` (wywołujący pokazują surową wartość). Nieznany `SOCIAL_TIKTOK` dostaje etykietę rodziny — udokumentowane testem. Jedna sugestia: klucze etykiet duplikują się z `REPORT_CHANNEL_OPTIONS`; wystarczy komentarz, że nowy podkanał wymaga wpisu w obu miejscach.
+- **[Nit] `reports-placeholder.component.html:164-166` / `contacts-report.component.html:226-228`** Klasy tonu badge liczone raz po rodzinie, raz po `=== 'PHONE'` — niespójne (sprzed zmiany), bez wpływu na FE-184; do ujednolicenia przy okazji.
+- **[Nit] CSV `contacts-report.component.ts:~325`** eksport dalej zapisuje surowe `c.channel` (nie etykietę) — spójne z R2 FE-184 (ta sama wartość co backend), więc OK; warto tylko zanotować, że eksport nie zmienia się razem z etykietami tabeli.
+
+### ✅ Positive Observations
+- Diff bez szumu Prettiera: zmiany w liniach wyłącznie związane z CHAT/FE-184; `format:check` czysty; w nowych liniach brak literałów hex (usunięte `#dcfce7/#15803d` w `customer-panel.component.scss` to tylko wycięty wariant `--chat`); tokeny `var(--…)` bez zmian.
+- Recovery: `toContactType('CHAT')` → `null` → `park(item, 'UNSUPPORTED_CHANNEL')` (klucz i18n „kanał nieobsługiwany" istnieje w 4 językach), dołożony test negatywny z asercją na overflow — nieznany kanał nie gubi kontaktu i nie dostaje karty; obsługa nieznanego kanału nie pogorszyła się (R1/R2 z ticketu spełnione).
+- Testy FE-184 sprawdzają tekst badge, klasę social i `aria-label` („Kanał: WhatsApp") dla trzech podkanałów, gołego SOCIAL i PHONE; test jednostkowy helpera obejmuje `null`, `FAX`, `SOCIAL_TIKTOK`. Parytet i18n pl/en/de/uk zachowany (klucze usunięte i dodane symetrycznie, test parytetu zielony). Filtr kanału bez zmian zgodnie z decyzją BE-201.
+- Usunięto test placeholdera CHAT razem z funkcjonalnością, wraz z nieużywanym importem `ContactTabStore`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawny, dobrze przetestowany refactor bez blockerów i bez szumu formatowania; do domknięcia drobne resztki (martwy `%contact-placeholder-base`, tekst „chat/email" w `tabLimitAsync`, komentarze) oraz brak fallbacku etykiety kanału w modalu/historii klienta.
+
+---
+
+## Re-review: FE-185 + FE-184 — 2026-12-05
+
+Weryfikacja: `npm run lint` 0 błędów, `format:check` OK, `npm test` 108 plików / 1512 testów zielone. Brak referencji do `getChannelIcon`, `LowerCasePipe`/`lowercase` w customer-panel, `%contact-placeholder-base` ani "chat/email" w `src` i i18n.
+
+### Status poprzednich uwag
+- Martwy `%contact-placeholder-base`: usunięty. OK.
+- `tabLimitAsync`: "email/social" w 4 językach. OK.
+- Fallback etykiety kanału (modal, customer-detail, customer-panel): `resolveChannelLabel` — kolejność własny namespace, potem `reportChannelLabelKey`, potem surowa wartość. Gdy namespace ma klucz (PHONE/EMAIL/SOCIAL/VOICE), zwracany jest dokładnie dotychczasowy tekst, więc istniejące etykiety się nie zmieniają. SOCIAL_* dostaje Facebook/Instagram/WhatsApp zamiast surowego klucza. Zabezpieczone testami `resolveChannelLabel`.
+- customer-panel: `channelTone()` po rodzinie, `@default` z neutralną kropką, usunięte `getChannelIcon` i `LowerCasePipe`. Test sprawdza klasy `--social/--phone/--other`. OK.
+- Nity (komentarze "chat", wskazówki przy `REPORT_CHANNEL_OPTIONS` i `SOCIAL_SUBCHANNEL_LABEL_KEYS`): wprowadzone.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **[Nit] `core/models/report-channel.model.ts` (`resolveChannelLabel`)** Funkcja przyjmuje `translate` jako callback, jest czysta i bez zależności od Angulara, więc nie łamie modelu; nazwa pliku sugeruje jednak "raporty", a używają jej teraz agent, modal i customer-detail. Opcjonalnie przenieść do `core/models/channel-label.ts` z reeksportem (bez pilności).
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `customer-panel.component.scss:~327-352` (`--other`)** Klasa `cp__history-channel--other` nie ma stylu: kafelek bez tła, kropka `currentColor` dziedziczy kolor tekstu rodzica. Kontrast kropki wobec tła panelu jest więc wystarczający (tekst podstawowy), ale element jest wizualnie niespójny z kafelkami phone/email/social, a przy wymuszonym kolorze rodzica może się zlać. To czysto dekoracyjna ikona (`aria-hidden`) z poprawnym `aria-label`, więc WCAG 1.1.1/1.4.11 nie jest naruszone. Poprawka: dodać wariant `&--other { background: var(--surface-2); color: var(--text-muted); }` (tokeny wg DESIGN.md, bez hex) i sprawdzić kontrast ≥3:1 dla grafiki.
+- **[Nit] `resolveChannelLabel`** Jeśli `translate` zwróci pusty string lub klucz, funkcja przechodzi dalej — poprawne. Warto zostawić komentarz, że opiera się na zachowaniu Transloco "brak klucza = zwrot klucza" (to samo założenie co `getStatusLabel`).
+
+### ✅ Positive Observations
+- Zmiana jest zwarta, bez dryfu zakresu; jedna funkcja zastępuje trzy lokalne `translate(...)` i usuwa surowe ścieżki kluczy w UI.
+- Testy pokrywają ścieżki: klucz własny, podkanał, fallback do surowej wartości, ton `--other` w customer-panel.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — wszystkie uwagi zaadresowane poprawnie i bez regresji etykiet; do domknięcia tylko brakujący neutralny styl wariantu `--other`.

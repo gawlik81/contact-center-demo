@@ -32,6 +32,8 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.ElementKind;
+import jakarta.validation.Path;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -55,7 +57,6 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.validation.FieldError;
 import org.springframework.context.MessageSourceResolvable;
-import org.springframework.validation.FieldError;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -67,7 +68,17 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
 import java.time.Instant;
+import org.springframework.core.MethodParameter;
+import org.springframework.util.ClassUtils;
+import org.springframework.util.ReflectionUtils;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -92,6 +103,9 @@ import java.util.stream.Collectors;
 public class GlobalExceptionHandler {
 
     private static final String ERROR_BASE_URI = "https://contactcenter.io/errors/";
+    /** Wspólny title/detail dla błędów walidacji parametrów zapytania (BE-272) - oba mechanizmy walidacji. */
+    private static final String PARAM_VALIDATION_TITLE = "Nieprawidłowe parametry żądania";
+    private static final String PARAM_VALIDATION_DETAIL = "Żądanie zawiera nieprawidłowe parametry";
 
     /**
      * Błędy walidacji Bean Validation (@Valid, @Validated).
@@ -412,29 +426,122 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleConstraintViolationException(
             ConstraintViolationException ex, WebRequest request) {
 
-        Map<String, String> fieldErrors = ex.getConstraintViolations().stream()
-                .collect(Collectors.toMap(
-                        cv -> extractParamName(cv),
-                        ConstraintViolation::getMessage,
-                        (existing, newVal) -> existing + "; " + newVal
-                ));
-
-        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        problem.setType(URI.create(ERROR_BASE_URI + "validation-failed"));
-        problem.setTitle("Nieprawidłowe parametry żądania");
-        problem.setDetail("Żądanie zawiera nieprawidłowe parametry");
-        problem.setProperty("timestamp", Instant.now());
-        problem.setProperty("errors", fieldErrors);
-
-        log.debug("[API] Błąd walidacji parametrów: {}", fieldErrors);
-        return ResponseEntity.badRequest().body(problem);
+        // UWAGA (BE-272): defaultMessage/message trafia do odpowiedzi - komunikaty constraintow NIE moga
+        // uzywac ${validatedValue} (ujawnialoby wartosc wejsciowa uzytkownika).
+        Map<String, TreeSet<String>> collected = new TreeMap<>();
+        for (ConstraintViolation<?> cv : ex.getConstraintViolations()) {
+            collectError(collected, extractParamName(cv), cv.getMessage());
+        }
+        return validationFailedResponse(finishErrors(collected));
     }
 
-    /** Wyodrębnia nazwę parametru z ConstraintViolation (np. "listContacts.status"). */
-    private String extractParamName(ConstraintViolation<?> cv) {
-        String path = cv.getPropertyPath().toString();
-        int dot = path.lastIndexOf('.');
-        return dot >= 0 ? path.substring(dot + 1) : path;
+    /**
+     * Naruszenia constraintow na parametrach metody kontrolera bez {@code @Validated} na klasie
+     * (Spring 6.1 built-in method validation) - HTTP 400 (BE-163, BE-272).
+     *
+     * <p>Ten sam {@code type}/kształt co {@link #handleConstraintViolationException}: obie ścieżki kończą
+     * w {@link #validationFailedResponse(Map)}. Klucz = nazwa parametru HTTP (alias z
+     * {@code @RequestParam}/{@code @PathVariable}, inaczej nazwa parametru metody); nigdy wartość wejściowa.
+     * Komunikaty constraintów nie mogą używać {@code ${validatedValue}}.
+     */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ProblemDetail> handleHandlerMethodValidationException(
+            HandlerMethodValidationException ex, WebRequest request) {
+
+        Map<String, TreeSet<String>> collected = new TreeMap<>();
+        ex.getAllValidationResults().forEach(result -> {
+            MethodParameter mp = result.getMethodParameter();
+            RequestParam rp = mp.getParameterAnnotation(RequestParam.class);
+            PathVariable pv = mp.getParameterAnnotation(PathVariable.class);
+            String paramName = httpParamName(rp != null ? rp.name() : null, pv != null ? pv.name() : null,
+                    mp.getParameterName() != null ? mp.getParameterName() : "parameter" + mp.getParameterIndex());
+            for (MessageSourceResolvable error : result.getResolvableErrors()) {
+                String key = error instanceof FieldError fe ? fe.getField() : paramName;
+                collectError(collected, key, error.getDefaultMessage());
+            }
+        });
+        return validationFailedResponse(finishErrors(collected));
+    }
+
+    /** Jedyne miejsce budujące odpowiedź 400 dla błędów walidacji parametrów (parytet z konstrukcji). */
+    private ResponseEntity<ProblemDetail> validationFailedResponse(Map<String, String> errors) {
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "validation-failed",
+                PARAM_VALIDATION_TITLE, PARAM_VALIDATION_DETAIL);
+        problem.setProperty("errors", errors);
+        log.debug("[API] Błąd walidacji parametrów: {}", errors);
+        return ResponseEntity.badRequest()
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem);
+    }
+
+    /** Null-safe: brak komunikatu -> "invalid"; zbiór posortowany i bez duplikatów (deterministyczny wynik). */
+    private static void collectError(Map<String, TreeSet<String>> acc, String key, String message) {
+        acc.computeIfAbsent(key, k -> new TreeSet<>()).add(message != null ? message : "invalid");
+    }
+
+    /** Klucze posortowane (TreeMap), wiele komunikatów jednego klucza łączone "; " w kolejności alfabetycznej. */
+    private static Map<String, String> finishErrors(Map<String, TreeSet<String>> acc) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        acc.forEach((k, v) -> errors.put(k, String.join("; ", v)));
+        return errors;
+    }
+
+    /** Alias HTTP ({@code @RequestParam("x")} / {@code @PathVariable("x")}) ma pierwszeństwo przed nazwą w kodzie. */
+    private static String httpParamName(String requestParamName, String pathVariableName, String fallback) {
+        if (requestParamName != null && !requestParamName.isBlank()) {
+            return requestParamName;
+        }
+        if (pathVariableName != null && !pathVariableName.isBlank()) {
+            return pathVariableName;
+        }
+        return fallback;
+    }
+
+    /**
+     * Nazwa parametru HTTP z ConstraintViolation: bierze węzeł PARAMETER ścieżki (pomija węzły kontenera
+     * typu {@code <list element>}), a alias z {@code @RequestParam}/{@code @PathVariable} odczytuje
+     * refleksyjnie z metody kontrolera. Przy braku metody/parametru - nazwa węzła lub ostatni węzeł.
+     */
+    private static String extractParamName(ConstraintViolation<?> cv) {
+        String lastName = null;
+        Path.MethodNode methodNode = null;
+        for (Path.Node node : cv.getPropertyPath()) {
+            if (node.getKind() == ElementKind.METHOD) {
+                methodNode = node.as(Path.MethodNode.class);
+            }
+            if (node.getKind() == ElementKind.PARAMETER) {
+                var paramNode = node.as(Path.ParameterNode.class);
+                String alias = resolveAlias(cv.getRootBeanClass(), methodNode, paramNode.getParameterIndex());
+                return alias != null ? alias : paramNode.getName();
+            }
+            if (node.getName() != null) {
+                lastName = node.getName();
+            }
+        }
+        return lastName != null ? lastName : "parameter";
+    }
+
+    private static String resolveAlias(Class<?> beanClass, Path.MethodNode methodNode, int index) {
+        if (beanClass == null || methodNode == null) {
+            return null;
+        }
+        // root bean may be a CGLIB proxy whose overridden method carries no parameter annotations
+        Class<?> userClass = ClassUtils.getUserClass(beanClass);
+        try {
+            Class<?>[] types = methodNode.getParameterTypes().toArray(new Class<?>[0]);
+            // findMethod also sees non-public (package-private) handler methods, unlike Class#getMethod
+            Method m = ReflectionUtils.findMethod(userClass, methodNode.getName(), types);
+            if (m == null) {
+                return null;
+            }
+            Parameter p = m.getParameters()[index];
+            RequestParam rp = p.getAnnotation(RequestParam.class);
+            PathVariable pv = p.getAnnotation(PathVariable.class);
+            return httpParamName(rp != null ? rp.name().isEmpty() ? rp.value() : rp.name() : null,
+                    pv != null ? pv.name().isEmpty() ? pv.value() : pv.name() : null, null);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**
@@ -946,8 +1053,7 @@ public class GlobalExceptionHandler {
      * <ul>
      *   <li>415 {@link HttpMediaTypeNotSupportedException}, 406 {@link HttpMediaTypeNotAcceptableException}</li>
      *   <li>400 {@link MissingServletRequestParameterException}, {@link MissingServletRequestPartException},
-     *       {@link ServletRequestBindingException} (w tym {@link MissingRequestHeaderException}),
-     *       {@link HandlerMethodValidationException}</li>
+     *       {@link ServletRequestBindingException} (w tym {@link MissingRequestHeaderException})</li>
      *   <li>503 {@link AsyncRequestTimeoutException}</li>
      * </ul>
      *
@@ -963,7 +1069,6 @@ public class GlobalExceptionHandler {
             MissingServletRequestParameterException.class,
             MissingServletRequestPartException.class,
             ServletRequestBindingException.class,
-            HandlerMethodValidationException.class,
             AsyncRequestTimeoutException.class
     })
     public ResponseEntity<ProblemDetail> handleSpringMvcErrorResponse(Exception ex, WebRequest request) {
@@ -982,7 +1087,6 @@ public class GlobalExceptionHandler {
         String slug;
         String title;
         String detail;
-        Map<String, String> errors = null;
         if (genericServerError) {
             slug = "internal-error";
             title = "Wewnętrzny błąd serwera";
@@ -1011,11 +1115,6 @@ public class GlobalExceptionHandler {
             slug = "missing-cookie";
             title = "Brak wymaganego ciasteczka";
             detail = "Brak wymaganego ciasteczka '" + e.getCookieName() + "'.";
-        } else if (ex instanceof HandlerMethodValidationException e) {
-            slug = "validation-error";
-            title = "Nieprawidłowe dane wejściowe";
-            detail = "Parametry żądania nie przeszły walidacji.";
-            errors = extractValidationErrors(e);
         } else if (ex instanceof AsyncRequestTimeoutException) {
             slug = "request-timeout";
             title = "Przekroczono czas przetwarzania";
@@ -1040,28 +1139,7 @@ public class GlobalExceptionHandler {
             builder.headers(er.getHeaders());
         }
         ProblemDetail body = problem(effective, slug, title, detail);
-        if (errors != null && !errors.isEmpty()) {
-            body.setProperty("errors", errors);
-        }
         return builder.contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
-    }
-
-    /**
-     * Safe "parameter -> constraint message" map from a method-validation failure. Contains only the
-     * parameter (or field) name and the developer-authored constraint message - never the rejected value.
-     */
-    private static Map<String, String> extractValidationErrors(HandlerMethodValidationException ex) {
-        Map<String, String> errors = new java.util.LinkedHashMap<>();
-        ex.getAllValidationResults().forEach(result -> {
-            String param = result.getMethodParameter().getParameterName();
-            String paramName = param != null ? param : "parameter" + result.getMethodParameter().getParameterIndex();
-            for (MessageSourceResolvable error : result.getResolvableErrors()) {
-                String key = error instanceof FieldError fe ? fe.getField() : paramName;
-                String message = error.getDefaultMessage() != null ? error.getDefaultMessage() : "invalid";
-                errors.merge(key, message, (existing, newVal) -> existing + "; " + newVal);
-            }
-        });
-        return errors;
     }
 
     /**

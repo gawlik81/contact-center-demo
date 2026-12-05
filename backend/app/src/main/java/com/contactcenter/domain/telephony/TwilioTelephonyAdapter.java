@@ -1,6 +1,7 @@
 package com.contactcenter.domain.telephony;
 
 import com.contactcenter.domain.tenant.TwilioConfigChangedEvent;
+import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.infrastructure.cache.CacheInvalidationBus;
 import com.contactcenter.infrastructure.cache.CacheInvalidationChannel;
 import org.springframework.transaction.event.TransactionPhase;
@@ -30,6 +31,7 @@ import com.contactcenter.security.TenantContext;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.twilio.exception.ApiConnectionException;
 import com.twilio.exception.ApiException;
 import com.twilio.http.TwilioRestClient;
 import com.twilio.base.ResourceSet;
@@ -41,6 +43,7 @@ import com.twilio.rest.api.v2010.account.conference.Participant;
 import com.twilio.type.PhoneNumber;
 import com.twilio.type.Twiml;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -419,7 +422,19 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
             "initiated", "ringing", "answered", "completed"));
       }
 
-      Call call = creator.create(resolveRestClient(tenantId));
+      TwilioRestClient restClient = resolveRestClient(tenantId);
+      Instant createStartedAt = Instant.now();
+      Call call;
+      boolean adopted = false;
+      try {
+        call = creator.create(restClient);
+      }
+      catch (ApiConnectionException e) {
+        // BE-232: the response was lost (timeout / connection reset) - Twilio may have created the call. Recover it
+        // by lookup instead of failing: failing makes the caller redial = a second call to the customer.
+        call = recoverCallAfterLostCreate(tenantId, to, twilioFrom, createStartedAt, e);
+        adopted = true;
+      }
       String callSid = call.getSid();
 
       // Utwórz rekord Contact PO uzyskaniu callSid z Twilio API, żeby sip_call_id
@@ -438,6 +453,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       // Redis, RabbitMQ) nie może rzucić - wyjątek po create() sprawiłby, że wołający uzna połączenie za niepowstałe
       // i ponowi je (drugie połączenie do klienta). Błąd = WARN (bez numerów) i zwrot sesji z callSid.
       CallSession session = buildSessionAfterCreate(call, callSid, tenantId, agentId, from, to, contactId);
+      if (adopted) {
+        session = mergeWithWebhookSession(session);
+      }
 
       try {
         saveSession(session);
@@ -477,6 +495,187 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       throw new TelephonyException(contactId != null ? contactId.toString() : null,
           "Nie można zainicjować połączenia przez Twilio: " + e.getMessage(), e);
     }
+  }
+
+  /** One page, newest call first: the call we look for was created moments ago. */
+  private static final long LOOKUP_PAGE_SIZE = 10;
+
+  /**
+   * BE-232: connect / read timeout of the lookup request (does not change the global client used by create()). The
+   * total extra time after a lost create() is therefore bounded by about connect + read (default 3 s + 4 s).
+   */
+  @Value("${twilio.lookup.connect-timeout-ms:3000}")
+  private int lookupConnectTimeoutMs = 3000;
+  @Value("${twilio.lookup.read-timeout-ms:4000}")
+  private int lookupReadTimeoutMs = 4000;
+  /** Shared (one connection pool) HTTP client with the short lookup timeouts; created lazily. */
+  private volatile com.twilio.http.HttpClient lookupHttpClient;
+
+  /**
+   * BE-232: optional (setter) so that a context without metrics still works; same pattern as
+   * {@link #setCacheInvalidationBus} (the class is built with a positional {@code @RequiredArgsConstructor} that many
+   * tests call directly).
+   */
+  private LockSkipMetrics lockSkipMetrics;
+
+  @Autowired(required = false)
+  public void setLockSkipMetrics(LockSkipMetrics lockSkipMetrics) {
+    this.lockSkipMetrics = lockSkipMetrics;
+  }
+
+  /**
+   * BE-232 - idempotency of {@code initiateCall} after a lost response. Twilio's Calls.create has no idempotency key and
+   * the Call resource carries no field we control, so there is NO deterministic correlation (the conference
+   * {@code contact-<contactId>} only exists after the customer answers); the match is a tightened heuristic:
+   * a call to the same {@code To} from the same {@code From}, created at most {@link #LOOKUP_CLOCK_SKEW_SECONDS} s
+   * before the attempt, whose SID is not yet linked to any contact. EXACTLY one such call is adopted (the caller
+   * continues as after a normal response, no redial); none or more than one (ambiguous) = state unknown: the original
+   * exception is rethrown and callers apply "unknown outcome = never redial" (BE-238/BE-266), counted as
+   * {@code dialer.call_state_lost{source=adapter}}. One list request with a short timeout, only on this uncertain path.
+   */
+  private Call recoverCallAfterLostCreate(UUID tenantId, String to, String from, Instant attemptStart,
+                                          ApiConnectionException lostResponse) {
+    LookupOutcome outcome = null;
+    try {
+      outcome = lookupRecentCalls(resolveLookupClient(tenantId), tenantId, to, from, attemptStart);
+    }
+    catch (RuntimeException lookupFailure) {
+      lostResponse.addSuppressed(lookupFailure);
+      log.warn("[TwilioAdapter] Odpowiedź create() utracona, a sprawdzenie stanu w Twilio też się nie powiodło "
+          + "(tenant={}): {}", tenantId, lookupFailure.getClass().getSimpleName());
+    }
+    CallLookup result = outcome == null ? CallLookup.UNKNOWN : outcome.result();
+    recordLookup(LockSkipMetrics.SOURCE_ADAPTER, result);
+    if (outcome != null && outcome.adoptable() != null) {
+      log.warn("[TwilioAdapter] Odpowiedź create() utracona ({}), ale połączenie {} istnieje w Twilio - przejmuję je "
+          + "(bez ponownego wybierania), tenant={}", lostResponse.getClass().getSimpleName(),
+          outcome.adoptable().getSid(), tenantId);
+      return outcome.adoptable();
+    }
+    if (lockSkipMetrics != null) {
+      lockSkipMetrics.recordCallStateLost(LockSkipMetrics.SOURCE_ADAPTER);
+    }
+    log.warn("[TwilioAdapter] Odpowiedź create() utracona, stan połączenia nieustalony (lookup={}, kandydatów={}) - "
+        + "wynik NIEZNANY, wołający nie może ponawiać, tenant={}", result,
+        outcome == null ? "n/a" : outcome.candidates(), tenantId);
+    throw lostResponse;
+  }
+
+  /**
+   * After an adopted call a webhook may already have stored a minimal session (contactId = null, newer status): its
+   * status / timestamps win over the freshly built session, so the adoption never rewinds an answered or ended call.
+   */
+  private CallSession mergeWithWebhookSession(CallSession fresh) {
+    try {
+      CallSession fromWebhook = loadSessionFromRedis(fresh.getCallId());
+      if (fromWebhook == null) {
+        return fresh;
+      }
+      return fresh.withStatus(fromWebhook.getStatus())
+          .withAnsweredAt(fromWebhook.getAnsweredAt())
+          .withClientAnsweredAt(fromWebhook.getClientAnsweredAt())
+          .withEndedAt(fromWebhook.getEndedAt());
+    }
+    catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się uzgodnić sesji z webhookiem dla przejętego połączenia {}: {}",
+          fresh.getCallId(), e.getMessage());
+      return fresh;
+    }
+  }
+
+  private void recordLookup(String source, CallLookup result) {
+    if (lockSkipMetrics != null) {
+      lockSkipMetrics.recordCallLookup(source, result.name());
+    }
+  }
+
+  /**
+   * @param result     FOUND when at least one unlinked candidate exists (a call exists), NOT_FOUND when none
+   * @param adoptable  the call to adopt: only when there is EXACTLY one candidate, otherwise {@code null}
+   * @param candidates number of unlinked candidates
+   */
+  private record LookupOutcome(CallLookup result, Call adoptable, int candidates) { }
+
+  /**
+   * One list request (newest first): calls to {@code to} (and {@code from} when given) created at/after
+   * {@code since - LOOKUP_CLOCK_SKEW_SECONDS}, minus those whose SID is already linked to a contact of the tenant.
+   * Throws on any provider / DB error (callers map it to UNKNOWN).
+   */
+  private LookupOutcome lookupRecentCalls(TwilioRestClient client, UUID tenantId, String to, String from, Instant since) {
+    var reader = Call.reader().setTo(new PhoneNumber(to));
+    if (StringUtils.hasText(from)) {
+      reader = reader.setFrom(new PhoneNumber(from));
+    }
+    Instant lowerBound = since.minusSeconds(LOOKUP_CLOCK_SKEW_SECONDS);
+    java.util.List<Call> candidates = new java.util.ArrayList<>();
+    for (Call c : reader.setPageSize(LOOKUP_PAGE_SIZE).firstPage(client).getRecords()) {
+      if (c.getDateCreated() != null && !c.getDateCreated().toInstant().isBefore(lowerBound)
+          && contactService.findContactIdByCallSid(c.getSid(), tenantId).isEmpty()) {
+        candidates.add(c);
+      }
+    }
+    return new LookupOutcome(candidates.isEmpty() ? CallLookup.NOT_FOUND : CallLookup.FOUND,
+        candidates.size() == 1 ? candidates.get(0) : null, candidates.size());
+  }
+
+  /** {@inheritDoc} - one Twilio list request with a short timeout; every failure is UNKNOWN (never throws). */
+  @Override
+  public CallLookup findOutboundCall(UUID tenantId, String to, Instant since) {
+    try {
+      return lookupRecentCalls(resolveLookupClient(tenantId), tenantId, to, null, since).result();
+    }
+    catch (RuntimeException e) {
+      log.warn("[TwilioAdapter] Nie udało się sprawdzić istnienia połączenia w Twilio (tenant={}): {}", tenantId,
+          e.getClass().getSimpleName());
+      return CallLookup.UNKNOWN;
+    }
+  }
+
+  /** Releases the shared lookup HTTP client (its connection pool); null-safe, never throws. */
+  @PreDestroy
+  void closeLookupHttpClient() {
+    com.twilio.http.HttpClient http = lookupHttpClient;
+    lookupHttpClient = null;
+    if (http instanceof ClosableNetworkHttpClient closable) {
+      closable.close();
+    }
+  }
+
+  /** The SDK client exposes no close(); its protected {@code client} is the Apache pool we must release. */
+  private static final class ClosableNetworkHttpClient extends com.twilio.http.NetworkHttpClient {
+    ClosableNetworkHttpClient(org.apache.http.client.config.RequestConfig config) {
+      super(config);
+    }
+
+    void close() {
+      if (client instanceof java.io.Closeable closeable) {
+        try {
+          closeable.close();
+        }
+        catch (java.io.IOException | RuntimeException e) {
+          log.debug("[TwilioAdapter] Zamknięcie klienta lookupu: {}", e.getMessage());
+        }
+      }
+    }
+  }
+
+  /** Client for the lookup: the tenant's credentials, but the shared short-timeout HTTP client. */
+  private TwilioRestClient resolveLookupClient(UUID tenantId) {
+    com.twilio.http.HttpClient http = lookupHttpClient;
+    if (http == null) {
+      synchronized (this) {
+        if (lookupHttpClient == null) {
+          lookupHttpClient = new ClosableNetworkHttpClient(
+              org.apache.http.client.config.RequestConfig.custom()
+                  .setConnectTimeout(lookupConnectTimeoutMs)
+                  .setConnectionRequestTimeout(lookupConnectTimeoutMs)
+                  .setSocketTimeout(lookupReadTimeoutMs)
+                  .build());
+        }
+        http = lookupHttpClient;
+      }
+    }
+    return tenantId == null ? buildGlobalClient(http) : buildClientForTenant(tenantId, http);
   }
 
   /**
@@ -2703,10 +2902,10 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     // Atomic load: Caffeine runs the loader under the key's lock and invalidate(key) waits for it, so an
     // invalidation arriving during the load (config read before the commit) cannot be overwritten by a late put
     // of the old client (BE-179). The loader only reads the config and builds the client, no remote calls.
-    return clientCache.get(tenantId, this::buildClientForTenant);
+    return clientCache.get(tenantId, id -> buildClientForTenant(id, null));
   }
 
-  private TwilioRestClient buildClientForTenant(UUID tenantId) {
+  private TwilioRestClient buildClientForTenant(UUID tenantId, com.twilio.http.HttpClient http) {
     try {
       Optional<TenantTwilioConfigDecrypted> configOpt =
               tenantTwilioConfigService.getDecryptedConfig(tenantId);
@@ -2715,13 +2914,12 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         if (StringUtils.hasText(cfg.apiKeySid()) && StringUtils.hasText(cfg.apiKeySecret())
                 && StringUtils.hasText(cfg.accountSid())) {
           log.debug("[Twilio] tenant={} używa per-tenant konfiguracji (API key)", tenantId);
-          return new TwilioRestClient.Builder(cfg.apiKeySid(), cfg.apiKeySecret())
-                  .accountSid(cfg.accountSid())
-                  .build();
+          return withHttp(new TwilioRestClient.Builder(cfg.apiKeySid(), cfg.apiKeySecret())
+                  .accountSid(cfg.accountSid()), http).build();
         }
         if (StringUtils.hasText(cfg.accountSid()) && StringUtils.hasText(cfg.authToken())) {
           log.debug("[Twilio] tenant={} używa per-tenant konfiguracji (authToken)", tenantId);
-          return new TwilioRestClient.Builder(cfg.accountSid(), cfg.authToken()).build();
+          return withHttp(new TwilioRestClient.Builder(cfg.accountSid(), cfg.authToken()), http).build();
         }
       }
     } catch (Exception e) {
@@ -2729,22 +2927,29 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
               tenantId, e.getMessage());
     }
     log.debug("[Twilio] tenant={} używa globalnej konfiguracji", tenantId);
-    return buildGlobalClient();
+    return buildGlobalClient(http);
+  }
+
+  /** Sets a custom HTTP client only when given (null = the SDK default used by every other call). */
+  private static TwilioRestClient.Builder withHttp(TwilioRestClient.Builder builder, com.twilio.http.HttpClient http) {
+    return http == null ? builder : builder.httpClient(http);
   }
 
   private TwilioRestClient buildGlobalClient() {
+    return buildGlobalClient(null);
+  }
+
+  private TwilioRestClient buildGlobalClient(com.twilio.http.HttpClient http) {
     if (StringUtils.hasText(twilioProperties.getApiKeySid())
             && StringUtils.hasText(twilioProperties.getApiKeySecret())) {
-      return new TwilioRestClient.Builder(
+      return withHttp(new TwilioRestClient.Builder(
               twilioProperties.getApiKeySid(),
               twilioProperties.getApiKeySecret())
-              .accountSid(twilioProperties.getAccountSid())
-              .build();
+              .accountSid(twilioProperties.getAccountSid()), http).build();
     }
-    return new TwilioRestClient.Builder(
+    return withHttp(new TwilioRestClient.Builder(
             twilioProperties.getAccountSid(),
-            twilioProperties.getAuthToken())
-            .build();
+            twilioProperties.getAuthToken()), http).build();
   }
 
   /**

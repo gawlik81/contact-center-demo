@@ -1,5 +1,6 @@
 package com.contactcenter.domain.telephony;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,6 +39,42 @@ public interface TelephonyAdapter {
      * @throws TelephonyException gdy nie można zainicjować połączenia
      */
     CallSession initiateCall(UUID tenantId, String from, String to, UUID agentId, UUID campaignId, UUID callbackId);
+
+    /**
+     * BE-232: how many seconds BEFORE the attempt start a call may have been created and still match
+     * {@link #findOutboundCall} / the lost-response recovery. Only the clock skew between this host and the provider
+     * (NTP-synchronised, a few seconds); a larger margin would adopt an EARLIER call to the same number (previous
+     * attempt, another campaign, a manual call) and put the agent and the customer in different conferences. Shared by
+     * every implementation so that tests on the mock do not hide the behaviour of the real adapter.
+     */
+    long LOOKUP_CLOCK_SKEW_SECONDS = 5;
+
+    /**
+     * Result of {@link #findOutboundCall}: does the provider know an outbound call to the number created since the
+     * given moment (BE-232).
+     */
+    enum CallLookup {
+        /** The provider has such a call: it was placed (its outcome may still be unknown). */
+        FOUND,
+        /** The lookup succeeded and the provider has no such call. */
+        NOT_FOUND,
+        /** The state could not be determined (provider error, no credentials, lookup unsupported). */
+        UNKNOWN
+    }
+
+    /**
+     * Asks the provider whether an outbound call to {@code to} was created at or after {@code since} (BE-232). Used
+     * ONLY on the uncertain path - after a lost {@code initiateCall} response and by the orphaned-DIALING reaper - to
+     * decide whether a call exists WITHOUT placing a second one (the provider's call-create API has no idempotency
+     * key). Never throws; any failure is {@link CallLookup#UNKNOWN}, which callers treat as "may have been placed".
+     *
+     * @param tenantId tenant whose provider account is searched
+     * @param to       destination number exactly as passed to {@link #initiateCall}
+     * @param since    lower bound of the call creation time
+     */
+    default CallLookup findOutboundCall(UUID tenantId, String to, Instant since) {
+        return CallLookup.UNKNOWN;
+    }
 
     /**
      * Odbiera przychodzące połączenie.

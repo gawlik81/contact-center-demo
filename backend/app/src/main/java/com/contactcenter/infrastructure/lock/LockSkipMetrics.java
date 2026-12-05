@@ -60,6 +60,17 @@ public class LockSkipMetrics {
     public static final String SOURCE_CALLBACK = "callback";
     public static final String SOURCE_MANUAL = "manual";
     /**
+     * BE-232: sources of {@link #METRIC_CALL_STATE_LOST} / {@link #METRIC_CALL_LOOKUP} that are not dialer paths:
+     * the Twilio adapter (lost {@code create()} response) and the orphaned-DIALING reaper.
+     */
+    public static final String SOURCE_ADAPTER = "adapter";
+    public static final String SOURCE_REAPER = "reaper";
+    /**
+     * BE-232: Twilio lookup "does the call exist" on the uncertain path. Tags {@code source}
+     * ({@value #SOURCE_ADAPTER} | {@value #SOURCE_REAPER}) and {@code result} (FOUND | NOT_FOUND | UNKNOWN).
+     */
+    public static final String METRIC_CALL_LOOKUP = "dialer.call_lookup";
+    /**
      * BE-265: only for {@link #METRIC_DIALING_REAPED} - a campaign record left in DIALING (no owner) after its callback
      * already finished (crash between the contact INSERT and the Redis keys), released by the reaper.
      */
@@ -73,6 +84,10 @@ public class LockSkipMetrics {
     /** Sources valid for {@link #METRIC_DIALING_REAPED}: the common ones plus {@link #SOURCE_CALLBACK_COMPLETED}. */
     private static final List<String> REAPED_SOURCES = List.of(SOURCE_ROUTING, SOURCE_DIALER, SOURCE_CALLBACK,
             SOURCE_MANUAL, SOURCE_CALLBACK_COMPLETED);
+    private static final List<String> STATE_LOST_SOURCES = List.of(SOURCE_ROUTING, SOURCE_DIALER, SOURCE_CALLBACK,
+            SOURCE_MANUAL, SOURCE_ADAPTER, SOURCE_REAPER);
+    private static final List<String> LOOKUP_SOURCES = List.of(SOURCE_ADAPTER, SOURCE_REAPER);
+    private static final List<String> LOOKUP_RESULTS = List.of("FOUND", "NOT_FOUND", "UNKNOWN");
     private static final List<String> REASONS = List.of(REASON_STATUS_CHANGED, REASON_LOCK_TIMEOUT);
 
     private final Map<String, Counter> agentContention = new HashMap<>();
@@ -81,6 +96,7 @@ public class LockSkipMetrics {
     private final Counter routingSkipped;
     private final Map<String, Counter> callStateLost = new HashMap<>();
     private final Map<String, Counter> callOutcomeUnknown = new HashMap<>();
+    private final Map<String, Counter> callLookup = new HashMap<>();
     private final Map<String, Counter> dialingReaped = new HashMap<>();
     private final Counter callbackResetCompleted;
     private final Counter callbackResetFailed;
@@ -88,11 +104,19 @@ public class LockSkipMetrics {
     public LockSkipMetrics(MeterRegistry meterRegistry) {
         for (String source : SOURCES) {
             agentContention.put(source, meterRegistry.counter(METRIC_AGENT_CONTENTION, "source", source));
-            callStateLost.put(source, meterRegistry.counter(METRIC_CALL_STATE_LOST, "source", source));
             callOutcomeUnknown.put(source, meterRegistry.counter(METRIC_CALL_OUTCOME_UNKNOWN, "source", source));
             for (String reason : REASONS) {
                 agentSkipped.put(source + '/' + reason,
                         meterRegistry.counter(METRIC_AGENT_SKIPPED, "source", source, "reason", reason));
+            }
+        }
+        for (String source : STATE_LOST_SOURCES) {
+            callStateLost.put(source, meterRegistry.counter(METRIC_CALL_STATE_LOST, "source", source));
+        }
+        for (String source : LOOKUP_SOURCES) {
+            for (String result : LOOKUP_RESULTS) {
+                callLookup.put(source + '/' + result,
+                        meterRegistry.counter(METRIC_CALL_LOOKUP, "source", source, "result", result));
             }
         }
         for (String source : REAPED_SOURCES) {
@@ -119,7 +143,12 @@ public class LockSkipMetrics {
         agentSkipped.get(source + '/' + reason).increment();
     }
 
-    /** @param source {@code SOURCE_DIALER} | {@code SOURCE_MANUAL} */
+    /** BE-232: one Twilio existence lookup; {@code result} = FOUND | NOT_FOUND | UNKNOWN. */
+    public void recordCallLookup(String source, String result) {
+        counter(callLookup, source + '/' + result).increment();
+    }
+
+    /** @param source {@code SOURCE_DIALER} | {@code SOURCE_MANUAL} | {@code SOURCE_CALLBACK} | {@code SOURCE_ADAPTER} | {@code SOURCE_REAPER} */
     public void recordCallStateLost(String source) {
         counter(callStateLost, source).increment();
     }

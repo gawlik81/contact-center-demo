@@ -404,6 +404,12 @@ twilio:
   # Aktywuje TwilioTelephonyAdapter (@Primary). Musi być true gdy provider=twilio.
   # Wyłączenie (false) przy provider=twilio spowoduje brak jakiegokolwiek adaptera → błąd startu.
   enabled: ${TWILIO_ENABLED:true}
+  # BE-232: timeouts of the single "does the call exist" lookup after a lost Calls.create response (and of the reaper
+  # lookup). Own HTTP client - the global client used by create() is unchanged; the extra time after a lost create is
+  # bounded by about connect + read. Read via @Value in TwilioTelephonyAdapter (not a TwilioProperties field).
+  lookup:
+    connect-timeout-ms: ${TWILIO_LOOKUP_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${TWILIO_LOOKUP_READ_TIMEOUT_MS:4000}
   # Account SID z Twilio Console (zaczyna się od "AC")
   account-sid: ${TWILIO_ACCOUNT_SID:}
   # Auth Token z Twilio Console – NIGDY nie umieszczaj wartości w repozytorium
@@ -702,6 +708,13 @@ dialer:
   dialing-reaper:
     interval-ms: ${DIALER_DIALING_REAPER_INTERVAL_MS:300000}
     stale-after-minutes: ${DIALER_DIALING_REAPER_STALE_AFTER_MINUTES:10}
+    # BE-232: telemetry-only lookup in Twilio ("does a call exist?") for records without a contact; it never changes
+    # the release rule (NO_ANSWER >= 5 min, never PENDING). Bounded: max requests, wall-clock budget per tenant pass;
+    # the first UNKNOWN (connection error / 429) stops the lookups of the pass. max-per-pass=0 disables the lookup.
+    # The lookup is TELEMETRY only: if after a few weeks call_lookup{source=reaper,result=FOUND} stays 0, remove it.
+    twilio-lookup:
+      max-per-pass: ${DIALER_DIALING_REAPER_LOOKUP_MAX_PER_PASS:5}
+      budget-seconds: ${DIALER_DIALING_REAPER_LOOKUP_BUDGET_SECONDS:60}
   # Częstotliwość sprawdzania wygasłych ring timeout (ms).
   # Job skanuje Redis co N ms w poszukiwaniu połączeń bez dialer:timeout:{callSid}.
   # Nadpisywalne przez DIALER_RING_TIMEOUT_CHECK_INTERVAL_MS ENV var.

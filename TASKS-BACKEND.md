@@ -57,13 +57,13 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 34 | 0 | 18 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 38 | 0 | 31 | 0 | 69 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 39 | 0 | 31 | 0 | 70 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| **RAZEM** | | **215** | **0** | **59** | **3** | **277** | |
+| **RAZEM** | | **216** | **0** | **59** | **3** | **278** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -10184,7 +10184,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 38/69** · ✅ 38 · 🔧 0 · ⬜ 31 · 🚫 0 (poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+**Ukończone 39/70** · ✅ 39 · 🔧 0 · ⬜ 31 · 🚫 0 (dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
 
 > **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 21) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
 >
@@ -12366,6 +12366,48 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **Akcja po merge:** przebudować obrazy backendu i frontendu na local-demo (migracje niepotrzebne).
 - **Follow-upy:** BE-256 (różnica odpowiedzi dla wyłączonego konta), BE-183 (rejestr Prometheus — licznik widoczny w `/actuator/metrics`).
 - **Smoke test na local-demo (2026-12-05, `develop` 38e4206b; zmerge'owane w PR #91, merge 968a3b38):** `POST /api/auth/refresh` z błędnym tokenem → 401 z jednolitym `detail` (z nagłówkiem tenanta i bez); 0 błędów ERROR w logach backendu. Bez zmian statusu.
+
+
+### BE-274 – Heartbeat serwera STOMP (SimpleBroker) + wykrywanie martwych sesji
+
+**Typ:** Feature / Hardening (Backend, WebSocket)
+**Priorytet:** P1
+**Złożoność:** M
+**Zależy od:** BE-268 ✅ (mechanizm kodu w `CloseStatus.reason`, `WsCloseReasonRegistry`, `WS_INTERNAL`); BE-175 ✅ (SimpleBroker po ADR-14, opcja B)
+**Status:** ✅ Ukończone (2026-12-05; gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR „Review BE-274” w `CR-BACKEND.md` 4/5 → Re-review 4,5/5, drobne uwagi poprawione; `/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów) — założony i zamknięty 2026-12-05 jako para z FE-155
+**Blokuje:** brak; powiązane: FE-155 ✅ (kontrakt heartbeatu po stronie klienta), BE-268 ✅, BE-210 ✅ (ping obecności `/app/ping`), BE-175 ✅, FE-186 (inny temat — idempotencja zdarzeń)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Wbudowany SimpleBroker nie miał skonfigurowanego heartbeatu — serwer nie wysyłał ramek keep-alive i nie wykrywał martwych sesji (np. klient za zerwanym NAT-em lub zawieszona karta). Ticket włącza heartbeat serwera, zamyka milczącego klienta ze znanym kodem i dodaje licznik zamknięć z powodu braku heartbeatu. Jest drugą połową kontraktu z FE-155 ✅ (klient wysyła 30000 ms, oczekuje 10000 ms).
+
+**Zakres (zrealizowany):**
+- `WebSocketConfig`: `SimpleBrokerRegistration.setHeartbeatValue({server-outgoing, server-incoming})` z `websocket.heartbeat.server-outgoing-ms` (ENV `WEBSOCKET_HEARTBEAT_SERVER_OUTGOING_MS`, domyślnie 10000) i `websocket.heartbeat.server-incoming-ms` (ENV `WEBSOCKET_HEARTBEAT_SERVER_INCOMING_MS`, domyślnie 30000); `0` = dany kierunek wyłączony.
+- Dedykowany `wsHeartbeatTaskScheduler` (pula 1 wątek, `autowireCandidate=false`, wątki `cc-ws-heartbeat-*`).
+- WARN przy starcie, gdy `server-incoming` ∈ (0, 15000) (`isIncomingHeartbeatRisky`) — zbyt agresywny próg zamyka karty w tle (throttling).
+- Serwer zamyka milczącego klienta po 3×max(cx, `server-incoming`) = 90 s: ramka ERROR „Session closed.” + `code:WS_INTERNAL` + zamknięcie 1002 z `reason=WS_INTERNAL` (mechanizm z BE-268 ✅).
+- `StompErrorCodeHandler`: licznik `ws.heartbeat.timeout`; log INFO ograniczony do 1 na 10 s z dopiskiem „N more suppressed”; nowy konstruktor `(WsCloseReasonRegistry, MeterRegistry)`.
+- 30 s zamiast 20 s dla `server-incoming` z powodu intensywnego throttlingu timerów w ukrytych kartach Chrome (~1 timer/min); `proxy_read_timeout 3600s` na `/ws` w nginx jest wystarczający (komentarz w `nginx/nginx-local-demo.conf`).
+
+**Kryteria akceptacji:**
+- [x] Ramka CONNECTED zawiera `heart-beat` zgodny z konfiguracją (domyślnie 10000,30000); wartość `0` wyłącza kierunek
+- [x] Klient milczący > 3×max(cx, `server-incoming`) jest zamykany: ERROR „Session closed.” z `code:WS_INTERNAL`, zamknięcie 1002 z `reason=WS_INTERNAL`
+- [x] Licznik `ws.heartbeat.timeout` rośnie tylko przy zamknięciu z powodu braku heartbeatu; normalne zamknięcie i DISCONNECT z `receipt` go nie zwiększają (test negatywny)
+- [x] Log INFO ograniczony do 1 na 10 s z „N more suppressed”
+- [x] WARN przy starcie dla `server-incoming` ∈ (0, 15000); brak WARN dla 0 i wartości ≥ 15000
+- [x] Wartości domyślne produkcyjne pokryte testem (`WebSocketProdConfigurationTest`)
+- [x] Dokumentacja: `documentation/tech/04-backend.md`, komentarz w `nginx/nginx-local-demo.conf`
+- [x] `mvn clean verify` zielone (JDK 21)
+
+**Ryzyka:** (R1) DISCONNECT bez `receipt` od klientów innych niż stompjs również zwiększa licznik `ws.heartbeat.timeout` (stompjs zawsze wysyła `receipt`) — ograniczenie znane, niekrytyczne; (R2) zbyt niski `server-incoming` zamyka karty w tle (stąd 30 s i WARN); (R3) niezgodność z klientem = pętla rozłączeń — kontrakt z FE-155 ✅ pokryty testem kontraktowym na prawdziwym kliencie stompjs.
+**Nie wchodzi w zakres:** zmiany protokołu zdarzeń, broker zewnętrzny (BE-175/ADR-14), zmiany logiki obecności (`/app/ping`, BE-210).
+**Zależności:** `Zależy od` BE-268 ✅, BE-175 ✅ (spełnione); `Blokuje` brak; powiązane: FE-155 ✅ (para — klient wysyła 30000 / oczekuje 10000), BE-210 ✅, BE-254 ✅.
+**Notatka wykonania (2026-12-05, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `backend-dev-expert`):**
+- **Zmiany:** `WebSocketConfig`, `StompErrorCodeHandler`, `application.yml` (`websocket.heartbeat.*`), `nginx/nginx-local-demo.conf` (komentarz), `documentation/tech/04-backend.md`; bez migracji.
+- **Testy:** nowy `StompHeartbeatE2ETest` (7, w tym test negatywny: normalne zamknięcie i DISCONNECT z `receipt` nie zwiększają licznika), `StompErrorCodeHandlerTest` (13), `WebSocketProdConfigurationTest` (6, wartości domyślne produkcyjne).
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 4,5/5; drobne uwagi poprawione.
+- **`/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów.**
+- **Akcja po merge:** przebudować obraz backendu i frontendu local-demo (para z FE-155); ręczna weryfikacja w prawdziwym Chrome (karta w tle > 5 min) — zob. FE-155.
 
 ---
 

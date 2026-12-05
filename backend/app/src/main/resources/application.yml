@@ -271,6 +271,17 @@ websocket:
     publish-queue-max-bytes: ${WEBSOCKET_FANOUT_PUBLISH_QUEUE_MAX_BYTES:33554432}
     # przerwa w próbach publikacji po błędzie Redis (zdarzenia w tym czasie: tylko lokalnie, licznik dropped)
     publish-backoff-ms: ${WEBSOCKET_FANOUT_PUBLISH_BACKOFF_MS:2000}
+  # BE-274: heartbeat STOMP serwera (SimpleBroker). CONNECTED zwraca heart-beat:<server-outgoing>,<server-incoming>.
+  # Efektywnie: serwer->klient co max(cy klienta, server-outgoing); klient->serwer co max(cx klienta, server-incoming);
+  # cisza klienta (gdy cx>0) dluzsza niz 3 x max(cx, server-incoming) => serwer zamyka sesje
+  # (ERROR code:WS_INTERNAL + close 1002/WS_INTERNAL, metryka ws.heartbeat.timeout). 0 = dany kierunek wylaczony.
+  # Klient FE-155: HEARTBEAT_OUTGOING_MS=30000 (>= server-incoming), HEARTBEAT_INCOMING_MS=10000 (>= server-outgoing;
+  # mnoznik 3 => martwe po 30 s). 30 s po stronie serwera (nie 20 s): Chrome intensive throttling ukrytej karty (~1 timer/min),
+  # prog 3x30=90 s daje zapas. WARN przy starcie dla server-incoming-ms w (0, 15000).
+  # proxy_read_timeout na /ws musi byc > najwiekszy interwal (nginx: 3600s).
+  heartbeat:
+    server-outgoing-ms: ${WEBSOCKET_HEARTBEAT_SERVER_OUTGOING_MS:10000}
+    server-incoming-ms: ${WEBSOCKET_HEARTBEAT_SERVER_INCOMING_MS:30000}
   # BE-242/BE-249: HMAC-SHA256 kopert na kanałach Redis cc:ws:* (fan-out BE-175 + sterowanie sesjami BE-233; jeden sekret,
   # nazwa kanału w podpisie). Pusty sekret = podpisywanie wyłączone (dev/test); na profilu prod sekret jest WYMAGANY
   # (application-prod.yml: required=true) i musi mieć min. min-secret-bytes bajtów. Opis, generowanie i rotacja: DEPLOYMENT.md.

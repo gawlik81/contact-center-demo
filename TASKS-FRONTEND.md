@@ -55,9 +55,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
 | EPIC-32 | UX i dostępność stanowiska agenta | 41 | 0 | 16 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 10 | 0 | 5 | 0 | 15 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 11 | 0 | 5 | 0 | 16 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
-| **Razem** | | **163** | **0** | **25** | **1** | **189** |
+| **Razem** | | **164** | **0** | **25** | **1** | **190** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -120,7 +120,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 **EPIC-33 – Skalowanie poziome i pojemność platformy**
 
-- FE-155 – Odporność klienta WebSocket na zmianę instancji: backoff z jitterem, wykrywanie martwego połączenia, deduplikacja zdarzeń (P1; po BE-175) — ⬜ (Do zrobienia)
+- FE-155 – Odporność klienta WebSocket na zmianę instancji: backoff z jitterem, wykrywanie martwego połączenia, deduplikacja zdarzeń (P1; po BE-175 ✅, BE-274 ✅) — ✅ (Ukończone 2026-12-05; CR 4/5 → 4,5/5; pozostaje ręczna weryfikacja: karta w tle > 5 min w prawdziwym Chrome)
 - FE-169 – WebSocket: zatrzymanie auto-reconnect po błędzie autoryzacji (ERROR z BE-229) i backoff z jitterem zamiast stałego 1 s (Średni; po BE-229 ✅; wspólny backoff z FE-155) — ✅ (Ukończone 2026-11-14, tura 79; CR 3,5/5 → 4,5/5; AC5 w przeglądarce zweryfikowane 2026-11-25)
 - FE-170 – Usunięcie `ws.publish('/app/agent/status')` i mylącego komentarza w `agent-status.service.ts` (Niski; po BE-229 ✅) — ✅ (Ukończone 2026-11-14, tura 79; CR OK)
 - FE-171 – Klient WS czyta natywny nagłówek `headers['code']` ramki STOMP ERROR zamiast podciągów `message`; usunięcie fallbacku (także „claim”) po okresie przejściowym (Średni, S; po BE-236, FE-169 ✅; tura 79) — ✅ (Ukończone 2026-11-19, tura 80; CR 4/5 → 4,5/5; kryterium 3 — usunięcie fallbacku — odroczone do FE-172; AC5 w przeglądarce zweryfikowane 2026-11-25)
@@ -135,6 +135,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-180 – Panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT` (jeden toast zamiast dwóch, komunikat „System chwilowo zajęty”, przycisk Dial nieaktywny przez `Retry-After`, rozróżnienie 409 `AGENT_BUSY`/`RECORD_UNAVAILABLE` po polu `error`, i18n pl/en/de/uk) (Niski, S; po BE-238 ✅; poprawka po turze 83, BE-238) — ✅ (Ukończone 2026-12-03, poprawka po turze 83; CR-FRONTEND 4/5 → 4,5/5; zakres rozszerzony o ekran supervisora; follow-up: FE-181)
 - FE-181 – Drobne pozostałości FE-179/FE-180 (cooldown `Retry-After` na ekranie supervisora, testy `mapManualCallError`/`parseRetryAfterSeconds`, potwierdzenie „Odśwież” podczas rozmowy, 503 z proxy vs `problem+json`, cache niehashowanych `public/i18n/*.json` w nginx, blokada reloadu dla stanu poza `<form>`) (Niski, S; po FE-179 ✅, FE-180 ✅; poprawka po turze 83, FE-179/FE-180) — ✅ (Ukończone 2026-12-05; `fix/fe-181-retry-after-leftovers`, niezacommitowane; CR 4/5 → 4,5/5)
 - FE-182 – Klient WS: zamknięcie z `reason` zawierającym kod traktowane jak ramka ERROR z `code` (fallback po zgubionej ramce; zależy od BE-268 ✅; powiązane FE-171 ✅, FE-173 ✅) — ✅ (Ukończone 2026-12-04; CR 4/5 → 5/5; założony 2026-12-04, poprawka po turze 83, BE-254; P3, Low, S)
+- FE-186 – Idempotentna obsługa zduplikowanych zdarzeń CALL_INCOMING / CONTACT_ASSIGNED (brak drugiej karty, drugiego dzwonka i resetu softphone'a ACTIVE→RINGING; zależy od FE-155 ✅; powiązane BE-274 ✅; P2, S; założony 2026-12-05, review FE-155) — ⬜ (Do zrobienia)
 
 ---
 
@@ -7799,7 +7800,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 10/15** (✅ 10 · 🔧 0 · ⬜ 5 · 🚫 0) — status epiku: 🔧 W toku (dopisek 2026-12-05, FE-181: ✅ FE-181 (+1 ✅ / −1 ⬜, mianownik bez zmian; gałąź `fix/fe-181-retry-after-leftovers` (z `develop` 78f3e0ca po merge PR #95 / BE-232), zmiany niezacommitowane; CR 4/5 → 4,5/5; następne wolne FE-186); wcześniej dopisek 2026-12-05: AC przeglądarkowe FE-172 i potwierdzenie FE-182 na local-demo z develop 38e4206b; bez zmian statusów; wcześniej poprawka po turze 83, BE-268/FE-182, 2026-12-04, gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany niezacommitowane; wykonawcy `backend-dev-expert` oraz `angular-frontend-expert` z `impeccable harden`: FE-182 ✅ (klient WS: kod z `reason` zamknięcia jak ramka ERROR; BE-268 ✅) i FE-172 ✅ (usunięty fallback po tekście `message`; razem z BE-236 N1 w BE); CR-FRONTEND Review 4/5 → Re-review 5/5; FE 104 pliki / 1494 testy, lint 0 błędów; bez nowych ticketów; następne wolne FE-184; wcześniej poprawka po turze 83, BE-254/FE-152, 2026-12-04: nowy FE-182 ⬜ (klient WS czyta kod z `reason` zamknięcia; zależy od BE-268); FE-152 ✅ i FE-183 w EPIC-32; następne wolne FE-184; wcześniej poprawka po turze 83, FE-179/FE-180, 2026-12-03: FE-179 ✅ (automatyczne odzyskanie po nieudanym ładowaniu chunka JS) i FE-180 ✅ (panel manual dialera: 503 `AGENT_LOCK_TIMEOUT`, 409 po polu `error`); CR-FRONTEND 4/5 → 4,5/5; FE 101 plików / 1446 testów; nowy FE-181 ⬜ (drobne pozostałości); liczniki EPIC-33 FE 7/14; następne wolne FE-182; wcześniej poprawka po turze 83, BE-238, 2026-12-03: nowe FE-179 ⬜ (automatyczne odzyskanie po nieudanym ładowaniu chunka JS po wdrożeniu; zaobserwowane przy teście FE-178) i FE-180 ⬜ (panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT`; zależy od BE-238 ✅); bez zmian statusów FE; liczniki EPIC-33 FE 5/13; następne wolne FE-181; wcześniej poprawka po turze 83, FE-178, 2026-12-03: FE-178 ✅ (status `FAILED` callbacków w UI agenta i supervisora; CR-FRONTEND 4/5 → 4,5/5; FE 94 pliki / 1382 testy); bez nowych ticketów, następne wolne FE-179; wcześniej poprawka po turze 83, BE-237, 2026-12-03: nowy FE-178 ⬜ (status `FAILED` callbacków w UI; zależy od BE-237 ✅ i DB-105 ✅); bez zmian statusów FE; następne wolne FE-179; wcześniej tura 83, 2026-11-28: nowy FE-177 ⬜ (przyczyna DEGRADED + 409 kwarantanny w UI; zależy od BE-245/BE-246 ✅); bez zmian statusów FE; następne wolne FE-178; wcześniej dopisek do tury 82, 2026-11-28: kryterium przeglądarkowe FE-173 zamknięte, `POST /auth/logout` z `SKIP_ERROR_TOAST` (CR 4,5/5), FE 1338 testów; bez nowych ticketów FE, następne wolne FE-177; tura 82, 2026-11-26: FE-173 ✅ (CR 3,5/5 → 4,5/5 → 5/5; kryterium przeglądarkowe było otwarte do wdrożenia BE-249); nowe FE-174, FE-175, FE-176 ⬜ (follow-upy FE-173); wcześniej tura 81, 2026-11-25: nowy FE-173 ⬜ (obsługa zamknięcia sesji WS przez serwer po BE-233 ✅; follow-upy FE z CR BE-233); wcześniej tura 80, 2026-11-19: FE-171 ✅ (klasyfikacja po `headers['code']`, CR 4/5 → 4,5/5, kryterium 3 odroczone); nowy FE-172 ⬜ (usunięcie fallbacku po wdrożeniu BE-236); wcześniej tura 79, 2026-11-14: FE-169 ✅ i FE-170 ✅; nowy FE-171 ⬜; epik w przeważającej części backendowy/infrastrukturalny; tu tickety FE wynikające ze skalowania poziomego i z BE-229: FE-155, FE-169, FE-170 (dwa ostatnie dołożone w turze 78, 2026-11-14) i FE-171 (tura 79); tickety BE: BE-171…BE-195, DB: DB-090…DB-093)
+**Ukończone 11/16** (✅ 11 · 🔧 0 · ⬜ 5 · 🚫 0) — status epiku: 🔧 W toku (dopisek 2026-12-05, BE-274 + FE-155: ✅ FE-155 (+1 ✅ / −1 ⬜) oraz nowy FE-186 ⬜ (+1 ⬜, +1 w mianowniku); gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; CR 4/5 → 4,5/5; następne wolne FE-187; wcześniej dopisek 2026-12-05, FE-181: ✅ FE-181 (+1 ✅ / −1 ⬜, mianownik bez zmian; gałąź `fix/fe-181-retry-after-leftovers` (z `develop` 78f3e0ca po merge PR #95 / BE-232), zmiany niezacommitowane; CR 4/5 → 4,5/5; następne wolne FE-186); wcześniej dopisek 2026-12-05: AC przeglądarkowe FE-172 i potwierdzenie FE-182 na local-demo z develop 38e4206b; bez zmian statusów; wcześniej poprawka po turze 83, BE-268/FE-182, 2026-12-04, gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany niezacommitowane; wykonawcy `backend-dev-expert` oraz `angular-frontend-expert` z `impeccable harden`: FE-182 ✅ (klient WS: kod z `reason` zamknięcia jak ramka ERROR; BE-268 ✅) i FE-172 ✅ (usunięty fallback po tekście `message`; razem z BE-236 N1 w BE); CR-FRONTEND Review 4/5 → Re-review 5/5; FE 104 pliki / 1494 testy, lint 0 błędów; bez nowych ticketów; następne wolne FE-184; wcześniej poprawka po turze 83, BE-254/FE-152, 2026-12-04: nowy FE-182 ⬜ (klient WS czyta kod z `reason` zamknięcia; zależy od BE-268); FE-152 ✅ i FE-183 w EPIC-32; następne wolne FE-184; wcześniej poprawka po turze 83, FE-179/FE-180, 2026-12-03: FE-179 ✅ (automatyczne odzyskanie po nieudanym ładowaniu chunka JS) i FE-180 ✅ (panel manual dialera: 503 `AGENT_LOCK_TIMEOUT`, 409 po polu `error`); CR-FRONTEND 4/5 → 4,5/5; FE 101 plików / 1446 testów; nowy FE-181 ⬜ (drobne pozostałości); liczniki EPIC-33 FE 7/14; następne wolne FE-182; wcześniej poprawka po turze 83, BE-238, 2026-12-03: nowe FE-179 ⬜ (automatyczne odzyskanie po nieudanym ładowaniu chunka JS po wdrożeniu; zaobserwowane przy teście FE-178) i FE-180 ⬜ (panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT`; zależy od BE-238 ✅); bez zmian statusów FE; liczniki EPIC-33 FE 5/13; następne wolne FE-181; wcześniej poprawka po turze 83, FE-178, 2026-12-03: FE-178 ✅ (status `FAILED` callbacków w UI agenta i supervisora; CR-FRONTEND 4/5 → 4,5/5; FE 94 pliki / 1382 testy); bez nowych ticketów, następne wolne FE-179; wcześniej poprawka po turze 83, BE-237, 2026-12-03: nowy FE-178 ⬜ (status `FAILED` callbacków w UI; zależy od BE-237 ✅ i DB-105 ✅); bez zmian statusów FE; następne wolne FE-179; wcześniej tura 83, 2026-11-28: nowy FE-177 ⬜ (przyczyna DEGRADED + 409 kwarantanny w UI; zależy od BE-245/BE-246 ✅); bez zmian statusów FE; następne wolne FE-178; wcześniej dopisek do tury 82, 2026-11-28: kryterium przeglądarkowe FE-173 zamknięte, `POST /auth/logout` z `SKIP_ERROR_TOAST` (CR 4,5/5), FE 1338 testów; bez nowych ticketów FE, następne wolne FE-177; tura 82, 2026-11-26: FE-173 ✅ (CR 3,5/5 → 4,5/5 → 5/5; kryterium przeglądarkowe było otwarte do wdrożenia BE-249); nowe FE-174, FE-175, FE-176 ⬜ (follow-upy FE-173); wcześniej tura 81, 2026-11-25: nowy FE-173 ⬜ (obsługa zamknięcia sesji WS przez serwer po BE-233 ✅; follow-upy FE z CR BE-233); wcześniej tura 80, 2026-11-19: FE-171 ✅ (klasyfikacja po `headers['code']`, CR 4/5 → 4,5/5, kryterium 3 odroczone); nowy FE-172 ⬜ (usunięcie fallbacku po wdrożeniu BE-236); wcześniej tura 79, 2026-11-14: FE-169 ✅ i FE-170 ✅; nowy FE-171 ⬜; epik w przeważającej części backendowy/infrastrukturalny; tu tickety FE wynikające ze skalowania poziomego i z BE-229: FE-155, FE-169, FE-170 (dwa ostatnie dołożone w turze 78, 2026-11-14) i FE-171 (tura 79); tickety BE: BE-171…BE-195, DB: DB-090…DB-093)
 
 ### FE-168 – Panel admin-metrics: linia żywotności ETL z pola serwera (BE-223) zamiast progu i zegara klienta + pominięte nity FE-165
 
@@ -7840,8 +7841,8 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Should Have (P1)
 **Złożoność:** M
 **Zależy od:** BE-175 ✅ (broker zewnętrzny; po nim rolling deploy i przełączenia instancji są normalnym zdarzeniem; zamknięty w turze 79 — fan-out Redis, kontrakt destynacji bez zmian)
-**Status:** ⬜ Do zrobienia
-**Czeka na BE:** BE-175 ✅ (kontrakt: kody zamknięcia, zachowanie `/user` po reconnect; spełnione w turze 79)
+**Status:** ✅ Ukończone (2026-12-05; gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`; CR „Review FE-155” w `CR-FRONTEND.md` 4/5 → Re-review 4,5/5, drobne uwagi poprawione; `/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów; do wykonania ręcznie: karta w tle > 5 min w prawdziwym Chrome po przebudowie local-demo)
+**Czeka na BE:** BE-175 ✅ (kontrakt: kody zamknięcia, zachowanie `/user` po reconnect; spełnione w turze 79); BE-274 ✅ (heartbeat serwera STOMP; spełnione 2026-12-05)
 **Blokuje:** brak
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `angular-frontend-expert` + `impeccable harden`
@@ -7856,19 +7857,28 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - Współpraca z FE-152 (resynchronizacja kart po reconnect): FE-155 dostarcza sygnał „reconnected”, FE-152 odświeża wątki; kolejność dowolna, ale bez dublowania odświeżeń.
 
 **Kryteria akceptacji:**
-- [ ] Odstępy reconnectu rosną wykładniczo z jitterem, maks. 30 s; test jednostkowy z fałszywym zegarem (rozkład opóźnień, reset po sukcesie)
-- [ ] Po reconnect subskrypcje odtworzone dokładnie raz (test: wielokrotny reconnect nie mnoży handlerów)
-- [ ] Brak zdarzeń dostarczonych dwukrotnie do UI (test: to samo zdarzenie dwa razy → jeden efekt) dla `CONTACT_MESSAGE_RECEIVED` i `AGENT_STATUS_CHANGED`
-- [ ] `heartbeatIncoming` włączony; symulowany brak ramek serwera → rozłączenie i reconnect w limicie czasowym
-- [ ] Sygnał „reconnected” udostępniony serwisom (kontrakt z FE-152 opisany w komentarzu/notatce)
-- [ ] WP-1…WP-7 z sekcji EPIC-32 mają zastosowanie analogicznie (lint 0 błędów, format OK, `npm test` zielone, i18n pl/en/de/uk dla nowych tekstów, weryfikacja w przeglądarce na local-demo z restartem backendu)
+- [x] Odstępy reconnectu rosną wykładniczo z jitterem, maks. 30 s; test jednostkowy z fałszywym zegarem (rozkład opóźnień, reset po sukcesie) — backoff dostarczył FE-169 ✅, FE-155 go reużywa
+- [x] Po reconnect subskrypcje odtworzone dokładnie raz (test: wielokrotny reconnect nie mnoży handlerów)
+- [x] Brak zdarzeń dostarczonych dwukrotnie do UI (test: to samo zdarzenie dwa razy → jeden efekt) dla `CONTACT_MESSAGE_RECEIVED` i `AGENT_STATUS_CHANGED`
+- [x] `heartbeatIncoming` włączony (10000 ms, tolerancja ×3 — zamiast przykładowych 20000 z opisu, zgodnie z BE-274); symulowany brak ramek serwera → rozłączenie i reconnect w limicie czasowym
+- [x] Sygnał „reconnected” udostępniony serwisom (kontrakt z FE-152 opisany w komentarzu/notatce)
+- [ ] WP-1…WP-7 z sekcji EPIC-32 mają zastosowanie analogicznie (lint 0 błędów ✅, format OK ✅, `npm test` zielone ✅, i18n pl/en/de/uk dla nowych tekstów ✅; weryfikacja w przeglądarce na local-demo z restartem backendu — OTWARTE: karta w tle > 5 min w prawdziwym Chrome po przebudowie local-demo)
 
 **Ryzyka:** (R1) zmiana `heartbeatIncoming` wymaga zgodnej konfiguracji serwera (BE-175) — niezgodność = pętla rozłączeń; (R2) deduplikacja po kluczu wymaga stabilnych identyfikatorów w payloadach (część zdarzeń ich nie ma); (R3) skumulowany efekt z FE-152 (podwójne odświeżenia).
 **Nie wchodzi w zakres:** odtwarzanie zdarzeń przez backend (świadomie poza zakresem — zob. FE-152), zmiany w protokole zdarzeń.
-**Zależności:** `Zależy od` BE-175 ✅; `Blokuje` brak; powiązane: FE-152, FE-135 ✅, BE-176 ✅, FE-169 ✅.
+**Zależności:** `Zależy od` BE-175 ✅, BE-274 ✅ (para — kontrakt heartbeatu); `Blokuje` brak; powiązane: FE-152, FE-135 ✅, BE-176 ✅, FE-169 ✅, FE-186 (follow-up z review — idempotencja zduplikowanych CALL_INCOMING/CONTACT_ASSIGNED).
 **Dopisek (tura 74, FE-164 ✅/BE-210 ✅):** FE-164 dodał do `websocket.service.ts` ping obecności `/app/ping` (po connect i co 30 s, ping + resync na `visibilitychange`/`online`/`focus`, resync `GET /users/me` co 60 s). Wykrywanie martwego połączenia i backoff z FE-155 muszą współistnieć z tym pingiem (nie dublować timerów; ping jest też sygnałem obecności po stronie BE — brak pingu > 90 s = `OFFLINE`). Powiązane: BE-210 ✅, FE-164 ✅, BE-217 (PONG), BE-174/BE-175 (obecność przy brokerze zewnętrznym).
 **Dopisek (tura 78, BE-229 ✅/BE-174 ✅):** (1) ADR-14 ✅ wybrał opcję B (Redis pub/sub → lokalny SimpleBroker): zero zmian FE w nazwach destynacji (RabbitMQ odrzucałby `/` w topicach) — kontrakt `/topic/...` bez zmian, po BE-175 rolling deploy dalej zrywa sesje instancji, więc backoff z jitterem pozostaje potrzebny. (2) BE-229 ✅: serwer odrzuca niedozwolone SUBSCRIBE/SEND ramką `ERROR` i zamyka sesję — klient NIE może po tym ślepo łączyć się co 1 s (→ FE-169, wspólna implementacja backoffu; kolejność dowolna, jedna funkcja backoffu, bez dublowania timerów). (3) FE-170: usunięcie martwej publikacji `/app/agent/status`. (4) Dozwolone SEND po BE-229: wyłącznie `/app/ping`. Powiązane: FE-169, FE-170, BE-229 ✅, BE-174 ✅, BE-175, BE-233.
 **Dopisek (tura 79, FE-169 ✅):** FE-169 dostarczył w `websocket.service.ts` backoff z equal jitter (0,5–1 s, kolejne kroki rosną do 30 s, reset po sukcesie), wake z `online` i `visibilitychange` oraz guard klienta w closure — FE-155 ma tę funkcję REUŻYĆ, nie dublować timerów (pamiętać o pingu `/app/ping` z FE-164 ✅). W zakresie FE-155 zostają pozostałe elementy (`heartbeatIncoming` > 0, deduplikacja zdarzeń, sygnał „reconnected” dla FE-152); przed startem porównać z aktualnym kodem `websocket.service.ts`. BE-175 ✅ (opcja B) nie zmienia kontraktu destynacji.
+**Notatka wykonania (2026-12-05, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`):**
+- **Heartbeat** (`core/services/websocket.service.ts`): `HEARTBEAT_OUTGOING_MS=30000`, `HEARTBEAT_INCOMING_MS=10000`, tolerancja ×3 (połączenie uznane za martwe po 30 s ciszy serwera). `heartbeatStrategy: TickerStrategy.Worker` (fallback do `Interval`, gdy Worker niedostępny; ewentualne CSP wymagałoby `worker-src blob:`). Kontrakt z BE-274 ✅: klient wysyła 30000 / oczekuje 10000.
+- **Subskrypcje:** mapa `subscriptions` per sesja STOMP z `subscribeOnce`, resetowana przed subskrypcją (identyfikatory STOMP zaczynają się od `sub-0`); `unregisterTopic` anuluje subskrypcję i usuwa ją z mapy; guard uniemożliwia wyrejestrowanie tematów rdzeniowych (`/topic/user/{id}/events`, `/topic/tenant/{id}/agents`).
+- **Deduplikacja po reconnect:** `wsEventDedupeKey` (`CONTACT_MESSAGE_RECEIVED` po `messageId`; `AGENT_STATUS_CHANGED` po `agentId`+`status`+`statusSince`+`reason`); `EventDeduper` trzyma 500 kluczy przez 5 min. Zdarzenia bez klucza (m.in. `CALL_INCOMING`, `CONTACT_ASSIGNED`) nie są objęte — follow-up FE-186.
+- **Stan połączenia:** `displayState` z debounce 1500 ms (krótkie zerwanie bez banera); `onReconnect()` jako sygnał „reconnected” dla serwisów (FE-152). Zmiany w `agent-desktop` oraz baner w `supervisor-dashboard` (role `status`/`polite` dla DISCONNECTED, `alert`/`assertive` dla FORBIDDEN).
+- **Testy:** test kontraktowy z BE-274 na prawdziwym kliencie stompjs (CONNECT `heart-beat:30000,10000`, ping po ~30 s, serwer `0,0` nigdy nie zamyka); test ścieżki Worker; nowy `supervisor-dashboard.component.spec.ts`; zaktualizowane specy `websocket.service` i `agent-desktop`.
+- **Review (CR-FRONTEND.md):** Review 4/5 → Re-review 4,5/5; drobne uwagi poprawione. Z review wyszedł follow-up FE-186.
+- **`/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów.**
+- **Pozostaje (ręcznie):** karta w tle > 5 min w prawdziwym Chrome po przebudowie local-demo. **Akcja po merge:** przebudować obrazy backendu i frontendu local-demo (para z BE-274).
 
 ### FE-169 – WebSocket: zatrzymanie auto-reconnect po błędzie autoryzacji (ERROR z BE-229) i backoff z jitterem zamiast stałego 1 s
 
@@ -8317,6 +8327,36 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - **`/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy.**
 - **Merge i akcja po merge:** zmerge'owane do `develop` w PR #91 (merge 968a3b38); local-demo przebudowane z `develop` 38e4206b 2026-12-05.
 - **Potwierdzenie w przeglądarce (2026-12-05, scenariusz 3, local-demo z `develop` 38e4206b; metoda i pozostałe scenariusze — notatka FE-172):** ramka ERROR odrzucona po stronie klienta przed stompjs → klient klasyfikuje kod z samego `reason` zamknięcia (`WS_FORBIDDEN`, 1002) → stan FORBIDDEN i baner jak przy ramce ERROR, 1 próba połączenia w 45 s, brak reconnectu i podwójnej obsługi.
+
+
+### FE-186 – Idempotentna obsługa zduplikowanych zdarzeń CALL_INCOMING / CONTACT_ASSIGNED
+
+**Typ:** Hardening (Frontend, obsługa zdarzeń WS na stanowisku agenta)
+**Priorytet:** P2
+**Złożoność:** S
+**Zależy od:** FE-155 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-05, wynik review FE-155 — CR-FRONTEND „Review FE-155”)
+**Blokuje:** brak; powiązane: FE-155 ✅, BE-274 ✅, FE-152, FE-164 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up FE-155)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Deduplikacja z FE-155 (`wsEventDedupeKey`) obejmuje wyłącznie `CONTACT_MESSAGE_RECEIVED` i `AGENT_STATUS_CHANGED`. Zduplikowane `CALL_INCOMING` lub `CONTACT_ASSIGNED` po reconnect lub ponownym dostarczeniu (poza oknem/kluczem deduplikacji FE-155) mogą: (1) zdublować kartę w `contact-tab.store`, (2) ponownie uruchomić dzwonek `incoming-call-alert`, (3) zresetować softphone ze stanu ACTIVE do RINGING. Ticket czyni obsługę tych zdarzeń idempotentną.
+
+**Zakres (propozycja; wybrać wariant lub połączyć):**
+- Guard w `handleContactAssigned`: no-op, gdy karta dla danego `contactId` już istnieje.
+- `closedLog` / lista niedawno obsłużonych identyfikatorów połączeń w `handleCallIncoming` (ponowne zdarzenie dla obsłużonego/aktywnego połączenia ignorowane).
+- Alternatywnie lub dodatkowo: rozszerzenie `wsEventDedupeKey` o stabilne klucze dla tych zdarzeń (np. `callSid` / `contactId` + znacznik), jeśli payload je niesie.
+
+**Kryteria akceptacji:**
+- [ ] Zduplikowane `CONTACT_ASSIGNED` dla istniejącej karty nie tworzy drugiej karty w `contact-tab.store`
+- [ ] Zduplikowane `CALL_INCOMING` nie uruchamia ponownie dzwonka `incoming-call-alert`
+- [ ] Zduplikowane `CALL_INCOMING` w trakcie rozmowy nie zmienia stanu softphone'a (ACTIVE nie wraca do RINGING)
+- [ ] Testy jednostkowe dla każdej ścieżki (karta, dzwonek, softphone) oraz test, że pierwsze zdarzenie nadal działa
+- [ ] Lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) zbyt agresywna deduplikacja może zgubić prawdziwe ponowne połączenie od tego samego klienta — klucz musi zawierać identyfikator połączenia/kontaktu, nie samego dzwoniącego; (R2) payload może nie mieć stabilnego klucza (sprawdzić kontrakt `CALL_INCOMING`/`CONTACT_ASSIGNED`).
+**Nie wchodzi w zakres:** zmiany BE/kontraktu zdarzeń, odtwarzanie zdarzeń po reconnect (poza zakresem — zob. FE-152/FE-155).
+**Zależności:** `Zależy od` FE-155 ✅ (spełnione); `Blokuje` brak; powiązane: FE-152, FE-164 ✅, BE-274 ✅.
 
 ---
 

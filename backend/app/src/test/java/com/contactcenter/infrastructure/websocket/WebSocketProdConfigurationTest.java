@@ -80,4 +80,26 @@ class WebSocketProdConfigurationTest {
                 .isEqualTo("false");
         assertThat(List.of(env.getProperty("websocket.hmac.min-secret-bytes"))).containsExactly("32");
     }
+
+    @Test
+    @DisplayName("BE-274: domyslny heartbeat serwera na prod to 10000/30000 (prog ciszy 3x30 s odporny na throttling kart)")
+    void heartbeatDefaultsOnProd() throws IOException {
+        MockEnvironment env = environment(true, Map.of("WEBSOCKET_SESSION_ENV", "prod"));
+
+        assertThat(env.getProperty("websocket.heartbeat.server-outgoing-ms")).isEqualTo("10000");
+        assertThat(env.getProperty("websocket.heartbeat.server-incoming-ms")).isEqualTo("30000");
+        assertThat(environment(true, Map.of("WEBSOCKET_SESSION_ENV", "prod",
+                "WEBSOCKET_HEARTBEAT_SERVER_INCOMING_MS", "45000")).getProperty("websocket.heartbeat.server-incoming-ms"))
+                .isEqualTo("45000");
+    }
+
+    @Test
+    @DisplayName("BE-274: server-incoming-ms w (0, 15000) jest ryzykowny (ostrzezenie przy starcie); 0 i >= 15000 nie")
+    void lowIncomingHeartbeatIsFlaggedRisky() {
+        assertThat(com.contactcenter.infrastructure.config.WebSocketConfig.isIncomingHeartbeatRisky(1)).isTrue();
+        assertThat(com.contactcenter.infrastructure.config.WebSocketConfig.isIncomingHeartbeatRisky(14_999)).isTrue();
+        assertThat(com.contactcenter.infrastructure.config.WebSocketConfig.isIncomingHeartbeatRisky(15_000)).isFalse();
+        assertThat(com.contactcenter.infrastructure.config.WebSocketConfig.isIncomingHeartbeatRisky(30_000)).isFalse();
+        assertThat(com.contactcenter.infrastructure.config.WebSocketConfig.isIncomingHeartbeatRisky(0)).isFalse();
+    }
 }

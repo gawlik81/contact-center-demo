@@ -1,6 +1,8 @@
 package com.contactcenter.security;
 
 import com.contactcenter.infrastructure.websocket.WsCloseReasonRegistry;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.Nullable;
 import org.springframework.messaging.Message;
@@ -38,6 +40,15 @@ import java.util.function.LongSupplier;
 @Slf4j
 public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
 
+    /** Name of the BE-274 counter (no tags on purpose - cardinality). */
+    public static final String METRIC_HEARTBEAT_TIMEOUT = "ws.heartbeat.timeout";
+
+    /**
+     * Text of the ERROR frame Spring's SimpleBroker emits (DISCONNECT_ACK without receipt) when it drops a session:
+     * after a heartbeat timeout, but ALSO for a client DISCONNECT without {@code receipt} (stompjs always sends one).
+     */
+    static final String SPRING_SESSION_CLOSED_MESSAGE = "Session closed.";
+
     /** Ogólny komunikat dla błędów nieoczekiwanych - bez szczegółów wewnętrznych. */
     static final String INTERNAL_MESSAGE = "Wewnętrzny błąd przetwarzania ramki STOMP";
 
@@ -46,8 +57,15 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
     private final LongSupplier nanoClock;
     private final AtomicLong lastBadFrameWarn;
 
+    /** BE-274: rate limit of the heartbeat-timeout INFO log (the counter still counts every event). */
+    private final AtomicLong lastHeartbeatTimeoutLog;
+    private final AtomicLong heartbeatTimeoutLogsSuppressed = new AtomicLong();
+
     /** BE-268: receives the code of every ERROR frame so the following close can carry it in its reason (may be null). */
     private final WsCloseReasonRegistry closeReasons;
+
+    /** BE-274: counts sessions dropped by the server for missing client heartbeats (null = no metrics). */
+    private final Counter heartbeatTimeouts;
 
     public StompErrorCodeHandler() {
         this(null, System::nanoTime);
@@ -61,10 +79,22 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
         this(null, nanoClock);
     }
 
+    public StompErrorCodeHandler(WsCloseReasonRegistry closeReasons, MeterRegistry meters) {
+        this(closeReasons, System::nanoTime, meters);
+    }
+
     StompErrorCodeHandler(WsCloseReasonRegistry closeReasons, LongSupplier nanoClock) {
+        this(closeReasons, nanoClock, null);
+    }
+
+    StompErrorCodeHandler(WsCloseReasonRegistry closeReasons, LongSupplier nanoClock, MeterRegistry meters) {
+        this.heartbeatTimeouts = meters != null ? Counter.builder(METRIC_HEARTBEAT_TIMEOUT)
+                .description("STOMP sessions closed by the server because the client stopped sending heartbeats")
+                .register(meters) : null;
         this.closeReasons = closeReasons;
         this.nanoClock = nanoClock;
         this.lastBadFrameWarn = new AtomicLong(nanoClock.getAsLong() - WARN_INTERVAL_NANOS);
+        this.lastHeartbeatTimeoutLog = new AtomicLong(nanoClock.getAsLong() - WARN_INTERVAL_NANOS);
     }
 
     @Override
@@ -108,8 +138,37 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
             recordCloseReason(base, parseCode(existing));
             return base;
         }
+        countHeartbeatTimeout(base);
         recordCloseReason(base, WsErrorCode.WS_INTERNAL);
         return withCode(base, WsErrorCode.WS_INTERNAL, false);
+    }
+
+    /**
+     * BE-274: the broker drops a session silent for 3 x max(cx, sy) with an ERROR "Session closed." that has no
+     * {@code code}; that is the only producer of that text, so a match means "closed for missing heartbeats".
+     * Fail-safe: exact (trimmed) match only, any other shape is not counted.
+     */
+    private void countHeartbeatTimeout(Message<byte[]> base) {
+        String text = StompHeaderAccessor.wrap(base).getMessage();
+        if (text != null && SPRING_SESSION_CLOSED_MESSAGE.equals(text.trim())) {
+            if (heartbeatTimeouts != null) {
+                heartbeatTimeouts.increment();
+            }
+            logHeartbeatTimeout(SimpMessageHeaderAccessor.getSessionId(base.getHeaders()));
+        }
+    }
+
+    /** INFO max 1 / 10 s; the rest is summed up as "N more suppressed" in the next entry. */
+    private void logHeartbeatTimeout(String sessionId) {
+        long now = nanoClock.getAsLong();
+        long prev = lastHeartbeatTimeoutLog.get();
+        if (now - prev >= WARN_INTERVAL_NANOS && lastHeartbeatTimeoutLog.compareAndSet(prev, now)) {
+            log.info("[WS-Heartbeat] Session {} closed by the server: no client heartbeat within the limit "
+                    + "(or DISCONNECT without receipt); {} more suppressed", sessionId,
+                    heartbeatTimeoutLogsSuppressed.getAndSet(0));
+        } else {
+            heartbeatTimeoutLogsSuppressed.incrementAndGet();
+        }
     }
 
     private void recordCloseReason(Message<?> message, WsErrorCode code) {

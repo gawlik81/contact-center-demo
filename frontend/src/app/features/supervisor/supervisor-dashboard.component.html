@@ -1,12 +1,12 @@
 <!-- WS disconnection banner -->
-@if (wsService.connectionState() !== 'CONNECTED') {
+@if (wsService.displayState() !== 'CONNECTED') {
   <div
     class="ws-banner"
     [attr.role]="wsService.isTerminal() ? 'alert' : 'status'"
     [attr.aria-live]="wsService.isTerminal() ? 'assertive' : 'polite'"
   >
     <span class="ws-banner__icon" aria-hidden="true">⚠</span>
-    @switch (wsService.connectionState()) {
+    @switch (wsService.displayState()) {
       @case ('FORBIDDEN') {
         {{ 'agent.desktop.wsForbidden' | transloco }}
       }

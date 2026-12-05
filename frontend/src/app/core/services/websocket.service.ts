@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subject, Subscription, take } from 'rxjs';
 import { HttpClient } from '@angular/common/http';
-import { Client, IMessage, StompConfig } from '@stomp/stompjs';
+import { Client, IMessage, StompConfig, StompSubscription, TickerStrategy } from '@stomp/stompjs';
 import { environment } from '../../../environments/environment';
 import { AuthService, isRefreshTransient } from './auth.service';
 import { WsEvent } from '../../features/agent/models/ws-event.model';
@@ -33,6 +33,85 @@ export const RECONNECT_MAX_DELAY_MS = 30000;
 export function computeReconnectDelay(attempt: number, random: () => number = Math.random): number {
   const ceiling = Math.min(RECONNECT_MAX_DELAY_MS, RECONNECT_BASE_DELAY_MS * 2 ** attempt);
   return Math.round(ceiling / 2 + random() * (ceiling / 2));
+}
+
+/**
+ * STOMP heartbeats (FE-155; server side BE-274, documentation/tech/04-backend.md). The server
+ * answers CONNECTED with `heart-beat:10000,30000`: it sends every 10 s (sx) and expects the client
+ * every 30 s (sy), closing the session after 3 x max(cx, sy) = 90 s of silence (ERROR WS_INTERNAL +
+ * close 1002: plain reconnect with backoff). STOMP negotiates per direction: the client PINGs every
+ * max(HEARTBEAT_OUTGOING_MS, sy) and checks server frames every max(HEARTBEAT_INCOMING_MS, sx).
+ * HEARTBEAT_OUTGOING_MS equals sy: a lower value would be raised to 30 s anyway, and 30 s leaves
+ * room for Chrome's intensive timer throttling of background tabs (~1 timer/min). A server that
+ * sends no heartbeat (sx = 0, e.g. an old backend) leaves the dead-link check off: no disconnect
+ * loop. No server frame for max(...) * HEARTBEAT_TOLERANCE_MULTIPLIER (30 s) makes stompjs close
+ * the socket, which takes the normal reconnect path (backoff with jitter, no extra timers).
+ * Change the values here if BE-274 changes.
+ */
+export const HEARTBEAT_OUTGOING_MS = 30000;
+export const HEARTBEAT_INCOMING_MS = 10000;
+export const HEARTBEAT_TOLERANCE_MULTIPLIER = 3;
+
+/**
+ * A short drop must not flash the "connection lost / reconnecting" notice (FE-155). UI state
+ * (`displayState`) keeps showing CONNECTED for this long after the link went down; terminal states
+ * and an already visible notice are never delayed. `connectionState` itself is not debounced.
+ */
+export const RECONNECT_NOTICE_DELAY_MS = 1500;
+
+/**
+ * Client-side dedupe of events that carry a stable key (FE-155): after a reconnect or on two
+ * overlapping topics the same event can arrive twice. Bounded: at most DEDUPE_MAX_ENTRIES keys,
+ * each remembered for DEDUPE_WINDOW_MS.
+ */
+export const DEDUPE_MAX_ENTRIES = 500;
+export const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * Stable key of an event, or null when the event has none (then consumers must be idempotent).
+ *  - CONTACT_MESSAGE_RECEIVED: `messageId`.
+ *  - AGENT_STATUS_CHANGED: agentId + status + `statusSince` + `reason` (empty when absent). Without
+ *    `statusSince` (old backend) there is no key.
+ */
+export function wsEventDedupeKey(event: WsEvent): string | null {
+  const p = event.payload as Record<string, unknown> | null | undefined;
+  if (!p || typeof p !== 'object') return null;
+  if (event.eventType === 'CONTACT_MESSAGE_RECEIVED') {
+    return typeof p['messageId'] === 'string' && p['messageId'] ? `cmr:${p['messageId']}` : null;
+  }
+  if (event.eventType === 'AGENT_STATUS_CHANGED') {
+    const { agentId, status, statusSince } = p;
+    const reason = typeof p['reason'] === 'string' ? p['reason'] : '';
+    return typeof agentId === 'string' &&
+      typeof status === 'string' &&
+      typeof statusSince === 'string' &&
+      statusSince
+      ? `asc:${agentId}:${status}:${statusSince}:${reason}`
+      : null;
+  }
+  return null;
+}
+
+/** Remembers recently seen keys (Map keeps insertion order, so the oldest is evicted first). */
+export class EventDeduper {
+  private readonly seen = new Map<string, number>();
+
+  /** True when `key` was seen within the window; otherwise records it and returns false. */
+  isDuplicate(key: string, now: number = Date.now()): boolean {
+    const at = this.seen.get(key);
+    if (at !== undefined && now - at < DEDUPE_WINDOW_MS) return true;
+    this.seen.delete(key);
+    this.seen.set(key, now);
+    for (const [k, t] of this.seen) {
+      if (this.seen.size <= DEDUPE_MAX_ENTRIES && now - t < DEDUPE_WINDOW_MS) break;
+      this.seen.delete(k);
+    }
+    return false;
+  }
+
+  clear(): void {
+    this.seen.clear();
+  }
 }
 
 /**
@@ -138,6 +217,17 @@ export class WebSocketService {
 
   readonly connectionState = signal<WsConnectionState>('DISCONNECTED');
 
+  /**
+   * `connectionState` for the UI notice (FE-155): a drop is shown only after
+   * RECONNECT_NOTICE_DELAY_MS, so a sub-second blip does not flash a banner. Terminal states, the
+   * return to CONNECTED and an already visible notice are applied at once. Logic (polling
+   * fallback, isDown) keeps using the undelayed `connectionState`. Note: it may show CONNECTING
+   * without a DISCONNECTED before it (first connect, or a connect() while no notice is visible).
+   */
+  private readonly _displayState = signal<WsConnectionState>('DISCONNECTED');
+  readonly displayState = this._displayState.asReadonly();
+  private displayTimer: ReturnType<typeof setTimeout> | null = null;
+
   /** True while resumeAfterRejection() waits for the profile; the banner disables its button. */
   readonly resuming = signal(false);
 
@@ -161,6 +251,15 @@ export class WebSocketService {
   });
 
   private readonly _events$ = new Subject<WsEvent>();
+  private readonly deduper = new EventDeduper();
+  /**
+   * Subscriptions of the CURRENT STOMP session by destination: each destination is subscribed
+   * exactly once per session. Never unsubscribed across sessions (STOMP ids restart at sub-0 on
+   * every connection, so an old handle would cancel a new subscription).
+   */
+  private readonly subscriptions = new Map<string, StompSubscription>();
+  /** The user and tenant destinations of the current login; protected from unregisterTopic(). */
+  private readonly coreTopics = new Set<string>();
   /** Stream of all incoming WebSocket events */
   readonly events$ = this._events$.asObservable();
 
@@ -215,6 +314,9 @@ export class WebSocketService {
    * Registers a callback fired on a real RE-connect only: the link was up before in this session,
    * dropped, and is up again (transport drop, STOMP error, silent token renewal). Not fired on the
    * first connect. Events sent during the gap are not replayed, so consumers use this to resync.
+   * Contract with FE-152 (card resync): fires once per recovered link, after subscriptions are
+   * restored and after onConnect callbacks; FE-155 adds no second signal, so a resync never runs
+   * twice for one reconnect.
    * Returns an unregister function.
    */
   onReconnect(callback: () => void): () => void {
@@ -245,7 +347,7 @@ export class WebSocketService {
 
     const wsUrl = environment.wsUrl;
 
-    this.connectionState.set('CONNECTING');
+    this.setState('CONNECTING', true);
     this.reconnectAttempt = 0;
     this.halted = false;
     this.errorHandled = false;
@@ -256,13 +358,19 @@ export class WebSocketService {
     const config: StompConfig = {
       brokerURL: wsUrl,
       connectHeaders: {},
-      heartbeatOutgoing: 20000,
-      heartbeatIncoming: 0,
+      heartbeatOutgoing: HEARTBEAT_OUTGOING_MS,
+      heartbeatIncoming: HEARTBEAT_INCOMING_MS,
+      heartbeatToleranceMultiplier: HEARTBEAT_TOLERANCE_MULTIPLIER,
+      // Outgoing PINGs from a Web Worker: a hidden tab throttles setInterval to ~1/min, which would
+      // eat the server's 90 s silence limit. stompjs falls back to setInterval by itself when
+      // `Worker` does not exist (jsdom/tests). If a CSP is ever introduced it needs
+      // `worker-src blob:` (the worker is created from a Blob URL).
+      heartbeatStrategy: TickerStrategy.Worker,
       // stompjs' own loop is off: it has no jitter. Reconnects are scheduled in scheduleReconnect().
       reconnectDelay: 0,
       beforeConnect: (client: Client) => {
         this.errorHandled = false; // a new connection attempt starts with a clean slate
-        if (this.connectionState() !== 'CONNECTING') this.connectionState.set('CONNECTING');
+        if (this.connectionState() !== 'CONNECTING') this.setState('CONNECTING');
         // Always read the current token so reconnects use the refreshed one
         client.connectHeaders = {
           Authorization: `Bearer ${this.auth.getAccessToken() ?? ''}`,
@@ -271,9 +379,12 @@ export class WebSocketService {
       onConnect: () => {
         if (this.client !== client) return;
         this.reconnectAttempt = 0;
+        // Same session (no end noted since the last onConnect): drop our own handles first.
+        // A new session starts empty, the old subscriptions died with the old socket.
+        this.resetSubscriptions(this.connectedAt !== null);
         this.connectedAt = Date.now();
         this.renewingSession.set(false);
-        this.connectionState.set('CONNECTED');
+        this.setState('CONNECTED');
         this.subscribeToUserEvents();
         this.resubscribeExtraTopics();
         this.startPresencePing();
@@ -295,7 +406,7 @@ export class WebSocketService {
         if (this.client !== client) return;
         this.noteConnectionEnded();
         this.stopPresencePing();
-        this.connectionState.set('DISCONNECTED');
+        this.setState('DISCONNECTED');
       },
       onStompError: (frame) => {
         if (this.client !== client) return;
@@ -313,7 +424,7 @@ export class WebSocketService {
         console.error('[WS] WebSocket error:', event);
         this.noteConnectionEnded();
         this.stopPresencePing();
-        this.connectionState.set('ERROR');
+        this.setState('ERROR');
       },
       onWebSocketClose: (event) => {
         // A late close of a replaced client (logout -> login) must not touch the new one.
@@ -340,7 +451,7 @@ export class WebSocketService {
         if (this.halted) return;
         const state = this.connectionState();
         if (state !== 'DISCONNECTED' && state !== 'ERROR') {
-          this.connectionState.set('DISCONNECTED');
+          this.setState('DISCONNECTED');
         }
         this.scheduleReconnect();
       },
@@ -364,8 +475,10 @@ export class WebSocketService {
       this.client = null;
     }
     this._extraTopics.clear();
+    this.subscriptions.clear();
+    this.deduper.clear();
     this.hasConnectedOnce = false;
-    this.connectionState.set('DISCONNECTED');
+    this.setState('DISCONNECTED', true);
   }
 
   /**
@@ -419,12 +532,23 @@ export class WebSocketService {
   }
 
   /**
-   * Removes a previously registered extra topic. The STOMP subscription that
-   * was created by registerTopic() will remain active until the next disconnect;
-   * after that the topic will not be re-subscribed.
+   * Removes a previously registered extra topic: the STOMP subscription of the current session is
+   * cancelled and the topic is not re-subscribed after a reconnect. The core user/tenant
+   * subscriptions cannot be removed this way (the call is ignored with a warning).
    */
   unregisterTopic(destination: string): void {
+    if (this.coreTopics.has(destination)) {
+      console.warn('[WS] unregisterTopic ignored for a core subscription:', destination);
+      return;
+    }
     this._extraTopics.delete(destination);
+    const sub = this.subscriptions.get(destination);
+    this.subscriptions.delete(destination);
+    try {
+      sub?.unsubscribe();
+    } catch {
+      // the socket is already gone: nothing to cancel
+    }
   }
 
   /**
@@ -445,12 +569,12 @@ export class WebSocketService {
       this.tokenRefreshTried = true;
       this.halted = true; // the close that follows must not schedule a plain retry
       this.renewingSession.set(true);
-      this.connectionState.set('DISCONNECTED'); // the link is dead while the refresh runs
+      this.setState('DISCONNECTED'); // the link is dead while the refresh runs
       this.cancelRefresh();
       this.renewSession(0);
       return;
     }
-    this.connectionState.set('ERROR');
+    this.setState('ERROR');
     // The server usually closes the session after ERROR, but nothing guarantees it: do not wait.
     this.scheduleReconnect();
   }
@@ -481,7 +605,7 @@ export class WebSocketService {
               // The server gave no verdict (network/timeout/408/429/5xx) and AuthService kept the
               // session: show the offline banner, back off and refresh again.
               this.renewingSession.set(false);
-              this.connectionState.set('ERROR');
+              this.setState('ERROR');
               this.renewSession(attempt + 1);
               return;
             }
@@ -509,7 +633,7 @@ export class WebSocketService {
     this.halted = true;
     this.renewingSession.set(false);
     this.clearReconnectTimer();
-    this.connectionState.set(state);
+    this.setState(state);
     void this.client?.deactivate();
   }
 
@@ -610,46 +734,91 @@ export class WebSocketService {
     }
   }
 
-  private subscribeOneTopic(destination: string): void {
-    if (!this.client?.connected) return;
-    this.client.subscribe(destination, (message: IMessage) => {
-      try {
-        const event = JSON.parse(message.body) as WsEvent;
-        this._events$.next(event);
-      } catch {
-        // ignore unparseable frames
+  /**
+   * ORDER MATTERS: call this BEFORE subscribing in onConnect. STOMP subscription ids restart at
+   * `sub-0` on every session, so a handle from the previous session must never be unsubscribed
+   * after the new session already subscribed (it would cancel the new one). `unsubscribe` is true
+   * only for a second onConnect inside the same session.
+   */
+  private resetSubscriptions(unsubscribe: boolean): void {
+    if (unsubscribe) {
+      for (const sub of this.subscriptions.values()) {
+        try {
+          sub.unsubscribe();
+        } catch {
+          // the socket is already gone: nothing to cancel
+        }
       }
-    });
+    }
+    this.subscriptions.clear();
+  }
+
+  /** Subscribes once per destination and session; a repeated call is a no-op. */
+  private subscribeOnce(destination: string): void {
+    if (!this.client?.connected || this.subscriptions.has(destination)) return;
+    this.subscriptions.set(
+      destination,
+      this.client.subscribe(destination, (message) => this.handleMessage(message)),
+    );
+  }
+
+  private handleMessage(message: IMessage): void {
+    let event: WsEvent;
+    try {
+      event = JSON.parse(message.body) as WsEvent;
+    } catch {
+      return; // ignore unparseable frames
+    }
+    const key = wsEventDedupeKey(event);
+    if (key !== null && this.deduper.isDuplicate(key)) return;
+    this._events$.next(event);
+  }
+
+  private subscribeOneTopic(destination: string): void {
+    this.subscribeOnce(destination);
   }
 
   private resubscribeExtraTopics(): void {
     for (const dest of this._extraTopics) {
-      this.subscribeOneTopic(dest);
+      this.subscribeOnce(dest);
     }
   }
 
   private subscribeToUserEvents(): void {
-    if (!this.client?.connected) return;
-
-    const onMessage = (message: IMessage) => {
-      try {
-        const event = JSON.parse(message.body) as WsEvent;
-        this._events$.next(event);
-      } catch {
-        // ignore unparseable
-      }
-    };
-
     // Unicast: events targeted at this specific user
     const userId = this.auth.currentUserId();
+    this.coreTopics.clear();
     if (userId) {
-      this.client.subscribe(`/topic/user/${userId}/events`, onMessage);
+      this.coreTopics.add(`/topic/user/${userId}/events`);
+      this.subscribeOnce(`/topic/user/${userId}/events`);
     }
 
     // Broadcast: events sent to all agents of this tenant
     const tenantId = this.auth.currentTenantId();
     if (tenantId) {
-      this.client.subscribe(`/topic/tenant/${tenantId}/agents`, onMessage);
+      this.coreTopics.add(`/topic/tenant/${tenantId}/agents`);
+      this.subscribeOnce(`/topic/tenant/${tenantId}/agents`);
     }
+  }
+
+  /**
+   * Single writer of `connectionState`; keeps the debounced `displayState` (see
+   * RECONNECT_NOTICE_DELAY_MS) in step. `immediate` skips the debounce (logout, new connect()).
+   */
+  private setState(state: WsConnectionState, immediate = false): void {
+    this.connectionState.set(state);
+    const transient = state === 'DISCONNECTED' || state === 'ERROR' || state === 'CONNECTING';
+    if (!immediate && transient && this._displayState() === 'CONNECTED') {
+      this.displayTimer ??= setTimeout(() => {
+        this.displayTimer = null;
+        this._displayState.set(this.connectionState());
+      }, RECONNECT_NOTICE_DELAY_MS);
+      return;
+    }
+    if (this.displayTimer !== null) {
+      clearTimeout(this.displayTimer);
+      this.displayTimer = null;
+    }
+    this._displayState.set(state);
   }
 }

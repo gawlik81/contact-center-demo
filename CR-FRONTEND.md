@@ -3824,3 +3824,83 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — poprawki są kompletne i poprawne, bez blockerów; do domknięcia drobny cleanup listenera `input`/timera w `onDestroy` serwisu (głównie dla izolacji testów).
+
+---
+
+## Review: FE-155 (odporność klienta WebSocket) — 2026-12-05
+
+Zakres: `core/services/websocket.service.ts` (+spec), `agent-desktop.component.ts` + 5 specow, `supervisor-dashboard.component.html` (gałąź `feature/fe-155-be-274-ws-heartbeat`, zmiany niezacommitowane). Zgodność z BE-274 sprawdzona (`WebSocketConfig`, `application.yml`, `04-backend.md`, `nginx-local-demo.conf`). Weryfikacja: `npm run lint` 0 błędów (10 istniejących ostrzeżeń), `format:check` OK, `npm test` 109 plików / 1526 testów zielone. Bez weryfikacji w przeglądarce.
+
+### 🐛 Bugs / Critical Issues
+_Brak blokerów._ Zweryfikowane i poprawne:
+- `heartbeatOutgoing=30000` / `heartbeatIncoming=10000` / `heartbeatToleranceMultiplier=3` zgodne z CONNECTED `heart-beat:10000,30000` (stompjs 7.3.0 `stomp-handler.js`: pinger co `max(30000, sy=30000)`, ponger co `max(10000, sx=10000)`, zamknięcie po `delta > 30 s`, czyli realnie 30-40 s). Serwer zamyka po 90 s ciszy klienta = 3 pingi zapasu. `sx=0` wyłącza kontrolę (stary backend bez pętli rozłączeń).
+- Zamknięcie przez ponger idzie ścieżką `onWebSocketClose` → `noteConnectionEnded` → `scheduleReconnect` (test z prawdziwym `Client` i fałszywym socketem to potwierdza).
+- Nazwy pól payloadu (`messageId`, `agentId`, `status`, `statusSince` jako ISO string przy `write-dates-as-timestamps: false`) zgodne z backendem.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **[Major] Odpowiedź na pytanie agenta o `CALL_INCOMING` / `CONTACT_ASSIGNED` (`incoming-call-alert.service.ts:171-205`, `:342-364`, `contact-tab.store.ts:191` `openTab`)** Zdublowane zdarzenia bez klucza NIE są w pełni bezpieczne:
+  - `CALL_INCOMING` (`handleCallIncoming`): drugi egzemplarz trafia w `applyEnrichedDataIfTabExists` (istnieje karta PHONE o tym contactId) i tylko aktualizuje nazwę: brak drugiej karty/dzwonka. OK dopóki karta istnieje. Jeśli karta została już zamknięta (zakończona rozmowa, ACW zapisane), spóźniony duplikat otwiera nową kartę i uruchamia dzwonek dla zakończonego połączenia.
+  - `CONTACT_ASSIGNED` PHONE (`handleContactAssigned`): brak jakiegokolwiek sprawdzenia istnienia. `openTab` nie deduplikuje po `contactId`, a `softphoneService.incomingCall` bezwarunkowo ustawia sesję na `RINGING` (`softphone.service.ts:336`), więc duplikat w trakcie rozmowy dałby drugą kartę i zresetowanie sesji ACTIVE → RINGING plus dzwonek. Gałąź async (`handleAsyncContactAssigned`) ma `exists` i jest idempotentna.
+  - Ocena: to luka istniejąca przed FE-155, a głównym źródłem duplikatów było podwójne subskrybowanie (teraz naprawione) oraz re-delivery z `ContactAssignmentMonitor`. Nie blokuje FE-155, ale warto założyć OSOBNY ticket (P2, S): idempotentny `handleContactAssigned` (guard `tabs().some(contactId)` lub aktywna sesja softphone dla tego contactId, jak w gałęzi async) i guard w `handleCallIncoming` na zamknięty contactId (`ContactTabStore.closedLog` już istnieje). Nie dodawać klucza dedupe dla tych typów w `wsEventDedupeKey` (po `contactId`): wzbogacone drugie `CALL_INCOMING` jest legalne i musi przejść.
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `websocket.service.ts:~355` (konfiguracja klienta) — `heartbeatStrategy`** Nie ustawiono (domyślnie `TickerStrategy.Interval`). Pinger klienta to `setInterval` w wątku strony: w ukrytej karcie (intensive throttling Chrome, ~1 timer/min po 5 min) ping idzie co ~60 s, czyli zapas względem progu 90 s to tylko ~30 s (jeden zgubiony/opóźniony ping = zamknięcie sesji agenta z aplikacją w tle). Ponger (`setInterval`) nie ma wariantu Worker w 7.3.0, ale on tylko opóźnia wykrycie (ramki serwera i tak aktualizują `_lastServerActivityTS`). Poprawka: rozważyć `heartbeatStrategy: TickerStrategy.Worker` (pinger w workerze, bez throttlingu); w repo nie ma CSP (`grep` po nginx i `index.html` pusty), ale gdyby CSP doszło, Worker z blob wymaga `worker-src blob:`. Sprawdzić w przeglądarce (karta w tle >10 min) przed decyzją; udokumentować wybór w komentarzu przy stałych.
+- **[Minor] `websocket.service.ts:~528` `unregisterTopic`** Mapa `subscriptions` per sesja pozwala dziś bezpiecznie anulować uchwyt (anulowanie dotyczy bieżącej sesji; mapa jest czyszczona przy zmianie sesji). Zostawianie żywej subskrypcji do rozłączenia (zdarzenia dalej płyną do `events$`, wyciek do końca sesji) jest teraz zbędne. Propozycja: `unregisterTopic` robi `this.subscriptions.get(d)?.unsubscribe()` + `delete`. Brak wycieku między sesjami (map czyszczona w `onConnect`/`disconnect()`; logout→login OK, `disconnect()` czyści `subscriptions`, `deduper`, `_extraTopics`) — to uwaga o czystości, nie o błędzie.
+- **[Minor] `websocket.service.ts:~374` `resetSubscriptions(this.connectedAt !== null)`** Poprawne (UNSUBSCRIBE idzie przed ponownym subskrybowaniem, więc restart `sub-0` nie anuluje nowych; sprawdzone w kodzie stompjs), ale zależy od niejawnej inwariantu "`connectedAt` jest null po zakończeniu sesji" (`noteConnectionEnded` na każdej ścieżce, w tym TOKEN i zignorowane zamknięcie starego klienta). Nawet przy złamaniu inwariantu skutek jest łagodny (zbędny UNSUBSCRIBE na pustej sesji). Dodać do komentarza, że kolejność "reset przed subscribe" jest kluczowa, i test na nią (patrz niżej).
+- **[Minor] `wsEventDedupeKey` (`websocket.service.ts:~73-92`) — `AGENT_STATUS_CHANGED`** Klucz `agentId+status+statusSince` nie zawiera `reason` (BE-210, np. `PRESENCE_TIMEOUT`) ani `statusSince` jest pochodną DB. A→B→A: `statusSince` różni się przy każdej zmianie, więc nic nie ginie; różni agenci: `agentId` w kluczu, OK. Ryzyko pozostaje tylko wtedy, gdy backend wyśle ten sam status z tym samym `statusSince`, ale inną `reason` (kolejne zdarzenie z innym powodem zostanie zgubione). Dodać `reason ?? ''` do klucza (tanie, bezpieczne) albo potwierdzić w BE, że to niemożliwe.
+- **[Minor] Testy — `websocket.service.spec.ts` (blok `heartbeat`, ~linia 81 diffu)** Test "heartbeat" sprawdza tylko wartości konfiguracji na mocku klienta. Test z prawdziwym `Client` i `FakeSocket` (dobry pomysł, fałszywy zegar poprawnie użyty) sprawdza tylko stronę odbiorczą; `FakeSocket.send()` ignoruje ramki, więc nie ma asercji, że klient FAKTYCZNIE wysyła `\n` co 30 s (to jest druga połowa kontraktu z BE-274: bez tego serwer zamknie sesję po 90 s). Dodać: zapis ramek w `FakeSocket.send`, po CONNECTED z `heart-beat:10000,30000` przesunąć zegar o 30 s i oczekiwać `'\n'`; oraz asercję nagłówka `heart-beat:30000,10000` w ramce CONNECT. Dodać też przypadek `heart-beat:0,0` (brak zamknięcia po długiej ciszy).
+- **[Minor] Testy — `displayState` w komponentach** `supervisor-dashboard.component.html` przeszedł na `displayState()`, ale nie ma testu banera w komponencie nadzorcy (ani debouncowanego `isOffline` w agent-desktop z prawdziwym serwisem); mocki `displayState` w 5 specach tylko dopasowują typ. Dodać jeden test supervisora (`displayState` DISCONNECTED → baner `role="status"`, FORBIDDEN → `role="alert"`).
+- **[Nit] `supervisor-dashboard.component.html:3-4` i `agent-desktop.component.ts:~162`** Mieszanie źródeł: `isTerminal()`/`renewingSession()` czytają surowy stan, a treść banera `displayState`. W praktyce różnica trwa <= 1,5 s i terminalne stany są natychmiastowe (poprawnie: `setState` omija debounce), więc bez skutku, ale warto dodać jeden komentarz przy `isTerminal`, albo wystawić `displayTerminal` obok `displayState`.
+- **[Nit] `setState` (`websocket.service.ts:~766`)** Timer czyta `connectionState()` w chwili odpalenia, więc może pokazać `CONNECTING` bez wcześniejszego `DISCONNECTED` ("łączenie..." zamiast "utracono połączenie"): zachowanie sensowne, ale nieopisane w Javadoc `displayState`. Timer nie ma cleanupu przy zniszczeniu serwisu (root, żyje z aplikacją) i `disconnect()`/każdy stan nieprzejściowy go czyści; setTimeout poza strefą jest zgodny z zoneless (zapis signala).
+- **[Nit] `TASKS-FRONTEND.md`** Wiersz FE-155 (linia ~123) nadal ⬜, a wpis FE-152 już odwołuje się do "FE-155 ✅"; zaktualizować po zamknięciu ticketu. W `application.yml` komentarz BE-274 zaleca "incoming 20000": klient ma 10000 (poprawnie, 10 s = `sx`), więc zaktualizować komentarz po stronie BE.
+- **[Nit] Prettier/konwencje** Format OK, standalone/signals zachowane (`displayState` jako `asReadonly()`, brak BehaviorSubject), brak nowych ostrzeżeń lint w zmienionych plikach.
+
+### ✅ Positive Observations
+- `EventDeduper`: ograniczony (500 kluczy + okno 5 min), kolejność wstawiania jako LRU, odświeżanie wygasłego klucza przesuwa go na koniec; `clear()` przy `disconnect()` zapobiega przeciekowi między tenantami/logowaniami.
+- `subscribeOnce` + mapa per sesja eliminuje podwójne handlery (przyczynę duplikatów) bez ryzyka anulowania nowej subskrypcji przez stary uchwyt `sub-0`; komentarz wyjaśnia dlaczego.
+- Pojedynczy zapis `connectionState` przez `setState`, debounce tylko w stronę "pogorszenia", wszystko inne natychmiast; logika (`isDown`, fallback na polling, `ngOnInit` supervisora) celowo zostaje na surowym stanie, co jest zgodne z wymaganiem.
+- Kontrakt `onReconnect` z FE-152 opisany w komentarzu; brak drugiego sygnału, więc resync nie odpala się podwójnie.
+- Testy używają fałszywego zegara, a test martwego łącza używa prawdziwego klienta stompjs (nie tylko mocka): prawdziwa wartość regresyjna.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawna, zgodna z BE-274 implementacja heartbeatu, subskrypcji i debounce bez blokerów; do domknięcia: test wysyłanego PING-a klienta, decyzja o `TickerStrategy.Worker` dla kart w tle oraz osobny ticket na idempotencję `CONTACT_ASSIGNED` (PHONE) / `CALL_INCOMING` po zamknięciu karty.
+
+---
+
+## Re-review: FE-155 (po poprawkach) — 2026-12-05
+
+Zakres: `websocket.service.ts` + spec, `supervisor-dashboard.component.spec.ts` (nowy), `supervisor-dashboard.component.html`. Testy ukierunkowane przez `npx ng test --watch=false --include=...` (surowy `vitest run` nie działa bez buildera Angulara): 2 pliki, 109 testów zielone.
+
+### Weryfikacja poprawek
+1. `heartbeatStrategy: TickerStrategy.Worker` — OK, komentarz o CSP `worker-src blob:` i fallbacku jest poprawny. Ścieżka Worker NIE jest pokryta testem (jsdom nie ma `Worker`), patrz uwaga M1.
+2. `unregisterTopic` — OK: `get(d)?.unsubscribe()` w try/catch + `delete`, temat nie wraca po reconnect, ponowny `registerTopic` działa (test to sprawdza).
+3. Klucz dedupe z `reason` (pusty string gdy brak) — OK, test z innym `reason`.
+4. Komentarz przy `resetSubscriptions` o kolejności "reset przed subscribe" — OK, wyjaśnia restart id od `sub-0`.
+5. Javadoc `displayState` (CONNECTING bez wcześniejszego DISCONNECTED) — OK.
+6. Nowe testy (unregisterTopic, `invocationCallOrder`, dedupe/reason, kontrakt BE-274 na prawdziwym `Client` + `FakeSocket`: CONNECT `heart-beat:30000,10000`, pierwszy ping po ~30 s, `0,0` bez zamknięcia po 10 min) — OK, merytoryczne.
+7. `supervisor-dashboard.component.spec.ts` — OK (CONNECTED ukryty mimo surowego DISCONNECTED; role/aria-live dla DISCONNECTED i FORBIDDEN).
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ (Duplikaty CALL_INCOMING/CONTACT_ASSIGNED — poza zakresem, FE-186.)
+
+### 🔧 Improvements & Suggestions
+- **[Minor] M1 — ścieżka `TickerStrategy.Worker` bez weryfikacji.** Jedyna realna zmiana funkcjonalna tej rundy nie ma żadnego testu ani ręcznej weryfikacji w przeglądarce (test kontraktu działa na fallbacku Interval). Przed merge: jedna ręczna próba w Chrome (karta w tle >5 min, w DevTools widać worker z blob, brak zamknięcia sesji po ~90 s). Opcjonalnie test z atrapą `globalThis.Worker`.
+- **[Minor] M2 — asercja `expect(typeof Worker).toBe('undefined')`** w teście kontraktu jest krucha (padnie, gdy środowisko testowe kiedyś dostarczy `Worker`); wystarczy komentarz albo `vi.stubGlobal('Worker', undefined)`.
+- **[Nit] N1 — `unregisterTopic` dla destynacji pokrywającej się z kanałem użytkownika** (`/topic/user/{id}/events`, `/topic/tenant/{id}/agents`) anulowałby subskrypcję rdzenną (mapa `subscriptions` jest wspólna). Dziś nikt tak nie robi; ewentualnie guard lub zdanie w Javadoc.
+- **[Nit] N2 — dokumentacja niezamknięta:** `TASKS-FRONTEND.md` (FE-155 nadal ⬜) oraz komentarz BE-274 w `application.yml` ("incoming 20000" vs klient 10000) — zaktualizować przy zamknięciu ticketu.
+
+### ✅ Positive Observations
+- Wszystkie 7 poprawek zaimplementowano dokładnie i z testami, w tym test kolejności przez `invocationCallOrder` i test "nowa sesja nie robi unsubscribe starych uchwytów".
+- Test kontraktu BE-274 sprawdza obie połowy (nagłówek CONNECT i faktyczny ping co 30 s) oraz przypadek `0,0`.
+
+### Summary
+⭐⭐⭐⭐½ (4,5/5) — wszystkie uwagi z pierwszego przeglądu domknięte poprawnie i z testami; zostaje niezweryfikowana w przeglądarce ścieżka Worker (minor) i drobne nity.

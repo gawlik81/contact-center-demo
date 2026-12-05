@@ -57,6 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @WebMvcTest(controllers = {
         GlobalExceptionHandlerMvcTest.ProbeController.class,
+        GlobalExceptionHandlerMvcTest.ValidatedProbeController.class,
         CampaignArchiveSettingController.class})
 @AutoConfigureMockMvc(addFilters = false)
 @DisplayName("GlobalExceptionHandler - MockMvc (BE-163)")
@@ -64,7 +65,7 @@ class GlobalExceptionHandlerMvcTest {
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    @Import({ProbeController.class, CampaignArchiveSettingController.class, GlobalExceptionHandler.class})
+    @Import({ProbeController.class, ValidatedProbeController.class, CampaignArchiveSettingController.class, GlobalExceptionHandler.class})
     static class MinimalBootConfig {
     }
 
@@ -72,6 +73,20 @@ class GlobalExceptionHandlerMvcTest {
             "Wystąpił nieoczekiwany błąd. Spróbuj ponownie lub skontaktuj się z administratorem.";
 
     record Body(@NotBlank String name) {
+    }
+
+    /**
+     * {@code @Validated} on the class -> method validation by the AOP proxy (MethodValidationPostProcessor from
+     * auto-configuration, CGLIB proxy), so violations arrive as ConstraintViolationException.
+     */
+    @RestController
+    @RequestMapping("/probe-cvx")
+    @org.springframework.validation.annotation.Validated
+    static class ValidatedProbeController {
+        @GetMapping("/aliased")
+        String aliased(@RequestParam("x") @Min(1) int count) {
+            return "ok";
+        }
     }
 
     @RestController
@@ -120,6 +135,16 @@ class GlobalExceptionHandlerMvcTest {
 
         @GetMapping("/validated")
         String validated(@RequestParam @Min(1) int n) {
+            return "ok";
+        }
+
+        @GetMapping("/validated-two")
+        String validatedTwo(@RequestParam("days") @Min(7) int d, @RequestParam @Min(1) int weeks) {
+            return "ok";
+        }
+
+        @PostMapping(value = "/body-and-param", consumes = MediaType.APPLICATION_JSON_VALUE)
+        String bodyAndParam(@Valid @RequestBody Body body, @RequestParam @Min(1) int n) {
             return "ok";
         }
 
@@ -308,9 +333,47 @@ class GlobalExceptionHandlerMvcTest {
         ResultActions r = mockMvc.perform(get("/probe/validated").param("n", "0"));
         assertProblem(r, 400);
         // parameter name + constraint message, but never the rejected value
-        r.andExpect(jsonPath("$.errors.n").isNotEmpty())
-                .andExpect(jsonPath("$.errors.n").value(org.hamcrest.Matchers.not(
-                        org.hamcrest.Matchers.containsString("0"))));
+        r.andExpect(jsonPath("$.type").value("https://contactcenter.io/errors/validation-failed"))
+                .andExpect(jsonPath("$.errors.n").isNotEmpty());
+
+        // unique rejected value: must not appear anywhere in the body
+        String body = mockMvc.perform(get("/probe/validated").param("n", "-424242"))
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(body).doesNotContain("424242");
+    }
+
+    @Test
+    @DisplayName("400 - wiele naruszen naraz: klucze = alias HTTP parametru, wszystkie w errors")
+    void multipleViolationsAtOnce() throws Exception {
+        mockMvc.perform(get("/probe/validated-two").param("days", "1").param("weeks", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://contactcenter.io/errors/validation-failed"))
+                .andExpect(jsonPath("$.errors.days").isNotEmpty())
+                .andExpect(jsonPath("$.errors.weeks").isNotEmpty())
+                .andExpect(jsonPath("$.errors.d").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("BE-272: ConstraintViolationException (@Validated, proxy CGLIB) - klucz errors to alias HTTP, nie nazwa w kodzie")
+    void constraintViolationUsesHttpAlias() throws Exception {
+        mockMvc.perform(get("/probe-cvx/aliased").param("x", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://contactcenter.io/errors/validation-failed"))
+                .andExpect(jsonPath("$.errors.x").isNotEmpty())
+                .andExpect(jsonPath("$.errors.count").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("BE-272: @Valid body + constraint na innym parametrze -> HMVE 400 (nie 422); status bez zmian wzgledem stanu sprzed BE-272")
+    void bodyViolationWithParamConstraintIs400() throws Exception {
+        // Spring 6.1: once any parameter carries a constraint, method validation also covers the @Valid body
+        // (HandlerMethodValidationException, always 400) instead of MethodArgumentNotValidException (422).
+        mockMvc.perform(post("/probe/body-and-param").param("n", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://contactcenter.io/errors/validation-failed"))
+                .andExpect(jsonPath("$.errors.name").isNotEmpty());
     }
 
     @Test

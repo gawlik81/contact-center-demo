@@ -1277,7 +1277,8 @@ formacie `ProblemDetail`:
 | Wyjątek | HTTP | Uwagi |
 |---|---|---|
 | `MethodArgumentNotValidException` (@Valid) | 422 | mapa field→message |
-| `ConstraintViolationException` (@RequestParam/@PathVariable) | 400 | |
+| `ConstraintViolationException` (@RequestParam/@PathVariable, kontroler z `@Validated`) | 400 | `type` `validation-failed`; `errors` = nazwa parametru HTTP → komunikat (BE-272) |
+| `HandlerMethodValidationException` (constraint na parametrze, kontroler bez `@Validated`; m.in. `ReportsController`, `AdminMetricsController` – `days`/`weeks`) | 400 | ten sam `type` `validation-failed` i kształt co wyżej; od BE-272 (wcześniej `validation-error`) – zmiana kontraktu API |
 | `CrossTenantAccessException` | 403 | komunikat generyczny – nie ujawnia istnienia zasobu |
 | `AccessDeniedException` (Spring Security) | 403 | |
 | `BadCredentialsException` | 401 | |

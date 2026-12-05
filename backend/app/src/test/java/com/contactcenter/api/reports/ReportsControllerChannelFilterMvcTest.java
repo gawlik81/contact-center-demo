@@ -68,13 +68,13 @@ class ReportsControllerChannelFilterMvcTest {
     @ParameterizedTest
     @ValueSource(strings = {"/api/reports/agents", "/api/reports/agents/export", "/api/reports/agents/export/xlsx"})
     @WithMockUser(roles = "ADMIN")
-    @DisplayName("400 validation-error: channel=CHAT i channel=CALL na raporcie i eksportach")
+    @DisplayName("400 validation-failed (BE-272): channel=CHAT i channel=CALL na raporcie i eksportach")
     void invalidChannelIsRejected(String url) throws Exception {
         for (String channel : new String[]{"CHAT", "CALL"}) {
             mockMvc.perform(get(url).param("dateFrom", "2026-12-01").param("dateTo", "2026-12-02")
                             .param("channel", channel))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.type", containsString("validation-error")));
+                    .andExpect(jsonPath("$.type", containsString("validation-failed")));
         }
         verifyNoInteractions(reportsService);
     }

@@ -2573,9 +2573,14 @@ formacie <code>ProblemDetail</code>:</p>
 <td>mapa field→message</td>
 </tr>
 <tr>
-<td><code>ConstraintViolationException</code> (@RequestParam/@PathVariable)</td>
+<td><code>ConstraintViolationException</code> (@RequestParam/@PathVariable, kontroler z <code>@Validated</code>)</td>
 <td>400</td>
-<td></td>
+<td><code>type</code> <code>validation-failed</code>; <code>errors</code> = nazwa parametru HTTP → komunikat (BE-272)</td>
+</tr>
+<tr>
+<td><code>HandlerMethodValidationException</code> (constraint na parametrze, kontroler bez <code>@Validated</code>; m.in. <code>ReportsController</code>, <code>AdminMetricsController</code> – <code>days</code>/<code>weeks</code>)</td>
+<td>400</td>
+<td>ten sam <code>type</code> <code>validation-failed</code> i kształt co wyżej; od BE-272 (wcześniej <code>validation-error</code>) – zmiana kontraktu API</td>
 </tr>
 <tr>
 <td><code>CrossTenantAccessException</code></td>

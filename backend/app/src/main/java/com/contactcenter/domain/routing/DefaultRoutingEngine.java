@@ -283,8 +283,12 @@ class DefaultRoutingEngine implements RoutingEngine {
                                                                 List<AgentSessionData> agents) {
         Set<UUID> busy;
         try {
-            busy = contactService.findAgentIdsWithVoiceLoad(request.tenantId(),
-                    agents.stream().map(AgentSessionData::agentId).toList());
+            List<UUID> candidateIds = agents.stream().map(AgentSessionData::agentId).toList();
+            // BE-240: within one routing pass the verdict per agent is memoised (one probe per pass, not per contact)
+            busy = request.voiceLoadSnapshot() != null
+                    ? request.voiceLoadSnapshot().busyAmong(candidateIds,
+                            ids -> contactService.findAgentIdsWithVoiceLoad(request.tenantId(), ids))
+                    : contactService.findAgentIdsWithVoiceLoad(request.tenantId(), candidateIds);
         } catch (Exception e) {
             long now = System.currentTimeMillis();
             long last = lastCountFailureWarnAt.get();

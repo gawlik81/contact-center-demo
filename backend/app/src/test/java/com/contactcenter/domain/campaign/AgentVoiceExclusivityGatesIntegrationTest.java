@@ -214,7 +214,8 @@ class AgentVoiceExclusivityGatesIntegrationTest {
     @DisplayName("S1: routing (VOICE_LOAD_EXISTS_SQL), dialer (AGENT_STILL_FREE_SQL) i filtr silnika (batch) zgodne na macierzy stanow")
     void voiceLoadPredicateIsConsistentAcrossRoutingDialerAndEngineBatch() {
         UUID other = insertAgent();
-        // expected voice load per scenario; (channel IS NULL cannot be seeded: contact.channel is NOT NULL, V007)
+        // expected voice load per scenario. The matrix = 12 contact/dialer scenarios + 6 callback scenarios (BE-237) = 18.
+        // There is no "channel IS NULL" scenario: contact.channel is NOT NULL (V007), so the predicate has no such branch.
         Map<String, Boolean> expected = new LinkedHashMap<>();
         Map<String, UUID> agents = new LinkedHashMap<>();
         for (String status : List.of("QUEUED", "ASSIGNED", "ACTIVE", "ON_HOLD")) {
@@ -278,11 +279,22 @@ class AgentVoiceExclusivityGatesIntegrationTest {
         agents.put("no load", none);
         expected.put("no load", false);
 
+        assertThat(agents).as("12 contact/dialer scenarios + 6 callback scenarios").hasSize(18);
+
         NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(seed);
         Set<UUID> batchBusy = named.queryForList(OccupiedSlot.VOICE_LOAD_AGENTS_SQL, new MapSqlParameterSource()
                 .addValue("tenantId", tenantId.toString()).addValue("agentIds", new ArrayList<>(agents.values())),
                 UUID.class).stream().collect(java.util.stream.Collectors.toSet());
         Set<UUID> repositoryBusy = harness.findAgentIdsWithVoiceLoad(tenantId, agents.values());
+
+        // BE-240: the per-pass snapshot of the engine filter memoises exactly this probe, callback reservations included
+        com.contactcenter.domain.routing.VoiceLoadSnapshot snapshot = new com.contactcenter.domain.routing.VoiceLoadSnapshot();
+        assertThat(snapshot.busyAmong(agents.values(), ids -> harness.findAgentIdsWithVoiceLoad(tenantId, ids)))
+                .as("snapshot = probe, incl. PROCESSING callback").isEqualTo(repositoryBusy).contains(cbFresh);
+        assertThat(snapshot.busyAmong(agents.values(), ids -> {
+            throw new AssertionError("a known agent must not be probed again");
+        })).isEqualTo(repositoryBusy);
+        assertThat(snapshot.probeCount()).isEqualTo(1);
 
         agents.forEach((scenario, agent) -> {
             boolean want = expected.get(scenario);

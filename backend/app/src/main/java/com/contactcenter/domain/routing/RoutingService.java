@@ -45,6 +45,12 @@ public interface RoutingService {
      * <p>Metoda jest synchroniczna – wywołanie z {@code @RabbitListener} na {@code contact.queued}
      * lub {@code agent.status.changed} pozwala Spring AMQP poprawnie obsłużyć NACK przy wyjątku.
      *
+     * <p><strong>Transakcje (BE-240):</strong> implementacja celowo NIE jest transakcyjna i nie wolno jej wywoływać
+     * wewnątrz transakcji wywołującego. Blokada agenta ({@code AgentAssignmentLock}) jest ograniczona do transakcji,
+     * a krótka transakcja zapisu ({@code ContactService#assignQueuedContact}) musi ją zwolnić przed kolejną próbą;
+     * transakcja obejmująca pętlę prób trzymałaby locki wielu agentów naraz i mogłaby zakleszczyć się z innym
+     * przebiegiem (A→B / B→A).
+     *
      * @param contactId UUID kontaktu do routowania
      * @param queueId   UUID kolejki docelowej
      * @param tenantId  UUID tenanta

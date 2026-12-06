@@ -57,6 +57,8 @@ import static org.mockito.Mockito.mock;
 class AgentVoiceExclusivityDialerRaceIntegrationTest {
 
     private static final int ITERATIONS = 100;
+    /** BE-240: application role of the two instances - LOGIN, member of {@code app_user}, NOSUPERUSER NOBYPASSRLS. */
+    private static final String APP_ROLE = "be240_dialer_race_app";
     /** Controls are deterministic (latches), a few iterations prove them. */
     private static final int CONTROL_ITERATIONS = 20;
 
@@ -72,9 +74,12 @@ class AgentVoiceExclusivityDialerRaceIntegrationTest {
 
     @BeforeAll
     static void start() {
-        dialerPool = PostgresTestDatabase.superuserPool(6);
-        routingPool = PostgresTestDatabase.superuserPool(6);
+        // BE-240: both application "instances" run under a role WITHOUT BYPASSRLS (like the production app role), so the
+        // race is verified with row-level security in force; only the seeding/assertion pool is the superuser.
         seed = new JdbcTemplate(PostgresTestDatabase.superuserPool(3));
+        String rolePassword = PostgresTestDatabase.createRestrictedLoginRole(seed, APP_ROLE);
+        dialerPool = PostgresTestDatabase.pool(APP_ROLE, rolePassword, 6);
+        routingPool = PostgresTestDatabase.pool(APP_ROLE, rolePassword, 6);
         routing = VoiceAssignmentHarness.create(routingPool);
         dialer = new ProgressiveDialerServiceImpl(mock(CampaignRepository.class),
                 mock(CampaignAssignmentRepository.class), mock(CampaignContactRepository.class),
@@ -159,6 +164,21 @@ class AgentVoiceExclusivityDialerRaceIntegrationTest {
     private int assignedFor(UUID agent) {
         return seed.queryForObject("SELECT count(*) FROM contact WHERE agent_id = ? AND channel = 'PHONE' "
                 + "AND status IN ('QUEUED','ASSIGNED','ACTIVE','ON_HOLD')", Integer.class, agent);
+    }
+
+    @Test
+    @DisplayName("BE-240: obie instancje dzialaja pod rola bez BYPASSRLS/SUPERUSER, a RLS na contact jest wymuszone")
+    void instancesRunUnderARoleWithoutBypassRls() {
+        for (HikariDataSource pool : List.of(dialerPool, routingPool)) {
+            JdbcTemplate jdbc = new JdbcTemplate(pool);
+            Map<String, Object> role = jdbc.queryForMap(
+                    "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user");
+            assertThat(role.get("rolname")).isEqualTo(APP_ROLE);
+            assertThat(role.get("rolsuper")).isEqualTo(false);
+            assertThat(role.get("rolbypassrls")).isEqualTo(false);
+        }
+        assertThat(seed.queryForObject("SELECT relrowsecurity FROM pg_class WHERE oid = 'contact'::regclass",
+                Boolean.class)).as("RLS enabled on contact").isTrue();
     }
 
     @Test

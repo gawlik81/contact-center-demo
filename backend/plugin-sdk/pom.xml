@@ -29,6 +29,14 @@
         JPA/Hibernate – plugin nie może dosięgnąć aplikacji hosta poprzez classpath.
     </description>
 
-    <!-- Brak dodatkowych <dependencies> – moduł zależy wyłącznie od JDK 21. -->
+    <!-- Bytecode SDK celowo zostaje na Javie 21 (class file major 65), mimo że reszta
+         backendu jest budowana na JDK 25: pluginy firm trzecich skompilowane/zgodne z 21
+         muszą nadal ładować klasy SDK. Spring Boot parent mapuje maven.compiler.release
+         na java.version, więc nadpisujemy je tutaj. -->
+    <properties>
+        <java.version>21</java.version>
+    </properties>
+
+    <!-- Brak dodatkowych <dependencies> – moduł nie ma zależności poza JDK (API Javy 21). -->
 
 </project>

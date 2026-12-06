@@ -35,6 +35,9 @@ final class TestJarBuilder {
     private final Map<String, byte[]> entries = new LinkedHashMap<>();
     private final ObjectMapper objectMapper = JsonMappers.legacy();
 
+    /** Class file version of generated classes (default Java 21 = major 65). */
+    private int classFileVersion = Opcodes.V21;
+
     private TestJarBuilder() {
     }
 
@@ -55,6 +58,15 @@ final class TestJarBuilder {
         return this;
     }
 
+    /**
+     * Sets the class file version (e.g. 69 for Java 25) used by the classes generated after this call.
+     * Raw int on purpose: it lets tests target bytecode newer than the ASM constants known at build time.
+     */
+    TestJarBuilder withClassFileVersion(int majorVersion) {
+        this.classFileVersion = majorVersion;
+        return this;
+    }
+
     TestJarBuilder withRawEntry(String path, byte[] content) {
         entries.put(path, content);
         return this;
@@ -69,7 +81,7 @@ final class TestJarBuilder {
     TestJarBuilder withValidEntryPointClass(String fullyQualifiedClassName) {
         String internalName = fullyQualifiedClassName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
-        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null,
+        cw.visit(classFileVersion, Opcodes.ACC_PUBLIC, internalName, null,
                 "java/lang/Object", new String[]{SDK_ENTRY_POINT_INTERFACE});
 
         writeNoArgConstructor(cw);
@@ -101,7 +113,7 @@ final class TestJarBuilder {
     TestJarBuilder withPlainClass(String fullyQualifiedClassName) {
         String internalName = fullyQualifiedClassName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
-        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+        cw.visit(classFileVersion, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
         writeNoArgConstructor(cw);
         cw.visitEnd();
         entries.put(internalName + ".class", cw.toByteArray());
@@ -116,7 +128,7 @@ final class TestJarBuilder {
     TestJarBuilder withEntryPointClassUsingSetAccessible(String fullyQualifiedClassName) {
         String internalName = fullyQualifiedClassName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
-        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null,
+        cw.visit(classFileVersion, Opcodes.ACC_PUBLIC, internalName, null,
                 "java/lang/Object", new String[]{SDK_ENTRY_POINT_INTERFACE});
         writeNoArgConstructor(cw);
 

@@ -193,8 +193,12 @@ class TwilioRecordingDownloadServiceTest {
         @Test
         @DisplayName("powinien rzucić IllegalStateException gdy Twilio zwróci HTTP 401")
         void shouldThrowWhenTwilioReturns401() throws Exception {
-            httpServer.createContext("/recordings/RE_UNAUTH.mp3", exchange ->
-                    exchange.sendResponseHeaders(401, 0));
+            // Response without body: -1 + close() so that the JDK 25 HttpServer actually flushes the
+            // headers (a chunked response with an unclosed exchange hangs the client until timeout).
+            httpServer.createContext("/recordings/RE_UNAUTH.mp3", exchange -> {
+                exchange.sendResponseHeaders(401, -1);
+                exchange.close();
+            });
             httpServer.start();
 
             UUID tenantId  = UUID.randomUUID();
@@ -215,8 +219,12 @@ class TwilioRecordingDownloadServiceTest {
         @Test
         @DisplayName("powinien rzucić IllegalStateException gdy Twilio zwróci HTTP 404")
         void shouldThrowWhenTwilioReturns404() throws Exception {
-            httpServer.createContext("/recordings/RE_NOTFOUND.mp3", exchange ->
-                    exchange.sendResponseHeaders(404, 0));
+            // Response without body: -1 + close() so that the JDK 25 HttpServer actually flushes the
+            // headers (a chunked response with an unclosed exchange hangs the client until timeout).
+            httpServer.createContext("/recordings/RE_NOTFOUND.mp3", exchange -> {
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+            });
             httpServer.start();
 
             UUID tenantId  = UUID.randomUUID();

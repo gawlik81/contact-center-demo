@@ -8,7 +8,7 @@
     <!-- ===================================================================
          Root POM – Contact Center SaaS Backend
          Multi-module Maven project
-         Java 21 + Spring Boot 4.0.x
+         Java 25 + Spring Boot 4.0.x
          =================================================================== -->
 
     <groupId>com.contactcenter</groupId>
@@ -38,7 +38,7 @@
          Właściwości globalne
          =================================================================== -->
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
@@ -107,7 +107,7 @@
     </dependencyManagement>
 
     <!-- ===================================================================
-         Build – konfiguracja kompilatora Java 21
+         Build – konfiguracja kompilatora Java 25
          =================================================================== -->
     <build>
         <pluginManagement>

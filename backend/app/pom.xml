@@ -493,10 +493,35 @@
                 </configuration>
             </plugin>
 
-            <!-- Maven Compiler – Java 21 + procesory adnotacji -->
+            <!-- Maven Compiler – Java 25 + procesory adnotacji -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
+            </plugin>
+
+            <!-- JDK 21+ (JEP 451): dynamic agent loading is warned about and will be blocked by default.
+                 Mockito (inline mock maker) is therefore attached at JVM start via -javaagent instead of
+                 self-attaching. dependency:properties exposes ${org.mockito:mockito-core:jar}. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>mockito-agent-path</id>
+                        <goals><goal>properties</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Surefire: @{argLine} keeps the JaCoCo agent (prepare-agent sets the argLine property);
+                 -javaagent for Mockito (see above); the native-access flag silences the JDK 24+ warning
+                 for System.loadLibrary callers on the test classpath (lz4-java). Test JVMs only. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} --enable-native-access=ALL-UNNAMED</argLine>
+                </configuration>
             </plugin>
 
             <!-- JaCoCo – pokrycie kodu testami -->

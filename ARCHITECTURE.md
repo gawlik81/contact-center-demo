@@ -1193,7 +1193,7 @@ Boot's default `ProblemDetail`/exception handling provides.
 **Implemented today:**
 - `spring-boot-starter-actuator`, base path `/actuator`, `/actuator/health` used by Docker
   Compose healthchecks.
-- Prometheus registry conditionally enabled (`management.metrics.export.prometheus.enabled:
+- Prometheus registry conditionally enabled (`management.prometheus.metrics.export.enabled:
   ${PROMETHEUS_ENABLED:false}`) in `application-prod.yml` — present but off by default.
 - Application-level dashboards: `admin` module (`AdminMetricsController`, cross-tenant) and
   `supervisor` module (`SupervisorMetricsService`, per-tenant KPIs pushed over WebSocket) —

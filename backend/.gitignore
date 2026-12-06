@@ -15,9 +15,6 @@ target/
 .settings/
 .factorypath
 
-# Lombok
-lombok.config
-
 # Spring Boot
 spring-shell.log
 

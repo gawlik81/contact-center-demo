@@ -141,9 +141,9 @@ management:
       exposure:
         # W prod eksponujemy minimum (health, info) + metrics dla Prometheus
         include: health,info,metrics,prometheus
-  metrics:
-    export:
-      prometheus:
+  prometheus:
+    metrics:
+      export:
         enabled: ${PROMETHEUS_ENABLED:false}
 
 # =============================================================================

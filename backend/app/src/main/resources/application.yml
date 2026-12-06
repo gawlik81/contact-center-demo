@@ -163,10 +163,12 @@ management:
     diskspace:
       enabled: false
   # Micrometer / Prometheus
-  metrics:
-    export:
-      prometheus:
+  # Key compatible with Boot 3.x (formerly management.metrics.export.prometheus.enabled)
+  prometheus:
+    metrics:
+      export:
         enabled: false
+  metrics:
     tags:
       application: ${spring.application.name}
   info:

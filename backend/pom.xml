@@ -8,7 +8,7 @@
     <!-- ===================================================================
          Root POM – Contact Center SaaS Backend
          Multi-module Maven project
-         Java 21 + Spring Boot 3.3.x
+         Java 21 + Spring Boot 3.5.x
          =================================================================== -->
 
     <groupId>com.contactcenter</groupId>
@@ -30,7 +30,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.3.5</version>
+        <version>3.5.16</version>
         <relativePath/>
     </parent>
 
@@ -43,12 +43,9 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <!-- Wersje zależności nieujętych w Spring Boot BOM -->
-        <springdoc.version>2.6.0</springdoc.version>
-        <mapstruct.version>1.6.2</mapstruct.version>
-        <lombok.version>1.18.34</lombok.version>
+        <springdoc.version>2.10.1</springdoc.version>
+        <mapstruct.version>1.6.3</mapstruct.version>
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
-        <testcontainers.version>1.20.4</testcontainers.version>
-        <flyway.version>10.20.1</flyway.version>
         <jjwt.version>0.12.6</jjwt.version>
         <aws.sdk.version>2.28.29</aws.sdk.version>
         <!-- BE-171: rozproszone blokady jobow @Scheduled (JDBC LockProvider na tabeli shedlock, V149) -->
@@ -78,15 +75,6 @@
                 <groupId>org.mapstruct</groupId>
                 <artifactId>mapstruct-processor</artifactId>
                 <version>${mapstruct.version}</version>
-            </dependency>
-
-            <!-- Testcontainers BOM -->
-            <dependency>
-                <groupId>org.testcontainers</groupId>
-                <artifactId>testcontainers-bom</artifactId>
-                <version>${testcontainers.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
             </dependency>
 
             <!-- AWS SDK v2 BOM – S3 client dla nagrań (BE-010) -->
@@ -169,5 +157,30 @@
             </plugins>
         </pluginManagement>
     </build>
+
+    <profiles>
+        <!-- Opt-in (-Plint-deprecation): deprecated API visible in the compile log (Boot 4 preparation) -->
+        <profile>
+            <id>lint-deprecation</id>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-compiler-plugin</artifactId>
+                            <configuration>
+                                <compilerArgs>
+                                    <arg>-parameters</arg>
+                                    <arg>-Xlint:deprecation</arg>
+                                    <arg>-Xmaxwarns</arg>
+                                    <arg>100000</arg>
+                                </compilerArgs>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+    </profiles>
 
 </project>

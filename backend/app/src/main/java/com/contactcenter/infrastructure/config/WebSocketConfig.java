@@ -75,6 +75,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${websocket.allowed-origins:http://localhost:4200,http://localhost:3000}")
     private List<String> allowedOrigins;
 
+    /**
+     * Write timeout (ms) of the close frame that follows a STOMP ERROR frame (Tomcat only, see
+     * {@link WsCloseReasonDecoratorFactory}). Kept small because closes run on the shared clientOutboundChannel pool.
+     */
+    @Value("${websocket.close-send-timeout-ms:1000}")
+    private long closeSendTimeoutMs;
+
     /** BE-274: below this {@code sy} (ms) the startup WARN about throttled background tabs is logged. */
     static final long MIN_SAFE_SERVER_INCOMING_MS = 15_000;
 
@@ -234,7 +241,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
      */
     @Override
     public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
-        registration.addDecoratorFactory(new WsCloseReasonDecoratorFactory(closeReasons()));
+        registration.addDecoratorFactory(new WsCloseReasonDecoratorFactory(closeReasons(), closeSendTimeoutMs));
     }
 
     // =========================================================================

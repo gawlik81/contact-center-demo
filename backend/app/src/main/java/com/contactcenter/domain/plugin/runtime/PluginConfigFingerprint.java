@@ -1,8 +1,9 @@
 package com.contactcenter.domain.plugin.runtime;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,9 +24,10 @@ import java.util.HexFormat;
 final class PluginConfigFingerprint {
 
     /** Sorted keys at every level, exact numbers: the same logical document always serialises to the same text. */
-    private static final ObjectMapper CANONICAL = new ObjectMapper()
-            .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
-            .configure(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, true);
+    private static final ObjectMapper CANONICAL = JsonMappers.legacyBuilder()
+            .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .build();
 
     private PluginConfigFingerprint() {
     }
@@ -56,7 +58,7 @@ final class PluginConfigFingerprint {
                 return "";
             }
             return CANONICAL.writeValueAsString(parsed);
-        } catch (java.io.IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             return trimmed; // not JSON: still deterministic
         }
     }

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.ivr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
@@ -19,6 +20,8 @@ import java.util.UUID;
 @Slf4j
 @Repository
 class IvrTreeRepository extends TenantAwareRepository {
+
+    private static final tools.jackson.databind.ObjectMapper MAPPER = JsonMappers.legacy();
 
     // =========================================================================
     // Odczyt
@@ -266,10 +269,8 @@ class IvrTreeRepository extends TenantAwareRepository {
             return "{\"nodes\":[], \"entry_node_id\":\"\"}";
         }
         try {
-            com.fasterxml.jackson.databind.ObjectMapper mapper =
-                    new com.fasterxml.jackson.databind.ObjectMapper();
-            return mapper.writeValueAsString(ivr.getDefinition());
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return MAPPER.writeValueAsString(ivr.getDefinition());
+        } catch (tools.jackson.core.JacksonException e) {
             log.error("[IvrRepo] Błąd serializacji definition do JSON dla ivrId={}: {}",
                     ivr.getIvrId(), e.getMessage());
             return "{\"nodes\":[], \"entry_node_id\":\"\"}";

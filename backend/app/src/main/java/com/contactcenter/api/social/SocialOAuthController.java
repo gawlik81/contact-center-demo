@@ -8,9 +8,9 @@ import com.contactcenter.domain.social.SocialPlatform;
 import com.contactcenter.domain.social.SocialIntegrationService;
 import com.contactcenter.infrastructure.social.WhatsAppGraphApiVerifier;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -409,7 +409,7 @@ public class SocialOAuthController {
         node.put("businessAccountId", businessAccountId);
         try {
             return objectMapper.writeValueAsString(node);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // Praktycznie nieosiągalne dla prostego ObjectNode z jednym polem tekstowym,
             // ale obsługujemy zgodnie z checked exception w sygnaturze Jacksona.
             log.warn("[SocialOAuth] Błąd serializacji platformConfig dla WhatsApp: {}", e.getMessage());

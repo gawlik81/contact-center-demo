@@ -1,5 +1,6 @@
 package com.contactcenter.domain.social;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
@@ -24,6 +25,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 class SocialMessageServiceImpl implements SocialMessageService {
+
+    private static final tools.jackson.databind.ObjectMapper MAPPER = JsonMappers.legacy();
 
     private final SocialIntegrationRepository socialIntegrationRepository;
     private final SocialMessageRepository socialMessageRepository;
@@ -496,9 +499,8 @@ class SocialMessageServiceImpl implements SocialMessageService {
             return "[]";
         }
         try {
-            return new com.fasterxml.jackson.databind.ObjectMapper()
-                    .writeValueAsString(attachments);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return MAPPER.writeValueAsString(attachments);
+        } catch (tools.jackson.core.JacksonException e) {
             log.warn("[SocialMessage] Błąd serializacji załączników: {}", e.getMessage());
             return "[]";
         }

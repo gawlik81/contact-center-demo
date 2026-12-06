@@ -729,7 +729,7 @@ class AdminMetricsServiceImpl implements AdminMetricsService {
             try {
                 QueueInformation queueInfo = rabbitAdmin.getQueueInfo(queueName);
                 if (queueInfo != null) {
-                    messageCount = queueInfo.getMessageCount();
+                    messageCount = (int) Math.min(queueInfo.getMessageCount(), Integer.MAX_VALUE);
                 } else {
                     log.warn("[AdminMetrics] Kolejka RabbitMQ nie istnieje lub niedostępna: {}", queueName);
                 }

@@ -1,8 +1,9 @@
 package com.contactcenter.domain.email;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.LinkedHashSet;
@@ -59,7 +60,7 @@ public final class EmailAttachmentKeys {
     /** Maksymalna długość klucza w logach (klucz z bazy jest niezaufany — nie zalewamy nim logów). */
     private static final int LOG_KEY_MAX_LENGTH = 200;
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMappers.legacy();
 
     private EmailAttachmentKeys() {
         throw new UnsupportedOperationException("Klasa narzędziowa – nie instancjonować");
@@ -183,7 +184,7 @@ public final class EmailAttachmentKeys {
         JsonNode root;
         try {
             root = MAPPER.readTree(attachmentsJson);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[EmailAttachmentKeys] Nie można sparsować attachments: messageId={}, error={}",
                     messageId, e.getOriginalMessage());
             return List.of();
@@ -204,9 +205,9 @@ public final class EmailAttachmentKeys {
                 continue;
             }
             JsonNode keyNode = entry.get(S3_KEY_FIELD);
-            if (keyNode != null && keyNode.isTextual()) {
-                if (!keyNode.asText().isBlank()) {
-                    keys.add(keyNode.asText());
+            if (keyNode != null && keyNode.isString()) {
+                if (!keyNode.asString().isBlank()) {
+                    keys.add(keyNode.asString());
                 }
                 // Pusty/biały tekst to zapis zgodny z kontraktem (EmailSendServiceImpl#buildAttachmentsJson
                 // pisze "" przy s3Key == null) — nic do usunięcia w S3 i nic do ostrzegania.

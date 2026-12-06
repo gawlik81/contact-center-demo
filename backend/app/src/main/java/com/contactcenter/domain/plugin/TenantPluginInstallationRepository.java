@@ -1,10 +1,11 @@
 package com.contactcenter.domain.plugin;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import com.contactcenter.infrastructure.persistence.converter.EncryptedStringConverter;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
@@ -50,7 +51,7 @@ import java.util.UUID;
 @Repository
 class TenantPluginInstallationRepository extends TenantAwareRepository {
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMappers.legacy();
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
 
     /** Klucz JSON pod którym przechowywany jest ciphertext Base64 w kolumnie {@code jsonb}. */
@@ -598,7 +599,7 @@ class TenantPluginInstallationRepository extends TenantAwareRepository {
         String ciphertext = encryptedStringConverter.convertToDatabaseColumn(plaintextConfigJson);
         try {
             return OBJECT_MAPPER.writeValueAsString(Map.of(ENCRYPTED_JSON_KEY, ciphertext));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[TenantPluginInstallationRepo] Błąd serializacji wrappera szyfrowania installation_config: {}",
                     e.getMessage());
             throw new IllegalStateException("Nie można zserializować zaszyfrowanej konfiguracji instalacji", e);
@@ -627,7 +628,7 @@ class TenantPluginInstallationRepository extends TenantAwareRepository {
             Map<String, String> wrapper = OBJECT_MAPPER.readValue(rawJson,
                     new TypeReference<Map<String, String>>() {});
             ciphertext = wrapper.get(ENCRYPTED_JSON_KEY);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[TenantPluginInstallationRepo] installation_config nie jest poprawnym JSON-em "
                     + "wrappera szyfrowania, nie można odszyfrować: {}", e.getMessage());
             throw new InstallationConfigFormatException("Nieprawidłowy format zaszyfrowanej konfiguracji instalacji", e);
@@ -644,7 +645,7 @@ class TenantPluginInstallationRepository extends TenantAwareRepository {
     private static String writeJsonList(List<String> values) {
         try {
             return OBJECT_MAPPER.writeValueAsString(values != null ? values : List.of());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[TenantPluginInstallationRepo] Błąd serializacji grantedPermissions: {}", e.getMessage());
             throw new IllegalArgumentException("Nie można serializować grantedPermissions do JSON", e);
         }
@@ -656,7 +657,7 @@ class TenantPluginInstallationRepository extends TenantAwareRepository {
         }
         try {
             return OBJECT_MAPPER.readValue(json, STRING_LIST_TYPE);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[TenantPluginInstallationRepo] Błąd deserializacji grantedPermissions: {}", e.getMessage());
             return new ArrayList<>();
         }

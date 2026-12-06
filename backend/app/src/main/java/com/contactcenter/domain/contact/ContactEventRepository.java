@@ -3,8 +3,8 @@ package com.contactcenter.domain.contact;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -275,7 +275,7 @@ class ContactEventRepository extends TenantAwareRepository {
         }
         try {
             return objectMapper.writeValueAsString(metadata);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[ContactEventRepo] Błąd serializacji metadata: {}", e.getMessage());
             return "{}";
         }

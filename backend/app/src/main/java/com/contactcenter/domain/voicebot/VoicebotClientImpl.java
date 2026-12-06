@@ -1,7 +1,7 @@
 package com.contactcenter.domain.voicebot;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyNamingStrategies;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -37,8 +37,9 @@ class VoicebotClientImpl implements VoicebotClient {
         this.voicebotUrl = voicebotUrl;
         // Kopia Spring-owego ObjectMapper (ma ParameterNamesModule + record support)
         // z SNAKE_CASE do zgodności z Pydantic
-        this.objectMapper = springObjectMapper.copy()
-                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        this.objectMapper = springObjectMapper.rebuild()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .build();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(1))
                 .version(java.net.http.HttpClient.Version.HTTP_1_1)
@@ -51,7 +52,7 @@ class VoicebotClientImpl implements VoicebotClient {
     public Optional<TurnResponse> processTurn(TurnRequest request) {
         try {
             // Budujemy JSON ręcznie przez ObjectNode – omijamy problemy z serializacją Java record
-            com.fasterxml.jackson.databind.node.ObjectNode node = objectMapper.createObjectNode();
+            tools.jackson.databind.node.ObjectNode node = objectMapper.createObjectNode();
             node.put("session_id",   request.sessionId());
             node.put("tenant_id",    request.tenantId());
             node.put("contact_id",   request.contactId());
@@ -97,7 +98,7 @@ class VoicebotClientImpl implements VoicebotClient {
         try {
             String audioBase64 = Base64.getEncoder().encodeToString(audioBytes);
 
-            com.fasterxml.jackson.databind.node.ObjectNode node = objectMapper.createObjectNode();
+            tools.jackson.databind.node.ObjectNode node = objectMapper.createObjectNode();
             node.put("audio_base64", audioBase64);
             node.put("audio_format", audioFormat);
             String requestBody = objectMapper.writeValueAsString(node);

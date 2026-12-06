@@ -1,11 +1,12 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
 import java.util.UUID;
 
 /**
@@ -38,7 +39,7 @@ public record PluginSyncEnvelope(int v, String src, Type type, UUID tenantId, UU
                                  @JsonInclude(JsonInclude.Include.NON_NULL) String sig) {
 
     public static final int VERSION = 1;
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMappers.legacy();
 
     public enum Type { INSTALLATION_CHANGED, VERSION_REVOKED, CIRCUIT_OPENED, CIRCUIT_CLOSED }
 
@@ -68,12 +69,12 @@ public record PluginSyncEnvelope(int v, String src, Type type, UUID tenantId, UU
     public String toJson() {
         try {
             return JSON.writeValueAsString(this);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Nie można zserializować koperty plugin-sync", e);
         }
     }
 
-    public static PluginSyncEnvelope fromJson(byte[] body) throws IOException {
+    public static PluginSyncEnvelope fromJson(byte[] body) throws JacksonException {
         return JSON.readValue(body, PluginSyncEnvelope.class);
     }
 

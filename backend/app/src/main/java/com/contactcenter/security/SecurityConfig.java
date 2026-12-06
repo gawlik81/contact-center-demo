@@ -4,12 +4,14 @@ import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DefaultAuthenticationEventPublisher;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -218,34 +220,30 @@ public class SecurityConfig {
     // =========================================================================
 
     /**
-     * Provider autentykacji: ładuje użytkownika przez UserDetailsService + weryfikuje hasło bcrypt.
+     * AuthenticationManager used by {@code AuthServiceImpl#login}: one {@link DaoAuthenticationProvider} (loads the
+     * user via {@link UserDetailsServiceImpl}, verifies the bcrypt hash).
      *
-     * <p>{@link DaoAuthenticationProvider} wywołuje:
+     * <p>{@link DaoAuthenticationProvider} calls:
      * <ol>
      *   <li>{@code UserDetailsService.loadUserByUsername(tenantId:email)}</li>
      *   <li>{@code PasswordEncoder.matches(rawPassword, encodedPassword)}</li>
      * </ol>
+     *
+     * <p>The provider is deliberately NOT a bean: an {@code AuthenticationProvider} bean makes Spring Security log
+     * "Global AuthenticationManager configured with an AuthenticationProvider bean" (the global manager would be
+     * built from it, while the application only needs this manager). The manager is built explicitly instead, the
+     * same way {@code AuthenticationConfiguration} would build it (a {@link ProviderManager} over the provider,
+     * credentials erased, authentication events published), so the login behaviour is unchanged.
      */
     @Bean
-    public DaoAuthenticationProvider authenticationProvider() {
+    public AuthenticationManager authenticationManager(ApplicationEventPublisher eventPublisher) {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder);
         // Nie ujawniamy czy konto istnieje czy hasło jest złe (security best practice)
         provider.setHideUserNotFoundExceptions(true);
-        return provider;
-    }
-
-    /**
-     * AuthenticationManager – wstrzykiwany do AuthService do wywołania autentykacji.
-     *
-     * <p>Spring Boot 3 wymaga jawnego beana – nie konfiguruje go automatycznie
-     * gdy definiujemy własny {@code SecurityFilterChain}.
-     */
-    @Bean
-    public AuthenticationManager authenticationManager(
-            AuthenticationConfiguration authenticationConfiguration
-    ) throws Exception {
-        return authenticationConfiguration.getAuthenticationManager();
+        ProviderManager manager = new ProviderManager(provider);
+        manager.setAuthenticationEventPublisher(new DefaultAuthenticationEventPublisher(eventPublisher));
+        return manager;
     }
 
     // =========================================================================

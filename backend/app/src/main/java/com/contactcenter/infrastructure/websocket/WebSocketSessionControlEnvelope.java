@@ -1,14 +1,14 @@
 package com.contactcenter.infrastructure.websocket;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.websocket.SessionCloseReason;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
 import java.util.UUID;
 
 /**
@@ -45,8 +45,9 @@ public record WebSocketSessionControlEnvelope(int v, String src, Type type, UUID
 
     public static final int VERSION = 1;
 
-    private static final ObjectMapper MAPPER = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper MAPPER = JsonMappers.legacyBuilder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
 
     public enum Type { CLOSE_USER, CLOSE_SESSION, CLOSE_USER_EXCEPT_SESSION, CLOSE_TENANT }
 
@@ -73,12 +74,12 @@ public record WebSocketSessionControlEnvelope(int v, String src, Type type, UUID
     public String toJson() {
         try {
             return MAPPER.writeValueAsString(this);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Cannot serialize WebSocket session-control envelope", e);
         }
     }
 
-    public static WebSocketSessionControlEnvelope fromJson(byte[] json) throws IOException {
+    public static WebSocketSessionControlEnvelope fromJson(byte[] json) throws JacksonException {
         return MAPPER.readValue(json, WebSocketSessionControlEnvelope.class);
     }
 

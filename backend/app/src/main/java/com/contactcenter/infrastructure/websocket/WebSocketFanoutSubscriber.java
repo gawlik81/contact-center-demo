@@ -3,7 +3,6 @@ package com.contactcenter.infrastructure.websocket;
 import com.contactcenter.security.StompDestinations;
 import com.contactcenter.security.StompPrincipal;
 import com.contactcenter.security.TenantContext;
-import java.io.IOException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -77,7 +76,7 @@ public class WebSocketFanoutSubscriber {
         WebSocketFanoutEnvelope envelope;
         try {
             envelope = WebSocketFanoutEnvelope.fromJson(body);
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             drop("malformed", e.getClass().getSimpleName());
             return;
         }

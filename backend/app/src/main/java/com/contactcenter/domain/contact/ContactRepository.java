@@ -3,8 +3,8 @@ package com.contactcenter.domain.contact;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import com.contactcenter.domain.routing.RoutingService;
 import com.contactcenter.infrastructure.lock.AgentAssignmentLock;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -1769,7 +1769,7 @@ class ContactRepository extends TenantAwareRepository {
     try {
       return objectMapper.writeValueAsString(metadata);
     }
-    catch (JsonProcessingException e) {
+    catch (JacksonException e) {
       log.warn("[ContactRepo] Błąd serializacji channelMetadata: {}", e.getMessage());
       throw new IllegalArgumentException("channelMetadata nie może zostać zserializowane do JSON: "
           + e.getOriginalMessage(), e);

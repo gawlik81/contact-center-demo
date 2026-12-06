@@ -3,8 +3,8 @@ package com.contactcenter.api.social;
 import com.contactcenter.domain.social.SocialPlatform;
 import com.contactcenter.domain.social.IncomingSocialMessage;
 import com.contactcenter.domain.social.SocialMessagePublisher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -152,8 +152,8 @@ public class SocialWebhookController {
             JsonNode root = objectMapper.readTree(rawPayload);
 
             // Walidacja – upewnij się że to zdarzenie od strony Facebook
-            if (!"page".equals(root.path("object").asText())) {
-                log.warn("[WebhookFB] Nieoczekiwany object type: {}", root.path("object").asText());
+            if (!"page".equals(root.path("object").asString())) {
+                log.warn("[WebhookFB] Nieoczekiwany object type: {}", root.path("object").asString());
                 return ResponseEntity.ok().build();
             }
 
@@ -164,7 +164,7 @@ public class SocialWebhookController {
             }
 
             for (JsonNode entry : entries) {
-                String pageId = entry.path("id").asText();
+                String pageId = entry.path("id").asString();
                 JsonNode messagingList = entry.path("messaging");
 
                 if (!messagingList.isArray() || messagingList.isEmpty()) {
@@ -203,7 +203,7 @@ public class SocialWebhookController {
             }
 
             for (JsonNode entry : entries) {
-                String pageId = entry.path("id").asText();
+                String pageId = entry.path("id").asString();
                 JsonNode messagingList = entry.path("messaging");
 
                 if (!messagingList.isArray() || messagingList.isEmpty()) {
@@ -250,8 +250,8 @@ public class SocialWebhookController {
         try {
             JsonNode root = objectMapper.readTree(rawPayload);
 
-            if (!"whatsapp_business_account".equals(root.path("object").asText())) {
-                log.warn("[WebhookWA] Nieoczekiwany object type: {}", root.path("object").asText());
+            if (!"whatsapp_business_account".equals(root.path("object").asString())) {
+                log.warn("[WebhookWA] Nieoczekiwany object type: {}", root.path("object").asString());
                 return ResponseEntity.ok().build();
             }
 
@@ -300,7 +300,7 @@ public class SocialWebhookController {
      */
     private void parseFacebookEvent(String pageId, JsonNode messagingEvent) {
         try {
-            String senderExternalId = messagingEvent.path("sender").path("id").asText();
+            String senderExternalId = messagingEvent.path("sender").path("id").asString();
             JsonNode messageNode = messagingEvent.path("message");
 
             if (messageNode.isMissingNode()) {
@@ -308,8 +308,8 @@ public class SocialWebhookController {
                 return;
             }
 
-            String externalMessageId = messageNode.path("mid").asText();
-            String text = messageNode.path("text").asText(null);
+            String externalMessageId = messageNode.path("mid").asString();
+            String text = messageNode.path("text").asString(null);
 
             if (externalMessageId.isBlank()) {
                 log.warn("[WebhookFB] Brak mid w zdarzeniu – pomijam");
@@ -344,7 +344,7 @@ public class SocialWebhookController {
      */
     private void parseInstagramEvent(String pageId, JsonNode messagingEvent) {
         try {
-            String senderExternalId = messagingEvent.path("sender").path("id").asText();
+            String senderExternalId = messagingEvent.path("sender").path("id").asString();
             JsonNode messageNode = messagingEvent.path("message");
 
             if (messageNode.isMissingNode()) {
@@ -352,8 +352,8 @@ public class SocialWebhookController {
                 return;
             }
 
-            String externalMessageId = messageNode.path("mid").asText();
-            String text = messageNode.path("text").asText(null);
+            String externalMessageId = messageNode.path("mid").asString();
+            String text = messageNode.path("text").asString(null);
 
             if (externalMessageId.isBlank()) {
                 log.warn("[WebhookIG] Brak mid w zdarzeniu – pomijam");
@@ -408,7 +408,7 @@ public class SocialWebhookController {
     private void parseWhatsAppChange(JsonNode change) {
         try {
             JsonNode value = change.path("value");
-            String phoneNumberId = value.path("metadata").path("phone_number_id").asText();
+            String phoneNumberId = value.path("metadata").path("phone_number_id").asString();
 
             JsonNode messages = value.path("messages");
             if (!messages.isArray() || messages.isEmpty()) {
@@ -430,9 +430,9 @@ public class SocialWebhookController {
      */
     private void parseWhatsAppMessage(String phoneNumberId, JsonNode msg) {
         try {
-            String from = msg.path("from").asText();
-            String externalMessageId = msg.path("id").asText();
-            String type = msg.path("type").asText("text");
+            String from = msg.path("from").asString();
+            String externalMessageId = msg.path("id").asString();
+            String type = msg.path("type").asString("text");
 
             if (externalMessageId.isBlank()) {
                 log.warn("[WebhookWA] Brak id wiadomości – pomijam");
@@ -442,7 +442,7 @@ public class SocialWebhookController {
             // Wyciągnij treść w zależności od typu wiadomości
             String text = null;
             if ("text".equals(type)) {
-                text = msg.path("text").path("body").asText(null);
+                text = msg.path("text").path("body").asString(null);
             } else {
                 log.info("[WebhookWA] Typ wiadomości '{}' – zapisuję bez treści (stub)", type);
             }

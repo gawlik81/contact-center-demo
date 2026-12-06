@@ -6,9 +6,9 @@ import com.contactcenter.domain.social.SocialIntegrationDecrypted;
 import com.contactcenter.domain.social.SocialIntegrationService;
 import com.contactcenter.domain.social.SocialPlatform;
 import com.contactcenter.domain.social.SocialMediaAdapter;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -171,7 +171,7 @@ public class WhatsAppAdapter implements SocialMediaAdapter {
 
         try {
             return objectMapper.writeValueAsString(body);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new WhatsAppApiException("Błąd serializacji treści wiadomości WhatsApp", e);
         }
     }

@@ -13,7 +13,6 @@ import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -152,7 +151,7 @@ public class PluginSyncBus {
         PluginSyncEnvelope envelope;
         try {
             envelope = PluginSyncEnvelope.fromJson(body);
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             drop("malformed");
             return;
         }

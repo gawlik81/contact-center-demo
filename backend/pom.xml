@@ -8,7 +8,7 @@
     <!-- ===================================================================
          Root POM – Contact Center SaaS Backend
          Multi-module Maven project
-         Java 21 + Spring Boot 3.5.x
+         Java 21 + Spring Boot 4.0.x
          =================================================================== -->
 
     <groupId>com.contactcenter</groupId>
@@ -17,7 +17,7 @@
     <packaging>pom</packaging>
 
     <name>Contact Center Backend (Root)</name>
-    <description>Multi-tenant Contact Center SaaS – Spring Boot 3.x backend</description>
+    <description>Multi-tenant Contact Center SaaS – Spring Boot 4.x backend</description>
 
     <modules>
         <module>plugin-sdk</module>
@@ -30,7 +30,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.16</version>
+        <version>4.0.10</version>
         <relativePath/>
     </parent>
 
@@ -43,7 +43,7 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <!-- Wersje zależności nieujętych w Spring Boot BOM -->
-        <springdoc.version>2.10.1</springdoc.version>
+        <springdoc.version>3.0.3</springdoc.version>
         <mapstruct.version>1.6.3</mapstruct.version>
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
         <jjwt.version>0.12.6</jjwt.version>

@@ -23,12 +23,9 @@ import java.util.UUID;
  *
  * <p>Wzorzec identyczny do {@code TenantRetentionPolicyRepository}: odczyt jawną listą kolumn +
  * ręczne mapowanie {@code List<Object[]>} → encja przez {@link #mapRow}, zapis przez natywny SQL
- * z {@code EntityManager}. CELOWO NIE używamy {@code em.createNativeQuery(sql, RetentionPurgeLog.class)}
- * (mapowanie przez {@code resultClass}) — ta encja ma {@code @Enumerated(EnumType.STRING)} na
- * {@code dataCategory} i {@code triggerType} oraz Lombokowy {@code @AllArgsConstructor}; ta sama
- * kombinacja spowodowała {@code ClassCastException} (Hibernate {@code NativeQueryConstructorTransformer}
- * wywołujący konstruktor pozycyjnie z surową wartością JDBC) w {@code TenantRetentionPolicyRepository}
- * — patrz jego javadoc.
+ * z {@code EntityManager}. Reczne mapowanie zostaje (bez {@code em.createNativeQuery(sql, RetentionPurgeLog.class)}),
+ * ale NIE z powodu enumow: {@code ClassCastException} w {@code TenantRetentionPolicyRepository} wynikal z braku
+ * pakietu {@code domain.retention} w {@code @EntityScan} (naprawione w BE-278) — patrz javadoc tamtego repozytorium.
  */
 @Slf4j
 @Repository

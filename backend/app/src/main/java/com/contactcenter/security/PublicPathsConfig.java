@@ -11,7 +11,7 @@ import java.util.List;
  * Prefiksy dopasowywane są przez {@code startsWith}; te bez końcowego slasha ({@code /ws}, {@code /api/logs})
  * łapią też look-alike ({@code /wsfoo}) – dziś brak takich mapowań, prefiksów celowo nie zmieniamy (BE-263, P4).
  * Lista w {@link SecurityConfig} używa wzorców Spring Security (z {@code /**}) i jest
- * utrzymywana ręcznie – zgodność z tą listą nie jest pokryta testem (osobny ticket).
+ * utrzymywana ręcznie – zgodność z tą listą pilnuje {@code PublicPathsSecurityConsistencyMvcTest} (BE-264).
  *
  * <p>Dodając nowy publiczny endpoint: zaktualizuj obie listy. Zdecyduj też, czy
  * {@code CrossTenantAspect} ma wyciszać ERROR dla tego prefiksu (BE-261: test spójności to wymusi).

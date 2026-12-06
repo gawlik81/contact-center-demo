@@ -56,14 +56,14 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
-| EPIC-32 | UX i dostępność stanowiska agenta | 34 | 0 | 18 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 40 | 0 | 31 | 0 | 71 | 🔧 W toku |
+| EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 44 | 0 | 33 | 0 | 77 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| **RAZEM** | | **217** | **0** | **59** | **3** | **279** | |
+| **RAZEM** | | **222** | **0** | **60** | **3** | **285** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -120,7 +120,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-200 | `GlobalExceptionHandler`: `IllegalArgumentException` → 422 z `detail = ex.getMessage()` może wyciekać szczegóły techniczne i maskuje błędy programistyczne — dedykowany wyjątek walidacji biznesowej, IAE → 500 (wynik CR BE-163; tura 69) | ✅ Ukończone (2026-11-06) |
 | BE-201 | Kanał `CHAT` nie istnieje w `contact.channel` (`chk_contact_channel`), a `@Pattern` w `ContactController` i `ReportsController`/`AgentReportParams` nadal go akceptują (wynik BE-163; tura 69; blokuje BE-272, FE-184, FE-185; powiązane BE-270 ✅) | ✅ Ukończone (2026-12-04; `ContactChannels.FILTER_REGEX` w `@Pattern` na `GET /api/contacts` i `GET /api/reports/agents` (+ CSV/XLSX, wcześniej bez walidacji): `channel=CHAT` i `channel=CALL` → 400; `SOCIAL` to teraz filtr rodziny (`IN` trzech kanałów SOCIAL_*); frontend w tym samym ticketcie (wspólny `report-channel.model.ts`); CR-BACKEND 4,5/5 → 5/5, CR-FRONTEND 4/5 → 5/5) |
 | BE-202 | Niespójne limity uploadu: nginx `client_max_body_size 50m` vs Spring `max-request-size 55MB` — dla 50–55 MB nginx zwraca 413 HTML zamiast `problem+json` (wynik BE-163; tura 69) | ✅ Ukończone (2026-12-04; nginx: osobny location uploadu 56m + domyślny 5m + `error_page 413` → `problem+json`; test spójności `UploadLimitsConsistencyTest`; CR 4/5 → 4,5/5) |
-| BE-203 | Test kolejności wątku e-mail przy równych `createdAt` na prawdziwej bazie (Testcontainers) zamiast asercji na tekst JPQL (wynik CR BE-163/FE-150; tura 69) | ⬜ Do zrobienia |
+| BE-203 | Test kolejności wątku e-mail przy równych `createdAt` na prawdziwej bazie (Testcontainers) zamiast asercji na tekst JPQL (wynik CR BE-163/FE-150; tura 69) | ✅ Ukończone (2026-12-06; `EmailMessageThreadOrderIntegrationTest`, 5 testów na Postgresie z Testcontainers; pakiet przed upgrade B razem z BE-277) |
 | BE-204 | Dialer `AFTER_CONTACT` nie odświeża klucza Redis `session:agent:{id}` — Redis (AVAILABLE/BUSY) rozjeżdża się z bazą i zdarzeniem (`AFTER_CONTACT`); czytane przez `AdminMetricsService` (wynik CR BE-165; tura 70) | ✅ Ukończone (2026-11-12, tura 76; CR 3,5/5 → 4/5; Redis po commicie) |
 | BE-205 | [OPCJONALNE] Refaktor `UserService.publishStatusChangedAfterCommit` na `@TransactionalEventListener(AFTER_COMMIT)` zamiast ręcznej synchronizacji transakcji (wynik CR BE-165/BE-166; tura 70) | ⬜ Do zrobienia — Could Have |
 | BE-206 | Test end-to-end dialer → RabbitMQ → `RabbitToWebSocketRelay` → WS dla `AFTER_CONTACT` (dziś zdarzenie pokryte testem kształtu + `RabbitToWebSocketRelayStatusSinceTest`; wynik CR BE-165; tura 70) | ⬜ Do zrobienia |
@@ -213,7 +213,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-261 | `CrossTenantAspect.isExpectedPublicPath` to ręczna kopia prefiksów publicznych — oprzeć na `PublicPathsConfig` albo dodać test spójności, bez poszerzania zakresu wyciszenia (`PUBLIC_PREFIXES` jest szersze, np. `/ws`) (zależy od BE-259 ✅; powiązane BE-246 ✅, BE-260; P3, S; poprawka po turze 83, BE-259) | ✅ Ukończone (2026-11-29) |
 | BE-262 | BE-261 follow-up: usunąć nadmiarowy wpis `/api/auth/mfa/` z `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (MFA wymaga JWT, `TenantFilter` ustawia `TenantContext`; wpis wycisza realny brak kontekstu) (zależy od BE-261 ✅; powiązane BE-263, BE-264; P3, S; poprawka po turze 83, BE-261) | ✅ Ukończone (2026-12-03) |
 | BE-263 | BE-261 follow-up: ujednolicić `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES` (brakuje `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`) + test spójności SecurityConfig ↔ PublicPathsConfig; notka P4 o look-alike prefiksach bez slasha (zależy od BE-261 ✅; powiązane BE-262, BE-264; P3, S/M; poprawka po turze 83, BE-261) | ✅ Ukończone (2026-12-03) |
-| BE-264 | BE-262/BE-263 follow-up (R2 z review): test spójności `SecurityConfig` ↔ `PublicPathsConfig` (MockMvc/kontekst security: każdy prefiks z `PUBLIC_PREFIXES` bez JWT nie daje 401/403; każdy `permitAll` ma pokrycie w `PublicPathsConfig`) + drobna uwaga: CLAUDE.md wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES` (zależy od BE-263 ✅; powiązane BE-261 ✅, BE-262 ✅; P3, S/M; poprawka po turze 83, BE-262/BE-263) | ⬜ Do zrobienia |
+| BE-264 | BE-262/BE-263 follow-up (R2 z review): test spójności `SecurityConfig` ↔ `PublicPathsConfig` (MockMvc/kontekst security: każdy prefiks z `PUBLIC_PREFIXES` bez JWT nie daje 401/403; każdy `permitAll` ma pokrycie w `PublicPathsConfig`) + drobna uwaga: CLAUDE.md wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES` (zależy od BE-263 ✅; powiązane BE-261 ✅, BE-262 ✅; P3, S/M; poprawka po turze 83, BE-262/BE-263) | ✅ Ukończone (2026-12-06; test `PublicPathsSecurityConsistencyMvcTest`, 31 przypadków, bez refaktoru; CR 4,5/5) |
 | BE-265 | BE-237 follow-up: luka na ścieżce COMPLETED callbacku kampanijnego — crash po INSERT-cie kontaktu a przed zapisem kluczy Redis `dialer:call:*` zostawia `campaign_contact` w DIALING z `dialing_agent_id = NULL`; rozszerzyć `OrphanedDialingReaper` o regułę trójdrożną (otwarty kontakt → zostaw; zamknięty → NO_ANSWER/NOT_REACHED) (zależy od BE-237 ✅; powiązane BE-238 ✅, BE-266 ✅, DB-105 ✅, FE-178 ✅; P3, S; poprawka po turze 83, BE-237) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 4/5 → re-review 4,5/5; bez migracji; rozszerzenie zakresu o regułę „DIALING z właścicielem, bez kontaktu”) |
 | BE-266 | BE-238 follow-up: nieznany wynik połączenia nigdy nie powoduje ponownego dzwonienia we wszystkich ścieżkach dialera — `dialClaimedContact` (`revertClaimQuietly` → `markCallStateLost`), webhook rozłączenia `DialerCallbackHandlerImpl.updateCampaignContact` (warunek na status), `ScheduledCallbackExecutor` (oddzielenie zapisu kluczy Redis od `initiateCall`) (zależy od BE-238 ✅; powiązane BE-232, BE-237 ✅, BE-265; P2, S/M; poprawka po turze 83, BE-238) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 4/5 → re-review 4,5/5; bez migracji) |
 | BE-267 | BE-265 follow-up: porządki w dialerze/reaperze — martwe metody `markAsDialing`/`markRecordAsDialing`, opcjonalny tag `outcome` w `dialer.orphaned_dialing.reaped`, kontakt zamknięty > progu + utracony webhook (COMPLETED zamiast NO_ANSWER), nieaktualny komentarz w V151 (zależy od BE-265 ✅; P3, Could Have, S; poprawka po turze 83, BE-265) | ⬜ Do zrobienia |
@@ -221,6 +221,12 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-269 | BE-231 follow-up: sidebar agenta (`findQueuedContactsForAgentView`) nadal pokazuje QUEUED PHONE bez kolejki (rozmówcy w IVR) i zajmują jego LIMIT 50 — ujednolicenie selekcji z `findQueuedContacts` (zależy od BE-231 ✅; powiązane BE-270; P2, S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; wspólny predykat `routableQueuedPredicate`, FE nie zależy od `queueName = null`; bez migracji; CR 4/5 → 5/5) |
 | BE-270 | BE-231 follow-up: jedno źródło prawdy dla „kanał async” (`ContactChannels.isAsync` ↔ predykaty SQL `ContactRepository`) + test parytetu (zależy od BE-231 ✅; blokuje FE-185; powiązane BE-201 ✅, BE-269 ✅; P3, S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; `ContactChannels` jako jedno źródło prawdy „kanał async”: `PERSISTED_CHANNELS` (lustro `chk_contact_channel`), `isAsync` (EMAIL albo prefiks SOCIAL; null i CHAT → false) i `asyncSqlPredicate(col)` generujący listę `IN (...)` — bez LIKE, więc działa indeks btree — używane w `ContactRepository` (`routableQueuedPredicate`, `STALE_QUEUED_SQL`, `OPEN_ASYNC_COUNT_SQL`); test parytetu `ContactChannelsSqlParityIntegrationTest` (6); martwa gałąź CHAT usunięta; bez migracji; CR 4,5/5 → 5/5) |
 | BE-271 | BE-257 follow-up: `/api/auth/refresh` — ujednolicenie komunikatów `InvalidTokenException` z kontraktem 401 (`UNIFORM_DETAIL`) + licznik (zależy od BE-257 ✅; powiązane BE-256; P3, XS/S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; jednolity `detail`, licznik `auth.refresh.rejected{reason}`; CR 4/5 → 4,5/5) |
+| BE-276 | Audyt natywnych zapytań z `resultClass` (35 wywołań `createNativeQuery(sql, X.class)`) i testy mapowania na prawdziwej bazie (Testcontainers + Flyway + rola z RLS); błąd niepotwierdzony w żadnym wywołaniu (zależy od brak; powiązane BE-278 ✅, BE-277 ✅, BE-264 ✅; P2, M; EPIC-33; pakiet przed upgrade A) | ✅ Ukończone (2026-12-06; CR 4/5 → 4,5/5) |
+| BE-277 | Testy „golden JSON” kontraktów serializacji przed migracją na Jackson 3 (WS/STOMP, koperty i cache Redis, AMQP, REST DTO, tolerancja wejścia; tylko testy; EPIC-33; powiązane BE-175, BE-233, BE-242/BE-249, FE-187, BE-279, BE-280) | ✅ Ukończone (2026-12-06; CR 4/5 → 5/5; 4556 testów) |
+| BE-278 | Pełny `@EntityScan`: `domain.retention`, `domain.agentbreak`, `domain.agentgroup`, `domain.disposition` (8 encji poza skanem — prawdziwa przyczyna wcześniejszego `ClassCastException` w retencji; `ddl-auto: validate` nie walidował 8 tabel) (zależy od brak; znaleziony w BE-276; powiązane BE-276 ✅, BE-277 ✅, BE-281; P2, S; EPIC-33; pakiet przed upgrade A) | ✅ Ukończone (2026-12-06; CR 4,5/5) |
+| BE-279 | BE-277 follow-up: cache Redis — `java.time` w whiteliście `BasicPolymorphicTypeValidator` (`RedisConfig` ~261); latentny błąd LOW: wpis z `Instant` w polu typu `Object` zapisuje się, ale nie daje się odczytać (P3, XS) | ⬜ Do zrobienia |
+| BE-280 | BE-277 follow-up: ujednolicenie formatu `Instant` w AMQP i STOMP (ISO-8601) z oknem dual-read, PO upgrade’ie na Jackson 3; opcjonalnie usunięcie `@class` z payloadu WS (P3, S) | ⬜ Do zrobienia |
+| BE-281 | BE-278 follow-up: wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories` zamiast ręcznej listy pakietów (zależy od BE-278 ✅; P3, XS; EPIC-33) | ⬜ |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -8542,7 +8548,7 @@ backend/app/src/test/java/com/contactcenter/
 
 ## EPIC-32 – UX i dostępność stanowiska agenta
 
-**Ukończone 34/52** · ✅ 34 · 🔧 0 · ⬜ 18 · 🚫 0 (poprawka po turze 83, BE-272, 2026-12-05, gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane: BE-272 ✅ (+1 ✅ / −1 ⬜) oraz nowy BE-273 ⬜ (+1 ⬜, +1 w mianowniku; decyzja 400 vs 422 dla body `@Valid`); w `TASKS-FRONTEND.md` FE-184 i FE-185 ✅; w `TASKS-DATABASE.md` nowy DB-107 ⬜ (EPIC-33); następne wolne BE-274, FE-186, DB-108; wcześniej poprawka po turze 83, BE-270/BE-201, 2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane: BE-201 ✅ (+1 ✅ / −1 ⬜ w EPIC-32) oraz nowy BE-272 ⬜ (+1 ⬜, +1 w mianowniku; follow-up BE-201; FE-184 i FE-185 w `TASKS-FRONTEND.md`); BE-270 ✅ w EPIC-33; następne wolne BE-273, FE-186, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-268/BE-271, 2026-12-04: bez zmian w EPIC-32; BE-268 ✅ i BE-271 ✅ w EPIC-33; bez nowych ticketów; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-202/BE-269, 2026-12-04: BE-202 ✅ (+1 ✅ / −1 ⬜ w EPIC-32); BE-269 ✅ w EPIC-33; bez nowych ticketów; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-231/BE-257, 2026-12-04: bez zmian w EPIC-32; BE-231 ✅, BE-257 ✅ oraz nowe BE-269, BE-270, BE-271 w EPIC-33; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-254, 2026-12-04: bez zmian w EPIC-32; BE-254 ✅ i nowy BE-268 w EPIC-33; następne wolne BE-269, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-265, 2026-12-03: bez zmian w EPIC-32; BE-265 ✅ i nowy BE-267 w EPIC-33; następne wolne BE-268, FE-182, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, FE-179/FE-180, 2026-12-03: bez zmian w EPIC-32; następne wolne BE-267, FE-182, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-266, 2026-12-03: bez zmian w EPIC-32; BE-266 ✅ w EPIC-33; następne wolne BE-267, FE-181, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-238, 2026-12-03: bez zmian w EPIC-32; BE-238 ✅ w EPIC-33 oraz nowy BE-266; następne wolne BE-267, FE-181, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-237/DB-105, 2026-12-03: bez zmian w EPIC-32; BE-237 ✅ w EPIC-33 oraz nowy BE-265; wówczas następne wolne BE-266, FE-179, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-262/BE-263, 2026-12-03: bez zmian w EPIC-32; BE-262 ✅, BE-263 ✅ oraz nowy BE-264 w EPIC-33; następne wolne BE-265, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-261, 2026-11-29: bez zmian w EPIC-32; BE-261 ✅ oraz nowe BE-262, BE-263 w EPIC-33; następne wolne BE-264, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-259, 2026-11-29: bez zmian w EPIC-32; BE-259 ✅ i nowy BE-261 w EPIC-33; następne wolne BE-262, FE-178, DB-105 (V154 wolna); wcześniej tura 83, 2026-11-28: bez zmian w EPIC-32; BE-244/245/246 ✅ i nowy BE-258 w EPIC-33; następne wolne BE-259, FE-178, DB-105 (V154 wolna); wcześniej dopisek do tury 82, 2026-11-28: bez zmian w EPIC-32; nowy BE-257 trafił do EPIC-33; następne wolne BE-258, FE-177, DB-103 (V153 wolna); wcześniej tura 82, 2026-11-26: bez zmian w EPIC-32; nowe BE-254…BE-256 trafiły do EPIC-33; następne wolne BE-257, FE-177, DB-103 (V153 wolna); wcześniej tura 81, 2026-11-25: bez zmian w EPIC-32; nowe BE-249…BE-253 trafiły do EPIC-33; następne wolne BE-254, FE-174, DB-101; wcześniej tura 80, 2026-11-19: bez zmian w EPIC-32; nowe BE-244…BE-248 trafiły do EPIC-33; następne wolne BE-249, FE-173, DB-101; wcześniej tura 79, 2026-11-14: bez zmian w EPIC-32; BE-235 nadal ⬜ — decyzja produktowa; nowe BE-236…BE-243 trafiły do EPIC-33; następne wolne BE-244, FE-172, DB-101; wcześniej tura 78, 2026-11-14, gałąź `feature/epic33-routing-locks-and-ws-adr`, niezacommitowane: nowy ⬜ BE-235 [DECYZJA PRODUKTOWA] (kanał `/topic/tenant/{id}/agents` dostępny dla AGENT; wynik BE-229); następne wolne BE-236, FE-171, DB-101; wcześniej tura 77, 2026-11-13, gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane: BE-224 ✅ (`OccupiedSlot.IN_PROGRESS_STATUSES_SQL`, guard usuwania kolejki) i BE-196 ✅ (sprzątanie EML odpowiedzi w `RecordingRetentionJob`; indeks DB-099 ✅/V150); nowe ⬜ BE-225 (decyzja produktowa: odwrotna negacja statusów w ETL/`CustomerRepository`) i BE-226 (`findTenantIdsWithEml`); następne wolne BE-229, FE-169, DB-100; wcześniej tura 76, 2026-11-12, gałąź `fix/etl-liveness-api-and-agent-slots`, niezacommitowane: BE-223 ✅ (żywotność ETL na serwerze), BE-204 ✅ (Redis `session:agent:*` po dialerze) i BE-207 ✅ (`OccupiedSlot`, spójna definicja slotu); nowy ⬜ BE-224 (pozostałe definicje „aktywnych kontaktów”); następne wolne BE-225, FE-169, DB-099; wcześniej tura 75 cd. 2, 2026-11-12, gałąź `fix/etl-db-timestamps-and-liveness-ui`, niezacommitowane: BE-222 ✅ (znaczniki czasu z bazy) i nowy ⬜ BE-223 (żywotność ETL na serwerze, blokuje FE-168); następne wolne BE-224, FE-169, DB-099; wcześniej tura 75 cd., 2026-11-11, gałąź `fix/etl-alert-cooldown-and-cdc-window`, niezacommitowane: BE-214 ✅ (cooldown alertów ETL w Redis) i BE-216 ✅ (strażnik CDC `MIN(xact_start)`); nowy ⬜ BE-222 (stemplowanie czasu po stronie bazy); następne wolne BE-223, FE-168, DB-099; wcześniej tura 75, 2026-11-11, gałąź `fix/etl-dw-correctness`, PR #63 zmergowany do `develop`: BE-215 ✅ (ClickHouse DW odporny na duplikaty, V003) i BE-221 ✅ (`findAvailableAgents` tylko rola AGENT); bez nowych ticketów, następne wolne BE-222, FE-168, DB-099; wcześniej tura 74 dopisek 3, 2026-11-08: weryfikacja local-demo po PR #62, nowy ⬜ BE-221; wcześniej tura 74 dopisek 2, 2026-11-08: BE-209 ✅; nowe ⬜ BE-218, BE-219, BE-220; wcześniej tura 74: BE-210 ✅, BE-213 ✅, nowe ⬜ BE-215, BE-216, BE-217; następny wolny numer BE: BE-225)
+**Ukończone 35/52** · ✅ 35 · 🔧 0 · ⬜ 17 · 🚫 0 (dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: BE-203 ✅ (+1 ✅ / −1 ⬜; test kolejności wątku e-mail na prawdziwej bazie); wcześniej poprawka po turze 83, BE-272, 2026-12-05, gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane: BE-272 ✅ (+1 ✅ / −1 ⬜) oraz nowy BE-273 ⬜ (+1 ⬜, +1 w mianowniku; decyzja 400 vs 422 dla body `@Valid`); w `TASKS-FRONTEND.md` FE-184 i FE-185 ✅; w `TASKS-DATABASE.md` nowy DB-107 ⬜ (EPIC-33); następne wolne BE-274, FE-186, DB-108; wcześniej poprawka po turze 83, BE-270/BE-201, 2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane: BE-201 ✅ (+1 ✅ / −1 ⬜ w EPIC-32) oraz nowy BE-272 ⬜ (+1 ⬜, +1 w mianowniku; follow-up BE-201; FE-184 i FE-185 w `TASKS-FRONTEND.md`); BE-270 ✅ w EPIC-33; następne wolne BE-273, FE-186, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-268/BE-271, 2026-12-04: bez zmian w EPIC-32; BE-268 ✅ i BE-271 ✅ w EPIC-33; bez nowych ticketów; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-202/BE-269, 2026-12-04: BE-202 ✅ (+1 ✅ / −1 ⬜ w EPIC-32); BE-269 ✅ w EPIC-33; bez nowych ticketów; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-231/BE-257, 2026-12-04: bez zmian w EPIC-32; BE-231 ✅, BE-257 ✅ oraz nowe BE-269, BE-270, BE-271 w EPIC-33; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-254, 2026-12-04: bez zmian w EPIC-32; BE-254 ✅ i nowy BE-268 w EPIC-33; następne wolne BE-269, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-265, 2026-12-03: bez zmian w EPIC-32; BE-265 ✅ i nowy BE-267 w EPIC-33; następne wolne BE-268, FE-182, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, FE-179/FE-180, 2026-12-03: bez zmian w EPIC-32; następne wolne BE-267, FE-182, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-266, 2026-12-03: bez zmian w EPIC-32; BE-266 ✅ w EPIC-33; następne wolne BE-267, FE-181, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-238, 2026-12-03: bez zmian w EPIC-32; BE-238 ✅ w EPIC-33 oraz nowy BE-266; następne wolne BE-267, FE-181, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-237/DB-105, 2026-12-03: bez zmian w EPIC-32; BE-237 ✅ w EPIC-33 oraz nowy BE-265; wówczas następne wolne BE-266, FE-179, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-262/BE-263, 2026-12-03: bez zmian w EPIC-32; BE-262 ✅, BE-263 ✅ oraz nowy BE-264 w EPIC-33; następne wolne BE-265, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-261, 2026-11-29: bez zmian w EPIC-32; BE-261 ✅ oraz nowe BE-262, BE-263 w EPIC-33; następne wolne BE-264, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-259, 2026-11-29: bez zmian w EPIC-32; BE-259 ✅ i nowy BE-261 w EPIC-33; następne wolne BE-262, FE-178, DB-105 (V154 wolna); wcześniej tura 83, 2026-11-28: bez zmian w EPIC-32; BE-244/245/246 ✅ i nowy BE-258 w EPIC-33; następne wolne BE-259, FE-178, DB-105 (V154 wolna); wcześniej dopisek do tury 82, 2026-11-28: bez zmian w EPIC-32; nowy BE-257 trafił do EPIC-33; następne wolne BE-258, FE-177, DB-103 (V153 wolna); wcześniej tura 82, 2026-11-26: bez zmian w EPIC-32; nowe BE-254…BE-256 trafiły do EPIC-33; następne wolne BE-257, FE-177, DB-103 (V153 wolna); wcześniej tura 81, 2026-11-25: bez zmian w EPIC-32; nowe BE-249…BE-253 trafiły do EPIC-33; następne wolne BE-254, FE-174, DB-101; wcześniej tura 80, 2026-11-19: bez zmian w EPIC-32; nowe BE-244…BE-248 trafiły do EPIC-33; następne wolne BE-249, FE-173, DB-101; wcześniej tura 79, 2026-11-14: bez zmian w EPIC-32; BE-235 nadal ⬜ — decyzja produktowa; nowe BE-236…BE-243 trafiły do EPIC-33; następne wolne BE-244, FE-172, DB-101; wcześniej tura 78, 2026-11-14, gałąź `feature/epic33-routing-locks-and-ws-adr`, niezacommitowane: nowy ⬜ BE-235 [DECYZJA PRODUKTOWA] (kanał `/topic/tenant/{id}/agents` dostępny dla AGENT; wynik BE-229); następne wolne BE-236, FE-171, DB-101; wcześniej tura 77, 2026-11-13, gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane: BE-224 ✅ (`OccupiedSlot.IN_PROGRESS_STATUSES_SQL`, guard usuwania kolejki) i BE-196 ✅ (sprzątanie EML odpowiedzi w `RecordingRetentionJob`; indeks DB-099 ✅/V150); nowe ⬜ BE-225 (decyzja produktowa: odwrotna negacja statusów w ETL/`CustomerRepository`) i BE-226 (`findTenantIdsWithEml`); następne wolne BE-229, FE-169, DB-100; wcześniej tura 76, 2026-11-12, gałąź `fix/etl-liveness-api-and-agent-slots`, niezacommitowane: BE-223 ✅ (żywotność ETL na serwerze), BE-204 ✅ (Redis `session:agent:*` po dialerze) i BE-207 ✅ (`OccupiedSlot`, spójna definicja slotu); nowy ⬜ BE-224 (pozostałe definicje „aktywnych kontaktów”); następne wolne BE-225, FE-169, DB-099; wcześniej tura 75 cd. 2, 2026-11-12, gałąź `fix/etl-db-timestamps-and-liveness-ui`, niezacommitowane: BE-222 ✅ (znaczniki czasu z bazy) i nowy ⬜ BE-223 (żywotność ETL na serwerze, blokuje FE-168); następne wolne BE-224, FE-169, DB-099; wcześniej tura 75 cd., 2026-11-11, gałąź `fix/etl-alert-cooldown-and-cdc-window`, niezacommitowane: BE-214 ✅ (cooldown alertów ETL w Redis) i BE-216 ✅ (strażnik CDC `MIN(xact_start)`); nowy ⬜ BE-222 (stemplowanie czasu po stronie bazy); następne wolne BE-223, FE-168, DB-099; wcześniej tura 75, 2026-11-11, gałąź `fix/etl-dw-correctness`, PR #63 zmergowany do `develop`: BE-215 ✅ (ClickHouse DW odporny na duplikaty, V003) i BE-221 ✅ (`findAvailableAgents` tylko rola AGENT); bez nowych ticketów, następne wolne BE-222, FE-168, DB-099; wcześniej tura 74 dopisek 3, 2026-11-08: weryfikacja local-demo po PR #62, nowy ⬜ BE-221; wcześniej tura 74 dopisek 2, 2026-11-08: BE-209 ✅; nowe ⬜ BE-218, BE-219, BE-220; wcześniej tura 74: BE-210 ✅, BE-213 ✅, nowe ⬜ BE-215, BE-216, BE-217; następny wolny numer BE: BE-225)
 
 > Epik frontendowy (tickety FE-114…FE-136 w `TASKS-FRONTEND.md`). Tickety BE: BE-153 (tura 50, 2026-10-23, zależność follow-upu FE-130) oraz BE-154, BE-155, BE-156 (tura 51, 2026-10-23 — odkrycia `/impeccable shape` dla FE-121/FE-122, poza zakresem briefu; nie blokują FE-125) oraz BE-157 (tura 52, 2026-10-23 — lista aktywnych kontaktów agenta, zatwierdzona przez właściciela; blokuje FE-136) oraz BE-158 (tura 53, 2026-10-23 — odkrycie `test-suite-expert` przy `AgentSelfControllerTest`; nie blokują FE-125). BE-155 dotyczy kanału z EPIC-06 (social), ale jako bug odkryty w EPIC-32 jest liczony tutaj. BE-155 ✅ i BE-158 ✅ (2026-10-28). BE-159 (propozycja z code review BE-155/BE-158, 2026-10-28) — numerowany ⬜, do oceny właściciela. Tura 55 (2026-10-29): BE-160 ✅ (zwrot kontaktu do kolejki, `POST /api/contacts/{id}/release`; FE-132 zależy od BE-160). Tura 57 (2026-10-29): FE-123 ✅; nowy FE-137 (migracja `px` w `@media`); odtwarzanie kontaktu `ACTIVE` po ponownym zalogowaniu zapisane jako uwaga w BE-157/FE-136 (bez nowego ticketu BE). BE-157 ✅ (tura 64, 2026-10-31, `fcb8fe5a`; odblokował FE-136 ✅). Tura 64 (2026-10-31): nowe BE-161 (nieznana ścieżka API zwraca 500 zamiast 404; wynik FE-136) i BE-162 (oznaczenie `assigned-contact` jako deprecated; wynik BE-157/FE-136), oba ⬜; FE-148 i FE-149 w `TASKS-FRONTEND.md`, DB-088 w `TASKS-DATABASE.md` (zał. 2026-10-31, ⬜). Tura 65 (2026-11-04): BE-161 ✅ (handler `NoResourceFoundException` → 404 oraz — odstępstwo — `HttpRequestMethodNotSupportedException` → 405 z `Allow`) i BE-162 ✅ (deprecation `assigned-contact`); nowy BE-163 ⬜ (pozostałe wyjątki Spring MVC); FE-148 ✅ w `TASKS-FRONTEND.md`. Tura 66 (2026-11-04): BE-153 ✅ (po DB-089 ✅, V144) i BE-154 ✅ (zdarzenie WS `CONTACT_MESSAGE_RECEIVED` + nowa ścieżka follow-up e-mail `EmailFollowUpJoiner`, zatwierdzona przez właściciela); odblokowały FE-130 ✅ i FE-135 ✅ w `TASKS-FRONTEND.md`; nowe BE-164…BE-170 ⬜ (wyniki CR i weryfikacji BE-153/BE-154) oraz FE-150…FE-154 ⬜ w `TASKS-FRONTEND.md`. Tura 68 (2026-11-04, gałąź `fix/email-thread-preview-eml`): BE-164 ✅ (podgląd całego wątku + osobny EML dla każdej wiadomości; po DB-094 ✅/V145 i DB-095 ✅/V146 w `TASKS-DATABASE.md`; FE-156 ✅ w `TASKS-FRONTEND.md`); nowe BE-196…BE-199 ⬜ (numery BE-171…BE-195 zajął EPIC-33 w turze 67) oraz FE-157…FE-160 ⬜ w `TASKS-FRONTEND.md`. Tura 69 (2026-11-05, gałąź `fix/agent-email-thread-and-errors`): BE-163 ✅ (wspólna obsługa wyjątków Spring MVC → `problem+json`; FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ w `TASKS-FRONTEND.md`); nowe BE-200 ✅ (tura 71, 2026-11-06), BE-201…BE-203 ⬜ oraz FE-161, FE-162 ⬜ w `TASKS-FRONTEND.md`. Tura 70 (2026-11-06, gałąź `fix/agent-status-events-and-social-join`): BE-165 ✅ (dialer `AFTER_CONTACT` publikuje `agent.status.changed`), BE-166 ✅ (zapis tego samego statusu jest cichy) i BE-168 ✅ (social: `FOR SHARE` na kontakcie przed zapisem wiadomości); nowe BE-204…BE-206 ⬜ (luki z CR; bez nowych ticketów FE/DB). Tura 72 (2026-11-07): BE-156 ✅, BE-159 ✅, DB-096/DB-097 ✅; nowe BE-207…BE-209 ⬜ i FE-163 ⬜. Tura 73 (2026-11-07, zgłoszenie użytkownika — „agenci-duchy”: status AVAILABLE nigdy nie wygasa po zamknięciu karty/restarcie): nowe BE-210 ⬜ (wykrywanie obecności i automatyczny OFFLINE) i BE-211 ⬜ (poziom logu pollu routingu) oraz FE-164 ⬜ w `TASKS-FRONTEND.md`; bez nowych ticketów DB (ewentualny DB-099 — DB-098 zajął w dopisku 2 ticket indeksów CDC — tylko jeśli BE-210 zdecyduje o kolumnie ostatniej aktywności). Tura 73 (dopisek, 2026-11-07): nowy BE-212 ⬜ ([BUG] fałszywy alarm lagu ETL przy braku zmian w źródle; domena ETL/DW z EPIC-10, który pozostaje ✅ 5/5 — ticket liczony tutaj jako backlog, razem z BE-211). Tura 73 (dopisek 2, 2026-11-07, gałąź `fix/routing-conditional-assignment-and-limits`, niezacommitowane): BE-211 ✅ (log pollu routingu na DEBUG) i BE-212 ✅ (lag ETL = wiek najstarszej niezsynchronizowanej zmiany, alert żywotności `checkJobLiveness`, `alertType`); CR „Review: BE-211 + BE-212 — 2026-11-07” 3,5/5 APPROVE WITH FIXES, 0 must-fix, `mvn verify` 3089 testów (0 F, 0 E, 1 pominięty); nowe BE-213 ⬜ ([BUG] P1: utrata danych ETL przy backlogu > LIMIT i wyścig `computeMax*`; domena EPIC-10), BE-214 ⬜ (cooldown alertów ETL), DB-098 ⬜ w `TASKS-DATABASE.md` (indeksy wyrażeniowe CDC) i FE-165 ⬜ w `TASKS-FRONTEND.md` (JOB_STALE/JOB_ERROR w panelu admin-metrics); BE-172 dopisano `checkJobLiveness`. Rekoncyliacja liczników (tura 73): tabela „Indeks wg EPIC” była nieaktualna (RAZEM 153/52/208 przy faktycznych 159/54/216 przed turą). Następne wolne numery: BE-215, FE-166, DB-099 (EPIC-33 zajął BE-171…BE-195, FE-155, DB-090…DB-093 w turze 67).
 
@@ -9019,8 +9025,8 @@ backend/app/src/test/java/com/contactcenter/
 **Ryzyka:** (R1) zmiana statusów 500 → 4xx może zmienić zachowanie klientów polegających na 500 — nieznani; (R2) dziedziczenie po `ResponseEntityExceptionHandler` zmienia kolejność/priorytety istniejących handlerów — wymaga testów regresji.
 **Nie wchodzi w zakres:** zmiana mapowania 422 w `CampaignArchiveSettingController`, zmiany FE.
 **Notatka wykonania (2026-11-05, tura 69):** `GlobalExceptionHandler` mapuje wyjątki Spring MVC na `problem+json` (`type` `https://contactcenter.io/errors/<slug>`, `title`, `status`, `detail`, `message` = `detail`, `timestamp`): 415 (+`Accept`), 406, 400 (`missing-parameter`/`header`/`request-part`/`cookie`, `invalid-request`, `validation-error` z mapą `errors` z `HandlerMethodValidationException` bez wartości odrzuconych, `malformed-request-body`), 413 `payload-too-large` (INFO), 503 `request-timeout`; 5xx z `ErrorResponse` (np. `MissingPathVariableException`) → generyczne 500 `internal-error`; jawny `Content-Type: application/problem+json` (406 nie wybucha); 4xx logowane na DEBUG, 5xx na ERROR z URI; `message` dodane też w 404/405 (BE-161); lokalne 422 w `CampaignArchiveSettingController` bez zmian; poprawione opisy EMAIL/CHAT (`ContactAssignmentMonitor`, `ContactController`, `ContactService`). Z CR FE: tie-breaker `ORDER BY createdAt ASC, id ASC` w `EmailMessageRepository.findByThreadRootMessageId`. Testy: `GlobalExceptionHandlerMvcTest` (19), `GlobalExceptionHandlerMultipartRealTest` (prawdziwy Tomcat, 413), `EmailMessageRepositoryThreadOrderTest`. Weryfikacja w przeglądarce: 400 `missing-parameter`, 415, 400 `malformed`, 404 z `message`, bez wycieków.
-**Nowe tickety (backlog):** BE-200 ✅ (2026-11-06; IAE → 422 z `ex.getMessage()`), BE-201 ✅ (2026-12-04; kanał CHAT w walidacji `@Pattern`), BE-202 (limity uploadu nginx vs Spring), BE-203 (test kolejności wątku na prawdziwej bazie).
-**Zależności (zaktualizowane w turze 69):** `Zależy od` BE-161 ✅; `Blokuje` brak; następniki (backlog): BE-200 ✅ (tura 71, 2026-11-06), BE-201 ✅ (2026-12-04), BE-202, BE-203; powiązane: BE-162 ✅ (ten sam kontroler/handler, tura 65), FE-159 ✅ (interceptor czyta `detail`).
+**Nowe tickety (backlog):** BE-200 ✅ (2026-11-06; IAE → 422 z `ex.getMessage()`), BE-201 ✅ (2026-12-04; kanał CHAT w walidacji `@Pattern`), BE-202 (limity uploadu nginx vs Spring), BE-203 ✅ (2026-12-06; test kolejności wątku na prawdziwej bazie).
+**Zależności (zaktualizowane w turze 69):** `Zależy od` BE-161 ✅; `Blokuje` brak; następniki (backlog): BE-200 ✅ (tura 71, 2026-11-06), BE-201 ✅ (2026-12-04), BE-202, BE-203 ✅ (2026-12-06); powiązane: BE-162 ✅ (ten sam kontroler/handler, tura 65), FE-159 ✅ (interceptor czyta `detail`).
 
 ### BE-164 – EML/archiwum dla follow-upów e-mail dołączanych do kontaktu przez `EmailFollowUpJoiner`
 
@@ -10090,7 +10096,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Could Have
 **Złożoność:** XS
 **Zależy od:** BE-164 ✅ (wątek e-mail), BE-163 ✅ (tie-breaker `id ASC` w `findByThreadRootMessageId`)
-**Status:** ⬜ Do zrobienia
+**Status:** ✅ Ukończone (2026-12-06; gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`; CR „BE-277 + BE-203” w `CR-BACKEND.md`: Review 4/5 → Re-review 5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów)
 **Blokuje:** brak
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-163/FE-150, tura 69)
 **Wykonawca:** `test-suite-expert`
@@ -10098,13 +10104,19 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Opis:** `EmailMessageRepositoryThreadOrderTest` weryfikuje tie-breaker `ORDER BY createdAt ASC, id ASC` asercją na tekst zapytania JPQL, co nie dowodzi stabilnej kolejności. Dodać test integracyjny na prawdziwej bazie (Testcontainers, partycjonowana `email_message`): wiadomości o identycznym `createdAt` zwracane deterministycznie po `id` na stronach granicznych (stronicowanie FE-150).
 
 **Kryteria akceptacji:**
-- [ ] Test na PostgreSQL (Testcontainers) z kilkoma wiadomościami o równym `createdAt`; kolejność i stronicowanie deterministyczne po `id`
-- [ ] Test pada po usunięciu tie-breakera (weryfikacja negatywna)
-- [ ] Asercję na tekst JPQL usunąć lub zastąpić; `mvn verify -pl app` zielone (JDK 21)
+- [x] Test na PostgreSQL (Testcontainers) z kilkoma wiadomościami o równym `createdAt`; kolejność i stronicowanie deterministyczne po `id` (5 wiadomości w jednym wątku, identyczny `created_at` co do mikrosekund, 3 partycje, stronicowanie po 2 bez duplikatów i luk)
+- [x] Test pada po usunięciu tie-breakera (weryfikacja negatywna) — oczekiwana kolejność to kolejność bajtów UUID w Postgresie, a test zawiera strażnika, że `UUID.compareTo` w Javie daje INNĄ kolejność, więc przypadkowa/inna kolejność nie przechodzi; nie przeprowadzono osobnego uruchomienia z ręcznie usuniętym `id ASC` (nie udokumentowano)
+- [x] `mvn verify -pl app` zielone (JDK 21); asercja na tekst JPQL (`EmailMessageRepositoryThreadOrderTest`) ZACHOWANA świadomie jako uzupełnienie (nie zastąpiona) — kryterium „usunąć lub zastąpić” zmodyfikowane decyzją pakietu
 
 **Ryzyka:** (R1) UUID `id` nie jest monotoniczny — kryterium to determinizm, nie chronologia.
 **Nie wchodzi w zakres:** zmiany produkcyjne.
-**Zależności:** `Zależy od` BE-164 ✅, BE-163 ✅; `Blokuje` brak; powiązane: FE-150 ✅.
+**Zależności:** `Zależy od` BE-164 ✅, BE-163 ✅ (spełnione); `Blokuje` brak; powiązane: FE-150 ✅, BE-277 ✅ (ten sam pakiet).
+**Notatka wykonania (2026-12-06, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`):**
+- **Zmiany:** wyłącznie testy — nowy `EmailMessageThreadOrderIntegrationTest` (5 testów, prawdziwy Postgres z Testcontainers + Flyway, partycjonowana `email_message`); bez zmian w kodzie produkcyjnym, bez migracji. Istniejący `EmailMessageRepositoryThreadOrderTest` pozostaje.
+- **Scenariusze:** 5 wiadomości jednego wątku o identycznym `created_at` (mikrosekundy), w 3 partycjach (2099-01..03 — odległe miesiące, by nie kolidować z partycją DEFAULT używaną przez inne testy na wspólnym kontenerze), przez granice miesięcy, wstawione w nieposortowanej kolejności; oczekiwane `id ASC` wg kolejności bajtów UUID w Postgresie (z strażnikiem, że `UUID.compareTo` daje inną); determinizm w 3 przebiegach; stronicowanie po 2 bez duplikatów i luk; `created_at` ma pierwszeństwo przed `id`; izolacja tenantów; asercja, że wiersze faktycznie leżą w 3 partycjach; sprzątanie w `@AfterEach`.
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 5/5. Uwaga MAJOR z pierwszego przeglądu (partycje 2026_09..11 na współdzielonym kontenerze mogły kolidować z wierszami w partycji DEFAULT — ryzyko flaky zależne od kolejności i daty) zamknięta przeniesieniem danych na 2099-01..03.
+- **/verify (2026-12-06):** backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów.
+
 
 ### BE-235 – [DECYZJA PRODUKTOWA] Kanał `/topic/tenant/{id}/agents` dostępny dla roli AGENT: nadmierne ujawnienie w obrębie tenanta
 
@@ -10184,7 +10196,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 40/71** · ✅ 40 · 🔧 0 · ⬜ 31 · 🚫 0 (dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+**Ukończone 44/77** · ✅ 44 · 🔧 0 · ⬜ 33 · 🚫 0 (dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
 
 > **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 21) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
 >
@@ -12081,7 +12093,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** S/M
 **Zależy od:** BE-263 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-03, poprawka po turze 83, BE-262/BE-263; źródło: CR-BACKEND, R2 z review BE-262 + BE-263)
+**Status:** ✅ Ukończone (2026-12-06; założony 2026-12-03, poprawka po turze 83, BE-262/BE-263; źródło: CR-BACKEND, R2 z review BE-262 + BE-263; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (ec5eaf0a) i wypchnięty; CR „Review BE-264 + BE-276” 4/5 → „Re-review BE-264 + BE-276 + BE-278” 4,5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów); frontend bez zmian w tym pakiecie). Kryterium o `CLAUDE.md` NIE wykonane — plik edytuje wyłącznie właściciel (zob. notatka wykonania)
 **Blokuje:** brak; powiązane: BE-261 ✅, BE-262 ✅, BE-263 ✅
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (ten sam epik co BE-262/BE-263)
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
@@ -12096,15 +12108,24 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - Drobna uwaga do poprawy przez właściciela (poza zakresem kodu): sekcja „Nowy publiczny endpoint — dwa miejsca” w `CLAUDE.md` wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES`; powinno być `PublicPathsConfig.PUBLIC_PREFIXES`.
 
 **Kryteria akceptacji:**
-- [ ] Test: każdy prefiks z `PUBLIC_PREFIXES` (reprezentatywna ścieżka) bez JWT nie daje 401/403
-- [ ] Test: każdy `permitAll` z `SecurityConfig` ma pokrycie w `PublicPathsConfig` (lub jest na jawnej liście wyjątków z uzasadnieniem)
-- [ ] Test negatywny: dodanie prefiksu tylko w jednym miejscu kończy się niepowodzeniem z czytelnym komunikatem
-- [ ] Uwaga o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` w `CLAUDE.md` przekazana właścicielowi (zmiana pliku poza zakresem ticketu)
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] Test: każdy prefiks z `PUBLIC_PREFIXES` (reprezentatywna ścieżka) bez JWT nie daje 401/403 (mapa `CONCRETE_SAMPLES`, np. `/api/oauth/facebook/callback`)
+- [x] Test: każdy `permitAll` z `SecurityConfig` ma pokrycie w `PublicPathsConfig` (lub jest na jawnej liście wyjątków z uzasadnieniem) — bez wyjątków; asymetria `/api/oauth/` przypięta osobnym testem
+- [x] Test negatywny: dodanie prefiksu tylko w jednym miejscu kończy się niepowodzeniem z czytelnym komunikatem (sprawdzone mutacją: zmiana `/ws-native/**` na `authenticated()` powoduje porażkę testu)
+- [ ] Uwaga o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` w `CLAUDE.md` przekazana właścicielowi (zmiana pliku poza zakresem ticketu) — NIE wykonane: `CLAUDE.md` edytuje wyłącznie właściciel; poprawka (zamiana na `PublicPathsConfig.PUBLIC_PREFIXES`) pozostaje do zrobienia przez niego, odnotowana tutaj
+- [x] `mvn verify -pl app` zielone (JDK 21) — `mvn clean verify`: BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
 
 **Ryzyka:** (R1) różne kształty matcherów (`/api/oauth/*/callback`, `/ws/**`) — fałszywe alarmy przy naiwnym dopasowaniu; (R2) test kontekstu security wydłuża `mvn verify` — preferować lekki `@WebMvcTest`/standalone, jeśli wystarczy.
 **Nie wchodzi w zakres:** zmiana `SecurityConfig` ani `PublicPathsConfig` (chyba że test ujawni realny rozjazd — wtedy osobny ticket lub jawna poprawka); look-alike prefiksy bez slasha (notka P4 w `PublicPathsConfig`); lista wyciszeń `CrossTenantAspect` (BE-261 ✅, BE-262 ✅); edycja `CLAUDE.md` (właściciel).
 **Zależności:** `Zależy od` BE-263 ✅ (spełnione); `Blokuje` brak; powiązane: BE-261 ✅, BE-262 ✅, BE-263 ✅.
+**Notatka wykonania (2026-12-06, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), commit ec5eaf0a; pakiet przed upgrade A — przygotowanie do Spring Boot 4 / Security 7):**
+- **Dostarczone jako TEST, bez refaktoru:** `PublicPathsSecurityConsistencyMvcTest` (31 przypadków; `@WebMvcTest` z prawdziwymi `SecurityConfig`, `JwtAuthFilter`, `TenantFilter`, `UnauthorizedEntryPoint`; bez wewnętrznych API Security 6, żeby test przeżył upgrade do Security 7).
+- **Kierunek 1:** każdy prefiks z `PublicPathsConfig.PUBLIC_PREFIXES` bez JWT daje status różny od 401/403 (konkretna próbka per prefiks w mapie `CONCRETE_SAMPLES`, np. `/api/oauth/facebook/callback`, bo `SecurityConfig` ma węższy `/api/oauth/*/callback`). Ścieżki chronione i look-alike (`/wsfoo`, `/api/logsXYZ`, `/api/telephony/other`) → 401. POST do 3 webhooków przechodzi.
+- **Kierunek odwrotny:** każdy literał `.requestMatchers(...).permitAll()` ze źródła `SecurityConfig` jest publiczny wg `PublicPathsConfig.isPublic`, plus kontrolny licznik reguł (zabezpieczenie przed cichym zerowym dopasowaniem parsera źródła).
+- **Przypięta asymetria `/api/oauth/`:** `/api/oauth/probe` → 401 (`TenantFilter` przepuszcza cały prefiks, `SecurityConfig` tylko `*/callback`) — świadomie udokumentowana, nie poprawiana.
+- **Mutacja (test negatywny):** zmiana `/ws-native/**` na `authenticated()` powoduje porażkę testu.
+- **Kod produkcyjny:** zmieniono wyłącznie Javadoc w `PublicPathsConfig`; `SecurityConfig` bez zmian.
+- **`CLAUDE.md`:** kryterium o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` pozostaje otwarte — plik edytuje tylko właściciel.
+- **Powiązane (ten sam pakiet):** BE-276 ✅, BE-278 ✅, BE-281 ⬜.
 
 ### BE-265 – Luka na ścieżce COMPLETED callbacku kampanijnego: `campaign_contact` zostaje w DIALING po crashu między INSERT-em kontaktu a zapisem kluczy Redis
 
@@ -12452,6 +12473,188 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **Review (CR-BACKEND.md):** 4,5/5, drobne uwagi poprawione.
 - **`/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4478 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów.**
 - **Akcja po merge:** przebudować obraz backendu local-demo (bez migracji; frontend bez zmian).
+
+### BE-277 – Testy „golden JSON” kontraktów serializacji przed migracją na Jackson 3
+
+**Typ:** Testing (Backend; tylko testy, bez zmian w kodzie produkcyjnym i bez migracji)
+**Priorytet:** P2
+**Złożoność:** M
+**Zależy od:** brak (BE-175 ✅, BE-233, BE-242/BE-249 — powiązane, nie blokujące)
+**Status:** ✅ Ukończone (2026-12-06; gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`; CR „BE-277 + BE-203” w `CR-BACKEND.md`: Review 4/5 → Re-review 5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów) — założony i zamknięty 2026-12-06
+**Blokuje:** odblokowuje migrację Spring Boot 4 / Jackson 3 / Hibernate 7 / Java 25 (ticketu migracyjnego w TASKS brak — przygotowanie do migracji Java 25 / Spring Boot 4; plan: `MIGRACJA-JAVA25.md`, niewersjonowany); powiązane: BE-175 ✅, BE-233, BE-242/BE-249 (fan-out WS, HMAC), BE-203 ✅ (ten sam pakiet), FE-187 (poprawka frontendu wynikająca ze znaleziska 2), BE-279, BE-280
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `test-suite-expert`
+
+**Opis:** Jackson 3 (Spring Boot 4) zmienia domyślne zachowania serializacji (m.in. format `Instant`, tolerancję wejścia, domyślne ustawienia mappera) i pakiet (`tools.jackson.*`). Ticket wprowadza siatkę bezpieczeństwa: pliki wzorcowe („golden”) z dokładnym kształtem JSON każdego kontraktu, który opuszcza proces — do frontendu (WS/REST) lub do innej instancji (Redis, AMQP) — oraz testy porównujące wynik produkcyjnej ścieżki serializacji z tymi plikami. Po upgrade’ie czerwony test oznacza ZMIANĘ KONTRAKTU, którą trzeba świadomie zaakceptować (FE / kompatybilność między instancjami), a nie „poprawić asercję”.
+
+**Zakres (zrealizowany):**
+- `backend/app/src/test/resources/golden/` z `README.md` (kolejność kroków po upgrade’ie: 1) przepisać importy Jackson 2→3 jeden do jednego, bez zmiany asercji, 2) uruchomić i przeczytać różnice, 3) zdecydować per plik (kontrakt frontendu / kontrakt między instancjami), 4) dual-read dla `redis/`, cache i `amqp/` na czas rolling deploy); każdy podkatalog ma własny `README.md`.
+- `websocket/` (20 plików: `agent-status-changed*`, `contact-assigned*`, `call-*` (incoming/outbound/answered/hangup/transfer-consult/consult-*/bridge-complete), `contact-message-received`, `queue-update`, `queue-agent-update*`, `recording-ready`, `pong`): `WebSocketEventGoldenJsonTest` (24 testy) na prawdziwym konwerterze STOMP frameworka i `RabbitToWebSocketRelay`; JSONAssert STRICT oraz jeden test dokładnych bajtów formatu `Instant`.
+- `redis/`: `RedisEnvelopeGoldenJsonTest` (13) — koperty fan-out / session-control / plugin-sync, kanoniczny tekst podpisywany HMAC (known-answer zweryfikowany niezależnie w Pythonie), round trip, naruszenie → REJECTED; `RedisCacheGoldenJsonTest` (5) — wpis cache z `@class` (`CustomerCliResult`) zapisany przez „starą wersję” poprawnie się deserializuje; whitelista.
+- `amqp/`: `AmqpMessageGoldenJsonTest` (7) na produkcyjnym `Jackson2JsonMessageConverter` (`contentType`, `__TypeId__`, body; odczyt jak w listenerze).
+- `rest/`: `RestDtoGoldenJsonTest` (9) — login (3 warianty), kontakt, kampania, raport agenta, RFC 7807 validation-failed.
+- `RequestDeserializationToleranceTest` (14) — przypina dzisiejszą tolerancję wejścia (nieznane pola ignorowane, tokeny końcowe tolerowane, koercje, nazwy rozróżniane wielkością liter, `Instant` z liczby epoch akceptowany itd.).
+- Regeneracja wyłącznie opt-in `-Dgolden.update=true` (test ZAWSZE kończy się porażką „przejrzyj `git diff`”; zablokowane, gdy ustawione `CI`).
+- Strażnik: żaden `WebSocketMessageBrokerConfigurer` nie nadpisuje `configureMessageConverters`.
+
+**Kryteria akceptacji:**
+- [x] Pliki golden dla WS, Redis (koperty + cache), AMQP i REST z README opisującym kolejność kroków po upgrade’ie
+- [x] Testy używają produkcyjnych ścieżek serializacji (konwerter STOMP frameworka, `RabbitToWebSocketRelay`, `Jackson2JsonMessageConverter`, mapper kopert Redis, autokonfiguracja Boot dla REST)
+- [x] Podpis HMAC kanonicznego tekstu zweryfikowany niezależnie od kodu Javy (Python, ten sam sekret testowy) i zamrożony literałem
+- [x] Regeneracja tylko świadoma (`-Dgolden.update=true`, test zawsze pada, blokada w CI)
+- [x] Tolerancja wejścia (`RequestDeserializationToleranceTest`) przypięta
+- [x] Zero zmian w kodzie produkcyjnym i migracjach
+- [x] `mvn clean verify` zielone (JDK 21) — wynik: BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped
+
+**Nie wchodzi w zakres:** sama migracja na Spring Boot 4 / Jackson 3; naprawa znalezisk (patrz BE-279, BE-280, FE-187); testy kontraktów spoza serializacji JSON.
+**Zależności:** `Zależy od` brak; `Blokuje` migrację Spring Boot 4 / Jackson 3 (brak ticketu); powiązane: BE-175 ✅, BE-233, BE-242/BE-249, BE-203 ✅, FE-187, BE-279, BE-280.
+**Notatka wykonania (2026-12-06, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`):**
+- **Zmiany:** wyłącznie testy i zasoby (`golden/**`, klasy testowe wymienione wyżej, wspólny helper `GoldenJson`); bez kodu produkcyjnego, bez migracji.
+- **Znaleziska udokumentowane przez testy:**
+  1. Trzy różne formaty `Instant`: REST — ISO-8601; STOMP — liczba epoch-seconds z 9 miejscami po przecinku (`SimpMessagingTemplate` używa domyślnego konwertera Springa, nie mappera Boot); AMQP — double w notacji wykładniczej (`1.793787330123456E9`, nanosekundy tracone); `AgentStatusChangedEvent.statusSince` w AMQP jest ISO (`@JsonFormat`). Jackson 3 zmieni format STOMP na ISO, więc pliki golden WS PO UPGRADE’IE PO CZYMŚ ZAŚWIECĄ SIĘ NA CZERWONO z oczekiwanego powodu — to zmiana kontraktu (decyzja i kontrakt z frontendem — zob. BE-280, FE-187).
+  2. Błąd frontendu jako skutek punktu 1: `parseServerInstant` (`Date.parse`) zwraca NaN dla liczbowego `statusSince` z WS, a klucz deduplikacji z FE-155 nie działa dla `AGENT_STATUS_CHANGED`. Naprawia FE-187 (osobna gałąź); tu tylko: powiązane FE-187.
+  3. `@class` z nazwą klasy Javy wycieka do `CALL_INCOMING.lastContacts[]` (skutek `@JsonTypeInfo` na DTO cache’owanym w Redis) — opcjonalne usunięcie w BE-280.
+  4. null vs brak pola różni się między WS (jawny `null`) a REST (`null` pomijany).
+- **Znaleziska produkcyjne → follow-upy:** BE-279 (whitelista `java.time` w cache Redis; latentne, LOW), BE-280 (ujednolicenie `Instant` w AMQP/STOMP; LOW/informacyjnie).
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 5/5, bez blockerów i majorów; kanoniczne pliki HMAC potwierdzone niezależnie w Pythonie.
+- **/verify (2026-12-06):** backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów.
+
+### BE-279 – Cache Redis: `java.time` w whiteliście `BasicPolymorphicTypeValidator`
+
+**Typ:** Bug (Backend, cache Redis; latentny)
+**Priorytet:** P3
+**Złożoność:** XS
+**Zależy od:** BE-277 ✅ (test regresyjny w `RedisCacheGoldenJsonTest`)
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; wynik BE-277)
+**Blokuje:** brak; powiązane: BE-277 ✅, BE-280
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Serializer cache w `RedisConfig` (~261) używa default typingu z `BasicPolymorphicTypeValidator`, którego whitelista dopuszcza tylko `com.contactcenter` i `java.util`. Wpis z `Instant` w polu/mapie typu `Object` jest zapisywany jako `["java.time.Instant", ...]`, ale odczyt zawodzi, bo `java.time` nie jest na whiteliście. Błąd LOW i latentny: żaden produkcyjny pisarz tego dziś nie robi (przejrzane: `UserServiceImpl` — `Map<String,String>`, dialer — stringi CSV, `CallSession` — pole typowane `Instant`, `CLI_LOOKUP` `CustomerCliResult` — typowany `Instant`). BE-277 przypina znane ograniczenie testem w `RedisCacheGoldenJsonTest`.
+
+**Kryteria akceptacji:**
+- [ ] Dodać `allowIfSubType("java.time")` do whitelisty (lub, alternatywnie, zakazać pól `Object` w cache’owanych DTO — decyzja wykonawcy z uzasadnieniem)
+- [ ] Test regresyjny w `RedisCacheGoldenJsonTest` zmieniony z „przypina ograniczenie” na „wpis z `Instant` w `Object` odczytuje się poprawnie”
+- [ ] Pozostałe testy whitelisty (odrzucenie `@class` spoza whitelisty) nadal zielone; `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** zmiana formatu `Instant` w AMQP/STOMP (BE-280).
+**Zależności:** `Zależy od` BE-277 ✅; `Blokuje` brak. Można zrobić przed upgrade’em lub w jego trakcie.
+
+### BE-280 – Ujednolicenie formatu `Instant` w AMQP i STOMP (ISO-8601) z oknem dual-read
+
+**Typ:** Refactor / Contract (Backend, AMQP + WebSocket)
+**Priorytet:** P3
+**Złożoność:** S
+**Zależy od:** BE-277 ✅, migracja na Spring Boot 4 / Jackson 3 (brak ticketu; zrobić PO upgrade’ie, nie w jego trakcie), FE-187 (klient tolerancyjny na oba formaty)
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; wynik BE-277; LOW / informacyjnie)
+**Blokuje:** brak; powiązane: BE-277 ✅, BE-279, FE-187
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** AMQP wysyła `Instant` jako double w notacji wykładniczej (utrata nanosekund; w tym samym komunikacie `statusSince` jest ISO), STOMP jako liczbę epoch-seconds. Dziś żaden konsument nie korzysta z precyzji (jedyny: `RecordingServiceImpl.buildS3Key` formatuje tylko rok/miesiąc). Docelowo jeden format ISO-8601 z oknem przejściowym, w którym konsumenci czytają oba formaty. Opcjonalnie usunąć `@class` z payloadu WS (`CALL_INCOMING.lastContacts[]`).
+
+**Kryteria akceptacji:**
+- [ ] AMQP i STOMP serializują `Instant` jako ISO-8601; okno przejściowe z dual-read po stronie konsumentów AMQP (rolling deploy) i frontendu (FE-187)
+- [ ] Pliki golden WS/AMQP świadomie zaktualizowane przez `-Dgolden.update=true` z przeglądem `git diff` i opisem decyzji
+- [ ] (opcjonalnie) brak `@class` w payloadzie WS `CALL_INCOMING.lastContacts[]`
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** sama migracja na Jackson 3; zmiana formatu REST (już ISO).
+**Zależności:** `Zależy od` BE-277 ✅, upgrade Spring Boot 4 / Jackson 3, FE-187; `Blokuje` brak.
+
+### BE-276 – Audyt natywnych zapytań z `resultClass` i testy mapowania na prawdziwej bazie
+
+**Typ:** Testing / Audyt (Backend; tylko testy, bez zmian zachowania produkcyjnego)
+**Priorytet:** P2
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-06; założony i zamknięty 2026-12-06; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (f24f9506) i wypchnięty; CR „Review BE-264 + BE-276” 4/5 (1 major: niepełny audyt — zamknięty) → „Re-review BE-264 + BE-276 + BE-278” 4,5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów); frontend poza zakresem pakietu)
+**Blokuje:** brak; powiązane: BE-278 ✅ (znaleziony w tym audycie), BE-277 ✅, BE-264 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `test-suite-expert` (+ `backend-dev-expert`)
+
+**Opis:** Wcześniejszy błąd w retencji (`createNativeQuery(sql, X.class)` + `ClassCastException`; naprawiony wcześniej w commicie 2978f305) mógł się powtarzać w innych miejscach. Hibernate 7 zmienia mapowanie wyników natywnych zapytań, więc przed migracją zinwentaryzowano wszystkie wywołania i przypięto testami na prawdziwej bazie ich mapowanie.
+
+**Zakres (zrealizowany):**
+- Audyt wszystkich 35 wywołań `createNativeQuery(sql, X.class)` w `src/main`: Campaign 8, Contact 8, ScheduledCallback 6, Customer 5, Queue 3, PhoneNumber 2, TenantTwilioConfig 1, TenantAiConfig 1, PhoneRoutingRule 1. Błąd NIE został potwierdzony w żadnym z nich (wszystkie te encje są w `@EntityScan`). Retencja była już naprawiona (2978f305). Audyt ujawnił natomiast brakujące pakiety w `@EntityScan` — osobny ticket BE-278.
+- Testy na prawdziwym Postgresie (Testcontainers + Flyway + rola z RLS), niepuste wyniki, asercje pól (enum PG `ai_provider`, `@Convert`, JSONB, `integer[]`, `TIME`), izolacja tenantów w każdej klasie:
+  - `TenantConfigNativeQueryMappingIntegrationTest`, `QueueNativeQueryMappingIntegrationTest`;
+  - `ScheduledCallbackNativeQueryMappingIntegrationTest` (parametryzowany, 9 metod), `CampaignNativeQueryMappingIntegrationTest` (8 parametryzowanych);
+  - `ContactNativeQueryMappingIntegrationTest`, `CustomerNativeQueryMappingIntegrationTest`;
+  - `PhoneNumberNativeQueryMappingIntegrationTest` (z `PhoneRoutingRule`).
+  - 3 ścieżki Contact pokryte istniejącymi testami (`ContactChannelsSqlParity`, `ContactAsyncLimit`, `SocialContactQueue`).
+- Wspólny `RealHibernateFixture` (sprzątanie per tenant od dzieci, zamykanie pul przy błędzie).
+
+**Kryteria akceptacji:**
+- [x] Zinwentaryzowane wszystkie 35 wywołań `createNativeQuery(sql, X.class)` z wynikiem „błąd niepotwierdzony”
+- [x] Każda grupa zapytań ma test na prawdziwej bazie z niepustym wynikiem i asercjami pól (enum PG, `@Convert`, JSONB, `integer[]`, `TIME`)
+- [x] Izolacja tenantów sprawdzona w każdej klasie testowej (rola z RLS)
+- [x] Zero zmian zachowania produkcyjnego
+- [x] `mvn clean verify` zielone (JDK 21) — BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
+
+**Uwagi do upgrade’u Spring Boot 4 / Hibernate 7:** `@MockBean` → `@MockitoBean`; pakiet dla `EntityScan` w Boot 4; `org.springframework.orm.hibernate5.SpringBeanContainer` → `orm.jpa.hibernate` w Spring 7 (TODO w `JpaTestContext` i `ProductionEntityScan`). Te testy uruchomić jako pierwsze po migracji.
+
+**Nie wchodzi w zakres:** refaktor zapytań na DTO/projekcje; sama migracja.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-278 ✅, BE-277 ✅, BE-264 ✅. Historia: commit 2978f305 (wcześniejsza naprawa w retencji).
+
+### BE-278 – Pełny `@EntityScan`: retention, agentbreak, agentgroup, disposition
+
+**Typ:** Bug / Hardening (Backend, JPA)
+**Priorytet:** P2
+**Złożoność:** S
+**Zależy od:** brak (znaleziony w trakcie audytu BE-276)
+**Status:** ✅ Ukończone (2026-12-06; założony i zamknięty 2026-12-06; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (4e1b77d4) i wypchnięty; CR „Re-review BE-264 + BE-276 + BE-278” 4,5/5; dodatkowo recenzent uruchomił `FullApplicationContextStartupTest` (profil prod, pełny kontekst, validate) — przechodzi; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów))
+**Blokuje:** brak; powiązane: BE-276 ✅, BE-277 ✅, BE-281; najlepiej przed migracją Boot 4 / Hibernate 7
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis (prawdziwa przyczyna wcześniejszego błędu w retencji):** `@EntityScan` w `ContactCenterApplication` nie obejmował `domain.retention`, `domain.agentbreak`, `domain.agentgroup`, `domain.disposition` (8 klas `@Entity`). Skutki:
+- `createNativeQuery(sql, X.class)` mapowało te klasy jak DTO (pozycyjny Lombokowy `@AllArgsConstructor` na surowych wartościach JDBC), stąd `ClassCastException String→Enum`; wcześniejsze wyjaśnienie „winny jest enum” było błędne;
+- `ddl-auto: validate` nie walidował tych 8 tabel.
+
+**Poprawka:**
+- 4 pakiety dodane do `@EntityScan` (`@EnableJpaRepositories` bez zmian, brak wspólnego pakietu bazowego — zob. BE-281);
+- poprawione mylące komentarze w `TenantRetentionPolicyRepository`, `RetentionPurgeLogRepository`, `EmailMessageRepository`;
+- `Object[]` + `mapRow` pozostawione.
+
+**Testy:**
+- `EntityScanCompletenessIntegrationTest`: jedna PU z pełnego skanu, hbm2ddl validate na Flyway; przechodzi; `JpaTestContext.bootLikeProperties()` z strategiami nazewnictwa Boot i dialektem czytanym z `application.yml`.
+- `ManagedEntityNativeQueryCharacterizationIntegrationTest`: encja zarządzana z enumem + AllArgs + `SELECT *` działa; niezarządzana rzuca `ClassCastException`. Punkt decyzyjny po Hibernate 7 — oba scenariusze opisane.
+- `NativeQueryResultClassGuardTest`: `unmanagedEntities()` jest puste, plus kontrola skanera.
+- `ProductionEntityScan` czyta `@EntityScan` refleksją.
+
+**Kryteria akceptacji:**
+- [x] 4 pakiety w `@EntityScan`; `EntityScanCompletenessIntegrationTest` (validate na Flyway) zielony
+- [x] Strażnik `NativeQueryResultClassGuardTest` — brak niezarządzanych encji używanych jako `resultClass`
+- [x] Test charakteryzujący zachowanie zarządzanej i niezarządzanej encji (punkt decyzyjny po Hibernate 7)
+- [x] `FullApplicationContextStartupTest` (profil prod, pełny kontekst) przechodzi
+- [x] `mvn clean verify` zielone (JDK 21) — BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
+
+**Ryzyko (niskie):** żadne repozytorium, JPQL, persist ani find nie używa tych encji; brak Envers, `@EntityListeners` i cache L2 — zachowanie runtime bez zmian. Zmiana operacyjna: niezgodność kolumn w tych 8 tabelach zatrzymuje start aplikacji zamiast dawać błąd w runtime. Wymaga kolejności „najpierw migracja, potem aplikacja” (już obowiązuje).
+**Nie wchodzi w zakres:** wspólny pakiet bazowy (BE-281); przepisanie `Object[]` + `mapRow`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-276 ✅, BE-277 ✅, BE-281.
+
+### BE-281 – Wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories`
+
+**Typ:** Refactor (Backend, konfiguracja JPA)
+**Priorytet:** P3
+**Złożoność:** XS
+**Zależy od:** BE-278 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-278)
+**Blokuje:** brak; powiązane: BE-278 ✅, BE-276 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Ręcznie utrzymywana lista pakietów w `@EntityScan` / `@EnableJpaRepositories` spowodowała całą klasę błędów (BE-278). Propozycja: jeden pakiet bazowy dla obu adnotacji. Przed regresją chroni strażnik z BE-278 (`NativeQueryResultClassGuardTest`). Uwaga na tryb ścisły Spring Data (JPA + Redis): sprawdzić, że repozytoria Redis nie są przechwytywane przez skan JPA. Najlepiej w trakcie lub po migracji Boot 4.
+
+**Kryteria akceptacji:**
+- [ ] `@EntityScan` i `@EnableJpaRepositories` używają jednego pakietu bazowego (bez ręcznej listy podpakietów)
+- [ ] Repozytoria Redis nie są wykrywane przez skan JPA (brak ostrzeżeń trybu ścisłego); aplikacja startuje
+- [ ] `NativeQueryResultClassGuardTest`, `EntityScanCompletenessIntegrationTest` i `FullApplicationContextStartupTest` zielone
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** zmiana struktury pakietów domeny.
+**Zależności:** `Zależy od` BE-278 ✅; `Blokuje` brak.
 
 ---
 

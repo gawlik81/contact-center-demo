@@ -66,8 +66,10 @@ export class QueuePanelComponent {
     });
   }
 
-  protected getWaitingTime(waitingSince: Date): string {
-    const diffMs = this.now() - new Date(waitingSince).getTime();
+  /** "m:ss", or null when the server gave no usable waiting-since (the template shows a dash). */
+  protected getWaitingTime(waitingSince: Date | null): string | null {
+    if (waitingSince === null) return null;
+    const diffMs = Math.max(0, this.now() - waitingSince.getTime());
     const minutes = Math.floor(diffMs / 60_000);
     const seconds = Math.floor((diffMs % 60_000) / 1_000);
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;

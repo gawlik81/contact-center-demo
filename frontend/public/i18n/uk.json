@@ -261,6 +261,7 @@
       "queueWaitingCount_many": "{{count}} очікують",
       "queueWaitingCount_other": "{{count}} очікує",
       "queueWaitTime": "Час очікування",
+      "queueWaitUnknown": "невідомий",
       "sidebarLabel": "Черга контактів та ручні кампанії",
       "mainRegionLabel": "Контакти та календар",
       "noActiveContacts": "Немає активних контактів",

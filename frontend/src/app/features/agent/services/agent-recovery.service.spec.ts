@@ -18,6 +18,7 @@ import { ContactDraftStore } from './contact-draft.store';
 import { AgentStatusService } from './agent-status.service';
 import { ContactTabStore } from './contact-tab.store';
 import { SoftphoneService } from './softphone.service';
+import { GOLDEN, GOLDEN_MS } from '../../../core/utils/ws-golden-fixtures';
 
 function tabInput(id: string, type: 'EMAIL' | 'SOCIAL' | 'PHONE') {
   return {
@@ -1277,6 +1278,24 @@ describe('AgentRecoveryService (FE-136)', () => {
         await settle();
         const card = tabs.tabs().find((t) => t.contactId === 'p1');
         expect(card?.startedAt.toISOString()).toBe('2026-11-08T08:00:00.000Z');
+      });
+
+      it('a parked CONTACT_ASSIGNED with assignedAt as epoch seconds keeps that time (FE-187)', () => {
+        fill(3);
+        service.parkAssigned(
+          assigned('p1', { assignedAt: GOLDEN.statusSinceAfterContact }),
+          'MAX_TOTAL',
+        );
+        expect(service.overflow()[0].assignedAt).toBe(GOLDEN_MS.statusSinceAfterContact);
+      });
+
+      it('a parked CONTACT_ASSIGNED with assignedAt as ISO gives the same time (FE-187)', () => {
+        fill(3);
+        service.parkAssigned(
+          assigned('p1', { assignedAt: '2026-11-04T10:15:30.500Z' }),
+          'MAX_TOTAL',
+        );
+        expect(service.overflow()[0].assignedAt).toBe(GOLDEN_MS.statusSinceAfterContact);
       });
 
       it('recovery rows keep their assignedAt and queueId for the later card', async () => {

@@ -37,6 +37,16 @@ module.exports = defineConfig([
       '@typescript-eslint/explicit-function-return-type': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
+      // FE-187: WS instants are epoch seconds or ISO; `new Date(x)` turns seconds into 1970.
+      // Use parseServerInstant / toServerDate from core/utils/server-instant.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "NewExpression[callee.name='Date'] > MemberExpression[property.name=/^(statusSince|waitingSince|assignedAt|receivedAt|breakStartedAt)$/]",
+          message: 'Do not use new Date() on a server instant; use toServerDate() (FE-187).',
+        },
+      ],
     },
   },
   {

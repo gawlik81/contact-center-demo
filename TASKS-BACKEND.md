@@ -12512,7 +12512,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **Zmiany:** wyłącznie testy i zasoby (`golden/**`, klasy testowe wymienione wyżej, wspólny helper `GoldenJson`); bez kodu produkcyjnego, bez migracji.
 - **Znaleziska udokumentowane przez testy:**
   1. Trzy różne formaty `Instant`: REST — ISO-8601; STOMP — liczba epoch-seconds z 9 miejscami po przecinku (`SimpMessagingTemplate` używa domyślnego konwertera Springa, nie mappera Boot); AMQP — double w notacji wykładniczej (`1.793787330123456E9`, nanosekundy tracone); `AgentStatusChangedEvent.statusSince` w AMQP jest ISO (`@JsonFormat`). Jackson 3 zmieni format STOMP na ISO, więc pliki golden WS PO UPGRADE’IE PO CZYMŚ ZAŚWIECĄ SIĘ NA CZERWONO z oczekiwanego powodu — to zmiana kontraktu (decyzja i kontrakt z frontendem — zob. BE-280, FE-187).
-  2. Błąd frontendu jako skutek punktu 1: `parseServerInstant` (`Date.parse`) zwraca NaN dla liczbowego `statusSince` z WS, a klucz deduplikacji z FE-155 nie działa dla `AGENT_STATUS_CHANGED`. Naprawia FE-187 (osobna gałąź); tu tylko: powiązane FE-187.
+  2. Błąd frontendu jako skutek punktu 1: `parseServerInstant` (`Date.parse`) zwraca NaN dla liczbowego `statusSince` z WS, a klucz deduplikacji z FE-155 nie działa dla `AGENT_STATUS_CHANGED`. Naprawia FE-187 ✅ (2026-12-06, gałąź `fix/fe-187-ws-instant-parsing`); tu tylko: powiązane FE-187 ✅.
   3. `@class` z nazwą klasy Javy wycieka do `CALL_INCOMING.lastContacts[]` (skutek `@JsonTypeInfo` na DTO cache’owanym w Redis) — opcjonalne usunięcie w BE-280.
   4. null vs brak pola różni się między WS (jawny `null`) a REST (`null` pomijany).
 - **Znaleziska produkcyjne → follow-upy:** BE-279 (whitelista `java.time` w cache Redis; latentne, LOW), BE-280 (ujednolicenie `Instant` w AMQP/STOMP; LOW/informacyjnie).
@@ -12545,7 +12545,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Typ:** Refactor / Contract (Backend, AMQP + WebSocket)
 **Priorytet:** P3
 **Złożoność:** S
-**Zależy od:** BE-277 ✅, migracja na Spring Boot 4 / Jackson 3 (brak ticketu; zrobić PO upgrade’ie, nie w jego trakcie), FE-187 (klient tolerancyjny na oba formaty)
+**Zależy od:** BE-277 ✅, migracja na Spring Boot 4 / Jackson 3 (brak ticketu; zrobić PO upgrade’ie, nie w jego trakcie), FE-187 ✅ (klient tolerancyjny na oba formaty)
 **Status:** ⬜ Do zrobienia (założony 2026-12-06; wynik BE-277; LOW / informacyjnie)
 **Blokuje:** brak; powiązane: BE-277 ✅, BE-279, FE-187
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)

@@ -28,6 +28,7 @@ import {
   STABLE_CONNECTION_MS,
   TOKEN_RECONNECT_JITTER_MS,
 } from './websocket.service';
+import { GOLDEN } from '../utils/ws-golden-fixtures';
 
 describe('WebSocketService presence ping (FE-164)', () => {
   let service: WebSocketService;
@@ -1012,9 +1013,9 @@ describe('WebSocketService resilience (FE-155)', () => {
     handlers.get(dest)?.forEach((h) => h({ body: JSON.stringify(event) }));
   const msg = (id: string) => ({
     eventType: 'CONTACT_MESSAGE_RECEIVED',
-    payload: { contactId: 'c', channel: 'EMAIL', messageId: id, receivedAt: 'x' },
+    payload: { contactId: 'c', channel: 'EMAIL', messageId: id, receivedAt: GOLDEN.receivedAt },
   });
-  const status = (since: string | null, st = 'AVAILABLE') => ({
+  const status = (since: string | number | null, st = 'AVAILABLE') => ({
     eventType: 'AGENT_STATUS_CHANGED',
     payload: { agentId: 'u-1', status: st, statusSince: since },
   });
@@ -1169,6 +1170,40 @@ describe('WebSocketService resilience (FE-155)', () => {
       deliver('/topic/user/u-1/events', status('2026-01-01T10:05:00Z'));
       deliver('/topic/user/u-1/events', status('2026-01-01T10:05:00Z', 'BREAK'));
       expect(received).toHaveLength(3);
+    });
+
+    it('AGENT_STATUS_CHANGED with statusSince as epoch seconds is deduped (FE-187)', () => {
+      deliver('/topic/user/u-1/events', status(GOLDEN.statusSinceAfterContact));
+      deliver('/topic/user/u-1/events', status(GOLDEN.statusSinceAfterContact));
+      deliver('/topic/tenant/t-1/agents', status(GOLDEN.statusSinceAfterContact));
+      deliver('/topic/user/u-1/events', status(GOLDEN.statusSinceAfterContact + 1));
+      expect(received).toHaveLength(2);
+    });
+
+    it('the same moment as a number and as ISO is ONE event and one key (FE-187)', () => {
+      deliver('/topic/user/u-1/events', status(GOLDEN.statusSinceAfterContact));
+      deliver('/topic/user/u-1/events', status('2026-11-04T10:15:30.500Z'));
+      deliver('/topic/user/u-1/events', status('2026-11-04T10:15:30.500123Z'));
+      expect(received).toHaveLength(1);
+      expect(wsEventDedupeKey(status(GOLDEN.statusSinceAfterContact) as never)).toBe(
+        wsEventDedupeKey(status('2026-11-04T10:15:30.500Z') as never),
+      );
+      expect(wsEventDedupeKey(status(GOLDEN.statusSinceAfterContact) as never)).toBe(
+        'asc:u-1:AVAILABLE:1793787330500:',
+      );
+    });
+
+    it('the 9-decimal golden statusSince of the reason event matches its ISO twin (FE-187)', () => {
+      deliver('/topic/user/u-1/events', status(GOLDEN.statusSinceReason, 'OFFLINE'));
+      deliver('/topic/user/u-1/events', status('2026-11-04T10:15:30.123456Z', 'OFFLINE'));
+      expect(received).toHaveLength(1);
+    });
+
+    it('garbage or empty statusSince has no key (FE-187)', () => {
+      expect(wsEventDedupeKey(status('garbage') as never)).toBeNull();
+      expect(wsEventDedupeKey(status('') as never)).toBeNull();
+      expect(wsEventDedupeKey(status(NaN) as never)).toBeNull();
+      expect(wsEventDedupeKey(status('1793787330') as never)).toBeNull();
     });
 
     it('AGENT_STATUS_CHANGED with another reason is a different event', () => {

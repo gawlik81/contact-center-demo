@@ -3904,3 +3904,56 @@ _None identified._ (Duplikaty CALL_INCOMING/CONTACT_ASSIGNED — poza zakresem, 
 
 ### Summary
 ⭐⭐⭐⭐½ (4,5/5) — wszystkie uwagi z pierwszego przeglądu domknięte poprawnie i z testami; zostaje niezweryfikowana w przeglądarce ścieżka Worker (minor) i drobne nity.
+
+## Review FE-187 — WS Instant: epoch seconds + ISO (core/utils/server-instant.ts + consumers) — 2026-12-06
+
+Zakres: uncommitted diff vs develop (14 plików + server-instant.ts/spec + queue-state.service.spec). Uruchomione: server-instant.spec, websocket.service.spec, queue-state.service.spec (121 testów zielone), prettier --check na zmienionych plikach (OK).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Helper poprawny dla formatów z golden files (1793787330.123456000 -> 1793787330123, ISO .123456Z -> .123 przez Date.parse; ten sam klucz dedupe). -0, 0, ujemne, Infinity, NaN, granica 1e11 obsłużone bez wyjątków.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **queue-state.service.ts:19 / queue-panel.component.ts:71** (major) Cichy fallback `waitingSince -> new Date()`: element kolejki, którego czasu nie da się sparsować, pokazuje się jako "0:00" i przy każdym QUEUE_UPDATE licznik startuje od nowa. Agent widzi fałszywy, zaniżony czas oczekiwania (dla wiadomości w SLA to zła informacja), a regresja formatu (np. Jackson 3 zmieni kształt na coś nieoczekiwanego) będzie niewidoczna. Fix: `console.warn` (raz na batch/typ błędu) w QueueStateService + rozważyć render "—" zamiast 0:00 (QueueItem.waitingSince: Date | null). Fallback jest zdublowany w panelu (`?? this.now()`), po normalizacji w serwisie panel nigdy go nie dotknie — usunąć jedno z dwóch.
+- **queue-panel.component.ts:70** (minor) `getWaitingTime(waitingSince: unknown)` kasuje typowanie, mimo że `QueueItem.waitingSince` jest już `Date`. Zostawić `Date`.
+- **server-instant.ts:7 (`ServerInstant = string | number`)** (minor) Typ niczego nie wymusza: helper przyjmuje `unknown`, a nic nie blokuje `new Date(x)` / `as string` na polu `ServerInstant`. Rzeczywista ochrona to przejście przez normalizację w jednym punkcie (jak w QueueStateService). Rozważyć branded type albo ESLint `no-restricted-syntax` na `new Date(<ServerInstant>)`; przynajmniej sygnatura `parseServerInstant(value: ServerInstant | Date | null | undefined)` zamiast `unknown`.
+
+### 🔧 Improvements & Suggestions
+- **server-instant.ts:12 (NUMERIC_STRING)** (minor) Akceptacja numerycznych stringów jest niepotrzebna (Jackson pisze liczbę, nie string) i zmienia semantykę: `"2026"` (które `Date.parse` czyta jako rok 2026) staje się 2026 sekund = 1970-01-01T00:33:46Z. Backend nie wysyła takich ISO, więc ryzyko niskie, ale to nowa niespodzianka w publicznym helperze. Usunąć gałąź (YAGNI) albo ograniczyć do ciągów z kropką/>=9 cyfr.
+- **server-instant.ts:49** (nit) `Math.round(n*1e6)` zaokrągla w górę sub-µs (np. .9999996 -> kolejna ms), a `Date.parse` ISO obcina. Dla Instant z µs (Linux/Java 21) różnica nie występuje (ns=000), double i tak nie niesie ns. Dodać do komentarza, że to świadome i że równoważność z ISO obowiązuje dla precyzji do µs.
+- **supervisor-dashboard.component.ts:86** (minor) Garbage `break_started_at` -> 0 min bez śladu. Źródło to REST (ISO), więc niski priorytet, ale `console.warn` jak wyżej.
+- **Kompletność konsumentów** (info) Golden files mają jeszcze daty: `timestamp` (każda koperta), `receivedAt` (CONTACT_MESSAGE_RECEIVED), `lastContacts[].startedAt` (CALL_INCOMING). W FE brak konsumentów runtime (grep: tylko typy), więc nic nie pominięto; `lastContacts[].startedAt` i `WsEvent.timestamp` warto otypować jako `ServerInstant`, żeby przyszły konsument nie zrobił `new Date()`. `core/models/contact.model.ts` i modal kontaktu to REST (ISO), poza zakresem.
+- **Testy** (minor) Stałe z golden są przepisane ręcznie; brak przypadku `1793787330.123456000` (statusSince z `-reason.json`) i `receivedAt` 1793787329.000123 oraz testu, że wartości w specu = pliki golden (np. kopia JSON fixture). Brak testu queue-state dla garbage (fallback) i testu regresji FE-155 z wejściem `number` w parze z `string` jest — OK (websocket.service.spec).
+- **Styl** (nit) supervisor-metrics.model.ts: brak pustej linii po imporcie; websocket.service.ts: dziwnie złamany docblock ("+\n *    `reason`").
+
+### ✅ Positive Observations
+- Heurystyka sekundy/ms z uzasadnieniem w komentarzu, zaokrąglenie do µs przed ×1000 rozwiązuje realny błąd float (…122.9998), potwierdzone testem.
+- Klucz dedupe po normalizacji do ms: number i ISO dają ten sam klucz w oknie przejściowym; dwa momenty w tej samej ms to zamierzona kolizja (ten sam epizod).
+- Helper nie rzuca, zwraca null; AgentStatusService zachowuje logikę "późna odpowiedź nie cofa statusu".
+- Konsolidacja trzech lokalnych parserów w jeden moduł; testy 121/121 zielone, Prettier czysty.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Poprawny, dobrze przetestowany helper i komplet konsumentów; do poprawy cichy fallback "0:00" w kolejce (major, brak sygnału błędu), luźne typy i zbędna ścieżka numerycznych stringów. Brak blockerów; gotowe do /verify po poprawce majora (lub świadomej akceptacji).
+
+## Re-review FE-187 — po poprawkach — 2026-12-06
+
+Uruchomione: server-instant, websocket.service, queue-state.service, queue-panel specs (137/137 zielone); `npm run lint` 0 errors (10 warningów no-console, wszystkie pre-existing).
+
+### Status uwag
+- Major (cichy fallback 0:00): ZAMKNIĘTE. `waitingSince: Date | null`, jeden warn na batch (N/M + próbka <=40 znaków), panel "—" (aria-hidden) + sr-only "Czas oczekiwania nieznany", styl muted. Jeden fallback.
+- Typ `getWaitingTime(Date | null)`: ZAMKNIĘTE. Sygnatura `ServerInstant | Date | null | undefined`: ZAMKNIĘTE.
+- Numeric strings -> null: ZAMKNIĘTE. Typy `WsEvent.timestamp`, `lastContacts[].startedAt`: ZAMKNIĘTE.
+- Fixtures vs golden: ZAMKNIĘTE (sprawdzone: receivedAt 1793787329.000123, lastContacts 1793692800.25 / 1793363445, waitingSince 1793787240.25 / 1793787000, statusSince .5 i .123456 - zgodne).
+- Nity (komentarz zaokrąglenia, linia, docblock): zamknięte.
+
+### 🔧 Uwagi nowe (wszystkie nit/minor)
+- **eslint.config.js:42** Reguła `no-restricted-syntax` nie daje false positive (lint 0 errors), komunikat czytelny. Ograniczenie: łapie tylko bezpośrednie `new Date(x.prop)`; destrukturyzacja/zmienna pośrednia ją omija - to guardrail, nie gwarancja. Nazwy pól `receivedAt`/`assignedAt` są też w REST (ISO) - jeśli ktoś tam użyje `new Date(m.receivedAt)`, reguła go zablokuje (fałszywy alarm tylko teoretycznie; dziś brak trafień). Komunikat mógłby wspomnieć o `// eslint-disable-next-line` dla REST.
+- **websocket.service.ts:87** Cast `statusSince as ServerInstant | null | undefined` jest bezpieczny (parser waliduje typ w runtime, `unknown` i tak by przeszedł), ale pozorny - można go usunąć, jeśli parametr zostanie `unknown`; zostawienie nie szkodzi.
+- **i18n** Klucz `agent.desktop.queueWaitUnknown` w pl/en/de/uk, parytet OK. Tłumaczenia poprawne gramatycznie ("Czas oczekiwania nieznany", "Wait time unknown", "Wartezeit unbekannt", "Час очікування невідомий"); uk "невідомий" (m.) zgodne z "час" (m.).
+- **Usunięty test panelu** (surowe wartości do panelu) uzasadniony: kontrakt panelu to teraz `Date | null`, a normalizację pokrywa queue-state.spec (golden, ISO, garbage + 1 warn); dodany test dla "—" i sr-only.
+- **queue-state.service.ts:23** `raw[items.findIndex(...)]` czytelnością ustępuje prostemu `find`; nit.
+
+### Summary
+⭐⭐⭐⭐⭐ (4.5/5) — Wszystkie uwagi domknięte, brak blockerów i majorów; zostały tylko nity. Gotowe do /verify.

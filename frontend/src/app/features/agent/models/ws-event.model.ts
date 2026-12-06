@@ -1,6 +1,7 @@
 import { AgentStatus } from './agent-status.model';
 import { ContactType } from './contact-tab.model';
-import { QueueItem } from './queue-item.model';
+import { ServerInstant } from '../../../core/utils/server-instant';
+import { QueueItemWire } from './queue-item.model';
 
 export type WsEventType =
   | 'CALL_INCOMING'
@@ -21,6 +22,8 @@ export type WsEventType =
 export interface WsEvent {
   eventType: WsEventType;
   payload: unknown;
+  /** Server send time (epoch seconds over WS); use parseServerInstant, never `new Date`. */
+  timestamp?: ServerInstant;
 }
 
 export interface CallIncomingPayload {
@@ -29,6 +32,15 @@ export interface CallIncomingPayload {
   customerPhone: string;
   queueName: string;
   customerId?: string;
+  /** Last contacts of a known customer; `startedAt` is epoch seconds over WS. */
+  lastContacts?: CallIncomingLastContact[] | null;
+}
+
+export interface CallIncomingLastContact {
+  contactId: string;
+  channel: string;
+  status: string;
+  startedAt: ServerInstant;
 }
 
 /**
@@ -140,15 +152,15 @@ export interface ContactAssignedPayload {
   /** Queue the contact came from (per-queue limit, BE-156); absent from an old backend. */
   queueId?: string;
   customerId?: string;
-  /** ISO-8601 instant of the assignment; absent from an old backend (the desktop then uses "now"). */
-  assignedAt?: string | null;
+  /** Instant of the assignment (ISO string or epoch seconds, see ServerInstant); absent from an old backend (the desktop then uses "now"). */
+  assignedAt?: ServerInstant | null;
 }
 
 export interface AgentStatusChangedPayload {
   agentId: string;
   status: AgentStatus;
-  /** ISO-8601 UTC start of the status; null/absent from an old backend. */
-  statusSince?: string | null;
+  /** UTC start of the status (epoch seconds over WS, ISO over REST); null/absent from an old backend. */
+  statusSince?: ServerInstant | null;
   /**
    * Why the server changed the status on its own. `PRESENCE_TIMEOUT`: the agent was switched to
    * OFFLINE after the client stopped reporting presence (BE-210). Absent for ordinary changes
@@ -160,7 +172,7 @@ export interface AgentStatusChangedPayload {
 export type AgentStatusChangeReason = 'PRESENCE_TIMEOUT';
 
 export interface QueueUpdatePayload {
-  items: QueueItem[];
+  items: QueueItemWire[];
 }
 
 export interface RecordingReadyPayload {
@@ -175,5 +187,5 @@ export interface ContactMessageReceivedPayload {
   contactId: string;
   channel: 'EMAIL' | 'SOCIAL';
   messageId: string;
-  receivedAt: string;
+  receivedAt: ServerInstant;
 }

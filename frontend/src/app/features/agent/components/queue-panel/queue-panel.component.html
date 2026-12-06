@@ -36,9 +36,12 @@
             }
             <span class="queue-item__queue">{{ item.queueName }}</span>
           </div>
-          <div class="queue-item__wait">
-            <span class="sr-only">{{ 'agent.desktop.queueWaitTime' | transloco }} {{ wait }}</span>
-            <span aria-hidden="true">{{ wait }}</span>
+          <div class="queue-item__wait" [class.queue-item__wait--unknown]="wait === null">
+            <span class="sr-only">
+              {{ 'agent.desktop.queueWaitTime' | transloco }}
+              {{ wait ?? ('agent.desktop.queueWaitUnknown' | transloco) }}
+            </span>
+            <span aria-hidden="true">{{ wait ?? '—' }}</span>
           </div>
         </li>
       }

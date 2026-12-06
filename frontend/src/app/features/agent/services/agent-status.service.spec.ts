@@ -8,6 +8,7 @@ import { NotificationService } from '../../../core/services/notification.service
 import { WebSocketService } from '../../../core/services/websocket.service';
 import { WsEvent } from '../models/ws-event.model';
 import { AgentStatusService, STATUS_RESYNC_INTERVAL_MS } from './agent-status.service';
+import { GOLDEN, GOLDEN_MS } from '../../../core/utils/ws-golden-fixtures';
 
 describe('AgentStatusService lifecycle (FE-134)', () => {
   let service: AgentStatusService;
@@ -300,7 +301,7 @@ describe('AgentStatusService lifecycle (FE-134)', () => {
   });
 
   describe('statusSince (FE-130)', () => {
-    const flushWith = (status: string, statusSince?: string | null) =>
+    const flushWith = (status: string, statusSince?: string | number | null) =>
       http.expectOne('/api/users/me').flush({
         id: 'u-1',
         email: 'a@b.c',
@@ -310,7 +311,7 @@ describe('AgentStatusService lifecycle (FE-134)', () => {
         status,
         ...(statusSince === undefined ? {} : { statusSince }),
       });
-    const ws = (status: string, statusSince?: string | null) =>
+    const ws = (status: string, statusSince?: string | number | null) =>
       events$.next({
         eventType: 'AGENT_STATUS_CHANGED',
         payload: { agentId: 'u-1', status, ...(statusSince === undefined ? {} : { statusSince }) },
@@ -340,6 +341,29 @@ describe('AgentStatusService lifecycle (FE-134)', () => {
       service.initStatus();
       flushWith('BREAK', 'not-a-date');
       expect(Number.isFinite(service.statusSince())).toBe(true);
+    });
+
+    it('uses a statusSince that arrives as epoch SECONDS over WS, not the client clock (FE-187)', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+      try {
+        service.initStatus();
+        flushWith('AVAILABLE', '2026-11-04T08:00:00Z');
+        ws('AFTER_CONTACT', GOLDEN.statusSinceAfterContact); // golden: agent-status-changed-after-contact.json
+        expect(service.currentStatus()).toBe('AFTER_CONTACT');
+        expect(service.statusSince()).toBe(GOLDEN_MS.statusSinceAfterContact);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a number and an ISO string of the same moment are the same episode (FE-187)', () => {
+      service.initStatus();
+      flushWith('BREAK', '2026-11-04T10:15:30.500Z');
+      const episode = service.statusEpisode();
+      ws('BREAK', GOLDEN.statusSinceAfterContact);
+      expect(service.statusSince()).toBe(GOLDEN_MS.statusSinceAfterContact);
+      expect(service.statusEpisode()).toBe(episode);
     });
 
     it('a WS payload moves the origin to the server value', () => {

@@ -1,15 +1,31 @@
 package com.contactcenter.security;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.contactcenter.infrastructure.websocket.WsCloseReasonRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.MessagingException;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.ExecutorChannelInterceptor;
 import org.springframework.messaging.support.MessageBuilder;
+import org.slf4j.LoggerFactory;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 @DisplayName("StompErrorCodeHandler - nagłówek code w ramce ERROR (BE-236)")
 class StompErrorCodeHandlerTest {
@@ -83,12 +99,12 @@ class StompErrorCodeHandlerTest {
     @DisplayName("BE-268: null clientMessage (brak sessionId) -> brak zapisu kodu zamkniecia (fallback WS_INTERNAL w "
             + "dekoratorze); z sessionId kod jest zapisany")
     void closeReasonRecording_noSessionIdIsNoOp_sessionIdRecorded() {
-        var registry = org.mockito.Mockito.mock(com.contactcenter.infrastructure.websocket.WsCloseReasonRegistry.class);
+        var registry = mock(WsCloseReasonRegistry.class);
         StompErrorCodeHandler recording = new StompErrorCodeHandler(registry);
 
         recording.handleClientMessageProcessingError(null, new RuntimeException("junk"));
-        org.mockito.Mockito.verify(registry).record(org.mockito.ArgumentMatchers.isNull(),
-                org.mockito.ArgumentMatchers.eq(WsErrorCode.WS_INTERNAL));
+        verify(registry).record(isNull(),
+                eq(WsErrorCode.WS_INTERNAL));
 
         StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         accessor.setSessionId("sess-1");
@@ -97,7 +113,7 @@ class StompErrorCodeHandlerTest {
         Message<byte[]> frame = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
         recording.handleClientMessageProcessingError(frame,
                 new StompRejectedException(WsErrorCode.WS_FORBIDDEN, "x"));
-        org.mockito.Mockito.verify(registry).record("sess-1", WsErrorCode.WS_FORBIDDEN);
+        verify(registry).record("sess-1", WsErrorCode.WS_FORBIDDEN);
     }
 
     @Test
@@ -229,7 +245,7 @@ class StompErrorCodeHandlerTest {
     @Test
     @DisplayName("BE-274: ws.heartbeat.timeout rosnie tylko dla ERROR 'Session closed.' bez code")
     void heartbeatTimeoutCounter_countsOnlySpringSessionClosedWithoutCode() {
-        var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        var meters = new SimpleMeterRegistry();
         StompErrorCodeHandler counting = new StompErrorCodeHandler(null, meters);
 
         counting.handleErrorMessageToClient(error("Session closed.", null));
@@ -242,7 +258,7 @@ class StompErrorCodeHandlerTest {
     @Test
     @DisplayName("BE-274: log timeoutu max 1 / 10 s; licznik liczy kazde zdarzenie")
     void heartbeatTimeoutLog_isRateLimited_counterCountsEvery() {
-        var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        var meters = new SimpleMeterRegistry();
         long[] now = {0};
         StompErrorCodeHandler counting = new StompErrorCodeHandler(null, () -> now[0], meters);
         var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(StompErrorCodeHandler.class);
@@ -255,6 +271,7 @@ class StompErrorCodeHandlerTest {
                 counting.handleErrorMessageToClient(error("Session closed.", null));
             }
             assertThat(appender.list).hasSize(1);
+            assertThat(appender.list.get(0).getFormattedMessage()).doesNotContain("suppressed");
             now[0] += java.util.concurrent.TimeUnit.SECONDS.toNanos(11);
             counting.handleErrorMessageToClient(error("Session closed.", null));
             assertThat(appender.list).hasSize(2);
@@ -263,6 +280,129 @@ class StompErrorCodeHandlerTest {
             logger.detachAppender(appender);
         }
         assertThat(meters.get(StompErrorCodeHandler.METRIC_HEARTBEAT_TIMEOUT).counter().count()).isEqualTo(6.0);
+    }
+
+    @Test
+    @DisplayName("BE-275: ERROR 'Session closed.' bez sessionId w naglowkach (tak buduje go Spring) - sessionId z "
+            + "interceptora kanalu wyjsciowego trafia do logu i do rejestru kodow zamkniecia")
+    void heartbeatTimeout_sessionIdFromOutboundInterceptor_loggedAndRecorded() {
+        WsCloseReasonRegistry registry = mock(WsCloseReasonRegistry.class);
+        StompErrorCodeHandler h = new StompErrorCodeHandler(registry, new SimpleMeterRegistry());
+        ExecutorChannelInterceptor interceptor = h.outboundSessionInterceptor();
+        try (LogCapture log = new LogCapture()) {
+            Message<byte[]> ackMsg = disconnectAck("sess-hb-1");
+            interceptor.beforeHandle(ackMsg, null, null);
+            try {
+                assertThat(SimpMessageHeaderAccessor.getSessionId(error("Session closed.", null).getHeaders())).isNull();
+                h.handleErrorMessageToClient(error("Session closed.", null));
+            } finally {
+                interceptor.afterMessageHandled(ackMsg, null, null, null);
+            }
+            verify(registry).record("sess-hb-1", WsErrorCode.WS_INTERNAL);
+            assertThat(log.events).hasSize(1);
+            assertThat(log.events.get(0).getFormattedMessage()).contains("Session sess-hb-1 closed")
+                    .doesNotContain("null").doesNotContain("suppressed");
+
+            // after the handled message the id is gone: no leak to the next (unrelated) ERROR on this thread
+            clearInvocations(registry);
+            h.handleErrorMessageToClient(error("Session closed.", null));
+            verify(registry).record(isNull(), eq(WsErrorCode.WS_INTERNAL)); // safe: record() is a no-op for null
+        }
+    }
+
+    @Test
+    @DisplayName("BE-275: sessionId w naglowkach ERROR ma pierwszenstwo; brak sessionId nigdzie -> log 'unknown', bez NPE")
+    void heartbeatTimeout_headerSessionIdWins_missingIdIsSafe() {
+        WsCloseReasonRegistry registry = mock(WsCloseReasonRegistry.class);
+        StompErrorCodeHandler h = new StompErrorCodeHandler(registry, new SimpleMeterRegistry());
+        try (LogCapture log = new LogCapture()) {
+            StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.ERROR);
+            accessor.setMessage("Session closed.");
+            accessor.setSessionId("sess-hdr");
+            accessor.setLeaveMutable(true);
+            h.handleErrorMessageToClient(MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders()));
+            verify(registry).record("sess-hdr", WsErrorCode.WS_INTERNAL);
+            assertThat(log.events.get(0).getFormattedMessage()).contains("Session sess-hdr closed");
+
+            log.events.clear();
+            new StompErrorCodeHandler(registry, new SimpleMeterRegistry())
+                    .handleErrorMessageToClient(error("Session closed.", null)); // no id anywhere: no NPE
+            assertThat(log.events.get(0).getFormattedMessage()).contains("Session unknown closed");
+        }
+    }
+
+    @Test
+    @DisplayName("BE-275: ERROR z istniejacym code - sessionId z interceptora trafia do rejestru z tym code")
+    void existingCode_sessionIdFromInterceptorRecorded() {
+        WsCloseReasonRegistry registry = mock(WsCloseReasonRegistry.class);
+        StompErrorCodeHandler h = new StompErrorCodeHandler(registry);
+        ExecutorChannelInterceptor interceptor = h.outboundSessionInterceptor();
+        Message<byte[]> outer = disconnectAck("sess-code");
+        interceptor.beforeHandle(outer, null, null);
+        try {
+            h.handleErrorMessageToClient(error("x", "WS_FORBIDDEN"));
+        } finally {
+            interceptor.afterMessageHandled(outer, null, null, null);
+        }
+        verify(registry).record("sess-code", WsErrorCode.WS_FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("BE-275: zagniezdzona obsluga na tym samym watku - wewnetrzna bez id nie dziedziczy id zewnetrznej, "
+            + "a jej zakonczenie nie kasuje id zewnetrznej")
+    void nestedOutboundHandling_restoresOuterSessionId() {
+        WsCloseReasonRegistry registry = mock(WsCloseReasonRegistry.class);
+        StompErrorCodeHandler h = new StompErrorCodeHandler(registry);
+        ExecutorChannelInterceptor interceptor = h.outboundSessionInterceptor();
+        Message<byte[]> outer = disconnectAck("sess-outer");
+        Message<byte[]> innerWithId = disconnectAck("sess-inner");
+        Message<byte[]> innerNoId = error("x", null);
+
+        interceptor.beforeHandle(outer, null, null);
+        interceptor.beforeHandle(innerWithId, null, null);
+        h.handleErrorMessageToClient(error("a", null));
+        verify(registry).record("sess-inner", WsErrorCode.WS_INTERNAL);
+        interceptor.afterMessageHandled(innerWithId, null, null, null);
+
+        interceptor.beforeHandle(innerNoId, null, null);
+        clearInvocations(registry);
+        h.handleErrorMessageToClient(error("b", null));
+        verify(registry).record(isNull(), eq(WsErrorCode.WS_INTERNAL)); // does not inherit sess-outer
+        interceptor.afterMessageHandled(innerNoId, null, null, null);
+
+        clearInvocations(registry);
+        h.handleErrorMessageToClient(error("c", null));
+        verify(registry).record("sess-outer", WsErrorCode.WS_INTERNAL); // outer id survived both inner messages
+        interceptor.afterMessageHandled(outer, null, null, null);
+
+        clearInvocations(registry);
+        h.handleErrorMessageToClient(error("d", null));
+        verify(registry).record(isNull(), eq(WsErrorCode.WS_INTERNAL)); // stack empty again
+    }
+
+    private static Message<byte[]> disconnectAck(String sessionId) {
+        SimpMessageHeaderAccessor ack = SimpMessageHeaderAccessor.create(SimpMessageType.DISCONNECT_ACK);
+        ack.setSessionId(sessionId);
+        ack.setLeaveMutable(true);
+        return MessageBuilder.createMessage(new byte[0], ack.getMessageHeaders());
+    }
+
+    /** Captures the events logged by {@link StompErrorCodeHandler}. */
+    private static final class LogCapture implements AutoCloseable {
+        final Logger logger = (Logger) LoggerFactory.getLogger(StompErrorCodeHandler.class);
+        final List<ILoggingEvent> events;
+        private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+
+        LogCapture() {
+            appender.start();
+            logger.addAppender(appender);
+            events = appender.list;
+        }
+
+        @Override
+        public void close() {
+            logger.detachAppender(appender);
+        }
     }
 
     private static Message<byte[]> error(String text, String code) {

@@ -57,13 +57,13 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 34 | 0 | 18 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 39 | 0 | 31 | 0 | 70 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 40 | 0 | 31 | 0 | 71 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| **RAZEM** | | **216** | **0** | **59** | **3** | **278** | |
+| **RAZEM** | | **217** | **0** | **59** | **3** | **279** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -10184,7 +10184,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 39/70** · ✅ 39 · 🔧 0 · ⬜ 31 · 🚫 0 (dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+**Ukończone 40/71** · ✅ 40 · 🔧 0 · ⬜ 31 · 🚫 0 (dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
 
 > **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 21) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
 >
@@ -12375,7 +12375,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Złożoność:** M
 **Zależy od:** BE-268 ✅ (mechanizm kodu w `CloseStatus.reason`, `WsCloseReasonRegistry`, `WS_INTERNAL`); BE-175 ✅ (SimpleBroker po ADR-14, opcja B)
 **Status:** ✅ Ukończone (2026-12-05; gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR „Review BE-274” w `CR-BACKEND.md` 4/5 → Re-review 4,5/5, drobne uwagi poprawione; `/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów) — założony i zamknięty 2026-12-05 jako para z FE-155
-**Blokuje:** brak; powiązane: FE-155 ✅ (kontrakt heartbeatu po stronie klienta), BE-268 ✅, BE-210 ✅ (ping obecności `/app/ping`), BE-175 ✅, FE-186 (inny temat — idempotencja zdarzeń)
+**Blokuje:** brak; powiązane: BE-275 ✅ (follow-up: prawdziwy `sessionId` w logu timeoutu), FE-155 ✅ (kontrakt heartbeatu po stronie klienta), BE-268 ✅, BE-210 ✅ (ping obecności `/app/ping`), BE-175 ✅, FE-186 (inny temat — idempotencja zdarzeń)
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
 
@@ -12408,6 +12408,50 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **Review (CR-BACKEND.md):** Review 4/5 → Re-review 4,5/5; drobne uwagi poprawione.
 - **`/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów.**
 - **Akcja po merge:** przebudować obraz backendu i frontendu local-demo (para z FE-155); ręczna weryfikacja w prawdziwym Chrome (karta w tle > 5 min) — zob. FE-155.
+- **Weryfikacja przeglądarkowa na local-demo (2026-12-05, po merge PR #97):** handshake `heart-beat` 30000,10000 ↔ 10000,30000, Web Worker aktywny, 330 s bez rozłączeń; milczący klient zamknięty po ok. 92 s (ERROR `WS_INTERNAL` + zamknięcie 1002), reconnect po 1 s, bez banera. Ręczny test karty w tle w prawdziwym Chrome pozostaje otwarty. Usterka logu („Session null closed”) → BE-275 ✅.
+
+
+### BE-275 – Heartbeat timeout: prawdziwy sessionId w logu i rejestrze powodu zamknięcia
+
+**Typ:** Bug (Backend, WebSocket, obserwowalność)
+**Priorytet:** P3
+**Złożoność:** XS
+**Zależy od:** BE-274 ✅ (heartbeat serwera, `StompErrorCodeHandler`, licznik `ws.heartbeat.timeout`)
+**Status:** ✅ Ukończone (2026-12-06; gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR „BE-275” w `CR-BACKEND.md` 4,5/5, drobne uwagi poprawione; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4478 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów) — założony i zamknięty 2026-12-06
+**Blokuje:** brak; powiązane: BE-274 ✅, BE-268 ✅ (`WsCloseReasonRegistry` / powód zamknięcia), FE-155 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Weryfikacja przeglądarkowa BE-274/FE-155 na local-demo (2026-12-05, po merge PR #97) potwierdziła poprawne zamknięcie milczącego klienta po ok. 92 s (ERROR `WS_INTERNAL` + zamknięcie 1002, reconnect po 1 s, bez banera), ale log brzmiał „Session null closed by the server …; 0 more suppressed”. Ticket naprawia identyfikator sesji w logu i w rejestrze powodu zamknięcia oraz kosmetykę sufiksu.
+
+**Przyczyna:**
+- W Spring 6.1.14 `StompSubProtocolHandler` dla DISCONNECT_ACK bez `receipt` buduje świeżą ramkę ERROR „Session closed.” (`StompHeaderAccessor.create(ERROR)`) bez `sessionId`.
+- `handleErrorMessageToClient` dostaje tylko tę ramkę, więc `recordCloseReason` również dostawał null i `WsCloseReasonRegistry.record` było no-opem. Powód 1002/`WS_INTERNAL` docierał do klienta wyłącznie przez fallback w `WsCloseReasonDecoratorFactory.withReason`.
+
+**Zakres (zrealizowany):**
+- `StompErrorCodeHandler.outboundSessionInterceptor()` — `ExecutorChannelInterceptor` na `clientOutboundChannel`; `ThreadLocal` ze stosem `sessionId` obsługiwanych wiadomości: push w `beforeHandle`, poll w `afterMessageHandled`; zagnieżdżona wiadomość nie nadpisuje i nie dziedziczy id zewnętrznej.
+- `sessionIdOf(message)` — najpierw nagłówek, potem `ThreadLocal`.
+- „Session unknown” przy braku id, bez NPE; sufiks „; N more suppressed” tylko dla N > 0.
+- `WebSocketConfig`: jedna współdzielona instancja `StompErrorCodeHandler` (`setErrorHandler` + `configureClientOutboundChannel`).
+- Dokumentacja: `documentation/tech/04-backend.md`.
+
+**Kryteria akceptacji:**
+- [x] Log zamknięcia z powodu braku heartbeatu zawiera prawdziwy `sessionId` (test E2E: `ListAppender` z regexem `Session (?!null|unknown)\S+ closed`)
+- [x] `WsCloseReasonRegistry.record` dostaje id sesji także dla ramki ERROR bez `sessionId` w nagłówku (id z interceptora)
+- [x] Zagnieżdżone `send` nie nadpisuje i nie dziedziczy id zewnętrznej wiadomości (stos w `ThreadLocal`)
+- [x] Brak id → „Session unknown”, bez NPE; sufiks „; N more suppressed” tylko dla N > 0
+- [x] Gałąź `existing != null` z id z interceptora pokryta testem
+- [x] Dokumentacja zaktualizowana (`documentation/tech/04-backend.md`)
+- [x] `mvn clean verify` zielone (JDK 21) — wynik: BUILD SUCCESS, 4478 testów, 0 F / 0 E, 1 skipped
+
+**Nie wchodzi w zakres:** zmiany kontraktu heartbeatu (BE-274), zmiany po stronie klienta (FE-155), uniknięcie licznika `ws.heartbeat.timeout` przy DISCONNECT bez `receipt` (znane ograniczenie R1 z BE-274).
+**Zależności:** `Zależy od` BE-274 ✅ (spełnione); `Blokuje` brak; powiązane: BE-268 ✅, FE-155 ✅.
+**Notatka wykonania (2026-12-06, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane; wykonawca `backend-dev-expert`):**
+- **Zmiany:** `StompErrorCodeHandler`, `WebSocketConfig`, `documentation/tech/04-backend.md`; bez migracji.
+- **Testy:** `StompErrorCodeHandlerTest` (17, w tym zagnieżdżone `send` i gałąź `existing != null` z id z interceptora), `StompHeartbeatE2ETest` (7, z `ListAppender` i regexem `Session (?!null|unknown)\S+ closed`).
+- **Review (CR-BACKEND.md):** 4,5/5, drobne uwagi poprawione.
+- **`/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4478 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów.**
+- **Akcja po merge:** przebudować obraz backendu local-demo (bez migracji; frontend bez zmian).
 
 ---
 

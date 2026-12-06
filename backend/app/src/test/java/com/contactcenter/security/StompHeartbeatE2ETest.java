@@ -219,9 +219,24 @@ class StompHeartbeatE2ETest {
     @DisplayName("(c) klient z cx>0 milczy => serwer zamyka sesje: ERROR 'Session closed.' code=WS_INTERNAL + close 1002/WS_INTERNAL")
     void silentClientIsDisconnected() throws Exception {
         double timeoutsBefore = timeouts();
-        RawClient c = connect("300,0");
-        assertThat(c.next(10_000).text()).startsWith("CONNECTED");
-        assertThat(c.closed.await(10, TimeUnit.SECONDS)).as("serwer zamknal sesje").isTrue();
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(StompErrorCodeHandler.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        RawClient c;
+        try {
+            c = connect("300,0");
+            assertThat(c.next(10_000).text()).startsWith("CONNECTED");
+            assertThat(c.closed.await(10, TimeUnit.SECONDS)).as("serwer zamknal sesje").isTrue();
+            // BE-275: the timeout log carries a real sessionId (not null/unknown) and no "0 more suppressed" suffix.
+            // Relies on this being the ONLY heartbeat timeout of this Spring context within 10 s: the log is rate
+            // limited to 1 / 10 s per handler instance, so a second timeout would be suppressed (and a suffix could appear).
+            assertThat(appender.list).anySatisfy(e -> assertThat(e.getFormattedMessage())
+                    .matches("(?s).*\\[WS-Heartbeat\\] Session (?!null\\b|unknown\\b)\\S+ closed .*")
+                    .doesNotContain("suppressed"));
+        } finally {
+            logger.detachAppender(appender);
+        }
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - c.connectSentNanos);
 
         // 3 x max(300,300) = 900 ms + max. jeden tick (200 ms) + zapas na CI

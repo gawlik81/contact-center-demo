@@ -24,3 +24,4 @@
 - [BE-210/FE-164 presence review](project_be210_fe164_presence_review.md) — 2026-11-08: BE 3.5/5 (Redis flush mass-OFFLINE must-fix), FE 4/5
 - [BE-175/176 WS fan-out review](project_be175_be176_ws_fanout_review.md) — 4/5 (2026-11-14): routing poll duplicates, instance-id collision, no HMAC, brokerChannel is synchronous
 - [BE-178 re-review](project_be178_rereview.md) — 4/5 (2026-11-19): striped lock flaky test, S5/N2/N7 open, no deadlocks
+- [Boot 4.0 PR 2 review](project_boot4_pr2_review.md) — 4/5 (2026-12-06): wire format/HMAC/golden WS verified OK; open: untested JacksonConfig, 5s Tomcat close timeout, bare mappers

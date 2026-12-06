@@ -612,9 +612,9 @@ class EmailMessageRepository extends TenantAwareRepository {
      * razem z metadanymi załączników — bez usuwania czegokolwiek.
      *
      * <p><strong>Natywny SQL z projekcją skalarną</strong> ({@code Object[]}), nie
-     * {@code createNativeQuery(sql, EmailMessage.class)} — w tym projekcie natywne zapytania z
-     * {@code resultClass} i kolumnami enum kończyły się {@code ClassCastException} (EPIC-29), a do
-     * fazy S3 potrzebne są tylko cztery kolumny. JSONB jest rzutowany na tekst po stronie SQL;
+     * {@code createNativeQuery(sql, EmailMessage.class)} — do fazy S3 potrzebne są tylko cztery
+     * kolumny (EmailMessage jest zarządzaną encją; wcześniejsze {@code ClassCastException} z EPIC-29 dotyczyły
+     * encji spoza {@code @EntityScan}, naprawione w BE-278). JSONB jest rzutowany na tekst po stronie SQL;
      * parsowanie i odporność na uszkodzone dane: {@code EmailAttachmentKeys#extractS3Keys}.
      *
      * <p><strong>Indeks:</strong> {@code contact_id IN (...)} korzysta z

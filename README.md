@@ -13,7 +13,7 @@ Three user personas:
 
 Three delivery layers:
 - **Database** – PostgreSQL with Flyway migrations, RLS, multi-tenancy
-- **Backend** – Java 21 / Spring Boot 3.3.5 REST API
+- **Backend** – Java 25 / Spring Boot 3.3.5 REST API
 - **Frontend** – Angular 21 SPA (standalone components, RxJS, Angular Material)
 
 ---
@@ -22,7 +22,7 @@ Three delivery layers:
 
 | Layer | Technology |
 |-------|------------|
-| Backend | Java 21, Spring Boot 3.3.5 |
+| Backend | Java 25, Spring Boot 3.3.5 |
 | Frontend | Angular 21, TypeScript, RxJS, SCSS |
 | Automation | Python (Voicebot / NLU) |
 | Database | PostgreSQL 16 |
@@ -37,7 +37,7 @@ Three delivery layers:
 ## Prerequisites
 
 - Docker & Docker Compose
-- Java 21
+- Java 25
 - Maven 3.9+
 - Node.js 20+ (for frontend)
 

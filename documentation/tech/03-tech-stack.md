@@ -4,7 +4,7 @@
 
 | Komponent | Technologia | Wersja / uwagi |
 |-----------|-------------|-----------------|
-| Język | Java | 21 |
+| Język | Java | 25 |
 | Framework | Spring Boot | 3.3.5 (`spring-boot-starter-parent`) |
 | Build | Maven (multi-moduł: `backend/pom.xml` + `backend/app`) | |
 | Web | `spring-boot-starter-web` | REST, Spring MVC |

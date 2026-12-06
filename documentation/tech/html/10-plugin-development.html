@@ -95,7 +95,7 @@ warstwowymi, nie pełną sandboksacją (RT-10) — patrz <a href="#9-bezpiecze%C
   &lt;scope&gt;provided&lt;/scope&gt; &lt;!-- nie pakuj SDK do własnego JAR-a --&gt;
 &lt;/dependency&gt;
 </code></pre>
-<p>Moduł <strong>nie ma żadnych zależności</strong> poza JDK 21 — zero <code>spring-*</code>, zero
+<p>Moduł <strong>nie ma żadnych zależności</strong> poza JDK 21 (bytecode SDK pozostaje na Javie 21) — zero <code>spring-*</code>, zero
 <code>jakarta.persistence.*</code>/<code>hibernate-*</code> (wymuszone i weryfikowane przez <code>mvn dependency:tree -pl plugin-sdk</code>
 w CI tego repo). Deweloper pluginu kompiluje swój kod z tym jednym, lekkim JAR-em jako
 zależnością — w runtime SDK jest dostarczany przez platformę (dedykowany <code>ClassLoader</code>

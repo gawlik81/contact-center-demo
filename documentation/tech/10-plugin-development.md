@@ -74,7 +74,7 @@ Koordynaty Maven:
 </dependency>
 ```
 
-Moduł **nie ma żadnych zależności** poza JDK 21 — zero `spring-*`, zero
+Moduł **nie ma żadnych zależności** poza JDK 21 (bytecode SDK pozostaje na Javie 21) — zero `spring-*`, zero
 `jakarta.persistence.*`/`hibernate-*` (wymuszone i weryfikowane przez `mvn dependency:tree -pl plugin-sdk`
 w CI tego repo). Deweloper pluginu kompiluje swój kod z tym jednym, lekkim JAR-em jako
 zależnością — w runtime SDK jest dostarczany przez platformę (dedykowany `ClassLoader`

@@ -243,7 +243,7 @@ Poniższe pliki **nie istnieją w repozytorium** i musisz je stworzyć przed dep
 
 ```dockerfile
 # Etap 1: Budowanie artefaktu Maven
-FROM maven:3.9.6-eclipse-temurin-21-alpine AS builder
+FROM maven:3.9.11-eclipse-temurin-25-alpine AS builder
 
 WORKDIR /build
 COPY pom.xml .
@@ -260,7 +260,7 @@ COPY src src
 RUN mvn clean package -pl app -DskipTests -q
 
 # Etap 2: Minimalny obraz runtime
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 
 # Niepriwilegowany użytkownik
 RUN addgroup -S ccapp && adduser -S ccapp -G ccapp

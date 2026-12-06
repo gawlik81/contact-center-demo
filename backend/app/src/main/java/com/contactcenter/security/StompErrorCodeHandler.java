@@ -6,11 +6,15 @@ import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.Nullable;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageHandler;
+import org.springframework.messaging.support.ExecutorChannelInterceptor;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.web.socket.messaging.StompSubProtocolErrorHandler;
 
+import java.util.ArrayDeque;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -67,6 +71,18 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
     /** BE-274: counts sessions dropped by the server for missing client heartbeats (null = no metrics). */
     private final Counter heartbeatTimeouts;
 
+    /**
+     * BE-275: id of the session whose outbound message is being handled on THIS thread (set by
+     * {@link #outboundSessionInterceptor()}). Spring builds the heartbeat-timeout ERROR from scratch
+     * ({@code StompHeaderAccessor.create(ERROR)}) before calling {@link #handleErrorMessageToClient}, so the frame
+     * carries no session id and the handler gets no session argument; the only place the id is still known is the
+     * originating DISCONNECT_ACK on the client outbound channel, handled on the same thread.
+     */
+    private final ThreadLocal<ArrayDeque<String>> outboundSessionIds = new ThreadLocal<>();
+
+    /** Stack entry for an outbound message without a session id (ArrayDeque forbids null; real ids are never empty). */
+    private static final String NO_SESSION = "";
+
     public StompErrorCodeHandler() {
         this(null, System::nanoTime);
     }
@@ -95,6 +111,53 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
         this.nanoClock = nanoClock;
         this.lastBadFrameWarn = new AtomicLong(nanoClock.getAsLong() - WARN_INTERVAL_NANOS);
         this.lastHeartbeatTimeoutLog = new AtomicLong(nanoClock.getAsLong() - WARN_INTERVAL_NANOS);
+    }
+
+    /**
+     * BE-275: interceptor for the client OUTBOUND channel that exposes the session id of the message being handled
+     * to {@link #handleErrorMessageToClient} (see {@link #outboundSessionIds}). Must be registered on the same channel
+     * whose subscriber is the STOMP sub-protocol handler.
+     */
+    public ExecutorChannelInterceptor outboundSessionInterceptor() {
+        return new ExecutorChannelInterceptor() {
+            @Override
+            public Message<?> beforeHandle(Message<?> message, MessageChannel channel, MessageHandler handler) {
+                // a stack, not a single value: a nested send handled synchronously on the same thread must neither
+                // inherit the outer id (no id -> NO_SESSION) nor wipe it when it finishes
+                String id = SimpMessageHeaderAccessor.getSessionId(message.getHeaders());
+                ArrayDeque<String> stack = outboundSessionIds.get();
+                if (stack == null) {
+                    stack = new ArrayDeque<>(2);
+                    outboundSessionIds.set(stack);
+                }
+                stack.push(id != null ? id : NO_SESSION);
+                return message;
+            }
+
+            @Override
+            public void afterMessageHandled(Message<?> message, MessageChannel channel, MessageHandler handler,
+                                            @Nullable Exception ex) {
+                ArrayDeque<String> stack = outboundSessionIds.get();
+                if (stack != null) {
+                    stack.poll();
+                    if (stack.isEmpty()) {
+                        outboundSessionIds.remove();
+                    }
+                }
+            }
+        };
+    }
+
+    /** Session id from the message headers, else the one of the outbound message handled on this thread (may be null). */
+    @Nullable
+    private String sessionIdOf(Message<?> message) {
+        String id = SimpMessageHeaderAccessor.getSessionId(message.getHeaders());
+        if (id != null) {
+            return id;
+        }
+        ArrayDeque<String> stack = outboundSessionIds.get();
+        String current = stack != null ? stack.peek() : null;
+        return current == null || NO_SESSION.equals(current) ? null : current;
     }
 
     @Override
@@ -135,11 +198,12 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
         // kod z wcześniejszego etapu (np. ERROR zbudowany przez aplikację z własnym code) zostaje bez zmian
         String existing = StompHeaderAccessor.wrap(base).getFirstNativeHeader(WsErrorCode.HEADER);
         if (existing != null) {
-            recordCloseReason(base, parseCode(existing));
+            recordCloseReason(sessionIdOf(base), parseCode(existing));
             return base;
         }
-        countHeartbeatTimeout(base);
-        recordCloseReason(base, WsErrorCode.WS_INTERNAL);
+        String sessionId = sessionIdOf(base);
+        countHeartbeatTimeout(base, sessionId);
+        recordCloseReason(sessionId, WsErrorCode.WS_INTERNAL);
         return withCode(base, WsErrorCode.WS_INTERNAL, false);
     }
 
@@ -148,32 +212,38 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
      * {@code code}; that is the only producer of that text, so a match means "closed for missing heartbeats".
      * Fail-safe: exact (trimmed) match only, any other shape is not counted.
      */
-    private void countHeartbeatTimeout(Message<byte[]> base) {
+    private void countHeartbeatTimeout(Message<byte[]> base, @Nullable String sessionId) {
         String text = StompHeaderAccessor.wrap(base).getMessage();
         if (text != null && SPRING_SESSION_CLOSED_MESSAGE.equals(text.trim())) {
             if (heartbeatTimeouts != null) {
                 heartbeatTimeouts.increment();
             }
-            logHeartbeatTimeout(SimpMessageHeaderAccessor.getSessionId(base.getHeaders()));
+            logHeartbeatTimeout(sessionId);
         }
     }
 
     /** INFO max 1 / 10 s; the rest is summed up as "N more suppressed" in the next entry. */
-    private void logHeartbeatTimeout(String sessionId) {
+    private void logHeartbeatTimeout(@Nullable String sessionId) {
         long now = nanoClock.getAsLong();
         long prev = lastHeartbeatTimeoutLog.get();
         if (now - prev >= WARN_INTERVAL_NANOS && lastHeartbeatTimeoutLog.compareAndSet(prev, now)) {
+            long suppressed = heartbeatTimeoutLogsSuppressed.getAndSet(0);
+            // the suffix only when something was actually dropped ("0 more suppressed" is noise)
             log.info("[WS-Heartbeat] Session {} closed by the server: no client heartbeat within the limit "
-                    + "(or DISCONNECT without receipt); {} more suppressed", sessionId,
-                    heartbeatTimeoutLogsSuppressed.getAndSet(0));
+                    + "(or DISCONNECT without receipt){}", sessionId != null ? sessionId : "unknown",
+                    suppressed > 0 ? "; " + suppressed + " more suppressed" : "");
         } else {
             heartbeatTimeoutLogsSuppressed.incrementAndGet();
         }
     }
 
     private void recordCloseReason(Message<?> message, WsErrorCode code) {
+        recordCloseReason(SimpMessageHeaderAccessor.getSessionId(message.getHeaders()), code);
+    }
+
+    private void recordCloseReason(@Nullable String sessionId, WsErrorCode code) {
         if (closeReasons != null) {
-            closeReasons.record(SimpMessageHeaderAccessor.getSessionId(message.getHeaders()), code);
+            closeReasons.record(sessionId, code);
         }
     }
 

@@ -53,12 +53,22 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     /** BE-268: error code of the last ERROR frame per session -> reason of the following close (not a bean on purpose). */
     private WsCloseReasonRegistry closeReasons;
 
+    /** BE-236/BE-275: one instance shared by the endpoint registry (error handler) and the outbound channel interceptor. */
+    private StompErrorCodeHandler errorHandler;
+
     /** Created on first use (startup, single-threaded) so it can export its metrics. */
     private WsCloseReasonRegistry closeReasons() {
         if (closeReasons == null) {
             closeReasons = new WsCloseReasonRegistry(meters);
         }
         return closeReasons;
+    }
+
+    private StompErrorCodeHandler errorHandler() {
+        if (errorHandler == null) {
+            errorHandler = new StompErrorCodeHandler(closeReasons(), meters);
+        }
+        return errorHandler;
     }
 
     /** Dozwolone origins WebSocket – analogicznie do CORS w SecurityConfig. */
@@ -202,7 +212,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         // BE-236: stabilny nagłówek `code` w ramce STOMP ERROR (kontrakt z FE); dotyczy obu endpointów
-        registry.setErrorHandler(new StompErrorCodeHandler(closeReasons(), meters));
+        registry.setErrorHandler(errorHandler());
 
         // Endpoint z SockJS – zachowany dla kompatybilności
         registry.addEndpoint("/ws")
@@ -243,5 +253,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void configureClientInboundChannel(ChannelRegistration registration) {
         // Auth (CONNECT/STOMP) przed autoryzacją SUBSCRIBE/SEND (BE-229) – dla czytelności, nie z konieczności.
         registration.interceptors(webSocketAuthInterceptor, destinationAuthorizationInterceptor);
+    }
+
+    /** BE-275: lets the error handler know the session of an outbound ERROR (heartbeat timeout has no session header). */
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(errorHandler().outboundSessionInterceptor());
     }
 }

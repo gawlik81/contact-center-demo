@@ -261,6 +261,7 @@
       "queueWaitingCount_many": "{{count}} waiting",
       "queueWaitingCount_other": "{{count}} waiting",
       "queueWaitTime": "Wait time",
+      "queueWaitUnknown": "unknown",
       "sidebarLabel": "Contact queue and manual campaigns",
       "mainRegionLabel": "Contacts and calendar",
       "noActiveContacts": "No active contacts",

@@ -4,6 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { Client, IMessage, StompConfig, StompSubscription, TickerStrategy } from '@stomp/stompjs';
 import { environment } from '../../../environments/environment';
 import { AuthService, isRefreshTransient } from './auth.service';
+import { ServerInstant, parseServerInstant } from '../utils/server-instant';
 import { WsEvent } from '../../features/agent/models/ws-event.model';
 
 /**
@@ -70,7 +71,8 @@ export const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
 /**
  * Stable key of an event, or null when the event has none (then consumers must be idempotent).
  *  - CONTACT_MESSAGE_RECEIVED: `messageId`.
- *  - AGENT_STATUS_CHANGED: agentId + status + `statusSince` + `reason` (empty when absent). Without
+ *  - AGENT_STATUS_CHANGED: agentId + status + `statusSince` (normalised to epoch ms, from a number
+ *    or ISO) + `reason` (empty when absent). Without
  *    `statusSince` (old backend) there is no key.
  */
 export function wsEventDedupeKey(event: WsEvent): string | null {
@@ -82,11 +84,11 @@ export function wsEventDedupeKey(event: WsEvent): string | null {
   if (event.eventType === 'AGENT_STATUS_CHANGED') {
     const { agentId, status, statusSince } = p;
     const reason = typeof p['reason'] === 'string' ? p['reason'] : '';
-    return typeof agentId === 'string' &&
-      typeof status === 'string' &&
-      typeof statusSince === 'string' &&
-      statusSince
-      ? `asc:${agentId}:${status}:${statusSince}:${reason}`
+    // Normalised to epoch ms: the same moment as epoch seconds (STOMP today) and as an ISO string
+    // (after the Jackson 3 upgrade) yields the same key, also during the transition (FE-187).
+    const sinceMs = parseServerInstant(statusSince as ServerInstant | null | undefined);
+    return typeof agentId === 'string' && typeof status === 'string' && sinceMs !== null
+      ? `asc:${agentId}:${status}:${sinceMs}:${reason}`
       : null;
   }
   return null;

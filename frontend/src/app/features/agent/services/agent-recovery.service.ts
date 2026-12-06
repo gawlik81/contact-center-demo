@@ -19,6 +19,7 @@ import {
   RecoverySummary,
 } from '../models/active-contact.model';
 import { CallDirection, ContactTab, ContactType } from '../models/contact-tab.model';
+import { ServerInstant, toServerDate } from '../../../core/utils/server-instant';
 import { ContactAssignedPayload } from '../models/ws-event.model';
 
 /** Legacy `GET /api/agent/me/assigned-contact` body (used only against an older backend). */
@@ -815,10 +816,9 @@ function toDirection(direction: string | null | undefined): CallDirection {
   return direction === 'OUTBOUND' ? 'OUTBOUND' : 'INBOUND';
 }
 
-function toDate(iso: string | null | undefined): Date | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d;
+/** Date of a server instant (ISO string from REST, epoch seconds from WS), null when unusable. */
+function toDate(instant: ServerInstant | null | undefined): Date | null {
+  return toServerDate(instant);
 }
 
 function displayName(contact: ActiveContactResponse): string {

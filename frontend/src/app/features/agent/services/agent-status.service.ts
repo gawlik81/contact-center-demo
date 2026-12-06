@@ -12,6 +12,7 @@ import {
 } from 'rxjs';
 import { TranslocoService } from '@jsverse/transloco';
 import { environment } from '../../../../environments/environment';
+import { ServerInstant, parseServerInstant } from '../../../core/utils/server-instant';
 import { AgentStatus } from '../models/agent-status.model';
 import { NotificationService } from '../../../core/services/notification.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
@@ -26,7 +27,7 @@ interface UserResponse {
   role: string;
   status: string;
   /** ISO-8601 UTC start of the current status; null/absent = unknown (old backend). */
-  statusSince?: string | null;
+  statusSince?: ServerInstant | null;
 }
 
 const ACTIVE_STATUSES: ReadonlySet<AgentStatus> = new Set<AgentStatus>([
@@ -194,7 +195,7 @@ export class AgentStatusService {
    * current origin was a client fallback it is refined silently (same episode, e.g. the WS echo of
    * our own change); if it was already a server value, the server says a new episode began.
    */
-  private applyStatus(status: AgentStatus, serverSince?: string | null): void {
+  private applyStatus(status: AgentStatus, serverSince?: ServerInstant | null): void {
     const parsed = parseServerInstant(serverSince);
     const current = this.statusSince();
     // A late answer (e.g. /users/me sent before a newer WS event) must not roll the status or the
@@ -302,11 +303,4 @@ export class AgentStatusService {
         }),
       );
   }
-}
-
-/** Epoch ms of an ISO-8601 instant, or null for absent/unparseable input. */
-function parseServerInstant(value: string | null | undefined): number | null {
-  if (!value) return null;
-  const ms = Date.parse(value);
-  return Number.isNaN(ms) ? null : ms;
 }

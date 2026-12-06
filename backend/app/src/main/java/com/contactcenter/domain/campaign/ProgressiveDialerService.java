@@ -161,18 +161,8 @@ public interface ProgressiveDialerService {
     Optional<Map<String, Object>> findRecordForManualDial(UUID recordId, UUID campaignId, UUID tenantId);
 
     /**
-     * Oznacza rekord campaign_contact jako DIALING (przy starcie połączenia manualnego).
-     *
-     * @param recordId   UUID rekordu
-     * @param campaignId UUID kampanii
-     * @param tenantId   UUID tenanta
-     */
-    void markRecordAsDialing(UUID recordId, UUID campaignId, UUID tenantId);
-
-    /**
      * BE-230 P1: DIALING for the manual dialer under the agent's exclusivity - per-agent advisory lock, voice-load
      * check and the {@code dialing_agent_id} write in one transaction (the same gate as the progressive dialer's claim).
-     * Replaces {@link #markRecordAsDialing} on the manual path.
      *
      * @return {@link AgentGate#FREE} = the record is DIALING for the agent; {@link AgentGate#BUSY} = the agent already
      *         holds a voice contact / DIALING record; {@link AgentGate#LOCK_TIMEOUT} = the agent lock stayed held

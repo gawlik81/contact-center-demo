@@ -958,12 +958,6 @@ class ProgressiveDialerServiceImpl implements ProgressiveDialerService {
 
     @Transactional
     @Override
-    public void markRecordAsDialing(UUID recordId, UUID campaignId, UUID tenantId) {
-        campaignContactRepository.markAsDialing(recordId, campaignId, tenantId);
-    }
-
-    @Transactional
-    @Override
     public AgentGate markRecordAsDialingForAgent(UUID recordId, UUID campaignId, UUID tenantId, UUID agentId) {
         AgentGate gate = campaignContactRepository.markAsDialingForAgent(recordId, campaignId, tenantId, agentId);
         switch (gate) {

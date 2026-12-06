@@ -134,13 +134,8 @@ class CampaignContactDialingAgentIntegrationTest {
     }
 
     @Test
-    @DisplayName("markAsDialing (ręczne połączenie) nadpisuje starego właściciela NULL-em; trigger blokuje stary właściciel przy wejściu w DIALING")
-    void manualDialingClearsAndTriggerNeverKeepsAStaleOwner() {
-        UUID id = record("NO_ANSWER", null, 1);
-        tx.executeWithoutResult(s -> repository.markAsDialing(id, campaignId, tenantId));
-        assertThat(column(id, "status")).isEqualTo("DIALING");
-        assertThat(column(id, "dialing_agent_id")).isNull();
-
+    @DisplayName("trigger: wejście w DIALING bez podania właściciela nie zachowuje starego właściciela")
+    void triggerNeverKeepsAStaleOwner() {
         // a writer entering DIALING WITHOUT supplying an owner never ends with one
         UUID other = record("NO_ANSWER", null, 0);
         superJdbc.update("UPDATE campaign_contact SET status = 'DIALING' WHERE record_id = ?", other);

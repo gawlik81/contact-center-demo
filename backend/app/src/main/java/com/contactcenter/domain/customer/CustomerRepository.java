@@ -1,5 +1,6 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
@@ -476,13 +477,7 @@ class CustomerRepository extends TenantAwareRepository {
             return Optional.empty();
         }
         Object result = rows.get(0);
-        if (result instanceof java.sql.Timestamp ts) {
-            return Optional.of(ts.toInstant());
-        }
-        if (result instanceof java.time.OffsetDateTime odt) {
-            return Optional.of(odt.toInstant());
-        }
-        return Optional.of(Instant.parse(result.toString()));
+        return Optional.of(NativeRowValues.toInstant(result));
     }
 
     /**

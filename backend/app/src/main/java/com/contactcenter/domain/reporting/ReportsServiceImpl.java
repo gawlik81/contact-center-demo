@@ -6,6 +6,7 @@ import com.contactcenter.api.reports.dto.AgentReportParams;
 import com.contactcenter.api.reports.dto.AgentReportRow;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.infrastructure.config.RedisConfig;
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -274,7 +275,8 @@ class ReportsServiceImpl implements ReportsService {
     private AgentReportRow mapRowToDto(Object[] row) {
         UUID agentId = UUID.fromString(row[0].toString());
         String agentName = row[1] != null ? row[1].toString() : "Unknown";
-        LocalDate date = ((java.sql.Date) row[2]).toLocalDate();
+        // Hibernate 7 returns java.time.LocalDate for DATE columns (Hibernate 6: java.sql.Date) - accept both
+        LocalDate date = NativeRowValues.toLocalDate(row[2]);
         long contactsCount = ((Number) row[3]).longValue();
         double avgHandleTime = row[4] != null ? ((Number) row[4]).doubleValue() : 0.0;
         double avgWaitTime = row[5] != null ? ((Number) row[5]).doubleValue() : 0.0;

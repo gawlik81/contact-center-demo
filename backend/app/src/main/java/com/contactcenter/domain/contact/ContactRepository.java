@@ -1,5 +1,6 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import com.contactcenter.domain.routing.RoutingService;
 import com.contactcenter.infrastructure.lock.AgentAssignmentLock;
@@ -962,13 +963,7 @@ class ContactRepository extends TenantAwareRepository {
 
   /** Konwersja wartości kolumny {@code timestamptz} z natywnego zapytania (BE-126, BE-222). */
   private static Instant toInstant(Object value) {
-    if (value instanceof java.sql.Timestamp ts) {
-      return ts.toInstant();
-    }
-    if (value instanceof java.time.OffsetDateTime odt) {
-      return odt.toInstant();
-    }
-    return (Instant) value;
+    return NativeRowValues.toInstant(value);
   }
 
   /**

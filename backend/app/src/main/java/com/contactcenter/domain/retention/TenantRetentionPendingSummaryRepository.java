@@ -1,5 +1,6 @@
 package com.contactcenter.domain.retention;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
@@ -127,24 +128,14 @@ class TenantRetentionPendingSummaryRepository extends TenantAwareRepository {
         return new PendingSummaryRow(
                 RetentionDataCategory.valueOf(row[0].toString()),
                 ((Number) row[1]).longValue(),
-                row[2] != null ? toLocalDate(row[2]) : null,
-                row[3] != null ? toLocalDate(row[3]) : null,
+                row[2] != null ? NativeRowValues.toLocalDate(row[2]) : null,
+                row[3] != null ? NativeRowValues.toLocalDate(row[3]) : null,
                 toInstant(row[4])
         );
     }
 
-    private static LocalDate toLocalDate(Object value) {
-        if (value instanceof LocalDate localDate) return localDate;
-        if (value instanceof java.sql.Date sqlDate) return sqlDate.toLocalDate();
-        if (value instanceof java.sql.Timestamp ts) return ts.toLocalDateTime().toLocalDate();
-        throw new IllegalArgumentException("Cannot convert to LocalDate: " + value.getClass());
-    }
-
     private static Instant toInstant(Object value) {
-        if (value instanceof Instant instant) return instant;
-        if (value instanceof java.sql.Timestamp ts) return ts.toInstant();
-        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
-        throw new IllegalArgumentException("Cannot convert to Instant: " + value.getClass());
+        return NativeRowValues.toInstant(value);
     }
 
     /**

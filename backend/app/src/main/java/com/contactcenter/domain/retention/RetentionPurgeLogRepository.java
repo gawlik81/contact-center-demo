@@ -1,5 +1,6 @@
 package com.contactcenter.domain.retention;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -288,7 +289,7 @@ class RetentionPurgeLogRepository extends TenantAwareRepository {
                 .dataCategory(RetentionDataCategory.valueOf(row[2].toString()))
                 .triggeredBy(row[3] != null ? UUID.fromString(row[3].toString()) : null)
                 .triggerType(PurgeTriggerType.valueOf(row[4].toString()))
-                .cutoffDate(toLocalDate(row[5]))
+                .cutoffDate(NativeRowValues.toLocalDate(row[5]))
                 .rowsDeleted(row[6] != null ? ((Number) row[6]).longValue() : null)
                 .status(row[7].toString())
                 .startedAt(toInstant(row[8]))
@@ -297,16 +298,7 @@ class RetentionPurgeLogRepository extends TenantAwareRepository {
                 .build();
     }
 
-    private static LocalDate toLocalDate(Object value) {
-        if (value instanceof LocalDate localDate) return localDate;
-        if (value instanceof java.sql.Date date) return date.toLocalDate();
-        throw new IllegalArgumentException("Cannot convert to LocalDate: " + value.getClass());
-    }
-
     private static java.time.Instant toInstant(Object value) {
-        if (value instanceof java.time.Instant instant) return instant;
-        if (value instanceof java.sql.Timestamp ts) return ts.toInstant();
-        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
-        throw new IllegalArgumentException("Cannot convert to Instant: " + value.getClass());
+        return NativeRowValues.toInstant(value);
     }
 }

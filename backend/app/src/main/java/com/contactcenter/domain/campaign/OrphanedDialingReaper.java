@@ -146,7 +146,7 @@ class OrphanedDialingReaper {
      * Params: tenant, staleMinutes. No contact at all: the call MAY have been placed (a crash between the Twilio API
      * call and the contact INSERT is indistinguishable from "never placed", and a second call to the customer is the
      * worse outcome). Owner decision: NEVER PENDING - NO_ANSWER with {@code max(retry_delay, 5 min)} or NOT_REACHED
-     * when the attempts are exhausted; the claim's attempt stays consumed ({@code markAsDialing} incremented it).
+     * when the attempts are exhausted; the claim's attempt stays consumed ({@code markAsDialingForAgent} incremented it).
      * BE-232: the provider lookup does NOT change this outcome (see the class comment).
      */
     static final String NO_CONTACT_SQL = """

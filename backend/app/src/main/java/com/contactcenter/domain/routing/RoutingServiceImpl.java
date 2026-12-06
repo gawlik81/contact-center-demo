@@ -31,7 +31,6 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -88,15 +87,24 @@ class RoutingServiceImpl implements RoutingService {
     // =========================================================================
 
     /**
-     * <strong>Transaction note:</strong> every caller invokes this method from inside this class (self-invocation),
-     * so the {@code @Transactional} below is inert in practice - which is what we rely on: the async limit lock in
-     * {@code ContactRepository#assignIfQueued} must live in the SHORT transaction of
-     * {@code ContactService#assignQueuedContact}, not for the whole retry loop (agent locks taken in different
-     * orders by two passes could deadlock). Do not call this through the proxy from another bean.
+     * {@inheritDoc}
+     *
+     * <p><strong>No transaction (BE-240):</strong> deliberately NOT {@code @Transactional}. The async limit lock in
+     * {@code ContactRepository#assignIfQueued} and the per-agent voice lock must live in the SHORT transaction of
+     * {@code ContactService#assignQueuedContact}, not for the whole retry loop: a transaction spanning several
+     * attempts would hold several agent locks, and two passes taking them in different orders (A then B / B then A)
+     * could deadlock. The annotation used to be inert only because every caller is a self-invocation; removing it
+     * (rather than {@code NOT_SUPPORTED}) leaves nothing for a future proxy call to start. A caller that wants this
+     * method inside its own transaction would suspend nothing and hold those locks - do not do that.
      */
     @Override
-    @Transactional
     public Optional<UUID> routeContact(UUID contactId, UUID queueId, UUID tenantId) {
+        // BE-240: a standalone call is its own pass - the up-to-10 engine re-asks share one voice-load probe
+        return routeContact(contactId, queueId, tenantId, new VoiceLoadSnapshot());
+    }
+
+    /** Routes one contact; {@code voiceLoad} is shared by every engine call of the surrounding pass (BE-240). */
+    private Optional<UUID> routeContact(UUID contactId, UUID queueId, UUID tenantId, VoiceLoadSnapshot voiceLoad) {
         log.info("[RoutingService] Routing kontaktu: contactId={}, queueId={}, tenantId={}",
                 contactId, queueId, tenantId);
 
@@ -132,7 +140,8 @@ class RoutingServiceImpl implements RoutingService {
         Set<UUID> excludedAgentIds = ContactChannels.isAsync(contact.getChannel())
                 ? releaseExclusionStore.excludedAgents(tenantId, contactId)
                 : Set.of();
-        RoutingRequest request = RoutingRequest.of(contact, queue, tenantId, eligibleAgentIds, excludedAgentIds);
+        RoutingRequest request = RoutingRequest.of(contact, queue, tenantId, eligibleAgentIds, excludedAgentIds)
+                .withVoiceLoadSnapshot(voiceLoad);
 
         // 5. Wywołaj silnik routingu. BE-156: the engine already skips agents at their async limit, but the
         // limit is re-checked atomically at write time; an agent that filled up in between is excluded for
@@ -154,6 +163,11 @@ class RoutingServiceImpl implements RoutingService {
                     queueId, request.maxConcurrentAsyncPerAgent());
             if (isAgentRejection(assignment)) {
                 recordAgentRejection(assignment);
+                // BE-240: the guard under the lock found a voice load the pre-filter did not know about (or had
+                // memoised as free) - remember it so the rest of the pass does not offer this agent again
+                if (assignment == AssignmentResult.AGENT_BUSY && !ContactChannels.isAsync(contact.getChannel())) {
+                    voiceLoad.markBusy(agentId);
+                }
                 Set<UUID> excluded = new HashSet<>(request.excludedAgentIds());
                 excluded.add(agentId);
                 request = request.withExcludedAgents(excluded);
@@ -162,6 +176,11 @@ class RoutingServiceImpl implements RoutingService {
             }
             if (assignment != AssignmentResult.ASSIGNED) {
                 return Optional.empty(); // CONTACT_UNAVAILABLE: a parallel path took the contact
+            }
+
+            // BE-240: the agent now holds a voice load - the rest of the pass must not offer it another call
+            if (!ContactChannels.isAsync(contact.getChannel())) {
+                voiceLoad.markBusy(agentId);
             }
 
             // 6b. Opublikuj event contact.assigned (only after the successful conditional write)
@@ -390,6 +409,8 @@ class RoutingServiceImpl implements RoutingService {
             // BE-173, phase 2: each queue under its own cross-instance lock. The "phone agent is busy until the next
             // trigger" shortcut stays pass-wide (shared across queues), exactly as before.
             AtomicBoolean phoneAssigned = new AtomicBoolean(false);
+            // BE-240: ONE voice-load snapshot (S7 filter) for the whole pass, shared by all queues and contacts
+            VoiceLoadSnapshot voiceLoad = new VoiceLoadSnapshot();
             // ONE wait budget for the whole pass (not per queue): N busy queues must not hold this thread - and the
             // tenant's coalescing slot - for N x wait. Later queues get what is left (at least one attempt each).
             long deadlineNanos = System.nanoTime() + queueLockWait.toNanos();
@@ -397,7 +418,7 @@ class RoutingServiceImpl implements RoutingService {
                 java.time.Duration remaining = java.time.Duration.ofNanos(
                         Math.max(0L, deadlineNanos - System.nanoTime()));
                 boolean ran = queueLock.runLocked(queueContacts.getKey(), remaining,
-                        () -> routeQueueContacts(queueContacts.getValue(), tenantId, phoneAssigned));
+                        () -> routeQueueContacts(queueContacts.getValue(), tenantId, phoneAssigned, voiceLoad));
                 if (!ran) {
                     log.debug("[RoutingService] Kolejka {} zajęta przez inną instancję - pomijam {} kontaktów " +
                             "w tym przebiegu", queueContacts.getKey(), queueContacts.getValue().size());
@@ -414,7 +435,8 @@ class RoutingServiceImpl implements RoutingService {
     }
 
     /** Routes the backlog of ONE queue; the caller holds the queue lock (BE-173). Per-contact errors do not stop it. */
-    private void routeQueueContacts(List<Contact> contacts, UUID tenantId, AtomicBoolean phoneAssigned) {
+    private void routeQueueContacts(List<Contact> contacts, UUID tenantId, AtomicBoolean phoneAssigned,
+                                    VoiceLoadSnapshot voiceLoad) {
         for (Contact contact : contacts) {
             if (phoneAssigned.get() && !ContactChannels.isAsync(contact.getChannel())) {
                 continue; // phone path: the agent that took a call is busy until the next trigger
@@ -423,7 +445,8 @@ class RoutingServiceImpl implements RoutingService {
                 Optional<UUID> agentId = routeContact(
                         contact.getContactId(),
                         contact.getQueueId(),
-                        tenantId
+                        tenantId,
+                        voiceLoad
                 );
 
                 if (agentId.isPresent()) {

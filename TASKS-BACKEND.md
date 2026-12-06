@@ -189,7 +189,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-237 | Rezerwacja agenta przy callbacku: okno od bramki `checkAgentVoiceFree` do INSERT-a kontaktu w `initiateCall` (zależy od BE-230 ✅, DB-105 ✅; powiązane BE-239, BE-240, BE-265, FE-178 ✅; P1, M; tura 79) | ✅ Ukończone (2026-12-03; V154/DB-105 — CHECK statusu `FAILED`, bez migracji rezerwacji, DB-101 niepotrzebny; CR 4/5 → 4/5 → 4,5/5; follow-upy BE-265, FE-178 ✅) |
 | BE-238 | Zawieszony DIALING po manual dialerze (nieznany wynik → `NO_ANSWER`/`NOT_REACHED`, nigdy PENDING; awaria Redis po udanym połączeniu) i `AGENT_LOCK_TIMEOUT` jako 503 + `Retry-After: 2` zamiast 409 (zależy od BE-230 ✅; follow-upy BE-266 ✅, FE-180 ✅ (zrealizowany 2026-12-03); P2, S/M; tura 79) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 3,5/5 → re-review 4,5/5; bez migracji) |
 | BE-239 | Transfer bezpośredni i outbound agenta poza blokadą wyłączności: metryka `agent.assignment.unguarded`, potem check pod lockiem albo ostrzeżenie w UI (zależy od BE-230 ✅; P2, S/M; tura 79) | ⬜ Do zrobienia |
-| BE-240 | Porządki po BE-230: EXPLAIN sondy VOICE_LOAD, cache filtra S7, martwy `markAsDialing`, `routeContact` bez `@Transactional`, `releaseSavepoint`, test pod rolą bez BYPASSRLS, macierz S1 (zależy od BE-230 ✅; P3, M; tura 79) | ⬜ Do zrobienia |
+| BE-240 | Porządki po BE-230: EXPLAIN sondy VOICE_LOAD, cache filtra S7, martwy `markAsDialing`, `routeContact` bez `@Transactional`, `releaseSavepoint`, test pod rolą bez BYPASSRLS, macierz S1 (zależy od BE-230 ✅; P3, M; tura 79) | ✅ Ukończone (2026-12-06; CR 3,5/5 → 4/5) |
 | BE-241 | Redis dla fan-outu WS: `client-output-buffer-limit pubsub` w compose i DEPLOYMENT.md, ACL `PUBLISH` tylko `cc:ws:*`/`cc:cache:*`, alerty fan-outu (zależy od BE-175 ✅; powiązane BE-183; P1, infra, S; tura 79) | ⬜ Do zrobienia |
 | BE-242 | HMAC-SHA256 koperty fan-outu WS, obowiązkowy sekret na prod (zależy od BE-175 ✅; P1, security, M; tura 79) | ✅ Ukończone (2026-11-26, tura 82; `WebSocketChannelSigner` HMAC-SHA256, rotacja, prod bez sekretu ≥ 32 B nie startuje; odstępstwo A3: metryka `ws.channel.signature.rejected{channel,reason}` — dashboardy BE-183 na nową nazwę; razem z BE-249 ✅; CR 4/5 → 4,5/5; BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21)) |
 | BE-243 | Fan-out WS, dalsze prace: gauge kolejki dispatchu, `degraded`/`queueSize` w health, budżet bajtowy odbiorcy, test „SupervisorMetrics raz na interwał” na 2 instancjach z Postgresem, walidacja kształtu payloadu, strażnik nazw kolejek Rabbit relay (zależy od BE-175 ✅, BE-176 ✅; P2, M; tura 79) | ⬜ Do zrobienia |
@@ -216,7 +216,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-264 | BE-262/BE-263 follow-up (R2 z review): test spójności `SecurityConfig` ↔ `PublicPathsConfig` (MockMvc/kontekst security: każdy prefiks z `PUBLIC_PREFIXES` bez JWT nie daje 401/403; każdy `permitAll` ma pokrycie w `PublicPathsConfig`) + drobna uwaga: CLAUDE.md wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES` (zależy od BE-263 ✅; powiązane BE-261 ✅, BE-262 ✅; P3, S/M; poprawka po turze 83, BE-262/BE-263) | ✅ Ukończone (2026-12-06; test `PublicPathsSecurityConsistencyMvcTest`, 31 przypadków, bez refaktoru; CR 4,5/5) |
 | BE-265 | BE-237 follow-up: luka na ścieżce COMPLETED callbacku kampanijnego — crash po INSERT-cie kontaktu a przed zapisem kluczy Redis `dialer:call:*` zostawia `campaign_contact` w DIALING z `dialing_agent_id = NULL`; rozszerzyć `OrphanedDialingReaper` o regułę trójdrożną (otwarty kontakt → zostaw; zamknięty → NO_ANSWER/NOT_REACHED) (zależy od BE-237 ✅; powiązane BE-238 ✅, BE-266 ✅, DB-105 ✅, FE-178 ✅; P3, S; poprawka po turze 83, BE-237) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 4/5 → re-review 4,5/5; bez migracji; rozszerzenie zakresu o regułę „DIALING z właścicielem, bez kontaktu”) |
 | BE-266 | BE-238 follow-up: nieznany wynik połączenia nigdy nie powoduje ponownego dzwonienia we wszystkich ścieżkach dialera — `dialClaimedContact` (`revertClaimQuietly` → `markCallStateLost`), webhook rozłączenia `DialerCallbackHandlerImpl.updateCampaignContact` (warunek na status), `ScheduledCallbackExecutor` (oddzielenie zapisu kluczy Redis od `initiateCall`) (zależy od BE-238 ✅; powiązane BE-232, BE-237 ✅, BE-265; P2, S/M; poprawka po turze 83, BE-238) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 4/5 → re-review 4,5/5; bez migracji) |
-| BE-267 | BE-265 follow-up: porządki w dialerze/reaperze — martwe metody `markAsDialing`/`markRecordAsDialing`, opcjonalny tag `outcome` w `dialer.orphaned_dialing.reaped`, kontakt zamknięty > progu + utracony webhook (COMPLETED zamiast NO_ANSWER), nieaktualny komentarz w V151 (zależy od BE-265 ✅; P3, Could Have, S; poprawka po turze 83, BE-265) | ⬜ Do zrobienia |
+| BE-267 | BE-265 follow-up: porządki w dialerze/reaperze — martwe metody `markAsDialing`/`markRecordAsDialing`, opcjonalny tag `outcome` w `dialer.orphaned_dialing.reaped`, kontakt zamknięty > progu + utracony webhook (COMPLETED zamiast NO_ANSWER), nieaktualny komentarz w V151 (zależy od BE-265 ✅; P3, Could Have, S; poprawka po turze 83, BE-265) | ✅ Ukończone (2026-12-06; (b) pominięte, (c) zostaje `NO_ANSWER` → BE-282) |
 | BE-268 | BE-254 follow-up: deterministyczny fallback dla zgubionej ramki ERROR STOMP — kod w `CloseStatus.reason` przy zamykaniu sesji + 2 nity testowe z Re-review BE-254 (zależy od BE-254 ✅; blokuje FE-182 ✅; powiązane BE-236 ✅, BE-233 ✅, BE-271 ✅; P3, Low, S; poprawka po turze 83, BE-254) | ✅ Ukończone (2026-12-04; kod w `CloseStatus.reason` (1002, fallback `WS_INTERNAL`), nity (b), (c), BE-236 N1; CR 4/5 → 4,5/5) |
 | BE-269 | BE-231 follow-up: sidebar agenta (`findQueuedContactsForAgentView`) nadal pokazuje QUEUED PHONE bez kolejki (rozmówcy w IVR) i zajmują jego LIMIT 50 — ujednolicenie selekcji z `findQueuedContacts` (zależy od BE-231 ✅; powiązane BE-270; P2, S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; wspólny predykat `routableQueuedPredicate`, FE nie zależy od `queueName = null`; bez migracji; CR 4/5 → 5/5) |
 | BE-270 | BE-231 follow-up: jedno źródło prawdy dla „kanał async” (`ContactChannels.isAsync` ↔ predykaty SQL `ContactRepository`) + test parytetu (zależy od BE-231 ✅; blokuje FE-185; powiązane BE-201 ✅, BE-269 ✅; P3, S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; `ContactChannels` jako jedno źródło prawdy „kanał async”: `PERSISTED_CHANNELS` (lustro `chk_contact_channel`), `isAsync` (EMAIL albo prefiks SOCIAL; null i CHAT → false) i `asyncSqlPredicate(col)` generujący listę `IN (...)` — bez LIKE, więc działa indeks btree — używane w `ContactRepository` (`routableQueuedPredicate`, `STALE_QUEUED_SQL`, `OPEN_ASYNC_COUNT_SQL`); test parytetu `ContactChannelsSqlParityIntegrationTest` (6); martwa gałąź CHAT usunięta; bez migracji; CR 4,5/5 → 5/5) |
@@ -227,6 +227,9 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-279 | BE-277 follow-up: cache Redis — `java.time` w whiteliście `BasicPolymorphicTypeValidator` (`RedisConfig` ~261); latentny błąd LOW: wpis z `Instant` w polu typu `Object` zapisuje się, ale nie daje się odczytać (P3, XS) | ⬜ Do zrobienia |
 | BE-280 | BE-277 follow-up: ujednolicenie formatu `Instant` w AMQP i STOMP (ISO-8601) z oknem dual-read, PO upgrade’ie na Jackson 3; opcjonalnie usunięcie `@class` z payloadu WS (P3, S) | ⬜ Do zrobienia |
 | BE-281 | BE-278 follow-up: wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories` zamiast ręcznej listy pakietów (zależy od BE-278 ✅; P3, XS; EPIC-33) | ⬜ |
+| BE-282 | BE-267 follow-up (b)+(c): tag `outcome` w `dialer.orphaned_dialing.reaped` oraz reguła `COMPLETED` dla utraconego webhooka — dopiero przy wiarygodnym sygnale odebrania (zależy od BE-267 ✅; powiązane BE-232 ✅, BE-266 ✅; P3, S; EPIC-33) | ⬜ |
+| BE-283 | BE-240 follow-up (A1): stanowy `VoiceLoadSnapshot` jako osobny parametr `RoutingEngine#findBestAgent` zamiast komponentu rekordu `RoutingRequest`; usunięcie konstruktora 10-arg (zależy od BE-240 ✅; PO upgrade’ie; P3, S; EPIC-33) | ⬜ |
+| BE-284 | BE-240 follow-up: martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (`contact.channel` NOT NULL od V007) (zależy od BE-240 ✅; P3, XS; EPIC-33) | ⬜ |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -10196,7 +10199,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 44/77** · ✅ 44 · 🔧 0 · ⬜ 33 · 🚫 0 (dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+**Ukończone 46/80** · ✅ 46 · 🔧 0 · ⬜ 34 · 🚫 0 (dopisek 2026-12-06, paczka 2 przed upgrade (`chore/pre-upgrade-cleanup`, od `develop` 20f1df44, zmiany niezacommitowane): BE-267 ✅ i BE-240 ✅ (+2 ✅ / −2 ⬜), nowe BE-282, BE-283, BE-284 ⬜ (+3 ⬜, +3 w mianowniku); następne wolne BE-285, FE-188, DB-108; wcześniej dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
 
 > **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 21) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
 >
@@ -11352,7 +11355,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** M
 **Zależy od:** BE-230 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Review BE-230” (S4) i „Re-review BE-230”, 2026-11-14 — NF4, „BE-230e”)
+**Status:** ✅ Ukończone (2026-12-06; założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Review BE-230” (S4) i „Re-review BE-230”, 2026-11-14 — NF4, „BE-230e”; wykonanie: gałąź `chore/pre-upgrade-cleanup` (z `develop` 20f1df44), zmiany niezacommitowane; paczka 2 przed upgrade Java 25 / Spring Boot 4; CR-BACKEND.md: „Review BE-267 + BE-240 (pakiet przed upgrade 2)” 3,5/5 → „Re-review BE-267 + BE-240” 4/5; `/verify`: pełny `mvn clean verify` + FE zielony — BE 4644 testy, 0 F / 0 E, 1 skipped (develop 4629, +15); FE 114 plików / 1601 testów, lint 0 błędów, format OK)
 **Blokuje:** brak; powiązane: BE-230 ✅, BE-237 ✅ (2026-12-03; dodał gałąź callbacku do sondy VOICE_LOAD i test EXPLAIN pod `enable_seqscan=off`), BE-238 ✅ (2026-12-03; zmiana metryk `dialer.orphaned_dialing.reaped`/`dialer.call_state_lost` — dodany tag `source`; macierz S1 i cache S7 bez zmian)
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert` (+ `db-schema-architect` dla EXPLAIN)
@@ -11369,19 +11372,40 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - Poprawka macierzy S1: 12 scenariuszy (nie 14) i martwa gałąź `channel IS NULL` (kolumna `contact.channel NOT NULL`, V007); latch zamiast `Thread.sleep(300)` w `manualClaimSeesAnInFlightRoutingAssignment`.
 
 **Kryteria akceptacji:**
-- [ ] Wynik `EXPLAIN (ANALYZE, BUFFERS)` sondy zapisany w tickecie (czas, liczba przeszukanych partycji); decyzja o zawężeniu po `started_at`
-- [ ] Filtr S7 liczony raz na przebieg (test: liczba zapytań na przebieg niezależna od liczby kontaktów w kolejce)
-- [ ] Martwy kod usunięty; brak wywołań w produkcji i testach (grep)
-- [ ] `routeContact` bez aktywnego `@Transactional`; test dowodzi braku trzymania wielu locków agentów
-- [ ] `releaseSavepoint` po rollbacku i asercja autocommit; testy `AgentAssignmentLock` zielone
-- [ ] Test wyścigu dialera pod rolą bez BYPASSRLS
-- [ ] Macierz S1 poprawiona do 12 scenariuszy; brak `Thread.sleep(300)` w teście manualnym
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] Wynik `EXPLAIN (ANALYZE, BUFFERS)` sondy zapisany w tickecie (czas, liczba przeszukanych partycji); decyzja o zawężeniu po `started_at` — zob. notatka wykonania (zawężenia NIE wdrożono)
+- [x] Filtr S7 liczony raz na przebieg (test: liczba zapytań na przebieg niezależna od liczby kontaktów w kolejce)
+- [x] Martwy kod usunięty; brak wywołań w produkcji i testach (grep) — zrealizowane w BE-267 (a)
+- [x] `routeContact` bez aktywnego `@Transactional`; test dowodzi braku trzymania wielu locków agentów
+- [x] `releaseSavepoint` po rollbacku i asercja autocommit; testy `AgentAssignmentLock` zielone
+- [x] Test wyścigu dialera pod rolą bez BYPASSRLS
+- [x] Macierz S1 poprawiona (12 + 6 scenariuszy callbacku = 18, asercja `hasSize(18)`); brak `Thread.sleep(300)` w teście manualnym (już nie istniał — test synchronizuje się przez `awaitBackendWaitingOnAdvisoryLock` na `pg_locks`)
+- [x] `mvn verify -pl app` zielone (JDK 21)
 
 **Ryzyka:** (R1) cache filtra S7 może zwracać nieaktualny zbiór w trakcie długiego przebiegu — akceptowalne, bo strażnik pod lockiem i tak weryfikuje.
 **Nie wchodzi w zakres:** rezerwacja callbacku (BE-237 ✅), zawieszony DIALING (BE-238 ✅, zrealizowany 2026-12-03).
 **Uwaga po BE-237 ✅ (2026-12-03):** (1) macierz S1 ma teraz 12 dotychczasowych scenariuszy + 6 scenariuszy callbacku w `AgentVoiceExclusivityGatesIntegrationTest` — poprawka macierzy z tego ticketu musi to uwzględnić; (2) batch `VOICE_LOAD_AGENTS_SQL` (zbiór zajętych agentów, podstawa cache filtra S7) ma UNION z `VOICE_CALLBACK_LOAD_SQL` — cache musi obejmować rezerwacje callbacku (TTL 120 s); (3) EXPLAIN sondy: BE-237 dodał test planu dla gałęzi callbacku (`idx_scheduled_callback_agent_status`, `enable_seqscan=off`), tu zostaje EXPLAIN części `contact` na danych prod-like.
-**Zależności:** `Zależy od` BE-230 ✅; `Blokuje` brak.
+**Notatka wykonania (2026-12-06, paczka 2 przed upgrade, `chore/pre-upgrade-cleanup`):**
+- `RoutingServiceImpl.routeContact` bez `@Transactional` (adnotacja nieczynna — wszystkie wywołania to self-invocation); ostrzeżenie w interfejsie `RoutingService` (nie wołać w transakcji wywołującego: lock agenta transakcyjny, ryzyko zakleszczenia A→B/B→A). Test `RoutingServiceTransactionBoundaryIntegrationTest` (prawdziwy PG, proxy z `TransactionInterceptor`, kontrola negatywna, test refleksyjny, że `@Transactional` nie wróci).
+- `AgentAssignmentLock`: `releaseSavepoint` po `rollback(savepoint)` + `IllegalStateException` przy autocommit; nowy `AgentAssignmentLockTest` (4), `AgentAssignmentLockIntegrationTest` zielony.
+- Cache filtra S7: nowy `VoiceLoadSnapshot` — werdykt „zajęty głosowo” per agent na czas jednego przebiegu (bez Redis/Caffeine), pole `RoutingRequest.voiceLoadSnapshot`; `runRetryPass` tworzy jeden snapshot na przebieg, `routeContact` własny (do 10 ponownych pytań silnika = 1 sonda); obejmuje rezerwacje callbacku (ta sama sonda z UNION); błąd sondy nie jest cache’owany (fail-open w silniku); `markBusy` po odmowie strażnika `AGENT_BUSY` dla kontaktu nie-async (poprawka W1 z review) i zabezpieczająco po przydziale PHONE. Strażnik pod lockiem pozostaje autorytatywny — brak ryzyka podwójnego przydziału. `RoutingPassVoiceLoadQueryCountTest` (6): 1/5/40 kontaktów → 1 zapytanie na przebieg; odmowa strażnika → jedna próba locka.
+- Martwy kod (`markAsDialing`/`markRecordAsDialing`): zrobione w BE-267 (a).
+- Test wyścigu dialera pod rolą bez BYPASSRLS (`AgentVoiceExclusivityDialerRaceIntegrationTest`, wzorzec `PostgresTestDatabase.createRestrictedLoginRole`; test pilnujący rolsuper=false / rolbypassrls=false / relrowsecurity).
+- Macierz S1: 12 + 6 callbacku = 18 (`hasSize(18)`); usunięta martwa gałąź `OR c.channel IS NULL` w `OccupiedSlot.VOICE_CONTACT_LOAD_SQL` (`contact.channel` NOT NULL od V007); `Thread.sleep(300)` już nie istniał.
+- **EXPLAIN (ANALYZE, BUFFERS) sondy VOICE_LOAD** (Testcontainers, 35 partycji, 450k wierszy, 5 tenantów × 40 agentów, 30 agentów w batch):
+
+  | Wariant | Planowanie | Wykonanie | Partycje |
+  |---|---|---|---|
+  | batch 30 agentów | ~12,9–13,6 ms | ~0,9 ms (shared hit=150) | wszystkie 35 |
+  | jeden agent | ~8,6–12,1 ms | ~0,8 ms | wszystkie 35 |
+  | + literał `started_at` (48 h) | ~1,9–2,2 ms | ~0,09 ms | 1 z danymi + 5 pustych |
+  | + `started_at > NOW() - 48h` | ~13,9 ms | ~0,04 ms | Subplans Removed: 34 |
+
+  Partycje z danymi czytane przez częściowy indeks V151 (Index/Bitmap Scan), Seq Scan tylko na pustych i default. Wniosek: koszt to planowanie, nie wykonanie; po cache S7 ponoszony raz na przebieg. **DECYZJA: zawężenia po `started_at` NIE wdrożono** — otwarty kontakt dowolnego wieku = obciążenie głosowe (zmiana semantyki S1 albo rozjazd pre-filtra ze strażnikiem); planner przechodzi z indeksu V151 na `(tenant_id, started_at)`; `NOW()` nie skraca planowania. Wrócić przy ~100+ partycjach — wtedy tylko pre-filtr batch.
+- Test `VoiceLoadProbeExplainIntegrationTest` zostaje w domyślnym przebiegu: 30 własnych partycji × 2000 wierszy, daty względne (now − 40 lat), `ANALYZE` tylko własnych partycji, całość w transakcji z rollbackiem; asercje na niezmiennikach (brak Seq Scan na partycjach z danymi, indeks V151, brak przycinania bez predykatu, przycinanie z literałem). **Koszt: ~19 s z kontenerem (ciało ~5,7 s)**; brak tagu/wykluczenia z domyślnego przebiegu.
+- Review: 3,5/5 → Re-review 4/5 (K1 — test EXPLAIN liczył partycje z `Bitmap Index Scan`, naprawione; W1, W2, D1 poprawione; W3 częściowo — koszt odnotowany; A1 odroczone → BE-283).
+- **Follow-upy:** BE-283 (A1: `VoiceLoadSnapshot` jako osobny parametr zamiast komponentu rekordu `RoutingRequest`; po upgrade’zie), BE-284 (martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent`). Powiązanie DB-106: wynik EXPLAIN dotyczy sondy na `contact` (indeks V151) i nie zmienia opisu DB-106 (indeks na `scheduled_callback` pod `EXISTS` reguły BE-265).
+
+**Zależności:** `Zależy od` BE-230 ✅; `Blokuje` brak; follow-upy: BE-283, BE-284 (⬜).
 
 ### BE-241 – Redis dla fan-outu WS: `client-output-buffer-limit pubsub`, ACL `PUBLISH`, alerty fan-outu
 
@@ -12155,7 +12179,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Ryzyka:** (R1) zwolnienie rekordu przy trwającym połączeniu spowodowałoby drugie wydzwonienie do klienta — reguła „otwarty kontakt → zostaw” jest obowiązkowa.
 **Nie wchodzi w zakres:** zawieszony DIALING po manual dialerze (BE-238 ✅, zrealizowany 2026-12-03), UI (FE-178).
-**Zależności:** `Zależy od` BE-237 ✅ (spełnione), BE-238 ✅, BE-266 ✅, DB-105 ✅ (wszystkie spełnione); `Blokuje` brak; powiązane: FE-178 ✅ (UI statusu `FAILED`; zamknięty 2026-12-03), BE-267 (⬜, follow-up porządkowy), DB-106 (⬜, bramkowany wolumenem; indeks pod `EXISTS` reguły).
+**Zależności:** `Zależy od` BE-237 ✅ (spełnione), BE-238 ✅, BE-266 ✅, DB-105 ✅ (wszystkie spełnione); `Blokuje` brak; powiązane: FE-178 ✅ (UI statusu `FAILED`; zamknięty 2026-12-03), BE-267 ✅ (2026-12-06; follow-up porządkowy zrealizowany), DB-106 (⬜, bramkowany wolumenem; indeks pod `EXISTS` reguły).
 
 **Notatka wykonania (2026-12-03, gałąź `fix/be-265-callback-crash-dialing-record` (z `develop` d8b16b96, po merge PR #86 / FE-179, FE-180), zmiany niezacommitowane; wykonawca `backend-dev-expert`):**
 - **Nowa reguła `RELEASE_AFTER_FINISHED_CALLBACK_SQL`** (`reapRecordsOfFinishedCallbacksForTenant`, wywoływana w `reapOrphanedDialing()` zaraz po resecie `PROCESSING` — jeden przebieg rozstrzyga callback i rekord; ShedLock, RLS per tenant): `campaign_contact` w DIALING bez właściciela (`dialing_agent_id IS NULL`), `last_attempt_at IS NOT NULL`, `updated_at` starsze niż `max(5, stale-after-minutes)` (domyślnie 10 min), z callbackiem rekordu (`scheduled_callback.campaign_contact_record_id` + `campaign_id`) w `COMPLETED`/`FAILED`/`CANCELLED` zakończonym dla tego dialu (heurystyka `s.updated_at >= cc.last_attempt_at`; soft-deleted też się liczy), bez callbacka `PENDING`/`PROCESSING`.
@@ -12168,7 +12192,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - **/verify:** BE `mvn verify -pl app` (JDK 21) po ostatniej zmianie kodu: 4370 testów, 0F/0E/1S, BUILD SUCCESS. FE: lint 0 błędów (10 istniejących ostrzeżeń), format OK, 101 plików / 1446 testów.
 - **Pliki:** `OrphanedDialingReaper.java`, `CampaignContactRepository.java` (Javadoc), `LockSkipMetrics.java`, testy jw.; dokumentacja techniczna `documentation/tech/04-backend.md` zaktualizowana (usunięta znana luka).
 - **Wpływ na local-demo:** bez migracji; wymaga przebudowy obrazu backendu. Zapytania/dashboardy o `dialer.orphaned_dialing.reaped` sumować po tagu `source`.
-- **Follow-upy:** BE-267 (porządki), DB-106 (indeks, bramkowany wolumenem).
+- **Follow-upy:** BE-267 ✅ (porządki; 2026-12-06), DB-106 (indeks, bramkowany wolumenem).
 
 ### BE-266 – Nieznany wynik połączenia nigdy nie powoduje ponownego dzwonienia we wszystkich ścieżkach dialera (dialer progresywny, webhook rozłączenia, executor callbacków)
 
@@ -12219,7 +12243,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** S
 **Zależy od:** BE-265 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-03, poprawka po turze 83, BE-265; źródło: CR-BACKEND „Review BE-265” / „Re-review BE-265”, uwagi niekrytyczne)
+**Status:** ✅ Ukończone (2026-12-06; założony 2026-12-03, poprawka po turze 83, BE-265; źródło: CR-BACKEND „Review BE-265” / „Re-review BE-265”, uwagi niekrytyczne; wykonanie: gałąź `chore/pre-upgrade-cleanup` (z `develop` 20f1df44), zmiany niezacommitowane; paczka 2 przed upgrade; CR-BACKEND.md: „Review BE-267 + BE-240 (pakiet przed upgrade 2)” 3,5/5 → „Re-review BE-267 + BE-240” 4/5; `/verify`: pełny `mvn clean verify` + FE zielony — BE 4644 testy, 0 F / 0 E, 1 skipped (develop 4629, +15); FE 114 plików / 1601 testów, lint 0 błędów, format OK; 64 celowane testy dialera/reapera zielone)
 **Blokuje:** brak; powiązane: BE-265 ✅, BE-266 ✅, BE-237 ✅, DB-100 ✅ (V151), DB-106 (⬜, indeks pod `EXISTS` reguły BE-265)
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (ten sam epik co BE-265)
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
@@ -12233,15 +12257,22 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - (d) Nieaktualny komentarz w migracji V151 („NULL for callback/manual dials”) — NIE edytować zastosowanej migracji (Flyway); odnotować rozbieżność w dokumentacji `06-database.md` (obecnie `dialing_agent_id` może być NULL także dla rekordów po ścieżce callbacku z kontaktem i reguł reapera).
 
 **Kryteria akceptacji:**
-- [ ] (a) Potwierdzone brakiem użyć, że `markAsDialing` / `markRecordAsDialing` są martwe; usunięte wraz z nieużywanym kodem pomocniczym; kompilacja i testy zielone
-- [ ] (b) Jeśli wdrożone: tag `outcome` z zamkniętym zbiorem wartości, test `LockSkipMetricsTest`; zapytania/dashboardy zachowują kompatybilność (sumowanie po `source`)
-- [ ] (c) Decyzja (COMPLETED vs `NO_ANSWER`) zapisana w notatce; jeśli zmiana — test integracyjny na prawdziwym Postgresie i brak ponownego dzwonienia
-- [ ] (d) Rozbieżność komentarza V151 odnotowana w `documentation/tech/06-database.md`; plik migracji V151 bez zmian
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] (a) Potwierdzone brakiem użyć, że `markAsDialing` / `markRecordAsDialing` są martwe; usunięte wraz z nieużywanym kodem pomocniczym; kompilacja i testy zielone
+- [x] (b) n/d — POMINIĘTE świadomie (zob. notatka wykonania). Jeśli wdrożone: tag `outcome` z zamkniętym zbiorem wartości, test `LockSkipMetricsTest`; zapytania/dashboardy zachowują kompatybilność (sumowanie po `source`)
+- [x] (c) Decyzja (COMPLETED vs `NO_ANSWER`) zapisana w notatce; jeśli zmiana — test integracyjny na prawdziwym Postgresie i brak ponownego dzwonienia
+- [x] (d) Rozbieżność komentarza V151 odnotowana w `documentation/tech/06-database.md`; plik migracji V151 bez zmian
+- [x] `mvn verify -pl app` zielone (JDK 21) — celowane testy zielone; pełny `mvn clean verify` w `/verify` zielony — BE 4644 testy, 0 F / 0 E, 1 skipped (develop 4629, +15); FE 114 plików / 1601 testów, lint 0 błędów, format OK
 
 **Ryzyka:** (R1) usunięcie metody używanej refleksyjnie lub w testach — weryfikacja grepem i kompilacją testów; (R2) zmiana (c) może nadpisać `NO_ANSWER` błędnym `COMPLETED` — wymaga wiarygodnego sygnału odebrania.
 **Nie wchodzi w zakres:** indeks pod `EXISTS` reguły BE-265 (DB-106), idempotencja `initiateCall` (BE-232), zmiany UI.
-**Zależności:** `Zależy od` BE-265 ✅ (spełnione); `Blokuje` brak; powiązane: BE-266 ✅, DB-106, DB-100 ✅.
+**Notatka wykonania (2026-12-06, paczka 2 przed upgrade, `chore/pre-upgrade-cleanup`):**
+- (a) ✅ Usunięte martwe `CampaignContactRepository#markAsDialing` i `ProgressiveDialerService#markRecordAsDialing` (+ `Impl`); grep: brak użyć w kodzie; `CampaignContactDialingAgentIntegrationTest` — test przemianowany na `triggerNeverKeepsAStaleOwner` (usunięta część testująca tylko martwą metodę). Zamyka też punkt „martwy kod” z BE-240.
+- (b) POMINIĘTE świadomie (kryterium „jeśli wdrożone” — n/d): źródło `callback_completed` z `RELEASE_AFTER_FINISHED_CALLBACK_SQL` zwraca tylko `record_id` i scala „kontakt zamknięty” z „brak kontaktu” — wymagałoby `RETURNING` z dodatkowym `EXISTS`; tag podwoiłby serie per `source` i wymagał zmiany sygnatury `recordDialingReaped` oraz testów reapera; `source` już niesie większość informacji. Przeniesione do BE-282.
+- (c) DECYZJA: zostaje `NO_ANSWER`, logika reapera bez zmian. Uzasadnienie: przy utraconym webhooku brak wiarygodnego sygnału odebrania (`answered_at`/dyspozycja ustawiane przez webhook); ryzyko R2 — fałszywe `COMPLETED` trwale zamknęłoby nieodebrany numer; `NO_ANSWER` = retry z opóźnieniem `max(retry_delay, 5 min)` lub `NOT_REACHED`; późny webhook nadal zamienia na `COMPLETED` (BE-266). Zasada „nigdy drugie połączenie z nieznanym wynikiem” zachowana. Ewentualna zmiana → BE-282.
+- (d) ✅ Rozbieżność komentarza V151 odnotowana w `documentation/tech/06-database.md` (sekcja 3.4, wiersz `campaign_contact`): NULL `dialing_agent_id` w DIALING tylko dla ścieżki callbacku kampanijnego (`markAsDialingForCallback`); manual i progresywny zapisują właściciela; reguły reapera czyszczą właściciela razem ze zmianą statusu. Migracja V151 bez zmian.
+- Testy: 64 celowane testy dialera/reapera zielone. Follow-up: BE-282 (⬜, P3, S).
+
+**Zależności:** `Zależy od` BE-265 ✅ (spełnione); `Blokuje` brak; powiązane: BE-266 ✅, DB-106, DB-100 ✅. Follow-up: BE-282 (⬜).
 
 ### BE-268 – Deterministyczny fallback dla zgubionej ramki ERROR STOMP (kod w `CloseStatus.reason`) + nity testowe z Re-review BE-254
 
@@ -12655,6 +12686,71 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Nie wchodzi w zakres:** zmiana struktury pakietów domeny.
 **Zależności:** `Zależy od` BE-278 ✅; `Blokuje` brak.
+
+### BE-282 – Tag `outcome` w `dialer.orphaned_dialing.reaped` i reguła `COMPLETED` dla utraconego webhooka (follow-up BE-267)
+
+**Typ:** Refactor / Hardening (Backend, dialer / reaper)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-267 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-267 (b)/(c), paczka 2 przed upgrade)
+**Blokuje:** brak; powiązane: BE-267 ✅, BE-232 ✅ (lookup połączenia Twilio — dziś tylko telemetria), BE-266 ✅, BE-265 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Dwie rzeczy świadomie pominięte w BE-267. (1) Tag `outcome` w metryce `dialer.orphaned_dialing.reaped` (rozróżnienie „po połączeniu” vs „bez kontaktu”): źródło `callback_completed` z `RELEASE_AFTER_FINISHED_CALLBACK_SQL` zwraca dziś tylko `record_id` — trzeba `RETURNING` z dodatkowym `EXISTS`, zmiany sygnatury `recordDialingReaped` i testów reapera; tag podwoi serie per `source`, więc wdrażać tylko jeśli dashboardy tego potrzebują. (2) Reguła `COMPLETED` zamiast `NO_ANSWER` dla rekordu z kontaktem zamkniętym dawniej niż próg i utraconym webhookiem — dopiero gdy pojawi się wiarygodny sygnał odebrania (np. lookup Twilio z BE-232 awansowany z telemetrii do źródła prawdy albo `answered_at` ustawiane niezależnie od webhooka).
+
+**Kryteria akceptacji:**
+- [ ] Decyzja produktowa/techniczna o źródle sygnału odebrania zapisana w notatce (bez sygnału — ticket zamknięty jako 🚫 N/A)
+- [ ] Jeśli tag `outcome`: zamknięty zbiór wartości (whitelist jak `source` w `LockSkipMetrics`), test `LockSkipMetricsTest`, kompatybilność sumowania po `source`
+- [ ] Jeśli reguła `COMPLETED`: test integracyjny na prawdziwym Postgresie; brak ponownego dzwonienia w żadnym wariancie; późny webhook nadal poprawia wynik (BE-266)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) fałszywe `COMPLETED` trwale zamyka nieodebrany numer; (R2) wzrost kardynalności metryk.
+**Nie wchodzi w zakres:** indeks DB-106, idempotencja `initiateCall` (BE-232 ✅).
+**Zależności:** `Zależy od` BE-267 ✅; `Blokuje` brak; powiązane: BE-232 ✅, BE-266 ✅.
+
+### BE-283 – `VoiceLoadSnapshot` jako osobny parametr silnika routingu zamiast komponentu rekordu `RoutingRequest` (follow-up BE-240, A1)
+
+**Typ:** Refactor (Backend, routing)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-240 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-240, CR „Review BE-267 + BE-240” A1; wykonać PO upgrade’zie Java 25 / Spring Boot 4)
+**Blokuje:** brak; powiązane: BE-240 ✅, BE-230 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Stanowy, mutowalny `VoiceLoadSnapshot` jako komponent rekordu `RoutingRequest` psuje semantykę wartości (`equals/hashCode` porównują snapshot przez tożsamość, `toString()` zawiera obiekt). Dziś nic na tym nie polega, ale to pułapka. Przekazać snapshot osobnym parametrem (`RoutingEngine#findBestAgent(request, snapshot)`) i usunąć konstruktor 10-arg `RoutingRequest`, używany już tylko w `DefaultRoutingEngineTest:541`.
+
+**Kryteria akceptacji:**
+- [ ] `RoutingRequest` nie zawiera stanowego snapshotu; `findBestAgent` przyjmuje go osobno
+- [ ] Usunięty konstruktor 10-arg (i inne nieużywane konstruktory „legacy”); testy przepięte
+- [ ] `RoutingPassVoiceLoadQueryCountTest`, `DefaultRoutingEngineTest*`, `RoutingService*Test` zielone; liczba zapytań na przebieg bez zmian (1)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** zmiana semantyki snapshotu (S7) i strażnika pod lockiem.
+**Zależności:** `Zależy od` BE-240 ✅; `Blokuje` brak.
+
+### BE-284 – Martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (follow-up BE-240)
+
+**Typ:** Refactor (Backend)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** XS
+**Zależy od:** BE-240 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-240 — ta sama martwa gałąź usunięta z `OccupiedSlot.VOICE_CONTACT_LOAD_SQL`)
+**Blokuje:** brak; powiązane: BE-240 ✅, BE-230 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `contact.channel` jest `NOT NULL` od V007 (`chk_contact_channel` V025), więc warunek `(channel = 'PHONE' OR channel IS NULL)` w `ContactRepository#existsActivePhoneContactByAgent` zawiera martwą gałąź — jak ta usunięta w BE-240 z `OccupiedSlot`. Zawęzić do `channel = 'PHONE'`, zachowując zgodność z indeksem częściowym V151 i testem parytetu `ContactChannelsSqlParityIntegrationTest`.
+
+**Kryteria akceptacji:**
+- [ ] Predykat bez `OR channel IS NULL`; testy `AgentVoiceExclusivity*IntegrationTest` zielone
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** zmiany semantyki wyłączności głosowej.
+**Zależności:** `Zależy od` BE-240 ✅; `Blokuje` brak.
 
 ---
 

@@ -44,11 +44,12 @@ public final class OccupiedSlot {
 
     /**
      * BE-230: contact half of "the agent holds a voice (PHONE) load" (alias {@code c}): an open contact
-     * ({@link #AGENT_LOAD_STATUSES_SQL}) on the PHONE channel; legacy rows without a channel count as PHONE.
-     * Must be combined with {@code c.agent_id} / {@code c.tenant_id} filters.
+     * ({@link #AGENT_LOAD_STATUSES_SQL}) on the PHONE channel
+     * ({@code contact.channel} is NOT NULL since V007 - there are no channel-less rows, so no {@code IS NULL} branch;
+     * BE-240). Must be combined with {@code c.agent_id} / {@code c.tenant_id} filters.
      */
     public static final String VOICE_CONTACT_LOAD_SQL = "c.status IN (" + AGENT_LOAD_STATUSES_SQL + ")"
-            + " AND (c.channel = 'PHONE' OR c.channel IS NULL)";
+            + " AND c.channel = 'PHONE'";
 
     /**
      * BE-230: dialer half of the voice load (alias {@code d}, table {@code campaign_contact}): a record in

@@ -51,6 +51,10 @@ public final class AgentAssignmentLock {
     }
 
     private static boolean acquire(Connection con, String key, long timeoutMs) throws SQLException {
+        if (con.getAutoCommit()) {
+            // a savepoint is meaningless without a transaction, and the xact-scoped lock would be released at once
+            throw new IllegalStateException("AgentAssignmentLock requires an open transaction (autoCommit=false)");
+        }
         String previous = readString(con, READ_TIMEOUT_SQL);
         Savepoint savepoint = con.setSavepoint();
         try {
@@ -66,6 +70,8 @@ public final class AgentAssignmentLock {
             if (LOCK_NOT_AVAILABLE.equals(e.getSQLState())) {
                 // reverts the failed statement AND the SET LOCAL made inside the savepoint
                 con.rollback(savepoint);
+                // rollback(savepoint) keeps the savepoint alive; release it so none lingers until the commit
+                con.releaseSavepoint(savepoint);
                 return false;
             }
             throw e;

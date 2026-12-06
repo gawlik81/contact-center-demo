@@ -281,40 +281,9 @@ class CampaignContactRepository extends TenantAwareRepository {
     }
 
     /**
-     * Aktualizuje status rekordu campaign_contact na DIALING (przy starcie połączenia).
-     *
-     * @param recordId   UUID rekordu
-     * @param campaignId UUID kampanii
-     * @param tenantId   UUID tenanta
-     */
-    @Transactional
-    public void markAsDialing(UUID recordId, UUID campaignId, UUID tenantId) {
-        setTenantContextInDb(tenantId);
-        jdbcTemplate.execute("SELECT set_tenant_context(?::uuid)", (PreparedStatementCallback<Void>) ps -> { ps.setString(1, tenantId.toString()); ps.execute(); return null; });
-
-        jdbcTemplate.update(
-                """
-                UPDATE campaign_contact
-                SET status = 'DIALING',
-                    dialing_agent_id = NULL,
-                    last_attempt_at = NOW(),
-                    next_attempt_at = NULL,
-                    attempt_count = attempt_count + 1,
-                    updated_at = NOW()
-                WHERE record_id = ?::uuid
-                  AND campaign_id = ?::uuid
-                  AND tenant_id = ?::uuid
-                """,
-                recordId.toString(),
-                campaignId.toString(),
-                tenantId.toString()
-        );
-    }
-
-    /**
      * Aktualizuje status rekordu campaign_contact na DIALING przy realizacji callbacku kampanijnego.
      *
-     * <p>Różni się od {@link #markAsDialing} tym, że <strong>NIE inkrementuje {@code attempt_count}</strong> –
+     * <p>W odróżnieniu od claimu dialera ({@code markAsDialingForAgent}) <strong>NIE inkrementuje {@code attempt_count}</strong> –
      * oddzwonienie to callback attempt, a nie nowa próba dialera w kampanii.
      *
      * @param recordId   UUID rekordu

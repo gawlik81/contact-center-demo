@@ -1,12 +1,12 @@
 package com.contactcenter.golden;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
@@ -57,7 +57,7 @@ class RequestDeserializationToleranceTest {
 
         assertThat(response.getStatus()).isEqualTo(200);
         JsonNode echoed = json(response);
-        assertThat(echoed.get("email").asText()).isEqualTo("agent@example.com");
+        assertThat(echoed.get("email").asString()).isEqualTo("agent@example.com");
         assertThat(echoed.has("someFutureField")).isFalse();
         assertThat(echoed.has("rememberMe")).isFalse();
     }
@@ -71,7 +71,7 @@ class RequestDeserializationToleranceTest {
         assertThat(response.getStatus()).isEqualTo(200);
         JsonNode echoed = json(response);
         assertThat(echoed.has("legacyField")).isFalse();
-        assertThat(echoed.get("channelMetadata").get("k").asText()).isEqualTo("v");
+        assertThat(echoed.get("channelMetadata").get("k").asString()).isEqualTo("v");
         assertThat(echoed.get("channelMetadata").has("n")).as("null map value dropped on output (non_null)").isFalse();
     }
 
@@ -91,7 +91,7 @@ class RequestDeserializationToleranceTest {
                 "{" + VALID_CONTACT + ",\"startedAt\":\"2026-11-04T12:15:30.123+01:00\"}");
 
         assertThat(response.getStatus()).isEqualTo(200);
-        assertThat(json(response).get("startedAt").asText()).isEqualTo("2026-11-04T11:15:30.123Z");
+        assertThat(json(response).get("startedAt").asString()).isEqualTo("2026-11-04T11:15:30.123Z");
     }
 
     @Test
@@ -101,7 +101,7 @@ class RequestDeserializationToleranceTest {
                 "{" + VALID_CONTACT + ",\"startedAt\":1793787330.123}");
 
         assertThat(response.getStatus()).isEqualTo(200);
-        assertThat(json(response).get("startedAt").asText()).isEqualTo("2026-11-04T10:15:30.123Z");
+        assertThat(json(response).get("startedAt").asString()).isEqualTo("2026-11-04T10:15:30.123Z");
     }
 
     @Test
@@ -118,7 +118,7 @@ class RequestDeserializationToleranceTest {
                 "{\"email\":\"agent@example.com\",\"password\":12345678}");
 
         assertThat(response.getStatus()).isEqualTo(200);
-        assertThat(json(response).get("password").asText()).isEqualTo("12345678");
+        assertThat(json(response).get("password").asString()).isEqualTo("12345678");
     }
 
     @Test
@@ -145,7 +145,7 @@ class RequestDeserializationToleranceTest {
                 "{\"email\":\"first@example.com\",\"email\":\"second@example.com\",\"password\":\"fake-password-123\"}");
 
         assertThat(response.getStatus()).isEqualTo(200);
-        assertThat(json(response).get("email").asText()).isEqualTo("second@example.com");
+        assertThat(json(response).get("email").asString()).isEqualTo("second@example.com");
     }
 
     @Test

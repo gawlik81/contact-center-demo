@@ -1,9 +1,10 @@
 package com.contactcenter.api.social;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.social.IncomingSocialMessage;
 import com.contactcenter.domain.social.SocialMessagePublisher;
 import com.contactcenter.domain.social.SocialPlatform;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -33,7 +34,7 @@ import static org.mockito.Mockito.verify;
 @DisplayName("SocialWebhookController – deterministyczny sentAt dla FB/IG z payloadu (BE-132)")
 class SocialWebhookControllerTimestampTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
 
     // =========================================================================
     // Facebook

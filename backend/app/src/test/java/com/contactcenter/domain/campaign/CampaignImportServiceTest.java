@@ -1,9 +1,9 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -88,8 +88,7 @@ class CampaignImportServiceTest {
                 fakeRedisStore.get((String) invocation.getArgument(0)));
 
         // Tworzymy serwis ręcznie – ObjectMapper z modułem JavaTimeModule
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        ObjectMapper objectMapper = JsonMappers.legacy();
 
         service = new CampaignImportServiceImpl(
                 campaignRepository,
@@ -568,12 +567,12 @@ class CampaignImportServiceTest {
             // Wartość pod kluczem "tags" musi, po odczytaniu, parsować się jako poprawny JSON
             // (tablica ["a","b"]), a NIE jako Java toString() listy ("[a, b]" – niepoprawny JSON).
             assertThatCode(() -> {
-                var node = new ObjectMapper().readTree(customFieldsJson);
-                var tagsRaw = node.get("tags").asText();
-                var tagsNode = new ObjectMapper().readTree(tagsRaw);
+                var node = JsonMappers.legacy().readTree(customFieldsJson);
+                var tagsRaw = node.get("tags").asString();
+                var tagsNode = JsonMappers.legacy().readTree(tagsRaw);
                 assertThat(tagsNode.isArray()).isTrue();
-                assertThat(tagsNode.get(0).asText()).isEqualTo("a");
-                assertThat(tagsNode.get(1).asText()).isEqualTo("b");
+                assertThat(tagsNode.get(0).asString()).isEqualTo("a");
+                assertThat(tagsNode.get(1).asString()).isEqualTo("b");
             }).doesNotThrowAnyException();
         }
     }
@@ -613,8 +612,7 @@ class CampaignImportServiceTest {
                     .rejectedRows(10)
                     .build();
 
-            ObjectMapper objectMapper = new ObjectMapper();
-            objectMapper.registerModule(new JavaTimeModule());
+            ObjectMapper objectMapper = JsonMappers.legacy();
             String json = objectMapper.writeValueAsString(status);
 
             when(valueOps.get("import:job:" + jobId)).thenReturn(json);

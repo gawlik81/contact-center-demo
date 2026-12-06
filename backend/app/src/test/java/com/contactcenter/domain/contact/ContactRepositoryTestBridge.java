@@ -1,7 +1,8 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.support.JpaTestContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,7 +24,7 @@ public final class ContactRepositoryTestBridge {
         this.ctx = JpaTestContext.create(pool, new Class<?>[]{Contact.class}, new Class<?>[]{ContactRepository.class},
                 c -> {
                     c.getBeanFactory().registerSingleton("jdbcTemplate", jdbc);
-                    c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+                    c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
                 });
         this.repository = ctx.getBean(ContactRepository.class);
     }

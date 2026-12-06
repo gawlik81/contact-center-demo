@@ -78,7 +78,7 @@ class ContactRepositoryPurgeTest {
 
         contactRepository = new ContactRepository(
                 mock(org.springframework.jdbc.core.JdbcTemplate.class),
-                new com.fasterxml.jackson.databind.ObjectMapper());
+                new tools.jackson.databind.ObjectMapper());
         ReflectionTestUtils.setField(contactRepository, "em", entityManager);
 
         // Dwie różne natywne zapytania w deleteBatchOlderThan: setTenantContextInDb (RLS) i DELETE.

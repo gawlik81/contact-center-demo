@@ -182,11 +182,7 @@ class PluginSyncBusTest {
     private PluginSyncEnvelope published() {
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
         verify(redis).convertAndSend(eq("cc:plugin:sync:test_env_"), payload.capture());
-        try {
-            return PluginSyncEnvelope.fromJson(payload.getValue().getBytes(StandardCharsets.UTF_8));
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException(e);
-        }
+        return PluginSyncEnvelope.fromJson(payload.getValue().getBytes(StandardCharsets.UTF_8));
     }
 
     private double rejectedMetric(String reason) {

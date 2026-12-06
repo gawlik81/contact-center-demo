@@ -1,7 +1,8 @@
 package com.contactcenter.security;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.security.UnauthorizedMetrics.Reason;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("UnauthorizedEntryPoint + UnauthorizedMetrics (BE-257)")
 class UnauthorizedEntryPointTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
     private SimpleMeterRegistry meters;
     private UnauthorizedEntryPoint entryPoint;
 
@@ -48,8 +49,8 @@ class UnauthorizedEntryPointTest {
         assertThat(response.getContentType()).contains("application/problem+json");
         assertThat(response.getHeader("WWW-Authenticate")).isEqualTo("Bearer");
         var body = objectMapper.readTree(response.getContentAsString());
-        assertThat(body.get("detail").asText()).isEqualTo(UnauthorizedResponseWriter.UNIFORM_DETAIL);
-        assertThat(body.get("type").asText()).isEqualTo("https://contactcenter.io/errors/unauthorized");
+        assertThat(body.get("detail").asString()).isEqualTo(UnauthorizedResponseWriter.UNIFORM_DETAIL);
+        assertThat(body.get("type").asString()).isEqualTo("https://contactcenter.io/errors/unauthorized");
         assertThat(response.getContentAsString()).doesNotContain("sekret");
         assertThat(count(Reason.UNAUTHENTICATED)).isEqualTo(1.0);
     }

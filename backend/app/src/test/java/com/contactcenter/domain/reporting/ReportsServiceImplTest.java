@@ -1,11 +1,12 @@
 package com.contactcenter.domain.reporting;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.reports.dto.AgentReportParams;
 import com.contactcenter.api.reports.dto.AgentReportRow;
 import com.contactcenter.domain.contact.ContactService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -56,7 +57,7 @@ class ReportsServiceImplTest {
     private ValueOperations<String, String> valueOperations;
 
     @Spy
-    private ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private ObjectMapper objectMapper = JsonMappers.legacy();
 
     @InjectMocks
     private ReportsServiceImpl reportsService;

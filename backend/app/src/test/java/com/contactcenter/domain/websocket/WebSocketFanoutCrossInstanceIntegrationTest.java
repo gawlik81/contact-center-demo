@@ -1,5 +1,6 @@
 package com.contactcenter.domain.websocket;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.websocket.WebSocketController;
 import com.contactcenter.domain.presence.AgentPresenceRegistry;
 import com.contactcenter.infrastructure.cache.PubSubListenerContainer;
@@ -18,7 +19,7 @@ import com.contactcenter.security.StompDestinationAuthorizationInterceptor;
 import com.contactcenter.security.WebSocketAuthInterceptor;
 import com.contactcenter.support.RedisTestContainer;
 import com.contactcenter.support.TcpForwarder;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterAll;
@@ -29,12 +30,11 @@ import org.junit.jupiter.api.TestInstance;
 import org.mockito.Mockito;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
-import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
-import org.springframework.boot.autoconfigure.websocket.servlet.WebSocketServletAutoConfiguration;
+import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
+import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -93,7 +93,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 @DisplayName("WebSocket fan-out między instancjami backendu (BE-175/BE-176)")
 class WebSocketFanoutCrossInstanceIntegrationTest {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMappers.legacy();
 
     /** BE-242: shared HMAC secret of the test cluster; every instance signs/verifies with it. */
     private static final String HMAC_SECRET = "it-fanout-hmac-secret-it-fanout-0123456789";
@@ -122,8 +122,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
 
     @Configuration
     @EnableConfigurationProperties
-    @ImportAutoConfiguration({ServletWebServerFactoryAutoConfiguration.class, DispatcherServletAutoConfiguration.class,
-            WebSocketServletAutoConfiguration.class, WebMvcAutoConfiguration.class,
+    @ImportAutoConfiguration({TomcatServletWebServerAutoConfiguration.class, DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class,
             JacksonAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class})
     @Import({WebSocketConfig.class, WebSocketAuthInterceptor.class, StompDestinationAuthorizationInterceptor.class,
             WebSocketController.class, WebSocketEventBroadcasterImpl.class, WebSocketFanoutProperties.class,
@@ -422,7 +421,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
     }
 
     private static String eventType(String json) throws Exception {
-        return JSON.readTree(json).path("eventType").asText();
+        return JSON.readTree(json).path("eventType").asString();
     }
 
     // =========================================================================

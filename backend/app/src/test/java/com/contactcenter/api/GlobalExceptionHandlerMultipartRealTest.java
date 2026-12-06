@@ -35,12 +35,12 @@ class GlobalExceptionHandlerMultipartRealTest {
 
     @SpringBootConfiguration
     @ImportAutoConfiguration({
-            org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration.class,
-            org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration.class,
-            org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration.class,
-            org.springframework.boot.autoconfigure.web.servlet.MultipartAutoConfiguration.class,
-            org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration.class,
-            org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration.class})
+            org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration.class,
+            org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration.class,
+            org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration.class,
+            org.springframework.boot.servlet.autoconfigure.MultipartAutoConfiguration.class,
+            org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration.class,
+            org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration.class})
     @Import({UploadController.class, GlobalExceptionHandler.class})
     static class Config {
     }

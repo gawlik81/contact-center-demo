@@ -1,5 +1,7 @@
 package com.contactcenter.domain.user;
 
+import tools.jackson.databind.cfg.DateTimeFeature;
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.user.dto.AgentStatusChangedEvent;
 import com.contactcenter.api.user.dto.UpdateStatusRequest;
 import com.contactcenter.api.user.dto.UserResponse;
@@ -9,8 +11,7 @@ import com.contactcenter.domain.websocket.WebSocketEvent;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -214,8 +215,8 @@ class UserStatusSinceIntegrationTest {
         // Real wire format of the Rabbit message: the relay reads Map<String,String>
         Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter();
         Message wire = converter.toMessage(published.get(0), new MessageProperties());
-        Map<String, String> map = new ObjectMapper().readValue(wire.getBody(),
-                new com.fasterxml.jackson.core.type.TypeReference<>() { });
+        Map<String, String> map = JsonMappers.legacy().readValue(wire.getBody(),
+                new tools.jackson.core.type.TypeReference<>() { });
         assertThat(Instant.parse(map.get("statusSince"))).isEqualTo(persisted);
 
         WebSocketEvent ws = WebSocketEvent.agentStatusChanged(tenantId, userId, map.get("newStatus"),
@@ -226,8 +227,7 @@ class UserStatusSinceIntegrationTest {
         assertThat(payload.status()).isEqualTo("AVAILABLE");
 
         // JSON of the WS frame: ISO-8601 string, nullable for unknown
-        ObjectMapper om = new ObjectMapper().registerModule(new JavaTimeModule())
-                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        ObjectMapper om = JsonMappers.legacyBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
         assertThat(om.writeValueAsString(ws.payload())).contains("\"statusSince\":\"");
     }
 

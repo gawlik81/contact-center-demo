@@ -1,5 +1,7 @@
 package com.contactcenter.domain.email;
 
+import tools.jackson.databind.cfg.DateTimeFeature;
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
@@ -9,9 +11,8 @@ import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.mail.Flags;
 import jakarta.mail.Folder;
@@ -164,11 +165,11 @@ class EmailMessageIngestionIntegrationTest {
         when(emlService.generateAndUpload(any(), any(), any())).thenReturn("eml/be134.eml");
 
         poller = new EmailPollingServiceImpl(tenantService, repository, routing, publisher,
-                encryption, storage, new ObjectMapper(),
+                encryption, storage, JsonMappers.legacy(),
                 mock(EmailFollowUpJoiner.class), com.contactcenter.support.NoOpLockProvider.executor());
         creator = new EmailContactCreator(contactService, customerService, repository, rabbit, emlService);
         sender = new EmailSendServiceImpl(repository, publisher, tenantService, encryption,
-                mock(EmailTemplateService.class), mock(TemplateVariableResolver.class), storage, new ObjectMapper());
+                mock(EmailTemplateService.class), mock(TemplateVariableResolver.class), storage, JsonMappers.legacy());
     }
 
     @AfterEach
@@ -639,9 +640,7 @@ class EmailMessageIngestionIntegrationTest {
 
     /** Mapper JSON zbliżony do konfiguracji Spring (daty ISO-8601, nie liczby). */
     private static ObjectMapper legacyMapper() {
-        return new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        return JsonMappers.legacyBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
     }
 
     /** Kształt zdarzenia sprzed BE-134 (bez {@code messageAt}) — do testu wdrożenia kroczącego. */

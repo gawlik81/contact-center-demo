@@ -1,6 +1,7 @@
 package com.contactcenter.domain.plugin;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import tools.jackson.databind.ObjectMapper;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
@@ -32,7 +33,7 @@ final class TestJarBuilder {
     static final String SDK_ENTRY_POINT_INTERFACE = "com/contactcenter/pluginsdk/PluginEntryPoint";
 
     private final Map<String, byte[]> entries = new LinkedHashMap<>();
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
 
     private TestJarBuilder() {
     }
@@ -48,7 +49,7 @@ final class TestJarBuilder {
     TestJarBuilder withManifest(Map<String, Object> manifestFields) {
         try {
             entries.put("META-INF/plugin-manifest.json", objectMapper.writeValueAsBytes(manifestFields));
-        } catch (IOException e) {
+        } catch (RuntimeException e) {
             throw new IllegalStateException(e);
         }
         return this;
@@ -214,7 +215,7 @@ final class TestJarBuilder {
             Map<String, Object> manifestMap = objectMapper.readValue(manifestJsonBytes, Map.class);
             manifestMap.put("checksumSha256", checksum);
             return objectMapper.writeValueAsBytes(manifestMap);
-        } catch (IOException e) {
+        } catch (RuntimeException e) {
             throw new IllegalStateException(e);
         }
     }

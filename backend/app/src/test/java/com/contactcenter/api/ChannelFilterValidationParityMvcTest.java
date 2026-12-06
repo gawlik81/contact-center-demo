@@ -8,8 +8,8 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.disposition.CustomDispositionService;
 import com.contactcenter.domain.reporting.ReportsService;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -94,7 +94,7 @@ class ChannelFilterValidationParityMvcTest {
             JsonNode json = objectMapper.readTree(body);
 
             assertThat(json.path("status").asInt()).as(url).isEqualTo(400);
-            assertThat(json.path("type").asText()).as(url).isEqualTo(EXPECTED_TYPE);
+            assertThat(json.path("type").asString()).as(url).isEqualTo(EXPECTED_TYPE);
             assertThat(json.path("errors").has("channel")).as(url).isTrue();
             assertThat(json.path("errors").size()).as(url).isEqualTo(1);
             // never echo user input
@@ -105,11 +105,11 @@ class ChannelFilterValidationParityMvcTest {
                 continue;
             }
             assertThat(fieldNames(json)).as(url).isEqualTo(fieldNames(reference));
-            assertThat(json.path("errors").path("channel").asText()).as(url)
-                    .isEqualTo(reference.path("errors").path("channel").asText());
-            assertThat(json.path("title").asText()).as(url).isEqualTo(reference.path("title").asText());
-            assertThat(json.path("detail").asText()).as(url).isEqualTo(reference.path("detail").asText());
-            assertThat(json.path("message").asText()).as(url).isEqualTo(reference.path("message").asText());
+            assertThat(json.path("errors").path("channel").asString()).as(url)
+                    .isEqualTo(reference.path("errors").path("channel").asString());
+            assertThat(json.path("title").asString()).as(url).isEqualTo(reference.path("title").asString());
+            assertThat(json.path("detail").asString()).as(url).isEqualTo(reference.path("detail").asString());
+            assertThat(json.path("message").asString()).as(url).isEqualTo(reference.path("message").asString());
         }
     }
 
@@ -129,7 +129,7 @@ class ChannelFilterValidationParityMvcTest {
 
     private static Set<String> fieldNames(JsonNode node) {
         Set<String> names = new LinkedHashSet<>();
-        Iterator<String> it = node.fieldNames();
+        Iterator<String> it = node.propertyNames().iterator();
         it.forEachRemaining(names::add);
         return names;
     }

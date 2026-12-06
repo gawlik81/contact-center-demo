@@ -1,13 +1,10 @@
 package com.contactcenter.support;
 
 import jakarta.persistence.EntityManagerFactory;
-import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.MapPropertySource;
-import org.springframework.core.io.ClassPathResource;
-// TODO(upgrade Spring 7): org.springframework.orm.hibernate5 is replaced by org.springframework.orm.jpa.hibernate
-import org.springframework.orm.hibernate5.SpringBeanContainer;
+import org.springframework.orm.jpa.hibernate.SpringBeanContainer;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
@@ -63,28 +60,17 @@ public final class JpaTestContext {
 
     /**
      * Hibernate properties of the real application as set by Spring Boot: converters built through Spring (see
-     * {@link #springConverterProperties()}) plus the Boot naming strategies (camelCase attribute -> snake_case column)
-     * and the dialect from {@code application.yml}. Needed by tests that use the production entity set.
+     * {@link #springConverterProperties()}) plus the Boot naming strategies (camelCase attribute -> snake_case column).
+     * The dialect is auto-detected from the connection, like in the application (Hibernate 7 deprecates setting it).
+     * Needed by tests that use the production entity set.
      */
     public static Map<String, Object> bootLikeProperties() {
         Map<String, Object> props = new HashMap<>(springConverterProperties());
         props.put("hibernate.physical_naming_strategy",
                 "org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy");
         props.put("hibernate.implicit_naming_strategy",
-                "org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy");
-        props.put("hibernate.dialect", dialectFromApplicationYml());
+                "org.springframework.boot.hibernate.SpringImplicitNamingStrategy");
         return props;
-    }
-
-    /** Dialect read from {@code application.yml} ({@code spring.jpa.properties.hibernate.dialect}), not duplicated. */
-    private static String dialectFromApplicationYml() {
-        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
-        yaml.setResources(new ClassPathResource("application.yml"));
-        String dialect = yaml.getObject().getProperty("spring.jpa.properties.hibernate.dialect");
-        if (dialect == null) {
-            throw new IllegalStateException("spring.jpa.properties.hibernate.dialect missing in application.yml");
-        }
-        return dialect;
     }
 
     /** Konfiguracja włączająca proxy {@code @Transactional} (jak {@code TransactionAutoConfiguration}). */

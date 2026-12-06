@@ -1,12 +1,13 @@
 package com.contactcenter.domain.ivr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.support.RedisTestContainer;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -305,7 +306,7 @@ class RedisIvrPendingStateStoreIntegrationTest {
         StringRedisTemplate redis = RedisTestContainer.stringTemplate();
         return new IvrEngineServiceImpl(mock(IvrTreeRepository.class), mock(IvrAudioRepository.class), queueService,
                 mock(ContactService.class), mock(TelephonyAdapter.class), mock(RabbitTemplate.class), redis,
-                mock(TaskScheduler.class), new ObjectMapper(), mock(ContactEventService.class),
+                mock(TaskScheduler.class), JsonMappers.legacy(), mock(ContactEventService.class),
                 new RedisIvrPendingStateStore(redis, new SimpleMeterRegistry(), TTL));
     }
 }

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.plugin.ExtensionPoint;
@@ -14,8 +15,7 @@ import com.contactcenter.pluginsdk.model.ContactEvent;
 import com.contactcenter.pluginsdk.model.CustomerSyncRequest;
 import com.contactcenter.pluginsdk.model.DispositionEvent;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -79,7 +79,7 @@ class PluginInvocationConsumerTest {
         properties = new PluginInvocationProperties();
         properties.setAsyncInvocationTimeoutMs(30_000L);
         executorService = Executors.newCachedThreadPool();
-        objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        objectMapper = JsonMappers.legacy();
         consumer = new PluginInvocationConsumer(
                 pluginRegistry, pluginRegistrationService, circuitBreakerState,
                 customerService, contactService, properties, objectMapper,

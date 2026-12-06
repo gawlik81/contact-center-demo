@@ -1,5 +1,6 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.plugin.ExtensionPoint;
@@ -11,8 +12,7 @@ import com.contactcenter.domain.plugin.PluginVersion;
 import com.contactcenter.domain.plugin.TenantPluginInstallation;
 import com.contactcenter.pluginsdk.model.ContactEvent;
 import com.contactcenter.support.RedisTestContainer;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.contactcenter.infrastructure.websocket.WebSocketChannelSigner;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -207,7 +207,7 @@ class PluginRuntimeSyncCrossInstanceIntegrationTest {
 
         @Bean
         ObjectMapper objectMapper() {
-            return new ObjectMapper().registerModule(new JavaTimeModule());
+            return JsonMappers.legacy();
         }
 
         @Bean
@@ -385,7 +385,7 @@ class PluginRuntimeSyncCrossInstanceIntegrationTest {
     }
 
     private PluginInvocationMessage postContactEnd(UUID tenantId) {
-        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        ObjectMapper mapper = JsonMappers.legacy();
         @SuppressWarnings("unchecked")
         Map<String, Object> payload = mapper.convertValue(
                 new ContactEvent(UUID.randomUUID(), UUID.randomUUID(), "POST_CONTACT_END", Instant.now()), Map.class);

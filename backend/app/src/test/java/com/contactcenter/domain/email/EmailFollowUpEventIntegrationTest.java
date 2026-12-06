@@ -1,5 +1,7 @@
 package com.contactcenter.domain.email;
 
+import tools.jackson.databind.cfg.DateTimeFeature;
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.Customer;
@@ -12,9 +14,8 @@ import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.mail.Flags;
 import jakarta.mail.Folder;
@@ -123,7 +124,7 @@ class EmailFollowUpEventIntegrationTest {
                 new ContactMessageReceivedPublisher(broadcaster), emlService);
         poller = new EmailPollingServiceImpl(mock(TenantService.class), repository, routing,
                 mock(EmailEventPublisher.class), new EmailEncryptionServiceImpl(TEST_KEY),
-                mock(EmailAttachmentStorageService.class), new ObjectMapper(), joiner,
+                mock(EmailAttachmentStorageService.class), JsonMappers.legacy(), joiner,
                 com.contactcenter.support.NoOpLockProvider.executor());
         insertAgentAndContact("ACTIVE", "EMAIL");
 
@@ -191,12 +192,11 @@ class EmailFollowUpEventIntegrationTest {
         assertThat(p.messageId()).isEqualTo(messageId.toString());
         assertThat(p.receivedAt()).isEqualTo(INTERNAL_DATE);
 
-        String json = new ObjectMapper().registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).writeValueAsString(p);
+        String json = JsonMappers.legacyBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build().writeValueAsString(p);
         assertThat(json).contains("\"receivedAt\":\"2026-09-01T09:15:30.123Z\"")
                 .doesNotContain("Temat follow-up").doesNotContain("Tresc follow-up").doesNotContain("klient@");
-        assertThat(new ObjectMapper().readTree(json).fieldNames())
-                .toIterable().containsExactlyInAnyOrder("contactId", "channel", "messageId", "receivedAt");
+        assertThat(JsonMappers.legacy().readTree(json).propertyNames())
+                .containsExactlyInAnyOrder("contactId", "channel", "messageId", "receivedAt");
     }
 
     @Test

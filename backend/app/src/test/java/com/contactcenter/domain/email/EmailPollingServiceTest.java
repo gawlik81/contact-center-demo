@@ -1,8 +1,9 @@
 package com.contactcenter.domain.email;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.mail.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -66,7 +67,7 @@ class EmailPollingServiceTest {
                 emailEventPublisher,
                 encryptionService,
                 attachmentStorageService,
-                new ObjectMapper(),
+                JsonMappers.legacy(),
                 org.mockito.Mockito.mock(EmailFollowUpJoiner.class),
                 com.contactcenter.support.NoOpLockProvider.executor()
         );

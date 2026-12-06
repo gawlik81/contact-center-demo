@@ -7,6 +7,10 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.adapter.NativeWebSocketSession;
+
+import java.util.HashMap;
+import java.util.Map;
 
 import java.nio.charset.StandardCharsets;
 
@@ -99,5 +103,62 @@ class WsCloseReasonDecoratorFactoryTest {
         assertThat(meters.get(WsCloseReasonRegistry.METRIC_DROPPED).counter().count()).isEqualTo(3.0);
         assertThat(meters.get(WsCloseReasonRegistry.GAUGE_SIZE).gauge().value())
                 .isEqualTo((double) WsCloseReasonRegistry.MAX_ENTRIES);
+    }
+
+    @Test
+    @DisplayName("sesja Tomcat: ABNORMAL_SESSION_CLOSE_SEND_TIMEOUT ustawiany wartoscia z konfiguracji")
+    void setsConfiguredCloseSendTimeoutOnNativeSession() throws Exception {
+        Map<String, Object> userProperties = new HashMap<>();
+        jakarta.websocket.Session jsr = mock(jakarta.websocket.Session.class);
+        when(jsr.getUserProperties()).thenReturn(userProperties);
+        WebSocketSession session = mock(WebSocketSession.class, org.mockito.Mockito.withSettings()
+                .extraInterfaces(NativeWebSocketSession.class));
+        when(((NativeWebSocketSession) session).getNativeSession(jakarta.websocket.Session.class)).thenReturn(jsr);
+        when(session.getId()).thenReturn("s1");
+
+        new WsCloseReasonDecoratorFactory(registry, 750L).decorate(mock(WebSocketHandler.class))
+                .afterConnectionEstablished(session);
+
+        assertThat(userProperties)
+                .containsEntry(WsCloseReasonDecoratorFactory.ABNORMAL_CLOSE_SEND_TIMEOUT_PROPERTY, 750L);
+    }
+
+    @Test
+    @DisplayName("domyslny timeout = 1000 ms")
+    void defaultTimeoutIsOneSecond() throws Exception {
+        Map<String, Object> userProperties = new HashMap<>();
+        jakarta.websocket.Session jsr = mock(jakarta.websocket.Session.class);
+        when(jsr.getUserProperties()).thenReturn(userProperties);
+        WebSocketSession session = mock(WebSocketSession.class, org.mockito.Mockito.withSettings()
+                .extraInterfaces(NativeWebSocketSession.class));
+        when(((NativeWebSocketSession) session).getNativeSession(jakarta.websocket.Session.class)).thenReturn(jsr);
+
+        new WsCloseReasonDecoratorFactory(registry).decorate(mock(WebSocketHandler.class))
+                .afterConnectionEstablished(session);
+
+        assertThat(userProperties)
+                .containsEntry(WsCloseReasonDecoratorFactory.ABNORMAL_CLOSE_SEND_TIMEOUT_PROPERTY, 1_000L);
+    }
+
+    @Test
+    @DisplayName("sesja nie-Tomcat (bez natywnej sesji JSR-356): brak wyjatku, delegat nadal wolany")
+    void nonNativeSessionIsLeftAlone() throws Exception {
+        WebSocketHandler delegate = mock(WebSocketHandler.class);
+        when(raw.getId()).thenReturn("s1");
+
+        new WsCloseReasonDecoratorFactory(registry, 750L).decorate(delegate).afterConnectionEstablished(raw);
+
+        verify(delegate).afterConnectionEstablished(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("natywna sesja bez JSR-356 Session (null): brak wyjatku")
+    void nativeSessionWithoutJsrSessionIsLeftAlone() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class, org.mockito.Mockito.withSettings()
+                .extraInterfaces(NativeWebSocketSession.class));
+        when(((NativeWebSocketSession) session).getNativeSession(jakarta.websocket.Session.class)).thenReturn(null);
+
+        new WsCloseReasonDecoratorFactory(registry, 750L).decorate(mock(WebSocketHandler.class))
+                .afterConnectionEstablished(session);
     }
 }

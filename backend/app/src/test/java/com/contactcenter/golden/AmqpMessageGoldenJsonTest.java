@@ -1,14 +1,15 @@
 package com.contactcenter.golden;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.user.dto.AgentStatusChangedEvent;
 import com.contactcenter.domain.customer.CustomerCliResult;
 import com.contactcenter.domain.routing.ContactAssignedEvent;
 import com.contactcenter.domain.telephony.CallEvent;
 import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
@@ -28,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * BE-277: golden JSON of the messages published to RabbitMQ through the production
- * {@link RabbitMQConfig#jacksonMessageConverter()} ({@code Jackson2JsonMessageConverter}) and consumed by
+ * {@link RabbitMQConfig#jacksonMessageConverter()} ({@code JacksonJsonMessageConverter}, Jackson 3, wire format kept identical to the former
+ * {@code Jackson2JsonMessageConverter}) and consumed by
  * {@code RabbitToWebSocketRelay} and the other listeners.
  *
  * <p>Each golden file holds the message properties that matter for deserialization ({@code contentType},
@@ -37,10 +39,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and the way a listener's inferred parameter type is applied must stay compatible. The "frozen message" tests feed
  * the golden file (as an old instance wrote it) to the converter, the way a listener would receive it.
  *
- * <p>ObjectMapper: the converter is the production bean method itself ({@code new Jackson2JsonMessageConverter()},
- * its own internal mapper), not the Spring Boot mapper.
+ * <p>ObjectMapper: the converter is the production bean method itself ({@code new JacksonJsonMessageConverter(mapper)}
+ * with its own mapper built from {@code JsonMappers.legacyBuilder()}), not the Spring Boot mapper.
  */
-@DisplayName("Golden JSON - RabbitMQ messages (Jackson2JsonMessageConverter) (BE-277)")
+@DisplayName("Golden JSON - RabbitMQ messages (JacksonJsonMessageConverter) (BE-277)")
 class AmqpMessageGoldenJsonTest {
 
     private static final UUID TENANT = UUID.fromString("11111111-1111-4111-8111-111111111111");
@@ -50,7 +52,7 @@ class AmqpMessageGoldenJsonTest {
     private static final UUID CUSTOMER = UUID.fromString("99999999-9999-4999-8999-999999999999");
     private static final Instant TS = Instant.parse("2026-11-04T10:15:30.123456Z");
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMappers.legacy();
     private final MessageConverter converter = new RabbitMQConfig().jacksonMessageConverter();
 
     /** {@code {contentType, contentEncoding, headers, body}} of the message the converter produces for {@code payload}. */
@@ -69,9 +71,9 @@ class AmqpMessageGoldenJsonTest {
     private Message frozen(String name, Type listenerParameterType) throws IOException {
         JsonNode golden = JSON.readTree(GoldenJson.read(name));
         MessageProperties props = new MessageProperties();
-        props.setContentType(golden.get("contentType").asText());
-        props.setContentEncoding(golden.get("contentEncoding").asText());
-        golden.get("headers").properties().forEach(e -> props.setHeader(e.getKey(), e.getValue().asText()));
+        props.setContentType(golden.get("contentType").asString());
+        props.setContentEncoding(golden.get("contentEncoding").asString());
+        golden.get("headers").properties().forEach(e -> props.setHeader(e.getKey(), e.getValue().asString()));
         // what @RabbitListener does: the parameter type of the listener method is the inferred argument type
         props.setInferredArgumentType(listenerParameterType);
         return new Message(JSON.writeValueAsBytes(golden.get("body")), props);

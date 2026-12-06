@@ -1,8 +1,9 @@
 package com.contactcenter.domain.gdpr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -24,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("V146: GDPR (anonymize_customer, export_customer_data) obejmuje email_message.eml_s3_key")
 class GdprEmlKeyFunctionsTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMappers.legacy();
     private static HikariDataSource pool;
     private static JdbcTemplate jdbc;
 
@@ -97,7 +98,7 @@ class GdprEmlKeyFunctionsTest {
 
     private static List<String> keys(JsonNode result) {
         List<String> out = new ArrayList<>();
-        result.get("s3_keys").forEach(n -> out.add(n.asText()));
+        result.get("s3_keys").forEach(n -> out.add(n.asString()));
         return out;
     }
 }

@@ -27,7 +27,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
     scanBasePackages = "com.contactcenter"
 )
 @EnableJpaRepositories(basePackages = {"com.contactcenter.domain.repository", "com.contactcenter.domain.tenant", "com.contactcenter.domain.user", "com.contactcenter.domain.customer", "com.contactcenter.domain.audit", "com.contactcenter.domain.plugin"})
-@EntityScan(basePackages = {"com.contactcenter.domain.model", "com.contactcenter.domain.tenant", "com.contactcenter.domain.user", "com.contactcenter.domain.customer", "com.contactcenter.domain.contact", "com.contactcenter.domain.campaign", "com.contactcenter.domain.queue", "com.contactcenter.domain.audit", "com.contactcenter.domain.email", "com.contactcenter.domain.social", "com.contactcenter.domain.ivr", "com.contactcenter.domain.phonenumber", "com.contactcenter.domain.plugin"})
+@EntityScan(basePackages = {"com.contactcenter.domain.model", "com.contactcenter.domain.tenant", "com.contactcenter.domain.user", "com.contactcenter.domain.customer", "com.contactcenter.domain.contact", "com.contactcenter.domain.campaign", "com.contactcenter.domain.queue", "com.contactcenter.domain.audit", "com.contactcenter.domain.email", "com.contactcenter.domain.social", "com.contactcenter.domain.ivr", "com.contactcenter.domain.phonenumber", "com.contactcenter.domain.plugin", "com.contactcenter.domain.retention", "com.contactcenter.domain.agentbreak", "com.contactcenter.domain.agentgroup", "com.contactcenter.domain.disposition"})
 @ConfigurationPropertiesScan("com.contactcenter")
 @EnableAsync
 @EnableScheduling

@@ -57,13 +57,13 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 41 | 0 | 33 | 0 | 74 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 44 | 0 | 33 | 0 | 77 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| **RAZEM** | | **219** | **0** | **60** | **3** | **282** | |
+| **RAZEM** | | **222** | **0** | **60** | **3** | **285** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -213,7 +213,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-261 | `CrossTenantAspect.isExpectedPublicPath` to ręczna kopia prefiksów publicznych — oprzeć na `PublicPathsConfig` albo dodać test spójności, bez poszerzania zakresu wyciszenia (`PUBLIC_PREFIXES` jest szersze, np. `/ws`) (zależy od BE-259 ✅; powiązane BE-246 ✅, BE-260; P3, S; poprawka po turze 83, BE-259) | ✅ Ukończone (2026-11-29) |
 | BE-262 | BE-261 follow-up: usunąć nadmiarowy wpis `/api/auth/mfa/` z `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (MFA wymaga JWT, `TenantFilter` ustawia `TenantContext`; wpis wycisza realny brak kontekstu) (zależy od BE-261 ✅; powiązane BE-263, BE-264; P3, S; poprawka po turze 83, BE-261) | ✅ Ukończone (2026-12-03) |
 | BE-263 | BE-261 follow-up: ujednolicić `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES` (brakuje `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`) + test spójności SecurityConfig ↔ PublicPathsConfig; notka P4 o look-alike prefiksach bez slasha (zależy od BE-261 ✅; powiązane BE-262, BE-264; P3, S/M; poprawka po turze 83, BE-261) | ✅ Ukończone (2026-12-03) |
-| BE-264 | BE-262/BE-263 follow-up (R2 z review): test spójności `SecurityConfig` ↔ `PublicPathsConfig` (MockMvc/kontekst security: każdy prefiks z `PUBLIC_PREFIXES` bez JWT nie daje 401/403; każdy `permitAll` ma pokrycie w `PublicPathsConfig`) + drobna uwaga: CLAUDE.md wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES` (zależy od BE-263 ✅; powiązane BE-261 ✅, BE-262 ✅; P3, S/M; poprawka po turze 83, BE-262/BE-263) | ⬜ Do zrobienia |
+| BE-264 | BE-262/BE-263 follow-up (R2 z review): test spójności `SecurityConfig` ↔ `PublicPathsConfig` (MockMvc/kontekst security: każdy prefiks z `PUBLIC_PREFIXES` bez JWT nie daje 401/403; każdy `permitAll` ma pokrycie w `PublicPathsConfig`) + drobna uwaga: CLAUDE.md wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES` (zależy od BE-263 ✅; powiązane BE-261 ✅, BE-262 ✅; P3, S/M; poprawka po turze 83, BE-262/BE-263) | ✅ Ukończone (2026-12-06; test `PublicPathsSecurityConsistencyMvcTest`, 31 przypadków, bez refaktoru; CR 4,5/5) |
 | BE-265 | BE-237 follow-up: luka na ścieżce COMPLETED callbacku kampanijnego — crash po INSERT-cie kontaktu a przed zapisem kluczy Redis `dialer:call:*` zostawia `campaign_contact` w DIALING z `dialing_agent_id = NULL`; rozszerzyć `OrphanedDialingReaper` o regułę trójdrożną (otwarty kontakt → zostaw; zamknięty → NO_ANSWER/NOT_REACHED) (zależy od BE-237 ✅; powiązane BE-238 ✅, BE-266 ✅, DB-105 ✅, FE-178 ✅; P3, S; poprawka po turze 83, BE-237) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 4/5 → re-review 4,5/5; bez migracji; rozszerzenie zakresu o regułę „DIALING z właścicielem, bez kontaktu”) |
 | BE-266 | BE-238 follow-up: nieznany wynik połączenia nigdy nie powoduje ponownego dzwonienia we wszystkich ścieżkach dialera — `dialClaimedContact` (`revertClaimQuietly` → `markCallStateLost`), webhook rozłączenia `DialerCallbackHandlerImpl.updateCampaignContact` (warunek na status), `ScheduledCallbackExecutor` (oddzielenie zapisu kluczy Redis od `initiateCall`) (zależy od BE-238 ✅; powiązane BE-232, BE-237 ✅, BE-265; P2, S/M; poprawka po turze 83, BE-238) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 4/5 → re-review 4,5/5; bez migracji) |
 | BE-267 | BE-265 follow-up: porządki w dialerze/reaperze — martwe metody `markAsDialing`/`markRecordAsDialing`, opcjonalny tag `outcome` w `dialer.orphaned_dialing.reaped`, kontakt zamknięty > progu + utracony webhook (COMPLETED zamiast NO_ANSWER), nieaktualny komentarz w V151 (zależy od BE-265 ✅; P3, Could Have, S; poprawka po turze 83, BE-265) | ⬜ Do zrobienia |
@@ -221,9 +221,12 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-269 | BE-231 follow-up: sidebar agenta (`findQueuedContactsForAgentView`) nadal pokazuje QUEUED PHONE bez kolejki (rozmówcy w IVR) i zajmują jego LIMIT 50 — ujednolicenie selekcji z `findQueuedContacts` (zależy od BE-231 ✅; powiązane BE-270; P2, S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; wspólny predykat `routableQueuedPredicate`, FE nie zależy od `queueName = null`; bez migracji; CR 4/5 → 5/5) |
 | BE-270 | BE-231 follow-up: jedno źródło prawdy dla „kanał async” (`ContactChannels.isAsync` ↔ predykaty SQL `ContactRepository`) + test parytetu (zależy od BE-231 ✅; blokuje FE-185; powiązane BE-201 ✅, BE-269 ✅; P3, S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; `ContactChannels` jako jedno źródło prawdy „kanał async”: `PERSISTED_CHANNELS` (lustro `chk_contact_channel`), `isAsync` (EMAIL albo prefiks SOCIAL; null i CHAT → false) i `asyncSqlPredicate(col)` generujący listę `IN (...)` — bez LIKE, więc działa indeks btree — używane w `ContactRepository` (`routableQueuedPredicate`, `STALE_QUEUED_SQL`, `OPEN_ASYNC_COUNT_SQL`); test parytetu `ContactChannelsSqlParityIntegrationTest` (6); martwa gałąź CHAT usunięta; bez migracji; CR 4,5/5 → 5/5) |
 | BE-271 | BE-257 follow-up: `/api/auth/refresh` — ujednolicenie komunikatów `InvalidTokenException` z kontraktem 401 (`UNIFORM_DETAIL`) + licznik (zależy od BE-257 ✅; powiązane BE-256; P3, XS/S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; jednolity `detail`, licznik `auth.refresh.rejected{reason}`; CR 4/5 → 4,5/5) |
+| BE-276 | Audyt natywnych zapytań z `resultClass` (35 wywołań `createNativeQuery(sql, X.class)`) i testy mapowania na prawdziwej bazie (Testcontainers + Flyway + rola z RLS); błąd niepotwierdzony w żadnym wywołaniu (zależy od brak; powiązane BE-278 ✅, BE-277 ✅, BE-264 ✅; P2, M; EPIC-33; pakiet przed upgrade A) | ✅ Ukończone (2026-12-06; CR 4/5 → 4,5/5) |
 | BE-277 | Testy „golden JSON” kontraktów serializacji przed migracją na Jackson 3 (WS/STOMP, koperty i cache Redis, AMQP, REST DTO, tolerancja wejścia; tylko testy; EPIC-33; powiązane BE-175, BE-233, BE-242/BE-249, FE-187, BE-279, BE-280) | ✅ Ukończone (2026-12-06; CR 4/5 → 5/5; 4556 testów) |
+| BE-278 | Pełny `@EntityScan`: `domain.retention`, `domain.agentbreak`, `domain.agentgroup`, `domain.disposition` (8 encji poza skanem — prawdziwa przyczyna wcześniejszego `ClassCastException` w retencji; `ddl-auto: validate` nie walidował 8 tabel) (zależy od brak; znaleziony w BE-276; powiązane BE-276 ✅, BE-277 ✅, BE-281; P2, S; EPIC-33; pakiet przed upgrade A) | ✅ Ukończone (2026-12-06; CR 4,5/5) |
 | BE-279 | BE-277 follow-up: cache Redis — `java.time` w whiteliście `BasicPolymorphicTypeValidator` (`RedisConfig` ~261); latentny błąd LOW: wpis z `Instant` w polu typu `Object` zapisuje się, ale nie daje się odczytać (P3, XS) | ⬜ Do zrobienia |
 | BE-280 | BE-277 follow-up: ujednolicenie formatu `Instant` w AMQP i STOMP (ISO-8601) z oknem dual-read, PO upgrade’ie na Jackson 3; opcjonalnie usunięcie `@class` z payloadu WS (P3, S) | ⬜ Do zrobienia |
+| BE-281 | BE-278 follow-up: wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories` zamiast ręcznej listy pakietów (zależy od BE-278 ✅; P3, XS; EPIC-33) | ⬜ |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -10193,7 +10196,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 41/74** · ✅ 41 · 🔧 0 · ⬜ 33 · 🚫 0 (dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+**Ukończone 44/77** · ✅ 44 · 🔧 0 · ⬜ 33 · 🚫 0 (dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
 
 > **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 21) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
 >
@@ -12090,7 +12093,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** S/M
 **Zależy od:** BE-263 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-03, poprawka po turze 83, BE-262/BE-263; źródło: CR-BACKEND, R2 z review BE-262 + BE-263)
+**Status:** ✅ Ukończone (2026-12-06; założony 2026-12-03, poprawka po turze 83, BE-262/BE-263; źródło: CR-BACKEND, R2 z review BE-262 + BE-263; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (ec5eaf0a) i wypchnięty; CR „Review BE-264 + BE-276” 4/5 → „Re-review BE-264 + BE-276 + BE-278” 4,5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów); frontend bez zmian w tym pakiecie). Kryterium o `CLAUDE.md` NIE wykonane — plik edytuje wyłącznie właściciel (zob. notatka wykonania)
 **Blokuje:** brak; powiązane: BE-261 ✅, BE-262 ✅, BE-263 ✅
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (ten sam epik co BE-262/BE-263)
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
@@ -12105,15 +12108,24 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - Drobna uwaga do poprawy przez właściciela (poza zakresem kodu): sekcja „Nowy publiczny endpoint — dwa miejsca” w `CLAUDE.md` wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES`; powinno być `PublicPathsConfig.PUBLIC_PREFIXES`.
 
 **Kryteria akceptacji:**
-- [ ] Test: każdy prefiks z `PUBLIC_PREFIXES` (reprezentatywna ścieżka) bez JWT nie daje 401/403
-- [ ] Test: każdy `permitAll` z `SecurityConfig` ma pokrycie w `PublicPathsConfig` (lub jest na jawnej liście wyjątków z uzasadnieniem)
-- [ ] Test negatywny: dodanie prefiksu tylko w jednym miejscu kończy się niepowodzeniem z czytelnym komunikatem
-- [ ] Uwaga o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` w `CLAUDE.md` przekazana właścicielowi (zmiana pliku poza zakresem ticketu)
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] Test: każdy prefiks z `PUBLIC_PREFIXES` (reprezentatywna ścieżka) bez JWT nie daje 401/403 (mapa `CONCRETE_SAMPLES`, np. `/api/oauth/facebook/callback`)
+- [x] Test: każdy `permitAll` z `SecurityConfig` ma pokrycie w `PublicPathsConfig` (lub jest na jawnej liście wyjątków z uzasadnieniem) — bez wyjątków; asymetria `/api/oauth/` przypięta osobnym testem
+- [x] Test negatywny: dodanie prefiksu tylko w jednym miejscu kończy się niepowodzeniem z czytelnym komunikatem (sprawdzone mutacją: zmiana `/ws-native/**` na `authenticated()` powoduje porażkę testu)
+- [ ] Uwaga o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` w `CLAUDE.md` przekazana właścicielowi (zmiana pliku poza zakresem ticketu) — NIE wykonane: `CLAUDE.md` edytuje wyłącznie właściciel; poprawka (zamiana na `PublicPathsConfig.PUBLIC_PREFIXES`) pozostaje do zrobienia przez niego, odnotowana tutaj
+- [x] `mvn verify -pl app` zielone (JDK 21) — `mvn clean verify`: BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
 
 **Ryzyka:** (R1) różne kształty matcherów (`/api/oauth/*/callback`, `/ws/**`) — fałszywe alarmy przy naiwnym dopasowaniu; (R2) test kontekstu security wydłuża `mvn verify` — preferować lekki `@WebMvcTest`/standalone, jeśli wystarczy.
 **Nie wchodzi w zakres:** zmiana `SecurityConfig` ani `PublicPathsConfig` (chyba że test ujawni realny rozjazd — wtedy osobny ticket lub jawna poprawka); look-alike prefiksy bez slasha (notka P4 w `PublicPathsConfig`); lista wyciszeń `CrossTenantAspect` (BE-261 ✅, BE-262 ✅); edycja `CLAUDE.md` (właściciel).
 **Zależności:** `Zależy od` BE-263 ✅ (spełnione); `Blokuje` brak; powiązane: BE-261 ✅, BE-262 ✅, BE-263 ✅.
+**Notatka wykonania (2026-12-06, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), commit ec5eaf0a; pakiet przed upgrade A — przygotowanie do Spring Boot 4 / Security 7):**
+- **Dostarczone jako TEST, bez refaktoru:** `PublicPathsSecurityConsistencyMvcTest` (31 przypadków; `@WebMvcTest` z prawdziwymi `SecurityConfig`, `JwtAuthFilter`, `TenantFilter`, `UnauthorizedEntryPoint`; bez wewnętrznych API Security 6, żeby test przeżył upgrade do Security 7).
+- **Kierunek 1:** każdy prefiks z `PublicPathsConfig.PUBLIC_PREFIXES` bez JWT daje status różny od 401/403 (konkretna próbka per prefiks w mapie `CONCRETE_SAMPLES`, np. `/api/oauth/facebook/callback`, bo `SecurityConfig` ma węższy `/api/oauth/*/callback`). Ścieżki chronione i look-alike (`/wsfoo`, `/api/logsXYZ`, `/api/telephony/other`) → 401. POST do 3 webhooków przechodzi.
+- **Kierunek odwrotny:** każdy literał `.requestMatchers(...).permitAll()` ze źródła `SecurityConfig` jest publiczny wg `PublicPathsConfig.isPublic`, plus kontrolny licznik reguł (zabezpieczenie przed cichym zerowym dopasowaniem parsera źródła).
+- **Przypięta asymetria `/api/oauth/`:** `/api/oauth/probe` → 401 (`TenantFilter` przepuszcza cały prefiks, `SecurityConfig` tylko `*/callback`) — świadomie udokumentowana, nie poprawiana.
+- **Mutacja (test negatywny):** zmiana `/ws-native/**` na `authenticated()` powoduje porażkę testu.
+- **Kod produkcyjny:** zmieniono wyłącznie Javadoc w `PublicPathsConfig`; `SecurityConfig` bez zmian.
+- **`CLAUDE.md`:** kryterium o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` pozostaje otwarte — plik edytuje tylko właściciel.
+- **Powiązane (ten sam pakiet):** BE-276 ✅, BE-278 ✅, BE-281 ⬜.
 
 ### BE-265 – Luka na ścieżce COMPLETED callbacku kampanijnego: `campaign_contact` zostaje w DIALING po crashu między INSERT-em kontaktu a zapisem kluczy Redis
 
@@ -12549,6 +12561,100 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Nie wchodzi w zakres:** sama migracja na Jackson 3; zmiana formatu REST (już ISO).
 **Zależności:** `Zależy od` BE-277 ✅, upgrade Spring Boot 4 / Jackson 3, FE-187; `Blokuje` brak.
+
+### BE-276 – Audyt natywnych zapytań z `resultClass` i testy mapowania na prawdziwej bazie
+
+**Typ:** Testing / Audyt (Backend; tylko testy, bez zmian zachowania produkcyjnego)
+**Priorytet:** P2
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-06; założony i zamknięty 2026-12-06; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (f24f9506) i wypchnięty; CR „Review BE-264 + BE-276” 4/5 (1 major: niepełny audyt — zamknięty) → „Re-review BE-264 + BE-276 + BE-278” 4,5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów); frontend poza zakresem pakietu)
+**Blokuje:** brak; powiązane: BE-278 ✅ (znaleziony w tym audycie), BE-277 ✅, BE-264 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `test-suite-expert` (+ `backend-dev-expert`)
+
+**Opis:** Wcześniejszy błąd w retencji (`createNativeQuery(sql, X.class)` + `ClassCastException`; naprawiony wcześniej w commicie 2978f305) mógł się powtarzać w innych miejscach. Hibernate 7 zmienia mapowanie wyników natywnych zapytań, więc przed migracją zinwentaryzowano wszystkie wywołania i przypięto testami na prawdziwej bazie ich mapowanie.
+
+**Zakres (zrealizowany):**
+- Audyt wszystkich 35 wywołań `createNativeQuery(sql, X.class)` w `src/main`: Campaign 8, Contact 8, ScheduledCallback 6, Customer 5, Queue 3, PhoneNumber 2, TenantTwilioConfig 1, TenantAiConfig 1, PhoneRoutingRule 1. Błąd NIE został potwierdzony w żadnym z nich (wszystkie te encje są w `@EntityScan`). Retencja była już naprawiona (2978f305). Audyt ujawnił natomiast brakujące pakiety w `@EntityScan` — osobny ticket BE-278.
+- Testy na prawdziwym Postgresie (Testcontainers + Flyway + rola z RLS), niepuste wyniki, asercje pól (enum PG `ai_provider`, `@Convert`, JSONB, `integer[]`, `TIME`), izolacja tenantów w każdej klasie:
+  - `TenantConfigNativeQueryMappingIntegrationTest`, `QueueNativeQueryMappingIntegrationTest`;
+  - `ScheduledCallbackNativeQueryMappingIntegrationTest` (parametryzowany, 9 metod), `CampaignNativeQueryMappingIntegrationTest` (8 parametryzowanych);
+  - `ContactNativeQueryMappingIntegrationTest`, `CustomerNativeQueryMappingIntegrationTest`;
+  - `PhoneNumberNativeQueryMappingIntegrationTest` (z `PhoneRoutingRule`).
+  - 3 ścieżki Contact pokryte istniejącymi testami (`ContactChannelsSqlParity`, `ContactAsyncLimit`, `SocialContactQueue`).
+- Wspólny `RealHibernateFixture` (sprzątanie per tenant od dzieci, zamykanie pul przy błędzie).
+
+**Kryteria akceptacji:**
+- [x] Zinwentaryzowane wszystkie 35 wywołań `createNativeQuery(sql, X.class)` z wynikiem „błąd niepotwierdzony”
+- [x] Każda grupa zapytań ma test na prawdziwej bazie z niepustym wynikiem i asercjami pól (enum PG, `@Convert`, JSONB, `integer[]`, `TIME`)
+- [x] Izolacja tenantów sprawdzona w każdej klasie testowej (rola z RLS)
+- [x] Zero zmian zachowania produkcyjnego
+- [x] `mvn clean verify` zielone (JDK 21) — BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
+
+**Uwagi do upgrade’u Spring Boot 4 / Hibernate 7:** `@MockBean` → `@MockitoBean`; pakiet dla `EntityScan` w Boot 4; `org.springframework.orm.hibernate5.SpringBeanContainer` → `orm.jpa.hibernate` w Spring 7 (TODO w `JpaTestContext` i `ProductionEntityScan`). Te testy uruchomić jako pierwsze po migracji.
+
+**Nie wchodzi w zakres:** refaktor zapytań na DTO/projekcje; sama migracja.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-278 ✅, BE-277 ✅, BE-264 ✅. Historia: commit 2978f305 (wcześniejsza naprawa w retencji).
+
+### BE-278 – Pełny `@EntityScan`: retention, agentbreak, agentgroup, disposition
+
+**Typ:** Bug / Hardening (Backend, JPA)
+**Priorytet:** P2
+**Złożoność:** S
+**Zależy od:** brak (znaleziony w trakcie audytu BE-276)
+**Status:** ✅ Ukończone (2026-12-06; założony i zamknięty 2026-12-06; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (4e1b77d4) i wypchnięty; CR „Re-review BE-264 + BE-276 + BE-278” 4,5/5; dodatkowo recenzent uruchomił `FullApplicationContextStartupTest` (profil prod, pełny kontekst, validate) — przechodzi; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów))
+**Blokuje:** brak; powiązane: BE-276 ✅, BE-277 ✅, BE-281; najlepiej przed migracją Boot 4 / Hibernate 7
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis (prawdziwa przyczyna wcześniejszego błędu w retencji):** `@EntityScan` w `ContactCenterApplication` nie obejmował `domain.retention`, `domain.agentbreak`, `domain.agentgroup`, `domain.disposition` (8 klas `@Entity`). Skutki:
+- `createNativeQuery(sql, X.class)` mapowało te klasy jak DTO (pozycyjny Lombokowy `@AllArgsConstructor` na surowych wartościach JDBC), stąd `ClassCastException String→Enum`; wcześniejsze wyjaśnienie „winny jest enum” było błędne;
+- `ddl-auto: validate` nie walidował tych 8 tabel.
+
+**Poprawka:**
+- 4 pakiety dodane do `@EntityScan` (`@EnableJpaRepositories` bez zmian, brak wspólnego pakietu bazowego — zob. BE-281);
+- poprawione mylące komentarze w `TenantRetentionPolicyRepository`, `RetentionPurgeLogRepository`, `EmailMessageRepository`;
+- `Object[]` + `mapRow` pozostawione.
+
+**Testy:**
+- `EntityScanCompletenessIntegrationTest`: jedna PU z pełnego skanu, hbm2ddl validate na Flyway; przechodzi; `JpaTestContext.bootLikeProperties()` z strategiami nazewnictwa Boot i dialektem czytanym z `application.yml`.
+- `ManagedEntityNativeQueryCharacterizationIntegrationTest`: encja zarządzana z enumem + AllArgs + `SELECT *` działa; niezarządzana rzuca `ClassCastException`. Punkt decyzyjny po Hibernate 7 — oba scenariusze opisane.
+- `NativeQueryResultClassGuardTest`: `unmanagedEntities()` jest puste, plus kontrola skanera.
+- `ProductionEntityScan` czyta `@EntityScan` refleksją.
+
+**Kryteria akceptacji:**
+- [x] 4 pakiety w `@EntityScan`; `EntityScanCompletenessIntegrationTest` (validate na Flyway) zielony
+- [x] Strażnik `NativeQueryResultClassGuardTest` — brak niezarządzanych encji używanych jako `resultClass`
+- [x] Test charakteryzujący zachowanie zarządzanej i niezarządzanej encji (punkt decyzyjny po Hibernate 7)
+- [x] `FullApplicationContextStartupTest` (profil prod, pełny kontekst) przechodzi
+- [x] `mvn clean verify` zielone (JDK 21) — BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
+
+**Ryzyko (niskie):** żadne repozytorium, JPQL, persist ani find nie używa tych encji; brak Envers, `@EntityListeners` i cache L2 — zachowanie runtime bez zmian. Zmiana operacyjna: niezgodność kolumn w tych 8 tabelach zatrzymuje start aplikacji zamiast dawać błąd w runtime. Wymaga kolejności „najpierw migracja, potem aplikacja” (już obowiązuje).
+**Nie wchodzi w zakres:** wspólny pakiet bazowy (BE-281); przepisanie `Object[]` + `mapRow`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-276 ✅, BE-277 ✅, BE-281.
+
+### BE-281 – Wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories`
+
+**Typ:** Refactor (Backend, konfiguracja JPA)
+**Priorytet:** P3
+**Złożoność:** XS
+**Zależy od:** BE-278 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-278)
+**Blokuje:** brak; powiązane: BE-278 ✅, BE-276 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Ręcznie utrzymywana lista pakietów w `@EntityScan` / `@EnableJpaRepositories` spowodowała całą klasę błędów (BE-278). Propozycja: jeden pakiet bazowy dla obu adnotacji. Przed regresją chroni strażnik z BE-278 (`NativeQueryResultClassGuardTest`). Uwaga na tryb ścisły Spring Data (JPA + Redis): sprawdzić, że repozytoria Redis nie są przechwytywane przez skan JPA. Najlepiej w trakcie lub po migracji Boot 4.
+
+**Kryteria akceptacji:**
+- [ ] `@EntityScan` i `@EnableJpaRepositories` używają jednego pakietu bazowego (bez ręcznej listy podpakietów)
+- [ ] Repozytoria Redis nie są wykrywane przez skan JPA (brak ostrzeżeń trybu ścisłego); aplikacja startuje
+- [ ] `NativeQueryResultClassGuardTest`, `EntityScanCompletenessIntegrationTest` i `FullApplicationContextStartupTest` zielone
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** zmiana struktury pakietów domeny.
+**Zależności:** `Zależy od` BE-278 ✅; `Blokuje` brak.
 
 ---
 

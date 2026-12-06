@@ -29,7 +29,7 @@ import org.springframework.aop.framework.Advised;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
@@ -159,7 +159,7 @@ class FullApplicationContextStartupTest {
     }
 
     /** Scheduler stub: jobs are registered but never executed. */
-    @MockBean(name = "taskScheduler")
+    @MockitoBean(name = "taskScheduler")
     private TaskScheduler taskScheduler;
 
     @Autowired

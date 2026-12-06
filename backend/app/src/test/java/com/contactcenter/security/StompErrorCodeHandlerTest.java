@@ -311,6 +311,47 @@ class StompErrorCodeHandlerTest {
     }
 
     @Test
+    @DisplayName("Spring 6.2 'Unknown session' (ramka bez CONNECT) -> WS_NO_SESSION, staly komunikat bez id sesji, kod zapisany do close reason")
+    void unknownSession_mapsToNoSession() {
+        WsCloseReasonRegistry registry = mock(WsCloseReasonRegistry.class);
+        StompErrorCodeHandler h = new StompErrorCodeHandler(registry, new SimpleMeterRegistry());
+
+        Message<byte[]> error = h.handleClientMessageProcessingError(clientFrame(null),
+                new IllegalStateException("Unknown session: sess-x"));
+
+        StompHeaderAccessor accessor = StompHeaderAccessor.wrap(error);
+        assertThat(accessor.getFirstNativeHeader(WsErrorCode.HEADER)).isEqualTo("WS_NO_SESSION");
+        assertThat(accessor.getMessage()).isEqualTo(StompDestinationAuthorizationInterceptor.REJECTION_MESSAGE)
+                .doesNotContain("sess-x");
+        verify(registry).record("sess-x", WsErrorCode.WS_NO_SESSION);
+    }
+
+    @Test
+    @DisplayName("'Unknown session' opakowany (MessageDeliveryException z przyczyna) -> WS_NO_SESSION, bez id w komunikacie")
+    void unknownSession_wrappedInCauseChain_mapsToNoSession() {
+        WsCloseReasonRegistry registry = mock(WsCloseReasonRegistry.class);
+        StompErrorCodeHandler h = new StompErrorCodeHandler(registry, new SimpleMeterRegistry());
+        Throwable wrapped = new org.springframework.messaging.MessageDeliveryException(clientFrame(null),
+                new RuntimeException("outer", new IllegalStateException("Unknown session: sess-w")));
+
+        Message<byte[]> error = h.handleClientMessageProcessingError(clientFrame(null), wrapped);
+
+        StompHeaderAccessor accessor = StompHeaderAccessor.wrap(error);
+        assertThat(accessor.getFirstNativeHeader(WsErrorCode.HEADER)).isEqualTo("WS_NO_SESSION");
+        assertThat(accessor.getMessage()).isEqualTo(StompDestinationAuthorizationInterceptor.REJECTION_MESSAGE)
+                .doesNotContain("sess-w");
+        verify(registry).record("sess-w", WsErrorCode.WS_NO_SESSION);
+    }
+
+    @Test
+    @DisplayName("inny IllegalStateException (nie 'Unknown session') zostaje WS_INTERNAL")
+    void otherIllegalState_staysInternal() {
+        assertThat(StompErrorCodeHandler.unknownSessionId(new IllegalStateException("boom"))).isNull();
+        assertThat(StompErrorCodeHandler.unknownSessionId(new IllegalStateException("Unknown session: "))).isNull();
+        assertThat(StompErrorCodeHandler.unknownSessionId(new RuntimeException("Unknown session: a"))).isNull();
+    }
+
+    @Test
     @DisplayName("BE-275: sessionId w naglowkach ERROR ma pierwszenstwo; brak sessionId nigdzie -> log 'unknown', bez NPE")
     void heartbeatTimeout_headerSessionIdWins_missingIdIsSafe() {
         WsCloseReasonRegistry registry = mock(WsCloseReasonRegistry.class);

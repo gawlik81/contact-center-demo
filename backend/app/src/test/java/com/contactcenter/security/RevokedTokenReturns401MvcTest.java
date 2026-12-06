@@ -13,7 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
@@ -76,14 +76,14 @@ class RevokedTokenReturns401MvcTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private io.micrometer.core.instrument.MeterRegistry meters;
 
-    @MockBean private JwtParser jwtParser;
-    @MockBean private TokenBlacklistService tokenBlacklistService;
-    @MockBean private TokenRevocationService tokenRevocationService;
-    @MockBean private TenantStatusGate tenantStatusGate;
-    @MockBean private UserService userService;
-    @MockBean private UserDetailsServiceImpl userDetailsService;
-    @MockBean private ContactService contactService;
-    @MockBean private QueueService queueService;
+    @MockitoBean private JwtParser jwtParser;
+    @MockitoBean private TokenBlacklistService tokenBlacklistService;
+    @MockitoBean private TokenRevocationService tokenRevocationService;
+    @MockitoBean private TenantStatusGate tenantStatusGate;
+    @MockitoBean private UserService userService;
+    @MockitoBean private UserDetailsServiceImpl userDetailsService;
+    @MockitoBean private ContactService contactService;
+    @MockitoBean private QueueService queueService;
 
     @AfterEach
     void tearDown() {

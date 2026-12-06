@@ -392,6 +392,9 @@ class EmailMessageIngestionIntegrationTest {
 
             Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter();
             org.springframework.amqp.core.Message wire = converter.toMessage(event, new MessageProperties());
+            // Like @RabbitListener: target type from the method parameter (inferred), not from the __TypeId__ header
+            // (spring-amqp 3.2 by default trusts only java.util/java.lang for types taken from the header)
+            wire.getMessageProperties().setInferredArgumentType(EmailEventPublisher.EmailEvent.class);
             EmailEventPublisher.EmailEvent back = (EmailEventPublisher.EmailEvent) converter.fromMessage(wire);
 
             assertThat(back.messageAt()).isEqualTo(at);
@@ -408,7 +411,8 @@ class EmailMessageIngestionIntegrationTest {
             Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter();
             org.springframework.amqp.core.Message wire = converter.toMessage(event, new MessageProperties());
             // Ten sam JSON, ale typ docelowy = kształt sprzed BE-134 (bez messageAt)
-            wire.getMessageProperties().setHeader("__TypeId__", PreBe134EmailEvent.class.getName());
+            // Like @RabbitListener: type from the method parameter (inferred), not from the __TypeId__ header
+            wire.getMessageProperties().setInferredArgumentType(PreBe134EmailEvent.class);
 
             Object parsed = converter.fromMessage(wire);
 

@@ -28,6 +28,7 @@ import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.interceptor.MatchAlwaysTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 
@@ -96,7 +97,7 @@ class ContactActiveContactsLookupFallbackIntegrationTest {
     private static <T> T transactional(PlatformTransactionManager tm, T target, Class<T> type) {
         ProxyFactory factory = new ProxyFactory(target);
         factory.setInterfaces(type);
-        factory.addAdvice(new TransactionInterceptor(tm, new MatchAlwaysTransactionAttributeSource()));
+        factory.addAdvice(new TransactionInterceptor((TransactionManager) tm, new MatchAlwaysTransactionAttributeSource()));
         @SuppressWarnings("unchecked")
         T proxy = (T) factory.getProxy();
         return proxy;

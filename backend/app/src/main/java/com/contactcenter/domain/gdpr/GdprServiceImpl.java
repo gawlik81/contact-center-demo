@@ -162,7 +162,7 @@ class GdprServiceImpl implements GdprService {
         Map<String, Integer> counts = new LinkedHashMap<>();
         JsonNode countsNode = result.get("counts");
         if (countsNode != null) {
-            countsNode.fields().forEachRemaining(e -> counts.put(e.getKey(), e.getValue().asInt()));
+            countsNode.properties().forEach(e -> counts.put(e.getKey(), e.getValue().asInt()));
         }
         int s3ObjectsToDelete = result.has("s3_keys") ? result.get("s3_keys").size() : 0;
 

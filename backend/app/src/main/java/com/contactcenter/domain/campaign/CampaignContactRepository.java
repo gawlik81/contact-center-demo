@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCallback;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -614,9 +615,7 @@ class CampaignContactRepository extends TenantAwareRepository {
         selectParams.add(size);
         selectParams.add((long) page * size);
 
-        List<CampaignContactResponse> content = jdbcTemplate.query(
-                selectSql,
-                selectParams.toArray(),
+        RowMapper<CampaignContactResponse> rowMapper =
                 (rs, rowNum) -> {
                     UUID recordId = UUID.fromString(rs.getString("record_id"));
                     String phone = rs.getString("phone");
@@ -650,8 +649,8 @@ class CampaignContactRepository extends TenantAwareRepository {
                             nextAttemptAt,
                             lastContactId
                     );
-                }
-        );
+                };
+        List<CampaignContactResponse> content = jdbcTemplate.query(selectSql, rowMapper, selectParams.toArray());
 
         int totalPages = (int) Math.ceil((double) totalElements / size);
         boolean isFirst = page == 0;

@@ -653,7 +653,8 @@ class StompSubscribeAuthorizationE2ETest {
     }
 
     @Test
-    @DisplayName("log: po WS_FORBIDDEN brak duplikatu ERROR Springa (filtr); kontrola pozytywna: bez filtra ERROR jest")
+    @DisplayName("log: po WS_FORBIDDEN brak duplikatu ERROR Springa (filtr); kontrola pozytywna: bez filtra ERROR jest"
+            + " (SEND; Spring 6.2 sam pomija ERROR dla odrzuconych CONNECT/SUBSCRIBE)")
     void springDuplicateErrorSuppressedAfterForbidden() throws Exception {
         ch.qos.logback.classic.LoggerContext ctx =
                 (ch.qos.logback.classic.LoggerContext) org.slf4j.LoggerFactory.getILoggerFactory();
@@ -663,14 +664,14 @@ class StompSubscribeAuthorizationE2ETest {
         assertThat(ours).as("filtr zarejestrowany z logback-spring.xml").hasSize(1);
 
         try (LogCapture spring = new LogCapture("org.springframework.web.socket.messaging.StompSubProtocolHandler")) {
-            forbiddenSubscribe();
+            forbiddenSend();
             // log Springa powstaje PRZED wyslaniem ramki ERROR, wiec po jej odebraniu jest juz zapisany
             assertThat(spring.errors()).as("duplikat ERROR Springa wyciszony").isZero();
 
             // kontrola pozytywna: zdjety filtr -> ten sam scenariusz loguje ERROR Springa
             ctx.getTurboFilterList().remove(ours.get(0));
             try {
-                forbiddenSubscribe();
+                forbiddenSend();
                 assertThat(spring.errors()).as("bez filtra Spring loguje ERROR").isEqualTo(1);
             } finally {
                 ctx.addTurboFilter(ours.get(0));
@@ -678,10 +679,30 @@ class StompSubscribeAuthorizationE2ETest {
         }
     }
 
-    private void forbiddenSubscribe() throws Exception {
+    @Test
+    @DisplayName("log: odrzucony SUBSCRIBE (WS_FORBIDDEN) nie generuje duplikatu ERROR Springa (regresja filtra)")
+    void rejectedSubscribeProducesNoSpringDuplicateError() throws Exception {
+        try (LogCapture spring = new LogCapture("org.springframework.web.socket.messaging.StompSubProtocolHandler")) {
+            try (RawStomp raw = new RawStomp()) {
+                raw.connectAndAwaitReady("Bearer agent1");
+                raw.send("SUBSCRIBE\nid:sub-0\ndestination:/topic/tenant/" + T2 + "/agents\n\n");
+                assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_FORBIDDEN");
+                assertThat(raw.closed.await(15, TimeUnit.SECONDS)).isTrue();
+            }
+            // Spring logs before sending the ERROR frame, so it is already written once the frame is received
+            assertThat(spring.errors()).as("no duplicate Spring ERROR for a rejected SUBSCRIBE").isZero();
+        }
+    }
+
+    /**
+     * Odrzucony SEND wprost na /topic (destination_not_allowed -> WS_FORBIDDEN). Spring 6.2 loguje ERROR
+     * "Failed to send message to MessageChannel" tylko dla odrzuconych ramek innych niz CONNECT/SUBSCRIBE,
+     * wiec to SEND sluzy za kontrole pozytywna filtra ExpectedStompRejectionLogFilter.
+     */
+    private void forbiddenSend() throws Exception {
         try (RawStomp raw = new RawStomp()) {
             raw.connectAndAwaitReady("Bearer agent1");
-            raw.send("SUBSCRIBE\nid:sub-0\ndestination:/topic/tenant/" + T2 + "/agents\n\n");
+            raw.send("SEND\ndestination:/topic/tenant/" + T2 + "/agents\n\nspoofed");
             assertThat(raw.awaitFrame("ERROR")).containsEntry("code", "WS_FORBIDDEN");
             assertThat(raw.closed.await(15, TimeUnit.SECONDS)).isTrue();
         }

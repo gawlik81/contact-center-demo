@@ -20,7 +20,7 @@ import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -54,10 +54,10 @@ class ContactControllerChannelFilterMvcTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean private ContactService contactService;
-    @MockBean private ScheduledCallbackService scheduledCallbackService;
-    @MockBean private AiSummaryService aiSummaryService;
-    @MockBean private CustomDispositionService customDispositionService;
+    @MockitoBean private ContactService contactService;
+    @MockitoBean private ScheduledCallbackService scheduledCallbackService;
+    @MockitoBean private AiSummaryService aiSummaryService;
+    @MockitoBean private CustomDispositionService customDispositionService;
 
     @BeforeEach
     void setUp() {

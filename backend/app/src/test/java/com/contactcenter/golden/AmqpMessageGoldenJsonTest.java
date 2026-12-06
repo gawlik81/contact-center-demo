@@ -71,7 +71,7 @@ class AmqpMessageGoldenJsonTest {
         MessageProperties props = new MessageProperties();
         props.setContentType(golden.get("contentType").asText());
         props.setContentEncoding(golden.get("contentEncoding").asText());
-        golden.get("headers").fields().forEachRemaining(e -> props.setHeader(e.getKey(), e.getValue().asText()));
+        golden.get("headers").properties().forEach(e -> props.setHeader(e.getKey(), e.getValue().asText()));
         // what @RabbitListener does: the parameter type of the listener method is the inferred argument type
         props.setInferredArgumentType(listenerParameterType);
         return new Message(JSON.writeValueAsBytes(golden.get("body")), props);

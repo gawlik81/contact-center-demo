@@ -9,7 +9,7 @@ import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -35,7 +35,7 @@ class AdminMetricsControllerValidationMvcTest {
     }
 
     @Autowired private MockMvc mockMvc;
-    @MockBean private AdminMetricsService adminMetricsService;
+    @MockitoBean private AdminMetricsService adminMetricsService;
 
     @Test
     @WithMockUser(roles = "SUPER_ADMIN")

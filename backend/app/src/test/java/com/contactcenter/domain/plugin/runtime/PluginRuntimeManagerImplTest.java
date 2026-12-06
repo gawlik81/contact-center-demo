@@ -412,6 +412,7 @@ class PluginRuntimeManagerImplTest {
 
         @Test
         @DisplayName("KRYTERIUM AKCEPTACJI: po unload, classloader jest eligible dla GC (WeakReference)")
+        @SuppressWarnings("removal") // System.runFinalization: brak zamiennika, best-effort w tescie GC
         void classLoaderIsGarbageCollectibleAfterUnload() throws IOException {
             String className = "com.acme.GcCheckPlugin";
             stubInstallationAndVersion(className, List.of());

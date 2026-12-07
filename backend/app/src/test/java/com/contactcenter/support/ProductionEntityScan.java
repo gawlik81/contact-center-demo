@@ -42,8 +42,9 @@ public final class ProductionEntityScan {
     }
 
     /**
-     * Production {@code @Entity} classes under {@code com.contactcenter} that the real application does NOT manage
-     * (test classes on the classpath are ignored).
+     * Production {@code @Entity} classes under {@code com.contactcenter} that the real application does NOT manage,
+     * i.e. any entity placed outside the single scanned base package (test classes on the classpath are ignored).
+     * Since BE-281 the scan is one base package, so this is empty unless an entity is created outside it.
      */
     public static Set<Class<?>> unmanagedEntities() {
         Set<Class<?>> all = entitiesIn(new String[]{"com.contactcenter"});

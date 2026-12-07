@@ -19,19 +19,25 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * <p>Uwaga: {@code @EnableJpaRepositories} i {@code @EntityScan} są wymagane, ponieważ
  * projekt używa jednocześnie Spring Data JPA i Spring Data Redis. Obecność obu modułów
  * powoduje wejście Spring Data w tryb "strict", w którym automatyczne skanowanie repozytoriów
- * i encji jest wyłączone. Jawne wskazanie pakietów rozwiązuje niejednoznaczność.
+ * i encji jest wyłączone. Jawne wskazanie jednego pakietu bazowego ({@link #DOMAIN_BASE_PACKAGE}) rozwiązuje niejednoznaczność.
  *
  * @see com.contactcenter.infrastructure.config
  */
 @SpringBootApplication(
     scanBasePackages = "com.contactcenter"
 )
-@EnableJpaRepositories(basePackages = {"com.contactcenter.domain.repository", "com.contactcenter.domain.tenant", "com.contactcenter.domain.user", "com.contactcenter.domain.customer", "com.contactcenter.domain.audit", "com.contactcenter.domain.plugin"})
-@EntityScan(basePackages = {"com.contactcenter.domain.model", "com.contactcenter.domain.tenant", "com.contactcenter.domain.user", "com.contactcenter.domain.customer", "com.contactcenter.domain.contact", "com.contactcenter.domain.campaign", "com.contactcenter.domain.queue", "com.contactcenter.domain.audit", "com.contactcenter.domain.email", "com.contactcenter.domain.social", "com.contactcenter.domain.ivr", "com.contactcenter.domain.phonenumber", "com.contactcenter.domain.plugin", "com.contactcenter.domain.retention", "com.contactcenter.domain.agentbreak", "com.contactcenter.domain.agentgroup", "com.contactcenter.domain.disposition"})
+@EnableJpaRepositories(basePackages = ContactCenterApplication.DOMAIN_BASE_PACKAGE)
+@EntityScan(basePackages = ContactCenterApplication.DOMAIN_BASE_PACKAGE)
 @ConfigurationPropertiesScan("com.contactcenter")
 @EnableAsync
 @EnableScheduling
 public class ContactCenterApplication {
+
+  /**
+   * Single base package for JPA entity and repository scanning (BE-281). Every {@code @Entity} and Spring Data
+   * JPA repository must live under it; guarded by {@code NativeQueryResultClassGuardTest}.
+   */
+  public static final String DOMAIN_BASE_PACKAGE = "com.contactcenter.domain";
 
   public static void main(String[] args) {
     SpringApplication.run(ContactCenterApplication.class, args);

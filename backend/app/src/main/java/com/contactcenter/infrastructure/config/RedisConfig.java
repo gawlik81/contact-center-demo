@@ -255,7 +255,8 @@ public class RedisConfig {
      * gdy atakujący może zapisywać do Redis.
      *
      * <p>Zastąpiono przez {@link BasicPolymorphicTypeValidator} z białą listą pakietów:
-     * {@code com.contactcenter} (klasy aplikacji) i {@code java.util} (standardowe kolekcje).
+     * {@code com.contactcenter} (klasy aplikacji), {@code java.util} (standardowe kolekcje)
+     * i {@code java.time} (daty/czas, BE-279).
      * Próba deserializacji do klasy spoza białej listy rzuci {@code InvalidTypeIdException}.
      */
     private ObjectMapper redisObjectMapper() {
@@ -263,7 +264,11 @@ public class RedisConfig {
         PolymorphicTypeValidator ptv = BasicPolymorphicTypeValidator.builder()
                 .allowIfBaseType("com.contactcenter")
                 .allowIfSubType("com.contactcenter")
-                .allowIfSubType("java.util")
+                .allowIfSubType("java.util.")
+                // BE-279: Instant/other JSR-310 values inside Object-typed fields are written with a type id
+                // (["java.time.Instant", ...]) and must be readable back. Allow only the java.time package
+                // (prefix with trailing dot so e.g. "java.timex" is not matched).
+                .allowIfSubType("java.time.")
                 .build();
 
         // Zapisuje informację o typie Java – umożliwia deserializację polimorficznych obiektów

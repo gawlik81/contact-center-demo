@@ -25,7 +25,9 @@ RUN mkdir -p /var/log/contact-center && chown ccapp:ccapp /var/log/contact-cente
 
 USER ccapp
 
+# --enable-native-access: Netty/lz4 call System.loadLibrary; JDK 24+ warns unless native access is granted
 ENTRYPOINT ["java", \
+  "--enable-native-access=ALL-UNNAMED", \
   "-XX:MaxRAMPercentage=75.0", \
   "-XX:+UseG1GC", \
   "-XX:+HeapDumpOnOutOfMemoryError", \

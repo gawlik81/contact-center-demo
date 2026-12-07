@@ -104,7 +104,7 @@ class SocialContactToAgentFlowTest {
 
         QueueAssignmentService queueAssignmentService = mock(QueueAssignmentService.class);
         when(queueAssignmentService.isAllAgents(any(UUID.class), any(UUID.class))).thenReturn(true);
-        when(routingEngine.findBestAgent(any()))
+        when(routingEngine.findBestAgent(any(), any()))
                 .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
 
         SocialDefaultQueueResolver resolver = new SocialDefaultQueueResolver(tenantService, queueService);

@@ -35,7 +35,7 @@ public interface RoutingService {
      *   <li>Wyznacz zbiór uprawnionych agentów: gdy {@code all_agents=FALSE} – jeden SELECT UNION
      *       ({@code queue_agent} + grupy); gdy {@code all_agents=TRUE} – null (brak filtru)</li>
      *   <li>Zbuduj {@link RoutingRequest} z konfiguracji kolejki + {@code eligibleAgentIds}</li>
-     *   <li>Wywołaj {@link RoutingEngine#findBestAgent(RoutingRequest)}</li>
+     *   <li>Wywołaj {@link RoutingEngine#findBestAgent(RoutingRequest, VoiceLoadSnapshot)}</li>
      *   <li>Jeśli znaleziono agenta: zaktualizuj kontakt (status ACTIVE, agent_id) i opublikuj
      *       event {@code contact.assigned}</li>
      *   <li>Jeśli nie znaleziono: zwróć empty – kontakt pozostaje w statusie QUEUED w DB.

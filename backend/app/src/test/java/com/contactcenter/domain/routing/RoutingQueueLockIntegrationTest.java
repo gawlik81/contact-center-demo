@@ -255,7 +255,7 @@ class RoutingQueueLockIntegrationTest {
                     .tenantId(tenantId).queueId(q).channel("PHONE").direction("INBOUND").status("QUEUED")
                     .startedAt(Instant.now()).queuedAt(Instant.now()).build()).toList();
             when(contactService.findQueuedContacts(tenantId)).thenReturn(backlog);
-            RoutingServiceImpl service = new RoutingServiceImpl(request -> Optional.empty(),
+            RoutingServiceImpl service = new RoutingServiceImpl((request, voiceLoad) -> Optional.empty(),
                     mock(QueueService.class), mock(CustomerService.class), mock(RabbitTemplate.class),
                     mock(QueueAssignmentService.class), mock(UserService.class),
                     mock(WebSocketEventBroadcaster.class), contactService, mock(ContactEventService.class),
@@ -296,7 +296,7 @@ class RoutingQueueLockIntegrationTest {
 
     private RoutingServiceImpl routingInstance(RoutingQueueLock lock, UUID tenantId, UUID queueId, World world,
                                                AtomicInteger globalInFlight, AtomicInteger globalMax) {
-        RoutingEngine engine = request -> world.agentTaken.get()
+        RoutingEngine engine = (request, voiceLoad) -> world.agentTaken.get()
                 ? Optional.empty()
                 : Optional.of(RoutingResult.of(world.agentId, "FIRST_AVAILABLE"));
         QueueService queueService = mock(QueueService.class);

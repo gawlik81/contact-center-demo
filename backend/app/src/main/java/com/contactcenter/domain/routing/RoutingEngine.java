@@ -16,8 +16,11 @@ public interface RoutingEngine {
     /**
      * Znajduje najlepszego dostępnego agenta dla danego żądania routingu.
      *
-     * @param request parametry routingu – tenant, kolejka, strategia, skills
+     * @param request   parametry routingu – tenant, kolejka, strategia, skills (niezmienna wartość)
+     * @param voiceLoad BE-240/BE-283: stanowy, zapamiętujący wynik filtr obciążenia głosowego współdzielony
+     *                  przez wywołania silnika w jednym przebiegu routingu; {@code null} = bez współdzielenia
+     *                  (silnik sonduje przy każdym wywołaniu)
      * @return Optional z {@link RoutingResult} lub empty gdy brak dostępnych agentów
      */
-    Optional<RoutingResult> findBestAgent(RoutingRequest request);
+    Optional<RoutingResult> findBestAgent(RoutingRequest request, VoiceLoadSnapshot voiceLoad);
 }

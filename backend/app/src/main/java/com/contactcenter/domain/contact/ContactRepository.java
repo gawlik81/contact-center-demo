@@ -1174,7 +1174,8 @@ class ContactRepository extends TenantAwareRepository {
   /**
    * BE-210: true when the agent still holds a PHONE contact in progress (ACTIVE or ON_HOLD) - the call runs in
    * Twilio independently of the agent's browser, so the presence sweeper must not flip such a BUSY agent to
-   * OFFLINE. Legacy rows without a channel count as PHONE (see {@code ContactChannels.DEFAULT_TYPE}).
+   * OFFLINE. {@code contact.channel} is NOT NULL (V007, chk_contact_channel V025), so there is no
+   * legacy NULL-channel branch (BE-284).
    */
   @Transactional(readOnly = true)
   public boolean existsActivePhoneContactByAgent(UUID tenantId, UUID agentId) {
@@ -1185,7 +1186,7 @@ class ContactRepository extends TenantAwareRepository {
                WHERE tenant_id = CAST(:tenantId AS uuid)
                  AND agent_id  = CAST(:agentId AS uuid)
                  AND status IN ('ACTIVE', 'ON_HOLD')
-                 AND (channel = 'PHONE' OR channel IS NULL)
+                 AND channel = 'PHONE'
             )
             """)
         .setParameter("tenantId", tenantId.toString())

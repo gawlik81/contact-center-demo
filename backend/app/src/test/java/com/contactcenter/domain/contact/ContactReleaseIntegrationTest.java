@@ -229,7 +229,7 @@ class ContactReleaseIntegrationTest {
 
     /** Real RoutingServiceImpl over the real services; the engine stub honours per-contact exclusions like the real one. */
     private Object routingWith(List<UUID> available, List<RoutingRequest> requests) throws Exception {
-        RoutingEngine engine = request -> {
+        RoutingEngine engine = (request, voiceLoad) -> {
             requests.add(request);
             return available.stream().filter(a -> !request.isExcluded(a)).findFirst()
                     .map(a -> RoutingResult.of(a, "FIRST_AVAILABLE"));

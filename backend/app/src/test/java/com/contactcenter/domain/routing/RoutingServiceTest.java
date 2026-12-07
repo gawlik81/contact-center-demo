@@ -132,7 +132,7 @@ class RoutingServiceTest {
 
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any(RoutingRequest.class)))
+            when(routingEngine.findBestAgent(any(RoutingRequest.class), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "SKILL_BASED")));
             when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
 
@@ -164,13 +164,13 @@ class RoutingServiceTest {
 
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "ROUND_ROBIN")));
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "ROUND_ROBIN")));
             when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
 
             routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
 
             ArgumentCaptor<RoutingRequest> requestCaptor = ArgumentCaptor.forClass(RoutingRequest.class);
-            verify(routingEngine).findBestAgent(requestCaptor.capture());
+            verify(routingEngine).findBestAgent(requestCaptor.capture(), any());
 
             RoutingRequest capturedRequest = requestCaptor.getValue();
             assertThat(capturedRequest.tenantId()).isEqualTo(TENANT_ID);
@@ -187,7 +187,7 @@ class RoutingServiceTest {
 
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
 
             routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
@@ -225,7 +225,7 @@ class RoutingServiceTest {
 
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.empty());
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.empty());
 
             Optional<UUID> result = routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
 
@@ -251,7 +251,7 @@ class RoutingServiceTest {
 
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.empty());
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.empty());
 
             routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
 
@@ -299,7 +299,7 @@ class RoutingServiceTest {
 
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
             doThrow(new RuntimeException("RabbitMQ unavailable"))
                     .when(rabbitTemplate).convertAndSend(anyString(), eq("contact.assigned"), any(Object.class));
@@ -326,7 +326,7 @@ class RoutingServiceTest {
 
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.empty());
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.empty());
 
             ContactQueuedMessage message = new ContactQueuedMessage(CONTACT_ID, QUEUE_ID, TENANT_ID);
 
@@ -367,7 +367,7 @@ class RoutingServiceTest {
             when(contactService.findQueuedContacts(TENANT_ID)).thenReturn(List.of(queuedContact));
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(queuedContact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
 
             AgentStatusChangedEvent event = AgentStatusChangedEvent.of(
@@ -377,7 +377,7 @@ class RoutingServiceTest {
                     .doesNotThrowAnyException();
 
             verify(contactService).findQueuedContacts(TENANT_ID);
-            verify(routingEngine, atLeastOnce()).findBestAgent(any());
+            verify(routingEngine, atLeastOnce()).findBestAgent(any(), any());
         }
 
         @Test
@@ -389,14 +389,14 @@ class RoutingServiceTest {
             when(contactService.findQueuedContacts(TENANT_ID)).thenReturn(List.of(queuedContact));
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(queuedContact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
 
             routingService.onAgentAvailabilityRefreshed(
                     new com.contactcenter.domain.user.AgentAvailabilityRefreshedEvent(AGENT_ID, TENANT_ID));
 
             verify(contactService).findQueuedContacts(TENANT_ID);
-            verify(routingEngine, atLeastOnce()).findBestAgent(any());
+            verify(routingEngine, atLeastOnce()).findBestAgent(any(), any());
             // the retry publishes no user-facing status event (only contact.assigned)
             verify(rabbitTemplate, never()).convertAndSend(anyString(), eq("agent.status.changed"), any(Object.class));
             // tenant context cleaned on the worker thread
@@ -428,7 +428,7 @@ class RoutingServiceTest {
                     .doesNotThrowAnyException();
 
             verify(contactService).findQueuedContacts(TENANT_ID);
-            verify(routingEngine, never()).findBestAgent(any());
+            verify(routingEngine, never()).findBestAgent(any(), any());
         }
 
         @Test
@@ -442,7 +442,7 @@ class RoutingServiceTest {
             when(contactService.findQueuedContacts(TENANT_ID)).thenReturn(List.of(contact1, contact2));
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(queue));
             when(contactService.findContactEntity(contact1.getContactId(), TENANT_ID)).thenReturn(Optional.of(contact1));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
 
             AgentStatusChangedEvent event = AgentStatusChangedEvent.of(
@@ -451,7 +451,7 @@ class RoutingServiceTest {
             routingService.onAgentStatusChanged(event);
 
             // Tylko jeden kontakt powinien być routowany (agent zajęty po przydzieleniu)
-            verify(routingEngine, times(1)).findBestAgent(any());
+            verify(routingEngine, times(1)).findBestAgent(any(), any());
         }
 
         @Test
@@ -477,7 +477,7 @@ class RoutingServiceTest {
                     .doesNotThrowAnyException();
 
             // Routing nie powinien być wywołany dla kontaktu bez queueId
-            verify(routingEngine, never()).findBestAgent(any());
+            verify(routingEngine, never()).findBestAgent(any(), any());
         }
 
         private Contact socialContactWithoutQueue() {
@@ -499,7 +499,7 @@ class RoutingServiceTest {
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID))
                     .thenReturn(Optional.of(buildQueue("FIRST_AVAILABLE", List.of())));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(social));
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
 
@@ -507,7 +507,7 @@ class RoutingServiceTest {
                     AGENT_ID, TENANT_ID, UserStatus.BREAK, UserStatus.AVAILABLE, null));
 
             verify(contactService).updateQueueId(CONTACT_ID, TENANT_ID, QUEUE_ID);
-            verify(routingEngine).findBestAgent(any());
+            verify(routingEngine).findBestAgent(any(), any());
             assertThat(social.getStatus()).isNotEqualTo("ERROR");
             assertThat(social.getEndedAt()).isNull();
         }
@@ -525,7 +525,7 @@ class RoutingServiceTest {
             assertThat(social.getStatus()).isEqualTo("QUEUED");
             assertThat(social.getEndedAt()).isNull();
             verify(contactService, never()).assignQueuedContact(any(), any(), any(), any());
-            verify(routingEngine, never()).findBestAgent(any());
+            verify(routingEngine, never()).findBestAgent(any(), any());
         }
 
         @Test
@@ -572,13 +572,13 @@ class RoutingServiceTest {
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue("FIRST_AVAILABLE", List.of())));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
             when(releaseExclusionStore.excludedAgents(TENANT_ID, CONTACT_ID)).thenReturn(Set.of(AGENT_ID));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.empty());
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.empty());
 
             Optional<UUID> result = routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
 
             assertThat(result).isEmpty();
             ArgumentCaptor<RoutingRequest> captor = ArgumentCaptor.forClass(RoutingRequest.class);
-            verify(routingEngine).findBestAgent(captor.capture());
+            verify(routingEngine).findBestAgent(captor.capture(), any());
             assertThat(captor.getValue().excludedAgentIds()).containsExactly(AGENT_ID);
             verify(contactService, never()).assignQueuedContact(any(), any(), any(), any());
         }
@@ -589,7 +589,7 @@ class RoutingServiceTest {
             Contact contact = buildContact(); // channel VOICE (phone path)
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue("FIRST_AVAILABLE", List.of())));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any())).thenReturn(Optional.empty());
+            when(routingEngine.findBestAgent(any(), any())).thenReturn(Optional.empty());
 
             routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
 
@@ -612,7 +612,7 @@ class RoutingServiceTest {
             when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID))
                     .thenReturn(Optional.of(buildQueue("FIRST_AVAILABLE", List.of())));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(eq(contact), eq(AGENT_ID), any(), any())).thenReturn(AssignmentResult.CONTACT_UNAVAILABLE);
 
@@ -635,7 +635,7 @@ class RoutingServiceTest {
                     .thenReturn(Optional.of(buildQueue("FIRST_AVAILABLE", List.of())));
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(lost));
             when(contactService.findContactEntity(secondId, TENANT_ID)).thenReturn(Optional.of(second));
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(eq(lost), eq(AGENT_ID), any(), any())).thenReturn(AssignmentResult.CONTACT_UNAVAILABLE);
             when(contactService.assignQueuedContact(eq(second), eq(AGENT_ID), any(), any())).thenAnswer(inv -> assignWins(inv));
@@ -666,7 +666,7 @@ class RoutingServiceTest {
 
             assertThat(voice.getStatus()).isEqualTo("QUEUED");
             assertThat(voice.getEndedAt()).isNull();
-            verify(routingEngine, never()).findBestAgent(any());
+            verify(routingEngine, never()).findBestAgent(any(), any());
         }
 
         private DirectAgentAssignmentMessage directMessage() {
@@ -744,7 +744,7 @@ class RoutingServiceTest {
             email.setQueueId(null);
             stubQueue();
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(email));
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(), any(), any(), any()))
                     .thenAnswer(inv -> assignWins(inv));
@@ -762,7 +762,7 @@ class RoutingServiceTest {
             stubQueue();
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(email));
             // a misbehaving engine that keeps offering an agent despite the exclusions
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(), any(), any(), any()))
                     .thenReturn(AssignmentResult.AGENT_AT_LIMIT);
@@ -771,7 +771,7 @@ class RoutingServiceTest {
 
             assertThat(result).isEmpty();
             verify(contactService, times(10)).assignQueuedContact(any(), any(), any(), any());
-            verify(routingEngine, times(11)).findBestAgent(any());
+            verify(routingEngine, times(11)).findBestAgent(any(), any());
             verify(rabbitTemplate, never()).convertAndSend(anyString(), eq("contact.assigned"), any(Object.class));
         }
 
@@ -785,7 +785,7 @@ class RoutingServiceTest {
             stubQueue();
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(phone));
             // a misbehaving engine that keeps offering a busy agent despite the exclusions
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(), any(), any(), any()))
                     .thenReturn(AssignmentResult.AGENT_BUSY);
@@ -811,7 +811,7 @@ class RoutingServiceTest {
             phone.setChannel("PHONE");
             stubQueue();
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(phone));
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")))
                     .thenReturn(Optional.of(RoutingResult.of(otherAgent, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(), eq(AGENT_ID), any(), any()))
@@ -842,7 +842,7 @@ class RoutingServiceTest {
             email.setChannel("EMAIL");
             stubQueue();
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(email));
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")))
                     .thenReturn(Optional.empty());
             when(contactService.assignQueuedContact(any(), any(), any(), any()))
@@ -851,7 +851,7 @@ class RoutingServiceTest {
             routingService.routeContact(CONTACT_ID, QUEUE_ID, TENANT_ID);
 
             ArgumentCaptor<RoutingRequest> captor = ArgumentCaptor.forClass(RoutingRequest.class);
-            verify(routingEngine, times(2)).findBestAgent(captor.capture());
+            verify(routingEngine, times(2)).findBestAgent(captor.capture(), any());
             assertThat(captor.getAllValues().get(0).retryRound()).isFalse();
             assertThat(captor.getAllValues().get(1).retryRound()).isTrue();
             assertThat(captor.getAllValues().get(1).excludedAgentIds()).containsExactly(AGENT_ID);
@@ -872,7 +872,7 @@ class RoutingServiceTest {
             phone.setChannel("PHONE");
             stubQueue();
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(phone));
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")))
                     .thenReturn(Optional.of(RoutingResult.of(otherAgent, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(), eq(AGENT_ID), any(), any()))
@@ -884,7 +884,7 @@ class RoutingServiceTest {
 
             assertThat(result).contains(otherAgent);
             ArgumentCaptor<RoutingRequest> captor = ArgumentCaptor.forClass(RoutingRequest.class);
-            verify(routingEngine, times(2)).findBestAgent(captor.capture());
+            verify(routingEngine, times(2)).findBestAgent(captor.capture(), any());
             assertThat(captor.getAllValues().get(1).excludedAgentIds()).containsExactly(AGENT_ID);
             assertThat(meters.find(com.contactcenter.infrastructure.lock.LockSkipMetrics.METRIC_AGENT_CONTENTION)
                     .tag("source", "routing").counter().count()).isEqualTo(1.0);
@@ -1079,7 +1079,7 @@ class RoutingServiceTest {
             stubQueue();
             when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(phone1));
             when(contactService.findContactEntity(emailId, TENANT_ID)).thenReturn(Optional.of(email));
-            when(routingEngine.findBestAgent(any()))
+            when(routingEngine.findBestAgent(any(), any()))
                     .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
             when(contactService.assignQueuedContact(any(), any(), any(), any()))
                     .thenAnswer(inv -> assignWins(inv));

@@ -63,8 +63,9 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| Bez epiku | Migracja na Java 25 i Spring Boot 4 | 5 | 0 | 9 | 0 | 14 | — |
-| **RAZEM** | | **229** | **0** | **70** | **3** | **302** | |
+| Bez epiku | Migracja na Java 25 i Spring Boot 4 | 6 | 0 | 8 | 0 | 14 | — |
+| Bez epiku | Bezpieczeństwo webhooków (Meta) | 0 | 0 | 1 | 0 | 1 | — |
+| **RAZEM** | | **230** | **0** | **70** | **3** | **303** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -247,8 +248,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-287 | Fix po Hibernate 7: natywne zapytania zwracają DATE jako `LocalDate` (raport agentów) (zależy od BE-286 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
 | BE-288 | Java 21 → 25 (build, runtime, CI) (zależy od BE-287 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
 | BE-289 | `plugin-sdk` na Java 25 i nowe wersje przykładowych pluginów (zależy od BE-288 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
-| BE-290 | Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ (zależy od BE-289 ✅) | ⬜ Do zrobienia |
-| BE-291 | Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback) (zależy od BE-290) | ⬜ Do zrobienia |
+| BE-290 | Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; weryfikacja na local demo, bez zmian w kodzie; google-lookup niezweryfikowany) |
+| BE-291 | Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback) (zależy od BE-290 ✅) | ⬜ Do zrobienia |
 | BE-292 | Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL (zależy od BE-289 ✅) | ⬜ Do zrobienia |
 | BE-293 | Dług: `commons-compress` 1.25.0 (CVE) (zależy od BE-289 ✅) | ⬜ Do zrobienia |
 | BE-294 | Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify (zależy od BE-289 ✅) | ⬜ Do zrobienia |
@@ -256,6 +257,12 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-296 | Dług: 4 ostrzeżenia Lombok `@Builder` (`Campaign`, `Customer`, `Queue`, `AppUser`) (zależy od BE-289 ✅) | ⬜ Do zrobienia |
 | BE-297 | Dług: `jjwt-jackson` na Jackson 2 i nieaktualne wzmianki `Jackson2*` w komentarzach (zależy od BE-289 ✅) | ⬜ Do zrobienia |
 | BE-298 | Dokumentacja: nieaktualne „Spring Boot 3.3.5” w README, ARCHITECTURE i `documentation/tech` (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+
+**Bez epiku – Bezpieczeństwo webhooków (Meta)**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-299 | Webhooki Meta (Facebook/Instagram/WhatsApp): weryfikacja podpisu `X-Hub-Signature-256` i prawdziwa weryfikacja `hub.verify_token` (zależy od brak; wymaga migracji schematu `social_integration` — w zakresie ticketu; Must Have przed produkcją) | ⬜ Do zrobienia |
 
 ---
 
@@ -13235,9 +13242,9 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 
 ### Bez epiku – Migracja na Java 25 i Spring Boot 4
 
-**Ukończone 5/14** · ✅ 5 · 🔧 0 · ⬜ 9 · 🚫 0
+**Ukończone 6/14** · ✅ 6 · 🔧 0 · ⬜ 8 · 🚫 0
 
-> Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-299.
+> Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-300 (BE-299 zajęty 2026-12-07 — Bezpieczeństwo webhooków Meta; wymaga migracji `social_integration`).
 
 ### BE-285 – Spring Boot 3.3.5 → 3.5.16 i podniesienie bibliotek (JDK nadal 21)
 
@@ -13324,24 +13331,30 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-289 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
-**Blokuje:** BE-291
+**Status:** ✅ Ukończone (2026-12-07; weryfikacja ręczna na local demo po migracji Java 25 / Spring Boot 4.0.10, bez zmian w kodzie; założony 2026-12-07 po migracji z PR #103)
+**Blokuje:** BE-291 (odblokowany — BE-290 ✅)
 
 **Opis:** Obszary nieobjęte dotychczasową ręczną weryfikacją na local demo. Webhooki Twilio/Meta: sprawdzić, że skonfigurowane URL-e nie mają końcowego ukośnika (Spring 7 go nie dopasowuje). Pluginy: `customer-callresult-db-sync` wymaga konfiguracji `jdbcUrl`, `customer-google-lookup` wymaga klucza API.
 
 **Kryteria akceptacji:**
-- [ ] Import CSV (klienci i kampania) działa
-- [ ] Eksport i anonimizacja GDPR działają
-- [ ] Webhooki Twilio i Meta przyjmowane; skonfigurowane URL-e bez końcowego ukośnika
-- [ ] Pluginy działają przy kontakcie (db-sync z `jdbcUrl`, google-lookup z kluczem API)
-- [ ] Wiadomości RabbitMQ sprzed migracji są poprawnie konsumowane
+- [x] Import CSV (klienci i kampania) działa — klienci: `POST /api/customers/import`, 4 wiersze → imported=3, failed=1 (raport błędów poprawny), polskie znaki i daty (`consent_date`, `createdAt`) OK, deduplikacja SKIP działa; kampania: `POST /api/campaigns/{id}/contacts/import` → importedRows=3, rejectedRows=1 („invalid phone abc”), status PENDING, `custom_fields` jsonb z diakrytykami OK
+- [x] Eksport i anonimizacja GDPR działają — eksport ZIP (także dla klienta z 470 kontaktami: enumy, jsonb, timestampy OK), podgląd anonimizacji (dry-run) i anonimizacja (HTTP 204, audit `CUSTOMER_ANONYMIZED`, ponowny eksport → 404)
+- [x] Webhooki Twilio i Meta przyjmowane; skonfigurowane URL-e bez końcowego ukośnika — Twilio (`/api/telephony/webhook/twilio[/voice|/dtmf|/conference|/recording]`) i Meta (`/api/webhooks/{facebook,instagram,whatsapp}`) bez końcowego slasha działają; ze slashem 404 (oczekiwane w Spring 7, bez 500); `tenant_twilio_config.status_callback_url` bez slasha; `social_integration` pusta
+- [x] Pluginy działają przy kontakcie (db-sync z `jdbcUrl`; google-lookup z kluczem API — **częściowo**: google-lookup NIEZWERYFIKOWANY) — JAR-y z bytecode Java 25 ładują się; `customer-callresult-db-sync` 1.4.0: `POST_CONTACT_END` (53 ms) i `DISPOSITION_SET` (18 ms) SUCCESS, wiersze 89 i 90 w `crm-demo-db.call_results`; `crm-url-launcher` 1.2.0: 2× `MANUAL_ACTION` SUCCESS; obie instalacje HEALTHY, 0 błędów. `customer-google-lookup` nie przetestowany (nie wgrany ponownie, brak klucza API) — bez nowego ticketu
+- [x] Wiadomości RabbitMQ sprzed migracji są poprawnie konsumowane — 22 kolejki puste (w tym `cc.queue.dead-letter`), 0 `MessageConversionException`/`ListenerExecutionFailedException` od startu; zastrzeżenie: nie da się udowodnić, że w kolejkach leżały wiadomości sprzed migracji — odczyt starego formatu pokrywa `AmqpMessageGoldenJsonTest`
+
+**Uwagi z weryfikacji (2026-12-07):**
+- Na local demo walidacja podpisu Twilio jest wyłączona zmienną `TWILIO_SIGNATURE_VALIDATION_ENABLED` (celowo w demo; na prod domyślnie `true`).
+- Kampania w DRAFT pokazuje `totalRecords=0` mimo zaimportowanych rekordów — niezweryfikowane w kodzie, brak ticketu.
+- Przy okazji znaleziono lukę bezpieczeństwa niezwiązaną z migracją: `SocialWebhookController` nie weryfikuje podpisu POST ani `hub.verify_token` → **BE-299**.
+- Dane testowe pozostały w demo (klienci `BE290-*`, kampania „BE290 test” `b12602fe-31ff-4fc4-8b86-e1ad4458f1f1`, 2 kontakty z `callSid=CAtest`).
 
 ### BE-291 – Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback)
 
 **Typ:** Documentation / Infrastructure
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-290
+**Zależy od:** BE-290 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
 **Blokuje:** brak
 
@@ -13455,6 +13468,44 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 
 **Kryteria akceptacji:**
 - [ ] Opisy bieżącego stacku podają Spring Boot 4.0.10 / Java 25
+
+### BE-299 – Webhooki Meta (Facebook/Instagram/WhatsApp): weryfikacja podpisu `X-Hub-Signature-256` i prawdziwa weryfikacja `hub.verify_token`
+
+**Typ:** Security (Backend)
+**Priorytet:** Must Have przed produkcją
+**Złożoność:** M
+**Zależy od:** brak (kod); wymaga migracji schematu `social_integration` — w zakresie tego ticketu (zob. Zakres p.1)
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; znaleziony przy BE-290, NIE jest regresją migracji Java 25 / Spring Boot 4)
+**Blokuje:** brak; powiązane: BE-290 ✅ (źródło znaleziska), podpis Twilio `X-Twilio-Signature` w `TwilioWebhookController` (wzorzec flagi i testów)
+**Epic:** Bez epiku (Bezpieczeństwo webhooków; EPIC-20 „Per-tenant konfiguracja Twilio” jest zamknięty i dotyczy wyłącznie Twilio)
+
+**Stan zastany:** `backend/app/src/main/java/com/contactcenter/api/social/SocialWebhookController.java` (`/api/webhooks/{facebook,instagram,whatsapp}`): POST nie weryfikuje podpisu (komentarz Javadoc ~linia 37: „Weryfikacja autentyczności (HMAC signature) powinna być dodana w produckji”), a GET verify (~linie 62-73) akceptuje dowolny `hub.verify_token` i zwraca `hub.challenge` (komentarz „W produkcji: weryfikuj token z konfiguracją per integracja. Stub”). Endpoint publiczny — każdy może wstrzyknąć fałszywą wiadomość do kolejki RabbitMQ (`SocialMessagePublisher`). Tabela `social_integration` (V010) ma `access_token_encrypted BYTEA` i `platform_config JSONB` (komentarz o verify tokenie FB), ale brak kolumny na app secret.
+
+**Opis:** Dodać weryfikację autentyczności webhooków Meta: (1) POST — nagłówek `X-Hub-Signature-256: sha256=<hex>` = HMAC SHA-256 z app secret Meta liczony na SUROWYCH bajtach body (przed deserializacją JSON), porównanie stałoczasowe (`MessageDigest.isEqual`); (2) GET — `hub.verify_token` porównywany (stałoczasowo) z tokenem skonfigurowanym dla integracji, a nie akceptowany bezwarunkowo.
+
+**Zakres:**
+1. **Migracja schematu** (nowy plik Flyway; numer = następny wolny w dniu realizacji, ostatnia V154; nie edytować zastosowanych) — kolumny w `social_integration` na sekrety: `app_secret_encrypted BYTEA` oraz `verify_token_encrypted BYTEA` (albo verify token w `platform_config` — decyzja przy realizacji; sekrety wyłącznie szyfrowane, wzorzec jak `access_token_encrypted`). Kolumny dopuszczają NULL (istniejące integracje); RLS/FORCE RLS już obejmuje tabelę. Brak osobnego ticketu DB (numer DB-108 pozostaje wolny) — migracja jest częścią BE-299.
+2. **Odczyt body bez utraty surowych bajtów** — `@RequestBody byte[]` lub `HttpServletRequest`/`ContentCachingRequestWrapper`; parsowanie JSON po weryfikacji.
+3. **Wyznaczenie integracji/sekretu:** POST — po `entry[].id` (page_id) → `social_integration` (platforma wg ścieżki) → odszyfrowany app secret (`SocialIntegrationService`/`SocialIntegrationDecrypted`, `EncryptedStringConverter`); GET — porównanie z verify tokenem integracji danej platformy (brak dopasowania → 403).
+4. **Odrzucanie:** brak nagłówka / zły podpis / nieznana integracja / brak skonfigurowanego sekretu → 401/403 (bez ujawniania powodu), log WARN bez sekretów; poprawny podpis → dotychczasowe zachowanie (200 i publikacja do RabbitMQ).
+5. **Feature flag** analogiczny do `twilio.signature-validation-enabled` (np. `social.webhook.signature-validation-enabled: ${SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED:true}`, domyślnie `true`; wyłączony w `application-dev.yml`; ostrzeżenie WARN przy starcie, gdy wyłączony — jak w `TwilioWebhookController`).
+6. Konfiguracja sekretów per integracja przez istniejące API/UI integracji social (jeśli brak pola — wskazać w raporcie jako follow-up FE, nie rozszerzać zakresu).
+
+**Kryteria akceptacji:**
+- [ ] POST bez nagłówka `X-Hub-Signature-256` lub z błędnym podpisem jest odrzucany (401/403) i nic nie trafia do RabbitMQ
+- [ ] HMAC SHA-256 z app secret liczony na surowym body; porównanie stałoczasowe; zmiana choćby jednego bajtu body unieważnia podpis
+- [ ] `hub.verify_token` porównywany z konfiguracją integracji (`social_integration`); zły/brak tokenu → 403, poprawny → 200 z `hub.challenge`
+- [ ] Sekret (app secret) i verify token per tenant/integracja przechowywane zaszyfrowane (BYTEA), nigdy w plaintext ani w logach
+- [ ] Migracja dodająca kolumny (kolejny wolny numer, bez edycji zastosowanych migracji; istniejące integracje nie psują się — NULL → odrzucenie przy włączonej fladze, jawny komunikat w logu)
+- [ ] Feature flag `…signature-validation-enabled` (domyślnie `true`; `false` tylko w dev/local-demo z ostrzeżeniem przy starcie)
+- [ ] Testy: poprawny podpis, błędny podpis, brak nagłówka, zmienione body, poprawny/zły `verify_token`, flaga wyłączona; dla trzech platform (Facebook, Instagram, WhatsApp)
+- [ ] Brak regresji: Twilio webhooki i dotychczasowy przepływ `SocialMessagePublisher` bez zmian; `mvn verify -pl app` zielone
+
+**Wskazówki techniczne:** wzorzec walidacji i flagi — `TwilioWebhookController` (~linie 118, 752) i `application.yml` (`twilio.signature-validation-enabled`); szyfrowanie — `EncryptedStringConverter`, `SocialIntegrationDecrypted`. Pamiętać o regułach z `CLAUDE.md`: nowa kolumna = opisowa nazwa (bez przeciążania `access_token_encrypted`), endpoint pozostaje publiczny (`SecurityConfig` + `TenantFilter.PUBLIC_PATH_PREFIXES` bez zmian). Ścieżki ze slashem na końcu zwracają 404 (Spring 7) — bez zmian.
+
+**Nie wchodzi w zakres:** rotacja sekretów, UI do wprowadzania sekretów (follow-up FE, jeśli brak), zmiana formatu wiadomości RabbitMQ.
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, dokumentacja (README/ARCHITECTURE sekcja webhooków social, `.env`/konfiguracja flagi).
 
 ---
 

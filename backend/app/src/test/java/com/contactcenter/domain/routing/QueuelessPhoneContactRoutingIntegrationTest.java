@@ -80,7 +80,7 @@ class QueuelessPhoneContactRoutingIntegrationTest {
                     Contact c = inv.getArgument(0);
                     return repository.markErrorIfQueuedWithoutQueue(c, inv.getArgument(1)) > 0;
                 });
-        routing = new RoutingServiceImpl(request -> Optional.empty(), mock(QueueService.class),
+        routing = new RoutingServiceImpl((request, voiceLoad) -> Optional.empty(), mock(QueueService.class),
                 mock(CustomerService.class), mock(RabbitTemplate.class), mock(QueueAssignmentService.class),
                 mock(UserService.class), mock(WebSocketEventBroadcaster.class), contactService,
                 mock(ContactEventService.class), mock(SocialDefaultQueueResolver.class),

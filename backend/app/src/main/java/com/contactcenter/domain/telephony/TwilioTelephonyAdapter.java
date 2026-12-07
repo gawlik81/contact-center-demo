@@ -2527,7 +2527,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
     // Indeks odwrotny contactId → callSid: pozwala requireSession() znaleźć sesję
     // gdy AgentCallController przekazuje UUID kontaktu zamiast CA-SID.
-    // StringRedisTemplate (nie GenericJackson2JsonRedisSerializer) – wartość przechowywana
+    // StringRedisTemplate (nie GenericJacksonJsonRedisSerializer) – wartość przechowywana
     // jako czysty String bez cudzysłowów JSON. Nie nadpisujemy istniejącego wpisu –
     // pierwszy callSid wygrywa (idempotentne).
     if (session.getContactId() != null) {

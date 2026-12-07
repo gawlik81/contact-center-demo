@@ -463,6 +463,15 @@ public class GlobalExceptionHandler {
         return validationFailedResponse(finishErrors(collected));
     }
 
+    /**
+     * Out-of-range paging parameter ({@code page < 0}, {@code size < 1}) detected by
+     * {@link PagingParamsInterceptor} - HTTP 400, same shape as other parameter validation errors (BE-295).
+     */
+    @ExceptionHandler(InvalidPagingParametersException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidPagingParameters(InvalidPagingParametersException ex) {
+        return validationFailedResponse(ex.getErrors());
+    }
+
     /** Jedyne miejsce budujące odpowiedź 400 dla błędów walidacji parametrów (parytet z konstrukcji). */
     private ResponseEntity<ProblemDetail> validationFailedResponse(Map<String, String> errors) {
         ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "validation-failed",

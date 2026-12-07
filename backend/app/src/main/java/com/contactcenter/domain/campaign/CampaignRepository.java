@@ -60,7 +60,7 @@ class CampaignRepository extends TenantAwareRepository {
     public List<Campaign> findByTenantId(UUID tenantId, int page, int size) {
         setTenantContextInDb(tenantId);
 
-        int offset = page * size;
+        long offset = (long) page * size;
         log.debug("[CampaignRepo] Lista kampanii: tenant={}, page={}, size={}, offset={}",
                 tenantId, page, size, offset);
 

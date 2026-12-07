@@ -45,7 +45,7 @@ class AgentGroupRepository extends TenantAwareRepository {
     public PagedResponse<AgentGroup> findAllByTenantId(UUID tenantId, String name, int page, int size) {
         setTenantContextInDb(tenantId);
 
-        int offset = page * size;
+        long offset = (long) page * size;
         log.debug("[AgentGroupRepo] Lista grup: tenant={}, name={}, page={}, size={}",
                 tenantId, name, page, size);
 

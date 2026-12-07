@@ -103,7 +103,7 @@ class RoutingServiceTransactionBoundaryIntegrationTest {
                 .queuedAt(Instant.now()).build();
         when(contactService.findContactEntity(any(), any())).thenReturn(Optional.of(phone));
         when(queueAssignmentService.isAllAgents(any(), any())).thenReturn(true);
-        when(engine.findBestAgent(any()))
+        when(engine.findBestAgent(any(), any()))
                 .thenReturn(Optional.of(RoutingResult.of(AGENT_A, "FIRST_AVAILABLE")))
                 .thenReturn(Optional.of(RoutingResult.of(AGENT_B, "FIRST_AVAILABLE")));
 

@@ -70,7 +70,7 @@ class DefaultRoutingEngine implements RoutingEngine {
      * </ol>
      */
     @Override
-    public Optional<RoutingResult> findBestAgent(RoutingRequest request) {
+    public Optional<RoutingResult> findBestAgent(RoutingRequest request, VoiceLoadSnapshot voiceLoad) {
         log.debug("[RoutingEngine] Szukam agenta: tenant={}, queue={}, strategy={}, skills={}",
                 request.tenantId(), request.queueId(), request.routingStrategy(), request.requiredSkills());
 
@@ -86,7 +86,7 @@ class DefaultRoutingEngine implements RoutingEngine {
                 log.debug("[RoutingEngine] Sticky agent {} spoza eligibleAgentIds kolejki {} – pomijam sticky",
                         request.preferredAgentId(), request.queueId());
             } else {
-                Optional<RoutingResult> stickyResult = tryStickyAgent(request);
+                Optional<RoutingResult> stickyResult = tryStickyAgent(request, voiceLoad);
                 if (stickyResult.isPresent()) {
                     log.info("[RoutingEngine] Sticky agent wybrany: agentId={}, queue={}",
                             stickyResult.get().agentId(), request.queueId());
@@ -133,7 +133,7 @@ class DefaultRoutingEngine implements RoutingEngine {
         // 3c. BE-230 S7: voice contacts skip agents that already hold a voice load (open PHONE contact / DIALING
         // record) - a cheap batch pre-filter; the per-agent lock + re-check at write time stays the guarantee
         if (isVoiceRequest(request) && !availableAgents.isEmpty()) {
-            availableAgents = filterAgentsWithoutVoiceLoad(request, availableAgents);
+            availableAgents = filterAgentsWithoutVoiceLoad(request, availableAgents, voiceLoad);
         }
 
         if (availableAgents.isEmpty()) {
@@ -170,7 +170,7 @@ class DefaultRoutingEngine implements RoutingEngine {
      * @param request żądanie routingu z ustawionym {@code preferredAgentId}
      * @return Optional z wynikiem lub empty gdy agent niedostępny/nieodpowiedni
      */
-    private Optional<RoutingResult> tryStickyAgent(RoutingRequest request) {
+    private Optional<RoutingResult> tryStickyAgent(RoutingRequest request, VoiceLoadSnapshot voiceLoad) {
         UUID preferredAgentId = request.preferredAgentId();
         String redisKey = AGENT_SESSION_KEY_PREFIX + preferredAgentId;
 
@@ -209,7 +209,7 @@ class DefaultRoutingEngine implements RoutingEngine {
             }
 
             // BE-230 S7: sticky agent already on a voice call / being dialled is skipped (fallback to the strategy)
-            if (isVoiceRequest(request) && filterAgentsWithoutVoiceLoad(request, List.of(session)).isEmpty()) {
+            if (isVoiceRequest(request) && filterAgentsWithoutVoiceLoad(request, List.of(session), voiceLoad).isEmpty()) {
                 log.debug("[RoutingEngine] Sticky agent ma już połączenie głosowe: agentId={}", preferredAgentId);
                 return Optional.empty();
             }
@@ -280,13 +280,14 @@ class DefaultRoutingEngine implements RoutingEngine {
      * authoritative guard, this filter only saves pointless attempts.
      */
     private List<AgentSessionData> filterAgentsWithoutVoiceLoad(RoutingRequest request,
-                                                                List<AgentSessionData> agents) {
+                                                                List<AgentSessionData> agents,
+                                                                VoiceLoadSnapshot voiceLoad) {
         Set<UUID> busy;
         try {
             List<UUID> candidateIds = agents.stream().map(AgentSessionData::agentId).toList();
             // BE-240: within one routing pass the verdict per agent is memoised (one probe per pass, not per contact)
-            busy = request.voiceLoadSnapshot() != null
-                    ? request.voiceLoadSnapshot().busyAmong(candidateIds,
+            busy = voiceLoad != null
+                    ? voiceLoad.busyAmong(candidateIds,
                             ids -> contactService.findAgentIdsWithVoiceLoad(request.tenantId(), ids))
                     : contactService.findAgentIdsWithVoiceLoad(request.tenantId(), candidateIds);
         } catch (Exception e) {

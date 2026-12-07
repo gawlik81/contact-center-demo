@@ -55,9 +55,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
 | EPIC-32 | UX i dostępność stanowiska agenta | 41 | 0 | 16 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 11 | 0 | 5 | 0 | 16 | 🔧 W toku |
-| Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
-| **Razem** | | **164** | **0** | **25** | **1** | **190** |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
+| Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade | 8 | 0 | 0 | 0 | 8 | ✅ Zakończony |
+| **Razem** | | **166** | **0** | **25** | **1** | **192** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -8402,7 +8402,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## Bez epiku
 
-**Ukończone 7/7** (✅ 7 · 🔧 0 · ⬜ 0 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem
+**Ukończone 8/8** (✅ 8 · 🔧 0 · ⬜ 0 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem (dopisek 2026-12-07: nowy FE-188 ✅, +1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜)
 
 ### Temat: Fundament aplikacji
 
@@ -8612,6 +8612,37 @@ Nowy komponent `AdHocEmailModalComponent` — formularz wysyłki nowego emaila d
 - [ ] Anulowanie: modal zamknięty, brak wywołania API
 - [ ] Tłumaczenia w pl.json i en.json
 - [ ] Brak emaila klienta: przycisk niewidoczny lub disabled
+
+---
+
+### Temat: Poprawki po upgrade Java 25 / Spring Boot 4
+
+Ukończone 1/1
+
+### FE-188 – Błędna ścieżka SVG ikony słońca (przełącznik motywu) w top-navbar — 2 błędy konsoli `Expected arc flag`
+
+**Typ:** Bug (Frontend)
+**Priorytet:** P3
+**Złożoność:** XS
+**Must/Should Have:** Could Have
+**Zależy od:** brak (regresja z FE-143 ✅, commit a019f569)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`; założony i zamknięty w tej samej turze, znaleziony w smoke teście po FE-187)
+**Czeka na BE:** brak
+**Blokuje:** brak; powiązane: FE-143 ✅ (zmiana, w której powstał błąd), FE-187 ✅ (smoke test, w którym wykryto)
+**Epic:** brak (poprawka po upgrade; ticket spoza numerowanego epiku)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** W `frontend/src/app/shared/components/top-navbar/top-navbar.component.html` (~linia 205, zmienione w a019f569, FE-143) w ścieżce ikony słońca (przełącznik motywu) po łuku `a.996.996 0 000-1.41` brakowało komendy `c`, więc reszta danych była parsowana jako niejawny łuk z błędnymi flagami — 2 błędy konsoli `Expected arc flag`. Poprawka: `...000-1.41c-.39-.39-1.03-.39-1.41 0z`.
+
+**Kryteria akceptacji:**
+- [x] Brak błędów `Expected arc flag` w konsoli przy renderze top-navbar
+- [x] Ikona słońca renderuje się symetrycznie (8 promieni) — render headless
+- [x] Brak innych błędnych atrybutów `d` w `frontend/src` — skan 457 atrybutów, bez znalezisk
+- [x] Testy top-navbar zielone (107)
+
+**Realizacja (2026-12-07):** jedna zmiana w szablonie `top-navbar.component.html` (dodana komenda `c` w ścieżce słońca). `impeccable harden` — minimalny zakres. /verify: FE 114 plików / 1601 testów, lint 0 błędów, format OK; review FE 5/5 (CR-FRONTEND.md).
+**Nie wchodzi w zakres:** zmiana wyglądu ikon, inne komponenty.
+**Zależności:** `Zależy od` brak (regresja FE-143 ✅); `Blokuje` brak; powiązane: FE-143 ✅, FE-187 ✅.
 
 ---
 

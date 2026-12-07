@@ -140,13 +140,12 @@ class RoutingServiceImpl implements RoutingService {
         Set<UUID> excludedAgentIds = ContactChannels.isAsync(contact.getChannel())
                 ? releaseExclusionStore.excludedAgents(tenantId, contactId)
                 : Set.of();
-        RoutingRequest request = RoutingRequest.of(contact, queue, tenantId, eligibleAgentIds, excludedAgentIds)
-                .withVoiceLoadSnapshot(voiceLoad);
+        RoutingRequest request = RoutingRequest.of(contact, queue, tenantId, eligibleAgentIds, excludedAgentIds);
 
         // 5. Wywołaj silnik routingu. BE-156: the engine already skips agents at their async limit, but the
         // limit is re-checked atomically at write time; an agent that filled up in between is excluded for
         // this pass and the engine is asked again (each round excludes one more agent, so it terminates).
-        Optional<RoutingResult> result = routingEngine.findBestAgent(request);
+        Optional<RoutingResult> result = routingEngine.findBestAgent(request, voiceLoad);
         for (int attempt = 0; attempt < MAX_ROUTING_ATTEMPTS; attempt++) {
             if (result.isEmpty()) {
                 break;
@@ -171,7 +170,7 @@ class RoutingServiceImpl implements RoutingService {
                 Set<UUID> excluded = new HashSet<>(request.excludedAgentIds());
                 excluded.add(agentId);
                 request = request.withExcludedAgents(excluded);
-                result = routingEngine.findBestAgent(request);
+                result = routingEngine.findBestAgent(request, voiceLoad);
                 continue;
             }
             if (assignment != AssignmentResult.ASSIGNED) {

@@ -168,7 +168,7 @@ class RoutingPassVoiceLoadQueryCountTest {
         Optional<UUID> routed = service.routeContact(queued.get(0).getContactId(), QUEUE_ID, TENANT_ID);
 
         assertThat(routed).contains(AGENT_B);
-        verify(engine, times(2)).findBestAgent(any());
+        verify(engine, times(2)).findBestAgent(any(), any());
         verify(contactService, times(1)).findAgentIdsWithVoiceLoad(eq(TENANT_ID), anyCollection());
     }
 

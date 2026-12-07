@@ -57,13 +57,13 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 46 | 0 | 34 | 0 | 80 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| Bez epiku | Migracja na Java 25 i Spring Boot 4 | 6 | 0 | 8 | 0 | 14 | — |
+| Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 0 | 0 | 1 | 0 | 1 | — |
 | **RAZEM** | | **230** | **0** | **70** | **3** | **303** | |
 
@@ -226,12 +226,12 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-276 | Audyt natywnych zapytań z `resultClass` (35 wywołań `createNativeQuery(sql, X.class)`) i testy mapowania na prawdziwej bazie (Testcontainers + Flyway + rola z RLS); błąd niepotwierdzony w żadnym wywołaniu (zależy od brak; powiązane BE-278 ✅, BE-277 ✅, BE-264 ✅; P2, M; EPIC-33; pakiet przed upgrade A) | ✅ Ukończone (2026-12-06; CR 4/5 → 4,5/5) |
 | BE-277 | Testy „golden JSON” kontraktów serializacji przed migracją na Jackson 3 (WS/STOMP, koperty i cache Redis, AMQP, REST DTO, tolerancja wejścia; tylko testy; EPIC-33; powiązane BE-175, BE-233, BE-242/BE-249, FE-187, BE-279, BE-280) | ✅ Ukończone (2026-12-06; CR 4/5 → 5/5; 4556 testów) |
 | BE-278 | Pełny `@EntityScan`: `domain.retention`, `domain.agentbreak`, `domain.agentgroup`, `domain.disposition` (8 encji poza skanem — prawdziwa przyczyna wcześniejszego `ClassCastException` w retencji; `ddl-auto: validate` nie walidował 8 tabel) (zależy od brak; znaleziony w BE-276; powiązane BE-276 ✅, BE-277 ✅, BE-281; P2, S; EPIC-33; pakiet przed upgrade A) | ✅ Ukończone (2026-12-06; CR 4,5/5) |
-| BE-279 | BE-277 follow-up: cache Redis — `java.time` w whiteliście `BasicPolymorphicTypeValidator` (`RedisConfig` ~261); latentny błąd LOW: wpis z `Instant` w polu typu `Object` zapisuje się, ale nie daje się odczytać (P3, XS) | ⬜ Do zrobienia |
+| BE-279 | BE-277 follow-up: cache Redis — `java.time` w whiteliście `BasicPolymorphicTypeValidator` (`RedisConfig` ~261); latentny błąd LOW: wpis z `Instant` w polu typu `Object` zapisuje się, ale nie daje się odczytać (P3, XS) | ✅ Ukończone (2026-12-07; `allowIfSubType("java.time.")`) |
 | BE-280 | BE-277 follow-up: ujednolicenie formatu `Instant` w AMQP i STOMP (ISO-8601) z oknem dual-read, PO upgrade’ie na Jackson 3; opcjonalnie usunięcie `@class` z payloadu WS (P3, S) | ⬜ Do zrobienia |
-| BE-281 | BE-278 follow-up: wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories` zamiast ręcznej listy pakietów (zależy od BE-278 ✅; P3, XS; EPIC-33) | ⬜ |
+| BE-281 | BE-278 follow-up: wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories` zamiast ręcznej listy pakietów (zależy od BE-278 ✅; P3, XS; EPIC-33) | ✅ Ukończone (2026-12-07; stała `DOMAIN_BASE_PACKAGE`) |
 | BE-282 | BE-267 follow-up (b)+(c): tag `outcome` w `dialer.orphaned_dialing.reaped` oraz reguła `COMPLETED` dla utraconego webhooka — dopiero przy wiarygodnym sygnale odebrania (zależy od BE-267 ✅; powiązane BE-232 ✅, BE-266 ✅; P3, S; EPIC-33) | ⬜ |
-| BE-283 | BE-240 follow-up (A1): stanowy `VoiceLoadSnapshot` jako osobny parametr `RoutingEngine#findBestAgent` zamiast komponentu rekordu `RoutingRequest`; usunięcie konstruktora 10-arg (zależy od BE-240 ✅; PO upgrade’ie; P3, S; EPIC-33) | ⬜ |
-| BE-284 | BE-240 follow-up: martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (`contact.channel` NOT NULL od V007) (zależy od BE-240 ✅; P3, XS; EPIC-33) | ⬜ |
+| BE-283 | BE-240 follow-up (A1): stanowy `VoiceLoadSnapshot` jako osobny parametr `RoutingEngine#findBestAgent` zamiast komponentu rekordu `RoutingRequest`; usunięcie konstruktora 10-arg (zależy od BE-240 ✅, BE-289 ✅; PO upgrade’ie; P3, S; EPIC-33) | ✅ Ukończone (2026-12-07) |
+| BE-284 | BE-240 follow-up: martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (`contact.channel` NOT NULL od V007) (zależy od BE-240 ✅; P3, XS; EPIC-33) | ✅ Ukończone (2026-12-07) |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -251,12 +251,12 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-290 | Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; weryfikacja na local demo, bez zmian w kodzie; google-lookup niezweryfikowany) |
 | BE-291 | Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback) (zależy od BE-290 ✅) | ⬜ Do zrobienia |
 | BE-292 | Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL (zależy od BE-289 ✅) | ⬜ Do zrobienia |
-| BE-293 | Dług: `commons-compress` 1.25.0 (CVE) (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-293 | Dług: `commons-compress` 1.25.0 (CVE) (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; commons-compress 1.28.0) |
 | BE-294 | Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify (zależy od BE-289 ✅) | ⬜ Do zrobienia |
-| BE-295 | Dług: GET z `page=-1` zwraca 409 zamiast 400 (zależy od BE-289 ✅) | ⬜ Do zrobienia |
-| BE-296 | Dług: 4 ostrzeżenia Lombok `@Builder` (`Campaign`, `Customer`, `Queue`, `AppUser`) (zależy od BE-289 ✅) | ⬜ Do zrobienia |
-| BE-297 | Dług: `jjwt-jackson` na Jackson 2 i nieaktualne wzmianki `Jackson2*` w komentarzach (zależy od BE-289 ✅) | ⬜ Do zrobienia |
-| BE-298 | Dokumentacja: nieaktualne „Spring Boot 3.3.5” w README, ARCHITECTURE i `documentation/tech` (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-295 | Dług: GET z `page=-1` zwraca 409 zamiast 400 (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; 400 zamiast 409) |
+| BE-296 | Dług: 4 ostrzeżenia Lombok `@Builder` (`Campaign`, `Customer`, `Queue`, `AppUser`) (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; Lombok `@Builder`) |
+| BE-297 | Dług: `jjwt-jackson` na Jackson 2 i nieaktualne wzmianki `Jackson2*` w komentarzach (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; jjwt-jackson świadomie zostaje) |
+| BE-298 | Dokumentacja: nieaktualne „Spring Boot 3.3.5” w README, ARCHITECTURE i `documentation/tech` (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; Java 25 / Spring Boot 4.0.x) |
 
 **Bez epiku – Bezpieczeństwo webhooków (Meta)**
 
@@ -10226,7 +10226,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 46/80** · ✅ 46 · 🔧 0 · ⬜ 34 · 🚫 0 (dopisek 2026-12-06, paczka 2 przed upgrade (`chore/pre-upgrade-cleanup`, od `develop` 20f1df44, zmiany niezacommitowane): BE-267 ✅ i BE-240 ✅ (+2 ✅ / −2 ⬜), nowe BE-282, BE-283, BE-284 ⬜ (+3 ⬜, +3 w mianowniku); następne wolne BE-285, FE-188, DB-108; wcześniej dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+**Ukończone 50/80** · ✅ 50 · 🔧 0 · ⬜ 30 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade Java 25 / Spring Boot 4 (`chore/post-upgrade-cleanup`): BE-279, BE-281, BE-283, BE-284 ⬜ → ✅ (+4 ✅ / −4 ⬜); BE-280 pozostaje ⬜ (decyzja właściciela); wcześniej dopisek 2026-12-06, paczka 2 przed upgrade (`chore/pre-upgrade-cleanup`, od `develop` 20f1df44, zmiany niezacommitowane): BE-267 ✅ i BE-240 ✅ (+2 ✅ / −2 ⬜), nowe BE-282, BE-283, BE-284 ⬜ (+3 ⬜, +3 w mianowniku); następne wolne BE-285, FE-188, DB-108; wcześniej dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
 
 > **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 21) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
 >
@@ -12585,7 +12585,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3
 **Złożoność:** XS
 **Zależy od:** BE-277 ✅ (test regresyjny w `RedisCacheGoldenJsonTest`)
-**Status:** ⬜ Do zrobienia (założony 2026-12-06; wynik BE-277)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak; powiązane: BE-277 ✅, BE-280
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)
 **Wykonawca:** `backend-dev-expert`
@@ -12593,12 +12593,13 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Opis:** Serializer cache w `RedisConfig` (~261) używa default typingu z `BasicPolymorphicTypeValidator`, którego whitelista dopuszcza tylko `com.contactcenter` i `java.util`. Wpis z `Instant` w polu/mapie typu `Object` jest zapisywany jako `["java.time.Instant", ...]`, ale odczyt zawodzi, bo `java.time` nie jest na whiteliście. Błąd LOW i latentny: żaden produkcyjny pisarz tego dziś nie robi (przejrzane: `UserServiceImpl` — `Map<String,String>`, dialer — stringi CSV, `CallSession` — pole typowane `Instant`, `CLI_LOOKUP` `CustomerCliResult` — typowany `Instant`). BE-277 przypina znane ograniczenie testem w `RedisCacheGoldenJsonTest`.
 
 **Kryteria akceptacji:**
-- [ ] Dodać `allowIfSubType("java.time")` do whitelisty (lub, alternatywnie, zakazać pól `Object` w cache’owanych DTO — decyzja wykonawcy z uzasadnieniem)
-- [ ] Test regresyjny w `RedisCacheGoldenJsonTest` zmieniony z „przypina ograniczenie” na „wpis z `Instant` w `Object` odczytuje się poprawnie”
-- [ ] Pozostałe testy whitelisty (odrzucenie `@class` spoza whitelisty) nadal zielone; `mvn verify -pl app` zielone (JDK 21)
+- [x] Dodać `allowIfSubType("java.time")` do whitelisty (lub, alternatywnie, zakazać pól `Object` w cache’owanych DTO — decyzja wykonawcy z uzasadnieniem)
+- [x] Test regresyjny w `RedisCacheGoldenJsonTest` zmieniony z „przypina ograniczenie” na „wpis z `Instant` w `Object` odczytuje się poprawnie”
+- [x] Pozostałe testy whitelisty (odrzucenie `@class` spoza whitelisty) nadal zielone; `mvn verify -pl app` zielone (JDK 25)
 
 **Nie wchodzi w zakres:** zmiana formatu `Instant` w AMQP/STOMP (BE-280).
-**Zależności:** `Zależy od` BE-277 ✅; `Blokuje` brak. Można zrobić przed upgrade’em lub w jego trakcie.
+**Realizacja (2026-12-07):** `RedisConfig`: `allowIfSubType("java.time.")` (z kropką — prefiks pakietu, bez przypadkowego dopasowania np. `java.timex`) oraz przy okazji `java.util.` z kropką (wcześniej `java.util` bez kropki dopuszczało też `java.utilx.*`). `RedisCacheGoldenJsonTest`: test „przypina ograniczenie” zamieniony na round-trip żywy i zamrożony golden z `Instant` w polu `Object`; test negatywny: klasa `java.timex.*` nadal odrzucana; pozostałe testy whitelisty zielone.
+**Zależności:** `Zależy od` BE-277 ✅ (test regresyjny w `RedisCacheGoldenJsonTest`); `Blokuje` brak; powiązane: BE-277 ✅, BE-280 ⬜ (ten sam obszar serializacji; zadania niezależne).
 
 ### BE-280 – Ujednolicenie formatu `Instant` w AMQP i STOMP (ISO-8601) z oknem dual-read
 
@@ -12700,7 +12701,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3
 **Złożoność:** XS
 **Zależy od:** BE-278 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-278)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak; powiązane: BE-278 ✅, BE-276 ✅
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
 **Wykonawca:** `backend-dev-expert`
@@ -12708,13 +12709,14 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Opis:** Ręcznie utrzymywana lista pakietów w `@EntityScan` / `@EnableJpaRepositories` spowodowała całą klasę błędów (BE-278). Propozycja: jeden pakiet bazowy dla obu adnotacji. Przed regresją chroni strażnik z BE-278 (`NativeQueryResultClassGuardTest`). Uwaga na tryb ścisły Spring Data (JPA + Redis): sprawdzić, że repozytoria Redis nie są przechwytywane przez skan JPA. Najlepiej w trakcie lub po migracji Boot 4.
 
 **Kryteria akceptacji:**
-- [ ] `@EntityScan` i `@EnableJpaRepositories` używają jednego pakietu bazowego (bez ręcznej listy podpakietów)
-- [ ] Repozytoria Redis nie są wykrywane przez skan JPA (brak ostrzeżeń trybu ścisłego); aplikacja startuje
-- [ ] `NativeQueryResultClassGuardTest`, `EntityScanCompletenessIntegrationTest` i `FullApplicationContextStartupTest` zielone
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] `@EntityScan` i `@EnableJpaRepositories` używają jednego pakietu bazowego (bez ręcznej listy podpakietów)
+- [x] Repozytoria Redis nie są wykrywane przez skan JPA (brak ostrzeżeń trybu ścisłego); aplikacja startuje
+- [x] `NativeQueryResultClassGuardTest`, `EntityScanCompletenessIntegrationTest` i `FullApplicationContextStartupTest` zielone
+- [x] `mvn verify -pl app` zielone (JDK 25)
 
 **Nie wchodzi w zakres:** zmiana struktury pakietów domeny.
-**Zależności:** `Zależy od` BE-278 ✅; `Blokuje` brak.
+**Realizacja (2026-12-07):** `ContactCenterApplication`: stała `DOMAIN_BASE_PACKAGE = "com.contactcenter.domain"` użyta w `@EntityScan` i `@EnableJpaRepositories` (zamiast list 17 i 6 pakietów). `NativeQueryResultClassGuardTest` rozszerzony do 4 przypadków (wszystkie encje i repozytoria Spring Data leżą pod `domain`; obie adnotacje wskazują dokładnie ten pakiet bazowy); `ProductionEntityScan` zaktualizowany. Brak nowych encji i beanów; repozytoria Redis nie są przechwytywane przez skan JPA (start aplikacji i `FullApplicationContextStartupTest` zielone).
+**Zależności:** `Zależy od` BE-278 ✅; `Blokuje` brak; powiązane: BE-276 ✅ (strażnik `NativeQueryResultClassGuardTest`), BE-286 ✅ (warunek „w trakcie/po migracji Boot 4” spełniony).
 
 ### BE-282 – Tag `outcome` w `dialer.orphaned_dialing.reaped` i reguła `COMPLETED` dla utraconego webhooka (follow-up BE-267)
 
@@ -12745,7 +12747,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** S
 **Zależy od:** BE-240 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-240, CR „Review BE-267 + BE-240” A1; wykonać PO upgrade’zie Java 25 / Spring Boot 4 — warunek spełniony 2026-12-07, BE-289 ✅)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak; powiązane: BE-240 ✅, BE-230 ✅
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert`
@@ -12753,13 +12755,14 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Opis:** Stanowy, mutowalny `VoiceLoadSnapshot` jako komponent rekordu `RoutingRequest` psuje semantykę wartości (`equals/hashCode` porównują snapshot przez tożsamość, `toString()` zawiera obiekt). Dziś nic na tym nie polega, ale to pułapka. Przekazać snapshot osobnym parametrem (`RoutingEngine#findBestAgent(request, snapshot)`) i usunąć konstruktor 10-arg `RoutingRequest`, używany już tylko w `DefaultRoutingEngineTest:541`.
 
 **Kryteria akceptacji:**
-- [ ] `RoutingRequest` nie zawiera stanowego snapshotu; `findBestAgent` przyjmuje go osobno
-- [ ] Usunięty konstruktor 10-arg (i inne nieużywane konstruktory „legacy”); testy przepięte
-- [ ] `RoutingPassVoiceLoadQueryCountTest`, `DefaultRoutingEngineTest*`, `RoutingService*Test` zielone; liczba zapytań na przebieg bez zmian (1)
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] `RoutingRequest` nie zawiera stanowego snapshotu; `findBestAgent` przyjmuje go osobno
+- [x] Usunięty konstruktor 10-arg (i inne nieużywane konstruktory „legacy”); testy przepięte
+- [x] `RoutingPassVoiceLoadQueryCountTest`, `DefaultRoutingEngineTest*`, `RoutingService*Test` zielone; liczba zapytań na przebieg bez zmian (1)
+- [x] `mvn verify -pl app` zielone (JDK 25)
 
 **Nie wchodzi w zakres:** zmiana semantyki snapshotu (S7) i strażnika pod lockiem.
-**Zależności:** `Zależy od` BE-240 ✅; `Blokuje` brak.
+**Realizacja (2026-12-07):** `VoiceLoadSnapshot` usunięty z rekordu `RoutingRequest` (wraz z konstruktorem 10-arg i `withVoiceLoadSnapshot`). `RoutingEngine#findBestAgent(request, VoiceLoadSnapshot)` jest jedyną metodą interfejsu — wariant 1-arg (default) usunięty po review (pułapka mocków: mock nie wywołuje default). `DefaultRoutingEngineTest`: helper `find(request)`. Semantyka BE-240 bez zmian — 1 sonda `VOICE_LOAD` na przebieg (`RoutingPassVoiceLoadQueryCountTest` zielony).
+**Zależności:** `Zależy od` BE-240 ✅, BE-289 ✅ (warunek „PO upgrade’zie” spełniony); `Blokuje` brak; powiązane: BE-230 ✅.
 
 ### BE-284 – Martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (follow-up BE-240)
 
@@ -12767,7 +12770,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** XS
 **Zależy od:** BE-240 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-240 — ta sama martwa gałąź usunięta z `OccupiedSlot.VOICE_CONTACT_LOAD_SQL`)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak; powiązane: BE-240 ✅, BE-230 ✅
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert`
@@ -12775,17 +12778,18 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Opis:** `contact.channel` jest `NOT NULL` od V007 (`chk_contact_channel` V025), więc warunek `(channel = 'PHONE' OR channel IS NULL)` w `ContactRepository#existsActivePhoneContactByAgent` zawiera martwą gałąź — jak ta usunięta w BE-240 z `OccupiedSlot`. Zawęzić do `channel = 'PHONE'`, zachowując zgodność z indeksem częściowym V151 i testem parytetu `ContactChannelsSqlParityIntegrationTest`.
 
 **Kryteria akceptacji:**
-- [ ] Predykat bez `OR channel IS NULL`; testy `AgentVoiceExclusivity*IntegrationTest` zielone
-- [ ] `mvn verify -pl app` zielone (JDK 21)
+- [x] Predykat bez `OR channel IS NULL`; testy `AgentVoiceExclusivity*IntegrationTest` zielone
+- [x] `mvn verify -pl app` zielone (JDK 25)
 
 **Nie wchodzi w zakres:** zmiany semantyki wyłączności głosowej.
-**Zależności:** `Zależy od` BE-240 ✅; `Blokuje` brak.
+**Realizacja (2026-12-07):** `ContactRepository#existsActivePhoneContactByAgent`: predykat zawężony do `channel = 'PHONE'` (usunięta martwa gałąź `OR channel IS NULL`; `contact.channel` NOT NULL od V007). Zgodność z indeksem częściowym V151 i parytetem `ContactChannelsSqlParityIntegrationTest` zachowana; `AgentVoiceExclusivity*IntegrationTest` zielone.
+**Zależności:** `Zależy od` BE-240 ✅; `Blokuje` brak; powiązane: BE-230 ✅, DB-100 ✅ (indeks częściowy V151).
 
 ---
 
 ## Bez epiku
 
-**Ukończone 11/12** · ✅ 11 · 🔧 0 · ⬜ 1 · 🚫 0
+**Ukończone 22/27** · ✅ 22 · 🔧 0 · ⬜ 5 · 🚫 0 (podsekcje łącznie; ⬜: BE-144, BE-291, BE-292, BE-294, BE-299)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
 
@@ -13242,7 +13246,7 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 
 ### Bez epiku – Migracja na Java 25 i Spring Boot 4
 
-**Ukończone 6/14** · ✅ 6 · 🔧 0 · ⬜ 8 · 🚫 0
+**Ukończone 11/14** · ✅ 11 · 🔧 0 · ⬜ 3 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade: BE-293, BE-295, BE-296, BE-297, BE-298 ⬜ → ✅; otwarte: BE-291, BE-292, BE-294)
 
 > Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-300 (BE-299 zajęty 2026-12-07 — Bezpieczeństwo webhooków Meta; wymaga migracji `social_integration`).
 
@@ -13386,14 +13390,17 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-289 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak
 
 **Opis:** `commons-compress` 1.25.0 ma znane CVE. Nie jest zadeklarowany bezpośrednio w `pom.xml` — ustalić źródło (`mvn dependency:tree`, scope) i podnieść wersję.
 
 **Kryteria akceptacji:**
-- [ ] Źródło zależności ustalone
-- [ ] Wersja bez znanych CVE; `mvn verify -pl app` zielone (JDK 25)
+- [x] Źródło zależności ustalone
+- [x] Wersja bez znanych CVE; `mvn verify -pl app` zielone (JDK 25)
+
+**Realizacja (2026-12-07):** `commons-compress` 1.28.0 przypięty w `dependencyManagement` w `backend/pom.xml` (wersja przychodzi tranzytywnie przez `poi-ooxml` 5.2.5; CVE-2024-25710, CVE-2024-26308). Testy eksportu XLSX zielone. Pin do zdjęcia, gdy POI przyniesie nowszą wersję.
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: brak (pin do zdjęcia przy kolejnej aktualizacji POI).
 
 ### BE-294 – Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify
 
@@ -13416,14 +13423,17 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-289 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak
 
 **Opis:** Ujemny numer strony w GET kończy się statusem 409; poprawny jest 400. Sprawdzić wszystkie endpointy stronicowane.
 
 **Kryteria akceptacji:**
-- [ ] `page=-1` zwraca 400 w formacie błędu walidacji
-- [ ] Test MVC pokrywający przypadek
+- [x] `page=-1` zwraca 400 w formacie błędu walidacji
+- [x] Test MVC pokrywający przypadek
+
+**Realizacja (2026-12-07):** Przyczyna: ujemny `page` → natywny SQL z `OFFSET` < 0 → PostgreSQL 2201X → `DataIntegrityViolationException` → 409. Poprawka: `PagingParamsInterceptor` (GET `/api/**`: `page` < 0, `size` < 1 lub `(long) page * size` > `Integer.MAX_VALUE` → 400 `validation-failed`), `InvalidPagingParametersException` + handler w `GlobalExceptionHandler`, rejestracja w `WebMvcConfig`; 9 offsetów w repozytoriach jako `long`; martwy `Math.max` w `AuditLogController` usunięty. Testy: `PagingParamsValidationMvcTest` (6) i `PagingParamsSecurityMvcTest` (3: bez tokenu 401, z tokenem 400). Zmiana zachowania: ujemny `page` dawniej cicho klampowany (AuditLog, endpointy z `Pageable`) → teraz 400; frontend nigdy nie wysyła takich wartości.
+**Zależności:** `Zależy od` BE-289 ✅ (Spring 7 / Hibernate 7); `Blokuje` brak; powiązane: brak.
 
 ### BE-296 – Dług: 4 ostrzeżenia Lombok `@Builder` (`Campaign`, `Customer`, `Queue`, `AppUser`)
 
@@ -13431,14 +13441,17 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Priorytet:** Could Have
 **Złożoność:** XS
 **Zależy od:** BE-289 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak
 
 **Opis:** Usunąć 4 ostrzeżenia kompilacji `@Builder` (typowo brak `@Builder.Default` przy inicjalizatorze pola) bez zmiany zachowania encji.
 
 **Kryteria akceptacji:**
-- [ ] Brak ostrzeżeń `@Builder` dla 4 klas
-- [ ] Wartości domyślne przy budowaniu bez zmian (testy)
+- [x] Brak ostrzeżeń `@Builder` dla 4 klas
+- [x] Wartości domyślne przy budowaniu bez zmian (testy)
+
+**Realizacja (2026-12-07):** 4 ostrzeżenia Lombok `@Builder` na `@Version Long version = 0L` (`AppUser`, `Customer`, `Campaign`, `Queue`) usunięte bez `@Builder.Default` (zmieniłoby ścieżkę persist → merge); jawny publiczny konstruktor no-arg ustawia `version = 0`. `EntityVersionDefaultsTest` (4, w tym `isNew` na metamodelu Hibernate). Pre-existing, bez zmian: `new X()` + `save()` idzie ścieżką merge.
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: brak.
 
 ### BE-297 – Dług: `jjwt-jackson` na Jackson 2 i nieaktualne wzmianki `Jackson2*` w komentarzach
 
@@ -13446,14 +13459,17 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Priorytet:** Could Have
 **Złożoność:** S
 **Zależy od:** BE-289 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak
 
 **Opis:** `jjwt-jackson` nadal ciągnie Jackson 2. Ocenić zastąpienie (wariant jjwt dla Jackson 3, jeśli dostępny, albo własny serializer) i poprawić komentarze wskazujące na klasy `Jackson2*`.
 
 **Kryteria akceptacji:**
-- [ ] Decyzja o `jjwt-jackson` zapisana (wymiana albo świadome pozostawienie)
-- [ ] Komentarze `Jackson2*` zaktualizowane
+- [x] Decyzja o `jjwt-jackson` zapisana (wymiana albo świadome pozostawienie)
+- [x] Komentarze `Jackson2*` zaktualizowane
+
+**Realizacja (2026-12-07):** `jjwt-jackson` świadomie zostaje: jjwt 0.12.6/0.13.x nie ma modułu Jackson 3, a Jackson 2 i tak jest potrzebny Hibernate 7.2 (jsonb `FormatMapper`) — uzasadnienie w komentarzu w `backend/app/pom.xml`. Poprawione nieaktualne wzmianki `Jackson2*` w komentarzach (`AuditLogConsumer`, `ImportJobStatus`, `CustomerCliResult`, `TwilioTelephonyAdapter`). Tokeny JWT bez zmian (testy JWT zielone).
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: BE-286 ✅ (Jackson 3 w trybie zgodnym). Do ponownej oceny, gdy jjwt wyda moduł Jackson 3.
 
 ### BE-298 – Dokumentacja: nieaktualne „Spring Boot 3.3.5” w README, ARCHITECTURE i `documentation/tech`
 
@@ -13461,13 +13477,16 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Priorytet:** Could Have
 **Złożoność:** XS
 **Zależy od:** BE-289 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
 **Blokuje:** brak
 
 **Opis:** README.md, ARCHITECTURE.md i `documentation/tech` (`03-tech-stack.md` i wersja HTML, `04-backend.md`) nadal podają Spring Boot 3.3.x. Zapisów historycznych (np. spike ADR-14, opisy pomiarów) nie przepisywać. Wzmianki o `/actuator/prometheus` bez zależności `micrometer-registry-prometheus` są objęte BE-183.
 
 **Kryteria akceptacji:**
-- [ ] Opisy bieżącego stacku podają Spring Boot 4.0.10 / Java 25
+- [x] Opisy bieżącego stacku podają Spring Boot 4.0.10 / Java 25
+
+**Realizacja (2026-12-07):** README, ARCHITECTURE oraz `documentation/tech` (`03-tech-stack`, `04-backend`, wersje md i html) podają Java 25 / Spring Boot 4.0.x; wzmianki historyczne (np. spike ADR-14, opisy pomiarów) celowo bez zmian.
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: BE-183 ⬜ (wzmianki o `/actuator/prometheus` bez zależności `micrometer-registry-prometheus` — poza zakresem tego ticketu).
 
 ### BE-299 – Webhooki Meta (Facebook/Instagram/WhatsApp): weryfikacja podpisu `X-Hub-Signature-256` i prawdziwa weryfikacja `hub.verify_token`
 

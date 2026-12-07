@@ -34,10 +34,19 @@ import java.util.UUID;
 @Table(name = "queue")
 @Getter
 @Setter
-@NoArgsConstructor
 @AllArgsConstructor
 @Builder
 public class Queue {
+
+    /**
+     * No-arg constructor (JPA and {@code new}): seeds {@code version} with 0, as the former field initializer did.
+     * Deliberately NOT done via a field initializer: {@code @Builder} would ignore it (Lombok warning) and
+     * {@code @Builder.Default} would change builder-created instances from version=null (Spring Data
+     * isNew -> persist) to version=0 (-> merge). Builder instances keep version=null, as before.
+     */
+    public Queue() {
+        this.version = 0L;
+    }
 
     /** Default limit of open async contacts per agent (V147 column default, MAX_ASYNC_TABS on the frontend). */
     public static final int DEFAULT_MAX_CONCURRENT_CONTACTS_PER_AGENT = 3;
@@ -102,7 +111,7 @@ public class Queue {
 
     @Version
     @Column(nullable = false)
-    private Long version = 0L;
+    private Long version;
 
     @Column(name = "all_agents", nullable = false)
     @Builder.Default

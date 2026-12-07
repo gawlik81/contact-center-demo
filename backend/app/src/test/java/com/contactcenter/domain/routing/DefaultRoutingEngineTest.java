@@ -60,6 +60,11 @@ class DefaultRoutingEngineTest {
      */
     private DefaultRoutingEngine engine;
 
+    /** Engine call without a shared voice-load snapshot (the engine probes on every call). */
+    private Optional<RoutingResult> find(RoutingRequest request) {
+        return engine.findBestAgent(request, null);
+    }
+
     @BeforeEach
     void setUp() {
         DefaultRoutingEngine realEngine = new DefaultRoutingEngine(redisTemplate, userService, contactService);
@@ -81,7 +86,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B));
 
             RoutingRequest request = buildRequest("FIRST_AVAILABLE", List.of(), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             // deterministycznie: AGENT_A < AGENT_B w string sort
@@ -96,7 +101,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of());
 
             RoutingRequest request = buildRequest("FIRST_AVAILABLE", List.of(), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isEmpty();
         }
@@ -108,7 +113,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_A));
 
             RoutingRequest request = buildRequest("FIRST_AVAILABLE", List.of(), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_A);
@@ -134,7 +139,7 @@ class DefaultRoutingEngineTest {
             when(valueOps.increment(counterKey)).thenReturn(1L);
 
             RoutingRequest request = buildRequest("ROUND_ROBIN", List.of(), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_A);
@@ -151,7 +156,7 @@ class DefaultRoutingEngineTest {
             when(valueOps.increment(counterKey)).thenReturn(2L);
 
             RoutingRequest request = buildRequest("ROUND_ROBIN", List.of(), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -167,7 +172,7 @@ class DefaultRoutingEngineTest {
             when(valueOps.increment(counterKey)).thenReturn(3L);
 
             RoutingRequest request = buildRequest("ROUND_ROBIN", List.of(), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_A);
@@ -179,7 +184,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of());
 
             RoutingRequest request = buildRequest("ROUND_ROBIN", List.of(), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isEmpty();
         }
@@ -206,7 +211,7 @@ class DefaultRoutingEngineTest {
             stubBatchContactCount(TENANT_ID, List.of(AGENT_A), new long[]{0L});
 
             RoutingRequest request = buildRequest("SKILL_BASED", List.of("SALES"), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_A);
@@ -221,7 +226,7 @@ class DefaultRoutingEngineTest {
             stubAgentSkills(AGENT_A, List.of("TECH_SUPPORT"));
 
             RoutingRequest request = buildRequest("SKILL_BASED", List.of("SALES"), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isEmpty();
         }
@@ -238,7 +243,7 @@ class DefaultRoutingEngineTest {
             stubBatchContactCount(TENANT_ID, List.of(AGENT_A, AGENT_B), new long[]{2L, 0L});
 
             RoutingRequest request = buildRequest("SKILL_BASED", List.of("SALES"), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -253,7 +258,7 @@ class DefaultRoutingEngineTest {
             stubBatchContactCount(TENANT_ID, List.of(AGENT_A, AGENT_B), new long[]{0L, 1L});
 
             RoutingRequest request = buildRequest("SKILL_BASED", List.of(), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_A);
@@ -268,7 +273,7 @@ class DefaultRoutingEngineTest {
             stubAgentSkills(AGENT_B, List.of("TECH_SUPPORT"));
 
             RoutingRequest request = buildRequest("SKILL_BASED", List.of("SALES", "BILLING"), null);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isEmpty();
         }
@@ -290,7 +295,7 @@ class DefaultRoutingEngineTest {
                     .thenReturn(Optional.of(buildAgent(AGENT_A, List.of("SALES"))));
 
             RoutingRequest request = buildRequest("FIRST_AVAILABLE", List.of("SALES"), AGENT_A);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_A);
@@ -305,7 +310,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_B));
 
             RoutingRequest request = buildRequest("FIRST_AVAILABLE", List.of(), AGENT_A);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -319,7 +324,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_B));
 
             RoutingRequest request = buildRequest("FIRST_AVAILABLE", List.of(), AGENT_A);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -339,7 +344,7 @@ class DefaultRoutingEngineTest {
             stubBatchContactCount(TENANT_ID, List.of(AGENT_B), new long[]{0L});
 
             RoutingRequest request = buildRequest("SKILL_BASED", List.of("SALES"), AGENT_A);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -353,7 +358,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of());
 
             RoutingRequest request = buildRequest("FIRST_AVAILABLE", List.of(), AGENT_A);
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isEmpty();
         }
@@ -484,7 +489,7 @@ class DefaultRoutingEngineTest {
             when(contactService.countOpenAsyncContactsByAgents(eq(TENANT_ID), eq(QUEUE_ID), anyList()))
                     .thenReturn(Map.of(AGENT_A, 2L, AGENT_B, 1L));
 
-            Optional<RoutingResult> result = engine.findBestAgent(limited(strategy, "EMAIL", null, 2));
+            Optional<RoutingResult> result = find(limited(strategy, "EMAIL", null, 2));
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -498,7 +503,7 @@ class DefaultRoutingEngineTest {
             when(contactService.countOpenAsyncContactsByAgents(eq(TENANT_ID), eq(QUEUE_ID), anyList()))
                     .thenReturn(Map.of(AGENT_A, 3L, AGENT_B, 5L));
 
-            assertThat(engine.findBestAgent(limited(strategy, "SOCIAL_FACEBOOK", null, 3))).isEmpty();
+            assertThat(find(limited(strategy, "SOCIAL_FACEBOOK", null, 3))).isEmpty();
         }
 
         @org.junit.jupiter.params.ParameterizedTest
@@ -508,7 +513,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_A));
             lenient().when(userService.countActiveContactsByAgentIds(eq(TENANT_ID), anyList())).thenReturn(List.of());
 
-            Optional<RoutingResult> result = engine.findBestAgent(limited(strategy, "PHONE", null, null));
+            Optional<RoutingResult> result = find(limited(strategy, "PHONE", null, null));
 
             assertThat(result).isPresent();
             verify(contactService, never()).countOpenAsyncContactsByAgents(any(), any(), anyList());
@@ -525,7 +530,7 @@ class DefaultRoutingEngineTest {
                     .thenReturn(Map.of(AGENT_A, 1L));
 
             Optional<RoutingResult> result =
-                    engine.findBestAgent(limited("FIRST_AVAILABLE", "EMAIL", AGENT_A, 1));
+                    find(limited("FIRST_AVAILABLE", "EMAIL", AGENT_A, 1));
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -541,7 +546,7 @@ class DefaultRoutingEngineTest {
             RoutingRequest retry = new RoutingRequest(TENANT_ID, QUEUE_ID, "ROUND_ROBIN", List.of(), null, "EMAIL",
                     null, Set.of(), null, true);
 
-            assertThat(engine.findBestAgent(retry)).isPresent();
+            assertThat(find(retry)).isPresent();
 
             verify(valueOps, never()).increment(anyString());
         }
@@ -553,7 +558,7 @@ class DefaultRoutingEngineTest {
             when(contactService.countOpenAsyncContactsByAgents(any(), any(), anyList()))
                     .thenThrow(new RuntimeException("db down"));
 
-            assertThat(engine.findBestAgent(limited("FIRST_AVAILABLE", "EMAIL", null, 1))).isPresent();
+            assertThat(find(limited("FIRST_AVAILABLE", "EMAIL", null, 1))).isPresent();
         }
     }
 
@@ -577,7 +582,7 @@ class DefaultRoutingEngineTest {
             lenient().when(userService.countActiveContactsByAgentIds(eq(TENANT_ID), anyList())).thenReturn(List.of());
             when(contactService.findAgentIdsWithVoiceLoad(eq(TENANT_ID), anyCollection())).thenReturn(Set.of(AGENT_A));
 
-            Optional<RoutingResult> result = engine.findBestAgent(voice(strategy, "PHONE", null));
+            Optional<RoutingResult> result = find(voice(strategy, "PHONE", null));
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -590,7 +595,7 @@ class DefaultRoutingEngineTest {
             when(contactService.findAgentIdsWithVoiceLoad(eq(TENANT_ID), anyCollection()))
                     .thenReturn(Set.of(AGENT_A, AGENT_B));
 
-            assertThat(engine.findBestAgent(voice("FIRST_AVAILABLE", "PHONE", null))).isEmpty();
+            assertThat(find(voice("FIRST_AVAILABLE", "PHONE", null))).isEmpty();
         }
 
         @Test
@@ -599,7 +604,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B, AGENT_C));
             when(contactService.findAgentIdsWithVoiceLoad(eq(TENANT_ID), anyCollection())).thenReturn(Set.of());
 
-            engine.findBestAgent(voice("FIRST_AVAILABLE", "PHONE", null));
+            find(voice("FIRST_AVAILABLE", "PHONE", null));
 
             verify(contactService, times(1)).findAgentIdsWithVoiceLoad(eq(TENANT_ID),
                     argThat(ids -> ids.size() == 3));
@@ -611,7 +616,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B));
             when(contactService.findAgentIdsWithVoiceLoad(eq(TENANT_ID), anyCollection())).thenReturn(Set.of(AGENT_A));
 
-            assertThat(engine.findBestAgent(voice("FIRST_AVAILABLE", null, null)).orElseThrow().agentId())
+            assertThat(find(voice("FIRST_AVAILABLE", null, null)).orElseThrow().agentId())
                     .isEqualTo(AGENT_B);
         }
 
@@ -620,8 +625,8 @@ class DefaultRoutingEngineTest {
         void asyncContactIsNotFilteredByVoiceLoad() {
             stubScan(TENANT_ID, List.of(AGENT_A));
 
-            assertThat(engine.findBestAgent(voice("FIRST_AVAILABLE", "EMAIL", null))).isPresent();
-            assertThat(engine.findBestAgent(voice("FIRST_AVAILABLE", "SOCIAL_FACEBOOK", null))).isPresent();
+            assertThat(find(voice("FIRST_AVAILABLE", "EMAIL", null))).isPresent();
+            assertThat(find(voice("FIRST_AVAILABLE", "SOCIAL_FACEBOOK", null))).isPresent();
 
             verify(contactService, never()).findAgentIdsWithVoiceLoad(any(), any());
         }
@@ -635,7 +640,7 @@ class DefaultRoutingEngineTest {
                             "status", "AVAILABLE"));
             when(contactService.findAgentIdsWithVoiceLoad(eq(TENANT_ID), anyCollection())).thenReturn(Set.of(AGENT_A));
 
-            Optional<RoutingResult> result = engine.findBestAgent(voice("FIRST_AVAILABLE", "PHONE", AGENT_A));
+            Optional<RoutingResult> result = find(voice("FIRST_AVAILABLE", "PHONE", AGENT_A));
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -649,7 +654,7 @@ class DefaultRoutingEngineTest {
             when(contactService.findAgentIdsWithVoiceLoad(any(), anyCollection()))
                     .thenThrow(new RuntimeException("db down"));
 
-            assertThat(engine.findBestAgent(voice("FIRST_AVAILABLE", "PHONE", null))).isPresent();
+            assertThat(find(voice("FIRST_AVAILABLE", "PHONE", null))).isPresent();
         }
     }
 
@@ -682,7 +687,7 @@ class DefaultRoutingEngineTest {
             // hasAgentFilter() musi być false
             assertThat(request.hasAgentFilter()).isFalse();
 
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             // deterministycznie: AGENT_A (najmniejszy UUID w sort)
@@ -700,7 +705,7 @@ class DefaultRoutingEngineTest {
             RoutingRequest request = buildRequestWithFilter("FIRST_AVAILABLE", List.of(), null, eligible);
             assertThat(request.hasAgentFilter()).isTrue();
 
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             // Kandydatami są B i C; AGENT_B < AGENT_C w UUID string sort → wybieramy B
@@ -716,7 +721,7 @@ class DefaultRoutingEngineTest {
             RoutingRequest request = buildRequestWithFilter("FIRST_AVAILABLE", List.of(), null, emptyEligible);
             assertThat(request.hasAgentFilter()).isTrue();
 
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             // Silnik zwraca empty (brak przypisanych agentów)
             assertThat(result).isEmpty();
@@ -733,7 +738,7 @@ class DefaultRoutingEngineTest {
             assertThat(request.hasAgentFilter()).isTrue();
             assertThat(request.eligibleAgentIds()).doesNotContain(AGENT_A);
 
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             // Sticky pominięty; fallback wybiera AGENT_B
             assertThat(result).isPresent();
@@ -755,7 +760,7 @@ class DefaultRoutingEngineTest {
 
             RoutingRequest request = buildRequestWithFilter("FIRST_AVAILABLE", List.of(), AGENT_A, eligible);
 
-            Optional<RoutingResult> result = engine.findBestAgent(request);
+            Optional<RoutingResult> result = find(request);
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_A);
@@ -783,7 +788,7 @@ class DefaultRoutingEngineTest {
             lenient().when(redisTemplate.opsForValue()).thenReturn(valueOps);
             lenient().when(userService.countActiveContactsByAgentIds(eq(TENANT_ID), anyList())).thenReturn(List.of());
 
-            Optional<RoutingResult> result = engine.findBestAgent(excluding(strategy, null, Set.of(AGENT_A)));
+            Optional<RoutingResult> result = find(excluding(strategy, null, Set.of(AGENT_A)));
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -795,7 +800,7 @@ class DefaultRoutingEngineTest {
         void onlyExcludedCandidateYieldsEmpty(String strategy) {
             stubScan(TENANT_ID, List.of(AGENT_A));
 
-            assertThat(engine.findBestAgent(excluding(strategy, null, Set.of(AGENT_A)))).isEmpty();
+            assertThat(find(excluding(strategy, null, Set.of(AGENT_A)))).isEmpty();
         }
 
         @Test
@@ -804,7 +809,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B));
 
             Optional<RoutingResult> result =
-                    engine.findBestAgent(excluding("FIRST_AVAILABLE", AGENT_A, Set.of(AGENT_A)));
+                    find(excluding("FIRST_AVAILABLE", AGENT_A, Set.of(AGENT_A)));
 
             assertThat(result).isPresent();
             assertThat(result.get().agentId()).isEqualTo(AGENT_B);
@@ -817,7 +822,7 @@ class DefaultRoutingEngineTest {
             stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B, AGENT_C));
 
             Optional<RoutingResult> result =
-                    engine.findBestAgent(excluding("FIRST_AVAILABLE", null, Set.of(AGENT_A, AGENT_B)));
+                    find(excluding("FIRST_AVAILABLE", null, Set.of(AGENT_A, AGENT_B)));
 
             assertThat(result.get().agentId()).isEqualTo(AGENT_C);
         }
@@ -827,7 +832,7 @@ class DefaultRoutingEngineTest {
         void noExclusionsBehavesAsBefore() {
             stubScan(TENANT_ID, List.of(AGENT_A, AGENT_B));
 
-            assertThat(engine.findBestAgent(buildRequest("FIRST_AVAILABLE", List.of(), null)).get().agentId())
+            assertThat(find(buildRequest("FIRST_AVAILABLE", List.of(), null)).get().agentId())
                     .isEqualTo(AGENT_A);
         }
     }

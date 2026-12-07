@@ -92,15 +92,38 @@ class RedisCacheGoldenJsonTest {
     }
 
     @Test
-    @DisplayName("KNOWN LIMITATION pinned: an entry holding an Instant in a generic Map is WRITTEN but cannot be READ back (java.time is not whitelisted)")
-    void genericMapWithInstantCannotBeReadBack() {
+    @DisplayName("BE-279: an entry holding an Instant in a generic Map round-trips (java.time is whitelisted)")
+    void genericMapWithInstantRoundTrips() {
+        Instant since = Instant.parse("2026-11-04T10:15:30.123456Z");
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("since", since);
+        value.put("customerId", CUSTOMER);
+
+        Object read = serializer.deserialize(serializer.serialize(value));
+
+        assertThat(read).isInstanceOf(LinkedHashMap.class);
+        Map<?, ?> map = (Map<?, ?>) read;
+        assertThat(map.get("since")).isEqualTo(since);
+        assertThat(map.get("customerId")).isEqualTo(CUSTOMER);
+    }
+
+    @Test
+    @DisplayName("BE-279: the FROZEN golden generic-map entry (with Instant) is read back")
+    void frozenGoldenGenericMapReadBack() {
         byte[] frozen = GoldenJson.read("redis/cache-generic-map.json").strip().getBytes(StandardCharsets.UTF_8);
 
-        // Latent bug (not fixed here: production code): the whitelist allows com.contactcenter and java.util only, but
-        // the writer emits ["java.time.Instant", ...] for an Instant inside an Object-typed value.
-        assertThatThrownBy(() -> serializer.deserialize(frozen))
-                .isInstanceOf(SerializationException.class)
-                .hasMessageContaining("java.time.Instant");
+        Object read = serializer.deserialize(frozen);
+
+        assertThat(read).isInstanceOf(LinkedHashMap.class);
+        assertThat(((Map<?, ?>) read).get("since")).isEqualTo(Instant.parse("2026-11-04T10:15:30.123456Z"));
+    }
+
+    @Test
+    @DisplayName("BE-279: widening to java.time does not open neighbouring packages (java.timex / javax.script refused)")
+    void javaTimePrefixDoesNotLeakToSimilarPackages() {
+        byte[] hostile = "{\"@class\":\"java.timex.Evil\"}".getBytes(StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> serializer.deserialize(hostile)).isInstanceOf(SerializationException.class);
     }
 
     @Test

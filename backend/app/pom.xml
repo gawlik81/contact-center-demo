@@ -176,7 +176,10 @@
             <artifactId>jjwt-impl</artifactId>
             <scope>runtime</scope>
         </dependency>
-        <!-- JJWT Jackson serializer (runtime) -->
+        <!-- JJWT Jackson serializer (runtime). BE-297 decision: deliberately kept. As of jjwt 0.12.6 and 0.13.x there is no Jackson 3 module, jjwt-jackson binds to
+             Jackson 2 (no Jackson 3 variant exists), and Jackson 2 stays on the classpath anyway for Hibernate 7.2's
+             JSON FormatMapper (see jackson-databind above), so a custom Serializer/Deserializer would not remove it
+             while changing the JWT claim (de)serialization path. Revisit when jjwt or Hibernate move to Jackson 3. -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>
             <artifactId>jjwt-jackson</artifactId>

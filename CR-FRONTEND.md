@@ -3957,3 +3957,26 @@ Uruchomione: server-instant, websocket.service, queue-state.service, queue-panel
 
 ### Summary
 ⭐⭐⭐⭐⭐ (4.5/5) — Wszystkie uwagi domknięte, brak blockerów i majorów; zostały tylko nity. Gotowe do /verify.
+
+---
+
+## Review: FE-188 top-navbar sun icon SVG path — 2026-12-07
+
+### 🐛 Bugs / Critical Issues
+_None identified._ (`frontend/src/app/shared/components/top-navbar/top-navbar.component.html:205`) Poprawka jest właściwa: po łuku `a.996.996 0 000-1.41` brakowało komendy `c` przed `-.39-.39-1.03-.39-1.41 0z`, więc parser SVG traktował kolejne liczby jako niejawne powtórzenie łuku (zniekształcony ostatni promień słońca). Nowy fragment `...000-1.41c-.39-.39-1.03-.39-1.41 0z` jest identyczny z oryginalnym wzorem Material i symetryczny do pozostałych promieni. To jedyne wystąpienie tego wzorca w `frontend/src` (grep). Trzeci promień ma `a.996.996 0 000-1.41-.996.996 0 00-1.41 0z` (niejawny drugi łuk z ujemnym rx) — to oryginalna, poprawna notacja Material (rx jest brane jako wartość bezwzględna), nie wymaga zmiany.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **top-navbar.component.html:204** Ikona dekoracyjna ma `aria-hidden="true"` — OK; upewnić się, że przycisk nadrzędny ma `aria-label` (poza zakresem diffu).
+- Wizualna weryfikacja w przeglądarce (motyw jasny/ciemny, ikona słońca) nie została wykonana w tym przeglądzie — warto rzucić okiem przy /verify.
+
+### ✅ Positive Observations
+- Zmiana minimalna (jeden znak), bez efektów ubocznych.
+
+### Summary
+⭐⭐⭐⭐⭐ 5/5 — poprawna, minimalna poprawka ścieżki SVG.

@@ -31,8 +31,6 @@ import java.util.UUID;
  *                          (kontakt telefoniczny - telefon sterowany statusem BUSY, nie tym limitem)
  * @param retryRound        true gdy to PONOWNE pytanie silnika w tym samym przebiegu (poprzednio wybrany agent
  *                          okazał się pełny przy zapisie); ROUND_ROBIN nie przesuwa wtedy licznika rotacji
- * @param voiceLoadSnapshot BE-240: memoised voice-load pre-filter shared by the engine calls of one routing pass
- *                          ({@code null} = no sharing, the engine probes on every call)
  */
 public record RoutingRequest(
         UUID tenantId,
@@ -44,8 +42,7 @@ public record RoutingRequest(
         Set<UUID> eligibleAgentIds,
         Set<UUID> excludedAgentIds,
         Integer maxConcurrentAsyncPerAgent,
-        boolean retryRound,
-        VoiceLoadSnapshot voiceLoadSnapshot
+        boolean retryRound
 ) {
 
     /** Compact constructor: a missing exclusion set means "no exclusions". */
@@ -58,7 +55,7 @@ public record RoutingRequest(
                           UUID preferredAgentId, String contactChannel, Set<UUID> eligibleAgentIds,
                           Set<UUID> excludedAgentIds) {
         this(tenantId, queueId, routingStrategy, requiredSkills, preferredAgentId, contactChannel,
-                eligibleAgentIds, excludedAgentIds, null, false, null);
+                eligibleAgentIds, excludedAgentIds, null, false);
     }
 
     /** Request with an async limit, first round (legacy 9-argument form). */
@@ -66,29 +63,13 @@ public record RoutingRequest(
                           UUID preferredAgentId, String contactChannel, Set<UUID> eligibleAgentIds,
                           Set<UUID> excludedAgentIds, Integer maxConcurrentAsyncPerAgent) {
         this(tenantId, queueId, routingStrategy, requiredSkills, preferredAgentId, contactChannel,
-                eligibleAgentIds, excludedAgentIds, maxConcurrentAsyncPerAgent, false, null);
-    }
-
-    /** Full pre-BE-240 form (10 arguments): no shared voice-load snapshot. */
-    public RoutingRequest(UUID tenantId, UUID queueId, String routingStrategy, List<String> requiredSkills,
-                          UUID preferredAgentId, String contactChannel, Set<UUID> eligibleAgentIds,
-                          Set<UUID> excludedAgentIds, Integer maxConcurrentAsyncPerAgent, boolean retryRound) {
-        this(tenantId, queueId, routingStrategy, requiredSkills, preferredAgentId, contactChannel,
-                eligibleAgentIds, excludedAgentIds, maxConcurrentAsyncPerAgent, retryRound, null);
+                eligibleAgentIds, excludedAgentIds, maxConcurrentAsyncPerAgent, false);
     }
 
     /** Same request with a larger exclusion set (agents rejected at write time because they are at the limit). */
     public RoutingRequest withExcludedAgents(Set<UUID> newExcludedAgentIds) {
         return new RoutingRequest(tenantId, queueId, routingStrategy, requiredSkills, preferredAgentId,
-                contactChannel, eligibleAgentIds, newExcludedAgentIds, maxConcurrentAsyncPerAgent, true,
-                voiceLoadSnapshot);
-    }
-
-    /** Same request sharing the given per-pass voice-load snapshot (BE-240). */
-    public RoutingRequest withVoiceLoadSnapshot(VoiceLoadSnapshot snapshot) {
-        return new RoutingRequest(tenantId, queueId, routingStrategy, requiredSkills, preferredAgentId,
-                contactChannel, eligibleAgentIds, excludedAgentIds, maxConcurrentAsyncPerAgent, retryRound,
-                snapshot);
+                contactChannel, eligibleAgentIds, newExcludedAgentIds, maxConcurrentAsyncPerAgent, true);
     }
 
     /** True when agents holding {@code maxConcurrentAsyncPerAgent} open async contacts in this queue are skipped. */
@@ -159,8 +140,7 @@ public record RoutingRequest(
                 eligibleAgentIds,
                 excludedAgentIds,
                 ContactChannels.isAsync(contact.getChannel()) ? queue.getMaxConcurrentContactsPerAgent() : null,
-                false,
-                null
+                false
         );
     }
 }

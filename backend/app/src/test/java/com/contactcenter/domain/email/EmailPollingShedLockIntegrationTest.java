@@ -1,11 +1,12 @@
 package com.contactcenter.domain.email;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.contactcenter.support.ShedLockTestInstance;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import net.javacrumbs.shedlock.core.LockConfiguration;
 import net.javacrumbs.shedlock.core.LockingTaskExecutor;
@@ -71,7 +72,7 @@ class EmailPollingShedLockIntegrationTest {
                                                   Map<UUID, AtomicInteger> polls, List<String> contextProblems) {
         return new EmailPollingServiceImpl(tenants, mock(EmailMessageRepository.class), mock(EmailRoutingService.class),
                 mock(EmailEventPublisher.class), mock(EmailEncryptionService.class),
-                mock(EmailAttachmentStorageService.class), new ObjectMapper(), mock(EmailFollowUpJoiner.class),
+                mock(EmailAttachmentStorageService.class), JsonMappers.legacy(), mock(EmailFollowUpJoiner.class),
                 ctx.getBean(LockingTaskExecutor.class)) {
             @Override
             void pollTenantInbox(Tenant tenant) {
@@ -136,7 +137,7 @@ class EmailPollingShedLockIntegrationTest {
                         () -> new EmailPollingServiceImpl(tenantService, mock(EmailMessageRepository.class),
                                 mock(EmailRoutingService.class), mock(EmailEventPublisher.class),
                                 mock(EmailEncryptionService.class), mock(EmailAttachmentStorageService.class),
-                                new ObjectMapper(), mock(EmailFollowUpJoiner.class),
+                                JsonMappers.legacy(), mock(EmailFollowUpJoiner.class),
                                 new ContextProbe(c.getBean(LockingTaskExecutor.class), leakedContexts)) {
                             @Override
                             void pollTenantInbox(Tenant tenant) {

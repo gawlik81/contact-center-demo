@@ -1,5 +1,6 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.plugin.ExtensionPoint;
@@ -17,8 +18,7 @@ import com.contactcenter.pluginsdk.model.ManualActionRequest;
 import com.contactcenter.pluginsdk.model.ManualActionResult;
 import com.contactcenter.pluginsdk.model.PreContactConnectResult;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -86,7 +86,7 @@ class ExtensionPointPublisherImplTest {
         properties.setPreContactConnectTimeoutMs(2000L);
         properties.setManualActionTimeoutMs(5000L);
         executorService = Executors.newCachedThreadPool();
-        objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        objectMapper = JsonMappers.legacy();
         publisher = new ExtensionPointPublisherImpl(
                 pluginRegistry, circuitBreakerState, customerService, contactService,
                 properties, rabbitTemplate, objectMapper, pluginInvocationLogService,

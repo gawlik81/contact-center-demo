@@ -1,6 +1,7 @@
 package com.contactcenter.support;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,7 +42,7 @@ public final class RealHibernateFixture {
             JdbcTemplate appJdbc = new JdbcTemplate(dataSource);
             ctx = JpaTestContext.create(dataSource, ProductionEntityScan.managedEntities(), beans, c -> {
                 c.getBeanFactory().registerSingleton("jdbcTemplate", appJdbc);
-                c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+                c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
             }, JpaTestContext.bootLikeProperties());
         } catch (RuntimeException | Error e) {
             // @BeforeAll failed: @AfterAll does not run for a half-built fixture, so do not leak the pools

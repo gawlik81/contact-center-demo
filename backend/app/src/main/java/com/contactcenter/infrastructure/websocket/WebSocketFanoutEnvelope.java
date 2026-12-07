@@ -1,13 +1,13 @@
 package com.contactcenter.infrastructure.websocket;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
 import java.util.UUID;
 
 /**
@@ -29,8 +29,9 @@ public record WebSocketFanoutEnvelope(int v, String src, String dest, UUID tenan
     public static final int VERSION = 1;
 
     // Plain mapper: the envelope holds only strings, a UUID and numbers (the event itself is already serialized).
-    private static final ObjectMapper MAPPER = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper MAPPER = JsonMappers.legacyBuilder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
 
     /** An unsigned envelope. */
     public WebSocketFanoutEnvelope(int v, String src, String dest, UUID tenantId, long ts, String payload) {
@@ -59,13 +60,13 @@ public record WebSocketFanoutEnvelope(int v, String src, String dest, UUID tenan
     public String toJson() {
         try {
             return MAPPER.writeValueAsString(this);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Cannot serialize WebSocket fan-out envelope", e);
         }
     }
 
-    /** @throws IOException on malformed JSON (the receiver counts it as a drop) */
-    public static WebSocketFanoutEnvelope fromJson(byte[] json) throws IOException {
+    /** @throws JacksonException (unchecked) on malformed JSON (the receiver counts it as a drop) */
+    public static WebSocketFanoutEnvelope fromJson(byte[] json) throws JacksonException {
         return MAPPER.readValue(json, WebSocketFanoutEnvelope.class);
     }
 }

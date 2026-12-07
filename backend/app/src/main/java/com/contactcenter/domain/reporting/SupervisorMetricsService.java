@@ -12,8 +12,8 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.domain.websocket.WebSocketEvent;
 import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -435,7 +435,7 @@ class SupervisorMetricsService {
 
                     JsonNode node = objectMapper.readTree(raw);
                     JsonNode tenantIdNode = node.get("tenant_id");
-                    if (tenantIdNode != null && tenantIdStr.equals(tenantIdNode.asText())) {
+                    if (tenantIdNode != null && tenantIdStr.equals(tenantIdNode.asString())) {
                         count++;
                     }
                 } catch (Exception e) {

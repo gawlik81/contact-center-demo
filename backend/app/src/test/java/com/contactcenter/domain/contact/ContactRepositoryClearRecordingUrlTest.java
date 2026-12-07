@@ -70,7 +70,7 @@ class ContactRepositoryClearRecordingUrlTest {
 
     @BeforeEach
     void setUp() {
-        repository = new ContactRepository(jdbcTemplate, new com.fasterxml.jackson.databind.ObjectMapper());
+        repository = new ContactRepository(jdbcTemplate, new tools.jackson.databind.ObjectMapper());
         ReflectionTestUtils.setField(repository, "em", entityManager);
 
         when(entityManager.createNativeQuery(argThat(sql -> sql != null && sql.contains("set_tenant_context"))))

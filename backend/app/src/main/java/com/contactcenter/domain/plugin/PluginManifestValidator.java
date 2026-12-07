@@ -1,11 +1,13 @@
 package com.contactcenter.domain.plugin;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion;
-import com.networknt.schema.ValidationMessage;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import com.networknt.schema.Error;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
@@ -19,7 +21,7 @@ import java.util.Set;
  * (ARCHITECTURE.md §11.4 krok 3) oraz parsowanie do {@link PluginManifest}.
  *
  * <p>Schema jest wczytywana jednorazowo z {@code classpath:plugin/plugin-manifest.schema.json}
- * — {@link JsonSchema} z biblioteki networknt jest bezstanowy/thread-safe dla wielokrotnego
+ * — {@link Schema} z biblioteki networknt jest bezstanowy/thread-safe dla wielokrotnego
  * użycia {@code validate()}, więc instancja jest tworzona raz (pole statyczne), nie per wywołanie.
  */
 @Slf4j
@@ -27,8 +29,8 @@ final class PluginManifestValidator {
 
     private static final String SCHEMA_CLASSPATH_LOCATION = "plugin/plugin-manifest.schema.json";
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-    private static final JsonSchema SCHEMA = loadSchema();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMappers.legacy();
+    private static final Schema SCHEMA = loadSchema();
 
     private PluginManifestValidator() {
     }
@@ -54,15 +56,15 @@ final class PluginManifestValidator {
         JsonNode node;
         try {
             node = OBJECT_MAPPER.readTree(manifestJsonBytes);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             return new ManifestValidationResult(null,
                     List.of("Manifest nie jest poprawnym JSON-em: " + e.getMessage()));
         }
 
-        Set<ValidationMessage> schemaViolations = SCHEMA.validate(node);
+        List<Error> schemaViolations = SCHEMA.validate(node);
         if (!schemaViolations.isEmpty()) {
             List<String> errors = new ArrayList<>();
-            for (ValidationMessage violation : schemaViolations) {
+            for (Error violation : schemaViolations) {
                 errors.add(violation.getMessage());
             }
             return new ManifestValidationResult(null, errors);
@@ -71,7 +73,7 @@ final class PluginManifestValidator {
         PluginManifest manifest;
         try {
             manifest = OBJECT_MAPPER.treeToValue(node, PluginManifest.class);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             return new ManifestValidationResult(null,
                     List.of("Manifest zgodny ze schema, ale nie można go zmapować na PluginManifest: "
                             + e.getMessage()));
@@ -79,14 +81,14 @@ final class PluginManifestValidator {
         return new ManifestValidationResult(manifest, List.of());
     }
 
-    private static JsonSchema loadSchema() {
+    private static Schema loadSchema() {
         try (InputStream schemaStream = PluginManifestValidator.class.getClassLoader()
                 .getResourceAsStream(SCHEMA_CLASSPATH_LOCATION)) {
             if (schemaStream == null) {
                 throw new IllegalStateException(
                         "Nie znaleziono schema na classpath: " + SCHEMA_CLASSPATH_LOCATION);
             }
-            return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012).getSchema(schemaStream);
+            return SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaStream);
         } catch (IOException e) {
             throw new IllegalStateException("Nie można wczytać plugin-manifest.schema.json", e);
         }

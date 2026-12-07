@@ -56,6 +56,9 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
     /** Ogólny komunikat dla błędów nieoczekiwanych - bez szczegółów wewnętrznych. */
     static final String INTERNAL_MESSAGE = "Wewnętrzny błąd przetwarzania ramki STOMP";
 
+    /** Message prefix of the {@code IllegalStateException} from {@code StompSubProtocolHandler} (Spring 6.2). */
+    static final String SPRING_UNKNOWN_SESSION_PREFIX = "Unknown session: ";
+
     private static final long WARN_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(10);
 
     private final LongSupplier nanoClock;
@@ -167,6 +170,16 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
         if (base == null) {
             return null;
         }
+        String noSessionId = unknownSessionId(ex);
+        if (noSessionId != null) {
+            // Spring 6.2: a non-CONNECT frame without a prior CONNECT fails with IllegalStateException
+            // "Unknown session" BEFORE the interceptors (in 6.1 it reached StompDestinationAuthorizationInterceptor
+            // and got WS_NO_SESSION). Code contract unchanged: no authenticated session = WS_NO_SESSION.
+            WsErrorCode noSession = WsErrorCode.WS_NO_SESSION;
+            log.debug("[WS-Error] Frame without CONNECT (session {}) -> {}", noSessionId, noSession);
+            recordCloseReason(noSessionId, noSession);
+            return withCode(base, noSession, true, StompDestinationAuthorizationInterceptor.REJECTION_MESSAGE);
+        }
         WsErrorCode code = resolveCode(ex);
         boolean sanitizeMessage = false;
         if (code == WsErrorCode.WS_INTERNAL) {
@@ -185,7 +198,7 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
         // following PROTOCOL_ERROR close falls back to WS_INTERNAL in WsCloseReasonDecoratorFactory - the same code
         // the frame carries in that case (resolveCode gives WS_INTERNAL without a StompRejectedException).
         recordCloseReason(clientMessage != null ? clientMessage : base, code);
-        return withCode(base, code, sanitizeMessage);
+        return withCode(base, code, sanitizeMessage, INTERNAL_MESSAGE);
     }
 
     @Override
@@ -204,7 +217,7 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
         String sessionId = sessionIdOf(base);
         countHeartbeatTimeout(base, sessionId);
         recordCloseReason(sessionId, WsErrorCode.WS_INTERNAL);
-        return withCode(base, WsErrorCode.WS_INTERNAL, false);
+        return withCode(base, WsErrorCode.WS_INTERNAL, false, INTERNAL_MESSAGE);
     }
 
     /**
@@ -255,12 +268,13 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
         }
     }
 
-    private static Message<byte[]> withCode(Message<byte[]> base, WsErrorCode code, boolean sanitizeMessage) {
+    private static Message<byte[]> withCode(Message<byte[]> base, WsErrorCode code, boolean sanitizeMessage,
+                                            String sanitizedMessage) {
         // wrap() daje mutowalną kopię nagłówków (pułapka: bez tego setNativeHeader rzuca na zamrożonych nagłówkach)
         StompHeaderAccessor accessor = StompHeaderAccessor.wrap(base);
         accessor.setNativeHeader(WsErrorCode.HEADER, code.name());
         if (sanitizeMessage) {
-            accessor.setMessage(INTERNAL_MESSAGE);
+            accessor.setMessage(sanitizedMessage);
         }
         accessor.setLeaveMutable(true);
         return MessageBuilder.createMessage(base.getPayload(), accessor.getMessageHeaders());
@@ -274,6 +288,24 @@ public class StompErrorCodeHandler extends StompSubProtocolErrorHandler {
             log.warn("[WS-Error] Nieparsowalna ramka STOMP od klienta -> WS_INTERNAL (log ograniczony do 1/10 s): {}: {}",
                     ex.getClass().getSimpleName(), StompDestinationAuthorizationInterceptor.sanitize(ex.getMessage()));
         }
+    }
+
+    /**
+     * Session id when the cause chain of {@code ex} contains Spring's "Unknown session: id" exception (frame without
+     * a prior CONNECT), else null. The whole chain is checked (the exception may be wrapped, e.g. by
+     * {@code MessageDeliveryException}). Matches on class ({@link IllegalStateException}) and message prefix -
+     * fail-safe: any other shape stays {@link WsErrorCode#WS_INTERNAL} (ERROR + stack trace as before).
+     */
+    @Nullable
+    static String unknownSessionId(@Nullable Throwable ex) {
+        for (Throwable t : CauseChains.of(ex)) {
+            if (t instanceof IllegalStateException && t.getMessage() != null
+                    && t.getMessage().startsWith(SPRING_UNKNOWN_SESSION_PREFIX)) {
+                String id = t.getMessage().substring(SPRING_UNKNOWN_SESSION_PREFIX.length());
+                return id.isBlank() ? null : id;
+            }
+        }
+        return null;
     }
 
     private static boolean isExpectedRejection(@Nullable Throwable ex) {

@@ -63,7 +63,7 @@ class ContactRepositoryUpdateIfNotTerminalTest {
         // ContactRepository nie jest beanem Spring w testach jednostkowych –
         // tworzymy instancję ręcznie i wstrzykujemy mock przez ReflectionTestUtils.
         // ObjectMapper jest potrzebny do konstruktora, ale nie jest używany przez testowaną metodę.
-        contactRepository = new ContactRepository(jdbcTemplate, new com.fasterxml.jackson.databind.ObjectMapper());
+        contactRepository = new ContactRepository(jdbcTemplate, new tools.jackson.databind.ObjectMapper());
         // EntityManager jest wymagany przez TenantAwareRepository – wstrzykujemy mock
         jakarta.persistence.EntityManager em = org.mockito.Mockito.mock(jakarta.persistence.EntityManager.class);
         ReflectionTestUtils.setField(contactRepository, "em", em);

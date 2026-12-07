@@ -1,6 +1,7 @@
 package com.contactcenter.domain.plugin;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import tools.jackson.databind.ObjectMapper;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
@@ -32,7 +33,10 @@ final class TestJarBuilder {
     static final String SDK_ENTRY_POINT_INTERFACE = "com/contactcenter/pluginsdk/PluginEntryPoint";
 
     private final Map<String, byte[]> entries = new LinkedHashMap<>();
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
+
+    /** Class file version of generated classes (default Java 21 = major 65). */
+    private int classFileVersion = Opcodes.V21;
 
     private TestJarBuilder() {
     }
@@ -48,9 +52,18 @@ final class TestJarBuilder {
     TestJarBuilder withManifest(Map<String, Object> manifestFields) {
         try {
             entries.put("META-INF/plugin-manifest.json", objectMapper.writeValueAsBytes(manifestFields));
-        } catch (IOException e) {
+        } catch (RuntimeException e) {
             throw new IllegalStateException(e);
         }
+        return this;
+    }
+
+    /**
+     * Sets the class file version (e.g. 69 for Java 25) used by the classes generated after this call.
+     * Raw int on purpose: it lets tests target bytecode newer than the ASM constants known at build time.
+     */
+    TestJarBuilder withClassFileVersion(int majorVersion) {
+        this.classFileVersion = majorVersion;
         return this;
     }
 
@@ -68,7 +81,7 @@ final class TestJarBuilder {
     TestJarBuilder withValidEntryPointClass(String fullyQualifiedClassName) {
         String internalName = fullyQualifiedClassName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
-        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null,
+        cw.visit(classFileVersion, Opcodes.ACC_PUBLIC, internalName, null,
                 "java/lang/Object", new String[]{SDK_ENTRY_POINT_INTERFACE});
 
         writeNoArgConstructor(cw);
@@ -100,7 +113,7 @@ final class TestJarBuilder {
     TestJarBuilder withPlainClass(String fullyQualifiedClassName) {
         String internalName = fullyQualifiedClassName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
-        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+        cw.visit(classFileVersion, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
         writeNoArgConstructor(cw);
         cw.visitEnd();
         entries.put(internalName + ".class", cw.toByteArray());
@@ -115,7 +128,7 @@ final class TestJarBuilder {
     TestJarBuilder withEntryPointClassUsingSetAccessible(String fullyQualifiedClassName) {
         String internalName = fullyQualifiedClassName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
-        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null,
+        cw.visit(classFileVersion, Opcodes.ACC_PUBLIC, internalName, null,
                 "java/lang/Object", new String[]{SDK_ENTRY_POINT_INTERFACE});
         writeNoArgConstructor(cw);
 
@@ -214,7 +227,7 @@ final class TestJarBuilder {
             Map<String, Object> manifestMap = objectMapper.readValue(manifestJsonBytes, Map.class);
             manifestMap.put("checksumSha256", checksum);
             return objectMapper.writeValueAsBytes(manifestMap);
-        } catch (IOException e) {
+        } catch (RuntimeException e) {
             throw new IllegalStateException(e);
         }
     }

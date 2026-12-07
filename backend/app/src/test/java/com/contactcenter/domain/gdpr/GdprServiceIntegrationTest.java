@@ -1,5 +1,6 @@
 package com.contactcenter.domain.gdpr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.customer.dto.AnonymizePreviewResponse;
 import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.domain.customer.Customer;
@@ -10,8 +11,8 @@ import com.contactcenter.domain.recording.RecordingService;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.AfterAll;
@@ -127,7 +128,7 @@ class GdprServiceIntegrationTest {
                 emailAttachmentStorageService,
                 new com.contactcenter.infrastructure.config.S3Properties(),
                 auditLogService,
-                new ObjectMapper());
+                JsonMappers.legacy());
 
         TenantContext.setTenantId(tenantA);
         TenantContext.setUserId(UUID.randomUUID());
@@ -317,11 +318,11 @@ class GdprServiceIntegrationTest {
             JsonNode created = readJsonColumn(
                     "SELECT new_value::text FROM audit_log WHERE action = 'CUSTOMER_CREATED' AND new_value->>'customerId' = ?",
                     customerId.toString());
-            assertThat(created.get("firstName").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("lastName").asText()).isEqualTo("[MASKED]");
+            assertThat(created.get("firstName").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("lastName").asString()).isEqualTo("[MASKED]");
             // pola nie-PII nietknięte
-            assertThat(created.get("source").asText()).isEqualTo("MANUAL");
-            assertThat(created.get("customerId").asText()).isEqualTo(customerId.toString());
+            assertThat(created.get("source").asString()).isEqualTo("MANUAL");
+            assertThat(created.get("customerId").asString()).isEqualTo(customerId.toString());
 
             JsonNode dispositionOld = readJsonColumn(
                     "SELECT old_value::text FROM audit_log WHERE action = 'CONTACT_DISPOSITION_SET' AND entity_id = ?",
@@ -329,11 +330,11 @@ class GdprServiceIntegrationTest {
             JsonNode dispositionNew = readJsonColumn(
                     "SELECT new_value::text FROM audit_log WHERE action = 'CONTACT_DISPOSITION_SET' AND entity_id = ?",
                     contactId);
-            assertThat(dispositionOld.get("remoteAddress").asText()).isEqualTo("[MASKED]");
-            assertThat(dispositionNew.get("remoteAddress").asText()).isEqualTo("[MASKED]");
+            assertThat(dispositionOld.get("remoteAddress").asString()).isEqualTo("[MASKED]");
+            assertThat(dispositionNew.get("remoteAddress").asString()).isEqualTo("[MASKED]");
             // pola operacyjne NIE-PII nietknięte
-            assertThat(dispositionNew.get("dispositionCode").asText()).isEqualTo("SALE");
-            assertThat(dispositionNew.get("status").asText()).isEqualTo("COMPLETED");
+            assertThat(dispositionNew.get("dispositionCode").asString()).isEqualTo("SALE");
+            assertThat(dispositionNew.get("status").asString()).isEqualTo("COMPLETED");
         }
 
         @Test
@@ -427,7 +428,7 @@ class GdprServiceIntegrationTest {
             byte[] zip = gdprService.exportCustomerData(customerId);
 
             Map<String, byte[]> entries = extractZipEntries(zip);
-            JsonNode contacts = new ObjectMapper().readTree(entries.get("contacts.json"));
+            JsonNode contacts = JsonMappers.legacy().readTree(entries.get("contacts.json"));
             assertThat(contacts.isArray()).isTrue();
             assertThat(contacts.size()).isEqualTo(total);
         }
@@ -549,7 +550,7 @@ class GdprServiceIntegrationTest {
     private JsonNode readJsonColumn(String sql, Object... params) {
         String text = jdbc.queryForObject(sql, String.class, params);
         try {
-            return new ObjectMapper().readTree(text);
+            return JsonMappers.legacy().readTree(text);
         } catch (Exception e) {
             throw new AssertionError("nie udało się sparsować JSON: " + text, e);
         }

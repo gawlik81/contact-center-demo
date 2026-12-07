@@ -1,9 +1,9 @@
 /**
- * Server instants (FE-187). The backend writes the same `Instant` in two shapes:
- *  - STOMP / WebSocket (Spring's default converter): epoch SECONDS as a JSON number with up to
- *    9 decimals, e.g. `1793787330.123456000`;
- *  - REST (and, after the Jackson 3 upgrade, probably WebSocket too): an ISO-8601 string,
- *    e.g. `2026-11-04T10:15:30.123456Z`.
+ * Server instants (FE-187). The backend writes an `Instant` as an ISO-8601 string, e.g.
+ * `2026-11-04T10:15:30.123456Z`, both in REST and in STOMP / WebSocket frames (production
+ * mapper: `write-dates-as-timestamps: false`). The numeric shape (epoch SECONDS as a JSON number
+ * with up to 9 decimals, e.g. `1793787330.123456000`) was written by the pre-Jackson-3 STOMP
+ * converter and is still accepted here for older payloads / defensive parsing.
  * Every consumer of a server date must go through these helpers so both shapes work; never call
  * `new Date(x)` on a `ServerInstant` (a number in seconds becomes January 1970).
  */

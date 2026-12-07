@@ -1,14 +1,15 @@
 package com.contactcenter.infrastructure.websocket;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.plugin.runtime.PluginSyncEnvelope;
 import com.contactcenter.domain.websocket.SessionCloseReason;
 import com.contactcenter.golden.GoldenJson;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
+import tools.jackson.core.JacksonException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * (c) the wire JSON the OLD instances produce must still parse into the same fields and verify. Each test pins one of
  * those, with a FIXED secret, FIXED clock and the signature literal frozen in the golden file.
  *
- * <p>ObjectMapper: the envelopes own a private static {@code new ObjectMapper()} (not the Spring bean), so the
+ * <p>ObjectMapper: the envelopes own a private static {@code JsonMappers.legacy()} (not the Spring bean), so the
  * production code path is exercised directly via {@code toJson()}/{@code fromJson()}.
  */
 @DisplayName("Golden JSON - Redis cc:ws:* envelopes and HMAC (BE-277)")
@@ -48,7 +49,7 @@ class RedisEnvelopeGoldenJsonTest {
     private static final UUID INSTALLATION = UUID.fromString("77777777-7777-4777-8777-777777777777");
     private static final UUID PLUGIN_VERSION = UUID.fromString("88888888-8888-4888-8888-888888888888");
 
-    private static final ObjectMapper READER = new ObjectMapper();
+    private static final ObjectMapper READER = JsonMappers.legacy();
 
     /** WS event JSON text as the messaging converter produces it; non-ASCII, quotes and '/' on purpose. */
     private static final String EVENT_JSON = "{\"eventType\":\"CONTACT_ASSIGNED\",\"tenantId\":\"" + TENANT
@@ -220,7 +221,7 @@ class RedisEnvelopeGoldenJsonTest {
 
         assertThatThrownBy(
                         () -> WebSocketSessionControlEnvelope.fromJson(wire.getBytes(StandardCharsets.UTF_8)))
-                .isInstanceOf(IOException.class);
+                .isInstanceOf(JacksonException.class);
     }
 
     // =========================================================================

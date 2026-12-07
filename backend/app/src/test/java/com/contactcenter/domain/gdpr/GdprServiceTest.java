@@ -1,5 +1,6 @@
 package com.contactcenter.domain.gdpr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.customer.dto.AnonymizePreviewResponse;
 import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.domain.customer.Customer;
@@ -10,8 +11,7 @@ import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.recording.RecordingService;
 import com.contactcenter.infrastructure.config.S3Properties;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -80,7 +80,7 @@ class GdprServiceTest {
                 emailAttachmentStorageService,
                 new S3Properties(),
                 auditLogService,
-                new ObjectMapper().registerModule(new JavaTimeModule())
+                JsonMappers.legacy()
         );
     }
 

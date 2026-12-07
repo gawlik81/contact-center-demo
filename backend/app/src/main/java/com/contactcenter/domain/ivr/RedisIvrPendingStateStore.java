@@ -1,8 +1,9 @@
 package com.contactcenter.domain.ivr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,8 +54,9 @@ class RedisIvrPendingStateStore implements IvrPendingStateStore {
     /** Jedyne źródło domyślnego TTL (nie powielać w application.yml). */
     static final String DEFAULT_TTL = "PT2M";
 
-    private static final ObjectMapper JSON = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper JSON = JsonMappers.legacyBuilder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
 
     private final StringRedisTemplate redis;
     private final Duration ttl;

@@ -1,10 +1,11 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import com.contactcenter.domain.routing.RoutingService;
 import com.contactcenter.infrastructure.lock.AgentAssignmentLock;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -962,13 +963,7 @@ class ContactRepository extends TenantAwareRepository {
 
   /** Konwersja wartości kolumny {@code timestamptz} z natywnego zapytania (BE-126, BE-222). */
   private static Instant toInstant(Object value) {
-    if (value instanceof java.sql.Timestamp ts) {
-      return ts.toInstant();
-    }
-    if (value instanceof java.time.OffsetDateTime odt) {
-      return odt.toInstant();
-    }
-    return (Instant) value;
+    return NativeRowValues.toInstant(value);
   }
 
   /**
@@ -1769,7 +1764,7 @@ class ContactRepository extends TenantAwareRepository {
     try {
       return objectMapper.writeValueAsString(metadata);
     }
-    catch (JsonProcessingException e) {
+    catch (JacksonException e) {
       log.warn("[ContactRepo] Błąd serializacji channelMetadata: {}", e.getMessage());
       throw new IllegalArgumentException("channelMetadata nie może zostać zserializowane do JSON: "
           + e.getOriginalMessage(), e);

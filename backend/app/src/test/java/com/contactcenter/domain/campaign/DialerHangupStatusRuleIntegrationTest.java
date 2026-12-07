@@ -1,12 +1,13 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.telephony.CallEvent;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -55,7 +56,7 @@ class DialerHangupStatusRuleIntegrationTest {
         jdbc = new JdbcTemplate(pool);
         ctx = JpaTestContext.create(pool, new Class<?>[]{}, new Class<?>[]{CampaignContactRepository.class}, c -> {
             c.getBeanFactory().registerSingleton("jdbcTemplate", jdbc);
-            c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+            c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
         });
         realRepository = ctx.getBean(CampaignContactRepository.class);
     }

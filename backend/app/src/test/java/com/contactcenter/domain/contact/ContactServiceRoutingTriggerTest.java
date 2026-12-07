@@ -1,5 +1,6 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.campaign.CampaignService;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.disposition.CustomDispositionService;
@@ -10,7 +11,7 @@ import com.contactcenter.domain.routing.ReleaseExclusionStore;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.telephony.TelephonyEventPublisher;
 import com.contactcenter.domain.user.AgentAvailabilityRefreshedEvent;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class ContactServiceRoutingTriggerTest {
         service = new ContactServiceImpl(repository, null, null, mock(RecordingService.class),
                 mock(EmailMessageService.class), mock(QueueService.class), mock(CustomerService.class),
                 mock(CampaignService.class), mock(CustomDispositionService.class), mock(ContactEventService.class),
-                mock(TelephonyAdapter.class), mock(TelephonyEventPublisher.class), new ObjectMapper(),
+                mock(TelephonyAdapter.class), mock(TelephonyEventPublisher.class), JsonMappers.legacy(),
                 mock(RabbitTemplate.class), mock(ReleaseExclusionStore.class));
         service.setRoutingTriggerPublisher(publisher);
     }

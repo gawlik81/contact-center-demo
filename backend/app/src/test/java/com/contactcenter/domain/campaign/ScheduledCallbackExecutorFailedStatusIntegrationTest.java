@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
@@ -8,7 +9,7 @@ import com.contactcenter.domain.user.UserService;
 import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterAll;
@@ -60,7 +61,7 @@ class ScheduledCallbackExecutorFailedStatusIntegrationTest {
         ctx = JpaTestContext.create(appPool, new Class<?>[]{ScheduledCallback.class},
                 new Class<?>[]{ScheduledCallbackRepository.class}, c -> {
                     c.getBeanFactory().registerSingleton("jdbcTemplate", appJdbc);
-                    c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+                    c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
                 });
         callbackRepository = ctx.getBean(ScheduledCallbackRepository.class);
     }

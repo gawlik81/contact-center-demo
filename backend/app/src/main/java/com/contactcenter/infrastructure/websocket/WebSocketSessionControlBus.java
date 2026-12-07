@@ -14,7 +14,6 @@ import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -135,7 +134,7 @@ public class WebSocketSessionControlBus {
         WebSocketSessionControlEnvelope envelope;
         try {
             envelope = WebSocketSessionControlEnvelope.fromJson(body);
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             drop("malformed");
             return;
         }

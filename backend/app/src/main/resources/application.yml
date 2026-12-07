@@ -32,7 +32,7 @@ spring:
       ddl-auto: validate
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
+        # (no explicit dialect: Hibernate 7 detects PostgreSQLDialect from the connection; setting it is deprecated)
         # Formatowanie SQL w logach (nadpisywane per profil)
         format_sql: false
         # Typy PostgreSQL-specific (JSONB, UUID)
@@ -96,10 +96,14 @@ spring:
   # Jackson – serializacja JSON
   # ---------------------------------------------------------------------------
   jackson:
-    # Daty jako ISO-8601 (nie jako timestamp UNIX)
-    serialization:
-      write-dates-as-timestamps: false
-      write-durations-as-timestamps: false
+    # Jackson 3 (Boot 4): keep the Jackson 2 defaults of the REST contract (property order, enums via name(),
+    # FAIL_ON_NULL_FOR_PRIMITIVES off, ...). Guarded by the golden JSON tests (RestDtoGoldenJsonTest).
+    use-jackson2-defaults: true
+    # Daty jako ISO-8601 (nie jako timestamp UNIX); in Jackson 3 these features live under datatype.datetime
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false
+        write-durations-as-timestamps: false
     deserialization:
       fail-on-unknown-properties: false
     default-property-inclusion: non_null
@@ -163,10 +167,12 @@ management:
     diskspace:
       enabled: false
   # Micrometer / Prometheus
-  metrics:
-    export:
-      prometheus:
+  # Key compatible with Boot 3.x (formerly management.metrics.export.prometheus.enabled)
+  prometheus:
+    metrics:
+      export:
         enabled: false
+  metrics:
     tags:
       application: ${spring.application.name}
   info:
@@ -254,6 +260,10 @@ websocket:
   # Dozwolone origins dla WebSocket/SockJS handshake
   # Analogicznie do cors.allowed-origins; nadpisywalne przez ENV var (prod: domena SPA)
   allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:http://localhost:4200,http://localhost:3000}
+  # Write timeout (ms) of the close frame sent after a STOMP ERROR frame (Tomcat 11 default is 50 ms - too short, the client
+  # then sees 1006 instead of 1002 + reason). Kept low (1 s): the close runs on the shared clientOutboundChannel pool, so a
+  # long timeout could block frame delivery to other agents.
+  close-send-timeout-ms: ${WEBSOCKET_CLOSE_SEND_TIMEOUT_MS:1000}
   # BE-175 / ADR-14 opcja B: fan-out zdarzeń WS między instancjami (Redis pub/sub -> lokalny SimpleBroker).
   # enabled=false => zdarzenia tylko do sesji instancji publikującej (poprawne wyłącznie dla 1 repliki).
   fanout:

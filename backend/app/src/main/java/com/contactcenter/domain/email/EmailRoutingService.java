@@ -1,5 +1,6 @@
 package com.contactcenter.domain.email;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.queue.QueueService;
 import lombok.RequiredArgsConstructor;
@@ -34,8 +35,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 class EmailRoutingService {
 
-    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER =
-            new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final tools.jackson.databind.ObjectMapper MAPPER = JsonMappers.legacy();
 
     private final EmailMessageRepository emailMessageRepository;
     private final EmailEventPublisher emailEventPublisher;

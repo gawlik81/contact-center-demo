@@ -14,7 +14,7 @@ import com.contactcenter.pluginsdk.model.ContactEvent;
 import com.contactcenter.pluginsdk.model.CustomerSyncRequest;
 import com.contactcenter.pluginsdk.model.DispositionEvent;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;

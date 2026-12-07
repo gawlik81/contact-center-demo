@@ -1,7 +1,8 @@
 package com.contactcenter.domain.email;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.infrastructure.config.S3Properties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,7 @@ class EmailEmlServiceTest {
         S3Properties props = new S3Properties();
         props.setBucket("bucket");
         service = new EmailEmlService(s3Client, mock(S3Presigner.class), props,
-                mock(EmailAttachmentStorageService.class), new ObjectMapper());
+                mock(EmailAttachmentStorageService.class), JsonMappers.legacy());
     }
 
     private static EmailMessage message() {

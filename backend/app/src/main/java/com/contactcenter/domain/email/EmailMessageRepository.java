@@ -1,5 +1,6 @@
 package com.contactcenter.domain.email;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -750,16 +751,7 @@ class EmailMessageRepository extends TenantAwareRepository {
      * {@code java.sql.Timestamp}, {@code Instant} albo {@code OffsetDateTime} — wszystkie trzy obsługiwane.
      */
     static Instant toInstant(Object value) {
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof java.sql.Timestamp ts) {
-            return ts.toInstant();
-        }
-        if (value instanceof java.time.OffsetDateTime odt) {
-            return odt.toInstant();
-        }
-        return (Instant) value;
+        return NativeRowValues.toInstant(value);
     }
 
     // =========================================================================

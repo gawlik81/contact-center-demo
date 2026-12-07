@@ -11,7 +11,7 @@ decision in the ticket.
 
 Comparison is semantic and STRICT (`org.skyscreamer.jsonassert`, `JSONCompareMode.STRICT`: no extra/missing fields,
 array order matters, a number is not a string). Byte for byte comparison is used only for `redis/` (envelopes and cache
-values) and for ONE WebSocket test that pins the numeric Instant format.
+values) and for ONE WebSocket test that pins the exact Instant text format.
 Helper: `src/test/java/com/contactcenter/golden/GoldenJson.java`. All values are fake fixtures (no real tokens/secrets).
 
 | Directory    | Pins                                                                 | Test class                                  |

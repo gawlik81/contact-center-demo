@@ -10,9 +10,9 @@ import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.recording.RecordingService;
 import com.contactcenter.infrastructure.config.S3Properties;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -162,7 +162,7 @@ class GdprServiceImpl implements GdprService {
         Map<String, Integer> counts = new LinkedHashMap<>();
         JsonNode countsNode = result.get("counts");
         if (countsNode != null) {
-            countsNode.fields().forEachRemaining(e -> counts.put(e.getKey(), e.getValue().asInt()));
+            countsNode.properties().forEach(e -> counts.put(e.getKey(), e.getValue().asInt()));
         }
         int s3ObjectsToDelete = result.has("s3_keys") ? result.get("s3_keys").size() : 0;
 
@@ -264,8 +264,8 @@ class GdprServiceImpl implements GdprService {
         Map<String, Object> manifest = new LinkedHashMap<>();
         manifest.put("customerId", customerId);
         manifest.put("tenantId", tenantId);
-        manifest.put("exportGeneratedAt", exportResult.path("export_generated_at").asText(null));
-        manifest.put("legalBasis", exportResult.path("legal_basis").asText(null));
+        manifest.put("exportGeneratedAt", exportResult.path("export_generated_at").asString(null));
+        manifest.put("legalBasis", exportResult.path("legal_basis").asString(null));
         manifest.put("matchedByLink", exportResult.path("matched_by_link").asInt(0));
         manifest.put("matchedByIdentifier", exportResult.path("matched_by_identifier").asInt(0));
         manifest.put("s3Objects", buildS3Manifest(tenantId, exportResult.get("s3_keys")));
@@ -286,7 +286,7 @@ class GdprServiceImpl implements GdprService {
 
         Duration ttl = Duration.ofMinutes(s3Properties.getPresignedUrlExpirationMinutes());
         for (JsonNode keyNode : s3KeysNode) {
-            String key = keyNode.asText(null);
+            String key = keyNode.asString(null);
             if (key == null || key.isBlank()) {
                 continue;
             }
@@ -335,7 +335,7 @@ class GdprServiceImpl implements GdprService {
     private JsonNode parseJson(String json) {
         try {
             return objectMapper.readTree(json);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new GdprException("Nie udało się sparsować odpowiedzi JSON funkcji RODO", e);
         }
     }
@@ -346,8 +346,8 @@ class GdprServiceImpl implements GdprService {
         }
         List<String> result = new ArrayList<>(array.size());
         array.forEach(node -> {
-            if (node.isTextual() && !node.asText().isBlank()) {
-                result.add(node.asText());
+            if (node.isString() && !node.asString().isBlank()) {
+                result.add(node.asString());
             }
         });
         return List.copyOf(result);

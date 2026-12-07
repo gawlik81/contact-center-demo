@@ -26,6 +26,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
@@ -138,7 +139,7 @@ class RoutingServiceTransactionBoundaryIntegrationTest {
     /** The service exactly as the container would expose it: wrapped by the {@code @Transactional} interceptor. */
     private RoutingService transactionalProxy() {
         ProxyFactory factory = new ProxyFactory(service);
-        factory.addAdvice(new TransactionInterceptor(routingTm, new AnnotationTransactionAttributeSource()));
+        factory.addAdvice(new TransactionInterceptor((TransactionManager) routingTm, new AnnotationTransactionAttributeSource()));
         return (RoutingService) factory.getProxy();
     }
 

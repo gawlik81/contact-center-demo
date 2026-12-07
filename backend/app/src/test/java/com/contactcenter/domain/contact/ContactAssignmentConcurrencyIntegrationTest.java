@@ -1,9 +1,10 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -63,7 +64,7 @@ class ContactAssignmentConcurrencyIntegrationTest {
                 new Class<?>[]{ContactRepository.class},
                 c -> {
                     c.getBeanFactory().registerSingleton("jdbcTemplate", appJdbc);
-                    c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+                    c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
                 });
         repository = ctx.getBean(ContactRepository.class);
     }

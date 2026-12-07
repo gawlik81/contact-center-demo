@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.zaxxer.hikari.HikariDataSource;
@@ -11,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import com.contactcenter.api.user.dto.AgentStatusChangedEvent;
 import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.domain.user.UserService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.amqp.core.Message;
@@ -124,8 +125,8 @@ class DialerAfterContactStatusSinceIntegrationTest {
         AgentStatusChangedEvent event = AgentStatusChangedEvent.of(busy, tenantId, UserStatus.BUSY,
                 UserStatus.AFTER_CONTACT, sinceCaptor.getValue());
         Message wire = new Jackson2JsonMessageConverter().toMessage(event, new MessageProperties());
-        java.util.Map<String, String> map = new ObjectMapper().readValue(wire.getBody(),
-                new com.fasterxml.jackson.core.type.TypeReference<>() { });
+        java.util.Map<String, String> map = JsonMappers.legacy().readValue(wire.getBody(),
+                new tools.jackson.core.type.TypeReference<>() { });
         assertThat(map.get("userId")).isEqualTo(busy.toString());
         assertThat(map.get("newStatus")).isEqualTo("AFTER_CONTACT");
         assertThat(Instant.parse(map.get("statusSince"))).isEqualTo(since(busy));

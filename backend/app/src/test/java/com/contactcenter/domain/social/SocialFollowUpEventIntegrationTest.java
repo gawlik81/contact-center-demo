@@ -1,5 +1,7 @@
 package com.contactcenter.domain.social;
 
+import tools.jackson.databind.cfg.DateTimeFeature;
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.websocket.ContactMessageReceivedPublisher;
@@ -8,9 +10,8 @@ import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
 import com.contactcenter.infrastructure.social.SocialAdapterRegistry;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -160,11 +161,10 @@ class SocialFollowUpEventIntegrationTest {
         assertThat(p.messageId()).isEqualTo(messageId.toString());
         assertThat(p.receivedAt()).isNotNull();
 
-        String json = new ObjectMapper().registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).writeValueAsString(p);
+        String json = JsonMappers.legacyBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build().writeValueAsString(p);
         assertThat(json).doesNotContain("Tajna").doesNotContain(SENDER);
-        assertThat(new ObjectMapper().readTree(json).fieldNames())
-                .toIterable().containsExactlyInAnyOrder("contactId", "channel", "messageId", "receivedAt");
+        assertThat(JsonMappers.legacy().readTree(json).propertyNames())
+                .containsExactlyInAnyOrder("contactId", "channel", "messageId", "receivedAt");
     }
 
     @Test

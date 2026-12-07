@@ -1,5 +1,6 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.contact.dto.ActiveContactResponse;
 import com.contactcenter.domain.campaign.CampaignService;
 import com.contactcenter.domain.customer.CustomerService;
@@ -15,7 +16,7 @@ import com.contactcenter.domain.user.UserService;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +29,7 @@ import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.interceptor.MatchAlwaysTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 
@@ -70,7 +72,7 @@ class ContactActiveContactsLookupFallbackIntegrationTest {
                 new Class<?>[]{ContactRepository.class},
                 c -> {
                     c.getBeanFactory().registerSingleton("jdbcTemplate", jdbc);
-                    c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+                    c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
                     c.getBeanFactory().registerSingleton("userService", mock(UserService.class));
                     c.getBeanFactory().registerSingleton("extensionPointPublisher", mock(ExtensionPointPublisher.class));
                     c.registerBean(ContactServiceImpl.class, () -> {
@@ -86,7 +88,7 @@ class ContactActiveContactsLookupFallbackIntegrationTest {
                                 mock(EmailMessageService.class), queueService, customerService,
                                 mock(CampaignService.class), mock(CustomDispositionService.class),
                                 mock(ContactEventService.class), mock(TelephonyAdapter.class),
-                                mock(TelephonyEventPublisher.class), new ObjectMapper(), mock(RabbitTemplate.class),
+                                mock(TelephonyEventPublisher.class), JsonMappers.legacy(), mock(RabbitTemplate.class),
                                 mock(ReleaseExclusionStore.class));
                     });
                 });
@@ -96,7 +98,7 @@ class ContactActiveContactsLookupFallbackIntegrationTest {
     private static <T> T transactional(PlatformTransactionManager tm, T target, Class<T> type) {
         ProxyFactory factory = new ProxyFactory(target);
         factory.setInterfaces(type);
-        factory.addAdvice(new TransactionInterceptor(tm, new MatchAlwaysTransactionAttributeSource()));
+        factory.addAdvice(new TransactionInterceptor((TransactionManager) tm, new MatchAlwaysTransactionAttributeSource()));
         @SuppressWarnings("unchecked")
         T proxy = (T) factory.getProxy();
         return proxy;

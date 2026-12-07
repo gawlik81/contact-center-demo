@@ -1,11 +1,12 @@
 package com.contactcenter.domain.websocket;
 
+import tools.jackson.databind.cfg.DateTimeFeature;
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.user.dto.AgentStatusChangedEvent;
 import com.contactcenter.domain.user.AppUser.UserStatus;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -25,8 +26,7 @@ import static org.mockito.Mockito.verify;
 @DisplayName("agent.status.changed reason (BE-210)")
 class AgentStatusReasonTest {
 
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final ObjectMapper mapper = JsonMappers.legacyBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
     private final UUID tenant = UUID.randomUUID();
     private final UUID agent = UUID.randomUUID();
 
@@ -39,7 +39,7 @@ class AgentStatusReasonTest {
         JsonNode manual = mapper.valueToTree(AgentStatusChangedEvent.of(agent, tenant, UserStatus.AVAILABLE,
                 UserStatus.BREAK, since));
 
-        assertThat(auto.get("reason").asText()).isEqualTo("PRESENCE_TIMEOUT");
+        assertThat(auto.get("reason").asString()).isEqualTo("PRESENCE_TIMEOUT");
         assertThat(manual.has("reason")).isFalse();
     }
 
@@ -79,9 +79,9 @@ class AgentStatusReasonTest {
 
         assertThat(ws.eventType()).isEqualTo("AGENT_STATUS_CHANGED");
         JsonNode json = mapper.valueToTree(ws);
-        assertThat(json.get("payload").get("reason").asText()).isEqualTo("PRESENCE_TIMEOUT");
-        assertThat(json.get("payload").get("status").asText()).isEqualTo("OFFLINE");
-        assertThat(json.get("payload").get("agentId").asText()).isEqualTo(agent.toString());
+        assertThat(json.get("payload").get("reason").asString()).isEqualTo("PRESENCE_TIMEOUT");
+        assertThat(json.get("payload").get("status").asString()).isEqualTo("OFFLINE");
+        assertThat(json.get("payload").get("agentId").asString()).isEqualTo(agent.toString());
     }
 
     @Test

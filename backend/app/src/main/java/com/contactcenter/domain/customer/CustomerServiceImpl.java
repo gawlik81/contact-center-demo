@@ -1,5 +1,6 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.customer.dto.CreateCustomerRequest;
 import com.contactcenter.api.customer.dto.CustomerLookupResponse;
@@ -364,14 +365,8 @@ class CustomerServiceImpl implements CustomerService {
                 UUID contactId = row[0] instanceof UUID u ? u : (row[0] != null ? UUID.fromString(row[0].toString()) : null);
                 String channel = row[1] != null ? row[1].toString() : null;
                 String status = row[2] != null ? row[2].toString() : null;
-                String date = null;
-                if (row[3] instanceof java.sql.Timestamp ts) {
-                    date = ts.toInstant().toString();
-                } else if (row[3] instanceof Instant inst) {
-                    date = inst.toString();
-                } else if (row[3] instanceof java.time.OffsetDateTime odt) {
-                    date = odt.toInstant().toString();
-                }
+                Instant started = NativeRowValues.toInstant(row[3]);
+                String date = started != null ? started.toString() : null;
                 String notes = row[4] != null ? row[4].toString() : null;
                 result.add(new CustomerLookupResponse.ContactSummaryDto(contactId, channel, status, date, null, notes));
             }

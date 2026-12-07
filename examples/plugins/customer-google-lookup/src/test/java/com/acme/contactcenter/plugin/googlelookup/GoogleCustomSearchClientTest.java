@@ -1,5 +1,6 @@
 package com.acme.contactcenter.plugin.googlelookup;
 
+import com.contactcenter.pluginsdk.DbEgressClient;
 import com.contactcenter.pluginsdk.HttpEgressClient;
 import com.contactcenter.pluginsdk.HttpResponse;
 import com.contactcenter.pluginsdk.PluginConfig;
@@ -133,6 +134,11 @@ class GoogleCustomSearchClientTest {
                     throw new UnsupportedOperationException("nieużywane w tym teście");
                 }
             };
+        }
+
+        @Override
+        public DbEgressClient dbClient() {
+            throw new UnsupportedOperationException("nieużywane w tym teście");
         }
 
         @Override

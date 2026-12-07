@@ -7,8 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -63,22 +63,22 @@ class PluginUiSdkStaticAssetIT {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private UnauthorizedMetrics unauthorizedMetrics;
 
-    @MockBean
+    @MockitoBean
     private JwtParser jwtParser;
 
-    @MockBean
+    @MockitoBean
     private TokenBlacklistService tokenBlacklistService;
 
-    @MockBean
+    @MockitoBean
     private TokenRevocationService tokenRevocationService;
 
-    @MockBean
+    @MockitoBean
     private com.contactcenter.domain.tenant.TenantStatusGate tenantStatusGate;
 
-    @MockBean
+    @MockitoBean
     private UserService userService;
 
     @Test

@@ -1,8 +1,9 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
@@ -42,7 +43,7 @@ public final class VoiceAssignmentHarness implements AutoCloseable {
         this.ctx = JpaTestContext.create(pool, new Class<?>[]{Contact.class}, new Class<?>[]{ContactRepository.class},
                 c -> {
                     c.getBeanFactory().registerSingleton("jdbcTemplate", jdbc);
-                    c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+                    c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
                     c.getEnvironment().getPropertySources().addFirst(new MapPropertySource("be230",
                             Map.of("agent-assignment.lock-timeout-ms", lockTimeoutMs)));
                 });

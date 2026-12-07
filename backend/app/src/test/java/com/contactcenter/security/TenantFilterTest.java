@@ -1,8 +1,9 @@
 package com.contactcenter.security;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.security.JwtParser.JwtClaims;
 import com.contactcenter.security.JwtParser.JwtValidationException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +55,7 @@ class TenantFilterTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonMappers.legacy();
         meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
         tenantFilter = new TenantFilter(jwtParser, objectMapper, new UnauthorizedMetrics(meters));
     }
@@ -383,7 +384,7 @@ class TenantFilterTest {
     class UniformDetailAndMetrics {
 
         private String detailOf(MockHttpServletResponse response) throws Exception {
-            return objectMapper.readTree(response.getContentAsString()).get("detail").asText();
+            return objectMapper.readTree(response.getContentAsString()).get("detail").asString();
         }
 
         private MockHttpServletResponse writtenByEntryPoint() throws Exception {

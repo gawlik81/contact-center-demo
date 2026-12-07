@@ -449,7 +449,7 @@ public class GlobalExceptionHandler {
             HandlerMethodValidationException ex, WebRequest request) {
 
         Map<String, TreeSet<String>> collected = new TreeMap<>();
-        ex.getAllValidationResults().forEach(result -> {
+        ex.getParameterValidationResults().forEach(result -> {
             MethodParameter mp = result.getMethodParameter();
             RequestParam rp = mp.getParameterAnnotation(RequestParam.class);
             PathVariable pv = mp.getParameterAnnotation(PathVariable.class);

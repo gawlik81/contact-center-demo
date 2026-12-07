@@ -4,8 +4,8 @@ import com.contactcenter.domain.contact.OccupiedSlot;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 
 import com.contactcenter.api.PagedResponse;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
@@ -421,7 +421,7 @@ class QueueRepository extends TenantAwareRepository {
         }
         try {
             return objectMapper.writeValueAsString(skills);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[QueueRepo] Błąd serializacji requiredSkills do JSON, fallback na []: {}", e.getMessage());
             return "[]";
         }

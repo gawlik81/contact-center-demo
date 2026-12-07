@@ -11,8 +11,8 @@ import com.contactcenter.domain.voicebot.VoicebotClient;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -1834,7 +1834,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
             String json = objectMapper.writeValueAsString(session);
             stringRedisTemplate.opsForValue().set(key, json, SESSION_TTL);
             log.trace("[IVR] Sesja zapisana: callId={}, nodeId={}", session.getCallId(), session.getCurrentNodeId());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[IVR] Błąd serializacji sesji: callId={}, error={}", session.getCallId(), e.getMessage());
         }
     }
@@ -1845,7 +1845,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         if (json == null) return null;
         try {
             return objectMapper.readValue(json, IvrSessionData.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[IVR] Błąd deserializacji sesji: callId={}, error={}", callId, e.getMessage());
             return null;
         }

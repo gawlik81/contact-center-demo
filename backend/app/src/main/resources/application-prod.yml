@@ -124,7 +124,7 @@ spring:
         retry:
           enabled: true
           initial-interval: 2000
-          max-attempts: 5
+          max-retries: 4  # Boot 4: retries AFTER the first delivery (was max-attempts: 5 total attempts)
           multiplier: 2.0
           max-interval: 30000
 
@@ -141,9 +141,9 @@ management:
       exposure:
         # W prod eksponujemy minimum (health, info) + metrics dla Prometheus
         include: health,info,metrics,prometheus
-  metrics:
-    export:
-      prometheus:
+  prometheus:
+    metrics:
+      export:
         enabled: ${PROMETHEUS_ENABLED:false}
 
 # =============================================================================

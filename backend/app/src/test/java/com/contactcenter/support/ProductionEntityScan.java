@@ -3,7 +3,7 @@ package com.contactcenter.support;
 import com.contactcenter.app.ContactCenterApplication;
 import jakarta.persistence.Entity;
 import org.springframework.beans.factory.config.BeanDefinition;
-import org.springframework.boot.autoconfigure.domain.EntityScan;
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
 
@@ -29,7 +29,6 @@ public final class ProductionEntityScan {
     }
 
     public static String[] scannedPackages() {
-        // TODO(upgrade Boot 4): EntityScan moves to org.springframework.boot.persistence.autoconfigure
         String[] packages = ContactCenterApplication.class.getAnnotation(EntityScan.class).basePackages();
         assertThat(packages)
                 .as("@EntityScan.basePackages of ContactCenterApplication (basePackageClasses/value are not read)")

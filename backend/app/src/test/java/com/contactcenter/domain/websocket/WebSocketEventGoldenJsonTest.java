@@ -5,13 +5,14 @@ import com.contactcenter.domain.telephony.CallEvent;
 import com.contactcenter.golden.GoldenJson;
 import com.contactcenter.infrastructure.config.WebSocketConfig;
 import com.contactcenter.infrastructure.websocket.WebSocketLocalDispatcher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.websocket.autoconfigure.servlet.WebSocketMessagingAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -48,11 +49,17 @@ import static org.mockito.Mockito.verify;
  *
  * <p><b>Which mapper:</b> events are written to STOMP clients by the broker messaging template's own converter
  * ({@link WebSocketLocalDispatcher#serialize}). {@link WebSocketConfig} does not override
- * {@code configureMessageConverters} (guarded by a test below), so Spring's DEFAULT messaging converter is used, which
- * is NOT the Spring Boot ObjectMapper bean (REST). The tests therefore build a minimal context with
- * {@code @EnableWebSocketMessageBroker} + the real {@link WebSocketLocalDispatcher} and let the framework create the
- * production converter; the real {@code application.yml} and {@code JacksonAutoConfiguration} are present so the
- * Boot mapper is available for the comparison test.
+ * {@code configureMessageConverters} (guarded by a test below), so the converter comes from Spring Boot's
+ * {@code WebSocketMessagingAutoConfiguration}, which wires the auto-configured Boot JsonMapper (the REST one) into the
+ * broker. The tests therefore build a minimal context with {@code @EnableWebSocketMessageBroker}, the real
+ * {@link WebSocketLocalDispatcher}, {@code JacksonAutoConfiguration} and {@code WebSocketMessagingAutoConfiguration}
+ * (plus the real {@code application.yml}) so the converter is the production one.
+ *
+ * <p>History (Boot 4 upgrade): the first version of these goldens was recorded WITHOUT
+ * {@code WebSocketMessagingAutoConfiguration}, i.e. with Spring's bare default converter (numeric epoch seconds,
+ * explicit nulls). That was not the production format: verified on Spring Boot 3.5.16 (full application context)
+ * that production used the Boot ObjectMapper (ISO-8601 instants, nulls omitted). The goldens were re-recorded on the
+ * Boot 3.5.16 code with the faithful context, and Boot 4 / Jackson 3 reproduces them unchanged.
  *
  * <p>Events are produced the way production produces them: the Rabbit-driven ones through the real
  * {@link RabbitToWebSocketRelay} (captured at the broadcaster), the others through the {@link WebSocketEvent}
@@ -64,7 +71,7 @@ class WebSocketEventGoldenJsonTest {
 
     @Configuration
     @EnableWebSocketMessageBroker
-    @ImportAutoConfiguration(JacksonAutoConfiguration.class)
+    @ImportAutoConfiguration({JacksonAutoConfiguration.class, WebSocketMessagingAutoConfiguration.class})
     @Import(WebSocketLocalDispatcher.class)
     static class MiniBroker implements WebSocketMessageBrokerConfigurer {
         @Override
@@ -236,7 +243,7 @@ class WebSocketEventGoldenJsonTest {
     }
 
     @Test
-    @DisplayName("Instant number format pinned byte for byte: epoch seconds with 9 fractional digits (JSONAssert would read it as a double)")
+    @DisplayName("Instant format pinned byte for byte: ISO-8601 string with the exact fractional digits (JSONAssert is not strict about number/string formats of numerics)")
     void instantNumberFormatExactText() {
         Map<String, String> payload = Map.of("userId", AGENT.toString(), "tenantId", TENANT.toString(),
                 "newStatus", "OFFLINE", "statusSince", "2026-11-04T10:15:30.123456Z", "reason", "PRESENCE_TIMEOUT");
@@ -365,7 +372,7 @@ class WebSocketEventGoldenJsonTest {
     // =========================================================================
 
     @Test
-    @DisplayName("no WebSocketMessageBrokerConfigurer in the application customises the messaging converters (so the framework default is the production one)")
+    @DisplayName("no WebSocketMessageBrokerConfigurer in the application customises the messaging converters (so Boot's auto-configured converter is the production one)")
     void noConfigurerOverridesMessageConverters() {
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AssignableTypeFilter(WebSocketMessageBrokerConfigurer.class));
@@ -396,18 +403,14 @@ class WebSocketEventGoldenJsonTest {
     }
 
     @Test
-    @DisplayName("INCONSISTENCY pinned: STOMP writes an Instant as numeric epoch seconds, the REST/Boot mapper as ISO-8601 string")
-    void stompAndBootMapperWriteInstantsDifferently() throws Exception {
+    @DisplayName("STOMP and the REST/Boot mapper write an Instant identically (ISO-8601 string): the broker uses the Boot JsonMapper")
+    void stompAndBootMapperWriteInstantsIdentically() throws Exception {
         Instant instant = Instant.parse("2026-11-04T10:15:30.123456Z");
         String viaStomp = new String(dispatcher.serialize(
                 new WebSocketEvent("X", TENANT, null, instant)), StandardCharsets.UTF_8);
         String viaBoot = bootObjectMapper.writeValueAsString(new WebSocketEvent("X", TENANT, null, instant));
 
-        // Today the frontend receives numbers over STOMP (note: AgentStatusService.parseServerInstant expects an
-        // ISO string for statusSince, so the WS value is ignored there). Jackson 3 writes ISO strings by default:
-        // when this assertion flips, tell the frontend (the flip is an improvement for statusSince, a break for
-        // any consumer that reads the numeric form).
-        assertThat(viaStomp).contains("\"timestamp\":1793787330.123456000");
+        assertThat(viaStomp).contains("\"timestamp\":\"2026-11-04T10:15:30.123456Z\"");
         assertThat(viaBoot).contains("\"timestamp\":\"2026-11-04T10:15:30.123456Z\"");
     }
 }

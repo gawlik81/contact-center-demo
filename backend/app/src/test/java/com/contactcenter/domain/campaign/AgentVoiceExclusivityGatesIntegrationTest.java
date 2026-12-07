@@ -1,5 +1,6 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.AssignmentResult;
 import com.contactcenter.domain.contact.OccupiedSlot;
 import com.contactcenter.domain.contact.VoiceAssignmentHarness;
@@ -7,7 +8,7 @@ import com.contactcenter.infrastructure.lock.AdvisoryLockKeys;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -77,7 +78,7 @@ class AgentVoiceExclusivityGatesIntegrationTest {
         appJdbc = new JdbcTemplate(appPool);
         ctx = JpaTestContext.create(appPool, new Class<?>[]{}, new Class<?>[]{CampaignContactRepository.class, ScheduledCallbackRepository.class}, c -> {
             c.getBeanFactory().registerSingleton("jdbcTemplate", appJdbc);
-            c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+            c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
         });
         repository = ctx.getBean(CampaignContactRepository.class);
         callbackRepository = ctx.getBean(ScheduledCallbackRepository.class);

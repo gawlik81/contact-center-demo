@@ -4,7 +4,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import java.util.List;
@@ -32,16 +32,16 @@ public final class PostgresTestDatabase {
     private static final String DB_USER = "cc_test";
     private static final String DB_PASSWORD = "cc_test";
 
-    private static PostgreSQLContainer<?> container;
+    private static PostgreSQLContainer container;
 
     private PostgresTestDatabase() {
     }
 
     /** Zwraca kontener (startuje go i migruje schemat przy pierwszym wywołaniu). */
-    private static synchronized PostgreSQLContainer<?> container() {
+    private static synchronized PostgreSQLContainer container() {
         if (container == null) {
             TestcontainersSupport.ensureDockerApiVersion();
-            PostgreSQLContainer<?> started = new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+            PostgreSQLContainer started = new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
                     .withDatabaseName(DB_NAME)
                     .withUsername(DB_USER)
                     .withPassword(DB_PASSWORD);

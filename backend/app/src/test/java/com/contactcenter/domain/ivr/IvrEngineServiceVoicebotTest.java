@@ -1,12 +1,13 @@
 package com.contactcenter.domain.ivr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.voicebot.VoicebotClient;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -72,7 +73,7 @@ class IvrEngineServiceVoicebotTest {
 
     private final InMemoryIvrPendingStateStore pendingStateStore = new InMemoryIvrPendingStateStore();
     private IvrEngineServiceImpl ivrEngineService;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
 
     @BeforeEach
     void setUp() {

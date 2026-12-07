@@ -32,7 +32,7 @@
         <!-- Web MVC – REST API -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
 
         <!-- Spring Data JPA – repozytoria, encje -->
@@ -80,7 +80,7 @@
         <!-- Spring AOP – @Audited aspect, TenantContext cross-cutting concerns -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aop</artifactId>
+            <artifactId>spring-boot-starter-aspectj</artifactId>
         </dependency>
 
         <!-- ShedLock (BE-171): blokady rozproszone jobow @Scheduled; provider JDBC na tabeli shedlock -->
@@ -108,8 +108,8 @@
 
         <!-- Flyway – automatyczne migracje bazy danych przy starcie -->
         <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
         </dependency>
 
         <!-- Flyway PostgreSQL support (wymagane od Flyway 10.x) -->
@@ -147,6 +147,15 @@
 
         <!-- Jackson – serializacja/deserializacja JSON (już w starter-web) -->
         <!-- Jackson Datatype JSR310 – obsługa Java 8 Date/Time API -->
+        <!-- Jackson 3 (tools.jackson.*) is the application's JSON stack (comes with spring-boot-starter-webmvc);
+             java.time/jdk8/parameter-names are built into jackson-databind 3. -->
+        <!-- Jackson 2 stays on the classpath on purpose: Hibernate 7.2's JSON FormatMapper for jsonb columns
+             (@JdbcTypeCode(SqlTypes.JSON)) is still Jackson 2 based (it does findAndRegisterModules(), hence jsr310)
+             and jjwt-jackson uses it as well. Application code does not import com.fasterxml.jackson.databind. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.datatype</groupId>
             <artifactId>jackson-datatype-jsr310</artifactId>
@@ -226,7 +235,7 @@
 
         <!-- =================================================================
              Caffeine – per-tenant TwilioRestClient cache (BE-058)
-             Spring Boot 3.3.5 zarządza wersją przez BOM
+             Spring Boot 3.5.x zarządza wersją przez BOM
              ================================================================= -->
         <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>
@@ -295,15 +304,20 @@
             <artifactId>clickhouse-http-client</artifactId>
             <version>0.6.5</version>
         </dependency>
+        <!-- httpclient5: version from the Boot BOM (5.5.x); the 5.3.1 override caused NoClassDefFoundError
+             for TlsSocketStrategy in Boot 3.5 autoconfiguration -->
         <dependency>
             <groupId>org.apache.httpcomponents.client5</groupId>
             <artifactId>httpclient5</artifactId>
-            <version>5.3.1</version>
         </dependency>
+        <!-- LZ4 codec for the ClickHouse client (compression of HTTP payloads). The ClickHouse poms only declare
+             org.lz4:lz4-java as 'provided', so it is not transitive and we supply it. at.yawk.lz4 is the maintained
+             fork (same net.jpountz.* package, drop-in): org.lz4 1.8.0 is the last release of the old coordinate, its
+             Unsafe fallback triggers the JDK 24+ sun.misc.Unsafe::arrayBaseOffset warning, and it carries open CVEs. -->
         <dependency>
-            <groupId>org.lz4</groupId>
+            <groupId>at.yawk.lz4</groupId>
             <artifactId>lz4-java</artifactId>
-            <version>1.8.0</version>
+            <version>1.10.4</version>
         </dependency>
 
         <!-- =================================================================
@@ -326,7 +340,7 @@
         <dependency>
             <groupId>com.networknt</groupId>
             <artifactId>json-schema-validator</artifactId>
-            <version>1.5.6</version>
+            <version>3.0.9</version>
         </dependency>
 
         <!-- =================================================================
@@ -338,12 +352,12 @@
         <dependency>
             <groupId>org.ow2.asm</groupId>
             <artifactId>asm</artifactId>
-            <version>9.10.1</version>
+            <version>9.11.1</version>
         </dependency>
         <dependency>
             <groupId>org.ow2.asm</groupId>
             <artifactId>asm-tree</artifactId>
-            <version>9.10.1</version>
+            <version>9.11.1</version>
         </dependency>
 
         <!-- =================================================================
@@ -366,10 +380,32 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- Spring Security Test – mockowanie autoryzacji w testach -->
+        <!-- Boot 4: technology-specific test starters (test slices / auto-configuration moved out of spring-boot-test) -->
         <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-test</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Boot 4: TestRestTemplate lives in its own module and needs the REST client auto-configuration -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-resttestclient</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-restclient</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Spring Security Test (WithMockUser, SecurityMockMvc*) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
             <scope>test</scope>
         </dependency>
 
@@ -383,19 +419,19 @@
         <!-- Testcontainers – integracyjne testy z prawdziwą bazą PostgreSQL -->
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>junit-jupiter</artifactId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
 
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>postgresql</artifactId>
+            <artifactId>testcontainers-postgresql</artifactId>
             <scope>test</scope>
         </dependency>
 
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>rabbitmq</artifactId>
+            <artifactId>testcontainers-rabbitmq</artifactId>
             <scope>test</scope>
         </dependency>
 
@@ -461,17 +497,42 @@
                 </configuration>
             </plugin>
 
-            <!-- Maven Compiler – Java 21 + procesory adnotacji -->
+            <!-- Maven Compiler – Java 25 + procesory adnotacji -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
+            </plugin>
+
+            <!-- JDK 21+ (JEP 451): dynamic agent loading is warned about and will be blocked by default.
+                 Mockito (inline mock maker) is therefore attached at JVM start via -javaagent instead of
+                 self-attaching. dependency:properties exposes ${org.mockito:mockito-core:jar}. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>mockito-agent-path</id>
+                        <goals><goal>properties</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Surefire: @{argLine} keeps the JaCoCo agent (prepare-agent sets the argLine property);
+                 -javaagent for Mockito (see above); the native-access flag silences the JDK 24+ warning
+                 for System.loadLibrary callers on the test classpath (lz4-java). Test JVMs only. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} --enable-native-access=ALL-UNNAMED</argLine>
+                </configuration>
             </plugin>
 
             <!-- JaCoCo – pokrycie kodu testami -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.12</version>
+                <version>0.8.16</version>
                 <executions>
                     <execution>
                         <id>prepare-agent</id>

@@ -1,9 +1,10 @@
 package com.contactcenter.domain.queue;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -43,7 +44,7 @@ class QueueRepositoryNamesIntegrationTest {
         ctx = JpaTestContext.create(appPool, new Class<?>[]{Queue.class}, new Class<?>[]{QueueRepository.class},
                 c -> {
                     c.getBeanFactory().registerSingleton("jdbcTemplate", appJdbc);
-                    c.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+                    c.getBeanFactory().registerSingleton("objectMapper", JsonMappers.legacy());
                 });
         repository = ctx.getBean(QueueRepository.class);
     }

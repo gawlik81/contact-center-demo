@@ -6,8 +6,9 @@ import com.contactcenter.api.reports.dto.AgentReportParams;
 import com.contactcenter.api.reports.dto.AgentReportRow;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.infrastructure.config.RedisConfig;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
@@ -38,7 +39,7 @@ import java.util.UUID;
  *
  * <p>Cache: zamiast {@code @Cacheable} używamy ręcznego cachowania przez {@link StringRedisTemplate},
  * ponieważ {@code PagedResponse<AgentReportRow>} jest generycznym rekordem z zagnieżdżoną listą
- * i {@code GenericJackson2JsonRedisSerializer} wymaga typów non-final z metadanymi @class.
+ * i {@code GenericJacksonJsonRedisSerializer} wymaga typów non-final z metadanymi @class.
  * Ręczne podejście pozwala uniknąć problemów serializacji (analogiczna sytuacja jak z adminMetricsConfig
  * w RedisConfig dla AdminMetricsResponse).
  */
@@ -116,7 +117,7 @@ class ReportsServiceImpl implements ReportsService {
                 params.page() >= totalPages - 1
         );
 
-        // Zapisz do cache (TTL 5 min) – JSON string, unika problemu @class z GenericJackson2JsonRedisSerializer
+        // Zapisz do cache (TTL 5 min) – JSON string, unika problemu @class z GenericJacksonJsonRedisSerializer
         try {
             String json = objectMapper.writeValueAsString(response);
             stringRedisTemplate.opsForValue().set(cacheKey, json, Duration.ofSeconds(RedisConfig.TTL_REPORT_CACHE.toSeconds()));
@@ -274,7 +275,8 @@ class ReportsServiceImpl implements ReportsService {
     private AgentReportRow mapRowToDto(Object[] row) {
         UUID agentId = UUID.fromString(row[0].toString());
         String agentName = row[1] != null ? row[1].toString() : "Unknown";
-        LocalDate date = ((java.sql.Date) row[2]).toLocalDate();
+        // Hibernate 7 returns java.time.LocalDate for DATE columns (Hibernate 6: java.sql.Date) - accept both
+        LocalDate date = NativeRowValues.toLocalDate(row[2]);
         long contactsCount = ((Number) row[3]).longValue();
         double avgHandleTime = row[4] != null ? ((Number) row[4]).doubleValue() : 0.0;
         double avgWaitTime = row[5] != null ? ((Number) row[5]).doubleValue() : 0.0;

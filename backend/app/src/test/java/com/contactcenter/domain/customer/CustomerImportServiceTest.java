@@ -1,11 +1,11 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.customer.dto.CustomerImportStatusResponse;
 import com.contactcenter.api.customer.DeduplicationMode;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -70,8 +70,7 @@ class CustomerImportServiceTest {
 
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
 
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        ObjectMapper objectMapper = JsonMappers.legacy();
 
         service = new CustomerImportServiceImpl(
                 customerRepository,
@@ -850,7 +849,7 @@ class CustomerImportServiceTest {
 
             String gdprJson = (String) paramsCaptor.getValue().get(0)[7];
 
-            ObjectMapper mapper = new ObjectMapper();
+            ObjectMapper mapper = JsonMappers.legacy();
             @SuppressWarnings("unchecked")
             Map<String, Object> gdpr = mapper.readValue(gdprJson, Map.class);
 
@@ -887,7 +886,7 @@ class CustomerImportServiceTest {
 
             String gdprJson = (String) paramsCaptor.getValue().get(0)[7];
 
-            ObjectMapper mapper = new ObjectMapper();
+            ObjectMapper mapper = JsonMappers.legacy();
             @SuppressWarnings("unchecked")
             Map<String, Object> gdpr = mapper.readValue(gdprJson, Map.class);
 
@@ -922,7 +921,7 @@ class CustomerImportServiceTest {
 
             String gdprJson = (String) paramsCaptor.getValue().get(0)[7];
 
-            ObjectMapper mapper = new ObjectMapper();
+            ObjectMapper mapper = JsonMappers.legacy();
             @SuppressWarnings("unchecked")
             Map<String, Object> gdpr = mapper.readValue(gdprJson, Map.class);
 
@@ -1177,7 +1176,7 @@ class CustomerImportServiceTest {
 
             String gdprJson = (String) paramsCaptor.getValue().get(0)[7];
 
-            ObjectMapper mapper = new ObjectMapper();
+            ObjectMapper mapper = JsonMappers.legacy();
             @SuppressWarnings("unchecked")
             Map<String, Object> gdpr = mapper.readValue(gdprJson, Map.class);
 
@@ -1213,7 +1212,7 @@ class CustomerImportServiceTest {
 
             String gdprJson = (String) paramsCaptor.getValue().get(0)[7];
 
-            ObjectMapper mapper = new ObjectMapper();
+            ObjectMapper mapper = JsonMappers.legacy();
             @SuppressWarnings("unchecked")
             Map<String, Object> gdpr = mapper.readValue(gdprJson, Map.class);
 

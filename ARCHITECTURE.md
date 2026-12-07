@@ -233,7 +233,7 @@ WebSocket event flows.
 
 ### 3.2 Spring Boot Backend (Modular Monolith)
 
-Single Maven multi-module project (`backend/pom.xml` parent + `backend/app`), Java 21 /
+Single Maven multi-module project (`backend/pom.xml` parent + `backend/app`), Java 25 /
 Spring Boot 3.3.5. Code is organized by **technical layer first**, with domain modules as
 packages within each layer:
 
@@ -1193,7 +1193,7 @@ Boot's default `ProblemDetail`/exception handling provides.
 **Implemented today:**
 - `spring-boot-starter-actuator`, base path `/actuator`, `/actuator/health` used by Docker
   Compose healthchecks.
-- Prometheus registry conditionally enabled (`management.metrics.export.prometheus.enabled:
+- Prometheus registry conditionally enabled (`management.prometheus.metrics.export.enabled:
   ${PROMETHEUS_ENABLED:false}`) in `application-prod.yml` — present but off by default.
 - Application-level dashboards: `admin` module (`AdminMetricsController`, cross-tenant) and
   `supervisor` module (`SupervisorMetricsService`, per-tenant KPIs pushed over WebSocket) —
@@ -1438,7 +1438,7 @@ interface TelephonyAdapter {
 |-------|-----------|----------------|----------------|
 | Frontend framework | Angular | ^21.2.0, standalone components, no NgModules | |
 | Frontend language/tooling | TypeScript ~5.9.2, RxJS ~7.8.0, `@jsverse/transloco` ^8.3.0, Vitest, ESLint+Prettier | | |
-| Backend runtime | Java + Spring Boot | Java 21, Spring Boot 3.3.5 | Maven multi-module (`backend/pom.xml` + `backend/app`) |
+| Backend runtime | Java + Spring Boot | Java 25, Spring Boot 3.3.5 | Maven multi-module (`backend/pom.xml` + `backend/app`) |
 | Backend libs | JJWT (RS256), MapStruct, Lombok, springdoc-openapi, Resilience4j (where used), Caffeine | | |
 | AI / Voicebot service | Python + FastAPI + Uvicorn | `voicebot/` | Whisper (ASR), Anthropic/OpenAI SDKs (summaries), `aio_pika`, `pydantic-settings` |
 | Relational database | PostgreSQL | 16 (alpine) | Flyway `V001`-`V073+`, RLS |

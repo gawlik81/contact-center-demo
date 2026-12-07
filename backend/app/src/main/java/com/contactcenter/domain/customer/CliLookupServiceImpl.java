@@ -1,5 +1,6 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.infrastructure.config.RedisConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -283,10 +284,11 @@ class CliLookupServiceImpl implements CliLookupService {
 
     private Instant parseInstant(Object value) {
         if (value == null) return null;
-        if (value instanceof Instant instant) return instant;
-        if (value instanceof java.sql.Timestamp ts) return ts.toInstant();
-        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
-        log.warn("[CliLookup] Nieznany typ timestamp: type={}", value.getClass().getName());
-        return null;
+        try {
+            return NativeRowValues.toInstant(value);
+        } catch (IllegalArgumentException e) {
+            log.warn("[CliLookup] Nieznany typ timestamp: type={}", value.getClass().getName());
+            return null;
+        }
     }
 }

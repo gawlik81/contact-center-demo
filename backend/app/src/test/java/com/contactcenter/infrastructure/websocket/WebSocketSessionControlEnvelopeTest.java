@@ -43,11 +43,11 @@ class WebSocketSessionControlEnvelopeTest {
 
         String unknownType = "{\"v\":1,\"src\":\"x\",\"type\":\"CLOSE_EVERYTHING\",\"reason\":\"LOGOUT\",\"ts\":1}";
         assertThatThrownBy(() -> WebSocketSessionControlEnvelope.fromJson(bytes(unknownType)))
-                .isInstanceOf(java.io.IOException.class);
+                .isInstanceOf(tools.jackson.core.JacksonException.class);
         String unknownReason = "{\"v\":1,\"src\":\"x\",\"type\":\"CLOSE_USER\",\"userId\":\"" + USER
                 + "\",\"reason\":\"FROM_THE_FUTURE\",\"ts\":1}";
         assertThatThrownBy(() -> WebSocketSessionControlEnvelope.fromJson(bytes(unknownReason)))
-                .isInstanceOf(java.io.IOException.class);
+                .isInstanceOf(tools.jackson.core.JacksonException.class);
     }
 
     @Test

@@ -3,8 +3,8 @@ package com.contactcenter.domain.contact;
 import com.contactcenter.domain.exception.AiSummaryGenerationException;
 import com.contactcenter.domain.voicebot.VoicebotClient;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyNamingStrategies;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -69,8 +69,9 @@ class AiSummaryClient {
     ) {
         this.voicebotUrl = voicebotUrl;
         // Kopia Spring-owego ObjectMapper z SNAKE_CASE – zgodność z Pydantic po stronie Python
-        this.objectMapper = springObjectMapper.copy()
-                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        this.objectMapper = springObjectMapper.rebuild()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .build();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .version(HttpClient.Version.HTTP_1_1)
@@ -102,7 +103,7 @@ class AiSummaryClient {
                 request.channel(), request.provider());
         try {
             // Budujemy JSON ręcznie przez ObjectNode – pomijamy problemy z serializacją Java record
-            com.fasterxml.jackson.databind.node.ObjectNode node = objectMapper.createObjectNode();
+            tools.jackson.databind.node.ObjectNode node = objectMapper.createObjectNode();
             node.put("channel",          request.channel());
             node.put("content",          request.content());
             node.put("provider",         request.provider());

@@ -250,6 +250,8 @@ class RetentionPurgeServiceImpl implements RetentionPurgeService {
      *
      * @see #purgeContactInteractionsWithMessageDeletion(UUID, Instant) odpowiednik dla flagi = true
      */
+    // Deliberate use of the deprecated detachContactReferences: path for the delete-messages=false flag (D1 != A).
+    @SuppressWarnings("deprecation")
     private long purgeContactInteractionsLegacy(UUID tenantId, Instant cutoff) {
         long totalDeleted = 0;
         int effectiveBatchSize = effectiveBatchSize();

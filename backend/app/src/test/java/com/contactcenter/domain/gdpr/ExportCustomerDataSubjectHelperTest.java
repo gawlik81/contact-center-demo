@@ -1,8 +1,9 @@
 package com.contactcenter.domain.gdpr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.support.TestcontainersSupport;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationVersion;
@@ -10,7 +11,7 @@ import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -67,13 +68,13 @@ class ExportCustomerDataSubjectHelperTest {
     private static final String PASSWORD = "cc_test";
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
                     .withDatabaseName(PRE_DB)
                     .withUsername(USER)
                     .withPassword(PASSWORD);
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMappers.legacy();
 
     // ---- fixture ---------------------------------------------------------------------------
 
@@ -175,7 +176,7 @@ class ExportCustomerDataSubjectHelperTest {
     void afterMigration_exportSucceedsForSameCustomer() throws Exception {
         inRolledBackTx(POST_DB, c -> {
             JsonNode result = scalarJson(c, "SELECT export_customer_data(?, ?)", CUSTOMER, TENANT_A);
-            assertThat(result.get("legal_basis").asText()).isEqualTo("GDPR_ART_15_20");
+            assertThat(result.get("legal_basis").asString()).isEqualTo("GDPR_ART_15_20");
             return null;
         });
     }
@@ -194,49 +195,49 @@ class ExportCustomerDataSubjectHelperTest {
             assertThat(idsOf(result.get("contacts"), "contact_id")).containsExactlyInAnyOrder(
                     CONTACT_LINKED.toString(), CONTACT_IDENTIFIER.toString(), CONTACT_FROM_BRIDGE_RECORD.toString());
             JsonNode linkedContact = elementWithId(result.get("contacts"), "contact_id", CONTACT_LINKED);
-            assertThat(linkedContact.get("matched_by").asText()).isEqualTo("link");
-            assertThat(linkedContact.get("notes").asText()).isEqualTo("notatka agenta");
-            assertThat(linkedContact.get("recording_url").asText()).isEqualTo(RECORDING_KEY);
+            assertThat(linkedContact.get("matched_by").asString()).isEqualTo("link");
+            assertThat(linkedContact.get("notes").asString()).isEqualTo("notatka agenta");
+            assertThat(linkedContact.get("recording_url").asString()).isEqualTo(RECORDING_KEY);
             JsonNode identifierContact = elementWithId(result.get("contacts"), "contact_id", CONTACT_IDENTIFIER);
-            assertThat(identifierContact.get("matched_by").asText()).isEqualTo("identifier");
+            assertThat(identifierContact.get("matched_by").asString()).isEqualTo("identifier");
 
             // --- transcriptions / ai_summaries -- tylko dla kontaktu z customer_id
             assertThat(result.get("transcriptions")).hasSize(1);
-            assertThat(result.get("transcriptions").get(0).get("content").asText()).isEqualTo("tresc transkrypcji");
+            assertThat(result.get("transcriptions").get(0).get("content").asString()).isEqualTo("tresc transkrypcji");
             assertThat(result.get("ai_summaries")).hasSize(1);
-            assertThat(result.get("ai_summaries").get(0).get("summary").asText()).isEqualTo("podsumowanie AI");
+            assertThat(result.get("ai_summaries").get(0).get("summary").asString()).isEqualTo("podsumowanie AI");
 
             // --- email_messages: link + identifier, z metadanymi zalacznikow
             assertThat(result.get("email_messages")).hasSize(2);
             JsonNode linkedEmail = elementWithText(result.get("email_messages"), "matched_by", "link");
             JsonNode attachment = linkedEmail.get("attachments").get(0);
-            assertThat(attachment.get("filename").asText()).isEqualTo("zal.pdf");
-            assertThat(attachment.get("content_type").asText()).isEqualTo("application/pdf");
+            assertThat(attachment.get("filename").asString()).isEqualTo("zal.pdf");
+            assertThat(attachment.get("content_type").asString()).isEqualTo("application/pdf");
             assertThat(attachment.get("size_bytes").asInt()).isEqualTo(1234);
-            assertThat(attachment.get("s3_key").asText()).isEqualTo("email-attachments/" + TENANT_A + "/msg1/zal.pdf");
+            assertThat(attachment.get("s3_key").asString()).isEqualTo("email-attachments/" + TENANT_A + "/msg1/zal.pdf");
             JsonNode identifierEmail = elementWithText(result.get("email_messages"), "matched_by", "identifier");
-            assertThat(identifierEmail.get("to_address").asText()).isEqualTo(EMAIL_UPPER);
+            assertThat(identifierEmail.get("to_address").asString()).isEqualTo(EMAIL_UPPER);
 
             // --- social_messages
             assertThat(result.get("social_messages")).hasSize(1);
-            assertThat(result.get("social_messages").get(0).get("sender_external_id").asText()).isEqualTo("wa-sender-1");
+            assertThat(result.get("social_messages").get(0).get("sender_external_id").asString()).isEqualTo("wa-sender-1");
 
             // --- scheduled_callbacks: link + identifier + bridge
             assertThat(idsOf(result.get("scheduled_callbacks"), "callback_id")).containsExactlyInAnyOrder(
                     CALLBACK_LINKED.toString(), CALLBACK_IDENTIFIER.toString(), CALLBACK_BRIDGE.toString());
             assertThat(elementWithId(result.get("scheduled_callbacks"), "callback_id", CALLBACK_BRIDGE)
-                    .get("matched_by").asText()).as("callback powiazany wylacznie przez campaign_contact_record_id (regula mostu)").isEqualTo("link");
+                    .get("matched_by").asString()).as("callback powiazany wylacznie przez campaign_contact_record_id (regula mostu)").isEqualTo("link");
 
             // --- campaign_records: operational link + operational identifier + operational bridge + archive link
             assertThat(idsOf(result.get("campaign_records"), "record_id")).containsExactlyInAnyOrder(
                     CAMPAIGN_CONTACT_LINKED.toString(), CAMPAIGN_CONTACT_IDENTIFIER.toString(),
                     CAMPAIGN_CONTACT_BRIDGE.toString(), CAMPAIGN_CONTACT_ARCHIVE_LINKED.toString());
             JsonNode archiveRecord = elementWithId(result.get("campaign_records"), "record_id", CAMPAIGN_CONTACT_ARCHIVE_LINKED);
-            assertThat(archiveRecord.get("source").asText()).isEqualTo("archive");
-            assertThat(archiveRecord.get("phone").asText()).isEqualTo(PHONE);
-            assertThat(archiveRecord.get("first_name").asText()).isEqualTo("Jan");
+            assertThat(archiveRecord.get("source").asString()).isEqualTo("archive");
+            assertThat(archiveRecord.get("phone").asString()).isEqualTo(PHONE);
+            assertThat(archiveRecord.get("first_name").asString()).isEqualTo("Jan");
             JsonNode bridgeRecord = elementWithId(result.get("campaign_records"), "record_id", CAMPAIGN_CONTACT_BRIDGE);
-            assertThat(bridgeRecord.get("matched_by").asText())
+            assertThat(bridgeRecord.get("matched_by").asString())
                     .as("rekord kampanii powiazany wylacznie przez kontakt utworzony z tego rekordu (regula mostu)").isEqualTo("link");
 
             // --- s3_keys: nagranie + zalacznik e-mail linked (identifier email bez s3_key ustawionego)
@@ -252,7 +253,7 @@ class ExportCustomerDataSubjectHelperTest {
             assertThat(result.get("matched_by_identifier").asInt()).isEqualTo(4);
 
             // --- customer.external_id / gdpr_consent obecne w profilu
-            assertThat(result.get("customer").get("customer_id").asText()).isEqualTo(CUSTOMER.toString());
+            assertThat(result.get("customer").get("customer_id").asString()).isEqualTo(CUSTOMER.toString());
             return null;
         });
     }
@@ -492,20 +493,20 @@ class ExportCustomerDataSubjectHelperTest {
 
     private static Set<String> idsOf(JsonNode array, String field) {
         return StreamSupport.stream(array.spliterator(), false)
-                .map(n -> n.get(field).asText())
+                .map(n -> n.get(field).asString())
                 .collect(java.util.stream.Collectors.toSet());
     }
 
     private static JsonNode elementWithId(JsonNode array, String field, UUID id) {
         return StreamSupport.stream(array.spliterator(), false)
-                .filter(n -> n.get(field).asText().equals(id.toString()))
+                .filter(n -> n.get(field).asString().equals(id.toString()))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("brak elementu " + field + "=" + id + " w " + array));
     }
 
     private static JsonNode elementWithText(JsonNode array, String field, String value) {
         return StreamSupport.stream(array.spliterator(), false)
-                .filter(n -> n.get(field).asText().equals(value))
+                .filter(n -> n.get(field).asString().equals(value))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("brak elementu " + field + "=" + value + " w " + array));
     }

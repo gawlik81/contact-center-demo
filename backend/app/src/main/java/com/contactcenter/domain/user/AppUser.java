@@ -32,11 +32,20 @@ import java.util.UUID;
 @Table(name = "app_user")
 @Getter
 @Setter
-@NoArgsConstructor
 @AllArgsConstructor
 @Builder
 @ToString(exclude = {"passwordHash", "mfaSecret"})
 public class AppUser {
+
+    /**
+     * No-arg constructor (JPA and {@code new}): seeds {@code version} with 0, as the former field initializer did.
+     * Deliberately NOT done via a field initializer: {@code @Builder} would ignore it (Lombok warning) and
+     * {@code @Builder.Default} would change builder-created instances from version=null (Spring Data
+     * isNew -> persist) to version=0 (-> merge). Builder instances keep version=null, as before.
+     */
+    public AppUser() {
+        this.version = 0L;
+    }
 
     @Id
     @GeneratedValue
@@ -140,7 +149,7 @@ public class AppUser {
 
     @Version
     @Column(nullable = false)
-    private Long version = 0L;
+    private Long version;
 
     @Column(name = "last_login_at")
     private Instant lastLoginAt;

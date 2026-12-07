@@ -995,6 +995,18 @@ destination (Redis is on the trusted network with a password; same assumption as
 > AES-256-GCM application-level encryption above. Centralized secrets management remains a
 > future consideration.
 
+#### 6.5.1 E-mail content rendering (sandboxed iframe)
+
+E-mail bodies are rendered in an `<iframe>` built by `buildSafeEmailSrcdoc` with
+`sandbox="allow-same-origin allow-popups"` (no `allow-scripts`) and a CSP that blocks remote
+resources (tracking-pixel protection). **Decision (owner, 2026-12-07, FE-161):** the
+`allow-popups-to-escape-sandbox` flag is deliberately **not** added. Links open in a new tab
+(`target=_blank`, `rel=noopener noreferrer nofollow`) but inherit the sandbox restrictions, so
+target pages that require JavaScript (logins, SPAs) may not work. Phishing resistance takes
+precedence over this convenience; an agent who needs the page can copy the link and open it
+manually. Remote images stay blocked by default; the per-message "show images" action is
+tracked in FE-162 (CSP relaxed for `img-src` of that single message only, state not persisted).
+
 ### 6.6 GDPR / RODO Compliance
 
 | Requirement | Implementation |

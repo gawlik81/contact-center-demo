@@ -28,7 +28,7 @@ import java.util.zip.ZipFile;
  * <p>Użycie po {@code mvn package}:
  * <pre>{@code
  * java -cp target/classes com.acme.contactcenter.plugin.crmurlauncher.tooling.ChecksumTool \
- *     target/crm-url-launcher-plugin-1.0.0.jar
+ *     target/crm-url-launcher-plugin-1.2.0.jar
  * }</pre>
  */
 public final class ChecksumTool {

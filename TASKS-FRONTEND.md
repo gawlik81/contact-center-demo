@@ -7526,46 +7526,52 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Notatka wykonania (2026-11-12, tura 76):** nowy `frontend/src/app/core/i18n/i18n-key-parity.spec.ts`: czysta funkcja `findMissingKeys(dicts, allowed)` z testem negatywnym (test pada, gdy klucz jest tylko w jednym języku). Normalizacja rdzenia odmian liczby (`_zero/_one/_two/_few/_many/_other`), więc różne zestawy form w pl/uk nie dają fałszywych rozjazdów (R1). Jawna, pusta lista `ALLOWED_MISSING` (pola lang/key/reason) — dziś brak rozjazdów (po 2851 kluczy w każdym z 4 języków), więc nic nie wymagało wyjątku ani naprawy.
 **Dopisek (tura 75 cd. 2):** FE-168 (follow-up FE-165 ✅) zawiera opcjonalny punkt „ogólny test parytetu kluczy i18n pl/en/de/uk” — pokrywa się z tym ticketem; przy realizacji w FE-168 zamknąć FE-160 razem z nim. Zrealizowane w turze 76 razem z FE-168 (oba ✅).
 
-### FE-161 – [DECYZJA PO/security] `allow-popups-to-escape-sandbox` dla linków z maili
+### FE-161 – `allow-popups-to-escape-sandbox` dla linków z maili
 
-**Typ:** Decyzja produktowa / Security (Frontend, kanał e-mail)
+**Typ:** Decyzja produktowa / Security (zamknięty decyzją, bez kodu) (Frontend, kanał e-mail)
 **Priorytet:** Could Have
 **Złożoność:** XS/S (po decyzji)
 **Zależy od:** FE-157 ✅ (iframe `sandbox="allow-same-origin allow-popups"` bez `allow-scripts`)
-**Status:** ⬜ Do zrobienia — wymaga decyzji właściciela/security
+**Status:** ✅ Ukończone (2026-12-07, decyzja B: bez kodu; nota w `ARCHITECTURE.md` §6.5.1)
 **Czeka na BE:** brak
 **Blokuje:** brak
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-157, tura 69)
 **Wykonawca:** `angular-frontend-expert` (po decyzji)
 
+**Decyzja właściciela (2026-12-07):** WARIANT B — zostawić obecne zachowanie, BEZ `allow-popups-to-escape-sandbox`. Uzasadnienie: bezpieczeństwo wobec phishingu ważniejsze niż działanie stron wymagających JS po kliknięciu linku; agent może skopiować link i otworzyć go ręcznie. Udokumentowano w `ARCHITECTURE.md` §6.5.1.
+
 **Opis:** Po FE-157 linki w treści maila otwierają się w nowej karcie (`target=_blank`, `noopener`), ale strony otwierane z iframe z `sandbox` dziedziczą ograniczenia sandboxa (brak skryptów), więc strony wymagające JS (logowanie, SPA) mogą nie działać. Rozstrzygnąć, czy dodać `allow-popups-to-escape-sandbox` (strona docelowa działa normalnie, ale zyskuje pełne uprawnienia — ryzyko phishingu/otwarcia złośliwej strony przez agenta) czy zostawić obecne zachowanie.
 
 **Kryteria akceptacji:**
-- [ ] Decyzja PO/security zapisana w tickecie (opcja A: dodać flagę; opcja B: zostawić, udokumentować)
-- [ ] Przy opcji A: test, że iframe nadal NIE ma `allow-scripts`, a flaga jest dodana wyłącznie do `sandbox` w `buildSafeEmailSrcdoc` użytym w obu miejscach (pulpit agenta i modal szczegółów)
-- [ ] Testy, lint i format zielone
+- [x] Decyzja PO/security zapisana w tickecie (opcja B: zostawić, udokumentować)
+- [x] Opcja A (dodanie flagi): n/d — odrzucona
+- [x] Opcja B udokumentowana w `ARCHITECTURE.md` (§6.5.1)
+- [x] Testy, lint i format: n/d (brak zmian w kodzie)
 
 **Ryzyka:** (R1) ucieczka z sandboxa zwiększa powierzchnię ataku (phishing); (R2) `rel=noopener noreferrer nofollow` bez zmian.
 **Nie wchodzi w zakres:** opcja „pokaż obrazy” (→ FE-162).
 **Zależności:** `Zależy od` FE-157 ✅; `Blokuje` brak; powiązane: FE-162, FE-156 ✅.
 
-### FE-162 – [DECYZJA UX/security] Opcja „pokaż obrazy” dla wiadomości e-mail
+### FE-162 – Opcja „pokaż obrazy” dla wiadomości e-mail
 
-**Typ:** Decyzja produktowa / Feature (Frontend, kanał e-mail)
+**Typ:** Feature / Security (Frontend, kanał e-mail)
 **Priorytet:** Could Have
-**Złożoność:** S (po decyzji)
+**Złożoność:** S
 **Zależy od:** FE-157 ✅ (zdalne obrazy zablokowane CSP w `buildSafeEmailSrcdoc`)
-**Status:** ⬜ Do zrobienia — wymaga decyzji UX/security
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant: per wiadomość
 **Czeka na BE:** brak
 **Blokuje:** brak
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-157 / R1, tura 69)
-**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`/`harden` (po decyzji)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`/`harden`
 
-**Opis:** FE-157 blokuje zdalne zasoby CSP (ochrona przed pikselami śledzącymi), więc maile oparte na obrazach (newslettery, podpisy z logo) wyglądają na uszkodzone. Rozważyć jawną akcję per wiadomość „pokaż obrazy” (domyślnie zablokowane; opcjonalnie lista zaufanych nadawców po stronie tenanta) albo świadomie zostawić blokadę.
+**Decyzja właściciela (2026-12-07):** PER WIADOMOŚĆ — przycisk „Pokaż obrazy” nad treścią wiadomości, domyślnie zablokowane; stan NIE jest utrwalany (ani między wiadomościami, ani po przeładowaniu); CSP rozluźniane wyłącznie dla `img-src` w tej jednej wiadomości. Bez listy zaufanych nadawców (nie zakładamy osobnego ticketu).
+
+**Opis:** FE-157 blokuje zdalne zasoby CSP (ochrona przed pikselami śledzącymi), więc maile oparte na obrazach (newslettery, podpisy z logo) wyglądają na uszkodzone. Rozważyć jawną akcję per wiadomość „pokaż obrazy” (domyślnie zablokowane); lista zaufanych nadawców i zostawienie samej blokady — odrzucone.
 
 **Kryteria akceptacji:**
-- [ ] Decyzja zapisana w tickecie (per wiadomość / per nadawca / brak funkcji)
-- [ ] Przy realizacji: obrazy domyślnie zablokowane, akcja jawna, dostępna z klawiatury, stan nie utrwalany między wiadomościami bez decyzji; CSP rozluźniane wyłącznie dla `img-src` po akcji agenta
+- [x] Decyzja zapisana w tickecie (per wiadomość)
+- [ ] Przycisk „Pokaż obrazy” nad treścią; obrazy domyślnie zablokowane, akcja jawna i dostępna z klawiatury; stan nie utrwalany (ani między wiadomościami, ani po przeładowaniu); CSP rozluźniane wyłącznie dla `img-src` w tej jednej wiadomości
+- [ ] Lista zaufanych nadawców: n/d
 - [ ] Test: bez akcji brak żądań zdalnych; po akcji obraz ładuje się tylko w tej wiadomości
 - [ ] Teksty w 4 językach (pl/en/de/uk); testy, lint i format zielone
 
@@ -7677,27 +7683,29 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Notatka wykonania (2026-11-12, tura 75 cd. 2):** panel `frontend/src/app/features/admin/pages/metrics`: linia żywotności ETL pod plakietką lagu. ERROR: plakietka już mówi „Błąd”, linia pokazuje komunikat obcięty do 120 punktów kodowych; pełny tekst w natywnym `<details>` „Pokaż pełny komunikat” tylko przy obcięciu. STALE: ostrzeżenie (token `--warning-text`, ikona zegara — kolor nie jest jedynym nośnikiem) „Brak uruchomienia od N min”, gdy `lastRunAt` > 5 min wg zegara klienta; stała odzwierciedla backendowe `etl.sync.liveness-threshold-ms` (ryzyko R1 świadomie zaakceptowane do BE-223/FE-168). RUNNING nigdy nie jest „zastały” (`last_run_at` = start cyklu, a liveness w BE opiera się o heartbeat, którego API nie wystawia — ślepa plama, rozwiązywana w BE-223). Świeży wiersz bez `lastRunAt` lub z datą nieprawidłową/przyszłą nie jest oznaczany. `computed()` view-model wiersza. i18n: 2 klucze w pl/en/de/uk (`admin.metrics.etlLivenessStale`, `etlLivenessShowFull`). Testy: 14 w bloku liveness (5 DOM). Pominięte nity z CR (przeniesione do FE-168): region `aria-live` przy zmianie stanu po pollingu, zakodowane `'pl-PL'` w `formatRelativePast`. Test parytetu kluczy i18n między językami nadal w FE-160 ⬜. Niezweryfikowane w przeglądarce (MFA admina w local-demo) i kontrast WCAG w obu motywach.
 **Zależności:** `Zależy od` BE-212 ✅; `Blokuje` brak; follow-up FE-168 ✅ (zależy od BE-223 ✅; zamknięty w turze 76); powiązane: BE-214, BE-213, BE-223 ✅, FE-160 ✅.
 
-### FE-166 – Obecność agenta (follow-up FE-164): decyzja o komunikacie po reloadzie/loginie po automatycznym OFFLINE, ręczny test „karta w tle 10 min”
+### FE-166 – Obecność agenta (follow-up FE-164): ręczny test „karta w tle 10 min”
 
-**Typ:** Decision / Testing (Frontend, stanowisko agenta)
+**Typ:** Testing / Hardening (Frontend, stanowisko agenta)
 **Priorytet:** Niski (Could Have)
 **Złożoność:** S
 **Zależy od:** FE-164 ✅ (ping obecności, `cc-presence-offline-notice`), BE-210 ✅ (karencja 90 s, `reason: PRESENCE_TIMEOUT`)
-**Status:** ⬜ Do zrobienia
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant A (pozostaje test ręczny „karta w tle 10 min”)
 **Blokuje:** brak; powiązane: FE-155, BE-217
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up z CR-FRONTEND „Review: FE-164 — 2026-11-08”)
-**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`; decyzja właściciela
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`
+
+**Decyzja właściciela (2026-12-07):** WARIANT A — zostawić zachowanie po reloadzie/loginie bez zmian (AVAILABLE bez komunikatu). Do wykonania pozostaje test „karta w tle 10 min” (uwaga: headless Chromium nie odtwarza intensive throttling — test ręczny w prawdziwym Chrome) i ewentualny Web Worker dla timera pingu. Warianty B i C (zmiana BE `GET /users/me`) odrzucone.
 
 **Zakres:**
-1. DECYZJA WŁAŚCICIELA: pierwsze ładowanie/reload/login po automatycznym OFFLINE ustawia `AVAILABLE` bez komunikatu (zachowanie loginu, bez zmian względem stanu sprzed BE-210). Opcje: (A) zostawić; (B) pokazać `cc-presence-offline-notice` także po reloadzie/loginie, gdy ostatnia przyczyna to `PRESENCE_TIMEOUT` (wymaga pola przyczyny w `GET /users/me` — zmiana BE); (C) po loginie nie ustawiać AVAILABLE automatycznie po `PRESENCE_TIMEOUT`.
-2. Ręczny test „karta w tle 10 min” (Chrome intensive throttling vs karencja 90 s): sprawdzić, czy ping 30 s w karcie w tle nie spóźnia się ponad próg 90 s; ewentualnie przenieść timer do Web Workera.
+1. (DECYZJA PODJĘTA — wariant A, bez zmian) pierwsze ładowanie/reload/login po automatycznym OFFLINE ustawia `AVAILABLE` bez komunikatu (zachowanie loginu, bez zmian względem stanu sprzed BE-210). Opcje: (A) zostawić; (B) pokazać `cc-presence-offline-notice` także po reloadzie/loginie, gdy ostatnia przyczyna to `PRESENCE_TIMEOUT` (wymaga pola przyczyny w `GET /users/me` — zmiana BE); (C) po loginie nie ustawiać AVAILABLE automatycznie po `PRESENCE_TIMEOUT`.
+2. Ręczny test „karta w tle 10 min” w prawdziwym Chrome, nie headless (Chrome intensive throttling vs karencja 90 s): sprawdzić, czy ping 30 s w karcie w tle nie spóźnia się ponad próg 90 s; ewentualnie przenieść timer do Web Workera.
 
 **Kryteria akceptacji:**
-- [ ] Decyzja właściciela zapisana w tickecie; jeśli B/C — doprecyzowany zakres BE/FE
+- [x] Decyzja właściciela zapisana w tickecie (A; zakres B/C: n/d)
 - [ ] Wynik testu ręcznego karty w tle (Chrome, 10+ min) zapisany; przy fałszywych OFFLINE — wdrożony Web Worker lub zwiększona karencja (ticket BE)
 - [ ] `npm test`, `npm run lint`, `npm run format:check` zielone (jeśli kod)
 
-**Ryzyka:** (R1) Chrome throttluje timery w tle do 1/min po 5 min ukrycia — ping co 30 s może się spóźniać; (R2) opcja B/C wymaga kontraktu BE.
+**Ryzyka:** (R1) Chrome throttluje timery w tle do 1/min po 5 min ukrycia — ping co 30 s może się spóźniać; (R2) opcje B/C odrzucone — brak zmian kontraktu BE; (R3) headless Chromium nie odtwarza intensive throttling.
 **Nie wchodzi w zakres:** logika karencji (BE-210 ✅), PONG (BE-217).
 **Zależności:** `Zależy od` FE-164 ✅, BE-210 ✅; `Blokuje` brak; powiązane: FE-155, BE-217.
 

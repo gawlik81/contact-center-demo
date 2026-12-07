@@ -64,8 +64,9 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
-| Bez epiku | Bezpieczeństwo webhooków (Meta) | 0 | 0 | 1 | 0 | 1 | — |
-| **RAZEM** | | **230** | **0** | **70** | **3** | **303** | |
+| Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
+| Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
+| **RAZEM** | | **240** | **0** | **61** | **3** | **304** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -262,7 +263,13 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 
 | ID | Nazwa | Status |
 |----|-------|--------|
-| BE-299 | Webhooki Meta (Facebook/Instagram/WhatsApp): weryfikacja podpisu `X-Hub-Signature-256` i prawdziwa weryfikacja `hub.verify_token` (zależy od brak; wymaga migracji schematu `social_integration` — w zakresie ticketu; Must Have przed produkcją) | ⬜ Do zrobienia |
+| BE-299 | Webhooki Meta (Facebook/Instagram/WhatsApp): weryfikacja podpisu `X-Hub-Signature-256` i prawdziwa weryfikacja `hub.verify_token` (zależy od brak; wymaga migracji schematu `social_integration` — w zakresie ticketu; Must Have przed produkcją) | ✅ Ukończone (2026-12-07, gałąź `fix/meta-webhook-signature`) |
+
+**Bez epiku – Dług techniczny: mapowanie natywnych ENUM PostgreSQL**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-300 | Mapowanie natywnych ENUM PostgreSQL w encjach: `queue.routing_strategy` (String + natywny CAST) → `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` i test-strażnik (zależy od BE-299 ✅) | ⬜ Do zrobienia |
 
 ---
 
@@ -12789,7 +12796,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## Bez epiku
 
-**Ukończone 22/27** · ✅ 22 · 🔧 0 · ⬜ 5 · 🚫 0 (podsekcje łącznie; ⬜: BE-144, BE-291, BE-292, BE-294, BE-299)
+**Ukończone 23/28** · ✅ 23 · 🔧 0 · ⬜ 5 · 🚫 0 (podsekcje łącznie; ⬜: BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
 
@@ -13248,7 +13255,7 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 
 **Ukończone 11/14** · ✅ 11 · 🔧 0 · ⬜ 3 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade: BE-293, BE-295, BE-296, BE-297, BE-298 ⬜ → ✅; otwarte: BE-291, BE-292, BE-294)
 
-> Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-300 (BE-299 zajęty 2026-12-07 — Bezpieczeństwo webhooków Meta; wymaga migracji `social_integration`).
+> Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-301 (BE-299 ✅ 2026-12-07, BE-300 założony 2026-12-07 — mapowanie natywnych ENUM; BE-299 zajęty 2026-12-07 — Bezpieczeństwo webhooków Meta; wymaga migracji `social_integration`).
 
 ### BE-285 – Spring Boot 3.3.5 → 3.5.16 i podniesienie bibliotek (JDK nadal 21)
 
@@ -13494,8 +13501,8 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Priorytet:** Must Have przed produkcją
 **Złożoność:** M
 **Zależy od:** brak (kod); wymaga migracji schematu `social_integration` — w zakresie tego ticketu (zob. Zakres p.1)
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; znaleziony przy BE-290, NIE jest regresją migracji Java 25 / Spring Boot 4)
-**Blokuje:** brak; powiązane: BE-290 ✅ (źródło znaleziska), podpis Twilio `X-Twilio-Signature` w `TwilioWebhookController` (wzorzec flagi i testów)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `fix/meta-webhook-signature`; założony 2026-12-07, znaleziony przy BE-290, NIE jest regresją migracji Java 25 / Spring Boot 4; review 3,5/5 → re-review 4,5/5)
+**Blokuje:** BE-300 ⬜ (wzorzec `NAMED_ENUM`), FE-189 ⬜ (UI sekretów); powiązane: BE-290 ✅ (źródło znaleziska), podpis Twilio `X-Twilio-Signature` w `TwilioWebhookController` (wzorzec flagi i testów)
 **Epic:** Bez epiku (Bezpieczeństwo webhooków; EPIC-20 „Per-tenant konfiguracja Twilio” jest zamknięty i dotyczy wyłącznie Twilio)
 
 **Stan zastany:** `backend/app/src/main/java/com/contactcenter/api/social/SocialWebhookController.java` (`/api/webhooks/{facebook,instagram,whatsapp}`): POST nie weryfikuje podpisu (komentarz Javadoc ~linia 37: „Weryfikacja autentyczności (HMAC signature) powinna być dodana w produckji”), a GET verify (~linie 62-73) akceptuje dowolny `hub.verify_token` i zwraca `hub.challenge` (komentarz „W produkcji: weryfikuj token z konfiguracją per integracja. Stub”). Endpoint publiczny — każdy może wstrzyknąć fałszywą wiadomość do kolejki RabbitMQ (`SocialMessagePublisher`). Tabela `social_integration` (V010) ma `access_token_encrypted BYTEA` i `platform_config JSONB` (komentarz o verify tokenie FB), ale brak kolumny na app secret.
@@ -13511,20 +13518,64 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 6. Konfiguracja sekretów per integracja przez istniejące API/UI integracji social (jeśli brak pola — wskazać w raporcie jako follow-up FE, nie rozszerzać zakresu).
 
 **Kryteria akceptacji:**
-- [ ] POST bez nagłówka `X-Hub-Signature-256` lub z błędnym podpisem jest odrzucany (401/403) i nic nie trafia do RabbitMQ
-- [ ] HMAC SHA-256 z app secret liczony na surowym body; porównanie stałoczasowe; zmiana choćby jednego bajtu body unieważnia podpis
-- [ ] `hub.verify_token` porównywany z konfiguracją integracji (`social_integration`); zły/brak tokenu → 403, poprawny → 200 z `hub.challenge`
-- [ ] Sekret (app secret) i verify token per tenant/integracja przechowywane zaszyfrowane (BYTEA), nigdy w plaintext ani w logach
-- [ ] Migracja dodająca kolumny (kolejny wolny numer, bez edycji zastosowanych migracji; istniejące integracje nie psują się — NULL → odrzucenie przy włączonej fladze, jawny komunikat w logu)
-- [ ] Feature flag `…signature-validation-enabled` (domyślnie `true`; `false` tylko w dev/local-demo z ostrzeżeniem przy starcie)
-- [ ] Testy: poprawny podpis, błędny podpis, brak nagłówka, zmienione body, poprawny/zły `verify_token`, flaga wyłączona; dla trzech platform (Facebook, Instagram, WhatsApp)
-- [ ] Brak regresji: Twilio webhooki i dotychczasowy przepływ `SocialMessagePublisher` bez zmian; `mvn verify -pl app` zielone
+- [x] POST bez nagłówka `X-Hub-Signature-256` lub z błędnym podpisem jest odrzucany (401/403) i nic nie trafia do RabbitMQ
+- [x] HMAC SHA-256 z app secret liczony na surowym body; porównanie stałoczasowe; zmiana choćby jednego bajtu body unieważnia podpis
+- [x] `hub.verify_token` porównywany z konfiguracją integracji (`social_integration`); zły/brak tokenu → 403, poprawny → 200 z `hub.challenge`
+- [x] Sekret (app secret) i verify token per tenant/integracja przechowywane zaszyfrowane (BYTEA), nigdy w plaintext ani w logach
+- [x] Migracja dodająca kolumny (kolejny wolny numer, bez edycji zastosowanych migracji; istniejące integracje nie psują się — NULL → odrzucenie przy włączonej fladze, jawny komunikat w logu)
+- [x] Feature flag `…signature-validation-enabled` (domyślnie `true`; `false` tylko w dev/local-demo z ostrzeżeniem przy starcie)
+- [x] Testy: poprawny podpis, błędny podpis, brak nagłówka, zmienione body, poprawny/zły `verify_token`, flaga wyłączona; dla trzech platform (Facebook, Instagram, WhatsApp)
+- [x] Brak regresji: Twilio webhooki i dotychczasowy przepływ `SocialMessagePublisher` bez zmian; `mvn verify -pl app` zielone
+
+**Realizacja (2026-12-07, gałąź `fix/meta-webhook-signature`):**
+- **Migracja** `V155__social_integration_webhook_secrets.sql`: `app_secret_encrypted BYTEA`, `verify_token_encrypted BYTEA` (NULL); szyfrowanie aplikacyjne `SocialTokenEncryptionService` (AES-256-GCM) jak `access_token_encrypted`; RLS/indeksy bez zmian.
+- **POST** `/api/webhooks/{facebook,instagram,whatsapp}` — kolejność kontroli: limit body (`social.webhook.max-body-bytes`, 1 MiB → 413) → format nagłówka `sha256=` + 64 hex (403) → jedno parsowanie JSON → ≤ 50 różnych id (403) → jedno zapytanie IN. HMAC SHA-256 na surowych bajtach, `MessageDigest.isEqual`. Identyfikacja integracji: FB/IG `entry[].id`, WhatsApp `changes[].value.metadata.phone_number_id`. Paczki Meta: żądanie autentyczne, gdy podpis pasuje do jednego efektywnego sekretu S; przetwarzane tylko wpisy z sekretem S, pozostałe pomijane z WARN (sanityzacja logów: znaki sterujące → `?`, max 64 znaki); 403 gdy żaden wpis nie przeszedł; jednolite 403 bez ujawniania powodu.
+- **GET verify:** `hub.mode=subscribe`, stałoczasowe porównanie `hub.verify_token` (SHA-256 + `isEqual`, bez wczesnego wyjścia) z tokenami integracji platformy i tokenem platformowym; challenge zwracany tylko przy zgodności i nie jest logowany.
+- **Flaga** `social.webhook.signature-validation-enabled` (`SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED`, domyślnie `true`, `false` w `application-dev.yml`, WARN przy starcie).
+- **Fallback per platforma:** istniejące `social.facebook.app-secret`, `social.instagram.app-secret` + nowe `social.whatsapp.app-secret` (`WHATSAPP_APP_SECRET`); verify token `social.webhook.verify-token` (`META_WEBHOOK_VERIFY_TOKEN`). Sekret integracji ma pierwszeństwo; nieodszyfrowalny sekret = pominięcie (bez fallbacku).
+- **API:** `PUT /api/integrations/{id}/webhook-secrets` (ADMIN, write-only; `null` = bez zmian, `""` = wyczyść); WhatsApp connect przyjmuje opcjonalne `appSecret`/`verifyToken` w tej samej transakcji; DTO zwraca wyłącznie `appSecretConfigured`/`verifyTokenConfigured`; `toString` maskuje; audit zapisuje tylko nazwy zmienionych pól.
+- **nginx:** `location ^~ /api/webhooks/` z `client_max_body_size 1m` (`nginx/nginx-local-demo.conf`); limit aplikacyjny jako defense in depth.
+- **Błędy zastane naprawione przy okazji** (wykryte testem na prawdziwym PostgreSQL, NIE regresja Boot 4): `SocialIntegration.platform` i `SocialMessage.platform` bindowane jako VARCHAR do natywnego ENUM `social_platform` → zapis integracji i zapytania JPQL po platformie padały (podłączanie WhatsApp/FB/IG nie działało) — naprawione `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`; `SocialIntegration.platformConfig` (JSONB) bindowany jako VARCHAR → `@JdbcTypeCode(SqlTypes.JSON)`. Nowy `SocialIntegrationPersistenceIntegrationTest` (Testcontainers). Uogólnienie na pozostałe encje: BE-300 ⬜.
+- **Testy:** `MetaSignatureVerifierTest` 10, `SocialWebhookAuthServiceTest` 15, `SocialWebhookAuthMvcTest` 32, `SocialWebhookSecretsIntegrationTest` 5, `SocialIntegrationPersistenceIntegrationTest` 4, `SocialOAuthControllerWebhookSecretsTest` 2 (+ istniejące Social* zielone).
+- **Review i weryfikacja:** senior-code-reviewer 3,5/5 → re-review 4,5/5, bez blockerów. `/verify`: BE `mvn clean verify` 4758 testów, 0 F / 0 E, 1 skipped (develop 4690, +68); FE 114 plików / 1601 testów, lint 0 błędów, format OK.
+- **Uwagi operacyjne:** w profilu prod bez sekretu integracji ani fallbacku webhooki Meta dostają 403, a Meta po czasie wyłącza subskrypcję. Local demo (profil prod, `env_file` `.env.local-demo`) wymaga dopisania `FACEBOOK_APP_SECRET`/`INSTAGRAM_APP_SECRET`/`WHATSAPP_APP_SECRET`/`META_WEBHOOK_VERIFY_TOKEN` albo `SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED=false` (tylko lokalnie).
+- **Drobne, nieblokujące, bez ticketów:** koszt GET verify (SELECT + odszyfrowanie wszystkich tokenów platformy — rozważyć cache/`limit_req`); brak metryki na pominięte wpisy z innym sekretem; brak ochrony przed replay (Meta nie podaje timestampu; dedup z BE-132); lookup cross-tenant wymaga BYPASSRLS (powiązanie z BE-148).
 
 **Wskazówki techniczne:** wzorzec walidacji i flagi — `TwilioWebhookController` (~linie 118, 752) i `application.yml` (`twilio.signature-validation-enabled`); szyfrowanie — `EncryptedStringConverter`, `SocialIntegrationDecrypted`. Pamiętać o regułach z `CLAUDE.md`: nowa kolumna = opisowa nazwa (bez przeciążania `access_token_encrypted`), endpoint pozostaje publiczny (`SecurityConfig` + `TenantFilter.PUBLIC_PATH_PREFIXES` bez zmian). Ścieżki ze slashem na końcu zwracają 404 (Spring 7) — bez zmian.
 
 **Nie wchodzi w zakres:** rotacja sekretów, UI do wprowadzania sekretów (follow-up FE, jeśli brak), zmiana formatu wiadomości RabbitMQ.
 
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, dokumentacja (README/ARCHITECTURE sekcja webhooków social, `.env`/konfiguracja flagi).
+**Zależności:** `Zależy od` brak (kod; migracja V155 w zakresie ticketu); `Blokuje` BE-300 ⬜ (wzorzec `NAMED_ENUM`), FE-189 ⬜ (UI sekretów webhooka); powiązane: BE-290 ✅, BE-132 (dedup), BE-148 ⬜ (BYPASSRLS), `TwilioWebhookController` (wzorzec flagi).
+
+### BE-300 – Mapowanie natywnych ENUM PostgreSQL w encjach: `queue.routing_strategy` (String + natywny CAST) — ujednolicenie na `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` i test-strażnik
+
+**Typ:** Tech debt (Backend)
+**Priorytet:** P3
+**Złożoność:** S
+**Zależy od:** BE-299 ✅ (wzorzec `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` i `SocialIntegrationPersistenceIntegrationTest`)
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; znaleziony przy BE-299)
+**Blokuje:** brak; powiązane: BE-276 ✅ / BE-278 ✅ (strażnicy mapowania), BE-299 ✅
+**Epic:** Bez epiku (dług techniczny)
+
+**Kontekst:** Przy BE-299 wykryto, że pola mapowane na natywne typy ENUM PostgreSQL bez `NAMED_ENUM` są bindowane jako VARCHAR i padają przy INSERT/JPQL (naprawione dla `social_platform`: `SocialIntegration.platform`, `SocialMessage.platform`). `Queue` mapuje `routing_strategy` jako `String`, a `QueueRepository` używa `CAST` w natywnych INSERT/UPDATE — działa, ale każde przyszłe JPQL/Criteria po tym polu padnie.
+
+**Zakres:**
+1. Przegląd wszystkich kolumn o typach z `CREATE TYPE` (`ai_provider`, `campaign_*`, `contact_*`, `dialer_type`, `routing_strategy`, `social_platform`, `tenant_status`, `user_role`, `user_status`): które kolumny nadal są natywnymi ENUM, a które zamieniono na VARCHAR (migracje), vs mapowanie w encjach.
+2. Ujednolicenie mapowania: `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` (i enum Java zamiast `String`, gdzie sensowne); usunięcie zbędnych `CAST` w `QueueRepository`, jeśli to bezpieczne.
+3. Test-strażnik na Testcontainers (PostgreSQL): skan metamodelu — każde pole na kolumnie natywnego ENUM ma `NAMED_ENUM`; wzorzec jak BE-276/BE-278.
+
+**Kryteria akceptacji:**
+- [ ] Zestawienie kolumn natywny ENUM vs VARCHAR vs mapowanie encji (w opisie PR / komentarzu testu)
+- [ ] Wszystkie pola encji na kolumnach natywnych ENUM mają `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`
+- [ ] `Queue.routingStrategy` zapisywane i odczytywane przez JPQL/Criteria bez `CAST`
+- [ ] Test-strażnik (Testcontainers) pada, gdy nowe pole na natywnym ENUM nie ma `NAMED_ENUM`
+- [ ] Brak regresji: `mvn verify -pl app` zielone
+
+**Nie wchodzi w zakres:** zmiana schematu (konwersja ENUM na VARCHAR), zmiana wartości enumów.
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review.
+**Zależności:** `Zależy od` BE-299 ✅; `Blokuje` brak; powiązane: BE-276 ✅, BE-278 ✅.
 
 ---
 

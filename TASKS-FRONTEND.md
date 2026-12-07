@@ -56,8 +56,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
 | EPIC-32 | UX i dostępność stanowiska agenta | 41 | 0 | 16 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
-| Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade | 8 | 0 | 0 | 0 | 8 | ✅ Zakończony |
-| **Razem** | | **166** | **0** | **25** | **1** | **192** |
+| Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 8 | 0 | 1 | 0 | 9 | 🔧 W toku |
+| **Razem** | | **166** | **0** | **26** | **1** | **193** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -137,6 +137,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-182 – Klient WS: zamknięcie z `reason` zawierającym kod traktowane jak ramka ERROR z `code` (fallback po zgubionej ramce; zależy od BE-268 ✅; powiązane FE-171 ✅, FE-173 ✅) — ✅ (Ukończone 2026-12-04; CR 4/5 → 5/5; założony 2026-12-04, poprawka po turze 83, BE-254; P3, Low, S)
 - FE-186 – Idempotentna obsługa zduplikowanych zdarzeń CALL_INCOMING / CONTACT_ASSIGNED (brak drugiej karty, drugiego dzwonka i resetu softphone'a ACTIVE→RINGING; zależy od FE-155 ✅; powiązane BE-274 ✅; P2, S; założony 2026-12-05, review FE-155) — ⬜ (Do zrobienia)
 - FE-187 – Parsowanie instantów z WebSocket (epoch seconds) — statusSince/waitingSince/assignedAt/receivedAt/breakStartedAt (STOMP serializuje `Instant` jako liczbę epoch-seconds, REST jako ISO-8601; wspólny helper `parseServerInstant`/`toServerDate`; zależy od BE-277 ✅; powiązane BE-274 ✅/FE-155 ✅, FE-186, BE-280; P2, Should Have, S) — ✅ (Ukończone 2026-12-06; gałąź `fix/fe-187-ws-instant-parsing` (commit 9ab806be, `develop` 12bd08d9 wmergowany); CR 4/5 → 4,5/5; założony 2026-12-06, wynik BE-277)
+
+**Bez epiku – Integracje social: sekrety webhooka Meta**
+
+- FE-189 – Integracje social: UI sekretów webhooka Meta (App Secret, Verify token) i wskaźniki konfiguracji — ⬜ (Do zrobienia; Should Have przed produkcją z Meta, S; zależy od BE-299 ✅)
 
 ---
 
@@ -8402,7 +8406,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## Bez epiku
 
-**Ukończone 8/8** (✅ 8 · 🔧 0 · ⬜ 0 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem (dopisek 2026-12-07: nowy FE-188 ✅, +1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜)
+**Ukończone 8/9** (✅ 8 · 🔧 0 · ⬜ 1 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem (dopisek 2026-12-07: nowy FE-188 ✅, +1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜; dopisek 2026-12-07, BE-299: nowy FE-189 ⬜)
 
 ### Temat: Fundament aplikacji
 
@@ -8643,6 +8647,44 @@ Ukończone 1/1
 **Realizacja (2026-12-07):** jedna zmiana w szablonie `top-navbar.component.html` (dodana komenda `c` w ścieżce słońca). `impeccable harden` — minimalny zakres. /verify: FE 114 plików / 1601 testów, lint 0 błędów, format OK; review FE 5/5 (CR-FRONTEND.md).
 **Nie wchodzi w zakres:** zmiana wyglądu ikon, inne komponenty.
 **Zależności:** `Zależy od` brak (regresja FE-143 ✅); `Blokuje` brak; powiązane: FE-143 ✅, FE-187 ✅.
+
+### Temat: Integracje social — sekrety webhooka Meta
+
+Ukończone 0/1
+
+### FE-189 – Integracje social: UI sekretów webhooka Meta (App Secret, Verify token) i wskaźniki konfiguracji
+
+**Typ:** Feature (Frontend)
+**Priorytet:** Should Have (przed produkcją z Meta)
+**Złożoność:** S
+**Must/Should Have:** Should Have
+**Zależy od:** BE-299 ✅ (API `PUT /api/integrations/{id}/webhook-secrets`, pola `appSecretConfigured`/`verifyTokenConfigured`, opcjonalne `appSecret`/`verifyToken` w WhatsApp connect)
+**Status:** ⬜ Do zrobienia (założony 2026-12-07 przy zamknięciu BE-299)
+**Czeka na BE:** brak (BE-299 ✅)
+**Blokuje:** brak; powiązane: BE-299 ✅, BE-300 ⬜
+**Epic:** brak (spoza numerowanego epiku)
+**Wykonawca:** `angular-frontend-expert` + `impeccable` (np. `harden`/`clarify`/`polish`; w prompcie podać polecenie i ścieżkę)
+
+**Opis:** Po BE-299 webhooki Meta bez skonfigurowanego sekretu (integracji lub fallbacku platformowego) dostają 403, więc administrator musi móc podać App Secret i Verify token z poziomu UI. Zakres:
+1. Formularz podłączenia WhatsApp: opcjonalne pola App Secret i Verify token (`input type=password`, write-only), wysyłane w `POST /api/integrations/WHATSAPP/connect`.
+2. Lista integracji: akcja „Sekrety webhooka” wołająca `PUT /api/integrations/{id}/webhook-secrets` (`null` = bez zmian, `""` = wyczyść) dla wszystkich platform (ADMIN).
+3. Wskaźniki `appSecretConfigured`/`verifyTokenConfigured` z ostrzeżeniem „webhook odrzuca wiadomości”, gdy brak sekretu i brak fallbacku.
+4. Instrukcja z URL-em webhooka `/api/webhooks/{platform}` do wklejenia w konsoli Meta.
+5. i18n PL/EN; testy (Vitest).
+
+**Kryteria akceptacji:**
+- [ ] Pola App Secret / Verify token w formularzu WhatsApp są typu password, nigdy nie wypełniane wartością z backendu
+- [ ] Akcja „Sekrety webhooka” wysyła `null` dla pustego/niezmienionego pola i `""` dla jawnego wyczyszczenia
+- [ ] Wskaźniki konfiguracji i ostrzeżenie widoczne na liście dla wszystkich platform
+- [ ] Wyświetlany poprawny URL webhooka dla danej platformy
+- [ ] Teksty PL/EN; testy komponentu i serwisu zielone; lint i format bez błędów
+
+**Wskazówki techniczne:** pliki startowe: `frontend/src/app/features/integrations/` (`social-integrations.component`, `social-integration.service`, `social-integration.model`). Reguły: standalone, signals, prefiks `app-`, Prettier (printWidth 100, singleQuote).
+
+**Nie wchodzi w zakres:** rotacja sekretów, zmiana kontraktu backendu, ustawianie sekretów platformowych (konfiguracja środowiska).
+
+**Definicja ukończenia (DoD):** kod i testy jednostkowe, code review, `/verify`.
+**Zależności:** `Zależy od` BE-299 ✅; `Blokuje` brak; powiązane: BE-299 ✅, BE-300 ⬜.
 
 ---
 

@@ -7323,3 +7323,79 @@ Brak.
 
 ### Summary
 ⭐⭐⭐⭐⭐ 4.5/5 — wszystkie uwagi Ważne i Drobne domknięte z testami; zostaje wyłącznie nit (komentarz do `DEFAULT_SIZE`).
+
+---
+
+## Review: BE-299 (Meta webhook X-Hub-Signature-256 + hub.verify_token; V155, SocialWebhookController/AuthService/MetaSignatureVerifier, SocialIntegration*) — 2026-12-07
+
+Zweryfikowano: diff + untracked, 77 testow celowanych (zielone), scratch-test Testcontainers (usuniety) dla mapowania enum `social_platform`.
+
+### 🐛 Bugs / Critical Issues
+- **SocialIntegration.java:45 (+ SocialIntegrationRepository.java:48-78, SocialIntegrationServiceImpl.saveIntegration)** Natywny enum PG `social_platform` mapowany `@Enumerated(STRING)` bez `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`. ZWERYFIKOWANE na prawdziwym Postgresie 16 (scratch test): `repo.save(new)` (INSERT przez merge) -> `column "platform" is of type social_platform but expression is of type character varying`; JPQL `findByTenantIdAndPlatform`, `findByTenantIdAndPlatformAndPageId`, `existsByPlatformAndPageIdAndTenantIdNot` -> `operator does not exist: social_platform = character varying`. Skutek: `saveIntegration()` (connect WhatsApp / OAuth FB/IG) wywala sie juz na `existsByPlatformAndPageIdAndTenantIdNot`, zanim dojdzie do INSERT. Latentny blad PRE-EXISTING (nie jest czescia BE-299, ale BE-299 laczy sie z nim: bez poprawki nie da sie zalozyc integracji, wiec nie ma komu ustawic sekretow inaczej niz SQL-em). Fix: `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` na `SocialIntegration.platform` i `SocialMessage.platform`; potem usunac `@DynamicUpdate` i natywne casty z `findByPlatformAndPageId`/`findAllByPlatformWithVerifyToken` (wrocic do JPQL). Zweryfikowano scratch-encja z NAMED_ENUM: persist, JPQL `where platform=:p`, full-row UPDATE - wszystko OK.
+- **SocialWebhookAuthService.java:89 + SocialWebhookController.java:303-315** Brak limitu liczby `entry[].id` przed odpytywaniem DB: nieuwierzytelniony atakujacy z dowolnym niepustym naglowkiem (`X-Hub-Signature-256: x`) wysyla body z N tysiacami roznych id -> N zapytan do DB (kazde unikalne, brak cache). Dodatkowo kolejnosc: JSON jest parsowany (`readTree(rawBody)`) PRZED sprawdzeniem obecnosci/formatu naglowka (`isBlank()` w serwisie, linia 79). Fix: (1) w kontrolerze najpierw sprawdz `sha256=` + 64 hex, dopiero potem parse; (2) limit rozmiaru body (np. 1-2 MB; Tomcat NIE limituje `@RequestBody byte[]`, nginx lokalnie 5m) i limit distinct id (np. <= 50) -> 403; (3) jedno zapytanie `WHERE platform=? AND page_id IN (...)` zamiast petli.
+- **SocialWebhookAuthService.java:89-96 (semantyka "kazde id musi sie rozwiazac")** Jedna nieznana/odlaczona strona w batchu = 403 dla CALEGO requestu. Meta batchuje wpisy i retryuje caly batch; strona, ktorej integracje usunieto (subskrypcja po stronie Meta zostaje), zatruwa batch dla innych tenantow (cross-tenant availability) a po serii nieudanych dostaw Meta wylacza subskrypcje webhooka. Analogicznie rozne sekrety per integracja w jednym batchu nigdy nie przejda (Meta podpisuje jednym app secret). Fix: weryfikuj podpis sekretami integracji, ktore SIE rozwiazaly (lub fallbackiem platformowym), a wpisy nierozwiazane pomijaj z WARN (publikuj tylko wpisy zweryfikowane); 403 tylko gdy zaden wpis nie przeszedl. Wymaga zmiany: kontroler przetwarza dzis caly payload po jednym "tak/nie".
+
+### ⚠️ Security Concerns
+- **SocialWebhookAuthService.java:92-93,100-101** `pageId` pochodzi z niezweryfikowanego body i trafia do WARN -> log injection (CR/LF, dowolnie dlugi string, do 20 MB). Sanityzuj/obcinaj (np. do 64 znakow, usun znaki sterujace) albo loguj hash.
+- **SocialWebhookController.java:303-315** DoS pamieci: brak limitu body (patrz wyzej) + `readTree` budujacy drzewo z surowych bajtow przed autoryzacja; potem body jest parsowane ponownie (`new String` + `readTree`, linie 149/200/262). Parsuj raz i przekaz drzewo. Roznica: `readTree(byte[])` autodetekuje UTF-16/32, drugi parse wymusza UTF-8 - niegrozne (podpis obejmuje bajty), ale zbedny rozjazd.
+- **SocialWebhookAuthService.verifySubscription (GET)** Kazdy nieuwierzytelniony GET: SELECT wszystkich integracji platformy + AES-GCM decrypt kazdego tokenu. Wzmocnienie DoS rosnace z liczba tenantow. Rozwaz cache (krotki TTL) lub rate limit na `/api/webhooks/**` (nginx `limit_req`).
+- Timing/enumeracja: wczesny return przy nieznanym id (1 zapytanie, bez HMAC) vs znane id (HMAC) - roznica mikrosekund, id stron Meta nie sa sekretem -> ryzyko niskie; wczesny exit petli po id tez. Constant-time dla samego porownania podpisu i verify tokenu: poprawne (`MessageDigest.isEqual`, SHA-256 po obu stronach, brak early-exit po kandydatach).
+- Replay: Meta nie dostarcza timestampu w naglowku - brak ochrony; zostaje dedup po `(tenant, external_message_id, sent_at)` (BE-132). Tylko adnotacja.
+- 403 vs 401: 403 jest OK (Meta interesuje tylko non-2xx); uwaga operacyjna: blednie skonfigurowany sekret => ciagle 403 => Meta po czasie wylacza webhook. README powinien to wspomniec.
+- Flaga: domyslnie `true`; `false` tylko `application-dev.yml`; `SPRING_PROFILES_ACTIVE=prod` w .env.local-demo/compose -> walidacja wlaczona (bez META_* webhooki w local-demo zwroca 403 do czasu ustawienia sekretow - rozwazyc wzmianke w README). Rozwaz fail-fast przy starcie, gdy aktywny profil `prod` i flaga `false`.
+- RLS: lookup cross-tenant (`findByPlatformAndPageId`, `findAllByPlatformWithVerifyToken`) dziala tylko dla roli z BYPASSRLS/superusera (FORCE RLS V125); przy docelowej roli bez bypass wszystkie webhooki beda 403 - powiazane z BE-148, odnotowane.
+
+### 🏗️ Architecture / Pattern Violations
+- **SocialIntegrationRepository.java:119-150** Obejscie bledu mapowania natywnym SQL + `@DynamicUpdate` (SocialIntegration.java:25) to leczenie objawu, a `saveIntegration`/`findByTenantIdAndPlatform*` pozostaja zepsute (patrz Bugs). Poprawic u zrodla (NAMED_ENUM), spojnie z `TenantAiConfig`.
+- Multi-tenancy: nowy kod zgodny - `updateWebhookSecrets` uzywa `findByTenantIdAndIntegrationId` (RLS+tenant), `save()` robi `assertSameTenant`; metody cross-tenant sa read-only i udokumentowane. `@PreAuthorize("hasRole('ADMIN')")` spojny z reszta kontrolera.
+- **SocialOAuthController.java ~302** `saveIntegration` i `updateWebhookSecrets` to dwie osobne transakcje - awaria drugiej zostawia integracje bez sekretow (przy zalaczonej walidacji = webhook 403, odpowiedz 500). Preferowane: przekazac sekrety do `saveIntegration` albo jedna metoda `@Transactional`.
+- Fallback `META_APP_SECRET` duplikuje istniejace `social.facebook.app-secret`/`social.instagram.app-secret` (OAuth). Rozwazyc fallback per platforma z reuse tych wartosci (Instagram czesto ma osobna aplikacje Meta niz Messenger/WA).
+
+### 🔧 Improvements & Suggestions
+- **SocialWebhookAuthMvcTest** Brakuje testow: batch z wieloma wpisami (jeden nieznany; rozni tenanci/sekrety), body > limitu, `X-Hub-Signature-256` o zlej dlugosci/nie-hex, wpis bez `id`, GET z flaga wylaczona bez `hub.mode`. Komentarz w `SocialWebhookControllerTimestampTest` odwoluje sie do nieistniejacej klasy `SocialWebhookControllerAuthMvcTest` (faktycznie `SocialWebhookAuthMvcTest`).
+- **SocialWebhookSecretsIntegrationTest.java:~75** Wstawia integracje surowym JDBC z `CAST(? AS social_platform)` - to wlasnie ukrylo blad INSERT/JPQL. Dodac test przechodzacy przez `saveIntegration()` na prawdziwej bazie (regresja dla NAMED_ENUM).
+- Kolejnosc operacji w `isAuthentic`: tanie odrzucenia (naglowek, rozmiar) przed parse/DB.
+- Migracja V155: poprawna (nullable, bez DEFAULT, `lock_timeout`, `IF NOT EXISTS`, osobne kolumny zgodnie z CLAUDE.md anty-overloading, komentarze); brak edycji zastosowanych migracji. Dokumentacja (README, ARCHITECTURE, 06-database, 08-infrastructure) spojna z kodem; dopisac uwage o retry/wylaczaniu subskrypcji przez Meta i o limicie body.
+- Komentarze w kodzie angielskie/polskie mieszane (istniejacy styl pliku) - bez uwag.
+
+### ✅ Positive Observations
+- `MetaSignatureVerifier`: HMAC na surowych bajtach, `MessageDigest.isEqual` na zdekodowanych bajtach, twarda walidacja prefiksu/hex, secrets-equal przez SHA-256 (nie ujawnia dlugosci), brak early-exit po kandydatach tokenu.
+- Zrodlo id dla WhatsApp (`metadata.phone_number_id`, nie WABA id) trafne i przetestowane; niepoprawny/niedeszyfrowalny sekret -> reject bez cichego fallbacku.
+- Write-only API: DTO tylko `*Configured`, `toString` maskuje, audit loguje tylko flagi zmian, challenge/token nie sa logowane, `SocialWebhookProperties` bez `toString`.
+- Testy dla 3 platform (parametryzowane), publisher `never()` przy odrzuceniu; test na prawdziwym PG potwierdza zaszyfrowanie w DB.
+
+### Summary
+⭐⭐⭐½ (3.5/5) — kryptografia i obsluga sekretow poprawne i dobrze przetestowane, ale przed merge: limit body/liczby id + header-first (DoS), semantyka "caly batch odrzucony" (poison pill) oraz poprawka mapowania NAMED_ENUM (blokuje tworzenie integracji w ogole).
+
+---
+
+## Re-review: BE-299 (po poprawkach K1/W2-W5, fallback per platforma) — 2026-12-07
+
+Uruchomione (foreground): `Social*`, `MetaSignatureVerifierTest`, `OrphanMessagePurgeIndexesTest`, `FullApplicationContextStartupTest` -> 228 testow, 0 failures (w tym BE-132/BE-178 partycjonowanie/purge social_message na PG Testcontainers oraz nowy `SocialIntegrationPersistenceIntegrationTest`).
+
+### Status wczesniejszych ustalen
+- **K1 (NAMED_ENUM)** - NAPRAWIONE. `@JdbcTypeCode(NAMED_ENUM)` na `SocialIntegration.platform` i `SocialMessage.platform`, JPQL przywrocony, `@DynamicUpdate`/casty usuniete, natywny INSERT BE-132 zostaje. `platformConfig` -> `SqlTypes.JSON` (slusznie: ten sam typ bledu). Brak regresji w testach social_message/partycjonowania/purge.
+- **W2 (kolejnosc/limity)** - NAPRAWIONE co do kolejnosci (413 -> format naglowka -> jeden parse -> <=50 id -> jedno `IN`), ale limit body jest kosmetyczny - patrz nizej (D1).
+- **W3 (poison pill)** - NAPRAWIONE. Podpis musi pasowac do jednego efektywnego sekretu S; przetwarzane tylko wpisy z sekretem == S (porownanie `MessageDigest.isEqual`); nierozwiazane/inny sekret -> pominiete z WARN; 403 gdy brak.
+- **W4 (log injection)** - NAPRAWIONE (`sanitizeForLog`, 64 znaki, znaki sterujace/surogaty -> `?`); `object` w WARN tez sanityzowany.
+- **W5 (transakcja)** - NAPRAWIONE (8-arg `saveIntegration`, sekrety w tej samej transakcji; 6-arg bez zmian).
+- Fallback per platforma (FB/IG/WA + wspolny verify token) - kod OK, patrz Q2 (konfiguracja kontenera).
+
+### Pytania dodatkowe
+1. NAMED_ENUM na `SocialMessage.platform` - nie psuje natywnych INSERT/SELECT ani zapytan na partycjonowanej tabeli (testy zielone).
+2. Reuse `social.facebook.app-secret` jako fallback - merytorycznie poprawne, jesli webhook Messenger/Pages jest subskrybowany w tej samej aplikacji Meta co OAuth (podpis = app secret aplikacji, ktora ma subskrypcje). Instagram: dotyczy to Instagram-Login API (osobny app secret IG) - `social.instagram.app-secret` ma sens tylko wtedy; przy IG przez Facebook Login trzeba ustawic ten sam secret co FB. WhatsApp: `WHATSAPP_APP_SECRET` musi miec wartosc app secret aplikacji WA (zwykle ta sama co FB). **Przekazywanie do kontenera:** `docker-compose.local-demo.yml` uzywa `env_file: .env.local-demo`, wiec KAZDA zmienna z tego pliku trafia do backendu; ale `.env.local-demo` zawiera tylko `SOCIAL_TOKEN_ENCRYPTION_KEY` - brakuje `FACEBOOK_APP_SECRET`, `INSTAGRAM_APP_SECRET`, `WHATSAPP_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN` (`SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED`/`SOCIAL_WEBHOOK_MAX_BODY_BYTES` maja bezpieczne defaulty). Nie sa tez wymienione w `environment:` ani w bazowym `docker-compose.yml`. Skutek: bez dopisania ich do `.env.local-demo` (lub ustawienia per-integracja przez PUT webhook-secrets) wszystkie webhooki w local-demo (profil prod) = 403, GET verify = 403. Rekomendacja: dopisac do `.env.local-demo`/`.env.example` (nie edytowano) i, dla wdrozen opartych na samym `docker-compose.yml`, dodac wpisy `environment:` w stylu `${FACEBOOK_APP_SECRET:-}`.
+3. Filtrowanie przed publikacja - POPRAWNE: drzewo parsowane z tych samych bajtow, ktore weryfikuje HMAC; id wyciagane i filtrowane tym samym wyrazeniem (`entry.path("id").asString()`), `parseFacebookEvent`/IG uzywaja wylacznie `entry.id`, wiec nic z niezweryfikowanego wpisu nie jest publikowane.
+4. WhatsApp na poziomie `changes[]` - POPRAWNE: `parseWhatsAppChange` sam czyta `metadata.phone_number_id` z tego `change`, a filtr uzywa tej samej wartosci; wpis z wieloma numerami jest przetwarzany selektywnie.
+5. DoS - patrz D1/D2.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ (brak blockerow)
+
+### 🔧 Pozostale uwagi
+- **D1 (Drobne/Wazne-operacyjne)** `SocialWebhookController.handlePost` - 413 sprawdzany PO tym, jak Spring zbuforowal calego `byte[]`, wiec nie chroni pamieci (dotyczy tez chunked - brak Content-Length, Tomcat nie limituje `@RequestBody byte[]`). Realny limit daje tylko nginx (`client_max_body_size 5m` globalnie, dziala tez dla chunked). Fix: `location /api/webhooks/ { client_max_body_size 1m; }` + opcjonalnie maly `OncePerRequestFilter` odrzucajacy po `Content-Length` i owijajacy stream licznikiem (limit dla chunked).
+- **D2 (Drobne)** GET verify bez zmian: kazdy nieuwierzytelniony GET = SELECT wszystkich integracji platformy z tokenem + AES-GCM decrypt kazdego. Rozwazyc cache z krotkim TTL / `limit_req`.
+- **D3 (Drobne)** Batch z roznymi sekretami zwraca 200 i po cichu pomija wpisy innego sekretu (Meta nie zretryuje) - swiadoma decyzja, ale warto metryka/alert na WARN "secret differs".
+- Dev: dopisac do README ostrzezenie, ze bez `*_APP_SECRET`/PUT webhook-secrets w profilu prod webhooki daja 403 (Meta po czasie wylacza subskrypcje).
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — wszystkie wczesniejsze ustalenia zamkniete, logika batcha i filtrowania poprawna i dobrze przetestowana; zostaje limit body na poziomie nginx/filtra i uzupelnienie zmiennych srodowiskowych w `.env.local-demo`.

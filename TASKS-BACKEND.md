@@ -13502,7 +13502,7 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Złożoność:** M
 **Zależy od:** brak (kod); wymaga migracji schematu `social_integration` — w zakresie tego ticketu (zob. Zakres p.1)
 **Status:** ✅ Ukończone (2026-12-07, gałąź `fix/meta-webhook-signature`; założony 2026-12-07, znaleziony przy BE-290, NIE jest regresją migracji Java 25 / Spring Boot 4; review 3,5/5 → re-review 4,5/5)
-**Blokuje:** BE-300 ⬜ (wzorzec `NAMED_ENUM`), FE-189 ⬜ (UI sekretów); powiązane: BE-290 ✅ (źródło znaleziska), podpis Twilio `X-Twilio-Signature` w `TwilioWebhookController` (wzorzec flagi i testów)
+**Blokuje:** BE-300 ⬜ (wzorzec `NAMED_ENUM`), FE-189 ✅ (UI sekretów); powiązane: BE-290 ✅ (źródło znaleziska), podpis Twilio `X-Twilio-Signature` w `TwilioWebhookController` (wzorzec flagi i testów)
 **Epic:** Bez epiku (Bezpieczeństwo webhooków; EPIC-20 „Per-tenant konfiguracja Twilio” jest zamknięty i dotyczy wyłącznie Twilio)
 
 **Stan zastany:** `backend/app/src/main/java/com/contactcenter/api/social/SocialWebhookController.java` (`/api/webhooks/{facebook,instagram,whatsapp}`): POST nie weryfikuje podpisu (komentarz Javadoc ~linia 37: „Weryfikacja autentyczności (HMAC signature) powinna być dodana w produckji”), a GET verify (~linie 62-73) akceptuje dowolny `hub.verify_token` i zwraca `hub.challenge` (komentarz „W produkcji: weryfikuj token z konfiguracją per integracja. Stub”). Endpoint publiczny — każdy może wstrzyknąć fałszywą wiadomość do kolejki RabbitMQ (`SocialMessagePublisher`). Tabela `social_integration` (V010) ma `access_token_encrypted BYTEA` i `platform_config JSONB` (komentarz o verify tokenie FB), ale brak kolumny na app secret.
@@ -13546,7 +13546,7 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Nie wchodzi w zakres:** rotacja sekretów, UI do wprowadzania sekretów (follow-up FE, jeśli brak), zmiana formatu wiadomości RabbitMQ.
 
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, dokumentacja (README/ARCHITECTURE sekcja webhooków social, `.env`/konfiguracja flagi).
-**Zależności:** `Zależy od` brak (kod; migracja V155 w zakresie ticketu); `Blokuje` BE-300 ⬜ (wzorzec `NAMED_ENUM`), FE-189 ⬜ (UI sekretów webhooka); powiązane: BE-290 ✅, BE-132 (dedup), BE-148 ⬜ (BYPASSRLS), `TwilioWebhookController` (wzorzec flagi).
+**Zależności:** `Zależy od` brak (kod; migracja V155 w zakresie ticketu); `Blokuje` BE-300 ⬜ (wzorzec `NAMED_ENUM`), FE-189 ✅ (UI sekretów webhooka); powiązane: BE-290 ✅, BE-132 (dedup), BE-148 ⬜ (BYPASSRLS), `TwilioWebhookController` (wzorzec flagi).
 
 ### BE-300 – Mapowanie natywnych ENUM PostgreSQL w encjach: `queue.routing_strategy` (String + natywny CAST) — ujednolicenie na `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` i test-strażnik
 

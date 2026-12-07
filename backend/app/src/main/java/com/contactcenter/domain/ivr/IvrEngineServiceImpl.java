@@ -7,9 +7,9 @@ import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.routing.ContactQueuedMessage;
 import com.contactcenter.domain.routing.IncomingCallRoutingService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.telephony.TwilioMediaAccess;
 import com.contactcenter.domain.voicebot.VoicebotClient;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
-import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.TenantContext;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -19,17 +19,23 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
 
+import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Slf4j
 @Service
@@ -59,13 +65,19 @@ class IvrEngineServiceImpl implements IvrEngineService {
     private final IvrPendingStateStore pendingStateStore;
 
     /**
-     * Opcjonalne właściwości Twilio – wstrzykiwane gdy Twilio jest dostępne w kontekście.
-     * Używane wyłącznie przez {@link #handleVoicebotRecordingAndBuildTwiml} do Basic Auth
-     * przy pobieraniu nagrania z Twilio Recording API.
-     * Może być null w środowiskach bez Twilio (mock adapter, testy).
+     * Reguły pobierania nagrań z Twilio (dozwolony URL, credentials). Używane wyłącznie przez
+     * {@link #handleVoicebotRecordingAndBuildTwiml}. Bez niego (testy) nagranie nie jest pobierane.
      */
     @Autowired(required = false)
-    TwilioProperties twilioProperties;
+    TwilioMediaAccess twilioMediaAccess;
+
+    /** Nie śledzi przekierowań (domyślnie) – nagłówek Authorization nie może trafić poza Twilio. */
+    private final HttpClient recordingHttpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+
+    /** Limit całego pobrania (nagłówki i treść) – webhook trzyma wątek żądania. Package-private dla testów. */
+    Duration recordingDownloadTimeout = Duration.ofSeconds(10);
 
     /**
      * Opcjonalny klient voicebota – aktywny tylko gdy {@code voicebot.enabled=true}.
@@ -503,7 +515,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         if (org.springframework.util.StringUtils.hasText(recordingUrl)) {
             try {
                 String wavUrl = recordingUrl.endsWith(".wav") ? recordingUrl : recordingUrl + ".wav";
-                byte[] audioBytes = downloadRecording(wavUrl);
+                byte[] audioBytes = downloadRecording(wavUrl, session.getTenantId());
                 String audioBase64 = Base64.getEncoder().encodeToString(audioBytes);
                 session.setVariable("voicebot_audio_base64", audioBase64);
                 log.debug("[IVR] VOICEBOT recording: pobrano {} bajtów, zakodowano do Base64; callId={}",
@@ -589,43 +601,42 @@ class IvrEngineServiceImpl implements IvrEngineService {
     }
 
     /**
-     * Pobiera plik audio z Twilio Recording API przez HTTP GET z Basic Auth.
+     * Pobiera plik audio z Twilio Recording API przez HTTP GET z Basic Auth (credentials tenanta,
+     * w razie braku globalne). URL pochodzi z webhooka, więc dozwolone są tylko adresy API Twilio.
      *
-     * <p>Twilio wymaga autentykacji AccountSid:AuthToken dla endpointów API.
-     * Timeout: connectTimeout=5s, readTimeout=10s (nagranie może mieć do 30s, ale transfer
-     * po zserializowaniu jest szybki – plik WAV ~2MB przy 30s 16kHz mono).
-     *
-     * <p>Gdy {@code twilioProperties} jest null (mock adapter, środowisko testowe),
-     * wykonuje GET bez nagłówka Authorization – przydatne w testach integracyjnych
-     * z lokalnym serwisem.
+     * <p>Timeout: connect 5s, całe pobranie 10s. Limit egzekwuje oczekiwanie na future, bo
+     * {@code HttpRequest.timeout} nie obejmuje odczytu treści odpowiedzi.
      *
      * @param recordingUrl pełny URL pliku nagrania (np. https://api.twilio.com/…/Recordings/RE….wav)
+     * @param tenantId     tenant sesji IVR – wybiera credentials
      * @return bajty pliku audio
-     * @throws RuntimeException gdy HTTP request się nie powiedzie
+     * @throws IllegalStateException gdy URL nie wskazuje na Twilio, brak credentials lub status != 200
      */
-    private byte[] downloadRecording(String recordingUrl) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(5_000);
-        factory.setReadTimeout(10_000);
-
-        RestClient.Builder builder = RestClient.builder()
-                .requestFactory(factory);
-
-        // Dodaj Basic Auth gdy TwilioProperties są dostępne (środowisko prod/Twilio)
-        if (twilioProperties != null
-                && org.springframework.util.StringUtils.hasText(twilioProperties.getAccountSid())
-                && org.springframework.util.StringUtils.hasText(twilioProperties.getAuthToken())) {
-            String credentials = twilioProperties.getAccountSid() + ":" + twilioProperties.getAuthToken();
-            String basicAuth = "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes());
-            builder.defaultHeader("Authorization", basicAuth);
+    private byte[] downloadRecording(String recordingUrl, UUID tenantId) throws IOException, InterruptedException {
+        if (twilioMediaAccess == null) {
+            throw new IllegalStateException("Twilio media access is not available");
         }
+        TwilioMediaAccess.AuthorizedRequest authorized = twilioMediaAccess.authorize(recordingUrl, tenantId);
+        HttpRequest request = HttpRequest.newBuilder(authorized.uri())
+                .header("Authorization", authorized.authorization())
+                .GET()
+                .build();
 
-        RestClient restClient = builder.build();
-
-        return restClient.get()
-                .uri(recordingUrl)
-                .retrieve()
-                .body(byte[].class);
+        CompletableFuture<HttpResponse<byte[]>> pending =
+                recordingHttpClient.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+        HttpResponse<byte[]> response;
+        try {
+            response = pending.get(recordingDownloadTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            pending.cancel(true);
+            throw new IllegalStateException("Przekroczono limit czasu pobierania nagrania", e);
+        } catch (ExecutionException e) {
+            throw new IOException("Błąd pobierania nagrania", e.getCause());
+        }
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException("Twilio zwrócił HTTP " + response.statusCode() + " dla nagrania");
+        }
+        return response.body();
     }
 
     /**
@@ -1849,6 +1860,20 @@ class IvrEngineServiceImpl implements IvrEngineService {
             log.error("[IVR] Błąd deserializacji sesji: callId={}, error={}", callId, e.getMessage());
             return null;
         }
+    }
+
+    @Override
+    public Optional<UUID> findSessionTenantId(String callId) {
+        String json = stringRedisTemplate.opsForValue().get(SESSION_KEY_PREFIX + callId);
+        if (json == null) {
+            return Optional.empty();
+        }
+        // Not loadSession(): an unreadable session must not look like "no session" to an ownership check.
+        UUID tenantId = objectMapper.readValue(json, IvrSessionData.class).getTenantId();
+        if (tenantId == null) {
+            throw new IllegalStateException("IVR session without tenantId: callId=" + callId);
+        }
+        return Optional.of(tenantId);
     }
 
     private void deleteSession(String callId) {

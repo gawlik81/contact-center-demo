@@ -2,6 +2,7 @@ package com.contactcenter.domain.ivr;
 
 import com.contactcenter.domain.routing.IncomingCallRoutingService;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -144,4 +145,14 @@ public interface IvrEngineService {
      */
     String handleVoicebotRecordingAndBuildTwiml(String callId, UUID tenantId, String baseUrl,
                                                  String recordingUrl, String recordingDuration);
+
+    /**
+     * Tenant, do którego należy sesja IVR połączenia.
+     *
+     * @param callId identyfikator sesji połączenia
+     * @return tenant sesji lub empty gdy sesja nie istnieje
+     * @throws RuntimeException gdy właściciela nie da się ustalić (błąd Redis, nieczytelna sesja,
+     *                          sesja bez tenanta)
+     */
+    Optional<UUID> findSessionTenantId(String callId);
 }

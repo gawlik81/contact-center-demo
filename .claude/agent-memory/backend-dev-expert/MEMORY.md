@@ -167,3 +167,4 @@
 - [Plugin checksum = content digest](feedback_plugin_checksum_is_content_digest.md) — PluginContentDigest, nie hash pliku; BE-246 bug 500 na enable, 422 handler
 - [BE-240 VoiceLoadSnapshot + EXPLAIN sondy contact](project_be240_cleanup_voice_snapshot.md) — cache S7 na przebieg, brak zawężenia started_at (uzasadnienie)
 - [Boot 4 migration PR2](project_boot4_migration_pr2.md) — Jackson 3 legacy mappers, WS golden fix, Tomcat 11 abnormal-close timeout (5 s per session)
+- [Podpis webhooków Twilio per tenant](project_twilio_webhook_signature_tenant.md) — token tenanta = nieufne CallSid/RecordingUrl; format SID, fail-closed tylko dla podpisu tenanta, otwarte: per-tenant callback URL

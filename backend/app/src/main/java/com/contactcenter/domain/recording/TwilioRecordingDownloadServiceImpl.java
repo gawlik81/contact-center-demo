@@ -1,13 +1,13 @@
 package com.contactcenter.domain.recording;
 
-import com.contactcenter.domain.tenant.TenantTwilioConfigDecrypted;
-import com.contactcenter.domain.tenant.TenantTwilioConfigService;
+import com.contactcenter.domain.telephony.TwilioMediaAccess;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.voicebot.VoicebotClient;
 import com.contactcenter.infrastructure.config.S3Properties;
-import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.TenantContext;
 import com.twilio.exception.ApiException;
+import com.twilio.exception.TwilioException;
+import com.twilio.http.TwilioRestClient;
 import com.twilio.rest.api.v2010.account.Conference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +31,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
-import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -47,8 +46,7 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
     /** Timeout HTTP na odczyt ciała odpowiedzi (nagrania mogą być duże). */
     private static final Duration HTTP_READ_TIMEOUT = Duration.ofSeconds(120);
 
-    private final TwilioProperties twilioProperties;
-    private final TenantTwilioConfigService tenantTwilioConfigService;
+    private final TwilioMediaAccess twilioMediaAccess;
     private final S3Properties s3Properties;
     private final S3Client s3Client;
     private final RecordingService recordingService;
@@ -81,14 +79,12 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
     private final HttpClient httpClient;
 
     TwilioRecordingDownloadServiceImpl(
-            TwilioProperties twilioProperties,
-            TenantTwilioConfigService tenantTwilioConfigService,
+            TwilioMediaAccess twilioMediaAccess,
             S3Properties s3Properties,
             S3Client s3Client,
             RecordingService recordingService,
             Optional<VoicebotClient> voicebotClient) {
-        this.twilioProperties = twilioProperties;
-        this.tenantTwilioConfigService = tenantTwilioConfigService;
+        this.twilioMediaAccess = twilioMediaAccess;
         this.s3Properties = s3Properties;
         this.s3Client = s3Client;
         this.recordingService = recordingService;
@@ -132,7 +128,10 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
                     return;
                 }
             } else if (StringUtils.hasText(conferenceSid)) {
-                resolvedContactId = resolveContactIdFromConference(conferenceSid).orElse(null);
+                // The conference lookup is not tenant-scoped: keep only a contact owned by this tenant.
+                resolvedContactId = resolveContactIdFromConference(conferenceSid, tenantId)
+                        .filter(id -> contactService.findContactEntity(id, tenantId).isPresent())
+                        .orElse(null);
                 if (resolvedContactId == null) {
                     log.warn("[TwilioRecDownload] Nie udało się rozwiązać contactId z conferenceSid={}. " +
                              "Nagranie nie zostanie zapisane.", conferenceSid);
@@ -166,15 +165,19 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
      * jest {@code ConferenceSid} (CF...). Metoda pobiera {@code FriendlyName} przez
      * {@link Conference#fetcher(String)} i parsuje z niego UUID kontaktu.
      *
+     * <p>Konferencja jest szukana na koncie Twilio tenanta, a gdy tam jej nie ma – na koncie platformy
+     * (tenant z własną konfiguracją może mieć część ruchu na koncie globalnym).
+     *
      * <p>Wywoływana <strong>wyłącznie</strong> w wątku {@code @Async} –
      * timeout Twilio SDK (30s) nie blokuje puli wątków Tomcata.
      *
      * @param conferenceSid Twilio Conference SID (CF...)
+     * @param tenantId      tenant z URL callbacku – wybiera konto Twilio
      * @return Optional z UUID contactId lub empty przy błędzie Twilio API lub złym formacie nazwy
      */
-    private Optional<UUID> resolveContactIdFromConference(String conferenceSid) {
+    private Optional<UUID> resolveContactIdFromConference(String conferenceSid, UUID tenantId) {
         try {
-            Conference conference = Conference.fetcher(conferenceSid).fetch();
+            Conference conference = fetchConference(conferenceSid, tenantId);
             String friendlyName = conference.getFriendlyName();
             log.debug("[TwilioRecDownload] FriendlyName konferencji {}: {}", conferenceSid, friendlyName);
 
@@ -195,7 +198,25 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
             log.warn("[TwilioRecDownload] Nie można sparsować contactId z nazwy konferencji: " +
                      "conferenceSid={}, error={}", conferenceSid, e.getMessage());
             return Optional.empty();
+        } catch (Exception e) {
+            log.error("[TwilioRecDownload] Nie udało się ustalić kontaktu konferencji: conferenceSid={}, " +
+                      "tenantId={}, error={}", conferenceSid, tenantId, e.getMessage(), e);
+            return Optional.empty();
         }
+    }
+
+    private Conference fetchConference(String conferenceSid, UUID tenantId) {
+        // A configuration read error propagates: no silent switch to the platform account.
+        Optional<TwilioRestClient> tenantClient = twilioMediaAccess.tenantRestClient(tenantId);
+        if (tenantClient.isPresent()) {
+            try {
+                return Conference.fetcher(conferenceSid).fetch(tenantClient.get());
+            } catch (TwilioException e) {
+                log.info("[TwilioRecDownload] Konferencji {} nie znaleziono na koncie tenanta {} ({}), " +
+                         "sprawdzam konto platformy", conferenceSid, tenantId, e.getMessage());
+            }
+        }
+        return Conference.fetcher(conferenceSid).fetch();
     }
 
     // =========================================================================
@@ -273,7 +294,9 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
     /**
      * Pobiera plik nagrania z Twilio do pliku tymczasowego.
      *
-     * <p>Twilio wymaga Basic Auth: {@code Base64(AccountSid:AuthToken)}.
+     * <p>Twilio wymaga Basic Auth: {@code Base64(AccountSid:AuthToken)}. URL pochodzi z webhooka, więc
+     * {@link TwilioMediaAccess} dopuszcza tylko https do API Twilio w obrębie konta użytych credentials;
+     * przekierowania nie są śledzone.
      * Plik jest streamowany przez {@link HttpResponse.BodyHandlers#ofInputStream()}
      * i kopiowany do pliku tymczasowego – nie trafia do pamięci heap.
      *
@@ -282,16 +305,16 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
      * @return ścieżka do pobranego pliku tymczasowego
      * @throws IOException      przy błędzie sieci lub I/O
      * @throws InterruptedException przy przerwaniu wątku
-     * @throws IllegalStateException gdy Twilio odpowie statusem != 200
+     * @throws IllegalStateException gdy URL nie wskazuje na Twilio lub Twilio odpowie statusem != 200
      */
     private Path downloadToTempFile(String recordingUrl, String recordingSid, UUID tenantId)
             throws IOException, InterruptedException {
 
-        String credentials = buildBasicAuthCredentials(tenantId);
+        TwilioMediaAccess.AuthorizedRequest authorized = twilioMediaAccess.authorize(recordingUrl, tenantId);
 
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(recordingUrl))
-                .header("Authorization", "Basic " + credentials)
+                .uri(authorized.uri())
+                .header("Authorization", authorized.authorization())
                 .timeout(HTTP_READ_TIMEOUT)
                 .GET()
                 .build();
@@ -355,61 +378,5 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
     @Override
     public String buildS3Key(UUID tenantId, UUID contactId) {
         return recordingService.buildS3Key(tenantId, contactId, null);
-    }
-
-    /**
-     * Buduje wartość nagłówka Basic Auth z danych Twilio.
-     *
-     * <p>Format RFC 7617: {@code Base64(accountSid:authToken)}.
-     * Twilio wymaga tej formy autentykacji przy pobieraniu pliku nagrania.
-     *
-     * <p>W systemie BYOT (Bring Your Own Twilio) każdy tenant może mieć własne credentials.
-     * Metoda próbuje pobrać per-tenant credentials przez {@link TenantTwilioConfigService};
-     * jeśli nie są skonfigurowane, stosuje fallback na globalne {@code twilioProperties}.
-     *
-     * @param tenantId UUID tenanta – używany do pobrania per-tenant credentials
-     * @return zakodowane credentials (sam Base64, bez prefiksu "Basic ")
-     */
-    private String buildBasicAuthCredentials(UUID tenantId) {
-        String accountSid = null;
-        String authToken  = null;
-
-        // Próba pobrania per-tenant credentials (BYOT)
-        if (tenantId != null) {
-            try {
-                TenantTwilioConfigDecrypted perTenantConfig =
-                        tenantTwilioConfigService.getDecryptedConfig(tenantId).orElse(null);
-                if (perTenantConfig != null
-                        && perTenantConfig.accountSid() != null
-                        && !perTenantConfig.accountSid().isBlank()
-                        && perTenantConfig.authToken() != null
-                        && !perTenantConfig.authToken().isBlank()) {
-                    accountSid = perTenantConfig.accountSid();
-                    authToken  = perTenantConfig.authToken();
-                    log.debug("[TwilioRecDownload] Używam per-tenant credentials Twilio dla tenantId={}", tenantId);
-                }
-            } catch (Exception e) {
-                log.warn("[TwilioRecDownload] Nie udało się pobrać per-tenant credentials dla tenantId={}, " +
-                         "fallback na globalne: {}", tenantId, e.getMessage());
-            }
-        }
-
-        // Fallback na globalne credentials
-        if (accountSid == null || authToken == null) {
-            accountSid = twilioProperties.getAccountSid();
-            authToken  = twilioProperties.getAuthToken();
-            log.debug("[TwilioRecDownload] Używam globalnych credentials Twilio (fallback).");
-        }
-
-        if (accountSid == null || accountSid.isBlank() || authToken == null || authToken.isBlank()) {
-            throw new IllegalStateException(
-                    "Brak konfiguracji Twilio credentials (twilio.account-sid / twilio.auth-token). " +
-                    "Ustaw zmienne środowiskowe TWILIO_ACCOUNT_SID i TWILIO_AUTH_TOKEN."
-            );
-        }
-
-        return Base64.getEncoder().encodeToString(
-                (accountSid + ":" + authToken).getBytes(java.nio.charset.StandardCharsets.UTF_8)
-        );
     }
 }

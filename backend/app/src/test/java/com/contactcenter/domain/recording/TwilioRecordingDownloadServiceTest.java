@@ -1,7 +1,12 @@
 package com.contactcenter.domain.recording;
 
 import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.telephony.TwilioMediaAccess;
+import com.contactcenter.domain.tenant.TenantTwilioConfigDecrypted;
 import com.contactcenter.domain.tenant.TenantTwilioConfigService;
+import com.twilio.http.TwilioRestClient;
+import com.twilio.rest.api.v2010.account.Conference;
+import com.twilio.rest.api.v2010.account.ConferenceFetcher;
 import com.contactcenter.infrastructure.config.S3Properties;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.sun.net.httpserver.HttpServer;
@@ -68,7 +73,7 @@ class TwilioRecordingDownloadServiceTest {
     @BeforeEach
     void setUp() throws IOException {
         service = new TwilioRecordingDownloadServiceImpl(
-                twilioProperties, tenantTwilioConfigService, s3Properties, s3Client, recordingService,
+                localServerMediaAccess(), s3Properties, s3Client, recordingService,
                 java.util.Optional.empty());
         service.setContactService(contactService);
 
@@ -82,6 +87,16 @@ class TwilioRecordingDownloadServiceTest {
         when(s3Properties.getBucket()).thenReturn("test-bucket");
         // Brak per-tenant config – fallback na globalne credentials
         when(tenantTwilioConfigService.getDecryptedConfig(any())).thenReturn(java.util.Optional.empty());
+    }
+
+    /** Real credential resolution; the URL rule additionally allows the local stand-in for Twilio. */
+    private TwilioMediaAccess localServerMediaAccess() {
+        return new TwilioMediaAccess(twilioProperties, tenantTwilioConfigService) {
+            @Override
+            protected boolean isTwilioMediaUri(java.net.URI uri) {
+                return "localhost".equals(uri.getHost()) || super.isTwilioMediaUri(uri);
+            }
+        };
     }
 
     @AfterEach
@@ -144,7 +159,7 @@ class TwilioRecordingDownloadServiceTest {
         void shouldDownloadUploadAndSaveKey() throws Exception {
             // Arrange: serwer zwraca 200 z przykładowymi bajtami audio
             byte[] fakeAudio = "FAKE_MP3_CONTENT".getBytes(StandardCharsets.UTF_8);
-            httpServer.createContext("/recordings/RE123.mp3", exchange -> {
+            httpServer.createContext("/2010-04-01/Accounts/ACtest/Recordings/RE123.mp3", exchange -> {
                 exchange.sendResponseHeaders(200, fakeAudio.length);
                 try (OutputStream os = exchange.getResponseBody()) {
                     os.write(fakeAudio);
@@ -155,7 +170,7 @@ class TwilioRecordingDownloadServiceTest {
             UUID tenantId    = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
             UUID contactId   = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000002");
             String recordingSid = "RE123";
-            String recordingUrl = "http://localhost:" + serverPort + "/recordings/RE123.mp3";
+            String recordingUrl = "http://localhost:" + serverPort + "/2010-04-01/Accounts/ACtest/Recordings/RE123.mp3";
             String expectedKey  = "aaaaaaaa-0000-0000-0000-000000000001/2026/04/bbbbbbbb-0000-0000-0000-000000000002.mp3";
 
             when(recordingService.buildS3Key(tenantId, contactId, null)).thenReturn(expectedKey);
@@ -195,7 +210,7 @@ class TwilioRecordingDownloadServiceTest {
         void shouldThrowWhenTwilioReturns401() throws Exception {
             // Response without body: -1 + close() so that the JDK 25 HttpServer actually flushes the
             // headers (a chunked response with an unclosed exchange hangs the client until timeout).
-            httpServer.createContext("/recordings/RE_UNAUTH.mp3", exchange -> {
+            httpServer.createContext("/2010-04-01/Accounts/ACtest/Recordings/RE_UNAUTH.mp3", exchange -> {
                 exchange.sendResponseHeaders(401, -1);
                 exchange.close();
             });
@@ -203,7 +218,7 @@ class TwilioRecordingDownloadServiceTest {
 
             UUID tenantId  = UUID.randomUUID();
             UUID contactId = UUID.randomUUID();
-            String recordingUrl = "http://localhost:" + serverPort + "/recordings/RE_UNAUTH.mp3";
+            String recordingUrl = "http://localhost:" + serverPort + "/2010-04-01/Accounts/ACtest/Recordings/RE_UNAUTH.mp3";
 
             assertThatThrownBy(() ->
                     service.downloadAndStoreSync(recordingUrl, "RE_UNAUTH", contactId, tenantId))
@@ -221,7 +236,7 @@ class TwilioRecordingDownloadServiceTest {
         void shouldThrowWhenTwilioReturns404() throws Exception {
             // Response without body: -1 + close() so that the JDK 25 HttpServer actually flushes the
             // headers (a chunked response with an unclosed exchange hangs the client until timeout).
-            httpServer.createContext("/recordings/RE_NOTFOUND.mp3", exchange -> {
+            httpServer.createContext("/2010-04-01/Accounts/ACtest/Recordings/RE_NOTFOUND.mp3", exchange -> {
                 exchange.sendResponseHeaders(404, -1);
                 exchange.close();
             });
@@ -229,7 +244,7 @@ class TwilioRecordingDownloadServiceTest {
 
             UUID tenantId  = UUID.randomUUID();
             UUID contactId = UUID.randomUUID();
-            String recordingUrl = "http://localhost:" + serverPort + "/recordings/RE_NOTFOUND.mp3";
+            String recordingUrl = "http://localhost:" + serverPort + "/2010-04-01/Accounts/ACtest/Recordings/RE_NOTFOUND.mp3";
 
             assertThatThrownBy(() ->
                     service.downloadAndStoreSync(recordingUrl, "RE_NOTFOUND", contactId, tenantId))
@@ -251,6 +266,124 @@ class TwilioRecordingDownloadServiceTest {
                             "http://localhost/recording.mp3", "RE_SID", contactId, tenantId))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("TWILIO_ACCOUNT_SID");
+        }
+    }
+
+    @Test
+    @DisplayName("URL spoza Twilio: żadne żądanie (i żadne credentials) nie wychodzi")
+    void nonTwilioUrlIsNeverRequested() {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        httpServer.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        httpServer.start();
+        var strict = new TwilioRecordingDownloadServiceImpl(
+                new TwilioMediaAccess(twilioProperties, tenantTwilioConfigService),
+                s3Properties, s3Client, recordingService, java.util.Optional.empty());
+
+        assertThatThrownBy(() -> strict.downloadAndStoreSync(
+                "http://localhost:" + serverPort + "/RE1.mp3", "RE1", UUID.randomUUID(), UUID.randomUUID()))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(requests).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("nagranie konferencji z kontaktem innego tenanta nie jest pobierane")
+    void foreignConferenceContactIsIgnored() {
+        UUID tenantId = UUID.randomUUID();
+        UUID foreignContactId = UUID.randomUUID();
+        var conference = org.mockito.Mockito.mock(com.twilio.rest.api.v2010.account.Conference.class);
+        var fetcher = org.mockito.Mockito.mock(com.twilio.rest.api.v2010.account.ConferenceFetcher.class);
+        when(conference.getFriendlyName()).thenReturn("contact-" + foreignContactId);
+        when(fetcher.fetch()).thenReturn(conference);
+        when(contactService.findContactEntity(foreignContactId, tenantId)).thenReturn(java.util.Optional.empty());
+
+        try (var statics = org.mockito.Mockito.mockStatic(com.twilio.rest.api.v2010.account.Conference.class)) {
+            statics.when(() -> com.twilio.rest.api.v2010.account.Conference.fetcher("CF1")).thenReturn(fetcher);
+
+            service.downloadAndStore("http://localhost:" + serverPort + "/RE1.mp3", "RE1", null, "CF1",
+                    null, tenantId);
+        }
+
+        verify(contactService).findContactEntity(foreignContactId, tenantId);
+        verify(s3Client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+    }
+
+    private static final String CONFERENCE_SID = "CF0123456789abcdef0123456789abcdef";
+    private static final String TENANT_ACCOUNT_SID = "AC00000000000000000000000000000001";
+
+    @Test
+    @DisplayName("konferencja tenanta z własnym kontem jest szukana klientem tenanta")
+    void conferenceLookupUsesTenantClient() {
+        UUID tenantId = tenantWithOwnAccount();
+        UUID contactId = UUID.randomUUID();
+        var fetcher = conferenceFetcher();
+        var conference = conferenceOf(contactId);
+        var client = org.mockito.ArgumentCaptor.forClass(TwilioRestClient.class);
+        when(fetcher.fetch(any(TwilioRestClient.class))).thenReturn(conference);
+
+        resolveConference(fetcher, tenantId);
+
+        verify(fetcher).fetch(client.capture());
+        assertThat(client.getValue().getAccountSid()).isEqualTo(TENANT_ACCOUNT_SID);
+        verify(fetcher, never()).fetch();
+        verify(contactService).findContactEntity(contactId, tenantId);
+    }
+
+    @Test
+    @DisplayName("gdy konta tenanta nie zawiera konferencji, sprawdzane jest konto platformy")
+    void conferenceLookupFallsBackToPlatformAccount() {
+        UUID tenantId = tenantWithOwnAccount();
+        UUID contactId = UUID.randomUUID();
+        var fetcher = conferenceFetcher();
+        var conference = conferenceOf(contactId);
+        when(fetcher.fetch(any(TwilioRestClient.class)))
+                .thenThrow(new com.twilio.exception.ApiException("not found"));
+        when(fetcher.fetch()).thenReturn(conference);
+
+        resolveConference(fetcher, tenantId);
+
+        verify(contactService).findContactEntity(contactId, tenantId);
+    }
+
+    @Test
+    @DisplayName("błąd odczytu konfiguracji przerywa, bez przejścia na konto platformy")
+    void conferenceLookupFailsOnConfigError() {
+        UUID tenantId = UUID.randomUUID();
+        var fetcher = conferenceFetcher();
+        when(tenantTwilioConfigService.getDecryptedConfig(tenantId))
+                .thenThrow(new IllegalStateException("db down"));
+
+        resolveConference(fetcher, tenantId);
+
+        verify(fetcher, never()).fetch();
+        verify(contactService, never()).findContactEntity(any(), any());
+    }
+
+    private UUID tenantWithOwnAccount() {
+        UUID tenantId = UUID.randomUUID();
+        when(tenantTwilioConfigService.getDecryptedConfig(tenantId)).thenReturn(java.util.Optional.of(
+                new TenantTwilioConfigDecrypted(TENANT_ACCOUNT_SID, "tenant-token", null, null, null, null, null)));
+        return tenantId;
+    }
+
+    private static ConferenceFetcher conferenceFetcher() {
+        return org.mockito.Mockito.mock(ConferenceFetcher.class);
+    }
+
+    private static Conference conferenceOf(UUID contactId) {
+        Conference conference = org.mockito.Mockito.mock(Conference.class);
+        org.mockito.Mockito.lenient().when(conference.getFriendlyName()).thenReturn("contact-" + contactId);
+        return conference;
+    }
+
+    private void resolveConference(ConferenceFetcher fetcher, UUID tenantId) {
+        try (var statics = org.mockito.Mockito.mockStatic(Conference.class)) {
+            statics.when(() -> Conference.fetcher(CONFERENCE_SID)).thenReturn(fetcher);
+            service.downloadAndStore("http://localhost:" + serverPort + "/unused.mp3", "RE1", null,
+                    CONFERENCE_SID, null, tenantId);
         }
     }
 }

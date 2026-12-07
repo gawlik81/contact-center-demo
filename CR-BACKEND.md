@@ -7399,3 +7399,39 @@ _None identified._ (brak blockerow)
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — wszystkie wczesniejsze ustalenia zamkniete, logika batcha i filtrowania poprawna i dobrze przetestowana; zostaje limit body na poziomie nginx/filtra i uzupelnienie zmiennych srodowiskowych w `.env.local-demo`.
+
+## Review: fix/twilio-webhook-tenant-signature — 2026-12-07
+
+**Status po review:** S1, S2, S4, S6, S7 i limit czasu pobrania voicebota poprawione w tej samej galezi; S5 czesciowo (zostaje wyscig usuniecia configu przed `@Async` pobraniem). Otwarte: S3, S8, `TelephonyWebhookController` oraz pozostale sugestie. Poprawki nie przeszly ponownego review.
+
+Pliki: `TwilioWebhookController`, `TwilioWebhookSignatureVerifier`, `TwilioMediaAccess`, `IvrEngineService(Impl)`, `TwilioRecordingDownloadServiceImpl`, `TwilioTelephonyAdapter` + testy. Uruchomione testy celowane (`TwilioWebhook*`, `TwilioMediaAccessTest`, `TwilioRecordingDownloadServiceTest`, `IvrVoicebotRecordingDownloadTest`) - EXIT 0. Brak blockerow.
+
+### Bugs / Critical Issues
+- **S1 (Medium) `TwilioWebhookController.java:758-779` (isCallOfAnotherTenant)** - brak walidacji formatu `CallSid`/`callId`. Sprawdzane sa tylko `call-session:{x}` i `ivr:session:{x}`, a `TwilioTelephonyAdapter.requireSession` rozwiazuje UUID przez `contact-session-index:{contactId}`. Scenariusz: ADMIN tenanta A (moze sam ustawic dowolny authToken) znajac contactId rozmowy B wysyla `/voice` z `CallSid=<contactId B>`; wlasne drzewo IVR bez aktywnej kolejki prowadzi do `fallbackToDefaultQueue` -> `telephonyAdapter.hangupCall(<uuid>)` -> rozlaczenie rozmowy B na poswiadczeniach B. Wariant: status callback z takim CallSid tworzy `call-session:{contactId B}` tenanta A, ktory przeslania sesje B. Wymaga znajomosci UUID. Fix: odrzucac CallSid/callId niepasujace do `^CA[0-9a-fA-F]{32}$` (testy uzywaja skroconych SID).
+- **S2 (Medium, regresja) `TwilioWebhookController.java:771-773`** - blad Redis = 403 takze dla zadan podpisanych tokenem globalnym; `/voice` zwraca `<Reject/>`, choc sciezka direct-to-queue obslugiwala wczesniej polaczenie (registerIncomingCall w try/catch). Fix: weryfikator zwraca, ktory klucz pasowal; fail-closed tylko dla podpisu tenanta.
+- **S3 (Medium) `TwilioWebhookSignatureVerifier.java:138-156`** - `candidateUrls` nie zna per-tenant URL (`twilio.per-tenant-callback-url-enabled=true`, `TwilioTelephonyAdapter.buildRawWebhookBaseUrl`). Inny host/prefiks niz `app.base-url` i `twilio.status-callback-url` = 403 na wszystkich status/conference/recording callbackach tego tenanta (przed zmiana tez odpadaly przez query string - luka nienaprawiona). Fix: dolozyc origin per-tenant dla tenanta z query albo udokumentowac/zablokowac.
+- **S4 (Medium, istniejace, teraz osiagalne dla BYOT) `TwilioRecordingDownloadServiceImpl.java:172-174`** - `Conference.fetcher(sid).fetch()` uzywa klienta globalnego; callback nagrania konferencji nie ma CallSid, wiec nagrania tenantow z wlasnym kontem sa gubione (204 + WARN). Fix: klient wg tenanta.
+
+### Security Concerns
+- **S5 (Low) `TwilioMediaAccess.java:80-100`** - fallback na globalne poswiadczenia takze po bledzie odczytu configu lub gdy ADMIN usunie config miedzy weryfikacja podpisu a `@Async` pobraniem; URL z zadania tenanta pobierany wtedy kontem platformy. Wymaga cudzego RecordingSid. Fix: wyjatek odczytu = fail; sprawdzac, ze sciezka to `/2010-04-01/Accounts/{uzywanySid}/...`.
+- **S6 (Low) `TwilioRecordingDownloadServiceImpl.java:174`** - niewalidowany `ConferenceSid` trafia do sciezki SDK bez enkodowania (`path.replace`), z globalnymi poswiadczeniami (tylko GET, odpowiedz nie wraca do tenanta). Fix: `^CF[0-9a-fA-F]{32}$`.
+- **S7 (Low) `TwilioWebhookController.java:764-770`** - fail-open: niedeserializowalna sesja IVR (`loadSession` -> null), obiekt inny niz `CallSession` lub sesja z `tenantId=null` przechodza, wbrew javadoc.
+- **S8 (Low)** nieuwierzytelnione zadanie z `?tenantId=` = SELECT + deszyfrowanie configu; token zawieszonego tenanta nadal akceptowany.
+- **Poza zakresem (istniejace, do osobnego ticketu)** `TelephonyWebhookController` - publiczny, `telephony.webhook.secret` ma default `dev-secret` (brak zmiennej w compose), publikuje CallEvent z dowolnym tenantId/agentId.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **`IvrEngineServiceImpl.java:615-627`** - `HttpRequest.timeout` na JDK 25 nie obejmuje body (sprawdzone: timeout 2s, odpowiedz po 6,5s = sukces); komentarz "cala odpowiedz 10s" nieprawdziwy, watek Tomcata moze wisiec (poprzednio readTimeout 10s). Fix: `sendAsync(...).get(10, SECONDS)`.
+- **`TwilioWebhookSignatureVerifier.java:180-189`** - podpisywana jest tylko pierwsza wartosc body, a Spring skleja duplikaty przecinkiem; rozwazyc odrzucanie zduplikowanych parametrow.
+- **`TwilioTelephonyAdapter.java:1385,1633,1862`** - `appBaseUrl` nie jest przycinany (`//api/telephony/hold-music` przy koncowym `/`), w przeciwienstwie do kontrolera.
+- Brak testow: UUID jako CallSid, Redis down na `/voice` z tokenem globalnym, per-tenant callback URL.
+
+### Positive Observations
+- `tenantId` dla klucza tenanta tylko z query, w postaci kanonicznej, duplikaty query/body odrzucane - brak rozjazdu z bindingiem Springa.
+- Allow-lista hosta na obiekcie `URI` przekazywanym do HttpClient, bez redirectow, userinfo i obcych portow.
+- Filtr wlasnosci kontaktu po lookupie konferencji; Host z zadania nie jest uzywany; test z opublikowanym wektorem Twilio.
+
+### Summary
+4/5 - rdzen poprawki poprawny; przed wdrozeniem warto zamknac S1 (walidacja formatu SID) i S2 (fail-closed tylko dla podpisu tenanta).

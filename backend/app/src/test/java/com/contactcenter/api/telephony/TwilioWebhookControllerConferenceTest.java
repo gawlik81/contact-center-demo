@@ -89,7 +89,9 @@ class TwilioWebhookControllerConferenceTest {
             contactService,
             customerService,
             recordingDownloadService,
-            twilioProperties
+            twilioProperties,
+            new TwilioWebhookSignatureVerifier(twilioProperties,
+                mock(com.contactcenter.domain.tenant.TenantTwilioConfigService.class), "http://localhost:8080")
         );
         ReflectionTestUtils.setField(controller, "appBaseUrl", "http://localhost:8080");
 

@@ -8,10 +8,10 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.routing.IncomingCallRoutingService;
 import com.contactcenter.domain.ivr.IvrEngineService;
 import com.contactcenter.domain.recording.TwilioRecordingDownloadService;
+import com.contactcenter.api.telephony.TwilioWebhookSignatureVerifier.SignedBy;
 import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.TenantContext;
-import com.twilio.security.RequestValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,8 +32,10 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
-import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Kontroler webhooków dla Twilio Programmable Voice.
@@ -42,8 +44,9 @@ import java.util.UUID;
  * Twilio wysyła parametry jako form-encoded POST na URL skonfigurowany jako StatusCallback.
  *
  * <p>Endpoint jest <strong>publiczny</strong> (bez JWT) – Twilio nie wysyła tokenów JWT.
- * Autentyczność żądań weryfikowana jest przez podpis HMAC-SHA256 w nagłówku
- * {@code X-Twilio-Signature} (opcjonalna weryfikacja opisana w komentarzu).
+ * Autentyczność żądań weryfikuje {@link TwilioWebhookSignatureVerifier} (podpis HMAC-SHA1 w nagłówku
+ * {@code X-Twilio-Signature}). Stan połączenia adresowany przez {@code CallSid} może być zmieniany tylko
+ * w ramach tenanta z URL – patrz {@code mayActOnCall}.
  *
  * <p>Aktywny tylko gdy {@link TwilioTelephonyAdapter} jest w kontekście Springa
  * (tj. gdy {@code twilio.enabled=true}).
@@ -72,6 +75,13 @@ import java.util.UUID;
 @Tag(name = "Twilio Webhook", description = "Webhook do odbioru zdarzeń połączeń od Twilio Programmable Voice")
 public class TwilioWebhookController {
 
+  /**
+   * Format SID-ów Twilio. Inne wartości są odrzucane, bo adapter rozwiązuje UUID kontaktu do cudzej sesji
+   * ({@code contact-session-index}), a SDK wstawia SID do ścieżki URL bez kodowania.
+   */
+  private static final Pattern CALL_SID = Pattern.compile("CA[0-9a-fA-F]{32}");
+  private static final Pattern CONFERENCE_SID = Pattern.compile("CF[0-9a-fA-F]{32}");
+
   private final TwilioTelephonyAdapter twilioAdapter;
   private final IvrEngineService ivrEngineService;
   private final IncomingCallRoutingService incomingCallRoutingService;
@@ -79,10 +89,10 @@ public class TwilioWebhookController {
   private final CustomerService customerService;
   private final TwilioRecordingDownloadService recordingDownloadService;
   private final TwilioProperties twilioProperties;
+  private final TwilioWebhookSignatureVerifier signatureVerifier;
 
   /**
-   * Publiczny bazowy URL aplikacji używany do budowania action URL w TwiML
-   * oraz do weryfikacji podpisu X-Twilio-Signature.
+   * Publiczny bazowy URL aplikacji używany do budowania action URL w TwiML (bez końcowego '/').
    */
   @Value("${app.base-url:http://localhost:8080}")
   private String appBaseUrl;
@@ -101,7 +111,8 @@ public class TwilioWebhookController {
       ContactService contactService,
       CustomerService customerService,
       TwilioRecordingDownloadService recordingDownloadService,
-      TwilioProperties twilioProperties) {
+      TwilioProperties twilioProperties,
+      TwilioWebhookSignatureVerifier signatureVerifier) {
     this.twilioAdapter = twilioAdapter;
     this.ivrEngineService = ivrEngineService;
     this.incomingCallRoutingService = incomingCallRoutingService;
@@ -109,10 +120,13 @@ public class TwilioWebhookController {
     this.customerService = customerService;
     this.recordingDownloadService = recordingDownloadService;
     this.twilioProperties = twilioProperties;
+    this.signatureVerifier = signatureVerifier;
   }
 
   @PostConstruct
-  void warnIfSignatureValidationDisabled() {
+  void init() {
+    // A trailing slash would produce "//api/..." callback URLs, which Spring Security's firewall rejects.
+    appBaseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
     if (!twilioProperties.isSignatureValidationEnabled()) {
       log.warn("[TwilioWebhook] *** UWAGA BEZPIECZENSTWA *** " +
                "twilio.signature-validation-enabled=false — weryfikacja X-Twilio-Signature jest WYLACZONA. " +
@@ -169,9 +183,9 @@ public class TwilioWebhookController {
       @RequestParam(value = "From", required = false) String from,
       @RequestParam(value = "To", required = false) String to,
       @RequestParam(value = "CallStatus", required = false) String callStatus) {
-    if (!validateTwilioSignature(httpRequest)) {
-      String forbidden = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Reject/></Response>";
-      return ResponseEntity.status(403).contentType(MediaType.APPLICATION_XML).body(forbidden);
+    SignedBy signer = signatureVerifier.verify(httpRequest);
+    if (signer == SignedBy.NONE || !mayActOnCall(callSid, tenantId, signer)) {
+      return forbiddenTwiml();
     }
     try {
       log.info("[TwilioVoiceWebhook] Nowe połączenie: callSid={}, from={}, to={}, tenantId={}",
@@ -306,9 +320,9 @@ public class TwilioWebhookController {
       @RequestParam(value = "CallSid", required = false) String callSid,
       @RequestParam(value = "Digits", required = false) String digits,
       @RequestParam(value = "Digit", required = false) String digit) {
-    if (!validateTwilioSignature(httpRequest)) {
-      String forbidden = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Reject/></Response>";
-      return ResponseEntity.status(403).contentType(MediaType.APPLICATION_XML).body(forbidden);
+    SignedBy signer = signatureVerifier.verify(httpRequest);
+    if (signer == SignedBy.NONE || !mayActOnCall(callSid, tenantId, signer)) {
+      return forbiddenTwiml();
     }
     try {
       // Z actionOnEmptyResult="true" Twilio przy braku wejścia wysyła Digits="" (pusty string,
@@ -377,7 +391,8 @@ public class TwilioWebhookController {
       @RequestParam(value = "ConferenceSid", required = false) String conferenceSid,
       @RequestParam(value = "tenantId", required = false) String tenantIdParam
   ) {
-    if (!validateTwilioSignature(httpRequest)) {
+    SignedBy signer = signatureVerifier.verify(httpRequest);
+    if (signer == SignedBy.NONE) {
       return ResponseEntity.status(403).build();
     }
 
@@ -397,6 +412,9 @@ public class TwilioWebhookController {
 
     // Parsowanie tenantId (opcjonalne – może być null przy pierwszym połączeniu przychodzącym)
     UUID tenantId = parseTenantId(tenantIdParam, callSid);
+    if (!isAbsentOr(CONFERENCE_SID, conferenceSid) || !mayActOnCall(callSid, tenantId, signer)) {
+      return ResponseEntity.status(403).build();
+    }
 
     log.info("[TwilioWebhook] Odebrano StatusCallback: callSid={}, status={}, from={}, to={}, " +
             "direction={}, conferenceSid={}, tenantId={}",
@@ -476,7 +494,7 @@ public class TwilioWebhookController {
       @RequestParam(value = "StatusCallbackEvent", required = false) String statusCallbackEvent,
       @RequestParam(value = "tenantId", required = false) String tenantIdParam
   ) {
-    if (!validateTwilioSignature(httpRequest)) {
+    if (signatureVerifier.verify(httpRequest) == SignedBy.NONE) {
       return ResponseEntity.status(403).build();
     }
 
@@ -607,7 +625,11 @@ public class TwilioWebhookController {
       @RequestParam(value = "ConferenceSid", required = false) String conferenceSid,
       @RequestParam(value = "tenantId", required = false) String tenantIdParam
   ) {
-    if (!validateTwilioSignature(httpRequest)) {
+    if (signatureVerifier.verify(httpRequest) == SignedBy.NONE) {
+      return ResponseEntity.status(403).build();
+    }
+    if (!isAbsentOr(CALL_SID, callSid) || !isAbsentOr(CONFERENCE_SID, conferenceSid)) {
+      log.warn("[TwilioRecording] Odrzucam callback z nieprawidłowym CallSid/ConferenceSid");
       return ResponseEntity.status(403).build();
     }
 
@@ -696,9 +718,9 @@ public class TwilioWebhookController {
       @RequestParam(value = "tenantId") String tenantIdParam,
       @RequestParam(value = "callId") String callId
   ) {
-    if (!validateTwilioSignature(httpRequest)) {
-      String forbidden = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Reject/></Response>";
-      return ResponseEntity.status(403).contentType(MediaType.APPLICATION_XML).body(forbidden);
+    SignedBy signer = signatureVerifier.verify(httpRequest);
+    if (signer == SignedBy.NONE || !isAbsentOr(CALL_SID, callSid) || !isAbsentOr(CALL_SID, callId)) {
+      return forbiddenTwiml();
     }
 
     // Użyj callSid z form-body jako canoniczny identyfikator;
@@ -717,6 +739,10 @@ public class TwilioWebhookController {
       String fallback = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
           + "<Response><Say language=\"pl-PL\">Przepraszamy, wystąpił błąd. Spróbuj ponownie.</Say><Hangup/></Response>";
       return ResponseEntity.ok().contentType(MediaType.APPLICATION_XML).body(fallback);
+    }
+
+    if (!mayActOnCall(resolvedCallId, tenantId, signer)) {
+      return forbiddenTwiml();
     }
 
     try {
@@ -742,71 +768,48 @@ public class TwilioWebhookController {
   // =========================================================================
 
   /**
-   * Weryfikuje podpis HMAC {@code X-Twilio-Signature} żądania webhooka.
+   * Czy żądanie może działać na połączeniu {@code callSid}: SID ma format Twilio, a stan w Redis (sesja
+   * telefonii i IVR, kluczowane samym CallSid) nie należy do innego tenanta niż ten z URL.
    *
-   * <p>Twilio podpisuje każde żądanie używając HMAC-SHA1 z Auth Token jako kluczem.
-   * Brak weryfikacji pozwala atakującemu wysłać fałszywy recording callback z dowolnym
-   * {@code RecordingUrl}, co prowadzi do SSRF: serwer wyśle HTTP GET z Basic Auth
-   * credentials Twilio do hosta kontrolowanego przez atakującego.
-   *
-   * <p>Gdy {@code twilio.signature-validation-enabled=false} (profil dev),
-   * weryfikacja jest pomijana i metoda zawsze zwraca {@code true}.
-   *
-   * <p>URL użyty do weryfikacji musi być identyczny z URL skonfigurowanym w Twilio Console.
-   * Używamy {@code app.base-url} + ścieżki żądania.
-   *
-   * @param request HTTP request od Twilio
-   * @return {@code true} gdy podpis jest prawidłowy lub walidacja jest wyłączona
+   * <p>Gdy właściciela nie da się ustalić (błąd Redis, nieczytelna sesja, brak tenanta w sesji), odrzucane są
+   * tylko żądania podpisane tokenem tenanta – ten token tenant wybiera sam. Podpis globalny przechodzi, żeby
+   * awaria Redis nie odrzucała połączeń.
    */
-  private boolean validateTwilioSignature(HttpServletRequest request) {
-    if (!twilioProperties.isSignatureValidationEnabled()) {
-      log.debug("[TwilioWebhook] Weryfikacja X-Twilio-Signature wyłączona (dev mode).");
+  private boolean mayActOnCall(String callSid, UUID tenantId, SignedBy signer) {
+    if (!isAbsentOr(CALL_SID, callSid)) {
+      log.warn("[TwilioWebhook] Odrzucam żądanie z nieprawidłowym CallSid");
+      return false;
+    }
+    if (tenantId == null || !StringUtils.hasText(callSid)) {
       return true;
     }
+    return isOwnerCompatible(() -> twilioAdapter == null
+            ? Optional.empty() : twilioAdapter.findSessionTenantId(callSid), callSid, tenantId, signer)
+        && isOwnerCompatible(() -> ivrEngineService.findSessionTenantId(callSid), callSid, tenantId, signer);
+  }
 
-    String twilioSignature = request.getHeader("X-Twilio-Signature");
-    if (!StringUtils.hasText(twilioSignature)) {
-      log.warn("[TwilioWebhook] Brak nagłówka X-Twilio-Signature – odrzucam żądanie.");
-      return false;
-    }
-
-    // Budujemy URL identyczny z tym zarejestrowanym w Twilio Console.
-    // query string musi być pominięty – Twilio nie dodaje go do podpisu dla POST.
-    String requestUrl = appBaseUrl + request.getRequestURI();
-
-    // Zbieramy parametry POST (form-encoded) jako mapę – Twilio używa ich do podpisu.
-    // getParameterMap() łączy parametry POST i GET (query string). Twilio podpisuje TYLKO
-    // parametry POST – parametry query string (np. ?tenantId=UUID) są częścią URL,
-    // który jest osobno uwzględniany w podpisie HMAC i nie mogą być powielane w mapie params.
-    java.util.Set<String> queryKeys = new java.util.HashSet<>();
-    String qs = request.getQueryString();
-    if (qs != null && !qs.isBlank()) {
-      for (String pair : qs.split("&")) {
-        int eqIdx = pair.indexOf('=');
-        String key = eqIdx >= 0 ? pair.substring(0, eqIdx) : pair;
-        queryKeys.add(java.net.URLDecoder.decode(key, java.nio.charset.StandardCharsets.UTF_8));
-      }
-    }
-
-    Map<String, String> params = new HashMap<>();
-    request.getParameterMap().forEach((key, values) -> {
-      if (!queryKeys.contains(key) && values != null && values.length > 0) {
-        params.put(key, values[0]);
-      }
-    });
-
+  private boolean isOwnerCompatible(Supplier<Optional<UUID>> ownerLookup, String callSid, UUID tenantId,
+                                    SignedBy signer) {
     try {
-      RequestValidator validator = new RequestValidator(twilioProperties.getAuthToken());
-      boolean valid = validator.validate(requestUrl, params, twilioSignature);
-      if (!valid) {
-        log.warn("[TwilioWebhook] Nieprawidłowy X-Twilio-Signature dla URL={}. " +
-                 "Możliwa próba sfałszowania webhooka.", requestUrl);
+      boolean compatible = ownerLookup.get().map(tenantId::equals).orElse(true);
+      if (!compatible) {
+        log.warn("[TwilioWebhook] Odrzucam żądanie: callSid={} nie należy do tenanta {}", callSid, tenantId);
       }
-      return valid;
+      return compatible;
     } catch (Exception e) {
-      log.error("[TwilioWebhook] Błąd weryfikacji X-Twilio-Signature: {}", e.getMessage(), e);
-      return false;
+      log.error("[TwilioWebhook] Nie można ustalić właściciela callSid={}: {}", callSid, e.getMessage(), e);
+      return signer != SignedBy.TENANT;
     }
+  }
+
+  private static boolean isAbsentOr(Pattern sidFormat, String value) {
+    return !StringUtils.hasText(value) || sidFormat.matcher(value).matches();
+  }
+
+  private static ResponseEntity<String> forbiddenTwiml() {
+    return ResponseEntity.status(403)
+        .contentType(MediaType.APPLICATION_XML)
+        .body("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Reject/></Response>");
   }
 
   /**

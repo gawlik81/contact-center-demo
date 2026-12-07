@@ -2565,6 +2565,26 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
   }
 
   /**
+   * Tenant, do którego należy sesja połączenia – do sprawdzania własności w webhookach.
+   * W odróżnieniu od {@link #getSession} nie traktuje nieczytelnej sesji jak braku sesji.
+   *
+   * @param callId Twilio Call SID
+   * @return tenant sesji lub empty gdy sesja nie istnieje
+   * @throws RuntimeException gdy właściciela nie da się ustalić (błąd Redis, nieoczekiwany typ,
+   *                          sesja bez tenanta)
+   */
+  public java.util.Optional<UUID> findSessionTenantId(String callId) {
+    Object raw = redisTemplate.opsForValue().get(SESSION_KEY_PREFIX + callId);
+    if (raw == null) {
+      return java.util.Optional.empty();
+    }
+    if (raw instanceof CallSession session && session.getTenantId() != null) {
+      return java.util.Optional.of(session.getTenantId());
+    }
+    throw new IllegalStateException("Call session without a readable owner: callId=" + callId);
+  }
+
+  /**
    * Usuwa sesję z Redis. Gdy sesja zawiera {@code contactId}, usuwa też indeks odwrotny.
    *
    * @param callId Twilio Call SID
@@ -3020,8 +3040,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         if (StringUtils.hasText(perTenantUrl)) {
           log.debug("[TwilioAdapter] Używam per-tenant callback URL: tenantId={}", tenantId);
           // Strip query string so callers can append their own sub-paths cleanly
-          int q = perTenantUrl.indexOf('?');
-          return q >= 0 ? perTenantUrl.substring(0, q) : perTenantUrl;
+          return stripQueryAndTrailingSlash(perTenantUrl);
         }
       } catch (Exception e) {
         log.warn("[TwilioAdapter] Błąd odczytu per-tenant callback URL dla tenantId={}: {} – " +
@@ -3030,8 +3049,12 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
     String globalUrl = twilioProperties.getStatusCallbackUrl();
     if (!StringUtils.hasText(globalUrl)) return null;
-    int q = globalUrl.indexOf('?');
-    return q >= 0 ? globalUrl.substring(0, q) : globalUrl;
+    return stripQueryAndTrailingSlash(globalUrl);
+  }
+
+  private static String stripQueryAndTrailingSlash(String url) {
+    int q = url.indexOf('?');
+    return StringUtils.trimTrailingCharacter(q >= 0 ? url.substring(0, q) : url, '/');
   }
 
   /**

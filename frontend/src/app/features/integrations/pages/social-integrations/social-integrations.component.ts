@@ -1,5 +1,6 @@
 import {
   ChangeDetectionStrategy,
+  ChangeDetectorRef,
   Component,
   DestroyRef,
   ElementRef,
@@ -9,16 +10,19 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, catchError, of } from 'rxjs';
 import {
   SocialIntegration,
   SocialPlatform,
+  WebhookSecretsRequest,
   WhatsAppConnectRequest,
 } from '../../models/social-integration.model';
 import { SocialIntegrationService } from '../../services/social-integration.service';
 import { NotificationService } from '../../../../core/services/notification.service';
+import { AuthService } from '../../../../core/services/auth.service';
 
 interface PlatformCard {
   platform: SocialPlatform;
@@ -56,7 +60,7 @@ const PLATFORM_CARDS: PlatformCard[] = [
 ];
 
 @Component({
-  imports: [TranslocoModule],
+  imports: [TranslocoModule, NgTemplateOutlet],
   selector: 'app-social-integrations',
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './social-integrations.component.html',
@@ -66,11 +70,16 @@ export class SocialIntegrationsComponent implements OnInit {
   @ViewChild('disconnectDialogRef') private disconnectDialogRef!: ElementRef<HTMLDialogElement>;
   @ViewChild('whatsappConnectDialogRef')
   private whatsappConnectDialogRef!: ElementRef<HTMLDialogElement>;
+  @ViewChild('secretsDialogRef') private secretsDialogRef!: ElementRef<HTMLDialogElement>;
 
   private readonly integrationService = inject(SocialIntegrationService);
   private readonly notifications = inject(NotificationService);
   private readonly transloco = inject(TranslocoService);
+  private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private secretsTrigger: HTMLElement | null = null;
+  private copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly loading = signal(false);
   readonly connectingPlatform = signal<SocialPlatform | null>(null);
@@ -84,6 +93,25 @@ export class SocialIntegrationsComponent implements OnInit {
   readonly whatsappAccessTokenVisible = signal(false);
   readonly whatsappDisplayName = signal('');
   readonly whatsappBusinessAccountId = signal('');
+  readonly whatsappAppSecret = signal('');
+  readonly whatsappAppSecretVisible = signal(false);
+  readonly whatsappVerifyToken = signal('');
+  readonly whatsappVerifyTokenVisible = signal(false);
+
+  /** Webhook secrets dialog (BE-299). Only ADMIN may open it (the endpoint is ADMIN-only). */
+  readonly isAdmin = computed(() => this.auth.currentRole() === 'ADMIN');
+  readonly secretsIntegration = signal<SocialIntegration | null>(null);
+  readonly savingSecrets = signal(false);
+  readonly appSecretInput = signal('');
+  readonly appSecretVisible = signal(false);
+  readonly clearAppSecret = signal(false);
+  readonly verifyTokenInput = signal('');
+  readonly verifyTokenVisible = signal(false);
+  readonly clearVerifyToken = signal(false);
+  readonly urlCopied = signal(false);
+
+  /** Matches the backend's @Size(max = 512) on appSecret / verifyToken. */
+  readonly maxSecretLength = 512;
 
   /** Matches the backend's @Size(max = 255) on WhatsAppConnectRequest fields (accessToken excluded, no backend limit). */
   readonly maxFieldLength = 255;
@@ -111,11 +139,44 @@ export class SocialIntegrationsComponent implements OnInit {
       this.whatsappAccessToken().trim().length > 0 &&
       displayName.length > 0 &&
       displayName.length <= maxLen &&
-      businessAccountId.length <= maxLen
+      businessAccountId.length <= maxLen &&
+      this.whatsappAppSecret().trim().length <= this.maxSecretLength &&
+      this.whatsappVerifyToken().trim().length <= this.maxSecretLength
     );
   });
 
+  /** Body to send: null = unchanged (empty input), '' = explicit clear, otherwise the new value. */
+  readonly secretsRequest = computed<WebhookSecretsRequest>(() => ({
+    appSecret: this.clearAppSecret() ? '' : this.appSecretInput().trim() || null,
+    verifyToken: this.clearVerifyToken() ? '' : this.verifyTokenInput().trim() || null,
+  }));
+
+  readonly secretsHasChanges = computed(() => {
+    const req = this.secretsRequest();
+    return req.appSecret !== null || req.verifyToken !== null;
+  });
+
+  readonly secretsWebhookUrl = computed(() => {
+    const integration = this.secretsIntegration();
+    return integration ? this.webhookUrlFor(integration) : '';
+  });
+
+  readonly secretsPlatformLabel = computed(() => {
+    const integration = this.secretsIntegration();
+    return integration ? this.platformLabel(integration.platform) : '';
+  });
+
+  /** Over-long input is reported visibly (no silent maxlength truncation of pasted values). */
+  readonly secretsTooLong = computed(
+    () =>
+      this.appSecretInput().trim().length > this.maxSecretLength ||
+      this.verifyTokenInput().trim().length > this.maxSecretLength,
+  );
+
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => {
+      if (this.copiedTimer) clearTimeout(this.copiedTimer);
+    });
     this.loadIntegrations();
   }
 
@@ -199,6 +260,10 @@ export class SocialIntegrationsComponent implements OnInit {
     this.whatsappAccessTokenVisible.set(false);
     this.whatsappDisplayName.set('');
     this.whatsappBusinessAccountId.set('');
+    this.whatsappAppSecret.set('');
+    this.whatsappAppSecretVisible.set(false);
+    this.whatsappVerifyToken.set('');
+    this.whatsappVerifyTokenVisible.set(false);
     this.whatsappFormSubmitted.set(false);
     this.whatsappConnectDialogRef.nativeElement.showModal();
   }
@@ -228,6 +293,137 @@ export class SocialIntegrationsComponent implements OnInit {
     this.submitWhatsappConnect();
   }
 
+  toggleWhatsappAppSecretVisibility(): void {
+    this.whatsappAppSecretVisible.update((visible) => !visible);
+  }
+
+  toggleWhatsappVerifyTokenVisibility(): void {
+    this.whatsappVerifyTokenVisible.update((visible) => !visible);
+  }
+
+  /** Fallback webhook URL, e.g. https://host/api/webhooks/facebook (no trailing slash). */
+  webhookUrl(platform: SocialPlatform): string {
+    return `${window.location.origin}/api/webhooks/${platform.toLowerCase()}`;
+  }
+
+  /** Prefers the URL reported by the backend; falls back to the one built from the origin. */
+  webhookUrlFor(integration: SocialIntegration): string {
+    return integration.webhookUrl?.trim() || this.webhookUrl(integration.platform);
+  }
+
+  platformLabel(platform: SocialPlatform): string {
+    return PLATFORM_CARDS.find((c) => c.platform === platform)?.label ?? platform;
+  }
+
+  openSecretsDialog(integration: SocialIntegration): void {
+    if (!this.isAdmin()) return;
+    this.secretsIntegration.set(integration);
+    this.appSecretInput.set('');
+    this.appSecretVisible.set(false);
+    this.clearAppSecret.set(false);
+    this.verifyTokenInput.set('');
+    this.verifyTokenVisible.set(false);
+    this.clearVerifyToken.set(false);
+    this.urlCopied.set(false);
+    this.secretsTrigger = document.activeElement as HTMLElement | null;
+    // Render the dialog body before showModal(): the browser picks the initial focus target and
+    // resolves aria-labelledby at that moment, so the content must already be in the DOM.
+    this.cdr.detectChanges();
+    const dialog = this.secretsDialogRef.nativeElement;
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>('#secrets-app-secret')?.focus();
+  }
+
+  closeSecretsDialog(): void {
+    if (this.savingSecrets()) return;
+    this.secretsDialogRef.nativeElement.close();
+  }
+
+  onSecretsDialogCancel(event: Event): void {
+    if (this.savingSecrets()) {
+      event.preventDefault();
+    }
+  }
+
+  /** Clearing a stored value supersedes any text typed in the field. */
+  setClearAppSecret(checked: boolean): void {
+    this.clearAppSecret.set(checked);
+    if (checked) this.appSecretInput.set('');
+  }
+
+  setClearVerifyToken(checked: boolean): void {
+    this.clearVerifyToken.set(checked);
+    if (checked) this.verifyTokenInput.set('');
+  }
+
+  onSecretsSubmit(event: Event): void {
+    event.preventDefault();
+    const integration = this.secretsIntegration();
+    if (
+      !integration ||
+      !this.secretsHasChanges() ||
+      this.secretsTooLong() ||
+      this.savingSecrets()
+    ) {
+      return;
+    }
+
+    this.savingSecrets.set(true);
+    this.integrationService
+      .updateWebhookSecrets(integration.integrationId, this.secretsRequest())
+      .pipe(
+        catchError(() => {
+          this.notifications.error(this.transloco.translate('integrations.social.errorSecrets'));
+          this.savingSecrets.set(false);
+          return EMPTY;
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((updated) => {
+        this.integrations.update((list) =>
+          list.map((i) => (i.integrationId === updated.integrationId ? updated : i)),
+        );
+        this.notifications.success(this.transloco.translate('integrations.social.successSecrets'));
+        this.savingSecrets.set(false);
+        // Drop typed secrets from memory as soon as they are persisted.
+        this.appSecretInput.set('');
+        this.verifyTokenInput.set('');
+        this.secretsDialogRef.nativeElement.close();
+      });
+  }
+
+  /** Wipes typed secrets whenever the dialog closes (Save, Cancel or Escape). */
+  onSecretsDialogClosed(): void {
+    this.secretsIntegration.set(null);
+    this.secretsTrigger?.focus();
+    this.secretsTrigger = null;
+    this.appSecretInput.set('');
+    this.verifyTokenInput.set('');
+    this.appSecretVisible.set(false);
+    this.verifyTokenVisible.set(false);
+  }
+
+  onWhatsappDialogClosed(): void {
+    this.whatsappAccessToken.set('');
+    this.whatsappAppSecret.set('');
+    this.whatsappVerifyToken.set('');
+  }
+
+  copyWebhookUrl(url: string): void {
+    if (!navigator.clipboard) {
+      this.notifications.error(this.transloco.translate('integrations.social.urlCopyFailed'));
+      return;
+    }
+    navigator.clipboard.writeText(url).then(
+      () => {
+        this.urlCopied.set(true);
+        if (this.copiedTimer) clearTimeout(this.copiedTimer);
+        this.copiedTimer = setTimeout(() => this.urlCopied.set(false), 2000);
+      },
+      () => this.notifications.error(this.transloco.translate('integrations.social.urlCopyFailed')),
+    );
+  }
+
   private submitWhatsappConnect(): void {
     this.whatsappFormSubmitted.set(true);
     if (!this.whatsappFormValid() || this.connectingWhatsapp()) return;
@@ -237,6 +433,8 @@ export class SocialIntegrationsComponent implements OnInit {
       accessToken: this.whatsappAccessToken().trim(),
       displayName: this.whatsappDisplayName().trim(),
       businessAccountId: this.whatsappBusinessAccountId().trim() || undefined,
+      appSecret: this.whatsappAppSecret().trim() || undefined,
+      verifyToken: this.whatsappVerifyToken().trim() || undefined,
     };
 
     this.connectingWhatsapp.set(true);

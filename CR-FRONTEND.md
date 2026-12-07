@@ -3980,3 +3980,52 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐⭐ 5/5 — poprawna, minimalna poprawka ścieżki SVG.
+
+---
+
+## Review: FE-189 sekrety webhooka Meta (social-integrations component/service/model, i18n pl/en/de/uk, specs) — 2026-12-07
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Kontrakt z BE-299 zgodny: `PUT /api/integrations/{id}/webhook-secrets`, body `{appSecret, verifyToken}` (null = bez zmian, "" = wyczysc), odpowiedz 200 + `SocialIntegrationDto` (flagi `appSecretConfigured`/`verifyTokenConfigured`), limit 512 (`maxlength`), ADMIN; WhatsApp connect wysyla `appSecret`/`verifyToken` tylko gdy niepuste.
+
+### ⚠️ Security Concerns
+_None blocking._ Sekrety: tylko w sygnalach `*Input`/`whatsapp*`, zerowane przy `close` dialogu i po sukcesie, nigdy w URL/toastach/console; `autocomplete="new-password"`, nigdy nie prefillowane; SKIP_ERROR_TOAST + generyczny toast bledu.
+
+### 🏗️ Architecture / Pattern Violations
+- **social-integrations.component.ts:~300 (openSecretsDialog) + html:~558** [Wazne, a11y] `showModal()` jest wolane synchronicznie zaraz po `secretsIntegration.set(...)`, a cala zawartosc dialogu (w tym `<h2 id="secrets-dialog-title">`) jest w `@if (secretsIntegration())` i renderuje sie dopiero przy nastepnym CD. Skutki: (1) przy pierwszym otwarciu fokus ladowal na "Anuluj" (jedyny wtedy fokusowalny element), nie na pierwszym polu; (2) `aria-labelledby` wskazuje na nieistniejacy element w chwili otwarcia, wiec czytnik nie ogloszy nazwy dialogu; (3) przy kolejnym otwarciu przez chwile widac stara integracje. Testy tego nie lapia, bo `showModal` jest zamockowany. Fix: renderowac tytul/formularz bez `@if` (z `integration?.`), albo wywolac `showModal()` po CD (`afterNextRender`/`ChangeDetectorRef.detectChanges()` przed `showModal`) i ustawic `autofocus` na pierwszym polu; zerowac `secretsIntegration` w `onSecretsDialogClosed`.
+
+### 🔧 Improvements & Suggestions
+- **component.ts:`secretsRequest`** [Drobne] Trimowanie: dla App Secret (token Meta, bez spacji) i przy wklejaniu z konsoli (koncowy newline/spacja) jest pragmatyczne i poprawne. Dla Verify token ("dowolny ciag") trim zmienia wartosc wzgledem tego, co uzytkownik wpisze w konsoli Meta, jesli celowo uzyl spacji na brzegach (malo prawdopodobne). Input z samych bialych znakow daje cicho `null` (bez zmian), Save zostaje disabled bez komunikatu. Akceptowalne; dodac krotka wzmianke w hincie ("biale znaki na brzegach sa usuwane") albo walidacje. Test dla whitespace-only brakuje.
+- **html: przyciski oka (3-4 miejsca)** [Drobne, a11y] Jednoczesna zmiana `aria-label` ("Pokaz/Ukryj wartosc") i `aria-pressed` daje podwojny stan ("Ukryj wartosc, wcisniety"). Uzyc stalej etykiety + `aria-pressed`, albo zmiennej etykiety bez `aria-pressed`. Dwa przyciski w tym samym dialogu maja identyczna nazwe — dodac nazwe pola ("Pokaz App Secret"). Wzorzec zgodny z istniejacym przyciskiem access tokena, wiec spojnosc vs poprawnosc — do decyzji.
+- **html:~575 `<code aria-labelledby=...>`** [Drobne] `aria-labelledby` na elemencie bez roli jest ignorowane; uzyc `role="textbox" aria-readonly` albo `<input readonly>` (latwiejsze zaznaczanie), lub zwykly tekst.
+- **component.ts:`copyWebhookUrl`** [Drobne] `setTimeout` bez czyszczenia (zmiana sygnalu po zniszczeniu komponentu — nieszkodliwe); zmiana etykiety przycisku bez regionu live (czesciowo pokryta toastem).
+- **component.ts:`webhookUrl()`** [Drobne] URL oparty na `window.location.origin` jest poprawny tylko, gdy UI jest serwowane z tego samego publicznego hosta co API (w dev = localhost:4200, za proxy moze byc inny host niz publiczny dla Meta). DTO ma pole `webhookUrl` — rozwazyc preferowanie go, gdy niepuste, albo dodac w hincie, ze adres musi byc publicznie dostepny (HTTPS). Sciezki `/api/webhooks/{facebook|instagram|whatsapp}` zgodne z `SocialWebhookController`.
+- **html: ostrzezenie `config-warning`** [Drobne] Widoczne tez dla rol bez akcji naprawczej (isAdmin() false). Praktycznie GET jest ADMIN-only, wiec nieistotne; mozna ukryc dla nie-adminow.
+- **maxlength** [Drobne] `[attr.maxlength]` ucina wklejone >512 znakow bez komunikatu; walidacja `trim().length > 512` w formularzu WhatsApp jest martwa przy tym atrybucie.
+- **i18n de.json** [Drobne] "Geheimnis/Webhook-Geheimnisse/Integrationsgeheimnis" brzmi sztucznie; w kontekscie Meta naturalniej "Webhook-Secrets", "Kein Secret fuer die Integration" (spojnie z "App Secret"). PL/EN/UK poprawne i spojne; parytet 27 kluczy OK; `common.optional` istnieje w 4 jezykach. Kosmetyka: "Speichern..." vs istniejaca konwencja wielokropka.
+- **Testy** [Drobne] Brak: whitespace-only -> null; wipe na `onSecretsDialogClosed()`; oba pola wyczyszczone naraz; sciezka bez `navigator.clipboard`; asercja `SKIP_ERROR_TOAST` w service spec; `Object.defineProperty(navigator, 'clipboard')` nie jest przywracany (przeciek miedzy testami). Testy dialogu a11y/fokus nieobecne (mock `showModal`).
+
+### ✅ Positive Observations
+- Poprawna semantyka null/""/wartosc w jednym `computed` (`secretsRequest`), `clear` ma pierwszenstwo nad wpisanym tekstem i zeruje input; checkbox "Usun zapisany sekret" tylko gdy skonfigurowany; Save disabled bez zmian.
+- Wskaznik konfiguracji = ikona + tekst (nie sam kolor); ostrzezenie `role="note"`.
+- Blokada zamkniecia (Esc/Cancel) w trakcie zapisu; `takeUntilDestroyed`; OnPush + signals + standalone; brak hardkodowanych tekstow.
+- Wipe sekretow na `close` (takze Esc), WhatsApp connect nie psuje istniejacego flow (pola opcjonalne `undefined`).
+
+### Wyniki weryfikacji
+- `npm run build` (z `version:generate`): OK (tylko istniejace ostrzezenia budzetu/CommonJS, zadne z social-integrations; scss 10.6 kB < 12 kB).
+- `ng test --include='src/app/features/integrations/**/*.spec.ts'`: 3 pliki, 42 testy zielone.
+- eslint + prettier --check dla `features/integrations` i `public/i18n`: czysto.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Zgodne z kontraktem BE-299, poprawna semantyka sekretow i higiena danych; do poprawy a11y dialogu (render po `showModal`, fokus/nazwa) oraz drobne luki w testach.
+
+### Re-review FE-189 — 2026-12-07
+
+- **W1 (a11y dialogu)**: ZAMKNIETE. `cdr.detectChanges()` przed `showModal()`, tytul/powloka poza `@if`, fokus na `#secrets-app-secret`, `secretsIntegration` zerowane w `onSecretsDialogClosed`. Powrot fokusu: karty sa `@for ... track card.platform`, a zapis sekretow nie wola `loadIntegrations()`, wiec przycisk-wyzwalacz nie jest re-renderowany (element w DOM zostaje) — fokus wraca poprawnie (dodatkowo natywny powrot z `<dialog>`). Test kolejnosci (tytul + input istnieja wewnatrz mocka `showModal`) realnie asertuje zachowanie.
+- **Drobne**: ZAMKNIETE — hint trim/whitespace, staly `aria-label` + `aria-pressed`, `<input readonly>` z labelem, timer czyszczony w `destroyRef.onDestroy`, URL z DTO z fallbackiem na origin, hint HTTPS, walidacja >512 (`role=alert`, blokuje Save/connect), DE, nowe testy.
+- **Regresje**: klucze `showSecretLabel`/`hideSecretLabel` — brak odwolan w `src` i `public` (grep czysty). Feedback kopiowania dla widzacych: nadal widoczny (etykieta przycisku "Kopiuj" -> "Skopiowano" na 2 s) + sr-only live region; usuniecie toasta OK. Blad kopiowania nadal toastem.
+- **Weryfikacja**: testy integracji 3 pliki / 53 zielone; eslint i prettier czyste; `npm run build` OK (chunk social-integrations 53,7 kB, bez nowych ostrzezen).
+- **Uwaga (nit, nie blokuje)**: test "wipe on close" wola handler bezposrednio (mock `close` nie emituje zdarzenia `close`), wiec wiring `(close)` w szablonie nie jest pokryty.
+
+### Summary (re-review)
+⭐⭐⭐⭐⭐ 4.5/5 — wszystkie uwagi domkniete, brak blockerow; zostal jeden nit testowy.

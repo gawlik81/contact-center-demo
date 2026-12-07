@@ -140,7 +140,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
-- FE-189 – Integracje social: UI sekretów webhooka Meta (App Secret, Verify token) i wskaźniki konfiguracji — ⬜ (Do zrobienia; Should Have przed produkcją z Meta, S; zależy od BE-299 ✅)
+- FE-189 – Integracje social: UI sekretów webhooka Meta (App Secret, Verify token) i wskaźniki konfiguracji — ✅ (Ukończone 2026-12-07, gałąź `feature/meta-webhook-secrets-ui`; Should Have przed produkcją z Meta, S; zależy od BE-299 ✅)
 
 ---
 
@@ -8406,7 +8406,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## Bez epiku
 
-**Ukończone 8/9** (✅ 8 · 🔧 0 · ⬜ 1 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem (dopisek 2026-12-07: nowy FE-188 ✅, +1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜; dopisek 2026-12-07, BE-299: nowy FE-189 ⬜)
+**Ukończone 9/9** (✅ 9 · 🔧 0 · ⬜ 0 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem (dopisek 2026-12-07: nowy FE-188 ✅, +1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜; dopisek 2026-12-07, BE-299: nowy FE-189 ⬜; dopisek 2026-12-07, FE-189 ⬜→✅, +1 ✅, −1 ⬜)
 
 ### Temat: Fundament aplikacji
 
@@ -8659,7 +8659,7 @@ Ukończone 0/1
 **Złożoność:** S
 **Must/Should Have:** Should Have
 **Zależy od:** BE-299 ✅ (API `PUT /api/integrations/{id}/webhook-secrets`, pola `appSecretConfigured`/`verifyTokenConfigured`, opcjonalne `appSecret`/`verifyToken` w WhatsApp connect)
-**Status:** ⬜ Do zrobienia (założony 2026-12-07 przy zamknięciu BE-299)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `feature/meta-webhook-secrets-ui`; założony 2026-12-07 przy zamknięciu BE-299)
 **Czeka na BE:** brak (BE-299 ✅)
 **Blokuje:** brak; powiązane: BE-299 ✅, BE-300 ⬜
 **Epic:** brak (spoza numerowanego epiku)
@@ -8673,18 +8673,29 @@ Ukończone 0/1
 5. i18n PL/EN; testy (Vitest).
 
 **Kryteria akceptacji:**
-- [ ] Pola App Secret / Verify token w formularzu WhatsApp są typu password, nigdy nie wypełniane wartością z backendu
-- [ ] Akcja „Sekrety webhooka” wysyła `null` dla pustego/niezmienionego pola i `""` dla jawnego wyczyszczenia
-- [ ] Wskaźniki konfiguracji i ostrzeżenie widoczne na liście dla wszystkich platform
-- [ ] Wyświetlany poprawny URL webhooka dla danej platformy
-- [ ] Teksty PL/EN; testy komponentu i serwisu zielone; lint i format bez błędów
+- [x] Pola App Secret / Verify token w formularzu WhatsApp są typu password, nigdy nie wypełniane wartością z backendu
+- [x] Akcja „Sekrety webhooka” wysyła `null` dla pustego/niezmienionego pola i `""` dla jawnego wyczyszczenia
+- [x] Wskaźniki konfiguracji i ostrzeżenie widoczne na liście dla wszystkich platform
+- [x] Wyświetlany poprawny URL webhooka dla danej platformy
+- [x] Teksty PL/EN; testy komponentu i serwisu zielone; lint i format bez błędów
 
 **Wskazówki techniczne:** pliki startowe: `frontend/src/app/features/integrations/` (`social-integrations.component`, `social-integration.service`, `social-integration.model`). Reguły: standalone, signals, prefiks `app-`, Prettier (printWidth 100, singleQuote).
 
 **Nie wchodzi w zakres:** rotacja sekretów, zmiana kontraktu backendu, ustawianie sekretów platformowych (konfiguracja środowiska).
 
+**Realizacja (2026-12-07, gałąź `feature/meta-webhook-secrets-ui`):**
+- Model/serwis: pola `appSecretConfigured`/`verifyTokenConfigured`, `WebhookSecretsRequest`, opcjonalne sekrety w `WhatsAppConnectRequest`; `updateWebhookSecrets` (`PUT /api/integrations/{id}/webhook-secrets`, `SKIP_ERROR_TOAST`); kontrakt zgodny z BE-299 (`null` = bez zmian, `""` = wyczyść, 200 + DTO, ADMIN).
+- Lista integracji: przy każdej podłączonej integracji (wszystkie platformy) wskaźniki App Secret / Verify token (ikona + tekst, nie sam kolor); notka `role="note"` przy braku App Secret („…webhooki Meta będą odrzucane (403), chyba że skonfigurowano sekret na poziomie platformy”).
+- Akcja „Sekrety webhooka” (tylko ADMIN, `AuthService.currentRole()`): natywny `<dialog>` — tytuł zawsze w DOM, `detectChanges()` przed `showModal()`, fokus na pierwszym polu, powrót fokusu na wyzwalacz, czyszczenie stanu przy zamknięciu; URL webhooka jako `<input readonly>` z etykietą (preferuje `webhookUrl` z DTO, fallback `origin + /api/webhooks/{platform}`), kopiowanie z sr-only `aria-live` i zmianą etykiety „Skopiowano”, guard na brak `navigator.clipboard`, hint o publicznym HTTPS; pola password `autocomplete="new-password"`, nigdy nie wypełniane z backendu; checkbox „Usuń zapisany sekret” tylko gdy skonfigurowany; semantyka: puste/same spacje → `null`, wyczyść → `""`, inaczej wartość po trimie (hint o usuwaniu spacji); walidacja >512 widoczna (`role="alert"`, `aria-invalid`) zamiast `maxlength`; Zapisz nieaktywny bez zmian.
+- Formularz WhatsApp connect: opcjonalne App Secret i Verify token (wysyłane tylko gdy niepuste), te same hinty i walidacja.
+- Przyciski pokaż/ukryj: stała etykieta z nazwą pola + `aria-pressed` (także istniejący przycisk tokena dostępu; usunięte stare klucze `show/hide*Label`).
+- i18n PL/EN/DE/UK (DE: „Webhook-Secrets”, „App Secret”), parytet kluczy zachowany.
+- impeccable: `shape` (brief bez rund pytań — sesja nieinteraktywna) + `harden` (ręczny przegląd wg harden.md), `detect` 0 findings.
+- Testy: `social-integrations.secrets.spec.ts` (nowy), `services/social-integration.service.spec.ts` (nowy), `social-integrations.component.spec.ts` (zaktualizowany) — 53 testy integracji zielone.
+- Review: `senior-code-reviewer` 4/5 → re-review 4,5/5, bez blockerów (nit: wiring `(close)` w szablonie nie jest pokryty testem). `/verify`: FE 116 plików / 1632 testy (develop 1601, +31), lint 0 błędów (10 starych ostrzeżeń `no-console`), format OK; `npm run build` OK; BE 4758 testów, 0 F / 0 E, 1 skipped.
+
 **Definicja ukończenia (DoD):** kod i testy jednostkowe, code review, `/verify`.
-**Zależności:** `Zależy od` BE-299 ✅; `Blokuje` brak; powiązane: BE-299 ✅, BE-300 ⬜.
+**Zależności:** `Zależy od` BE-299 ✅; `Blokuje` brak; powiązane: BE-299 ✅, BE-300 ⬜ (nie blokuje).
 
 ---
 

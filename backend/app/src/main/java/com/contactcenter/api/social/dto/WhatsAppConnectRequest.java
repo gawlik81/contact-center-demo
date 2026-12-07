@@ -22,6 +22,8 @@ import jakarta.validation.constraints.Size;
  * @param accessToken       permanentny access token (zostanie zaszyfrowany AES-256-GCM przed zapisem)
  * @param displayName       nazwa wyświetlana integracji (czytelna dla supervisora)
  * @param businessAccountId opcjonalne ID konta WhatsApp Business (WABA ID)
+ * @param appSecret         BE-299 (opcjonalny, write-only): Meta App Secret do weryfikacji X-Hub-Signature-256
+ * @param verifyToken       BE-299 (opcjonalny, write-only): token dla GET verify (hub.verify_token)
  */
 public record WhatsAppConnectRequest(
         @NotBlank(message = "phoneNumberId nie może być pusty")
@@ -36,6 +38,25 @@ public record WhatsAppConnectRequest(
         String displayName,
 
         @Size(max = 255, message = "businessAccountId może mieć maksymalnie 255 znaków")
-        String businessAccountId
+        String businessAccountId,
+
+        @Size(max = 512, message = "appSecret może mieć maksymalnie 512 znaków")
+        String appSecret,
+
+        @Size(max = 512, message = "verifyToken może mieć maksymalnie 512 znaków")
+        String verifyToken
 ) {
+
+    /** Backward-compatible constructor (no webhook secrets). */
+    public WhatsAppConnectRequest(String phoneNumberId, String accessToken, String displayName,
+                                  String businessAccountId) {
+        this(phoneNumberId, accessToken, displayName, businessAccountId, null, null);
+    }
+
+    /** Never prints the secrets (record default toString would). */
+    @Override
+    public String toString() {
+        return "WhatsAppConnectRequest[phoneNumberId=" + phoneNumberId + ", displayName=" + displayName
+                + ", accessToken=***, appSecret=***, verifyToken=***]";
+    }
 }

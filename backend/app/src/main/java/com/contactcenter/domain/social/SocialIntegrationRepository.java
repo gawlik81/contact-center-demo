@@ -129,6 +129,39 @@ class SocialIntegrationRepository extends TenantAwareRepository {
     }
 
     /**
+     * BE-299: resolves ALL ids carried by one webhook payload with a single query (cross-tenant, like
+     * {@link #findByPlatformAndPageId}; pageId is globally unique per platform - V092).
+     */
+    @Transactional(readOnly = true)
+    public List<SocialIntegration> findAllByPlatformAndPageIdIn(SocialPlatform platform, java.util.Collection<String> pageIds) {
+        if (pageIds.isEmpty()) {
+            return List.of();
+        }
+        return em.createQuery(
+                        "SELECT si FROM SocialIntegration si WHERE si.platform = :platform AND si.pageId IN :pageIds",
+                        SocialIntegration.class)
+                .setParameter("platform", platform)
+                .setParameter("pageIds", pageIds)
+                .getResultList();
+    }
+
+    /**
+     * BE-299: integracje danej platformy (WSZYSTKICH tenantow) z ustawionym tokenem weryfikacyjnym
+     * webhooka. Uzywane wylacznie przez publiczny GET verify (brak JWT) - porownanie
+     * {@code hub.verify_token}. Celowo bez {@code setTenantContextInDb()} (cross-tenant, jak
+     * {@link #findByPlatformAndPageId}); zwraca niewiele wierszy (jedna per podlaczona strona).
+     */
+    @Transactional(readOnly = true)
+    public List<SocialIntegration> findAllByPlatformWithVerifyToken(SocialPlatform platform) {
+        return em.createQuery(
+                        "SELECT si FROM SocialIntegration si WHERE si.platform = :platform "
+                                + "AND si.verifyTokenEncrypted IS NOT NULL",
+                        SocialIntegration.class)
+                .setParameter("platform", platform)
+                .getResultList();
+    }
+
+    /**
      * Sprawdza, czy dana para (platform, page_id) jest już przypisana INNEMU tenantowi niż podany.
      *
      * <p>Używane przez {@code SocialIntegrationServiceImpl.saveIntegration()} PRZED zapisem –

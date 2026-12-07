@@ -200,6 +200,40 @@ ngrok http 8080
 # then set TWILIO_STATUS_CALLBACK_URL=https://<ngrok-id>.ngrok.io/api/telephony/webhook/twilio?tenantId=<UUID>
 ```
 
+### Social Webhooks (Meta: Facebook / Instagram / WhatsApp)
+
+Public endpoints `GET|POST /api/webhooks/{facebook,instagram,whatsapp}` are authenticated (BE-299):
+
+- **POST** must carry `X-Hub-Signature-256: sha256=<hex>` = HMAC-SHA256(app secret, **raw body**). The
+  integration is resolved from the payload (`entry[].id` for Facebook/Instagram, `entry[].changes[].value.metadata.phone_number_id`
+  for WhatsApp, matching `social_integration.page_id`) with ONE query. Meta signs a whole batch with one app secret:
+  the request is authentic when the signature matches the effective secret of at least one resolved integration, and only
+  entries of integrations with that same secret are queued; unknown/disconnected/other-secret entries are skipped (WARN),
+  they do not block the rest. Header not `sha256=` + 64 hex, malformed JSON, > 50 distinct ids, or no entry verifying ->
+  uniform **HTTP 403**, nothing is queued; body larger than `SOCIAL_WEBHOOK_MAX_BODY_BYTES` (default 1 MiB) -> **HTTP 413**.
+  These cheap checks run before any DB access. A wrong/missing secret yields continuous 403s, and Meta eventually disables
+  the webhook subscription - set the secret before pointing Meta at the endpoint.
+- **GET** verify returns `hub.challenge` (text/plain) only when `hub.mode=subscribe` and `hub.verify_token` matches
+  (constant-time) a verify token configured for an integration of that platform (or the platform-level token); otherwise 403.
+- Secrets are per integration, stored AES-256-GCM encrypted (`app_secret_encrypted`, `verify_token_encrypted`) and set
+  write-only via `PUT /api/integrations/{integrationId}/webhook-secrets` (`{"appSecret": "...", "verifyToken": "..."}`,
+  `null` = keep, `""` = clear) or the optional `appSecret`/`verifyToken` fields of `POST /api/integrations/WHATSAPP/connect`.
+  Responses only expose `appSecretConfigured` / `verifyTokenConfigured`.
+- Optional platform-level fallback for the one-Meta-App-for-all-tenants setup, reusing the existing per-platform app
+  secrets `FACEBOOK_APP_SECRET`, `INSTAGRAM_APP_SECRET`, `WHATSAPP_APP_SECRET` (`social.<platform>.app-secret`) and the
+  single `META_WEBHOOK_VERIFY_TOKEN` (`social.webhook.verify-token`, accepted besides per-integration tokens). A
+  per-integration value always wins; the fallback applies only when the integration has none.
+- **In the `prod` profile, without `*_APP_SECRET` (fallback) or per-integration secrets set via
+  `PUT /api/integrations/{id}/webhook-secrets`, Meta webhooks get HTTP 403 and Meta eventually disables the subscription.**
+- Body size limit is enforced twice: nginx (`location ^~ /api/webhooks/` with `client_max_body_size 1m` in
+  `nginx/nginx-local-demo.conf` - the real memory guard, since Spring buffers the whole body) and the application
+  (`SOCIAL_WEBHOOK_MAX_BODY_BYTES`, 413) as defense in depth. Keep the two limits in sync; any other reverse proxy / ingress
+  in front of the backend needs an equivalent per-path limit.
+- Local demo runs the `prod` profile, so validation is ON there: either provide the secrets above (or per-integration
+  secrets) or set `SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED=false` (never behind a public tunnel).
+- `SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED` (default `true`; `false` in the `dev` profile, WARN at startup) disables
+  both checks (POST and GET are accepted as before BE-299) - never expose such an instance publicly.
+
 ### Switching Adapters
 
 | `TWILIO_ENABLED` | Active bean | Effect |
@@ -304,3 +338,7 @@ See [PROGRESS.md](PROGRESS.md) for full task status.
 | `TWILIO_AUTH_TOKEN` | Twilio Auth Token |
 | `TWILIO_PHONE_NUMBER` | Outbound caller ID (E.164) |
 | `TWILIO_STATUS_CALLBACK_URL` | Public webhook URL for call status updates |
+| `SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED` | Verify `X-Hub-Signature-256` / `hub.verify_token` on Meta webhooks (default `true`) |
+| `FACEBOOK_APP_SECRET` / `INSTAGRAM_APP_SECRET` / `WHATSAPP_APP_SECRET` | Meta App Secret per platform - also the fallback for webhook signature checks of integrations without their own secret |
+| `SOCIAL_WEBHOOK_MAX_BODY_BYTES` | Max Meta webhook POST body (default 1048576; larger -> 413) |
+| `META_WEBHOOK_VERIFY_TOKEN` | Optional platform-level `hub.verify_token` (accepted in addition to per-integration tokens) |

@@ -3,16 +3,21 @@ package com.contactcenter.api.social;
 import com.contactcenter.domain.social.SocialPlatform;
 import com.contactcenter.domain.social.IncomingSocialMessage;
 import com.contactcenter.domain.social.SocialMessagePublisher;
+import com.contactcenter.domain.social.SocialWebhookAuthService;
+import com.contactcenter.domain.social.MetaSignatureVerifier;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * Kontroler obsługujący webhooki od platform social media.
@@ -32,9 +37,18 @@ import java.util.Map;
  * do kolejki RabbitMQ przez {@link SocialMessagePublisher}. Właściwe przetwarzanie
  * odbywa się asynchronicznie w {@link com.contactcenter.domain.social.SocialMessageConsumer}.
  *
- * <p><strong>Bezpieczeństwo:</strong> Platformy retryują przy HTTP 5xx. Nasz endpoint
- * zawsze zwraca 200, nawet przy błędzie parsowania – błędy są logowane. Weryfikacja
- * autentyczności (HMAC signature) powinna być dodana w produckji.
+ * <p><strong>Bezpieczeństwo (BE-299):</strong> każdy POST musi nieść poprawny nagłówek
+ * {@code X-Hub-Signature-256} (HMAC SHA-256 z app secret Meta liczony na SUROWYCH bajtach body),
+ * a GET verify musi przedstawić {@code hub.verify_token} skonfigurowany dla integracji danej
+ * platformy. Weryfikacja odbywa się w {@link SocialWebhookAuthService} (semantyka batcha: wystarczy, że podpis
+ * pasuje do sekretu któregoś wpisu; przetwarzane są tylko wpisy z tym samym sekretem). Za duże body → <b>HTTP 413</b>;
+ * brak/zły podpis lub format nagłówka, zły JSON, nieznane integracje/brak sekretu lub zły token → jednolite <b>HTTP 403</b> (bez ujawniania powodu; powód
+ * trafia tylko do logu WARN, bez sekretów i bez body), nic nie trafia do RabbitMQ. Flaga
+ * {@code social.webhook.signature-validation-enabled=false} (tylko dev) przywraca stare zachowanie
+ * (akceptuj wszystko).
+ *
+ * <p>Po POPRAWNYM podpisie zachowanie jest jak dawniej: HTTP 200 natychmiast, także przy błędzie
+ * parsowania (platformy retryują przy 5xx) – błędy są logowane.
  */
 @Slf4j
 @RestController
@@ -44,6 +58,7 @@ public class SocialWebhookController {
 
     private final SocialMessagePublisher socialMessagePublisher;
     private final ObjectMapper objectMapper;
+    private final SocialWebhookAuthService webhookAuthService;
 
     // =========================================================================
     // Weryfikacja webhooka (GET) – wymagane przez Meta przy rejestracji
@@ -52,33 +67,17 @@ public class SocialWebhookController {
     /**
      * Weryfikacja webhooka Facebook przez Meta.
      *
-     * <p>Meta wysyła GET z parametrami:
-     * <ul>
-     *   <li>{@code hub.mode=subscribe}</li>
-     *   <li>{@code hub.verify_token=TWÓJ_TOKEN}</li>
-     *   <li>{@code hub.challenge=LOSOWA_WARTOŚĆ}</li>
-     * </ul>
-     *
-     * <p>W produkcji: weryfikuj {@code hub.verify_token} z konfiguracją integracji.
-     * Stub: przyjmuje każdy token i zwraca challenge.
+     * <p>Meta wysyła GET z parametrami {@code hub.mode=subscribe}, {@code hub.verify_token}
+     * i {@code hub.challenge}. Challenge jest zwracany (text/plain) WYŁĄCZNIE gdy
+     * {@code hub.verify_token} zgadza się (porównanie stałoczasowe) z tokenem skonfigurowanym dla
+     * integracji danej platformy lub z tokenem platformowym; w przeciwnym razie 403.
      */
     @GetMapping("/facebook")
     public ResponseEntity<String> verifyFacebookWebhook(
             @RequestParam(value = "hub.mode", required = false) String mode,
             @RequestParam(value = "hub.verify_token", required = false) String verifyToken,
             @RequestParam(value = "hub.challenge", required = false) String challenge) {
-
-        log.info("[WebhookFB] Weryfikacja webhooka: mode={}, challenge={}", mode, challenge);
-
-        // W produkcji: weryfikuj token z konfiguracją per integracja
-        // Stub: akceptuj i zwróć challenge
-        if ("subscribe".equals(mode) && challenge != null) {
-            log.info("[WebhookFB] Webhook zweryfikowany pomyślnie");
-            return ResponseEntity.ok(challenge);
-        }
-
-        log.warn("[WebhookFB] Nieprawidłowe parametry weryfikacji: mode={}", mode);
-        return ResponseEntity.status(403).body("Verification failed");
+        return verifySubscription(SocialPlatform.FACEBOOK, "WebhookFB", mode, verifyToken, challenge);
     }
 
     /**
@@ -89,16 +88,7 @@ public class SocialWebhookController {
             @RequestParam(value = "hub.mode", required = false) String mode,
             @RequestParam(value = "hub.verify_token", required = false) String verifyToken,
             @RequestParam(value = "hub.challenge", required = false) String challenge) {
-
-        log.info("[WebhookIG] Weryfikacja webhooka: mode={}, challenge={}", mode, challenge);
-
-        if ("subscribe".equals(mode) && challenge != null) {
-            log.info("[WebhookIG] Webhook zweryfikowany pomyślnie");
-            return ResponseEntity.ok(challenge);
-        }
-
-        log.warn("[WebhookIG] Nieprawidłowe parametry weryfikacji: mode={}", mode);
-        return ResponseEntity.status(403).body("Verification failed");
+        return verifySubscription(SocialPlatform.INSTAGRAM, "WebhookIG", mode, verifyToken, challenge);
     }
 
     /**
@@ -109,21 +99,33 @@ public class SocialWebhookController {
             @RequestParam(value = "hub.mode", required = false) String mode,
             @RequestParam(value = "hub.verify_token", required = false) String verifyToken,
             @RequestParam(value = "hub.challenge", required = false) String challenge) {
+        return verifySubscription(SocialPlatform.WHATSAPP, "WebhookWA", mode, verifyToken, challenge);
+    }
 
-        log.info("[WebhookWA] Weryfikacja webhooka: mode={}, challenge={}", mode, challenge);
+    private ResponseEntity<String> verifySubscription(SocialPlatform platform, String logPrefix,
+                                                      String mode, String verifyToken, String challenge) {
+        // The challenge and the token are intentionally NOT logged.
+        log.info("[{}] Weryfikacja webhooka: mode={}", logPrefix, mode);
 
-        if ("subscribe".equals(mode) && challenge != null) {
-            log.info("[WebhookWA] Webhook zweryfikowany pomyślnie");
-            return ResponseEntity.ok(challenge);
+        if (challenge != null && webhookAuthService.verifySubscription(platform, mode, verifyToken)) {
+            log.info("[{}] Webhook zweryfikowany pomyślnie", logPrefix);
+            return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(challenge);
         }
 
-        log.warn("[WebhookWA] Nieprawidłowe parametry weryfikacji: mode={}", mode);
-        return ResponseEntity.status(403).body("Verification failed");
+        log.warn("[{}] Weryfikacja webhooka odrzucona", logPrefix);
+        return ResponseEntity.status(403).contentType(MediaType.TEXT_PLAIN).body("Verification failed");
     }
 
     // =========================================================================
     // Odbiór wiadomości (POST)
     // =========================================================================
+
+    /** Hard cap of distinct integration ids per request is enforced in {@link SocialWebhookAuthService}. */
+    @FunctionalInterface
+    private interface PayloadProcessor {
+        /** @param allowedIds integration ids whose entries are authentic; {@code null} = validation disabled (all) */
+        void process(JsonNode root, Set<String> allowedIds);
+    }
 
     /**
      * Odbiera zdarzenia z Facebook Messenger webhook.
@@ -142,84 +144,23 @@ public class SocialWebhookController {
      * }
      * }</pre>
      *
-     * <p>Webhook ZAWSZE zwraca 200 – błędy są logowane bez przerywania.
+     * <p>Po poprawnym podpisie webhook ZAWSZE zwraca 200 – błędy parsowania są logowane bez przerywania.
      */
     @PostMapping("/facebook")
-    public ResponseEntity<Void> handleFacebookWebhook(@RequestBody String rawPayload) {
-        log.debug("[WebhookFB] Odebrany payload: {}", rawPayload);
-
-        try {
-            JsonNode root = objectMapper.readTree(rawPayload);
-
-            // Walidacja – upewnij się że to zdarzenie od strony Facebook
-            if (!"page".equals(root.path("object").asString())) {
-                log.warn("[WebhookFB] Nieoczekiwany object type: {}", root.path("object").asString());
-                return ResponseEntity.ok().build();
-            }
-
-            JsonNode entries = root.path("entry");
-            if (!entries.isArray() || entries.isEmpty()) {
-                log.debug("[WebhookFB] Brak wpisów w payload – ignoruję");
-                return ResponseEntity.ok().build();
-            }
-
-            for (JsonNode entry : entries) {
-                String pageId = entry.path("id").asString();
-                JsonNode messagingList = entry.path("messaging");
-
-                if (!messagingList.isArray() || messagingList.isEmpty()) {
-                    log.debug("[WebhookFB] Wpis bez messaging: pageId={}", pageId);
-                    continue;
-                }
-
-                for (JsonNode messagingEvent : messagingList) {
-                    parseFacebookEvent(pageId, messagingEvent);
-                }
-            }
-
-        } catch (Exception e) {
-            // Defensywne parsowanie – błąd NIE zwraca 5xx (platformy retryują)
-            log.error("[WebhookFB] Błąd parsowania payload: {}", e.getMessage(), e);
-        }
-
-        return ResponseEntity.ok().build();
+    public ResponseEntity<Void> handleFacebookWebhook(
+            @RequestBody byte[] rawBody,
+            @RequestHeader(value = MetaSignatureVerifier.HEADER_NAME, required = false) String signature) {
+        return handlePost(SocialPlatform.FACEBOOK, "WebhookFB", rawBody, signature, this::processFacebook);
     }
 
     /**
      * Odbiera zdarzenia z Instagram Direct webhook (analogiczny format do Facebook).
      */
     @PostMapping("/instagram")
-    public ResponseEntity<Void> handleInstagramWebhook(@RequestBody String rawPayload) {
-        log.debug("[WebhookIG] Odebrany payload: {}", rawPayload);
-
-        try {
-            JsonNode root = objectMapper.readTree(rawPayload);
-
-            // Instagram używa object="instagram"
-            JsonNode entries = root.path("entry");
-            if (!entries.isArray() || entries.isEmpty()) {
-                log.debug("[WebhookIG] Brak wpisów w payload – ignoruję");
-                return ResponseEntity.ok().build();
-            }
-
-            for (JsonNode entry : entries) {
-                String pageId = entry.path("id").asString();
-                JsonNode messagingList = entry.path("messaging");
-
-                if (!messagingList.isArray() || messagingList.isEmpty()) {
-                    continue;
-                }
-
-                for (JsonNode messagingEvent : messagingList) {
-                    parseInstagramEvent(pageId, messagingEvent);
-                }
-            }
-
-        } catch (Exception e) {
-            log.error("[WebhookIG] Błąd parsowania payload: {}", e.getMessage(), e);
-        }
-
-        return ResponseEntity.ok().build();
+    public ResponseEntity<Void> handleInstagramWebhook(
+            @RequestBody byte[] rawBody,
+            @RequestHeader(value = MetaSignatureVerifier.HEADER_NAME, required = false) String signature) {
+        return handlePost(SocialPlatform.INSTAGRAM, "WebhookIG", rawBody, signature, this::processInstagram);
     }
 
     /**
@@ -244,37 +185,173 @@ public class SocialWebhookController {
      * }</pre>
      */
     @PostMapping("/whatsapp")
-    public ResponseEntity<Void> handleWhatsAppWebhook(@RequestBody String rawPayload) {
-        log.debug("[WebhookWA] Odebrany payload: {}", rawPayload);
+    public ResponseEntity<Void> handleWhatsAppWebhook(
+            @RequestBody byte[] rawBody,
+            @RequestHeader(value = MetaSignatureVerifier.HEADER_NAME, required = false) String signature) {
+        return handlePost(SocialPlatform.WHATSAPP, "WebhookWA", rawBody, signature, this::processWhatsApp);
+    }
 
-        try {
-            JsonNode root = objectMapper.readTree(rawPayload);
+    // =========================================================================
+    // Uwierzytelnianie POST (BE-299)
+    // =========================================================================
 
-            if (!"whatsapp_business_account".equals(root.path("object").asString())) {
-                log.warn("[WebhookWA] Nieoczekiwany object type: {}", root.path("object").asString());
+    /**
+     * Common POST flow. With validation enabled, in this order (cheapest first, nothing touches the DB
+     * until the cheap checks pass): body size cap (413), header format (403), single JSON parse (403 when
+     * malformed), id extraction, authentication ({@link SocialWebhookAuthService#authenticatePost}, 403 when
+     * no entry verifies). Only entries of authentic integrations are then processed.
+     * With validation disabled (dev only) the old behaviour applies: always 200.
+     */
+    private ResponseEntity<Void> handlePost(SocialPlatform platform, String tag, byte[] rawBody,
+                                            String signature, PayloadProcessor processor) {
+        JsonNode root;
+        Set<String> allowedIds;
+
+        if (webhookAuthService.isValidationEnabled()) {
+            if (rawBody.length > webhookAuthService.maxBodyBytes()) {
+                log.warn("[{}] Rejected: body of {} bytes exceeds the limit of {} bytes",
+                        tag, rawBody.length, webhookAuthService.maxBodyBytes());
+                return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).build();
+            }
+            if (!MetaSignatureVerifier.hasValidFormat(signature)) {
+                log.warn("[{}] Rejected: missing or malformed {} header", tag, MetaSignatureVerifier.HEADER_NAME);
+                return ResponseEntity.status(403).build();
+            }
+            try {
+                root = objectMapper.readTree(rawBody);
+            } catch (Exception e) {
+                log.warn("[{}] Rejected: body is not parseable JSON", tag);
+                return ResponseEntity.status(403).build();
+            }
+            allowedIds = webhookAuthService.authenticatePost(
+                    platform, rawBody, signature, extractIntegrationIds(platform, root));
+            if (allowedIds.isEmpty()) {
+                return ResponseEntity.status(403).build();
+            }
+        } else {
+            allowedIds = null;
+            try {
+                root = objectMapper.readTree(rawBody);
+            } catch (Exception e) {
+                log.error("[{}] Błąd parsowania payload: {}", tag, e.getMessage());
                 return ResponseEntity.ok().build();
             }
-
-            JsonNode entries = root.path("entry");
-            if (!entries.isArray() || entries.isEmpty()) {
-                log.debug("[WebhookWA] Brak wpisów w payload – ignoruję");
-                return ResponseEntity.ok().build();
-            }
-
-            for (JsonNode entry : entries) {
-                JsonNode changes = entry.path("changes");
-                if (!changes.isArray()) continue;
-
-                for (JsonNode change : changes) {
-                    parseWhatsAppChange(change);
-                }
-            }
-
-        } catch (Exception e) {
-            log.error("[WebhookWA] Błąd parsowania payload: {}", e.getMessage(), e);
         }
 
+        if (log.isDebugEnabled()) {
+            log.debug("[{}] Odebrany payload: {}", tag, new String(rawBody, StandardCharsets.UTF_8));
+        }
+        try {
+            processor.process(root, allowedIds);
+        } catch (Exception e) {
+            // Defensywne parsowanie – błąd NIE zwraca 5xx (platformy retryują)
+            log.error("[{}] Błąd parsowania payload: {}", tag, e.getMessage(), e);
+        }
         return ResponseEntity.ok().build();
+    }
+
+    private void processFacebook(JsonNode root, Set<String> allowedIds) {
+        // Walidacja – upewnij się że to zdarzenie od strony Facebook
+        if (!"page".equals(root.path("object").asString())) {
+            log.warn("[WebhookFB] Nieoczekiwany object type: {}",
+                    MetaSignatureVerifier.sanitizeForLog(root.path("object").asString()));
+            return;
+        }
+        JsonNode entries = root.path("entry");
+        if (!entries.isArray() || entries.isEmpty()) {
+            log.debug("[WebhookFB] Brak wpisów w payload – ignoruję");
+            return;
+        }
+        for (JsonNode entry : entries) {
+            String pageId = entry.path("id").asString();
+            if (allowedIds != null && !allowedIds.contains(pageId)) {
+                continue; // not authenticated (reason already logged by the auth service)
+            }
+            JsonNode messagingList = entry.path("messaging");
+            if (!messagingList.isArray() || messagingList.isEmpty()) {
+                log.debug("[WebhookFB] Wpis bez messaging: pageId={}", pageId);
+                continue;
+            }
+            for (JsonNode messagingEvent : messagingList) {
+                parseFacebookEvent(pageId, messagingEvent);
+            }
+        }
+    }
+
+    private void processInstagram(JsonNode root, Set<String> allowedIds) {
+        // Instagram używa object="instagram"
+        JsonNode entries = root.path("entry");
+        if (!entries.isArray() || entries.isEmpty()) {
+            log.debug("[WebhookIG] Brak wpisów w payload – ignoruję");
+            return;
+        }
+        for (JsonNode entry : entries) {
+            String pageId = entry.path("id").asString();
+            if (allowedIds != null && !allowedIds.contains(pageId)) {
+                continue;
+            }
+            JsonNode messagingList = entry.path("messaging");
+            if (!messagingList.isArray() || messagingList.isEmpty()) {
+                continue;
+            }
+            for (JsonNode messagingEvent : messagingList) {
+                parseInstagramEvent(pageId, messagingEvent);
+            }
+        }
+    }
+
+    private void processWhatsApp(JsonNode root, Set<String> allowedIds) {
+        if (!"whatsapp_business_account".equals(root.path("object").asString())) {
+            log.warn("[WebhookWA] Nieoczekiwany object type: {}",
+                    MetaSignatureVerifier.sanitizeForLog(root.path("object").asString()));
+            return;
+        }
+        JsonNode entries = root.path("entry");
+        if (!entries.isArray() || entries.isEmpty()) {
+            log.debug("[WebhookWA] Brak wpisów w payload – ignoruję");
+            return;
+        }
+        for (JsonNode entry : entries) {
+            JsonNode changes = entry.path("changes");
+            if (!changes.isArray()) continue;
+            for (JsonNode change : changes) {
+                String phoneNumberId = change.path("value").path("metadata").path("phone_number_id").asString("");
+                if (allowedIds != null && !allowedIds.contains(phoneNumberId)) {
+                    continue;
+                }
+                parseWhatsAppChange(change);
+            }
+        }
+    }
+
+    /**
+     * Ids that map to {@code social_integration.page_id}: Facebook/Instagram {@code entry[].id}
+     * (page / IG business account id), WhatsApp {@code entry[].changes[].value.metadata.phone_number_id}
+     * (NOT {@code entry[].id}, which is the WABA id - the stored page_id is the phone number id).
+     * Entries without an id contribute an empty string, which never resolves. The values are
+     * UNVERIFIED input - never log them without {@link MetaSignatureVerifier#sanitizeForLog}.
+     */
+    static Set<String> extractIntegrationIds(SocialPlatform platform, JsonNode root) {
+        Set<String> ids = new LinkedHashSet<>();
+        JsonNode entries = root.path("entry");
+        if (!entries.isArray()) {
+            return ids;
+        }
+        for (JsonNode entry : entries) {
+            if (platform == SocialPlatform.WHATSAPP) {
+                JsonNode changes = entry.path("changes");
+                if (!changes.isArray() || changes.isEmpty()) {
+                    ids.add("");
+                    continue;
+                }
+                for (JsonNode change : changes) {
+                    ids.add(change.path("value").path("metadata").path("phone_number_id").asString(""));
+                }
+            } else {
+                ids.add(entry.path("id").asString(""));
+            }
+        }
+        return ids;
     }
 
     // =========================================================================

@@ -345,6 +345,19 @@ shared conversation-session state (`ivr:session:{callId}`).
   `social_message` rows.
 - OAuth tokens encrypted at rest (AES-256-GCM, `SocialTokenEncryptionService`), stored in
   `social_integration`.
+- **Webhook authenticity (BE-299):** `SocialWebhookController` reads the RAW POST body and
+  `SocialWebhookAuthService` verifies `X-Hub-Signature-256` (HMAC-SHA256, constant-time compare,
+  `MetaSignatureVerifier`) with the app secret of the integration resolved from the payload
+  (`entry[].id`, WhatsApp: `metadata.phone_number_id`; one IN-query; batch semantics: the request is authentic
+  if the signature matches one effective secret, only entries sharing it are processed, others are skipped).
+  Cheap checks (body cap -> 413, header `sha256=`+64 hex, <= 50 ids) precede any DB access. The GET
+  handshake compares `hub.verify_token` with the integration/platform verify tokens and reflects
+  `hub.challenge` only on a match. Rejections are a uniform HTTP 403 (reason only in WARN log, no secrets).
+  Per-integration secrets live in `social_integration.app_secret_encrypted` / `verify_token_encrypted`
+  (AES-256-GCM, V155), set write-only via `PUT /api/integrations/{id}/webhook-secrets`. Optional
+  platform fallback (existing `social.{facebook,instagram,whatsapp}.app-secret` and
+  `social.webhook.verify-token` = `META_WEBHOOK_VERIFY_TOKEN`) applies only when the integration has no own value. Flag
+  `social.webhook.signature-validation-enabled` (default `true`, `false` only in `application-dev.yml`).
 
 > A common `ChannelAdapter` interface as originally envisioned is realized in spirit (each
 > channel has its own adapter/registry), but the concrete interface shapes differ per channel
@@ -1072,7 +1085,7 @@ and `backend_logs`/`nginx_logs` in local-demo. `docker compose down` preserves v
 **Key environment variable groups** (`.env.local-demo`): database (`DB_*`), Redis
 (`REDIS_*`), RabbitMQ (`RABBITMQ_*`), S3/MinIO (`S3_*`), ClickHouse (`CLICKHOUSE_*`,
 `ETL_DW_TYPE`), JWT/security (`JWT_*`, `APP_ENCRYPTION_SECRET`, `EMAIL_ENCRYPTION_KEY`,
-`SOCIAL_TOKEN_ENCRYPTION_KEY`), Twilio (`TWILIO_*`), voicebot (`VOICEBOT_ENABLED`,
+`SOCIAL_TOKEN_ENCRYPTION_KEY`), Meta webhooks (`SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED`, `FACEBOOK_APP_SECRET`, `INSTAGRAM_APP_SECRET`, `WHATSAPP_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`), Twilio (`TWILIO_*`), voicebot (`VOICEBOT_ENABLED`,
 `VOICEBOT_URL`), dialer (`DIALER_AGENT_POLL_INTERVAL_MS`), and general
 (`SPRING_PROFILES_ACTIVE`, `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS`,
 `PROMETHEUS_ENABLED`, `APP_BASE_URL`).

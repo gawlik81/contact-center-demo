@@ -131,7 +131,7 @@ class ContactRepository extends TenantAwareRepository {
       int page, int size) {
     setTenantContextInDb(tenantId);
 
-    int offset = page * size;
+    long offset = (long) page * size;
     log.debug("[ContactRepo] Lista kontaktów: tenant={}, agentId={}, customerId={}, status={}, " +
             "channel={}, queueId={}, campaignId={}, remoteAddress={}, durationMin={}, durationMax={}, " +
             "page={}, size={}",
@@ -202,7 +202,7 @@ class ContactRepository extends TenantAwareRepository {
   public List<Contact> findByCustomerId(UUID customerId, UUID tenantId, int page, int size) {
     setTenantContextInDb(tenantId);
 
-    int offset = page * size;
+    long offset = (long) page * size;
     log.debug("[ContactRepo] Historia klienta: customerId={}, tenant={}, page={}, size={}",
         customerId, tenantId, page, size);
 

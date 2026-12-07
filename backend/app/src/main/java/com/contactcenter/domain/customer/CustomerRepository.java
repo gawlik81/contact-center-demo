@@ -233,7 +233,7 @@ class CustomerRepository extends TenantAwareRepository {
     public List<Customer> findByTenantIdPaged(UUID tenantId, int page, int size) {
         setTenantContextInDb(tenantId);
 
-        int offset = page * size;
+        long offset = (long) page * size;
         log.debug("[CustomerRepo] Lista klientów: tenant={}, page={}, size={}, offset={}",
                 tenantId, page, size, offset);
 

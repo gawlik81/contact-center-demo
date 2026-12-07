@@ -60,7 +60,7 @@ class QueueRepository extends TenantAwareRepository {
     public PagedResponse<Queue> findAllByTenantId(UUID tenantId, String name, int page, int size) {
         setTenantContextInDb(tenantId);
 
-        int offset = page * size;
+        long offset = (long) page * size;
         log.debug("[QueueRepo] Lista kolejek: tenant={}, name={}, page={}, size={}",
                 tenantId, name, page, size);
 

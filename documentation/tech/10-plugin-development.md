@@ -74,12 +74,20 @@ Koordynaty Maven:
 </dependency>
 ```
 
-Moduł **nie ma żadnych zależności** poza JDK 21 (bytecode SDK pozostaje na Javie 21) — zero `spring-*`, zero
+Moduł **nie ma żadnych zależności** poza JDK 25 — zero `spring-*`, zero
 `jakarta.persistence.*`/`hibernate-*` (wymuszone i weryfikowane przez `mvn dependency:tree -pl plugin-sdk`
 w CI tego repo). Deweloper pluginu kompiluje swój kod z tym jednym, lekkim JAR-em jako
 zależnością — w runtime SDK jest dostarczany przez platformę (dedykowany `ClassLoader`
 pluginu ma dostęp tylko do pakietu `com.contactcenter.pluginsdk.*`), więc **nie pakuj
 klas SDK do własnego JAR-a** (`scope=provided`).
+
+> **Wymagany JDK 25 (zmiana dla dostawców zewnętrznych).** SDK i przykładowe pluginy są budowane na
+> JDK 25 (bytecode class file major 69). Kompilacja pluginu względem tego SDK wymaga `javac` 25
+> (`maven.compiler.release=25`) — `javac` 21 odrzuci klasy SDK z błędem „class file has wrong
+> version 69.0, should be 65.0". Plugin zbudowany wcześniej na starszym JDK (np. 21) oraz
+> istniejące, już zainstalowane wersje nadal działają na platformie, bo platforma działa na JVM 25
+> (JVM ładuje bytecode starszych wersji). Wersja SDK w manifeście (`sdkVersion: "1.x"`) pozostaje
+> bez zmian — API SDK się nie zmieniło, zmienił się tylko poziom bytecode.
 
 ---
 

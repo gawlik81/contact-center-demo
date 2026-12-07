@@ -3,7 +3,7 @@
 
 **Wersja:** 1.2
 **Data:** 2026-03-22
-**Stack:** Java 21 + Spring Boot 3.x, Python 3.11+ (AI/automatyzacja), RabbitMQ, Redis, REST/OpenAPI 3.0, JWT/OAuth 2.0
+**Stack:** Java 25 + Spring Boot 4.0.x, Python 3.11+ (AI/automatyzacja), RabbitMQ, Redis, REST/OpenAPI 3.0, JWT/OAuth 2.0
 **Powiązany PRD:** PRD v1.0
 
 ---
@@ -57,13 +57,14 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 44 | 0 | 33 | 0 | 77 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 46 | 0 | 34 | 0 | 80 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| **RAZEM** | | **222** | **0** | **60** | **3** | **285** | |
+| Bez epiku | Migracja na Java 25 i Spring Boot 4 | 5 | 0 | 9 | 0 | 14 | — |
+| **RAZEM** | | **229** | **0** | **70** | **3** | **302** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -236,6 +237,25 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-144 | [PORZĄDKOWY] Przepięcie obrazów MinIO z Docker Hub na quay.io z przypiętym tagiem | ⬜ Nie rozpoczęte — blokowany zewnętrznie (licencja AIStor); poza epikiem |
+
+**Bez epiku – Migracja na Java 25 i Spring Boot 4**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-285 | Spring Boot 3.3.5 → 3.5.16 i podniesienie bibliotek (JDK nadal 21) (zależy od brak (poprzedzone paczkami przed upgrade: BE-276 ✅, BE-277 ✅, BE-278 ✅)) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-286 | Spring Boot 3.5.16 → 4.0.10 (Spring 7, Security 7, Hibernate 7.2, Jackson 3) (zależy od BE-285 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-287 | Fix po Hibernate 7: natywne zapytania zwracają DATE jako `LocalDate` (raport agentów) (zależy od BE-286 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-288 | Java 21 → 25 (build, runtime, CI) (zależy od BE-287 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-289 | `plugin-sdk` na Java 25 i nowe wersje przykładowych pluginów (zależy od BE-288 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-290 | Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-291 | Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback) (zależy od BE-290) | ⬜ Do zrobienia |
+| BE-292 | Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-293 | Dług: `commons-compress` 1.25.0 (CVE) (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-294 | Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-295 | Dług: GET z `page=-1` zwraca 409 zamiast 400 (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-296 | Dług: 4 ostrzeżenia Lombok `@Builder` (`Campaign`, `Customer`, `Queue`, `AppUser`) (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-297 | Dług: `jjwt-jackson` na Jackson 2 i nieaktualne wzmianki `Jackson2*` w komentarzach (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-298 | Dokumentacja: nieaktualne „Spring Boot 3.3.5” w README, ARCHITECTURE i `documentation/tech` (zależy od BE-289 ✅) | ⬜ Do zrobienia |
 
 ---
 
@@ -10666,6 +10686,8 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Dopisek (2026-12-04, BE-257 ✅):** (1) dodanie `micrometer-registry-prometheus` jest warunkiem widoczności metryk w `/actuator/prometheus` — dziś endpoint nie istnieje mimo wpisu w `application-prod.yml`; licznik `security.unauthorized{reason}` z BE-257 ✅ czeka na rejestr (po dodaniu pojawi się jako `security_unauthorized_total{reason}` bez zmian kodu; do tego czasu dostępny w `/actuator/metrics/security.unauthorized`). (2) Alerty na `reason=revoked`, `tenant_blocked`, `auth_unavailable`; NIE na `no_credentials` (szum skanerów). Powiązane: BE-257 ✅.
 
+**Dopisek (2026-12-07, po migracji z PR #103):** dokumentacja (m.in. `DEPLOYMENT.md`) opisuje `/actuator/prometheus`, a zależności `micrometer-registry-prometheus` nadal brak — rozbieżność zamknąć w tym tickecie (bez osobnego zadania na dokumentację).
+
 ### BE-184 – Harness testów obciążeniowych (k6): 500 agentów WS+REST, baseline jednej instancji
 
 **Typ:** Testing / Performance (Backend)
@@ -12538,7 +12560,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - [x] `mvn clean verify` zielone (JDK 21) — wynik: BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped
 
 **Nie wchodzi w zakres:** sama migracja na Spring Boot 4 / Jackson 3; naprawa znalezisk (patrz BE-279, BE-280, FE-187); testy kontraktów spoza serializacji JSON.
-**Zależności:** `Zależy od` brak; `Blokuje` migrację Spring Boot 4 / Jackson 3 (brak ticketu); powiązane: BE-175 ✅, BE-233, BE-242/BE-249, BE-203 ✅, FE-187, BE-279, BE-280.
+**Zależności:** `Zależy od` brak; `Blokuje` migrację Spring Boot 4 / Jackson 3 (BE-286 ✅); powiązane: BE-175 ✅, BE-233, BE-242/BE-249, BE-203 ✅, FE-187, BE-279, BE-280.
 **Notatka wykonania (2026-12-06, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`):**
 - **Zmiany:** wyłącznie testy i zasoby (`golden/**`, klasy testowe wymienione wyżej, wspólny helper `GoldenJson`); bez kodu produkcyjnego, bez migracji.
 - **Znaleziska udokumentowane przez testy:**
@@ -12576,7 +12598,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Typ:** Refactor / Contract (Backend, AMQP + WebSocket)
 **Priorytet:** P3
 **Złożoność:** S
-**Zależy od:** BE-277 ✅, migracja na Spring Boot 4 / Jackson 3 (brak ticketu; zrobić PO upgrade’ie, nie w jego trakcie), FE-187 ✅ (klient tolerancyjny na oba formaty)
+**Zależy od:** BE-277 ✅, BE-286 ✅ (migracja na Spring Boot 4 / Jackson 3; warunek „po upgrade’ie” spełniony 2026-12-07), FE-187 ✅ (klient tolerancyjny na oba formaty)
 **Status:** ⬜ Do zrobienia (założony 2026-12-06; wynik BE-277; LOW / informacyjnie)
 **Blokuje:** brak; powiązane: BE-277 ✅, BE-279, FE-187
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)
@@ -12591,7 +12613,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 - [ ] `mvn verify -pl app` zielone (JDK 21)
 
 **Nie wchodzi w zakres:** sama migracja na Jackson 3; zmiana formatu REST (już ISO).
-**Zależności:** `Zależy od` BE-277 ✅, upgrade Spring Boot 4 / Jackson 3, FE-187; `Blokuje` brak.
+**Zależności:** `Zależy od` BE-277 ✅, BE-286 ✅, FE-187; `Blokuje` brak.
 
 ### BE-276 – Audyt natywnych zapytań z `resultClass` i testy mapowania na prawdziwej bazie
 
@@ -12716,7 +12738,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** P3 (Could Have)
 **Złożoność:** S
 **Zależy od:** BE-240 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-240, CR „Review BE-267 + BE-240” A1; wykonać PO upgrade’zie Java 25 / Spring Boot 4)
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-240, CR „Review BE-267 + BE-240” A1; wykonać PO upgrade’zie Java 25 / Spring Boot 4 — warunek spełniony 2026-12-07, BE-289 ✅)
 **Blokuje:** brak; powiązane: BE-240 ✅, BE-230 ✅
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert`
@@ -13210,6 +13232,229 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 - **Decyzja o wierszach historycznych (Zakres p.4):** bez implementacji — `entity_id` zapisany błędnie przed 2026-10-01 pozostaje błędny na stałe (setki wierszy `audit_log` na danych dev), brak jednorazowego sweepu. Potwierdzone w treści commitu `04c40d7`.
 - **Zmienione pliki (z `git show 04c40d7 --stat`):** `AuditAspect.java`, `Audited.java`, `AuditAspectTest.java` (+226 linii — nowe nested classes `EntityIdResultAccessor`, `RegressionExistingBehaviorUnchanged`), `ContactServiceImpl.java`, `CustomerServiceImpl.java`, `QueueServiceImpl.java`, `UserServiceImpl.java`.
 - **`mvn verify`:** nie zweryfikowany osobno dla tego commitu (część wspólnej gałęzi z BE-131/BE-141); pełny `mvn -o clean verify -pl app` dla BIEŻĄCEGO stanu repo (po przywróceniu tej notatki, czysta zmiana dokumentacji) wykonany w ramach tej sesji 2026-10-07 — wynik w raporcie koordynatora.
+
+### Bez epiku – Migracja na Java 25 i Spring Boot 4
+
+**Ukończone 5/14** · ✅ 5 · 🔧 0 · ⬜ 9 · 🚫 0
+
+> Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-299.
+
+### BE-285 – Spring Boot 3.3.5 → 3.5.16 i podniesienie bibliotek (JDK nadal 21)
+
+**Typ:** Infrastructure (Backend)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak (poprzedzone paczkami przed upgrade: BE-276 ✅, BE-277 ✅, BE-278 ✅)
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-286 ✅
+
+**Opis:** Pierwszy etap migracji (plan: `MIGRACJA-JAVA25.md`). Spring Boot 3.3.5 → 3.5.16; Lombok 1.18.46, JaCoCo 0.8.16, MapStruct 1.6.3, ASM 9.11.1, Flyway 11, Testcontainers 1.21.4; `@MockBean` → `@MockitoBean`; `StompErrorCodeHandler`: „Unknown session” → `WS_NO_SESSION`. Commity 7d484461, 292316ec.
+
+**Kryteria akceptacji:**
+- [x] Backend zbudowany na Boot 3.5.16 z wymienionymi wersjami bibliotek
+- [x] `@MockBean` zastąpione przez `@MockitoBean`
+- [x] „Unknown session” w STOMP mapowane na `WS_NO_SESSION`
+
+### BE-286 – Spring Boot 3.5.16 → 4.0.10 (Spring 7, Security 7, Hibernate 7.2, Jackson 3)
+
+**Typ:** Infrastructure / Refactor (Backend)
+**Priorytet:** Should Have
+**Złożoność:** XL
+**Zależy od:** BE-285 ✅
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-287 ✅, BE-280
+
+**Opis:** Spring Boot 4.0.10: Spring Framework 7, Security 7, Hibernate 7.2, Jackson 3 w trybie zgodnym z Jackson 2 (`JsonMappers`, `JacksonConfig`), springdoc 3.0.3, Testcontainers 2; nowa property `websocket.close-send-timeout-ms`; Rabbit `max-retries` dev=2, prod=4 (liczba ponowień po pierwszej dostawie). Commity 23d1f6dd, 98a07790, e5eee872.
+
+**Kryteria akceptacji:**
+- [x] Backend działa na Boot 4.0.10 z Jackson 3 w trybie zgodnym z Jackson 2
+- [x] `websocket.close-send-timeout-ms` i `max-retries` (dev=2, prod=4) skonfigurowane
+- [x] Testy dostosowane do Boot 4, nowe testy mappera
+
+### BE-287 – Fix po Hibernate 7: natywne zapytania zwracają DATE jako `LocalDate` (raport agentów)
+
+**Typ:** Bug (Backend)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-286 ✅
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-288 ✅
+
+**Opis:** Raport agentów rzucał `ClassCastException`, bo Hibernate 7 zwraca kolumny DATE z natywnych zapytań jako `LocalDate`. Znalezione ręcznie na local demo. Helper `infrastructure/persistence/NativeRowValues` i testy na prawdziwym Postgresie. Commit 2e82bd91.
+
+**Kryteria akceptacji:**
+- [x] Raport agentów działa bez `ClassCastException`
+- [x] Konwersja typów wiersza przez `NativeRowValues`
+- [x] Testy na prawdziwym Postgresie
+
+### BE-288 – Java 21 → 25 (build, runtime, CI)
+
+**Typ:** Infrastructure
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-287 ✅
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-289 ✅
+
+**Opis:** Java 25 w `pom.xml`, `Dockerfile.backend` (Temurin 25 alpine) i CI; `--enable-native-access=ALL-UNNAMED`; `lz4-java` → `at.yawk.lz4` 1.10.4. Dokumentacja techniczna zaktualizowana w części dotyczącej Javy (wersja Boota — patrz BE-298). Commity ceab6b23, 2ed49cdf, a0a85371.
+
+**Kryteria akceptacji:**
+- [x] Build, obraz Dockera i CI na Java 25
+- [x] Usunięte ostrzeżenia JVM (natywny dostęp, lz4)
+- [x] `lz4-java` z koordynat `at.yawk.lz4` 1.10.4
+
+### BE-289 – `plugin-sdk` na Java 25 i nowe wersje przykładowych pluginów
+
+**Typ:** Infrastructure / Refactor (Backend, pluginy)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-288 ✅
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-290, BE-292, BE-293, BE-294, BE-295, BE-296, BE-297, BE-298, BE-283
+
+**Opis:** `plugin-sdk` kompilowany na Java 25 (bytecode 69) — **dostawcy pluginów muszą mieć `javac` 25**. Nowe wersje przykładów: `crm-url-launcher` 1.2.0, `customer-callresult-db-sync` 1.4.0, `customer-google-lookup` 1.1.0. Commity 6ad9c39b, 299bbc8d.
+
+**Kryteria akceptacji:**
+- [x] `plugin-sdk` i przykładowe pluginy zbudowane na Java 25
+- [x] Wymóg `javac` 25 dla dostawców udokumentowany
+
+### BE-290 – Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ
+
+**Typ:** Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** BE-291
+
+**Opis:** Obszary nieobjęte dotychczasową ręczną weryfikacją na local demo. Webhooki Twilio/Meta: sprawdzić, że skonfigurowane URL-e nie mają końcowego ukośnika (Spring 7 go nie dopasowuje). Pluginy: `customer-callresult-db-sync` wymaga konfiguracji `jdbcUrl`, `customer-google-lookup` wymaga klucza API.
+
+**Kryteria akceptacji:**
+- [ ] Import CSV (klienci i kampania) działa
+- [ ] Eksport i anonimizacja GDPR działają
+- [ ] Webhooki Twilio i Meta przyjmowane; skonfigurowane URL-e bez końcowego ukośnika
+- [ ] Pluginy działają przy kontakcie (db-sync z `jdbcUrl`, google-lookup z kluczem API)
+- [ ] Wiadomości RabbitMQ sprzed migracji są poprawnie konsumowane
+
+### BE-291 – Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback)
+
+**Typ:** Documentation / Infrastructure
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-290
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** Plan przejścia z Java 21 / Boot 3.3.5 na Java 25 / Boot 4.0.10 na produkcji. Punkt wyjścia: `MIGRACJA-JAVA25.md` (obejmuje local demo). Migracja nie zmieniła schematu DB. Powiązane: BE-292 (wynik pomiaru LZ4).
+
+**Kryteria akceptacji:**
+- [ ] Opisany rolling deploy z uwzględnieniem zgodności kopert `cc:ws:*` między starą a nową wersją
+- [ ] Opisany backup i procedura rollbacku
+- [ ] Uwzględniona informacja dla dostawców pluginów o wymogu `javac` 25
+
+### BE-292 – Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL
+
+**Typ:** Testing (wydajność)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** Na obrazie alpine (musl) LZ4 działa w implementacji JavaSafe. Zmierzyć wpływ przy dużym wolumenie ETL i porównać z alternatywą (np. obraz nie-alpine), jeśli narzut okaże się istotny. Powiązane: BE-291.
+
+**Kryteria akceptacji:**
+- [ ] Pomiar czasu / przepustowości ETL na dużym zbiorze zapisany w notatce
+- [ ] Decyzja: zostaje JavaSafe na musl albo zmiana (z uzasadnieniem)
+
+### BE-293 – Dług: `commons-compress` 1.25.0 (CVE)
+
+**Typ:** Bug (bezpieczeństwo, zależności)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** `commons-compress` 1.25.0 ma znane CVE. Nie jest zadeklarowany bezpośrednio w `pom.xml` — ustalić źródło (`mvn dependency:tree`, scope) i podnieść wersję.
+
+**Kryteria akceptacji:**
+- [ ] Źródło zależności ustalone
+- [ ] Wersja bez znanych CVE; `mvn verify -pl app` zielone (JDK 25)
+
+### BE-294 – Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify
+
+**Typ:** Refactor (Backend)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** Ok. 91 ostrzeżeń deprecacji po przejściu na Spring 7. Zamienić adnotacje na JSpecify (uwaga: JSpecify to adnotacje typów — inna pozycja przy typach zagnieżdżonych i tablicach).
+
+**Kryteria akceptacji:**
+- [ ] Brak importów `org.springframework.lang.Nullable`/`NonNull`
+- [ ] Brak ostrzeżeń deprecacji z tego tytułu; `mvn verify -pl app` zielone
+
+### BE-295 – Dług: GET z `page=-1` zwraca 409 zamiast 400
+
+**Typ:** Bug (Backend)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** Ujemny numer strony w GET kończy się statusem 409; poprawny jest 400. Sprawdzić wszystkie endpointy stronicowane.
+
+**Kryteria akceptacji:**
+- [ ] `page=-1` zwraca 400 w formacie błędu walidacji
+- [ ] Test MVC pokrywający przypadek
+
+### BE-296 – Dług: 4 ostrzeżenia Lombok `@Builder` (`Campaign`, `Customer`, `Queue`, `AppUser`)
+
+**Typ:** Refactor (Backend)
+**Priorytet:** Could Have
+**Złożoność:** XS
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** Usunąć 4 ostrzeżenia kompilacji `@Builder` (typowo brak `@Builder.Default` przy inicjalizatorze pola) bez zmiany zachowania encji.
+
+**Kryteria akceptacji:**
+- [ ] Brak ostrzeżeń `@Builder` dla 4 klas
+- [ ] Wartości domyślne przy budowaniu bez zmian (testy)
+
+### BE-297 – Dług: `jjwt-jackson` na Jackson 2 i nieaktualne wzmianki `Jackson2*` w komentarzach
+
+**Typ:** Refactor (Backend)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** `jjwt-jackson` nadal ciągnie Jackson 2. Ocenić zastąpienie (wariant jjwt dla Jackson 3, jeśli dostępny, albo własny serializer) i poprawić komentarze wskazujące na klasy `Jackson2*`.
+
+**Kryteria akceptacji:**
+- [ ] Decyzja o `jjwt-jackson` zapisana (wymiana albo świadome pozostawienie)
+- [ ] Komentarze `Jackson2*` zaktualizowane
+
+### BE-298 – Dokumentacja: nieaktualne „Spring Boot 3.3.5” w README, ARCHITECTURE i `documentation/tech`
+
+**Typ:** Documentation
+**Priorytet:** Could Have
+**Złożoność:** XS
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** README.md, ARCHITECTURE.md i `documentation/tech` (`03-tech-stack.md` i wersja HTML, `04-backend.md`) nadal podają Spring Boot 3.3.x. Zapisów historycznych (np. spike ADR-14, opisy pomiarów) nie przepisywać. Wzmianki o `/actuator/prometheus` bez zależności `micrometer-registry-prometheus` są objęte BE-183.
+
+**Kryteria akceptacji:**
+- [ ] Opisy bieżącego stacku podają Spring Boot 4.0.10 / Java 25
 
 ---
 

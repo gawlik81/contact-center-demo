@@ -45,7 +45,7 @@ class AuditLogConsumer extends TenantAwareConsumer {
      *
      * <p>Metoda jest wywoływana przez Spring AMQP po odebraniu wiadomości
      * z kolejki {@code cc.queue.audit-log}. Konwersja JSON → {@link AuditLogEvent}
-     * odbywa się przez {@code Jackson2JsonMessageConverter} skonfigurowany w
+     * odbywa się przez {@code JacksonJsonMessageConverter} (Jackson 3) skonfigurowany w
      * {@code RabbitMQConfig}.
      *
      * <p><strong>Acknowledge mode:</strong> Skonfigurowany jako {@code auto}

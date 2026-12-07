@@ -50,6 +50,9 @@
         <aws.sdk.version>2.28.29</aws.sdk.version>
         <!-- BE-171: rozproszone blokady jobow @Scheduled (JDBC LockProvider na tabeli shedlock, V149) -->
         <shedlock.version>6.10.0</shedlock.version>
+        <!-- BE-293: poi-ooxml 5.2.5 pulls commons-compress 1.25.0 (CVE-2024-25710, CVE-2024-26308);
+             pinned to a fixed release. Drop this pin once the POI bump brings >= this version. -->
+        <commons-compress.version>1.28.0</commons-compress.version>
     </properties>
 
     <!-- ===================================================================
@@ -84,6 +87,13 @@
                 <version>${aws.sdk.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+
+            <!-- BE-293: override of the transitive commons-compress (via poi-ooxml) -->
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-compress</artifactId>
+                <version>${commons-compress.version}</version>
             </dependency>
 
             <!-- JJWT – parsowanie i walidacja tokenów JWT (RS256) -->

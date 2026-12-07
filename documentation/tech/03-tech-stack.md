@@ -5,11 +5,11 @@
 | Komponent | Technologia | Wersja / uwagi |
 |-----------|-------------|-----------------|
 | Język | Java | 25 |
-| Framework | Spring Boot | 3.3.5 (`spring-boot-starter-parent`) |
+| Framework | Spring Boot | 4.0.x (`spring-boot-starter-parent`; Spring Framework 7, Spring Security 7, Jackson 3) |
 | Build | Maven (multi-moduł: `backend/pom.xml` + `backend/app`) | |
 | Web | `spring-boot-starter-web` | REST, Spring MVC |
 | Bezpieczeństwo | `spring-boot-starter-security` + JJWT (`jjwt-api`/`jjwt-impl`/`jjwt-jackson`) | tokeny JWT podpisywane RS256 |
-| Baza danych | `spring-boot-starter-data-jpa` + PostgreSQL 16 | Hibernate/JPA |
+| Baza danych | `spring-boot-starter-data-jpa` + PostgreSQL 16 | Hibernate 7.2 / JPA |
 | Migracje | Flyway (`flyway-core`, `flyway-database-postgresql`) | `backend/src/main/resources/db/migration/V001...` |
 | Cache / stan realtime | `spring-boot-starter-data-redis` + Caffeine (lokalny cache per-tenant, np. `TwilioRestClient`) | |
 | Broker komunikatów | `spring-boot-starter-amqp` → RabbitMQ 3.13 | |

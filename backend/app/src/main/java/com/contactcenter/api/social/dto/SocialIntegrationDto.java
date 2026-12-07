@@ -19,6 +19,8 @@ import java.util.UUID;
  * @param webhookUrl     URL webhooka skonfigurowany na platformie
  * @param createdAt      czas utworzenia integracji
  * @param updatedAt      czas ostatniej modyfikacji
+ * @param appSecretConfigured   BE-299: czy ustawiono app secret Meta (sam sekret NIGDY nie jest zwracany)
+ * @param verifyTokenConfigured BE-299: czy ustawiono verify token webhooka (sam token NIGDY nie jest zwracany)
  */
 public record SocialIntegrationDto(
         UUID integrationId,
@@ -29,6 +31,16 @@ public record SocialIntegrationDto(
         Instant tokenExpiresAt,
         String webhookUrl,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        boolean appSecretConfigured,
+        boolean verifyTokenConfigured
 ) {
+
+    /** Backward-compatible constructor (secrets not configured). */
+    public SocialIntegrationDto(UUID integrationId, SocialPlatform platform, String pageId,
+                                String displayName, String webhookStatus, Instant tokenExpiresAt,
+                                String webhookUrl, Instant createdAt, Instant updatedAt) {
+        this(integrationId, platform, pageId, displayName, webhookStatus, tokenExpiresAt, webhookUrl,
+                createdAt, updatedAt, false, false);
+    }
 }

@@ -664,6 +664,18 @@ email:
 # =============================================================================
 social:
   token-encryption-key: ${SOCIAL_TOKEN_ENCRYPTION_KEY:default-dev-key-change-in-prod-32b!}
+  # BE-299: autentyczność webhooków Meta (Facebook/Instagram/WhatsApp).
+  webhook:
+    # true (domyślnie, wymagane w prod): POST wymaga poprawnego X-Hub-Signature-256, GET verify wymaga
+    # poprawnego hub.verify_token. Wyłączone w application-dev.yml (WARN przy starcie).
+    signature-validation-enabled: ${SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED:true}
+    # Max rozmiar body POST webhooka (bajty); większe -> HTTP 413 (sprawdzane przed parsowaniem/DB).
+    max-body-bytes: ${SOCIAL_WEBHOOK_MAX_BODY_BYTES:1048576}
+    # Opcjonalny token platformowy dla GET verify (jedna aplikacja Meta = jeden token), akceptowany
+    # oprócz tokenów per integracja. Puste = brak. Fallback app secret dla POST to istniejące
+    # social.facebook.app-secret / social.instagram.app-secret / social.whatsapp.app-secret (poniżej);
+    # używany tylko dla integracji bez własnego sekretu.
+    verify-token: ${META_WEBHOOK_VERIFY_TOKEN:}
   facebook:
     app-id: ${FACEBOOK_APP_ID:}
     app-secret: ${FACEBOOK_APP_SECRET:}
@@ -673,6 +685,8 @@ social:
     app-secret: ${INSTAGRAM_APP_SECRET:}
     oauth-redirect-uri: ${INSTAGRAM_REDIRECT_URI:http://localhost:8080/api/oauth/INSTAGRAM/callback}
   whatsapp:
+    # BE-299: App Secret aplikacji Meta (fallback weryfikacji X-Hub-Signature-256 dla WhatsApp)
+    app-secret: ${WHATSAPP_APP_SECRET:}
     phone-number-id: ${WHATSAPP_PHONE_NUMBER_ID:}
     access-token: ${WHATSAPP_ACCESS_TOKEN:}
 

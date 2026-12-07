@@ -157,6 +157,12 @@ server:
 # Twilio Voice SDK – placeholders dla lokalnego developmentu
 # W prawdziwym dev ustaw zmienne ENV: TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, TWILIO_TWIML_APP_SID
 # =============================================================================
+# BE-299 DEV ONLY: nie weryfikuj X-Hub-Signature-256 ani hub.verify_token webhooków Meta
+# (lokalnie brak publicznego URL/app secret). W prod musi być true (domyślne w application.yml).
+social:
+  webhook:
+    signature-validation-enabled: false
+
 twilio:
   api-key-sid: ${TWILIO_API_KEY_SID:SK_DEV_PLACEHOLDER}
   api-key-secret: ${TWILIO_API_KEY_SECRET:dev_secret_placeholder_32chars__}

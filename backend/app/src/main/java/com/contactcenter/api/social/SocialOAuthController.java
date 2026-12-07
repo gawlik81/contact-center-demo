@@ -3,6 +3,7 @@ package com.contactcenter.api.social;
 import com.contactcenter.api.social.dto.OAuthInitiateResponse;
 import com.contactcenter.api.social.dto.SocialIntegrationDto;
 import com.contactcenter.api.social.dto.SocialIntegrationListResponse;
+import com.contactcenter.api.social.dto.WebhookSecretsRequest;
 import com.contactcenter.api.social.dto.WhatsAppConnectRequest;
 import com.contactcenter.domain.social.SocialPlatform;
 import com.contactcenter.domain.social.SocialIntegrationService;
@@ -289,19 +290,53 @@ public class SocialOAuthController {
 
         String platformConfig = buildWhatsAppPlatformConfig(request.businessAccountId());
 
-        SocialIntegrationDto saved = integrationService.saveIntegration(
-                SocialPlatform.WHATSAPP,
-                request.phoneNumberId(),
-                request.displayName(),
-                request.accessToken(),
-                null, // WhatsApp permanent access token nie wygasa
-                platformConfig
-        );
+        // BE-299: optional webhook secrets are saved in the SAME transaction as the integration
+        // (write-only; never echoed back, only the *Configured flags). Without secrets the original
+        // 6-argument overload is used.
+        SocialIntegrationDto saved = (request.appSecret() == null && request.verifyToken() == null)
+                ? integrationService.saveIntegration(
+                        SocialPlatform.WHATSAPP,
+                        request.phoneNumberId(),
+                        request.displayName(),
+                        request.accessToken(),
+                        null, // WhatsApp permanent access token nie wygasa
+                        platformConfig)
+                : integrationService.saveIntegration(
+                        SocialPlatform.WHATSAPP,
+                        request.phoneNumberId(),
+                        request.displayName(),
+                        request.accessToken(),
+                        null,
+                        platformConfig,
+                        request.appSecret(),
+                        request.verifyToken());
 
         log.info("[SocialOAuth] WhatsApp podłączony: integrationId={}, tenant={}, phoneNumberId={}",
                 saved.integrationId(), tenantId, request.phoneNumberId());
 
         return ResponseEntity.ok(saved);
+    }
+
+    // =========================================================================
+    // PUT /api/integrations/{integrationId}/webhook-secrets – sekrety webhooka Meta (BE-299)
+    // =========================================================================
+
+    /**
+     * Ustawia app secret (X-Hub-Signature-256) i/lub verify token (hub.verify_token) integracji –
+     * dla każdej platformy (Facebook/Instagram przychodzą z OAuth, więc nie mają własnego formularza).
+     * Pola write-only: {@code null} = bez zmiany, pusty string = wyczyść. Odpowiedź zawiera tylko
+     * flagi {@code appSecretConfigured}/{@code verifyTokenConfigured}.
+     */
+    @PutMapping("/api/integrations/{integrationId}/webhook-secrets")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Ustaw sekrety webhooka Meta (app secret, verify token) – write-only")
+    public ResponseEntity<SocialIntegrationDto> updateWebhookSecrets(
+            @PathVariable @Parameter(description = "UUID integracji") UUID integrationId,
+            @Valid @RequestBody WebhookSecretsRequest request) {
+
+        log.info("[SocialOAuth] Aktualizacja sekretów webhooka: integrationId={}", integrationId);
+        return ResponseEntity.ok(integrationService.updateWebhookSecrets(
+                integrationId, request.appSecret(), request.verifyToken()));
     }
 
     // =========================================================================

@@ -2090,7 +2090,7 @@ ELEVENLABS_AGENT_ID=<ID agenta>
 ELEVENLABS_API_KEY=<klucz API>
 # sekret narzędzia escalate, min. 32 znaki bez spacji, np. wynik: openssl rand -hex 32
 ELEVENLABS_TOOL_SECRET=<sekret>
-# od BE-307:
+# sekret post-call webhooka (BE-307): generuje go ElevenLabs przy tworzeniu webhooka, patrz niżej
 ELEVENLABS_WEBHOOK_SECRET=
 ```
 
@@ -2209,6 +2209,67 @@ odczyt (`twilio.live-call.connect-timeout-ms` / `read-timeout-ms`); w jednym wyw
 do ok. 10 s plus zapisy w bazie. Równoległe wywołanie czeka na pierwsze do 12 s. Status `unconfirmed` oznacza, że Twilio
 nie potwierdziło przekierowania; backend sam sprawdza konferencję przez ok. 2,5 min i kolejkuje kontakt dopiero, gdy ją
 znajdzie.
+
+#### Post-call webhook (BE-307): transkrypt i dane rozmowy
+
+Adres: `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call`. Sekret HMAC generuje ElevenLabs przy tworzeniu webhooka; wpisz go
+do `.env.elevenlabs.local` jako `ELEVENLABS_WEBHOOK_SECRET` i uruchom backend ponownie (`up -d backend` z oboma
+`--env-file`). Bez sekretu backend startuje normalnie, a endpoint odpowiada 503. Zmieniony plik
+`nginx/nginx-local-demo.conf` (limit 2 MB dla `/api/webhooks/elevenlabs/`) wymaga odtworzenia kontenera nginx
+(`up -d --force-recreate nginx`).
+
+**W panelu** (administrator workspace; etykiet nie weryfikowano na żywym koncie,
+[dokumentacja](https://elevenlabs.io/docs/eleven-api/resources/webhooks.md)): w ustawieniach webhooków utwórz webhook z
+uwierzytelnieniem HMAC i powyższym adresem, zapisz sekret, włącz **ponowienia** (domyślnie wyłączone), a w ustawieniach
+ElevenAgents lub agenta wybierz go jako post-call webhook z jednym zdarzeniem: transkrypt. **Audio zostaw wyłączone.**
+
+**Przez API** (wykonane na koncie PoC 2026-12-08). Klucz API musi mieć uprawnienie `webhooks_write`, bez niego
+tworzenie kończy się 401 `missing_permissions`; po konfiguracji można je odebrać. Przypisanie poniżej dotyczy tylko agenta PoC
+(`platform_settings.workspace_overrides`); dla całego workspace służy `PATCH /v1/convai/settings` z tym samym obiektem
+`webhooks`.
+
+```bash
+read -rs XI_KEY          # klucz API; nie trafia do historii powłoki
+# 1. utworzenie webhooka: odpowiedź zawiera webhook_id i webhook_secret (zapisz od razu)
+curl -sS -X POST https://api.elevenlabs.io/v1/workspace/webhooks \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"settings":{"auth_type":"hmac","name":"cc-poc-post-call","webhook_url":"<APP_BASE_URL>/api/webhooks/elevenlabs/post-call"}}'
+# 2. ponowienia przy 5xx, 429, 408 i timeoutach (name i is_disabled podane razem, jak w formularzu aktualizacji)
+curl -sS -X PATCH https://api.elevenlabs.io/v1/workspace/webhooks/<webhook_id> \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"name":"cc-poc-post-call","is_disabled":false,"retry_enabled":true}'
+# 3. przypisanie do agenta PoC, tylko transkrypt
+curl -sS -X PATCH https://api.elevenlabs.io/v1/convai/agents/<ELEVENLABS_AGENT_ID> \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"platform_settings":{"workspace_overrides":{"webhooks":{"post_call_webhook_id":"<webhook_id>","events":["transcript"]}}}}'
+unset XI_KEY
+```
+
+Po zmianie adresu tunelu (`APP_BASE_URL`) utwórz webhook od nowa (nowy sekret).
+
+**Sprawdzenie:** po testowej rozmowie w logu backendu jest `post-call processed: contactId=..., transcriptSaved=true`.
+Próbne zdarzenie z panelu (lub `POST /v1/workspace/webhooks/<webhook_id>/test` z body `{"webhook_type":"post_call_transcription"}`) daje 200 i `post-call ignored`.
+
+| Odpowiedź | Znaczenie |
+|---|---|
+| 200 | zapisane albo świadomie pominięte (inny typ zdarzenia, nieznana lub wygasła sesja, np. rozmowa z panelu, kontakt już zanonimizowany); przyczyna w logu |
+| 401 | brak lub zły podpis, znacznik czasu starszy niż 30 min lub więcej niż 5 min w przyszłości (nie jest ponawiane); sam nagłówek jest sprawdzany przed czytaniem body |
+| 413 | body ponad 2 MB |
+| 500 | błąd odczytu lub zapisu (Redis, baza), także samych metadanych etapu; ElevenLabs ponawia, jeśli włączono ponowienia |
+| 503 | brak `ELEVENLABS_WEBHOOK_SECRET` |
+
+ElevenLabs wyłącza webhook po 10 kolejnych nieudanych dostawach, jeśli ostatnia udana była ponad 7 dni temu lub nie było
+żadnej; wtedy trzeba go włączyć ręcznie.
+
+Zapis: transkrypt (`Bot:` / `Klient:`; z wypowiedzi bota usuwane są znaczniki TTS typu `[slow]`) w `contact_transcription` z `created_at` równym początkowi kontaktu, więc nie
+przesłania transkrypcji nagrania rozmowy z konsultantem; `conversation_id`, `call_duration_secs`, `cost` (kredyty) i
+`termination_reason` w metadanych etapu `VOICEBOT`. Statusy kontaktu i `outcome` nie są zmieniane. Dla kontaktu
+zanonimizowanego (puste `channel_metadata`) nic nie jest zapisywane. Jeśli nagranie rozmowy z konsultantem nie ma
+transkrypcji (voicebot Whisper wyłączony), podsumowanie AI powstaje z samej części rozmowy z botem.
+
+**RODO:** `contact_transcription` obejmuje retencja `TRANSCRIPTS` i anonimizacja klienta. `contact_event.metadata`
+(streszczenie, powód i dane zebrane przez bota) **nie jest** objęte anonimizacją ani eksportem danych klienta, a usuwa je
+tylko retencja `CONTACT_INTERACTIONS`. Do czasu uzupełnienia wyłącznie dane testowe.
 
 ---
 

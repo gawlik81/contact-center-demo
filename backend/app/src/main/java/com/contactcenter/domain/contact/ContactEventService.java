@@ -60,6 +60,14 @@ public interface ContactEventService {
     boolean mergeVoicebotMetadata(UUID contactId, UUID tenantId, Map<String, Object> patch);
 
     /**
+     * As {@link #mergeVoicebotMetadata}, for callers that can repeat the whole operation (BE-307).
+     *
+     * @return false only when there is no such stage
+     * @throws RuntimeException when the write failed
+     */
+    boolean mergeVoicebotMetadataOrThrow(UUID contactId, UUID tenantId, Map<String, Object> patch);
+
+    /**
      * Zamyka ostatni otwarty etap VOICEBOT dla kontaktu.
      *
      * @param contactId UUID kontaktu

@@ -89,9 +89,14 @@ class ContactEventServiceImpl implements ContactEventService {
     }
 
     @Override
+    public boolean mergeVoicebotMetadataOrThrow(UUID contactId, UUID tenantId, Map<String, Object> patch) {
+        return repository.mergeMetadataOfLatest(contactId, tenantId, "VOICEBOT", patch) > 0;
+    }
+
+    @Override
     public boolean mergeVoicebotMetadata(UUID contactId, UUID tenantId, Map<String, Object> patch) {
         try {
-            return repository.mergeMetadataOfLatest(contactId, tenantId, "VOICEBOT", patch) > 0;
+            return mergeVoicebotMetadataOrThrow(contactId, tenantId, patch);
         } catch (Exception e) {
             // Class name only: the patch holds what the caller said and SQL errors may quote it.
             log.warn("[ContactEventService] Błąd scalania metadanych VOICEBOT: contactId={}, error={}",

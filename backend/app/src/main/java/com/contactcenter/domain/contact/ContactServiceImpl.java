@@ -2063,6 +2063,13 @@ class ContactServiceImpl implements ContactService {
 
     @Override
     @Transactional
+    public boolean saveTranscriptionIfAbsent(UUID contactId, UUID tenantId, String content, String language,
+                                             Instant createdAt) {
+        return contactTranscriptionRepository.saveIfAbsent(contactId, tenantId, content, language, createdAt);
+    }
+
+    @Override
+    @Transactional
     public void saveAiSummary(ContactAiSummary aiSummary) {
         contactAiSummaryRepository.save(aiSummary);
     }

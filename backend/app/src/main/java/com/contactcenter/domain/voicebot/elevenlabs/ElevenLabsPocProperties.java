@@ -16,8 +16,9 @@ import java.util.regex.Pattern;
  * Configuration of the ElevenLabs voicebot PoC (EPIC-34, BE-304). All values come from environment variables.
  *
  * <p>Off by default. With {@code enabled=true} an incomplete or invalid configuration stops the application at
- * startup (no silent "disabled" mode). {@code toolSecret} authenticates the agent's webhook tools (BE-306);
- * {@code webhookSecret} is only bound here, it is not required until the endpoint that uses it exists (BE-307).
+ * startup (no silent "disabled" mode). {@code toolSecret} authenticates the agent's webhook tools (BE-306).
+ * {@code webhookSecret} (post-call webhook, BE-307) is optional: ElevenLabs generates it when the webhook is created,
+ * so the application starts without it and rejects post-call deliveries until it is set.
  *
  * <p>Deliberately no {@code toString()} - the instance holds secrets.
  */

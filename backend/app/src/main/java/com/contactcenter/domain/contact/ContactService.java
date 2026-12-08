@@ -847,6 +847,14 @@ public interface ContactService {
     void saveTranscription(UUID contactId, UUID tenantId, String content, String language);
 
     /**
+     * Saves a transcription dated {@code createdAt}, unless the same one is already stored (BE-307).
+     *
+     * @return true when it was saved now
+     */
+    boolean saveTranscriptionIfAbsent(UUID contactId, UUID tenantId, String content, String language,
+                                      Instant createdAt);
+
+    /**
      * Zapisuje nowy rekord podsumowania AI dla kontaktu.
      *
      * <p>Odpowiednik {@code ContactAiSummaryRepository.save}.

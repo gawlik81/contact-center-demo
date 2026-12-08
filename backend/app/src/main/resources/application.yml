@@ -728,7 +728,7 @@ elevenlabs:
     agent-id: ${ELEVENLABS_AGENT_ID:}
     api-key: ${ELEVENLABS_API_KEY:}
     tool-secret: ${ELEVENLABS_TOOL_SECRET:}        # header of the agent's webhook tool, min. 32 chars
-    webhook-secret: ${ELEVENLABS_WEBHOOK_SECRET:}  # used from BE-307
+    webhook-secret: ${ELEVENLABS_WEBHOOK_SECRET:}  # post-call webhook; optional, without it deliveries get 503
     base-url: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io}  # https; http only for loopback
     connect-timeout: ${ELEVENLABS_CONNECT_TIMEOUT:2s}  # max 2s
     read-timeout: ${ELEVENLABS_READ_TIMEOUT:4s}        # max 4s, whole response

@@ -7554,3 +7554,34 @@ _None identified._
 
 ### Summary
 4/5 - mozna commitowac; brak regresji statusow dla polaczen bez bota, L1 do poprawy w osobnym kroku.
+
+## Review: BE-307 ElevenLabs post-call webhook (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+### Bugs / Critical Issues
+- Brak blokerów.
+- **P2-1 [ElevenLabsPostCallService.java:134-138, ContactEventServiceImpl.java:92-100]** `mergeVoicebotMetadata` łapie każdy wyjątek i zwraca `false`. Błąd zapisu metadanych daje więc 200, ElevenLabs nie ponawia, a `cost` / `call_duration_secs` / `termination_reason` przepadają. Kontrakt `process` ("throws when storing failed") i tabela w DEPLOYMENT 31.1 ("500 - błąd zapisu") są w tej części nieprawdziwe. Fix: wariant metody propagujący błąd bazy (`false` tylko dla "brak etapu"); transkrypt jest idempotentny, więc 500 + ponowienie jest bezpieczne. **Status:** POPRAWIONE (`mergeVoicebotMetadataOrThrow`; `mergeVoicebotMetadata` dla pozostałych wywołujących bez zmian).
+
+### Security Concerns
+- **P2-2 (znane, zaakceptowane) [ElevenLabsPostCallService.java:122-133]** Ponowienie po anonimizacji odtwarza transkrypt (anonimizacja robi DELETE, więc `NOT EXISTS` przepuszcza). Naprawa jest tania i warto ją zrobić teraz: `anonymize_customer` (V146) ustawia `contact.channel_metadata = '{}'`, a kontakt przychodzący zawsze ma `sip_call_id` (TwilioTelephonyAdapter:1657, :1877). Wystarczy w `store()` pominąć zapis, gdy `contact.getChannelMetadata()` jest puste, plus jeden test (fixture w teście serwisu musi dostać metadane). Zostaje pomijalne okno między odczytem a INSERT. **Status:** POPRAWIONE (pominięcie przy pustym `channel_metadata`, testy jednostkowy i na bazie).
+- **P3-1 [ElevenLabsPostCallController.java:48-55]** Do 2 MB jest buforowane także dla żądań bez nagłówka podpisu. Limit działa poprawnie; można dodatkowo odrzucać brak / zły format / przeterminowany `t` przed odczytem body. **Status:** POPRAWIONE (`hasAcceptableHeader` przed odczytem body).
+
+### Architecture / Pattern Violations
+_None identified._ Tenant i kontakt tylko z sesji, filtr po tenancie PoC, `TenantContext` czyszczony w `finally`, `assertSameTenant` + `set_tenant_context`, polityka RLS z V090, prefiks `/api/webhooks/` jest w obu listach i w `CrossTenantAspect`.
+
+### Improvements & Suggestions
+- **P3-2 (do sprawdzenia na żywo)** Nie wiadomo, czy ponowienie ElevenLabs podpisuje się nowym `t`. Jeśli nie, ponowienia po 30 min dostaną 401 i ścieżka 500/503 odzyska dane tylko w tym oknie. **Status:** OTWARTE, do próby na żywo (zapisane w tickecie BE-307).
+- **P3-3 [AiSummaryServiceImpl.extractContent]** Gdy nie ma transkrypcji nagrania (voicebot Whisper wyłączony), podsumowanie AI rozmowy z konsultantem powstanie z samej części botowej. Warto dopisać do znanych ograniczeń. **Status:** OTWARTE (zapisane w tickecie BE-307 i `DEPLOYMENT.md` 31.1).
+- **P3-4 (testy)** Brak testu dla `mergeVoicebotMetadata == false`; brak testu spinającego podpisane żądanie z prawdziwym serwisem i bazą (kryterium "dwie dostawy, brak duplikatu" sprawdzone tylko na poziomie repozytorium); brak negatywnego przypadku cross-tenant dla `saveIfAbsent`. Ticket prosił o zmierzenie realnego rozmiaru payloadu 10-minutowej rozmowy (413 nie jest ponawiane). **Status:** POPRAWIONE testy (merged == false, podpisane żądanie do bazy z dwiema dostawami, cross-tenant `saveIfAbsent`); pomiar rozmiaru payloadu OTWARTY.
+
+### Ocena dwóch świadomych decyzji
+- 503 przy braku sekretu: słuszne. To błąd konfiguracji po naszej stronie, 5xx jest ponawiane, a ujawniana informacja jest bez znaczenia.
+- `created_at` = początek kontaktu: słuszne. Nagranie konsultanta pozostaje najnowsze, partycja bieżąca/poprzednia istnieje (jest też DEFAULT), retencja TRANSCRIPTS liczy od początku rozmowy.
+
+### Positive Observations
+- Formuła HMAC zgodna z `webhooks_custom.py` SDK (sprawdzone w źródle), wektor testowy odtworzony niezależnie przez openssl; porównanie `MessageDigest.isEqual`.
+- Test współbieżności faktycznie dowodzi działania blokady: po usunięciu `pg_advisory_xact_lock` (kopia robocza) kolejne przebiegi dawały 2-4 wiersze zamiast 1.
+- Location nginx ma ten sam zestaw nagłówków, timeoutów i `limit_req` co `/api/webhooks/`; `nginx -t` przechodzi.
+- Transkrypt i sekret nie trafiają do logów.
+
+### Summary
+4/5 — solidna, wąska implementacja; przed zamknięciem warto naprawić połykany błąd metadanych i dodać tani warunek na anonimizację.

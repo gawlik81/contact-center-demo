@@ -42,6 +42,7 @@ import { TelephonyErrorComponent } from '../../components/telephony-error/teleph
 import { PresenceOfflineNoticeComponent } from '../../components/presence-offline-notice/presence-offline-notice.component';
 import { RecoveryOverflowNoticeComponent } from '../../components/recovery-overflow-notice/recovery-overflow-notice.component';
 import { SoftphoneComponent } from '../../components/softphone/softphone.component';
+import { VoicebotContextComponent } from '../../components/voicebot-context/voicebot-context.component';
 import { CustomerPanelComponent } from '../../components/customer-panel/customer-panel.component';
 import { DispositionPanelComponent } from '../../components/disposition-panel/disposition-panel.component';
 import { EmailContactComponent } from './email-contact/email-contact.component';
@@ -95,6 +96,7 @@ interface ToolbarManualAction {
     LowerCasePipe,
     TranslocoModule,
     SoftphoneComponent,
+    VoicebotContextComponent,
     CustomerPanelComponent,
     DispositionPanelComponent,
     EmailContactComponent,

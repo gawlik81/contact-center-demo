@@ -454,6 +454,19 @@
       "errorUnavailable": "The AI service is temporarily unavailable. Please try again.",
       "errorUnknown": "Failed to generate the summary. Please try again."
     },
+    "voicebotContext": {
+      "title": "Context from the bot",
+      "reason": "Reason for handover",
+      "data": "Collected data",
+      "summary": "Conversation summary",
+      "disclaimer": "Collected by the bot. Confirm with the customer.",
+      "noDetails": "The bot handed over the call without any further details.",
+      "fallback": "The voicebot failed and the call was queued without a summary. Ask the customer about their issue.",
+      "loading": "Checking context from the bot…",
+      "error": "Could not load the context from the bot. You can carry on with the call.",
+      "retry": "Try again",
+      "retrying": "Loading…"
+    },
     "customerPanel": {
       "empty": "Customer card will appear here when a contact is assigned.",
       "emptyTitle": "No active contact",

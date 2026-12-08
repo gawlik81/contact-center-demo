@@ -84,9 +84,13 @@ export class ContactService {
     return this.http.get<RelatedItem[]>(`${environment.apiUrl}/contacts/${contactId}/related`);
   }
 
-  getContactEvents(contactId: string): Observable<ContactEventResponse[]> {
+  getContactEvents(
+    contactId: string,
+    options?: { silent?: boolean },
+  ): Observable<ContactEventResponse[]> {
     return this.http.get<ContactEventResponse[]>(
       `${environment.apiUrl}/contacts/${contactId}/events`,
+      options?.silent ? { context: new HttpContext().set(SKIP_ERROR_TOAST, true) } : undefined,
     );
   }
 

@@ -454,6 +454,19 @@
       "errorUnavailable": "Der KI-Dienst ist vorübergehend nicht verfügbar. Bitte versuchen Sie es erneut.",
       "errorUnknown": "Die Zusammenfassung konnte nicht erstellt werden. Bitte versuchen Sie es erneut."
     },
+    "voicebotContext": {
+      "title": "Kontext vom Bot",
+      "reason": "Grund der Übergabe",
+      "data": "Erfasste Daten",
+      "summary": "Zusammenfassung des Gesprächs",
+      "disclaimer": "Vom Bot erfasst. Bitte mit dem Kunden abgleichen.",
+      "noDetails": "Der Bot hat das Gespräch ohne weitere Angaben übergeben.",
+      "fallback": "Der Voicebot ist ausgefallen und das Gespräch kam ohne Zusammenfassung in die Warteschlange. Fragen Sie den Kunden nach seinem Anliegen.",
+      "loading": "Kontext vom Bot wird geprüft…",
+      "error": "Der Kontext vom Bot konnte nicht geladen werden. Sie können das Gespräch weiterführen.",
+      "retry": "Erneut versuchen",
+      "retrying": "Wird geladen…"
+    },
     "customerPanel": {
       "emptyTitle": "Kein aktiver Kontakt",
       "empty": "Die Kundenkarte erscheint hier, wenn ein Gespräch angenommen wird.",

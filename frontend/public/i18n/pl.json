@@ -454,6 +454,19 @@
       "errorUnavailable": "Serwis AI tymczasowo niedostępny. Spróbuj ponownie.",
       "errorUnknown": "Nie udało się wygenerować podsumowania. Spróbuj ponownie."
     },
+    "voicebotContext": {
+      "title": "Kontekst z bota",
+      "reason": "Powód przekazania",
+      "data": "Zebrane dane",
+      "summary": "Streszczenie rozmowy",
+      "disclaimer": "Informacje zebrane przez bota. Potwierdź je z klientem.",
+      "noDetails": "Bot przekazał rozmowę bez dodatkowych informacji.",
+      "fallback": "Voicebot uległ awarii i rozmowa trafiła do kolejki bez streszczenia. Zapytaj klienta o sprawę.",
+      "loading": "Sprawdzanie kontekstu z bota…",
+      "error": "Nie udało się pobrać kontekstu z bota. Rozmowę można obsługiwać dalej.",
+      "retry": "Spróbuj ponownie",
+      "retrying": "Pobieranie…"
+    },
     "customerPanel": {
       "empty": "Karta klienta pojawi się tutaj po podjęciu rozmowy.",
       "emptyTitle": "Brak aktywnego kontaktu",

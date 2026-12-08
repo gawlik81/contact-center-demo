@@ -76,6 +76,8 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
   let softphone: SoftphoneService;
   let releaseContact: ReturnType<typeof vi.fn>;
   let acceptContact: ReturnType<typeof vi.fn>;
+
+  let getContactEvents: ReturnType<typeof vi.fn>;
   let abandonContact: ReturnType<typeof vi.fn>;
   let notifications: {
     info: ReturnType<typeof vi.fn>;
@@ -144,6 +146,7 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
     releaseContact = vi.fn().mockReturnValue(of({} as ContactResponse));
     abandonContact = vi.fn().mockReturnValue(of({}));
     acceptContact = vi.fn().mockReturnValue(of({}));
+    getContactEvents = vi.fn().mockReturnValue(of([]));
     notifications = { info: vi.fn(), error: vi.fn(), success: vi.fn() };
     TestBed.configureTestingModule({
       imports: [
@@ -180,7 +183,10 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
         },
         { provide: QueueStateService, useValue: { queueItems: signal([]) } },
         { provide: PluginAdminService, useValue: { listAgentInstallations: () => of([]) } },
-        { provide: ContactService, useValue: { releaseContact, abandonContact, acceptContact } },
+        {
+          provide: ContactService,
+          useValue: { releaseContact, abandonContact, acceptContact, getContactEvents },
+        },
         { provide: HttpClient, useValue: { post: vi.fn().mockReturnValue(of(null)) } },
         {
           provide: AgentHotkeysService,
@@ -224,6 +230,23 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
 
   afterEach(() => {
     document.body.innerHTML = '';
+  });
+
+  describe('bot context (FE-190)', () => {
+    it('asks for the events of the active phone contact, and again after switching back', async () => {
+      open('a', 'PHONE');
+      open('b', 'EMAIL');
+      await settle();
+      expect(getContactEvents.mock.calls.map((c) => c[0])).toEqual(['c-a']);
+
+      store.setActiveTab('b');
+      await settle();
+      expect(root.querySelector('app-voicebot-context')).toBeNull();
+
+      store.setActiveTab('a');
+      await settle();
+      expect(getContactEvents).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('markup (FE-132)', () => {

@@ -8414,7 +8414,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 0/1** (✅ 0 · 🔧 0 · ⬜ 1 · 🚫 0) — opis epiku, progi sukcesu i zakres wyłączony: `TASKS-BACKEND.md`, EPIC-34. Jedyny ticket frontendowy: bez niego konsultant nie widzi kontekstu rozmowy z botem (brak takiego widoku w obecnym UI).
+**Ukończone 1/1** (✅ 1 · 🔧 0 · ⬜ 0 · 🚫 0) — opis epiku, progi sukcesu i zakres wyłączony: `TASKS-BACKEND.md`, EPIC-34. Jedyny ticket frontendowy: bez niego konsultant nie widzi kontekstu rozmowy z botem (brak takiego widoku w obecnym UI).
 
 ### FE-190 – Agent Desktop: panel „Kontekst z bota” dla przekazanego połączenia
 
@@ -8422,7 +8422,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-301 (GO), BE-306 (kontrakt metadanych)
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): `app-voicebot-context`; testy, `impeccable harden`, code review, potwierdzenie właściciela w działającej aplikacji. Znane ograniczenia z CR (bez ticketów): kontekst nie przechodzi na nowy kontakt po transferze; komunikat FALLBACK może się nie pojawić przy bardzo szybkim przydziale; drobne uwagi fokus/układ/czytnik ekranu
 **Blokuje:** BE-310
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/agent/`)
 

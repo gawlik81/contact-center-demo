@@ -4029,3 +4029,31 @@ _None blocking._ Sekrety: tylko w sygnalach `*Input`/`whatsapp*`, zerowane przy 
 
 ### Summary (re-review)
 ⭐⭐⭐⭐⭐ 4.5/5 — wszystkie uwagi domkniete, brak blockerow; zostal jeden nit testowy.
+
+## Review: FE-190 — panel "Kontekst z bota" (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+### Bugs / Critical Issues
+_Brak blockerow._
+- **[Low] `ElevenLabsEscalationService.Enqueue.advance` + `voicebot-context.component.ts`** — kontekst eskalacji jest zapisywany przed redirectem i zakolejkowaniem (OK), ale `outcome=FALLBACK` (i etap VOICEBOT, gdy register-call padl) powstaje PO `updateQueueId` (status QUEUED). Routing poll moze przydzielic kontakt w tym oknie (szerszym przy retry zapisu etapow, 1-30 s); panel pobiera raz na montaz, wiec komunikat o awarii bota nie pojawi sie do przelaczenia karty. Fix: w BE zapisac outcome przed `updateQueueId` albo w FE jeden refetch po odebraniu.
+- **[Low] `voicebot-context.component.ts` `apply`** — retry zakonczony brakiem kontekstu lub 4xx ukrywa panel razem z fokusowanym przyciskiem; fokus spada na `body`.
+
+### Security Concerns
+_Brak nowych po stronie FE._ Stringi bota tylko przez interpolacje, `dir=auto` + `unicode-bidi: isolate`; cudzy kontakt nie jest renderowany (`view()` porownuje contactId, `switchMap` anuluje, remount po `current.id`). Istniejace (BE): `getContactEvents` przepuszcza dowolnego agenta, gdy `contact.agentId == null`, a metadane zawieraja teraz PII rozmowy.
+
+### Architecture / Pattern Violations
+_Brak._
+
+### Improvements & Suggestions
+- **[Follow-up] `agent-desktop.component.html` (komentarz przy `app-voicebot-context`)** — transfer tworzy nowy kontakt (`transferredFromContactId`) bez etapu VOICEBOT, wiec odbiorca transferu nie zobaczy kontekstu takze po bridge. Poza AC FE-190; osobny ticket i doprecyzowanie komentarza.
+- **[Low] layout** — panel pojawia sie po odpowiedzi, czyli w trakcie dzwonienia zweza softphone (do 24rem), przyciski sie przesuwaja; przy wolnym zadaniu wiersz ladowania miga takze dla polaczen bez bota.
+- **[Low] a11y** — `role="status"` wstawiany razem z trescia bywa nieogloszony; pojawienie sie kontekstu nie jest anonsowane.
+- **[Low] testy** — brak: bindowania `null` dla karty konsultacji, `SKIP_ERROR_TOAST` w `ContactService.getContactEvents({silent})`, przekazania fokusu po retry, klasyfikacji 408/429. Zbedna pusta linia w `agent-desktop.tabs.spec.ts` przy `let getContactEvents`.
+- Niezweryfikowane: uklad w przegladarce (wymagane przez DoD).
+
+### Positive Observations
+- Ochrona przed stale data dwuwarstwowa (computed `view` + `switchMap`) i pokryta testami, takze przed tickiem.
+- Opozniony wiersz ladowania, timeout, rozroznienie bledow trwalych; parytet i18n pl/en/de/uk.
+- Skroty klawiszowe (Ctrl+Alt, `?`, Esc) i fokus softphone bez zmian.
+
+### Summary
+4/5 — mozna commitowac; specy celowane 85/85, prettier czysty; ticket zamknac dopiero po sprawdzeniu na zywo.

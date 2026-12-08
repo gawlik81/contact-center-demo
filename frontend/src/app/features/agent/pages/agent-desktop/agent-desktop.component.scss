@@ -492,6 +492,58 @@
   }
 }
 
+// Softphone + bot context (FE-190): side by side when the card is wide enough, else stacked.
+// Without context the second child is display:none and the softphone fills the card.
+.phone-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+
+  &__layout {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  // Stacked: the call controls come first - the context gives up its height (down to 7rem) before
+  // the softphone does.
+  app-softphone {
+    flex: 1 1 auto;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  app-voicebot-context {
+    flex: 0 100 auto;
+    min-height: 7rem;
+    max-height: 45%;
+    border-top: 1px solid var(--border-1);
+  }
+
+  @container (min-width: 36rem) {
+    &__layout {
+      flex-direction: row;
+    }
+
+    app-softphone {
+      flex-basis: 0;
+    }
+
+    app-voicebot-context {
+      flex: 0 0 clamp(16rem, 40%, 24rem);
+      min-height: 0;
+      max-height: none;
+      border-top: 0;
+      border-inline-start: 1px solid var(--border-1);
+    }
+  }
+}
+
 // ===== Plugin Side Panel (EPIC-28, FE-100) =====
 
 .plugin-side-panel {

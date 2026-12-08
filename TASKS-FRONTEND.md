@@ -8412,6 +8412,35 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ---
 
+## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
+
+**Ukończone 0/1** (✅ 0 · 🔧 0 · ⬜ 1 · 🚫 0) — opis epiku, progi sukcesu i zakres wyłączony: `TASKS-BACKEND.md`, EPIC-34. Jedyny ticket frontendowy: bez niego konsultant nie widzi kontekstu rozmowy z botem (brak takiego widoku w obecnym UI).
+
+### FE-190 – Agent Desktop: panel „Kontekst z bota” dla przekazanego połączenia
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-301 (GO), BE-306 (kontrakt metadanych)
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Blokuje:** BE-310
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/agent/`)
+
+**Opis:** Dla karty kontaktu telefonicznego w Agent Desktop pobrać istniejące `GET /api/contacts/{id}/events` (`ContactService#getContactEvents`) i, gdy etap `VOICEBOT` ma `bot_provider="ELEVENLABS"`, pokazać zwarty panel: powód eskalacji, streszczenie, zebrane dane (klucz–wartość). Bez nowego endpointu; transkrypt bota poza zakresem. Standalone component z prefiksem `app-`, `signal()`/`computed()`, teksty przez Transloco (wszystkie języki w repo), treści z bota renderowane wyłącznie jako tekst.
+
+**Kryteria akceptacji:**
+- [ ] Panel widoczny od otwarcia karty przydzielonego połączenia (przed/w chwili odebrania), także po odświeżeniu strony
+- [ ] Kontakt bez etapu `VOICEBOT` / bez kontekstu: panel nie jest renderowany, brak zmian układu
+- [ ] Błąd lub opóźnienie pobrania nie blokuje obsługi rozmowy; możliwe ponowienie
+- [ ] Przełączanie kart nie pokazuje kontekstu innego kontaktu (anulowanie spóźnionych odpowiedzi)
+- [ ] Długie streszczenie i wiele pól nie wypychają softphone'u; panel dostępny z klawiatury
+- [ ] Testy Vitest; `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-301, BE-306; `Blokuje` BE-310.
+
+---
+
 ## Bez epiku
 
 **Ukończone 9/9** (✅ 9 · 🔧 0 · ⬜ 0 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem (dopisek 2026-12-07: nowy FE-188 ✅, +1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜; dopisek 2026-12-07, BE-299: nowy FE-189 ⬜; dopisek 2026-12-07, FE-189 ⬜→✅, +1 ✅, −1 ⬜)

@@ -12814,6 +12814,294 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ---
 
+## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
+
+**Ukończone 1/10** · ✅ 1 · 🔧 2 · ⬜ 7 · 🚫 0
+
+**Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310 oraz FE-190. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
+
+**Kolejność:** BE-302 (część A) → **BE-301 (spike, bramka go/no-go)** → BE-304 → BE-305 → BE-306 → BE-308; BE-304 + BE-305 → BE-307; BE-306 → FE-190; BE-309 po BE-305..308; BE-310 na końcu. BE-303 można robić równolegle od początku. **Przy NO-GO w BE-301 pozostałe tickety (poza BE-303) nie startują.**
+
+**Kryteria sukcesu PoC — PROPOZYCJE do akceptacji właściciela** (pomiar w BE-310, próba: min. 30 rozmów, min. 3 osoby, w tym z telefonu komórkowego w hałasie):
+
+| Obszar | Metryka | Proponowany próg |
+|---|---|---|
+| Rozpoznawanie mowy (PL) | poprawnie rozpoznana intencja rozmówcy | ≥ 90% rozmów |
+| Rozpoznawanie mowy (PL) | WER na skrypcie zdań referencyjnych (transkrypt vs skrypt) | ≤ 15% |
+| Opóźnienie | od końca wypowiedzi klienta do początku odpowiedzi bota (pomiar z nagrania) | mediana ≤ 1,2 s, p95 ≤ 2,5 s |
+| Liczby i daty | poprawny odczyt przez bota (min. 40 próbek: kwoty z groszami, daty, godziny, numery telefonów i zamówień) | ≥ 95%, 0 błędów w kwotach |
+| Liczby i daty | poprawne rozpoznanie liczb dyktowanych przez klienta | ≥ 90% |
+| Przekazanie | klient w konferencji, konsultant odbiera, audio w obie strony | ≥ 19 z 20 prób, 0 zerwanych połączeń |
+| Przekazanie | czas od wywołania `escalate` do muzyki/komunikatu oczekiwania | ≤ 3 s |
+| Kontekst | powód, streszczenie i zebrane dane widoczne u konsultanta przy odebraniu | 100% udanych przekazań |
+| Awaria dostawcy | rozmowa trafia do kolejki przy niedostępnym ElevenLabs | 100% prób |
+| Koszt | ElevenLabs + LLM, bez Twilio | ≤ 0,15 USD/min i ≤ 0,50 USD na rozmowę 3 min |
+
+**Poza zakresem PoC:** konfiguracja ElevenLabs per tenant w DB (wzorzec `tenant_ai_config`) i UI administracyjne; więcej niż jeden tenant; kampanie wychodzące; chatbot (social/WWW); mailbot; nowy typ węzła w edytorze IVR; nagrywanie części rozmowy z botem w naszym S3; webhook `post_call_audio`; wyświetlanie transkryptu bota w UI; raporty i statystyki bota; zmiany w logice statusów końcowych kontaktu; limity równoległości; Zero Retention Mode / rezydencja UE; produkcyjne wdrożenie. **PoC wyłącznie na danych testowych (syntetycznych)** — żadnych rozmów z prawdziwymi klientami.
+
+**Ustalenia z weryfikacji kodu (2026-12-07), istotne dla zakresu:**
+- `ContactQueuedMessage.ivrVariables` **nie ma żadnego konsumenta** (poza testem `IvrEngineServiceTest`). Wbrew założeniu z analizy samo wypełnienie tego pola nie pokaże kontekstu konsultantowi → BE-306 zapisuje kontekst w `contact_event`, FE-190 go wyświetla.
+- Agent Desktop nie pokazuje dziś transkryptu ani kontekstu IVR; `contact-detail-modal` pokazuje z etapów tylko nazwy (drzewo, kolejka, agent, cel transferu).
+- Prefiks `/api/webhooks/` jest już publiczny w `SecurityConfig` (`/api/webhooks/**`), `PublicPathsConfig.PUBLIC_PREFIXES` i `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT`. Endpointy PoC pod `/api/webhooks/elevenlabs/**` nie wymagają nowych wpisów (tylko testów).
+- `nginx/nginx-local-demo.conf`: `location ^~ /api/webhooks/` ma `client_max_body_size 1m`.
+
+### BE-301 – Spike: przekierowanie trwającej rozmowy ze strumienia ElevenLabs do konferencji `contact-{contactId}` (bramka go/no-go)
+
+**Typ:** Spike
+**Priorytet:** Must Have
+**Złożoność:** S (limit czasu: 2 dni)
+**Zależy od:** BE-302 (tylko część A)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): GO, 5/5 prób, notatka `documentation/elevenlabs/poc-spike-redirect.md`; czas do usłyszenia komunikatu niezmierzony (→ BE-310)
+**Blokuje:** BE-304, FE-190 (pośrednio cały dalszy łańcuch EPIC-34)
+**Agent:** `backend-dev-expert` (rozmowy testowe wykonuje właściciel)
+
+**Opis:** Największe ryzyko PoC. Skryptem jednorazowym (poza kodem produkcyjnym, np. mały serwer zwracający TwiML z register-call + wywołanie Twilio REST) sprawdzić, czy trwające połączenie obsługiwane przez ElevenLabs można przenieść do konferencji Twilio i dołączyć do niej drugą osobę.
+
+- **Wariant 1:** `Calls(customerCallSid).update(twiml = <Dial><Conference>contact-{id}</Conference></Dial>)` w trakcie rozmowy z botem (TwiML jak `IvrEngineServiceImpl#buildWaitInConferenceTwiml`).
+- **Wariant 2 (zapasowy):** dopisanie `<Redirect>` za `<Connect>` w TwiML z ElevenLabs i zakończenie strumienia po stronie ElevenLabs (np. narzędziem kończącym rozmowę); nasz endpoint zwraca TwiML konferencji.
+
+**Do zweryfikowania (nie zakładać):** jaki dokładnie TwiML zwraca register-call i czy można go modyfikować; czy REST `update` na takim połączeniu działa; czy Twilio wykonuje czasowniki po `<Connect>` po zamknięciu strumienia; co dzieje się z konwersacją ElevenLabs po przekierowaniu (powód zakończenia, czy i kiedy przychodzi post-call webhook); czy agent zdąży wypowiedzieć zapowiedź przed przekierowaniem; adres HTTP endpointu register-call (dokumentacja pokazuje tylko wywołania SDK).
+
+**Kryteria akceptacji:**
+- [ ] Wariant 1 lub 2: 5 z 5 prób kończy się dwukierunkowym audio w konferencji, bez zerwania połączenia klienta
+- [ ] Zmierzony czas od żądania przekierowania do usłyszenia komunikatu oczekiwania
+- [ ] Odpowiedzi na wszystkie punkty „do zweryfikowania” zapisane w `documentation/elevenlabs/poc-spike-redirect.md` (z zanonimizowanym przykładem TwiML, bez kluczy i tokenów)
+- [ ] Wskazany wariant dla BE-306/BE-308 i kolejność operacji (przekierowanie vs publikacja do kolejki)
+- [ ] Jawna decyzja **GO / NO-GO** zaakceptowana przez właściciela; przy NO-GO krótka ocena alternatyw (natywna integracja Twilio, SIP trunk) i zatrzymanie EPIC-34
+
+**Definicja ukończenia (DoD):** notatka ze spike'a i decyzja właściciela; kod spike'a nie trafia do `backend/`.
+**Zależności:** `Zależy od` BE-302 (część A); `Blokuje` BE-304, FE-190.
+
+### BE-302 – Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy
+
+**Typ:** Infrastructure (ręczne, właściciel)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** 🔧 W toku (EPIC-34): część A wykonana 2026-12-08, część B przed testami E2E
+**Blokuje:** BE-301 (część A), BE-310 (całość)
+**Agent:** właściciel (pomocniczo `backend-dev-expert`; instrukcję krok po kroku można wygenerować skillem `mattpocock-skills:wizard`)
+
+**Część A (przed spike'iem):**
+1. Konto ElevenLabs i wybór planu; klucz API (minimalne uprawnienia, jeśli plan pozwala).
+2. Agent testowy: język polski, polski głos, model TTS i LLM obsługujące polski (dostępność polskiego w STT czasu rzeczywistego i ustawieniach agenta — **do weryfikacji**).
+3. Audio **μ-law 8000 Hz** w obu miejscach: wyjście TTS (sekcja Voice) i format wejściowy (sekcja Advanced).
+4. Pierwsza wiadomość agenta: informacja, że rozmówca rozmawia z AI i że rozmowa jest nagrywana/przetwarzana (przed jakąkolwiek interakcją).
+5. Publiczny tunel HTTPS do lokalnego demo (ngrok, `DEPLOYMENT.md` część C) i `APP_BASE_URL`.
+6. Numer testowy Twilio z Voice URL `…/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` na **globalnym** koncie Twilio (patrz BE-303).
+
+**Część B (przed testami E2E):**
+7. Narzędzie webhook `escalate` → `POST {APP_BASE_URL}/api/webhooks/elevenlabs/tools/escalate`, nagłówek z sekretem typu „Secret”; parametry: `reason`, `summary`, `collected_data`, oraz identyfikator sesji ze zmiennej dynamicznej (BE-305/306).
+8. Post-call webhook (tylko `post_call_transcription`, **bez** `post_call_audio`) → `{APP_BASE_URL}/api/webhooks/elevenlabs/post-call`; zapisać sekret podpisu.
+9. Prompt agenta: scenariusz testowy z liczbami i datami oraz reguły, kiedy eskalować; ustawić krótką retencję konwersacji, jeśli plan pozwala.
+10. W aplikacji (istniejące UI): drzewo IVR z węzłem `VOICEBOT` (ze wskazaną kolejką), reguła routingu numeru testowego na to drzewo, konsultant testowy w kolejce.
+
+**Sekrety:** wyłącznie w zmiennych środowiskowych. `.env.local-demo` jest śledzony przez git — **nie wpisywać tam kluczy**; użyć osobnego, ignorowanego pliku (BE-304).
+
+**Kryteria akceptacji:**
+- [ ] Część A wykonana; rozmowa z agentem po polsku działa w panelu ElevenLabs
+- [ ] Część B wykonana; ID agenta i nazwy zmiennych środowiskowych przekazane wykonawcom (bez wartości sekretów w repozytorium i czacie)
+- [ ] Zapisany plan, limit równoległych rozmów i aktualne stawki (strona cennika miała promocję do 15 grudnia)
+
+**Definicja ukończenia (DoD):** konfiguracja potwierdzona przez właściciela.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-301 (A), BE-310.
+
+### BE-303 – Weryfikacja `X-Twilio-Signature` dla tenanta PoC (warunek wystawienia tunelu)
+
+**Typ:** Bug / Security (weryfikacja)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** 🔧 W toku (EPIC-34): poprawka podpisu i testy w PR #109; do sprawdzenia prawdziwe połączenie na numer testowy z włączoną walidacją
+**Blokuje:** BE-310
+**Agent:** `debug-specialist` (ewentualna poprawka: `backend-dev-expert`)
+
+**Opis:** `TwilioWebhookController#validateTwilioSignature` weryfikuje podpis wyłącznie globalnym `twilioProperties.getAuthToken()`. Zakres tylko w takim stopniu, w jakim dotyczy tenanta PoC.
+
+**Do zweryfikowania (nieodtworzone w działającym systemie):**
+1. Czy tenant PoC / numer testowy działa na koncie globalnym (brak własnego `tenant_twilio_config` lub to samo konto).
+2. Czy w lokalnym demo walidacja jest włączona (`TWILIO_SIGNATURE_VALIDATION_ENABLED`; profil `dev` ją wyłącza).
+3. Metoda buduje URL jako `appBaseUrl + getRequestURI()`, czyli **bez query stringa**. Według udokumentowanego algorytmu Twilio podpis obejmuje pełny URL z query stringiem — jeśli to się potwierdzi, webhooki z `?tenantId=` są przy włączonej walidacji odrzucane.
+
+**Kryteria akceptacji:**
+- [ ] Punkty 1–3 rozstrzygnięte testem (wektor podpisu z SDK Twilio lub prawdziwe żądanie przez tunel)
+- [ ] Połączenie na numer testowy przechodzi z **włączoną** walidacją podpisu; żądanie bez podpisu lub ze złym podpisem → 403
+- [ ] Jeśli potwierdzony punkt 3: poprawka i test regresyjny dla endpointów `/voice`, `/status`, `/conference`, `/recording`
+- [ ] Obsługa tokenu per tenant **nie** wchodzi w zakres — jeśli PoC jej wymaga, zgłosić właścicielowi i założyć osobny ticket
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), wynik zapisany w tickecie.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-310.
+
+### BE-304 – Konfiguracja PoC (flaga, tenant, sekrety z env) i klient register-call
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-301 (GO)
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Blokuje:** BE-305, BE-307
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ElevenLabsPocProperties` (`elevenlabs.poc.*`): `enabled` (domyślnie `false`), `tenant-id`, `agent-id`, `api-key`, `tool-secret`, `webhook-secret`, `base-url`, timeouty; wszystko z env w `application.yml` i przekazane do kontenera w `docker-compose.local-demo.yml`. Klient HTTP `ElevenLabsClient#registerCall(from, to, direction=inbound, dynamicVariables)` zwracający TwiML (`conversation_initiation_client_data.dynamic_variables`). Dokładny URL i nazwę nagłówka autoryzacji potwierdzić z BE-301.
+
+**Kryteria akceptacji:**
+- [ ] Przy `enabled=false` zachowanie aplikacji bez zmian, a endpointy `/api/webhooks/elevenlabs/**` zwracają 404
+- [ ] `enabled=true` z brakującym `tenant-id`/`agent-id`/sekretem → czytelny błąd startu (lub ERROR i wyłączona funkcja — jeden wariant, udokumentowany)
+- [ ] Connect timeout ≤ 2 s, read timeout ≤ 4 s, bez automatycznych ponowień (Twilio czeka na odpowiedź webhooka)
+- [ ] Odpowiedź inna niż 2xx, pusta lub nie będąca TwiML (`<Response>`) → typowany wyjątek
+- [ ] Klucze i sekrety nie trafiają do logów, gita ani odpowiedzi API; `.env.elevenlabs.local` dodany do `.gitignore` i opisany jako drugi `--env-file`; wartości w `.env.local-demo` bez zmian
+
+**Definicja ukończenia (DoD):** testy jednostkowe klienta (stub HTTP), code review.
+**Zależności:** `Zależy od` BE-301; `Blokuje` BE-305, BE-307.
+
+### BE-305 – Wejście IVR: węzeł `VOICEBOT` obsługiwany przez ElevenLabs register-call
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-304
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Blokuje:** BE-306, BE-307, BE-308, BE-309
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `IvrEngineServiceImpl` (gałąź `VOICEBOT` w `buildTwimlForNode`): gdy flaga włączona i tenant = tenant PoC, zamiast `<Record>` (Whisper) wywołać register-call i zwrócić jego TwiML. Bez nowego typu węzła i bez zmian w edytorze IVR; kolejka docelowa eskalacji = `queueId` węzła. Zapisać w Redis sesję bota (losowy token sesji → `tenantId`, `contactId`, `callSid`, `queueId`; TTL ≥ 24 h, bo post-call webhook może być ponawiany) i przekazać token jako zmienną dynamiczną. Otworzyć etap `VOICEBOT` (`ContactEventService#openVoicebot`).
+
+**Uwagi:** `handleVoiceWebhook` czyści `TenantContext` przed uruchomieniem IVR — ustawiać kontekst jawnie tam, gdzie wymaga go zapis. `buildTwimlForNode` dokleja prompt przez `replace("<Response>", …)` — sprawdzić, czy działa na TwiML z ElevenLabs. Do Redis i zmiennych dynamicznych nie wkładać sekretów.
+
+**Kryteria akceptacji:**
+- [ ] Połączenie na numer testowy tenanta PoC słyszy agenta ElevenLabs, w tym informację o AI i nagrywaniu
+- [ ] Kontakt ma status `IVR` i otwarty etap `VOICEBOT`; sesja połączenia zarejestrowana w adapterze
+- [ ] Inni tenanci i wyłączona flaga: dotychczasowa ścieżka `<Record>`/Whisper bez zmian
+- [ ] Brak `contactId` (tryb degraded) → fallback z BE-308 zamiast rozmowy z botem
+- [ ] Węzeł bez `queueId` → fallback do domyślnej kolejki przy eskalacji, z logiem WARN
+
+**Definicja ukończenia (DoD):** testy jednostkowe, code review.
+**Zależności:** `Zależy od` BE-304; `Blokuje` BE-306, BE-307, BE-308, BE-309.
+
+### BE-306 – Narzędzie `escalate`: uwierzytelniony, idempotentny endpoint przekazujący do kolejki
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-305
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Blokuje:** BE-308, BE-309, BE-310, FE-190
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/webhooks/elevenlabs/tools/escalate`. Uwierzytelnienie: sekret w nagłówku, porównanie w stałym czasie. `tenantId` i `contactId` **wyłącznie** z sesji bota w Redis (nigdy z body); sesja musi należeć do tenanta PoC. `TenantContext.setTenantId` jawnie, `clear()` w `finally`; zapisy przez repozytoria `TenantAwareRepository`.
+
+Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie połączenia do konferencji `contact-{contactId}` klientem Twilio tenanta (nowa metoda w `TwilioTelephonyAdapter`, TwiML wspólny z `buildWaitInConferenceTwiml`, bez duplikowania), (3) `contactService.updateQueueId` (`IVR` → `QUEUED`), (4) `closeVoicebot`, `closeIvr`, `openQueue`, (5) publikacja `ContactQueuedMessage` (`ivrVariables` wypełnić dla spójności, choć nikt go nie czyta).
+
+**Kontrakt kontekstu** (metadata etapu `VOICEBOT`, JSONB, bez migracji; scalenie metadanych wymaga nowej metody w `ContactEventService`): `bot_provider="ELEVENLABS"`, `handoff_reason` (≤ 500 zn.), `handoff_summary` (≤ 2000 zn.), `collected_data` (mapa string→string, ≤ 20 kluczy, wartość ≤ 200 zn.), `outcome="ESCALATED"`. Dane trafiają przy eskalacji, bo post-call webhook może przyjść dopiero po odebraniu przez konsultanta.
+
+**Uwaga RODO:** w migracjach nie znaleziono anonimizacji `contact_event.metadata` (do weryfikacji) — dlatego PoC tylko na danych testowych; wymóg przed wersją produkcyjną.
+
+**Kryteria akceptacji:**
+- [ ] Brak lub zły sekret → 401; nieznana/wygasła sesja → 404; sesja innego tenanta → odrzucona; w żadnym z tych przypadków brak skutków ubocznych
+- [ ] Udana eskalacja: klient w konferencji, kontakt `QUEUED`, konsultant dostaje `CONTACT_ASSIGNED`, rozmowa dwukierunkowa
+- [ ] Powtórne i równoległe wywołanie dla tej samej sesji → ta sama odpowiedź sukcesu, dokładnie jedno przekierowanie i jedna publikacja (blokada atomowa w Redis)
+- [ ] Błąd przekierowania Twilio → brak publikacji do kolejki, możliwa ponowna próba, odpowiedź pozwalająca botowi poinformować klienta
+- [ ] Błąd po udanym przekierowaniu nie zostawia klienta w konferencji bez wpisu w kolejce (ponowienie lub kolejka domyślna)
+- [ ] Callback zakończenia konferencji i `StatusCallback` działają jak dla zwykłego połączenia (porzucenie → `ABANDONED`)
+- [ ] Prefiks pokryty istniejącymi wpisami w `SecurityConfig` i `PublicPathsConfig`; `PublicPathsSecurityConsistencyMvcTest` zielony i test: żądanie bez JWT dochodzi do kontrolera
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-305; `Blokuje` BE-308, BE-309, BE-310, FE-190.
+
+### BE-307 – Post-call webhook: weryfikacja `ElevenLabs-Signature`, transkrypt i `contact_event`, limit nginx
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-304, BE-305
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Blokuje:** BE-309, BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/webhooks/elevenlabs/post-call`. Weryfikacja podpisu na **surowym** body przed parsowaniem, z kontrolą wieku znacznika czasu. **Formuła HMAC i tolerancja — do weryfikacji** (strona dokumentacji post-call webhooks ich nie opisuje, odsyła do SDK): ustalić na podstawie kodu oficjalnego SDK i potwierdzić prawdziwą dostawą; nie implementować z pamięci. Korelacja przez token sesji z `data.conversation_initiation_client_data.dynamic_variables`. Zapis: transkrypt (z oznaczeniem mówcy) przez `ContactService#saveTranscription(..., "pl")`; do metadanych etapu `VOICEBOT`: `conversation_id`, `call_duration_secs`, `cost` (jednostkę zweryfikować), powód zakończenia. Rozmowa bez eskalacji: zamknąć etap `VOICEBOT` z `outcome="COMPLETED"`.
+
+**nginx:** dedykowane `location ^~ /api/webhooks/elevenlabs/` w `nginx/nginx-local-demo.conf` z `client_max_body_size 2m` (propozycja; zmierzyć realny rozmiar dla 10-minutowej rozmowy) i taki sam limit w aplikacji. Audio webhook pozostaje wyłączony.
+
+**Uwagi:** nagranie konferencji jest później transkrybowane i zapisywane jako osobny wiersz (`TwilioRecordingDownloadServiceImpl`); odczyt bierze najnowszy — spóźnione ponowienie webhooka nie może przesłonić transkryptu rozmowy z konsultantem (deduplikacja). Bez eskalacji kontakt `IVR` po rozłączeniu dostanie prawdopodobnie `ABANDONED` — znane ograniczenie PoC, tylko udokumentować.
+
+**Kryteria akceptacji:**
+- [ ] Zły/brakujący podpis lub przeterminowany znacznik → 401, nic nie zapisane
+- [ ] Poprawna dostawa → 200, transkrypt i metadane zapisane pod właściwym tenantem (kontekst ustawiony jawnie)
+- [ ] Ta sama `conversation_id` dostarczona dwukrotnie → 200 i brak duplikatu
+- [ ] `post_call_audio` i nieznane typy → 200 bez zapisu; nieznane pola payloadu nie powodują błędu; nieznana sesja → 200 z logiem WARN
+- [ ] Body ponad limit → 413; treść transkryptu nie trafia do logów
+- [ ] Prefiks publiczny pokryty w obu listach (jak BE-306); `nginx -t` przechodzi
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-304, BE-305; `Blokuje` BE-309, BE-310.
+
+### BE-308 – Fallback: niedostępny ElevenLabs, zerwany strumień, nieudana eskalacja
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-305, BE-306
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Blokuje:** BE-309, BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** Klient nigdy nie może zostać rozłączony ani zostawiony w ciszy. (a) Błąd/timeout register-call → krótki komunikat po polsku i przekierowanie do kolejki węzła (reuse `routeDirectlyToQueue`, z zamknięciem etapów `VOICEBOT`/`IVR`). (b) Strumień kończy się w trakcie rozmowy (awaria, limit równoległości, brak środków) bez eskalacji → `<Redirect>` po `<Connect>` na endpoint Twilio (z walidacją podpisu), który rozróżnia normalne zakończenie od awarii i w razie awarii kieruje do kolejki. Wykonalność (b) i sposób rozróżnienia zależą od wyników BE-301.
+
+**Kryteria akceptacji:**
+- [ ] Zły klucz API / nieosiągalny host / timeout → klient w kolejce, łączny czas ciszy ≤ 6 s, log ERROR
+- [ ] Zakończenie strumienia w trakcie rozmowy bez eskalacji → klient w kolejce (albo udokumentowane NIEWYKONALNE z BE-301 i zaakceptowane przez właściciela)
+- [ ] Eskalacja i fallback nie mogą oba zakolejkować kontaktu (wspólna blokada idempotencji z BE-306)
+- [ ] Normalne zakończenie rozmowy przez bota → rozłączenie bez trafiania do kolejki
+
+**Definicja ukończenia (DoD):** testy jednostkowe, próba ręczna z błędnym kluczem, code review.
+**Zależności:** `Zależy od` BE-305, BE-306; `Blokuje` BE-309, BE-310.
+
+### BE-309 – Testy integracyjne i regresyjne ścieżki PoC
+
+**Typ:** Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-305, BE-306, BE-307, BE-308
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Blokuje:** BE-310
+**Agent:** `test-suite-expert`
+
+**Opis:** Testy ponad jednostkowe z poprzednich ticketów, ze stubem ElevenLabs i mockiem Twilio (bez sieci i prawdziwych kluczy).
+
+**Kryteria akceptacji:**
+- [ ] Scenariusz end-to-end: voice webhook → TwiML bota → `escalate` → kontakt `QUEUED` + publikacja → post-call → transkrypt i metadane
+- [ ] Post-call przed i po eskalacji; duplikaty; równoległy `escalate`; izolacja tenantów; wyłączona flaga
+- [ ] Test na Testcontainers dla scalania metadanych etapu `VOICEBOT` (partycjonowana `contact_event`, RLS)
+- [ ] `/verify` zielone (JDK 25)
+
+**Definicja ukończenia (DoD):** testy w CI, code review.
+**Zależności:** `Zależy od` BE-305..BE-308; `Blokuje` BE-310.
+
+### BE-310 – Ewaluacja PoC i raport go/no-go
+
+**Typ:** Documentation / Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-302, BE-303, BE-306, BE-307, BE-308, BE-309, FE-190
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Blokuje:** brak (decyzja o voicebocie produkcyjnym)
+**Agent:** `test-suite-expert` (scenariusze i zestawienie wyników); rozmowy i decyzja: właściciel
+
+**Opis:** Skrypt testowy (zdania referencyjne, zestaw liczb i dat, scenariusze eskalacji i awarii), wykonanie rozmów, pomiar wg tabeli progów w nagłówku epiku, raport `documentation/elevenlabs/poc-report.md`. Opóźnienie mierzyć z nagrania rozmowy (czy ElevenLabs udostępnia metryki opóźnień per tura — do weryfikacji). Koszt: ElevenLabs + LLM z panelu/`metadata.cost`, Twilio z logów połączeń (w tym ewentualna opłata za Media Streams — do weryfikacji).
+
+**Kryteria akceptacji:**
+- [ ] Progi zaakceptowane lub poprawione przez właściciela **przed** testami
+- [ ] Min. 30 rozmów i 20 prób przekazania; wyniki w tabeli: próg / wynik / PASS-FAIL
+- [ ] Średni koszt na rozmowę i na minutę z rozbiciem na składniki
+- [ ] Lista ograniczeń i otwartych kwestii dla wersji produkcyjnej (DPA, rezydencja UE, retencja, anonimizacja `contact_event`, klucze per tenant, status kontaktu bez eskalacji, nagranie części z botem)
+- [ ] Rekomendacja i decyzja właściciela GO / NO-GO / powtórzyć z poprawkami
+- [ ] Po testach flaga PoC wyłączona, tunel zamknięty
+
+**Definicja ukończenia (DoD):** raport zatwierdzony przez właściciela.
+**Zależności:** `Zależy od` BE-302, BE-303, BE-306..BE-309, FE-190; `Blokuje` brak.
+
+---
+
 ## Bez epiku
 
 **Ukończone 23/28** · ✅ 23 · 🔧 0 · ⬜ 5 · 🚫 0 (podsekcje łącznie; ⬜: BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)

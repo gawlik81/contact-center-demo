@@ -7585,3 +7585,34 @@ _None identified._ Tenant i kontakt tylko z sesji, filtr po tenancie PoC, `Tenan
 
 ### Summary
 4/5 — solidna, wąska implementacja; przed zamknięciem warto naprawić połykany błąd metadanych i dodać tani warunek na anonimizację.
+
+## Review: BE-313 `GET /api/contacts/{id}/transcriptions` (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+Uruchomione: `ContactControllerTranscriptionsMvcTest` 7/7, `ContactTranscriptionsReadIntegrationTest` 7/7, `TranscriptFormatTest` 8/8, testy post-call bez błędów. Bez pełnego `mvn verify`.
+
+### Bugs / Critical Issues
+_None identified._ W samym endpoincie nie ma błędów blokujących.
+
+### Security Concerns
+- **[High, istniało wcześniej] [ContactController.java:984-1007, AiSummaryServiceImpl.extractContent]** `POST /api/contacts/{id}/ai-summary` nie sprawdza właściciela. Każdy AGENT dostaje streszczenie najnowszego transkryptu dowolnego kontaktu PHONE w tenancie (także cudzego i bez agenta), o ile tenant ma konfigurację AI; identyfikatory daje `/customer/{customerId}`. Obchodzi to OD-1. Fix: ta sama reguła dostępu co w `getTranscriptions` (osobny ticket). Ustalone z kodu, nieuruchomione.
+  - **Status:** otwarte, nie naprawiane w BE-313; do decyzji właściciela.
+- **[High, istniało wcześniej] [ContactServiceImpl.updateContact:531-556]** AGENT może `PATCH /api/contacts/{id}` z `{"agentId": "<własne id>"}` na kontakcie bez `agentId` (PHONE nie podlega `rejectAgentOnUnownedQueuedAsync`; `patchIfUnchanged` zapisuje `agent_id`), a potem przeczytać transkrypt. OD-1 da się więc obejść dwoma żądaniami; zostaje tylko wpis audytu i zmienione przypisanie kontaktu. Fix: dla roli AGENT odrzucać zmianę `agentId` w PATCH (przypisanie ma własne ścieżki). Ustalone z kodu, nieuruchomione.
+  - **Status:** otwarte, nie naprawiane w BE-313; do decyzji właściciela.
+
+### Architecture / Pattern Violations
+_None identified._ Repozytorium rozszerza `TenantAwareRepository`, ustawia kontekst RLS i filtruje po `tenant_id`; parser nie zależy od beanów PoC; DTO bez encji.
+
+### Improvements & Suggestions
+- **[Low] [GlobalExceptionHandler:811]** Oczekiwana odmowa (agent otwiera kontakt bez agenta, FE pyta automatycznie) loguje WARN przy każdym otwarciu. Bez PII (tylko contactId).
+  - **Status:** naprawione (bez drugiego przeglądu). Odmowa to `TranscriptAccessDeniedException` (podtyp `InvalidOperationException`, rzucany tylko przez odczyt transkryptów) z własnym handlerem: ta sama odpowiedź 409, log DEBUG. Pozostałe `InvalidOperationException` nadal WARN. Test: `expectedRefusalIsNotAWarning`.
+- **[Low] testy** Nagłówek `Cache-Control` nie jest przypięty testem (sprawdzone jednorazowo w kopii roboczej). `@Transactional` metody serwisu nie jest ćwiczone (test otwiera własną transakcję).
+  - **Status:** `Cache-Control: no-store` przypięty testem MockMvc (`roles`). Niećwiczone `@Transactional` metody serwisu: bez zmian.
+
+### Positive Observations
+- OD-1 zaimplementowane ściśle (`!userId.equals(agentId)` obejmuje null) i pokryte na prawdziwej bazie pod rolą z RLS, razem z obcym tenantem, purge i anonimizacją.
+- Odpowiedź ma `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` (domyślne Spring Security, tak jak endpointy siostrzane).
+- Treść transkryptu nie trafia do logów (brak logowania wyniku, brak aspektu logującego odpowiedzi).
+- Test kontraktu faktycznie broni `@JsonInclude(ALWAYS)`: po usunięciu adnotacji (kopia robocza) `contract` nie przechodzi.
+
+### Summary
+4/5 — endpoint można commitować; dwie istniejące furtki wokół OD-1 wymagają ticketu i wiedzy właściciela.

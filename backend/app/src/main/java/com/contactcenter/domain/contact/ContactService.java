@@ -6,6 +6,7 @@ import com.contactcenter.api.contact.dto.ContactEventResponse;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.api.contact.dto.ContactTranscriptionResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.api.contact.dto.DispositionRequest;
 import com.contactcenter.api.contact.dto.EmailPreviewResponse;
@@ -822,6 +823,17 @@ public interface ContactService {
      * @throws com.contactcenter.domain.exception.ResourceNotFoundException gdy kontakt nie istnieje
      */
     void updateNotes(UUID contactId, UUID tenantId, String notes);
+
+    /**
+     * Returns all transcripts of the contact, oldest first; rows with identical content are returned once (BE-313).
+     * Unlike the other reads of a contact, an agent gets no access to a contact without an agent.
+     *
+     * @return empty when there is no transcript (never created, purged or anonymised)
+     * @throws jakarta.persistence.EntityNotFoundException when the contact does not exist in this tenant
+     * @throws com.contactcenter.domain.exception.InvalidOperationException when an agent asks for a contact
+     *         that is not assigned to them
+     */
+    List<ContactTranscriptionResponse> getTranscriptions(UUID contactId, UUID tenantId, UUID userId, boolean isAgent);
 
     /**
      * Zwraca treść najnowszej transkrypcji rozmowy dla wskazanego kontaktu.

@@ -29,3 +29,4 @@
 - [EPIC-34 ElevenLabs reviews](project_epic34_elevenlabs_review.md) — BE-304/305/306/308 4/5; open BE-308 M1/M2; Twilio SDK ApiException/retry facts
 - [FE-190 bot context panel review](project_fe190_voicebot_panel_review.md) — 4/5 (2026-12-08): transfer loses context, FALLBACK written after QUEUED
 - [BE-307 post-call webhook review](project_be307_postcall_review.md) — 4/5 (2026-12-08): swallowed metadata error, anonymisation rewrite fix
+- [BE-313/FE-191 transcripts review](project_be313_fe191_transcripts_review.md) — 4/5 (2026-12-08): OD-1 bypass via ai-summary and PATCH agentId (pre-existing)

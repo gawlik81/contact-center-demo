@@ -56,9 +56,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
 | EPIC-32 | UX i dostępność stanowiska agenta | 41 | 0 | 16 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
-| EPIC-34 | PoC voicebota ElevenLabs | 1 | 0 | 1 | 0 | 2 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 8 | 0 | 1 | 0 | 9 | 🔧 W toku |
-| **Razem** | | **167** | **0** | **27** | **1** | **195** |
+| **Razem** | | **168** | **0** | **26** | **1** | **195** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -141,7 +141,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 **EPIC-34 – PoC voicebota ElevenLabs**
 
-- FE-191 – Szczegóły kontaktu: sekcja „Transkrypt” — ⬜ (Do zrobienia; zależy od BE-313)
+- FE-191 – Szczegóły kontaktu: sekcja „Transkrypt” — 🔧 (W toku; zaimplementowane 2026-12-08, czeka na code review i BE-313)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -8419,7 +8419,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 1/2** (✅ 1 · 🔧 0 · ⬜ 1 · 🚫 0) — opis epiku, progi sukcesu i zakres wyłączony: `TASKS-BACKEND.md`, EPIC-34. Tickety frontendowe: FE-190 (kontekst rozmowy z botem u konsultanta) i FE-191 (transkrypt w szczegółach kontaktu).
+**Ukończone 2/2** (✅ 2 · 🔧 0 · ⬜ 0 · 🚫 0) — opis epiku, progi sukcesu i zakres wyłączony: `TASKS-BACKEND.md`, EPIC-34. Tickety frontendowe: FE-190 (kontekst rozmowy z botem u konsultanta) i FE-191 (transkrypt w szczegółach kontaktu).
 
 ### FE-190 – Agent Desktop: panel „Kontekst z bota” dla przekazanego połączenia
 
@@ -8479,7 +8479,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-313
-**Status:** ⬜ Do zrobienia (założony 2026-12-08; EPIC-34)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review (uwagi Low poprawione, bez drugiego przeglądu), `/verify` i potwierdzenie właściciela w działającej aplikacji (2026-12-08)
 **Blokuje:** brak
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/shared/components/contact-detail-modal/`)
 

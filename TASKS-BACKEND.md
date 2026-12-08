@@ -58,7 +58,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
-| EPIC-34 | PoC voicebota ElevenLabs | 8 | 1 | 3 | 0 | 12 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 9 | 1 | 2 | 0 | 12 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -67,8 +67,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia i RODO | 0 | 0 | 2 | 0 | 2 | — |
-| **RAZEM** | | **248** | **1** | **66** | **3** | **318** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 4 | 0 | 4 | — |
+| **RAZEM** | | **249** | **1** | **67** | **3** | **320** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -243,14 +243,16 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-302 | Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy | 🔧 W toku |
 | BE-309 | Testy integracyjne i regresyjne ścieżki PoC | ⬜ Do zrobienia |
 | BE-310 | Ewaluacja PoC i raport go/no-go | ⬜ Do zrobienia |
-| BE-313 | API odczytu transkryptów kontaktu (zależy od BE-307 ✅) | ⬜ Do zrobienia |
+| BE-313 | API odczytu transkryptów kontaktu (zależy od BE-307 ✅) | 🔧 W toku |
 
-**Bez epiku – Błędy z przeglądów: telefonia i RODO**
+**Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
 
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ⬜ Do zrobienia |
 | BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ⬜ Do zrobienia |
+| BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) | ⬜ Do zrobienia |
+| BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -12834,7 +12836,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 8/12** · ✅ 8 · 🔧 1 · ⬜ 3 · 🚫 0
+**Ukończone 9/12** · ✅ 9 · 🔧 1 · ⬜ 2 · 🚫 0
 
 **Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310, BE-312, BE-313 oraz FE-190, FE-191. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
 
@@ -13154,7 +13156,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-307
-**Status:** ⬜ Do zrobienia (założony 2026-12-08; EPIC-34; rozszerzenie zakresu przez właściciela: prezentacja transkryptu w szczegółach kontaktu)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review (uwagi Low poprawione, bez drugiego przeglądu), `/verify` i potwierdzenie właściciela w działającej aplikacji (2026-12-08). OD-1 = wariant domyślny (AGENT nie czyta transkryptu kontaktu bez `agentId`); obejścia tej reguły starszymi ścieżkami: BE-315, BE-316
 **Blokuje:** FE-191
 **Agent:** `backend-dev-expert`
 
@@ -13218,7 +13220,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Definicja ukończenia (DoD):** testy jednostkowe, code review.
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
 
-**Ukończone 23/30** · ✅ 23 · 🔧 0 · ⬜ 7 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
+**Ukończone 23/32** · ✅ 23 · 🔧 0 · ⬜ 9 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-315, BE-316, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
 
@@ -13263,6 +13265,85 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 
 **Nie wchodzi w zakres:** usuwanie nagrań przechowywanych po stronie Twilio (w kodzie nie znalazłem takiego usuwania — do osobnej decyzji właściciela); wyścig ręcznego generowania podsumowania AI z anonimizacją; porządkowanie danych już przywróconych (po sprawdzeniu środowisk).
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-315 – Bezpieczeństwo: endpointy kontaktu bez sprawdzenia właściciela (w tym podsumowanie AI cudzej rozmowy)
+
+**Typ:** Bug / Bezpieczeństwo (kontrola dostępu)
+**Priorytet:** Must Have — dowolny `AGENT` tenanta dostaje treść i dane osobowe z cudzych kontaktów; identyfikatory podaje mu `/api/contacts/customer/{customerId}`; omija też regułę OD-1 z BE-313
+**Złożoność:** M
+**Zależy od:** BE-313 (reguła dostępu do transkryptów)
+**Status:** ⬜ Do zrobienia (założony 2026-12-08; z code review BE-313, `CR-BACKEND.md`; luka istniała wcześniej)
+**Blokuje:** brak; powiązane: BE-313, BE-316
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/contacts/{id}/ai-summary` (`ContactController#generateAiSummary` → `AiSummaryServiceImpl#generateSummary`) nie przyjmuje użytkownika ani roli. `AGENT` dostaje streszczenie najnowszego transkryptu dowolnego kontaktu `PHONE` w tenancie (lub treści e-maila dla `EMAIL`), o ile tenant ma konfigurację AI; wynik jest zapisywany w `contact_ai_summary`, a treść wysyłana do dostawcy AI.
+
+**Pozostałe endpointy `ContactController` z tą samą luką (w zakresie):**
+
+| Endpoint | Co dziś może `AGENT` na cudzym kontakcie |
+|---|---|
+| `GET /{id}/related` | numery, adresy, imiona i nazwiska z powiązanych kontaktów i callbacków; Javadoc obiecuje pustą listę dla cudzego kontaktu, kod tego nie robi |
+| `POST /{id}/accept` | dla kontaktu `ACTIVE` zwrot idempotentny **przed** sprawdzeniem właściciela → pełny `ContactResponse` (adres, notatki, metadane) |
+| `POST /{id}/abandon` | to samo dla kontaktu w stanie końcowym |
+| `GET /{id}/available-dispositions` | tylko lista dyspozycji kampanii/kolejki (niska waga) |
+
+**Potwierdzone czytaniem kodu; niczego nie uruchomiono i nie ma testu odtwarzającego.**
+
+**Oczekiwane zachowanie:**
+- `ai-summary`: ta sama reguła co `getTranscriptions` (BE-313) — `AGENT` tylko gdy `contact.agentId` = jego ID (także bez `agentId` → odmowa, `409`); `SUPERVISOR`/`ADMIN` bez zmian. Odmowa przed wywołaniem dostawcy AI i przed zapisem. Regułę ma mieć jedno wspólne miejsce.
+- `accept`/`abandon`: sprawdzenie właściciela przed zwrotem idempotentnym; ponowienie przez właściciela nadal `200`.
+- `related`: jak w Javadoc (cudzy kontakt → `200 []`). `available-dispositions`: reguła jak w `getContact`.
+
+**Uwaga o regresji:** frontend woła `ai-summary` z panelu dyspozycji i karty e-mail (`app-ai-summary-panel`). Po transferze konsultant może mieć otwarty kontakt `TRANSFERRED` należący do poprzedniego agenta (`setDisposition` ma dla niego wyjątek) — przy nowej regule dostanie odmowę; sprawdzić ten scenariusz i potwierdzić z właścicielem, czy to akceptowalne.
+
+**Kryteria akceptacji:**
+- [ ] `ai-summary`: własny `200`; cudzy i bez `agentId` `409`, bez wywołania `AiSummaryClient` i bez wiersza w `contact_ai_summary`; `SUPERVISOR`/`ADMIN` `200`
+- [ ] `accept`/`abandon` na cudzym kontakcie `ACTIVE` / zakończonym → `409`, bez danych kontaktu; idempotencja właściciela zachowana
+- [ ] `related` i `available-dispositions` wg opisu (testy)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** dopuszczenie kontaktów bez `agentId` w `/{id}`, `/recording`, `/events`, `/email-preview`; `/customer/{customerId}` (cała historia klienta dla agenta to zachowanie zamierzone). **Do osobnego ticketu (poza `ContactController`, ta sama klasa luki, wg czytania kodu):** `GET /api/contacts/{id}/social/messages` i `POST /api/contacts/{id}/social/message` (`SocialContactController`) oraz `GET /api/email/contacts/{contactId}/message` (`EmailController`) nie sprawdzają właściciela.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-313; `Blokuje` brak.
+
+---
+
+### BE-316 – Bezpieczeństwo: `AGENT` może przypisać sobie kontakt bez agenta (`PATCH /api/contacts/{id}`, `answer`)
+
+**Typ:** Bug / Bezpieczeństwo (kontrola dostępu)
+**Priorytet:** Must Have — dwoma żądaniami `AGENT` zyskuje prawa właściciela (transkrypt, nagranie, podsumowanie AI), omijając OD-1, i fałszuje przypisanie kontaktu w raportach
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-08; z code review BE-313, `CR-BACKEND.md`; luka istniała wcześniej)
+**Blokuje:** brak; powiązane: BE-313, BE-315
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ContactServiceImpl#updateContact` pozwala `AGENT` zmieniać kontakt bez `agentId` i zapisuje przekazane `agentId` (`patchIfUnchanged`). `rejectAgentOnUnownedQueuedAsync` chroni tylko kontakty `EMAIL`/`SOCIAL` w `QUEUED`, więc kontakt `PHONE` w dowolnym statusie (np. zakończony w bocie) da się przejąć przez `{"agentId": "<własne id>"}`. Na własnym kontakcie `AGENT` może też w ten sposób przepisać go na innego użytkownika.
+
+**Druga droga (w zakresie):** `POST /api/telephony/calls/{callId}/answer` przyjmuje jako `callId` UUID kontaktu, ignoruje błąd adaptera telefonii i woła `assignAgent` bez sprawdzenia, czy kontakt był temu agentowi przydzielony. `assignAgent` zapisuje dla kontaktu bez agenta w statusie `QUEUED`/`ASSIGNED`/`ACTIVE`, dowolnego kanału.
+
+**Czy coś legalnego zależy od zmiany `agentId` przez agenta:**
+- Frontend: **nie** — w `frontend/src/app` nie ma wywołania `PATCH /api/contacts/{id}` ani `POST /api/contacts`; jedyny `PATCH` kontaktu to `/{id}/disposition`.
+- Backend: `updateContact` woła tylko `ContactController`; przydział idzie przez routing i `assignAgent`.
+- `answer` to zwykła ścieżka odbierania telefonu — nie wolno jej zepsuć (także dla połączeń przypisywanych dopiero przy odebraniu, konsultacji i transferu).
+- Nie sprawdzone: klienci zewnętrzni API.
+
+**Potwierdzone czytaniem kodu; niczego nie uruchomiono i nie ma testu odtwarzającego.**
+
+**Propozycja:** dla roli `AGENT` odrzucać w `PATCH` każde `agentId` różne od obecnego (`409`), także własne dla kontaktu bez agenta. W `answer` pozwolić na przypisanie tylko, gdy kontakt rzeczywiście był temu agentowi zaoferowany (źródło prawdy o ofercie do ustalenia — nie analizowane). `POST /api/contacts` też przyjmuje dowolne `agentId` od agenta: sprawdzić i ograniczyć do własnego lub pustego.
+
+**Kryteria akceptacji:**
+- [ ] `AGENT`: `PATCH` z `agentId` na kontakcie bez agenta → `409`, `agent_id` bez zmian, transkrypt nadal `409`
+- [ ] `AGENT`: `PATCH` przepisujący własny kontakt na inną osobę → `409`; pozostałe pola `PATCH` działają jak dotąd
+- [ ] `SUPERVISOR`/`ADMIN` mogą zmieniać `agentId`
+- [ ] `answer` z UUID kontaktu niezaoferowanego agentowi nie przypisuje go; odebranie zaoferowanego połączenia, konsultacja i transfer działają (testy)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** kontrole odczytu z BE-315; korekta historycznych przypisań.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`, próba odebrania połączenia na local-demo.
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 ---

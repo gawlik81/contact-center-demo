@@ -3,6 +3,7 @@ package com.contactcenter.domain.voicebot.elevenlabs;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.contact.TranscriptFormat;
 import com.contactcenter.security.TenantContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,8 +38,8 @@ public class ElevenLabsPostCallService {
 
     static final String TYPE_TRANSCRIPTION = "post_call_transcription";
     static final String LANGUAGE = "pl";
-    static final String AGENT_LABEL = "Bot: ";
-    static final String CALLER_LABEL = "Klient: ";
+    static final String AGENT_LABEL = TranscriptFormat.BOT_LABEL;
+    static final String CALLER_LABEL = TranscriptFormat.CUSTOMER_LABEL;
     private static final int MAX_METADATA_TEXT = 200;
     /**
      * A delivery tag of expressive TTS, such as {@code [slow]} or {@code [clears throat]}: at most three words of

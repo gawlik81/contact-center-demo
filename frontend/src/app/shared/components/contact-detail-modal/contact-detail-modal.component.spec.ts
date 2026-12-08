@@ -32,6 +32,9 @@ describe('ContactDetailModalComponent', () => {
   const getEmailPreview = vi.fn();
   const getEmailMessageEmlUrl = vi.fn();
   const getRecordingUrl = vi.fn();
+  const getTranscriptions = vi.fn();
+  const getRelatedContacts = vi.fn();
+  const getContactEvents = vi.fn();
   const error = vi.fn();
   let clickSpy: ReturnType<typeof vi.spyOn>;
   let clicked: HTMLAnchorElement[];
@@ -55,6 +58,9 @@ describe('ContactDetailModalComponent', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    getTranscriptions.mockReturnValue(of([]));
+    getRelatedContacts.mockReturnValue(of([]));
+    getContactEvents.mockReturnValue(of([]));
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
     };
@@ -84,8 +90,9 @@ describe('ContactDetailModalComponent', () => {
             getEmailPreview,
             getEmailMessageEmlUrl,
             getRecordingUrl,
-            getRelatedContacts: () => of([]),
-            getContactEvents: () => of([]),
+            getTranscriptions,
+            getRelatedContacts,
+            getContactEvents,
           },
         },
       ],
@@ -402,5 +409,207 @@ describe('ContactDetailModalComponent', () => {
     expect(getEmailPreview).not.toHaveBeenCalled();
     expect(el().querySelector('#contact-section-recording')).not.toBeNull();
     expect(el().querySelector('#contact-section-email')).toBeNull();
+  });
+
+  describe('transcript section', () => {
+    const t = pl.contactDetailModal;
+    const bot = {
+      transcriptionId: 't1',
+      source: 'VOICEBOT',
+      language: 'pl',
+      segments: [
+        { speaker: 'BOT', text: 'Dzień dobry' },
+        { speaker: 'CUSTOMER', text: 'Chcę złożyć\nreklamację' },
+      ],
+    };
+    const recording = {
+      transcriptionId: 't2',
+      source: 'RECORDING',
+      language: 'de',
+      segments: [{ speaker: null, text: '<img src="x" onerror="alert(1)">' }],
+    };
+
+    const section = (): HTMLElement | null =>
+      el().querySelector('section[aria-labelledby="contact-section-transcript"]');
+    const notice = (): string =>
+      section()!.querySelector('.transcript-notice')!.textContent!.trim();
+    const live = (): HTMLElement => el().querySelector('.transcript-live')!;
+    const texts = (): string[] =>
+      Array.from(el().querySelectorAll('.transcript__text')).map((n) => n.textContent!);
+
+    it('shows every transcript in API order with source headings and speaker labels', () => {
+      getTranscriptions.mockReturnValue(of([bot, recording]));
+      open({ channel: 'PHONE' });
+
+      expect(getTranscriptions).toHaveBeenCalledTimes(1);
+      expect(getTranscriptions).toHaveBeenCalledWith('c1');
+      const headings = Array.from(el().querySelectorAll('h3.transcript__source')).map((n) =>
+        n.textContent!.trim(),
+      );
+      expect(headings).toEqual([t.transcriptSourceVOICEBOT, t.transcriptSourceRECORDING]);
+      const speakers = Array.from(el().querySelectorAll('.transcript__speaker')).map((n) =>
+        n.textContent!.trim(),
+      );
+      expect(speakers).toEqual([t.transcriptSpeakerBOT, t.transcriptSpeakerCUSTOMER]);
+      // Exact text: line breaks kept, no template whitespace leaking into pre-wrap content.
+      expect(texts()).toEqual([
+        'Dzień dobry',
+        'Chcę złożyć\nreklamację',
+        recording.segments[0].text,
+      ]);
+    });
+
+    it('renders content as text only and marks its language', () => {
+      getTranscriptions.mockReturnValue(of([recording]));
+      open({ channel: 'PHONE' });
+
+      expect(section()!.querySelector('img')).toBeNull();
+      expect(el().querySelector('.transcript__text')!.getAttribute('lang')).toBe('de');
+    });
+
+    it('exposes the scroll area as a focusable group named differently from the section', () => {
+      getTranscriptions.mockReturnValue(of([bot]));
+      open({ channel: 'PHONE' });
+
+      const area = el().querySelector('.transcript')!;
+      expect(area.getAttribute('role')).toBe('group');
+      expect(area.getAttribute('tabindex')).toBe('0');
+      expect(area.getAttribute('aria-label')).toBe(t.transcriptContent);
+      expect(t.transcriptContent).not.toBe(t.sectionTranscript);
+      expect(section()!.querySelector('[role="region"]')).toBeNull();
+    });
+
+    it('announces loading and the result through a live region mounted beforehand', () => {
+      const contact = new Subject<unknown>();
+      const response = new Subject<unknown>();
+      getContact.mockReturnValue(contact);
+      getTranscriptions.mockReturnValue(response);
+      fixture.componentRef.setInput('contactId', 'c1');
+      fixture.detectChanges();
+
+      const region = live();
+      expect(region.getAttribute('role')).toBe('status');
+      expect(region.textContent!.trim()).toBe('');
+
+      contact.next({ ...base, channel: 'PHONE' });
+      fixture.detectChanges();
+      expect(live()).toBe(region);
+      expect(region.textContent!.trim()).toBe(t.loadingTranscript);
+
+      response.next([]);
+      fixture.detectChanges();
+      expect(region.textContent!.trim()).toBe(t.transcriptEmpty);
+      expect(section()!.querySelector('[role="status"]')).toBeNull();
+    });
+
+    it.each([400, 404])('offers no retry for a permanent %i error', (status) => {
+      getTranscriptions.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      open({ channel: 'PHONE' });
+
+      expect(section()!.textContent).toContain(t.errorTranscript);
+      expect(section()!.querySelector('button')).toBeNull();
+    });
+
+    it.each([0, 408, 429, 503])('offers retry for a transient %i error', (status) => {
+      getTranscriptions.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      open({ channel: 'PHONE' });
+
+      expect(section()!.querySelector('.inline-error .btn-link')).not.toBeNull();
+    });
+
+    it.each([[[]], [[{ ...bot, segments: [] }]]])('shows a neutral empty state for %j', (list) => {
+      getTranscriptions.mockReturnValue(of(list));
+      open({ channel: 'PHONE' });
+
+      expect(notice()).toBe(t.transcriptEmpty);
+      expect(section()!.querySelector('.transcript')).toBeNull();
+      expect(section()!.querySelector('.inline-error')).toBeNull();
+    });
+
+    it.each([403, 409])('explains a %i as missing permission, without retry or toast', (status) => {
+      getTranscriptions.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      open({ channel: 'PHONE' });
+
+      expect(notice()).toBe(t.transcriptForbidden);
+      expect(section()!.querySelector('button')).toBeNull();
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it('offers retry after a failure, keeps focus in the section and leaves the rest usable', () => {
+      getTranscriptions.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+      open({ channel: 'PHONE', recordingUrl: 's3://rec.mp3' });
+
+      expect(section()!.textContent).toContain(t.errorTranscript);
+      expect(el().querySelector('#contact-section-recording')).not.toBeNull();
+      expect(error).not.toHaveBeenCalled();
+
+      document.body.appendChild(el());
+      getTranscriptions.mockReturnValue(of([bot]));
+      section()!.querySelector<HTMLButtonElement>('.inline-error .btn-link')!.click();
+      fixture.detectChanges();
+
+      expect(texts()[0]).toBe('Dzień dobry');
+      expect(document.activeElement?.id).toBe('contact-section-transcript');
+      el().remove();
+    });
+
+    it.each(['EMAIL', 'SOCIAL'])('is neither requested nor shown for %s', (channel) => {
+      getEmailPreview.mockReturnValue(of({ messages: [], totalMessages: 0, truncated: false }));
+      open({ channel });
+
+      expect(getTranscriptions).not.toHaveBeenCalled();
+      expect(section()).toBeNull();
+    });
+
+    it('drops a late response of the previous contact after switching to a related one', () => {
+      const first = new Subject<unknown>();
+      const second = new Subject<unknown>();
+      getTranscriptions.mockReturnValueOnce(first).mockReturnValueOnce(second);
+      open({ channel: 'PHONE' });
+
+      getContact.mockReturnValue(of({ ...base, contactId: 'c2', channel: 'PHONE' }));
+      fixture.componentInstance.openRelatedContact('c2');
+      second.next([recording]);
+      first.next([bot]);
+      fixture.detectChanges();
+
+      expect(getTranscriptions).toHaveBeenLastCalledWith('c2');
+      expect(texts()).toEqual([recording.segments[0].text]);
+    });
+
+    it('cancels the request when the modal is closed', () => {
+      const pending = new Subject<unknown>();
+      getTranscriptions.mockReturnValue(pending);
+      open({ channel: 'PHONE' });
+
+      fixture.componentInstance.close();
+
+      expect(pending.observed).toBe(false);
+    });
+  });
+
+  it.each([
+    ['events', getContactEvents],
+    ['related contacts', getRelatedContacts],
+  ])('cancels a pending %s request when switching to a related contact', (_name, request) => {
+    const pending = new Subject<unknown>();
+    request.mockReturnValueOnce(pending);
+    open({ channel: 'PHONE' });
+    expect(pending.observed).toBe(true);
+
+    fixture.componentInstance.openRelatedContact('c2');
+
+    expect(pending.observed).toBe(false);
+  });
+
+  it('cancels a pending recording request when switching to a related contact', () => {
+    const pending = new Subject<unknown>();
+    getRecordingUrl.mockReturnValue(pending);
+    open({ channel: 'PHONE', recordingUrl: 's3://rec.mp3' });
+    fixture.componentInstance.loadRecording();
+
+    fixture.componentInstance.openRelatedContact('c2');
+
+    expect(pending.observed).toBe(false);
   });
 });

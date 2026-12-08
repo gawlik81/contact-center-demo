@@ -4057,3 +4057,39 @@ _Brak._
 
 ### Summary
 4/5 — mozna commitowac; specy celowane 85/85, prettier czysty; ticket zamknac dopiero po sprawdzeniu na zywo.
+
+## Review: FE-191 sekcja „Transkrypt” w contact-detail-modal (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+Uruchomione: specy modala i `ContactService` 35/35, ESLint i Prettier czyste na zmienionych plikach. Bez sprawdzenia w przeglądarce.
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+_None identified._ Treść idzie przez `textContent`; `contactChange$` anuluje spóźnione odpowiedzi.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **[Low] [component.html, stan loading]** `role="status"` montowany razem z `aria-label`, bez treści: czytnik zwykle nic nie ogłosi. Tekst `loadingTranscript` powinien trafiać do stałego `.transcript-notice`.
+  - **Status:** ✅ Naprawione (2026-12-08). Live region `.transcript-live` (`sr-only`, `role="status"`) montowany razem z dialogiem, przed stanami transkryptu; ogłasza ładowanie, stan pusty i brak uprawnień. Czytnika ekranu nie sprawdzano ręcznie.
+- **[Low] [component.html]** `section` i wewnętrzny `role="region"` mają tę samą nazwę (dwa punkty orientacyjne „Transkrypt”). Można użyć `role="group"` na obszarze przewijanym.
+  - **Status:** ✅ Naprawione (2026-12-08). Obszar przewijany to `role="group"` z własną nazwą (`transcriptContent`).
+- **[Low] [component.ts loadTranscriptions]** 404 i inne trwałe 4xx pokazują „Ponów” (email preview rozróżnia to przez `emailPreviewRetryable`).
+  - **Status:** ✅ Naprawione (2026-12-08). Wspólne `isRetryableStatus` z email preview: trwałe 4xx bez „Ponów”, 408/429/5xx/0 z ponowieniem.
+- **[Low] [i18n transcriptEmpty]** „nie powstał lub został usunięty” jest nieprecyzyjne dla świeżej rozmowy, zanim dojdzie webhook post-call lub transkrypcja nagrania.
+  - **Status:** ✅ Naprawione (2026-12-08). Tekst obejmuje świeżą rozmowę (pl/en/de/uk).
+- **[Low] testy** Nowe `takeUntil` dla events i related nie mają testu (mocki zwracają `of([])`); przetestowane jest tylko nagranie i transkrypt.
+  - **Status:** ✅ Naprawione (2026-12-08). Testy anulowania `events` i `related` przy przejściu na powiązany kontakt.
+
+### Co widzi AGENT
+- Kontakt własny: transkrypt. Kontakt bez agenta: modal się otwiera, sekcja pokazuje brak uprawnień, ale nagranie tej rozmowy nadal można odtworzyć (reguła `/recording`, poza zakresem ticketu). Cudzy kontakt (z historii klienta lub „ostatni kontakt”): `getContact` zwraca 409, więc cały modal jest w stanie błędu, z dwoma toastami (istniało wcześniej).
+
+### Positive Observations
+- `takeUntil(contactChange$)` na events, related i recording jest poprawne (przed `catchError`); naprawia realne ryzyko pokazania nagrania poprzedniego kontaktu. Pozostawiony `relatedLoading=true` po anulowaniu jest niewidoczny i nadpisywany.
+- Obsługa `speaker=null` i `language=null` zgodna z kontraktem; 403/409 bez ponawiania i bez toastu.
+- Klucze i18n kompletne w pl/en/de/uk; testy sprawdzają dokładny tekst, brak HTML, spóźnioną odpowiedź i fokus po ponowieniu.
+
+### Summary
+4/5 — można commitować; ticket zamknąć po sprawdzeniu w przeglądarce (także 640x480).

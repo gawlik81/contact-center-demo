@@ -6,6 +6,7 @@ import com.contactcenter.api.contact.dto.ContactPhase;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.api.contact.dto.ContactTranscriptionResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.api.contact.dto.DispositionRequest;
 import com.contactcenter.api.contact.dto.EmailPreviewResponse;
@@ -15,6 +16,7 @@ import com.contactcenter.api.telephony.dto.TransferCallRequest;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.domain.exception.TranscriptAccessDeniedException;
 import com.contactcenter.domain.email.EmailAttachmentKeys;
 import com.contactcenter.domain.email.EmailMessage;
 import com.contactcenter.domain.recording.RecordingException;
@@ -1231,6 +1233,32 @@ class ContactServiceImpl implements ContactService {
         return contactEventService.getHistory(contactId, tenantId)
                 .stream()
                 .map(ContactEventResponse::from)
+                .toList();
+    }
+
+    // =========================================================================
+    // Transcripts (BE-313)
+    // =========================================================================
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ContactTranscriptionResponse> getTranscriptions(
+            UUID contactId, UUID tenantId, UUID userId, boolean isAgent) {
+
+        Contact contact = findContactOrThrow(contactId, tenantId);
+
+        // Stricter than the other reads of a contact: a missing agentId does not open the transcript to agents.
+        if (isAgent && !userId.equals(contact.getAgentId())) {
+            throw new TranscriptAccessDeniedException(
+                    "Agent może przeglądać tylko transkrypty własnych kontaktów: " + contactId);
+        }
+
+        // A reprocessed recording is stored again with the same content; the oldest row is kept.
+        Set<String> seen = new HashSet<>();
+        return contactTranscriptionRepository.findAllByContactId(contactId, tenantId)
+                .stream()
+                .filter(row -> seen.add(row.content()))
+                .map(TranscriptFormat::toResponse)
                 .toList();
     }
 

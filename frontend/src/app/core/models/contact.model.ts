@@ -103,3 +103,17 @@ export interface ContactEventResponse {
   durationSeconds: number | null;
   metadata: Record<string, string>;
 }
+
+/** One utterance; `speaker` is null when the source has no speaker separation (recording). */
+export interface TranscriptSegment {
+  speaker: 'BOT' | 'CUSTOMER' | null;
+  text: string;
+}
+
+/** Element of `GET /api/contacts/{id}/transcriptions` (BE-313). */
+export interface ContactTranscription {
+  transcriptionId: string;
+  source: 'VOICEBOT' | 'RECORDING';
+  language: string | null;
+  segments: TranscriptSegment[];
+}

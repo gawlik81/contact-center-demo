@@ -736,3 +736,69 @@
   color: var(--text-2);
   font-size: 0.875rem;
 }
+
+// ── Transcript (read-only) ─────────────────────────────────────────────────
+.transcript-notice {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.transcript {
+  max-height: min(20rem, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-md);
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  &__block + &__block {
+    border-top: 1px solid var(--border-strong);
+  }
+
+  &__block {
+    padding-bottom: 0.75rem;
+  }
+
+  // Stays visible while its block scrolls, so the source of the text is never ambiguous.
+  &__source {
+    position: sticky;
+    top: 0;
+    margin: 0 0 0.5rem;
+    padding: 0.5rem 0.875rem;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-1);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text-1);
+  }
+
+  &__segment {
+    padding: 0 0.875rem;
+
+    & + & {
+      margin-top: 0.625rem;
+    }
+  }
+
+  &__speaker {
+    display: block;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--text-2);
+  }
+
+  &__text {
+    margin: 0;
+    font-size: var(--fs-sm);
+    line-height: 1.55;
+    color: var(--text-1);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

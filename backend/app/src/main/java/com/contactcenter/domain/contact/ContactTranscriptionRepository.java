@@ -149,6 +149,26 @@ class ContactTranscriptionRepository extends TenantAwareRepository {
         return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
     }
 
+    /** All transcripts of the contact, oldest first (BE-313). */
+    @Transactional(readOnly = true)
+    public List<TranscriptionRow> findAllByContactId(UUID contactId, UUID tenantId) {
+        setTenantContextInDb(tenantId);
+
+        return jdbcTemplate.query("""
+                SELECT transcription_id, content, language
+                FROM contact_transcription
+                WHERE contact_id = ?::uuid
+                  AND tenant_id  = ?::uuid
+                ORDER BY created_at, transcription_id
+                """,
+                (rs, rowNum) -> new TranscriptionRow(
+                        rs.getObject("transcription_id", UUID.class),
+                        rs.getString("content"),
+                        rs.getString("language")),
+                contactId.toString(),
+                tenantId.toString());
+    }
+
     // =========================================================================
     // BE-113: Retencja – usuwanie batchowane (EPIC-29)
     // =========================================================================

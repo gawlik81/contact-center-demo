@@ -1422,6 +1422,36 @@ class ContactRepository extends TenantAwareRepository {
     return updated;
   }
 
+  /**
+   * BE-312: completes a contact that is STILL in {@code IVR} (the voicebot ended the call itself). A contact that
+   * was queued or already ended in the meantime is left untouched. No {@code started_at}, like
+   * {@link #updateQueueId}: the caller does not know the partition.
+   *
+   * @return updated rows (0 = not in IVR any more, other tenant or not found)
+   */
+  @Transactional
+  public int completeIfInIvr(UUID contactId, UUID tenantId, Instant endedAt) {
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET status     = 'COMPLETED',
+                   ended_at   = ?,
+                   updated_at = NOW()
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND status     = 'IVR'
+            """,
+        java.sql.Timestamp.from(endedAt), contactId.toString(), tenantId.toString());
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] completeIfInIvr: contactId={}, rows={}", contactId, updated);
+    return updated;
+  }
+
   // =========================================================================
   // Aktualizacja agent_id (attended transfer – przepisanie kontaktu na Agent2)
   // =========================================================================

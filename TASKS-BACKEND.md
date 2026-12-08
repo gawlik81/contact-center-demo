@@ -58,6 +58,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 7 | 1 | 3 | 0 | 11 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -66,7 +67,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| **RAZEM** | | **240** | **0** | **61** | **3** | **304** | |
+| **RAZEM** | | **247** | **1** | **64** | **3** | **315** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -12816,9 +12817,9 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 6/10** · ✅ 6 · 🔧 1 · ⬜ 3 · 🚫 0
+**Ukończone 7/11** · ✅ 7 · 🔧 1 · ⬜ 3 · 🚫 0
 
-**Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310 oraz FE-190. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
+**Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310, BE-312 oraz FE-190. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
 
 **Kolejność:** BE-302 (część A) → **BE-301 (spike, bramka go/no-go)** → BE-304 → BE-305 → BE-306 → BE-308; BE-304 + BE-305 → BE-307; BE-306 → FE-190; BE-309 po BE-305..308; BE-310 na końcu. BE-303 można robić równolegle od początku. **Przy NO-GO w BE-301 pozostałe tickety (poza BE-303) nie startują.**
 
@@ -13020,7 +13021,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Blokuje:** BE-309, BE-310
 **Agent:** `backend-dev-expert`
 
-**Opis:** `POST /api/webhooks/elevenlabs/post-call`. Weryfikacja podpisu na **surowym** body przed parsowaniem, z kontrolą wieku znacznika czasu. **Formuła HMAC i tolerancja — do weryfikacji** (strona dokumentacji post-call webhooks ich nie opisuje, odsyła do SDK): ustalić na podstawie kodu oficjalnego SDK i potwierdzić prawdziwą dostawą; nie implementować z pamięci. Korelacja przez token sesji z `data.conversation_initiation_client_data.dynamic_variables`. Zapis: transkrypt (z oznaczeniem mówcy) przez `ContactService#saveTranscription(..., "pl")`; do metadanych etapu `VOICEBOT`: `conversation_id`, `call_duration_secs`, `cost` (jednostkę zweryfikować), powód zakończenia. Rozmowa bez eskalacji: zamknąć etap `VOICEBOT` z `outcome="COMPLETED"` oraz etap `IVR` (B4 z code review BE-304/305). Metadane scalać przez `ContactEventService#mergeVoicebotMetadata` (BE-306) i nie nadpisywać `outcome="ESCALATED"`.
+**Opis:** `POST /api/webhooks/elevenlabs/post-call`. Weryfikacja podpisu na **surowym** body przed parsowaniem, z kontrolą wieku znacznika czasu. **Formuła HMAC i tolerancja — do weryfikacji** (strona dokumentacji post-call webhooks ich nie opisuje, odsyła do SDK): ustalić na podstawie kodu oficjalnego SDK i potwierdzić prawdziwą dostawą; nie implementować z pamięci. Korelacja przez token sesji z `data.conversation_initiation_client_data.dynamic_variables`. Zapis: transkrypt (z oznaczeniem mówcy) przez `ContactService#saveTranscription(..., "pl")`; do metadanych etapu `VOICEBOT`: `conversation_id`, `call_duration_secs`, `cost` (jednostkę zweryfikować), powód zakończenia. Etapy `VOICEBOT` i `IVR` zamyka już BE-312 (B4 z code review BE-304/305); rozmowa zakończona przez bota ma `outcome="COMPLETED_BY_BOT"` — nie nadpisywać. Metadane scalać przez `ContactEventService#mergeVoicebotMetadata` (BE-306) i nie nadpisywać `outcome="ESCALATED"`.
 
 **nginx:** dedykowane `location ^~ /api/webhooks/elevenlabs/` w `nginx/nginx-local-demo.conf` z `client_max_body_size 2m` (propozycja; zmierzyć realny rozmiar dla 10-minutowej rozmowy) i taki sam limit w aplikacji. Audio webhook pozostaje wyłączony.
 
@@ -13103,6 +13104,28 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 **Definicja ukończenia (DoD):** raport zatwierdzony przez właściciela.
 **Zależności:** `Zależy od` BE-302, BE-303, BE-306..BE-309, FE-190; `Blokuje` brak.
+
+### BE-312 – Status kontaktu i etapy po rozmowie zakończonej w bocie; przekierowanie po udanej eskalacji
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-308
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i próby na żywo (pożegnanie → `COMPLETED`/`COMPLETED_BY_BOT`, rozłączenie w trakcie → `ABANDONED`; etapy IVR i VOICEBOT zamknięte). Poprawki po code review bez drugiego przeglądu
+**Blokuje:** BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** Z testów na żywo. (1) Rozmowa zakończona przez bota dostawała `ABANDONED`, a etapy `IVR` i `VOICEBOT` zostawały otwarte. (2) Po udanej eskalacji Twilio potrafi wykonać `<Redirect>` po `<Connect>`; skutek jest nieszkodliwy (ta sama konferencja, bez drugiego kolejkowania), błędne były komentarze w kodzie.
+
+**Decyzja właściciela:** zakończenie przez bota (`HANGUP_END_CALL`) → `COMPLETED`; rozłączenie klienta w trakcie rozmowy z botem → `ABANDONED`; w obu przypadkach etapy zamknięte. Zaakceptowane: rozmowy `COMPLETED` w bocie wchodzą do liczników i czasu obsługi platformy i obniżają FCR.
+
+**Kryteria akceptacji:**
+- [x] `HANGUP_END_CALL`: warunkowo `IVR` → `COMPLETED` przed zwróceniem TwiML, wynik `COMPLETED_BY_BOT`, zamknięte `VOICEBOT` i `IVR`; błąd zapisu nie zmienia TwiML
+- [x] Koniec połączenia (każde, także bez bota i bez sesji w Redis) zamyka otwarte `VOICEBOT` i `IVR`, bez zmiany wyników `ESCALATED`/`FALLBACK`
+- [x] Stream-end po udanej eskalacji zwraca TwiML konferencji bez drugiego kolejkowania; linia `Stream end:` ma `handoffDone`
+
+**Definicja ukończenia (DoD):** testy, code review, próba na żywo.
+**Zależności:** `Zależy od` BE-308; `Blokuje` BE-310.
 
 ---
 

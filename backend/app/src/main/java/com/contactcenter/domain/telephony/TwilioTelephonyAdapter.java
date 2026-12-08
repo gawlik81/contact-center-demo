@@ -2159,6 +2159,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
     CallEvent.EventType eventType = mapTwilioStatusToEventType(callStatus, isOutbound);
 
+    // Contact of the call, for closing its stages at the end; may be recovered from the DB below.
+    UUID endedContactId = existing != null ? existing.getContactId() : null;
+
     if (existing == null) {
       if (isOutbound) {
         // Twilio wysłał webhook outbound zanim sesja Redis została zarejestrowana.
@@ -2216,7 +2219,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         if (mappedStatus == CallSession.CallStatus.ENDED && contactId != null) {
           log.info("[TwilioAdapter] Sesja nieznana – webhook ENDED bez wcześniejszej sesji, " +
                    "zapisuję ABANDONED: callSid={}, contactId={}", callSid, contactId);
-          contactService.updateContactStatusOnTelephonyEvent(
+          contactService.updateContactStatusIfNotTerminal(
               contactId, tenantId, "ABANDONED", Instant.now());
           contactEventService.closeQueue(contactId, tenantId);
           contactEventService.closeAgent(contactId, tenantId);
@@ -2245,6 +2248,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         updated = updated.withEndedAt(webhookEndedAt);
       }
       saveSession(updated);
+      endedContactId = updated.getContactId();
 
       // OUTBOUND race condition fix:
       // Gdy klient odbierze telefon, Twilio wysyła StatusCallback z CallStatus=in-progress.
@@ -2292,6 +2296,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           if (recoveredContactId != null) {
             updated = updated.withContactId(recoveredContactId);
             saveSession(updated);
+            endedContactId = recoveredContactId;
             log.info("[TwilioAdapter] Odtworzono contactId z DB dla outbound: callSid={}, contactId={}",
                 callSid, recoveredContactId);
           }
@@ -2323,10 +2328,22 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
     }
 
+    if (endedContactId == null) {
+      endedContactId = existing.getContactId();
+    }
+
     if (mappedStatus == CallSession.CallStatus.ENDED) {
       // Klient mógł rozłączyć się będąc jeszcze w IVR (przed HANGUP/QUEUE_TRANSFER) –
       // usuń osieroconą sesję IVR, jeśli istnieje.
       stringRedisTemplate.delete(IVR_SESSION_KEY_PREFIX + callSid);
+
+      // BE-312: nothing else closes the IVR / VOICEBOT stages of a caller who hangs up there. Only open stages
+      // are touched, so an outcome written earlier (escalation, fallback, bot) stays.
+      if (endedContactId != null && existing.getTenantId() != null
+          && !"CONSULTATION".equals(existing.getDirection())) {
+        contactEventService.closeVoicebotIfOpen(endedContactId, existing.getTenantId());
+        contactEventService.closeIvrIfOpen(endedContactId, existing.getTenantId());
+      }
     }
 
     if (eventType != null) {

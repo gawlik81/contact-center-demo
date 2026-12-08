@@ -105,12 +105,21 @@ class ContactEventServiceImpl implements ContactEventService {
      *
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta
-     * @param outcome   wynik sesji voicebota (np. "TRANSFERRED", "ABANDONED") – pomijany przy zamykaniu,
-     *                  powinien być przekazany do metadata przy openVoicebot
+     * @param outcome   not persisted; to keep it use {@link #mergeVoicebotMetadata}
      */
     @Override
     public void closeVoicebot(UUID contactId, UUID tenantId, String outcome) {
         closeStage(contactId, tenantId, "VOICEBOT");
+    }
+
+    @Override
+    public void closeIvrIfOpen(UUID contactId, UUID tenantId) {
+        closeStage(contactId, tenantId, "IVR", Instant.now(), false);
+    }
+
+    @Override
+    public void closeVoicebotIfOpen(UUID contactId, UUID tenantId) {
+        closeStage(contactId, tenantId, "VOICEBOT", Instant.now(), false);
     }
 
     // =========================================================================

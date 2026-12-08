@@ -12,8 +12,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Decides what happens to a caller who is still on the line after the agent's stream has closed (BE-308). A hang-up
- * or an escalation never gets here: both stop the TwiML that leads here.
+ * Decides what happens to a caller who is still on the line after the agent's stream has closed (BE-308). A caller
+ * who hangs up never gets here. A successful escalation can: Twilio was seen to run the redirect that follows the
+ * stream even though the call had been given new TwiML. That is harmless - the answer leads to the same wait
+ * conference and the contact is not queued again.
+ *
+ * <p>A call the agent ended is completed here, before the hang-up (BE-312).
  *
  * <p>The call is hung up only on proof that the agent ended it on purpose ({@code end_call} as termination reason or in
  * the transcript)
@@ -78,6 +82,7 @@ public class ElevenLabsStreamEndService {
         private String endCall = "unknown";
         private String terminationReason = "";
         private boolean escalationRequested;
+        private String handoffDone = "unknown";
     }
 
     /**
@@ -99,6 +104,7 @@ public class ElevenLabsStreamEndService {
             }
             seen.contactId = session.contactId();
             seen.escalationRequested = handoffStore.isRequested(session.contactId());
+            seen.handoffDone = handoffDone(session.contactId());
 
             FallbackReason reason;
             if (seen.escalationRequested) {
@@ -113,6 +119,7 @@ public class ElevenLabsStreamEndService {
                     seen.endCall = String.valueOf(conversation.get().endedByAgent());
                     seen.terminationReason = conversation.get().terminationReason();
                     if (conversation.get().agentEnded()) {
+                        escalationService.completeEndedByBot(session);
                         return answer(Decision.HANGUP_END_CALL, HANGUP_TWIML, callSid, attempt, retried, seen);
                     }
                     if (!conversation.get().finished() && attempt < MAX_RECHECKS
@@ -147,9 +154,19 @@ public class ElevenLabsStreamEndService {
 
     private String answer(Decision decision, String twiml, String callSid, int attempt, boolean retried, Seen seen) {
         log.info("[ElevenLabs] Stream end: decision={}, status={}, endCall={}, terminationReason=\"{}\", "
-                 + "attempt={}, retried={}, escalationRequested={}, callSid={}, contactId={}", decision, seen.status,
-                seen.endCall, seen.terminationReason, attempt, retried, seen.escalationRequested, callSid, seen.contactId);
+                 + "attempt={}, retried={}, escalationRequested={}, handoffDone={}, callSid={}, contactId={}",
+                decision, seen.status, seen.endCall, seen.terminationReason, attempt, retried,
+                seen.escalationRequested, seen.handoffDone, callSid, seen.contactId);
         return twiml;
+    }
+
+    /** For the log line only, so a failure here changes nothing. */
+    private String handoffDone(UUID contactId) {
+        try {
+            return String.valueOf(handoffStore.isDone(contactId));
+        } catch (Exception e) {
+            return "unknown";
+        }
     }
 
     private Optional<ElevenLabsClient.Conversation> read(ElevenLabsBotSession session) {

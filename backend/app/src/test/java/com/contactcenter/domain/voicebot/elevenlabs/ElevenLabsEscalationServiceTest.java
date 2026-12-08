@@ -179,6 +179,57 @@ class ElevenLabsEscalationServiceTest {
     }
 
     @Test
+    @DisplayName("stream-end po udanej eskalacji: TwiML konferencji, bez drugiego kolejkowania (BE-312)")
+    void streamEndAfterSuccessfulEscalation(CapturedOutput output) {
+        sessions.saveForCall(new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1"));
+        when(ivr.buildQueueWaitTwiml(eq(contactId), eq(queueId), eq(tenant), eq(BASE), anyString())).thenReturn(TWIML);
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+        contactStatus("QUEUED");
+        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
+        properties.setTenantId(tenant);
+        ElevenLabsClient client = mock(ElevenLabsClient.class);
+        ElevenLabsStreamEndService streamEnd =
+                new ElevenLabsStreamEndService(properties, sessions, client, service, handoffs, BASE);
+
+        assertThat(streamEnd.twimlAfterStream(callSid, 0, 0, false)).isEqualTo(TWIML);
+
+        verify(contacts, times(1)).updateQueueId(contactId, tenant, queueId);
+        verify(contacts, never()).completeIvrContact(any(), any(), any());
+        verify(events, times(1)).openQueue(eq(contactId), eq(tenant), eq(queueId), eq("Obsluga"), any());
+        published();
+        verifyNoInteractions(client);
+        assertThat(output.getOut()).contains("Stream end: decision=QUEUE", "handoffDone=true");
+    }
+
+    @Test
+    @DisplayName("bot sam zakonczyl rozmowe: kontakt COMPLETED, wynik i zamkniete etapy (BE-312)")
+    void completedByBot() {
+        List<UUID> contexts = new ArrayList<>();
+        when(contacts.completeIvrContact(eq(contactId), eq(tenant), any()))
+                .thenAnswer(i -> contexts.add(TenantContext.getTenantIdOrNull()));
+
+        service.completeEndedByBot(new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1"));
+
+        assertThat(contexts).containsExactly(tenant);
+        verify(events).mergeVoicebotMetadata(contactId, tenant, Map.of("outcome", "COMPLETED_BY_BOT"));
+        verify(events).closeVoicebotIfOpen(contactId, tenant);
+        verify(events).closeIvrIfOpen(contactId, tenant);
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("bot zakonczyl rozmowe, kontakt juz nie w IVR albo blad zapisu: bez wyniku i bez wyjatku (BE-312)")
+    void completedByBotSkipped() {
+        ElevenLabsBotSession session = new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1");
+        service.completeEndedByBot(session);
+
+        doThrow(new IllegalStateException("db down")).when(contacts).completeIvrContact(any(), any(), any());
+        service.completeEndedByBot(session);
+
+        verifyNoInteractions(events);
+    }
+
+    @Test
     @DisplayName("powtorne wywolanie: ten sam sukces, jedno przekierowanie i jedna publikacja")
     void repeatedCall() {
         assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);

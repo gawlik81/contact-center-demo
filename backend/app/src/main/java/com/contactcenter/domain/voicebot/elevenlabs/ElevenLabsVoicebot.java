@@ -152,8 +152,9 @@ public class ElevenLabsVoicebot {
     }
 
     /**
-     * Twilio runs what follows {@code <Connect><Stream>} only when the other side closes the stream (not after a
-     * hang-up or a REST redirect). The TwiML has passed the client's allow-list, so it ends with the response tag.
+     * Twilio runs what follows {@code <Connect><Stream>} when the other side closes the stream, not after a hang-up.
+     * It can also run it after a REST redirect of a successful escalation (seen live), so the stream-end endpoint
+     * has to be safe then. The TwiML has passed the client's allow-list, so it ends with the response tag.
      */
     private String continueAfterStream(String twiml, UUID tenantId) {
         // Without the ">": XML allows whitespace before it.

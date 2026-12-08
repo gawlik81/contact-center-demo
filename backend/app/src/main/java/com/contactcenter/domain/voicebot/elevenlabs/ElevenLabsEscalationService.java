@@ -93,6 +93,7 @@ public class ElevenLabsEscalationService {
 
     private static final String OUTCOME_ESCALATED = "ESCALATED";
     private static final String OUTCOME_FALLBACK = "FALLBACK";
+    private static final String OUTCOME_COMPLETED_BY_BOT = "COMPLETED_BY_BOT";
 
     static final String ROUTING_KEY_CONTACT_QUEUED = "contact.queued";
     /** Delays of the retries of the steps that follow a successful redirect. */
@@ -201,6 +202,31 @@ public class ElevenLabsEscalationService {
                     session.contactId(), e.getClass().getSimpleName());
         }
         return result[0];
+    }
+
+    /**
+     * The agent ended the call on purpose (BE-312): completes the contact still in IVR and closes its bot stages.
+     * Must run before the hang-up TwiML is returned, or the status callback marks the contact ABANDONED.
+     * Never throws; sets and restores TenantContext itself.
+     */
+    public void completeEndedByBot(ElevenLabsBotSession session) {
+        UUID tenantId = session.tenantId();
+        UUID contactId = session.contactId();
+        try {
+            asTenant(tenantId, () -> {
+                if (!contactService.completeIvrContact(contactId, tenantId, Instant.now())) {
+                    log.info("[ElevenLabs] Ended by the bot, contact not in IVR any more: contactId={}", contactId);
+                    return;
+                }
+                contactEventService.mergeVoicebotMetadata(
+                        contactId, tenantId, Map.of("outcome", OUTCOME_COMPLETED_BY_BOT));
+                contactEventService.closeVoicebotIfOpen(contactId, tenantId);
+                contactEventService.closeIvrIfOpen(contactId, tenantId);
+            });
+        } catch (Exception e) {
+            log.error("[ElevenLabs] Contact ended by the bot not completed: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+        }
     }
 
     private Fallback queueWithoutBot(ElevenLabsBotSession session, FallbackReason reason) {

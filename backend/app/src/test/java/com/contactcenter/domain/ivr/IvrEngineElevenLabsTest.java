@@ -158,7 +158,9 @@ class IvrEngineElevenLabsTest {
         engine.elevenLabsVoicebot = null;
 
         assertRecordPath(start(CONTACT));
-        verify(events).openVoicebot(CONTACT, TENANT, IVR, "PoC");
+        org.mockito.InOrder stages = org.mockito.Mockito.inOrder(events);
+        stages.verify(events).closeVoicebotIfOpen(CONTACT, TENANT);
+        stages.verify(events).openVoicebot(CONTACT, TENANT, IVR, "PoC");
     }
 
     @Test

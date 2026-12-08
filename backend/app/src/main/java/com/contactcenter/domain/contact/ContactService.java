@@ -535,6 +535,14 @@ public interface ContactService {
     boolean completeContactIfOpen(Contact contact, Instant endedAt);
 
     /**
+     * BE-312: atomically completes a contact that is still in {@code IVR} (call ended by the voicebot).
+     * Requires TenantContext of {@code tenantId}.
+     *
+     * @return true = completed now; false = no longer in IVR / not found
+     */
+    boolean completeIvrContact(UUID contactId, UUID tenantId, Instant endedAt);
+
+    /**
      * Ustawia {@code campaign_contact_record_id} na kontakcie wychodzącym dialera.
      *
      * @param contactId UUID kontaktu

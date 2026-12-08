@@ -604,6 +604,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
         if (nextNode.type() != com.contactcenter.domain.ivr.IvrNodeType.VOICEBOT
                 && updatedSession.getContactId() != null) {
             contactEventService.closeVoicebot(updatedSession.getContactId(), tenantId, "COMPLETED");
+            // The IVR stage from before the voicebot is still open: only one may be.
+            contactEventService.closeIvrIfOpen(updatedSession.getContactId(), tenantId);
             contactEventService.openIvr(updatedSession.getContactId(), tenantId,
                 updatedIvr != null ? updatedIvr.getIvrId() : null,
                 updatedIvr != null ? updatedIvr.getName() : null);
@@ -828,6 +830,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
         IvrSessionData voicebotSession = loadSession(callId);
         if (voicebotSession != null && voicebotSession.getContactId() != null) {
             IvrTree voicebotTree = resolveIvrTree(tenantId, voicebotSession.getIvrId()).orElse(null);
+            // Every turn opens a stage, so the previous turn's one ends here.
+            contactEventService.closeVoicebotIfOpen(voicebotSession.getContactId(), tenantId);
             contactEventService.openVoicebot(voicebotSession.getContactId(), tenantId,
                 voicebotTree != null ? voicebotTree.getIvrId() : null,
                 voicebotTree != null ? voicebotTree.getName() : null);

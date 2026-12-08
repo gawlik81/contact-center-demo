@@ -64,10 +64,15 @@ public interface ContactEventService {
      *
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta
-     * @param outcome   wynik sesji voicebota (np. "TRANSFERRED", "ABANDONED") – pomijany przy zamykaniu,
-     *                  powinien być przekazany do metadata przy openVoicebot
+     * @param outcome   not persisted; to keep it use {@link #mergeVoicebotMetadata}
      */
     void closeVoicebot(UUID contactId, UUID tenantId, String outcome);
+
+    /** Closes the last open IVR stage; none being open is expected and logged at DEBUG only (BE-312). */
+    void closeIvrIfOpen(UUID contactId, UUID tenantId);
+
+    /** Closes the last open VOICEBOT stage; none being open is expected and logged at DEBUG only (BE-312). */
+    void closeVoicebotIfOpen(UUID contactId, UUID tenantId);
 
     /**
      * Otwiera etap QUEUE dla kontaktu.

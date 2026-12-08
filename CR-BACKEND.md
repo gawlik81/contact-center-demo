@@ -7526,3 +7526,31 @@ _None identified._
 
 ### Summary
 4/5 - mozna commitowac (flaga domyslnie wylaczona); M1 i M2 zamknac przed oznaczeniem BE-308 jako ukonczone i przed BE-310.
+
+## Review: EPIC-34 BE-312 (status i etapy po rozmowie w bocie), niezacommitowane na feature/elevenlabs-poc - 2026-12-08
+
+Pliki: `TwilioTelephonyAdapter`, `ContactRepository#completeIfInIvr`, `ContactServiceImpl#completeIvrContact`, `ContactEventServiceImpl`, `ElevenLabsEscalationService#completeEndedByBot`, `ElevenLabsStreamEndService`, testy. Testy celowane (TwilioTelephonyAdapterTest, ElevenLabsEscalation/StreamEnd, ContactCompleteIvrIntegrationTest): 127, 0 bledow.
+
+### Bugs / Critical Issues
+- **L1 (Low) `IvrEngineServiceImpl.java:606-607,825-833`** - starszy voicebot (`<Record>`) nie zamyka `IVR` przy wejsciu w `VOICEBOT`, otwiera `VOICEBOT` w kazdej turze, a po wyjsciu otwiera drugi `IVR`. `QUEUE_TRANSFER` zamyka tylko najnowszy, wiec pierwszy `IVR` jest teraz zamykany dopiero na koncu polaczenia i dostaje czas obejmujacy kolejke i rozmowe z agentem (wczesniej `ended_at` NULL). Przy wielu turach starsze `VOICEBOT` zostaja otwarte. Fix: `closeIvrIfOpen` przed `openIvr` w :607; `closeVoicebotIfOpen` przed `openVoicebot`.
+- **L2 (Low, do proby na zywo) `ElevenLabsStreamEndService.java:121-129`** - klient, ktory rozlaczy sie po pozegnaniu bota, ale przed potwierdzeniem `end_call` (do 5 s ponownych odczytow), zostanie `ABANDONED`.
+- **L3 (Low) `TwilioTelephonyAdapter.java:2219`** - galaz bez sesji Redis uzywa bezwarunkowego `updateContactStatusOnTelephonyEvent`, wiec moze nadpisac `COMPLETED` na `ABANDONED` (kod sprzed zmiany). Fix: `updateContactStatusIfNotTerminal`.
+- **Nit `TwilioTelephonyAdapter.java:2332`** - uzywa `existing.getContactId()`; `contactId` odtworzony z DB trafia tylko do `updated`.
+
+### Security Concerns
+_None identified._
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- Brak testu, ze noga `CONSULTATION` nie zamyka etapow, oraz testu `completeIvrContact` (publikacja `POST_CONTACT_END` tylko przy zmianie).
+- `TASKS-BACKEND.md`: DoD BE-312 wymaga proby na zywo, a status to "Ukonczone".
+
+### Positive Observations
+- Warunkowy UPDATE `status = 'IVR'` i `updateContactStatusIfNotTerminal` sa atomowe, wiec wyscig stream-end i StatusCallback nie nadpisuje statusu.
+- Zapisy etapow nie rzucaja i nie ma transakcji zewnetrznej, wiec blad nie przerywa obslugi rozlaczenia; `closeLastOpen` filtruje po jawnym `tenant_id`, bez TenantContext na watku webhooka.
+- `completeEndedByBot` ustawia i przywraca TenantContext i nie zmienia TwiML przy bledzie.
+
+### Summary
+4/5 - mozna commitowac; brak regresji statusow dla polaczen bez bota, L1 do poprawy w osobnym kroku.

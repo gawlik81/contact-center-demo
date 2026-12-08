@@ -695,6 +695,75 @@ class TwilioTelephonyAdapterTest {
 
             assertThat(adapter.getCallSession(CALL_SID).getEndedAt()).isNotNull();
         }
+
+        @Test
+        @DisplayName("koniec polaczenia zamyka otwarte etapy VOICEBOT i IVR, status kontaktu ABANDONED (BE-312)")
+        void completedShouldCloseBotAndIvrStages() {
+            UUID contactId = UUID.randomUUID();
+            adapter.registerIncomingCall(CALL_SID, FROM, TO, TENANT_ID, contactId);
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound");
+
+            verify(contactService).updateContactStatusIfNotTerminal(
+                    eq(contactId), eq(TENANT_ID), eq("ABANDONED"), any());
+            verify(contactEventService).closeVoicebotIfOpen(contactId, TENANT_ID);
+            verify(contactEventService).closeIvrIfOpen(contactId, TENANT_ID);
+            verify(contactEventService, never()).mergeVoicebotMetadata(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("'completed' bez sesji w Redis tez zamyka etapy VOICEBOT i IVR (BE-312)")
+        void completedWithoutSessionShouldCloseBotAndIvrStages() {
+            UUID contactId = UUID.randomUUID();
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID)).thenReturn(Optional.of(contactId));
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound");
+
+            // Warunkowo: kontakt COMPLETED nie moze zostac nadpisany na ABANDONED
+            verify(contactService).updateContactStatusIfNotTerminal(
+                    eq(contactId), eq(TENANT_ID), eq("ABANDONED"), any());
+            verify(contactService, never()).updateContactStatusOnTelephonyEvent(any(), any(), any(), any());
+            verify(contactEventService).closeVoicebotIfOpen(contactId, TENANT_ID);
+            verify(contactEventService).closeIvrIfOpen(contactId, TENANT_ID);
+        }
+
+        @Test
+        @DisplayName("contactId odtworzony z bazy tez ma zamykane etapy (BE-312)")
+        void recoveredContactIdShouldCloseStages() {
+            UUID contactId = UUID.randomUUID();
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).from(FROM).to(TO)
+                    .status(CallSession.CallStatus.RINGING).direction("OUTBOUND").build());
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID)).thenReturn(Optional.of(contactId));
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "outbound-api");
+
+            verify(contactEventService).closeVoicebotIfOpen(contactId, TENANT_ID);
+            verify(contactEventService).closeIvrIfOpen(contactId, TENANT_ID);
+        }
+
+        @Test
+        @DisplayName("koniec nogi CONSULTATION nie zamyka etapow rozmowy klienta (BE-312)")
+        void consultationLegShouldNotCloseStages() {
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).from(FROM).to(TO)
+                    .status(CallSession.CallStatus.ACTIVE).direction("CONSULTATION")
+                    .contactId(UUID.randomUUID()).build());
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "outbound-api");
+
+            verify(contactEventService, never()).closeVoicebotIfOpen(any(), any());
+            verify(contactEventService, never()).closeIvrIfOpen(any(), any());
+        }
+
+        @Test
+        @DisplayName("trwajace polaczenie nie zamyka etapow VOICEBOT i IVR (BE-312)")
+        void inProgressShouldNotCloseBotAndIvrStages() {
+            adapter.registerIncomingCall(CALL_SID, FROM, TO, TENANT_ID, UUID.randomUUID());
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "in-progress", TENANT_ID, "inbound");
+
+            verify(contactEventService, never()).closeVoicebotIfOpen(any(), any());
+            verify(contactEventService, never()).closeIvrIfOpen(any(), any());
+        }
     }
 
     // =========================================================================

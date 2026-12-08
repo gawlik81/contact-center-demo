@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @DisplayName("ElevenLabs - koniec strumienia bota (BE-308)")
@@ -61,7 +62,8 @@ class ElevenLabsStreamEndServiceTest {
         conversation(true, false);
 
         assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
-        verifyNoInteractions(escalation);
+        verify(escalation).completeEndedByBot(session);
+        verifyNoMoreInteractions(escalation);
     }
 
     @Test
@@ -105,7 +107,8 @@ class ElevenLabsStreamEndServiceTest {
         when(client.fetchConversation("conv_1")).thenReturn(
                 new ElevenLabsClient.Conversation("processing", false, "end_call tool was called."));
         assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
-        verifyNoInteractions(escalation);
+        verify(escalation).completeEndedByBot(session);
+        verifyNoMoreInteractions(escalation);
 
         when(handoffs.isRequested(session.contactId())).thenReturn(true);
         assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(WAIT);
@@ -187,7 +190,7 @@ class ElevenLabsStreamEndServiceTest {
 
         assertThat(output.getOut().lines().filter(line -> line.contains("Stream end:"))).singleElement().asString()
                 .contains("decision=RECHECK", "status=processing", "endCall=false", "terminationReason=\"\"",
-                        "attempt=1")
+                        "attempt=1", "handoffDone=false")
                 .doesNotContain("conv_1");
     }
 }

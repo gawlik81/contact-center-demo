@@ -2124,7 +2124,11 @@ Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy ni
   a klient trafia do kolejki. Dotyczy to też zakończenia przez limit czasu rozmowy lub ciszy.
 - Jeśli agent wywołał `escalate`, a przekazanie się nie udało, klient trafia do kolejki także po `end_call`.
 - Każda decyzja po zamknięciu strumienia to jedna linia logu backendu:
-  `Stream end: decision=..., status=..., endCall=..., terminationReason="...", attempt=..., retried=..., escalationRequested=...`.
+  `Stream end: decision=..., status=..., endCall=..., terminationReason="...", attempt=..., retried=..., escalationRequested=..., handoffDone=...`.
+  Po udanej eskalacji Twilio może jeszcze wykonać to przekierowanie (`handoffDone=true`) — klient zostaje w tej samej
+  konferencji i nie jest kolejkowany drugi raz.
+- Rozmowa zakończona przez bota (`decision=HANGUP_END_CALL`) ma status kontaktu `COMPLETED` i wynik etapu `VOICEBOT`
+  `COMPLETED_BY_BOT` (BE-312); rozłączenie klienta w trakcie rozmowy z botem to nadal `ABANDONED`.
 - Agent musi mieć włączone narzędzie systemowe **End call**, a klucz API prawo odczytu rozmów
   (`GET /v1/convai/conversations/{id}`). Bez tego każde zakończenie przez bota trafi do kolejki.
 

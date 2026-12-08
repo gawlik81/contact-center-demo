@@ -2109,10 +2109,34 @@ brakującą zmienną. Token sesji rozmowy trafia do agenta jako zmienna dynamicz
 | Pole numeru | Wartość |
 |---|---|
 | A call comes in (Voice URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` |
-| **Call status changes** (Status Callback URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio/status?tenantId=<tenant PoC>` |
+| **Call status changes** (Status Callback URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio?tenantId=<tenant PoC>` |
 
 Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy nie był jeszcze w konferencji (w trakcie komunikatu
 „Łączymy z konsultantem” lub rozmowy z botem): kontakt może zostać w kolejce lub w statusie `IVR`.
+
+#### Fallback przy awarii bota (BE-308)
+
+- register-call nieudany (łączny limit `ELEVENLABS_READ_TIMEOUT`, jedno ponowienie przy timeoucie lub 5xx): klient słyszy komunikat
+  i trafia do kolejki węzła (lub domyślnej).
+- Strumień zamknięty po stronie ElevenLabs bez narzędzia `end_call` (powód zakończenia `end_call tool ...` lub wpis w
+  transkrypcie; bez rozstrzygnięcia backend czyta rozmowę ponownie przez ok. 5 s): Twilio woła
+  `<APP_BASE_URL>/api/telephony/webhook/twilio/voicebot-stream-end` (adres jest w TwiML, nic nie konfiguruje się w konsoli Twilio),
+  a klient trafia do kolejki. Dotyczy to też zakończenia przez limit czasu rozmowy lub ciszy.
+- Jeśli agent wywołał `escalate`, a przekazanie się nie udało, klient trafia do kolejki także po `end_call`.
+- Każda decyzja po zamknięciu strumienia to jedna linia logu backendu:
+  `Stream end: decision=..., status=..., endCall=..., terminationReason="...", attempt=..., retried=..., escalationRequested=...`.
+- Agent musi mieć włączone narzędzie systemowe **End call**, a klucz API prawo odczytu rozmów
+  (`GET /v1/convai/conversations/{id}`). Bez tego każde zakończenie przez bota trafi do kolejki.
+
+Symulacja (zmienna z powłoki ma pierwszeństwo przed `--env-file`; po próbie uruchom `up -d backend` bez niej):
+
+```bash
+ELEVENLABS_BASE_URL=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
+
+Zamiast adresu można ustawić `ELEVENLABS_API_KEY=wrong` (HTTP 401, bez ponowienia). Zerwanie w trakcie rozmowy: ustaw w agencie
+krótki maksymalny czas rozmowy (np. 30 s).
 
 #### Narzędzie webhook `escalate` w panelu ElevenLabs (BE-306)
 

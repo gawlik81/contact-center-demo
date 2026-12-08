@@ -17,6 +17,8 @@ public class ElevenLabsBotSessionStore {
     static final String KEY_PREFIX = "elevenlabs:poc:session:";
     /** Well above 24 h: the post-call webhook may be redelivered long after the call. */
     static final Duration TTL = Duration.ofHours(48);
+    /** Lookup by CallSid for the Twilio request that follows the bot's stream (BE-308). */
+    static final String CALL_KEY_PREFIX = "elevenlabs:poc:call:";
 
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -37,6 +39,14 @@ public class ElevenLabsBotSessionStore {
         redis.opsForValue().set(KEY_PREFIX + token, objectMapper.writeValueAsString(session), TTL);
     }
 
+    void saveForCall(ElevenLabsBotSession session) {
+        redis.opsForValue().set(CALL_KEY_PREFIX + session.callSid(), objectMapper.writeValueAsString(session), TTL);
+    }
+
+    Optional<ElevenLabsBotSession> findByCall(String callSid) {
+        return read(CALL_KEY_PREFIX + callSid);
+    }
+
     void delete(String token) {
         redis.delete(KEY_PREFIX + token);
     }
@@ -45,7 +55,11 @@ public class ElevenLabsBotSessionStore {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(redis.opsForValue().get(KEY_PREFIX + token))
+        return read(KEY_PREFIX + token);
+    }
+
+    private Optional<ElevenLabsBotSession> read(String key) {
+        return Optional.ofNullable(redis.opsForValue().get(key))
                 .map(json -> objectMapper.readValue(json, ElevenLabsBotSession.class));
     }
 }

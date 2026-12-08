@@ -26,4 +26,4 @@
 - [BE-178 re-review](project_be178_rereview.md) — 4/5 (2026-11-19): striped lock flaky test, S5/N2/N7 open, no deadlocks
 - [Boot 4.0 PR 2 review](project_boot4_pr2_review.md) — 4/5 (2026-12-06): wire format/HMAC/golden WS verified OK; open: untested JacksonConfig, 5s Tomcat close timeout, bare mappers
 - [Twilio webhook signature review](project_twilio_webhook_signature_review.md) — 4/5 (2026-12-07): SID validation, Redis fail-closed, per-tenant URL, global-cred fallback
-- [EPIC-34 ElevenLabs reviews](project_epic34_elevenlabs_review.md) — BE-304/305/306 4/5; open BE-306 H1/M1/M2; Twilio SDK ApiException/retry facts
+- [EPIC-34 ElevenLabs reviews](project_epic34_elevenlabs_review.md) — BE-304/305/306/308 4/5; open BE-308 M1/M2; Twilio SDK ApiException/retry facts

@@ -617,4 +617,135 @@ class ElevenLabsEscalationServiceTest {
         assertThat(output.getAll()).contains("RedisConnectionFailureException").doesNotContain(token);
         verify(telephony, times(1)).redirectCall(any(), anyString(), anyString());
     }
+
+    // ----- BE-308: kolejkowanie bez udzialu bota -----
+
+    private ElevenLabsEscalationService.Fallback fallback() {
+        return service.fallbackToQueue(sessions.find(token).orElseThrow(),
+                ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
+    }
+
+    private void fallbackTwiml() {
+        when(ivr.buildQueueWaitTwiml(eq(contactId), any(), eq(tenant), eq(BASE), anyString())).thenReturn(TWIML);
+    }
+
+    @Test
+    @DisplayName("fallback: kolejka, etapy z outcome=FALLBACK, jedna publikacja; escalate po nim nic nie robi")
+    void fallbackQueuesOnce() {
+        fallbackTwiml();
+
+        assertThat(fallback()).isEqualTo(new ElevenLabsEscalationService.Fallback(
+                ElevenLabsEscalationService.FallbackStatus.QUEUED, TWIML));
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.QUEUED);
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        verify(contacts).updateQueueId(contactId, tenant, queueId);
+        verify(events).closeVoicebot(contactId, tenant, "FALLBACK");
+        verify(events).closeIvr(contactId, tenant);
+        verify(telephony, never()).redirectCall(any(), anyString(), anyString());
+        published();
+    }
+
+    @Test
+    @DisplayName("fallback po udanym escalate: ta sama konferencja, bez drugiej publikacji")
+    void fallbackAfterEscalation() {
+        fallbackTwiml();
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.QUEUED);
+
+        published();
+    }
+
+    @Test
+    @DisplayName("fallback przy zajetej blokadzie: BUSY, nic nie kolejkuje")
+    void fallbackWhileLocked() {
+        fallbackTwiml();
+        handoffs.tryLock(contactId).orElseThrow();
+
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.BUSY);
+
+        verifyNothingQueued();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"COMPLETED", "ABANDONED"})
+    @DisplayName("fallback dla zakonczonego kontaktu: UNAVAILABLE")
+    void fallbackForFinishedContact(String status) {
+        fallbackTwiml();
+        contactStatus(status);
+
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.UNAVAILABLE);
+
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("fallback: kolejka wezla zniknela - domyslna; bez zadnej kolejki UNAVAILABLE")
+    void fallbackQueueResolution() {
+        fallbackTwiml();
+        when(queues.findQueueEntity(queueId, tenant)).thenReturn(Optional.empty());
+        when(queues.getAllQueues(tenant)).thenReturn(List.of());
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.UNAVAILABLE);
+        verifyNothingQueued();
+
+        UUID defaultQueue = UUID.randomUUID();
+        when(queues.getAllQueues(tenant)).thenReturn(List.of(queue(defaultQueue)));
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.QUEUED);
+        verify(contacts).updateQueueId(contactId, tenant, defaultQueue);
+    }
+
+    @Test
+    @DisplayName("fallback przy awarii Redis: i tak kolejkuje")
+    void fallbackWithoutRedis() {
+        fallbackTwiml();
+        ElevenLabsHandoffStore broken = mock(ElevenLabsHandoffStore.class);
+        when(broken.tryLock(contactId)).thenThrow(new RedisConnectionFailureException("down"));
+        when(broken.isDone(contactId)).thenThrow(new RedisConnectionFailureException("down"));
+        doThrow(new RedisConnectionFailureException("down")).when(broken).markDone(contactId);
+        ElevenLabsBotSession session = sessions.find(token).orElseThrow();
+
+        assertThat(service(sessions, broken)
+                .fallbackToQueue(session, ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE).status())
+                .isEqualTo(ElevenLabsEscalationService.FallbackStatus.QUEUED);
+
+        published();
+    }
+
+    @Test
+    @DisplayName("BE-308: nieudana eskalacja zostawia znacznik 'poproszono', bez 'done'")
+    void failedEscalationIsRemembered() {
+        doThrow(new TelephonyAdapter.TelephonyException(callSid, "odrzucone"))
+                .when(telephony).redirectCall(tenant, callSid, TWIML);
+        assertThat(handoffs.isRequested(contactId)).isFalse();
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED_RETRYABLE);
+
+        assertThat(handoffs.isRequested(contactId)).isTrue();
+        assertThat(handoffs.isDone(contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-308: fallback bez etapu VOICEBOT tworzy go z outcome=FALLBACK i zamyka")
+    void fallbackRecordsOutcomeWithoutStage() {
+        fallbackTwiml();
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyMap())).thenReturn(false);
+
+        fallback();
+
+        InOrder order = inOrder(events);
+        order.verify(events).openVoicebot(contactId, tenant, null, null,
+                Map.of("bot_provider", "ELEVENLABS", "outcome", "FALLBACK"));
+        order.verify(events).closeVoicebot(contactId, tenant, "FALLBACK");
+    }
+
+    @Test
+    @DisplayName("BE-308: blad bazy przy szukaniu kolejki - ERROR, nic nie zakolejkowane")
+    void fallbackReportsTransientError() {
+        when(queues.findQueueEntity(queueId, tenant)).thenThrow(new IllegalStateException("db down"));
+
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.ERROR);
+
+        verifyNothingQueued();
+    }
 }

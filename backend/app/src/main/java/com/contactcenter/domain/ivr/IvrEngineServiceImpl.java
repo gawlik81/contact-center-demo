@@ -9,6 +9,8 @@ import com.contactcenter.domain.routing.IncomingCallRoutingService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.telephony.TwilioMediaAccess;
 import com.contactcenter.domain.voicebot.VoicebotClient;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSession;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.security.TenantContext;
@@ -17,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -91,6 +94,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
     /** ElevenLabs PoC (EPIC-34) - the bean exists only with {@code elevenlabs.poc.enabled=true}. */
     @Autowired(required = false)
     ElevenLabsVoicebot elevenLabsVoicebot;
+
+    /** A provider, because the service itself depends on this one. */
+    @Autowired
+    ObjectProvider<ElevenLabsEscalationService> elevenLabsEscalation;
 
     // =========================================================================
     // Publiczne API
@@ -691,19 +698,52 @@ class IvrEngineServiceImpl implements IvrEngineService {
     }
 
     /**
-     * TwiML of a VOICEBOT node: the ElevenLabs agent for the PoC tenant, otherwise {@code <Record>} (Whisper).
+     * TwiML of a VOICEBOT node. PoC tenant: the ElevenLabs agent, or the node's queue when the agent cannot be
+     * started (never the Whisper path). Others: {@code <Record>} (Whisper).
      */
     private String buildVoicebotTwiml(IvrNode node, String callId, UUID tenantId, String baseUrl,
                                       IvrSessionData session) {
         if (elevenLabsVoicebot != null && elevenLabsVoicebot.handles(tenantId)) {
-            Optional<String> agentTwiml = connectElevenLabsAgent(node, callId, tenantId, session);
-            if (agentTwiml.isPresent()) {
-                return agentTwiml.get();
-            }
-            // Seam for BE-308 (announcement + the node's queue). Until then the call stays on the existing
-            // <Record> path of this node, which ends in its "fallback" exit or the default queue.
+            return connectElevenLabsAgent(node, callId, tenantId, session)
+                    .orElseGet(() -> queueWithoutElevenLabs(node, callId, tenantId, session));
         }
         return buildVoicebotRecordTwiml(node, callId, tenantId, baseUrl);
+    }
+
+    /**
+     * BE-308. Without a contact nobody can be assigned to the call (routing drops unknown contacts), so waiting in
+     * a queue would never end: the caller is asked to call again instead.
+     */
+    private String queueWithoutElevenLabs(IvrNode node, String callId, UUID tenantId, IvrSessionData session) {
+        if (session != null && session.getContactId() != null && tenantId.equals(session.getTenantId())) {
+            ElevenLabsBotSession botSession =
+                    new ElevenLabsBotSession(tenantId, session.getContactId(), callId, nodeQueueId(node), null);
+            ElevenLabsEscalationService.Fallback fallback = elevenLabsEscalation.getObject()
+                    .fallbackToQueue(botSession, ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
+            if (fallback.twiml() != null) {
+                return fallback.twiml();
+            }
+            if (fallback.status() == ElevenLabsEscalationService.FallbackStatus.ERROR) {
+                Optional<String> retry = elevenLabsVoicebot.retryQueueingTwiml(botSession);
+                if (retry.isPresent()) {
+                    return retry.get();
+                }
+            }
+        }
+        log.error("[IVR] VOICEBOT: bot unavailable and the caller cannot be queued; callId={}", callId);
+        return buildHangupTwiml("Przepraszamy, nie możemy teraz połączyć z konsultantem. Prosimy zadzwonić później.");
+    }
+
+    /** The queue configured on the node, null when there is none or the value is not a UUID. */
+    private UUID nodeQueueId(IvrNode node) {
+        if (node.queueId() != null && !node.queueId().isBlank()) {
+            try {
+                return UUID.fromString(node.queueId());
+            } catch (IllegalArgumentException e) {
+                log.debug("[IVR] VOICEBOT: queueId is not a UUID; nodeId={}", node.nodeId());
+            }
+        }
+        return null;
     }
 
     private Optional<String> connectElevenLabsAgent(IvrNode node, String callId, UUID tenantId,
@@ -736,15 +776,9 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
     /** The node's queue, or the tenant's default queue when the node has none; null without any queue. */
     private UUID resolveEscalationQueueId(IvrNode node, String callId, UUID tenantId) {
-        if (node.queueId() != null && !node.queueId().isBlank()) {
-            try {
-                UUID queueId = UUID.fromString(node.queueId());
-                if (queueService.findQueueEntity(queueId, tenantId).isPresent()) {
-                    return queueId;
-                }
-            } catch (IllegalArgumentException e) {
-                log.debug("[IVR] VOICEBOT: queueId is not a UUID; nodeId={}", node.nodeId());
-            }
+        UUID queueId = nodeQueueId(node);
+        if (queueId != null && queueService.findQueueEntity(queueId, tenantId).isPresent()) {
+            return queueId;
         }
         UUID defaultQueueId = findDefaultQueue(tenantId).map(Queue::getQueueId).orElse(null);
         log.warn("[IVR] VOICEBOT: node without a usable queue - escalation goes to the default queue; " +
@@ -1946,6 +1980,12 @@ class IvrEngineServiceImpl implements IvrEngineService {
     @Override
     public String buildQueueWaitTwiml(UUID contactId, UUID queueId, UUID tenantId, String baseUrl) {
         return buildWaitInConferenceTwiml(contactId, queueId, tenantId, baseUrl);
+    }
+
+    @Override
+    public String buildQueueWaitTwiml(UUID contactId, UUID queueId, UUID tenantId, String baseUrl,
+                                      String announcement) {
+        return buildWaitInConferenceTwiml(contactId, queueId, tenantId, baseUrl, announcement);
     }
 
     @Override

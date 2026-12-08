@@ -15,3 +15,6 @@ BE-304/305/306 zaimplementowane 2026-12-08 na `feature/elevenlabs-poc` (`domain/
 - Twilio SDK 10.9.1: błędy I/O to też `ApiException` (statusCode null, cause=IOException), więc "ApiException = Twilio odrzuciło" nie jest prawdą (dotyczy też kontraktu initiateCall z BE-238, niezweryfikowane tam).
 - ElevenLabs: przy domyślnej obsłudze błędów odpowiedź błędu webhooka jest ukryta przed agentem, dlatego porażki biznesowe to HTTP 200.
 - Nieznany wynik przekierowania żywego połączenia: nie kolejkować bez potwierdzenia (`hasActiveConference`); SDK ponawia 5xx (także POST), jeden strzał daje `SingleAttemptHttpClient`.
+
+BE-308 (2026-12-08): retry register-call w ramach `read-timeout`, `fallbackToQueue` (wspólna blokada z escalate), `<Redirect>` po `<Connect>` na `voicebot-stream-end`; rozłączenie tylko przy `end_call` w GET conversation. Do potwierdzenia na żywo: timing `end_call` w API i uprawnienie klucza. Cykl IVR<->escalation rozwiązany przez `ObjectProvider`. Outcome `FALLBACK`/`ESCALATED` - BE-307 nie nadpisuje.
+Po code review BE-308: znacznik `requested` w HandoffStore wygrywa z `end_call`; błąd Redis/DB = jedno ponowienie (`retried=true`); na żywo: w `processing` transkrypt pusty, `end_call` dopiero przy `done` (3,3-4,3 s), dlatego główny sygnał to `termination_reason`.

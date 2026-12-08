@@ -5,6 +5,11 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSession;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.Fallback;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.FallbackReason;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.FallbackStatus;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot;
 import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.security.TenantContext;
@@ -13,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -32,6 +38,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,6 +59,7 @@ class IvrEngineElevenLabsTest {
     private final QueueService queues = mock(QueueService.class);
     private final ContactEventService events = mock(ContactEventService.class);
     private final ElevenLabsVoicebot voicebot = mock(ElevenLabsVoicebot.class);
+    private final ElevenLabsEscalationService escalation = mock(ElevenLabsEscalationService.class);
     private final InMemoryIvrPendingStateStore pending = new InMemoryIvrPendingStateStore();
     private final Map<String, String> redisData = new HashMap<>();
     private IvrEngineServiceImpl engine;
@@ -68,6 +77,9 @@ class IvrEngineElevenLabsTest {
                 mock(TelephonyAdapter.class), mock(RabbitTemplate.class), redis, mock(TaskScheduler.class),
                 JsonMappers.legacy(), events, pending);
         engine.elevenLabsVoicebot = voicebot;
+        ObjectProvider<ElevenLabsEscalationService> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(escalation);
+        engine.elevenLabsEscalation = provider;
         when(voicebot.handles(TENANT)).thenReturn(true);
         when(queues.findQueueEntity(NODE_QUEUE, TENANT)).thenReturn(Optional.of(queue(NODE_QUEUE)));
         when(queues.getAllQueues(TENANT)).thenReturn(List.of(queue(DEFAULT_QUEUE)));
@@ -159,22 +171,61 @@ class IvrEngineElevenLabsTest {
         verify(queues, never()).getAllQueues(any());
     }
 
-    @Test
-    @DisplayName("brak contactId: zadnej rozmowy z botem")
-    void noContact() {
-        assertRecordPath(start(null));
-        verify(voicebot, never()).connect(any());
+    private void fallbackReturns(FallbackStatus status, String twiml) {
+        when(escalation.fallbackToQueue(any(), any())).thenReturn(new Fallback(status, twiml));
     }
 
     @Test
-    @DisplayName("nieudane przekazanie lub wyjatek: rozmowa zostaje na sciezce <Record>")
+    @DisplayName("BE-308: brak contactId - przeprosiny i rozlaczenie, bez bota, kolejki i <Record>")
+    void noContact() {
+        assertThat(start(null)).contains("Prosimy zadzwonić później").contains("<Hangup/>").doesNotContain("<Record");
+
+        verify(voicebot, never()).connect(any());
+        verifyNoInteractions(escalation);
+    }
+
+    @Test
+    @DisplayName("BE-308: nieudane przekazanie lub wyjatek - kolejka wezla, nigdy <Record>")
     void handoffFailure() {
+        fallbackReturns(FallbackStatus.QUEUED, "<Response><Dial/></Response>");
         when(voicebot.connect(any())).thenReturn(Optional.empty());
-        assertRecordPath(start(CONTACT));
+        assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
 
         when(voicebot.connect(any())).thenThrow(new IllegalStateException("boom"));
-        assertRecordPath(start(CONTACT));
+        assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
+
+        verify(escalation, times(2)).fallbackToQueue(
+                new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null), FallbackReason.BOT_UNAVAILABLE);
+        verify(events, never()).openVoicebot(any(), any(), any(), any());
         assertThat(TenantContext.isSet()).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-308: nie da sie zakolejkowac - przeprosiny i rozlaczenie")
+    void handoffFailureWithoutQueue() {
+        fallbackReturns(FallbackStatus.UNAVAILABLE, null);
+        when(voicebot.connect(any())).thenReturn(Optional.empty());
+
+        assertThat(start(CONTACT)).contains("Prosimy zadzwonić później").contains("<Hangup/>");
+    }
+
+    @Test
+    @DisplayName("BE-308: przejsciowy blad kolejkowania - jedno ponowienie przez Redirect")
+    void handoffFailureWithTransientError() {
+        fallbackReturns(FallbackStatus.ERROR, null);
+        when(voicebot.connect(any())).thenReturn(Optional.empty());
+        when(voicebot.retryQueueingTwiml(new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null)))
+                .thenReturn(Optional.of("<Response><Redirect/></Response>"));
+
+        assertThat(start(CONTACT)).isEqualTo("<Response><Redirect/></Response>");
+    }
+
+    @Test
+    @DisplayName("BE-308: komunikat fallbacku trafia do TwiML konferencji")
+    void announcementInWaitTwiml() {
+        assertThat(engine.buildQueueWaitTwiml(CONTACT, NODE_QUEUE, TENANT, BASE, "Asystent niedostepny"))
+                .contains("<Say language=\"pl-PL\">Asystent niedostepny</Say>")
+                .contains("contact-" + CONTACT);
     }
 
     @Test

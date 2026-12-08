@@ -7497,3 +7497,32 @@ Potwierdzone w bytecode (`NetworkHttpClient.makeRequest`: `IOException` -> `ApiE
 
 ### Summary
 4/5 - mozna commitowac (flaga domyslnie wylaczona); H1, M1 i M2 zamknac przed pierwszym prawdziwym polaczeniem i przed oznaczeniem BE-306 jako ukonczone.
+
+## Review: EPIC-34 BE-308 (fallback bota), niezacommitowane na feature/elevenlabs-poc - 2026-12-08
+
+Pliki: `api/voicebot/ElevenLabsStreamEndController`, `ElevenLabsStreamEndService`, `ElevenLabsEscalationService#fallbackToQueue`, `ElevenLabsVoicebot`, `ElevenLabsClient`, `ElevenLabsBotSessionStore`, `IvrEngineServiceImpl`, `DEPLOYMENT.md` 31.1, testy. Testy celowane (ElevenLabs*, IvrEngineElevenLabsTest, PublicPaths*) przeszly.
+
+### Bugs / Critical Issues
+- **M1 (Medium) `ElevenLabsStreamEndService.java:73`, `ElevenLabsToolController.java:51-60`** - jedynym kryterium rozlaczenia jest `end_call`. Gdy escalate zwroci `failed`/`unconfirmed`, bot przeprosi i uzyje `end_call`, klient proszacy o konsultanta zostaje rozlaczony, choc kolejka istnieje (tytul BE-308: "nieudana eskalacja"). Przy `unconfirmed` bez zastosowanego przekierowania kontakt zostaje tez w `IVR`. Fix: zapisac w `ElevenLabsHandoffStore` znacznik "poproszono o eskalacje" i przy braku `done` kolejkowac niezaleznie od `end_call`.
+- **M2 (Medium, niezweryfikowane) `ElevenLabsStreamEndService.java:28,77`** - rozmowa w stanie `processing` moze nie miec jeszcze transkryptu z `end_call`; dwa ponowienia co 1 s moga nie wystarczyc, wtedy normalne pozegnanie konczy sie kolejka i komunikatem "rozmowa zostala przerwana" (kryterium 4). Zmierzyc na zywo przed zamknieciem ticketu; w razie potrzeby dluzsze pauzy.
+- **L1 (Low) `ElevenLabsStreamEndService.java:64-93`, `ElevenLabsEscalationService#fallbackToQueue`** - pojedynczy blad Redis/DB daje od razu przeprosiny i `<Hangup/>`. Dodac jedno ponowienie przez `<Redirect>` (mechanizm juz jest).
+- **L2 (Low) `ElevenLabsEscalationService.java:233,532`** - gdy `updateQueueId` pada przez wszystkie ponowienia, klient fallbacku slucha muzyki bez konca (kontakt `IVR`, brak routingu). Rozszerzenie L2 z BE-306.
+- **L3 (Low)** - przy nieudanym register-call nie powstaje etap `VOICEBOT`, wiec `outcome="FALLBACK"` nigdzie nie jest zapisywany (status w TASKS i raportowanie sugeruja inaczej).
+- **Nit `ElevenLabsVoicebot.java:142`** - poprawny XML `</Response >` przechodzi allow-liste, a `lastIndexOf` zwraca -1 (wyjatek po `openVoicebot`, potem kolejka).
+
+### Security Concerns
+_None identified._ Podpis Twilio (z query, wiec takze `tenantId` i `attempt`), wiazanie z tenantem PoC, sesja po CallSid filtrowana po tenancie, sciezka objeta istniejacym prefiksem `/api/telephony/webhook`.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- Agent PoC nie ma wlaczonego `end_call`: kazde zakonczenie po stronie bota (cisza, limit czasu) trafia do kolejki. Wlaczyc przed proba kryterium 4.
+
+### Positive Observations
+- Eskalacja REST i rozlaczenie klienta zastepuja/przerywaja TwiML, a wspolna blokada, znacznik `done` i status kontaktu chronia przed drugim kolejkowaniem.
+- Brak `sleep` na watkach serwera w nowym kodzie (pauzy w TwiML); register-call miesci sie w lacznym limicie 4 s.
+- Flaga wylaczona: brak nowych beanow, sciezka `<Record>` bez zmian.
+
+### Summary
+4/5 - mozna commitowac (flaga domyslnie wylaczona); M1 i M2 zamknac przed oznaczeniem BE-308 jako ukonczone i przed BE-310.

@@ -19,6 +19,7 @@ public class ElevenLabsHandoffStore {
 
     static final String LOCK_PREFIX = "elevenlabs:poc:handoff:lock:";
     static final String DONE_PREFIX = "elevenlabs:poc:handoff:done:";
+    static final String REQUESTED_PREFIX = "elevenlabs:poc:handoff:requested:";
     static final String UNCONFIRMED_PREFIX = "elevenlabs:poc:handoff:unconfirmed:";
     /** Well above one handoff (redirect timeouts + a few writes); frees the contact if an instance dies. */
     static final Duration LOCK_TTL = Duration.ofSeconds(30);
@@ -48,6 +49,15 @@ public class ElevenLabsHandoffStore {
 
     void unlock(UUID contactId, String owner) {
         redis.execute(UNLOCK, List.of(LOCK_PREFIX + contactId), owner);
+    }
+
+    /** The agent asked for a consultant: from now on its {@code end_call} must not hang the caller up (BE-308). */
+    void markRequested(UUID contactId) {
+        redis.opsForValue().set(REQUESTED_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+    }
+
+    boolean isRequested(UUID contactId) {
+        return redis.opsForValue().get(REQUESTED_PREFIX + contactId) != null;
     }
 
     /** A redirect was sent and nobody knows whether Twilio applied it. */

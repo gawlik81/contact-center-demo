@@ -12816,7 +12816,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 1/10** · ✅ 1 · 🔧 5 · ⬜ 4 · 🚫 0
+**Ukończone 6/10** · ✅ 6 · 🔧 1 · ⬜ 3 · 🚫 0
 
 **Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310 oraz FE-190. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
 
@@ -12888,7 +12888,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 3. Audio **μ-law 8000 Hz** w obu miejscach: wyjście TTS (sekcja Voice) i format wejściowy (sekcja Advanced).
 4. Pierwsza wiadomość agenta: informacja, że rozmówca rozmawia z AI i że rozmowa jest nagrywana/przetwarzana (przed jakąkolwiek interakcją).
 5. Publiczny tunel HTTPS do lokalnego demo (ngrok, `DEPLOYMENT.md` część C) i `APP_BASE_URL`.
-6. Numer testowy Twilio z Voice URL `…/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` **oraz Status Callback** `…/api/telephony/webhook/twilio/status?tenantId=<tenant PoC>` (POST) na **globalnym** koncie Twilio (patrz BE-303; Status Callback wymagany od BE-306, `DEPLOYMENT.md` 31.1).
+6. Numer testowy Twilio z Voice URL `…/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` **oraz Status Callback** `…/api/telephony/webhook/twilio?tenantId=<tenant PoC>` (POST) na **globalnym** koncie Twilio (patrz BE-303; Status Callback wymagany od BE-306, `DEPLOYMENT.md` 31.1).
 
 **Część B (przed testami E2E):**
 7. Narzędzie webhook `escalate` → `POST {APP_BASE_URL}/api/webhooks/elevenlabs/tools/escalate`, nagłówek z sekretem typu „Secret”; parametry: `reason`, `summary`, `collected_data`, oraz identyfikator sesji ze zmiennej dynamicznej (BE-305/306).
@@ -12912,7 +12912,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** 🔧 W toku (EPIC-34): poprawka podpisu i testy w PR #109; do sprawdzenia prawdziwe połączenie na numer testowy z włączoną walidacją
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): poprawka i testy w PR #109; na żywo połączenia przychodzące przechodzą z `TWILIO_SIGNATURE_VALIDATION_ENABLED=true`, a `/voice`, status, `/conference`, `/recording` bez podpisu lub ze złym podpisem zwracają 403
 **Blokuje:** BE-310
 **Agent:** `debug-specialist` (ewentualna poprawka: `backend-dev-expert`)
 
@@ -12938,7 +12938,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-301 (GO)
-**Status:** 🔧 W toku (EPIC-34): zaimplementowane 2026-12-08 z testami (stub HTTP); czeka na code review. Zmienne: `ELEVENLABS_POC_ENABLED`, `ELEVENLABS_POC_TENANT_ID`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_API_KEY` (`DEPLOYMENT.md` 31.1). Błędna konfiguracja przy włączonej fladze zatrzymuje start; `tool-secret` i `webhook-secret` są wiązane, ale wymagane dopiero od BE-306/307 (tam też `@ConditionalOnProperty` na kontrolerach)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i uruchomienie w lokalnym demo. Konfiguracja: `DEPLOYMENT.md` 31.1
 **Blokuje:** BE-305, BE-307
 **Agent:** `backend-dev-expert`
 
@@ -12960,7 +12960,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-304
-**Status:** 🔧 W toku (EPIC-34): zaimplementowane 2026-12-08 z testami; czeka na code review i prawdziwe połączenie przychodzące. Sesja bota: Redis `elevenlabs:poc:session:{token}` (48 h), zmienna dynamiczna `cc_session_token`; `conversation_id` w sesji i w metadanych etapu `VOICEBOT`. Do czasu BE-308 brak `contactId` i błąd register-call zostawiają rozmowę na ścieżce `<Record>` węzła
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): na żywo działa przez menu IVR; fallback z BE-308 wdrożony i sprawdzony
 **Blokuje:** BE-306, BE-307, BE-308, BE-309
 **Agent:** `backend-dev-expert`
 
@@ -12984,7 +12984,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-305
-**Status:** 🔧 W toku (EPIC-34): zaimplementowane 2026-12-08 z testami; czeka na code review, konfigurację narzędzia (`DEPLOYMENT.md` 31.1) i prawdziwe połączenie z panelem agenta. `ELEVENLABS_TOOL_SECRET` (min. 32 znaki) jest teraz wymagany przy włączonej fladze. Blokada idempotencji dla BE-308: `ElevenLabsHandoffStore` (Redis, klucz po `contactId`). Poprawki po code review (H1, M1, M2, L1, S1) 2026-12-08: przy nieznanym wyniku przekierowania (timeout, 5xx) odpowiedź `unconfirmed`, bez kolejki do czasu stwierdzenia konferencji (ponowienie przez bota lub sprawdzenie w tle); `ivrVariables` nie jest wypełniane (odstępstwo, S1). Znane ograniczenia: L2 (ponowienia tylko w pamięci instancji), L3. Do sprawdzenia na żywo: czy konferencja w statusie `init` jest widoczna na liście Twilio po nazwie. Zamykanie etapów `IVR`/`VOICEBOT` rozmowy zakończonej w bocie (B4) zostaje w BE-307
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review, na żywo 3 eskalacje do panelu agenta (odebranie, hold, zakończenie, kontakt `COMPLETED`, kontekst w `contact_event`). Znane ograniczenia: L2 (ponowienia tylko w pamięci), L3; niesprawdzone na żywo: ścieżka `unconfirmed` (widoczność konferencji `init`) i porzucenie w kolejce. Poprawki po code review nie miały drugiego przeglądu. B4 w BE-307
 **Blokuje:** BE-308, BE-309, BE-310, FE-190
 **Agent:** `backend-dev-expert`
 
@@ -13043,7 +13043,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-305, BE-306
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i próby na żywo (normalne zakończenie przez bota, ElevenLabs nieosiągalny → komunikat i kolejka, eskalacja). Zakończenie przez bota rozpoznawane po `termination_reason` (w `processing`). Otwarte osobno: status kontaktu i etapy po rozmowie zakończonej w bocie. Niesprawdzone na żywo: zerwanie strumienia w trakcie rozmowy. Poprawki po code review bez drugiego przeglądu; L2 pozostaje
 **Blokuje:** BE-309, BE-310
 **Agent:** `backend-dev-expert`
 

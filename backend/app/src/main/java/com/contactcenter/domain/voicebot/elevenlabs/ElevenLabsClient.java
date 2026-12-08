@@ -9,6 +9,8 @@ import org.w3c.dom.Node;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -24,6 +26,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,11 +35,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 
 /**
- * HTTP client of the ElevenLabs "register Twilio call" endpoint (BE-304).
+ * HTTP client of the ElevenLabs "register Twilio call" (BE-304) and "get conversation" (BE-308) endpoints.
  *
- * <p>One attempt, no retries and no redirects (the API key must not leave the configured host).
+ * <p>Every method makes one attempt and follows no redirects (the API key must not leave the configured host);
+ * retrying is the caller's decision.
  */
 @Slf4j
 @Component
@@ -44,7 +49,17 @@ import java.util.concurrent.TimeoutException;
 class ElevenLabsClient {
 
     private static final String REGISTER_CALL_PATH = "/v1/convai/twilio/register-call";
+    private static final String CONVERSATIONS_PATH = "/v1/convai/conversations/";
     private static final String API_KEY_HEADER = "xi-api-key";
+    /** System tool by which the agent hangs up on purpose. */
+    private static final String END_CALL_TOOL = "end_call";
+    /** The caller is waiting in silence while we ask how the conversation ended. */
+    static final Duration MAX_LOOKUP_TIMEOUT = Duration.ofSeconds(2);
+    private static final Set<String> KNOWN_STATUSES =
+            Set.of("initiated", "in-progress", "processing", "done", "failed");
+    private static final int MAX_REASON_LENGTH = 80;
+    /** The id comes from third-party TwiML and goes into a URL path. */
+    private static final Pattern CONVERSATION_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
 
     /**
      * @param twiml          TwiML to hand to Twilio unchanged
@@ -52,9 +67,31 @@ class ElevenLabsClient {
      */
     record RegisteredCall(String twiml, String conversationId) {}
 
+    /**
+     * @param status       {@code initiated}, {@code in-progress}, {@code processing}, {@code done}, {@code failed}
+     *                     or {@code other}; safe to log
+     * @param endedByAgent      the transcript holds a call of the {@code end_call} tool; the transcript stays empty
+     *                          until the status is {@code done}
+     * @param terminationReason ElevenLabs' own description of the end, already filled while {@code processing};
+     *                          shortened and free of control characters, empty when absent
+     */
+    record Conversation(String status, boolean endedByAgent, String terminationReason) {
+
+        /** The agent hung up on purpose: either signal is enough. */
+        boolean agentEnded() {
+            // Observed value: "end_call tool was called."
+            return endedByAgent || terminationReason.startsWith("end_call tool");
+        }
+
+        boolean finished() {
+            return "done".equals(status) || "failed".equals(status);
+        }
+    }
+
     private final ElevenLabsPocProperties properties;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final String apiRoot;
     private final URI registerCallUri;
 
     ElevenLabsClient(ElevenLabsPocProperties properties, ObjectMapper objectMapper) {
@@ -65,20 +102,57 @@ class ElevenLabsClient {
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
-        this.registerCallUri = URI.create(properties.getBaseUrl().replaceAll("/+$", "") + REGISTER_CALL_PATH);
+        this.apiRoot = properties.getBaseUrl().replaceAll("/+$", "");
+        this.registerCallUri = URI.create(apiRoot + REGISTER_CALL_PATH);
     }
 
     /**
      * Registers an inbound Twilio call with the PoC agent.
      *
+     * @param timeout limit of the whole exchange
      * @throws ElevenLabsException on timeout, transport error, non-2xx status or a body that is not TwiML
      */
-    RegisteredCall registerCall(String from, String to, Map<String, String> dynamicVariables) {
-        HttpResponse<String> response = send(requestBody(from, to, dynamicVariables));
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new ElevenLabsException("register-call returned HTTP " + response.statusCode());
+    RegisteredCall registerCall(String from, String to, Map<String, String> dynamicVariables, Duration timeout) {
+        HttpRequest request = request(registerCallUri, timeout)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        requestBody(from, to, dynamicVariables), StandardCharsets.UTF_8))
+                .build();
+        return parse(send(request, timeout, "register-call"));
+    }
+
+    /**
+     * Reads how a conversation is going or has ended.
+     *
+     * @throws ElevenLabsException when it cannot be read; messages never quote the response
+     */
+    Conversation fetchConversation(String conversationId) {
+        if (conversationId == null || !CONVERSATION_ID.matcher(conversationId).matches()) {
+            throw new ElevenLabsException("unusable conversation id");
         }
-        return parse(response.body());
+        Duration timeout = properties.getReadTimeout().compareTo(MAX_LOOKUP_TIMEOUT) < 0
+                ? properties.getReadTimeout() : MAX_LOOKUP_TIMEOUT;
+        HttpRequest request = request(URI.create(apiRoot + CONVERSATIONS_PATH + conversationId), timeout)
+                .GET()
+                .build();
+        JsonNode json;
+        try {
+            json = objectMapper.readTree(send(request, timeout, "get-conversation"));
+        } catch (JacksonException e) {
+            // no cause: the parser message may quote the transcript
+            throw new ElevenLabsException("get-conversation did not return JSON");
+        }
+        boolean endedByAgent = false;
+        for (JsonNode entry : json.path("transcript")) {
+            for (JsonNode toolCall : entry.path("tool_calls")) {
+                endedByAgent |= END_CALL_TOOL.equals(toolCall.path("tool_name").asString(""));
+            }
+        }
+        String status = json.path("status").asString("");
+        String reason = json.path("metadata").path("termination_reason").asString("")
+                .replaceAll("\\p{Cntrl}", " ");
+        return new Conversation(KNOWN_STATUSES.contains(status) ? status : "other", endedByAgent,
+                reason.substring(0, Math.min(reason.length(), MAX_REASON_LENGTH)));
     }
 
     private String requestBody(String from, String to, Map<String, String> dynamicVariables) {
@@ -92,28 +166,36 @@ class ElevenLabsClient {
         return objectMapper.writeValueAsString(body);
     }
 
-    private HttpResponse<String> send(String body) {
-        HttpRequest request = HttpRequest.newBuilder(registerCallUri)
+    private HttpRequest.Builder request(URI uri, Duration timeout) {
+        return HttpRequest.newBuilder(uri)
                 .header(API_KEY_HEADER, properties.getApiKey())
-                .header("Content-Type", "application/json")
-                .timeout(properties.getReadTimeout())
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                .build();
+                .timeout(timeout);
+    }
+
+    /** @return the body of a 2xx response */
+    private String send(HttpRequest request, Duration timeout, String operation) {
         // HttpRequest.timeout does not cover reading the body, so the wait on the future enforces the limit.
         CompletableFuture<HttpResponse<String>> pending =
                 httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> response;
         try {
-            return pending.get(properties.getReadTimeout().toMillis(), TimeUnit.MILLISECONDS);
+            response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             pending.cancel(true);
-            throw new ElevenLabsException("register-call timed out", e);
+            throw new ElevenLabsException(operation + " timed out", e, true);
         } catch (ExecutionException e) {
-            throw new ElevenLabsException("register-call failed: " + e.getCause().getClass().getSimpleName(), e.getCause());
+            throw new ElevenLabsException(operation + " failed: " + e.getCause().getClass().getSimpleName(),
+                    e.getCause(), true);
         } catch (InterruptedException e) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
-            throw new ElevenLabsException("register-call interrupted", e);
+            throw new ElevenLabsException(operation + " interrupted", e);
         }
+        int status = response.statusCode();
+        if (status < 200 || status >= 300) {
+            throw new ElevenLabsException(operation + " returned HTTP " + status, null, status >= 500);
+        }
+        return response.body();
     }
 
     /**

@@ -4,8 +4,11 @@ import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +31,11 @@ public class ElevenLabsVoicebot {
     static final String META_CONVERSATION_ID = "conversation_id";
     static final String BOT_PROVIDER = "ELEVENLABS";
 
+    /** Public path of the Twilio request made when the agent's stream ends and the call goes on (BE-308). */
+    public static final String STREAM_END_PATH = "/api/telephony/webhook/twilio/voicebot-stream-end";
+    /** A second attempt with less time than this left is not worth making. */
+    private static final Duration MIN_RETRY_BUDGET = Duration.ofMillis(500);
+
     /** Everything the IVR engine knows about the call at the VOICEBOT node. */
     public record Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
                           UUID ivrTreeId, String ivrTreeName) {}
@@ -37,17 +45,20 @@ public class ElevenLabsVoicebot {
     private final ElevenLabsBotSessionStore sessionStore;
     private final TelephonyAdapter telephonyAdapter;
     private final ContactEventService contactEventService;
+    private final String baseUrl;
 
     ElevenLabsVoicebot(ElevenLabsPocProperties properties,
                        ElevenLabsClient client,
                        ElevenLabsBotSessionStore sessionStore,
                        TelephonyAdapter telephonyAdapter,
-                       ContactEventService contactEventService) {
+                       ContactEventService contactEventService,
+                       @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
         this.properties = properties;
         this.client = client;
         this.sessionStore = sessionStore;
         this.telephonyAdapter = telephonyAdapter;
         this.contactEventService = contactEventService;
+        this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
         log.info("[ElevenLabs] Voicebot PoC enabled: tenantId={}", properties.getTenantId());
     }
 
@@ -72,21 +83,37 @@ public class ElevenLabsVoicebot {
                         handoff.callSid(), handoff.contactId());
                 return Optional.empty();
             }
-
-            // Saved before register-call: the session must exist as soon as the agent can use the token.
-            token = sessionStore.newToken();
+            String from = numberOrAnonymous(call.getFrom());
+            String to = numberOrAnonymous(call.getTo());
             ElevenLabsBotSession session = new ElevenLabsBotSession(handoff.tenantId(), handoff.contactId(),
                     handoff.callSid(), handoff.queueId(), null);
-            sessionStore.save(token, session);
 
-            ElevenLabsClient.RegisteredCall registered = client.registerCall(
-                    numberOrAnonymous(call.getFrom()), numberOrAnonymous(call.getTo()),
-                    Map.of(SESSION_TOKEN_VARIABLE, token));
+            // Twilio is waiting: both attempts together stay within the read timeout (at most 4 s).
+            Duration budget = properties.getReadTimeout();
+            long started = System.nanoTime();
+            token = newSession(session);
+            ElevenLabsClient.RegisteredCall registered;
+            try {
+                registered = register(from, to, token, budget.dividedBy(2));
+            } catch (ElevenLabsException e) {
+                Duration left = budget.minusNanos(System.nanoTime() - started);
+                if (!e.isRetryable() || left.compareTo(MIN_RETRY_BUDGET) < 0) {
+                    throw e;
+                }
+                log.warn("[ElevenLabs] register-call failed, one retry: callSid={}, error={}",
+                        handoff.callSid(), e.getMessage());
+                // The abandoned attempt may still have created a conversation: its token must stop working.
+                discardSession(token, handoff);
+                token = newSession(session);
+                registered = register(from, to, token, left);
+            }
 
+            // Before the stream starts: without it the end of the stream could not be handled.
+            sessionStore.saveForCall(session.withConversationId(registered.conversationId()));
             linkConversation(token, session, handoff, registered.conversationId());
             log.info("[ElevenLabs] Call handed over to the agent: callSid={}, contactId={}, conversationId={}",
                     handoff.callSid(), handoff.contactId(), registered.conversationId());
-            return Optional.of(registered.twiml());
+            return Optional.of(continueAfterStream(registered.twiml(), handoff.tenantId()));
         } catch (Exception e) {
             log.error("[ElevenLabs] Cannot hand the call over: callSid={}, contactId={}, error={}",
                     handoff.callSid(), handoff.contactId(), e.getMessage(), e);
@@ -94,6 +121,46 @@ public class ElevenLabsVoicebot {
             discardSession(token, handoff);
             return Optional.empty();
         }
+    }
+
+    /**
+     * For a caller who could not be queued because of a passing error: TwiML that makes Twilio ask once more, at
+     * the end-of-stream endpoint. Empty when even that cannot be prepared.
+     */
+    public Optional<String> retryQueueingTwiml(ElevenLabsBotSession session) {
+        try {
+            sessionStore.saveForCall(session);
+            return Optional.of("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Pause length=\"1\"/>"
+                    + "<Redirect method=\"POST\">" + baseUrl + STREAM_END_PATH + "?tenantId=" + session.tenantId()
+                    + "&amp;retried=true</Redirect></Response>");
+        } catch (Exception e) {
+            log.error("[ElevenLabs] Retry of queueing not prepared: callSid={}, error={}",
+                    session.callSid(), e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    /** Saved before register-call: the session must exist as soon as the agent can use the token. */
+    private String newSession(ElevenLabsBotSession session) {
+        String token = sessionStore.newToken();
+        sessionStore.save(token, session);
+        return token;
+    }
+
+    private ElevenLabsClient.RegisteredCall register(String from, String to, String token, Duration timeout) {
+        return client.registerCall(from, to, Map.of(SESSION_TOKEN_VARIABLE, token), timeout);
+    }
+
+    /**
+     * Twilio runs what follows {@code <Connect><Stream>} only when the other side closes the stream (not after a
+     * hang-up or a REST redirect). The TwiML has passed the client's allow-list, so it ends with the response tag.
+     */
+    private String continueAfterStream(String twiml, UUID tenantId) {
+        // Without the ">": XML allows whitespace before it.
+        int end = twiml.lastIndexOf("</Response");
+        return twiml.substring(0, end)
+                + "<Redirect method=\"POST\">" + baseUrl + STREAM_END_PATH + "?tenantId=" + tenantId + "</Redirect>"
+                + twiml.substring(end);
     }
 
     private void discardSession(String token, Handoff handoff) {

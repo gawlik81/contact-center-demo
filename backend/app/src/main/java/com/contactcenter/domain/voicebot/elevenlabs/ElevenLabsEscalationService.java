@@ -26,8 +26,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The {@code escalate} tool of the agent (BE-306): moves the caller from the bot to the human queue, the same way an
- * IVR queue transfer does.
+ * Moves the caller from the bot to the human queue, the same way an IVR queue transfer does: on the agent's
+ * {@code escalate} tool (BE-306) and, without the bot, when the bot fails (BE-308, {@link #fallbackToQueue}). Both
+ * share one lock and one "done" mark, so a contact is queued once.
  *
  * <p>Order: store the context, redirect the caller into {@code contact-{contactId}}, then queue and publish. Nothing
  * is queued and "transferred" is not reported before the redirect is known to have taken effect, otherwise a
@@ -61,6 +62,37 @@ public class ElevenLabsEscalationService {
         /** Unknown or expired session token, or a session of another tenant. */
         UNKNOWN_SESSION
     }
+
+    /** Why the contact is queued without the bot asking for it; the text is what the caller hears. */
+    public enum FallbackReason {
+        BOT_UNAVAILABLE("Asystent głosowy jest chwilowo niedostępny. Łączymy z konsultantem, proszę czekać."),
+        /** The agent asked for a consultant but the escalation did not go through. */
+        ESCALATION_REQUESTED("Łączymy z konsultantem, proszę czekać."),
+        STREAM_DROPPED("Rozmowa z asystentem została przerwana. Łączymy z konsultantem, proszę czekać.");
+
+        private final String announcement;
+
+        FallbackReason(String announcement) {
+            this.announcement = announcement;
+        }
+    }
+
+    public enum FallbackStatus {
+        /** The contact is queued (now or earlier). */
+        QUEUED,
+        /** Somebody else is handing the contact off right now. */
+        BUSY,
+        /** No queue, or the call is over: nothing was queued. */
+        UNAVAILABLE,
+        /** Redis or the database failed; asking again may succeed. */
+        ERROR
+    }
+
+    /** @param twiml the announcement and the wait conference; null when {@code UNAVAILABLE} or {@code ERROR} */
+    public record Fallback(FallbackStatus status, String twiml) {}
+
+    private static final String OUTCOME_ESCALATED = "ESCALATED";
+    private static final String OUTCOME_FALLBACK = "FALLBACK";
 
     static final String ROUTING_KEY_CONTACT_QUEUED = "contact.queued";
     /** Delays of the retries of the steps that follow a successful redirect. */
@@ -131,6 +163,8 @@ public class ElevenLabsEscalationService {
                 return Outcome.UNKNOWN_SESSION;
             }
             contactId = session.contactId();
+            // Before anything can fail: whatever the result, the caller was promised a consultant.
+            handoffStore.markRequested(contactId);
 
             if (handoffStore.isDone(contactId)) {
                 return Outcome.TRANSFERRED;
@@ -151,6 +185,81 @@ public class ElevenLabsEscalationService {
             // Class name only: Redis errors can quote the key, which contains the session token.
             log.error("[ElevenLabs] escalate failed: contactId={}, error={}", contactId, e.getClass().getSimpleName());
             return Outcome.FAILED_RETRYABLE;
+        }
+    }
+
+    /**
+     * Queues a caller whose bot failed. The returned TwiML has to be the answer to the Twilio request in progress:
+     * it is what takes the caller to the wait conference. Never throws; sets and restores TenantContext itself.
+     */
+    public Fallback fallbackToQueue(ElevenLabsBotSession session, FallbackReason reason) {
+        Fallback[] result = {new Fallback(FallbackStatus.ERROR, null)};
+        try {
+            asTenant(session.tenantId(), () -> result[0] = queueWithoutBot(session, reason));
+        } catch (Exception e) {
+            log.error("[ElevenLabs] Fallback to the queue failed: contactId={}, error={}",
+                    session.contactId(), e.getClass().getSimpleName());
+        }
+        return result[0];
+    }
+
+    private Fallback queueWithoutBot(ElevenLabsBotSession session, FallbackReason reason) {
+        UUID contactId = session.contactId();
+        Queue queue = resolveQueue(session).orElse(null);
+        if (queue == null) {
+            log.error("[ElevenLabs] Fallback: the tenant has no queue: contactId={}, tenantId={}",
+                    contactId, session.tenantId());
+            return new Fallback(FallbackStatus.UNAVAILABLE, null);
+        }
+        String twiml = ivrEngineService.buildQueueWaitTwiml(
+                contactId, queue.getQueueId(), session.tenantId(), baseUrl, reason.announcement);
+
+        Optional<String> lock = Optional.empty();
+        try {
+            lock = handoffStore.tryLock(contactId);
+            if (lock.isEmpty()) {
+                return new Fallback(FallbackStatus.BUSY, twiml);
+            }
+        } catch (Exception e) {
+            // Redis is down, so escalate cannot run either: queue without the lock rather than drop the caller.
+            log.error("[ElevenLabs] Fallback without the handoff lock: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+        }
+        try {
+            if (isDoneOrUnknown(contactId)) {
+                return new Fallback(FallbackStatus.QUEUED, twiml);
+            }
+            String status;
+            try {
+                status = contactService.findContactEntity(contactId, session.tenantId())
+                        .map(Contact::getStatus).orElse("MISSING");
+            } catch (Exception e) {
+                log.error("[ElevenLabs] Fallback: contact status unknown, queueing anyway: contactId={}, error={}",
+                        contactId, e.getClass().getSimpleName());
+                status = "IVR";
+            }
+            if ("QUEUED".equals(status) || "ASSIGNED".equals(status) || "ACTIVE".equals(status)) {
+                return new Fallback(FallbackStatus.QUEUED, twiml);
+            }
+            if (!"IVR".equals(status)) {
+                log.warn("[ElevenLabs] Fallback: no waiting contact: contactId={}, status={}", contactId, status);
+                return new Fallback(FallbackStatus.UNAVAILABLE, null);
+            }
+            log.warn("[ElevenLabs] Bot failed, queueing the caller: contactId={}, queueId={}, reason={}",
+                    contactId, queue.getQueueId(), reason);
+            confirmed(session, queue, OUTCOME_FALLBACK);
+            return new Fallback(FallbackStatus.QUEUED, twiml);
+        } finally {
+            lock.ifPresent(owner -> unlock(contactId, owner));
+        }
+    }
+
+    private boolean isDoneOrUnknown(UUID contactId) {
+        try {
+            return handoffStore.isDone(contactId);
+        } catch (Exception e) {
+            // The contact status check still protects against queueing twice.
+            return false;
         }
     }
 
@@ -200,7 +309,7 @@ public class ElevenLabsEscalationService {
             // The bot calls again, so the earlier redirect most likely failed - but make sure.
             try {
                 if (telephonyAdapter.hasActiveConference(tenantId, conferenceName(contactId))) {
-                    confirmed(session, queue);
+                    confirmed(session, queue, OUTCOME_ESCALATED);
                     return Outcome.TRANSFERRED;
                 }
             } catch (TelephonyAdapter.TelephonyException e) {
@@ -229,21 +338,21 @@ public class ElevenLabsEscalationService {
             return Outcome.FAILED_RETRYABLE;
         }
 
-        confirmed(session, queue);
+        confirmed(session, queue, OUTCOME_ESCALATED);
         return Outcome.TRANSFERRED;
     }
 
-    /** The caller is known to be on the wait TwiML. Requires the lock and the TenantContext of the session. */
-    private void confirmed(ElevenLabsBotSession session, Queue queue) {
+    /** The caller goes or has gone to the wait TwiML. Requires the lock and the TenantContext of the session. */
+    private void confirmed(ElevenLabsBotSession session, Queue queue, String outcome) {
         try {
             handoffStore.markDone(session.contactId());
         } catch (Exception e) {
             log.warn("[ElevenLabs] escalate: handoff mark not stored: contactId={}, error={}",
                     session.contactId(), e.getClass().getSimpleName());
         }
-        log.info("[ElevenLabs] escalate: caller redirected: contactId={}, callSid={}, queueId={}",
-                session.contactId(), session.callSid(), queue.getQueueId());
-        new Enqueue(session, queue).run();
+        log.info("[ElevenLabs] Caller moved to the wait conference: contactId={}, callSid={}, queueId={}, outcome={}",
+                session.contactId(), session.callSid(), queue.getQueueId(), outcome);
+        new Enqueue(session, queue, outcome).run();
     }
 
     private static String conferenceName(UUID contactId) {
@@ -337,7 +446,7 @@ public class ElevenLabsEscalationService {
                         return;
                     }
                     if (telephonyAdapter.hasActiveConference(session.tenantId(), conferenceName(contactId))) {
-                        confirmed(session, queue);
+                        confirmed(session, queue, OUTCOME_ESCALATED);
                     } else {
                         schedule();
                     }
@@ -361,13 +470,15 @@ public class ElevenLabsEscalationService {
 
         private final ElevenLabsBotSession session;
         private final Queue queue;
+        private final String outcome;
         private boolean contactQueued;
         private boolean stagesWritten;
         private int attempt;
 
-        private Enqueue(ElevenLabsBotSession session, Queue queue) {
+        private Enqueue(ElevenLabsBotSession session, Queue queue, String outcome) {
             this.session = session;
             this.queue = queue;
+            this.outcome = outcome;
         }
 
         @Override
@@ -396,7 +507,14 @@ public class ElevenLabsEscalationService {
                     contactQueued = true;
                 }
                 if (!stagesWritten) {
-                    contactEventService.mergeVoicebotMetadata(contactId, tenantId, Map.of("outcome", "ESCALATED"));
+                    boolean merged = contactEventService.mergeVoicebotMetadata(
+                            contactId, tenantId, Map.of("outcome", outcome));
+                    if (!merged && OUTCOME_FALLBACK.equals(outcome)) {
+                        // register-call failed, so there is no VOICEBOT stage to carry the outcome yet.
+                        contactEventService.openVoicebot(contactId, tenantId, null, null, Map.of(
+                                ElevenLabsVoicebot.META_BOT_PROVIDER, ElevenLabsVoicebot.BOT_PROVIDER,
+                                "outcome", outcome));
+                    }
                     closeBotStages();
                     contactEventService.openQueue(contactId, tenantId, queue.getQueueId(), queue.getName(),
                             Instant.now());
@@ -405,7 +523,7 @@ public class ElevenLabsEscalationService {
                 // No ivrVariables: nobody reads them and the broker's error handling logs rejected message bodies.
                 rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE_EVENTS, ROUTING_KEY_CONTACT_QUEUED,
                         new ContactQueuedMessage(contactId, queue.getQueueId(), tenantId));
-                log.info("[ElevenLabs] Contact queued after bot escalation: contactId={}, queueId={}",
+                log.info("[ElevenLabs] Contact queued after the bot: contactId={}, queueId={}",
                         contactId, queue.getQueueId());
             } catch (Exception e) {
                 retryLater(e);
@@ -414,7 +532,7 @@ public class ElevenLabsEscalationService {
 
         private void closeBotStages() {
             UUID contactId = session.contactId();
-            contactEventService.closeVoicebot(contactId, session.tenantId(), "ESCALATED");
+            contactEventService.closeVoicebot(contactId, session.tenantId(), outcome);
             contactEventService.closeIvr(contactId, session.tenantId());
             try {
                 ivrEngineService.endSession(session.callSid());

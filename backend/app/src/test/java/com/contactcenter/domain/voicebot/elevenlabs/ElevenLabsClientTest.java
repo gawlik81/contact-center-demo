@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
@@ -108,7 +109,11 @@ class ElevenLabsClientTest {
     }
 
     private ElevenLabsClient.RegisteredCall register(ElevenLabsClient client) {
-        return client.registerCall("+48111111111", "+48222222222", Map.of("cc_session_token", "tok"));
+        return register(client, Duration.ofSeconds(4));
+    }
+
+    private ElevenLabsClient.RegisteredCall register(ElevenLabsClient client, Duration timeout) {
+        return client.registerCall("+48111111111", "+48222222222", Map.of("cc_session_token", "tok"), timeout);
     }
 
     @Test
@@ -206,7 +211,7 @@ class ElevenLabsClientTest {
         ElevenLabsClient client = client("http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofMillis(300));
         long start = System.nanoTime();
 
-        assertThatThrownBy(() -> register(client)).isInstanceOf(ElevenLabsException.class);
+        assertThatThrownBy(() -> register(client, Duration.ofMillis(300))).isInstanceOf(ElevenLabsException.class);
 
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
         assertThat(requests.get()).isEqualTo(1);
@@ -219,7 +224,7 @@ class ElevenLabsClientTest {
         ElevenLabsClient client = client("http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofMillis(300));
         long start = System.nanoTime();
 
-        assertThatThrownBy(() -> register(client)).isInstanceOf(ElevenLabsException.class);
+        assertThatThrownBy(() -> register(client, Duration.ofMillis(300))).isInstanceOf(ElevenLabsException.class);
 
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
     }
@@ -232,5 +237,91 @@ class ElevenLabsClientTest {
         assertThatThrownBy(() -> register(client))
                 .isInstanceOf(ElevenLabsException.class)
                 .hasMessageNotContaining(API_KEY);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"401, false", "429, false", "500, true", "503, true"})
+    @DisplayName("BE-308: tylko 5xx nadaje sie do ponowienia")
+    void retryableStatuses(int code, boolean retryable) {
+        status = code;
+
+        assertThatThrownBy(() -> register(client()))
+                .isInstanceOfSatisfying(ElevenLabsException.class,
+                        e -> assertThat(e.isRetryable()).isEqualTo(retryable));
+    }
+
+    @Test
+    @DisplayName("BE-308: timeout i nieosiagalny host nadaja sie do ponowienia, zly TwiML nie")
+    void retryableTransportErrors() {
+        responseBody = "<Response><Hangup/></Response>";
+        assertThatThrownBy(() -> register(client()))
+                .isInstanceOfSatisfying(ElevenLabsException.class, e -> assertThat(e.isRetryable()).isFalse());
+
+        assertThatThrownBy(() -> register(client("http://127.0.0.1:1", Duration.ofSeconds(4))))
+                .isInstanceOfSatisfying(ElevenLabsException.class, e -> assertThat(e.isRetryable()).isTrue());
+
+        responseBody = TWIML;
+        stallHeaders = true;
+        assertThatThrownBy(() -> register(client(), Duration.ofMillis(300)))
+                .isInstanceOfSatisfying(ElevenLabsException.class, e -> assertThat(e.isRetryable()).isTrue());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "{\"status\":\"done\",\"transcript\":[{\"tool_calls\":[{\"tool_name\":\"end_call\"}]}]} | done | true | true",
+            "{\"status\":\"processing\",\"transcript\":[{\"tool_calls\":[{\"tool_name\":\"escalate\"}]}]} | processing | false | false",
+            "{\"status\":\"failed\",\"transcript\":[]} | failed | false | true",
+            "{} | other | false | false",
+            "{\"status\":\"x\\ny\"} | other | false | false"})
+    @DisplayName("BE-308: odczyt rozmowy - end_call i status koncowy")
+    void fetchesConversation(String json, String conversationStatus, boolean endedByAgent, boolean finished) {
+        responseBody = json;
+
+        ElevenLabsClient.Conversation conversation = client().fetchConversation("conv_abc");
+
+        assertThat(conversation).isEqualTo(new ElevenLabsClient.Conversation(conversationStatus, endedByAgent, ""));
+        assertThat(conversation.finished()).isEqualTo(finished);
+        assertThat(path.get()).isEqualTo("GET /v1/convai/conversations/conv_abc");
+        assertThat(apiKeyHeader.get()).isEqualTo(API_KEY);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "end_call tool was called. | true",
+            "Call ended by remote party | false",
+            "Client disconnected: 1000 | false"})
+    @DisplayName("BE-308: powod zakonczenia end_call wystarcza przy pustym transkrypcie (processing)")
+    void terminationReason(String reason, boolean agentEnded) {
+        responseBody = "{\"status\":\"processing\",\"transcript\":[],"
+                + "\"metadata\":{\"termination_reason\":\"" + reason + "\"}}";
+
+        ElevenLabsClient.Conversation conversation = client().fetchConversation("conv_abc");
+
+        assertThat(conversation.terminationReason()).isEqualTo(reason);
+        assertThat(conversation.agentEnded()).isEqualTo(agentEnded);
+    }
+
+    @Test
+    @DisplayName("BE-308: powod zakonczenia jest przycinany i bez znakow sterujacych")
+    void terminationReasonIsBounded() {
+        responseBody = "{\"metadata\":{\"termination_reason\":\"a\\n" + "b".repeat(200) + "\"}}";
+
+        assertThat(client().fetchConversation("conv_abc").terminationReason())
+                .hasSize(80).startsWith("a bbb");
+    }
+
+    @Test
+    @DisplayName("BE-308: odczyt rozmowy - blad HTTP, nie-JSON i podejrzane id")
+    void fetchConversationFailures() {
+        assertThatThrownBy(() -> client().fetchConversation(null)).isInstanceOf(ElevenLabsException.class);
+        assertThatThrownBy(() -> client().fetchConversation("../agents")).isInstanceOf(ElevenLabsException.class);
+        assertThat(requests.get()).isZero();
+
+        responseBody = "not json {";
+        assertThatThrownBy(() -> client().fetchConversation("conv_abc"))
+                .isInstanceOf(ElevenLabsException.class).hasNoCause().hasMessageNotContaining("not json {");
+
+        status = 401;
+        assertThatThrownBy(() -> client().fetchConversation("conv_abc")).isInstanceOf(ElevenLabsException.class);
     }
 }

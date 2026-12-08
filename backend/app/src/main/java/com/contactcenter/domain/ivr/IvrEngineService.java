@@ -163,6 +163,9 @@ public interface IvrEngineService {
      */
     String buildQueueWaitTwiml(UUID contactId, UUID queueId, UUID tenantId, String baseUrl);
 
+    /** As {@link #buildQueueWaitTwiml(UUID, UUID, UUID, String)} with another announcement (BE-308). */
+    String buildQueueWaitTwiml(UUID contactId, UUID queueId, UUID tenantId, String baseUrl, String announcement);
+
     /** Ends the IVR session of a call that has left the IVR; a missing session is not an error. */
     void endSession(String callId);
 }

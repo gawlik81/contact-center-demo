@@ -39,7 +39,8 @@ class ElevenLabsPocConfigurationTest {
             "elevenlabs.poc.enabled=true",
             "elevenlabs.poc.tenant-id=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
             "elevenlabs.poc.agent-id=agent_1",
-            "elevenlabs.poc.api-key=" + KEY};
+            "elevenlabs.poc.api-key=" + KEY,
+            "elevenlabs.poc.tool-secret=0123456789abcdef0123456789abcdef"};
 
     @Test
     @DisplayName("domyslnie wylaczone: brak beanow, puste zmienne env nie przeszkadzaja")
@@ -67,6 +68,9 @@ class ElevenLabsPocConfigurationTest {
             "elevenlabs.poc.tenant-id=, ELEVENLABS_POC_TENANT_ID",
             "elevenlabs.poc.agent-id=, ELEVENLABS_AGENT_ID",
             "elevenlabs.poc.api-key=, ELEVENLABS_API_KEY",
+            "elevenlabs.poc.tool-secret=, ELEVENLABS_TOOL_SECRET",
+            "elevenlabs.poc.tool-secret=too-short-secret, ELEVENLABS_TOOL_SECRET",
+            "elevenlabs.poc.tool-secret=0123456789abcdef 0123456789abcdef, ELEVENLABS_TOOL_SECRET",
             "elevenlabs.poc.base-url=ftp://x, ELEVENLABS_BASE_URL",
             "elevenlabs.poc.base-url=http://api.elevenlabs.io, ELEVENLABS_BASE_URL",
             "elevenlabs.poc.base-url=http://127.0.0.1.evil.example, ELEVENLABS_BASE_URL",

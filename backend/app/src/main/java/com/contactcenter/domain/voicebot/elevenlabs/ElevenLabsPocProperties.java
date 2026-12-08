@@ -16,8 +16,8 @@ import java.util.regex.Pattern;
  * Configuration of the ElevenLabs voicebot PoC (EPIC-34, BE-304). All values come from environment variables.
  *
  * <p>Off by default. With {@code enabled=true} an incomplete or invalid configuration stops the application at
- * startup (no silent "disabled" mode). {@code toolSecret} and {@code webhookSecret} are only bound here; they are
- * not required until the endpoints that use them exist (BE-306, BE-307).
+ * startup (no silent "disabled" mode). {@code toolSecret} authenticates the agent's webhook tools (BE-306);
+ * {@code webhookSecret} is only bound here, it is not required until the endpoint that uses it exists (BE-307).
  *
  * <p>Deliberately no {@code toString()} - the instance holds secrets.
  */
@@ -32,6 +32,9 @@ public class ElevenLabsPocProperties {
 
     /** An illegal character in a header value would make the JDK HTTP client echo the key in its exception. */
     private static final Pattern HEADER_SAFE = Pattern.compile("[\\x21-\\x7E]+");
+
+    /** The tool secret is the only authentication of a public endpoint. */
+    static final int MIN_TOOL_SECRET_LENGTH = 32;
 
     /** Literal hosts only - no DNS lookup. */
     private static final Pattern LOOPBACK_HOST =
@@ -61,6 +64,7 @@ public class ElevenLabsPocProperties {
         }
         apiKey = apiKey == null ? null : apiKey.strip();
         agentId = agentId == null ? null : agentId.strip();
+        toolSecret = toolSecret == null ? null : toolSecret.strip();
 
         List<String> problems = new ArrayList<>();
         if (tenantId == null) {
@@ -73,6 +77,12 @@ public class ElevenLabsPocProperties {
             problems.add("ELEVENLABS_API_KEY is missing");
         } else if (!HEADER_SAFE.matcher(apiKey).matches()) {
             problems.add("ELEVENLABS_API_KEY contains characters not allowed in an HTTP header");
+        }
+        if (toolSecret == null || toolSecret.isEmpty()) {
+            problems.add("ELEVENLABS_TOOL_SECRET is missing");
+        } else if (toolSecret.length() < MIN_TOOL_SECRET_LENGTH || !HEADER_SAFE.matcher(toolSecret).matches()) {
+            problems.add("ELEVENLABS_TOOL_SECRET must be at least " + MIN_TOOL_SECRET_LENGTH
+                    + " printable ASCII characters without spaces");
         }
         if (!isSafeBaseUrl(baseUrl)) {
             problems.add("ELEVENLABS_BASE_URL must be an https URL (http only for a loopback host)");

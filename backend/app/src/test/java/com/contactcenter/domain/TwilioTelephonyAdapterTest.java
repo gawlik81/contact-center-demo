@@ -1303,4 +1303,111 @@ class TwilioTelephonyAdapterTest {
                     adapter.onTwilioConfigChanged(new TwilioConfigChangedEvent(TENANT_ID)));
         }
     }
+
+    @Nested
+    @DisplayName("redirectCall - przekierowanie trwajacego polaczenia (BE-306)")
+    class RedirectCall {
+
+        private static final String TWIML = "<Response><Hangup/></Response>";
+
+        private void redirectFailing(RuntimeException failure, Class<? extends Throwable> expected) {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                call.when(() -> Call.updater(CALL_SID)).thenReturn(updater);
+                when(updater.setTwiml(any(Twiml.class))).thenReturn(updater);
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenThrow(failure);
+
+                assertThatThrownBy(() -> adapter.redirectCall(TENANT_ID, CALL_SID, TWIML))
+                        .isExactlyInstanceOf(expected);
+            }
+        }
+
+        @Test
+        @DisplayName("sukces: TwiML wyslany klientem tenanta")
+        void success() {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                call.when(() -> Call.updater(CALL_SID)).thenReturn(updater);
+                when(updater.setTwiml(any(Twiml.class))).thenReturn(updater);
+
+                adapter.redirectCall(TENANT_ID, CALL_SID, TWIML);
+
+                verify(updater).update(any(com.twilio.http.TwilioRestClient.class));
+                verify(tenantTwilioConfigService).getDecryptedConfig(TENANT_ID);
+            }
+        }
+
+        @Test
+        @DisplayName("odpowiedz 4xx lub brak polaczenia z Twilio: na pewno nie przekierowano")
+        void certainlyNotRedirected() {
+            redirectFailing(new ApiException("not in-progress", 21220, null, 400, null),
+                    TelephonyAdapter.TelephonyException.class);
+            redirectFailing(new ApiException("refused", new java.net.ConnectException("refused")),
+                    TelephonyAdapter.TelephonyException.class);
+            redirectFailing(new ApiException("dns", new java.net.UnknownHostException("api.twilio.com")),
+                    TelephonyAdapter.TelephonyException.class);
+            redirectFailing(new ApiException("connect", new org.apache.http.conn.ConnectTimeoutException("t")),
+                    TelephonyAdapter.TelephonyException.class);
+        }
+
+        @Test
+        @DisplayName("stan polaczenia: zywe tylko queued/ringing/in-progress, 404 = brak, blad = nie wiadomo")
+        void callLiveness() {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                com.twilio.rest.api.v2010.account.CallFetcher fetcher =
+                        mock(com.twilio.rest.api.v2010.account.CallFetcher.class);
+                Call resource = mock(Call.class);
+                call.when(() -> Call.fetcher(CALL_SID)).thenReturn(fetcher);
+                when(fetcher.fetch(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenReturn(resource, resource)
+                        .thenThrow(new ApiException("gone", 20404, null, 404, null))
+                        .thenThrow(new ApiException("read", new java.net.SocketTimeoutException("t")));
+                when(resource.getStatus()).thenReturn(Call.Status.IN_PROGRESS, Call.Status.COMPLETED);
+
+                assertThat(adapter.isCallLive(TENANT_ID, CALL_SID)).isTrue();
+                assertThat(adapter.isCallLive(TENANT_ID, CALL_SID)).isFalse();
+                assertThat(adapter.isCallLive(TENANT_ID, CALL_SID)).isFalse();
+                assertThatThrownBy(() -> adapter.isCallLive(TENANT_ID, CALL_SID))
+                        .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
+
+        @Test
+        @DisplayName("konferencja czekajaca na moderatora (init) liczy sie, zakonczona nie")
+        void activeConference() {
+            try (MockedStatic<Conference> conferences = mockStatic(Conference.class)) {
+                ConferenceReader reader = mock(ConferenceReader.class);
+                conferences.when(Conference::reader).thenReturn(reader);
+                when(reader.setFriendlyName("contact-x")).thenReturn(reader);
+                when(reader.setPageSize(org.mockito.ArgumentMatchers.anyLong())).thenReturn(reader);
+                Conference waiting = mock(Conference.class);
+                when(waiting.getStatus()).thenReturn(Conference.Status.INIT);
+                Conference ended = mock(Conference.class);
+                when(ended.getStatus()).thenReturn(Conference.Status.COMPLETED);
+                @SuppressWarnings("unchecked")
+                com.twilio.base.Page<Conference> page = mock(com.twilio.base.Page.class);
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class))).thenReturn(page);
+                when(page.getRecords()).thenReturn(List.of(ended, waiting), List.of(ended));
+
+                assertThat(adapter.hasActiveConference(TENANT_ID, "contact-x")).isTrue();
+                assertThat(adapter.hasActiveConference(TENANT_ID, "contact-x")).isFalse();
+
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new ApiException("read", new java.net.SocketTimeoutException("t")));
+                assertThatThrownBy(() -> adapter.hasActiveConference(TENANT_ID, "contact-x"))
+                        .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
+
+        @Test
+        @DisplayName("brak odpowiedzi lub 5xx: wynik nieznany")
+        void unknownResult() {
+            redirectFailing(new ApiException("read", new java.net.SocketTimeoutException("Read timed out")),
+                    TelephonyAdapter.CallStateUnknownException.class);
+            redirectFailing(new ApiException("server", 20500, null, 503, null),
+                    TelephonyAdapter.CallStateUnknownException.class);
+            redirectFailing(new com.twilio.exception.ApiConnectionException("no response"),
+                    TelephonyAdapter.CallStateUnknownException.class);
+        }
+    }
 }

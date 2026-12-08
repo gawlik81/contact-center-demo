@@ -26,6 +26,7 @@ public class ElevenLabsVoicebot {
     /** Keys of the VOICEBOT stage metadata. */
     static final String META_BOT_PROVIDER = "bot_provider";
     static final String META_CONVERSATION_ID = "conversation_id";
+    static final String BOT_PROVIDER = "ELEVENLABS";
 
     /** Everything the IVR engine knows about the call at the VOICEBOT node. */
     public record Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
@@ -110,7 +111,7 @@ public class ElevenLabsVoicebot {
     /** Links conversation_id with the contact. A failure here must not take the agent away from the caller. */
     private void linkConversation(String token, ElevenLabsBotSession session, Handoff handoff, String conversationId) {
         Map<String, Object> metadata = new HashMap<>();
-        metadata.put(META_BOT_PROVIDER, "ELEVENLABS");
+        metadata.put(META_BOT_PROVIDER, BOT_PROVIDER);
         if (conversationId == null) {
             log.warn("[ElevenLabs] TwiML without conversation_id: callSid={}", handoff.callSid());
         } else {

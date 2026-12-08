@@ -1,15 +1,17 @@
 ---
 name: epic34-elevenlabs-poc
-description: EPIC-34 ElevenLabs voicebot PoC - stan po BE-304/305 i szwy dla BE-306/307/308
+description: EPIC-34 ElevenLabs voicebot PoC - stan po BE-304/305/306 i szwy dla BE-307/308
 metadata:
   type: project
 ---
 
-BE-304/305 zaimplementowane 2026-12-08 na `feature/elevenlabs-poc` (pakiet `domain/voicebot/elevenlabs`), bez prawdziwego połączenia i bez code review.
+BE-304/305/306 zaimplementowane 2026-12-08 na `feature/elevenlabs-poc` (`domain/voicebot/elevenlabs`, `api/voicebot`), bez prawdziwego połączenia przez aplikację; BE-306 po poprawkach z code review (H1, M1, M2, L1, S1); NPE z review = BE-311.
 
-**Why:** flaga off = brak beanów (`@ConditionalOnElevenLabsPoc` — wiąże Boolean; `@ConditionalOnProperty` gubił `1/yes/on`), więc ścieżka Whisper jest nietknięta; BE-308 celowo nie zrobione.
+**Why:** flaga off = brak beanów (`@ConditionalOnElevenLabsPoc` wiąże Boolean), więc ścieżka Whisper jest nietknięta.
 
 **How to apply:**
-- BE-306/307: kontrolery też z `@ConditionalOnElevenLabsPoc` (test 404 przy wyłączonej fladze jest w `FullApplicationContextStartupTest`); tam dodać walidację `tool-secret`/`webhook-secret`; tenant i kontakt tylko z `ElevenLabsBotSessionStore.find(token)`.
-- BE-308: szew w `IvrEngineServiceImpl#buildVoicebotTwiml` (dziś fallback na `<Record>`).
-- register-call zwraca surowy TwiML (SDK czyta `.text`), pola: `agent_id`, `from_number`, `to_number`, `direction`.
+- BE-308: używać `ElevenLabsHandoffStore` (lock po contactId), `IvrEngineService#buildQueueWaitTwiml`, `TelephonyAdapter#redirectCall`; szew wejściowy w `IvrEngineServiceImpl#buildVoicebotTwiml`.
+- BE-307: `mergeVoicebotMetadata`; zamknąć też etap IVR (B4); nie nadpisywać `outcome=ESCALATED`.
+- Twilio SDK 10.9.1: błędy I/O to też `ApiException` (statusCode null, cause=IOException), więc "ApiException = Twilio odrzuciło" nie jest prawdą (dotyczy też kontraktu initiateCall z BE-238, niezweryfikowane tam).
+- ElevenLabs: przy domyślnej obsłudze błędów odpowiedź błędu webhooka jest ukryta przed agentem, dlatego porażki biznesowe to HTTP 200.
+- Nieznany wynik przekierowania żywego połączenia: nie kolejkować bez potwierdzenia (`hasActiveConference`); SDK ponawia 5xx (także POST), jeden strzał daje `SingleAttemptHttpClient`.

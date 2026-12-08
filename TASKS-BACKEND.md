@@ -12816,7 +12816,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 1/10** · ✅ 1 · 🔧 4 · ⬜ 5 · 🚫 0
+**Ukończone 1/10** · ✅ 1 · 🔧 5 · ⬜ 4 · 🚫 0
 
 **Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310 oraz FE-190. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
 
@@ -12888,7 +12888,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 3. Audio **μ-law 8000 Hz** w obu miejscach: wyjście TTS (sekcja Voice) i format wejściowy (sekcja Advanced).
 4. Pierwsza wiadomość agenta: informacja, że rozmówca rozmawia z AI i że rozmowa jest nagrywana/przetwarzana (przed jakąkolwiek interakcją).
 5. Publiczny tunel HTTPS do lokalnego demo (ngrok, `DEPLOYMENT.md` część C) i `APP_BASE_URL`.
-6. Numer testowy Twilio z Voice URL `…/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` na **globalnym** koncie Twilio (patrz BE-303).
+6. Numer testowy Twilio z Voice URL `…/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` **oraz Status Callback** `…/api/telephony/webhook/twilio/status?tenantId=<tenant PoC>` (POST) na **globalnym** koncie Twilio (patrz BE-303; Status Callback wymagany od BE-306, `DEPLOYMENT.md` 31.1).
 
 **Część B (przed testami E2E):**
 7. Narzędzie webhook `escalate` → `POST {APP_BASE_URL}/api/webhooks/elevenlabs/tools/escalate`, nagłówek z sekretem typu „Secret”; parametry: `reason`, `summary`, `collected_data`, oraz identyfikator sesji ze zmiennej dynamicznej (BE-305/306).
@@ -12984,7 +12984,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-305
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Status:** 🔧 W toku (EPIC-34): zaimplementowane 2026-12-08 z testami; czeka na code review, konfigurację narzędzia (`DEPLOYMENT.md` 31.1) i prawdziwe połączenie z panelem agenta. `ELEVENLABS_TOOL_SECRET` (min. 32 znaki) jest teraz wymagany przy włączonej fladze. Blokada idempotencji dla BE-308: `ElevenLabsHandoffStore` (Redis, klucz po `contactId`). Poprawki po code review (H1, M1, M2, L1, S1) 2026-12-08: przy nieznanym wyniku przekierowania (timeout, 5xx) odpowiedź `unconfirmed`, bez kolejki do czasu stwierdzenia konferencji (ponowienie przez bota lub sprawdzenie w tle); `ivrVariables` nie jest wypełniane (odstępstwo, S1). Znane ograniczenia: L2 (ponowienia tylko w pamięci instancji), L3. Do sprawdzenia na żywo: czy konferencja w statusie `init` jest widoczna na liście Twilio po nazwie. Zamykanie etapów `IVR`/`VOICEBOT` rozmowy zakończonej w bocie (B4) zostaje w BE-307
 **Blokuje:** BE-308, BE-309, BE-310, FE-190
 **Agent:** `backend-dev-expert`
 
@@ -13020,7 +13020,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Blokuje:** BE-309, BE-310
 **Agent:** `backend-dev-expert`
 
-**Opis:** `POST /api/webhooks/elevenlabs/post-call`. Weryfikacja podpisu na **surowym** body przed parsowaniem, z kontrolą wieku znacznika czasu. **Formuła HMAC i tolerancja — do weryfikacji** (strona dokumentacji post-call webhooks ich nie opisuje, odsyła do SDK): ustalić na podstawie kodu oficjalnego SDK i potwierdzić prawdziwą dostawą; nie implementować z pamięci. Korelacja przez token sesji z `data.conversation_initiation_client_data.dynamic_variables`. Zapis: transkrypt (z oznaczeniem mówcy) przez `ContactService#saveTranscription(..., "pl")`; do metadanych etapu `VOICEBOT`: `conversation_id`, `call_duration_secs`, `cost` (jednostkę zweryfikować), powód zakończenia. Rozmowa bez eskalacji: zamknąć etap `VOICEBOT` z `outcome="COMPLETED"`.
+**Opis:** `POST /api/webhooks/elevenlabs/post-call`. Weryfikacja podpisu na **surowym** body przed parsowaniem, z kontrolą wieku znacznika czasu. **Formuła HMAC i tolerancja — do weryfikacji** (strona dokumentacji post-call webhooks ich nie opisuje, odsyła do SDK): ustalić na podstawie kodu oficjalnego SDK i potwierdzić prawdziwą dostawą; nie implementować z pamięci. Korelacja przez token sesji z `data.conversation_initiation_client_data.dynamic_variables`. Zapis: transkrypt (z oznaczeniem mówcy) przez `ContactService#saveTranscription(..., "pl")`; do metadanych etapu `VOICEBOT`: `conversation_id`, `call_duration_secs`, `cost` (jednostkę zweryfikować), powód zakończenia. Rozmowa bez eskalacji: zamknąć etap `VOICEBOT` z `outcome="COMPLETED"` oraz etap `IVR` (B4 z code review BE-304/305). Metadane scalać przez `ContactEventService#mergeVoicebotMetadata` (BE-306) i nie nadpisywać `outcome="ESCALATED"`.
 
 **nginx:** dedykowane `location ^~ /api/webhooks/elevenlabs/` w `nginx/nginx-local-demo.conf` z `client_max_body_size 2m` (propozycja; zmierzyć realny rozmiar dla 10-minutowej rozmowy) i taki sam limit w aplikacji. Audio webhook pozostaje wyłączony.
 
@@ -13107,6 +13107,25 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 ---
 
 ## Bez epiku
+
+### BE-311 – NPE przy `ApiException` z błędu sieciowego Twilio (`e.getCode() == 20404`)
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-08, z code review BE-306, `CR-BACKEND.md`)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** W SDK Twilio 10.9.1 `NetworkHttpClient.makeRequest` zamienia `IOException` na `ApiException` z `code` i `statusCode` równymi `null` (potwierdzone w bytecode). `TwilioTelephonyAdapter` porównuje `e.getCode() == 20404` (rozpakowanie `Integer`), więc błąd sieci kończy się NPE zamiast obsługi błędu — m.in. przy rozłączaniu rozmowy przez konsultanta (w chwili przeglądu linie ok. 995, 1019, 1978, 2295; szukać po `getCode() ==`). Przy okazji zweryfikować kontrakt `initiateCall` z BE-238, który zakłada, że `ApiException` oznacza odrzucenie przez Twilio (niezweryfikowane: timeout może być tam klasyfikowany jako odrzucenie).
+
+**Kryteria akceptacji:**
+- [ ] Błąd sieciowy w każdym z tych miejsc nie powoduje NPE i daje ten sam skutek co inne błędy Twilio (test z `new ApiException(msg, new SocketTimeoutException())`)
+- [ ] Kontrakt `initiateCall` dla błędu sieciowego zweryfikowany testem: wynik „nieznany”, bez natychmiastowego ponownego dzwonienia
+
+**Definicja ukończenia (DoD):** testy jednostkowe, code review.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 **Ukończone 23/28** · ✅ 23 · 🔧 0 · ⬜ 5 · 🚫 0 (podsekcje łącznie; ⬜: BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
 

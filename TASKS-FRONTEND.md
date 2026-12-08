@@ -8428,6 +8428,33 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 **Opis:** Dla karty kontaktu telefonicznego w Agent Desktop pobrać istniejące `GET /api/contacts/{id}/events` (`ContactService#getContactEvents`) i, gdy etap `VOICEBOT` ma `bot_provider="ELEVENLABS"`, pokazać zwarty panel: powód eskalacji, streszczenie, zebrane dane (klucz–wartość). Bez nowego endpointu; transkrypt bota poza zakresem. Standalone component z prefiksem `app-`, `signal()`/`computed()`, teksty przez Transloco (wszystkie języki w repo), treści z bota renderowane wyłącznie jako tekst.
 
+**Kontrakt danych (z BE-306, zaimplementowany 2026-12-08):** element odpowiedzi `GET /api/contacts/{id}/events`:
+
+```json
+{
+  "eventId": "7f0c…",
+  "stage": "VOICEBOT",
+  "startedAt": "2026-12-08T10:00:00Z",
+  "endedAt": "2026-12-08T10:01:30Z",
+  "durationSeconds": 90,
+  "metadata": {
+    "bot_provider": "ELEVENLABS",
+    "conversation_id": "conv_…",
+    "ivr_tree_id": "3a1b…",
+    "ivr_tree_name": "PoC",
+    "handoff_reason": "Klient prosi o konsultanta w sprawie reklamacji.",
+    "handoff_summary": "Klient reklamuje zamówienie…",
+    "collected_data": { "numer_zamowienia": "12345", "kwota": "1249,50 zł" },
+    "outcome": "ESCALATED"
+  }
+}
+```
+
+- Brać **ostatni** (po `startedAt`) etap `VOICEBOT` z `bot_provider="ELEVENLABS"` i obecnym kluczem `handoff_reason`.
+- `handoff_reason` (≤ 500 zn.) i `handoff_summary` (≤ 2000 zn., mogą zawierać `\n`) są stringami, ale mogą być puste.
+- `collected_data` to obiekt string→string, może być `{}`; ≤ 20 kluczy, klucz ≤ 64, wartość ≤ 200 zn. Nazwy kluczy pochodzą z konfiguracji narzędzia i od LLM (nie zakładać stałego zestawu; `notatka` = tekst swobodny).
+- `conversation_id`, `ivr_tree_id`, `ivr_tree_name` mogą być nieobecne lub `null`; `endedAt`, `durationSeconds` i `outcome` mogą jeszcze nie istnieć w chwili otwarcia karty. Nie uzależniać panelu od `outcome`.
+
 **Kryteria akceptacji:**
 - [ ] Panel widoczny od otwarcia karty przydzielonego połączenia (przed/w chwili odebrania), także po odświeżeniu strony
 - [ ] Kontakt bez etapu `VOICEBOT` / bez kontekstu: panel nie jest renderowany, brak zmian układu

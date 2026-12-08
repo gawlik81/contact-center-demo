@@ -7465,3 +7465,35 @@ _None identified._
 
 ### Summary
 4/5 - mozna commitowac; S1 i B1 warto zamknac przed pierwszym uruchomieniem z tunelem lub razem z BE-306.
+
+## Review: EPIC-34 BE-306 (narzedzie escalate), niezacommitowane na feature/elevenlabs-poc - 2026-12-08
+
+Pliki: `api/voicebot/ElevenLabsToolController`, `ElevenLabsEscalationService`, `ElevenLabsHandoffStore`, `ElevenLabsHandoffContext`, `TwilioTelephonyAdapter#redirectCall`, `ContactEventRepository#mergeMetadataOfLatest`, konfiguracja i testy. Testy celowane (ElevenLabs*, TwilioTelephonyAdapterTest, PublicPaths*, merge integracyjny) przeszly. Brak problemow z uwierzytelnieniem i izolacja tenanta.
+
+### Bugs / Critical Issues
+- **H1 (High) `ElevenLabsEscalationService.java:188-206`, `ElevenLabsToolController.java:49`** - przy `CallStateUnknownException` kontakt jest kolejkowany, `done` ustawione, a bot dostaje `transferred` ("nie mow nic wiecej, nie wywoluj ponownie"). Jesli Twilio nie zastosowalo przekierowania (timeout, 5xx), klient zostaje z milczacym botem, konsultant wchodzi do pustej konferencji, a jego rozlaczenie konczy noge klienta (`hangupCall(callSid)`). Ponowienie jest zablokowane (`done`, status QUEUED). Fix: przed kolejkowaniem potwierdzic, ze klient jest w konferencji `contact-{id}` (lista konferencji/uczestnikow), albo przy nieznanym wyniku nie ustawiac `done`, zwrocic botowi komunikat "popros o chwile i wywolaj ponownie, jesli nadal rozmawiasz" i przy drugim wywolaniu ponowic przekierowanie (zywy bot oznacza, ze pierwsze nie zadzialalo).
+- **M1 (Medium) `ElevenLabsEscalationService.java:253-256`** - retry ufa kontekstowi zastanemu na watku (`!TenantContext.isSet()`). `TenantContext` to `InheritableThreadLocal`, a workery wspolnego `taskScheduler` powstaja leniwie z watkow requestow, wiec moga niesc kontekst innego tenanta. Wtedy `updateQueueId` rzuca na `assertSameTenant`, kolejne proby moga padac, a przekierowany klient czeka bez wpisu w kolejce. Fix: zawsze `setTenantId(session.tenantId())`, a w `finally` przywrocic poprzedni stan (`clear()` + `restore(snapshot)`).
+- **M2 (Medium) `ElevenLabsEscalationService.java:258-266`** - rozlaczenie klienta, gdy kontakt jest jeszcze `IVR` (np. podczas ponowien), daje conference-end ignorowany dla statusu IVR; pozniejszy retry ustawia `QUEUED` na martwym polaczeniu. Chroni przed tym tylko StatusCallback numeru, ktorego BE-302 pkt 6 nie wymaga. Fix: przed `updateQueueId` w retry sprawdzic stan polaczenia i dopisac Status Callback do konfiguracji numeru testowego. Rozlaczenie podczas `<Say>` (przed konferencja) tez wymaga tego callbacku.
+- **L1 (Low) `TwilioTelephonyAdapter.java:641-664`** - SDK 10.9.1 sam ponawia 5xx (do 3 prob, takze POST), wiec kontrakt "one REST request" i "3 s + 4 s" nie jest prawdziwy (najgorzej ok. 21 s, powyzej `duplicateWait` 9 s i `response_timeout` 15 s). Klasyfikacja bierze tylko ostatnia odpowiedz: 5xx po zastosowaniu, potem 429 = "na pewno nie".
+- **L2 (Low)** - ponowienia zyja tylko w pamieci; restart instancji lub wyczerpanie ~44 s przed `updateQueueId` zostawia klienta w konferencji z kontaktem `IVR`. Akceptowalne dla PoC.
+- **L3 (Low)** - StatusCallback miedzy `updateQueueId` a `openQueue` zostawia otwarty etap QUEUE.
+
+### Side finding: sieciowe bledy Twilio jako ApiException
+Potwierdzone w bytecode (`NetworkHttpClient.makeRequest`: `IOException` -> `ApiException`, `code` i `status` = null). `redirectCall` obsluguje to poprawnie. Istniejacy kod nie: `TwilioTelephonyAdapter.java:995,1019,1978,2295` robi `e.getCode() == 20404`, co przy bledzie sieci rzuca NPE (dotyczy takze rozlaczania eskalowanej rozmowy przez konsultanta). Osobny ticket, nie blokuje BE-306.
+
+### Security Concerns
+- **S1 (Low) `ElevenLabsEscalationService.java:222-227`** - fallback `openVoicebot` loguje `e.getMessage()`, ktory moze zacytowac streszczenie rozmowy; `mergeVoicebotMetadata` celowo loguje tylko klase.
+
+### Architecture / Pattern Violations
+- Patrz M1 (wzorzec snapshot/restore/clear na granicy watkow).
+
+### Improvements & Suggestions
+- Brak testu retry na watku z obcym `TenantContext` oraz testu sciezki "nieznany wynik, przekierowanie nie zaszlo".
+
+### Positive Observations
+- Sekret porownywany w stalym czasie (skroty), sprawdzany przed czytaniem body, min. 32 znaki; tenant i kontakt tylko z sesji Redis.
+- Blokada po `contactId` z unlockiem tylko przez wlasciciela i ponownym sprawdzeniem `done`; `CallSession` nie jest modyfikowana, TwiML wspolny z transferem IVR.
+- Limity wejscia, czyszczenie NUL/surogatow; token i body nie trafiaja do logow; przy wylaczonej fladze brak beanow.
+
+### Summary
+4/5 - mozna commitowac (flaga domyslnie wylaczona); H1, M1 i M2 zamknac przed pierwszym prawdziwym polaczeniem i przed oznaczeniem BE-306 jako ukonczone.

@@ -96,6 +96,7 @@ class ElevenLabsClientTest {
         properties.setTenantId(UUID.randomUUID());
         properties.setAgentId("agent_1");
         properties.setApiKey(API_KEY);
+        properties.setToolSecret("0123456789abcdef0123456789abcdef");
         properties.setBaseUrl(baseUrl);
         properties.setReadTimeout(readTimeout);
         properties.validate();

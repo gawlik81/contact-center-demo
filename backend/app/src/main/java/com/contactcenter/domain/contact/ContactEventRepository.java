@@ -155,6 +155,43 @@ class ContactEventRepository extends TenantAwareRepository {
         return updated;
     }
 
+    /**
+     * Merges top-level keys into the metadata of the newest stage of this name ({@code jsonb || jsonb}).
+     *
+     * @return number of updated rows (0 = the contact has no such stage)
+     */
+    @Transactional
+    public int mergeMetadataOfLatest(UUID contactId, UUID tenantId, String stage, Map<String, Object> patch) {
+        UUID contextTenant = TenantContext.getTenantIdOrNull();
+        if (contextTenant != null && !contextTenant.equals(tenantId)) {
+            throw new CrossTenantAccessException(contactId, contextTenant, tenantId);
+        }
+        setTenantContextInDb(tenantId);
+
+        int updated = em.createNativeQuery("""
+                UPDATE contact_event
+                SET metadata = metadata || CAST(:patch AS jsonb)
+                WHERE contact_id = CAST(:contactId AS uuid)
+                  AND tenant_id  = CAST(:tenantId  AS uuid)
+                  AND event_id = (
+                      SELECT event_id FROM contact_event
+                      WHERE contact_id = CAST(:contactId AS uuid)
+                        AND tenant_id  = CAST(:tenantId  AS uuid)
+                        AND stage      = :stage
+                      ORDER BY started_at DESC
+                      LIMIT 1
+                  )
+                """)
+                .setParameter("patch",     metadataToJson(patch))
+                .setParameter("contactId", contactId.toString())
+                .setParameter("tenantId",  tenantId.toString())
+                .setParameter("stage",     stage)
+                .executeUpdate();
+        em.flush();
+        em.clear();
+        return updated;
+    }
+
     // =========================================================================
     // BE-113: Retencja – usuwanie batchowane (EPIC-29)
     // =========================================================================
@@ -276,7 +313,8 @@ class ContactEventRepository extends TenantAwareRepository {
         try {
             return objectMapper.writeValueAsString(metadata);
         } catch (JacksonException e) {
-            log.warn("[ContactEventRepo] Błąd serializacji metadata: {}", e.getMessage());
+            // Class name only: the message may quote the metadata (bot conversation content).
+            log.warn("[ContactEventRepo] Błąd serializacji metadata: {}", e.getClass().getSimpleName());
             return "{}";
         }
     }

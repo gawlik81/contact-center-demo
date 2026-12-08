@@ -2088,8 +2088,9 @@ ELEVENLABS_POC_ENABLED=true
 ELEVENLABS_POC_TENANT_ID=<UUID tenanta PoC>
 ELEVENLABS_AGENT_ID=<ID agenta>
 ELEVENLABS_API_KEY=<klucz API>
-# od BE-306 / BE-307:
-ELEVENLABS_TOOL_SECRET=
+# sekret narzędzia escalate, min. 32 znaki bez spacji, np. wynik: openssl rand -hex 32
+ELEVENLABS_TOOL_SECRET=<sekret>
+# od BE-307:
 ELEVENLABS_WEBHOOK_SECRET=
 ```
 
@@ -2100,8 +2101,86 @@ docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
   -f docker-compose.yml -f docker-compose.local-demo.yml up -d --build backend
 ```
 
-Przy `ELEVENLABS_POC_ENABLED=true` bez tenanta, agenta lub klucza backend nie wystartuje i wskaże w logu brakującą zmienną.
-Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+Przy `ELEVENLABS_POC_ENABLED=true` bez tenanta, agenta, klucza lub sekretu narzędzia backend nie wystartuje i wskaże w logu
+brakującą zmienną. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+
+#### Numer testowy w konsoli Twilio (wymagane)
+
+| Pole numeru | Wartość |
+|---|---|
+| A call comes in (Voice URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` |
+| **Call status changes** (Status Callback URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio/status?tenantId=<tenant PoC>` |
+
+Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy nie był jeszcze w konferencji (w trakcie komunikatu
+„Łączymy z konsultantem” lub rozmowy z botem): kontakt może zostać w kolejce lub w statusie `IVR`.
+
+#### Narzędzie webhook `escalate` w panelu ElevenLabs (BE-306)
+
+W agencie dodaj narzędzie typu **Webhook**. Nazwy w nawiasach to pola API (dokumentacja:
+[create tool](https://elevenlabs.io/docs/eleven-agents/api-reference/tools/create.md),
+[server tools](https://elevenlabs.io/docs/eleven-agents/customization/tools/server-tools.md),
+[dynamic variables](https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables.md)).
+Etykiet w panelu nie weryfikowano na żywym koncie.
+
+| Ustawienie | Wartość |
+|---|---|
+| Nazwa (`name`) | `escalate` |
+| Opis (`description`) | `Przekazuje rozmowę do konsultanta (człowieka). Użyj, gdy klient o to prosi, jest zdenerwowany albo sprawy nie da się załatwić. Po sukcesie rozmowa z Tobą się kończy.` |
+| Metoda (`method`) | `POST` |
+| URL (`url`) | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/escalate` (pełny adres HTTPS tunelu) |
+| Content type | `application/json` |
+| Nagłówek (`request_headers`) | nazwa `X-CC-Tool-Secret`, typ **Secret**; nowy sekret o wartości **identycznej** z `ELEVENLABS_TOOL_SECRET` |
+| Limit odpowiedzi (`response_timeout_secs`) | `20` (nie mniej) |
+| Wykonanie (`execution_mode`) | `post_tool_speech` (narzędzie rusza dopiero, gdy agent skończy mówić) |
+| Zapowiedź przed narzędziem (`pre_tool_speech`) | `force` |
+| Przerywanie (`interruption_mode`) | `disable_during_tool_and_turn` |
+| Obsługa błędów (`tool_error_handling_mode`) | `passthrough` |
+
+Parametry body (typ wartości **LLM Prompt**, o ile nie zaznaczono inaczej):
+
+| Nazwa | Typ | Wymagany | Opis / wartość |
+|---|---|---|---|
+| `session_token` | string | tak | typ wartości **Dynamic variable**, zmienna `cc_session_token` (nie LLM Prompt) |
+| `reason` | string | tak | `Krótki powód przekazania do konsultanta, po polsku, maksymalnie jedno zdanie.` |
+| `summary` | string | tak | `Streszczenie rozmowy dla konsultanta po polsku: czego chce klient, co już ustalono i co zostało do zrobienia. Maksymalnie 5 zdań.` |
+| `collected_data` | object | nie | `Dane podane przez klienta w tej rozmowie. Wypełnij tylko te, które klient faktycznie podał.` |
+
+Właściwości obiektu `collected_data` (wszystkie string, niewymagane; dopasuj do scenariusza testowego):
+
+| Nazwa | Opis |
+|---|---|
+| `numer_zamowienia` | `Numer zamówienia podany przez klienta, same znaki numeru.` |
+| `kwota` | `Kwota wymieniona w rozmowie, cyframi, z walutą, np. 1249,50 zł.` |
+| `data` | `Data wymieniona w rozmowie w formacie RRRR-MM-DD.` |
+| `telefon_kontaktowy` | `Numer telefonu do kontaktu, jeśli klient podał inny niż ten, z którego dzwoni.` |
+
+Zmienna `cc_session_token` jest podawana przez backend przy `register-call`; przy rozmowie testowej z panelu ElevenLabs nie
+istnieje (backend odpowie 404). Nie wstawiaj jej do promptu ani do pierwszej wiadomości.
+
+Dopisek do promptu agenta:
+
+```text
+## Przekazanie do konsultanta
+Przekaż rozmowę, gdy klient prosi o człowieka, jest zdenerwowany albo nie umiesz załatwić sprawy.
+1. Najpierw powiedz jedno krótkie zdanie, np. "Łączę z konsultantem, proszę chwilę poczekać." Nie zadawaj już pytań.
+2. Dopiero potem wywołaj narzędzie escalate z powodem, streszczeniem i zebranymi danymi.
+3. Gdy narzędzie zwróci status "transferred", nic więcej nie mów i nie wywołuj go ponownie.
+4. Gdy zwróci status "unconfirmed" lub "in_progress", poproś klienta jednym zdaniem o chwilę i wywołaj je ponownie
+   (najwyżej dwa ponowienia).
+5. Gdy zwróci status "failed" i retryAllowed=true, powiedz, że próbujesz jeszcze raz, i wywołaj je ponownie tylko raz.
+6. Gdy znów się nie uda, retryAllowed=false albo narzędzie zwróci błąd: przeproś, powiedz, że nie możesz teraz połączyć
+   z konsultantem, i poproś o telefon później. Nie obiecuj oddzwonienia.
+```
+
+Odpowiedzi endpointu: 200 `{"status":"transferred|unconfirmed|in_progress|failed","retryAllowed":bool,"message":"..."}`, 401 (brak lub zły
+sekret), 404 (nieznana lub wygasła sesja), 400 (brak `session_token`), 413 (body ponad 32 KB). Dłuższe wartości są przycinane
+(powód 500, streszczenie 2000 znaków, 20 kluczy po 200 znaków), nie odrzucane.
+
+Czas odpowiedzi: żądania do Twilio z tego narzędzia nie są ponawiane przez SDK i mają limit 2 s na połączenie i 3 s na
+odczyt (`twilio.live-call.connect-timeout-ms` / `read-timeout-ms`); w jednym wywołaniu są najwyżej dwa, czyli nominalnie
+do ok. 10 s plus zapisy w bazie. Równoległe wywołanie czeka na pierwsze do 12 s. Status `unconfirmed` oznacza, że Twilio
+nie potwierdziło przekierowania; backend sam sprawdza konferencję przez ok. 2,5 min i kolejkuje kontakt dopiero, gdy ją
+znajdzie.
 
 ---
 

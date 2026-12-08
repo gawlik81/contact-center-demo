@@ -82,8 +82,21 @@ class ContactEventServiceImpl implements ContactEventService {
             meta.put("ivr_tree_name", ivrTreeName);
             repository.save(buildEvent(contactId, tenantId, "VOICEBOT", meta));
         } catch (Exception e) {
+            // Class name only: the metadata may hold what the caller said and SQL errors may quote it.
             log.warn("[ContactEventService] Błąd zapisu etapu VOICEBOT: contactId={}, error={}",
-                    contactId, e.getMessage());
+                    contactId, e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    public boolean mergeVoicebotMetadata(UUID contactId, UUID tenantId, Map<String, Object> patch) {
+        try {
+            return repository.mergeMetadataOfLatest(contactId, tenantId, "VOICEBOT", patch) > 0;
+        } catch (Exception e) {
+            // Class name only: the patch holds what the caller said and SQL errors may quote it.
+            log.warn("[ContactEventService] Błąd scalania metadanych VOICEBOT: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+            return false;
         }
     }
 

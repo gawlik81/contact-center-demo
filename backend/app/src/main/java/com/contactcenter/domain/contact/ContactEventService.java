@@ -53,6 +53,13 @@ public interface ContactEventService {
                       java.util.Map<String, Object> extraMeta);
 
     /**
+     * Merges top-level keys into the metadata of the contact's newest VOICEBOT stage (open or closed).
+     *
+     * @return false when there is no such stage or the write failed (logged, not thrown)
+     */
+    boolean mergeVoicebotMetadata(UUID contactId, UUID tenantId, Map<String, Object> patch);
+
+    /**
      * Zamyka ostatni otwarty etap VOICEBOT dla kontaktu.
      *
      * @param contactId UUID kontaktu

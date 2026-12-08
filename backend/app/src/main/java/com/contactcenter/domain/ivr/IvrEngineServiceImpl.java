@@ -1943,6 +1943,16 @@ class IvrEngineServiceImpl implements IvrEngineService {
         return Optional.of(tenantId);
     }
 
+    @Override
+    public String buildQueueWaitTwiml(UUID contactId, UUID queueId, UUID tenantId, String baseUrl) {
+        return buildWaitInConferenceTwiml(contactId, queueId, tenantId, baseUrl);
+    }
+
+    @Override
+    public void endSession(String callId) {
+        deleteSession(callId);
+    }
+
     private void deleteSession(String callId) {
         String key = SESSION_KEY_PREFIX + callId;
         stringRedisTemplate.delete(key);

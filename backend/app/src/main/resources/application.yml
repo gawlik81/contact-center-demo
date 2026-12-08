@@ -718,7 +718,7 @@ voicebot:
 
 # =============================================================================
 # ElevenLabs voicebot PoC (EPIC-34, BE-304). Off by default. With enabled=true the
-# application refuses to start without tenant-id, agent-id and api-key.
+# application refuses to start without tenant-id, agent-id, api-key and tool-secret.
 # Secrets come from the environment only - never put values here.
 # =============================================================================
 elevenlabs:
@@ -727,7 +727,7 @@ elevenlabs:
     tenant-id: ${ELEVENLABS_POC_TENANT_ID:}
     agent-id: ${ELEVENLABS_AGENT_ID:}
     api-key: ${ELEVENLABS_API_KEY:}
-    tool-secret: ${ELEVENLABS_TOOL_SECRET:}        # used from BE-306
+    tool-secret: ${ELEVENLABS_TOOL_SECRET:}        # header of the agent's webhook tool, min. 32 chars
     webhook-secret: ${ELEVENLABS_WEBHOOK_SECRET:}  # used from BE-307
     base-url: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io}  # https; http only for loopback
     connect-timeout: ${ELEVENLABS_CONNECT_TIMEOUT:2s}  # max 2s

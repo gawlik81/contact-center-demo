@@ -231,4 +231,18 @@ class IvrEngineElevenLabsTest {
 
         assertThat(TenantContext.getTenantIdOrNull()).isEqualTo(TENANT);
     }
+
+    @Test
+    @DisplayName("BE-306: TwiML oczekiwania dla eskalacji jest tym samym, co przy bezposrednim przekazaniu do kolejki")
+    void escalationUsesTheQueueWaitTwiml() {
+        String escalation = engine.buildQueueWaitTwiml(CONTACT, NODE_QUEUE, TENANT, BASE);
+
+        assertThat(escalation)
+                .isEqualTo(engine.routeDirectlyToQueue(CALL, TENANT, NODE_QUEUE, CONTACT, BASE))
+                .contains("contact-" + CONTACT)
+                .contains("record=\"record-from-start\"")
+                .contains(BASE + "/api/telephony/webhook/twilio/recording?tenantId=" + TENANT)
+                .contains(BASE + "/api/telephony/webhook/twilio/conference?tenantId=" + TENANT)
+                .contains(BASE + "/api/telephony/hold-music?queueId=" + NODE_QUEUE);
+    }
 }

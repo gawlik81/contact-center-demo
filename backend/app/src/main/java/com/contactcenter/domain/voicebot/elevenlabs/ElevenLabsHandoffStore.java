@@ -1,0 +1,70 @@
+package com.contactcenter.domain.voicebot.elevenlabs;
+
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Idempotency of moving a bot call to the queue, shared by all instances. Keyed by contact, not by session token, so
+ * that the fallback of BE-308 can use the same lock: a contact is queued once, whoever asks.
+ */
+@Component
+@ConditionalOnElevenLabsPoc
+public class ElevenLabsHandoffStore {
+
+    static final String LOCK_PREFIX = "elevenlabs:poc:handoff:lock:";
+    static final String DONE_PREFIX = "elevenlabs:poc:handoff:done:";
+    static final String UNCONFIRMED_PREFIX = "elevenlabs:poc:handoff:unconfirmed:";
+    /** Well above one handoff (redirect timeouts + a few writes); frees the contact if an instance dies. */
+    static final Duration LOCK_TTL = Duration.ofSeconds(30);
+
+    /** Deletes the lock only while it is still ours. */
+    private static final DefaultRedisScript<Long> UNLOCK = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+            Long.class);
+
+    private final StringRedisTemplate redis;
+
+    ElevenLabsHandoffStore(StringRedisTemplate redis) {
+        this.redis = redis;
+    }
+
+    /** @return the owner mark to unlock with, or empty when somebody else is handing the contact off. */
+    Optional<String> tryLock(UUID contactId) {
+        String owner = UUID.randomUUID().toString();
+        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_PREFIX + contactId, owner, LOCK_TTL))
+                ? Optional.of(owner)
+                : Optional.empty();
+    }
+
+    boolean isLocked(UUID contactId) {
+        return redis.opsForValue().get(LOCK_PREFIX + contactId) != null;
+    }
+
+    void unlock(UUID contactId, String owner) {
+        redis.execute(UNLOCK, List.of(LOCK_PREFIX + contactId), owner);
+    }
+
+    /** A redirect was sent and nobody knows whether Twilio applied it. */
+    void markUnconfirmed(UUID contactId) {
+        redis.opsForValue().set(UNCONFIRMED_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+    }
+
+    boolean isUnconfirmed(UUID contactId) {
+        return redis.opsForValue().get(UNCONFIRMED_PREFIX + contactId) != null;
+    }
+
+    /** The caller is known to have been redirected; kept as long as the bot session can be presented again. */
+    void markDone(UUID contactId) {
+        redis.opsForValue().set(DONE_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+    }
+
+    boolean isDone(UUID contactId) {
+        return redis.opsForValue().get(DONE_PREFIX + contactId) != null;
+    }
+}

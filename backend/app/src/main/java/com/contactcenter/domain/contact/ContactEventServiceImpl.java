@@ -70,8 +70,14 @@ class ContactEventServiceImpl implements ContactEventService {
      */
     @Override
     public void openVoicebot(UUID contactId, UUID tenantId, UUID ivrTreeId, String ivrTreeName) {
+        openVoicebot(contactId, tenantId, ivrTreeId, ivrTreeName, Map.of());
+    }
+
+    @Override
+    public void openVoicebot(UUID contactId, UUID tenantId, UUID ivrTreeId, String ivrTreeName,
+                             Map<String, Object> extraMeta) {
         try {
-            Map<String, Object> meta = new HashMap<>();
+            Map<String, Object> meta = new HashMap<>(extraMeta);
             meta.put("ivr_tree_id",   ivrTreeId != null ? ivrTreeId.toString() : null);
             meta.put("ivr_tree_name", ivrTreeName);
             repository.save(buildEvent(contactId, tenantId, "VOICEBOT", meta));

@@ -442,6 +442,20 @@ class FullApplicationContextStartupTest {
         }
     }
 
+    @Test
+    @DisplayName("BE-304: PoC ElevenLabs domyslnie wylaczony - brak beanow i 404 pod /api/webhooks/elevenlabs/**")
+    void elevenLabsPocIsOffByDefault() {
+        assertThat(context.getBean(com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPocProperties.class)
+                .isEnabled()).isFalse();
+        assertThat(context.getBeanNamesForType(
+                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(
+                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSessionStore.class)).isEmpty();
+        for (String path : List.of("/api/webhooks/elevenlabs/tools/escalate", "/api/webhooks/elevenlabs/post-call")) {
+            assertThat(rest.postForEntity(path, Map.of(), String.class).getStatusCode().value()).as(path).isEqualTo(404);
+        }
+    }
+
     private static boolean hasSchedulerLockMethod(Class<?> type) {
         boolean[] found = {false};
         ReflectionUtils.doWithMethods(type, m -> found[0] = true,

@@ -2078,6 +2078,31 @@ $DC up -d frontend nginx
 $DC ps
 ```
 
+### 31.1 (Opcjonalnie) PoC voicebota ElevenLabs (EPIC-34)
+
+Domyślnie wyłączony. Klucze trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu (jest w `.gitignore`;
+**nie dopisuj ich do `.env.local-demo`**, który jest śledzony przez git), `chmod 600`:
+
+```bash
+ELEVENLABS_POC_ENABLED=true
+ELEVENLABS_POC_TENANT_ID=<UUID tenanta PoC>
+ELEVENLABS_AGENT_ID=<ID agenta>
+ELEVENLABS_API_KEY=<klucz API>
+# od BE-306 / BE-307:
+ELEVENLABS_TOOL_SECRET=
+ELEVENLABS_WEBHOOK_SECRET=
+```
+
+Plik przekazuje się jako **drugi** `--env-file` (przy każdym `up`, inaczej kontener backend wróci do wyłączonej funkcji):
+
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d --build backend
+```
+
+Przy `ELEVENLABS_POC_ENABLED=true` bez tenanta, agenta lub klucza backend nie wystartuje i wskaże w logu brakującą zmienną.
+Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+
 ---
 
 ## 32. Krok 7 — Uruchomienie tunelu ngrok

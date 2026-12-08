@@ -9,6 +9,7 @@ import com.contactcenter.domain.routing.IncomingCallRoutingService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.telephony.TwilioMediaAccess;
 import com.contactcenter.domain.voicebot.VoicebotClient;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.security.TenantContext;
 import tools.jackson.core.JacksonException;
@@ -86,6 +87,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
      */
     @Autowired(required = false)
     VoicebotClient voicebotClient;
+
+    /** ElevenLabs PoC (EPIC-34) - the bean exists only with {@code elevenlabs.poc.enabled=true}. */
+    @Autowired(required = false)
+    ElevenLabsVoicebot elevenLabsVoicebot;
 
     // =========================================================================
     // Publiczne API
@@ -671,7 +676,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
             case COLLECT_DTMF -> buildGatherTwiml(node, dtmfActionUrl, true, session);
             case PLAY_AUDIO -> buildPlayAudioTwiml(node, session);
             case HANGUP -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Hangup/></Response>";
-            case VOICEBOT -> buildVoicebotRecordTwiml(node, callId, tenantId, baseUrl);
+            case VOICEBOT -> buildVoicebotTwiml(node, callId, tenantId, baseUrl, session);
             // SET / IF / SWITCH / QUEUE_TRANSFER są węzłami przejściowymi – silnik przetwarza je
             // synchronicznie i przechodzi do kolejnego węzła. Gdy sesja wciąż istnieje po ich
             // wywołaniu, currentNode wskazuje już na następny węzeł. Ten case jest safety net.
@@ -683,6 +688,68 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 "<Response><Say language=\"pl-PL\">" + escapeXml(audioPrefix) + "</Say>");
         }
         return twiml;
+    }
+
+    /**
+     * TwiML of a VOICEBOT node: the ElevenLabs agent for the PoC tenant, otherwise {@code <Record>} (Whisper).
+     */
+    private String buildVoicebotTwiml(IvrNode node, String callId, UUID tenantId, String baseUrl,
+                                      IvrSessionData session) {
+        if (elevenLabsVoicebot != null && elevenLabsVoicebot.handles(tenantId)) {
+            Optional<String> agentTwiml = connectElevenLabsAgent(node, callId, tenantId, session);
+            if (agentTwiml.isPresent()) {
+                return agentTwiml.get();
+            }
+            // Seam for BE-308 (announcement + the node's queue). Until then the call stays on the existing
+            // <Record> path of this node, which ends in its "fallback" exit or the default queue.
+        }
+        return buildVoicebotRecordTwiml(node, callId, tenantId, baseUrl);
+    }
+
+    private Optional<String> connectElevenLabsAgent(IvrNode node, String callId, UUID tenantId,
+                                                    IvrSessionData session) {
+        if (session == null || session.getContactId() == null || !tenantId.equals(session.getTenantId())) {
+            log.warn("[IVR] VOICEBOT: no contact for this call - ElevenLabs agent skipped; callId={}", callId);
+            return Optional.empty();
+        }
+        // The voice webhook has already cleared TenantContext at this point.
+        boolean wasTenantContextSet = TenantContext.isSet();
+        try {
+            if (!wasTenantContextSet) {
+                TenantContext.setTenantId(tenantId);
+            }
+            IvrTree tree = resolveIvrTree(tenantId, session.getIvrId()).orElse(null);
+            return elevenLabsVoicebot.connect(new ElevenLabsVoicebot.Handoff(
+                    tenantId, session.getContactId(), callId,
+                    resolveEscalationQueueId(node, callId, tenantId),
+                    tree != null ? tree.getIvrId() : null,
+                    tree != null ? tree.getName() : null));
+        } catch (Exception e) {
+            log.error("[IVR] VOICEBOT: ElevenLabs handoff failed; callId={}, error={}", callId, e.getMessage(), e);
+            return Optional.empty();
+        } finally {
+            if (!wasTenantContextSet) {
+                TenantContext.clear();
+            }
+        }
+    }
+
+    /** The node's queue, or the tenant's default queue when the node has none; null without any queue. */
+    private UUID resolveEscalationQueueId(IvrNode node, String callId, UUID tenantId) {
+        if (node.queueId() != null && !node.queueId().isBlank()) {
+            try {
+                UUID queueId = UUID.fromString(node.queueId());
+                if (queueService.findQueueEntity(queueId, tenantId).isPresent()) {
+                    return queueId;
+                }
+            } catch (IllegalArgumentException e) {
+                log.debug("[IVR] VOICEBOT: queueId is not a UUID; nodeId={}", node.nodeId());
+            }
+        }
+        UUID defaultQueueId = findDefaultQueue(tenantId).map(Queue::getQueueId).orElse(null);
+        log.warn("[IVR] VOICEBOT: node without a usable queue - escalation goes to the default queue; " +
+                 "callId={}, nodeId={}, defaultQueueId={}", callId, node.nodeId(), defaultQueueId);
+        return defaultQueueId;
     }
 
     /**

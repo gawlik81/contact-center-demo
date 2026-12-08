@@ -23,6 +23,17 @@ services:
       WEBSOCKET_HMAC_ACCEPT_UNSIGNED: ${WEBSOCKET_HMAC_ACCEPT_UNSIGNED:-false}
       # N5: jawny sufiks srodowiska kanalu sterowania sesjami WS (wymagany na prod, bez domyslnej wartosci w aplikacji)
       WEBSOCKET_SESSION_ENV: ${WEBSOCKET_SESSION_ENV:-local-demo}
+      # EPIC-34: voicebot ElevenLabs (PoC). Domyslnie wylaczony. Wartosci podaj w ignorowanym przez git pliku
+      # .env.elevenlabs.local, przekazanym jako drugi --env-file (DEPLOYMENT.md). NIE wpisuj ich do .env.local-demo.
+      ELEVENLABS_POC_ENABLED: ${ELEVENLABS_POC_ENABLED:-false}
+      ELEVENLABS_POC_TENANT_ID: ${ELEVENLABS_POC_TENANT_ID:-}
+      ELEVENLABS_AGENT_ID: ${ELEVENLABS_AGENT_ID:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      ELEVENLABS_TOOL_SECRET: ${ELEVENLABS_TOOL_SECRET:-}
+      ELEVENLABS_WEBHOOK_SECRET: ${ELEVENLABS_WEBHOOK_SECRET:-}
+      ELEVENLABS_BASE_URL: ${ELEVENLABS_BASE_URL:-https://api.elevenlabs.io}
+      ELEVENLABS_CONNECT_TIMEOUT: ${ELEVENLABS_CONNECT_TIMEOUT:-2s}
+      ELEVENLABS_READ_TIMEOUT: ${ELEVENLABS_READ_TIMEOUT:-4s}
     depends_on:
       postgres:
         condition: service_healthy

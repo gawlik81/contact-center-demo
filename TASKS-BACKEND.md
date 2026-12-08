@@ -12816,7 +12816,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 1/10** · ✅ 1 · 🔧 2 · ⬜ 7 · 🚫 0
+**Ukończone 1/10** · ✅ 1 · 🔧 4 · ⬜ 5 · 🚫 0
 
 **Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310 oraz FE-190. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
 
@@ -12938,7 +12938,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-301 (GO)
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Status:** 🔧 W toku (EPIC-34): zaimplementowane 2026-12-08 z testami (stub HTTP); czeka na code review. Zmienne: `ELEVENLABS_POC_ENABLED`, `ELEVENLABS_POC_TENANT_ID`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_API_KEY` (`DEPLOYMENT.md` 31.1). Błędna konfiguracja przy włączonej fladze zatrzymuje start; `tool-secret` i `webhook-secret` są wiązane, ale wymagane dopiero od BE-306/307 (tam też `@ConditionalOnProperty` na kontrolerach)
 **Blokuje:** BE-305, BE-307
 **Agent:** `backend-dev-expert`
 
@@ -12960,7 +12960,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-304
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Status:** 🔧 W toku (EPIC-34): zaimplementowane 2026-12-08 z testami; czeka na code review i prawdziwe połączenie przychodzące. Sesja bota: Redis `elevenlabs:poc:session:{token}` (48 h), zmienna dynamiczna `cc_session_token`; `conversation_id` w sesji i w metadanych etapu `VOICEBOT`. Do czasu BE-308 brak `contactId` i błąd register-call zostawiają rozmowę na ścieżce `<Record>` węzła
 **Blokuje:** BE-306, BE-307, BE-308, BE-309
 **Agent:** `backend-dev-expert`
 
@@ -12995,6 +12995,8 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Kontrakt kontekstu** (metadata etapu `VOICEBOT`, JSONB, bez migracji; scalenie metadanych wymaga nowej metody w `ContactEventService`): `bot_provider="ELEVENLABS"`, `handoff_reason` (≤ 500 zn.), `handoff_summary` (≤ 2000 zn.), `collected_data` (mapa string→string, ≤ 20 kluczy, wartość ≤ 200 zn.), `outcome="ESCALATED"`. Dane trafiają przy eskalacji, bo post-call webhook może przyjść dopiero po odebraniu przez konsultanta.
 
 **Uwaga RODO:** w migracjach nie znaleziono anonimizacji `contact_event.metadata` (do weryfikacji) — dlatego PoC tylko na danych testowych; wymóg przed wersją produkcyjną.
+
+**Z code review BE-304/305 (B4, `CR-BACKEND.md`):** po zakończeniu rozmowy w bocie etapy `IVR` i `VOICEBOT` zostają otwarte (obsługa ENDED w `TwilioTelephonyAdapter` zamyka tylko AGENT/HOLD/QUEUE), a kontakt dostaje `ABANDONED`. BE-307 przewiduje zamknięcie tylko `VOICEBOT` — zamknięcie `IVR` też trzeba uwzględnić. Nowe beany i kontrolery PoC oznaczać `@ConditionalOnElevenLabsPoc` (nie `@ConditionalOnProperty`).
 
 **Kryteria akceptacji:**
 - [ ] Brak lub zły sekret → 401; nieznana/wygasła sesja → 404; sesja innego tenanta → odrzucona; w żadnym z tych przypadków brak skutków ubocznych
@@ -13046,6 +13048,8 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Agent:** `backend-dev-expert`
 
 **Opis:** Klient nigdy nie może zostać rozłączony ani zostawiony w ciszy. (a) Błąd/timeout register-call → krótki komunikat po polsku i przekierowanie do kolejki węzła (reuse `routeDirectlyToQueue`, z zamknięciem etapów `VOICEBOT`/`IVR`). (b) Strumień kończy się w trakcie rozmowy (awaria, limit równoległości, brak środków) bez eskalacji → `<Redirect>` po `<Connect>` na endpoint Twilio (z walidacją podpisu), który rozróżnia normalne zakończenie od awarii i w razie awarii kieruje do kolejki. Wykonalność (b) i sposób rozróżnienia zależą od wyników BE-301.
+
+**Z code review BE-304/305 (B2, `CR-BACKEND.md`):** przy `voicebot.enabled=true`, po nieudanym register-call, odpowiedź Whispera z `continueConversation` i pustym `responseText` powoduje ponowne wywołanie ElevenLabs w środku dialogu i drugi etap `VOICEBOT` (`IvrEngineServiceImpl#buildVoicebotTwiml`). Rozstrzygnąć przy docelowym fallbacku.
 
 **Kryteria akceptacji:**
 - [ ] Zły klucz API / nieosiągalny host / timeout → klient w kolejce, łączny czas ciszy ≤ 6 s, log ERROR

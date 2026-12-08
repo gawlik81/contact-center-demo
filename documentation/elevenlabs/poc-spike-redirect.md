@@ -42,6 +42,10 @@ Trwające połączenie obsługiwane przez ElevenLabs (register-call) można prze
 - **Zapowiedź przed przekazaniem:** bot zapowiada, jeśli prompt to opisuje (3 z 3 prób po zmianie promptu). Przy wyzwalaniu narzędziem trzeba sprawdzić, czy zdąży dokończyć zdanie.
 - **Wariant 2 (`<Redirect>` / czasowniki po `<Connect>`):** nietestowany. Wymaga narzędzia `end_call` w agencie, a wariant 1 wystarcza.
 
+## Jakość po polsku (ocena wstępna)
+
+Właściciel: bot przez telefon czytał poprawnie (kwota 1249,50 zł, data, godzina). To ocena ze słuchu z kilku rozmów, **nie** pomiar z BE-310 (min. 40 próbek). Rozpoznawanie liczb dyktowanych przez klienta nie było sprawdzane.
+
 ## Zalecenia dla BE-306 i BE-308
 
 - Wariant 1: REST `update` z TwiML konferencji `contact-{contactId}`.

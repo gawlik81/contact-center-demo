@@ -7435,3 +7435,33 @@ _None identified._
 
 ### Summary
 4/5 - rdzen poprawki poprawny; przed wdrozeniem warto zamknac S1 (walidacja formatu SID) i S2 (fail-closed tylko dla podpisu tenanta).
+
+## Review: EPIC-34 BE-304 + BE-305 (voicebot ElevenLabs PoC), niezacommitowane na feature/elevenlabs-poc - 2026-12-08
+
+Pliki: `domain/voicebot/elevenlabs/*`, `IvrEngineServiceImpl`, `ContactEventService(Impl)`, `application.yml`, `docker-compose.local-demo.yml`, testy. Pelny `mvn test -pl app` przeszedl przed review (4869/0), testow nie uruchamiano ponownie. Brak blockerow.
+
+### Bugs / Critical Issues
+- **B1 (Low) `ElevenLabsClient.java:40`, `ElevenLabsBotSessionStore.java:15`, `ElevenLabsVoicebot.java:21`** - `ELEVENLABS_POC_ENABLED=1|yes|on` binduje sie jako `enabled=true` (walidacja przechodzi), ale `havingValue="true"` nie pasuje, wiec beany nie powstaja: funkcja wylaczona bez komunikatu, wbrew "bledna konfiguracja zatrzymuje start". Fix: w `validate()` wymagac doslownie `true` albo wspolny warunek bindujacy Boolean.
+- **B2 (Low, przy `voicebot.enabled=true`) `IvrEngineServiceImpl.java:586-605` -> `:679`** - po nieudanym register-call rozmowa idzie na `<Record>`; gdy Whisper zwroci `continueConversation` z pustym `responseText`, `buildTwimlForNode` ponawia ElevenLabs w srodku dialogu i otwiera drugi etap VOICEBOT. Rozstrzygnac w BE-308.
+- **B3 (Low) `ElevenLabsVoicebot.java:75-93`** - po bledzie register-call sesja (token wazny 48 h) zostaje w Redis, choc rozmowa idzie inna sciezka; od BE-306 token eskalowalby ja nadal. Fix: usuwac sesje w sciezce bledu.
+- **B4 (do BE-306/307)** - zakonczenie rozmowy w bocie: kontakt `ABANDONED` (znane z BE-307), etapy IVR i VOICEBOT zostaja otwarte (`TwilioTelephonyAdapter`, obsluga ENDED zamyka tylko AGENT/HOLD/QUEUE). BE-307 przewiduje zamkniecie VOICEBOT, nie IVR.
+
+### Security Concerns
+- **S1 (Medium, hardening) `ElevenLabsClient.java:116-126`, `ElevenLabsPocProperties.java:87-98`** - TwiML strony trzeciej trafia do Twilio bez zmian po sprawdzeniu tylko `<Response>` z dowolnym dzieckiem; `http://` jest dozwolone dla dowolnego hosta. Scenariusz: bledny `ELEVENLABS_BASE_URL` lub MITM na http zwraca `<Dial>` na numer premium, a przez http wycieka tez `xi-api-key`. Fix: allow-lista (jedyny czasownik `<Connect><Stream url="wss://...">`), `https` wymagane poza loopbackiem.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- `IvrEngineElevenLabsTest.defaultQueueWhenNodeQueueUnusable` sprawdza tylko nie-UUID, choc nazwa mowi tez o nieistniejacej kolejce; brak testu tenanta bez kolejek.
+- `ElevenLabsVoicebotTest`: brak testow bledu Redis przy pierwszym i drugim `save` oraz TwiML bez `conversation_id`.
+- `FullApplicationContextStartupTest.elevenLabsPocIsOffByDefault`: asercja 404 nic nie dowodzi, dopoki nie ma kontrolerow (BE-306/307).
+
+### Positive Observations
+- Flaga wylaczona: brak beanow, sciezka `<Record>` i metadane etapu bez zmian.
+- Limit 4 s obejmuje tez body (`sendAsync().get`), jedna proba, bez redirectow; XML bez DOCTYPE/XXE.
+- Token 256 bit z `SecureRandom`, sesja zapisana przed register-call; tenant sprawdzany w sesji IVR i `CallSession`; `TenantContext` czyszczony tylko gdy ustawiony lokalnie.
+- Klucz API walidowany przed uzyciem w naglowku, nie trafia do komunikatow ani logow.
+
+### Summary
+4/5 - mozna commitowac; S1 i B1 warto zamknac przed pierwszym uruchomieniem z tunelem lub razem z BE-306.

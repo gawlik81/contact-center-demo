@@ -46,6 +46,13 @@ public interface ContactEventService {
     void openVoicebot(UUID contactId, UUID tenantId, UUID ivrTreeId, String ivrTreeName);
 
     /**
+     * As {@link #openVoicebot(UUID, UUID, UUID, String)}, with additional stage metadata
+     * (e.g. the bot provider and its conversation id).
+     */
+    void openVoicebot(UUID contactId, UUID tenantId, UUID ivrTreeId, String ivrTreeName,
+                      java.util.Map<String, Object> extraMeta);
+
+    /**
      * Zamyka ostatni otwarty etap VOICEBOT dla kontaktu.
      *
      * @param contactId UUID kontaktu

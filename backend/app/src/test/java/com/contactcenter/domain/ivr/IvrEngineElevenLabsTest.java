@@ -1,0 +1,234 @@
+package com.contactcenter.domain.ivr;
+
+import com.contactcenter.domain.contact.ContactEventService;
+import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.queue.Queue;
+import com.contactcenter.domain.queue.QueueService;
+import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.security.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.scheduling.TaskScheduler;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@DisplayName("IVR - wezel VOICEBOT z ElevenLabs (BE-305)")
+class IvrEngineElevenLabsTest {
+
+    private static final UUID TENANT = UUID.randomUUID();
+    private static final UUID IVR = UUID.randomUUID();
+    private static final UUID CONTACT = UUID.randomUUID();
+    private static final UUID NODE_QUEUE = UUID.randomUUID();
+    private static final UUID DEFAULT_QUEUE = UUID.randomUUID();
+    private static final String CALL = "CA0123456789abcdef0123456789abcdef";
+    private static final String BASE = "https://cc.example.com";
+    private static final String AGENT_TWIML = "<Response><Connect><Stream url=\"wss://x\"/></Connect></Response>";
+
+    private final IvrTreeRepository trees = mock(IvrTreeRepository.class);
+    private final QueueService queues = mock(QueueService.class);
+    private final ContactEventService events = mock(ContactEventService.class);
+    private final ElevenLabsVoicebot voicebot = mock(ElevenLabsVoicebot.class);
+    private final InMemoryIvrPendingStateStore pending = new InMemoryIvrPendingStateStore();
+    private final Map<String, String> redisData = new HashMap<>();
+    private IvrEngineServiceImpl engine;
+
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void setUp() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        doAnswer(i -> redisData.put(i.getArgument(0), i.getArgument(1)))
+                .when(ops).set(anyString(), anyString(), any(Duration.class));
+        when(ops.get(anyString())).thenAnswer(i -> redisData.get(i.<String>getArgument(0)));
+        engine = new IvrEngineServiceImpl(trees, mock(IvrAudioRepository.class), queues, mock(ContactService.class),
+                mock(TelephonyAdapter.class), mock(RabbitTemplate.class), redis, mock(TaskScheduler.class),
+                JsonMappers.legacy(), events, pending);
+        engine.elevenLabsVoicebot = voicebot;
+        when(voicebot.handles(TENANT)).thenReturn(true);
+        when(queues.findQueueEntity(NODE_QUEUE, TENANT)).thenReturn(Optional.of(queue(NODE_QUEUE)));
+        when(queues.getAllQueues(TENANT)).thenReturn(List.of(queue(DEFAULT_QUEUE)));
+        tree(NODE_QUEUE.toString());
+    }
+
+    @AfterEach
+    void clearContext() {
+        TenantContext.clear();
+    }
+
+    private static Queue queue(UUID id) {
+        Queue queue = new Queue();
+        queue.setQueueId(id);
+        queue.setTenantId(TENANT);
+        return queue;
+    }
+
+    private void tree(String queueId) {
+        IvrNode node = new IvrNode("bot", IvrNodeType.VOICEBOT, "Prompt wezla", null, null,
+                queueId, 0, 0, null, 0, 0, null, null, null, null);
+        IvrTree ivr = new IvrTree();
+        ivr.setIvrId(IVR);
+        ivr.setName("PoC");
+        ivr.setTenantId(TENANT);
+        ivr.setDefinition(new IvrDefinition(List.of(node), "bot"));
+        when(trees.findByIvrIdAndTenantId(IVR, TENANT)).thenReturn(Optional.of(ivr));
+    }
+
+    private String start(UUID contactId) {
+        return engine.startIvrSessionAndBuildTwiml(CALL, TENANT, BASE, contactId, IVR);
+    }
+
+    private ElevenLabsVoicebot.Handoff captureHandoff() {
+        ArgumentCaptor<ElevenLabsVoicebot.Handoff> captor = ArgumentCaptor.forClass(ElevenLabsVoicebot.Handoff.class);
+        verify(voicebot).connect(captor.capture());
+        return captor.getValue();
+    }
+
+    private static void assertRecordPath(String twiml) {
+        assertThat(twiml).contains("<Record").contains("/voicebot-recording?tenantId=" + TENANT).contains("Prompt wezla");
+    }
+
+    @Test
+    @DisplayName("tenant PoC: TwiML z ElevenLabs bez zmian, TenantContext ustawiony tylko na czas przekazania")
+    void returnsAgentTwiml() {
+        AtomicReference<UUID> contextTenant = new AtomicReference<>();
+        when(voicebot.connect(any())).thenAnswer(i -> {
+            contextTenant.set(TenantContext.getTenantIdOrNull());
+            return Optional.of(AGENT_TWIML);
+        });
+
+        assertThat(start(CONTACT)).isEqualTo(AGENT_TWIML);
+
+        assertThat(captureHandoff()).isEqualTo(
+                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC"));
+        assertThat(contextTenant.get()).isEqualTo(TENANT);
+        assertThat(TenantContext.isSet()).isFalse();
+        // the <Record> path opens the stage itself; here that is the handoff's job
+        verify(events, never()).openVoicebot(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("komunikat z wezla PLAY_AUDIO jest doklejany takze do TwiML z ElevenLabs")
+    void keepsPendingAudioPrompt() {
+        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        pending.saveAudioPrompt(CALL, TENANT, "Dzien dobry");
+
+        assertThat(start(CONTACT)).startsWith(
+                "<Response><Say language=\"pl-PL\">Dzien dobry</Say><Connect>");
+    }
+
+    @Test
+    @DisplayName("flaga wylaczona (brak beana): dotychczasowy <Record>")
+    void flagOff() {
+        engine.elevenLabsVoicebot = null;
+
+        assertRecordPath(start(CONTACT));
+        verify(events).openVoicebot(CONTACT, TENANT, IVR, "PoC");
+    }
+
+    @Test
+    @DisplayName("inny tenant: dotychczasowy <Record>, bez wywolania ElevenLabs")
+    void otherTenant() {
+        when(voicebot.handles(TENANT)).thenReturn(false);
+
+        assertRecordPath(start(CONTACT));
+        verify(voicebot, never()).connect(any());
+        verify(queues, never()).getAllQueues(any());
+    }
+
+    @Test
+    @DisplayName("brak contactId: zadnej rozmowy z botem")
+    void noContact() {
+        assertRecordPath(start(null));
+        verify(voicebot, never()).connect(any());
+    }
+
+    @Test
+    @DisplayName("nieudane przekazanie lub wyjatek: rozmowa zostaje na sciezce <Record>")
+    void handoffFailure() {
+        when(voicebot.connect(any())).thenReturn(Optional.empty());
+        assertRecordPath(start(CONTACT));
+
+        when(voicebot.connect(any())).thenThrow(new IllegalStateException("boom"));
+        assertRecordPath(start(CONTACT));
+        assertThat(TenantContext.isSet()).isFalse();
+    }
+
+    @Test
+    @DisplayName("wezel bez queueId: do sesji trafia domyslna kolejka")
+    void defaultQueueWhenNodeHasNone() {
+        tree(null);
+        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+
+        start(CONTACT);
+
+        assertThat(captureHandoff().queueId()).isEqualTo(DEFAULT_QUEUE);
+    }
+
+    @Test
+    @DisplayName("queueId niebedacy UUID: domyslna kolejka")
+    void defaultQueueWhenNodeQueueUnusable() {
+        tree("not-a-uuid");
+        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+
+        start(CONTACT);
+
+        assertThat(captureHandoff().queueId()).isEqualTo(DEFAULT_QUEUE);
+    }
+
+    @Test
+    @DisplayName("queueId wskazuje nieistniejaca kolejke: domyslna kolejka")
+    void defaultQueueWhenNodeQueueMissing() {
+        tree(UUID.randomUUID().toString());
+        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+
+        start(CONTACT);
+
+        assertThat(captureHandoff().queueId()).isEqualTo(DEFAULT_QUEUE);
+    }
+
+    @Test
+    @DisplayName("tenant bez kolejek: rozmowa z agentem bez kolejki eskalacji")
+    void noQueueAtAll() {
+        tree(null);
+        when(queues.getAllQueues(TENANT)).thenReturn(List.of());
+        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+
+        assertThat(start(CONTACT)).isEqualTo(AGENT_TWIML);
+        assertThat(captureHandoff().queueId()).isNull();
+    }
+
+    @Test
+    @DisplayName("istniejacy TenantContext wywolujacego (sciezka /dtmf) nie jest czyszczony")
+    void keepsCallerTenantContext() {
+        TenantContext.setTenantId(TENANT);
+        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+
+        start(CONTACT);
+
+        assertThat(TenantContext.getTenantIdOrNull()).isEqualTo(TENANT);
+    }
+}

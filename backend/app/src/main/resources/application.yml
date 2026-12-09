@@ -715,6 +715,11 @@ server:
 voicebot:
   enabled: ${VOICEBOT_ENABLED:false}
   url: ${VOICEBOT_URL:http://localhost:8001}
+  # BE-322: tool secret of the per-tenant ElevenLabs configuration (no secret values here)
+  tool-secret:
+    transition-window: ${VOICEBOT_TOOL_SECRET_TRANSITION_WINDOW:PT24H}   # old secret stays valid after a rotation (max 7 days)
+    rotation-limit-per-window: ${VOICEBOT_TOOL_SECRET_ROTATION_LIMIT:5}   # rotations per tenant per window
+    rotation-limit-window: ${VOICEBOT_TOOL_SECRET_ROTATION_LIMIT_WINDOW:PT1H}
 
 # =============================================================================
 # ElevenLabs voicebot PoC (EPIC-34, BE-304). Off by default. With enabled=true the

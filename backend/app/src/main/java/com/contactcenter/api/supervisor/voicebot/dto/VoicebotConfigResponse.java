@@ -73,6 +73,10 @@ public record VoicebotConfigResponse(
         String toolSecretHeaderName,
 
         @Schema(description = "Name of the dynamic variable with the session token", example = "cc_session_token")
-        String sessionTokenVariable
+        String sessionTokenVariable,
+
+        @Schema(description = "End of the transition window of the PREVIOUS tool secret (BE-322): until then both the old and "
+                + "the new secret are accepted. null = no previous secret or the window has passed", nullable = true)
+        Instant previousToolSecretValidUntil
 ) {
 }

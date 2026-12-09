@@ -2,7 +2,6 @@ package com.contactcenter.domain.voicebot;
 
 import com.contactcenter.api.supervisor.voicebot.dto.VoicebotConfigRequest;
 import com.contactcenter.api.supervisor.voicebot.dto.VoicebotConfigResponse;
-import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.tenant.TenantService;
@@ -17,11 +16,10 @@ import org.springframework.core.env.Profiles;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -76,6 +74,8 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
     /** false = blank, or the ngrok development default left in the prod profile: the URLs are withheld. */
     private final boolean baseUrlUsable;
     private final Integer platformCeiling;
+    private final Clock clock;
+    private final VoicebotAuditPublisher auditPublisher;
 
     @Autowired
     VoicebotConfigServiceImpl(TenantVoicebotConfigRepository repository,
@@ -85,6 +85,21 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
                               @Value("${app.base-url:http://localhost:8080}") String appBaseUrl,
                               @Value("${voicebot.platform.global-max-concurrent-calls:#{null}}") Integer platformCeiling,
                               Environment environment) {
+        this(repository, tenantService, auditLogService, objectMapper, appBaseUrl, platformCeiling, environment,
+                Clock.systemUTC());
+    }
+
+    /** The clock decides whether the transition window of the previous tool secret is still open (tests inject it). */
+    VoicebotConfigServiceImpl(TenantVoicebotConfigRepository repository,
+                              TenantService tenantService,
+                              AuditLogService auditLogService,
+                              ObjectMapper objectMapper,
+                              String appBaseUrl,
+                              Integer platformCeiling,
+                              Environment environment,
+                              Clock clock) {
+        this.clock = clock;
+        this.auditPublisher = new VoicebotAuditPublisher(auditLogService, objectMapper);
         this.repository = repository;
         this.tenantService = tenantService;
         this.auditLogService = auditLogService;
@@ -208,7 +223,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
      * passing another tenant's id would read that tenant's row. The REST path takes the id from the context; this makes
      * a mismatch fail loudly instead of leaking.
      */
-    private static void assertCallerTenant(UUID tenantId) {
+    static void assertCallerTenant(UUID tenantId) {
         UUID contextTenant = TenantContext.getTenantId();
         if (!contextTenant.equals(tenantId)) {
             throw new CrossTenantAccessException(null, contextTenant, tenantId);
@@ -242,7 +257,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
     }
 
     /** True only for the unique constraint on tenant_id (by name, through the cause chain). */
-    private static boolean isTenantUniqueViolation(Throwable e) {
+    static boolean isTenantUniqueViolation(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (t instanceof org.hibernate.exception.ConstraintViolationException cve
                     && UNIQUE_TENANT_CONSTRAINT.equals(cve.getConstraintName())) {
@@ -258,7 +273,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
         return false;
     }
 
-    private static VoicebotConfigConflictException versionConflict(UUID tenantId) {
+    static VoicebotConfigConflictException versionConflict(UUID tenantId) {
         log.info("[VoicebotConfig] Stale version rejected: tenant={}", tenantId);
         return new VoicebotConfigConflictException(VoicebotConfigConflictException.Code.VERSION_CONFLICT,
                 "Konfiguracja została zmieniona przez inną osobę. Odśwież dane i spróbuj ponownie.");
@@ -384,7 +399,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
                 effectiveLimit(c.getMaxConcurrentCalls()),
                 c.getVersion(), c.getUpdatedAt(), c.getUpdatedBy(), status, List.copyOf(warnings),
                 escalateUrl(c.getTenantId()), postCallUrl(c.getTenantId()),
-                TOOL_SECRET_HEADER, ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE);
+                TOOL_SECRET_HEADER, ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE, previousValidUntil(c));
     }
 
     private VoicebotConfigResponse emptyResponse(UUID tenantId, boolean allowed) {
@@ -399,7 +414,14 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
                 false, allowed, false, VoicebotRegion.US.name(), null, null, false, false, null, false,
                 null, false, effectiveLimit(null), null, null, null, "NOT_CONFIGURED", List.copyOf(warnings),
                 escalateUrl(tenantId), postCallUrl(tenantId),
-                TOOL_SECRET_HEADER, ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE);
+                TOOL_SECRET_HEADER, ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE, null);
+    }
+
+    /** End of the transition window of the previous tool secret, only while the window is still open. */
+    private Instant previousValidUntil(TenantVoicebotConfig c) {
+        Instant until = c.getToolSecretPreviousExpiresAt();
+        return c.getToolSecretPreviousSha256() != null && until != null && clock.instant().isBefore(until)
+                ? until : null;
     }
 
     /** min(tenant limit, platform ceiling); null only when neither exists. */
@@ -459,41 +481,10 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
      */
     private void publishAuditAfterCommit(String action, UUID entityId, AuditSnapshot before, AuditSnapshot after,
                                          List<String> changedSecrets) {
-        UUID tenantId = TenantContext.getTenantIdOrNull();
-        UUID userId = TenantContext.getUserIdOrNull();
-        Instant now = Instant.now();
-        AuditLogEvent event;
-        try {
-            Map<String, Object> afterMap = after == null ? null : after.toMap();
-            if (afterMap != null && !changedSecrets.isEmpty()) {
-                afterMap.put("changedSecrets", changedSecrets);
-            }
-            event = new AuditLogEvent(tenantId, userId, action, AUDIT_ENTITY_TYPE, entityId,
-                    before == null ? null : objectMapper.writeValueAsString(before.toMap()),
-                    afterMap == null ? null : objectMapper.writeValueAsString(afterMap),
-                    null, null, now);
-        } catch (RuntimeException e) {
-            log.error("[VoicebotConfig] Audit entry not built: action={}, tenant={}, error={}",
-                    action, tenantId, e.getClass().getSimpleName());
-            return;
+        Map<String, Object> afterMap = after == null ? null : after.toMap();
+        if (afterMap != null && !changedSecrets.isEmpty()) {
+            afterMap.put("changedSecrets", changedSecrets);
         }
-        Runnable publish = () -> {
-            try {
-                auditLogService.publishAuditEvent(event);
-            } catch (RuntimeException e) {
-                log.error("[VoicebotConfig] Audit entry not published: action={}, tenant={}, error={}",
-                        action, tenantId, e.getClass().getSimpleName());
-            }
-        };
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publish.run();
-                }
-            });
-        } else {
-            publish.run();
-        }
+        auditPublisher.publishAfterCommit(action, entityId, before == null ? null : before.toMap(), afterMap);
     }
 }

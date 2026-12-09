@@ -87,7 +87,7 @@ class VoicebotConfigControllerMvcTest {
                 UUID.fromString("22222222-2222-2222-2222-222222222222"), "DISABLED", List.of("WEBHOOK_SECRET_MISSING"),
                 "https://cc.example.com/api/webhooks/elevenlabs/tools/" + TENANT + "/escalate",
                 "https://cc.example.com/api/webhooks/elevenlabs/post-call/" + TENANT,
-                "X-CC-Tool-Secret", "cc_session_token");
+                "X-CC-Tool-Secret", "cc_session_token", Instant.parse("2026-12-02T10:00:00Z"));
     }
 
     // ---------------------------------------------------------------------------------------------- roles

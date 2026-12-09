@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 3 | 1 | 12 | 0 | 16 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 4 | 1 | 11 | 0 | 16 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -252,7 +252,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-319 | Encja `TenantVoicebotConfig`, cache z inwalidacją, `VoicebotAvailability` | 🔧 W toku |
 | BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | 🔧 W toku |
 | BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | 🔧 W toku |
-| BE-322 | Sekrety: rotacja tool secret, sekret post-call webhooka | ⬜ Do zrobienia |
+| BE-322 | Sekrety: rotacja tool secret, sekret post-call webhooka | ✅ Ukończone |
 | BE-323 | Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta | ⬜ Do zrobienia |
 | BE-324 | Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta | ⬜ Do zrobienia |
 | BE-325 | Narzędzie `escalate`: sekret per tenant, tenant z adresu | ⬜ Do zrobienia |
@@ -13392,7 +13392,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-321
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): rotacja tool secret, sekret webhooka, limiter 5/h; testy, code review (4,5/5, uwagi poprawione), `/verify`
 **Blokuje:** BE-325, BE-326, FE-193
 **Agent:** `backend-dev-expert`
 
@@ -13407,6 +13407,19 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 **Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
 **Zależności:** `Zależy od` BE-321; `Blokuje` BE-325, BE-326, FE-193.
+**Kontrakt endpointów (2026-12-10, dla FE-193):** wszystkie pod `/api/supervisor/voicebot-config`, tylko rola `ADMIN` tenanta (SUPERVISOR/AGENT/SUPER_ADMIN = 403, brak tokenu = 401), tenant z kontekstu, odpowiedzi `200` z `Cache-Control: no-store`. Zapisy wymagają `version` z `GET` (400 `errors.version` gdy brak dla istniejącej konfiguracji, 409 `code=VERSION_CONFLICT` gdy nieaktualna, także przy dwóch równoległych żądaniach). Gdy konfiguracji nie ma, `rotate` i `PUT webhook-secret` tworzą pustą, wyłączoną konfigurację (wtedy `version` w żądaniu = null; w odpowiedziach i następnym `GET` wersja może wynosić 0, null jest tylko w żądaniu tworzącym).
+- `POST /tool-secret/rotate`, ciało opcjonalne `{"version": <long>|null}`. `200`: `{"toolSecret": "<64 znaki hex>", "toolSecretHeaderName": "X-CC-Tool-Secret", "toolSecretRotatedAt": "<ISO>", "previousToolSecretValidUntil": "<ISO>"|null, "version": <nowa wersja>}`. `toolSecret` występuje TYLKO tu i tylko raz (w bazie wyłącznie SHA-256, nie da się odczytać ponownie: UI pokazuje go z przyciskiem kopiowania i ostrzega, że po zamknięciu zniknie). `previousToolSecretValidUntil` = koniec okna przejściowego (domyślnie teraz + 24 h, `voicebot.tool-secret.transition-window`); `null` przy pierwszym sekrecie. Kolejna rotacja w oknie nadpisuje „poprzedni”. `429` (limit 5/godz./tenant, `voicebot.tool-secret.rotation-limit-per-window`): nagłówek `Retry-After`, ciało to pełny ProblemDetail (`type`, `title`, `status`, `detail`, `timestamp`, `code`=`TOOL_SECRET_ROTATION_RATE_LIMITED`, `retryAfterSeconds`); limit liczy też nieudane próby (400/409). Okno przejściowe musi być > 0 (konfiguracja z `PT0S` jest odrzucana przy starcie).
+- `DELETE /tool-secret/previous?version=<v>`: kończy okno przejściowe (na tej instancji natychmiast, na pozostałych do `voicebot.config-cache.ttl`, maks. 5 min; stary sekret przestaje wtedy działać). `200` z pełnym obiektem konfiguracji jak `GET` (nowa `version`); brak poprzedniego sekretu = bez zmian (ta sama `version`). Brak `version` w tym i w `DELETE /webhook-secret` daje 400 tylko, gdy konfiguracja istnieje; gdy jej nie ma, 200 ze stanem pustym.
+- `PUT /webhook-secret`, ciało `{"secret": "<tekst>", "version": <long>|null}`. Walidacja: po przycięciu (trim) niepusty, do 512 znaków, bez znaków sterujących ASCII (format nie jest sprawdzany); błąd = 400 `errors.secret` (bez echa wartości). Sekret jest tylko do zapisu (szyfrowany, nigdy zwracany). `200` z pełnym obiektem konfiguracji jak `GET` (`webhookSecretConfigured: true`); ten sam sekret ponownie = bez zmian (ta sama `version`).
+- `DELETE /webhook-secret?version=<v>`: `200` z pełnym obiektem konfiguracji (`webhookSecretConfigured: false`, ostrzeżenie `WEBHOOK_SECRET_MISSING`; post-call → 503 do ponownego ustawienia); brak sekretu = bez zmian; usunięcie działa tak samo jak zakończenie okna (lokalnie natychmiast, na innych instancjach do TTL cache).
+- `GET /api/supervisor/voicebot-config` (BE-321) dostał pole `previousToolSecretValidUntil` (ISO albo `null`; niepuste tylko, gdy okno poprzedniego sekretu jeszcze trwa): UI pokazuje „stary sekret działa do …” i przycisk zakończenia okna. Pozostałe pola bez zmian (`toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`).
+- `rotate` i `PUT /webhook-secret` nie sprawdzają `aiAgentsAllowed` (sprawdza je dopiero włączenie `enabled=true`); FE ukrywa sekcję sekretów, gdy uprawnienia brak.
+- Znaczniki czasu: w odpowiedzi rotacji mają precyzję nanosekund, w `GET` mikrosekund; nie porównywać ich przez równość.
+- Włączenie (`PUT` konfiguracji z `enabled=true`) staje się możliwe po pierwszej rotacji (`toolSecretConfigured: true`); rotacja nie zmienia `enabled`.
+- Audyt (`VOICEBOT_CONFIG`, bez wartości, po commit): `VOICEBOT_TOOL_SECRET_ROTATED`, `VOICEBOT_TOOL_SECRET_PREVIOUS_REVOKED`, `VOICEBOT_WEBHOOK_SECRET_SET`, `VOICEBOT_WEBHOOK_SECRET_CLEARED`. Weryfikacja dla BE-325: `VoicebotToolSecrets.matches(runtimeConfig, presentedSecret, now)` (skrót SHA-256 + `MessageDigest.isEqual` po wszystkich akceptowanych skrótach, `VoicebotRuntimeConfig#acceptedToolSecretDigests`); uwierzytelnienie i limit żądań muszą poprzedzić `VoicebotConfigProvider#find`.
+- S2 z review BE-322 (CR-BACKEND.md): kandydat na osobny ticket, poza zakresem BE-322.
+- Skrót poprzedniego sekretu po upływie okna nie jest akceptowany, ale fizycznie zostaje w bazie do następnej rotacji, ręcznego zakończenia okna albo usunięcia konfiguracji (brak zadania czyszczącego między tenantami: tabela pod RLS).
+
 **Uwaga z review BE-319 (2026-12-09):** (1) ścieżki webhooków muszą uwierzytelnić/ograniczyć tempo żądań PRZED `VoicebotConfigProvider#find` (cache negatywny nie chroni przed losowymi UUID); (2) szyfrogram `EncryptedStringConverter` nie ma AAD (tenant/kolumna) - jak `TenantAiConfig`, poza zakresem; (3) BE-321 musi zapisywać przez `save(config, expectedVersion)` z `version` z żądania.
 
 ---

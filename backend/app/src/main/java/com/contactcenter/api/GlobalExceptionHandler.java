@@ -14,6 +14,7 @@ import com.contactcenter.domain.plugin.runtime.PluginQuarantinedException;
 import com.contactcenter.domain.exception.EtlSyncInProgressException;
 import com.contactcenter.domain.voicebot.VoicebotConfigConflictException;
 import com.contactcenter.domain.voicebot.VoicebotConfigValidationException;
+import com.contactcenter.domain.voicebot.VoicebotSecretRateLimitedException;
 import com.contactcenter.domain.exception.RoutingRuleConflictException;
 import com.contactcenter.domain.exception.TwilioApiException;
 import com.contactcenter.domain.exception.WhatsAppApiException;
@@ -682,6 +683,25 @@ public class GlobalExceptionHandler {
 
         log.debug("[API] Błąd walidacji konfiguracji voicebota: pola={}", ex.getErrors().keySet());
         return ResponseEntity.badRequest().body(problem);
+    }
+
+    /**
+     * Zbyt wiele rotacji sekretu narzędzia voicebota (BE-322) - HTTP 429 z nagłówkiem {@code Retry-After} (sekundy do
+     * końca okna limitu). Komunikat nie zawiera żadnych wartości.
+     */
+    @ExceptionHandler(VoicebotSecretRateLimitedException.class)
+    public ResponseEntity<ProblemDetail> handleVoicebotSecretRateLimited(VoicebotSecretRateLimitedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
+        problem.setType(URI.create(ERROR_BASE_URI + "rate-limit-exceeded"));
+        problem.setTitle("Zbyt wiele rotacji sekretu");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", "TOOL_SECRET_ROTATION_RATE_LIMITED");
+        problem.setProperty("retryAfterSeconds", ex.getRetryAfterSeconds());
+        problem.setProperty("timestamp", Instant.now());
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(problem);
     }
 
     /**

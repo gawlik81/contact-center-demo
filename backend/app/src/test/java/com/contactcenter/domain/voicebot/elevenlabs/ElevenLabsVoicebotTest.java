@@ -66,7 +66,7 @@ class ElevenLabsVoicebotTest {
         when(redis.delete(anyString())).thenAnswer(i -> redisData.remove(i.<String>getArgument(0)) != null);
 
         store = new ElevenLabsBotSessionStore(redis, JsonMapper.builder().build());
-        voicebot = new ElevenLabsVoicebot(PocBridgeFixtures.bridge(TENANT), new VoicebotPlatformProperties(), client, store, telephony, events, BASE + "/");
+        voicebot = new ElevenLabsVoicebot(PocBridgeFixtures.provider(TENANT), new VoicebotPlatformProperties(), client, store, telephony, events, BASE + "/");
         callSessionOf(TENANT);
     }
 
@@ -80,11 +80,20 @@ class ElevenLabsVoicebotTest {
     }
 
     @Test
-    @DisplayName("obsluguje wylacznie tenanta PoC")
-    void handlesOnlyPocTenant() {
-        assertThat(voicebot.handles(TENANT)).isTrue();
-        assertThat(voicebot.handles(UUID.randomUUID())).isFalse();
-        assertThat(voicebot.handles(null)).isFalse();
+    @DisplayName("BE-324: tenant bez konfiguracji lub z wylaczona: connect pusty, ElevenLabs nie jest wolany")
+    void tenantWithoutUsableConfigurationIsNotConnected() {
+        UUID other = UUID.randomUUID();
+        callSessionOf(other);
+        assertThat(voicebot.connect(new ElevenLabsVoicebot.Handoff(other, CONTACT, CALL, QUEUE, TREE, "IVR"))).isEmpty();
+
+        voicebot = new ElevenLabsVoicebot(PocBridgeFixtures.provider(
+                PocBridgeFixtures.config(TENANT, "agent_1", "key", false)),
+                new VoicebotPlatformProperties(), client, store, telephony, events, BASE);
+        callSessionOf(TENANT);
+        assertThat(voicebot.connect(handoff())).isEmpty();
+
+        verifyNoInteractions(client);
+        assertThat(redisData).isEmpty();
     }
 
     @Test

@@ -3,7 +3,6 @@ package com.contactcenter.domain.contact;
 import com.contactcenter.api.voicebot.ElevenLabsPostCallController;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSession;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSessionStore;
-import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPocBridge;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPocProperties;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPostCallService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsWebhookSignature;
@@ -110,12 +109,11 @@ class ElevenLabsPostCallDeliveryIntegrationTest {
         properties.setApiKey("fake-api-key-123");
         properties.setToolSecret("0123456789abcdef0123456789abcdef");
         properties.setWebhookSecret(SECRET);
-        ElevenLabsPocBridge bridge = new ElevenLabsPocBridge(properties);
         ContactEventService events = ctx.getBean(ContactEventService.class);
         ContactService contacts = construct(ContactServiceImpl.class, ctx.getBean(ContactRepository.class),
                 ctx.getBean(ContactTranscriptionRepository.class), events);
         ElevenLabsPostCallService service = construct(ElevenLabsPostCallService.class,
-                bridge, sessions, contacts, events, JsonMappers.legacy());
+                sessions, contacts, events, JsonMappers.legacy());
         mockMvc = MockMvcBuilders.standaloneSetup(construct(ElevenLabsPostCallController.class,
                 construct(ElevenLabsWebhookSignature.class, properties), service)).build();
         when(sessions.find("tok")).thenReturn(Optional.of(

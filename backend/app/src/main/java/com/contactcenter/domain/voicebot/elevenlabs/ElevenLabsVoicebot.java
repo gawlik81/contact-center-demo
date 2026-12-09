@@ -4,6 +4,7 @@ import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
+import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
 import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import lombok.extern.slf4j.Slf4j;
@@ -18,9 +19,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Hands an inbound call over to the ElevenLabs agent (BE-305). The bean exists unless the platform kill switch
- * ({@code voicebot.platform.enabled=false}) is set. Until BE-324 only the tenant of the deprecated PoC bridge is
- * handled ({@link #handles(UUID)}); the client already works on any tenant's {@link VoicebotRuntimeConfig}.
+ * Hands an inbound call over to the ElevenLabs agent (BE-305, multi-tenant since BE-324). The bean exists unless the
+ * platform kill switch ({@code voicebot.platform.enabled=false}) is set. Whether a tenant's NEW calls may be handed
+ * over is decided by the caller ({@code VoicebotAvailability#isActive}); the agent, key and region of the call come
+ * from {@link VoicebotConfigProvider} for the handoff's tenant.
  */
 @Slf4j
 @Service
@@ -44,7 +46,7 @@ public class ElevenLabsVoicebot {
     public record Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
                           UUID ivrTreeId, String ivrTreeName) {}
 
-    private final ElevenLabsPocBridge pocBridge;
+    private final VoicebotConfigProvider configProvider;
     private final VoicebotPlatformProperties platform;
     private final ElevenLabsClient client;
     private final ElevenLabsBotSessionStore sessionStore;
@@ -52,27 +54,21 @@ public class ElevenLabsVoicebot {
     private final ContactEventService contactEventService;
     private final String baseUrl;
 
-    ElevenLabsVoicebot(ElevenLabsPocBridge pocBridge,
+    ElevenLabsVoicebot(VoicebotConfigProvider configProvider,
                        VoicebotPlatformProperties platform,
                        ElevenLabsClient client,
                        ElevenLabsBotSessionStore sessionStore,
                        TelephonyAdapter telephonyAdapter,
                        ContactEventService contactEventService,
                        @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
-        this.pocBridge = pocBridge;
+        this.configProvider = configProvider;
         this.platform = platform;
         this.client = client;
         this.sessionStore = sessionStore;
         this.telephonyAdapter = telephonyAdapter;
         this.contactEventService = contactEventService;
         this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
-        log.info("[ElevenLabs] Voicebot beans created (platform kill switch not set); PoC bridge {}",
-                pocBridge.tenantId() == null ? "inactive" : "active for tenantId=" + pocBridge.tenantId());
-    }
-
-    /** TODO(BE-324): replace with {@code VoicebotAvailability#isActive(tenantId)}. */
-    public boolean handles(UUID tenantId) {
-        return pocBridge.handles(tenantId);
+        log.info("[ElevenLabs] Voicebot active (voicebot.platform.enabled=true); per-tenant configuration");
     }
 
     /**
@@ -97,9 +93,12 @@ public class ElevenLabsVoicebot {
             ElevenLabsBotSession session = new ElevenLabsBotSession(handoff.tenantId(), handoff.contactId(),
                     handoff.callSid(), handoff.queueId(), null);
 
-            // TODO(BE-324): config from VoicebotConfigProvider; the bridge feeds it from elevenlabs.poc.* until then
-            VoicebotRuntimeConfig config = pocBridge.runtimeConfig(handoff.tenantId())
-                    .orElseThrow(() -> new ElevenLabsException("no voicebot configuration for the tenant"));
+            // A NEW call needs a usable, enabled configuration (the caller checked the availability just before; a
+            // concurrent disable or deletion lands here and takes the queue path).
+            VoicebotRuntimeConfig config = configProvider.find(handoff.tenantId())
+                    .filter(VoicebotRuntimeConfig::enabled)
+                    .filter(VoicebotRuntimeConfig::isComplete)
+                    .orElseThrow(() -> new ElevenLabsException("no usable voicebot configuration for the tenant"));
             // Twilio is waiting: both attempts together stay within the read timeout (at most 4 s).
             Duration budget = platform.getReadTimeout();
             long started = System.nanoTime();
@@ -126,6 +125,12 @@ public class ElevenLabsVoicebot {
             log.info("[ElevenLabs] Call handed over to the agent: callSid={}, contactId={}, conversationId={}",
                     handoff.callSid(), handoff.contactId(), registered.conversationId());
             return Optional.of(continueAfterStream(registered.twiml(), handoff.tenantId()));
+        } catch (ElevenLabsException e) {
+            // expected failures (provider error, config disabled between availability check and connect): no trace
+            log.warn("[ElevenLabs] Cannot hand the call over: callSid={}, contactId={}, error={}",
+                    handoff.callSid(), handoff.contactId(), e.getMessage());
+            discardSession(token, handoff);
+            return Optional.empty();
         } catch (Exception e) {
             log.error("[ElevenLabs] Cannot hand the call over: callSid={}, contactId={}, error={}",
                     handoff.callSid(), handoff.contactId(), e.getMessage(), e);

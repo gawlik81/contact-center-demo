@@ -1,8 +1,19 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
+import com.contactcenter.domain.voicebot.VoicebotProviderType;
+import com.contactcenter.domain.voicebot.VoicebotRegion;
+import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Optional;
 import java.util.UUID;
 
-/** Test helper: the deprecated PoC bridge with a complete configuration of one tenant. */
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** Test helper: a per-tenant voicebot configuration (BE-324 replaced the PoC bridge) and a provider serving it. */
 @SuppressWarnings("deprecation")
 final class PocBridgeFixtures {
 
@@ -12,6 +23,7 @@ final class PocBridgeFixtures {
 
     private PocBridgeFixtures() {}
 
+    /** Legacy PoC properties, still used by the legacy global-secret controllers. */
     static ElevenLabsPocProperties properties(UUID tenant) {
         ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
         properties.setEnabled(true);
@@ -22,7 +34,35 @@ final class PocBridgeFixtures {
         return properties;
     }
 
-    static ElevenLabsPocBridge bridge(UUID tenant) {
-        return new ElevenLabsPocBridge(properties(tenant));
+    /** Complete, enabled configuration of the tenant (region US). */
+    static VoicebotRuntimeConfig config(UUID tenant) {
+        return config(tenant, AGENT_ID, API_KEY, true);
+    }
+
+    static VoicebotRuntimeConfig config(UUID tenant, String agentId, String apiKey, boolean enabled) {
+        return new VoicebotRuntimeConfig(tenant, VoicebotProviderType.ELEVENLABS, VoicebotRegion.US, enabled, agentId,
+                apiKey, null, sha256(TOOL_SECRET), null, null, null, null, 0L);
+    }
+
+    /** A provider that knows exactly the given configurations (and nothing about any other tenant). */
+    static VoicebotConfigProvider provider(VoicebotRuntimeConfig... configs) {
+        VoicebotConfigProvider provider = mock(VoicebotConfigProvider.class);
+        when(provider.find(org.mockito.ArgumentMatchers.any())).thenReturn(Optional.empty());
+        for (VoicebotRuntimeConfig config : configs) {
+            when(provider.find(config.tenantId())).thenReturn(Optional.of(config));
+        }
+        return provider;
+    }
+
+    static VoicebotConfigProvider provider(UUID tenant) {
+        return provider(config(tenant));
+    }
+
+    private static byte[] sha256(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

@@ -2101,9 +2101,11 @@ docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
   -f docker-compose.yml -f docker-compose.local-demo.yml up -d --build backend
 ```
 
-**Uwaga:** `ELEVENLABS_BASE_URL` nadpisuje adres bazowy regionu US dla WSZYSTKICH tenantów US (nie tylko PoC) - służy wyłącznie do symulacji awarii na local-demo i NIE może być ustawiona na produkcji (usunięcie: BE-324/BE-331). Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false` (domyślnie true, wymaga restartu) wyłącza bota u wszystkich tenantów; to nie jest `VOICEBOT_ENABLED` (Python ASR/NLU).
+**Uwaga:** zmienna `ELEVENLABS_BASE_URL` została usunięta (BE-324) i nie ma już efektu. Adres regionu US można nadpisać wyłącznie zmienną `VOICEBOT_PLATFORM_BASEURLS_US` (bez podkreślenia wewnątrz `BASEURLS`: tak wiąże ją relaxed binding Spring Boot; `VOICEBOT_PLATFORM_BASE_URLS_US` NIE zadziała). Nadpisuje adres dla WSZYSTKICH tenantów regionu US, więc służy wyłącznie do symulacji awarii na local-demo i NIE może być ustawiona na produkcji. Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false` (domyślnie true, wymaga restartu) wyłącza bota u wszystkich tenantów; to nie jest `VOICEBOT_ENABLED` (Python ASR/NLU).
 
-Przy `ELEVENLABS_POC_ENABLED=true` bez tenanta, agenta, klucza lub sekretu narzędzia (min. 32 znaki) backend NIE zatrzymuje startu (od BE-323): most PoC zostaje nieaktywny, a log (WARN `incomplete or invalid`) wskazuje brakującą zmienną; połączenia idą wtedy ścieżką kolejki. Limity czasu: `VOICEBOT_PLATFORM_CONNECT_TIMEOUT`/`VOICEBOT_PLATFORM_READ_TIMEOUT` (zmienne `ELEVENLABS_CONNECT_TIMEOUT`/`ELEVENLABS_READ_TIMEOUT` nie mają już efektu). Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false`. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+**Uwaga:** `ELEVENLABS_POC_ENABLED` musi pozostać `false` poza lokalnym demem (włącza stare trasy na globalnych sekretach). Wdrożenie BE-324 podczas trwającej rozmowy dema zmienia sposób jej zakończenia: konfiguracja tenanta PoC nie ma wiersza w bazie (do BE-331), więc zakończenie przez bota trafi do kolejki zamiast `HANGUP`. Zmienna `ELEVENLABS_POC_TENANT_ID` jest martwa poza importerem BE-331.
+
+**Zmiana BE-324: bot działa wyłącznie na konfiguracji tenanta z bazy.** Zmienne `ELEVENLABS_*` nie sterują już rozmowami (most PoC usunięty): ścieżka głosowa używa `tenant_voicebot_config` danego tenanta. Do czasu importera (BE-331) bot tenanta PoC jest **nieaktywny**, dopóki konfiguracji nie wprowadzi administrator w panelu (SUPER_ADMIN nadaje tenantowi uprawnienie `ai_agents_enabled`, potem administrator wypełnia formularz Voicebot: agent, klucz API, region, sekret narzędzia, włączenie). Bez aktywnej konfiguracji węzeł `VOICEBOT` idzie ścieżką `<Record>`/Whisper. Rozmowa już przekazana botowi kończy się normalnie, także po wyłączeniu konfiguracji lub restarcie z `VOICEBOT_PLATFORM_ENABLED=false` (trasa `voicebot-stream-end` i obsługa sesji nie podlegają przełącznikowi; przełącznik i wyłączenie konfiguracji dotyczą tylko nowych rozmów). Limity czasu: `VOICEBOT_PLATFORM_CONNECT_TIMEOUT`/`VOICEBOT_PLATFORM_READ_TIMEOUT`. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
 
 #### Numer testowy w konsoli Twilio (wymagane)
 
@@ -2136,11 +2138,11 @@ Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy ni
 Symulacja (zmienna z powłoki ma pierwszeństwo przed `--env-file`; po próbie uruchom `up -d backend` bez niej):
 
 ```bash
-ELEVENLABS_BASE_URL=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+VOICEBOT_PLATFORM_BASEURLS_US=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
   -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
 ```
 
-Zamiast adresu można ustawić `ELEVENLABS_API_KEY=wrong` (HTTP 401, bez ponowienia). Zerwanie w trakcie rozmowy: ustaw w agencie
+Zamiast adresu można zapisać zły klucz API w formularzu Voicebot tenanta w panelu (HTTP 401, bez ponowienia; `ELEVENLABS_API_KEY` nie ma już efektu od BE-324). Próba z adresem wymaga wcześniej skonfigurowanego bota w panelu. Zerwanie w trakcie rozmowy: ustaw w agencie
 krótki maksymalny czas rozmowy (np. 30 s).
 
 #### Narzędzie webhook `escalate` w panelu ElevenLabs (BE-306)

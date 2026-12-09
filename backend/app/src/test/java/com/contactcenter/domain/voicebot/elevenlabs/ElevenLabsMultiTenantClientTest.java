@@ -275,9 +275,8 @@ class ElevenLabsMultiTenantClientTest {
         when(telephony.getSession(CALL)).thenReturn(Optional.of(CallSession.builder()
                 .callId(CALL).tenantId(callTenant).contactId(UUID.randomUUID()).from("+48111111111").to("+48222222222")
                 .build()));
-        ElevenLabsPocProperties poc = PocBridgeFixtures.properties(TENANT_A);
-        poc.setApiKey(KEY_A);
-        return new ElevenLabsVoicebot(new ElevenLabsPocBridge(poc), platform, client, store, telephony, events,
+        return new ElevenLabsVoicebot(PocBridgeFixtures.provider(
+                PocBridgeFixtures.config(TENANT_A, PocBridgeFixtures.AGENT_ID, KEY_A, true)), platform, client, store, telephony, events,
                 "https://cc.example.com");
     }
 
@@ -329,7 +328,7 @@ class ElevenLabsMultiTenantClientTest {
     }
 
     @Test
-    @DisplayName("tenant bez konfiguracji w moscie: przekazanie nieudane bez zadnego zadania HTTP")
+    @DisplayName("tenant bez konfiguracji: przekazanie nieudane bez zadnego zadania HTTP")
     void tenantWithoutConfigurationFallsBack() {
         ElevenLabsBotSessionStore store = mock(ElevenLabsBotSessionStore.class);
         ElevenLabsVoicebot voicebot = voicebot(mock(ContactEventService.class), store, TENANT_B);

@@ -5,6 +5,7 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.VoicebotAvailability;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSession;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.Fallback;
@@ -59,6 +60,7 @@ class IvrEngineElevenLabsTest {
     private final QueueService queues = mock(QueueService.class);
     private final ContactEventService events = mock(ContactEventService.class);
     private final ElevenLabsVoicebot voicebot = mock(ElevenLabsVoicebot.class);
+    private final VoicebotAvailability availability = mock(VoicebotAvailability.class);
     private final ElevenLabsEscalationService escalation = mock(ElevenLabsEscalationService.class);
     private final InMemoryIvrPendingStateStore pending = new InMemoryIvrPendingStateStore();
     private final Map<String, String> redisData = new HashMap<>();
@@ -77,10 +79,11 @@ class IvrEngineElevenLabsTest {
                 mock(TelephonyAdapter.class), mock(RabbitTemplate.class), redis, mock(TaskScheduler.class),
                 JsonMappers.legacy(), events, pending);
         engine.elevenLabsVoicebot = voicebot;
+        engine.voicebotAvailability = availability;
         ObjectProvider<ElevenLabsEscalationService> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(escalation);
         engine.elevenLabsEscalation = provider;
-        when(voicebot.handles(TENANT)).thenReturn(true);
+        when(availability.isActive(TENANT)).thenReturn(true);
         when(queues.findQueueEntity(NODE_QUEUE, TENANT)).thenReturn(Optional.of(queue(NODE_QUEUE)));
         when(queues.getAllQueues(TENANT)).thenReturn(List.of(queue(DEFAULT_QUEUE)));
         tree(NODE_QUEUE.toString());
@@ -124,7 +127,7 @@ class IvrEngineElevenLabsTest {
     }
 
     @Test
-    @DisplayName("tenant PoC: TwiML z ElevenLabs bez zmian, TenantContext ustawiony tylko na czas przekazania")
+    @DisplayName("tenant aktywny w VoicebotAvailability: TwiML z ElevenLabs bez zmian, TenantContext ustawiony tylko na czas przekazania")
     void returnsAgentTwiml() {
         AtomicReference<UUID> contextTenant = new AtomicReference<>();
         when(voicebot.connect(any())).thenAnswer(i -> {
@@ -153,20 +156,23 @@ class IvrEngineElevenLabsTest {
     }
 
     @Test
-    @DisplayName("flaga wylaczona (brak beana): dotychczasowy <Record>")
+    @DisplayName("kill switch platformy (brak beana ElevenLabsVoicebot): dotychczasowy <Record>, bez NPE i bez pytania "
+            + "o dostepnosc")
     void flagOff() {
         engine.elevenLabsVoicebot = null;
 
         assertRecordPath(start(CONTACT));
+        verify(availability, never()).isActive(any());
         org.mockito.InOrder stages = org.mockito.Mockito.inOrder(events);
         stages.verify(events).closeVoicebotIfOpen(CONTACT, TENANT);
         stages.verify(events).openVoicebot(CONTACT, TENANT, IVR, "PoC");
     }
 
     @Test
-    @DisplayName("inny tenant: dotychczasowy <Record>, bez wywolania ElevenLabs")
-    void otherTenant() {
-        when(voicebot.handles(TENANT)).thenReturn(false);
+    @DisplayName("BE-324: tenant nieaktywny (brak uprawnienia AI, enabled=false lub niekompletna konfiguracja): "
+            + "dotychczasowy <Record>, bez wywolania ElevenLabs")
+    void inactiveTenant() {
+        when(availability.isActive(TENANT)).thenReturn(false);
 
         assertRecordPath(start(CONTACT));
         verify(voicebot, never()).connect(any());

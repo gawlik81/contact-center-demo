@@ -2,9 +2,9 @@ package com.contactcenter.domain.voicebot.elevenlabs;
 
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
 import com.contactcenter.domain.voicebot.VoicebotRegion;
-import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,10 +18,12 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,8 +31,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 /**
- * BE-323: the bot's beans depend only on the platform kill switch; the deprecated {@code elevenlabs.poc.*} bridge never
- * stops startup (an incomplete configuration leaves it inactive); invalid PLATFORM values do stop it.
+ * BE-323/BE-324: only the voicebot (new calls) depends on the platform kill switch; the client, the stores and the
+ * stream-end/escalation services stay, so calls in progress finish. The deprecated {@code elevenlabs.poc.*} properties
+ * never stop startup and drive no call path; invalid PLATFORM values do stop it.
  */
 @SuppressWarnings("deprecation")
 @ExtendWith(OutputCaptureExtension.class)
@@ -42,8 +45,7 @@ class ElevenLabsPocConfigurationTest {
 
     @Configuration
     @EnableConfigurationProperties({ElevenLabsPocProperties.class, VoicebotPlatformProperties.class})
-    @Import({ElevenLabsClient.class, ElevenLabsBotSessionStore.class, ElevenLabsVoicebot.class, ElevenLabsPocBridge.class,
-            LegacyOnly.class})
+    @Import({ElevenLabsClient.class, ElevenLabsBotSessionStore.class, ElevenLabsVoicebot.class, LegacyOnly.class})
     static class Config {}
 
     /** Stands for the controllers that still use the global PoC secrets. */
@@ -59,6 +61,7 @@ class ElevenLabsPocConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(Config.class)
             .withBean(ObjectMapper.class, () -> JsonMapper.builder().build())
+            .withBean(VoicebotConfigProvider.class, () -> mock(VoicebotConfigProvider.class))
             .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
             .withBean(TelephonyAdapter.class, () -> mock(TelephonyAdapter.class))
             .withBean(ContactEventService.class, () -> mock(ContactEventService.class));
@@ -71,7 +74,7 @@ class ElevenLabsPocConfigurationTest {
             "elevenlabs.poc.tool-secret=0123456789abcdef0123456789abcdef"};
 
     @Test
-    @DisplayName("bez zadnej zmiennej ELEVENLABS_*: aplikacja startuje, beany bota istnieja, most nieaktywny")
+    @DisplayName("bez zadnej zmiennej ELEVENLABS_*: aplikacja startuje, beany bota istnieja, brak tras na starych sekretach")
     void startsWithoutAnyElevenLabsVariable() {
         runner.withPropertyValues("elevenlabs.poc.tenant-id=", "elevenlabs.poc.api-key=").run(context -> {
             assertThat(context).hasNotFailed();
@@ -79,21 +82,20 @@ class ElevenLabsPocConfigurationTest {
             assertThat(context).hasSingleBean(ElevenLabsBotSessionStore.class);
             assertThat(context).hasSingleBean(ElevenLabsVoicebot.class);
             assertThat(context).doesNotHaveBean("legacyMarker");
-            assertThat(context.getBean(ElevenLabsVoicebot.class).handles(TENANT)).isFalse();
-            assertThat(context.getBean(ElevenLabsPocBridge.class).runtimeConfig(TENANT)).isEmpty();
         });
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"false", "FALSE", "0", "no", "off"})
-    @DisplayName("kill switch voicebot.platform.enabled=false: zadnych beanow bota, nawet z kompletnym PoC")
-    void killSwitchRemovesEveryBean(String value) {
+    @DisplayName("kill switch voicebot.platform.enabled=false: bot dla NOWYCH rozmow znika; klient i magazyn sesji zostaja")
+    void killSwitchRemovesOnlyTheVoicebot(String value) {
         runner.withPropertyValues(VALID).withPropertyValues("voicebot.platform.enabled=" + value).run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context).doesNotHaveBean(ElevenLabsClient.class);
-            assertThat(context).doesNotHaveBean(ElevenLabsBotSessionStore.class);
             assertThat(context).doesNotHaveBean(ElevenLabsVoicebot.class);
-            assertThat(context).doesNotHaveBean(ElevenLabsPocBridge.class);
+            // calls in progress still finish (BE-324): the stream-end/escalation services need these
+            assertThat(context).hasSingleBean(ElevenLabsClient.class);
+            assertThat(context).hasSingleBean(ElevenLabsBotSessionStore.class);
+            // routes on the legacy global secrets are gone
             assertThat(context).doesNotHaveBean("legacyMarker");
             assertThat(context.getBean(VoicebotPlatformProperties.class).isEnabled()).isFalse();
         });
@@ -110,59 +112,12 @@ class ElevenLabsPocConfigurationTest {
         });
     }
 
-    @Test
-    @DisplayName("kompletny PoC: most tworzy konfiguracje runtime tenanta PoC (region US), bez klucza w toString")
-    void bridgeBuildsRuntimeConfig() {
-        runner.withPropertyValues(VALID).run(context -> {
-            assertThat(context).hasNotFailed().hasBean("legacyMarker");
-            ElevenLabsPocBridge bridge = context.getBean(ElevenLabsPocBridge.class);
-            assertThat(bridge.handles(TENANT)).isTrue();
-            assertThat(bridge.handles(UUID.randomUUID())).isFalse();
-            assertThat(context.getBean(ElevenLabsVoicebot.class).handles(TENANT)).isTrue();
-
-            VoicebotRuntimeConfig config = bridge.runtimeConfig(TENANT).orElseThrow();
-            assertThat(config.region()).isEqualTo(VoicebotRegion.US);
-            assertThat(config.agentId()).isEqualTo("agent_1");
-            assertThat(config.apiKey()).isEqualTo(KEY);
-            assertThat(config.toString()).doesNotContain(KEY);
-        });
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-            "elevenlabs.poc.tenant-id=, ELEVENLABS_POC_TENANT_ID",
-            "elevenlabs.poc.agent-id=, ELEVENLABS_AGENT_ID",
-            "elevenlabs.poc.api-key=, ELEVENLABS_API_KEY",
-            "elevenlabs.poc.tool-secret=, ELEVENLABS_TOOL_SECRET",
-            "elevenlabs.poc.tool-secret=too-short-secret, ELEVENLABS_TOOL_SECRET",
-            "elevenlabs.poc.tool-secret=0123456789abcdef 0123456789abcdef, ELEVENLABS_TOOL_SECRET"})
-    @DisplayName("niekompletny PoC: brak bledu startu, most nieaktywny, WARN z nazwa zmiennej bez wartosci")
-    void incompleteBridgeIsInactiveNotFatal(String override, String variable, CapturedOutput output) {
-        runner.withPropertyValues(VALID).withPropertyValues(override).run(context -> {
-            assertThat(context).hasNotFailed();
-            assertThat(context.getBean(ElevenLabsPocBridge.class).handles(TENANT)).isFalse();
-            assertThat(context.getBean(ElevenLabsVoicebot.class).handles(TENANT)).isFalse();
-        });
-        assertThat(output.getAll()).contains(variable).doesNotContain(KEY);
-    }
-
-    @Test
-    @DisplayName("klucz z niedozwolonym znakiem: most nieaktywny, log nie cytuje klucza")
-    void apiKeyWithIllegalCharacter(CapturedOutput output) {
-        runner.withPropertyValues(VALID).withPropertyValues("elevenlabs.poc.api-key=ab\u0001cd-secret").run(context -> {
-            assertThat(context).hasNotFailed();
-            assertThat(context.getBean(ElevenLabsPocBridge.class).handles(TENANT)).isFalse();
-        });
-        assertThat(output.getAll()).contains("ELEVENLABS_API_KEY").doesNotContain("cd-secret");
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"false", "0", "no", "off", ""})
-    @DisplayName("PoC wylaczony (takze pusta wartosc): most nieaktywny, brak tras na starych sekretach")
+    @DisplayName("PoC wylaczony (takze pusta wartosc): brak tras na starych sekretach")
     void falsyPocFlag(String value) {
         runner.withPropertyValues(VALID).withPropertyValues("elevenlabs.poc.enabled=" + value).run(context -> {
             assertThat(context).hasNotFailed().doesNotHaveBean("legacyMarker");
-            assertThat(context.getBean(ElevenLabsPocBridge.class).handles(TENANT)).isFalse();
         });
     }
 
@@ -220,6 +175,19 @@ class ElevenLabsPocConfigurationTest {
         runner.withPropertyValues(override).run(context -> {
             assertThat(context).hasFailed();
             assertThat(context.getStartupFailure()).rootCause().hasMessageContaining(property);
+        });
+    }
+
+    @Test
+    @DisplayName("BE-324: adres US nadpisywany zmienna srodowiskowa VOICEBOT_PLATFORM_BASEURLS_US; pozostale regiony bez zmian")
+    void usBaseUrlOverriddenByEnvironmentVariable() {
+        runner.withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addFirst(
+                new SystemEnvironmentPropertySource("systemEnvironment",
+                        Map.of("VOICEBOT_PLATFORM_BASEURLS_US", "http://127.0.0.1:1")))).run(context -> {
+            assertThat(context).hasNotFailed();
+            VoicebotPlatformProperties p = context.getBean(VoicebotPlatformProperties.class);
+            assertThat(p.baseUrl(VoicebotRegion.US)).hasToString("http://127.0.0.1:1");
+            assertThat(p.baseUrl(VoicebotRegion.EU)).hasToString("https://api.eu.residency.elevenlabs.io");
         });
     }
 

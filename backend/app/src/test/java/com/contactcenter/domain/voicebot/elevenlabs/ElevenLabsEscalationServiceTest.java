@@ -119,8 +119,7 @@ class ElevenLabsEscalationServiceTest {
     }
 
     private ElevenLabsEscalationService service(ElevenLabsBotSessionStore store, ElevenLabsHandoffStore handoffStore) {
-        ElevenLabsPocBridge properties = PocBridgeFixtures.bridge(tenant);
-        return new ElevenLabsEscalationService(properties, store, handoffStore, telephony, ivr, contacts, events,
+        return new ElevenLabsEscalationService(store, handoffStore, telephony, ivr, contacts, events,
                 queues, rabbit, scheduler, BASE + "/");
     }
 
@@ -178,18 +177,50 @@ class ElevenLabsEscalationServiceTest {
     }
 
     @Test
+    @DisplayName("BE-324: sesja innego tenanta B: eskalacja pod TenantContext B, wszystkie wywolania z tenantId B")
+    void escalationOfAnotherTenantRunsUnderThatTenant() {
+        UUID tenantB = UUID.randomUUID();
+        UUID contactB = UUID.randomUUID();
+        UUID queueB = UUID.randomUUID();
+        String callB = "CA" + UUID.randomUUID().toString().replace("-", "");
+        String tokenB = sessions.newToken();
+        sessions.save(tokenB, new ElevenLabsBotSession(tenantB, contactB, callB, queueB, "conv_b"));
+        when(contacts.findContactEntity(contactB, tenantB)).thenReturn(Optional.of(
+                Contact.builder().contactId(contactB).tenantId(tenantB).status("IVR").build()));
+        when(telephony.getSession(callB)).thenReturn(Optional.of(CallSession.builder().callId(callB)
+                .tenantId(tenantB).contactId(contactB).status(CallSession.CallStatus.RINGING).build()));
+        when(queues.findQueueEntity(queueB, tenantB)).thenReturn(Optional.of(
+                Queue.builder().queueId(queueB).tenantId(tenantB).name("B").build()));
+        when(ivr.buildQueueWaitTwiml(contactB, queueB, tenantB, BASE)).thenReturn(TWIML);
+        when(contacts.updateQueueId(eq(contactB), eq(tenantB), any())).thenReturn(1);
+        when(events.mergeVoicebotMetadata(eq(contactB), eq(tenantB), anyMap())).thenReturn(true);
+        when(telephony.isCallLive(tenantB, callB)).thenReturn(true);
+        List<UUID> contexts = new ArrayList<>();
+        doAnswer(i -> contexts.add(TenantContext.getTenantIdOrNull()))
+                .when(telephony).redirectCall(tenantB, callB, TWIML);
+
+        assertThat(service.escalate(tokenB, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        assertThat(contexts).containsExactly(tenantB);
+        verify(telephony).redirectCall(tenantB, callB, TWIML);
+        verify(contacts).updateQueueId(contactB, tenantB, queueB);
+        verify(telephony, never()).redirectCall(eq(tenant), anyString(), anyString());
+        verify(contacts, never()).updateQueueId(eq(contactId), any(), any());
+        assertThat(published()).isEqualTo(new ContactQueuedMessage(contactB, queueB, tenantB));
+    }
+
+    @Test
     @DisplayName("stream-end po udanej eskalacji: TwiML konferencji, bez drugiego kolejkowania (BE-312)")
     void streamEndAfterSuccessfulEscalation(CapturedOutput output) {
         sessions.saveForCall(new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1"));
         when(ivr.buildQueueWaitTwiml(eq(contactId), eq(queueId), eq(tenant), eq(BASE), anyString())).thenReturn(TWIML);
         assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
         contactStatus("QUEUED");
-        ElevenLabsPocBridge properties = PocBridgeFixtures.bridge(tenant);
         ElevenLabsClient client = mock(ElevenLabsClient.class);
         ElevenLabsStreamEndService streamEnd =
-                new ElevenLabsStreamEndService(properties, sessions, client, service, handoffs, BASE);
+                new ElevenLabsStreamEndService(PocBridgeFixtures.provider(tenant), sessions, client, service, handoffs, BASE);
 
-        assertThat(streamEnd.twimlAfterStream(callSid, 0, 0, false)).isEqualTo(TWIML);
+        assertThat(streamEnd.twimlAfterStream(tenant, callSid, 0, 0, false)).isEqualTo(TWIML);
 
         verify(contacts, times(1)).updateQueueId(contactId, tenant, queueId);
         verify(contacts, never()).completeIvrContact(any(), any(), any());
@@ -534,13 +565,9 @@ class ElevenLabsEscalationServiceTest {
     }
 
     @Test
-    @DisplayName("nieznany token i sesja innego tenanta: brak jakichkolwiek skutkow")
-    void unknownOrForeignSession() {
-        String foreign = sessions.newToken();
-        sessions.save(foreign, new ElevenLabsBotSession(UUID.randomUUID(), contactId, callSid, queueId, null));
-
+    @DisplayName("nieznany token: brak jakichkolwiek skutkow (BE-324: tenant wynika wylacznie z sesji, nie z konfiguracji)")
+    void unknownSession() {
         assertThat(service.escalate(sessions.newToken(), context)).isEqualTo(Outcome.UNKNOWN_SESSION);
-        assertThat(service.escalate(foreign, context)).isEqualTo(Outcome.UNKNOWN_SESSION);
 
         verifyNoInteractions(telephony, contacts, events, queues, rabbit, ivr);
     }

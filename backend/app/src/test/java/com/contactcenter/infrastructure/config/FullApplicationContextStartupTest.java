@@ -446,8 +446,8 @@ class FullApplicationContextStartupTest {
     @DisplayName("BE-323: bez zmiennych ELEVENLABS_* aplikacja startuje, bot jest dostepny dla zadnego tenanta, "
             + "trasy na starych sekretach PoC nie istnieja (404), stream-end odrzuca niepodpisane zadanie")
     void startsWithoutElevenLabsVariablesAndKeepsLegacyRoutesClosed() {
-        var voicebot = context.getBean(com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.class);
-        assertThat(voicebot.handles(UUID.randomUUID())).isFalse();
+        var availability = context.getBean(com.contactcenter.domain.voicebot.VoicebotAvailability.class);
+        assertThat(availability.isActive(UUID.randomUUID())).isFalse();
         assertThat(context.getBean(com.contactcenter.domain.voicebot.VoicebotPlatformProperties.class).isEnabled())
                 .isTrue();
         assertThat(context.getBeanNamesForType(

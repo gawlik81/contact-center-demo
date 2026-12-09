@@ -1,7 +1,7 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
-import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.Fallback;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.FallbackReason;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +21,11 @@ import java.util.UUID;
  *
  * <p>A call the agent ended is completed here, before the hang-up (BE-312).
  *
+ * <p>Multi-tenant (BE-324): the tenant comes from the request ({@code ?tenantId=}, the one Twilio signed) and has to be
+ * the tenant of the call's session; the agent and key come from {@link VoicebotConfigProvider}. This bean is NOT behind
+ * the platform kill switch and does not look at {@code enabled}/{@code ai_agents_enabled}: a session that already
+ * exists finishes its call even when the tenant's bot was disabled in the meantime (the switch affects new calls only).
+ *
  * <p>The call is hung up only on proof that the agent ended it on purpose ({@code end_call} as termination reason or in
  * the transcript)
  * and only if the agent never asked for a consultant: after a failed or unconfirmed escalation it says goodbye too.
@@ -33,7 +38,6 @@ import java.util.UUID;
  */
 @Slf4j
 @Service
-@ConditionalOnVoicebotEnabled
 public class ElevenLabsStreamEndService {
 
     /**
@@ -50,30 +54,25 @@ public class ElevenLabsStreamEndService {
     static final String UNAVAILABLE_TWIML = XML + "<Response><Say language=\"pl-PL\">Przepraszamy, nie możemy teraz "
             + "połączyć z konsultantem. Prosimy zadzwonić później.</Say><Hangup/></Response>";
 
-    private final ElevenLabsPocBridge pocBridge;
+    private final VoicebotConfigProvider configProvider;
     private final ElevenLabsBotSessionStore sessionStore;
     private final ElevenLabsClient client;
     private final ElevenLabsEscalationService escalationService;
     private final ElevenLabsHandoffStore handoffStore;
     private final String baseUrl;
 
-    ElevenLabsStreamEndService(ElevenLabsPocBridge pocBridge,
+    ElevenLabsStreamEndService(VoicebotConfigProvider configProvider,
                                ElevenLabsBotSessionStore sessionStore,
                                ElevenLabsClient client,
                                ElevenLabsEscalationService escalationService,
                                ElevenLabsHandoffStore handoffStore,
                                @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
-        this.pocBridge = pocBridge;
+        this.configProvider = configProvider;
         this.sessionStore = sessionStore;
         this.client = client;
         this.escalationService = escalationService;
         this.handoffStore = handoffStore;
         this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
-    }
-
-    /** TODO(BE-324): replace with a per-tenant check (a session of the tenant is enough to finish its call). */
-    public boolean handles(UUID tenantId) {
-        return pocBridge.handles(tenantId);
     }
 
     private enum Decision { HANGUP_END_CALL, RECHECK, QUEUE, BUSY_RETRY, ERROR_RETRY, UNAVAILABLE }
@@ -89,18 +88,19 @@ public class ElevenLabsStreamEndService {
     }
 
     /**
-     * @param callSid CallSid of an authenticated Twilio request for the PoC tenant
+     * @param tenantId tenant of the authenticated Twilio request; a session of another tenant is not served
+     * @param callSid CallSid of the Twilio request
      * @param attempt number of re-reads of the conversation already made
      * @param since   epoch millis of the first request, 0 when this is it
      * @param retried true when this request is the one more try after an error
      * @return TwiML for Twilio; never throws
      */
-    public String twimlAfterStream(String callSid, int attempt, long since, boolean retried) {
+    public String twimlAfterStream(UUID tenantId, String callSid, int attempt, long since, boolean retried) {
         long started = since > 0 ? since : System.currentTimeMillis();
         Seen seen = new Seen();
         try {
             ElevenLabsBotSession session = sessionStore.findByCall(callSid)
-                    .filter(found -> handles(found.tenantId()))
+                    .filter(found -> found.tenantId().equals(tenantId))
                     .orElse(null);
             if (session == null) {
                 return answer(Decision.UNAVAILABLE, UNAVAILABLE_TWIML, callSid, attempt, retried, seen);
@@ -127,7 +127,7 @@ public class ElevenLabsStreamEndService {
                     }
                     if (!conversation.get().finished() && attempt < MAX_RECHECKS
                             && System.currentTimeMillis() - started < RECHECK_WINDOW.toMillis()) {
-                        return answer(Decision.RECHECK, redirectTwiml(1, attempt + 1, started, retried),
+                        return answer(Decision.RECHECK, redirectTwiml(tenantId, 1, attempt + 1, started, retried),
                                 callSid, attempt, retried, seen);
                     }
                 }
@@ -137,22 +137,22 @@ public class ElevenLabsStreamEndService {
             return switch (fallback.status()) {
                 case QUEUED -> answer(Decision.QUEUE, fallback.twiml(), callSid, attempt, retried, seen);
                 // The other holder may still fail, so ask again; its lock expires after 30 s.
-                case BUSY -> answer(Decision.BUSY_RETRY, redirectTwiml(2, attempt, started, retried),
+                case BUSY -> answer(Decision.BUSY_RETRY, redirectTwiml(tenantId, 2, attempt, started, retried),
                         callSid, attempt, retried, seen);
-                case ERROR -> afterError(callSid, attempt, started, retried, seen);
+                case ERROR -> afterError(tenantId, callSid, attempt, started, retried, seen);
                 case UNAVAILABLE -> answer(Decision.UNAVAILABLE, UNAVAILABLE_TWIML, callSid, attempt, retried, seen);
             };
         } catch (Exception e) {
             log.error("[ElevenLabs] End of stream failed: callSid={}, error={}",
                     callSid, e.getClass().getSimpleName());
-            return afterError(callSid, attempt, started, retried, seen);
+            return afterError(tenantId, callSid, attempt, started, retried, seen);
         }
     }
 
-    private String afterError(String callSid, int attempt, long started, boolean retried, Seen seen) {
+    private String afterError(UUID tenantId, String callSid, int attempt, long started, boolean retried, Seen seen) {
         return retried
                 ? answer(Decision.UNAVAILABLE, UNAVAILABLE_TWIML, callSid, attempt, true, seen)
-                : answer(Decision.ERROR_RETRY, redirectTwiml(1, attempt, started, true), callSid, attempt, false, seen);
+                : answer(Decision.ERROR_RETRY, redirectTwiml(tenantId, 1, attempt, started, true), callSid, attempt, false, seen);
     }
 
     private String answer(Decision decision, String twiml, String callSid, int attempt, boolean retried, Seen seen) {
@@ -174,7 +174,7 @@ public class ElevenLabsStreamEndService {
 
     private Optional<ElevenLabsClient.Conversation> read(ElevenLabsBotSession session) {
         try {
-            VoicebotRuntimeConfig config = pocBridge.runtimeConfig(session.tenantId()).orElse(null);
+            VoicebotRuntimeConfig config = configProvider.find(session.tenantId()).orElse(null);
             if (config == null) {
                 log.warn("[ElevenLabs] Conversation not readable, no configuration for the tenant: contactId={}",
                         session.contactId());
@@ -185,12 +185,17 @@ public class ElevenLabsStreamEndService {
             log.warn("[ElevenLabs] Conversation not readable: contactId={}, error={}",
                     session.contactId(), e.getMessage());
             return Optional.empty();
+        } catch (RuntimeException e) {
+            // e.g. database down or decryption failure while loading the configuration: queue, do not hang up
+            log.warn("[ElevenLabs] Conversation not readable, configuration lookup failed: contactId={}, error={}",
+                    session.contactId(), e.getClass().getSimpleName());
+            return Optional.empty();
         }
     }
 
-    private String redirectTwiml(int pauseSeconds, int attempt, long started, boolean retried) {
+    private String redirectTwiml(UUID tenantId, int pauseSeconds, int attempt, long started, boolean retried) {
         return XML + "<Response><Pause length=\"" + pauseSeconds + "\"/><Redirect method=\"POST\">"
-                + baseUrl + ElevenLabsVoicebot.STREAM_END_PATH + "?tenantId=" + pocBridge.tenantId()
+                + baseUrl + ElevenLabsVoicebot.STREAM_END_PATH + "?tenantId=" + tenantId
                 + "&amp;attempt=" + attempt + "&amp;since=" + started + (retried ? "&amp;retried=true" : "") + "</Redirect></Response>";
     }
 }

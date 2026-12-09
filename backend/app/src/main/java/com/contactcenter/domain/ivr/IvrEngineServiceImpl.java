@@ -8,6 +8,7 @@ import com.contactcenter.domain.routing.ContactQueuedMessage;
 import com.contactcenter.domain.routing.IncomingCallRoutingService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.telephony.TwilioMediaAccess;
+import com.contactcenter.domain.voicebot.VoicebotAvailability;
 import com.contactcenter.domain.voicebot.VoicebotClient;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSession;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
@@ -94,6 +95,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
     /** ElevenLabs voicebot (EPIC-34/35) - null only when the platform kill switch {@code voicebot.platform.enabled=false} is set. */
     @Autowired(required = false)
     ElevenLabsVoicebot elevenLabsVoicebot;
+
+    /** Per-tenant decision whether a NEW call goes to the ElevenLabs agent (BE-324). */
+    @Autowired
+    VoicebotAvailability voicebotAvailability;
 
     /** A provider, because the service itself depends on this one. */
     @Autowired
@@ -700,12 +705,13 @@ class IvrEngineServiceImpl implements IvrEngineService {
     }
 
     /**
-     * TwiML of a VOICEBOT node. PoC tenant: the ElevenLabs agent, or the node's queue when the agent cannot be
-     * started (never the Whisper path). Others: {@code <Record>} (Whisper).
+     * TwiML of a VOICEBOT node. Tenant with an active voicebot configuration ({@link VoicebotAvailability}): the
+     * ElevenLabs agent, or the node's queue when the agent cannot be started (never the Whisper path). Others:
+     * {@code <Record>} (Whisper).
      */
     private String buildVoicebotTwiml(IvrNode node, String callId, UUID tenantId, String baseUrl,
                                       IvrSessionData session) {
-        if (elevenLabsVoicebot != null && elevenLabsVoicebot.handles(tenantId)) {
+        if (elevenLabsVoicebot != null && voicebotAvailability.isActive(tenantId)) {
             return connectElevenLabsAgent(node, callId, tenantId, session)
                     .orElseGet(() -> queueWithoutElevenLabs(node, callId, tenantId, session));
         }

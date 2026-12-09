@@ -1,6 +1,5 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
-import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -10,9 +9,8 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Optional;
 
-/** Redis store of {@link ElevenLabsBotSession}. */
+/** Redis store of {@link ElevenLabsBotSession}. Not behind the platform kill switch: calls in progress finish (BE-324). */
 @Component
-@ConditionalOnVoicebotEnabled
 public class ElevenLabsBotSessionStore {
 
     static final String KEY_PREFIX = "elevenlabs:poc:session:";

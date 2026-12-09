@@ -7,6 +7,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
+import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -41,8 +43,7 @@ class ElevenLabsStreamEndServiceTest {
 
     @BeforeEach
     void setUp() {
-        ElevenLabsPocBridge properties = PocBridgeFixtures.bridge(TENANT);
-        service = new ElevenLabsStreamEndService(properties, sessions, client, escalation, handoffs, BASE + "/");
+        service = new ElevenLabsStreamEndService(PocBridgeFixtures.provider(TENANT), sessions, client, escalation, handoffs, BASE + "/");
         when(sessions.findByCall(CALL)).thenReturn(Optional.of(session));
         fallback(FallbackStatus.QUEUED, WAIT);
     }
@@ -61,7 +62,7 @@ class ElevenLabsStreamEndServiceTest {
     void normalEnd() {
         conversation(true, false);
 
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
         verify(escalation).completeEndedByBot(session);
         verifyNoMoreInteractions(escalation);
     }
@@ -71,7 +72,7 @@ class ElevenLabsStreamEndServiceTest {
     void droppedStream() {
         conversation(false, true);
 
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(WAIT);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
         verify(escalation).fallbackToQueue(session, FallbackReason.STREAM_DROPPED);
     }
 
@@ -80,7 +81,7 @@ class ElevenLabsStreamEndServiceTest {
     void unreadableConversation() {
         when(client.fetchConversation(any(), eq("conv_1"))).thenThrow(new ElevenLabsException("get-conversation timed out"));
 
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(WAIT);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
     }
 
     @Test
@@ -88,16 +89,16 @@ class ElevenLabsStreamEndServiceTest {
     void rechecksUnfinishedConversation() {
         conversation(false, false);
 
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).contains("<Pause length=\"1\"/>").contains(BASE
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).contains("<Pause length=\"1\"/>").contains(BASE
                 + "/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=" + TENANT + "&amp;attempt=1&amp;since=");
         long fourSecondsAgo = System.currentTimeMillis() - 4_000;
-        assertThat(service.twimlAfterStream(CALL, 3, fourSecondsAgo, false))
+        assertThat(service.twimlAfterStream(TENANT, CALL, 3, fourSecondsAgo, false))
                 .contains("attempt=4&amp;since=" + fourSecondsAgo);
         verifyNoInteractions(escalation);
 
         long windowPassed = System.currentTimeMillis() - ElevenLabsStreamEndService.RECHECK_WINDOW.toMillis();
-        assertThat(service.twimlAfterStream(CALL, 3, windowPassed, false)).isEqualTo(WAIT);
-        assertThat(service.twimlAfterStream(CALL, ElevenLabsStreamEndService.MAX_RECHECKS,
+        assertThat(service.twimlAfterStream(TENANT, CALL, 3, windowPassed, false)).isEqualTo(WAIT);
+        assertThat(service.twimlAfterStream(TENANT, CALL, ElevenLabsStreamEndService.MAX_RECHECKS,
                 System.currentTimeMillis(), false)).isEqualTo(WAIT);
     }
 
@@ -106,12 +107,12 @@ class ElevenLabsStreamEndServiceTest {
     void endCallReasonWhileProcessing() {
         when(client.fetchConversation(any(), eq("conv_1"))).thenReturn(
                 new ElevenLabsClient.Conversation("processing", false, "end_call tool was called."));
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
         verify(escalation).completeEndedByBot(session);
         verifyNoMoreInteractions(escalation);
 
         when(handoffs.isRequested(session.contactId())).thenReturn(true);
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(WAIT);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
     }
 
     @Test
@@ -119,21 +120,21 @@ class ElevenLabsStreamEndServiceTest {
     void busyAndUnavailable() {
         conversation(false, true);
         fallback(FallbackStatus.BUSY, WAIT);
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).contains("<Pause length=\"2\"/>").contains("<Redirect");
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).contains("<Pause length=\"2\"/>").contains("<Redirect");
 
         fallback(FallbackStatus.UNAVAILABLE, null);
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
     }
 
     @Test
     @DisplayName("nieznane polaczenie lub sesja innego tenanta: przeprosiny, bez kolejki i ponowienia")
     void unknownCall() {
         when(sessions.findByCall(CALL)).thenReturn(Optional.empty());
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
 
         when(sessions.findByCall(CALL)).thenReturn(Optional.of(
                 new ElevenLabsBotSession(UUID.randomUUID(), UUID.randomUUID(), CALL, null, "conv_1")));
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
         verifyNoInteractions(client, escalation);
     }
 
@@ -143,7 +144,7 @@ class ElevenLabsStreamEndServiceTest {
         conversation(true, true);
         when(handoffs.isRequested(session.contactId())).thenReturn(true);
 
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(WAIT);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
 
         verify(escalation).fallbackToQueue(session, FallbackReason.ESCALATION_REQUESTED);
         verifyNoInteractions(client);
@@ -156,7 +157,7 @@ class ElevenLabsStreamEndServiceTest {
                 new ElevenLabsBotSession(TENANT, UUID.randomUUID(), CALL, null, null);
         when(sessions.findByCall(CALL)).thenReturn(Optional.of(unregistered));
 
-        assertThat(service.twimlAfterStream(CALL, 0, 0, true)).isEqualTo(WAIT);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, true)).isEqualTo(WAIT);
 
         verify(escalation).fallbackToQueue(unregistered, FallbackReason.BOT_UNAVAILABLE);
         verifyNoInteractions(client);
@@ -167,9 +168,9 @@ class ElevenLabsStreamEndServiceTest {
     void redisErrorRetriedOnce() {
         when(sessions.findByCall(CALL)).thenThrow(new IllegalStateException("redis down"));
 
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).contains("<Redirect")
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).contains("<Redirect")
                 .contains("?tenantId=" + TENANT + "&amp;attempt=0&amp;since=").contains("&amp;retried=true");
-        assertThat(service.twimlAfterStream(CALL, 0, 0, true)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, true)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
     }
 
     @Test
@@ -178,19 +179,78 @@ class ElevenLabsStreamEndServiceTest {
         conversation(false, true);
         fallback(FallbackStatus.ERROR, null);
 
-        assertThat(service.twimlAfterStream(CALL, 0, 0, false)).contains("retried=true");
-        assertThat(service.twimlAfterStream(CALL, 0, 0, true)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).contains("retried=true");
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, true)).isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
     }
 
     @Test
     @DisplayName("jedna linia logu na decyzje: status, end_call, numer proby")
     void logsWhatWasRead(CapturedOutput output) {
         conversation(false, false);
-        service.twimlAfterStream(CALL, 1, 0, false);
+        service.twimlAfterStream(TENANT, CALL, 1, 0, false);
 
         assertThat(output.getOut().lines().filter(line -> line.contains("Stream end:"))).singleElement().asString()
                 .contains("decision=RECHECK", "status=processing", "endCall=false", "terminationReason=\"\"",
                         "attempt=1", "handoffDone=false")
                 .doesNotContain("conv_1");
+    }
+
+    @Test
+    @DisplayName("BE-324: konfiguracja wylaczona po starcie rozmowy: stream-end nadal czyta rozmowe jej kluczem")
+    void disabledConfigStillFinishesTheCall() {
+        VoicebotRuntimeConfig disabled = PocBridgeFixtures.config(TENANT, "agent_1", "key-of-tenant", false);
+        VoicebotConfigProvider provider = PocBridgeFixtures.provider(disabled);
+        service = new ElevenLabsStreamEndService(provider, sessions, client, escalation, handoffs, BASE);
+        when(client.fetchConversation(eq(disabled), eq("conv_1")))
+                .thenReturn(new ElevenLabsClient.Conversation("done", true, ""));
+
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
+        verify(escalation).completeEndedByBot(session);
+    }
+
+    @Test
+    @DisplayName("BE-324: konfiguracja usunieta w trakcie rozmowy: rozmowa nieodczytywalna, klient trafia do kolejki")
+    void deletedConfigFallsBackToQueue() {
+        service = new ElevenLabsStreamEndService(PocBridgeFixtures.provider(), sessions, client, escalation,
+                handoffs, BASE);
+
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
+        verify(escalation).fallbackToQueue(session, FallbackReason.STREAM_DROPPED);
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("BE-324: tenantId z zadania inny niz tenant sesji (CallSid cudzego tenanta): przeprosiny, bez odczytu")
+    void callSidOfAnotherTenantIsNotServed() {
+        UUID other = UUID.randomUUID();
+
+        assertThat(service.twimlAfterStream(other, CALL, 0, 0, false))
+                .isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
+        verifyNoInteractions(client, escalation);
+    }
+
+    @Test
+    @DisplayName("BE-324: adres ponowienia niesie tenant z sesji/zadania, nie z konfiguracji globalnej")
+    void redirectCarriesRequestTenant() {
+        UUID other = UUID.randomUUID();
+        ElevenLabsBotSession otherSession = new ElevenLabsBotSession(other, UUID.randomUUID(), CALL, null, "conv_1");
+        when(sessions.findByCall(CALL)).thenReturn(Optional.of(otherSession));
+        service = new ElevenLabsStreamEndService(PocBridgeFixtures.provider(other), sessions, client, escalation,
+                handoffs, BASE);
+        conversation(false, false);
+
+        assertThat(service.twimlAfterStream(other, CALL, 0, 0, false)).contains("?tenantId=" + other + "&amp;attempt=1");
+    }
+
+    @Test
+    @DisplayName("BE-324: blad odczytu konfiguracji (baza, deszyfrowanie): kolejka, nie rozlaczenie")
+    void configurationLookupFailureGoesToQueue() {
+        VoicebotConfigProvider failing = org.mockito.Mockito.mock(VoicebotConfigProvider.class);
+        when(failing.find(any())).thenThrow(new IllegalStateException("decryption failed"));
+        service = new ElevenLabsStreamEndService(failing, sessions, client, escalation, handoffs, BASE);
+
+        assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
+        verify(escalation).fallbackToQueue(session, FallbackReason.STREAM_DROPPED);
+        verifyNoInteractions(client);
     }
 }

@@ -6,8 +6,10 @@ import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.AppUser.UserRole;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
+import com.contactcenter.infrastructure.persistence.converter.EncryptedStringConverter;
 import com.contactcenter.security.JwtService;
 import com.contactcenter.support.ClickHouseTestContainer;
+import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.contactcenter.support.RabbitMqTestContainer;
 import com.contactcenter.support.RedisTestContainer;
@@ -179,7 +181,8 @@ class ElevenLabsPocFlowE2ETest {
         registry.add("app.base-url", () -> PUBLIC_BASE_URL);
 
         registry.add("elevenlabs.poc.enabled", () -> "true");
-        registry.add("elevenlabs.poc.tenant-id", POC_TENANT::toString);
+        // BE-324: the tenant comes from tenant_voicebot_config (seeded below), NOT from elevenlabs.poc.tenant-id
+        registry.add("app.encryption.secret", () -> JpaTestContext.TEST_ENCRYPTION_SECRET);
         registry.add("elevenlabs.poc.agent-id", () -> "agent_be309");
         registry.add("elevenlabs.poc.api-key", () -> API_KEY);
         registry.add("elevenlabs.poc.tool-secret", () -> TOOL_SECRET);
@@ -214,6 +217,24 @@ class ElevenLabsPocFlowE2ETest {
         db = new JdbcTemplate(superPool);
         seedTenant(POC_TENANT, POC_QUEUE, POC_NUMBER);
         seedTenant(OTHER_TENANT, UUID.randomUUID(), OTHER_NUMBER);
+        seedVoicebotConfig(POC_TENANT);
+    }
+
+    /** BE-324: the bot of a tenant exists only through its row in tenant_voicebot_config + the platform permission. */
+    private static void seedVoicebotConfig(UUID tenant) {
+        db.update("UPDATE tenant SET ai_agents_enabled = TRUE WHERE tenant_id = ?", tenant);
+        EncryptedStringConverter converter = new EncryptedStringConverter(JpaTestContext.TEST_ENCRYPTION_SECRET);
+        byte[] toolSecretDigest;
+        try {
+            toolSecretDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(TOOL_SECRET.getBytes(StandardCharsets.UTF_8));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        db.update("INSERT INTO tenant_voicebot_config (tenant_id, region, enabled, agent_id, api_key_encrypted, "
+                  + "webhook_secret_encrypted, tool_secret_sha256, tool_secret_rotated_at) VALUES (?, 'US', TRUE, ?, ?, ?, ?, now())",
+                tenant, "agent_be309", converter.convertToDatabaseColumn(API_KEY),
+                converter.convertToDatabaseColumn(WEBHOOK_SECRET), toolSecretDigest);
     }
 
     /** A tenant whose number leads to a tree that is a single VOICEBOT node with an escalation queue. */
@@ -683,7 +704,7 @@ class ElevenLabsPocFlowE2ETest {
     }
 
     @Test
-    @DisplayName("bez poprawnego sekretu lub podpisu nic sie nie zmienia, koniec strumienia obcego tenanta -> 403")
+    @DisplayName("bez poprawnego sekretu lub podpisu nic sie nie zmienia, CallSid obcego tenanta -> przeprosiny, niepodpisany koniec strumienia -> 403")
     void unauthenticatedRequestsHaveNoEffect() {
         BotCall call = callTheBot();
         String escalateBody = escalateBody(call.token);
@@ -694,8 +715,10 @@ class ElevenLabsPocFlowE2ETest {
         assertThat(send(json("/api/webhooks/elevenlabs/post-call", postCallBody(call))
                 .header("ElevenLabs-Signature", elevenLabsSignature("another body"))).statusCode()).isEqualTo(401);
         String streamEndPath = "/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=";
-        assertThat(twilioPost(streamEndPath + OTHER_TENANT, Map.of("CallSid", call.callSid)).statusCode())
-                .isEqualTo(403);
+        // signed by Twilio, but the CallSid belongs to another tenant's session (BE-324): apology, no effect
+        HttpResponse<String> foreignCall = twilioPost(streamEndPath + OTHER_TENANT, Map.of("CallSid", call.callSid));
+        assertThat(foreignCall.statusCode()).isEqualTo(200);
+        assertThat(foreignCall.body()).contains("<Hangup/>").doesNotContain("<Dial", "<Conference");
         assertThat(send(form(streamEndPath + POC_TENANT, "CallSid=" + call.callSid)).statusCode()).isEqualTo(403);
 
         verify(twilio, never()).redirectCall(any(), anyString(), anyString());

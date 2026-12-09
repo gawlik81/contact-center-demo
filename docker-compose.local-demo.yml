@@ -31,7 +31,9 @@ services:
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
       ELEVENLABS_TOOL_SECRET: ${ELEVENLABS_TOOL_SECRET:-}
       ELEVENLABS_WEBHOOK_SECRET: ${ELEVENLABS_WEBHOOK_SECRET:-}
-      ELEVENLABS_BASE_URL: ${ELEVENLABS_BASE_URL:-https://api.elevenlabs.io}
+      # BE-324: adres ElevenLabs regionu US dla WSZYSTKICH tenantow US (zastapil ELEVENLABS_BASE_URL). Tylko do symulacji
+      # awarii na local-demo (np. http://127.0.0.1:1, plan testow PoC P1); nazwa BEZ podkreslenia w BASEURLS (relaxed binding).
+      VOICEBOT_PLATFORM_BASEURLS_US: ${VOICEBOT_PLATFORM_BASEURLS_US:-https://api.elevenlabs.io}
       # BE-323: kill switch platformy (false = zaden tenant nie uzywa bota; wymaga restartu) i limity HTTP
       VOICEBOT_PLATFORM_ENABLED: ${VOICEBOT_PLATFORM_ENABLED:-true}
       VOICEBOT_PLATFORM_CONNECT_TIMEOUT: ${VOICEBOT_PLATFORM_CONNECT_TIMEOUT:-2s}

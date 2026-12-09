@@ -1,6 +1,5 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
-import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
 import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import lombok.extern.slf4j.Slf4j;
@@ -55,7 +54,6 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Component
-@ConditionalOnVoicebotEnabled
 class ElevenLabsClient {
 
     private static final String REGISTER_CALL_PATH = "/v1/convai/twilio/register-call";

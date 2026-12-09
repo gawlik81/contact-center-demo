@@ -59,6 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 0 | 0 | 16 | 0 | 16 | ⬜ Nie rozpoczęty |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -68,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
-| **RAZEM** | | **250** | **2** | **66** | **3** | **321** | |
+| **RAZEM** | | **250** | **2** | **82** | **3** | **337** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -242,6 +243,27 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 |----|-------|--------|
 | BE-302 | Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy | 🔧 W toku |
 | BE-310 | Ewaluacja PoC i raport go/no-go | 🔧 W toku |
+
+**EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-318 | Spike: weryfikacja API ElevenLabs pod konfigurację per tenant | ⬜ Do zrobienia |
+| BE-319 | Encja `TenantVoicebotConfig`, cache z inwalidacją, `VoicebotAvailability` | ⬜ Do zrobienia |
+| BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | ⬜ Do zrobienia |
+| BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | ⬜ Do zrobienia |
+| BE-322 | Sekrety: rotacja tool secret, sekret post-call webhooka | ⬜ Do zrobienia |
+| BE-323 | Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta | ⬜ Do zrobienia |
+| BE-324 | Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta | ⬜ Do zrobienia |
+| BE-325 | Narzędzie `escalate`: sekret per tenant, tenant z adresu | ⬜ Do zrobienia |
+| BE-326 | Post-call webhook: podpis HMAC sekretem tenanta | ⬜ Do zrobienia |
+| BE-327 | Licznik aktywnych sesji bota (Redis): per tenant i sufit platformy | ⬜ Do zrobienia |
+| BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | ⬜ Do zrobienia |
+| BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ⬜ Do zrobienia |
+| BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ⬜ Do zrobienia |
+| BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ⬜ Do zrobienia |
+| BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ⬜ Do zrobienia |
+| BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
 
@@ -12857,7 +12879,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 | Awaria dostawcy | rozmowa trafia do kolejki przy niedostępnym ElevenLabs | 100% prób |
 | Koszt | ElevenLabs + LLM, bez Twilio | ≤ 0,15 USD/min i ≤ 0,50 USD na rozmowę 3 min |
 
-**Poza zakresem PoC:** konfiguracja ElevenLabs per tenant w DB (wzorzec `tenant_ai_config`) i UI administracyjne; więcej niż jeden tenant; kampanie wychodzące; chatbot (social/WWW); mailbot; nowy typ węzła w edytorze IVR; nagrywanie części rozmowy z botem w naszym S3; webhook `post_call_audio`; raporty i statystyki bota; zmiany w logice statusów końcowych kontaktu; limity równoległości; Zero Retention Mode / rezydencja UE; produkcyjne wdrożenie. **PoC wyłącznie na danych testowych (syntetycznych)** — żadnych rozmów z prawdziwymi klientami. Wyświetlanie transkryptu w szczegółach kontaktu włączone do zakresu 2026-12-08 (BE-313, FE-191).
+**Poza zakresem PoC:** konfiguracja ElevenLabs per tenant w DB (wzorzec `tenant_ai_config`) i UI administracyjne; więcej niż jeden tenant; kampanie wychodzące; chatbot (social/WWW); mailbot; nowy typ węzła w edytorze IVR; nagrywanie części rozmowy z botem w naszym S3; webhook `post_call_audio`; raporty i statystyki bota; zmiany w logice statusów końcowych kontaktu; limity równoległości; Zero Retention Mode / rezydencja UE; produkcyjne wdrożenie. **PoC wyłącznie na danych testowych (syntetycznych)** — żadnych rozmów z prawdziwymi klientami. Wyświetlanie transkryptu w szczegółach kontaktu włączone do zakresu 2026-12-08 (BE-313, FE-191). Konfiguracja per tenant i limity równoległości (wyłączone z PoC): EPIC-35 (BE-318…BE-333).
 
 **Ustalenia z weryfikacji kodu (2026-12-07), istotne dla zakresu:**
 - `ContactQueuedMessage.ivrVariables` **nie ma żadnego konsumenta** (poza testem `IvrEngineServiceTest`). Wbrew założeniu z analizy samo wypełnienie tego pola nie pokaże kontekstu konsultantowi → BE-306 zapisuje kontekst w `contact_event`, FE-190 go wyświetla.
@@ -13196,6 +13218,450 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Nie wchodzi w zakres:** edycja, usuwanie, wyszukiwanie, eksport; audyt odczytów; diaryzacja Whisper; migracje schematu.
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
 **Zależności:** `Zależy od` BE-307; `Blokuje` FE-191.
+
+---
+
+## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
+
+**Ukończone 0/16** · ✅ 0 · 🔧 0 · ⬜ 16 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
+
+**Cel:** przenieść konfigurację voicebota ElevenLabs z zmiennych środowiskowych (`ElevenLabsPocProperties`, `ELEVENLABS_*`, `DEPLOYMENT.md` 31.1) do bazy, osobno dla każdego tenanta, i udostępnić ją administratorowi tenanta w panelu: Ustawienia → **Konfiguracja AI → Voicebot**. Konfiguracja obowiązuje tylko dla tenantów z włączoną obsługą przez agentów AI. W konfiguracji administrator określa **limit rozmów równoległych przekazywanych do voicebota** (powyżej limitu rozmówca trafia do kolejki konsultantów, bez rozmowy z botem). Źródło wymagania: właściciel produktu (2026-12-09): „konfiguracja powinna być zapisana przy każdym tenancie osobno, jeśli tenant ma włączoną obsługę przez agentów AI; konfiguracja »Voicebot« w panelu administratora tenanta jako podlevel »Konfiguracja AI«; dodatkowo potrzebne w konfiguracji określenie limitów ile połączeń równoległych można przekazać do Voicebota”. Poprzednik: EPIC-34 (PoC, jeden tenant, konfiguracja z env).
+
+**Zakres:**
+- konfiguracja per tenant: przełącznik, `agent_id`, klucz API, sekret narzędzi (tool secret), sekret post-call webhooka, limit rozmów równoległych; sekrety szyfrowane lub tylko w postaci skrótu, nigdy zwracane ani logowane;
+- „przełącznik obsługi przez agentów AI” na poziomie tenanta (uprawnienie nadawane przez platformę) oraz osobny przełącznik w konfiguracji tenanta;
+- uwierzytelnianie narzędzi (`escalate`) i post-call webhooka sekretem **danego tenanta**, z rozpoznaniem tenanta z adresu żądania, nie tylko z sesji;
+- licznik aktywnych sesji bota per tenant i globalnie (Redis), sufit platformy, zachowanie przy przekroczeniu (kolejka + krótki komunikat, ponowne użycie fallbacku z BE-308), widoczność dla administratora;
+- akcja „Testuj połączenie” (bezpieczne wywołanie tylko do odczytu), stan wyłączony przy braku uprawnienia AI, i18n pl/en/de/uk;
+- migracja konfiguracji z env (jednorazowy import) i wygaszenie zmiennych `ELEVENLABS_*`.
+
+**Poza zakresem:** konfiguracja treści agenta w ElevenLabs (prompt, głos, narzędzia, wiedza) — zostaje po stronie ElevenLabs; wielu agentów lub wiele botów per tenant (jeden agent na tenanta); inni dostawcy voicebota niż ElevenLabs (kolumna `provider` przygotowana, bez implementacji); chatbot/mailbot; rezerwacja pojemności per tenant na wspólnym koncie (gwarantowany udział); rozliczanie kosztów i raporty bota; konfiguracja języka komunikatów o limicie per tenant (komunikaty po polsku jak w BE-308); Zero Retention Mode i rezydencja danych; nagrywanie części rozmowy z botem; zmiany w modelu `tenant_ai_config` (podsumowania LLM) — pozostaje bez zmian.
+
+**Decyzje projektowe podjęte w kodzie (uzasadnienie):**
+1. **Nowa tabela `tenant_voicebot_config`, nie rozszerzenie `tenant_ai_config`.** `tenant_ai_config` modeluje dostawcę LLM do podsumowań (`provider` = ANTHROPIC/OPENAI/AZURE_OPENAI, jeden `api_key_encrypted`, `model_name`); użycie jej kolumn dla ElevenLabs byłoby przeciążeniem kolumn (zakaz z `CLAUDE.md`), a jeden klucz nie wystarcza (klucz API + sekret narzędzi + sekret webhooka). Wzorzec pozostaje ten sam: RLS po `tenant_id`, `UNIQUE (tenant_id)`, szyfrowanie `EncryptedStringConverter`, maskowanie w odpowiedziach, inwalidacja cache przez `CacheInvalidationBus` (jak `TwilioConfigInvalidationPublisher`), akcja `POST …/test` (jak `TenantTwilioConfigController`).
+2. **Uprawnienie „agenci AI” jako kolumna `tenant.ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE`, nie klucz w `tenant.config` (JSONB).** W kodzie nie ma dziś żadnego przełącznika funkcji ani planu; `tenant.config` zawiera limity i strefę czasową, a `PATCH /api/tenants/{id}/config` jest dostępny dla `ADMIN` i `SUPERVISOR` — administrator tenanta mógłby sam sobie nadać uprawnienie. Kolumna zmieniana wyłącznie przez `PATCH /api/tenants/{id}` (`SUPER_ADMIN`) tego nie dopuszcza i ma typ oraz domyślną wartość egzekwowane przez bazę. Efektywna dostępność = `ai_agents_enabled` ORAZ `tenant_voicebot_config.enabled` ORAZ konfiguracja kompletna.
+3. **Wyłączny wpływ tenanta: `agent_id`, klucz API, sekrety, limit, przełącznik.** `base_url` i limity czasu (`connect`/`read`, ≤ 2 s / ≤ 4 s z BE-304, bo Twilio czeka na webhook głosowy) pozostają właściwościami platformy: `base_url` edytowalny przez tenanta to wektor SSRF (serwer wywołałby dowolny adres w imieniu tenanta).
+4. **Tool secret generowany przez serwer, pokazywany raz, w bazie tylko SHA-256** (sekret ma wysoką entropię, służy wyłącznie do porównania, więc odszyfrowanie nie jest potrzebne); rotacja z oknem przejściowym (stary skrót ważny do 24 h), bo zmiana nagłówka w agencie ElevenLabs nie jest atomowa. **Sekret post-call webhooka szyfrowany** (potrzebny w postaci jawnej do HMAC; generuje go ElevenLabs, administrator go wkleja).
+5. **Rozpoznanie tenanta w żądaniach publicznych: `tenantId` w ścieżce** (`/api/webhooks/elevenlabs/tools/{tenantId}/escalate`, `/api/webhooks/elevenlabs/post-call/{tenantId}`), jak w webhookach Twilio (`?tenantId=`). Po wczytaniu sekretu tenanta (kontekst RLS ustawiony jawnie na czas odczytu) następuje weryfikacja sekretu/podpisu, a dopiero potem odczyt sesji; sesja musi należeć do tego samego tenanta. Nieznany tenant, wyłączona konfiguracja i zły sekret dają **identyczną** odpowiedź 401 (brak wyliczania tenantów). Adres jest wyświetlany administratorowi w UI do wklejenia w ElevenLabs.
+6. **Limit liczony jako aktywne sesje bota (od rozpoczęcia rejestracji rozmowy w ElevenLabs do końca strumienia, eskalacji lub rozłączenia), w Redis, atomowo (skrypt Lua).** Rozmowa przekazana konsultantowi przestaje być liczona. Wpisy po zerwanych połączeniach wygasają po TTL bezpieczeństwa; zwolnienie jest jawne i idempotentne po `callSid`.
+7. **Przekroczenie limitu = kolejka konsultantów z krótkim komunikatem** (ponowne użycie `ElevenLabsEscalationService#fallbackToQueue` z BE-308, nowy powód), nie odrzucenie połączenia i nie ścieżka Whisper. Redis niedostępny = ta sama ścieżka (bot i tak wymaga Redis na sesję).
+8. **Wersjonowanie: kolumna `version` (optymistyczne blokowanie) + dziennik audytu (`@Audited`), bez tabeli historii.** Dwóch administratorów nie nadpisze sobie zmian; kto i kiedy zmienił konfigurację (w tym rotację sekretów, bez wartości) jest w `audit_log`.
+
+**Kolejność realizacji:** DB-108, DB-109 (równolegle) → BE-318 (spike, równolegle z DB) → BE-319 → BE-320, BE-321, BE-327 (równolegle) → BE-322 → BE-323 → BE-324, BE-325, BE-326 → BE-328 → BE-329, BE-330, BE-331 → BE-332; FE-192 od początku, FE-193 po BE-321/BE-322, FE-194 po BE-329/BE-330, FE-195 po BE-320; BE-333 dopiero po jednym wydaniu od BE-331.
+
+**Weryfikacja kodu (2026-12-09), istotne dla zakresu:**
+- Wszystkie beany bota są dziś warunkowe (`@ConditionalOnElevenLabsPoc` ← `elevenlabs.poc.enabled`) i ograniczone do jednego tenanta: `ElevenLabsVoicebot#handles`, `ElevenLabsStreamEndService#handles`, `ElevenLabsPostCallService` (filtr `properties.getTenantId()`), `ElevenLabsEscalationService`. Węzeł `VOICEBOT` w `IvrEngineServiceImpl#buildVoicebotTwiml` dla pozostałych tenantów używa ścieżki `<Record>`/Whisper — ta ścieżka pozostaje dla tenantów bez agentów AI.
+- `ElevenLabsToolController` sprawdza globalny nagłówek `X-CC-Tool-Secret` **przed** odczytem body; token sesji (a z niego tenant) jest dopiero w body. Przy sekrecie per tenant tenant musi wynikać z adresu (decyzja 5).
+- `ElevenLabsBotSession` (Redis, TTL 48 h) niesie `tenantId`; klucze `elevenlabs:poc:session:*` i `elevenlabs:poc:call:*`.
+- Sufit współbieżności po stronie ElevenLabs jest na workspace (analiza `documentation/elevenlabs/elevenlabs-integration-analysis.md`, pkt 5): przy wspólnym koncie jeden tenant może zająć całą pojemność — stąd sufit platformy (BE-327) i, jako model docelowy, klucz API per tenant (decyzja właściciela OD-1).
+- Nginx: `location ^~ /api/webhooks/elevenlabs/` (2 MB) pokrywa nowe ścieżki; prefiks `/api/webhooks/**` jest już publiczny w `SecurityConfig`, `PublicPathsConfig` i `CrossTenantAspect` — potrzebne tylko testy zgodności.
+- Frontend: „Konfiguracja AI” to dziś liść menu (`nav.settingsAiConfig`, trasa `/supervisor/settings/ai-config`, rola `ADMIN`); sidenav obsługuje jeden poziom `children`, więc podpoziom wymaga zmiany (FE-192).
+
+**Do potwierdzenia w dokumentacji ElevenLabs (nie zakładać z pamięci; BE-318):** endpoint tylko do odczytu pozwalający sprawdzić klucz i `agent_id` (kandydat: `GET /v1/convai/agents/{agent_id}`); czy `GET` któregoś zasobu zwraca limity i bieżące użycie współbieżności workspace; czy webhook post-call jest konfigurowalny per agent czy tylko per workspace (od tego zależy OD-12); zachowanie ElevenLabs po przekroczeniu własnego limitu (odrzucenie vs burst z dopłatą).
+
+**Decyzje właściciela (każda z rekomendowaną wartością domyślną; tickety zakładają domyślne, dopóki właściciel nie rozstrzygnie inaczej):**
+
+| ID | Decyzja | Rekomendacja domyślna | Dotyczy |
+|---|---|---|---|
+| OD-1 | Model konta ElevenLabs: własne konto i klucz API każdego tenanta czy wspólne konto platformy | Konto per tenant (własna pojemność współbieżności i koszty, brak głodzenia innych tenantów); wspólne konto tylko z sufitem platformy | BE-318, BE-323, BE-327 (**zatwierdzone przez właściciela 2026-12-09**) |
+| OD-2 | Kto nadaje uprawnienie „agenci AI” tenantowi | Wyłącznie `SUPER_ADMIN` (platforma); `ADMIN` tenanta widzi stan tylko do odczytu | DB-108, BE-320, FE-195 (**zatwierdzone przez właściciela 2026-12-09**) |
+| OD-3 | Przełączniki: jeden czy dwie warstwy | Dwie: uprawnienie platformy (`tenant.ai_agents_enabled`) i przełącznik `enabled` administratora tenanta | DB-109, BE-319 |
+| OD-4 | Semantyka limitu rozmów równoległych | `NULL` = bez limitu tenanta (obowiązuje sufit platformy); `0` = bot wstrzymany (wszystko do kolejki); przy pierwszym włączeniu limit podawany jawnie, UI proponuje 1; górna granica 1000 | DB-109, BE-321, BE-327 |
+| OD-5 | Sufit platformy (współdzielona pojemność ElevenLabs) | Właściwość `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`, wymagana > 0 przy aktywnych tenantach na wspólnym koncie; brak rezerwacji pojemności per tenant (pierwszy zajmuje); suma limitów tenantów może przekraczać sufit (ostrzeżenie w logu) | BE-327 |
+| OD-6 | Zachowanie po osiągnięciu limitu | Kolejka konsultantów z krótkim komunikatem (fallback BE-308); nie odrzucenie, nie ścieżka Whisper | BE-328 (**zatwierdzone przez właściciela 2026-12-09**) |
+| OD-7 | Co jest liczone | Sesje w bocie: od rozpoczęcia rejestracji w ElevenLabs do końca strumienia, eskalacji lub rozłączenia; rozmowa z konsultantem po eskalacji nie jest liczona | BE-327, BE-328 |
+| OD-8 | TTL wpisu licznika (zabezpieczenie po zerwanym połączeniu) | 20 minut, nie krócej niż maksymalny czas rozmowy skonfigurowany w agencie ElevenLabs + zapas | BE-323, BE-327 |
+| OD-9 | Zachowanie przy niedostępnym Redis | Rozmowa do kolejki konsultantów (bot i tak wymaga Redis na sesję) | BE-327, BE-328 |
+| OD-10 | Czy tenant edytuje `base_url` i limity czasu | Nie: właściwości platformy (SSRF, limit czasu webhooka Twilio) | BE-323 |
+| OD-11 | Tool secret | Generowany przez serwer, pokazywany raz, w bazie tylko SHA-256, okno przejściowe rotacji 24 h; sekret webhooka (z ElevenLabs) szyfrowany | DB-109, BE-322, BE-325 |
+| OD-12 | Post-call webhook per tenant | Tak: `tenantId` w adresie i sekret tenanta (wymaga OD-1 = konto per tenant lub webhooka per agent, potwierdzone w BE-318); przy wspólnym webhooku platformy: trasa globalna routowana po tokenie sesji | BE-318, BE-326 |
+| OD-13 | „Voicebot” jako podpoziom „Konfiguracji AI” | Zagnieżdżone menu: Konfiguracja AI → Podsumowania rozmów / Voicebot (dosłownie jak w wymaganiu); alternatywa tańsza: zakładki na stronie `ai-config` | FE-192 (**zatwierdzone przez właściciela 2026-12-09**) |
+| OD-14 | Kto edytuje konfigurację voicebota | Wyłącznie `ADMIN` tenanta (jak konfiguracja AI i Twilio); `SUPERVISOR` bez dostępu | BE-321, FE-192, FE-193 |
+| OD-15 | Wersjonowanie i audyt | `@Version` (optymistyczne blokowanie) + dziennik audytu bez wartości sekretów; bez tabeli historii | DB-109, BE-321 |
+| OD-16 | Wyłączenie a usunięcie konfiguracji | Wyłączenie (`enabled=false` lub brak uprawnienia): nowe rozmowy do kolejki/Whisper, rozmowy w toku i spóźnione post-call dokończone; usunięcie: twarde usunięcie sekretów, spóźnione dostawy odrzucane (401) | BE-321, BE-324, BE-326 |
+| OD-17 | Migracja z env | Jednorazowy, jawnie włączany import dla tenanta PoC, jedno wydanie okresu przejściowego, potem usunięcie (BE-333); tenant PoC dostaje `ai_agents_enabled=true` | BE-331, BE-333 |
+| OD-18 | Przełącznik awaryjny platformy | `VOICEBOT_ENABLED` (domyślnie true): false wyłącza bota u wszystkich tenantów bez zmian w bazie | BE-323 |
+| OD-19 | Język komunikatów o limicie | Po polsku jak BE-308; język per tenant poza zakresem epiku | BE-328 |
+
+---
+
+### BE-318 – Spike: weryfikacja API ElevenLabs pod konfigurację per tenant (test połączenia, limity współbieżności, webhook per agent)
+
+**Typ:** Spike
+**Priorytet:** Must Have
+**Złożoność:** S (limit czasu: 1 dzień)
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-323, BE-327, BE-330; rozstrzyga OD-1 i OD-12
+**Agent:** `backend-dev-expert`
+
+**Opis:** Zweryfikować w oficjalnej dokumentacji i na koncie testowym (bez wywołań płatnych): (a) endpoint tylko do odczytu dla „Testuj połączenie” (klucz + `agent_id`), jego kody błędów (401, 404, 429) i wymagane uprawnienia klucza (klucz o ograniczonych uprawnieniach — czy odczyt agenta jest dozwolony); (b) czy API udostępnia limit współbieżności i bieżące użycie workspace (do ostrzeżeń w UI i do sufitu platformy); (c) czy webhook post-call konfiguruje się per agent czy per workspace, ile webhooków można mieć i czy każdy ma własny sekret; (d) zachowanie po przekroczeniu limitu współbieżności (odrzucenie rejestracji rozmowy, kod odpowiedzi); (e) czy istnieją regionalne adresy bazowe (rezydencja) i czy wymagają osobnych kluczy. Wynik: notatka `documentation/elevenlabs/tenant-config-spike.md` (źródła, daty, odpowiedzi na a–e, rekomendacja dla OD-1/OD-12).
+
+**Kryteria akceptacji:**
+- [ ] Notatka odpowiada na pytania (a)–(e) z odnośnikami do dokumentacji; to, czego nie dało się potwierdzić, jest oznaczone jako niepotwierdzone
+- [ ] Wskazany konkretny endpoint „Testuj połączenie” (metoda, ścieżka, nagłówki, kody odpowiedzi) albo jawna decyzja, że bezpieczne sprawdzenie jest niemożliwe (wtedy BE-330 zmienia zakres)
+- [ ] Rekomendacja dla OD-1 (konto per tenant vs wspólne) i OD-12 (webhook per tenant) przekazana właścicielowi
+- [ ] Żadnych kosztownych wywołań (rejestracja rozmowy, symulacje) podczas spike'u
+
+**Definicja ukończenia (DoD):** notatka w repozytorium, akceptacja właściciela.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-323, BE-327, BE-330.
+
+---
+
+### BE-319 – Encja `TenantVoicebotConfig`, repozytorium, serwis odczytu z cache i inwalidacją oraz `VoicebotAvailability`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** DB-108, DB-109
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-320, BE-321, BE-322, BE-323, BE-324, BE-325, BE-326, BE-327
+**Agent:** `backend-dev-expert`
+
+**Opis:** Pakiet `com.contactcenter.domain.voicebot` (poza podpakietem `elevenlabs`): encja `TenantVoicebotConfig` zmapowana na tabelę z DB-109 (pola sekretów z `EncryptedStringConverter`, skrót tool secret jako `byte[]`, `@Version`), `TenantVoicebotConfigRepository` rozszerzający `TenantAwareRepository` (`assertSameTenant` przed zapisem; `@EntityScan` pokrywa `com.contactcenter.domain` — test-strażnik z BE-278/BE-281), rekord `VoicebotRuntimeConfig` (odszyfrowane dane do użytku wewnętrznego, bez `toString()` — jak `ElevenLabsPocProperties`). Serwis `VoicebotConfigProvider#find(UUID tenantId)` z krótkim cache (np. 60 s) i inwalidacją międzyinstancyjną: nowy kanał `VOICEBOT_CONFIG` w `CacheInvalidationChannel`, publikacja po commicie (wzór: `TwilioConfigInvalidationPublisher`, payload = wyłącznie `tenantId`). `VoicebotAvailability#isActive(UUID tenantId)` = `tenant.ai_agents_enabled` ∧ `enabled` ∧ konfiguracja kompletna (agent id, klucz API, tool secret). Odczyt zawsze z jawnie ustawionym `TenantContext` (webhook głosowy czyści kontekst przed IVR — ustawiać i czyścić w `finally`).
+
+**Kryteria akceptacji:**
+- [ ] Odczyt konfiguracji innego tenanta niemożliwy (test RLS na prawdziwej bazie: tenant A nie widzi wiersza tenanta B, także przy braku `TenantContext`)
+- [ ] Zmiana konfiguracji na jednej instancji unieważnia cache pozostałych (test z `CacheInvalidationBus`); błąd Redis nie wywraca zapisu
+- [ ] `isActive` = false gdy brak flagi AI na tenancie, gdy `enabled=false` albo gdy brakuje agenta, klucza lub tool secret; true tylko dla pełnej konfiguracji
+- [ ] Rekordy/klasy z sekretami nie mają `toString()` ujawniającego wartości; test odpowiedzi/logów
+- [ ] Wartości odszyfrowane nie trafiają do cache Redis (tylko do pamięci procesu) — test
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne (Testcontainers, rola z RLS), code review.
+**Zależności:** `Zależy od` DB-108, DB-109; `Blokuje` BE-320…BE-327.
+
+---
+
+### BE-320 – `SUPER_ADMIN` nadaje uprawnienie „agenci AI” tenantowi (`PATCH /api/tenants/{id}`)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** DB-108
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** FE-195
+**Agent:** `backend-dev-expert`
+
+**Opis:** Dodać pole `aiAgentsEnabled` (boolean) do odpowiedzi `GET /api/tenants/{id}` i listy oraz do żądania `PATCH /api/tenants/{id}` (kontroler jest `hasRole('SUPER_ADMIN')`). Pole **nie** może być zmieniane przez `PATCH /api/tenants/{id}/config` (dostępny dla `ADMIN`/`SUPERVISOR`) ani przez `POST /api/tenants` bez jawnego pola (domyślnie `false`). Zmiana audytowana (`@Audited`, akcja `TENANT_AI_AGENTS_CHANGED`, stara i nowa wartość). Wyłączenie uprawnienia nie usuwa konfiguracji ani aktywnych rozmów; nowe rozmowy przestają trafiać do bota po inwalidacji cache (BE-319).
+
+**Kryteria akceptacji:**
+- [ ] `PATCH` z `aiAgentsEnabled` działa tylko dla `SUPER_ADMIN`; `ADMIN` tenanta dostaje 403 przy próbie zmiany tą drogą oraz przez `/config` (pole ignorowane lub 400 — jedno zachowanie, opisane w OpenAPI)
+- [ ] Domyślnie `false` dla nowych i istniejących tenantów
+- [ ] Wpis w audycie z poprzednią i nową wartością; zmiana unieważnia cache `VOICEBOT_CONFIG` tenanta
+- [ ] Odpowiedź `GET /api/supervisor/voicebot-config` (BE-321) pokazuje stan uprawnienia (`aiAgentsAllowed`) tylko do odczytu
+
+**Definicja ukończenia (DoD):** testy MockMvc (role), code review.
+**Zależności:** `Zależy od` DB-108; `Blokuje` FE-195.
+
+---
+
+### BE-321 – API konfiguracji voicebota tenanta: `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-322, BE-330, FE-193
+**Agent:** `backend-dev-expert`
+
+**Opis:** Kontroler w pakiecie `api/supervisor/voicebot` wzorowany na `TenantAiConfigController` (`@PreAuthorize("hasRole('ADMIN')")`, tenant z `TenantContext`). `GET`: 200 z konfiguracją albo 200 ze stanem pustym (nigdy sekrety): `aiAgentsAllowed` (uprawnienie z DB-108, tylko odczyt), `enabled`, `agentId`, `apiKeyMasked` (jak w `TenantAiConfigResponse`: ostatnie znaki), `apiKeyConfigured`, `toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`, `maxConcurrentCalls` (null = bez limitu tenanta), `effectiveMaxConcurrentCalls` (min z sufitem platformy z BE-327; null gdy brak), `version`, `updatedAt`, `updatedBy`, oraz adresy do wklejenia w ElevenLabs (`toolEscalateUrl`, `postCallUrl` zbudowane z `APP_BASE_URL` i `tenantId`, nazwa nagłówka sekretu, nazwa zmiennej `cc_session_token`). `PUT`: upsert `enabled`, `agentId`, `apiKey` (puste/null = zachowaj), `maxConcurrentCalls` (≥ 0, górna granica rozsądna, np. 1000; `null` jawnie = bez limitu tenanta), `version` (409 przy niezgodności). Walidacja: `agentId` bez znaków sterujących i spacji, długość; `apiKey` tylko znaki dozwolone w nagłówku HTTP (jak `HEADER_SAFE` w `ElevenLabsPocProperties`); `enabled=true` wymaga kompletnej konfiguracji (agent, klucz, tool secret — ten tworzy BE-322) oraz `aiAgentsAllowed`, inaczej 409 z kodem błędu do mapowania w UI. `DELETE` usuwa wiersz (twarde usunięcie sekretów). `@Audited` na zapisach z listą pól wrażliwych wykluczonych z `old_value`/`new_value` (klucz API, skróty, sekret webhooka — sprawdzić `AuditAspect.SENSITIVE_FIELDS` i dopisać nazwy pól albo audytować DTO bez sekretów); w audycie widać fakt zmiany sekretu, nie jego wartość. Publikacja inwalidacji cache po commicie.
+
+**Kryteria akceptacji:**
+- [ ] `ADMIN` tenanta: pełny dostęp do własnej konfiguracji; `SUPERVISOR`, `AGENT`: 403; brak tokenu: 401; ADMIN tenanta A nie widzi ani nie zmienia konfiguracji tenanta B
+- [ ] Żadna odpowiedź, log ani wpis audytu nie zawierają klucza API, tool secret ani sekretu webhooka (test przeszukujący odpowiedzi, logi i `audit_log` po zapisie ze znanymi wartościami)
+- [ ] `PUT` bez `apiKey` zachowuje klucz; równoległe dwa `PUT` z tą samą `version` → jeden 409
+- [ ] `enabled=true` przy braku uprawnienia AI lub niekompletnej konfiguracji → 409 z kodem; `maxConcurrentCalls < 0` → 400
+- [ ] Zmiana limitu działa od następnej rozmowy (inwalidacja cache), bez przerywania trwających
+- [ ] OpenAPI opisuje kody 200/204/400/401/403/409; adresy `toolEscalateUrl`/`postCallUrl` poprawne dla tenanta
+
+**Definicja ukończenia (DoD):** testy MockMvc i integracyjne, code review (`senior-code-reviewer`), OpenAPI.
+**Zależności:** `Zależy od` BE-319; `Blokuje` BE-322, BE-330, FE-193.
+
+---
+
+### BE-322 – Sekrety voicebota: generowanie i rotacja tool secret, ustawianie sekretu post-call webhooka
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-321
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-325, BE-326, FE-193
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/supervisor/voicebot-config/tool-secret/rotate`: generuje sekret (`SecureRandom`, 32 bajty → hex, ≥ 32 znaków ASCII bez spacji), zwraca go **jeden raz** w odpowiedzi, zapisuje wyłącznie SHA-256; poprzedni skrót trafia do `tool_secret_previous_sha256` z `tool_secret_previous_expires_at` = teraz + 24 h (okno przejściowe; stały czas konfigurowalny platformowo). Odpowiedź z `Cache-Control: no-store`. `PUT /api/supervisor/voicebot-config/webhook-secret` (body `{secret}`): zapisuje zaszyfrowany sekret post-call webhooka (walidacja formatu i długości wg wartości z ElevenLabs po BE-318); `DELETE` tego zasobu usuwa sekret (post-call → 503 do ponownego ustawienia, jak dziś). Obie operacje audytowane jako zdarzenia bez wartości (`VOICEBOT_TOOL_SECRET_ROTATED`, `VOICEBOT_WEBHOOK_SECRET_SET`), z inwalidacją cache. Limit żądań rotacji per tenant (np. 5/godz.), by nie wypchnąć okna przejściowego.
+
+**Kryteria akceptacji:**
+- [ ] Sekret jawny występuje tylko w odpowiedzi na rotację i nigdzie więcej (baza: tylko skrót; logi, audyt, odpowiedzi `GET`: brak) — test
+- [ ] Po rotacji stary i nowy sekret są akceptowane (BE-325) do końca okna; po oknie tylko nowy; kolejna rotacja w oknie nadpisuje „poprzedni” (nie przedłuża dwóch starych)
+- [ ] Sekret webhooka zapisany zaszyfrowany (`EncryptedStringConverter`); `GET` zwraca tylko `webhookSecretConfigured`
+- [ ] Tylko `ADMIN` tenanta; operacje na cudzym tenancie niemożliwe
+- [ ] Przekroczenie limitu rotacji → 429; odpowiedź rotacji ma `Cache-Control: no-store`
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-321; `Blokuje` BE-325, BE-326, FE-193.
+
+---
+
+### BE-323 – Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta
+
+**Typ:** Refactor
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-318
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-324, BE-326, BE-330
+**Agent:** `backend-dev-expert`
+
+**Opis:** Zastąpić `ElevenLabsPocProperties` (jeden tenant, jeden klucz, `@PostConstruct` zatrzymujące start) właściwościami platformy `VoicebotPlatformProperties` (prefiks np. `voicebot`): `base-url` (https; http tylko dla loopback), `connect-timeout`/`read-timeout` (limity jak w BE-304: ≤ 2 s / ≤ 4 s), `slot-ttl`, `global-max-concurrent-calls` (sufit, BE-327), `tool-secret-grace` (24 h), przełącznik awaryjny `voicebot.enabled` (domyślnie true; false = żaden tenant nie używa bota). Bez sekretów i bez `tenantId` w env. `ElevenLabsClient` pobiera klucz API i `agent_id` per wywołanie (z `VoicebotRuntimeConfig`), zamiast ze wspólnych właściwości; budżet czasu register-call bez zmian. Beany bota przestają być warunkowane `elevenlabs.poc.enabled`: `ConditionalOnElevenLabsPoc` zastąpiony warunkiem przełącznika awaryjnego. Walidacja startu (zatrzymanie aplikacji) znika — niekompletna konfiguracja tenanta daje stan „nieaktywny” (BE-319), nie błąd startu. Stare właściwości `elevenlabs.poc.*` pozostają czytane tylko przez importer z BE-331 (oznaczone `@Deprecated`).
+
+**Kryteria akceptacji:**
+- [ ] Aplikacja startuje bez żadnej zmiennej `ELEVENLABS_*`; testy `FullApplicationContextStartupTest`/`ElevenLabsPocConfigurationTest` zaktualizowane
+- [ ] Klient używa klucza i agenta wskazanego tenanta (test z dwoma tenantami i `MockWebServer`: nagłówek `xi-api-key` i `agent_id` zgodne z tenantem wywołania)
+- [ ] `base_url` i limity czasu walidowane jak w BE-304 (nie zwiększone ponad limity)
+- [ ] Klucz API nie pojawia się w logach, wyjątkach ani `toString()` (test, jak dla `ElevenLabsClientTest`)
+- [ ] Przełącznik awaryjny `voicebot.enabled=false` wyłącza bota dla wszystkich tenantów bez zmian w bazie
+
+**Definicja ukończenia (DoD):** testy jednostkowe, code review.
+**Zależności:** `Zależy od` BE-319, BE-318; `Blokuje` BE-324, BE-326, BE-330.
+
+---
+
+### BE-324 – Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta zamiast „tenanta PoC”
+
+**Typ:** Refactor
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-323
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-328, BE-331
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `IvrEngineServiceImpl#buildVoicebotTwiml`: warunek `elevenLabsVoicebot.handles(tenantId)` zastąpić `VoicebotAvailability#isActive(tenantId)` (BE-319); tenant nieaktywny zachowuje dotychczasową ścieżkę `<Record>`/Whisper bez zmian. `ElevenLabsVoicebot#handles`, `ElevenLabsStreamEndService#handles`, filtry `properties.getTenantId()` w `ElevenLabsPostCallService`, `ElevenLabsEscalationService` (sesja musi należeć do tenanta z aktywną konfiguracją) i adresy `…?tenantId=` w TwiML (`STREAM_END_PATH`) dostosować do wielu tenantów. Kontroler `ElevenLabsStreamEndController` zachowuje weryfikację podpisu Twilio i sprawdzenie `handles(tenantId)` (teraz per tenant). Stan „sesja istnieje, ale konfiguracja tenanta została później wyłączona” musi dokończyć rozmowę w toku (strumień, eskalacja, zakończenie) — wyłączenie wpływa tylko na nowe rozmowy.
+
+**Kryteria akceptacji:**
+- [ ] Dwa tenanty z aktywną konfiguracją obsługiwane równolegle: każdy z własnym agentem i kluczem; sesje i `callSid` nie mieszają się (test E2E z dwoma tenantami)
+- [ ] Tenant bez uprawnienia AI lub z `enabled=false`: ścieżka Whisper jak dotąd (test `IvrEngineElevenLabsTest` rozszerzony)
+- [ ] Wyłączenie konfiguracji w trakcie rozmowy nie zrywa jej: eskalacja i stream-end działają do końca sesji
+- [ ] Brak `contactId`, brak kolejki i fallback BE-308 zachowują się jak przed zmianą
+- [ ] Żadne odwołanie do `ElevenLabsPocProperties#getTenantId` w kodzie produkcyjnym (poza importerem BE-331)
+
+**Definicja ukończenia (DoD):** testy jednostkowe i przepływowe, code review.
+**Zależności:** `Zależy od` BE-319, BE-323; `Blokuje` BE-328, BE-331.
+
+---
+
+### BE-325 – Narzędzie `escalate`: sekret per tenant, tenant z adresu, okno przejściowe rotacji
+
+**Typ:** Feature (bezpieczeństwo)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-322
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-331, BE-332
+**Agent:** `backend-dev-expert`
+
+**Opis:** Nowa trasa `POST /api/webhooks/elevenlabs/tools/{tenantId}/escalate`. Kolejność: (1) ustaw `TenantContext` na tenant z adresu na czas odczytu konfiguracji, wczytaj skrót(i) sekretu; (2) porównaj SHA-256 nagłówka `X-CC-Tool-Secret` ze skrótem aktualnym i — w oknie przejściowym — poprzednim, w stałym czasie (`MessageDigest.isEqual`); gdy tenant nieznany, konfiguracja wyłączona lub bez sekretu, porównać z atrapą, aby czas i odpowiedź były takie same (401, brak rozróżnienia); (3) dopiero po uwierzytelnieniu przeczytać body (limit 32 KB jak dziś, 413 powyżej); (4) sesję odczytać po `session_token` i odrzucić (nie ujawniając różnicy), gdy `session.tenantId` ≠ tenant z adresu. Dotychczasowa trasa bez `{tenantId}` i globalny sekret pozostają do czasu BE-333 (oznaczone jako przestarzałe, uruchomione tylko gdy skonfigurowano sekret legacy z importu BE-331). Doc w UI/`DEPLOYMENT.md`: adres i nagłówek do wklejenia w narzędziu agenta. Opcjonalnie `limit_req` w nginx dla `location ^~ /api/webhooks/elevenlabs/` (nieuwierzytelniony odczyt konfiguracji po `tenantId` nie może być narzędziem do obciążania bazy — cache z BE-319 także dla negatywnych wyników).
+
+**Kryteria akceptacji:**
+- [ ] Zły, brakujący lub cudzy sekret → 401 identyczny dla nieistniejącego, wyłączonego i istniejącego tenanta; nic nie zapisane; body nieczytane
+- [ ] Sekret tenanta A nie działa na adresie tenanta B; token sesji tenanta A użyty na adresie tenanta B → odrzucony (test)
+- [ ] W oknie przejściowym po rotacji działają oba sekrety, po oknie tylko nowy
+- [ ] Brak sekretów w logach (WARN z samą przyczyną); test porównania stałoczasowego (digesty)
+- [ ] Trasa publiczna pokryta w `SecurityConfig`, `PublicPathsConfig` i `CrossTenantAspect` (test zgodności `PublicPathsSecurityConsistencyMvcTest` zielony; decyzja o `EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` jawna)
+
+**Definicja ukończenia (DoD):** testy MockMvc i jednostkowe, code review (`senior-code-reviewer`, nacisk na bezpieczeństwo).
+**Zależności:** `Zależy od` BE-319, BE-322; `Blokuje` BE-331, BE-332.
+
+---
+
+### BE-326 – Post-call webhook: podpis HMAC sekretem tenanta, `tenantId` w adresie
+
+**Typ:** Feature (bezpieczeństwo)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-322, BE-323
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-331, BE-332
+**Agent:** `backend-dev-expert`
+
+**Opis:** Nowa trasa `POST /api/webhooks/elevenlabs/post-call/{tenantId}`. `ElevenLabsWebhookSignature` przestaje być singletonem z jednym sekretem: weryfikacja przyjmuje sekret wskazany per wywołanie (z `VoicebotRuntimeConfig` tenanta; algorytm bez zmian: HMAC-SHA256 z `<t>.<surowe body>`, nagłówek `t=…,v0=…`, tolerancja 30 min). Sekret nieustawiony → 503 (jak dziś), ale tylko dla istniejącego, aktywnego lub wyłączonego, tenanta; nieznany tenant → 401 jak zły podpis (bez wyliczania). `ElevenLabsPostCallService#process` filtruje sesję po tenancie z adresu (zamiast `properties.getTenantId()`); `session.tenantId` ≠ adres → odrzucenie z logiem WARN. Wyłączona konfiguracja nadal przyjmuje spóźnione dostawy dla sesji w toku (decyzja OD-16); usunięta konfiguracja → 401. Dotychczasowa trasa globalna zostaje do BE-333 (decyzja OD-12: przy wspólnym koncie ElevenLabs bez webhooków per tenant trasa globalna pozostaje, routowana po tokenie sesji — rozstrzygnąć po BE-318).
+
+**Kryteria akceptacji:**
+- [ ] Podpis wygenerowany sekretem tenanta A nie przechodzi na adresie tenanta B (test)
+- [ ] Poprawna dostawa zapisuje transkrypt i metadane pod właściwym tenantem; ta sama `conversation_id` dwa razy → jeden zapis (zachowanie BE-307)
+- [ ] Zły/brakujący/przeterminowany podpis → 401 i brak zapisu; ponad limit rozmiaru → 413; treść transkryptu nie trafia do logów
+- [ ] Odpowiedź dla nieistniejącego tenanta nie różni się od odpowiedzi dla złego podpisu
+- [ ] Prefiks publiczny pokryty w obu listach i w teście zgodności
+
+**Definicja ukończenia (DoD):** testy MockMvc i jednostkowe, code review (`senior-code-reviewer`).
+**Zależności:** `Zależy od` BE-319, BE-322, BE-323; `Blokuje` BE-331, BE-332.
+
+---
+
+### BE-327 – Licznik aktywnych sesji bota: sloty w Redis per tenant i globalnie (atomowo, z wygasaniem)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-328, BE-329
+**Agent:** `backend-dev-expert`
+
+**Opis:** Serwis `VoicebotSlotService`: `acquire(tenantId, callSid)` → `ACQUIRED` | `TENANT_LIMIT` | `GLOBAL_CEILING` | `PAUSED` (limit 0) | `UNAVAILABLE` (błąd Redis); `release(tenantId, callSid)` (idempotentne); `activeCount(tenantId)`, `activeCountGlobal()`. Struktura: ZSET `voicebot:slots:{tenantId}` i `voicebot:slots:all` (członek = `callSid`, wynik = czas wygaśnięcia = teraz + `slot-ttl`, domyślnie 20 min); skrypt Lua wykonujący atomowo: usunięcie wygasłych, sprawdzenie limitu tenanta (`NULL` = bez limitu tenanta, `0` = wstrzymany) i sufitu globalnego, `ZADD NX` (ponowne `acquire` tego samego `callSid` — np. ponowione `/voice` — nie zajmuje drugiego slotu). Klucze muszą trafiać do jednego slotu hash, jeśli Redis działa w klastrze (hash tag; sprawdzić tryb Redis w `RedisConfig`/EPIC-33). Limit tenanta czytany z `VoicebotConfigProvider` (BE-319), sufit z `VoicebotPlatformProperties` (BE-323; do czasu BE-323 stała konfiguracyjna). Zmiana limitu nie zwalnia ani nie przerywa istniejących slotów. Błąd Redis → `UNAVAILABLE`, nigdy wyjątek do ścieżki połączenia. Metryki Micrometer: `voicebot.slots.acquired`, `voicebot.slots.rejected{reason}` (bez tagu `tenantId`, jak w konwencji niskiej kardynalności), czas wykonania skryptu.
+
+**Kryteria akceptacji:**
+- [ ] Test współbieżności na prawdziwym Redis (Testcontainers): 100 równoległych `acquire` przy limicie 5 → dokładnie 5 `ACQUIRED`, reszta `TENANT_LIMIT`; to samo dla sufitu globalnego przy wielu tenantach
+- [ ] Ponowne `acquire` tego samego `callSid` → `ACQUIRED` bez zwiększenia licznika; `release` dwa razy → licznik nie schodzi poniżej rzeczywistego
+- [ ] Slot po zerwanym połączeniu (brak `release`) wygasa po `slot-ttl` i nie blokuje kolejnych rozmów (test z krótkim TTL i kontrolowanym zegarem)
+- [ ] Limit `0` → `PAUSED`; `null` → tylko sufit platformy; obniżenie limitu poniżej liczby aktywnych nie usuwa slotów, ale blokuje nowe do spadku licznika
+- [ ] Wyłączony Redis → `UNAVAILABLE` w czasie krótszym niż budżet webhooka głosowego (brak zawieszenia ścieżki połączenia)
+- [ ] Brak danych osobowych w kluczach (tylko `tenantId` i `callSid`)
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne na Redis, code review.
+**Zależności:** `Zależy od` BE-319; `Blokuje` BE-328, BE-329.
+
+---
+
+### BE-328 – Egzekwowanie limitu w przebiegu rozmowy: pobranie slotu przed rejestracją, zwolnienie, komunikat, kolejka
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-324, BE-327
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-329, BE-332
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `ElevenLabsVoicebot#connect`: `acquire(tenantId, callSid)` **przed** wywołaniem register-call (przy odmowie nie ma zapytania do ElevenLabs ani sesji bota). Odmowa → `ElevenLabsEscalationService#fallbackToQueue` z nowymi powodami w `FallbackReason`: `CAPACITY_REACHED` („Asystent głosowy jest teraz zajęty. Łączymy z konsultantem, proszę czekać.”) dla `TENANT_LIMIT`/`GLOBAL_CEILING`; `BOT_PAUSED` (limit 0 — komunikat neutralny jak `ESCALATION_REQUESTED`, bez sugerowania chwilowego zajęcia); `UNAVAILABLE` (Redis) → istniejący `BOT_UNAVAILABLE`. Zwolnienie slotu: nieudany register-call; zakończenie strumienia (`ElevenLabsStreamEndService`); udana eskalacja do konsultanta (`ElevenLabsEscalationService`); post-call webhook (idempotentnie, zabezpieczenie na wypadek braku stream-end); status Twilio kończący rozmowę (rozłączenie w trakcie rozmowy z botem). Zdarzenie dla kontaktu: w metadanych etapu IVR/VOICEBOT znacznik `bot_skipped_reason` (`CAPACITY`/`PAUSED`), licznik `voicebot.calls.skipped{reason}`, log WARN z ograniczeniem częstotliwości (bez `callSid` w poziomie INFO). Dotychczasowy przebieg dla tenantów bez limitu nie zmienia się.
+
+**Kryteria akceptacji:**
+- [ ] Przy limicie N rozmowa N+1 nie wywołuje register-call, słyszy komunikat i trafia do kolejki tenanta (kontakt `QUEUED`, test przepływu z dwoma tenantami: limit tenanta A nie wpływa na B)
+- [ ] Limit 0: wszystkie rozmowy do kolejki z komunikatem neutralnym; `NULL`: bot do sufitu platformy
+- [ ] Każda droga zakończenia (stream-end, eskalacja, błąd rejestracji, post-call, rozłączenie) zwalnia slot dokładnie raz; liczba aktywnych wraca do 0 po serii rozmów (test przepływowy)
+- [ ] Ponowione `/voice` dla tego samego `CallSid` nie zajmuje drugiego slotu
+- [ ] Awaria Redis → rozmowa do kolejki, bez błędu 5xx w odpowiedzi dla Twilio
+- [ ] `ElevenLabsPocFlowE2ETest` (lub następca) zielony; nowe testy dla ścieżek limitu
+
+**Definicja ukończenia (DoD):** testy jednostkowe i przepływowe, code review, próba na local-demo (dwie równoległe rozmowy przy limicie 1).
+**Zależności:** `Zależy od` BE-324, BE-327; `Blokuje` BE-329, BE-332.
+
+---
+
+### BE-329 – Widoczność dla administratora: `GET /api/supervisor/voicebot-config/usage` i metryki
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-327, BE-328
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** FE-194
+**Agent:** `backend-dev-expert`
+
+**Opis:** Endpoint tylko do odczytu (`ADMIN`) zwracający: `activeCalls`, `maxConcurrentCalls`, `effectiveMaxConcurrentCalls`, `globalCeilingReached` (bool, bez ujawniania liczb innych tenantów), `skippedToday` i `skippedLast7Days` (z liczników Redis `voicebot:skipped:{tenantId}:{yyyyMMdd}` TTL 8 dni, inkrementowanych w BE-328), `peakActiveToday` (opcjonalnie). Brak danych osobowych i identyfikatorów rozmów w odpowiedzi. Gauge platformowy `voicebot.slots.active` (bez tagu tenanta) dla operatora; opis w `DEPLOYMENT.md` (alert: `rejected{reason=global_ceiling}` > 0).
+
+**Kryteria akceptacji:**
+- [ ] Odpowiedź zawiera wyłącznie dane własnego tenanta; liczby innych tenantów niewidoczne nawet pośrednio (poza flagą `globalCeilingReached`)
+- [ ] Wartości zgodne z `VoicebotSlotService` po serii rozmów (test); brak danych → zera, nie błąd
+- [ ] Redis niedostępny → 200 z polem `available=false`, nie 500
+- [ ] Tylko `ADMIN` (403 dla pozostałych ról)
+
+**Definicja ukończenia (DoD):** testy MockMvc, code review.
+**Zależności:** `Zależy od` BE-327, BE-328; `Blokuje` FE-194.
+
+---
+
+### BE-330 – „Testuj połączenie”: `POST /api/supervisor/voicebot-config/test` (tylko odczyt, bez kosztu)
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-318, BE-321, BE-323
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** FE-194
+**Agent:** `backend-dev-expert`
+
+**Opis:** Wzorzec `TenantTwilioConfigController#test`: zawsze 200, wynik w polu `success` i `errorCode` (`NOT_CONFIGURED`, `UNAUTHORIZED`, `AGENT_NOT_FOUND`, `TIMEOUT`, `UNREACHABLE`, `RATE_LIMITED`, `UNKNOWN`) bez surowych komunikatów dostawcy. Używa zapisanych poświadczeń tenanta (opcjonalnie `apiKey` i `agentId` z formularza, niezapisane — do sprawdzenia przed zapisem; nigdy nie logować). Wywołanie wyłącznie odczytowe wskazane w BE-318 (kandydat: `GET /v1/convai/agents/{agent_id}`), z limitami czasu platformy, bez rejestracji rozmowy i bez kosztu. Ograniczenie częstotliwości per tenant (np. 10/min) i adres bazowy wyłącznie z właściwości platformy (SSRF). Jeśli BE-318 stwierdzi, że bezpiecznego wywołania nie ma, ticket zmienia zakres na walidację formatu i lokalne sprawdzenie kompletności.
+
+**Kryteria akceptacji:**
+- [ ] Poprawny klucz i agent → `success=true`; zły klucz → `UNAUTHORIZED`; zły agent → `AGENT_NOT_FOUND`; timeout/niedostępność → odpowiednie kody (testy `MockWebServer`)
+- [ ] Żadne wywołanie nie tworzy rozmowy, sesji w Redis ani kontaktu; klucz z formularza nie jest zapisywany ani logowany
+- [ ] Limit częstotliwości zwraca 429; tylko `ADMIN`
+- [ ] Adres docelowy zawsze z właściwości platformy (test, że pole z żądania nie wpływa na host)
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-318, BE-321, BE-323; `Blokuje` FE-194.
+
+---
+
+### BE-331 – Migracja konfiguracji z env: jednorazowy import tenanta PoC, wygaszenie `ELEVENLABS_*`, dokumentacja
+
+**Typ:** Infrastructure
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-324, BE-325, BE-326
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** BE-333
+**Agent:** `backend-dev-expert`
+
+**Opis:** Importer uruchamiany przy starcie tylko gdy ustawiono `voicebot.legacy-import.enabled=true` oraz zmienne `ELEVENLABS_POC_*` (jawny, jednokrotny krok operatora; nie automatyka): dla `ELEVENLABS_POC_TENANT_ID` tworzy `tenant_voicebot_config` (klucz API i sekret webhooka szyfrowane, tool secret zapisany jako skrót z env, limit początkowy zgodnie z OD-4), ustawia `tenant.ai_agents_enabled=true` i `enabled=true`. Idempotentny (istniejąca konfiguracja tenanta nie jest nadpisywana, log INFO z wynikiem bez wartości), w jednej transakcji, z `TenantContext` ustawionym jawnie. Po imporcie zmienne `ELEVENLABS_*` są ignorowane z ostrzeżeniem WARN o wycofaniu (raz na start). W okresie przejściowym stare trasy globalne (BE-325/BE-326) działają z sekretami legacy z env; po BE-333 znikają. Aktualizacja `DEPLOYMENT.md` 31.1 (nowa kolejność: uprawnienie AI nadaje platforma, konfiguracja w panelu; adresy per tenant; opis importu i wycofania env), `docker-compose.local-demo.yml` (zmienne przeniesione do opcjonalnych, dodane `VOICEBOT_ENABLED`, `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`, `VOICEBOT_SLOT_TTL`) i `.env.example`/`.env.elevenlabs.local` (opis, bez sekretów w repozytorium). Instrukcja zmiany adresów narzędzia i webhooka w ElevenLabs na adresy per tenant.
+
+**Kryteria akceptacji:**
+- [ ] Import na bazie z konfiguracją env tworzy dokładnie jeden wiersz dla tenanta PoC; powtórny start nie zmienia wiersza ani nie duplikuje; test na prawdziwej bazie z RLS
+- [ ] Po imporcie rozmowa PoC działa bez zmiennych `ELEVENLABS_*` (próba na local-demo); sekrety w bazie zaszyfrowane / jako skrót (kontrola SQL)
+- [ ] Brak sekretów w logach importera; WARN o wycofaniu env raz na start
+- [ ] `DEPLOYMENT.md` 31.1 i pliki compose zaktualizowane; instrukcja przejścia na adresy per tenant sprawdzona na local-demo
+- [ ] Brak importu przy `voicebot.legacy-import.enabled=false` (domyślnie) — start czysty bez zmiennych
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, dokumentacja, próba na local-demo.
+**Zależności:** `Zależy od` BE-324, BE-325, BE-326; `Blokuje` BE-333.
+
+---
+
+### BE-332 – Testy end-to-end izolacji tenantów, sekretów i limitów (wielu tenantów, wyścigi, awarie)
+
+**Typ:** Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-325, BE-326, BE-328
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Blokuje:** brak
+**Agent:** `test-suite-expert`
+
+**Opis:** Testy przekrojowe na prawdziwej bazie (Testcontainers + Flyway + rola z RLS) i Redis: dwóch tenantów z różnymi agentami, kluczami, sekretami i limitami. Scenariusze: równoległe rozmowy obu tenantów z limitami 1 i 2; sufit globalny blokuje trzecią rozmowę niezależnie od limitów tenantów; rotacja sekretu w trakcie rozmów; wyłączenie konfiguracji w trakcie rozmowy; usunięcie konfiguracji i spóźniony post-call; sesja tenanta A użyta na adresach tenanta B (narzędzie i webhook); brak sekretów w odpowiedziach, logach i `audit_log` po pełnym cyklu (przeszukanie po znanych wartościach); Redis niedostępny; limit obniżony poniżej liczby aktywnych; `PublicPathsSecurityConsistencyMvcTest` i `RlsValidationService` obejmują nową tabelę.
+
+**Kryteria akceptacji:**
+- [ ] Wszystkie powyższe scenariusze zautomatyzowane i zielone; test wyścigu deterministyczny (bez `sleep` dłuższych niż potrzeba)
+- [ ] Test przeszukujący logi i audyt nie znajduje żadnej z wartości sekretów użytych w teście
+- [ ] Testy dokumentujące znane ograniczenia (np. TTL slotu przy zerwanym połączeniu) mają jawne nazwy i opis, nie `@Disabled` bez powodu
+- [ ] `mvn verify -pl app` zielone
+
+**Definicja ukończenia (DoD):** testy w repozytorium, code review.
+**Zależności:** `Zależy od` BE-325, BE-326, BE-328; `Blokuje` brak.
+
+---
+
+### BE-333 – Usunięcie tras globalnych i fallbacku env po okresie przejściowym
+
+**Typ:** Refactor
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-331 (plus jedno wydanie od wdrożenia)
+**Status:** ⬜ Do zrobienia — BRAMKOWANY (założony 2026-12-09; EPIC-35; realizować po potwierdzeniu, że ElevenLabs wskazuje wyłącznie adresy per tenant)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Usunąć trasy `/api/webhooks/elevenlabs/tools/escalate` i `/api/webhooks/elevenlabs/post-call` (bez `{tenantId}`), `ElevenLabsPocProperties`, importer legacy, `ConditionalOnElevenLabsPoc`/`ElevenLabsPocEnabledCondition`, zmienne `ELEVENLABS_*` z compose i `DEPLOYMENT.md`; przemianować pakiet/klasy z „Poc”. Przed usunięciem sprawdzić w logach, że trasy globalne nie dostają ruchu.
+
+**Kryteria akceptacji:**
+- [ ] Brak odwołań do usuniętych klas i zmiennych (grep); testy dostosowane
+- [ ] Stare adresy zwracają 404; nowe działają
+- [ ] `DEPLOYMENT.md` bez opisu env z PoC
+
+**Definicja ukończenia (DoD):** testy, code review.
+**Zależności:** `Zależy od` BE-331; `Blokuje` brak.
 
 ---
 

@@ -3,52 +3,37 @@ package com.contactcenter.domain.voicebot.elevenlabs;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
- * Verification of the {@code ElevenLabs-Signature} header (BE-307), as done by {@code construct_event} of the
- * official SDKs ({@code elevenlabs-python/src/elevenlabs/webhooks_custom.py},
- * {@code elevenlabs-js/src/wrapper/webhooks.ts}): the header is {@code t=<unix seconds>,v0=<hex>}, where the hex is
- * HMAC-SHA256 of {@code <t>.<raw body>} keyed with the UTF-8 bytes of the whole webhook secret. The SDKs reject
- * timestamps older than 30 minutes; a limit for timestamps from the future is added here.
+ * Legacy singleton form of the signature check (BE-307) keyed with the global {@code ELEVENLABS_WEBHOOK_SECRET}; the
+ * algorithm itself lives in {@link ElevenLabsSignatureVerifier}, shared with the per-tenant route (BE-326).
+ *
+ * <p>TODO(BE-333): removed with the global post-call route.
  */
 @Slf4j
 @Component
 @ConditionalOnElevenLabsPocBridge
 public class ElevenLabsWebhookSignature {
 
-    static final Duration MAX_AGE = Duration.ofMinutes(30);
-    /** Not in the SDKs: only for clock differences. */
-    static final Duration MAX_CLOCK_SKEW = Duration.ofMinutes(5);
+    static final Duration MAX_AGE = ElevenLabsSignatureVerifier.MAX_AGE;
+    static final Duration MAX_CLOCK_SKEW = ElevenLabsSignatureVerifier.MAX_CLOCK_SKEW;
 
-    private static final String ALGORITHM = "HmacSHA256";
-    private static final Pattern TIMESTAMP = Pattern.compile("\\d{1,12}");
-
-    private final SecretKeySpec key;
+    private final String secret;
 
     ElevenLabsWebhookSignature(ElevenLabsPocProperties properties) {
-        String secret = properties.getWebhookSecret();
-        if (secret == null || secret.isBlank()) {
-            this.key = null;
+        String configured = properties.getWebhookSecret();
+        if (configured == null || configured.isBlank()) {
+            this.secret = null;
             log.warn("[ElevenLabs] ELEVENLABS_WEBHOOK_SECRET is not set: post-call webhooks are rejected");
         } else {
-            this.key = new SecretKeySpec(secret.strip().getBytes(StandardCharsets.UTF_8), ALGORITHM);
+            this.secret = configured.strip();
         }
     }
 
     public boolean isConfigured() {
-        return key != null;
+        return secret != null;
     }
 
     /** @param body the request body exactly as received */
@@ -61,57 +46,10 @@ public class ElevenLabsWebhookSignature {
      * nothing about authenticity, it only spares reading a body that would be rejected anyway.
      */
     public boolean hasAcceptableHeader(String header) {
-        return parse(header, Instant.now()).isPresent();
+        return ElevenLabsSignatureVerifier.hasAcceptableHeader(header, Instant.now());
     }
 
     boolean isValid(String header, byte[] body, Instant now) {
-        Header parsed = parse(header, now).orElse(null);
-        if (key == null || parsed == null) {
-            return false;
-        }
-        byte[] expected = HexFormat.of().formatHex(sign(parsed.timestamp(), body)).getBytes(StandardCharsets.US_ASCII);
-        boolean matches = false;
-        for (String signature : parsed.signatures()) {
-            // Constant time for a given length; the length of a digest is public.
-            matches |= MessageDigest.isEqual(expected, signature.getBytes(StandardCharsets.UTF_8));
-        }
-        return matches;
-    }
-
-    private record Header(String timestamp, List<String> signatures) {}
-
-    private static Optional<Header> parse(String header, Instant now) {
-        if (header == null) {
-            return Optional.empty();
-        }
-        String timestamp = null;
-        List<String> signatures = new ArrayList<>();
-        for (String part : header.split(",")) {
-            String value = part.strip();
-            if (value.startsWith("t=")) {
-                timestamp = value.substring(2);
-            } else if (value.startsWith("v0=") && value.length() > 3) {
-                signatures.add(value.substring(3));
-            }
-        }
-        if (timestamp == null || !TIMESTAMP.matcher(timestamp).matches() || signatures.isEmpty()) {
-            return Optional.empty();
-        }
-        Instant signedAt = Instant.ofEpochSecond(Long.parseLong(timestamp));
-        if (signedAt.isBefore(now.minus(MAX_AGE)) || signedAt.isAfter(now.plus(MAX_CLOCK_SKEW))) {
-            return Optional.empty();
-        }
-        return Optional.of(new Header(timestamp, signatures));
-    }
-
-    private byte[] sign(String timestamp, byte[] body) {
-        try {
-            Mac mac = Mac.getInstance(ALGORITHM);
-            mac.init(key);
-            mac.update((timestamp + ".").getBytes(StandardCharsets.US_ASCII));
-            return mac.doFinal(body);
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException(ALGORITHM + " not available", e);
-        }
+        return secret != null && ElevenLabsSignatureVerifier.isValid(secret, header, body, now);
     }
 }

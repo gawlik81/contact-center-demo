@@ -39,7 +39,10 @@ public class PublicPathsConfig {
             "/api/logs",
             // OAuth callback social media – wywoływany przez serwer OAuth bez JWT
             "/api/oauth/",
-            // Webhooks social media (Facebook/Instagram/WhatsApp) – weryfikacja przez HMAC X-Hub-Signature
+            // Webhooks social media (Facebook/Instagram/WhatsApp) – weryfikacja przez HMAC X-Hub-Signature.
+            // Obejmuje tez trasy voicebota ElevenLabs per tenant (BE-325/BE-326): .../elevenlabs/tools/{tenantId}/escalate
+            // (sekret narzedzia w X-CC-Tool-Secret) i .../elevenlabs/post-call/{tenantId} (HMAC sekretem webhooka tenanta)
+            // - uwierzytelnia je kontroler, nie JWT; nowy prefiks NIE byl potrzebny.
             "/api/webhooks/",
             // Zasoby UI pluginu (plugin-ui/) – wczytywane przez sandboxowany <iframe> bez JWT
             // agenta; autoryzacja dzieje się na poziomie strony hosta Angular, nie tego endpointu

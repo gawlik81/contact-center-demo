@@ -572,6 +572,16 @@ class ElevenLabsEscalationServiceTest {
         verifyNoInteractions(telephony, contacts, events, queues, rabbit, ivr);
     }
 
+    @Test
+    @DisplayName("BE-325: sesja innego tenanta niz w adresie: jak nieznany token, brak jakichkolwiek skutkow")
+    void sessionOfAnotherTenantThanTheUrlIsUnknown() {
+        sessions.save(token, new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1"));
+
+        assertThat(service.escalate(UUID.randomUUID(), token, context)).isEqualTo(Outcome.UNKNOWN_SESSION);
+
+        verifyNoInteractions(telephony, contacts, events, queues, rabbit, ivr);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"QUEUED", "ASSIGNED", "ACTIVE"})
     @DisplayName("kontakt juz w kolejce lub u konsultanta: sukces bez drugiego przekierowania")

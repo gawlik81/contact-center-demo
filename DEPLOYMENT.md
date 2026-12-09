@@ -2145,6 +2145,57 @@ VOICEBOT_PLATFORM_BASEURLS_US=http://127.0.0.1:1 docker compose --env-file .env.
 Zamiast adresu można zapisać zły klucz API w formularzu Voicebot tenanta w panelu (HTTP 401, bez ponowienia; `ELEVENLABS_API_KEY` nie ma już efektu od BE-324). Próba z adresem wymaga wcześniej skonfigurowanego bota w panelu. Zerwanie w trakcie rozmowy: ustaw w agencie
 krótki maksymalny czas rozmowy (np. 30 s).
 
+#### Adresy i sekrety per tenant (BE-325, BE-326): docelowy sposób konfiguracji
+
+Każdy tenant ma własne trasy z `tenantId` w adresie i własne sekrety; formularz Konfiguracja AI → Voicebot pokazuje oba adresy
+(`toolEscalateUrl`, `postCallUrl`) i nagłówek, a sekrety ustawia administrator tenanta (rotacja sekretu narzędzia, sekret
+webhooka). Poniższe dwie tabele ("Narzędzie `escalate`" i "Post-call webhook") opisują stare trasy PoC na globalnych sekretach
+(`ELEVENLABS_*`, działają tylko przy `ELEVENLABS_POC_ENABLED=true`, do usunięcia w BE-333); parametry body, prompt i tabela
+odpowiedzi są takie same dla tras per tenant.
+
+| Co wkleić w ElevenLabs | Narzędzie `escalate` (BE-325) | Post-call webhook (BE-326) |
+|---|---|---|
+| Adres | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/escalate` | `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call/<tenantId>` |
+| Uwierzytelnienie | nagłówek `X-CC-Tool-Secret` (typ **Secret**) = sekret narzędzia z rotacji w panelu (pokazywany raz) | HMAC (`ElevenLabs-Signature: t=<sek>,v0=<hex>` = HMAC-SHA256 z `<t>.<surowe body>`), sekret webhooka z ElevenLabs wklejony do panelu (`PUT /api/supervisor/voicebot-config/webhook-secret`) |
+| Limit body | 32 KB (413 powyżej) | 2 MB (413 powyżej) |
+
+- `<tenantId>` to UUID tenanta (formularz podaje gotowy adres); adres jednego tenanta z sekretem innego tenanta daje 401.
+- Sekret narzędzia: po rotacji w panelu stary działa jeszcze do końca okna przejściowego (domyślnie 24 h,
+  `VOICEBOT_TOOL_SECRET_GRACE`), więc narzędzie w agencie można podmienić bez przerwy.
+- Post-call: webhook jest zasobem workspace z własnym sekretem i jest przypisywany agentowi, więc każdy tenant tworzy w SWOIM
+  workspace webhook z adresem zawierającym jego `tenantId`, przypisuje go swojemu agentowi (tylko transkrypt, ponowienia
+  włączone) i wkleja jego sekret do konfiguracji. Odpowiedź 200 jest wymagana (ElevenLabs wyłącza webhook po 10 kolejnych błędach).
+- Odpowiedzi: nieznany tenant, tenant bez konfiguracji, zły/brakujący sekret lub podpis dają identyczne, puste `401`
+  (dla wyłączonej konfiguracji: tylko przy złym sekrecie; poprawny sekret wyłączonej konfiguracji działa, bo wyłączenie
+  zatrzymuje tylko nowe rozmowy; usunięta konfiguracja = 401). Wyjątek: post-call dla istniejącej konfiguracji BEZ
+  ustawionego sekretu webhooka to `503` (po ustawieniu sekretu ElevenLabs ponowi dostawę). Sesja bota innego tenanta niż w
+  adresie jest traktowana jak nieznana (`escalate` 404; post-call 200 z WARN w logu, bez zapisu). Deklarowany
+  `Content-Length` ponad limit daje 413 od razu (post-call, przed jakimkolwiek odczytem).
+- Trasy są POZA przełącznikiem `VOICEBOT_PLATFORM_ENABLED`: po restarcie z `false` rozmowy w toku nadal kończą się
+  (eskalacja, transkrypt); przełącznik zatrzymuje tylko nowe rozmowy z botem. Tenant zdezaktywowany (INACTIVE) lub z
+  cofniętym `ai_agents_enabled`, który nadal ma wiersz konfiguracji, nadal uwierzytelnia się poprawnym sekretem: to
+  świadome (rozmowy w toku), a realnym zabezpieczeniem jest wymóg ważnego `session_token` rozmowy.
+- Ochrona przed zalewem: adres z `tenantId`, który nie jest tenantem, jest odrzucany z pamięci (zestaw id tenantów
+  ładowany leniwie, odświeżany co `VOICEBOT_WEBHOOK_KNOWN_TENANTS_TTL`, domyślnie 60 s, i uzupełniany natychmiast
+  komunikatem o zmianie konfiguracji) bez zapytania do bazy i bez żadnego licznika porażek, więc zalew losowych UUID nie
+  może zablokować prawdziwego tenanta. Zaraz po restarcie (zestaw jeszcze niezaładowany lub błąd bazy) działa zwykły
+  odczyt z cache (fail do bazy, nie do odrzucenia). Odrzucenia są liczone w metryce `voicebot.webhook.auth.rejected`
+  (tagi `route`, `reason`), a WARN jest logowany raz na minutę na trasę i przyczynę (dla istniejącego tenanta także per
+  tenant, z jego UUID).
+- **Lista kontrolna nginx/LB (webhooki ElevenLabs):** (1) osobna strefa `limit_req_zone` dla
+  `/api/webhooks/elevenlabs/` (np. 10-20 r/s, burst 40) zamiast wspólnej `api_limit`; (2) za ngrok lub load balancerem
+  skonfiguruj `real_ip` (`set_real_ip_from`, `real_ip_header X-Forwarded-For`), inaczej wszyscy mają jeden adres i limit
+  uderzy w prawdziwego ElevenLabs albo nie zadziała; (3) `client_max_body_size 2m` i `client_body_timeout` (np. 10-15 s,
+  wolne wysyłanie body trzyma wątek; `limit_req` tego nie widzi); (4) po stronie Tomcata ustaw limit czasu odczytu
+  połączenia (`server.tomcat.connection-timeout`, domyślnie 20 s) i nie zwiększaj go bez potrzeby.
+- Zmiana sekretu webhooka: najpierw zapisz nowy sekret w panelu, dopiero potem zmień go w ElevenLabs (sekret webhooka nie
+  ma okna przejściowego; dostawy podpisane starym sekretem dostają 401 i liczą się do automatycznego wyłączenia webhooka
+  po 10 kolejnych błędach).
+- Usunięcie konfiguracji tenanta w trakcie rozmowy: po wygaśnięciu cache (do `voicebot.config-cache.ttl`) `escalate` i
+  post-call dostają 401, więc transkrypt tej rozmowy przepada (świadomie).
+- Zmiana konfiguracji tenanta (włączenie/wyłączenie, usunięcie sekretu) działa na innych instancjach do
+  `voicebot.config-cache.ttl` (maks. 5 min).
+
 #### Narzędzie webhook `escalate` w panelu ElevenLabs (BE-306)
 
 W agencie dodaj narzędzie typu **Webhook**. Nazwy w nawiasach to pola API (dokumentacja:

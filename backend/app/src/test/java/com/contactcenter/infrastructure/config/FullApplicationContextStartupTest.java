@@ -455,6 +455,13 @@ class FullApplicationContextStartupTest {
         for (String path : List.of("/api/webhooks/elevenlabs/tools/escalate", "/api/webhooks/elevenlabs/post-call")) {
             assertThat(rest.postForEntity(path, Map.of(), String.class).getStatusCode().value()).as(path).isEqualTo(404);
         }
+        // BE-325/BE-326: the per-tenant routes exist without any PoC variable and answer an unknown tenant with a bare 401
+        for (String path : List.of("/api/webhooks/elevenlabs/tools/" + UUID.randomUUID() + "/escalate",
+                "/api/webhooks/elevenlabs/post-call/" + UUID.randomUUID())) {
+            var response = rest.postForEntity(path, Map.of(), String.class);
+            assertThat(response.getStatusCode().value()).as(path).isEqualTo(401);
+            assertThat(response.getBody()).as(path).isNull();
+        }
         String streamEnd = com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.STREAM_END_PATH
                 + "?tenantId=" + UUID.randomUUID() + "&CallSid=CA0123456789abcdef0123456789abcdef";
         assertThat(rest.postForEntity(streamEnd, Map.of(), String.class).getStatusCode().value()).isEqualTo(403);

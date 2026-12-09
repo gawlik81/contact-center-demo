@@ -102,6 +102,33 @@ class ElevenLabsPocConfigurationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"false", "true"})
+    @DisplayName("BE-325/BE-326: trasy escalate i post-call per tenant oraz ich uwierzytelnianie istnieja takze przy "
+            + "kill switch=false i bez PoC (rozmowy w toku koncza sie)")
+    void tenantWebhookRoutesAreNotBehindTheKillSwitch(String value) {
+        runner.withUserConfiguration(TenantWebhooks.class)
+                .withBean(ElevenLabsEscalationService.class, () -> mock(ElevenLabsEscalationService.class))
+                .withBean(ElevenLabsPostCallService.class, () -> mock(ElevenLabsPostCallService.class))
+                .withBean(io.micrometer.core.instrument.MeterRegistry.class,
+                        io.micrometer.core.instrument.simple.SimpleMeterRegistry::new)
+                .withBean(com.contactcenter.domain.voicebot.VoicebotKnownTenants.class,
+                        () -> mock(com.contactcenter.domain.voicebot.VoicebotKnownTenants.class))
+                .withPropertyValues("voicebot.platform.enabled=" + value).run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(com.contactcenter.domain.voicebot.VoicebotWebhookAuthenticator.class);
+                    assertThat(context).hasSingleBean(com.contactcenter.api.voicebot.ElevenLabsTenantToolController.class);
+                    assertThat(context).hasSingleBean(com.contactcenter.api.voicebot.ElevenLabsTenantPostCallController.class);
+                    assertThat(context).doesNotHaveBean("legacyMarker");
+                });
+    }
+
+    @Configuration
+    @Import({com.contactcenter.domain.voicebot.VoicebotWebhookAuthenticator.class,
+            com.contactcenter.api.voicebot.ElevenLabsTenantToolController.class,
+            com.contactcenter.api.voicebot.ElevenLabsTenantPostCallController.class})
+    static class TenantWebhooks {}
+
+    @ParameterizedTest
     @ValueSource(strings = {"true", "1", "yes", "on", ""})
     @DisplayName("kill switch wlaczony (takze pusta wartosc env): beany powstaja")
     void killSwitchOnKeepsBeans(String value) {

@@ -152,11 +152,26 @@ public class ElevenLabsEscalationService {
      * only. Never throws; sets and clears TenantContext itself.
      */
     public Outcome escalate(String sessionToken, ElevenLabsHandoffContext context) {
+        return escalate(null, sessionToken, context);
+    }
+
+    /**
+     * Same, for the per-tenant route (BE-325): the session must belong to {@code expectedTenantId}, the tenant of the
+     * URL the tool secret was verified for. A session of another tenant is answered exactly like an unknown token
+     * ({@link Outcome#UNKNOWN_SESSION}, nothing touched), so a token cannot be probed across tenants.
+     *
+     * @param expectedTenantId null only for the legacy global route
+     */
+    public Outcome escalate(UUID expectedTenantId, String sessionToken, ElevenLabsHandoffContext context) {
         UUID contactId = null;
         try {
             ElevenLabsBotSession session = sessionStore.find(sessionToken).orElse(null);
             if (session == null) {
                 log.warn("[ElevenLabs] escalate: unknown session");
+                return Outcome.UNKNOWN_SESSION;
+            }
+            if (expectedTenantId != null && !expectedTenantId.equals(session.tenantId())) {
+                log.warn("[ElevenLabs] escalate: session of another tenant than the URL's");
                 return Outcome.UNKNOWN_SESSION;
             }
             contactId = session.contactId();

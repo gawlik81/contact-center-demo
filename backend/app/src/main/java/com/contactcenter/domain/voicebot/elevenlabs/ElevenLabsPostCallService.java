@@ -15,6 +15,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.StringJoiner;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -72,6 +73,17 @@ public class ElevenLabsPostCallService {
      * @throws RuntimeException when storing failed and the delivery should be repeated
      */
     public void process(byte[] body) {
+        process(null, body);
+    }
+
+    /**
+     * Same, for the per-tenant route (BE-326): the session found by the token must belong to {@code expectedTenantId},
+     * the tenant of the URL whose webhook secret signed the body; otherwise the delivery is dropped with a WARN (200,
+     * like every unknown conversation: the answer must not tell tenants' sessions apart).
+     *
+     * @param expectedTenantId null only for the legacy global route
+     */
+    public void process(UUID expectedTenantId, byte[] body) {
         JsonNode event;
         try {
             event = objectMapper.readTree(body);
@@ -92,6 +104,11 @@ public class ElevenLabsPostCallService {
                 .orElse(null);
         if (session == null) {
             log.warn("[ElevenLabs] post-call ignored: no bot session: conversationId={}", conversationId);
+            return;
+        }
+        if (expectedTenantId != null && !expectedTenantId.equals(session.tenantId())) {
+            log.warn("[ElevenLabs] post-call ignored: session of another tenant than the URL's: conversationId={}",
+                    conversationId);
             return;
         }
         if (session.conversationId() != null && !session.conversationId().equals(conversationId)) {

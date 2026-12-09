@@ -217,6 +217,22 @@ class ElevenLabsPostCallServiceTest {
     }
 
     @Test
+    @DisplayName("BE-326: tenant z adresu = tenant sesji: zapis; inny tenant: nic nie jest czytane ani zapisywane, WARN bez tresci")
+    void expectedTenantMustOwnTheSession(CapturedOutput output) {
+        session(TENANT, "conv_1");
+        contactExists();
+
+        service.process(UUID.randomUUID(), event("post_call_transcription", "conv_1"));
+
+        verifyNoInteractions(contacts, events);
+        assertThat(output.getAll()).contains("session of another tenant").doesNotContain("tajny numer");
+
+        service.process(TENANT, event("post_call_transcription", "conv_1"));
+
+        verify(contacts).saveTranscriptionIfAbsent(eq(CONTACT), eq(TENANT), any(), any(), any());
+    }
+
+    @Test
     @DisplayName("brak kontaktu: bez zapisu")
     void noContact() {
         session(TENANT, "conv_1");

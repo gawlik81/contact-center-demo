@@ -47,6 +47,10 @@ interface TenantRepository extends JpaRepository<Tenant, UUID> {
     @Query("SELECT t.aiAgentsEnabled FROM Tenant t WHERE t.id = :id")
     Optional<Boolean> findAiAgentsEnabledById(@Param("id") UUID id);
 
+    /** All tenant ids (global table, no RLS): the cheap "does this tenant exist at all" set of the voicebot webhooks. */
+    @Query("SELECT t.id FROM Tenant t")
+    List<UUID> findAllIds();
+
     /**
      * Sprawdza unikalność nazwy tenanta (case-insensitive).
      * Używane przy tworzeniu i aktualizacji tenanta.

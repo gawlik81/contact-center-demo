@@ -207,4 +207,10 @@ public interface TenantService {
      * @return lista par {@code [week_start, count]}, posortowana rosnąco
      */
     List<Object[]> countNewTenantsByWeekSince(java.time.Instant since);
+
+    /**
+     * Ids of every tenant (one query). For callers that must decide "does this tenant exist" for an UNAUTHENTICATED
+     * request without a query per request (voicebot webhooks, BE-325/BE-326). Callers must cache the result.
+     */
+    java.util.Set<UUID> findAllTenantIds();
 }

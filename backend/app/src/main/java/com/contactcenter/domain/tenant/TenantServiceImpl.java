@@ -555,6 +555,12 @@ class TenantServiceImpl implements TenantService {
 
     @Transactional(readOnly = true)
     @Override
+    public java.util.Set<UUID> findAllTenantIds() {
+        return new java.util.HashSet<>(tenantRepository.findAllIds());
+    }
+
+    @Transactional(readOnly = true)
+    @Override
     public boolean isAiAgentsEnabled(UUID tenantId) {
         return tenantId != null && tenantRepository.findAiAgentsEnabledById(tenantId).orElse(false);
     }

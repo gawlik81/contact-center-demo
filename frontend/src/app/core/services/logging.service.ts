@@ -1,6 +1,12 @@
 import { inject, Injectable, isDevMode } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { FrontendLogEntry, LogLevel } from '../models/frontend-log-entry.model';
+import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
+import {
+  FrontendLogEntry,
+  LOG_LIMITS,
+  LogLevel,
+  sanitizeLogEntry,
+} from '../models/frontend-log-entry.model';
+import { SKIP_ERROR_TOAST } from '../interceptors/error-handler.interceptor';
 import { AuthService } from './auth.service';
 import { environment } from '../../../environments/environment';
 
@@ -12,7 +18,8 @@ export class LoggingService {
   private readonly queue: FrontendLogEntry[] = [];
   private readonly MAX_QUEUE_SIZE = 50;
   private readonly FLUSH_INTERVAL_MS = 10_000;
-  private readonly BATCH_SIZE = 20;
+  private readonly BATCH_SIZE = LOG_LIMITS.batchSize;
+  private readonly KEEPALIVE_MAX_BYTES = 60_000;
   private isFlushing = false;
 
   constructor() {
@@ -20,15 +27,34 @@ export class LoggingService {
 
     window.addEventListener('beforeunload', () => {
       if (this.queue.length === 0) return;
-      const batch = this.queue.slice(0, this.BATCH_SIZE);
+      const batch = this.keepaliveBatch();
       // keepalive: true ensures the request survives the page unload
       fetch(`${environment.apiUrl}/logs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(batch),
         keepalive: true,
+      }).catch(() => {
+        // Swallow: an unhandled rejection would reach the global ErrorHandler and loop back here.
       });
     });
+  }
+
+  /** keepalive fetch bodies are capped at 64 KiB by browsers - larger ones are rejected outright. */
+  private keepaliveBatch(): FrontendLogEntry[] {
+    const batch: FrontendLogEntry[] = [];
+    let size = 2;
+    for (const entry of this.queue.slice(0, this.BATCH_SIZE)) {
+      size += JSON.stringify(entry).length + 1;
+      if (size > this.KEEPALIVE_MAX_BYTES && batch.length > 0) break;
+      batch.push(entry);
+    }
+    return batch;
+  }
+
+  /** True for a failed log upload - such errors must never be logged again (feedback loop). */
+  static isLogUploadError(error: unknown): boolean {
+    return error instanceof HttpErrorResponse && /\/logs(\?|$)/.test(error.url ?? '');
   }
 
   error(message: string, logger: string, error?: Error): void {
@@ -60,15 +86,7 @@ export class LoggingService {
   ): FrontendLogEntry {
     const tenantId = this.authService.currentTenantId() ?? undefined;
     const userId = this.authService.currentUserId() ?? undefined;
-    return {
-      level,
-      message,
-      logger,
-      stackTrace,
-      tenantId,
-      userId,
-      timestamp: Date.now(),
-    };
+    return sanitizeLogEntry({ level, message, logger, stackTrace, tenantId, userId });
   }
 
   private enqueue(entry: FrontendLogEntry): void {
@@ -90,6 +108,8 @@ export class LoggingService {
     this.http
       .post(`${environment.apiUrl}/logs`, batch, {
         headers: { 'Content-Type': 'application/json' },
+        // A failing upload must never surface as a toast (it would be noise the user cannot act on).
+        context: new HttpContext().set(SKIP_ERROR_TOAST, true),
       })
       .subscribe({
         next: () => {
@@ -99,9 +119,13 @@ export class LoggingService {
           }
           this.isFlushing = false;
         },
-        error: () => {
-          // Leave entries in queue – next interval will retry.
+        error: (err: unknown) => {
           // Do NOT call any logging method here to avoid recursion.
+          // 4xx = the backend rejected the payload itself: retrying would fail forever and
+          // block every later entry (poison batch), so drop it. Network/5xx: keep and retry.
+          if (err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500) {
+            this.queue.splice(0, batch.length);
+          }
           this.isFlushing = false;
         },
       });

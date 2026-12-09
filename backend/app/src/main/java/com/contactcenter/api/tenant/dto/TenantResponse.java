@@ -36,6 +36,11 @@ public record TenantResponse(
         @Schema(description = "Limity zasobów tenanta wyodrębnione z config")
         TenantResourceLimitsDto limits,
 
+        @Schema(description = "Uprawnienie platformy 'agenci AI' (voicebot). Tylko do odczytu dla ADMIN/SUPERVISOR tenanta " +
+                              "- zmienia je wyłącznie SUPER_ADMIN przez PATCH /api/tenants/{id}.",
+                example = "false")
+        boolean aiAgentsEnabled,
+
         @Schema(description = "Czas utworzenia (UTC)")
         Instant createdAt,
 
@@ -64,6 +69,7 @@ public record TenantResponse(
                 tenant.getStatus(),
                 tenant.getConfig(),
                 limits,
+                tenant.isAiAgentsEnabled(),
                 tenant.getCreatedAt(),
                 tenant.getUpdatedAt()
         );

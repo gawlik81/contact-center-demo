@@ -169,3 +169,4 @@
 - [Boot 4 migration PR2](project_boot4_migration_pr2.md) — Jackson 3 legacy mappers, WS golden fix, Tomcat 11 abnormal-close timeout (5 s per session)
 - [Podpis webhooków Twilio per tenant](project_twilio_webhook_signature_tenant.md) — token tenanta = nieufne CallSid/RecordingUrl; format SID, fail-closed tylko dla podpisu tenanta, otwarte: per-tenant callback URL
 - [EPIC-34 PoC ElevenLabs](project_epic34_elevenlabs_poc.md) — BE-304/305/306 gotowe, szwy dla BE-307/308; SDK Twilio: błędy I/O jako ApiException
+- [EPIC-35 BE-319/BE-320 voicebot config + ai_agents_enabled](project_epic35_be319_be320_voicebot_config.md) — kontrakty provider/availability/repo, pulapki harnessu testow

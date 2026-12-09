@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 0 | 0 | 16 | 0 | 16 | ⬜ Nie rozpoczęty |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 2 | 1 | 13 | 0 | 16 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -69,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
-| **RAZEM** | | **250** | **2** | **82** | **3** | **337** | |
+| **RAZEM** | | **252** | **3** | **79** | **3** | **337** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -249,8 +249,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-318 | Spike: weryfikacja API ElevenLabs pod konfigurację per tenant | 🔧 W toku |
-| BE-319 | Encja `TenantVoicebotConfig`, cache z inwalidacją, `VoicebotAvailability` | ⬜ Do zrobienia |
-| BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | ⬜ Do zrobienia |
+| BE-319 | Encja `TenantVoicebotConfig`, cache z inwalidacją, `VoicebotAvailability` | 🔧 W toku |
+| BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | 🔧 W toku |
 | BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | ⬜ Do zrobienia |
 | BE-322 | Sekrety: rotacja tool secret, sekret post-call webhooka | ⬜ Do zrobienia |
 | BE-323 | Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta | ⬜ Do zrobienia |
@@ -13223,7 +13223,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 0/16** · ✅ 0 · 🔧 0 · ⬜ 16 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
+**Ukończone 2/16** · ✅ 2 · 🔧 1 · ⬜ 13 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
 
 **Cel:** przenieść konfigurację voicebota ElevenLabs z zmiennych środowiskowych (`ElevenLabsPocProperties`, `ELEVENLABS_*`, `DEPLOYMENT.md` 31.1) do bazy, osobno dla każdego tenanta, i udostępnić ją administratorowi tenanta w panelu: Ustawienia → **Konfiguracja AI → Voicebot**. Konfiguracja obowiązuje tylko dla tenantów z włączoną obsługą przez agentów AI. W konfiguracji administrator określa **limit rozmów równoległych przekazywanych do voicebota** (powyżej limitu rozmówca trafia do kolejki konsultantów, bez rozmowy z botem). Źródło wymagania: właściciel produktu (2026-12-09): „konfiguracja powinna być zapisana przy każdym tenancie osobno, jeśli tenant ma włączoną obsługę przez agentów AI; konfiguracja »Voicebot« w panelu administratora tenanta jako podlevel »Konfiguracja AI«; dodatkowo potrzebne w konfiguracji określenie limitów ile połączeń równoległych można przekazać do Voicebota”. Poprzednik: EPIC-34 (PoC, jeden tenant, konfiguracja z env).
 
@@ -13314,7 +13314,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** DB-108, DB-109
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): encja, repozytorium, dostawca konfiguracji, `VoicebotAvailability`; testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09)
 **Blokuje:** BE-320, BE-321, BE-322, BE-323, BE-324, BE-325, BE-326, BE-327
 **Agent:** `backend-dev-expert`
 
@@ -13339,7 +13339,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** DB-108
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): `tenant.ai_agents_enabled`, uprawnienie tylko SUPER_ADMIN (także przy tworzeniu firmy), audyt po commit; testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09)
 **Blokuje:** FE-195
 **Agent:** `backend-dev-expert`
 
@@ -13353,6 +13353,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 **Definicja ukończenia (DoD):** testy MockMvc (role), code review.
 **Zależności:** `Zależy od` DB-108; `Blokuje` FE-195.
+**Uwaga z review (2026-12-09):** audyt `TENANT_AI_AGENTS_CHANGED` ma `tenant_id` aktora (dla `SUPER_ADMIN` null), więc nie trafia do widoku audytu tenanta docelowego (tylko `entityId`); decyzja o `tenantId`=target odłożona (I4). Okno propagacji wyłączenia uprawnienia na innych instancjach <= TTL cache (domyślnie 60 s, maks. 5 min).
 
 ---
 
@@ -13404,6 +13405,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 **Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
 **Zależności:** `Zależy od` BE-321; `Blokuje` BE-325, BE-326, FE-193.
+**Uwaga z review BE-319 (2026-12-09):** (1) ścieżki webhooków muszą uwierzytelnić/ograniczyć tempo żądań PRZED `VoicebotConfigProvider#find` (cache negatywny nie chroni przed losowymi UUID); (2) szyfrogram `EncryptedStringConverter` nie ma AAD (tenant/kolumna) - jak `TenantAiConfig`, poza zakresem; (3) BE-321 musi zapisywać przez `save(config, expectedVersion)` z `version` z żądania.
 
 ---
 
@@ -13430,6 +13432,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 **Definicja ukończenia (DoD):** testy jednostkowe, code review.
 **Zależności:** `Zależy od` BE-319, BE-318; `Blokuje` BE-324, BE-326, BE-330.
+**Uwaga z review BE-319 (2026-12-09):** `VoicebotAvailability` należy rozszerzyć o przełącznik awaryjny `voicebot.enabled`; limit tempa przed `find` na ścieżkach webhooków (S4).
 
 ---
 

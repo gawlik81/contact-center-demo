@@ -146,9 +146,12 @@ public class TenantController {
     @PatchMapping("/{id}")
     @Operation(
         summary = "Aktualizuj dane tenanta",
-        description = "Aktualizuje nazwę, status lub limity zasobów tenanta (PATCH semantics). " +
+        description = "Aktualizuje nazwę, status, limity zasobów lub uprawnienie platformy 'agenci AI' " +
+                      "(aiAgentsEnabled) tenanta (PATCH semantics). " +
                       "Pola null w żądaniu są ignorowane (bez zmiany wartości). " +
-                      "Weryfikuje unikalność nazwy przy jej zmianie.",
+                      "Weryfikuje unikalność nazwy przy jej zmianie. " +
+                      "Wyłącznie SUPER_ADMIN; jedyna droga zmiany aiAgentsEnabled (zmiana jest audytowana jako " +
+                      "TENANT_AI_AGENTS_CHANGED i unieważnia cache konfiguracji voicebota).",
         responses = {
             @ApiResponse(responseCode = "200", description = "Tenant zaktualizowany"),
             @ApiResponse(responseCode = "400", description = "Błąd walidacji"),
@@ -227,6 +230,9 @@ public class TenantController {
                       "w polu config JSONB. Pola null usuwają konfigurację (fallback do globalnych " +
                       "ustawień twilio.phone-number i twilio.status-callback-url). " +
                       "Nie modyfikuje pozostałych kluczy konfiguracji (max_agents itp.). " +
+                      "Uprawnienia 'agenci AI' (aiAgentsEnabled) NIE da się zmienić tą drogą: pole w treści żądania " +
+                      "jest ignorowane (nieznane pola są pomijane), zmienia je wyłącznie SUPER_ADMIN przez " +
+                      "PATCH /api/tenants/{id}. " +
                       "SUPER_ADMIN może aktualizować konfigurację dowolnego tenanta. " +
                       "ADMIN i SUPERVISOR są tenant-scoped i mogą aktualizować wyłącznie " +
                       "konfigurację swojego tenanta (weryfikacja na podstawie tenant_id z JWT).",

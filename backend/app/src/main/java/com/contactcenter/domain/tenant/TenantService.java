@@ -189,6 +189,16 @@ public interface TenantService {
     void updateTenantConfig(UUID tenantId, Map<String, Object> config);
 
     /**
+     * Uprawnienie platformy "agenci AI" tenanta ({@code tenant.ai_agents_enabled}, BE-320).
+     *
+     * <p>Tabela {@code tenant} jest globalna (bez RLS), więc odczyt nie wymaga kontekstu tenanta.
+     *
+     * @param tenantId UUID tenanta
+     * @return true tylko gdy tenant istnieje i ma nadane uprawnienie (nieznany tenant = false)
+     */
+    boolean isAiAgentsEnabled(UUID tenantId);
+
+    /**
      * Zlicza nowych tenantów utworzonych w każdym tygodniu ISO-8601 od podanej daty granicznej.
      *
      * <p>Używane przez {@code AdminMetricsService} do budowy {@code GET /api/admin/metrics/growth}.

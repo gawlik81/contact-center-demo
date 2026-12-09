@@ -30,6 +30,21 @@ public record UpdateTenantRequest(
 
         @Schema(description = "Zaktualizowane limity zasobów. Null = bez zmiany.")
         @Valid
-        TenantResourceLimitsDto limits
+        TenantResourceLimitsDto limits,
 
-) {}
+        @Schema(
+            description = "Uprawnienie platformy 'agenci AI' (voicebot). Null = bez zmiany. Tylko SUPER_ADMIN " +
+                          "(endpoint jest dostępny wyłącznie dla tej roli). Zmiana jest audytowana " +
+                          "(TENANT_AI_AGENTS_CHANGED) i unieważnia cache konfiguracji voicebota; nie usuwa " +
+                          "konfiguracji ani nie przerywa rozmów w toku.",
+            example = "true"
+        )
+        Boolean aiAgentsEnabled
+
+) {
+
+    /** Żądanie bez zmiany uprawnienia 'agenci AI'. */
+    public UpdateTenantRequest(String name, TenantStatus status, TenantResourceLimitsDto limits) {
+        this(name, status, limits, null);
+    }
+}

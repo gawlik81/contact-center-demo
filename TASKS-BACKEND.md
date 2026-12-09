@@ -58,7 +58,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
-| EPIC-34 | PoC voicebota ElevenLabs | 10 | 1 | 1 | 0 | 12 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -68,7 +68,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
-| **RAZEM** | | **250** | **1** | **67** | **3** | **321** | |
+| **RAZEM** | | **250** | **2** | **66** | **3** | **321** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -241,7 +241,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-302 | Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy | 🔧 W toku |
-| BE-310 | Ewaluacja PoC i raport go/no-go | ⬜ Do zrobienia |
+| BE-310 | Ewaluacja PoC i raport go/no-go | 🔧 W toku |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
 
@@ -12836,7 +12836,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 10/12** · ✅ 10 · 🔧 1 · ⬜ 1 · 🚫 0
+**Ukończone 10/12** · ✅ 10 · 🔧 2 · ⬜ 0 · 🚫 0
 
 **Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310, BE-312, BE-313 oraz FE-190, FE-191. Błąd ponowionego `/voice` znaleziony w BE-309 prowadzony poza epikiem: BE-317. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
 
@@ -13109,7 +13109,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-302, BE-303, BE-306, BE-307, BE-308, BE-309, FE-190
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Status:** 🔧 W toku (zestaw do ewaluacji gotowy 2026-12-09: `documentation/elevenlabs/poc-test-plan.md`, arkusz, `scripts/poc-eval/`; rozmowy i akceptacja progów czekają na właściciela; EPIC-34)
 **Blokuje:** brak (decyzja o voicebocie produkcyjnym)
 **Agent:** `test-suite-expert` (scenariusze i zestawienie wyników); rozmowy i decyzja: właściciel
 

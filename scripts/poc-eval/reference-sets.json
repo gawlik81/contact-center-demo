@@ -1,0 +1,50 @@
+{
+  "Z1": [
+    "Dzień dobry, dzwonię w sprawie opóźnionej przesyłki.",
+    "Zamówienie złożyłem w zeszłym tygodniu we wtorek.",
+    "Kurier miał przyjechać w piątek, ale nikt się nie pojawił.",
+    "Chciałbym wiedzieć, gdzie jest moja paczka i kiedy ją dostanę.",
+    "Proszę o sprawdzenie statusu przesyłki w systemie.",
+    "Dziękuję bardzo za pomoc, do widzenia."
+  ],
+  "Z2": [
+    "Dzień dobry, chciałabym zmienić adres dostawy zamówienia.",
+    "Przeprowadziłam się niedawno i podałam stary adres.",
+    "Nowa ulica to Lipowa, a miasto to Kielce.",
+    "Czy mogę jeszcze zmienić adres przed wysyłką paczki?",
+    "Jeśli to niemożliwe, poproszę o anulowanie zamówienia.",
+    "Dziękuję za informację, miłego dnia."
+  ],
+  "Z3": [
+    "Halo, mam problem z fakturą za ostatni miesiąc.",
+    "Na dokumencie widnieje usługa, której nie zamawiałem.",
+    "Proszę o korektę faktury i przesłanie nowej na adres e-mail.",
+    "Reklamację złożyłem już wcześniej, ale nikt się nie odezwał.",
+    "Czy mogę liczyć na odpowiedź w ciągu kilku dni?",
+    "Dziękuję, to wszystko, do usłyszenia."
+  ],
+  "Z4": [
+    "Dzień dobry, urządzenie, które kupiłem, przestało działać.",
+    "Ekran gaśnie po kilku minutach, a potem urządzenie się wyłącza.",
+    "Gwarancja jest jeszcze ważna, bo kupiłem je w październiku.",
+    "Chciałbym wymienić sprzęt na nowy albo oddać go do naprawy.",
+    "Czy muszę odesłać urządzenie w oryginalnym opakowaniu?",
+    "Bardzo dziękuję, do widzenia."
+  ],
+  "Z5": [
+    "Dobry wieczór, chciałabym umówić się na wizytę serwisanta.",
+    "Najlepiej w czwartek po południu albo w piątek rano.",
+    "Proszę, żeby technik zadzwonił pół godziny przed przyjazdem.",
+    "W mieszkaniu będzie tylko moja mama, więc proszę o cierpliwość.",
+    "Czy serwisant zabierze ze sobą części zamienne?",
+    "Dziękuję, wszystko jasne, do widzenia."
+  ],
+  "Z6": [
+    "Dzień dobry, jestem klientem od kilku lat i chciałbym zrezygnować z abonamentu.",
+    "Powodem jest zbyt wysoka cena w porównaniu z konkurencją.",
+    "Proszę o informację, jaki jest okres wypowiedzenia umowy.",
+    "Czy mogę liczyć na lepszą ofertę, jeśli zostanę?",
+    "Zastanowię się i oddzwonię, gdy podejmę decyzję.",
+    "Dziękuję za rozmowę, miłego popołudnia."
+  ]
+}

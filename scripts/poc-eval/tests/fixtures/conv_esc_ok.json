@@ -1,0 +1,110 @@
+{
+ "status": "done",
+ "conversation_id": "conv_esc_ok",
+ "has_audio": true,
+ "version_id": "ver1",
+ "agent_message_count": 2,
+ "user_message_count": 2,
+ "metadata": {
+  "call_duration_secs": 40,
+  "cost": 30,
+  "cost_fiat": 0.12,
+  "termination_reason": "Call ended by remote party",
+  "main_language": "pl",
+  "charging": {
+   "llm_price": 0.02,
+   "free_minutes_consumed": 0.0,
+   "dev_discount": false
+  },
+  "phone_call": {
+   "type": "twilio",
+   "call_sid": "CA_REDACTED",
+   "external_number": "+48000000000",
+   "call_result": "answered"
+  }
+ },
+ "transcript": [
+  {
+   "role": "agent",
+   "message": "Dzień dobry [slow]",
+   "time_in_call_secs": 0,
+   "tool_calls": [],
+   "tool_results": [],
+   "interrupted": false,
+   "conversation_turn_metrics": null
+  },
+  {
+   "role": "user",
+   "message": "Poproszę konsultanta",
+   "time_in_call_secs": 5,
+   "tool_calls": [],
+   "tool_results": [],
+   "interrupted": false,
+   "conversation_turn_metrics": null
+  },
+  {
+   "role": "agent",
+   "message": "Łączę z konsultantem",
+   "time_in_call_secs": 30,
+   "tool_calls": [
+    {
+     "tool_name": "escalate",
+     "params_as_json": "{\"summary\":\"SEKRET\"}"
+    }
+   ],
+   "tool_results": [],
+   "interrupted": false,
+   "conversation_turn_metrics": {
+    "metrics": {
+     "convai_asr_trailing_service_latency": {
+      "elapsed_time": 0.1
+     },
+     "convai_llm_service_ttfb": {
+      "elapsed_time": 0.5
+     },
+     "convai_tts_service_ttfb": {
+      "elapsed_time": 0.3
+     }
+    }
+   }
+  },
+  {
+   "role": "agent",
+   "message": null,
+   "time_in_call_secs": 30,
+   "tool_calls": [],
+   "tool_results": [
+    {
+     "tool_name": "escalate",
+     "result_value": "{\"status\":\"transferred\",\"retryAllowed\":false}"
+    }
+   ],
+   "interrupted": false,
+   "conversation_turn_metrics": null
+  },
+  {
+   "role": "agent",
+   "message": "ok",
+   "time_in_call_secs": 31,
+   "tool_calls": [],
+   "tool_results": [],
+   "interrupted": false,
+   "conversation_turn_metrics": {
+    "metrics": {
+     "convai_asr_trailing_service_latency": {
+      "elapsed_time": 0.2
+     },
+     "convai_llm_service_ttfb": {
+      "elapsed_time": 0.9
+     },
+     "convai_tts_service_ttfb": {
+      "elapsed_time": 0.4
+     },
+     "convai_custom": {
+      "elapsed_time": 1.0
+     }
+    }
+   }
+  }
+ ]
+}

@@ -19,6 +19,7 @@ import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.exception.AgentLockTimeoutException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.domain.exception.TranscriptAccessDeniedException;
 import com.contactcenter.domain.exception.RateLimitExceededException;
 import com.contactcenter.domain.exception.ResourceLimitExceededException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
@@ -798,6 +799,20 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleInvalidOperationException(
             InvalidOperationException ex, WebRequest request) {
 
+        log.warn("[API] Niedozwolona operacja domenowa: {}", ex.getMessage());
+        return invalidOperationResponse(ex);
+    }
+
+    /** BE-313: the same HTTP 409, logged at DEBUG because the client asks without knowing who owns the contact. */
+    @ExceptionHandler(TranscriptAccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleTranscriptAccessDeniedException(
+            TranscriptAccessDeniedException ex, WebRequest request) {
+
+        log.debug("[API] Transcript access refused: {}", ex.getMessage());
+        return invalidOperationResponse(ex);
+    }
+
+    private ResponseEntity<ProblemDetail> invalidOperationResponse(InvalidOperationException ex) {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
         problem.setType(URI.create(ERROR_BASE_URI + "invalid-operation"));
         problem.setTitle("Niedozwolona operacja");
@@ -807,7 +822,6 @@ public class GlobalExceptionHandler {
             problem.setProperty("error", ex.getErrorCode());
         }
 
-        log.warn("[API] Niedozwolona operacja domenowa: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 

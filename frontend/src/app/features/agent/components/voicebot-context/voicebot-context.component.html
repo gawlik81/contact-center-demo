@@ -1,0 +1,60 @@
+@if (visible()) {
+  @let current = view();
+  <section class="vbc" aria-labelledby="voicebot-context-title">
+    <h3 class="vbc__title" id="voicebot-context-title">{{ 'agent.voicebotContext.title' | transloco }}</h3>
+
+    @switch (current.status) {
+      @case ('loading') {
+        <p class="vbc__note" role="status">{{ 'agent.voicebotContext.loading' | transloco }}</p>
+      }
+      @case ('error') {
+        <div class="vbc__error">
+          <p class="vbc__note" role="status">{{ 'agent.voicebotContext.error' | transloco }}</p>
+          <button
+            type="button"
+            class="vbc__retry"
+            [attr.aria-disabled]="current.retrying ? 'true' : null"
+            (click)="retry()"
+          >
+            {{ (current.retrying ? 'agent.voicebotContext.retrying' : 'agent.voicebotContext.retry') | transloco }}
+          </button>
+        </div>
+      }
+      @case ('ready') {
+        <!-- Focusable so that a long context can be scrolled with the keyboard. -->
+        <div #body class="vbc__body" tabindex="0" role="group" aria-labelledby="voicebot-context-title">
+          @if (current.context; as context) {
+            @if (context.kind === 'fallback') {
+              <p class="vbc__note">{{ 'agent.voicebotContext.fallback' | transloco }}</p>
+            } @else {
+              @if (context.reason) {
+                <h4 class="vbc__label">{{ 'agent.voicebotContext.reason' | transloco }}</h4>
+                <p class="vbc__text vbc__reason" dir="auto">{{ context.reason }}</p>
+              }
+              @if (context.fields.length) {
+                <h4 class="vbc__label">{{ 'agent.voicebotContext.data' | transloco }}</h4>
+                <dl class="vbc__data">
+                  @for (field of context.fields; track field.key) {
+                    <div class="vbc__field">
+                      <dt dir="auto">{{ field.label }}</dt>
+                      <dd dir="auto">{{ field.value }}</dd>
+                    </div>
+                  }
+                </dl>
+              }
+              @if (context.summary) {
+                <h4 class="vbc__label">{{ 'agent.voicebotContext.summary' | transloco }}</h4>
+                <p class="vbc__text vbc__summary" dir="auto">{{ context.summary }}</p>
+              }
+              @if (context.reason || context.summary || context.fields.length) {
+                <p class="vbc__note vbc__disclaimer">{{ 'agent.voicebotContext.disclaimer' | transloco }}</p>
+              } @else {
+                <p class="vbc__note">{{ 'agent.voicebotContext.noDetails' | transloco }}</p>
+              }
+            }
+          }
+        </div>
+      }
+    }
+  </section>
+}

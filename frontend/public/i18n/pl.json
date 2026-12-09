@@ -454,6 +454,19 @@
       "errorUnavailable": "Serwis AI tymczasowo niedostępny. Spróbuj ponownie.",
       "errorUnknown": "Nie udało się wygenerować podsumowania. Spróbuj ponownie."
     },
+    "voicebotContext": {
+      "title": "Kontekst z bota",
+      "reason": "Powód przekazania",
+      "data": "Zebrane dane",
+      "summary": "Streszczenie rozmowy",
+      "disclaimer": "Informacje zebrane przez bota. Potwierdź je z klientem.",
+      "noDetails": "Bot przekazał rozmowę bez dodatkowych informacji.",
+      "fallback": "Voicebot uległ awarii i rozmowa trafiła do kolejki bez streszczenia. Zapytaj klienta o sprawę.",
+      "loading": "Sprawdzanie kontekstu z bota…",
+      "error": "Nie udało się pobrać kontekstu z bota. Rozmowę można obsługiwać dalej.",
+      "retry": "Spróbuj ponownie",
+      "retrying": "Pobieranie…"
+    },
     "customerPanel": {
       "empty": "Karta klienta pojawi się tutaj po podjęciu rozmowy.",
       "emptyTitle": "Brak aktywnego kontaktu",
@@ -3082,6 +3095,16 @@
     "errorLoad": "Nie udało się pobrać szczegółów kontaktu.",
     "errorRecording": "Nie udało się pobrać URL nagrania.",
     "errorEmailPreview": "Nie udało się pobrać podglądu wiadomości.",
+    "sectionTranscript": "Transkrypt",
+    "transcriptSourceVOICEBOT": "Rozmowa z botem",
+    "transcriptSourceRECORDING": "Transkrypt nagrania",
+    "transcriptSpeakerBOT": "Bot",
+    "transcriptSpeakerCUSTOMER": "Klient",
+    "loadingTranscript": "Wczytywanie transkryptu...",
+    "transcriptContent": "Treść transkryptu",
+    "transcriptEmpty": "Brak transkryptu — po świeżej rozmowie mógł jeszcze nie dotrzeć, albo nie powstał lub został usunięty.",
+    "transcriptForbidden": "Nie masz uprawnień do transkryptu tego kontaktu.",
+    "errorTranscript": "Nie udało się pobrać transkryptu.",
     "loadingRelated": "Wczytywanie powiązanych kontaktów...",
     "callbackStatusLabels": {
       "PENDING": "Oczekujące",

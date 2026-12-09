@@ -155,4 +155,17 @@ public interface IvrEngineService {
      *                          sesja bez tenanta)
      */
     Optional<UUID> findSessionTenantId(String callId);
+
+    /**
+     * The wait TwiML of a queued caller: conference {@code contact-{contactId}} with recording, status callbacks and
+     * hold music - exactly what a queue transfer from the IVR returns. For paths that move a live call into a queue
+     * outside the IVR flow (bot escalation).
+     */
+    String buildQueueWaitTwiml(UUID contactId, UUID queueId, UUID tenantId, String baseUrl);
+
+    /** As {@link #buildQueueWaitTwiml(UUID, UUID, UUID, String)} with another announcement (BE-308). */
+    String buildQueueWaitTwiml(UUID contactId, UUID queueId, UUID tenantId, String baseUrl, String announcement);
+
+    /** Ends the IVR session of a call that has left the IVR; a missing session is not an error. */
+    void endSession(String callId);
 }

@@ -2078,6 +2078,199 @@ $DC up -d frontend nginx
 $DC ps
 ```
 
+### 31.1 (Opcjonalnie) PoC voicebota ElevenLabs (EPIC-34)
+
+Domyślnie wyłączony. Klucze trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu (jest w `.gitignore`;
+**nie dopisuj ich do `.env.local-demo`**, który jest śledzony przez git), `chmod 600`:
+
+```bash
+ELEVENLABS_POC_ENABLED=true
+ELEVENLABS_POC_TENANT_ID=<UUID tenanta PoC>
+ELEVENLABS_AGENT_ID=<ID agenta>
+ELEVENLABS_API_KEY=<klucz API>
+# sekret narzędzia escalate, min. 32 znaki bez spacji, np. wynik: openssl rand -hex 32
+ELEVENLABS_TOOL_SECRET=<sekret>
+# sekret post-call webhooka (BE-307): generuje go ElevenLabs przy tworzeniu webhooka, patrz niżej
+ELEVENLABS_WEBHOOK_SECRET=
+```
+
+Plik przekazuje się jako **drugi** `--env-file` (przy każdym `up`, inaczej kontener backend wróci do wyłączonej funkcji):
+
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d --build backend
+```
+
+Przy `ELEVENLABS_POC_ENABLED=true` bez tenanta, agenta, klucza lub sekretu narzędzia backend nie wystartuje i wskaże w logu
+brakującą zmienną. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+
+#### Numer testowy w konsoli Twilio (wymagane)
+
+| Pole numeru | Wartość |
+|---|---|
+| A call comes in (Voice URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` |
+| **Call status changes** (Status Callback URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio?tenantId=<tenant PoC>` |
+
+Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy nie był jeszcze w konferencji (w trakcie komunikatu
+„Łączymy z konsultantem” lub rozmowy z botem): kontakt może zostać w kolejce lub w statusie `IVR`.
+
+#### Fallback przy awarii bota (BE-308)
+
+- register-call nieudany (łączny limit `ELEVENLABS_READ_TIMEOUT`, jedno ponowienie przy timeoucie lub 5xx): klient słyszy komunikat
+  i trafia do kolejki węzła (lub domyślnej).
+- Strumień zamknięty po stronie ElevenLabs bez narzędzia `end_call` (powód zakończenia `end_call tool ...` lub wpis w
+  transkrypcie; bez rozstrzygnięcia backend czyta rozmowę ponownie przez ok. 5 s): Twilio woła
+  `<APP_BASE_URL>/api/telephony/webhook/twilio/voicebot-stream-end` (adres jest w TwiML, nic nie konfiguruje się w konsoli Twilio),
+  a klient trafia do kolejki. Dotyczy to też zakończenia przez limit czasu rozmowy lub ciszy.
+- Jeśli agent wywołał `escalate`, a przekazanie się nie udało, klient trafia do kolejki także po `end_call`.
+- Każda decyzja po zamknięciu strumienia to jedna linia logu backendu:
+  `Stream end: decision=..., status=..., endCall=..., terminationReason="...", attempt=..., retried=..., escalationRequested=..., handoffDone=...`.
+  Po udanej eskalacji Twilio może jeszcze wykonać to przekierowanie (`handoffDone=true`) — klient zostaje w tej samej
+  konferencji i nie jest kolejkowany drugi raz.
+- Rozmowa zakończona przez bota (`decision=HANGUP_END_CALL`) ma status kontaktu `COMPLETED` i wynik etapu `VOICEBOT`
+  `COMPLETED_BY_BOT` (BE-312); rozłączenie klienta w trakcie rozmowy z botem to nadal `ABANDONED`.
+- Agent musi mieć włączone narzędzie systemowe **End call**, a klucz API prawo odczytu rozmów
+  (`GET /v1/convai/conversations/{id}`). Bez tego każde zakończenie przez bota trafi do kolejki.
+
+Symulacja (zmienna z powłoki ma pierwszeństwo przed `--env-file`; po próbie uruchom `up -d backend` bez niej):
+
+```bash
+ELEVENLABS_BASE_URL=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
+
+Zamiast adresu można ustawić `ELEVENLABS_API_KEY=wrong` (HTTP 401, bez ponowienia). Zerwanie w trakcie rozmowy: ustaw w agencie
+krótki maksymalny czas rozmowy (np. 30 s).
+
+#### Narzędzie webhook `escalate` w panelu ElevenLabs (BE-306)
+
+W agencie dodaj narzędzie typu **Webhook**. Nazwy w nawiasach to pola API (dokumentacja:
+[create tool](https://elevenlabs.io/docs/eleven-agents/api-reference/tools/create.md),
+[server tools](https://elevenlabs.io/docs/eleven-agents/customization/tools/server-tools.md),
+[dynamic variables](https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables.md)).
+Etykiet w panelu nie weryfikowano na żywym koncie.
+
+| Ustawienie | Wartość |
+|---|---|
+| Nazwa (`name`) | `escalate` |
+| Opis (`description`) | `Przekazuje rozmowę do konsultanta (człowieka). Użyj, gdy klient o to prosi, jest zdenerwowany albo sprawy nie da się załatwić. Po sukcesie rozmowa z Tobą się kończy.` |
+| Metoda (`method`) | `POST` |
+| URL (`url`) | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/escalate` (pełny adres HTTPS tunelu) |
+| Content type | `application/json` |
+| Nagłówek (`request_headers`) | nazwa `X-CC-Tool-Secret`, typ **Secret**; nowy sekret o wartości **identycznej** z `ELEVENLABS_TOOL_SECRET` |
+| Limit odpowiedzi (`response_timeout_secs`) | `20` (nie mniej) |
+| Wykonanie (`execution_mode`) | `post_tool_speech` (narzędzie rusza dopiero, gdy agent skończy mówić) |
+| Zapowiedź przed narzędziem (`pre_tool_speech`) | `force` |
+| Przerywanie (`interruption_mode`) | `disable_during_tool_and_turn` |
+| Obsługa błędów (`tool_error_handling_mode`) | `passthrough` |
+
+Parametry body (typ wartości **LLM Prompt**, o ile nie zaznaczono inaczej):
+
+| Nazwa | Typ | Wymagany | Opis / wartość |
+|---|---|---|---|
+| `session_token` | string | tak | typ wartości **Dynamic variable**, zmienna `cc_session_token` (nie LLM Prompt) |
+| `reason` | string | tak | `Krótki powód przekazania do konsultanta, po polsku, maksymalnie jedno zdanie.` |
+| `summary` | string | tak | `Streszczenie rozmowy dla konsultanta po polsku: czego chce klient, co już ustalono i co zostało do zrobienia. Maksymalnie 5 zdań.` |
+| `collected_data` | object | nie | `Dane podane przez klienta w tej rozmowie. Wypełnij tylko te, które klient faktycznie podał.` |
+
+Właściwości obiektu `collected_data` (wszystkie string, niewymagane; dopasuj do scenariusza testowego):
+
+| Nazwa | Opis |
+|---|---|
+| `numer_zamowienia` | `Numer zamówienia podany przez klienta, same znaki numeru.` |
+| `kwota` | `Kwota wymieniona w rozmowie, cyframi, z walutą, np. 1249,50 zł.` |
+| `data` | `Data wymieniona w rozmowie w formacie RRRR-MM-DD.` |
+| `telefon_kontaktowy` | `Numer telefonu do kontaktu, jeśli klient podał inny niż ten, z którego dzwoni.` |
+
+Zmienna `cc_session_token` jest podawana przez backend przy `register-call`; przy rozmowie testowej z panelu ElevenLabs nie
+istnieje (backend odpowie 404). Nie wstawiaj jej do promptu ani do pierwszej wiadomości.
+
+Dopisek do promptu agenta:
+
+```text
+## Przekazanie do konsultanta
+Przekaż rozmowę, gdy klient prosi o człowieka, jest zdenerwowany albo nie umiesz załatwić sprawy.
+1. Najpierw powiedz jedno krótkie zdanie, np. "Łączę z konsultantem, proszę chwilę poczekać." Nie zadawaj już pytań.
+2. Dopiero potem wywołaj narzędzie escalate z powodem, streszczeniem i zebranymi danymi.
+3. Gdy narzędzie zwróci status "transferred", nic więcej nie mów i nie wywołuj go ponownie.
+4. Gdy zwróci status "unconfirmed" lub "in_progress", poproś klienta jednym zdaniem o chwilę i wywołaj je ponownie
+   (najwyżej dwa ponowienia).
+5. Gdy zwróci status "failed" i retryAllowed=true, powiedz, że próbujesz jeszcze raz, i wywołaj je ponownie tylko raz.
+6. Gdy znów się nie uda, retryAllowed=false albo narzędzie zwróci błąd: przeproś, powiedz, że nie możesz teraz połączyć
+   z konsultantem, i poproś o telefon później. Nie obiecuj oddzwonienia.
+```
+
+Odpowiedzi endpointu: 200 `{"status":"transferred|unconfirmed|in_progress|failed","retryAllowed":bool,"message":"..."}`, 401 (brak lub zły
+sekret), 404 (nieznana lub wygasła sesja), 400 (brak `session_token`), 413 (body ponad 32 KB). Dłuższe wartości są przycinane
+(powód 500, streszczenie 2000 znaków, 20 kluczy po 200 znaków), nie odrzucane.
+
+Czas odpowiedzi: żądania do Twilio z tego narzędzia nie są ponawiane przez SDK i mają limit 2 s na połączenie i 3 s na
+odczyt (`twilio.live-call.connect-timeout-ms` / `read-timeout-ms`); w jednym wywołaniu są najwyżej dwa, czyli nominalnie
+do ok. 10 s plus zapisy w bazie. Równoległe wywołanie czeka na pierwsze do 12 s. Status `unconfirmed` oznacza, że Twilio
+nie potwierdziło przekierowania; backend sam sprawdza konferencję przez ok. 2,5 min i kolejkuje kontakt dopiero, gdy ją
+znajdzie.
+
+#### Post-call webhook (BE-307): transkrypt i dane rozmowy
+
+Adres: `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call`. Sekret HMAC generuje ElevenLabs przy tworzeniu webhooka; wpisz go
+do `.env.elevenlabs.local` jako `ELEVENLABS_WEBHOOK_SECRET` i uruchom backend ponownie (`up -d backend` z oboma
+`--env-file`). Bez sekretu backend startuje normalnie, a endpoint odpowiada 503. Zmieniony plik
+`nginx/nginx-local-demo.conf` (limit 2 MB dla `/api/webhooks/elevenlabs/`) wymaga odtworzenia kontenera nginx
+(`up -d --force-recreate nginx`).
+
+**W panelu** (administrator workspace; etykiet nie weryfikowano na żywym koncie,
+[dokumentacja](https://elevenlabs.io/docs/eleven-api/resources/webhooks.md)): w ustawieniach webhooków utwórz webhook z
+uwierzytelnieniem HMAC i powyższym adresem, zapisz sekret, włącz **ponowienia** (domyślnie wyłączone), a w ustawieniach
+ElevenAgents lub agenta wybierz go jako post-call webhook z jednym zdarzeniem: transkrypt. **Audio zostaw wyłączone.**
+
+**Przez API** (wykonane na koncie PoC 2026-12-08). Klucz API musi mieć uprawnienie `webhooks_write`, bez niego
+tworzenie kończy się 401 `missing_permissions`; po konfiguracji można je odebrać. Przypisanie poniżej dotyczy tylko agenta PoC
+(`platform_settings.workspace_overrides`); dla całego workspace służy `PATCH /v1/convai/settings` z tym samym obiektem
+`webhooks`.
+
+```bash
+read -rs XI_KEY          # klucz API; nie trafia do historii powłoki
+# 1. utworzenie webhooka: odpowiedź zawiera webhook_id i webhook_secret (zapisz od razu)
+curl -sS -X POST https://api.elevenlabs.io/v1/workspace/webhooks \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"settings":{"auth_type":"hmac","name":"cc-poc-post-call","webhook_url":"<APP_BASE_URL>/api/webhooks/elevenlabs/post-call"}}'
+# 2. ponowienia przy 5xx, 429, 408 i timeoutach (name i is_disabled podane razem, jak w formularzu aktualizacji)
+curl -sS -X PATCH https://api.elevenlabs.io/v1/workspace/webhooks/<webhook_id> \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"name":"cc-poc-post-call","is_disabled":false,"retry_enabled":true}'
+# 3. przypisanie do agenta PoC, tylko transkrypt
+curl -sS -X PATCH https://api.elevenlabs.io/v1/convai/agents/<ELEVENLABS_AGENT_ID> \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"platform_settings":{"workspace_overrides":{"webhooks":{"post_call_webhook_id":"<webhook_id>","events":["transcript"]}}}}'
+unset XI_KEY
+```
+
+Po zmianie adresu tunelu (`APP_BASE_URL`) utwórz webhook od nowa (nowy sekret).
+
+**Sprawdzenie:** po testowej rozmowie w logu backendu jest `post-call processed: contactId=..., transcriptSaved=true`.
+Próbne zdarzenie z panelu (lub `POST /v1/workspace/webhooks/<webhook_id>/test` z body `{"webhook_type":"post_call_transcription"}`) daje 200 i `post-call ignored`.
+
+| Odpowiedź | Znaczenie |
+|---|---|
+| 200 | zapisane albo świadomie pominięte (inny typ zdarzenia, nieznana lub wygasła sesja, np. rozmowa z panelu, kontakt już zanonimizowany); przyczyna w logu |
+| 401 | brak lub zły podpis, znacznik czasu starszy niż 30 min lub więcej niż 5 min w przyszłości (nie jest ponawiane); sam nagłówek jest sprawdzany przed czytaniem body |
+| 413 | body ponad 2 MB |
+| 500 | błąd odczytu lub zapisu (Redis, baza), także samych metadanych etapu; ElevenLabs ponawia, jeśli włączono ponowienia |
+| 503 | brak `ELEVENLABS_WEBHOOK_SECRET` |
+
+ElevenLabs wyłącza webhook po 10 kolejnych nieudanych dostawach, jeśli ostatnia udana była ponad 7 dni temu lub nie było
+żadnej; wtedy trzeba go włączyć ręcznie.
+
+Zapis: transkrypt (`Bot:` / `Klient:`; z wypowiedzi bota usuwane są znaczniki TTS typu `[slow]`) w `contact_transcription` z `created_at` równym początkowi kontaktu, więc nie
+przesłania transkrypcji nagrania rozmowy z konsultantem; `conversation_id`, `call_duration_secs`, `cost` (kredyty) i
+`termination_reason` w metadanych etapu `VOICEBOT`. Statusy kontaktu i `outcome` nie są zmieniane. Dla kontaktu
+zanonimizowanego (puste `channel_metadata`) nic nie jest zapisywane. Jeśli nagranie rozmowy z konsultantem nie ma
+transkrypcji (voicebot Whisper wyłączony), podsumowanie AI powstaje z samej części rozmowy z botem.
+
+**RODO:** `contact_transcription` obejmuje retencja `TRANSCRIPTS` i anonimizacja klienta. `contact_event.metadata`
+(streszczenie, powód i dane zebrane przez bota) **nie jest** objęte anonimizacją ani eksportem danych klienta, a usuwa je
+tylko retencja `CONTACT_INTERACTIONS`. Do czasu uzupełnienia wyłącznie dane testowe.
+
 ---
 
 ## 32. Krok 7 — Uruchomienie tunelu ngrok

@@ -165,6 +165,33 @@ public interface TelephonyAdapter {
     void bridgeCalls(String callId1, String callId2, UUID newContactId);
 
     /**
+     * Replaces the TwiML of a live call (a single REST attempt with short timeouts, tenant's credentials). Call state and
+     * session are not touched - the caller of this method owns them.
+     *
+     * @param tenantId tenant owning the call; selects the provider account
+     * @param callSid  SID of the live customer leg
+     * @param twiml    instructions the call executes from now on
+     * @throws CallStateUnknownException when the request may or may not have been applied (no answer, 5xx)
+     * @throws TelephonyException        when the call was certainly not redirected
+     */
+    void redirectCall(UUID tenantId, String callSid, String twiml);
+
+    /**
+     * Asks the provider whether the call is still going on (a single attempt with short timeouts).
+     *
+     * @throws TelephonyException when the provider cannot tell
+     */
+    boolean isCallLive(UUID tenantId, String callSid);
+
+    /**
+     * Asks the provider whether a conference of this name exists and has not ended, which also covers a conference
+     * that waits for its moderator (a single attempt with short timeouts).
+     *
+     * @throws TelephonyException when the provider cannot tell
+     */
+    boolean hasActiveConference(UUID tenantId, String conferenceName);
+
+    /**
      * Pobiera aktualny stan sesji połączenia.
      *
      * @param callId identyfikator sesji połączenia
@@ -250,6 +277,14 @@ public interface TelephonyAdapter {
 
         public String getCallId() {
             return callId;
+        }
+    }
+
+    /** The provider may have executed the operation: no answer was received or it failed on the provider side. */
+    class CallStateUnknownException extends TelephonyException {
+
+        public CallStateUnknownException(String callId, String message, Throwable cause) {
+            super(callId, message, cause);
         }
     }
 }

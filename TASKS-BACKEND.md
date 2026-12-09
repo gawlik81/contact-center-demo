@@ -58,6 +58,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -66,7 +67,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| **RAZEM** | | **240** | **0** | **61** | **3** | **304** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
+| **RAZEM** | | **250** | **2** | **66** | **3** | **321** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -233,6 +235,23 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-282 | BE-267 follow-up (b)+(c): tag `outcome` w `dialer.orphaned_dialing.reaped` oraz reguła `COMPLETED` dla utraconego webhooka — dopiero przy wiarygodnym sygnale odebrania (zależy od BE-267 ✅; powiązane BE-232 ✅, BE-266 ✅; P3, S; EPIC-33) | ⬜ |
 | BE-283 | BE-240 follow-up (A1): stanowy `VoiceLoadSnapshot` jako osobny parametr `RoutingEngine#findBestAgent` zamiast komponentu rekordu `RoutingRequest`; usunięcie konstruktora 10-arg (zależy od BE-240 ✅, BE-289 ✅; PO upgrade’ie; P3, S; EPIC-33) | ✅ Ukończone (2026-12-07) |
 | BE-284 | BE-240 follow-up: martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (`contact.channel` NOT NULL od V007) (zależy od BE-240 ✅; P3, XS; EPIC-33) | ✅ Ukończone (2026-12-07) |
+
+**EPIC-34 – PoC voicebota ElevenLabs**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-302 | Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy | 🔧 W toku |
+| BE-310 | Ewaluacja PoC i raport go/no-go | 🔧 W toku |
+
+**Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ⬜ Do zrobienia |
+| BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ⬜ Do zrobienia |
+| BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) | ⬜ Do zrobienia |
+| BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) | ⬜ Do zrobienia |
+| BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -8523,6 +8542,7 @@ backend/app/src/test/java/com/contactcenter/
 - **#26 tenants-by-email** (`PublicController#findTenantsByEmail`, `AppUserRepository#findActiveTenantsByUserEmail`, `isSuperAdminEmail`) i **#28 lookup webhooka social** (`SocialIntegrationRepository#findByPlatformAndPageId`, `existsByPlatformAndPageIdAndTenantIdNot`) — przepięcie na funkcje `SECURITY DEFINER` z DB-083 (minimalny zwrot), potem GUC dla dalszej obsługi.
 - **#30 lista użytkowników admina** (`AdminUserServiceImpl:75`, `findAllByDeletedFalse(Pageable)`, cross-tenant) — iteracja per tenant albo funkcja zależnie od UX paginacji (decyzja wykonawcy z uzasadnieniem w notatce).
 - **#21 import klientów** (`CustomerImportServiceImpl#processImportAsync/#processJsonImportAsync`, `jdbcTemplate.batchUpdate`) [N — niezweryfikowane; potwierdzić testem], **#31 `AdminMetricsServiceImpl`** [N], **#20 pozostałe `@RabbitListener`** [N], **#22 `CampaignImportServiceImpl`** [N] — weryfikacja harnessem BE-139, poprawki tylko tam, gdzie test wykaże defekt; wszystkie ścieżki asynchroniczne z `TenantContext.snapshot()/restore()/clear()` w `finally`.
+- **Zapisy statusu kontaktu z telefonii** (dopisane 2026-12-08 z BE-309 i jego review; poza listą #19–#31, a #29 uznaje webhook Twilio za bezpieczny bez zmian): `ContactRepository#updateContactStatusOnTelephonyEvent`, `#updateContactStatusIfNotTerminal`, `#updateContactStatusRequiresNew` robią `UPDATE contact` przez `JdbcTemplate` bez GUC. Potwierdzone testem: tylko `updateContactStatusIfNotTerminal` przez status callback Twilio (22P02, kontakt zostaje w `IVR`; test `@Disabled` `ElevenLabsPocFlowE2ETest#statusCallbackUnderRlsRoleAbandonsTheCaller`). Tylko z odczytu kodu: dwie pozostałe metody oraz wywołania `updateContactStatusIfNotTerminal` z callbacku końca konferencji i `IvrEngineServiceImpl`. Kierunek poprawki: `setTenantContextInDb(tenantId)` w transakcji, bez `assertSameTenant` (adapter bywa bez `TenantContext`).
 - Sprawdzić i nie powielić pułapki: `setTenantContextInDb` jest `@Transactional` na metodzie `protected` (self-invocation — GUC żyje tylko, gdy WOŁAJĄCY jest w transakcji).
 - **Nowe publiczne endpointy: brak** (jeśli powstanie — `SecurityConfig` + `TenantFilter.PUBLIC_PATH_PREFIXES`).
 
@@ -12814,11 +12834,553 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ---
 
+## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
+
+**Ukończone 10/12** · ✅ 10 · 🔧 2 · ⬜ 0 · 🚫 0
+
+**Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310, BE-312, BE-313 oraz FE-190, FE-191. Błąd ponowionego `/voice` znaleziony w BE-309 prowadzony poza epikiem: BE-317. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
+
+**Kolejność:** BE-302 (część A) → **BE-301 (spike, bramka go/no-go)** → BE-304 → BE-305 → BE-306 → BE-308; BE-304 + BE-305 → BE-307; BE-306 → FE-190; BE-307 → BE-313 → FE-191 (rozszerzenie z 2026-12-08, nie blokuje BE-310); BE-309 po BE-305..308; BE-310 na końcu. BE-303 można robić równolegle od początku. **Przy NO-GO w BE-301 pozostałe tickety (poza BE-303) nie startują.**
+
+**Kryteria sukcesu PoC — PROPOZYCJE do akceptacji właściciela** (pomiar w BE-310, próba: min. 30 rozmów, min. 3 osoby, w tym z telefonu komórkowego w hałasie):
+
+| Obszar | Metryka | Proponowany próg |
+|---|---|---|
+| Rozpoznawanie mowy (PL) | poprawnie rozpoznana intencja rozmówcy | ≥ 90% rozmów |
+| Rozpoznawanie mowy (PL) | WER na skrypcie zdań referencyjnych (transkrypt vs skrypt) | ≤ 15% |
+| Opóźnienie | od końca wypowiedzi klienta do początku odpowiedzi bota (pomiar z nagrania) | mediana ≤ 1,2 s, p95 ≤ 2,5 s |
+| Liczby i daty | poprawny odczyt przez bota (min. 40 próbek: kwoty z groszami, daty, godziny, numery telefonów i zamówień) | ≥ 95%, 0 błędów w kwotach |
+| Liczby i daty | poprawne rozpoznanie liczb dyktowanych przez klienta | ≥ 90% |
+| Przekazanie | klient w konferencji, konsultant odbiera, audio w obie strony | ≥ 19 z 20 prób, 0 zerwanych połączeń |
+| Przekazanie | czas od wywołania `escalate` do muzyki/komunikatu oczekiwania | ≤ 3 s |
+| Kontekst | powód, streszczenie i zebrane dane widoczne u konsultanta przy odebraniu | 100% udanych przekazań |
+| Awaria dostawcy | rozmowa trafia do kolejki przy niedostępnym ElevenLabs | 100% prób |
+| Koszt | ElevenLabs + LLM, bez Twilio | ≤ 0,15 USD/min i ≤ 0,50 USD na rozmowę 3 min |
+
+**Poza zakresem PoC:** konfiguracja ElevenLabs per tenant w DB (wzorzec `tenant_ai_config`) i UI administracyjne; więcej niż jeden tenant; kampanie wychodzące; chatbot (social/WWW); mailbot; nowy typ węzła w edytorze IVR; nagrywanie części rozmowy z botem w naszym S3; webhook `post_call_audio`; raporty i statystyki bota; zmiany w logice statusów końcowych kontaktu; limity równoległości; Zero Retention Mode / rezydencja UE; produkcyjne wdrożenie. **PoC wyłącznie na danych testowych (syntetycznych)** — żadnych rozmów z prawdziwymi klientami. Wyświetlanie transkryptu w szczegółach kontaktu włączone do zakresu 2026-12-08 (BE-313, FE-191).
+
+**Ustalenia z weryfikacji kodu (2026-12-07), istotne dla zakresu:**
+- `ContactQueuedMessage.ivrVariables` **nie ma żadnego konsumenta** (poza testem `IvrEngineServiceTest`). Wbrew założeniu z analizy samo wypełnienie tego pola nie pokaże kontekstu konsultantowi → BE-306 zapisuje kontekst w `contact_event`, FE-190 go wyświetla.
+- Agent Desktop nie pokazuje dziś transkryptu ani kontekstu IVR; `contact-detail-modal` pokazuje z etapów tylko nazwy (drzewo, kolejka, agent, cel transferu).
+- Prefiks `/api/webhooks/` jest już publiczny w `SecurityConfig` (`/api/webhooks/**`), `PublicPathsConfig.PUBLIC_PREFIXES` i `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT`. Endpointy PoC pod `/api/webhooks/elevenlabs/**` nie wymagają nowych wpisów (tylko testów).
+- `nginx/nginx-local-demo.conf`: `location ^~ /api/webhooks/` ma `client_max_body_size 1m`.
+
+### BE-301 – Spike: przekierowanie trwającej rozmowy ze strumienia ElevenLabs do konferencji `contact-{contactId}` (bramka go/no-go)
+
+**Typ:** Spike
+**Priorytet:** Must Have
+**Złożoność:** S (limit czasu: 2 dni)
+**Zależy od:** BE-302 (tylko część A)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): GO, 5/5 prób, notatka `documentation/elevenlabs/poc-spike-redirect.md`; czas do usłyszenia komunikatu niezmierzony (→ BE-310)
+**Blokuje:** BE-304, FE-190 (pośrednio cały dalszy łańcuch EPIC-34)
+**Agent:** `backend-dev-expert` (rozmowy testowe wykonuje właściciel)
+
+**Opis:** Największe ryzyko PoC. Skryptem jednorazowym (poza kodem produkcyjnym, np. mały serwer zwracający TwiML z register-call + wywołanie Twilio REST) sprawdzić, czy trwające połączenie obsługiwane przez ElevenLabs można przenieść do konferencji Twilio i dołączyć do niej drugą osobę.
+
+- **Wariant 1:** `Calls(customerCallSid).update(twiml = <Dial><Conference>contact-{id}</Conference></Dial>)` w trakcie rozmowy z botem (TwiML jak `IvrEngineServiceImpl#buildWaitInConferenceTwiml`).
+- **Wariant 2 (zapasowy):** dopisanie `<Redirect>` za `<Connect>` w TwiML z ElevenLabs i zakończenie strumienia po stronie ElevenLabs (np. narzędziem kończącym rozmowę); nasz endpoint zwraca TwiML konferencji.
+
+**Do zweryfikowania (nie zakładać):** jaki dokładnie TwiML zwraca register-call i czy można go modyfikować; czy REST `update` na takim połączeniu działa; czy Twilio wykonuje czasowniki po `<Connect>` po zamknięciu strumienia; co dzieje się z konwersacją ElevenLabs po przekierowaniu (powód zakończenia, czy i kiedy przychodzi post-call webhook); czy agent zdąży wypowiedzieć zapowiedź przed przekierowaniem; adres HTTP endpointu register-call (dokumentacja pokazuje tylko wywołania SDK).
+
+**Kryteria akceptacji:**
+- [ ] Wariant 1 lub 2: 5 z 5 prób kończy się dwukierunkowym audio w konferencji, bez zerwania połączenia klienta
+- [ ] Zmierzony czas od żądania przekierowania do usłyszenia komunikatu oczekiwania
+- [ ] Odpowiedzi na wszystkie punkty „do zweryfikowania” zapisane w `documentation/elevenlabs/poc-spike-redirect.md` (z zanonimizowanym przykładem TwiML, bez kluczy i tokenów)
+- [ ] Wskazany wariant dla BE-306/BE-308 i kolejność operacji (przekierowanie vs publikacja do kolejki)
+- [ ] Jawna decyzja **GO / NO-GO** zaakceptowana przez właściciela; przy NO-GO krótka ocena alternatyw (natywna integracja Twilio, SIP trunk) i zatrzymanie EPIC-34
+
+**Definicja ukończenia (DoD):** notatka ze spike'a i decyzja właściciela; kod spike'a nie trafia do `backend/`.
+**Zależności:** `Zależy od` BE-302 (część A); `Blokuje` BE-304, FE-190.
+
+### BE-302 – Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy
+
+**Typ:** Infrastructure (ręczne, właściciel)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** 🔧 W toku (EPIC-34): części A i B skonfigurowane 2026-12-08 (w tym post-call webhook); brakuje zapisania planu, limitu równoległych rozmów i aktualnych stawek
+**Blokuje:** BE-301 (część A), BE-310 (całość)
+**Agent:** właściciel (pomocniczo `backend-dev-expert`; instrukcję krok po kroku można wygenerować skillem `mattpocock-skills:wizard`)
+
+**Część A (przed spike'iem):**
+1. Konto ElevenLabs i wybór planu; klucz API (minimalne uprawnienia, jeśli plan pozwala).
+2. Agent testowy: język polski, polski głos, model TTS i LLM obsługujące polski (dostępność polskiego w STT czasu rzeczywistego i ustawieniach agenta — **do weryfikacji**).
+3. Audio **μ-law 8000 Hz** w obu miejscach: wyjście TTS (sekcja Voice) i format wejściowy (sekcja Advanced).
+4. Pierwsza wiadomość agenta: informacja, że rozmówca rozmawia z AI i że rozmowa jest nagrywana/przetwarzana (przed jakąkolwiek interakcją).
+5. Publiczny tunel HTTPS do lokalnego demo (ngrok, `DEPLOYMENT.md` część C) i `APP_BASE_URL`.
+6. Numer testowy Twilio z Voice URL `…/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` **oraz Status Callback** `…/api/telephony/webhook/twilio?tenantId=<tenant PoC>` (POST) na **globalnym** koncie Twilio (patrz BE-303; Status Callback wymagany od BE-306, `DEPLOYMENT.md` 31.1).
+
+**Część B (przed testami E2E):**
+7. Narzędzie webhook `escalate` → `POST {APP_BASE_URL}/api/webhooks/elevenlabs/tools/escalate`, nagłówek z sekretem typu „Secret”; parametry: `reason`, `summary`, `collected_data`, oraz identyfikator sesji ze zmiennej dynamicznej (BE-305/306).
+8. Post-call webhook (tylko `post_call_transcription`, **bez** `post_call_audio`) → `{APP_BASE_URL}/api/webhooks/elevenlabs/post-call`; zapisać sekret podpisu.
+9. Prompt agenta: scenariusz testowy z liczbami i datami oraz reguły, kiedy eskalować; ustawić krótką retencję konwersacji, jeśli plan pozwala.
+10. W aplikacji (istniejące UI): drzewo IVR z węzłem `VOICEBOT` (ze wskazaną kolejką), reguła routingu numeru testowego na to drzewo, konsultant testowy w kolejce.
+
+**Sekrety:** wyłącznie w zmiennych środowiskowych. `.env.local-demo` jest śledzony przez git — **nie wpisywać tam kluczy**; użyć osobnego, ignorowanego pliku (BE-304).
+
+**Kryteria akceptacji:**
+- [ ] Część A wykonana; rozmowa z agentem po polsku działa w panelu ElevenLabs
+- [ ] Część B wykonana; ID agenta i nazwy zmiennych środowiskowych przekazane wykonawcom (bez wartości sekretów w repozytorium i czacie)
+- [ ] Zapisany plan, limit równoległych rozmów i aktualne stawki (strona cennika miała promocję do 15 grudnia)
+
+**Definicja ukończenia (DoD):** konfiguracja potwierdzona przez właściciela.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-301 (A), BE-310.
+
+### BE-303 – Weryfikacja `X-Twilio-Signature` dla tenanta PoC (warunek wystawienia tunelu)
+
+**Typ:** Bug / Security (weryfikacja)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): poprawka i testy w PR #109; na żywo połączenia przychodzące przechodzą z `TWILIO_SIGNATURE_VALIDATION_ENABLED=true`, a `/voice`, status, `/conference`, `/recording` bez podpisu lub ze złym podpisem zwracają 403
+**Blokuje:** BE-310
+**Agent:** `debug-specialist` (ewentualna poprawka: `backend-dev-expert`)
+
+**Opis:** `TwilioWebhookController#validateTwilioSignature` weryfikuje podpis wyłącznie globalnym `twilioProperties.getAuthToken()`. Zakres tylko w takim stopniu, w jakim dotyczy tenanta PoC.
+
+**Do zweryfikowania (nieodtworzone w działającym systemie):**
+1. Czy tenant PoC / numer testowy działa na koncie globalnym (brak własnego `tenant_twilio_config` lub to samo konto).
+2. Czy w lokalnym demo walidacja jest włączona (`TWILIO_SIGNATURE_VALIDATION_ENABLED`; profil `dev` ją wyłącza).
+3. Metoda buduje URL jako `appBaseUrl + getRequestURI()`, czyli **bez query stringa**. Według udokumentowanego algorytmu Twilio podpis obejmuje pełny URL z query stringiem — jeśli to się potwierdzi, webhooki z `?tenantId=` są przy włączonej walidacji odrzucane.
+
+**Kryteria akceptacji:**
+- [ ] Punkty 1–3 rozstrzygnięte testem (wektor podpisu z SDK Twilio lub prawdziwe żądanie przez tunel)
+- [ ] Połączenie na numer testowy przechodzi z **włączoną** walidacją podpisu; żądanie bez podpisu lub ze złym podpisem → 403
+- [ ] Jeśli potwierdzony punkt 3: poprawka i test regresyjny dla endpointów `/voice`, `/status`, `/conference`, `/recording`
+- [ ] Obsługa tokenu per tenant **nie** wchodzi w zakres — jeśli PoC jej wymaga, zgłosić właścicielowi i założyć osobny ticket
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), wynik zapisany w tickecie.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-310.
+
+### BE-304 – Konfiguracja PoC (flaga, tenant, sekrety z env) i klient register-call
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-301 (GO)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i uruchomienie w lokalnym demo. Konfiguracja: `DEPLOYMENT.md` 31.1
+**Blokuje:** BE-305, BE-307
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ElevenLabsPocProperties` (`elevenlabs.poc.*`): `enabled` (domyślnie `false`), `tenant-id`, `agent-id`, `api-key`, `tool-secret`, `webhook-secret`, `base-url`, timeouty; wszystko z env w `application.yml` i przekazane do kontenera w `docker-compose.local-demo.yml`. Klient HTTP `ElevenLabsClient#registerCall(from, to, direction=inbound, dynamicVariables)` zwracający TwiML (`conversation_initiation_client_data.dynamic_variables`). Dokładny URL i nazwę nagłówka autoryzacji potwierdzić z BE-301.
+
+**Kryteria akceptacji:**
+- [ ] Przy `enabled=false` zachowanie aplikacji bez zmian, a endpointy `/api/webhooks/elevenlabs/**` zwracają 404
+- [ ] `enabled=true` z brakującym `tenant-id`/`agent-id`/sekretem → czytelny błąd startu (lub ERROR i wyłączona funkcja — jeden wariant, udokumentowany)
+- [ ] Connect timeout ≤ 2 s, read timeout ≤ 4 s, bez automatycznych ponowień (Twilio czeka na odpowiedź webhooka)
+- [ ] Odpowiedź inna niż 2xx, pusta lub nie będąca TwiML (`<Response>`) → typowany wyjątek
+- [ ] Klucze i sekrety nie trafiają do logów, gita ani odpowiedzi API; `.env.elevenlabs.local` dodany do `.gitignore` i opisany jako drugi `--env-file`; wartości w `.env.local-demo` bez zmian
+
+**Definicja ukończenia (DoD):** testy jednostkowe klienta (stub HTTP), code review.
+**Zależności:** `Zależy od` BE-301; `Blokuje` BE-305, BE-307.
+
+### BE-305 – Wejście IVR: węzeł `VOICEBOT` obsługiwany przez ElevenLabs register-call
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-304
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): na żywo działa przez menu IVR; fallback z BE-308 wdrożony i sprawdzony
+**Blokuje:** BE-306, BE-307, BE-308, BE-309
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `IvrEngineServiceImpl` (gałąź `VOICEBOT` w `buildTwimlForNode`): gdy flaga włączona i tenant = tenant PoC, zamiast `<Record>` (Whisper) wywołać register-call i zwrócić jego TwiML. Bez nowego typu węzła i bez zmian w edytorze IVR; kolejka docelowa eskalacji = `queueId` węzła. Zapisać w Redis sesję bota (losowy token sesji → `tenantId`, `contactId`, `callSid`, `queueId`; TTL ≥ 24 h, bo post-call webhook może być ponawiany) i przekazać token jako zmienną dynamiczną. Otworzyć etap `VOICEBOT` (`ContactEventService#openVoicebot`).
+
+**Uwagi:** `handleVoiceWebhook` czyści `TenantContext` przed uruchomieniem IVR — ustawiać kontekst jawnie tam, gdzie wymaga go zapis. `buildTwimlForNode` dokleja prompt przez `replace("<Response>", …)` — sprawdzić, czy działa na TwiML z ElevenLabs. Do Redis i zmiennych dynamicznych nie wkładać sekretów.
+
+**Kryteria akceptacji:**
+- [ ] Połączenie na numer testowy tenanta PoC słyszy agenta ElevenLabs, w tym informację o AI i nagrywaniu
+- [ ] Kontakt ma status `IVR` i otwarty etap `VOICEBOT`; sesja połączenia zarejestrowana w adapterze
+- [ ] Inni tenanci i wyłączona flaga: dotychczasowa ścieżka `<Record>`/Whisper bez zmian
+- [ ] Brak `contactId` (tryb degraded) → fallback z BE-308 zamiast rozmowy z botem
+- [ ] Węzeł bez `queueId` → fallback do domyślnej kolejki przy eskalacji, z logiem WARN
+
+**Definicja ukończenia (DoD):** testy jednostkowe, code review.
+**Zależności:** `Zależy od` BE-304; `Blokuje` BE-306, BE-307, BE-308, BE-309.
+
+### BE-306 – Narzędzie `escalate`: uwierzytelniony, idempotentny endpoint przekazujący do kolejki
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-305
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review, na żywo 3 eskalacje do panelu agenta (odebranie, hold, zakończenie, kontakt `COMPLETED`, kontekst w `contact_event`). Znane ograniczenia: L2 (ponowienia tylko w pamięci), L3; niesprawdzone na żywo: ścieżka `unconfirmed` (widoczność konferencji `init`) i porzucenie w kolejce. Poprawki po code review nie miały drugiego przeglądu. B4 w BE-307
+**Blokuje:** BE-308, BE-309, BE-310, FE-190
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/webhooks/elevenlabs/tools/escalate`. Uwierzytelnienie: sekret w nagłówku, porównanie w stałym czasie. `tenantId` i `contactId` **wyłącznie** z sesji bota w Redis (nigdy z body); sesja musi należeć do tenanta PoC. `TenantContext.setTenantId` jawnie, `clear()` w `finally`; zapisy przez repozytoria `TenantAwareRepository`.
+
+Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie połączenia do konferencji `contact-{contactId}` klientem Twilio tenanta (nowa metoda w `TwilioTelephonyAdapter`, TwiML wspólny z `buildWaitInConferenceTwiml`, bez duplikowania), (3) `contactService.updateQueueId` (`IVR` → `QUEUED`), (4) `closeVoicebot`, `closeIvr`, `openQueue`, (5) publikacja `ContactQueuedMessage` (`ivrVariables` wypełnić dla spójności, choć nikt go nie czyta).
+
+**Kontrakt kontekstu** (metadata etapu `VOICEBOT`, JSONB, bez migracji; scalenie metadanych wymaga nowej metody w `ContactEventService`): `bot_provider="ELEVENLABS"`, `handoff_reason` (≤ 500 zn.), `handoff_summary` (≤ 2000 zn.), `collected_data` (mapa string→string, ≤ 20 kluczy, wartość ≤ 200 zn.), `outcome="ESCALATED"`. Dane trafiają przy eskalacji, bo post-call webhook może przyjść dopiero po odebraniu przez konsultanta.
+
+**Uwaga RODO:** w migracjach nie znaleziono anonimizacji `contact_event.metadata` (do weryfikacji) — dlatego PoC tylko na danych testowych; wymóg przed wersją produkcyjną.
+
+**Z code review BE-304/305 (B4, `CR-BACKEND.md`):** po zakończeniu rozmowy w bocie etapy `IVR` i `VOICEBOT` zostają otwarte (obsługa ENDED w `TwilioTelephonyAdapter` zamyka tylko AGENT/HOLD/QUEUE), a kontakt dostaje `ABANDONED`. BE-307 przewiduje zamknięcie tylko `VOICEBOT` — zamknięcie `IVR` też trzeba uwzględnić. Nowe beany i kontrolery PoC oznaczać `@ConditionalOnElevenLabsPoc` (nie `@ConditionalOnProperty`).
+
+**Kryteria akceptacji:**
+- [ ] Brak lub zły sekret → 401; nieznana/wygasła sesja → 404; sesja innego tenanta → odrzucona; w żadnym z tych przypadków brak skutków ubocznych
+- [ ] Udana eskalacja: klient w konferencji, kontakt `QUEUED`, konsultant dostaje `CONTACT_ASSIGNED`, rozmowa dwukierunkowa
+- [ ] Powtórne i równoległe wywołanie dla tej samej sesji → ta sama odpowiedź sukcesu, dokładnie jedno przekierowanie i jedna publikacja (blokada atomowa w Redis)
+- [ ] Błąd przekierowania Twilio → brak publikacji do kolejki, możliwa ponowna próba, odpowiedź pozwalająca botowi poinformować klienta
+- [ ] Błąd po udanym przekierowaniu nie zostawia klienta w konferencji bez wpisu w kolejce (ponowienie lub kolejka domyślna)
+- [ ] Callback zakończenia konferencji i `StatusCallback` działają jak dla zwykłego połączenia (porzucenie → `ABANDONED`)
+- [ ] Prefiks pokryty istniejącymi wpisami w `SecurityConfig` i `PublicPathsConfig`; `PublicPathsSecurityConsistencyMvcTest` zielony i test: żądanie bez JWT dochodzi do kontrolera
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-305; `Blokuje` BE-308, BE-309, BE-310, FE-190.
+
+### BE-307 – Post-call webhook: weryfikacja `ElevenLabs-Signature`, transkrypt i `contact_event`, limit nginx
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-304, BE-305
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review (poprawki bez drugiego przeglądu), `/verify` i próba na żywo: prawdziwa dostawa z poprawnym podpisem → 200, jeden transkrypt (pl), metadane etapu `VOICEBOT` zapisane, `outcome=COMPLETED_BY_BOT` i status `COMPLETED` bez zmian. Algorytm: HMAC-SHA256 z `<t>.<surowe body>`, nagłówek `t=...,v0=...`, tolerancja 30 min. Konfiguracja: `DEPLOYMENT.md` 31.1. Po próbie na żywo: znaczniki TTS (np. `[slow]`) są usuwane z wypowiedzi bota przed zapisem transkryptu
+
+**Otwarte (nie sprawdzone w próbie na żywo, do BE-310):** (P3-2) czy ponowienie ElevenLabs jest podpisane nowym `t` (jeśli nie, ponowienia po 30 min dostaną 401); (P3-3) bez transkrypcji nagrania podsumowanie AI rozmowy z konsultantem powstaje z samej części botowej (`AiSummaryServiceImpl.extractContent`); zmierzyć rozmiar payloadu 10-minutowej rozmowy względem limitu 2 MB (413 nie jest ponawiane).
+**Blokuje:** BE-309, BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/webhooks/elevenlabs/post-call`. Weryfikacja podpisu na **surowym** body przed parsowaniem, z kontrolą wieku znacznika czasu. **Formuła HMAC i tolerancja — do weryfikacji** (strona dokumentacji post-call webhooks ich nie opisuje, odsyła do SDK): ustalić na podstawie kodu oficjalnego SDK i potwierdzić prawdziwą dostawą; nie implementować z pamięci. Korelacja przez token sesji z `data.conversation_initiation_client_data.dynamic_variables`. Zapis: transkrypt (z oznaczeniem mówcy) przez `ContactService#saveTranscription(..., "pl")`; do metadanych etapu `VOICEBOT`: `conversation_id`, `call_duration_secs`, `cost` (jednostkę zweryfikować), powód zakończenia. Etapy `VOICEBOT` i `IVR` zamyka już BE-312 (B4 z code review BE-304/305); rozmowa zakończona przez bota ma `outcome="COMPLETED_BY_BOT"` — nie nadpisywać. Metadane scalać przez `ContactEventService#mergeVoicebotMetadata` (BE-306) i nie nadpisywać `outcome="ESCALATED"`.
+
+**nginx:** dedykowane `location ^~ /api/webhooks/elevenlabs/` w `nginx/nginx-local-demo.conf` z `client_max_body_size 2m` (propozycja; zmierzyć realny rozmiar dla 10-minutowej rozmowy) i taki sam limit w aplikacji. Audio webhook pozostaje wyłączony.
+
+**Uwagi:** nagranie konferencji jest później transkrybowane i zapisywane jako osobny wiersz (`TwilioRecordingDownloadServiceImpl`); odczyt bierze najnowszy — spóźnione ponowienie webhooka nie może przesłonić transkryptu rozmowy z konsultantem (deduplikacja). Bez eskalacji kontakt `IVR` po rozłączeniu dostanie prawdopodobnie `ABANDONED` — znane ograniczenie PoC, tylko udokumentować.
+
+**Kryteria akceptacji:**
+- [ ] Zły/brakujący podpis lub przeterminowany znacznik → 401, nic nie zapisane
+- [ ] Poprawna dostawa → 200, transkrypt i metadane zapisane pod właściwym tenantem (kontekst ustawiony jawnie)
+- [ ] Ta sama `conversation_id` dostarczona dwukrotnie → 200 i brak duplikatu
+- [ ] `post_call_audio` i nieznane typy → 200 bez zapisu; nieznane pola payloadu nie powodują błędu; nieznana sesja → 200 z logiem WARN
+- [ ] Body ponad limit → 413; treść transkryptu nie trafia do logów
+- [ ] Prefiks publiczny pokryty w obu listach (jak BE-306); `nginx -t` przechodzi
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-304, BE-305; `Blokuje` BE-309, BE-310.
+
+### BE-308 – Fallback: niedostępny ElevenLabs, zerwany strumień, nieudana eskalacja
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-305, BE-306
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i próby na żywo (normalne zakończenie przez bota, ElevenLabs nieosiągalny → komunikat i kolejka, eskalacja). Zakończenie przez bota rozpoznawane po `termination_reason` (w `processing`). Otwarte osobno: status kontaktu i etapy po rozmowie zakończonej w bocie. Niesprawdzone na żywo: zerwanie strumienia w trakcie rozmowy. Poprawki po code review bez drugiego przeglądu; L2 pozostaje
+**Blokuje:** BE-309, BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** Klient nigdy nie może zostać rozłączony ani zostawiony w ciszy. (a) Błąd/timeout register-call → krótki komunikat po polsku i przekierowanie do kolejki węzła (reuse `routeDirectlyToQueue`, z zamknięciem etapów `VOICEBOT`/`IVR`). (b) Strumień kończy się w trakcie rozmowy (awaria, limit równoległości, brak środków) bez eskalacji → `<Redirect>` po `<Connect>` na endpoint Twilio (z walidacją podpisu), który rozróżnia normalne zakończenie od awarii i w razie awarii kieruje do kolejki. Wykonalność (b) i sposób rozróżnienia zależą od wyników BE-301.
+
+**Z code review BE-304/305 (B2, `CR-BACKEND.md`):** przy `voicebot.enabled=true`, po nieudanym register-call, odpowiedź Whispera z `continueConversation` i pustym `responseText` powoduje ponowne wywołanie ElevenLabs w środku dialogu i drugi etap `VOICEBOT` (`IvrEngineServiceImpl#buildVoicebotTwiml`). Rozstrzygnąć przy docelowym fallbacku.
+
+**Kryteria akceptacji:**
+- [ ] Zły klucz API / nieosiągalny host / timeout → klient w kolejce, łączny czas ciszy ≤ 6 s, log ERROR
+- [ ] Zakończenie strumienia w trakcie rozmowy bez eskalacji → klient w kolejce (albo udokumentowane NIEWYKONALNE z BE-301 i zaakceptowane przez właściciela)
+- [ ] Eskalacja i fallback nie mogą oba zakolejkować kontaktu (wspólna blokada idempotencji z BE-306)
+- [ ] Normalne zakończenie rozmowy przez bota → rozłączenie bez trafiania do kolejki
+
+**Definicja ukończenia (DoD):** testy jednostkowe, próba ręczna z błędnym kluczem, code review.
+**Zależności:** `Zależy od` BE-305, BE-306; `Blokuje` BE-309, BE-310.
+
+### BE-309 – Testy integracyjne i regresyjne ścieżki PoC
+
+**Typ:** Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-305, BE-306, BE-307, BE-308
+**Status:** ✅ Ukończone (2026-12-09; EPIC-34): testy, code review (uwagi poprawione, bez drugiego przeglądu), `/verify` zielone (frontend 1683 testy; backend 5135 testów, 0 błędów, 3 pominięte, w tym dwa testy `@Disabled` dokumentujące błędy produkcyjne: zapisy statusu kontaktu pod rolą bez `BYPASSRLS` — w zakresie BE-149 — oraz duplikat kontaktu przy ponowionym `/voice` — BE-317, test `repeatedVoiceWebhookKeepsOneContact`)
+**Blokuje:** BE-310
+**Agent:** `test-suite-expert`
+
+**Opis:** Testy ponad jednostkowe z poprzednich ticketów, ze stubem ElevenLabs i mockiem Twilio (bez sieci i prawdziwych kluczy).
+
+**Kryteria akceptacji:**
+- [x] Scenariusz end-to-end: voice webhook → TwiML bota → `escalate` → kontakt `QUEUED` + publikacja → post-call → transkrypt i metadane
+- [x] Post-call przed i po eskalacji; duplikaty; równoległy `escalate`; izolacja tenantów; wyłączona flaga (flaga: `ElevenLabsPocConfigurationTest` i `ElevenLabsPostCallWithoutSecretMvcTest`, poza testem E2E)
+- [x] Test na Testcontainers dla scalania metadanych etapu `VOICEBOT` (partycjonowana `contact_event`, RLS)
+- [x] `/verify` zielone (JDK 25)
+
+**Definicja ukończenia (DoD):** testy w CI, code review.
+**Zależności:** `Zależy od` BE-305..BE-308; `Blokuje` BE-310.
+
+### BE-310 – Ewaluacja PoC i raport go/no-go
+
+**Typ:** Documentation / Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-302, BE-303, BE-306, BE-307, BE-308, BE-309, FE-190
+**Status:** 🔧 W toku (zestaw do ewaluacji gotowy 2026-12-09: `documentation/elevenlabs/poc-test-plan.md`, arkusz, `scripts/poc-eval/`; rozmowy i akceptacja progów czekają na właściciela; EPIC-34)
+**Blokuje:** brak (decyzja o voicebocie produkcyjnym)
+**Agent:** `test-suite-expert` (scenariusze i zestawienie wyników); rozmowy i decyzja: właściciel
+
+**Opis:** Skrypt testowy (zdania referencyjne, zestaw liczb i dat, scenariusze eskalacji i awarii), wykonanie rozmów, pomiar wg tabeli progów w nagłówku epiku, raport `documentation/elevenlabs/poc-report.md`. Opóźnienie mierzyć z nagrania rozmowy (czy ElevenLabs udostępnia metryki opóźnień per tura — do weryfikacji). Koszt: ElevenLabs + LLM z panelu/`metadata.cost`, Twilio z logów połączeń (w tym ewentualna opłata za Media Streams — do weryfikacji).
+
+**Kryteria akceptacji:**
+- [ ] Progi zaakceptowane lub poprawione przez właściciela **przed** testami
+- [ ] Min. 30 rozmów i 20 prób przekazania; wyniki w tabeli: próg / wynik / PASS-FAIL
+- [ ] Średni koszt na rozmowę i na minutę z rozbiciem na składniki
+- [ ] Lista ograniczeń i otwartych kwestii dla wersji produkcyjnej (DPA, rezydencja UE, retencja, anonimizacja `contact_event`, klucze per tenant, status kontaktu bez eskalacji, nagranie części z botem)
+- [ ] Rekomendacja i decyzja właściciela GO / NO-GO / powtórzyć z poprawkami
+- [ ] Po testach flaga PoC wyłączona, tunel zamknięty
+
+**Definicja ukończenia (DoD):** raport zatwierdzony przez właściciela.
+**Zależności:** `Zależy od` BE-302, BE-303, BE-306..BE-309, FE-190; `Blokuje` brak.
+
+### BE-312 – Status kontaktu i etapy po rozmowie zakończonej w bocie; przekierowanie po udanej eskalacji
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-308
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i próby na żywo (pożegnanie → `COMPLETED`/`COMPLETED_BY_BOT`, rozłączenie w trakcie → `ABANDONED`; etapy IVR i VOICEBOT zamknięte). Poprawki po code review bez drugiego przeglądu
+**Blokuje:** BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** Z testów na żywo. (1) Rozmowa zakończona przez bota dostawała `ABANDONED`, a etapy `IVR` i `VOICEBOT` zostawały otwarte. (2) Po udanej eskalacji Twilio potrafi wykonać `<Redirect>` po `<Connect>`; skutek jest nieszkodliwy (ta sama konferencja, bez drugiego kolejkowania), błędne były komentarze w kodzie.
+
+**Decyzja właściciela:** zakończenie przez bota (`HANGUP_END_CALL`) → `COMPLETED`; rozłączenie klienta w trakcie rozmowy z botem → `ABANDONED`; w obu przypadkach etapy zamknięte. Zaakceptowane: rozmowy `COMPLETED` w bocie wchodzą do liczników i czasu obsługi platformy i obniżają FCR.
+
+**Kryteria akceptacji:**
+- [x] `HANGUP_END_CALL`: warunkowo `IVR` → `COMPLETED` przed zwróceniem TwiML, wynik `COMPLETED_BY_BOT`, zamknięte `VOICEBOT` i `IVR`; błąd zapisu nie zmienia TwiML
+- [x] Koniec połączenia (każde, także bez bota i bez sesji w Redis) zamyka otwarte `VOICEBOT` i `IVR`, bez zmiany wyników `ESCALATED`/`FALLBACK`
+- [x] Stream-end po udanej eskalacji zwraca TwiML konferencji bez drugiego kolejkowania; linia `Stream end:` ma `handoffDone`
+
+**Definicja ukończenia (DoD):** testy, code review, próba na żywo.
+**Zależności:** `Zależy od` BE-308; `Blokuje` BE-310.
+
+---
+
+### BE-313 – API odczytu transkryptów kontaktu: `GET /api/contacts/{id}/transcriptions`
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-307
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review (uwagi Low poprawione, bez drugiego przeglądu), `/verify` i potwierdzenie właściciela w działającej aplikacji (2026-12-08). OD-1 = wariant domyślny (AGENT nie czyta transkryptu kontaktu bez `agentId`); obejścia tej reguły starszymi ścieżkami: BE-315, BE-316
+**Blokuje:** FE-191
+**Agent:** `backend-dev-expert`
+
+**Opis:** Dziś żaden endpoint REST nie zwraca transkryptu, a `ContactService#findTranscriptionContent` daje tylko najnowszy wiersz (używa go `AiSummaryServiceImpl` — bez zmian). Kontakt może mieć kilka wierszy `contact_transcription`: rozmowę z botem ElevenLabs (BE-307, `created_at` = początek kontaktu) i późniejszy transkrypt nagrania konferencji z konsultantem (`TwilioRecordingDownloadServiceImpl`, tylko przy włączonym voicebocie Whisper). Endpoint zwraca **wszystkie**, żeby nowszy nie zasłaniał części botowej. Tylko odczyt, bez migracji schematu (indeks po `contact_id` istnieje).
+
+**Kontrakt:** `200` z tablicą (może być pusta), kolejność `created_at ASC`, potem `transcription_id`:
+
+```json
+[
+  { "transcriptionId": "…", "source": "VOICEBOT", "language": "pl",
+    "segments": [ { "speaker": "BOT", "text": "Dzień dobry…" }, { "speaker": "CUSTOMER", "text": "Chcę…" } ] },
+  { "transcriptionId": "…", "source": "RECORDING", "language": "pl",
+    "segments": [ { "speaker": null, "text": "cała treść jednym blokiem" } ] }
+]
+```
+
+- Tabela nie ma kolumny źródła. `VOICEBOT` = treść zaczyna się od `Bot: ` lub `Klient: ` (stałe `AGENT_LABEL`/`CALLER_LABEL` z `ElevenLabsPostCallService`). Linia bez prefiksu to dalszy ciąg poprzedniej wypowiedzi (wiadomość może zawierać `\n`). Każda inna treść = `RECORDING`.
+- Transkrypt Whisper nie ma podziału na mówców (`voicebot/app/asr.py` oddaje samo `text`): jeden segment, `speaker=null`, bez zgadywania.
+- Wiersze o identycznej treści (ponowne przetworzenie nagrania; `saveTranscription` nie deduplikuje) zwracane raz.
+- Odczyt działa także przy wyłączonej fladze PoC (parser nie może zależeć od beana `@ConditionalOnElevenLabsPoc`).
+- Bez filtra kanału i bez paginacji: kontakt bez wierszy → `[]`, nie `404`.
+
+**Dostęp (transkrypt to dane osobowe):** role `ADMIN`, `SUPERVISOR`, `AGENT`; zawsze w obrębie tenanta; kontakt nieistniejący lub obcego tenanta jak w `/recording`. `AGENT` tylko gdy `contact.agentId` = jego ID, w przeciwnym razie `409` (konwencja `InvalidOperationException`).
+
+> **DECYZJA WŁAŚCICIELA (OD-1):** czy konsultant ma czytać transkrypt kontaktu **bez** `agentId` (np. rozmowy zakończone w całości w bocie lub porzucone)? `/{id}`, `/recording`, `/events` i `/email-preview` na to pozwalają (wyjątek uzasadniony w kodzie połączeniem jeszcze nieodebranym), a `/customer/{customerId}` pokazuje konsultantowi całą historię klienta, więc taki kontakt da się otworzyć. **Domyślnie w tym tickecie: nie** (mniejszy dostęp; widzą go SUPERVISOR/ADMIN). Wariant alternatywny: reguła identyczna jak w `/recording`. Reguł innych endpointów ten ticket nie zmienia.
+
+**Anonimizacja i retencja:** `anonymize_customer` (V096) usuwa wiersze, a retencja `TRANSCRIPTS` (90 dni) czyści je niezależnie od kontaktu → w obu przypadkach `200 []`; bez dodatkowych flag w odpowiedzi.
+
+**Kryteria akceptacji:**
+- [ ] Kontakt z transkryptem bota i nagrania zwraca oba, bot pierwszy (test integracyjny)
+- [ ] Parsowanie: prefiksy → `BOT`/`CUSTOMER` bez prefiksu w `text`; wypowiedź wieloliniowa pozostaje jednym segmentem; transkrypt Whisper → jeden segment `speaker=null`
+- [ ] Testy dostępu: AGENT własny `200`, cudzy `409`, bez `agentId` `409` (lub wg OD-1); SUPERVISOR i ADMIN `200`; bez tokenu `401`; obcy tenant nie dostaje danych
+- [ ] Brak wierszy (także po anonimizacji i purge) → `200 []`
+- [ ] Treść transkryptu nie trafia do logów; endpoint opisany w OpenAPI
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** edycja, usuwanie, wyszukiwanie, eksport; audyt odczytów; diaryzacja Whisper; migracje schematu.
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-307; `Blokuje` FE-191.
+
+---
+
 ## Bez epiku
 
-**Ukończone 23/28** · ✅ 23 · 🔧 0 · ⬜ 5 · 🚫 0 (podsekcje łącznie; ⬜: BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
+### BE-311 – NPE przy `ApiException` z błędu sieciowego Twilio (`e.getCode() == 20404`)
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-08, z code review BE-306, `CR-BACKEND.md`)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** W SDK Twilio 10.9.1 `NetworkHttpClient.makeRequest` zamienia `IOException` na `ApiException` z `code` i `statusCode` równymi `null` (potwierdzone w bytecode). `TwilioTelephonyAdapter` porównuje `e.getCode() == 20404` (rozpakowanie `Integer`), więc błąd sieci kończy się NPE zamiast obsługi błędu — m.in. przy rozłączaniu rozmowy przez konsultanta (w chwili przeglądu linie ok. 995, 1019, 1978, 2295; szukać po `getCode() ==`). Przy okazji zweryfikować kontrakt `initiateCall` z BE-238, który zakłada, że `ApiException` oznacza odrzucenie przez Twilio (niezweryfikowane: timeout może być tam klasyfikowany jako odrzucenie).
+
+**Kryteria akceptacji:**
+- [ ] Błąd sieciowy w każdym z tych miejsc nie powoduje NPE i daje ten sam skutek co inne błędy Twilio (test z `new ApiException(msg, new SocketTimeoutException())`)
+- [ ] Kontrakt `initiateCall` dla błędu sieciowego zweryfikowany testem: wynik „nieznany”, bez natychmiastowego ponownego dzwonienia
+
+**Definicja ukończenia (DoD):** testy jednostkowe, code review.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+**Ukończone 23/33** · ✅ 23 · 🔧 0 · ⬜ 10 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-315, BE-316, BE-317, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
+
+### BE-314 – RODO: spóźnione nagranie i transkrypt wracają do kontaktu po anonimizacji klienta
+
+**Typ:** Bug / RODO
+**Priorytet:** Must Have — anonimizacja (art. 17) jest po cichu cofana: nagranie i treść rozmowy wracają do bazy i S3 i są znów dostępne (`/recording`, a po BE-313 także transkrypt)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-08 na prośbę właściciela, z analizy kodu przy BE-313)
+**Blokuje:** brak; powiązane: BE-307 ✅ (zabezpieczenie w ścieżce ElevenLabs), BE-313 ⬜
+**Agent:** `backend-dev-expert` (przy migracji także `db-schema-architect`)
+
+**Opis:** `anonymize_customer` (ostatnia wersja: V146) zeruje `contact.recording_url`, `notes`, `remote_address`, `channel_metadata`, usuwa transkrypty i podsumowania AI, a po commicie `GdprServiceImpl` kasuje z S3 tylko klucze istniejące w chwili anonimizacji. `TwilioRecordingDownloadServiceImpl#downloadAndStoreSync` nie sprawdza anonimizacji i po niej: (1) wysyła nagranie do S3, (2) ustawia z powrotem `recording_url`, (3) przy włączonym voicebocie Whisper zapisuje transkrypt.
+
+**Potwierdzone czytaniem kodu (nie uruchomione, bez testu odtwarzającego):**
+- Wszystkie trzy zapisy są bezwarunkowe (`saveRecordingUrlToContact` → `ContactRepository#updateRecordingUrl`; `saveTranscription`).
+- Anonimizację odrzuca tylko rekord kampanii `DIALING` lub callback `PROCESSING` (`GdprRepository#hasInProgressRecords`), więc np. trwająca rozmowa przychodząca jej nie blokuje.
+- Kontakt da się nadal ustalić po anonimizacji: z nazwy konferencji `contact-{id}` oraz w ścieżce zapasowej `TwilioTelephonyAdapter`, która przekazuje `contactId`. Samo wyszukanie po `CallSid` zawodzi, dopóki `channel_metadata` jest puste.
+- Druga ścieżka zapisu nagrania, `RecordingServiceImpl#onCallHangup` (plik z `audioFilePath` lub stub poza Twilio), również uploaduje i ustawia `recording_url` bez sprawdzenia → w zakresie.
+- **Podsumowanie AI:** ścieżka nagrania go nie tworzy (jedyne wywołanie to ręczne `POST` generowania w `ContactController`). Przywrócony transkrypt można jednak ręcznie streścić, więc PII trafiłoby też do `contact_ai_summary`; naprawa zapisu transkryptu to zamyka.
+
+**Nie sprawdzone:** rzeczywista kolejność i opóźnienia callbacków Twilio (w tym czy callback nagrania konferencji przychodzi bez `CallSid`) oraz częstość zjawiska; czy na którymś środowisku są już przywrócone dane.
+
+**Sygnał „kontakt zanonimizowany”:** BE-307 (`ElevenLabsPostCallService`) pomija kontakt z pustym `channel_metadata`. Dla tej ścieżki **ten sygnał nie jest wiarygodny**:
+- `TwilioTelephonyAdapter` przy każdym StatusCallback z sesją mającą `contactId` woła `backfillCallSidInMetadata`, a ta dopisuje `sip_call_id` właśnie wtedy, gdy go brak — także do `{}` po anonimizacji (przychodzące i wychodzące). Wtedy sygnał znika, a wyszukanie po `CallSid` znów działa.
+- `PATCH /api/contacts/{id}` może ustawić `channel_metadata`.
+- Odwrotnie: kontakt, który nigdy nie dostał metadanych (np. utworzony przez `POST /api/contacts` bez nich), wygląda jak zanonimizowany. Kontakty wychodzące z obecnego `persistOutboundContact` mają `sip_call_id` już przy INSERT (komentarz przy backfillu twierdzący inaczej jest nieaktualny).
+- `customer.is_deleted` też nie wystarcza: anonimizacja obejmuje również kontakty dopasowane po identyfikatorze, bez `customer_id`.
+
+**Propozycja:** jawny znacznik, np. `contact.anonymized_at`, ustawiany przez `anonymize_customer` dla **wszystkich** kontaktów podmiotu (także tych, w których nie ma już czego czyścić). Wymaga nowej migracji i ticketu DB. Ten sam warunek zastosować w BE-307.
+
+**Kryteria akceptacji:**
+- [ ] Test integracyjny odtwarzający błąd: anonimizacja → callback nagrania → brak `recording_url`, brak transkryptu, brak obiektu w S3
+- [ ] To samo dla `onCallHangup` oraz dla ścieżki z nazwą konferencji i z jawnym `contactId`
+- [ ] Anonimizacja wykonana w trakcie pobierania, uploadu lub transkrypcji (Whisper do 60 s): zapis jest warunkowy i atomowy względem anonimizacji, a wysłany już obiekt S3 zostaje usunięty (test)
+- [ ] Późny StatusCallback po anonimizacji nie dopisuje `sip_call_id` (test)
+- [ ] Post-call ElevenLabs używa tego samego sygnału (regresja BE-307)
+- [ ] Kontakty niezanonimizowane, także wychodzące, zapisują nagranie i transkrypt jak dotąd
+- [ ] Pominięcie logowane z `contactId`, bez treści i danych osobowych
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** usuwanie nagrań przechowywanych po stronie Twilio (w kodzie nie znalazłem takiego usuwania — do osobnej decyzji właściciela); wyścig ręcznego generowania podsumowania AI z anonimizacją; porządkowanie danych już przywróconych (po sprawdzeniu środowisk).
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-315 – Bezpieczeństwo: endpointy kontaktu bez sprawdzenia właściciela (w tym podsumowanie AI cudzej rozmowy)
+
+**Typ:** Bug / Bezpieczeństwo (kontrola dostępu)
+**Priorytet:** Must Have — dowolny `AGENT` tenanta dostaje treść i dane osobowe z cudzych kontaktów; identyfikatory podaje mu `/api/contacts/customer/{customerId}`; omija też regułę OD-1 z BE-313
+**Złożoność:** M
+**Zależy od:** BE-313 (reguła dostępu do transkryptów)
+**Status:** ⬜ Do zrobienia (założony 2026-12-08; z code review BE-313, `CR-BACKEND.md`; luka istniała wcześniej)
+**Blokuje:** brak; powiązane: BE-313, BE-316
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/contacts/{id}/ai-summary` (`ContactController#generateAiSummary` → `AiSummaryServiceImpl#generateSummary`) nie przyjmuje użytkownika ani roli. `AGENT` dostaje streszczenie najnowszego transkryptu dowolnego kontaktu `PHONE` w tenancie (lub treści e-maila dla `EMAIL`), o ile tenant ma konfigurację AI; wynik jest zapisywany w `contact_ai_summary`, a treść wysyłana do dostawcy AI.
+
+**Pozostałe endpointy `ContactController` z tą samą luką (w zakresie):**
+
+| Endpoint | Co dziś może `AGENT` na cudzym kontakcie |
+|---|---|
+| `GET /{id}/related` | numery, adresy, imiona i nazwiska z powiązanych kontaktów i callbacków; Javadoc obiecuje pustą listę dla cudzego kontaktu, kod tego nie robi |
+| `POST /{id}/accept` | dla kontaktu `ACTIVE` zwrot idempotentny **przed** sprawdzeniem właściciela → pełny `ContactResponse` (adres, notatki, metadane) |
+| `POST /{id}/abandon` | to samo dla kontaktu w stanie końcowym |
+| `GET /{id}/available-dispositions` | tylko lista dyspozycji kampanii/kolejki (niska waga) |
+
+**Potwierdzone czytaniem kodu; niczego nie uruchomiono i nie ma testu odtwarzającego.**
+
+**Oczekiwane zachowanie:**
+- `ai-summary`: ta sama reguła co `getTranscriptions` (BE-313) — `AGENT` tylko gdy `contact.agentId` = jego ID (także bez `agentId` → odmowa, `409`); `SUPERVISOR`/`ADMIN` bez zmian. Odmowa przed wywołaniem dostawcy AI i przed zapisem. Regułę ma mieć jedno wspólne miejsce.
+- `accept`/`abandon`: sprawdzenie właściciela przed zwrotem idempotentnym; ponowienie przez właściciela nadal `200`.
+- `related`: jak w Javadoc (cudzy kontakt → `200 []`). `available-dispositions`: reguła jak w `getContact`.
+
+**Uwaga o regresji:** frontend woła `ai-summary` z panelu dyspozycji i karty e-mail (`app-ai-summary-panel`). Po transferze konsultant może mieć otwarty kontakt `TRANSFERRED` należący do poprzedniego agenta (`setDisposition` ma dla niego wyjątek) — przy nowej regule dostanie odmowę; sprawdzić ten scenariusz i potwierdzić z właścicielem, czy to akceptowalne.
+
+**Kryteria akceptacji:**
+- [ ] `ai-summary`: własny `200`; cudzy i bez `agentId` `409`, bez wywołania `AiSummaryClient` i bez wiersza w `contact_ai_summary`; `SUPERVISOR`/`ADMIN` `200`
+- [ ] `accept`/`abandon` na cudzym kontakcie `ACTIVE` / zakończonym → `409`, bez danych kontaktu; idempotencja właściciela zachowana
+- [ ] `related` i `available-dispositions` wg opisu (testy)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** dopuszczenie kontaktów bez `agentId` w `/{id}`, `/recording`, `/events`, `/email-preview`; `/customer/{customerId}` (cała historia klienta dla agenta to zachowanie zamierzone). **Do osobnego ticketu (poza `ContactController`, ta sama klasa luki, wg czytania kodu):** `GET /api/contacts/{id}/social/messages` i `POST /api/contacts/{id}/social/message` (`SocialContactController`) oraz `GET /api/email/contacts/{contactId}/message` (`EmailController`) nie sprawdzają właściciela.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-313; `Blokuje` brak.
+
+---
+
+### BE-316 – Bezpieczeństwo: `AGENT` może przypisać sobie kontakt bez agenta (`PATCH /api/contacts/{id}`, `answer`)
+
+**Typ:** Bug / Bezpieczeństwo (kontrola dostępu)
+**Priorytet:** Must Have — dwoma żądaniami `AGENT` zyskuje prawa właściciela (transkrypt, nagranie, podsumowanie AI), omijając OD-1, i fałszuje przypisanie kontaktu w raportach
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-08; z code review BE-313, `CR-BACKEND.md`; luka istniała wcześniej)
+**Blokuje:** brak; powiązane: BE-313, BE-315
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ContactServiceImpl#updateContact` pozwala `AGENT` zmieniać kontakt bez `agentId` i zapisuje przekazane `agentId` (`patchIfUnchanged`). `rejectAgentOnUnownedQueuedAsync` chroni tylko kontakty `EMAIL`/`SOCIAL` w `QUEUED`, więc kontakt `PHONE` w dowolnym statusie (np. zakończony w bocie) da się przejąć przez `{"agentId": "<własne id>"}`. Na własnym kontakcie `AGENT` może też w ten sposób przepisać go na innego użytkownika.
+
+**Druga droga (w zakresie):** `POST /api/telephony/calls/{callId}/answer` przyjmuje jako `callId` UUID kontaktu, ignoruje błąd adaptera telefonii i woła `assignAgent` bez sprawdzenia, czy kontakt był temu agentowi przydzielony. `assignAgent` zapisuje dla kontaktu bez agenta w statusie `QUEUED`/`ASSIGNED`/`ACTIVE`, dowolnego kanału.
+
+**Czy coś legalnego zależy od zmiany `agentId` przez agenta:**
+- Frontend: **nie** — w `frontend/src/app` nie ma wywołania `PATCH /api/contacts/{id}` ani `POST /api/contacts`; jedyny `PATCH` kontaktu to `/{id}/disposition`.
+- Backend: `updateContact` woła tylko `ContactController`; przydział idzie przez routing i `assignAgent`.
+- `answer` to zwykła ścieżka odbierania telefonu — nie wolno jej zepsuć (także dla połączeń przypisywanych dopiero przy odebraniu, konsultacji i transferu).
+- Nie sprawdzone: klienci zewnętrzni API.
+
+**Potwierdzone czytaniem kodu; niczego nie uruchomiono i nie ma testu odtwarzającego.**
+
+**Propozycja:** dla roli `AGENT` odrzucać w `PATCH` każde `agentId` różne od obecnego (`409`), także własne dla kontaktu bez agenta. W `answer` pozwolić na przypisanie tylko, gdy kontakt rzeczywiście był temu agentowi zaoferowany (źródło prawdy o ofercie do ustalenia — nie analizowane). `POST /api/contacts` też przyjmuje dowolne `agentId` od agenta: sprawdzić i ograniczyć do własnego lub pustego.
+
+**Kryteria akceptacji:**
+- [ ] `AGENT`: `PATCH` z `agentId` na kontakcie bez agenta → `409`, `agent_id` bez zmian, transkrypt nadal `409`
+- [ ] `AGENT`: `PATCH` przepisujący własny kontakt na inną osobę → `409`; pozostałe pola `PATCH` działają jak dotąd
+- [ ] `SUPERVISOR`/`ADMIN` mogą zmieniać `agentId`
+- [ ] `answer` z UUID kontaktu niezaoferowanego agentowi nie przypisuje go; odebranie zaoferowanego połączenia, konsultacja i transfer działają (testy)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** kontrole odczytu z BE-315; korekta historycznych przypisań.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`, próba odebrania połączenia na local-demo.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-317 – Telefonia: ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (konsultant trafia do złej konferencji)
+
+**Typ:** Bug
+**Priorytet:** Should Have — skutek ciężki (zgubiona rozmowa: brak dźwięku, osierocony kontakt w kolejce), ale częstość ponowień `/voice` przez Twilio nie jest zmierzona i nie ma przypadku z produkcji ani z lokalnego demo; podnieść do Must Have, jeśli logi pokażą powtórzone `CallSid`
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-34 nie obejmuje, bo błąd nie dotyczy tylko bota; z BE-309)
+**Blokuje:** brak; powiązane: BE-309 ✅
+**Agent:** `backend-dev-expert`
+
+**Opis:** `TwilioWebhookController#handleVoiceWebhook` przy każdym wywołaniu tworzy kontakt (`contactService.createContact`, `sip_call_id` = `CallSid`), bez sprawdzenia, czy kontakt dla tego `CallSid` już istnieje. Sesję połączenia rejestruje `TwilioTelephonyAdapter#registerIncomingCall`, który jest idempotentny i **zachowuje pierwszą** sesję (a więc pierwszy `contactId`). TwiML odpowiedzi jest zaś budowany z `contactId` nowego kontaktu (konferencja `contact-{contactId}` w `IvrEngineServiceImpl`). Skutki:
+- dzwoniący czeka w konferencji drugiego kontaktu, a sesja wskazuje pierwszy;
+- po StatusCallback jeden kontakt jest `ABANDONED`, drugi zostaje `QUEUED` (martwy wpis w kolejce);
+- `answerCall` — **z czytania kodu, niezweryfikowane**: konsultant jest dołączany do konferencji kontaktu z sesji, czyli pierwszego, więc bez dźwięku.
+
+**Dowód:** wyłączony test `repeatedVoiceWebhookKeepsOneContact` w `backend/app/src/test/java/com/contactcenter/domain/voicebot/elevenlabs/ElevenLabsPocFlowE2ETest.java` (`@Disabled`; po włączeniu nie przechodzą wszystkie trzy asercje: liczba kontaktów, konferencja dzwoniącego, statusy po rozłączeniu). W bazie nie ma unikalności `sip_call_id` (kontakt jest tabelą partycjonowaną, więc indeks unikalny musiałby zawierać klucz partycji).
+
+**Nie sprawdzone:** jak często Twilio faktycznie powtarza `/voice` (timeout, błąd 5xx, błąd połączenia); czy koniec konferencji sprząta drugi kontakt (test pokazuje, że nie po StatusCallback); czy inne punkty tworzące kontakt z webhooka mają ten sam problem.
+
+**Propozycja:** idempotencja po `CallSid`, a nie po numerze dzwoniącego. `CallSid` jest identyfikatorem połączenia nadawanym przez Twilio i już jest kluczem sesji (`registerIncomingCall`) oraz `sip_call_id`. W webhooku: pod blokadą `pg_advisory_xact_lock` z kluczem `tenant + CallSid` (wzorzec z `ContactTranscriptionRepository#saveIfAbsent`; unikalny indeks odpada przez partycjonowanie) znaleźć istniejący kontakt (`findContactIdByCallSid`) i go użyć, w przeciwnym razie utworzyć. Blokada pokrywa też równoległe duplikaty. Dla ponowienia TwiML ma wskazywać konferencję tego samego kontaktu, a ścieżka bota nadal dostaje nowy token i nowe `register-call` (test `repeatedVoiceWebhookStillReachesTheBot` musi pozostać zielony).
+
+**Kryteria akceptacji:**
+- [ ] Włączony i zielony test `repeatedVoiceWebhookKeepsOneContact` (usunięty `@Disabled`)
+- [ ] Test równoległych duplikatów tego samego `CallSid`: jeden kontakt
+- [ ] Różne `CallSid` (także ten sam numer dzwoniącego) nadal dają osobne kontakty
+- [ ] Ścieżki bez bota (kolejka bezpośrednio, IVR) objęte tym samym zachowaniem; błąd odnalezienia nie powstrzymuje obsługi połączenia (tryb degraded jak dotąd)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** deduplikacja istniejących kontaktów; połączenia wychodzące.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
 
 ### Bez epiku – Infrastruktura i Fundament
 

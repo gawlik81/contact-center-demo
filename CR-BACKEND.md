@@ -7435,3 +7435,221 @@ _None identified._
 
 ### Summary
 4/5 - rdzen poprawki poprawny; przed wdrozeniem warto zamknac S1 (walidacja formatu SID) i S2 (fail-closed tylko dla podpisu tenanta).
+
+## Review: EPIC-34 BE-304 + BE-305 (voicebot ElevenLabs PoC), niezacommitowane na feature/elevenlabs-poc - 2026-12-08
+
+Pliki: `domain/voicebot/elevenlabs/*`, `IvrEngineServiceImpl`, `ContactEventService(Impl)`, `application.yml`, `docker-compose.local-demo.yml`, testy. Pelny `mvn test -pl app` przeszedl przed review (4869/0), testow nie uruchamiano ponownie. Brak blockerow.
+
+### Bugs / Critical Issues
+- **B1 (Low) `ElevenLabsClient.java:40`, `ElevenLabsBotSessionStore.java:15`, `ElevenLabsVoicebot.java:21`** - `ELEVENLABS_POC_ENABLED=1|yes|on` binduje sie jako `enabled=true` (walidacja przechodzi), ale `havingValue="true"` nie pasuje, wiec beany nie powstaja: funkcja wylaczona bez komunikatu, wbrew "bledna konfiguracja zatrzymuje start". Fix: w `validate()` wymagac doslownie `true` albo wspolny warunek bindujacy Boolean.
+- **B2 (Low, przy `voicebot.enabled=true`) `IvrEngineServiceImpl.java:586-605` -> `:679`** - po nieudanym register-call rozmowa idzie na `<Record>`; gdy Whisper zwroci `continueConversation` z pustym `responseText`, `buildTwimlForNode` ponawia ElevenLabs w srodku dialogu i otwiera drugi etap VOICEBOT. Rozstrzygnac w BE-308.
+- **B3 (Low) `ElevenLabsVoicebot.java:75-93`** - po bledzie register-call sesja (token wazny 48 h) zostaje w Redis, choc rozmowa idzie inna sciezka; od BE-306 token eskalowalby ja nadal. Fix: usuwac sesje w sciezce bledu.
+- **B4 (do BE-306/307)** - zakonczenie rozmowy w bocie: kontakt `ABANDONED` (znane z BE-307), etapy IVR i VOICEBOT zostaja otwarte (`TwilioTelephonyAdapter`, obsluga ENDED zamyka tylko AGENT/HOLD/QUEUE). BE-307 przewiduje zamkniecie VOICEBOT, nie IVR.
+
+### Security Concerns
+- **S1 (Medium, hardening) `ElevenLabsClient.java:116-126`, `ElevenLabsPocProperties.java:87-98`** - TwiML strony trzeciej trafia do Twilio bez zmian po sprawdzeniu tylko `<Response>` z dowolnym dzieckiem; `http://` jest dozwolone dla dowolnego hosta. Scenariusz: bledny `ELEVENLABS_BASE_URL` lub MITM na http zwraca `<Dial>` na numer premium, a przez http wycieka tez `xi-api-key`. Fix: allow-lista (jedyny czasownik `<Connect><Stream url="wss://...">`), `https` wymagane poza loopbackiem.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- `IvrEngineElevenLabsTest.defaultQueueWhenNodeQueueUnusable` sprawdza tylko nie-UUID, choc nazwa mowi tez o nieistniejacej kolejce; brak testu tenanta bez kolejek.
+- `ElevenLabsVoicebotTest`: brak testow bledu Redis przy pierwszym i drugim `save` oraz TwiML bez `conversation_id`.
+- `FullApplicationContextStartupTest.elevenLabsPocIsOffByDefault`: asercja 404 nic nie dowodzi, dopoki nie ma kontrolerow (BE-306/307).
+
+### Positive Observations
+- Flaga wylaczona: brak beanow, sciezka `<Record>` i metadane etapu bez zmian.
+- Limit 4 s obejmuje tez body (`sendAsync().get`), jedna proba, bez redirectow; XML bez DOCTYPE/XXE.
+- Token 256 bit z `SecureRandom`, sesja zapisana przed register-call; tenant sprawdzany w sesji IVR i `CallSession`; `TenantContext` czyszczony tylko gdy ustawiony lokalnie.
+- Klucz API walidowany przed uzyciem w naglowku, nie trafia do komunikatow ani logow.
+
+### Summary
+4/5 - mozna commitowac; S1 i B1 warto zamknac przed pierwszym uruchomieniem z tunelem lub razem z BE-306.
+
+## Review: EPIC-34 BE-306 (narzedzie escalate), niezacommitowane na feature/elevenlabs-poc - 2026-12-08
+
+Pliki: `api/voicebot/ElevenLabsToolController`, `ElevenLabsEscalationService`, `ElevenLabsHandoffStore`, `ElevenLabsHandoffContext`, `TwilioTelephonyAdapter#redirectCall`, `ContactEventRepository#mergeMetadataOfLatest`, konfiguracja i testy. Testy celowane (ElevenLabs*, TwilioTelephonyAdapterTest, PublicPaths*, merge integracyjny) przeszly. Brak problemow z uwierzytelnieniem i izolacja tenanta.
+
+### Bugs / Critical Issues
+- **H1 (High) `ElevenLabsEscalationService.java:188-206`, `ElevenLabsToolController.java:49`** - przy `CallStateUnknownException` kontakt jest kolejkowany, `done` ustawione, a bot dostaje `transferred` ("nie mow nic wiecej, nie wywoluj ponownie"). Jesli Twilio nie zastosowalo przekierowania (timeout, 5xx), klient zostaje z milczacym botem, konsultant wchodzi do pustej konferencji, a jego rozlaczenie konczy noge klienta (`hangupCall(callSid)`). Ponowienie jest zablokowane (`done`, status QUEUED). Fix: przed kolejkowaniem potwierdzic, ze klient jest w konferencji `contact-{id}` (lista konferencji/uczestnikow), albo przy nieznanym wyniku nie ustawiac `done`, zwrocic botowi komunikat "popros o chwile i wywolaj ponownie, jesli nadal rozmawiasz" i przy drugim wywolaniu ponowic przekierowanie (zywy bot oznacza, ze pierwsze nie zadzialalo).
+- **M1 (Medium) `ElevenLabsEscalationService.java:253-256`** - retry ufa kontekstowi zastanemu na watku (`!TenantContext.isSet()`). `TenantContext` to `InheritableThreadLocal`, a workery wspolnego `taskScheduler` powstaja leniwie z watkow requestow, wiec moga niesc kontekst innego tenanta. Wtedy `updateQueueId` rzuca na `assertSameTenant`, kolejne proby moga padac, a przekierowany klient czeka bez wpisu w kolejce. Fix: zawsze `setTenantId(session.tenantId())`, a w `finally` przywrocic poprzedni stan (`clear()` + `restore(snapshot)`).
+- **M2 (Medium) `ElevenLabsEscalationService.java:258-266`** - rozlaczenie klienta, gdy kontakt jest jeszcze `IVR` (np. podczas ponowien), daje conference-end ignorowany dla statusu IVR; pozniejszy retry ustawia `QUEUED` na martwym polaczeniu. Chroni przed tym tylko StatusCallback numeru, ktorego BE-302 pkt 6 nie wymaga. Fix: przed `updateQueueId` w retry sprawdzic stan polaczenia i dopisac Status Callback do konfiguracji numeru testowego. Rozlaczenie podczas `<Say>` (przed konferencja) tez wymaga tego callbacku.
+- **L1 (Low) `TwilioTelephonyAdapter.java:641-664`** - SDK 10.9.1 sam ponawia 5xx (do 3 prob, takze POST), wiec kontrakt "one REST request" i "3 s + 4 s" nie jest prawdziwy (najgorzej ok. 21 s, powyzej `duplicateWait` 9 s i `response_timeout` 15 s). Klasyfikacja bierze tylko ostatnia odpowiedz: 5xx po zastosowaniu, potem 429 = "na pewno nie".
+- **L2 (Low)** - ponowienia zyja tylko w pamieci; restart instancji lub wyczerpanie ~44 s przed `updateQueueId` zostawia klienta w konferencji z kontaktem `IVR`. Akceptowalne dla PoC.
+- **L3 (Low)** - StatusCallback miedzy `updateQueueId` a `openQueue` zostawia otwarty etap QUEUE.
+
+### Side finding: sieciowe bledy Twilio jako ApiException
+Potwierdzone w bytecode (`NetworkHttpClient.makeRequest`: `IOException` -> `ApiException`, `code` i `status` = null). `redirectCall` obsluguje to poprawnie. Istniejacy kod nie: `TwilioTelephonyAdapter.java:995,1019,1978,2295` robi `e.getCode() == 20404`, co przy bledzie sieci rzuca NPE (dotyczy takze rozlaczania eskalowanej rozmowy przez konsultanta). Osobny ticket, nie blokuje BE-306.
+
+### Security Concerns
+- **S1 (Low) `ElevenLabsEscalationService.java:222-227`** - fallback `openVoicebot` loguje `e.getMessage()`, ktory moze zacytowac streszczenie rozmowy; `mergeVoicebotMetadata` celowo loguje tylko klase.
+
+### Architecture / Pattern Violations
+- Patrz M1 (wzorzec snapshot/restore/clear na granicy watkow).
+
+### Improvements & Suggestions
+- Brak testu retry na watku z obcym `TenantContext` oraz testu sciezki "nieznany wynik, przekierowanie nie zaszlo".
+
+### Positive Observations
+- Sekret porownywany w stalym czasie (skroty), sprawdzany przed czytaniem body, min. 32 znaki; tenant i kontakt tylko z sesji Redis.
+- Blokada po `contactId` z unlockiem tylko przez wlasciciela i ponownym sprawdzeniem `done`; `CallSession` nie jest modyfikowana, TwiML wspolny z transferem IVR.
+- Limity wejscia, czyszczenie NUL/surogatow; token i body nie trafiaja do logow; przy wylaczonej fladze brak beanow.
+
+### Summary
+4/5 - mozna commitowac (flaga domyslnie wylaczona); H1, M1 i M2 zamknac przed pierwszym prawdziwym polaczeniem i przed oznaczeniem BE-306 jako ukonczone.
+
+## Review: EPIC-34 BE-308 (fallback bota), niezacommitowane na feature/elevenlabs-poc - 2026-12-08
+
+Pliki: `api/voicebot/ElevenLabsStreamEndController`, `ElevenLabsStreamEndService`, `ElevenLabsEscalationService#fallbackToQueue`, `ElevenLabsVoicebot`, `ElevenLabsClient`, `ElevenLabsBotSessionStore`, `IvrEngineServiceImpl`, `DEPLOYMENT.md` 31.1, testy. Testy celowane (ElevenLabs*, IvrEngineElevenLabsTest, PublicPaths*) przeszly.
+
+### Bugs / Critical Issues
+- **M1 (Medium) `ElevenLabsStreamEndService.java:73`, `ElevenLabsToolController.java:51-60`** - jedynym kryterium rozlaczenia jest `end_call`. Gdy escalate zwroci `failed`/`unconfirmed`, bot przeprosi i uzyje `end_call`, klient proszacy o konsultanta zostaje rozlaczony, choc kolejka istnieje (tytul BE-308: "nieudana eskalacja"). Przy `unconfirmed` bez zastosowanego przekierowania kontakt zostaje tez w `IVR`. Fix: zapisac w `ElevenLabsHandoffStore` znacznik "poproszono o eskalacje" i przy braku `done` kolejkowac niezaleznie od `end_call`.
+- **M2 (Medium, niezweryfikowane) `ElevenLabsStreamEndService.java:28,77`** - rozmowa w stanie `processing` moze nie miec jeszcze transkryptu z `end_call`; dwa ponowienia co 1 s moga nie wystarczyc, wtedy normalne pozegnanie konczy sie kolejka i komunikatem "rozmowa zostala przerwana" (kryterium 4). Zmierzyc na zywo przed zamknieciem ticketu; w razie potrzeby dluzsze pauzy.
+- **L1 (Low) `ElevenLabsStreamEndService.java:64-93`, `ElevenLabsEscalationService#fallbackToQueue`** - pojedynczy blad Redis/DB daje od razu przeprosiny i `<Hangup/>`. Dodac jedno ponowienie przez `<Redirect>` (mechanizm juz jest).
+- **L2 (Low) `ElevenLabsEscalationService.java:233,532`** - gdy `updateQueueId` pada przez wszystkie ponowienia, klient fallbacku slucha muzyki bez konca (kontakt `IVR`, brak routingu). Rozszerzenie L2 z BE-306.
+- **L3 (Low)** - przy nieudanym register-call nie powstaje etap `VOICEBOT`, wiec `outcome="FALLBACK"` nigdzie nie jest zapisywany (status w TASKS i raportowanie sugeruja inaczej).
+- **Nit `ElevenLabsVoicebot.java:142`** - poprawny XML `</Response >` przechodzi allow-liste, a `lastIndexOf` zwraca -1 (wyjatek po `openVoicebot`, potem kolejka).
+
+### Security Concerns
+_None identified._ Podpis Twilio (z query, wiec takze `tenantId` i `attempt`), wiazanie z tenantem PoC, sesja po CallSid filtrowana po tenancie, sciezka objeta istniejacym prefiksem `/api/telephony/webhook`.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- Agent PoC nie ma wlaczonego `end_call`: kazde zakonczenie po stronie bota (cisza, limit czasu) trafia do kolejki. Wlaczyc przed proba kryterium 4.
+
+### Positive Observations
+- Eskalacja REST i rozlaczenie klienta zastepuja/przerywaja TwiML, a wspolna blokada, znacznik `done` i status kontaktu chronia przed drugim kolejkowaniem.
+- Brak `sleep` na watkach serwera w nowym kodzie (pauzy w TwiML); register-call miesci sie w lacznym limicie 4 s.
+- Flaga wylaczona: brak nowych beanow, sciezka `<Record>` bez zmian.
+
+### Summary
+4/5 - mozna commitowac (flaga domyslnie wylaczona); M1 i M2 zamknac przed oznaczeniem BE-308 jako ukonczone i przed BE-310.
+
+## Review: EPIC-34 BE-312 (status i etapy po rozmowie w bocie), niezacommitowane na feature/elevenlabs-poc - 2026-12-08
+
+Pliki: `TwilioTelephonyAdapter`, `ContactRepository#completeIfInIvr`, `ContactServiceImpl#completeIvrContact`, `ContactEventServiceImpl`, `ElevenLabsEscalationService#completeEndedByBot`, `ElevenLabsStreamEndService`, testy. Testy celowane (TwilioTelephonyAdapterTest, ElevenLabsEscalation/StreamEnd, ContactCompleteIvrIntegrationTest): 127, 0 bledow.
+
+### Bugs / Critical Issues
+- **L1 (Low) `IvrEngineServiceImpl.java:606-607,825-833`** - starszy voicebot (`<Record>`) nie zamyka `IVR` przy wejsciu w `VOICEBOT`, otwiera `VOICEBOT` w kazdej turze, a po wyjsciu otwiera drugi `IVR`. `QUEUE_TRANSFER` zamyka tylko najnowszy, wiec pierwszy `IVR` jest teraz zamykany dopiero na koncu polaczenia i dostaje czas obejmujacy kolejke i rozmowe z agentem (wczesniej `ended_at` NULL). Przy wielu turach starsze `VOICEBOT` zostaja otwarte. Fix: `closeIvrIfOpen` przed `openIvr` w :607; `closeVoicebotIfOpen` przed `openVoicebot`.
+- **L2 (Low, do proby na zywo) `ElevenLabsStreamEndService.java:121-129`** - klient, ktory rozlaczy sie po pozegnaniu bota, ale przed potwierdzeniem `end_call` (do 5 s ponownych odczytow), zostanie `ABANDONED`.
+- **L3 (Low) `TwilioTelephonyAdapter.java:2219`** - galaz bez sesji Redis uzywa bezwarunkowego `updateContactStatusOnTelephonyEvent`, wiec moze nadpisac `COMPLETED` na `ABANDONED` (kod sprzed zmiany). Fix: `updateContactStatusIfNotTerminal`.
+- **Nit `TwilioTelephonyAdapter.java:2332`** - uzywa `existing.getContactId()`; `contactId` odtworzony z DB trafia tylko do `updated`.
+
+### Security Concerns
+_None identified._
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- Brak testu, ze noga `CONSULTATION` nie zamyka etapow, oraz testu `completeIvrContact` (publikacja `POST_CONTACT_END` tylko przy zmianie).
+- `TASKS-BACKEND.md`: DoD BE-312 wymaga proby na zywo, a status to "Ukonczone".
+
+### Positive Observations
+- Warunkowy UPDATE `status = 'IVR'` i `updateContactStatusIfNotTerminal` sa atomowe, wiec wyscig stream-end i StatusCallback nie nadpisuje statusu.
+- Zapisy etapow nie rzucaja i nie ma transakcji zewnetrznej, wiec blad nie przerywa obslugi rozlaczenia; `closeLastOpen` filtruje po jawnym `tenant_id`, bez TenantContext na watku webhooka.
+- `completeEndedByBot` ustawia i przywraca TenantContext i nie zmienia TwiML przy bledzie.
+
+### Summary
+4/5 - mozna commitowac; brak regresji statusow dla polaczen bez bota, L1 do poprawy w osobnym kroku.
+
+## Review: BE-307 ElevenLabs post-call webhook (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+### Bugs / Critical Issues
+- Brak blokerów.
+- **P2-1 [ElevenLabsPostCallService.java:134-138, ContactEventServiceImpl.java:92-100]** `mergeVoicebotMetadata` łapie każdy wyjątek i zwraca `false`. Błąd zapisu metadanych daje więc 200, ElevenLabs nie ponawia, a `cost` / `call_duration_secs` / `termination_reason` przepadają. Kontrakt `process` ("throws when storing failed") i tabela w DEPLOYMENT 31.1 ("500 - błąd zapisu") są w tej części nieprawdziwe. Fix: wariant metody propagujący błąd bazy (`false` tylko dla "brak etapu"); transkrypt jest idempotentny, więc 500 + ponowienie jest bezpieczne. **Status:** POPRAWIONE (`mergeVoicebotMetadataOrThrow`; `mergeVoicebotMetadata` dla pozostałych wywołujących bez zmian).
+
+### Security Concerns
+- **P2-2 (znane, zaakceptowane) [ElevenLabsPostCallService.java:122-133]** Ponowienie po anonimizacji odtwarza transkrypt (anonimizacja robi DELETE, więc `NOT EXISTS` przepuszcza). Naprawa jest tania i warto ją zrobić teraz: `anonymize_customer` (V146) ustawia `contact.channel_metadata = '{}'`, a kontakt przychodzący zawsze ma `sip_call_id` (TwilioTelephonyAdapter:1657, :1877). Wystarczy w `store()` pominąć zapis, gdy `contact.getChannelMetadata()` jest puste, plus jeden test (fixture w teście serwisu musi dostać metadane). Zostaje pomijalne okno między odczytem a INSERT. **Status:** POPRAWIONE (pominięcie przy pustym `channel_metadata`, testy jednostkowy i na bazie).
+- **P3-1 [ElevenLabsPostCallController.java:48-55]** Do 2 MB jest buforowane także dla żądań bez nagłówka podpisu. Limit działa poprawnie; można dodatkowo odrzucać brak / zły format / przeterminowany `t` przed odczytem body. **Status:** POPRAWIONE (`hasAcceptableHeader` przed odczytem body).
+
+### Architecture / Pattern Violations
+_None identified._ Tenant i kontakt tylko z sesji, filtr po tenancie PoC, `TenantContext` czyszczony w `finally`, `assertSameTenant` + `set_tenant_context`, polityka RLS z V090, prefiks `/api/webhooks/` jest w obu listach i w `CrossTenantAspect`.
+
+### Improvements & Suggestions
+- **P3-2 (do sprawdzenia na żywo)** Nie wiadomo, czy ponowienie ElevenLabs podpisuje się nowym `t`. Jeśli nie, ponowienia po 30 min dostaną 401 i ścieżka 500/503 odzyska dane tylko w tym oknie. **Status:** OTWARTE, do próby na żywo (zapisane w tickecie BE-307).
+- **P3-3 [AiSummaryServiceImpl.extractContent]** Gdy nie ma transkrypcji nagrania (voicebot Whisper wyłączony), podsumowanie AI rozmowy z konsultantem powstanie z samej części botowej. Warto dopisać do znanych ograniczeń. **Status:** OTWARTE (zapisane w tickecie BE-307 i `DEPLOYMENT.md` 31.1).
+- **P3-4 (testy)** Brak testu dla `mergeVoicebotMetadata == false`; brak testu spinającego podpisane żądanie z prawdziwym serwisem i bazą (kryterium "dwie dostawy, brak duplikatu" sprawdzone tylko na poziomie repozytorium); brak negatywnego przypadku cross-tenant dla `saveIfAbsent`. Ticket prosił o zmierzenie realnego rozmiaru payloadu 10-minutowej rozmowy (413 nie jest ponawiane). **Status:** POPRAWIONE testy (merged == false, podpisane żądanie do bazy z dwiema dostawami, cross-tenant `saveIfAbsent`); pomiar rozmiaru payloadu OTWARTY.
+
+### Ocena dwóch świadomych decyzji
+- 503 przy braku sekretu: słuszne. To błąd konfiguracji po naszej stronie, 5xx jest ponawiane, a ujawniana informacja jest bez znaczenia.
+- `created_at` = początek kontaktu: słuszne. Nagranie konsultanta pozostaje najnowsze, partycja bieżąca/poprzednia istnieje (jest też DEFAULT), retencja TRANSCRIPTS liczy od początku rozmowy.
+
+### Positive Observations
+- Formuła HMAC zgodna z `webhooks_custom.py` SDK (sprawdzone w źródle), wektor testowy odtworzony niezależnie przez openssl; porównanie `MessageDigest.isEqual`.
+- Test współbieżności faktycznie dowodzi działania blokady: po usunięciu `pg_advisory_xact_lock` (kopia robocza) kolejne przebiegi dawały 2-4 wiersze zamiast 1.
+- Location nginx ma ten sam zestaw nagłówków, timeoutów i `limit_req` co `/api/webhooks/`; `nginx -t` przechodzi.
+- Transkrypt i sekret nie trafiają do logów.
+
+### Summary
+4/5 — solidna, wąska implementacja; przed zamknięciem warto naprawić połykany błąd metadanych i dodać tani warunek na anonimizację.
+
+## Review: BE-313 `GET /api/contacts/{id}/transcriptions` (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+Uruchomione: `ContactControllerTranscriptionsMvcTest` 7/7, `ContactTranscriptionsReadIntegrationTest` 7/7, `TranscriptFormatTest` 8/8, testy post-call bez błędów. Bez pełnego `mvn verify`.
+
+### Bugs / Critical Issues
+_None identified._ W samym endpoincie nie ma błędów blokujących.
+
+### Security Concerns
+- **[High, istniało wcześniej] [ContactController.java:984-1007, AiSummaryServiceImpl.extractContent]** `POST /api/contacts/{id}/ai-summary` nie sprawdza właściciela. Każdy AGENT dostaje streszczenie najnowszego transkryptu dowolnego kontaktu PHONE w tenancie (także cudzego i bez agenta), o ile tenant ma konfigurację AI; identyfikatory daje `/customer/{customerId}`. Obchodzi to OD-1. Fix: ta sama reguła dostępu co w `getTranscriptions` (osobny ticket). Ustalone z kodu, nieuruchomione.
+  - **Status:** otwarte, nie naprawiane w BE-313; do decyzji właściciela.
+- **[High, istniało wcześniej] [ContactServiceImpl.updateContact:531-556]** AGENT może `PATCH /api/contacts/{id}` z `{"agentId": "<własne id>"}` na kontakcie bez `agentId` (PHONE nie podlega `rejectAgentOnUnownedQueuedAsync`; `patchIfUnchanged` zapisuje `agent_id`), a potem przeczytać transkrypt. OD-1 da się więc obejść dwoma żądaniami; zostaje tylko wpis audytu i zmienione przypisanie kontaktu. Fix: dla roli AGENT odrzucać zmianę `agentId` w PATCH (przypisanie ma własne ścieżki). Ustalone z kodu, nieuruchomione.
+  - **Status:** otwarte, nie naprawiane w BE-313; do decyzji właściciela.
+
+### Architecture / Pattern Violations
+_None identified._ Repozytorium rozszerza `TenantAwareRepository`, ustawia kontekst RLS i filtruje po `tenant_id`; parser nie zależy od beanów PoC; DTO bez encji.
+
+### Improvements & Suggestions
+- **[Low] [GlobalExceptionHandler:811]** Oczekiwana odmowa (agent otwiera kontakt bez agenta, FE pyta automatycznie) loguje WARN przy każdym otwarciu. Bez PII (tylko contactId).
+  - **Status:** naprawione (bez drugiego przeglądu). Odmowa to `TranscriptAccessDeniedException` (podtyp `InvalidOperationException`, rzucany tylko przez odczyt transkryptów) z własnym handlerem: ta sama odpowiedź 409, log DEBUG. Pozostałe `InvalidOperationException` nadal WARN. Test: `expectedRefusalIsNotAWarning`.
+- **[Low] testy** Nagłówek `Cache-Control` nie jest przypięty testem (sprawdzone jednorazowo w kopii roboczej). `@Transactional` metody serwisu nie jest ćwiczone (test otwiera własną transakcję).
+  - **Status:** `Cache-Control: no-store` przypięty testem MockMvc (`roles`). Niećwiczone `@Transactional` metody serwisu: bez zmian.
+
+### Positive Observations
+- OD-1 zaimplementowane ściśle (`!userId.equals(agentId)` obejmuje null) i pokryte na prawdziwej bazie pod rolą z RLS, razem z obcym tenantem, purge i anonimizacją.
+- Odpowiedź ma `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` (domyślne Spring Security, tak jak endpointy siostrzane).
+- Treść transkryptu nie trafia do logów (brak logowania wyniku, brak aspektu logującego odpowiedzi).
+- Test kontraktu faktycznie broni `@JsonInclude(ALWAYS)`: po usunięciu adnotacji (kopia robocza) `contract` nie przechodzi.
+
+### Summary
+4/5 — endpoint można commitować; dwie istniejące furtki wokół OD-1 wymagają ticketu i wiedzy właściciela.
+
+## Review: BE-309 testy PoC ElevenLabs (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+Pliki: `ElevenLabsPocFlowE2ETest`, `ContactEventVoicebotMetadataMergeRlsIntegrationTest`, `FullApplicationContextStartupTest`. Weryfikacja w kopii w scratchpadzie (kod w repo bez zmian): test `@Disabled` uruchomiony (czerwony: `IVR` zamiast `ABANDONED`, 22P02 na `UPDATE contact`), z `setTenantContextInDb` w `updateContactStatusIfNotTerminal` przechodzi; po zepsuciu locka `parallelEscalate` pada; test scalania z datą 2027-02-15 pada. Raporty surefire autora: 15 (1 pominięty) + 3 + 13 zielone. Pełnego `mvn verify` nie uruchamiałem.
+
+### Bugs / Critical Issues
+- **[High] [ContactEventVoicebotMetadataMergeRlsIntegrationTest.java:94-98]** Test z datą ważności: od 2027-01-10 będzie czerwony (także w CI). Migracje tworzą partycje `contact_event` tylko do `2026_10` (V085); później `now()` i `now() - 70 dni` trafiają do `contact_event_default`, a asercja `count(DISTINCT tableoid) == 2` daje 1. Potwierdzone wykonaniem z przesuniętą datą. Fix: stary etap na stałej dacie z istniejącej partycji, np. `Instant.parse("2026-06-15T12:00:00Z")`, nowy zostaje `Instant.now()`.
+  - **Status:** naprawione (bez drugiego przeglądu): stary etap na stałej dacie `2026-06-15T12:00:00Z`. Uruchomione także z nowym etapem przestawionym na `2027-02-15` (tymczasowa podmiana, cofnięta): 3/3 zielone.
+- **[Medium, latentny, kod produkcyjny] [ContactRepository.java:1961, 2000, 2040]** Zgłoszony błąd jest prawdziwy i dotyczy trzech metod, nie jednej: `updateContactStatusOnTelephonyEvent`, `updateContactStatusIfNotTerminal`, `updateContactStatusRequiresNew` robią `UPDATE contact` przez `JdbcTemplate` bez `setTenantContextInDb(tenantId)`. Pod rolą bez BYPASSRLS: 22P02 na używanym połączeniu albo ciche 0 wierszy na świeżym; w status callbacku wyjątek pomija zamykanie etapów i dalszą obsługę rozłączenia. Przy obecnej roli `ccapp` (superuser, BYPASSRLS wg `DESIGN-be148-wp1-inwentarz-java.md`) bez skutku. Fix: `setTenantContextInDb(tenantId)` w transakcji (nie `assertSameTenant`, bo adapter bywa bez `TenantContext`).
+  - **Status:** otwarte, bez zmian w kodzie produkcyjnym; zakres dopisany do BE-149. Testem potwierdzona tylko `updateContactStatusIfNotTerminal` (status callback), dwie pozostałe z odczytu kodu.
+- **[Medium, śledzenie] [TASKS-BACKEND.md:13091, BE-149]** BE-149 tego NIE obejmuje (lista #19-#31 bez zapisów statusu z telefonii), BE-150 też nie. Inwentarz WP-1 #29 klasyfikuje webhook Twilio jako „A (bezpieczne bez zmian)” na podstawie wnioskowania z kodu; BE-309 to obala. Dopisać trzy metody do zakresu BE-149 (albo naprawić od razu), inaczej przełączenie na `cc_app` może to przepuścić.
+  - **Status:** naprawione: trzy metody dopisane do zakresu BE-149, notatka BE-309 poprawiona.
+
+### Security Concerns
+- _None identified._ Zmiana `ALTER ROLE ... BYPASSRLS` nie wycieka: rola `cc_be309_app` jest używana tylko przez tę klasę, `@AfterEach` ją przywraca, `@DirtiesContext` zamyka pulę, testy nie są równoległe. Brak realnych wywołań zewnętrznych w uruchomionych scenariuszach (ElevenLabs na loopback, trzy operacje REST Twilio zaślepione, `status-callback-url` pusty).
+
+### Architecture / Pattern Violations
+_None identified_ poza brakiem GUC opisanym wyżej.
+
+### Improvements & Suggestions
+- **[Low] [ElevenLabsPocFlowE2ETest.java:550-556]** `endedByTheBot` sprawdza `openStages` dopiero po status callbacku, który sam zamyka IVR/VOICEBOT. Zepsute zamykanie w `completeEndedByBot` przejdzie. Dodać asercje `status == COMPLETED` i `openStages` puste zaraz po `streamEnd`.
+  - **Status:** naprawione: asercje `COMPLETED` i pustych otwartych etapów zaraz po `streamEnd`.
+- **[Low] [ElevenLabsPocFlowE2ETest.java:261-284]** Po naprawie GUC przełączanie roli przy status callbacku i conference-end prawdopodobnie przestanie być potrzebne (zostanie odczyt REST z JWT); sprawdzone tylko dla testu `@Disabled`. W `cleanUp` wyjątek z `setBypassRls` pominąłby usunięcie kontaktów (współdzielona baza, testy EXPLAIN).
+  - **Status:** otwarte, nie w zakresie poprawek (przełączanie roli zostaje do czasu BE-149).
+- **[Low] E2E pod rolą RLS** Dowodzi ustawiania GUC, ale RLS może zasłonić brakujący filtr `tenant_id`, który na wdrożeniu (BYPASSRLS) jest jedyną ochroną. Dla scalania metadanych pokrywa to `ContactEventVoicebotMetadataMergeIntegrationTest` (superuser).
+  - **Status:** bez zmian (informacyjne).
+- **[Low] kryteria akceptacji** Ponowione `/voice` (retry Twilio, drugi register-call) nie jest testowane. `/verify` zielone (JDK 25) pozostaje do wykazania. Wyłączona flaga: pokryta (kontekst + `IvrEngineElevenLabsTest`).
+  - **Status:** dodane testy ponowionego `/voice`: zielony (druga odpowiedź łączy z botem, jedno zakolejkowanie) i `@Disabled` `repeatedVoiceWebhookKeepsOneContact`, który ujawnił błąd produkcyjny: drugi kontakt dla tego samego `CallSid`, konferencja klienta inna niż kontakt z sesji połączenia, drugi kontakt zostaje `QUEUED` po status callbacku. Błąd nie jest naprawiony i nie ma jeszcze ticketu. `/verify`: po stronie koordynatora.
+- **[Info] czas** Klasa E2E ok. 22 s plus własny kontekst Springa (`@DirtiesContext`); znaczna część to 1 s czekania na pustą kolejkę w asercjach negatywnych. Akceptowalne. `@Tag("startup")` nie jest dziś używany przez surefire.
+
+### Positive Observations
+- Prawdziwe HTTP, podpisy Twilio/ElevenLabs, prawdziwy klient ElevenLabs przeciw loopback; asercje na stanie bazy i na publikacjach w brokerze.
+- `parallelEscalate` wymusza rzeczywiste nakładanie się żądań i wykrywa brak locka (potwierdzone).
+- Uruchomienie pod rolą z RLS faktycznie znalazło błąd; jest opisany testem `@Disabled`, który po naprawie przechodzi.
+
+### Summary
+4/5 — solidne testy; przed commitem poprawić datę w teście scalania i uściślić, gdzie śledzony jest błąd RLS.

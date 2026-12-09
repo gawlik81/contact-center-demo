@@ -6,6 +6,7 @@ import com.contactcenter.api.contact.dto.ContactEventResponse;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.api.contact.dto.ContactTranscriptionResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.api.contact.dto.DispositionRequest;
 import com.contactcenter.api.contact.dto.EmailPreviewResponse;
@@ -535,6 +536,14 @@ public interface ContactService {
     boolean completeContactIfOpen(Contact contact, Instant endedAt);
 
     /**
+     * BE-312: atomically completes a contact that is still in {@code IVR} (call ended by the voicebot).
+     * Requires TenantContext of {@code tenantId}.
+     *
+     * @return true = completed now; false = no longer in IVR / not found
+     */
+    boolean completeIvrContact(UUID contactId, UUID tenantId, Instant endedAt);
+
+    /**
      * Ustawia {@code campaign_contact_record_id} na kontakcie wychodzącym dialera.
      *
      * @param contactId UUID kontaktu
@@ -816,6 +825,17 @@ public interface ContactService {
     void updateNotes(UUID contactId, UUID tenantId, String notes);
 
     /**
+     * Returns all transcripts of the contact, oldest first; rows with identical content are returned once (BE-313).
+     * Unlike the other reads of a contact, an agent gets no access to a contact without an agent.
+     *
+     * @return empty when there is no transcript (never created, purged or anonymised)
+     * @throws jakarta.persistence.EntityNotFoundException when the contact does not exist in this tenant
+     * @throws com.contactcenter.domain.exception.InvalidOperationException when an agent asks for a contact
+     *         that is not assigned to them
+     */
+    List<ContactTranscriptionResponse> getTranscriptions(UUID contactId, UUID tenantId, UUID userId, boolean isAgent);
+
+    /**
      * Zwraca treść najnowszej transkrypcji rozmowy dla wskazanego kontaktu.
      *
      * <p>Odpowiednik {@code ContactTranscriptionRepository.findContentByContactId}.
@@ -837,6 +857,14 @@ public interface ContactService {
      * @param language  wykryty język ISO 639-1 (np. "pl", "en") – może być null
      */
     void saveTranscription(UUID contactId, UUID tenantId, String content, String language);
+
+    /**
+     * Saves a transcription dated {@code createdAt}, unless the same one is already stored (BE-307).
+     *
+     * @return true when it was saved now
+     */
+    boolean saveTranscriptionIfAbsent(UUID contactId, UUID tenantId, String content, String language,
+                                      Instant createdAt);
 
     /**
      * Zapisuje nowy rekord podsumowania AI dla kontaktu.

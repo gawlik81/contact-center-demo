@@ -159,6 +159,28 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
     }
 
     @Override
+    public void redirectCall(UUID tenantId, String callSid, String twiml) {
+        CallSession session = requireSession(callSid);
+        if (session.getStatus() == CallSession.CallStatus.ENDED || !tenantId.equals(session.getTenantId())) {
+            throw new TelephonyException(callSid, "Nie można przekierować połączenia: " + callSid);
+        }
+        log.info("[MockTelephony] Przekierowanie połączenia (bez efektu audio): callId={}, tenant={}",
+                callSid, tenantId);
+    }
+
+    @Override
+    public boolean isCallLive(UUID tenantId, String callSid) {
+        CallSession session = sessions.get(callSid);
+        return session != null && tenantId.equals(session.getTenantId())
+                && session.getStatus() != CallSession.CallStatus.ENDED;
+    }
+
+    @Override
+    public boolean hasActiveConference(UUID tenantId, String conferenceName) {
+        return false; // no audio, no conferences
+    }
+
+    @Override
     public void hangupCall(String callId) {
         CallSession session = requireSession(callId);
 

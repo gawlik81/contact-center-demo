@@ -22,6 +22,7 @@ import { Subject, catchError, of, takeUntil } from 'rxjs';
 import {
   ContactEventResponse,
   ContactResponse,
+  ContactTranscription,
   EmailPreviewMessage,
   EmailPreviewResponse,
   RecordingUrlResponse,
@@ -36,6 +37,13 @@ import { ResizableDialogDirective } from '../../directives/resizable-dialog.dire
 type ModalLoadState = 'idle' | 'loading' | 'loaded' | 'error';
 type RecordingState = 'idle' | 'loading' | 'loaded' | 'error';
 type EmlState = 'idle' | 'loading' | 'error';
+type TranscriptState = 'idle' | 'loading' | 'loaded' | 'error' | 'forbidden';
+
+/** Retrying makes no sense for 4xx answers such as 404/409 (except timeouts and rate limits). */
+function isRetryableStatus(status: number | null): boolean {
+  if (status === null || status < 400 || status >= 500) return true;
+  return status === 408 || status === 429;
+}
 
 @Component({
   selector: 'app-contact-detail-modal',
@@ -58,6 +66,7 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
   readonly closed = output<void>();
 
   private readonly dialogRef = viewChild<ElementRef<HTMLDialogElement>>('dialogEl');
+  private readonly transcriptHeading = viewChild<ElementRef<HTMLElement>>('transcriptHeading');
   private readonly contactService = inject(ContactService);
   private readonly notifications = inject(NotificationService);
   private readonly transloco = inject(TranslocoService);
@@ -89,6 +98,27 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
   readonly events = signal<ContactEventResponse[]>([]);
   readonly eventsState = signal<'idle' | 'loading' | 'loaded' | 'error'>('idle');
 
+  readonly transcriptState = signal<TranscriptState>('idle');
+  private readonly transcriptions = signal<ContactTranscription[]>([]);
+  private readonly transcriptErrorStatus = signal<number | null>(null);
+  readonly transcriptRetryable = computed(() => isRetryableStatus(this.transcriptErrorStatus()));
+  /** API order is kept; entries without any segment have nothing to show. */
+  readonly transcripts = computed(() => this.transcriptions().filter((t) => t.segments.length > 0));
+
+  /** Translation key of the neutral message shown instead of the transcript, if any. */
+  readonly transcriptNoticeKey = computed(() => {
+    if (this.transcriptState() === 'forbidden') return 'contactDetailModal.transcriptForbidden';
+    const empty = this.transcriptState() === 'loaded' && this.transcripts().length === 0;
+    return empty ? 'contactDetailModal.transcriptEmpty' : null;
+  });
+
+  /** Text of the live region, which is mounted before any transcript state exists. */
+  readonly transcriptAnnouncementKey = computed(() =>
+    this.transcriptState() === 'loading'
+      ? 'contactDetailModal.loadingTranscript'
+      : this.transcriptNoticeKey(),
+  );
+
   readonly headerSubtitle = computed(() => {
     const c = this.contact();
     if (!c) return '';
@@ -108,6 +138,8 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
 
   readonly isEmailChannel = computed(() => this.contact()?.channel === 'EMAIL');
 
+  readonly isPhoneChannel = computed(() => this.contact()?.channel === 'PHONE');
+
   readonly hasRecording = computed(() => {
     const c = this.contact();
     if (!c) return false;
@@ -121,12 +153,9 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
     return [...messages].sort((x, y) => Date.parse(x.messageAt) - Date.parse(y.messageAt));
   });
 
-  /** Retrying makes no sense for 4xx answers such as 404/409 (except timeouts and rate limits). */
-  readonly emailPreviewRetryable = computed(() => {
-    const status = this.emailPreviewErrorStatus();
-    if (status === null || status < 400 || status >= 500) return true;
-    return status === 408 || status === 429;
-  });
+  readonly emailPreviewRetryable = computed(() =>
+    isRetryableStatus(this.emailPreviewErrorStatus()),
+  );
 
   /** Text of the always-mounted live region; empty when nothing is truncated. */
   readonly truncatedNotice = computed(() => {
@@ -197,6 +226,9 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
     this.emlStates.set({});
     this.events.set([]);
     this.eventsState.set('idle');
+    this.transcriptions.set([]);
+    this.transcriptState.set('idle');
+    this.transcriptErrorStatus.set(null);
 
     this.contactService
       .getContact(id)
@@ -213,6 +245,7 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
           this.contact.set(c);
           this.loadState.set('loaded');
           if (c.channel === 'EMAIL') this.loadEmailPreview();
+          if (c.channel === 'PHONE') this.loadTranscriptions();
           this.loadRelatedContacts(id);
           this.loadEvents(id);
         }
@@ -223,7 +256,10 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
     this.eventsState.set('loading');
     this.contactService
       .getContactEvents(id)
-      .pipe(catchError(() => of([])))
+      .pipe(
+        takeUntil(this.contactChange$),
+        catchError(() => of([])),
+      )
       .subscribe((list) => {
         this.events.set(list);
         this.eventsState.set('loaded');
@@ -235,7 +271,10 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
 
     this.contactService
       .getRelatedContacts(id)
-      .pipe(catchError(() => of([])))
+      .pipe(
+        takeUntil(this.contactChange$),
+        catchError(() => of([])),
+      )
       .subscribe((related) => {
         this.relatedContacts.set(related);
         this.relatedLoading.set(false);
@@ -255,6 +294,7 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
     this.contactService
       .getRecordingUrl(id)
       .pipe(
+        takeUntil(this.contactChange$),
         catchError(() => {
           this.recordingState.set('error');
           this.notifications.error(this.transloco.translate('contactDetailModal.errorRecording'));
@@ -290,6 +330,34 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
           );
         },
       });
+  }
+
+  private loadTranscriptions(): void {
+    const id = this.currentContactId();
+    if (!id || this.transcriptState() === 'loading') return;
+    this.transcriptState.set('loading');
+
+    this.contactService
+      .getTranscriptions(id)
+      .pipe(takeUntil(this.contactChange$), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (list) => {
+          this.transcriptions.set(list);
+          this.transcriptState.set('loaded');
+        },
+        error: (err: unknown) => {
+          // The backend answers 409 (or 403) when an agent may not read this transcript.
+          const status = err instanceof HttpErrorResponse ? err.status : 0;
+          this.transcriptErrorStatus.set(status);
+          this.transcriptState.set(status === 403 || status === 409 ? 'forbidden' : 'error');
+        },
+      });
+  }
+
+  protected retryTranscriptions(): void {
+    // The retry button disappears while loading; keep keyboard focus inside the section.
+    this.transcriptHeading()?.nativeElement.focus();
+    this.loadTranscriptions();
   }
 
   protected emlState(messageId: string): EmlState {
@@ -390,6 +458,9 @@ export class ContactDetailModalComponent implements AfterViewInit, OnChanges {
     this.emlStates.set({});
     this.events.set([]);
     this.eventsState.set('idle');
+    this.transcriptions.set([]);
+    this.transcriptState.set('idle');
+    this.transcriptErrorStatus.set(null);
     this.currentContactId.set(null);
   }
 

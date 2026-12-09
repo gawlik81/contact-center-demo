@@ -448,11 +448,94 @@
                 }
               </section>
             }
+
+            <!-- Transkrypt rozmowy (PHONE), tylko do odczytu -->
+            @if (isPhoneChannel()) {
+              <section class="cd-section" aria-labelledby="contact-section-transcript">
+                <div class="cd-section__head">
+                  <h2
+                    #transcriptHeading
+                    class="cd-section__label cd-section__label--heading"
+                    id="contact-section-transcript"
+                    tabindex="-1"
+                  >
+                    {{ 'contactDetailModal.sectionTranscript' | transloco }}
+                  </h2>
+                </div>
+
+                @if (transcriptNoticeKey(); as noticeKey) {
+                  <p class="transcript-notice">{{ noticeKey | transloco }}</p>
+                }
+
+                @if (transcriptState() === 'loading') {
+                  <div class="recording-loading" aria-hidden="true">
+                    <div class="skeleton-block skeleton-block--player"></div>
+                  </div>
+                }
+
+                @if (transcriptState() === 'error') {
+                  <div class="inline-error" role="alert">
+                    <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
+                      <path
+                        d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"
+                      />
+                    </svg>
+                    <span>{{ 'contactDetailModal.errorTranscript' | transloco }}</span>
+                    @if (transcriptRetryable()) {
+                      <button class="btn-link" type="button" (click)="retryTranscriptions()">
+                        {{ 'contactDetailModal.retry' | transloco }}
+                      </button>
+                    }
+                  </div>
+                }
+
+                @if (transcriptState() === 'loaded' && transcripts().length > 0) {
+                  <!-- Focusable so that keyboard users can scroll it. -->
+                  <div
+                    class="transcript"
+                    role="group"
+                    tabindex="0"
+                    [attr.aria-label]="'contactDetailModal.transcriptContent' | transloco"
+                  >
+                    @for (transcript of transcripts(); track transcript.transcriptionId) {
+                      <div class="transcript__block">
+                        <h3 class="transcript__source">
+                          {{ 'contactDetailModal.transcriptSource' + transcript.source | transloco }}
+                        </h3>
+                        @for (segment of transcript.segments; track $index) {
+                          <div class="transcript__segment">
+                            @if (segment.speaker) {
+                              <span class="transcript__speaker">
+                                {{ 'contactDetailModal.transcriptSpeaker' + segment.speaker | transloco }}
+                              </span>
+                            }
+                            <!-- textContent: template whitespace must not leak into pre-wrap text. -->
+                            <p
+                              class="transcript__text"
+                              dir="auto"
+                              [attr.lang]="transcript.language || null"
+                              [textContent]="segment.text"
+                            ></p>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </section>
+            }
           </div>
           <!-- ── end RIGHT COLUMN ───────────────────────────────────── -->
         </div>
       </div>
     }
+
+    <!-- Mounted with the dialog, so that later text changes are announced by screen readers. -->
+    <p class="sr-only transcript-live" role="status">
+      @if (transcriptAnnouncementKey(); as announcementKey) {
+        {{ announcementKey | transloco }}
+      }
+    </p>
 
     <!-- ── Footer ─────────────────────────────────────────────────────── -->
     <div class="contact-dialog__footer">

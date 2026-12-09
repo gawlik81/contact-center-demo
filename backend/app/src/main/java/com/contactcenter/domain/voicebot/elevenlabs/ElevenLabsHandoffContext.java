@@ -1,0 +1,62 @@
+package com.contactcenter.domain.voicebot.elevenlabs;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * What the agent tells the consultant when escalating. The values are written by an LLM from what the caller said, so
+ * the compact constructor bounds them (truncates, never rejects: the caller must still reach a human) and removes
+ * characters PostgreSQL {@code jsonb} refuses (NUL, unpaired surrogates).
+ */
+public record ElevenLabsHandoffContext(String reason, String summary, Map<String, String> collectedData) {
+
+    public static final int MAX_REASON = 500;
+    public static final int MAX_SUMMARY = 2000;
+    public static final int MAX_ENTRIES = 20;
+    public static final int MAX_KEY = 64;
+    public static final int MAX_VALUE = 200;
+
+    public ElevenLabsHandoffContext {
+        reason = clean(reason, MAX_REASON);
+        summary = clean(summary, MAX_SUMMARY);
+        Map<String, String> bounded = new LinkedHashMap<>();
+        if (collectedData != null) {
+            for (Map.Entry<String, String> entry : collectedData.entrySet()) {
+                if (bounded.size() == MAX_ENTRIES) {
+                    break;
+                }
+                String key = clean(entry.getKey(), MAX_KEY);
+                String value = clean(entry.getValue(), MAX_VALUE);
+                if (!key.isEmpty() && !value.isEmpty()) {
+                    bounded.put(key, value);
+                }
+            }
+        }
+        collectedData = Collections.unmodifiableMap(bounded);
+    }
+
+    /** At most {@code max} code points; control characters other than line breaks and tabs are dropped. */
+    private static String clean(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        StringBuilder result = new StringBuilder();
+        text.strip().codePoints()
+                .filter(c -> c == '\n' || c == '\t'
+                        || (!Character.isISOControl(c) && Character.getType(c) != Character.SURROGATE))
+                .limit(max)
+                .forEach(result::appendCodePoint);
+        return result.toString();
+    }
+
+    /** Metadata of the VOICEBOT stage - the contract read by the agent desktop (FE-190). */
+    Map<String, Object> toStageMetadata() {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put(ElevenLabsVoicebot.META_BOT_PROVIDER, ElevenLabsVoicebot.BOT_PROVIDER);
+        metadata.put("handoff_reason", reason);
+        metadata.put("handoff_summary", summary);
+        metadata.put("collected_data", collectedData);
+        return metadata;
+    }
+}

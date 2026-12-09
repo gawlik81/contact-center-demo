@@ -6,6 +6,7 @@ import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.inter
 import {
   ContactEventResponse,
   ContactResponse,
+  ContactTranscription,
   EmailPreviewResponse,
   RecordingUrlResponse,
   RelatedItem,
@@ -66,6 +67,14 @@ export class ContactService {
     );
   }
 
+  /** Errors are shown inside the transcript section, so the global toast is suppressed. */
+  getTranscriptions(contactId: string): Observable<ContactTranscription[]> {
+    return this.http.get<ContactTranscription[]>(
+      `${environment.apiUrl}/contacts/${contactId}/transcriptions`,
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
+  }
+
   getEmailPreview(contactId: string): Observable<EmailPreviewResponse> {
     return this.http.get<EmailPreviewResponse>(
       `${environment.apiUrl}/contacts/${contactId}/email-preview`,
@@ -84,9 +93,13 @@ export class ContactService {
     return this.http.get<RelatedItem[]>(`${environment.apiUrl}/contacts/${contactId}/related`);
   }
 
-  getContactEvents(contactId: string): Observable<ContactEventResponse[]> {
+  getContactEvents(
+    contactId: string,
+    options?: { silent?: boolean },
+  ): Observable<ContactEventResponse[]> {
     return this.http.get<ContactEventResponse[]>(
       `${environment.apiUrl}/contacts/${contactId}/events`,
+      options?.silent ? { context: new HttpContext().set(SKIP_ERROR_TOAST, true) } : undefined,
     );
   }
 

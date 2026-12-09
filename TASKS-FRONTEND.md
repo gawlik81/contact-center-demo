@@ -56,8 +56,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
 | EPIC-32 | UX i dostępność stanowiska agenta | 41 | 0 | 16 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 8 | 0 | 1 | 0 | 9 | 🔧 W toku |
-| **Razem** | | **166** | **0** | **26** | **1** | **193** |
+| **Razem** | | **168** | **0** | **26** | **1** | **195** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -137,6 +138,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-182 – Klient WS: zamknięcie z `reason` zawierającym kod traktowane jak ramka ERROR z `code` (fallback po zgubionej ramce; zależy od BE-268 ✅; powiązane FE-171 ✅, FE-173 ✅) — ✅ (Ukończone 2026-12-04; CR 4/5 → 5/5; założony 2026-12-04, poprawka po turze 83, BE-254; P3, Low, S)
 - FE-186 – Idempotentna obsługa zduplikowanych zdarzeń CALL_INCOMING / CONTACT_ASSIGNED (brak drugiej karty, drugiego dzwonka i resetu softphone'a ACTIVE→RINGING; zależy od FE-155 ✅; powiązane BE-274 ✅; P2, S; założony 2026-12-05, review FE-155) — ⬜ (Do zrobienia)
 - FE-187 – Parsowanie instantów z WebSocket (epoch seconds) — statusSince/waitingSince/assignedAt/receivedAt/breakStartedAt (STOMP serializuje `Instant` jako liczbę epoch-seconds, REST jako ISO-8601; wspólny helper `parseServerInstant`/`toServerDate`; zależy od BE-277 ✅; powiązane BE-274 ✅/FE-155 ✅, FE-186, BE-280; P2, Should Have, S) — ✅ (Ukończone 2026-12-06; gałąź `fix/fe-187-ws-instant-parsing` (commit 9ab806be, `develop` 12bd08d9 wmergowany); CR 4/5 → 4,5/5; założony 2026-12-06, wynik BE-277)
+
+**EPIC-34 – PoC voicebota ElevenLabs**
+
+- FE-191 – Szczegóły kontaktu: sekcja „Transkrypt” — 🔧 (W toku; zaimplementowane 2026-12-08, czeka na code review i BE-313)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -8409,6 +8414,94 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Zależności:** `Zależy od` BE-277 ✅; `Blokuje` brak; powiązane: BE-274 ✅, FE-155 ✅, FE-186, BE-280.
 
 ---
+
+---
+
+## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
+
+**Ukończone 2/2** (✅ 2 · 🔧 0 · ⬜ 0 · 🚫 0) — opis epiku, progi sukcesu i zakres wyłączony: `TASKS-BACKEND.md`, EPIC-34. Tickety frontendowe: FE-190 (kontekst rozmowy z botem u konsultanta) i FE-191 (transkrypt w szczegółach kontaktu).
+
+### FE-190 – Agent Desktop: panel „Kontekst z bota” dla przekazanego połączenia
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-301 (GO), BE-306 (kontrakt metadanych)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): `app-voicebot-context`; testy, `impeccable harden`, code review, potwierdzenie właściciela w działającej aplikacji. Znane ograniczenia z CR (bez ticketów): kontekst nie przechodzi na nowy kontakt po transferze; komunikat FALLBACK może się nie pojawić przy bardzo szybkim przydziale; drobne uwagi fokus/układ/czytnik ekranu
+**Blokuje:** BE-310
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/agent/`)
+
+**Opis:** Dla karty kontaktu telefonicznego w Agent Desktop pobrać istniejące `GET /api/contacts/{id}/events` (`ContactService#getContactEvents`) i, gdy etap `VOICEBOT` ma `bot_provider="ELEVENLABS"`, pokazać zwarty panel: powód eskalacji, streszczenie, zebrane dane (klucz–wartość). Bez nowego endpointu; transkrypt bota poza zakresem. Standalone component z prefiksem `app-`, `signal()`/`computed()`, teksty przez Transloco (wszystkie języki w repo), treści z bota renderowane wyłącznie jako tekst.
+
+**Kontrakt danych (z BE-306, zaimplementowany 2026-12-08):** element odpowiedzi `GET /api/contacts/{id}/events`:
+
+```json
+{
+  "eventId": "7f0c…",
+  "stage": "VOICEBOT",
+  "startedAt": "2026-12-08T10:00:00Z",
+  "endedAt": "2026-12-08T10:01:30Z",
+  "durationSeconds": 90,
+  "metadata": {
+    "bot_provider": "ELEVENLABS",
+    "conversation_id": "conv_…",
+    "ivr_tree_id": "3a1b…",
+    "ivr_tree_name": "PoC",
+    "handoff_reason": "Klient prosi o konsultanta w sprawie reklamacji.",
+    "handoff_summary": "Klient reklamuje zamówienie…",
+    "collected_data": { "numer_zamowienia": "12345", "kwota": "1249,50 zł" },
+    "outcome": "ESCALATED"
+  }
+}
+```
+
+- Brać **ostatni** (po `startedAt`) etap `VOICEBOT` z `bot_provider="ELEVENLABS"` i obecnym kluczem `handoff_reason`.
+- `handoff_reason` (≤ 500 zn.) i `handoff_summary` (≤ 2000 zn., mogą zawierać `\n`) są stringami, ale mogą być puste.
+- `collected_data` to obiekt string→string, może być `{}`; ≤ 20 kluczy, klucz ≤ 64, wartość ≤ 200 zn. Nazwy kluczy pochodzą z konfiguracji narzędzia i od LLM (nie zakładać stałego zestawu; `notatka` = tekst swobodny).
+- `conversation_id`, `ivr_tree_id`, `ivr_tree_name` mogą być nieobecne lub `null`; `endedAt`, `durationSeconds` i `outcome` mogą jeszcze nie istnieć w chwili otwarcia karty. Nie uzależniać panelu od `outcome`.
+
+**Kryteria akceptacji:**
+- [ ] Panel widoczny od otwarcia karty przydzielonego połączenia (przed/w chwili odebrania), także po odświeżeniu strony
+- [ ] Kontakt bez etapu `VOICEBOT` / bez kontekstu: panel nie jest renderowany, brak zmian układu
+- [ ] Błąd lub opóźnienie pobrania nie blokuje obsługi rozmowy; możliwe ponowienie
+- [ ] Przełączanie kart nie pokazuje kontekstu innego kontaktu (anulowanie spóźnionych odpowiedzi)
+- [ ] Długie streszczenie i wiele pól nie wypychają softphone'u; panel dostępny z klawiatury
+- [ ] Testy Vitest; `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-301, BE-306; `Blokuje` BE-310.
+
+---
+
+### FE-191 – Szczegóły kontaktu: sekcja „Transkrypt”
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-313
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review (uwagi Low poprawione, bez drugiego przeglądu), `/verify` i potwierdzenie właściciela w działającej aplikacji (2026-12-08)
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/shared/components/contact-detail-modal/`)
+
+**Opis:** W `contact-detail-modal` dodać sekcję tylko do odczytu z transkryptami kontaktu telefonicznego (`GET /api/contacts/{id}/transcriptions`, kontrakt w BE-313). Modal jest wspólny (pulpit i klienci agenta; klienci, kampanie i raport kontaktów supervisora), więc zmiana działa we wszystkich tych miejscach. Pobranie automatyczne po załadowaniu kontaktu `PHONE`, z `SKIP_ERROR_TOAST` (stan błędu w sekcji).
+
+- Osobny blok na każdy element, w kolejności z API, z nagłówkiem wg `source`: „Rozmowa z botem” / „Transkrypt nagrania”. Żaden blok nie zastępuje drugiego.
+- `speaker` `BOT`/`CUSTOMER` → przetłumaczona etykieta przy wypowiedzi; `null` → tekst ciągły bez etykiet (z zachowaniem łamania linii).
+- Treść wyłącznie jako tekst (bez `innerHTML`); atrybut `lang` z pola `language`.
+- Długi transkrypt przewija się w obrębie sekcji (obszar osiągalny z klawiatury, z dostępną nazwą); długie ciągi bez spacji się łamią.
+
+**Kryteria akceptacji:**
+- [ ] Kontakt z dwoma transkryptami pokazuje oba, bot pierwszy
+- [ ] Stany: ładowanie; pusty (neutralny komunikat: brak transkryptu — nie powstał lub został usunięty); błąd z ponowieniem; `409` → informacja o braku uprawnień bez ponawiania
+- [ ] Błąd pobrania nie blokuje reszty modala; kontakty inne niż `PHONE` nie wysyłają żądania i nie pokazują sekcji
+- [ ] Przełączenie na powiązany kontakt lub zamknięcie modala anuluje spóźnioną odpowiedź (`takeUntil(contactChange$)`) — nigdy nie widać cudzego transkryptu
+- [ ] Długi transkrypt nie rozpycha modala (także przy jego minimalnym rozmiarze 640×480)
+- [ ] Teksty przez Transloco w `pl`, `en`, `de`, `uk` (`frontend/public/i18n/`)
+- [ ] Testy Vitest; `npm run lint` i `format:check` zielone
+
+**Nie wchodzi w zakres:** edycja, wyszukiwanie, eksport i kopiowanie; synchronizacja z nagraniem; transkrypt w panelu aktywnej rozmowy (FE-190); przenoszenie transkryptu na kontakt po transferze.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-313; `Blokuje` brak.
 
 ---
 

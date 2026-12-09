@@ -4,6 +4,7 @@ import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.api.contact.dto.ContactTranscriptionResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.api.contact.dto.DispositionRequest;
 import com.contactcenter.api.contact.dto.UpdateContactRequest;
@@ -465,6 +466,38 @@ public class ContactController {
         log.debug("[ContactController] Historia etapów: contactId={}, tenant={}", contactId, tenantId);
         List<ContactEventResponse> events = contactService.getContactEvents(contactId, tenantId, userId, isAgent);
         return ResponseEntity.ok(events);
+    }
+
+    // =========================================================================
+    // Transcripts (BE-313)
+    // =========================================================================
+
+    @GetMapping("/{id}/transcriptions")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR', 'AGENT')")
+    @Operation(
+            summary = "Get all transcripts of a contact",
+            description = "Returns the transcripts of the contact, oldest first: the conversation with the voicebot "
+                          + "(speakers BOT and CUSTOMER) and the transcript of the recording (one segment without a "
+                          + "speaker). An AGENT may read only contacts assigned to them; a contact without an agent "
+                          + "is readable by SUPERVISOR and ADMIN only.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Transcripts (may be empty)"),
+                    @ApiResponse(responseCode = "401", description = "Not authenticated"),
+                    @ApiResponse(responseCode = "403", description = "Role not allowed"),
+                    @ApiResponse(responseCode = "404", description = "Contact not found"),
+                    @ApiResponse(responseCode = "409", description = "Contact is not assigned to this agent")
+            }
+    )
+    public ResponseEntity<List<ContactTranscriptionResponse>> getContactTranscriptions(
+            @Parameter(description = "Contact UUID", required = true)
+            @PathVariable String id
+    ) {
+        UUID contactId = parseContactId(id);
+        UUID tenantId = TenantContext.getTenantId();
+        UUID userId = TenantContext.getUserId();
+        boolean isAgent = currentUserIsAgent();
+        log.debug("[ContactController] Transcripts: contactId={}, tenant={}, isAgent={}", contactId, tenantId, isAgent);
+        return ResponseEntity.ok(contactService.getTranscriptions(contactId, tenantId, userId, isAgent));
     }
 
     // =========================================================================

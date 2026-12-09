@@ -82,6 +82,37 @@ class ContactTranscriptionRepository extends TenantAwareRepository {
                 contactId, language, content.length());
     }
 
+    /**
+     * Inserts a transcription with a caller-chosen {@code created_at}, unless the contact already has one with the
+     * same time and content (BE-307: redelivered webhooks). The advisory lock makes concurrent deliveries wait, so
+     * that no unique constraint is needed.
+     *
+     * @return true when a row was inserted
+     */
+    @Transactional
+    public boolean saveIfAbsent(UUID contactId, UUID tenantId, String content, String language, Instant createdAt) {
+        assertSameTenant(tenantId);
+        setTenantContextInDb(tenantId);
+
+        jdbcTemplate.queryForRowSet("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "contact_transcription:" + contactId);
+        Timestamp at = Timestamp.from(createdAt);
+        int inserted = jdbcTemplate.update("""
+                INSERT INTO contact_transcription (contact_id, tenant_id, content, language, created_at)
+                SELECT ?::uuid, ?::uuid, ?, ?, ?
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM contact_transcription
+                    WHERE contact_id = ?::uuid AND tenant_id = ?::uuid AND created_at = ? AND content = ?
+                )
+                """,
+                contactId.toString(), tenantId.toString(), content, language, at,
+                contactId.toString(), tenantId.toString(), at, content);
+
+        log.info("[ContactTranscriptionRepo] saveIfAbsent: contactId={}, inserted={}, length={}",
+                contactId, inserted > 0, content.length());
+        return inserted > 0;
+    }
+
     // =========================================================================
     // Odczyt
     // =========================================================================
@@ -116,6 +147,26 @@ class ContactTranscriptionRepository extends TenantAwareRepository {
                 contactId, !results.isEmpty());
 
         return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
+    }
+
+    /** All transcripts of the contact, oldest first (BE-313). */
+    @Transactional(readOnly = true)
+    public List<TranscriptionRow> findAllByContactId(UUID contactId, UUID tenantId) {
+        setTenantContextInDb(tenantId);
+
+        return jdbcTemplate.query("""
+                SELECT transcription_id, content, language
+                FROM contact_transcription
+                WHERE contact_id = ?::uuid
+                  AND tenant_id  = ?::uuid
+                ORDER BY created_at, transcription_id
+                """,
+                (rs, rowNum) -> new TranscriptionRow(
+                        rs.getObject("transcription_id", UUID.class),
+                        rs.getString("content"),
+                        rs.getString("language")),
+                contactId.toString(),
+                tenantId.toString());
     }
 
     // =========================================================================

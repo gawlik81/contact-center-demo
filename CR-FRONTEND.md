@@ -4029,3 +4029,67 @@ _None blocking._ Sekrety: tylko w sygnalach `*Input`/`whatsapp*`, zerowane przy 
 
 ### Summary (re-review)
 ⭐⭐⭐⭐⭐ 4.5/5 — wszystkie uwagi domkniete, brak blockerow; zostal jeden nit testowy.
+
+## Review: FE-190 — panel "Kontekst z bota" (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+### Bugs / Critical Issues
+_Brak blockerow._
+- **[Low] `ElevenLabsEscalationService.Enqueue.advance` + `voicebot-context.component.ts`** — kontekst eskalacji jest zapisywany przed redirectem i zakolejkowaniem (OK), ale `outcome=FALLBACK` (i etap VOICEBOT, gdy register-call padl) powstaje PO `updateQueueId` (status QUEUED). Routing poll moze przydzielic kontakt w tym oknie (szerszym przy retry zapisu etapow, 1-30 s); panel pobiera raz na montaz, wiec komunikat o awarii bota nie pojawi sie do przelaczenia karty. Fix: w BE zapisac outcome przed `updateQueueId` albo w FE jeden refetch po odebraniu.
+- **[Low] `voicebot-context.component.ts` `apply`** — retry zakonczony brakiem kontekstu lub 4xx ukrywa panel razem z fokusowanym przyciskiem; fokus spada na `body`.
+
+### Security Concerns
+_Brak nowych po stronie FE._ Stringi bota tylko przez interpolacje, `dir=auto` + `unicode-bidi: isolate`; cudzy kontakt nie jest renderowany (`view()` porownuje contactId, `switchMap` anuluje, remount po `current.id`). Istniejace (BE): `getContactEvents` przepuszcza dowolnego agenta, gdy `contact.agentId == null`, a metadane zawieraja teraz PII rozmowy.
+
+### Architecture / Pattern Violations
+_Brak._
+
+### Improvements & Suggestions
+- **[Follow-up] `agent-desktop.component.html` (komentarz przy `app-voicebot-context`)** — transfer tworzy nowy kontakt (`transferredFromContactId`) bez etapu VOICEBOT, wiec odbiorca transferu nie zobaczy kontekstu takze po bridge. Poza AC FE-190; osobny ticket i doprecyzowanie komentarza.
+- **[Low] layout** — panel pojawia sie po odpowiedzi, czyli w trakcie dzwonienia zweza softphone (do 24rem), przyciski sie przesuwaja; przy wolnym zadaniu wiersz ladowania miga takze dla polaczen bez bota.
+- **[Low] a11y** — `role="status"` wstawiany razem z trescia bywa nieogloszony; pojawienie sie kontekstu nie jest anonsowane.
+- **[Low] testy** — brak: bindowania `null` dla karty konsultacji, `SKIP_ERROR_TOAST` w `ContactService.getContactEvents({silent})`, przekazania fokusu po retry, klasyfikacji 408/429. Zbedna pusta linia w `agent-desktop.tabs.spec.ts` przy `let getContactEvents`.
+- Niezweryfikowane: uklad w przegladarce (wymagane przez DoD).
+
+### Positive Observations
+- Ochrona przed stale data dwuwarstwowa (computed `view` + `switchMap`) i pokryta testami, takze przed tickiem.
+- Opozniony wiersz ladowania, timeout, rozroznienie bledow trwalych; parytet i18n pl/en/de/uk.
+- Skroty klawiszowe (Ctrl+Alt, `?`, Esc) i fokus softphone bez zmian.
+
+### Summary
+4/5 — mozna commitowac; specy celowane 85/85, prettier czysty; ticket zamknac dopiero po sprawdzeniu na zywo.
+
+## Review: FE-191 sekcja „Transkrypt” w contact-detail-modal (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+Uruchomione: specy modala i `ContactService` 35/35, ESLint i Prettier czyste na zmienionych plikach. Bez sprawdzenia w przeglądarce.
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+_None identified._ Treść idzie przez `textContent`; `contactChange$` anuluje spóźnione odpowiedzi.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **[Low] [component.html, stan loading]** `role="status"` montowany razem z `aria-label`, bez treści: czytnik zwykle nic nie ogłosi. Tekst `loadingTranscript` powinien trafiać do stałego `.transcript-notice`.
+  - **Status:** ✅ Naprawione (2026-12-08). Live region `.transcript-live` (`sr-only`, `role="status"`) montowany razem z dialogiem, przed stanami transkryptu; ogłasza ładowanie, stan pusty i brak uprawnień. Czytnika ekranu nie sprawdzano ręcznie.
+- **[Low] [component.html]** `section` i wewnętrzny `role="region"` mają tę samą nazwę (dwa punkty orientacyjne „Transkrypt”). Można użyć `role="group"` na obszarze przewijanym.
+  - **Status:** ✅ Naprawione (2026-12-08). Obszar przewijany to `role="group"` z własną nazwą (`transcriptContent`).
+- **[Low] [component.ts loadTranscriptions]** 404 i inne trwałe 4xx pokazują „Ponów” (email preview rozróżnia to przez `emailPreviewRetryable`).
+  - **Status:** ✅ Naprawione (2026-12-08). Wspólne `isRetryableStatus` z email preview: trwałe 4xx bez „Ponów”, 408/429/5xx/0 z ponowieniem.
+- **[Low] [i18n transcriptEmpty]** „nie powstał lub został usunięty” jest nieprecyzyjne dla świeżej rozmowy, zanim dojdzie webhook post-call lub transkrypcja nagrania.
+  - **Status:** ✅ Naprawione (2026-12-08). Tekst obejmuje świeżą rozmowę (pl/en/de/uk).
+- **[Low] testy** Nowe `takeUntil` dla events i related nie mają testu (mocki zwracają `of([])`); przetestowane jest tylko nagranie i transkrypt.
+  - **Status:** ✅ Naprawione (2026-12-08). Testy anulowania `events` i `related` przy przejściu na powiązany kontakt.
+
+### Co widzi AGENT
+- Kontakt własny: transkrypt. Kontakt bez agenta: modal się otwiera, sekcja pokazuje brak uprawnień, ale nagranie tej rozmowy nadal można odtworzyć (reguła `/recording`, poza zakresem ticketu). Cudzy kontakt (z historii klienta lub „ostatni kontakt”): `getContact` zwraca 409, więc cały modal jest w stanie błędu, z dwoma toastami (istniało wcześniej).
+
+### Positive Observations
+- `takeUntil(contactChange$)` na events, related i recording jest poprawne (przed `catchError`); naprawia realne ryzyko pokazania nagrania poprzedniego kontaktu. Pozostawiony `relatedLoading=true` po anulowaniu jest niewidoczny i nadpisywany.
+- Obsługa `speaker=null` i `language=null` zgodna z kontraktem; 403/409 bez ponawiania i bez toastu.
+- Klucze i18n kompletne w pl/en/de/uk; testy sprawdzają dokładny tekst, brak HTML, spóźnioną odpowiedź i fokus po ponowieniu.
+
+### Summary
+4/5 — można commitować; ticket zamknąć po sprawdzeniu w przeglądarce (także 640x480).

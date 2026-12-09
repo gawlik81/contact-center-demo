@@ -1,0 +1,6 @@
+call_id,turn,kind,gap_s
+A01,1,turn,0.9
+A01,2,turn,1.1
+A01,3,turn,2.0
+A05,1,handoff,2.5
+A01,4,turn,

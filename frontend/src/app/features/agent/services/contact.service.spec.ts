@@ -29,6 +29,14 @@ describe('ContactService email endpoints', () => {
     expect(result).toEqual(body);
   });
 
+  it('getTranscriptions calls the contact endpoint without the global error toast', () => {
+    service.getTranscriptions('c1').subscribe();
+    const req = httpMock.expectOne('/api/contacts/c1/transcriptions');
+    expect(req.request.method).toBe('GET');
+    expect(req.request.context.get(SKIP_ERROR_TOAST)).toBe(true);
+    req.flush([]);
+  });
+
   it('getEmailMessageEmlUrl calls the per-message EML endpoint', () => {
     service.getEmailMessageEmlUrl('c1', 'm9').subscribe();
     const req = httpMock.expectOne('/api/contacts/c1/email-messages/m9/eml');

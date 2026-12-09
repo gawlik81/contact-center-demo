@@ -1,0 +1,802 @@
+package com.contactcenter.domain.voicebot.elevenlabs;
+
+import com.contactcenter.domain.contact.Contact;
+import com.contactcenter.domain.contact.ContactEventService;
+import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.ivr.IvrEngineService;
+import com.contactcenter.domain.queue.Queue;
+import com.contactcenter.domain.queue.QueueService;
+import com.contactcenter.domain.routing.ContactQueuedMessage;
+import com.contactcenter.domain.telephony.CallSession;
+import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.Outcome;
+import com.contactcenter.infrastructure.config.RabbitMQConfig;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.security.TenantContext;
+import com.contactcenter.support.RedisTestContainer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.amqp.AmqpException;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.TaskScheduler;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/** Real Redis (session, lock, done mark); everything that leaves the process is mocked. */
+@DisplayName("ElevenLabs escalate - kolejnosc, idempotencja, bledy (BE-306)")
+@ExtendWith(OutputCaptureExtension.class)
+class ElevenLabsEscalationServiceTest {
+
+    private static final String BASE = "https://cc.example.com";
+    private static final String TWIML = "<Response><Dial><Conference>x</Conference></Dial></Response>";
+
+    private final UUID tenant = UUID.randomUUID();
+    private final UUID contactId = UUID.randomUUID();
+    private final UUID queueId = UUID.randomUUID();
+    private final String callSid = "CA" + UUID.randomUUID().toString().replace("-", "");
+
+    private final TelephonyAdapter telephony = mock(TelephonyAdapter.class);
+    private final IvrEngineService ivr = mock(IvrEngineService.class);
+    private final ContactService contacts = mock(ContactService.class);
+    private final ContactEventService events = mock(ContactEventService.class);
+    private final QueueService queues = mock(QueueService.class);
+    private final RabbitTemplate rabbit = mock(RabbitTemplate.class);
+    private final TaskScheduler scheduler = mock(TaskScheduler.class);
+    private final List<Runnable> scheduled = new CopyOnWriteArrayList<>();
+
+    private final ElevenLabsHandoffContext context =
+            new ElevenLabsHandoffContext("reklamacja", "Klient zglasza problem", Map.of("zamowienie", "123"));
+
+    private ElevenLabsBotSessionStore sessions;
+    private ElevenLabsHandoffStore handoffs;
+    private ElevenLabsEscalationService service;
+    private String token;
+
+    @BeforeEach
+    void setUp() {
+        StringRedisTemplate redis = RedisTestContainer.stringTemplate();
+        sessions = new ElevenLabsBotSessionStore(redis, JsonMappers.legacy());
+        handoffs = new ElevenLabsHandoffStore(redis);
+        service = service(sessions, handoffs);
+        token = sessions.newToken();
+        sessions.save(token, new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1"));
+
+        contactStatus("IVR");
+        callStatus(CallSession.CallStatus.RINGING);
+        when(queues.findQueueEntity(queueId, tenant)).thenReturn(Optional.of(queue(queueId)));
+        when(ivr.buildQueueWaitTwiml(contactId, queueId, tenant, BASE)).thenReturn(TWIML);
+        when(contacts.updateQueueId(eq(contactId), eq(tenant), any())).thenReturn(1);
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyMap())).thenReturn(true);
+        when(telephony.isCallLive(tenant, callSid)).thenReturn(true);
+        doAnswer(i -> {
+            scheduled.add(i.getArgument(0));
+            return null;
+        }).when(scheduler).schedule(any(Runnable.class), any(Instant.class));
+    }
+
+    @AfterEach
+    void contextIsAlwaysCleared() {
+        assertThat(TenantContext.getTenantIdOrNull()).isNull();
+    }
+
+    private ElevenLabsEscalationService service(ElevenLabsBotSessionStore store, ElevenLabsHandoffStore handoffStore) {
+        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
+        properties.setTenantId(tenant);
+        return new ElevenLabsEscalationService(properties, store, handoffStore, telephony, ivr, contacts, events,
+                queues, rabbit, scheduler, BASE + "/");
+    }
+
+    private Queue queue(UUID id) {
+        return Queue.builder().queueId(id).tenantId(tenant).name("Obsluga").build();
+    }
+
+    private void contactStatus(String status) {
+        when(contacts.findContactEntity(contactId, tenant)).thenReturn(Optional.of(
+                Contact.builder().contactId(contactId).tenantId(tenant).status(status).build()));
+    }
+
+    private void callStatus(CallSession.CallStatus status) {
+        when(telephony.getSession(callSid)).thenReturn(Optional.of(CallSession.builder()
+                .callId(callSid).tenantId(tenant).contactId(contactId).status(status).build()));
+    }
+
+    private ContactQueuedMessage published() {
+        ArgumentCaptor<ContactQueuedMessage> captor = ArgumentCaptor.forClass(ContactQueuedMessage.class);
+        verify(rabbit).convertAndSend(eq(RabbitMQConfig.EXCHANGE_EVENTS), eq("contact.queued"), captor.capture());
+        return captor.getValue();
+    }
+
+    private void verifyNothingQueued() {
+        verify(contacts, never()).updateQueueId(any(), any(), any());
+        verifyNoInteractions(rabbit);
+    }
+
+    @Test
+    @DisplayName("sukces: kontekst, przekierowanie, kolejka i etapy, publikacja - w tej kolejnosci")
+    void happyPath() {
+        List<UUID> contexts = new ArrayList<>();
+        doAnswer(i -> contexts.add(TenantContext.getTenantIdOrNull()))
+                .when(telephony).redirectCall(tenant, callSid, TWIML);
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        InOrder order = inOrder(events, telephony, contacts, rabbit);
+        order.verify(events).mergeVoicebotMetadata(contactId, tenant, Map.of(
+                "bot_provider", "ELEVENLABS", "handoff_reason", "reklamacja",
+                "handoff_summary", "Klient zglasza problem", "collected_data", Map.of("zamowienie", "123")));
+        order.verify(telephony).redirectCall(tenant, callSid, TWIML);
+        order.verify(contacts).updateQueueId(contactId, tenant, queueId);
+        order.verify(events).mergeVoicebotMetadata(contactId, tenant, Map.of("outcome", "ESCALATED"));
+        order.verify(events).closeVoicebot(contactId, tenant, "ESCALATED");
+        order.verify(events).closeIvr(contactId, tenant);
+        order.verify(events).openQueue(eq(contactId), eq(tenant), eq(queueId), eq("Obsluga"), any());
+        order.verify(rabbit).convertAndSend(eq(RabbitMQConfig.EXCHANGE_EVENTS), eq("contact.queued"),
+                any(ContactQueuedMessage.class));
+
+        assertThat(published()).isEqualTo(new ContactQueuedMessage(contactId, queueId, tenant));
+        assertThat(contexts).containsExactly(tenant);
+        verify(ivr).endSession(callSid);
+        verifyNoInteractions(scheduler);
+    }
+
+    @Test
+    @DisplayName("stream-end po udanej eskalacji: TwiML konferencji, bez drugiego kolejkowania (BE-312)")
+    void streamEndAfterSuccessfulEscalation(CapturedOutput output) {
+        sessions.saveForCall(new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1"));
+        when(ivr.buildQueueWaitTwiml(eq(contactId), eq(queueId), eq(tenant), eq(BASE), anyString())).thenReturn(TWIML);
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+        contactStatus("QUEUED");
+        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
+        properties.setTenantId(tenant);
+        ElevenLabsClient client = mock(ElevenLabsClient.class);
+        ElevenLabsStreamEndService streamEnd =
+                new ElevenLabsStreamEndService(properties, sessions, client, service, handoffs, BASE);
+
+        assertThat(streamEnd.twimlAfterStream(callSid, 0, 0, false)).isEqualTo(TWIML);
+
+        verify(contacts, times(1)).updateQueueId(contactId, tenant, queueId);
+        verify(contacts, never()).completeIvrContact(any(), any(), any());
+        verify(events, times(1)).openQueue(eq(contactId), eq(tenant), eq(queueId), eq("Obsluga"), any());
+        published();
+        verifyNoInteractions(client);
+        assertThat(output.getOut()).contains("Stream end: decision=QUEUE", "handoffDone=true");
+    }
+
+    @Test
+    @DisplayName("bot sam zakonczyl rozmowe: kontakt COMPLETED, wynik i zamkniete etapy (BE-312)")
+    void completedByBot() {
+        List<UUID> contexts = new ArrayList<>();
+        when(contacts.completeIvrContact(eq(contactId), eq(tenant), any()))
+                .thenAnswer(i -> contexts.add(TenantContext.getTenantIdOrNull()));
+
+        service.completeEndedByBot(new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1"));
+
+        assertThat(contexts).containsExactly(tenant);
+        verify(events).mergeVoicebotMetadata(contactId, tenant, Map.of("outcome", "COMPLETED_BY_BOT"));
+        verify(events).closeVoicebotIfOpen(contactId, tenant);
+        verify(events).closeIvrIfOpen(contactId, tenant);
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("bot zakonczyl rozmowe, kontakt juz nie w IVR albo blad zapisu: bez wyniku i bez wyjatku (BE-312)")
+    void completedByBotSkipped() {
+        ElevenLabsBotSession session = new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1");
+        service.completeEndedByBot(session);
+
+        doThrow(new IllegalStateException("db down")).when(contacts).completeIvrContact(any(), any(), any());
+        service.completeEndedByBot(session);
+
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    @DisplayName("powtorne wywolanie: ten sam sukces, jedno przekierowanie i jedna publikacja")
+    void repeatedCall() {
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        verify(telephony, times(1)).redirectCall(any(), anyString(), anyString());
+        published();
+    }
+
+    private List<Outcome> inParallel(int calls, CountDownLatch release) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(calls);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Outcome>> futures = new ArrayList<>();
+            for (int i = 0; i < calls; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    Outcome outcome = service.escalate(token, context);
+                    assertThat(TenantContext.getTenantIdOrNull()).isNull();
+                    return outcome;
+                }));
+            }
+            start.countDown();
+            // Keep the first call inside the redirect while the others arrive.
+            release.await(300, TimeUnit.MILLISECONDS);
+            release.countDown();
+            List<Outcome> outcomes = new ArrayList<>();
+            for (Future<Outcome> future : futures) {
+                outcomes.add(future.get(20, TimeUnit.SECONDS));
+            }
+            return outcomes;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("rownolegle wywolania: wszystkie dostaja sukces, jedno przekierowanie i jedna publikacja")
+    void parallelCalls() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(i -> release.await(10, TimeUnit.SECONDS)).when(telephony).redirectCall(any(), anyString(), anyString());
+
+        assertThat(inParallel(8, release)).hasSize(8).containsOnly(Outcome.TRANSFERRED);
+
+        verify(telephony, times(1)).redirectCall(any(), anyString(), anyString());
+        verify(contacts, times(1)).updateQueueId(contactId, tenant, queueId);
+        published();
+    }
+
+    @Test
+    @DisplayName("rownolegle wywolania przy odrzuconym przekierowaniu: blad dla wszystkich, nic w kolejce")
+    void parallelCallsWithRejectedRedirect() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(i -> {
+            release.await(10, TimeUnit.SECONDS);
+            throw new TelephonyAdapter.TelephonyException(callSid, "rejected");
+        }).when(telephony).redirectCall(any(), anyString(), anyString());
+
+        // A late thread may start after the lock is free and try once itself; none may report success.
+        assertThat(inParallel(4, release)).containsOnly(Outcome.FAILED_RETRYABLE);
+
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("pierwsze wywolanie trwa dluzej niz czekanie duplikatu: IN_PROGRESS bez skutkow ubocznych")
+    void duplicateGivesUpWaiting() {
+        service.setDuplicateWait(Duration.ofMillis(200));
+        handoffs.tryLock(contactId).orElseThrow();
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.IN_PROGRESS);
+
+        verifyNoInteractions(telephony, rabbit, contacts, events);
+    }
+
+    @Test
+    @DisplayName("blokada zwalniana tylko przez wlasciciela")
+    void unlockOnlyByOwner() {
+        String owner = handoffs.tryLock(contactId).orElseThrow();
+
+        handoffs.unlock(contactId, "somebody-else");
+        assertThat(handoffs.isLocked(contactId)).isTrue();
+        handoffs.unlock(contactId, owner);
+        assertThat(handoffs.isLocked(contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("odrzucone przekierowanie: bez kolejki i publikacji, ponowienie moze sie udac")
+    void rejectedRedirectCanBeRetried() {
+        doThrow(new TelephonyAdapter.TelephonyException(callSid, "rejected"))
+                .when(telephony).redirectCall(any(), anyString(), anyString());
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED_RETRYABLE);
+        verifyNothingQueued();
+        verify(events, never()).closeVoicebot(any(), any(), any());
+        assertThat(handoffs.isDone(contactId)).isFalse();
+        assertThat(handoffs.isLocked(contactId)).isFalse();
+
+        doAnswer(i -> null).when(telephony).redirectCall(any(), anyString(), anyString());
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+        published();
+    }
+
+    private void redirectResultUnknown() {
+        doThrow(new TelephonyAdapter.CallStateUnknownException(callSid, "timeout", null))
+                .when(telephony).redirectCall(any(), anyString(), anyString());
+    }
+
+    private void conferenceExists(boolean exists) {
+        when(telephony.hasActiveConference(tenant, "contact-" + contactId)).thenReturn(exists);
+    }
+
+    private void runScheduled(int index) {
+        scheduled.get(index).run();
+    }
+
+    @Test
+    @DisplayName("wynik nieznany: nic w kolejce, brak 'transferred' i znacznika done")
+    void unknownRedirectResultIsNotReportedAsTransferred() {
+        redirectResultUnknown();
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.UNCONFIRMED);
+
+        verifyNothingQueued();
+        assertThat(handoffs.isDone(contactId)).isFalse();
+        assertThat(handoffs.isLocked(contactId)).isFalse();
+        assertThat(scheduled).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("wynik nieznany i przekierowanie NIE zaszlo: kolejne wywolanie bota przekierowuje ponownie")
+    void unknownAndNotAppliedIsRedirectedAgain() {
+        redirectResultUnknown();
+        conferenceExists(false);
+        service.escalate(token, context);
+        runScheduled(0);
+        verifyNothingQueued();
+
+        doAnswer(i -> null).when(telephony).redirectCall(any(), anyString(), anyString());
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        verify(telephony, times(2)).redirectCall(tenant, callSid, TWIML);
+        published();
+        // The pending background check finds the work done and stops.
+        int pending = scheduled.size();
+        runScheduled(pending - 1);
+        assertThat(scheduled).hasSize(pending);
+        published();
+    }
+
+    @Test
+    @DisplayName("wynik nieznany, przekierowanie nie zaszlo i bot milczy: sprawdzenia sie koncza, nic w kolejce")
+    void unknownAndNeverAppliedGivesUp() {
+        redirectResultUnknown();
+        conferenceExists(false);
+        service.escalate(token, context);
+
+        for (int i = 0; i < scheduled.size(); i++) {
+            runScheduled(i);
+        }
+
+        assertThat(scheduled).hasSize(ElevenLabsEscalationService.CONFIRM_DELAYS.size());
+        verifyNothingQueued();
+        assertThat(handoffs.isDone(contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("wynik nieznany, ale przekierowanie zaszlo (bot nie zyje): sprawdzenie w tle kolejkuje raz")
+    void unknownButAppliedIsQueuedInBackground() {
+        redirectResultUnknown();
+        when(telephony.hasActiveConference(tenant, "contact-" + contactId))
+                .thenThrow(new TelephonyAdapter.TelephonyException("503"))
+                .thenReturn(false)
+                .thenReturn(true);
+        service.escalate(token, context);
+
+        runScheduled(0);
+        runScheduled(1);
+        verifyNothingQueued();
+        runScheduled(2);
+
+        published();
+        assertThat(handoffs.isDone(contactId)).isTrue();
+        assertThat(scheduled).hasSize(3);
+        verify(telephony, times(1)).redirectCall(any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("ponowne wywolanie, a klient juz czeka w konferencji: bez drugiego przekierowania")
+    void retryDoesNotRedirectAWaitingCaller() {
+        redirectResultUnknown();
+        service.escalate(token, context);
+        conferenceExists(true);
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        verify(telephony, times(1)).redirectCall(any(), anyString(), anyString());
+        published();
+    }
+
+    @Test
+    @DisplayName("ponowne wywolanie, a konferencji nie da sie sprawdzic: nadal UNCONFIRMED, bez dzialan w ciemno")
+    void retryWithoutConferenceLookup() {
+        redirectResultUnknown();
+        service.escalate(token, context);
+        when(telephony.hasActiveConference(tenant, "contact-" + contactId))
+                .thenThrow(new TelephonyAdapter.TelephonyException("503"));
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.UNCONFIRMED);
+
+        verify(telephony, times(1)).redirectCall(any(), anyString(), anyString());
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("ponowienie na watku schedulera z kontekstem obcego tenanta: wlasciwy tenant, potem przywrocony")
+    void retryOnAThreadWithAForeignTenant() throws Exception {
+        List<UUID> contexts = new CopyOnWriteArrayList<>();
+        when(contacts.updateQueueId(contactId, tenant, queueId))
+                .thenThrow(new IllegalStateException("db down"))
+                .thenAnswer(i -> {
+                    contexts.add(TenantContext.getTenantIdOrNull());
+                    contexts.add(TenantContext.getUserIdOrNull());
+                    return 1;
+                });
+        service.escalate(token, context);
+
+        UUID foreignTenant = UUID.randomUUID();
+        UUID foreignUser = UUID.randomUUID();
+        List<UUID> after = new CopyOnWriteArrayList<>();
+        Thread worker = new Thread(() -> {
+            TenantContext.setTenantId(foreignTenant);
+            TenantContext.setUserId(foreignUser);
+            runScheduled(0);
+            after.add(TenantContext.getTenantIdOrNull());
+            after.add(TenantContext.getUserIdOrNull());
+        });
+        worker.start();
+        worker.join(10_000);
+
+        assertThat(contexts).containsExactly(tenant, null);
+        assertThat(after).containsExactly(foreignTenant, foreignUser);
+        published();
+    }
+
+    @Test
+    @DisplayName("klient rozlaczyl sie miedzy ponowieniami: nie trafia do kolejki")
+    void endedCallIsNotQueuedByARetry() {
+        when(contacts.updateQueueId(contactId, tenant, queueId)).thenThrow(new IllegalStateException("db down"));
+        service.escalate(token, context);
+        // No status callback: the session still looks alive, only the provider knows.
+        when(telephony.isCallLive(tenant, callSid)).thenReturn(false);
+
+        runScheduled(0);
+
+        verify(contacts, times(1)).updateQueueId(contactId, tenant, queueId);
+        verifyNoInteractions(rabbit);
+        verify(events).closeVoicebot(contactId, tenant, "ESCALATED");
+        assertThat(scheduled).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("status callback oznaczyl polaczenie jako zakonczone: nie trafia do kolejki takze od razu")
+    void endedSessionIsNotQueued() {
+        doAnswer(i -> {
+            callStatus(CallSession.CallStatus.ENDED);
+            return null;
+        }).when(telephony).redirectCall(any(), anyString(), anyString());
+
+        service.escalate(token, context);
+
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("stan polaczenia nieznany przy ponowieniu: nie kolejkuje na slepo, probuje pozniej")
+    void retryWaitsWhenCallStateIsUnknown() {
+        when(contacts.updateQueueId(contactId, tenant, queueId))
+                .thenThrow(new IllegalStateException("db down")).thenReturn(1);
+        when(telephony.isCallLive(tenant, callSid))
+                .thenThrow(new TelephonyAdapter.TelephonyException("503")).thenReturn(true);
+        service.escalate(token, context);
+
+        runScheduled(0);
+        verifyNoInteractions(rabbit);
+        runScheduled(1);
+
+        published();
+    }
+
+    @Test
+    @DisplayName("tresc rozmowy nie trafia do logow, nawet gdy cytuja ja wyjatki")
+    void conversationContentIsNotLogged(CapturedOutput output) {
+        String secretContent = "Klient zglasza problem";
+        when(contacts.updateQueueId(contactId, tenant, queueId))
+                .thenThrow(new IllegalStateException("failing row: " + secretContent));
+
+        service.escalate(token, context);
+        for (int i = 0; i < scheduled.size(); i++) {
+            runScheduled(i);
+        }
+
+        assertThat(output.getAll()).contains("IllegalStateException").doesNotContain(secretContent);
+    }
+
+    @Test
+    @DisplayName("nieznany token i sesja innego tenanta: brak jakichkolwiek skutkow")
+    void unknownOrForeignSession() {
+        String foreign = sessions.newToken();
+        sessions.save(foreign, new ElevenLabsBotSession(UUID.randomUUID(), contactId, callSid, queueId, null));
+
+        assertThat(service.escalate(sessions.newToken(), context)).isEqualTo(Outcome.UNKNOWN_SESSION);
+        assertThat(service.escalate(foreign, context)).isEqualTo(Outcome.UNKNOWN_SESSION);
+
+        verifyNoInteractions(telephony, contacts, events, queues, rabbit, ivr);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"QUEUED", "ASSIGNED", "ACTIVE"})
+    @DisplayName("kontakt juz w kolejce lub u konsultanta: sukces bez drugiego przekierowania")
+    void contactAlreadyLeftTheBot(String status) {
+        contactStatus(status);
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        verify(telephony, never()).redirectCall(any(), anyString(), anyString());
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("zakonczony kontakt lub zakonczone polaczenie: blad bez ponawiania")
+    void callIsOver() {
+        contactStatus("ABANDONED");
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED);
+
+        contactStatus("IVR");
+        callStatus(CallSession.CallStatus.ENDED);
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED);
+
+        verify(telephony, never()).redirectCall(any(), anyString(), anyString());
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("kolejka wezla usunieta: domyslna; brak jakiejkolwiek kolejki: blad")
+    void queueResolution() {
+        when(queues.findQueueEntity(queueId, tenant)).thenReturn(Optional.empty());
+        when(queues.getAllQueues(tenant)).thenReturn(List.of());
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED);
+        verify(telephony, never()).redirectCall(any(), anyString(), anyString());
+
+        UUID fallback = UUID.randomUUID();
+        when(queues.getAllQueues(tenant)).thenReturn(List.of(queue(fallback)));
+        when(ivr.buildQueueWaitTwiml(contactId, fallback, tenant, BASE)).thenReturn(TWIML);
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+        assertThat(published().queueId()).isEqualTo(fallback);
+    }
+
+    @Test
+    @DisplayName("brak etapu VOICEBOT: kontekst trafia do nowego etapu")
+    void contextWithoutVoicebotStage() {
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyMap())).thenReturn(false);
+
+        service.escalate(token, context);
+
+        verify(events).openVoicebot(eq(contactId), eq(tenant), isNull(), isNull(), eq(context.toStageMetadata()));
+    }
+
+    @Test
+    @DisplayName("blad zapisu kolejki po przekierowaniu: ponowienie w tle konczy zakolejkowanie")
+    void queueWriteIsRetried() {
+        when(contacts.updateQueueId(contactId, tenant, queueId))
+                .thenThrow(new IllegalStateException("db down")).thenReturn(1);
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+        verifyNoInteractions(rabbit);
+        assertThat(scheduled).hasSize(1);
+
+        scheduled.getFirst().run();
+
+        published();
+        verify(events, times(1)).openQueue(any(), any(), any(), any(), any());
+        assertThat(scheduled).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("blad publikacji: ponawiana tylko publikacja; po wyczerpaniu prob koniec")
+    void publicationIsRetriedAlone() {
+        doThrow(new AmqpException("broker down")).when(rabbit)
+                .convertAndSend(anyString(), anyString(), any(ContactQueuedMessage.class));
+
+        service.escalate(token, context);
+        for (int i = 0; i < scheduled.size(); i++) {
+            scheduled.get(i).run();
+        }
+
+        assertThat(scheduled).hasSize(ElevenLabsEscalationService.RETRY_DELAYS.size());
+        verify(contacts, times(1)).updateQueueId(contactId, tenant, queueId);
+        verify(events, times(1)).openQueue(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("scheduler odrzuca ponowienie: przekierowany klient nadal dostaje odpowiedz o sukcesie")
+    void retryCannotBeScheduled() {
+        when(contacts.updateQueueId(contactId, tenant, queueId)).thenThrow(new IllegalStateException("db down"));
+        doThrow(new IllegalStateException("shutting down"))
+                .when(scheduler).schedule(any(Runnable.class), any(Instant.class));
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+    }
+
+    @Test
+    @DisplayName("klient rozlaczyl sie po przekierowaniu: etapy bota zamkniete, brak publikacji")
+    void callerGoneBeforeQueueing() {
+        when(contacts.updateQueueId(contactId, tenant, queueId)).thenReturn(0);
+
+        service.escalate(token, context);
+
+        verify(events).closeVoicebot(contactId, tenant, "ESCALATED");
+        verify(events).closeIvr(contactId, tenant);
+        verify(events, never()).openQueue(any(), any(), any(), any(), any());
+        verifyNoInteractions(rabbit, scheduler);
+    }
+
+    @Test
+    @DisplayName("niedostepny Redis: blad do ponowienia, token nie trafia do logow")
+    void redisUnavailable(CapturedOutput output) {
+        ElevenLabsBotSessionStore broken = mock(ElevenLabsBotSessionStore.class);
+        when(broken.find(token)).thenThrow(new RedisConnectionFailureException(
+                "GET " + ElevenLabsBotSessionStore.KEY_PREFIX + token));
+
+        assertThat(service(broken, handoffs).escalate(token, context)).isEqualTo(Outcome.FAILED_RETRYABLE);
+        service.escalate(sessions.newToken(), context);
+        service.escalate(token, context);
+
+        assertThat(output.getAll()).contains("RedisConnectionFailureException").doesNotContain(token);
+        verify(telephony, times(1)).redirectCall(any(), anyString(), anyString());
+    }
+
+    // ----- BE-308: kolejkowanie bez udzialu bota -----
+
+    private ElevenLabsEscalationService.Fallback fallback() {
+        return service.fallbackToQueue(sessions.find(token).orElseThrow(),
+                ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
+    }
+
+    private void fallbackTwiml() {
+        when(ivr.buildQueueWaitTwiml(eq(contactId), any(), eq(tenant), eq(BASE), anyString())).thenReturn(TWIML);
+    }
+
+    @Test
+    @DisplayName("fallback: kolejka, etapy z outcome=FALLBACK, jedna publikacja; escalate po nim nic nie robi")
+    void fallbackQueuesOnce() {
+        fallbackTwiml();
+
+        assertThat(fallback()).isEqualTo(new ElevenLabsEscalationService.Fallback(
+                ElevenLabsEscalationService.FallbackStatus.QUEUED, TWIML));
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.QUEUED);
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        verify(contacts).updateQueueId(contactId, tenant, queueId);
+        verify(events).closeVoicebot(contactId, tenant, "FALLBACK");
+        verify(events).closeIvr(contactId, tenant);
+        verify(telephony, never()).redirectCall(any(), anyString(), anyString());
+        published();
+    }
+
+    @Test
+    @DisplayName("fallback po udanym escalate: ta sama konferencja, bez drugiej publikacji")
+    void fallbackAfterEscalation() {
+        fallbackTwiml();
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.QUEUED);
+
+        published();
+    }
+
+    @Test
+    @DisplayName("fallback przy zajetej blokadzie: BUSY, nic nie kolejkuje")
+    void fallbackWhileLocked() {
+        fallbackTwiml();
+        handoffs.tryLock(contactId).orElseThrow();
+
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.BUSY);
+
+        verifyNothingQueued();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"COMPLETED", "ABANDONED"})
+    @DisplayName("fallback dla zakonczonego kontaktu: UNAVAILABLE")
+    void fallbackForFinishedContact(String status) {
+        fallbackTwiml();
+        contactStatus(status);
+
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.UNAVAILABLE);
+
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("fallback: kolejka wezla zniknela - domyslna; bez zadnej kolejki UNAVAILABLE")
+    void fallbackQueueResolution() {
+        fallbackTwiml();
+        when(queues.findQueueEntity(queueId, tenant)).thenReturn(Optional.empty());
+        when(queues.getAllQueues(tenant)).thenReturn(List.of());
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.UNAVAILABLE);
+        verifyNothingQueued();
+
+        UUID defaultQueue = UUID.randomUUID();
+        when(queues.getAllQueues(tenant)).thenReturn(List.of(queue(defaultQueue)));
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.QUEUED);
+        verify(contacts).updateQueueId(contactId, tenant, defaultQueue);
+    }
+
+    @Test
+    @DisplayName("fallback przy awarii Redis: i tak kolejkuje")
+    void fallbackWithoutRedis() {
+        fallbackTwiml();
+        ElevenLabsHandoffStore broken = mock(ElevenLabsHandoffStore.class);
+        when(broken.tryLock(contactId)).thenThrow(new RedisConnectionFailureException("down"));
+        when(broken.isDone(contactId)).thenThrow(new RedisConnectionFailureException("down"));
+        doThrow(new RedisConnectionFailureException("down")).when(broken).markDone(contactId);
+        ElevenLabsBotSession session = sessions.find(token).orElseThrow();
+
+        assertThat(service(sessions, broken)
+                .fallbackToQueue(session, ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE).status())
+                .isEqualTo(ElevenLabsEscalationService.FallbackStatus.QUEUED);
+
+        published();
+    }
+
+    @Test
+    @DisplayName("BE-308: nieudana eskalacja zostawia znacznik 'poproszono', bez 'done'")
+    void failedEscalationIsRemembered() {
+        doThrow(new TelephonyAdapter.TelephonyException(callSid, "odrzucone"))
+                .when(telephony).redirectCall(tenant, callSid, TWIML);
+        assertThat(handoffs.isRequested(contactId)).isFalse();
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED_RETRYABLE);
+
+        assertThat(handoffs.isRequested(contactId)).isTrue();
+        assertThat(handoffs.isDone(contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-308: fallback bez etapu VOICEBOT tworzy go z outcome=FALLBACK i zamyka")
+    void fallbackRecordsOutcomeWithoutStage() {
+        fallbackTwiml();
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyMap())).thenReturn(false);
+
+        fallback();
+
+        InOrder order = inOrder(events);
+        order.verify(events).openVoicebot(contactId, tenant, null, null,
+                Map.of("bot_provider", "ELEVENLABS", "outcome", "FALLBACK"));
+        order.verify(events).closeVoicebot(contactId, tenant, "FALLBACK");
+    }
+
+    @Test
+    @DisplayName("BE-308: blad bazy przy szukaniu kolejki - ERROR, nic nie zakolejkowane")
+    void fallbackReportsTransientError() {
+        when(queues.findQueueEntity(queueId, tenant)).thenThrow(new IllegalStateException("db down"));
+
+        assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.ERROR);
+
+        verifyNothingQueued();
+    }
+}

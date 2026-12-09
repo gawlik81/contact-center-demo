@@ -70,14 +70,38 @@ class ContactEventServiceImpl implements ContactEventService {
      */
     @Override
     public void openVoicebot(UUID contactId, UUID tenantId, UUID ivrTreeId, String ivrTreeName) {
+        openVoicebot(contactId, tenantId, ivrTreeId, ivrTreeName, Map.of());
+    }
+
+    @Override
+    public void openVoicebot(UUID contactId, UUID tenantId, UUID ivrTreeId, String ivrTreeName,
+                             Map<String, Object> extraMeta) {
         try {
-            Map<String, Object> meta = new HashMap<>();
+            Map<String, Object> meta = new HashMap<>(extraMeta);
             meta.put("ivr_tree_id",   ivrTreeId != null ? ivrTreeId.toString() : null);
             meta.put("ivr_tree_name", ivrTreeName);
             repository.save(buildEvent(contactId, tenantId, "VOICEBOT", meta));
         } catch (Exception e) {
+            // Class name only: the metadata may hold what the caller said and SQL errors may quote it.
             log.warn("[ContactEventService] Błąd zapisu etapu VOICEBOT: contactId={}, error={}",
-                    contactId, e.getMessage());
+                    contactId, e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    public boolean mergeVoicebotMetadataOrThrow(UUID contactId, UUID tenantId, Map<String, Object> patch) {
+        return repository.mergeMetadataOfLatest(contactId, tenantId, "VOICEBOT", patch) > 0;
+    }
+
+    @Override
+    public boolean mergeVoicebotMetadata(UUID contactId, UUID tenantId, Map<String, Object> patch) {
+        try {
+            return mergeVoicebotMetadataOrThrow(contactId, tenantId, patch);
+        } catch (Exception e) {
+            // Class name only: the patch holds what the caller said and SQL errors may quote it.
+            log.warn("[ContactEventService] Błąd scalania metadanych VOICEBOT: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -86,12 +110,21 @@ class ContactEventServiceImpl implements ContactEventService {
      *
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta
-     * @param outcome   wynik sesji voicebota (np. "TRANSFERRED", "ABANDONED") – pomijany przy zamykaniu,
-     *                  powinien być przekazany do metadata przy openVoicebot
+     * @param outcome   not persisted; to keep it use {@link #mergeVoicebotMetadata}
      */
     @Override
     public void closeVoicebot(UUID contactId, UUID tenantId, String outcome) {
         closeStage(contactId, tenantId, "VOICEBOT");
+    }
+
+    @Override
+    public void closeIvrIfOpen(UUID contactId, UUID tenantId) {
+        closeStage(contactId, tenantId, "IVR", Instant.now(), false);
+    }
+
+    @Override
+    public void closeVoicebotIfOpen(UUID contactId, UUID tenantId) {
+        closeStage(contactId, tenantId, "VOICEBOT", Instant.now(), false);
     }
 
     // =========================================================================

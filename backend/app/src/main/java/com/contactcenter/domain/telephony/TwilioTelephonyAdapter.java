@@ -631,18 +631,117 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
   }
 
-  /** Releases the shared lookup HTTP client (its connection pool); null-safe, never throws. */
-  @PreDestroy
-  void closeLookupHttpClient() {
-    com.twilio.http.HttpClient http = lookupHttpClient;
-    lookupHttpClient = null;
-    if (http instanceof ClosableNetworkHttpClient closable) {
-      closable.close();
+  /**
+   * {@inheritDoc}
+   *
+   * <p>The SDK reports network failures as {@link ApiException} too, so "rejected" and "unknown" are told apart by
+   * status and cause.
+   */
+  @Override
+  public void redirectCall(UUID tenantId, String callSid, String twiml) {
+    TwilioRestClient client = resolveLiveCallClient(tenantId);
+    try {
+      Call.updater(callSid).setTwiml(new Twiml(twiml)).update(client);
+    }
+    catch (RuntimeException e) {
+      if (certainlyNotApplied(e)) {
+        throw new TelephonyException(callSid, "Twilio nie przekierowało połączenia: " + e.getMessage(), e);
+      }
+      throw new CallStateUnknownException(callSid,
+          "Wynik przekierowania połączenia w Twilio nieznany: " + e.getMessage(), e);
+    }
+    log.info("[TwilioAdapter] Połączenie przekierowane na nowy TwiML: callId={}, tenant={}", callSid, tenantId);
+  }
+
+  @Override
+  public boolean isCallLive(UUID tenantId, String callSid) {
+    try {
+      Call.Status status = Call.fetcher(callSid).fetch(resolveLiveCallClient(tenantId)).getStatus();
+      return status == Call.Status.QUEUED || status == Call.Status.RINGING || status == Call.Status.IN_PROGRESS;
+    }
+    catch (ApiException e) {
+      if (e.getStatusCode() != null && e.getStatusCode() == 404) {
+        return false;
+      }
+      throw new TelephonyException(callSid, "Nie można odczytać stanu połączenia: " + e.getMessage(), e);
+    }
+    catch (RuntimeException e) {
+      throw new TelephonyException(callSid, "Nie można odczytać stanu połączenia: " + e.getMessage(), e);
     }
   }
 
+  @Override
+  public boolean hasActiveConference(UUID tenantId, String conferenceName) {
+    try {
+      for (Conference conference : Conference.reader()
+          .setFriendlyName(conferenceName)
+          .setPageSize(LOOKUP_PAGE_SIZE)
+          .firstPage(resolveLiveCallClient(tenantId))
+          .getRecords()) {
+        if (conference.getStatus() != Conference.Status.COMPLETED) {
+          return true;
+        }
+      }
+      return false;
+    }
+    catch (RuntimeException e) {
+      throw new TelephonyException("Nie można sprawdzić konferencji " + conferenceName + ": " + e.getMessage());
+    }
+  }
+
+  /** True when Twilio answered with 4xx or the request never reached it. */
+  private static boolean certainlyNotApplied(RuntimeException e) {
+    if (e instanceof ApiException api && api.getStatusCode() != null) {
+      return api.getStatusCode() >= 400 && api.getStatusCode() < 500;
+    }
+    Throwable cause = e.getCause();
+    return cause instanceof java.net.ConnectException
+        || cause instanceof java.net.UnknownHostException
+        || cause instanceof org.apache.http.conn.ConnectTimeoutException;
+  }
+
+  /**
+   * Operations on a live call that somebody is waiting for (a bot tool, whose response timeout must not be exceeded).
+   * Timeouts of one attempt; the client makes no second one.
+   */
+  @Value("${twilio.live-call.connect-timeout-ms:2000}")
+  private int liveCallConnectTimeoutMs = 2000;
+  @Value("${twilio.live-call.read-timeout-ms:3000}")
+  private int liveCallReadTimeoutMs = 3000;
+  private volatile com.twilio.http.HttpClient liveCallHttpClient;
+
+  private TwilioRestClient resolveLiveCallClient(UUID tenantId) {
+    com.twilio.http.HttpClient http = liveCallHttpClient;
+    if (http == null) {
+      synchronized (this) {
+        if (liveCallHttpClient == null) {
+          liveCallHttpClient = new SingleAttemptHttpClient(
+              org.apache.http.client.config.RequestConfig.custom()
+                  .setConnectTimeout(liveCallConnectTimeoutMs)
+                  .setConnectionRequestTimeout(liveCallConnectTimeoutMs)
+                  .setSocketTimeout(liveCallReadTimeoutMs)
+                  .build());
+        }
+        http = liveCallHttpClient;
+      }
+    }
+    return tenantId == null ? buildGlobalClient(http) : buildClientForTenant(tenantId, http);
+  }
+
+  /** Releases the shared lookup HTTP client (its connection pool); null-safe, never throws. */
+  @PreDestroy
+  void closeLookupHttpClient() {
+    for (com.twilio.http.HttpClient http : new com.twilio.http.HttpClient[] {lookupHttpClient, liveCallHttpClient}) {
+      if (http instanceof ClosableNetworkHttpClient closable) {
+        closable.close();
+      }
+    }
+    lookupHttpClient = null;
+    liveCallHttpClient = null;
+  }
+
   /** The SDK client exposes no close(); its protected {@code client} is the Apache pool we must release. */
-  private static final class ClosableNetworkHttpClient extends com.twilio.http.NetworkHttpClient {
+  private static class ClosableNetworkHttpClient extends com.twilio.http.NetworkHttpClient {
     ClosableNetworkHttpClient(org.apache.http.client.config.RequestConfig config) {
       super(config);
     }
@@ -656,6 +755,18 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           log.debug("[TwilioAdapter] Zamknięcie klienta lookupu: {}", e.getMessage());
         }
       }
+    }
+  }
+
+  /** The SDK repeats 5xx answers up to three times, POST included; this client sends every request once. */
+  static final class SingleAttemptHttpClient extends ClosableNetworkHttpClient {
+    SingleAttemptHttpClient(org.apache.http.client.config.RequestConfig config) {
+      super(config);
+    }
+
+    @Override
+    public com.twilio.http.Response reliableRequest(com.twilio.http.Request request) {
+      return makeRequest(request);
     }
   }
 
@@ -2048,6 +2159,9 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
 
     CallEvent.EventType eventType = mapTwilioStatusToEventType(callStatus, isOutbound);
 
+    // Contact of the call, for closing its stages at the end; may be recovered from the DB below.
+    UUID endedContactId = existing != null ? existing.getContactId() : null;
+
     if (existing == null) {
       if (isOutbound) {
         // Twilio wysłał webhook outbound zanim sesja Redis została zarejestrowana.
@@ -2105,7 +2219,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         if (mappedStatus == CallSession.CallStatus.ENDED && contactId != null) {
           log.info("[TwilioAdapter] Sesja nieznana – webhook ENDED bez wcześniejszej sesji, " +
                    "zapisuję ABANDONED: callSid={}, contactId={}", callSid, contactId);
-          contactService.updateContactStatusOnTelephonyEvent(
+          contactService.updateContactStatusIfNotTerminal(
               contactId, tenantId, "ABANDONED", Instant.now());
           contactEventService.closeQueue(contactId, tenantId);
           contactEventService.closeAgent(contactId, tenantId);
@@ -2134,6 +2248,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         updated = updated.withEndedAt(webhookEndedAt);
       }
       saveSession(updated);
+      endedContactId = updated.getContactId();
 
       // OUTBOUND race condition fix:
       // Gdy klient odbierze telefon, Twilio wysyła StatusCallback z CallStatus=in-progress.
@@ -2181,6 +2296,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           if (recoveredContactId != null) {
             updated = updated.withContactId(recoveredContactId);
             saveSession(updated);
+            endedContactId = recoveredContactId;
             log.info("[TwilioAdapter] Odtworzono contactId z DB dla outbound: callSid={}, contactId={}",
                 callSid, recoveredContactId);
           }
@@ -2212,10 +2328,22 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       }
     }
 
+    if (endedContactId == null) {
+      endedContactId = existing.getContactId();
+    }
+
     if (mappedStatus == CallSession.CallStatus.ENDED) {
       // Klient mógł rozłączyć się będąc jeszcze w IVR (przed HANGUP/QUEUE_TRANSFER) –
       // usuń osieroconą sesję IVR, jeśli istnieje.
       stringRedisTemplate.delete(IVR_SESSION_KEY_PREFIX + callSid);
+
+      // BE-312: nothing else closes the IVR / VOICEBOT stages of a caller who hangs up there. Only open stages
+      // are touched, so an outcome written earlier (escalation, fallback, bot) stays.
+      if (endedContactId != null && existing.getTenantId() != null
+          && !"CONSULTATION".equals(existing.getDirection())) {
+        contactEventService.closeVoicebotIfOpen(endedContactId, existing.getTenantId());
+        contactEventService.closeIvrIfOpen(endedContactId, existing.getTenantId());
+      }
     }
 
     if (eventType != null) {

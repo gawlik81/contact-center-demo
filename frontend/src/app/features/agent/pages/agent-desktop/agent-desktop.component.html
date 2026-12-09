@@ -303,7 +303,16 @@
                                 [prefillNotes]="phoneNoteOf(current)"
                               />
                             } @else {
-                              <app-softphone [tab]="current" />
+                              <div class="phone-stage">
+                                <div class="phone-stage__layout">
+                                  <app-softphone [tab]="current" />
+                                  <!-- A consultation card has no contact of its own yet: the agent cannot read
+                                       the original one before the transfer is completed. -->
+                                  <app-voicebot-context
+                                    [contactId]="current.originalContactId ? null : current.contactId"
+                                  />
+                                </div>
+                              </div>
                             }
                           }
                           @case ('EMAIL') {

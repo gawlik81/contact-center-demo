@@ -198,6 +198,8 @@
     "settingsEmailTemplates": "Шаблони email",
     "settingsTwilioConfig": "Інтеграція Twilio",
     "settingsAiConfig": "Налаштування ШІ",
+    "settingsAiSummaries": "Підсумки розмов",
+    "settingsAiVoicebot": "Голосовий бот",
     "settingsDispositionSets": "Набори диспозицій",
     "settingsPlugins": "Плагіни",
     "settingsDataRetention": "Зберігання даних",

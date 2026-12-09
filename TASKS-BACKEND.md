@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 2 | 1 | 13 | 0 | 16 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 3 | 1 | 12 | 0 | 16 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -69,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
-| **RAZEM** | | **252** | **3** | **79** | **3** | **337** | |
+| **RAZEM** | | **253** | **3** | **78** | **3** | **337** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -251,7 +251,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-318 | Spike: weryfikacja API ElevenLabs pod konfigurację per tenant | 🔧 W toku |
 | BE-319 | Encja `TenantVoicebotConfig`, cache z inwalidacją, `VoicebotAvailability` | 🔧 W toku |
 | BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | 🔧 W toku |
-| BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | ⬜ Do zrobienia |
+| BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | 🔧 W toku |
 | BE-322 | Sekrety: rotacja tool secret, sekret post-call webhooka | ⬜ Do zrobienia |
 | BE-323 | Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta | ⬜ Do zrobienia |
 | BE-324 | Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta | ⬜ Do zrobienia |
@@ -13223,7 +13223,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 2/16** · ✅ 2 · 🔧 1 · ⬜ 13 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
+**Ukończone 3/16** · ✅ 3 · 🔧 1 · ⬜ 12 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
 
 **Cel:** przenieść konfigurację voicebota ElevenLabs z zmiennych środowiskowych (`ElevenLabsPocProperties`, `ELEVENLABS_*`, `DEPLOYMENT.md` 31.1) do bazy, osobno dla każdego tenanta, i udostępnić ją administratorowi tenanta w panelu: Ustawienia → **Konfiguracja AI → Voicebot**. Konfiguracja obowiązuje tylko dla tenantów z włączoną obsługą przez agentów AI. W konfiguracji administrator określa **limit rozmów równoległych przekazywanych do voicebota** (powyżej limitu rozmówca trafia do kolejki konsultantów, bez rozmowy z botem). Źródło wymagania: właściciel produktu (2026-12-09): „konfiguracja powinna być zapisana przy każdym tenancie osobno, jeśli tenant ma włączoną obsługę przez agentów AI; konfiguracja »Voicebot« w panelu administratora tenanta jako podlevel »Konfiguracja AI«; dodatkowo potrzebne w konfiguracji określenie limitów ile połączeń równoległych można przekazać do Voicebota”. Poprzednik: EPIC-34 (PoC, jeden tenant, konfiguracja z env).
 
@@ -13363,7 +13363,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-319
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): API `GET/PUT/DELETE /api/supervisor/voicebot-config` (limit jawny: liczba 0–1000 albo `unlimited`, DELETE z wersją); testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09). Kontrakt po review: akapit poniżej
 **Blokuje:** BE-322, BE-330, FE-193
 **Agent:** `backend-dev-expert`
 
@@ -13381,6 +13381,8 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Definicja ukończenia (DoD):** testy MockMvc i integracyjne, code review (`senior-code-reviewer`), OpenAPI.
 **Zależności:** `Zależy od` BE-319; `Blokuje` BE-322, BE-330, FE-193.
 **Uwaga ze schematu (DB-109, V157):** (1) Pusty/biały `apiKey` odrzucić **przed** szyfrowaniem — baza widzi tylko szyfrogram, więc `chk_tvc_api_key_not_blank` go nie złapie. (2) Wskaźnik „konfiguracja kompletna” nie wymaga sekretu webhooka (baza dopuszcza `enabled=TRUE` bez niego), więc status musi ostrzegać, że brak sekretu post-call = transkrypty odrzucane. (3) `max_concurrent_calls`: walidować `0..1000` w aplikacji, `null` jawnie = bez limitu, `0` = wstrzymany. (4) `region` (`US/EU/IN/SG`, domyślnie `US`) — walidacja w DTO zgodna z CHECK. (5) `updated_at` ustawia aplikacja (brak triggera); zapisy natywne muszą same podbijać `version`.
+
+**Kontrakt po review (2026-12-09, dla FE-193):** (1) `PUT` to pełny replace pól niesekretnych; limit jest jawnym wyborem (OD-4): `maxConcurrentCalls` (liczba 0–1000, `0` = bot wstrzymany) albo `unlimited: true` (bez limitu firmy) - brak obu, oba naraz lub `unlimited:false` bez liczby = 400 z `errors.maxConcurrentCalls`; pominięte pole nigdy nie znaczy „bez limitu”. Odpowiedź: `maxConcurrentCalls` (null = bez limitu firmy) i `unlimited` (true, gdy konfiguracja istnieje bez limitu; stan pusty = false). (2) `DELETE ?version=<wersja z GET>`: brak parametru = 400 (`errors.version`), nieaktualna wersja = 409 `VERSION_CONFLICT`; 204 także, gdy konfiguracji w ogóle nie ma (idempotencja tylko wtedy). (3) `PUT` niczego niezmieniający (te same pola, brak nowego klucza) nie zapisuje, nie audytuje i nie inwaliduje cache; zwraca bieżący stan z tą samą wersją. (4) Unikalność `tenant_id` przy równoległym pierwszym zapisie (po nazwie ograniczenia) = `VERSION_CONFLICT`; inne naruszenia ograniczeń nie są mapowane na konflikt wersji. (5) Gdy `app.base-url` jest pusty albo (w profilu `prod`) pozostał domyślny adres ngrok, `warnings` zawiera `BASE_URL_NOT_CONFIGURED`, a `toolEscalateUrl`/`postCallUrl` są `null` (UI nie pokazuje adresów do wklejenia); profil lokalnego dema nie zmienia zachowania. (6) Maska klucza pokazuje ostatnie 4 znaki tylko dla kluczy ≥ 32 znaków (krótsze w całości); odesłanie maski w `apiKey` = 400. (7) Wyjątek od konwencji: błędy walidacji tego endpointu to 400 (wymaganie ticketu), a nie 422 jak przy Bean Validation w reszcie API.
 
 ---
 
@@ -13434,6 +13436,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Zależności:** `Zależy od` BE-319, BE-318; `Blokuje` BE-324, BE-326, BE-330.
 **Uwaga z review BE-319 (2026-12-09):** `VoicebotAvailability` należy rozszerzyć o przełącznik awaryjny `voicebot.enabled`; limit tempa przed `find` na ścieżkach webhooków (S4).
 
+**Uwaga z review BE-321 (2026-12-09):** `VoicebotConfigServiceImpl` (BE-321) czyta sufit platformy z zgadniętej właściwości `voicebot.platform.global-max-concurrent-calls` (opcjonalna, brak = bez sufitu). Przy wprowadzaniu `VoicebotPlatformProperties` (BE-323) / egzekwowaniu sufitu (BE-327) przenieść ją do wspólnego beana właściwości platformy i dodać test spójności (jedno źródło prawdy dla `effectiveMaxConcurrentCalls` i licznika slotów).
 ---
 
 ### BE-324 – Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta zamiast „tenanta PoC”
@@ -13534,6 +13537,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Zależności:** `Zależy od` BE-319; `Blokuje` BE-328, BE-329.
 **Uwaga ze schematu (DB-109, V157):** `max_concurrent_calls`: `NULL` = bez limitu tenanta, `0` = bot wstrzymany — nie zlewać w kodzie (`Integer`; `if (limit != null && limit > 0)` zamieniłoby `0` w „bez limitu”). Górna granica 1000 jest tylko w aplikacji (baza pilnuje `>= 0`).
 
+**Uwaga z review BE-321 (2026-12-09):** `VoicebotConfigServiceImpl` (BE-321) czyta sufit platformy z zgadniętej właściwości `voicebot.platform.global-max-concurrent-calls` (opcjonalna, brak = bez sufitu). Przy wprowadzaniu `VoicebotPlatformProperties` (BE-323) / egzekwowaniu sufitu (BE-327) przenieść ją do wspólnego beana właściwości platformy i dodać test spójności (jedno źródło prawdy dla `effectiveMaxConcurrentCalls` i licznika slotów).
 ---
 
 ### BE-328 – Egzekwowanie limitu w przebiegu rozmowy: pobranie slotu przed rejestracją, zwolnienie, komunikat, kolejka

@@ -12,6 +12,8 @@ import com.contactcenter.domain.plugin.runtime.PluginActivationTimeoutException;
 import com.contactcenter.domain.plugin.runtime.PluginLifecycleCapacityException;
 import com.contactcenter.domain.plugin.runtime.PluginQuarantinedException;
 import com.contactcenter.domain.exception.EtlSyncInProgressException;
+import com.contactcenter.domain.voicebot.VoicebotConfigConflictException;
+import com.contactcenter.domain.voicebot.VoicebotConfigValidationException;
 import com.contactcenter.domain.exception.RoutingRuleConflictException;
 import com.contactcenter.domain.exception.TwilioApiException;
 import com.contactcenter.domain.exception.WhatsAppApiException;
@@ -646,6 +648,40 @@ public class GlobalExceptionHandler {
         problem.setDetail("Operacja narusza ograniczenia danych");
         problem.setProperty("timestamp", Instant.now());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * Konfiguracja voicebota nie może być zapisana w obecnym stanie (BE-321) - HTTP 409 z polem {@code code}
+     * (VERSION_CONFLICT, AI_AGENTS_NOT_ALLOWED, CONFIGURATION_INCOMPLETE) do mapowania w UI.
+     */
+    @ExceptionHandler(VoicebotConfigConflictException.class)
+    public ResponseEntity<ProblemDetail> handleVoicebotConfigConflict(VoicebotConfigConflictException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setType(URI.create(ERROR_BASE_URI + "voicebot-config-conflict"));
+        problem.setTitle("Konflikt konfiguracji voicebota");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", ex.getCode().name());
+        problem.setProperty("timestamp", Instant.now());
+
+        log.info("[API] Konflikt konfiguracji voicebota: code={}", ex.getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * Nieprawidłowe dane konfiguracji voicebota (BE-321) - HTTP 400 z mapą {@code errors} (pole -> komunikat;
+     * komunikaty nigdy nie zawierają przesłanych wartości).
+     */
+    @ExceptionHandler(VoicebotConfigValidationException.class)
+    public ResponseEntity<ProblemDetail> handleVoicebotConfigValidation(VoicebotConfigValidationException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        problem.setType(URI.create(ERROR_BASE_URI + "validation-failed"));
+        problem.setTitle("Walidacja danych wejściowych nie powiodła się");
+        problem.setDetail("Żądanie zawiera nieprawidłowe lub brakujące pola");
+        problem.setProperty("timestamp", Instant.now());
+        problem.setProperty("errors", ex.getErrors());
+
+        log.debug("[API] Błąd walidacji konfiguracji voicebota: pola={}", ex.getErrors().keySet());
+        return ResponseEntity.badRequest().body(problem);
     }
 
     /**

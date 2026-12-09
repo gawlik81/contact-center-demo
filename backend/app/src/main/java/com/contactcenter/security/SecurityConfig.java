@@ -197,6 +197,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/supervisor/twilio-config/**").hasRole("ADMIN")
                 // AI Config – zarządzanie konfiguracją AI per-tenant (BE-088). Refaktor ról: j.w.
                 .requestMatchers("/api/supervisor/ai-config/**").hasRole("ADMIN")
+                // Voicebot Config – własna konfiguracja voicebota tenanta (BE-321, OD-14): tylko ADMIN, SUPERVISOR bez dostępu.
+                .requestMatchers("/api/supervisor/voicebot-config/**").hasRole("ADMIN")
                 // AI Summary – generowanie podsumowania AI dla kontaktu (BE-090)
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/contacts/*/ai-summary").hasAnyRole("AGENT", "SUPERVISOR", "ADMIN")
                 // Wszystkie pozostałe endpointy – wymagają autentykacji

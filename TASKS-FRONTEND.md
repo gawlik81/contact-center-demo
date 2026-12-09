@@ -57,9 +57,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-32 | UX i dostępność stanowiska agenta | 41 | 0 | 16 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 1 | 0 | 3 | 0 | 4 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 8 | 0 | 1 | 0 | 9 | 🔧 W toku |
-| **Razem** | | **168** | **0** | **30** | **1** | **199** |
+| **Razem** | | **169** | **0** | **29** | **1** | **199** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -8515,7 +8515,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 0/4** (✅ 0 · 🔧 0 · ⬜ 4 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+**Ukończone 1/4** (✅ 1 · 🔧 0 · ⬜ 3 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
 
 ### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
 
@@ -8523,7 +8523,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): zagnieżdżone menu Konfiguracja AI → Podsumowania rozmów / Voicebot (ADMIN), strona Voicebot to zaślepka do podmiany w FE-193 przed merge; testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09); nie oglądane jeszcze w przeglądarce
 **Blokuje:** FE-193
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable layout` na `frontend/src/app/shared/components/sidenav/`)
 
@@ -8552,6 +8552,11 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable shape` do zaprojektowania układu, następnie `impeccable:impeccable harden` na `frontend/src/app/features/supervisor/pages/voicebot-config/`)
 
 **Opis:** Standalone component `app-voicebot-config` (`signal()`/`computed()`, `ReactiveForms`, serwis `voicebot-config.service.ts` wzorowany na `ai-config.service.ts`). Sekcje: (1) stan — przełącznik „Obsługa przez voicebota” (wyłączony i z wyjaśnieniem, gdy `aiAgentsAllowed=false`: „Agenci AI nie są włączeni dla Twojej organizacji — skontaktuj się z dostawcą”); (2) połączenie z ElevenLabs — `agentId`, klucz API (pole hasła, maskowana wartość z API, puste = bez zmiany, jak w `ai-config`), (3) sekrety — tool secret: stan „ustawiony / data rotacji” i akcja „Wygeneruj nowy” z potwierdzeniem; nowy sekret pokazany **jeden raz** w oknie z kopiowaniem do schowka i ostrzeżeniem (po zamknięciu nieodzyskiwalny; stary działa 24 h), sekret webhooka: pole do wklejenia i stan „ustawiony”; (4) limity — `maxConcurrentCalls` (liczba ≥ 0) z przełącznikiem „Bez limitu tenanta” (wtedy pole nieaktywne) i podpowiedzią: 0 = wszystkie rozmowy do konsultantów, powyżej limitu rozmówca trafia do kolejki z krótkim komunikatem; pokazać `effectiveMaxConcurrentCalls`, gdy sufit platformy jest niższy; (5) „Dane do wklejenia w ElevenLabs” — `toolEscalateUrl`, nazwa nagłówka sekretu, `postCallUrl`, nazwa zmiennej `cc_session_token` z przyciskami kopiowania. Walidacja zgodna z backendem (BE-321), błędy pól i błąd 409 (konflikt wersji → komunikat „Konfiguracja została zmieniona przez inną osobę”, przeładowanie; brak uprawnienia AI) z mapowaniem kodów. Zapis tylko dla `ADMIN`. Informacja dla administratora, że tenant odpowiada za poinformowanie rozmówców o rozmowie z AI i nagrywaniu (tekst, bez własnej logiki). Sekrety nigdy w `localStorage`, logach konsoli ani w stanie po zamknięciu okna rotacji; pole klucza z `autocomplete="off"`. **Region (wynik BE-318, OD-10):** pole „Region” (lista `US`/`EU`/`IN`/`SG`, domyślnie `US`) obok `agentId` i klucza API, z podpowiedzią, że regiony inne niż US wymagają konta Enterprise w ElevenLabs, że klucz jest związany z regionem (klucz z innego regionu nie zadziała) i że klucz powinien mieć uprawnienia odczytu i zapisu Agents (convai) — dokładny zestaw do potwierdzenia w BE-318. Instrukcja dla administratora w sekcji „Dane do wklejenia”: utworzyć w swoim workspace webhook post-call, przypisać go agentowi i wkleić jego sekret (każdy tenant ma własnego agenta i webhook).
+
+**Uwagi z code review FE-192 (2026-12-09):**
+- Strona-szkielet `VoicebotPageComponent` (`pages/settings/voicebot/`) MUSI zostać zastąpiona przed merge gałęzi `feature/tenant-voicebot-config`: pozycja menu „Voicebot” jest już widoczna dla ADMIN-ów tenanta i prowadzi do pustej strony (F6/F7).
+- Do rozstrzygnięcia: tytuł istniejącej strony `supervisor.settings.aiConfig.title` („Konfiguracja AI”) nie pasuje do pozycji menu „Podsumowania rozmów”; rozważyć zmianę tytułu strony (F8).
+- Zwinięty sidenav (ikony) nie pokazuje podmenu żadnej grupy; dojście do „Voicebot” wymaga rozwiniętego sidenava (F6).
 
 **Kryteria akceptacji:**
 - [ ] Pusta konfiguracja: formularz utworzenia; zapis tworzy konfigurację; ponowne wejście pokazuje maskę klucza i stany sekretów, nigdy wartości

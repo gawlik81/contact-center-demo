@@ -4093,3 +4093,47 @@ _None identified._
 
 ### Summary
 4/5 — można commitować; ticket zamknąć po sprawdzeniu w przeglądarce (także 640x480).
+
+---
+
+## Review: FE-192 (sidenav rekurencyjne podmenu, supervisor.routes.ts, strona-szkielet Voicebot, i18n pl/en/de/uk) — 2026-12-09
+
+Uruchomiono: `ng test --include=**/sidenav.component.spec.ts` (12 testów zielone), `prettier --check` (zmienione pliki + i18n) i `eslint` (sidenav, routes, strona voicebot) — czyste.
+
+### 🐛 Bugs / Critical Issues
+- **F1 (średni, prawdopodobny) `supervisor.routes.ts` trasa `ai-config` → dziecko `path: ''` bez własnego `data`** — dziecko z pustą ścieżką dziedziczy `data` rodzica (rodzic jest bezkomponentowy; `paramsInheritanceStrategy: emptyOnly`), a więc także `breadcrumb: 'nav.settingsAiConfig'`. `BreadcrumbService.buildBreadcrumbs` dopisuje okruszek dla każdej trasy z `data.breadcrumb`, więc na starym adresie `/supervisor/settings/ai-config` powstanie zdublowany „Konfiguracja › Konfiguracja AI › Konfiguracja AI”. Strona „Podsumowania rozmów” nie ma też okruszka o własnej nazwie. Poprawka: dziecku `''` nadaj `data: { breadcrumb: 'nav.settingsAiSummaries', roles: ['ADMIN'] }` (wtedy ścieżka to „Konfiguracja AI › Podsumowania rozmów”). Do weryfikacji w przeglądarce, bo nie ma testu okruszków dla tej trasy.
+
+### ⚠️ Security Concerns
+- **Role (zweryfikowane w kodzie):** rodzic `settings` (`SUPERVISOR`,`ADMIN`) → `ai-config` (`ADMIN` + `roleGuard`) → `voicebot` (własne `roles:['ADMIN']` + `roleGuard`). SUPERVISOR wpisujący adres bezpośrednio trafia na `/forbidden` na poziomie rodzica `ai-config`; dziecko `''` nie ma własnego guarda, ale jest chronione guardem rodzica (Angular uruchamia go przy aktywacji rodzica). Stary adres `/supervisor/settings/ai-config` działa (`pathMatch: 'full'`). Backend i tak egzekwuje ADMIN (BE-321, `/api/supervisor/ai-config`), więc to defense-in-depth. SUPER_ADMIN nie wchodzi w `/supervisor/settings` (rodzic nie ma tej roli) — spójne z OD-14.
+- Filtr nawigacji (`filterNavItemsByRole`) jest rekurencyjny, więc SUPERVISOR nie widzi ani grupy, ani linku Voicebot.
+
+### 🏗️ Architecture / Pattern Violations
+- **F2 (średni) testy nie wykryją usunięcia guarda ani roli z trasy:** brak jakiegokolwiek testu tras (`supervisor.routes`). Kryterium akceptacji „SUPERVISOR na `/…/voicebot` zostaje przekierowany” oraz „stary adres nadal otwiera podsumowania” nie są pokryte; usunięcie `canActivate: [roleGuard]` z `ai-config` lub `voicebot` zostawia wszystkie testy zielone. Dodaj `RouterTestingHarness`/`Router.navigateByUrl` ze stubem `AuthService.getUserRole()`: SUPERVISOR → `/forbidden` dla `/supervisor/settings/ai-config` i `/…/voicebot`, ADMIN → komponenty (lazy), stary adres → `AiConfigComponent`.
+- **F3 (niski) pusta asercja w teście „SUPERVISOR sees neither…”:** `navItems()` zawiera klucze i18n (`label: 'nav.configuration'`), nie napisy „Konfiguracja”, więc `nav.find(i => i.label === 'Konfiguracja')` zwraca `undefined`, lista `labels` jest pusta i `not.toContain('Konfiguracja AI')` przechodzi zawsze. Realnie działa tylko `JSON.stringify(nav)).not.toContain('voicebot')` (łapie trasę z małej litery). Napraw: szukaj po `'nav.configuration'`/`'nav.settingsAiConfig'`. Brak też testu DOM dla SUPERVISOR i testu trybu zwiniętego.
+
+### 🔧 Improvements & Suggestions
+- **F4 (niski) aktywnej gałęzi nie da się zwinąć:** `aria-expanded = isSectionExpanded || isChildActive`, więc na `/voicebot` kliknięcie grupy, ArrowLeft i Escape są efektem pustym (wpis w zbiorze znika, ale `isChildActive` trzyma gałąź otwartą, `aria-expanded` pozostaje `true`). Zachowanie odziedziczone z poziomu 1, ale przy trzech poziomach jest bardziej widoczne; Escape „zwróć fokus na grupę” działa, „zwiń” nie. Zaakceptuj świadomie albo trzymaj stan „ręcznie zwinięte” oddzielnie od automatycznego rozwijania.
+- **F5 (niski) klawiatura:** `onNavKeydown` ok (strzałki góra/dół, prawo/lewo na grupie, Escape; stan zwinięty nie renderuje podmenu, więc nie ma ukrytych celów fokusu). Brakuje: ArrowLeft na liściu → fokus na grupę-rodzica (wzorzec drzewa WAI-ARIA), Home/End, `aria-controls`. Handler opiera się na selektorach DOM i `.click()` — kruche przy zmianie klas BEM. Escape zbiera najbliższe `.sidenav__submenu`, więc na liściu poziomu 2 zwija grupę poziomu 2 (właściwie).
+- **F6 (niski) zwinięty sidenav:** podmenu (każdy poziom) nie jest renderowane w trybie ikon, jak dotąd; ikony „Konfiguracja” podświetla `section-active` także dla gałęzi zagnieżdżonej (rekurencyjne `isChildActive`). Nie da się jednak wejść na Voicebot bez rozwinięcia sidenava (kliknięcie przycisku grupy cicho przestawia zbiór `expandedSections`, bez widocznego skutku) — jak inne grupy, ale kryterium „aktywna pozycja w zwiniętym sidenavie” spełnione tylko na poziomie grupy. Brak testu.
+- **F7 (niski) strona-szkielet w buildzie produkcyjnym:** ADMIN zobaczy aktywną pozycję „Voicebot” prowadzącą do pustej strony z samym nagłówkiem, dopóki FE-193 nie wejdzie. Wydawać razem z FE-193 albo ukryć pozycję (flaga) do tego czasu. Strona nie ma stanu pustego/opisu.
+- **F8 (niski) i18n:** klucze `nav.settingsAiSummaries` i `nav.settingsAiVoicebot` są w komplecie we wszystkich czterech plikach (pl, en, de, uk), w tych samych miejscach. Uwagi: (a) uk „Голосовий бот” jest poprawne, ale reszta pliku uk zostawia „voicebot” po angielsku (`voicebotContext`, hinty konfiguratora przepływów, ok. linii 1961), więc terminologia jest niespójna — uzgodnić jedną nazwę; (b) tytuł strony „Konfiguracja AI” (`supervisor.settings.aiConfig.title`) nie pasuje już do pozycji menu „Podsumowania rozmów” — rozważyć zmianę tytułu/okruszka; (c) niemiecka etykieta „Gesprächszusammenfassungen” jest długa jak na wcięcie trzeciego poziomu (16 px + ikona) — sprawdzić ucinanie przy szerokości sidenava na 1366 px.
+- Logika aktywności: zastąpienie `RouterLinkActive` w podmenu przez `isLinkActive()` (odczyt `currentUrl()` wymusza re-ewaluację w OnPush, `router.isActive(..., exact)`) zachowuje semantykę dotychczasowego `exact: true`; regresji dla innych grup nie widzę (liście bez `children` renderują się tak samo, `isChildActive` dalej oparte na dokładnym dopasowaniu). Linki poziomu 1 nadal używają `RouterLinkActive` — dwa mechanizmy obok siebie; rozważ ujednolicenie.
+
+### ✅ Positive Observations
+- Rekurencyjny `ng-template` z `ngTemplateOutlet` zastępuje powielony markup, głębokość sterowana kontekstem `level`; `expandActiveBranch` rozwija całą ścieżkę do aktywnej trasy.
+- Stary adres zachowany przez dziecko `''` z `pathMatch: 'full'`; ścieżka `voicebot` ładowana leniwie z własnym `roleGuard`.
+- Testy faktycznie sprawdzają `aria-expanded`, `aria-current` (dokładnie jedna aktywna pozycja), rozwijanie obu poziomów i przepływ klawiaturowy (ArrowRight → ArrowDown → Escape z fokusem).
+- Selektor `app-voicebot-page`, OnPush, standalone, Transloco — zgodnie z zasadami frontendowymi.
+
+### Summary
+⭐⭐⭐½ (3.5/5) — działająca, czytelna implementacja z poprawną ochroną ról; do poprawy przed zamknięciem: zdublowany okruszek na starym adresie (F1) oraz testy tras/guardów (F2) i pusta asercja (F3).
+
+### Status poprawek FE-192 (2026-12-09)
+- **F1 — ✅ naprawione.** Dziecko `''` trasy `ai-config` ma własne `data: { breadcrumb: 'nav.settingsAiSummaries', roles: ['ADMIN'] }`. Test (`supervisor.routes.spec.ts`) sprawdza `BreadcrumbService`: stary adres → `role.supervisor › nav.configuration › nav.settingsAiConfig › nav.settingsAiSummaries`, voicebot → `… › nav.settingsAiVoicebot`.
+- **F2 — ✅ naprawione.** Nowy `frontend/src/app/features/supervisor/supervisor.routes.spec.ts` (prawdziwy `Router`, stub `AuthService.getUserRole`): SUPERVISOR → `/forbidden` dla `ai-config` i `ai-config/voicebot`; ADMIN dociera do obu; stary adres rozwiązuje się do `AiConfigComponent`, voicebot do `VoicebotPageComponent`.
+- **F3 — ✅ naprawione.** Asercja szuka po kluczach i18n (`nav.configuration`, `nav.settingsAiConfig`), sprawdza że lista dzieci nie jest pusta oraz brak linków `ai-config` i przycisku grupy w DOM dla SUPERVISORA. Test trybu zwiniętego nadal brak (patrz F6).
+- **F4 — ✅ naprawione.** Stan „zwinięte ręcznie” (`manuallyCollapsed`) jest oddzielony od automatycznego rozwijania; `isGroupOpen()` steruje `aria-expanded`, chevronem i renderem. Kolejna nawigacja ponownie otwiera gałąź z aktywną trasą. Ryzyko regresji niskie: grupy bez aktywnej trasy działają jak dotąd; test dla grupy z aktywną trasą (zwiń/rozwiń).
+- **F5 — ✅ naprawione.** ArrowLeft na liściu → fokus na przycisk grupy-rodzica, Home/End → pierwsza/ostatnia widoczna pozycja, `aria-controls` na przyciskach grup (tylko gdy grupa otwarta, `id` na `<ul>` submenu). Testy dodane. Handler nadal opiera się na selektorach DOM (świadomie, bez refaktoru).
+- **F6 — ⏸ bez zmian kodu.** Zwinięty sidenav nie renderuje podmenu (dla wszystkich grup, zachowanie istniejące); flyout to osobny zakres. Notatka dopisana w FE-193.
+- **F7 — ⏸ bez zmian kodu.** Strona-szkielet Voicebot musi zostać zastąpiona przed merge gałęzi (pozycja widoczna dla ADMIN-ów tenanta). Notatka dopisana w FE-193.
+- **F8 — ⏸ częściowo.** Nic nie przemianowano; pytanie o tytuł strony („Konfiguracja AI” vs „Podsumowania rozmów”) dopisane w FE-193. Uwagi (a) terminologia uk i (c) długość etykiety de przy 1366 px pozostają do sprawdzenia w przeglądarce.

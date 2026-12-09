@@ -239,6 +239,12 @@ $sidenav-collapsed-width: var(--sidenav-collapsed-w);
     gap: 1px;
   }
 
+  // Third level (FE-192): indented one step further, still inside the same rail rhythm
+  &__submenu--nested {
+    margin-top: 1px;
+    padding-left: 16px;
+  }
+
   &__subitem {
     margin: 0;
   }
@@ -275,6 +281,21 @@ $sidenav-collapsed-width: var(--sidenav-collapsed-w);
       .sidenav__icon {
         color: var(--accent, #1a56db);
       }
+    }
+
+    // Nested group header is a <button>: reset native chrome, keep link metrics
+    &--group {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    &--group-active {
+      color: var(--text-1, #1e293b);
+      font-weight: 600;
     }
   }
 

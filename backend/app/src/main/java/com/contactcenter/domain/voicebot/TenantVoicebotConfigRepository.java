@@ -118,4 +118,25 @@ class TenantVoicebotConfigRepository extends TenantAwareRepository {
         }
         return deleted > 0;
     }
+
+    /**
+     * Hard delete guarded by the version the client saw: removes the row only while its version is still
+     * {@code expectedVersion} (a concurrent save in between makes it a no-op). @return true when a row was removed
+     */
+    @Transactional
+    public boolean deleteByTenantId(UUID tenantId, long expectedVersion) {
+        assertSameTenant(tenantId);
+        setTenantContextInDb(tenantId);
+
+        int deleted = em.createQuery(
+                        "DELETE FROM TenantVoicebotConfig c WHERE c.tenantId = :tenantId AND c.version = :version")
+                .setParameter("tenantId", tenantId)
+                .setParameter("version", expectedVersion)
+                .executeUpdate();
+        if (deleted > 0) {
+            log.info("[TenantVoicebotConfigRepo] Deleted voicebot configuration (version-guarded): tenant={}", tenantId);
+            eventPublisher.publishEvent(new VoicebotConfigChangedEvent(tenantId));
+        }
+        return deleted > 0;
+    }
 }

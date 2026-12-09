@@ -206,6 +206,8 @@
     "skipToContent": "Zum Inhalt springen",
     "settingsTwilioConfig": "Twilio-Integration",
     "settingsAiConfig": "KI-Konfiguration",
+    "settingsAiSummaries": "Gesprächszusammenfassungen",
+    "settingsAiVoicebot": "Voicebot",
     "settingsDispositionSets": "Dispositions-Sets",
     "settingsPlugins": "Plugins",
     "settingsDataRetention": "Datenaufbewahrung",

@@ -206,6 +206,8 @@
     "skipToContent": "Przejdź do treści",
     "settingsTwilioConfig": "Integracja Twilio",
     "settingsAiConfig": "Konfiguracja AI",
+    "settingsAiSummaries": "Podsumowania rozmów",
+    "settingsAiVoicebot": "Voicebot",
     "settingsDispositionSets": "Zestawy dyspozycji",
     "settingsPlugins": "Pluginy",
     "settingsDataRetention": "Retencja danych",

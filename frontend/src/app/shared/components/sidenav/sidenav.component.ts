@@ -11,7 +11,7 @@ import {
   PLATFORM_ID,
   signal,
 } from '@angular/core';
-import { isPlatformBrowser } from '@angular/common';
+import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -202,6 +202,25 @@ const SUPERVISOR_NAV: NavItem[] = [
         svgPath:
           'M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z',
         roles: ['ADMIN'],
+        // FE-192 (OD-13): third nav level. The first child keeps the legacy address.
+        children: [
+          {
+            label: 'nav.settingsAiSummaries',
+            route: '/supervisor/settings/ai-config',
+            ariaLabel: 'nav.settingsAiSummaries',
+            svgPath:
+              'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+            roles: ['ADMIN'],
+          },
+          {
+            label: 'nav.settingsAiVoicebot',
+            route: '/supervisor/settings/ai-config/voicebot',
+            ariaLabel: 'nav.settingsAiVoicebot',
+            svgPath:
+              'M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z',
+            roles: ['ADMIN'],
+          },
+        ],
       },
       {
         label: 'nav.settingsDispositionSets',
@@ -269,7 +288,7 @@ const RETENTION_BADGE_ROUTE = '/supervisor/settings';
 @Component({
   selector: 'cc-sidenav',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, RouterLinkActive, TranslocoModule],
+  imports: [RouterLink, RouterLinkActive, TranslocoModule, NgTemplateOutlet],
   templateUrl: './sidenav.component.html',
   styleUrl: './sidenav.component.scss',
 })
@@ -360,23 +379,7 @@ export class SidenavComponent implements OnInit {
     void this.currentUrl(); // track signal dependency for auto-expand
     const items = this.navItems();
     items.forEach((item) => {
-      if (
-        item.children?.some((c) =>
-          this.router.isActive(c.route, {
-            paths: 'exact',
-            queryParams: 'ignored',
-            fragment: 'ignored',
-            matrixParams: 'ignored',
-          }),
-        )
-      ) {
-        this.expandedSections.update((set) => {
-          if (set.has(item.route)) return set;
-          const next = new Set(set);
-          next.add(item.route);
-          return next;
-        });
-      }
+      this.expandActiveBranch(item);
     });
   });
 
@@ -436,33 +439,163 @@ export class SidenavComponent implements OnInit {
 
   protected readonly expandedSections = signal<Set<string>>(new Set());
 
-  protected toggleSection(route: string): void {
+  /**
+   * Groups the user collapsed by hand while they contain the active route. Without this the
+   * "active branch is always open" rule would make aria-expanded lie (F4). Cleared on navigation.
+   */
+  private readonly manuallyCollapsed = signal<Set<string>>(new Set());
+
+  protected toggleSection(item: NavItem): void {
+    const open = this.isGroupOpen(item);
     this.expandedSections.update((set) => {
       const next = new Set(set);
-      if (next.has(route)) {
-        next.delete(route);
-      } else {
-        next.add(route);
-      }
+      if (open) next.delete(item.route);
+      else next.add(item.route);
       return next;
     });
+    this.manuallyCollapsed.update((set) => {
+      const next = new Set(set);
+      if (open) next.add(item.route);
+      else next.delete(item.route);
+      return next;
+    });
+  }
+
+  /** Real open state of a group: explicitly expanded, or holding the active route unless collapsed by hand. */
+  protected isGroupOpen(item: NavItem): boolean {
+    return (
+      this.isSectionExpanded(item.route) ||
+      (this.isChildActive(item) && !this.manuallyCollapsed().has(item.route))
+    );
+  }
+
+  protected submenuId(route: string): string {
+    return 'sidenav-sub-' + route.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
   }
 
   protected isSectionExpanded(route: string): boolean {
     return this.expandedSections().has(route);
   }
 
+  /** True when any descendant (at any depth) of the item is the active route. */
   protected isChildActive(item: NavItem): boolean {
     return (
-      item.children?.some((c) =>
-        this.router.isActive(c.route, {
-          paths: 'exact',
-          queryParams: 'ignored',
-          fragment: 'ignored',
-          matrixParams: 'ignored',
-        }),
+      item.children?.some(
+        (c) =>
+          (!c.children?.length && this.isRouteActive(c.route)) ||
+          (c.children?.length ? this.isChildActive(c) : false),
       ) ?? false
     );
+  }
+
+  /**
+   * Active state of a submenu link. Reads `currentUrl` so OnPush re-evaluates after every
+   * navigation (RouterLinkActive.isActive is unreliable as a template binding under OnPush).
+   */
+  protected isLinkActive(route: string): boolean {
+    void this.currentUrl();
+    return this.isRouteActive(route);
+  }
+
+  private parentGroupButton(el: HTMLElement): HTMLElement | null | undefined {
+    return el
+      .closest('.sidenav__submenu')
+      ?.parentElement?.querySelector<HTMLElement>(':scope > button[aria-expanded]');
+  }
+
+  private isRouteActive(route: string): boolean {
+    return this.router.isActive(route, {
+      paths: 'exact',
+      queryParams: 'ignored',
+      fragment: 'ignored',
+      matrixParams: 'ignored',
+    });
+  }
+
+  /** Expands the item and every nested group on the path to the active route. */
+  private expandActiveBranch(item: NavItem): void {
+    if (!item.children?.length || !this.isChildActive(item)) return;
+    // A fresh navigation re-opens the branch that holds the new active route.
+    this.manuallyCollapsed.update((set) => {
+      if (!set.has(item.route)) return set;
+      const next = new Set(set);
+      next.delete(item.route);
+      return next;
+    });
+    this.expandedSections.update((set) => {
+      if (set.has(item.route)) return set;
+      const next = new Set(set);
+      next.add(item.route);
+      return next;
+    });
+    item.children.forEach((c) => this.expandActiveBranch(c));
+  }
+
+  /**
+   * Roving keyboard support inside the nav list: ArrowUp/Down move between visible
+   * links and group buttons, ArrowRight expands / ArrowLeft collapses a focused group,
+   * Escape inside a submenu collapses its group and returns focus to the group button.
+   * Tab/Enter/Space keep their native behaviour.
+   */
+  protected onNavKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    const nav = event.currentTarget as HTMLElement | null;
+    if (!target || !nav) return;
+    const focusables = Array.from(
+      nav.querySelectorAll<HTMLElement>(
+        '.sidenav__list a.sidenav__link, .sidenav__list a.sidenav__sublink, .sidenav__list button',
+      ),
+    );
+    const idx = focusables.indexOf(target);
+    if (idx < 0) return;
+    const isGroup = target.hasAttribute('aria-expanded');
+    const expanded = target.getAttribute('aria-expanded') === 'true';
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        focusables[Math.min(idx + 1, focusables.length - 1)].focus();
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        focusables[Math.max(idx - 1, 0)].focus();
+        break;
+      case 'ArrowRight':
+        if (isGroup && !expanded) {
+          event.preventDefault();
+          target.click();
+        }
+        break;
+      case 'Home':
+        event.preventDefault();
+        focusables[0].focus();
+        break;
+      case 'End':
+        event.preventDefault();
+        focusables[focusables.length - 1].focus();
+        break;
+      case 'ArrowLeft': {
+        if (isGroup && expanded) {
+          event.preventDefault();
+          target.click();
+        } else if (!isGroup) {
+          const parent = this.parentGroupButton(target);
+          if (parent) {
+            event.preventDefault();
+            parent.focus();
+          }
+        }
+        break;
+      }
+      case 'Escape': {
+        const group = this.parentGroupButton(target);
+        if (group) {
+          event.preventDefault();
+          if (group.getAttribute('aria-expanded') === 'true') group.click();
+          group.focus();
+        }
+        break;
+      }
+    }
   }
 
   private _loadCollapsedState(): boolean {

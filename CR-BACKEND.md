@@ -7616,3 +7616,40 @@ _None identified._ Repozytorium rozszerza `TenantAwareRepository`, ustawia konte
 
 ### Summary
 4/5 — endpoint można commitować; dwie istniejące furtki wokół OD-1 wymagają ticketu i wiedzy właściciela.
+
+## Review: BE-309 testy PoC ElevenLabs (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+Pliki: `ElevenLabsPocFlowE2ETest`, `ContactEventVoicebotMetadataMergeRlsIntegrationTest`, `FullApplicationContextStartupTest`. Weryfikacja w kopii w scratchpadzie (kod w repo bez zmian): test `@Disabled` uruchomiony (czerwony: `IVR` zamiast `ABANDONED`, 22P02 na `UPDATE contact`), z `setTenantContextInDb` w `updateContactStatusIfNotTerminal` przechodzi; po zepsuciu locka `parallelEscalate` pada; test scalania z datą 2027-02-15 pada. Raporty surefire autora: 15 (1 pominięty) + 3 + 13 zielone. Pełnego `mvn verify` nie uruchamiałem.
+
+### Bugs / Critical Issues
+- **[High] [ContactEventVoicebotMetadataMergeRlsIntegrationTest.java:94-98]** Test z datą ważności: od 2027-01-10 będzie czerwony (także w CI). Migracje tworzą partycje `contact_event` tylko do `2026_10` (V085); później `now()` i `now() - 70 dni` trafiają do `contact_event_default`, a asercja `count(DISTINCT tableoid) == 2` daje 1. Potwierdzone wykonaniem z przesuniętą datą. Fix: stary etap na stałej dacie z istniejącej partycji, np. `Instant.parse("2026-06-15T12:00:00Z")`, nowy zostaje `Instant.now()`.
+  - **Status:** naprawione (bez drugiego przeglądu): stary etap na stałej dacie `2026-06-15T12:00:00Z`. Uruchomione także z nowym etapem przestawionym na `2027-02-15` (tymczasowa podmiana, cofnięta): 3/3 zielone.
+- **[Medium, latentny, kod produkcyjny] [ContactRepository.java:1961, 2000, 2040]** Zgłoszony błąd jest prawdziwy i dotyczy trzech metod, nie jednej: `updateContactStatusOnTelephonyEvent`, `updateContactStatusIfNotTerminal`, `updateContactStatusRequiresNew` robią `UPDATE contact` przez `JdbcTemplate` bez `setTenantContextInDb(tenantId)`. Pod rolą bez BYPASSRLS: 22P02 na używanym połączeniu albo ciche 0 wierszy na świeżym; w status callbacku wyjątek pomija zamykanie etapów i dalszą obsługę rozłączenia. Przy obecnej roli `ccapp` (superuser, BYPASSRLS wg `DESIGN-be148-wp1-inwentarz-java.md`) bez skutku. Fix: `setTenantContextInDb(tenantId)` w transakcji (nie `assertSameTenant`, bo adapter bywa bez `TenantContext`).
+  - **Status:** otwarte, bez zmian w kodzie produkcyjnym; zakres dopisany do BE-149. Testem potwierdzona tylko `updateContactStatusIfNotTerminal` (status callback), dwie pozostałe z odczytu kodu.
+- **[Medium, śledzenie] [TASKS-BACKEND.md:13091, BE-149]** BE-149 tego NIE obejmuje (lista #19-#31 bez zapisów statusu z telefonii), BE-150 też nie. Inwentarz WP-1 #29 klasyfikuje webhook Twilio jako „A (bezpieczne bez zmian)” na podstawie wnioskowania z kodu; BE-309 to obala. Dopisać trzy metody do zakresu BE-149 (albo naprawić od razu), inaczej przełączenie na `cc_app` może to przepuścić.
+  - **Status:** naprawione: trzy metody dopisane do zakresu BE-149, notatka BE-309 poprawiona.
+
+### Security Concerns
+- _None identified._ Zmiana `ALTER ROLE ... BYPASSRLS` nie wycieka: rola `cc_be309_app` jest używana tylko przez tę klasę, `@AfterEach` ją przywraca, `@DirtiesContext` zamyka pulę, testy nie są równoległe. Brak realnych wywołań zewnętrznych w uruchomionych scenariuszach (ElevenLabs na loopback, trzy operacje REST Twilio zaślepione, `status-callback-url` pusty).
+
+### Architecture / Pattern Violations
+_None identified_ poza brakiem GUC opisanym wyżej.
+
+### Improvements & Suggestions
+- **[Low] [ElevenLabsPocFlowE2ETest.java:550-556]** `endedByTheBot` sprawdza `openStages` dopiero po status callbacku, który sam zamyka IVR/VOICEBOT. Zepsute zamykanie w `completeEndedByBot` przejdzie. Dodać asercje `status == COMPLETED` i `openStages` puste zaraz po `streamEnd`.
+  - **Status:** naprawione: asercje `COMPLETED` i pustych otwartych etapów zaraz po `streamEnd`.
+- **[Low] [ElevenLabsPocFlowE2ETest.java:261-284]** Po naprawie GUC przełączanie roli przy status callbacku i conference-end prawdopodobnie przestanie być potrzebne (zostanie odczyt REST z JWT); sprawdzone tylko dla testu `@Disabled`. W `cleanUp` wyjątek z `setBypassRls` pominąłby usunięcie kontaktów (współdzielona baza, testy EXPLAIN).
+  - **Status:** otwarte, nie w zakresie poprawek (przełączanie roli zostaje do czasu BE-149).
+- **[Low] E2E pod rolą RLS** Dowodzi ustawiania GUC, ale RLS może zasłonić brakujący filtr `tenant_id`, który na wdrożeniu (BYPASSRLS) jest jedyną ochroną. Dla scalania metadanych pokrywa to `ContactEventVoicebotMetadataMergeIntegrationTest` (superuser).
+  - **Status:** bez zmian (informacyjne).
+- **[Low] kryteria akceptacji** Ponowione `/voice` (retry Twilio, drugi register-call) nie jest testowane. `/verify` zielone (JDK 25) pozostaje do wykazania. Wyłączona flaga: pokryta (kontekst + `IvrEngineElevenLabsTest`).
+  - **Status:** dodane testy ponowionego `/voice`: zielony (druga odpowiedź łączy z botem, jedno zakolejkowanie) i `@Disabled` `repeatedVoiceWebhookKeepsOneContact`, który ujawnił błąd produkcyjny: drugi kontakt dla tego samego `CallSid`, konferencja klienta inna niż kontakt z sesji połączenia, drugi kontakt zostaje `QUEUED` po status callbacku. Błąd nie jest naprawiony i nie ma jeszcze ticketu. `/verify`: po stronie koordynatora.
+- **[Info] czas** Klasa E2E ok. 22 s plus własny kontekst Springa (`@DirtiesContext`); znaczna część to 1 s czekania na pustą kolejkę w asercjach negatywnych. Akceptowalne. `@Tag("startup")` nie jest dziś używany przez surefire.
+
+### Positive Observations
+- Prawdziwe HTTP, podpisy Twilio/ElevenLabs, prawdziwy klient ElevenLabs przeciw loopback; asercje na stanie bazy i na publikacjach w brokerze.
+- `parallelEscalate` wymusza rzeczywiste nakładanie się żądań i wykrywa brak locka (potwierdzone).
+- Uruchomienie pod rolą z RLS faktycznie znalazło błąd; jest opisany testem `@Disabled`, który po naprawie przechodzi.
+
+### Summary
+4/5 — solidne testy; przed commitem poprawić datę w teście scalania i uściślić, gdzie śledzony jest błąd RLS.

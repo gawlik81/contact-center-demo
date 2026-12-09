@@ -1,0 +1,988 @@
+package com.contactcenter.domain.voicebot.elevenlabs;
+
+import com.contactcenter.app.ContactCenterApplication;
+import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
+import com.contactcenter.domain.user.AppUser;
+import com.contactcenter.domain.user.AppUser.UserRole;
+import com.contactcenter.infrastructure.config.RabbitMQConfig;
+import com.contactcenter.security.JwtService;
+import com.contactcenter.support.ClickHouseTestContainer;
+import com.contactcenter.support.PostgresTestDatabase;
+import com.contactcenter.support.RabbitMqTestContainer;
+import com.contactcenter.support.RedisTestContainer;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import com.zaxxer.hikari.HikariDataSource;
+import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.core.AmqpAdmin;
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+/**
+ * BE-309: the whole PoC path through HTTP, on the full application context (profile prod, RLS role, real security
+ * filters, Redis, RabbitMQ, PostgreSQL): Twilio voice webhook, IVR, register-call, escalate, stream end, post-call.
+ *
+ * <p>Only the two external providers are replaced: ElevenLabs by a loopback HTTP server (so the real client is used)
+ * and the three Twilio REST operations of the adapter by stubs. Webhook requests carry real signatures.
+ *
+ * <p>The application connects as a role subject to RLS, which proves that the PoC paths set the tenant in the database
+ * themselves. The deployment connects with a BYPASSRLS role ({@code ccapp}), and the general parts of the application
+ * (JWT user lookup, status write of the telephony callbacks) work only with such a role: tests that go through them
+ * call {@link #useDeploymentDatabaseRole()} first.
+ *
+ * <p>The task scheduler is a mock, so no job runs; the retries the PoC schedules are run by hand. Lives in this
+ * package to observe the handoff lock.
+ */
+@SpringBootTest(classes = ContactCenterApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("prod")
+@Tag("startup")
+// Closed after the class: its RabbitMQ listeners must not compete with later tests.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@DisplayName("PoC ElevenLabs: sciezka od voice webhooka do post-call (BE-309)")
+class ElevenLabsPocFlowE2ETest {
+
+    private static final String APP_ROLE = "cc_be309_app";
+    private static final String PUBLIC_BASE_URL = "https://cc.test.invalid";
+    private static final String TWILIO_AUTH_TOKEN = "00000000000000000000000000000000";
+    private static final String TOOL_SECRET = "be309-tool-secret-0123456789abcdef0123";
+    private static final String WEBHOOK_SECRET = "wsec_be309_flow_test";
+    private static final String API_KEY = "be309-fake-api-key";
+    private static final String CALLER = "+48600000309";
+    private static final String POC_NUMBER = "+48320000309";
+    private static final String OTHER_NUMBER = "+48320000310";
+    private static final UUID POC_TENANT = UUID.randomUUID();
+    private static final UUID OTHER_TENANT = UUID.randomUUID();
+    private static final UUID POC_QUEUE = UUID.randomUUID();
+    /** Admin user of each tenant, for the REST API (the JWT filter looks the user up). */
+    private static final Map<UUID, UUID> ADMINS =
+            Map.of(POC_TENANT, UUID.randomUUID(), OTHER_TENANT, UUID.randomUUID());
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final Pattern REDIRECT = Pattern.compile("<Redirect method=\"POST\">([^<]+)</Redirect>");
+
+    private static final String APP_ROLE_PASSWORD;
+    private static final ElevenLabsStub ELEVENLABS = new ElevenLabsStub();
+    private static HikariDataSource superPool;
+    private static JdbcTemplate db;
+
+    static {
+        try (HikariDataSource superuser = PostgresTestDatabase.superuserPool(1)) {
+            APP_ROLE_PASSWORD = PostgresTestDatabase.createRestrictedLoginRole(new JdbcTemplate(superuser), APP_ROLE);
+        }
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", PostgresTestDatabase::jdbcUrl);
+        registry.add("spring.datasource.username", () -> APP_ROLE);
+        registry.add("spring.datasource.password", () -> APP_ROLE_PASSWORD);
+        registry.add("spring.flyway.user", () -> "cc_test");
+        registry.add("spring.flyway.password", () -> "cc_test");
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "8");
+        registry.add("spring.datasource.hikari.minimum-idle", () -> "1");
+        registry.add("spring.datasource.clickhouse.url", ClickHouseTestContainer::jdbcUrl);
+        registry.add("spring.data.redis.host", RedisTestContainer::host);
+        registry.add("spring.data.redis.port", RedisTestContainer::port);
+        registry.add("spring.data.redis.password", () -> "");
+        registry.add("spring.rabbitmq.host", RabbitMqTestContainer::host);
+        registry.add("spring.rabbitmq.port", RabbitMqTestContainer::amqpPort);
+        registry.add("spring.rabbitmq.username", RabbitMqTestContainer::username);
+        registry.add("spring.rabbitmq.password", RabbitMqTestContainer::password);
+        registry.add("s3.endpoint", () -> "http://localhost:1");
+        registry.add("twilio.account-sid", () -> "AC00000000000000000000000000000000");
+        registry.add("twilio.auth-token", () -> TWILIO_AUTH_TOKEN);
+        registry.add("twilio.phone-number", () -> "+48000000000");
+        registry.add("twilio.api-key-sid", () -> "SK00000000000000000000000000000000");
+        registry.add("twilio.api-key-secret", () -> "fake-secret");
+        registry.add("twilio.twiml-app-sid", () -> "AP00000000000000000000000000000000");
+        // no delayed REST lookup of recordings may outlive a test
+        registry.add("twilio.recording-enabled", () -> "false");
+        registry.add("twilio.status-callback-url", () -> "");
+        registry.add("super-admin.email", () -> "be227-startup-test@example.invalid");
+        registry.add("super-admin.password", () -> "Be227-startup-Test-Pa55word!");
+        registry.add("websocket.hmac.secret", () -> "startup-test-hmac-secret-0123456789abcdef");
+        registry.add("websocket.session.control.environment", () -> "be309-flow-test");
+        registry.add("logging.file.name", () -> "target/elevenlabs-poc-flow-test.log");
+        registry.add("app.base-url", () -> PUBLIC_BASE_URL);
+
+        registry.add("elevenlabs.poc.enabled", () -> "true");
+        registry.add("elevenlabs.poc.tenant-id", POC_TENANT::toString);
+        registry.add("elevenlabs.poc.agent-id", () -> "agent_be309");
+        registry.add("elevenlabs.poc.api-key", () -> API_KEY);
+        registry.add("elevenlabs.poc.tool-secret", () -> TOOL_SECRET);
+        registry.add("elevenlabs.poc.webhook-secret", () -> WEBHOOK_SECRET);
+        registry.add("elevenlabs.poc.base-url", ELEVENLABS::url);
+    }
+
+    @MockitoBean(name = "taskScheduler")
+    private TaskScheduler taskScheduler;
+    @MockitoSpyBean
+    private TwilioTelephonyAdapter twilio;
+    @MockitoSpyBean
+    private ElevenLabsHandoffStore handoffStore;
+    @Autowired
+    private RabbitTemplate rabbit;
+    @Autowired
+    private AmqpAdmin amqp;
+    @Autowired
+    private JwtService jwtService;
+    @Autowired
+    @Qualifier("dataSource")
+    private DataSource dataSource;
+    @LocalServerPort
+    private int port;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+    private String publications;
+
+    @BeforeAll
+    static void seed() {
+        superPool = PostgresTestDatabase.superuserPool(2);
+        db = new JdbcTemplate(superPool);
+        seedTenant(POC_TENANT, POC_QUEUE, POC_NUMBER);
+        seedTenant(OTHER_TENANT, UUID.randomUUID(), OTHER_NUMBER);
+    }
+
+    /** A tenant whose number leads to a tree that is a single VOICEBOT node with an escalation queue. */
+    private static void seedTenant(UUID tenant, UUID queue, String number) {
+        db.update("INSERT INTO tenant (tenant_id, name) VALUES (?, ?)", tenant, "Tenant BE-309 " + tenant);
+        db.update("INSERT INTO app_user (user_id, tenant_id, role, email, password_hash) VALUES (?, ?, 'ADMIN', ?, ?)",
+                ADMINS.get(tenant), tenant, adminEmail(tenant), "x".repeat(60));
+        db.update("INSERT INTO queue (queue_id, tenant_id, name) VALUES (?, ?, 'Kolejka BE-309')", queue, tenant);
+        UUID tree = UUID.randomUUID();
+        db.update("INSERT INTO ivr_tree (ivr_id, tenant_id, name, definition, is_active) "
+                  + "VALUES (?, ?, 'Voicebot BE-309', ?::jsonb, TRUE)", tree, tenant,
+                """
+                {"entry_node_id":"bot","nodes":[{"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry",
+                 "queue_id":"%s"}]}""".formatted(queue));
+        UUID phone = UUID.randomUUID();
+        db.update("INSERT INTO phone_number (phone_number_id, tenant_id, number) VALUES (?, ?, ?)",
+                phone, tenant, number);
+        db.update("INSERT INTO phone_routing_rule (tenant_id, phone_number_id, ivr_tree_id, days_of_week, "
+                  + "time_start, time_end) VALUES (?, ?, ?, '{1,2,3,4,5,6,7}', '00:00', '23:59:59.999999')",
+                tenant, phone, tree);
+    }
+
+    private static String adminEmail(UUID tenant) {
+        return "admin-" + tenant + "@be309.invalid";
+    }
+
+    @AfterAll
+    static void stop() {
+        superPool.close();
+        ELEVENLABS.stop();
+    }
+
+    @BeforeEach
+    void setUp() {
+        ELEVENLABS.reset();
+        doNothing().when(twilio).redirectCall(any(), anyString(), anyString());
+        doReturn(true).when(twilio).isCallLive(any(), anyString());
+        doReturn(false).when(twilio).hasActiveConference(any(), anyString());
+        publications = "be309." + UUID.randomUUID();
+        amqp.declareQueue(new Queue(publications, false, false, false));
+        amqp.declareBinding(new Binding(publications, Binding.DestinationType.QUEUE,
+                RabbitMQConfig.EXCHANGE_EVENTS, "contact.queued", Map.of()));
+    }
+
+    /** Like the deployment: the role bypasses RLS for the rest of the test. */
+    private void useDeploymentDatabaseRole() {
+        setBypassRls("BYPASSRLS");
+    }
+
+    private void setBypassRls(String attribute) {
+        db.execute("ALTER ROLE " + APP_ROLE + " " + attribute);
+        try {
+            // new sessions only: no plan built for the previous setting survives
+            dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterEach
+    void cleanUp() {
+        setBypassRls("NOBYPASSRLS");
+        amqp.deleteQueue(publications);
+        for (UUID tenant : List.of(POC_TENANT, OTHER_TENANT)) {
+            db.update("DELETE FROM contact_transcription WHERE tenant_id = ?", tenant);
+            db.update("DELETE FROM contact_event WHERE tenant_id = ?", tenant);
+            db.update("DELETE FROM contact WHERE tenant_id = ?", tenant);
+        }
+    }
+
+    // =========================================================================
+    // Escalation: the main path, redeliveries, order of the post-call webhook, parallel tool calls
+    // =========================================================================
+
+    @Test
+    @DisplayName("voice -> bot -> escalate -> QUEUED i jedna publikacja -> koniec strumienia -> post-call -> transkrypt")
+    void fullEscalationPath() {
+        BotCall call = callTheBot();
+
+        assertThat(call.voiceTwiml).contains("<Connect><Stream url=\"wss://stub.invalid/stream\">")
+                .contains("<Redirect method=\"POST\">" + PUBLIC_BASE_URL
+                          + "/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=" + POC_TENANT);
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+        JsonNode registration = ELEVENLABS.registerCalls.getFirst();
+        assertThat(registration.path("agent_id").asString()).isEqualTo("agent_be309");
+        assertThat(registration.path("from_number").asString()).isEqualTo(CALLER);
+        assertThat(registration.path("to_number").asString()).isEqualTo(POC_NUMBER);
+        assertThat(ELEVENLABS.apiKeys).containsOnly(API_KEY);
+        // the third party gets the opaque token only
+        assertThat(registration.toString())
+                .doesNotContain(call.contactId.toString(), POC_TENANT.toString(), call.callSid);
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(openStages(call.contactId)).containsExactlyInAnyOrder("IVR", "VOICEBOT");
+
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        ArgumentCaptor<String> twiml = ArgumentCaptor.forClass(String.class);
+        verify(twilio).redirectCall(eq(POC_TENANT), eq(call.callSid), twiml.capture());
+        assertThat(twiml.getValue()).contains(">contact-" + call.contactId + "</Conference>",
+                "recording?tenantId=" + POC_TENANT, "conference?tenantId=" + POC_TENANT);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(db.queryForObject("SELECT queue_id FROM contact WHERE contact_id = ?", UUID.class, call.contactId))
+                .isEqualTo(POC_QUEUE);
+        assertThat(published(call.contactId)).singleElement().satisfies(message -> {
+            assertThat(message.path("queueId").asString()).isEqualTo(POC_QUEUE.toString());
+            assertThat(message.path("tenantId").asString()).isEqualTo(POC_TENANT.toString());
+        });
+        assertThat(openStages(call.contactId)).containsExactly("QUEUE");
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("ESCALATED");
+        assertThat(voicebotMetadata(call.contactId).path("handoff_summary").asString()).isEqualTo("Pyta o fakture");
+
+        // Twilio may run the <Redirect> after <Connect> although the call has new TwiML (seen live)
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId).doesNotContain("<Hangup");
+        // and the agent may repeat the tool call
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        verify(twilio, times(1)).redirectCall(any(), anyString(), anyString());
+        assertThat(published(call.contactId)).isEmpty();
+
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+
+        assertThat(transcripts(call.contactId))
+                .containsExactly("Bot: Dzień dobry, w czym pomóc?\nKlient: Chcę konsultanta");
+        JsonNode metadata = voicebotMetadata(call.contactId);
+        assertThat(metadata.path("outcome").asString()).isEqualTo("ESCALATED");
+        assertThat(metadata.path("handoff_summary").asString()).isEqualTo("Pyta o fakture");
+        assertThat(metadata.path("conversation_id").asString()).isEqualTo(call.conversationId);
+        assertThat(metadata.path("cost").asInt()).isEqualTo(296);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(stages(call.contactId)).extracting(Stage::name)
+                .containsExactlyInAnyOrder("IVR", "VOICEBOT", "QUEUE");
+
+        // the caller gives up while waiting: the number's status callback, as for any call
+        useDeploymentDatabaseRole();
+        statusCallback(call, "completed");
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+        assertThat(openStages(call.contactId)).isEmpty();
+
+        // the transcript is readable by this tenant only
+        HttpResponse<String> own = transcriptions(call.contactId, POC_TENANT);
+        assertThat(own.statusCode()).isEqualTo(200);
+        assertThat(own.body()).contains("\"VOICEBOT\"", "Chcę konsultanta");
+        HttpResponse<String> foreign = transcriptions(call.contactId, OTHER_TENANT);
+        // authenticated, but the contact does not exist for that tenant
+        assertThat(foreign.statusCode()).isEqualTo(404);
+        assertThat(foreign.body()).doesNotContain("Chcę konsultanta", "Dzień dobry");
+    }
+
+    @Test
+    @DisplayName("post-call przed eskalacja nie blokuje przekazania, a eskalacja nie kasuje metadanych post-call")
+    void postCallBeforeEscalation() {
+        BotCall call = callTheBot();
+
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(transcripts(call.contactId)).hasSize(1);
+        JsonNode metadata = voicebotMetadata(call.contactId);
+        assertThat(metadata.path("cost").asInt()).isEqualTo(296);
+        assertThat(metadata.path("termination_reason").asString()).isEqualTo("Client ended call");
+        assertThat(metadata.path("outcome").asString()).isEqualTo("ESCALATED");
+        assertThat(metadata.path("handoff_reason").asString()).isEqualTo("Prosi o konsultanta");
+    }
+
+    @Test
+    @DisplayName("rownolegle escalate dla jednej sesji: jedno przekierowanie, jedna publikacja, jeden etap QUEUE")
+    void parallelEscalate() throws Exception {
+        BotCall call = callTheBot();
+        int calls = 4;
+        // The redirect does not return until every request has reached the lock: they really overlap.
+        doAnswer(invocation -> {
+            verify(handoffStore, timeout(8_000).atLeast(calls)).tryLock(call.contactId);
+            return null;
+        }).when(twilio).redirectCall(any(), anyString(), anyString());
+
+        ExecutorService pool = Executors.newFixedThreadPool(calls);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<String>> results = new ArrayList<>();
+            for (int i = 0; i < calls; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return escalate(call.token);
+                }));
+            }
+            start.countDown();
+            for (Future<String> result : results) {
+                assertThat(result.get(30, TimeUnit.SECONDS)).isEqualTo("transferred");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        verify(twilio, times(1)).redirectCall(any(), anyString(), anyString());
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(stages(call.contactId)).extracting(Stage::name).filteredOn("QUEUE"::equals).hasSize(1);
+    }
+
+    // =========================================================================
+    // Fallback paths: provider down, stream dropped, escalation that did not go through
+    // =========================================================================
+
+    @Test
+    @DisplayName("register-call zwraca 500: jedna ponowna proba, klient w kolejce, tokeny uniewaznione")
+    void registerCallFails() {
+        ELEVENLABS.registerStatus = 500;
+        String callSid = newCallSid();
+
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+
+        UUID contact = contactOf(callSid);
+        assertThat(twiml).contains("niedostępny", "contact-" + contact).doesNotContain("<Record", "<Connect>");
+        assertThat(ELEVENLABS.registerCalls).hasSize(2);
+        assertThat(status(contact)).isEqualTo("QUEUED");
+        assertThat(published(contact)).hasSize(1);
+        assertThat(openStages(contact)).containsExactly("QUEUE");
+        assertThat(voicebotMetadata(contact).path("outcome").asString()).isEqualTo("FALLBACK");
+        // an abandoned attempt may still have created a conversation: its token must not move the call again
+        for (JsonNode registration : ELEVENLABS.registerCalls) {
+            assertThat(escalateRaw(token(registration)).statusCode()).isEqualTo(404);
+        }
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("register-call 401 (zly klucz): bez ponawiania, klient w kolejce")
+    void registerCallRejectsTheKey() {
+        ELEVENLABS.registerStatus = 401;
+        String callSid = newCallSid();
+
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+        assertThat(twiml).contains("contact-" + contactOf(callSid));
+        assertThat(status(contactOf(callSid))).isEqualTo("QUEUED");
+    }
+
+    @Test
+    @DisplayName("strumien zerwany bez end_call: kolejka raz, takze przy drugim zadaniu; post-call nie zmienia FALLBACK")
+    void streamDropped() {
+        BotCall call = callTheBot();
+        ELEVENLABS.conversation(call.conversationId, "done", "Error: provider failure");
+
+        assertThat(streamEnd(call)).contains("przerwana", "contact-" + call.contactId);
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId);
+
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(openStages(call.contactId)).containsExactly("QUEUE");
+
+        // the agent's tool call that was still on its way must not redirect a caller who already waits
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+
+        assertThat(published(call.contactId)).isEmpty();
+        assertThat(transcripts(call.contactId)).hasSize(1);
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("FALLBACK");
+    }
+
+    @Test
+    @DisplayName("odrzucone przekierowanie, potem pozegnanie bota (end_call): klient idzie do kolejki, nie jest rozlaczany")
+    void failedEscalationThenGoodbye() {
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.TelephonyException(call.callSid, "rejected"))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+
+        assertThat(escalate(call.token)).isEqualTo("failed");
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(published(call.contactId)).isEmpty();
+
+        ELEVENLABS.conversation(call.conversationId, "done", "end_call tool was called.");
+        String twiml = streamEnd(call);
+
+        assertThat(twiml).contains("contact-" + call.contactId).doesNotContain("<Hangup");
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+        // what the bot collected before the redirect failed is still there for the consultant
+        assertThat(voicebotMetadata(call.contactId).path("handoff_summary").asString()).isEqualTo("Pyta o fakture");
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("FALLBACK");
+    }
+
+    @Test
+    @DisplayName("nieznany wynik przekierowania i koniec strumienia: jedna publikacja, kontrola w tle nic nie dodaje")
+    void unconfirmedRedirectThenStreamEnd() {
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.CallStateUnknownException(call.callSid, "no answer", null))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+
+        assertThat(escalate(call.token)).isEqualTo("unconfirmed");
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(published(call.contactId)).isEmpty();
+
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId);
+        assertThat(published(call.contactId)).hasSize(1);
+
+        doReturn(true).when(twilio).hasActiveConference(POC_TENANT, "contact-" + call.contactId);
+        scheduledByTheEscalation().forEach(Runnable::run);
+
+        assertThat(published(call.contactId)).isEmpty();
+        assertThat(stages(call.contactId)).extracting(Stage::name).filteredOn("QUEUE"::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("nieznany wynik, bota juz nie ma: kontrola w tle widzi konferencje i kolejkuje pod RLS")
+    void unconfirmedRedirectConfirmedInBackground() {
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.CallStateUnknownException(call.callSid, "no answer", null))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+        assertThat(escalate(call.token)).isEqualTo("unconfirmed");
+
+        doReturn(true).when(twilio).hasActiveConference(POC_TENANT, "contact-" + call.contactId);
+        // runs on this thread, which has no tenant of its own - like a scheduler thread
+        scheduledByTheEscalation().forEach(Runnable::run);
+
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("ESCALATED");
+        assertThat(openStages(call.contactId)).containsExactly("QUEUE");
+    }
+
+    // =========================================================================
+    // Calls that end with the bot
+    // =========================================================================
+
+    @Test
+    @DisplayName("bot konczy rozmowe: Hangup, COMPLETED przetrwa StatusCallback, post-call zachowuje COMPLETED_BY_BOT")
+    void endedByTheBot() {
+        BotCall call = callTheBot();
+        ELEVENLABS.conversation(call.conversationId, "processing", "end_call tool was called.");
+
+        assertThat(streamEnd(call)).contains("<Hangup/>").doesNotContain("<Conference");
+        // already here: the status callback below closes the stages too
+        assertThat(status(call.contactId)).isEqualTo("COMPLETED");
+        assertThat(openStages(call.contactId)).isEmpty();
+        useDeploymentDatabaseRole();
+        statusCallback(call, "completed");
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+
+        assertThat(status(call.contactId)).isEqualTo("COMPLETED");
+        assertThat(openStages(call.contactId)).isEmpty();
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("COMPLETED_BY_BOT");
+        assertThat(transcripts(call.contactId)).hasSize(1);
+        assertThat(published(call.contactId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("klient rozlacza sie w trakcie bota: ABANDONED; spozniony escalate nic nie robi, post-call zapisuje transkrypt")
+    void callerHangsUpDuringTheBot() {
+        BotCall call = callTheBot();
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+        assertThat(openStages(call.contactId)).isEmpty();
+
+        assertThat(escalate(call.token)).isEqualTo("failed");
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+        assertThat(published(call.contactId)).isEmpty();
+
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(transcripts(call.contactId)).hasSize(1);
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("koniec konferencji po eskalacji (porzucenie kolejki): ABANDONED, jak dla zwyklego polaczenia")
+    void conferenceEndAbandonsTheEscalatedCaller() {
+        BotCall call = callTheBot();
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        useDeploymentDatabaseRole();
+
+        assertThat(twilioPost("/api/telephony/webhook/twilio/conference?tenantId=" + POC_TENANT, Map.of(
+                "FriendlyName", "contact-" + call.contactId, "ConferenceStatus", "completed",
+                "StatusCallbackEvent", "conference-end")).statusCode()).isEqualTo(204);
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    // Found by BE-309, not fixed here (latent: needs a database role that is subject to RLS).
+    @Test
+    @Disabled("BUG: ContactRepository#updateContactStatusIfNotTerminal does not set the tenant in the database, so "
+              + "under an RLS role it fails with 'invalid input syntax for type uuid' and the rest of the status "
+              + "callback (stage closing, hang-up event) is skipped. No effect with the BYPASSRLS role of the "
+              + "deployment. Enable with the fix.")
+    @DisplayName("BUG: StatusCallback pod rola RLS - klient rozlaczajacy sie w bocie ma byc ABANDONED")
+    void statusCallbackUnderRlsRoleAbandonsTheCaller() {
+        BotCall call = callTheBot();
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+        assertThat(openStages(call.contactId)).isEmpty();
+    }
+
+    // =========================================================================
+    // Twilio repeats the voice webhook (it did not get the first answer)
+    // =========================================================================
+
+    @Test
+    @DisplayName("ponowione /voice: druga odpowiedz laczy z botem, a escalate z jej sesji kolejkuje dokladnie raz")
+    void repeatedVoiceWebhookStillReachesTheBot() {
+        RetriedCall call = callTheBotTwice();
+
+        assertThat(call.retry.voiceTwiml).contains("<Connect><Stream");
+        assertThat(call.retry.token).isNotEqualTo(call.firstToken);
+        assertThat(escalate(call.retry.token)).isEqualTo("transferred");
+
+        verify(twilio, times(1)).redirectCall(eq(POC_TENANT), eq(call.retry.callSid), anyString());
+        assertThat(status(call.retry.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.retry.contactId)).hasSize(1);
+    }
+
+    @Test
+    @Disabled("BUG: the voice webhook is not idempotent on CallSid. A repeated request creates a second contact, while "
+              + "the call session keeps the first one: the caller waits in the conference of the second contact, an "
+              + "answering consultant would be dialled into that of the first (answerCall takes the contact of the "
+              + "session), and the status callback closes only the first. Not specific to the bot. Enable with the fix.")
+    @DisplayName("BUG: ponowione /voice - jeden kontakt na CallSid, ta sama konferencja dla klienta i konsultanta")
+    void repeatedVoiceWebhookKeepsOneContact() {
+        RetriedCall call = callTheBotTwice();
+        assertThat(escalate(call.retry.token)).isEqualTo("transferred");
+        ArgumentCaptor<String> callerTwiml = ArgumentCaptor.forClass(String.class);
+        verify(twilio).redirectCall(eq(POC_TENANT), eq(call.retry.callSid), callerTwiml.capture());
+        // answerCall dials the consultant into the conference of the call session's contact
+        UUID consultantContact = twilio.getSession(call.retry.callSid).orElseThrow().getContactId();
+        useDeploymentDatabaseRole();
+        statusCallback(call.retry, "completed");
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(contactsOf(call.retry.callSid)).as("contacts of the call").hasSize(1);
+            softly.assertThat(callerTwiml.getValue()).as("conference of the caller")
+                    .contains(">contact-" + consultantContact + "</Conference>");
+            softly.assertThat(contactsOf(call.retry.callSid)).as("statuses after the hang-up")
+                    .extracting(this::status).containsOnly("ABANDONED");
+        });
+    }
+
+    /** @param retry the call as seen after the repeated request */
+    private record RetriedCall(String firstToken, BotCall retry) {}
+
+    private RetriedCall callTheBotTwice() {
+        BotCall first = callTheBot();
+        String twiml = voice(POC_TENANT, POC_NUMBER, first.callSid);
+        assertThat(ELEVENLABS.registerCalls).hasSize(2);
+        List<UUID> contacts = contactsOf(first.callSid);
+        return new RetriedCall(first.token, new BotCall(first.callSid, contacts.getLast(),
+                token(ELEVENLABS.registerCalls.getLast()), ELEVENLABS.lastConversationId, twiml));
+    }
+
+    // =========================================================================
+    // Tenant isolation and authentication
+    // =========================================================================
+
+    @Test
+    @DisplayName("inny tenant przy wlaczonym PoC: sciezka Record/Whisper, zadnego zadania do ElevenLabs")
+    void otherTenantKeepsTheRecordPath() {
+        String callSid = newCallSid();
+
+        String twiml = voice(OTHER_TENANT, OTHER_NUMBER, callSid);
+
+        assertThat(twiml).contains("<Record", "voicebot-recording").doesNotContain("<Connect>", "<Conference");
+        assertThat(ELEVENLABS.registerCalls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("bez poprawnego sekretu lub podpisu nic sie nie zmienia, koniec strumienia obcego tenanta -> 403")
+    void unauthenticatedRequestsHaveNoEffect() {
+        BotCall call = callTheBot();
+        String escalateBody = escalateBody(call.token);
+
+        assertThat(send(json("/api/webhooks/elevenlabs/tools/escalate", escalateBody)).statusCode()).isEqualTo(401);
+        assertThat(send(json("/api/webhooks/elevenlabs/tools/escalate", escalateBody)
+                .header("X-CC-Tool-Secret", WEBHOOK_SECRET)).statusCode()).isEqualTo(401);
+        assertThat(send(json("/api/webhooks/elevenlabs/post-call", postCallBody(call))
+                .header("ElevenLabs-Signature", elevenLabsSignature("another body"))).statusCode()).isEqualTo(401);
+        String streamEndPath = "/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=";
+        assertThat(twilioPost(streamEndPath + OTHER_TENANT, Map.of("CallSid", call.callSid)).statusCode())
+                .isEqualTo(403);
+        assertThat(send(form(streamEndPath + POC_TENANT, "CallSid=" + call.callSid)).statusCode()).isEqualTo(403);
+
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(published(call.contactId)).isEmpty();
+        assertThat(transcripts(call.contactId)).isEmpty();
+        assertThat(voicebotMetadata(call.contactId).has("outcome")).isFalse();
+    }
+
+    // =========================================================================
+    // Requests
+    // =========================================================================
+
+    private record BotCall(String callSid, UUID contactId, String token, String conversationId, String voiceTwiml) {}
+
+    /** An inbound call of the PoC tenant that reached the agent. */
+    private BotCall callTheBot() {
+        String callSid = newCallSid();
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+        assertThat(ELEVENLABS.registerCalls).as("register-call, TwiML: %s", twiml).hasSize(1);
+        return new BotCall(callSid, contactOf(callSid), token(ELEVENLABS.registerCalls.getFirst()),
+                ELEVENLABS.lastConversationId, twiml);
+    }
+
+    private static String newCallSid() {
+        return "CA" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    private static String token(JsonNode registration) {
+        return registration.path("conversation_initiation_client_data").path("dynamic_variables")
+                .path("cc_session_token").asString();
+    }
+
+    private String voice(UUID tenant, String number, String callSid) {
+        HttpResponse<String> response = twilioPost("/api/telephony/webhook/twilio/voice?tenantId=" + tenant,
+                Map.of("CallSid", callSid, "From", CALLER, "To", number, "CallStatus", "ringing"));
+        assertThat(response.statusCode()).isEqualTo(200);
+        return response.body();
+    }
+
+    /** Follows the redirect the application put after the stream, exactly as Twilio would. */
+    private String streamEnd(BotCall call) {
+        Matcher redirect = REDIRECT.matcher(call.voiceTwiml);
+        assertThat(redirect.find()).isTrue();
+        String url = redirect.group(1).replace("&amp;", "&");
+        HttpResponse<String> response =
+                twilioPost(url.substring(PUBLIC_BASE_URL.length()), Map.of("CallSid", call.callSid));
+        assertThat(response.statusCode()).isEqualTo(200);
+        return response.body();
+    }
+
+    private void statusCallback(BotCall call, String callStatus) {
+        assertThat(twilioPost("/api/telephony/webhook/twilio?tenantId=" + POC_TENANT, Map.of(
+                "CallSid", call.callSid, "CallStatus", callStatus, "From", CALLER, "To", POC_NUMBER,
+                "Direction", "inbound")).statusCode()).isEqualTo(204);
+    }
+
+    private static String escalateBody(String token) {
+        return JSON.writeValueAsString(Map.of("session_token", token, "reason", "Prosi o konsultanta",
+                "summary", "Pyta o fakture", "collected_data", Map.of("numer_zamowienia", "A-309")));
+    }
+
+    private HttpResponse<String> escalateRaw(String token) {
+        return send(json("/api/webhooks/elevenlabs/tools/escalate", escalateBody(token))
+                .header("X-CC-Tool-Secret", TOOL_SECRET));
+    }
+
+    /** @return the status the agent's LLM reads */
+    private String escalate(String token) {
+        HttpResponse<String> response = escalateRaw(token);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return JSON.readTree(response.body()).path("status").asString();
+    }
+
+    private static String postCallBody(BotCall call) {
+        return """
+                {"type":"post_call_transcription","data":{"conversation_id":"%s",
+                 "transcript":[{"role":"agent","message":"Dzień dobry, w czym pomóc?"},
+                               {"role":"user","message":"Chcę konsultanta"}],
+                 "metadata":{"call_duration_secs":42,"cost":296,"termination_reason":"Client ended call"},
+                 "conversation_initiation_client_data":{"dynamic_variables":{"cc_session_token":"%s"}}}}
+                """.formatted(call.conversationId, call.token);
+    }
+
+    private HttpResponse<String> postCall(BotCall call) {
+        String body = postCallBody(call);
+        return send(json("/api/webhooks/elevenlabs/post-call", body)
+                .header("ElevenLabs-Signature", elevenLabsSignature(body)));
+    }
+
+    private HttpResponse<String> transcriptions(UUID contact, UUID tenant) {
+        String jwt = jwtService.issueAccessToken(AppUser.builder().id(ADMINS.get(tenant)).tenantId(tenant)
+                .email(adminEmail(tenant)).role(UserRole.ADMIN).build(), "be309", true);
+        return send(request("/api/contacts/" + contact + "/transcriptions")
+                .header("Authorization", "Bearer " + jwt).GET());
+    }
+
+    private HttpRequest.Builder request(String pathAndQuery) {
+        return HttpRequest.newBuilder(URI.create("http://localhost:" + port + pathAndQuery));
+    }
+
+    private HttpRequest.Builder json(String path, String body) {
+        return request(path).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+    }
+
+    private HttpRequest.Builder form(String pathAndQuery, String body) {
+        return request(pathAndQuery).header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+    }
+
+    /** Signed with the platform auth token over the public URL, as Twilio signs. */
+    private HttpResponse<String> twilioPost(String pathAndQuery, Map<String, String> params) {
+        StringBuilder signed = new StringBuilder(PUBLIC_BASE_URL).append(pathAndQuery);
+        new TreeMap<>(params).forEach((name, value) -> signed.append(name).append(value));
+        String body = params.entrySet().stream()
+                .map(e -> e.getKey() + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        return send(form(pathAndQuery, body).header("X-Twilio-Signature", Base64.getEncoder()
+                .encodeToString(hmac("HmacSHA1", TWILIO_AUTH_TOKEN, signed.toString()))));
+    }
+
+    private static String elevenLabsSignature(String body) {
+        long timestamp = Instant.now().getEpochSecond();
+        return "t=" + timestamp + ",v0="
+               + HexFormat.of().formatHex(hmac("HmacSHA256", WEBHOOK_SECRET, timestamp + "." + body));
+    }
+
+    private static byte[] hmac(String algorithm, String key, String data) {
+        try {
+            Mac mac = Mac.getInstance(algorithm);
+            mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), algorithm));
+            return mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request) {
+        try {
+            return http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // =========================================================================
+    // State
+    // =========================================================================
+
+    private UUID contactOf(String callSid) {
+        return db.queryForObject("SELECT contact_id FROM contact WHERE channel_metadata->>'sip_call_id' = ?",
+                UUID.class, callSid);
+    }
+
+    /** Oldest first. */
+    private List<UUID> contactsOf(String callSid) {
+        return db.queryForList("SELECT contact_id FROM contact WHERE channel_metadata->>'sip_call_id' = ? "
+                + "ORDER BY created_at", UUID.class, callSid);
+    }
+
+    private String status(UUID contact) {
+        return db.queryForObject("SELECT status FROM contact WHERE contact_id = ?", String.class, contact);
+    }
+
+    private record Stage(String name, boolean open, String metadata) {}
+
+    private List<Stage> stages(UUID contact) {
+        return db.query("SELECT stage, ended_at IS NULL AS open, metadata::text AS metadata FROM contact_event "
+                        + "WHERE contact_id = ? AND tenant_id = ? ORDER BY started_at",
+                (rs, row) -> new Stage(rs.getString("stage"), rs.getBoolean("open"), rs.getString("metadata")),
+                contact, POC_TENANT);
+    }
+
+    private List<String> openStages(UUID contact) {
+        return stages(contact).stream().filter(Stage::open).map(Stage::name).toList();
+    }
+
+    /** Fails when there is not exactly one VOICEBOT stage. */
+    private JsonNode voicebotMetadata(UUID contact) {
+        List<Stage> voicebot = stages(contact).stream().filter(s -> "VOICEBOT".equals(s.name())).toList();
+        assertThat(voicebot).hasSize(1);
+        return JSON.readTree(voicebot.getFirst().metadata());
+    }
+
+    private List<String> transcripts(UUID contact) {
+        return db.queryForList("SELECT content FROM contact_transcription WHERE contact_id = ? AND tenant_id = ?",
+                String.class, contact, POC_TENANT);
+    }
+
+    /** The contact.queued messages of this contact that have arrived since the previous call. */
+    private List<JsonNode> published(UUID contact) {
+        List<JsonNode> messages = new ArrayList<>();
+        // Publishing happens before the HTTP answer; the wait only covers the broker's delivery.
+        for (Message message = rabbit.receive(publications, 1_000); message != null;
+             message = rabbit.receive(publications, 300)) {
+            JsonNode body = JSON.readTree(message.getBody());
+            if (contact.toString().equals(body.path("contactId").asString())) {
+                messages.add(body);
+            }
+        }
+        return messages;
+    }
+
+    private List<Runnable> scheduledByTheEscalation() {
+        ArgumentCaptor<Runnable> tasks = ArgumentCaptor.forClass(Runnable.class);
+        verify(taskScheduler, atLeastOnce()).schedule(tasks.capture(), any(Instant.class));
+        List<Runnable> own = tasks.getAllValues().stream()
+                .filter(task -> task.getClass().getName().startsWith(ElevenLabsEscalationService.class.getName()))
+                .toList();
+        assertThat(own).isNotEmpty();
+        return own;
+    }
+
+    // =========================================================================
+    // ElevenLabs stub
+    // =========================================================================
+
+    private static final class ElevenLabsStub {
+
+        private final HttpServer server;
+        private final List<JsonNode> registerCalls = new CopyOnWriteArrayList<>();
+        private final List<String> apiKeys = new CopyOnWriteArrayList<>();
+        private final Map<String, String> conversations = new ConcurrentHashMap<>();
+        private volatile int registerStatus = 200;
+        private volatile String lastConversationId;
+
+        private ElevenLabsStub() {
+            try {
+                server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            server.createContext("/v1/convai/twilio/register-call", this::registerCall);
+            server.createContext("/v1/convai/conversations/", this::getConversation);
+            server.start();
+        }
+
+        String url() {
+            return "http://127.0.0.1:" + server.getAddress().getPort();
+        }
+
+        void reset() {
+            registerCalls.clear();
+            apiKeys.clear();
+            conversations.clear();
+            registerStatus = 200;
+            lastConversationId = null;
+        }
+
+        void stop() {
+            server.stop(0);
+        }
+
+        void conversation(String id, String status, String terminationReason) {
+            conversations.put(id, JSON.writeValueAsString(Map.of("status", status,
+                    "metadata", Map.of("termination_reason", terminationReason), "transcript", List.of())));
+        }
+
+        private void registerCall(HttpExchange exchange) throws IOException {
+            apiKeys.add(exchange.getRequestHeaders().getFirst("xi-api-key"));
+            registerCalls.add(JSON.readTree(exchange.getRequestBody().readAllBytes()));
+            if (registerStatus != 200) {
+                respond(exchange, registerStatus, "{}");
+                return;
+            }
+            lastConversationId = "conv_" + UUID.randomUUID().toString().replace("-", "");
+            respond(exchange, 200, "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Connect>"
+                    + "<Stream url=\"wss://stub.invalid/stream\"><Parameter name=\"conversation_id\" value=\""
+                    + lastConversationId + "\"/></Stream></Connect></Response>");
+        }
+
+        private void getConversation(HttpExchange exchange) throws IOException {
+            apiKeys.add(exchange.getRequestHeaders().getFirst("xi-api-key"));
+            String path = exchange.getRequestURI().getPath();
+            String body = conversations.get(path.substring(path.lastIndexOf('/') + 1));
+            respond(exchange, body == null ? 404 : 200, body == null ? "{}" : body);
+        }
+
+        private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        }
+    }
+}

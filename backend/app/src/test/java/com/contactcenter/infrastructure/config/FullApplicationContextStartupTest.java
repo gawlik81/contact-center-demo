@@ -443,7 +443,7 @@ class FullApplicationContextStartupTest {
     }
 
     @Test
-    @DisplayName("BE-304: PoC ElevenLabs domyslnie wylaczony - brak beanow i 404 pod /api/webhooks/elevenlabs/**")
+    @DisplayName("BE-304/309: PoC ElevenLabs domyslnie wylaczony - brak beanow i 404 pod endpointami PoC")
     void elevenLabsPocIsOffByDefault() {
         assertThat(context.getBean(com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPocProperties.class)
                 .isEnabled()).isFalse();
@@ -451,7 +451,10 @@ class FullApplicationContextStartupTest {
                 com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.class)).isEmpty();
         assertThat(context.getBeanNamesForType(
                 com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSessionStore.class)).isEmpty();
-        for (String path : List.of("/api/webhooks/elevenlabs/tools/escalate", "/api/webhooks/elevenlabs/post-call")) {
+        assertThat(context.getBeanNamesForType(
+                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsStreamEndService.class)).isEmpty();
+        for (String path : List.of("/api/webhooks/elevenlabs/tools/escalate", "/api/webhooks/elevenlabs/post-call",
+                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.STREAM_END_PATH)) {
             assertThat(rest.postForEntity(path, Map.of(), String.class).getStatusCode().value()).as(path).isEqualTo(404);
         }
     }

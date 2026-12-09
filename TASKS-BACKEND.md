@@ -58,7 +58,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
-| EPIC-34 | PoC voicebota ElevenLabs | 9 | 1 | 2 | 0 | 12 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 10 | 1 | 1 | 0 | 12 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -67,8 +67,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 4 | 0 | 4 | — |
-| **RAZEM** | | **249** | **1** | **67** | **3** | **320** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
+| **RAZEM** | | **250** | **1** | **67** | **3** | **321** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -241,9 +241,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-302 | Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy | 🔧 W toku |
-| BE-309 | Testy integracyjne i regresyjne ścieżki PoC | ⬜ Do zrobienia |
 | BE-310 | Ewaluacja PoC i raport go/no-go | ⬜ Do zrobienia |
-| BE-313 | API odczytu transkryptów kontaktu (zależy od BE-307 ✅) | 🔧 W toku |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
 
@@ -253,6 +251,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) | ⬜ Do zrobienia |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) | ⬜ Do zrobienia |
+| BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -8543,6 +8542,7 @@ backend/app/src/test/java/com/contactcenter/
 - **#26 tenants-by-email** (`PublicController#findTenantsByEmail`, `AppUserRepository#findActiveTenantsByUserEmail`, `isSuperAdminEmail`) i **#28 lookup webhooka social** (`SocialIntegrationRepository#findByPlatformAndPageId`, `existsByPlatformAndPageIdAndTenantIdNot`) — przepięcie na funkcje `SECURITY DEFINER` z DB-083 (minimalny zwrot), potem GUC dla dalszej obsługi.
 - **#30 lista użytkowników admina** (`AdminUserServiceImpl:75`, `findAllByDeletedFalse(Pageable)`, cross-tenant) — iteracja per tenant albo funkcja zależnie od UX paginacji (decyzja wykonawcy z uzasadnieniem w notatce).
 - **#21 import klientów** (`CustomerImportServiceImpl#processImportAsync/#processJsonImportAsync`, `jdbcTemplate.batchUpdate`) [N — niezweryfikowane; potwierdzić testem], **#31 `AdminMetricsServiceImpl`** [N], **#20 pozostałe `@RabbitListener`** [N], **#22 `CampaignImportServiceImpl`** [N] — weryfikacja harnessem BE-139, poprawki tylko tam, gdzie test wykaże defekt; wszystkie ścieżki asynchroniczne z `TenantContext.snapshot()/restore()/clear()` w `finally`.
+- **Zapisy statusu kontaktu z telefonii** (dopisane 2026-12-08 z BE-309 i jego review; poza listą #19–#31, a #29 uznaje webhook Twilio za bezpieczny bez zmian): `ContactRepository#updateContactStatusOnTelephonyEvent`, `#updateContactStatusIfNotTerminal`, `#updateContactStatusRequiresNew` robią `UPDATE contact` przez `JdbcTemplate` bez GUC. Potwierdzone testem: tylko `updateContactStatusIfNotTerminal` przez status callback Twilio (22P02, kontakt zostaje w `IVR`; test `@Disabled` `ElevenLabsPocFlowE2ETest#statusCallbackUnderRlsRoleAbandonsTheCaller`). Tylko z odczytu kodu: dwie pozostałe metody oraz wywołania `updateContactStatusIfNotTerminal` z callbacku końca konferencji i `IvrEngineServiceImpl`. Kierunek poprawki: `setTenantContextInDb(tenantId)` w transakcji, bez `assertSameTenant` (adapter bywa bez `TenantContext`).
 - Sprawdzić i nie powielić pułapki: `setTenantContextInDb` jest `@Transactional` na metodzie `protected` (self-invocation — GUC żyje tylko, gdy WOŁAJĄCY jest w transakcji).
 - **Nowe publiczne endpointy: brak** (jeśli powstanie — `SecurityConfig` + `TenantFilter.PUBLIC_PATH_PREFIXES`).
 
@@ -12836,9 +12836,9 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
 
-**Ukończone 9/12** · ✅ 9 · 🔧 1 · ⬜ 2 · 🚫 0
+**Ukończone 10/12** · ✅ 10 · 🔧 1 · ⬜ 1 · 🚫 0
 
-**Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310, BE-312, BE-313 oraz FE-190, FE-191. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
+**Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310, BE-312, BE-313 oraz FE-190, FE-191. Błąd ponowionego `/voice` znaleziony w BE-309 prowadzony poza epikiem: BE-317. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
 
 **Kolejność:** BE-302 (część A) → **BE-301 (spike, bramka go/no-go)** → BE-304 → BE-305 → BE-306 → BE-308; BE-304 + BE-305 → BE-307; BE-306 → FE-190; BE-307 → BE-313 → FE-191 (rozszerzenie z 2026-12-08, nie blokuje BE-310); BE-309 po BE-305..308; BE-310 na końcu. BE-303 można robić równolegle od początku. **Przy NO-GO w BE-301 pozostałe tickety (poza BE-303) nie startują.**
 
@@ -13088,17 +13088,17 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-305, BE-306, BE-307, BE-308
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; EPIC-34)
+**Status:** ✅ Ukończone (2026-12-09; EPIC-34): testy, code review (uwagi poprawione, bez drugiego przeglądu), `/verify` zielone (frontend 1683 testy; backend 5135 testów, 0 błędów, 3 pominięte, w tym dwa testy `@Disabled` dokumentujące błędy produkcyjne: zapisy statusu kontaktu pod rolą bez `BYPASSRLS` — w zakresie BE-149 — oraz duplikat kontaktu przy ponowionym `/voice` — BE-317, test `repeatedVoiceWebhookKeepsOneContact`)
 **Blokuje:** BE-310
 **Agent:** `test-suite-expert`
 
 **Opis:** Testy ponad jednostkowe z poprzednich ticketów, ze stubem ElevenLabs i mockiem Twilio (bez sieci i prawdziwych kluczy).
 
 **Kryteria akceptacji:**
-- [ ] Scenariusz end-to-end: voice webhook → TwiML bota → `escalate` → kontakt `QUEUED` + publikacja → post-call → transkrypt i metadane
-- [ ] Post-call przed i po eskalacji; duplikaty; równoległy `escalate`; izolacja tenantów; wyłączona flaga
-- [ ] Test na Testcontainers dla scalania metadanych etapu `VOICEBOT` (partycjonowana `contact_event`, RLS)
-- [ ] `/verify` zielone (JDK 25)
+- [x] Scenariusz end-to-end: voice webhook → TwiML bota → `escalate` → kontakt `QUEUED` + publikacja → post-call → transkrypt i metadane
+- [x] Post-call przed i po eskalacji; duplikaty; równoległy `escalate`; izolacja tenantów; wyłączona flaga (flaga: `ElevenLabsPocConfigurationTest` i `ElevenLabsPostCallWithoutSecretMvcTest`, poza testem E2E)
+- [x] Test na Testcontainers dla scalania metadanych etapu `VOICEBOT` (partycjonowana `contact_event`, RLS)
+- [x] `/verify` zielone (JDK 25)
 
 **Definicja ukończenia (DoD):** testy w CI, code review.
 **Zależności:** `Zależy od` BE-305..BE-308; `Blokuje` BE-310.
@@ -13220,7 +13220,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Definicja ukończenia (DoD):** testy jednostkowe, code review.
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
 
-**Ukończone 23/32** · ✅ 23 · 🔧 0 · ⬜ 9 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-315, BE-316, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
+**Ukończone 23/33** · ✅ 23 · 🔧 0 · ⬜ 10 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-315, BE-316, BE-317, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
 
@@ -13344,6 +13344,40 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 
 **Nie wchodzi w zakres:** kontrole odczytu z BE-315; korekta historycznych przypisań.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`, próba odebrania połączenia na local-demo.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-317 – Telefonia: ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (konsultant trafia do złej konferencji)
+
+**Typ:** Bug
+**Priorytet:** Should Have — skutek ciężki (zgubiona rozmowa: brak dźwięku, osierocony kontakt w kolejce), ale częstość ponowień `/voice` przez Twilio nie jest zmierzona i nie ma przypadku z produkcji ani z lokalnego demo; podnieść do Must Have, jeśli logi pokażą powtórzone `CallSid`
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-34 nie obejmuje, bo błąd nie dotyczy tylko bota; z BE-309)
+**Blokuje:** brak; powiązane: BE-309 ✅
+**Agent:** `backend-dev-expert`
+
+**Opis:** `TwilioWebhookController#handleVoiceWebhook` przy każdym wywołaniu tworzy kontakt (`contactService.createContact`, `sip_call_id` = `CallSid`), bez sprawdzenia, czy kontakt dla tego `CallSid` już istnieje. Sesję połączenia rejestruje `TwilioTelephonyAdapter#registerIncomingCall`, który jest idempotentny i **zachowuje pierwszą** sesję (a więc pierwszy `contactId`). TwiML odpowiedzi jest zaś budowany z `contactId` nowego kontaktu (konferencja `contact-{contactId}` w `IvrEngineServiceImpl`). Skutki:
+- dzwoniący czeka w konferencji drugiego kontaktu, a sesja wskazuje pierwszy;
+- po StatusCallback jeden kontakt jest `ABANDONED`, drugi zostaje `QUEUED` (martwy wpis w kolejce);
+- `answerCall` — **z czytania kodu, niezweryfikowane**: konsultant jest dołączany do konferencji kontaktu z sesji, czyli pierwszego, więc bez dźwięku.
+
+**Dowód:** wyłączony test `repeatedVoiceWebhookKeepsOneContact` w `backend/app/src/test/java/com/contactcenter/domain/voicebot/elevenlabs/ElevenLabsPocFlowE2ETest.java` (`@Disabled`; po włączeniu nie przechodzą wszystkie trzy asercje: liczba kontaktów, konferencja dzwoniącego, statusy po rozłączeniu). W bazie nie ma unikalności `sip_call_id` (kontakt jest tabelą partycjonowaną, więc indeks unikalny musiałby zawierać klucz partycji).
+
+**Nie sprawdzone:** jak często Twilio faktycznie powtarza `/voice` (timeout, błąd 5xx, błąd połączenia); czy koniec konferencji sprząta drugi kontakt (test pokazuje, że nie po StatusCallback); czy inne punkty tworzące kontakt z webhooka mają ten sam problem.
+
+**Propozycja:** idempotencja po `CallSid`, a nie po numerze dzwoniącego. `CallSid` jest identyfikatorem połączenia nadawanym przez Twilio i już jest kluczem sesji (`registerIncomingCall`) oraz `sip_call_id`. W webhooku: pod blokadą `pg_advisory_xact_lock` z kluczem `tenant + CallSid` (wzorzec z `ContactTranscriptionRepository#saveIfAbsent`; unikalny indeks odpada przez partycjonowanie) znaleźć istniejący kontakt (`findContactIdByCallSid`) i go użyć, w przeciwnym razie utworzyć. Blokada pokrywa też równoległe duplikaty. Dla ponowienia TwiML ma wskazywać konferencję tego samego kontaktu, a ścieżka bota nadal dostaje nowy token i nowe `register-call` (test `repeatedVoiceWebhookStillReachesTheBot` musi pozostać zielony).
+
+**Kryteria akceptacji:**
+- [ ] Włączony i zielony test `repeatedVoiceWebhookKeepsOneContact` (usunięty `@Disabled`)
+- [ ] Test równoległych duplikatów tego samego `CallSid`: jeden kontakt
+- [ ] Różne `CallSid` (także ten sam numer dzwoniącego) nadal dają osobne kontakty
+- [ ] Ścieżki bez bota (kolejka bezpośrednio, IVR) objęte tym samym zachowaniem; błąd odnalezienia nie powstrzymuje obsługi połączenia (tryb degraded jak dotąd)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** deduplikacja istniejących kontaktów; połączenia wychodzące.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 ---

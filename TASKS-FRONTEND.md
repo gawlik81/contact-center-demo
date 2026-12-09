@@ -57,9 +57,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-32 | UX i dostępność stanowiska agenta | 41 | 0 | 16 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 1 | 0 | 3 | 0 | 4 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 8 | 0 | 1 | 0 | 9 | 🔧 W toku |
-| **Razem** | | **169** | **0** | **29** | **1** | **199** |
+| **Razem** | | **170** | **0** | **28** | **1** | **199** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -147,7 +147,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 **EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych**
 
 - FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli (sidenav, trzeci poziom; Must, M; OD-13) — ⬜ (Do zrobienia)
-- FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety (jednorazowy ekran rotacji), limit rozmów równoległych, adresy do wklejenia w ElevenLabs (po BE-321, BE-322, FE-192; Must, M) — ⬜ (Do zrobienia)
+- FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety (jednorazowy ekran rotacji), limit rozmów równoległych, adresy do wklejenia w ElevenLabs (po BE-321, BE-322, FE-192; Must, M) — ✅ (Ukończone)
 - FE-194 – Strona „Voicebot”: „Testuj połączenie”, karta wykorzystania limitu, stany (po BE-329, BE-330, FE-193; Should, S) — ⬜ (Do zrobienia)
 - FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta, `SUPER_ADMIN` (po BE-320; Must, S) — ⬜ (Do zrobienia)
 
@@ -8515,7 +8515,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 1/4** (✅ 1 · 🔧 0 · ⬜ 3 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+**Ukończone 2/4** (✅ 2 · 🔧 0 · ⬜ 2 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
 
 ### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
 
@@ -8547,7 +8547,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-321, BE-322, FE-192
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): formularz, sekrety (jednorazowy ekran rotacji), limit, adresy do wklejenia; testy, code review (4/5, uwagi poprawione), `/verify`; do sprawdzenia ręcznie w przeglądarce: motyw jasny/ciemny, klawiatura, długie teksty DE
 **Blokuje:** FE-194
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable shape` do zaprojektowania układu, następnie `impeccable:impeccable harden` na `frontend/src/app/features/supervisor/pages/voicebot-config/`)
 

@@ -2360,7 +2360,7 @@
         "loadError": "Failed to load Twilio configuration."
       },
       "aiConfig": {
-        "title": "AI Configuration",
+        "title": "Call summaries",
         "subtitle": "Manage the AI provider for generating contact summaries.",
         "noConfigTitle": "No AI configuration",
         "noConfigHint": "Set up an AI provider so agents can generate contact summaries.",
@@ -3217,5 +3217,159 @@
     "emailTemplates": "Email Templates",
     "emailSettings": "Email",
     "socialMedia": "Social Media"
+  },
+  "voicebotConfig": {
+    "title": "Voicebot",
+    "subtitle": "Connection to your ElevenLabs voice agent, secrets and the limit of calls handled by the bot in your organization.",
+    "responsibility": "Your organization is responsible for telling callers that they are talking to an AI assistant and that the call may be recorded.",
+    "statusLabel": "Status",
+    "status": {
+      "NOT_CONFIGURED": "Not configured",
+      "INCOMPLETE": "Incomplete setup",
+      "DISABLED": "Disabled",
+      "NOT_ALLOWED": "Not permitted",
+      "ACTIVE": "Active"
+    },
+    "loading": "Loading voicebot configuration",
+    "loadError": "Could not load the voicebot configuration.",
+    "retry": "Try again",
+    "reload": "Reload",
+    "saved": "Voicebot configuration saved.",
+    "save": "Save configuration",
+    "saving": "Saving...",
+    "copy": "Copy",
+    "copyNamed": "Copy: {{label}}",
+    "copied": "Copied to clipboard.",
+    "copiedNamed": "Copied: {{label}}.",
+    "copyFailed": "Copying failed. Select the value and copy it by hand.",
+    "stateSet": "Set",
+    "stateNotSet": "Not set",
+    "warningsTitle": "Needs attention",
+    "warnings": {
+      "AGENT_ID_MISSING": "The ElevenLabs agent ID is missing.",
+      "API_KEY_MISSING": "The ElevenLabs API key is missing.",
+      "TOOL_SECRET_MISSING": "The tool secret is missing. Generate it in the Secrets section.",
+      "WEBHOOK_SECRET_MISSING": "The post-call webhook secret is missing. The bot works, but call transcripts will be rejected.",
+      "BOT_PAUSED": "The call limit is 0: the bot is paused and all calls go to agents.",
+      "BASE_URL_NOT_CONFIGURED": "The public address of the application is not set, so the values to paste into ElevenLabs are unavailable. Contact your provider.",
+      "AI_AGENTS_NOT_ALLOWED": "AI agents are not enabled for your organization.",
+      "unknown": "Warning: {{code}}."
+    },
+    "notAllowed": {
+      "title": "AI agents are not enabled for your organization",
+      "body": "Contact your provider to enable this feature. Until then the form is read-only, secrets are hidden and calls go to agents."
+    },
+    "empty": {
+      "title": "Voicebot is not configured yet",
+      "body": "Fill in the ElevenLabs connection, set the call limit and save. Then generate the tool secret and only after that enable the voicebot."
+    },
+    "banner": {
+      "conflict": "The configuration was changed by someone else. Reload it so that you do not overwrite their changes (your unsaved form changes will be lost).",
+      "notAllowed": "AI agents are not enabled for your organization, so the voicebot cannot be enabled. Reload the page to refresh the permission.",
+      "incomplete": "The voicebot cannot be enabled: fill in the agent ID and API key and generate the tool secret.",
+      "validation": "Fix the highlighted fields and try again.",
+      "forbidden": "You are not allowed to change the voicebot configuration.",
+      "network": "No connection to the server. Check your network and try again.",
+      "generic": "The operation failed. Try again in a moment.",
+      "rateLimited": "Too many secret rotations. Try again in about {{minutes}} min."
+    },
+    "enable": {
+      "title": "Voicebot handling",
+      "label": "Handle calls with the voicebot",
+      "hint": "When off, new calls go to agents. Calls in progress are not interrupted. Enabling requires an agent ID, an API key and a generated tool secret (Secrets section below)."
+    },
+    "connection": {
+      "title": "ElevenLabs connection",
+      "region": "ElevenLabs account region",
+      "regionHint": "The API key is tied to its region: a key from another region will not work.",
+      "regionEnterprise": "Regions other than US require an ElevenLabs Enterprise account.",
+      "regions": {
+        "US": "US (default)",
+        "EU": "EU",
+        "IN": "IN",
+        "SG": "SG"
+      },
+      "agentId": "Agent ID",
+      "apiKey": "API key",
+      "apiKeyKeepHint": "Leave empty to keep the saved key. Enter a new key to replace it.",
+      "apiKeyNewHint": "Paste the API key from ElevenLabs. It cannot be read back after saving.",
+      "apiKeyPermissions": "The key should have read and write access to Agents (convai).",
+      "regionUnknown": "The saved region is not in the list of known regions. It stays unchanged until you change it."
+    },
+    "limit": {
+      "title": "Concurrent call limit",
+      "mode": "How many calls the bot may handle at once",
+      "modeLimit": "Call limit",
+      "modeUnlimited": "No limit",
+      "value": "Maximum calls at once (0-{{max}})",
+      "hint": "Above the limit the caller goes to the queue with a short message. A change takes effect within a few minutes and does not interrupt calls in progress.",
+      "paused": "Bot paused: all calls go to agents.",
+      "unlimitedHint": "No organization limit. The platform ceiling, if any, still applies.",
+      "effective": "A lower platform limit applies: {{limit}} calls at once."
+    },
+    "errors": {
+      "required": "This field is required.",
+      "agentId": "Agent ID: up to 100 characters, no spaces or control characters.",
+      "apiKey": "API key: up to 512 characters, no spaces or non-ASCII characters.",
+      "limit": "Enter a whole number from 0 to {{max}}.",
+      "server": {
+        "region": "Choose a region from the list.",
+        "agentId": "The server rejected the agent ID.",
+        "apiKey": "The server rejected the API key.",
+        "maxConcurrentCalls": "The server rejected the limit: enter a number from 0 to 1000 or choose \"No limit\"."
+      }
+    },
+    "secrets": {
+      "title": "Secrets",
+      "toolTitle": "Tool secret",
+      "toolHint": "ElevenLabs sends it in a header when it hands a call over to an agent. The server generates it and shows it only once.",
+      "rotatedAt": "Last rotation: {{date}}",
+      "previousUntil": "The previous secret still works until {{until}}.",
+      "endPrevious": "End now",
+      "endPreviousConfirm": "The previous secret will stop working within a few minutes on all servers. If the ElevenLabs agent still uses it, call handovers will be rejected. End it?",
+      "previousEnded": "The previous secret has been disabled.",
+      "generate": "Generate secret",
+      "rotate": "Generate new secret",
+      "rotateConfirm": "The new secret is shown only once. The current one keeps working for a transition window (you will see the deadline after generating), after which ElevenLabs must use the new one. Generate a new secret?",
+      "rotateConfirmAction": "Generate",
+      "webhookTitle": "Post-call webhook secret",
+      "webhookLabel": "Webhook secret from ElevenLabs",
+      "webhookLabelReplace": "New webhook secret (replaces the saved one)",
+      "webhookHint": "Paste the secret of the webhook created in ElevenLabs. It cannot be read back after saving.",
+      "webhookInvalid": "Enter the secret (up to 512 characters, no control characters).",
+      "webhookSave": "Save webhook secret",
+      "webhookClear": "Remove secret",
+      "webhookClearConfirm": "Without the webhook secret, call transcripts will be rejected. Remove the secret?",
+      "webhookSaved": "Webhook secret saved.",
+      "webhookCleared": "Webhook secret removed.",
+      "rotateConfirmPrevious": "The previous secret still works. A new rotation invalidates it within a few minutes on all servers, so ElevenLabs must use the new secret. The new secret is shown only once. Generate it?",
+      "rotateAvailable": "You can generate a secret again."
+    },
+    "secretDialog": {
+      "title": "New tool secret",
+      "warning": "Copy this secret now. Once you close this window it cannot be read or recovered, and the Esc key does not close it. Save it in ElevenLabs before closing. After copying, the secret also stays in the system clipboard, so clear the clipboard when you are done.",
+      "valueLabel": "Tool secret",
+      "headerHint": "Paste it in ElevenLabs as the value of the {{header}} header.",
+      "previousHint": "The previous secret still works until {{until}}.",
+      "done": "I copied the secret, close"
+    },
+    "paste": {
+      "title": "Values to paste into ElevenLabs",
+      "intro": "Paste these values into the agent configuration in your ElevenLabs workspace.",
+      "toolUrl": "Tool URL (handover to an agent)",
+      "header": "Secret header name",
+      "sessionVar": "Session token variable",
+      "postCallUrl": "Post-call webhook URL",
+      "urlsMissing": "The URLs are unavailable because the public address of the application is not set. Contact your provider.",
+      "webhookInstruction": "Create a post-call webhook in your ElevenLabs workspace, assign it to the agent and paste its secret in the Secrets section. Each organization has its own agent and its own webhook.",
+      "urlRowMissing": "URL unavailable: the public address of the application is not set. Contact your provider."
+    },
+    "danger": {
+      "title": "Delete configuration",
+      "hint": "Removes the connection and all secrets. Calls go to agents.",
+      "delete": "Delete voicebot configuration",
+      "confirm": "Delete the voicebot configuration together with the API key and secrets? This cannot be undone.",
+      "deleted": "Voicebot configuration deleted."
+    }
   }
 }

@@ -4137,3 +4137,47 @@ Uruchomiono: `ng test --include=**/sidenav.component.spec.ts` (12 testów zielon
 - **F6 — ⏸ bez zmian kodu.** Zwinięty sidenav nie renderuje podmenu (dla wszystkich grup, zachowanie istniejące); flyout to osobny zakres. Notatka dopisana w FE-193.
 - **F7 — ⏸ bez zmian kodu.** Strona-szkielet Voicebot musi zostać zastąpiona przed merge gałęzi (pozycja widoczna dla ADMIN-ów tenanta). Notatka dopisana w FE-193.
 - **F8 — ⏸ częściowo.** Nic nie przemianowano; pytanie o tytuł strony („Konfiguracja AI” vs „Podsumowania rozmów”) dopisane w FE-193. Uwagi (a) terminologia uk i (c) długość etykiety de przy 1366 px pozostają do sprawdzenia w przeglądarce.
+
+---
+
+## Review: FE-193 (strona Voicebot, serwis, dialog sekretu, i18n) — 2026-12-09
+
+Zakres: `voicebot-config.service.ts` (+spec), `pages/settings/voicebot/*`, klucze `voicebotConfig.*` (pl/en/de/uk), zmiany w TASKS-FRONTEND.md. Kontrakt: BE-321 + BE-322. Testy: 53/53 zielone (`ng test --include 'src/app/features/supervisor/**/*voicebot*.spec.ts'`), ESLint i Prettier czyste, parytet i18n 119/119 kluczy w czterech językach, zgodne placeholdery.
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-tool-secret-dialog.component.ts:217, 264]** (M1, prawdopodobny) `(cancel)="$event.preventDefault()"` nie gwarantuje, że `<dialog>` nie zamknie się natywnie. Chrome pozwala anulować `cancel` tylko raz bez aktywacji użytkownika; kolejny Esc zamyka dialog bez zdarzenia `closed`. Efekt: `revealed()` zostaje z sekretem, a `<input [value]="secret()">` pozostaje w DOM (ukryty), strona znów aktywna. To łamie wymóg „sekret nie zostaje w DOM po zamknięciu". Poprawka: nasłuchiwać `(close)` i emitować `closed` (albo ponownie wołać `showModal()`); dodać test wywołujący `dialog.close()` bezpośrednio. Obecny test (spec:424) sprawdza tylko `preventDefault`.
+- **[en/pl/de/uk.json `secrets.rotateConfirmPrevious`; en.json:3344]** (M2) Kopia obiecuje „unieważni go od razu / invalidates it at once", a BE-322 mówi: na innych instancjach do `voicebot.config-cache.ttl` (maks. 5 min). Wzmianka w nawiasie łagodzi, ale „od razu" zostaje; zmienić na „wkrótce (na wszystkich serwerach do kilku minut)". Analogicznie `endPreviousConfirm` („krótką chwilę") i `limit.hint` („działa od następnej rozmowy") — doprecyzować do „do kilku minut".
+- **[en/pl/de/uk.json `secrets.rotateConfirm`]** (M3) „Obecny będzie działał jeszcze 24 godziny" jest zaszyte na stałe, a okno to właściwość platformy (`voicebot.tool-secret.transition-window`). Nie mówić liczby; wskazać datę z `previousToolSecretValidUntil` po rotacji (dialog już ją pokazuje).
+
+### ⚠️ Security Concerns
+- Sprawdzone, bez zastrzeżeń: sekret rotacji żyje tylko w `revealed` (signal) i `[value]` inputu dialogu; brak `localStorage`/`sessionStorage`, brak logowania (`LoggingService`/`ErrorHandler` nie dostają ciała odpowiedzi ani żądania), `onDestroy` czyści sygnał, serwis nie cache'uje, a `HttpErrorResponse` nie niesie ciała żądania. Klucz API i sekret webhooka są write-only (pole `password`, `autocomplete="new-password"`, reset po zapisie, nigdy nie wypełniane z GET).
+- **[voicebot-page.component.ts:483, 576–593; .ts:467]** (S1, niski) Pole sekretu webhooka nie jest czyszczone po `deleteConfig`/`reload()` ani po 409 (zostaje w pamięci i w polu). Wywołać `webhookSecret.reset('')` w `load()`/`applyConfig(c, true)` oraz przy `ngOnDestroy`.
+- **[copy-to-clipboard.ts:19–28]** (S2, niski) Fallback `execCommand` dokleja `<textarea>` do `document.body`, a przy otwartym modalnym `<dialog>` reszta strony jest `inert`; kopiowanie może się nie udać w kontekście niezabezpieczonym. Doklejać textarea do `document.activeElement?.closest('dialog') ?? body`. Schowek systemowy po kopiowaniu sekretu pozostaje poza naszą kontrolą; warto dodać zdanie w ostrzeżeniu dialogu.
+
+### 🏗️ Architecture / Pattern Violations
+- **[voicebot-page.component.ts:405–417, 503–511]** (A1) Po pierwszej rotacji w stanie pustym lokalny `config` jest łatany, a potem `applyConfig(c, false)` nie resetuje formularza. Formularz pokazuje limit 1 (domyślny), a serwer utworzył konfigurację bez limitu (`unlimited`); `isConfigured && !dirty` wyłącza „Zapisz" do pierwszej edycji. Admin może więc uznać, że limit 1 obowiązuje. Po pierwszym refreshu z `configured` zmieniającym się false→true wywołać `applyConfig(c, true)`, gdy formularz jest pristine.
+- **[voicebot-page.component.ts:287]** (A2) Nieznany `region` z serwera jest po cichu zamieniany na `US` i przy zapisie nadpisany. Lepiej zachować wartość i dodać ją jako opcję albo pokazać błąd.
+- **[voicebot-page.component.ts:610–612, html:37–41]** (A3) Przycisk „Wczytaj ponownie" przy 409 kasuje niezapisane zmiany bez dodatkowego potwierdzenia (kopia banera o tym informuje, więc akceptowalne). Rozważyć zachowanie edycji i pokazanie różnic.
+- **[voicebot-page.component.ts:221–224]** (A4) `urlsMissing` zapala się tylko gdy oba adresy są `null`; gdy brakuje jednego, wiersz znika bez wyjaśnienia (spec:534 pokrywa tylko oba). Pokazywać komunikat per wiersz.
+- **[voicebot-page.component.html:445–462]** (A5) Przycisk „Usuń konfigurację" jest aktywny także przy `aiAgentsAllowed=false` (reszta formularza read-only). Czy BE to dopuszcza, jest niezweryfikowane; jeśli tak, zostawić, jeśli nie, ukryć.
+
+### 🔧 Improvements & Suggestions
+- **[voicebot-page.component.ts:655–660]** (I1) Odliczanie 429: `setTimeout` jest czyszczony w `onDestroy` (OK, brak wycieku), ale: brak ogłoszenia dla czytników po odblokowaniu przycisku, `seconds*1000` > 2^31 ms przepełniłoby się (zabezpieczyć `Math.min`), a po odświeżeniu strony blokada znika (kolejny klik daje kolejne 429 i zużywa limit; BE liczy też nieudane próby). Zapisać `retryAfter` w stanie strony jest wystarczające, trwałość niepotrzebna.
+- **[voicebot-page.component.ts:620]** (I2) Fallback `3600` s przy braku `Retry-After`/`retryAfterSeconds` to zgadywanie; komunikat „za około 60 min" może wprowadzać w błąd. Użyć wariantu bez liczby.
+- **[voicebot-tool-secret-dialog.component.ts:240–242, 264]** (I3) A11y: Esc zablokowany świadomie (uzasadnione), ale warto dodać `aria-describedby` także na hint nagłówka oraz dopisać w `secretDialog.warning`, że Esc nie zamyka. Fokus po zamknięciu wraca na „Generuj/Rotuj" (dobrze), lecz gdy przycisk jest wtedy `disabled` (np. 429 tuż po), fokus ginie; fallback na nagłówek strony.
+- **[voicebot-page.component.html:15, 6–10]** (I4) Dwa regiony `role=status` (strona i dialog) oraz pill statusu; OK, ale `announcement` na stronie jest ustawiany także dla `notify()` z toastem, więc czytnik może ogłaszać dwukrotnie (toast + live region). Sprawdzić `NotificationService`.
+- **[voicebot-page.component.ts:64–99]** (I5) Cztery prawie identyczne funkcje walidujące (`noWhitespaceOrControl`, `headerSafe`, `noControlChars`, `integerValue`) — wynieść do wspólnego pliku z testami jednostkowymi.
+- **[voicebot-page.component.html]** (I6) Linie > 100 znaków w szablonie (Prettier nie sprawdza HTML w tym repo); zgodnie z regułą `printWidth: 100` warto sformatować.
+- **[TASKS-FRONTEND.md]** (I7) Status 🔧 jest poprawny, liczniki spójne (1/1/2). Notatka „nie oglądane w przeglądarce" — zostaje otwarte kryterium akceptacji. Ścieżka agenta w tickecie (`pages/voicebot-config/`) różni się od faktycznej (`pages/settings/voicebot/`) — poprawić.
+
+### ✅ Positive Observations
+- Wersja traktowana wyłącznie przez `?? null`, nigdy truthiness; test na `version: 0` (spec:208) i `version null` w stanie pustym.
+- Limit: `unlimited` XOR liczba jest budowany z `getRawValue()`; 0 zostaje 0 (nie `null`); pole liczby wyłączane w trybie „Bez limitu"; walidacja całkowita 0–1000; stany `limitIsZero` i `effectiveNote`.
+- Wszystkie żądania z `SKIP_ERROR_TOAST` i jedna klasyfikacja błędów (`classifyVoicebotError`): 409 (3 kody), 400 z mapą pól (komunikaty serwera nie są pokazywane), 429 z `Retry-After`/`retryAfterSeconds`; brak automatycznych ponowień, testy to potwierdzają.
+- Podwójne zatwierdzenie zablokowane; `takeUntilDestroyed` na każdym strumieniu; `OnPush`, standalone, signals, selektor `app-`.
+- `aiAgentsAllowed=false`: formularz wyłączony, sekcja sekretów ukryta (zgodnie z uwagą BE-322), ostrzeżenie `AI_AGENTS_NOT_ALLOWED` nie jest duplikowane.
+- Dobre a11y bazowe: etykiety, `aria-invalid`, `aria-describedby`, fokus na pierwsze błędne pole, nazwy przycisków kopiowania z treścią, jeden `h1`.
+- Parytet i18n 4 języków (w tym ukraiński) bez braków, kopia oparta na kodach ostrzeżeń z fallbackiem `warnings.unknown`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna, dobrze przetestowana implementacja bez blokerów architektonicznych; do poprawy przed merge: natywne zamknięcie dialogu z sekretem (M1) oraz niedokładna kopia o natychmiastowym unieważnieniu i stałych 24 h (M2, M3). Nie zweryfikowano w przeglądarce (rzeczywiste zachowanie Esc w Chrome/Firefox, kontrast, 1366 px).

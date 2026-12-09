@@ -2360,7 +2360,7 @@
         "loadError": "Nie udało się załadować konfiguracji Twilio."
       },
       "aiConfig": {
-        "title": "Konfiguracja AI",
+        "title": "Podsumowania rozmów",
         "subtitle": "Zarządzaj dostawcą AI do generowania podsumowań kontaktów.",
         "noConfigTitle": "Brak konfiguracji AI",
         "noConfigHint": "Skonfiguruj dostawcę AI, aby agenci mogli generować podsumowania kontaktów.",
@@ -3217,5 +3217,159 @@
     "emailTemplates": "Szablony email",
     "emailSettings": "Email",
     "socialMedia": "Social Media"
+  },
+  "voicebotConfig": {
+    "title": "Voicebot",
+    "subtitle": "Połączenie z agentem głosowym ElevenLabs, sekrety i limit rozmów prowadzonych przez bota w Twojej organizacji.",
+    "responsibility": "Twoja organizacja odpowiada za poinformowanie rozmówców, że rozmawiają z asystentem AI, oraz że rozmowa może być nagrywana.",
+    "statusLabel": "Stan",
+    "status": {
+      "NOT_CONFIGURED": "Nieskonfigurowany",
+      "INCOMPLETE": "Konfiguracja niekompletna",
+      "DISABLED": "Wyłączony",
+      "NOT_ALLOWED": "Brak uprawnienia",
+      "ACTIVE": "Aktywny"
+    },
+    "loading": "Wczytywanie konfiguracji voicebota",
+    "loadError": "Nie udało się wczytać konfiguracji voicebota.",
+    "retry": "Spróbuj ponownie",
+    "reload": "Wczytaj ponownie",
+    "saved": "Konfiguracja voicebota zapisana.",
+    "save": "Zapisz konfigurację",
+    "saving": "Zapisywanie...",
+    "copy": "Kopiuj",
+    "copyNamed": "Kopiuj: {{label}}",
+    "copied": "Skopiowano do schowka.",
+    "copiedNamed": "Skopiowano: {{label}}.",
+    "copyFailed": "Nie udało się skopiować. Zaznacz wartość i skopiuj ją ręcznie.",
+    "stateSet": "Ustawiony",
+    "stateNotSet": "Nie ustawiony",
+    "warningsTitle": "Wymaga uwagi",
+    "warnings": {
+      "AGENT_ID_MISSING": "Brak identyfikatora agenta ElevenLabs.",
+      "API_KEY_MISSING": "Brak klucza API ElevenLabs.",
+      "TOOL_SECRET_MISSING": "Brak sekretu narzędzia. Wygeneruj go w sekcji Sekrety.",
+      "WEBHOOK_SECRET_MISSING": "Brak sekretu webhooka post-call. Bot działa, ale transkrypty rozmów będą odrzucane.",
+      "BOT_PAUSED": "Limit rozmów wynosi 0: bot jest wstrzymany, wszystkie rozmowy trafiają do konsultantów.",
+      "BASE_URL_NOT_CONFIGURED": "Publiczny adres aplikacji nie jest ustawiony, dlatego adresy do wklejenia w ElevenLabs nie są dostępne. Skontaktuj się z dostawcą.",
+      "AI_AGENTS_NOT_ALLOWED": "Agenci AI nie są włączeni dla Twojej organizacji.",
+      "unknown": "Ostrzeżenie: {{code}}."
+    },
+    "notAllowed": {
+      "title": "Agenci AI nie są włączeni dla Twojej organizacji",
+      "body": "Skontaktuj się z dostawcą, aby włączyć tę funkcję. Do tego czasu formularz jest tylko do odczytu, sekrety są ukryte, a rozmowy trafiają do konsultantów."
+    },
+    "empty": {
+      "title": "Voicebot nie jest jeszcze skonfigurowany",
+      "body": "Uzupełnij połączenie z ElevenLabs, ustaw limit rozmów i zapisz. Następnie wygeneruj sekret narzędzia i dopiero wtedy włącz voicebota."
+    },
+    "banner": {
+      "conflict": "Konfiguracja została zmieniona przez inną osobę. Wczytaj ją ponownie, aby nie nadpisać cudzych zmian (Twoje niezapisane zmiany w formularzu zostaną utracone).",
+      "notAllowed": "Agenci AI nie są włączeni dla Twojej organizacji, więc nie można włączyć voicebota. Wczytaj stronę ponownie, aby odświeżyć uprawnienia.",
+      "incomplete": "Nie można włączyć voicebota: uzupełnij identyfikator agenta, klucz API i wygeneruj sekret narzędzia.",
+      "validation": "Popraw zaznaczone pola i spróbuj ponownie.",
+      "forbidden": "Nie masz uprawnień do zmiany konfiguracji voicebota.",
+      "network": "Brak połączenia z serwerem. Sprawdź sieć i spróbuj ponownie.",
+      "generic": "Nie udało się wykonać operacji. Spróbuj ponownie za chwilę.",
+      "rateLimited": "Zbyt wiele rotacji sekretu. Spróbuj ponownie za około {{minutes}} min."
+    },
+    "enable": {
+      "title": "Obsługa przez voicebota",
+      "label": "Obsługa przez voicebota",
+      "hint": "Gdy wyłączone, nowe rozmowy trafiają do konsultantów. Trwające rozmowy nie są przerywane. Włączenie wymaga identyfikatora agenta, klucza API i wygenerowanego sekretu narzędzia (sekcja Sekrety poniżej)."
+    },
+    "connection": {
+      "title": "Połączenie z ElevenLabs",
+      "region": "Region konta ElevenLabs",
+      "regionHint": "Klucz API jest związany z regionem: klucz z innego regionu nie zadziała.",
+      "regionEnterprise": "Regiony inne niż US wymagają konta Enterprise w ElevenLabs.",
+      "regions": {
+        "US": "US (domyślny)",
+        "EU": "EU",
+        "IN": "IN",
+        "SG": "SG"
+      },
+      "agentId": "Identyfikator agenta",
+      "apiKey": "Klucz API",
+      "apiKeyKeepHint": "Zostaw puste, aby zachować zapisany klucz. Wpisz nowy klucz, aby go zastąpić.",
+      "apiKeyNewHint": "Wklej klucz API z ElevenLabs. Po zapisie nie będzie można go odczytać.",
+      "apiKeyPermissions": "Klucz powinien mieć uprawnienia odczytu i zapisu agentów (convai).",
+      "regionUnknown": "Zapisany region nie jest na liście znanych regionów. Zostaje bez zmian, dopóki go nie zmienisz."
+    },
+    "limit": {
+      "title": "Limit rozmów równoległych",
+      "mode": "Ile rozmów naraz może prowadzić bot",
+      "modeLimit": "Limit rozmów",
+      "modeUnlimited": "Bez limitu",
+      "value": "Maksymalna liczba rozmów naraz (0-{{max}})",
+      "hint": "Powyżej limitu rozmówca trafia do kolejki z krótkim komunikatem. Zmiana zaczyna działać w ciągu kilku minut, bez przerywania trwających rozmów.",
+      "paused": "Bot wstrzymany: wszystkie rozmowy trafiają do konsultantów.",
+      "unlimitedHint": "Bez limitu organizacji. Obowiązuje ewentualny sufit platformy.",
+      "effective": "Obowiązuje niższy limit platformy: {{limit}} rozmów naraz."
+    },
+    "errors": {
+      "required": "To pole jest wymagane.",
+      "agentId": "Identyfikator agenta: do 100 znaków, bez spacji i znaków sterujących.",
+      "apiKey": "Klucz API: do 512 znaków, bez spacji i znaków spoza ASCII.",
+      "limit": "Podaj liczbę całkowitą od 0 do {{max}}.",
+      "server": {
+        "region": "Wybierz region z listy.",
+        "agentId": "Serwer odrzucił identyfikator agenta.",
+        "apiKey": "Serwer odrzucił klucz API.",
+        "maxConcurrentCalls": "Serwer odrzucił limit: podaj liczbę od 0 do 1000 albo wybierz „Bez limitu”."
+      }
+    },
+    "secrets": {
+      "title": "Sekrety",
+      "toolTitle": "Sekret narzędzia (tool secret)",
+      "toolHint": "ElevenLabs wysyła go w nagłówku przy przekazaniu rozmowy do konsultanta. Generuje go serwer i pokazuje tylko raz.",
+      "rotatedAt": "Ostatnia rotacja: {{date}}",
+      "previousUntil": "Poprzedni sekret nadal działa do {{until}}.",
+      "endPrevious": "Zakończ teraz",
+      "endPreviousConfirm": "Poprzedni sekret przestanie działać w ciągu kilku minut na wszystkich serwerach. Jeśli agent w ElevenLabs nadal go używa, przekazania rozmów będą odrzucane. Zakończyć?",
+      "previousEnded": "Poprzedni sekret został wyłączony.",
+      "generate": "Wygeneruj sekret",
+      "rotate": "Wygeneruj nowy sekret",
+      "rotateConfirm": "Nowy sekret zostanie pokazany tylko raz. Obecny będzie działał jeszcze przez okno przejściowe (termin zobaczysz po wygenerowaniu), potem ElevenLabs musi używać nowego. Wygenerować nowy sekret?",
+      "rotateConfirmAction": "Wygeneruj",
+      "webhookTitle": "Sekret webhooka post-call",
+      "webhookLabel": "Sekret webhooka z ElevenLabs",
+      "webhookLabelReplace": "Nowy sekret webhooka (zastąpi zapisany)",
+      "webhookHint": "Wklej sekret utworzonego w ElevenLabs webhooka. Po zapisie nie będzie można go odczytać.",
+      "webhookInvalid": "Wpisz sekret (do 512 znaków, bez znaków sterujących).",
+      "webhookSave": "Zapisz sekret webhooka",
+      "webhookClear": "Usuń sekret",
+      "webhookClearConfirm": "Bez sekretu webhooka transkrypty rozmów będą odrzucane. Usunąć sekret?",
+      "webhookSaved": "Sekret webhooka zapisany.",
+      "webhookCleared": "Sekret webhooka usunięty.",
+      "rotateConfirmPrevious": "Poprzedni sekret nadal działa. Nowa rotacja unieważni go w ciągu kilku minut na wszystkich serwerach, więc ElevenLabs musi użyć nowego sekretu. Nowy sekret zostanie pokazany tylko raz. Wygenerować?",
+      "rotateAvailable": "Możesz ponownie wygenerować sekret."
+    },
+    "secretDialog": {
+      "title": "Nowy sekret narzędzia",
+      "warning": "Skopiuj ten sekret teraz. Po zamknięciu okna nie będzie można go odczytać ani odzyskać, a klawisz Esc go nie zamyka. Zapisz go w ElevenLabs, zanim zamkniesz okno. Po skopiowaniu sekret zostaje też w schowku systemowym, więc wyczyść schowek, gdy skończysz.",
+      "valueLabel": "Sekret narzędzia",
+      "headerHint": "Wklej go w ElevenLabs jako wartość nagłówka {{header}}.",
+      "previousHint": "Poprzedni sekret działa jeszcze do {{until}}.",
+      "done": "Skopiowałem sekret, zamknij"
+    },
+    "paste": {
+      "title": "Dane do wklejenia w ElevenLabs",
+      "intro": "Wklej te wartości w konfiguracji agenta w swoim workspace ElevenLabs.",
+      "toolUrl": "Adres narzędzia (przekazanie do konsultanta)",
+      "header": "Nazwa nagłówka sekretu",
+      "sessionVar": "Zmienna z tokenem sesji",
+      "postCallUrl": "Adres webhooka post-call",
+      "urlsMissing": "Adresy nie są dostępne, bo publiczny adres aplikacji nie jest ustawiony. Skontaktuj się z dostawcą.",
+      "webhookInstruction": "Utwórz w swoim workspace ElevenLabs webhook post-call, przypisz go agentowi i wklej jego sekret w sekcji Sekrety. Każda organizacja ma własnego agenta i własny webhook.",
+      "urlRowMissing": "Adres niedostępny: publiczny adres aplikacji nie jest ustawiony. Skontaktuj się z dostawcą."
+    },
+    "danger": {
+      "title": "Usuń konfigurację",
+      "hint": "Usuwa połączenie i wszystkie sekrety. Rozmowy trafią do konsultantów.",
+      "delete": "Usuń konfigurację voicebota",
+      "confirm": "Usunąć konfigurację voicebota wraz z kluczem API i sekretami? Tej operacji nie można cofnąć.",
+      "deleted": "Konfiguracja voicebota usunięta."
+    }
   }
 }

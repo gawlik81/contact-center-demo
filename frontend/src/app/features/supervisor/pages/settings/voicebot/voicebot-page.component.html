@@ -1,0 +1,509 @@
+<div class="vb">
+  <header class="vb__header">
+    <div class="vb__heading">
+      <h1 class="vb__title">{{ 'voicebotConfig.title' | transloco }}</h1>
+      @if (config(); as c) {
+        <span class="pill pill--{{ statusTone() }}" data-testid="vb-status">
+          <span class="sr-only">{{ 'voicebotConfig.statusLabel' | transloco }}:</span>
+          {{ 'voicebotConfig.status.' + c.status | transloco }}
+        </span>
+      }
+    </div>
+    <p class="vb__subtitle">{{ 'voicebotConfig.subtitle' | transloco }}</p>
+  </header>
+
+  <p class="sr-only" role="status" aria-live="polite" data-testid="vb-announcer">
+    {{ announcement() }}
+  </p>
+
+  @if (loading()) {
+    <div class="skeleton-wrapper" role="status" [attr.aria-label]="'voicebotConfig.loading' | transloco">
+      <div class="skeleton skeleton--title"></div>
+      <div class="skeleton skeleton--field"></div>
+      <div class="skeleton skeleton--field"></div>
+      <div class="skeleton skeleton--field"></div>
+    </div>
+  } @else if (loadError()) {
+    <div class="notice notice--danger" role="alert" data-testid="vb-load-error">
+      <p class="notice__text">{{ 'voicebotConfig.loadError' | transloco }}</p>
+      <button type="button" class="btn btn-outline" (click)="reload()">
+        {{ 'voicebotConfig.retry' | transloco }}
+      </button>
+    </div>
+  } @else if (config(); as c) {
+    @if (banner(); as b) {
+      <div class="notice notice--danger" role="alert" data-testid="vb-banner">
+        <p class="notice__text">{{ bannerText(b) }}</p>
+        @if (b.kind === 'conflict' || b.kind === 'notAllowed') {
+          <button type="button" class="btn btn-outline" (click)="reload()">
+            {{ 'voicebotConfig.reload' | transloco }}
+          </button>
+        }
+      </div>
+    }
+
+    @if (isReadOnly()) {
+      <div class="notice notice--warning" data-testid="vb-not-allowed">
+        <p class="notice__title">{{ 'voicebotConfig.notAllowed.title' | transloco }}</p>
+        <p class="notice__text">{{ 'voicebotConfig.notAllowed.body' | transloco }}</p>
+      </div>
+    }
+
+    @if (!c.configured) {
+      <div class="notice notice--neutral" data-testid="vb-empty">
+        <p class="notice__title">{{ 'voicebotConfig.empty.title' | transloco }}</p>
+        <p class="notice__text">{{ 'voicebotConfig.empty.body' | transloco }}</p>
+      </div>
+    }
+
+    @if (visibleWarnings().length) {
+      <section class="vb-warnings" aria-labelledby="vb-warnings-title" data-testid="vb-warnings">
+        <h2 id="vb-warnings-title" class="vb-warnings__title">
+          {{ 'voicebotConfig.warningsTitle' | transloco }}
+        </h2>
+        <ul class="vb-warnings__list">
+          @for (w of visibleWarnings(); track w) {
+            <li>{{ warningText(w) }}</li>
+          }
+        </ul>
+      </section>
+    }
+
+    <p class="vb__note">{{ 'voicebotConfig.responsibility' | transloco }}</p>
+
+    <form #configForm [formGroup]="form" (ngSubmit)="onSubmit()" novalidate class="vb__form">
+      <section class="vb-section" aria-labelledby="vb-enable-title">
+        <h2 id="vb-enable-title" class="vb-section__title">
+          {{ 'voicebotConfig.enable.title' | transloco }}
+        </h2>
+        <label class="check">
+          <input type="checkbox" class="check__input" formControlName="enabled" aria-describedby="vb-enable-hint" />
+          <span class="check__label">{{ 'voicebotConfig.enable.label' | transloco }}</span>
+        </label>
+        <p id="vb-enable-hint" class="hint">{{ 'voicebotConfig.enable.hint' | transloco }}</p>
+      </section>
+
+      <section class="vb-section" aria-labelledby="vb-conn-title">
+        <h2 id="vb-conn-title" class="vb-section__title">
+          {{ 'voicebotConfig.connection.title' | transloco }}
+        </h2>
+
+        <div class="field" [class.field--error]="fieldError('region')">
+          <label class="field__label" for="vb-region">
+            {{ 'voicebotConfig.connection.region' | transloco }}
+          </label>
+          <select
+            id="vb-region"
+            class="input input--select"
+            formControlName="region"
+            aria-describedby="vb-region-hint"
+            [attr.aria-invalid]="fieldError('region') ? 'true' : null"
+          >
+            @for (r of regions; track r) {
+              <option [value]="r">{{ 'voicebotConfig.connection.regions.' + r | transloco }}</option>
+            }
+            @if (unknownRegion(); as unknown) {
+              <option [value]="unknown">{{ unknown }}</option>
+            }
+          </select>
+          <p id="vb-region-hint" class="hint">
+            {{ 'voicebotConfig.connection.regionHint' | transloco }}
+          </p>
+          @if (unknownRegion()) {
+            <p class="hint hint--warning" data-testid="vb-region-unknown">
+              {{ 'voicebotConfig.connection.regionUnknown' | transloco }}
+            </p>
+          }
+          @if (form.controls.region.value !== 'US') {
+            <p class="hint hint--warning" data-testid="vb-region-enterprise">
+              {{ 'voicebotConfig.connection.regionEnterprise' | transloco }}
+            </p>
+          }
+          @if (fieldError('region'); as err) {
+            <p class="field__error" id="vb-region-error">{{ err }}</p>
+          }
+        </div>
+
+        <div class="field" [class.field--error]="fieldError('agentId')">
+          <label class="field__label" for="vb-agent-id">
+            {{ 'voicebotConfig.connection.agentId' | transloco }}
+          </label>
+          <input
+            id="vb-agent-id"
+            type="text"
+            class="input input--mono"
+            formControlName="agentId"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="agent_0123456789abcdef"
+            [attr.aria-describedby]="fieldError('agentId') ? 'vb-agent-id-error' : null"
+            [attr.aria-invalid]="fieldError('agentId') ? 'true' : null"
+          />
+          @if (fieldError('agentId'); as err) {
+            <p class="field__error" id="vb-agent-id-error">{{ err }}</p>
+          }
+        </div>
+
+        <div class="field" [class.field--error]="fieldError('apiKey')">
+          <label class="field__label" for="vb-api-key">
+            {{ 'voicebotConfig.connection.apiKey' | transloco }}
+          </label>
+          <p class="state-line" data-testid="vb-api-key-state">
+            @if (c.apiKeyConfigured) {
+              <span class="pill pill--success">{{ 'voicebotConfig.stateSet' | transloco }}</span>
+              <span class="state-line__value">{{ c.apiKeyMasked }}</span>
+            } @else {
+              <span class="pill pill--neutral">{{ 'voicebotConfig.stateNotSet' | transloco }}</span>
+            }
+          </p>
+          <input
+            id="vb-api-key"
+            type="password"
+            class="input input--mono"
+            formControlName="apiKey"
+            autocomplete="new-password"
+            spellcheck="false"
+            [attr.aria-describedby]="fieldError('apiKey') ? 'vb-api-key-hint vb-api-key-error' : 'vb-api-key-hint'"
+            [attr.aria-invalid]="fieldError('apiKey') ? 'true' : null"
+          />
+          <p id="vb-api-key-hint" class="hint">
+            {{
+              (c.apiKeyConfigured
+                ? 'voicebotConfig.connection.apiKeyKeepHint'
+                : 'voicebotConfig.connection.apiKeyNewHint'
+              ) | transloco
+            }}
+            {{ 'voicebotConfig.connection.apiKeyPermissions' | transloco }}
+          </p>
+          @if (fieldError('apiKey'); as err) {
+            <p class="field__error" id="vb-api-key-error">{{ err }}</p>
+          }
+        </div>
+      </section>
+
+      <section class="vb-section" aria-labelledby="vb-limit-title">
+        <h2 id="vb-limit-title" class="vb-section__title">
+          {{ 'voicebotConfig.limit.title' | transloco }}
+        </h2>
+        <fieldset class="fieldset" aria-describedby="vb-limit-hint">
+          <legend class="field__label">{{ 'voicebotConfig.limit.mode' | transloco }}</legend>
+          <label class="check">
+            <input type="radio" class="check__input" formControlName="limitMode" value="limit" />
+            <span class="check__label">{{ 'voicebotConfig.limit.modeLimit' | transloco }}</span>
+          </label>
+          <div class="field field--indent" [class.field--error]="fieldError('maxConcurrentCalls')">
+            <label class="field__label" for="vb-limit-value">
+              {{ 'voicebotConfig.limit.value' | transloco: { max: maxLimit } }}
+            </label>
+            <input
+              id="vb-limit-value"
+              type="number"
+              class="input input--number"
+              formControlName="maxConcurrentCalls"
+              min="0"
+              [attr.max]="maxLimit"
+              step="1"
+              inputmode="numeric"
+              [attr.aria-describedby]="
+                fieldError('maxConcurrentCalls') ? 'vb-limit-hint vb-limit-error' : 'vb-limit-hint'
+              "
+              [attr.aria-invalid]="fieldError('maxConcurrentCalls') ? 'true' : null"
+            />
+            @if (fieldError('maxConcurrentCalls'); as err) {
+              <p class="field__error" id="vb-limit-error">{{ err }}</p>
+            }
+            @if (limitIsZero()) {
+              <p class="hint hint--warning" data-testid="vb-limit-paused">
+                {{ 'voicebotConfig.limit.paused' | transloco }}
+              </p>
+            }
+          </div>
+          <label class="check">
+            <input type="radio" class="check__input" formControlName="limitMode" value="unlimited" />
+            <span class="check__label">{{ 'voicebotConfig.limit.modeUnlimited' | transloco }}</span>
+          </label>
+          <p id="vb-limit-hint" class="hint">{{ 'voicebotConfig.limit.hint' | transloco }}</p>
+          @if (limitIsUnlimited()) {
+            <p class="hint">{{ 'voicebotConfig.limit.unlimitedHint' | transloco }}</p>
+          }
+          @if (effectiveNote(); as eff) {
+            <p class="hint hint--warning" data-testid="vb-effective">
+              {{ 'voicebotConfig.limit.effective' | transloco: { limit: eff } }}
+            </p>
+          }
+        </fieldset>
+      </section>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary" data-testid="vb-save" [disabled]="isSaveDisabled()">
+          @if (submitting()) {
+            <span class="spinner" aria-hidden="true"></span>
+          }
+          {{ (submitting() ? 'voicebotConfig.saving' : 'voicebotConfig.save') | transloco }}
+        </button>
+      </div>
+    </form>
+
+    @if (!isReadOnly()) {
+      <section class="vb-section" aria-labelledby="vb-secrets-title">
+        <h2 id="vb-secrets-title" class="vb-section__title">
+          {{ 'voicebotConfig.secrets.title' | transloco }}
+        </h2>
+
+        <div class="secret-block">
+          <h3 class="secret-block__title">{{ 'voicebotConfig.secrets.toolTitle' | transloco }}</h3>
+          <p class="state-line" data-testid="vb-tool-secret-state">
+            @if (c.toolSecretConfigured) {
+              <span class="pill pill--success">{{ 'voicebotConfig.stateSet' | transloco }}</span>
+              @if (c.toolSecretRotatedAt) {
+                <span class="state-line__value">
+                  {{ 'voicebotConfig.secrets.rotatedAt' | transloco: { date: formatDateTime(c.toolSecretRotatedAt) } }}
+                </span>
+              }
+            } @else {
+              <span class="pill pill--neutral">{{ 'voicebotConfig.stateNotSet' | transloco }}</span>
+            }
+          </p>
+          <p class="hint">{{ 'voicebotConfig.secrets.toolHint' | transloco }}</p>
+          @if (previousValidUntil(); as until) {
+            <div class="notice notice--neutral" data-testid="vb-previous-window">
+              <p class="notice__text">
+                {{ 'voicebotConfig.secrets.previousUntil' | transloco: { until: formatDateTime(until) } }}
+              </p>
+              <button
+                type="button"
+                class="btn btn-outline"
+                data-testid="vb-end-previous"
+                [disabled]="secretBusy() !== null"
+                (click)="pending.set('endPrevious')"
+              >
+                {{ 'voicebotConfig.secrets.endPrevious' | transloco }}
+              </button>
+            </div>
+          }
+          <div class="secret-block__actions">
+            <button
+              #rotateButton
+              type="button"
+              class="btn btn-outline"
+              data-testid="vb-rotate"
+              [disabled]="secretBusy() !== null || rotateBlocked()"
+              (click)="onRotateClick()"
+            >
+              @if (secretBusy() === 'rotate') {
+                <span class="spinner spinner--dark" aria-hidden="true"></span>
+              }
+              {{
+                (c.toolSecretConfigured ? 'voicebotConfig.secrets.rotate' : 'voicebotConfig.secrets.generate')
+                  | transloco
+              }}
+            </button>
+          </div>
+        </div>
+
+        <div class="secret-block">
+          <h3 class="secret-block__title">{{ 'voicebotConfig.secrets.webhookTitle' | transloco }}</h3>
+          <p class="state-line" data-testid="vb-webhook-state">
+            @if (c.webhookSecretConfigured) {
+              <span class="pill pill--success">{{ 'voicebotConfig.stateSet' | transloco }}</span>
+            } @else {
+              <span class="pill pill--neutral">{{ 'voicebotConfig.stateNotSet' | transloco }}</span>
+            }
+          </p>
+          <div class="field" [class.field--error]="webhookError()">
+            <label class="field__label" for="vb-webhook-secret">
+              {{
+                (c.webhookSecretConfigured
+                  ? 'voicebotConfig.secrets.webhookLabelReplace'
+                  : 'voicebotConfig.secrets.webhookLabel'
+                ) | transloco
+              }}
+            </label>
+            <input
+              id="vb-webhook-secret"
+              type="password"
+              class="input input--mono"
+              [formControl]="webhookSecret"
+              autocomplete="new-password"
+              spellcheck="false"
+              [attr.aria-describedby]="webhookError() ? 'vb-webhook-hint vb-webhook-error' : 'vb-webhook-hint'"
+              [attr.aria-invalid]="webhookError() ? 'true' : null"
+            />
+            <p id="vb-webhook-hint" class="hint">{{ 'voicebotConfig.secrets.webhookHint' | transloco }}</p>
+            @if (webhookError()) {
+              <p class="field__error" id="vb-webhook-error">
+                {{ 'voicebotConfig.secrets.webhookInvalid' | transloco }}
+              </p>
+            }
+          </div>
+          <div class="secret-block__actions">
+            <button
+              type="button"
+              class="btn btn-outline"
+              data-testid="vb-webhook-save"
+              [disabled]="secretBusy() !== null"
+              (click)="onSaveWebhookSecret()"
+            >
+              @if (secretBusy() === 'webhook') {
+                <span class="spinner spinner--dark" aria-hidden="true"></span>
+              }
+              {{ 'voicebotConfig.secrets.webhookSave' | transloco }}
+            </button>
+            @if (c.webhookSecretConfigured) {
+              <button
+                type="button"
+                class="btn btn-outline"
+                data-testid="vb-webhook-clear"
+                [disabled]="secretBusy() !== null"
+                (click)="pending.set('clearWebhook')"
+              >
+                {{ 'voicebotConfig.secrets.webhookClear' | transloco }}
+              </button>
+            }
+          </div>
+        </div>
+      </section>
+    }
+
+    <section class="vb-section" aria-labelledby="vb-paste-title" data-testid="vb-paste">
+      <h2 id="vb-paste-title" class="vb-section__title">
+        {{ 'voicebotConfig.paste.title' | transloco }}
+      </h2>
+      <p class="hint">{{ 'voicebotConfig.paste.intro' | transloco }}</p>
+
+      @if (urlsMissing()) {
+        <div class="notice notice--warning" data-testid="vb-urls-missing">
+          <p class="notice__text">{{ 'voicebotConfig.paste.urlsMissing' | transloco }}</p>
+        </div>
+      }
+
+      <dl class="paste">
+        @if (c.toolEscalateUrl === null) {
+          <div class="paste__row">
+            <dt>{{ 'voicebotConfig.paste.toolUrl' | transloco }}</dt>
+            <dd class="hint" data-testid="vb-tool-url-missing">
+              {{ 'voicebotConfig.paste.urlRowMissing' | transloco }}
+            </dd>
+          </div>
+        }
+        @if (c.toolEscalateUrl; as url) {
+          <div class="paste__row">
+            <dt>{{ 'voicebotConfig.paste.toolUrl' | transloco }}</dt>
+            <dd>
+              <code class="paste__value" data-testid="vb-tool-url">{{ url }}</code>
+              <button
+                type="button"
+                class="btn btn-outline btn--small"
+                [attr.aria-label]="
+                  'voicebotConfig.copyNamed' | transloco: { label: 'voicebotConfig.paste.toolUrl' | transloco }
+                "
+                (click)="copyValue(url, 'voicebotConfig.paste.toolUrl')"
+              >
+                {{ 'voicebotConfig.copy' | transloco }}
+              </button>
+            </dd>
+          </div>
+        }
+        <div class="paste__row">
+          <dt>{{ 'voicebotConfig.paste.header' | transloco }}</dt>
+          <dd>
+            <code class="paste__value" data-testid="vb-header-name">{{ c.toolSecretHeaderName }}</code>
+            <button
+              type="button"
+              class="btn btn-outline btn--small"
+              [attr.aria-label]="
+                'voicebotConfig.copyNamed' | transloco: { label: 'voicebotConfig.paste.header' | transloco }
+              "
+              (click)="copyValue(c.toolSecretHeaderName, 'voicebotConfig.paste.header')"
+            >
+              {{ 'voicebotConfig.copy' | transloco }}
+            </button>
+          </dd>
+        </div>
+        <div class="paste__row">
+          <dt>{{ 'voicebotConfig.paste.sessionVar' | transloco }}</dt>
+          <dd>
+            <code class="paste__value" data-testid="vb-session-var">{{ c.sessionTokenVariable }}</code>
+            <button
+              type="button"
+              class="btn btn-outline btn--small"
+              [attr.aria-label]="
+                'voicebotConfig.copyNamed' | transloco: { label: 'voicebotConfig.paste.sessionVar' | transloco }
+              "
+              (click)="copyValue(c.sessionTokenVariable, 'voicebotConfig.paste.sessionVar')"
+            >
+              {{ 'voicebotConfig.copy' | transloco }}
+            </button>
+          </dd>
+        </div>
+        @if (c.postCallUrl === null) {
+          <div class="paste__row">
+            <dt>{{ 'voicebotConfig.paste.postCallUrl' | transloco }}</dt>
+            <dd class="hint" data-testid="vb-post-call-url-missing">
+              {{ 'voicebotConfig.paste.urlRowMissing' | transloco }}
+            </dd>
+          </div>
+        }
+        @if (c.postCallUrl; as url) {
+          <div class="paste__row">
+            <dt>{{ 'voicebotConfig.paste.postCallUrl' | transloco }}</dt>
+            <dd>
+              <code class="paste__value" data-testid="vb-post-call-url">{{ url }}</code>
+              <button
+                type="button"
+                class="btn btn-outline btn--small"
+                [attr.aria-label]="
+                  'voicebotConfig.copyNamed' | transloco: { label: 'voicebotConfig.paste.postCallUrl' | transloco }
+                "
+                (click)="copyValue(url, 'voicebotConfig.paste.postCallUrl')"
+              >
+                {{ 'voicebotConfig.copy' | transloco }}
+              </button>
+            </dd>
+          </div>
+        }
+      </dl>
+      <p class="hint">{{ 'voicebotConfig.paste.webhookInstruction' | transloco }}</p>
+    </section>
+
+    @if (c.configured) {
+      <section class="danger-zone" aria-labelledby="vb-danger-title">
+        <div>
+          <h2 id="vb-danger-title" class="danger-zone__title">
+            {{ 'voicebotConfig.danger.title' | transloco }}
+          </h2>
+          <p class="danger-zone__hint">{{ 'voicebotConfig.danger.hint' | transloco }}</p>
+        </div>
+        <button
+          type="button"
+          class="btn btn-danger"
+          data-testid="vb-delete"
+          [disabled]="submitting() || secretBusy() !== null"
+          (click)="pending.set('delete')"
+        >
+          {{ 'voicebotConfig.danger.delete' | transloco }}
+        </button>
+      </section>
+    }
+  }
+</div>
+
+@if (pending()) {
+  <app-confirm-dialog
+    [message]="confirmMessage()"
+    [confirmLabel]="confirmLabel()"
+    [cancelLabel]="'common.cancel' | transloco"
+    [danger]="confirmIsDanger()"
+    (confirmed)="onConfirmed()"
+    (cancelled)="onConfirmCancelled()"
+  />
+}
+
+@if (revealed(); as r) {
+  <app-voicebot-tool-secret-dialog
+    [secret]="r.secret"
+    [headerName]="r.headerName"
+    [previousValidUntil]="r.previousValidUntil"
+    (closed)="onSecretDialogClosed()"
+  />
+}

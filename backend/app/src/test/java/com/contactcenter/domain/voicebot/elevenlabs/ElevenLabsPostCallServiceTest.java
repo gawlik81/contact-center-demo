@@ -49,8 +49,7 @@ class ElevenLabsPostCallServiceTest {
 
     @BeforeEach
     void setUp() {
-        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
-        properties.setTenantId(TENANT);
+        ElevenLabsPocBridge properties = PocBridgeFixtures.bridge(TENANT);
         service = new ElevenLabsPostCallService(properties, store, contacts, events, new ObjectMapper());
     }
 

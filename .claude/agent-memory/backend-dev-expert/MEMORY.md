@@ -172,3 +172,4 @@
 - [EPIC-35 BE-319/BE-320 voicebot config + ai_agents_enabled](project_epic35_be319_be320_voicebot_config.md) — kontrakty provider/availability/repo, pulapki harnessu testow
 - [BE-321 API konfiguracji voicebota](project_be321_voicebot_config_api.md) — serwis w domain.voicebot, 400/409 z kodem, audyt afterCommit bez sekretow, no-op PUT nie bumpuje wersji
 - [BE-322 sekrety voicebota (EPIC-35)](project_be322_voicebot_secrets.md) — VoicebotSecretService, VoicebotToolSecrets dla BE-325, limiter Redis, Clock w config service
+- [BE-323 platform properties + kill switch (EPIC-35)](project_be323_platform_properties.md) — voicebot.platform.enabled (nie voicebot.enabled), klient na VoicebotRuntimeConfig, most PoC @Deprecated

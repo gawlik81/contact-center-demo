@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
@@ -33,7 +34,7 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Service
-@ConditionalOnElevenLabsPoc
+@ConditionalOnVoicebotEnabled
 public class ElevenLabsPostCallService {
 
     static final String TYPE_TRANSCRIPTION = "post_call_transcription";
@@ -50,18 +51,18 @@ public class ElevenLabsPostCallService {
     private static final Pattern AUDIO_TAGS = Pattern.compile("[ \\t]*(?:" + AUDIO_TAG + "[ \\t]*)+");
     private static final Pattern LETTER_OR_DIGIT = Pattern.compile("[\\p{L}\\p{N}]");
 
-    private final ElevenLabsPocProperties properties;
+    private final ElevenLabsPocBridge pocBridge;
     private final ElevenLabsBotSessionStore sessionStore;
     private final ContactService contactService;
     private final ContactEventService contactEventService;
     private final ObjectMapper objectMapper;
 
-    ElevenLabsPostCallService(ElevenLabsPocProperties properties,
+    ElevenLabsPostCallService(ElevenLabsPocBridge pocBridge,
                               ElevenLabsBotSessionStore sessionStore,
                               ContactService contactService,
                               ContactEventService contactEventService,
                               ObjectMapper objectMapper) {
-        this.properties = properties;
+        this.pocBridge = pocBridge;
         this.sessionStore = sessionStore;
         this.contactService = contactService;
         this.contactEventService = contactEventService;
@@ -93,7 +94,7 @@ public class ElevenLabsPostCallService {
         String token = text(data.path("conversation_initiation_client_data")
                 .path("dynamic_variables").path(ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE));
         ElevenLabsBotSession session = sessionStore.find(token)
-                .filter(found -> properties.getTenantId().equals(found.tenantId()))
+                .filter(found -> pocBridge.handles(found.tenantId()))
                 .orElse(null);
         if (session == null) {
             log.warn("[ElevenLabs] post-call ignored: no bot session: conversationId={}", conversationId);

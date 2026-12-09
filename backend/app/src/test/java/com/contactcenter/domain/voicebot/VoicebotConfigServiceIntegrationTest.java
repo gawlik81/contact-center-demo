@@ -95,7 +95,7 @@ class VoicebotConfigServiceIntegrationTest {
                                                         TenantService tenantService, AuditLogService auditLogService,
                                                         ObjectMapper objectMapper) {
             return new VoicebotConfigServiceImpl(repository, tenantService, auditLogService, objectMapper,
-                    "https://cc.example.com", null, new org.springframework.mock.env.MockEnvironment());
+                    "https://cc.example.com", (Integer) null, new org.springframework.mock.env.MockEnvironment());
         }
     }
 

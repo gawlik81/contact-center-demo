@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -11,7 +12,7 @@ import java.util.Optional;
 
 /** Redis store of {@link ElevenLabsBotSession}. */
 @Component
-@ConditionalOnElevenLabsPoc
+@ConditionalOnVoicebotEnabled
 public class ElevenLabsBotSessionStore {
 
     static final String KEY_PREFIX = "elevenlabs:poc:session:";

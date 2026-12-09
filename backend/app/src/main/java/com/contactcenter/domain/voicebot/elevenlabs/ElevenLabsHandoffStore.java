@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -14,7 +15,7 @@ import java.util.UUID;
  * that the fallback of BE-308 can use the same lock: a contact is queued once, whoever asks.
  */
 @Component
-@ConditionalOnElevenLabsPoc
+@ConditionalOnVoicebotEnabled
 public class ElevenLabsHandoffStore {
 
     static final String LOCK_PREFIX = "elevenlabs:poc:handoff:lock:";

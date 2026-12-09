@@ -17,6 +17,9 @@ import java.util.function.LongSupplier;
  * permission, OD-2) AND {@code tenant_voicebot_config.enabled} (administrator's switch, OD-3) AND the configuration
  * complete (agent id, API key, tool secret).
  *
+ * <p>The platform kill switch ({@code voicebot.platform.enabled=false}, BE-323) is checked first: when off, no tenant
+ * is active and the database is not touched.
+ *
  * <p>The gate blocks {@code INACTIVE} tenants (the status the platform treats as "cannot work"; webhook paths do not pass
  * through {@code JwtAuthFilter}, so the status must be checked here). Its answer is cached ~30 s by the gate itself.
  *
@@ -36,6 +39,7 @@ public class VoicebotAvailability {
     static final long LOG_INTERVAL_SECONDS = 30;
 
     private final VoicebotConfigProvider configProvider;
+    private final VoicebotPlatformProperties platformProperties;
     private final TenantStatusGate tenantStatusGate;
     private final Counter errorCounter;
     private final LongSupplier nanoTime;
@@ -44,13 +48,15 @@ public class VoicebotAvailability {
 
     @Autowired
     public VoicebotAvailability(VoicebotConfigProvider configProvider, TenantStatusGate tenantStatusGate,
-                                MeterRegistry meterRegistry) {
-        this(configProvider, tenantStatusGate, meterRegistry, System::nanoTime);
+                                MeterRegistry meterRegistry, VoicebotPlatformProperties platformProperties) {
+        this(configProvider, tenantStatusGate, meterRegistry, platformProperties, System::nanoTime);
     }
 
     VoicebotAvailability(VoicebotConfigProvider configProvider, TenantStatusGate tenantStatusGate,
-                         MeterRegistry meterRegistry, LongSupplier nanoTime) {
+                         MeterRegistry meterRegistry, VoicebotPlatformProperties platformProperties,
+                         LongSupplier nanoTime) {
         this.configProvider = configProvider;
+        this.platformProperties = platformProperties;
         this.tenantStatusGate = tenantStatusGate;
         this.errorCounter = meterRegistry.counter(METRIC_ERRORS);
         this.nanoTime = nanoTime;
@@ -59,7 +65,7 @@ public class VoicebotAvailability {
     }
 
     public boolean isActive(UUID tenantId) {
-        if (tenantId == null) {
+        if (tenantId == null || !platformProperties.isEnabled()) {
             return false;
         }
         try {

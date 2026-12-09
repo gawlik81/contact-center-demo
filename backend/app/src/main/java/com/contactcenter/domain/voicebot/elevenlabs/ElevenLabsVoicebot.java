@@ -3,6 +3,9 @@ package com.contactcenter.domain.voicebot.elevenlabs;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
+import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
+import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -15,12 +18,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Hands an inbound call over to the ElevenLabs agent (BE-305). The bean exists only with
- * {@code elevenlabs.poc.enabled=true}.
+ * Hands an inbound call over to the ElevenLabs agent (BE-305). The bean exists unless the platform kill switch
+ * ({@code voicebot.platform.enabled=false}) is set. Until BE-324 only the tenant of the deprecated PoC bridge is
+ * handled ({@link #handles(UUID)}); the client already works on any tenant's {@link VoicebotRuntimeConfig}.
  */
 @Slf4j
 @Service
-@ConditionalOnElevenLabsPoc
+@ConditionalOnVoicebotEnabled
 public class ElevenLabsVoicebot {
 
     /** Dynamic variable carrying the session token; the agent's tools have to send it back (BE-306). */
@@ -40,30 +44,35 @@ public class ElevenLabsVoicebot {
     public record Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
                           UUID ivrTreeId, String ivrTreeName) {}
 
-    private final ElevenLabsPocProperties properties;
+    private final ElevenLabsPocBridge pocBridge;
+    private final VoicebotPlatformProperties platform;
     private final ElevenLabsClient client;
     private final ElevenLabsBotSessionStore sessionStore;
     private final TelephonyAdapter telephonyAdapter;
     private final ContactEventService contactEventService;
     private final String baseUrl;
 
-    ElevenLabsVoicebot(ElevenLabsPocProperties properties,
+    ElevenLabsVoicebot(ElevenLabsPocBridge pocBridge,
+                       VoicebotPlatformProperties platform,
                        ElevenLabsClient client,
                        ElevenLabsBotSessionStore sessionStore,
                        TelephonyAdapter telephonyAdapter,
                        ContactEventService contactEventService,
                        @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
-        this.properties = properties;
+        this.pocBridge = pocBridge;
+        this.platform = platform;
         this.client = client;
         this.sessionStore = sessionStore;
         this.telephonyAdapter = telephonyAdapter;
         this.contactEventService = contactEventService;
         this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
-        log.info("[ElevenLabs] Voicebot PoC enabled: tenantId={}", properties.getTenantId());
+        log.info("[ElevenLabs] Voicebot beans created (platform kill switch not set); PoC bridge {}",
+                pocBridge.tenantId() == null ? "inactive" : "active for tenantId=" + pocBridge.tenantId());
     }
 
+    /** TODO(BE-324): replace with {@code VoicebotAvailability#isActive(tenantId)}. */
     public boolean handles(UUID tenantId) {
-        return properties.getTenantId().equals(tenantId);
+        return pocBridge.handles(tenantId);
     }
 
     /**
@@ -88,13 +97,16 @@ public class ElevenLabsVoicebot {
             ElevenLabsBotSession session = new ElevenLabsBotSession(handoff.tenantId(), handoff.contactId(),
                     handoff.callSid(), handoff.queueId(), null);
 
+            // TODO(BE-324): config from VoicebotConfigProvider; the bridge feeds it from elevenlabs.poc.* until then
+            VoicebotRuntimeConfig config = pocBridge.runtimeConfig(handoff.tenantId())
+                    .orElseThrow(() -> new ElevenLabsException("no voicebot configuration for the tenant"));
             // Twilio is waiting: both attempts together stay within the read timeout (at most 4 s).
-            Duration budget = properties.getReadTimeout();
+            Duration budget = platform.getReadTimeout();
             long started = System.nanoTime();
             token = newSession(session);
             ElevenLabsClient.RegisteredCall registered;
             try {
-                registered = register(from, to, token, budget.dividedBy(2));
+                registered = register(config, from, to, token, budget.dividedBy(2));
             } catch (ElevenLabsException e) {
                 Duration left = budget.minusNanos(System.nanoTime() - started);
                 if (!e.isRetryable() || left.compareTo(MIN_RETRY_BUDGET) < 0) {
@@ -105,7 +117,7 @@ public class ElevenLabsVoicebot {
                 // The abandoned attempt may still have created a conversation: its token must stop working.
                 discardSession(token, handoff);
                 token = newSession(session);
-                registered = register(from, to, token, left);
+                registered = register(config, from, to, token, left);
             }
 
             // Before the stream starts: without it the end of the stream could not be handled.
@@ -147,8 +159,9 @@ public class ElevenLabsVoicebot {
         return token;
     }
 
-    private ElevenLabsClient.RegisteredCall register(String from, String to, String token, Duration timeout) {
-        return client.registerCall(from, to, Map.of(SESSION_TOKEN_VARIABLE, token), timeout);
+    private ElevenLabsClient.RegisteredCall register(VoicebotRuntimeConfig config, String from, String to,
+                                                     String token, Duration timeout) {
+        return client.registerCall(config, from, to, Map.of(SESSION_TOKEN_VARIABLE, token), timeout);
     }
 
     /**

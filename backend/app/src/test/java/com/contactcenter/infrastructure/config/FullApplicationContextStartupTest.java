@@ -443,20 +443,21 @@ class FullApplicationContextStartupTest {
     }
 
     @Test
-    @DisplayName("BE-304/309: PoC ElevenLabs domyslnie wylaczony - brak beanow i 404 pod endpointami PoC")
-    void elevenLabsPocIsOffByDefault() {
-        assertThat(context.getBean(com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPocProperties.class)
-                .isEnabled()).isFalse();
+    @DisplayName("BE-323: bez zmiennych ELEVENLABS_* aplikacja startuje, bot jest dostepny dla zadnego tenanta, "
+            + "trasy na starych sekretach PoC nie istnieja (404), stream-end odrzuca niepodpisane zadanie")
+    void startsWithoutElevenLabsVariablesAndKeepsLegacyRoutesClosed() {
+        var voicebot = context.getBean(com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.class);
+        assertThat(voicebot.handles(UUID.randomUUID())).isFalse();
+        assertThat(context.getBean(com.contactcenter.domain.voicebot.VoicebotPlatformProperties.class).isEnabled())
+                .isTrue();
         assertThat(context.getBeanNamesForType(
-                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.class)).isEmpty();
-        assertThat(context.getBeanNamesForType(
-                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSessionStore.class)).isEmpty();
-        assertThat(context.getBeanNamesForType(
-                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsStreamEndService.class)).isEmpty();
-        for (String path : List.of("/api/webhooks/elevenlabs/tools/escalate", "/api/webhooks/elevenlabs/post-call",
-                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.STREAM_END_PATH)) {
+                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsWebhookSignature.class)).isEmpty();
+        for (String path : List.of("/api/webhooks/elevenlabs/tools/escalate", "/api/webhooks/elevenlabs/post-call")) {
             assertThat(rest.postForEntity(path, Map.of(), String.class).getStatusCode().value()).as(path).isEqualTo(404);
         }
+        String streamEnd = com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.STREAM_END_PATH
+                + "?tenantId=" + UUID.randomUUID() + "&CallSid=CA0123456789abcdef0123456789abcdef";
+        assertThat(rest.postForEntity(streamEnd, Map.of(), String.class).getStatusCode().value()).isEqualTo(403);
     }
 
     private static boolean hasSchedulerLockMethod(Class<?> type) {

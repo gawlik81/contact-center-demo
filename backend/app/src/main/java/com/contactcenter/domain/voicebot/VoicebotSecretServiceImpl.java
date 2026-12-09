@@ -6,7 +6,6 @@ import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.security.TenantContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -64,8 +63,9 @@ class VoicebotSecretServiceImpl implements VoicebotSecretService {
                               VoicebotToolSecretRotationLimiter rotationLimiter,
                               AuditLogService auditLogService,
                               ObjectMapper objectMapper,
-                              @Value("${voicebot.tool-secret.transition-window:PT24H}") Duration transitionWindow) {
-        this(repository, configService, rotationLimiter, auditLogService, objectMapper, transitionWindow,
+                              VoicebotPlatformProperties platformProperties) {
+        this(repository, configService, rotationLimiter, auditLogService, objectMapper,
+                platformProperties.getToolSecretGrace(),
                 Clock.systemUTC());
     }
 
@@ -78,7 +78,7 @@ class VoicebotSecretServiceImpl implements VoicebotSecretService {
                               Clock clock) {
         if (transitionWindow == null || transitionWindow.isNegative() || transitionWindow.isZero() || transitionWindow.compareTo(MAX_TRANSITION_WINDOW) > 0) {
             throw new IllegalStateException(
-                    "voicebot.tool-secret.transition-window must be > 0 and at most " + MAX_TRANSITION_WINDOW);
+                    "voicebot.platform.tool-secret-grace must be > 0 and at most " + MAX_TRANSITION_WINDOW);
         }
         this.repository = repository;
         this.configService = configService;

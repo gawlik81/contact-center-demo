@@ -1,6 +1,6 @@
 package com.contactcenter.api.voicebot;
 
-import com.contactcenter.domain.voicebot.elevenlabs.ConditionalOnElevenLabsPoc;
+import com.contactcenter.domain.voicebot.elevenlabs.ConditionalOnElevenLabsPocBridge;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPostCallService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsWebhookSignature;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,7 +21,7 @@ import java.io.IOException;
  */
 @Slf4j
 @RestController
-@ConditionalOnElevenLabsPoc
+@ConditionalOnElevenLabsPocBridge
 @Tag(name = "ElevenLabs post-call", description = "Post-call webhook of the ElevenLabs voicebot PoC")
 public class ElevenLabsPostCallController {
 

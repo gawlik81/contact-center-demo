@@ -220,7 +220,7 @@ Wiersz w `poc-measurement-sheet.csv` (kolumny nieistotne dla scenariusza zostaj�
 
 Konfiguracja i uruchomienie (komendy z `DEPLOYMENT.md` 31.1):
 
-- [ ] Backend zbudowany z bieżącej gałęzi (`feature/elevenlabs-poc`) i uruchomiony **z drugim `--env-file .env.elevenlabs.local`**; w logu start: `[ElevenLabs] Voicebot PoC enabled: tenantId=...` (flaga `ELEVENLABS_POC_ENABLED=true`).
+- [ ] Backend zbudowany z bieżącej gałęzi (`feature/elevenlabs-poc`) i uruchomiony **z drugim `--env-file .env.elevenlabs.local`**; w logu start: WARN `[ElevenLabs] DEPRECATED elevenlabs.poc.* bridge active (region US) for tenantId=...` (od BE-323; brak tej linii albo WARN `incomplete or invalid` = most nieaktywny) (flaga `ELEVENLABS_POC_ENABLED=true`).
 - [ ] Nginx z limitem 2 MB dla `/api/webhooks/elevenlabs/` (odtworzony po zmianie konfiguracji: `up -d --force-recreate nginx`).
 - [ ] Tunel HTTPS działa (ngrok, `DEPLOYMENT.md` 32); `APP_BASE_URL` = aktualny adres tunelu. **Po każdej zmianie adresu tunelu:** zaktualizuj Voice URL i Status Callback w konsoli Twilio, utwórz od nowa webhook post-call w ElevenLabs (nowy sekret → `ELEVENLABS_WEBHOOK_SECRET` → restart backendu), zaktualizuj URL narzędzia `escalate`.
 - [ ] Twilio, numer testowy: Voice URL `.../api/telephony/webhook/twilio/voice?tenantId=<PoC>` i **Status Callback** `.../api/telephony/webhook/twilio?tenantId=<PoC>` (POST).
@@ -238,7 +238,7 @@ Konfiguracja i uruchomienie (komendy z `DEPLOYMENT.md` 31.1):
 Kolejność ma znaczenie (sprawdzenia „wyłączone” robisz, **póki tunel jeszcze działa**):
 
 1. [ ] Eksport wyników i dane z ElevenLabs pobrane (punkt 5.1), logi zapisane, **zanim** rozmowy w ElevenLabs zostaną skasowane.
-2. [ ] Flaga PoC wyłączona: `ELEVENLABS_POC_ENABLED=false` w `.env.elevenlabs.local`, `up -d backend` z oboma `--env-file`. Sprawdzenie: w logu brak linii `Voicebot PoC enabled`; `curl -s -o /dev/null -w '%{http_code}\n' -X POST "$APP_BASE_URL/api/webhooks/elevenlabs/tools/escalate"` daje **404** (nie 401 ani 200), podobnie `.../post-call`.
+2. [ ] Flaga PoC wyłączona: `ELEVENLABS_POC_ENABLED=false` w `.env.elevenlabs.local`, `up -d backend` z oboma `--env-file`. Sprawdzenie: w logu brak linii `DEPRECATED elevenlabs.poc.* bridge active`; `curl -s -o /dev/null -w '%{http_code}\n' -X POST "$APP_BASE_URL/api/webhooks/elevenlabs/tools/escalate"` daje **404** (nie 401 ani 200), podobnie `.../post-call`.
 3. [ ] Tunel zamknięty (zatrzymany ngrok); sprawdzenie: ten sam `curl` kończy się błędem połączenia lub 404 strony ngrok, a nie odpowiedzią backendu.
 4. [ ] Konsola Twilio: Voice URL i Status Callback numeru testowego przywrócone do poprzednich wartości (albo numer wyłączony); inaczej Twilio będzie wołać martwy adres.
 5. [ ] ElevenLabs: post-call webhook usunięty lub wyłączony (po 10 nieudanych dostawach i tak zostanie wyłączony), narzędzie `escalate` bez ruchu; klucz API odczytu rozmów i klucz backendu **unieważnione lub zrotowane**, jeśli były poza zaufanym miejscem; sekret narzędzia `ELEVENLABS_TOOL_SECRET` zrotowany przed kolejnym użyciem.

@@ -2101,8 +2101,9 @@ docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
   -f docker-compose.yml -f docker-compose.local-demo.yml up -d --build backend
 ```
 
-Przy `ELEVENLABS_POC_ENABLED=true` bez tenanta, agenta, klucza lub sekretu narzędzia backend nie wystartuje i wskaże w logu
-brakującą zmienną. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+**Uwaga:** `ELEVENLABS_BASE_URL` nadpisuje adres bazowy regionu US dla WSZYSTKICH tenantów US (nie tylko PoC) - służy wyłącznie do symulacji awarii na local-demo i NIE może być ustawiona na produkcji (usunięcie: BE-324/BE-331). Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false` (domyślnie true, wymaga restartu) wyłącza bota u wszystkich tenantów; to nie jest `VOICEBOT_ENABLED` (Python ASR/NLU).
+
+Przy `ELEVENLABS_POC_ENABLED=true` bez tenanta, agenta, klucza lub sekretu narzędzia (min. 32 znaki) backend NIE zatrzymuje startu (od BE-323): most PoC zostaje nieaktywny, a log (WARN `incomplete or invalid`) wskazuje brakującą zmienną; połączenia idą wtedy ścieżką kolejki. Limity czasu: `VOICEBOT_PLATFORM_CONNECT_TIMEOUT`/`VOICEBOT_PLATFORM_READ_TIMEOUT` (zmienne `ELEVENLABS_CONNECT_TIMEOUT`/`ELEVENLABS_READ_TIMEOUT` nie mają już efektu). Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false`. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
 
 #### Numer testowy w konsoli Twilio (wymagane)
 
@@ -2116,7 +2117,7 @@ Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy ni
 
 #### Fallback przy awarii bota (BE-308)
 
-- register-call nieudany (łączny limit `ELEVENLABS_READ_TIMEOUT`, jedno ponowienie przy timeoucie lub 5xx): klient słyszy komunikat
+- register-call nieudany (łączny limit `VOICEBOT_PLATFORM_READ_TIMEOUT`, domyślnie 4 s, max 4 s; jedno ponowienie przy timeoucie lub 5xx): klient słyszy komunikat
   i trafia do kolejki węzła (lub domyślnej).
 - Strumień zamknięty po stronie ElevenLabs bez narzędzia `end_call` (powód zakończenia `end_call tool ...` lub wpis w
   transkrypcie; bez rozstrzygnięcia backend czyta rozmowę ponownie przez ok. 5 s): Twilio woła

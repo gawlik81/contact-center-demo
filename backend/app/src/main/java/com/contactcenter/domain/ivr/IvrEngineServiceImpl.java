@@ -91,7 +91,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
     @Autowired(required = false)
     VoicebotClient voicebotClient;
 
-    /** ElevenLabs PoC (EPIC-34) - the bean exists only with {@code elevenlabs.poc.enabled=true}. */
+    /** ElevenLabs voicebot (EPIC-34/35) - null only when the platform kill switch {@code voicebot.platform.enabled=false} is set. */
     @Autowired(required = false)
     ElevenLabsVoicebot elevenLabsVoicebot;
 

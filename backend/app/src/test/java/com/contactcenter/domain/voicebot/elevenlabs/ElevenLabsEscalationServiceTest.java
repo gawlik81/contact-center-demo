@@ -119,8 +119,7 @@ class ElevenLabsEscalationServiceTest {
     }
 
     private ElevenLabsEscalationService service(ElevenLabsBotSessionStore store, ElevenLabsHandoffStore handoffStore) {
-        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
-        properties.setTenantId(tenant);
+        ElevenLabsPocBridge properties = PocBridgeFixtures.bridge(tenant);
         return new ElevenLabsEscalationService(properties, store, handoffStore, telephony, ivr, contacts, events,
                 queues, rabbit, scheduler, BASE + "/");
     }
@@ -185,8 +184,7 @@ class ElevenLabsEscalationServiceTest {
         when(ivr.buildQueueWaitTwiml(eq(contactId), eq(queueId), eq(tenant), eq(BASE), anyString())).thenReturn(TWIML);
         assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
         contactStatus("QUEUED");
-        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
-        properties.setTenantId(tenant);
+        ElevenLabsPocBridge properties = PocBridgeFixtures.bridge(tenant);
         ElevenLabsClient client = mock(ElevenLabsClient.class);
         ElevenLabsStreamEndService streamEnd =
                 new ElevenLabsStreamEndService(properties, sessions, client, service, handoffs, BASE);

@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -40,8 +41,7 @@ class ElevenLabsStreamEndServiceTest {
 
     @BeforeEach
     void setUp() {
-        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
-        properties.setTenantId(TENANT);
+        ElevenLabsPocBridge properties = PocBridgeFixtures.bridge(TENANT);
         service = new ElevenLabsStreamEndService(properties, sessions, client, escalation, handoffs, BASE + "/");
         when(sessions.findByCall(CALL)).thenReturn(Optional.of(session));
         fallback(FallbackStatus.QUEUED, WAIT);
@@ -52,7 +52,7 @@ class ElevenLabsStreamEndServiceTest {
     }
 
     private void conversation(boolean endedByAgent, boolean finished) {
-        when(client.fetchConversation("conv_1"))
+        when(client.fetchConversation(any(), eq("conv_1")))
                 .thenReturn(new ElevenLabsClient.Conversation(finished ? "done" : "processing", endedByAgent, ""));
     }
 
@@ -78,7 +78,7 @@ class ElevenLabsStreamEndServiceTest {
     @Test
     @DisplayName("nie da sie odczytac rozmowy: kolejka od razu")
     void unreadableConversation() {
-        when(client.fetchConversation("conv_1")).thenThrow(new ElevenLabsException("get-conversation timed out"));
+        when(client.fetchConversation(any(), eq("conv_1"))).thenThrow(new ElevenLabsException("get-conversation timed out"));
 
         assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(WAIT);
     }
@@ -104,7 +104,7 @@ class ElevenLabsStreamEndServiceTest {
     @Test
     @DisplayName("powod end_call w stanie processing: rozlaczenie od razu; po prosbie o eskalacje kolejka")
     void endCallReasonWhileProcessing() {
-        when(client.fetchConversation("conv_1")).thenReturn(
+        when(client.fetchConversation(any(), eq("conv_1"))).thenReturn(
                 new ElevenLabsClient.Conversation("processing", false, "end_call tool was called."));
         assertThat(service.twimlAfterStream(CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
         verify(escalation).completeEndedByBot(session);

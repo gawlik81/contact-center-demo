@@ -8,6 +8,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
+import com.contactcenter.domain.voicebot.VoicebotProviderType;
+import com.contactcenter.domain.voicebot.VoicebotRegion;
+import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -91,17 +95,19 @@ class ElevenLabsClientTest {
         }
     }
 
+    private final VoicebotRuntimeConfig config = config(UUID.randomUUID(), VoicebotRegion.US, API_KEY, "agent_1");
+
+    static VoicebotRuntimeConfig config(UUID tenant, VoicebotRegion region, String apiKey, String agentId) {
+        return new VoicebotRuntimeConfig(tenant, VoicebotProviderType.ELEVENLABS, region, true, agentId, apiKey, null,
+                new byte[32], null, null, null, null, 1L);
+    }
+
     private ElevenLabsClient client(String baseUrl, Duration readTimeout) {
-        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
-        properties.setEnabled(true);
-        properties.setTenantId(UUID.randomUUID());
-        properties.setAgentId("agent_1");
-        properties.setApiKey(API_KEY);
-        properties.setToolSecret("0123456789abcdef0123456789abcdef");
-        properties.setBaseUrl(baseUrl);
-        properties.setReadTimeout(readTimeout);
-        properties.validate();
-        return new ElevenLabsClient(properties, objectMapper);
+        VoicebotPlatformProperties platform = new VoicebotPlatformProperties();
+        platform.getBaseUrls().put(VoicebotRegion.US, baseUrl);
+        platform.setReadTimeout(readTimeout);
+        platform.validate();
+        return new ElevenLabsClient(platform, objectMapper);
     }
 
     private ElevenLabsClient client() {
@@ -113,7 +119,7 @@ class ElevenLabsClientTest {
     }
 
     private ElevenLabsClient.RegisteredCall register(ElevenLabsClient client, Duration timeout) {
-        return client.registerCall("+48111111111", "+48222222222", Map.of("cc_session_token", "tok"), timeout);
+        return client.registerCall(config, "+48111111111", "+48222222222", Map.of("cc_session_token", "tok"), timeout);
     }
 
     @Test
@@ -277,7 +283,7 @@ class ElevenLabsClientTest {
     void fetchesConversation(String json, String conversationStatus, boolean endedByAgent, boolean finished) {
         responseBody = json;
 
-        ElevenLabsClient.Conversation conversation = client().fetchConversation("conv_abc");
+        ElevenLabsClient.Conversation conversation = client().fetchConversation(config, "conv_abc");
 
         assertThat(conversation).isEqualTo(new ElevenLabsClient.Conversation(conversationStatus, endedByAgent, ""));
         assertThat(conversation.finished()).isEqualTo(finished);
@@ -295,7 +301,7 @@ class ElevenLabsClientTest {
         responseBody = "{\"status\":\"processing\",\"transcript\":[],"
                 + "\"metadata\":{\"termination_reason\":\"" + reason + "\"}}";
 
-        ElevenLabsClient.Conversation conversation = client().fetchConversation("conv_abc");
+        ElevenLabsClient.Conversation conversation = client().fetchConversation(config, "conv_abc");
 
         assertThat(conversation.terminationReason()).isEqualTo(reason);
         assertThat(conversation.agentEnded()).isEqualTo(agentEnded);
@@ -306,22 +312,22 @@ class ElevenLabsClientTest {
     void terminationReasonIsBounded() {
         responseBody = "{\"metadata\":{\"termination_reason\":\"a\\n" + "b".repeat(200) + "\"}}";
 
-        assertThat(client().fetchConversation("conv_abc").terminationReason())
+        assertThat(client().fetchConversation(config, "conv_abc").terminationReason())
                 .hasSize(80).startsWith("a bbb");
     }
 
     @Test
     @DisplayName("BE-308: odczyt rozmowy - blad HTTP, nie-JSON i podejrzane id")
     void fetchConversationFailures() {
-        assertThatThrownBy(() -> client().fetchConversation(null)).isInstanceOf(ElevenLabsException.class);
-        assertThatThrownBy(() -> client().fetchConversation("../agents")).isInstanceOf(ElevenLabsException.class);
+        assertThatThrownBy(() -> client().fetchConversation(config, null)).isInstanceOf(ElevenLabsException.class);
+        assertThatThrownBy(() -> client().fetchConversation(config, "../agents")).isInstanceOf(ElevenLabsException.class);
         assertThat(requests.get()).isZero();
 
         responseBody = "not json {";
-        assertThatThrownBy(() -> client().fetchConversation("conv_abc"))
+        assertThatThrownBy(() -> client().fetchConversation(config, "conv_abc"))
                 .isInstanceOf(ElevenLabsException.class).hasNoCause().hasMessageNotContaining("not json {");
 
         status = 401;
-        assertThatThrownBy(() -> client().fetchConversation("conv_abc")).isInstanceOf(ElevenLabsException.class);
+        assertThatThrownBy(() -> client().fetchConversation(config, "conv_abc")).isInstanceOf(ElevenLabsException.class);
     }
 }

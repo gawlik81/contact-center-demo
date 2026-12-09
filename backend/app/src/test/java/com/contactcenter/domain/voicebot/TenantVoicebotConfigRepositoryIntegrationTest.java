@@ -424,7 +424,8 @@ class TenantVoicebotConfigRepositoryIntegrationTest {
         assertThat(provider.isAiAgentsAllowed(tenantA)).isTrue();
         assertThat(new VoicebotAvailability(provider,
                 org.mockito.Mockito.mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
-                new io.micrometer.core.instrument.simple.SimpleMeterRegistry()).isActive(tenantA))
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+                new VoicebotPlatformProperties()).isActive(tenantA))
                 .as("flag + enabled + complete config on the real database").isTrue();
 
         for (int i = 0; i < 10; i++) {

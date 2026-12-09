@@ -83,7 +83,21 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
                               AuditLogService auditLogService,
                               ObjectMapper objectMapper,
                               @Value("${app.base-url:http://localhost:8080}") String appBaseUrl,
-                              @Value("${voicebot.platform.global-max-concurrent-calls:#{null}}") Integer platformCeiling,
+                              VoicebotPlatformProperties platformProperties,
+                              Environment environment) {
+        // single source of truth shared with the slot counter (BE-327)
+        this(repository, tenantService, auditLogService, objectMapper, appBaseUrl,
+                platformProperties.getGlobalMaxConcurrentCalls(), environment,
+                Clock.systemUTC());
+    }
+
+    /** Explicit ceiling (tests); production takes it from {@link VoicebotPlatformProperties}. */
+    VoicebotConfigServiceImpl(TenantVoicebotConfigRepository repository,
+                              TenantService tenantService,
+                              AuditLogService auditLogService,
+                              ObjectMapper objectMapper,
+                              String appBaseUrl,
+                              Integer platformCeiling,
                               Environment environment) {
         this(repository, tenantService, auditLogService, objectMapper, appBaseUrl, platformCeiling, environment,
                 Clock.systemUTC());
@@ -113,7 +127,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
             log.warn("[VoicebotConfig] app.base-url is blank or the ngrok default in the prod profile: webhook URLs "
                     + "are withheld from the API (set APP_BASE_URL)");
         }
-        // BE-327/BE-323 own this property; until then it is optional and absent = no platform ceiling.
+        // VoicebotPlatformProperties#globalMaxConcurrentCalls (BE-323); null = no platform ceiling.
         this.platformCeiling = platformCeiling != null && platformCeiling > 0 ? platformCeiling : null;
     }
 

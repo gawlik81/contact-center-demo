@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Component
-@ConditionalOnElevenLabsPoc
+@ConditionalOnElevenLabsPocBridge
 public class ElevenLabsWebhookSignature {
 
     static final Duration MAX_AGE = Duration.ofMinutes(30);

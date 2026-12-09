@@ -2,6 +2,7 @@ package com.contactcenter.domain.voicebot.elevenlabs;
 
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.telephony.CallSession;
+import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -64,11 +65,8 @@ class ElevenLabsVoicebotTest {
         when(ops.get(anyString())).thenAnswer(i -> redisData.get(i.<String>getArgument(0)));
         when(redis.delete(anyString())).thenAnswer(i -> redisData.remove(i.<String>getArgument(0)) != null);
 
-        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
-        properties.setTenantId(TENANT);
-        properties.setReadTimeout(Duration.ofSeconds(4));
         store = new ElevenLabsBotSessionStore(redis, JsonMapper.builder().build());
-        voicebot = new ElevenLabsVoicebot(properties, client, store, telephony, events, BASE + "/");
+        voicebot = new ElevenLabsVoicebot(PocBridgeFixtures.bridge(TENANT), new VoicebotPlatformProperties(), client, store, telephony, events, BASE + "/");
         callSessionOf(TENANT);
     }
 
@@ -94,7 +92,7 @@ class ElevenLabsVoicebotTest {
     @SuppressWarnings("unchecked")
     void connects() {
         ArgumentCaptor<Map<String, String>> variables = ArgumentCaptor.forClass(Map.class);
-        when(client.registerCall(eq("+48111111111"), eq("+48222222222"), variables.capture(),
+        when(client.registerCall(any(), eq("+48111111111"), eq("+48222222222"), variables.capture(),
                 eq(Duration.ofSeconds(2))))
                 .thenAnswer(i -> {
                     assertThat(redisData).as("session exists before ElevenLabs learns the token").hasSize(1);
@@ -117,11 +115,11 @@ class ElevenLabsVoicebotTest {
     @Test
     @DisplayName("blad register-call: pusty wynik, brak etapu VOICEBOT, sesja bota usunieta")
     void registerFails() {
-        when(client.registerCall(any(), any(), any(), any())).thenThrow(new ElevenLabsException("register-call returned HTTP 500"));
+        when(client.registerCall(any(), any(), any(), any(), any())).thenThrow(new ElevenLabsException("register-call returned HTTP 500"));
 
         assertThat(voicebot.connect(handoff())).isEmpty();
         verifyNoInteractions(events);
-        verify(client).registerCall(any(), any(), any(), any());
+        verify(client).registerCall(any(), any(), any(), any(), any());
         assertThat(redisData).isEmpty();
     }
 
@@ -141,7 +139,7 @@ class ElevenLabsVoicebotTest {
     void retriesOnceWithNewToken() {
         ArgumentCaptor<Map<String, String>> variables = ArgumentCaptor.forClass(Map.class);
         ArgumentCaptor<Duration> timeouts = ArgumentCaptor.forClass(Duration.class);
-        when(client.registerCall(any(), any(), variables.capture(), timeouts.capture()))
+        when(client.registerCall(any(), any(), any(), variables.capture(), timeouts.capture()))
                 .thenThrow(new ElevenLabsException("register-call timed out", null, true))
                 .thenReturn(new ElevenLabsClient.RegisteredCall(AGENT_TWIML, "conv_2"));
 
@@ -160,12 +158,12 @@ class ElevenLabsVoicebotTest {
     @Test
     @DisplayName("BE-308: dwa timeouty - dwie proby, zaden token nie zostaje")
     void givesUpAfterSecondTimeout() {
-        when(client.registerCall(any(), any(), any(), any()))
+        when(client.registerCall(any(), any(), any(), any(), any()))
                 .thenThrow(new ElevenLabsException("register-call timed out", null, true));
 
         assertThat(voicebot.connect(handoff())).isEmpty();
 
-        verify(client, times(2)).registerCall(any(), any(), any(), any());
+        verify(client, times(2)).registerCall(any(), any(), any(), any(), any());
         assertThat(redisData).isEmpty();
         verifyNoInteractions(events);
     }
@@ -173,7 +171,7 @@ class ElevenLabsVoicebotTest {
     @Test
     @DisplayName("nieudane usuniecie sesji nie wyrzuca wyjatku")
     void deleteFailureIsSwallowed() {
-        when(client.registerCall(any(), any(), any(), any())).thenThrow(new ElevenLabsException("boom"));
+        when(client.registerCall(any(), any(), any(), any(), any())).thenThrow(new ElevenLabsException("boom"));
         when(redis.delete(anyString())).thenThrow(new IllegalStateException("redis down"));
 
         assertThat(voicebot.connect(handoff())).isEmpty();
@@ -216,7 +214,7 @@ class ElevenLabsVoicebotTest {
     }
 
     private void registerReturns(String conversationId) {
-        when(client.registerCall(any(), any(), any(), any()))
+        when(client.registerCall(any(), any(), any(), any(), any()))
                 .thenReturn(new ElevenLabsClient.RegisteredCall(AGENT_TWIML, conversationId));
     }
 
@@ -236,7 +234,7 @@ class ElevenLabsVoicebotTest {
     @Test
     @DisplayName("BE-308: </Response > z bialym znakiem tez dostaje <Redirect>")
     void closingTagWithWhitespace() {
-        when(client.registerCall(any(), any(), any(), any())).thenReturn(
+        when(client.registerCall(any(), any(), any(), any(), any())).thenReturn(
                 new ElevenLabsClient.RegisteredCall("<Response><Connect/></Response >", "conv_1"));
 
         assertThat(voicebot.connect(handoff())).hasValueSatisfying(twiml -> assertThat(twiml)

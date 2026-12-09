@@ -184,7 +184,7 @@ class ElevenLabsPocFlowE2ETest {
         registry.add("elevenlabs.poc.api-key", () -> API_KEY);
         registry.add("elevenlabs.poc.tool-secret", () -> TOOL_SECRET);
         registry.add("elevenlabs.poc.webhook-secret", () -> WEBHOOK_SECRET);
-        registry.add("elevenlabs.poc.base-url", ELEVENLABS::url);
+        registry.add("voicebot.platform.base-urls.US", ELEVENLABS::url);
     }
 
     @MockitoBean(name = "taskScheduler")

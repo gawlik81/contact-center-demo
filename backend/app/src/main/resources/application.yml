@@ -715,16 +715,29 @@ server:
 voicebot:
   enabled: ${VOICEBOT_ENABLED:false}
   url: ${VOICEBOT_URL:http://localhost:8001}
-  # BE-322: tool secret of the per-tenant ElevenLabs configuration (no secret values here)
+  # BE-323: platform settings of the per-tenant ElevenLabs voicebot (EPIC-35). No secrets, no tenant ids.
+  # Base URLs per region (US/EU/IN/SG) have built-in defaults (voicebot.platform.base-urls.<REGION>, https only).
+  platform:
+    enabled: ${VOICEBOT_PLATFORM_ENABLED:true}                       # kill switch: false = no tenant uses the bot
+    connect-timeout: ${VOICEBOT_PLATFORM_CONNECT_TIMEOUT:2s}         # max 2s
+    read-timeout: ${VOICEBOT_PLATFORM_READ_TIMEOUT:4s}               # max 4s, whole response
+    slot-ttl: ${VOICEBOT_PLATFORM_SLOT_TTL:PT20M}                    # slot without release expires (BE-327)
+    global-max-concurrent-calls: ${VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS:}  # empty = no ceiling (BE-327)
+    tool-secret-grace: ${VOICEBOT_TOOL_SECRET_GRACE:PT24H}           # old tool secret stays valid after a rotation (max 7 days)
+    base-urls:
+      # TODO(BE-324/BE-331): drop the deprecated ELEVENLABS_BASE_URL (still passed by docker-compose.local-demo.yml
+      # and used by the PoC network-failure test plan); EU/IN/SG keep the built-in defaults.
+      US: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io}
+  # BE-322: rotation limiter of the tool secret
   tool-secret:
-    transition-window: ${VOICEBOT_TOOL_SECRET_TRANSITION_WINDOW:PT24H}   # old secret stays valid after a rotation (max 7 days)
     rotation-limit-per-window: ${VOICEBOT_TOOL_SECRET_ROTATION_LIMIT:5}   # rotations per tenant per window
     rotation-limit-window: ${VOICEBOT_TOOL_SECRET_ROTATION_LIMIT_WINDOW:PT1H}
 
 # =============================================================================
-# ElevenLabs voicebot PoC (EPIC-34, BE-304). Off by default. With enabled=true the
-# application refuses to start without tenant-id, agent-id, api-key and tool-secret.
-# Secrets come from the environment only - never put values here.
+# DEPRECATED (BE-323) ElevenLabs voicebot PoC (EPIC-34). Off by default. Read only by the
+# temporary bridge ElevenLabsPocBridge (region US) until BE-324/BE-331; an incomplete
+# configuration no longer stops startup, it leaves the PoC bot inactive.
+# base-url and timeouts moved to voicebot.platform.*. Secrets come from the environment only.
 # =============================================================================
 elevenlabs:
   poc:
@@ -734,9 +747,6 @@ elevenlabs:
     api-key: ${ELEVENLABS_API_KEY:}
     tool-secret: ${ELEVENLABS_TOOL_SECRET:}        # header of the agent's webhook tool, min. 32 chars
     webhook-secret: ${ELEVENLABS_WEBHOOK_SECRET:}  # post-call webhook; optional, without it deliveries get 503
-    base-url: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io}  # https; http only for loopback
-    connect-timeout: ${ELEVENLABS_CONNECT_TIMEOUT:2s}  # max 2s
-    read-timeout: ${ELEVENLABS_READ_TIMEOUT:4s}        # max 4s, whole response
 
 # =============================================================================
 # Progressive Dialer – silnik automatycznego dzwonienia (BE-024)

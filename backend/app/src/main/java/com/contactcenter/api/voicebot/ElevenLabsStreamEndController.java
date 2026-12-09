@@ -1,7 +1,7 @@
 package com.contactcenter.api.voicebot;
 
 import com.contactcenter.api.telephony.TwilioWebhookSignatureVerifier;
-import com.contactcenter.domain.voicebot.elevenlabs.ConditionalOnElevenLabsPoc;
+import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsStreamEndService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot;
 import io.swagger.v3.oas.annotations.Operation;
@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * ({@code /api/telephony/webhook/**}) authenticated by {@code X-Twilio-Signature}.
  */
 @RestController
-@ConditionalOnElevenLabsPoc
+@ConditionalOnVoicebotEnabled
 @Tag(name = "Twilio Webhook")
 public class ElevenLabsStreamEndController {
 

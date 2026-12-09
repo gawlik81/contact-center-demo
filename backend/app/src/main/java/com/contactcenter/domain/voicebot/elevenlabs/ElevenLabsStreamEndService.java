@@ -1,5 +1,7 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
+import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.Fallback;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.FallbackReason;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +33,7 @@ import java.util.UUID;
  */
 @Slf4j
 @Service
-@ConditionalOnElevenLabsPoc
+@ConditionalOnVoicebotEnabled
 public class ElevenLabsStreamEndService {
 
     /**
@@ -48,20 +50,20 @@ public class ElevenLabsStreamEndService {
     static final String UNAVAILABLE_TWIML = XML + "<Response><Say language=\"pl-PL\">Przepraszamy, nie możemy teraz "
             + "połączyć z konsultantem. Prosimy zadzwonić później.</Say><Hangup/></Response>";
 
-    private final ElevenLabsPocProperties properties;
+    private final ElevenLabsPocBridge pocBridge;
     private final ElevenLabsBotSessionStore sessionStore;
     private final ElevenLabsClient client;
     private final ElevenLabsEscalationService escalationService;
     private final ElevenLabsHandoffStore handoffStore;
     private final String baseUrl;
 
-    ElevenLabsStreamEndService(ElevenLabsPocProperties properties,
+    ElevenLabsStreamEndService(ElevenLabsPocBridge pocBridge,
                                ElevenLabsBotSessionStore sessionStore,
                                ElevenLabsClient client,
                                ElevenLabsEscalationService escalationService,
                                ElevenLabsHandoffStore handoffStore,
                                @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
-        this.properties = properties;
+        this.pocBridge = pocBridge;
         this.sessionStore = sessionStore;
         this.client = client;
         this.escalationService = escalationService;
@@ -69,8 +71,9 @@ public class ElevenLabsStreamEndService {
         this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
     }
 
+    /** TODO(BE-324): replace with a per-tenant check (a session of the tenant is enough to finish its call). */
     public boolean handles(UUID tenantId) {
-        return properties.getTenantId().equals(tenantId);
+        return pocBridge.handles(tenantId);
     }
 
     private enum Decision { HANGUP_END_CALL, RECHECK, QUEUE, BUSY_RETRY, ERROR_RETRY, UNAVAILABLE }
@@ -171,7 +174,13 @@ public class ElevenLabsStreamEndService {
 
     private Optional<ElevenLabsClient.Conversation> read(ElevenLabsBotSession session) {
         try {
-            return Optional.of(client.fetchConversation(session.conversationId()));
+            VoicebotRuntimeConfig config = pocBridge.runtimeConfig(session.tenantId()).orElse(null);
+            if (config == null) {
+                log.warn("[ElevenLabs] Conversation not readable, no configuration for the tenant: contactId={}",
+                        session.contactId());
+                return Optional.empty();
+            }
+            return Optional.of(client.fetchConversation(config, session.conversationId()));
         } catch (ElevenLabsException e) {
             log.warn("[ElevenLabs] Conversation not readable: contactId={}, error={}",
                     session.contactId(), e.getMessage());
@@ -181,7 +190,7 @@ public class ElevenLabsStreamEndService {
 
     private String redirectTwiml(int pauseSeconds, int attempt, long started, boolean retried) {
         return XML + "<Response><Pause length=\"" + pauseSeconds + "\"/><Redirect method=\"POST\">"
-                + baseUrl + ElevenLabsVoicebot.STREAM_END_PATH + "?tenantId=" + properties.getTenantId()
+                + baseUrl + ElevenLabsVoicebot.STREAM_END_PATH + "?tenantId=" + pocBridge.tenantId()
                 + "&amp;attempt=" + attempt + "&amp;since=" + started + (retried ? "&amp;retried=true" : "") + "</Redirect></Response>";
     }
 }

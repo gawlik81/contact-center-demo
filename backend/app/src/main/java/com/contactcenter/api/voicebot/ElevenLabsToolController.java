@@ -1,6 +1,6 @@
 package com.contactcenter.api.voicebot;
 
-import com.contactcenter.domain.voicebot.elevenlabs.ConditionalOnElevenLabsPoc;
+import com.contactcenter.domain.voicebot.elevenlabs.ConditionalOnElevenLabsPocBridge;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsHandoffContext;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPocProperties;
@@ -32,7 +32,7 @@ import java.util.Map;
 @Slf4j
 @RestController
 @RequestMapping("/api/webhooks/elevenlabs/tools")
-@ConditionalOnElevenLabsPoc
+@ConditionalOnElevenLabsPocBridge
 @Tag(name = "ElevenLabs tools", description = "Webhook tools of the ElevenLabs voicebot PoC")
 public class ElevenLabsToolController {
 
@@ -70,7 +70,9 @@ public class ElevenLabsToolController {
                              ObjectMapper objectMapper) {
         this.escalationService = escalationService;
         this.objectMapper = objectMapper;
-        this.secretDigest = sha256(properties.getToolSecret());
+        // an unset secret rejects every request (the PoC is then inactive; no NPE, no startup failure)
+        this.secretDigest = properties.getToolSecret() == null || properties.getToolSecret().isBlank()
+                ? new byte[0] : sha256(properties.getToolSecret().strip());
     }
 
     @PostMapping("/escalate")

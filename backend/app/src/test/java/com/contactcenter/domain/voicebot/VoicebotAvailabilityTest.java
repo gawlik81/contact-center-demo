@@ -30,11 +30,27 @@ class VoicebotAvailabilityTest {
         gate = mock(com.contactcenter.domain.tenant.TenantStatusGate.class);
         registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
         clockNanos = new java.util.concurrent.atomic.AtomicLong(1_000_000_000_000L);
-        availability = new VoicebotAvailability(provider, gate, registry, clockNanos::get);
+        availability = new VoicebotAvailability(provider, gate, registry,
+                new VoicebotPlatformProperties(), clockNanos::get);
     }
 
     private double errors() {
         return registry.counter(VoicebotAvailability.METRIC_ERRORS).count();
+    }
+
+    @Test
+    @DisplayName("BE-323: kill switch voicebot.platform.enabled=false = false dla kazdego tenanta, bez dotykania bazy")
+    void killSwitchDisablesEveryTenant() {
+        VoicebotPlatformProperties platform = new VoicebotPlatformProperties();
+        platform.setEnabled(false);
+        availability = new VoicebotAvailability(provider, gate, registry, platform, clockNanos::get);
+        given(true, config(true, "agent", "key", true, "whsec"));
+
+        assertThat(availability.isActive(TENANT)).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(provider, gate);
+
+        platform.setEnabled(true);
+        assertThat(availability.isActive(TENANT)).as("bez zmian w bazie wlaczenie przywraca bota").isTrue();
     }
 
     @Test

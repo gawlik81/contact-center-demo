@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 4 | 1 | 11 | 0 | 16 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 5 | 1 | 10 | 0 | 16 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -69,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
-| **RAZEM** | | **253** | **3** | **78** | **3** | **337** | |
+| **RAZEM** | | **254** | **3** | **77** | **3** | **337** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -253,7 +253,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | 🔧 W toku |
 | BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | 🔧 W toku |
 | BE-322 | Sekrety: rotacja tool secret, sekret post-call webhooka | ✅ Ukończone |
-| BE-323 | Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta | ⬜ Do zrobienia |
+| BE-323 | Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta | ✅ Ukończone |
 | BE-324 | Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta | ⬜ Do zrobienia |
 | BE-325 | Narzędzie `escalate`: sekret per tenant, tenant z adresu | ⬜ Do zrobienia |
 | BE-326 | Post-call webhook: podpis HMAC sekretem tenanta | ⬜ Do zrobienia |
@@ -13280,7 +13280,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 | OD-15 | Wersjonowanie i audyt | `@Version` (optymistyczne blokowanie) + dziennik audytu bez wartości sekretów; bez tabeli historii | DB-109, BE-321 |
 | OD-16 | Wyłączenie a usunięcie konfiguracji | Wyłączenie (`enabled=false` lub brak uprawnienia): nowe rozmowy do kolejki/Whisper, rozmowy w toku i spóźnione post-call dokończone; usunięcie: twarde usunięcie sekretów, spóźnione dostawy odrzucane (401) | BE-321, BE-324, BE-326 |
 | OD-17 | Migracja z env | Jednorazowy, jawnie włączany import dla tenanta PoC, jedno wydanie okresu przejściowego, potem usunięcie (BE-333); tenant PoC dostaje `ai_agents_enabled=true` | BE-331, BE-333 |
-| OD-18 | Przełącznik awaryjny platformy | `VOICEBOT_ENABLED` (domyślnie true): false wyłącza bota u wszystkich tenantów bez zmian w bazie | BE-323 |
+| OD-18 | Przełącznik awaryjny platformy | `VOICEBOT_PLATFORM_ENABLED` / `voicebot.platform.enabled` (domyślnie true, zmiana wymaga restartu): false wyłącza bota u wszystkich tenantów bez zmian w bazie; to NIE jest `VOICEBOT_ENABLED` (Python ASR/NLU, BE-014, domyślnie false) | BE-323 |
 | OD-19 | Język komunikatów o limicie | Po polsku jak BE-308; język per tenant poza zakresem epiku | BE-328 |
 
 ---
@@ -13430,26 +13430,35 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-319, BE-318
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5395 testów)
 **Blokuje:** BE-324, BE-326, BE-330
 **Agent:** `backend-dev-expert`
 
-**Opis:** Zastąpić `ElevenLabsPocProperties` (jeden tenant, jeden klucz, `@PostConstruct` zatrzymujące start) właściwościami platformy `VoicebotPlatformProperties` (prefiks np. `voicebot`): mapa dozwolonych adresów bazowych per region (`US` = `https://api.elevenlabs.io`, `EU` = `https://api.eu.residency.elevenlabs.io`, `IN` = `https://api.in.residency.elevenlabs.io`, `SG` = `https://api.sg.residency.elevenlabs.io`; wszystkie https, http tylko dla loopback w testach) zamiast jednego `base-url`, `connect-timeout`/`read-timeout` (limity jak w BE-304: ≤ 2 s / ≤ 4 s), `slot-ttl`, `global-max-concurrent-calls` (sufit, BE-327), `tool-secret-grace` (24 h), przełącznik awaryjny `voicebot.enabled` (domyślnie true; false = żaden tenant nie używa bota). Bez sekretów i bez `tenantId` w env. `ElevenLabsClient` pobiera klucz API i `agent_id` per wywołanie (z `VoicebotRuntimeConfig`), zamiast ze wspólnych właściwości; budżet czasu register-call bez zmian. Beany bota przestają być warunkowane `elevenlabs.poc.enabled`: `ConditionalOnElevenLabsPoc` zastąpiony warunkiem przełącznika awaryjnego. Walidacja startu (zatrzymanie aplikacji) znika — niekompletna konfiguracja tenanta daje stan „nieaktywny” (BE-319), nie błąd startu. Stare właściwości `elevenlabs.poc.*` pozostają czytane tylko przez importer z BE-331 (oznaczone `@Deprecated`). **Region (wynik BE-318):** `ElevenLabsClient` wybiera adres bazowy z regionu tenanta (`VoicebotRuntimeConfig.region`) wyłącznie z mapy platformy; tenant nie podaje adresu (OD-10: wybiera region z listy). Klucz jest związany z regionem, więc błędny region objawia się jako 401. **Błąd register-call:** ElevenLabs nie dokumentuje kodu odpowiedzi przy przekroczeniu limitu (BE-318), więc każdy nie-2xx, timeout i błąd parsowania TwiML traktować jako awarię bota z fallbackiem do kolejki konsultantów (jak w BE-308), bez zakładania konkretnego kodu.
+**Opis:** Zastąpić `ElevenLabsPocProperties` (jeden tenant, jeden klucz, `@PostConstruct` zatrzymujące start) właściwościami platformy `VoicebotPlatformProperties` (prefiks np. `voicebot`): mapa dozwolonych adresów bazowych per region (`US` = `https://api.elevenlabs.io`, `EU` = `https://api.eu.residency.elevenlabs.io`, `IN` = `https://api.in.residency.elevenlabs.io`, `SG` = `https://api.sg.residency.elevenlabs.io`; wszystkie https, http tylko dla loopback w testach) zamiast jednego `base-url`, `connect-timeout`/`read-timeout` (limity jak w BE-304: ≤ 2 s / ≤ 4 s), `slot-ttl`, `global-max-concurrent-calls` (sufit, BE-327), `tool-secret-grace` (24 h), przełącznik awaryjny `voicebot.platform.enabled` (env `VOICEBOT_PLATFORM_ENABLED`, domyślnie true, zmiana wymaga restartu; false = żaden tenant nie używa bota; różny od `VOICEBOT_ENABLED` z BE-014). Bez sekretów i bez `tenantId` w env. `ElevenLabsClient` pobiera klucz API i `agent_id` per wywołanie (z `VoicebotRuntimeConfig`), zamiast ze wspólnych właściwości; budżet czasu register-call bez zmian. Beany bota przestają być warunkowane `elevenlabs.poc.enabled`: `ConditionalOnElevenLabsPoc` zastąpiony warunkiem przełącznika awaryjnego. Walidacja startu (zatrzymanie aplikacji) znika — niekompletna konfiguracja tenanta daje stan „nieaktywny” (BE-319), nie błąd startu. Stare właściwości `elevenlabs.poc.*` pozostają czytane tylko przez importer z BE-331 (oznaczone `@Deprecated`). **Region (wynik BE-318):** `ElevenLabsClient` wybiera adres bazowy z regionu tenanta (`VoicebotRuntimeConfig.region`) wyłącznie z mapy platformy; tenant nie podaje adresu (OD-10: wybiera region z listy). Klucz jest związany z regionem, więc błędny region objawia się jako 401. **Błąd register-call:** ElevenLabs nie dokumentuje kodu odpowiedzi przy przekroczeniu limitu (BE-318), więc każdy nie-2xx, timeout i błąd parsowania TwiML traktować jako awarię bota z fallbackiem do kolejki konsultantów (jak w BE-308), bez zakładania konkretnego kodu.
 
 **Kryteria akceptacji:**
-- [ ] Aplikacja startuje bez żadnej zmiennej `ELEVENLABS_*`; testy `FullApplicationContextStartupTest`/`ElevenLabsPocConfigurationTest` zaktualizowane
-- [ ] Klient używa klucza i agenta wskazanego tenanta (test z dwoma tenantami i `MockWebServer`: nagłówek `xi-api-key` i `agent_id` zgodne z tenantem wywołania)
-- [ ] `base_url` i limity czasu walidowane jak w BE-304 (nie zwiększone ponad limity)
-- [ ] Klucz API nie pojawia się w logach, wyjątkach ani `toString()` (test, jak dla `ElevenLabsClientTest`)
-- [ ] Przełącznik awaryjny `voicebot.enabled=false` wyłącza bota dla wszystkich tenantów bez zmian w bazie
-- [ ] Każdy nie-2xx, timeout i niepoprawny TwiML z register-call kończy się fallbackiem do kolejki (test z kodami 4xx/5xx i ciałem nie-TwiML)
-- [ ] Adres bazowy zawsze z mapy regionów platformy; region spoza mapy niemożliwy do ustawienia (test)
+- [x] Aplikacja startuje bez żadnej zmiennej `ELEVENLABS_*`; testy `FullApplicationContextStartupTest`/`ElevenLabsPocConfigurationTest` zaktualizowane
+- [x] Klient używa klucza i agenta wskazanego tenanta (test z dwoma tenantami i lokalnym serwerem JDK `HttpServer` — `MockWebServer` nie jest zależnością projektu: nagłówek `xi-api-key` i `agent_id` zgodne z tenantem wywołania)
+- [x] `base_url` i limity czasu walidowane jak w BE-304 (nie zwiększone ponad limity)
+- [x] Klucz API nie pojawia się w logach, wyjątkach ani `toString()` (test, jak dla `ElevenLabsClientTest`)
+- [x] Przełącznik awaryjny `voicebot.platform.enabled=false` (patrz odstępstwo w „Implementacji”) wyłącza bota dla wszystkich tenantów bez zmian w bazie
+- [x] Każdy nie-2xx, timeout i niepoprawny TwiML z register-call kończy się fallbackiem do kolejki (test z kodami 4xx/5xx i ciałem nie-TwiML)
+- [x] Adres bazowy zawsze z mapy regionów platformy; region spoza mapy niemożliwy do ustawienia (test)
 
 **Definicja ukończenia (DoD):** testy jednostkowe, code review.
 **Zależności:** `Zależy od` BE-319, BE-318; `Blokuje` BE-324, BE-326, BE-330.
-**Uwaga z review BE-319 (2026-12-09):** `VoicebotAvailability` należy rozszerzyć o przełącznik awaryjny `voicebot.enabled`; limit tempa przed `find` na ścieżkach webhooków (S4).
+**Uwaga z review BE-319 (2026-12-09):** `VoicebotAvailability` należy rozszerzyć o przełącznik awaryjny `voicebot.platform.enabled` (env `VOICEBOT_PLATFORM_ENABLED`, domyślnie true, wymaga restartu; różny od `VOICEBOT_ENABLED` z BE-014); limit tempa przed `find` na ścieżkach webhooków (S4).
 
 **Uwaga z review BE-321 (2026-12-09):** `VoicebotConfigServiceImpl` (BE-321) czyta sufit platformy z zgadniętej właściwości `voicebot.platform.global-max-concurrent-calls` (opcjonalna, brak = bez sufitu). Przy wprowadzaniu `VoicebotPlatformProperties` (BE-323) / egzekwowaniu sufitu (BE-327) przenieść ją do wspólnego beana właściwości platformy i dodać test spójności (jedno źródło prawdy dla `effectiveMaxConcurrentCalls` i licznika slotów).
+
+**Implementacja (2026-12-09, gotowe do code review):**
+- `VoicebotPlatformProperties` (prefiks `voicebot.platform`): mapa `base-urls` region → adres (US/EU/IN/SG, https; http tylko loopback), `connect-timeout` ≤ 2 s, `read-timeout` ≤ 4 s, `slot-ttl` (20 min), `global-max-concurrent-calls` (opcjonalny; ≤ 0 = brak sufitu), `tool-secret-grace` (24 h, max 7 dni), przełącznik awaryjny `enabled`. Niepoprawne wartości PLATFORMY zatrzymują start; niekompletna konfiguracja tenanta nigdy. Adres wyłącznie przez `baseUrl(VoicebotRegion)`; region spoza enuma/mapy niemożliwy (klucz spoza enuma nie wiąże się, brak wpisu = błąd walidacji).
+- **Odstępstwo od opisu: przełącznik to `voicebot.platform.enabled` (env `VOICEBOT_PLATFORM_ENABLED`), nie `voicebot.enabled`.** `voicebot.enabled` (domyślnie false) już przełącza osobną mikrousługę Python ASR/NLU (BE-014: `VoicebotClientImpl` `@ConditionalOnProperty`, `TwilioRecordingDownloadServiceImpl`, `IvrEngineServiceImpl`); zmiana jego domyślnej wartości na true uruchomiłaby ten klient wszędzie. OD-18 (`VOICEBOT_ENABLED`) do uzgodnienia z właścicielem.
+- `ConditionalOnVoicebotEnabled` zastępuje `ConditionalOnElevenLabsPoc` (beany: `ElevenLabsClient`, magazyny sesji/handoffu, `ElevenLabsVoicebot`, `ElevenLabsStreamEndService`/kontroler, `ElevenLabsEscalationService`, `ElevenLabsPostCallService`). `VoicebotAvailability#isActive` sprawdza przełącznik jako pierwszy (bez dotykania bazy).
+- `ElevenLabsClient#registerCall/fetchConversation` przyjmują `VoicebotRuntimeConfig` (klucz, agent, region per wywołanie); adres z mapy platformy; klucz tylko w nagłówku `xi-api-key`, nigdy w logach/wyjątkach/`toString()`; nieużywalny klucz/region/agent = `ElevenLabsException` bez wysłania żądania.
+- `voicebot.tool-secret.transition-window` zastąpione przez `voicebot.platform.tool-secret-grace` (`VoicebotSecretServiceImpl`); `VoicebotConfigServiceImpl` czyta sufit z `VoicebotPlatformProperties` (zamiast zgadniętej `@Value`); test spójności `VoicebotPlatformPropertiesConsistencyTest`.
+- Walidacja startu `elevenlabs.poc.*` usunięta.
+- **TYMCZASOWY most dla lokalnego dema (TODO(BE-324/BE-331)):** `ElevenLabsPocProperties` (`@Deprecated`, bez `base-url`/timeoutów, bez walidacji) + `ElevenLabsPocBridge` (`@Deprecated`) budują `VoicebotRuntimeConfig` (region US) z `elevenlabs.poc.*` dla istniejącej ścieżki PoC (`ElevenLabsVoicebot#handles`/`connect`, `ElevenLabsStreamEndService`, eskalacja, post-call). Niekompletne PoC = most nieaktywny + WARN z nazwami zmiennych (nie błąd startu). Trasy na starych globalnych sekretach (tool, post-call, `ElevenLabsWebhookSignature`) istnieją tylko przy `ConditionalOnElevenLabsPocBridge` (przełącznik włączony ORAZ `elevenlabs.poc.enabled=true`). `application.yml`: `voicebot.platform.base-urls.US` nadal bierze `ELEVENLABS_BASE_URL` (docker-compose.local-demo.yml, plan testów PoC); `ELEVENLABS_CONNECT_TIMEOUT`/`ELEVENLABS_READ_TIMEOUT` nie mają już efektu (limity: `VOICEBOT_PLATFORM_*`). BE-324 usuwa most i `handles`, BE-331 importer, BE-325/BE-326 trasy per tenant.
 ---
 
 ### BE-324 – Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta zamiast „tenanta PoC”
@@ -13470,8 +13479,9 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 - [ ] Wyłączenie konfiguracji w trakcie rozmowy nie zrywa jej: eskalacja i stream-end działają do końca sesji
 - [ ] Brak `contactId`, brak kolejki i fallback BE-308 zachowują się jak przed zmianą
 - [ ] Żadne odwołanie do `ElevenLabsPocProperties#getTenantId` w kodzie produkcyjnym (poza importerem BE-331)
+- [ ] Zmienna `ELEVENLABS_BASE_URL` usunięta z `application.yml` (`voicebot.platform.base-urls.US`) i z `docker-compose.local-demo.yml`
 
-**Definicja ukończenia (DoD):** testy jednostkowe i przepływowe, code review.
+**Definicja ukończenia (DoD):** testy jednostkowe i przepływowe, code review; przełącznik awaryjny usuwa też `ElevenLabsStreamEndController` (rozmowy w toku dostają 404 na `Redirect` po restarcie) — świadomie albo trasa zostaje poza przełącznikiem; `IvrEngineServiceImpl` ma `@Autowired(required = false) ElevenLabsVoicebot`, więc przejście na `VoicebotAvailability#isActive` wymaga sprawdzenia null (inaczej NPE).
 **Zależności:** `Zależy od` BE-319, BE-323; `Blokuje` BE-328, BE-331.
 
 ---
@@ -13648,6 +13658,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 - [ ] `DEPLOYMENT.md` 31.1 i pliki compose zaktualizowane; instrukcja przejścia na adresy per tenant sprawdzona na local-demo
 - [ ] Brak importu przy `voicebot.legacy-import.enabled=false` (domyślnie) — start czysty bez zmiennych
 - [ ] Zaimportowana konfiguracja ma `region = US`
+- [ ] `ELEVENLABS_BASE_URL` usunięta z `application.yml`, compose i `DEPLOYMENT.md` (nadpisuje adres US dla WSZYSTKICH tenantów US)
 
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, dokumentacja, próba na local-demo.
 **Zależności:** `Zależy od` BE-324, BE-325, BE-326; `Blokuje` BE-333.

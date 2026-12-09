@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
@@ -45,7 +46,7 @@ import java.util.UUID;
  */
 @Slf4j
 @Service
-@ConditionalOnElevenLabsPoc
+@ConditionalOnVoicebotEnabled
 public class ElevenLabsEscalationService {
 
     public enum Outcome {
@@ -105,7 +106,7 @@ public class ElevenLabsEscalationService {
             Duration.ofSeconds(40), Duration.ofSeconds(60));
     private static final Duration DUPLICATE_POLL = Duration.ofMillis(100);
 
-    private final ElevenLabsPocProperties properties;
+    private final ElevenLabsPocBridge pocBridge;
     private final ElevenLabsBotSessionStore sessionStore;
     private final ElevenLabsHandoffStore handoffStore;
     private final TelephonyAdapter telephonyAdapter;
@@ -122,7 +123,7 @@ public class ElevenLabsEscalationService {
      */
     private Duration duplicateWait = Duration.ofSeconds(12);
 
-    ElevenLabsEscalationService(ElevenLabsPocProperties properties,
+    ElevenLabsEscalationService(ElevenLabsPocBridge pocBridge,
                                 ElevenLabsBotSessionStore sessionStore,
                                 ElevenLabsHandoffStore handoffStore,
                                 TelephonyAdapter telephonyAdapter,
@@ -133,7 +134,7 @@ public class ElevenLabsEscalationService {
                                 RabbitTemplate rabbitTemplate,
                                 TaskScheduler taskScheduler,
                                 @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
-        this.properties = properties;
+        this.pocBridge = pocBridge;
         this.sessionStore = sessionStore;
         this.handoffStore = handoffStore;
         this.telephonyAdapter = telephonyAdapter;
@@ -159,7 +160,7 @@ public class ElevenLabsEscalationService {
         UUID contactId = null;
         try {
             ElevenLabsBotSession session = sessionStore.find(sessionToken).orElse(null);
-            if (session == null || !properties.getTenantId().equals(session.tenantId())) {
+            if (session == null || !pocBridge.handles(session.tenantId())) {
                 log.warn("[ElevenLabs] escalate: unknown session or session of another tenant");
                 return Outcome.UNKNOWN_SESSION;
             }

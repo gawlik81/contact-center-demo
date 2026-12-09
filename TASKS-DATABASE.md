@@ -47,9 +47,9 @@ Legenda: ✅ ukończone · 🔧 w toku · ⬜ nie rozpoczęte · 🚫 N/A (zamkn
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 1 | 0 | 1 | ⬜ Nie rozpoczęty (wstrzymany) |
 | EPIC-32 | UX i dostępność stanowiska agenta (tylko tickety DB) | 4 | 0 | 2 | 0 | 6 | 🔧 W toku (DB-089, DB-096, DB-097, DB-099 ✅; DB-088 i DB-098 ⬜ backlog, bramkowane wolumenem; DB-088 częściowo pokryty przez V148) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy (tylko tickety DB) | 5 | 0 | 6 | 0 | 11 | 🔧 W toku (poprawka po turze 83, BE-272 (2026-12-05): nowy DB-107 ⬜ — indeks wyrażeniowy `(tenant_id, (channel_metadata->>'sip_call_id'))` na `contact` pod `findContactIdByCallSid`, bramkowany wolumenem; następny wolny DB-108; wcześniej poprawka po turze 83, BE-265 (2026-12-03): nowy DB-106 ⬜ — indeks `scheduled_callback (tenant_id, campaign_contact_record_id)` pod `EXISTS` reguły BE-265, bramkowany wolumenem, migracja V155 w chwili realizacji; poprzednio poprawka po turze 83, BE-237 (2026-12-03): DB-105 ✅ — V154 `chk_scheduled_callback_status` z `FAILED`, razem z BE-237 ✅, numer nadany i zamknięty w tej samej turze; DB-101 NIEPOTRZEBNY dla BE-237 (nie zamknięty); DB-103 ✅ — V153 `degraded_reason` pod BE-245/BE-246, numer nadany i zamknięty w turze 83; DB-104 ⬜ — zaostrzenie CHECK po wdrożeniu na wszystkie instancje; DB-090 ✅ P0, DB-100 ✅ P0 — V151 pod BE-173, numer nadany i zamknięty w turze 78; DB-102 ✅ — V152 pod BE-249, numer nadany i zamknięty w turze 82; DB-091 P1, DB-092/DB-093 P2 ⬜) |
-| EPIC-35 | Konfiguracja voicebota per tenant (tylko tickety DB) | 0 | 0 | 2 | 0 | 2 | ⬜ Nie rozpoczęty |
+| EPIC-35 | Konfiguracja voicebota per tenant (tylko tickety DB) | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony (DB-108 → V156, DB-109 → V157) |
 | Bez epiku | Bez epiku (tematy poza numerowanymi epikami) | 23 | 0 | 0 | 0 | 23 | ✅ Zakończony |
-| **RAZEM** | | **93** | **0** | **12** | **3** | **108** | |
+| **RAZEM** | | **95** | **0** | **10** | **3** | **108** | |
 
 Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) ma dwa tickety DB: DB-088 (założony 2026-10-31 z BE-157 — indeks częściowy pod `findActiveContactsForAgent`, ⬜ backlog bramkowany wolumenem) i DB-089 (2026-11-04, ✅ — kolumna `app_user.status_changed_at` pod BE-153; migracja V144); następny wolny: DB-090. BE-155 (tura 2026-10-28) zakończony BEZ migracji. EPIC-33 (skalowanie poziome, założony 2026-11-04, tura 67) ma cztery tickety DB: DB-090 (P0, tabela `shedlock`), DB-091 (P1), DB-092 i DB-093 (P2); DB-094 i DB-095 (tura 68, 2026-11-04, bugfix `fix/email-thread-preview-eml`, bez epiku, oba ✅ — V145 `email_message.eml_s3_key` i V146 funkcje RODO); następny wolny: DB-096. Tura 73 (2026-11-07): nowy DB-098 (EPIC-32 jako backlog, domena ETL/DW z EPIC-10 — indeksy wyrażeniowe `COALESCE(updated_at, created_at)` pod CDC/lag ETL; wynik CR BE-212, ⬜, bramkowany wolumenem); następny wolny: DB-099. Tura 74 (2026-11-08): bez nowych ticketów DB; DB-098 podniesiony do Should Have (zależność od BE-213 ✅ — każdy batch CDC to osobny skan z top-N sortem); następny wolny: DB-099. Tura 77 (2026-11-13): DB-090 ✅ (V149) i nowy DB-099 ✅ (V150, EPIC-32 jako backlog). Tura 78 (2026-11-14): nowy DB-100 ✅ (EPIC-33; V151 `campaign_contact.dialing_agent_id` + dwa indeksy częściowe, pod BE-173 ✅; numer nadany i zamknięty w tej samej turze); następny wolny: DB-101. Tura 82 (2026-11-26): nowy DB-102 ✅ (EPIC-33; V152 `refresh_token.session_id` pod BE-249 ✅; numer nadany i zamknięty w tej samej turze; DB-101 NIE został użyty — zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253/BE-237, które odwołują się do „DB-101 (do nadania)”); następny wolny: DB-103 (V153 wolna; DB-101 nadal do nadania przy pierwszej potrzebie migracji). Tura 83 (2026-11-28): nowy DB-103 ✅ (EPIC-33; V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅; numer nadany i zamknięty w tej samej turze) i nowy DB-104 ⬜ (zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje; zależy od DB-103 ✅); DB-101 nadal niewykorzystany (warunkowo dla BE-247/BE-251/BE-253/BE-237); następny wolny: DB-105 (V154 wolna). Poprawka po turze 83, BE-237 (2026-12-03): nowy DB-105 ✅ (EPIC-33; V154 `scheduled_callback_failed_status` — DROP + ADD `chk_scheduled_callback_status` z `FAILED`, `SET LOCAL lock_timeout = '10s'`; zrealizowany razem z BE-237 ✅; numer nadany i zamknięty w tej samej turze); DB-101 okazał się NIEPOTRZEBNY dla BE-237 (rezerwacja agenta przy callbacku zrealizowana predykatem na istniejącym `scheduled_callback.updated_at`, bez nowej tabeli/kolumny) — nie jest zamykany, zostaje do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253); DB-104 przesunięty na kolejną wolną migrację (V155); następny wolny: DB-106 (V155 wolna). EPIC-35 (2026-12-09, konfiguracja voicebota per tenant): nowe DB-108 ⬜ (`tenant.ai_agents_enabled`) i DB-109 ⬜ (tabela `tenant_voicebot_config`); V155 jest już zajęta przez `social_integration_webhook_secrets`, więc numery migracji nadać w dniu realizacji (najbliższa wolna po V155; DB-104/DB-106/DB-107 też planują migracje); następny wolny: DB-110.
 
@@ -87,8 +87,8 @@ Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-
 
 **EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych**
 
-- DB-108 – `tenant.ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE`: uprawnienie tenanta do obsługi przez agentów AI, nadawane przez platformę (poza JSONB `tenant.config`; pod BE-319/BE-320) (Must) – ⬜
-- DB-109 – Tabela `tenant_voicebot_config` (ElevenLabs per tenant: klucz API i sekret webhooka szyfrowane, skrót tool secret z oknem rotacji, `max_concurrent_calls`, `version`, RLS + FORCE; pod BE-319) (Must) – ⬜
+- DB-108 – `tenant.ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE`: uprawnienie tenanta do obsługi przez agentów AI, nadawane przez platformę (poza JSONB `tenant.config`; pod BE-319/BE-320) (Must) – 🔧
+- DB-109 – Tabela `tenant_voicebot_config` (ElevenLabs per tenant: klucz API i sekret webhooka szyfrowane, skrót tool secret z oknem rotacji, `max_concurrent_calls`, `version`, RLS + FORCE; pod BE-319) (Must) – 🔧
 
 **Poprawki (bugfix)**
 
@@ -4958,7 +4958,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 0/2** — status epiku: ⬜ Nie rozpoczęty. Opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19, tabela w BE): `TASKS-BACKEND.md`, EPIC-35. Tickety DB: DB-108 (uprawnienie „agenci AI” na tenancie) i DB-109 (tabela `tenant_voicebot_config`). Numery migracji nadać w dniu realizacji (najwyższa istniejąca: V155; sprawdzić pliki i `flyway_schema_history`, bo DB-104/DB-106/DB-107 też planują migracje). Zasady: nowy plik Flyway, nigdy edycja zastosowanej migracji; brak przeciążonych kolumn.
+**Ukończone 2/2** — status epiku: ✅ Zakończony (część DB; DB-108 → V156, DB-109 → V157). Opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19, tabela w BE): `TASKS-BACKEND.md`, EPIC-35. Tickety DB: DB-108 (uprawnienie „agenci AI” na tenancie) i DB-109 (tabela `tenant_voicebot_config`). Numery migracji nadane: DB-108 → V156, DB-109 → V157 (najwyższa wcześniej istniejąca: V155; DB-104/DB-106/DB-107 przy realizacji biorą kolejne wolne). Zasady: nowy plik Flyway, nigdy edycja zastosowanej migracji; brak przeciążonych kolumn.
 
 ### DB-108 – `tenant.ai_agents_enabled`: uprawnienie tenanta do obsługi przez agentów AI
 
@@ -4966,7 +4966,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): migracja V156; testy migracji (12), code review DB (uwagi poprawione bez drugiego przeglądu), `/verify` i zastosowanie na lokalnym demo (2026-12-09)
 **Blokuje:** BE-319, BE-320
 **Epic:** EPIC-35 Konfiguracja voicebota per tenant
 **Wykonawca:** `db-schema-architect`
@@ -4995,7 +4995,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): migracja V157 (z polem `region`); testy migracji (12), code review DB (uwagi poprawione bez drugiego przeglądu), `/verify` i zastosowanie na lokalnym demo (2026-12-09)
 **Blokuje:** BE-319
 **Epic:** EPIC-35 Konfiguracja voicebota per tenant
 **Wykonawca:** `db-schema-architect`
@@ -5005,8 +5005,9 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Zakres (nowa migracja, najbliższy wolny numer po DB-108):**
 - `id UUID PK DEFAULT gen_random_uuid()`, `tenant_id UUID NOT NULL REFERENCES tenant(tenant_id) ON DELETE CASCADE`, `CONSTRAINT uq_tenant_voicebot_config UNIQUE (tenant_id)`;
 - `provider VARCHAR(30) NOT NULL DEFAULT 'ELEVENLABS'` z `CHECK (provider IN ('ELEVENLABS'))` (VARCHAR z CHECK, nie natywny ENUM — brak kosztu mapowania, rozszerzalne kolejną migracją);
+- `region VARCHAR(2) NOT NULL DEFAULT 'US'` z `CHECK (region IN ('US','EU','IN','SG'))` (region konta ElevenLabs jest atrybutem konta/klucza, wynik BE-318; platforma wyprowadza z niego adres bazowy, tenant nie wpisuje URL; DEFAULT `US` zachowuje import PoC);
 - `enabled BOOLEAN NOT NULL DEFAULT FALSE` (przełącznik administratora tenanta);
-- `agent_id VARCHAR(100)`, `api_key_encrypted TEXT` (AES-256-GCM przez `EncryptedStringConverter`), `webhook_secret_encrypted TEXT` (nullable: ElevenLabs generuje go przy tworzeniu webhooka, więc może powstać po reszcie konfiguracji);
+- `agent_id VARCHAR(100)`, `api_key_encrypted TEXT` (AES-256-GCM przez `EncryptedStringConverter`), `webhook_secret_encrypted TEXT` (bez ograniczenia formatu — ElevenLabs go nie dokumentuje; nullable: ElevenLabs generuje go przy tworzeniu webhooka, więc może powstać po reszcie konfiguracji);
 - `tool_secret_sha256 BYTEA` (32 bajty; sekret jawny nigdy nie jest przechowywany), `tool_secret_rotated_at TIMESTAMPTZ`, `tool_secret_previous_sha256 BYTEA`, `tool_secret_previous_expires_at TIMESTAMPTZ` (okno przejściowe rotacji), z `CHECK` na długość 32 bajty i na spójność pary poprzedni skrót / data wygaśnięcia;
 - `max_concurrent_calls INTEGER` z `CHECK (max_concurrent_calls IS NULL OR max_concurrent_calls >= 0)`; `NULL` = bez limitu tenanta (obowiązuje sufit platformy), `0` = bot wstrzymany;
 - `version BIGINT NOT NULL DEFAULT 0` (optymistyczne blokowanie), `updated_by UUID` (użytkownik zmieniający; bez FK, by usunięcie użytkownika nie blokowało), `created_at`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
@@ -5016,7 +5017,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Kryteria akceptacji:**
 - [ ] Migracja jako nowy plik; tabela tworzy się na pustej i na istniejącej bazie; `ddl-auto: validate` przechodzi po dodaniu encji (BE-319)
 - [ ] Test RLS na prawdziwej bazie z rolą bez `BYPASSRLS`: tenant A nie czyta ani nie zapisuje wiersza tenanta B; brak GUC → brak dostępu
-- [ ] `CHECK`-i odrzucają: ujemny limit, `enabled=TRUE` bez agenta/klucza/skrótu, skrót o złej długości, `provider` spoza listy; drugi wiersz dla tego samego tenanta → naruszenie `UNIQUE`
+- [ ] `CHECK`-i odrzucają: ujemny limit, `enabled=TRUE` bez agenta/klucza/skrótu, skrót o złej długości, `provider` lub `region` spoza listy; drugi wiersz dla tego samego tenanta → naruszenie `UNIQUE`
 - [ ] `ON DELETE CASCADE` usuwa konfigurację wraz z tenantem; tabela ujęta w walidacji RLS (`RlsValidationService`)
 - [ ] Review DB w `CR-DATABASE.md`; `mvn verify -pl app` zielone
 

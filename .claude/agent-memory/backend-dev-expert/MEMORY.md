@@ -2,6 +2,8 @@
 
 ## Projekt
 
+- [BE-331 import env voicebota](project_be331_legacy_voicebot_import.md) — jednorazowy import, okres przejsciowy na starych trasach, appender logow na com.contactcenter
+
 - [project_contact_center.md](project_contact_center.md) – Stack, struktura Maven, konwencje, profile Spring Boot, Docker Compose
 - [project_async_tenant_context.md](project_async_tenant_context.md) – RabbitMQ wątki bez TenantContext; CrossTenantAspect HTTP vs async
 - [project_campaign_crud.md](project_campaign_crud.md) – BE-022 Campaign CRUD, V026 ENUM→VARCHAR

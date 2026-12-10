@@ -28,7 +28,7 @@ final class PocBridgeFixtures {
     static ElevenLabsPocProperties properties(UUID tenant) {
         ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
         properties.setEnabled(true);
-        properties.setTenantId(tenant);
+        properties.setTenantId(tenant.toString());
         properties.setAgentId(AGENT_ID);
         properties.setApiKey(API_KEY);
         properties.setToolSecret(TOOL_SECRET);

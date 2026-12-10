@@ -199,6 +199,17 @@ public interface TenantService {
     boolean isAiAgentsEnabled(UUID tenantId);
 
     /**
+     * SYSTEM operation of the one-off legacy voicebot import (BE-331, OD-17): turns the "AI agents" permission on
+     * WITHOUT the SUPER_ADMIN check, because it runs at startup on the platform operator's explicit flag, with no
+     * user. Audited and published like the SUPER_ADMIN change (BE-320). Must never be reachable from a request: it
+     * throws {@link IllegalStateException} when {@code TenantContext} carries a user id or role, and
+     * {@code VoicebotLegacyImporter} is its only caller (guarded by a test).
+     *
+     * @return true when the permission was changed, false when it was already on or the tenant does not exist
+     */
+    boolean enableAiAgentsForLegacyImport(UUID tenantId);
+
+    /**
      * Zlicza nowych tenantów utworzonych w każdym tygodniu ISO-8601 od podanej daty granicznej.
      *
      * <p>Używane przez {@code AdminMetricsService} do budowy {@code GET /api/admin/metrics/growth}.

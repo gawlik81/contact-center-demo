@@ -7996,3 +7996,39 @@ Zakres: zmiany niezatwierdzone na `feature/tenant-voicebot-config`, review ukier
 | 8 | uwaga | Martwy `acquire(tenantId, callSid)` | Usunięty wraz z zależnością od `VoicebotConfigProvider` |
 | 9 | decyzje | Do zapisania w tickecie | Zapisane w BE-327/BE-328: fail-closed do kolejki przy awarii Redis także bez limitu, ogólny tekst na ścieżce ponowienia, status bez `tenantId` nie zwalnia, założenie „stale release”, ryzyko eksmisji `allkeys-lru` (DEPLOYMENT.md 31.2: alert `evicted_keys>0`, pamięć>80%, osobny Redis/`volatile-lru`) |
 | 10 | testy | Stała klucza, negatywne statusy, status bez `tenantId` | `VoicebotSlotServiceImpl.GLOBAL_KEY` w testach; E2E: `ringing`/`in-progress` nie zwalniają, status bez `tenantId` nie zwalnia (luka) |
+
+---
+
+## Review: BE-331 (VoicebotLegacyImporter, TenantService#enableAiAgentsForLegacyImport, TenantRepository, ElevenLabsPocProperties, application.yml, compose, DEPLOYMENT.md 31.1) — 2026-12-10
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Brak blokerów.
+
+### ⚠️ Security Concerns
+- **[MEDIUM] [TenantServiceImpl.java:568-576, TenantService.java:201-208]** `enableAiAgentsForLegacyImport` jest publiczną metodą publicznego interfejsu i nadaje uprawnienie bez kontroli roli. Dziś jedyne wywołanie to importer (potwierdzone grep), więc z żądania HTTP jest nieosiągalna, ale chroni ją tylko Javadoc. Dodać strażnika: odrzucać, gdy `TenantContext.getUserIdOrNull() != null || getUserRole() != null` (import nie ma użytkownika), plus test. Sam strażnik nie obejmuje tras anonimowych (webhooki), więc warto też test architektoniczny/źródłowy, że jedynym wywołującym jest `VoicebotLegacyImporter`.
+- **[MEDIUM] [VoicebotLegacyImporter.java:156-166]** Przy fladze pozostawionej `true` każdy start po usunięciu konfiguracji przez admina (OD-16: usunięcie sekretów) odtwarza sekrety z env, włącza bota i ponownie nadaje `ai_agents_enabled`, także cofnięte świadomie przez SUPER_ADMIN. "Jednorazowość" opiera się wyłącznie na dyscyplinie operatora; DEPLOYMENT.md wspomina o odtworzeniu konfiguracji, ale nie o nadaniu cofniętego uprawnienia. Minimum: dopisać to w 31.1 i logować WARN przy każdym starcie z włączoną flagą.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Zapis przez `TenantAwareRepository` z `assertSameTenant`, `TenantContext` ustawiony przed transakcją i czyszczony/przywracany w `finally`.
+
+### 🔧 Improvements & Suggestions
+- **[MEDIUM] [DEPLOYMENT.md 31.1]** Brak kroków wycofania. Dopisać: (a) powrót agenta na stare URL narzędzia i stary webhook, wymaga `ELEVENLABS_POC_ENABLED=true`, sekretów w env i `VOICEBOT_PLATFORM_ENABLED=true`; (b) zatrzymanie bota (wyłączenie w panelu lub kill switch, z uwagą że kill switch usuwa też stare trasy, więc w okresie przejściowym rozmowy w toku tracą `escalate` i post-call); (c) cofnięcie importu (flaga `false`, usunięcie konfiguracji, cofnięcie `ai_agents_enabled`).
+- **[LOW] [DEPLOYMENT.md 31.1, krok 4 importu i "Wycofanie zmiennych"]** Skrót `up -d backend` bez `--env-file`/`-f` uruchomiony dosłownie odtworzy kontener z pustymi hasłami (ostrzeżenie z CLAUDE.md). Podać pełne komendy; blok "Uruchomienie backendu" przenieść przed kroki importu.
+- **[LOW] [VoicebotLegacyImporter.java:156-165]** Brak kontroli statusu tenanta: tenant `INACTIVE` dostaje konfigurację, `enabled=true` i uprawnienie AI. Rozważyć osobny wynik z WARN i brak zapisu.
+- **[LOW] [VoicebotLegacyImporter.java:83,124]** `VOICEBOT_LEGACY_IMPORT_ENABLED=1`/`yes`/literówka daje cichy brak importu. Dodać WARN dla niepustej wartości innej niż `true`/`false`.
+- **[LOW] [VoicebotLegacyImporter.java:211-216]** Sama prosta nazwa klasy wyjątku utrudnia diagnozę; dołożyć klasę przyczyny źródłowej i SQLState/nazwę constraintu (bez komunikatów).
+- **[LOW] [VoicebotLegacyImporterIntegrationTest]** `allLogs()` przechwytuje tylko logger `com.contactcenter` (logi Hibernate/Spring poza asercją braku sekretów: podpiąć appender do root). Brak przypadków: tenant `INACTIVE`, tenant z już włączonym `ai_agents_enabled` (w tym wyścig dwóch instancji bez blokady wiersza tenanta), wywołanie `enableAiAgentsForLegacyImport` z kontekstem użytkownika.
+- **[INFO] [ElevenLabsPocProperties]** Nieparsowalne `ELEVENLABS_POC_ENABLED` nadal przerywa start (sprzed ticketu, odnotowane w tickecie).
+- **[INFO] [katalog główny repo]** Nieśledzone i nieignorowane zrzuty `contact_center_*.dump`: nie commitować (np. `git add -A`).
+
+### ✅ Positive Observations
+- Konfiguracja i `ai_agents_enabled` w jednej transakcji; rollback i wyścig instancji (`uq_tenant_voicebot_config`) sprawdzone na prawdziwym Postgresie z RLS.
+- Istniejąca konfiguracja (także niepełna) nigdy nie jest ruszana, uprawnienie również.
+- Sekrety: AES-GCM / SHA-256, `Source#toString` bez wartości, logi i audyt zawierają tylko nazwy i flagi.
+- `strip()` zgodny ze starymi trasami; reguły `agentId`/`apiKey`/sekretu webhooka zgodne z API admina; `tenantId` jako `String` nie blokuje startu.
+
+### Weryfikacja
+`mvn -o clean test` (importer, konfiguracja PoC, post-call IT, PoC E2E, testy TenantService/AI agents): 160 testów, 0 błędów, 2 pominięte. Pełnego zestawu nie uruchamiano; próba na local-demo (kryteria 2 i 4) pozostaje otwarta.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Rdzeń importu jest poprawny i dobrze przetestowany; do uzupełnienia strażnik metody systemowej, wycofanie w DEPLOYMENT.md i ryzyko pozostawionej flagi.

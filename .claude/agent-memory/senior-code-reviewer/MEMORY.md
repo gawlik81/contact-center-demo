@@ -32,3 +32,4 @@
 - [BE-313/FE-191 transcripts review](project_be313_fe191_transcripts_review.md) — 4/5 (2026-12-08): OD-1 bypass via ai-summary and PATCH agentId (pre-existing)
 - [BE-309 PoC tests review](project_be309_poc_tests_review.md) — 4/5 (2026-12-08): partition-date time bomb, telephony status writes lack RLS GUC, not in BE-149
 - [BE-327/328 slots review](project_be327_be328_slots_review.md) — 4/5 (2026-12-09): ALREADY_HELD ambiguity, slot-ttl, allkeys-lru, BE-329 skipped-counter gap
+- [BE-331 legacy voicebot import](project_be331_legacy_import_review.md) — 4/5 (2026-12-10): unguarded system method, flag-left-on, no rollback docs

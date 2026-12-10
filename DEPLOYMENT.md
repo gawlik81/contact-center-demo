@@ -2078,13 +2078,31 @@ $DC up -d frontend nginx
 $DC ps
 ```
 
-### 31.1 (Opcjonalnie) PoC voicebota ElevenLabs (EPIC-34)
+### 31.1 (Opcjonalnie) Voicebot ElevenLabs (EPIC-34/EPIC-35)
 
-Domyślnie wyłączony. Klucze trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu (jest w `.gitignore`;
-**nie dopisuj ich do `.env.local-demo`**, który jest śledzony przez git), `chmod 600`:
+Bot działa wyłącznie na konfiguracji **tenanta z bazy** (`tenant_voicebot_config`). Zmienne `ELEVENLABS_*` z PoC są
+przestarzałe: czyta je tylko jednorazowy import (BE-331) i stare trasy globalne w okresie przejściowym (do BE-333).
+Dopóki są ustawione, backend loguje przy każdym starcie jedno ostrzeżenie WARN z ich nazwami (bez wartości).
+
+#### Kolejność dla nowego tenanta (bez zmiennych środowiskowych)
+
+1. `SUPER_ADMIN` nadaje tenantowi uprawnienie „agenci AI” (`ai_agents_enabled`).
+2. `ADMIN` tenanta w Konfiguracja AI → Voicebot wpisuje: region, `agentId`, klucz API, limit rozmów równoległych, generuje
+   sekret narzędzia (pokazywany raz) i włącza bota.
+3. W ElevenLabs ustawia narzędzie `escalate` i post-call webhook na adresy **tego tenanta** (pokazuje je formularz; patrz
+   „Adresy i sekrety per tenant”), a sekret webhooka z ElevenLabs wkleja do formularza.
+4. Numer w Twilio kieruje na tego tenanta (tabela niżej).
+
+Właściwości platformy (opcjonalne): `VOICEBOT_PLATFORM_ENABLED` (domyślnie true), `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`
+(puste = brak sufitu), `VOICEBOT_PLATFORM_SLOT_TTL` (domyślnie `PT45M`).
+
+#### Jednorazowy import konfiguracji PoC z env (BE-331)
+
+Tylko dla instalacji, które miały bota PoC. Zmienne trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu
+(jest w `.gitignore`; **nie dopisuj ich do `.env.local-demo`**, który jest śledzony przez git), `chmod 600`:
 
 ```bash
-ELEVENLABS_POC_ENABLED=true
+ELEVENLABS_POC_ENABLED=true            # stare trasy globalne w okresie przejściowym (patrz niżej)
 ELEVENLABS_POC_TENANT_ID=<UUID tenanta PoC>
 ELEVENLABS_AGENT_ID=<ID agenta>
 ELEVENLABS_API_KEY=<klucz API>
@@ -2094,18 +2112,112 @@ ELEVENLABS_TOOL_SECRET=<sekret>
 ELEVENLABS_WEBHOOK_SECRET=
 ```
 
-Plik przekazuje się jako **drugi** `--env-file` (przy każdym `up`, inaczej kontener backend wróci do wyłączonej funkcji):
+#### Uruchomienie backendu
+
+Plik przekazuje się jako **drugi** `--env-file` (przy każdym `up`, dopóki zmienne są potrzebne):
 
 ```bash
 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
   -f docker-compose.yml -f docker-compose.local-demo.yml up -d --build backend
 ```
 
-**Uwaga:** zmienna `ELEVENLABS_BASE_URL` została usunięta (BE-324) i nie ma już efektu. Adres regionu US można nadpisać wyłącznie zmienną `VOICEBOT_PLATFORM_BASEURLS_US` (bez podkreślenia wewnątrz `BASEURLS`: tak wiąże ją relaxed binding Spring Boot; `VOICEBOT_PLATFORM_BASE_URLS_US` NIE zadziała). Nadpisuje adres dla WSZYSTKICH tenantów regionu US, więc służy wyłącznie do symulacji awarii na local-demo i NIE może być ustawiona na produkcji. Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false` (domyślnie true, wymaga restartu) wyłącza bota u wszystkich tenantów; to nie jest `VOICEBOT_ENABLED` (Python ASR/NLU).
+**Zawsze używaj pełnej komendy** (oba `--env-file` i oba `-f`). `up -d backend` bez nich odtworzy kontener z pustymi
+hasłami. Sam restart po zmianie zmiennych (bez przebudowy obrazu):
 
-**Uwaga:** `ELEVENLABS_POC_ENABLED` musi pozostać `false` poza lokalnym demem (włącza stare trasy na globalnych sekretach). Wdrożenie BE-324 podczas trwającej rozmowy dema zmienia sposób jej zakończenia: konfiguracja tenanta PoC nie ma wiersza w bazie (do BE-331), więc zakończenie przez bota trafi do kolejki zamiast `HANGUP`. Zmienna `ELEVENLABS_POC_TENANT_ID` jest martwa poza importerem BE-331.
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
 
-**Zmiana BE-324: bot działa wyłącznie na konfiguracji tenanta z bazy.** Zmienne `ELEVENLABS_*` nie sterują już rozmowami (most PoC usunięty): ścieżka głosowa używa `tenant_voicebot_config` danego tenanta. Do czasu importera (BE-331) bot tenanta PoC jest **nieaktywny**, dopóki konfiguracji nie wprowadzi administrator w panelu (SUPER_ADMIN nadaje tenantowi uprawnienie `ai_agents_enabled`, potem administrator wypełnia formularz Voicebot: agent, klucz API, region, sekret narzędzia, włączenie). Bez aktywnej konfiguracji węzeł `VOICEBOT` idzie ścieżką `<Record>`/Whisper. Rozmowa już przekazana botowi kończy się normalnie, także po wyłączeniu konfiguracji lub restarcie z `VOICEBOT_PLATFORM_ENABLED=false` (trasa `voicebot-stream-end` i obsługa sesji nie podlegają przełącznikowi; przełącznik i wyłączenie konfiguracji dotyczą tylko nowych rozmów). Limity czasu: `VOICEBOT_PLATFORM_CONNECT_TIMEOUT`/`VOICEBOT_PLATFORM_READ_TIMEOUT`. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+#### Kroki importu
+
+1. Dopisz do `.env.elevenlabs.local` na JEDEN start: `VOICEBOT_LEGACY_IMPORT_ENABLED=true`.
+2. Uruchom backend (pełna komenda z `--build` wyżej).
+3. W logu: `[VoicebotLegacyImport] Imported: tenant=..., region=US, maxConcurrentCalls=1, webhookSecretConfigured=...`.
+4. Ustaw `VOICEBOT_LEGACY_IMPORT_ENABLED=false` (lub usuń linię) i uruchom backend ponownie:
+
+   ```bash
+   docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+     -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+   ```
+
+**Flaga pozostawiona na `true` jest niebezpieczna.** Jeśli administrator usunie konfigurację (np. aby usunąć sekrety),
+następny start zaimportuje sekrety z env ponownie, włączy bota i **ponownie nada `ai_agents_enabled`, także cofnięte
+świadomie przez `SUPER_ADMIN`**. Backend loguje WARN przy każdym starcie z włączoną flagą. Wartość inna niż `true`/`false`
+(np. `1`, `yes`) niczego nie importuje i daje WARN. Tenant `INACTIVE` jest pomijany (WARN).
+
+Co robi import (jedna transakcja): tworzy konfigurację tenanta `ELEVENLABS_POC_TENANT_ID` (region `US`, `agentId`, klucz API
+i sekret webhooka zaszyfrowane, z sekretu narzędzia tylko SHA-256, limit **1** rozmowy równoległej, `enabled=true`) i
+włącza tenantowi `ai_agents_enabled`. Wpisy w `audit_log`: `TENANT_AI_AGENTS_CHANGED` i `VOICEBOT_CONFIG_CREATED`
+(`source=legacy-env-import`, bez wartości sekretów). Limit 1 jest nowy (PoC go nie miał): kolejna równoległa rozmowa idzie
+do kolejki konsultantów; zmienisz go w formularzu.
+
+- Istniejącej konfiguracji (także niepełnej, np. po samej rotacji sekretu w panelu) import **nie rusza** i nic innego nie
+  zmienia (`Skipped: ... already has a configuration`). Aby zaimportować od nowa, usuń najpierw konfigurację w panelu.
+- Brak lub błędna wartość (`ELEVENLABS_POC_TENANT_ID`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_API_KEY`,
+  `ELEVENLABS_TOOL_SECRET` min. 32 znaki bez spacji; opcjonalny `ELEVENLABS_WEBHOOK_SECRET`): WARN z nazwami zmiennych, nic
+  nie zapisane, aplikacja startuje.
+- Kilka instancji startujących naraz tworzy jeden wiersz.
+
+Kontrola w bazie (bez wypisywania sekretów):
+
+```bash
+docker exec cc-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT c.tenant_id, t.ai_agents_enabled, c.enabled, c.region, c.agent_id, c.max_concurrent_calls, octet_length(c.tool_secret_sha256) AS tool_digest_bytes, c.api_key_encrypted IS NOT NULL AS api_key, c.webhook_secret_encrypted IS NOT NULL AS webhook_secret FROM tenant_voicebot_config c JOIN tenant t USING (tenant_id)"'
+```
+
+#### Między importem a przełączeniem adresów w ElevenLabs
+
+Po imporcie nowe rozmowy idą do bota na konfiguracji z bazy, a agent w ElevenLabs nadal woła **stare** adresy
+(`.../tools/escalate`, `.../post-call`). Przepływ działa w całości **tylko wtedy, gdy zostają** `ELEVENLABS_POC_ENABLED=true`,
+`ELEVENLABS_TOOL_SECRET` i `ELEVENLABS_WEBHOOK_SECRET` (oraz `VOICEBOT_PLATFORM_ENABLED=true`): stare trasy sprawdzają
+sekrety z env, a sesję rozpoznają po tokenie rozmowy niezależnie od źródła konfiguracji (test
+`ElevenLabsPocFlowE2ETest`). Bez `ELEVENLABS_POC_ENABLED=true` stare adresy dają 404: eskalacja z bota się nie wykona,
+transkrypt przepadnie, a po 10 kolejnych błędach ElevenLabs wyłączy webhook. Nie usuwaj więc zmiennych przed przełączeniem.
+
+#### Przełączenie narzędzia i webhooka na adresy per tenant
+
+1. **Narzędzie `escalate`:** w agencie zmień tylko URL na `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/escalate`.
+   Nagłówek `X-CC-Tool-Secret` zostaje bez zmian (import zapisał skrót tej samej wartości).
+2. **Post-call:** utwórz w ElevenLabs nowy webhook z adresem `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call/<tenantId>`
+   (dostaje nowy sekret), **najpierw** wklej ten sekret w formularzu Voicebot, **potem** przypisz webhook agentowi (tylko
+   transkrypt, ponowienia włączone). Stary sekret z env nadal obsługuje stary adres.
+3. Zadzwoń testowo: eskalacja do konsultanta działa, w logu `post-call processed: ..., transcriptSaved=true`.
+4. Opcjonalnie zrotuj sekret narzędzia w panelu i podmień go w agencie (stary działa jeszcze 24 h), żeby wartość z env
+   przestała być ważna.
+
+#### Wycofanie zmiennych `ELEVENLABS_*`
+
+Po udanej próbie na nowych adresach (i po dostarczeniu zaległych post-call ze starego webhooka): ustaw
+`ELEVENLABS_POC_ENABLED=false`, usuń wszystkie `ELEVENLABS_*` i `VOICEBOT_LEGACY_IMPORT_ENABLED` z
+`.env.elevenlabs.local` i uruchom backend ponownie (pełna komenda; gdy w pliku nie zostało nic innego, sam
+`--env-file .env.elevenlabs.local` można pominąć, ale `--env-file .env.local-demo` i oba `-f` są nadal wymagane):
+
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
+
+W logu nie ma już ostrzeżenia `DEPRECATED`, a stare adresy dają 404.
+
+#### Wycofanie (powrót po imporcie lub po przełączeniu adresów)
+
+- **Powrót na stare adresy:** w agencie przywróć URL narzędzia `.../api/webhooks/elevenlabs/tools/escalate` i stary webhook
+  post-call (`.../post-call`; jeśli ElevenLabs go wyłączył po błędach, włącz go). Stare trasy istnieją tylko przy
+  `ELEVENLABS_POC_ENABLED=true`, `ELEVENLABS_TOOL_SECRET` i `ELEVENLABS_WEBHOOK_SECRET` w env oraz
+  `VOICEBOT_PLATFORM_ENABLED=true` (usunięte zmienne przywróć i uruchom backend pełną komendą). Nagłówek narzędzia musi być
+  równy `ELEVENLABS_TOOL_SECRET`, także jeśli wcześniej zrotowano sekret w panelu.
+- **Zatrzymanie bota:** wyłącz go w panelu tenanta (Konfiguracja AI → Voicebot); rozmowy w toku się kończą. Alternatywnie
+  przełącznik awaryjny `VOICEBOT_PLATFORM_ENABLED=false` (wszyscy tenanci, wymaga restartu). **Przełącznik usuwa też stare
+  trasy**, więc w okresie przejściowym rozmowy w toku tracą `escalate` i post-call; wyłączenie w panelu jest łagodniejsze.
+- **Cofnięcie importu:** (1) `VOICEBOT_LEGACY_IMPORT_ENABLED=false` i restart backendu, (2) usuń konfigurację tenanta w
+  panelu (sekrety są usuwane twardo; nowe adresy dają 401), (3) `SUPER_ADMIN` cofa uprawnienie
+  (`PATCH /api/tenants/<tenantId>` z `{"aiAgentsEnabled": false}`). Węzeł `VOICEBOT` wraca na ścieżkę `<Record>`/Whisper.
+
+**Adres ElevenLabs:** region US można nadpisać wyłącznie zmienną `VOICEBOT_PLATFORM_BASEURLS_US` (bez podkreślenia wewnątrz `BASEURLS`: tak wiąże ją relaxed binding Spring Boot; `VOICEBOT_PLATFORM_BASE_URLS_US` NIE zadziała). Nadpisuje adres dla WSZYSTKICH tenantów regionu US, więc służy wyłącznie do symulacji awarii na local-demo i NIE może być ustawiona na produkcji. Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false` (domyślnie true, wymaga restartu) wyłącza bota u wszystkich tenantów; to nie jest `VOICEBOT_ENABLED` (Python ASR/NLU).
+
+**Uwaga:** `ELEVENLABS_POC_ENABLED` musi pozostać `false` poza lokalnym demem (włącza stare trasy na globalnych sekretach).
+
+Bez aktywnej konfiguracji tenanta węzeł `VOICEBOT` idzie ścieżką `<Record>`/Whisper. Rozmowa już przekazana botowi kończy się normalnie, także po wyłączeniu konfiguracji lub restarcie z `VOICEBOT_PLATFORM_ENABLED=false` (trasa `voicebot-stream-end` i obsługa sesji nie podlegają przełącznikowi; przełącznik i wyłączenie konfiguracji dotyczą tylko nowych rozmów). Limity czasu: `VOICEBOT_PLATFORM_CONNECT_TIMEOUT`/`VOICEBOT_PLATFORM_READ_TIMEOUT`. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
 
 #### Numer testowy w konsoli Twilio (wymagane)
 
@@ -2135,7 +2247,7 @@ Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy ni
 - Agent musi mieć włączone narzędzie systemowe **End call**, a klucz API prawo odczytu rozmów
   (`GET /v1/convai/conversations/{id}`). Bez tego każde zakończenie przez bota trafi do kolejki.
 
-Symulacja (zmienna z powłoki ma pierwszeństwo przed `--env-file`; po próbie uruchom `up -d backend` bez niej):
+Symulacja (zmienna z powłoki ma pierwszeństwo przed `--env-file`; po próbie uruchom tę samą komendę bez niej):
 
 ```bash
 VOICEBOT_PLATFORM_BASEURLS_US=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
@@ -2267,10 +2379,11 @@ znajdzie.
 #### Post-call webhook (BE-307): transkrypt i dane rozmowy
 
 Adres: `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call`. Sekret HMAC generuje ElevenLabs przy tworzeniu webhooka; wpisz go
-do `.env.elevenlabs.local` jako `ELEVENLABS_WEBHOOK_SECRET` i uruchom backend ponownie (`up -d backend` z oboma
-`--env-file`). Bez sekretu backend startuje normalnie, a endpoint odpowiada 503. Zmieniony plik
+do `.env.elevenlabs.local` jako `ELEVENLABS_WEBHOOK_SECRET` i uruchom backend ponownie (pełna komenda z sekcji
+„Uruchomienie backendu”). Bez sekretu backend startuje normalnie, a endpoint odpowiada 503. Zmieniony plik
 `nginx/nginx-local-demo.conf` (limit 2 MB dla `/api/webhooks/elevenlabs/`) wymaga odtworzenia kontenera nginx
-(`up -d --force-recreate nginx`).
+(`docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local -f docker-compose.yml
+-f docker-compose.local-demo.yml up -d --force-recreate nginx`, w jednej linii).
 
 **W panelu** (administrator workspace; etykiet nie weryfikowano na żywym koncie,
 [dokumentacja](https://elevenlabs.io/docs/eleven-api/resources/webhooks.md)): w ustawieniach webhooków utwórz webhook z

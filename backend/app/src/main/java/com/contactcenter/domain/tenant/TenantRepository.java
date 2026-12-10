@@ -3,6 +3,7 @@ package com.contactcenter.domain.tenant;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -46,6 +47,16 @@ interface TenantRepository extends JpaRepository<Tenant, UUID> {
      */
     @Query("SELECT t.aiAgentsEnabled FROM Tenant t WHERE t.id = :id")
     Optional<Boolean> findAiAgentsEnabledById(@Param("id") UUID id);
+
+    /**
+     * Turns the "AI agents" permission on, only when it is off (atomic; BE-331 legacy import).
+     *
+     * @return 1 when the row changed, 0 when it was already on or the tenant does not exist
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Tenant t SET t.aiAgentsEnabled = true, t.updatedAt = :now "
+            + "WHERE t.id = :id AND t.aiAgentsEnabled = false")
+    int enableAiAgentsIfDisabled(@Param("id") UUID id, @Param("now") Instant now);
 
     /** All tenant ids (global table, no RLS): the cheap "does this tenant exist at all" set of the voicebot webhooks. */
     @Query("SELECT t.id FROM Tenant t")

@@ -565,6 +565,20 @@ class TenantServiceImpl implements TenantService {
         return tenantId != null && tenantRepository.findAiAgentsEnabledById(tenantId).orElse(false);
     }
 
+    @Transactional
+    @Override
+    public boolean enableAiAgentsForLegacyImport(UUID tenantId) {
+        // system operation only: the importer runs at startup with no user; any request context is refused
+        if (TenantContext.getUserIdOrNull() != null || TenantContext.getUserRole() != null) {
+            throw new IllegalStateException("enableAiAgentsForLegacyImport must not run in a user context");
+        }
+        if (tenantRepository.enableAiAgentsIfDisabled(tenantId, Instant.now()) == 0) {
+            return false;
+        }
+        recordAiAgentsChange(tenantId, false, true);
+        return true;
+    }
+
     /** Zmiana uprawnienia "agenci AI" dozwolona wyłącznie dla roli SUPER_ADMIN (BE-320, OD-2). */
     private void assertSuperAdminForAiAgents(UUID tenantId) {
         String role = TenantContext.getUserRole();

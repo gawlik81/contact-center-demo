@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 9 | 2 | 5 | 0 | 16 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 9 | 3 | 4 | 0 | 16 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -68,8 +68,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
-| **RAZEM** | | **258** | **2** | **74** | **3** | **337** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 6 | 0 | 6 | — |
+| **RAZEM** | | **258** | **3** | **74** | **3** | **338** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -261,7 +261,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | 🔧 W toku (czeka na próbę na demo) |
 | BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ⬜ Do zrobienia |
 | BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ⬜ Do zrobienia |
-| BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ⬜ Do zrobienia |
+| BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | 🔧 W toku (czeka na próbę na demo) |
 | BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ⬜ Do zrobienia |
 | BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
 
@@ -274,6 +274,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) | ⬜ Do zrobienia |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) | ⬜ Do zrobienia |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
+| BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -13223,7 +13224,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 8/16** · ✅ 8 · 🔧 1 · ⬜ 7 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
+**Ukończone 9/16** · ✅ 9 · 🔧 3 · ⬜ 4 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
 
 **BRAMKA EPIKU SCALENIA/WDROŻENIA (review BE-324, 2026-12-09): SPEŁNIONA 2026-12-10** (BE-325 i BE-326 ukończone: trasy `escalate` i post-call per tenant istnieją i nie podlegają przełącznikowi awaryjnemu). Treść bramki, dla historii: gałąź `feature/tenant-voicebot-config` NIE może trafić do środowiska z prawdziwymi tenantami (merge do `main`, wydanie), dopóki BE-325 i BE-326 (trasy `escalate` i post-call per tenant) nie są zrobione. Od BE-324 bot uruchamia się dla każdego tenanta skonfigurowanego w panelu, a jedyne trasy `escalate`/post-call to stare trasy na globalnych sekretach (tylko przy `elevenlabs.poc.enabled=true`), więc tenant z panelu miałby bota bez działającej eskalacji i post-call.
 
@@ -13699,7 +13700,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-324, BE-325, BE-326
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** 🔧 W toku (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5559 testów); zostaje próba właściciela na local-demo (import, podmiana adresów w ElevenLabs, próbna rozmowa)
 **Blokuje:** BE-333
 **Agent:** `backend-dev-expert`
 
@@ -13717,6 +13718,14 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, dokumentacja, próba na local-demo.
 **Zależności:** `Zależy od` BE-324, BE-325, BE-326; `Blokuje` BE-333.
 **Uwaga (BE-324, 2026-12-09):** od BE-324 do wdrożenia tego importera bot lokalnego dema (tenant KMN Software) jest nieaktywny, jeśli konfiguracji nie wprowadzono ręcznie w panelu (patrz „WAŻNE dla lokalnego dema” w BE-324). Most `ElevenLabsPocBridge` już nie istnieje; importer czyta `ElevenLabsPocProperties` (`getTenantId` tylko tu).
+
+**Implementacja (2026-12-10):**
+- `domain.voicebot.VoicebotLegacyImporter` (`ApplicationRunner`): działa tylko przy `voicebot.legacy-import.enabled=true` (`VOICEBOT_LEGACY_IMPORT_ENABLED`, domyślnie false). Jedna transakcja z jawnym `TenantContext`: konfiguracja (region US, `agentId`, klucz i sekret webhooka szyfrowane, tool secret jako SHA-256 wartości po `strip()`, jak w starej trasie, limit 1 wg OD-4, `enabled=true`) i `ai_agents_enabled=true` przez `TenantService#enableAiAgentsForLegacyImport` (operacja systemowa bez roli `SUPER_ADMIN`; atomowy `UPDATE`). Istniejąca konfiguracja (także niepełna) = nic się nie zmienia, łącznie z uprawnieniem. Wyścig instancji kończy się na `uq_tenant_voicebot_config`. Błędne env lub błąd bazy = WARN/ERROR z nazwami zmiennych lub klasą wyjątku, start trwa. Audyt: `TENANT_AI_AGENTS_CHANGED` + `VOICEBOT_CONFIG_CREATED` (`source=legacy-env-import`, bez wartości).
+- WARN o wycofaniu `ELEVENLABS_*` raz na start (same nazwy), niezależnie od flagi.
+- `ElevenLabsPocProperties#tenantId` to teraz `String` (błędny UUID nie przerywa startu). Nieparsowalne `ELEVENLABS_POC_ENABLED` nadal przerywa start (zachowanie sprzed ticketu).
+- Compose local-demo: `VOICEBOT_LEGACY_IMPORT_ENABLED`, `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`, `VOICEBOT_PLATFORM_SLOT_TTL` (nazwy `VOICEBOT_ENABLED`/`VOICEBOT_SLOT_TTL` z opisu są nieaktualne). `DEPLOYMENT.md` 31.1: kolejność, import, okres przejściowy, przełączenie adresów, wycofanie env. Pliku `.env.example` w repozytorium nie ma.
+- Okres przejściowy: między importem a przełączeniem adresów w ElevenLabs rozmowa działa w całości tylko przy zachowanych `ELEVENLABS_POC_ENABLED=true`, `ELEVENLABS_TOOL_SECRET`, `ELEVENLABS_WEBHOOK_SECRET` (stare trasy; `ElevenLabsPocFlowE2ETest` pokrywa je z konfiguracją z bazy).
+- Testy: `VoicebotLegacyImporterIntegrationTest` (prawdziwy Postgres + RLS), przypadek błędnego UUID w `ElevenLabsPocConfigurationTest`.
 
 ---
 
@@ -13944,6 +13953,29 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 
 **Nie wchodzi w zakres:** deduplikacja istniejących kontaktów; połączenia wychodzące.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-334 – Logger Hibernate na poziomie DEBUG wypisuje sekrety encji jawnym tekstem
+
+**Typ:** Bug (bezpieczeństwo)
+**Priorytet:** Should Have — wymaga ręcznego włączenia poziomu DEBUG; w sprawdzonych `application*.yml` nie jest włączony
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-10; z BE-331)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Przy `logging.level.org.hibernate=DEBUG` Hibernate wypisuje całe encje, w tym `apiKey` i `webhookSecret` konfiguracji voicebota po odszyfrowaniu (potwierdzone testem przy BE-331). Prawdopodobnie dotyczy to wszystkich encji z polami szyfrowanymi (`EncryptedStringConverter`) — do sprawdzenia.
+
+**Kryteria akceptacji:**
+- [ ] Lista encji z polami szyfrowanymi i potwierdzenie, które z nich wyciekają do logu
+- [ ] Włączenie `org.hibernate=DEBUG` (także przez zmienną środowiskową) nie wypisuje wartości sekretów (np. zablokowany logger drukujący encje w `logback-spring.xml`); test
+- [ ] Log SQL pozostaje dostępny do debugowania
+- [ ] `mvn verify -pl app` zielone
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`).
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 ---

@@ -78,6 +78,15 @@ class ElevenLabsPocConfigurationTest {
             "elevenlabs.poc.tool-secret=0123456789abcdef0123456789abcdef"};
 
     @Test
+    @DisplayName("BE-331: bledny ELEVENLABS_POC_TENANT_ID nie przerywa startu (waliduje go dopiero importer)")
+    void malformedPocTenantIdDoesNotStopStartup() {
+        runner.withPropertyValues("elevenlabs.poc.tenant-id=not-a-uuid").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(ElevenLabsPocProperties.class).getTenantId()).isEqualTo("not-a-uuid");
+        });
+    }
+
+    @Test
     @DisplayName("bez zadnej zmiennej ELEVENLABS_*: aplikacja startuje, beany bota istnieja, brak tras na starych sekretach")
     void startsWithoutAnyElevenLabsVariable() {
         runner.withPropertyValues("elevenlabs.poc.tenant-id=", "elevenlabs.poc.api-key=").run(context -> {

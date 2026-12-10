@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 11 | 4 | 1 | 0 | 16 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 15 | 0 | 2 | 0 | 17 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -248,10 +248,10 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 
 | ID | Nazwa | Status |
 |----|-------|--------|
-| BE-318 | Spike: weryfikacja API ElevenLabs pod konfigurację per tenant | 🔧 W toku |
-| BE-319 | Encja `TenantVoicebotConfig`, cache z inwalidacją, `VoicebotAvailability` | 🔧 W toku |
-| BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | 🔧 W toku |
-| BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | 🔧 W toku |
+| BE-318 | Spike: weryfikacja API ElevenLabs pod konfigurację per tenant | ✅ Zrobione |
+| BE-319 | Encja `TenantVoicebotConfig`, cache z inwalidacją, `VoicebotAvailability` | ✅ Zrobione |
+| BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | ✅ Zrobione |
+| BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | ✅ Zrobione |
 | BE-322 | Sekrety: rotacja tool secret, sekret post-call webhooka | ✅ Ukończone |
 | BE-323 | Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta | ✅ Ukończone |
 | BE-324 | Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta | ✅ Ukończone |
@@ -264,6 +264,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ✅ Zrobione |
 | BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ✅ Zrobione |
 | BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
+| BE-335 | Właściciel: sprawdzić minimalne uprawnienia klucza ElevenLabs (`convai_read`) | ⬜ Do zrobienia |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
 
@@ -13294,7 +13295,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** S (limit czasu: 1 dzień)
 **Zależy od:** brak
-**Status:** 🔧 W toku (założony 2026-12-09; EPIC-35). Notatka: `documentation/elevenlabs/multitenant-spike.md` (2026-12-09), pytania (a)–(e) opisane; otwarte cztery sprawdzenia do wykonania ręcznie przez właściciela (spike nie wykonuje zapisów ani płatnych wywołań): (1) minimalny zestaw uprawnień klucza do `GET agent` (prawdopodobnie `convai_read`) i do `register-call`, próba na kluczu z samym `convai_read`; (2) kod i ciało odpowiedzi `register-call` przy przekroczeniu limitu oraz czas odpowiedzi przy włączonej kolejce ElevenLabs (próba z `agent_concurrency_limit = 1`, dwie rozmowy testowe); (3) czy limit workspace da się odczytać z API (pole `convai_concurrency` niepodpięte, `/v1/user/subscription` wymaga `user_read`); (4) czy sekret webhooka można odczytać po utworzeniu, jego format i limit liczby webhooków; poza tym niezbadane: 429 dla `GET agent` i zgodność ścieżek API w regionach; do akceptacji właściciela
+**Status:** ✅ Ukończone (zamknięte 2026-12-10 decyzją właściciela; EPIC-35). Notatka: `documentation/elevenlabs/multitenant-spike.md`. Ręczne sprawdzenie minimalnych uprawnień klucza przeniesione do BE-335. Pozostałe trzy (odpowiedź `register-call` po przekroczeniu limitu i przy kolejce, odczyt limitu workspace, odczyt sekretu i limit liczby webhooków) świadomie pominięte: nie wpływają na obecne rozwiązanie.
 **Blokuje:** BE-323, BE-327, BE-330; rozstrzyga OD-1 i OD-12
 **Agent:** `backend-dev-expert`
 
@@ -13308,6 +13309,18 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 **Definicja ukończenia (DoD):** notatka w repozytorium, akceptacja właściciela.
 **Zależności:** `Zależy od` brak; `Blokuje` BE-323, BE-327, BE-330.
+
+---
+
+### BE-335 – Minimalne uprawnienia klucza API ElevenLabs (sprawdzenie ręczne właściciela)
+
+**Typ:** Chore
+**Priorytet:** Should Have (przed podłączeniem pierwszej zewnętrznej firmy)
+**Status:** ⬜ Do zrobienia (założony 2026-12-10; z BE-318)
+
+**Opis:** Utworzyć klucz z samym `convai_read`, użyć „Testuj połączenie” i wykonać jedną rozmowę testową (`register-call`). Jeśli brakuje uprawnienia, dodawać po jednym. Wynik dopisać do `DEPLOYMENT.md` (instrukcja dla tenanta).
+
+**Zależności:** `Zależy od` BE-330; `Blokuje` brak.
 
 ---
 

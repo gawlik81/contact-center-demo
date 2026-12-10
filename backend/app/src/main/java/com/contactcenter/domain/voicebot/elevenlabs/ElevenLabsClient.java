@@ -1,6 +1,8 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.VoicebotAgentIds;
 import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
+import com.contactcenter.domain.voicebot.VoicebotRegion;
 import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -28,6 +30,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -35,14 +38,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
  * HTTP client of the ElevenLabs "register Twilio call" (BE-304), "get conversation" (BE-308) and "live count"
- * (BE-329) endpoints.
+ * (BE-329) and "get agent" (BE-330) endpoints.
  *
  * <p>Multi-tenant (BE-323): the API key, agent id and region come with every call from the tenant's
  * {@link VoicebotRuntimeConfig}; the base URL comes only from the platform's region map, never from the tenant. The
@@ -61,6 +67,7 @@ class ElevenLabsClient {
     private static final String REGISTER_CALL_PATH = "/v1/convai/twilio/register-call";
     private static final String CONVERSATIONS_PATH = "/v1/convai/conversations/";
     private static final String LIVE_COUNT_PATH = "/v1/convai/analytics/live-count?agent_id=";
+    private static final String AGENTS_PATH = "/v1/convai/agents/";
     private static final String API_KEY_HEADER = "xi-api-key";
     /** System tool by which the agent hangs up on purpose. */
     private static final String END_CALL_TOOL = "end_call";
@@ -73,6 +80,8 @@ class ElevenLabsClient {
     private static final int MAX_REASON_LENGTH = 80;
     /** The id comes from third-party TwiML and goes into a URL path. */
     private static final Pattern CONVERSATION_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+    /** Far above any real response (an agent or a transcript); more is treated as a failed request. */
+    static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
     /**
      * @param twiml          TwiML to hand to Twilio unchanged
@@ -191,6 +200,23 @@ class ElevenLabsClient {
         return count.asLong();
     }
 
+    /**
+     * Reads an agent with credentials that need not be saved (BE-330, connection test). Read-only: no call, no cost.
+     * The status is not interpreted here; the body holds the whole agent configuration and must not be logged.
+     *
+     * @throws ElevenLabsException on timeout or transport error (the cause tells which) or unusable arguments
+     */
+    HttpResponse<String> fetchAgent(VoicebotRegion region, String apiKey, String agentId) {
+        if (!VoicebotAgentIds.isValid(agentId)) {
+            throw new ElevenLabsException("unusable agent id");
+        }
+        Duration timeout = platform.getReadTimeout();
+        HttpRequest request = request(region, apiKey, AGENTS_PATH + agentId, timeout)
+                .GET()
+                .build();
+        return exchange(request, timeout, "get-agent");
+    }
+
     private Duration lookupTimeout() {
         return platform.getReadTimeout().compareTo(MAX_LOOKUP_TIMEOUT) < 0
                 ? platform.getReadTimeout() : MAX_LOOKUP_TIMEOUT;
@@ -216,13 +242,16 @@ class ElevenLabsClient {
         if (config == null || config.region() == null || config.agentId() == null || config.agentId().isBlank()) {
             throw new ElevenLabsException("voicebot configuration without region or agent");
         }
-        String apiKey = config.apiKey();
+        return request(config.region(), config.apiKey(), path, timeout);
+    }
+
+    private HttpRequest.Builder request(VoicebotRegion region, String apiKey, String path, Duration timeout) {
         if (apiKey == null || !HEADER_SAFE.matcher(apiKey).matches()) {
             throw new ElevenLabsException("voicebot configuration without a usable API key");
         }
         URI uri;
         try {
-            uri = URI.create(platform.baseUrl(config.region()) + path);
+            uri = URI.create(platform.baseUrl(region) + path);
         } catch (IllegalArgumentException e) {
             // no cause: nothing to add, and the message must stay free of configuration data
             throw new ElevenLabsException("no ElevenLabs base URL for the region of the tenant");
@@ -234,9 +263,19 @@ class ElevenLabsClient {
 
     /** @return the body of a 2xx response */
     private String send(HttpRequest request, Duration timeout, String operation) {
+        HttpResponse<String> response = exchange(request, timeout, operation);
+        int status = response.statusCode();
+        if (status < 200 || status >= 300) {
+            throw new ElevenLabsException(operation + " returned HTTP " + status, null, status >= 500);
+        }
+        return response.body();
+    }
+
+    private HttpResponse<String> exchange(HttpRequest request, Duration timeout, String operation) {
         // HttpRequest.timeout does not cover reading the body, so the wait on the future enforces the limit.
-        CompletableFuture<HttpResponse<String>> pending =
-                httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        AtomicBoolean tooLarge = new AtomicBoolean();
+        CompletableFuture<HttpResponse<String>> pending = httpClient.sendAsync(request,
+                info -> new CappedBody(HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8), tooLarge));
         HttpResponse<String> response;
         try {
             response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -244,6 +283,10 @@ class ElevenLabsClient {
             pending.cancel(true);
             throw new ElevenLabsException(operation + " timed out", e, true);
         } catch (ExecutionException e) {
+            if (tooLarge.get()) {
+                // no cause: not a transport problem
+                throw new ElevenLabsException(operation + " response too large");
+            }
             throw new ElevenLabsException(operation + " failed: " + e.getCause().getClass().getSimpleName(),
                     e.getCause(), true);
         } catch (InterruptedException e) {
@@ -251,11 +294,63 @@ class ElevenLabsClient {
             Thread.currentThread().interrupt();
             throw new ElevenLabsException(operation + " interrupted", e);
         }
-        int status = response.statusCode();
-        if (status < 200 || status >= 300) {
-            throw new ElevenLabsException(operation + " returned HTTP " + status, null, status >= 500);
+        return response;
+    }
+
+    /** Passes the body on up to {@link #MAX_RESPONSE_BYTES}; then cancels the exchange and fails it. */
+    private static final class CappedBody implements HttpResponse.BodySubscriber<String> {
+
+        private final HttpResponse.BodySubscriber<String> delegate;
+        private final AtomicBoolean tooLarge;
+        private Flow.Subscription subscription;
+        private long received;
+
+        CappedBody(HttpResponse.BodySubscriber<String> delegate, AtomicBoolean tooLarge) {
+            this.delegate = delegate;
+            this.tooLarge = tooLarge;
         }
-        return response.body();
+
+        @Override
+        public void onSubscribe(Flow.Subscription s) {
+            subscription = s;
+            delegate.onSubscribe(s);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            if (tooLarge.get()) {
+                return;
+            }
+            for (ByteBuffer buffer : buffers) {
+                received += buffer.remaining();
+            }
+            if (received > MAX_RESPONSE_BYTES) {
+                tooLarge.set(true);
+                subscription.cancel();
+                delegate.onError(new IOException("response body too large"));
+                return;
+            }
+            delegate.onNext(buffers);
+        }
+
+        @Override
+        public void onError(Throwable throwable) {
+            if (!tooLarge.get()) {
+                delegate.onError(throwable);
+            }
+        }
+
+        @Override
+        public void onComplete() {
+            if (!tooLarge.get()) {
+                delegate.onComplete();
+            }
+        }
+
+        @Override
+        public CompletionStage<String> getBody() {
+            return delegate.getBody();
+        }
     }
 
     /**

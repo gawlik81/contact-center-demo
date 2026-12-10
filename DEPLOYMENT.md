@@ -2097,6 +2097,10 @@ Dopóki są ustawione, backend loguje przy każdym starcie jedno ostrzeżenie WA
 Właściwości platformy (opcjonalne): `VOICEBOT_PLATFORM_ENABLED` (domyślnie true), `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`
 (puste = brak sufitu), `VOICEBOT_PLATFORM_SLOT_TTL` (domyślnie `PT45M`).
 
+„Testuj połączenie” w panelu wykonuje z backendu jeden odczyt `GET /v1/convai/agents/{agent_id}` na host regionu tenanta
+(wyjściowy HTTPS do `api.elevenlabs.io` / `api.<eu|in|sg>.residency.elevenlabs.io`); nie rejestruje rozmowy. Limit na
+firmę: `VOICEBOT_CONNECTION_TEST_LIMIT` (domyślnie 10) na `VOICEBOT_CONNECTION_TEST_LIMIT_WINDOW` (domyślnie `PT1M`).
+
 #### Jednorazowy import konfiguracji PoC z env (BE-331)
 
 Tylko dla instalacji, które miały bota PoC. Zmienne trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu

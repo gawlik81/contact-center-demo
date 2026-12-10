@@ -8069,3 +8069,33 @@ Nie uruchamiano ponownie; raporty surefire nowsze niż źródła: 19 testów BE-
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — APPROVE z poprawkami: przed zamknięciem zawęzić `/actuator/**` (inaczej kryterium 1 nie jest w pełni spełnione) i dodać test single-flight; reszta opcjonalna.
+
+## Review: BE-330 (POST /api/supervisor/voicebot-config/test) — 2026-12-10
+
+Zakres: niezacommitowane zmiany na `feature/tenant-voicebot-config` (VoicebotConnectionTest*, VoicebotConnectionProbe, ElevenLabsConnectionProbe, ElevenLabsClient#fetchAgent, GlobalExceptionHandler, application.yml, DEPLOYMENT.md, testy). Werdykt: APPROVE, brak blokerów.
+
+### 🐛 Bugs / Critical Issues
+- **[LOW] [ElevenLabsConnectionProbe.java:90]** `limit.asInt()` w Jackson 3 rzuca `JsonNodeException` dla liczby całkowitej spoza zakresu int (sprawdzone: `99999999999`). Wyjątek powstaje poza `try`, więc `probe()` łamie kontrakt "never null; every failure is an outcome" i test kończy się błędem zamiast wynikiem. Praktycznie nieosiągalne przy poprawnym dostawcy. Poprawka: `limit.canConvertToInt()` w warunku.
+
+### ⚠️ Security Concerns
+- **[LOW] [ElevenLabsClient.java, `exchange`]** `BodyHandlers.ofString` nie ma limitu rozmiaru; ciało jest ograniczone tylko czasem (do 4 s). Host pochodzi z mapy platformy i redirecty są wyłączone, więc ryzyko jest małe. Rozważyć `HttpResponse.BodyHandlers.limiting(..., np. 2 MB)` (dotyczy też pozostałych wywołań klienta) i mapować przekroczenie na `UNKNOWN`.
+- **[INFO, sprzed ticketu] [VoicebotConfigServiceImpl#save]** PUT pozwala zmienić `region` bez podawania klucza, więc zapisany klucz może potem trafić do hosta innego regionu (nadal ElevenLabs). Test tego nie robi, ale gwarancja "klucz nie opuszcza regionu" obowiązuje tylko dla testu. Rozważyć wymaganie `apiKey` przy zmianie regionu.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Brak nowego repozytorium i zapisów; tenant z `TenantContext` (dodatkowa kontrola w serwisie); `/api/supervisor/voicebot-config/**` ma `hasRole("ADMIN")` oraz `@PreAuthorize`; brak `@Transactional` wokół wywołania HTTP; brak granicy async.
+
+### 🔧 Improvements & Suggestions
+- **[LOW] [VoicebotConfigServiceImpl.java:67]** PUT dopuszcza w `agentId` dowolne znaki poza białymi i sterującymi. Nie jest to dziś podatność (ID trafia do JSON, a w `live-count` przez `URLEncoder`; ścieżkę URL buduje tylko test, który waliduje). Warto jednak ujednolicić do `[A-Za-z0-9_-]{1,100}` w PUT i `VoicebotLegacyImporter.AGENT_ID`: wklejony URL lub ID z kropką zapisuje się, a bot przestaje działać bez błędu przy zapisie. Istniejące błędne wartości zostaną odrzucone dopiero przy następnym PUT.
+- **[INFO] [VoicebotConnectionTestRateLimiter]** Stałe okno pozwala na ok. 2x limit na granicy okien; fail-open przy braku Redis. Oba akceptowalne dla roli ADMIN i odczytu.
+
+### ✅ Positive Observations
+- SSRF i path injection zamknięte dwuwarstwowo: region to enum z mapą platformy, `agentId` z białej listy (bez `.`, `/`, `%`) w serwisie i w kliencie.
+- Zapisany klucz jest wybierany tylko przy `c.region() == region`; klucz i region pochodzą z jednego snapshotu.
+- Ciało i klucz nie trafiają do logów ani odpowiedzi: tylko wąskie pola, bez `cause` parsera, `toString()` DTO bez klucza, `HttpMessageNotReadableException` loguje samą nazwę klasy.
+- Dobre testy negatywne (statusy, redirect, timeout, niebezpieczne ID, przeszukanie logów).
+
+### Weryfikacja
+Nie uruchamiano testów ponownie; raporty surefire z 2026-12-10 15:45-15:49 (nowsze niż źródła serwisu i sondy): 61 testów BE-330, 0 błędów. Bez wywołań zewnętrznych.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — Kontrakt i zabezpieczenia zgodne z ticketem; pozostałe uwagi to drobne utwardzenia.

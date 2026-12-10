@@ -61,7 +61,6 @@ class VoicebotLegacyImporter implements ApplicationRunner {
     private static final Pattern UUID_FORMAT = Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     private static final Pattern HEADER_SAFE = Pattern.compile("[\\x21-\\x7E]+");
-    private static final Pattern AGENT_ID = Pattern.compile("[^\\s\\p{Cntrl}]+");
     private static final Pattern CONTROL_CHARS = Pattern.compile("\\p{Cntrl}");
 
     /** Result of one import attempt (for the log and the tests). */
@@ -264,8 +263,7 @@ class VoicebotLegacyImporter implements ApplicationRunner {
             problems.add("ELEVENLABS_POC_TENANT_ID");
         }
         String agentId = strip(legacy.getAgentId());
-        if (agentId == null || agentId.length() > VoicebotConfigServiceImpl.MAX_AGENT_ID_LENGTH
-                || !AGENT_ID.matcher(agentId).matches()) {
+        if (!VoicebotAgentIds.isValid(agentId)) {
             problems.add("ELEVENLABS_AGENT_ID");
         }
         String apiKey = strip(legacy.getApiKey());

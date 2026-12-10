@@ -49,7 +49,7 @@ class VoicebotToolSecretRotationLimiter {
      * INCR + set the TTL when the key has none (new key or one that lost it) + read the TTL, in ONE atomic script, so a
      * crash can never leave a counter without expiry. Returns {count, ttlSeconds}.
      */
-    private static final DefaultRedisScript<List> INCR_WITH_TTL = new DefaultRedisScript<>(
+    static final DefaultRedisScript<List> INCR_WITH_TTL = new DefaultRedisScript<>(
             "local c = redis.call('INCR', KEYS[1]) "
                     + "if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end "
                     + "return {c, redis.call('TTL', KEYS[1])}", List.class);

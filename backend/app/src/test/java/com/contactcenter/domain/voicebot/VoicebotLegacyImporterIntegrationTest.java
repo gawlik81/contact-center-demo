@@ -350,7 +350,8 @@ class VoicebotLegacyImporterIntegrationTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "tenantId|", "tenantId|not-a-uuid", "agentId|", "agentId|has space", "apiKey|", "apiKey|with space",
+            "tenantId|", "tenantId|not-a-uuid", "agentId|", "agentId|has space", "agentId|https://x.io/agents/agent_1",
+            "agentId|agent.v2", "apiKey|", "apiKey|with space",
             "toolSecret|", "toolSecret|too-short", "webhookSecret|CONTROL"})
     @DisplayName("niepełne lub błędne env: nic nie zapisane, run() nie rzuca, wartości nie trafiają do logu")
     void invalidEnvironmentImportsNothing(String field, String value) {

@@ -50,11 +50,12 @@ import java.util.regex.Pattern;
 class VoicebotConfigServiceImpl implements VoicebotConfigService {
 
     static final int MAX_CONCURRENT_CALLS_LIMIT = 1000;
-    static final int MAX_AGENT_ID_LENGTH = 100;
     static final int MAX_API_KEY_LENGTH = 512;
     /** Visible characters of a mask; shorter keys are masked completely. */
     private static final int MIN_LENGTH_FOR_PARTIAL_MASK = 32;
 
+    static final String AGENT_ID_ERROR = "Identyfikator agenta: do " + VoicebotAgentIds.MAX_LENGTH
+            + " znaków - tylko litery, cyfry, '_' i '-' (wklej sam identyfikator, nie adres)";
     static final String UNIQUE_TENANT_CONSTRAINT = "uq_tenant_voicebot_config";
     static final String AUDIT_ENTITY_TYPE = "VOICEBOT_CONFIG";
     static final String AUDIT_CREATED = "VOICEBOT_CONFIG_CREATED";
@@ -62,9 +63,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
     static final String AUDIT_DELETED = "VOICEBOT_CONFIG_DELETED";
 
     /** Header-safe: printable ASCII without space (as {@code HEADER_SAFE} of the PoC properties). */
-    private static final Pattern HEADER_SAFE = Pattern.compile("[\\x21-\\x7E]+");
-    /** No whitespace and no control characters. */
-    private static final Pattern AGENT_ID = Pattern.compile("[^\\s\\p{Cntrl}]+");
+    static final Pattern HEADER_SAFE = Pattern.compile("[\\x21-\\x7E]+");
 
     private final TenantVoicebotConfigRepository repository;
     private final TenantService tenantService;
@@ -149,9 +148,8 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
     @Transactional
     public VoicebotConfigResponse save(UUID tenantId, VoicebotConfigRequest request) {
         assertCallerTenant(tenantId);
-        Validated input = validate(request);
-
         Optional<TenantVoicebotConfig> existing = repository.findByTenantId(tenantId);
+        Validated input = validate(request, existing.map(TenantVoicebotConfig::getAgentId).orElse(null));
         boolean isNew = existing.isEmpty();
         TenantVoicebotConfig config = existing.orElseGet(() -> TenantVoicebotConfig.newFor(tenantId));
 
@@ -298,7 +296,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
                              Integer maxConcurrentCalls, Long version) {
     }
 
-    private static Validated validate(VoicebotConfigRequest request) {
+    private static Validated validate(VoicebotConfigRequest request, String storedAgentId) {
         if (request == null) {
             throw new VoicebotConfigValidationException(Map.of("body", "Brak treści żądania"));
         }
@@ -317,14 +315,11 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
             }
         }
 
-        String agentId = null;
-        if (request.agentId() != null && !request.agentId().isBlank()) {
-            agentId = request.agentId().trim();
-            if (agentId.length() > MAX_AGENT_ID_LENGTH || !AGENT_ID.matcher(agentId).matches()) {
-                errors.put("agentId", "Identyfikator agenta: do " + MAX_AGENT_ID_LENGTH
-                        + " znaków, bez spacji i znaków sterujących");
-                agentId = null;
-            }
+        // PUT is a full replace and the form sends the stored id back: only a NEW value is held to the rule, so that
+        // an id saved before the rule does not block other changes (above all switching the bot off).
+        String agentId = request.agentId() != null && !request.agentId().isBlank() ? request.agentId().trim() : null;
+        if (agentId != null && !agentId.equals(storedAgentId) && !VoicebotAgentIds.isValid(agentId)) {
+            errors.put("agentId", AGENT_ID_ERROR);
         }
 
         String apiKey = null;

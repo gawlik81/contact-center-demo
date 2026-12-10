@@ -14,6 +14,7 @@ import com.contactcenter.domain.plugin.runtime.PluginQuarantinedException;
 import com.contactcenter.domain.exception.EtlSyncInProgressException;
 import com.contactcenter.domain.voicebot.VoicebotConfigConflictException;
 import com.contactcenter.domain.voicebot.VoicebotConfigValidationException;
+import com.contactcenter.domain.voicebot.VoicebotConnectionTestRateLimitedException;
 import com.contactcenter.domain.voicebot.VoicebotSecretRateLimitedException;
 import com.contactcenter.domain.exception.RoutingRuleConflictException;
 import com.contactcenter.domain.exception.TwilioApiException;
@@ -683,6 +684,22 @@ public class GlobalExceptionHandler {
 
         log.debug("[API] Błąd walidacji konfiguracji voicebota: pola={}", ex.getErrors().keySet());
         return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(VoicebotConnectionTestRateLimitedException.class)
+    public ResponseEntity<ProblemDetail> handleVoicebotConnectionTestRateLimited(
+            VoicebotConnectionTestRateLimitedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
+        problem.setType(URI.create(ERROR_BASE_URI + "rate-limit-exceeded"));
+        problem.setTitle("Zbyt wiele testów połączenia");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", "VOICEBOT_CONNECTION_TEST_RATE_LIMITED");
+        problem.setProperty("retryAfterSeconds", ex.getRetryAfterSeconds());
+        problem.setProperty("timestamp", Instant.now());
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(problem);
     }
 
     /**

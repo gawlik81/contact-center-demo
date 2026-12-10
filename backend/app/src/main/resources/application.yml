@@ -735,6 +735,10 @@ voicebot:
   tool-secret:
     rotation-limit-per-window: ${VOICEBOT_TOOL_SECRET_ROTATION_LIMIT:5}   # rotations per tenant per window
     rotation-limit-window: ${VOICEBOT_TOOL_SECRET_ROTATION_LIMIT_WINDOW:PT1H}
+  # BE-330: limit of "test connection" requests that reach ElevenLabs
+  connection-test:
+    limit-per-window: ${VOICEBOT_CONNECTION_TEST_LIMIT:10}   # per tenant per window
+    limit-window: ${VOICEBOT_CONNECTION_TEST_LIMIT_WINDOW:PT1M}
   # BE-325/BE-326: the per-tenant webhooks reject an id that is not a tenant from an in-memory set, reloaded this often
   webhook:
     known-tenants-ttl: ${VOICEBOT_WEBHOOK_KNOWN_TENANTS_TTL:60s}

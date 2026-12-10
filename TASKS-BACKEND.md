@@ -260,7 +260,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-327 | Licznik aktywnych sesji bota (Redis): per tenant i sufit platformy | ✅ Ukończone |
 | BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | ✅ Zrobione |
 | BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ✅ Zrobione |
-| BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ⬜ Do zrobienia |
+| BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ✅ Zrobione |
 | BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ✅ Zrobione |
 | BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ⬜ Do zrobienia |
 | BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
@@ -13710,20 +13710,50 @@ Wszystkie pola poza `providerLiveCount` są zawsze obecne (jawne `null`).
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-318, BE-321, BE-323
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Zrobione (2026-12-10; EPIC-35); code review APPROVE, uwagi LOW poprawione
 **Blokuje:** FE-194
 **Agent:** `backend-dev-expert`
 
 **Opis:** Wzorzec `TenantTwilioConfigController#test`: zawsze 200, wynik w polu `success` i `errorCode` (`NOT_CONFIGURED`, `UNAUTHORIZED`, `AGENT_NOT_FOUND`, `TIMEOUT`, `UNREACHABLE`, `RATE_LIMITED`, `UNKNOWN`) bez surowych komunikatów dostawcy. Używa zapisanych poświadczeń tenanta (opcjonalnie `apiKey` i `agentId` z formularza, niezapisane — do sprawdzenia przed zapisem; nigdy nie logować). Wywołanie wyłącznie odczytowe wskazane w BE-318 `GET {baseUrl}/v1/convai/agents/{agent_id}` z nagłówkiem `xi-api-key`, zweryfikowane w BE-318, z limitami czasu platformy, bez rejestracji rozmowy i bez kosztu. Ograniczenie częstotliwości per tenant (np. 10/min) i adres bazowy wyłącznie z właściwości platformy (SSRF). Jeśli BE-318 stwierdzi, że bezpiecznego wywołania nie ma, ticket zmienia zakres na walidację formatu i lokalne sprawdzenie kompletności. **Ustalenia z BE-318:** endpoint `GET {baseUrl}/v1/convai/agents/{agent_id}` (adres bazowy z regionu tenanta, BE-323). Mapowanie: 200 → `success=true`; 404 (`detail.code=document_not_found`) → `AGENT_NOT_FOUND`; 401 (także `detail.status=missing_permissions` — klucz bez uprawnienia, np. `convai_read`) → `UNAUTHORIZED` (z podpowiedzią o uprawnieniach i regionie); 429 → `RATE_LIMITED`. Odpowiedź ElevenLabs jest duża i zawiera pełną konfigurację agenta (prompt, narzędzia, dane właściciela): **nie logować ani nie zwracać ciała**, odczytać wyłącznie wąskie pola: `platform_settings.workspace_overrides.webhooks.post_call_webhook_id` i `events` (czy zawiera `transcript`), `platform_settings.call_limits` (`agent_concurrency_limit`, `bursting_enabled`), `platform_settings.queueing_config.enabled`. Wynik zawiera listę `warnings` (kody, bez surowego tekstu dostawcy): `BURST_ENABLED` (koszt 2x), `QUEUEING_ENABLED` (kolejka ElevenLabs włączona — zalecane wyłączenie, bo nasz limit i kolejka konsultantów mają być jedyną kolejką), `AGENT_LIMIT_BELOW_OURS` (limit agenta niższy niż `maxConcurrentCalls` w naszej konfiguracji), `NO_POST_CALL_WEBHOOK`, `TRANSCRIPT_EVENT_MISSING`. Minimalne uprawnienia klucza (zapewne `convai_read`) czekają na potwierdzenie ręczne w BE-318.
 
 **Kryteria akceptacji:**
-- [ ] Poprawny klucz i agent → `success=true`; zły klucz → `UNAUTHORIZED`; zły agent → `AGENT_NOT_FOUND`; timeout/niedostępność → odpowiednie kody (testy `MockWebServer`)
-- [ ] Żadne wywołanie nie tworzy rozmowy, sesji w Redis ani kontaktu; klucz z formularza nie jest zapisywany ani logowany
-- [ ] Limit częstotliwości zwraca 429; tylko `ADMIN`
-- [ ] Adres docelowy zawsze z właściwości platformy (test, że pole z żądania nie wpływa na host)
-- [ ] Każdy z kodów ostrzeżeń pojawia się dla odpowiedniego agenta (testy `MockWebServer` na zanonimizowanych odpowiedziach: burst, kolejka, limit agenta < naszego, brak webhooka, brak `transcript`); ostrzeżenia nie zmieniają `success`
-- [ ] Ciało odpowiedzi ElevenLabs nie trafia do logów ani do odpowiedzi API (test przeszukujący logi i odpowiedź po znanym fragmencie promptu agenta); odczytywane są tylko wymienione pola
-- [ ] Adres bazowy wynika z regionu tenanta; klucz z innego regionu daje `UNAUTHORIZED` z podpowiedzią o regionie
+- [x] Poprawny klucz i agent → `success=true`; zły klucz → `UNAUTHORIZED`; zły agent → `AGENT_NOT_FOUND`; timeout/niedostępność → odpowiednie kody (testy `MockWebServer`)
+- [x] Żadne wywołanie nie tworzy rozmowy, sesji w Redis ani kontaktu; klucz z formularza nie jest zapisywany ani logowany
+- [x] Limit częstotliwości zwraca 429; tylko `ADMIN`
+- [x] Adres docelowy zawsze z właściwości platformy (test, że pole z żądania nie wpływa na host)
+- [x] Każdy z kodów ostrzeżeń pojawia się dla odpowiedniego agenta (testy `MockWebServer` na zanonimizowanych odpowiedziach: burst, kolejka, limit agenta < naszego, brak webhooka, brak `transcript`); ostrzeżenia nie zmieniają `success`
+- [x] Ciało odpowiedzi ElevenLabs nie trafia do logów ani do odpowiedzi API (test przeszukujący logi i odpowiedź po znanym fragmencie promptu agenta); odczytywane są tylko wymienione pola
+- [x] Adres bazowy wynika z regionu tenanta; klucz z innego regionu daje `UNAUTHORIZED` z podpowiedzią o regionie
+
+**Kontrakt (dla FE-194):** `POST /api/supervisor/voicebot-config/test`, rola `ADMIN` (401 bez tokenu, 403 dla pozostałych ról), `Cache-Control: no-store`, tenant z tokenu. Niczego nie zapisuje i nie audytuje.
+
+Ciało opcjonalne (brak ciała lub `{}` = test zapisanej konfiguracji); każde pole `null`/puste = wartość zapisana:
+
+```json
+{ "apiKey": "…", "agentId": "agent_…", "region": "EU" }
+```
+
+Odpowiedź 200 (wszystkie pola zawsze obecne):
+
+```json
+{ "success": true, "errorCode": null, "warnings": ["BURST_ENABLED"], "missing": [], "hint": null }
+```
+
+| Pole | Typ | Znaczenie |
+|---|---|---|
+| `success` | boolean | klucz odczytał agenta |
+| `errorCode` | string \| null | `NOT_CONFIGURED`, `UNAUTHORIZED` (401/403), `AGENT_NOT_FOUND` (404), `RATE_LIMITED` (429 od ElevenLabs), `TIMEOUT`, `UNREACHABLE` (błąd połączenia, 502/503/504), `UNKNOWN` (pozostałe statusy, 200 bez agenta w ciele, ciało ponad 2 MB) |
+| `warnings` | string[] | tylko przy `success=true`: `BURST_ENABLED`, `QUEUEING_ENABLED`, `AGENT_LIMIT_BELOW_OURS` (względem **zapisanego** `maxConcurrentCalls`), `NO_POST_CALL_WEBHOOK`, `TRANSCRIPT_EVENT_MISSING` (tylko gdy webhook jest) |
+| `missing` | string[] | tylko przy `NOT_CONFIGURED`: `agentId`, `apiKey` |
+| `hint` | string \| null | nasza podpowiedź po polsku: przy `UNAUTHORIZED` (klucz, uprawnienia, region) i przy zmianie regionu bez klucza |
+
+Błędy: 400 (`errors.apiKey` / `errors.agentId` / `errors.region`; `agentId` tylko litery, cyfry, `_`, `-`, do 100 znaków); 429 po przekroczeniu limitu firmy (10/min, tylko żądania, które trafiłyby do ElevenLabs), `code=VOICEBOT_CONNECTION_TEST_RATE_LIMITED`, `retryAfterSeconds`, nagłówek `Retry-After`.
+
+**Region inny niż zapisany:** testowany jest region z formularza, ale zapisany klucz nigdy nie jest wysyłany do innego regionu. Bez `apiKey` w formularzu wynik to `NOT_CONFIGURED`, `missing=["apiKey"]`, bez wywołania na zewnątrz. Bez zapisanej konfiguracji i bez `region` przyjmowany jest `US`.
+
+**Uwagi z realizacji:** testy na lokalnym `com.sun.net.httpserver.HttpServer` (odpowiednik `MockWebServer`). Test działa także przy wyłączonym bocie, braku uprawnienia AI i kill switchu (to sprawdzenie konfiguracji, nie rozmowa). Zapisany wcześniej `agentId` ze znakami spoza listy daje `AGENT_NOT_FOUND` bez wywołania. Przy niedostępnym Redis limiter przepuszcza (jak limiter rotacji).
+
+**Poprawki po review (2026-12-10):** limit 2 MB na ciało odpowiedzi ElevenLabs (wszystkie wywołania klienta; przekroczenie = zwykła porażka); `agent_concurrency_limit` spoza `int` = brak limitu agenta; jedna reguła `agentId` `[A-Za-z0-9_-]{1,100}` (`VoicebotAgentIds`) w `PUT` konfiguracji, imporcie z env, teście i kliencie. `PUT` sprawdza tylko **nową** wartość `agentId`: odesłany bez zmian, wcześniej zapisany identyfikator nie blokuje zapisu (np. wyłączenia bota). Frontend nie wymaga zmian, błąd przychodzi w `errors.agentId`; walidator formularza i tekst „bez spacji i znaków sterujących” są nadal luźniejsze (do wyrównania w FE-194).
 
 **Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
 **Zależności:** `Zależy od` BE-318, BE-321, BE-323; `Blokuje` FE-194.

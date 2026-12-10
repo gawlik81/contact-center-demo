@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -321,6 +323,17 @@ class VoicebotConfigServiceImplTest {
                     .isEqualTo("agent_ok");
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"https://elevenlabs.io/app/agents/agent_1", "agent.1", "a/b", "a?x=1", "..", "agentą"})
+        @DisplayName("agentId spoza [A-Za-z0-9_-] -> 400 errors.agentId, nic nie zapisane")
+        void agentIdOutsideAllowList(String agentId) {
+            VoicebotConfigValidationException e = validationFailure(request(false, null, agentId, null, 1, null));
+
+            assertThat(e.getErrors()).containsOnlyKeys("agentId");
+            assertThat(e.getErrors().get("agentId")).contains("'_' i '-'");
+            verify(repository, never()).save(any(), any());
+        }
+
         @Test
         @DisplayName("apiKey: biały -> 400 PRZED szyfrowaniem; znaki spoza nagłówka HTTP -> 400; komunikat nie echo klucza")
         void apiKey() {
@@ -379,6 +392,22 @@ class VoicebotConfigServiceImplTest {
             assertThat(row.getApiKey()).isEqualTo(API_KEY);
             service.save(TENANT, request(false, null, "agent_1", "sk_new_KEY_0123456789", null, 3L));
             assertThat(row.getApiKey()).isEqualTo("sk_new_KEY_0123456789");
+        }
+
+        @Test
+        @DisplayName("zapisane wczesniej agentId spoza listy, odeslane bez zmian, nie blokuje zapisu; nowe zle -> 400")
+        void legacyStoredAgentIdDoesNotBlockSave() {
+            TenantVoicebotConfig row = stored();
+            row.setAgentId("agent.old");
+            row.setEnabled(true);
+            when(repository.findByTenantId(TENANT)).thenReturn(Optional.of(row));
+
+            service.save(TENANT, request(false, null, "agent.old", null, 4, 3L));
+            assertThat(row.isEnabled()).isFalse();
+            assertThat(row.getAgentId()).isEqualTo("agent.old");
+
+            assertThat(validationFailure(request(false, null, "agent.new", null, 4, 3L)).getErrors())
+                    .containsOnlyKeys("agentId");
         }
 
         @Test

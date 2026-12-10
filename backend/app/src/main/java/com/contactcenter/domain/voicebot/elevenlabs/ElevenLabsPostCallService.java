@@ -4,6 +4,7 @@ import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.contact.TranscriptFormat;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
 import com.contactcenter.security.TenantContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -54,15 +55,18 @@ public class ElevenLabsPostCallService {
     private final ContactService contactService;
     private final ContactEventService contactEventService;
     private final ObjectMapper objectMapper;
+    private final VoicebotSlotService slots;
 
     ElevenLabsPostCallService(ElevenLabsBotSessionStore sessionStore,
                               ContactService contactService,
                               ContactEventService contactEventService,
-                              ObjectMapper objectMapper) {
+                              ObjectMapper objectMapper,
+                              VoicebotSlotService slots) {
         this.sessionStore = sessionStore;
         this.contactService = contactService;
         this.contactEventService = contactEventService;
         this.objectMapper = objectMapper;
+        this.slots = slots;
     }
 
     /**
@@ -116,6 +120,9 @@ public class ElevenLabsPostCallService {
                      + "conversationId={}", session.contactId(), conversationId);
             return;
         }
+
+        // The conversation is over: a safety net for a missing stream-end (idempotent, before the storing that may throw).
+        slots.release(session.tenantId(), session.callSid());
 
         // A public path: there is no tenant on this thread.
         TenantContext.setTenantId(session.tenantId());

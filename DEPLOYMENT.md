@@ -2327,6 +2327,13 @@ tylko retencja `CONTACT_INTERACTIONS`. Do czasu uzupełnienia wyłącznie dane t
 
 ---
 
+### 31.2 Sloty rozmów z botem w Redis (BE-327/BE-328) — uwagi operacyjne
+
+- Klucze `voicebot:{slots}:*` (liczniki równoległych rozmów) i `voicebot:skipped:*` (pominięte rozmowy per dzień) leżą w tym samym Redis co reszta aplikacji. Redis z `maxmemory-policy allkeys-lru` może je wyeksmitować pod presją pamięci, co ZANIŻA licznik (limit planu ElevenLabs może zostać przekroczony). Alerty: `evicted_keys > 0` oraz `used_memory / maxmemory > 80%`; rozważ osobną instancję Redis dla liczników albo politykę `volatile-lru` (klucze slotów mają TTL).
+- `VOICEBOT_PLATFORM_SLOT_TTL` (domyślnie `PT45M`, minimum 5 min) to ZABEZPIECZENIE, nie normalna ścieżka: slot zwalnia koniec strumienia, eskalacja, post-call i terminalny status Twilio. TTL MUSI być dłuższy niż najdłuższa rozmowa, na jaką pozwala agent w ElevenLabs (max conversation duration); rozmowa dłuższa traci slot (brak heartbeat). Poniżej 30 min aplikacja loguje ostrzeżenie przy starcie.
+- Awaria Redis: nowe rozmowy trafiają do kolejki konsultantów (także dla tenantów bez limitu), rozmowy w toku nie są przerywane.
+- Status Twilio bez `tenantId` w URL-u nie zwalnia slotu (zostają stream-end, post-call i TTL); upewnij się, że StatusCallback numeru niesie `?tenantId=`.
+
 ## 32. Krok 7 — Uruchomienie tunelu ngrok
 
 ### 32.1 Uruchomienie ręczne (test)

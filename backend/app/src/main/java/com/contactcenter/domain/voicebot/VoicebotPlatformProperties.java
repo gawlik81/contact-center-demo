@@ -2,6 +2,7 @@ package com.contactcenter.domain.voicebot;
 
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -29,6 +30,7 @@ import java.util.regex.Pattern;
  * <p>Invalid platform values stop startup (an operator error visible at deploy time); an incomplete configuration of a
  * tenant never does.
  */
+@Slf4j
 @Getter
 @Setter
 @ConfigurationProperties(prefix = "voicebot.platform")
@@ -38,6 +40,8 @@ public class VoicebotPlatformProperties {
     public static final Duration MAX_CONNECT_TIMEOUT = Duration.ofSeconds(2);
     public static final Duration MAX_READ_TIMEOUT = Duration.ofSeconds(4);
     public static final Duration MAX_TOOL_SECRET_GRACE = Duration.ofDays(7);
+    static final Duration MIN_SLOT_TTL = Duration.ofMinutes(5);
+    static final Duration RECOMMENDED_SLOT_TTL = Duration.ofMinutes(30);
 
     /** Literal hosts only - no DNS lookup. */
     private static final Pattern LOOPBACK_HOST =
@@ -52,8 +56,14 @@ public class VoicebotPlatformProperties {
     private Duration connectTimeout = MAX_CONNECT_TIMEOUT;
     /** Limit of the whole exchange (response headers and body). */
     private Duration readTimeout = MAX_READ_TIMEOUT;
-    /** Lifetime of a bot slot without release (BE-327). */
-    private Duration slotTtl = Duration.ofMinutes(20);
+    /**
+     * Lifetime of a bot slot without release (BE-327): a BACKSTOP only (the slot is released at stream end, escalation,
+     * post-call and Twilio's terminal status). It MUST exceed the longest conversation the tenants' agents allow
+     * (max conversation duration in ElevenLabs): a call that outlives it loses its slot and the counter under-counts.
+     * There is no heartbeat. A slot released late by a stale event of an older attempt of the same CallSid is not
+     * distinguished (no generation), which is acceptable because a CallSid is one call.
+     */
+    private Duration slotTtl = Duration.ofMinutes(45);
     /** Platform ceiling of concurrent bot calls (BE-327); null = no ceiling (accounts per tenant, OD-5). */
     private Integer globalMaxConcurrentCalls;
     /** How long the previous tool secret stays valid after a rotation (BE-322/BE-325). */
@@ -103,8 +113,12 @@ public class VoicebotPlatformProperties {
         if (!isWithin(readTimeout, MAX_READ_TIMEOUT)) {
             problems.add("voicebot.platform.read-timeout must be above 0 and at most " + MAX_READ_TIMEOUT);
         }
-        if (slotTtl == null || !slotTtl.isPositive()) {
-            problems.add("voicebot.platform.slot-ttl must be above 0");
+        if (slotTtl == null || slotTtl.compareTo(MIN_SLOT_TTL) < 0) {
+            problems.add("voicebot.platform.slot-ttl must be at least " + MIN_SLOT_TTL
+                    + " and longer than the longest agent conversation");
+        } else if (slotTtl.compareTo(RECOMMENDED_SLOT_TTL) < 0) {
+            log.warn("voicebot.platform.slot-ttl={} is below {}: make sure it exceeds the longest conversation of every "
+                    + "tenant's agent, or long calls will lose their slot", slotTtl, RECOMMENDED_SLOT_TTL);
         }
         if (!isWithin(toolSecretGrace, MAX_TOOL_SECRET_GRACE)) {
             problems.add("voicebot.platform.tool-secret-grace must be above 0 and at most " + MAX_TOOL_SECRET_GRACE);

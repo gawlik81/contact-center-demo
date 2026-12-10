@@ -9,6 +9,7 @@ import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.routing.ContactQueuedMessage;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.security.TenantContext;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -67,12 +69,28 @@ public class ElevenLabsEscalationService {
         BOT_UNAVAILABLE("Asystent głosowy jest chwilowo niedostępny. Łączymy z konsultantem, proszę czekać."),
         /** The agent asked for a consultant but the escalation did not go through. */
         ESCALATION_REQUESTED("Łączymy z konsultantem, proszę czekać."),
-        STREAM_DROPPED("Rozmowa z asystentem została przerwana. Łączymy z konsultantem, proszę czekać.");
+        STREAM_DROPPED("Rozmowa z asystentem została przerwana. Łączymy z konsultantem, proszę czekać."),
+        /** The tenant's or the platform's limit of concurrent bot calls is reached (BE-328). */
+        CAPACITY_REACHED("Asystent głosowy jest teraz zajęty. Łączymy z konsultantem, proszę czekać.", "CAPACITY"),
+        /** The tenant's limit is 0, the bot is paused: the text does not hint at a passing "busy" state (BE-328). */
+        BOT_PAUSED("Łączymy z konsultantem, proszę czekać.", "PAUSED");
 
         private final String announcement;
+        /** Value of {@code bot_skipped_reason} in the VOICEBOT stage; null when the bot was not skipped on purpose. */
+        private final String skippedReason;
 
         FallbackReason(String announcement) {
+            this(announcement, null);
+        }
+
+        FallbackReason(String announcement, String skippedReason) {
             this.announcement = announcement;
+            this.skippedReason = skippedReason;
+        }
+
+        /** {@code CAPACITY} / {@code PAUSED} for the reasons that skip the bot on purpose, otherwise null. */
+        public String skippedReason() {
+            return skippedReason;
         }
     }
 
@@ -106,6 +124,7 @@ public class ElevenLabsEscalationService {
 
     private final ElevenLabsBotSessionStore sessionStore;
     private final ElevenLabsHandoffStore handoffStore;
+    private final VoicebotSlotService slots;
     private final TelephonyAdapter telephonyAdapter;
     private final IvrEngineService ivrEngineService;
     private final ContactService contactService;
@@ -122,6 +141,7 @@ public class ElevenLabsEscalationService {
 
     ElevenLabsEscalationService(ElevenLabsBotSessionStore sessionStore,
                                 ElevenLabsHandoffStore handoffStore,
+                                VoicebotSlotService slots,
                                 TelephonyAdapter telephonyAdapter,
                                 IvrEngineService ivrEngineService,
                                 ContactService contactService,
@@ -132,6 +152,7 @@ public class ElevenLabsEscalationService {
                                 @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
         this.sessionStore = sessionStore;
         this.handoffStore = handoffStore;
+        this.slots = slots;
         this.telephonyAdapter = telephonyAdapter;
         this.ivrEngineService = ivrEngineService;
         this.contactService = contactService;
@@ -179,16 +200,26 @@ public class ElevenLabsEscalationService {
             handoffStore.markRequested(contactId);
 
             if (handoffStore.isDone(contactId)) {
+                releaseSlot(session);
                 return Outcome.TRANSFERRED;
             }
             Optional<String> lock = handoffStore.tryLock(contactId);
             if (lock.isEmpty()) {
-                return awaitParallelCall(contactId);
+                Outcome parallel = awaitParallelCall(contactId);
+                if (parallel == Outcome.TRANSFERRED) {
+                    releaseSlot(session);
+                }
+                return parallel;
             }
             TenantContext.setTenantId(session.tenantId());
             try {
                 // Again under the lock: the previous holder may have finished since the check above.
-                return handoffStore.isDone(contactId) ? Outcome.TRANSFERRED : handOff(session, context);
+                Outcome outcome = handoffStore.isDone(contactId) ? Outcome.TRANSFERRED : handOff(session, context);
+                if (outcome == Outcome.TRANSFERRED) {
+                    // The caller leaves the bot: its slot is free (idempotent; UNCONFIRMED keeps it until the stream ends).
+                    releaseSlot(session);
+                }
+                return outcome;
             } finally {
                 TenantContext.clear();
                 unlock(contactId, lock.get());
@@ -211,6 +242,9 @@ public class ElevenLabsEscalationService {
         } catch (Exception e) {
             log.error("[ElevenLabs] Fallback to the queue failed: contactId={}, error={}",
                     session.contactId(), e.getClass().getSimpleName());
+        }
+        if (result[0].status() == FallbackStatus.QUEUED) {
+            releaseSlot(session);
         }
         return result[0];
     }
@@ -284,7 +318,7 @@ public class ElevenLabsEscalationService {
             }
             log.warn("[ElevenLabs] Bot failed, queueing the caller: contactId={}, queueId={}, reason={}",
                     contactId, queue.getQueueId(), reason);
-            confirmed(session, queue, OUTCOME_FALLBACK);
+            confirmed(session, queue, OUTCOME_FALLBACK, reason.skippedReason());
             return new Fallback(FallbackStatus.QUEUED, twiml);
         } finally {
             lock.ifPresent(owner -> unlock(contactId, owner));
@@ -346,7 +380,7 @@ public class ElevenLabsEscalationService {
             // The bot calls again, so the earlier redirect most likely failed - but make sure.
             try {
                 if (telephonyAdapter.hasActiveConference(tenantId, conferenceName(contactId))) {
-                    confirmed(session, queue, OUTCOME_ESCALATED);
+                    confirmed(session, queue, OUTCOME_ESCALATED, null);
                     return Outcome.TRANSFERRED;
                 }
             } catch (TelephonyAdapter.TelephonyException e) {
@@ -375,12 +409,13 @@ public class ElevenLabsEscalationService {
             return Outcome.FAILED_RETRYABLE;
         }
 
-        confirmed(session, queue, OUTCOME_ESCALATED);
+        confirmed(session, queue, OUTCOME_ESCALATED, null);
         return Outcome.TRANSFERRED;
     }
 
     /** The caller goes or has gone to the wait TwiML. Requires the lock and the TenantContext of the session. */
-    private void confirmed(ElevenLabsBotSession session, Queue queue, String outcome) {
+    private void confirmed(ElevenLabsBotSession session, Queue queue, String outcome, String skippedReason) {
+        releaseSlot(session);
         try {
             handoffStore.markDone(session.contactId());
         } catch (Exception e) {
@@ -389,7 +424,7 @@ public class ElevenLabsEscalationService {
         }
         log.info("[ElevenLabs] Caller moved to the wait conference: contactId={}, callSid={}, queueId={}, outcome={}",
                 session.contactId(), session.callSid(), queue.getQueueId(), outcome);
-        new Enqueue(session, queue, outcome).run();
+        new Enqueue(session, queue, outcome, skippedReason).run();
     }
 
     private static String conferenceName(UUID contactId) {
@@ -483,7 +518,7 @@ public class ElevenLabsEscalationService {
                         return;
                     }
                     if (telephonyAdapter.hasActiveConference(session.tenantId(), conferenceName(contactId))) {
-                        confirmed(session, queue, OUTCOME_ESCALATED);
+                        confirmed(session, queue, OUTCOME_ESCALATED, null);
                     } else {
                         schedule();
                     }
@@ -508,14 +543,17 @@ public class ElevenLabsEscalationService {
         private final ElevenLabsBotSession session;
         private final Queue queue;
         private final String outcome;
+        /** {@code bot_skipped_reason} for a call that never reached the bot (BE-328); null otherwise. */
+        private final String skippedReason;
         private boolean contactQueued;
         private boolean stagesWritten;
         private int attempt;
 
-        private Enqueue(ElevenLabsBotSession session, Queue queue, String outcome) {
+        private Enqueue(ElevenLabsBotSession session, Queue queue, String outcome, String skippedReason) {
             this.session = session;
             this.queue = queue;
             this.outcome = outcome;
+            this.skippedReason = skippedReason;
         }
 
         @Override
@@ -544,13 +582,17 @@ public class ElevenLabsEscalationService {
                     contactQueued = true;
                 }
                 if (!stagesWritten) {
-                    boolean merged = contactEventService.mergeVoicebotMetadata(
-                            contactId, tenantId, Map.of("outcome", outcome));
+                    Map<String, Object> patch = new HashMap<>();
+                    patch.put("outcome", outcome);
+                    if (skippedReason != null) {
+                        patch.put(ElevenLabsVoicebot.META_BOT_SKIPPED_REASON, skippedReason);
+                    }
+                    boolean merged = contactEventService.mergeVoicebotMetadata(contactId, tenantId, patch);
                     if (!merged && OUTCOME_FALLBACK.equals(outcome)) {
-                        // register-call failed, so there is no VOICEBOT stage to carry the outcome yet.
-                        contactEventService.openVoicebot(contactId, tenantId, null, null, Map.of(
-                                ElevenLabsVoicebot.META_BOT_PROVIDER, ElevenLabsVoicebot.BOT_PROVIDER,
-                                "outcome", outcome));
+                        // register-call failed (or was not made), so there is no VOICEBOT stage to carry the outcome yet.
+                        Map<String, Object> stage = new HashMap<>(patch);
+                        stage.put(ElevenLabsVoicebot.META_BOT_PROVIDER, ElevenLabsVoicebot.BOT_PROVIDER);
+                        contactEventService.openVoicebot(contactId, tenantId, null, null, stage);
                     }
                     closeBotStages();
                     contactEventService.openQueue(contactId, tenantId, queue.getQueueId(), queue.getName(),
@@ -596,6 +638,11 @@ public class ElevenLabsEscalationService {
                         session.contactId(), contactQueued, e.getClass().getSimpleName());
             }
         }
+    }
+
+    /** Frees the call's bot slot (BE-328); idempotent, never throws. */
+    private void releaseSlot(ElevenLabsBotSession session) {
+        slots.release(session.tenantId(), session.callSid());
     }
 
     private void unlock(UUID contactId, String owner) {

@@ -4,6 +4,7 @@ import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotProviderType;
 import com.contactcenter.domain.voicebot.VoicebotRegion;
 import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -52,6 +53,14 @@ final class PocBridgeFixtures {
             when(provider.find(config.tenantId())).thenReturn(Optional.of(config));
         }
         return provider;
+    }
+
+    /** Slot service that always grants the slot (the limit itself is tested in VoicebotSlotServiceIntegrationTest). */
+    static VoicebotSlotService slots() {
+        VoicebotSlotService slots = mock(VoicebotSlotService.class);
+        when(slots.acquire(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(VoicebotSlotService.Acquisition.ACQUIRED);
+        return slots;
     }
 
     static VoicebotConfigProvider provider(UUID tenant) {

@@ -2,6 +2,7 @@ package com.contactcenter.domain.voicebot.elevenlabs;
 
 import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.Fallback;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.FallbackReason;
 import lombok.extern.slf4j.Slf4j;
@@ -59,6 +60,7 @@ public class ElevenLabsStreamEndService {
     private final ElevenLabsClient client;
     private final ElevenLabsEscalationService escalationService;
     private final ElevenLabsHandoffStore handoffStore;
+    private final VoicebotSlotService slots;
     private final String baseUrl;
 
     ElevenLabsStreamEndService(VoicebotConfigProvider configProvider,
@@ -66,12 +68,14 @@ public class ElevenLabsStreamEndService {
                                ElevenLabsClient client,
                                ElevenLabsEscalationService escalationService,
                                ElevenLabsHandoffStore handoffStore,
+                               VoicebotSlotService slots,
                                @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
         this.configProvider = configProvider;
         this.sessionStore = sessionStore;
         this.client = client;
         this.escalationService = escalationService;
         this.handoffStore = handoffStore;
+        this.slots = slots;
         this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
     }
 
@@ -98,6 +102,9 @@ public class ElevenLabsStreamEndService {
     public String twimlAfterStream(UUID tenantId, String callSid, int attempt, long since, boolean retried) {
         long started = since > 0 ? since : System.currentTimeMillis();
         Seen seen = new Seen();
+        // The agent's stream is closed: the bot no longer holds the call, whatever happens to the caller next. Before the
+        // session lookup, so that a lost session cannot keep a slot until its TTL (the release is tenant-scoped).
+        slots.release(tenantId, callSid);
         try {
             ElevenLabsBotSession session = sessionStore.findByCall(callSid)
                     .filter(found -> found.tenantId().equals(tenantId))

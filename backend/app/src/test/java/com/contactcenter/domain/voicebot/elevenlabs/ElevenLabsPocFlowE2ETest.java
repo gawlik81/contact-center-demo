@@ -5,6 +5,8 @@ import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.AppUser.UserRole;
+import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.infrastructure.persistence.converter.EncryptedStringConverter;
 import com.contactcenter.security.JwtService;
@@ -35,6 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.annotation.DirtiesContext;
@@ -196,6 +199,12 @@ class ElevenLabsPocFlowE2ETest {
     private TwilioTelephonyAdapter twilio;
     @MockitoSpyBean
     private ElevenLabsHandoffStore handoffStore;
+    @MockitoSpyBean
+    private VoicebotSlotService slots;
+    @Autowired
+    private VoicebotConfigProvider configProvider;
+    @Autowired
+    private StringRedisTemplate redis;
     @Autowired
     private RabbitTemplate rabbit;
     @Autowired
@@ -270,6 +279,7 @@ class ElevenLabsPocFlowE2ETest {
     @BeforeEach
     void setUp() {
         ELEVENLABS.reset();
+        clearBotSlots();
         doNothing().when(twilio).redirectCall(any(), anyString(), anyString());
         doReturn(true).when(twilio).isCallLive(any(), anyString());
         doReturn(false).when(twilio).hasActiveConference(any(), anyString());
@@ -296,6 +306,8 @@ class ElevenLabsPocFlowE2ETest {
 
     @AfterEach
     void cleanUp() {
+        setLimit(null);
+        clearBotSlots();
         setBypassRls("NOBYPASSRLS");
         amqp.deleteQueue(publications);
         for (UUID tenant : List.of(POC_TENANT, OTHER_TENANT)) {
@@ -686,6 +698,232 @@ class ElevenLabsPocFlowE2ETest {
         List<UUID> contacts = contactsOf(first.callSid);
         return new RetriedCall(first.token, new BotCall(first.callSid, contacts.getLast(),
                 token(ELEVENLABS.registerCalls.getLast()), ELEVENLABS.lastConversationId, twiml));
+    }
+
+    // =========================================================================
+    // BE-328: limit of concurrent bot calls
+    // =========================================================================
+
+    /** Limit of the PoC tenant ({@code null} = none, 0 = paused); the configuration cache is dropped at once. */
+    private void setLimit(Integer limit) {
+        db.update("UPDATE tenant_voicebot_config SET max_concurrent_calls = ? WHERE tenant_id = ?", limit, POC_TENANT);
+        configProvider.invalidate(POC_TENANT);
+    }
+
+    /** Slots live in the Redis shared by the whole test JVM: only the PoC tenant's own and the global set are touched. */
+    private void clearBotSlots() {
+        redis.delete(List.of(com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl.TENANT_KEY_PREFIX + POC_TENANT,
+                com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl.GLOBAL_KEY));
+    }
+
+    private long activeBotCalls() {
+        return slots.activeCount(POC_TENANT).orElseThrow();
+    }
+
+    @Test
+    @DisplayName("BE-328: limit 1, druga rozmowa: komunikat o zajetosci, kolejka (QUEUED), ZERO zadan register-call, bot_skipped_reason=CAPACITY")
+    void capacityReachedQueuesTheCaller() {
+        setLimit(1);
+        BotCall first = callTheBot();
+        assertThat(activeBotCalls()).isEqualTo(1);
+        String callSid = newCallSid();
+
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+
+        UUID contact = contactOf(callSid);
+        assertThat(twiml).contains("Asystent głosowy jest teraz zajęty", "contact-" + contact)
+                .doesNotContain("<Record", "<Connect>");
+        assertThat(ELEVENLABS.registerCalls).as("no request to ElevenLabs for the refused call").hasSize(1);
+        assertThat(status(contact)).isEqualTo("QUEUED");
+        assertThat(published(contact)).hasSize(1);
+        assertThat(openStages(contact)).containsExactly("QUEUE");
+        JsonNode metadata = voicebotMetadata(contact);
+        assertThat(metadata.path("outcome").asString()).isEqualTo("FALLBACK");
+        assertThat(metadata.path("bot_skipped_reason").asString()).isEqualTo("CAPACITY");
+        // the call in progress is untouched and the refused one holds no slot
+        assertThat(activeBotCalls()).isEqualTo(1);
+        assertThat(status(first.contactId)).isEqualTo("IVR");
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("BE-328: limit 0 (bot wstrzymany): kolejka z komunikatem neutralnym, bez register-call, bot_skipped_reason=PAUSED")
+    void pausedBotQueuesEveryone() {
+        setLimit(0);
+        String callSid = newCallSid();
+
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+
+        UUID contact = contactOf(callSid);
+        assertThat(twiml).contains("Łączymy z konsultantem, proszę czekać.", "contact-" + contact)
+                .doesNotContain("zajęty", "niedostępny", "<Record", "<Connect>");
+        assertThat(ELEVENLABS.registerCalls).isEmpty();
+        assertThat(status(contact)).isEqualTo("QUEUED");
+        assertThat(voicebotMetadata(contact).path("bot_skipped_reason").asString()).isEqualTo("PAUSED");
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: bez limitu tenanta (NULL) i bez sufitu bot obsluguje wszystkie rownolegle rozmowy jak dotad")
+    void noLimitMeansNoCap() {
+        setLimit(null);
+        for (int i = 0; i < 3; i++) {
+            String twiml = voice(POC_TENANT, POC_NUMBER, newCallSid());
+            assertThat(twiml).contains("<Connect><Stream");
+        }
+        assertThat(ELEVENLABS.registerCalls).hasSize(3);
+        assertThat(activeBotCalls()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("BE-328: ponowione /voice tego samego CallSid nie zajmuje drugiego slotu (limit 1 nie odrzuca wlasnej rozmowy)")
+    void repeatedVoiceDoesNotTakeASecondSlot() {
+        setLimit(1);
+
+        RetriedCall call = callTheBotTwice();
+
+        assertThat(call.retry.voiceTwiml).contains("<Connect><Stream");
+        assertThat(activeBotCalls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("BE-328: zwolnienie po zwyklym zakonczeniu (stream-end + end_call): licznik 0, nastepna rozmowa trafia do bota")
+    void slotReleasedAfterNormalEnd() {
+        setLimit(1);
+        BotCall call = callTheBot();
+        ELEVENLABS.conversation(call.conversationId, "done", "end_call tool was called.");
+        assertThat(activeBotCalls()).isEqualTo(1);
+
+        assertThat(streamEnd(call)).contains("<Hangup");
+
+        assertThat(activeBotCalls()).isZero();
+        assertThat(voice(POC_TENANT, POC_NUMBER, newCallSid())).contains("<Connect><Stream");
+    }
+
+    @Test
+    @DisplayName("BE-328: zwolnienie po udanej eskalacji do konsultanta")
+    void slotReleasedAfterEscalation() {
+        setLimit(1);
+        BotCall call = callTheBot();
+
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: zwolnienie po nieudanym register-call (500 i 401), takze gdy ponowienie tez zawiodlo")
+    void slotReleasedAfterRegisterFailure() {
+        setLimit(1);
+        ELEVENLABS.registerStatus = 500;
+        voice(POC_TENANT, POC_NUMBER, newCallSid());
+        assertThat(activeBotCalls()).isZero();
+
+        ELEVENLABS.registerStatus = 401;
+        voice(POC_TENANT, POC_NUMBER, newCallSid());
+        assertThat(activeBotCalls()).isZero();
+
+        ELEVENLABS.registerStatus = 200;
+        assertThat(voice(POC_TENANT, POC_NUMBER, newCallSid())).contains("<Connect><Stream");
+    }
+
+    @Test
+    @DisplayName("BE-328: post-call (zabezpieczenie bez stream-end) zwalnia slot, powtorna dostawa nic nie psuje")
+    void slotReleasedByPostCall() {
+        setLimit(2);
+        BotCall call = callTheBot();
+        assertThat(activeBotCalls()).isEqualTo(1);
+
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: status Twilio 'completed' (rozlaczenie w trakcie rozmowy z botem) zwalnia slot")
+    void slotReleasedByTwilioStatus() {
+        setLimit(1);
+        BotCall call = callTheBot();
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: statusy Twilio w toku (ringing, in-progress) NIE zwalniaja slotu")
+    void inProgressTwilioStatusesDoNotRelease() {
+        setLimit(1);
+        BotCall call = callTheBot();
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "ringing");
+        statusCallback(call, "in-progress");
+
+        assertThat(activeBotCalls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("BE-328: status Twilio BEZ tenantId w URL nie zwalnia slotu (udokumentowana luka; zabezpieczenie: stream-end, post-call, TTL)")
+    void twilioStatusWithoutTenantIdDoesNotRelease() {
+        setLimit(1);
+        BotCall call = callTheBot();
+        useDeploymentDatabaseRole();
+
+        twilioPost("/api/telephony/webhook/twilio", Map.of("CallSid", call.callSid, "CallStatus", "completed",
+                "From", CALLER, "To", POC_NUMBER, "Direction", "inbound"));
+
+        assertThat(activeBotCalls()).isEqualTo(1);
+        // the backstops still work
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: seria rozmow konczonych roznymi drogami: licznik wraca do 0")
+    void counterReturnsToZeroAfterASeriesOfCalls() {
+        setLimit(3);
+        BotCall escalated = callTheBot();
+        ELEVENLABS.registerCalls.clear();
+        BotCall ended = callTheBotAgain();
+        ELEVENLABS.registerCalls.clear();
+        BotCall postCalled = callTheBotAgain();
+        assertThat(activeBotCalls()).isEqualTo(3);
+
+        escalate(escalated.token);
+        ELEVENLABS.conversation(ended.conversationId, "done", "end_call tool was called.");
+        streamEnd(ended);
+        postCall(postCalled);
+
+        assertThat(activeBotCalls()).isZero();
+        assertThat(slots.activeCountGlobal()).hasValue(0);
+    }
+
+    private BotCall callTheBotAgain() {
+        String callSid = newCallSid();
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+        assertThat(ELEVENLABS.registerCalls).as("register-call, TwiML: %s", twiml).hasSize(1);
+        return new BotCall(callSid, contactOf(callSid), token(ELEVENLABS.registerCalls.getFirst()),
+                ELEVENLABS.lastConversationId, twiml);
+    }
+
+    @Test
+    @DisplayName("BE-328: awaria Redis (licznik niedostepny): kolejka z komunikatem o niedostepnosci, bez register-call i bez 5xx dla Twilio")
+    void slotServiceUnavailableGoesToTheQueue() {
+        setLimit(5);
+        org.mockito.Mockito.doReturn(VoicebotSlotService.Acquisition.UNAVAILABLE).when(slots)
+                .acquire(any(), anyString(), any());
+        String callSid = newCallSid();
+
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+
+        UUID contact = contactOf(callSid);
+        assertThat(twiml).contains("chwilowo niedostępny", "contact-" + contact).doesNotContain("<Connect>");
+        assertThat(ELEVENLABS.registerCalls).isEmpty();
+        assertThat(status(contact)).isEqualTo("QUEUED");
+        assertThat(voicebotMetadata(contact).has("bot_skipped_reason")).isFalse();
     }
 
     // =========================================================================

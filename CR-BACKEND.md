@@ -7977,3 +7977,22 @@ Zakres: zmiany niezatwierdzone na `feature/tenant-voicebot-config`, review ukier
 
 ### Summary
 ⭐⭐⭐½ (3.5/5) — Uwierzytelnianie, stałoczasowe porównania, jednolitość 401 i obsługa `TenantContext` są solidne i dobrze przetestowane, ale globalny budżet porażek pozwala nieuwierzytelnionemu napastnikowi odciąć "zimnych" tenantów od `escalate` i post-call (ElevenLabs auto-wyłącza webhook po 10 błędach), co trzeba naprawić przed scaleniem; reszta to uwagi niskiego ryzyka.
+
+---
+
+## Review: BE-327/BE-328 (VoicebotSlotService/Impl, ElevenLabsVoicebot#connect + ConnectResult, FallbackReason CAPACITY_REACHED/BOT_PAUSED, zwalnianie slotów w StreamEnd/Escalation/PostCall/TwilioWebhookController, redis-keys.md) — 2026-12-09
+
+**Ocena: 4/5, bez blokerów.** Poprawki wprowadzone w tej samej turze; `mvn -B clean verify -pl app` zielony.
+
+| # | Waga | Uwaga | Rozwiązanie |
+|---|------|-------|-------------|
+| 1 | MAJOR | `acquire` nie odróżniał świeżo wziętego slotu od już trzymanego: nieudany drugi connect po ponowionym `/voice` zwalniał slot żywej pierwszej sesji | Nowy wynik `ALREADY_HELD` (skrypt Lua zwraca 5); `slotHeld` tylko gdy `ACQUIRED`; testy: `ElevenLabsVoicebotTest` (porażka drugiego connect zachowuje slot), IT slotów |
+| 2 | MAJOR | BE-329 zakłada liczniki `voicebot:skipped:{tenantId}:{yyyyMMdd}` inkrementowane w BE-328, a `countSkip` tylko Micrometer | `VoicebotSlotService#recordSkipped` (hash, pole CAPACITY/PAUSED, TTL 8 dni, skrypt Lua, best-effort); klucz w `redis-keys.md`; test IT |
+| 3 | uwaga | `slot-ttl` 20 min może być krótszy niż rozmowa | Domyślnie 45 min, minimum 5 min (walidacja startu), WARN < 30 min, opis w `VoicebotPlatformProperties`/`application.yml`/`DEPLOYMENT.md` 31.2; zwolnienie przy terminalnym statusie jest główne, TTL to zabezpieczenie; bez heartbeat |
+| 4 | uwaga | Utracona odpowiedź skryptu mogła zostawić slot | `UNAVAILABLE` → best-effort `release` |
+| 5 | uwaga | Limiter WARN o pominięciu globalny, a linia niesie `tenant=` | `PerTenantWarnLimiter` (per tenant), test |
+| 6 | uwaga | Ujemny limit: WARN bez ograniczenia, metryka jak zwykła pauza | WARN raz na tenant/60 s, metryka `rejected{reason=INVALID_LIMIT}` (nadal `PAUSED`) |
+| 7 | uwaga | `@Autowired(required=false)` na polu w `TwilioWebhookController` | `ObjectProvider<VoicebotSlotService>` w konstruktorze |
+| 8 | uwaga | Martwy `acquire(tenantId, callSid)` | Usunięty wraz z zależnością od `VoicebotConfigProvider` |
+| 9 | decyzje | Do zapisania w tickecie | Zapisane w BE-327/BE-328: fail-closed do kolejki przy awarii Redis także bez limitu, ogólny tekst na ścieżce ponowienia, status bez `tenantId` nie zwalnia, założenie „stale release”, ryzyko eksmisji `allkeys-lru` (DEPLOYMENT.md 31.2: alert `evicted_keys>0`, pamięć>80%, osobny Redis/`volatile-lru`) |
+| 10 | testy | Stała klucza, negatywne statusy, status bez `tenantId` | `VoicebotSlotServiceImpl.GLOBAL_KEY` w testach; E2E: `ringing`/`in-progress` nie zwalniają, status bez `tenantId` nie zwalnia (luka) |

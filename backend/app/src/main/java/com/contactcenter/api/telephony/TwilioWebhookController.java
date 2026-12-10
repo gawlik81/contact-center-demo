@@ -11,6 +11,7 @@ import com.contactcenter.domain.recording.TwilioRecordingDownloadService;
 import com.contactcenter.api.telephony.TwilioWebhookSignatureVerifier.SignedBy;
 import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
 import com.contactcenter.infrastructure.config.TwilioProperties;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -18,6 +19,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -32,6 +34,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
+import java.util.Locale;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -92,6 +96,15 @@ public class TwilioWebhookController {
   private final TwilioWebhookSignatureVerifier signatureVerifier;
 
   /**
+   * Slot licznika rozmów z botem (EPIC-35, BE-328): zwalniany, gdy Twilio zgłasza koniec rozmowy. Brak beana
+   * (np. testy) = brak zwolnienia; slot i tak wygasa po {@code voicebot.platform.slot-ttl}.
+   */
+  private final ObjectProvider<VoicebotSlotService> voicebotSlots;
+
+  /** Statusy Twilio kończące połączenie. */
+  private static final Set<String> CALL_ENDED_STATUSES = Set.of("completed", "busy", "no-answer", "failed", "canceled");
+
+  /**
    * Publiczny bazowy URL aplikacji używany do budowania action URL w TwiML (bez końcowego '/').
    */
   @Value("${app.base-url:http://localhost:8080}")
@@ -112,7 +125,8 @@ public class TwilioWebhookController {
       CustomerService customerService,
       TwilioRecordingDownloadService recordingDownloadService,
       TwilioProperties twilioProperties,
-      TwilioWebhookSignatureVerifier signatureVerifier) {
+      TwilioWebhookSignatureVerifier signatureVerifier,
+      ObjectProvider<VoicebotSlotService> voicebotSlots) {
     this.twilioAdapter = twilioAdapter;
     this.ivrEngineService = ivrEngineService;
     this.incomingCallRoutingService = incomingCallRoutingService;
@@ -121,6 +135,7 @@ public class TwilioWebhookController {
     this.recordingDownloadService = recordingDownloadService;
     this.twilioProperties = twilioProperties;
     this.signatureVerifier = signatureVerifier;
+    this.voicebotSlots = voicebotSlots;
   }
 
   @PostConstruct
@@ -416,6 +431,8 @@ public class TwilioWebhookController {
       return ResponseEntity.status(403).build();
     }
 
+    releaseVoicebotSlot(callSid, callStatus, tenantId);
+
     log.info("[TwilioWebhook] Odebrano StatusCallback: callSid={}, status={}, from={}, to={}, " +
             "direction={}, conferenceSid={}, tenantId={}",
         callSid, callStatus, from, to, direction, conferenceSid, tenantId);
@@ -449,6 +466,25 @@ public class TwilioWebhookController {
     }
 
     return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * Rozłączenie w trakcie rozmowy z botem: zwalnia slot (idempotentnie; tylko tenant, który go trzyma, może go
+   * zwolnić). Nigdy nie wpływa na odpowiedź dla Twilio.
+   */
+  private void releaseVoicebotSlot(String callSid, String callStatus, UUID tenantId) {
+    if (tenantId == null || !CALL_ENDED_STATUSES.contains(callStatus.toLowerCase(Locale.ROOT))) {
+      return;
+    }
+    try {
+      VoicebotSlotService slots = voicebotSlots.getIfAvailable();
+      if (slots != null) {
+        slots.release(tenantId, callSid);
+      }
+    }
+    catch (Exception e) {
+      log.warn("[TwilioWebhook] Slot bota nie zwolniony (wygaśnie po TTL): error={}", e.getClass().getSimpleName());
+    }
   }
 
   // =========================================================================

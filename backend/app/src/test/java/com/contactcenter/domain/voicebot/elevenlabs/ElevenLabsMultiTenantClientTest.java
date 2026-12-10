@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -276,7 +277,7 @@ class ElevenLabsMultiTenantClientTest {
                 .callId(CALL).tenantId(callTenant).contactId(UUID.randomUUID()).from("+48111111111").to("+48222222222")
                 .build()));
         return new ElevenLabsVoicebot(PocBridgeFixtures.provider(
-                PocBridgeFixtures.config(TENANT_A, PocBridgeFixtures.AGENT_ID, KEY_A, true)), platform, client, store, telephony, events,
+                PocBridgeFixtures.config(TENANT_A, PocBridgeFixtures.AGENT_ID, KEY_A, true)), platform, PocBridgeFixtures.slots(), new SimpleMeterRegistry(), client, store, telephony, events,
                 "https://cc.example.com");
     }
 
@@ -302,7 +303,7 @@ class ElevenLabsMultiTenantClientTest {
         when(store.newToken()).thenReturn("tok");
 
         Optional<String> twiml = voicebot(events, store).connect(
-                new ElevenLabsVoicebot.Handoff(TENANT_A, UUID.randomUUID(), CALL, UUID.randomUUID(), UUID.randomUUID(), "IVR"));
+                new ElevenLabsVoicebot.Handoff(TENANT_A, UUID.randomUUID(), CALL, UUID.randomUUID(), UUID.randomUUID(), "IVR")).twiml();
 
         assertThat(twiml).isEmpty();
         verifyNoInteractions(events);
@@ -320,7 +321,7 @@ class ElevenLabsMultiTenantClientTest {
         long start = System.nanoTime();
 
         Optional<String> twiml = voicebot(mock(ContactEventService.class), store).connect(
-                new ElevenLabsVoicebot.Handoff(TENANT_A, UUID.randomUUID(), CALL, UUID.randomUUID(), UUID.randomUUID(), "IVR"));
+                new ElevenLabsVoicebot.Handoff(TENANT_A, UUID.randomUUID(), CALL, UUID.randomUUID(), UUID.randomUUID(), "IVR")).twiml();
 
         assertThat(twiml).isEmpty();
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(4));
@@ -334,7 +335,7 @@ class ElevenLabsMultiTenantClientTest {
         ElevenLabsVoicebot voicebot = voicebot(mock(ContactEventService.class), store, TENANT_B);
 
         Optional<String> twiml = voicebot.connect(
-                new ElevenLabsVoicebot.Handoff(TENANT_B, UUID.randomUUID(), CALL, UUID.randomUUID(), UUID.randomUUID(), "IVR"));
+                new ElevenLabsVoicebot.Handoff(TENANT_B, UUID.randomUUID(), CALL, UUID.randomUUID(), UUID.randomUUID(), "IVR")).twiml();
 
         assertThat(twiml).isEmpty();
         assertThat(us.seen).isEmpty();

@@ -132,7 +132,7 @@ class IvrEngineElevenLabsTest {
         AtomicReference<UUID> contextTenant = new AtomicReference<>();
         when(voicebot.connect(any())).thenAnswer(i -> {
             contextTenant.set(TenantContext.getTenantIdOrNull());
-            return Optional.of(AGENT_TWIML);
+            return ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML);
         });
 
         assertThat(start(CONTACT)).isEqualTo(AGENT_TWIML);
@@ -148,7 +148,7 @@ class IvrEngineElevenLabsTest {
     @Test
     @DisplayName("komunikat z wezla PLAY_AUDIO jest doklejany takze do TwiML z ElevenLabs")
     void keepsPendingAudioPrompt() {
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
         pending.saveAudioPrompt(CALL, TENANT, "Dzien dobry");
 
         assertThat(start(CONTACT)).startsWith(
@@ -196,7 +196,8 @@ class IvrEngineElevenLabsTest {
     @DisplayName("BE-308: nieudane przekazanie lub wyjatek - kolejka wezla, nigdy <Record>")
     void handoffFailure() {
         fallbackReturns(FallbackStatus.QUEUED, "<Response><Dial/></Response>");
-        when(voicebot.connect(any())).thenReturn(Optional.empty());
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.notConnected(
+                ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE));
         assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
 
         when(voicebot.connect(any())).thenThrow(new IllegalStateException("boom"));
@@ -212,7 +213,8 @@ class IvrEngineElevenLabsTest {
     @DisplayName("BE-308: nie da sie zakolejkowac - przeprosiny i rozlaczenie")
     void handoffFailureWithoutQueue() {
         fallbackReturns(FallbackStatus.UNAVAILABLE, null);
-        when(voicebot.connect(any())).thenReturn(Optional.empty());
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.notConnected(
+                ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE));
 
         assertThat(start(CONTACT)).contains("Prosimy zadzwonić później").contains("<Hangup/>");
     }
@@ -221,11 +223,29 @@ class IvrEngineElevenLabsTest {
     @DisplayName("BE-308: przejsciowy blad kolejkowania - jedno ponowienie przez Redirect")
     void handoffFailureWithTransientError() {
         fallbackReturns(FallbackStatus.ERROR, null);
-        when(voicebot.connect(any())).thenReturn(Optional.empty());
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.notConnected(
+                ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE));
         when(voicebot.retryQueueingTwiml(new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null)))
                 .thenReturn(Optional.of("<Response><Redirect/></Response>"));
 
         assertThat(start(CONTACT)).isEqualTo("<Response><Redirect/></Response>");
+    }
+
+    @Test
+    @DisplayName("BE-328: powod odmowy bota (limit, pauza) trafia do kolejki wezla bez zmian")
+    void capacityAndPauseReasonsReachTheFallback() {
+        fallbackReturns(FallbackStatus.QUEUED, "<Response><Dial/></Response>");
+        when(voicebot.connect(any())).thenReturn(
+                ElevenLabsVoicebot.ConnectResult.notConnected(FallbackReason.CAPACITY_REACHED));
+        assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
+        when(voicebot.connect(any())).thenReturn(
+                ElevenLabsVoicebot.ConnectResult.notConnected(FallbackReason.BOT_PAUSED));
+        assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
+
+        ElevenLabsBotSession expected = new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null);
+        verify(escalation).fallbackToQueue(expected, FallbackReason.CAPACITY_REACHED);
+        verify(escalation).fallbackToQueue(expected, FallbackReason.BOT_PAUSED);
+        verify(events, never()).openVoicebot(any(), any(), any(), any());
     }
 
     @Test
@@ -240,7 +260,7 @@ class IvrEngineElevenLabsTest {
     @DisplayName("wezel bez queueId: do sesji trafia domyslna kolejka")
     void defaultQueueWhenNodeHasNone() {
         tree(null);
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         start(CONTACT);
 
@@ -251,7 +271,7 @@ class IvrEngineElevenLabsTest {
     @DisplayName("queueId niebedacy UUID: domyslna kolejka")
     void defaultQueueWhenNodeQueueUnusable() {
         tree("not-a-uuid");
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         start(CONTACT);
 
@@ -262,7 +282,7 @@ class IvrEngineElevenLabsTest {
     @DisplayName("queueId wskazuje nieistniejaca kolejke: domyslna kolejka")
     void defaultQueueWhenNodeQueueMissing() {
         tree(UUID.randomUUID().toString());
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         start(CONTACT);
 
@@ -274,7 +294,7 @@ class IvrEngineElevenLabsTest {
     void noQueueAtAll() {
         tree(null);
         when(queues.getAllQueues(TENANT)).thenReturn(List.of());
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         assertThat(start(CONTACT)).isEqualTo(AGENT_TWIML);
         assertThat(captureHandoff().queueId()).isNull();
@@ -284,7 +304,7 @@ class IvrEngineElevenLabsTest {
     @DisplayName("istniejacy TenantContext wywolujacego (sciezka /dtmf) nie jest czyszczony")
     void keepsCallerTenantContext() {
         TenantContext.setTenantId(TENANT);
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         start(CONTACT);
 

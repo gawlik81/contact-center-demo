@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -39,11 +41,13 @@ class ElevenLabsStreamEndServiceTest {
     private final ElevenLabsBotSession session =
             new ElevenLabsBotSession(TENANT, UUID.randomUUID(), CALL, UUID.randomUUID(), "conv_1");
     private final ElevenLabsHandoffStore handoffs = mock(ElevenLabsHandoffStore.class);
+    private final com.contactcenter.domain.voicebot.VoicebotSlotService slots =
+            mock(com.contactcenter.domain.voicebot.VoicebotSlotService.class);
     private ElevenLabsStreamEndService service;
 
     @BeforeEach
     void setUp() {
-        service = new ElevenLabsStreamEndService(PocBridgeFixtures.provider(TENANT), sessions, client, escalation, handoffs, BASE + "/");
+        service = new ElevenLabsStreamEndService(PocBridgeFixtures.provider(TENANT), sessions, client, escalation, handoffs, slots, BASE + "/");
         when(sessions.findByCall(CALL)).thenReturn(Optional.of(session));
         fallback(FallbackStatus.QUEUED, WAIT);
     }
@@ -200,7 +204,7 @@ class ElevenLabsStreamEndServiceTest {
     void disabledConfigStillFinishesTheCall() {
         VoicebotRuntimeConfig disabled = PocBridgeFixtures.config(TENANT, "agent_1", "key-of-tenant", false);
         VoicebotConfigProvider provider = PocBridgeFixtures.provider(disabled);
-        service = new ElevenLabsStreamEndService(provider, sessions, client, escalation, handoffs, BASE);
+        service = new ElevenLabsStreamEndService(provider, sessions, client, escalation, handoffs, slots, BASE);
         when(client.fetchConversation(eq(disabled), eq("conv_1")))
                 .thenReturn(new ElevenLabsClient.Conversation("done", true, ""));
 
@@ -212,7 +216,7 @@ class ElevenLabsStreamEndServiceTest {
     @DisplayName("BE-324: konfiguracja usunieta w trakcie rozmowy: rozmowa nieodczytywalna, klient trafia do kolejki")
     void deletedConfigFallsBackToQueue() {
         service = new ElevenLabsStreamEndService(PocBridgeFixtures.provider(), sessions, client, escalation,
-                handoffs, BASE);
+                handoffs, slots, BASE);
 
         assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
         verify(escalation).fallbackToQueue(session, FallbackReason.STREAM_DROPPED);
@@ -236,7 +240,7 @@ class ElevenLabsStreamEndServiceTest {
         ElevenLabsBotSession otherSession = new ElevenLabsBotSession(other, UUID.randomUUID(), CALL, null, "conv_1");
         when(sessions.findByCall(CALL)).thenReturn(Optional.of(otherSession));
         service = new ElevenLabsStreamEndService(PocBridgeFixtures.provider(other), sessions, client, escalation,
-                handoffs, BASE);
+                handoffs, slots, BASE);
         conversation(false, false);
 
         assertThat(service.twimlAfterStream(other, CALL, 0, 0, false)).contains("?tenantId=" + other + "&amp;attempt=1");
@@ -247,10 +251,33 @@ class ElevenLabsStreamEndServiceTest {
     void configurationLookupFailureGoesToQueue() {
         VoicebotConfigProvider failing = org.mockito.Mockito.mock(VoicebotConfigProvider.class);
         when(failing.find(any())).thenThrow(new IllegalStateException("decryption failed"));
-        service = new ElevenLabsStreamEndService(failing, sessions, client, escalation, handoffs, BASE);
+        service = new ElevenLabsStreamEndService(failing, sessions, client, escalation, handoffs, slots, BASE);
 
         assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
         verify(escalation).fallbackToQueue(session, FallbackReason.STREAM_DROPPED);
         verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("BE-328: koniec strumienia zwalnia slot tenanta z zadania - takze bez sesji (utracona sesja nie blokuje slotu)")
+    void streamEndReleasesTheSlot() {
+        conversation(true, false);
+        service.twimlAfterStream(TENANT, CALL, 0, 0, false);
+        verify(slots).release(TENANT, CALL);
+
+        when(sessions.findByCall(CALL)).thenReturn(Optional.empty());
+        service.twimlAfterStream(TENANT, CALL, 0, 0, false);
+        verify(slots, times(2)).release(TENANT, CALL);
+    }
+
+    @Test
+    @DisplayName("BE-328: zwolnienie jest ograniczone do tenanta z (podpisanego) zadania, nigdy do tenanta sesji")
+    void releaseUsesTheTenantOfTheRequest() {
+        UUID other = UUID.randomUUID();
+
+        service.twimlAfterStream(other, CALL, 0, 0, false);
+
+        verify(slots).release(other, CALL);
+        verify(slots, never()).release(TENANT, CALL);
     }
 }

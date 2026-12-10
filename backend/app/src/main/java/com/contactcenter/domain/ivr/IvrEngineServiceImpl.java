@@ -712,8 +712,9 @@ class IvrEngineServiceImpl implements IvrEngineService {
     private String buildVoicebotTwiml(IvrNode node, String callId, UUID tenantId, String baseUrl,
                                       IvrSessionData session) {
         if (elevenLabsVoicebot != null && voicebotAvailability.isActive(tenantId)) {
-            return connectElevenLabsAgent(node, callId, tenantId, session)
-                    .orElseGet(() -> queueWithoutElevenLabs(node, callId, tenantId, session));
+            ElevenLabsVoicebot.ConnectResult connection = connectElevenLabsAgent(node, callId, tenantId, session);
+            return connection.twiml().orElseGet(
+                    () -> queueWithoutElevenLabs(node, callId, tenantId, session, connection.fallbackReason()));
         }
         return buildVoicebotRecordTwiml(node, callId, tenantId, baseUrl);
     }
@@ -722,12 +723,13 @@ class IvrEngineServiceImpl implements IvrEngineService {
      * BE-308. Without a contact nobody can be assigned to the call (routing drops unknown contacts), so waiting in
      * a queue would never end: the caller is asked to call again instead.
      */
-    private String queueWithoutElevenLabs(IvrNode node, String callId, UUID tenantId, IvrSessionData session) {
+    private String queueWithoutElevenLabs(IvrNode node, String callId, UUID tenantId, IvrSessionData session,
+                                          ElevenLabsEscalationService.FallbackReason reason) {
         if (session != null && session.getContactId() != null && tenantId.equals(session.getTenantId())) {
             ElevenLabsBotSession botSession =
                     new ElevenLabsBotSession(tenantId, session.getContactId(), callId, nodeQueueId(node), null);
             ElevenLabsEscalationService.Fallback fallback = elevenLabsEscalation.getObject()
-                    .fallbackToQueue(botSession, ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
+                    .fallbackToQueue(botSession, reason);
             if (fallback.twiml() != null) {
                 return fallback.twiml();
             }
@@ -754,11 +756,11 @@ class IvrEngineServiceImpl implements IvrEngineService {
         return null;
     }
 
-    private Optional<String> connectElevenLabsAgent(IvrNode node, String callId, UUID tenantId,
-                                                    IvrSessionData session) {
+    private ElevenLabsVoicebot.ConnectResult connectElevenLabsAgent(IvrNode node, String callId, UUID tenantId,
+                                                                    IvrSessionData session) {
         if (session == null || session.getContactId() == null || !tenantId.equals(session.getTenantId())) {
             log.warn("[IVR] VOICEBOT: no contact for this call - ElevenLabs agent skipped; callId={}", callId);
-            return Optional.empty();
+            return ElevenLabsVoicebot.ConnectResult.notConnected(ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
         }
         // The voice webhook has already cleared TenantContext at this point.
         boolean wasTenantContextSet = TenantContext.isSet();
@@ -774,7 +776,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                     tree != null ? tree.getName() : null));
         } catch (Exception e) {
             log.error("[IVR] VOICEBOT: ElevenLabs handoff failed; callId={}, error={}", callId, e.getMessage(), e);
-            return Optional.empty();
+            return ElevenLabsVoicebot.ConnectResult.notConnected(ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
         } finally {
             if (!wasTenantContextSet) {
                 TenantContext.clear();

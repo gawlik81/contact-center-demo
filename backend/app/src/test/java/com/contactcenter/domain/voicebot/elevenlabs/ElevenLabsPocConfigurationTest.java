@@ -63,6 +63,10 @@ class ElevenLabsPocConfigurationTest {
             .withBean(ObjectMapper.class, () -> JsonMapper.builder().build())
             .withBean(VoicebotConfigProvider.class, () -> mock(VoicebotConfigProvider.class))
             .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
+            .withBean(com.contactcenter.domain.voicebot.VoicebotSlotService.class,
+                    () -> mock(com.contactcenter.domain.voicebot.VoicebotSlotService.class))
+            .withBean(io.micrometer.core.instrument.MeterRegistry.class,
+                    io.micrometer.core.instrument.simple.SimpleMeterRegistry::new)
             .withBean(TelephonyAdapter.class, () -> mock(TelephonyAdapter.class))
             .withBean(ContactEventService.class, () -> mock(ContactEventService.class));
 
@@ -109,8 +113,6 @@ class ElevenLabsPocConfigurationTest {
         runner.withUserConfiguration(TenantWebhooks.class)
                 .withBean(ElevenLabsEscalationService.class, () -> mock(ElevenLabsEscalationService.class))
                 .withBean(ElevenLabsPostCallService.class, () -> mock(ElevenLabsPostCallService.class))
-                .withBean(io.micrometer.core.instrument.MeterRegistry.class,
-                        io.micrometer.core.instrument.simple.SimpleMeterRegistry::new)
                 .withBean(com.contactcenter.domain.voicebot.VoicebotKnownTenants.class,
                         () -> mock(com.contactcenter.domain.voicebot.VoicebotKnownTenants.class))
                 .withPropertyValues("voicebot.platform.enabled=" + value).run(context -> {
@@ -170,7 +172,7 @@ class ElevenLabsPocConfigurationTest {
             assertThat(p.baseUrl(VoicebotRegion.SG)).hasToString("https://api.sg.residency.elevenlabs.io");
             assertThat(p.getConnectTimeout()).hasSeconds(2);
             assertThat(p.getReadTimeout()).hasSeconds(4);
-            assertThat(p.getSlotTtl()).hasMinutes(20);
+            assertThat(p.getSlotTtl()).hasMinutes(45);
             assertThat(p.getToolSecretGrace()).hasHours(24);
             assertThat(p.getGlobalMaxConcurrentCalls()).isNull();
         });
@@ -196,6 +198,7 @@ class ElevenLabsPocConfigurationTest {
             "voicebot.platform.read-timeout=5s, read-timeout",
             "voicebot.platform.read-timeout=0s, read-timeout",
             "voicebot.platform.slot-ttl=0s, slot-ttl",
+            "voicebot.platform.slot-ttl=1m, slot-ttl",
             "voicebot.platform.tool-secret-grace=8d, tool-secret-grace"})
     @DisplayName("niepoprawna konfiguracja PLATFORMY zatrzymuje start (limity BE-304 nie do podniesienia)")
     void invalidPlatformConfigurationFailsStartup(String override, String property) {

@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 8 | 1 | 7 | 0 | 16 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 9 | 2 | 5 | 0 | 16 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -69,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 5 | 0 | 5 | — |
-| **RAZEM** | | **257** | **3** | **74** | **3** | **337** | |
+| **RAZEM** | | **258** | **2** | **74** | **3** | **337** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -257,8 +257,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-324 | Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta | ✅ Ukończone |
 | BE-325 | Narzędzie `escalate`: sekret per tenant, tenant z adresu | ✅ Ukończone |
 | BE-326 | Post-call webhook: podpis HMAC sekretem tenanta | ✅ Ukończone |
-| BE-327 | Licznik aktywnych sesji bota (Redis): per tenant i sufit platformy | ⬜ Do zrobienia |
-| BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | ⬜ Do zrobienia |
+| BE-327 | Licznik aktywnych sesji bota (Redis): per tenant i sufit platformy | ✅ Ukończone |
+| BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | 🔧 W toku (czeka na próbę na demo) |
 | BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ⬜ Do zrobienia |
 | BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ⬜ Do zrobienia |
 | BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ⬜ Do zrobienia |
@@ -13574,26 +13574,37 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-319
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5526 testów, 3 pominięte)
 **Blokuje:** BE-328, BE-329
 **Agent:** `backend-dev-expert`
 
 **Opis:** Serwis `VoicebotSlotService`: `acquire(tenantId, callSid)` → `ACQUIRED` | `TENANT_LIMIT` | `GLOBAL_CEILING` | `PAUSED` (limit 0) | `UNAVAILABLE` (błąd Redis); `release(tenantId, callSid)` (idempotentne); `activeCount(tenantId)`, `activeCountGlobal()`. Struktura: ZSET `voicebot:slots:{tenantId}` i `voicebot:slots:all` (członek = `callSid`, wynik = czas wygaśnięcia = teraz + `slot-ttl`, domyślnie 20 min); skrypt Lua wykonujący atomowo: usunięcie wygasłych, sprawdzenie limitu tenanta (`NULL` = bez limitu tenanta, `0` = wstrzymany) i sufitu globalnego, `ZADD NX` (ponowne `acquire` tego samego `callSid` — np. ponowione `/voice` — nie zajmuje drugiego slotu). Klucze muszą trafiać do jednego slotu hash, jeśli Redis działa w klastrze (hash tag; sprawdzić tryb Redis w `RedisConfig`/EPIC-33). Limit tenanta czytany z `VoicebotConfigProvider` (BE-319), sufit z `VoicebotPlatformProperties` (BE-323; do czasu BE-323 stała konfiguracyjna). Zmiana limitu nie zwalnia ani nie przerywa istniejących slotów. Błąd Redis → `UNAVAILABLE`, nigdy wyjątek do ścieżki połączenia. Metryki Micrometer: `voicebot.slots.acquired`, `voicebot.slots.rejected{reason}` (bez tagu `tenantId`, jak w konwencji niskiej kardynalności), czas wykonania skryptu. **Sufit platformy opcjonalny (wynik BE-318, OD-1/OD-5):** przy koncie per tenant każdy tenant ma własną pojemność ElevenLabs, a limitu workspace nie da się odczytać z API, więc `global-max-concurrent-calls` jest opcjonalny (domyślnie wyłączony = brak sufitu) i wymagany tylko dla tenantów na wspólnym koncie platformy. Limit tenanta wpisuje administrator ręcznie i powinien być niższy niż limit planu ElevenLabs.
 
 **Kryteria akceptacji:**
-- [ ] Test współbieżności na prawdziwym Redis (Testcontainers): 100 równoległych `acquire` przy limicie 5 → dokładnie 5 `ACQUIRED`, reszta `TENANT_LIMIT`; to samo dla sufitu globalnego przy wielu tenantach
-- [ ] Ponowne `acquire` tego samego `callSid` → `ACQUIRED` bez zwiększenia licznika; `release` dwa razy → licznik nie schodzi poniżej rzeczywistego
-- [ ] Slot po zerwanym połączeniu (brak `release`) wygasa po `slot-ttl` i nie blokuje kolejnych rozmów (test z krótkim TTL i kontrolowanym zegarem)
-- [ ] Limit `0` → `PAUSED`; `null` → tylko sufit platformy; obniżenie limitu poniżej liczby aktywnych nie usuwa slotów, ale blokuje nowe do spadku licznika
-- [ ] Wyłączony Redis → `UNAVAILABLE` w czasie krótszym niż budżet webhooka głosowego (brak zawieszenia ścieżki połączenia)
-- [ ] Brak danych osobowych w kluczach (tylko `tenantId` i `callSid`)
-- [ ] Brak ustawionego sufitu globalnego nie blokuje rozmów (tylko limit tenanta); sufit ustawiony działa jak dotąd (test obu wariantów)
+- [x] Test współbieżności na prawdziwym Redis (Testcontainers): 100 równoległych `acquire` przy limicie 5 → dokładnie 5 `ACQUIRED`, reszta `TENANT_LIMIT`; to samo dla sufitu globalnego przy wielu tenantach
+- [x] Ponowne `acquire` tego samego `callSid` → `ACQUIRED` bez zwiększenia licznika; `release` dwa razy → licznik nie schodzi poniżej rzeczywistego
+- [x] Slot po zerwanym połączeniu (brak `release`) wygasa po `slot-ttl` i nie blokuje kolejnych rozmów (test z krótkim TTL i kontrolowanym zegarem)
+- [x] Limit `0` → `PAUSED`; `null` → tylko sufit platformy; obniżenie limitu poniżej liczby aktywnych nie usuwa slotów, ale blokuje nowe do spadku licznika
+- [x] Wyłączony Redis → `UNAVAILABLE` w czasie krótszym niż budżet webhooka głosowego (brak zawieszenia ścieżki połączenia)
+- [x] Brak danych osobowych w kluczach (tylko `tenantId` i `callSid`)
+- [x] Brak ustawionego sufitu globalnego nie blokuje rozmów (tylko limit tenanta); sufit ustawiony działa jak dotąd (test obu wariantów)
 
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne na Redis, code review.
 **Zależności:** `Zależy od` BE-319; `Blokuje` BE-328, BE-329.
 **Uwaga ze schematu (DB-109, V157):** `max_concurrent_calls`: `NULL` = bez limitu tenanta, `0` = bot wstrzymany — nie zlewać w kodzie (`Integer`; `if (limit != null && limit > 0)` zamieniłoby `0` w „bez limitu”). Górna granica 1000 jest tylko w aplikacji (baza pilnuje `>= 0`).
 
 **Uwaga z review BE-321 (2026-12-09):** `VoicebotConfigServiceImpl` (BE-321) czyta sufit platformy z zgadniętej właściwości `voicebot.platform.global-max-concurrent-calls` (opcjonalna, brak = bez sufitu). Przy wprowadzaniu `VoicebotPlatformProperties` (BE-323) / egzekwowaniu sufitu (BE-327) przenieść ją do wspólnego beana właściwości platformy i dodać test spójności (jedno źródło prawdy dla `effectiveMaxConcurrentCalls` i licznika slotów).
+
+**Implementacja (2026-12-09, gotowe do code review):**
+- `VoicebotSlotService` (interfejs, `domain.voicebot`) + `VoicebotSlotServiceImpl`: `acquire(tenantId, callSid)` (limit z `VoicebotConfigProvider`; brak konfiguracji lub błąd odczytu = `UNAVAILABLE`), `acquire(tenantId, callSid, Integer limit)` (limit już odczytany przez wywołującego: ta sama konfiguracja, z którą startuje rozmowa; `null` = bez limitu tenanta, `0` = `PAUSED`, ujemny = zepsute dane = pauza), `release`, `activeCount`, `activeCountGlobal` (`OptionalLong`, pusty przy błędzie Redis; policzone bez wygasłych). Bean poza przełącznikiem awaryjnym (rozmowy w toku zwalniają sloty po wyłączeniu bota).
+- Redis: ZSET `voicebot:{slots}:tenant:<tenantId>` i `voicebot:{slots}:all` (członek = `callSid`, wynik = wygaśnięcie w epoch ms z zegara aplikacji). Wspólny hash tag `{slots}` (Redis dziś standalone, EPIC-33 nie wprowadza klastra; tag kosztuje tyle co nic, a utrzymuje oba klucze skryptu w jednym slocie). Skrypt Lua: usunięcie wygasłych z obu zbiorów → `ZSCORE` (już trzymany `callSid` przechodzi bez zmian: ponowione `/voice` i rozmowa w toku po obniżeniu limitu) → pauza → limit tenanta → sufit → `ZADD NX` do obu zbiorów + `PEXPIRE`. Skrypt zwalniania usuwa z zbioru globalnego tylko gdy tenant faktycznie trzymał slot (obcy tenant nie zwolni cudzego).
+- Sufit z `VoicebotPlatformProperties#getGlobalMaxConcurrentCalls` (to samo źródło co `effectiveMaxConcurrentCalls` w BE-321); zbiór globalny prowadzony zawsze (BE-329 pokaże użycie także bez sufitu), sufit egzekwowany tylko gdy ustawiony.
+- Błąd Redis (`RuntimeException`) = `UNAVAILABLE`, log WARN tylko z nazwą klasy wyjątku (komunikat Redis może cytować klucz z `callSid`). Czas odpowiedzi ogranicza timeout komend Lettuce (`spring.data.redis.timeout`, domyślnie 2 s, poniżej budżetu webhooka głosowego).
+- Metryki bez tagu `tenantId`: `voicebot.slots.acquired`, `voicebot.slots.rejected{reason}` (`TENANT_LIMIT`/`GLOBAL_CEILING`/`PAUSED`/`UNAVAILABLE`), `voicebot.slots.released`, timer `voicebot.slots.script`.
+- Dokumentacja kluczy: `backend/src/main/resources/redis-keys.md` (sekcja 9).
+- Testy: `VoicebotSlotServiceIntegrationTest` (14, prawdziwy Redis): 100 równoległych `acquire` przy limicie 5 = dokładnie 5; sufit 10 przy 4 tenantach (200 równoległych); idempotencja `callSid` i podwójny `release`; wygasanie z kontrolowanym zegarem (`MutableClock`); limit 0/null; obniżenie limitu; izolacja `release` per tenant; limit z providera; brak danych osobowych w kluczach; Redis wyłączony (`TcpForwarder`) = `UNAVAILABLE` w < 3 s.
+- **Poprawki po review (2026-12-09, 4/5):** (a) wynik `ALREADY_HELD` (skrypt zwraca kod 5), odrębny od `ACQUIRED`: `connect` zwalnia slot przy porażce TYLKO gdy wziął go sam (ponowione `/voice` z nieudanym drugim connect nie zwalnia slotu żywej pierwszej sesji); (b) usunięty martwy `acquire(tenantId, callSid)` (limit zawsze z konfiguracji wywołującego; serwis nie zależy od `VoicebotConfigProvider`); (c) `recordSkipped` (dzienny hash Redis, patrz BE-328); (d) ujemny limit: WARN raz na tenant na 60 s (`PerTenantWarnLimiter`) i osobny powód metryki `rejected{reason=INVALID_LIMIT}` (wynik nadal `PAUSED`); (e) `slot-ttl` domyślnie 45 min, minimum 5 min (walidacja startu), ostrzeżenie < 30 min, brak heartbeat.
+- **Decyzje (rejestr):** (1) `slot-ttl` to zabezpieczenie; głównie zwalnia koniec strumienia/eskalacja/post-call/status Twilio; musi przekraczać najdłuższą rozmowę agenta; rozmowa dłuższa traci slot (licznik zaniża). (2) Założenie „stale release”: spóźnione zdarzenie starszej próby tego samego `CallSid` może zwolnić slot nowszej; brak generacji, bo `CallSid` to jedna rozmowa. (3) Eksmisja `allkeys-lru` zaniża licznik: uwagi operacyjne w `DEPLOYMENT.md` 31.2 (alert `evicted_keys > 0`, pamięć > 80%, osobny Redis lub `volatile-lru`). (4) Zegar aplikacji decyduje o wygaśnięciu (rozjazd sekund tolerowany).
 ---
 
 ### BE-328 – Egzekwowanie limitu w przebiegu rozmowy: pobranie slotu przed rejestracją, zwolnienie, komunikat, kolejka
@@ -13602,23 +13613,33 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-324, BE-327
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** 🔧 W toku (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5526 testów); zostaje próba właściciela na local-demo (dwie równoległe rozmowy przy limicie 1)
 **Blokuje:** BE-329, BE-332
 **Agent:** `backend-dev-expert`
 
 **Opis:** W `ElevenLabsVoicebot#connect`: `acquire(tenantId, callSid)` **przed** wywołaniem register-call (przy odmowie nie ma zapytania do ElevenLabs ani sesji bota). Odmowa → `ElevenLabsEscalationService#fallbackToQueue` z nowymi powodami w `FallbackReason`: `CAPACITY_REACHED` („Asystent głosowy jest teraz zajęty. Łączymy z konsultantem, proszę czekać.”) dla `TENANT_LIMIT`/`GLOBAL_CEILING`; `BOT_PAUSED` (limit 0 — komunikat neutralny jak `ESCALATION_REQUESTED`, bez sugerowania chwilowego zajęcia); `UNAVAILABLE` (Redis) → istniejący `BOT_UNAVAILABLE`. Zwolnienie slotu: nieudany register-call; zakończenie strumienia (`ElevenLabsStreamEndService`); udana eskalacja do konsultanta (`ElevenLabsEscalationService`); post-call webhook (idempotentnie, zabezpieczenie na wypadek braku stream-end); status Twilio kończący rozmowę (rozłączenie w trakcie rozmowy z botem). Zdarzenie dla kontaktu: w metadanych etapu IVR/VOICEBOT znacznik `bot_skipped_reason` (`CAPACITY`/`PAUSED`), licznik `voicebot.calls.skipped{reason}`, log WARN z ograniczeniem częstotliwości (bez `callSid` w poziomie INFO). Dotychczasowy przebieg dla tenantów bez limitu nie zmienia się. **Kolejność jest ochroną (wynik BE-318):** ElevenLabs odrzuca rozmowy ponad swój limit, a per agent może je kolejkować (domyślnie włączone dla nowych agentów) albo przyjmować w trybie burst (2x cena, niższy priorytet); kod i czas odpowiedzi `register-call` w tych przypadkach są niezbadane. Pobranie slotu przed register-call jest więc jedyną ochroną przed uruchomieniem kolejki lub burstu ElevenLabs; limit tenanta ma być niższy niż limit planu.
 
 **Kryteria akceptacji:**
-- [ ] Przy limicie N rozmowa N+1 nie wywołuje register-call, słyszy komunikat i trafia do kolejki tenanta (kontakt `QUEUED`, test przepływu z dwoma tenantami: limit tenanta A nie wpływa na B)
-- [ ] Limit 0: wszystkie rozmowy do kolejki z komunikatem neutralnym; `NULL`: bot do sufitu platformy
-- [ ] Każda droga zakończenia (stream-end, eskalacja, błąd rejestracji, post-call, rozłączenie) zwalnia slot dokładnie raz; liczba aktywnych wraca do 0 po serii rozmów (test przepływowy)
-- [ ] Ponowione `/voice` dla tego samego `CallSid` nie zajmuje drugiego slotu
-- [ ] Awaria Redis → rozmowa do kolejki, bez błędu 5xx w odpowiedzi dla Twilio
-- [ ] `ElevenLabsPocFlowE2ETest` (lub następca) zielony; nowe testy dla ścieżek limitu
-- [ ] Test kolejności: przy odmowie slotu nie następuje żadne wywołanie register-call (weryfikacja na `MockWebServer`: zero żądań)
+- [x] Przy limicie N rozmowa N+1 nie wywołuje register-call, słyszy komunikat i trafia do kolejki tenanta (kontakt `QUEUED`, test przepływu z dwoma tenantami: limit tenanta A nie wpływa na B)
+- [x] Limit 0: wszystkie rozmowy do kolejki z komunikatem neutralnym; `NULL`: bot do sufitu platformy
+- [x] Każda droga zakończenia (stream-end, eskalacja, błąd rejestracji, post-call, rozłączenie) zwalnia slot dokładnie raz; liczba aktywnych wraca do 0 po serii rozmów (test przepływowy)
+- [x] Ponowione `/voice` dla tego samego `CallSid` nie zajmuje drugiego slotu
+- [x] Awaria Redis → rozmowa do kolejki, bez błędu 5xx w odpowiedzi dla Twilio
+- [x] `ElevenLabsPocFlowE2ETest` (lub następca) zielony; nowe testy dla ścieżek limitu
+- [x] Test kolejności: przy odmowie slotu nie następuje żadne wywołanie register-call (weryfikacja na `MockWebServer`: zero żądań)
 
 **Definicja ukończenia (DoD):** testy jednostkowe i przepływowe, code review, próba na local-demo (dwie równoległe rozmowy przy limicie 1).
 **Zależności:** `Zależy od` BE-324, BE-327; `Blokuje` BE-329, BE-332.
+
+**Implementacja (2026-12-09, gotowe do code review):**
+- `ElevenLabsVoicebot#connect` zwraca `ConnectResult(Optional<String> twiml, FallbackReason fallbackReason)` (zamiast `Optional<String>`, bo IVR potrzebuje powodu). Kolejność: sesja połączenia → konfiguracja tenanta → **`acquire(tenantId, callSid, config.maxConcurrentCalls())`** → `newSession` → register-call. Odmowa = zero żądań do ElevenLabs i brak sesji bota. `TENANT_LIMIT`/`GLOBAL_CEILING` → `CAPACITY_REACHED`; `PAUSED` → `BOT_PAUSED`; `UNAVAILABLE` → `BOT_UNAVAILABLE`. `IvrEngineServiceImpl#queueWithoutElevenLabs` przekazuje powód do `fallbackToQueue` (reszta przepływu BE-308 bez zmian).
+- `FallbackReason`: `CAPACITY_REACHED` („Asystent głosowy jest teraz zajęty. Łączymy z konsultantem, proszę czekać.”) i `BOT_PAUSED` („Łączymy z konsultantem, proszę czekać.”, neutralny); `skippedReason()` = `CAPACITY`/`PAUSED`. Zapis `bot_skipped_reason` na etapie VOICEBOT (ten etap powstaje przy fallbacku wraz z `outcome=FALLBACK`, bo register-call nie został wykonany) przez `Enqueue`.
+- Licznik `voicebot.calls.skipped{reason=CAPACITY|PAUSED}`; log WARN co najwyżej raz na 30 s (tenant, powód, liczba pominiętych od ostatniego ostrzeżenia), `callSid` tylko na DEBUG. `UNAVAILABLE` liczy `voicebot.slots.rejected{reason=UNAVAILABLE}` (BE-327), nie `calls.skipped`.
+- Zwolnienie slotu (idempotentne, zawsze tenant-scoped): nieudany register-call (oba `catch` w `connect`, także po wyczerpaniu ponowienia); koniec strumienia (`ElevenLabsStreamEndService`, na początku, przed szukaniem sesji, z tenantem z podpisanego `?tenantId=`); eskalacja `TRANSFERRED` i `confirmed()` (także tło `ConfirmRedirect`; `UNCONFIRMED`/`FAILED_RETRYABLE` slotu NIE zwalniają, bot może jeszcze rozmawiać); `fallbackToQueue` ze statusem `QUEUED`; post-call (`ElevenLabsPostCallService`, przed zapisem, który może rzucić do ponowienia dostawy); status Twilio `completed`/`busy`/`no-answer`/`failed`/`canceled` w `TwilioWebhookController#handleStatusCallback` (tylko gdy URL niesie `tenantId`; bean opcjonalny przez `ObjectProvider` w konstruktorze). Reszta: wygaśnięcie po `slot-ttl`.
+- Testy: `ElevenLabsPocFlowE2ETest` +11 (pełny kontekst, prawdziwy Redis/Postgres, serwer ElevenLabs z zerową liczbą żądań przy odmowie): limit 1 → komunikat + QUEUED + `bot_skipped_reason=CAPACITY`; limit 0 → komunikat neutralny + `PAUSED`; NULL bez limitu; ponowione `/voice` (ten sam `CallSid`) bez drugiego slotu; zwolnienie po stream-end/`end_call`, eskalacji, 500 i 401 register-call, post-call (dwie dostawy), statusie Twilio `completed`; seria rozmów różnymi drogami → licznik 0; awaria licznika → kolejka, bez 5xx. `ElevenLabsTwoTenantsFlowTest` +1 (prawdziwy Redis: limit A nie wpływa na B, rozmowa A+1 omija ElevenLabs, stream-end A zwalnia slot). Jednostkowe: `ElevenLabsVoicebotTest` (kolejność acquire → register-call przez `InOrder`, powody, liczniki), `ElevenLabsEscalationServiceTest`, `ElevenLabsStreamEndServiceTest`, `ElevenLabsPostCallServiceTest`, `IvrEngineElevenLabsTest`.
+- **Poprawki po review (2026-12-09, 4/5):** (a) `ALREADY_HELD` w `connect` (patrz BE-327); (b) dzienny licznik pominiętych w Redis `voicebot:skipped:{tenantId}:{yyyyMMdd}` (hash, pole `CAPACITY`/`PAUSED`, TTL 8 dni, `VoicebotSlotService#recordSkipped`, best-effort, nie rzuca; dla BE-329); (c) `UNAVAILABLE` → best-effort `release` (odpowiedź skryptu mogła zginąć); (d) limiter WARN o pominięciu per tenant; (e) `TwilioWebhookController` bierze `ObjectProvider<VoicebotSlotService>` w konstruktorze; (f) testy: statusy `ringing`/`in-progress` nie zwalniają, status bez `tenantId` nie zwalnia (luka udokumentowana), porażka drugiego connect zachowuje slot pierwszego.
+- **Decyzje (rejestr):** (1) awaria Redis = fail-closed do kolejki także dla tenantów bez limitu (pojemność nieznana; rozmowy w toku nie są przerywane); (2) na ścieżce ponowienia kolejkowania (`retryQueueingTwiml`) tekst jest ogólny (`BOT_UNAVAILABLE`); (3) status Twilio bez `tenantId` w URL-u nie zwalnia slotu (zabezpieczenia: stream-end, post-call, TTL); (4) założenie „stale release” i ryzyko eksmisji — patrz BE-327 i `DEPLOYMENT.md` 31.2.
+- **Nie zrobione (poza zakresem lub do ustalenia):** próba na local-demo (dwie równoległe rozmowy przy limicie 1) wymaga ręcznej rozmowy z prawdziwym ElevenLabs/Twilio i zostaje dla właściciela; po ponowieniu kolejkowania przez `retryQueueingTwiml` powód odmowy zamienia się na ogólny `BOT_UNAVAILABLE` (decyzja 2 wyżej).
 
 ---
 

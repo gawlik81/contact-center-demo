@@ -721,7 +721,7 @@ voicebot:
     enabled: ${VOICEBOT_PLATFORM_ENABLED:true}                       # kill switch: false = no tenant uses the bot
     connect-timeout: ${VOICEBOT_PLATFORM_CONNECT_TIMEOUT:2s}         # max 2s
     read-timeout: ${VOICEBOT_PLATFORM_READ_TIMEOUT:4s}               # max 4s, whole response
-    slot-ttl: ${VOICEBOT_PLATFORM_SLOT_TTL:PT20M}                    # slot without release expires (BE-327)
+    slot-ttl: ${VOICEBOT_PLATFORM_SLOT_TTL:PT45M}                    # BACKSTOP: slot without release expires (BE-327); must exceed the longest agent conversation, min 5m
     global-max-concurrent-calls: ${VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS:}  # empty = no ceiling (BE-327)
     tool-secret-grace: ${VOICEBOT_TOOL_SECRET_GRACE:PT24H}           # old tool secret stays valid after a rotation (max 7 days)
     # base-urls (region -> ElevenLabs address) are NOT set here: the built-in defaults of VoicebotPlatformProperties

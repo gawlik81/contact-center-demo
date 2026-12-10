@@ -7,6 +7,10 @@ import com.contactcenter.domain.voicebot.ConditionalOnVoicebotEnabled;
 import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
 import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
+import com.contactcenter.domain.voicebot.PerTenantWarnLimiter;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.FallbackReason;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -35,6 +39,11 @@ public class ElevenLabsVoicebot {
     /** Keys of the VOICEBOT stage metadata. */
     static final String META_BOT_PROVIDER = "bot_provider";
     static final String META_CONVERSATION_ID = "conversation_id";
+    /** Set on the VOICEBOT stage of a call that was not given to the bot because of the concurrency limit (BE-328). */
+    static final String META_BOT_SKIPPED_REASON = "bot_skipped_reason";
+    static final String METRIC_CALLS_SKIPPED = "voicebot.calls.skipped";
+    /** The limit is hit by every call above it, so the WARN is rate limited. */
+    static final long SKIP_WARN_INTERVAL_SECONDS = 30;
     static final String BOT_PROVIDER = "ELEVENLABS";
 
     /** Public path of the Twilio request made when the agent's stream ends and the call goes on (BE-308). */
@@ -48,14 +57,19 @@ public class ElevenLabsVoicebot {
 
     private final VoicebotConfigProvider configProvider;
     private final VoicebotPlatformProperties platform;
+    private final VoicebotSlotService slots;
+    private final MeterRegistry meters;
     private final ElevenLabsClient client;
     private final ElevenLabsBotSessionStore sessionStore;
     private final TelephonyAdapter telephonyAdapter;
     private final ContactEventService contactEventService;
     private final String baseUrl;
+    private final PerTenantWarnLimiter skipWarn = new PerTenantWarnLimiter(SKIP_WARN_INTERVAL_SECONDS);
 
     ElevenLabsVoicebot(VoicebotConfigProvider configProvider,
                        VoicebotPlatformProperties platform,
+                       VoicebotSlotService slots,
+                       MeterRegistry meters,
                        ElevenLabsClient client,
                        ElevenLabsBotSessionStore sessionStore,
                        TelephonyAdapter telephonyAdapter,
@@ -63,6 +77,8 @@ public class ElevenLabsVoicebot {
                        @Value("${app.base-url:http://localhost:8080}") String appBaseUrl) {
         this.configProvider = configProvider;
         this.platform = platform;
+        this.slots = slots;
+        this.meters = meters;
         this.client = client;
         this.sessionStore = sessionStore;
         this.telephonyAdapter = telephonyAdapter;
@@ -72,13 +88,35 @@ public class ElevenLabsVoicebot {
     }
 
     /**
-     * Registers the call and opens the VOICEBOT stage. Requires TenantContext of the handoff tenant.
+     * Result of {@link #connect}.
      *
-     * @return TwiML connecting the caller to the agent, or empty when the call cannot be handed over - the caller
-     *         must then answer Twilio with something else. Never throws.
+     * @param twiml          TwiML connecting the caller to the agent; empty when the call cannot be handed over
+     * @param fallbackReason why (and with which announcement) the caller must be queued instead; null when connected
      */
-    public Optional<String> connect(Handoff handoff) {
+    public record ConnectResult(Optional<String> twiml, FallbackReason fallbackReason) {
+
+        public static ConnectResult connected(String twiml) {
+            return new ConnectResult(Optional.of(twiml), null);
+        }
+
+        /** The bot was not started; the caller is queued with the announcement of {@code reason}. */
+        public static ConnectResult notConnected(FallbackReason reason) {
+            return new ConnectResult(Optional.empty(), reason);
+        }
+    }
+
+    /**
+     * Takes a bot slot (BE-328), registers the call and opens the VOICEBOT stage. Requires TenantContext of the
+     * handoff tenant. The slot is taken BEFORE register-call: a refusal means no request to ElevenLabs at all (its own
+     * queue or burst must never start). It is released here on every failure; after success the stream end, the
+     * escalation, the post-call webhook, the Twilio status or the slot TTL release it.
+     *
+     * @return TwiML connecting the caller to the agent, or the reason to queue the caller instead - the caller must
+     *         then answer Twilio with the queue announcement. Never throws.
+     */
+    public ConnectResult connect(Handoff handoff) {
         String token = null;
+        boolean slotHeld = false;
         try {
             CallSession call = telephonyAdapter.getSession(handoff.callSid())
                     .filter(session -> handoff.tenantId().equals(session.getTenantId()))
@@ -86,7 +124,7 @@ public class ElevenLabsVoicebot {
             if (call == null) {
                 log.error("[ElevenLabs] No call session of this tenant: callSid={}, contactId={}",
                         handoff.callSid(), handoff.contactId());
-                return Optional.empty();
+                return ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE);
             }
             String from = numberOrAnonymous(call.getFrom());
             String to = numberOrAnonymous(call.getTo());
@@ -99,6 +137,15 @@ public class ElevenLabsVoicebot {
                     .filter(VoicebotRuntimeConfig::enabled)
                     .filter(VoicebotRuntimeConfig::isComplete)
                     .orElseThrow(() -> new ElevenLabsException("no usable voicebot configuration for the tenant"));
+            VoicebotSlotService.Acquisition acquisition =
+                    slots.acquire(handoff.tenantId(), handoff.callSid(), config.maxConcurrentCalls());
+            if (acquisition != VoicebotSlotService.Acquisition.ACQUIRED
+                    && acquisition != VoicebotSlotService.Acquisition.ALREADY_HELD) {
+                return skipped(handoff, acquisition);
+            }
+            // Only a slot taken NOW is ours to release: ALREADY_HELD belongs to an earlier attempt of the same call
+            // (repeated /voice) whose bot session may still be live.
+            slotHeld = acquisition == VoicebotSlotService.Acquisition.ACQUIRED;
             // Twilio is waiting: both attempts together stay within the read timeout (at most 4 s).
             Duration budget = platform.getReadTimeout();
             long started = System.nanoTime();
@@ -124,19 +171,59 @@ public class ElevenLabsVoicebot {
             linkConversation(token, session, handoff, registered.conversationId());
             log.info("[ElevenLabs] Call handed over to the agent: callSid={}, contactId={}, conversationId={}",
                     handoff.callSid(), handoff.contactId(), registered.conversationId());
-            return Optional.of(continueAfterStream(registered.twiml(), handoff.tenantId()));
+            return ConnectResult.connected(continueAfterStream(registered.twiml(), handoff.tenantId()));
         } catch (ElevenLabsException e) {
             // expected failures (provider error, config disabled between availability check and connect): no trace
             log.warn("[ElevenLabs] Cannot hand the call over: callSid={}, contactId={}, error={}",
                     handoff.callSid(), handoff.contactId(), e.getMessage());
             discardSession(token, handoff);
-            return Optional.empty();
+            releaseSlot(handoff, slotHeld);
+            return ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE);
         } catch (Exception e) {
             log.error("[ElevenLabs] Cannot hand the call over: callSid={}, contactId={}, error={}",
                     handoff.callSid(), handoff.contactId(), e.getMessage(), e);
             // The call goes elsewhere, so the token must not stay usable for it.
             discardSession(token, handoff);
-            return Optional.empty();
+            releaseSlot(handoff, slotHeld);
+            return ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE);
+        }
+    }
+
+    private ConnectResult skipped(Handoff handoff, VoicebotSlotService.Acquisition acquisition) {
+        return switch (acquisition) {
+            case TENANT_LIMIT, GLOBAL_CEILING -> {
+                countSkip(handoff, "CAPACITY", acquisition);
+                yield ConnectResult.notConnected(FallbackReason.CAPACITY_REACHED);
+            }
+            case PAUSED -> {
+                countSkip(handoff, "PAUSED", acquisition);
+                yield ConnectResult.notConnected(FallbackReason.BOT_PAUSED);
+            }
+            // Redis failed: already counted and logged by the slot service; the bot is simply unavailable (also for a
+            // tenant without a limit: the capacity is unknown, the caller goes to the queue). The reply of a script
+            // that did run may have been lost, so the slot is released best effort (it never throws).
+            case UNAVAILABLE -> {
+                slots.release(handoff.tenantId(), handoff.callSid());
+                yield ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE);
+            }
+            case ACQUIRED, ALREADY_HELD -> ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE);
+        };
+    }
+
+    /** WARN at most once per interval (every call above the limit lands here); the CallSid only at DEBUG. */
+    private void countSkip(Handoff handoff, String reason, VoicebotSlotService.Acquisition cause) {
+        meters.counter(METRIC_CALLS_SKIPPED, "reason", reason).increment();
+        slots.recordSkipped(handoff.tenantId(), reason);
+        log.debug("[ElevenLabs] Bot skipped: callSid={}, contactId={}, cause={}",
+                handoff.callSid(), handoff.contactId(), cause);
+        skipWarn.tryAcquire(handoff.tenantId()).ifPresent(suppressed -> log.warn(
+                "[ElevenLabs] Bot skipped, the caller goes to the queue: tenant={}, reason={}, cause={}, "
+                + "skippedSinceLastWarn={}", handoff.tenantId(), reason, cause, suppressed));
+    }
+
+    private void releaseSlot(Handoff handoff, boolean slotHeld) {
+        if (slotHeld) {
+            slots.release(handoff.tenantId(), handoff.callSid());
         }
     }
 

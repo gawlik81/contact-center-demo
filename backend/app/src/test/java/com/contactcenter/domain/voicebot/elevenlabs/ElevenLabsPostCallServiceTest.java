@@ -46,11 +46,13 @@ class ElevenLabsPostCallServiceTest {
     private final ElevenLabsBotSessionStore store = mock(ElevenLabsBotSessionStore.class);
     private final ContactService contacts = mock(ContactService.class);
     private final ContactEventService events = mock(ContactEventService.class);
+    private final com.contactcenter.domain.voicebot.VoicebotSlotService slots =
+            mock(com.contactcenter.domain.voicebot.VoicebotSlotService.class);
     private ElevenLabsPostCallService service;
 
     @BeforeEach
     void setUp() {
-        service = new ElevenLabsPostCallService(store, contacts, events, new ObjectMapper());
+        service = new ElevenLabsPostCallService(store, contacts, events, new ObjectMapper(), slots);
     }
 
     private void session(UUID tenant, String conversationId) {
@@ -293,5 +295,30 @@ class ElevenLabsPostCallServiceTest {
                 .isInstanceOf(IllegalStateException.class);
         assertThat(TenantContext.getTenantIdOrNull()).isNull();
         verifyNoInteractions(events);
+    }
+
+    @Test
+    @DisplayName("BE-328: post-call zwalnia slot tenanta sesji (zabezpieczenie bez stream-end), takze gdy zapis rzuca (redelivery)")
+    void releasesTheSlot() {
+        session(TENANT, "conv_1");
+        contactExists();
+        service.process(event("post_call_transcription", "conv_1"));
+        org.mockito.Mockito.verify(slots).release(TENANT, "CA1");
+
+        when(contacts.findContactEntity(CONTACT, TENANT)).thenThrow(new IllegalStateException("db down"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.process(event("post_call_transcription", "conv_1")))
+                .isInstanceOf(IllegalStateException.class);
+        org.mockito.Mockito.verify(slots, org.mockito.Mockito.times(2)).release(TENANT, "CA1");
+    }
+
+    @Test
+    @DisplayName("BE-328: nieznana sesja, inny tenant z adresu i inny typ zdarzenia nie zwalniaja niczego")
+    void ignoredDeliveriesReleaseNothing() {
+        service.process(event("post_call_transcription", "conv_1"));
+        service.process(event("post_call_audio", "conv_1"));
+        session(UUID.randomUUID(), "conv_1");
+        service.process(TENANT, event("post_call_transcription", "conv_1"));
+
+        org.mockito.Mockito.verifyNoInteractions(slots);
     }
 }

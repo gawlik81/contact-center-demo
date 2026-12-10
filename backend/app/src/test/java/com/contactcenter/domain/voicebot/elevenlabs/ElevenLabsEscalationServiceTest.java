@@ -51,6 +51,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -74,6 +75,8 @@ class ElevenLabsEscalationServiceTest {
     private final UUID queueId = UUID.randomUUID();
     private final String callSid = "CA" + UUID.randomUUID().toString().replace("-", "");
 
+    private final com.contactcenter.domain.voicebot.VoicebotSlotService slots =
+            mock(com.contactcenter.domain.voicebot.VoicebotSlotService.class);
     private final TelephonyAdapter telephony = mock(TelephonyAdapter.class);
     private final IvrEngineService ivr = mock(IvrEngineService.class);
     private final ContactService contacts = mock(ContactService.class);
@@ -119,7 +122,7 @@ class ElevenLabsEscalationServiceTest {
     }
 
     private ElevenLabsEscalationService service(ElevenLabsBotSessionStore store, ElevenLabsHandoffStore handoffStore) {
-        return new ElevenLabsEscalationService(store, handoffStore, telephony, ivr, contacts, events,
+        return new ElevenLabsEscalationService(store, handoffStore, slots, telephony, ivr, contacts, events,
                 queues, rabbit, scheduler, BASE + "/");
     }
 
@@ -218,7 +221,7 @@ class ElevenLabsEscalationServiceTest {
         contactStatus("QUEUED");
         ElevenLabsClient client = mock(ElevenLabsClient.class);
         ElevenLabsStreamEndService streamEnd =
-                new ElevenLabsStreamEndService(PocBridgeFixtures.provider(tenant), sessions, client, service, handoffs, BASE);
+                new ElevenLabsStreamEndService(PocBridgeFixtures.provider(tenant), sessions, client, service, handoffs, slots, BASE);
 
         assertThat(streamEnd.twimlAfterStream(tenant, callSid, 0, 0, false)).isEqualTo(TWIML);
 
@@ -833,5 +836,70 @@ class ElevenLabsEscalationServiceTest {
         assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.ERROR);
 
         verifyNothingQueued();
+    }
+
+    // ----- BE-328: limit rozmow z botem - powody i zwalnianie slotu -----
+
+    @Test
+    @DisplayName("BE-328: CAPACITY_REACHED i BOT_PAUSED - rozne komunikaty, bot_skipped_reason na etapie VOICEBOT, slot zwolniony")
+    void capacityAndPausedFallbacks() {
+        fallbackTwiml();
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyMap())).thenReturn(false);
+
+        service.fallbackToQueue(sessions.find(token).orElseThrow(),
+                ElevenLabsEscalationService.FallbackReason.CAPACITY_REACHED);
+
+        verify(ivr).buildQueueWaitTwiml(contactId, queueId, tenant, BASE,
+                "Asystent g\u0142osowy jest teraz zaj\u0119ty. \u0141\u0105czymy z konsultantem, prosz\u0119 czeka\u0107.");
+        verify(events).openVoicebot(contactId, tenant, null, null,
+                Map.of("bot_provider", "ELEVENLABS", "outcome", "FALLBACK", "bot_skipped_reason", "CAPACITY"));
+        verify(slots, atLeastOnce()).release(tenant, callSid);
+
+        assertThat(ElevenLabsEscalationService.FallbackReason.BOT_PAUSED.skippedReason()).isEqualTo("PAUSED");
+        assertThat(ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE.skippedReason()).isNull();
+    }
+
+    @Test
+    @DisplayName("BE-328: komunikat BOT_PAUSED jest neutralny (jak ESCALATION_REQUESTED), bez slowa o zajetosci")
+    void pausedAnnouncementIsNeutral() {
+        fallbackTwiml();
+
+        service.fallbackToQueue(sessions.find(token).orElseThrow(),
+                ElevenLabsEscalationService.FallbackReason.BOT_PAUSED);
+
+        verify(ivr).buildQueueWaitTwiml(contactId, queueId, tenant, BASE,
+                "\u0141\u0105czymy z konsultantem, prosz\u0119 czeka\u0107.");
+    }
+
+    @Test
+    @DisplayName("BE-328: udana eskalacja zwalnia slot; wynik nieznany (UNCONFIRMED) go zatrzymuje do stream-end/TTL")
+    void escalationReleasesTheSlotOnlyWhenTransferred() {
+        redirectResultUnknown();
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.UNCONFIRMED);
+        verify(slots, never()).release(any(), any());
+
+        // the background check finds the conference: the caller is queued, so the slot goes
+        conferenceExists(true);
+        runScheduled(0);
+        verify(slots).release(tenant, callSid);
+    }
+
+    @Test
+    @DisplayName("BE-328: bezposrednia eskalacja TRANSFERRED zwalnia slot raz po przekierowaniu")
+    void successfulEscalationReleasesTheSlot() {
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        verify(slots, atLeastOnce()).release(tenant, callSid);
+    }
+
+    @Test
+    @DisplayName("BE-328: nieudana eskalacja (FAILED_RETRYABLE) nie zwalnia slotu - bot moze jeszcze rozmawiac")
+    void failedEscalationKeepsTheSlot() {
+        doThrow(new TelephonyAdapter.TelephonyException("rejected")).when(telephony)
+                .redirectCall(tenant, callSid, TWIML);
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED_RETRYABLE);
+
+        verify(slots, never()).release(any(), any());
     }
 }

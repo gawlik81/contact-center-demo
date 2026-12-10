@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
@@ -72,6 +73,10 @@ class ElevenLabsTwoTenantsFlowTest {
     private ElevenLabsStreamEndService streamEnd;
     private ElevenLabsEscalationService escalation;
     private ElevenLabsBotSessionStore store;
+    private VoicebotPlatformProperties platformProperties;
+    private VoicebotConfigProvider configProvider;
+    private ElevenLabsClient elevenLabsClient;
+    private TelephonyAdapter telephonyAdapter;
 
     /** Plain holder so the test does not depend on a shared mapper instance. */
     private static final class JsonMapperHolder {
@@ -144,11 +149,15 @@ class ElevenLabsTwoTenantsFlowTest {
         when(telephony.getSession(CALL_B)).thenReturn(Optional.of(call(CALL_B, TENANT_B)));
 
         ElevenLabsClient client = new ElevenLabsClient(platform, json.mapper);
-        voicebot = new ElevenLabsVoicebot(provider, platform, client, store, telephony,
+        platformProperties = platform;
+        configProvider = provider;
+        elevenLabsClient = client;
+        telephonyAdapter = telephony;
+        voicebot = new ElevenLabsVoicebot(provider, platform, PocBridgeFixtures.slots(), new SimpleMeterRegistry(), client, store, telephony,
                 mock(ContactEventService.class), BASE);
         escalation = mock(ElevenLabsEscalationService.class);
         streamEnd = new ElevenLabsStreamEndService(provider, store, client, escalation,
-                mock(ElevenLabsHandoffStore.class), BASE);
+                mock(ElevenLabsHandoffStore.class), PocBridgeFixtures.slots(), BASE);
     }
 
     @AfterEach
@@ -163,7 +172,7 @@ class ElevenLabsTwoTenantsFlowTest {
 
     private Optional<String> connect(UUID tenant, String callSid) {
         return voicebot.connect(new ElevenLabsVoicebot.Handoff(tenant, UUID.randomUUID(), callSid, UUID.randomUUID(),
-                UUID.randomUUID(), "IVR"));
+                UUID.randomUUID(), "IVR")).twiml();
     }
 
     private void connectBothInParallel() throws Exception {
@@ -240,5 +249,55 @@ class ElevenLabsTwoTenantsFlowTest {
         assertThat(connect(TENANT_A, CALL_A)).as("new call of the disabled tenant is not handed to the bot").isEmpty();
         assertThat(connect(TENANT_B, CALL_B)).isPresent();
         assertThat(unauthorized).isEmpty();
+    }
+
+    @Test
+    @DisplayName("BE-328 (prawdziwy Redis): limit 1 tenanta A nie wplywa na B; rozmowa A+1 omija register-call, stream-end A zwalnia slot")
+    void tenantLimitDoesNotAffectTheOtherTenant() {
+        configs.put(TENANT_A.toString(), withLimit(PocBridgeFixtures.config(TENANT_A, AGENT_A, KEY_A, true), 1));
+        configs.put(TENANT_B.toString(), withLimit(PocBridgeFixtures.config(TENANT_B, AGENT_B, KEY_B, true), 1));
+        VoicebotPlatformProperties limits = platformProperties;
+        com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl realSlots =
+                new com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl(
+                        com.contactcenter.support.RedisTestContainer.stringTemplate(), limits,
+                        new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+        // the global set is shared by the whole test JVM; this test starts from a clean one
+        com.contactcenter.support.RedisTestContainer.stringTemplate().delete(com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl.GLOBAL_KEY);
+        ElevenLabsVoicebot limited = new ElevenLabsVoicebot(configProvider, limits, realSlots,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), elevenLabsClient, store,
+                telephonyAdapter, mock(ContactEventService.class), BASE);
+        String callA2 = "CA00000000000000000000000000000a02";
+        when(telephonyAdapter.getSession(callA2)).thenReturn(Optional.of(call(callA2, TENANT_A)));
+        ElevenLabsStreamEndService limitedStreamEnd = new ElevenLabsStreamEndService(configProvider, store,
+                elevenLabsClient, escalation, mock(ElevenLabsHandoffStore.class), realSlots, BASE);
+
+        assertThat(limited.connect(handoff(TENANT_A, CALL_A)).twiml()).isPresent();
+        ElevenLabsVoicebot.ConnectResult refused = limited.connect(handoff(TENANT_A, callA2));
+        assertThat(limited.connect(handoff(TENANT_B, CALL_B)).twiml()).as("B has its own limit").isPresent();
+
+        assertThat(refused.twiml()).isEmpty();
+        assertThat(refused.fallbackReason())
+                .isEqualTo(ElevenLabsEscalationService.FallbackReason.CAPACITY_REACHED);
+        assertThat(tokenOfAgent).as("the refused call never reached ElevenLabs").hasSize(2);
+        assertThat(realSlots.activeCount(TENANT_A)).hasValue(1);
+        assertThat(realSlots.activeCount(TENANT_B)).hasValue(1);
+
+        limitedStreamEnd.twimlAfterStream(TENANT_A, CALL_A, 0, 0, false);
+
+        assertThat(realSlots.activeCount(TENANT_A)).hasValue(0);
+        assertThat(realSlots.activeCount(TENANT_B)).hasValue(1);
+        assertThat(limited.connect(handoff(TENANT_A, callA2)).twiml()).isPresent();
+        realSlots.release(TENANT_A, callA2);
+        realSlots.release(TENANT_B, CALL_B);
+    }
+
+    private static VoicebotRuntimeConfig withLimit(VoicebotRuntimeConfig c, Integer limit) {
+        return new VoicebotRuntimeConfig(c.tenantId(), c.provider(), c.region(), c.enabled(), c.agentId(), c.apiKey(),
+                c.webhookSecret(), c.toolSecretSha256(), c.toolSecretRotatedAt(), c.toolSecretPreviousSha256(),
+                c.toolSecretPreviousExpiresAt(), limit, c.version());
+    }
+
+    private static ElevenLabsVoicebot.Handoff handoff(UUID tenant, String callSid) {
+        return new ElevenLabsVoicebot.Handoff(tenant, UUID.randomUUID(), callSid, UUID.randomUUID(), UUID.randomUUID(), "IVR");
     }
 }

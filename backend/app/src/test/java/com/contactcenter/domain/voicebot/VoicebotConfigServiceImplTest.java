@@ -17,11 +17,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Map;
@@ -717,27 +720,86 @@ class VoicebotConfigServiceImplTest {
         }
 
         @Test
-        @DisplayName("L3: pusty adres bazowy albo ngrok w profilu prod -> BASE_URL_NOT_CONFIGURED i brak adresów; ngrok poza prod (demo) działa")
-        void baseUrlWarning() {
+        @DisplayName("L3: pusty adres bazowy w dowolnym profilu -> BASE_URL_NOT_CONFIGURED i brak adresów")
+        void blankBaseUrlIsWithheld() {
             when(repository.findByTenantId(TENANT)).thenReturn(Optional.empty());
 
-            VoicebotConfigResponse blank = newService("  ", null, new MockEnvironment()).get(TENANT);
-            assertThat(blank.warnings()).contains("BASE_URL_NOT_CONFIGURED");
-            assertThat(blank.toolEscalateUrl()).isNull();
-            assertThat(blank.postCallUrl()).isNull();
+            for (MockEnvironment environment : new MockEnvironment[] {new MockEnvironment(), prodEnvironment()}) {
+                assertWithheld(newService("  ", null, environment).get(TENANT));
+            }
+        }
 
+        @Test
+        @DisplayName("L3: niewypełniona wartość z szablonu (PLACEHOLDER) jest ukryta w każdym profilu, także jawnie ustawiona")
+        void templatePlaceholderIsWithheld() {
+            when(repository.findByTenantId(TENANT)).thenReturn(Optional.empty());
+            String template = "https://PLACEHOLDER_UZUPELNIJ_PO_STARCIE_NGROK";
+
+            for (MockEnvironment environment : new MockEnvironment[] {
+                    new MockEnvironment(), prodEnvironment().withProperty("APP_BASE_URL", template)}) {
+                assertWithheld(newService(template, null, environment).get(TENANT));
+            }
+        }
+
+        @Test
+        @DisplayName("L3: prod bez APP_BASE_URL -> wbudowany adres z application.yml jest ukryty")
+        void builtInDefaultIsWithheldInProd() throws IOException {
+            when(repository.findByTenantId(TENANT)).thenReturn(Optional.empty());
+            MockEnvironment prod = withApplicationYml(prodEnvironment());
+
+            String resolved = prod.getProperty("app.base-url");
+            // guards the constant against a change of the default in application.yml
+            assertThat(resolved).isEqualTo(VoicebotConfigServiceImpl.BUILT_IN_DEFAULT_BASE_URL);
+            assertWithheld(newService(resolved, null, prod).get(TENANT));
+            assertWithheld(newService(resolved + "/", null, prod).get(TENANT));
+        }
+
+        @Test
+        @DisplayName("L3: jawne APP_BASE_URL w prod jest pokazywane - także ngrok i adres równy wbudowanemu (demo)")
+        void explicitAddressIsShownInProd() throws IOException {
+            when(repository.findByTenantId(TENANT)).thenReturn(Optional.empty());
+
+            for (String url : new String[] {"https://x-y.ngrok-free.dev", BASE,
+                    VoicebotConfigServiceImpl.BUILT_IN_DEFAULT_BASE_URL}) {
+                MockEnvironment prod = withApplicationYml(prodEnvironment().withProperty("APP_BASE_URL", url));
+                assertShown(newService(prod.getProperty("app.base-url"), null, prod).get(TENANT), url);
+            }
+            // configured by other means than APP_BASE_URL: anything but the built-in default counts as explicit
+            assertShown(newService(BASE, null, prodEnvironment()).get(TENANT), BASE);
+        }
+
+        @Test
+        @DisplayName("L3: poza prod wbudowany adres nadal działa")
+        void builtInDefaultIsShownOutsideProd() {
+            when(repository.findByTenantId(TENANT)).thenReturn(Optional.empty());
+            String url = VoicebotConfigServiceImpl.BUILT_IN_DEFAULT_BASE_URL;
+
+            assertShown(newService(url, null, new MockEnvironment()).get(TENANT), url);
+        }
+
+        private MockEnvironment prodEnvironment() {
             MockEnvironment prod = new MockEnvironment();
             prod.setActiveProfiles("prod");
-            String ngrok = "https://x-y.ngrok-free.dev";
-            VoicebotConfigResponse inProd = newService(ngrok, null, prod).get(TENANT);
-            assertThat(inProd.warnings()).contains("BASE_URL_NOT_CONFIGURED");
-            assertThat(inProd.toolEscalateUrl()).isNull();
-            assertThat(newService("https://cc.example.com", null, prod).get(TENANT).warnings())
-                    .doesNotContain("BASE_URL_NOT_CONFIGURED");
+            return prod;
+        }
 
-            VoicebotConfigResponse demo = newService(ngrok, null, new MockEnvironment()).get(TENANT);
-            assertThat(demo.warnings()).doesNotContain("BASE_URL_NOT_CONFIGURED");
-            assertThat(demo.toolEscalateUrl()).startsWith(ngrok);
+        /** Adds application.yml below the already set properties (hermetic: no system environment). */
+        private MockEnvironment withApplicationYml(MockEnvironment environment) throws IOException {
+            new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"))
+                    .forEach(environment.getPropertySources()::addLast);
+            return environment;
+        }
+
+        private void assertWithheld(VoicebotConfigResponse response) {
+            assertThat(response.warnings()).contains("BASE_URL_NOT_CONFIGURED");
+            assertThat(response.toolEscalateUrl()).isNull();
+            assertThat(response.postCallUrl()).isNull();
+        }
+
+        private void assertShown(VoicebotConfigResponse response, String baseUrl) {
+            assertThat(response.warnings()).doesNotContain("BASE_URL_NOT_CONFIGURED");
+            assertThat(response.toolEscalateUrl()).startsWith(baseUrl + "/api/");
+            assertThat(response.postCallUrl()).startsWith(baseUrl + "/api/");
         }
     }
 }

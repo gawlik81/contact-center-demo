@@ -1,0 +1,224 @@
+# Voicebot: instrukcja dla administratora
+
+Dla `SUPER_ADMIN` platformy (krok 1) i `ADMIN` tenanta (pozostałe kroki). `SUPERVISOR` nie ma dostępu do konfiguracji voicebota.
+
+> Etykiet panelu ElevenLabs nie weryfikowano na żywym koncie. W nawiasach podane są nazwy pól API.
+
+Oznaczenia w tym dokumencie: `<APP_BASE_URL>` to publiczny adres HTTPS aplikacji, `<tenantId>` to UUID tenanta, `<agentId>` to identyfikator agenta ElevenLabs.
+
+Bot jest używany dla nowej rozmowy tylko wtedy, gdy jednocześnie:
+
+1. platforma nie ma włączonego przełącznika awaryjnego,
+2. tenant nie jest `INACTIVE`,
+3. `SUPER_ADMIN` włączył tenantowi obsługę przez agentów AI,
+4. `ADMIN` włączył voicebota w konfiguracji,
+5. konfiguracja jest kompletna: identyfikator agenta, klucz API i sekret narzędzia.
+
+Jeśli którykolwiek warunek nie jest spełniony, węzeł `VOICEBOT` działa po staremu (nagranie `<Record>` i, jeśli jest włączona, usługa Whisper).
+
+Twoja organizacja odpowiada za poinformowanie rozmówców, że rozmawiają z asystentem AI i że rozmowa może być nagrywana lub przetwarzana.
+
+## 1. Włączenie „agentów AI” (SUPER_ADMIN)
+
+W panelu platformy, w oknie edycji (lub tworzenia) tenanta, włącz **Obsługa przez agentów AI** i zapisz. Lista tenantów pokazuje stan w kolumnie **Agenci AI**.
+
+To samo przez API: `PATCH /api/tenants/<tenantId>` z ciałem `{"aiAgentsEnabled": true}`. Zmiana jest audytowana (`TENANT_AI_AGENTS_CHANGED`).
+
+Wyłączenie nie przerywa trwających rozmów, nowe trafiają do konsultantów. Konfiguracja voicebota zostaje, ale `ADMIN` widzi ją tylko do odczytu, a sekcja sekretów jest ukryta.
+
+## 2. Kolejność konfiguracji
+
+1. Utwórz agenta w ElevenLabs (punkt 3) i klucz API.
+2. W panelu: **Konfiguracja AI → Voicebot** (`/supervisor/settings/ai-config/voicebot`): region, identyfikator agenta, klucz API, limit. Zapisz z wyłączonym botem.
+3. Wygeneruj sekret narzędzia (sekcja **Sekrety**).
+4. Dodaj w agencie narzędzie `escalate` (punkt 4).
+5. Utwórz post-call webhook i wklej jego sekret w panelu (punkt 5).
+6. Kliknij **Testuj połączenie** (punkt 7).
+7. Włącz **Obsługa przez voicebota** i zapisz.
+8. Ustaw drzewo IVR i numer Twilio (punkt 6), wykonaj rozmowę testową.
+
+## 3. Agent w ElevenLabs
+
+- **Region.** Konto i klucz API należą do jednego regionu. Domyślnie US (`api.elevenlabs.io`). Regiony EU, IN i SG to funkcja Enterprise ElevenLabs: osobne konto, osobny klucz, osobny agent i osobne webhooki.
+- **Język i głos:** polski.
+- **Format audio: μ-law 8000 Hz** zarówno dla wyjścia TTS, jak i dla wejścia.
+- **Pierwsza wiadomość:** informacja, że rozmówca rozmawia z AI i że rozmowa jest nagrywana lub przetwarzana.
+- **Narzędzie systemowe End call: włączone.** Bez niego pożegnanie bota nie jest rozpoznawane jako zakończenie i klient trafia do kolejki konsultantów.
+- **Burst: wyłączony** (`platform_settings.call_limits.bursting_enabled = false`). Rozmowy ponad limit planu kosztują wtedy podwójnie.
+- **Kolejka ElevenLabs: wyłączona** (`platform_settings.queueing_config.enabled = false`). Dla nowych agentów bywa włączona domyślnie. Klient ma czekać w kolejce konsultantów, nie w ElevenLabs.
+- **Maksymalny czas rozmowy** krótszy niż czas życia slotu platformy (domyślnie 45 minut). W razie wątpliwości zapytaj operatora.
+- **Klucz API:** panel zaleca uprawnienia odczytu i zapisu agentów (`convai`). Potrzebny jest też odczyt rozmów (`GET /v1/convai/conversations/{id}`), bez niego każde zakończenie przez bota trafi do kolejki. Minimalny zestaw uprawnień nie został sprawdzony (otwarty ticket BE-335).
+
+Dopisek do promptu agenta:
+
+```text
+## Przekazanie do konsultanta
+Przekaż rozmowę, gdy klient prosi o człowieka, jest zdenerwowany albo nie umiesz załatwić sprawy.
+1. Najpierw powiedz jedno krótkie zdanie, np. "Łączę z konsultantem, proszę chwilę poczekać." Nie zadawaj już pytań.
+2. Dopiero potem wywołaj narzędzie escalate z powodem, streszczeniem i zebranymi danymi.
+3. Gdy narzędzie zwróci status "transferred", nic więcej nie mów i nie wywołuj go ponownie.
+4. Gdy zwróci status "unconfirmed" lub "in_progress", poproś klienta jednym zdaniem o chwilę i wywołaj je ponownie
+   (najwyżej dwa ponowienia).
+5. Gdy zwróci status "failed" i retryAllowed=true, powiedz, że próbujesz jeszcze raz, i wywołaj je ponownie tylko raz.
+6. Gdy znów się nie uda, retryAllowed=false albo narzędzie zwróci błąd: przeproś, powiedz, że nie możesz teraz połączyć
+   z konsultantem, i poproś o telefon później. Nie obiecuj oddzwonienia.
+```
+
+## 4. Narzędzie webhook `escalate`
+
+W agencie dodaj narzędzie typu **Webhook**. Adres, nazwę nagłówka i nazwę zmiennej pokazuje sekcja **Dane do wklejenia w ElevenLabs** w panelu.
+
+| Ustawienie | Wartość |
+|---|---|
+| Nazwa (`name`) | `escalate` |
+| Opis (`description`) | `Przekazuje rozmowę do konsultanta (człowieka). Użyj, gdy klient o to prosi, jest zdenerwowany albo sprawy nie da się załatwić. Po sukcesie rozmowa z Tobą się kończy.` |
+| Metoda | `POST` |
+| URL | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/escalate` |
+| Content type | `application/json` |
+| Nagłówek (`request_headers`) | nazwa `X-CC-Tool-Secret`, typ **Secret**, wartość = sekret narzędzia z panelu |
+| Limit odpowiedzi (`response_timeout_secs`) | `20` (nie mniej) |
+| Wykonanie (`execution_mode`) | `post_tool_speech` |
+| Zapowiedź przed narzędziem (`pre_tool_speech`) | `force` |
+| Przerywanie (`interruption_mode`) | `disable_during_tool_and_turn` |
+| Obsługa błędów (`tool_error_handling_mode`) | `passthrough` |
+
+**Opis ciała żądania (body description) jest wymagany.** ElevenLabs oczekuje opisu całego obiektu body, nie tylko poszczególnych parametrów. Proponowany tekst:
+
+`Dane przekazania rozmowy do konsultanta: token sesji, powód, streszczenie i dane podane przez klienta.`
+
+Parametry body (typ wartości **LLM Prompt**, o ile nie zaznaczono inaczej):
+
+| Nazwa | Typ | Wymagany | Opis / wartość |
+|---|---|---|---|
+| `session_token` | string | tak | typ wartości **Dynamic variable**, zmienna `cc_session_token` (nie LLM Prompt) |
+| `reason` | string | tak | `Krótki powód przekazania do konsultanta, po polsku, maksymalnie jedno zdanie.` |
+| `summary` | string | tak | `Streszczenie rozmowy dla konsultanta po polsku: czego chce klient, co już ustalono i co zostało do zrobienia. Maksymalnie 5 zdań.` |
+| `collected_data` | object | nie | `Dane podane przez klienta w tej rozmowie. Wypełnij tylko te, które klient faktycznie podał.` |
+
+Przykładowe pola `collected_data` (wszystkie string, niewymagane, dopasuj do swojej firmy): `numer_zamowienia`, `kwota`, `data` (format RRRR-MM-DD), `telefon_kontaktowy`. Każde pole też powinno mieć opis.
+
+**Zmienna dynamiczna `cc_session_token`** jest tworzona przez nasz serwer przy każdym połączeniu telefonicznym. Użyj jej tylko jako wartości parametru `session_token`. Nie wstawiaj jej do promptu ani do pierwszej wiadomości. W rozmowie testowej z panelu ElevenLabs zmienna nie istnieje, więc `escalate` odpowie 404.
+
+Dłuższe wartości są przycinane, a nie odrzucane: powód do 500 znaków, streszczenie do 2000, najwyżej 20 pól po 200 znaków.
+
+## 5. Post-call webhook (transkrypt)
+
+Bez niego bot działa, ale transkrypty rozmów nie są zapisywane.
+
+1. W ElevenLabs (ustawienia webhooków workspace) utwórz webhook z uwierzytelnieniem **HMAC** i adresem `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call/<tenantId>`. ElevenLabs wygeneruje sekret. Zapisz go od razu.
+2. **Najpierw** wklej sekret w panelu (**Sekrety → Sekret webhooka post-call → Zapisz sekret webhooka**).
+3. **Potem** przypisz webhook agentowi jako post-call webhook.
+4. Zdarzenia: **tylko transkrypt** (`post_call_transcription`). Audio zostaw wyłączone.
+5. Włącz **ponowienia** (retries, domyślnie wyłączone).
+
+Utworzenie webhooka przez API ElevenLabs opisuje [`DEPLOYMENT.md`](../../DEPLOYMENT.md) (31.1, „Post-call webhook”). Użyj tam adresu z `<tenantId>`; klucz musi mieć uprawnienie `webhooks_write`.
+
+Uwagi:
+
+- Przypisz webhook do agenta (nie polegaj tylko na domyślnym webhooku workspace): test połączenia sprawdza ustawienie agenta.
+- ElevenLabs wyłącza webhook po 10 kolejnych błędach (szczegóły warunku w ich dokumentacji). Po usunięciu przyczyny włącz go ponownie.
+- Po zmianie `<APP_BASE_URL>` (np. nowy adres tunelu) trzeba zmienić adres narzędzia i utworzyć webhook od nowa (nowy sekret).
+
+## 6. IVR i numer telefonu
+
+- W drzewie IVR dodaj węzeł `VOICEBOT` i wybierz **kolejkę eskalacji**. To jedyne ustawienie węzła, z którego korzysta bot ElevenLabs. Bez kolejki (lub gdy została usunięta) używana jest domyślna, czyli pierwsza kolejka tenanta. Prompt i wyjścia `next`/`escalate`/`fallback` dotyczą tylko ścieżki bez ElevenLabs.
+- Skieruj numer na to drzewo (reguła routingu).
+- W Twilio ustaw dla numeru oba adresy (metoda POST):
+
+| Pole numeru | Wartość |
+|---|---|
+| A call comes in (Voice URL) | `<APP_BASE_URL>/api/telephony/webhook/twilio/voice?tenantId=<tenantId>` |
+| Call status changes (Status Callback) | `<APP_BASE_URL>/api/telephony/webhook/twilio?tenantId=<tenantId>` |
+
+Bez Status Callback system nie dowie się o rozłączeniu klienta w trakcie rozmowy z botem.
+
+## 7. Formularz „Konfiguracja AI → Voicebot”
+
+| Pole | Znaczenie |
+|---|---|
+| Obsługa przez voicebota | Twój przełącznik. Włączenie wymaga identyfikatora agenta, klucza API i sekretu narzędzia. Wyłączenie nie przerywa trwających rozmów. |
+| Region konta ElevenLabs | US, EU, IN, SG. Zmiana regionu przy zapisanym kluczu wymaga wpisania nowego klucza. |
+| Identyfikator agenta | Sam identyfikator (litery, cyfry, `_`, `-`, do 100 znaków), nie adres URL. |
+| Klucz API | Po zapisie nie da się go odczytać (widać maskę). Puste pole = bez zmiany. |
+| Limit rozmów równoległych | **Limit rozmów** (0–1000) albo **Bez limitu**. Wybór jest obowiązkowy. |
+
+Jeśli ktoś inny zapisał konfigurację w międzyczasie, zobaczysz komunikat o konflikcie. Kliknij **Wczytaj ponownie** (niezapisane zmiany przepadną).
+
+Stany u góry strony: **Nieskonfigurowany**, **Konfiguracja niekompletna**, **Wyłączony**, **Brak uprawnienia**, **Aktywny**. Sekcja **Wymaga uwagi** pokazuje braki (m.in. brak sekretu webhooka, limit 0, brak publicznego adresu aplikacji).
+
+**Gdy panel nie pokazuje adresów** („Publiczny adres aplikacji nie jest ustawiony”): zgłoś to operatorowi. Operator musi ustawić `APP_BASE_URL` (patrz [operacje](voicebot-operations.md#3-nginx-i-ngrok)).
+
+**Usuń konfigurację voicebota** usuwa połączenie i wszystkie sekrety. Nowe rozmowy trafiają do konsultantów, a spóźnione transkrypty są odrzucane.
+
+## 8. Testuj połączenie
+
+Przycisk odczytuje agenta w ElevenLabs. Nie wykonuje rozmowy, nie generuje kosztów i niczego nie zapisuje. Sprawdza także wartości jeszcze niezapisane. Zapisany klucz nie jest wysyłany do innego regionu niż zapisany. Limit: domyślnie 10 testów na minutę na tenanta.
+
+Test **nie** sprawdza: sekretu narzędzia, sekretu webhooka, adresów URL, narzędzia `escalate`, End call ani uprawnień do rejestracji i odczytu rozmów. Jedyne pełne sprawdzenie to rozmowa testowa.
+
+### Kody błędów
+
+| Kod | Przyczyna | Co zrobić |
+|---|---|---|
+| `NOT_CONFIGURED` | brak identyfikatora agenta i/lub klucza | uzupełnij; po zmianie regionu wpisz klucz z nowego regionu |
+| `UNAUTHORIZED` | ElevenLabs odrzucił klucz (401/403) | sprawdź klucz, uprawnienia i region |
+| `AGENT_NOT_FOUND` | brak agenta (404) | sprawdź identyfikator i region |
+| `RATE_LIMITED` | ElevenLabs ogranicza zapytania (429) | spróbuj później |
+| `TIMEOUT` | brak odpowiedzi na czas | spróbuj ponownie |
+| `UNREACHABLE` | brak połączenia z ElevenLabs lub 502/503/504 | sprawdź później, zgłoś operatorowi |
+| `UNKNOWN` | inna odpowiedź | spróbuj ponownie, zgłoś operatorowi |
+
+Osobny komunikat „Zbyt wiele testów” to nasz limit (HTTP 429).
+
+### Ostrzeżenia (połączenie działa)
+
+| Kod | Znaczenie | Zalecenie |
+|---|---|---|
+| `BURST_ENABLED` | włączony burst (koszt 2x ponad limit planu) | wyłącz |
+| `QUEUEING_ENABLED` | włączona kolejka ElevenLabs | wyłącz |
+| `AGENT_LIMIT_BELOW_OURS` | limit agenta niższy niż **zapisany** u nas limit | obniż nasz limit lub podnieś limit agenta |
+| `NO_POST_CALL_WEBHOOK` | agent nie ma przypisanego post-call webhooka | punkt 5 |
+| `TRANSCRIPT_EVENT_MISSING` | webhook nie wysyła transkryptu | włącz zdarzenie transkrypcji |
+
+## 9. Limit rozmów równoległych i karta „Wykorzystanie”
+
+- Liczone są rozmowy będące **w bocie**: od rejestracji w ElevenLabs do zakończenia rozmowy z botem, eskalacji lub rozłączenia. Rozmowa u konsultanta nie jest liczona.
+- Powyżej limitu klient słyszy „Asystent głosowy jest teraz zajęty. Łączymy z konsultantem, proszę czekać.” i trafia do kolejki. ElevenLabs nie jest wtedy w ogóle wywoływany.
+- Limit `0` wstrzymuje bota; klient słyszy „Łączymy z konsultantem, proszę czekać.”
+- **Bez limitu** oznacza brak limitu tenanta. Może nadal obowiązywać sufit platformy; wiąże niższa z obu wartości.
+- Obniżenie limitu nie przerywa trwających rozmów.
+- Ustaw limit nie wyższy niż limit współbieżności planu ElevenLabs. API nie udostępnia go, więc system nie może tego sprawdzić.
+- Włączając bota po raz pierwszy, zacznij od 1.
+
+Karta **Wykorzystanie** pokazuje: aktywne rozmowy z botem, limit organizacji, rozmowy przekazane z powodu limitu lub pauzy (dziś i 7 dni, doby wg UTC), informację o osiągnięciu sufitu platformy oraz orientacyjną liczbę rozmów po stronie ElevenLabs (odświeżaną najwyżej co 15 s). Rozmowy, które trafiły do kolejki z powodu awarii bota, nie są w tych licznikach.
+
+## 10. Rotacja sekretów
+
+**Sekret narzędzia** (`X-CC-Tool-Secret`):
+
+1. **Wygeneruj nowy sekret** i skopiuj go. Jest pokazywany tylko raz.
+2. Podmień wartość nagłówka w narzędziu `escalate` w ElevenLabs.
+3. Poprzedni sekret działa domyślnie jeszcze 24 godziny, więc nie ma przerwy. Po podmianie możesz kliknąć **Zakończ teraz**.
+
+Limit: 5 rotacji na godzinę. Druga rotacja w oknie przejściowym unieważnia sekret sprzed pierwszej. Przy wycieku wykonaj rotację, podmień nagłówek i od razu kliknij **Zakończ teraz**; unieważnienie może potrwać chwilę na wszystkich serwerach.
+
+**Sekret webhooka:** nie ma okna przejściowego. Utwórz w ElevenLabs nowy webhook lub sekret, zapisz go w panelu, a potem przypisz w ElevenLabs. Dostawy podpisane innym sekretem dostają 401 i liczą się do automatycznego wyłączenia webhooka.
+
+**Klucz API:** wpisz nowy klucz i zapisz, potem unieważnij stary w ElevenLabs. Zmiana działa od następnej rozmowy.
+
+## 11. Diagnostyka
+
+| Objaw | Prawdopodobna przyczyna | Co sprawdzić |
+|---|---|---|
+| Klient słyszy stary prompt lub nagranie zamiast bota | bot nieaktywny | stan na stronie Voicebot, uprawnienie AI, przełącznik, kompletność |
+| „Asystent głosowy jest chwilowo niedostępny” | błąd rejestracji rozmowy w ElevenLabs lub awaria po naszej stronie | Testuj połączenie, środki i plan na koncie, operator (log) |
+| „Asystent głosowy jest teraz zajęty” | limit tenanta lub sufit platformy | karta Wykorzystanie |
+| „Rozmowa z asystentem została przerwana” | strumień zakończył się bez End call (limit czasu, cisza, błąd, brak środków) | ustawienia agenta, End call, uprawnienie odczytu rozmów |
+| Po pożegnaniu bota klient trafia do kolejki | brak narzędzia End call lub odczytu rozmów w kluczu | punkt 3 |
+| Bot nie przekazuje do konsultanta | zły URL lub sekret narzędzia (401), brak `session_token` (400), nieznana sesja (404) | punkt 4; adres musi zawierać Twój `tenantId` |
+| Brak transkryptów | brak sekretu webhooka (503), zły sekret (401), webhook nieprzypisany lub wyłączony | punkt 5 |
+| Konsultant nie widzi danych od bota | agent nie wywołał `escalate` albo nie wypełnił pól | prompt agenta |
+| Rozmowa rozłącza się z komunikatem „nie możemy teraz połączyć z konsultantem” | brak kolejki, brak kontaktu lub trwały błąd | kolejki tenanta, operator |
+| Nie można włączyć bota | brak uprawnienia AI albo niekompletna konfiguracja | komunikat nad formularzem |
+
+Co widzi konsultant: na pulpicie panel z powodem, streszczeniem i zebranymi danymi (lub informacją, że bot nie zadziałał), a w szczegółach kontaktu transkrypt rozmowy z botem, gdy dotrze post-call. Treści pochodzą z modelu językowego i wypowiedzi klienta, więc mogą być nieścisłe.

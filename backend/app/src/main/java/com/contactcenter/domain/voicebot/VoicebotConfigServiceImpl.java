@@ -65,12 +65,18 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
     /** Header-safe: printable ASCII without space (as {@code HEADER_SAFE} of the PoC properties). */
     static final Pattern HEADER_SAFE = Pattern.compile("[\\x21-\\x7E]+");
 
+    /**
+     * The placeholder {@code app.base-url} falls back to in {@code application.yml} when {@code APP_BASE_URL} is not
+     * set (a developer's tunnel). Kept equal to the file by a test.
+     */
+    static final String BUILT_IN_DEFAULT_BASE_URL = "https://rafaela-uncalumnious-refreshedly.ngrok-free.dev";
+
     private final TenantVoicebotConfigRepository repository;
     private final TenantService tenantService;
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
     private final String baseUrl;
-    /** false = blank, or the ngrok development default left in the prod profile: the URLs are withheld. */
+    /** false = blank, an unfilled template value, or the built-in default left in prod: the URLs are withheld. */
     private final boolean baseUrlUsable;
     private final Integer platformCeiling;
     private final Clock clock;
@@ -118,16 +124,28 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
         this.auditLogService = auditLogService;
         this.objectMapper = objectMapper;
         this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl == null ? "" : appBaseUrl.trim(), '/');
-        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
-        // The development default of app.base-url is an ngrok tunnel: pasted into ElevenLabs in production it would
-        // send escalations and transcripts nowhere, silently. The local demo profile keeps working with it.
-        this.baseUrlUsable = !baseUrl.isEmpty() && !(prod && baseUrl.toLowerCase(Locale.ROOT).contains("ngrok"));
+        this.baseUrlUsable = isUsableBaseUrl(this.baseUrl, environment);
         if (!baseUrlUsable) {
-            log.warn("[VoicebotConfig] app.base-url is blank or the ngrok default in the prod profile: webhook URLs "
+            log.warn("[VoicebotConfig] app.base-url is blank, a template placeholder or the built-in default in the prod profile: webhook URLs "
                     + "are withheld from the API (set APP_BASE_URL)");
         }
         // VoicebotPlatformProperties#globalMaxConcurrentCalls (BE-323); null = no platform ceiling.
         this.platformCeiling = platformCeiling != null && platformCeiling > 0 ? platformCeiling : null;
+    }
+
+    /**
+     * Blank is never usable, and neither is an unfilled template value containing "PLACEHOLDER" (DEPLOYMENT.md). In prod the built-in placeholder is not either: pasted into ElevenLabs it would send
+     * escalations and transcripts nowhere, silently. An explicitly configured address is always shown, whatever the
+     * host (a tunnel such as ngrok included), also when {@code APP_BASE_URL} repeats the placeholder: that is the
+     * operator's own tunnel.
+     */
+    private static boolean isUsableBaseUrl(String baseUrl, Environment environment) {
+        if (baseUrl.isEmpty() || baseUrl.toUpperCase(Locale.ROOT).contains("PLACEHOLDER")) {
+            return false;
+        }
+        return !environment.acceptsProfiles(Profiles.of("prod"))
+                || !BUILT_IN_DEFAULT_BASE_URL.equalsIgnoreCase(baseUrl)
+                || StringUtils.hasText(environment.getProperty("APP_BASE_URL"));
     }
 
     // ------------------------------------------------------------------------------------------------ read

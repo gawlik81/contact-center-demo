@@ -4212,3 +4212,34 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — solidna implementacja bez blokerów bezpieczeństwa; przed merge poprawić M1 (przeterminowany wynik testu), reszta drobna. Werdykt: APPROVE po poprawieniu M1.
+
+## Review: FE-195 przełącznik „Agenci AI” w panelu platformy — 2026-12-10
+
+Zakres: niezacommitowane zmiany w `features/tenants/` (nowy `tenant-ai-agents-toggle`, add/edit modal, lista, model, spec) i i18n x4. Kontrakt BE-320 porównany z kodem. Uruchomione: `tenant-ai-agents.spec.ts` (10/10), eslint i prettier --check bez uwag. Bez `ng build` i bez przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[tenant-edit-modal.component.ts, `save()` → `catchError`]** (M1, Major) Po nieudanym zapisie przełącznik jest cofany do `tenant().aiAgentsEnabled`, a toast mówi „Spróbuj ponownie”. Ponowne „Zapisz” nie ma już zmiany: brak potwierdzenia, pole pominięte w PATCH, toast sukcesu, agenci AI nadal włączeni (lub wyłączeni przy próbie włączenia). Administrator może uznać, że wyłączył uprawnienie. Przy błędzie sieci/timeoucie „wartość z serwera” jest ponadto tylko przypuszczeniem. Poprawka: usunąć `setValue` w `catchError` (lista nie jest odświeżana, więc stan w UI się nie zmienia; ponowienie znów pyta o potwierdzenie) i zmienić test „restores the server value…”. Jeśli cofnięcie ma zostać, toast musi mówić, że przełącznik przywrócono i zmianę trzeba zaznaczyć ponownie.
+
+### ⚠️ Security Concerns
+_None identified._ Endpoint `SUPER_ADMIN`, pole pomijane bez zmiany, nazwa tenanta w potwierdzeniu interpolowana bezpiecznie.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[i18n/en.json, de.json: `admin.tenants.aiAgents.help`, `confirmDisable`]** (m1) „new calls go to agents” / „neue gehen an Agenten” tuż po „AI agents” / „KI-Agenten” czyta się jak „trafią do agentów AI”. Użyć „human agents” / „menschliche Agenten” (pl i uk mają „konsultantów”).
+- **[shared/components/confirm-dialog]** (m2, a11y, zastane) `<dialog>` bez `aria-labelledby`/`aria-describedby`; fokus ląduje na „Zostaw włączonych”, więc czytnik może nie odczytać skutków. Dodać id na `.confirm-dialog__message` i `aria-describedby`.
+- **[tenant-ai-agents-toggle.component.scss]** (m3, a11y) Natywny input jest ukryty, a tor i kciuk to same tła: w `forced-colors: active` przełącznik i jego stan znikają. Dodać `@media (forced-colors: active)` z `border`/`background: CanvasText|Highlight`.
+- **[tenant-ai-agents-toggle.component.scss:1]** (m4) Tokeny motywu wewnątrz modala z zakodowanym białym tłem: w ciemnym motywie ciemny box w białym oknie. Czytelne; do obejrzenia na local-demo.
+- **[tenant-ai-agents.spec.ts]** (m5) Brak: błąd po potwierdzonym wyłączeniu + ponowne „Zapisz” (ujawniłoby M1); zdarzenie `cancel` na dialogu potwierdzenia (test Escape sprawdza tylko, że host nie robi `preventDefault`); Escape bez potwierdzenia zamyka modal; przełączenie dwa razy pomija pole; `afterEach(() => http.verify())`.
+- **[tenant-edit-modal.component.ts]** (nit, zastane) 5xx daje dwa toasty (interceptor + komponent, brak `SKIP_ERROR_TOAST`).
+- Poza zakresem FE (BE-320): `Tenant` nie ma `@Version` ani `@DynamicUpdate`, więc równoległy `PATCH /{id}/config` może przywrócić stare `ai_agents_enabled` (wąski wyścig, do osobnej weryfikacji).
+
+### ✅ Positive Observations
+- PATCH wysyła `aiAgentsEnabled` tylko przy zmianie; wyłączenie wymaga potwierdzenia, anulowanie przywraca przełącznik i nic nie wysyła.
+- Escape trafia do dialogu potwierdzenia i nie zamyka modala edycji.
+- Natywny checkbox z `role="switch"`, etykieta, `aria-describedby`, widoczny fokus, `prefers-reduced-motion`.
+- Komplet 8 kluczy w pl/en/de/uk, nazwy menu zgodne z `nav.*`; lista z backendu zawiera `ai_agents_enabled`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — czysta, mała implementacja zgodna z kontraktem; przed merge poprawić M1. Werdykt: APPROVE po poprawieniu M1.

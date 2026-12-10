@@ -212,6 +212,8 @@
             }
           </div>
         </div>
+        <app-tenant-ai-agents-toggle [control]="form.controls.aiAgentsEnabled" />
+
         <!-- Twilio VoIP section -->
         <div class="tenant-edit-dialog__twilio">
           <div class="form-section__header form-section__header--voip">
@@ -297,3 +299,14 @@
     </div>
   </div>
 </dialog>
+
+@if (confirmingAiDisable()) {
+  <app-confirm-dialog
+    [message]="'admin.tenants.aiAgents.confirmDisable' | transloco: { name: tenant().name }"
+    [confirmLabel]="'admin.tenants.aiAgents.confirmDisableButton' | transloco"
+    [cancelLabel]="'admin.tenants.aiAgents.confirmKeepButton' | transloco"
+    [danger]="true"
+    (confirmed)="onAiDisableConfirmed()"
+    (cancelled)="onAiDisableCancelled()"
+  />
+}

@@ -2782,6 +2782,16 @@
       "errorDeactivate": "Failed to deactivate tenant.",
       "successDeactivate": "Tenant deactivated.",
       "confirmDeactivateTitle": "Deactivate tenant",
+      "aiAgents": {
+        "label": "AI agent handling",
+        "column": "AI agents",
+        "on": "Enabled",
+        "off": "Disabled",
+        "help": "Turning this on lets the tenant's administrator enable the voicebot under AI Configuration → Voicebot. Turning it off does not interrupt calls in progress; new calls go to human agents.",
+        "confirmDisable": "Turn off AI agents for tenant “{{name}}”? Calls in progress are not interrupted, new calls go to human agents. The voicebot configuration is kept, but the tenant's administrator will not be able to change it.",
+        "confirmDisableButton": "Turn off AI agents",
+        "confirmKeepButton": "Keep enabled"
+      },
       "addModal": {
         "title": "New tenant",
         "closeLabel": "Close form",

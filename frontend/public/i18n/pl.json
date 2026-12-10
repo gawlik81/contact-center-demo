@@ -2782,6 +2782,16 @@
       "errorDeactivate": "Nie udało się dezaktywować tenanta.",
       "successDeactivate": "Tenant został dezaktywowany.",
       "confirmDeactivateTitle": "Dezaktywuj tenant",
+      "aiAgents": {
+        "label": "Obsługa przez agentów AI",
+        "column": "Agenci AI",
+        "on": "Włączeni",
+        "off": "Wyłączeni",
+        "help": "Włączenie pozwala administratorowi tenanta włączyć voicebota na stronie Konfiguracja AI → Voicebot. Wyłączenie nie przerywa trwających rozmów, a nowe trafiają do konsultantów.",
+        "confirmDisable": "Wyłączyć agentów AI dla tenanta „{{name}}”? Trwające rozmowy nie zostaną przerwane, nowe trafią do konsultantów. Konfiguracja voicebota zostanie zachowana, ale administrator tenanta nie będzie mógł jej zmieniać.",
+        "confirmDisableButton": "Wyłącz agentów AI",
+        "confirmKeepButton": "Zostaw włączonych"
+      },
       "addModal": {
         "title": "Nowy tenant",
         "closeLabel": "Zamknij formularz",

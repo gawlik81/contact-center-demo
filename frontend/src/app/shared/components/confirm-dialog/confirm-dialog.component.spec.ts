@@ -33,6 +33,11 @@ describe('ConfirmDialogComponent', () => {
     expect(dialog().hasAttribute('open')).toBe(true);
   });
 
+  it('is named by its message', () => {
+    const id = dialog().getAttribute('aria-labelledby')!;
+    expect(fixture.nativeElement.querySelector(`#${id}`).textContent.trim()).toBe('Na pewno?');
+  });
+
   it('emits cancelled exactly once on native Esc (cancel) and closes the dialog', () => {
     const event = new Event('cancel', { cancelable: true });
     dialog().dispatchEvent(event);

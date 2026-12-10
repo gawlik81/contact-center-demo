@@ -37,3 +37,4 @@
 - [BE-330 connection test review](project_be330_connection_test_review.md) — 5/5 (2026-12-10): open LOWs; Jackson 3 asInt() throws on overflow
 - [BE-332 voicebot E2E + auto-flush fix](project_be332_review.md) — 4/5 (2026-12-10): vacuous audit wait, query-after-mutation bumps @Version
 - [FE-194 voicebot test/usage review](project_fe194_voicebot_test_usage_review.md) — 4/5 (2026-12-10): stale test result after delete/reload (M1)
+- [FE-195 AI agents toggle review](project_fe195_ai_agents_toggle_review.md) — 4/5 (2026-12-10): revert-on-error makes retry a silent no-op (M1)

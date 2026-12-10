@@ -21,10 +21,12 @@ import {
   Validators,
 } from '@angular/forms';
 import { Observable, catchError, map, of, switchMap, timer, EMPTY, take } from 'rxjs';
+import { TenantAiAgentsToggleComponent } from '../tenant-ai-agents-toggle/tenant-ai-agents-toggle.component';
 import { TenantService } from '../tenant.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { Tenant, TenantStatus } from '../tenant.model';
 import { TranslocoModule } from '@jsverse/transloco';
+import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { TwilioConfigService } from '../../supervisor/services/twilio-config.service';
 
 function nameAvailabilityForUpdateValidator(
@@ -47,7 +49,12 @@ function nameAvailabilityForUpdateValidator(
 @Component({
   selector: 'app-tenant-edit-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, TranslocoModule],
+  imports: [
+    ReactiveFormsModule,
+    TranslocoModule,
+    ConfirmDialogComponent,
+    TenantAiAgentsToggleComponent,
+  ],
   templateUrl: './tenant-edit-modal.component.html',
   styleUrl: './tenant-edit-modal.component.scss',
   host: {
@@ -70,6 +77,7 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
 
   readonly submitting = signal(false);
   readonly perTenantCallbackUrlEnabled = signal(false);
+  readonly confirmingAiDisable = signal(false);
 
   readonly statusOptions: { value: TenantStatus; label: string }[] = [
     { value: 'ACTIVE', label: 'Aktywny' },
@@ -100,6 +108,7 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
     ],
     twilioPhoneNumber: ['', [Validators.pattern(/^\+[1-9]\d{6,14}$/)]],
     twilioStatusCallbackUrl: ['', [Validators.maxLength(500)]],
+    aiAgentsEnabled: [false],
   });
 
   ngOnInit(): void {
@@ -124,6 +133,7 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
       maxCampaigns: t.config.max_campaigns ?? 3,
       twilioPhoneNumber: t.config.twilio_phone_number ?? '',
       twilioStatusCallbackUrl: t.config.twilio_status_callback_url ?? '',
+      aiAgentsEnabled: t.aiAgentsEnabled,
     });
   }
 
@@ -135,6 +145,8 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
   }
 
   onEscapeKey(event: Event): void {
+    // Let Escape reach the confirmation's native `cancel`; preventDefault here would swallow it.
+    if (this.confirmingAiDisable()) return;
     event.preventDefault();
     this.onCancel();
   }
@@ -195,9 +207,28 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
     this.form.markAllAsTouched();
     if (this.form.invalid || this.form.pending || this.submitting()) return;
 
+    if (this.tenant().aiAgentsEnabled && this.form.controls.aiAgentsEnabled.value === false) {
+      this.confirmingAiDisable.set(true);
+      return;
+    }
+    this.save();
+  }
+
+  onAiDisableConfirmed(): void {
+    this.confirmingAiDisable.set(false);
+    this.save();
+  }
+
+  onAiDisableCancelled(): void {
+    this.confirmingAiDisable.set(false);
+    this.form.controls.aiAgentsEnabled.setValue(true);
+  }
+
+  private save(): void {
     this.submitting.set(true);
     const raw = this.form.getRawValue();
     const tenantId = this.tenant().id;
+    const aiAgentsEnabled = raw.aiAgentsEnabled === true;
 
     this.tenantService
       .updateTenant(tenantId, {
@@ -208,6 +239,8 @@ export class TenantEditModalComponent implements OnInit, AfterViewInit {
           max_queues: Number(raw.maxQueues),
           max_campaigns: Number(raw.maxCampaigns),
         },
+        // Sent only when changed, so a stale list row cannot overwrite another admin's change.
+        ...(aiAgentsEnabled !== this.tenant().aiAgentsEnabled && { aiAgentsEnabled }),
       })
       .pipe(
         switchMap((updated) =>

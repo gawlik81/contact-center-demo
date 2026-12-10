@@ -183,6 +183,23 @@ $radius: 6px;
   }
 }
 
+// ── AI agents entitlement ─────────────────────────────────────────────────────
+.ai-badge {
+  display: inline-flex;
+  padding: 0.2em 0.7em;
+  border-radius: var(--radius-full);
+  background: var(--neutral-soft);
+  color: var(--neutral-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+
+  &--on {
+    background: var(--success-soft);
+    color: var(--success-text);
+  }
+}
+
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
   display: inline-flex;

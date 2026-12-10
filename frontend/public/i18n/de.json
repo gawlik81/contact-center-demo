@@ -2782,6 +2782,16 @@
       "errorDeactivate": "Mandant konnte nicht deaktiviert werden.",
       "errorLoad": "Mandanten konnten nicht geladen werden.",
       "successDeactivate": "Mandant wurde deaktiviert.",
+      "aiAgents": {
+        "label": "Bearbeitung durch KI-Agenten",
+        "column": "KI-Agenten",
+        "on": "Aktiviert",
+        "off": "Deaktiviert",
+        "help": "Beim Aktivieren kann der Administrator des Mandanten den Voicebot unter KI-Konfiguration → Voicebot einschalten. Das Deaktivieren unterbricht keine laufenden Gespräche; neue gehen an menschliche Agenten.",
+        "confirmDisable": "KI-Agenten für den Mandanten „{{name}}“ deaktivieren? Laufende Gespräche werden nicht unterbrochen, neue gehen an menschliche Agenten. Die Voicebot-Konfiguration bleibt erhalten, der Administrator des Mandanten kann sie aber nicht ändern.",
+        "confirmDisableButton": "KI-Agenten deaktivieren",
+        "confirmKeepButton": "Aktiviert lassen"
+      },
       "addModal": {
         "title": "Neuer Tenant",
         "closeLabel": "Formular schließen",

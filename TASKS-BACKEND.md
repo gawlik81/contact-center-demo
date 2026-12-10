@@ -258,10 +258,10 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-325 | Narzędzie `escalate`: sekret per tenant, tenant z adresu | ✅ Ukończone |
 | BE-326 | Post-call webhook: podpis HMAC sekretem tenanta | ✅ Ukończone |
 | BE-327 | Licznik aktywnych sesji bota (Redis): per tenant i sufit platformy | ✅ Ukończone |
-| BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | 🔧 W toku (czeka na próbę na demo) |
+| BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | ✅ Zrobione |
 | BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ⬜ Do zrobienia |
 | BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ⬜ Do zrobienia |
-| BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | 🔧 W toku (czeka na próbę na demo) |
+| BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ✅ Zrobione |
 | BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ⬜ Do zrobienia |
 | BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
 

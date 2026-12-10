@@ -67,6 +67,9 @@ class TenantVoicebotConfigRepository extends TenantAwareRepository {
      * explicitly. A mismatch (or a non-null expected version for a row that does not exist) throws
      * {@link ObjectOptimisticLockingFailureException} (409 through the existing handler). A {@code null}
      * expectedVersion is allowed only for creating a row.
+     *
+     * <p>The comparison uses the version of the entity as it is NOW: callers must not run any query between changing
+     * the entity and calling this method, or Hibernate's auto-flush check bumps {@code @Version} first (BE-332).
      */
     @Transactional
     public TenantVoicebotConfig save(TenantVoicebotConfig config, Long expectedVersion) {

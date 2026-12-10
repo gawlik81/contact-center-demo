@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -410,6 +411,49 @@ class VoicebotConfigServiceImplTest {
                     .containsOnlyKeys("agentId");
         }
 
+        @ParameterizedTest
+        @NullAndEmptySource
+        @DisplayName("zmiana regionu bez nowego klucza -> 400 errors.apiKey, nic nie zapisane ani zmienione")
+        void regionChangeRequiresANewKey(String apiKey) {
+            TenantVoicebotConfig row = stored();
+            when(repository.findByTenantId(TENANT)).thenReturn(Optional.of(row));
+
+            VoicebotConfigValidationException e =
+                    validationFailure(request(false, "EU", "agent_1", apiKey, 4, 3L));
+
+            assertThat(e.getErrors()).containsOnlyKeys("apiKey");
+            assertThat(row.getRegion()).isEqualTo(VoicebotRegion.US);
+            assertThat(row.getApiKey()).isEqualTo(API_KEY);
+            verify(repository, never()).save(any(), any());
+        }
+
+        @Test
+        @DisplayName("nieaktualna wersja i inny region bez klucza -> 409 VERSION_CONFLICT, nie 400")
+        void staleVersionBeatsTheRegionRule() {
+            when(repository.findByTenantId(TENANT)).thenReturn(Optional.of(stored()));
+
+            assertThatThrownBy(() -> service.save(TENANT, request(false, "EU", "agent_1", null, 4, 2L)))
+                    .isInstanceOfSatisfying(VoicebotConfigConflictException.class, e -> assertThat(e.getCode())
+                            .isEqualTo(VoicebotConfigConflictException.Code.VERSION_CONFLICT));
+            verify(repository, never()).save(any(), any());
+        }
+
+        @Test
+        @DisplayName("zmiana regionu z kluczem, ten sam region bez klucza i region bez zapisanego klucza przechodza")
+        void regionChangeAllowedCases() {
+            TenantVoicebotConfig row = stored();
+            when(repository.findByTenantId(TENANT)).thenReturn(Optional.of(row));
+
+            service.save(TENANT, request(false, "us", "agent_1", null, 4, 3L));
+            service.save(TENANT, request(false, "EU", "agent_1", "sk_eu_KEY_0123456789", 4, 3L));
+            assertThat(row.getRegion()).isEqualTo(VoicebotRegion.EU);
+            assertThat(row.getApiKey()).isEqualTo("sk_eu_KEY_0123456789");
+
+            row.setApiKey(null);
+            service.save(TENANT, request(false, "IN", "agent_1", null, 4, 3L));
+            assertThat(row.getRegion()).isEqualTo(VoicebotRegion.IN);
+        }
+
         @Test
         @DisplayName("region pominięty przy aktualizacji = bez zmiany")
         void regionKept() {
@@ -557,7 +601,7 @@ class VoicebotConfigServiceImplTest {
         void enableComplete() {
             when(repository.findByTenantId(TENANT)).thenReturn(Optional.of(stored()));
 
-            VoicebotConfigResponse r = service.save(TENANT, request(true, "EU", "agent_1", null, 2, 3L));
+            VoicebotConfigResponse r = service.save(TENANT, request(true, "US", "agent_1", null, 2, 3L));
 
             assertThat(r.enabled()).isTrue();
             assertThat(r.status()).isEqualTo("ACTIVE");

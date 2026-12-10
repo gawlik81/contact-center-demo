@@ -35,3 +35,4 @@
 - [BE-331 legacy voicebot import](project_be331_legacy_import_review.md) — 4/5 (2026-12-10): unguarded system method, flag-left-on, no rollback docs
 - [BE-329 voicebot usage review](project_be329_voicebot_usage_review.md) — 4/5 (2026-12-10): /actuator/** only authenticated() (metrics/env/loggers open to any tenant), no single-flight test
 - [BE-330 connection test review](project_be330_connection_test_review.md) — 5/5 (2026-12-10): open LOWs; Jackson 3 asInt() throws on overflow
+- [BE-332 voicebot E2E + auto-flush fix](project_be332_review.md) — 4/5 (2026-12-10): vacuous audit wait, query-after-mutation bumps @Version

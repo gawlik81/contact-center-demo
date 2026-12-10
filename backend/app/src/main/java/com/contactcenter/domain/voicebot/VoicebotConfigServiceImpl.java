@@ -148,14 +148,18 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
     @Transactional
     public VoicebotConfigResponse save(UUID tenantId, VoicebotConfigRequest request) {
         assertCallerTenant(tenantId);
+        // Read BEFORE the entity is changed: a query between a change and repository.save() makes Hibernate's
+        // auto-flush check bump @Version in memory, and the client's correct version is then rejected (BE-332).
+        boolean allowed = tenantService.isAiAgentsEnabled(tenantId);
         Optional<TenantVoicebotConfig> existing = repository.findByTenantId(tenantId);
-        Validated input = validate(request, existing.map(TenantVoicebotConfig::getAgentId).orElse(null));
         boolean isNew = existing.isEmpty();
-        TenantVoicebotConfig config = existing.orElseGet(() -> TenantVoicebotConfig.newFor(tenantId));
-
-        if (!Objects.equals(input.version(), isNew ? null : config.getVersion())) {
+        // Before any field rule: a stale client must get 409, not an error about values it has not seen yet.
+        if (request != null
+                && !Objects.equals(request.version(), existing.map(TenantVoicebotConfig::getVersion).orElse(null))) {
             throw versionConflict(tenantId);
         }
+        Validated input = validate(request, existing.orElse(null));
+        TenantVoicebotConfig config = existing.orElseGet(() -> TenantVoicebotConfig.newFor(tenantId));
 
         AuditSnapshot before = isNew ? null : AuditSnapshot.of(config);
 
@@ -170,7 +174,6 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
         }
         config.setMaxConcurrentCalls(input.maxConcurrentCalls());
 
-        boolean allowed = tenantService.isAiAgentsEnabled(tenantId);
         if (config.isEnabled()) {
             requireCanBeEnabled(config, allowed);
         }
@@ -296,7 +299,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
                              Integer maxConcurrentCalls, Long version) {
     }
 
-    private static Validated validate(VoicebotConfigRequest request, String storedAgentId) {
+    private static Validated validate(VoicebotConfigRequest request, TenantVoicebotConfig stored) {
         if (request == null) {
             throw new VoicebotConfigValidationException(Map.of("body", "Brak treści żądania"));
         }
@@ -318,7 +321,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
         // PUT is a full replace and the form sends the stored id back: only a NEW value is held to the rule, so that
         // an id saved before the rule does not block other changes (above all switching the bot off).
         String agentId = request.agentId() != null && !request.agentId().isBlank() ? request.agentId().trim() : null;
-        if (agentId != null && !agentId.equals(storedAgentId) && !VoicebotAgentIds.isValid(agentId)) {
+        if (agentId != null && (stored == null || !agentId.equals(stored.getAgentId())) && !VoicebotAgentIds.isValid(agentId)) {
             errors.put("agentId", AGENT_ID_ERROR);
         }
 
@@ -333,6 +336,13 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
             } else {
                 apiKey = trimmed;
             }
+        }
+
+        // The key belongs to the region of its account: the stored one must never be sent to another region.
+        boolean noNewKey = request.apiKey() == null || request.apiKey().isEmpty();
+        if (region != null && noNewKey && stored != null && stored.getApiKey() != null
+                && region != stored.getRegion()) {
+            errors.put("apiKey", "Po zmianie regionu podaj klucz API z konta w nowym regionie");
         }
 
         // The limit is an explicit choice (OD-4): a number 0..1000 XOR unlimited=true. Absent is never "no limit".

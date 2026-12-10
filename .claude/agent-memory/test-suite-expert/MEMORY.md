@@ -8,3 +8,4 @@
 - [Golden JSON tests (BE-277)](golden-json-tests.md) — contract tests for WS/Redis/REST JSON; which mapper each path uses, pitfalls
 - [Full-context E2E and DB roles](full-context-e2e-db-roles.md) — RLS-role failures that are not feature bugs, per-test BYPASSRLS toggle
 - [ElevenLabs PoC eval kit (BE-310)](elevenlabs-poc-eval-kit.md) — cost is credits not USD, latency API caveats, script/test layout
+- [Voicebot multi-tenant E2E traps](voicebot-multi-tenant-e2e.md) — mock hides @Version auto-flush bug, Redis outage switch, log-leak search

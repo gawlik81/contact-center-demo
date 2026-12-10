@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 9 | 3 | 4 | 0 | 16 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 11 | 4 | 1 | 0 | 16 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -69,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 6 | 0 | 6 | — |
-| **RAZEM** | | **258** | **3** | **74** | **3** | **338** | |
+| **RAZEM** | | **260** | **3** | **72** | **3** | **338** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -262,7 +262,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ✅ Zrobione |
 | BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ✅ Zrobione |
 | BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ✅ Zrobione |
-| BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ⬜ Do zrobienia |
+| BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ✅ Zrobione |
 | BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
@@ -13224,7 +13224,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 9/16** · ✅ 9 · 🔧 3 · ⬜ 4 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
+**Ukończone 11/16** · ✅ 11 · 🔧 4 · ⬜ 1 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
 
 **BRAMKA EPIKU SCALENIA/WDROŻENIA (review BE-324, 2026-12-09): SPEŁNIONA 2026-12-10** (BE-325 i BE-326 ukończone: trasy `escalate` i post-call per tenant istnieją i nie podlegają przełącznikowi awaryjnemu). Treść bramki, dla historii: gałąź `feature/tenant-voicebot-config` NIE może trafić do środowiska z prawdziwymi tenantami (merge do `main`, wydanie), dopóki BE-325 i BE-326 (trasy `escalate` i post-call per tenant) nie są zrobione. Od BE-324 bot uruchamia się dla każdego tenanta skonfigurowanego w panelu, a jedyne trasy `escalate`/post-call to stare trasy na globalnych sekretach (tylko przy `elevenlabs.poc.enabled=true`), więc tenant z panelu miałby bota bez działającej eskalacji i post-call.
 
@@ -13370,7 +13370,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Blokuje:** BE-322, BE-330, FE-193
 **Agent:** `backend-dev-expert`
 
-**Opis:** Kontroler w pakiecie `api/supervisor/voicebot` wzorowany na `TenantAiConfigController` (`@PreAuthorize("hasRole('ADMIN')")`, tenant z `TenantContext`). `GET`: 200 z konfiguracją albo 200 ze stanem pustym (nigdy sekrety): `aiAgentsAllowed` (uprawnienie z DB-108, tylko odczyt), `enabled`, `agentId`, `apiKeyMasked` (jak w `TenantAiConfigResponse`: ostatnie znaki), `apiKeyConfigured`, `toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`, `maxConcurrentCalls` (null = bez limitu tenanta), `effectiveMaxConcurrentCalls` (min z sufitem platformy z BE-327; null gdy brak), `version`, `updatedAt`, `updatedBy`, oraz adresy do wklejenia w ElevenLabs (`toolEscalateUrl`, `postCallUrl` zbudowane z `APP_BASE_URL` i `tenantId`, nazwa nagłówka sekretu, nazwa zmiennej `cc_session_token`). `PUT`: upsert `enabled`, `agentId`, `apiKey` (puste/null = zachowaj), `maxConcurrentCalls` (≥ 0, górna granica rozsądna, np. 1000; `null` jawnie = bez limitu tenanta), `version` (409 przy niezgodności). Walidacja: `agentId` bez znaków sterujących i spacji, długość; `apiKey` tylko znaki dozwolone w nagłówku HTTP (jak `HEADER_SAFE` w `ElevenLabsPocProperties`); `enabled=true` wymaga kompletnej konfiguracji (agent, klucz, tool secret — ten tworzy BE-322) oraz `aiAgentsAllowed`, inaczej 409 z kodem błędu do mapowania w UI. `DELETE` usuwa wiersz (twarde usunięcie sekretów). `@Audited` na zapisach z listą pól wrażliwych wykluczonych z `old_value`/`new_value` (klucz API, skróty, sekret webhooka — sprawdzić `AuditAspect.SENSITIVE_FIELDS` i dopisać nazwy pól albo audytować DTO bez sekretów); w audycie widać fakt zmiany sekretu, nie jego wartość. Publikacja inwalidacji cache po commicie. **Region (wynik BE-318):** pole `region` (`US`/`EU`/`IN`/`SG`, domyślnie `US`, walidowane po stronie serwera względem listy dozwolonych wartości z DB-109, nigdy dowolny adres URL) w `GET` i `PUT`; region jest atrybutem konta ElevenLabs tenanta (osobne środowisko i osobny klucz, klucz z innego regionu nie zadziała), a adres bazowy wylicza z niego platforma (BE-323). Regiony inne niż `US` to funkcja Enterprise ElevenLabs. Zgodność regionu z kluczem sprawdza „Testuj połączenie” (BE-330).
+**Opis:** Kontroler w pakiecie `api/supervisor/voicebot` wzorowany na `TenantAiConfigController` (`@PreAuthorize("hasRole('ADMIN')")`, tenant z `TenantContext`). `GET`: 200 z konfiguracją albo 200 ze stanem pustym (nigdy sekrety): `aiAgentsAllowed` (uprawnienie z DB-108, tylko odczyt), `enabled`, `agentId`, `apiKeyMasked` (jak w `TenantAiConfigResponse`: ostatnie znaki), `apiKeyConfigured`, `toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`, `maxConcurrentCalls` (null = bez limitu tenanta), `effectiveMaxConcurrentCalls` (min z sufitem platformy z BE-327; null gdy brak), `version`, `updatedAt`, `updatedBy`, oraz adresy do wklejenia w ElevenLabs (`toolEscalateUrl`, `postCallUrl` zbudowane z `APP_BASE_URL` i `tenantId`, nazwa nagłówka sekretu, nazwa zmiennej `cc_session_token`). `PUT`: upsert `enabled`, `agentId`, `apiKey` (puste/null = zachowaj), `maxConcurrentCalls` (≥ 0, górna granica rozsądna, np. 1000; `null` jawnie = bez limitu tenanta), `version` (409 przy niezgodności). Walidacja: `agentId` bez znaków sterujących i spacji, długość; `apiKey` tylko znaki dozwolone w nagłówku HTTP (jak `HEADER_SAFE` w `ElevenLabsPocProperties`); `enabled=true` wymaga kompletnej konfiguracji (agent, klucz, tool secret — ten tworzy BE-322) oraz `aiAgentsAllowed`, inaczej 409 z kodem błędu do mapowania w UI. `DELETE` usuwa wiersz (twarde usunięcie sekretów). `@Audited` na zapisach z listą pól wrażliwych wykluczonych z `old_value`/`new_value` (klucz API, skróty, sekret webhooka — sprawdzić `AuditAspect.SENSITIVE_FIELDS` i dopisać nazwy pól albo audytować DTO bez sekretów); w audycie widać fakt zmiany sekretu, nie jego wartość. Publikacja inwalidacji cache po commicie. **Region (wynik BE-318):** pole `region` (`US`/`EU`/`IN`/`SG`, domyślnie `US`, walidowane po stronie serwera względem listy dozwolonych wartości z DB-109, nigdy dowolny adres URL) w `GET` i `PUT`; region jest atrybutem konta ElevenLabs tenanta (osobne środowisko i osobny klucz, klucz z innego regionu nie zadziała), a adres bazowy wylicza z niego platforma (BE-323). Regiony inne niż `US` to funkcja Enterprise ElevenLabs. Zgodność regionu z kluczem sprawdza „Testuj połączenie” (BE-330). **Uzupełnienie 2026-12-10 (decyzja właściciela):** zmiana `region` bez nowego `apiKey`, gdy klucz jest zapisany, daje 400 (`errors.apiKey`); zapisany klucz nigdy nie trafia do innego regionu.
 
 **Kryteria akceptacji:**
 - [ ] `ADMIN` tenanta: pełny dostęp do własnej konfiguracji; `SUPERVISOR`, `AGENT`: 403; brak tokenu: 401; ADMIN tenanta A nie widzi ani nie zmienia konfiguracji tenanta B
@@ -13801,17 +13801,22 @@ Błędy: 400 (`errors.apiKey` / `errors.agentId` / `errors.region`; `agentId` ty
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-325, BE-326, BE-328
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Zrobione (2026-12-10; EPIC-35): testy E2E, code review APPROVE (uwagi poprawione), `mvn clean verify` zielone
 **Blokuje:** brak
 **Agent:** `test-suite-expert`
+
+**Znalezione w testach (błąd produkcyjny poprawiony, opis niżej):**
+- **BŁĄD (poprawiony 2026-12-10):** `PUT /api/supervisor/voicebot-config` na istniejącej konfiguracji zawsze zwracał 409 `VERSION_CONFLICT`. Przyczyna potwierdzona testem z prawdziwym `TenantService`: zapytanie o `tenant.ai_agents_enabled` po zmianie encji uruchamiało auto-flush i podbijało `@Version` w pamięci. Odczyt przeniesiony przed zmianę encji; test E2E włączony, `changeStoredConfig` używa prawdziwego `PUT`, `VoicebotConfigServiceIntegrationTest` używa prawdziwego `TenantService`. `VoicebotSecretServiceImpl` (rotacja, unieważnienie, sekret webhooka) nie ma zapytań między zmianą a zapisem.
+- **Razem z poprawką (decyzja właściciela):** zmiana `region` istniejącej konfiguracji z zapisanym kluczem wymaga nowego `apiKey` (400, `errors.apiKey`).
+- **Ograniczenie:** przy całkowitym braku Redis webhook głosowy rozłącza rozmówcę z przeprosinami zamiast kolejkować (sesja IVR leży w Redis; dotyczy każdego IVR). OD-9 działa tylko przy awarii samego licznika slotów.
 
 **Opis:** Testy przekrojowe na prawdziwej bazie (Testcontainers + Flyway + rola z RLS) i Redis: dwóch tenantów z różnymi agentami, kluczami, sekretami i limitami. Scenariusze: równoległe rozmowy obu tenantów z limitami 1 i 2; sufit globalny blokuje trzecią rozmowę niezależnie od limitów tenantów; rotacja sekretu w trakcie rozmów; wyłączenie konfiguracji w trakcie rozmowy; usunięcie konfiguracji i spóźniony post-call; sesja tenanta A użyta na adresach tenanta B (narzędzie i webhook); brak sekretów w odpowiedziach, logach i `audit_log` po pełnym cyklu (przeszukanie po znanych wartościach); Redis niedostępny; limit obniżony poniżej liczby aktywnych; `PublicPathsSecurityConsistencyMvcTest` i `RlsValidationService` obejmują nową tabelę.
 
 **Kryteria akceptacji:**
-- [ ] Wszystkie powyższe scenariusze zautomatyzowane i zielone; test wyścigu deterministyczny (bez `sleep` dłuższych niż potrzeba)
-- [ ] Test przeszukujący logi i audyt nie znajduje żadnej z wartości sekretów użytych w teście
-- [ ] Testy dokumentujące znane ograniczenia (np. TTL slotu przy zerwanym połączeniu) mają jawne nazwy i opis, nie `@Disabled` bez powodu
-- [ ] `mvn verify -pl app` zielone
+- [x] Wszystkie powyższe scenariusze zautomatyzowane i zielone; test wyścigu deterministyczny (bez `sleep` dłuższych niż potrzeba)
+- [x] Test przeszukujący logi i audyt nie znajduje żadnej z wartości sekretów użytych w teście
+- [x] Testy dokumentujące znane ograniczenia (np. TTL slotu przy zerwanym połączeniu) mają jawne nazwy i opis, nie `@Disabled` bez powodu
+- [x] `mvn verify -pl app` zielone
 
 **Definicja ukończenia (DoD):** testy w repozytorium, code review.
 **Zależności:** `Zależy od` BE-325, BE-326, BE-328; `Blokuje` brak.

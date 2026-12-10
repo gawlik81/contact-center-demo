@@ -71,7 +71,7 @@ public class VoicebotConfigController {
         description = "Zastępuje pola niesekretne tak, jak je wysłano (pełny replace). Limit jest jawnym wyborem: "
                 + "albo maxConcurrentCalls (liczba 0-1000, 0 = bot wstrzymany), albo unlimited=true (bez limitu firmy); "
                 + "brak obu lub oba naraz = 400 (errors.maxConcurrentCalls), brak pola nigdy nie oznacza 'bez limitu'. apiKey: null lub puste = zachowaj zapisany klucz. region: US/EU/IN/SG, "
-                + "pominięty = bez zmiany (US dla nowej konfiguracji). enabled=true wymaga kompletnej konfiguracji "
+                + "pominięty = bez zmiany (US dla nowej konfiguracji); zmiana regionu przy zapisanym kluczu wymaga nowego apiKey (400, errors.apiKey). enabled=true wymaga kompletnej konfiguracji "
                 + "(agentId, klucz API, tool secret z BE-322) oraz uprawnienia aiAgentsAllowed. version: wersja z GET "
                 + "(null tylko przy tworzeniu). Żądanie niczego niezmieniające nie zapisuje nic, nie audytuje i zwraca bieżący stan. Zmiana działa od następnej rozmowy (inwalidacja cache po commicie), "
                 + "rozmowy w toku nie są przerywane.",

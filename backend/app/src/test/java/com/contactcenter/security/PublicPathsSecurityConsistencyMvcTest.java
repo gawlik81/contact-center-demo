@@ -116,7 +116,8 @@ class PublicPathsSecurityConsistencyMvcTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/api/agents", "/api/auth/mfa/verify", "/api/auth/logout", "/api/admin/tenants",
-            "/actuator/metrics", "/api/contacts", "/api/integrations"})
+            "/actuator/metrics", "/api/contacts", "/api/integrations", "/api/supervisor/voicebot-config",
+            "/api/supervisor/voicebot-config/usage"})
     @DisplayName("przykladowe sciezki chronione bez JWT -> 401 (brak blanket permitAll)")
     void protectedPathsStillRequireAuthentication(String path) throws Exception {
         assertThat(PublicPathsConfig.isPublic(path)).as("precondition: %s is not public", path).isFalse();
@@ -163,6 +164,20 @@ class PublicPathsSecurityConsistencyMvcTest {
     @ValueSource(strings = {"/webhooks/probe", "/api/webhooks/probe", "/api/telephony/webhook/probe"})
     @DisplayName("POST na webhook bez JWT nie jest odrzucany przez security (nie 401/403)")
     void webhookPostPassesWithoutJwt(String path) throws Exception {
+        MvcResult result = mockMvc.perform(post(path).contentType("application/json").content("{}")).andReturn();
+
+        assertThat(result.getResponse().getStatus()).as("POST %s without JWT", path).isNotIn(401, 403);
+    }
+
+    /** BE-332: the per-tenant webhooks of the voicebot (EPIC-35) are called by ElevenLabs without a JWT. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/api/webhooks/elevenlabs/tools/00000000-0000-0000-0000-000000000332/escalate",
+            "/api/webhooks/elevenlabs/post-call/00000000-0000-0000-0000-000000000332"})
+    @DisplayName("BE-332: webhooki voicebota per tenant sa publiczne na obu listach")
+    void perTenantVoicebotWebhooksArePublic(String path) throws Exception {
+        assertThat(PublicPathsConfig.isPublic(path)).isTrue();
+
         MvcResult result = mockMvc.perform(post(path).contentType("application/json").content("{}")).andReturn();
 
         assertThat(result.getResponse().getStatus()).as("POST %s without JWT", path).isNotIn(401, 403);

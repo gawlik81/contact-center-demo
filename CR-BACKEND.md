@@ -8099,3 +8099,35 @@ Nie uruchamiano testów ponownie; raporty surefire z 2026-12-10 15:45-15:49 (now
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) — Kontrakt i zabezpieczenia zgodne z ticketem; pozostałe uwagi to drobne utwardzenia.
+
+## Review: BE-332 (VoicebotConfigServiceImpl#save + testy E2E dwóch tenantów, niezacommitowane) — 2026-12-10
+
+### 🐛 Bugs / Critical Issues
+- Brak blockerów i błędów wysokiej wagi w kodzie produkcyjnym. Poprawka auto-flush jest poprawna: oba zapytania (`isAiAgentsEnabled`, `findByTenantId`) wykonują się przed mutacją encji, jawne porównanie wersji w repozytorium zachodzi przed natywnym `set_tenant_context` (który flushuje), równoległy zapis kończy się 409 przez `@Version`, a odpowiedź zawiera wersję po flushu. Reguły regionu nie da się obejść przez `null`/`""`/spacje (400 lub "keep"), delete+create (klucz znika z wierszem) ani importer legacy (nie rusza istniejącej konfiguracji).
+- **[MEDIUM][VoicebotMultiTenantIsolationE2ETest.java:726-736] `asAdmin` nie czeka na audyt.** `auditCount() >= auditBefore` jest prawdziwe od razu (licznik tylko rośnie). `NOBYPASSRLS` może zostać przywrócone, zanim konsument RabbitMQ zapisze wpis; INSERT pada wtedy na RLS, a ponowienia przechodzą na kolejne testy (niedeterminizm). W bieżącym przebiegu błędy dotyczyły tylko `CONTACT_CREATED`. Fix: przekazywać oczekiwaną liczbę nowych wpisów (`>= auditBefore + n`; GET-only = 0).
+- **[LOW][VoicebotConfigServiceImpl.java:155-160, 341-345] Przestarzały klient może dostać 400 zamiast 409.** Reguła regionu działa przed porównaniem wersji: jeśli inny admin zmienił region, formularz ze starą wersją i starym regionem dostaje "podaj klucz API". Fix: porównać wersję przed `validate` (albo przed regułą regionu).
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[LOW][TenantVoicebotConfigRepository.java:~95]** Niezmiennik "żadnych zapytań między mutacją a `save(config, expectedVersion)`" trzyma się tylko na komentarzu w serwisie, a repozytorium nadal porównuje wersję encji po mutacji. Udokumentować to w Javadoc repozytorium (dotyczy też `VoicebotSecretServiceImpl`) albo porównywać wersję w serwisie przed mutacją i polegać na `@Version`.
+- **[LOW][E2ETest:429]** `doesNotContain("conversation_id\": \"x", ...)` — pierwszy argument nigdy nie wystąpi. **[E2ETest:429, 482]** brak kontroli pozytywnej, że udany post-call zapisuje `cost`/`termination_reason` w `contact_event.metadata`; dodać po udanym post-call.
+- **[LOW][E2ETest:586-593]** Przeszukanie `audit_log` po `await` tylko na DELETED/ROTATED/WEBHOOK — pozostałe wpisy mogą jeszcze nie być zapisane. Czekać na pełną liczbę wpisów.
+- **[LOW][E2ETest:261-266]** `@AfterAll` zamyka `redisLink` i serwer ElevenLabs przed zamknięciem kontekstu (`@DirtiesContext AFTER_CLASS`). Zostają też wiersze obu tenantów (konfiguracje `enabled`, numery, audyt) we współdzielonej bazie; dziś bez kolizji.
+- **[NIT][TASKS-BACKEND.md BE-332]** Nagłówek "kod produkcyjny nie był zmieniany" przeczy opisanej poprawce.
+- **[NIT][VoicebotConfigServiceIntegrationTest]** `getDeclaredConstructors()[0]` + refleksja po nazwach klas jest kruche.
+
+### ✅ Positive Observations
+- Prawdziwy `TenantService` w teście integracyjnym zamiast mocka, który ukrywał błąd.
+- Fałszywy ElevenLabs odrzuca klucz niepasujący do agenta i odbija go w błędach — test sekretów ma realną siłę i kontrole pozytywne.
+- `TcpForwarder` odcina Redis tylko tej aplikacji; znane ograniczenia mają jawne nazwy zamiast `@Disabled`.
+
+### Weryfikacja
+Testów nie uruchamiano ponownie; raport surefire E2E (18:46, nowszy niż źródła): 13/13. `mvn verify` (kryterium ticketu) nie potwierdzone w tym przeglądzie.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — APPROVE z drobnymi poprawkami; przed zamknięciem BE-332 warto naprawić `asAdmin`.

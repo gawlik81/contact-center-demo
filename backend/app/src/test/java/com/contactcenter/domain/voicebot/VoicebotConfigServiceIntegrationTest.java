@@ -42,8 +42,6 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
 
 /**
  * BE-321 on a REAL Hibernate + PostgreSQL (Testcontainers, full Flyway chain, repository as a restricted login role with
@@ -81,8 +79,8 @@ class VoicebotConfigServiceIntegrationTest {
         }
 
         @org.springframework.context.annotation.Bean
-        TenantService tenantService() {
-            return Mockito.mock(TenantService.class);
+        TenantService tenantService(jakarta.persistence.EntityManagerFactory entityManagerFactory) throws Exception {
+            return realTenantService(entityManagerFactory);
         }
 
         @org.springframework.context.annotation.Bean
@@ -99,10 +97,38 @@ class VoicebotConfigServiceIntegrationTest {
         }
     }
 
+    /**
+     * The REAL {@code TenantService} over a real Spring Data {@code TenantRepository} on the same persistence context:
+     * its query for {@code ai_agents_enabled} runs inside the save transaction and triggers Hibernate's auto-flush,
+     * which a mock never does (BE-332: every update ended as VERSION_CONFLICT). The other collaborators are unused.
+     */
+    private static TenantService realTenantService(jakarta.persistence.EntityManagerFactory emf) throws Exception {
+        Object repository = new org.springframework.data.jpa.repository.support.JpaRepositoryFactory(
+                org.springframework.orm.jpa.SharedEntityManagerCreator.createSharedEntityManager(emf))
+                .getRepository((Class) Class.forName("com.contactcenter.domain.tenant.TenantRepository"));
+        java.lang.reflect.Constructor<?> constructor =
+                Class.forName("com.contactcenter.domain.tenant.TenantServiceImpl").getDeclaredConstructors()[0];
+        constructor.setAccessible(true);
+        Object[] arguments = java.util.Arrays.stream(constructor.getParameterTypes())
+                .map(type -> type.isInstance(repository) ? repository : Mockito.mock(type))
+                .toArray();
+        return (TenantService) constructor.newInstance(arguments);
+    }
+
+    private static void allowAiAgents(UUID tenant, boolean allowed) {
+        seed.update("UPDATE tenant SET ai_agents_enabled = ? WHERE tenant_id = ?", allowed, tenant);
+    }
+
+    /** A tenant with the platform permission "AI agents". */
+    private static UUID newTenant(String name) {
+        UUID tenant = fx.newTenant(name);
+        allowAiAgents(tenant, true);
+        return tenant;
+    }
+
     private static RealHibernateFixture fx;
     private static JdbcTemplate seed;
     private static VoicebotConfigService service;
-    private static TenantService tenantService;
     private static AuditLogService auditLogService;
     private static EventCollector events;
     private static EncryptedStringConverter converter;
@@ -118,7 +144,6 @@ class VoicebotConfigServiceIntegrationTest {
                 "tenant_voicebot_config", "app_user");
         seed = fx.seed();
         service = fx.bean(VoicebotConfigService.class);
-        tenantService = fx.bean(TenantService.class);
         auditLogService = fx.bean(AuditLogService.class);
         events = fx.bean(EventCollector.class);
         converter = new EncryptedStringConverter(JpaTestContext.TEST_ENCRYPTION_SECRET);
@@ -132,8 +157,7 @@ class VoicebotConfigServiceIntegrationTest {
     @BeforeEach
     void setUp() {
         events.events.clear();
-        Mockito.reset(tenantService, auditLogService);
-        when(tenantService.isAiAgentsEnabled(any())).thenReturn(true);
+        Mockito.reset(auditLogService);
         rootOfApp = (Logger) LoggerFactory.getLogger("com.contactcenter");
         rootOfApp.setLevel(Level.TRACE);
         logs = new ListAppender<>();
@@ -181,7 +205,7 @@ class VoicebotConfigServiceIntegrationTest {
     @Test
     @DisplayName("stan pusty, zapis, odczyt: klucz szyfrowany w bazie, odpowiedź/logi/audyt bez klucza; updated_by i updated_at ustawia serwis")
     void lifecycleAndSecretsNeverLeak() throws Exception {
-        UUID tenant = fx.newTenant("BE-321 lifecycle");
+        UUID tenant = newTenant("BE-321 lifecycle");
         UUID admin = newAdmin(tenant);
         as(tenant, admin);
 
@@ -229,29 +253,57 @@ class VoicebotConfigServiceIntegrationTest {
     }
 
     @Test
-    @DisplayName("PUT bez apiKey zachowuje klucz; nowy klucz go zastępuje; zmiana regionu i limitu 0/null zapisana")
+    @DisplayName("PUT bez apiKey zachowuje klucz; zmiana regionu wymaga klucza; nowy klucz go zastępuje; limit 0/null zapisany")
     void keyKeptAndLimitSemantics() {
-        UUID tenant = fx.newTenant("BE-321 keep key");
+        UUID tenant = newTenant("BE-321 keep key");
         as(tenant, null);
         VoicebotConfigResponse v0 = service.save(tenant, request(false, AGENT, API_KEY, 0, null));
         assertThat(v0.maxConcurrentCalls()).isZero();
 
-        VoicebotConfigResponse v1 = service.save(tenant, new VoicebotConfigRequest(false, "SG", AGENT, null, null, true, 0L));
+        assertThatThrownBy(() -> service.save(tenant, new VoicebotConfigRequest(false, "SG", AGENT, null, null, true, 0L)))
+                .isInstanceOfSatisfying(VoicebotConfigValidationException.class,
+                        e -> assertThat(e.getErrors()).containsOnlyKeys("apiKey"));
+        assertThat(row(tenant).get("region")).isEqualTo("EU");
+
+        VoicebotConfigResponse v1 = service.save(tenant, new VoicebotConfigRequest(false, "EU", AGENT, null, null, true, 0L));
         assertThat(v1.version()).isEqualTo(1L);
-        assertThat(v1.region()).isEqualTo("SG");
+        assertThat(v1.region()).isEqualTo("EU");
         assertThat(v1.maxConcurrentCalls()).isNull();
         assertThat(converter.convertToEntityAttribute((String) row(tenant).get("api_key_encrypted"))).isEqualTo(API_KEY);
 
-        service.save(tenant, request(false, AGENT, NEW_API_KEY, 5, 1L));
+        VoicebotConfigResponse v2 = service.save(tenant,
+                new VoicebotConfigRequest(false, "SG", AGENT, NEW_API_KEY, 5, null, 1L));
+        assertThat(v2.region()).isEqualTo("SG");
         assertThat(converter.convertToEntityAttribute((String) row(tenant).get("api_key_encrypted"))).isEqualTo(NEW_API_KEY);
+        assertThat(row(tenant).get("max_concurrent_calls")).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("BE-332: PUT istniejącej konfiguracji z aktualną wersją przechodzi (prawdziwy TenantService), także włączenie i wyłączenie; nieaktualna nadal 409")
+    void updateOfAnExistingConfigurationSucceedsWithTheCurrentVersion() {
+        UUID tenant = newTenant("BE-332 update");
+        as(tenant, null);
+        service.save(tenant, request(false, AGENT, API_KEY, 2, null));
+        giveToolSecret(tenant);
+
+        VoicebotConfigResponse enabled = service.save(tenant, request(true, AGENT, null, 1, 0L));
+        assertThat(enabled.version()).isEqualTo(1L);
+        assertThat(enabled.aiAgentsAllowed()).isTrue();
+        VoicebotConfigResponse disabled = service.save(tenant, request(false, AGENT, NEW_API_KEY, 5, 1L));
+        assertThat(disabled.version()).isEqualTo(2L);
+
+        assertThatThrownBy(() -> service.save(tenant, request(false, AGENT, null, 9, 1L)))
+                .isInstanceOfSatisfying(VoicebotConfigConflictException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(VoicebotConfigConflictException.Code.VERSION_CONFLICT));
+        assertThat(row(tenant).get("version")).isEqualTo(2L);
         assertThat(row(tenant).get("max_concurrent_calls")).isEqualTo(5);
     }
 
     @Test
     @DisplayName("izolacja tenantów: B nie widzi konfiguracji A, nie zmieni ani nie usunie jej; id cudzego tenanta w serwisie -> CrossTenantAccessException")
     void tenantIsolation() {
-        UUID tenantA = fx.newTenant("BE-321 iso A");
-        UUID tenantB = fx.newTenant("BE-321 iso B");
+        UUID tenantA = newTenant("BE-321 iso A");
+        UUID tenantB = newTenant("BE-321 iso B");
         as(tenantA, null);
         service.save(tenantA, request(false, AGENT, API_KEY, 2, null));
 
@@ -277,7 +329,7 @@ class VoicebotConfigServiceIntegrationTest {
     @Test
     @DisplayName("blokada optymistyczna: PUT ze starą wersją (świeżo wczytana encja) -> VERSION_CONFLICT, wartość pierwszego zapisu zostaje")
     void staleVersionConflict() {
-        UUID tenant = fx.newTenant("BE-321 stale");
+        UUID tenant = newTenant("BE-321 stale");
         as(tenant, null);
         service.save(tenant, request(false, AGENT, API_KEY, 1, null));
 
@@ -295,7 +347,7 @@ class VoicebotConfigServiceIntegrationTest {
     @Test
     @DisplayName("dwa równoległe PUT z tą samą wersją (dwa wątki, prawdziwe transakcje): dokładnie jeden sukces i jeden 409")
     void parallelSaveSameVersion() throws Exception {
-        UUID tenant = fx.newTenant("BE-321 race");
+        UUID tenant = newTenant("BE-321 race");
         as(tenant, null);
         service.save(tenant, request(false, AGENT, API_KEY, 1, null));
 
@@ -342,7 +394,7 @@ class VoicebotConfigServiceIntegrationTest {
     @Test
     @DisplayName("enabled=true: bez kompletnej konfiguracji i bez uprawnienia platformy -> 409 (kody), z kompletną i uprawnieniem zapis przechodzi przez CHECK bazy")
     void enableGate() {
-        UUID tenant = fx.newTenant("BE-321 enable");
+        UUID tenant = newTenant("BE-321 enable");
         as(tenant, null);
 
         assertThatThrownBy(() -> service.save(tenant, request(true, AGENT, API_KEY, 1, null)))
@@ -353,13 +405,13 @@ class VoicebotConfigServiceIntegrationTest {
         service.save(tenant, request(false, AGENT, API_KEY, 1, null));
         giveToolSecret(tenant);
 
-        when(tenantService.isAiAgentsEnabled(tenant)).thenReturn(false);
+        allowAiAgents(tenant, false);
         assertThatThrownBy(() -> service.save(tenant, request(true, AGENT, null, 1, 0L)))
                 .isInstanceOfSatisfying(VoicebotConfigConflictException.class,
                         e -> assertThat(e.getCode()).isEqualTo(VoicebotConfigConflictException.Code.AI_AGENTS_NOT_ALLOWED));
         assertThat(service.get(tenant).aiAgentsAllowed()).isFalse();
 
-        when(tenantService.isAiAgentsEnabled(tenant)).thenReturn(true);
+        allowAiAgents(tenant, true);
         VoicebotConfigResponse enabled = service.save(tenant, request(true, AGENT, null, 1, 0L));
         assertThat(enabled.enabled()).isTrue();
         assertThat(enabled.status()).isEqualTo("ACTIVE");
@@ -367,7 +419,7 @@ class VoicebotConfigServiceIntegrationTest {
         assertThat(row(tenant).get("enabled")).isEqualTo(true);
 
         // permission revoked later: the status shows it, disabling still works
-        when(tenantService.isAiAgentsEnabled(tenant)).thenReturn(false);
+        allowAiAgents(tenant, false);
         assertThat(service.get(tenant).status()).isEqualTo("NOT_ALLOWED");
         assertThat(service.save(tenant, request(false, AGENT, null, 1, enabled.version())).enabled()).isFalse();
     }
@@ -375,7 +427,7 @@ class VoicebotConfigServiceIntegrationTest {
     @Test
     @DisplayName("DELETE: twarde usunięcie wiersza z sekretami, audyt VOICEBOT_CONFIG_DELETED bez sekretów, zdarzenie inwalidacji; powtórka idempotentna")
     void hardDelete() {
-        UUID tenant = fx.newTenant("BE-321 delete");
+        UUID tenant = newTenant("BE-321 delete");
         as(tenant, null);
         service.save(tenant, request(false, AGENT, API_KEY, 1, null));
         events.events.clear();
@@ -404,7 +456,7 @@ class VoicebotConfigServiceIntegrationTest {
     @Test
     @DisplayName("L1: PUT bez zmian na prawdziwej bazie: wersja i updated_at bez zmian, brak audytu i zdarzenia inwalidacji")
     void noOpSaveLeavesNoTrace() {
-        UUID tenant = fx.newTenant("BE-321 noop");
+        UUID tenant = newTenant("BE-321 noop");
         as(tenant, null);
         VoicebotConfigResponse created = service.save(tenant, request(false, AGENT, API_KEY, 3, null));
         Object updatedAt = row(tenant).get("updated_at");
@@ -422,7 +474,7 @@ class VoicebotConfigServiceIntegrationTest {
     @Test
     @DisplayName("błąd walidacji nie zostawia śladu w bazie ani w audycie")
     void validationLeavesNoTrace() {
-        UUID tenant = fx.newTenant("BE-321 invalid");
+        UUID tenant = newTenant("BE-321 invalid");
         as(tenant, null);
 
         assertThatThrownBy(() -> service.save(tenant, new VoicebotConfigRequest(false, "MARS", AGENT, "   ", 1001, null, null)))

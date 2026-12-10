@@ -171,6 +171,15 @@ class RlsValidationServiceIntegrationTest {
                 .isSubsetOf(allowedToStillViolate);
     }
 
+    @Test
+    @DisplayName("BE-332: tenant_voicebot_config jest tabela klasy TENANT bez zadnego naruszenia RLS")
+    void voicebotConfigTableIsValidatedAndClean() {
+        List<String> tenantTables = service.findTenantClassTables();
+
+        assertThat(tenantTables).contains("tenant_voicebot_config");
+        assertThat(service.findCommandCoverageViolations(List.of("tenant_voicebot_config"))).isEmpty();
+    }
+
     private Set<String> independentlyComputeViolatingTables(List<String> tables) {
         Set<String> violating = new HashSet<>();
         for (String table : tables) {

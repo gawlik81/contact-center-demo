@@ -15,7 +15,7 @@ public record VoicebotConfigRequest(
         @Schema(description = "Administrator's switch; true requires a complete configuration and the platform permission", requiredMode = Schema.RequiredMode.REQUIRED)
         Boolean enabled,
 
-        @Schema(description = "Region of the ElevenLabs account: US, EU, IN or SG. Omitted = keep (US for a new configuration)", example = "US")
+        @Schema(description = "Region of the ElevenLabs account: US, EU, IN or SG. Omitted = keep (US for a new configuration). Changing it while a key is stored requires a new apiKey", example = "US")
         String region,
 
         @Schema(description = "ElevenLabs agent id; null/empty clears it", example = "agent_0123456789abcdef")

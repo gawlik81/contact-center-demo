@@ -3294,7 +3294,8 @@
       "apiKeyKeepHint": "Leer lassen, um den gespeicherten Schlüssel zu behalten. Geben Sie einen neuen Schlüssel ein, um ihn zu ersetzen.",
       "apiKeyNewHint": "Fügen Sie den API-Schlüssel aus ElevenLabs ein. Nach dem Speichern kann er nicht mehr gelesen werden.",
       "apiKeyPermissions": "Der Schlüssel sollte Lese- und Schreibrechte für Agenten (convai) haben.",
-      "regionUnknown": "Die gespeicherte Region steht nicht in der Liste bekannter Regionen. Sie bleibt unverändert, bis Sie sie ändern."
+      "regionUnknown": "Die gespeicherte Region steht nicht in der Liste bekannter Regionen. Sie bleibt unverändert, bis Sie sie ändern.",
+      "apiKeyRegionHint": "Region geändert: Geben Sie einen API-Schlüssel der neuen Region ein. Der gespeicherte Schlüssel wird nie an eine andere Region gesendet."
     },
     "limit": {
       "title": "Limit paralleler Gespräche",
@@ -3309,7 +3310,7 @@
     },
     "errors": {
       "required": "Dieses Feld ist erforderlich.",
-      "agentId": "Agenten-ID: bis zu 100 Zeichen, ohne Leerzeichen und Steuerzeichen.",
+      "agentId": "Agent-ID: nur Buchstaben (ohne Umlaute), Ziffern, „_“ und „-“, höchstens 100 Zeichen.",
       "apiKey": "API-Schlüssel: bis zu 512 Zeichen, ohne Leerzeichen und Nicht-ASCII-Zeichen.",
       "limit": "Geben Sie eine ganze Zahl von 0 bis {{max}} ein.",
       "server": {
@@ -3317,7 +3318,8 @@
         "agentId": "Der Server hat die Agenten-ID abgelehnt.",
         "apiKey": "Der Server hat den API-Schlüssel abgelehnt.",
         "maxConcurrentCalls": "Der Server hat das Limit abgelehnt: Geben Sie eine Zahl von 0 bis 1000 ein oder wählen Sie „Kein Limit“."
-      }
+      },
+      "apiKeyRegion": "Geben Sie nach dem Regionswechsel einen API-Schlüssel dieser Region ein."
     },
     "secrets": {
       "title": "Geheimnisse",
@@ -3370,6 +3372,64 @@
       "delete": "Voicebot-Konfiguration löschen",
       "confirm": "Voicebot-Konfiguration samt API-Schlüssel und Geheimnissen löschen? Dies kann nicht rückgängig gemacht werden.",
       "deleted": "Voicebot-Konfiguration gelöscht."
+    },
+    "test": {
+      "action": "Verbindung testen",
+      "running": "Test läuft...",
+      "hint": "Prüft Schlüssel und Agent, auch noch nicht gespeicherte Werte. Es wird kein Gespräch geführt, es entstehen keine Kosten und nichts wird gespeichert.",
+      "success": "Die Verbindung funktioniert: Der Schlüssel hat Zugriff auf den Agenten.",
+      "warningsTitle": "Die Verbindung funktioniert, prüfen Sie aber diese Einstellungen in ElevenLabs",
+      "warnings": {
+        "BURST_ENABLED": "Beim Agenten ist Bursting aktiviert: Gespräche über dem Tariflimit kosten doppelt so viel.",
+        "QUEUEING_ENABLED": "Beim Agenten ist die ElevenLabs-Warteschlange aktiviert. Wir empfehlen, sie auszuschalten: Anrufer sollen in der Warteschlange Ihrer Mitarbeiter warten.",
+        "AGENT_LIMIT_BELOW_OURS": "Das Gesprächslimit des Agenten in ElevenLabs ist niedriger als das hier gespeicherte Limit.",
+        "NO_POST_CALL_WEBHOOK": "Der Agent hat keinen Post-Call-Webhook: Transkripte werden nicht gespeichert.",
+        "TRANSCRIPT_EVENT_MISSING": "Der Post-Call-Webhook sendet kein Transkript-Ereignis: Transkripte werden nicht gespeichert.",
+        "unknown": "Weitere Warnung von ElevenLabs ({{code}}). Prüfen Sie die Konfiguration des Agenten."
+      },
+      "errors": {
+        "NOT_CONFIGURED": "Agent-ID und API-Schlüssel fehlen.",
+        "missingApiKey": "Der API-Schlüssel fehlt. Geben Sie nach einem Regionswechsel einen Schlüssel der neuen Region ein.",
+        "missingAgentId": "Die Agent-ID fehlt.",
+        "UNAUTHORIZED": "ElevenLabs hat den API-Schlüssel abgelehnt. Prüfen Sie Schlüssel, Berechtigungen (Agenten, convai) und die ausgewählte Region.",
+        "AGENT_NOT_FOUND": "In der ausgewählten Region gibt es keinen Agenten mit dieser ID.",
+        "RATE_LIMITED": "ElevenLabs begrenzt die Anfragen. Versuchen Sie es gleich erneut.",
+        "TIMEOUT": "ElevenLabs hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.",
+        "UNREACHABLE": "Keine Verbindung zu ElevenLabs. Versuchen Sie es später erneut.",
+        "UNKNOWN": "Der Test ist aus unbekanntem Grund fehlgeschlagen. Versuchen Sie es erneut."
+      },
+      "request": {
+        "network": "Test nicht ausgeführt: keine Verbindung zum Server.",
+        "rateLimited": "Zu viele Tests. Versuchen Sie es in etwa {{seconds}} s erneut.",
+        "forbidden": "Test nicht ausgeführt: fehlende Berechtigung.",
+        "validation": "Test nicht ausgeführt: Korrigieren Sie die markierten Felder.",
+        "generic": "Der Test konnte nicht ausgeführt werden. Versuchen Sie es erneut."
+      },
+      "available": "Sie können die Verbindung wieder testen."
+    },
+    "usage": {
+      "title": "Auslastung",
+      "refresh": "Aktualisieren",
+      "refreshed": "Auslastungsdaten aktualisiert.",
+      "loading": "Auslastung wird geladen",
+      "loadError": "Auslastungsdaten konnten nicht geladen werden.",
+      "stale": "Aktualisierung fehlgeschlagen. Es werden die zuletzt empfangenen Daten angezeigt.",
+      "unavailable": "Auslastungsdaten sind vorübergehend nicht verfügbar.",
+      "notAllowed": "Auslastungsdaten sind nicht verfügbar, weil KI-Agenten für Ihre Organisation nicht aktiviert sind.",
+      "active": "Aktive Bot-Gespräche",
+      "ofLimit": "{{active}} von {{limit}}",
+      "ourLimit": "Limit Ihrer Organisation",
+      "unlimited": "Kein Organisationslimit",
+      "paused": "Bot pausiert (Limit 0)",
+      "notConfigured": "Nicht konfiguriert",
+      "skippedToday": "Wegen Limit weitergeleitet: heute",
+      "skippedWeek": "Wegen Limit weitergeleitet: 7 Tage",
+      "provider": "Auf Seite von ElevenLabs",
+      "providerNote": "Richtwert",
+      "ceilingReached": "Das plattformweite Limit ist erreicht: Neue Gespräche können an Ihre Mitarbeiter gehen.",
+      "platformDisabled": "Der Voicebot ist vorübergehend auf der gesamten Plattform deaktiviert.",
+      "botDisabled": "Der Voicebot ist ausgeschaltet: Gespräche gehen an Ihre Mitarbeiter.",
+      "updatedAt": "Stand {{time}}. Tage werden nach UTC gezählt."
     }
   }
 }

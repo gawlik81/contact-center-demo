@@ -3294,7 +3294,8 @@
       "apiKeyKeepHint": "Zostaw puste, aby zachować zapisany klucz. Wpisz nowy klucz, aby go zastąpić.",
       "apiKeyNewHint": "Wklej klucz API z ElevenLabs. Po zapisie nie będzie można go odczytać.",
       "apiKeyPermissions": "Klucz powinien mieć uprawnienia odczytu i zapisu agentów (convai).",
-      "regionUnknown": "Zapisany region nie jest na liście znanych regionów. Zostaje bez zmian, dopóki go nie zmienisz."
+      "regionUnknown": "Zapisany region nie jest na liście znanych regionów. Zostaje bez zmian, dopóki go nie zmienisz.",
+      "apiKeyRegionHint": "Zmieniono region: wpisz klucz API z nowego regionu. Zapisany klucz nie jest wysyłany do innego regionu."
     },
     "limit": {
       "title": "Limit rozmów równoległych",
@@ -3309,7 +3310,7 @@
     },
     "errors": {
       "required": "To pole jest wymagane.",
-      "agentId": "Identyfikator agenta: do 100 znaków, bez spacji i znaków sterujących.",
+      "agentId": "Identyfikator agenta: tylko litery (bez polskich znaków), cyfry, „_” i „-”, do 100 znaków.",
       "apiKey": "Klucz API: do 512 znaków, bez spacji i znaków spoza ASCII.",
       "limit": "Podaj liczbę całkowitą od 0 do {{max}}.",
       "server": {
@@ -3317,7 +3318,8 @@
         "agentId": "Serwer odrzucił identyfikator agenta.",
         "apiKey": "Serwer odrzucił klucz API.",
         "maxConcurrentCalls": "Serwer odrzucił limit: podaj liczbę od 0 do 1000 albo wybierz „Bez limitu”."
-      }
+      },
+      "apiKeyRegion": "Po zmianie regionu wpisz klucz API z tego regionu."
     },
     "secrets": {
       "title": "Sekrety",
@@ -3370,6 +3372,64 @@
       "delete": "Usuń konfigurację voicebota",
       "confirm": "Usunąć konfigurację voicebota wraz z kluczem API i sekretami? Tej operacji nie można cofnąć.",
       "deleted": "Konfiguracja voicebota usunięta."
+    },
+    "test": {
+      "action": "Testuj połączenie",
+      "running": "Testowanie...",
+      "hint": "Test sprawdza klucz i agenta, także wartości jeszcze niezapisane. Nie wykonuje rozmowy, nie generuje kosztów i niczego nie zapisuje.",
+      "success": "Połączenie działa: klucz ma dostęp do agenta.",
+      "warningsTitle": "Połączenie działa, ale sprawdź ustawienia w ElevenLabs",
+      "warnings": {
+        "BURST_ENABLED": "W agencie włączony jest burst: rozmowy ponad limit planu kosztują 2 razy więcej.",
+        "QUEUEING_ENABLED": "W agencie włączona jest kolejka ElevenLabs. Zalecamy ją wyłączyć: rozmowy powinny czekać w kolejce konsultantów.",
+        "AGENT_LIMIT_BELOW_OURS": "Limit rozmów agenta w ElevenLabs jest niższy niż zapisany tutaj limit rozmów równoległych.",
+        "NO_POST_CALL_WEBHOOK": "Agent nie ma webhooka post-call: transkrypty nie będą zapisywane.",
+        "TRANSCRIPT_EVENT_MISSING": "Webhook post-call nie wysyła zdarzenia transkrypcji: transkrypty nie będą zapisywane.",
+        "unknown": "Dodatkowe ostrzeżenie z ElevenLabs ({{code}}). Sprawdź konfigurację agenta."
+      },
+      "errors": {
+        "NOT_CONFIGURED": "Brakuje identyfikatora agenta i klucza API.",
+        "missingApiKey": "Brakuje klucza API. Po zmianie regionu trzeba wpisać klucz z nowego regionu.",
+        "missingAgentId": "Brakuje identyfikatora agenta.",
+        "UNAUTHORIZED": "ElevenLabs odrzucił klucz API. Sprawdź klucz, jego uprawnienia (agenci, convai) i zgodność z wybranym regionem.",
+        "AGENT_NOT_FOUND": "Nie znaleziono agenta o tym identyfikatorze w wybranym regionie.",
+        "RATE_LIMITED": "ElevenLabs ogranicza liczbę zapytań. Spróbuj za chwilę.",
+        "TIMEOUT": "ElevenLabs nie odpowiedział na czas. Spróbuj ponownie.",
+        "UNREACHABLE": "Nie można połączyć się z ElevenLabs. Spróbuj ponownie później.",
+        "UNKNOWN": "Test nie powiódł się z nieznanego powodu. Spróbuj ponownie."
+      },
+      "request": {
+        "network": "Nie wykonano testu: brak połączenia z serwerem.",
+        "rateLimited": "Zbyt wiele testów. Spróbuj ponownie za około {{seconds}} s.",
+        "forbidden": "Nie wykonano testu: brak uprawnień.",
+        "validation": "Nie wykonano testu: popraw zaznaczone pola.",
+        "generic": "Nie udało się wykonać testu. Spróbuj ponownie."
+      },
+      "available": "Możesz ponownie przetestować połączenie."
+    },
+    "usage": {
+      "title": "Wykorzystanie",
+      "refresh": "Odśwież",
+      "refreshed": "Odświeżono dane o wykorzystaniu.",
+      "loading": "Wczytywanie wykorzystania",
+      "loadError": "Nie udało się pobrać danych o wykorzystaniu.",
+      "stale": "Nie udało się odświeżyć. Pokazujemy ostatnie pobrane dane.",
+      "unavailable": "Dane o wykorzystaniu są chwilowo niedostępne.",
+      "notAllowed": "Dane o wykorzystaniu są niedostępne, bo agenci AI nie są włączeni dla Twojej organizacji.",
+      "active": "Aktywne rozmowy z botem",
+      "ofLimit": "{{active}} z {{limit}}",
+      "ourLimit": "Limit Twojej organizacji",
+      "unlimited": "Bez limitu organizacji",
+      "paused": "Bot wstrzymany (limit 0)",
+      "notConfigured": "Brak konfiguracji",
+      "skippedToday": "Przekazane z powodu limitu: dziś",
+      "skippedWeek": "Przekazane z powodu limitu: 7 dni",
+      "provider": "Po stronie ElevenLabs",
+      "providerNote": "Orientacyjnie",
+      "ceilingReached": "Osiągnięto limit całej platformy: nowe rozmowy mogą trafiać do konsultantów.",
+      "platformDisabled": "Voicebot jest chwilowo wyłączony na całej platformie.",
+      "botDisabled": "Voicebot jest wyłączony: rozmowy trafiają do konsultantów.",
+      "updatedAt": "Stan z godziny {{time}}. Doby liczone wg UTC."
     }
   }
 }

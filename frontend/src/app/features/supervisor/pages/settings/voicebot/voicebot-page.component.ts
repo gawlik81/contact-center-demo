@@ -3,7 +3,9 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   OnInit,
+  afterNextRender,
   computed,
   inject,
   signal,
@@ -29,10 +31,13 @@ import {
   VoicebotConfigRequest,
   VoicebotConfigService,
   VoicebotErrorInfo,
+  VoicebotTestRequest,
   classifyVoicebotError,
 } from '../../../services/voicebot-config.service';
 import { copyToClipboard } from './copy-to-clipboard';
+import { VoicebotConnectionTestComponent } from './voicebot-connection-test.component';
 import { VoicebotToolSecretDialogComponent } from './voicebot-tool-secret-dialog.component';
+import { VoicebotUsageCardComponent } from './voicebot-usage-card.component';
 
 type LimitMode = 'limit' | 'unlimited';
 type PendingConfirm = 'rotate' | 'endPrevious' | 'clearWebhook' | 'delete' | null;
@@ -61,15 +66,8 @@ interface RevealedSecret {
 
 const DEFAULT_LIMIT = 1; // OD-4: the first activation proposes a limit of 1
 
-function noWhitespaceOrControl(control: AbstractControl): ValidationErrors | null {
-  const value = control.value;
-  if (typeof value !== 'string') return null;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x20 || code === 0x7f) return { chars: true };
-  }
-  return null;
-}
+/** The one agentId rule of the backend (BE-330, VoicebotAgentIds). */
+const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
 function headerSafe(control: AbstractControl): ValidationErrors | null {
   const value = control.value;
@@ -112,6 +110,8 @@ function noControlChars(control: AbstractControl): ValidationErrors | null {
     TranslocoModule,
     ConfirmDialogComponent,
     VoicebotToolSecretDialogComponent,
+    VoicebotConnectionTestComponent,
+    VoicebotUsageCardComponent,
   ],
   templateUrl: './voicebot-page.component.html',
   styleUrl: './voicebot-page.component.scss',
@@ -121,6 +121,7 @@ export class VoicebotPageComponent implements OnInit {
   private readonly notifications = inject(NotificationService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   readonly regions = VOICEBOT_REGIONS;
   readonly maxLimit = VOICEBOT_MAX_CONCURRENT_CALLS;
@@ -149,11 +150,15 @@ export class VoicebotPageComponent implements OnInit {
     region: new FormControl('US', { nonNullable: true, validators: [Validators.required] }),
     agentId: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.maxLength(100), noWhitespaceOrControl],
+      validators: [(control) => this.agentIdValidator(control)],
     }),
     apiKey: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.maxLength(512), headerSafe],
+      validators: [
+        Validators.maxLength(512),
+        headerSafe,
+        (control) => this.regionKeyValidator(control),
+      ],
     }),
     limitMode: new FormControl<LimitMode>('limit', { nonNullable: true }),
     maxConcurrentCalls: new FormControl<number | null>(DEFAULT_LIMIT, [
@@ -230,7 +235,71 @@ export class VoicebotPageComponent implements OnInit {
     return !!c && c.toolEscalateUrl === null && c.postCallUrl === null;
   });
 
+  /**
+   * A stored key never travels to another region (BE-321), so changing the region of a configured
+   * key requires typing the key of the new region; going back to the stored region lifts it.
+   */
+  readonly keyRequiredForRegion = computed(() => {
+    this.formTick();
+    const c = this.config();
+    return !!c && c.apiKeyConfigured && this.form.controls.region.value !== c.region;
+  });
+
+  /** What "test connection" sends: only values that differ from the stored ones. */
+  readonly testRequest = computed<VoicebotTestRequest>(
+    () => {
+      this.formTick();
+      const { apiKey, agentId, region } = this.form.getRawValue();
+      const trimmedId = agentId.trim();
+      return {
+        apiKey: apiKey.trim() || null,
+        // An unchanged (possibly legacy) id is left to the server, which holds it already.
+        agentId: trimmedId && trimmedId !== this.config()?.agentId ? trimmedId : null,
+        region,
+      };
+    },
+    {
+      equal: (a, b) => a.apiKey === b.apiKey && a.agentId === b.agentId && a.region === b.region,
+    },
+  );
+
+  /** Changes with the stored configuration: usage is re-read, a test result is no longer valid. */
+  readonly configKey = computed(() => {
+    const c = this.config();
+    return `${c?.version ?? 'none'}:${c?.enabled ?? false}`;
+  });
+
+  /** Only a NEW agentId is checked, like the backend: a stored one never blocks saving. */
+  private agentIdValidator(control: AbstractControl): ValidationErrors | null {
+    const value = String(control.value ?? '').trim();
+    if (!value || value === this.config()?.agentId) return null;
+    return AGENT_ID_PATTERN.test(value) ? null : { agentId: true };
+  }
+
+  private regionKeyValidator(control: AbstractControl): ValidationErrors | null {
+    const c = this.config();
+    const region = control.parent?.get('region')?.value as string | undefined;
+    if (!c?.apiKeyConfigured || region === undefined || region === c.region) return null;
+    return String(control.value ?? '').trim() ? null : { regionKey: true };
+  }
+
+  onTestInvalid(): void {
+    this.form.controls.agentId.markAsTouched();
+    this.form.controls.apiKey.markAsTouched();
+    this.formTick.update((n) => n + 1);
+    this.focusFirstInvalid();
+  }
+
+  onTestFieldErrors(errors: Record<string, string>): void {
+    this.serverErrors.set(errors);
+    this.focusFirstInvalidServer(errors);
+  }
+
   ngOnInit(): void {
+    this.form.controls.region.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.form.controls.apiKey.updateValueAndValidity());
+
     merge(this.form.valueChanges, this.form.statusChanges)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.formTick.update((n) => n + 1));
@@ -307,6 +376,9 @@ export class VoicebotPageComponent implements OnInit {
       this.serverErrors.set({});
     }
     this.syncFormState();
+    // Both depend on the stored configuration, which has just changed.
+    this.form.controls.agentId.updateValueAndValidity({ emitEvent: false });
+    this.form.controls.apiKey.updateValueAndValidity({ emitEvent: false });
     this.formTick.update((n) => n + 1);
   }
 
@@ -328,6 +400,7 @@ export class VoicebotPageComponent implements OnInit {
     if (this.submitting() || this.isReadOnly()) return;
     this.form.markAllAsTouched();
     if (this.form.invalid) {
+      this.formTick.update((n) => n + 1); // render the errors of untouched fields
       this.focusFirstInvalid();
       return;
     }
@@ -363,9 +436,12 @@ export class VoicebotPageComponent implements OnInit {
   }
 
   private focusFirstInvalid(): void {
-    queueMicrotask(() => {
-      this.formEl()?.nativeElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-    });
+    // After the render: aria-invalid is not in the DOM yet at this point.
+    afterNextRender(
+      () =>
+        this.formEl()?.nativeElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      { injector: this.injector },
+    );
   }
 
   // ── Field errors (client validators and server field map) ──────────────────
@@ -373,6 +449,9 @@ export class VoicebotPageComponent implements OnInit {
   fieldError(name: 'agentId' | 'apiKey' | 'maxConcurrentCalls' | 'region'): string | null {
     this.formTick();
     const server = this.serverErrors()[name];
+    if (name === 'apiKey' && server && this.keyRequiredForRegion()) {
+      return this.t('voicebotConfig.errors.apiKeyRegion');
+    }
     if (server) return this.t(`voicebotConfig.errors.server.${name}`);
     const control = this.form.controls[name];
     if (!control.invalid || !(control.touched || control.dirty)) return null;
@@ -380,7 +459,11 @@ export class VoicebotPageComponent implements OnInit {
       case 'agentId':
         return this.t('voicebotConfig.errors.agentId');
       case 'apiKey':
-        return this.t('voicebotConfig.errors.apiKey');
+        return this.t(
+          control.hasError('regionKey')
+            ? 'voicebotConfig.errors.apiKeyRegion'
+            : 'voicebotConfig.errors.apiKey',
+        );
       case 'maxConcurrentCalls':
         return this.t('voicebotConfig.errors.limit', { max: this.maxLimit });
       default:

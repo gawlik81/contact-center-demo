@@ -69,6 +69,8 @@
       </section>
     }
 
+    <app-voicebot-usage-card [allowed]="c.aiAgentsAllowed" [refreshKey]="configKey()" />
+
     <p class="vb__note">{{ 'voicebotConfig.responsibility' | transloco }}</p>
 
     <form #configForm [formGroup]="form" (ngSubmit)="onSubmit()" novalidate class="vb__form">
@@ -167,18 +169,33 @@
             [attr.aria-invalid]="fieldError('apiKey') ? 'true' : null"
           />
           <p id="vb-api-key-hint" class="hint">
-            {{
-              (c.apiKeyConfigured
-                ? 'voicebotConfig.connection.apiKeyKeepHint'
-                : 'voicebotConfig.connection.apiKeyNewHint'
-              ) | transloco
-            }}
+            @if (keyRequiredForRegion()) {
+              <span class="hint--warning" data-testid="vb-key-region">
+                {{ 'voicebotConfig.connection.apiKeyRegionHint' | transloco }}
+              </span>
+            } @else {
+              {{
+                (c.apiKeyConfigured
+                  ? 'voicebotConfig.connection.apiKeyKeepHint'
+                  : 'voicebotConfig.connection.apiKeyNewHint'
+                ) | transloco
+              }}
+            }
             {{ 'voicebotConfig.connection.apiKeyPermissions' | transloco }}
           </p>
           @if (fieldError('apiKey'); as err) {
             <p class="field__error" id="vb-api-key-error">{{ err }}</p>
           }
         </div>
+
+        <app-voicebot-connection-test
+          [request]="testRequest()"
+          [configKey]="configKey()"
+          [disabled]="isReadOnly()"
+          [invalid]="form.controls.agentId.invalid || form.controls.apiKey.invalid"
+          (invalidInput)="onTestInvalid()"
+          (fieldErrors)="onTestFieldErrors($event)"
+        />
       </section>
 
       <section class="vb-section" aria-labelledby="vb-limit-title">

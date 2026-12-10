@@ -4181,3 +4181,34 @@ Zakres: `voicebot-config.service.ts` (+spec), `pages/settings/voicebot/*`, klucz
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — solidna, dobrze przetestowana implementacja bez blokerów architektonicznych; do poprawy przed merge: natywne zamknięcie dialogu z sekretem (M1) oraz niedokładna kopia o natychmiastowym unieważnieniu i stałych 24 h (M2, M3). Nie zweryfikowano w przeglądarce (rzeczywiste zachowanie Esc w Chrome/Firefox, kontrast, 1366 px).
+
+## Review: FE-194 Voicebot (test połączenia, karta wykorzystania) — 2026-12-10
+
+Zakres: niezacommitowane zmiany na `feature/tenant-voicebot-config` (strona voicebota, dwa nowe komponenty, serwis, SCSS, i18n x4). Kontrakty BE-329/BE-330 porównane z kodem backendu. Uruchomione: 2 pliki spec (95/95 zielone), eslint i prettier --check na zmienionych plikach bez uwag. Bez `ng build` (budżety) i bez przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-connection-test.component.ts:80–86; voicebot-page.component.ts:249, 672]** (M1, Major) Przeterminowany wynik testu po zmianie ZAPISANEJ konfiguracji. Wynik jest czyszczony tylko, gdy zmieni się `request`/`disabled`, a dla wartości zapisanych request to `{apiKey:null, agentId:null, region}`. Usunięcie konfiguracji (region `US` przed i po) zostawia „Połączenie działa: klucz ma dostęp do agenta” przy pustym formularzu. Tak samo po `reload()` po 409 (inny admin zmienił klucz/agenta) i po zapisie nowego limitu (`AGENT_LIMIT_BELOW_OURS` zostaje). Poprawka: input `configKey` (np. `usageRefreshKey()`/`version`) czyszczący `result`/`failure` i unieważniający żądanie w locie (`sent` porównywać także z kluczem). Dodać test „delete po udanym teście” i „zmiana wartości w trakcie żądania”.
+
+### ⚠️ Security Concerns
+_None identified._ Klucz trafia wyłącznie do ciała POST/PUT, brak storage i logów, `SKIP_ERROR_TOAST`, `hint` backendu nie jest renderowany, reguła zmiany regionu zgodna z backendem.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[voicebot-page.component.spec.ts:728]** (m1) Asercja fokusu `toMatch(/vb-api-key|^$/)` przechodzi także, gdy fokus nie został przeniesiony (body ma puste id). Oczekiwać dokładnie `vb-api-key` po `await fixture.whenStable()`.
+- **[voicebot-usage-card.component.ts:108; .html:11–16]** (m2) Każdy automatyczny poll (15 s) pokazuje spinner w „Odśwież” (zmiana szerokości przycisku, `aria-disabled` miga), a kliknięcie w trakcie jest po cichu ignorowane (`:85`). `loading` ustawiać tylko dla odświeżenia ręcznego; klik w trakcie pollu powinien oznaczyć je jako ręczne.
+- **[voicebot-connection-test.component.html:8]** (m3, a11y) Przy 429 natywne `disabled` zabiera fokus z przycisku, a odblokowanie nie jest ogłaszane. Użyć `aria-disabled` (guard w `run()` już jest). Stan „Testowanie...” też nie jest w live region.
+- **[voicebot-usage-card.component.html:111]** (m4) `role="alert"` dla błędu z tła przerywa czytnik; przy migotaniu błąd/sukces powtarza się. Dla `stale` wystarczy `role="status"`.
+- **[voicebot-usage-card.component.spec.ts]** (m5) Brak testów: `refreshKey` anuluje żądanie w locie i czyta od razu, `allowed` true→false czyści dane, timeout 10 s, ogłoszenie po ręcznym odświeżeniu, pułap backoffu. W spec strony (:885–895) `useRealTimers()` przenieść do `afterEach`.
+- **[public/i18n/en.json, uk.json]** (m6) en miesza „organisation” (nowe teksty) z „organization” (istniejące); uk miesza „Voicebot вимкнено” z „бота”/„голосового бота”.
+- **[voicebot-usage-card.component.ts]** (m7, nit) Gdy interceptor zwróci `EMPTY` (`SessionEndedError`), `inFlight`/`loading` zostają true; dziś nieszkodliwe (nawigacja niszczy komponent), `finalize` byłby odporniejszy.
+
+### ✅ Positive Observations
+- Polling: brak nakładania żądań (flaga niezależna od `Subscription`), sprzątanie timera, żądania i listenera w `onDestroy`, pauza przy ukrytej karcie, backoff z pułapem, 401 od razu na 5 min.
+- Błąd żądania testu jest oddzielony od wyniku testu; blokada 429 przeżywa zmianę wartości.
+- `equal` w `testRequest` zapobiega kasowaniu wyniku przez niezwiązane zdarzenia formularza.
+- i18n: 171 kluczy w każdym z 4 języków, zgodne placeholdery; nieznane kody ostrzeżeń i błędów mają fallback.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna implementacja bez blokerów bezpieczeństwa; przed merge poprawić M1 (przeterminowany wynik testu), reszta drobna. Werdykt: APPROVE po poprawieniu M1.

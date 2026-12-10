@@ -67,6 +67,39 @@ export interface ToolSecretRotation {
   version: number;
 }
 
+/** GET /usage (BE-329). The counters are null when `available` is false (Redis unreadable). */
+export interface VoicebotUsage {
+  available: boolean;
+  platformEnabled: boolean;
+  configured: boolean;
+  enabled: boolean;
+  activeCalls: number | null;
+  /** null = no tenant limit (or no configuration, see `configured`), 0 = paused. */
+  maxConcurrentCalls: number | null;
+  effectiveMaxConcurrentCalls: number | null;
+  globalCeilingReached: boolean | null;
+  skippedToday: number | null;
+  skippedLast7Days: number | null;
+  /** Indicative, ElevenLabs side; absent when it cannot be read. */
+  providerLiveCount?: number;
+}
+
+/** Body of POST /test (BE-330): every null field means "use the stored value". */
+export interface VoicebotTestRequest {
+  apiKey: string | null;
+  agentId: string | null;
+  region: string;
+}
+
+/** Always 200; `hint` is a Polish backend text the UI does not show (it has its own i18n). */
+export interface VoicebotTestResult {
+  success: boolean;
+  errorCode: string | null;
+  warnings: string[];
+  missing: string[];
+  hint: string | null;
+}
+
 export type VoicebotErrorKind =
   | 'VERSION_CONFLICT'
   | 'AI_AGENTS_NOT_ALLOWED'
@@ -177,6 +210,16 @@ export class VoicebotConfigService {
     return this.http.delete<VoicebotConfig>(`${this.baseUrl}/webhook-secret`, {
       context: this.context,
       params: this.versionParams(version),
+    });
+  }
+
+  getUsage(): Observable<VoicebotUsage> {
+    return this.http.get<VoicebotUsage>(`${this.baseUrl}/usage`, { context: this.context });
+  }
+
+  testConnection(request: VoicebotTestRequest): Observable<VoicebotTestResult> {
+    return this.http.post<VoicebotTestResult>(`${this.baseUrl}/test`, request, {
+      context: this.context,
     });
   }
 

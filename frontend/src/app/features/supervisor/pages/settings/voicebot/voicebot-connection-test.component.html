@@ -1,0 +1,55 @@
+<div class="test">
+  <div class="test__row">
+    <button
+      type="button"
+      class="btn btn-outline"
+      data-testid="vb-test"
+      aria-describedby="vb-test-hint"
+      [disabled]="disabled()"
+      [attr.aria-disabled]="running() || blocked() ? 'true' : null"
+      (click)="run()"
+    >
+      @if (running()) {
+        <span class="spinner spinner--dark" aria-hidden="true"></span>
+      }
+      {{ (running() ? 'voicebotConfig.test.running' : 'voicebotConfig.test.action') | transloco }}
+    </button>
+  </div>
+  <p id="vb-test-hint" class="hint">{{ 'voicebotConfig.test.hint' | transloco }}</p>
+
+  <!-- Always in the DOM so that the outcome is announced. -->
+  <div role="status" aria-live="polite">
+    @if (running()) {
+      <span class="sr-only">{{ 'voicebotConfig.test.running' | transloco }}</span>
+    }
+    @if (available()) {
+      <span class="sr-only">{{ 'voicebotConfig.test.available' | transloco }}</span>
+    }
+    @if (result(); as r) {
+      @if (r.success) {
+        <p class="outcome outcome--success" data-testid="vb-test-success">
+          {{ 'voicebotConfig.test.success' | transloco }}
+        </p>
+        @if (r.warnings.length) {
+          <div class="outcome outcome--warning" data-testid="vb-test-warnings">
+            <p class="outcome__title">{{ 'voicebotConfig.test.warningsTitle' | transloco }}</p>
+            <ul class="outcome__list">
+              @for (w of r.warnings; track w) {
+                <li>{{ 'voicebotConfig.test.' + warningKey(w) | transloco: { code: w } }}</li>
+              }
+            </ul>
+          </div>
+        }
+      } @else {
+        <p class="outcome outcome--danger" data-testid="vb-test-failed">
+          {{ 'voicebotConfig.test.' + errorKey(r) | transloco }}
+        </p>
+      }
+    }
+    @if (failure(); as f) {
+      <p class="outcome outcome--danger" data-testid="vb-test-request-failed">
+        {{ 'voicebotConfig.test.request.' + f | transloco: { seconds: retrySeconds() } }}
+      </p>
+    }
+  </div>
+</div>

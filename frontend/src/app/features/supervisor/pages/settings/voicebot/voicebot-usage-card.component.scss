@@ -1,0 +1,65 @@
+@use './voicebot-shared' as shared;
+@use './voicebot-skeleton' as skeleton;
+
+@include shared.base;
+@include skeleton.skeleton;
+
+:host {
+  display: block;
+}
+
+.usage {
+  &__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--border-1);
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--text-1);
+  }
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 1rem;
+  margin: 0;
+
+  &__item {
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    dt {
+      font-size: var(--fs-sm);
+      font-weight: 500;
+      color: var(--text-2);
+    }
+
+    dd {
+      display: flex;
+      flex-direction: column;
+      gap: 0.125rem;
+      margin: 0.25rem 0 0;
+    }
+  }
+
+  &__value {
+    font-size: 1.5rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-1);
+  }
+
+  &__note {
+    font-size: var(--fs-sm);
+    color: var(--text-3);
+  }
+}

@@ -148,7 +148,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 - FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli (sidenav, trzeci poziom; Must, M; OD-13) — ⬜ (Do zrobienia)
 - FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety (jednorazowy ekran rotacji), limit rozmów równoległych, adresy do wklejenia w ElevenLabs (po BE-321, BE-322, FE-192; Must, M) — ✅ (Ukończone)
-- FE-194 – Strona „Voicebot”: „Testuj połączenie”, karta wykorzystania limitu, stany (po BE-329, BE-330, FE-193; Should, S) — ⬜ (Do zrobienia)
+- FE-194 – Strona „Voicebot”: „Testuj połączenie”, karta wykorzystania limitu, stany (po BE-329, BE-330, FE-193; Should, S) — 🔧 (W trakcie: kod, testy i poprawki po code review gotowe, czeka na sprawdzenie właściciela na local-demo)
 - FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta, `SUPER_ADMIN` (po BE-320; Must, S) — ⬜ (Do zrobienia)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
@@ -8515,7 +8515,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 2/4** (✅ 2 · 🔧 0 · ⬜ 2 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+**Ukończone 2/4** (✅ 2 · 🔧 1 · ⬜ 1 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
 
 ### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
 
@@ -8580,7 +8580,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-329, BE-330, FE-193
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** 🔧 W trakcie (2026-12-10; EPIC-35): implementacja i testy gotowe (`impeccable harden`, detector bez uwag), code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m7 (bez drugiego przeglądu); czeka na sprawdzenie przez właściciela w przeglądarce na local-demo. Przy `aiAgentsAllowed=false` przycisk „Usuń konfigurację” z FE-193 pozostaje aktywny (sprzątanie danych). Karta wykorzystania po 401 (pełna awaria Redis) czeka 5 min do kolejnej próby
 **Blokuje:** brak
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable polish` na `frontend/src/app/features/supervisor/pages/voicebot-config/`)
 
@@ -8589,14 +8589,14 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Zmiana regionu (decyzja właściciela, 2026-12-10, backend gotowy):** `PUT …/voicebot-config` odrzuca zmianę `region` bez nowego `apiKey` (400, `errors.apiKey`), bo zapisany klucz nie może trafić do innego regionu. Formularz po zmianie regionu (gdy `apiKeyConfigured=true`) wymaga wpisania klucza (walidator i podpowiedź w `pl`, `en`, `de`, `uk`); powrót do zapisanego regionu zdejmuje wymóg. Przy okazji wyrównać walidator `agentId` do `[A-Za-z0-9_-]{1,100}` i tekst błędu (dziś „bez spacji i znaków sterujących”).
 
 **Kryteria akceptacji:**
-- [ ] Zmiana regionu bez wpisanego klucza blokuje zapis z czytelnym komunikatem przy polu klucza; błąd serwera `errors.apiKey` też trafia pod to pole
-- [ ] Test połączenia pokazuje wynik dla każdego `errorCode`; wielokrotne kliknięcie nie wysyła równoległych żądań; błąd sieci nie jest mylony z wynikiem testu
-- [ ] Karta wykorzystania pokazuje wartości z API i poprawnie obsługuje limit `null` („bez limitu tenanta”), `0` („wstrzymany”) oraz `available=false`
-- [ ] Odświeżanie nie działa w tle (karta nieaktywna / strona opuszczona), brak wycieku subskrypcji (test)
-- [ ] Stan wyłączony przy `aiAgentsAllowed=false`: brak aktywnych przycisków wywołujących API
-- [ ] Teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
-- [ ] Każdy kod ostrzeżenia ma przetłumaczony komunikat w `pl`, `en`, `de`, `uk`; nieznany kod nie powoduje błędu; ostrzeżenia nie blokują zapisu
-- [ ] `providerLiveCount` nieobecne → brak pola na karcie (bez błędu); wartość opisana jako orientacyjna
+- [x] Zmiana regionu bez wpisanego klucza blokuje zapis z czytelnym komunikatem przy polu klucza; błąd serwera `errors.apiKey` też trafia pod to pole
+- [x] Test połączenia pokazuje wynik dla każdego `errorCode`; wielokrotne kliknięcie nie wysyła równoległych żądań; błąd sieci nie jest mylony z wynikiem testu
+- [x] Karta wykorzystania pokazuje wartości z API i poprawnie obsługuje limit `null` („bez limitu tenanta”), `0` („wstrzymany”) oraz `available=false`
+- [x] Odświeżanie nie działa w tle (karta nieaktywna / strona opuszczona), brak wycieku subskrypcji (test)
+- [x] Stan wyłączony przy `aiAgentsAllowed=false`: brak aktywnych przycisków wywołujących API
+- [x] Teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+- [x] Każdy kod ostrzeżenia ma przetłumaczony komunikat w `pl`, `en`, `de`, `uk`; nieznany kod nie powoduje błędu; ostrzeżenia nie blokują zapisu
+- [x] `providerLiveCount` nieobecne → brak pola na karcie (bez błędu); wartość opisana jako orientacyjna
 
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
 **Zależności:** `Zależy od` BE-329, BE-330, FE-193; `Blokuje` brak.

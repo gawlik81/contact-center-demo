@@ -1,4 +1,9 @@
 @use '../../../../../shared/styles/breakpoints' as bp;
+@use './voicebot-shared' as shared;
+@use './voicebot-skeleton' as skeleton;
+
+@include shared.base;
+@include skeleton.skeleton;
 
 .vb {
   width: 100%;
@@ -147,30 +152,6 @@
   }
 }
 
-// Sections: flat, separated by tone and a 1px line (Flat-at-Rest Rule)
-.vb-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  padding: 1.25rem 1.5rem;
-  border: 1px solid var(--border-1);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-
-  @include bp.down(sm) {
-    padding: 1rem;
-  }
-
-  &__title {
-    margin: 0;
-    padding-bottom: 0.75rem;
-    border-bottom: 1px solid var(--border-1);
-    font-size: 1.0625rem;
-    font-weight: 600;
-    color: var(--text-1);
-  }
-}
-
 .field {
   display: flex;
   flex-direction: column;
@@ -206,17 +187,6 @@
   padding: 0;
   border: none;
   min-width: 0;
-}
-
-.hint {
-  margin: 0;
-  font-size: var(--fs-sm);
-  color: var(--text-3);
-  max-width: 65ch;
-
-  &--warning {
-    color: var(--warning-text);
-  }
 }
 
 .input {
@@ -405,40 +375,6 @@
   }
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.5625rem 1.25rem;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard),
-    opacity var(--duration-fast) var(--ease-standard);
-
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-  }
-
-  &--small {
-    padding: 0.5rem 0.875rem;
-    font-size: var(--fs-sm);
-    flex-shrink: 0;
-  }
-}
-
 .btn-primary {
   background: var(--accent);
   color: var(--on-accent);
@@ -448,82 +384,11 @@
   }
 }
 
-.btn-outline {
-  border: 1.5px solid var(--border-control);
-  background: transparent;
-  color: var(--text-2);
-
-  &:hover:not(:disabled) {
-    border-color: var(--border-control-hover);
-    background: var(--neutral-soft);
-  }
-}
-
 .btn-danger {
   background: var(--danger);
   color: var(--on-danger);
 
   &:hover:not(:disabled) {
     opacity: 0.88;
-  }
-}
-
-// Skeleton (gradient allowed only for loading skeletons)
-@keyframes vb-shimmer {
-  0% {
-    background-position: -600px 0;
-  }
-  100% {
-    background-position: 600px 0;
-  }
-}
-
-.skeleton-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.skeleton {
-  border-radius: var(--radius-sm);
-  background: linear-gradient(
-    90deg,
-    var(--bg-subtle) 0%,
-    var(--bg-elevated) 40%,
-    var(--bg-subtle) 100%
-  );
-  background-size: 600px 100%;
-  animation: vb-shimmer 1.4s infinite linear;
-
-  &--title {
-    height: 28px;
-    width: 280px;
-    max-width: 100%;
-  }
-
-  &--field {
-    height: 44px;
-    width: 100%;
-  }
-}
-
-.spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid color-mix(in oklch, var(--on-accent) 35%, transparent);
-  border-top-color: var(--on-accent);
-  border-radius: 50%;
-  animation: vb-spin 0.7s linear infinite;
-  flex-shrink: 0;
-
-  &--dark {
-    border-color: color-mix(in oklch, var(--text-2) 30%, transparent);
-    border-top-color: var(--text-2);
-  }
-}
-
-@keyframes vb-spin {
-  to {
-    transform: rotate(360deg);
   }
 }

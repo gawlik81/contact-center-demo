@@ -4,7 +4,12 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import pl from '../../../../../../../public/i18n/pl.json';
 import { NotificationService } from '../../../../../core/services/notification.service';
-import { VoicebotConfig, VoicebotConfigService } from '../../../services/voicebot-config.service';
+import {
+  VoicebotConfig,
+  VoicebotConfigService,
+  VoicebotTestResult,
+  VoicebotUsage,
+} from '../../../services/voicebot-config.service';
 import { VoicebotPageComponent } from './voicebot-page.component';
 
 // jsdom does not implement HTMLDialogElement.showModal/close.
@@ -66,6 +71,25 @@ function empty(): VoicebotConfig {
   });
 }
 
+function usage(): VoicebotUsage {
+  return {
+    available: true,
+    platformEnabled: true,
+    configured: true,
+    enabled: true,
+    activeCalls: 1,
+    maxConcurrentCalls: 3,
+    effectiveMaxConcurrentCalls: 3,
+    globalCeilingReached: false,
+    skippedToday: 0,
+    skippedLast7Days: 0,
+  };
+}
+
+function testResult(over: Partial<VoicebotTestResult> = {}): VoicebotTestResult {
+  return { success: true, errorCode: null, warnings: [], missing: [], hint: null, ...over };
+}
+
 const httpError = (status: number, error?: unknown) => new HttpErrorResponse({ status, error });
 
 describe('VoicebotPageComponent', () => {
@@ -79,6 +103,8 @@ describe('VoicebotPageComponent', () => {
     endPreviousToolSecret: ReturnType<typeof vi.fn>;
     setWebhookSecret: ReturnType<typeof vi.fn>;
     clearWebhookSecret: ReturnType<typeof vi.fn>;
+    getUsage: ReturnType<typeof vi.fn>;
+    testConnection: ReturnType<typeof vi.fn>;
   };
 
   const el = () => fixture.nativeElement as HTMLElement;
@@ -103,6 +129,8 @@ describe('VoicebotPageComponent', () => {
       endPreviousToolSecret: vi.fn(),
       setWebhookSecret: vi.fn(),
       clearWebhookSecret: vi.fn(),
+      getUsage: vi.fn().mockReturnValue(of(usage())),
+      testConnection: vi.fn().mockReturnValue(of(testResult())),
     };
     await TestBed.configureTestingModule({
       imports: [
@@ -125,7 +153,10 @@ describe('VoicebotPageComponent', () => {
     fixture.detectChanges();
   }
 
-  afterEach(() => localStorage.clear());
+  afterEach(() => {
+    vi.useRealTimers();
+    localStorage.clear();
+  });
 
   describe('states', () => {
     it('shows a loading skeleton until the config arrives', async () => {
@@ -677,6 +708,253 @@ describe('VoicebotPageComponent', () => {
       await setup(config());
       expect(q('[data-testid="vb-announcer"]')!.getAttribute('aria-live')).toBe('polite');
       expect(q('[data-testid="vb-status"]')!.textContent!.trim().length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('region change requires a new API key (FE-194)', () => {
+    const select = (value: string) => {
+      const el_ = q<HTMLSelectElement>('#vb-region')!;
+      el_.value = value;
+      el_.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+
+    it('blocks the save and explains it at the key field', async () => {
+      await setup(config());
+      select('EU');
+      expect(q('[data-testid="vb-key-region"]')).not.toBeNull();
+      click('[data-testid="vb-save"]');
+      await fixture.whenStable();
+      expect(svc.saveConfig).not.toHaveBeenCalled();
+      expect(q('#vb-api-key-error')!.textContent).toContain('Po zmianie regionu');
+      expect(q('#vb-api-key')!.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement?.id).toBe('vb-api-key');
+    });
+
+    it('saves once a key is typed', async () => {
+      await setup(config());
+      select('EU');
+      type('#vb-api-key', 'sk_eu');
+      component.onSubmit();
+      expect(svc.saveConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ region: 'EU', apiKey: 'sk_eu' }),
+      );
+    });
+
+    it('going back to the stored region lifts the requirement', async () => {
+      await setup(config());
+      select('EU');
+      select('US');
+      expect(q('[data-testid="vb-key-region"]')).toBeNull();
+      component.onSubmit();
+      expect(svc.saveConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not required when no key is stored', async () => {
+      await setup(empty());
+      select('EU');
+      component.onSubmit();
+      expect(svc.saveConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('puts a server errors.apiKey under the key field', async () => {
+      await setup(config());
+      svc.saveConfig.mockReturnValue(throwError(() => httpError(400, { errors: { apiKey: 'x' } })));
+      select('EU');
+      type('#vb-api-key', 'sk_eu');
+      component.onSubmit();
+      fixture.detectChanges();
+      expect(q('#vb-api-key-error')!.textContent).toContain('Po zmianie regionu');
+    });
+  });
+
+  describe('agentId rule (BE-330)', () => {
+    it.each(['agent 1', 'agent.1', 'agęnt', 'a/b'])('rejects %s', async (value) => {
+      await setup(config());
+      type('#vb-agent-id', value);
+      component.onSubmit();
+      fixture.detectChanges();
+      expect(svc.saveConfig).not.toHaveBeenCalled();
+      expect(q('#vb-agent-id-error')!.textContent).toContain('tylko litery');
+    });
+
+    it('does not block saving a stored id that predates the rule', async () => {
+      await setup(config({ agentId: 'legacy.id' }));
+      component.form.markAsDirty();
+      component.onSubmit();
+      expect(svc.saveConfig).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('test connection', () => {
+    it('sends only unsaved values and the region', async () => {
+      await setup(config());
+      click('[data-testid="vb-test"]');
+      expect(svc.testConnection).toHaveBeenCalledWith({
+        apiKey: null,
+        agentId: null,
+        region: 'US',
+      });
+      type('#vb-api-key', ' sk_x ');
+      type('#vb-agent-id', 'agent_new');
+      click('[data-testid="vb-test"]');
+      expect(svc.testConnection).toHaveBeenLastCalledWith({
+        apiKey: 'sk_x',
+        agentId: 'agent_new',
+        region: 'US',
+      });
+    });
+
+    it('does not call the API for invalid input', async () => {
+      await setup(config());
+      type('#vb-agent-id', 'bad id');
+      click('[data-testid="vb-test"]');
+      expect(svc.testConnection).not.toHaveBeenCalled();
+    });
+
+    it('sends no parallel requests', async () => {
+      await setup(config());
+      svc.testConnection.mockReturnValue(new Subject<VoicebotTestResult>());
+      click('[data-testid="vb-test"]');
+      click('[data-testid="vb-test"]');
+      expect(svc.testConnection).toHaveBeenCalledTimes(1);
+      expect(q('[data-testid="vb-test"]')!.getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it.each([
+      ['UNAUTHORIZED', 'uprawnienia'],
+      ['AGENT_NOT_FOUND', 'Nie znaleziono agenta'],
+      ['RATE_LIMITED', 'ElevenLabs ogranicza'],
+      ['TIMEOUT', 'na czas'],
+      ['UNREACHABLE', 'Nie można połączyć'],
+      ['UNKNOWN', 'nieznanego powodu'],
+      ['BRAND_NEW', 'nieznanego powodu'],
+      ['NOT_CONFIGURED', 'Brakuje'],
+    ])('shows a message for %s', async (errorCode, text) => {
+      await setup(config());
+      svc.testConnection.mockReturnValue(of(testResult({ success: false, errorCode })));
+      click('[data-testid="vb-test"]');
+      expect(q('[data-testid="vb-test-failed"]')!.textContent).toContain(text);
+    });
+
+    it('lists every warning, unknown ones included, without blocking the save', async () => {
+      await setup(config());
+      svc.testConnection.mockReturnValue(
+        of(
+          testResult({
+            warnings: [
+              'BURST_ENABLED',
+              'QUEUEING_ENABLED',
+              'AGENT_LIMIT_BELOW_OURS',
+              'NO_POST_CALL_WEBHOOK',
+              'TRANSCRIPT_EVENT_MISSING',
+              'NEW_ONE',
+            ],
+          }),
+        ),
+      );
+      click('[data-testid="vb-test"]');
+      const items = el().querySelectorAll('[data-testid="vb-test-warnings"] li');
+      expect(items.length).toBe(6);
+      expect(items[0].textContent).toContain('burst');
+      expect(items[5].textContent).toContain('NEW_ONE');
+      component.form.markAsDirty();
+      component.onSubmit();
+      expect(svc.saveConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the result when a tested value changes', async () => {
+      await setup(config());
+      click('[data-testid="vb-test"]');
+      expect(q('[data-testid="vb-test-success"]')).not.toBeNull();
+      type('#vb-agent-id', 'agent_other');
+      expect(q('[data-testid="vb-test-success"]')).toBeNull();
+    });
+
+    it.each([
+      [0, 'brak połączenia z serwerem'],
+      [500, 'Nie udało się wykonać testu'],
+      [403, 'brak uprawnień'],
+    ])('keeps a request failure (%i) apart from a test result', async (status, text) => {
+      await setup(config());
+      svc.testConnection.mockReturnValue(throwError(() => httpError(status)));
+      click('[data-testid="vb-test"]');
+      expect(q('[data-testid="vb-test-request-failed"]')!.textContent).toContain(text);
+      expect(q('[data-testid="vb-test-failed"]')).toBeNull();
+    });
+
+    it('429 blocks the button for the announced time', async () => {
+      await setup(config());
+      vi.useFakeTimers();
+      svc.testConnection.mockReturnValue(
+        throwError(() => httpError(429, { retryAfterSeconds: 40 })),
+      );
+      click('[data-testid="vb-test"]');
+      expect(q('[data-testid="vb-test-request-failed"]')!.textContent).toContain('40 s');
+      const button = q<HTMLButtonElement>('[data-testid="vb-test"]')!;
+      // aria-disabled, not disabled: the focus stays on the button.
+      expect(button.disabled).toBe(false);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      click('[data-testid="vb-test"]');
+      expect(svc.testConnection).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(40_000);
+      fixture.detectChanges();
+      expect(button.getAttribute('aria-disabled')).toBeNull();
+      expect(el().textContent).toContain('Możesz ponownie przetestować');
+    });
+
+    it('a 400 marks the field', async () => {
+      await setup(config());
+      svc.testConnection.mockReturnValue(
+        throwError(() => httpError(400, { errors: { agentId: 'x' } })),
+      );
+      click('[data-testid="vb-test"]');
+      expect(q('#vb-agent-id')!.getAttribute('aria-invalid')).toBe('true');
+    });
+
+    it('drops the result after the configuration is deleted', async () => {
+      await setup(config());
+      click('[data-testid="vb-test"]');
+      expect(q('[data-testid="vb-test-success"]')).not.toBeNull();
+      svc.getConfig.mockReturnValue(of(empty()));
+      click('[data-testid="vb-delete"]');
+      (q('app-confirm-dialog .btn-danger') as HTMLElement).click();
+      fixture.detectChanges();
+      expect(q('[data-testid="vb-empty"]')).not.toBeNull();
+      expect(q('[data-testid="vb-test-success"]')).toBeNull();
+    });
+
+    it.each([
+      ['a typed value', () => type('#vb-agent-id', 'agent_other')],
+      [
+        'the stored configuration',
+        () => {
+          svc.getConfig.mockReturnValue(of(config({ version: 5 })));
+          component.reload();
+          fixture.detectChanges();
+        },
+      ],
+    ])('ignores an answer when %s changed during the request', async (_what, change) => {
+      await setup(config());
+      const pending = new Subject<VoicebotTestResult>();
+      svc.testConnection.mockReturnValue(pending);
+      click('[data-testid="vb-test"]');
+      change();
+      pending.next(testResult());
+      pending.complete();
+      fixture.detectChanges();
+      expect(q('[data-testid="vb-test-success"]')).toBeNull();
+      expect(component.testRequest()).toBeDefined();
+      expect(q('[data-testid="vb-test"]')!.getAttribute('aria-disabled')).toBeNull();
+    });
+
+    it('without the AI permission test and usage are disabled and call nothing', async () => {
+      await setup(config({ aiAgentsAllowed: false }));
+      expect(q<HTMLButtonElement>('[data-testid="vb-test"]')!.disabled).toBe(true);
+      expect(q<HTMLButtonElement>('[data-testid="vb-usage-refresh"]')!.disabled).toBe(true);
+      expect(q('[data-testid="vb-usage-disabled"]')).not.toBeNull();
+      expect(svc.getUsage).not.toHaveBeenCalled();
+      expect(svc.testConnection).not.toHaveBeenCalled();
     });
   });
 });

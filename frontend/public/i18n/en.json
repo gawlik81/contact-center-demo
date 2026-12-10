@@ -3294,7 +3294,8 @@
       "apiKeyKeepHint": "Leave empty to keep the saved key. Enter a new key to replace it.",
       "apiKeyNewHint": "Paste the API key from ElevenLabs. It cannot be read back after saving.",
       "apiKeyPermissions": "The key should have read and write access to Agents (convai).",
-      "regionUnknown": "The saved region is not in the list of known regions. It stays unchanged until you change it."
+      "regionUnknown": "The saved region is not in the list of known regions. It stays unchanged until you change it.",
+      "apiKeyRegionHint": "Region changed: enter an API key from the new region. The saved key is never sent to another region."
     },
     "limit": {
       "title": "Concurrent call limit",
@@ -3309,7 +3310,7 @@
     },
     "errors": {
       "required": "This field is required.",
-      "agentId": "Agent ID: up to 100 characters, no spaces or control characters.",
+      "agentId": "Agent ID: letters, digits, \"_\" and \"-\" only, up to 100 characters.",
       "apiKey": "API key: up to 512 characters, no spaces or non-ASCII characters.",
       "limit": "Enter a whole number from 0 to {{max}}.",
       "server": {
@@ -3317,7 +3318,8 @@
         "agentId": "The server rejected the agent ID.",
         "apiKey": "The server rejected the API key.",
         "maxConcurrentCalls": "The server rejected the limit: enter a number from 0 to 1000 or choose \"No limit\"."
-      }
+      },
+      "apiKeyRegion": "After changing the region, enter an API key from that region."
     },
     "secrets": {
       "title": "Secrets",
@@ -3370,6 +3372,64 @@
       "delete": "Delete voicebot configuration",
       "confirm": "Delete the voicebot configuration together with the API key and secrets? This cannot be undone.",
       "deleted": "Voicebot configuration deleted."
+    },
+    "test": {
+      "action": "Test connection",
+      "running": "Testing...",
+      "hint": "Checks the key and the agent, including values you have not saved. It places no call, costs nothing and saves nothing.",
+      "success": "Connection works: the key can read the agent.",
+      "warningsTitle": "The connection works, but check these ElevenLabs settings",
+      "warnings": {
+        "BURST_ENABLED": "Bursting is enabled on the agent: calls above the plan limit cost twice as much.",
+        "QUEUEING_ENABLED": "The ElevenLabs queue is enabled on the agent. We recommend turning it off: callers should wait in your agent queue.",
+        "AGENT_LIMIT_BELOW_OURS": "The agent's concurrency limit in ElevenLabs is lower than the limit saved here.",
+        "NO_POST_CALL_WEBHOOK": "The agent has no post-call webhook: transcripts will not be saved.",
+        "TRANSCRIPT_EVENT_MISSING": "The post-call webhook does not send the transcript event: transcripts will not be saved.",
+        "unknown": "Another ElevenLabs warning ({{code}}). Check the agent configuration."
+      },
+      "errors": {
+        "NOT_CONFIGURED": "The agent ID and the API key are missing.",
+        "missingApiKey": "The API key is missing. After a region change, enter a key from the new region.",
+        "missingAgentId": "The agent ID is missing.",
+        "UNAUTHORIZED": "ElevenLabs rejected the API key. Check the key, its permissions (agents, convai) and that it matches the selected region.",
+        "AGENT_NOT_FOUND": "No agent with this ID was found in the selected region.",
+        "RATE_LIMITED": "ElevenLabs is limiting requests. Try again in a moment.",
+        "TIMEOUT": "ElevenLabs did not respond in time. Try again.",
+        "UNREACHABLE": "Cannot connect to ElevenLabs. Try again later.",
+        "UNKNOWN": "The test failed for an unknown reason. Try again."
+      },
+      "request": {
+        "network": "The test did not run: no connection to the server.",
+        "rateLimited": "Too many tests. Try again in about {{seconds}} s.",
+        "forbidden": "The test did not run: you do not have permission.",
+        "validation": "The test did not run: fix the highlighted fields.",
+        "generic": "The test could not be run. Try again."
+      },
+      "available": "You can test the connection again."
+    },
+    "usage": {
+      "title": "Usage",
+      "refresh": "Refresh",
+      "refreshed": "Usage data refreshed.",
+      "loading": "Loading usage",
+      "loadError": "Could not load usage data.",
+      "stale": "Could not refresh. Showing the last data received.",
+      "unavailable": "Usage data is temporarily unavailable.",
+      "notAllowed": "Usage data is unavailable because AI agents are not enabled for your organization.",
+      "active": "Active bot calls",
+      "ofLimit": "{{active}} of {{limit}}",
+      "ourLimit": "Your organization's limit",
+      "unlimited": "No organization limit",
+      "paused": "Bot paused (limit 0)",
+      "notConfigured": "Not configured",
+      "skippedToday": "Handed over due to the limit: today",
+      "skippedWeek": "Handed over due to the limit: 7 days",
+      "provider": "On the ElevenLabs side",
+      "providerNote": "Indicative",
+      "ceilingReached": "The platform-wide limit is reached: new calls may go to your agents.",
+      "platformDisabled": "The voicebot is temporarily disabled across the platform.",
+      "botDisabled": "The voicebot is turned off: calls go to your agents.",
+      "updatedAt": "As of {{time}}. Days are counted in UTC."
     }
   }
 }

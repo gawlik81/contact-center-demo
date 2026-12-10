@@ -1527,6 +1527,7 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 
 - [ ] Swagger UI wyłączone (`springdoc.swagger-ui.enabled: false` w `application-prod.yml`)
 - [ ] Actuator dostępny tylko z sieci wewnętrznej (Nginx `deny all` dla `/actuator`)
+- [ ] Actuator poza `health` tylko dla `SUPER_ADMIN` (`SecurityConfig`; `AGENT`/`SUPERVISOR`/`ADMIN` dostają 403). `/actuator/health` zostaje publiczny dla healthchecków
 - [ ] `guest` user usunięty z RabbitMQ
 - [ ] Firewall blokuje porty 5432, 6379, 5672, 9000, 8123 z zewnątrz (`ufw status`)
 - [ ] `JWT_SECRET` ma co najmniej 64 znaki losowe (`openssl rand -base64 64`)
@@ -2446,6 +2447,10 @@ tylko retencja `CONTACT_INTERACTIONS`. Do czasu uzupełnienia wyłącznie dane t
 - `VOICEBOT_PLATFORM_SLOT_TTL` (domyślnie `PT45M`, minimum 5 min) to ZABEZPIECZENIE, nie normalna ścieżka: slot zwalnia koniec strumienia, eskalacja, post-call i terminalny status Twilio. TTL MUSI być dłuższy niż najdłuższa rozmowa, na jaką pozwala agent w ElevenLabs (max conversation duration); rozmowa dłuższa traci slot (brak heartbeat). Poniżej 30 min aplikacja loguje ostrzeżenie przy starcie.
 - Awaria Redis: nowe rozmowy trafiają do kolejki konsultantów (także dla tenantów bez limitu), rozmowy w toku nie są przerywane.
 - Status Twilio bez `tenantId` w URL-u nie zwalnia slotu (zostają stream-end, post-call i TTL); upewnij się, że StatusCallback numeru niesie `?tenantId=`.
+- Metryki dla operatora (BE-329; nazwy w Micrometerze, w nawiasach w zapisie Prometheusa): gauge `voicebot.slots.active` (`voicebot_slots_active`) to rozmowy z botem w toku na całej platformie, bez tagu tenanta; wartość pochodzi ze wspólnego Redis, więc przy wielu instancjach agreguj przez `max()`, nie `sum()` (`NaN` = Redis nieczytelny). Liczniki `voicebot.slots.rejected` mają tag `reason` (`TENANT_LIMIT`, `GLOBAL_CEILING`, `PAUSED`, `UNAVAILABLE`, `INVALID_LIMIT`).
+- Alert: przyrost `voicebot_slots_rejected_total{reason="GLOBAL_CEILING"}` > 0 (np. `increase(...[5m]) > 0`): osiągnięto sufit platformy `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS` i rozmowy omijają bota. Alert warto mieć też na `reason="UNAVAILABLE"` (Redis).
+- Jak te metryki odczytać: wszystko pod `/actuator/**` poza `health` wymaga tokenu `SUPER_ADMIN` (`Authorization: Bearer …`), np. `GET /actuator/metrics/voicebot.slots.active`; Nginx dodatkowo wpuszcza `/actuator` tylko z localhost i sieci Docker. Zapis w formacie Prometheusa (`/actuator/prometheus`, profil `prod`) istnieje tylko przy `PROMETHEUS_ENABLED=true` (domyślnie `false`), a scraper też musi wysłać token `SUPER_ADMIN`. Aplikacja nie ma statycznego tokenu dla scrapera (token dostępowy wygasa), więc ciągłe zbieranie wymaga osobnego rozwiązania (np. proxy odświeżającego token albo osobny port zarządzania), którego jeszcze nie ma.
+- Administrator tenanta widzi własne wykorzystanie w `GET /api/supervisor/voicebot-config/usage`.
 
 ## 32. Krok 7 — Uruchomienie tunelu ngrok
 

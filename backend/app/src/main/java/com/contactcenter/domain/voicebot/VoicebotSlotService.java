@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot;
 
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 
@@ -49,6 +50,12 @@ public interface VoicebotSlotService {
      * per-day Redis counter read by BE-329. Best effort: never throws.
      */
     void recordSkipped(UUID tenantId, String reason);
+
+    /** Calls skipped because of the limit or pause: today (UTC) and in the last 7 days including today. */
+    record SkippedCalls(long today, long last7Days) {}
+
+    /** Reads the counters written by {@link #recordSkipped}; zeros when there is no data, empty when Redis fails. */
+    Optional<SkippedCalls> skippedCalls(UUID tenantId);
 
     /** Slots of the tenant that have not expired; empty when Redis cannot be read. */
     OptionalLong activeCount(UUID tenantId);

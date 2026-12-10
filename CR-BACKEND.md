@@ -8032,3 +8032,40 @@ _None identified._ Zapis przez `TenantAwareRepository` z `assertSameTenant`, `Te
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — Rdzeń importu jest poprawny i dobrze przetestowany; do uzupełnienia strażnik metody systemowej, wycofanie w DEPLOYMENT.md i ryzyko pozostawionej flagi.
+
+## Review: BE-329 (GET /api/supervisor/voicebot-config/usage, gauge voicebot.slots.active) — 2026-12-10
+
+Zakres: niezacommitowane zmiany na `feature/tenant-voicebot-config` (VoicebotUsage*, ElevenLabsLiveCount, ElevenLabsClient#fetchLiveCount, VoicebotSlotServiceImpl, testy, DEPLOYMENT.md).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Brak blokerów.
+
+### ⚠️ Security Concerns
+- **[MEDIUM] [VoicebotSlotServiceImpl.java:112, SecurityConfig.java:173]** Gauge `voicebot.slots.active` jest czytelny przez `GET /actuator/metrics/voicebot.slots.active` dla każdego uwierzytelnionego użytkownika dowolnego tenanta (także AGENT): `/actuator/**` ma tylko `authenticated()`, a `metrics` jest wystawione w `application.yml` i `application-prod.yml`. To liczba rozmów całej platformy, wbrew kryterium 1 (liczby innych tenantów niewidoczne nawet pośrednio). Wniosek z analizy konfiguracji, nie wykonany na żywej aplikacji. Poprawka: po regule `health` dać `.requestMatchers("/actuator/**").hasRole("SUPER_ADMIN")` plus test z pełnym `SecurityConfig`.
+- **[HIGH, sprzed ticketu, osobne zadanie] [application.yml:143]** Ta sama reguła dotyczy `loggers` (POST zmienia poziomy logowania) i `env`, o ile obowiązuje bazowa lista ekspozycji (prod zawęża do health, info, metrics, prometheus).
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Brak nowego repozytorium; serwis sprawdza `tenantId` względem `TenantContext`; brak granicy async (wywołanie HTTP na wątku żądania); klucz cache zawiera `tenantId`; `/api/supervisor/voicebot-config/**` ma `hasRole("ADMIN")`, brak hierarchii ról.
+
+### 🔧 Improvements & Suggestions
+- **[MEDIUM] [ElevenLabsLiveCountTest]** Brak testu współbieżności, czyli głównej obietnicy klasy (single-flight): N wątków przy opóźnionym stubie ma dać 1 żądanie i wszystkim ten sam wynik. Warto też sprawdzić, że po timeoucie drugie wywołanie nie wychodzi na zewnątrz i że klucz API nie trafia do logów (appender przy DEBUG).
+- **[LOW] [ElevenLabsLiveCount.java:20,52]** Klucz `(tenantId, version)` nie rozróżnia konfiguracji usuniętej i utworzonej na nowo (`@Version` startuje od zera). Przez maks. 15 s może wrócić liczba starego agenta tego samego tenanta. Dodać do klucza `agentId` (opcjonalnie region) albo poprawić Javadoc.
+- **[LOW] [ElevenLabsLiveCount.java:70]** Trwałe 401/timeout widać tylko na DEBUG i nie ma metryki; operator nie dowie się o złym kluczu. Licznik błędów (tag z rodzajem, bez tenanta) lub WARN z `PerTenantWarnLimiter`.
+- **[LOW] [VoicebotSlotServiceImpl.java:196-199]** Odczyt strony to do 9 sekwencyjnych komend Redis; przy wolnym, ale nie padniętym Redis opóźnienia się sumują. Pipeline lub jeden skrypt dla 7 kluczy.
+- **[LOW] [VoicebotSlotServiceImpl.java:230]** Przy awarii Redis każdy odczyt gauge'a loguje WARN i czeka do timeoutu (2 s). Dla odczytu metryki rozważyć DEBUG lub limiter.
+- **[LOW] [DEPLOYMENT.md]** Alerty w zapisie Prometheusa wymagają `PROMETHEUS_ENABLED=true` (domyślnie false), a scraper musi przejść uwierzytelnienie `/actuator/**`. Dopisać, jak operator faktycznie czyta te metryki.
+- **[LOW] [VoicebotUsageSlotsIntegrationTest.java:72]** Komentarz mówi "8 days ago", a zapis jest 7 dni wstecz (poprawna granica okna).
+- **[INFO]** Przy pełnej awarii Redis `JwtAuthFilter` odpowiada 401, więc `available=false` nie jest wtedy osiągalne, a frontend potraktuje to jak wygaśnięcie sesji. Opisane w tickecie, zachowanie sprzed zmiany; FE-194 powinno to uwzględnić.
+
+### ✅ Positive Observations
+- Single-flight na `AsyncCache` z HTTP poza blokadą mapy; błędy też cache'owane przez 15 s, więc brak lawiny żądań na instancję.
+- Czas żądania do ElevenLabs ograniczony do min(read-timeout, 2 s) razem z odczytem body; redirecty wyłączone; klucz tylko w nagłówku, komunikaty wyjątków bez klucza i body; `agent_id` zakodowany w URL.
+- Brak wywołań wychodzących przy kill switchu, wyłączonym bocie, niepełnej konfiguracji i braku uprawnienia AI.
+- "Wszystko albo nic" dla liczników Redis; usługa celowo bez transakcji.
+- Kontrakt JSON sprawdzony w trybie STRICT; zgodność z `VoicebotSlotService` i awaria Redis na prawdziwym Redisie przez `TcpForwarder`.
+
+### Weryfikacja
+Nie uruchamiano ponownie; raporty surefire nowsze niż źródła: 19 testów BE-329, 0 błędów. Bez wywołań ElevenLabs.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — APPROVE z poprawkami: przed zamknięciem zawęzić `/actuator/**` (inaczej kryterium 1 nie jest w pełni spełnione) i dodać test single-flight; reszta opcjonalna.

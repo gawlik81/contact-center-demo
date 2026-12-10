@@ -259,7 +259,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-326 | Post-call webhook: podpis HMAC sekretem tenanta | ✅ Ukończone |
 | BE-327 | Licznik aktywnych sesji bota (Redis): per tenant i sufit platformy | ✅ Ukończone |
 | BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | ✅ Zrobione |
-| BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ⬜ Do zrobienia |
+| BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ✅ Zrobione |
 | BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ⬜ Do zrobienia |
 | BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ✅ Zrobione |
 | BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ⬜ Do zrobienia |
@@ -13650,18 +13650,54 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-327, BE-328
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-35)
+**Status:** ✅ Zrobione (2026-12-10; EPIC-35): code review (`CR-BACKEND.md`), uwagi poprawione, `mvn clean verify` (5586 testów)
 **Blokuje:** FE-194
 **Agent:** `backend-dev-expert`
 
 **Opis:** Endpoint tylko do odczytu (`ADMIN`) zwracający: `activeCalls`, `maxConcurrentCalls`, `effectiveMaxConcurrentCalls`, `globalCeilingReached` (bool, bez ujawniania liczb innych tenantów), `skippedToday` i `skippedLast7Days` (z liczników Redis `voicebot:skipped:{tenantId}:{yyyyMMdd}` TTL 8 dni, inkrementowanych w BE-328), `peakActiveToday` (opcjonalnie). Brak danych osobowych i identyfikatorów rozmów w odpowiedzi. Gauge platformowy `voicebot.slots.active` (bez tagu tenanta) dla operatora; opis w `DEPLOYMENT.md` (alert: `rejected{reason=global_ceiling}` > 0). **Użycie po stronie ElevenLabs (wynik BE-318):** opcjonalnie pole `providerLiveCount` z `GET /v1/convai/analytics/live-count?agent_id=…` (poglądowe, cache kilkanaście sekund, nie na każde żądanie, zawężone do agenta tenanta). Limitu workspace nie da się odczytać z API, więc odpowiedź i UI nie obiecują „X z Y” po stronie ElevenLabs; wiarygodny jest tylko nasz licznik slotów względem naszego limitu.
 
 **Kryteria akceptacji:**
-- [ ] Odpowiedź zawiera wyłącznie dane własnego tenanta; liczby innych tenantów niewidoczne nawet pośrednio (poza flagą `globalCeilingReached`)
-- [ ] Wartości zgodne z `VoicebotSlotService` po serii rozmów (test); brak danych → zera, nie błąd
-- [ ] Redis niedostępny → 200 z polem `available=false`, nie 500
-- [ ] Tylko `ADMIN` (403 dla pozostałych ról)
-- [ ] `providerLiveCount` jest opcjonalne: błąd, 401 lub timeout ElevenLabs daje brak pola, nie błąd całego endpointu; brak wywołania przy braku konfiguracji
+- [x] Odpowiedź zawiera wyłącznie dane własnego tenanta; liczby innych tenantów niewidoczne nawet pośrednio (poza flagą `globalCeilingReached`)
+- [x] Wartości zgodne z `VoicebotSlotService` po serii rozmów (test); brak danych → zera, nie błąd
+- [x] Redis niedostępny → 200 z polem `available=false`, nie 500
+- [x] Tylko `ADMIN` (403 dla pozostałych ról)
+- [x] `providerLiveCount` jest opcjonalne: błąd, 401 lub timeout ElevenLabs daje brak pola, nie błąd całego endpointu; brak wywołania przy braku konfiguracji
+
+**Kontrakt odpowiedzi (dla FE-194):** `GET /api/supervisor/voicebot-config/usage`, rola `ADMIN` (401 bez tokenu, 403 dla pozostałych ról), `Cache-Control: no-store`, brak parametrów (tenant z tokenu).
+
+```json
+{
+  "available": true,
+  "platformEnabled": true,
+  "configured": true,
+  "enabled": true,
+  "activeCalls": 2,
+  "maxConcurrentCalls": 5,
+  "effectiveMaxConcurrentCalls": 5,
+  "globalCeilingReached": false,
+  "skippedToday": 1,
+  "skippedLast7Days": 7,
+  "providerLiveCount": 2
+}
+```
+
+| Pole | Typ | Znaczenie |
+|---|---|---|
+| `available` | boolean | `false` = Redis nieczytelny; wtedy `activeCalls`, `globalCeilingReached`, `skippedToday`, `skippedLast7Days` są `null` |
+| `platformEnabled` | boolean | `false` = kill switch platformy |
+| `configured` / `enabled` | boolean | czy tenant ma konfigurację / przełącznik bota (`false` bez konfiguracji). Uprawnienie AI: `aiAgentsAllowed` z `GET …/voicebot-config` |
+| `activeCalls` | number \| null | rozmowy z botem w toku (0 gdy brak danych) |
+| `maxConcurrentCalls` | number \| null | limit tenanta; `null` = bez limitu albo brak konfiguracji (rozróżnia `configured`), `0` = wstrzymany |
+| `effectiveMaxConcurrentCalls` | number \| null | min(limit tenanta, sufit platformy), jak w `GET …/voicebot-config`; `null` = żadnego |
+| `globalCeilingReached` | boolean \| null | osiągnięty sufit platformy (`false` bez sufitu) |
+| `skippedToday` / `skippedLast7Days` | number \| null | rozmowy pominięte z powodu limitu lub pauzy (doby UTC, 7 dni łącznie z dziś) |
+| `providerLiveCount` | number, pole opcjonalne | rozmowy agenta wg ElevenLabs (orientacyjnie, cache 15 s). Pole nieobecne przy błędzie, 401, timeoucie, braku lub niekompletnej konfiguracji, wyłączonym bocie, braku uprawnienia AI i kill switchu |
+
+Wszystkie pola poza `providerLiveCount` są zawsze obecne (jawne `null`).
+
+**Uwagi z realizacji:** `peakActiveToday` pominięte (wymagałoby zmiany skryptu Lua). Przy pełnej awarii Redis żądanie nie dojdzie do endpointu, bo `JwtAuthFilter` nie może sprawdzić unieważnienia tokenu i odpowiada 401 (istniejące zachowanie, niezmienione); `available=false` dotyczy błędów odczytu liczników po uwierzytelnieniu.
+
+**Poprawki po review (2026-12-10):** `/actuator/**` poza `health` tylko dla `SUPER_ADMIN` (wcześniej dowolny zalogowany, także `AGENT`, czytał metryki całej platformy oraz mógł zmieniać poziomy logów przez `loggers`; test `ActuatorAccessSecurityMvcTest`); testy single-flight i braku klucza API w logach; klucz cache `providerLiveCount` zawiera też region i agenta; `DEPLOYMENT.md` opisuje dostęp do metryk. Uwagi LOW nie objęte zleceniem (metryka błędów live-count, pipeline odczytów Redis, poziom logu gauge'a) pozostają otwarte.
 
 **Definicja ukończenia (DoD):** testy MockMvc, code review.
 **Zależności:** `Zależy od` BE-327, BE-328; `Blokuje` FE-194.

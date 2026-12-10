@@ -178,3 +178,4 @@
 - [BE-324 sciezka glosowa na konfiguracji tenanta (EPIC-35)](project_be324_voicebot_multitenant_flow.md) — most PoC usuniety, stream-end poza kill switchem, env VOICEBOT_PLATFORM_BASEURLS_US
 - [BE-325/BE-326 trasy per tenant (EPIC-35)](project_be325_be326_tenant_webhooks.md) — VoicebotWebhookAuthenticator, budzet porazek, tool+disabled=401, post-call przyjmuje disabled
 - [BE-327/BE-328 sloty rozmow z botem (EPIC-35)](project_be327_be328_voicebot_slots.md) — Lua ZSET, ConnectResult, miejsca zwolnienia slotu, pulapki testow
+- [BE-329 usage voicebota](project_be329_voicebot_usage.md) — kontrakt, providerLiveCount, gauge, pelna awaria Redis = 401

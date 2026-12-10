@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot;
 
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import lombok.extern.slf4j.Slf4j;
@@ -13,6 +14,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 
@@ -38,6 +40,8 @@ public class VoicebotSlotServiceImpl implements VoicebotSlotService {
     static final String METRIC_REJECTED = "voicebot.slots.rejected";
     static final String METRIC_RELEASED = "voicebot.slots.released";
     static final String METRIC_SCRIPT = "voicebot.slots.script";
+    static final String METRIC_ACTIVE = "voicebot.slots.active";
+    private static final int SKIPPED_DAYS = 7;
     public static final String TENANT_KEY_PREFIX = "voicebot:{slots}:tenant:";
     public static final String GLOBAL_KEY = "voicebot:{slots}:all";
 
@@ -104,6 +108,10 @@ public class VoicebotSlotServiceImpl implements VoicebotSlotService {
         this.meters = meters;
         this.clock = clock;
         this.scriptTimer = Timer.builder(METRIC_SCRIPT).description("Duration of the slot acquire script").register(meters);
+        // Platform-wide, no tenant tag. Read from the shared Redis: every instance reports the same value.
+        Gauge.builder(METRIC_ACTIVE, this, VoicebotSlotServiceImpl::activeGaugeValue)
+                .description("Bot calls in progress on the whole platform (NaN when Redis cannot be read)")
+                .register(meters);
     }
 
     @Override
@@ -174,12 +182,34 @@ public class VoicebotSlotServiceImpl implements VoicebotSlotService {
             return;
         }
         try {
-            String day = LocalDate.now(clock).format(DateTimeFormatter.BASIC_ISO_DATE);
-            redis.execute(INCR_SKIPPED, List.of(SKIPPED_KEY_PREFIX + tenantId + ":" + day), reason,
+            redis.execute(INCR_SKIPPED, List.of(skippedKey(tenantId, LocalDate.now(clock))), reason,
                     String.valueOf(SKIPPED_TTL.toSeconds()));
         } catch (RuntimeException e) {
             log.warn("[VoicebotSlots] Skipped-call counter not updated: error={}", e.getClass().getSimpleName());
         }
+    }
+
+    @Override
+    public Optional<SkippedCalls> skippedCalls(UUID tenantId) {
+        try {
+            LocalDate today = LocalDate.now(clock);
+            long todayCount = skippedOn(tenantId, today);
+            long total = todayCount;
+            for (int i = 1; i < SKIPPED_DAYS; i++) {
+                total += skippedOn(tenantId, today.minusDays(i));
+            }
+            return Optional.of(new SkippedCalls(todayCount, total));
+        } catch (RuntimeException e) {
+            log.warn("[VoicebotSlots] Skipped-call counters not readable: error={}", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    /** Sum over all reasons (CAPACITY, PAUSED) of one day; 0 when there is no key. */
+    private long skippedOn(UUID tenantId, LocalDate day) {
+        return redis.opsForHash().values(skippedKey(tenantId, day)).stream()
+                .mapToLong(value -> Long.parseLong(value.toString()))
+                .sum();
     }
 
     @Override
@@ -227,6 +257,15 @@ public class VoicebotSlotServiceImpl implements VoicebotSlotService {
             return Acquisition.PAUSED;
         }
         return Acquisition.UNAVAILABLE;
+    }
+
+    private double activeGaugeValue() {
+        OptionalLong count = activeCountGlobal();
+        return count.isPresent() ? count.getAsLong() : Double.NaN;
+    }
+
+    private static String skippedKey(UUID tenantId, LocalDate day) {
+        return SKIPPED_KEY_PREFIX + tenantId + ":" + day.format(DateTimeFormatter.BASIC_ISO_DATE);
     }
 
     private static String tenantKey(UUID tenantId) {

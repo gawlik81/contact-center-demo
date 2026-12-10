@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -40,7 +41,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /**
- * HTTP client of the ElevenLabs "register Twilio call" (BE-304) and "get conversation" (BE-308) endpoints.
+ * HTTP client of the ElevenLabs "register Twilio call" (BE-304), "get conversation" (BE-308) and "live count"
+ * (BE-329) endpoints.
  *
  * <p>Multi-tenant (BE-323): the API key, agent id and region come with every call from the tenant's
  * {@link VoicebotRuntimeConfig}; the base URL comes only from the platform's region map, never from the tenant. The
@@ -58,6 +60,7 @@ class ElevenLabsClient {
 
     private static final String REGISTER_CALL_PATH = "/v1/convai/twilio/register-call";
     private static final String CONVERSATIONS_PATH = "/v1/convai/conversations/";
+    private static final String LIVE_COUNT_PATH = "/v1/convai/analytics/live-count?agent_id=";
     private static final String API_KEY_HEADER = "xi-api-key";
     /** System tool by which the agent hangs up on purpose. */
     private static final String END_CALL_TOOL = "end_call";
@@ -138,8 +141,7 @@ class ElevenLabsClient {
         if (conversationId == null || !CONVERSATION_ID.matcher(conversationId).matches()) {
             throw new ElevenLabsException("unusable conversation id");
         }
-        Duration timeout = platform.getReadTimeout().compareTo(MAX_LOOKUP_TIMEOUT) < 0
-                ? platform.getReadTimeout() : MAX_LOOKUP_TIMEOUT;
+        Duration timeout = lookupTimeout();
         HttpRequest request = request(config, CONVERSATIONS_PATH + conversationId, timeout)
                 .GET()
                 .build();
@@ -161,6 +163,37 @@ class ElevenLabsClient {
                 .replaceAll("\\p{Cntrl}", " ");
         return new Conversation(KNOWN_STATUSES.contains(status) ? status : "other", endedByAgent,
                 reason.substring(0, Math.min(reason.length(), MAX_REASON_LENGTH)));
+    }
+
+    /**
+     * Number of conversations in progress with the agent of the tenant, as ElevenLabs sees it (BE-329, informative).
+     *
+     * @throws ElevenLabsException when it cannot be read; messages never quote the response
+     */
+    long fetchLiveCount(VoicebotRuntimeConfig config) {
+        if (config == null || config.agentId() == null) {
+            throw new ElevenLabsException("voicebot configuration without region or agent");
+        }
+        Duration timeout = lookupTimeout();
+        HttpRequest request = request(config,
+                LIVE_COUNT_PATH + URLEncoder.encode(config.agentId(), StandardCharsets.UTF_8), timeout)
+                .GET()
+                .build();
+        JsonNode count;
+        try {
+            count = objectMapper.readTree(send(request, timeout, "live-count")).path("count");
+        } catch (JacksonException e) {
+            throw new ElevenLabsException("live-count did not return JSON");
+        }
+        if (!count.isIntegralNumber() || count.asLong() < 0) {
+            throw new ElevenLabsException("live-count returned no usable count");
+        }
+        return count.asLong();
+    }
+
+    private Duration lookupTimeout() {
+        return platform.getReadTimeout().compareTo(MAX_LOOKUP_TIMEOUT) < 0
+                ? platform.getReadTimeout() : MAX_LOOKUP_TIMEOUT;
     }
 
     private String requestBody(VoicebotRuntimeConfig config, String from, String to,

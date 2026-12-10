@@ -69,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 6 | 0 | 6 | — |
-| **RAZEM** | | **260** | **3** | **72** | **3** | **338** | |
+| **RAZEM** | | **265** | **2** | **69** | **3** | **339** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -13627,7 +13627,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-324, BE-327
-**Status:** 🔧 W toku (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5526 testów); zostaje próba właściciela na local-demo (dwie równoległe rozmowy przy limicie 1)
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5526 testów); próba właściciela na local-demo (dwie równoległe rozmowy przy limicie 1) wykonana (2026-12-10, commit 11c81921)
 **Blokuje:** BE-329, BE-332
 **Agent:** `backend-dev-expert`
 
@@ -13779,7 +13779,7 @@ Błędy: 400 (`errors.apiKey` / `errors.agentId` / `errors.region`; `agentId` ty
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-324, BE-325, BE-326
-**Status:** 🔧 W toku (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5559 testów); zostaje próba właściciela na local-demo (import, podmiana adresów w ElevenLabs, próbna rozmowa)
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5559 testów); próba właściciela na local-demo (import, podmiana adresów w ElevenLabs, próbna rozmowa) wykonana (2026-12-10, commit 11c81921)
 **Blokuje:** BE-333
 **Agent:** `backend-dev-expert`
 
@@ -13890,7 +13890,7 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 **Złożoność:** M
 **Zależy od:** brak
 **Status:** ⬜ Do zrobienia (założony 2026-12-08 na prośbę właściciela, z analizy kodu przy BE-313)
-**Blokuje:** brak; powiązane: BE-307 ✅ (zabezpieczenie w ścieżce ElevenLabs), BE-313 ⬜
+**Blokuje:** brak; powiązane: BE-307 ✅ (zabezpieczenie w ścieżce ElevenLabs), BE-313 ✅
 **Agent:** `backend-dev-expert` (przy migracji także `db-schema-architect`)
 
 **Opis:** `anonymize_customer` (ostatnia wersja: V146) zeruje `contact.recording_url`, `notes`, `remote_address`, `channel_metadata`, usuwa transkrypty i podsumowania AI, a po commicie `GdprServiceImpl` kasuje z S3 tylko klucze istniejące w chwili anonimizacji. `TwilioRecordingDownloadServiceImpl#downloadAndStoreSync` nie sprawdza anonimizacji i po niej: (1) wysyła nagranie do S3, (2) ustawia z powrotem `recording_url`, (3) przy włączonym voicebocie Whisper zapisuje transkrypt.

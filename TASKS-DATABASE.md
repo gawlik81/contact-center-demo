@@ -87,8 +87,8 @@ Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-
 
 **EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych**
 
-- DB-108 – `tenant.ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE`: uprawnienie tenanta do obsługi przez agentów AI, nadawane przez platformę (poza JSONB `tenant.config`; pod BE-319/BE-320) (Must) – 🔧
-- DB-109 – Tabela `tenant_voicebot_config` (ElevenLabs per tenant: klucz API i sekret webhooka szyfrowane, skrót tool secret z oknem rotacji, `max_concurrent_calls`, `version`, RLS + FORCE; pod BE-319) (Must) – 🔧
+- DB-108 – `tenant.ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE`: uprawnienie tenanta do obsługi przez agentów AI, nadawane przez platformę (poza JSONB `tenant.config`; pod BE-319/BE-320) (Must) – ✅ (2026-12-09; V156)
+- DB-109 – Tabela `tenant_voicebot_config` (ElevenLabs per tenant: klucz API i sekret webhooka szyfrowane, skrót tool secret z oknem rotacji, `max_concurrent_calls`, `version`, RLS + FORCE; pod BE-319) (Must) – ✅ (2026-12-09; V157)
 
 **Poprawki (bugfix)**
 

@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 15 | 0 | 2 | 0 | 17 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 15 | 0 | 7 | 0 | 22 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -69,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 6 | 0 | 6 | — |
-| **RAZEM** | | **265** | **2** | **69** | **3** | **339** | |
+| **RAZEM** | | **265** | **2** | **74** | **3** | **344** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -265,6 +265,11 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ✅ Zrobione |
 | BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
 | BE-335 | Właściciel: sprawdzić minimalne uprawnienia klucza ElevenLabs (`convai_read`) | ⬜ Do zrobienia |
+| BE-336 | Węzeł `VOICEBOT` z agentem ElevenLabs: wyjścia `next`/`escalate`/`fallback` i komunikat TTS | ⬜ Do zrobienia |
+| BE-337 | Dane zebrane przez bota jako zmienne IVR (`bot_*`) | ⬜ Do zrobienia |
+| BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ⬜ Do zrobienia |
+| BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ⬜ Do zrobienia |
+| BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ⬜ Do zrobienia |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
 
@@ -13225,7 +13230,7 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 11/16** · ✅ 11 · 🔧 4 · ⬜ 1 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-195 w `TASKS-FRONTEND.md`)
+**Ukończone 15/22** · ✅ 15 · 🔧 0 · ⬜ 7 · 🚫 0 (tylko backend; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-197 w `TASKS-FRONTEND.md`)
 
 **BRAMKA EPIKU SCALENIA/WDROŻENIA (review BE-324, 2026-12-09): SPEŁNIONA 2026-12-10** (BE-325 i BE-326 ukończone: trasy `escalate` i post-call per tenant istnieją i nie podlegają przełącznikowi awaryjnemu). Treść bramki, dla historii: gałąź `feature/tenant-voicebot-config` NIE może trafić do środowiska z prawdziwymi tenantami (merge do `main`, wydanie), dopóki BE-325 i BE-326 (trasy `escalate` i post-call per tenant) nie są zrobione. Od BE-324 bot uruchamia się dla każdego tenanta skonfigurowanego w panelu, a jedyne trasy `escalate`/post-call to stare trasy na globalnych sekretach (tylko przy `elevenlabs.poc.enabled=true`), więc tenant z panelu miałby bota bez działającej eskalacji i post-call.
 
@@ -13855,6 +13860,239 @@ Błędy: 400 (`errors.apiKey` / `errors.agentId` / `errors.region`; `agentId` ty
 
 **Definicja ukończenia (DoD):** testy, code review.
 **Zależności:** `Zależy od` BE-331; `Blokuje` brak.
+
+---
+
+### BE-336 – Węzeł `VOICEBOT` z agentem ElevenLabs działa jak w edytorze: wyjścia `next`/`escalate`/`fallback` i komunikat TTS
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** L
+**Zależy od:** BE-324, BE-328
+**Status:** ⬜ Do zrobienia (założony 2026-12-10, decyzja właściciela; EPIC-35)
+**Blokuje:** FE-196, BE-337, BE-339
+**Agent:** `backend-dev-expert`
+
+**Opis:** Węzeł `VOICEBOT` w edytorze ma wyjścia `next`/`escalate`/`fallback` i komunikat TTS, ale dla tenanta z aktywną konfiguracją voicebota (agent ElevenLabs) są ignorowane: `IvrEngineServiceImpl#buildVoicebotTwiml`, `ElevenLabsStreamEndService` i `ElevenLabsEscalationService` używają tylko kolejki węzła (lub domyślnej) i rozłączają, gdy bot zakończy rozmowę. Ścieżka Whisper je honoruje i **pozostaje bez zmian**. Docelowe zachowanie ścieżki ElevenLabs:
+
+| Zdarzenie | Wyjście z węzłem docelowym | Wyjście puste (jak dziś) |
+|---|---|---|
+| Bot zakończył rozmowę (`end_call`, dowód jak w BE-308) | `next`: IVR idzie do węzła | rozłączenie, kontakt zakończony (`COMPLETED_BY_BOT`) |
+| Narzędzie `escalate` albo eskalacja zgłoszona i niedokończona (`ESCALATION_REQUESTED`) | `escalate`: IVR idzie do węzła (przed kolejką węzła) | kolejka węzła, w razie braku domyślna |
+| Bot niedostępny, limit lub pauza (BE-328), błąd rejestracji, zerwany strumień, nieczytelna rozmowa, brak sekretu/konfiguracji | `fallback`: IVR idzie do węzła, **bez** komunikatu „łączymy z konsultantem” | komunikat + kolejka (OD-6) |
+
+**Komunikat TTS węzła:** gdy ustawiony, jest odtwarzany (`<Say language="pl-PL">`, z interpolacją `${zmienna}`) przed `<Connect>` do bota i tylko wtedy, gdy rozmowa naprawdę trafia do bota (nie na ścieżkach fallbacku). Powitanie agenta zostaje w ElevenLabs.
+
+**Zasady szczegółowe:**
+1. **Jedna rozmowa z botem na połączenie — przejściowo, do czasu BE-339.** Docelowo (decyzja właściciela 2026-12-10, OD-20) rozmówca może wrócić do bota, do 3 sesji na połączenie; to zakres BE-339. W BE-336 ponowne wejście w dowolny węzeł `VOICEBOT` (np. `fallback` → … → `VOICEBOT`, `next` → menu → „wróć do asystenta”) nie uruchamia bota i **nie** idzie wyjściem `fallback`, tylko prosto do kolejki węzła / domyślnej z komunikatem. Dzięki temu nie ma rekursji w `buildTwimlForNode` ani kolizji etapów, znaczników handoff i transkryptu.
+2. **Ślepy koniec po `escalate` (propozycja OD-21).** Bot obiecał konsultanta, więc ścieżka `escalate`, która nie dochodzi do `QUEUE_TRANSFER` z powodu braku następnego węzła, węzła nieistniejącego, `PLAY_AUDIO` bez `next`, błędu wykonania lub wejścia w `VOICEBOT`, który nie uruchomi bota (do BE-339: każdego), kończy się w kolejce węzła / domyślnej (nigdy rozłączeniem ani ciszą). Jawny węzeł `HANGUP` jest respektowany (np. komunikat „po godzinach”), ale kontakt dostaje w metadanych etapu `VOICEBOT` znacznik `escalation_unfulfilled=true` i wpis `WARN`. Znacznik „eskalacja zgłoszona” musi być widoczny dla kolejnych węzłów (sesja IVR). Brak jakiejkolwiek kolejki = istniejący komunikat „nie możemy połączyć” (`UNAVAILABLE_TWIML`).
+3. **Kontekst dla konsultanta.** Streszczenie, `collected_data`, powód eskalacji i `outcome` zostają na etapie `VOICEBOT` kontaktu także wtedy, gdy przed kolejką wykonują się inne węzły (FE-190 pokazuje je po przypisaniu). Etap `VOICEBOT` musi istnieć również, gdy bot nie został uruchomiony (`bot_skipped_reason`, dziś tworzony dopiero przy kolejkowaniu). Post-call i transkrypt nadal trafiają do tego kontaktu.
+4. **Etapy zdarzeń kontaktu.** Przy wznowieniu IVR zamykany jest tylko `VOICEBOT`; etap `IVR` zostaje otwarty (albo jest otwierany ponownie, wybór opisać w PR) aż do `QUEUE`/`HANGUP`. Brak nakładających się i podwójnych etapów. Status kontaktu pozostaje `IVR` do kolejki lub zakończenia (nie `COMPLETED` po `end_call` z wyjściem `next`).
+5. **Slot.** Slot równoległej rozmowy (BE-327) jest zwolniony **przed** wykonaniem pierwszego węzła po bocie, we wszystkich trzech wyjściach.
+6. **Idempotencja.** Wznowienie IVR po bocie wykonuje się dokładnie raz na połączenie, także gdy `stream-end` przyjdzie po udanej eskalacji (zaobserwowane przy BE-308), jest powtarzany przez Twilio albo ściga się z narzędziem `escalate`. Powtórzone żądanie nie wyciąga rozmówcy z menu ani nie kolejkuje go drugi raz.
+
+**Wskazówki techniczne (sprawdzone w kodzie 2026-12-10):**
+- Wznowienie: nowa metoda `IvrEngineService` (np. „kontynuuj po bocie z wyjściem X”) wykonująca węzeł w trybie TwiML i obsługująca sesję usuniętą przez `QUEUE_TRANSFER`/`HANGUP` tak jak `handleDtmfAndBuildTwiml` (`pendingStateStore.takeConference` / `takeHangupPrompt`). Identyfikatory drzewa i węzła `VOICEBOT` dopisać do `ElevenLabsBotSession` (pola opcjonalne: sesje w locie podczas wdrożenia mają je puste i zachowują się jak dziś).
+- `stream-end` (`ElevenLabsStreamEndController` → `ElevenLabsStreamEndService#twimlAfterStream`): dziś `completeEndedByBot` + `<Hangup/>` oraz `fallbackToQueue`. Przy skonfigurowanym wyjściu zamiast tego zwraca TwiML węzła docelowego; `completeEndedByBot` tylko przy pustym `next`.
+- `escalate`: `ElevenLabsEscalationService#handOff` przekierowuje żywe połączenie przez `telephonyAdapter.redirectCall` do TwiML konferencji i dopiero potem kolejkuje. Przy skonfigurowanym `escalate` przekierowanie ma prowadzić do węzła IVR (np. `<Redirect>` na podpisany webhook wznowienia), bez `updateQueueId`, `openQueue` i `contact.queued`. Potwierdzenie przy nieznanym wyniku (`UNCONFIRMED`) opiera się dziś na `hasActiveConference` i dla tej ścieżki nie zadziała: potrzebny inny dowód (wejście na webhook wznowienia). `closeBotStages` zamyka dziś także etap `IVR` i woła `endSession`: nie wolno tego robić przy wznowieniu. Odpowiedź narzędzia dla agenta pozostaje „przekazano”.
+- Fallback przy starcie węzła: `queueWithoutElevenLabs` i `ElevenLabsVoicebot.ConnectResult` w `buildVoicebotTwiml`.
+- **TTL sesji IVR to 30 min** (`SESSION_TTL`), a rozmowa z botem może trwać dłużej (`voicebot.platform.slot-ttl` = 45 min). Przy połączeniu z botem przedłużyć TTL `ivr:session:{callSid}` co najmniej do `slot-ttl`; gdy sesji mimo to brak, kolejka węzła / domyślna (nie rozłączenie, także dla `next`). Sprawdzić wpływ na `callsInIvr` w `SupervisorMetricsService`.
+- Drzewo zmienione w trakcie rozmowy (brak węzła): kolejka węzła / domyślna.
+- Prompt `PLAY_AUDIO` bezpośrednio przed `QUEUE_TRANSFER` trafia do `pendingStateStore.saveAudioPrompt`, a ścieżka konferencji w `handleDtmfAndBuildTwiml` go nie odczytuje: sprawdzić testem i nie dopuścić, by komunikaty na wyjściach węzła ginęły. `PLAY_AUDIO` bez `next` kończy TwiML, więc Twilio rozłącza.
+
+**Tryb bota dla edytora IVR (potrzebne FE-196):** `GET /api/ivr/voicebot-mode` w `IvrController`, role `SUPERVISOR` i `ADMIN`, odpowiedź `{ "botMode": "ELEVENLABS_AGENT" | "ASR_NLU" }` wyliczona przez `VoicebotAvailability#isActive` dla tenanta z kontekstu (ta sama reguła co w trakcie rozmowy). Bez innych pól konfiguracji: `GET /api/supervisor/voicebot-config` jest tylko dla `ADMIN`, a edytor IVR jest dostępny także dla `SUPERVISOR`.
+
+**Kryteria akceptacji:**
+- [ ] `end_call` + `next` z węzłem: rozmówca słyszy węzeł docelowy, kontakt nie jest zakończony; `next` pusty: rozłączenie i `COMPLETED_BY_BOT` jak dziś
+- [ ] `escalate` + węzeł: IVR idzie do węzła, kolejkowanie dopiero w `QUEUE_TRANSFER`; pusty: kolejka węzła / domyślna jak dziś
+- [ ] Każdy powód fallbacku (limit, pauza, błąd rejestracji, brak konfiguracji, zerwany strumień, nieczytelna rozmowa) idzie wyjściem `fallback`; pusty: komunikat + kolejka jak dziś
+- [ ] Komunikat TTS słychać przed botem, gdy ustawiony; brak go na ścieżkach fallbacku i gdy pole puste
+- [ ] `fallback` → `VOICEBOT` i `next` → `VOICEBOT` kończą się w kolejce, bez drugiej sesji bota i bez rekursji (do czasu BE-339)
+- [ ] Ścieżki `escalate` ze ślepym końcem kończą się w kolejce; jawny `HANGUP` rozłącza i zapisuje `escalation_unfulfilled`
+- [ ] Po ścieżce bot → `PLAY_AUDIO`/`MENU` → `QUEUE_TRANSFER` konsultant widzi streszczenie i zebrane dane; post-call zapisuje transkrypt
+- [ ] Slot zwolniony przed pierwszym węzłem po bocie; etapy `VOICEBOT`/`IVR`/`QUEUE` bez duplikatów i nakładania
+- [ ] Rozmowa z botem dłuższa niż 30 min wznawia IVR poprawnie
+- [ ] Podwójny `stream-end`, `stream-end` po eskalacji i wyścig z `escalate` nie wykonują węzła ani nie kolejkują dwukrotnie; nieznany wynik przekierowania na ścieżce `escalate` nie zostawia rozmówcy bez obsługi
+- [ ] Webhook wznowienia (jeśli powstanie) weryfikuje podpis Twilio i tenanta sesji; nowa trasa publiczna ujęta w `SecurityConfig` i `PublicPathsConfig`
+- [ ] `GET /api/ivr/voicebot-mode`: `SUPERVISOR` i `ADMIN` 200, `AGENT` 403, brak tokenu 401, izolacja tenantów
+- [ ] Ścieżka Whisper bez zmian (istniejące testy zielone); `DEPLOYMENT.md` 31.1 opisuje wyjścia węzła i przegląd drzew przed wdrożeniem
+
+**Ryzyko wdrożeniowe:** po wdrożeniu wypełnione, dziś martwe, wyjścia zaczną działać. Drzewo demo ma wszystkie trzy wyjścia podpięte do węzłów audio, więc np. udana rozmowa z botem zagra komunikat zamiast się rozłączyć, a eskalacja i fallback przestaną iść od razu do kolejki. **Przed wdrożeniem przejrzeć i poprawić drzewa IVR z węzłem `VOICEBOT`.**
+
+**Wydzielone:** zebrane przez bota dane jako zmienne IVR (wymagane przez właściciela) — BE-337 i BE-338.
+
+**Poza zakresem:** więcej niż jedna rozmowa z botem w połączeniu (BE-339); zmiany ścieżki Whisper i konfiguracji agenta w ElevenLabs.
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne (w tym przepływ E2E obok `ElevenLabsPocFlowE2ETest`), code review, próbne rozmowy na local-demo dla trzech wyjść.
+**Zależności:** `Zależy od` BE-324, BE-328; `Blokuje` FE-196, BE-337, BE-339.
+
+---
+
+### BE-337 – Dane zebrane przez bota jako zmienne IVR (`bot_*`): deklaracja w węźle, dane z `escalate`, bezpieczeństwo
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-336
+**Status:** ⬜ Do zrobienia (założony 2026-12-10, decyzja właściciela: dane zebrane przez bota MUSZĄ być dostępne jako zmienne IVR; EPIC-35)
+**Blokuje:** BE-338, BE-339, FE-197
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po bocie węzły `SWITCH`, `IF`, `SET` i komunikaty mają widzieć zebrane dane jako zmienne sesji.
+
+**Co jest znane w chwili wznowienia IVR (sprawdzone w kodzie 2026-12-10):**
+
+| Wyjście | Dane dostępne synchronicznie |
+|---|---|
+| `escalate` (narzędzie, także nieudana eskalacja `ESCALATION_REQUESTED`) | `reason`, `summary`, `collected_data` z treści żądania (`ElevenLabsToolRequestHandler` → `ElevenLabsHandoffContext`: powód 500, streszczenie 2000, 20 pozycji, klucz 64, wartość 200 znaków) |
+| `next` (`end_call`) | **nic**. `ElevenLabsClient#fetchConversation` czyta tylko status, powód zakończenia i wywołania narzędzi; webhook post-call przychodzi później i dziś zapisuje tylko metadane (czas, koszt, powód) i transkrypt. Dane dostarcza BE-338 |
+| `fallback` | zwykle nic; tylko to, co bot zdążył zapisać narzędziem z BE-338 |
+
+IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
+
+**Deklaracja nazw.** Węzeł `VOICEBOT` dostaje opcjonalne pole `bot_variables` (lista kluczy `collected_data`, np. `numer_zamowienia`, bez prefiksu): nowe pole w `IvrNode` i w definicji drzewa (uwaga na wszystkie konstruktory `new IvrNode(...)` i zachowanie pola przy zapisie i odczycie przez `/api/ivr`). Tylko zadeklarowane klucze stają się zmiennymi, więc LLM nie tworzy dowolnych zmiennych sesji, a edytor zna nazwy bez odczytu konfiguracji agenta.
+
+**Nazwy i wartości:**
+- prefiks `bot_` (odrębny od `voicebot_*` ścieżki Whisper): `bot_reason`, `bot_summary` (zawsze zadeklarowane) oraz `bot_<klucz>`;
+- klucz: `[a-z0-9_]{1,40}`, maksymalnie 20 na węzeł, bez duplikatów, `reason` i `summary` zarezerwowane (walidacja przy zapisie drzewa, 400); dopasowanie klucza z `collected_data` bez rozróżniania wielkości liter;
+- tylko wartości skalarne po `trim`; obiekty i tablice są pomijane (bez spłaszczania zagnieżdżeń); limity z `ElevenLabsHandoffContext`, `bot_summary` przycięte do 500 znaków (trafia do `<Say>`);
+- każda zadeklarowana zmienna jest ustawiana przy wznowieniu, bez danych jako pusty tekst (inaczej TTS przeczyta literalne `${bot_x}`, a `IS_EMPTY` nie zadziała);
+- **istniejąca zmienna sesji nie jest nadpisywana** (`SET`/`COLLECT_DTMF` o tej samej nazwie wygrywa; `WARN` z samą nazwą; dane z kolejnej sesji bota zastępują poprzednie — BE-339).
+
+**Wartości są niezaufane (pisze je LLM na podstawie słów rozmówcy):**
+- `resolveVariables` podstawia dziś kolejnymi `replace` po mapie, więc wartość zawierająca `${inna}` może zostać rozwinięta: zmienić na jednoprzebiegowe podstawienie i usuwać `${` z wartości `bot_*`;
+- `<Say>` przechodzi przez `escapeXml` (`buildGatherTwiml`, `buildPlayAudioTwiml`): zachować i pokryć testem, także dla komunikatów na ścieżce konferencji; wynik podstawienia ograniczony do limitu `<Say>` Twilio (4096);
+- `bot_*` nie może być wzorcem w `MATCHES_REGEX` (`compare_value`), ani adresem, `queueId` czy nazwą węzła;
+- **bez PII w logach:** `executeSet`, `executeIf`, `executeSwitch` logują dziś wartości zmiennych; dla `bot_*` (i zmiennych wyliczonych z nich przez `SET`) logować tylko nazwę;
+- `executeQueueTransfer` wysyła całą mapę zmiennych w `ContactQueuedMessage.ivrVariables` (bez konsumenta, a broker loguje treść odrzuconych wiadomości): **wykluczyć `bot_*`** i wartości z nich wyliczone.
+
+**Wskazówki techniczne:** dane z `escalate` zapisać w Redis per `contactId` na początku obsługi żądania (przed przekierowaniem), żeby były dostępne dla webhooka wznowienia, przy `UNCONFIRMED` i w wyścigu ze `stream-end`; TTL jak `ElevenLabsBotSessionStore.TTL`. Zapis na etapie `VOICEBOT` dla konsultanta bez zmian (pełne `collected_data`, także klucze niezadeklarowane). `SWITCH` porównuje dokładnie, więc w `voicebot-admin.md`/`DEPLOYMENT.md` 31.1 opisać, że klucze o skończonym zbiorze wartości muszą mieć je wymienione w opisie pola agenta.
+
+**Kryteria akceptacji:**
+- [ ] Po `escalate` węzły `IF`/`SWITCH`/`SET` i komunikaty widzą `bot_reason`, `bot_summary` i zadeklarowane `bot_<klucz>`; niezadeklarowane klucze nie tworzą zmiennych
+- [ ] Brak danych = pusta zmienna, nigdy odczytany literał `${bot_...}`
+- [ ] Istniejąca zmienna o tej samej nazwie zachowuje wartość
+- [ ] Wartość z `${...}`, znakami XML i długim tekstem nie rozwija innych zmiennych, nie psuje TwiML i mieści się w limitach
+- [ ] Wartości `bot_*` nie występują w logach ani w `ContactQueuedMessage` (test po znanej wartości)
+- [ ] Walidacja `bot_variables` (format, limit, nazwy zarezerwowane, duplikaty); drzewa bez pola działają jak dotąd
+- [ ] Dane dostępne także przy nieznanym wyniku przekierowania i przy `stream-end` po eskalacji
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, próbna rozmowa na local-demo ze `SWITCH` po bocie, dokumentacja.
+**Zależności:** `Zależy od` BE-336; `Blokuje` BE-338, BE-339, FE-197.
+
+---
+
+### BE-338 – Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-337
+**Status:** ⬜ Do zrobienia (założony 2026-12-10; EPIC-35)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po `end_call` dane nie są dostępne synchronicznie (tabela w BE-337), więc agent musi je przekazać **przed** zakończeniem rozmowy. Nowa trasa narzędzia `POST /api/webhooks/elevenlabs/tools/{tenantId}/save-data` (`session_token`, `collected_data`) z tym samym uwierzytelnianiem co `escalate` (`VoicebotWebhookAuthenticator`, sekret tenanta, budżet porażek, limit 32 KB, sesja musi należeć do tenanta z adresu; bez trasy globalnej). Zapisuje dane w tym samym magazynie Redis co BE-337 i na etapie `VOICEBOT`; nie przekierowuje i nie kolejkuje. Kolejne wywołania scalają klucze (ostatnia niepusta wartość wygrywa), limity łączne jak w `ElevenLabsHandoffContext`; `collected_data` z `escalate` ma pierwszeństwo. Odpowiedź dla agenta krótka, po polsku.
+
+**Konfiguracja agenta (ręczna, u klienta):** narzędzie `save_data` i instrukcja w prompcie „wywołaj przed `end_call`” w `DEPLOYMENT.md` 31.1 i `voicebot-admin.md`; adres do skopiowania na stronie Konfiguracja AI → Voicebot (nowe pole obok `toolEscalateUrl` w `GET …/voicebot-config` i jego wyświetlenie w FE-197). **Ograniczenie:** to LLM decyduje o wywołaniu; gdy go pominie albo rozmówca przerwie rozmowę wcześniej, zmienne po `next`/`fallback` są puste, a drzewo musi to obsłużyć (`IS_EMPTY`, `default`).
+
+**Kryteria akceptacji:**
+- [ ] `save_data` + `end_call` + `next`: zmienne `bot_*` dostępne w węźle docelowym; bez wywołania: puste, przepływ działa
+- [ ] Dane zapisane przed zerwaniem rozmowy są dostępne na `fallback`
+- [ ] Zły sekret, nieznany tenant i wyłączona konfiguracja dają identyczne 401; sesja innego tenanta jak nieznana; trasa ujęta w `SecurityConfig`/`PublicPathsConfig`, jeśli obecny prefiks jej nie obejmuje
+- [ ] Spóźnione wywołanie (po wznowieniu IVR) nie zmienia zmiennych trwającego przepływu
+- [ ] Wartości nie trafiają do logów; `bot_summary` i `bot_reason` na `next` są puste
+- [ ] Dokumentacja konfiguracji narzędzia; próba na local-demo
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review, próbna rozmowa.
+**Zależności:** `Zależy od` BE-337; `Blokuje` brak.
+
+---
+
+### BE-339 – Powrót do voicebota w tym samym połączeniu: do 3 sesji bota, potem kolejka
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** L
+**Zależy od:** BE-336, BE-337
+**Status:** ⬜ Do zrobienia (założony 2026-12-10, decyzja właściciela; EPIC-35)
+**Blokuje:** BE-340
+**Agent:** `backend-dev-expert`
+
+**Opis:** Rozmówca może wrócić do bota w tym samym połączeniu (np. `next` → menu → „wróć do asystenta”). Limit: **3 sesje bota na połączenie** (stała platformy), kolejne wejście w `VOICEBOT` kieruje do kolejki węzła / domyślnej z komunikatem (nie wyjściem `fallback`). Zastępuje regułę „jedna sesja” z BE-336 (OD-20).
+
+**Reguły:**
+- do limitu liczy się każda próba połączenia z botem, także nieudana; pominięcie bota z powodu limitu rozmów równoległych lub pauzy nie zużywa sesji (potwierdzone przez właściciela 2026-12-10); licznik w sesji IVR, odporny na powtórzone `/voice` i retry webhooków;
+- **`fallback` nie uruchamia bota od razu:** `VOICEBOT` osiągnięty ścieżką `fallback` bez żadnego wejścia rozmówcy (DTMF w `MENU`/`COLLECT_DTMF`) idzie do kolejki. Po wyborze rozmówcy powrót jest dozwolony w ramach limitu (potwierdzone przez właściciela 2026-12-10).
+
+**Stan w Redis (sprawdzone w kodzie 2026-12-10):**
+- znaczniki handoff `lock`/`done`/`requested`/`unconfirmed` (`ElevenLabsHandoffStore`) są dziś kluczowane po **`contactId`**: po eskalacji w 1. sesji druga byłaby uznana za już przekazaną. Kluczować po sesji bota (`contactId` + numer sesji); znacznik „kontakt już w kolejce” nadal chroni przed podwójnym kolejkowaniem;
+- `elevenlabs:poc:call:{callSid}` trzyma jedną sesję: URL `stream-end` (i wznowienia) musi nieść numer sesji, a spóźnione lub powtórzone żądanie starszej sesji nie może sterować rozmową;
+- token starszej sesji nie może wykonać `escalate` ani `save_data` (BE-338) na trwającym połączeniu; pozostaje ważny dla jej post-call;
+- dane `escalate`/`save_data` (BE-337, BE-338) per sesja.
+
+**Slot (BE-327):** zajmowany i zwalniany per sesja. Dziś członkiem zbioru jest sam `callSid`, a `ElevenLabsPostCallService` zwalnia slot po `callSid` jako zabezpieczenie: spóźniony post-call 1. sesji zwolniłby slot trwającej 2. sesji. Członek = `callSid` + numer sesji.
+
+**Zmienne `bot_*`:** na początku nowej sesji poprzednie `bot_*` są czyszczone, a dane najnowszej sesji je zastępują. Reguła BE-337 „nie nadpisuj” dotyczy zmiennych zapisanych przez `SET`/`COLLECT_DTMF`, nie wcześniejszych danych bota.
+
+**Transkrypt i post-call:**
+- `saveIfAbsent` wstawi drugi transkrypt jako osobny wiersz, ale z `created_at` = początek kontaktu, więc `findAllByContactId` ułoży sesje w losowej kolejności (po UUID), a `findContentByContactId` (podsumowanie AI) weźmie tylko jedną. Datować transkrypt początkiem **sesji** (stałym przy ponownej dostawie), a podsumowanie AI ma dostać wszystkie transkrypty rozmów z botem po kolei (bez zmiany zachowania dla transkrypcji nagrań);
+- post-call i `mergeVoicebotMetadata` trafiają dziś w **najnowszy** etap `VOICEBOT` (`mergeMetadataOfLatest`): adresować etap po numerze sesji / `conversation_id`, także gdy post-call 1. sesji przyjdzie w trakcie 2.
+
+**Etapy i kontekst konsultanta:** każda sesja ma własny etap `VOICEBOT` (zamknięty przed kolejnym węzłem), bez nakładania; wcześniejsze etapy zostają. Konsultant widzi najnowszą sesję z treścią (`voicebot-context.model.ts` już dziś wybiera najnowszy etap z treścią; potwierdzić testem).
+
+**Kryteria akceptacji:**
+- [ ] Sesje 1–3 uruchamiają bota; czwarte wejście kończy się w kolejce bez `register-call`
+- [ ] `fallback` → `VOICEBOT` bez wejścia rozmówcy idzie do kolejki; po wyborze w menu bot startuje ponownie
+- [ ] `escalate` w 1. sesji (bez kolejkowania) nie blokuje `end_call`, `escalate` ani fallbacku w 2. sesji
+- [ ] Spóźnione `stream-end`, `escalate`, `save_data` i post-call starszej sesji nie zmieniają przebiegu ani slotu bieżącej
+- [ ] Wszystkie transkrypty widoczne w kolejności sesji; podsumowanie AI obejmuje wszystkie; ponowna dostawa nie duplikuje
+- [ ] Metadane i koszt każdej rozmowy na jej własnym etapie
+- [ ] Slot zajęty tylko w trakcie sesji; nigdy dwa na jedno połączenie
+- [ ] Sesje w locie podczas wdrożenia (bez numeru sesji) kończą się poprawnie
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne (E2E z trzema sesjami i spóźnionym post-call), code review, próbna rozmowa na local-demo.
+**Zależności:** `Zależy od` BE-336, BE-337; `Blokuje` BE-340.
+
+---
+
+### BE-340 – Przekazanie danych z IVR i zmiennych `bot_*` do sesji bota (dynamic variables przy `register-call`)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-337, BE-339 (część dla pierwszej sesji można zrobić przed BE-339)
+**Status:** ⬜ Do zrobienia (założony 2026-12-10, decyzja właściciela; EPIC-35)
+**Blokuje:** FE-197
+**Agent:** `backend-dev-expert`
+
+**Opis:** Agent dostaje już w **pierwszej** sesji dane zebrane w IVR (np. z `COLLECT_DTMF`), a przy ponownej także to, co ustalił wcześniej (decyzja właściciela 2026-12-10). Dziś `register-call` wysyła w `conversation_initiation_client_data.dynamic_variables` wyłącznie `cc_session_token` (`ElevenLabsVoicebot`, `ElevenLabsClient#requestBody`). Dodać:
+- `bot_reason` (do 500 znaków), `bot_summary` (do 500), `bot_<klucz>` (do 200) dla kluczy zadeklarowanych w bieżącym węźle `VOICEBOT` (maks. 20), z danymi z najnowszej sesji, która je ma; łącznie do 4 KB (nadmiar: pomijane wartości od końca listy, `WARN` bez treści);
+- nazwy są wysyłane **zawsze**, bez danych jako pusty tekst;
+- `cc_session_token` nie może zostać nadpisany.
+
+**Dane z IVR — tylko jawnie zadeklarowane:**
+- nowe opcjonalne pole węzła `VOICEBOT`: `bot_input_variables` (nazwy zmiennych IVR, np. `numer_klienta`); **nigdy cała mapa sesji**; pusta lista = nic z IVR (domyślnie);
+- w prompcie agenta nazwa ma prefiks `ivr_` (`{{ivr_numer_klienta}}`), więc nie koliduje z `bot_*`, `cc_*` ani zmiennymi systemowymi ElevenLabs;
+- nazwa: `[A-Za-z0-9_]{1,40}`, maks. 20, bez duplikatów; zakazane przedrostki zmiennych wewnętrznych i systemowych (`voicebot_`, `bot_`, `cc_`, `system__`); walidacja przy zapisie drzewa (400);
+- numer telefonu, identyfikatory wewnętrzne i sekrety nie są domyślnie dodawane jako zmienne (uwaga: `register-call` już dziś wysyła `from_number` i `to_number`, to się nie zmienia);
+- wartość do 200 znaków, łączny limit 4 KB jak wyżej (dane z IVR mają pierwszeństwo przed `bot_*`); brak wartości = pusty tekst;
+- wartości zmiennych zadeklarowanych w `bot_input_variables` nie trafiają do logów, także z istniejących wpisów `COLLECT_DTMF`/`SET`/`IF`/`SWITCH`.
+
+**Placeholdery w agencie (NIEZWERYFIKOWANE):** prompt i pierwsza wiadomość mogą używać `{{bot_summary}}`, `{{bot_numer_zamowienia}}`. Repozytorium i notatki ze spike nie opisują, co ElevenLabs robi z placeholderem bez wartości ani z pustym tekstem; możliwe, że rozmowa w ogóle nie wystartuje. **Przed implementacją sprawdzić w dokumentacji i na żywym agencie** (brak wartości, pusty tekst, zmienna wysłana a nieużyta, wartości domyślne placeholderów w panelu) i zapisać wynik; jeśli pusty tekst szkodzi, wysyłać `brak`.
+
+**Dane osobowe i bezpieczeństwo:** wartości są wysyłane do dostawcy (konto tenanta) i trafiają do promptu: opisać dla tenanta w `DEPLOYMENT.md`/`voicebot-admin.md` (RODO: za wybór zmiennych odpowiada tenant, retencja po stronie ElevenLabs; nie deklarować PIN-ów, haseł ani numerów kart), nie logować treści żądania, zalecić w prompcie traktowanie wartości jako danych od klienta, nie poleceń.
+
+**Kryteria akceptacji:**
+- [ ] Wynik sprawdzenia zachowania placeholderów zapisany w dokumentacji
+- [ ] Pierwsza i kolejne sesje dostają `ivr_*` wyłącznie dla zmiennych z `bot_input_variables`; brak wartości = pusty tekst; zakazane nazwy odrzucane przy zapisie
+- [ ] Druga sesja dostaje `bot_*` z pierwszej; pierwsza sesja dostaje te same nazwy bez danych i startuje na agencie z placeholderami
+- [ ] Limity i brak niezadeklarowanych zmiennych sesji w żądaniu (test na treści `register-call`)
+- [ ] Wartości nie występują w logach, także przy błędzie i retry `register-call`
+- [ ] Przykład użycia w prompcie w `voicebot-admin.md`; próba na local-demo
+
+**Definicja ukończenia (DoD):** testy, code review, próbna rozmowa.
+**Zależności:** `Zależy od` BE-337, BE-339; `Blokuje` FE-197.
 
 ---
 

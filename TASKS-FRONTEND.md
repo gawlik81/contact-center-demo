@@ -57,9 +57,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-32 | UX i dostępność stanowiska agenta | 42 | 0 | 15 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 2 | 2 | 0 | 0 | 4 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 2 | 2 | 2 | 0 | 6 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **172** | **2** | **24** | **1** | **199** |
+| **Razem** | | **172** | **2** | **26** | **1** | **201** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -150,6 +150,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety (jednorazowy ekran rotacji), limit rozmów równoległych, adresy do wklejenia w ElevenLabs (po BE-321, BE-322, FE-192; Must, M) — ✅ (Ukończone)
 - FE-194 – Strona „Voicebot”: „Testuj połączenie”, karta wykorzystania limitu, stany (po BE-329, BE-330, FE-193; Should, S) — 🔧 (W trakcie: kod, testy i poprawki po code review gotowe, czeka na sprawdzenie właściciela na local-demo)
 - FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta, `SUPER_ADMIN` (po BE-320; Must, S) — 🔧 (W trakcie: kod i testy gotowe, czeka na sprawdzenie właściciela na local-demo)
+- FE-196 – Edytor IVR: węzeł `VOICEBOT` zgodny z trybem bota (nazwa, podpowiedzi, dosłowne `<b>`, ostrzeżenia; po BE-336; Should, S) — ⬜ (Do zrobienia)
+- FE-197 – Edytor IVR: zmienne bota `bot_*` (deklaracja w węźle, podpowiadanie `$`, `IF`, `SWITCH`; po BE-337, BE-340, FE-196; Must, M) — ⬜ (Do zrobienia)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -8515,7 +8517,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 2/4** (✅ 2 · 🔧 2 · ⬜ 0 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+**Ukończone 2/6** (✅ 2 · 🔧 2 · ⬜ 2 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
 
 ### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
 
@@ -8622,6 +8624,68 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 **Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
 **Zależności:** `Zależy od` BE-320; `Blokuje` brak.
+
+---
+
+### FE-196 – Edytor IVR: węzeł `VOICEBOT` opisany zgodnie z trybem bota (nazwa, podpowiedzi, ostrzeżenia)
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-336
+**Status:** ⬜ Do zrobienia (założony 2026-12-10, decyzja właściciela; EPIC-35)
+**Blokuje:** FE-197
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable clarify` na `frontend/src/app/features/supervisor/pages/ivr/ivr-editor/`)
+
+**Opis:** Edytor opisuje węzeł `VOICEBOT` tak, jakby zawsze działała ścieżka Whisper. Zmiany:
+1. **Tryb bota.** Edytor pobiera `GET /api/ivr/voicebot-mode` (BE-336; role `SUPERVISOR` i `ADMIN`): `ELEVENLABS_AGENT` albo `ASR_NLU`. Nie używać `GET /api/supervisor/voicebot-config` (tylko `ADMIN`). Podczas ładowania i po błędzie pokazywać teksty neutralne (bez zgadywania trybu), edytor i zapis działają dalej.
+2. **Nazwa.** Węzeł, legenda i paleta: „Voicebot” zamiast „Voicebot ASR/NLU” (`supervisor.ivrNodeLabels.VOICEBOT`); plakietka na węźle (dziś na sztywno „ASR + NLU” w szablonie) zależna od trybu: „Agent ElevenLabs” / „ASR + NLU” / ukryta.
+3. **Podpowiedzi per tryb.** `ELEVENLABS_AGENT`: `next` = po zakończeniu rozmowy przez bota (puste: rozłączenie); `escalate` = gdy bot przekazuje do konsultanta (puste: kolejka węzła, potem domyślna); `fallback` = bot niedostępny, limit lub błąd (puste: komunikat i kolejka); komunikat TTS = odtwarzany przed połączeniem z botem, powitanie agenta ustawia się w ElevenLabs; rozmówca może wrócić do bota, do 3 sesji w połączeniu, potem kolejka (BE-339; jeśli FE-196 wejdzie przed BE-339, tekst mówi o jednej sesji). `ASR_NLU`: obecne znaczenie (puste `next` = domyślna kolejka). Dotyczy też `voicebotEscalateHint`, `voicebotFallbackHint`, etykiety pola promptu i opcji pustej kolejki (dziś „— brak (użyj węzła escalate) —”).
+4. **Dosłowne `<b>`.** Teksty `voicebotNextHint`, `voicebotEscalateNode`, `voicebotFallbackNode` zawierają `<b>`, a są wstawiane interpolacją. Usunąć znaczniki z tłumaczeń i zbudować wyróżnienie w szablonie (np. lista definicji), bez `innerHTML`.
+5. **Ostrzeżenia przy zapisie.** W trybie `ELEVENLABS_AGENT` wyjścia są opcjonalne: brak `next`/`escalate`/`fallback` nie daje ostrzeżenia (dziś `warnVoicebotNo*` w `validateDefinition`). W trybie `ASR_NLU` zostają, z opisem skutku. W obu trybach nadal ostrzegać o celu wskazującym nieistniejący węzeł (`warnOptionBroken`). W trybie `ELEVENLABS_AGENT` dodać ostrzeżenie, gdy cel `escalate` nie ma żadnej drogi do `QUEUE_TRANSFER` (zgodnie z OD-21 w BE-336).
+
+**Kryteria akceptacji:**
+- [ ] Nazwa i plakietka węzła zgodne z trybem; `SUPERVISOR` i `ADMIN` widzą to samo bez błędu 403
+- [ ] Podpowiedzi poprawne w obu trybach; w panelu `VOICEBOT` nie widać znaczników HTML
+- [ ] Agent ElevenLabs: zapis drzewa z pustymi wyjściami bez ostrzeżeń; ostrzeżenia o zerwanym odwołaniu i o `escalate` bez drogi do kolejki działają
+- [ ] Błąd `voicebot-mode` nie blokuje edycji ani zapisu
+- [ ] Teksty w `pl`, `en`, `de`, `uk` (`frontend/public/i18n`); motyw jasny i ciemny; testy Vitest; `npm run lint` i `format:check` zielone
+
+**Ryzyko wdrożeniowe:** od BE-336 podpięte wyjścia zaczynają działać także dla agenta ElevenLabs. Drzewo demo prowadzi wszystkie trzy wyjścia do węzłów audio: **przed wdrożeniem przejrzeć drzewa z węzłem `VOICEBOT`** (FE-196 wdrażać razem z BE-336).
+
+**Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-336; `Blokuje` FE-197.
+
+---
+
+### FE-197 – Edytor IVR: zmienne bota (`bot_*`) w węźle `VOICEBOT`, podpowiadaniu `$`, `IF` i `SWITCH`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-337, BE-340, FE-196
+**Status:** ⬜ Do zrobienia (założony 2026-12-10; EPIC-35)
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/supervisor/pages/ivr/ivr-editor/`)
+
+**Opis:**
+1. W panelu węzła `VOICEBOT` (tryb `ELEVENLABS_AGENT`) lista „Dane zbierane przez bota” (`bot_variables`, BE-337): dodawanie i usuwanie kluczy, walidacja jak w BE-337, podgląd nazwy `${bot_<klucz>}`, informacja, że klucze muszą być identyczne z polami `collected_data` agenta. Pole przechodzi przez model i mapowanie API (`ivr.model.ts`, `toApiDefinition`) bez utraty przy zapisie.
+2. `availableVariables` (dziś tylko `COLLECT_DTMF` i `SET`) obejmuje `bot_reason`, `bot_summary` i zadeklarowane `bot_<klucz>` z węzłów `VOICEBOT`, w trybie `ELEVENLABS_AGENT`.
+3. Pole nazwy zmiennej w `IF` i `SWITCH` (dziś wolny tekst) dostaje te same podpowiedzi (`datalist` lub odpowiednik), nadal pozwala wpisać własną nazwę.
+4. Opis przy `bot_variables`: w prompcie agenta można ich użyć jako `{{bot_<klucz>}}` przy ponownej sesji (BE-340). Opisy: `bot_reason`/`bot_summary` mają wartość tylko po eskalacji; pozostałe po `next`/`fallback` wymagają narzędzia `save_data` (BE-338) i mogą być puste.
+5. Ostrzeżenia: `SET`/`COLLECT_DTMF` ze zmienną na `bot_` (nadpisałaby daną bota); odwołanie do niezadeklarowanej `bot_*`; `MATCHES_REGEX` z `bot_*` we wzorcu.
+6. Strona Konfiguracja AI → Voicebot: adres narzędzia `save_data` do skopiowania (gdy BE-338 udostępni pole), obok adresu `escalate`.
+7. W panelu węzła `VOICEBOT` druga lista „Dane przekazywane do bota” (`bot_input_variables`, BE-340): wybór ze zmiennych drzewa (`COLLECT_DTMF`, `SET`) lub wpisanie nazwy, domyślnie pusta, podgląd `{{ivr_<nazwa>}}`, widoczna informacja, że wartości trafiają do dostawcy bota (dane osobowe; nie wybierać PIN-ów, haseł, numerów kart). Pole zachowane przy zapisie.
+
+**Kryteria akceptacji:**
+- [ ] Zadeklarowane klucze zapisują się i wracają po ponownym otwarciu drzewa
+- [ ] Zmienne bota podpowiadane w komunikatach, `value`, `compare_value`, `IF` i `SWITCH`
+- [ ] Lista `bot_input_variables` zapisuje się i wraca, domyślnie pusta, z informacją o danych osobowych
+- [ ] Walidacja kluczy i trzy ostrzeżenia działają; tryb `ASR_NLU` bez zmian
+- [ ] Teksty w `pl`, `en`, `de`, `uk`; dostępność z klawiatury; testy Vitest; `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-337, BE-340, FE-196; `Blokuje` brak.
 
 ---
 

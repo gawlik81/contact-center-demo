@@ -268,7 +268,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-336 | Węzeł `VOICEBOT` z agentem ElevenLabs: wyjścia `next`/`escalate`/`fallback` i komunikat TTS | ✅ Zrobione |
 | BE-337 | Dane zebrane przez bota jako zmienne IVR (`bot_*`) | ✅ Zrobione |
 | BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ✅ Zrobione |
-| BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ⬜ Do zrobienia |
+| BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ✅ Zrobione |
 | BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ⬜ Do zrobienia |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
@@ -14017,7 +14017,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** L
 **Zależy od:** BE-336, BE-337
-**Status:** ⬜ Do zrobienia (założony 2026-12-10, decyzja właściciela; EPIC-35)
+**Status:** ✅ Zrobione (2026-12-11; code review z poprawkami; próba na local-demo: 3 sesje bota w jednym połączeniu, czwarte wejście do kolejki bez bota; EPIC-35)
 **Blokuje:** BE-340
 **Agent:** `backend-dev-expert`
 
@@ -14026,6 +14026,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Reguły:**
 - do limitu liczy się każda próba połączenia z botem, także nieudana; pominięcie bota z powodu limitu rozmów równoległych lub pauzy nie zużywa sesji (potwierdzone przez właściciela 2026-12-10); licznik w sesji IVR, odporny na powtórzone `/voice` i retry webhooków;
 - **`fallback` nie uruchamia bota od razu:** `VOICEBOT` osiągnięty ścieżką `fallback` bez żadnego wejścia rozmówcy (DTMF w `MENU`/`COLLECT_DTMF`) idzie do kolejki. Po wyborze rozmówcy powrót jest dozwolony w ramach limitu (potwierdzone przez właściciela 2026-12-10).
+- **To samo po `escalate` i `next` (decyzja właściciela 2026-12-11):** `VOICEBOT` osiągnięty po wyjściu `escalate` lub `next` bez żadnego wejścia rozmówcy też idzie do kolejki (flaga `botReentryNeedsInput`, jak przy `fallback`). Rozmówca, który poprosił o konsultanta, nie dostaje bota ponownie, a błędnie zbudowane drzewo nie spala 3 sesji. Znacznik `botEscalated` w tym przypadku nie jest czyszczony. Po wyborze w `MENU` / cyfrach `COLLECT_DTMF` powrót do bota jest dozwolony w ramach limitu.
+- **Najnowsza sesja = ostatnia PRÓBA:** numer ostatniej próby połączenia jest zapisywany przed `register-call` (jedno źródło: `botSessionsUsed`, w Redis pod `elevenlabs:poc:attempt:<tenantId>:<callSid>`), więc nieudana próba N+1 też unieważnia tokeny, `escalate`, `save_data` i `stream-end?session=N` sesji N. Spóźnione `stream-end` starszej sesji czeka krótko na odpowiedź przygotowywaną pod blokadą, a przy jej braku nie rozłącza, tylko oddaje `Pause` + `Redirect` na `stream-end` najnowszej sesji. Odpowiedź zapisana do powtórzeń nigdy nie zawiera `<Connect><Stream>` nowej sesji. Spóźnione `escalate` sprawdza `isSuperseded` pod blokadą tuż przed `redirectCall`. Dla sesji bez numeru (sprzed wdrożenia) scalanie metadanych adresuje tylko etap bez `bot_session`. Pominięcie bota (`CAPACITY`/`PAUSED`) nie nadaje etapowi numeru sesji.
+- Znane ograniczenie (stan sprzed BE-339, bez zmian): powtórzone `/voice` w trakcie połączenia tworzy nową sesję IVR (i licznik zaczyna od zera); odporność na powtórzenia dotyczy powtórzonego DTMF i retry webhooków bota.
 
 **Stan w Redis (sprawdzone w kodzie 2026-12-10):**
 - znaczniki handoff `lock`/`done`/`requested`/`unconfirmed` (`ElevenLabsHandoffStore`) są dziś kluczowane po **`contactId`**: po eskalacji w 1. sesji druga byłaby uznana za już przekazaną. Kluczować po sesji bota (`contactId` + numer sesji); znacznik „kontakt już w kolejce” nadal chroni przed podwójnym kolejkowaniem;

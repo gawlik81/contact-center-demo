@@ -18,6 +18,18 @@ import java.util.UUID;
  */
 public interface VoicebotSlotService {
 
+    /**
+     * How many bot sessions one call may have (BE-339, a platform constant). A slot is held per session, so the
+     * members of one call are {@code callSid} (a session started before BE-339 had no number) and
+     * {@code callSid#1 .. callSid#MAX}.
+     */
+    int MAX_BOT_SESSIONS_PER_CALL = 3;
+
+    /** The slot member of one bot session of a call; {@code sessionNumber <= 0} is a session without a number. */
+    static String member(String callSid, int sessionNumber) {
+        return sessionNumber > 0 ? callSid + "#" + sessionNumber : callSid;
+    }
+
     enum Acquisition {
         /** The slot was taken now: the caller owns it and must release it if the call does not go on. */
         ACQUIRED,
@@ -42,8 +54,21 @@ public interface VoicebotSlotService {
      */
     Acquisition acquire(UUID tenantId, String callSid, Integer tenantLimit);
 
-    /** Idempotent; only the tenant that holds the slot can release it. Never throws. */
+    /**
+     * Idempotent; only the tenant that holds the slot can release it. Never throws.
+     *
+     * @param callSid the member the slot was taken with: the CallSid, or {@link #member} of a numbered session
+     */
     void release(UUID tenantId, String callSid);
+
+    /** Frees every slot of the call, whatever the session (the call is over). Idempotent, never throws. */
+    void releaseCall(UUID tenantId, String callSid);
+
+    /**
+     * Frees every slot of the call except the one of {@code keepSession}: a new session never starts while an earlier
+     * one of the same call still holds a slot (BE-339). Idempotent, never throws.
+     */
+    void releaseOtherSessions(UUID tenantId, String callSid, int keepSession);
 
     /**
      * Counts a call that was not given to the bot because of the limit ({@code CAPACITY} or {@code PAUSED}) in the

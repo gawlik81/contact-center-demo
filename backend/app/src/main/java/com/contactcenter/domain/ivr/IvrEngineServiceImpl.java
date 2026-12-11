@@ -12,6 +12,7 @@ import com.contactcenter.domain.telephony.TwilioMediaAccess;
 import com.contactcenter.domain.voicebot.VoicebotAvailability;
 import com.contactcenter.domain.voicebot.VoicebotClient;
 import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSession;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot;
@@ -59,8 +60,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
     private static final Duration SESSION_TTL = Duration.ofMinutes(30);
     private static final Duration TTS_TTL = Duration.ofHours(24);
     private static final String ROUTING_KEY_CONTACT_QUEUED = "contact.queued";
-    /** Przejściowo jedna rozmowa z agentem ElevenLabs na połączenie (BE-336, OD-20); BE-339 podniesie limit. */
-    private static final int MAX_BOT_SESSIONS_PER_CALL = 1;
+    /** Do trzech sesji z agentem ElevenLabs na połączenie, każda próba połączenia się liczy (BE-339, OD-20). */
+    private static final int MAX_BOT_SESSIONS_PER_CALL = VoicebotSlotService.MAX_BOT_SESSIONS_PER_CALL;
     private static final Pattern VARIABLE_REFERENCE = Pattern.compile("\\$\\{([^${}]*)}");
     private static final int MAX_SAY_LENGTH = 4096;
     private static final String HIDDEN = "***";
@@ -296,6 +297,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 return;
             }
 
+            // A choice of the caller: a return to the bot is allowed from here (BE-339)
+            session.setBotReentryNeedsInput(false);
             transitionToNextNode(callId, option.nextNodeId(), session, ivr);
 
         } catch (Exception e) {
@@ -748,15 +751,21 @@ class IvrEngineServiceImpl implements IvrEngineService {
      */
     private String buildVoicebotTwiml(IvrNode node, String callId, UUID tenantId, String baseUrl,
                                       IvrSessionData session) {
-        if (session != null && session.getVoicebotVisits() >= MAX_BOT_SESSIONS_PER_CALL) {
-            // Bez bota i bez wyjścia fallback: dzięki temu nie ma rekursji między węzłami (BE-336)
-            log.info("[IVR] VOICEBOT: bot already used in this call - queueing; callId={}, nodeId={}",
-                    callId, node.nodeId());
+        boolean elevenLabsAvailable = elevenLabsVoicebot != null && voicebotAvailability.isActive(tenantId);
+        if (session != null && (session.getBotSessionsUsed() >= MAX_BOT_SESSIONS_PER_CALL
+                || session.isBotReentryNeedsInput()
+                || (session.getVoicebotVisits() > 0 && !elevenLabsAvailable))) {
+            // Bez bota i bez wyjścia fallback: dzięki temu nie ma rekursji między węzłami (BE-336). Powód: limit
+            // sesji na połączenie, wejście tu po wyjściu bota bez żadnego wyboru rozmówcy albo bot wyłączony w trakcie
+            // połączenia, które już z niego korzystało: nigdy ścieżka Whisper (BE-339).
+            log.info("[IVR] VOICEBOT: no new bot session (sessions={}, needsInput={}, available={}) - queueing; "
+                            + "callId={}, nodeId={}", session.getBotSessionsUsed(), session.isBotReentryNeedsInput(),
+                    elevenLabsAvailable, callId, node.nodeId());
             asTenant(tenantId, () -> queueAfterBot(callId, nodeQueueId(node), session));
             // Not renderPosition(): a session that could not be deleted still points at this node
             return renderAfterIvr(callId, tenantId, baseUrl);
         }
-        if (elevenLabsVoicebot != null && voicebotAvailability.isActive(tenantId)) {
+        if (elevenLabsAvailable) {
             String answer = startElevenLabsBot(node, callId, tenantId, baseUrl, session);
             // Taken here, not in buildTwimlForNode, so that the remembered answer is the complete one
             answer = withLeadingSay(answer, pendingStateStore.takeAudioPrompt(callId, tenantId).orElse(null));
@@ -768,11 +777,29 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
     private String startElevenLabsBot(IvrNode node, String callId, UUID tenantId, String baseUrl,
                                       IvrSessionData session) {
+        // Every attempt is a session of the call, a failed one too; the number is stable for repeated requests (BE-339)
+        int attempt = 1;
         if (session != null) {
+            attempt = session.getBotSessionsUsed() + 1;
+            session.setBotSessionsUsed(attempt);
             session.setVoicebotVisits(session.getVoicebotVisits() + 1);
             saveSession(session);
         }
-        ElevenLabsVoicebot.ConnectResult connection = connectElevenLabsAgent(node, callId, tenantId, session);
+        ElevenLabsVoicebot.ConnectResult connection = connectElevenLabsAgent(node, callId, tenantId, session, attempt);
+        boolean skipped = session != null && connection.twiml().isEmpty() && connection.fallbackReason() != null
+                && connection.fallbackReason().skippedReason() != null;
+        if (skipped) {
+            // Skipped because of the concurrency limit or the pause: the bot was never tried, the session is not used
+            // and its number is not given to the stage (the next real session takes it)
+            session.setBotSessionsUsed(attempt - 1);
+            saveSession(session);
+        } else if (session != null) {
+            // The session was really attempted: an earlier session's data is not the data of this one
+            session.clearBotDataVariables();
+            session.setBotEscalated(false);
+            saveSession(session);
+        }
+        int stageNumber = skipped ? 0 : attempt;
         if (connection.twiml().isPresent()) {
             // The bot may talk longer than the IVR session lives (BE-336)
             if (session != null) {
@@ -787,11 +814,12 @@ class IvrEngineServiceImpl implements IvrEngineService {
         IvrOption fallbackExit = node.findOption(BotExit.FALLBACK.optionKey());
         if (hasTarget(fallbackExit) && session != null && session.getContactId() != null
                 && tenantId.equals(session.getTenantId())) {
+            int failedAttempt = stageNumber;
             asTenant(tenantId, () -> followFallbackExit(
-                    node, callId, session, fallbackExit.nextNodeId(), connection.fallbackReason()));
+                    node, callId, session, fallbackExit.nextNodeId(), connection.fallbackReason(), failedAttempt));
             return renderPosition(callId, tenantId, baseUrl);
         }
-        return queueWithoutElevenLabs(node, callId, tenantId, session, connection.fallbackReason());
+        return queueWithoutElevenLabs(node, callId, tenantId, session, connection.fallbackReason(), stageNumber);
     }
 
     private boolean isAtElevenLabsBot(IvrSessionData session, UUID tenantId) {
@@ -841,7 +869,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
     /** The bot was not started and the node has a "fallback" output: no announcement, no queue (BE-336). */
     private void followFallbackExit(IvrNode node, String callId, IvrSessionData session, String targetNodeId,
-                                    ElevenLabsEscalationService.FallbackReason reason) {
+                                    ElevenLabsEscalationService.FallbackReason reason, int sessionNumber) {
         UUID contactId = session.getContactId();
         UUID tenantId = session.getTenantId();
         try {
@@ -849,6 +877,9 @@ class IvrEngineServiceImpl implements IvrEngineService {
             Map<String, Object> stage = new HashMap<>();
             stage.put("bot_provider", "ELEVENLABS");
             stage.put("outcome", "FALLBACK");
+            if (sessionNumber > 0) {
+                stage.put(ContactEventService.VOICEBOT_SESSION_KEY, sessionNumber);
+            }
             if (reason.skippedReason() != null) {
                 stage.put("bot_skipped_reason", reason.skippedReason());
             }
@@ -862,6 +893,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 return;
             }
             BotIvrVariables.apply(session, node, BotData.EMPTY);
+            // No caller input led here: a return to the bot needs a choice first (BE-339)
+            session.setBotReentryNeedsInput(true);
             transitionToNextNode(callId, targetNodeId, session, tree);
         } catch (Exception e) {
             log.error("[IVR] VOICEBOT fallback exit failed: callId={}, error={}", callId, e.getMessage(), e);
@@ -919,8 +952,14 @@ class IvrEngineServiceImpl implements IvrEngineService {
             }
             forgetBotAnswer(callId);
             session.setVoicebotVisits(Math.max(1, session.getVoicebotVisits()));
+            // A session of an earlier version has no number: it counts as one
+            session.setBotSessionsUsed(Math.max(session.getBotSessionsUsed(), Math.max(1, resume.sessionNumber())));
             session.setBotQueueId(resume.queueId());
             session.setBotEscalated(resume.exit() == BotExit.ESCALATE);
+            // No caller input has led to the node the IVR goes to: another bot needs a choice first (BE-339). After
+            // "escalate" the caller asked for a consultant, after "next" a tree that leads straight back would only
+            // burn the sessions; botEscalated stays as set above (it is not cleared by this rule).
+            session.setBotReentryNeedsInput(true);
             try {
                 saveSession(session);
                 IvrTree tree = usable ? resolveIvrTree(tenantId, session.getIvrId()).orElse(null) : null;
@@ -1059,10 +1098,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
      * a queue would never end: the caller is asked to call again instead.
      */
     private String queueWithoutElevenLabs(IvrNode node, String callId, UUID tenantId, IvrSessionData session,
-                                          ElevenLabsEscalationService.FallbackReason reason) {
+                                          ElevenLabsEscalationService.FallbackReason reason, int sessionNumber) {
         if (session != null && session.getContactId() != null && tenantId.equals(session.getTenantId())) {
-            ElevenLabsBotSession botSession =
-                    new ElevenLabsBotSession(tenantId, session.getContactId(), callId, nodeQueueId(node), null);
+            ElevenLabsBotSession botSession = new ElevenLabsBotSession(tenantId, session.getContactId(), callId,
+                    nodeQueueId(node), null, null, null, sessionNumber, Instant.now());
             ElevenLabsEscalationService.Fallback fallback = elevenLabsEscalation.getObject()
                     .fallbackToQueue(botSession, reason);
             if (fallback.twiml() != null) {
@@ -1092,7 +1131,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
     }
 
     private ElevenLabsVoicebot.ConnectResult connectElevenLabsAgent(IvrNode node, String callId, UUID tenantId,
-                                                                    IvrSessionData session) {
+                                                                    IvrSessionData session, int sessionNumber) {
         if (session == null || session.getContactId() == null || !tenantId.equals(session.getTenantId())) {
             log.warn("[IVR] VOICEBOT: no contact for this call - ElevenLabs agent skipped; callId={}", callId);
             return ElevenLabsVoicebot.ConnectResult.notConnected(ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
@@ -1110,7 +1149,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                     session.getBotQueueId(),
                     tree != null ? tree.getIvrId() : null,
                     tree != null ? tree.getName() : null,
-                    node.nodeId()));
+                    node.nodeId(), sessionNumber));
         } catch (Exception e) {
             log.error("[IVR] VOICEBOT: ElevenLabs handoff failed; callId={}, error={}", callId, e.getMessage(), e);
             return ElevenLabsVoicebot.ConnectResult.notConnected(ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
@@ -1490,6 +1529,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
         }
 
         session.clearDtmfCollection();
+        // Digits entered by the caller are input: a return to the bot is allowed from here (BE-339)
+        session.setBotReentryNeedsInput(false);
 
         // Przejdź do węzła "success"
         IvrOption successOption = collectNode.findOption("success");
@@ -1861,8 +1902,14 @@ class IvrEngineServiceImpl implements IvrEngineService {
             if (session.isBotEscalated()) {
                 log.warn("[IVR] HANGUP after the bot asked for a consultant: callId={}, contactId={}",
                         callId, session.getContactId());
-                contactEventService.mergeVoicebotMetadata(session.getContactId(), session.getTenantId(),
-                        Map.of("escalation_unfulfilled", true));
+                // The stage of the session that asked for the consultant (BE-339); a session without a number
+                // (started before the numbering) has a stage without one
+                Map<String, Object> unfulfilled = Map.of("escalation_unfulfilled", true);
+                if (!contactEventService.mergeVoicebotMetadata(session.getContactId(), session.getTenantId(),
+                        session.getBotSessionsUsed(), unfulfilled)) {
+                    contactEventService.mergeVoicebotMetadata(session.getContactId(), session.getTenantId(),
+                            unfulfilled);
+                }
             }
         }
 

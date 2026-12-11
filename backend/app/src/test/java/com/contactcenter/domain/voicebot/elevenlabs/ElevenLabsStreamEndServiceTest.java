@@ -68,7 +68,7 @@ class ElevenLabsStreamEndServiceTest {
 
         assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
         verify(escalation).completeEndedByBot(session);
-        verify(escalation).discardBotData(session.contactId());
+        verify(escalation).discardBotData(session.contactId(), 0);
         verifyNoMoreInteractions(escalation);
     }
 
@@ -114,10 +114,10 @@ class ElevenLabsStreamEndServiceTest {
                 new ElevenLabsClient.Conversation("processing", false, "end_call tool was called."));
         assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
         verify(escalation).completeEndedByBot(session);
-        verify(escalation).discardBotData(session.contactId());
+        verify(escalation).discardBotData(session.contactId(), 0);
         verifyNoMoreInteractions(escalation);
 
-        when(handoffs.isRequested(session.contactId())).thenReturn(true);
+        when(handoffs.isRequested(session.contactId(), 0)).thenReturn(true);
         assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
     }
 
@@ -148,7 +148,7 @@ class ElevenLabsStreamEndServiceTest {
     @DisplayName("poproszono o eskalacje: kolejka mimo end_call, bez pytania ElevenLabs")
     void escalationRequestedBeatsEndCall() {
         conversation(true, true);
-        when(handoffs.isRequested(session.contactId())).thenReturn(true);
+        when(handoffs.isRequested(session.contactId(), 0)).thenReturn(true);
 
         assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(WAIT);
 
@@ -281,5 +281,70 @@ class ElevenLabsStreamEndServiceTest {
 
         verify(slots).release(other, CALL);
         verify(slots, never()).release(TENANT, CALL);
+    }
+
+    @Test
+    @DisplayName("BE-339: spozniony koniec strumienia sesji 1 przy aktywnej sesji 2 - odtworzenie jej odpowiedzi, bez zmiany stanu")
+    void staleRequestReplaysTheEarlierAnswer() {
+        ElevenLabsBotSession second = new ElevenLabsBotSession(TENANT, session.contactId(), CALL, session.queueId(),
+                "conv_2", null, null, 2, java.time.Instant.now());
+        when(sessions.findByCall(CALL)).thenReturn(Optional.of(second));
+        when(escalation.resumedTwiml(session.contactId(), 1)).thenReturn(Optional.of("<Response>menu</Response>"));
+
+        assertThat(service.twimlAfterStream(TENANT, CALL, 1, 0, 0L, false)).isEqualTo("<Response>menu</Response>");
+
+        verify(slots).release(TENANT, CALL + "#1");
+        verify(escalation, never()).discardBotData(any(), eq(2));
+        verify(escalation, never()).fallbackToQueue(any(), any());
+        verify(escalation, never()).completeEndedByBot(any());
+    }
+
+    @Test
+    @DisplayName("BE-339 M1: spozniony koniec strumienia bez zapisanej odpowiedzi NIE rozlacza: pauza i przekierowanie na najnowsza sesje")
+    void staleRequestWithoutReplayRedirectsToTheLatestSession() {
+        ElevenLabsBotSession second = new ElevenLabsBotSession(TENANT, session.contactId(), CALL, session.queueId(),
+                "conv_2", null, null, 3, java.time.Instant.now());
+        when(sessions.findByCall(CALL)).thenReturn(Optional.of(second));
+        when(escalation.resumedTwiml(session.contactId(), 2)).thenReturn(Optional.empty());
+
+        assertThat(service.twimlAfterStream(TENANT, CALL, 2, 0, 0L, false))
+                .doesNotContain("<Hangup").contains("<Pause", "<Redirect", "session=3");
+
+        verify(escalation, never()).fallbackToQueue(any(), any());
+        verify(client, never()).fetchConversation(any(), any());
+    }
+
+    @Test
+    @DisplayName("BE-339: numer sesji z zadania wiekszy niz biezacy - komunikat o niedostepnosci")
+    void futureSessionNumberIsUnavailable() {
+        assertThat(service.twimlAfterStream(TENANT, CALL, 5, 0, 0L, false))
+                .isEqualTo(ElevenLabsStreamEndService.UNAVAILABLE_TWIML);
+        verify(escalation, never()).fallbackToQueue(any(), any());
+    }
+
+    @Test
+    @DisplayName("BE-339 M1: odpowiedz tej sesji jest jeszcze przygotowywana pod blokada - zadanie czeka i dostaje ja")
+    void staleRequestWaitsForTheAnswerBeingPrepared() {
+        ElevenLabsBotSession second = new ElevenLabsBotSession(TENANT, session.contactId(), CALL, session.queueId(),
+                "conv_2", null, null, 2, java.time.Instant.now());
+        when(sessions.findByCall(CALL)).thenReturn(Optional.of(second));
+        when(handoffs.isLocked(session.contactId(), 1)).thenReturn(true);
+        when(escalation.resumedTwiml(session.contactId(), 1)).thenReturn(Optional.empty(), Optional.empty(),
+                Optional.of("<Response>menu</Response>"));
+
+        assertThat(service.twimlAfterStream(TENANT, CALL, 1, 0, 0L, false)).isEqualTo("<Response>menu</Response>");
+    }
+
+    @Test
+    @DisplayName("BE-339 M3: nieudana proba N+1 tez uniewaznia sesje N - zadanie sesji N jest przestarzale")
+    void failedLaterAttemptMakesTheEarlierSessionStale() {
+        // the pointer still holds session 1 (the attempt 2 never registered a call), the attempt number says 2
+        when(sessions.latestNumber(TENANT, CALL)).thenReturn(java.util.OptionalInt.of(2));
+        when(escalation.resumedTwiml(session.contactId(), 1)).thenReturn(Optional.of("<Response>queue</Response>"));
+
+        assertThat(service.twimlAfterStream(TENANT, CALL, 1, 0, 0L, false)).isEqualTo("<Response>queue</Response>");
+
+        verify(escalation, never()).fallbackToQueue(any(), any());
+        verify(client, never()).fetchConversation(any(), any());
     }
 }

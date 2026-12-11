@@ -12,6 +12,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -26,8 +27,9 @@ import java.util.regex.Pattern;
  * <p>Tenant and contact come only from our bot session, found by the session token the conversation carries. Nothing
  * the payload says about them is used. Statuses, stages and the stage's {@code outcome} are not touched (BE-312).
  *
- * <p>Redelivery is harmless: the transcript is dated with the start of the contact and inserted only once, and the
- * metadata merge writes the same values again, so a failed write of either one is thrown to get the delivery
+ * <p>Redelivery is harmless: the transcript is dated with the start of the bot session (of the contact for a session
+ * without a number) and inserted only once, and the metadata merge, addressed to the VOICEBOT stage of that session
+ * (BE-339), writes the same values again, so a failed write of either one is thrown to get the delivery
  * repeated. Nothing is written for a contact that has been anonymised in the meantime. That date also keeps a late delivery from hiding the transcript of the
  * conference recording, which is saved after the call and read as the newest.
  *
@@ -121,8 +123,9 @@ public class ElevenLabsPostCallService {
             return;
         }
 
-        // The conversation is over: a safety net for a missing stream-end (idempotent, before the storing that may throw).
-        slots.release(session.tenantId(), session.callSid());
+        // The conversation is over: a safety net for a missing stream-end (idempotent, before the storing that may
+        // throw). Only the slot of THIS session: a late post-call of an earlier one must not free the current (BE-339).
+        slots.release(session.tenantId(), session.slotMember());
 
         // A public path: there is no tenant on this thread.
         TenantContext.setTenantId(session.tenantId());
@@ -148,14 +151,27 @@ public class ElevenLabsPostCallService {
         String transcript = transcript(data.path("transcript"));
         boolean saved = !transcript.isEmpty() && contactService.saveTranscriptionIfAbsent(
                 session.contactId(), session.tenantId(), transcript, LANGUAGE,
-                contact.getStartedAt().truncatedTo(ChronoUnit.MICROS));
+                transcriptDate(session, contact));
         boolean merged = contactEventService.mergeVoicebotMetadataOrThrow(
-                session.contactId(), session.tenantId(), stageMetadata(conversationId, data.path("metadata")));
+                session.contactId(), session.tenantId(), session.sessionNumber(),
+                stageMetadata(conversationId, data.path("metadata")));
         if (!merged) {
             log.warn("[ElevenLabs] post-call: no VOICEBOT stage for the metadata: contactId={}", session.contactId());
         }
         log.info("[ElevenLabs] post-call processed: contactId={}, conversationId={}, transcriptSaved={}",
                 session.contactId(), conversationId, saved);
+    }
+
+    /**
+     * The date of the transcript. A numbered session is dated with its own start, fixed for a redelivery, so that the
+     * transcripts of one call come out in the order of the sessions (BE-339). A session without a number (started before
+     * BE-339) and a contact without a session start keep the start of the contact. Either way it stays earlier than
+     * the transcript of the conference recording, which is saved after the call and read as the newest.
+     */
+    private static Instant transcriptDate(ElevenLabsBotSession session, Contact contact) {
+        Instant start = session.sessionNumber() > 0 && session.startedAt() != null
+                ? session.startedAt() : contact.getStartedAt();
+        return start.truncatedTo(ChronoUnit.MICROS);
     }
 
     /**

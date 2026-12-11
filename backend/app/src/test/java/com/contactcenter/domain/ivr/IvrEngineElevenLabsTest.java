@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -140,7 +141,7 @@ class IvrEngineElevenLabsTest {
                 "<Response><Say language=\"pl-PL\">Prompt wezla</Say><Connect><Stream url=\"wss://x\"/></Connect></Response>");
 
         assertThat(captureHandoff()).isEqualTo(
-                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC", "bot"));
+                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC", "bot", 1));
         assertThat(contextTenant.get()).isEqualTo(TENANT);
         assertThat(TenantContext.isSet()).isFalse();
         // the <Record> path opens the stage itself; here that is the handoff's job
@@ -181,6 +182,19 @@ class IvrEngineElevenLabsTest {
         verify(queues, never()).getAllQueues(any());
     }
 
+    /** The session of the first (failed or skipped) attempt of the call: numbered, dated, no conversation (BE-339). */
+    private static ElevenLabsBotSession failedAttempt() {
+        return failedAttempt(1);
+    }
+
+    /** A skipped attempt (CAPACITY/PAUSED) carries no number: it is not a session (BE-339). */
+    private static ElevenLabsBotSession failedAttempt(int number) {
+        return org.mockito.ArgumentMatchers.argThat(session -> session != null
+                && session.tenantId().equals(TENANT) && session.contactId().equals(CONTACT)
+                && session.callSid().equals(CALL) && NODE_QUEUE.equals(session.queueId())
+                && session.conversationId() == null && session.sessionNumber() == number && session.startedAt() != null);
+    }
+
     private void fallbackReturns(FallbackStatus status, String twiml) {
         when(escalation.fallbackToQueue(any(), any())).thenReturn(new Fallback(status, twiml));
     }
@@ -205,8 +219,7 @@ class IvrEngineElevenLabsTest {
         when(voicebot.connect(any())).thenThrow(new IllegalStateException("boom"));
         assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
 
-        verify(escalation, times(2)).fallbackToQueue(
-                new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null), FallbackReason.BOT_UNAVAILABLE);
+        verify(escalation, times(2)).fallbackToQueue(failedAttempt(), eq(FallbackReason.BOT_UNAVAILABLE));
         verify(events, never()).openVoicebot(any(), any(), any(), any());
         assertThat(TenantContext.isSet()).isFalse();
     }
@@ -227,7 +240,7 @@ class IvrEngineElevenLabsTest {
         fallbackReturns(FallbackStatus.ERROR, null);
         when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.notConnected(
                 ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE));
-        when(voicebot.retryQueueingTwiml(new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null)))
+        when(voicebot.retryQueueingTwiml(failedAttempt()))
                 .thenReturn(Optional.of("<Response><Redirect/></Response>"));
 
         assertThat(start(CONTACT)).isEqualTo("<Response><Redirect/></Response>");
@@ -244,9 +257,8 @@ class IvrEngineElevenLabsTest {
                 ElevenLabsVoicebot.ConnectResult.notConnected(FallbackReason.BOT_PAUSED));
         assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
 
-        ElevenLabsBotSession expected = new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null);
-        verify(escalation).fallbackToQueue(expected, FallbackReason.CAPACITY_REACHED);
-        verify(escalation).fallbackToQueue(expected, FallbackReason.BOT_PAUSED);
+        verify(escalation).fallbackToQueue(failedAttempt(0), eq(FallbackReason.CAPACITY_REACHED));
+        verify(escalation).fallbackToQueue(failedAttempt(0), eq(FallbackReason.BOT_PAUSED));
         verify(events, never()).openVoicebot(any(), any(), any(), any());
     }
 

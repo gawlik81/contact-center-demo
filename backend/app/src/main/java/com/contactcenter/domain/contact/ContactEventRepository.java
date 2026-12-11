@@ -164,13 +164,26 @@ class ContactEventRepository extends TenantAwareRepository {
      */
     @Transactional
     public int mergeMetadataOfLatest(UUID contactId, UUID tenantId, String stage, Map<String, Object> patch) {
+        return mergeMetadataOfLatest(contactId, tenantId, stage, 0, patch);
+    }
+
+    /**
+     * As above, for the stage of one bot session of the call (BE-339): the newest stage of this name whose
+     * {@code bot_session} is {@code botSession}. A late request of an earlier session must not write into the stage of
+     * a later one, so a missing stage is not replaced by another one.
+     *
+     * @param botSession number of the bot session; 0 or less addresses the newest stage WITHOUT a {@code bot_session}
+     */
+    @Transactional
+    public int mergeMetadataOfLatest(UUID contactId, UUID tenantId, String stage, int botSession,
+                                     Map<String, Object> patch) {
         UUID contextTenant = TenantContext.getTenantIdOrNull();
         if (contextTenant != null && !contextTenant.equals(tenantId)) {
             throw new CrossTenantAccessException(contactId, contextTenant, tenantId);
         }
         setTenantContextInDb(tenantId);
 
-        int updated = em.createNativeQuery("""
+        var query = em.createNativeQuery("""
                 UPDATE contact_event
                 SET metadata = metadata || CAST(:patch AS jsonb)
                 WHERE contact_id = CAST(:contactId AS uuid)
@@ -180,18 +193,29 @@ class ContactEventRepository extends TenantAwareRepository {
                       WHERE contact_id = CAST(:contactId AS uuid)
                         AND tenant_id  = CAST(:tenantId  AS uuid)
                         AND stage      = :stage
+                        %s
                       ORDER BY started_at DESC
                       LIMIT 1
                   )
-                """)
+                """.formatted(botSessionFilter(botSession)))
                 .setParameter("patch",     metadataToJson(patch))
                 .setParameter("contactId", contactId.toString())
                 .setParameter("tenantId",  tenantId.toString())
-                .setParameter("stage",     stage)
-                .executeUpdate();
+                .setParameter("stage",     stage);
+        if (botSession > 0) {
+            query.setParameter("botSession", String.valueOf(botSession));
+        }
+        int updated = query.executeUpdate();
         em.flush();
         em.clear();
         return updated;
+    }
+
+    /** The condition that picks the stage of one bot session (BE-339). */
+    private static String botSessionFilter(int botSession) {
+        // 0 = a session started before the numbering: only a stage WITHOUT a number (never a numbered session's stage)
+        return botSession > 0 ? "AND metadata ->> 'bot_session' = :botSession"
+                : "AND (metadata -> 'bot_session') IS NULL";
     }
 
     /**
@@ -204,25 +228,36 @@ class ContactEventRepository extends TenantAwareRepository {
     @Transactional
     public boolean updateMetadataOfLatest(UUID contactId, UUID tenantId, String stage,
                                           UnaryOperator<Map<String, Object>> change) {
+        return updateMetadataOfLatest(contactId, tenantId, stage, 0, change);
+    }
+
+    /** As above, for the stage of one bot session of the call (BE-339); see {@link #mergeMetadataOfLatest}. */
+    @Transactional
+    public boolean updateMetadataOfLatest(UUID contactId, UUID tenantId, String stage, int botSession,
+                                          UnaryOperator<Map<String, Object>> change) {
         UUID contextTenant = TenantContext.getTenantIdOrNull();
         if (contextTenant != null && !contextTenant.equals(tenantId)) {
             throw new CrossTenantAccessException(contactId, contextTenant, tenantId);
         }
         setTenantContextInDb(tenantId);
 
-        List<?> rows = em.createNativeQuery("""
+        var select = em.createNativeQuery("""
                 SELECT CAST(event_id AS varchar), CAST(metadata AS varchar) FROM contact_event
                 WHERE contact_id = CAST(:contactId AS uuid)
                   AND tenant_id  = CAST(:tenantId  AS uuid)
                   AND stage      = :stage
+                  %s
                 ORDER BY started_at DESC
                 LIMIT 1
                 FOR UPDATE
-                """)
+                """.formatted(botSessionFilter(botSession)))
                 .setParameter("contactId", contactId.toString())
                 .setParameter("tenantId",  tenantId.toString())
-                .setParameter("stage",     stage)
-                .getResultList();
+                .setParameter("stage",     stage);
+        if (botSession > 0) {
+            select.setParameter("botSession", String.valueOf(botSession));
+        }
+        List<?> rows = select.getResultList();
         if (rows.isEmpty()) {
             return false;
         }

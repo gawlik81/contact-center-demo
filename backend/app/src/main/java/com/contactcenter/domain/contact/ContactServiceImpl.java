@@ -78,6 +78,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Implementacja {@link ContactService}.
@@ -98,6 +99,8 @@ import java.util.UUID;
 class ContactServiceImpl implements ContactService {
 
     private static final int MAX_PAGE_SIZE = 100;
+    /** Between the transcripts of the bot sessions of one call in the text handed to the AI summary (BE-339). */
+    static final String BOT_TRANSCRIPT_SEPARATOR = "\n---\n";
     private static final int RECORDING_URL_TTL_MINUTES = 15;
 
     /** Limit wiadomości zwracanych przez podgląd rozmowy e-mail (najnowsze; reszta => truncated). */
@@ -2080,7 +2083,21 @@ class ContactServiceImpl implements ContactService {
     @Override
     @Transactional(readOnly = true)
     public Optional<String> findTranscriptionContent(UUID contactId, UUID tenantId) {
-        return contactTranscriptionRepository.findContentByContactId(contactId, tenantId);
+        // Only the newest one first (LIMIT 1): the rest is read when it is a bot conversation
+        Optional<String> newest = contactTranscriptionRepository.findContentByContactId(contactId, tenantId);
+        if (newest.isEmpty() || !TranscriptFormat.isBotTranscript(newest.get())) {
+            // The transcript of a recording is read as before: the newest one (BE-339 does not change it)
+            return newest;
+        }
+        List<TranscriptionRow> rows = contactTranscriptionRepository.findAllByContactId(contactId, tenantId);
+        // Bot conversations (BE-339): a call may have several, dated by the start of their session, so they are all
+        // read, in that order; a reprocessed or redelivered one is stored once.
+        Set<String> seen = new HashSet<>();
+        return Optional.of(rows.stream()
+                .map(TranscriptionRow::content)
+                .filter(TranscriptFormat::isBotTranscript)
+                .filter(seen::add)
+                .collect(Collectors.joining(BOT_TRANSCRIPT_SEPARATOR)));
     }
 
     @Override

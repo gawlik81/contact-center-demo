@@ -65,6 +65,33 @@ class VoicebotSlotServiceIntegrationTest {
         redis.delete(VoicebotSlotServiceImpl.GLOBAL_KEY);
     }
 
+    @Test
+    @DisplayName("BE-339: releaseCall zwalnia callSid i wszystkie numerowane sesje; releaseOtherSessions zostawia wskazana")
+    void releasesNumberedSessions() {
+        UUID tenant = UUID.randomUUID();
+        String callSid = call();
+        assertThat(slots.acquire(tenant, VoicebotSlotService.member(callSid, 1), 5)).isEqualTo(Acquisition.ACQUIRED);
+        assertThat(slots.activeCount(tenant)).hasValue(1);
+
+        slots.releaseOtherSessions(tenant, callSid, 2);
+        assertThat(slots.activeCount(tenant)).hasValue(0);
+
+        assertThat(slots.acquire(tenant, VoicebotSlotService.member(callSid, 2), 5)).isEqualTo(Acquisition.ACQUIRED);
+        slots.releaseOtherSessions(tenant, callSid, 2);
+        assertThat(slots.activeCount(tenant)).hasValue(1);
+
+        slots.releaseCall(tenant, callSid);
+        assertThat(slots.activeCount(tenant)).hasValue(0);
+        assertThat(slots.activeCountGlobal()).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("BE-339: member() - numer 0 to stary klucz, numer >0 dopisuje #N")
+    void memberNaming() {
+        assertThat(VoicebotSlotService.member("CA1", 0)).isEqualTo("CA1");
+        assertThat(VoicebotSlotService.member("CA1", 3)).isEqualTo("CA1#3");
+    }
+
     private static String call() {
         return "CA" + UUID.randomUUID().toString().replace("-", "");
     }

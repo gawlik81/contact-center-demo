@@ -17,8 +17,12 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * Idempotency of moving a bot call to the queue, shared by all instances. Keyed by contact, not by session token, so
- * that the fallback of BE-308 can use the same lock: a contact is queued once, whoever asks.
+ * Idempotency of moving a bot call to the queue, shared by all instances. Keyed by contact (not by session token), so
+ * that the fallback of BE-308 can use the same lock: a contact is queued once, whoever asks. Since BE-339 a call may
+ * have several bot sessions and every mark and every piece of bot data belongs to ONE of them: the key is the contact
+ * plus the number of the session (see {@link #scope}). A session without a number (0, started before BE-339) keeps the
+ * plain contact key, so the marks of a call in flight at deployment are still found. "The contact is already queued"
+ * is not decided by these marks alone: the status of the contact is checked too.
  */
 @Component
 public class ElevenLabsHandoffStore {
@@ -70,60 +74,65 @@ public class ElevenLabsHandoffStore {
 
     private final StringRedisTemplate redis;
 
+    /** The key suffix of one bot session of a contact: the contact id, plus {@code #N} for a numbered session. */
+    static String scope(UUID contactId, int session) {
+        return session > 0 ? contactId + "#" + session : contactId.toString();
+    }
+
     ElevenLabsHandoffStore(StringRedisTemplate redis) {
         this.redis = redis;
     }
 
     /** @return the owner mark to unlock with, or empty when somebody else is handing the contact off. */
-    Optional<String> tryLock(UUID contactId) {
+    Optional<String> tryLock(UUID contactId, int session) {
         String owner = UUID.randomUUID().toString();
-        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_PREFIX + contactId, owner, LOCK_TTL))
+        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_PREFIX + scope(contactId, session), owner, LOCK_TTL))
                 ? Optional.of(owner)
                 : Optional.empty();
     }
 
-    boolean isLocked(UUID contactId) {
-        return redis.opsForValue().get(LOCK_PREFIX + contactId) != null;
+    boolean isLocked(UUID contactId, int session) {
+        return redis.opsForValue().get(LOCK_PREFIX + scope(contactId, session)) != null;
     }
 
-    void unlock(UUID contactId, String owner) {
-        redis.execute(UNLOCK, List.of(LOCK_PREFIX + contactId), owner);
+    void unlock(UUID contactId, int session, String owner) {
+        redis.execute(UNLOCK, List.of(LOCK_PREFIX + scope(contactId, session)), owner);
     }
 
     /** The agent asked for a consultant: from now on its {@code end_call} must not hang the caller up (BE-308). */
-    void markRequested(UUID contactId) {
-        redis.opsForValue().set(REQUESTED_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+    void markRequested(UUID contactId, int session) {
+        redis.opsForValue().set(REQUESTED_PREFIX + scope(contactId, session), "1", ElevenLabsBotSessionStore.TTL);
     }
 
-    boolean isRequested(UUID contactId) {
-        return redis.opsForValue().get(REQUESTED_PREFIX + contactId) != null;
+    boolean isRequested(UUID contactId, int session) {
+        return redis.opsForValue().get(REQUESTED_PREFIX + scope(contactId, session)) != null;
     }
 
     /** A redirect was sent and nobody knows whether Twilio applied it. */
-    void markUnconfirmed(UUID contactId) {
-        redis.opsForValue().set(UNCONFIRMED_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+    void markUnconfirmed(UUID contactId, int session) {
+        redis.opsForValue().set(UNCONFIRMED_PREFIX + scope(contactId, session), "1", ElevenLabsBotSessionStore.TTL);
     }
 
-    boolean isUnconfirmed(UUID contactId) {
-        return redis.opsForValue().get(UNCONFIRMED_PREFIX + contactId) != null;
+    boolean isUnconfirmed(UUID contactId, int session) {
+        return redis.opsForValue().get(UNCONFIRMED_PREFIX + scope(contactId, session)) != null;
     }
 
     /** The caller is known to have been redirected; kept as long as the bot session can be presented again. */
-    void markDone(UUID contactId) {
-        redis.opsForValue().set(DONE_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+    void markDone(UUID contactId, int session) {
+        redis.opsForValue().set(DONE_PREFIX + scope(contactId, session), "1", ElevenLabsBotSessionStore.TTL);
     }
 
-    boolean isDone(UUID contactId) {
-        return redis.opsForValue().get(DONE_PREFIX + contactId) != null;
+    boolean isDone(UUID contactId, int session) {
+        return redis.opsForValue().get(DONE_PREFIX + scope(contactId, session)) != null;
     }
 
     /** The escalation redirected the caller back to the IVR (output "escalate"), not to a queue (BE-336). */
-    void markIvrRedirected(UUID contactId) {
-        redis.opsForValue().set(IVR_REDIRECT_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+    void markIvrRedirected(UUID contactId, int session) {
+        redis.opsForValue().set(IVR_REDIRECT_PREFIX + scope(contactId, session), "1", ElevenLabsBotSessionStore.TTL);
     }
 
-    boolean isIvrRedirected(UUID contactId) {
-        return redis.opsForValue().get(IVR_REDIRECT_PREFIX + contactId) != null;
+    boolean isIvrRedirected(UUID contactId, int session) {
+        return redis.opsForValue().get(IVR_REDIRECT_PREFIX + scope(contactId, session)) != null;
     }
 
     /**
@@ -131,9 +140,9 @@ public class ElevenLabsHandoffStore {
      * be unconfirmed, and the end of the stream may arrive before the tool call has finished. Nothing is stored once
      * the data of the contact has been dropped (BE-338).
      */
-    void saveBotData(UUID contactId, IvrEngineService.BotData data) {
-        redis.execute(SET_UNLESS_CLOSED, List.of(BOT_DATA_PREFIX + contactId, BOT_DATA_CLOSED_PREFIX + contactId),
-                JSON.writeValueAsString(merged(readableEscalateData(contactId), data)),
+    void saveBotData(UUID contactId, int session, IvrEngineService.BotData data) {
+        redis.execute(SET_UNLESS_CLOSED, List.of(BOT_DATA_PREFIX + scope(contactId, session), BOT_DATA_CLOSED_PREFIX + scope(contactId, session)),
+                JSON.writeValueAsString(merged(readableEscalateData(contactId, session), data)),
                 String.valueOf(ElevenLabsBotSessionStore.TTL.toSeconds()));
     }
 
@@ -147,16 +156,16 @@ public class ElevenLabsHandoffStore {
                 collected);
     }
 
-    private IvrEngineService.BotData readableEscalateData(UUID contactId) {
+    private IvrEngineService.BotData readableEscalateData(UUID contactId, int session) {
         try {
-            return escalateData(contactId);
+            return escalateData(contactId, session);
         } catch (JacksonException e) {
             return IvrEngineService.BotData.EMPTY;
         }
     }
 
-    private IvrEngineService.BotData escalateData(UUID contactId) {
-        String json = redis.opsForValue().get(BOT_DATA_PREFIX + contactId);
+    private IvrEngineService.BotData escalateData(UUID contactId, int session) {
+        String json = redis.opsForValue().get(BOT_DATA_PREFIX + scope(contactId, session));
         return json == null ? IvrEngineService.BotData.EMPTY : JSON.readValue(json, IvrEngineService.BotData.class);
     }
 
@@ -166,7 +175,7 @@ public class ElevenLabsHandoffStore {
      *
      * @return false when nothing was stored because the data of this contact has been dropped for good
      */
-    boolean collect(UUID contactId, Map<String, String> values) {
+    boolean collect(UUID contactId, int session, Map<String, String> values) {
         List<String> arguments = new ArrayList<>();
         arguments.add(String.valueOf(ElevenLabsBotSessionStore.TTL.toSeconds()));
         values.forEach((key, value) -> {
@@ -174,26 +183,26 @@ public class ElevenLabsHandoffStore {
             arguments.add(value);
         });
         Long stored = redis.execute(COLLECT,
-                List.of(COLLECTED_PREFIX + contactId, BOT_DATA_CLOSED_PREFIX + contactId), arguments.toArray());
+                List.of(COLLECTED_PREFIX + scope(contactId, session), BOT_DATA_CLOSED_PREFIX + scope(contactId, session)), arguments.toArray());
         return Long.valueOf(1).equals(stored);
     }
 
-    private Map<String, String> collected(UUID contactId) {
+    private Map<String, String> collected(UUID contactId, int session) {
         Map<String, String> result = new TreeMap<>();
-        redis.<String, String>opsForHash().entries(COLLECTED_PREFIX + contactId).forEach(result::put);
+        redis.<String, String>opsForHash().entries(COLLECTED_PREFIX + scope(contactId, session)).forEach(result::put);
         return result;
     }
 
     /** Also closes the data of the contact: a tool call that comes later stores nothing (BE-338). */
-    void deleteBotData(UUID contactId) {
-        redis.opsForValue().set(BOT_DATA_CLOSED_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
-        redis.delete(List.of(BOT_DATA_PREFIX + contactId, COLLECTED_PREFIX + contactId));
+    void deleteBotData(UUID contactId, int session) {
+        redis.opsForValue().set(BOT_DATA_CLOSED_PREFIX + scope(contactId, session), "1", ElevenLabsBotSessionStore.TTL);
+        redis.delete(List.of(BOT_DATA_PREFIX + scope(contactId, session), COLLECTED_PREFIX + scope(contactId, session)));
     }
 
     /** What the IVR may use: the items of {@code save_data}, overridden by what {@code escalate} sent. */
-    IvrEngineService.BotData botData(UUID contactId) {
-        IvrEngineService.BotData escalate = escalateData(contactId);
-        Map<String, String> data = new LinkedHashMap<>(collected(contactId));
+    IvrEngineService.BotData botData(UUID contactId, int session) {
+        IvrEngineService.BotData escalate = escalateData(contactId, session);
+        Map<String, String> data = new LinkedHashMap<>(collected(contactId, session));
         data.putAll(escalate.collected());
         return new IvrEngineService.BotData(escalate.reason(), escalate.summary(), data);
     }
@@ -202,11 +211,11 @@ public class ElevenLabsHandoffStore {
      * The IVR has taken the call back after the bot (BE-336). The TwiML of that step is kept, so that a repeated
      * request is answered with it instead of running the nodes again.
      */
-    void markResumed(UUID contactId, String twiml) {
-        redis.opsForValue().set(RESUMED_PREFIX + contactId, twiml, RESUMED_TTL);
+    void markResumed(UUID contactId, int session, String twiml) {
+        redis.opsForValue().set(RESUMED_PREFIX + scope(contactId, session), twiml, RESUMED_TTL);
     }
 
-    Optional<String> resumedTwiml(UUID contactId) {
-        return Optional.ofNullable(redis.opsForValue().get(RESUMED_PREFIX + contactId));
+    Optional<String> resumedTwiml(UUID contactId, int session) {
+        return Optional.ofNullable(redis.opsForValue().get(RESUMED_PREFIX + scope(contactId, session)));
     }
 }

@@ -89,6 +89,7 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
@@ -439,7 +440,7 @@ class ElevenLabsPocFlowE2ETest {
         int calls = 4;
         // The redirect does not return until every request has reached the lock: they really overlap.
         doAnswer(invocation -> {
-            verify(handoffStore, timeout(8_000).atLeast(calls)).tryLock(call.contactId);
+            verify(handoffStore, timeout(8_000).atLeast(calls)).tryLock(call.contactId, 1);
             return null;
         }).when(twilio).redirectCall(any(), anyString(), anyString());
 
@@ -1053,21 +1054,130 @@ class ElevenLabsPocFlowE2ETest {
         assertThat(voicebotMetadata(call.contactId).path("cost").asInt()).isEqualTo(296);
     }
 
+    /** The session the caller was sent to by the previous answer (the TwiML carries the new register-call result). */
+    private BotCall nextSession(BotCall previous, String twiml, int registerCallsSoFar) {
+        assertThat(ELEVENLABS.registerCalls).as("register-call, TwiML: %s", twiml).hasSize(registerCallsSoFar);
+        assertThat(twiml).contains("<Connect>");
+        return new BotCall(previous.callSid, previous.contactId, token(ELEVENLABS.registerCalls.getLast()),
+                ELEVENLABS.lastConversationId, twiml);
+    }
+
+    private List<JsonNode> voicebotStages(UUID contact) {
+        return stages(contact).stream().filter(s -> "VOICEBOT".equals(s.name()))
+                .map(s -> JSON.readTree(s.metadata())).toList();
+    }
+
     @Test
-    @DisplayName("BE-336: next prowadzi z powrotem do bota (przez menu) - kolejka, jedna sesja bota")
-    void backToTheBotGoesToTheQueue() {
+    @DisplayName("BE-339: powrot do bota przez menu - druga i trzecia sesja, czwarte wejscie idzie do kolejki bez register-call")
+    void backToTheBotStartsNewSessions() {
         useTreeWithOutputs("menu", "info", "info");
-        BotCall call = callTheBot();
-        endCall(call);
-        streamEnd(call);
+        BotCall first = callTheBot();
+        endCall(first);
+        assertThat(streamEnd(first)).contains("Wybierz jeden");
         useDeploymentDatabaseRole();
 
-        assertThat(dtmf(call, "9")).contains("contact-" + call.contactId).doesNotContain("<Connect>", "<Record");
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+        assertThat(second.voiceTwiml).contains("session=2");
+        assertThat(activeBotCalls()).isEqualTo(1);
+        endCall(second);
+        assertThat(streamEnd(second)).contains("Wybierz jeden");
+        assertThat(activeBotCalls()).isZero();
 
+        BotCall third = nextSession(second, dtmf(second, "9"), 3);
+        assertThat(third.voiceTwiml).contains("session=3");
+        endCall(third);
+        assertThat(streamEnd(third)).contains("Wybierz jeden");
+
+        assertThat(dtmf(third, "9")).contains("contact-" + first.contactId).doesNotContain("<Connect>", "<Record");
+        assertThat(ELEVENLABS.registerCalls).hasSize(3);
+        assertThat(status(first.contactId)).isEqualTo("QUEUED");
+        assertThat(published(first.contactId)).hasSize(1);
+        assertThat(voicebotStages(first.contactId)).extracting(n -> n.path("bot_session").asInt())
+                .containsExactlyInAnyOrder(1, 2, 3);
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-339: spozniona koniec-strumienia, escalate i save_data sesji 1 nie ruszaja sesji 2")
+    void lateRequestsOfAnEarlierSession() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall first = callTheBot();
+        endCall(first);
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+
+        // a late retry of the first stream end must not take the second session's slot or move the call
+        String late = streamEnd(first);
+        assertThat(late).doesNotContain("<Conference", "contact-" + first.contactId);
+        assertThat(activeBotCalls()).isEqualTo(1);
+
+        assertThat(escalate(first.token)).isEqualTo("ignored");
+        assertThat(saveData(first, Map.of("numer", "X-1"))).isEqualTo("ignored");
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+        assertThat(status(first.contactId)).isEqualTo("IVR");
+
+        // the second session still ends normally
+        endCall(second);
+        assertThat(streamEnd(second)).contains("Wybierz jeden");
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-339: transkrypcje sesji sa osobne, uporzadkowane i nie dubluja sie przy ponowieniu webhooka")
+    void transcriptsPerSession() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall first = callTheBot();
+        endCall(first);
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+        endCall(second);
+        streamEnd(second);
+
+        assertThat(postCall(second).statusCode()).isEqualTo(200);
+        assertThat(postCall(first).statusCode()).isEqualTo(200);
+        assertThat(postCall(first).statusCode()).isEqualTo(200);
+        assertThat(postCall(second).statusCode()).isEqualTo(200);
+
+        assertThat(transcripts(first.contactId)).hasSize(2);
+        List<JsonNode> stages = voicebotStages(first.contactId);
+        assertThat(stages).hasSize(2);
+        assertThat(stages).allSatisfy(n -> assertThat(n.path("cost").asInt()).isEqualTo(296));
+    }
+
+    @Test
+    @DisplayName("BE-339: fallback do bota bez wejscia rozmowcy - kolejka; po wyborze z menu bot startuje ponownie")
+    void fallbackBackToTheBot() {
+        useTreeWithOutputs("bye", "bye", "bot");
+        ELEVENLABS.registerStatus = 401;
+        String callSid = newCallSid();
+        assertThat(voice(POC_TENANT, POC_NUMBER, callSid)).contains("contact-" + contactOf(callSid))
+                .doesNotContain("<Connect>");
+        // the failed attempt counted as the first session, the bot is not tried again without input
         assertThat(ELEVENLABS.registerCalls).hasSize(1);
-        assertThat(status(call.contactId)).isEqualTo("QUEUED");
-        assertThat(published(call.contactId)).hasSize(1);
-        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("COMPLETED_BY_BOT");
+        assertThat(status(contactOf(callSid))).isEqualTo("QUEUED");
+
+        ELEVENLABS.reset();
+        useTreeWithOutputs("bye", "bye", "menu");
+        BotCall dropped = callTheBot();
+        ELEVENLABS.conversation(dropped.conversationId, "done", "Error: provider failure");
+        assertThat(streamEnd(dropped)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        BotCall again = nextSession(dropped, dtmf(dropped, "9"), 2);
+        assertThat(again.voiceTwiml).contains("session=2");
+    }
+
+    @Test
+    @DisplayName("BE-339: pominiecie bota (limit 0) nie zuzywa sesji")
+    void skippedBotDoesNotConsumeASession() {
+        useTreeWithOutputs("menu", "info", "info");
+        setLimit(0);
+        String callSid = newCallSid();
+        assertThat(voice(POC_TENANT, POC_NUMBER, callSid)).contains("contact-" + contactOf(callSid));
+        assertThat(ELEVENLABS.registerCalls).isEmpty();
+        assertThat(voicebotMetadata(contactOf(callSid)).path("bot_skipped_reason").asString()).isEqualTo("PAUSED");
     }
 
     @Test
@@ -1167,7 +1277,7 @@ class ElevenLabsPocFlowE2ETest {
         useTreeWithOutputs("q", "info", "info");
         BotCall call = callTheBot();
         endCall(call);
-        doThrow(new IllegalStateException("redis down")).when(handoffStore).markResumed(any(), anyString());
+        doThrow(new IllegalStateException("redis down")).when(handoffStore).markResumed(any(), anyInt(), anyString());
         assertThat(streamEnd(call)).contains("contact-" + call.contactId);
 
         String again = streamEnd(call);
@@ -1362,7 +1472,7 @@ class ElevenLabsPocFlowE2ETest {
     }
 
     private boolean anyBotDataStored(UUID contact) {
-        return botDataStored(contact) || redis.hasKey("elevenlabs:poc:handoff:collected:" + contact);
+        return botDataStored(contact) || redis.hasKey("elevenlabs:poc:handoff:collected:" + contact + "#1");
     }
 
     @Test
@@ -1479,7 +1589,7 @@ class ElevenLabsPocFlowE2ETest {
         endCall(call);
         assertThat(streamEnd(call)).contains("Menu [przed]");
         // the short-lived "resumed" mark is gone and the contact is still in IVR
-        redis.delete("elevenlabs:poc:handoff:resumed:" + call.contactId);
+        redis.delete("elevenlabs:poc:handoff:resumed:" + call.contactId + "#1");
         assertThat(status(call.contactId)).isEqualTo("IVR");
 
         assertThat(saveData(call, Map.of("numer", "po", "segment", "po"))).isEqualTo("ignored");
@@ -1535,7 +1645,7 @@ class ElevenLabsPocFlowE2ETest {
     }
 
     private boolean botDataStored(UUID contact) {
-        return redis.hasKey("elevenlabs:poc:handoff:bot-data:" + contact);
+        return redis.hasKey("elevenlabs:poc:handoff:bot-data:" + contact + "#1");
     }
 
     @Test

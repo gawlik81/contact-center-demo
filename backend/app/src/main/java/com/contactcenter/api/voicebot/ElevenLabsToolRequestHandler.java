@@ -50,6 +50,11 @@ class ElevenLabsToolRequestHandler {
             "Nie można teraz połączyć z konsultantem. Przeproś klienta i poproś o telefon później. "
             + "Nie wywołuj narzędzia ponownie.");
 
+    /** The token is of an earlier bot session of the call (BE-339): nothing was done. */
+    private static final ToolResponse SUPERSEDED = new ToolResponse("ignored", false,
+            "Ta rozmowa z asystentem jest już zakończona, a połączenie obsługuje dalej inna sesja. "
+            + "Nie wywołuj narzędzia ponownie.");
+
     private static final ToolResponse SAVED = new ToolResponse("saved", false,
             "Dane zapisane. Nie mów o tym klientowi i kontynuuj rozmowę.");
     private static final ToolResponse PARTIAL = new ToolResponse("partial", false,
@@ -88,6 +93,7 @@ class ElevenLabsToolRequestHandler {
                 case IN_PROGRESS -> ResponseEntity.ok(IN_PROGRESS);
                 case FAILED_RETRYABLE -> ResponseEntity.ok(FAILED_RETRYABLE);
                 case FAILED -> ResponseEntity.ok(FAILED);
+                case SUPERSEDED -> ResponseEntity.ok(SUPERSEDED);
                 case UNKNOWN_SESSION -> ResponseEntity.notFound().build();
             };
         });

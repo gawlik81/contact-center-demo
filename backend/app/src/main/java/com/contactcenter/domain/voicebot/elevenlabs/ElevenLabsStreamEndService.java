@@ -39,6 +39,12 @@ import java.util.UUID;
  * because dropping a caller is worse than ringing a consultant for nothing. Of the termination reasons only the
  * {@code end_call} one is trusted; the others do not tell the cases apart (BE-301).
  *
+ * <p>BE-339: a call may have several bot sessions and the URL carries the number of the one whose stream ended
+ * ({@code ?session=N}; none = a session started before BE-339). A request of an EARLIER session than the latest one
+ * (a repeat, a retry of Twilio, the redirect that follows a stream the escalation already ended) changes nothing: it
+ * is answered with what that session was answered before, and with a hang-up only when nothing is stored any more.
+ * It never releases the slot of, nor reads the conversation of, nor takes the call from the current session.
+ *
  * <p>A passing Redis or database error is given one more request before the caller is let go. Every request writes
  * one "Stream end" line with what was read, never with conversation content.
  */
@@ -54,6 +60,9 @@ public class ElevenLabsStreamEndService {
     static final Duration RECHECK_WINDOW = Duration.ofSeconds(5);
     /** Safety cap on the re-reads. */
     static final int MAX_RECHECKS = 6;
+    /** How long a request of an earlier session waits for the answer that is being prepared under its lock. */
+    static final Duration STALE_WAIT = Duration.ofSeconds(3);
+    static final Duration STALE_POLL = Duration.ofMillis(100);
 
     private static final String XML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
     static final String HANGUP_TWIML = XML + "<Response><Hangup/></Response>";
@@ -84,11 +93,14 @@ public class ElevenLabsStreamEndService {
         this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
     }
 
-    private enum Decision { HANGUP_END_CALL, IVR_RESUME, IVR_REPLAY, RECHECK, QUEUE, BUSY_RETRY, ERROR_RETRY, UNAVAILABLE }
+    private enum Decision {
+        HANGUP_END_CALL, IVR_RESUME, IVR_REPLAY, RECHECK, QUEUE, BUSY_RETRY, ERROR_RETRY, UNAVAILABLE, STALE_REPLAY, STALE_REDIRECT
+    }
 
     /** What one request has read, for the log line. */
     private static final class Seen {
         private UUID contactId;
+        private int sessionNumber;
         private String status = "not-read";
         private String endCall = "unknown";
         private String terminationReason = "";
@@ -105,17 +117,32 @@ public class ElevenLabsStreamEndService {
      * @return TwiML for Twilio; never throws
      */
     public String twimlAfterStream(UUID tenantId, String callSid, int attempt, long since, boolean retried) {
+        return twimlAfterStream(tenantId, callSid, 0, attempt, since, retried);
+    }
+
+    /**
+     * @param sessionNumber number of the bot session whose stream ended (BE-339); 0 = a session started before BE-339
+     */
+    public String twimlAfterStream(UUID tenantId, String callSid, int sessionNumber, int attempt, long since,
+                                   boolean retried) {
         long started = since > 0 ? since : System.currentTimeMillis();
         Seen seen = new Seen();
+        seen.sessionNumber = sessionNumber;
         // The agent's stream is closed: the bot no longer holds the call, whatever happens to the caller next. Before the
-        // session lookup, so that a lost session cannot keep a slot until its TTL (the release is tenant-scoped).
-        slots.release(tenantId, callSid);
+        // session lookup, so that a lost session cannot keep a slot until its TTL (the release is tenant-scoped). Only
+        // the slot of THIS session: the current one, if this is a late request, keeps its own (BE-339).
+        slots.release(tenantId, VoicebotSlotService.member(callSid, sessionNumber));
         try {
             ElevenLabsBotSession session = sessionStore.findByCall(callSid)
                     .filter(found -> found.tenantId().equals(tenantId))
                     .orElse(null);
-            if (session == null) {
+            // The latest ATTEMPT, not only the latest successful session: a failed attempt N+1 also ended session N (BE-339)
+            int latest = session == null ? 0 : latestNumber(tenantId, callSid, session);
+            if (session == null || sessionNumber > latest) {
                 return answer(Decision.UNAVAILABLE, UNAVAILABLE_TWIML, callSid, attempt, retried, seen);
+            }
+            if (sessionNumber < latest) {
+                return staleRequest(session, tenantId, latest, callSid, attempt, started, retried, seen);
             }
             seen.contactId = session.contactId();
             // Sessions without a VOICEBOT node (BE-336) never go back to the IVR
@@ -124,8 +151,8 @@ public class ElevenLabsStreamEndService {
             if (replay.isPresent()) {
                 return answer(Decision.IVR_REPLAY, replay.get(), callSid, attempt, retried, seen);
             }
-            seen.escalationRequested = handoffStore.isRequested(session.contactId());
-            seen.handoffDone = handoffDone(session.contactId());
+            seen.escalationRequested = handoffStore.isRequested(session.contactId(), session.sessionNumber());
+            seen.handoffDone = handoffDone(session);
 
             FallbackReason reason;
             if (seen.escalationRequested) {
@@ -150,7 +177,7 @@ public class ElevenLabsStreamEndService {
                     }
                     if (!conversation.get().finished() && attempt < MAX_RECHECKS
                             && System.currentTimeMillis() - started < RECHECK_WINDOW.toMillis()) {
-                        return answer(Decision.RECHECK, redirectTwiml(tenantId, 1, attempt + 1, started, retried),
+                        return answer(Decision.RECHECK, redirectTwiml(tenantId, sessionNumber, 1, attempt + 1, started, retried),
                                 callSid, attempt, retried, seen);
                     }
                 }
@@ -165,7 +192,7 @@ public class ElevenLabsStreamEndService {
             return switch (fallback.status()) {
                 case QUEUED -> answer(Decision.QUEUE, fallback.twiml(), callSid, attempt, retried, seen);
                 // The other holder may still fail, so ask again; its lock expires after 30 s.
-                case BUSY -> answer(Decision.BUSY_RETRY, redirectTwiml(tenantId, 2, attempt, started, retried),
+                case BUSY -> answer(Decision.BUSY_RETRY, redirectTwiml(tenantId, sessionNumber, 2, attempt, started, retried),
                         callSid, attempt, retried, seen);
                 case ERROR -> afterError(tenantId, callSid, attempt, started, retried, seen);
                 case UNAVAILABLE -> answer(Decision.UNAVAILABLE, UNAVAILABLE_TWIML, callSid, attempt, retried, seen);
@@ -177,29 +204,78 @@ public class ElevenLabsStreamEndService {
         }
     }
 
+    private int latestNumber(UUID tenantId, String callSid, ElevenLabsBotSession pointer) {
+        try {
+            return Math.max(pointer.sessionNumber(), sessionStore.latestNumber(tenantId, callSid).orElse(0));
+        } catch (Exception e) {
+            return pointer.sessionNumber();
+        }
+    }
+
+    /**
+     * The request of a bot session that is not the latest of the call (BE-339). Nothing is read, written or released
+     * for the current session. The answer is the one this session got when the IVR took the call back (so a repeat is
+     * idempotent); while the lock of that session is held the answer is still being prepared, so it is awaited for a
+     * few seconds. When nothing is stored the caller is NOT hung up (the call is alive in a later session): the answer
+     * is a pause and a redirect to the end of the latest session, which handles it like any end of stream.
+     */
+    private String staleRequest(ElevenLabsBotSession current, UUID tenantId, int latest, String callSid, int attempt,
+                                long started, boolean retried, Seen seen) {
+        Optional<String> replay = awaitEarlierAnswer(current.contactId(), callSid, seen.sessionNumber);
+        if (replay.isPresent()) {
+            return answer(Decision.STALE_REPLAY, replay.get(), callSid, attempt, retried, seen);
+        }
+        return answer(Decision.STALE_REDIRECT, redirectTwiml(tenantId, latest, 1, 0, started, false), callSid,
+                attempt, retried, seen);
+    }
+
+    private Optional<String> awaitEarlierAnswer(UUID contactId, String callSid, int sessionNumber) {
+        long deadline = System.currentTimeMillis() + STALE_WAIT.toMillis();
+        try {
+            while (true) {
+                Optional<String> replay = escalationService.resumedTwiml(contactId, sessionNumber);
+                if (replay.isPresent()) {
+                    return replay;
+                }
+                if (!handoffStore.isLocked(contactId, sessionNumber) || System.currentTimeMillis() >= deadline) {
+                    // Last read after the lock was released: the holder stores the answer before it unlocks
+                    return escalationService.resumedTwiml(contactId, sessionNumber);
+                }
+                Thread.sleep(STALE_POLL.toMillis());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (Exception e) {
+            log.warn("[ElevenLabs] Earlier session's answer not readable: callSid={}, error={}",
+                    callSid, e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
     private String afterError(UUID tenantId, String callSid, int attempt, long started, boolean retried, Seen seen) {
         return retried
                 ? answer(Decision.UNAVAILABLE, UNAVAILABLE_TWIML, callSid, attempt, true, seen)
-                : answer(Decision.ERROR_RETRY, redirectTwiml(tenantId, 1, attempt, started, true), callSid, attempt, false, seen);
+                : answer(Decision.ERROR_RETRY, redirectTwiml(tenantId, seen.sessionNumber, 1, attempt, started, true), callSid, attempt, false, seen);
     }
 
     private String answer(Decision decision, String twiml, String callSid, int attempt, boolean retried, Seen seen) {
         // The call leaves the bot for good (hang-up, queue, apology): the IVR will not read the bot data (BE-337)
         if (seen.contactId != null && (decision == Decision.HANGUP_END_CALL || decision == Decision.QUEUE
                 || decision == Decision.UNAVAILABLE)) {
-            escalationService.discardBotData(seen.contactId);
+            escalationService.discardBotData(seen.contactId, seen.sessionNumber);
         }
-        log.info("[ElevenLabs] Stream end: decision={}, status={}, endCall={}, terminationReason=\"{}\", "
+        log.info("[ElevenLabs] Stream end: decision={}, session={}, status={}, endCall={}, terminationReason=\"{}\", "
                  + "attempt={}, retried={}, escalationRequested={}, handoffDone={}, callSid={}, contactId={}",
-                decision, seen.status, seen.endCall, seen.terminationReason, attempt, retried,
+                decision, seen.sessionNumber, seen.status, seen.endCall, seen.terminationReason, attempt, retried,
                 seen.escalationRequested, seen.handoffDone, callSid, seen.contactId);
         return twiml;
     }
 
     /** For the log line only, so a failure here changes nothing. */
-    private String handoffDone(UUID contactId) {
+    private String handoffDone(ElevenLabsBotSession session) {
         try {
-            return String.valueOf(handoffStore.isDone(contactId));
+            return String.valueOf(handoffStore.isDone(session.contactId(), session.sessionNumber()));
         } catch (Exception e) {
             return "unknown";
         }
@@ -226,9 +302,10 @@ public class ElevenLabsStreamEndService {
         }
     }
 
-    private String redirectTwiml(UUID tenantId, int pauseSeconds, int attempt, long started, boolean retried) {
+    private String redirectTwiml(UUID tenantId, int sessionNumber, int pauseSeconds, int attempt, long started,
+                                 boolean retried) {
         return XML + "<Response><Pause length=\"" + pauseSeconds + "\"/><Redirect method=\"POST\">"
-                + baseUrl + ElevenLabsVoicebot.STREAM_END_PATH + "?tenantId=" + tenantId
+                + ElevenLabsVoicebot.streamEndUrl(baseUrl, tenantId, sessionNumber, true)
                 + "&amp;attempt=" + attempt + "&amp;since=" + started + (retried ? "&amp;retried=true" : "") + "</Redirect></Response>";
     }
 }

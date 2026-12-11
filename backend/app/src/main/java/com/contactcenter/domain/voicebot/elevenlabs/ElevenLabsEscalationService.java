@@ -73,7 +73,9 @@ public class ElevenLabsEscalationService {
         /** Nothing was queued and calling again will not help. */
         FAILED,
         /** Unknown or expired session token, or a session of another tenant. */
-        UNKNOWN_SESSION
+        UNKNOWN_SESSION,
+        /** The token belongs to an earlier bot session of the call; the current one is not touched (BE-339). */
+        SUPERSEDED
     }
 
     /** Result of the {@code save_data} tool (BE-338). */
@@ -227,19 +229,25 @@ public class ElevenLabsEscalationService {
                 return Outcome.UNKNOWN_SESSION;
             }
             contactId = session.contactId();
+            if (isSuperseded(session)) {
+                // The token stays valid for its post-call, but it must not move the call of a later session (BE-339)
+                log.warn("[ElevenLabs] escalate: session of an earlier bot session of the call: contactId={}, "
+                         + "session={}", contactId, session.sessionNumber());
+                return Outcome.SUPERSEDED;
+            }
             owned = session;
             // Before the "requested" mark: an end of the stream that sees the mark must also see the data (BE-337).
-            saveBotData(contactId, context);
+            saveBotData(session, context);
             // Before anything can fail: whatever the result, the caller was promised a consultant.
-            handoffStore.markRequested(contactId);
+            handoffStore.markRequested(contactId, session.sessionNumber());
 
-            if (handoffStore.isDone(contactId)) {
+            if (handoffStore.isDone(contactId, session.sessionNumber())) {
                 releaseSlot(session);
                 return Outcome.TRANSFERRED;
             }
-            Optional<String> lock = handoffStore.tryLock(contactId);
+            Optional<String> lock = handoffStore.tryLock(contactId, session.sessionNumber());
             if (lock.isEmpty()) {
-                Outcome parallel = awaitParallelCall(contactId);
+                Outcome parallel = awaitParallelCall(session);
                 if (parallel == Outcome.TRANSFERRED) {
                     releaseSlot(session);
                 }
@@ -251,7 +259,7 @@ public class ElevenLabsEscalationService {
             TenantContext.setTenantId(session.tenantId());
             try {
                 // Again under the lock: the previous holder may have finished since the check above.
-                Outcome outcome = handoffStore.isDone(contactId) || leftTheBotForTheIvr(contactId)
+                Outcome outcome = handoffStore.isDone(contactId, session.sessionNumber()) || leftTheBotForTheIvr(session)
                         ? Outcome.TRANSFERRED : handOff(session, context);
                 if (outcome == Outcome.TRANSFERRED) {
                     // The caller leaves the bot: its slot is free (idempotent; UNCONFIRMED keeps it until the stream ends).
@@ -260,7 +268,7 @@ public class ElevenLabsEscalationService {
                 return outcome;
             } finally {
                 TenantContext.clear();
-                unlock(contactId, lock.get());
+                unlock(session, lock.get());
             }
         } catch (Exception e) {
             // Class name only: Redis errors can quote the key, which contains the session token.
@@ -295,6 +303,12 @@ public class ElevenLabsEscalationService {
             if (context.collectedData().isEmpty()) {
                 return SaveOutcome.NO_DATA;
             }
+            if (isSuperseded(session)) {
+                // A late call of an earlier bot session must not change the variables of the current flow (BE-339)
+                log.info("[ElevenLabs] save_data: earlier bot session of the call: contactId={}, session={}",
+                        contactId, session.sessionNumber());
+                return SaveOutcome.TOO_LATE;
+            }
             SaveOutcome[] result = {SaveOutcome.TOO_LATE};
             asTenant(session.tenantId(), () -> {
                 if (!waitsForTheIvr(session)) {
@@ -304,7 +318,7 @@ public class ElevenLabsEscalationService {
                         session.tenantId(), session.ivrTreeId(), session.ivrNodeId());
                 Map<String, String> variables = new LinkedHashMap<>(context.scalarData());
                 variables.keySet().retainAll(declared);
-                if (handoffStore.collect(session.contactId(), variables)) {
+                if (handoffStore.collect(session.contactId(), session.sessionNumber(), variables)) {
                     int omitted = storeCollected(session, context, declared);
                     result[0] = omitted == 0 ? SaveOutcome.SAVED : SaveOutcome.PARTIAL;
                 }
@@ -326,8 +340,9 @@ public class ElevenLabsEscalationService {
      */
     private boolean waitsForTheIvr(ElevenLabsBotSession session) {
         UUID contactId = session.contactId();
-        return !handoffStore.isDone(contactId)
-                && handoffStore.resumedTwiml(contactId).isEmpty()
+        return !isSuperseded(session)
+                && !handoffStore.isDone(contactId, session.sessionNumber())
+                && handoffStore.resumedTwiml(contactId, session.sessionNumber()).isEmpty()
                 && contactService.findContactEntity(contactId, session.tenantId())
                         .map(contact -> "IVR".equals(contact.getStatus())).orElse(false);
     }
@@ -356,9 +371,10 @@ public class ElevenLabsEscalationService {
             omitted[0] = cut + merged.omitted();
             return merged.metadata();
         };
-        if (!contactEventService.updateVoicebotMetadata(session.contactId(), session.tenantId(), change)) {
+        if (!contactEventService.updateVoicebotMetadata(session.contactId(), session.tenantId(),
+                session.sessionNumber(), change)) {
             contactEventService.openVoicebot(session.contactId(), session.tenantId(), null, null,
-                    change.apply(Map.of()));
+                    withBotSession(session, change.apply(Map.of())));
         }
         return omitted[0];
     }
@@ -371,10 +387,11 @@ public class ElevenLabsEscalationService {
         UUID contactId = session.contactId();
         try {
             asTenant(session.tenantId(), () -> {
-                if (handoffStore.isDone(contactId) || handoffStore.resumedTwiml(contactId).isPresent()
+                if (handoffStore.isDone(contactId, session.sessionNumber())
+                        || handoffStore.resumedTwiml(contactId, session.sessionNumber()).isPresent()
                         || contactService.findContactEntity(contactId, session.tenantId())
                                 .map(Contact::getStatus).filter(status -> !"IVR".equals(status)).isPresent()) {
-                    discardBotData(contactId);
+                    discardBotData(session);
                 }
             });
         } catch (Exception e) {
@@ -384,21 +401,33 @@ public class ElevenLabsEscalationService {
     }
 
     /** Best effort; the key expires anyway. The data shown to the consultant is on the VOICEBOT stage, not here. */
-    void discardBotData(UUID contactId) {
+    void discardBotData(ElevenLabsBotSession session) {
+        discardBotData(session.contactId(), session.sessionNumber());
+    }
+
+    /** As above, for one session of the contact addressed by its number. */
+    void discardBotData(UUID contactId, int sessionNumber) {
         try {
-            handoffStore.deleteBotData(contactId);
+            handoffStore.deleteBotData(contactId, sessionNumber);
         } catch (Exception e) {
             log.warn("[ElevenLabs] Bot data left to expire: contactId={}, error={}",
                     contactId, e.getClass().getSimpleName());
         }
     }
 
-    /** Twilio reported the call over: no TwiML will be asked for any more. Never throws. */
+    /**
+     * Twilio reported the call over: no TwiML will be asked for any more, so the data of every bot session of the call
+     * goes (the session without a number and numbers 1 up to the latest). Never throws.
+     */
     public void discardBotDataOfEndedCall(UUID tenantId, String callSid) {
         try {
             sessionStore.findByCall(callSid)
                     .filter(session -> session.tenantId().equals(tenantId))
-                    .ifPresent(session -> discardBotData(session.contactId()));
+                    .ifPresent(session -> {
+                        for (int number = 0; number <= session.sessionNumber(); number++) {
+                            discardBotData(session.contactId(), number);
+                        }
+                    });
         } catch (Exception e) {
             log.warn("[ElevenLabs] Bot data left to expire: callSid={}, error={}",
                     callSid, e.getClass().getSimpleName());
@@ -407,7 +436,34 @@ public class ElevenLabsEscalationService {
 
     /** The answer already given to Twilio when the IVR took this call back after the bot (BE-336). */
     Optional<String> resumedTwiml(ElevenLabsBotSession session) {
-        return handoffStore.resumedTwiml(session.contactId());
+        return handoffStore.resumedTwiml(session.contactId(), session.sessionNumber());
+    }
+
+    /**
+     * The answer given when the IVR took the call back after an EARLIER bot session of the same call, for the repeated
+     * or late request of that session (BE-339); empty when nothing is stored (any more).
+     */
+    Optional<String> resumedTwiml(UUID contactId, int sessionNumber) {
+        return handoffStore.resumedTwiml(contactId, sessionNumber);
+    }
+
+    /**
+     * True when a later bot session of the call has been prepared: the token (or the end-of-stream request) of this
+     * one must not steer the call any more (BE-339). A session without a number is never superseded by itself, and
+     * when the latest session cannot be read nothing is refused.
+     */
+    boolean isSuperseded(ElevenLabsBotSession session) {
+        return isSuperseded(session.tenantId(), session.callSid(), session.sessionNumber());
+    }
+
+    boolean isSuperseded(UUID tenantId, String callSid, int sessionNumber) {
+        try {
+            return sessionStore.latestNumber(tenantId, callSid).orElse(0) > sessionNumber;
+        } catch (Exception e) {
+            log.warn("[ElevenLabs] Latest bot session of the call not readable: callSid={}, error={}",
+                    callSid, e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /**
@@ -438,12 +494,12 @@ public class ElevenLabsEscalationService {
                         contactId, e.getClass().getSimpleName());
                 return waitingTwimlIfReadable(session);
             }
-            Optional<String> lock = awaitLock(contactId);
+            Optional<String> lock = awaitLock(session);
             if (lock.isEmpty()) {
-                return Optional.of(comeBackTwiml(tenantId));
+                return Optional.of(comeBackTwiml(tenantId, session.sessionNumber()));
             }
             try {
-                Optional<String> earlier = handoffStore.resumedTwiml(contactId);
+                Optional<String> earlier = handoffStore.resumedTwiml(contactId, session.sessionNumber());
                 if (earlier.isPresent()) {
                     return earlier;
                 }
@@ -452,7 +508,7 @@ public class ElevenLabsEscalationService {
                 if (isWaitingForAgent(contact)) {
                     return Optional.of(waitingTwiml(session, contact));
                 }
-                BotExit exit = handoffStore.isRequested(contactId) ? BotExit.ESCALATE : requestedExit;
+                BotExit exit = handoffStore.isRequested(contactId, session.sessionNumber()) ? BotExit.ESCALATE : requestedExit;
                 BotExitState state = ivrEngineService.botExitState(
                         tenantId, session.ivrTreeId(), session.ivrNodeId(), exit);
                 // A node that is gone: escalation and fallback queue the caller anyway; only "next" would hang up.
@@ -460,13 +516,13 @@ public class ElevenLabsEscalationService {
                         || (state == BotExitState.NODE_GONE && exit != BotExit.NEXT)) {
                     return Optional.empty();
                 }
-                if (handoffStore.isDone(contactId) || contact == null || !"IVR".equals(contact.getStatus())) {
+                if (handoffStore.isDone(contactId, session.sessionNumber()) || contact == null || !"IVR".equals(contact.getStatus())) {
                     return Optional.empty();
                 }
                 recordBotOutcome(session, exit);
                 String twiml = ivrEngineService.resumeAfterBot(new BotResume(session.callSid(), tenantId, contactId,
                         session.ivrTreeId(), session.ivrNodeId(), session.queueId(), exit, baseUrl,
-                        botData(contactId)));
+                        botData(session), session.sessionNumber()));
                 if (!twiml.contains("<Conference")) {
                     // Queued, but the pending conference state was lost (Redis): never hang up a queued caller.
                     Contact after = contactService.findContactEntity(contactId, tenantId).orElse(null);
@@ -475,9 +531,9 @@ public class ElevenLabsEscalationService {
                     }
                 }
                 try {
-                    handoffStore.markResumed(contactId, twiml);
+                    handoffStore.markResumed(contactId, session.sessionNumber(), repeatableAnswer(session, twiml));
                     // The variables are in the IVR session now and repeats get the stored TwiML: drop the PII.
-                    handoffStore.deleteBotData(contactId);
+                    handoffStore.deleteBotData(contactId, session.sessionNumber());
                 } catch (Exception e) {
                     log.warn("[ElevenLabs] Resume mark not stored or bot data not removed: contactId={}, error={}",
                             contactId, e.getClass().getSimpleName());
@@ -486,7 +542,7 @@ public class ElevenLabsEscalationService {
                         contactId, session.callSid(), exit);
                 return Optional.of(twiml);
             } finally {
-                unlock(contactId, lock.get());
+                unlock(session, lock.get());
             }
         } finally {
             TenantContext.clear();
@@ -494,24 +550,38 @@ public class ElevenLabsEscalationService {
         }
     }
 
+    /**
+     * What a repeat of the request of this session gets. An answer that connects the caller to a NEW bot session
+     * ({@code <Connect><Stream>}) is single-use (its register-call result): the repeat gets a pause and a redirect to
+     * the end of that session instead, which must not start a second stream on the same conversation (BE-339).
+     */
+    private String repeatableAnswer(ElevenLabsBotSession session, String twiml) {
+        if (!twiml.contains("<Connect")) {
+            return twiml;
+        }
+        int latest = sessionStore.latestNumber(session.tenantId(), session.callSid())
+                .orElse(session.sessionNumber() + 1);
+        return comeBackTwiml(session.tenantId(), Math.max(latest, session.sessionNumber() + 1));
+    }
+
     /** Auxiliary data: a failure here must not fail the escalation. */
-    private void saveBotData(UUID contactId, ElevenLabsHandoffContext context) {
+    private void saveBotData(ElevenLabsBotSession session, ElevenLabsHandoffContext context) {
         try {
-            handoffStore.saveBotData(contactId, context.toBotData());
+            handoffStore.saveBotData(session.contactId(), session.sessionNumber(), context.toBotData());
         } catch (Exception e) {
             log.warn("[ElevenLabs] Bot data not stored: contactId={}, error={}",
-                    contactId, e.getClass().getSimpleName());
+                    session.contactId(), e.getClass().getSimpleName());
         }
     }
 
     /** Without the data the IVR goes on with empty variables; it must not stop the call. */
-    private IvrEngineService.BotData botData(UUID contactId) {
+    private IvrEngineService.BotData botData(ElevenLabsBotSession session) {
         try {
-            return handoffStore.botData(contactId);
+            return handoffStore.botData(session.contactId(), session.sessionNumber());
         } catch (Exception e) {
             // Class name only: parser errors can quote the stored values
             log.warn("[ElevenLabs] Bot data not readable: contactId={}, error={}",
-                    contactId, e.getClass().getSimpleName());
+                    session.contactId(), e.getClass().getSimpleName());
             return IvrEngineService.BotData.EMPTY;
         }
     }
@@ -543,17 +613,18 @@ public class ElevenLabsEscalationService {
             case FALLBACK -> OUTCOME_FALLBACK;
         };
         contactEventService.mergeVoicebotMetadata(
-                session.contactId(), session.tenantId(), Map.of("outcome", outcome));
+                session.contactId(), session.tenantId(), session.sessionNumber(), Map.of("outcome", outcome));
         contactEventService.closeVoicebotIfOpen(session.contactId(), session.tenantId());
     }
 
-    private boolean leftTheBotForTheIvr(UUID contactId) {
-        return handoffStore.isIvrRedirected(contactId) || handoffStore.resumedTwiml(contactId).isPresent();
+    private boolean leftTheBotForTheIvr(ElevenLabsBotSession session) {
+        return handoffStore.isIvrRedirected(session.contactId(), session.sessionNumber())
+                || handoffStore.resumedTwiml(session.contactId(), session.sessionNumber()).isPresent();
     }
 
-    private Optional<String> awaitLock(UUID contactId) {
+    private Optional<String> awaitLock(ElevenLabsBotSession session) {
         Instant deadline = Instant.now().plus(RESUME_LOCK_WAIT);
-        Optional<String> lock = handoffStore.tryLock(contactId);
+        Optional<String> lock = handoffStore.tryLock(session.contactId(), session.sessionNumber());
         while (lock.isEmpty() && Instant.now().isBefore(deadline)) {
             try {
                 Thread.sleep(DUPLICATE_POLL.toMillis());
@@ -561,39 +632,44 @@ public class ElevenLabsEscalationService {
                 Thread.currentThread().interrupt();
                 return Optional.empty();
             }
-            lock = handoffStore.tryLock(contactId);
+            lock = handoffStore.tryLock(session.contactId(), session.sessionNumber());
         }
         return lock;
     }
 
-    private String streamEndUrl(UUID tenantId) {
-        return baseUrl + ElevenLabsVoicebot.STREAM_END_PATH + "?tenantId=" + tenantId;
+    /** Text inside TwiML. */
+    private String streamEndUrl(UUID tenantId, int sessionNumber) {
+        return ElevenLabsVoicebot.streamEndUrl(baseUrl, tenantId, sessionNumber, true);
     }
 
-    private String comeBackTwiml(UUID tenantId) {
+    private String comeBackTwiml(UUID tenantId, int sessionNumber) {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Pause length=\"1\"/><Redirect method=\"POST\">"
-                + streamEndUrl(tenantId) + "</Redirect></Response>";
+                + streamEndUrl(tenantId, sessionNumber) + "</Redirect></Response>";
     }
 
     /** Sends the caller to the end-of-stream endpoint, which continues the IVR at the "escalate" output. */
     private Outcome redirectToIvr(ElevenLabsBotSession session, ElevenLabsHandoffContext context) {
         UUID contactId = session.contactId();
         storeContext(session, context);
+        // Last look before the call is moved: a later session may have been prepared since the request began (BE-339)
+        if (isSuperseded(session)) {
+            return supersededUnderTheLock(session);
+        }
         try {
             telephonyAdapter.redirectCall(session.tenantId(), session.callSid(),
                     "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Redirect method=\"POST\">"
-                    + streamEndUrl(session.tenantId()) + "</Redirect></Response>");
+                    + streamEndUrl(session.tenantId(), session.sessionNumber()) + "</Redirect></Response>");
         } catch (TelephonyAdapter.CallStateUnknownException e) {
             log.error("[ElevenLabs] escalate: redirect to the IVR unknown: contactId={}, callSid={}, error={}",
                     contactId, session.callSid(), e.getMessage());
-            handoffStore.markUnconfirmed(contactId);
+            handoffStore.markUnconfirmed(contactId, session.sessionNumber());
             return Outcome.UNCONFIRMED;
         } catch (TelephonyAdapter.TelephonyException e) {
             log.error("[ElevenLabs] escalate: redirect to the IVR rejected: contactId={}, callSid={}, error={}",
                     contactId, session.callSid(), e.getMessage());
             return Outcome.FAILED_RETRYABLE;
         }
-        handoffStore.markIvrRedirected(contactId);
+        handoffStore.markIvrRedirected(contactId, session.sessionNumber());
         log.info("[ElevenLabs] Caller returned to the IVR to escalate: contactId={}, callSid={}",
                 contactId, session.callSid());
         return Outcome.TRANSFERRED;
@@ -632,7 +708,7 @@ public class ElevenLabsEscalationService {
                     return;
                 }
                 contactEventService.mergeVoicebotMetadata(
-                        contactId, tenantId, Map.of("outcome", OUTCOME_COMPLETED_BY_BOT));
+                        contactId, tenantId, session.sessionNumber(), Map.of("outcome", OUTCOME_COMPLETED_BY_BOT));
                 contactEventService.closeVoicebotIfOpen(contactId, tenantId);
                 contactEventService.closeIvrIfOpen(contactId, tenantId);
             });
@@ -655,7 +731,7 @@ public class ElevenLabsEscalationService {
 
         Optional<String> lock = Optional.empty();
         try {
-            lock = handoffStore.tryLock(contactId);
+            lock = handoffStore.tryLock(contactId, session.sessionNumber());
             if (lock.isEmpty()) {
                 return new Fallback(FallbackStatus.BUSY, twiml);
             }
@@ -665,7 +741,7 @@ public class ElevenLabsEscalationService {
                     contactId, e.getClass().getSimpleName());
         }
         try {
-            if (isDoneOrUnknown(contactId)) {
+            if (isDoneOrUnknown(session)) {
                 return new Fallback(FallbackStatus.QUEUED, twiml);
             }
             String status;
@@ -689,33 +765,41 @@ public class ElevenLabsEscalationService {
             confirmed(session, queue, OUTCOME_FALLBACK, reason.skippedReason());
             return new Fallback(FallbackStatus.QUEUED, twiml);
         } finally {
-            lock.ifPresent(owner -> unlock(contactId, owner));
+            lock.ifPresent(owner -> unlock(session, owner));
         }
     }
 
-    private boolean isDoneOrUnknown(UUID contactId) {
+    private boolean isDoneOrUnknown(ElevenLabsBotSession session) {
         try {
-            return handoffStore.isDone(contactId);
+            return handoffStore.isDone(session.contactId(), session.sessionNumber());
         } catch (Exception e) {
             // The contact status check still protects against queueing twice.
             return false;
         }
     }
 
-    private Outcome awaitParallelCall(UUID contactId) throws InterruptedException {
+    private Outcome awaitParallelCall(ElevenLabsBotSession session) throws InterruptedException {
+        UUID contactId = session.contactId();
         Instant deadline = Instant.now().plus(duplicateWait);
         while (Instant.now().isBefore(deadline)) {
             // Order matters: the holder marks "done" before it releases the lock.
-            boolean locked = handoffStore.isLocked(contactId);
-            if (handoffStore.isDone(contactId) || leftTheBotForTheIvr(contactId)) {
+            boolean locked = handoffStore.isLocked(contactId, session.sessionNumber());
+            if (handoffStore.isDone(contactId, session.sessionNumber()) || leftTheBotForTheIvr(session)) {
                 return Outcome.TRANSFERRED;
             }
             if (!locked) {
-                return handoffStore.isUnconfirmed(contactId) ? Outcome.UNCONFIRMED : Outcome.FAILED_RETRYABLE;
+                return handoffStore.isUnconfirmed(contactId, session.sessionNumber())
+                        ? Outcome.UNCONFIRMED : Outcome.FAILED_RETRYABLE;
             }
             Thread.sleep(DUPLICATE_POLL.toMillis());
         }
         return Outcome.IN_PROGRESS;
+    }
+
+    private Outcome supersededUnderTheLock(ElevenLabsBotSession session) {
+        log.warn("[ElevenLabs] escalate: a later bot session started while the request was being handled: "
+                 + "contactId={}, session={}", session.contactId(), session.sessionNumber());
+        return Outcome.SUPERSEDED;
     }
 
     private Outcome handOff(ElevenLabsBotSession session, ElevenLabsHandoffContext context) {
@@ -723,6 +807,9 @@ public class ElevenLabsEscalationService {
         UUID contactId = session.contactId();
         String callSid = session.callSid();
 
+        if (isSuperseded(session)) {
+            return supersededUnderTheLock(session);
+        }
         String status = contactService.findContactEntity(contactId, tenantId).map(Contact::getStatus).orElse(null);
         if ("QUEUED".equals(status) || "ASSIGNED".equals(status) || "ACTIVE".equals(status)) {
             log.info("[ElevenLabs] escalate: contact already left the bot: contactId={}, status={}", contactId, status);
@@ -747,7 +834,7 @@ public class ElevenLabsEscalationService {
             return Outcome.FAILED;
         }
 
-        boolean unconfirmed = handoffStore.isUnconfirmed(contactId);
+        boolean unconfirmed = handoffStore.isUnconfirmed(contactId, session.sessionNumber());
         if (unconfirmed) {
             // The bot calls again, so the earlier redirect most likely failed - but make sure.
             try {
@@ -766,12 +853,15 @@ public class ElevenLabsEscalationService {
         storeContext(session, context);
 
         String twiml = ivrEngineService.buildQueueWaitTwiml(contactId, queue.getQueueId(), tenantId, baseUrl);
+        if (isSuperseded(session)) {
+            return supersededUnderTheLock(session);
+        }
         try {
             telephonyAdapter.redirectCall(tenantId, callSid, twiml);
         } catch (TelephonyAdapter.CallStateUnknownException e) {
             log.error("[ElevenLabs] escalate: redirect result unknown: contactId={}, callSid={}, error={}",
                     contactId, callSid, e.getMessage());
-            handoffStore.markUnconfirmed(contactId);
+            handoffStore.markUnconfirmed(contactId, session.sessionNumber());
             // One series per redirect (an earlier one may be about to give up); lock and done mark keep it single.
             new ConfirmRedirect(session, queue).schedule();
             return Outcome.UNCONFIRMED;
@@ -789,9 +879,9 @@ public class ElevenLabsEscalationService {
     private void confirmed(ElevenLabsBotSession session, Queue queue, String outcome, String skippedReason) {
         releaseSlot(session);
         try {
-            handoffStore.markDone(session.contactId());
+            handoffStore.markDone(session.contactId(), session.sessionNumber());
             // Queued without going back to the IVR: nothing will read the bot data
-            handoffStore.deleteBotData(session.contactId());
+            handoffStore.deleteBotData(session.contactId(), session.sessionNumber());
         } catch (Exception e) {
             log.warn("[ElevenLabs] escalate: handoff mark not stored: contactId={}, error={}",
                     session.contactId(), e.getClass().getSimpleName());
@@ -845,7 +935,8 @@ public class ElevenLabsEscalationService {
                 current -> CollectedDataMerge.merge(current, metadata, true, Set.of()).metadata();
         boolean stored = false;
         try {
-            stored = contactEventService.updateVoicebotMetadata(session.contactId(), session.tenantId(), change);
+            stored = contactEventService.updateVoicebotMetadata(session.contactId(), session.tenantId(),
+                    session.sessionNumber(), change);
         } catch (Exception e) {
             // Class name only: the metadata holds what the caller said and SQL errors may quote it.
             log.warn("[ElevenLabs] VOICEBOT stage not updated: contactId={}, error={}",
@@ -853,8 +944,17 @@ public class ElevenLabsEscalationService {
         }
         if (!stored) {
             contactEventService.openVoicebot(session.contactId(), session.tenantId(), null, null,
-                    change.apply(Map.of()));
+                    withBotSession(session, change.apply(Map.of())));
         }
+    }
+
+    /** Metadata of a VOICEBOT stage opened here: it carries the number of the session it belongs to (BE-339). */
+    private static Map<String, Object> withBotSession(ElevenLabsBotSession session, Map<String, Object> metadata) {
+        Map<String, Object> result = new LinkedHashMap<>(metadata);
+        if (session.sessionNumber() > 0) {
+            result.put(ElevenLabsVoicebot.META_BOT_SESSION, session.sessionNumber());
+        }
+        return result;
     }
 
     /** Background check of an unconfirmed redirect, for the case where the bot is no longer there to ask again. */
@@ -891,17 +991,17 @@ public class ElevenLabsEscalationService {
         private void check() {
             UUID contactId = session.contactId();
             try {
-                Optional<String> lock = handoffStore.tryLock(contactId);
+                Optional<String> lock = handoffStore.tryLock(contactId, session.sessionNumber());
                 if (lock.isEmpty()) {
                     schedule();
                     return;
                 }
                 try {
-                    boolean stillOpen = !handoffStore.isDone(contactId) && !knownEnded(session)
+                    boolean stillOpen = !handoffStore.isDone(contactId, session.sessionNumber()) && !knownEnded(session)
                             && contactService.findContactEntity(contactId, session.tenantId())
                                     .map(contact -> "IVR".equals(contact.getStatus())).orElse(false);
                     if (!stillOpen) {
-                        discardBotData(contactId);
+                        discardBotData(session);
                         return;
                     }
                     if (telephonyAdapter.hasActiveConference(session.tenantId(), conferenceName(contactId))) {
@@ -910,7 +1010,7 @@ public class ElevenLabsEscalationService {
                         schedule();
                     }
                 } finally {
-                    unlock(contactId, lock.get());
+                    unlock(session, lock.get());
                 }
             } catch (Exception e) {
                 log.warn("[ElevenLabs] Redirect check failed: contactId={}, error={}",
@@ -974,10 +1074,11 @@ public class ElevenLabsEscalationService {
                     if (skippedReason != null) {
                         patch.put(ElevenLabsVoicebot.META_BOT_SKIPPED_REASON, skippedReason);
                     }
-                    boolean merged = contactEventService.mergeVoicebotMetadata(contactId, tenantId, patch);
+                    boolean merged = contactEventService.mergeVoicebotMetadata(
+                            contactId, tenantId, session.sessionNumber(), patch);
                     if (!merged && OUTCOME_FALLBACK.equals(outcome)) {
                         // register-call failed (or was not made), so there is no VOICEBOT stage to carry the outcome yet.
-                        Map<String, Object> stage = new HashMap<>(patch);
+                        Map<String, Object> stage = withBotSession(session, patch);
                         stage.put(ElevenLabsVoicebot.META_BOT_PROVIDER, ElevenLabsVoicebot.BOT_PROVIDER);
                         contactEventService.openVoicebot(contactId, tenantId, null, null, stage);
                     }
@@ -1029,15 +1130,15 @@ public class ElevenLabsEscalationService {
 
     /** Frees the call's bot slot (BE-328); idempotent, never throws. */
     private void releaseSlot(ElevenLabsBotSession session) {
-        slots.release(session.tenantId(), session.callSid());
+        slots.release(session.tenantId(), session.slotMember());
     }
 
-    private void unlock(UUID contactId, String owner) {
+    private void unlock(ElevenLabsBotSession session, String owner) {
         try {
-            handoffStore.unlock(contactId, owner);
+            handoffStore.unlock(session.contactId(), session.sessionNumber(), owner);
         } catch (Exception e) {
             log.warn("[ElevenLabs] Handoff lock not released (TTL will remove it): contactId={}, error={}",
-                    contactId, e.getClass().getSimpleName());
+                    session.contactId(), e.getClass().getSimpleName());
         }
     }
 }

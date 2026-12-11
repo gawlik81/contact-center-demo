@@ -18,6 +18,9 @@ import java.util.function.UnaryOperator;
  */
 public interface ContactEventService {
 
+    /** Key of the VOICEBOT stage metadata that numbers the bot session of the call the stage belongs to (BE-339). */
+    String VOICEBOT_SESSION_KEY = "bot_session";
+
     /**
      * Otwiera etap IVR dla kontaktu.
      *
@@ -76,6 +79,23 @@ public interface ContactEventService {
      * @throws RuntimeException when the write failed
      */
     boolean updateVoicebotMetadata(UUID contactId, UUID tenantId, UnaryOperator<Map<String, Object>> change);
+
+    /**
+     * As {@link #mergeVoicebotMetadata(UUID, UUID, Map)}, for the stage of one bot session of the call (BE-339): the
+     * newest VOICEBOT stage whose {@value #VOICEBOT_SESSION_KEY} is {@code botSession}. There is no fallback to
+     * another stage: a late request of an earlier session must not write into the stage of a later one.
+     *
+     * @param botSession number of the bot session; 0 or less = the newest stage, as before BE-339
+     * @return false when there is no such stage or the write failed (logged, not thrown)
+     */
+    boolean mergeVoicebotMetadata(UUID contactId, UUID tenantId, int botSession, Map<String, Object> patch);
+
+    /** As {@link #mergeVoicebotMetadataOrThrow(UUID, UUID, Map)}, for the stage of one bot session (BE-339). */
+    boolean mergeVoicebotMetadataOrThrow(UUID contactId, UUID tenantId, int botSession, Map<String, Object> patch);
+
+    /** As {@link #updateVoicebotMetadata(UUID, UUID, UnaryOperator)}, for the stage of one bot session (BE-339). */
+    boolean updateVoicebotMetadata(UUID contactId, UUID tenantId, int botSession,
+                                   UnaryOperator<Map<String, Object>> change);
 
     /**
      * Zamyka ostatni otwarty etap VOICEBOT dla kontaktu.

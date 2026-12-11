@@ -13,6 +13,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -22,7 +23,7 @@ import java.util.UUID;
  * Redis implementation of {@link VoicebotSlotService}. Not behind the platform kill switch: calls in progress release
  * their slots after the switch was turned off.
  *
- * <p>Two sorted sets, member = {@code callSid}, score = expiry in epoch millis (now + {@code slot-ttl}):
+ * <p>Two sorted sets, member = {@code callSid} or, for a numbered bot session of the call (BE-339), {@code callSid#N}, score = expiry in epoch millis (now + {@code slot-ttl}):
  * {@code voicebot:{slots}:tenant:<tenantId>} and {@code voicebot:{slots}:all}. The shared hash tag {@code {slots}} puts
  * both keys of a script in one hash slot should Redis ever run as a cluster (today it is standalone). No personal data
  * in the keys. The expiry is judged by the application clock (passed to the script), so that all instances agree with
@@ -81,6 +82,15 @@ public class VoicebotSlotServiceImpl implements VoicebotSlotService {
             "if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then "
                     + "redis.call('ZREM', KEYS[2], ARGV[1]) return 1 end "
                     + "return 0", Long.class);
+
+    /** Several members of one call (BE-339); returns how many the tenant really held. */
+    private static final DefaultRedisScript<Long> RELEASE_MANY = new DefaultRedisScript<>(
+            "local released = 0 "
+                    + "for i = 1, #ARGV do "
+                    + "if redis.call('ZREM', KEYS[1], ARGV[i]) == 1 then "
+                    + "redis.call('ZREM', KEYS[2], ARGV[i]) released = released + 1 end "
+                    + "end "
+                    + "return released", Long.class);
 
     /** HINCRBY per reason; the TTL is set when missing, in the same script, so that a key can never live forever. */
     private static final DefaultRedisScript<Long> INCR_SKIPPED = new DefaultRedisScript<>(
@@ -172,6 +182,40 @@ public class VoicebotSlotServiceImpl implements VoicebotSlotService {
             }
         } catch (RuntimeException e) {
             log.warn("[VoicebotSlots] Slot not released (the TTL will expire it): tenant={}, error={}",
+                    tenantId, e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    public void releaseCall(UUID tenantId, String callSid) {
+        releaseMembers(tenantId, callSid, 0);
+    }
+
+    @Override
+    public void releaseOtherSessions(UUID tenantId, String callSid, int keepSession) {
+        releaseMembers(tenantId, callSid, keepSession);
+    }
+
+    private void releaseMembers(UUID tenantId, String callSid, int keepSession) {
+        if (tenantId == null || callSid == null || callSid.isBlank()) {
+            return;
+        }
+        List<String> members = new ArrayList<>();
+        // Without a number: a session started before BE-339 (or a call that never got one)
+        members.add(callSid);
+        for (int number = 1; number <= MAX_BOT_SESSIONS_PER_CALL; number++) {
+            members.add(VoicebotSlotService.member(callSid, number));
+        }
+        if (keepSession > 0) {
+            members.remove(VoicebotSlotService.member(callSid, keepSession));
+        }
+        try {
+            Long released = redis.execute(RELEASE_MANY, List.of(tenantKey(tenantId), GLOBAL_KEY), members.toArray());
+            if (released != null && released > 0L) {
+                meters.counter(METRIC_RELEASED).increment(released);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[VoicebotSlots] Slots of the call not released (the TTL will expire them): tenant={}, error={}",
                     tenantId, e.getClass().getSimpleName());
         }
     }

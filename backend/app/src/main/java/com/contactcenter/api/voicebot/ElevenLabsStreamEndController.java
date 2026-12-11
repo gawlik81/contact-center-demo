@@ -22,7 +22,8 @@ import java.util.regex.Pattern;
  *
  * <p>Deliberately NOT behind the platform kill switch (BE-324): calls already handed to the bot carry a
  * {@code <Redirect>} to this route and must finish after a restart with the switch on. The tenant is the signed
- * {@code ?tenantId=}; the service serves only a session of that tenant.
+ * {@code ?tenantId=}; the service serves only a session of that tenant. {@code ?session=N} (BE-339) is the number of the
+ * bot session of the call whose stream ended; none means a session started before BE-339.
  */
 @RestController
 @Tag(name = "Twilio Webhook")
@@ -45,6 +46,7 @@ public class ElevenLabsStreamEndController {
             HttpServletRequest request,
             @RequestParam("tenantId") UUID tenantId,
             @RequestParam("CallSid") String callSid,
+            @RequestParam(value = "session", defaultValue = "0") int session,
             @RequestParam(value = "attempt", defaultValue = "0") int attempt,
             @RequestParam(value = "since", defaultValue = "0") long since,
             @RequestParam(value = "retried", defaultValue = "false") boolean retried) {
@@ -56,6 +58,6 @@ public class ElevenLabsStreamEndController {
         }
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_XML)
-                .body(service.twimlAfterStream(tenantId, callSid, attempt, since, retried));
+                .body(service.twimlAfterStream(tenantId, callSid, Math.max(0, session), attempt, since, retried));
     }
 }

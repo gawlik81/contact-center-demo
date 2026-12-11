@@ -49,6 +49,7 @@ import java.util.function.UnaryOperator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -113,15 +114,15 @@ class ElevenLabsEscalationServiceTest {
         when(queues.findQueueEntity(queueId, tenant)).thenReturn(Optional.of(queue(queueId)));
         when(ivr.buildQueueWaitTwiml(contactId, queueId, tenant, BASE)).thenReturn(TWIML);
         when(contacts.updateQueueId(eq(contactId), eq(tenant), any())).thenReturn(1);
-        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyMap())).thenReturn(true);
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), anyMap())).thenReturn(true);
         stage.clear();
         doAnswer(i -> {
-            UnaryOperator<Map<String, Object>> change = i.getArgument(2);
+            UnaryOperator<Map<String, Object>> change = i.getArgument(3);
             Map<String, Object> next = change.apply(new java.util.LinkedHashMap<>(stage));
             stage.clear();
             stage.putAll(next);
             return true;
-        }).when(events).updateVoicebotMetadata(eq(contactId), eq(tenant), any());
+        }).when(events).updateVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), any());
         when(ivr.botVariables(eq(tenant), any(), any())).thenReturn(Set.of("numer", "segment", "kwota", "zamowienie"));
         when(telephony.isCallLive(tenant, callSid)).thenReturn(true);
         doAnswer(i -> {
@@ -178,10 +179,10 @@ class ElevenLabsEscalationServiceTest {
                 "bot_provider", "ELEVENLABS", "handoff_reason", "reklamacja",
                 "handoff_summary", "Klient zglasza problem", "collected_data", Map.of("zamowienie", "123")));
         InOrder order = inOrder(events, telephony, contacts, rabbit);
-        order.verify(events).updateVoicebotMetadata(eq(contactId), eq(tenant), any());
+        order.verify(events).updateVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), any());
         order.verify(telephony).redirectCall(tenant, callSid, TWIML);
         order.verify(contacts).updateQueueId(contactId, tenant, queueId);
-        order.verify(events).mergeVoicebotMetadata(contactId, tenant, Map.of("outcome", "ESCALATED"));
+        order.verify(events).mergeVoicebotMetadata(contactId, tenant, 0, Map.of("outcome", "ESCALATED"));
         order.verify(events).closeVoicebot(contactId, tenant, "ESCALATED");
         order.verify(events).closeIvr(contactId, tenant);
         order.verify(events).openQueue(eq(contactId), eq(tenant), eq(queueId), eq("Obsluga"), any());
@@ -211,7 +212,7 @@ class ElevenLabsEscalationServiceTest {
                 Queue.builder().queueId(queueB).tenantId(tenantB).name("B").build()));
         when(ivr.buildQueueWaitTwiml(contactB, queueB, tenantB, BASE)).thenReturn(TWIML);
         when(contacts.updateQueueId(eq(contactB), eq(tenantB), any())).thenReturn(1);
-        when(events.mergeVoicebotMetadata(eq(contactB), eq(tenantB), anyMap())).thenReturn(true);
+        when(events.mergeVoicebotMetadata(eq(contactB), eq(tenantB), anyInt(), anyMap())).thenReturn(true);
         when(telephony.isCallLive(tenantB, callB)).thenReturn(true);
         List<UUID> contexts = new ArrayList<>();
         doAnswer(i -> contexts.add(TenantContext.getTenantIdOrNull()))
@@ -258,7 +259,7 @@ class ElevenLabsEscalationServiceTest {
         service.completeEndedByBot(new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1"));
 
         assertThat(contexts).containsExactly(tenant);
-        verify(events).mergeVoicebotMetadata(contactId, tenant, Map.of("outcome", "COMPLETED_BY_BOT"));
+        verify(events).mergeVoicebotMetadata(contactId, tenant, 0, Map.of("outcome", "COMPLETED_BY_BOT"));
         verify(events).closeVoicebotIfOpen(contactId, tenant);
         verify(events).closeIvrIfOpen(contactId, tenant);
         verifyNothingQueued();
@@ -345,7 +346,7 @@ class ElevenLabsEscalationServiceTest {
     @DisplayName("pierwsze wywolanie trwa dluzej niz czekanie duplikatu: IN_PROGRESS bez skutkow ubocznych")
     void duplicateGivesUpWaiting() {
         service.setDuplicateWait(Duration.ofMillis(200));
-        handoffs.tryLock(contactId).orElseThrow();
+        handoffs.tryLock(contactId, 0).orElseThrow();
 
         assertThat(service.escalate(token, context)).isEqualTo(Outcome.IN_PROGRESS);
 
@@ -355,12 +356,12 @@ class ElevenLabsEscalationServiceTest {
     @Test
     @DisplayName("blokada zwalniana tylko przez wlasciciela")
     void unlockOnlyByOwner() {
-        String owner = handoffs.tryLock(contactId).orElseThrow();
+        String owner = handoffs.tryLock(contactId, 0).orElseThrow();
 
-        handoffs.unlock(contactId, "somebody-else");
-        assertThat(handoffs.isLocked(contactId)).isTrue();
-        handoffs.unlock(contactId, owner);
-        assertThat(handoffs.isLocked(contactId)).isFalse();
+        handoffs.unlock(contactId, 0, "somebody-else");
+        assertThat(handoffs.isLocked(contactId, 0)).isTrue();
+        handoffs.unlock(contactId, 0, owner);
+        assertThat(handoffs.isLocked(contactId, 0)).isFalse();
     }
 
     @Test
@@ -372,8 +373,8 @@ class ElevenLabsEscalationServiceTest {
         assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED_RETRYABLE);
         verifyNothingQueued();
         verify(events, never()).closeVoicebot(any(), any(), any());
-        assertThat(handoffs.isDone(contactId)).isFalse();
-        assertThat(handoffs.isLocked(contactId)).isFalse();
+        assertThat(handoffs.isDone(contactId, 0)).isFalse();
+        assertThat(handoffs.isLocked(contactId, 0)).isFalse();
 
         doAnswer(i -> null).when(telephony).redirectCall(any(), anyString(), anyString());
         assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
@@ -401,8 +402,8 @@ class ElevenLabsEscalationServiceTest {
         assertThat(service.escalate(token, context)).isEqualTo(Outcome.UNCONFIRMED);
 
         verifyNothingQueued();
-        assertThat(handoffs.isDone(contactId)).isFalse();
-        assertThat(handoffs.isLocked(contactId)).isFalse();
+        assertThat(handoffs.isDone(contactId, 0)).isFalse();
+        assertThat(handoffs.isLocked(contactId, 0)).isFalse();
         assertThat(scheduled).hasSize(1);
     }
 
@@ -440,7 +441,7 @@ class ElevenLabsEscalationServiceTest {
 
         assertThat(scheduled).hasSize(ElevenLabsEscalationService.CONFIRM_DELAYS.size());
         verifyNothingQueued();
-        assertThat(handoffs.isDone(contactId)).isFalse();
+        assertThat(handoffs.isDone(contactId, 0)).isFalse();
     }
 
     @Test
@@ -459,7 +460,7 @@ class ElevenLabsEscalationServiceTest {
         runScheduled(2);
 
         published();
-        assertThat(handoffs.isDone(contactId)).isTrue();
+        assertThat(handoffs.isDone(contactId, 0)).isTrue();
         assertThat(scheduled).hasSize(3);
         verify(telephony, times(1)).redirectCall(any(), anyString(), anyString());
     }
@@ -644,7 +645,7 @@ class ElevenLabsEscalationServiceTest {
     @Test
     @DisplayName("brak etapu VOICEBOT: kontekst trafia do nowego etapu")
     void contextWithoutVoicebotStage() {
-        org.mockito.Mockito.doReturn(false).when(events).updateVoicebotMetadata(eq(contactId), eq(tenant), any());
+        org.mockito.Mockito.doReturn(false).when(events).updateVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), any());
 
         service.escalate(token, context);
 
@@ -767,7 +768,7 @@ class ElevenLabsEscalationServiceTest {
     @DisplayName("fallback przy zajetej blokadzie: BUSY, nic nie kolejkuje")
     void fallbackWhileLocked() {
         fallbackTwiml();
-        handoffs.tryLock(contactId).orElseThrow();
+        handoffs.tryLock(contactId, 0).orElseThrow();
 
         assertThat(fallback().status()).isEqualTo(ElevenLabsEscalationService.FallbackStatus.BUSY);
 
@@ -806,9 +807,9 @@ class ElevenLabsEscalationServiceTest {
     void fallbackWithoutRedis() {
         fallbackTwiml();
         ElevenLabsHandoffStore broken = mock(ElevenLabsHandoffStore.class);
-        when(broken.tryLock(contactId)).thenThrow(new RedisConnectionFailureException("down"));
-        when(broken.isDone(contactId)).thenThrow(new RedisConnectionFailureException("down"));
-        doThrow(new RedisConnectionFailureException("down")).when(broken).markDone(contactId);
+        when(broken.tryLock(contactId, 0)).thenThrow(new RedisConnectionFailureException("down"));
+        when(broken.isDone(contactId, 0)).thenThrow(new RedisConnectionFailureException("down"));
+        doThrow(new RedisConnectionFailureException("down")).when(broken).markDone(contactId, 0);
         ElevenLabsBotSession session = sessions.find(token).orElseThrow();
 
         assertThat(service(sessions, broken)
@@ -823,19 +824,19 @@ class ElevenLabsEscalationServiceTest {
     void failedEscalationIsRemembered() {
         doThrow(new TelephonyAdapter.TelephonyException(callSid, "odrzucone"))
                 .when(telephony).redirectCall(tenant, callSid, TWIML);
-        assertThat(handoffs.isRequested(contactId)).isFalse();
+        assertThat(handoffs.isRequested(contactId, 0)).isFalse();
 
         assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED_RETRYABLE);
 
-        assertThat(handoffs.isRequested(contactId)).isTrue();
-        assertThat(handoffs.isDone(contactId)).isFalse();
+        assertThat(handoffs.isRequested(contactId, 0)).isTrue();
+        assertThat(handoffs.isDone(contactId, 0)).isFalse();
     }
 
     @Test
     @DisplayName("BE-308: fallback bez etapu VOICEBOT tworzy go z outcome=FALLBACK i zamyka")
     void fallbackRecordsOutcomeWithoutStage() {
         fallbackTwiml();
-        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyMap())).thenReturn(false);
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), anyMap())).thenReturn(false);
 
         fallback();
 
@@ -861,7 +862,7 @@ class ElevenLabsEscalationServiceTest {
     @DisplayName("BE-328: CAPACITY_REACHED i BOT_PAUSED - rozne komunikaty, bot_skipped_reason na etapie VOICEBOT, slot zwolniony")
     void capacityAndPausedFallbacks() {
         fallbackTwiml();
-        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyMap())).thenReturn(false);
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), anyMap())).thenReturn(false);
 
         service.fallbackToQueue(sessions.find(token).orElseThrow(),
                 ElevenLabsEscalationService.FallbackReason.CAPACITY_REACHED);
@@ -941,10 +942,10 @@ class ElevenLabsEscalationServiceTest {
         service.escalate(token, new ElevenLabsHandoffContext("powod", "opis",
                 Map.of("numer", "42", "lista", "[1,2]"), Map.of("Numer", "42")));
 
-        assertThat(handoffs.botData(contactId))
+        assertThat(handoffs.botData(contactId, 0))
                 .isEqualTo(new IvrEngineService.BotData("powod", "opis", Map.of("numer", "42")));
-        assertThat(handoffs.botData(contactId).toString()).doesNotContain("42");
-        assertThat(handoffs.botData(UUID.randomUUID())).isEqualTo(IvrEngineService.BotData.EMPTY);
+        assertThat(handoffs.botData(contactId, 0).toString()).doesNotContain("42");
+        assertThat(handoffs.botData(UUID.randomUUID(), 0)).isEqualTo(IvrEngineService.BotData.EMPTY);
     }
 
     @Test
@@ -956,15 +957,15 @@ class ElevenLabsEscalationServiceTest {
         escalation.escalate(token, context);
 
         InOrder order = inOrder(spied);
-        order.verify(spied).saveBotData(eq(contactId), any());
-        order.verify(spied).markRequested(contactId);
+        order.verify(spied).saveBotData(eq(contactId), eq(0), any());
+        order.verify(spied).markRequested(contactId, 0);
 
         String second = sessions.newToken();
         UUID other = UUID.randomUUID();
         sessions.save(second, new ElevenLabsBotSession(tenant, other, callSid, queueId, "conv_2"));
         when(contacts.findContactEntity(other, tenant)).thenReturn(Optional.of(
                 Contact.builder().contactId(other).tenantId(tenant).status("QUEUED").build()));
-        doThrow(new IllegalStateException("redis")).when(spied).saveBotData(eq(other), any());
+        doThrow(new IllegalStateException("redis")).when(spied).saveBotData(eq(other), eq(0), any());
 
         assertThat(escalation.escalate(second, context)).isEqualTo(Outcome.TRANSFERRED);
     }
@@ -972,16 +973,16 @@ class ElevenLabsEscalationServiceTest {
     @Test
     @DisplayName("BE-337: ponowiony escalate z uboższą trescia nie kasuje danych; ostatnia niepusta wartosc wygrywa")
     void repeatedEscalateMergesBotData() {
-        handoffs.saveBotData(contactId, new ElevenLabsHandoffContext("powod", "opis",
+        handoffs.saveBotData(contactId, 0, new ElevenLabsHandoffContext("powod", "opis",
                 Map.of("numer", "42", "Segment", "vip")).toBotData());
 
-        handoffs.saveBotData(contactId, new ElevenLabsHandoffContext("", null, Map.of()).toBotData());
-        assertThat(handoffs.botData(contactId)).isEqualTo(
+        handoffs.saveBotData(contactId, 0, new ElevenLabsHandoffContext("", null, Map.of()).toBotData());
+        assertThat(handoffs.botData(contactId, 0)).isEqualTo(
                 new IvrEngineService.BotData("powod", "opis", Map.of("numer", "42", "segment", "vip")));
 
-        handoffs.saveBotData(contactId, new ElevenLabsHandoffContext("inny", "",
+        handoffs.saveBotData(contactId, 0, new ElevenLabsHandoffContext("inny", "",
                 Map.of("segment", "standard", "numer", "  ")).toBotData());
-        assertThat(handoffs.botData(contactId)).isEqualTo(
+        assertThat(handoffs.botData(contactId, 0)).isEqualTo(
                 new IvrEngineService.BotData("inny", "opis", Map.of("numer", "42", "segment", "standard")));
     }
 
@@ -1011,24 +1012,24 @@ class ElevenLabsEscalationServiceTest {
     void botDataRemovedAfterTheResume() {
         outputs(IvrEngineService.BotExitState.CONFIGURED);
         when(ivr.resumeAfterBot(any())).thenReturn(TWIML);
-        handoffs.saveBotData(contactId, context.toBotData());
+        handoffs.saveBotData(contactId, 0, context.toBotData());
 
         ElevenLabsHandoffStore spied = org.mockito.Mockito.spy(handoffs);
-        doThrow(new IllegalStateException("redis")).when(spied).markResumed(any(), anyString());
+        doThrow(new IllegalStateException("redis")).when(spied).markResumed(any(), eq(0), anyString());
         service(sessions, spied).resumeIvr(nodeSession(), IvrEngineService.BotExit.ESCALATE);
-        assertThat(handoffs.botData(contactId)).isNotEqualTo(IvrEngineService.BotData.EMPTY);
+        assertThat(handoffs.botData(contactId, 0)).isNotEqualTo(IvrEngineService.BotData.EMPTY);
 
         assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.ESCALATE)).contains(TWIML);
-        assertThat(handoffs.botData(contactId)).isEqualTo(IvrEngineService.BotData.EMPTY);
+        assertThat(handoffs.botData(contactId, 0)).isEqualTo(IvrEngineService.BotData.EMPTY);
         assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.ESCALATE)).contains(TWIML);
     }
 
     private void storedData() {
-        handoffs.saveBotData(contactId, context.toBotData());
+        handoffs.saveBotData(contactId, 0, context.toBotData());
     }
 
     private boolean dataStored() {
-        return !handoffs.botData(contactId).equals(IvrEngineService.BotData.EMPTY);
+        return !handoffs.botData(contactId, 0).equals(IvrEngineService.BotData.EMPTY);
     }
 
     @Test
@@ -1089,7 +1090,7 @@ class ElevenLabsEscalationServiceTest {
     @DisplayName("BE-336: zajeta blokada - wroc za chwile, nic nie wykonane")
     void resumeWithTheLockTaken() {
         outputs(IvrEngineService.BotExitState.CONFIGURED);
-        assertThat(handoffs.tryLock(contactId)).isPresent();
+        assertThat(handoffs.tryLock(contactId, 0)).isPresent();
 
         assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).hasValueSatisfying(
                 twiml -> assertThat(twiml).contains("<Pause", "voicebot-stream-end?tenantId=" + tenant));
@@ -1119,7 +1120,7 @@ class ElevenLabsEscalationServiceTest {
         });
 
         assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).contains(TWIML);
-        assertThat(handoffs.resumedTwiml(contactId)).contains(TWIML);
+        assertThat(handoffs.resumedTwiml(contactId, 0)).contains(TWIML);
     }
 
     @Test
@@ -1157,7 +1158,7 @@ class ElevenLabsEscalationServiceTest {
     }
 
     private Map<String, String> ivrData() {
-        return handoffs.botData(contactId).collected();
+        return handoffs.botData(contactId, 0).collected();
     }
 
     @SuppressWarnings("unchecked")
@@ -1178,11 +1179,11 @@ class ElevenLabsEscalationServiceTest {
     void saveDataStoresOnly(CapturedOutput output) {
         assertThat(save(Map.of("Numer", "WARTOSC-338"))).isEqualTo(ElevenLabsEscalationService.SaveOutcome.SAVED);
 
-        assertThat(handoffs.botData(contactId))
+        assertThat(handoffs.botData(contactId, 0))
                 .isEqualTo(new IvrEngineService.BotData("", "", Map.of("numer", "WARTOSC-338")));
         assertThat(stage).isEqualTo(Map.of("bot_provider", "ELEVENLABS",
                 "collected_data", Map.of("numer", "WARTOSC-338")));
-        assertThat(handoffs.isRequested(contactId)).isFalse();
+        assertThat(handoffs.isRequested(contactId, 0)).isFalse();
         verifyNothingQueued();
         verify(telephony, never()).redirectCall(any(), any(), any());
         verifyNoInteractions(slots);
@@ -1234,9 +1235,9 @@ class ElevenLabsEscalationServiceTest {
         stage.put("escalate_keys", List.of("numer"));
         doAnswer(i -> {
             Object stored = i.callRealMethod();
-            service.discardBotData(contactId);
+            service.discardBotData(contactId, 0);
             return stored;
-        }).when(spied()).collect(eq(contactId), anyMap());
+        }).when(spied()).collect(eq(contactId), eq(0), anyMap());
 
         save(Map.of("numer", "stara", "segment", "vip"));
 
@@ -1251,7 +1252,7 @@ class ElevenLabsEscalationServiceTest {
             Object stored = i.callRealMethod();
             assertThat(service(sessions, handoffs).escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
             return stored;
-        }).when(spied).collect(eq(contactId), anyMap());
+        }).when(spied).collect(eq(contactId), eq(0), anyMap());
 
         save(Map.of("zamowienie", "stare", "kwota", "5"));
 
@@ -1320,7 +1321,7 @@ class ElevenLabsEscalationServiceTest {
     @DisplayName("BE-338: po wznowieniu IVR (kontakt dalej w IVR, znacznik resumed wygasl) dane nie sa odtwarzane")
     void saveDataAfterTheDataWasDropped() {
         save(Map.of("numer", "1"));
-        service.discardBotData(contactId);
+        service.discardBotData(contactId, 0);
 
         assertThat(save(Map.of("numer", "2"))).isEqualTo(ElevenLabsEscalationService.SaveOutcome.TOO_LATE);
 
@@ -1331,11 +1332,11 @@ class ElevenLabsEscalationServiceTest {
     @Test
     @DisplayName("BE-338: spozniony escalate po zamknieciu danych nie odtwarza klucza bot-data")
     void lateEscalateDoesNotRecreateTheData() {
-        service.discardBotData(contactId);
+        service.discardBotData(contactId, 0);
 
-        handoffs.saveBotData(contactId, context.toBotData());
+        handoffs.saveBotData(contactId, 0, context.toBotData());
 
-        assertThat(handoffs.botData(contactId)).isEqualTo(IvrEngineService.BotData.EMPTY);
+        assertThat(handoffs.botData(contactId, 0)).isEqualTo(IvrEngineService.BotData.EMPTY);
         assertThat(RedisTestContainer.stringTemplate().hasKey("elevenlabs:poc:handoff:bot-data:" + contactId))
                 .isFalse();
     }
@@ -1343,11 +1344,11 @@ class ElevenLabsEscalationServiceTest {
     @Test
     @DisplayName("BE-338: znaczniki done i resumed tez zamykaja przyjmowanie danych")
     void saveDataAfterHandoffMarks() {
-        handoffs.markResumed(contactId, TWIML);
+        handoffs.markResumed(contactId, 0, TWIML);
         assertThat(save(Map.of("numer", "1"))).isEqualTo(ElevenLabsEscalationService.SaveOutcome.TOO_LATE);
 
         setUp();
-        handoffs.markDone(contactId);
+        handoffs.markDone(contactId, 0);
         assertThat(save(Map.of("numer", "1"))).isEqualTo(ElevenLabsEscalationService.SaveOutcome.TOO_LATE);
     }
 
@@ -1367,7 +1368,7 @@ class ElevenLabsEscalationServiceTest {
     @DisplayName("BE-338: awaria bazy (kontakt lub etap) = FAILED, bez wartosci w logu i bez nowego etapu")
     void saveDataWhenTheDatabaseFails(CapturedOutput output) {
         doThrow(new IllegalStateException("WARTOSC-338"))
-                .when(events).updateVoicebotMetadata(eq(contactId), eq(tenant), any());
+                .when(events).updateVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), any());
         assertThat(save(Map.of("numer", "WARTOSC-338"))).isEqualTo(ElevenLabsEscalationService.SaveOutcome.FAILED);
         verify(events, never()).openVoicebot(any(), any(), any(), any(), anyMap());
 
@@ -1380,11 +1381,60 @@ class ElevenLabsEscalationServiceTest {
     @Test
     @DisplayName("BE-338: bez etapu VOICEBOT save_data otwiera go z danymi")
     void saveDataOpensTheStage() {
-        org.mockito.Mockito.doReturn(false).when(events).updateVoicebotMetadata(eq(contactId), eq(tenant), any());
+        org.mockito.Mockito.doReturn(false).when(events).updateVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), any());
 
         save(Map.of("numer", "1"));
 
         verify(events).openVoicebot(contactId, tenant, null, null,
                 Map.of("bot_provider", "ELEVENLABS", "collected_data", Map.of("numer", "1")));
+    }
+
+    // ---- BE-339: sesje, wyscig z nastepna sesja --------------------------------
+
+    @Test
+    @DisplayName("BE-339 M2: sesja N+1 powstaje w trakcie escalate sesji N - przekierowanie nie wychodzi, wynik SUPERSEDED")
+    void aLaterSessionStartedDuringTheRequest() {
+        doAnswer(i -> {
+            sessions.markAttempt(tenant, callSid, 1); // the IVR began the next session meanwhile
+            return Optional.of(CallSession.builder().callId(callSid).tenantId(tenant).contactId(contactId)
+                    .status(CallSession.CallStatus.RINGING).build());
+        }).when(telephony).getSession(callSid);
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.SUPERSEDED);
+
+        verify(telephony, never()).redirectCall(any(), any(), any());
+        verifyNothingQueued();
+        assertThat(handoffs.isDone(contactId, 0)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-339 M3: nieudana proba N+1 (wskaznik nadal na N) uniewaznia tokeny sesji N: escalate i save_data")
+    void aFailedLaterAttemptSupersedesTheEarlierToken() {
+        String first = sessions.newToken();
+        sessions.save(first, new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1", null, null, 1,
+                Instant.now()));
+        sessions.saveForCall(new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1", null, null, 1,
+                Instant.now()));
+        sessions.markAttempt(tenant, callSid, 2);
+
+        assertThat(service.escalate(first, context)).isEqualTo(Outcome.SUPERSEDED);
+        assertThat(service.saveData(tenant, first, context)).isEqualTo(ElevenLabsEscalationService.SaveOutcome.TOO_LATE);
+
+        verify(telephony, never()).redirectCall(any(), any(), any());
+        assertThat(handoffs.botData(contactId, 1)).isEqualTo(IvrEngineService.BotData.EMPTY);
+    }
+
+    @Test
+    @DisplayName("BE-339 M5: zapisana odpowiedz sesji N, ktora laczy z nowa sesja (<Connect>), nie jest odtwarzana - pauza i redirect")
+    void aStoredAnswerNeverReplaysTheNewStream() {
+        outputs(IvrEngineService.BotExitState.CONFIGURED);
+        String connect = "<Response><Connect><Stream url=\"wss://x\"/></Connect></Response>";
+        when(ivr.resumeAfterBot(any())).thenReturn(connect);
+        sessions.markAttempt(tenant, callSid, 2);
+
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).contains(connect);
+
+        assertThat(handoffs.resumedTwiml(contactId, 0)).hasValueSatisfying(stored -> assertThat(stored)
+                .doesNotContain("<Connect").contains("<Pause", "<Redirect", "session=2"));
     }
 }

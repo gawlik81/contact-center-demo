@@ -21,6 +21,11 @@ public final class TranscriptFormat {
     private TranscriptFormat() {
     }
 
+    /** True for the transcript of a bot conversation (BE-307): it starts with a speaker label. */
+    public static boolean isBotTranscript(String content) {
+        return content != null && speakerOf(content) != null;
+    }
+
     static ContactTranscriptionResponse toResponse(TranscriptionRow row) {
         boolean voicebot = speakerOf(row.content()) != null;
         return new ContactTranscriptionResponse(

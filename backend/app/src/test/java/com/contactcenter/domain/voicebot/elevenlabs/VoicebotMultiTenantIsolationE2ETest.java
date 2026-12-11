@@ -686,15 +686,16 @@ class VoicebotMultiTenantIsolationE2ETest {
         long before = System.currentTimeMillis();
         Call lost = ring(A);
 
+        String member = com.contactcenter.domain.voicebot.VoicebotSlotService.member(lost.callSid, 1);
         String key = com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl.TENANT_KEY_PREFIX + A.id;
-        Double expiry = redis.opsForZSet().score(key, lost.callSid);
+        Double expiry = redis.opsForZSet().score(key, member);
         assertThat(expiry.longValue() - before)
                 .isBetween(platform.getSlotTtl().toMillis(), platform.getSlotTtl().toMillis() + 60_000);
         assertThat(ring(A).hasBot()).as("nothing reported the end of the lost call").isFalse();
 
         // the TTL passes: the stored expiry is moved into the past instead of waiting 45 minutes
-        redis.opsForZSet().add(key, lost.callSid, System.currentTimeMillis() - 1);
-        redis.opsForZSet().add(com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl.GLOBAL_KEY, lost.callSid,
+        redis.opsForZSet().add(key, member, System.currentTimeMillis() - 1);
+        redis.opsForZSet().add(com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl.GLOBAL_KEY, member,
                 System.currentTimeMillis() - 1);
 
         assertThat(ring(A).hasBot()).isTrue();

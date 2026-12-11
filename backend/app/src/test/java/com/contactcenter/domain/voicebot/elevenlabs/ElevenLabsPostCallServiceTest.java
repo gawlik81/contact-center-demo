@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mock;
@@ -99,7 +100,7 @@ class ElevenLabsPostCallServiceTest {
 
         verify(contacts).saveTranscriptionIfAbsent(CONTACT, TENANT,
                 "Bot: Dzień dobry\nKlient: tajny numer 123", "pl", Instant.parse("2026-12-08T10:00:00.123456Z"));
-        verify(events).mergeVoicebotMetadataOrThrow(CONTACT, TENANT, Map.of(
+        verify(events).mergeVoicebotMetadataOrThrow(CONTACT, TENANT, 0, Map.of(
                 "conversation_id", "conv_1", "call_duration_secs", 42, "cost", 296,
                 "termination_reason", "end_call tool was called."));
         assertThat(context.get()).isEqualTo(TENANT);
@@ -124,7 +125,7 @@ class ElevenLabsPostCallServiceTest {
 
         assertThat(context.get()).isEqualTo(tenantB);
         verify(contacts).saveTranscriptionIfAbsent(eq(CONTACT), eq(tenantB), any(), any(), any());
-        verify(events).mergeVoicebotMetadataOrThrow(eq(CONTACT), eq(tenantB), any());
+        verify(events).mergeVoicebotMetadataOrThrow(eq(CONTACT), eq(tenantB), anyInt(), any());
         verify(contacts, never()).findContactEntity(CONTACT, TENANT);
         assertThat(TenantContext.getTenantIdOrNull()).isNull();
     }
@@ -263,7 +264,7 @@ class ElevenLabsPostCallServiceTest {
     void noVoicebotStage(CapturedOutput output) {
         session(TENANT, "conv_1");
         contactExists();
-        when(events.mergeVoicebotMetadataOrThrow(any(), any(), any())).thenReturn(false);
+        when(events.mergeVoicebotMetadataOrThrow(any(), any(), anyInt(), any())).thenReturn(false);
 
         service.process(event("post_call_transcription", "conv_1"));
 
@@ -276,7 +277,7 @@ class ElevenLabsPostCallServiceTest {
     void metadataFailure() {
         session(TENANT, "conv_1");
         contactExists();
-        when(events.mergeVoicebotMetadataOrThrow(any(), any(), any())).thenThrow(new IllegalStateException("db"));
+        when(events.mergeVoicebotMetadataOrThrow(any(), any(), anyInt(), any())).thenThrow(new IllegalStateException("db"));
 
         assertThatThrownBy(() -> service.process(event("post_call_transcription", "conv_1")))
                 .isInstanceOf(IllegalStateException.class);

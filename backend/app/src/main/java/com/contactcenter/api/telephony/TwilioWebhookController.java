@@ -484,7 +484,8 @@ public class TwilioWebhookController {
     try {
       VoicebotSlotService slots = voicebotSlots.getIfAvailable();
       if (slots != null) {
-        slots.release(tenantId, callSid);
+        // every bot session of the call: the call is over (BE-339)
+        slots.releaseCall(tenantId, callSid);
       }
       ElevenLabsEscalationService escalation =
           elevenLabsEscalation != null ? elevenLabsEscalation.getIfAvailable() : null;

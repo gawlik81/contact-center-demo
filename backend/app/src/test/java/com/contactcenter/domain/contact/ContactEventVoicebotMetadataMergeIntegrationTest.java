@@ -94,4 +94,35 @@ class ContactEventVoicebotMetadataMergeIntegrationTest {
         TenantContext.setTenantId(tenant);
         assertThat(events.getHistory(contact, tenant).getFirst().getMetadata()).doesNotContainKey("outcome");
     }
+
+    @Test
+    @DisplayName("BE-339: numer sesji adresuje swoj etap; numer 0 tylko etap bez numeru; brak etapu nie spada na inny")
+    void addressesTheStageOfOneBotSession() {
+        UUID tenant = PostgresTestDatabase.insertTenant(jdbc, "Tenant BE-306 " + UUID.randomUUID());
+        UUID contact = UUID.randomUUID();
+        TenantContext.setTenantId(tenant);
+        events.openVoicebot(contact, tenant, null, "bez numeru", Map.of("conversation_id", "conv_legacy"));
+        events.closeVoicebot(contact, tenant, "COMPLETED");
+        events.openVoicebot(contact, tenant, null, "s1", Map.of("conversation_id", "conv_1", "bot_session", 1));
+        events.closeVoicebot(contact, tenant, "COMPLETED");
+        events.openVoicebot(contact, tenant, null, "s2", Map.of("conversation_id", "conv_2", "bot_session", 2));
+
+        // a late request of session 1 writes into session 1 only, although session 2 is the newest stage
+        assertThat(events.mergeVoicebotMetadataOrThrow(contact, tenant, 1, Map.of("cost", 296))).isTrue();
+        // a late request of a session started before the numbering never lands in a numbered stage
+        assertThat(events.mergeVoicebotMetadataOrThrow(contact, tenant, 0, Map.of("cost", 7))).isTrue();
+        assertThat(events.updateVoicebotMetadata(contact, tenant, 2, metadata -> {
+            metadata.put("outcome", "ESCALATED");
+            return metadata;
+        })).isTrue();
+        // no such session: nothing is written elsewhere
+        assertThat(events.mergeVoicebotMetadataOrThrow(contact, tenant, 3, Map.of("cost", 1))).isFalse();
+        assertThat(events.updateVoicebotMetadata(contact, tenant, 3, metadata -> metadata)).isFalse();
+
+        List<ContactEvent> history = events.getHistory(contact, tenant);
+        assertThat(history).hasSize(3);
+        assertThat(history.get(0).getMetadata()).containsEntry("cost", 7).doesNotContainKey("outcome");
+        assertThat(history.get(1).getMetadata()).containsEntry("cost", 296).doesNotContainKey("outcome");
+        assertThat(history.get(2).getMetadata()).containsEntry("outcome", "ESCALATED").doesNotContainKey("cost");
+    }
 }

@@ -2244,9 +2244,27 @@ SQL
 | Limit, pauza, błąd rejestracji lub konfiguracji, zerwany strumień, nieczytelna rozmowa | `fallback`, bez komunikatu o konsultancie | komunikat i kolejka |
 
 - Komunikat węzła (gdy wpisany, z `${zmienna}`) jest czytany przed połączeniem z botem; na ścieżkach `fallback` nie.
-- Jedna rozmowa z botem na połączenie (do BE-339): kolejne wejście w dowolny węzeł `VOICEBOT` kieruje do kolejki węzła
-  lub domyślnej, nie wyjściem `fallback`.
-- Po `escalate` ścieżka, która nie dochodzi do `QUEUE_TRANSFER` (brak następnego węzła, błąd, powrót do bota), kończy się
+- Do trzech sesji bota na połączenie (BE-339). Powrót do węzła `VOICEBOT` (np. z menu) uruchamia nową sesję z agentem
+  ElevenLabs; każda próba połączenia liczy się do limitu, także nieudana. Pominięcie bota z powodu limitu równoległych
+  rozmów (`CAPACITY`) lub pauzy (`PAUSED`) sesji nie zużywa. Czwarte wejście kieruje do kolejki węzła lub domyślnej, bez
+  `register-call`. Wyjście `fallback` prowadzące do węzła `VOICEBOT` bez żadnego wejścia rozmówcy (DTMF w `MENU` lub
+  `COLLECT_DTMF`) kończy w kolejce; po wyborze z menu powrót jest dozwolony w granicach limitu. Każda sesja ma własny
+  etap `VOICEBOT` (`bot_session` w metadanych), własną transkrypcję (data = start sesji) i własne zmienne `bot_*`
+  (zmienne są czyszczone przy starcie kolejnej sesji). Podsumowanie AI obejmuje transkrypcje wszystkich sesji.
+- To samo dotyczy wejścia w `VOICEBOT` po wyjściu `escalate` lub `next` bez żadnego wyboru rozmówcy: idzie do kolejki
+  (rozmówca, który poprosił o konsultanta, nie dostaje bota ponownie, a błędne drzewo nie spala sesji); znacznik
+  eskalacji nie jest wtedy czyszczony. Po wyborze w `MENU` / cyfrach `COLLECT_DTMF` powrót jest dozwolony.
+- Najnowsza sesja to ostatnia PRÓBA połączenia (numer zapisany w Redis przed `register-call`, klucz
+  `elevenlabs:poc:attempt:<tenantId>:<CallSid>`): także nieudana próba unieważnia tokeny i żądania poprzedniej sesji.
+  Spóźniony `stream-end` starszej sesji nigdy nie rozłącza żywej rozmowy: czeka do 3 s na odpowiedź tamtej sesji, a przy
+  jej braku dostaje `Pause` + `Redirect` na `stream-end` najnowszej sesji. Powtórzenia nie odtwarzają `<Connect><Stream>`.
+- Znaczniki przekazania (`handoff:*`), członek slotu (`<CallSid>#N`) i adres `voicebot-stream-end` (`&session=N`) są
+  numerowane sesją. Spóźnione żądanie wcześniejszej sesji (koniec strumienia, `escalate`, `save_data`, post-call)
+  nie zmienia stanu bieżącej: koniec strumienia odtwarza zapisaną odpowiedź tamtej sesji lub rozłącza, narzędzia
+  odpowiadają `ignored`. Sesje trwające w chwili wdrożenia (bez numeru) kończą się starymi kluczami i liczą się jako
+  pierwsza. Wycofanie wersji w trakcie rozmowy z numerowaną sesją: stary kod nie zna `&session=N` ani kluczy `#N`,
+  więc takie rozmowy mogą zakończyć się kolejką po przekroczeniu czasu znaczników (TTL), bez utraty kontaktu.
+- Po `escalate` ścieżka, która nie dochodzi do `QUEUE_TRANSFER` (brak następnego węzła, błąd), kończy się
   w kolejce węzła. Jawny węzeł `HANGUP` rozłącza i zapisuje `escalation_unfulfilled=true` na etapie `VOICEBOT` (WARN).
 - Po bocie `PLAY_AUDIO` bez `next` odtwarza komunikat i kończy kontakt jako `COMPLETED`.
 - Drzewo zmienione w trakcie rozmowy lub utracona sesja IVR: kolejka węzła lub domyślna. Brak jakiejkolwiek kolejki:

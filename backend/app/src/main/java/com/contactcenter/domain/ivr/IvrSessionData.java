@@ -66,11 +66,25 @@ public class IvrSessionData {
     private boolean twimlMode;
 
     /**
-     * Wizyty w węźle VOICEBOT obsługiwanym przez agenta ElevenLabs (BE-336). Więcej niż zero = połączenie jest
-     * „po bocie”. BE-339 podniesie limit sesji na połączenie.
+     * Wizyty w węźle VOICEBOT obsługiwanym przez agenta ElevenLabs (BE-336), także te, w których bota pominięto z
+     * powodu limitu rozmów równoległych lub pauzy. Więcej niż zero = połączenie jest „po bocie”.
      */
     @JsonProperty("voicebot_visits")
     private int voicebotVisits;
+
+    /**
+     * Zużyte sesje bota w tym połączeniu (BE-339): każda próba połączenia z agentem, także nieudana; pominięcie bota
+     * z powodu limitu rozmów równoległych lub pauzy sesji nie zużywa. Numer bieżącej sesji = ta wartość. Limit: 3.
+     */
+    @JsonProperty("bot_sessions_used")
+    private int botSessionsUsed;
+
+    /**
+     * Do węzła VOICEBOT doszliśmy po wyjściu bota (fallback, eskalacja) i od tej pory rozmówca niczego nie wybrał
+     * (DTMF w MENU / COLLECT_DTMF): ponowne wejście w VOICEBOT bez wyboru idzie do kolejki (BE-339).
+     */
+    @JsonProperty("bot_reentry_needs_input")
+    private boolean botReentryNeedsInput;
 
     /** Bot poprosił o konsultanta: ślepe końce IVR kończą się w kolejce (BE-336, OD-21). */
     @JsonProperty("bot_escalated")
@@ -125,6 +139,12 @@ public class IvrSessionData {
 
     public int getVoicebotVisits() { return voicebotVisits; }
     public void setVoicebotVisits(int voicebotVisits) { this.voicebotVisits = voicebotVisits; }
+
+    public int getBotSessionsUsed() { return botSessionsUsed; }
+    public void setBotSessionsUsed(int botSessionsUsed) { this.botSessionsUsed = botSessionsUsed; }
+
+    public boolean isBotReentryNeedsInput() { return botReentryNeedsInput; }
+    public void setBotReentryNeedsInput(boolean botReentryNeedsInput) { this.botReentryNeedsInput = botReentryNeedsInput; }
 
     public boolean isBotEscalated() { return botEscalated; }
     public void setBotEscalated(boolean botEscalated) { this.botEscalated = botEscalated; }
@@ -198,6 +218,14 @@ public class IvrSessionData {
     void setBotDataVariable(String name, String value) {
         setVariable(name, value);
         botDataVariables.add(name);
+    }
+
+    /** A new bot session starts: what an earlier one has told is not valid for the flow any more (BE-339). */
+    void clearBotDataVariables() {
+        if (variables != null) {
+            botDataVariables.forEach(variables::remove);
+        }
+        botDataVariables.clear();
     }
 
     /** A variable computed from sensitive ones (BE-337). */

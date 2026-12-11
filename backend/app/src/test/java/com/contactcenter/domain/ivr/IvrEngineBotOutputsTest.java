@@ -518,11 +518,10 @@ class IvrEngineBotOutputsTest {
     }
 
     @Test
-    @DisplayName("escalate -> brakujacy wezel, blad wykonania, powrot do bota, MENU bez odpowiedzi: kolejka wezla")
+    @DisplayName("escalate -> brakujacy wezel, blad wykonania: kolejka wezla")
     void escalationDeadEnds() {
         List<IvrNode[]> trees = List.of(
                 new IvrNode[]{bot(null, "escalate", "nie-ma")},
-                new IvrNode[]{bot(null, "escalate", "bot")},
                 new IvrNode[]{bot(null, "escalate", "q"), node("q", IvrNodeType.QUEUE_TRANSFER, null, null)},
                 new IvrNode[]{bot(null, "escalate", "s"), node("s", IvrNodeType.SET, null, null)});
         for (IvrNode[] nodes : trees) {
@@ -573,18 +572,6 @@ class IvrEngineBotOutputsTest {
         assertThat(resume(BotExit.NEXT)).contains("<Hangup/>");
 
         verify(events, never()).mergeVoicebotMetadata(any(), any(), any());
-    }
-
-    @Test
-    @DisplayName("next -> VOICEBOT i next -> MENU -> VOICEBOT: kolejka, bez drugiej sesji bota")
-    void backToTheBot() {
-        tree(bot(null, "next", "menu"), node("menu", IvrNodeType.MENU, "Wybierz", null, "9", "bot"));
-        start();
-        resume(BotExit.NEXT);
-
-        assertQueuedTo(engine.handleDtmfAndBuildTwiml(CALL, "9", TENANT, BASE), NODE_QUEUE);
-        verify(voicebot, times(1)).connect(any());
-        verify(events, never()).openVoicebot(any(), any(), any(), any());
     }
 
     @Test

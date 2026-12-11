@@ -191,13 +191,21 @@ public interface IvrEngineService {
         NODE_GONE
     }
 
-    /** @param queueId queue of the VOICEBOT node or the default one, as resolved when the bot was started */
+    /**
+     * @param queueId       queue of the VOICEBOT node or the default one, as resolved when the bot was started
+     * @param sessionNumber number of the bot session that has ended within the call (BE-339); 0 = not numbered
+     */
     record BotResume(String callSid, UUID tenantId, UUID contactId, UUID ivrTreeId, String nodeId, UUID queueId,
-                     BotExit exit, String baseUrl, BotData data) {
+                     BotExit exit, String baseUrl, BotData data, int sessionNumber) {
+
+        public BotResume(String callSid, UUID tenantId, UUID contactId, UUID ivrTreeId, String nodeId, UUID queueId,
+                         BotExit exit, String baseUrl, BotData data) {
+            this(callSid, tenantId, contactId, ivrTreeId, nodeId, queueId, exit, baseUrl, data, 0);
+        }
 
         public BotResume(String callSid, UUID tenantId, UUID contactId, UUID ivrTreeId, String nodeId, UUID queueId,
                          BotExit exit, String baseUrl) {
-            this(callSid, tenantId, contactId, ivrTreeId, nodeId, queueId, exit, baseUrl, BotData.EMPTY);
+            this(callSid, tenantId, contactId, ivrTreeId, nodeId, queueId, exit, baseUrl, BotData.EMPTY, 0);
         }
     }
 

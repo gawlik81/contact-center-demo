@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +40,8 @@ public class ElevenLabsVoicebot {
     /** Keys of the VOICEBOT stage metadata. */
     static final String META_BOT_PROVIDER = "bot_provider";
     static final String META_CONVERSATION_ID = "conversation_id";
+    /** Number of the bot session of the call a VOICEBOT stage belongs to (BE-339). */
+    static final String META_BOT_SESSION = ContactEventService.VOICEBOT_SESSION_KEY;
     /** Set on the VOICEBOT stage of a call that was not given to the bot because of the concurrency limit (BE-328). */
     static final String META_BOT_SKIPPED_REASON = "bot_skipped_reason";
     static final String METRIC_CALLS_SKIPPED = "voicebot.calls.skipped";
@@ -51,14 +54,41 @@ public class ElevenLabsVoicebot {
     /** A second attempt with less time than this left is not worth making. */
     private static final Duration MIN_RETRY_BUDGET = Duration.ofMillis(500);
 
-    /** Everything the IVR engine knows about the call at the VOICEBOT node. */
+    /**
+     * Everything the IVR engine knows about the call at the VOICEBOT node.
+     *
+     * @param sessionNumber number of this bot session within the call (BE-339), 1-based; 0 = no numbering, as before
+     */
     public record Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
-                          UUID ivrTreeId, String ivrTreeName, String ivrNodeId) {
+                          UUID ivrTreeId, String ivrTreeName, String ivrNodeId, int sessionNumber) {
+
+        public Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
+                       UUID ivrTreeId, String ivrTreeName, String ivrNodeId) {
+            this(tenantId, contactId, callSid, queueId, ivrTreeId, ivrTreeName, ivrNodeId, 0);
+        }
 
         public Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
                        UUID ivrTreeId, String ivrTreeName) {
-            this(tenantId, contactId, callSid, queueId, ivrTreeId, ivrTreeName, null);
+            this(tenantId, contactId, callSid, queueId, ivrTreeId, ivrTreeName, null, 0);
         }
+
+        String slotMember() {
+            return VoicebotSlotService.member(callSid, sessionNumber);
+        }
+    }
+
+    /**
+     * URL of the request Twilio makes when the stream of the given bot session ends. The number is part of it so that
+     * a repeated or late request of an earlier session can be told from the current one (BE-339).
+     *
+     * @param xml true for text inside TwiML ({@code &} escaped)
+     */
+    static String streamEndUrl(String baseUrl, UUID tenantId, int sessionNumber, boolean xml) {
+        String url = baseUrl + STREAM_END_PATH + "?tenantId=" + tenantId;
+        if (sessionNumber > 0) {
+            url += (xml ? "&amp;" : "&") + "session=" + sessionNumber;
+        }
+        return url;
     }
 
     private final VoicebotConfigProvider configProvider;
@@ -124,6 +154,8 @@ public class ElevenLabsVoicebot {
         String token = null;
         boolean slotHeld = false;
         try {
+            // Before anything can fail: even an attempt that fails supersedes the earlier sessions of the call (BE-339)
+            sessionStore.markAttempt(handoff.tenantId(), handoff.callSid(), handoff.sessionNumber());
             CallSession call = telephonyAdapter.getSession(handoff.callSid())
                     .filter(session -> handoff.tenantId().equals(session.getTenantId()))
                     .orElse(null);
@@ -135,7 +167,8 @@ public class ElevenLabsVoicebot {
             String from = numberOrAnonymous(call.getFrom());
             String to = numberOrAnonymous(call.getTo());
             ElevenLabsBotSession session = new ElevenLabsBotSession(handoff.tenantId(), handoff.contactId(),
-                    handoff.callSid(), handoff.queueId(), null, handoff.ivrTreeId(), handoff.ivrNodeId());
+                    handoff.callSid(), handoff.queueId(), null, handoff.ivrTreeId(), handoff.ivrNodeId(),
+                    handoff.sessionNumber(), Instant.now());
 
             // A NEW call needs a usable, enabled configuration (the caller checked the availability just before; a
             // concurrent disable or deletion lands here and takes the queue path).
@@ -143,8 +176,12 @@ public class ElevenLabsVoicebot {
                     .filter(VoicebotRuntimeConfig::enabled)
                     .filter(VoicebotRuntimeConfig::isComplete)
                     .orElseThrow(() -> new ElevenLabsException("no usable voicebot configuration for the tenant"));
+            if (handoff.sessionNumber() > 1) {
+                // One slot per call: whatever an earlier session still holds is not needed any more (BE-339)
+                slots.releaseOtherSessions(handoff.tenantId(), handoff.callSid(), handoff.sessionNumber());
+            }
             VoicebotSlotService.Acquisition acquisition =
-                    slots.acquire(handoff.tenantId(), handoff.callSid(), config.maxConcurrentCalls());
+                    slots.acquire(handoff.tenantId(), handoff.slotMember(), config.maxConcurrentCalls());
             if (acquisition != VoicebotSlotService.Acquisition.ACQUIRED
                     && acquisition != VoicebotSlotService.Acquisition.ALREADY_HELD) {
                 return skipped(handoff, acquisition);
@@ -177,7 +214,7 @@ public class ElevenLabsVoicebot {
             linkConversation(token, session, handoff, registered.conversationId());
             log.info("[ElevenLabs] Call handed over to the agent: callSid={}, contactId={}, conversationId={}",
                     handoff.callSid(), handoff.contactId(), registered.conversationId());
-            return ConnectResult.connected(continueAfterStream(registered.twiml(), handoff.tenantId()));
+            return ConnectResult.connected(continueAfterStream(registered.twiml(), handoff.tenantId(), handoff.sessionNumber()));
         } catch (ElevenLabsException e) {
             // expected failures (provider error, config disabled between availability check and connect): no trace
             log.warn("[ElevenLabs] Cannot hand the call over: callSid={}, contactId={}, error={}",
@@ -209,7 +246,7 @@ public class ElevenLabsVoicebot {
             // tenant without a limit: the capacity is unknown, the caller goes to the queue). The reply of a script
             // that did run may have been lost, so the slot is released best effort (it never throws).
             case UNAVAILABLE -> {
-                slots.release(handoff.tenantId(), handoff.callSid());
+                slots.release(handoff.tenantId(), handoff.slotMember());
                 yield ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE);
             }
             case ACQUIRED, ALREADY_HELD -> ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE);
@@ -229,7 +266,7 @@ public class ElevenLabsVoicebot {
 
     private void releaseSlot(Handoff handoff, boolean slotHeld) {
         if (slotHeld) {
-            slots.release(handoff.tenantId(), handoff.callSid());
+            slots.release(handoff.tenantId(), handoff.slotMember());
         }
     }
 
@@ -241,7 +278,8 @@ public class ElevenLabsVoicebot {
         try {
             sessionStore.saveForCall(session);
             return Optional.of("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Pause length=\"1\"/>"
-                    + "<Redirect method=\"POST\">" + baseUrl + STREAM_END_PATH + "?tenantId=" + session.tenantId()
+                    + "<Redirect method=\"POST\">"
+                    + streamEndUrl(baseUrl, session.tenantId(), session.sessionNumber(), true)
                     + "&amp;retried=true</Redirect></Response>");
         } catch (Exception e) {
             log.error("[ElevenLabs] Retry of queueing not prepared: callSid={}, error={}",
@@ -267,11 +305,11 @@ public class ElevenLabsVoicebot {
      * It can also run it after a REST redirect of a successful escalation (seen live), so the stream-end endpoint
      * has to be safe then. The TwiML has passed the client's allow-list, so it ends with the response tag.
      */
-    private String continueAfterStream(String twiml, UUID tenantId) {
+    private String continueAfterStream(String twiml, UUID tenantId, int sessionNumber) {
         // Without the ">": XML allows whitespace before it.
         int end = twiml.lastIndexOf("</Response");
         return twiml.substring(0, end)
-                + "<Redirect method=\"POST\">" + baseUrl + STREAM_END_PATH + "?tenantId=" + tenantId + "</Redirect>"
+                + "<Redirect method=\"POST\">" + streamEndUrl(baseUrl, tenantId, sessionNumber, true) + "</Redirect>"
                 + twiml.substring(end);
     }
 
@@ -291,6 +329,9 @@ public class ElevenLabsVoicebot {
     private void linkConversation(String token, ElevenLabsBotSession session, Handoff handoff, String conversationId) {
         Map<String, Object> metadata = new HashMap<>();
         metadata.put(META_BOT_PROVIDER, BOT_PROVIDER);
+        if (handoff.sessionNumber() > 0) {
+            metadata.put(META_BOT_SESSION, handoff.sessionNumber());
+        }
         if (conversationId == null) {
             log.warn("[ElevenLabs] TwiML without conversation_id: callSid={}", handoff.callSid());
         } else {

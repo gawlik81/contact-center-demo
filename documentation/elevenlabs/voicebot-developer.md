@@ -65,7 +65,9 @@ sequenceDiagram
     opt strumień zamknięty, połączenie trwa
         T->>B: POST .../twilio/voicebot-stream-end?tenantId (X-Twilio-Signature)
         B->>E: GET /v1/convai/conversations/ID
-        alt bot zakończył przez end_call i nie było eskalacji
+        alt węzeł ma wyjście next/escalate/fallback dla tego zdarzenia
+            B-->>T: TwiML węzła docelowego (IVR)
+        else bot zakończył przez end_call i nie było eskalacji
             B-->>T: Hangup (kontakt COMPLETED)
         else
             B-->>T: komunikat i kolejka
@@ -85,9 +87,11 @@ sequenceDiagram
 
 **Koniec strumienia.** Decyzje: `HANGUP_END_CALL`, `RECHECK` (ponowny odczyt rozmowy, okno ok. 5 s, maks. 6), `QUEUE`, `BUSY_RETRY`, `ERROR_RETRY`, `UNAVAILABLE`. Rozłączenie następuje tylko przy dowodzie `end_call` (powód zakończenia lub wywołanie narzędzia w transkrypcie) i tylko gdy agent nie prosił o konsultanta. Rozłączenie klienta nie wywołuje tej trasy; obsługuje je Status Callback.
 
+**Wyjścia węzła (BE-336).** Sesja bota niesie `ivrTreeId` i `ivrNodeId` (sesje bez nich kończą się po staremu). Węzeł docelowy wykonuje `IvrEngineService#resumeAfterBot`; idempotencja jest w `ElevenLabsEscalationService#resumeIvr`: wspólna blokada przekazania, a TwiML wznowienia zapisany jest w `…handoff:resumed:<contactId>` i powtórzone żądanie dostaje tę samą odpowiedź (nody nie są wykonywane ponownie). Kontakt czekający już na konsultanta (`QUEUED`, `ASSIGNED`, `ACTIVE`, `ON_HOLD`), np. gdy poprzednia próba padła po `QUEUE_TRANSFER`, dostaje TwiML konferencji, nigdy `<Hangup/>`. Ponowione DTMF na węźle `VOICEBOT` nie kolejkuje: czeka (do 8 s) na odpowiedź pierwszego żądania i ją powtarza. Błąd odczytu drzewa przy sprawdzaniu wyjść liczy się jak brak wyjścia. `escalate` z wyjściem `escalate` nie kolejkuje: przekierowuje połączenie TwiML-em `<Redirect>` na `voicebot-stream-end` i stawia znacznik `ivr-redirect`; samo wejście na tę trasę jest dowodem przekierowania, więc nie ma sprawdzania konferencji w tle. Nowych tras publicznych nie ma. Fallback przy starcie węzła obsługuje silnik IVR bezpośrednio. W sesji IVR: `voicebot_visits` (limit 1, do BE-339), `bot_escalated`, `bot_queue_id`. `outcome` etapu `VOICEBOT` przy wznowieniu: `COMPLETED_BY_BOT` (`next`), `ESCALATED` (`escalate`), `FALLBACK`; etap `IVR` zostaje otwarty do kolejki lub rozłączenia.
+
 **Powody fallbacku** (`FallbackReason`): `BOT_UNAVAILABLE`, `ESCALATION_REQUESTED`, `STREAM_DROPPED`, `CAPACITY_REACHED`, `BOT_PAUSED`. Komunikaty są po polsku i zapisane w kodzie.
 
-**Etap `VOICEBOT`** (metadane): `bot_provider=ELEVENLABS`, `conversation_id`, `outcome` (`ESCALATED`, `FALLBACK`, `COMPLETED_BY_BOT`), `handoff_reason`, `handoff_summary`, `collected_data`, `bot_skipped_reason` (`CAPACITY`, `PAUSED`), `call_duration_secs`, `cost` (kredyty ElevenLabs), `termination_reason`.
+**Etap `VOICEBOT`** (metadane): `bot_provider=ELEVENLABS`, `conversation_id`, `outcome` (`ESCALATED`, `FALLBACK`, `COMPLETED_BY_BOT`), `handoff_reason`, `handoff_summary`, `collected_data`, `bot_skipped_reason` (`CAPACITY`, `PAUSED`), `call_duration_secs`, `cost` (kredyty ElevenLabs), `termination_reason`, `escalation_unfulfilled` (jawny `HANGUP` po prośbie o konsultanta).
 
 ## 3. Model danych
 
@@ -129,6 +133,8 @@ Baza: `/api/supervisor/voicebot-config`
 | `DELETE /webhook-secret?version=` | | konfiguracja; 400, 409 |
 
 Pola odpowiedzi konfiguracji: `configured`, `aiAgentsAllowed`, `enabled`, `region`, `agentId`, `apiKeyMasked`, `apiKeyConfigured`, `toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`, `maxConcurrentCalls`, `unlimited`, `effectiveMaxConcurrentCalls`, `version`, `updatedAt`, `updatedBy`, `status` (`NOT_CONFIGURED`, `INCOMPLETE`, `DISABLED`, `NOT_ALLOWED`, `ACTIVE`), `warnings`, `toolEscalateUrl`, `postCallUrl`, `toolSecretHeaderName`, `sessionTokenVariable`, `previousToolSecretValidUntil`.
+
+**Tryb bota dla edytora IVR (kontrakt dla FE-196).** `GET /api/ivr/voicebot-mode`, JWT, role `SUPERVISOR` i `ADMIN` (`AGENT` 403, brak tokenu 401), tenant wyłącznie z tokenu, bez parametrów. Odpowiedź 200: `{"botMode": "ELEVENLABS_AGENT" | "ASR_NLU"}`. `ELEVENLABS_AGENT` oznacza dokładnie to samo co w trakcie rozmowy (`VoicebotAvailability#isActive`): przełącznik platformy, aktywny tenant, uprawnienie AI, włączona i kompletna konfiguracja. Wtedy w węźle `VOICEBOT` działają: komunikat przed botem, kolejka i wyjścia `next`/`escalate`/`fallback`. `ASR_NLU` oznacza ścieżkę `<Record>`/Whisper. Błąd odczytu konfiguracji daje `ASR_NLU` (jak w trakcie rozmowy).
 
 Powiązane: `PATCH /api/tenants/{id}` z `aiAgentsEnabled` (`SUPER_ADMIN`), `GET /api/contacts/{id}/events`, `GET /api/contacts/{id}/transcriptions`.
 
@@ -191,7 +197,9 @@ Host wynika z regionu (mapa platformy), nigdy z danych tenanta. Nagłówek `xi-a
 | `elevenlabs:poc:session:<token>` | 48 h | sesja bota (tenant, kontakt, CallSid, kolejka, `conversation_id`) |
 | `elevenlabs:poc:call:<callSid>` | 48 h | ta sama sesja po CallSid |
 | `elevenlabs:poc:handoff:lock:<contactId>` | 30 s | blokada przekazania |
-| `elevenlabs:poc:handoff:{requested,unconfirmed,done}:<contactId>` | 48 h | znaczniki |
+| `elevenlabs:poc:handoff:{requested,unconfirmed,done,ivr-redirect}:<contactId>` | 48 h | znaczniki |
+| `elevenlabs:poc:handoff:resumed:<contactId>` | 2 min | TwiML wznowienia IVR po bocie (może zawierać zmienne z komunikatów) |
+| `ivr:bot-answer:<callSid>` | 2 min | odpowiedź na żądanie, które uruchomiło bota; zwracana przy ponowionym DTMF, usuwana po powrocie z bota |
 | `rate:voicebot:tool-secret-rotate:<tenantId>` | okno 1 h | limit rotacji |
 | `rate:voicebot:connection-test:<tenantId>` | okno 1 min | limit testów |
 
@@ -239,7 +247,7 @@ Wzorzec `-Dtest` nie obejmuje wszystkich klas powiązanych (np. `ContactEventVoi
 - Zaplanowane sprawdzenia niepotwierdzonego redirectu i ponowienia kolejkowania giną przy restarcie instancji.
 - Przy eskalacji bez kolejki w węźle używana jest pierwsza kolejka tenanta.
 - Test połączenia sprawdza webhook tylko w nadpisaniu agenta (`workspace_overrides`), więc domyślny webhook workspace da ostrzeżenie `NO_POST_CALL_WEBHOOK`.
-- Węzeł `VOICEBOT` z botem ElevenLabs ignoruje opcje `next`/`escalate`/`fallback` i prompt, choć edytor IVR nadal ostrzega o brakujących opcjach.
+- Jedna rozmowa z botem na połączenie (BE-339 podniesie limit; znaczniki przekazania są dziś kluczowane po `contactId`).
 - Zachowanie `register-call` po przekroczeniu limitu ElevenLabs i przy ich kolejce jest nieznane; każdy błąd traktowany jest jak niedostępność bota.
 - Usunięcie konfiguracji w trakcie rozmowy: po inwalidacji cache `escalate` i post-call dostają 401.
 

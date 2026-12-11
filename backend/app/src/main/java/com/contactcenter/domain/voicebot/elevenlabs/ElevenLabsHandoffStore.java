@@ -20,6 +20,13 @@ public class ElevenLabsHandoffStore {
     static final String DONE_PREFIX = "elevenlabs:poc:handoff:done:";
     static final String REQUESTED_PREFIX = "elevenlabs:poc:handoff:requested:";
     static final String UNCONFIRMED_PREFIX = "elevenlabs:poc:handoff:unconfirmed:";
+    static final String IVR_REDIRECT_PREFIX = "elevenlabs:poc:handoff:ivr-redirect:";
+    static final String RESUMED_PREFIX = "elevenlabs:poc:handoff:resumed:";
+    /**
+     * Covers Twilio's repeats of one webhook and calls already in flight (seconds). Short, because the stored TwiML
+     * may contain IVR variables typed by the caller; same as the IVR pending state (BE-336).
+     */
+    static final Duration RESUMED_TTL = Duration.ofMinutes(2);
     /** Well above one handoff (redirect timeouts + a few writes); frees the contact if an instance dies. */
     static final Duration LOCK_TTL = Duration.ofSeconds(30);
 
@@ -75,5 +82,26 @@ public class ElevenLabsHandoffStore {
 
     boolean isDone(UUID contactId) {
         return redis.opsForValue().get(DONE_PREFIX + contactId) != null;
+    }
+
+    /** The escalation redirected the caller back to the IVR (output "escalate"), not to a queue (BE-336). */
+    void markIvrRedirected(UUID contactId) {
+        redis.opsForValue().set(IVR_REDIRECT_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+    }
+
+    boolean isIvrRedirected(UUID contactId) {
+        return redis.opsForValue().get(IVR_REDIRECT_PREFIX + contactId) != null;
+    }
+
+    /**
+     * The IVR has taken the call back after the bot (BE-336). The TwiML of that step is kept, so that a repeated
+     * request is answered with it instead of running the nodes again.
+     */
+    void markResumed(UUID contactId, String twiml) {
+        redis.opsForValue().set(RESUMED_PREFIX + contactId, twiml, RESUMED_TTL);
+    }
+
+    Optional<String> resumedTwiml(UUID contactId) {
+        return Optional.ofNullable(redis.opsForValue().get(RESUMED_PREFIX + contactId));
     }
 }

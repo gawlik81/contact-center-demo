@@ -10,6 +10,7 @@ import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.telephony.TwilioMediaAccess;
 import com.contactcenter.domain.voicebot.VoicebotAvailability;
 import com.contactcenter.domain.voicebot.VoicebotClient;
+import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSession;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot;
@@ -34,6 +35,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,6 +54,17 @@ class IvrEngineServiceImpl implements IvrEngineService {
     private static final Duration SESSION_TTL = Duration.ofMinutes(30);
     private static final Duration TTS_TTL = Duration.ofHours(24);
     private static final String ROUTING_KEY_CONTACT_QUEUED = "contact.queued";
+    /** Przejściowo jedna rozmowa z agentem ElevenLabs na połączenie (BE-336, OD-20); BE-339 podniesie limit. */
+    private static final int MAX_BOT_SESSIONS_PER_CALL = 1;
+    /** TwiML answered when the bot was started, for Twilio's repeats of that request (BE-336). */
+    private static final String BOT_ANSWER_PREFIX = "ivr:bot-answer:";
+    private static final Duration BOT_ANSWER_TTL = Duration.ofMinutes(2);
+    /** Above the register-call time budget, below Twilio's 15 s webhook timeout. */
+    private static final Duration BOT_ANSWER_WAIT = Duration.ofSeconds(8);
+    private static final Duration BOT_ANSWER_POLL = Duration.ofMillis(100);
+    private static final String UNAVAILABLE_TWIML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>"
+            + "<Say language=\"pl-PL\">Przepraszamy, nie możemy teraz połączyć z konsultantem. "
+            + "Prosimy zadzwonić później.</Say><Hangup/></Response>";
 
     @Value("${app.base-url:http://localhost:8080}")
     private String appBaseUrl;
@@ -99,6 +112,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
     /** Per-tenant decision whether a NEW call goes to the ElevenLabs agent (BE-324). */
     @Autowired
     VoicebotAvailability voicebotAvailability;
+
+    /** Only for the TTL of the IVR session while the bot talks (BE-336). */
+    @Autowired(required = false)
+    VoicebotPlatformProperties voicebotPlatform;
 
     /** A provider, because the service itself depends on this one. */
     @Autowired
@@ -460,7 +477,19 @@ class IvrEngineServiceImpl implements IvrEngineService {
      */
     @Override
     public String handleDtmfAndBuildTwiml(String callId, String dtmfInput, UUID tenantId, String baseUrl) {
+        IvrSessionData before = loadSession(callId);
+        if (before != null && isAtElevenLabsBot(before, tenantId)) {
+            // The agent's TwiML has no <Gather>: this is a repeat of the request that started the bot (BE-336).
+            // It gets the same answer; queueing here would take the caller away from a bot that is connecting.
+            log.info("[IVR] Repeated DTMF request while the bot has the call: callId={}", callId);
+            return awaitBotAnswer(callId).orElseGet(() -> renderPosition(callId, tenantId, baseUrl));
+        }
+        boolean afterBot = before != null && before.getVoicebotVisits() > 0;
         handleDtmfInput(callId, dtmfInput);
+        if (afterBot) {
+            // BE-336: komunikaty PLAY_AUDIO nie giną przed kolejką ani rozłączeniem, brak kolejki = przeprosiny
+            return renderPosition(callId, tenantId, baseUrl);
+        }
         IvrSessionData session = loadSession(callId);
         if (session == null) {
             // Sesja usunięta przez QUEUE_TRANSFER – sprawdź czy klient powinien czekać w konferencji
@@ -711,12 +740,293 @@ class IvrEngineServiceImpl implements IvrEngineService {
      */
     private String buildVoicebotTwiml(IvrNode node, String callId, UUID tenantId, String baseUrl,
                                       IvrSessionData session) {
+        if (session != null && session.getVoicebotVisits() >= MAX_BOT_SESSIONS_PER_CALL) {
+            // Bez bota i bez wyjścia fallback: dzięki temu nie ma rekursji między węzłami (BE-336)
+            log.info("[IVR] VOICEBOT: bot already used in this call - queueing; callId={}, nodeId={}",
+                    callId, node.nodeId());
+            asTenant(tenantId, () -> queueAfterBot(callId, nodeQueueId(node), session));
+            // Not renderPosition(): a session that could not be deleted still points at this node
+            return renderAfterIvr(callId, tenantId, baseUrl);
+        }
         if (elevenLabsVoicebot != null && voicebotAvailability.isActive(tenantId)) {
-            ElevenLabsVoicebot.ConnectResult connection = connectElevenLabsAgent(node, callId, tenantId, session);
-            return connection.twiml().orElseGet(
-                    () -> queueWithoutElevenLabs(node, callId, tenantId, session, connection.fallbackReason()));
+            String answer = startElevenLabsBot(node, callId, tenantId, baseUrl, session);
+            // Taken here, not in buildTwimlForNode, so that the remembered answer is the complete one
+            answer = withLeadingSay(answer, pendingStateStore.takeAudioPrompt(callId, tenantId).orElse(null));
+            rememberBotAnswer(callId, answer);
+            return answer;
         }
         return buildVoicebotRecordTwiml(node, callId, tenantId, baseUrl);
+    }
+
+    private String startElevenLabsBot(IvrNode node, String callId, UUID tenantId, String baseUrl,
+                                      IvrSessionData session) {
+        if (session != null) {
+            session.setVoicebotVisits(session.getVoicebotVisits() + 1);
+            saveSession(session);
+        }
+        ElevenLabsVoicebot.ConnectResult connection = connectElevenLabsAgent(node, callId, tenantId, session);
+        if (connection.twiml().isPresent()) {
+            // The bot may talk longer than the IVR session lives (BE-336)
+            if (session != null) {
+                saveSession(session, botSessionTtl());
+            }
+            String twiml = connection.twiml().get();
+            return node.prompt() == null || node.prompt().isBlank()
+                    ? twiml
+                    : withLeadingSay(twiml, session != null
+                            ? resolveVariables(node.prompt(), session) : node.prompt());
+        }
+        IvrOption fallbackExit = node.findOption(BotExit.FALLBACK.optionKey());
+        if (hasTarget(fallbackExit) && session != null && session.getContactId() != null
+                && tenantId.equals(session.getTenantId())) {
+            asTenant(tenantId, () -> followFallbackExit(
+                    node, callId, session, fallbackExit.nextNodeId(), connection.fallbackReason()));
+            return renderPosition(callId, tenantId, baseUrl);
+        }
+        return queueWithoutElevenLabs(node, callId, tenantId, session, connection.fallbackReason());
+    }
+
+    private boolean isAtElevenLabsBot(IvrSessionData session, UUID tenantId) {
+        if (elevenLabsVoicebot == null || !tenantId.equals(session.getTenantId())) {
+            return false;
+        }
+        boolean atVoicebotNode = resolveIvrTree(tenantId, session.getIvrId())
+                .map(IvrTree::getDefinition)
+                .flatMap(definition -> definition.findNode(session.getCurrentNodeId()))
+                .filter(node -> node.type() == IvrNodeType.VOICEBOT)
+                .isPresent();
+        return atVoicebotNode
+                && (session.getVoicebotVisits() > 0 || voicebotAvailability.isActive(tenantId));
+    }
+
+    private void rememberBotAnswer(String callId, String twiml) {
+        try {
+            stringRedisTemplate.opsForValue().set(BOT_ANSWER_PREFIX + callId, twiml, BOT_ANSWER_TTL);
+        } catch (Exception e) {
+            log.warn("[IVR] Bot answer not remembered: callId={}, error={}", callId, e.getClass().getSimpleName());
+        }
+    }
+
+    private void forgetBotAnswer(String callId) {
+        try {
+            stringRedisTemplate.delete(BOT_ANSWER_PREFIX + callId);
+        } catch (Exception e) {
+            log.warn("[IVR] Bot answer not removed: callId={}, error={}", callId, e.getClass().getSimpleName());
+        }
+    }
+
+    /** The first request may still be registering the call with the agent, so wait for its answer. */
+    private Optional<String> awaitBotAnswer(String callId) {
+        long deadline = System.nanoTime() + BOT_ANSWER_WAIT.toNanos();
+        String answer = stringRedisTemplate.opsForValue().get(BOT_ANSWER_PREFIX + callId);
+        while (answer == null && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(BOT_ANSWER_POLL.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            answer = stringRedisTemplate.opsForValue().get(BOT_ANSWER_PREFIX + callId);
+        }
+        return Optional.ofNullable(answer);
+    }
+
+    /** The bot was not started and the node has a "fallback" output: no announcement, no queue (BE-336). */
+    private void followFallbackExit(IvrNode node, String callId, IvrSessionData session, String targetNodeId,
+                                    ElevenLabsEscalationService.FallbackReason reason) {
+        UUID contactId = session.getContactId();
+        UUID tenantId = session.getTenantId();
+        try {
+            IvrTree tree = resolveIvrTree(tenantId, session.getIvrId()).orElse(null);
+            Map<String, Object> stage = new HashMap<>();
+            stage.put("bot_provider", "ELEVENLABS");
+            stage.put("outcome", "FALLBACK");
+            if (reason.skippedReason() != null) {
+                stage.put("bot_skipped_reason", reason.skippedReason());
+            }
+            contactEventService.openVoicebot(contactId, tenantId, tree != null ? tree.getIvrId() : null,
+                    tree != null ? tree.getName() : null, stage);
+            contactEventService.closeVoicebotIfOpen(contactId, tenantId);
+            session.setBotQueueId(resolveEscalationQueueId(node, callId, tenantId));
+            saveSession(session);
+            if (tree == null || tree.getDefinition() == null) {
+                queueAfterBot(callId, nodeQueueId(node), session);
+                return;
+            }
+            transitionToNextNode(callId, targetNodeId, session, tree);
+        } catch (Exception e) {
+            log.error("[IVR] VOICEBOT fallback exit failed: callId={}, error={}", callId, e.getMessage(), e);
+            queueAfterBot(callId, nodeQueueId(node), session);
+        }
+    }
+
+    // =========================================================================
+    // Powrót do IVR po bocie (BE-336)
+    // =========================================================================
+
+    @Override
+    public BotExitState botExitState(UUID tenantId, UUID ivrTreeId, String nodeId, BotExit exit) {
+        if (ivrTreeId == null || nodeId == null) {
+            return BotExitState.NOT_CONFIGURED;
+        }
+        IvrNode node = resolveIvrTree(tenantId, ivrTreeId)
+                .map(IvrTree::getDefinition)
+                .flatMap(definition -> definition.findNode(nodeId))
+                .orElse(null);
+        if (node == null) {
+            return BotExitState.NODE_GONE;
+        }
+        return hasTarget(node.findOption(exit.optionKey()))
+                ? BotExitState.CONFIGURED : BotExitState.NOT_CONFIGURED;
+    }
+
+    @Override
+    public String resumeAfterBot(BotResume resume) {
+        String callId = resume.callSid();
+        UUID tenantId = resume.tenantId();
+        String[] twiml = new String[1];
+        asTenant(tenantId, () -> {
+            IvrSessionData session = loadSession(callId);
+            boolean usable = session != null && tenantId.equals(session.getTenantId())
+                    && resume.contactId().equals(session.getContactId());
+            if (!usable) {
+                log.warn("[IVR] No IVR session after the bot - queueing; callId={}", callId);
+                session = new IvrSessionData(callId, resume.ivrTreeId(), resume.nodeId(), tenantId);
+                session.setContactId(resume.contactId());
+                session.setTwimlMode(true);
+            }
+            forgetBotAnswer(callId);
+            session.setVoicebotVisits(Math.max(1, session.getVoicebotVisits()));
+            session.setBotQueueId(resume.queueId());
+            session.setBotEscalated(resume.exit() == BotExit.ESCALATE);
+            try {
+                saveSession(session);
+                IvrTree tree = usable ? resolveIvrTree(tenantId, session.getIvrId()).orElse(null) : null;
+                IvrOption exit = tree == null || tree.getDefinition() == null ? null
+                        : tree.getDefinition().findNode(resume.nodeId())
+                                .map(node -> node.findOption(resume.exit().optionKey()))
+                                .orElse(null);
+                if (hasTarget(exit)) {
+                    transitionToNextNode(callId, exit.nextNodeId(), session, tree);
+                } else {
+                    queueAfterBot(callId, resume.queueId(), session);
+                }
+            } catch (Exception | StackOverflowError e) {
+                log.error("[IVR] Resume after the bot failed - queueing; callId={}, error={}",
+                        callId, e.toString(), e);
+                queueAfterBot(callId, resume.queueId(), session);
+            }
+            twiml[0] = renderPosition(callId, tenantId, resume.baseUrl());
+        });
+        return twiml[0];
+    }
+
+    /** TwiML of where the call stands after the nodes have been executed; runs no node logic of its own. */
+    private String renderPosition(String callId, UUID tenantId, String baseUrl) {
+        IvrSessionData session = loadSession(callId);
+        if (session != null) {
+            IvrNode node = resolveIvrTree(session.getTenantId(), session.getIvrId())
+                    .map(IvrTree::getDefinition)
+                    .flatMap(definition -> definition.findNode(session.getCurrentNodeId()))
+                    .orElse(null);
+            if (node != null) {
+                return buildTwimlForNode(node, callId, tenantId, baseUrl, session);
+            }
+            asTenant(tenantId, () -> queueAfterBot(callId, null, session));
+        }
+        return renderAfterIvr(callId, tenantId, baseUrl);
+    }
+
+    /** TwiML of a call that has left the IVR: the queue, the hang-up, or the apology when there is neither. */
+    private String renderAfterIvr(String callId, UUID tenantId, String baseUrl) {
+        String audio = pendingStateStore.takeAudioPrompt(callId, tenantId).orElse("");
+        Optional<IvrPendingStateStore.PendingConference> conference =
+                pendingStateStore.takeConference(callId, tenantId);
+        if (conference.isPresent()) {
+            IvrPendingStateStore.PendingConference pc = conference.get();
+            return withLeadingSay(
+                    buildWaitInConferenceTwiml(pc.contactId(), pc.queueId(), tenantId, baseUrl, pc.prompt()), audio);
+        }
+        return pendingStateStore.takeHangupPrompt(callId, tenantId)
+                .map(prompt -> withLeadingSay(buildHangupTwiml(prompt), audio))
+                .orElse(UNAVAILABLE_TWIML);
+    }
+
+    /** Queue transfer outside the tree: {@code preferredQueueId}, else the bot's queue, else the default one. */
+    private void queueAfterBot(String callId, UUID preferredQueueId, IvrSessionData session) {
+        UUID tenantId = session.getTenantId();
+        UUID queueId = existingQueue(preferredQueueId, tenantId)
+                .or(() -> existingQueue(session.getBotQueueId(), tenantId))
+                .orElse(null);
+        if (queueId == null) {
+            fallbackToDefaultQueue(callId, tenantId);
+            return;
+        }
+        executeQueueTransfer(callId, new IvrNode("voicebot_auto_transfer", IvrNodeType.QUEUE_TRANSFER,
+                null, null, null, queueId.toString(), 0, 0, null, 0, 0, null, null, null, null), session);
+    }
+
+    private Optional<UUID> existingQueue(UUID queueId, UUID tenantId) {
+        return queueId != null && queueService.findQueueEntity(queueId, tenantId).isPresent()
+                ? Optional.of(queueId) : Optional.empty();
+    }
+
+    /** PLAY_AUDIO bez dalszego ciągu po bocie: po eskalacji kolejka, inaczej komunikat i zakończenie kontaktu. */
+    private void endAfterBot(String callId, IvrNode node, IvrSessionData session) {
+        if (session.isBotEscalated()) {
+            keepPrompt(callId, node, session);
+            queueAfterBot(callId, null, session);
+        } else {
+            executeHangup(callId, node, session);
+        }
+    }
+
+    /** Zapamiętuje komunikat PLAY_AUDIO dla następnego TwiML; po bocie kolejne komunikaty się sumują. */
+    private void keepPrompt(String callId, IvrNode node, IvrSessionData session) {
+        if (node.prompt() == null || node.prompt().isBlank()) {
+            return;
+        }
+        String prompt = resolveVariables(node.prompt(), session);
+        if (session.getVoicebotVisits() > 0) {
+            prompt = pendingStateStore.takeAudioPrompt(callId, session.getTenantId())
+                    .map(earlier -> earlier + " ")
+                    .orElse("") + prompt;
+        }
+        pendingStateStore.saveAudioPrompt(callId, session.getTenantId(), prompt);
+    }
+
+    private static boolean hasTarget(IvrOption option) {
+        return option != null && option.nextNodeId() != null && !option.nextNodeId().isBlank();
+    }
+
+    private Duration botSessionTtl() {
+        Duration slotTtl = voicebotPlatform != null ? voicebotPlatform.getSlotTtl() : null;
+        return slotTtl != null && slotTtl.compareTo(SESSION_TTL) > 0 ? slotTtl : SESSION_TTL;
+    }
+
+    /** Webhooki wywołują silnik bez TenantContext; zapis kontaktu i zdarzeń wymaga tenanta (RLS). */
+    private static void asTenant(UUID tenantId, Runnable task) {
+        boolean wasSet = TenantContext.isSet();
+        try {
+            if (!wasSet) {
+                TenantContext.setTenantId(tenantId);
+            }
+            task.run();
+        } finally {
+            if (!wasSet) {
+                TenantContext.clear();
+            }
+        }
+    }
+
+    private String withLeadingSay(String twiml, String text) {
+        int start = twiml.indexOf("<Response");
+        if (text == null || text.isBlank() || start < 0) {
+            return twiml;
+        }
+        int end = twiml.indexOf('>', start) + 1;
+        return twiml.substring(0, end) + "<Say language=\"pl-PL\">" + escapeXml(text) + "</Say>"
+                + twiml.substring(end);
     }
 
     /**
@@ -769,11 +1079,13 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 TenantContext.setTenantId(tenantId);
             }
             IvrTree tree = resolveIvrTree(tenantId, session.getIvrId()).orElse(null);
+            session.setBotQueueId(resolveEscalationQueueId(node, callId, tenantId));
             return elevenLabsVoicebot.connect(new ElevenLabsVoicebot.Handoff(
                     tenantId, session.getContactId(), callId,
-                    resolveEscalationQueueId(node, callId, tenantId),
+                    session.getBotQueueId(),
                     tree != null ? tree.getIvrId() : null,
-                    tree != null ? tree.getName() : null));
+                    tree != null ? tree.getName() : null,
+                    node.nodeId()));
         } catch (Exception e) {
             log.error("[IVR] VOICEBOT: ElevenLabs handoff failed; callId={}, error={}", callId, e.getMessage(), e);
             return ElevenLabsVoicebot.ConnectResult.notConnected(ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
@@ -1250,12 +1562,12 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 IvrOption nextOpt = node.findOption("next");
                 if (session.isTwimlMode() && nextOpt != null
                         && nextOpt.nextNodeId() != null && !nextOpt.nextNodeId().isBlank()) {
-                    if (node.prompt() != null && !node.prompt().isBlank()) {
-                        pendingStateStore.saveAudioPrompt(callId, session.getTenantId(), resolveVariables(node.prompt(), session));
-                    }
+                    keepPrompt(callId, node, session);
                     IvrTree ivr2 = resolveIvrTree(session.getTenantId(), session.getIvrId()).orElse(null);
                     if (ivr2 == null) { fallbackToDefaultQueue(callId, session.getTenantId()); return; }
                     transitionToNextNode(callId, nextOpt.nextNodeId(), session, ivr2);
+                } else if (session.isTwimlMode() && session.getVoicebotVisits() > 0) {
+                    endAfterBot(callId, node, session);
                 } else {
                     executePlayAudio(callId, node, session);
                 }
@@ -1514,9 +1826,20 @@ class IvrEngineServiceImpl implements IvrEngineService {
         log.info("[IVR] Rozłączanie połączenia: callId={}", callId);
 
         if (session.getContactId() != null) {
-            contactService.updateContactStatusIfNotTerminal(
-                session.getContactId(), session.getTenantId(), "COMPLETED", Instant.now());
+            if (session.getVoicebotVisits() > 0) {
+                // Po bocie (BE-336) także z end-of-stream: ten zapis sam ustawia tenanta w bazie
+                contactService.completeIvrContact(session.getContactId(), session.getTenantId(), Instant.now());
+            } else {
+                contactService.updateContactStatusIfNotTerminal(
+                    session.getContactId(), session.getTenantId(), "COMPLETED", Instant.now());
+            }
             contactEventService.closeIvr(session.getContactId(), session.getTenantId());
+            if (session.isBotEscalated()) {
+                log.warn("[IVR] HANGUP after the bot asked for a consultant: callId={}, contactId={}",
+                        callId, session.getContactId());
+                contactEventService.mergeVoicebotMetadata(session.getContactId(), session.getTenantId(),
+                        Map.of("escalation_unfulfilled", true));
+            }
         }
 
         if (session.isTwimlMode()) {
@@ -1836,7 +2159,17 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
         try {
             // Wczytaj pierwszą aktywną kolejkę tenanta jako domyślną
-            Optional<Queue> defaultQueue = findDefaultQueue(tenantId);
+            // Po bocie (BE-336) pierwszeństwo ma kolejka węzła VOICEBOT, a bez kolejki nie rozłączamy przez REST,
+            // żeby dzwoniący usłyszał przeprosiny z TwiML.
+            IvrSessionData botSession = loadSession(callId);
+            boolean afterBot = botSession != null && botSession.getVoicebotVisits() > 0;
+            Optional<Queue> defaultQueue = Optional.empty();
+            if (afterBot && botSession.getBotQueueId() != null) {
+                defaultQueue = queueService.findQueueEntity(botSession.getBotQueueId(), tenantId);
+            }
+            if (defaultQueue.isEmpty()) {
+                defaultQueue = findDefaultQueue(tenantId);
+            }
 
             if (defaultQueue.isPresent()) {
                 // Wczytaj sesję aby pobrać contactId (może być null gdy sesja już usunięta)
@@ -1898,10 +2231,12 @@ class IvrEngineServiceImpl implements IvrEngineService {
             } else {
                 log.error("[IVR] Fallback: brak aktywnej kolejki dla tenanta={}, callId={}", tenantId, callId);
                 // Rozłącz połączenie jako ostateczność
-                try {
-                    telephonyAdapter.hangupCall(callId);
-                } catch (Exception ex) {
-                    log.warn("[IVR] Fallback hangup nieudany: callId={}", callId);
+                if (!afterBot) {
+                    try {
+                        telephonyAdapter.hangupCall(callId);
+                    } catch (Exception ex) {
+                        log.warn("[IVR] Fallback hangup nieudany: callId={}", callId);
+                    }
                 }
             }
 
@@ -1953,10 +2288,14 @@ class IvrEngineServiceImpl implements IvrEngineService {
     // =========================================================================
 
     private void saveSession(IvrSessionData session) {
+        saveSession(session, SESSION_TTL);
+    }
+
+    private void saveSession(IvrSessionData session, Duration ttl) {
         String key = SESSION_KEY_PREFIX + session.getCallId();
         try {
             String json = objectMapper.writeValueAsString(session);
-            stringRedisTemplate.opsForValue().set(key, json, SESSION_TTL);
+            stringRedisTemplate.opsForValue().set(key, json, ttl);
             log.trace("[IVR] Sesja zapisana: callId={}, nodeId={}", session.getCallId(), session.getCurrentNodeId());
         } catch (JacksonException e) {
             log.error("[IVR] Błąd serializacji sesji: callId={}, error={}", session.getCallId(), e.getMessage());

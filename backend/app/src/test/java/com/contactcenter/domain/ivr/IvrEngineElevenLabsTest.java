@@ -135,10 +135,12 @@ class IvrEngineElevenLabsTest {
             return ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML);
         });
 
-        assertThat(start(CONTACT)).isEqualTo(AGENT_TWIML);
+        // BE-336: the node prompt is read before the agent
+        assertThat(start(CONTACT)).isEqualTo(
+                "<Response><Say language=\"pl-PL\">Prompt wezla</Say><Connect><Stream url=\"wss://x\"/></Connect></Response>");
 
         assertThat(captureHandoff()).isEqualTo(
-                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC"));
+                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC", "bot"));
         assertThat(contextTenant.get()).isEqualTo(TENANT);
         assertThat(TenantContext.isSet()).isFalse();
         // the <Record> path opens the stage itself; here that is the handoff's job
@@ -151,8 +153,8 @@ class IvrEngineElevenLabsTest {
         when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
         pending.saveAudioPrompt(CALL, TENANT, "Dzien dobry");
 
-        assertThat(start(CONTACT)).startsWith(
-                "<Response><Say language=\"pl-PL\">Dzien dobry</Say><Connect>");
+        assertThat(start(CONTACT)).startsWith("<Response><Say language=\"pl-PL\">Dzien dobry</Say>"
+                + "<Say language=\"pl-PL\">Prompt wezla</Say><Connect>");
     }
 
     @Test
@@ -296,7 +298,7 @@ class IvrEngineElevenLabsTest {
         when(queues.getAllQueues(TENANT)).thenReturn(List.of());
         when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
-        assertThat(start(CONTACT)).isEqualTo(AGENT_TWIML);
+        assertThat(start(CONTACT)).contains("<Connect><Stream");
         assertThat(captureHandoff().queueId()).isNull();
     }
 

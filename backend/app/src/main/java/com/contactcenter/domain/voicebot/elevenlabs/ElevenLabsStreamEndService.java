@@ -1,5 +1,6 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.ivr.IvrEngineService.BotExit;
 import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import com.contactcenter.domain.voicebot.VoicebotSlotService;
@@ -21,6 +22,10 @@ import java.util.UUID;
  * conference and the contact is not queued again.
  *
  * <p>A call the agent ended is completed here, before the hang-up (BE-312).
+ *
+ * <p>BE-336: when the VOICEBOT node has an output for what happened ({@code next} after {@code end_call},
+ * {@code escalate} after a requested consultant, {@code fallback} otherwise), the answer is the TwiML of the IVR node
+ * it leads to; a repeated request gets the same answer. Without that output the behaviour above is unchanged.
  *
  * <p>Multi-tenant (BE-324): the tenant comes from the request ({@code ?tenantId=}, the one Twilio signed) and has to be
  * the tenant of the call's session; the agent and key come from {@link VoicebotConfigProvider}. This bean is NOT behind
@@ -79,7 +84,7 @@ public class ElevenLabsStreamEndService {
         this.baseUrl = StringUtils.trimTrailingCharacter(appBaseUrl, '/');
     }
 
-    private enum Decision { HANGUP_END_CALL, RECHECK, QUEUE, BUSY_RETRY, ERROR_RETRY, UNAVAILABLE }
+    private enum Decision { HANGUP_END_CALL, IVR_RESUME, IVR_REPLAY, RECHECK, QUEUE, BUSY_RETRY, ERROR_RETRY, UNAVAILABLE }
 
     /** What one request has read, for the log line. */
     private static final class Seen {
@@ -113,6 +118,12 @@ public class ElevenLabsStreamEndService {
                 return answer(Decision.UNAVAILABLE, UNAVAILABLE_TWIML, callSid, attempt, retried, seen);
             }
             seen.contactId = session.contactId();
+            // Sessions without a VOICEBOT node (BE-336) never go back to the IVR
+            boolean hasNode = session.ivrNodeId() != null;
+            Optional<String> replay = hasNode ? escalationService.resumedTwiml(session) : Optional.empty();
+            if (replay.isPresent()) {
+                return answer(Decision.IVR_REPLAY, replay.get(), callSid, attempt, retried, seen);
+            }
             seen.escalationRequested = handoffStore.isRequested(session.contactId());
             seen.handoffDone = handoffDone(session.contactId());
 
@@ -129,6 +140,11 @@ public class ElevenLabsStreamEndService {
                     seen.endCall = String.valueOf(conversation.get().endedByAgent());
                     seen.terminationReason = conversation.get().terminationReason();
                     if (conversation.get().agentEnded()) {
+                        Optional<String> next = hasNode
+                                ? escalationService.resumeIvr(session, BotExit.NEXT) : Optional.empty();
+                        if (next.isPresent()) {
+                            return answer(Decision.IVR_RESUME, next.get(), callSid, attempt, retried, seen);
+                        }
                         escalationService.completeEndedByBot(session);
                         return answer(Decision.HANGUP_END_CALL, HANGUP_TWIML, callSid, attempt, retried, seen);
                     }
@@ -140,6 +156,11 @@ public class ElevenLabsStreamEndService {
                 }
             }
 
+            Optional<String> resumed = hasNode ? escalationService.resumeIvr(session,
+                    seen.escalationRequested ? BotExit.ESCALATE : BotExit.FALLBACK) : Optional.empty();
+            if (resumed.isPresent()) {
+                return answer(Decision.IVR_RESUME, resumed.get(), callSid, attempt, retried, seen);
+            }
             Fallback fallback = escalationService.fallbackToQueue(session, reason);
             return switch (fallback.status()) {
                 case QUEUED -> answer(Decision.QUEUE, fallback.twiml(), callSid, attempt, retried, seen);

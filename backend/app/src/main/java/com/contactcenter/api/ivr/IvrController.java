@@ -4,8 +4,10 @@ import com.contactcenter.api.ivr.dto.CreateIvrRequest;
 import com.contactcenter.api.ivr.dto.DtmfInputRequest;
 import com.contactcenter.api.ivr.dto.IvrResponse;
 import com.contactcenter.api.ivr.dto.UpdateIvrRequest;
+import com.contactcenter.api.ivr.dto.VoicebotModeResponse;
 import com.contactcenter.domain.ivr.IvrEngineService;
 import com.contactcenter.domain.ivr.IvrService;
+import com.contactcenter.domain.voicebot.VoicebotAvailability;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,6 +38,7 @@ import java.util.UUID;
  *   <li>{@code POST   /api/ivr/{ivrId}/activate}   – aktywacja drzewa</li>
  *   <li>{@code POST   /api/ivr/{ivrId}/deactivate} – deaktywacja drzewa</li>
  *   <li>{@code POST   /api/ivr/dtmf}               – symulacja DTMF (dev)</li>
+ *   <li>{@code GET    /api/ivr/voicebot-mode}      – jaki bot obsłuży węzeł VOICEBOT tenanta</li>
  * </ul>
  */
 @Slf4j
@@ -47,6 +50,7 @@ public class IvrController {
 
     private final IvrService ivrService;
     private final IvrEngineService ivrEngineService;
+    private final VoicebotAvailability voicebotAvailability;
 
     // =========================================================================
     // Lista drzew IVR
@@ -60,6 +64,18 @@ public class IvrController {
         log.debug("[IvrController] GET /api/ivr – tenantId={}", tenantId);
         List<IvrResponse> response = ivrService.listIvrTrees(tenantId);
         return ResponseEntity.ok(response);
+    }
+
+    // =========================================================================
+    // Tryb bota węzła VOICEBOT (BE-336, edytor IVR)
+    // =========================================================================
+
+    @GetMapping("/voicebot-mode")
+    @PreAuthorize("hasAnyRole('SUPERVISOR', 'ADMIN')")
+    @Operation(summary = "Bot obsługujący węzeł VOICEBOT dla nowych połączeń tenanta")
+    public ResponseEntity<VoicebotModeResponse> getVoicebotMode() {
+        UUID tenantId = TenantContext.getTenantId();
+        return ResponseEntity.ok(VoicebotModeResponse.of(voicebotAvailability.isActive(tenantId)));
     }
 
     // =========================================================================

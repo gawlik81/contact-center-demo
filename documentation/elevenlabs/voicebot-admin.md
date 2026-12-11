@@ -121,7 +121,11 @@ Uwagi:
 
 ## 6. IVR i numer telefonu
 
-- W drzewie IVR dodaj węzeł `VOICEBOT` i wybierz **kolejkę eskalacji**. To jedyne ustawienie węzła, z którego korzysta bot ElevenLabs. Bez kolejki (lub gdy została usunięta) używana jest domyślna, czyli pierwsza kolejka tenanta. Prompt i wyjścia `next`/`escalate`/`fallback` dotyczą tylko ścieżki bez ElevenLabs.
+- W drzewie IVR dodaj węzeł `VOICEBOT` i wybierz **kolejkę eskalacji**. Bez kolejki (lub gdy została usunięta) używana jest domyślna, czyli pierwsza kolejka tenanta.
+- **Komunikat węzła** (opcjonalny, może zawierać `${zmienna}`) jest czytany przed połączeniem z botem. Powitanie agenta ustawiasz osobno w ElevenLabs.
+- **Wyjścia węzła** (opcjonalne). `next`: bot sam zakończył rozmowę. `escalate`: bot poprosił o konsultanta (kontakt trafia do kolejki dopiero w węźle `QUEUE_TRANSFER`). `fallback`: bot jest niedostępny, zajęty lub rozmowa się urwała (bez komunikatu „łączymy z konsultantem”). Puste wyjście: odpowiednio rozłączenie, kolejka, komunikat i kolejka.
+- Bot rozmawia **raz w połączeniu**. Powrót do węzła `VOICEBOT` kieruje do kolejki.
+- Jawny węzeł `HANGUP` po `escalate` rozłączy klienta, któremu obiecano konsultanta (np. komunikat „po godzinach”). Kontakt dostaje znacznik `escalation_unfulfilled`.
 - Skieruj numer na to drzewo (reguła routingu).
 - W Twilio ustaw dla numeru oba adresy (metoda POST):
 

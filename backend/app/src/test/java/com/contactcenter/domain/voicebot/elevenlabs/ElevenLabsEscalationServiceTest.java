@@ -902,4 +902,77 @@ class ElevenLabsEscalationServiceTest {
 
         verify(slots, never()).release(any(), any());
     }
+
+    // ---- BE-336: resumeIvr ---------------------------------------------------
+
+    private final UUID ivrTreeId = UUID.randomUUID();
+
+    private ElevenLabsBotSession nodeSession() {
+        return new ElevenLabsBotSession(tenant, contactId, callSid, queueId, "conv_1", ivrTreeId, "bot");
+    }
+
+    private void outputs(IvrEngineService.BotExitState state) {
+        when(ivr.botExitState(eq(tenant), eq(ivrTreeId), eq("bot"), any())).thenReturn(state);
+    }
+
+    @Test
+    @DisplayName("BE-336: zajeta blokada - wroc za chwile, nic nie wykonane")
+    void resumeWithTheLockTaken() {
+        outputs(IvrEngineService.BotExitState.CONFIGURED);
+        assertThat(handoffs.tryLock(contactId)).isPresent();
+
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).hasValueSatisfying(
+                twiml -> assertThat(twiml).contains("<Pause", "voicebot-stream-end?tenantId=" + tenant));
+
+        verify(ivr, never()).resumeAfterBot(any());
+        verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("BE-336: kontakt juz w kolejce (wczesniejsza proba padla) - konferencja, nie rozlaczenie")
+    void resumeOfAQueuedCaller() {
+        outputs(IvrEngineService.BotExitState.CONFIGURED);
+        contactStatus("QUEUED");
+
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).contains(TWIML);
+
+        verify(ivr, never()).resumeAfterBot(any());
+    }
+
+    @Test
+    @DisplayName("BE-336: utracony stan konferencji po zakolejkowaniu - konferencja zamiast <Hangup/>")
+    void resumeThatLostTheConferenceState() {
+        outputs(IvrEngineService.BotExitState.CONFIGURED);
+        when(ivr.resumeAfterBot(any())).thenAnswer(i -> {
+            contactStatus("QUEUED");
+            return "<Response><Hangup/></Response>";
+        });
+
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).contains(TWIML);
+        assertThat(handoffs.resumedTwiml(contactId)).contains(TWIML);
+    }
+
+    @Test
+    @DisplayName("BE-336: kontakt zakonczony - bez wznowienia IVR")
+    void resumeOfAFinishedContact() {
+        outputs(IvrEngineService.BotExitState.CONFIGURED);
+        contactStatus("COMPLETED");
+
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).isEmpty();
+
+        verify(ivr, never()).resumeAfterBot(any());
+    }
+
+    @Test
+    @DisplayName("BE-336: nieczytelne drzewo liczy sie jak brak wyjscia, ale czekajacego nie rozlacza")
+    void unreadableTree() {
+        when(ivr.botExitState(eq(tenant), eq(ivrTreeId), eq("bot"), any()))
+                .thenThrow(new IllegalStateException("db down"));
+
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).isEmpty();
+
+        contactStatus("QUEUED");
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.NEXT)).contains(TWIML);
+        verify(ivr, never()).resumeAfterBot(any());
+    }
 }

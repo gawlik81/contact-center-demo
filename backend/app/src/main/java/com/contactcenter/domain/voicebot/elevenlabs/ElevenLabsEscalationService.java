@@ -4,6 +4,9 @@ import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.ivr.IvrEngineService;
+import com.contactcenter.domain.ivr.IvrEngineService.BotExit;
+import com.contactcenter.domain.ivr.IvrEngineService.BotExitState;
+import com.contactcenter.domain.ivr.IvrEngineService.BotResume;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.routing.ContactQueuedMessage;
@@ -21,10 +24,12 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -44,6 +49,10 @@ import java.util.UUID;
  *   <li>applied - the bot is gone: a background check looks for the conference and queues the contact when found. It
  *       cannot be asked at once, the caller enters the conference only after the announcement.</li>
  * </ul>
+ *
+ * <p>BE-336: when the VOICEBOT node has an "escalate" output, the redirect leads to the end-of-stream endpoint
+ * instead of a conference and the IVR continues at that node ({@link #resumeIvr}); nothing is queued here. No
+ * background check is needed: the arrival of that request is itself the proof that the redirect was applied.
  */
 @Slf4j
 @Service
@@ -108,6 +117,7 @@ public class ElevenLabsEscalationService {
     /** @param twiml the announcement and the wait conference; null when {@code UNAVAILABLE} or {@code ERROR} */
     public record Fallback(FallbackStatus status, String twiml) {}
 
+    private static final Set<String> WAITING_FOR_AGENT = Set.of("QUEUED", "ASSIGNED", "ACTIVE", "ON_HOLD");
     private static final String OUTCOME_ESCALATED = "ESCALATED";
     private static final String OUTCOME_FALLBACK = "FALLBACK";
     private static final String OUTCOME_COMPLETED_BY_BOT = "COMPLETED_BY_BOT";
@@ -121,6 +131,8 @@ public class ElevenLabsEscalationService {
             Duration.ofSeconds(6), Duration.ofSeconds(6), Duration.ofSeconds(10), Duration.ofSeconds(20),
             Duration.ofSeconds(40), Duration.ofSeconds(60));
     private static final Duration DUPLICATE_POLL = Duration.ofMillis(100);
+    /** How long the end of the stream waits for the lock before it asks Twilio to come back (BE-336). */
+    private static final Duration RESUME_LOCK_WAIT = Duration.ofSeconds(3);
 
     private final ElevenLabsBotSessionStore sessionStore;
     private final ElevenLabsHandoffStore handoffStore;
@@ -214,7 +226,8 @@ public class ElevenLabsEscalationService {
             TenantContext.setTenantId(session.tenantId());
             try {
                 // Again under the lock: the previous holder may have finished since the check above.
-                Outcome outcome = handoffStore.isDone(contactId) ? Outcome.TRANSFERRED : handOff(session, context);
+                Outcome outcome = handoffStore.isDone(contactId) || leftTheBotForTheIvr(contactId)
+                        ? Outcome.TRANSFERRED : handOff(session, context);
                 if (outcome == Outcome.TRANSFERRED) {
                     // The caller leaves the bot: its slot is free (idempotent; UNCONFIRMED keeps it until the stream ends).
                     releaseSlot(session);
@@ -229,6 +242,175 @@ public class ElevenLabsEscalationService {
             log.error("[ElevenLabs] escalate failed: contactId={}, error={}", contactId, e.getClass().getSimpleName());
             return Outcome.FAILED_RETRYABLE;
         }
+    }
+
+    /** The answer already given to Twilio when the IVR took this call back after the bot (BE-336). */
+    Optional<String> resumedTwiml(ElevenLabsBotSession session) {
+        return handoffStore.resumedTwiml(session.contactId());
+    }
+
+    /**
+     * Continues the IVR at an output of the call's VOICEBOT node (BE-336), at most once per call. Takes the same
+     * lock as the escalation, so a caller is never moved by both. Redis and database errors are thrown: the end of
+     * the stream gives them one more try.
+     *
+     * @param requestedExit the exit seen by the caller; an escalation requested in the meantime wins
+     * @return TwiML for the Twilio request in progress; empty when the output is not configured (or the session
+     *         carries no node), and the call has to end as it did before BE-336
+     */
+    Optional<String> resumeIvr(ElevenLabsBotSession session, BotExit requestedExit) {
+        UUID tenantId = session.tenantId();
+        UUID contactId = session.contactId();
+        TenantContext.Snapshot previous = TenantContext.snapshot();
+        try {
+            TenantContext.clear();
+            TenantContext.setTenantId(tenantId);
+            // A node without any output: no lock and no waiting, the call ends exactly as before BE-336.
+            try {
+                if (Arrays.stream(BotExit.values()).allMatch(exit -> ivrEngineService.botExitState(
+                        tenantId, session.ivrTreeId(), session.ivrNodeId(), exit) == BotExitState.NOT_CONFIGURED)) {
+                    return Optional.empty();
+                }
+            } catch (Exception e) {
+                // An unreadable tree counts as "no output": it must not stop a normal end of the call.
+                log.warn("[ElevenLabs] IVR outputs not readable: contactId={}, error={}",
+                        contactId, e.getClass().getSimpleName());
+                return waitingTwimlIfReadable(session);
+            }
+            Optional<String> lock = awaitLock(contactId);
+            if (lock.isEmpty()) {
+                return Optional.of(comeBackTwiml(tenantId));
+            }
+            try {
+                Optional<String> earlier = handoffStore.resumedTwiml(contactId);
+                if (earlier.isPresent()) {
+                    return earlier;
+                }
+                Contact contact = contactService.findContactEntity(contactId, tenantId).orElse(null);
+                // An earlier attempt may have queued the caller and failed before its answer was stored.
+                if (isWaitingForAgent(contact)) {
+                    return Optional.of(waitingTwiml(session, contact));
+                }
+                BotExit exit = handoffStore.isRequested(contactId) ? BotExit.ESCALATE : requestedExit;
+                BotExitState state = ivrEngineService.botExitState(
+                        tenantId, session.ivrTreeId(), session.ivrNodeId(), exit);
+                // A node that is gone: escalation and fallback queue the caller anyway; only "next" would hang up.
+                if (state == BotExitState.NOT_CONFIGURED
+                        || (state == BotExitState.NODE_GONE && exit != BotExit.NEXT)) {
+                    return Optional.empty();
+                }
+                if (handoffStore.isDone(contactId) || contact == null || !"IVR".equals(contact.getStatus())) {
+                    return Optional.empty();
+                }
+                recordBotOutcome(session, exit);
+                String twiml = ivrEngineService.resumeAfterBot(new BotResume(session.callSid(), tenantId, contactId,
+                        session.ivrTreeId(), session.ivrNodeId(), session.queueId(), exit, baseUrl));
+                if (!twiml.contains("<Conference")) {
+                    // Queued, but the pending conference state was lost (Redis): never hang up a queued caller.
+                    Contact after = contactService.findContactEntity(contactId, tenantId).orElse(null);
+                    if (isWaitingForAgent(after)) {
+                        twiml = waitingTwiml(session, after);
+                    }
+                }
+                try {
+                    handoffStore.markResumed(contactId, twiml);
+                } catch (Exception e) {
+                    log.warn("[ElevenLabs] Resume mark not stored: contactId={}, error={}",
+                            contactId, e.getClass().getSimpleName());
+                }
+                log.info("[ElevenLabs] IVR resumed after the bot: contactId={}, callSid={}, exit={}",
+                        contactId, session.callSid(), exit);
+                return Optional.of(twiml);
+            } finally {
+                unlock(contactId, lock.get());
+            }
+        } finally {
+            TenantContext.clear();
+            TenantContext.restore(previous);
+        }
+    }
+
+    private static boolean isWaitingForAgent(Contact contact) {
+        return contact != null && WAITING_FOR_AGENT.contains(contact.getStatus());
+    }
+
+    private String waitingTwiml(ElevenLabsBotSession session, Contact contact) {
+        UUID queueId = contact.getQueueId() != null ? contact.getQueueId() : session.queueId();
+        return ivrEngineService.buildQueueWaitTwiml(session.contactId(), queueId, session.tenantId(), baseUrl);
+    }
+
+    private Optional<String> waitingTwimlIfReadable(ElevenLabsBotSession session) {
+        try {
+            return contactService.findContactEntity(session.contactId(), session.tenantId())
+                    .filter(ElevenLabsEscalationService::isWaitingForAgent)
+                    .map(contact -> waitingTwiml(session, contact));
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    /** Only the VOICEBOT stage ends here; the IVR stage stays open until the queue or the hang-up. */
+    private void recordBotOutcome(ElevenLabsBotSession session, BotExit exit) {
+        String outcome = switch (exit) {
+            case NEXT -> OUTCOME_COMPLETED_BY_BOT;
+            case ESCALATE -> OUTCOME_ESCALATED;
+            case FALLBACK -> OUTCOME_FALLBACK;
+        };
+        contactEventService.mergeVoicebotMetadata(
+                session.contactId(), session.tenantId(), Map.of("outcome", outcome));
+        contactEventService.closeVoicebotIfOpen(session.contactId(), session.tenantId());
+    }
+
+    private boolean leftTheBotForTheIvr(UUID contactId) {
+        return handoffStore.isIvrRedirected(contactId) || handoffStore.resumedTwiml(contactId).isPresent();
+    }
+
+    private Optional<String> awaitLock(UUID contactId) {
+        Instant deadline = Instant.now().plus(RESUME_LOCK_WAIT);
+        Optional<String> lock = handoffStore.tryLock(contactId);
+        while (lock.isEmpty() && Instant.now().isBefore(deadline)) {
+            try {
+                Thread.sleep(DUPLICATE_POLL.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return Optional.empty();
+            }
+            lock = handoffStore.tryLock(contactId);
+        }
+        return lock;
+    }
+
+    private String streamEndUrl(UUID tenantId) {
+        return baseUrl + ElevenLabsVoicebot.STREAM_END_PATH + "?tenantId=" + tenantId;
+    }
+
+    private String comeBackTwiml(UUID tenantId) {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Pause length=\"1\"/><Redirect method=\"POST\">"
+                + streamEndUrl(tenantId) + "</Redirect></Response>";
+    }
+
+    /** Sends the caller to the end-of-stream endpoint, which continues the IVR at the "escalate" output. */
+    private Outcome redirectToIvr(ElevenLabsBotSession session, ElevenLabsHandoffContext context) {
+        UUID contactId = session.contactId();
+        storeContext(session, context);
+        try {
+            telephonyAdapter.redirectCall(session.tenantId(), session.callSid(),
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Redirect method=\"POST\">"
+                    + streamEndUrl(session.tenantId()) + "</Redirect></Response>");
+        } catch (TelephonyAdapter.CallStateUnknownException e) {
+            log.error("[ElevenLabs] escalate: redirect to the IVR unknown: contactId={}, callSid={}, error={}",
+                    contactId, session.callSid(), e.getMessage());
+            handoffStore.markUnconfirmed(contactId);
+            return Outcome.UNCONFIRMED;
+        } catch (TelephonyAdapter.TelephonyException e) {
+            log.error("[ElevenLabs] escalate: redirect to the IVR rejected: contactId={}, callSid={}, error={}",
+                    contactId, session.callSid(), e.getMessage());
+            return Outcome.FAILED_RETRYABLE;
+        }
+        handoffStore.markIvrRedirected(contactId);
+        log.info("[ElevenLabs] Caller returned to the IVR to escalate: contactId={}, callSid={}",
+                contactId, session.callSid());
+        return Outcome.TRANSFERRED;
     }
 
     /**
@@ -339,7 +521,7 @@ public class ElevenLabsEscalationService {
         while (Instant.now().isBefore(deadline)) {
             // Order matters: the holder marks "done" before it releases the lock.
             boolean locked = handoffStore.isLocked(contactId);
-            if (handoffStore.isDone(contactId)) {
+            if (handoffStore.isDone(contactId) || leftTheBotForTheIvr(contactId)) {
                 return Outcome.TRANSFERRED;
             }
             if (!locked) {
@@ -368,6 +550,10 @@ public class ElevenLabsEscalationService {
             log.warn("[ElevenLabs] escalate: no live call to move: contactId={}, callSid={}, status={}",
                     contactId, callSid, status);
             return Outcome.FAILED;
+        }
+        if (session.ivrNodeId() != null && ivrEngineService.botExitState(
+                tenantId, session.ivrTreeId(), session.ivrNodeId(), BotExit.ESCALATE) == BotExitState.CONFIGURED) {
+            return redirectToIvr(session, context);
         }
         Queue queue = resolveQueue(session).orElse(null);
         if (queue == null) {

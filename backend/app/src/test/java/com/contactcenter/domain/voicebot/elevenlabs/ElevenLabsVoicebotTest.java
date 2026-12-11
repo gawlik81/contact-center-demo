@@ -121,7 +121,8 @@ class ElevenLabsVoicebotTest {
         assertThat(variables.getValue()).hasSize(1);
         assertThat(redisData).containsOnlyKeys("elevenlabs:poc:session:" + token, CALL_KEY);
         assertThat(store.findByCall(CALL)).isEqualTo(store.find(token));
-        assertThat(store.find(token)).contains(new ElevenLabsBotSession(TENANT, CONTACT, CALL, QUEUE, "conv_1"));
+        assertThat(store.find(token))
+                .contains(new ElevenLabsBotSession(TENANT, CONTACT, CALL, QUEUE, "conv_1", TREE, null));
         verify(events).openVoicebot(CONTACT, TENANT, TREE, "PoC",
                 Map.of("bot_provider", "ELEVENLABS", "conversation_id", "conv_1"));
     }

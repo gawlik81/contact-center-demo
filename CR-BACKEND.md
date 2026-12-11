@@ -8131,3 +8131,35 @@ Testów nie uruchamiano ponownie; raport surefire E2E (18:46, nowszy niż źród
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — APPROVE z drobnymi poprawkami; przed zamknięciem BE-332 warto naprawić `asAdmin`.
+
+---
+
+## Review: BE-336 — wyjścia węzła `VOICEBOT` z agentem ElevenLabs (niezacommitowane, `feature/tenant-voicebot-config`) — 2026-12-11
+
+Pliki: `IvrEngineServiceImpl`, `IvrEngineService`, `IvrSessionData`, `IvrController`, `VoicebotModeResponse`, `ElevenLabsEscalationService`, `ElevenLabsStreamEndService`, `ElevenLabsHandoffStore`, `ElevenLabsBotSession`, `ElevenLabsVoicebot`, testy, dokumentacja. Przegląd statyczny; testów nie uruchamiano ponownie (raporty surefire nowsze niż główne źródła: wszystkie zielone).
+
+### 🐛 Bugs / Critical Issues
+- **[HIGH, istniejące wcześniej] `IvrEngineServiceImpl.java:185,363-368`** — drzewo, którego węzeł wejściowy prowadzi bez interakcji do `QUEUE_TRANSFER` (także przez `SET`/`IF`/`PLAY_AUDIO`) lub `HANGUP`: węzeł wykonuje się, zanim `contactId` trafi do sesji. Publikowany jest `contact.queued` z `deriveContactId(callSid)`, sesja jest usuwana, a dzwoniący dostaje `buildFallbackTwiml()` ("błąd techniczny" + `<Hangup/>`). Prawdziwy kontakt zostaje w `IVR`. Obserwacja autora potwierdzona. Fix (osobny ticket): przekazać `contactId` do `startIvrSessionWithTree` przed `executeNode`, ustawić TenantContext i renderować przez `renderPosition`.
+- **[MEDIUM] `IvrEngineServiceImpl.java:473-480, 731`** — ponowione lub zdublowane żądanie DTMF (to, które doprowadziło z menu do bota) widzi `voicebot_visits=1` i bieżący węzeł `VOICEBOT`. Cyfra nie pasuje, `retryCount<3`, więc `renderPosition` kieruje do kolejki. `visits` zapisywane jest przed `register-call`, więc dotyczy to także powtórki w trakcie pierwszego żądania. Skutki: Twilio używa odpowiedzi z kolejki, bot nie rusza, slot trzymany do końca połączenia (nie będzie `stream-end`), etap `VOICEBOT` otwarty równolegle z `QUEUE`, brak `outcome`. Jeśli pierwsze żądanie skończy się potem błędem rejestracji i wyjściem `fallback`, możliwe drugie kolejkowanie. Fix: zapamiętać w sesji TwiML agenta i oddać go ponownie dla DTMF, gdy bieżący węzeł to `VOICEBOT` z uruchomionym botem; dodać test.
+- **[MEDIUM] `ElevenLabsEscalationService.java:290-297`, `ElevenLabsStreamEndService.java:148`** — znacznik `resumed` powstaje dopiero po `resumeAfterBot`, a `renderPosition` (linia 852) jest tam poza `try`. Jeśli po wykonaniu `QUEUE_TRANSFER` padnie odczyt Redis (albo `markResumed`, albo instancja), powtórka widzi status `QUEUED`, `resumeIvr` zwraca empty, a dla `end_call` leci `completeEndedByBot` (no-op) i `<Hangup/>`: zakolejkowany rozmówca zostaje rozłączony. Fix: w `resumeIvr`/stream-end dla statusu `QUEUED`/`ASSIGNED` zwracać TwiML konferencji, nigdy `Hangup`.
+- **[LOW] `ElevenLabsEscalationService.java:267`** — drzewo bez żadnych wyjść: `end_call` zależy teraz od odczytu `ivr_tree`. Błąd bazy daje retry, a potem "nie możemy połączyć z konsultantem" zamiast zwykłego rozłączenia i zakończenia kontaktu. Fix: błąd w tym sprawdzeniu traktować jak `Optional.empty()`.
+- **[LOW]** Rozłączenie w menu po `end_call` + `next` oznaczy kontakt jako `ABANDONED`, mimo że bot obsłużył sprawę (raportowanie). Do decyzji właściciela.
+
+### ⚠️ Security Concerns
+- **[LOW] `ElevenLabsHandoffStore.markResumed`** — TwiML z podstawionymi `${zmienna}` (mogą to być dane z DTMF) leży jawnie w Redis 4 h; polityka stanu IVR (BE-177) to 2 min. Skrócić TTL (np. 15 min).
+- Izolacja tenantów, podpis Twilio (istniejąca trasa), role `voicebot-mode` i escapowanie TwiML: bez uwag.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- Brak testów jednostkowych gałęzi `resumeIvr`/`redirectToIvr`: zajęta blokada (`comeBackTwiml`), odrzucony redirect (`FAILED_RETRYABLE`), status inny niż `IVR`, błąd `markResumed`, powtórka po błędzie. Brak testu powtórzonego DTMF.
+- `IvrEngineBotOutputsTest.nodePromptBeforeTheAgent`: pierwsze `tree(...)` jest martwe (od razu nadpisane).
+- `callsInIvr`: sesja żyje teraz 45 min; bez StatusCallback licznik zawyżony dłużej.
+
+### ✅ Positive Observations
+- Wspólna blokada z eskalacją plus zapisany TwiML wznowienia: podwójny i równoległy `stream-end` wykonują węzły raz (test E2E z 3 wątkami).
+- Brak rekursji `VOICEBOT` -> `VOICEBOT`; slot zwalniany przed pierwszym węzłem po bocie; tenant sesji i `contactId` weryfikowane przed wznowieniem; sesje w locie bez `ivrNodeId` kończą się po staremu.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — brak blockerów w diffie; APPROVE po poprawieniu dwóch MEDIUM; błąd węzła wejściowego wymaga osobnego, pilnego ticketu.

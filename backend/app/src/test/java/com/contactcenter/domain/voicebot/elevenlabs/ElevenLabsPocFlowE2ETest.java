@@ -63,6 +63,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -255,15 +256,19 @@ class ElevenLabsPocFlowE2ETest {
         UUID tree = UUID.randomUUID();
         db.update("INSERT INTO ivr_tree (ivr_id, tenant_id, name, definition, is_active) "
                   + "VALUES (?, ?, 'Voicebot BE-309', ?::jsonb, TRUE)", tree, tenant,
-                """
-                {"entry_node_id":"bot","nodes":[{"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry",
-                 "queue_id":"%s"}]}""".formatted(queue));
+                plainBotTree(queue));
         UUID phone = UUID.randomUUID();
         db.update("INSERT INTO phone_number (phone_number_id, tenant_id, number) VALUES (?, ?, ?)",
                 phone, tenant, number);
         db.update("INSERT INTO phone_routing_rule (tenant_id, phone_number_id, ivr_tree_id, days_of_week, "
                   + "time_start, time_end) VALUES (?, ?, ?, '{1,2,3,4,5,6,7}', '00:00', '23:59:59.999999')",
                 tenant, phone, tree);
+    }
+
+    private static String plainBotTree(UUID queue) {
+        return """
+                {"entry_node_id":"bot","nodes":[{"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry",
+                 "queue_id":"%s"}]}""".formatted(queue);
     }
 
     private static String adminEmail(UUID tenant) {
@@ -315,6 +320,9 @@ class ElevenLabsPocFlowE2ETest {
             db.update("DELETE FROM contact_event WHERE tenant_id = ?", tenant);
             db.update("DELETE FROM contact WHERE tenant_id = ?", tenant);
         }
+        // a test of the node outputs (BE-336) may have replaced the tree
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?",
+                plainBotTree(POC_QUEUE), POC_TENANT);
     }
 
     // =========================================================================
@@ -964,6 +972,328 @@ class ElevenLabsPocFlowE2ETest {
         assertThat(published(call.contactId)).isEmpty();
         assertThat(transcripts(call.contactId)).isEmpty();
         assertThat(voicebotMetadata(call.contactId).has("outcome")).isFalse();
+    }
+
+    // =========================================================================
+    // BE-336: outputs of the VOICEBOT node
+    // =========================================================================
+
+    /** Replaces the tenant's tree for one test: the bot node with all three outputs wired. */
+    private void useTreeWithOutputs(String next, String escalate, String fallback) {
+        String queueNode = "{\"node_id\":\"q\",\"type\":\"QUEUE_TRANSFER\",\"queue_id\":\"" + POC_QUEUE + "\"}";
+        String definition = """
+                {"entry_node_id":"bot","nodes":[
+                 {"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry","queue_id":"%s","options":[
+                   {"key":"next","next_node_id":"%s"},{"key":"escalate","next_node_id":"%s"},
+                   {"key":"fallback","next_node_id":"%s"}]},
+                 {"node_id":"menu","type":"MENU","prompt":"Wybierz jeden","options":[
+                   {"key":"1","next_node_id":"info"},{"key":"9","next_node_id":"bot"}]},
+                 {"node_id":"info","type":"PLAY_AUDIO","prompt":"Komunikat","options":[
+                   {"key":"next","next_node_id":"q"}]},
+                 {"node_id":"bye","type":"HANGUP","prompt":"Po godzinach"},
+                 %s]}""".formatted(POC_QUEUE, next, escalate, fallback, queueNode);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+    }
+
+    private void endCall(BotCall call) {
+        ELEVENLABS.conversation(call.conversationId, "done", "end_call tool was called.");
+    }
+
+    private String dtmf(BotCall call, String digit) {
+        HttpResponse<String> response = twilioPost("/api/telephony/webhook/twilio/dtmf?tenantId=" + POC_TENANT
+                + "&callId=" + call.callSid, Map.of("CallSid", call.callSid, "Digits", digit));
+        assertThat(response.statusCode()).isEqualTo(200);
+        return response.body();
+    }
+
+    @Test
+    @DisplayName("BE-336: end_call z wyjsciem next - menu zamiast rozlaczenia, potem kolejka; powtorzenia nic nie robia")
+    void nextOutput() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        assertThat(call.voiceTwiml).contains("<Say language=\"pl-PL\">Dzien dobry</Say><Connect>");
+        assertThat(redis.getExpire("ivr:session:" + call.callSid)).isGreaterThan(Duration.ofMinutes(40).toSeconds());
+        endCall(call);
+
+        String menu = streamEnd(call);
+
+        assertThat(menu).contains("<Gather", "Wybierz jeden");
+        assertThat(activeBotCalls()).isZero();
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(openStages(call.contactId)).containsExactly("IVR");
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("COMPLETED_BY_BOT");
+        assertThat(streamEnd(call)).isEqualTo(menu);
+        // a late tool call must not take the caller out of the menu
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+
+        useDeploymentDatabaseRole();
+        String wait = dtmf(call, "1");
+
+        assertThat(wait).contains("<Say language=\"pl-PL\">Komunikat</Say>", "contact-" + call.contactId);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(openStages(call.contactId)).containsExactly("QUEUE");
+        assertThat(stages(call.contactId)).extracting(Stage::name)
+                .containsExactlyInAnyOrder("IVR", "VOICEBOT", "QUEUE");
+        streamEnd(call);
+        assertThat(published(call.contactId)).isEmpty();
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(transcripts(call.contactId)).hasSize(1);
+        assertThat(voicebotMetadata(call.contactId).path("cost").asInt()).isEqualTo(296);
+    }
+
+    @Test
+    @DisplayName("BE-336: next prowadzi z powrotem do bota (przez menu) - kolejka, jedna sesja bota")
+    void backToTheBotGoesToTheQueue() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        endCall(call);
+        streamEnd(call);
+        useDeploymentDatabaseRole();
+
+        assertThat(dtmf(call, "9")).contains("contact-" + call.contactId).doesNotContain("<Connect>", "<Record");
+
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("COMPLETED_BY_BOT");
+    }
+
+    @Test
+    @DisplayName("BE-336: escalate z wyjsciem - redirect na koniec strumienia, kolejka dopiero w QUEUE_TRANSFER, raz")
+    void escalateOutput() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        ArgumentCaptor<String> redirect = ArgumentCaptor.forClass(String.class);
+        verify(twilio, times(1)).redirectCall(eq(POC_TENANT), eq(call.callSid), redirect.capture());
+        assertThat(redirect.getValue()).contains(PUBLIC_BASE_URL
+                + "/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=" + POC_TENANT)
+                .doesNotContain("<Conference");
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(published(call.contactId)).isEmpty();
+
+        String wait = streamEnd(call);
+
+        assertThat(wait).contains("<Say language=\"pl-PL\">Komunikat</Say>", "contact-" + call.contactId);
+        assertThat(streamEnd(call)).isEqualTo(wait);
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(openStages(call.contactId)).containsExactly("QUEUE");
+        JsonNode metadata = voicebotMetadata(call.contactId);
+        assertThat(metadata.path("outcome").asString()).isEqualTo("ESCALATED");
+        assertThat(metadata.path("handoff_summary").asString()).isEqualTo("Pyta o fakture");
+        assertThat(metadata.path("collected_data").path("numer_zamowienia").asString()).isEqualTo("A-309");
+    }
+
+    @Test
+    @DisplayName("BE-336: nieznany wynik redirectu na wyjsciu escalate - koniec strumienia i tak obsluguje klienta")
+    void escalateOutputWithUnknownRedirect() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.CallStateUnknownException(call.callSid, "no answer", null))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+
+        assertThat(escalate(call.token)).isEqualTo("unconfirmed");
+        endCall(call);
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId).doesNotContain("<Hangup");
+
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        verify(twilio, times(1)).redirectCall(any(), anyString(), anyString());
+        assertThat(published(call.contactId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: ponowione DTMF z menu do bota - ten sam TwiML agenta, bez kolejki, jedna sesja")
+    void repeatedDtmfIntoTheBot() {
+        String definition = """
+                {"entry_node_id":"menu","nodes":[
+                 {"node_id":"menu","type":"MENU","prompt":"Wybierz jeden","options":[
+                   {"key":"9","next_node_id":"bot"}]},
+                 {"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry","queue_id":"%s"}]}""".formatted(POC_QUEUE);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+        useDeploymentDatabaseRole();
+        BotCall menu = new BotCall(newCallSid(), null, null, null, null);
+        assertThat(voice(POC_TENANT, POC_NUMBER, menu.callSid)).contains("<Gather");
+
+        String agent = dtmf(menu, "9");
+
+        assertThat(agent).contains("<Connect>");
+        assertThat(dtmf(menu, "9")).isEqualTo(agent);
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+        UUID contact = contactOf(menu.callSid);
+        assertThat(status(contact)).isEqualTo("IVR");
+        assertThat(published(contact)).isEmpty();
+        assertThat(activeBotCalls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: odrzucony redirect na wyjsciu escalate - nic w kolejce, koniec strumienia idzie wyjsciem")
+    void escalateOutputWithRejectedRedirect() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.TelephonyException(call.callSid, "rejected"))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+
+        assertThat(escalate(call.token)).isEqualTo("failed");
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(published(call.contactId)).isEmpty();
+
+        endCall(call);
+        assertThat(streamEnd(call))
+                .contains("<Say language=\"pl-PL\">Komunikat</Say>", "contact-" + call.contactId);
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("ESCALATED");
+    }
+
+    @Test
+    @DisplayName("BE-336: powtorka po awarii za QUEUE_TRANSFER (brak znacznika) - konferencja, nigdy <Hangup/>")
+    void retryAfterAPartialFailure() {
+        useTreeWithOutputs("q", "info", "info");
+        BotCall call = callTheBot();
+        endCall(call);
+        doThrow(new IllegalStateException("redis down")).when(handoffStore).markResumed(any(), anyString());
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId);
+
+        String again = streamEnd(call);
+
+        assertThat(again).contains("contact-" + call.contactId + "</Conference>").doesNotContain("<Hangup");
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: dwa rownolegle konce strumienia po escalate - wezel wykonany raz, jedna publikacja")
+    void parallelStreamEnd() throws Exception {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<String>> results = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return streamEnd(call);
+                }));
+            }
+            start.countDown();
+            for (Future<String> result : results) {
+                assertThat(result.get(30, TimeUnit.SECONDS)).contains("contact-" + call.contactId);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(stages(call.contactId)).extracting(Stage::name).filteredOn("QUEUE"::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: jawny HANGUP po escalate - rozlaczenie, escalation_unfulfilled, bez kolejki")
+    void escalationEndsAtHangup() {
+        useTreeWithOutputs("menu", "bye", "info");
+        BotCall call = callTheBot();
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        assertThat(streamEnd(call)).contains("Po godzinach", "<Hangup/>");
+
+        assertThat(voicebotMetadata(call.contactId).path("escalation_unfulfilled").asBoolean()).isTrue();
+        assertThat(status(call.contactId)).isEqualTo("COMPLETED");
+        assertThat(published(call.contactId)).isEmpty();
+        assertThat(openStages(call.contactId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("BE-336: zerwany strumien i nieczytelna rozmowa ida wyjsciem fallback, bez komunikatu o konsultancie")
+    void fallbackOutputAfterTheBot() {
+        useTreeWithOutputs("bye", "bye", "menu");
+        BotCall dropped = callTheBot();
+        ELEVENLABS.conversation(dropped.conversationId, "done", "Error: provider failure");
+
+        assertThat(streamEnd(dropped)).contains("Wybierz jeden").doesNotContain("przerwana", "<Conference");
+
+        assertThat(voicebotMetadata(dropped.contactId).path("outcome").asString()).isEqualTo("FALLBACK");
+        assertThat(published(dropped.contactId)).isEmpty();
+
+        ELEVENLABS.reset();
+        BotCall unreadable = callTheBot();
+        assertThat(streamEnd(unreadable)).contains("Wybierz jeden");
+    }
+
+    @Test
+    @DisplayName("BE-336: blad register-call i limit 0 ida wyjsciem fallback; fallback do bota - kolejka")
+    void fallbackOutputAtStart() {
+        useTreeWithOutputs("bye", "bye", "menu");
+        ELEVENLABS.registerStatus = 401;
+        String callSid = newCallSid();
+
+        assertThat(voice(POC_TENANT, POC_NUMBER, callSid)).contains("Wybierz jeden")
+                .doesNotContain("Dzien dobry", "niedost", "<Conference", "<Connect>");
+
+        UUID contact = contactOf(callSid);
+        assertThat(status(contact)).isEqualTo("IVR");
+        assertThat(openStages(contact)).containsExactly("IVR");
+        assertThat(published(contact)).isEmpty();
+
+        setLimit(0);
+        useTreeWithOutputs("bye", "bye", "bot");
+        String loopSid = newCallSid();
+        assertThat(voice(POC_TENANT, POC_NUMBER, loopSid)).contains("contact-" + contactOf(loopSid));
+        assertThat(voicebotMetadata(contactOf(loopSid)).path("bot_skipped_reason").asString()).isEqualTo("PAUSED");
+        assertThat(published(contactOf(loopSid))).hasSize(1);
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: wezel VOICEBOT usuniety w trakcie rozmowy, end_call: kolejka zamiast rozlaczenia")
+    void treeChangedDuringTheCall() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?",
+                "{\"entry_node_id\":\"x\",\"nodes\":[{\"node_id\":\"x\",\"type\":\"HANGUP\"}]}", POC_TENANT);
+        endCall(call);
+
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId).doesNotContain("<Hangup");
+
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+    }
+
+    @Test
+    @DisplayName("BE-336: GET /api/ivr/voicebot-mode - SUPERVISOR i ADMIN 200, AGENT 403, bez tokenu 401, per tenant")
+    void voicebotModeEndpoint() {
+        useDeploymentDatabaseRole();
+
+        for (UserRole role : List.of(UserRole.ADMIN, UserRole.SUPERVISOR)) {
+            HttpResponse<String> own = voicebotMode(POC_TENANT, role);
+            assertThat(own.statusCode()).isEqualTo(200);
+            assertThat(JSON.readTree(own.body()).path("botMode").asString()).isEqualTo("ELEVENLABS_AGENT");
+            assertThat(own.body()).doesNotContain("agent_be309", API_KEY);
+            assertThat(JSON.readTree(voicebotMode(OTHER_TENANT, role).body()).path("botMode").asString())
+                    .isEqualTo("ASR_NLU");
+        }
+        assertThat(voicebotMode(POC_TENANT, UserRole.AGENT).statusCode()).isEqualTo(403);
+        assertThat(send(request("/api/ivr/voicebot-mode").GET()).statusCode()).isEqualTo(401);
+    }
+
+    private HttpResponse<String> voicebotMode(UUID tenant, UserRole role) {
+        UUID user = ADMINS.get(tenant);
+        if (role != UserRole.ADMIN) {
+            user = UUID.randomUUID();
+            db.update("INSERT INTO app_user (user_id, tenant_id, role, email, password_hash) VALUES (?, ?, ?, ?, ?)",
+                    user, tenant, role.name(), user + "@be336.invalid", "x".repeat(60));
+        }
+        String email = role == UserRole.ADMIN ? adminEmail(tenant) : user + "@be336.invalid";
+        String jwt = jwtService.issueAccessToken(AppUser.builder().id(user).tenantId(tenant)
+                .email(email).role(role).build(), "be336", true);
+        return send(request("/api/ivr/voicebot-mode").header("Authorization", "Bearer " + jwt).GET());
     }
 
     // =========================================================================

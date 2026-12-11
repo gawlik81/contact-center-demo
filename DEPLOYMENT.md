@@ -2224,6 +2224,36 @@ W logu nie ma już ostrzeżenia `DEPRECATED`, a stare adresy dają 404.
 
 Bez aktywnej konfiguracji tenanta węzeł `VOICEBOT` idzie ścieżką `<Record>`/Whisper. Rozmowa już przekazana botowi kończy się normalnie, także po wyłączeniu konfiguracji lub restarcie z `VOICEBOT_PLATFORM_ENABLED=false` (trasa `voicebot-stream-end` i obsługa sesji nie podlegają przełącznikowi; przełącznik i wyłączenie konfiguracji dotyczą tylko nowych rozmów). Limity czasu: `VOICEBOT_PLATFORM_CONNECT_TIMEOUT`/`VOICEBOT_PLATFORM_READ_TIMEOUT`. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
 
+#### Wyjścia węzła `VOICEBOT` i komunikat (BE-336)
+
+**Przed wdrożeniem przejrzyj i popraw drzewa IVR z węzłem `VOICEBOT`.** Wyjścia i komunikat węzła, dotąd ignorowane
+przez bota ElevenLabs, zaczną działać. Drzewo z podpiętymi „na próbę” węzłami (jak w demie: wszystkie trzy do węzłów
+audio) po udanej rozmowie zagra komunikat zamiast się rozłączyć, a eskalacja i awaria bota przestaną iść od razu do
+kolejki. Zapytanie pomocnicze (drzewa do przejrzenia):
+
+```bash
+docker exec -i cc-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT tenant_id, ivr_id, name, is_active FROM ivr_tree WHERE definition::text LIKE '%VOICEBOT%';
+SQL
+```
+
+| Zdarzenie | Wyjście z węzłem docelowym | Wyjście puste |
+|---|---|---|
+| Bot zakończył rozmowę (`end_call`) | `next` | rozłączenie, kontakt `COMPLETED` (`COMPLETED_BY_BOT`) |
+| `escalate` (także nieudany) | `escalate`, kolejkowanie dopiero w `QUEUE_TRANSFER` | kolejka węzła, w razie braku domyślna |
+| Limit, pauza, błąd rejestracji lub konfiguracji, zerwany strumień, nieczytelna rozmowa | `fallback`, bez komunikatu o konsultancie | komunikat i kolejka |
+
+- Komunikat węzła (gdy wpisany, z `${zmienna}`) jest czytany przed połączeniem z botem; na ścieżkach `fallback` nie.
+- Jedna rozmowa z botem na połączenie (do BE-339): kolejne wejście w dowolny węzeł `VOICEBOT` kieruje do kolejki węzła
+  lub domyślnej, nie wyjściem `fallback`.
+- Po `escalate` ścieżka, która nie dochodzi do `QUEUE_TRANSFER` (brak następnego węzła, błąd, powrót do bota), kończy się
+  w kolejce węzła. Jawny węzeł `HANGUP` rozłącza i zapisuje `escalation_unfulfilled=true` na etapie `VOICEBOT` (WARN).
+- Po bocie `PLAY_AUDIO` bez `next` odtwarza komunikat i kończy kontakt jako `COMPLETED`.
+- Drzewo zmienione w trakcie rozmowy lub utracona sesja IVR: kolejka węzła lub domyślna. Brak jakiejkolwiek kolejki:
+  komunikat „nie możemy teraz połączyć z konsultantem”.
+- Sesja IVR na czas rozmowy z botem żyje co najmniej tyle co `VOICEBOT_PLATFORM_SLOT_TTL`.
+- Rozmowy trwające w chwili wdrożenia kończą się po staremu (bez wyjść). Nie ma nowych tras publicznych ani migracji.
+
 #### Numer testowy w konsoli Twilio (wymagane)
 
 | Pole numeru | Wartość |

@@ -63,6 +63,21 @@ public class IvrSessionData {
     @JsonProperty("twiml_mode")
     private boolean twimlMode;
 
+    /**
+     * Wizyty w węźle VOICEBOT obsługiwanym przez agenta ElevenLabs (BE-336). Więcej niż zero = połączenie jest
+     * „po bocie”. BE-339 podniesie limit sesji na połączenie.
+     */
+    @JsonProperty("voicebot_visits")
+    private int voicebotVisits;
+
+    /** Bot poprosił o konsultanta: ślepe końce IVR kończą się w kolejce (BE-336, OD-21). */
+    @JsonProperty("bot_escalated")
+    private boolean botEscalated;
+
+    /** Kolejka węzła VOICEBOT (lub domyślna) ustalona przy łączeniu z botem (BE-336). */
+    @JsonProperty("bot_queue_id")
+    private UUID botQueueId;
+
     // Domyślny konstruktor dla Jackson
     public IvrSessionData() {}
 
@@ -97,6 +112,15 @@ public class IvrSessionData {
 
     public boolean isTwimlMode() { return twimlMode; }
     public void setTwimlMode(boolean twimlMode) { this.twimlMode = twimlMode; }
+
+    public int getVoicebotVisits() { return voicebotVisits; }
+    public void setVoicebotVisits(int voicebotVisits) { this.voicebotVisits = voicebotVisits; }
+
+    public boolean isBotEscalated() { return botEscalated; }
+    public void setBotEscalated(boolean botEscalated) { this.botEscalated = botEscalated; }
+
+    public UUID getBotQueueId() { return botQueueId; }
+    public void setBotQueueId(UUID botQueueId) { this.botQueueId = botQueueId; }
 
     /** Inkrementuje licznik prób. */
     public void incrementRetryCount() {

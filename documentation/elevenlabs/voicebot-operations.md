@@ -85,7 +85,9 @@ Alerty warte ustawienia: przyrost `slots.rejected` z `GLOBAL_CEILING` lub `UNAVA
 | `Bot skipped, the caller goes to the queue` | limit, sufit, pauza (najwyżej co 30 s na tenanta) |
 | `Bot failed, queueing the caller` | fallback z `reason=` |
 | `Caller moved to the wait conference`, `Contact queued after the bot` | udane przekazanie |
-| `Stream end: decision=...` | jedna linia na każdą decyzję po zamknięciu strumienia |
+| `Stream end: decision=...` | jedna linia na każdą decyzję po zamknięciu strumienia (`IVR_RESUME`, `IVR_REPLAY`: wyjścia węzła) |
+| `IVR resumed after the bot`, `Caller returned to the IVR to escalate` | IVR przejął połączenie po bocie |
+| `HANGUP after the bot asked for a consultant`, `Resume after the bot failed` | **sprawdź drzewo IVR** |
 | `escalate rejected`, `escalate: ...` | odrzucenia i błędy narzędzia |
 | `redirect result unknown`, `Redirect never confirmed`, `Giving up queueing` | **wymagają uwagi**: klient mógł utknąć |
 | `post-call processed: ..., transcriptSaved=true` | transkrypt zapisany |

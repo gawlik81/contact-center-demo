@@ -166,6 +166,42 @@ public interface IvrEngineService {
     /** As {@link #buildQueueWaitTwiml(UUID, UUID, UUID, String)} with another announcement (BE-308). */
     String buildQueueWaitTwiml(UUID contactId, UUID queueId, UUID tenantId, String baseUrl, String announcement);
 
+    /** Outputs of a VOICEBOT node followed after a conversation with the ElevenLabs agent (BE-336). */
+    enum BotExit {
+        NEXT("next"), ESCALATE("escalate"), FALLBACK("fallback");
+
+        private final String optionKey;
+
+        BotExit(String optionKey) {
+            this.optionKey = optionKey;
+        }
+
+        public String optionKey() {
+            return optionKey;
+        }
+    }
+
+    enum BotExitState {
+        /** The output leads nowhere: the call ends as it did before BE-336. */
+        NOT_CONFIGURED,
+        CONFIGURED,
+        /** The tree or the VOICEBOT node was removed while the bot was talking. */
+        NODE_GONE
+    }
+
+    /** @param queueId queue of the VOICEBOT node or the default one, as resolved when the bot was started */
+    record BotResume(String callSid, UUID tenantId, UUID contactId, UUID ivrTreeId, String nodeId, UUID queueId,
+                     BotExit exit, String baseUrl) {}
+
+    BotExitState botExitState(UUID tenantId, UUID ivrTreeId, String nodeId, BotExit exit);
+
+    /**
+     * Continues the IVR of a live call at an output of its VOICEBOT node and returns the TwiML of what comes next.
+     * A lost IVR session, a missing node or an execution error queues the caller. Not idempotent: the caller must
+     * make sure this runs once per call. Never throws for IVR errors.
+     */
+    String resumeAfterBot(BotResume resume);
+
     /** Ends the IVR session of a call that has left the IVR; a missing session is not an error. */
     void endSession(String callId);
 }

@@ -53,7 +53,13 @@ public class ElevenLabsVoicebot {
 
     /** Everything the IVR engine knows about the call at the VOICEBOT node. */
     public record Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
-                          UUID ivrTreeId, String ivrTreeName) {}
+                          UUID ivrTreeId, String ivrTreeName, String ivrNodeId) {
+
+        public Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
+                       UUID ivrTreeId, String ivrTreeName) {
+            this(tenantId, contactId, callSid, queueId, ivrTreeId, ivrTreeName, null);
+        }
+    }
 
     private final VoicebotConfigProvider configProvider;
     private final VoicebotPlatformProperties platform;
@@ -129,7 +135,7 @@ public class ElevenLabsVoicebot {
             String from = numberOrAnonymous(call.getFrom());
             String to = numberOrAnonymous(call.getTo());
             ElevenLabsBotSession session = new ElevenLabsBotSession(handoff.tenantId(), handoff.contactId(),
-                    handoff.callSid(), handoff.queueId(), null);
+                    handoff.callSid(), handoff.queueId(), null, handoff.ivrTreeId(), handoff.ivrNodeId());
 
             // A NEW call needs a usable, enabled configuration (the caller checked the availability just before; a
             // concurrent disable or deletion lands here and takes the queue path).

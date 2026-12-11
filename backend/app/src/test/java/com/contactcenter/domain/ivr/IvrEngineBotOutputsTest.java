@@ -1,0 +1,469 @@
+package com.contactcenter.domain.ivr;
+
+import com.contactcenter.domain.contact.ContactEventService;
+import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.ivr.IvrEngineService.BotExit;
+import com.contactcenter.domain.ivr.IvrEngineService.BotExitState;
+import com.contactcenter.domain.ivr.IvrEngineService.BotResume;
+import com.contactcenter.domain.queue.Queue;
+import com.contactcenter.domain.queue.QueueService;
+import com.contactcenter.domain.routing.ContactQueuedMessage;
+import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.VoicebotAvailability;
+import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.FallbackReason;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.ConnectResult;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.security.TenantContext;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.scheduling.TaskScheduler;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@DisplayName("IVR - wyjscia wezla VOICEBOT po rozmowie z agentem ElevenLabs (BE-336)")
+class IvrEngineBotOutputsTest {
+
+    private static final UUID TENANT = UUID.randomUUID();
+    private static final UUID IVR = UUID.randomUUID();
+    private static final UUID CONTACT = UUID.randomUUID();
+    private static final UUID NODE_QUEUE = UUID.randomUUID();
+    private static final UUID DEFAULT_QUEUE = UUID.randomUUID();
+    private static final UUID OTHER_QUEUE = UUID.randomUUID();
+    private static final String CALL = "CA0123456789abcdef0123456789abcdef";
+    private static final String SESSION_KEY = "ivr:session:" + CALL;
+    private static final String BASE = "https://cc.example.com";
+    private static final String AGENT_TWIML = "<Response><Connect><Stream url=\"wss://x\"/></Connect></Response>";
+
+    private final IvrTreeRepository trees = mock(IvrTreeRepository.class);
+    private final QueueService queues = mock(QueueService.class);
+    private final ContactService contacts = mock(ContactService.class);
+    private final ContactEventService events = mock(ContactEventService.class);
+    private final ElevenLabsVoicebot voicebot = mock(ElevenLabsVoicebot.class);
+    private final VoicebotAvailability availability = mock(VoicebotAvailability.class);
+    private final ElevenLabsEscalationService escalation = mock(ElevenLabsEscalationService.class);
+    private final TelephonyAdapter telephony = mock(TelephonyAdapter.class);
+    private final RabbitTemplate rabbit = mock(RabbitTemplate.class);
+    private final InMemoryIvrPendingStateStore pending = new InMemoryIvrPendingStateStore();
+    private final Map<String, String> redisData = new HashMap<>();
+    private final Map<String, Duration> redisTtl = new HashMap<>();
+    private IvrEngineServiceImpl engine;
+
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void setUp() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        doAnswer(i -> {
+            redisTtl.put(i.getArgument(0), i.getArgument(2));
+            return redisData.put(i.getArgument(0), i.getArgument(1));
+        }).when(ops).set(anyString(), anyString(), any(Duration.class));
+        when(ops.get(anyString())).thenAnswer(i -> redisData.get(i.<String>getArgument(0)));
+        when(redis.delete(anyString())).thenAnswer(i -> redisData.remove(i.<String>getArgument(0)) != null);
+        engine = new IvrEngineServiceImpl(trees, mock(IvrAudioRepository.class), queues, contacts, telephony,
+                rabbit, redis, mock(TaskScheduler.class), JsonMappers.legacy(), events, pending);
+        engine.elevenLabsVoicebot = voicebot;
+        engine.voicebotAvailability = availability;
+        engine.voicebotPlatform = new VoicebotPlatformProperties();
+        ObjectProvider<ElevenLabsEscalationService> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(escalation);
+        engine.elevenLabsEscalation = provider;
+        when(availability.isActive(TENANT)).thenReturn(true);
+        when(voicebot.connect(any())).thenReturn(ConnectResult.connected(AGENT_TWIML));
+        for (UUID id : List.of(NODE_QUEUE, DEFAULT_QUEUE, OTHER_QUEUE)) {
+            when(queues.findQueueEntity(id, TENANT)).thenReturn(Optional.of(queue(id)));
+        }
+        when(queues.getAllQueues(TENANT)).thenReturn(List.of(queue(DEFAULT_QUEUE)));
+    }
+
+    private static Queue queue(UUID id) {
+        Queue queue = new Queue();
+        queue.setQueueId(id);
+        queue.setTenantId(TENANT);
+        return queue;
+    }
+
+    private static IvrNode node(String id, IvrNodeType type, String prompt, UUID queue, String... options) {
+        List<IvrOption> list = new ArrayList<>();
+        for (int i = 0; i < options.length; i += 2) {
+            list.add(new IvrOption(options[i], options[i + 1]));
+        }
+        return new IvrNode(id, type, prompt, null, list, queue == null ? null : queue.toString(),
+                0, 0, null, 0, 0, null, null, null, null);
+    }
+
+    private static IvrNode bot(String prompt, String... outputs) {
+        return node("bot", IvrNodeType.VOICEBOT, prompt, NODE_QUEUE, outputs);
+    }
+
+    private void tree(IvrNode... nodes) {
+        IvrTree ivr = new IvrTree();
+        ivr.setIvrId(IVR);
+        ivr.setName("Drzewo");
+        ivr.setTenantId(TENANT);
+        ivr.setDefinition(new IvrDefinition(List.of(nodes), nodes[0].nodeId()));
+        when(trees.findByIvrIdAndTenantId(IVR, TENANT)).thenReturn(Optional.of(ivr));
+    }
+
+    private String start() {
+        return engine.startIvrSessionAndBuildTwiml(CALL, TENANT, BASE, CONTACT, IVR);
+    }
+
+    private String resume(BotExit exit) {
+        return engine.resumeAfterBot(new BotResume(CALL, TENANT, CONTACT, IVR, "bot", NODE_QUEUE, exit, BASE));
+    }
+
+    private ContactQueuedMessage queued() {
+        ArgumentCaptor<ContactQueuedMessage> message = ArgumentCaptor.forClass(ContactQueuedMessage.class);
+        verify(rabbit).convertAndSend(anyString(), eq("contact.queued"), message.capture());
+        return message.getValue();
+    }
+
+    private void assertQueuedTo(String twiml, UUID queueId) {
+        assertThat(twiml).contains("contact-" + CONTACT + "</Conference>");
+        assertThat(queued().queueId()).isEqualTo(queueId);
+        assertThat(redisData).doesNotContainKey(SESSION_KEY);
+    }
+
+    // ---- komunikat wezla ---------------------------------------------------
+
+    @Test
+    @DisplayName("komunikat wezla ze zmiennymi i znakami XML jest czytany przed <Connect>; pusty - TwiML bez zmian")
+    void nodePromptBeforeTheAgent() {
+        IvrNode set = new IvrNode("set", IvrNodeType.SET, null, null, List.of(new IvrOption("next", "bot")),
+                null, 0, 0, "imie", 0, 0, null, "A&B", null, null);
+        tree(set, bot("Dzien <dobry> ${imie}"));
+
+        assertThat(start()).isEqualTo("<Response><Say language=\"pl-PL\">Dzien &lt;dobry&gt; A&amp;B</Say>"
+                + "<Connect><Stream url=\"wss://x\"/></Connect></Response>");
+
+        tree(bot("  "));
+        assertThat(start()).isEqualTo(AGENT_TWIML);
+    }
+
+    @Test
+    @DisplayName("polaczenie z botem: sesja IVR zyje co najmniej tyle co slot (45 min)")
+    void sessionOutlivesTheBot() {
+        tree(bot(null));
+
+        start();
+
+        assertThat(redisTtl.get(SESSION_KEY)).isEqualTo(Duration.ofMinutes(45));
+        assertThat(TenantContext.isSet()).isFalse();
+    }
+
+    // ---- fallback przy starcie ---------------------------------------------
+
+    @Test
+    @DisplayName("bot nieuruchomiony i wyjscie fallback: wezel docelowy bez komunikatu i bez kolejki, etap VOICEBOT")
+    void fallbackOutputAtStart() {
+        tree(bot("Powitanie", "fallback", "menu"),
+                node("menu", IvrNodeType.MENU, "Wybierz", null, "1", "q"),
+                node("q", IvrNodeType.QUEUE_TRANSFER, null, OTHER_QUEUE));
+        when(voicebot.connect(any())).thenReturn(ConnectResult.notConnected(FallbackReason.CAPACITY_REACHED));
+
+        String twiml = start();
+
+        assertThat(twiml).contains("<Gather", "Wybierz").doesNotContain("Powitanie", "konsultant", "Conference");
+        verify(events).openVoicebot(CONTACT, TENANT, IVR, "Drzewo",
+                Map.of("bot_provider", "ELEVENLABS", "outcome", "FALLBACK", "bot_skipped_reason", "CAPACITY"));
+        verify(events).closeVoicebotIfOpen(CONTACT, TENANT);
+        verifyNoInteractions(rabbit, escalation);
+
+        assertQueuedTo(engine.handleDtmfAndBuildTwiml(CALL, "1", TENANT, BASE), OTHER_QUEUE);
+    }
+
+    @Test
+    @DisplayName("fallback -> VOICEBOT: bez drugiej sesji bota i bez rekursji, kolejka wezla")
+    void fallbackBackToTheBot() {
+        tree(bot(null, "fallback", "bot"));
+        when(voicebot.connect(any())).thenReturn(ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE));
+
+        assertQueuedTo(start(), NODE_QUEUE);
+        verify(voicebot, times(1)).connect(any());
+    }
+
+    @Test
+    @DisplayName("wyjscie fallback do nieistniejacego wezla: kolejka wezla")
+    void fallbackToMissingNode() {
+        tree(bot(null, "fallback", "nie-ma"));
+        when(voicebot.connect(any())).thenReturn(ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE));
+
+        assertQueuedTo(start(), NODE_QUEUE);
+    }
+
+    // ---- ponowione DTMF ----------------------------------------------------
+
+    private void menuBeforeTheBot() {
+        tree(node("menu", IvrNodeType.MENU, "Wybierz", null, "9", "bot"), bot("Powitanie"));
+        start();
+    }
+
+    private String press(String digit) {
+        return engine.handleDtmfAndBuildTwiml(CALL, digit, TENANT, BASE);
+    }
+
+    @Test
+    @DisplayName("ponowione DTMF, ktore uruchomilo bota: ten sam TwiML agenta, bez kolejki i drugiej sesji")
+    void repeatedDtmfGetsTheSameAnswer() {
+        menuBeforeTheBot();
+
+        String first = press("9");
+
+        assertThat(first).contains("Powitanie", "<Connect>");
+        assertThat(press("9")).isEqualTo(first);
+        assertThat(press("9")).isEqualTo(first);
+        verify(voicebot, times(1)).connect(any());
+        verifyNoInteractions(rabbit);
+    }
+
+    @Test
+    @DisplayName("ponowione DTMF w trakcie rejestracji u agenta: czeka na odpowiedz pierwszego zadania")
+    void repeatedDtmfWhileConnecting() throws Exception {
+        menuBeforeTheBot();
+        CountDownLatch registering = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(voicebot.connect(any())).thenAnswer(i -> {
+            registering.countDown();
+            assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+            return ConnectResult.connected(AGENT_TWIML);
+        });
+
+        CompletableFuture<String> first = CompletableFuture.supplyAsync(() -> press("9"));
+        assertThat(registering.await(10, TimeUnit.SECONDS)).isTrue();
+        CompletableFuture<String> repeat = CompletableFuture.supplyAsync(() -> press("9"));
+        assertThatThrownBy(() -> repeat.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+        release.countDown();
+
+        assertThat(repeat.get(10, TimeUnit.SECONDS)).isEqualTo(first.get(10, TimeUnit.SECONDS));
+        verify(voicebot, times(1)).connect(any());
+        verifyNoInteractions(rabbit);
+    }
+
+    @Test
+    @DisplayName("po powrocie z bota zapamietana odpowiedz jest usuwana")
+    void botAnswerIsForgottenAfterTheBot() {
+        tree(bot(null, "next", "m"), node("m", IvrNodeType.MENU, "Wybierz", null, "1", "bot"));
+        start();
+        assertThat(redisData).containsKey("ivr:bot-answer:" + CALL);
+
+        resume(BotExit.NEXT);
+
+        assertThat(redisData).doesNotContainKey("ivr:bot-answer:" + CALL);
+    }
+
+    // ---- botExitState ------------------------------------------------------
+
+    @Test
+    @DisplayName("botExitState: skonfigurowane / puste / wezel usuniety / sesja bez wezla")
+    void exitStates() {
+        tree(bot(null, "next", "x", "escalate", " "));
+
+        assertThat(engine.botExitState(TENANT, IVR, "bot", BotExit.NEXT)).isEqualTo(BotExitState.CONFIGURED);
+        assertThat(engine.botExitState(TENANT, IVR, "bot", BotExit.ESCALATE)).isEqualTo(BotExitState.NOT_CONFIGURED);
+        assertThat(engine.botExitState(TENANT, IVR, "bot", BotExit.FALLBACK)).isEqualTo(BotExitState.NOT_CONFIGURED);
+        assertThat(engine.botExitState(TENANT, IVR, "gone", BotExit.NEXT)).isEqualTo(BotExitState.NODE_GONE);
+        assertThat(engine.botExitState(TENANT, UUID.randomUUID(), "bot", BotExit.NEXT))
+                .isEqualTo(BotExitState.NODE_GONE);
+        assertThat(engine.botExitState(TENANT, null, null, BotExit.NEXT)).isEqualTo(BotExitState.NOT_CONFIGURED);
+    }
+
+    // ---- powrot po bocie ---------------------------------------------------
+
+    @Test
+    @DisplayName("next -> PLAY_AUDIO -> PLAY_AUDIO -> QUEUE_TRANSFER: oba komunikaty slychac przed kolejka")
+    void promptsBeforeTheQueueAreKept() {
+        tree(bot(null, "next", "a"),
+                node("a", IvrNodeType.PLAY_AUDIO, "Pierwszy", null, "next", "b"),
+                node("b", IvrNodeType.PLAY_AUDIO, "Drugi", null, "next", "q"),
+                node("q", IvrNodeType.QUEUE_TRANSFER, null, OTHER_QUEUE));
+        start();
+
+        String twiml = resume(BotExit.NEXT);
+
+        assertThat(twiml).startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>"
+                + "<Say language=\"pl-PL\">Pierwszy Drugi</Say>");
+        assertQueuedTo(twiml, OTHER_QUEUE);
+        verify(contacts, never()).completeIvrContact(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("next -> PLAY_AUDIO bez dalszego ciagu: komunikat, rozlaczenie, kontakt COMPLETED (nie ABANDONED)")
+    void terminalAudioOnNextCompletes() {
+        tree(bot(null, "next", "bye"), node("bye", IvrNodeType.PLAY_AUDIO, "Do widzenia", null));
+        start();
+
+        assertThat(resume(BotExit.NEXT)).contains("Do widzenia</Say><Hangup/>");
+
+        verify(contacts).completeIvrContact(eq(CONTACT), eq(TENANT), any());
+        verifyNoInteractions(rabbit);
+        verify(events, never()).mergeVoicebotMetadata(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("escalate -> PLAY_AUDIO bez next: komunikat, potem kolejka wezla")
+    void escalationDeadEndAtAudio() {
+        tree(bot(null, "escalate", "a"), node("a", IvrNodeType.PLAY_AUDIO, "Chwila", null));
+        start();
+
+        String twiml = resume(BotExit.ESCALATE);
+
+        assertThat(twiml).contains("<Say language=\"pl-PL\">Chwila</Say>").doesNotContain("<Hangup");
+        assertQueuedTo(twiml, NODE_QUEUE);
+    }
+
+    @Test
+    @DisplayName("escalate -> brakujacy wezel, blad wykonania, powrot do bota, MENU bez odpowiedzi: kolejka wezla")
+    void escalationDeadEnds() {
+        List<IvrNode[]> trees = List.of(
+                new IvrNode[]{bot(null, "escalate", "nie-ma")},
+                new IvrNode[]{bot(null, "escalate", "bot")},
+                new IvrNode[]{bot(null, "escalate", "q"), node("q", IvrNodeType.QUEUE_TRANSFER, null, null)},
+                new IvrNode[]{bot(null, "escalate", "s"), node("s", IvrNodeType.SET, null, null)});
+        for (IvrNode[] nodes : trees) {
+            redisData.clear();
+            tree(nodes);
+            start();
+
+            assertThat(resume(BotExit.ESCALATE)).as("%s", nodes[0].options())
+                    .contains("contact-" + CONTACT);
+        }
+        ArgumentCaptor<ContactQueuedMessage> messages = ArgumentCaptor.forClass(ContactQueuedMessage.class);
+        verify(rabbit, times(trees.size())).convertAndSend(anyString(), eq("contact.queued"), messages.capture());
+        assertThat(messages.getAllValues()).extracting(ContactQueuedMessage::queueId).containsOnly(NODE_QUEUE);
+        verify(voicebot, times(trees.size())).connect(any());
+    }
+
+    @Test
+    @DisplayName("escalate -> MENU, po wyczerpaniu prob (timeout) kolejka wezla, nie domyslna")
+    void menuTimeoutAfterEscalation() {
+        tree(bot(null, "escalate", "menu"), node("menu", IvrNodeType.MENU, "Wybierz", null, "1", "nie-ma"));
+        start();
+        assertThat(resume(BotExit.ESCALATE)).contains("<Gather");
+
+        engine.handleDtmfAndBuildTwiml(CALL, "timeout", TENANT, BASE);
+        engine.handleDtmfAndBuildTwiml(CALL, "timeout", TENANT, BASE);
+
+        assertQueuedTo(engine.handleDtmfAndBuildTwiml(CALL, "timeout", TENANT, BASE), NODE_QUEUE);
+    }
+
+    @Test
+    @DisplayName("escalate -> HANGUP jest respektowany, kontakt dostaje escalation_unfulfilled")
+    void explicitHangupAfterEscalation() {
+        tree(bot(null, "escalate", "h"), node("h", IvrNodeType.HANGUP, "Po godzinach", null));
+        start();
+
+        assertThat(resume(BotExit.ESCALATE)).contains("Po godzinach</Say><Hangup/>");
+
+        verify(events).mergeVoicebotMetadata(CONTACT, TENANT, Map.of("escalation_unfulfilled", true));
+        verifyNoInteractions(rabbit);
+    }
+
+    @Test
+    @DisplayName("next -> HANGUP: bez znacznika escalation_unfulfilled")
+    void hangupOnNext() {
+        tree(bot(null, "next", "h"), node("h", IvrNodeType.HANGUP, null, null));
+        start();
+
+        assertThat(resume(BotExit.NEXT)).contains("<Hangup/>");
+
+        verify(events, never()).mergeVoicebotMetadata(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("next -> VOICEBOT i next -> MENU -> VOICEBOT: kolejka, bez drugiej sesji bota")
+    void backToTheBot() {
+        tree(bot(null, "next", "menu"), node("menu", IvrNodeType.MENU, "Wybierz", null, "9", "bot"));
+        start();
+        resume(BotExit.NEXT);
+
+        assertQueuedTo(engine.handleDtmfAndBuildTwiml(CALL, "9", TENANT, BASE), NODE_QUEUE);
+        verify(voicebot, times(1)).connect(any());
+        verify(events, never()).openVoicebot(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("powrot do bota po wylaczeniu konfiguracji tenanta: kolejka, nie <Record>")
+    void backToTheBotAfterDisable() {
+        tree(bot(null, "next", "bot"));
+        start();
+        when(availability.isActive(TENANT)).thenReturn(false);
+
+        assertQueuedTo(resume(BotExit.NEXT), NODE_QUEUE);
+    }
+
+    @Test
+    @DisplayName("brak sesji IVR lub wezla po bocie: kolejka wezla, nie rozlaczenie")
+    void lostSessionOrTree() {
+        tree(bot(null, "next", "h"), node("h", IvrNodeType.HANGUP, null, null));
+        start();
+        redisData.clear();
+        assertQueuedTo(resume(BotExit.NEXT), NODE_QUEUE);
+
+        org.mockito.Mockito.clearInvocations(rabbit);
+        start();
+        tree(node("other", IvrNodeType.HANGUP, null, null));
+        assertQueuedTo(resume(BotExit.NEXT), NODE_QUEUE);
+    }
+
+    @Test
+    @DisplayName("brak jakiejkolwiek kolejki: przeprosiny w TwiML, bez rozlaczania przez REST")
+    void noQueueAtAll() {
+        tree(bot(null, "escalate", "nie-ma"));
+        start();
+        when(queues.findQueueEntity(any(), eq(TENANT))).thenReturn(Optional.empty());
+        when(queues.getAllQueues(TENANT)).thenReturn(List.of());
+
+        assertThat(resume(BotExit.ESCALATE)).contains("nie możemy teraz połączyć", "<Hangup/>");
+
+        verifyNoInteractions(rabbit, telephony);
+        assertThat(redisData).doesNotContainKey(SESSION_KEY);
+    }
+
+    @Test
+    @DisplayName("drzewo bez bota: PLAY_AUDIO -> QUEUE_TRANSFER przez DTMF dziala jak dotad")
+    void treesWithoutTheBotAreUnchanged() {
+        tree(node("menu", IvrNodeType.MENU, "Wybierz", null, "1", "a"),
+                node("a", IvrNodeType.PLAY_AUDIO, "Komunikat", null, "next", "q"),
+                node("q", IvrNodeType.QUEUE_TRANSFER, null, OTHER_QUEUE));
+        start();
+
+        String twiml = engine.handleDtmfAndBuildTwiml(CALL, "1", TENANT, BASE);
+
+        assertThat(twiml).contains("contact-" + CONTACT).doesNotContain("Komunikat");
+        verify(rabbit, atLeastOnce()).convertAndSend(anyString(), anyString(), any(ContactQueuedMessage.class));
+    }
+}

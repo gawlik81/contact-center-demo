@@ -435,7 +435,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
                 webhookSecretConfigured, c.getMaxConcurrentCalls(), c.getMaxConcurrentCalls() == null,
                 effectiveLimit(c.getMaxConcurrentCalls()),
                 c.getVersion(), c.getUpdatedAt(), c.getUpdatedBy(), status, List.copyOf(warnings),
-                escalateUrl(c.getTenantId()), postCallUrl(c.getTenantId()),
+                escalateUrl(c.getTenantId()), saveDataUrl(c.getTenantId()), postCallUrl(c.getTenantId()),
                 TOOL_SECRET_HEADER, ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE, previousValidUntil(c));
     }
 
@@ -450,7 +450,7 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
         return new VoicebotConfigResponse(
                 false, allowed, false, VoicebotRegion.US.name(), null, null, false, false, null, false,
                 null, false, effectiveLimit(null), null, null, null, "NOT_CONFIGURED", List.copyOf(warnings),
-                escalateUrl(tenantId), postCallUrl(tenantId),
+                escalateUrl(tenantId), saveDataUrl(tenantId), postCallUrl(tenantId),
                 TOOL_SECRET_HEADER, ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE, null);
     }
 
@@ -471,6 +471,10 @@ class VoicebotConfigServiceImpl implements VoicebotConfigService {
 
     private String escalateUrl(UUID tenantId) {
         return !baseUrlUsable ? null : baseUrl + String.format(TOOL_ESCALATE_PATH, tenantId);
+    }
+
+    private String saveDataUrl(UUID tenantId) {
+        return !baseUrlUsable ? null : baseUrl + String.format(TOOL_SAVE_DATA_PATH, tenantId);
     }
 
     private String postCallUrl(UUID tenantId) {

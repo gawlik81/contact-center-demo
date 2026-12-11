@@ -10,6 +10,7 @@ import com.contactcenter.domain.voicebot.VoicebotToolSecrets;
 import com.contactcenter.domain.voicebot.VoicebotWebhookAuthenticator;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.Outcome;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.SaveOutcome;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsHandoffContext;
 import com.contactcenter.security.JwtAuthFilter;
 import com.contactcenter.security.JwtParser;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
@@ -48,6 +50,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -229,6 +232,85 @@ class ElevenLabsTenantToolControllerMvcTest {
 
         assertThat(output.getAll())
                 .doesNotContain(wrong).doesNotContain(TOKEN).doesNotContain(SECRET_A);
+    }
+
+    private ResultActions save(Object tenant, String secret, String body) throws Exception {
+        var request = post("/api/webhooks/elevenlabs/tools/{t}/save-data", tenant)
+                .contentType(MediaType.APPLICATION_JSON).content(body);
+        if (secret != null) {
+            request.header(ElevenLabsTenantToolController.SECRET_HEADER, secret);
+        }
+        return mockMvc.perform(request);
+    }
+
+    private static final String SAVE_BODY =
+            "{\"session_token\":\"" + TOKEN + "\",\"collected_data\":{\"Numer\":\"WARTOSC-338\"}}";
+
+    @Test
+    @DisplayName("BE-338 save-data: 200 saved bez JWT, tenant Z ADRESU i collected_data do serwisu, bez wartosci w logu")
+    void saveDataSuccess(CapturedOutput output) throws Exception {
+        when(escalationService.saveData(eq(TENANT_A), eq(TOKEN), any())).thenReturn(SaveOutcome.SAVED);
+
+        save(TENANT_A, SECRET_A, SAVE_BODY)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("saved"))
+                .andExpect(jsonPath("$.retryAllowed").value(false));
+
+        verify(escalationService).saveData(eq(TENANT_A), eq(TOKEN),
+                eq(new ElevenLabsHandoffContext(null, null, java.util.Map.of("Numer", "WARTOSC-338"))));
+        verify(escalationService, never()).escalate(any(), any(), any());
+        assertThat(output.getAll()).doesNotContain("WARTOSC-338").doesNotContain(TOKEN).doesNotContain(SECRET_A);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PARTIAL,200,partial,false", "NO_DATA,200,ignored,false", "TOO_LATE,200,ignored,false", "FAILED,200,failed,true"})
+    @DisplayName("BE-338 save-data: wyniki biznesowe jako HTTP 200 z krotka odpowiedzia")
+    void saveDataOutcomes(SaveOutcome outcome, int code, String answer, boolean retry) throws Exception {
+        when(escalationService.saveData(eq(TENANT_A), eq(TOKEN), any())).thenReturn(outcome);
+
+        save(TENANT_A, SECRET_A, SAVE_BODY)
+                .andExpect(status().is(code))
+                .andExpect(jsonPath("$.status").value(answer))
+                .andExpect(jsonPath("$.retryAllowed").value(retry));
+    }
+
+    @Test
+    @DisplayName("BE-338 save-data: sesja innego tenanta jak nieznana (404)")
+    void saveDataUnknownSession() throws Exception {
+        when(escalationService.saveData(eq(TENANT_B), eq(TOKEN), any())).thenReturn(SaveOutcome.UNKNOWN_SESSION);
+
+        save(TENANT_B, SECRET_B, SAVE_BODY).andExpect(status().isNotFound()).andExpect(content().string(""));
+    }
+
+    @Test
+    @DisplayName("BE-338 save-data: zly sekret, nieznany tenant i brak konfiguracji = identyczne puste 401, body nieczytane")
+    void saveDataUniformUnauthorized() throws Exception {
+        UUID unknown = UUID.randomUUID();
+        UUID noSecret = UUID.randomUUID();
+        when(configProvider.find(unknown)).thenReturn(Optional.empty());
+        register(noSecret, true, null, null, null);
+        String oversized = "x".repeat(100_000);
+
+        for (Object tenant : new Object[]{unknown, noSecret, "not-a-uuid"}) {
+            save(tenant, SECRET_A, oversized).andExpect(status().isUnauthorized()).andExpect(content().string(""));
+        }
+        for (String secret : new String[]{null, "", "wrong", SECRET_B}) {
+            save(TENANT_A, secret, oversized).andExpect(status().isUnauthorized()).andExpect(content().string(""));
+        }
+        verifyNoInteractions(escalationService);
+    }
+
+    @Test
+    @DisplayName("BE-338 save-data: limit 32 KB (413), zle body i brak session_token (400)")
+    void saveDataBodyLimits() throws Exception {
+        String padded = "{\"session_token\":\"t\",\"collected_data\":\"";
+        String atLimit = padded + "x".repeat(32 * 1024 - padded.length() - 2) + "\"}";
+        when(escalationService.saveData(eq(TENANT_A), any(), any())).thenReturn(SaveOutcome.SAVED);
+
+        save(TENANT_A, SECRET_A, atLimit).andExpect(status().isOk());
+        save(TENANT_A, SECRET_A, atLimit + " ").andExpect(status().is(413));
+        save(TENANT_A, SECRET_A, "[1,2").andExpect(status().isBadRequest());
+        save(TENANT_A, SECRET_A, "{\"collected_data\":{}}").andExpect(status().isBadRequest());
     }
 
     @Test

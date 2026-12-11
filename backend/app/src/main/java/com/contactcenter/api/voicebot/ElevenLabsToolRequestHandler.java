@@ -16,9 +16,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
- * Everything the {@code escalate} routes do AFTER the caller has been authenticated: bounded body read, parsing and the
+ * Everything the {@code escalate} and {@code save_data} routes do AFTER the caller has been authenticated: bounded body read, parsing and the
  * answer for the agent's LLM. Shared by the legacy route and the per-tenant one (BE-325); authentication is the
  * business of each controller. Neither the body (it carries the session token) nor any secret is logged.
  */
@@ -49,6 +50,18 @@ class ElevenLabsToolRequestHandler {
             "Nie można teraz połączyć z konsultantem. Przeproś klienta i poproś o telefon później. "
             + "Nie wywołuj narzędzia ponownie.");
 
+    private static final ToolResponse SAVED = new ToolResponse("saved", false,
+            "Dane zapisane. Nie mów o tym klientowi i kontynuuj rozmowę.");
+    private static final ToolResponse PARTIAL = new ToolResponse("partial", false,
+            "Zapisano tylko część danych: przekroczony limit 20 pól na rozmowę, nadmiarowe pola nie trafią do "
+            + "konsultanta. Nie wywołuj narzędzia ponownie z tymi samymi polami i nie mów o tym klientowi.");
+    private static final ToolResponse NO_DATA = new ToolResponse("ignored", false,
+            "Nie przekazano żadnych danych. Wywołaj save_data tylko z polami, które klient faktycznie podał.");
+    private static final ToolResponse TOO_LATE = new ToolResponse("ignored", false,
+            "Danych nie zapisano, rozmowa jest już obsługiwana dalej. Nie wywołuj narzędzia ponownie.");
+    private static final ToolResponse SAVE_FAILED = new ToolResponse("failed", true,
+            "Nie udało się zapisać danych. Wywołaj save_data ponownie tylko raz, potem kontynuuj rozmowę.");
+
     private final ElevenLabsEscalationService escalationService;
     private final ObjectMapper objectMapper;
 
@@ -57,14 +70,47 @@ class ElevenLabsToolRequestHandler {
         this.objectMapper = objectMapper;
     }
 
+    /** What a tool request carries; {@code context} bounds and cleans the values. */
+    private record ToolRequest(String token, ElevenLabsHandoffContext context) {}
+
     /**
      * @param expectedTenantId the tenant whose secret was verified (the session must belong to it); null only for the
      *                         legacy global route
      */
     ResponseEntity<ToolResponse> handle(HttpServletRequest request, UUID expectedTenantId) throws IOException {
+        return withBody("escalate", request, tool -> {
+            ElevenLabsEscalationService.Outcome outcome = expectedTenantId == null
+                    ? escalationService.escalate(tool.token(), tool.context())
+                    : escalationService.escalate(expectedTenantId, tool.token(), tool.context());
+            return switch (outcome) {
+                case TRANSFERRED -> ResponseEntity.ok(TRANSFERRED);
+                case UNCONFIRMED -> ResponseEntity.ok(UNCONFIRMED);
+                case IN_PROGRESS -> ResponseEntity.ok(IN_PROGRESS);
+                case FAILED_RETRYABLE -> ResponseEntity.ok(FAILED_RETRYABLE);
+                case FAILED -> ResponseEntity.ok(FAILED);
+                case UNKNOWN_SESSION -> ResponseEntity.notFound().build();
+            };
+        });
+    }
+
+    /** The {@code save_data} tool (BE-338), per tenant only. */
+    ResponseEntity<ToolResponse> handleSaveData(HttpServletRequest request, UUID tenantId) throws IOException {
+        return withBody("save_data", request, tool ->
+                switch (escalationService.saveData(tenantId, tool.token(), tool.context())) {
+                    case SAVED -> ResponseEntity.ok(SAVED);
+                    case PARTIAL -> ResponseEntity.ok(PARTIAL);
+                    case NO_DATA -> ResponseEntity.ok(NO_DATA);
+                    case TOO_LATE -> ResponseEntity.ok(TOO_LATE);
+                    case FAILED -> ResponseEntity.ok(SAVE_FAILED);
+                    case UNKNOWN_SESSION -> ResponseEntity.notFound().build();
+                });
+    }
+
+    private ResponseEntity<ToolResponse> withBody(String tool, HttpServletRequest request,
+            Function<ToolRequest, ResponseEntity<ToolResponse>> action) throws IOException {
         byte[] body = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
         if (body.length > MAX_BODY_BYTES) {
-            log.warn("[ElevenLabs] escalate rejected: body above {} bytes", MAX_BODY_BYTES);
+            log.warn("[ElevenLabs] {} rejected: body above {} bytes", tool, MAX_BODY_BYTES);
             return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).build();
         }
         JsonNode json;
@@ -75,26 +121,14 @@ class ElevenLabsToolRequestHandler {
         }
         String token = json == null ? null : text(json.get("session_token"));
         if (token == null || token.isBlank()) {
-            log.warn("[ElevenLabs] escalate rejected: not a JSON object with session_token");
+            log.warn("[ElevenLabs] {} rejected: not a JSON object with session_token", tool);
             return ResponseEntity.badRequest().build();
         }
 
         Set<String> structuredKeys = new HashSet<>();
         Map<String, String> collected = collectedData(json.get("collected_data"), structuredKeys);
-        ElevenLabsHandoffContext context = new ElevenLabsHandoffContext(
-                text(json.get("reason")), text(json.get("summary")), collected, without(collected, structuredKeys));
-
-        ElevenLabsEscalationService.Outcome outcome = expectedTenantId == null
-                ? escalationService.escalate(token, context)
-                : escalationService.escalate(expectedTenantId, token, context);
-        return switch (outcome) {
-            case TRANSFERRED -> ResponseEntity.ok(TRANSFERRED);
-            case UNCONFIRMED -> ResponseEntity.ok(UNCONFIRMED);
-            case IN_PROGRESS -> ResponseEntity.ok(IN_PROGRESS);
-            case FAILED_RETRYABLE -> ResponseEntity.ok(FAILED_RETRYABLE);
-            case FAILED -> ResponseEntity.ok(FAILED);
-            case UNKNOWN_SESSION -> ResponseEntity.notFound().build();
-        };
+        return action.apply(new ToolRequest(token, new ElevenLabsHandoffContext(
+                text(json.get("reason")), text(json.get("summary")), collected, without(collected, structuredKeys))));
     }
 
     /**

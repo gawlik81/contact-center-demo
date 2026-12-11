@@ -16,7 +16,7 @@ import java.io.IOException;
 import java.util.UUID;
 
 /**
- * Per-tenant {@code escalate} tool of the ElevenLabs agent (BE-325). Public path ({@code /api/webhooks/**}),
+ * Per-tenant tools of the ElevenLabs agent: {@code escalate} (BE-325) and {@code save_data} (BE-338). Public path ({@code /api/webhooks/**}),
  * authenticated by the tenant's own tool secret in {@code X-CC-Tool-Secret}.
  *
  * <p>Order (it is the security of this route): (1) the secret is verified against the tenant named in the URL (that
@@ -32,6 +32,7 @@ import java.util.UUID;
 public class ElevenLabsTenantToolController {
 
     public static final String PATH = "/api/webhooks/elevenlabs/tools/{tenantId}/escalate";
+    public static final String SAVE_DATA_PATH = "/api/webhooks/elevenlabs/tools/{tenantId}/save-data";
     public static final String SECRET_HEADER = ElevenLabsToolController.SECRET_HEADER;
 
     private final VoicebotWebhookAuthenticator authenticator;
@@ -53,5 +54,15 @@ public class ElevenLabsTenantToolController {
         }
         // Authenticated, so the path value is a well-formed UUID of an existing tenant.
         return handler.handle(request, UUID.fromString(tenantId));
+    }
+
+    @PostMapping(SAVE_DATA_PATH)
+    @Operation(summary = "Store the data collected by the bot for the IVR that follows it (tenant secret)")
+    public ResponseEntity<ElevenLabsToolRequestHandler.ToolResponse> saveData(
+            @PathVariable("tenantId") String tenantId, HttpServletRequest request) throws IOException {
+        if (!authenticator.authenticateTool(tenantId, request.getHeader(SECRET_HEADER), "save-data")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return handler.handleSaveData(request, UUID.fromString(tenantId));
     }
 }

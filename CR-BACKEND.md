@@ -8190,3 +8190,28 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — APPROVE; same uwagi LOW, najlepiej poprawić kolejność zapisu i log `IF` przed commitem.
+
+## Review: BE-338 (`save_data`, niezacommitowane, `feature/tenant-voicebot-config`) — 2026-12-11
+
+Statyczny przegląd diffu; testów nie uruchamiano ponownie (implementer: `mvn verify` zielony, 5784).
+
+### Bugs / Critical Issues
+- **[Medium] `ElevenLabsEscalationService.storeCollected` (ok. 325-337)** — pierwszy `mergeStage` nie sprawdza, czy widok jest pusty (guard `!latest.isEmpty()` dotyczy tylko drugiego zapisu). `deleteBotData` (równoległy `escalate` -> `confirmed`, `stream-end`, końcowy status Twilio) między `collect` a `collectedView` daje `view = {}` i `metadata || {"collected_data": {}}` kasuje dane widoczne dla konsultanta, bez naprawy. Wariant: `view` odczytany przed `escalate`, zapisany po nim; ponowny odczyt jest pusty (hash usunięty), więc na etapie zostaje obraz bez danych `escalate`. Okno wąskie. Poprawka: `if (view.isEmpty()) return;` + test; dla wariantu drugiego np. scalanie klucz po kluczu w `jsonb`.
+- **[Low] `ElevenLabsHandoffStore.saveBotData`** — nie sprawdza `bot-data-closed`. Spóźniony `escalate` (po wznowieniu IVR i wygaśnięciu `resumed`) zapisuje ponownie klucz `bot-data` z danymi osobowymi; `collect` odmawia, ale `bot-data` zostaje do statusu Twilio lub 48 h. Zachowanie sprzed BE-338, ale przeczy komentarzowi "nothing may bring it back".
+
+### Security Concerns
+_None identified._ Trasa ma to samo uwierzytelnianie co `escalate` (ten sam `authenticateTool`, sekret przed odczytem body, 32 KB, sesja filtrowana po tenancie, jednolite 401, OD-16), objęta `/api/webhooks/**` w `SecurityConfig` i `PublicPathsConfig`, brak trasy globalnej, brak wartości w logach. "Budżetu porażek" nie ma na żadnej z tras (świadomie, porażki są tylko liczone).
+
+### Architecture / Pattern Violations
+- **[Latentne, poza zakresem diffu] `SuperAdminBootstrapRunner` + `V123`** — wyjaśnienie `@MockitoBean` w dwóch E2E jest spójne z kodem: po `set_config(..., TRUE)` GUC na połączeniu z puli to `''`, a polityka `pol_app_user_select` robi `''::uuid` (22P02) dla wierszy z `tenant_id`. Dziś produkcja łączy się rolą z BYPASSRLS, więc błędu nie ma; po BE-148 start aplikacji może niedeterministycznie padać. `DESIGN-be148-wp1-inwentarz-java.md` #17 klasyfikuje runner jako "A (nieweryfikowane)", co ta obserwacja podważa. Dopisać do BE-149/BE-150 (np. `NULLIF(current_setting(...), '')` w nowej migracji). Mock w testach ukrywa jedyne pokrycie tego przypadku.
+
+### Improvements & Suggestions
+- **[Low] `ElevenLabsHandoffStore` skrypt `COLLECT`** — limit 20 liczy też obiekty i klucze niezadeklarowane z wcześniejszych wywołań, więc zadeklarowany klucz może zostać po cichu odrzucony (BE-337 tego świadomie unikało); odpowiedź to mimo to `saved`. Zapisy `escalate` nie mają limitu łącznego (bound tylko 32 KB na wywołanie, wymaga sekretu i tokenu).
+- **[Nit]** Klucze w `collected_data` na etapie po `save_data` są małymi literami, także nadpisując oryginalną pisownię z `escalate`.
+- **[Nit]** `save_data` w trakcie `resumeIvr` (po odczycie `botData`) odpowiada `saved`, choć IVR danych nie zobaczy.
+
+### Positive Observations
+Atomowe scalanie w Lua ze sprawdzeniem znacznika zamknięcia (SET przed DEL daje poprawne uporządkowanie), pierwszeństwo `escalate` w obu kolejnościach, `asTenant` z przywróceniem kontekstu, test spóźnionego wywołania i izolacji tenantów. Dokumentacja (URL, nagłówek, body, kody odpowiedzi) zgodna z kodem.
+
+### Summary
+4/5 — approve with fixes (poprawka pustego widoku przed commitem).

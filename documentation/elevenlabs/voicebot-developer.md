@@ -136,7 +136,7 @@ Baza: `/api/supervisor/voicebot-config`
 | `PUT /webhook-secret` | `{secret, version}` (1–512 znaków, bez znaków sterujących) | konfiguracja; 400, 409 |
 | `DELETE /webhook-secret?version=` | | konfiguracja; 400, 409 |
 
-Pola odpowiedzi konfiguracji: `configured`, `aiAgentsAllowed`, `enabled`, `region`, `agentId`, `apiKeyMasked`, `apiKeyConfigured`, `toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`, `maxConcurrentCalls`, `unlimited`, `effectiveMaxConcurrentCalls`, `version`, `updatedAt`, `updatedBy`, `status` (`NOT_CONFIGURED`, `INCOMPLETE`, `DISABLED`, `NOT_ALLOWED`, `ACTIVE`), `warnings`, `toolEscalateUrl`, `postCallUrl`, `toolSecretHeaderName`, `sessionTokenVariable`, `previousToolSecretValidUntil`.
+Pola odpowiedzi konfiguracji: `configured`, `aiAgentsAllowed`, `enabled`, `region`, `agentId`, `apiKeyMasked`, `apiKeyConfigured`, `toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`, `maxConcurrentCalls`, `unlimited`, `effectiveMaxConcurrentCalls`, `version`, `updatedAt`, `updatedBy`, `status` (`NOT_CONFIGURED`, `INCOMPLETE`, `DISABLED`, `NOT_ALLOWED`, `ACTIVE`), `warnings`, `toolEscalateUrl`, `toolSaveDataUrl`, `postCallUrl`, `toolSecretHeaderName`, `sessionTokenVariable`, `previousToolSecretValidUntil`.
 
 **Tryb bota dla edytora IVR (kontrakt dla FE-196).** `GET /api/ivr/voicebot-mode`, JWT, role `SUPERVISOR` i `ADMIN` (`AGENT` 403, brak tokenu 401), tenant wyłącznie z tokenu, bez parametrów. Odpowiedź 200: `{"botMode": "ELEVENLABS_AGENT" | "ASR_NLU"}`. `ELEVENLABS_AGENT` oznacza dokładnie to samo co w trakcie rozmowy (`VoicebotAvailability#isActive`): przełącznik platformy, aktywny tenant, uprawnienie AI, włączona i kompletna konfiguracja. Wtedy w węźle `VOICEBOT` działają: komunikat przed botem, kolejka i wyjścia `next`/`escalate`/`fallback`. `ASR_NLU` oznacza ścieżkę `<Record>`/Whisper. Błąd odczytu konfiguracji daje `ASR_NLU` (jak w trakcie rozmowy).
 
@@ -157,6 +157,19 @@ Uwierzytelnienie: `X-CC-Tool-Secret`, porównanie skrótów SHA-256 w stałym cz
 | 401 | nieznany tenant, brak konfiguracji, brak lub zły sekret (pusta odpowiedź) |
 | 404 | nieznana lub wygasła sesja, sesja innego tenanta |
 | 413 | body ponad 32 KB |
+
+### `POST /api/webhooks/elevenlabs/tools/{tenantId}/save-data` (BE-338)
+
+Uwierzytelnienie, kolejność i limit body jak w `escalate`. Żądanie: `{"session_token": "...", "collected_data": {...}}` (`reason` i `summary` są ignorowane). Nie przekierowuje i nie kolejkuje.
+
+| Status | Znaczenie |
+|---|---|
+| 200 | `{"status": "saved" \| "partial" \| "ignored" \| "failed", "retryAllowed": bool, "message": "..."}`; `partial`: część pól ponad limit nie trafiła na etap; `ignored`: brak niepustych danych albo kontakt nie czeka już na IVR |
+| 400, 401, 404, 413 | jak w `escalate` |
+
+`ElevenLabsEscalationService#saveData` zapisuje tylko, gdy kontakt ma status `IVR`, nie ma znaczników `done`/`resumed`, a dane nie zostały zamknięte. Do hasha `collected` (Redis, atomowo skryptem Lua) trafiają wyłącznie skalary dla kluczy z `bot_variables` węzła (`IvrEngineService#botVariables`), więc limit nie może ich wypchnąć. `botData()` daje IVR te wartości przykryte danymi `escalate`. `deleteBotData` usuwa oba klucze i stawia `bot-data-closed` (48 h); po nim ani `save_data`, ani spóźniony `escalate` nie zapiszą danych. BE-339: kolejna sesja bota tego samego kontaktu musi ten znacznik zdjąć.
+
+Etap `VOICEBOT`: oba narzędzia scalają `collected_data` klucz po kluczu (`ContactEventService#updateVoicebotMetadata`, wiersz pod `FOR UPDATE`, logika w `CollectedDataMerge`). Zapisany klucz nigdy nie znika; klucze `escalate` (pamiętane w `metadata.escalate_keys`) nie są nadpisywane przez `save_data`. Nowe obce klucze wchodzą do 20, klucze z `escalate` i `bot_variables` do 40.
 
 ### `POST /api/webhooks/elevenlabs/post-call/{tenantId}`
 
@@ -204,6 +217,8 @@ Host wynika z regionu (mapa platformy), nigdy z danych tenanta. Nagłówek `xi-a
 | `elevenlabs:poc:handoff:{requested,unconfirmed,done,ivr-redirect}:<contactId>` | 48 h | znaczniki |
 | `elevenlabs:poc:handoff:resumed:<contactId>` | 2 min | TwiML wznowienia IVR po bocie (może zawierać zmienne z komunikatów) |
 | `elevenlabs:poc:handoff:bot-data:<contactId>` | do chwili, gdy IVR nie będzie ich potrzebował (patrz DEPLOYMENT.md 31.1); TTL 48 h jako zabezpieczenie | `reason`, `summary`, skalarne `collected_data` dla zmiennych `bot_*` (dane osobowe); ponowiony `escalate` scala dane (ostatnia niepusta wartość) |
+| `elevenlabs:poc:handoff:collected:<contactId>` | jak `bot-data`; TTL 48 h | hash: wartości `save_data` dla kluczy z `bot_variables` (dane osobowe) |
+| `elevenlabs:poc:handoff:bot-data-closed:<contactId>` | 48 h | znacznik: danych nie wolno już zapisać |
 | `ivr:bot-answer:<callSid>` | 2 min | odpowiedź na żądanie, które uruchomiło bota; zwracana przy ponowionym DTMF, usuwana po powrocie z bota |
 | `rate:voicebot:tool-secret-rotate:<tenantId>` | okno 1 h | limit rotacji |
 | `rate:voicebot:connection-test:<tenantId>` | okno 1 min | limit testów |

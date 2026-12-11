@@ -7,6 +7,7 @@ import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.AppUser.UserRole;
 import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotSlotService;
+import com.contactcenter.infrastructure.config.SuperAdminBootstrapRunner;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.infrastructure.persistence.converter.EncryptedStringConverter;
 import com.contactcenter.security.JwtService;
@@ -197,6 +198,12 @@ class ElevenLabsPocFlowE2ETest {
         registry.add("voicebot.platform.base-urls.US", ELEVENLABS::url);
     }
 
+    /**
+     * Not under test here. It queries app_user without a tenant: under this restricted role, on a connection that
+     * startup code has used for a tenant of the shared database, that fails and depends on the order of test classes.
+     */
+    @MockitoBean
+    private SuperAdminBootstrapRunner superAdminBootstrap;
     @MockitoBean(name = "taskScheduler")
     private TaskScheduler taskScheduler;
     @MockitoSpyBean
@@ -1319,6 +1326,212 @@ class ElevenLabsPocFlowE2ETest {
         JsonNode collected = voicebotMetadata(call.contactId).path("collected_data");
         assertThat(collected.path("inne").asString()).isEqualTo("I-S337");
         assertThat(collected.path("lista").asString()).contains("L-S337");
+    }
+
+    // =========================================================================
+    // BE-338: tool save_data
+    // =========================================================================
+
+    private HttpResponse<String> saveData(UUID tenant, String secret, String token, Map<String, ?> collected) {
+        return send(json("/api/webhooks/elevenlabs/tools/" + tenant + "/save-data",
+                JSON.writeValueAsString(Map.of("session_token", token, "collected_data", collected)))
+                .header("X-CC-Tool-Secret", secret));
+    }
+
+    /** @return the status the agent's LLM reads */
+    private String saveData(BotCall call, Map<String, ?> collected) {
+        HttpResponse<String> response = saveData(POC_TENANT, TOOL_SECRET, call.token, collected);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return JSON.readTree(response.body()).path("status").asString();
+    }
+
+    /** All three outputs play the bot variables and then queue; "next" may instead stop in a menu. */
+    private void useTreeReadingBotData(String next) {
+        String definition = """
+                {"entry_node_id":"bot","nodes":[
+                 {"node_id":"bot","type":"VOICEBOT","queue_id":"%1$s","bot_variables":["numer","segment"],
+                  "options":[{"key":"next","next_node_id":"%2$s"},{"key":"escalate","next_node_id":"say"},
+                             {"key":"fallback","next_node_id":"say"}]},
+                 {"node_id":"say","type":"PLAY_AUDIO",
+                  "prompt":"Dane [${bot_numer}] [${bot_segment}] [${bot_reason}] [${bot_summary}]",
+                  "options":[{"key":"next","next_node_id":"q"}]},
+                 {"node_id":"menu","type":"MENU","prompt":"Menu [${bot_numer}]",
+                  "options":[{"key":"1","next_node_id":"say"}]},
+                 {"node_id":"q","type":"QUEUE_TRANSFER","queue_id":"%1$s"}]}""".formatted(POC_QUEUE, next);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+    }
+
+    private boolean anyBotDataStored(UUID contact) {
+        return botDataStored(contact) || redis.hasKey("elevenlabs:poc:handoff:collected:" + contact);
+    }
+
+    @Test
+    @DisplayName("BE-338: save_data + end_call + next: zmienne bot_* w wezle docelowym, bot_reason i bot_summary puste")
+    void savedDataReachesTheNextOutput() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        ch.qos.logback.classic.Logger application =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger("com.contactcenter");
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        application.addAppender(logs);
+        try {
+            assertThat(saveData(call, Map.of("Numer", "stary-S338"))).isEqualTo("saved");
+            assertThat(saveData(call, Map.of("numer", "N-S338", "segment", "vip-S338", "inne", "I-S338")))
+                    .isEqualTo("saved");
+            // the tool moves and queues nothing
+            assertThat(status(call.contactId)).isEqualTo("IVR");
+            assertThat(published(call.contactId)).isEmpty();
+            verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+            endCall(call);
+
+            assertThat(streamEnd(call))
+                    .contains("<Say language=\"pl-PL\">Dane [N-S338] [vip-S338] [] []</Say>");
+
+            assertThat(published(call.contactId)).singleElement()
+                    .satisfies(message -> assertThat(message.toString()).doesNotContain("S338", "bot_"));
+            assertThat(new ArrayList<>(logs.list)).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(line -> line.contains("S338"));
+        } finally {
+            application.detachAppender(logs);
+        }
+        assertThat(voicebotMetadata(call.contactId).path("collected_data").path("inne").asString())
+                .isEqualTo("I-S338");
+        assertThat(anyBotDataStored(call.contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-338: bez wywolania save_data zmienne sa puste, a przeplyw dziala")
+    void nextOutputWithoutSavedData() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        endCall(call);
+
+        assertThat(streamEnd(call)).contains("<Say language=\"pl-PL\">Dane [] [] [] []</Say>",
+                "contact-" + call.contactId);
+    }
+
+    @Test
+    @DisplayName("BE-338: dane zapisane przed zerwaniem rozmowy sa dostepne na fallback")
+    void savedDataReachesTheFallbackOutput() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        assertThat(saveData(call, Map.of("numer", "F-1"))).isEqualTo("saved");
+        ELEVENLABS.conversation(call.conversationId, "done", "Error: provider failure");
+
+        assertThat(streamEnd(call)).contains("<Say language=\"pl-PL\">Dane [F-1] [] [] []</Say>");
+    }
+
+    @Test
+    @DisplayName("BE-338: escalate ma pierwszenstwo przed save_data, takze gdy save_data przyjdzie pozniej")
+    void escalateWinsOverSavedData() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        assertThat(saveData(call, Map.of("numer", "z-save", "segment", "vip"))).isEqualTo("saved");
+        assertThat(JSON.readTree(send(json("/api/webhooks/elevenlabs/tools/" + POC_TENANT + "/escalate",
+                JSON.writeValueAsString(Map.of("session_token", call.token, "reason", "R", "summary", "S",
+                        "collected_data", Map.of("Numer", "z-escalate"))))
+                .header("X-CC-Tool-Secret", TOOL_SECRET)).body()).path("status").asString())
+                .isEqualTo("transferred");
+        assertThat(saveData(call, Map.of("numer", "po-fakcie"))).isEqualTo("saved");
+
+        assertThat(streamEnd(call)).contains("<Say language=\"pl-PL\">Dane [z-escalate] [vip] [R] [S]</Say>");
+
+        JsonNode collected = voicebotMetadata(call.contactId).path("collected_data");
+        assertThat(collected.path("Numer").asString()).isEqualTo("z-escalate");
+        assertThat(collected.has("numer")).isFalse();
+        assertThat(collected.path("segment").asString()).isEqualTo("vip");
+    }
+
+    @Test
+    @DisplayName("BE-338: rownolegle save_data na prawdziwej bazie nie gubia kluczy na etapie VOICEBOT")
+    void parallelSaveDataLosesNothing() throws Exception {
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            List<Future<String>> answers = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                String key = "pole_" + i;
+                answers.add(pool.submit(() -> saveData(call, Map.of(key, "x"))));
+            }
+            for (Future<String> answer : answers) {
+                assertThat(answer.get(30, TimeUnit.SECONDS)).isEqualTo("saved");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(voicebotMetadata(call.contactId).path("collected_data").size()).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("BE-338: spoznione save_data po wznowieniu IVR nie zmienia zmiennych i nie odtwarza danych w Redis")
+    void lateSaveDataChangesNothing() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("menu");
+        BotCall call = callTheBot();
+        assertThat(saveData(call, Map.of("numer", "przed"))).isEqualTo("saved");
+        endCall(call);
+        assertThat(streamEnd(call)).contains("Menu [przed]");
+        // the short-lived "resumed" mark is gone and the contact is still in IVR
+        redis.delete("elevenlabs:poc:handoff:resumed:" + call.contactId);
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+
+        assertThat(saveData(call, Map.of("numer", "po", "segment", "po"))).isEqualTo("ignored");
+
+        assertThat(anyBotDataStored(call.contactId)).isFalse();
+        assertThat(dtmf(call, "1")).contains("<Say language=\"pl-PL\">Dane [przed] [] [] []</Say>");
+        assertThat(saveData(call, Map.of("numer", "po"))).isEqualTo("ignored");
+        assertThat(anyBotDataStored(call.contactId)).isFalse();
+        assertThat(voicebotMetadata(call.contactId).path("collected_data").path("numer").asString())
+                .isEqualTo("przed");
+    }
+
+    @Test
+    @DisplayName("BE-338: zly sekret i nieznany tenant = identyczne 401; sesja innego tenanta jak nieznana (404)")
+    void saveDataAuthentication() {
+        BotCall call = callTheBot();
+        Map<String, String> data = Map.of("numer", "1");
+
+        HttpResponse<String> wrongSecret = saveData(POC_TENANT, "zly-sekret", call.token, data);
+        HttpResponse<String> unknownTenant = saveData(UUID.randomUUID(), TOOL_SECRET, call.token, data);
+        HttpResponse<String> noConfiguration = saveData(OTHER_TENANT, TOOL_SECRET, call.token, data);
+
+        assertThat(List.of(wrongSecret, unknownTenant, noConfiguration)).allSatisfy(response -> {
+            assertThat(response.statusCode()).isEqualTo(401);
+            assertThat(response.body()).isEmpty();
+        });
+        seedVoicebotConfig(OTHER_TENANT);
+        try {
+            configProvider.invalidate(OTHER_TENANT);
+            assertThat(saveData(OTHER_TENANT, TOOL_SECRET, call.token, data).statusCode()).isEqualTo(404);
+        } finally {
+            db.update("DELETE FROM tenant_voicebot_config WHERE tenant_id = ?", OTHER_TENANT);
+            db.update("UPDATE tenant SET ai_agents_enabled = FALSE WHERE tenant_id = ?", OTHER_TENANT);
+            configProvider.invalidate(OTHER_TENANT);
+        }
+        assertThat(anyBotDataStored(call.contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-338: wylaczona konfiguracja jak escalate - zly sekret 401, poprawny zapisuje (rozmowa w toku)")
+    void saveDataWithDisabledConfiguration() {
+        BotCall call = callTheBot();
+        db.update("UPDATE tenant_voicebot_config SET enabled = FALSE WHERE tenant_id = ?", POC_TENANT);
+        try {
+            configProvider.invalidate(POC_TENANT);
+            assertThat(saveData(POC_TENANT, "zly-sekret", call.token, Map.of("numer", "1")).statusCode())
+                    .isEqualTo(401);
+            assertThat(saveData(call, Map.of("numer", "1"))).isEqualTo("saved");
+        } finally {
+            db.update("UPDATE tenant_voicebot_config SET enabled = TRUE WHERE tenant_id = ?", POC_TENANT);
+            configProvider.invalidate(POC_TENANT);
+        }
     }
 
     private boolean botDataStored(UUID contact) {

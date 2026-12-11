@@ -2266,14 +2266,15 @@ Po `escalate` węzły `IF`, `SWITCH`, `SET` i komunikaty widzą `bot_reason`, `b
 - Klucz: `a-z`, `0-9`, `_`, 1-40 znaków, najwyżej 20, bez powtórzeń; `reason` i `summary` są zarezerwowane. Błąd daje
   HTTP 400 przy zapisie drzewa. Dopasowanie do `collected_data` nie rozróżnia wielkości liter; obiekty i tablice są
   pomijane. Klucze niezadeklarowane nie tworzą zmiennych (konsultant nadal widzi całe `collected_data`).
-- Brak danych to pusty tekst (`IS_EMPTY` działa). Po `next` danych jeszcze nie ma (BE-338), po `fallback` zwykle też.
+- Brak danych to pusty tekst (`IS_EMPTY` działa). Po `next` i `fallback` dane są tylko te, które agent zdążył zapisać
+  narzędziem `save_data` (BE-338, opis niżej); `bot_reason` i `bot_summary` są tam puste.
 - Zmienna ustawiona wcześniej przez drzewo (`SET`, `COLLECT_DTMF`) o tej samej nazwie zachowuje wartość.
 - `SWITCH` porównuje dokładnie (wielkość liter, polskie znaki). Dla klucza o skończonym zbiorze wartości **wymień je w
   opisie pola narzędzia w agencie** (np. `Segment klienta. Dokładnie jedna z wartości: vip, standard.`) i ustaw opcję
   `default`.
 - Wartości pisze model na podstawie słów rozmówcy: nie są rozwijane jak `${...}`, nie mogą być wyrażeniem
   `MATCHES_REGEX`, nie trafiają do logów ani do wiadomości kolejki (także wartości wyliczone z nich przez `SET`).
-- Dane narzędzia leżą w Redis (`elevenlabs:poc:handoff:bot-data:<contactId>`) tylko tak długo, jak IVR może ich
+- Dane narzędzi leżą w Redis (`elevenlabs:poc:handoff:{bot-data,collected}:<contactId>`) tylko tak długo, jak IVR może ich
   potrzebować. Usuwane po utrwaleniu wznowienia IVR, po zakolejkowaniu bez powrotu do IVR, przy rozłączeniu po
   `end_call`, po komunikacie o braku połączenia i po końcowym statusie Twilio (wymaga `?tenantId=` w StatusCallback).
   Dopóki kontakt jest w `IVR` (odrzucony lub niepotwierdzony redirect, ponowienie) zostają. TTL 48 h to
@@ -2321,7 +2322,7 @@ krótki maksymalny czas rozmowy (np. 30 s).
 #### Adresy i sekrety per tenant (BE-325, BE-326): docelowy sposób konfiguracji
 
 Każdy tenant ma własne trasy z `tenantId` w adresie i własne sekrety; formularz Konfiguracja AI → Voicebot pokazuje oba adresy
-(`toolEscalateUrl`, `postCallUrl`) i nagłówek, a sekrety ustawia administrator tenanta (rotacja sekretu narzędzia, sekret
+(`toolEscalateUrl`, `toolSaveDataUrl`, `postCallUrl`) i nagłówek, a sekrety ustawia administrator tenanta (rotacja sekretu narzędzia, sekret
 webhooka). Poniższe dwie tabele ("Narzędzie `escalate`" i "Post-call webhook") opisują stare trasy PoC na globalnych sekretach
 (`ELEVENLABS_*`, działają tylko przy `ELEVENLABS_POC_ENABLED=true`, do usunięcia w BE-333); parametry body, prompt i tabela
 odpowiedzi są takie same dla tras per tenant.
@@ -2332,6 +2333,8 @@ odpowiedzi są takie same dla tras per tenant.
 | Uwierzytelnienie | nagłówek `X-CC-Tool-Secret` (typ **Secret**) = sekret narzędzia z rotacji w panelu (pokazywany raz) | HMAC (`ElevenLabs-Signature: t=<sek>,v0=<hex>` = HMAC-SHA256 z `<t>.<surowe body>`), sekret webhooka z ElevenLabs wklejony do panelu (`PUT /api/supervisor/voicebot-config/webhook-secret`) |
 | Limit body | 32 KB (413 powyżej) | 2 MB (413 powyżej) |
 
+- Narzędzie `save_data` (BE-338): adres `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/save-data`, ten sam
+  nagłówek, sekret i limit body co `escalate`.
 - `<tenantId>` to UUID tenanta (formularz podaje gotowy adres); adres jednego tenanta z sekretem innego tenanta daje 401.
 - Sekret narzędzia: po rotacji w panelu stary działa jeszcze do końca okna przejściowego (domyślnie 24 h,
   `VOICEBOT_TOOL_SECRET_GRACE`), więc narzędzie w agencie można podmienić bez przerwy.
@@ -2436,6 +2439,74 @@ odczyt (`twilio.live-call.connect-timeout-ms` / `read-timeout-ms`); w jednym wyw
 do ok. 10 s plus zapisy w bazie. Równoległe wywołanie czeka na pierwsze do 12 s. Status `unconfirmed` oznacza, że Twilio
 nie potwierdziło przekierowania; backend sam sprawdza konferencję przez ok. 2,5 min i kolejkuje kontakt dopiero, gdy ją
 znajdzie.
+
+#### Narzędzie webhook `save_data` w panelu ElevenLabs (BE-338)
+
+Drugie narzędzie typu **Webhook**: przekazuje dane potrzebne drzewu IVR po bocie. Bez niego po `end_call` zmienne `bot_*`
+są puste. Istnieje tylko trasa per tenant (bez wariantu globalnego PoC).
+
+| Ustawienie | Wartość |
+|---|---|
+| Nazwa (`name`) | `save_data` |
+| Opis (`description`) | `Zapisuje dane podane przez klienta, aby system mógł z nich skorzystać po zakończeniu rozmowy z Tobą. Nie przekazuje rozmowy i jej nie kończy. Wywołaj przed End call.` |
+| Metoda (`method`) | `POST` |
+| URL (`url`) | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/save-data` (w panelu aplikacji pole API `toolSaveDataUrl`; dopóki formularz go nie pokazuje (FE-197), to adres `escalate` z końcówką `save-data`) |
+| Content type | `application/json` |
+| Nagłówek (`request_headers`) | nazwa `X-CC-Tool-Secret`, typ **Secret**, ten sam sekret co w narzędziu `escalate` |
+| Limit odpowiedzi (`response_timeout_secs`) | `20` |
+| Wykonanie (`execution_mode`) | `immediate` (nie `async`: agent ma dostać odpowiedź, zanim zakończy rozmowę) |
+| Zapowiedź przed narzędziem (`pre_tool_speech`) | `off` |
+| Przerywanie (`interruption_mode`) | `allow` |
+| Obsługa błędów (`tool_error_handling_mode`) | `passthrough` |
+
+Opis ciała żądania (body description; ElevenLabs odrzuca pusty opis):
+
+```text
+Dane podane przez klienta w tej rozmowie: token sesji i zebrane pola.
+```
+
+Parametry body (każdy opis jest wymagany, ElevenLabs odrzuca pusty):
+
+| Nazwa | Typ | Wymagany | Typ wartości | Opis / wartość |
+|---|---|---|---|---|
+| `session_token` | string | tak | **Dynamic variable** `cc_session_token` | w tym typie wartości wpisujesz tylko nazwę zmiennej; gdy formularz żąda też opisu: `Token sesji rozmowy nadany przez system.` |
+| `collected_data` | object | tak | LLM Prompt | `Dane podane przez klienta w tej rozmowie. Wypełnij tylko te, które klient faktycznie podał, aktualnymi wartościami.` |
+
+Właściwości obiektu `collected_data` (wszystkie string, niewymagane, typ wartości LLM Prompt). Nazwy muszą odpowiadać `bot_variables`
+węzła `VOICEBOT` (dopasuj do swojej firmy):
+
+| Nazwa | Opis |
+|---|---|
+| `numer_zamowienia` | `Numer zamówienia podany przez klienta, same znaki numeru.` |
+| `kwota` | `Kwota wymieniona w rozmowie, cyframi, z walutą, np. 1249,50 zł.` |
+| `data` | `Data wymieniona w rozmowie w formacie RRRR-MM-DD.` |
+| `telefon_kontaktowy` | `Numer telefonu do kontaktu, jeśli klient podał inny niż ten, z którego dzwoni.` |
+
+Dla klucza o skończonym zbiorze wartości dopisz je w opisie, np. `Segment klienta. Dokładnie jedna z wartości: vip,
+standard.` (`SWITCH` porównuje dokładnie).
+
+Dopisek do promptu agenta (osobny blok, obok „Przekazanie do konsultanta”):
+
+```text
+## Zapisywanie danych
+Gdy klient poda lub poprawi którąś z danych (np. numer zamówienia), wywołaj narzędzie save_data od razu, a przed
+zakończeniem rozmowy narzędziem End call zawsze wywołaj save_data z kompletem podanych danych i poczekaj na odpowiedź.
+Nie mów klientowi o zapisywaniu. Nie wymyślaj wartości. Jeśli klient nie podał żadnych danych, nie wywołuj save_data.
+```
+
+Odpowiedzi: 200 `{"status":"saved|partial|ignored|failed","retryAllowed":bool,"message":"..."}` (`partial`: część pól ponad limit nie
+trafiła do konsultanta; `ignored`: brak danych albo rozmowa poszła już dalej), 401 (brak lub zły sekret), 404 (nieznana lub wygasła sesja, np. rozmowa testowa z panelu), 400 (brak
+`session_token`), 413 (body ponad 32 KB).
+
+- Narzędzie niczego nie przekierowuje ani nie kolejkuje. Dane trafiają do zmiennych `bot_*` na wyjściach `next`,
+  `fallback` i `escalate` oraz na kartę kontaktu dla konsultanta (`collected_data`).
+- Kolejne wywołania scalają klucze, ostatnia niepusta wartość wygrywa (klucz 64, wartość 200 znaków). Wartości
+  z `collected_data` narzędzia `escalate` mają pierwszeństwo.
+- Limit: konsultant widzi do 20 kluczy; klucze z `bot_variables` i z `escalate` mieszczą się także ponad ten limit
+  (łącznie do 40). Zmienne IVR z `bot_variables` nie są gubione przez limit.
+- `bot_reason` i `bot_summary` pochodzą tylko z `escalate`, więc po `next` są puste.
+- **Ograniczenie:** o wywołaniu decyduje model. Gdy je pominie albo klient rozłączy się wcześniej, zmienne po `next`
+  i `fallback` są puste, więc drzewo musi to obsłużyć (`IS_EMPTY`, opcja `default`).
 
 #### Post-call webhook (BE-307): transkrypt i dane rozmowy
 

@@ -267,7 +267,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-335 | Właściciel: sprawdzić minimalne uprawnienia klucza ElevenLabs (`convai_read`) | ⬜ Do zrobienia |
 | BE-336 | Węzeł `VOICEBOT` z agentem ElevenLabs: wyjścia `next`/`escalate`/`fallback` i komunikat TTS | ✅ Zrobione |
 | BE-337 | Dane zebrane przez bota jako zmienne IVR (`bot_*`) | ✅ Zrobione |
-| BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ⬜ Do zrobienia |
+| BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ✅ Zrobione |
 | BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ⬜ Do zrobienia |
 | BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ⬜ Do zrobienia |
 
@@ -8563,6 +8563,8 @@ backend/app/src/test/java/com/contactcenter/
 
 **Kontekst:** pod `cc_app` (`NOBYPASSRLS`) ścieżki bez GUC dają „0 wierszy” (świeże połączenie) albo błąd 22P02 (po pierwszym użyciu połączenia GUC = `''`) — niedeterministycznie (E4, DB-074). Pozycje z `DESIGN-be148-wp1-inwentarz-java.md` (numery #… tamże; nie edytować pliku). Mechanizm dla ścieżek znających tenanta = jawny GUC w tej samej transakcji (`set_tenant_context`) z identyfikatora z żądania/tokenu/zdarzenia; dla ścieżek z nieznanym tenantem = funkcje `SECURITY DEFINER` z DB-083.
 
+**Uwaga z code review BE-338 (2026-12-11):** `SuperAdminBootstrapRunner` (start aplikacji) odpytuje `app_user` bez GUC tenanta; na połączeniu z puli po wcześniejszym `set_config(..., TRUE)` GUC jest pustym tekstem, a polityka `pol_app_user_select` (V123) rzutuje `''::uuid` (22P02). Pod `cc_app` start aplikacji może więc padać niedeterministycznie; w inwentarzu BE-148 (#17) runner jest oznaczony jako bezpieczny („nieweryfikowane”). Dotąd maskuje to BYPASSRLS oraz `@MockitoBean SuperAdminBootstrapRunner` w dwóch testach E2E voicebota. Do rozważenia: `NULLIF(current_setting(...), '')` w nowej migracji albo jawny GUC w runnerze.
+
 **Zakres (ścieżki; klasa B = Java, C = definer):**
 - **#23 logowanie tenantowe** (`AuthServiceImpl#login` → `UserServiceImpl#findAuthenticatableUser:475`, `AppUserRepository#findByTenantIdAndEmailAndActiveTrue`) — GUC = `tenantId` z żądania PRZED lookupem, w transakcji obejmującej lookup i późniejsze `findById`; zmiana kontraktu z Javadoc `AppUserRepository` („nie wołaj `set_tenant_context` przy logowaniu”).
 - **#24 logowanie SUPER_ADMIN** (`findAuthenticatableGlobalUser`, `tenant_id IS NULL`) — odporność na `''` (22P02 mimo filtra `IS NULL`; pomiar z inwentarza).
@@ -13988,7 +13990,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-337
-**Status:** ⬜ Do zrobienia (założony 2026-12-10; EPIC-35)
+**Status:** ✅ Zrobione (2026-12-11; code review z poprawkami; próba na local-demo: numer zamówienia podany botowi przeczytany po wyjściu `next`; EPIC-35)
 **Blokuje:** brak
 **Agent:** `backend-dev-expert`
 

@@ -19,6 +19,9 @@ public interface VoicebotConfigService {
     /** Path (below the application base URL) of the {@code escalate} tool of the tenant (BE-325). */
     String TOOL_ESCALATE_PATH = "/api/webhooks/elevenlabs/tools/%s/escalate";
 
+    /** Path (below the application base URL) of the {@code save_data} tool of the tenant (BE-338). */
+    String TOOL_SAVE_DATA_PATH = "/api/webhooks/elevenlabs/tools/%s/save-data";
+
     /** Path (below the application base URL) of the post-call webhook of the tenant (BE-326). */
     String POST_CALL_PATH = "/api/webhooks/elevenlabs/post-call/%s";
 

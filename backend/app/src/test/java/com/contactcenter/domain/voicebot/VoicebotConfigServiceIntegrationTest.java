@@ -227,6 +227,8 @@ class VoicebotConfigServiceIntegrationTest {
         assertThat(created.updatedAt()).isNotNull();
         assertThat(read.agentId()).isEqualTo(AGENT);
         assertThat(read.maxConcurrentCalls()).isEqualTo(4);
+        assertThat(read.toolSaveDataUrl())
+                .isEqualTo("https://cc.example.com/api/webhooks/elevenlabs/tools/" + tenant + "/save-data");
         assertThat(read.toolEscalateUrl())
                 .isEqualTo("https://cc.example.com/api/webhooks/elevenlabs/tools/" + tenant + "/escalate");
 

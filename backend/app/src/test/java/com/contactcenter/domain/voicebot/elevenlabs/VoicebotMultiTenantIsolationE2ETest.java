@@ -12,6 +12,7 @@ import com.contactcenter.domain.user.AppUser.UserRole;
 import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
 import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
 import com.contactcenter.domain.voicebot.VoicebotSlotService;
+import com.contactcenter.infrastructure.config.SuperAdminBootstrapRunner;
 import com.contactcenter.infrastructure.persistence.converter.EncryptedStringConverter;
 import com.contactcenter.security.JwtService;
 import com.contactcenter.support.ClickHouseTestContainer;
@@ -210,6 +211,12 @@ class VoicebotMultiTenantIsolationE2ETest {
         registry.add("voicebot.platform.base-urls.US", ELEVENLABS::url);
     }
 
+    /**
+     * Not under test here. It queries app_user without a tenant: under this restricted role, on a connection that
+     * startup code has used for a tenant of the shared database, that fails and depends on the order of test classes.
+     */
+    @MockitoBean
+    private SuperAdminBootstrapRunner superAdminBootstrap;
     @MockitoBean(name = "taskScheduler")
     private TaskScheduler taskScheduler;
     @MockitoSpyBean

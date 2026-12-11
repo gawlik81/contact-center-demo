@@ -89,6 +89,7 @@ class VoicebotSecretsControllerMvcTest {
                 Instant.parse("2026-12-10T10:00:00Z"), true, null, true, null, 7L, Instant.parse("2026-12-10T10:00:00Z"),
                 UUID.fromString("22222222-2222-2222-2222-222222222222"), "DISABLED", List.of(),
                 "https://cc.example.com/api/webhooks/elevenlabs/tools/" + TENANT + "/escalate",
+                "https://cc.example.com/api/webhooks/elevenlabs/tools/" + TENANT + "/save-data",
                 "https://cc.example.com/api/webhooks/elevenlabs/post-call/" + TENANT,
                 "X-CC-Tool-Secret", "cc_session_token", null);
     }

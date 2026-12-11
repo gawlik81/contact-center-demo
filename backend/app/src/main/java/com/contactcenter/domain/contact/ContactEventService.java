@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /**
  * Serwis zarządzający historią etapów kontaktu (contact_event).
@@ -66,6 +67,15 @@ public interface ContactEventService {
      * @throws RuntimeException when the write failed
      */
     boolean mergeVoicebotMetadataOrThrow(UUID contactId, UUID tenantId, Map<String, Object> patch);
+
+    /**
+     * Rewrites the metadata of the newest VOICEBOT stage from its current value, atomically, for values that must be
+     * merged below the top level (BE-338).
+     *
+     * @return false only when there is no such stage
+     * @throws RuntimeException when the write failed
+     */
+    boolean updateVoicebotMetadata(UUID contactId, UUID tenantId, UnaryOperator<Map<String, Object>> change);
 
     /**
      * Zamyka ostatni otwarty etap VOICEBOT dla kontaktu.

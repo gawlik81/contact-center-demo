@@ -66,6 +66,9 @@ public record VoicebotConfigResponse(
         @Schema(description = "Address to paste into the ElevenLabs agent tool 'escalate'; null when BASE_URL_NOT_CONFIGURED", nullable = true)
         String toolEscalateUrl,
 
+        @Schema(description = "Address to paste into the ElevenLabs agent tool 'save_data'; null when BASE_URL_NOT_CONFIGURED", nullable = true)
+        String toolSaveDataUrl,
+
         @Schema(description = "Address to paste into the ElevenLabs post-call webhook; null when BASE_URL_NOT_CONFIGURED", nullable = true)
         String postCallUrl,
 

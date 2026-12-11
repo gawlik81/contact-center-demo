@@ -26,11 +26,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /**
  * Moves the caller from the bot to the human queue, the same way an IVR queue transfer does: on the agent's
@@ -68,6 +71,21 @@ public class ElevenLabsEscalationService {
         /** Nothing was queued; calling again may succeed. */
         FAILED_RETRYABLE,
         /** Nothing was queued and calling again will not help. */
+        FAILED,
+        /** Unknown or expired session token, or a session of another tenant. */
+        UNKNOWN_SESSION
+    }
+
+    /** Result of the {@code save_data} tool (BE-338). */
+    public enum SaveOutcome {
+        SAVED,
+        /** Stored, but some items did not fit the limit of what the consultant sees; IVR variables are all kept. */
+        PARTIAL,
+        /** The call had no non-empty value in {@code collected_data}. */
+        NO_DATA,
+        /** The contact no longer waits for the IVR: nothing was stored. */
+        TOO_LATE,
+        /** Redis or the database failed; calling again may succeed. */
         FAILED,
         /** Unknown or expired session token, or a session of another tenant. */
         UNKNOWN_SESSION
@@ -253,6 +271,96 @@ public class ElevenLabsEscalationService {
                 discardBotDataIfNeverResumed(owned);
             }
         }
+    }
+
+    /**
+     * The agent's {@code save_data} tool (BE-338): data for the IVR that resumes at {@code next} or {@code fallback}.
+     * Stored like the data of {@code escalate} (which takes precedence) and on the VOICEBOT stage; the call is not
+     * moved and nothing is queued. Never throws; sets and restores TenantContext itself.
+     *
+     * @param expectedTenantId the tenant of the URL the tool secret was verified for
+     * @param context          only its {@code collected_data} is used
+     */
+    public SaveOutcome saveData(UUID expectedTenantId, String sessionToken, ElevenLabsHandoffContext context) {
+        UUID contactId = null;
+        try {
+            ElevenLabsBotSession session = sessionStore.find(sessionToken)
+                    .filter(found -> found.tenantId().equals(expectedTenantId))
+                    .orElse(null);
+            if (session == null) {
+                log.warn("[ElevenLabs] save_data: unknown session");
+                return SaveOutcome.UNKNOWN_SESSION;
+            }
+            contactId = session.contactId();
+            if (context.collectedData().isEmpty()) {
+                return SaveOutcome.NO_DATA;
+            }
+            SaveOutcome[] result = {SaveOutcome.TOO_LATE};
+            asTenant(session.tenantId(), () -> {
+                if (!waitsForTheIvr(session)) {
+                    return;
+                }
+                Set<String> declared = ivrEngineService.botVariables(
+                        session.tenantId(), session.ivrTreeId(), session.ivrNodeId());
+                Map<String, String> variables = new LinkedHashMap<>(context.scalarData());
+                variables.keySet().retainAll(declared);
+                if (handoffStore.collect(session.contactId(), variables)) {
+                    int omitted = storeCollected(session, context, declared);
+                    result[0] = omitted == 0 ? SaveOutcome.SAVED : SaveOutcome.PARTIAL;
+                }
+            });
+            // No values in the log: they are what the caller said
+            log.info("[ElevenLabs] save_data: contactId={}, outcome={}, items={}",
+                    contactId, result[0], context.collectedData().size());
+            return result[0];
+        } catch (Exception e) {
+            // Class name only: Redis errors can quote the key, which contains the session token.
+            log.error("[ElevenLabs] save_data failed: contactId={}, error={}", contactId, e.getClass().getSimpleName());
+            return SaveOutcome.FAILED;
+        }
+    }
+
+    /**
+     * False once the call has been queued, completed or taken back by the IVR. The contact stays in IVR after a resume,
+     * so the marks are checked too; the store refuses the write itself when the data was dropped in the meantime.
+     */
+    private boolean waitsForTheIvr(ElevenLabsBotSession session) {
+        UUID contactId = session.contactId();
+        return !handoffStore.isDone(contactId)
+                && handoffStore.resumedTwiml(contactId).isEmpty()
+                && contactService.findContactEntity(contactId, session.tenantId())
+                        .map(contact -> "IVR".equals(contact.getStatus())).orElse(false);
+    }
+
+    /**
+     * What this call told, for the consultant. Merged into the stage, never replacing it, so it cannot lose or undo
+     * what another call has written. A failure is thrown: the agent is told to try again.
+     *
+     * @return number of items that did not fit
+     */
+    private int storeCollected(ElevenLabsBotSession session, ElevenLabsHandoffContext context, Set<String> declared) {
+        // scalars first (lower-case keys), then objects and arrays, which the IVR cannot use
+        Map<String, String> items = new LinkedHashMap<>(context.scalarData());
+        context.collectedData().forEach((key, value) -> {
+            if (!items.containsKey(key.toLowerCase(Locale.ROOT))) {
+                items.put(key, value);
+            }
+        });
+        Map<String, Object> patch = Map.of(ElevenLabsVoicebot.META_BOT_PROVIDER, ElevenLabsVoicebot.BOT_PROVIDER,
+                CollectedDataMerge.DATA, items);
+        // objects and arrays the per-call limit of the context has already cut off
+        int cut = Math.max(0, context.collectedData().size() + context.omittedEntries() - items.size());
+        int[] omitted = {cut};
+        UnaryOperator<Map<String, Object>> change = current -> {
+            CollectedDataMerge.Result merged = CollectedDataMerge.merge(current, patch, false, declared);
+            omitted[0] = cut + merged.omitted();
+            return merged.metadata();
+        };
+        if (!contactEventService.updateVoicebotMetadata(session.contactId(), session.tenantId(), change)) {
+            contactEventService.openVoicebot(session.contactId(), session.tenantId(), null, null,
+                    change.apply(Map.of()));
+        }
+        return omitted[0];
     }
 
     /**
@@ -732,8 +840,20 @@ public class ElevenLabsEscalationService {
     /** Best effort: a consultant without context is better than a caller without a consultant. */
     private void storeContext(ElevenLabsBotSession session, ElevenLabsHandoffContext context) {
         Map<String, Object> metadata = context.toStageMetadata();
-        if (!contactEventService.mergeVoicebotMetadata(session.contactId(), session.tenantId(), metadata)) {
-            contactEventService.openVoicebot(session.contactId(), session.tenantId(), null, null, metadata);
+        // Merged into the stage: what save_data told earlier stays, the values of this call win (BE-338)
+        UnaryOperator<Map<String, Object>> change =
+                current -> CollectedDataMerge.merge(current, metadata, true, Set.of()).metadata();
+        boolean stored = false;
+        try {
+            stored = contactEventService.updateVoicebotMetadata(session.contactId(), session.tenantId(), change);
+        } catch (Exception e) {
+            // Class name only: the metadata holds what the caller said and SQL errors may quote it.
+            log.warn("[ElevenLabs] VOICEBOT stage not updated: contactId={}, error={}",
+                    session.contactId(), e.getClass().getSimpleName());
+        }
+        if (!stored) {
+            contactEventService.openVoicebot(session.contactId(), session.tenantId(), null, null,
+                    change.apply(Map.of()));
         }
     }
 

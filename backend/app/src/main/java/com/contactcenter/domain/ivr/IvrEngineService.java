@@ -4,6 +4,7 @@ import com.contactcenter.domain.routing.IncomingCallRoutingService;
 
 import java.util.Optional;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -222,6 +223,12 @@ public interface IvrEngineService {
     }
 
     BotExitState botExitState(UUID tenantId, UUID ivrTreeId, String nodeId, BotExit exit);
+
+    /**
+     * The {@code collected_data} keys the VOICEBOT node declares as {@code bot_variables} (BE-338), lower case.
+     * Empty when it declares none or there is no such node.
+     */
+    Set<String> botVariables(UUID tenantId, UUID ivrTreeId, String nodeId);
 
     /**
      * Continues the IVR of a live call at an output of its VOICEBOT node and returns the TwiML of what comes next.

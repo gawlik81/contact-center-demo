@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /**
  * Implementacja {@link ContactEventService}.
@@ -91,6 +92,11 @@ class ContactEventServiceImpl implements ContactEventService {
     @Override
     public boolean mergeVoicebotMetadataOrThrow(UUID contactId, UUID tenantId, Map<String, Object> patch) {
         return repository.mergeMetadataOfLatest(contactId, tenantId, "VOICEBOT", patch) > 0;
+    }
+
+    @Override
+    public boolean updateVoicebotMetadata(UUID contactId, UUID tenantId, UnaryOperator<Map<String, Object>> change) {
+        return repository.updateMetadataOfLatest(contactId, tenantId, "VOICEBOT", change);
     }
 
     @Override

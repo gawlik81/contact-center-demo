@@ -89,6 +89,7 @@ Alerty warte ustawienia: przyrost `slots.rejected` z `GLOBAL_CEILING` lub `UNAVA
 | `IVR resumed after the bot`, `Caller returned to the IVR to escalate` | IVR przejął połączenie po bocie |
 | `HANGUP after the bot asked for a consultant`, `Resume after the bot failed` | **sprawdź drzewo IVR** |
 | `escalate rejected`, `escalate: ...` | odrzucenia i błędy narzędzia |
+| `save_data: ... outcome=...`, `save_data rejected` | zapis danych przez bota (BE-338); `TOO_LATE` = wywołanie po tym, jak rozmowa poszła dalej; bez wartości w logu |
 | `redirect result unknown`, `Redirect never confirmed`, `Giving up queueing` | **wymagają uwagi**: klient mógł utknąć |
 | `post-call processed: ..., transcriptSaved=true` | transkrypt zapisany |
 | `post-call ignored`, `post-call not stored`, `post-call rejected` | pominięty, błąd zapisu, odrzucony |

@@ -8,10 +8,12 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.LinkedHashMap;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -28,6 +30,10 @@ public class ElevenLabsHandoffStore {
     static final String IVR_REDIRECT_PREFIX = "elevenlabs:poc:handoff:ivr-redirect:";
     static final String RESUMED_PREFIX = "elevenlabs:poc:handoff:resumed:";
     static final String BOT_DATA_PREFIX = "elevenlabs:poc:handoff:bot-data:";
+    /** Hash of what {@code save_data} sent for the declared IVR variables (BE-338): lower-case key to value. */
+    static final String COLLECTED_PREFIX = "elevenlabs:poc:handoff:collected:";
+    /** Set once the bot data has been dropped: the IVR will not read it any more, nothing may bring it back. */
+    static final String BOT_DATA_CLOSED_PREFIX = "elevenlabs:poc:handoff:bot-data-closed:";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /**
      * Covers Twilio's repeats of one webhook and calls already in flight (seconds). Short, because the stored TwiML
@@ -41,6 +47,26 @@ public class ElevenLabsHandoffStore {
     private static final DefaultRedisScript<Long> UNLOCK = new DefaultRedisScript<>(
             "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
             Long.class);
+
+    /**
+     * Atomic merge, so that parallel tool calls cannot lose each other's keys; refused when the data is closed.
+     * KEYS: hash, closed mark; ARGV: ttl seconds, then field/value pairs.
+     */
+    private static final DefaultRedisScript<Long> COLLECT = new DefaultRedisScript<>("""
+            if redis.call('exists', KEYS[2]) == 1 then return 0 end
+            for i = 2, #ARGV, 2 do
+              redis.call('hset', KEYS[1], ARGV[i], ARGV[i + 1])
+            end
+            redis.call('expire', KEYS[1], ARGV[1])
+            return 1
+            """, Long.class);
+
+    /** Writes unless the data is closed. KEYS: value, closed mark; ARGV: value, ttl seconds. */
+    private static final DefaultRedisScript<Long> SET_UNLESS_CLOSED = new DefaultRedisScript<>("""
+            if redis.call('exists', KEYS[2]) == 1 then return 0 end
+            redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
+            return 1
+            """, Long.class);
 
     private final StringRedisTemplate redis;
 
@@ -102,11 +128,13 @@ public class ElevenLabsHandoffStore {
 
     /**
      * What the agent sent with {@code escalate}, kept for the IVR that resumes after the bot (BE-337): the redirect may
-     * be unconfirmed, and the end of the stream may arrive before the tool call has finished.
+     * be unconfirmed, and the end of the stream may arrive before the tool call has finished. Nothing is stored once
+     * the data of the contact has been dropped (BE-338).
      */
     void saveBotData(UUID contactId, IvrEngineService.BotData data) {
-        redis.opsForValue().set(BOT_DATA_PREFIX + contactId,
-                JSON.writeValueAsString(merged(readableBotData(contactId), data)), ElevenLabsBotSessionStore.TTL);
+        redis.execute(SET_UNLESS_CLOSED, List.of(BOT_DATA_PREFIX + contactId, BOT_DATA_CLOSED_PREFIX + contactId),
+                JSON.writeValueAsString(merged(readableEscalateData(contactId), data)),
+                String.valueOf(ElevenLabsBotSessionStore.TTL.toSeconds()));
     }
 
     /** A repeated tool call may carry less than the first one: the last non-empty value of each item wins. */
@@ -119,21 +147,55 @@ public class ElevenLabsHandoffStore {
                 collected);
     }
 
-    private IvrEngineService.BotData readableBotData(UUID contactId) {
+    private IvrEngineService.BotData readableEscalateData(UUID contactId) {
         try {
-            return botData(contactId);
+            return escalateData(contactId);
         } catch (JacksonException e) {
             return IvrEngineService.BotData.EMPTY;
         }
     }
 
-    void deleteBotData(UUID contactId) {
-        redis.delete(BOT_DATA_PREFIX + contactId);
-    }
-
-    IvrEngineService.BotData botData(UUID contactId) {
+    private IvrEngineService.BotData escalateData(UUID contactId) {
         String json = redis.opsForValue().get(BOT_DATA_PREFIX + contactId);
         return json == null ? IvrEngineService.BotData.EMPTY : JSON.readValue(json, IvrEngineService.BotData.class);
+    }
+
+    /**
+     * Adds what one {@code save_data} call sent for the declared IVR variables (BE-338); the last value wins. Bounded
+     * by the number of variables a node may declare.
+     *
+     * @return false when nothing was stored because the data of this contact has been dropped for good
+     */
+    boolean collect(UUID contactId, Map<String, String> values) {
+        List<String> arguments = new ArrayList<>();
+        arguments.add(String.valueOf(ElevenLabsBotSessionStore.TTL.toSeconds()));
+        values.forEach((key, value) -> {
+            arguments.add(key);
+            arguments.add(value);
+        });
+        Long stored = redis.execute(COLLECT,
+                List.of(COLLECTED_PREFIX + contactId, BOT_DATA_CLOSED_PREFIX + contactId), arguments.toArray());
+        return Long.valueOf(1).equals(stored);
+    }
+
+    private Map<String, String> collected(UUID contactId) {
+        Map<String, String> result = new TreeMap<>();
+        redis.<String, String>opsForHash().entries(COLLECTED_PREFIX + contactId).forEach(result::put);
+        return result;
+    }
+
+    /** Also closes the data of the contact: a tool call that comes later stores nothing (BE-338). */
+    void deleteBotData(UUID contactId) {
+        redis.opsForValue().set(BOT_DATA_CLOSED_PREFIX + contactId, "1", ElevenLabsBotSessionStore.TTL);
+        redis.delete(List.of(BOT_DATA_PREFIX + contactId, COLLECTED_PREFIX + contactId));
+    }
+
+    /** What the IVR may use: the items of {@code save_data}, overridden by what {@code escalate} sent. */
+    IvrEngineService.BotData botData(UUID contactId) {
+        IvrEngineService.BotData escalate = escalateData(contactId);
+        Map<String, String> data = new LinkedHashMap<>(collected(contactId));
+        data.putAll(escalate.collected());
+        return new IvrEngineService.BotData(escalate.reason(), escalate.summary(), data);
     }
 
     /**

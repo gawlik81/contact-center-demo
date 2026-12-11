@@ -139,6 +139,7 @@ class VoicebotConfigServiceImplTest {
             assertThat(r.apiKeyConfigured()).isFalse();
             assertThat(r.apiKeyMasked()).isNull();
             assertThat(r.toolEscalateUrl()).isEqualTo(BASE + "/api/webhooks/elevenlabs/tools/" + TENANT + "/escalate");
+            assertThat(r.toolSaveDataUrl()).isEqualTo(BASE + "/api/webhooks/elevenlabs/tools/" + TENANT + "/save-data");
             assertThat(r.postCallUrl()).isEqualTo(BASE + "/api/webhooks/elevenlabs/post-call/" + TENANT);
             assertThat(r.toolSecretHeaderName()).isEqualTo("X-CC-Tool-Secret");
             assertThat(r.sessionTokenVariable()).isEqualTo("cc_session_token");
@@ -793,6 +794,7 @@ class VoicebotConfigServiceImplTest {
         private void assertWithheld(VoicebotConfigResponse response) {
             assertThat(response.warnings()).contains("BASE_URL_NOT_CONFIGURED");
             assertThat(response.toolEscalateUrl()).isNull();
+            assertThat(response.toolSaveDataUrl()).isNull();
             assertThat(response.postCallUrl()).isNull();
         }
 

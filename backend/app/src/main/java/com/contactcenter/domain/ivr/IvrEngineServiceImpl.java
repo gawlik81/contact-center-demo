@@ -39,6 +39,8 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
@@ -885,6 +887,19 @@ class IvrEngineServiceImpl implements IvrEngineService {
         }
         return hasTarget(node.findOption(exit.optionKey()))
                 ? BotExitState.CONFIGURED : BotExitState.NOT_CONFIGURED;
+    }
+
+    @Override
+    public Set<String> botVariables(UUID tenantId, UUID ivrTreeId, String nodeId) {
+        if (ivrTreeId == null || nodeId == null) {
+            return Set.of();
+        }
+        return resolveIvrTree(tenantId, ivrTreeId)
+                .map(IvrTree::getDefinition)
+                .flatMap(definition -> definition.findNode(nodeId))
+                .map(IvrNode::botVariables)
+                .<Set<String>>map(HashSet::new)
+                .orElse(Set.of());
     }
 
     @Override

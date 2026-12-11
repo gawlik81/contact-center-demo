@@ -10,10 +10,12 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /**
  * Repozytorium zdarzeń kontaktu (historia etapów przetwarzania).
@@ -190,6 +192,60 @@ class ContactEventRepository extends TenantAwareRepository {
         em.flush();
         em.clear();
         return updated;
+    }
+
+    /**
+     * Rewrites the metadata of the newest stage of this name from its current value, with the row locked, so that
+     * concurrent writers cannot lose each other's data (BE-338).
+     *
+     * @param change gets a mutable copy of the current metadata and returns what is to be stored
+     * @return false when the contact has no such stage
+     */
+    @Transactional
+    public boolean updateMetadataOfLatest(UUID contactId, UUID tenantId, String stage,
+                                          UnaryOperator<Map<String, Object>> change) {
+        UUID contextTenant = TenantContext.getTenantIdOrNull();
+        if (contextTenant != null && !contextTenant.equals(tenantId)) {
+            throw new CrossTenantAccessException(contactId, contextTenant, tenantId);
+        }
+        setTenantContextInDb(tenantId);
+
+        List<?> rows = em.createNativeQuery("""
+                SELECT CAST(event_id AS varchar), CAST(metadata AS varchar) FROM contact_event
+                WHERE contact_id = CAST(:contactId AS uuid)
+                  AND tenant_id  = CAST(:tenantId  AS uuid)
+                  AND stage      = :stage
+                ORDER BY started_at DESC
+                LIMIT 1
+                FOR UPDATE
+                """)
+                .setParameter("contactId", contactId.toString())
+                .setParameter("tenantId",  tenantId.toString())
+                .setParameter("stage",     stage)
+                .getResultList();
+        if (rows.isEmpty()) {
+            return false;
+        }
+        Object[] row = (Object[]) rows.getFirst();
+        Map<String, Object> current = new LinkedHashMap<>();
+        if (row[1] != null) {
+            ((Map<?, ?>) objectMapper.readValue((String) row[1], Map.class))
+                    .forEach((key, value) -> current.put(String.valueOf(key), value));
+        }
+        em.createNativeQuery("""
+                UPDATE contact_event SET metadata = CAST(:metadata AS jsonb)
+                WHERE event_id   = CAST(:eventId   AS uuid)
+                  AND contact_id = CAST(:contactId AS uuid)
+                  AND tenant_id  = CAST(:tenantId  AS uuid)
+                """)
+                .setParameter("metadata",  metadataToJson(change.apply(current)))
+                .setParameter("eventId",   (String) row[0])
+                .setParameter("contactId", contactId.toString())
+                .setParameter("tenantId",  tenantId.toString())
+                .executeUpdate();
+        em.flush();
+        em.clear();
+        return true;
     }
 
     // =========================================================================

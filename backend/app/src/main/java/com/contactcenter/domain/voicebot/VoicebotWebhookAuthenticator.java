@@ -84,6 +84,15 @@ public class VoicebotWebhookAuthenticator {
      * @param tenantIdFromUrl the raw path segment: a malformed one is simply an unknown tenant
      */
     public boolean authenticateTool(String tenantIdFromUrl, String presentedSecret) {
+        return authenticateTool(tenantIdFromUrl, presentedSecret, "escalate");
+    }
+
+    /**
+     * The same check for another tool of the agent.
+     *
+     * @param route tag of the rejection metric and log
+     */
+    public boolean authenticateTool(String tenantIdFromUrl, String presentedSecret, String route) {
         UUID tenantId = parseTenantId(tenantIdFromUrl);
         boolean wellFormed = presentedSecret != null && !presentedSecret.isEmpty()
                 && presentedSecret.length() <= VoicebotToolSecrets.MAX_PRESENTED_LENGTH;
@@ -97,7 +106,7 @@ public class VoicebotWebhookAuthenticator {
 
         boolean authenticated = matched && eligible && wellFormed;
         if (!authenticated) {
-            reject("escalate", config == null ? "unknown_tenant" : "wrong_secret", config == null ? null : tenantId,
+            reject(route, config == null ? "unknown_tenant" : "wrong_secret", config == null ? null : tenantId,
                     "missing or wrong tool secret");
         }
         return authenticated;

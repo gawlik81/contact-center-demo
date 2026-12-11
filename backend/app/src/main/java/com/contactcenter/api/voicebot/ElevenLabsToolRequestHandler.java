@@ -11,8 +11,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -77,8 +79,10 @@ class ElevenLabsToolRequestHandler {
             return ResponseEntity.badRequest().build();
         }
 
+        Set<String> structuredKeys = new HashSet<>();
+        Map<String, String> collected = collectedData(json.get("collected_data"), structuredKeys);
         ElevenLabsHandoffContext context = new ElevenLabsHandoffContext(
-                text(json.get("reason")), text(json.get("summary")), collectedData(json.get("collected_data")));
+                text(json.get("reason")), text(json.get("summary")), collected, without(collected, structuredKeys));
 
         ElevenLabsEscalationService.Outcome outcome = expectedTenantId == null
                 ? escalationService.escalate(token, context)
@@ -96,8 +100,10 @@ class ElevenLabsToolRequestHandler {
     /**
      * An LLM does not keep to the declared type: besides an object, a JSON object in a string or free text is
      * accepted (stored under {@code notatka}).
+     *
+     * @param structuredKeys filled with the keys whose value is an object or an array
      */
-    private Map<String, String> collectedData(JsonNode node) {
+    private Map<String, String> collectedData(JsonNode node, Set<String> structuredKeys) {
         Map<String, String> data = new LinkedHashMap<>();
         if (node != null && node.isString()) {
             String value = node.stringValue();
@@ -114,9 +120,20 @@ class ElevenLabsToolRequestHandler {
             }
         }
         if (node != null && node.isObject()) {
-            node.properties().forEach(entry -> data.put(entry.getKey(), text(entry.getValue())));
+            node.properties().forEach(entry -> {
+                data.put(entry.getKey(), text(entry.getValue()));
+                if (entry.getValue().isContainer()) {
+                    structuredKeys.add(entry.getKey());
+                }
+            });
         }
         return data;
+    }
+
+    private static Map<String, String> without(Map<String, String> data, Set<String> keys) {
+        Map<String, String> result = new LinkedHashMap<>(data);
+        result.keySet().removeAll(keys);
+        return result;
     }
 
     private static String text(JsonNode node) {

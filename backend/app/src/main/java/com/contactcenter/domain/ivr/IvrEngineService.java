@@ -3,6 +3,7 @@ package com.contactcenter.domain.ivr;
 import com.contactcenter.domain.routing.IncomingCallRoutingService;
 
 import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -191,7 +192,34 @@ public interface IvrEngineService {
 
     /** @param queueId queue of the VOICEBOT node or the default one, as resolved when the bot was started */
     record BotResume(String callSid, UUID tenantId, UUID contactId, UUID ivrTreeId, String nodeId, UUID queueId,
-                     BotExit exit, String baseUrl) {}
+                     BotExit exit, String baseUrl, BotData data) {
+
+        public BotResume(String callSid, UUID tenantId, UUID contactId, UUID ivrTreeId, String nodeId, UUID queueId,
+                         BotExit exit, String baseUrl) {
+            this(callSid, tenantId, contactId, ivrTreeId, nodeId, queueId, exit, baseUrl, BotData.EMPTY);
+        }
+    }
+
+    /**
+     * What the bot collected, as the IVR sees it (BE-337). Untrusted and personal: {@code toString} hides the values.
+     *
+     * @param collected only scalar values of {@code collected_data}
+     */
+    record BotData(String reason, String summary, Map<String, String> collected) {
+
+        public static final BotData EMPTY = new BotData("", "", Map.of());
+
+        public BotData {
+            reason = reason == null ? "" : reason;
+            summary = summary == null ? "" : summary;
+            collected = collected == null ? Map.of() : collected;
+        }
+
+        @Override
+        public String toString() {
+            return "BotData[keys=" + collected.size() + "]";
+        }
+    }
 
     BotExitState botExitState(UUID tenantId, UUID ivrTreeId, String nodeId, BotExit exit);
 

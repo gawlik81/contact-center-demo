@@ -13,6 +13,7 @@ import com.contactcenter.domain.plugin.runtime.PluginLifecycleCapacityException;
 import com.contactcenter.domain.plugin.runtime.PluginQuarantinedException;
 import com.contactcenter.domain.exception.EtlSyncInProgressException;
 import com.contactcenter.domain.voicebot.VoicebotConfigConflictException;
+import com.contactcenter.domain.ivr.IvrDefinitionValidationException;
 import com.contactcenter.domain.voicebot.VoicebotConfigValidationException;
 import com.contactcenter.domain.voicebot.VoicebotConnectionTestRateLimitedException;
 import com.contactcenter.domain.voicebot.VoicebotSecretRateLimitedException;
@@ -683,6 +684,23 @@ public class GlobalExceptionHandler {
         problem.setProperty("errors", ex.getErrors());
 
         log.debug("[API] Błąd walidacji konfiguracji voicebota: pola={}", ex.getErrors().keySet());
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    /**
+     * Nieprawidłowa definicja drzewa IVR (BE-337) - HTTP 400 z mapą {@code errors}
+     * ({@code nodes.<node_id>.<pole>} -> komunikat).
+     */
+    @ExceptionHandler(IvrDefinitionValidationException.class)
+    public ResponseEntity<ProblemDetail> handleIvrDefinitionValidation(IvrDefinitionValidationException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        problem.setType(URI.create(ERROR_BASE_URI + "validation-failed"));
+        problem.setTitle("Walidacja danych wejściowych nie powiodła się");
+        problem.setDetail("Definicja IVR zawiera nieprawidłowe pola");
+        problem.setProperty("timestamp", Instant.now());
+        problem.setProperty("errors", ex.getErrors());
+
+        log.debug("[API] Błąd walidacji definicji IVR: pola={}", ex.getErrors().keySet());
         return ResponseEntity.badRequest().body(problem);
     }
 

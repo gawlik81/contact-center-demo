@@ -3,6 +3,8 @@ package com.contactcenter.domain.ivr;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.HashMap;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
 
@@ -77,6 +79,14 @@ public class IvrSessionData {
     /** Kolejka węzła VOICEBOT (lub domyślna) ustalona przy łączeniu z botem (BE-336). */
     @JsonProperty("bot_queue_id")
     private UUID botQueueId;
+
+    /** Zmienne ustawione z danych bota (BE-337); kolejna sesja bota może je zastąpić. */
+    @JsonProperty("bot_data_variables")
+    private Set<String> botDataVariables = new HashSet<>();
+
+    /** Zmienne wyliczone przez SET z danych bota (BE-337): tak samo poufne jak {@code bot_*}. */
+    @JsonProperty("bot_derived_variables")
+    private Set<String> botDerivedVariables = new HashSet<>();
 
     // Domyślny konstruktor dla Jackson
     public IvrSessionData() {}
@@ -180,6 +190,29 @@ public class IvrSessionData {
     public void setVariable(String name, String value) {
         if (variables == null) variables = new HashMap<>();
         variables.put(name, value);
+        botDataVariables.remove(name);
+        botDerivedVariables.remove(name);
+    }
+
+    /** A variable holding data collected by the bot (BE-337). */
+    void setBotDataVariable(String name, String value) {
+        setVariable(name, value);
+        botDataVariables.add(name);
+    }
+
+    /** A variable computed from sensitive ones (BE-337). */
+    void setBotDerivedVariable(String name, String value) {
+        setVariable(name, value);
+        botDerivedVariables.add(name);
+    }
+
+    boolean isBotDataVariable(String name) {
+        return botDataVariables.contains(name);
+    }
+
+    /** True when the value must not be logged nor published: {@code bot_*} and what was computed from it. */
+    boolean isSensitiveVariable(String name) {
+        return name != null && (name.startsWith(BotIvrVariables.PREFIX) || botDerivedVariables.contains(name));
     }
 
     /**

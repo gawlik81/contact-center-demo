@@ -8163,3 +8163,30 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — brak blockerów w diffie; APPROVE po poprawieniu dwóch MEDIUM; błąd węzła wejściowego wymaga osobnego, pilnego ticketu.
+
+## Review: BE-337 (zmienne `bot_*` z danych bota ElevenLabs, niezacommitowane) — 2026-12-11
+
+### 🐛 Bugs / Critical Issues
+- Brak blockerów.
+- **[LOW][ElevenLabsEscalationService:212-214]** `markRequested` jest zapisywany przed `saveBotData`. Równoległy `stream-end` (bot rozłącza się w trakcie `escalate`) może zobaczyć `isRequested=true`, wejść w wyjście `escalate`, odczytać puste dane i zamrozić ten TwiML w `markResumed`. Fix: zamienić kolejność i objąć `saveBotData` try/catch (dziś błąd zapisu danych pomocniczych przerywa eskalację jako `FAILED_RETRYABLE`).
+- **[LOW][ElevenLabsHandoffStore#saveBotData]** Ponowiony `escalate` (po `UNCONFIRMED`) z uboższą treścią bezwarunkowo nadpisuje wcześniejsze dane przed wznowieniem. BE-339: czyścić klucz między sesjami bota.
+- **[LOW][ElevenLabsHandoffContext:37,53]** Limit 20 pozycji działa przed filtrem na zadeklarowane i skalarne klucze, więc nadmiarowe klucze lub obiekty od LLM mogą wypchnąć zadeklarowany.
+
+### ⚠️ Security Concerns
+- **[LOW][IvrEngineServiceImpl:1920-1931]** Dla `IF var=bot_x EQUALS "vip"` log pokazuje `value='***' ... cmp='vip' → true`, czyli ujawnia wartość. `SWITCH` ukrywa dopasowaną opcję. Fix: ukrywać `cmp`/wynik także gdy `session.isSensitiveVariable(varName)`.
+- **[INFO]** `handoff:bot-data:<contactId>` (PII) żyje 48 h także po wznowieniu i nie obejmuje go anonimizacja RODO; rozważyć usunięcie po `markResumed`.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[IvrEngineBotOutputsTest:409-426]** Przywracanie poziomu logów i `detachAppender` poza `finally` — asercja, która padnie, zostawi TRACE dla kolejnych testów.
+- Brak testu kolejności `saveBotData`/`markRequested` oraz logu `IF` ze stałym `compare_value`.
+
+### ✅ Positive Observations
+- Jednoprzebiegowe `resolveVariables` z `quoteReplacement` i usuwaniem `${` zamyka rozwijanie wartości.
+- Poufność przenoszona przez `SET` i utrwalana w sesji; `BotData.toString` bez wartości.
+- Walidacja na obu ścieżkach zapisu (create, update); edytor FE zachowuje `bot_variables` (spread w `toApiDefinition`).
+
+### Summary
+⭐⭐⭐⭐ (4/5) — APPROVE; same uwagi LOW, najlepiej poprawić kolejność zapisu i log `IF` przed commitem.

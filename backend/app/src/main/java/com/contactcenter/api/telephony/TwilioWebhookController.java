@@ -12,6 +12,7 @@ import com.contactcenter.api.telephony.TwilioWebhookSignatureVerifier.SignedBy;
 import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.domain.voicebot.VoicebotSlotService;
+import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -100,6 +101,10 @@ public class TwilioWebhookController {
    * (np. testy) = brak zwolnienia; slot i tak wygasa po {@code voicebot.platform.slot-ttl}.
    */
   private final ObjectProvider<VoicebotSlotService> voicebotSlots;
+
+  /** Dane zebrane przez bota (BE-337) są usuwane po zakończeniu rozmowy. Brak beana (np. testy) = wygasają po TTL. */
+  @Autowired(required = false)
+  private ObjectProvider<ElevenLabsEscalationService> elevenLabsEscalation;
 
   /** Statusy Twilio kończące połączenie. */
   private static final Set<String> CALL_ENDED_STATUSES = Set.of("completed", "busy", "no-answer", "failed", "canceled");
@@ -480,6 +485,11 @@ public class TwilioWebhookController {
       VoicebotSlotService slots = voicebotSlots.getIfAvailable();
       if (slots != null) {
         slots.release(tenantId, callSid);
+      }
+      ElevenLabsEscalationService escalation =
+          elevenLabsEscalation != null ? elevenLabsEscalation.getIfAvailable() : null;
+      if (escalation != null) {
+        escalation.discardBotDataOfEndedCall(tenantId, callSid);
       }
     }
     catch (Exception e) {

@@ -34,12 +34,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.slf4j.LoggerFactory;
+import com.contactcenter.domain.ivr.IvrEngineService.BotData;
+import ch.qos.logback.core.read.ListAppender;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.Level;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -283,6 +291,170 @@ class IvrEngineBotOutputsTest {
         resume(BotExit.NEXT);
 
         assertThat(redisData).doesNotContainKey("ivr:bot-answer:" + CALL);
+    }
+
+    // ---- dane bota jako zmienne (BE-337) -----------------------------------
+
+    private static final String SECRET = "TAJNE-337";
+
+    private static IvrNode declaring(List<String> declared, String... outputs) {
+        IvrNode bot = bot(null, outputs);
+        return new IvrNode(bot.nodeId(), bot.type(), null, null, bot.options(), bot.queueId(), 0, 0, null, 0, 0,
+                null, null, null, null, declared);
+    }
+
+    private static IvrNode set(String id, String variable, String value, String next) {
+        return new IvrNode(id, IvrNodeType.SET, null, null, List.of(new IvrOption("next", next)), null, 0, 0,
+                variable, 0, 0, null, value, null, null);
+    }
+
+    private static IvrNode when_(String id, String variable, String operator, String compare, String yes, String no) {
+        return new IvrNode(id, IvrNodeType.IF, null, null,
+                List.of(new IvrOption("true", yes), new IvrOption("false", no)), null, 0, 0,
+                variable, 0, 0, null, null, operator, compare);
+    }
+
+    private static IvrNode say(String id, String prompt, String next) {
+        return node(id, IvrNodeType.PLAY_AUDIO, prompt, null, "next", next);
+    }
+
+    private static IvrNode queueNode() {
+        return node("q", IvrNodeType.QUEUE_TRANSFER, null, OTHER_QUEUE);
+    }
+
+    private String resume(BotData data) {
+        return engine.resumeAfterBot(new BotResume(CALL, TENANT, CONTACT, IVR, "bot", NODE_QUEUE,
+                BotExit.ESCALATE, BASE, data));
+    }
+
+    private static ListAppender<ILoggingEvent> captureLogs() {
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        ivrLogger().addAppender(appender);
+        return appender;
+    }
+
+    private static Logger ivrLogger() {
+        return (Logger) LoggerFactory.getLogger("com.contactcenter.domain.ivr");
+    }
+
+    private static String text(ListAppender<ILoggingEvent> logs) {
+        return logs.list.stream().map(ILoggingEvent::getFormattedMessage).collect(Collectors.joining("\n"));
+    }
+
+    @Test
+    @DisplayName("SET/IF/SWITCH i komunikaty widza bot_*; niezadeklarowane klucze nie tworza zmiennych")
+    void botDataReachesTheNodes() {
+        tree(declaring(List.of("segment", "numer"), "escalate", "copy"),
+                set("copy", "kopia", "${bot_segment}!", "sw"),
+                node("sw", IvrNodeType.PLAY_AUDIO, null, null, "next", "if"),
+                when_("if", "kopia", "EQUALS", "vip!", "say", "q"),
+                say("say", "${bot_reason}/${bot_summary}/${bot_numer}/${bot_inne}", "q"),
+                queueNode());
+        start();
+
+        String twiml = resume(new BotData("powod", "streszczenie",
+                Map.of("Segment", "vip", "NUMER", " 42 ", "inne", "x")));
+
+        assertThat(twiml).contains("<Say language=\"pl-PL\">powod/streszczenie/42/</Say>");
+        assertQueuedTo(twiml, OTHER_QUEUE);
+    }
+
+    @Test
+    @DisplayName("brak danych: zmienne puste (IS_EMPTY dziala), literal ${bot_...} nigdy nie jest czytany")
+    void missingDataIsEmpty() {
+        tree(declaring(List.of("numer"), "escalate", "if"),
+                when_("if", "bot_numer", "IS_EMPTY", null, "say", "q"),
+                say("say", "[${bot_numer}${bot_reason}${bot_summary}${bot_literowka}]", "q"),
+                queueNode());
+        start();
+
+        assertThat(resume(BotData.EMPTY)).contains("<Say language=\"pl-PL\">[]</Say>").doesNotContain("${");
+    }
+
+    @Test
+    @DisplayName("zmienna ustawiona przez drzewo zachowuje wartosc")
+    void existingVariableWins() {
+        tree(set("init", "bot_numer", "z drzewa", "bot"), declaring(List.of("numer"), "escalate", "say"),
+                say("say", "${bot_numer}", "q"), queueNode());
+        start();
+
+        assertThat(resume(new BotData("", "", Map.of("numer", SECRET))))
+                .contains(">z drzewa</Say>").doesNotContain(SECRET);
+    }
+
+    @Test
+    @DisplayName("wartosc z ${...}, XML i dlugim tekstem: jeden przebieg, TwiML poprawny, limit <Say>")
+    void hostileValues() {
+        tree(set("init", "haslo", "sekret-drzewa", "bot"), declaring(List.of("a"), "escalate", "copy"),
+                set("copy", "wzorzec", "$${{haslo}", "say"),
+                say("say", "${bot_a}|${wzorzec}|${bot_summary}", "menu"),
+                node("menu", IvrNodeType.MENU, "${bot_a}".repeat(40), null, "1", "q"), queueNode());
+        start();
+
+        String twiml = resume(new BotData("", "s".repeat(2000),
+                Map.of("a", "</Say><Hangup/>${haslo} $${{haslo}\u0000\uFFFF" + "x".repeat(150))));
+
+        assertThat(twiml).doesNotContain("sekret-drzewa", "<Hangup", "\uFFFF", "\u0000")
+                .contains("&lt;/Say&gt;&lt;Hangup/&gt;", "s".repeat(500)).doesNotContain("s".repeat(501));
+        String say = twiml.substring(twiml.lastIndexOf("<Say language=\"pl-PL\">"), twiml.lastIndexOf("</Say>"));
+        assertThat(say.replace("&lt;", "<").replace("&gt;", ">").length())
+                .isLessThanOrEqualTo(4096 + "<Say language=\"pl-PL\">".length());
+    }
+
+    @Test
+    @DisplayName("bot_* i wyliczone z nich: nie w logach i nie w ContactQueuedMessage")
+    void sensitiveValuesStayPrivate() {
+        Level previous = ivrLogger().getLevel();
+        ivrLogger().setLevel(Level.TRACE);
+        ListAppender<ILoggingEvent> logs = captureLogs();
+        try {
+            tree(set("init", "zwykla", "jawne", "bot"), declaring(List.of("numer"), "escalate", "copy"),
+                    set("copy", "kopia", "${bot_numer}", "copy2"), set("copy2", "kopia2", "x ${kopia}", "if"),
+                    when_("if", "kopia2", "EQUALS", "${bot_numer}", "re", "re"),
+                    when_("re", "zwykla", "MATCHES_REGEX", "${kopia}", "q", "sw"),
+                    new IvrNode("sw", IvrNodeType.SWITCH, null, null,
+                            List.of(new IvrOption(SECRET, "q")), null, 0, 0, "bot_numer", 0, 0, null, null, null, null),
+                    queueNode());
+            start();
+
+            assertQueuedTo(resume(new BotData(SECRET, SECRET, Map.of("numer", SECRET))), OTHER_QUEUE);
+
+            assertThat(queued().ivrVariables()).containsExactly(entry("zwykla", "jawne"));
+            assertThat(text(logs)).contains("SET: kopia", "SWITCH: var='bot_numer'", "regular expression")
+                    .doesNotContain(SECRET);
+        } finally {
+            ivrLogger().detachAppender(logs);
+            ivrLogger().setLevel(previous);
+        }
+    }
+
+    @Test
+    @DisplayName("IF na bot_* ze stala: log nie ujawnia stalej ani wyniku")
+    void ifOnBotDataDoesNotLogTheOutcome() {
+        ListAppender<ILoggingEvent> logs = captureLogs();
+        try {
+            tree(declaring(List.of("segment"), "escalate", "if"),
+                    when_("if", "bot_segment", "EQUALS", "STALA-337", "q", "q"), queueNode());
+            start();
+
+            resume(new BotData("", "", Map.of("segment", "STALA-337")));
+
+            assertThat(text(logs)).contains("IF: var='bot_segment' value='***' op='EQUALS' cmp='***' → ***")
+                    .doesNotContain("STALA-337");
+        } finally {
+            ivrLogger().detachAppender(logs);
+        }
+    }
+
+    @Test
+    @DisplayName("fallback bez bota: zmienne zadeklarowane sa puste")
+    void fallbackWithoutTheBotHasEmptyVariables() {
+        tree(declaring(List.of("numer"), "fallback", "menu"),
+                node("menu", IvrNodeType.MENU, "[${bot_numer}]", null, "1", "q"), queueNode());
+        when(voicebot.connect(any())).thenReturn(ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE));
+
+        assertThat(start()).contains(">[]</Say>");
     }
 
     // ---- botExitState ------------------------------------------------------

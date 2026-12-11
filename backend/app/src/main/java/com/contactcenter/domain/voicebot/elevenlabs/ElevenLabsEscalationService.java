@@ -197,6 +197,7 @@ public class ElevenLabsEscalationService {
      */
     public Outcome escalate(UUID expectedTenantId, String sessionToken, ElevenLabsHandoffContext context) {
         UUID contactId = null;
+        ElevenLabsBotSession owned = null;
         try {
             ElevenLabsBotSession session = sessionStore.find(sessionToken).orElse(null);
             if (session == null) {
@@ -208,6 +209,9 @@ public class ElevenLabsEscalationService {
                 return Outcome.UNKNOWN_SESSION;
             }
             contactId = session.contactId();
+            owned = session;
+            // Before the "requested" mark: an end of the stream that sees the mark must also see the data (BE-337).
+            saveBotData(contactId, context);
             // Before anything can fail: whatever the result, the caller was promised a consultant.
             handoffStore.markRequested(contactId);
 
@@ -220,6 +224,9 @@ public class ElevenLabsEscalationService {
                 Outcome parallel = awaitParallelCall(contactId);
                 if (parallel == Outcome.TRANSFERRED) {
                     releaseSlot(session);
+                }
+                if (parallel == Outcome.IN_PROGRESS) {
+                    owned = null; // the holder of the lock is still working with the data
                 }
                 return parallel;
             }
@@ -241,6 +248,52 @@ public class ElevenLabsEscalationService {
             // Class name only: Redis errors can quote the key, which contains the session token.
             log.error("[ElevenLabs] escalate failed: contactId={}, error={}", contactId, e.getClass().getSimpleName());
             return Outcome.FAILED_RETRYABLE;
+        } finally {
+            if (owned != null) {
+                discardBotDataIfNeverResumed(owned);
+            }
+        }
+    }
+
+    /**
+     * Personal data is not left in Redis once the IVR will not (or no longer needs to) read it (BE-337). Kept while the
+     * contact is still in IVR: a redirect to the IVR, a retry or an unconfirmed redirect may need it.
+     */
+    private void discardBotDataIfNeverResumed(ElevenLabsBotSession session) {
+        UUID contactId = session.contactId();
+        try {
+            asTenant(session.tenantId(), () -> {
+                if (handoffStore.isDone(contactId) || handoffStore.resumedTwiml(contactId).isPresent()
+                        || contactService.findContactEntity(contactId, session.tenantId())
+                                .map(Contact::getStatus).filter(status -> !"IVR".equals(status)).isPresent()) {
+                    discardBotData(contactId);
+                }
+            });
+        } catch (Exception e) {
+            log.warn("[ElevenLabs] Bot data left to expire: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+        }
+    }
+
+    /** Best effort; the key expires anyway. The data shown to the consultant is on the VOICEBOT stage, not here. */
+    void discardBotData(UUID contactId) {
+        try {
+            handoffStore.deleteBotData(contactId);
+        } catch (Exception e) {
+            log.warn("[ElevenLabs] Bot data left to expire: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+        }
+    }
+
+    /** Twilio reported the call over: no TwiML will be asked for any more. Never throws. */
+    public void discardBotDataOfEndedCall(UUID tenantId, String callSid) {
+        try {
+            sessionStore.findByCall(callSid)
+                    .filter(session -> session.tenantId().equals(tenantId))
+                    .ifPresent(session -> discardBotData(session.contactId()));
+        } catch (Exception e) {
+            log.warn("[ElevenLabs] Bot data left to expire: callSid={}, error={}",
+                    callSid, e.getClass().getSimpleName());
         }
     }
 
@@ -304,7 +357,8 @@ public class ElevenLabsEscalationService {
                 }
                 recordBotOutcome(session, exit);
                 String twiml = ivrEngineService.resumeAfterBot(new BotResume(session.callSid(), tenantId, contactId,
-                        session.ivrTreeId(), session.ivrNodeId(), session.queueId(), exit, baseUrl));
+                        session.ivrTreeId(), session.ivrNodeId(), session.queueId(), exit, baseUrl,
+                        botData(contactId)));
                 if (!twiml.contains("<Conference")) {
                     // Queued, but the pending conference state was lost (Redis): never hang up a queued caller.
                     Contact after = contactService.findContactEntity(contactId, tenantId).orElse(null);
@@ -314,8 +368,10 @@ public class ElevenLabsEscalationService {
                 }
                 try {
                     handoffStore.markResumed(contactId, twiml);
+                    // The variables are in the IVR session now and repeats get the stored TwiML: drop the PII.
+                    handoffStore.deleteBotData(contactId);
                 } catch (Exception e) {
-                    log.warn("[ElevenLabs] Resume mark not stored: contactId={}, error={}",
+                    log.warn("[ElevenLabs] Resume mark not stored or bot data not removed: contactId={}, error={}",
                             contactId, e.getClass().getSimpleName());
                 }
                 log.info("[ElevenLabs] IVR resumed after the bot: contactId={}, callSid={}, exit={}",
@@ -327,6 +383,28 @@ public class ElevenLabsEscalationService {
         } finally {
             TenantContext.clear();
             TenantContext.restore(previous);
+        }
+    }
+
+    /** Auxiliary data: a failure here must not fail the escalation. */
+    private void saveBotData(UUID contactId, ElevenLabsHandoffContext context) {
+        try {
+            handoffStore.saveBotData(contactId, context.toBotData());
+        } catch (Exception e) {
+            log.warn("[ElevenLabs] Bot data not stored: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+        }
+    }
+
+    /** Without the data the IVR goes on with empty variables; it must not stop the call. */
+    private IvrEngineService.BotData botData(UUID contactId) {
+        try {
+            return handoffStore.botData(contactId);
+        } catch (Exception e) {
+            // Class name only: parser errors can quote the stored values
+            log.warn("[ElevenLabs] Bot data not readable: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+            return IvrEngineService.BotData.EMPTY;
         }
     }
 
@@ -604,6 +682,8 @@ public class ElevenLabsEscalationService {
         releaseSlot(session);
         try {
             handoffStore.markDone(session.contactId());
+            // Queued without going back to the IVR: nothing will read the bot data
+            handoffStore.deleteBotData(session.contactId());
         } catch (Exception e) {
             log.warn("[ElevenLabs] escalate: handoff mark not stored: contactId={}, error={}",
                     session.contactId(), e.getClass().getSimpleName());
@@ -701,6 +781,7 @@ public class ElevenLabsEscalationService {
                             && contactService.findContactEntity(contactId, session.tenantId())
                                     .map(contact -> "IVR".equals(contact.getStatus())).orElse(false);
                     if (!stillOpen) {
+                        discardBotData(contactId);
                         return;
                     }
                     if (telephonyAdapter.hasActiveConference(session.tenantId(), conferenceName(contactId))) {

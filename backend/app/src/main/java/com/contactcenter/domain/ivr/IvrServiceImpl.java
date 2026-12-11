@@ -55,6 +55,7 @@ class IvrServiceImpl implements IvrService {
     @Override
     @Transactional
     public IvrResponse createIvrTree(CreateIvrRequest request, UUID tenantId, UUID userId) {
+        BotIvrVariables.validate(request.definition());
         IvrTree ivr = IvrTree.builder()
                 .ivrId(UUID.randomUUID())
                 .tenantId(tenantId)
@@ -80,6 +81,7 @@ class IvrServiceImpl implements IvrService {
             ivr.setName(request.name().trim());
         }
         if (request.definition() != null) {
+            BotIvrVariables.validate(request.definition());
             ivr.setDefinition(request.definition());
         }
 

@@ -1,11 +1,16 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.ivr.IvrEngineService;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,6 +27,8 @@ public class ElevenLabsHandoffStore {
     static final String UNCONFIRMED_PREFIX = "elevenlabs:poc:handoff:unconfirmed:";
     static final String IVR_REDIRECT_PREFIX = "elevenlabs:poc:handoff:ivr-redirect:";
     static final String RESUMED_PREFIX = "elevenlabs:poc:handoff:resumed:";
+    static final String BOT_DATA_PREFIX = "elevenlabs:poc:handoff:bot-data:";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     /**
      * Covers Twilio's repeats of one webhook and calls already in flight (seconds). Short, because the stored TwiML
      * may contain IVR variables typed by the caller; same as the IVR pending state (BE-336).
@@ -91,6 +98,42 @@ public class ElevenLabsHandoffStore {
 
     boolean isIvrRedirected(UUID contactId) {
         return redis.opsForValue().get(IVR_REDIRECT_PREFIX + contactId) != null;
+    }
+
+    /**
+     * What the agent sent with {@code escalate}, kept for the IVR that resumes after the bot (BE-337): the redirect may
+     * be unconfirmed, and the end of the stream may arrive before the tool call has finished.
+     */
+    void saveBotData(UUID contactId, IvrEngineService.BotData data) {
+        redis.opsForValue().set(BOT_DATA_PREFIX + contactId,
+                JSON.writeValueAsString(merged(readableBotData(contactId), data)), ElevenLabsBotSessionStore.TTL);
+    }
+
+    /** A repeated tool call may carry less than the first one: the last non-empty value of each item wins. */
+    private static IvrEngineService.BotData merged(IvrEngineService.BotData earlier, IvrEngineService.BotData latest) {
+        Map<String, String> collected = new LinkedHashMap<>(earlier.collected());
+        collected.putAll(latest.collected());
+        return new IvrEngineService.BotData(
+                latest.reason().isEmpty() ? earlier.reason() : latest.reason(),
+                latest.summary().isEmpty() ? earlier.summary() : latest.summary(),
+                collected);
+    }
+
+    private IvrEngineService.BotData readableBotData(UUID contactId) {
+        try {
+            return botData(contactId);
+        } catch (JacksonException e) {
+            return IvrEngineService.BotData.EMPTY;
+        }
+    }
+
+    void deleteBotData(UUID contactId) {
+        redis.delete(BOT_DATA_PREFIX + contactId);
+    }
+
+    IvrEngineService.BotData botData(UUID contactId) {
+        String json = redis.opsForValue().get(BOT_DATA_PREFIX + contactId);
+        return json == null ? IvrEngineService.BotData.EMPTY : JSON.readValue(json, IvrEngineService.BotData.class);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.ivr;
 
+import com.contactcenter.domain.ivr.IvrEngineService.BotData;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
@@ -39,6 +40,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -56,6 +59,9 @@ class IvrEngineServiceImpl implements IvrEngineService {
     private static final String ROUTING_KEY_CONTACT_QUEUED = "contact.queued";
     /** Przejściowo jedna rozmowa z agentem ElevenLabs na połączenie (BE-336, OD-20); BE-339 podniesie limit. */
     private static final int MAX_BOT_SESSIONS_PER_CALL = 1;
+    private static final Pattern VARIABLE_REFERENCE = Pattern.compile("\\$\\{([^${}]*)}");
+    private static final int MAX_SAY_LENGTH = 4096;
+    private static final String HIDDEN = "***";
     /** TwiML answered when the bot was started, for Twilio's repeats of that request (BE-336). */
     private static final String BOT_ANSWER_PREFIX = "ivr:bot-answer:";
     private static final Duration BOT_ANSWER_TTL = Duration.ofMinutes(2);
@@ -853,6 +859,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 queueAfterBot(callId, nodeQueueId(node), session);
                 return;
             }
+            BotIvrVariables.apply(session, node, BotData.EMPTY);
             transitionToNextNode(callId, targetNodeId, session, tree);
         } catch (Exception e) {
             log.error("[IVR] VOICEBOT fallback exit failed: callId={}, error={}", callId, e.getMessage(), e);
@@ -907,6 +914,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
                                 .map(node -> node.findOption(resume.exit().optionKey()))
                                 .orElse(null);
                 if (hasTarget(exit)) {
+                    BotIvrVariables.apply(session,
+                            tree.getDefinition().findNode(resume.nodeId()).orElseThrow(), resume.data());
                     transitionToNextNode(callId, exit.nextNodeId(), session, tree);
                 } else {
                     queueAfterBot(callId, resume.queueId(), session);
@@ -991,6 +1000,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
             prompt = pendingStateStore.takeAudioPrompt(callId, session.getTenantId())
                     .map(earlier -> earlier + " ")
                     .orElse("") + prompt;
+            prompt = BotIvrVariables.truncate(prompt, MAX_SAY_LENGTH);
         }
         pendingStateStore.saveAudioPrompt(callId, session.getTenantId(), prompt);
     }
@@ -1786,10 +1796,9 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 contactEventService.openQueue(contactId, session.getTenantId(), queueId, queueName, Instant.now());
             }
 
-            // Przekaż zmienne zebrane przez COLLECT_DTMF (mapa może być pusta, nigdy null)
+            // Przekaż zmienne zebrane przez COLLECT_DTMF; bez bot_* i wyliczonych z nich (BE-337)
             ContactQueuedMessage message = new ContactQueuedMessage(
-                contactId, queueId, session.getTenantId(),
-                    session.getVariables().isEmpty() ? null : session.getVariables());
+                contactId, queueId, session.getTenantId(), publishableVariables(session));
 
             rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE_EVENTS, ROUTING_KEY_CONTACT_QUEUED, message);
 
@@ -1869,8 +1878,14 @@ class IvrEngineServiceImpl implements IvrEngineService {
         String resolvedValue = resolveVariables(rawValue, session);
 
         if (varName != null && !varName.isBlank()) {
-            session.setVariable(varName, resolvedValue);
-            log.info("[IVR] SET: {}='{}' (resolved); callId={}", varName, resolvedValue, callId);
+            if (referencesSensitive(rawValue, session)) {
+                session.setBotDerivedVariable(varName, resolvedValue);
+            } else {
+                session.setVariable(varName, resolvedValue);
+            }
+            // bot_* and what comes from it is never logged (BE-337)
+            log.info("[IVR] SET: {}='{}' (resolved); callId={}",
+                    varName, loggable(varName, resolvedValue, session), callId);
         } else {
             log.warn("[IVR] SET: puste variableName – pomijam; callId={}", callId);
         }
@@ -1902,16 +1917,27 @@ class IvrEngineServiceImpl implements IvrEngineService {
         String compareValue = resolveVariables(node.compareValue() != null ? node.compareValue() : "", session);
         String operator = node.operator() != null ? node.operator() : "EQUALS";
 
-        boolean result = evaluateCondition(varValue, operator, compareValue);
+        boolean sensitiveCompare = referencesSensitive(node.compareValue(), session);
+        boolean result;
+        if (sensitiveCompare && "MATCHES_REGEX".equals(operator)) {
+            // Data written by an LLM is never used as a pattern (BE-337)
+            log.warn("[IVR] IF: bot data cannot be a regular expression; callId={}, nodeId={}", callId, node.nodeId());
+            result = false;
+        } else {
+            result = evaluateCondition(varValue, operator, compareValue);
+        }
+        // The compared constant and the outcome together reveal a sensitive value, so both are hidden (BE-337)
+        boolean hidden = sensitiveCompare || session.isSensitiveVariable(varName);
         log.info("[IVR] IF: var='{}' value='{}' op='{}' cmp='{}' → {}; callId={}",
-                varName, varValue, operator, compareValue, result, callId);
+                varName, loggable(varName, varValue, session), operator,
+                hidden ? HIDDEN : compareValue, hidden ? HIDDEN : result, callId);
 
         IvrTree ivr = resolveIvrTree(session.getTenantId(), session.getIvrId()).orElse(null);
         if (ivr == null) { fallbackToDefaultQueue(callId, session.getTenantId()); return; }
 
         IvrOption branch = node.findOption(result ? "true" : "false");
         if (branch == null) {
-            log.warn("[IVR] IF: brak opcji '{}'; callId={}", result ? "true" : "false", callId);
+            log.warn("[IVR] IF: brak opcji '{}'; callId={}", hidden ? HIDDEN : result ? "true" : "false", callId);
             fallbackToDefaultQueue(callId, session.getTenantId());
             return;
         }
@@ -1941,13 +1967,13 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
         if (matched == null) {
             log.warn("[IVR] SWITCH: brak dopasowania i brak 'default' dla var='{}' value='{}'; callId={}",
-                    varName, varValue, callId);
+                    varName, loggable(varName, varValue, session), callId);
             fallbackToDefaultQueue(callId, session.getTenantId());
             return;
         }
 
         log.info("[IVR] SWITCH: var='{}' value='{}' → opcja='{}'; callId={}",
-                varName, varValue, matched.key(), callId);
+                varName, loggable(varName, varValue, session), loggable(varName, matched.key(), session), callId);
         transitionToNextNode(callId, matched.nextNodeId(), session, ivr);
     }
 
@@ -2097,7 +2123,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
      * Rozwiązuje interpolację zmiennych w szablonie tekstowym.
      *
      * <p>Wzorzec: {@code ${nazwaZmiennej}} zastępowany wartością z {@code session.getVariables()}.
-     * Nieznane zmienne pozostawiane jako literał.
+     * Jeden przebieg: {@code ${...}} wewnątrz wartości nie jest rozwijane. Nieznane zmienne pozostawiane jako
+     * literał, z wyjątkiem {@code bot_*} (pusty tekst, BE-337). Wynik ograniczony do limitu {@code <Say>} Twilio.
      *
      * @param template tekst zawierający opcjonalne wyrażenia {@code ${...}}
      * @param session  aktualny stan sesji IVR ze zmiennymi
@@ -2105,11 +2132,33 @@ class IvrEngineServiceImpl implements IvrEngineService {
      */
     private String resolveVariables(String template, IvrSessionData session) {
         if (template == null || !template.contains("${")) return template != null ? template : "";
-        String result = template;
-        for (Map.Entry<String, String> entry : session.getVariables().entrySet()) {
-            result = result.replace("${" + entry.getKey() + "}", entry.getValue());
+        Matcher reference = VARIABLE_REFERENCE.matcher(template);
+        StringBuilder result = new StringBuilder();
+        while (reference.find()) {
+            String name = reference.group(1);
+            String value = session.getVariables().get(name);
+            if (value == null) {
+                value = name.startsWith(BotIvrVariables.PREFIX) ? "" : reference.group();
+            }
+            reference.appendReplacement(result, Matcher.quoteReplacement(value));
         }
-        return result;
+        reference.appendTail(result);
+        return BotIvrVariables.truncate(result.toString(), MAX_SAY_LENGTH);
+    }
+
+    private static boolean referencesSensitive(String template, IvrSessionData session) {
+        return template != null && VARIABLE_REFERENCE.matcher(template).results()
+                .anyMatch(reference -> session.isSensitiveVariable(reference.group(1)));
+    }
+
+    private static String loggable(String name, String value, IvrSessionData session) {
+        return session.isSensitiveVariable(name) ? HIDDEN : value;
+    }
+
+    private static Map<String, String> publishableVariables(IvrSessionData session) {
+        Map<String, String> variables = new HashMap<>(session.getVariables());
+        variables.keySet().removeIf(session::isSensitiveVariable);
+        return variables.isEmpty() ? null : variables;
     }
 
     /**

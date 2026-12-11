@@ -265,8 +265,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ✅ Zrobione |
 | BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
 | BE-335 | Właściciel: sprawdzić minimalne uprawnienia klucza ElevenLabs (`convai_read`) | ⬜ Do zrobienia |
-| BE-336 | Węzeł `VOICEBOT` z agentem ElevenLabs: wyjścia `next`/`escalate`/`fallback` i komunikat TTS | 🔄 W trakcie (czeka na code review i próby na local-demo) |
-| BE-337 | Dane zebrane przez bota jako zmienne IVR (`bot_*`) | ⬜ Do zrobienia |
+| BE-336 | Węzeł `VOICEBOT` z agentem ElevenLabs: wyjścia `next`/`escalate`/`fallback` i komunikat TTS | ✅ Zrobione |
+| BE-337 | Dane zebrane przez bota jako zmienne IVR (`bot_*`) | ✅ Zrobione |
 | BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ⬜ Do zrobienia |
 | BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ⬜ Do zrobienia |
 | BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ⬜ Do zrobienia |
@@ -13869,7 +13869,7 @@ Błędy: 400 (`errors.apiKey` / `errors.agentId` / `errors.region`; `agentId` ty
 **Priorytet:** Must Have
 **Złożoność:** L
 **Zależy od:** BE-324, BE-328
-**Status:** 🔄 W trakcie (implementacja i testy gotowe; do wykonania code review i próbne rozmowy na local-demo dla trzech wyjść; założony 2026-12-10, decyzja właściciela; EPIC-35)
+**Status:** ✅ Zrobione (2026-12-11; code review z poprawkami, `mvn verify` 5729 testów, commit `524514ad`; próby na local-demo: `next` i `escalate`, `fallback` tylko w testach automatycznych; EPIC-35)
 **Blokuje:** FE-196, BE-337, BE-339
 **Agent:** `backend-dev-expert`
 
@@ -13934,7 +13934,7 @@ Błędy: 400 (`errors.apiKey` / `errors.agentId` / `errors.region`; `agentId` ty
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** BE-336
-**Status:** ⬜ Do zrobienia (założony 2026-12-10, decyzja właściciela: dane zebrane przez bota MUSZĄ być dostępne jako zmienne IVR; EPIC-35)
+**Status:** ✅ Zrobione (2026-12-11; code review z poprawkami; próba na local-demo: `${bot_summary}` odczytany po eskalacji, `SWITCH` po bocie tylko w testach automatycznych; dodatkowo kasowanie danych bota z Redis, gdy IVR nie wraca po bocie; EPIC-35)
 **Blokuje:** BE-338, BE-339, FE-197
 **Agent:** `backend-dev-expert`
 

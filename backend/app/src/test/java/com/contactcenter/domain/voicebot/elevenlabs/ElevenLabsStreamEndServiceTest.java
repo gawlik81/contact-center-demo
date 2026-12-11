@@ -68,6 +68,7 @@ class ElevenLabsStreamEndServiceTest {
 
         assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
         verify(escalation).completeEndedByBot(session);
+        verify(escalation).discardBotData(session.contactId());
         verifyNoMoreInteractions(escalation);
     }
 
@@ -113,6 +114,7 @@ class ElevenLabsStreamEndServiceTest {
                 new ElevenLabsClient.Conversation("processing", false, "end_call tool was called."));
         assertThat(service.twimlAfterStream(TENANT, CALL, 0, 0, false)).isEqualTo(ElevenLabsStreamEndService.HANGUP_TWIML);
         verify(escalation).completeEndedByBot(session);
+        verify(escalation).discardBotData(session.contactId());
         verifyNoMoreInteractions(escalation);
 
         when(handoffs.isRequested(session.contactId())).thenReturn(true);

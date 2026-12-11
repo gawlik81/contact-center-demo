@@ -2254,6 +2254,32 @@ SQL
 - Sesja IVR na czas rozmowy z botem żyje co najmniej tyle co `VOICEBOT_PLATFORM_SLOT_TTL`.
 - Rozmowy trwające w chwili wdrożenia kończą się po staremu (bez wyjść). Nie ma nowych tras publicznych ani migracji.
 
+#### Dane bota jako zmienne IVR `bot_*` (BE-337)
+
+Po `escalate` węzły `IF`, `SWITCH`, `SET` i komunikaty widzą `bot_reason`, `bot_summary` (do 500 znaków) oraz
+`bot_<klucz>` dla kluczy `collected_data` wymienionych w polu `bot_variables` węzła `VOICEBOT`:
+
+```json
+{"node_id": "bot", "type": "VOICEBOT", "bot_variables": ["numer_zamowienia", "segment"], "options": []}
+```
+
+- Klucz: `a-z`, `0-9`, `_`, 1-40 znaków, najwyżej 20, bez powtórzeń; `reason` i `summary` są zarezerwowane. Błąd daje
+  HTTP 400 przy zapisie drzewa. Dopasowanie do `collected_data` nie rozróżnia wielkości liter; obiekty i tablice są
+  pomijane. Klucze niezadeklarowane nie tworzą zmiennych (konsultant nadal widzi całe `collected_data`).
+- Brak danych to pusty tekst (`IS_EMPTY` działa). Po `next` danych jeszcze nie ma (BE-338), po `fallback` zwykle też.
+- Zmienna ustawiona wcześniej przez drzewo (`SET`, `COLLECT_DTMF`) o tej samej nazwie zachowuje wartość.
+- `SWITCH` porównuje dokładnie (wielkość liter, polskie znaki). Dla klucza o skończonym zbiorze wartości **wymień je w
+  opisie pola narzędzia w agencie** (np. `Segment klienta. Dokładnie jedna z wartości: vip, standard.`) i ustaw opcję
+  `default`.
+- Wartości pisze model na podstawie słów rozmówcy: nie są rozwijane jak `${...}`, nie mogą być wyrażeniem
+  `MATCHES_REGEX`, nie trafiają do logów ani do wiadomości kolejki (także wartości wyliczone z nich przez `SET`).
+- Dane narzędzia leżą w Redis (`elevenlabs:poc:handoff:bot-data:<contactId>`) tylko tak długo, jak IVR może ich
+  potrzebować. Usuwane po utrwaleniu wznowienia IVR, po zakolejkowaniu bez powrotu do IVR, przy rozłączeniu po
+  `end_call`, po komunikacie o braku połączenia i po końcowym statusie Twilio (wymaga `?tenantId=` w StatusCallback).
+  Dopóki kontakt jest w `IVR` (odrzucony lub niepotwierdzony redirect, ponowienie) zostają. TTL 48 h to
+  zabezpieczenie (np. awaria Redis, brak StatusCallback po rozłączeniu przed `stream-end`). Zmienne leżą w sesji IVR,
+  dane dla konsultanta na etapie `VOICEBOT`. Bez migracji.
+
 #### Numer testowy w konsoli Twilio (wymagane)
 
 | Pole numeru | Wartość |

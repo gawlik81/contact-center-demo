@@ -184,6 +184,11 @@ public class ElevenLabsStreamEndService {
     }
 
     private String answer(Decision decision, String twiml, String callSid, int attempt, boolean retried, Seen seen) {
+        // The call leaves the bot for good (hang-up, queue, apology): the IVR will not read the bot data (BE-337)
+        if (seen.contactId != null && (decision == Decision.HANGUP_END_CALL || decision == Decision.QUEUE
+                || decision == Decision.UNAVAILABLE)) {
+            escalationService.discardBotData(seen.contactId);
+        }
         log.info("[ElevenLabs] Stream end: decision={}, status={}, endCall={}, terminationReason=\"{}\", "
                  + "attempt={}, retried={}, escalationRequested={}, handoffDone={}, callSid={}, contactId={}",
                 decision, seen.status, seen.endCall, seen.terminationReason, attempt, retried,

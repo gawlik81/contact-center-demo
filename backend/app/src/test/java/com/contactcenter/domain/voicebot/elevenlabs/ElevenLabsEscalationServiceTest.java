@@ -916,6 +916,159 @@ class ElevenLabsEscalationServiceTest {
     }
 
     @Test
+    @DisplayName("BE-337: dane zapisane przed przekierowaniem (takze nieznany wynik), bez obiektow i tablic")
+    void botDataStoredBeforeTheRedirect() {
+        doThrow(new TelephonyAdapter.CallStateUnknownException(callSid, "no answer", null))
+                .when(telephony).redirectCall(tenant, callSid, TWIML);
+
+        service.escalate(token, new ElevenLabsHandoffContext("powod", "opis",
+                Map.of("numer", "42", "lista", "[1,2]"), Map.of("Numer", "42")));
+
+        assertThat(handoffs.botData(contactId))
+                .isEqualTo(new IvrEngineService.BotData("powod", "opis", Map.of("numer", "42")));
+        assertThat(handoffs.botData(contactId).toString()).doesNotContain("42");
+        assertThat(handoffs.botData(UUID.randomUUID())).isEqualTo(IvrEngineService.BotData.EMPTY);
+    }
+
+    @Test
+    @DisplayName("BE-337: dane zapisane przed znacznikiem requested; blad zapisu nie psuje eskalacji")
+    void botDataBeforeTheRequestedMark() {
+        ElevenLabsHandoffStore spied = org.mockito.Mockito.spy(handoffs);
+        ElevenLabsEscalationService escalation = service(sessions, spied);
+
+        escalation.escalate(token, context);
+
+        InOrder order = inOrder(spied);
+        order.verify(spied).saveBotData(eq(contactId), any());
+        order.verify(spied).markRequested(contactId);
+
+        String second = sessions.newToken();
+        UUID other = UUID.randomUUID();
+        sessions.save(second, new ElevenLabsBotSession(tenant, other, callSid, queueId, "conv_2"));
+        when(contacts.findContactEntity(other, tenant)).thenReturn(Optional.of(
+                Contact.builder().contactId(other).tenantId(tenant).status("QUEUED").build()));
+        doThrow(new IllegalStateException("redis")).when(spied).saveBotData(eq(other), any());
+
+        assertThat(escalation.escalate(second, context)).isEqualTo(Outcome.TRANSFERRED);
+    }
+
+    @Test
+    @DisplayName("BE-337: ponowiony escalate z uboższą trescia nie kasuje danych; ostatnia niepusta wartosc wygrywa")
+    void repeatedEscalateMergesBotData() {
+        handoffs.saveBotData(contactId, new ElevenLabsHandoffContext("powod", "opis",
+                Map.of("numer", "42", "Segment", "vip")).toBotData());
+
+        handoffs.saveBotData(contactId, new ElevenLabsHandoffContext("", null, Map.of()).toBotData());
+        assertThat(handoffs.botData(contactId)).isEqualTo(
+                new IvrEngineService.BotData("powod", "opis", Map.of("numer", "42", "segment", "vip")));
+
+        handoffs.saveBotData(contactId, new ElevenLabsHandoffContext("inny", "",
+                Map.of("segment", "standard", "numer", "  ")).toBotData());
+        assertThat(handoffs.botData(contactId)).isEqualTo(
+                new IvrEngineService.BotData("inny", "opis", Map.of("numer", "42", "segment", "standard")));
+    }
+
+    @Test
+    @DisplayName("BE-337: nadmiarowe klucze i obiekty nie wypychaja danych dla IVR; konsultant nadal widzi 20")
+    void manyKeysDoNotPushOutTheDeclaredOne() {
+        Map<String, String> all = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < 30; i++) {
+            all.put("obiekt" + i, "{}");
+        }
+        for (int i = 0; i < 30; i++) {
+            all.put("inne" + i, "x");
+        }
+        all.put("numer", "42");
+        Map<String, String> scalar = new java.util.LinkedHashMap<>(all);
+        scalar.keySet().removeIf(key -> key.startsWith("obiekt"));
+
+        ElevenLabsHandoffContext many = new ElevenLabsHandoffContext("powod", "opis", all, scalar);
+
+        assertThat(many.collectedData()).hasSize(ElevenLabsHandoffContext.MAX_ENTRIES);
+        assertThat(many.toBotData().collected()).hasSize(31).containsEntry("numer", "42")
+                .doesNotContainKey("obiekt0");
+    }
+
+    @Test
+    @DisplayName("BE-337: dane bota usuwane po utrwalonym wznowieniu IVR, zostaja gdy zapis sie nie udal")
+    void botDataRemovedAfterTheResume() {
+        outputs(IvrEngineService.BotExitState.CONFIGURED);
+        when(ivr.resumeAfterBot(any())).thenReturn(TWIML);
+        handoffs.saveBotData(contactId, context.toBotData());
+
+        ElevenLabsHandoffStore spied = org.mockito.Mockito.spy(handoffs);
+        doThrow(new IllegalStateException("redis")).when(spied).markResumed(any(), anyString());
+        service(sessions, spied).resumeIvr(nodeSession(), IvrEngineService.BotExit.ESCALATE);
+        assertThat(handoffs.botData(contactId)).isNotEqualTo(IvrEngineService.BotData.EMPTY);
+
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.ESCALATE)).contains(TWIML);
+        assertThat(handoffs.botData(contactId)).isEqualTo(IvrEngineService.BotData.EMPTY);
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.ESCALATE)).contains(TWIML);
+    }
+
+    private void storedData() {
+        handoffs.saveBotData(contactId, context.toBotData());
+    }
+
+    private boolean dataStored() {
+        return !handoffs.botData(contactId).equals(IvrEngineService.BotData.EMPTY);
+    }
+
+    @Test
+    @DisplayName("BE-337: eskalacja wprost do kolejki (takze ponowiona) nie zostawia danych w Redis")
+    void botDataRemovedWhenQueuedDirectly() {
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+        assertThat(dataStored()).isFalse();
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+        assertThat(dataStored()).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-337: odrzucony i nieznany redirect - dane zostaja; po potwierdzeniu w tle znikaja")
+    void botDataKeptWhileItMayBeNeeded() {
+        doThrow(new TelephonyAdapter.TelephonyException("rejected")).when(telephony)
+                .redirectCall(tenant, callSid, TWIML);
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED_RETRYABLE);
+        assertThat(dataStored()).isTrue();
+
+        redirectResultUnknown();
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.UNCONFIRMED);
+        assertThat(dataStored()).isTrue();
+
+        conferenceExists(true);
+        runScheduled(0);
+        assertThat(dataStored()).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-337: redirect do IVR zachowuje dane do wznowienia")
+    void botDataKeptForTheIvr() {
+        sessions.save(token, nodeSession());
+        outputs(IvrEngineService.BotExitState.CONFIGURED);
+
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.TRANSFERRED);
+
+        assertThat(dataStored()).isTrue();
+    }
+
+    @Test
+    @DisplayName("BE-337: escalate po zakonczeniu kontaktu i koniec rozmowy z Twilio usuwaja dane")
+    void botDataRemovedForAnEndedContact() {
+        sessions.save(token, nodeSession());
+        sessions.saveForCall(nodeSession());
+        storedData();
+        service.discardBotDataOfEndedCall(UUID.randomUUID(), callSid);
+        assertThat(dataStored()).as("another tenant").isTrue();
+        service.discardBotDataOfEndedCall(tenant, callSid);
+        assertThat(dataStored()).isFalse();
+
+        contactStatus("ABANDONED");
+        assertThat(service.escalate(token, context)).isEqualTo(Outcome.FAILED);
+        assertThat(dataStored()).isFalse();
+    }
+
+    @Test
     @DisplayName("BE-336: zajeta blokada - wroc za chwile, nic nie wykonane")
     void resumeWithTheLockTaken() {
         outputs(IvrEngineService.BotExitState.CONFIGURED);

@@ -72,6 +72,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.slf4j.LoggerFactory;
+import ch.qos.logback.core.read.ListAppender;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -1264,6 +1267,131 @@ class ElevenLabsPocFlowE2ETest {
 
         assertThat(published(call.contactId)).hasSize(1);
         assertThat(status(call.contactId)).isEqualTo("QUEUED");
+    }
+
+    @Test
+    @DisplayName("BE-337: dane z escalate jako bot_* po nieznanym redirect i stream-end; nie w logach ani w kolejce")
+    void botDataAfterEscalation() {
+        String definition = """
+                {"entry_node_id":"bot","nodes":[
+                 {"node_id":"bot","type":"VOICEBOT","queue_id":"%1$s",
+                  "bot_variables":["segment","numer_zamowienia","lista"],
+                  "options":[{"key":"escalate","next_node_id":"copy"}]},
+                 {"node_id":"copy","type":"SET","variable_name":"kopia","value":"${bot_segment}",
+                  "options":[{"key":"next","next_node_id":"sw"}]},
+                 {"node_id":"sw","type":"SWITCH","variable_name":"bot_segment",
+                  "options":[{"key":"vip","next_node_id":"say"},{"key":"default","next_node_id":"q"}]},
+                 {"node_id":"say","type":"PLAY_AUDIO",
+                  "prompt":"Zamowienie ${bot_numer_zamowienia} [${bot_lista}] ${bot_summary}",
+                  "options":[{"key":"next","next_node_id":"q"}]},
+                 {"node_id":"q","type":"QUEUE_TRANSFER","queue_id":"%1$s"}]}""".formatted(POC_QUEUE);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.CallStateUnknownException(call.callSid, "no answer", null))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+        // the application's own logs: wire-level logs of Redis or HTTP libraries are not ours to filter
+        ch.qos.logback.classic.Logger application =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger("com.contactcenter");
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        application.addAppender(logs);
+        try {
+            String body = JSON.writeValueAsString(Map.of("session_token", call.token, "reason", "powod",
+                    "summary", "Streszczenie-S337", "collected_data", Map.of("Segment", "vip",
+                            "numer_zamowienia", "ZAM-S337", "lista", List.of("L-S337"), "inne", "I-S337")));
+            HttpResponse<String> escalated = send(json("/api/webhooks/elevenlabs/tools/escalate", body)
+                    .header("X-CC-Tool-Secret", TOOL_SECRET));
+            assertThat(escalated.body()).contains("unconfirmed");
+            endCall(call);
+
+            assertThat(streamEnd(call))
+                    .contains("<Say language=\"pl-PL\">Zamowienie ZAM-S337 [] Streszczenie-S337</Say>");
+
+            List<JsonNode> published = published(call.contactId);
+            assertThat(published).hasSize(1);
+            assertThat(published.getFirst().toString()).doesNotContain("S337", "vip", "bot_", "kopia");
+            assertThat(new ArrayList<>(logs.list)).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(line -> line.contains("S337"));
+        } finally {
+            application.detachAppender(logs);
+        }
+        // the consultant still sees everything the agent collected
+        JsonNode collected = voicebotMetadata(call.contactId).path("collected_data");
+        assertThat(collected.path("inne").asString()).isEqualTo("I-S337");
+        assertThat(collected.path("lista").asString()).contains("L-S337");
+    }
+
+    private boolean botDataStored(UUID contact) {
+        return redis.hasKey("elevenlabs:poc:handoff:bot-data:" + contact);
+    }
+
+    @Test
+    @DisplayName("BE-337: brak powrotu do IVR (hangup po next, kolejka po zerwaniu, koniec rozmowy) usuwa dane")
+    void botDataRemovedWhenTheIvrDoesNotResume() {
+        useDeploymentDatabaseRole();
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.TelephonyException(call.callSid, "rejected"))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+        assertThat(escalate(call.token)).isEqualTo("failed");
+        assertThat(botDataStored(call.contactId)).as("a retry or the stream end may need it").isTrue();
+
+        // escalation was requested, so the end of the stream queues the caller
+        endCall(call);
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId);
+
+        assertThat(botDataStored(call.contactId)).isFalse();
+        assertThat(voicebotMetadata(call.contactId).path("collected_data").path("numer_zamowienia").asString())
+                .isEqualTo("A-309");
+    }
+
+    @Test
+    @DisplayName("BE-337: koniec rozmowy zgloszony przez Twilio usuwa dane nieudanej eskalacji")
+    void botDataRemovedWhenTheCallerHangsUp() {
+        useDeploymentDatabaseRole();
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.TelephonyException(call.callSid, "rejected"))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+        assertThat(escalate(call.token)).isEqualTo("failed");
+
+        statusCallback(call, "completed");
+
+        assertThat(botDataStored(call.contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-337: /api/ivr zachowuje bot_variables, odrzuca bledne (400), drzewo bez pola bez zmian")
+    void botVariablesThroughTheApi() {
+        useDeploymentDatabaseRole();
+        String jwt = jwtService.issueAccessToken(AppUser.builder().id(ADMINS.get(POC_TENANT)).tenantId(POC_TENANT)
+                .email(adminEmail(POC_TENANT)).role(UserRole.ADMIN).build(), "be337", true);
+        String tree = """
+                {"name":"BE-337 %s","definition":{"entry_node_id":"bot","nodes":[
+                 {"node_id":"bot","type":"VOICEBOT"%s}]}}""";
+
+        HttpResponse<String> created = send(json("/api/ivr", tree.formatted(UUID.randomUUID(),
+                ",\"bot_variables\":[\"numer\"]")).header("Authorization", "Bearer " + jwt));
+        HttpResponse<String> plain = send(json("/api/ivr", tree.formatted(UUID.randomUUID(), ""))
+                .header("Authorization", "Bearer " + jwt));
+        HttpResponse<String> invalid = send(json("/api/ivr", tree.formatted(UUID.randomUUID(),
+                ",\"bot_variables\":[\"reason\"]")).header("Authorization", "Bearer " + jwt));
+
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String id = JSON.readTree(created.body()).path("ivr_id").asString();
+        HttpResponse<String> read = send(request("/api/ivr/" + id).header("Authorization", "Bearer " + jwt).GET());
+        assertThat(JSON.readTree(read.body()).at("/definition/nodes/0/bot_variables/0").asString())
+                .isEqualTo("numer");
+        assertThat(plain.statusCode()).isEqualTo(201);
+        assertThat(plain.body()).doesNotContain("bot_variables");
+        assertThat(invalid.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(invalid.body()).path("errors").path("nodes.bot.bot_variables").asString())
+                .contains("zarezerwowane");
+        HttpResponse<String> patched = send(request("/api/ivr/" + id)
+                .header("Authorization", "Bearer " + jwt).header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+                        {"definition":{"entry_node_id":"bot","nodes":[
+                         {"node_id":"bot","type":"VOICEBOT","bot_variables":["a","a"]}]}}""")));
+        assertThat(patched.statusCode()).isEqualTo(400);
+        db.update("DELETE FROM ivr_tree WHERE tenant_id = ? AND name LIKE 'BE-337 %'", POC_TENANT);
     }
 
     @Test

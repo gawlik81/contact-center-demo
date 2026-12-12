@@ -4243,3 +4243,36 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — czysta, mała implementacja zgodna z kontraktem; przed merge poprawić M1. Werdykt: APPROVE po poprawieniu M1.
+
+## Review: FE-196 edytor IVR, węzeł VOICEBOT wg trybu bota — 2026-12-12
+
+Zakres: niezacommitowany diff `frontend/` + `ivr-editor.component.spec.ts`; porównane z `IvrEngineServiceImpl`, `ElevenLabsEscalationService`, `ElevenLabsStreamEndService`. Uruchomione: spec 13/13, eslint i prettier (ivr) bez uwag, parytet kluczy i placeholderów pl/en/de/uk (176 kluczy, zgodne). Bez `ng build` i przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[ivr-editor.component.ts, `canReachQueue`]** (Medium) Fałszywe ostrzeżenie `warnVoicebotEscalateNoQueue`. Po `escalate` backend kolejkuje także bez węzła `QUEUE_TRANSFER`: `PLAY_AUDIO` bez `next` (`IvrEngineServiceImpl:1635-1641`, `endAfterBot:1039-1041`; tak wygląda nowo dodany węzeł audio), `SET` bez `next` (`:1959-1962`), puste cele MENU/IF/SWITCH (`:1553-1558`), cykl (`StackOverflowError` w `resumeAfterBot`). Rozmówcę traci tylko `HANGUP` (OD-21). Poprawka: ostrzegać, gdy nie ma drogi do `QUEUE_TRANSFER` ORAZ osiągalny jest `HANGUP`. Implementacja jest zgodna z literą ticketu.
+- **[backend, IvrEngineServiceImpl.java:2126]** (poza zakresem FE, potwierdzone) `escalate` sprawdzane tylko `!= null`; edytor zapisuje `""` (`ivr-editor.component.ts:492-497`), więc `transitionToNextNode("")` → `fallbackToDefaultQueue`, a `queue_id` węzła jest pomijane. Poprawka: `hasTarget(escalateOpt)`; razem z nią zmienić `ASR_NLU.queueHint`, `ASR_NLU.escalate` i `warnVoicebotNoEscalate` w 4 językach.
+
+### ⚠️ Security Concerns
+_None identified._ Brak `innerHTML`, znaczniki usunięte z tłumaczeń.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[i18n `ASR_NLU.queueHint`]** (Low) Sugeruje, że kolejka węzła działa przy podłączonym `escalate`. W drzewach z edytora w trybie `ASR_NLU` nie jest używana wcale (`:2126-2130` tylko przy braku opcji).
+- **[ivr-editor.component.html, textarea promptu]** (Low) W `ASR_NLU` podpowiedź `$` nadal otwiera listę zmiennych, choć zmienne nie są podstawiane.
+- **[i18n `ELEVENLABS_AGENT.queueHint`]** (Low) Pomija, że po bocie kolejka węzła ma pierwszeństwo także przy ślepych końcach drzewa (`botQueueId`).
+- **[ivr-editor.component.ts, `voicebotWarnings` default]** (nit) Zapis w trakcie ładowania lub po błędzie trybu nie ostrzega o pustych wyjściach (świadome).
+- **[spec]** (Low) Brak testów: ślepy koniec `PLAY_AUDIO`/IF/SWITCH, zerwane odwołanie w środku ścieżki, `ASR_NLU` z podłączonymi wyjściami, `SKIP_ERROR_TOAST` w `getVoicebotMode`.
+
+### ✅ Positive Observations
+- Teksty trybu `ELEVENLABS_AGENT` zgodne z backendem (next/escalate/fallback, komunikat, powrót do 3 sesji).
+- Nieznane pola węzła (`bot_variables`) przechodzą przez spread w mapowaniu i edycji.
+- Przejście grafu odporne na cykle i zerwane odwołania; `aria-describedby` i `<dl>` poprawne.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — bez blokerów; do poprawy fałszywe ostrzeżenie o ścieżce `escalate`.
+
+## Re-review: FE-196 poprawki — 2026-12-12
+
+- Ostrzeżenie `escalate` (HANGUP osiągalny i brak kolejki), teksty ASR_NLU x4, brak `$` w prompcie ASR_NLU, testy: poprawne (spec 22/22, eslint, prettier). Uwag blokujących brak. ⭐⭐⭐⭐⭐ (5/5).

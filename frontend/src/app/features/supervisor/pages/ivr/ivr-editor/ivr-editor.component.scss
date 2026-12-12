@@ -702,6 +702,29 @@
   font-style: italic;
 }
 
+// ─── VOICEBOT outputs ────────────────────────────────────────────────────────
+
+.output-help {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 8px;
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+
+  dt {
+    font-family: 'Geist Mono', ui-monospace, monospace;
+    font-weight: 600;
+    color: var(--text-1);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+}
+
 // ─── Options list ─────────────────────────────────────────────────────────────
 
 .options-list {

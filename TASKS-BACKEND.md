@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 15 | 0 | 7 | 0 | 22 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 21 | 0 | 3 | 0 | 24 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -68,8 +68,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 6 | 0 | 6 | — |
-| **RAZEM** | | **265** | **2** | **74** | **3** | **344** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 7 | 0 | 7 | — |
+| **RAZEM** | | **271** | **2** | **71** | **3** | **347** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -271,6 +271,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ✅ Zrobione |
 | BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ⬜ Do zrobienia |
 | BE-341 | Rozłączenie w IVR po bocie: ścieżka `next` = obsłużony, `escalate` = porzucony | ✅ Zrobione |
+| BE-342 | Węzeł `VOICEBOT`: puste wyjście `escalate` kieruje do kolejki węzła, nie domyślnej | ✅ Zrobione |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
 
@@ -282,6 +283,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) | ⬜ Do zrobienia |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ⬜ Do zrobienia |
+| BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -15215,3 +15217,47 @@ BE-027 + BE-010 → BE-037 (Recording presigned URL)
 - [ ] Powtórzony lub spóźniony status Twilio nie zmienia klasyfikacji
 
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, próbne rozmowy na local-demo dla `next` i `escalate`.
+
+---
+
+### BE-342 – Węzeł `VOICEBOT`: puste wyjście `escalate` pomija kolejkę węzła
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ✅ Zrobione (2026-12-12; code review 5/5, testy jednostkowe, `mvn verify`; EPIC-35)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Edytor IVR zapisuje niepodpięte wyjście jako `next_node_id: ""`, a `executeVoicebot` sprawdza dla `escalate` tylko `!= null`. Rozmowa trafia do kolejki domyślnej zamiast do kolejki węzła.
+
+**Kryteria akceptacji:**
+- [x] puste `escalate` działa jak brak wyjścia: kolejka węzła, potem domyślna
+- [x] testy jednostkowe dla obu przypadków
+
+---
+
+### BE-343 – IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` traktowane jak istniejące
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-12 po BE-342; bez epiku)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Edytor IVR zapisuje niepodpięte wyjście jako `next_node_id: ""`. W `IvrEngineServiceImpl` część węzłów sprawdza tylko obecność opcji, więc `""` trafia do `transitionToNextNode("")`: błąd w logu i kolejka domyślna. Dotyczy:
+- `MENU`: wybrany klawisz DTMF i wyjście `timeout`;
+- `COLLECT_DTMF`: wyjścia `timeout` i `success`;
+- `IF`: `true` / `false`;
+- `SWITCH`: dopasowana opcja i `default` (puste dopasowanie nie przechodzi do `default`).
+
+Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == null`; dla `""` spodziewany błąd formatu UUID (wniosek z lektury kodu, bez testu).
+
+**Kryteria akceptacji:**
+- [ ] puste wyjście działa jak brak wyjścia w każdym z wymienionych węzłów (zapasowa logika danego węzła)
+- [ ] puste dopasowanie w `SWITCH` przechodzi do `default`
+- [ ] `queueId: ""` działa jak brak kolejki
+- [ ] testy jednostkowe dla każdego przypadku

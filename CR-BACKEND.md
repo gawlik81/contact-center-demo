@@ -8290,3 +8290,7 @@ _None identified._
 
 ### Summary
 4/5 ⭐ — approve: poprawne i szczelne między tenantami; zostają drobiazgi, jedna decyzja produktowa (pominięty bot) i próbne rozmowy z DoD.
+
+## Review: BE-342 puste wyjście `escalate` węzła VOICEBOT — 2026-12-12
+
+- `IvrEngineServiceImpl` używa `hasTarget(escalateOpt)`: kolejka węzła, potem domyślna. Testy `IvrEngineServiceVoicebotTest` zielone. Uwag brak. ⭐⭐⭐⭐⭐ (5/5).

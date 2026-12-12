@@ -43,3 +43,4 @@
 - [BE-338 save_data review](project_be338_save_data_review.md) — 4/5 (2026-12-11): empty-view overwrite, SuperAdmin bootstrap vs RLS latent
 - [BE-339 multi-session review](project_be339_sessions_review.md) — 3.5/5 (2026-12-11): stale-hangup gap, escalate redirect hijack, pointer = last SUCCESSFUL session, session 0 post-call hits newest stage
 - [BE-341 hangup classification review](project_be341_review.md) — 4/5 (2026-12-12): skipped-bot stage overrides next, duplicate stage on merge error
+- [FE-196 voicebot editor review](project_fe196_voicebot_editor_review.md) — 4/5 then follow-up 5/5 (2026-12-12, BE-342 closed)

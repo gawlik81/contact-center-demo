@@ -1957,12 +1957,36 @@
       "nodeCompareValue": "Compare value",
       "nodeCompareValuePlaceholder": "value or ${variable}",
       "nodeSwitchValuePlaceholder": "value...",
-      "nodeFallbackQueue": "— none (use escalate node) —",
-      "voicebotEscalateHint": "When the voicebot decides to escalate and the \"escalate\" option has a target node – the engine will use that node.",
-      "voicebotFallbackHint": "Otherwise – the engine will transfer directly to this queue.",
-      "voicebotNextHint": "<b>next</b> – conversation completed successfully",
-      "voicebotEscalateNode": "<b>escalate</b> – voicebot decided to escalate to agent",
-      "voicebotFallbackNode": "<b>fallback</b> – voicebot unavailable or error",
+      "nodeFallbackQueue": "— default queue —",
+      "voicebot": {
+        "NEUTRAL": {
+          "promptLabel": "TTS message",
+          "promptHint": "Played to the caller at the start of this node.",
+          "queueHint": "Queue for calls handed from this node to a consultant.",
+          "next": "Where the flow goes after the conversation with the bot ends.",
+          "escalate": "Where the flow goes when the bot hands the call to a consultant.",
+          "fallback": "Where the flow goes when the bot cannot handle the call."
+        },
+        "ELEVENLABS_AGENT": {
+          "badge": "ElevenLabs agent",
+          "promptLabel": "Message before the bot conversation",
+          "promptHint": "Played before the caller is connected to the bot. It is skipped when the bot cannot start. Set the agent’s greeting in ElevenLabs.",
+          "queueHint": "Used when an empty escalate or fallback output sends the call to a consultant, or when the bot cannot be started again. If none is selected: the default queue.",
+          "next": "The bot ended the conversation. Empty: the call is hung up and the contact counts as handled.",
+          "escalate": "The bot hands over to a consultant. Empty: the node’s queue, otherwise the default queue.",
+          "fallback": "Bot unavailable or paused, call limit reached, an error, or a dropped bot connection. Empty: an announcement, then the node’s queue, otherwise the default queue.",
+          "reentry": "After leaving the bot, the caller can return only after a menu choice (MENU) or entering digits (COLLECT_DTMF), up to 3 bot sessions per call. After that, or when returning without caller input, the call goes to the queue and the fallback output is not used."
+        },
+        "ASR_NLU": {
+          "badge": "ASR + NLU",
+          "promptLabel": "Message before recording",
+          "promptHint": "Read before the beep, after which the caller answers. Empty: a default request to speak after the beep (in Polish). ${...} variables are not substituted here.",
+          "queueHint": "Used when the escalate output is empty. If none is selected: the default queue.",
+          "next": "The conversation ended without escalation. Empty: the default queue.",
+          "escalate": "The bot decided a consultant is needed. Empty: the node’s queue, otherwise the default queue.",
+          "fallback": "The bot service is off, not responding or returns an error. Empty: the default queue."
+        }
+      },
       "setAsStart": "Set as start node",
       "isStartNode": "This is the start node",
       "deleteNode": "Delete node",
@@ -1983,9 +2007,10 @@
       "warnIfNoVariable": "IF node \"{{ id }}\" has no variable name set.",
       "warnSwitchNoVariable": "SWITCH node \"{{ id }}\" has no variable name set.",
       "warnSwitchNoDefault": "SWITCH node \"{{ id }}\" has no \"default\" option.",
-      "warnVoicebotNoNext": "VOICEBOT node \"{{ id }}\" has no \"next\" option.",
-      "warnVoicebotNoEscalate": "VOICEBOT node \"{{ id }}\" has no \"escalate\" option.",
-      "warnVoicebotNoFallback": "VOICEBOT node \"{{ id }}\" has no \"fallback\" option.",
+      "warnVoicebotNoNext": "Voicebot node \"{{ id }}\": the next output has no target, so after the bot conversation the call goes to the default queue.",
+      "warnVoicebotNoEscalate": "Voicebot node \"{{ id }}\": the escalate output has no target, so an escalation goes to the node’s queue, otherwise the default queue.",
+      "warnVoicebotNoFallback": "Voicebot node \"{{ id }}\": the fallback output has no target, so if the bot fails the call goes to the default queue.",
+      "warnVoicebotEscalateNoQueue": "Voicebot node \"{{ id }}\": the escalate path leads to a hang-up and never to a queue transfer. The bot promised a consultant, but the caller will be disconnected.",
       "warnOptionBroken": "Option \"{{ key }}\" in node \"{{ id }}\" points to a non-existent node.",
       "warnUnreachable": "Node \"{{ label }}\" is unreachable from the entry node."
     },
@@ -2043,8 +2068,7 @@
       "casesLabel": "Cases",
       "caseValueLabel": "Case value",
       "removeCaseTitle": "Remove case",
-      "escalationQueueLabel": "Escalation queue (optional)",
-      "selectEscalationQueueLabel": "Select escalation queue",
+      "escalationQueueLabel": "Node queue (optional)",
       "debugPanelLabel": "JSON definition preview",
       "copyJson": "Copy",
       "jsonPreviewLabel": "IVR definition JSON",
@@ -2741,7 +2765,7 @@
       "SET": "Set Variable",
       "IF": "Condition",
       "SWITCH": "Switch",
-      "VOICEBOT": "Voicebot ASR/NLU"
+      "VOICEBOT": "Voicebot"
     },
     "dispositionEditor": {
       "emptyState": "No custom dispositions — agents see system dispositions.",

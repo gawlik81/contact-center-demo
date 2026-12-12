@@ -2123,7 +2123,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         } else if (resp.escalate()) {
             // Eskalacja: opcja "escalate" → węzeł, lub queueId → QUEUE_TRANSFER
             IvrOption escalateOpt = node.findOption("escalate");
-            if (escalateOpt != null && escalateOpt.nextNodeId() != null) {
+            if (hasTarget(escalateOpt)) {
                 transitionToNextNode(callId, escalateOpt.nextNodeId(), session, ivr);
             } else if (node.queueId() != null && !node.queueId().isBlank()) {
                 // Przekaż do kolejki zdefiniowanej bezpośrednio w węźle VOICEBOT

@@ -1957,12 +1957,36 @@
       "nodeCompareValue": "Wartość porównania",
       "nodeCompareValuePlaceholder": "wartość lub ${zmienna}",
       "nodeSwitchValuePlaceholder": "wartość...",
-      "nodeFallbackQueue": "— brak (użyj węzła escalate) —",
-      "voicebotEscalateHint": "Gdy voicebot zdecyduje o eskalacji i opcja \"escalate\" ma węzeł docelowy – engine użyje węzła.",
-      "voicebotFallbackHint": "Jeśli nie – engine przekaże bezpośrednio do tej kolejki.",
-      "voicebotNextHint": "<b>next</b> – konwersacja zakończona pomyślnie",
-      "voicebotEscalateNode": "<b>escalate</b> – voicebot zdecydował o eskalacji do agenta",
-      "voicebotFallbackNode": "<b>fallback</b> – voicebot niedostępny lub błąd",
+      "nodeFallbackQueue": "— kolejka domyślna —",
+      "voicebot": {
+        "NEUTRAL": {
+          "promptLabel": "Komunikat TTS",
+          "promptHint": "Odtwarzany rozmówcy na początku tego węzła.",
+          "queueHint": "Kolejka dla rozmów przekazywanych z tego węzła do konsultanta.",
+          "next": "Dalszy przepływ po zakończeniu rozmowy z botem.",
+          "escalate": "Dalszy przepływ, gdy bot przekazuje rozmowę do konsultanta.",
+          "fallback": "Dalszy przepływ, gdy bot nie może obsłużyć rozmowy."
+        },
+        "ELEVENLABS_AGENT": {
+          "badge": "Agent ElevenLabs",
+          "promptLabel": "Komunikat przed rozmową z botem",
+          "promptHint": "Odtwarzany przed połączeniem z botem. Jeśli bot się nie uruchomi, komunikat nie jest odtwarzany. Powitanie agenta ustawia się w ElevenLabs.",
+          "queueHint": "Używana, gdy puste wyjście escalate lub fallback kieruje do konsultanta albo gdy bot nie może zostać uruchomiony ponownie. Bez wyboru: kolejka domyślna.",
+          "next": "Bot sam zakończył rozmowę. Puste: rozłączenie, kontakt obsłużony.",
+          "escalate": "Bot przekazuje do konsultanta. Puste: kolejka węzła, a bez niej domyślna.",
+          "fallback": "Bot niedostępny, wstrzymany, osiągnięty limit rozmów, błąd lub urwane połączenie z botem. Puste: komunikat i kolejka węzła, a bez niej domyślna.",
+          "reentry": "Po wyjściu z bota rozmówca może do niego wrócić tylko po wyborze w menu (MENU) lub wpisaniu cyfr (COLLECT_DTMF), do 3 sesji w jednym połączeniu. Potem, a także przy powrocie bez wyboru rozmówcy, rozmowa trafia do kolejki, z pominięciem wyjścia fallback."
+        },
+        "ASR_NLU": {
+          "badge": "ASR + NLU",
+          "promptLabel": "Komunikat przed nagraniem",
+          "promptHint": "Czytany przed sygnałem, po którym rozmówca odpowiada. Puste: „Proszę mówić po sygnale.”. Zmienne ${...} nie są tu podstawiane.",
+          "queueHint": "Używana przy pustym wyjściu escalate. Bez wyboru: kolejka domyślna.",
+          "next": "Rozmowa z botem zakończona bez eskalacji. Puste: kolejka domyślna.",
+          "escalate": "Bot uznał, że potrzebny jest konsultant. Puste: kolejka węzła, a bez niej domyślna.",
+          "fallback": "Usługa bota jest wyłączona, nie odpowiada lub zwraca błąd. Puste: kolejka domyślna."
+        }
+      },
       "setAsStart": "Ustaw jako węzeł startowy",
       "isStartNode": "To jest węzeł startowy",
       "deleteNode": "Usuń węzeł",
@@ -1983,9 +2007,10 @@
       "warnIfNoVariable": "Węzeł IF \"{{ id }}\" nie ma ustawionej nazwy zmiennej.",
       "warnSwitchNoVariable": "Węzeł SWITCH \"{{ id }}\" nie ma ustawionej nazwy zmiennej.",
       "warnSwitchNoDefault": "Węzeł SWITCH \"{{ id }}\" nie ma opcji \"default\".",
-      "warnVoicebotNoNext": "Węzeł VOICEBOT \"{{ id }}\" nie ma opcji \"next\".",
-      "warnVoicebotNoEscalate": "Węzeł VOICEBOT \"{{ id }}\" nie ma opcji \"escalate\".",
-      "warnVoicebotNoFallback": "Węzeł VOICEBOT \"{{ id }}\" nie ma opcji \"fallback\".",
+      "warnVoicebotNoNext": "Węzeł Voicebot \"{{ id }}\": wyjście next nie ma celu, więc po rozmowie z botem połączenie trafi do kolejki domyślnej.",
+      "warnVoicebotNoEscalate": "Węzeł Voicebot \"{{ id }}\": wyjście escalate nie ma celu, więc eskalacja trafi do kolejki węzła, a bez niej do domyślnej.",
+      "warnVoicebotNoFallback": "Węzeł Voicebot \"{{ id }}\": wyjście fallback nie ma celu, więc przy awarii bota połączenie trafi do kolejki domyślnej.",
+      "warnVoicebotEscalateNoQueue": "Węzeł Voicebot \"{{ id }}\": ścieżka z wyjścia escalate prowadzi do rozłączenia i nigdy do transferu do kolejki. Bot obiecał konsultanta, a rozmówca zostanie rozłączony.",
       "warnOptionBroken": "Opcja klawisza \"{{ key }}\" w węźle \"{{ id }}\" wskazuje na nieistniejący węzeł.",
       "warnUnreachable": "Węzeł \"{{ label }}\" jest nieosiągalny z węzła startowego."
     },
@@ -2043,8 +2068,7 @@
       "casesLabel": "Przypadki",
       "caseValueLabel": "Wartość przypadku",
       "removeCaseTitle": "Usuń przypadek",
-      "escalationQueueLabel": "Kolejka eskalacji (opcjonalnie)",
-      "selectEscalationQueueLabel": "Wybierz kolejkę eskalacji",
+      "escalationQueueLabel": "Kolejka węzła (opcjonalnie)",
       "debugPanelLabel": "Podgląd JSON definicji",
       "copyJson": "Kopiuj",
       "jsonPreviewLabel": "JSON definicji IVR",
@@ -2741,7 +2765,7 @@
       "SET": "Ustaw zmienną",
       "IF": "Warunek",
       "SWITCH": "Przełącznik",
-      "VOICEBOT": "Voicebot ASR/NLU"
+      "VOICEBOT": "Voicebot"
     },
     "dispositionEditor": {
       "emptyState": "Brak własnych dyspozycji — agenci widzą dyspozycje systemowe.",

@@ -9,6 +9,9 @@ export type IvrNodeType =
   | 'SWITCH'
   | 'VOICEBOT';
 
+/** Which bot serves the VOICEBOT node for new calls of the tenant (`GET /api/ivr/voicebot-mode`). */
+export type VoicebotMode = 'ELEVENLABS_AGENT' | 'ASR_NLU';
+
 export interface IvrOption {
   key: string;
   next_node_id: string;

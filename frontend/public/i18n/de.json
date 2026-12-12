@@ -1950,12 +1950,36 @@
       "nodeCompareValue": "Vergleichswert",
       "nodeCompareValuePlaceholder": "Wert oder ${variable}",
       "nodeSwitchValuePlaceholder": "Wert...",
-      "nodeFallbackQueue": "— keiner (Eskalations-Knoten verwenden) —",
-      "voicebotEscalateHint": "Wenn der Voicebot eine Eskalation entscheidet und die \"escalate\"-Option einen Zielknoten hat – verwendet die Engine diesen Knoten.",
-      "voicebotFallbackHint": "Andernfalls – übergibt die Engine direkt an diese Warteschlange.",
-      "voicebotNextHint": "<b>next</b> – Konversation erfolgreich abgeschlossen",
-      "voicebotEscalateNode": "<b>escalate</b> – Voicebot hat Eskalation zum Agenten entschieden",
-      "voicebotFallbackNode": "<b>fallback</b> – Voicebot nicht verfügbar oder Fehler",
+      "nodeFallbackQueue": "— Standardwarteschlange —",
+      "voicebot": {
+        "NEUTRAL": {
+          "promptLabel": "TTS-Nachricht",
+          "promptHint": "Wird dem Anrufer zu Beginn dieses Knotens vorgespielt.",
+          "queueHint": "Warteschlange für Anrufe, die von diesem Knoten an einen Mitarbeiter gehen.",
+          "next": "Weiterer Ablauf nach Ende des Gesprächs mit dem Bot.",
+          "escalate": "Weiterer Ablauf, wenn der Bot an einen Mitarbeiter übergibt.",
+          "fallback": "Weiterer Ablauf, wenn der Bot den Anruf nicht bearbeiten kann."
+        },
+        "ELEVENLABS_AGENT": {
+          "badge": "ElevenLabs-Agent",
+          "promptLabel": "Ansage vor dem Bot-Gespräch",
+          "promptHint": "Wird vor der Verbindung mit dem Bot abgespielt. Startet der Bot nicht, entfällt die Ansage. Die Begrüßung des Agenten wird in ElevenLabs eingestellt.",
+          "queueHint": "Wird verwendet, wenn ein leerer Ausgang escalate oder fallback an einen Mitarbeiter leitet oder der Bot nicht erneut gestartet werden kann. Ohne Auswahl: Standardwarteschlange.",
+          "next": "Der Bot hat das Gespräch beendet. Leer: Auflegen, der Kontakt gilt als erledigt.",
+          "escalate": "Der Bot übergibt an einen Mitarbeiter. Leer: Warteschlange des Knotens, sonst die Standardwarteschlange.",
+          "fallback": "Bot nicht verfügbar oder pausiert, Gesprächslimit erreicht, Fehler oder abgebrochene Bot-Verbindung. Leer: Ansage, dann Warteschlange des Knotens, sonst die Standardwarteschlange.",
+          "reentry": "Nach dem Verlassen des Bots kann der Anrufer nur nach einer Menüauswahl (MENU) oder Zifferneingabe (COLLECT_DTMF) zurückkehren, höchstens 3 Sitzungen pro Anruf. Danach oder bei Rückkehr ohne Eingabe geht der Anruf in die Warteschlange, ohne den Ausgang fallback."
+        },
+        "ASR_NLU": {
+          "badge": "ASR + NLU",
+          "promptLabel": "Ansage vor der Aufnahme",
+          "promptHint": "Wird vor dem Signalton vorgelesen, danach antwortet der Anrufer. Leer: Standardaufforderung zum Sprechen (auf Polnisch). Variablen ${...} werden hier nicht ersetzt.",
+          "queueHint": "Wird bei leerem Ausgang escalate verwendet. Ohne Auswahl: Standardwarteschlange.",
+          "next": "Gespräch ohne Eskalation beendet. Leer: Standardwarteschlange.",
+          "escalate": "Der Bot hält einen Mitarbeiter für nötig. Leer: Warteschlange des Knotens, sonst die Standardwarteschlange.",
+          "fallback": "Der Bot-Dienst ist aus, antwortet nicht oder meldet einen Fehler. Leer: Standardwarteschlange."
+        }
+      },
       "setAsStart": "Als Startknoten festlegen",
       "isStartNode": "Dies ist der Startknoten",
       "deleteNode": "Knoten löschen",
@@ -1983,9 +2007,10 @@
       "warnIfNoVariable": "IF-Knoten \"{{ id }}\" hat keinen Variablennamen.",
       "warnSwitchNoVariable": "SWITCH-Knoten \"{{ id }}\" hat keinen Variablennamen.",
       "warnSwitchNoDefault": "SWITCH-Knoten \"{{ id }}\" hat keine \"default\"-Option.",
-      "warnVoicebotNoNext": "VOICEBOT-Knoten \"{{ id }}\" hat keine \"next\"-Option.",
-      "warnVoicebotNoEscalate": "VOICEBOT-Knoten \"{{ id }}\" hat keine \"escalate\"-Option.",
-      "warnVoicebotNoFallback": "VOICEBOT-Knoten \"{{ id }}\" hat keine \"fallback\"-Option.",
+      "warnVoicebotNoNext": "Voicebot-Knoten \"{{ id }}\": Ausgang next hat kein Ziel, daher geht der Anruf nach dem Bot-Gespräch in die Standardwarteschlange.",
+      "warnVoicebotNoEscalate": "Voicebot-Knoten \"{{ id }}\": Ausgang escalate hat kein Ziel, daher geht eine Eskalation in die Warteschlange des Knotens, sonst in die Standardwarteschlange.",
+      "warnVoicebotNoFallback": "Voicebot-Knoten \"{{ id }}\": Ausgang fallback hat kein Ziel, daher geht der Anruf bei einem Bot-Ausfall in die Standardwarteschlange.",
+      "warnVoicebotEscalateNoQueue": "Voicebot-Knoten \"{{ id }}\": Der Weg vom Ausgang escalate führt zum Auflegen und nie zu einer Weiterleitung in die Warteschlange. Der Bot hat einen Mitarbeiter zugesagt, doch der Anrufer wird getrennt.",
       "warnOptionBroken": "Option \"{{ key }}\" in Knoten \"{{ id }}\" verweist auf einen nicht vorhandenen Knoten.",
       "warnUnreachable": "Knoten \"{{ label }}\" ist vom Startknoten aus nicht erreichbar."
     },
@@ -2043,8 +2068,7 @@
       "casesLabel": "Fälle",
       "caseValueLabel": "Fallwert",
       "removeCaseTitle": "Fall entfernen",
-      "escalationQueueLabel": "Eskalationswarteschlange (optional)",
-      "selectEscalationQueueLabel": "Eskalationswarteschlange auswählen",
+      "escalationQueueLabel": "Warteschlange des Knotens (optional)",
       "debugPanelLabel": "JSON-Definitionsvorschau",
       "copyJson": "Kopieren",
       "jsonPreviewLabel": "IVR-Definition JSON",
@@ -2741,7 +2765,7 @@
       "SET": "Variable setzen",
       "IF": "Bedingung",
       "SWITCH": "Schalter",
-      "VOICEBOT": "Voicebot ASR/NLU"
+      "VOICEBOT": "Voicebot"
     },
     "dispositionEditor": {
       "emptyState": "Keine eigenen Dispositionen — Agenten sehen die Systemdispositionen.",

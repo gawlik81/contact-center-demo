@@ -25,6 +25,7 @@ import {
   IvrNodeUI,
   IvrOption,
   IvrResponse,
+  VoicebotMode,
 } from '../../../models/ivr.model';
 
 interface SvgConnection {
@@ -91,6 +92,9 @@ export class IvrEditorComponent implements OnInit {
   // Available queues for QUEUE_TRANSFER dropdown
   readonly queues = signal<{ id: string; name: string }[]>([]);
 
+  // Bot behind the VOICEBOT node; null while loading or after an error (neutral texts)
+  readonly voicebotMode = signal<VoicebotMode | null>(null);
+
   // Audio upload state
   readonly uploadInProgress = signal<string | null>(null); // nodeId being uploaded
   readonly uploadProgress = signal(0);
@@ -146,6 +150,7 @@ export class IvrEditorComponent implements OnInit {
   readonly varDropdownField = signal<'prompt' | 'value' | 'compare_value' | null>(null);
 
   readonly nodeLabels = IVR_NODE_LABELS;
+  readonly voicebotOutputs = ['next', 'escalate', 'fallback'] as const;
 
   getNodeLabel(type: IvrNodeType): string {
     return this.transloco.translate(IVR_NODE_LABELS[type]);
@@ -182,6 +187,7 @@ export class IvrEditorComponent implements OnInit {
     this.ivrId.set(id);
     this.loadIvr(id);
     this.loadQueues();
+    this.loadVoicebotMode();
   }
 
   // ─── Load ────────────────────────────────────────────────────────────────────
@@ -219,6 +225,19 @@ export class IvrEditorComponent implements OnInit {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           page.content.map((q: any) => ({ id: q.queueId ?? q.id, name: q.name })),
         );
+      });
+  }
+
+  private loadVoicebotMode(): void {
+    this.ivrService
+      .getVoicebotMode()
+      .pipe(
+        catchError(() => of(null)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((res) => {
+        const mode = res?.botMode;
+        this.voicebotMode.set(mode === 'ELEVENLABS_AGENT' || mode === 'ASR_NLU' ? mode : null);
       });
   }
 
@@ -327,21 +346,7 @@ export class IvrEditorComponent implements OnInit {
         }
       }
       if (node.type === 'VOICEBOT') {
-        const hasNext = (node.options ?? []).some((o) => o.key === 'next');
-        const hasEscalate = (node.options ?? []).some((o) => o.key === 'escalate');
-        const hasFallback = (node.options ?? []).some((o) => o.key === 'fallback');
-        if (!hasNext)
-          warnings.push(
-            this.transloco.translate('supervisor.ivr.warnVoicebotNoNext', { id: node.node_id }),
-          );
-        if (!hasEscalate)
-          warnings.push(
-            this.transloco.translate('supervisor.ivr.warnVoicebotNoEscalate', { id: node.node_id }),
-          );
-        if (!hasFallback)
-          warnings.push(
-            this.transloco.translate('supervisor.ivr.warnVoicebotNoFallback', { id: node.node_id }),
-          );
+        warnings.push(...this.voicebotWarnings(node, def));
       }
       for (const opt of node.options ?? []) {
         if (opt.next_node_id && !nodeIds.has(opt.next_node_id)) {
@@ -383,6 +388,61 @@ export class IvrEditorComponent implements OnInit {
     }
 
     return warnings;
+  }
+
+  /**
+   * ElevenLabs agent: every output may stay empty (the backend has a default for each), only an
+   * "escalate" path that can only end in a hang-up is reported. Whisper: an empty output is reported
+   * with its effect. Unknown mode: nothing, the effect cannot be stated.
+   */
+  private voicebotWarnings(node: IvrNodeUI, def: IvrDefinitionUI): string[] {
+    const target = (key: string) => node.options?.find((o) => o.key === key)?.next_node_id;
+    const warn = (key: string) => this.transloco.translate(key, { id: node.node_id });
+
+    switch (this.voicebotMode()) {
+      case 'ASR_NLU':
+        return [
+          ...(target('next') ? [] : [warn('supervisor.ivr.warnVoicebotNoNext')]),
+          ...(target('escalate') ? [] : [warn('supervisor.ivr.warnVoicebotNoEscalate')]),
+          ...(target('fallback') ? [] : [warn('supervisor.ivr.warnVoicebotNoFallback')]),
+        ];
+      case 'ELEVENLABS_AGENT': {
+        // A missing target node is reported by warnOptionBroken
+        const escalate = target('escalate');
+        return escalate && this.endsOnlyInHangup(escalate, def)
+          ? [warn('supervisor.ivr.warnVoicebotEscalateNoQueue')]
+          : [];
+      }
+      default:
+        return [];
+    }
+  }
+
+  /**
+   * True when a hang-up is reachable and no queue is. The backend queues every other dead end after
+   * an escalation (no next node, empty target, cycle), so only HANGUP disconnects the caller. A
+   * VOICEBOT node counts as a queue: re-entry without caller input goes straight to it.
+   */
+  private endsOnlyInHangup(startId: string, def: IvrDefinitionUI): boolean {
+    const visited = new Set<string>();
+    const pending = [startId];
+    let hangup = false;
+    while (pending.length > 0) {
+      const id = pending.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const node = def.nodes.find((n) => n.node_id === id);
+      if (!node) continue;
+      if (node.type === 'QUEUE_TRANSFER' || node.type === 'VOICEBOT') return false;
+      if (node.type === 'HANGUP') {
+        hangup = true;
+        continue;
+      }
+      for (const opt of node.options ?? []) {
+        if (opt.next_node_id) pending.push(opt.next_node_id);
+      }
+    }
+    return hangup;
   }
 
   // ─── Node management ────────────────────────────────────────────────────────

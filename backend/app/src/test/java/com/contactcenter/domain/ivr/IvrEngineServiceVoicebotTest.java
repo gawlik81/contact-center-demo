@@ -1,5 +1,8 @@
 package com.contactcenter.domain.ivr;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.contact.ContactService;
@@ -16,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -330,6 +334,56 @@ class IvrEngineServiceVoicebotTest {
             assertThat(pendingStateStore.takeConference(CALL_ID, TENANT_ID))
                     .hasValueSatisfying(pc -> assertThat(pc.queueId()).isEqualTo(QUEUE_ID));
             assertThat(pendingStateStore.takeConference(CALL_ID, TENANT_ID)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("puste wyjście escalate (\"\" z edytora) = brak: kontakt trafia do kolejki węzła, nie domyślnej (BE-342)")
+        void executeVoicebot_blankEscalate_shouldTransferToNodeQueue() {
+            when(voicebotClient.processTurn(any())).thenReturn(Optional.of(buildTurnResponse(true)));
+            lenient().when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue()));
+            IvrNode node = nodeWithBlankEscalate(QUEUE_ID.toString());
+            when(ivrTreeRepository.findByIvrIdAndTenantId(IVR_ID, TENANT_ID))
+                    .thenReturn(Optional.of(buildIvrTree(NODE_VOICEBOT, List.of(node, hangupNode(NODE_NEXT)))));
+
+            ivrEngineService.executeVoicebot(CALL_ID, node, buildSession());
+
+            assertThat(pendingStateStore.takeConference(CALL_ID, TENANT_ID))
+                    .hasValueSatisfying(pc -> assertThat(pc.queueId()).isEqualTo(QUEUE_ID));
+        }
+
+        @Test
+        @DisplayName("puste wyjście escalate bez kolejki węzła: kolejka domyślna, bez przejścia do węzła \"\" (BE-342)")
+        void executeVoicebot_blankEscalateWithoutNodeQueue_shouldUseDefaultQueueDirectly() {
+            when(voicebotClient.processTurn(any())).thenReturn(Optional.of(buildTurnResponse(true)));
+            when(queueService.getAllQueues(TENANT_ID)).thenReturn(List.of(buildQueue()));
+            IvrNode node = nodeWithBlankEscalate(null);
+            when(ivrTreeRepository.findByIvrIdAndTenantId(IVR_ID, TENANT_ID))
+                    .thenReturn(Optional.of(buildIvrTree(NODE_VOICEBOT, List.of(node, hangupNode(NODE_NEXT)))));
+            Logger logger = (Logger) LoggerFactory.getLogger(IvrEngineServiceImpl.class);
+            ListAppender<ILoggingEvent> logs = new ListAppender<>();
+            logs.start();
+            logger.addAppender(logs);
+
+            try {
+                ivrEngineService.executeVoicebot(CALL_ID, node, buildSession());
+            } finally {
+                logger.detachAppender(logs);
+            }
+
+            verify(queueService).getAllQueues(TENANT_ID);
+            assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("eskalacja bez docelowego węzła/kolejki"))
+                    .noneMatch(message -> message.contains("Następny węzeł nie istnieje"));
+        }
+
+        private IvrNode nodeWithBlankEscalate(String queueId) {
+            return new IvrNode(
+                    NODE_VOICEBOT, IvrNodeType.VOICEBOT,
+                    null, null,
+                    List.of(new IvrOption("next", NODE_NEXT), new IvrOption("escalate", "")),
+                    queueId,
+                    0, 0, null, 0, 0, null, null, null, null
+            );
         }
 
         /** Węzeł VOICEBOT z kolejką docelową + drzewo + sesja w "Redis" (usuwana po delete). */

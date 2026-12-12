@@ -229,9 +229,9 @@
                     <span class="node-var-label">{{ node.variable_name || '?' }}</span>
                   </div>
                 }
-                @if (node.type === 'VOICEBOT') {
+                @if (node.type === 'VOICEBOT' && voicebotMode(); as mode) {
                   <div class="node-var-badge">
-                    <span class="node-var-label">ASR + NLU</span>
+                    <span class="node-var-label">{{ 'supervisor.ivr.voicebot.' + mode + '.badge' | transloco }}</span>
                   </div>
                 }
                 <!-- Input port (top-center) -->
@@ -434,9 +434,13 @@
           <div class="props-form">
             <!-- Prompt (not applicable for SET / IF / SWITCH) -->
             @if (node.type !== 'SET' && node.type !== 'IF' && node.type !== 'SWITCH') {
+              @let isBot = node.type === 'VOICEBOT';
+              @let botTexts = 'supervisor.ivr.voicebot.' + (voicebotMode() ?? 'NEUTRAL');
+              <!-- The Whisper path reads the VOICEBOT prompt as is, without substituting variables -->
+              @let promptVariables = availableVariables().length > 0 && !(isBot && voicebotMode() === 'ASR_NLU');
               <div class="form-group">
                 <label class="form-label" [for]="'prompt-' + node.node_id">{{
-                  'supervisor.ivrEditor.promptLabel' | transloco
+                  (isBot ? botTexts + '.promptLabel' : 'supervisor.ivrEditor.promptLabel') | transloco
                 }}</label>
                 <div class="var-field-wrap">
                   <textarea
@@ -447,8 +451,9 @@
                     (blur)="closeVarDropdown()"
                     rows="3"
                     [placeholder]="'supervisor.ivr.nodeMessagePlaceholder' | transloco"
+                    [attr.aria-describedby]="isBot ? 'vb-prompt-hint-' + node.node_id : null"
                   ></textarea>
-                  @if (showVarDropdown() && varDropdownField() === 'prompt' && availableVariables().length) {
+                  @if (showVarDropdown() && varDropdownField() === 'prompt' && promptVariables) {
                     <div class="var-dropdown">
                       @for (v of availableVariables(); track v) {
                         <button class="var-dropdown__item" type="button" (mousedown)="insertVariable(v, 'prompt')">
@@ -458,7 +463,12 @@
                     </div>
                   }
                 </div>
-                @if (availableVariables().length) {
+                @if (isBot) {
+                  <p class="form-hint" [id]="'vb-prompt-hint-' + node.node_id">
+                    {{ botTexts + '.promptHint' | transloco }}
+                  </p>
+                }
+                @if (promptVariables) {
                   <p class="form-hint">{{ 'supervisor.ivr.varHint' | transloco }}</p>
                 }
               </div>
@@ -992,6 +1002,7 @@
 
             <!-- VOICEBOT: queue_id (opcjonalne) + stały routing next/escalate/fallback -->
             @if (node.type === 'VOICEBOT') {
+              @let botTexts = 'supervisor.ivr.voicebot.' + (voicebotMode() ?? 'NEUTRAL');
               <div class="form-group">
                 <label class="form-label" [for]="'vb-queue-' + node.node_id">{{
                   'supervisor.ivrEditor.escalationQueueLabel' | transloco
@@ -1002,7 +1013,7 @@
                     class="form-control"
                     [ngModel]="node.queue_id ?? ''"
                     (ngModelChange)="updateSelectedNodeProp('queue_id', $event)"
-                    [attr.aria-label]="'supervisor.ivrEditor.selectEscalationQueueLabel' | transloco"
+                    [attr.aria-describedby]="'vb-queue-hint-' + node.node_id"
                   >
                     <option value="">{{ 'supervisor.ivr.nodeFallbackQueue' | transloco }}</option>
                     @for (q of queues(); track q.id) {
@@ -1017,11 +1028,11 @@
                     [value]="node.queue_id ?? ''"
                     (input)="updateSelectedNodeProp('queue_id', $any($event.target).value)"
                     placeholder="UUID kolejki..."
+                    [attr.aria-describedby]="'vb-queue-hint-' + node.node_id"
                   />
                 }
-                <p class="form-hint">
-                  {{ 'supervisor.ivr.voicebotEscalateHint' | transloco }}
-                  {{ 'supervisor.ivr.voicebotFallbackHint' | transloco }}
+                <p class="form-hint" [id]="'vb-queue-hint-' + node.node_id">
+                  {{ botTexts + '.queueHint' | transloco }}
                 </p>
               </div>
               <div class="form-group">
@@ -1035,6 +1046,7 @@
                         [ngModel]="opt.next_node_id"
                         (ngModelChange)="updateOption($index, 'next_node_id', $event)"
                         [attr.aria-label]="('supervisor.ivrEditor.targetNodeForLabel' | transloco) + ' ' + opt.key"
+                        [attr.aria-describedby]="'vb-out-' + opt.key + '-' + node.node_id"
                       >
                         <option value="">{{ 'supervisor.ivrEditor.noTarget' | transloco }}</option>
                         @for (n of otherNodes(node.node_id); track n.node_id) {
@@ -1046,11 +1058,17 @@
                     </div>
                   }
                 </div>
-                <p class="form-hint">
-                  {{ 'supervisor.ivr.voicebotNextHint' | transloco }}
-                  {{ 'supervisor.ivr.voicebotEscalateNode' | transloco }}
-                  {{ 'supervisor.ivr.voicebotFallbackNode' | transloco }}
-                </p>
+                <dl class="output-help">
+                  @for (key of voicebotOutputs; track key) {
+                    <dt>{{ key }}</dt>
+                    <dd [id]="'vb-out-' + key + '-' + node.node_id">
+                      {{ botTexts + '.' + key | transloco }}
+                    </dd>
+                  }
+                </dl>
+                @if (voicebotMode() === 'ELEVENLABS_AGENT') {
+                  <p class="form-hint">{{ botTexts + '.reentry' | transloco }}</p>
+                }
               </div>
             }
 

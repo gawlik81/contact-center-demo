@@ -42,3 +42,4 @@
 - [BE-337 bot_* variables review](project_be337_bot_variables_review.md) — 4/5 (2026-12-11): save-order race, IF log leak, re-check in BE-338/339
 - [BE-338 save_data review](project_be338_save_data_review.md) — 4/5 (2026-12-11): empty-view overwrite, SuperAdmin bootstrap vs RLS latent
 - [BE-339 multi-session review](project_be339_sessions_review.md) — 3.5/5 (2026-12-11): stale-hangup gap, escalate redirect hijack, pointer = last SUCCESSFUL session, session 0 post-call hits newest stage
+- [BE-341 hangup classification review](project_be341_review.md) — 4/5 (2026-12-12): skipped-bot stage overrides next, duplicate stage on merge error

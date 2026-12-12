@@ -2324,6 +2324,11 @@ Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy ni
   konferencji i nie jest kolejkowany drugi raz.
 - Rozmowa zakończona przez bota (`decision=HANGUP_END_CALL`) ma status kontaktu `COMPLETED` i wynik etapu `VOICEBOT`
   `COMPLETED_BY_BOT` (BE-312); rozłączenie klienta w trakcie rozmowy z botem to nadal `ABANDONED`.
+- Rozłączenie w IVR **po** rozmowie z botem (menu, komunikat; BE-341) rozstrzyga ostatnia sesja bota: po wyjściu `next`
+  kontakt ma status `COMPLETED` (obsłużony przez bota, jak wyżej), po `escalate` i `fallback` `ABANDONED`. W trakcie
+  kolejnej sesji bota oraz w kolejce (po `QUEUE_TRANSFER`, także na ścieżce `next`) to nadal `ABANDONED`. Informacja
+  pochodzi z etapu `VOICEBOT` w bazie, więc spóźniony lub powtórzony Status Callback niczego nie zmienia. Bez migracji;
+  kontakty zapisane wcześniej nie są przeliczane.
 - Agent musi mieć włączone narzędzie systemowe **End call**, a klucz API prawo odczytu rozmów
   (`GET /v1/convai/conversations/{id}`). Bez tego każde zakończenie przez bota trafi do kolejki.
 

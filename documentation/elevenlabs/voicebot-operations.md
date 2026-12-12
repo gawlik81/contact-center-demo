@@ -87,6 +87,7 @@ Alerty warte ustawienia: przyrost `slots.rejected` z `GLOBAL_CEILING` lub `UNAVA
 | `Caller moved to the wait conference`, `Contact queued after the bot` | udane przekazanie |
 | `Stream end: decision=...` | jedna linia na każdą decyzję po zamknięciu strumienia (`IVR_RESUME`, `IVR_REPLAY`: wyjścia węzła) |
 | `IVR resumed after the bot`, `Caller returned to the IVR to escalate` | IVR przejął połączenie po bocie |
+| `Aktualizacja statusu kontaktu na COMPLETED: ..., answeredAt=null` | rozłączenie w IVR po wyjściu `next` bota: obsłużony, nie porzucony (BE-341) |
 | `HANGUP after the bot asked for a consultant`, `Resume after the bot failed` | **sprawdź drzewo IVR** |
 | `escalate rejected`, `escalate: ...` | odrzucenia i błędy narzędzia |
 | `save_data: ... outcome=...`, `save_data rejected` | zapis danych przez bota (BE-338); `TOO_LATE` = wywołanie po tym, jak rozmowa poszła dalej; bez wartości w logu |

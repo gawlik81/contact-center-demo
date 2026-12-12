@@ -612,8 +612,13 @@ public class ElevenLabsEscalationService {
             case ESCALATE -> OUTCOME_ESCALATED;
             case FALLBACK -> OUTCOME_FALLBACK;
         };
-        contactEventService.mergeVoicebotMetadata(
-                session.contactId(), session.tenantId(), session.sessionNumber(), Map.of("outcome", outcome));
+        if (!contactEventService.mergeVoicebotMetadata(
+                session.contactId(), session.tenantId(), session.sessionNumber(), Map.of("outcome", outcome))) {
+            // BE-341: the newest stage decides how a later hang-up in the IVR counts, so this session needs one
+            contactEventService.openVoicebot(session.contactId(), session.tenantId(), null, null,
+                    withBotSession(session, Map.of("outcome", outcome,
+                            ElevenLabsVoicebot.META_BOT_PROVIDER, ElevenLabsVoicebot.BOT_PROVIDER)));
+        }
         contactEventService.closeVoicebotIfOpen(session.contactId(), session.tenantId());
     }
 

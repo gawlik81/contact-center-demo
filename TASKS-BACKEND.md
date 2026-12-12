@@ -270,6 +270,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ✅ Zrobione |
 | BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ✅ Zrobione |
 | BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ⬜ Do zrobienia |
+| BE-341 | Rozłączenie w IVR po bocie: ścieżka `next` = obsłużony, `escalate` = porzucony | ✅ Zrobione |
 
 **Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
 
@@ -15184,3 +15185,33 @@ BE-027 + BE-010 → BE-037 (Recording presigned URL)
 | Per-tenant konfiguracja Twilio (EPIC-20) | 7 | 0 | 7 |
 
 ---
+
+---
+
+### BE-341 – Klasyfikacja kontaktu po rozłączeniu w IVR po rozmowie z botem
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-336, BE-339
+**Status:** ✅ Zrobione (2026-12-12; code review; próba na local-demo: rozłączenie w menu po `next` daje status zakończony, `escalate` tylko w testach automatycznych; EPIC-35)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po bocie rozmówca wraca do IVR i może się rozłączyć w menu lub przy komunikacie. Dziś każdy taki kontakt liczy się jako porzucony.
+
+**Reguły:**
+- rozłączenie na ścieżce po wyjściu `next` (bot załatwił sprawę): kontakt **obsłużony** przez bota, jak `end_call` przy pustym `next` (`COMPLETED_BY_BOT`), nie porzucony;
+- rozłączenie na ścieżce po `escalate` (klient nie doczekał się konsultanta): **porzucony**, jak dziś;
+- decyduje wyjście ostatniej sesji bota; ścieżka `fallback` i IVR bez bota bez zmian;
+- porzucenie w kolejce (po `QUEUE_TRANSFER`) bez zmian, także na ścieżce `next` (założenie, właściciel może zmienić).
+- bot pominięty po wcześniejszym `next` (limit rozmów lub pauza → `fallback`) i rozłączenie: **porzucony** (decyzja właściciela 2026-12-12: klient chciał jeszcze coś załatwić i mu się nie udało).
+
+**Kryteria akceptacji:**
+- [ ] `next` → menu / komunikat → rozłączenie rozmówcy: kontakt nie jest porzucony ani w liście kontaktów, ani w raportach i KPI
+- [ ] `escalate` → menu / komunikat → rozłączenie: porzucony
+- [ ] `next` → bot ponownie → `escalate` → rozłączenie: porzucony; odwrotna kolejność: obsłużony
+- [ ] `fallback`, IVR bez bota i porzucenie w kolejce bez zmian
+- [ ] Powtórzony lub spóźniony status Twilio nie zmienia klasyfikacji
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, próbne rozmowy na local-demo dla `next` i `escalate`.

@@ -544,6 +544,15 @@ public interface ContactService {
     boolean completeIvrContact(UUID contactId, UUID tenantId, Instant endedAt);
 
     /**
+     * BE-341: the caller hung up in the IVR. When their last bot session ended with the {@code next} output, the contact
+     * is completed (handled by the bot) instead of abandoned.
+     *
+     * @return true when the contact was completed; false when the rule does not apply and the caller of this method
+     *         goes on to classify the hang-up as before
+     */
+    boolean completeIfHandledByBot(UUID contactId, UUID tenantId, Instant endedAt);
+
+    /**
      * Ustawia {@code campaign_contact_record_id} na kontakcie wychodzącym dialera.
      *
      * @param contactId UUID kontaktu

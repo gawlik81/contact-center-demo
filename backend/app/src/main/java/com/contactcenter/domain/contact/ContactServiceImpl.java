@@ -1766,6 +1766,16 @@ class ContactServiceImpl implements ContactService {
 
     @Override
     @Transactional
+    public boolean completeIfHandledByBot(UUID contactId, UUID tenantId, Instant endedAt) {
+        if (contactRepository.completeIfHandledByBot(contactId, tenantId, endedAt) == 0) {
+            return false;
+        }
+        publishPostContactEndIfTerminal(contactId, tenantId, "COMPLETED", endedAt);
+        return true;
+    }
+
+    @Override
+    @Transactional
     public int updateCampaignContactRecordId(UUID contactId, UUID recordId, UUID tenantId) {
         return contactRepository.updateCampaignContactRecordId(contactId, recordId, tenantId);
     }

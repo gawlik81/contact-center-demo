@@ -28,6 +28,9 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.Binding;
@@ -1002,6 +1005,8 @@ class ElevenLabsPocFlowE2ETest {
                  {"node_id":"info","type":"PLAY_AUDIO","prompt":"Komunikat","options":[
                    {"key":"next","next_node_id":"q"}]},
                  {"node_id":"bye","type":"HANGUP","prompt":"Po godzinach"},
+                 {"node_id":"say","type":"PLAY_AUDIO","prompt":"Informacja","options":[
+                   {"key":"next","next_node_id":"menu"}]},
                  %s]}""".formatted(POC_QUEUE, next, escalate, fallback, queueNode);
         db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
     }
@@ -1065,6 +1070,182 @@ class ElevenLabsPocFlowE2ETest {
     private List<JsonNode> voicebotStages(UUID contact) {
         return stages(contact).stream().filter(s -> "VOICEBOT".equals(s.name()))
                 .map(s -> JSON.readTree(s.metadata())).toList();
+    }
+
+    // =========================================================================
+    // BE-341: the caller hangs up in the IVR after the bot
+    // =========================================================================
+
+    @ParameterizedTest(name = "wyjscie next do wezla {0}")
+    @ValueSource(strings = {"menu", "say"})
+    @DisplayName("BE-341: next -> menu / komunikat -> rozlaczenie: COMPLETED (obsluzony przez bota), takze po powtorce i spoznieniu")
+    void hangUpAfterNextIsHandledByTheBot(String target) {
+        useTreeWithOutputs(target, "menu", "menu");
+        BotCall call = callTheBot();
+        endCall(call);
+        assertThat(streamEnd(call)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("COMPLETED");
+        assertThat(openStages(call.contactId)).isEmpty();
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("COMPLETED_BY_BOT");
+        Object endedAt = endedAt(call.contactId);
+        statusCallback(call, "completed");
+        forgetCallSessions(call);
+        statusCallback(call, "completed");
+        assertThat(status(call.contactId)).isEqualTo("COMPLETED");
+        assertThat(endedAt(call.contactId)).isEqualTo(endedAt);
+        assertThat(published(call.contactId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("BE-341: pierwszy status dopiero po wygasnieciu sesji w Redis - rozstrzyga baza: next obsluzony, escalate porzucony")
+    void lateStatusCallbackWithoutSessions() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall handled = callTheBot();
+        endCall(handled);
+        streamEnd(handled);
+        ELEVENLABS.reset();
+        BotCall escalated = callTheBot();
+        assertThat(escalate(escalated.token)).isEqualTo("transferred");
+        streamEnd(escalated);
+        forgetCallSessions(handled);
+        forgetCallSessions(escalated);
+        useDeploymentDatabaseRole();
+
+        statusCallback(handled, "completed");
+        statusCallback(escalated, "completed");
+
+        assertThat(status(handled.contactId)).isEqualTo("COMPLETED");
+        assertThat(status(escalated.contactId)).isEqualTo("ABANDONED");
+        statusCallback(escalated, "completed");
+        assertThat(status(escalated.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @ParameterizedTest(name = "wyjscie escalate do wezla {0}")
+    @ValueSource(strings = {"menu", "say"})
+    @DisplayName("BE-341: escalate -> menu / komunikat -> rozlaczenie: ABANDONED")
+    void hangUpAfterEscalateIsAbandoned(String target) {
+        useTreeWithOutputs("menu", target, "menu");
+        BotCall call = callTheBot();
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        assertThat(streamEnd(call)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("BE-341: next -> bot ponownie -> escalate -> rozlaczenie: ABANDONED")
+    void escalationAfterNextIsAbandoned() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall first = callTheBot();
+        endCall(first);
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+        assertThat(escalate(second.token)).isEqualTo("transferred");
+        assertThat(streamEnd(second)).contains("Wybierz jeden");
+
+        statusCallback(second, "completed");
+
+        assertThat(status(second.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("BE-341: escalate -> bot ponownie -> next -> rozlaczenie: COMPLETED")
+    void nextAfterEscalationIsHandled() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall first = callTheBot();
+        assertThat(escalate(first.token)).isEqualTo("transferred");
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+        endCall(second);
+        assertThat(streamEnd(second)).contains("Wybierz jeden");
+
+        statusCallback(second, "completed");
+
+        assertThat(status(second.contactId)).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    @DisplayName("BE-341: rozlaczenie w trakcie drugiej sesji bota (po next): ABANDONED, ostatnia sesja nie ma wyjscia")
+    void hangUpDuringTheSecondSessionIsAbandoned() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall first = callTheBot();
+        endCall(first);
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+
+        statusCallback(second, "completed");
+
+        assertThat(status(second.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("BE-341: fallback -> menu -> rozlaczenie: ABANDONED, jak dotad")
+    void hangUpAfterFallbackIsUnchanged() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall call = callTheBot();
+        ELEVENLABS.conversation(call.conversationId, "done", "Error: provider failure");
+        assertThat(streamEnd(call)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @ParameterizedTest(name = "bot pominiety: {0}")
+    @CsvSource({"TENANT_LIMIT, CAPACITY", "PAUSED, PAUSED"})
+    @DisplayName("BE-341: next -> bot pominiety (limit / pauza) -> fallback -> rozlaczenie: ABANDONED, mimo wczesniejszego next")
+    void hangUpAfterASkippedBotIsAbandoned(VoicebotSlotService.Acquisition refusal, String reason) {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall call = callTheBot();
+        endCall(call);
+        streamEnd(call);
+        useDeploymentDatabaseRole();
+        doReturn(refusal).when(slots).acquire(any(), anyString(), any());
+        assertThat(dtmf(call, "9")).contains("Wybierz jeden").doesNotContain("<Connect>");
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+        assertThat(voicebotStages(call.contactId)).extracting(stage -> stage.path("bot_skipped_reason").asString(""))
+                .contains(reason);
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("BE-341: next -> menu -> kolejka -> rozlaczenie: porzucenie w kolejce bez zmian")
+    void queueAbandonmentAfterNextIsUnchanged() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        endCall(call);
+        streamEnd(call);
+        useDeploymentDatabaseRole();
+        assertThat(dtmf(call, "1")).contains("contact-" + call.contactId);
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    /** As after the TTL of the Redis keys: the late status callback finds neither the call nor the IVR session. */
+    private void forgetCallSessions(BotCall call) {
+        redis.delete(List.of("call-session:" + call.callSid, "ivr:session:" + call.callSid));
+    }
+
+    private Object endedAt(UUID contact) {
+        return db.queryForObject("SELECT ended_at FROM contact WHERE contact_id = ?", Object.class, contact);
     }
 
     @Test

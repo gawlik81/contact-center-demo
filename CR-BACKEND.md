@@ -8253,3 +8253,40 @@ Spójne adresowanie sesją przez `scope()`/`member()` z zachowaniem starych kluc
 
 ### Summary
 3.5/5 — approve with fixes: żadnego wycieku tenantów i sensowna architektura, ale spóźnione żądania starszej sesji nadal mogą w kilku oknach sterować lub rozłączyć żywe połączenie (Bugs 1-3), to trzeba zamknąć przed próbną rozmową.
+
+## Review: BE-341 (rozłączenie w IVR po bocie: `next` = obsłużony) — 2026-12-12
+
+Zakres: niezacommitowane zmiany na `feature/tenant-voicebot-config` (baza 43b3a184). Testów nie uruchamiano (zgłoszone zielone `mvn clean verify`, 5844).
+
+### 🐛 Bugs / Critical Issues
+_Brak błędów blokujących._
+
+- **[Low, decyzja właściciela] `IvrEngineServiceImpl.followFallbackExit` (ok. 868-888) + `ContactRepository.completeIfHandledByBot` (1481-1489)** — bot POMINIĘTY (`CAPACITY`/`PAUSED`) przy powrocie otwiera etap `VOICEBOT` z `outcome=FALLBACK` i `bot_skipped_reason`, który staje się najnowszy. Scenariusz: `next` → menu → znów bot → limit slotów → wyjście `fallback` → menu → rozłączenie = `ABANDONED`, choć ostatnia faktyczna sesja skończyła się `next` (licznik sesji pominięcia nie liczy). Jeśli pominięcie nie jest sesją: `AND e.metadata -> 'bot_skipped_reason' IS NULL` w podzapytaniu i test. Jeśli to ścieżka `fallback`: zostawić, dopisać do ticketu i przypiąć testem.
+- **[Low] `ElevenLabsEscalationService.recordBotOutcome` (615-621)** — `mergeVoicebotMetadata` zwraca `false` także przy wyjątku, nie tylko przy braku etapu. Wtedy powstaje drugi etap sesji (bez `conversation_id`), `closeVoicebotIfOpen` zamyka nowy, pierwotny zostaje otwarty do rozłączenia (zawyżony czas), a post-call scala metadane w duplikat. Klasyfikacja pozostaje poprawna. Ewentualnie otwierać etap tylko po `false` bez wyjątku (`mergeVoicebotMetadataOrThrow`) albo zaakceptować.
+- **[Low] `TwilioTelephonyAdapter` 2316-2317 i 2219-2220** — nowe zapytanie to dodatkowy punkt awarii przed klasyfikacją. Sesja ma już zapisane `endedAt`, kontroler odpowiada 204, więc po wyjątku kontakt zostaje w `IVR`, a sprzątanie i `CALL_HANGUP` są pomijane. To samo ryzyko miał istniejący zapis statusu; opcjonalnie `try/catch` z logiem i przejściem starą ścieżką.
+
+### ⚠️ Security Concerns
+_None identified._ `tenant_id` w UPDATE i obu podzapytaniach, `setTenantContextInDb`, `assertSameTenant` przy obecnym kontekście, parametry bindowane.
+
+Uwaga poza zakresem: w katalogu repo leżą nieśledzone `*.dump` oraz zmodyfikowany `.env.local-demo`; nie dodawać ich do commita.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[Low] `TwilioTelephonyAdapter` 2219-2220** — w ścieżce nieznanej sesji (spóźniony status) sukces nie zostawia logu INFO (tylko debug w repozytorium), a `voicebot-operations.md` wskazuje linię `Aktualizacja statusu kontaktu na COMPLETED`, która tam nie powstaje.
+- **[Nit] `MockTelephonyAdapter:215`** — nie stosuje reguły BE-341 (dotyczy tylko mocka).
+- **[Nit] `recordBotOutcome`** — etap zapasowy ma `ivr_tree_id=null`, choć sesja go zna (`session.ivrTreeId()`); tak samo robią pozostałe etapy zapasowe.
+
+### Ograniczenia zgłoszone przez implementera
+- Rozłączenie między pożegnaniem bota a `stream-end` (także w trakcie `RECHECK`): wynik `ABANDONED`, jak przed zmianą. Błąd w stronę zachowawczą, nie naprawiać teraz.
+- Powrót do bota i rozłączenie przed końcem `register-call` (do ok. 4 s): liczone jako obsłużone. Wąskie okno, sprawa rozmówcy była już raz załatwiona; nie naprawiać teraz.
+
+### ✅ Positive Observations
+- Jeden warunkowy `UPDATE`: brak przejściowego `ABANDONED` w CDC/ClickHouse; równoległy `QUEUE_TRANSFER` odpada na `status='IVR'` (ponowna ocena wiersza w READ COMMITTED) lub na etapie `QUEUE`.
+- Źródłem jest `contact_event`, nie sesja Redis; spóźnione i powtórzone statusy są idempotentne.
+- Skutki uboczne zgodne z `completeEndedByBot`: `ended_at`, `updated_at`, `POST_CONTACT_END`, zamknięcie etapów `VOICEBOT`/`IVR`, `CALL_HANGUP`.
+- Testy na prawdziwej bazie i E2E pod rolą wdrożeniową, także bez sesji w Redis.
+
+### Summary
+4/5 ⭐ — approve: poprawne i szczelne między tenantami; zostają drobiazgi, jedna decyzja produktowa (pominięty bot) i próbne rozmowy z DoD.

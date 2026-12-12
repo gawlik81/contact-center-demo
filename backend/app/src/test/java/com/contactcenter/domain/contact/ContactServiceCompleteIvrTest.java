@@ -36,4 +36,23 @@ class ContactServiceCompleteIvrTest {
 
         verify(publisher, times(1)).publishPostContactEnd(eq(tenantId), any());
     }
+
+    @Test
+    @DisplayName("BE-341: rozlaczenie po 'next' - POST_CONTACT_END tylko gdy status faktycznie sie zmienil")
+    void botHandledHangUpPublishesPostContactEndOnlyOnChange() {
+        ContactRepository repository = mock(ContactRepository.class);
+        ExtensionPointPublisher publisher = mock(ExtensionPointPublisher.class);
+        ContactServiceImpl service = new ContactServiceImpl(repository, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null);
+        service.setExtensionPointPublisher(publisher);
+        UUID contactId = UUID.randomUUID();
+        UUID tenantId = UUID.randomUUID();
+        Instant now = Instant.now();
+        when(repository.completeIfHandledByBot(contactId, tenantId, now)).thenReturn(1, 0);
+
+        assertThat(service.completeIfHandledByBot(contactId, tenantId, now)).isTrue();
+        assertThat(service.completeIfHandledByBot(contactId, tenantId, now)).isFalse();
+
+        verify(publisher, times(1)).publishPostContactEnd(eq(tenantId), any());
+    }
 }

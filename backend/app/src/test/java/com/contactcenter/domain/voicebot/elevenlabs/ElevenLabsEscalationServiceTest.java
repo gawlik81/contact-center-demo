@@ -52,6 +52,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
@@ -1097,6 +1098,19 @@ class ElevenLabsEscalationServiceTest {
 
         verify(ivr, never()).resumeAfterBot(any());
         verifyNothingQueued();
+    }
+
+    @Test
+    @DisplayName("BE-341: brak etapu do scalenia - etap z wynikiem jest otwierany, inaczej decydowalby etap wczesniejszy")
+    void resumeOpensTheStageThatIsMissing() {
+        outputs(IvrEngineService.BotExitState.CONFIGURED);
+        when(events.mergeVoicebotMetadata(eq(contactId), eq(tenant), anyInt(), anyMap())).thenReturn(false);
+        when(ivr.resumeAfterBot(any())).thenReturn(TWIML);
+
+        assertThat(service.resumeIvr(nodeSession(), IvrEngineService.BotExit.ESCALATE)).contains(TWIML);
+
+        verify(events).openVoicebot(eq(contactId), eq(tenant), any(), any(),
+                argThat(metadata -> "ESCALATED".equals(metadata.get("outcome"))));
     }
 
     @Test

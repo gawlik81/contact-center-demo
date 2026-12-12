@@ -2217,12 +2217,18 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         // (np. klient rozłączył się przed rejestracją sesji lub callback dotarł po restarcie),
         // zapisujemy ABANDONED – agent nigdy nie odebrał, skoro nie było aktywnej sesji.
         if (mappedStatus == CallSession.CallStatus.ENDED && contactId != null) {
-          log.info("[TwilioAdapter] Sesja nieznana – webhook ENDED bez wcześniejszej sesji, " +
-                   "zapisuję ABANDONED: callSid={}, contactId={}", callSid, contactId);
-          contactService.updateContactStatusIfNotTerminal(
-              contactId, tenantId, "ABANDONED", Instant.now());
-          contactEventService.closeQueue(contactId, tenantId);
-          contactEventService.closeAgent(contactId, tenantId);
+          if (contactService.completeIfHandledByBot(contactId, tenantId, Instant.now())) {
+            // BE-341: same line as on the known-session path, the operations guide points to it
+            log.info("[TwilioAdapter] Aktualizacja statusu kontaktu na COMPLETED: contactId={}, answeredAt=null",
+                contactId);
+          } else {
+            log.info("[TwilioAdapter] Sesja nieznana – webhook ENDED bez wcześniejszej sesji, " +
+                     "zapisuję ABANDONED: callSid={}, contactId={}", callSid, contactId);
+            contactService.updateContactStatusIfNotTerminal(
+                contactId, tenantId, "ABANDONED", Instant.now());
+            contactEventService.closeQueue(contactId, tenantId);
+            contactEventService.closeAgent(contactId, tenantId);
+          }
         }
       }
     }
@@ -2311,7 +2317,13 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         // Jeśli klient rozłączył się zanim agent odebrał (answeredAt == null),
         // status kontaktu to ABANDONED (inbound) lub NOT_REACHED (outbound), a nie COMPLETED.
         String contactDbStatus = resolveContactEndStatus(updated);
-        boolean updated2 = contactService.updateContactStatusIfNotTerminal(
+        // BE-341: a caller who hangs up in the IVR after the bot finished their matter has not abandoned anything
+        boolean handledByBot = "ABANDONED".equals(contactDbStatus) && contactService.completeIfHandledByBot(
+            updated.getContactId(), updated.getTenantId(), webhookEndedAt);
+        if (handledByBot) {
+          contactDbStatus = "COMPLETED";
+        }
+        boolean updated2 = handledByBot || contactService.updateContactStatusIfNotTerminal(
             updated.getContactId(), updated.getTenantId(), contactDbStatus, webhookEndedAt);
         if (updated2) {
           log.info("[TwilioAdapter] Aktualizacja statusu kontaktu na {}: contactId={}, answeredAt={}",

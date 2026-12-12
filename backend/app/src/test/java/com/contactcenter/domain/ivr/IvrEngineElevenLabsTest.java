@@ -141,7 +141,8 @@ class IvrEngineElevenLabsTest {
                 "<Response><Say language=\"pl-PL\">Prompt wezla</Say><Connect><Stream url=\"wss://x\"/></Connect></Response>");
 
         assertThat(captureHandoff()).isEqualTo(
-                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC", "bot", 1));
+                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC", "bot", 1,
+                        Map.of("bot_reason", "", "bot_summary", "")));
         assertThat(contextTenant.get()).isEqualTo(TENANT);
         assertThat(TenantContext.isSet()).isFalse();
         // the <Record> path opens the stage itself; here that is the handoff's job

@@ -8294,3 +8294,27 @@ _None identified._
 ## Review: BE-342 puste wyjście `escalate` węzła VOICEBOT — 2026-12-12
 
 - `IvrEngineServiceImpl` używa `hasTarget(escalateOpt)`: kolejka węzła, potem domyślna. Testy `IvrEngineServiceVoicebotTest` zielone. Uwag brak. ⭐⭐⭐⭐⭐ (5/5).
+
+## Review: BE-340 (uncommitted: BotDynamicVariables, IvrEngineServiceImpl, ElevenLabsVoicebot, IvrSessionData, docs) — 2026-12-12
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+- **[IvrEngineServiceImpl#isConfidential] Medium.** Confidentiality propagates only forward. `COLLECT_DTMF -> raw`, `SET numer = ${raw}`, `bot_input_variables: ["numer"]` logs the same value in clear for `raw` (COLLECT_DTMF, DTMF key, later IF/SWITCH on `raw`). Fix: treat as confidential every variable that a SET of the tree feeds, transitively, into a declared one (static closure over the definition).
+- **[IvrEngineServiceImpl#loggableDtmf] Low.** A late or repeated /dtmf request after collection ended (`collectingDtmfForNodeId == null`, flow now at a MENU) logs the whole digit string.
+- **[publishableVariables / ContactQueuedMessage.ivrVariables] Low, pre-existing.** Declared values are still published; per the comment in ElevenLabsEscalationService the broker error handling logs rejected bodies.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- Acceptance criteria open: placeholder behaviour not verified on a live agent (ticket asked for it before implementation; `NO_DATA_VALUE = ""`), no trial call.
+- Tests: no deserialization test of a pre-change session JSON (without `bot_memory`, `input_derived_variables`).
+- `inputDeclarationError` message says "a-z" although A-Z is accepted.
+
+### ✅ Positive Observations
+- Only declared names are read from the session; token is put last; `Handoff#toString` hides values; both save paths (create, update) validate; field initializers plus `fail-on-unknown-properties: false` keep Redis sessions compatible both ways.
+
+### Summary
+4/5 ⭐ — meets the data-minimisation and limit requirements; log redaction has narrow gaps. Tests were not run in this review.

@@ -25,12 +25,15 @@ public final class BotIvrVariables {
     private static final String REASON = "reason";
     private static final String SUMMARY = "summary";
     private static final Pattern KEY = Pattern.compile("[a-z0-9_]{1,40}");
+    private static final Pattern INPUT_NAME = Pattern.compile("[A-Za-z0-9_]{1,40}");
+    /** Internal and ElevenLabs system variables, which {@code bot_input_variables} must not name (BE-340). */
+    private static final List<String> FORBIDDEN_INPUT_PREFIXES = List.of("voicebot_", PREFIX, "cc_", "system__");
 
     private BotIvrVariables() {
     }
 
     /**
-     * Validates the fields BE-337 added or restricted, before a tree is saved.
+     * Validates the fields BE-337 and BE-340 added or restricted, before a tree is saved.
      *
      * @throws IvrDefinitionValidationException with {@code nodes.<node_id>.<field>} as keys
      */
@@ -46,6 +49,10 @@ public final class BotIvrVariables {
             String error = declarationError(node.botVariables());
             if (error != null) {
                 errors.put("nodes." + node.nodeId() + ".bot_variables", error);
+            }
+            String inputError = inputDeclarationError(node.botInputVariables());
+            if (inputError != null) {
+                errors.put("nodes." + node.nodeId() + ".bot_input_variables", inputError);
             }
             if ("MATCHES_REGEX".equals(node.operator()) && node.compareValue() != null
                     && node.compareValue().contains("${" + PREFIX)) {
@@ -80,6 +87,29 @@ public final class BotIvrVariables {
         return null;
     }
 
+    private static String inputDeclarationError(List<String> names) {
+        if (names == null) {
+            return null;
+        }
+        if (names.size() > MAX_DECLARED) {
+            return "Można zadeklarować najwyżej " + MAX_DECLARED + " zmiennych";
+        }
+        Set<String> seen = new HashSet<>();
+        for (String name : names) {
+            if (name == null || !INPUT_NAME.matcher(name).matches()) {
+                return "Nazwa może zawierać tylko litery a-z i A-Z, cyfry i _ (1-40 znaków)";
+            }
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (FORBIDDEN_INPUT_PREFIXES.stream().anyMatch(lower::startsWith)) {
+                return "Nazwa nie może zaczynać się od " + String.join(", ", FORBIDDEN_INPUT_PREFIXES);
+            }
+            if (!seen.add(name)) {
+                return "Nazwy nie mogą się powtarzać";
+            }
+        }
+        return null;
+    }
+
     /**
      * Sets {@code bot_reason}, {@code bot_summary} and every declared {@code bot_<key>}, empty when there is no data. A
      * variable the tree has set itself (SET, COLLECT_DTMF) keeps its value; one from an earlier bot session is replaced.
@@ -95,18 +125,21 @@ public final class BotIvrVariables {
             botNode.botVariables().forEach(key -> values.put(key, collected.get(key)));
         }
         values.forEach((key, value) -> {
+            String clean = sanitize(value);
+            // For the next bot session of the call (BE-340): an item an earlier session had is kept
+            session.rememberBotData(key, clean);
             String name = PREFIX + key;
             if (session.getVariables().containsKey(name) && !session.isBotDataVariable(name)) {
                 log.warn("[IVR] Variable set by the tree is not replaced by bot data: name={}, callId={}",
                         name, session.getCallId());
                 return;
             }
-            session.setBotDataVariable(name, sanitize(value));
+            session.setBotDataVariable(name, clean);
         });
     }
 
     /** No variable references and no characters TwiML (XML 1.0) refuses. */
-    private static String sanitize(String value) {
+    static String sanitize(String value) {
         if (value == null) {
             return "";
         }

@@ -173,7 +173,8 @@ public class IvrController {
     @PreAuthorize("hasAnyRole('SUPERVISOR', 'ADMIN')")
     @Operation(summary = "Symulacja wejścia DTMF (dev – testowanie przepływu IVR)")
     public ResponseEntity<Void> simulateDtmf(@Valid @RequestBody DtmfInputRequest request) {
-        log.info("[IvrController] POST /api/ivr/dtmf – callId={}, key={}", request.callId(), request.key());
+        // Without the key: it may be a value that must not be logged (BE-340)
+        log.info("[IvrController] POST /api/ivr/dtmf – callId={}", request.callId());
         ivrEngineService.handleDtmfInput(request.callId(), request.key());
         return ResponseEntity.ok().build();
     }

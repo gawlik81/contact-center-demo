@@ -172,6 +172,35 @@ class ElevenLabsVoicebotTest {
     }
 
     @Test
+    @DisplayName("BE-340: zmienne w obu probach register-call, token nie do nadpisania, wartosci poza logami")
+    @SuppressWarnings("unchecked")
+    void dynamicVariablesSentOnEveryAttemptAndNeverLogged() {
+        ArgumentCaptor<Map<String, String>> variables = ArgumentCaptor.forClass(Map.class);
+        when(client.registerCall(any(), any(), any(), variables.capture(), any()))
+                .thenThrow(new ElevenLabsException("register-call timed out", null, true))
+                .thenThrow(new ElevenLabsException("register-call returned HTTP 500", null, true));
+        ElevenLabsVoicebot.Handoff handoff = new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, QUEUE, TREE,
+                "PoC", "bot", 1, Map.of("ivr_numer", "SEKRET-340", "cc_session_token", "podmieniony"));
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger("com.contactcenter");
+        var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            assertThat(voicebot.connect(handoff).twiml()).isEmpty();
+        } finally {
+            logger.detachAppender(logs);
+        }
+
+        assertThat(variables.getAllValues()).hasSize(2).allSatisfy(sent -> {
+            assertThat(sent).containsEntry("ivr_numer", "SEKRET-340");
+            assertThat(sent.get(ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE)).hasSize(43);
+        });
+        assertThat(logs.list).isNotEmpty().noneMatch(event -> event.getFormattedMessage().contains("SEKRET-340"));
+        assertThat(handoff.toString()).doesNotContain("SEKRET-340");
+    }
+
+    @Test
     @DisplayName("BE-308: dwa timeouty - dwie proby, zaden token nie zostaje")
     void givesUpAfterSecondTimeout() {
         when(client.registerCall(any(), any(), any(), any(), any()))

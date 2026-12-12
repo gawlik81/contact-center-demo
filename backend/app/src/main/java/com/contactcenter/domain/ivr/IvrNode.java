@@ -30,6 +30,8 @@ import java.util.List;
  * @param compareValue   wartość porównania dla IF; może zawierać interpolację {@code ${zmienna}}
  * @param botVariables   VOICEBOT: klucze {@code collected_data} bota, które stają się zmiennymi {@code bot_<klucz>}
  *                       (BE-337)
+ * @param botInputVariables VOICEBOT: nazwy zmiennych IVR przekazywanych agentowi jako {@code ivr_<nazwa>} (BE-340);
+ *                       pusta lista = nic
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record IvrNode(
@@ -48,14 +50,24 @@ public record IvrNode(
         @JsonProperty("value") String value,
         @JsonProperty("operator") String operator,
         @JsonProperty("compare_value") String compareValue,
-        @JsonProperty("bot_variables") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> botVariables
+        @JsonProperty("bot_variables") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> botVariables,
+        @JsonProperty("bot_input_variables") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> botInputVariables
 ) {
-    /** A node without {@code bot_variables}. */
+    /** A node without {@code bot_input_variables}. */
+    public IvrNode(String nodeId, IvrNodeType type, String prompt, String audioId, List<IvrOption> options,
+                   String queueId, int timeoutSeconds, int maxRetries, String variableName, int minDigits,
+                   int maxDigits, String finishOnKey, String value, String operator, String compareValue,
+                   List<String> botVariables) {
+        this(nodeId, type, prompt, audioId, options, queueId, timeoutSeconds, maxRetries, variableName, minDigits,
+                maxDigits, finishOnKey, value, operator, compareValue, botVariables, null);
+    }
+
+    /** A node without {@code bot_variables} and {@code bot_input_variables}. */
     public IvrNode(String nodeId, IvrNodeType type, String prompt, String audioId, List<IvrOption> options,
                    String queueId, int timeoutSeconds, int maxRetries, String variableName, int minDigits,
                    int maxDigits, String finishOnKey, String value, String operator, String compareValue) {
         this(nodeId, type, prompt, audioId, options, queueId, timeoutSeconds, maxRetries, variableName, minDigits,
-                maxDigits, finishOnKey, value, operator, compareValue, null);
+                maxDigits, finishOnKey, value, operator, compareValue, null, null);
     }
 
     /**

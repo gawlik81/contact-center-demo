@@ -19,6 +19,7 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,9 +59,20 @@ public class ElevenLabsVoicebot {
      * Everything the IVR engine knows about the call at the VOICEBOT node.
      *
      * @param sessionNumber number of this bot session within the call (BE-339), 1-based; 0 = no numbering, as before
+     * @param dynamicVariables data for the agent besides the session token (BE-340); personal, never logged
      */
     public record Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
-                          UUID ivrTreeId, String ivrTreeName, String ivrNodeId, int sessionNumber) {
+                          UUID ivrTreeId, String ivrTreeName, String ivrNodeId, int sessionNumber,
+                          Map<String, String> dynamicVariables) {
+
+        public Handoff {
+            dynamicVariables = dynamicVariables == null ? Map.of() : dynamicVariables;
+        }
+
+        public Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
+                       UUID ivrTreeId, String ivrTreeName, String ivrNodeId, int sessionNumber) {
+            this(tenantId, contactId, callSid, queueId, ivrTreeId, ivrTreeName, ivrNodeId, sessionNumber, Map.of());
+        }
 
         public Handoff(UUID tenantId, UUID contactId, String callSid, UUID queueId,
                        UUID ivrTreeId, String ivrTreeName, String ivrNodeId) {
@@ -74,6 +86,14 @@ public class ElevenLabsVoicebot {
 
         String slotMember() {
             return VoicebotSlotService.member(callSid, sessionNumber);
+        }
+
+        /** Without the values of the variables: they are personal data. */
+        @Override
+        public String toString() {
+            return "Handoff[tenantId=" + tenantId + ", contactId=" + contactId + ", callSid=" + callSid
+                    + ", ivrNodeId=" + ivrNodeId + ", sessionNumber=" + sessionNumber
+                    + ", dynamicVariables=" + dynamicVariables.size() + "]";
         }
     }
 
@@ -195,7 +215,7 @@ public class ElevenLabsVoicebot {
             token = newSession(session);
             ElevenLabsClient.RegisteredCall registered;
             try {
-                registered = register(config, from, to, token, budget.dividedBy(2));
+                registered = register(config, from, to, handoff, token, budget.dividedBy(2));
             } catch (ElevenLabsException e) {
                 Duration left = budget.minusNanos(System.nanoTime() - started);
                 if (!e.isRetryable() || left.compareTo(MIN_RETRY_BUDGET) < 0) {
@@ -206,7 +226,7 @@ public class ElevenLabsVoicebot {
                 // The abandoned attempt may still have created a conversation: its token must stop working.
                 discardSession(token, handoff);
                 token = newSession(session);
-                registered = register(config, from, to, token, left);
+                registered = register(config, from, to, handoff, token, left);
             }
 
             // Before the stream starts: without it the end of the stream could not be handled.
@@ -296,8 +316,11 @@ public class ElevenLabsVoicebot {
     }
 
     private ElevenLabsClient.RegisteredCall register(VoicebotRuntimeConfig config, String from, String to,
-                                                     String token, Duration timeout) {
-        return client.registerCall(config, from, to, Map.of(SESSION_TOKEN_VARIABLE, token), timeout);
+                                                     Handoff handoff, String token, Duration timeout) {
+        Map<String, String> variables = new LinkedHashMap<>(handoff.dynamicVariables());
+        // Last, so that nothing can replace the token
+        variables.put(SESSION_TOKEN_VARIABLE, token);
+        return client.registerCall(config, from, to, variables, timeout);
     }
 
     /**

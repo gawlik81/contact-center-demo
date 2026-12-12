@@ -102,6 +102,14 @@ public class IvrSessionData {
     @JsonProperty("bot_derived_variables")
     private Set<String> botDerivedVariables = new HashSet<>();
 
+    /**
+     * What the bot sessions of the call have told, by key without the {@code bot_} prefix: the newest non-empty value
+     * of each (BE-340). Unlike the {@code bot_*} variables it survives the start of the next session, which gets it.
+     * Personal data: never logged nor published.
+     */
+    @JsonProperty("bot_memory")
+    private Map<String, String> botMemory = new HashMap<>();
+
     // Domyślny konstruktor dla Jackson
     public IvrSessionData() {}
 
@@ -212,6 +220,16 @@ public class IvrSessionData {
         variables.put(name, value);
         botDataVariables.remove(name);
         botDerivedVariables.remove(name);
+    }
+
+    void rememberBotData(String key, String value) {
+        if (value != null && !value.isEmpty()) {
+            botMemory.put(key, value);
+        }
+    }
+
+    String rememberedBotData(String key) {
+        return botMemory.get(key);
     }
 
     /** A variable holding data collected by the bot (BE-337). */

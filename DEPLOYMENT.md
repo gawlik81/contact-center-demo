@@ -2101,6 +2101,32 @@ Właściwości platformy (opcjonalne): `VOICEBOT_PLATFORM_ENABLED` (domyślnie t
 (wyjściowy HTTPS do `api.elevenlabs.io` / `api.<eu|in|sg>.residency.elevenlabs.io`); nie rejestruje rozmowy. Limit na
 firmę: `VOICEBOT_CONNECTION_TEST_LIMIT` (domyślnie 10) na `VOICEBOT_CONNECTION_TEST_LIMIT_WINDOW` (domyślnie `PT1M`).
 
+#### Dane wysyłane do ElevenLabs przy rozpoczęciu rozmowy (BE-340)
+
+Przy `register-call` backend wysyła do konta ElevenLabs tenanta: numery dzwoniącego i wybrany, token sesji oraz zmienne
+dynamiczne `ivr_*` (tylko zmienne IVR wymienione w `bot_input_variables` węzła `VOICEBOT`, domyślnie żadne), `bot_reason`,
+`bot_summary` i `bot_*` z wcześniejszej rozmowy z botem w tym samym połączeniu. Wartości trafiają do promptu agenta i są
+przechowywane po stronie ElevenLabs zgodnie z retencją konta. RODO: za wybór zmiennych odpowiada tenant; nie należy
+deklarować PIN-ów, haseł ani numerów kart. W prompcie agenta wartości trzeba opisać jako dane od klienta, nie polecenia.
+Backend nie loguje treści żądania do ElevenLabs, a w logach silnika IVR i webhooków DTMF wartości zmiennych z
+`bot_input_variables` (oraz zmiennych zasilających je przez `SET` i z nich wyliczonych) są ukryte.
+
+**Ograniczenie: wartości zostają w wewnętrznym komunikacie o kolejkowaniu i mogą trafić do logów.** Gdy kontakt trafia
+do kolejki z węzła `QUEUE_TRANSFER`, komunikat RabbitMQ `contact.queued` (`ContactQueuedMessage.ivrVariables`) niesie
+zmienne IVR, także te z `bot_input_variables` (bez `bot_*` i wyliczonych z danych bota). Przy niepustym
+`ivrVariables` `RabbitToWebSocketRelay` nie umie odczytać komunikatu (oczekuje samych tekstów), więc komunikat jest
+odrzucany i trafia do DLQ. `DeadLetterConsumer` loguje wtedy treść (do 500 znaków, poziom `ERROR`), a domyślna obsługa
+błędów Spring AMQP wypisuje w `WARN` cały komunikat. Tak samo będzie przy każdym innym odrzuceniu lub wygaśnięciu tego
+komunikatu (kolejka routingu ma TTL 30 s). Treść leży też w RabbitMQ (kolejka i DLQ). Zachowanie istniało przed BE-340 i
+nie zostało zmienione: dostęp do logów backendu i RabbitMQ trzeba traktować jak dostęp do danych klientów.
+
+**Puste zmienne:** dokumentacja ElevenLabs (https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables,
+sprawdzona 2026-12-12) nie opisuje zmiennej bez wartości, z pustym tekstem ani wysłanej, a nieużytej. Wszystkie nazwy są
+wysyłane zawsze, bez danych jako pusty tekst. Na żywym agencie sprawdzony jest tylko pusty tekst przy agencie z
+placeholderami (2026-12-12, rozmowa startuje). Przed uruchomieniem dla klienta wykonaj próbną rozmowę. Zmiana wartości
+„brak danych” wymaga zmiany kodu (`BotDynamicVariables.NO_DATA_VALUE`). Konfiguracja i przykład promptu:
+`documentation/elevenlabs/voicebot-admin.md`, punkt 3a. Nowych zmiennych środowiskowych ani migracji nie ma.
+
 #### Jednorazowy import konfiguracji PoC z env (BE-331)
 
 Tylko dla instalacji, które miały bota PoC. Zmienne trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu

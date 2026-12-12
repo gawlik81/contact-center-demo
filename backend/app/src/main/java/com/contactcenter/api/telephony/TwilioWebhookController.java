@@ -350,7 +350,9 @@ public class TwilioWebhookController {
       // "timeout" (brak wejścia), zgodnie z logiką ponawiania prób w silniku IVR.
       String rawDigits = digits != null ? digits : digit;
       String dtmfInput = (rawDigits == null || rawDigits.isEmpty()) ? "timeout" : rawDigits;
-      log.info("[TwilioDtmf] DTMF input: callSid={}, input='{}', tenantId={}", callSid, dtmfInput, tenantId);
+      // Without the digits: they may be a value that must not be logged (BE-340); the IVR engine logs them when allowed
+      log.info("[TwilioDtmf] DTMF input: callSid={}, timeout={}, tenantId={}",
+          callSid, "timeout".equals(dtmfInput), tenantId);
       TenantContext.setTenantId(tenantId);
       try {
         String twiml = ivrEngineService.handleDtmfAndBuildTwiml(callSid, dtmfInput, tenantId, appBaseUrl);
@@ -363,7 +365,7 @@ public class TwilioWebhookController {
       }
     }
     catch (Exception e) {
-      log.error("[TwilioDtmf] Błąd obsługi DTMF: callSid={}, digits={}", callSid, digits, e);
+      log.error("[TwilioDtmf] Błąd obsługi DTMF: callSid={}", callSid, e);
       String fallback = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Say language=\"pl-PL\">Nieprawidłowy wybór.</Say><Hangup/></Response>";
       return ResponseEntity.ok().contentType(MediaType.APPLICATION_XML).body(fallback);
     }

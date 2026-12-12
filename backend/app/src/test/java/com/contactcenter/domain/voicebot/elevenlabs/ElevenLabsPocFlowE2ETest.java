@@ -69,6 +69,7 @@ import java.security.GeneralSecurityException;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -90,6 +91,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -1690,6 +1692,65 @@ class ElevenLabsPocFlowE2ETest {
         assertThat(voicebotMetadata(call.contactId).path("collected_data").path("inne").asString())
                 .isEqualTo("I-S338");
         assertThat(anyBotDataStored(call.contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-340: register-call dostaje ivr_* z bot_input_variables i bot_*; druga sesja ma dane z pierwszej")
+    void dynamicVariablesOfTheSessions() {
+        useDeploymentDatabaseRole();
+        String definition = """
+                {"entry_node_id":"secret","nodes":[
+                 {"node_id":"secret","type":"SET","variable_name":"niezadeklarowana","value":"jawna-wartosc",
+                  "options":[{"key":"next","next_node_id":"collect"}]},
+                 {"node_id":"collect","type":"COLLECT_DTMF","variable_name":"numer_klienta","max_digits":8,
+                  "options":[{"key":"success","next_node_id":"bot"}]},
+                 {"node_id":"bot","type":"VOICEBOT","queue_id":"%s","bot_variables":["numer"],
+                  "bot_input_variables":["numer_klienta","brakujaca"],
+                  "options":[{"key":"next","next_node_id":"menu"}]},
+                 {"node_id":"menu","type":"MENU","prompt":"Menu",
+                  "options":[{"key":"9","next_node_id":"bot"}]}]}""".formatted(POC_QUEUE);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+        ch.qos.logback.classic.Logger application =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger("com.contactcenter");
+        ch.qos.logback.classic.Level previous = application.getLevel();
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        application.setLevel(ch.qos.logback.classic.Level.TRACE);
+        application.addAppender(logs);
+        try {
+            String callSid = newCallSid();
+            assertThat(voice(POC_TENANT, POC_NUMBER, callSid)).contains("<Gather");
+            BotCall gathering = new BotCall(callSid, contactOf(callSid), null, null, null);
+            BotCall first = nextSession(gathering, dtmf(gathering, "73401234"), 1);
+
+            assertThat(dynamicVariables(0)).containsOnly(
+                    entry("ivr_numer_klienta", "73401234"), entry("ivr_brakujaca", ""),
+                    entry("bot_reason", ""), entry("bot_summary", ""), entry("bot_numer", ""),
+                    entry("cc_session_token", first.token));
+
+            assertThat(saveData(first, Map.of("numer", "N-S340", "inne", "I-S340"))).isEqualTo("saved");
+            endCall(first);
+            assertThat(streamEnd(first)).contains("Menu");
+            BotCall second = nextSession(first, dtmf(first, "9"), 2);
+
+            assertThat(dynamicVariables(1)).containsOnly(
+                    entry("ivr_numer_klienta", "73401234"), entry("ivr_brakujaca", ""),
+                    entry("bot_reason", ""), entry("bot_summary", ""), entry("bot_numer", "N-S340"),
+                    entry("cc_session_token", second.token));
+            assertThat(new ArrayList<>(logs.list)).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(line -> line.contains("73401234") || line.contains("S340"));
+        } finally {
+            application.detachAppender(logs);
+            application.setLevel(previous);
+        }
+    }
+
+    private Map<String, String> dynamicVariables(int registration) {
+        Map<String, String> variables = new HashMap<>();
+        ELEVENLABS.registerCalls.get(registration).path("conversation_initiation_client_data")
+                .path("dynamic_variables").properties()
+                .forEach(property -> variables.put(property.getKey(), property.getValue().asString()));
+        return variables;
     }
 
     @Test

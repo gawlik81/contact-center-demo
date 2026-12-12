@@ -239,8 +239,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
      */
     @Override
     public void handleDtmfInput(String callId, String dtmfKey) {
-        log.info("[IVR] DTMF input: callId={}, key={}", callId, dtmfKey);
-
+        // The key is logged once it is known whether it is (part of) a value that must not be logged (BE-340)
+        String shownKey = HIDDEN;
         try {
             IvrSessionData session = loadSession(callId);
             if (session == null) {
@@ -250,6 +250,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
             IvrTree ivr = resolveIvrTree(session.getTenantId(), session.getIvrId())
                     .orElse(null);
+            shownKey = loggableDtmf(dtmfKey, session, ivr);
+            log.info("[IVR] DTMF input: callId={}, key={}", callId, shownKey);
             if (ivr == null || ivr.getDefinition() == null) {
                 log.error("[IVR] Nie można załadować drzewa IVR dla sesji: callId={}, ivrId={}",
                         callId, session.getIvrId());
@@ -283,7 +285,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
             // zamiast od razu kierować na domyślną kolejkę.
             // ----------------------------------------------------------------
             if ("timeout".equals(dtmfKey) || "no-input".equals(dtmfKey)) {
-                handleMenuRetryOrTimeoutExit(callId, dtmfKey, currentNode, session, ivr);
+                handleMenuRetryOrTimeoutExit(callId, shownKey, currentNode, session, ivr);
                 return;
             }
 
@@ -292,8 +294,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
             if (option == null) {
                 log.info("[IVR] Brak zdefiniowanego wyjścia dla wartości '{}' w węźle: nodeId={}, callId={}",
-                        dtmfKey, currentNode.nodeId(), callId);
-                handleMenuRetryOrTimeoutExit(callId, dtmfKey, currentNode, session, ivr);
+                        shownKey, currentNode.nodeId(), callId);
+                handleMenuRetryOrTimeoutExit(callId, shownKey, currentNode, session, ivr);
                 return;
             }
 
@@ -303,7 +305,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
         } catch (Exception e) {
             log.error("[IVR] Błąd podczas przetwarzania DTMF: callId={}, key={}, error={}",
-                    callId, dtmfKey, e.getMessage(), e);
+                    callId, shownKey, e.getClass().getSimpleName(), e);
             // Wczytaj tenantId z sesji jeśli to możliwe
             IvrSessionData session = loadSession(callId);
             UUID tenantId = session != null ? session.getTenantId() : null;
@@ -1149,7 +1151,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                     session.getBotQueueId(),
                     tree != null ? tree.getIvrId() : null,
                     tree != null ? tree.getName() : null,
-                    node.nodeId(), sessionNumber));
+                    node.nodeId(), sessionNumber, BotDynamicVariables.build(session, node)));
         } catch (Exception e) {
             log.error("[IVR] VOICEBOT: ElevenLabs handoff failed; callId={}, error={}", callId, e.getMessage(), e);
             return ElevenLabsVoicebot.ConnectResult.notConnected(ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE);
@@ -1447,7 +1449,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         if (!finishOnKey.isEmpty() && finishOnKey.equals(dtmfKey)) {
             String collected = session.getDtmfBuffer();
             log.debug("[IVR] COLLECT_DTMF: finishOnKey='{}' – zebrano='{}', callId={}",
-                    finishOnKey, collected, callId);
+                    finishOnKey, loggable(collectNode.variableName(), collected, session, ivr), callId);
             finishDtmfCollection(callId, collected, collectNode, session, ivr);
             return;
         }
@@ -1458,7 +1460,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
             // Traktuj jak "timeout" zamiast fałszywie kończyć zbieranie jako "success".
             if (dtmfKey.length() < collectNode.minDigits()) {
                 log.debug("[IVR] COLLECT_DTMF: zebrano '{}' (<{} minDigits) przed timeoutem; callId={}",
-                        dtmfKey, collectNode.minDigits(), callId);
+                        loggable(collectNode.variableName(), dtmfKey, session, ivr), collectNode.minDigits(), callId);
                 handleCollectRetryOrTimeoutExit(callId, "timeout", collectNode, session, ivr);
                 return;
             }
@@ -1470,7 +1472,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
         session.appendDtmfDigit(dtmfKey);
         String buffer = session.getDtmfBuffer();
         log.debug("[IVR] COLLECT_DTMF: bufor='{}' ({}/{}), callId={}",
-                buffer, buffer.length(), collectNode.maxDigits(), callId);
+                loggable(collectNode.variableName(), buffer, session, ivr), buffer.length(), collectNode.maxDigits(),
+                callId);
 
         if (buffer.length() >= collectNode.maxDigits()) {
             // Osiągnięto maxDigits – automatyczne zakończenie zbierania
@@ -1525,7 +1528,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         if (collectNode.variableName() != null && !collectNode.variableName().isBlank()) {
             session.setVariable(collectNode.variableName(), collected);
             log.info("[IVR] COLLECT_DTMF: zapisano zmienną '{}' = '{}'; callId={}",
-                    collectNode.variableName(), collected, callId);
+                    collectNode.variableName(), loggable(collectNode.variableName(), collected, session, ivr), callId);
         }
 
         session.clearDtmfCollection();
@@ -1573,12 +1576,12 @@ class IvrEngineServiceImpl implements IvrEngineService {
      * komunikat ponownie). Po wyczerpaniu prób przechodzi na wyjście "timeout" węzła
      * (jeśli skonfigurowane), w przeciwnym razie kieruje na domyślną kolejkę.
      */
-    private void handleMenuRetryOrTimeoutExit(String callId, String dtmfKey,
+    private void handleMenuRetryOrTimeoutExit(String callId, String shownKey,
                                                IvrNode currentNode, IvrSessionData session, IvrTree ivr) {
         session.incrementRetryCount();
         if (session.getRetryCount() < currentNode.maxRetries()) {
             log.debug("[IVR] Brak dopasowania ('{}') dla węzła: nodeId={}, retry={}/{}",
-                    dtmfKey, currentNode.nodeId(), session.getRetryCount(), currentNode.maxRetries());
+                    shownKey, currentNode.nodeId(), session.getRetryCount(), currentNode.maxRetries());
             saveSession(session);
             // Ponów ten sam węzeł (odtwórz komunikat ponownie) – propaguj twimlMode z sesji
             executeNode(callId, currentNode, session, session.isTwimlMode());
@@ -1586,7 +1589,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         }
 
         log.warn("[IVR] Przekroczono liczbę prób (brak dopasowania '{}') dla węzła: nodeId={}, callId={}",
-                dtmfKey, currentNode.nodeId(), callId);
+                shownKey, currentNode.nodeId(), callId);
         IvrOption timeoutOption = currentNode.findOption("timeout");
         if (timeoutOption != null) {
             transitionToNextNode(callId, timeoutOption.nextNodeId(), session, ivr);
@@ -1938,6 +1941,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         String varName = node.variableName();
         String rawValue = node.value() != null ? node.value() : "";
         String resolvedValue = resolveVariables(rawValue, session);
+        IvrTree ivr = resolveIvrTree(session.getTenantId(), session.getIvrId()).orElse(null);
 
         if (varName != null && !varName.isBlank()) {
             if (referencesSensitive(rawValue, session)) {
@@ -1945,14 +1949,13 @@ class IvrEngineServiceImpl implements IvrEngineService {
             } else {
                 session.setVariable(varName, resolvedValue);
             }
-            // bot_* and what comes from it is never logged (BE-337)
+            // bot_* and what comes from it is never logged (BE-337), nor what is sent to a bot (BE-340)
             log.info("[IVR] SET: {}='{}' (resolved); callId={}",
-                    varName, loggable(varName, resolvedValue, session), callId);
+                    varName, loggable(varName, resolvedValue, session, ivr), callId);
         } else {
             log.warn("[IVR] SET: puste variableName – pomijam; callId={}", callId);
         }
 
-        IvrTree ivr = resolveIvrTree(session.getTenantId(), session.getIvrId()).orElse(null);
         if (ivr == null) { fallbackToDefaultQueue(callId, session.getTenantId()); return; }
 
         IvrOption nextOpt = node.findOption("next");
@@ -1979,6 +1982,9 @@ class IvrEngineServiceImpl implements IvrEngineService {
         String compareValue = resolveVariables(node.compareValue() != null ? node.compareValue() : "", session);
         String operator = node.operator() != null ? node.operator() : "EQUALS";
 
+        IvrTree ivr = resolveIvrTree(session.getTenantId(), session.getIvrId()).orElse(null);
+        boolean confidential = isConfidential(varName, session, ivr)
+                || referencesConfidential(node.compareValue(), session, ivr);
         boolean sensitiveCompare = referencesSensitive(node.compareValue(), session);
         boolean result;
         if (sensitiveCompare && "MATCHES_REGEX".equals(operator)) {
@@ -1986,15 +1992,14 @@ class IvrEngineServiceImpl implements IvrEngineService {
             log.warn("[IVR] IF: bot data cannot be a regular expression; callId={}, nodeId={}", callId, node.nodeId());
             result = false;
         } else {
-            result = evaluateCondition(varValue, operator, compareValue);
+            result = evaluateCondition(varValue, operator, compareValue, confidential);
         }
         // The compared constant and the outcome together reveal a sensitive value, so both are hidden (BE-337)
-        boolean hidden = sensitiveCompare || session.isSensitiveVariable(varName);
+        boolean hidden = sensitiveCompare || confidential;
         log.info("[IVR] IF: var='{}' value='{}' op='{}' cmp='{}' → {}; callId={}",
-                varName, loggable(varName, varValue, session), operator,
+                varName, confidential ? HIDDEN : varValue, operator,
                 hidden ? HIDDEN : compareValue, hidden ? HIDDEN : result, callId);
 
-        IvrTree ivr = resolveIvrTree(session.getTenantId(), session.getIvrId()).orElse(null);
         if (ivr == null) { fallbackToDefaultQueue(callId, session.getTenantId()); return; }
 
         IvrOption branch = node.findOption(result ? "true" : "false");
@@ -2029,13 +2034,14 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
         if (matched == null) {
             log.warn("[IVR] SWITCH: brak dopasowania i brak 'default' dla var='{}' value='{}'; callId={}",
-                    varName, loggable(varName, varValue, session), callId);
+                    varName, loggable(varName, varValue, session, ivr), callId);
             fallbackToDefaultQueue(callId, session.getTenantId());
             return;
         }
 
         log.info("[IVR] SWITCH: var='{}' value='{}' → opcja='{}'; callId={}",
-                varName, loggable(varName, varValue, session), loggable(varName, matched.key(), session), callId);
+                varName, loggable(varName, varValue, session, ivr), loggable(varName, matched.key(), session, ivr),
+                callId);
         transitionToNextNode(callId, matched.nextNodeId(), session, ivr);
     }
 
@@ -2213,8 +2219,40 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 .anyMatch(reference -> session.isSensitiveVariable(reference.group(1)));
     }
 
-    private static String loggable(String name, String value, IvrSessionData session) {
-        return session.isSensitiveVariable(name) ? HIDDEN : value;
+    /**
+     * True when the value of the variable must not be logged: bot data (BE-337), a variable the tree sends to a bot,
+     * one that feeds it or one computed from those (BE-340). Without the tree nobody can tell, so all is hidden.
+     */
+    private static boolean isConfidential(String name, IvrSessionData session, IvrTree ivr) {
+        return ivr == null || ivr.getDefinition() == null
+                || session.isSensitiveVariable(name)
+                || name != null && BotDynamicVariables.confidentialNames(ivr.getDefinition()).contains(name);
+    }
+
+    private static boolean referencesConfidential(String template, IvrSessionData session, IvrTree ivr) {
+        return template != null && VARIABLE_REFERENCE.matcher(template).results()
+                .anyMatch(reference -> isConfidential(reference.group(1), session, ivr));
+    }
+
+    private static String loggable(String name, String value, IvrSessionData session, IvrTree ivr) {
+        return isConfidential(name, session, ivr) ? HIDDEN : value;
+    }
+
+    /**
+     * DTMF input as logged. Shown only for timeouts and while digits are collected into a variable that is not
+     * confidential: with no collection going on, it can be a late or repeated request carrying collected digits.
+     */
+    private static String loggableDtmf(String input, IvrSessionData session, IvrTree ivr) {
+        if ("timeout".equals(input) || "no-input".equals(input)) {
+            return input;
+        }
+        String collectingNodeId = session.getCollectingDtmfForNodeId();
+        if (ivr == null || ivr.getDefinition() == null || collectingNodeId == null) {
+            return HIDDEN;
+        }
+        return ivr.getDefinition().findNode(collectingNodeId)
+                .map(node -> loggable(node.variableName(), input, session, ivr))
+                .orElse(HIDDEN);
     }
 
     private static Map<String, String> publishableVariables(IvrSessionData session) {
@@ -2231,7 +2269,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
      * @param compareValue wartość porównania (już po rozwinięciu zmiennych)
      * @return wynik ewaluacji warunku
      */
-    private boolean evaluateCondition(String varValue, String operator, String compareValue) {
+    private boolean evaluateCondition(String varValue, String operator, String compareValue, boolean confidential) {
         return switch (operator) {
             case "EQUALS"        -> compareValue.equals(varValue != null ? varValue : "");
             case "NOT_EQUALS"    -> !compareValue.equals(varValue != null ? varValue : "");
@@ -2242,7 +2280,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
             case "MATCHES_REGEX" -> {
                 try { yield varValue != null && varValue.matches(compareValue); }
                 catch (Exception e) {
-                    log.warn("[IVR] IF: nieprawidłowy regex '{}': {}", compareValue, e.getMessage());
+                    log.warn("[IVR] IF: nieprawidłowy regex '{}': {}", confidential ? HIDDEN : compareValue,
+                            confidential ? e.getClass().getSimpleName() : e.getMessage());
                     yield false;
                 }
             }
@@ -2409,7 +2448,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
             stringRedisTemplate.opsForValue().set(key, json, ttl);
             log.trace("[IVR] Sesja zapisana: callId={}, nodeId={}", session.getCallId(), session.getCurrentNodeId());
         } catch (JacksonException e) {
-            log.error("[IVR] Błąd serializacji sesji: callId={}, error={}", session.getCallId(), e.getMessage());
+            log.error("[IVR] Błąd serializacji sesji: callId={}, error={}", session.getCallId(),
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -2420,7 +2460,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
         try {
             return objectMapper.readValue(json, IvrSessionData.class);
         } catch (JacksonException e) {
-            log.error("[IVR] Błąd deserializacji sesji: callId={}, error={}", callId, e.getMessage());
+            // Class name only: parser errors can quote the stored values
+            log.error("[IVR] Błąd deserializacji sesji: callId={}, error={}", callId, e.getClass().getSimpleName());
             return null;
         }
     }

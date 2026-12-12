@@ -430,6 +430,66 @@ class IvrEngineBotOutputsTest {
     }
 
     @Test
+    @DisplayName("BE-340: zmienna z bot_input_variables i wyliczone z niej nie trafiaja do logow COLLECT_DTMF/SET/IF/SWITCH")
+    void botInputVariablesAreNotLogged() {
+        Level previous = ivrLogger().getLevel();
+        ivrLogger().setLevel(Level.TRACE);
+        ListAppender<ILoggingEvent> logs = captureLogs();
+        try {
+            IvrNode collect = new IvrNode("collect", IvrNodeType.COLLECT_DTMF, null, null,
+                    List.of(new IvrOption("success", "copy")), null, 0, 0, "numer", 1, 8, "#", null, null, null);
+            IvrNode botNode = new IvrNode("bot", IvrNodeType.VOICEBOT, null, null, null, NODE_QUEUE.toString(),
+                    0, 0, null, 0, 0, null, null, null, null, null, List.of("numer"));
+            tree(collect, set("copy", "kopia", "${numer}", "if"),
+                    when_("if", "kopia", "EQUALS", "73401234", "re", "re"),
+                    when_("re", "numer", "MATCHES_REGEX", "${kopia}[", "sw", "sw"),
+                    new IvrNode("sw", IvrNodeType.SWITCH, null, null, List.of(new IvrOption("73401234", "bot")),
+                            null, 0, 0, "kopia", 0, 0, null, null, null, null),
+                    botNode);
+            start();
+
+            engine.handleDtmfAndBuildTwiml(CALL, "73401234", TENANT, BASE);
+
+            assertThat(text(logs)).contains("key=***", "COLLECT_DTMF: zapisano zmienną 'numer' = '***'",
+                    "SET: kopia='***'", "SWITCH: var='kopia' value='***'").doesNotContain("73401234");
+        } finally {
+            ivrLogger().detachAppender(logs);
+            ivrLogger().setLevel(previous);
+        }
+    }
+
+    @Test
+    @DisplayName("BE-340: zmienne zasilajace zadeklarowana przez SET sa poufne; spozniony DTMF nie loguje cyfr")
+    void sourcesOfBotInputVariablesAreNotLogged() {
+        Level previous = ivrLogger().getLevel();
+        ivrLogger().setLevel(Level.TRACE);
+        ListAppender<ILoggingEvent> logs = captureLogs();
+        try {
+            IvrNode collect = new IvrNode("collect", IvrNodeType.COLLECT_DTMF, null, null,
+                    List.of(new IvrOption("success", "if")), null, 0, 0, "raw", 1, 8, "#", null, null, null);
+            IvrNode botNode = new IvrNode("bot", IvrNodeType.VOICEBOT, null, null, null, NODE_QUEUE.toString(),
+                    0, 0, null, 0, 0, null, null, null, null, null, List.of("numer"));
+            tree(collect, when_("if", "raw", "EQUALS", "73401234", "sw", "sw"),
+                    new IvrNode("sw", IvrNodeType.SWITCH, null, null, List.of(new IvrOption("73401234", "copy")),
+                            null, 0, 0, "raw", 0, 0, null, null, null, null),
+                    set("copy", "posredni", "${raw}", "copy2"), set("copy2", "numer", "${posredni}", "menu"),
+                    node("menu", IvrNodeType.MENU, "Menu", null, "1", "bot"), botNode);
+            start();
+
+            engine.handleDtmfAndBuildTwiml(CALL, "73401234", TENANT, BASE);
+            // repeated request after the collection has ended, the flow is at the menu now
+            engine.handleDtmfAndBuildTwiml(CALL, "73401234", TENANT, BASE);
+
+            assertThat(text(logs)).contains("COLLECT_DTMF: zapisano zmienną 'raw' = '***'", "IF: var='raw' value='***'",
+                    "SWITCH: var='raw' value='***'", "SET: posredni='***'", "SET: numer='***'",
+                    "Brak zdefiniowanego wyjścia dla wartości '***'").doesNotContain("73401234");
+        } finally {
+            ivrLogger().detachAppender(logs);
+            ivrLogger().setLevel(previous);
+        }
+    }
+
+    @Test
     @DisplayName("IF na bot_* ze stala: log nie ujawnia stalej ani wyniku")
     void ifOnBotDataDoesNotLogTheOutcome() {
         ListAppender<ILoggingEvent> logs = captureLogs();

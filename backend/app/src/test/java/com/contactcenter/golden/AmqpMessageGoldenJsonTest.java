@@ -81,6 +81,8 @@ class AmqpMessageGoldenJsonTest {
 
     private static final Type STRING_MAP = new ParameterizedTypeReference<Map<String, String>>() { }.getType();
 
+    private static final Type OBJECT_MAP = new ParameterizedTypeReference<Map<String, Object>>() { }.getType();
+
     @Test
     @DisplayName("agent.status.changed (AgentStatusChangedEvent): statusSince is an ISO string, timestamp a number, reason present")
     void agentStatusChangedMessage() throws IOException {
@@ -124,11 +126,11 @@ class AmqpMessageGoldenJsonTest {
     }
 
     @Test
-    @DisplayName("frozen contact.assigned is read as Map<String,String>: the relay reads agentId/contactId/channel/customerId")
-    void frozenContactAssignedReadAsStringMap() throws IOException {
+    @DisplayName("frozen contact.assigned is read as Map<String,Object>: the relay reads agentId/contactId/channel/customerId")
+    void frozenContactAssignedReadAsObjectMap() throws IOException {
         @SuppressWarnings("unchecked")
-        Map<String, String> map = (Map<String, String>) converter
-                .fromMessage(frozen("amqp/contact-assigned.json", STRING_MAP));
+        Map<String, Object> map = (Map<String, Object>) converter
+                .fromMessage(frozen("amqp/contact-assigned.json", OBJECT_MAP));
 
         assertThat(map).containsEntry("agentId", AGENT.toString())
                 .containsEntry("contactId", CONTACT.toString())

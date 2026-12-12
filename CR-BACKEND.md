@@ -8318,3 +8318,30 @@ _None identified._
 
 ### Summary
 4/5 ⭐ — meets the data-minimisation and limit requirements; log redaction has narrow gaps. Tests were not run in this review.
+
+## Review: BE-344 (RabbitMQ failure logging, contact.queued in WS relay), uncommitted — 2026-12-12
+
+Targeted run: 38 tests, 0 failures. Score 4/5.
+
+### Bugs / Critical Issues
+- _None identified._
+
+### Security Concerns
+- **[application-dev.yml:150] (Medium, dev profile only)** `org.springframework.amqp: DEBUG` makes `MessagingMessageListenerAdapter` log `Processing [GenericMessage [payload=...]]`. For the relay's `Map<String,Object>` this prints `ivrVariables` values (confirmed by a scratch probe: `payload={ivrVariables={pin=SECRET-12345}}`). Before the fix the conversion failed, so this line was never reached in the relay. Set `org.springframework.amqp.rabbit.listener.adapter: INFO` (or the whole package). Prod/local-demo use WARN.
+- **[CustomerServiceImpl:440] (Low, pre-existing)** WARN logs the whole `call.unknown_caller` map, including the phone number.
+
+### Architecture / Pattern Violations
+- _None identified._
+
+### Improvements & Suggestions
+- **[DeadLetterConsumer] (Medium)** No identifiers are logged, and the consumer drains the DLQ, so a lost message (for example an audit event) cannot be identified or replayed. The Javadoc and DEPLOYMENT.md claim that the body can still be inspected in the DLQ is not accurate. Log whitelisted UUID fields (tenantId, contactId, callId), validated as UUID, or a messageId.
+- **[RabbitListenerFailureConfig] (Low)** All exception messages are dropped; consider keeping safe diagnostics (SQLState, constraint name, Jackson field path).
+- **[RabbitListenerFailureConfig:39-53] (Low)** Boot applies the customizer and recoverer only if each is the single bean of its type; a second bean silently restores the body-logging defaults. Add a full-context guard test.
+- **[RabbitListenerFailureBrokerTest] (Low)** `default-requeue-rejected=false` masks the fatal strategy; retry count and the x-death discard path are untested; `doesNotContain("failed for")` is generic for a root appender (possible flake); runs at INFO only, so it misses the DEBUG leak above.
+
+### Positive Observations
+- Reject, requeue and fatal-exception decisions match the Spring defaults for all listeners (all use the default factory, none throws the Immediate* exceptions).
+- WebSocket payload shape unchanged (24 golden tests pass).
+
+### Summary
+4/5: the bug is fixed and failure paths no longer log bodies; the dev DEBUG path and DLQ traceability remain.

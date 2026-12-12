@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 22 | 0 | 2 | 0 | 24 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 22 | 0 | 3 | 0 | 25 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -68,8 +68,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 0 | 0 | 8 | 0 | 8 | — |
-| **RAZEM** | | **272** | **2** | **71** | **3** | **348** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 1 | 0 | 7 | 0 | 8 | — |
+| **RAZEM** | | **273** | **2** | **71** | **3** | **349** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -270,6 +270,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ✅ Zrobione |
 | BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ✅ Zrobione |
 | BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ✅ Zrobione |
+| BE-345 | Dane z IVR i od bota dostępne dla konsultanta przy przekazanej rozmowie | ⬜ Do zrobienia |
 | BE-341 | Rozłączenie w IVR po bocie: ścieżka `next` = obsłużony, `escalate` = porzucony | ✅ Zrobione |
 | BE-342 | Węzeł `VOICEBOT`: puste wyjście `escalate` kieruje do kolejki węzła, nie domyślnej | ✅ Zrobione |
 
@@ -284,7 +285,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ⬜ Do zrobienia |
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ⬜ Do zrobienia |
-| BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ⬜ Do zrobienia |
+| BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -15271,7 +15272,7 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12 po BE-340; bez epiku)
+**Status:** ✅ Zrobione (2026-12-12; bez epiku): testy (także z prawdziwym RabbitMQ), code review (4/5, uwagi poprawione), próbna rozmowa na local-demo bez błędów w logach, kolejki puste; zamknięty przez właściciela. `contact.queued` nie jest wysyłany do przeglądarki, więc kryterium „dociera do interfejsu” nie ma zastosowania; publikowanie zmiennych w komunikacie bez zmian.
 **Blokuje:** brak
 **Agent:** `backend-dev-expert`
 
@@ -15289,3 +15290,30 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 - [ ] pozostałe metody relaya sprawdzone pod kątem tego samego problemu z typem
 - [ ] `DeadLetterConsumer` i recoverer nie logują treści komunikatu
 - [ ] ocena, czy zmienne zadeklarowane w `bot_input_variables` w ogóle publikować w komunikacie (decyzja właściciela)
+
+---
+
+### BE-345 – Dane z IVR i od bota dostępne dla konsultanta przy przekazanej rozmowie
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-337, BE-340
+**Status:** ⬜ Do zrobienia (założony 2026-12-12 po próbie BE-344; EPIC-35)
+**Blokuje:** FE-198
+**Agent:** `backend-dev-expert`
+
+**Opis:** Konsultant nie widzi danych zebranych w IVR ani przez bota: zmienne IVR nie są zapisywane przy kontakcie ani wysyłane do przeglądarki. Zapisać je przy kontakcie i udostępnić przez API panelu agenta.
+
+**Zakres (propozycja, do potwierdzenia przez właściciela):**
+- tylko zmienne zadeklarowane w węźle `VOICEBOT` (`bot_input_variables`, `bot_variables`) oraz `bot_reason` i `bot_summary`; nigdy cała mapa sesji (np. PIN zebrany z klawiatury);
+- zapis w nowej, opisowo nazwanej kolumnie lub tabeli (bez przeciążania istniejących), z RLS;
+- dostęp: agent obsługujący kontakt i nadzorca tenanta (patrz BE-315);
+- dane objęte retencją i anonimizacją RODO.
+
+**Kryteria akceptacji:**
+- [ ] po przekazaniu rozmowy do kolejki dane są dostępne dla kontaktu przez API
+- [ ] niezadeklarowane zmienne nie są zapisywane ani zwracane
+- [ ] agent bez prawa do kontaktu i inny tenant nie mają dostępu
+- [ ] anonimizacja i retencja usuwają dane
+- [ ] wartości nie występują w logach

@@ -2111,14 +2111,16 @@ deklarować PIN-ów, haseł ani numerów kart. W prompcie agenta wartości trzeb
 Backend nie loguje treści żądania do ElevenLabs, a w logach silnika IVR i webhooków DTMF wartości zmiennych z
 `bot_input_variables` (oraz zmiennych zasilających je przez `SET` i z nich wyliczonych) są ukryte.
 
-**Ograniczenie: wartości zostają w wewnętrznym komunikacie o kolejkowaniu i mogą trafić do logów.** Gdy kontakt trafia
-do kolejki z węzła `QUEUE_TRANSFER`, komunikat RabbitMQ `contact.queued` (`ContactQueuedMessage.ivrVariables`) niesie
-zmienne IVR, także te z `bot_input_variables` (bez `bot_*` i wyliczonych z danych bota). Przy niepustym
-`ivrVariables` `RabbitToWebSocketRelay` nie umie odczytać komunikatu (oczekuje samych tekstów), więc komunikat jest
-odrzucany i trafia do DLQ. `DeadLetterConsumer` loguje wtedy treść (do 500 znaków, poziom `ERROR`), a domyślna obsługa
-błędów Spring AMQP wypisuje w `WARN` cały komunikat. Tak samo będzie przy każdym innym odrzuceniu lub wygaśnięciu tego
-komunikatu (kolejka routingu ma TTL 30 s). Treść leży też w RabbitMQ (kolejka i DLQ). Zachowanie istniało przed BE-340 i
-nie zostało zmienione: dostęp do logów backendu i RabbitMQ trzeba traktować jak dostęp do danych klientów.
+**Wartości zostają w wewnętrznym komunikacie o kolejkowaniu (BE-344).** Gdy kontakt trafia do kolejki z węzła
+`QUEUE_TRANSFER`, komunikat RabbitMQ `contact.queued` (`ContactQueuedMessage.ivrVariables`) niesie zmienne IVR, także te
+z `bot_input_variables` (bez `bot_*` i wyliczonych z danych bota). Relay WebSocket przyjmuje taki komunikat (nie wysyła
+z niego nic do przeglądarki), a `DeadLetterConsumer`, recoverer i obsługa błędów listenerów logują tylko metadane
+(kolejka, routing key, typ, rozmiar, klasy wyjątków i ramki stosu), bez treści i bez komunikatów wyjątków.
+`DeadLetterConsumer` dodaje identyfikatory z listy dozwolonych pól (m.in. `tenantId`, `contactId`), tylko w postaci
+UUID. Opróżnia on DLQ, więc odrzuconej wiadomości nie da się tam później obejrzeć ani odtworzyć. Treść leży w RabbitMQ,
+dopóki komunikat czeka w kolejce (interfejs zarządzania pozwala ją odczytać): dostęp do brokera trzeba traktować jak
+dostęp do danych klientów. W profilu `dev` logger `org.springframework.amqp.rabbit.listener.adapter` musi zostać na
+`INFO` (na `DEBUG` wypisuje treść). Logi sprzed wdrożenia BE-344 mogą zawierać treść i podlegają zwykłej retencji logów.
 
 **Puste zmienne:** dokumentacja ElevenLabs (https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables,
 sprawdzona 2026-12-12) nie opisuje zmiennej bez wartości, z pustym tekstem ani wysłanej, a nieużytej. Wszystkie nazwy są

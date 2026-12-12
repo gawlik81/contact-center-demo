@@ -1092,7 +1092,7 @@ public class ElevenLabsEscalationService {
                             Instant.now());
                     stagesWritten = true;
                 }
-                // No ivrVariables: nobody reads them and the broker's error handling logs rejected message bodies.
+                // No ivrVariables: nobody reads them, and the body stays in RabbitMQ (queue, DLQ) if rejected.
                 rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE_EVENTS, ROUTING_KEY_CONTACT_QUEUED,
                         new ContactQueuedMessage(contactId, queue.getQueueId(), tenantId));
                 log.info("[ElevenLabs] Contact queued after the bot: contactId={}, queueId={}",

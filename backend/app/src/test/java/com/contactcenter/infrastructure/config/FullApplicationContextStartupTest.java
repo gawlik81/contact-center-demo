@@ -20,6 +20,9 @@ import net.javacrumbs.shedlock.core.LockingTaskExecutor;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.zaxxer.hikari.HikariDataSource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry;
+import org.springframework.boot.amqp.autoconfigure.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.DisplayName;
@@ -190,6 +193,19 @@ class FullApplicationContextStartupTest {
         assertThat(environment.getProperty("etl.dw.type")).isEqualTo("clickhouse");
         assertThat(context.containsBean("clickhouseDataSource")).isTrue();
         assertThat(context.containsBean("entityManagerFactory")).isTrue();
+    }
+
+    @Test
+    @DisplayName("BE-344: recoverer i error handler bez treści komunikatów są faktycznie podpięte do listenerów")
+    void rabbitListenersUseMetadataOnlyFailureHandling() {
+        // Boot applies each only when it is the single bean of its type; otherwise the body-logging defaults return
+        Object configurer = context.getBean(SimpleRabbitListenerContainerFactoryConfigurer.class);
+        assertThat(ReflectionTestUtils.getField(configurer, "messageRecoverer"))
+                .isSameAs(context.getBean("metadataOnlyMessageRecoverer"));
+        assertThat(context.getBean(RabbitListenerEndpointRegistry.class).getListenerContainers())
+                .isNotEmpty()
+                .allSatisfy(container -> assertThat(ReflectionTestUtils.getField(container, "errorHandler")
+                        .getClass().getName()).startsWith(RabbitListenerFailureConfig.class.getName()));
     }
 
     @Test

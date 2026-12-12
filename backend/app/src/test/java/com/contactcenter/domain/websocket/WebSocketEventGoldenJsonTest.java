@@ -115,8 +115,8 @@ class WebSocketEventGoldenJsonTest {
         return captor.getValue();
     }
 
-    private Map<String, String> assignedPayload(boolean withCustomer) {
-        Map<String, String> payload = new HashMap<>();
+    private Map<String, Object> assignedPayload(boolean withCustomer) {
+        Map<String, Object> payload = new HashMap<>();
         payload.put("tenantId", TENANT.toString());
         payload.put("agentId", AGENT.toString());
         payload.put("contactId", CONTACT.toString());

@@ -186,3 +186,4 @@
 - [BE-336 wyjscia wezla VOICEBOT](project_be336_voicebot_node_outputs.md) — resumeIvr/resumeAfterBot, klucze per contactId (BE-339), RLS ze stream-end
 - [BE-341 skad "porzucony" i regula po bocie](project_be341_abandonment_source.md) — contact.status, etap VOICEBOT rozstrzyga
 - [BE-340 dynamic variables bota](project_be340_dynamic_variables.md) — ivr_*/bot_*, puste wartosci niezweryfikowane na zywo
+- [Rabbit: bez tresci w logach (BE-344)](feedback_rabbit_listener_no_bodies_in_logs.md) — domyslne logi AMQP cytuja body; typ listenera vs wzorzec klucza

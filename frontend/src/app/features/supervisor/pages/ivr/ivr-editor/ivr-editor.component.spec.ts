@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -28,6 +29,7 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
   let fixture: ComponentFixture<IvrEditorComponent>;
   let component: IvrEditorComponent;
   let updateIvr: ReturnType<typeof vi.fn>;
+  let notifications: Record<'success' | 'error' | 'warning', ReturnType<typeof vi.fn>>;
 
   const response = (definition: IvrDefinition): IvrResponse => ({
     ivr_id: 'ivr-1',
@@ -44,6 +46,7 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
   ): void {
     const definition: IvrDefinition = { entry_node_id: 'bot', nodes };
     updateIvr = vi.fn().mockReturnValue(of(response(definition)));
+    notifications = { success: vi.fn(), error: vi.fn(), warning: vi.fn() };
     const real = {
       toUIDefinition: IvrService.prototype.toUIDefinition,
       toApiDefinition: IvrService.prototype.toApiDefinition,
@@ -68,7 +71,7 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
           },
         },
         { provide: QueueService, useValue: { getQueues: () => of({ content: [] }) } },
-        { provide: NotificationService, useValue: { success: vi.fn(), error: vi.fn() } },
+        { provide: NotificationService, useValue: notifications },
         {
           provide: ActivatedRoute,
           useValue: { snapshot: { paramMap: { get: () => 'ivr-1' } } },
@@ -220,8 +223,8 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
     expect(!!el().querySelector('.var-dropdown')).toBe(offered);
   });
 
-  it('keeps node fields the editor does not know (bot_variables) when editing and saving', () => {
-    const node = { ...bot(), bot_variables: ['order_id'] } as IvrNode;
+  it('keeps node fields the editor does not know when editing and saving', () => {
+    const node = { ...bot(), future_field: ['x'] } as IvrNode;
     setup('ELEVENLABS_AGENT', [node]);
     select();
     component.updateSelectedNodeProp('prompt', 'Changed');
@@ -230,7 +233,348 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
 
     const saved = updateIvr.mock.calls[0][1].definition.nodes[0];
     expect(saved.prompt).toBe('Changed');
-    expect(saved.bot_variables).toEqual(['order_id']);
+    expect(saved.future_field).toEqual(['x']);
+  });
+
+  describe('bot data lists', () => {
+    const field = (kind: 'collected' | 'input') =>
+      el().querySelector<HTMLInputElement>(`#bot-${kind}-bot`)!;
+    const list = (kind: 'collected' | 'input') =>
+      el().querySelector(`[data-testid="bot-list-${kind}"]`)!;
+    const enter = (kind: 'collected' | 'input', value: string): void => {
+      const input = field(kind);
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      fixture.detectChanges();
+    };
+    const savedBot = () => {
+      component.onSave();
+      return updateIvr.mock.calls[0][1].definition.nodes[0] as IvrNode;
+    };
+    const setNode = (id: string, name: string): IvrNode => ({
+      node_id: id,
+      type: 'SET',
+      variable_name: name,
+      options: [],
+    });
+
+    it('both lists start empty, show the privacy note and are not sent while empty', () => {
+      setup('ELEVENLABS_AGENT');
+      select();
+      expect(list('collected').textContent).toContain(en.supervisor.ivr.botData.collected.empty);
+      expect(list('input').textContent).toContain(en.supervisor.ivr.botData.input.empty);
+      expect(panel()).toContain(en.supervisor.ivr.botData.input.privacy);
+      expect(panel()).toContain('{{bot_<key>}}');
+      expect(panel()).toContain('{{ivr_<name>}}');
+      expect(JSON.parse(JSON.stringify(savedBot()))).not.toHaveProperty('bot_variables');
+    });
+
+    it('shows stored names with their previews, saves additions and removals', () => {
+      setup('ELEVENLABS_AGENT', [
+        { ...bot(), bot_variables: ['order_id'], bot_input_variables: ['account'] },
+      ]);
+      select();
+      expect(list('collected').textContent).toContain('${bot_order_id}');
+      expect(list('input').textContent).toContain('{{ivr_account}}');
+
+      enter('collected', 'city');
+      enter('input', 'Customer_No');
+      list('input').querySelector<HTMLButtonElement>('.bot-list__remove')!.click();
+      fixture.detectChanges();
+
+      const saved = savedBot();
+      expect(saved.bot_variables).toEqual(['order_id', 'city']);
+      expect(saved.bot_input_variables).toEqual(['Customer_No']);
+    });
+
+    it.each([
+      ['collected', 'Order', 'format_collected'],
+      ['collected', 'summary', 'reserved_collected'],
+      ['collected', 'bot_city', 'botPrefix_collected'],
+      ['collected', 'order_id', 'duplicate_collected'],
+      ['input', 'a-b', 'format_input'],
+      ['input', 'CC_token', 'forbidden_input'],
+      ['input', 'voicebot_intent', 'forbidden_input'],
+      ['input', 'system__time', 'forbidden_input'],
+    ] as const)('%s list rejects "%s"', (kind, value, code) => {
+      setup('ELEVENLABS_AGENT', [{ ...bot(), bot_variables: ['order_id'] }]);
+      select();
+      enter(kind, value);
+      expect(list(kind).querySelector('[role="alert"]')!.textContent!.trim()).toBe(
+        en.supervisor.ivr.botData.errors[code],
+      );
+      expect(field(kind).getAttribute('aria-invalid')).toBe('true');
+      expect(component.selectedNode()!.bot_variables).toEqual(['order_id']);
+      expect(component.selectedNode()!.bot_input_variables).toBeUndefined();
+    });
+
+    it('accepts at most 20 names', () => {
+      const names = Array.from({ length: 20 }, (_, i) => `k${i}`);
+      setup('ELEVENLABS_AGENT', [{ ...bot(), bot_variables: names }]);
+      select();
+      enter('collected', 'one_more');
+      expect(component.selectedNode()!.bot_variables).toHaveLength(20);
+      expect(list('collected').querySelector('[role="alert"]')).not.toBeNull();
+    });
+
+    it('commits a typed name on change, to the node it was typed for', () => {
+      setup('ELEVENLABS_AGENT', [bot(), setNode('s', 'order')]);
+      select();
+      const input = field('collected');
+      input.value = 'city';
+      component.selectedNodeId.set('s'); // mousedown selects before the field loses focus
+      input.dispatchEvent(new Event('change'));
+      expect(component.definition().nodes[0].bot_variables).toEqual(['city']);
+      expect(component.definition().nodes[1].bot_variables).toBeUndefined();
+    });
+
+    it('offers tree variables for the input list', () => {
+      setup('ELEVENLABS_AGENT', [bot(), setNode('s', 'order'), setNode('t', 'bot_x')]);
+      select();
+      const options = list('input').querySelectorAll<HTMLOptionElement>('datalist option');
+      expect(Array.from(options, (o) => o.value)).toEqual(['order']);
+    });
+
+    it.each(['ASR_NLU', 'loading'] as const)('%s: no lists, stored values are kept', (mode) => {
+      setup(mode === 'loading' ? new Subject<{ botMode: VoicebotMode }>() : mode, [
+        { ...bot({ next: 'q', escalate: 'q', fallback: 'q' }), bot_variables: ['city'] },
+        { node_id: 'q', type: 'QUEUE_TRANSFER', options: [] },
+      ]);
+      select();
+      expect(el().querySelector('app-bot-name-list')).toBeNull();
+      expect(component.availableVariables()).toEqual([]);
+      expect(savedBot().bot_variables).toEqual(['city']);
+    });
+
+    it('suggests bot variables in the fields and in IF / SWITCH names', () => {
+      setup('ELEVENLABS_AGENT', [
+        { ...bot(), bot_variables: ['city'] },
+        setNode('s', 'order'),
+        { node_id: 'i', type: 'IF', variable_name: '', options: [] },
+        { node_id: 'w', type: 'SWITCH', variable_name: '', options: [] },
+      ]);
+      const expected = ['order', 'bot_reason', 'bot_summary', 'bot_city'];
+      expect(component.availableVariables()).toEqual(expected);
+      for (const [node, id] of [
+        ['i', 'ifvar-i'],
+        ['w', 'swvar-w'],
+      ]) {
+        component.selectedNodeId.set(node);
+        fixture.detectChanges();
+        expect(el().querySelector(`#${id}`)!.getAttribute('list')).toBe('ivr-variables');
+        const options = el().querySelectorAll<HTMLOptionElement>('#ivr-variables option');
+        expect(Array.from(options, (o) => o.value)).toEqual(expected);
+      }
+    });
+
+    it('the suggestion list is reachable with the keyboard', () => {
+      setup('ELEVENLABS_AGENT', [bot(), setNode('s', 'order')]);
+      component.selectedNodeId.set('s');
+      fixture.detectChanges();
+      const value = el().querySelector<HTMLInputElement>('#setval-s')!;
+      document.body.appendChild(el());
+      value.focus();
+      value.value = '$';
+      value.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      value.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      const first = el().querySelector<HTMLButtonElement>('.var-dropdown__item')!;
+      expect(document.activeElement).toBe(first);
+      expect(first.textContent!.trim()).toBe('${order}');
+      first.click();
+      fixture.detectChanges();
+      expect(component.selectedNode()!.value).toBe('${order}');
+      expect(document.activeElement).toBe(value);
+      el().remove();
+    });
+
+    it('warns about a bot_ name set by the tree and reads of undeclared bot data', () => {
+      setup('ELEVENLABS_AGENT', [
+        { ...bot(), bot_variables: ['city'], prompt: '${bot_city} ${bot_typo}' },
+        setNode('s', 'bot_mine'),
+        {
+          node_id: 'i',
+          type: 'IF',
+          variable_name: 'bot_gone',
+          operator: 'EQUALS',
+          compare_value: '${bot_reason}',
+          options: [],
+        },
+      ]);
+      const warnings = component
+        .validateDefinition(component.definition())
+        .filter((w) => w.includes('bot_'));
+      expect(warnings).toHaveLength(3);
+      expect(warnings.join()).toContain('bot_typo');
+      expect(warnings.join()).toContain('bot_mine');
+      expect(warnings.join()).toContain('bot_gone');
+    });
+
+    const regexNode: IvrNode = {
+      node_id: 'i',
+      type: 'IF',
+      variable_name: 'order',
+      operator: 'MATCHES_REGEX',
+      compare_value: '^${bot_reason}$',
+      options: [],
+    };
+
+    it('bot data in a regular expression blocks saving', () => {
+      setup('ELEVENLABS_AGENT', [bot(), regexNode]);
+      component.selectedNodeId.set('i');
+      expect(component.compareVariables()).toEqual([]);
+      component.onSave();
+      fixture.detectChanges();
+      expect(updateIvr).not.toHaveBeenCalled();
+      expect(el().querySelector('.warnings-list--errors')!.textContent).toContain('"i"');
+      expect(el().querySelector('.modal__footer .btn-primary')).toBeNull();
+    });
+
+    it('names the node fields the server rejects', () => {
+      setup('ELEVENLABS_AGENT');
+      updateIvr.mockReturnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 400,
+              error: { errors: { 'nodes.bot.bot_input_variables': 'Nazwy' } },
+            }),
+        ),
+      );
+      component.onSave();
+      fixture.detectChanges();
+      expect(component.saveErrors()).toEqual([
+        en.supervisor.ivr.botData.saveError.bot_input_variables.replace('{{ id }}', 'bot'),
+      ]);
+      expect(component.selectedNodeId()).toBe('bot');
+      expect(component.saving()).toBe(false);
+    });
+  });
+
+  describe('saving and focus', () => {
+    const q = <T extends HTMLElement>(selector: string) => el().querySelector<T>(selector)!;
+    const saveButton = () => q<HTMLButtonElement>('.editor-header__actions .btn-primary');
+    const press = (target: HTMLElement, key: string): void => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      fixture.detectChanges();
+    };
+    const fail = (status: number, error: unknown = null) =>
+      updateIvr.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status, error, url: '/api/ivr/ivr-1' })),
+      );
+    const clickSave = (): void => {
+      saveButton().focus();
+      saveButton().click();
+      fixture.detectChanges();
+    };
+
+    function attach(nodes?: IvrNode[]): void {
+      setup('ELEVENLABS_AGENT', nodes);
+      document.body.appendChild(el()); // focus needs a connected element
+    }
+    afterEach(() => el().remove());
+
+    it('a refused name blocks saving, also after another node was selected', () => {
+      attach([bot({ next: 'q' }), { node_id: 'q', type: 'QUEUE_TRANSFER', options: [] }]);
+      select();
+      const input = q<HTMLInputElement>('#bot-collected-bot');
+      input.value = 'Order';
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('change'));
+      component.selectedNodeId.set('q');
+      fixture.detectChanges();
+
+      clickSave();
+      expect(updateIvr).not.toHaveBeenCalled();
+      expect(q('.warnings-list--errors').textContent).toContain('"Order"');
+      expect(component.selectedNodeId()).toBe('bot');
+      expect(q<HTMLInputElement>('#bot-collected-bot').value).toBe('Order');
+      expect(q('.bot-list [role="alert"]')).not.toBeNull();
+
+      component.closeModal();
+      const restored = q<HTMLInputElement>('#bot-collected-bot');
+      restored.value = '';
+      restored.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      clickSave();
+      expect(updateIvr).toHaveBeenCalledOnce();
+    });
+
+    it('focus returns to "Save" after Escape in the dialog of a 400', () => {
+      attach();
+      const response400 = new HttpErrorResponse({
+        status: 400,
+        error: { errors: { 'nodes.bot.bot_variables': 'x' } },
+      });
+      // the browser drops focus from the button while it is disabled
+      updateIvr.mockImplementation(() => {
+        saveButton().blur();
+        return throwError(() => response400);
+      });
+      clickSave();
+      const cancel = q('.modal__footer .btn-secondary');
+      expect(document.activeElement).toBe(cancel);
+      expect(notifications.error).not.toHaveBeenCalled();
+      expect(notifications.warning).not.toHaveBeenCalled();
+
+      press(cancel, 'Escape');
+      expect(el().querySelector('.modal')).toBeNull();
+      expect(document.activeElement).toBe(saveButton());
+    });
+
+    it.each([
+      [0, null, 'error', en.common.errorNetwork],
+      [403, null, 'error', en.common.errorForbidden],
+      [409, { detail: 'Tree is in use' }, 'warning', 'Tree is in use'],
+      [500, null, 'error', en.common.errorServer],
+    ] as const)(
+      'status %s without node fields keeps its own message',
+      (status, body, kind, text) => {
+        attach();
+        fail(status, body);
+        clickSave();
+        expect(notifications[kind]).toHaveBeenCalledWith(text);
+        expect(notifications.error).toHaveBeenCalledWith(en.supervisor.ivrEditor.errorSave);
+        expect(el().querySelector('.modal')).toBeNull();
+      },
+    );
+
+    it('Escape and leaving the field close the variable list', () => {
+      attach([bot(), { node_id: 's', type: 'SET', variable_name: 'order', options: [] }]);
+      component.selectedNodeId.set('s');
+      fixture.detectChanges();
+      const value = q<HTMLInputElement>('#setval-s');
+      const open = (): void => {
+        value.focus();
+        value.value = '$';
+        value.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+      };
+
+      open();
+      press(value, 'ArrowDown');
+      press(q('.var-dropdown__item'), 'Escape');
+      expect(el().querySelector('.var-dropdown')).toBeNull();
+      expect(document.activeElement).toBe(value);
+
+      open();
+      press(value, 'ArrowDown'); // focus inside the list keeps it open
+      expect(el().querySelector('.var-dropdown')).not.toBeNull();
+      saveButton().focus();
+      fixture.detectChanges();
+      expect(el().querySelector('.var-dropdown')).toBeNull();
+    });
+  });
+
+  it('every language has the same bot data texts', () => {
+    const keys = (value: object): string[] =>
+      Object.entries(value).flatMap(([k, v]) =>
+        typeof v === 'string' ? [k] : keys(v as object).map((sub) => `${k}.${sub}`),
+      );
+    for (const lang of [pl, de, uk]) {
+      expect(keys(lang.supervisor.ivr.botData)).toEqual(keys(en.supervisor.ivr.botData));
+    }
   });
 
   it('translations carry no markup', () => {

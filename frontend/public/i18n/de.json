@@ -2012,7 +2012,49 @@
       "warnVoicebotNoFallback": "Voicebot-Knoten \"{{ id }}\": Ausgang fallback hat kein Ziel, daher geht der Anruf bei einem Bot-Ausfall in die Standardwarteschlange.",
       "warnVoicebotEscalateNoQueue": "Voicebot-Knoten \"{{ id }}\": Der Weg vom Ausgang escalate führt zum Auflegen und nie zu einer Weiterleitung in die Warteschlange. Der Bot hat einen Mitarbeiter zugesagt, doch der Anrufer wird getrennt.",
       "warnOptionBroken": "Option \"{{ key }}\" in Knoten \"{{ id }}\" verweist auf einen nicht vorhandenen Knoten.",
-      "warnUnreachable": "Knoten \"{{ label }}\" ist vom Startknoten aus nicht erreichbar."
+      "warnUnreachable": "Knoten \"{{ label }}\" ist vom Startknoten aus nicht erreichbar.",
+      "botData": {
+        "collected": {
+          "title": "Vom Bot erfasste Daten",
+          "empty": "Keine Daten deklariert.",
+          "placeholder": "z. B. order_id",
+          "match": "Die Namen müssen mit den collected_data-Feldern des Agenten übereinstimmen (Groß-/Kleinschreibung wird ignoriert). Übergeben werden nur einfache Werte (Text, Zahl), bis 200 Zeichen.",
+          "availability": "bot_reason und bot_summary (bis 500 Zeichen) haben nur dann einen Wert, wenn der Bot das Tool escalate aufgerufen hat. Alle anderen benötigen nach next oder fallback das Tool save_data und können leer sein.",
+          "prompt": "Kehrt der Anrufer zum Bot zurück, kann der Agent-Prompt Daten der früheren Sitzung verwenden (in der ersten sind sie leer):"
+        },
+        "input": {
+          "title": "An den Bot übergebene Daten",
+          "empty": "Der Bot erhält keine Variablen aus dem Baum.",
+          "placeholder": "Variablenname",
+          "privacy": "Diese Werte gehen an den Bot-Anbieter und können personenbezogene Daten sein. Wählen Sie keine PINs, Passwörter oder Kartennummern.",
+          "limits": "Bis 200 Zeichen je Wert, zusammen mit den bot_*-Daten bis 4096 Byte; was nicht passt, kommt leer an.",
+          "prompt": "Im Agent-Prompt:"
+        },
+        "add": "Hinzufügen",
+        "remove": "{{ name }} entfernen",
+        "count": "{{ count }} von {{ max }}",
+        "errors": {
+          "format_collected": "Erlaubt sind nur Kleinbuchstaben a-z, Ziffern und _ (1-40 Zeichen).",
+          "reserved_collected": "Die Namen reason und summary sind reserviert.",
+          "botPrefix_collected": "Geben Sie den Namen ohne das Präfix bot_ ein (es wird ergänzt).",
+          "duplicate_collected": "Dieser Name steht bereits in der Liste.",
+          "max_collected": "Höchstens {{ max }} Namen sind möglich.",
+          "format_input": "Erlaubt sind nur Buchstaben a-z und A-Z, Ziffern und _ (1-40 Zeichen).",
+          "forbidden_input": "Der Name darf nicht mit voicebot_, bot_, cc_ oder system__ beginnen.",
+          "duplicate_input": "Dieser Name steht bereits in der Liste.",
+          "max_input": "Höchstens {{ max }} Namen sind möglich."
+        },
+        "warnOwnName": "Knoten \"{{ id }}\": Die Variable {{ name }} nutzt das Präfix der Bot-Daten. Vor dem Bot gesetzt blockiert sie die Bot-Daten dieses Namens, danach gesetzt überschreibt sie sie.",
+        "warnUndeclared": "Knoten \"{{ id }}\": liest {{ name }}, das kein Voicebot-Knoten deklariert. Der Wert bleibt leer.",
+        "blockedTitle": "Der Baum kann nicht gespeichert werden",
+        "blockedDescription": "Korrigieren Sie vor dem Speichern die folgenden Felder.",
+        "saveError": {
+          "bot_variables": "Knoten \"{{ id }}\": Die Liste der vom Bot erfassten Daten ist ungültig. Prüfen Sie die Namen und das Limit von 20.",
+          "bot_input_variables": "Knoten \"{{ id }}\": Die Liste der an den Bot übergebenen Daten ist ungültig. Prüfen Sie die Namen und das Limit von 20.",
+          "compare_value": "Knoten \"{{ id }}\": Eine bot_*-Variable darf nicht Teil eines regulären Ausdrucks sein.",
+          "pending": "Knoten \"{{ id }}\": Der in eine Bot-Datenliste eingegebene Name \"{{ name }}\" wurde nicht hinzugefügt. Fügen Sie ihn hinzu oder leeren Sie das Feld."
+        }
+      }
     },
     "ivrEditor": {
       "title": "IVR-Editor",
@@ -3393,6 +3435,7 @@
       "title": "Werte zum Einfügen in ElevenLabs",
       "intro": "Fügen Sie diese Werte in die Agentenkonfiguration in Ihrem ElevenLabs-Workspace ein.",
       "toolUrl": "Tool-URL (Übergabe an einen Agenten)",
+      "saveDataUrl": "URL des Tools save_data (Daten während des Gesprächs speichern)",
       "header": "Name des Geheimnis-Headers",
       "sessionVar": "Variable für das Sitzungstoken",
       "postCallUrl": "URL des Post-Call-Webhooks",

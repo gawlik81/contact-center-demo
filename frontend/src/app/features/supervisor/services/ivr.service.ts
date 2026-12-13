@@ -41,7 +41,10 @@ export class IvrService {
   }
 
   updateIvr(ivrId: string, req: UpdateIvrRequest): Observable<IvrResponse> {
-    return this.http.patch<IvrResponse>(`${this.baseUrl}/${ivrId}`, req);
+    // The editor reports every failure itself (a 400 names the rejected node fields)
+    return this.http.patch<IvrResponse>(`${this.baseUrl}/${ivrId}`, req, {
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
   }
 
   deleteIvr(ivrId: string): Observable<void> {

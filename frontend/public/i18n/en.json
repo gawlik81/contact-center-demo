@@ -2012,7 +2012,49 @@
       "warnVoicebotNoFallback": "Voicebot node \"{{ id }}\": the fallback output has no target, so if the bot fails the call goes to the default queue.",
       "warnVoicebotEscalateNoQueue": "Voicebot node \"{{ id }}\": the escalate path leads to a hang-up and never to a queue transfer. The bot promised a consultant, but the caller will be disconnected.",
       "warnOptionBroken": "Option \"{{ key }}\" in node \"{{ id }}\" points to a non-existent node.",
-      "warnUnreachable": "Node \"{{ label }}\" is unreachable from the entry node."
+      "warnUnreachable": "Node \"{{ label }}\" is unreachable from the entry node.",
+      "botData": {
+        "collected": {
+          "title": "Data collected by the bot",
+          "empty": "No data declared.",
+          "placeholder": "e.g. order_id",
+          "match": "Names must be the same as the agent's collected_data fields (letter case is ignored). Only plain values (text, number) are passed on, up to 200 characters.",
+          "availability": "bot_reason and bot_summary (up to 500 characters) have a value only when the bot called the escalate tool. The others need the save_data tool after next or fallback and may be empty.",
+          "prompt": "When the caller returns to the bot, the agent prompt can use data from the earlier session (empty in the first one):"
+        },
+        "input": {
+          "title": "Data passed to the bot",
+          "empty": "The bot receives no variables from the tree.",
+          "placeholder": "variable name",
+          "privacy": "These values are sent to the bot provider and may be personal data. Do not pick PINs, passwords or card numbers.",
+          "limits": "Up to 200 characters per value, 4096 bytes together with bot_* data; what does not fit arrives empty.",
+          "prompt": "In the agent prompt:"
+        },
+        "add": "Add",
+        "remove": "Remove {{ name }}",
+        "count": "{{ count }} of {{ max }}",
+        "errors": {
+          "format_collected": "Only lowercase a-z, digits and _ are allowed (1-40 characters).",
+          "reserved_collected": "The names reason and summary are reserved.",
+          "botPrefix_collected": "Enter the name without the bot_ prefix (it is added for you).",
+          "duplicate_collected": "This name is already on the list.",
+          "max_collected": "You can add at most {{ max }} names.",
+          "format_input": "Only letters a-z and A-Z, digits and _ are allowed (1-40 characters).",
+          "forbidden_input": "The name cannot start with voicebot_, bot_, cc_ or system__.",
+          "duplicate_input": "This name is already on the list.",
+          "max_input": "You can add at most {{ max }} names."
+        },
+        "warnOwnName": "Node \"{{ id }}\": the variable {{ name }} uses the bot data prefix. Set before the bot it blocks bot data of that name, set after the bot it overwrites it.",
+        "warnUndeclared": "Node \"{{ id }}\": reads {{ name }}, which no Voicebot node declares. It will be empty.",
+        "blockedTitle": "The tree cannot be saved",
+        "blockedDescription": "Correct the fields below before saving.",
+        "saveError": {
+          "bot_variables": "Node \"{{ id }}\": the list of data collected by the bot is invalid. Check the names and the limit of 20.",
+          "bot_input_variables": "Node \"{{ id }}\": the list of data passed to the bot is invalid. Check the names and the limit of 20.",
+          "compare_value": "Node \"{{ id }}\": a bot_* variable cannot be part of a regular expression.",
+          "pending": "Node \"{{ id }}\": the name \"{{ name }}\" typed in a bot data list has not been added. Add it or clear the field."
+        }
+      }
     },
     "ivrEditor": {
       "title": "IVR Editor",
@@ -3393,6 +3435,7 @@
       "title": "Values to paste into ElevenLabs",
       "intro": "Paste these values into the agent configuration in your ElevenLabs workspace.",
       "toolUrl": "Tool URL (handover to an agent)",
+      "saveDataUrl": "save_data tool URL (saving data during the call)",
       "header": "Secret header name",
       "sessionVar": "Session token variable",
       "postCallUrl": "Post-call webhook URL",

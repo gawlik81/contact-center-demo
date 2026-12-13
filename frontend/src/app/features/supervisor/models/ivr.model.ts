@@ -33,6 +33,10 @@ export interface IvrNode {
   value?: string;
   operator?: string;
   compare_value?: string;
+  /** VOICEBOT: `collected_data` keys that become `bot_<key>` variables. Omitted when empty. */
+  bot_variables?: string[];
+  /** VOICEBOT: tree variables passed to the agent as `ivr_<name>`. Omitted when empty. */
+  bot_input_variables?: string[];
 }
 
 export interface IvrNodeUI extends IvrNode {

@@ -2012,7 +2012,49 @@
       "warnVoicebotNoFallback": "Węzeł Voicebot \"{{ id }}\": wyjście fallback nie ma celu, więc przy awarii bota połączenie trafi do kolejki domyślnej.",
       "warnVoicebotEscalateNoQueue": "Węzeł Voicebot \"{{ id }}\": ścieżka z wyjścia escalate prowadzi do rozłączenia i nigdy do transferu do kolejki. Bot obiecał konsultanta, a rozmówca zostanie rozłączony.",
       "warnOptionBroken": "Opcja klawisza \"{{ key }}\" w węźle \"{{ id }}\" wskazuje na nieistniejący węzeł.",
-      "warnUnreachable": "Węzeł \"{{ label }}\" jest nieosiągalny z węzła startowego."
+      "warnUnreachable": "Węzeł \"{{ label }}\" jest nieosiągalny z węzła startowego.",
+      "botData": {
+        "collected": {
+          "title": "Dane zbierane przez bota",
+          "empty": "Brak zadeklarowanych danych.",
+          "placeholder": "np. order_id",
+          "match": "Nazwy muszą być takie same jak pola collected_data agenta (wielkość liter nie ma znaczenia). Przekazywane są tylko proste wartości (tekst, liczba), do 200 znaków.",
+          "availability": "bot_reason i bot_summary (do 500 znaków) mają wartość tylko, gdy bot wywołał narzędzie escalate. Pozostałe po next lub fallback wymagają narzędzia save_data i mogą być puste.",
+          "prompt": "Przy powrocie do bota prompt agenta może używać danych z wcześniejszej sesji (w pierwszej są puste):"
+        },
+        "input": {
+          "title": "Dane przekazywane do bota",
+          "empty": "Bot nie otrzymuje żadnych zmiennych z drzewa.",
+          "placeholder": "nazwa zmiennej",
+          "privacy": "Te wartości trafiają do dostawcy bota i mogą być danymi osobowymi. Nie wybieraj PIN-ów, haseł ani numerów kart.",
+          "limits": "Do 200 znaków na wartość, łącznie z danymi bot_* do 4096 bajtów; nadmiar trafia jako pusty.",
+          "prompt": "W prompcie agenta:"
+        },
+        "add": "Dodaj",
+        "remove": "Usuń {{ name }}",
+        "count": "{{ count }} z {{ max }}",
+        "errors": {
+          "format_collected": "Dozwolone są tylko małe litery a-z, cyfry i _ (1-40 znaków).",
+          "reserved_collected": "Nazwy reason i summary są zarezerwowane.",
+          "botPrefix_collected": "Wpisz nazwę bez prefiksu bot_ (zostanie dodany).",
+          "duplicate_collected": "Ta nazwa jest już na liście.",
+          "max_collected": "Można dodać najwyżej {{ max }} nazw.",
+          "format_input": "Dozwolone są tylko litery a-z i A-Z, cyfry i _ (1-40 znaków).",
+          "forbidden_input": "Nazwa nie może zaczynać się od voicebot_, bot_, cc_ ani system__.",
+          "duplicate_input": "Ta nazwa jest już na liście.",
+          "max_input": "Można dodać najwyżej {{ max }} nazw."
+        },
+        "warnOwnName": "Węzeł \"{{ id }}\": zmienna {{ name }} używa prefiksu danych bota. Ustawiona przed botem zablokuje dane bota o tej nazwie, ustawiona po bocie je nadpisze.",
+        "warnUndeclared": "Węzeł \"{{ id }}\": odwołanie do {{ name }}, której nie deklaruje żaden węzeł Voicebot. Będzie pusta.",
+        "blockedTitle": "Nie można zapisać drzewa",
+        "blockedDescription": "Popraw poniższe pola przed zapisem.",
+        "saveError": {
+          "bot_variables": "Węzeł \"{{ id }}\": nieprawidłowa lista danych zbieranych przez bota. Sprawdź nazwy i limit 20.",
+          "bot_input_variables": "Węzeł \"{{ id }}\": nieprawidłowa lista danych przekazywanych do bota. Sprawdź nazwy i limit 20.",
+          "compare_value": "Węzeł \"{{ id }}\": zmienna bot_* nie może być częścią wyrażenia regularnego.",
+          "pending": "Węzeł \"{{ id }}\": nazwa \"{{ name }}\" wpisana na liście danych bota nie została dodana. Dodaj ją lub wyczyść pole."
+        }
+      }
     },
     "ivrEditor": {
       "title": "Edytor IVR",
@@ -3393,6 +3435,7 @@
       "title": "Dane do wklejenia w ElevenLabs",
       "intro": "Wklej te wartości w konfiguracji agenta w swoim workspace ElevenLabs.",
       "toolUrl": "Adres narzędzia (przekazanie do konsultanta)",
+      "saveDataUrl": "Adres narzędzia save_data (zapis danych w trakcie rozmowy)",
       "header": "Nazwa nagłówka sekretu",
       "sessionVar": "Zmienna z tokenem sesji",
       "postCallUrl": "Adres webhooka post-call",

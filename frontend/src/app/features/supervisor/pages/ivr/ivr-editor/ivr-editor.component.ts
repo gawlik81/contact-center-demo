@@ -4,6 +4,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   OnInit,
@@ -14,9 +15,11 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DecimalPipe, SlicePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
 import { catchError, of } from 'rxjs';
 import { IvrService } from '../../../services/ivr.service';
 import { QueueService } from '../../../services/queue.service';
+import { notifyHttpError } from '../../../../../core/interceptors/error-handler.interceptor';
 import { NotificationService } from '../../../../../core/services/notification.service';
 import {
   IVR_NODE_LABELS,
@@ -27,6 +30,17 @@ import {
   IvrResponse,
   VoicebotMode,
 } from '../../../models/ivr.model';
+import { BotNameListComponent } from './bot-name-list.component';
+import {
+  BOT_PREFIX,
+  BotListKind,
+  botNameError,
+  botProvidedVariables,
+  botReferences,
+  treeVariables,
+  unique,
+  usesBotDataAsRegex,
+} from './bot-variables';
 
 interface SvgConnection {
   fromNodeId: string;
@@ -45,11 +59,12 @@ interface DragState {
 
 const NODE_WIDTH = 200;
 const NODE_HEIGHT_BASE = 80;
+const VAR_FIELD_IDS = { prompt: 'prompt', value: 'setval', compare_value: 'ifcmp' } as const;
 
 @Component({
   selector: 'app-ivr-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoModule, FormsModule, SlicePipe, DecimalPipe],
+  imports: [TranslocoModule, FormsModule, SlicePipe, DecimalPipe, BotNameListComponent],
   templateUrl: './ivr-editor.component.html',
   styleUrl: './ivr-editor.component.scss',
 })
@@ -82,6 +97,14 @@ export class IvrEditorComponent implements OnInit {
   readonly showDebugPanel = signal(false);
   readonly showWarningsModal = signal(false);
   readonly pendingWarnings = signal<string[]>([]);
+
+  /** Reasons the server would refuse (or has refused) the tree; no "save anyway" for these. */
+  readonly saveErrors = signal<string[]>([]);
+  private readonly modalCancel = viewChild<ElementRef<HTMLButtonElement>>('modalCancel');
+  /** The modal only ever follows "Save", so focus returns there. */
+  private readonly saveButton = viewChild<ElementRef<HTMLButtonElement>>('saveButton');
+  /** Text typed into a bot data list and not added (yet or refused), by `<kind>:<node_id>`. */
+  readonly pendingNames = signal<Record<string, string>>({});
 
   // Connection drawing state
   readonly connectingFrom = signal<{ nodeId: string; optionKey: string } | null>(null);
@@ -139,18 +162,35 @@ export class IvrEditorComponent implements OnInit {
     return JSON.stringify(api, null, 2);
   });
 
-  readonly availableVariables = computed<string[]>(() =>
-    this.definition()
-      .nodes.filter((n) => (n.type === 'COLLECT_DTMF' || n.type === 'SET') && n.variable_name)
-      .map((n) => n.variable_name!)
-      .filter((v, i, arr) => arr.indexOf(v) === i),
+  readonly availableVariables = computed<string[]>(() => {
+    const nodes = this.definition().nodes;
+    const bot = this.voicebotMode() === 'ELEVENLABS_AGENT' ? botProvidedVariables(nodes) : [];
+    return unique([...treeVariables(nodes), ...bot]);
+  });
+
+  /** Bot data is never accepted as a regular expression, so it is not offered for one. */
+  readonly compareVariables = computed<string[]>(() =>
+    this.selectedNode()?.operator === 'MATCHES_REGEX'
+      ? this.availableVariables().filter((v) => !v.startsWith(BOT_PREFIX))
+      : this.availableVariables(),
   );
+
+  /** Tree variables that may still be added to `bot_input_variables` of the selected node. */
+  readonly inputSuggestions = computed<string[]>(() => {
+    const selected = this.selectedNode()?.bot_input_variables ?? [];
+    return treeVariables(this.definition().nodes).filter(
+      (name) => !selected.includes(name) && botNameError('input', name, []) === null,
+    );
+  });
 
   readonly showVarDropdown = signal(false);
   readonly varDropdownField = signal<'prompt' | 'value' | 'compare_value' | null>(null);
 
   readonly nodeLabels = IVR_NODE_LABELS;
   readonly voicebotOutputs = ['next', 'escalate', 'fallback'] as const;
+  /** Kept out of the translations: Transloco would read the braces as its own parameter. */
+  readonly botPromptExample = '{{bot_<key>}}, {{bot_reason}}, {{bot_summary}}';
+  readonly inputPromptExample = '{{ivr_<name>}}';
 
   getNodeLabel(type: IvrNodeType): string {
     return this.transloco.translate(IVR_NODE_LABELS[type]);
@@ -181,6 +221,11 @@ export class IvrEditorComponent implements OnInit {
   };
 
   // ─── Lifecycle ──────────────────────────────────────────────────────────────
+
+  constructor() {
+    // The dialog takes focus when it opens, so Escape and Tab work from the keyboard
+    effect(() => this.modalCancel()?.nativeElement.focus());
+  }
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('ivrId') ?? '';
@@ -252,18 +297,84 @@ export class IvrEditorComponent implements OnInit {
   // ─── Save ────────────────────────────────────────────────────────────────────
 
   onSave(): void {
+    const errors = this.blockingErrors(this.definition());
     const warnings = this.validateDefinition(this.definition());
-    if (warnings.length > 0) {
-      this.pendingWarnings.set(warnings);
-      this.showWarningsModal.set(true);
+    const [unadded] = this.unaddedNames(this.definition());
+    if (unadded) this.selectedNodeId.set(unadded.nodeId);
+    if (errors.length > 0 || warnings.length > 0) {
+      this.openModal(errors, warnings);
       return;
     }
     this.doSave();
   }
 
   onSaveAnyway(): void {
-    this.showWarningsModal.set(false);
+    this.closeModal();
     this.doSave();
+  }
+
+  private openModal(errors: string[], warnings: string[]): void {
+    this.saveErrors.set(errors);
+    this.pendingWarnings.set(warnings);
+    this.showWarningsModal.set(true);
+  }
+
+  closeModal(): void {
+    this.showWarningsModal.set(false);
+    this.saveButton()?.nativeElement.focus();
+  }
+
+  private blockingErrors(def: IvrDefinitionUI): string[] {
+    const pending = this.unaddedNames(def).map(({ nodeId, name }) =>
+      this.transloco.translate('supervisor.ivr.botData.saveError.pending', { id: nodeId, name }),
+    );
+    const regex = def.nodes
+      .filter(usesBotDataAsRegex)
+      .map((n) => this.fieldError(n.node_id, 'compare_value'));
+    return [...pending, ...regex];
+  }
+
+  /** Saving would drop these silently. */
+  private unaddedNames(def: IvrDefinitionUI): { nodeId: string; name: string }[] {
+    const pending = this.pendingNames();
+    return def.nodes.flatMap((n) =>
+      (['collected', 'input'] as const).flatMap((kind) => {
+        const name = pending[`${kind}:${n.node_id}`]?.trim();
+        return name ? [{ nodeId: n.node_id, name }] : [];
+      }),
+    );
+  }
+
+  setPendingName(kind: BotListKind, nodeId: string, name: string): void {
+    this.pendingNames.update((pending) => ({ ...pending, [`${kind}:${nodeId}`]: name }));
+  }
+
+  private fieldError(nodeId: string, field: string): string {
+    return this.transloco.translate(`supervisor.ivr.botData.saveError.${field}`, { id: nodeId });
+  }
+
+  /** `{ errors: { "nodes.<node_id>.<field>": text } }` of a 400; the server texts are Polish only. */
+  private onSaveFailed(error: unknown): void {
+    this.saving.set(false);
+    const fields: Record<string, unknown> =
+      error instanceof HttpErrorResponse && error.status === 400 ? (error.error?.errors ?? {}) : {};
+    const rejected = Object.keys(fields).flatMap((key) => {
+      const match = /^nodes\.(.+)\.(bot_variables|bot_input_variables|compare_value)$/.exec(key);
+      return match ? [{ nodeId: match[1], field: match[2] }] : [];
+    });
+    if (rejected.length === 0) {
+      // The request skips the global toast, so it is shown here for everything else
+      if (error instanceof HttpErrorResponse) {
+        notifyHttpError(error, this.notifications, this.transloco);
+      }
+      this.notifications.error(this.transloco.translate('supervisor.ivrEditor.errorSave'));
+      return;
+    }
+    this.selectedNodeId.set(rejected[0].nodeId);
+    this.openModal(
+      rejected.map((r) => this.fieldError(r.nodeId, r.field)),
+      [],
+    );
   }
 
   private doSave(): void {
@@ -275,9 +386,8 @@ export class IvrEditorComponent implements OnInit {
         definition: apiDef,
       })
       .pipe(
-        catchError(() => {
-          this.notifications.error(this.transloco.translate('supervisor.ivrEditor.errorSave'));
-          this.saving.set(false);
+        catchError((error: unknown) => {
+          this.onSaveFailed(error);
           return of(null);
         }),
         takeUntilDestroyed(this.destroyRef),
@@ -360,6 +470,10 @@ export class IvrEditorComponent implements OnInit {
       }
     }
 
+    if (this.voicebotMode() === 'ELEVENLABS_AGENT') {
+      warnings.push(...this.botDataWarnings(def));
+    }
+
     // Reachability check from entry node
     if (def.entry_node_id && nodeIds.has(def.entry_node_id)) {
       const visited = new Set<string>();
@@ -388,6 +502,23 @@ export class IvrEditorComponent implements OnInit {
     }
 
     return warnings;
+  }
+
+  /** `bot_*` names set by the tree itself, and reads of names no bot node provides. */
+  private botDataWarnings(def: IvrDefinitionUI): string[] {
+    const warn = (key: string, id: string, name: string) =>
+      this.transloco.translate(`supervisor.ivr.botData.${key}`, { id, name });
+    const known = new Set([...botProvidedVariables(def.nodes), ...treeVariables(def.nodes)]);
+
+    return def.nodes.flatMap((node) => {
+      const own = treeVariables([node]).filter((name) => name.startsWith(BOT_PREFIX));
+      return [
+        ...own.map((name) => warn('warnOwnName', node.node_id, name)),
+        ...botReferences(node)
+          .filter((name) => !known.has(name))
+          .map((name) => warn('warnUndeclared', node.node_id, name)),
+      ];
+    });
   }
 
   /**
@@ -748,6 +879,20 @@ export class IvrEditorComponent implements OnInit {
     }));
   }
 
+  /** By node id: a list may commit (on `change`) after another node has been selected. */
+  setBotNames(
+    nodeId: string,
+    field: 'bot_variables' | 'bot_input_variables',
+    names: string[],
+  ): void {
+    this.definition.update((def) => ({
+      ...def,
+      nodes: def.nodes.map((n) =>
+        n.node_id === nodeId ? { ...n, [field]: names.length ? names : undefined } : n,
+      ),
+    }));
+  }
+
   setEntryNode(): void {
     const id = this.selectedNodeId();
     if (!id) return;
@@ -921,12 +1066,35 @@ export class IvrEditorComponent implements OnInit {
     this.updateSelectedNodeProp(field as keyof IvrNodeUI, inserted);
     this.showVarDropdown.set(false);
     this.varDropdownField.set(null);
+    document.getElementById(`${VAR_FIELD_IDS[field]}-${node.node_id}`)?.focus();
   }
 
-  closeVarDropdown(): void {
-    setTimeout(() => {
+  /** Keeps the suggestions open while focus moves between the field and the list. */
+  onVarFocusOut(event: FocusEvent): void {
+    const wrap = event.currentTarget as HTMLElement;
+    if (!wrap.contains(event.relatedTarget as Node | null)) {
       this.showVarDropdown.set(false);
-    }, 150);
+    }
+  }
+
+  /** Arrow down enters the list, arrows move in it, Escape returns to the field. */
+  onVarKeydown(event: KeyboardEvent): void {
+    if (!this.showVarDropdown()) return;
+    const wrap = event.currentTarget as HTMLElement;
+    const field = wrap.querySelector<HTMLElement>('input, textarea');
+    const items = Array.from(wrap.querySelectorAll<HTMLElement>('.var-dropdown__item'));
+    const index = items.indexOf(event.target as HTMLElement);
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      field?.focus();
+      this.showVarDropdown.set(false);
+    } else if (event.key === 'ArrowDown' && items.length) {
+      event.preventDefault();
+      items[Math.min(index + 1, items.length - 1)].focus();
+    } else if (event.key === 'ArrowUp' && index >= 0) {
+      event.preventDefault();
+      (index === 0 ? field : items[index - 1])?.focus();
+    }
   }
 
   // ─── Utils ───────────────────────────────────────────────────────────────────

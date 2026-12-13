@@ -40,6 +40,7 @@ export interface VoicebotConfig {
   status: VoicebotStatus | string;
   warnings: string[];
   toolEscalateUrl: string | null;
+  toolSaveDataUrl: string | null;
   postCallUrl: string | null;
   toolSecretHeaderName: string;
   sessionTokenVariable: string;

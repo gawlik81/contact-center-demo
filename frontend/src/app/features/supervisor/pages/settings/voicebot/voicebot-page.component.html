@@ -421,6 +421,32 @@
             </dd>
           </div>
         }
+        @if (c.toolSaveDataUrl === null) {
+          <div class="paste__row">
+            <dt>{{ 'voicebotConfig.paste.saveDataUrl' | transloco }}</dt>
+            <dd class="hint" data-testid="vb-save-data-url-missing">
+              {{ 'voicebotConfig.paste.urlRowMissing' | transloco }}
+            </dd>
+          </div>
+        }
+        @if (c.toolSaveDataUrl; as url) {
+          <div class="paste__row">
+            <dt>{{ 'voicebotConfig.paste.saveDataUrl' | transloco }}</dt>
+            <dd>
+              <code class="paste__value" data-testid="vb-save-data-url">{{ url }}</code>
+              <button
+                type="button"
+                class="btn btn-outline btn--small"
+                [attr.aria-label]="
+                  'voicebotConfig.copyNamed' | transloco: { label: 'voicebotConfig.paste.saveDataUrl' | transloco }
+                "
+                (click)="copyValue(url, 'voicebotConfig.paste.saveDataUrl')"
+              >
+                {{ 'voicebotConfig.copy' | transloco }}
+              </button>
+            </dd>
+          </div>
+        }
         <div class="paste__row">
           <dt>{{ 'voicebotConfig.paste.header' | transloco }}</dt>
           <dd>

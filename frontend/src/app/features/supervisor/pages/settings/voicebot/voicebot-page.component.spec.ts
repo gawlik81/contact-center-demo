@@ -45,6 +45,7 @@ function config(over: Partial<VoicebotConfig> = {}): VoicebotConfig {
     status: 'DISABLED',
     warnings: ['WEBHOOK_SECRET_MISSING'],
     toolEscalateUrl: 'https://cc.example/api/voicebot/tools/escalate/t1',
+    toolSaveDataUrl: 'https://cc.example/api/voicebot/tools/save-data/t1',
     postCallUrl: 'https://cc.example/api/voicebot/post-call/t1',
     toolSecretHeaderName: 'X-CC-Tool-Secret',
     sessionTokenVariable: 'cc_session_token',
@@ -657,16 +658,24 @@ describe('VoicebotPageComponent', () => {
       expect(q('[data-testid="vb-post-call-url"]')!.textContent).toContain('/post-call/t1');
       expect(q('[data-testid="vb-header-name"]')!.textContent).toBe('X-CC-Tool-Secret');
       expect(q('[data-testid="vb-session-var"]')!.textContent).toBe('cc_session_token');
-      expect(el().querySelectorAll('[data-testid="vb-paste"] button').length).toBe(4);
+      expect(el().querySelectorAll('[data-testid="vb-paste"] button').length).toBe(5);
+      expect(q('[data-testid="vb-save-data-url"]')!.textContent).toContain('save-data');
       expect(q('[data-testid="vb-urls-missing"]')).toBeNull();
     });
 
     it('omits null URLs and explains why', async () => {
       await setup(
-        config({ toolEscalateUrl: null, postCallUrl: null, warnings: ['BASE_URL_NOT_CONFIGURED'] }),
+        config({
+          toolEscalateUrl: null,
+          toolSaveDataUrl: null,
+          postCallUrl: null,
+          warnings: ['BASE_URL_NOT_CONFIGURED'],
+        }),
       );
       expect(q('[data-testid="vb-tool-url"]')).toBeNull();
       expect(q('[data-testid="vb-post-call-url"]')).toBeNull();
+      expect(q('[data-testid="vb-save-data-url"]')).toBeNull();
+      expect(q('[data-testid="vb-save-data-url-missing"]')).not.toBeNull();
       expect(q('[data-testid="vb-urls-missing"]')).not.toBeNull();
       expect(q('[data-testid="vb-header-name"]')).not.toBeNull();
     });

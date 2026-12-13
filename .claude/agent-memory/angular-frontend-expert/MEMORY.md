@@ -100,3 +100,4 @@
 - [FE-163 CR fixes (2026-11-08)](./project_fe163_cr_fixes.md) – recovery merge vs live parks, reconcileContact (409), promotion revalidation, rezerwa PHONE bezwarunkowa (decyzja właściciela)
 - [Checkbox revert on error + SKIP_ERROR_TOAST (2026-11-28)](./feedback_checkbox_revert_on_error.md) – native checkbox revert by hand, one toast per handled error
 - [pre-wrap: bind textContent](./feedback_prewrap_textcontent.md) – Prettier adds visible spaces around interpolation in pre-wrap elements
+- [Transloco eats literal braces](./feedback_transloco_braces.md) – keep {{x}} literals in TS constants, not in i18n JSON

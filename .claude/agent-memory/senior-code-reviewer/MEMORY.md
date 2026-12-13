@@ -46,3 +46,4 @@
 - [FE-196 voicebot editor review](project_fe196_voicebot_editor_review.md) — 4/5 then follow-up 5/5 (2026-12-12, BE-342 closed)
 - [BE-340 dynamic variables review](project_be340_review.md) — 4/5 (2026-12-12): backward SET redaction gap, late DTMF log, empty placeholder untested
 - [BE-344 rabbit failure logging review](project_be344_rabbit_failure_logging_review.md) — 4/5 (2026-12-12): dev DEBUG logs payload, DLQ log has no ids
+- [FE-197 bot variables review](project_fe197_bot_variables_review.md) — 4.5/5 (2026-12-13): open Lows (dropped invalid name, focus after 400, silent error detail)

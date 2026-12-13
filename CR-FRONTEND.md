@@ -4276,3 +4276,29 @@ _None identified._
 ## Re-review: FE-196 poprawki — 2026-12-12
 
 - Ostrzeżenie `escalate` (HANGUP osiągalny i brak kolejki), teksty ASR_NLU x4, brak `$` w prompcie ASR_NLU, testy: poprawne (spec 22/22, eslint, prettier). Uwag blokujących brak. ⭐⭐⭐⭐⭐ (5/5).
+
+## Review: FE-197 (zmienne `bot_*` w edytorze IVR, adres `save_data`) — 2026-12-13
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._ Brak `innerHTML`; ostrzeżenie o danych osobowych przy `bot_input_variables` jest.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[bot-name-list.component.ts:55-65, Low]** Nazwa odrzucona walidacją zostaje w polu, a "Zapisz" (blur, `change`, błąd) zapisuje drzewo bez niej i pokazuje sukces. Warto dodać ostrzeżenie przy zapisie albo nie czyścić uwagi użytkownika toastem sukcesu.
+- **[ivr-editor.component.ts, openModal/onSaveFailed, Low]** Po 400 przycisk "Zapisz" jest jeszcze `disabled`, więc `document.activeElement` to zwykle `body` i zamknięcie dialogu nie przywraca fokusu. Zapamiętać element przed `doSave()`.
+- **[ivr.service.ts:43-48, Low]** `SKIP_ERROR_TOAST` wycisza też status 0/403 i `detail` innych 4xx/5xx; zostaje tylko ogólne `errorSave`. Dla błędów bez pól `nodes.*` pokazać `detail` (`usableServerText`) lub komunikat sieci/uprawnień.
+- **[ivr-editor.component.spec.ts, Info]** Brak testu Escape/focusout listy `$` i powrotu fokusu z dialogu.
+
+### ✅ Positive Observations
+- Reguły kluczy i nazw wejściowych oraz jedyna blokada zapisu (`MATCHES_REGEX` + `${bot_`) zgodne 1:1 z `BotIvrVariables`; `bot_` odrzucany tylko przy dodawaniu.
+- Listy zachowane w trybie `ASR_NLU`/nieznanym; pusta lista nie jest wysyłana.
+- `setBotNames` po `nodeId`; lista `$` obsługiwana klawiaturą.
+- 127/127 testów dwóch spec, Prettier czysty, lint 0 błędów (10 ostrzeżeń).
+
+### Summary
+⭐⭐⭐⭐ (4.5/5) — bez blokerów; trzy drobne uwagi UX. Nie sprawdzono w przeglądarce (DoD).

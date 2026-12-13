@@ -883,6 +883,9 @@ public class ElevenLabsEscalationService {
     /** The caller goes or has gone to the wait TwiML. Requires the lock and the TenantContext of the session. */
     private void confirmed(ElevenLabsBotSession session, Queue queue, String outcome, String skippedReason) {
         releaseSlot(session);
+        // Before the bot data is dropped and before the publication, so the agent finds it (BE-345)
+        ivrEngineService.captureHandoverData(session.tenantId(), session.contactId(), session.callSid(),
+                session.ivrTreeId(), botData(session));
         try {
             handoffStore.markDone(session.contactId(), session.sessionNumber());
             // Queued without going back to the IVR: nothing will read the bot data

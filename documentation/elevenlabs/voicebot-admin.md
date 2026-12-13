@@ -92,6 +92,8 @@ Numer zamówienia z wcześniejszej rozmowy: "{{bot_numer_zamowienia}}"
 Streszczenie wcześniejszej rozmowy: "{{bot_summary}}"
 ```
 
+**Co widzi konsultant (BE-345).** Przy przekazaniu rozmowy do kolejki zapisujemy w naszej bazie wartości zmiennych z `bot_input_variables` i `bot_variables` (wszystkich węzłów `VOICEBOT` drzewa) oraz `bot_reason` i `bot_summary`. Widzi je konsultant przypisany do kontaktu, supervisor i admin. Innych zmiennych IVR nie zapisujemy. Zadeklarowanie zmiennej oznacza więc także, że jej wartość zostaje przy kontakcie do końca retencji transkrypcji i podsumowań AI (domyślnie 3 miesiące).
+
 **Dane osobowe (RODO).** Wartości są wysyłane do dostawcy (konto ElevenLabs tenanta) i trafiają do promptu, więc widać je tam w historii rozmów i podlegają retencji ustawionej w ElevenLabs. Za wybór zmiennych odpowiada tenant. **Nie deklaruj PIN-ów, haseł ani numerów kart.** Wartości nie są potwierdzone: nie uwierzytelniaj nimi klienta. Numeru telefonu i identyfikatorów nie dodajemy jako zmiennych (numery `from_number` i `to_number` są wysyłane do ElevenLabs tak jak dotąd).
 
 ## 4. Narzędzie webhook `escalate`

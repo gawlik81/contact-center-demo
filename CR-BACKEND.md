@@ -8345,3 +8345,34 @@ Targeted run: 38 tests, 0 failures. Score 4/5.
 
 ### Summary
 4/5: the bug is fixed and failure paths no longer log bodies; the dev DEBUG path and DLQ traceability remain.
+
+## Review: BE-345 handover data (capture, GET /api/contacts/{contactId}/handover-data) — 2026-12-13
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+- **[Medium] [ContactServiceImpl.java:543, ContactHandoverDataService.java:59]** Pre-existing: an AGENT may PATCH `agentId` = self on any contact with `agent_id` NULL, then pass the new "own contact only" check and read the data (including the transfer chain). Forbid agent self-assignment via PATCH.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **[Low]** Art. 15 export (`export_customer_data`) omits `contact_handover_data` (documented); open a ticket.
+- **[Low] [ContactHandoverDataRepository.java:32-47]** Javadoc says "anonymized customer"; `cu.is_deleted` also covers soft delete.
+- **[Low] [IvrEngineServiceImpl.java:1910, ElevenLabsEscalationService.java:887]** Capture is synchronous before publication (tree query + REQUIRES_NEW upsert), no statement timeout; bounded only by pool/DB defaults.
+- **[Low] tests** No test for the fallback-queue capture path.
+
+### Positive Observations
+- Only declared keys are collected; all log statements print class names and ids; REQUIRES_NEW isolation; TenantContext restored; `no-store` response.
+
+### Summary
+4/5 — approve; remaining items are pre-existing or minor.
+
+## Review: BE-345 follow-up (TRANSCRIPTS retention, V159) — 2026-12-13
+
+- Bugs / Security / Architecture: _None identified._ Manual and auto purge and the evaluation count use the same day-level cutoff; repository calls assert the tenant; V159 index matches the queries; V158 untouched.
+- **[Low] [RetentionEvaluationServiceImpl.java:356-359]** A tenant without a TRANSCRIPTS policy now throws here (summary not upserted, previously 0). Policies are seeded per tenant, so theoretical.
+- **[Low] [documentation/elevenlabs/voicebot-developer.md]** V159 is listed above V158.
+
+5/5 — small, consistent, tested.

@@ -1,5 +1,6 @@
 package com.contactcenter.domain.retention;
 
+import com.contactcenter.domain.contact.ContactHandoverDataService;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.retention.dto.RetentionSummaryDto;
 import com.contactcenter.domain.tenant.Tenant;
@@ -91,6 +92,7 @@ class RetentionEvaluationServiceImpl implements RetentionEvaluationService {
     private final TenantService tenantService;
     private final TenantRetentionPendingSummaryRepository summaryRepository;
     private final CampaignArchiveRetentionRepository campaignArchiveRetentionRepository;
+    private final ContactHandoverDataService handoverDataService;
 
     /**
      * Ten sam bezpiecznik wdrożeniowy co {@code RetentionPurgeServiceImpl#deleteMessagesEnabled}
@@ -349,6 +351,22 @@ class RetentionEvaluationServiceImpl implements RetentionEvaluationService {
         LocalDate oldest = acc != null ? acc.oldestPeriod : null;
         LocalDate newest = acc != null ? acc.newestPeriod : null;
 
+        // BE-345: contact_handover_data belongs to TRANSCRIPTS but is not partitioned, so it is counted row by row.
+        // Periods are month starts, like the partition ones.
+        if (category == RetentionDataCategory.TRANSCRIPTS) {
+            Instant cutoff = LocalDate.now(ZoneOffset.UTC)
+                    .minusMonths(retentionPolicyService.getRetentionMonths(tenantId, category))
+                    .atStartOfDay(ZoneOffset.UTC).toInstant();
+            var handover = handoverDataService.eligibleOlderThan(tenantId, cutoff);
+            if (handover.isPresent()) {
+                eligibleRowCount += handover.get().rowCount();
+                LocalDate first = monthOf(handover.get().oldestCapturedAt());
+                LocalDate last = monthOf(handover.get().newestCapturedAt());
+                oldest = oldest == null || first.isBefore(oldest) ? first : oldest;
+                newest = newest == null || last.isAfter(newest) ? last : newest;
+            }
+        }
+
         summaryRepository.upsert(tenantId, category, eligibleRowCount, oldest, newest);
 
         if (triggerAutoPurge) {
@@ -362,6 +380,10 @@ class RetentionEvaluationServiceImpl implements RetentionEvaluationService {
                     : eligibleRowCount;
             maybeTriggerAutoPurge(tenantId, category, triggerRowCount);
         }
+    }
+
+    private static LocalDate monthOf(Instant instant) {
+        return LocalDate.ofInstant(instant, ZoneOffset.UTC).withDayOfMonth(1);
     }
 
     // =========================================================================

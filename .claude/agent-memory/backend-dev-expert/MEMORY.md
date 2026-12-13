@@ -187,3 +187,4 @@
 - [BE-341 skad "porzucony" i regula po bocie](project_be341_abandonment_source.md) — contact.status, etap VOICEBOT rozstrzyga
 - [BE-340 dynamic variables bota](project_be340_dynamic_variables.md) — ivr_*/bot_*, puste wartosci niezweryfikowane na zywo
 - [Rabbit: bez tresci w logach (BE-344)](feedback_rabbit_listener_no_bodies_in_logs.md) — domyslne logi AMQP cytuja body; typ listenera vs wzorzec klucza
+- [BE-345 dane dla konsultanta](project_be345_handover_data.md) — contact_handover_data, V158 nowa baza anonymize_customer

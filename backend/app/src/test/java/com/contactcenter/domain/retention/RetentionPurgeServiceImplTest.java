@@ -124,6 +124,9 @@ class RetentionPurgeServiceImplTest {
     @Mock
     private CronFailureLogRepository cronFailureLogRepository;
 
+    @Mock
+    private com.contactcenter.domain.contact.ContactHandoverDataService handoverDataService;
+
     @InjectMocks
     private RetentionPurgeServiceImpl service;
 
@@ -207,6 +210,9 @@ class RetentionPurgeServiceImplTest {
                     .thenReturn(25);
             when(contactService.purgeAiSummariesOlderThan(eq(TENANT_A), any(), eq(100)))
                     .thenReturn(10);
+            when(handoverDataService.purgeOlderThan(eq(TENANT_A), any(), eq(100)))
+                    .thenReturn(100)
+                    .thenReturn(1);
 
             service.purge(TENANT_A, RetentionDataCategory.TRANSCRIPTS, PurgeTriggerType.MANUAL, USER_ID);
 
@@ -214,8 +220,8 @@ class RetentionPurgeServiceImplTest {
                     .purgeTranscriptionsOlderThan(eq(TENANT_A), any(), eq(100));
             verify(contactService, org.mockito.Mockito.times(1))
                     .purgeAiSummariesOlderThan(eq(TENANT_A), any(), eq(100));
-            // 100 + 25 (transkrypcje) + 10 (ai summary) = 135
-            verify(purgeLogRepository).markCompleted(any(), eq(TENANT_A), eq(135L));
+            // 100 + 25 (transkrypcje) + 10 (ai summary) + 101 (dane dla konsultanta) = 236
+            verify(purgeLogRepository).markCompleted(any(), eq(TENANT_A), eq(236L));
         }
     }
 

@@ -82,6 +82,9 @@ class RetentionEvaluationServiceImplTest {
     @Mock
     private CampaignArchiveRetentionRepository campaignArchiveRetentionRepository;
 
+    @Mock
+    private com.contactcenter.domain.contact.ContactHandoverDataService handoverDataService;
+
     @InjectMocks
     private RetentionEvaluationServiceImpl service;
 
@@ -1047,6 +1050,27 @@ class RetentionEvaluationServiceImplTest {
             }
 
             verify(retentionPurgeService, never()).purge(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("TRANSCRIPTS: dane dla konsultanta doliczone do partycji, najstarszy okres jako miesiac")
+        void transcriptsIncludeHandoverData() {
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            PartitionScanner.PartitionInfo partition =
+                    partitionEndingAt("contact_transcription_2020_06", today.minusMonths(65));
+            when(partitionScanner.listPartitions("contact_transcription")).thenReturn(List.of(partition));
+            when(partitionScanner.countRowsByTenant("contact_transcription_2020_06"))
+                    .thenReturn(List.of(new PartitionScanner.TenantRowCount(TENANT_A, 4)));
+            when(handoverDataService.eligibleOlderThan(eq(TENANT_A), any())).thenReturn(java.util.Optional.of(
+                    new com.contactcenter.domain.contact.ContactHandoverDataService.Eligible(3,
+                            java.time.Instant.parse("2019-01-15T10:00:00Z"),
+                            java.time.Instant.parse("2019-02-20T10:00:00Z"))));
+
+            TenantContext.setTenantId(TENANT_A);
+            service.runForTenant(TENANT_A);
+
+            verify(summaryRepository).upsert(TENANT_A, RetentionDataCategory.TRANSCRIPTS, 7L,
+                    LocalDate.of(2019, 1, 1), partition.rangeStart());
         }
 
         @Test

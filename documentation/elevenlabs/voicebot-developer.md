@@ -101,11 +101,15 @@ sequenceDiagram
 
 **Etap `VOICEBOT`** (metadane): `bot_provider=ELEVENLABS`, `conversation_id`, `outcome` (`ESCALATED`, `FALLBACK`, `COMPLETED_BY_BOT`), `handoff_reason`, `handoff_summary`, `collected_data`, `bot_skipped_reason` (`CAPACITY`, `PAUSED`), `call_duration_secs`, `cost` (kredyty ElevenLabs), `termination_reason`, `escalation_unfulfilled` (jawny `HANGUP` po prośbie o konsultanta).
 
+**Dane dla konsultanta (BE-345).** `BotHandoverData#collect` (pakiet `domain.ivr`) bierze sumę `bot_input_variables` i `bot_variables` wszystkich węzłów `VOICEBOT` drzewa oraz `bot_reason`/`bot_summary` (z sesji IVR: zmienne i `bot_memory`, plus dane bieżącej sesji bota). Zapis (`ContactHandoverDataService#capture`, własna transakcja, nie rzuca) przy przekazaniu do kolejki: `executeQueueTransfer`, `fallbackToDefaultQueue` i `ElevenLabsEscalationService#confirmed` (przez `IvrEngineService#captureHandoverData`). Kolejny zapis scala: wygrywa najnowsza niepusta wartość. `GET /api/contacts/{contactId}/handover-data`: 200 `{contactId, reason?, summary?, ivrVariables, botVariables, capturedAt, updatedAt}`, 204 bez danych, 403 dla agenta spoza kontaktu, 404 poza tenantem. Po transferze odpowiedź obejmuje dane kontaktów źródłowych (`transferred_from_contact_id`, do 5 wstecz). Retencja: kategoria `TRANSCRIPTS` wg `captured_at` (licznik na pulpicie i purge razem z transkrypcjami). Usuwanie także przez trigger `AFTER DELETE` na `contact` i `anonymize_customer` (V158). Eksport danych klienta (Art. 15) tej tabeli nie obejmuje.
+
 ## 3. Model danych
 
 Migracje w `backend/src/main/resources/db/migration/`:
 
 - `V156__tenant_ai_agents_enabled.sql`: `tenant.ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE` (zmienia tylko `SUPER_ADMIN`).
+- `V159__contact_handover_data_retention_index.sql`: indeks `(tenant_id, captured_at)` pod retencję.
+- `V158__create_contact_handover_data.sql`: tabela `contact_handover_data` (klucz `tenant_id, contact_id`, `FORCE ROW LEVEL SECURITY`), dane osobowe jawnym tekstem (BE-345).
 - `V157__create_tenant_voicebot_config.sql`: tabela `tenant_voicebot_config`, jeden wiersz na tenanta, `ENABLE` + `FORCE ROW LEVEL SECURITY`.
 
 | Kolumna | Uwagi |

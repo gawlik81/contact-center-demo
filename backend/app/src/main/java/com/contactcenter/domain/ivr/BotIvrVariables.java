@@ -138,6 +138,21 @@ public final class BotIvrVariables {
         });
     }
 
+    /**
+     * Keeps reason, summary and the declared items in the memory of the session, without setting any variable of the
+     * tree, so that they reach the consultant also when the call is queued directly (BE-345).
+     */
+    static void remember(IvrSessionData session, Set<String> declared, BotData data) {
+        session.rememberBotData(REASON, sanitize(data.reason()));
+        session.rememberBotData(SUMMARY, truncate(sanitize(data.summary()), MAX_SUMMARY));
+        data.collected().forEach((key, value) -> {
+            String lower = key.toLowerCase(Locale.ROOT);
+            if (declared.contains(lower)) {
+                session.rememberBotData(lower, sanitize(value));
+            }
+        });
+    }
+
     /** No variable references and no characters TwiML (XML 1.0) refuses. */
     static String sanitize(String value) {
         if (value == null) {

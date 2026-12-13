@@ -3,6 +3,7 @@ package com.contactcenter.domain.ivr;
 import com.contactcenter.domain.ivr.IvrEngineService.BotData;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.contact.ContactEventService;
+import com.contactcenter.domain.contact.ContactHandoverDataService;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.routing.ContactQueuedMessage;
@@ -125,6 +126,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
     /** Only for the TTL of the IVR session while the bot talks (BE-336). */
     @Autowired(required = false)
     VoicebotPlatformProperties voicebotPlatform;
+
+    /** Data of the IVR and the bot for the consultant (BE-345); null only in tests. */
+    @Autowired(required = false)
+    ContactHandoverDataService handoverData;
 
     /** A provider, because the service itself depends on this one. */
     @Autowired
@@ -962,6 +967,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
             // "escalate" the caller asked for a consultant, after "next" a tree that leads straight back would only
             // burn the sessions; botEscalated stays as set above (it is not cleared by this rule).
             session.setBotReentryNeedsInput(true);
+            // Also for a path that queues without applying the data to the tree (BE-345)
+            rememberForHandover(session, resume);
             try {
                 saveSession(session);
                 IvrTree tree = usable ? resolveIvrTree(tenantId, session.getIvrId()).orElse(null) : null;
@@ -984,6 +991,53 @@ class IvrEngineServiceImpl implements IvrEngineService {
             twiml[0] = renderPosition(callId, tenantId, resume.baseUrl());
         });
         return twiml[0];
+    }
+
+    private void rememberForHandover(IvrSessionData session, BotResume resume) {
+        try {
+            BotIvrVariables.remember(session, botVariables(resume.tenantId(), resume.ivrTreeId(), resume.nodeId()),
+                    resume.data());
+        } catch (Exception e) {
+            log.warn("[IVR] Bot data not kept for the consultant; callId={}, error={}",
+                    resume.callSid(), e.getClass().getSimpleName());
+        }
+    }
+
+    // =========================================================================
+    // Data for the consultant (BE-345)
+    // =========================================================================
+
+    @Override
+    public void captureHandoverData(UUID tenantId, UUID contactId, String callId, UUID ivrTreeId, BotData latest) {
+        try {
+            asTenant(tenantId, () -> {
+                IvrSessionData session = loadSession(callId);
+                if (session != null && !(tenantId.equals(session.getTenantId())
+                        && contactId.equals(session.getContactId()))) {
+                    session = null;
+                }
+                UUID treeId = ivrTreeId != null || session == null ? ivrTreeId : session.getIvrId();
+                captureHandover(tenantId, contactId, treeId, session, latest);
+            });
+        } catch (Exception e) {
+            log.warn("[IVR] Data for the consultant not captured: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+        }
+    }
+
+    /** Never throws: it must not stop a call on its way to the queue. No values in the log. */
+    private void captureHandover(UUID tenantId, UUID contactId, UUID ivrTreeId, IvrSessionData session,
+                                 BotData latest) {
+        if (handoverData == null || ivrTreeId == null) {
+            return;
+        }
+        try {
+            resolveIvrTree(tenantId, ivrTreeId).ifPresent(tree -> handoverData.capture(tenantId, contactId,
+                    BotHandoverData.collect(tree.getDefinition(), session, latest)));
+        } catch (Exception e) {
+            log.warn("[IVR] Data for the consultant not captured: contactId={}, error={}",
+                    contactId, e.getClass().getSimpleName());
+        }
     }
 
     /** TwiML of where the call stands after the nodes have been executed; runs no node logic of its own. */
@@ -1853,6 +1907,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 contactEventService.closeIvr(contactId, session.getTenantId());
                 String queueName = queueOpt.map(q -> q.getName()).orElse(null);
                 contactEventService.openQueue(contactId, session.getTenantId(), queueId, queueName, Instant.now());
+                captureHandover(session.getTenantId(), contactId, session.getIvrId(), session, BotData.EMPTY);
             }
 
             // Przekaż zmienne zebrane przez COLLECT_DTMF; bez bot_* i wyliczonych z nich (BE-337)
@@ -2356,6 +2411,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
                     contactEventService.closeIvr(contactId, tenantId);
                     contactEventService.openQueue(contactId, tenantId,
                         defaultQueue.get().getQueueId(), defaultQueue.get().getName(), Instant.now());
+                    if (sessionForFallback != null) {
+                        captureHandover(tenantId, contactId, sessionForFallback.getIvrId(), sessionForFallback,
+                                BotData.EMPTY);
+                    }
                 }
 
                 ContactQueuedMessage message = new ContactQueuedMessage(

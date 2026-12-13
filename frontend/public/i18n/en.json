@@ -2699,7 +2699,7 @@
         "categoryDescription": {
           "CONTACT_INTERACTIONS": "Contacts, processing events, and e-mail and social media messages (content, addresses, attachments) linked to contacts",
           "RECORDINGS": "Call recordings together with audio files in file storage",
-          "TRANSCRIPTS": "Call transcripts and AI-generated summaries",
+          "TRANSCRIPTS": "Call transcripts, AI-generated summaries, and IVR and bot data handed to the agent",
           "CAMPAIGN_DATA": "Archived contact records of completed outbound campaigns (archive)"
         },
         "history": {

@@ -1,6 +1,8 @@
 package com.contactcenter.domain.ivr;
 
 import com.contactcenter.domain.contact.ContactEventService;
+import com.contactcenter.domain.contact.ContactHandoverData;
+import com.contactcenter.domain.contact.ContactHandoverDataService;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.ivr.IvrEngineService.BotExit;
 import com.contactcenter.domain.ivr.IvrEngineService.BotExitState;
@@ -54,6 +56,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -231,6 +234,59 @@ class IvrEngineBotOutputsTest {
         when(voicebot.connect(any())).thenReturn(ConnectResult.notConnected(FallbackReason.BOT_UNAVAILABLE));
 
         assertQueuedTo(start(), NODE_QUEUE);
+    }
+
+    // ---- dane dla konsultanta (BE-345) --------------------------------------
+
+    private ContactHandoverData capturedForTheConsultant() {
+        ArgumentCaptor<ContactHandoverData> data = ArgumentCaptor.forClass(ContactHandoverData.class);
+        verify(engine.handoverData, atLeastOnce()).capture(eq(TENANT), eq(CONTACT), data.capture());
+        return data.getValue();
+    }
+
+    private void handoverTree(String... outputs) {
+        List<IvrOption> options = new ArrayList<>();
+        for (int i = 0; i < outputs.length; i += 2) {
+            options.add(new IvrOption(outputs[i], outputs[i + 1]));
+        }
+        IvrNode pin = new IvrNode("pin", IvrNodeType.SET, null, null, List.of(new IvrOption("next", "nip")),
+                null, 0, 0, "pin", 0, 0, null, "4321", null, null);
+        IvrNode nip = new IvrNode("nip", IvrNodeType.SET, null, null, List.of(new IvrOption("next", "bot")),
+                null, 0, 0, "nip", 0, 0, null, "123", null, null);
+        tree(pin, nip, new IvrNode("bot", IvrNodeType.VOICEBOT, null, null, options, NODE_QUEUE.toString(),
+                0, 0, null, 0, 0, null, null, null, null, List.of("numer"), List.of("nip")),
+                node("q", IvrNodeType.QUEUE_TRANSFER, null, OTHER_QUEUE));
+    }
+
+    @Test
+    @DisplayName("po bocie przez wezel kolejki i bez wyjscia: tylko zadeklarowane zmienne i dane bota")
+    void handoverDataOfAQueuedCall() {
+        engine.handoverData = mock(ContactHandoverDataService.class);
+        for (String target : new String[]{"q", "nie-ma"}) {
+            handoverTree("escalate", target);
+            start();
+
+            engine.resumeAfterBot(new BotResume(CALL, TENANT, CONTACT, IVR, "bot", NODE_QUEUE, BotExit.ESCALATE,
+                    BASE, new BotData("powod", "opis", Map.of("numer", "7", "inne", "x")), 1));
+
+            ContactHandoverData data = capturedForTheConsultant();
+            assertThat(data.ivrVariables()).as(target).containsOnly(entry("nip", "123"));
+            assertThat(data.botVariables()).as(target).containsOnly(entry("numer", "7"));
+            assertThat(data.reason()).isEqualTo("powod");
+            assertThat(data.summary()).isEqualTo("opis");
+        }
+    }
+
+    @Test
+    @DisplayName("blad zapisu danych nie przerywa przekazania do kolejki")
+    void handoverFailureDoesNotBreakTheCall() {
+        engine.handoverData = mock(ContactHandoverDataService.class);
+        doThrow(new IllegalStateException("db")).when(engine.handoverData).capture(any(), any(), any());
+        handoverTree("escalate", "q");
+        start();
+
+        assertQueuedTo(resume(BotExit.ESCALATE), OTHER_QUEUE);
+        verify(rabbit, times(1)).convertAndSend(anyString(), eq("contact.queued"), any(ContactQueuedMessage.class));
     }
 
     // ---- ponowione DTMF ----------------------------------------------------

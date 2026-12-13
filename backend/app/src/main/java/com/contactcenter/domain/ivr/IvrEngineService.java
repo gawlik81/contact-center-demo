@@ -245,6 +245,16 @@ public interface IvrEngineService {
      */
     String resumeAfterBot(BotResume resume);
 
+    /**
+     * Keeps for the consultant what the VOICEBOT nodes of the tree declare, plus {@code bot_reason} and
+     * {@code bot_summary} (BE-345), for a path that queues a call outside the tree. Reads the IVR session, so it has
+     * to run before {@link #endSession}. Never throws; no value is logged.
+     *
+     * @param ivrTreeId null to take the tree of the IVR session
+     * @param latest    data of the current bot session
+     */
+    void captureHandoverData(UUID tenantId, UUID contactId, String callId, UUID ivrTreeId, BotData latest);
+
     /** Ends the IVR session of a call that has left the IVR; a missing session is not an error. */
     void endSession(String callId);
 }

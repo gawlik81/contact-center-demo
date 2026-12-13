@@ -47,3 +47,4 @@
 - [BE-340 dynamic variables review](project_be340_review.md) — 4/5 (2026-12-12): backward SET redaction gap, late DTMF log, empty placeholder untested
 - [BE-344 rabbit failure logging review](project_be344_rabbit_failure_logging_review.md) — 4/5 (2026-12-12): dev DEBUG logs payload, DLQ log has no ids
 - [FE-197 bot variables review](project_fe197_bot_variables_review.md) — 4.5/5 (2026-12-13): open Lows (dropped invalid name, focus after 400, silent error detail)
+- [BE-345 handover data review](project_be345_handover_review.md) — 4/5 (2026-12-13): contact_event not anonymized, PATCH agentId bypass, Art.15 gap

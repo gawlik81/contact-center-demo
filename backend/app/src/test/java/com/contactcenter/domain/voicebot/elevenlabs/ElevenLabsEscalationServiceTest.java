@@ -194,6 +194,15 @@ class ElevenLabsEscalationServiceTest {
         assertThat(contexts).containsExactly(tenant);
         verify(ivr).endSession(callSid);
         verifyNoInteractions(scheduler);
+        // BE-345: captured with the data of this call, before the publication and before the IVR session is deleted
+        ArgumentCaptor<IvrEngineService.BotData> captured = ArgumentCaptor.forClass(IvrEngineService.BotData.class);
+        InOrder capture = inOrder(ivr, rabbit);
+        capture.verify(ivr).captureHandoverData(eq(tenant), eq(contactId), eq(callSid), any(), captured.capture());
+        capture.verify(ivr).endSession(callSid);
+        capture.verify(rabbit).convertAndSend(eq(RabbitMQConfig.EXCHANGE_EVENTS), eq("contact.queued"),
+                any(ContactQueuedMessage.class));
+        assertThat(captured.getValue().reason()).isEqualTo("reklamacja");
+        assertThat(captured.getValue().collected()).containsEntry("zamowienie", "123");
     }
 
     @Test

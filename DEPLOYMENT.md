@@ -2129,6 +2129,14 @@ placeholderami (2026-12-12, rozmowa startuje). Przed uruchomieniem dla klienta w
 „brak danych” wymaga zmiany kodu (`BotDynamicVariables.NO_DATA_VALUE`). Konfiguracja i przykład promptu:
 `documentation/elevenlabs/voicebot-admin.md`, punkt 3a. Nowych zmiennych środowiskowych ani migracji nie ma.
 
+**Dane dla konsultanta są zapisywane w bazie (BE-345, migracja V158).** Gdy rozmowa trafia do kolejki, backend zapisuje
+w tabeli `contact_handover_data` wartości zmiennych zadeklarowanych w węzłach `VOICEBOT` drzewa (`bot_input_variables`,
+`bot_variables`) oraz `bot_reason` i `bot_summary`; innych zmiennych IVR nigdy. Odczyt: `GET
+/api/contacts/{contactId}/handover-data` (agent przypisany do kontaktu, `SUPERVISOR`, `ADMIN`). Dane są jawnym tekstem w
+bazie (dane osobowe, także w kopiach zapasowych). Podlegają retencji kategorii `TRANSCRIPTS` (domyślnie 3 miesiące, wg
+czasu pierwszego zapisu; ręcznie i automatycznie, indeks z migracji V159) oraz znikają razem z kontaktem i przy
+anonimizacji klienta.
+
 #### Jednorazowy import konfiguracji PoC z env (BE-331)
 
 Tylko dla instalacji, które miały bota PoC. Zmienne trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu

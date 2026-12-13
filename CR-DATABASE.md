@@ -1063,3 +1063,23 @@ _None identified._ Zaden blocker; SQL jest poprawny, a testy przechodza.
 - **Notatki BE** ✅ BE-319 (GUC przed każdym odczytem), BE-321 (blank key, ostrzeżenie o webhooku, 0 vs NULL, granica 1000 w aplikacji), BE-327 (0 vs NULL).
 - Weryfikacja: klasa testowa 12/12, razem z testami RLS/migracji 230 testów bez błędów (mvn, foreground).
 
+
+## Review: V158__create_contact_handover_data.sql (BE-345) — 2026-12-13
+
+### Bugs / Critical Issues
+_None identified._ `anonymize_customer` compared by script with the V146 body: only additions (counter, dry-run count, DELETE, two `counts` keys).
+
+### Security Concerns
+- **[pre-existing, V146/V158]** `anonymize_customer` does not touch `contact_event`: VOICEBOT stage metadata (`handoff_reason`, `handoff_summary`, `collected_data`, `ElevenLabsHandoffContext.java:89-91`) survives Art. 17. Needs its own ticket.
+
+### Architecture / Pattern Violations
+- **[V158:16-26]** No `is_deleted`; `captured_at` instead of `created_at`.
+
+### Improvements & Suggestions
+- **[V158:40-49]** Trigger runs under FORCE RLS without SECURITY DEFINER: a delete of `contact` by a non-BYPASSRLS owner without `app.current_tenant_id` silently leaves orphans. Current app delete paths set the GUC (`ContactRepository.deleteBatchOlderThan`, `deleteContacts`).
+
+### Positive Observations
+- FORCE RLS, fail-closed `NULLIF` policy, trigger instead of an impossible FK to the partitioned `contact`, `lock_timeout`.
+
+### Summary
+4.5/5 — correct and minimal migration.

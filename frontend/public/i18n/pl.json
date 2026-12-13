@@ -2699,7 +2699,7 @@
         "categoryDescription": {
           "CONTACT_INTERACTIONS": "Kontakty, zdarzenia przetwarzania oraz wiadomości e-mail i social media (treść, adresy, załączniki) powiązane z kontaktami",
           "RECORDINGS": "Nagrania rozmów wraz z plikami audio w magazynie plików",
-          "TRANSCRIPTS": "Transkrypcje rozmów oraz podsumowania wygenerowane przez AI",
+          "TRANSCRIPTS": "Transkrypcje rozmów, podsumowania wygenerowane przez AI oraz dane z IVR i od bota przekazane konsultantowi",
           "CAMPAIGN_DATA": "Zarchiwizowane rekordy kontaktów zakończonych kampanii wychodzących (archiwum)"
         },
         "history": {

@@ -243,6 +243,8 @@ class GdprServiceImpl implements GdprService {
             addJsonEntry(zos, "social_messages.json", exportResult.path("social_messages"));
             addJsonEntry(zos, "transcriptions.json", exportResult.path("transcriptions"));
             addJsonEntry(zos, "ai_summaries.json", exportResult.path("ai_summaries"));
+            addJsonEntry(zos, "handover_data.json", exportResult.path("handover_data"));
+            addJsonEntry(zos, "bot_stage_data.json", exportResult.path("bot_stage_data"));
             addJsonEntry(zos, "manifest.json", buildManifest(customerId, tenantId, exportResult));
 
             zos.finish();

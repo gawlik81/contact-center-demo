@@ -1083,3 +1083,27 @@ _None identified._ `anonymize_customer` compared by script with the V146 body: o
 
 ### Summary
 4.5/5 — correct and minimal migration.
+
+## Review: V160__gdpr_bot_data_in_contact_event_and_export.sql, GdprServiceImpl ZIP, GdprBotDataIntegrationTest (BE-346) — 2026-12-14
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Diff vs V158 (anonymize_customer) and V146 (export_customer_data) is purely additive; headers (STABLE/VOLATILE, no SECURITY DEFINER, search_path) unchanged; p_dry_run NULL guard kept.
+
+### ⚠️ Security Concerns
+- **V160 anonymize_customer** Only top-level keys handoff_reason/handoff_summary/collected_data/escalate_keys are removed. `termination_reason` (free text from ElevenLabs post-call) and `conversation_id` (links to transcript held at ElevenLabs) stay; low risk, document that art. 17 toward the processor is out of scope.
+- **Race:** a bot session still active during anonymization can re-merge collected_data afterwards (mergeMetadataOfLatest). Same class as handover_data; accept/document.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **V160 UPDATE/count** predicate (contact_id via unnest join + tenant_id, no started_at) cannot prune partitions: one idx_contact_event_contact probe per contact per partition. Acceptable (retention bounds partitions); `ev.contact_id = ANY(v_contact_ids)` would be simpler/more plannable.
+- **Export bot_stage_data** `jsonb_each(ev.metadata)` errors if metadata is a jsonb array containing a matching string (jsonb_exists_any is true for array elements). Theoretical; add `jsonb_typeof(ev.metadata)='object'` to both predicates.
+- **manifest.json** does not list handover_data/bot_stage_data counts.
+- COMMENT via obj_description concatenation is not re-run safe (appends again) and would null the comment if it were NULL; fine for Flyway once-only.
+
+### ✅ Positive Observations
+- tenant_id predicate on every new read/write, frozen subject set reused, idempotent (rows without keys not matched), counter shared by dry-run and real path, real tests as restricted role incl. cross-tenant and other-customer isolation, escalate_keys excluded from export.
+
+### Summary
+⭐⭐⭐⭐⭐ 4.5/5 — correct, minimal, well tested; only low-severity hardening items.

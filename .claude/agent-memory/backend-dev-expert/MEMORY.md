@@ -188,3 +188,4 @@
 - [BE-340 dynamic variables bota](project_be340_dynamic_variables.md) — ivr_*/bot_*, puste wartosci niezweryfikowane na zywo
 - [Rabbit: bez tresci w logach (BE-344)](feedback_rabbit_listener_no_bodies_in_logs.md) — domyslne logi AMQP cytuja body; typ listenera vs wzorzec klucza
 - [BE-345 dane dla konsultanta](project_be345_handover_data.md) — contact_handover_data, V158 nowa baza anonymize_customer
+- [BE-346 RODO dane bota w contact_event + eksport](project_be346_gdpr_bot_data.md) — V160, licznik contact_event_bot_data, handover_data/bot_stage_data

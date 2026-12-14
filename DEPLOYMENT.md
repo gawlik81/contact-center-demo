@@ -2135,7 +2135,7 @@ w tabeli `contact_handover_data` wartości zmiennych zadeklarowanych w węzłach
 /api/contacts/{contactId}/handover-data` (agent przypisany do kontaktu, `SUPERVISOR`, `ADMIN`). Dane są jawnym tekstem w
 bazie (dane osobowe, także w kopiach zapasowych). Podlegają retencji kategorii `TRANSCRIPTS` (domyślnie 3 miesiące, wg
 czasu pierwszego zapisu; ręcznie i automatycznie, indeks z migracji V159) oraz znikają razem z kontaktem i przy
-anonimizacji klienta.
+anonimizacji klienta. Eksport danych klienta (Art. 15) je zawiera (BE-346, migracja V160).
 
 #### Jednorazowy import konfiguracji PoC z env (BE-331)
 
@@ -2625,9 +2625,13 @@ przesłania transkrypcji nagrania rozmowy z konsultantem; `conversation_id`, `ca
 zanonimizowanego (puste `channel_metadata`) nic nie jest zapisywane. Jeśli nagranie rozmowy z konsultantem nie ma
 transkrypcji (voicebot Whisper wyłączony), podsumowanie AI powstaje z samej części rozmowy z botem.
 
-**RODO:** `contact_transcription` obejmuje retencja `TRANSCRIPTS` i anonimizacja klienta. `contact_event.metadata`
-(streszczenie, powód i dane zebrane przez bota) **nie jest** objęte anonimizacją ani eksportem danych klienta, a usuwa je
-tylko retencja `CONTACT_INTERACTIONS`. Do czasu uzupełnienia wyłącznie dane testowe.
+**RODO:** `contact_transcription` obejmuje retencja `TRANSCRIPTS` i anonimizacja klienta. Od BE-346 (migracja V160)
+anonimizacja klienta usuwa też z `contact_event.metadata` klucze `handoff_reason`, `handoff_summary`, `collected_data`
+i `escalate_keys` (pozostałe metadane etapu zostają; licznik `contact_event_bot_data` w wyniku i w podglądzie), a eksport
+danych klienta (Art. 15) zwraca `handover_data` (tabela `contact_handover_data`) oraz `bot_stage_data` (te same dane z
+etapu `VOICEBOT`). Retencja tych metadanych bez zmian: usuwa je dopiero `CONTACT_INTERACTIONS` (decyzja właściciela
+otwarta, patrz BE-346 pkt 3), podczas gdy ta sama treść w `contact_handover_data` podlega `TRANSCRIPTS`.
+Poza zakresem anonimizacji (BE-346): w metadanych zostają `conversation_id` (odsyła do rozmowy u ElevenLabs) i `termination_reason` (tekst od dostawcy); usunięcie rozmowy u ElevenLabs nie jest częścią tej migracji (zgłoszenie do procesora). Dane sesji bota i IVR w Redis (wygasają z TTL) oraz opublikowana wiadomość kolejki są poza migracją. Wyścig: sesja bota trwająca w chwili anonimizacji może jeszcze dopisać `collected_data` do etapu (ta sama klasa co zapis `contact_handover_data`); ponowna anonimizacja klienta sprząta takie dane.
 
 ---
 

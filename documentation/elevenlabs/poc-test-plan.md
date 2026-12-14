@@ -243,7 +243,7 @@ Kolejność ma znaczenie (sprawdzenia „wyłączone” robisz, **póki tunel je
 4. [ ] Konsola Twilio: Voice URL i Status Callback numeru testowego przywrócone do poprzednich wartości (albo numer wyłączony); inaczej Twilio będzie wołać martwy adres.
 5. [ ] ElevenLabs: post-call webhook usunięty lub wyłączony (po 10 nieudanych dostawach i tak zostanie wyłączony), narzędzie `escalate` bez ruchu; klucz API odczytu rozmów i klucz backendu **unieważnione lub zrotowane**, jeśli były poza zaufanym miejscem; sekret narzędzia `ELEVENLABS_TOOL_SECRET` zrotowany przed kolejnym użyciem.
 6. [ ] Rozmowy testowe w ElevenLabs skasowane (`DELETE /v1/convai/conversations/{id}` lub z panelu) **po** zatwierdzeniu raportu; nagrania własne rozmówców skasowane po pomiarze opóźnień.
-7. [ ] Nasza baza: kontakty testowe wg decyzji właściciela (retencja EPIC-29). Uwaga z `DEPLOYMENT.md` 31.1: `contact_event.metadata` (powód, streszczenie, dane zebrane) nie jest objęte anonimizacją klienta; to dane syntetyczne, ale zapisz w raporcie jako ograniczenie wersji produkcyjnej.
+7. [ ] Nasza baza: kontakty testowe wg decyzji właściciela (retencja EPIC-29). Od BE-346 (V160) anonimizacja klienta czyści `contact_event.metadata` z powodu, streszczenia i danych zebranych; otwarta pozostaje tylko retencja tych metadanych (`CONTACT_INTERACTIONS`, `DEPLOYMENT.md` 31.1).
 8. [ ] Plik eksportu bazy i zapisane odpowiedzi API (jeśli użyto `--save-dir`: zawierają transkrypty) usunięte lub schowane poza repozytorium; w repozytorium zostają tylko wyniki zbiorcze w raporcie.
 9. [ ] `TASKS-BACKEND.md`: BE-310 przechodzi na ✅ dopiero po zatwierdzeniu raportu przez właściciela.
 

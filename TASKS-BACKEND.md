@@ -59,7 +59,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 23 | 0 | 3 | 0 | 26 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -69,7 +69,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 1 | 0 | 7 | 0 | 8 | — |
-| **RAZEM** | | **274** | **2** | **71** | **3** | **350** | |
+| **RAZEM** | | **275** | **2** | **70** | **3** | **350** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -271,7 +271,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ✅ Zrobione |
 | BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ✅ Zrobione |
 | BE-345 | Dane z IVR i od bota dostępne dla konsultanta przy przekazanej rozmowie | ✅ Zrobione |
-| BE-346 | RODO: dane od bota w `contact_event` i dane przekazania w anonimizacji i eksporcie klienta (Must Have) | ⬜ Do zrobienia |
+| BE-346 | RODO: dane od bota w `contact_event` i dane przekazania w anonimizacji i eksporcie klienta (Must Have) | ✅ Zrobione |
 | BE-341 | Rozłączenie w IVR po bocie: ścieżka `next` = obsłużony, `escalate` = porzucony | ✅ Zrobione |
 | BE-342 | Węzeł `VOICEBOT`: puste wyjście `escalate` kieruje do kolejki węzła, nie domyślnej | ✅ Zrobione |
 
@@ -15327,17 +15327,18 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-345
-**Status:** ⬜ Do zrobienia (założony 2026-12-13 po code review BE-345; EPIC-35; przed PR z voicebotem)
+**Status:** ✅ Zrobione (2026-12-14; EPIC-35): V160 (anonimizacja kluczy bota w `contact_event`, eksport `handover_data` i `bot_stage_data`), testy z prawdziwym PostgreSQL, code review (4,5/5, uwagi poprawione), migracja zastosowana na local-demo bez błędów; decyzje właściciela 3 i 4 zapisane
 **Blokuje:** brak
 **Agent:** `backend-dev-expert`
 
 **Opis:**
 1. `anonymize_customer` (V158) nie czyści `contact_event.metadata` etapu `VOICEBOT`: `handoff_reason`, `handoff_summary`, `collected_data` (`ElevenLabsHandoffContext`, zapis w `ElevenLabsEscalationService`). Dane przeżywają anonimizację (art. 17) i znikają dopiero z retencją. Błąd starszy niż BE-345.
 2. Eksport danych klienta (art. 15) nie obejmuje `contact_handover_data`.
-3. Do decyzji właściciela: metadane etapu `VOICEBOT` w `contact_event` (streszczenie, `collected_data`) podlegają retencji `CONTACT_INTERACTIONS`, a ta sama treść w `contact_handover_data` retencji `TRANSCRIPTS`.
+3. **Decyzja właściciela (2026-12-14):** dane zapisane przy kontakcie (metadane etapu `VOICEBOT` w `contact_event`) mają retencję kontaktu (`CONTACT_INTERACTIONS`), a dane zapisane przy transkrypcji (`contact_handover_data`) retencję transkrypcji (`TRANSCRIPTS`). Bez zmian w kodzie retencji.
+4. **Decyzja właściciela (2026-12-14):** `ContactQueuedMessage.ivrVariables` nadal publikowane w komplecie, bez zmian (BE-344 chroni logi).
 
 **Kryteria akceptacji:**
-- [ ] anonimizacja klienta usuwa te klucze z `contact_event.metadata` (nowa migracja; licznik w wyniku i w trybie dry-run); pozostałe metadane zostają
-- [ ] sprawdzone, czy inne ścieżki zapisują do `contact_event` dane od bota lub z IVR
-- [ ] eksport klienta zawiera dane przekazania
-- [ ] testy integracyjne, także izolacji tenantów; żadnych wartości w logach
+- [x] anonimizacja klienta usuwa te klucze z `contact_event.metadata` (nowa migracja; licznik w wyniku i w trybie dry-run); pozostałe metadane zostają
+- [x] sprawdzone, czy inne ścieżki zapisują do `contact_event` dane od bota lub z IVR
+- [x] eksport klienta zawiera dane przekazania
+- [x] testy integracyjne, także izolacji tenantów; żadnych wartości w logach

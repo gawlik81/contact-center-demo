@@ -164,7 +164,7 @@ Klient końcowy to osoba kontaktująca się z organizacją przez jeden z obsług
 ### 4.3 Poza zakresem (Out-of-scope)
 
 - Własna centrala telefoniczna (softswitch/PBX) – system integruje się z zewnętrznym dostawcą
-- Aplikacja mobilna dla Administratorów i Supervisorów (wyłącznie interfejs webowy; aplikacja mobilna agenta jest w zakresie — patrz 5.7)
+- Aplikacja mobilna dla agentów (wyłącznie interfejs webowy)
 - Obsługa płatności (PCI DSS) w wersji 1.0
 - Moduł HR / zarządzania zasobami ludzkimi
 - Własny system ticketingowy (możliwa integracja przez API)
@@ -174,7 +174,7 @@ Klient końcowy to osoba kontaktująca się z organizacją przez jeden z obsług
 - Każdy tenant posiada co najmniej jednego Supervisora i jednego Administratora tenanta (rola lokalna, odróżniana od globalnego Administratora systemu).
 - Dostawca telefonii VoIP zostanie wybrany na etapie implementacji; architektura musi umożliwiać wymianę dostawcy bez przepisywania kodu (wzorzec adaptera).
 - Klienci końcowi nie mają dostępu do interfejsu platformy.
-- Administratorzy i Supervisorzy korzystają z przeglądarki (Angular SPA); Agent może dodatkowo korzystać z aplikacji mobilnej na Android i iOS (EPIC-36).
+- System działa wyłącznie przez przeglądarkę internetową (Angular SPA).
 
 ---
 
@@ -289,23 +289,6 @@ Klient końcowy to osoba kontaktująca się z organizacją przez jeden z obsług
 | US-10-04 | Jako Administrator, chcę mieć dashboard techniczny z metrykami infrastruktury | Must Have | Dashboard pokazuje: uptime, liczba aktywnych sesji, kolejki wiadomości, błędy integracji, zużycie zasobów per tenant |
 | US-10-05 | Jako Supervisor, chcę eksportować raporty do CSV/Excel | Should Have | Eksport w < 30 sekund dla raportów obejmujących do 12 miesięcy danych |
 | US-10-06 | Jako System, powinienem replikować dane do magazynu danych (data warehouse) | Must Have | Dane replikowane z opóźnieniem < 1 godziny; schemat danych udokumentowany; zgodność z popularnymi narzędziami BI (Power BI, Tableau, Metabase) |
-
-
-### 5.7 Moduł: Aplikacja mobilna agenta (EPIC-36, po MVP)
-
-Aplikacja React Native dla roli Agent (Android, iOS), audio jako VoIP w aplikacji (Twilio Voice). Szczegóły: `EPIC-36-PLAN.md`.
-
-| ID | User Story | Priorytet MoSCoW | Kryteria akceptacji |
-|----|-----------|-----------------|---------------------|
-| US-36-01 | Jako Agent, chcę zalogować się w telefonie i zmieniać swój status | Must Have | Logowanie z wyborem organizacji i MFA; status widoczny dla supervisora jak z web |
-| US-36-02 | Jako Agent, chcę odbierać połączenia także gdy aplikacja jest w tle lub ekran zablokowany | Must Have | Od pierwszego wydania; CallKit (iOS) / powiadomienie połączenia (Android); nieodebrane wraca do kolejki |
-| US-36-03 | Jako Agent, chcę wyszukać klienta i do niego zadzwonić | Must Have | Karta klienta z historią; połączenie z numeru tenanta |
-| US-36-04 | Jako Agent, chcę dla rekordu kampanii (preview/progressive) wybrać „dzwoń” lub „pomiń” | Must Have | Rekord nie jest wybierany dwukrotnie; pominięcie zapisane |
-| US-36-05 | Jako Agent, chcę obsłużyć zaplanowany callback | Must Have | Lista własnych callbacków, „zadzwoń”, przełożenie, przypomnienie |
-| US-36-06 | Jako Agent, chcę wysłać klientowi SMS lub e-mail | Must Have | Wiadomość widoczna w historii klienta |
-| US-36-07 | Jako Agent, chcę ustawić dyspozycję po rozmowie | Must Have | Te same kody co w web; zaległa dyspozycja dostępna po restarcie aplikacji |
-
-Na telefonie agent obsługuje wyłącznie kanał głosowy (przychodzące e-maile i czaty pozostają w web). Jednocześnie tylko jedno urządzenie (web albo telefon) odbiera rozmowy. Poza zakresem pierwszego wydania: transfer z telefonu, odsłuch nagrań, SMS przychodzący.
 
 ---
 

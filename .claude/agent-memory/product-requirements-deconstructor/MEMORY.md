@@ -40,4 +40,3 @@
 - [Tura 74 dopisek 3: weryfikacja local-demo, BE-221](project_tura74_dopisek3.md) — duchy=ADMIN/SUPERVISOR, 398/89/7=494, wolne BE-222/FE-168/DB-099; rekoncyliacja indeksów zakończona, BE-108/109 nie liczone
 - [Tura 80: EPIC-33 BE-177/178/236, FE-171](project_tura80_epic33.md) — 430/91/7=528, nowe BE-244..248, FE-172, wolne BE-249/FE-173/DB-101
 - [EPIC-34 PoC voicebota ElevenLabs](project_epic34_elevenlabs_poc.md) — BE-301..310, FE-190, wolne BE-311/FE-191, ivrVariables bez konsumenta
-- [EPIC-36 mobile: tickety i MFA](project_epic36_mobile.md) — DB-124..128, BE-347..372, FE-200..203, MOB-001..020

@@ -34,7 +34,6 @@
 9. [Key Architectural Decisions](#9-key-architectural-decisions)
 10. [Risks and Mitigations](#10-risks-and-mitigations)
 11. [EPIC-28 — Per-Tenant Plugin (Extension) System](#11-epic-28--per-tenant-plugin-extension-system)
-12. [EPIC-36 — Agent Mobile App (Planned)](#12-epic-36--agent-mobile-app-planned)
 
 ---
 
@@ -2431,40 +2430,3 @@ presence listeners must be idempotent (duplicate `SessionDisconnectEvent`s seen)
   target scale (50 tenants x N plugins x agent concurrency, §1.2/Appendix C performance
   budget) — needed to size the bounded thread pool and choose default timeout values with
   actual load-test data rather than estimates.
-
----
-
-## 12. EPIC-36 — Agent Mobile App (Planned)
-
-**Status: planned, not implemented.** Full plan, API gap, data model and risks: `EPIC-36-PLAN.md`.
-
-A React Native (Expo development build) client for the AGENT role on Android and iOS, using the
-existing REST API, `/ws-native` STOMP events and Twilio Voice (`@twilio/voice-react-native-sdk` 1.8.x).
-
-```mermaid
-flowchart LR
-    APP[Mobile app] -->|REST + STOMP, Bearer JWT| BE[Spring Boot]
-    BE -->|agent leg client:identity, at assignment| TW[Twilio account of the tenant]
-    TW -->|VoIP push| APNS[APNs / FCM]
-    APNS --> APP
-    APP <-->|WebRTC audio| TW
-    TW -->|agent leg status callbacks| BE
-```
-
-| ADR | Decision (proposed unless noted) |
-|-----|----------|
-| ADR-16 | React Native + Expo config plugin + Twilio Voice RN SDK (React Native and VoIP: owner decision) |
-| ADR-17 | Ring-first for mobile agents: the backend creates the Twilio agent leg at assignment; its status callbacks drive contact and agent state. The web path (dial after `/answer`) is unchanged |
-| ADR-18 | One active voice endpoint per agent (`WEB` or `MOBILE`); per-device Twilio identity; one address resolver |
-| ADR-19 | Mobile presence is based on device registration, not on a live WebSocket; mobile agents get voice contacts only; `BUSY`/`AFTER_CONTACT` are set server-side |
-| ADR-20 | On `MOBILE` every outbound call is agent-initiated (preview offer for progressive campaigns, no auto-dialled callbacks) |
-| ADR-21 | Push Credentials are provisioned by the platform into each tenant's Twilio account |
-| ADR-22 | Existing JWT/refresh flow; refresh token in Keychain/Keystore; session revocation revokes the device |
-
-**New data:** `agent_mobile_device` (RLS), `app_user.voice_endpoint`, push credential SIDs in
-`tenant_twilio_config`, preview reservation columns on `campaign_contact`, `campaign_record_skip`,
-`sms_message`, channel `SMS`. The backend stores no push tokens (the SDK registers them with Twilio).
-
-**Security prerequisite:** the `mfaVerified` claim is currently issued but not enforced by any
-server-side filter; this must be fixed before the mobile client is released (see §6.2 and
-`EPIC-36-PLAN.md` §2.1).

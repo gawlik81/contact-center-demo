@@ -58,10 +58,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 5 | 2 | 1 | 0 | 8 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 3 | 0 | 3 | ⬜ Nie rozpoczęty |
-| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **175** | **2** | **29** | **1** | **207** |
+| **Razem** | | **175** | **2** | **25** | **1** | **203** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -8731,88 +8729,6 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ---
 
-## EPIC-36 – Mobilna aplikacja agenta (Android i iOS) (tylko tickety FE web)
-
-**Ukończone 0/3** — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124, BE-347, FE-200) są w sekcji „Bez epiku”.
-
-**Start realizacji:** po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12; dotyczy też ticketów MFA).
-
-### FE-201 – Web: baner „Rozmowy trafiają na telefon” i przejęcie kanału
-
-**Typ:** Feature
-**Priorytet:** Must Have
-**Złożoność:** S
-**Zależy od:** BE-353
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** brak
-**Epic:** EPIC-36 Mobilna aplikacja agenta
-**Fala:** W2
-**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
-
-**Opis:** ADR-18: przy `voice_endpoint=MOBILE` baner z przyciskiem „Odbieraj na tym urządzeniu”, bez dzwonka i przycisku „Odbierz” dla kontaktów PHONE; softphone nie odrzuca nóg przeznaczonych dla telefonu. Reakcja na `VOICE_ENDPOINT_CHANGED`.
-
-**Kryteria akceptacji:**
-- [ ] Baner pojawia się i znika bez przeładowania
-- [ ] Przy `MOBILE` brak dzwonka i powiadomień przeglądarki dla PHONE; e-mail/czat bez zmian
-- [ ] 409 przy przejęciu w trakcie rozmowy ma komunikat
-- [ ] `pl`, `en`, `de`, `uk`; dostępność z klawiatury
-
-**Testy:** Vitest (serwis statusu, softphone, golden fixture zdarzenia); `npm run lint`, `npm run build`.
-
-**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
-
----
-
-### FE-202 – Panel platformy: włączenie aplikacji mobilnej dla tenanta i status poświadczeń push
-
-**Typ:** Feature
-**Priorytet:** Should Have
-**Złożoność:** S
-**Zależy od:** BE-351
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** brak
-**Epic:** EPIC-36 Mobilna aplikacja agenta
-**Fala:** W2
-**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
-
-**Opis:** Mitygacja R36-02/R36-03. W formularzu tenanta (`SUPER_ADMIN`): przełącznik `mobile_app_enabled` (z polem w `PATCH /api/tenants/{id}` — dołożyć w BE-351), status poświadczeń i akcja „Załóż / zaktualizuj”.
-
-**Kryteria akceptacji:**
-- [ ] Przełącznik zapisuje się i jest widoczny tylko dla `SUPER_ADMIN`
-- [ ] Status i błąd provisioningu czytelne, bez sekretów
-- [ ] `pl`, `en`, `de`, `uk`
-
-**Testy:** Vitest; `npm run lint`, `npm run build`.
-
-**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
-
----
-
-### FE-203 – Web: SMS w historii klienta i szczegółach kontaktu
-
-**Typ:** Feature
-**Priorytet:** Should Have
-**Złożoność:** S
-**Zależy od:** BE-368
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** brak
-**Epic:** EPIC-36 Mobilna aplikacja agenta
-**Fala:** W6
-**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
-
-**Opis:** Ikona i etykieta kanału `SMS`, treść i status w szczegółach, filtry kanału w listach i raportach.
-
-**Kryteria akceptacji:**
-- [ ] SMS widoczny w historii z treścią i statusem
-- [ ] Nieznany kanał nigdzie nie psuje widoku
-- [ ] `pl`, `en`, `de`, `uk`
-
-**Testy:** Vitest; `npm run lint`, `npm run build`.
-
-**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
-
----
-
 ## Bez epiku
 
 **Ukończone 9/9** (✅ 9 · 🔧 0 · ⬜ 0 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem (dopisek 2026-12-07: nowy FE-188 ✅, +1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜; dopisek 2026-12-07, BE-299: nowy FE-189 ⬜; dopisek 2026-12-07, FE-189 ⬜→✅, +1 ✅, −1 ⬜)
@@ -9105,36 +9021,6 @@ Ukończone 0/1
 
 **Definicja ukończenia (DoD):** kod i testy jednostkowe, code review, `/verify`.
 **Zależności:** `Zależy od` BE-299 ✅; `Blokuje` brak; powiązane: BE-299 ✅, BE-300 ⬜ (nie blokuje).
-
----
-
-### FE-200 – Web: logowanie z MFA niezgodne z kontraktem backendu (krok TOTP jest pomijany)
-
-**Typ:** Bug (bezpieczeństwo)
-**Priorytet:** Must Have (PILNE, bezpieczeństwo)
-**Złożoność:** S
-**Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-347
-**Epic:** Bez epiku (powiązane: EPIC-36)
-**Fala:** poza falami (pilne, niezależne od mobile)
-**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/auth/login/`)
-
-**Opis:** Zweryfikowane w kodzie 2026-12-12: `auth.service.ts` / `login.component.ts` oczekują `requiresMfa` i `mfaToken`, backend zwraca `mfaRequired` i `accessToken`. Użytkownik z włączonym MFA jest więc dziś logowany w web bez kodu TOTP. Dodatkowo `verifyMfa` wysyła `{mfaToken, code}` bez nagłówka Bearer (`isAuthEndpoint` w interceptorze), a backend wymaga Bearer i `{code}`, i zwraca tylko `accessToken`.
-
-Zakres: kontrakt `mfaRequired`; token wstępny trzymany tylko w pamięci komponentu i wysyłany jako Bearer do `mfa/verify`; refresh token z odpowiedzi logowania zapisywany dopiero po udanym TOTP; obsługa `mfaRequired` po `change-password` i po `refresh` (powrót do kroku kodu / logowania); obsługa 403 `MFA_REQUIRED` i `PASSWORD_CHANGE_REQUIRED`, 429 limitu prób.
-
-**Założenie do potwierdzenia (§14 pyt. 11):** ticket pilny, niezależny od mobile.
-
-**Kryteria akceptacji:**
-- [ ] Konto z MFA widzi krok kodu i przed poprawnym kodem nie ma sesji (brak tokenów w storage)
-- [ ] Błędny kod pokazuje komunikat i nie wylogowuje; 429 ma osobny komunikat
-- [ ] Konto bez MFA i przepływ wymuszonej zmiany hasła działają jak dotąd
-- [ ] Teksty w `pl`, `en`, `de`, `uk`
-
-**Testy:** Vitest dla `auth.service`, `login.component`, interceptora (na kształtach odpowiedzi z backendu); ręczna próba na local-demo z kontem z MFA; `npm run lint`, `npm run build`.
-
-**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
 ---
 

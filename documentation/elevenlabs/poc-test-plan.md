@@ -186,8 +186,8 @@ Dla każdej rozmowy F zapisz w `notes`: co zrobił bot (powtórzył pytanie, zak
 
 **Awaria dostawcy (P1-P3, wykonuje właściciel na końcu, wymaga restartu backendu i przywrócenia konfiguracji).** Zmienna z powłoki ma pierwszeństwo przed `--env-file` (`DEPLOYMENT.md` 31.1). Po każdej próbie przywróć konfigurację przez `up -d backend` bez nadpisania. Kolejność:
 
-1. P1: `ELEVENLABS_BASE_URL=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend`, 1 rozmowa (HTTP lub sieć nieosiągalna); oczekiwanie: komunikat i kolejka, konsultant odbiera.
-2. P2: to samo z `ELEVENLABS_API_KEY=wrong` (HTTP 401, bez ponowienia).
+1. P1 (wymaga wcześniej bota skonfigurowanego w panelu: `ai_agents_enabled` + formularz Voicebot, inaczej rozmowa idzie ścieżką Whisper): `VOICEBOT_PLATFORM_BASEURLS_US=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend`, 1 rozmowa (HTTP lub sieć nieosiągalna); oczekiwanie: komunikat i kolejka, konsultant odbiera.
+2. P2: zły klucz API zapisany w formularzu Voicebot tenanta (panel admina; `ELEVENLABS_API_KEY` nie ma już efektu od BE-324), HTTP 401 bez ponowienia; po próbie przywróć poprawny klucz.
 3. P3: bez restartu: w agencie ustaw maksymalny czas rozmowy ok. 30 s, zadzwoń i mów, aż strumień się zerwie (BE-309 nie sprawdził „zerwania strumienia w trakcie rozmowy”); potem przywróć poprzednią wartość.
 4. Po każdej próbie wpisz `queued_ok` (T/N) i sprawdź w logu linię `Stream end: decision=...`. Na końcu `up -d backend` bez zmiennych i sprawdź, że pierwsza rozmowa wraca do bota.
 
@@ -220,7 +220,7 @@ Wiersz w `poc-measurement-sheet.csv` (kolumny nieistotne dla scenariusza zostaj�
 
 Konfiguracja i uruchomienie (komendy z `DEPLOYMENT.md` 31.1):
 
-- [ ] Backend zbudowany z bieżącej gałęzi (`feature/elevenlabs-poc`) i uruchomiony **z drugim `--env-file .env.elevenlabs.local`**; w logu start: `[ElevenLabs] Voicebot PoC enabled: tenantId=...` (flaga `ELEVENLABS_POC_ENABLED=true`).
+- [ ] Backend zbudowany z bieżącej gałęzi (`feature/elevenlabs-poc`) i uruchomiony **z drugim `--env-file .env.elevenlabs.local`**; w logu start: INFO `[ElevenLabs] Voicebot active (voicebot.platform.enabled=true); per-tenant configuration` (od BE-324). **Od BE-324 same zmienne `ELEVENLABS_*` nie uruchamiają bota: tenant testowy musi mieć uprawnienie `ai_agents_enabled` (SUPER_ADMIN) i konfigurację wprowadzoną w panelu (formularz Voicebot) albo zaimportowaną (BE-331); bez tego rozmowa idzie ścieżką Whisper.**
 - [ ] Nginx z limitem 2 MB dla `/api/webhooks/elevenlabs/` (odtworzony po zmianie konfiguracji: `up -d --force-recreate nginx`).
 - [ ] Tunel HTTPS działa (ngrok, `DEPLOYMENT.md` 32); `APP_BASE_URL` = aktualny adres tunelu. **Po każdej zmianie adresu tunelu:** zaktualizuj Voice URL i Status Callback w konsoli Twilio, utwórz od nowa webhook post-call w ElevenLabs (nowy sekret → `ELEVENLABS_WEBHOOK_SECRET` → restart backendu), zaktualizuj URL narzędzia `escalate`.
 - [ ] Twilio, numer testowy: Voice URL `.../api/telephony/webhook/twilio/voice?tenantId=<PoC>` i **Status Callback** `.../api/telephony/webhook/twilio?tenantId=<PoC>` (POST).
@@ -238,12 +238,12 @@ Konfiguracja i uruchomienie (komendy z `DEPLOYMENT.md` 31.1):
 Kolejność ma znaczenie (sprawdzenia „wyłączone” robisz, **póki tunel jeszcze działa**):
 
 1. [ ] Eksport wyników i dane z ElevenLabs pobrane (punkt 5.1), logi zapisane, **zanim** rozmowy w ElevenLabs zostaną skasowane.
-2. [ ] Flaga PoC wyłączona: `ELEVENLABS_POC_ENABLED=false` w `.env.elevenlabs.local`, `up -d backend` z oboma `--env-file`. Sprawdzenie: w logu brak linii `Voicebot PoC enabled`; `curl -s -o /dev/null -w '%{http_code}\n' -X POST "$APP_BASE_URL/api/webhooks/elevenlabs/tools/escalate"` daje **404** (nie 401 ani 200), podobnie `.../post-call`.
+2. [ ] Flaga PoC wyłączona: `ELEVENLABS_POC_ENABLED=false` w `.env.elevenlabs.local`, `up -d backend` z oboma `--env-file`. Sprawdzenie: `curl -s -o /dev/null -w '%{http_code}\n' -X POST "$APP_BASE_URL/api/webhooks/elevenlabs/tools/escalate"` daje **404** (nie 401 ani 200), podobnie `.../post-call`.
 3. [ ] Tunel zamknięty (zatrzymany ngrok); sprawdzenie: ten sam `curl` kończy się błędem połączenia lub 404 strony ngrok, a nie odpowiedzią backendu.
 4. [ ] Konsola Twilio: Voice URL i Status Callback numeru testowego przywrócone do poprzednich wartości (albo numer wyłączony); inaczej Twilio będzie wołać martwy adres.
 5. [ ] ElevenLabs: post-call webhook usunięty lub wyłączony (po 10 nieudanych dostawach i tak zostanie wyłączony), narzędzie `escalate` bez ruchu; klucz API odczytu rozmów i klucz backendu **unieważnione lub zrotowane**, jeśli były poza zaufanym miejscem; sekret narzędzia `ELEVENLABS_TOOL_SECRET` zrotowany przed kolejnym użyciem.
 6. [ ] Rozmowy testowe w ElevenLabs skasowane (`DELETE /v1/convai/conversations/{id}` lub z panelu) **po** zatwierdzeniu raportu; nagrania własne rozmówców skasowane po pomiarze opóźnień.
-7. [ ] Nasza baza: kontakty testowe wg decyzji właściciela (retencja EPIC-29). Uwaga z `DEPLOYMENT.md` 31.1: `contact_event.metadata` (powód, streszczenie, dane zebrane) nie jest objęte anonimizacją klienta; to dane syntetyczne, ale zapisz w raporcie jako ograniczenie wersji produkcyjnej.
+7. [ ] Nasza baza: kontakty testowe wg decyzji właściciela (retencja EPIC-29). Od BE-346 (V160) anonimizacja klienta czyści `contact_event.metadata` z powodu, streszczenia i danych zebranych; otwarta pozostaje tylko retencja tych metadanych (`CONTACT_INTERACTIONS`, `DEPLOYMENT.md` 31.1).
 8. [ ] Plik eksportu bazy i zapisane odpowiedzi API (jeśli użyto `--save-dir`: zawierają transkrypty) usunięte lub schowane poza repozytorium; w repozytorium zostają tylko wyniki zbiorcze w raporcie.
 9. [ ] `TASKS-BACKEND.md`: BE-310 przechodzi na ✅ dopiero po zatwierdzeniu raportu przez właściciela.
 

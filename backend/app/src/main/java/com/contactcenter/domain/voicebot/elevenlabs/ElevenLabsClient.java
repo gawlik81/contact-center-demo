@@ -1,5 +1,9 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.voicebot.VoicebotAgentIds;
+import com.contactcenter.domain.voicebot.VoicebotPlatformProperties;
+import com.contactcenter.domain.voicebot.VoicebotRegion;
+import com.contactcenter.domain.voicebot.VoicebotRuntimeConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
@@ -22,9 +26,11 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -32,34 +38,50 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
- * HTTP client of the ElevenLabs "register Twilio call" (BE-304) and "get conversation" (BE-308) endpoints.
+ * HTTP client of the ElevenLabs "register Twilio call" (BE-304), "get conversation" (BE-308) and "live count"
+ * (BE-329) and "get agent" (BE-330) endpoints.
+ *
+ * <p>Multi-tenant (BE-323): the API key, agent id and region come with every call from the tenant's
+ * {@link VoicebotRuntimeConfig}; the base URL comes only from the platform's region map, never from the tenant. The
+ * key goes only into the {@code xi-api-key} header: it is never logged, never put into an exception message and the
+ * class has no {@code toString()} that could print it.
  *
  * <p>Every method makes one attempt and follows no redirects (the API key must not leave the configured host);
- * retrying is the caller's decision.
+ * retrying is the caller's decision. Any non-2xx status, timeout or non-TwiML body surfaces as
+ * {@link ElevenLabsException} (ElevenLabs documents no status for an exceeded limit - BE-318), so the caller treats
+ * all of them as "bot unavailable" and falls back to the agent queue.
  */
 @Slf4j
 @Component
-@ConditionalOnElevenLabsPoc
 class ElevenLabsClient {
 
     private static final String REGISTER_CALL_PATH = "/v1/convai/twilio/register-call";
     private static final String CONVERSATIONS_PATH = "/v1/convai/conversations/";
+    private static final String LIVE_COUNT_PATH = "/v1/convai/analytics/live-count?agent_id=";
+    private static final String AGENTS_PATH = "/v1/convai/agents/";
     private static final String API_KEY_HEADER = "xi-api-key";
     /** System tool by which the agent hangs up on purpose. */
     private static final String END_CALL_TOOL = "end_call";
     /** The caller is waiting in silence while we ask how the conversation ended. */
     static final Duration MAX_LOOKUP_TIMEOUT = Duration.ofSeconds(2);
+    /** An illegal character in a header value would make the JDK HTTP client echo the key in its exception. */
+    private static final Pattern HEADER_SAFE = Pattern.compile("[\\x21-\\x7E]+");
     private static final Set<String> KNOWN_STATUSES =
             Set.of("initiated", "in-progress", "processing", "done", "failed");
     private static final int MAX_REASON_LENGTH = 80;
     /** The id comes from third-party TwiML and goes into a URL path. */
     private static final Pattern CONVERSATION_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+    /** Far above any real response (an agent or a transcript); more is treated as a failed request. */
+    static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
     /**
      * @param twiml          TwiML to hand to Twilio unchanged
@@ -88,35 +110,33 @@ class ElevenLabsClient {
         }
     }
 
-    private final ElevenLabsPocProperties properties;
+    private final VoicebotPlatformProperties platform;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
-    private final String apiRoot;
-    private final URI registerCallUri;
 
-    ElevenLabsClient(ElevenLabsPocProperties properties, ObjectMapper objectMapper) {
-        this.properties = properties;
+    ElevenLabsClient(VoicebotPlatformProperties platform, ObjectMapper objectMapper) {
+        this.platform = platform;
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(properties.getConnectTimeout())
+                .connectTimeout(platform.getConnectTimeout())
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
-        this.apiRoot = properties.getBaseUrl().replaceAll("/+$", "");
-        this.registerCallUri = URI.create(apiRoot + REGISTER_CALL_PATH);
     }
 
     /**
-     * Registers an inbound Twilio call with the PoC agent.
+     * Registers an inbound Twilio call with the agent of the tenant.
      *
+     * @param config  runtime config of the tenant whose key, agent and region are used
      * @param timeout limit of the whole exchange
      * @throws ElevenLabsException on timeout, transport error, non-2xx status or a body that is not TwiML
      */
-    RegisteredCall registerCall(String from, String to, Map<String, String> dynamicVariables, Duration timeout) {
-        HttpRequest request = request(registerCallUri, timeout)
+    RegisteredCall registerCall(VoicebotRuntimeConfig config, String from, String to,
+                                Map<String, String> dynamicVariables, Duration timeout) {
+        HttpRequest request = request(config, REGISTER_CALL_PATH, timeout)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(
-                        requestBody(from, to, dynamicVariables), StandardCharsets.UTF_8))
+                        requestBody(config, from, to, dynamicVariables), StandardCharsets.UTF_8))
                 .build();
         return parse(send(request, timeout, "register-call"));
     }
@@ -126,13 +146,12 @@ class ElevenLabsClient {
      *
      * @throws ElevenLabsException when it cannot be read; messages never quote the response
      */
-    Conversation fetchConversation(String conversationId) {
+    Conversation fetchConversation(VoicebotRuntimeConfig config, String conversationId) {
         if (conversationId == null || !CONVERSATION_ID.matcher(conversationId).matches()) {
             throw new ElevenLabsException("unusable conversation id");
         }
-        Duration timeout = properties.getReadTimeout().compareTo(MAX_LOOKUP_TIMEOUT) < 0
-                ? properties.getReadTimeout() : MAX_LOOKUP_TIMEOUT;
-        HttpRequest request = request(URI.create(apiRoot + CONVERSATIONS_PATH + conversationId), timeout)
+        Duration timeout = lookupTimeout();
+        HttpRequest request = request(config, CONVERSATIONS_PATH + conversationId, timeout)
                 .GET()
                 .build();
         JsonNode json;
@@ -155,9 +174,58 @@ class ElevenLabsClient {
                 reason.substring(0, Math.min(reason.length(), MAX_REASON_LENGTH)));
     }
 
-    private String requestBody(String from, String to, Map<String, String> dynamicVariables) {
+    /**
+     * Number of conversations in progress with the agent of the tenant, as ElevenLabs sees it (BE-329, informative).
+     *
+     * @throws ElevenLabsException when it cannot be read; messages never quote the response
+     */
+    long fetchLiveCount(VoicebotRuntimeConfig config) {
+        if (config == null || config.agentId() == null) {
+            throw new ElevenLabsException("voicebot configuration without region or agent");
+        }
+        Duration timeout = lookupTimeout();
+        HttpRequest request = request(config,
+                LIVE_COUNT_PATH + URLEncoder.encode(config.agentId(), StandardCharsets.UTF_8), timeout)
+                .GET()
+                .build();
+        JsonNode count;
+        try {
+            count = objectMapper.readTree(send(request, timeout, "live-count")).path("count");
+        } catch (JacksonException e) {
+            throw new ElevenLabsException("live-count did not return JSON");
+        }
+        if (!count.isIntegralNumber() || count.asLong() < 0) {
+            throw new ElevenLabsException("live-count returned no usable count");
+        }
+        return count.asLong();
+    }
+
+    /**
+     * Reads an agent with credentials that need not be saved (BE-330, connection test). Read-only: no call, no cost.
+     * The status is not interpreted here; the body holds the whole agent configuration and must not be logged.
+     *
+     * @throws ElevenLabsException on timeout or transport error (the cause tells which) or unusable arguments
+     */
+    HttpResponse<String> fetchAgent(VoicebotRegion region, String apiKey, String agentId) {
+        if (!VoicebotAgentIds.isValid(agentId)) {
+            throw new ElevenLabsException("unusable agent id");
+        }
+        Duration timeout = platform.getReadTimeout();
+        HttpRequest request = request(region, apiKey, AGENTS_PATH + agentId, timeout)
+                .GET()
+                .build();
+        return exchange(request, timeout, "get-agent");
+    }
+
+    private Duration lookupTimeout() {
+        return platform.getReadTimeout().compareTo(MAX_LOOKUP_TIMEOUT) < 0
+                ? platform.getReadTimeout() : MAX_LOOKUP_TIMEOUT;
+    }
+
+    private String requestBody(VoicebotRuntimeConfig config, String from, String to,
+                               Map<String, String> dynamicVariables) {
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("agent_id", properties.getAgentId());
+        body.put("agent_id", config.agentId());
         body.put("from_number", from);
         body.put("to_number", to);
         body.put("direction", "inbound");
@@ -166,17 +234,48 @@ class ElevenLabsClient {
         return objectMapper.writeValueAsString(body);
     }
 
-    private HttpRequest.Builder request(URI uri, Duration timeout) {
+    /**
+     * Address from the platform's region map of the tenant; key from the tenant's config. Messages of the exceptions
+     * thrown here never contain the key.
+     */
+    private HttpRequest.Builder request(VoicebotRuntimeConfig config, String path, Duration timeout) {
+        if (config == null || config.region() == null || config.agentId() == null || config.agentId().isBlank()) {
+            throw new ElevenLabsException("voicebot configuration without region or agent");
+        }
+        return request(config.region(), config.apiKey(), path, timeout);
+    }
+
+    private HttpRequest.Builder request(VoicebotRegion region, String apiKey, String path, Duration timeout) {
+        if (apiKey == null || !HEADER_SAFE.matcher(apiKey).matches()) {
+            throw new ElevenLabsException("voicebot configuration without a usable API key");
+        }
+        URI uri;
+        try {
+            uri = URI.create(platform.baseUrl(region) + path);
+        } catch (IllegalArgumentException e) {
+            // no cause: nothing to add, and the message must stay free of configuration data
+            throw new ElevenLabsException("no ElevenLabs base URL for the region of the tenant");
+        }
         return HttpRequest.newBuilder(uri)
-                .header(API_KEY_HEADER, properties.getApiKey())
+                .header(API_KEY_HEADER, apiKey)
                 .timeout(timeout);
     }
 
     /** @return the body of a 2xx response */
     private String send(HttpRequest request, Duration timeout, String operation) {
+        HttpResponse<String> response = exchange(request, timeout, operation);
+        int status = response.statusCode();
+        if (status < 200 || status >= 300) {
+            throw new ElevenLabsException(operation + " returned HTTP " + status, null, status >= 500);
+        }
+        return response.body();
+    }
+
+    private HttpResponse<String> exchange(HttpRequest request, Duration timeout, String operation) {
         // HttpRequest.timeout does not cover reading the body, so the wait on the future enforces the limit.
-        CompletableFuture<HttpResponse<String>> pending =
-                httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        AtomicBoolean tooLarge = new AtomicBoolean();
+        CompletableFuture<HttpResponse<String>> pending = httpClient.sendAsync(request,
+                info -> new CappedBody(HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8), tooLarge));
         HttpResponse<String> response;
         try {
             response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -184,6 +283,10 @@ class ElevenLabsClient {
             pending.cancel(true);
             throw new ElevenLabsException(operation + " timed out", e, true);
         } catch (ExecutionException e) {
+            if (tooLarge.get()) {
+                // no cause: not a transport problem
+                throw new ElevenLabsException(operation + " response too large");
+            }
             throw new ElevenLabsException(operation + " failed: " + e.getCause().getClass().getSimpleName(),
                     e.getCause(), true);
         } catch (InterruptedException e) {
@@ -191,11 +294,63 @@ class ElevenLabsClient {
             Thread.currentThread().interrupt();
             throw new ElevenLabsException(operation + " interrupted", e);
         }
-        int status = response.statusCode();
-        if (status < 200 || status >= 300) {
-            throw new ElevenLabsException(operation + " returned HTTP " + status, null, status >= 500);
+        return response;
+    }
+
+    /** Passes the body on up to {@link #MAX_RESPONSE_BYTES}; then cancels the exchange and fails it. */
+    private static final class CappedBody implements HttpResponse.BodySubscriber<String> {
+
+        private final HttpResponse.BodySubscriber<String> delegate;
+        private final AtomicBoolean tooLarge;
+        private Flow.Subscription subscription;
+        private long received;
+
+        CappedBody(HttpResponse.BodySubscriber<String> delegate, AtomicBoolean tooLarge) {
+            this.delegate = delegate;
+            this.tooLarge = tooLarge;
         }
-        return response.body();
+
+        @Override
+        public void onSubscribe(Flow.Subscription s) {
+            subscription = s;
+            delegate.onSubscribe(s);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            if (tooLarge.get()) {
+                return;
+            }
+            for (ByteBuffer buffer : buffers) {
+                received += buffer.remaining();
+            }
+            if (received > MAX_RESPONSE_BYTES) {
+                tooLarge.set(true);
+                subscription.cancel();
+                delegate.onError(new IOException("response body too large"));
+                return;
+            }
+            delegate.onNext(buffers);
+        }
+
+        @Override
+        public void onError(Throwable throwable) {
+            if (!tooLarge.get()) {
+                delegate.onError(throwable);
+            }
+        }
+
+        @Override
+        public void onComplete() {
+            if (!tooLarge.get()) {
+                delegate.onComplete();
+            }
+        }
+
+        @Override
+        public CompletionStage<String> getBody() {
+            return delegate.getBody();
+        }
     }
 
     /**

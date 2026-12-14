@@ -1008,3 +1008,102 @@ _None identified._ RLS: kolumna dziedziczy politykę `tenant_plugin_installation
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — Czysta, idempotentna i tania migracja z trafną decyzją o miękkim CHECK; do domknięcia: zapisać zaostrzenie CHECK jako ticket z konkretnymi krokami naprawczymi przed VALIDATE (W1/W2) oraz uaktualnić COMMENT licznika (R3).
+
+---
+
+## Review: V156__tenant_ai_agents_enabled.sql, V157__create_tenant_voicebot_config.sql, Db108Db109TenantVoicebotMigrationsTest.java (DB-108, DB-109, EPIC-35) — 2026-12-09
+
+Test uruchomiony na czysto (`mvn clean test -pl app -Dtest=Db108Db109TenantVoicebotMigrationsTest`): 9/9 PASS, lancuch 155 -> 157 stosuje sie bez bledow.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Zaden blocker; SQL jest poprawny, a testy przechodza.
+
+### ⚠️ Security Concerns
+- **V157 `chk_tvc_api_key_not_blank` (linia ~65)** CHECK `btrim(api_key_encrypted) <> ''` jest praktycznie martwy dla sciezki aplikacyjnej: `EncryptedStringConverter` zwraca base64(IV+ciphertext+tag), wiec zaszyfrowany pusty klucz NIE jest pustym tekstem. Pusty/biały klucz wpisany przez serwis przejdzie CHECK, a potem `chk_tvc_enabled_requires_complete` tez go przepusci. Dla `enabled=TRUE` ochrona przed "pustym kluczem" musi byc w walidacji BE-321 (odrzucenie blank PRZED szyfrowaniem). Zapisac to w opisie ticketu BE-321 i w komentarzu kolumny, zeby nikt nie liczyl, ze baza to lapie.
+- Brak innych uwag: sekrety oznaczone w COMMENT, jawny tool secret nie jest przechowywany, SHA-256 wymuszone na 32 bajty.
+
+### 🏗️ Architecture / Pattern Violations
+- **V157 `updated_by UUID` bez FK (S2, niski)** Rodzeństwo V136 (`tenant_campaign_archive_setting`) ma `updated_by UUID REFERENCES app_user(user_id) ON DELETE SET NULL`. Uzasadnienie w komentarzu ("usuniecie uzytkownika nie moze blokowac ani zmieniac konfiguracji") nie trzyma sie: `ON DELETE SET NULL` niczego nie blokuje, a `app_user` jest soft-delete, wiec fizyczne DELETE prawie nie wystepuje. Bez FK mozna zapisac UUID nieistniejacego uzytkownika (literowka, inny tenant). Albo ujednolicic z V136 (FK + SET NULL), albo przeformulowac komentarz na prawdziwy powod (np. SUPER_ADMIN/audyt, uzytkownik z innego tenanta). Test przybija stan "FK count == 1", wiec trzeba go zmienic razem z decyzja.
+- **V157 brak `is_deleted` i indeksu `(tenant_id, id)` (informacyjnie)** Niezmiennik projektu wymaga `is_deleted` i kompozytowego indeksu `(tenant_id, pk)`. Tabela singleton-per-tenant (jak `tenant_ai_config`, V136, V051) swiadomie je pomija i `UNIQUE (tenant_id)` pokrywa jedyny wzorzec dostepu - odstepstwo jest akceptowalne, ale komentarz naglowka mowi tylko o indeksie. Dopisac jedno zdanie "bez is_deleted: twardy DELETE + CASCADE z tenant, wiersz konfiguracji nie jest encja biznesowa". `RlsValidationService` tego nie sprawdza, wiec nic nie padnie.
+- **RLS - zgodne ze wzorcem.** Polityka identyczna z V136/V125 (`current_setting('app.current_tenant_id', TRUE)::uuid`, USING + WITH CHECK, ENABLE + FORCE). Lepsza niz `tenant_ai_config` (V064: stara nazwa GUC `app.tenant_id`, brak FORCE, brak WITH CHECK - martwa polityka, znany problem V090/V069). Jawny GRANT zbedny dzieki `ALTER DEFAULT PRIVILEGES` z V012 - test `has_table_privilege` to potwierdza. `RlsValidationService` wykrywa tabele dynamicznie (zapytanie `tenant_id NOT NULL`, nie lista), wiec rejestracja klasy jest automatyczna; test to weryfikuje (`findTenantClassTables().contains`).
+- **Zachowanie GUC (pytanie z zadania).** `''::uuid` rzuca 22P02: po pierwszym `SET LOCAL`/`set_config(..., true)` na polaczeniu GUC zostaje jako pusty string po commit/rollback, wiec polaczenie z puli bez ponownego ustawienia GUC daje blad, a nie 0 wierszy. Wzorzec jest ten sam we wszystkich tabelach z `current_setting('app.current_tenant_id', TRUE)::uuid` (35 plikow migracji, V125/V136 itd.), wiec V157 jest SPOJNA z reszta. To dzialanie fail-closed (blad glosny zamiast cichego "brak konfiguracji"), akceptowalne. Ryzyko praktyczne dotyczy sciezek bez kontekstu tenanta: webhook post-call (tenant z adresu) i wywolania tool escalate MUSZA ustawic GUC przed odczytem `tenant_voicebot_config`, inaczej dostana 22P02 -> 500, a nie 401/404. Nie zmieniac samej polityki (NULLIF rozjechaloby ja z reszta); udokumentowac w BE-319/BE-327.
+
+### 🔧 Improvements & Suggestions
+- **M1 (srednie) Test nie dowodzi izolacji na polaczeniu z puli z "zepsutym" GUC.** `table_rlsIsolationUnderAppUser` sprawdza "brak GUC" tylko na SWIEZYM polaczeniu (GUC nieustawiony -> NULL -> 0 wierszy), czyli dokladnie ten przypadek, ktory w produkcji nie wystepuje; realny przypadek (GUC = '' po wczesniejszej transakcji) zwraca 22P02 i nie jest pokryty, wiec raport o 22P02 nie ma testu regresyjnego. Dodac: `set_config('app.current_tenant_id', x, true)` w transakcji, commit, potem SELECT i `assertThat(sqlState).isEqualTo("22P02")` - to utrwala swiadomy kontrakt fail-closed i ostrzeze kazdego, kto zmieni polityke na NULLIF.
+- **M2 (srednie, lax) Okno rotacji nie jest spojne z `tool_secret_sha256` ani z `tool_secret_rotated_at`.** Pozwalaja: (a) `tool_secret_previous_sha256` ustawione przy `tool_secret_sha256 IS NULL` (poprzedni bez aktualnego), (b) poprzedni == aktualny (rotacja no-op, okno 24 h akceptuje ten sam sekret, bez efektu, ale tez bez sygnalu bledu), (c) `tool_secret_sha256` ustawione bez `tool_secret_rotated_at` (UI pokaze "nigdy"). Proponowane CHECK-i: `tool_secret_previous_sha256 IS NULL OR tool_secret_sha256 IS NOT NULL` oraz `(tool_secret_sha256 IS NULL) = (tool_secret_rotated_at IS NULL)`. Para `previous_sha256 <-> expires_at` jest poprawna i przetestowana.
+- **M3 `chk_tvc_enabled_requires_complete` - dobra scislosc, jedna luka.** Wymaga agent_id, api_key i tool_secret, a webhook secret jest celowo opcjonalny (poprawnie, powstaje po konfiguracji agenta w ElevenLabs; COMMENT mowi "post-call odrzucany do czasu ustawienia"). Skutek do odnotowania w BE: bot moze byc `enabled=TRUE` i przyjmowac rozmowy, a post-call (transkrypty, BE-307) bedzie odrzucany - to musi byc widoczne w statusie "konfiguracja kompletna" (UI/BE-321), inaczej admin zobaczy zielony bot bez transkryptow. Nie zmieniac CHECK.
+- **`max_concurrent_calls`: gorna granica 1000 - zostawic w aplikacji.** Uzasadnienie: jedyny writer to BE-321 pod RLS, granica jest polityka produktowa (moze sie zmienic bez migracji z `ACCESS EXCLUSIVE`), a `>= 0` w bazie lapie realny blad (ujemna wartosc zdejmowalaby limit w naiwnym `if (n > 0)`). Opcjonalnie luzny bezpiecznik typu `<= 100000` w bazie nie jest potrzebny; warunek: walidacja `@Max(1000)` + test BE oraz explicit obsluga 0 vs NULL w BE-327 (`NULL` = bez limitu, `0` = wstrzymany - latwo pomylic w `Integer` i `if (limit != null && limit > 0)`).
+- **`region VARCHAR(2)` + CHECK.** OK dla US/EU/IN/SG; kazdy nowy region ElevenLabs = migracja (komentarz kolumny to mowi). Spojne z `provider`. Brak uwag.
+- **Typ kolumn zaszyfrowanych.** `TEXT` jak w `tenant_ai_config.api_key_encrypted` i `EncryptedStringConverter` (base64 IV+ct+tag, rosnie z dlugoscia klucza) - poprawne, spojne, bez limitu dlugosci. `webhook_secret_encrypted` tak samo. Nie ma ryzyka obcinania.
+- **`version BIGINT NOT NULL DEFAULT 0` pod `@Version`.** Poprawne; Hibernate 7 przy `Long` wersja `0` jako start jest OK. Pamietac: zapisy natywne SQL (jesli powstana) musza sami inkrementowac `version` (test to robi recznie).
+- **Brak triggera `updated_at`.** Tak samo jak V136/V051, wiec spojne - `updated_at` musi ustawiac aplikacja (`@PreUpdate`/`@UpdateTimestamp`). Przy `@Version` wersja bedzie dzialac, ale `updated_at` nie zmieni sie przy zapisie natywnym.
+- **Numeracja i Flyway (V156/V157).** Najwyzsza na `origin/develop` = V155, `origin/main` jest dalej w tyle, wiec V156/V157 sa wolne. Ryzyko: DB-104/DB-106/DB-107 tez planuja migracje - kolizja numeru na rownoleglej galezi da `Found more than one migration with version`, a w prod `out-of-order: false` zablokuje start, gdy ktos wciagnie nizszy numer pozniej. Sprawdzic `git fetch` + liste plikow tuz przed merge/PR; nic nie edytuje zastosowanych migracji (V156/V157 sa nowymi plikami, V155 nietkniete).
+- **lock_timeout / idempotencja.** `SET LOCAL lock_timeout = '10s'` w transakcji Flyway jest poprawne i spojne z V150/V151/V154/V155. `ADD COLUMN ... NOT NULL DEFAULT FALSE` na PG 11+ bez przepisania tabeli, krotki ACCESS EXCLUSIVE na `tenant`. W V157 `REFERENCES tenant` bierze SHARE ROW EXCLUSIVE na `tenant` (kolejkuje zapisy do `tenant`, nie odczyty) - krotko, ale tez objete lock_timeout. Idempotencja: `CREATE TABLE IF NOT EXISTS` MASKUJE rozjazd ksztaltu (gdy tabela istnieje juz w innym ksztalcie, CHECK-i i kolumny nie zostana dodane, a migracja przejdzie) - przy czystym lancuchu nieistotne, ale nie nazywac tego "bezpiecznym retry" dla czesciowo zaaplikowanej bazy; Flyway i tak jest transakcyjny (DDL w PG jest transakcyjny), wiec stan polowiczny nie wystapi.
+- **ddl-auto: validate a brakujace pole w `Tenant`.** `validate` sprawdza tylko pola encji wzgledem bazy; dodatkowa kolumna `tenant.ai_agents_enabled` bez pola w encji NIE lamie startu (zweryfikowano: `Tenant.java` nie ma pola, a lancuch testowy przechodzi; test nie uruchamia kontekstu Hibernate, wiec to wniosek z semantyki validate, nie z uruchomienia). Odwrotnie byloby blokujace: pole w encji bez kolumny. Wazne dla rolloutu: wdrazac migracje PRZED kodem BE-319/320; przy rolling deploy stare instancje po V156 dalej dzialaja (kolumna ma DEFAULT), a `INSERT` tenanta ze starej instancji dostaje FALSE.
+- **Test: czy padnie przy usunieciu constraintu?** Tak dla wiekszosci: `assertViolates` wymaga wyjatku zawierajacego NAZWE konkretnego constraintu, wiec usuniecie `chk_tvc_*` (lub zmiana nazwy) = brak wyjatku = FAIL; `enabled` testowane trzema osobnymi insertami (po jednym brakujacym polu), przeciwnie do "OR" w CHECK, wiec zluzowanie warunku dla jednego pola zostanie wykryte; UPDATE-owy przypadek zamyka obejscie. Luki mutacyjne: (1) `assertViolates("tenant_voicebot_config", ... region NULL)` dopasowuje tylko nazwe tabeli, ktora jest w kazdym komunikacie - przechodzi przy KAZDYM naruszeniu (np. zepsutym CHECK), wiec nie dowodzi NOT NULL; zmienic na `"region"` lub sprawdzac SQLState 23502. (2) Brak asercji granicy `agent_id` dlugosci 100 (VARCHAR(100)) i `provider` 30 - trywialne, ale wymieniane w `table_structure` jako `character_maximum_length`, wiec ok. (3) `chk_tvc_api_key_not_blank` testuje tylko `''`, nie `'   '` (btrim). (4) `chk_tvc_tool_secret_prev_pair` ma oba kierunki - dobrze. (5) Zgodnie z M1 brak testu 22P02. (6) V156 nie ma testu, ze `ADD COLUMN IF NOT EXISTS` ponowne uruchomienie jest bezpieczne (idempotencja V156/V157 deklarowana w naglowku, nieprzetestowana) - dodac drugie `migrate()` z `repair`-owym wykonaniem skryptu SQL na gotowej bazie, jesli idempotencja ma byc twierdzeniem.
+- **Test: pinowanie po opisie migracji** (`"tenant ai agents enabled"`, `"create tenant voicebot config"`) jest odporne na kolejne tickety, ale kruche na zmiane nazwy pliku (rzuci `AssertionError`, glosno - akceptowalne).
+
+### ✅ Positive Observations
+- RLS lepsze niz sasiad `tenant_ai_config`: poprawna nazwa GUC, FORCE, WITH CHECK, plus test pod rola `app_user` bez BYPASSRLS obejmujacy SELECT/INSERT/UPDATE/DELETE cudzego tenanta i przepisanie `tenant_id` w UPDATE (WITH CHECK).
+- Decyzja o osobnej kolumnie `tenant.ai_agents_enabled` poza JSONB `config` (eskalacja uprawnien przez PATCH config dostepny dla ADMIN/SUPERVISOR) jest trafna i udokumentowana; backfill FALSE dowiedziony na bazie "pre" z istniejacym tenantem.
+- Brak przeciazonych kolumn: `previous_*` + para CHECK, osobne `tool_secret_rotated_at`, `region` jako wlasna kolumna zamiast wyprowadzania z URL (SSRF, OD-10).
+- Skrot SHA-256 `BYTEA` z `octet_length = 32` zamiast tekstu; sekret jawny nie jest przechowywany; kazdy sekret oznaczony w COMMENT.
+- Test na prawdziwym PG 16 z pelnym lancuchem Flyway, dynamiczny dobor wersji, sprawdza uprawnienia (brak TRUNCATE, brak GRANT dla PUBLIC) i walidator RLS.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Poprawne, spojne z V136/V125 migracje bez blockerow, a test realnie lapie usuniecie wiekszosci CHECK-ow; do domkniecia: dociagnac CHECK-i rotacji (M2), dodac test kontraktu 22P02 (M1), poprawic slaby `assertViolates` na region NULL, wyrownac `updated_by` z V136 lub poprawic uzasadnienie.
+
+### Status poprawek po review V156/V157 (2026-12-09)
+- **M1** ✅ test `table_reusedConnectionWithoutGucFailsClosed` (set_config + commit, odczyt bez GUC → 22P02); polityka bez NULLIF, identyczna z rodzeństwem.
+- **M2** ✅ CHECK-i `chk_tvc_tool_secret_prev_needs_current`, `chk_tvc_tool_secret_prev_differs` (poprzedni ≠ aktualny), `chk_tvc_tool_secret_rotated_pair` + testy każdej luki.
+- **M3** ✅ (bez zmiany CHECK) uwaga o ostrzeżeniu o braku sekretu webhooka dopisana w BE-321.
+- **Low 3 / Security** ✅ komentarz kolumny i tabeli: pusty klucz odrzuca aplikacja przed szyfrowaniem (uwaga w BE-321).
+- **S2** ✅ `updated_by` → FK `app_user(user_id) ON DELETE SET NULL` jak V136; test FK (liczba, SET NULL, odrzucenie obcego UUID).
+- **Luki testów** ✅ region NULL (SQLState 23502 + nazwa kolumny), przypadek `'   '` dla api_key, test idempotencji (ponowne zastosowanie SQL V156/V157); nagłówek V157: brak `is_deleted`/indeksu (singleton per tenant), brak triggera `updated_at`.
+- **Notatki BE** ✅ BE-319 (GUC przed każdym odczytem), BE-321 (blank key, ostrzeżenie o webhooku, 0 vs NULL, granica 1000 w aplikacji), BE-327 (0 vs NULL).
+- Weryfikacja: klasa testowa 12/12, razem z testami RLS/migracji 230 testów bez błędów (mvn, foreground).
+
+
+## Review: V158__create_contact_handover_data.sql (BE-345) — 2026-12-13
+
+### Bugs / Critical Issues
+_None identified._ `anonymize_customer` compared by script with the V146 body: only additions (counter, dry-run count, DELETE, two `counts` keys).
+
+### Security Concerns
+- **[pre-existing, V146/V158]** `anonymize_customer` does not touch `contact_event`: VOICEBOT stage metadata (`handoff_reason`, `handoff_summary`, `collected_data`, `ElevenLabsHandoffContext.java:89-91`) survives Art. 17. Needs its own ticket.
+
+### Architecture / Pattern Violations
+- **[V158:16-26]** No `is_deleted`; `captured_at` instead of `created_at`.
+
+### Improvements & Suggestions
+- **[V158:40-49]** Trigger runs under FORCE RLS without SECURITY DEFINER: a delete of `contact` by a non-BYPASSRLS owner without `app.current_tenant_id` silently leaves orphans. Current app delete paths set the GUC (`ContactRepository.deleteBatchOlderThan`, `deleteContacts`).
+
+### Positive Observations
+- FORCE RLS, fail-closed `NULLIF` policy, trigger instead of an impossible FK to the partitioned `contact`, `lock_timeout`.
+
+### Summary
+4.5/5 — correct and minimal migration.
+
+## Review: V160__gdpr_bot_data_in_contact_event_and_export.sql, GdprServiceImpl ZIP, GdprBotDataIntegrationTest (BE-346) — 2026-12-14
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Diff vs V158 (anonymize_customer) and V146 (export_customer_data) is purely additive; headers (STABLE/VOLATILE, no SECURITY DEFINER, search_path) unchanged; p_dry_run NULL guard kept.
+
+### ⚠️ Security Concerns
+- **V160 anonymize_customer** Only top-level keys handoff_reason/handoff_summary/collected_data/escalate_keys are removed. `termination_reason` (free text from ElevenLabs post-call) and `conversation_id` (links to transcript held at ElevenLabs) stay; low risk, document that art. 17 toward the processor is out of scope.
+- **Race:** a bot session still active during anonymization can re-merge collected_data afterwards (mergeMetadataOfLatest). Same class as handover_data; accept/document.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **V160 UPDATE/count** predicate (contact_id via unnest join + tenant_id, no started_at) cannot prune partitions: one idx_contact_event_contact probe per contact per partition. Acceptable (retention bounds partitions); `ev.contact_id = ANY(v_contact_ids)` would be simpler/more plannable.
+- **Export bot_stage_data** `jsonb_each(ev.metadata)` errors if metadata is a jsonb array containing a matching string (jsonb_exists_any is true for array elements). Theoretical; add `jsonb_typeof(ev.metadata)='object'` to both predicates.
+- **manifest.json** does not list handover_data/bot_stage_data counts.
+- COMMENT via obj_description concatenation is not re-run safe (appends again) and would null the comment if it were NULL; fine for Flyway once-only.
+
+### ✅ Positive Observations
+- tenant_id predicate on every new read/write, frozen subject set reused, idempotent (rows without keys not matched), counter shared by dry-run and real path, real tests as restricted role incl. cross-tenant and other-customer isolation, escalate_keys excluded from export.
+
+### Summary
+⭐⭐⭐⭐⭐ 4.5/5 — correct, minimal, well tested; only low-severity hardening items.

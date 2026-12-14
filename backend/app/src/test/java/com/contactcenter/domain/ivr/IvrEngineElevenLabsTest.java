@@ -5,6 +5,7 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.domain.voicebot.VoicebotAvailability;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSession;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService;
 import com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsEscalationService.Fallback;
@@ -35,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -59,6 +61,7 @@ class IvrEngineElevenLabsTest {
     private final QueueService queues = mock(QueueService.class);
     private final ContactEventService events = mock(ContactEventService.class);
     private final ElevenLabsVoicebot voicebot = mock(ElevenLabsVoicebot.class);
+    private final VoicebotAvailability availability = mock(VoicebotAvailability.class);
     private final ElevenLabsEscalationService escalation = mock(ElevenLabsEscalationService.class);
     private final InMemoryIvrPendingStateStore pending = new InMemoryIvrPendingStateStore();
     private final Map<String, String> redisData = new HashMap<>();
@@ -77,10 +80,11 @@ class IvrEngineElevenLabsTest {
                 mock(TelephonyAdapter.class), mock(RabbitTemplate.class), redis, mock(TaskScheduler.class),
                 JsonMappers.legacy(), events, pending);
         engine.elevenLabsVoicebot = voicebot;
+        engine.voicebotAvailability = availability;
         ObjectProvider<ElevenLabsEscalationService> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(escalation);
         engine.elevenLabsEscalation = provider;
-        when(voicebot.handles(TENANT)).thenReturn(true);
+        when(availability.isActive(TENANT)).thenReturn(true);
         when(queues.findQueueEntity(NODE_QUEUE, TENANT)).thenReturn(Optional.of(queue(NODE_QUEUE)));
         when(queues.getAllQueues(TENANT)).thenReturn(List.of(queue(DEFAULT_QUEUE)));
         tree(NODE_QUEUE.toString());
@@ -124,18 +128,21 @@ class IvrEngineElevenLabsTest {
     }
 
     @Test
-    @DisplayName("tenant PoC: TwiML z ElevenLabs bez zmian, TenantContext ustawiony tylko na czas przekazania")
+    @DisplayName("tenant aktywny w VoicebotAvailability: TwiML z ElevenLabs bez zmian, TenantContext ustawiony tylko na czas przekazania")
     void returnsAgentTwiml() {
         AtomicReference<UUID> contextTenant = new AtomicReference<>();
         when(voicebot.connect(any())).thenAnswer(i -> {
             contextTenant.set(TenantContext.getTenantIdOrNull());
-            return Optional.of(AGENT_TWIML);
+            return ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML);
         });
 
-        assertThat(start(CONTACT)).isEqualTo(AGENT_TWIML);
+        // BE-336: the node prompt is read before the agent
+        assertThat(start(CONTACT)).isEqualTo(
+                "<Response><Say language=\"pl-PL\">Prompt wezla</Say><Connect><Stream url=\"wss://x\"/></Connect></Response>");
 
         assertThat(captureHandoff()).isEqualTo(
-                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC"));
+                new ElevenLabsVoicebot.Handoff(TENANT, CONTACT, CALL, NODE_QUEUE, IVR, "PoC", "bot", 1,
+                        Map.of("bot_reason", "", "bot_summary", "")));
         assertThat(contextTenant.get()).isEqualTo(TENANT);
         assertThat(TenantContext.isSet()).isFalse();
         // the <Record> path opens the stage itself; here that is the handoff's job
@@ -145,32 +152,48 @@ class IvrEngineElevenLabsTest {
     @Test
     @DisplayName("komunikat z wezla PLAY_AUDIO jest doklejany takze do TwiML z ElevenLabs")
     void keepsPendingAudioPrompt() {
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
         pending.saveAudioPrompt(CALL, TENANT, "Dzien dobry");
 
-        assertThat(start(CONTACT)).startsWith(
-                "<Response><Say language=\"pl-PL\">Dzien dobry</Say><Connect>");
+        assertThat(start(CONTACT)).startsWith("<Response><Say language=\"pl-PL\">Dzien dobry</Say>"
+                + "<Say language=\"pl-PL\">Prompt wezla</Say><Connect>");
     }
 
     @Test
-    @DisplayName("flaga wylaczona (brak beana): dotychczasowy <Record>")
+    @DisplayName("kill switch platformy (brak beana ElevenLabsVoicebot): dotychczasowy <Record>, bez NPE i bez pytania "
+            + "o dostepnosc")
     void flagOff() {
         engine.elevenLabsVoicebot = null;
 
         assertRecordPath(start(CONTACT));
+        verify(availability, never()).isActive(any());
         org.mockito.InOrder stages = org.mockito.Mockito.inOrder(events);
         stages.verify(events).closeVoicebotIfOpen(CONTACT, TENANT);
         stages.verify(events).openVoicebot(CONTACT, TENANT, IVR, "PoC");
     }
 
     @Test
-    @DisplayName("inny tenant: dotychczasowy <Record>, bez wywolania ElevenLabs")
-    void otherTenant() {
-        when(voicebot.handles(TENANT)).thenReturn(false);
+    @DisplayName("BE-324: tenant nieaktywny (brak uprawnienia AI, enabled=false lub niekompletna konfiguracja): "
+            + "dotychczasowy <Record>, bez wywolania ElevenLabs")
+    void inactiveTenant() {
+        when(availability.isActive(TENANT)).thenReturn(false);
 
         assertRecordPath(start(CONTACT));
         verify(voicebot, never()).connect(any());
         verify(queues, never()).getAllQueues(any());
+    }
+
+    /** The session of the first (failed or skipped) attempt of the call: numbered, dated, no conversation (BE-339). */
+    private static ElevenLabsBotSession failedAttempt() {
+        return failedAttempt(1);
+    }
+
+    /** A skipped attempt (CAPACITY/PAUSED) carries no number: it is not a session (BE-339). */
+    private static ElevenLabsBotSession failedAttempt(int number) {
+        return org.mockito.ArgumentMatchers.argThat(session -> session != null
+                && session.tenantId().equals(TENANT) && session.contactId().equals(CONTACT)
+                && session.callSid().equals(CALL) && NODE_QUEUE.equals(session.queueId())
+                && session.conversationId() == null && session.sessionNumber() == number && session.startedAt() != null);
     }
 
     private void fallbackReturns(FallbackStatus status, String twiml) {
@@ -190,14 +213,14 @@ class IvrEngineElevenLabsTest {
     @DisplayName("BE-308: nieudane przekazanie lub wyjatek - kolejka wezla, nigdy <Record>")
     void handoffFailure() {
         fallbackReturns(FallbackStatus.QUEUED, "<Response><Dial/></Response>");
-        when(voicebot.connect(any())).thenReturn(Optional.empty());
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.notConnected(
+                ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE));
         assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
 
         when(voicebot.connect(any())).thenThrow(new IllegalStateException("boom"));
         assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
 
-        verify(escalation, times(2)).fallbackToQueue(
-                new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null), FallbackReason.BOT_UNAVAILABLE);
+        verify(escalation, times(2)).fallbackToQueue(failedAttempt(), eq(FallbackReason.BOT_UNAVAILABLE));
         verify(events, never()).openVoicebot(any(), any(), any(), any());
         assertThat(TenantContext.isSet()).isFalse();
     }
@@ -206,7 +229,8 @@ class IvrEngineElevenLabsTest {
     @DisplayName("BE-308: nie da sie zakolejkowac - przeprosiny i rozlaczenie")
     void handoffFailureWithoutQueue() {
         fallbackReturns(FallbackStatus.UNAVAILABLE, null);
-        when(voicebot.connect(any())).thenReturn(Optional.empty());
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.notConnected(
+                ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE));
 
         assertThat(start(CONTACT)).contains("Prosimy zadzwonić później").contains("<Hangup/>");
     }
@@ -215,11 +239,28 @@ class IvrEngineElevenLabsTest {
     @DisplayName("BE-308: przejsciowy blad kolejkowania - jedno ponowienie przez Redirect")
     void handoffFailureWithTransientError() {
         fallbackReturns(FallbackStatus.ERROR, null);
-        when(voicebot.connect(any())).thenReturn(Optional.empty());
-        when(voicebot.retryQueueingTwiml(new ElevenLabsBotSession(TENANT, CONTACT, CALL, NODE_QUEUE, null)))
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.notConnected(
+                ElevenLabsEscalationService.FallbackReason.BOT_UNAVAILABLE));
+        when(voicebot.retryQueueingTwiml(failedAttempt()))
                 .thenReturn(Optional.of("<Response><Redirect/></Response>"));
 
         assertThat(start(CONTACT)).isEqualTo("<Response><Redirect/></Response>");
+    }
+
+    @Test
+    @DisplayName("BE-328: powod odmowy bota (limit, pauza) trafia do kolejki wezla bez zmian")
+    void capacityAndPauseReasonsReachTheFallback() {
+        fallbackReturns(FallbackStatus.QUEUED, "<Response><Dial/></Response>");
+        when(voicebot.connect(any())).thenReturn(
+                ElevenLabsVoicebot.ConnectResult.notConnected(FallbackReason.CAPACITY_REACHED));
+        assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
+        when(voicebot.connect(any())).thenReturn(
+                ElevenLabsVoicebot.ConnectResult.notConnected(FallbackReason.BOT_PAUSED));
+        assertThat(start(CONTACT)).isEqualTo("<Response><Dial/></Response>");
+
+        verify(escalation).fallbackToQueue(failedAttempt(0), eq(FallbackReason.CAPACITY_REACHED));
+        verify(escalation).fallbackToQueue(failedAttempt(0), eq(FallbackReason.BOT_PAUSED));
+        verify(events, never()).openVoicebot(any(), any(), any(), any());
     }
 
     @Test
@@ -234,7 +275,7 @@ class IvrEngineElevenLabsTest {
     @DisplayName("wezel bez queueId: do sesji trafia domyslna kolejka")
     void defaultQueueWhenNodeHasNone() {
         tree(null);
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         start(CONTACT);
 
@@ -245,7 +286,7 @@ class IvrEngineElevenLabsTest {
     @DisplayName("queueId niebedacy UUID: domyslna kolejka")
     void defaultQueueWhenNodeQueueUnusable() {
         tree("not-a-uuid");
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         start(CONTACT);
 
@@ -256,7 +297,7 @@ class IvrEngineElevenLabsTest {
     @DisplayName("queueId wskazuje nieistniejaca kolejke: domyslna kolejka")
     void defaultQueueWhenNodeQueueMissing() {
         tree(UUID.randomUUID().toString());
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         start(CONTACT);
 
@@ -268,9 +309,9 @@ class IvrEngineElevenLabsTest {
     void noQueueAtAll() {
         tree(null);
         when(queues.getAllQueues(TENANT)).thenReturn(List.of());
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
-        assertThat(start(CONTACT)).isEqualTo(AGENT_TWIML);
+        assertThat(start(CONTACT)).contains("<Connect><Stream");
         assertThat(captureHandoff().queueId()).isNull();
     }
 
@@ -278,7 +319,7 @@ class IvrEngineElevenLabsTest {
     @DisplayName("istniejacy TenantContext wywolujacego (sciezka /dtmf) nie jest czyszczony")
     void keepsCallerTenantContext() {
         TenantContext.setTenantId(TENANT);
-        when(voicebot.connect(any())).thenReturn(Optional.of(AGENT_TWIML));
+        when(voicebot.connect(any())).thenReturn(ElevenLabsVoicebot.ConnectResult.connected(AGENT_TWIML));
 
         start(CONTACT);
 

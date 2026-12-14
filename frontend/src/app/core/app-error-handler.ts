@@ -12,6 +12,9 @@ export class AppErrorHandler implements ErrorHandler {
     // may already have handled the very same error object.
     if (this.appUpdate.handleChunkLoadError(error)) return;
 
+    // A failed log upload must not be logged through the same pipeline (feedback loop).
+    if (LoggingService.isLogUploadError(error)) return;
+
     const err = error instanceof Error ? error : new Error(String(error));
     this.loggingService.error(err.message || 'Unknown error', 'GlobalErrorHandler', err);
     // Also print to the console so developers see the full error in DevTools

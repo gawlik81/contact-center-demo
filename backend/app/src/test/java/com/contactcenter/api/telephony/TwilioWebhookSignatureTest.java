@@ -70,7 +70,8 @@ class TwilioWebhookSignatureTest {
     TwilioWebhookController controller = new TwilioWebhookController(
         adapter, ivrEngineService, routingService, mock(ContactService.class),
         mock(CustomerService.class), mock(TwilioRecordingDownloadService.class), properties,
-        new TwilioWebhookSignatureVerifier(properties, configService, baseUrl));
+        new TwilioWebhookSignatureVerifier(properties, configService, baseUrl),
+        org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class));
     ReflectionTestUtils.setField(controller, "appBaseUrl", baseUrl);
     return MockMvcBuilders.standaloneSetup(controller).build();
   }

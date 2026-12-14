@@ -13,6 +13,7 @@
   [class.sidenav--collapsed]="isCollapsed()"
   role="navigation"
   [attr.aria-label]="'nav.mainNav' | transloco"
+  (keydown)="onNavKeydown($event)"
 >
   <div class="sidenav__header">
     <span class="sidenav__title">{{ 'nav.menu' | transloco }}</span>
@@ -28,10 +29,11 @@
             class="sidenav__link sidenav__link--section"
             [class.sidenav__link--section-active]="isChildActive(item)"
             [attr.aria-label]="item.ariaLabel | transloco"
-            [attr.aria-expanded]="isCollapsed() ? null : isSectionExpanded(item.route) || isChildActive(item)"
+            [attr.aria-expanded]="isCollapsed() ? null : isGroupOpen(item)"
+            [attr.aria-controls]="!isCollapsed() && isGroupOpen(item) ? submenuId(item.route) : null"
             [attr.title]="isCollapsed() ? (item.label | transloco) : null"
             [attr.data-tooltip]="isCollapsed() ? (item.label | transloco) : null"
-            (click)="toggleSection(item.route)"
+            (click)="toggleSection(item)"
           >
             <svg class="sidenav__icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
               <path [attr.d]="item.svgPath" />
@@ -47,7 +49,7 @@
             }
             <svg
               class="sidenav__chevron"
-              [class.sidenav__chevron--open]="isSectionExpanded(item.route) || isChildActive(item)"
+              [class.sidenav__chevron--open]="isGroupOpen(item)"
               viewBox="0 0 24 24"
               fill="currentColor"
               aria-hidden="true"
@@ -57,34 +59,11 @@
             </svg>
           </button>
 
-          @if (!isCollapsed() && (isSectionExpanded(item.route) || isChildActive(item))) {
-            <ul class="sidenav__submenu" role="list">
-              @for (child of item.children; track child.route) {
-                <li class="sidenav__subitem" role="listitem">
-                  <a
-                    class="sidenav__sublink"
-                    [routerLink]="child.route"
-                    routerLinkActive="sidenav__sublink--active"
-                    [routerLinkActiveOptions]="{ exact: true }"
-                    [attr.aria-label]="child.ariaLabel | transloco"
-                    (click)="onLinkClick()"
-                    #crla="routerLinkActive"
-                    [attr.aria-current]="crla.isActive ? 'page' : null"
-                  >
-                    <svg
-                      class="sidenav__icon sidenav__icon--sm"
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      aria-hidden="true"
-                      focusable="false"
-                    >
-                      <path [attr.d]="child.svgPath" />
-                    </svg>
-                    <span class="sidenav__label">{{ child.label | transloco }}</span>
-                  </a>
-                </li>
-              }
-            </ul>
+          @if (!isCollapsed() && isGroupOpen(item)) {
+            <ng-container
+              [ngTemplateOutlet]="submenuTpl"
+              [ngTemplateOutletContext]="{ $implicit: item.children, level: 1, id: submenuId(item.route) }"
+            />
           }
         </li>
       } @else {
@@ -144,3 +123,71 @@
     </button>
   </div>
 </nav>
+
+<!-- Recursive submenu (FE-192: supports nested groups, e.g. Konfiguracja -> Konfiguracja AI -> Voicebot) -->
+<ng-template #submenuTpl let-children let-level="level" let-id="id">
+  <ul class="sidenav__submenu" [id]="id" [class.sidenav__submenu--nested]="level > 1" role="list">
+    @for (child of children; track child.route) {
+      <li class="sidenav__subitem" role="listitem">
+        @if (child.children && child.children.length > 0) {
+          <button
+            type="button"
+            class="sidenav__sublink sidenav__sublink--group"
+            [class.sidenav__sublink--group-active]="isChildActive(child)"
+            [attr.aria-label]="child.ariaLabel | transloco"
+            [attr.aria-expanded]="isGroupOpen(child)"
+            [attr.aria-controls]="isGroupOpen(child) ? submenuId(child.route) : null"
+            (click)="toggleSection(child)"
+          >
+            <svg
+              class="sidenav__icon sidenav__icon--sm"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path [attr.d]="child.svgPath" />
+            </svg>
+            <span class="sidenav__label">{{ child.label | transloco }}</span>
+            <svg
+              class="sidenav__chevron"
+              [class.sidenav__chevron--open]="isGroupOpen(child)"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" />
+            </svg>
+          </button>
+          @if (isGroupOpen(child)) {
+            <ng-container
+              [ngTemplateOutlet]="submenuTpl"
+              [ngTemplateOutletContext]="{ $implicit: child.children, level: level + 1, id: submenuId(child.route) }"
+            />
+          }
+        } @else {
+          <a
+            class="sidenav__sublink"
+            [routerLink]="child.route"
+            [class.sidenav__sublink--active]="isLinkActive(child.route)"
+            [attr.aria-label]="child.ariaLabel | transloco"
+            (click)="onLinkClick()"
+            [attr.aria-current]="isLinkActive(child.route) ? 'page' : null"
+          >
+            <svg
+              class="sidenav__icon sidenav__icon--sm"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path [attr.d]="child.svgPath" />
+            </svg>
+            <span class="sidenav__label">{{ child.label | transloco }}</span>
+          </a>
+        }
+      </li>
+    }
+  </ul>
+</ng-template>

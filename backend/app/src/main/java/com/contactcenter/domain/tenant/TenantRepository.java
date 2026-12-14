@@ -3,6 +3,7 @@ package com.contactcenter.domain.tenant;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -39,6 +40,27 @@ interface TenantRepository extends JpaRepository<Tenant, UUID> {
      */
     @Query("SELECT t.status FROM Tenant t WHERE t.id = :id")
     Optional<Tenant.TenantStatus> findStatusById(@Param("id") UUID id);
+
+    /**
+     * Uprawnienie platformy "agenci AI" (BE-319/BE-320) bez ładowania encji; pusty wynik = brak tenanta.
+     * Tabela {@code tenant} jest globalna (bez RLS), więc nie wymaga kontekstu tenanta.
+     */
+    @Query("SELECT t.aiAgentsEnabled FROM Tenant t WHERE t.id = :id")
+    Optional<Boolean> findAiAgentsEnabledById(@Param("id") UUID id);
+
+    /**
+     * Turns the "AI agents" permission on, only when it is off (atomic; BE-331 legacy import).
+     *
+     * @return 1 when the row changed, 0 when it was already on or the tenant does not exist
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Tenant t SET t.aiAgentsEnabled = true, t.updatedAt = :now "
+            + "WHERE t.id = :id AND t.aiAgentsEnabled = false")
+    int enableAiAgentsIfDisabled(@Param("id") UUID id, @Param("now") Instant now);
+
+    /** All tenant ids (global table, no RLS): the cheap "does this tenant exist at all" set of the voicebot webhooks. */
+    @Query("SELECT t.id FROM Tenant t")
+    List<UUID> findAllIds();
 
     /**
      * Sprawdza unikalność nazwy tenanta (case-insensitive).
@@ -105,7 +127,7 @@ interface TenantRepository extends JpaRepository<Tenant, UUID> {
      * @return lista pasujących tenantów posortowana po name ASC
      */
     @Query(value = """
-            SELECT tenant_id, config, created_at, name, status, updated_at
+            SELECT tenant_id, ai_agents_enabled, config, created_at, name, status, updated_at
             FROM   tenant
             WHERE  (CAST(:name AS TEXT) IS NULL OR LOWER(name) LIKE LOWER('%' || CAST(:name AS TEXT) || '%'))
               AND  (CAST(:status AS TEXT) IS NULL OR status::TEXT = CAST(:status AS TEXT))
@@ -120,7 +142,7 @@ interface TenantRepository extends JpaRepository<Tenant, UUID> {
      * Paginowana wersja {@link #findAllByOptionalFilters} – do użycia przez list endpoint API.
      */
     @Query(value = """
-            SELECT tenant_id, config, created_at, name, status, updated_at
+            SELECT tenant_id, ai_agents_enabled, config, created_at, name, status, updated_at
             FROM   tenant
             WHERE  (CAST(:name AS TEXT) IS NULL OR LOWER(name) LIKE LOWER('%' || CAST(:name AS TEXT) || '%'))
               AND  (CAST(:status AS TEXT) IS NULL OR status::TEXT = CAST(:status AS TEXT))

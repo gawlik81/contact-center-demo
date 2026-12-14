@@ -27,6 +27,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -45,13 +47,13 @@ class ElevenLabsPostCallServiceTest {
     private final ElevenLabsBotSessionStore store = mock(ElevenLabsBotSessionStore.class);
     private final ContactService contacts = mock(ContactService.class);
     private final ContactEventService events = mock(ContactEventService.class);
+    private final com.contactcenter.domain.voicebot.VoicebotSlotService slots =
+            mock(com.contactcenter.domain.voicebot.VoicebotSlotService.class);
     private ElevenLabsPostCallService service;
 
     @BeforeEach
     void setUp() {
-        ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
-        properties.setTenantId(TENANT);
-        service = new ElevenLabsPostCallService(properties, store, contacts, events, new ObjectMapper());
+        service = new ElevenLabsPostCallService(store, contacts, events, new ObjectMapper(), slots);
     }
 
     private void session(UUID tenant, String conversationId) {
@@ -98,12 +100,34 @@ class ElevenLabsPostCallServiceTest {
 
         verify(contacts).saveTranscriptionIfAbsent(CONTACT, TENANT,
                 "Bot: Dzień dobry\nKlient: tajny numer 123", "pl", Instant.parse("2026-12-08T10:00:00.123456Z"));
-        verify(events).mergeVoicebotMetadataOrThrow(CONTACT, TENANT, Map.of(
+        verify(events).mergeVoicebotMetadataOrThrow(CONTACT, TENANT, 0, Map.of(
                 "conversation_id", "conv_1", "call_duration_secs", 42, "cost", 296,
                 "termination_reason", "end_call tool was called."));
         assertThat(context.get()).isEqualTo(TENANT);
         assertThat(TenantContext.getTenantIdOrNull()).isNull();
         assertThat(output.getAll()).doesNotContain("tajny numer").doesNotContain("Dzień dobry");
+    }
+
+    @Test
+    @DisplayName("BE-324: sesja innego tenanta B: zapis pod TenantContext B i z tenantId B, nic pod tenantem A")
+    void storesUnderTheTenantOfTheSession() {
+        UUID tenantB = UUID.randomUUID();
+        session(tenantB, "conv_1");
+        when(contacts.findContactEntity(CONTACT, tenantB)).thenReturn(Optional.of(Contact.builder()
+                .contactId(CONTACT).startedAt(STARTED).channelMetadata(Map.of("sip_call_id", "CA1")).build()));
+        AtomicReference<UUID> context = new AtomicReference<>();
+        when(contacts.saveTranscriptionIfAbsent(any(), any(), any(), any(), any())).thenAnswer(i -> {
+            context.set(TenantContext.getTenantIdOrNull());
+            return true;
+        });
+
+        service.process(event("post_call_transcription", "conv_1"));
+
+        assertThat(context.get()).isEqualTo(tenantB);
+        verify(contacts).saveTranscriptionIfAbsent(eq(CONTACT), eq(tenantB), any(), any(), any());
+        verify(events).mergeVoicebotMetadataOrThrow(eq(CONTACT), eq(tenantB), anyInt(), any());
+        verify(contacts, never()).findContactEntity(CONTACT, TENANT);
+        assertThat(TenantContext.getTenantIdOrNull()).isNull();
     }
 
     private String storedTranscript(String role, String message) {
@@ -186,15 +210,29 @@ class ElevenLabsPostCallServiceTest {
     }
 
     @Test
-    @DisplayName("nieznana sesja, sesja innego tenanta lub inna rozmowa: bez zapisu")
+    @DisplayName("nieznana sesja lub inna rozmowa: bez zapisu (BE-324: tenant wynika z sesji)")
     void foreignConversation() {
-        service.process(event("post_call_transcription", "conv_1"));
-        session(UUID.randomUUID(), "conv_1");
         service.process(event("post_call_transcription", "conv_1"));
         session(TENANT, "conv_1");
         service.process(event("post_call_transcription", "conv_other"));
 
         verifyNoInteractions(contacts, events);
+    }
+
+    @Test
+    @DisplayName("BE-326: tenant z adresu = tenant sesji: zapis; inny tenant: nic nie jest czytane ani zapisywane, WARN bez tresci")
+    void expectedTenantMustOwnTheSession(CapturedOutput output) {
+        session(TENANT, "conv_1");
+        contactExists();
+
+        service.process(UUID.randomUUID(), event("post_call_transcription", "conv_1"));
+
+        verifyNoInteractions(contacts, events);
+        assertThat(output.getAll()).contains("session of another tenant").doesNotContain("tajny numer");
+
+        service.process(TENANT, event("post_call_transcription", "conv_1"));
+
+        verify(contacts).saveTranscriptionIfAbsent(eq(CONTACT), eq(TENANT), any(), any(), any());
     }
 
     @Test
@@ -226,7 +264,7 @@ class ElevenLabsPostCallServiceTest {
     void noVoicebotStage(CapturedOutput output) {
         session(TENANT, "conv_1");
         contactExists();
-        when(events.mergeVoicebotMetadataOrThrow(any(), any(), any())).thenReturn(false);
+        when(events.mergeVoicebotMetadataOrThrow(any(), any(), anyInt(), any())).thenReturn(false);
 
         service.process(event("post_call_transcription", "conv_1"));
 
@@ -239,7 +277,7 @@ class ElevenLabsPostCallServiceTest {
     void metadataFailure() {
         session(TENANT, "conv_1");
         contactExists();
-        when(events.mergeVoicebotMetadataOrThrow(any(), any(), any())).thenThrow(new IllegalStateException("db"));
+        when(events.mergeVoicebotMetadataOrThrow(any(), any(), anyInt(), any())).thenThrow(new IllegalStateException("db"));
 
         assertThatThrownBy(() -> service.process(event("post_call_transcription", "conv_1")))
                 .isInstanceOf(IllegalStateException.class);
@@ -258,5 +296,30 @@ class ElevenLabsPostCallServiceTest {
                 .isInstanceOf(IllegalStateException.class);
         assertThat(TenantContext.getTenantIdOrNull()).isNull();
         verifyNoInteractions(events);
+    }
+
+    @Test
+    @DisplayName("BE-328: post-call zwalnia slot tenanta sesji (zabezpieczenie bez stream-end), takze gdy zapis rzuca (redelivery)")
+    void releasesTheSlot() {
+        session(TENANT, "conv_1");
+        contactExists();
+        service.process(event("post_call_transcription", "conv_1"));
+        org.mockito.Mockito.verify(slots).release(TENANT, "CA1");
+
+        when(contacts.findContactEntity(CONTACT, TENANT)).thenThrow(new IllegalStateException("db down"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.process(event("post_call_transcription", "conv_1")))
+                .isInstanceOf(IllegalStateException.class);
+        org.mockito.Mockito.verify(slots, org.mockito.Mockito.times(2)).release(TENANT, "CA1");
+    }
+
+    @Test
+    @DisplayName("BE-328: nieznana sesja, inny tenant z adresu i inny typ zdarzenia nie zwalniaja niczego")
+    void ignoredDeliveriesReleaseNothing() {
+        service.process(event("post_call_transcription", "conv_1"));
+        service.process(event("post_call_audio", "conv_1"));
+        session(UUID.randomUUID(), "conv_1");
+        service.process(TENANT, event("post_call_transcription", "conv_1"));
+
+        org.mockito.Mockito.verifyNoInteractions(slots);
     }
 }

@@ -10,7 +10,14 @@ package com.contactcenter.infrastructure.cache;
 public enum CacheInvalidationChannel {
 
     /** {@code TwilioTelephonyAdapter.clientCache}: per-tenant {@code TwilioRestClient}. */
-    TWILIO_CLIENT("cc:cache:invalidate:twilio-client");
+    TWILIO_CLIENT("cc:cache:invalidate:twilio-client"),
+
+    /**
+     * {@code VoicebotConfigProvider} caches (BE-319): the per-tenant voicebot configuration and the platform permission
+     * {@code tenant.ai_agents_enabled}. The cached values hold decrypted secrets, so they stay in process memory; only the
+     * tenantId travels over Redis.
+     */
+    VOICEBOT_CONFIG("cc:cache:invalidate:voicebot-config");
 
     private final String redisChannel;
 

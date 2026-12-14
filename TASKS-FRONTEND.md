@@ -54,11 +54,12 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-28 | Per-Tenant Plugin (Extension) System | 6 | 0 | 0 | 0 | 6 | ✅ Zakończony |
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
-| EPIC-32 | UX i dostępność stanowiska agenta | 41 | 0 | 16 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
+| EPIC-32 | UX i dostępność stanowiska agenta | 42 | 0 | 15 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
-| Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 8 | 0 | 1 | 0 | 9 | 🔧 W toku |
-| **Razem** | | **168** | **0** | **26** | **1** | **195** |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 5 | 2 | 1 | 0 | 8 | 🔧 W toku |
+| Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
+| **Razem** | | **175** | **2** | **25** | **1** | **203** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -107,7 +108,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-158 – SCSS modalu szczegółów kontaktu 12,82 kB przekracza budżet 12 kB (ostrzeżenie `anyComponentStyle`) — wydzielić dalsze fragmenty — ⬜ (Do zrobienia; wynik FE-156; backlog, nie blokuje epiku; Could Have, S)
 - FE-159 – Interceptor błędów czyta `body.message`/`body.error`, a pozostałe handlery ProblemDetail wysyłają tylko `detail` — dodać `detail` jako fallback — ✅ (2026-11-05, tura 69; kolejność `message` → `detail` → `error` (świadome odstępstwo: 422 `ResourceLimitExceeded` ma kod maszynowy w `error`), `detail` tylko dla 4xx, guard `usableServerText`; po BE-163 ✅)
 - FE-160 – Brak testu parytetu kluczy i18n między językami (pl/en/de/uk) — dodać test — ✅ (Ukończone 2026-11-12, tura 76, razem z FE-168; CR 4/5; wynik CR FE-156; backlog, nie blokuje epiku; Could Have, S)
-- FE-161 – [DECYZJA PO/security] `allow-popups-to-escape-sandbox` dla linków z maili: strony otwierane z linków dziedziczą sandbox bez skryptów (logowania/SPA mogą nie działać) — ⬜ (Do zrobienia; wynik FE-157; backlog, nie blokuje epiku; Could Have, XS/S)
+- FE-161 – [DECYZJA PO/security] `allow-popups-to-escape-sandbox` dla linków z maili: strony otwierane z linków dziedziczą sandbox bez skryptów (logowania/SPA mogą nie działać) — ✅ (Ukończone 2026-12-07, decyzja B: bez kodu; wynik FE-157; Could Have, XS/S)
 - FE-162 – [DECYZJA UX/security] Opcja „pokaż obrazy” dla wiadomości e-mail (zdalne obrazy zablokowane CSP po FE-157) — ⬜ (Do zrobienia; wynik FE-157 / R1; backlog, nie blokuje epiku; Could Have, S)
 - FE-163 – Uzgodnienie limitów kart na froncie (`MAX_ASYNC_TABS`, `MAX_TOTAL_TABS`) z limitem backendu `queue.max_concurrent_contacts_per_agent` (per kolejka, domyślnie 3) + tabela kontraktu BE/FE — ✅ (Ukończone 2026-11-08, tura 74 dopisek 2; CR 3,5/5; wynik BE-156 ✅; backlog, nie blokuje epiku; follow-up: FE-149 ⬜ częściowo, FE-167)
 - FE-165 – Panel admin-metrics: widoczny stan żywotności ETL (`status` ERROR / zastały `lastRunAt`, odpowiednik alertów `JOB_ERROR`/`JOB_STALE`) obok `lagMinutes` — ✅ (Ukończone 2026-11-12, tura 75 cd. 2; CR 4/5; follow-up FE-168 ✅ (tura 76); wynik CR BE-212; backlog, nie blokuje epiku; Could Have, S)
@@ -141,7 +142,18 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 **EPIC-34 – PoC voicebota ElevenLabs**
 
-- FE-191 – Szczegóły kontaktu: sekcja „Transkrypt” — 🔧 (W toku; zaimplementowane 2026-12-08, czeka na code review i BE-313)
+- FE-191 – Szczegóły kontaktu: sekcja „Transkrypt” — ✅ (Ukończone 2026-12-08)
+
+**EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych**
+
+- FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli (sidenav, trzeci poziom; Must, M; OD-13) — ✅ (Ukończone 2026-12-09)
+- FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety (jednorazowy ekran rotacji), limit rozmów równoległych, adresy do wklejenia w ElevenLabs (po BE-321, BE-322, FE-192; Must, M) — ✅ (Ukończone)
+- FE-194 – Strona „Voicebot”: „Testuj połączenie”, karta wykorzystania limitu, stany (po BE-329, BE-330, FE-193; Should, S) — 🔧 (W trakcie: kod, testy i poprawki po code review gotowe, czeka na sprawdzenie właściciela na local-demo)
+- FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta, `SUPER_ADMIN` (po BE-320; Must, S) — 🔧 (W trakcie: kod i testy gotowe, czeka na sprawdzenie właściciela na local-demo)
+- FE-196 – Edytor IVR: węzeł `VOICEBOT` zgodny z trybem bota (nazwa, podpowiedzi, dosłowne `<b>`, ostrzeżenia; po BE-336; Should, S) — ✅ (Ukończone 2026-12-12)
+- FE-197 – Edytor IVR: zmienne bota `bot_*` (deklaracja w węźle, podpowiadanie `$`, `IF`, `SWITCH`; po BE-337, BE-340, FE-196; Must, M) — ✅ (Ukończone 2026-12-13)
+- FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie (po BE-345; Should, S) — ✅ (Ukończone 2026-12-14)
+- FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy (Should, S) — ⬜ (Do zrobienia)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -5959,7 +5971,7 @@ Nie zgadywałem że działa — DTO i przepływ zweryfikowane statycznie (kod ź
 
 ## EPIC-32 – UX i dostępność stanowiska agenta
 
-**Ukończone 41/57** (✅ 41 · 🔧 0 · ⬜ 16 · 🚫 0; poprawka po turze 83, BE-272/FE-184/FE-185 (2026-12-05, gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane): FE-184 ✅ i FE-185 ✅ (+2 ✅ / −2 ⬜, mianownik bez zmian); nowy BE-273 w `TASKS-BACKEND.md`, nowy DB-107 w `TASKS-DATABASE.md`; następne wolne BE-274, FE-186, DB-108; wcześniej poprawka po turze 83, BE-270/BE-201 (2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmerge'owane do `develop` w PR #92, merge 38e4206b): nowe FE-184 i FE-185 ⬜ (+2 ⬜, +2 w mianowniku; follow-upy BE-201); zmiany FE z BE-201 (R1: filtr kanału w raportach, wspólny `report-channel.model.ts`) wykonane w tamtym tickecie BE bez osobnego ticketu FE; następne wolne BE-273, FE-186, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-268/FE-182 (2026-12-04): bez zmian w EPIC-32 FE (FE-182 ✅ i FE-172 ✅ w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, BE-254/FE-152 (2026-12-04): FE-152 ✅ oraz nowy FE-183 w EPIC-32 (nowy FE-182 w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, FE-179/FE-180 (2026-12-03): bez zmian w EPIC-32 FE (FE-179 i FE-180 ✅ oraz nowy FE-181 w EPIC-33); następne wolne FE-182; wcześniej poprawka po turze 83, BE-238 (2026-12-03): bez zmian w EPIC-32 FE (nowe FE-179 i FE-180 w EPIC-33); następne wolne FE-181; wcześniej poprawka po turze 83, FE-178 (2026-12-03): bez zmian w EPIC-32 FE (FE-178 ✅ w EPIC-33); następne wolne FE-179; wcześniej poprawka po turze 83, BE-237 (2026-12-03): bez zmian w EPIC-32 FE (nowy FE-178 w EPIC-33); następne wolne FE-179; wcześniej tura 82 (2026-11-26): bez zmian w EPIC-32 FE (FE-173 ✅ i nowe FE-174…FE-176 w EPIC-33); następne wolne FE-177; wcześniej tura 81 (2026-11-25): bez zmian w EPIC-32 FE (nowy FE-173 w EPIC-33); następne wolne FE-174; wcześniej tura 80 (2026-11-19): bez zmian w EPIC-32 FE (FE-171 ✅ oraz nowy FE-172 w EPIC-33); następne wolne FE-173; wcześniej tura 79 (2026-11-14): bez zmian w EPIC-32 FE (FE-169 ✅ i FE-170 ✅ oraz nowy FE-171 w EPIC-33); następne wolne FE-172; wcześniej tura 78 (2026-11-14): bez zmian w EPIC-32 FE (nowe FE-169 i FE-170 trafiły do EPIC-33; FE-168 leży w tej sekcji pliku, ale jego epik to EPIC-32); następne wolne FE-171; wcześniej tura 77 (2026-11-13): bez zmian FE (zamknięte BE-171/172/224/196, DB-090/099; nowe BE-225…228); następne wolne FE-169; wcześniej tura 76 (2026-11-12): FE-168 ✅ (linia żywotności ETL z pola serwera BE-223 ✅, region `aria-live`) i FE-160 ✅ (test parytetu kluczy i18n, domknięty razem z FE-168); następne wolne FE-169; wcześniej tura 75 cd. 2 (2026-11-12): FE-165 ✅, nowy FE-168 ⬜ (zależy od BE-223); następne wolne FE-169; wcześniej tura 74 dopisek 2 (2026-11-08): FE-163 ✅, FE-149 ⬜ (częściowo zrealizowane w FE-163; korekta: wcześniej błędnie ✅), nowy FE-167 ⬜; wcześniej tura 74 (2026-11-08): FE-164 ✅, nowy FE-166 ⬜; FE-165 dołożony w turze 73 (dopisek 2, 2026-11-07, wynik CR BE-212) jako ⬜ backlog; rekoncyliacja tabeli (EPIC-32 było 33/16/49 przy faktycznych 33/17/50); FE-163 dołożony w turze 72, 2026-11-07, jako ⬜ backlog; FE-164 dołożony w turze 73, 2026-11-07, jako ⬜ backlog) — status epiku: ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia). FE-127, FE-128 i FE-129 ✅ zdjęły ostatnie blokery. **Backlog epiku pozostaje otwarty (⬜), epiku nie blokował:** FE-137…FE-140, FE-142, FE-144, FE-146, FE-149, FE-151, FE-152, FE-154, FE-158, FE-160…FE-162 oraz BE-156, BE-159, BE-165…BE-170, BE-196…BE-203 (FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ i BE-163 ✅ zamknięte w turze 69; BE-164 ✅ i FE-156 ✅ zamknięte w turze 68; BE-161 ✅, BE-162 ✅ i FE-148 ✅ zamknięte w turze 65; FE-130 ✅, FE-135 ✅, BE-153 ✅ i BE-154 ✅ zamknięte w turze 66; precedens: EPIC-30 — zamknięty z otwartymi ⬜ DB-069/BE-137). **Wynik:** audyt `/impeccable audit` 12/20 → 15/20 (niedobór 1 pkt wobec celu ≥ 16 zaakceptowany przez właściciela, R1), krytyka 17/40 → 30/40, 0 × P0/P1. **Dług weryfikacji ręcznej (niewykonany):** czytnik ekranu (m.in. `tablist` z `aria-owns`, regiony live), prawdziwe połączenie Twilio/ACW (otwarte kryterium FE-114), emulacja `prefers-reduced-motion` (→ FE-142), ekrany admina/supervisora (wymagają MFA w local-demo: podpowiedzi umiejętności, napisy ról, walidacje po zmianie języka, toasty kolejki; FE-126/FE-127/FE-128), przegląd tłumaczeń de/uk przez native speakera (dług z FE-113).
+**Ukończone 42/57** (✅ 42 · 🔧 0 · ⬜ 15 · 🚫 0; korekta 2026-12-10: FE-161 ✅ (decyzja 2026-12-07) nie był policzony; poprawka po turze 83, BE-272/FE-184/FE-185 (2026-12-05, gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane): FE-184 ✅ i FE-185 ✅ (+2 ✅ / −2 ⬜, mianownik bez zmian); nowy BE-273 w `TASKS-BACKEND.md`, nowy DB-107 w `TASKS-DATABASE.md`; następne wolne BE-274, FE-186, DB-108; wcześniej poprawka po turze 83, BE-270/BE-201 (2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmerge'owane do `develop` w PR #92, merge 38e4206b): nowe FE-184 i FE-185 ⬜ (+2 ⬜, +2 w mianowniku; follow-upy BE-201); zmiany FE z BE-201 (R1: filtr kanału w raportach, wspólny `report-channel.model.ts`) wykonane w tamtym tickecie BE bez osobnego ticketu FE; następne wolne BE-273, FE-186, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-268/FE-182 (2026-12-04): bez zmian w EPIC-32 FE (FE-182 ✅ i FE-172 ✅ w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, BE-254/FE-152 (2026-12-04): FE-152 ✅ oraz nowy FE-183 w EPIC-32 (nowy FE-182 w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, FE-179/FE-180 (2026-12-03): bez zmian w EPIC-32 FE (FE-179 i FE-180 ✅ oraz nowy FE-181 w EPIC-33); następne wolne FE-182; wcześniej poprawka po turze 83, BE-238 (2026-12-03): bez zmian w EPIC-32 FE (nowe FE-179 i FE-180 w EPIC-33); następne wolne FE-181; wcześniej poprawka po turze 83, FE-178 (2026-12-03): bez zmian w EPIC-32 FE (FE-178 ✅ w EPIC-33); następne wolne FE-179; wcześniej poprawka po turze 83, BE-237 (2026-12-03): bez zmian w EPIC-32 FE (nowy FE-178 w EPIC-33); następne wolne FE-179; wcześniej tura 82 (2026-11-26): bez zmian w EPIC-32 FE (FE-173 ✅ i nowe FE-174…FE-176 w EPIC-33); następne wolne FE-177; wcześniej tura 81 (2026-11-25): bez zmian w EPIC-32 FE (nowy FE-173 w EPIC-33); następne wolne FE-174; wcześniej tura 80 (2026-11-19): bez zmian w EPIC-32 FE (FE-171 ✅ oraz nowy FE-172 w EPIC-33); następne wolne FE-173; wcześniej tura 79 (2026-11-14): bez zmian w EPIC-32 FE (FE-169 ✅ i FE-170 ✅ oraz nowy FE-171 w EPIC-33); następne wolne FE-172; wcześniej tura 78 (2026-11-14): bez zmian w EPIC-32 FE (nowe FE-169 i FE-170 trafiły do EPIC-33; FE-168 leży w tej sekcji pliku, ale jego epik to EPIC-32); następne wolne FE-171; wcześniej tura 77 (2026-11-13): bez zmian FE (zamknięte BE-171/172/224/196, DB-090/099; nowe BE-225…228); następne wolne FE-169; wcześniej tura 76 (2026-11-12): FE-168 ✅ (linia żywotności ETL z pola serwera BE-223 ✅, region `aria-live`) i FE-160 ✅ (test parytetu kluczy i18n, domknięty razem z FE-168); następne wolne FE-169; wcześniej tura 75 cd. 2 (2026-11-12): FE-165 ✅, nowy FE-168 ⬜ (zależy od BE-223); następne wolne FE-169; wcześniej tura 74 dopisek 2 (2026-11-08): FE-163 ✅, FE-149 ⬜ (częściowo zrealizowane w FE-163; korekta: wcześniej błędnie ✅), nowy FE-167 ⬜; wcześniej tura 74 (2026-11-08): FE-164 ✅, nowy FE-166 ⬜; FE-165 dołożony w turze 73 (dopisek 2, 2026-11-07, wynik CR BE-212) jako ⬜ backlog; rekoncyliacja tabeli (EPIC-32 było 33/16/49 przy faktycznych 33/17/50); FE-163 dołożony w turze 72, 2026-11-07, jako ⬜ backlog; FE-164 dołożony w turze 73, 2026-11-07, jako ⬜ backlog) — status epiku: ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia). FE-127, FE-128 i FE-129 ✅ zdjęły ostatnie blokery. **Backlog epiku pozostaje otwarty (⬜), epiku nie blokował:** FE-137…FE-140, FE-142, FE-144, FE-146, FE-149, FE-151, FE-152, FE-154, FE-158, FE-160…FE-162 oraz BE-156, BE-159, BE-165…BE-170, BE-196…BE-203 (FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ i BE-163 ✅ zamknięte w turze 69; BE-164 ✅ i FE-156 ✅ zamknięte w turze 68; BE-161 ✅, BE-162 ✅ i FE-148 ✅ zamknięte w turze 65; FE-130 ✅, FE-135 ✅, BE-153 ✅ i BE-154 ✅ zamknięte w turze 66; precedens: EPIC-30 — zamknięty z otwartymi ⬜ DB-069/BE-137). **Wynik:** audyt `/impeccable audit` 12/20 → 15/20 (niedobór 1 pkt wobec celu ≥ 16 zaakceptowany przez właściciela, R1), krytyka 17/40 → 30/40, 0 × P0/P1. **Dług weryfikacji ręcznej (niewykonany):** czytnik ekranu (m.in. `tablist` z `aria-owns`, regiony live), prawdziwe połączenie Twilio/ACW (otwarte kryterium FE-114), emulacja `prefers-reduced-motion` (→ FE-142), ekrany admina/supervisora (wymagają MFA w local-demo: podpowiedzi umiejętności, napisy ról, walidacje po zmianie języka, toasty kolejki; FE-126/FE-127/FE-128), przegląd tłumaczeń de/uk przez native speakera (dług z FE-113).
 
 > Źródło: krytyka `/impeccable critique` z 2026-10-21 (`.impeccable/critique/2026-10-21T18-41-51Z__frontend-src-app-features-agent.md`, 17/40, 2 × P0, 3 × P1), audyt `/impeccable audit` z 2026-10-22 (12/20 „Acceptable”; 4 × P1, P2, P3), review `CR-FRONTEND.md` „Review: Agent surface — hardening momentu połączenia przychodzącego” (2026-10-21, 3,5/5), `PRODUCT.md` (agent ma pierwszeństwo; WCAG 2.1 AA; pełna obsługa z klawiatury; „żaden tekst nie na sztywno w jednym języku”) i `DESIGN.md` (The Lamp Rule, The Token-Only Rule, The One Family Rule, The Flat-at-Rest Rule; `.impeccable/design.json`). Zakres wg decyzji właściciela: „Wszystko”; priorytet „Moment dzwonienia” (zrobiony — FE-114); ACW/dyspozycja ma być **stanem karty kontaktu (niemodalnym)**, nie blokującą nakładką; skróty: Ctrl+Alt+Enter odbierz, Ctrl+Alt+Backspace rozłącz/odrzuć, Ctrl+Alt+M wycisz, `?` ściąga.
 > **Zakres:** wyłącznie frontend (powierzchnia `agent` + shell). Tickety BE epiku (w `TASKS-BACKEND.md`): BE-153 (`statusSince`, tura 50) oraz z tury 51 BE-154 (zdarzenie WS nowej wiadomości), BE-155 (BUG: kanał social nie dociera do agenta), BE-156 (limit równoległych kontaktów w routingu). Pytanie o backend dla FE-122 rozstrzygnięte w briefie (2026-10-23): ACW dokańcza otwarte kontakty, bez zmian BE. Pytanie o backend dla FE-136 rozstrzygnięte w turze 52 (2026-10-23): ticket BE-157 (lista aktywnych kontaktów agenta). Tura 55 (2026-10-29): dołożony BE-160 (`POST /api/contacts/{id}/release`, ✅) — zależność FE-132 → BE-160.
@@ -8428,7 +8440,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Złożoność:** S
 **Zależy od:** BE-301 (GO), BE-306 (kontrakt metadanych)
 **Status:** ✅ Ukończone (2026-12-08; EPIC-34): `app-voicebot-context`; testy, `impeccable harden`, code review, potwierdzenie właściciela w działającej aplikacji. Znane ograniczenia z CR (bez ticketów): kontekst nie przechodzi na nowy kontakt po transferze; komunikat FALLBACK może się nie pojawić przy bardzo szybkim przydziale; drobne uwagi fokus/układ/czytnik ekranu
-**Blokuje:** BE-310
+**Blokuje:** BE-310, FE-198
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/agent/`)
 
 **Opis:** Dla karty kontaktu telefonicznego w Agent Desktop pobrać istniejące `GET /api/contacts/{id}/events` (`ContactService#getContactEvents`) i, gdy etap `VOICEBOT` ma `bot_provider="ELEVENLABS"`, pokazać zwarty panel: powód eskalacji, streszczenie, zebrane dane (klucz–wartość). Bez nowego endpointu; transkrypt bota poza zakresem. Standalone component z prefiksem `app-`, `signal()`/`computed()`, teksty przez Transloco (wszystkie języki w repo), treści z bota renderowane wyłącznie jako tekst.
@@ -8469,7 +8481,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - [ ] Testy Vitest; `npm run lint` i `format:check` zielone
 
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
-**Zależności:** `Zależy od` BE-301, BE-306; `Blokuje` BE-310.
+**Zależności:** `Zależy od` BE-301, BE-306; `Blokuje` BE-310, FE-198.
 
 ---
 
@@ -8502,6 +8514,218 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Nie wchodzi w zakres:** edycja, wyszukiwanie, eksport i kopiowanie; synchronizacja z nagraniem; transkrypt w panelu aktywnej rozmowy (FE-190); przenoszenie transkryptu na kontakt po transferze.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
 **Zależności:** `Zależy od` BE-313; `Blokuje` brak.
+
+---
+
+## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
+
+**Ukończone 5/8** (✅ 5 · 🔧 2 · ⬜ 1 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota), FE-198 (dane z IVR i od bota w panelu agenta), FE-199 (ostrzeżenie przed przeładowaniem karty w rozmowie; ⬜). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+
+### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): zagnieżdżone menu Konfiguracja AI → Podsumowania rozmów / Voicebot (ADMIN), strona Voicebot to zaślepka do podmiany w FE-193 przed merge; testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09); nie oglądane jeszcze w przeglądarce
+**Blokuje:** FE-193
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable layout` na `frontend/src/app/shared/components/sidenav/`)
+
+**Opis:** Dziś „Konfiguracja AI” (`nav.settingsAiConfig`, `/supervisor/settings/ai-config`) jest liściem pod „Konfiguracja”; sidenav obsługuje jeden poziom `children`. Zmienić „Konfiguracja AI” w grupę z dwoma pozycjami: „Podsumowania rozmów” (istniejąca strona, trasa `/supervisor/settings/ai-config` bez zmiany adresu — zakładki użytkowników nie przestają działać) i „Voicebot” (nowa trasa `/supervisor/settings/ai-config/voicebot`, lazy `loadComponent`, `roles: ['ADMIN']` i `roleGuard`, breadcrumb). Wymaga obsługi trzeciego poziomu w `sidenav.component` (rekurencyjny render `children`, `aria-expanded`, obsługa klawiaturą, zachowanie w zwiniętym sidenavie, aktywna ścieżka rozwija grupę). Jeśli właściciel wybierze wariant zakładek (OD-13), zakres zmienia się na zakładki na stronie `ai-config` z tymi samymi trasami. Komponent strony z FE-193 może być na tym etapie pustym szkieletem. Klucze `nav.*` w `pl`, `en`, `de`, `uk`.
+
+**Kryteria akceptacji:**
+- [ ] Menu „Konfiguracja → Konfiguracja AI” rozwija się i pokazuje „Podsumowania rozmów” oraz „Voicebot”; widoczne wyłącznie dla roli `ADMIN` (jak dziś)
+- [ ] Bezpośrednie wejście na `/supervisor/settings/ai-config` (zakładka z poprzedniej wersji) nadal otwiera podsumowania; `SUPERVISOR` wchodzący na `/…/voicebot` zostaje przekierowany jak przy innych stronach tylko dla `ADMIN`
+- [ ] Nawigacja klawiaturą (strzałki/Enter/Esc), `aria-expanded`, poprawne podświetlenie aktywnej pozycji także w zwiniętym sidenavie; brak regresji pozostałych grup menu
+- [ ] Teksty przez Transloco w `pl`, `en`, `de`, `uk` (`frontend/public/i18n/`)
+- [ ] Testy Vitest (sidenav: filtrowanie ról, rozwijanie, aktywna trasa); `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` brak; `Blokuje` FE-193.
+
+---
+
+### FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety, adresy do wklejenia w ElevenLabs
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-321, BE-322, FE-192
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): formularz, sekrety (jednorazowy ekran rotacji), limit, adresy do wklejenia; testy, code review (4/5, uwagi poprawione), `/verify`; do sprawdzenia ręcznie w przeglądarce: motyw jasny/ciemny, klawiatura, długie teksty DE
+**Blokuje:** FE-194
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable shape` do zaprojektowania układu, następnie `impeccable:impeccable harden` na `frontend/src/app/features/supervisor/pages/voicebot-config/`)
+
+**Opis:** Standalone component `app-voicebot-config` (`signal()`/`computed()`, `ReactiveForms`, serwis `voicebot-config.service.ts` wzorowany na `ai-config.service.ts`). Sekcje: (1) stan — przełącznik „Obsługa przez voicebota” (wyłączony i z wyjaśnieniem, gdy `aiAgentsAllowed=false`: „Agenci AI nie są włączeni dla Twojej organizacji — skontaktuj się z dostawcą”); (2) połączenie z ElevenLabs — `agentId`, klucz API (pole hasła, maskowana wartość z API, puste = bez zmiany, jak w `ai-config`), (3) sekrety — tool secret: stan „ustawiony / data rotacji” i akcja „Wygeneruj nowy” z potwierdzeniem; nowy sekret pokazany **jeden raz** w oknie z kopiowaniem do schowka i ostrzeżeniem (po zamknięciu nieodzyskiwalny; stary działa 24 h), sekret webhooka: pole do wklejenia i stan „ustawiony”; (4) limity — `maxConcurrentCalls` (liczba ≥ 0) z przełącznikiem „Bez limitu tenanta” (wtedy pole nieaktywne) i podpowiedzią: 0 = wszystkie rozmowy do konsultantów, powyżej limitu rozmówca trafia do kolejki z krótkim komunikatem; pokazać `effectiveMaxConcurrentCalls`, gdy sufit platformy jest niższy; (5) „Dane do wklejenia w ElevenLabs” — `toolEscalateUrl`, nazwa nagłówka sekretu, `postCallUrl`, nazwa zmiennej `cc_session_token` z przyciskami kopiowania. Walidacja zgodna z backendem (BE-321), błędy pól i błąd 409 (konflikt wersji → komunikat „Konfiguracja została zmieniona przez inną osobę”, przeładowanie; brak uprawnienia AI) z mapowaniem kodów. Zapis tylko dla `ADMIN`. Informacja dla administratora, że tenant odpowiada za poinformowanie rozmówców o rozmowie z AI i nagrywaniu (tekst, bez własnej logiki). Sekrety nigdy w `localStorage`, logach konsoli ani w stanie po zamknięciu okna rotacji; pole klucza z `autocomplete="off"`. **Region (wynik BE-318, OD-10):** pole „Region” (lista `US`/`EU`/`IN`/`SG`, domyślnie `US`) obok `agentId` i klucza API, z podpowiedzią, że regiony inne niż US wymagają konta Enterprise w ElevenLabs, że klucz jest związany z regionem (klucz z innego regionu nie zadziała) i że klucz powinien mieć uprawnienia odczytu i zapisu Agents (convai) — dokładny zestaw do potwierdzenia w BE-318. Instrukcja dla administratora w sekcji „Dane do wklejenia”: utworzyć w swoim workspace webhook post-call, przypisać go agentowi i wkleić jego sekret (każdy tenant ma własnego agenta i webhook).
+
+**Uwagi z code review FE-192 (2026-12-09):**
+- Strona-szkielet `VoicebotPageComponent` (`pages/settings/voicebot/`) MUSI zostać zastąpiona przed merge gałęzi `feature/tenant-voicebot-config`: pozycja menu „Voicebot” jest już widoczna dla ADMIN-ów tenanta i prowadzi do pustej strony (F6/F7).
+- Do rozstrzygnięcia: tytuł istniejącej strony `supervisor.settings.aiConfig.title` („Konfiguracja AI”) nie pasuje do pozycji menu „Podsumowania rozmów”; rozważyć zmianę tytułu strony (F8).
+- Zwinięty sidenav (ikony) nie pokazuje podmenu żadnej grupy; dojście do „Voicebot” wymaga rozwiniętego sidenava (F6).
+
+**Kryteria akceptacji:**
+- [ ] Pusta konfiguracja: formularz utworzenia; zapis tworzy konfigurację; ponowne wejście pokazuje maskę klucza i stany sekretów, nigdy wartości
+- [ ] Przy `aiAgentsAllowed=false` przełącznik i zapis „włączony” zablokowane, reszta pól edytowalna lub tylko do odczytu (jedno zachowanie, spójne z backendem), z czytelnym wyjaśnieniem
+- [ ] Rotacja tool secret: jednorazowy ekran z kopiowaniem; po zamknięciu wartość znika z pamięci komponentu; nowa rotacja wymaga potwierdzenia
+- [ ] Limit: 0, liczba dodatnia i „bez limitu” poprawnie wysyłane (`null` vs `0` rozróżnione); wartość ujemna/nienumeryczna odrzucona w formularzu
+- [ ] Konflikt wersji, 400, 403 i błąd sieci mają osobne, zrozumiałe komunikaty; zapis blokuje podwójne kliknięcie
+- [ ] Dostępność: etykiety, opisy błędów powiązane z polami, kolejność fokusu, okno sekretu jako dialog z pułapką fokusu i zwrotem fokusu; kontrast zgodny z pozostałymi stronami ustawień
+- [ ] Teksty przez Transloco w `pl`, `en`, `de`, `uk` (klucze `voicebotConfig.*`); testy Vitest (formularz, maskowanie, `null` vs `0`, rotacja); `npm run lint` i `format:check` zielone
+- [ ] Pole „Region” wysyłane i odczytywane z API, domyślnie `US`, walidacja zgodna z BE-321; tekst o Enterprise widoczny przy regionach innych niż `US`
+- [ ] Teksty pola Region i podpowiedzi o uprawnieniach klucza w `pl`, `en`, `de`, `uk`
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo, potwierdzenie właściciela.
+**Zależności:** `Zależy od` BE-321, BE-322, FE-192; `Blokuje` FE-194.
+
+---
+
+### FE-194 – Strona „Voicebot”: „Testuj połączenie”, wykorzystanie limitu i stany
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-329, BE-330, FE-193
+**Status:** 🔧 W trakcie (2026-12-10; EPIC-35): implementacja i testy gotowe (`impeccable harden`, detector bez uwag), code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m7 (bez drugiego przeglądu); czeka na sprawdzenie przez właściciela w przeglądarce na local-demo. Przy `aiAgentsAllowed=false` przycisk „Usuń konfigurację” z FE-193 pozostaje aktywny (sprzątanie danych). Karta wykorzystania po 401 (pełna awaria Redis) czeka 5 min do kolejnej próby
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable polish` na `frontend/src/app/features/supervisor/pages/voicebot-config/`)
+
+**Opis:** (1) Przycisk „Testuj połączenie” (`POST /api/supervisor/voicebot-config/test`, wzorzec strony Twilio): stan ładowania, wynik z `success`/`errorCode` zamapowany na komunikaty (zły klucz, nie znaleziono agenta, timeout, brak konfiguracji, zbyt wiele prób); test może użyć wartości z formularza przed zapisem (bez przechowywania). Komunikat, że test nie wykonuje rozmowy i nie generuje kosztów. (2) Karta „Wykorzystanie”: aktywne rozmowy z botem i limit (`GET …/usage`), liczba rozmów przekazanych do konsultantów z powodu limitu dziś i w 7 dniach, informacja gdy sufit platformy jest osiągnięty, odświeżanie ręczne i okresowe (wolne, np. 15 s, tylko przy widocznej karcie; zatrzymanie po wyjściu ze strony). `available=false` → neutralny komunikat „dane chwilowo niedostępne”. (3) Spójne stany: ładowanie (szkielet), błąd pobrania z ponowieniem, stan „wyłączone” (brak uprawnienia AI) z wyszarzonymi akcjami testu i wykorzystania. **Ostrzeżenia z testu połączenia (wynik BE-318, kody z BE-330):** oprócz `success`/`errorCode` wyświetlić listę `warnings` jako czytelne, nieblokujące komunikaty: `BURST_ENABLED` (burst ElevenLabs włączony — rozmowy ponad limit planu kosztują 2x), `QUEUEING_ENABLED` (kolejka ElevenLabs włączona — zalecane wyłączenie, rozmowy mają czekać w kolejce konsultantów), `AGENT_LIMIT_BELOW_OURS` (limit agenta niższy niż ustawiony tu limit rozmów równoległych), `NO_POST_CALL_WEBHOOK` i `TRANSCRIPT_EVENT_MISSING` (transkrypty nie będą zapisywane); nieznany kod → ogólny komunikat, nie błąd. Błąd `UNAUTHORIZED` zawiera podpowiedź o uprawnieniach klucza i regionie. Karta wykorzystania pokazuje nasz licznik względem naszego limitu; opcjonalne `providerLiveCount` oznaczyć jako „po stronie ElevenLabs, orientacyjnie”, bez zapisu typu „X z Y” dla limitu ElevenLabs.
+
+**Zmiana regionu (decyzja właściciela, 2026-12-10, backend gotowy):** `PUT …/voicebot-config` odrzuca zmianę `region` bez nowego `apiKey` (400, `errors.apiKey`), bo zapisany klucz nie może trafić do innego regionu. Formularz po zmianie regionu (gdy `apiKeyConfigured=true`) wymaga wpisania klucza (walidator i podpowiedź w `pl`, `en`, `de`, `uk`); powrót do zapisanego regionu zdejmuje wymóg. Przy okazji wyrównać walidator `agentId` do `[A-Za-z0-9_-]{1,100}` i tekst błędu (dziś „bez spacji i znaków sterujących”).
+
+**Kryteria akceptacji:**
+- [x] Zmiana regionu bez wpisanego klucza blokuje zapis z czytelnym komunikatem przy polu klucza; błąd serwera `errors.apiKey` też trafia pod to pole
+- [x] Test połączenia pokazuje wynik dla każdego `errorCode`; wielokrotne kliknięcie nie wysyła równoległych żądań; błąd sieci nie jest mylony z wynikiem testu
+- [x] Karta wykorzystania pokazuje wartości z API i poprawnie obsługuje limit `null` („bez limitu tenanta”), `0` („wstrzymany”) oraz `available=false`
+- [x] Odświeżanie nie działa w tle (karta nieaktywna / strona opuszczona), brak wycieku subskrypcji (test)
+- [x] Stan wyłączony przy `aiAgentsAllowed=false`: brak aktywnych przycisków wywołujących API
+- [x] Teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+- [x] Każdy kod ostrzeżenia ma przetłumaczony komunikat w `pl`, `en`, `de`, `uk`; nieznany kod nie powoduje błędu; ostrzeżenia nie blokują zapisu
+- [x] `providerLiveCount` nieobecne → brak pola na karcie (bez błędu); wartość opisana jako orientacyjna
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-329, BE-330, FE-193; `Blokuje` brak.
+
+---
+
+### FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta (`SUPER_ADMIN`)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-320
+**Status:** 🔧 W trakcie (2026-12-10; EPIC-35): przełącznik w oknach dodawania i edycji tenanta, kolumna „Agenci AI” na liście, potwierdzenie przy wyłączaniu; testy, lint, format i build zielone (`impeccable clarify`, detector bez uwag); code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m5 (bez drugiego przeglądu); czeka na sprawdzenie przez właściciela w przeglądarce na local-demo
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable clarify` na `frontend/src/app/features/tenants/`)
+
+**Opis:** W `tenant-edit-modal` (i, jeśli ma sens, `tenant-add-modal` z domyślną wartością wyłączoną) dodać przełącznik „Obsługa przez agentów AI” zasilający `PATCH /api/tenants/{id}` (`aiAgentsEnabled`), rozszerzyć `tenant.model.ts`, pokazać stan w liście/szczegółach tenanta. Tekst pomocy: włączenie udostępnia administratorowi tenanta stronę Konfiguracja AI → Voicebot; wyłączenie nie przerywa trwających rozmów, a nowe trafiają do konsultantów. Widoczne tylko dla `SUPER_ADMIN` (jak reszta modala).
+
+**Kryteria akceptacji:**
+- [ ] Przełącznik odzwierciedla wartość z API i zapisuje zmianę; domyślnie wyłączony dla nowych tenantów
+- [ ] Zmiana wymaga potwierdzenia przy wyłączaniu (tekst o skutkach); błąd zapisu nie zmienia stanu w UI
+- [ ] Teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-320; `Blokuje` brak.
+
+---
+
+### FE-196 – Edytor IVR: węzeł `VOICEBOT` opisany zgodnie z trybem bota (nazwa, podpowiedzi, ostrzeżenia)
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-336
+**Status:** ✅ Ukończone (2026-12-12; EPIC-35): implementacja i testy (`impeccable clarify`), code review (`CR-FRONTEND.md`, 4/5, poprawki 5/5), ostrzeżenie o `escalate` tylko gdy da się dojść do `HANGUP`, a nie da się do kolejki (decyzja właściciela); zamknięty przez właściciela
+**Blokuje:** FE-197
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable clarify` na `frontend/src/app/features/supervisor/pages/ivr/ivr-editor/`)
+
+**Opis:** Edytor opisuje węzeł `VOICEBOT` tak, jakby zawsze działała ścieżka Whisper. Zmiany:
+1. **Tryb bota.** Edytor pobiera `GET /api/ivr/voicebot-mode` (BE-336; role `SUPERVISOR` i `ADMIN`): `ELEVENLABS_AGENT` albo `ASR_NLU`. Nie używać `GET /api/supervisor/voicebot-config` (tylko `ADMIN`). Podczas ładowania i po błędzie pokazywać teksty neutralne (bez zgadywania trybu), edytor i zapis działają dalej.
+2. **Nazwa.** Węzeł, legenda i paleta: „Voicebot” zamiast „Voicebot ASR/NLU” (`supervisor.ivrNodeLabels.VOICEBOT`); plakietka na węźle (dziś na sztywno „ASR + NLU” w szablonie) zależna od trybu: „Agent ElevenLabs” / „ASR + NLU” / ukryta.
+3. **Podpowiedzi per tryb.** `ELEVENLABS_AGENT`: `next` = po zakończeniu rozmowy przez bota (puste: rozłączenie); `escalate` = gdy bot przekazuje do konsultanta (puste: kolejka węzła, potem domyślna); `fallback` = bot niedostępny, limit lub błąd (puste: komunikat i kolejka); komunikat TTS = odtwarzany przed połączeniem z botem, powitanie agenta ustawia się w ElevenLabs; rozmówca może wrócić do bota, do 3 sesji w połączeniu, potem kolejka (BE-339; jeśli FE-196 wejdzie przed BE-339, tekst mówi o jednej sesji). `ASR_NLU`: obecne znaczenie (puste `next` = domyślna kolejka). Dotyczy też `voicebotEscalateHint`, `voicebotFallbackHint`, etykiety pola promptu i opcji pustej kolejki (dziś „— brak (użyj węzła escalate) —”).
+4. **Dosłowne `<b>`.** Teksty `voicebotNextHint`, `voicebotEscalateNode`, `voicebotFallbackNode` zawierają `<b>`, a są wstawiane interpolacją. Usunąć znaczniki z tłumaczeń i zbudować wyróżnienie w szablonie (np. lista definicji), bez `innerHTML`.
+5. **Ostrzeżenia przy zapisie.** W trybie `ELEVENLABS_AGENT` wyjścia są opcjonalne: brak `next`/`escalate`/`fallback` nie daje ostrzeżenia (dziś `warnVoicebotNo*` w `validateDefinition`). W trybie `ASR_NLU` zostają, z opisem skutku. W obu trybach nadal ostrzegać o celu wskazującym nieistniejący węzeł (`warnOptionBroken`). W trybie `ELEVENLABS_AGENT` dodać ostrzeżenie, gdy cel `escalate` nie ma żadnej drogi do `QUEUE_TRANSFER` (zgodnie z OD-21 w BE-336).
+
+**Kryteria akceptacji:**
+- [ ] Nazwa i plakietka węzła zgodne z trybem; `SUPERVISOR` i `ADMIN` widzą to samo bez błędu 403
+- [ ] Podpowiedzi poprawne w obu trybach; w panelu `VOICEBOT` nie widać znaczników HTML
+- [ ] Agent ElevenLabs: zapis drzewa z pustymi wyjściami bez ostrzeżeń; ostrzeżenia o zerwanym odwołaniu i o `escalate` bez drogi do kolejki działają
+- [ ] Błąd `voicebot-mode` nie blokuje edycji ani zapisu
+- [ ] Teksty w `pl`, `en`, `de`, `uk` (`frontend/public/i18n`); motyw jasny i ciemny; testy Vitest; `npm run lint` i `format:check` zielone
+
+**Ryzyko wdrożeniowe:** od BE-336 podpięte wyjścia zaczynają działać także dla agenta ElevenLabs. Drzewo demo prowadzi wszystkie trzy wyjścia do węzłów audio: **przed wdrożeniem przejrzeć drzewa z węzłem `VOICEBOT`** (FE-196 wdrażać razem z BE-336).
+
+**Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-336; `Blokuje` FE-197.
+
+---
+
+### FE-197 – Edytor IVR: zmienne bota (`bot_*`) w węźle `VOICEBOT`, podpowiadaniu `$`, `IF` i `SWITCH`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-337, BE-340, FE-196
+**Status:** ✅ Ukończone (2026-12-13; EPIC-35): implementacja i testy (`impeccable harden`), code review (`CR-FRONTEND.md`, 4,5/5) z poprawionymi uwagami, poprawiony zbędny `\` w podpowiedziach zmiennych; sprawdzony i zamknięty przez właściciela
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/supervisor/pages/ivr/ivr-editor/`)
+
+**Opis:**
+1. W panelu węzła `VOICEBOT` (tryb `ELEVENLABS_AGENT`) lista „Dane zbierane przez bota” (`bot_variables`, BE-337): dodawanie i usuwanie kluczy, walidacja jak w BE-337, podgląd nazwy `${bot_<klucz>}`, informacja, że klucze muszą być identyczne z polami `collected_data` agenta. Pole przechodzi przez model i mapowanie API (`ivr.model.ts`, `toApiDefinition`) bez utraty przy zapisie.
+2. `availableVariables` (dziś tylko `COLLECT_DTMF` i `SET`) obejmuje `bot_reason`, `bot_summary` i zadeklarowane `bot_<klucz>` z węzłów `VOICEBOT`, w trybie `ELEVENLABS_AGENT`.
+3. Pole nazwy zmiennej w `IF` i `SWITCH` (dziś wolny tekst) dostaje te same podpowiedzi (`datalist` lub odpowiednik), nadal pozwala wpisać własną nazwę.
+4. Opis przy `bot_variables`: w prompcie agenta można ich użyć jako `{{bot_<klucz>}}` przy ponownej sesji (BE-340). Opisy: `bot_reason`/`bot_summary` mają wartość tylko po eskalacji; pozostałe po `next`/`fallback` wymagają narzędzia `save_data` (BE-338) i mogą być puste.
+5. Ostrzeżenia: `SET`/`COLLECT_DTMF` ze zmienną na `bot_` (nadpisałaby daną bota); odwołanie do niezadeklarowanej `bot_*`; `MATCHES_REGEX` z `bot_*` we wzorcu.
+6. Strona Konfiguracja AI → Voicebot: adres narzędzia `save_data` do skopiowania (gdy BE-338 udostępni pole), obok adresu `escalate`.
+7. W panelu węzła `VOICEBOT` druga lista „Dane przekazywane do bota” (`bot_input_variables`, BE-340): wybór ze zmiennych drzewa (`COLLECT_DTMF`, `SET`) lub wpisanie nazwy, domyślnie pusta, podgląd `{{ivr_<nazwa>}}`, widoczna informacja, że wartości trafiają do dostawcy bota (dane osobowe; nie wybierać PIN-ów, haseł, numerów kart). Pole zachowane przy zapisie.
+
+**Kryteria akceptacji:**
+- [ ] Zadeklarowane klucze zapisują się i wracają po ponownym otwarciu drzewa
+- [ ] Zmienne bota podpowiadane w komunikatach, `value`, `compare_value`, `IF` i `SWITCH`
+- [ ] Lista `bot_input_variables` zapisuje się i wraca, domyślnie pusta, z informacją o danych osobowych
+- [ ] Walidacja kluczy i trzy ostrzeżenia działają; tryb `ASR_NLU` bez zmian
+- [ ] Teksty w `pl`, `en`, `de`, `uk`; dostępność z klawiatury; testy Vitest; `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-337, BE-340, FE-196; `Blokuje` brak.
+
+---
+
+### FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-345, FE-190
+**Status:** ✅ Ukończone (2026-12-14; EPIC-35): dane połączone z kontekstem od bota (FE-190) w panelu rozmowy, testy, code review (`CR-FRONTEND.md`, 4/5, uwagi poprawione); próba na local-demo przeszła (przeładowanie strony rozłącza rozmowę: patrz FE-199); zamknięty przez właściciela
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable shape` na panel agenta)
+
+**Opis:** Przy przekazanej rozmowie konsultant widzi dane zebrane w IVR i przez bota (np. numer klienta, numer zamówienia, powód, streszczenie), żeby nie pytać o nie ponownie.
+
+**Kryteria akceptacji:**
+- [ ] sekcja widoczna tylko, gdy są dane; puste pola ukryte
+- [ ] długie streszczenie czytelne, motyw jasny i ciemny, klawiatura
+- [ ] teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+
+---
+
+### FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-14 po próbie FE-198; EPIC-35)
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
+
+**Opis:** Rozmowa agenta działa w otwartej karcie przeglądarki (Twilio Voice w WebRTC), więc przeładowanie lub zamknięcie karty (F5, Ctrl+W) rozłącza klienta bez ostrzeżenia. Dodać zdarzenie `beforeunload`, aktywne tylko gdy jest połączona lub dzwoniąca rozmowa (w tym konsultacja i połączenia wychodzące), z natywnym pytaniem przeglądarki; poza rozmową bez zmian. Sprawdzić, co dzieje się z kontaktem po takim rozłączeniu (status, ponowne zaoferowanie), i opisać to w raporcie; zmiany backendu poza zakresem.
+
+**Kryteria akceptacji:**
+- [ ] w trakcie rozmowy przeładowanie i zamknięcie karty pokazują pytanie przeglądarki; bez rozmowy go nie ma
+- [ ] pytanie znika po zakończeniu rozmowy i po wylogowaniu; brak wycieków nasłuchiwania
+- [ ] testy Vitest; `npm run lint` i `format:check` zielone
 
 ---
 

@@ -4,6 +4,7 @@ import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.contact.TranscriptFormat;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
 import com.contactcenter.security.TenantContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -11,10 +12,12 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.StringJoiner;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -24,8 +27,9 @@ import java.util.regex.Pattern;
  * <p>Tenant and contact come only from our bot session, found by the session token the conversation carries. Nothing
  * the payload says about them is used. Statuses, stages and the stage's {@code outcome} are not touched (BE-312).
  *
- * <p>Redelivery is harmless: the transcript is dated with the start of the contact and inserted only once, and the
- * metadata merge writes the same values again, so a failed write of either one is thrown to get the delivery
+ * <p>Redelivery is harmless: the transcript is dated with the start of the bot session (of the contact for a session
+ * without a number) and inserted only once, and the metadata merge, addressed to the VOICEBOT stage of that session
+ * (BE-339), writes the same values again, so a failed write of either one is thrown to get the delivery
  * repeated. Nothing is written for a contact that has been anonymised in the meantime. That date also keeps a late delivery from hiding the transcript of the
  * conference recording, which is saved after the call and read as the newest.
  *
@@ -33,7 +37,6 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Service
-@ConditionalOnElevenLabsPoc
 public class ElevenLabsPostCallService {
 
     static final String TYPE_TRANSCRIPTION = "post_call_transcription";
@@ -50,22 +53,22 @@ public class ElevenLabsPostCallService {
     private static final Pattern AUDIO_TAGS = Pattern.compile("[ \\t]*(?:" + AUDIO_TAG + "[ \\t]*)+");
     private static final Pattern LETTER_OR_DIGIT = Pattern.compile("[\\p{L}\\p{N}]");
 
-    private final ElevenLabsPocProperties properties;
     private final ElevenLabsBotSessionStore sessionStore;
     private final ContactService contactService;
     private final ContactEventService contactEventService;
     private final ObjectMapper objectMapper;
+    private final VoicebotSlotService slots;
 
-    ElevenLabsPostCallService(ElevenLabsPocProperties properties,
-                              ElevenLabsBotSessionStore sessionStore,
+    ElevenLabsPostCallService(ElevenLabsBotSessionStore sessionStore,
                               ContactService contactService,
                               ContactEventService contactEventService,
-                              ObjectMapper objectMapper) {
-        this.properties = properties;
+                              ObjectMapper objectMapper,
+                              VoicebotSlotService slots) {
         this.sessionStore = sessionStore;
         this.contactService = contactService;
         this.contactEventService = contactEventService;
         this.objectMapper = objectMapper;
+        this.slots = slots;
     }
 
     /**
@@ -76,6 +79,17 @@ public class ElevenLabsPostCallService {
      * @throws RuntimeException when storing failed and the delivery should be repeated
      */
     public void process(byte[] body) {
+        process(null, body);
+    }
+
+    /**
+     * Same, for the per-tenant route (BE-326): the session found by the token must belong to {@code expectedTenantId},
+     * the tenant of the URL whose webhook secret signed the body; otherwise the delivery is dropped with a WARN (200,
+     * like every unknown conversation: the answer must not tell tenants' sessions apart).
+     *
+     * @param expectedTenantId null only for the legacy global route
+     */
+    public void process(UUID expectedTenantId, byte[] body) {
         JsonNode event;
         try {
             event = objectMapper.readTree(body);
@@ -93,10 +107,14 @@ public class ElevenLabsPostCallService {
         String token = text(data.path("conversation_initiation_client_data")
                 .path("dynamic_variables").path(ElevenLabsVoicebot.SESSION_TOKEN_VARIABLE));
         ElevenLabsBotSession session = sessionStore.find(token)
-                .filter(found -> properties.getTenantId().equals(found.tenantId()))
                 .orElse(null);
         if (session == null) {
             log.warn("[ElevenLabs] post-call ignored: no bot session: conversationId={}", conversationId);
+            return;
+        }
+        if (expectedTenantId != null && !expectedTenantId.equals(session.tenantId())) {
+            log.warn("[ElevenLabs] post-call ignored: session of another tenant than the URL's: conversationId={}",
+                    conversationId);
             return;
         }
         if (session.conversationId() != null && !session.conversationId().equals(conversationId)) {
@@ -104,6 +122,10 @@ public class ElevenLabsPostCallService {
                      + "conversationId={}", session.contactId(), conversationId);
             return;
         }
+
+        // The conversation is over: a safety net for a missing stream-end (idempotent, before the storing that may
+        // throw). Only the slot of THIS session: a late post-call of an earlier one must not free the current (BE-339).
+        slots.release(session.tenantId(), session.slotMember());
 
         // A public path: there is no tenant on this thread.
         TenantContext.setTenantId(session.tenantId());
@@ -129,14 +151,27 @@ public class ElevenLabsPostCallService {
         String transcript = transcript(data.path("transcript"));
         boolean saved = !transcript.isEmpty() && contactService.saveTranscriptionIfAbsent(
                 session.contactId(), session.tenantId(), transcript, LANGUAGE,
-                contact.getStartedAt().truncatedTo(ChronoUnit.MICROS));
+                transcriptDate(session, contact));
         boolean merged = contactEventService.mergeVoicebotMetadataOrThrow(
-                session.contactId(), session.tenantId(), stageMetadata(conversationId, data.path("metadata")));
+                session.contactId(), session.tenantId(), session.sessionNumber(),
+                stageMetadata(conversationId, data.path("metadata")));
         if (!merged) {
             log.warn("[ElevenLabs] post-call: no VOICEBOT stage for the metadata: contactId={}", session.contactId());
         }
         log.info("[ElevenLabs] post-call processed: contactId={}, conversationId={}, transcriptSaved={}",
                 session.contactId(), conversationId, saved);
+    }
+
+    /**
+     * The date of the transcript. A numbered session is dated with its own start, fixed for a redelivery, so that the
+     * transcripts of one call come out in the order of the sessions (BE-339). A session without a number (started before
+     * BE-339) and a contact without a session start keep the start of the contact. Either way it stays earlier than
+     * the transcript of the conference recording, which is saved after the call and read as the newest.
+     */
+    private static Instant transcriptDate(ElevenLabsBotSession session, Contact contact) {
+        Instant start = session.sessionNumber() > 0 && session.startedAt() != null
+                ? session.startedAt() : contact.getStartedAt();
+        return start.truncatedTo(ChronoUnit.MICROS);
     }
 
     /**

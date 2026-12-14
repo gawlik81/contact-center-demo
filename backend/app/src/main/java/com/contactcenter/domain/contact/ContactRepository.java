@@ -2,6 +2,7 @@ package com.contactcenter.domain.contact;
 
 import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
+import com.contactcenter.security.TenantContext;
 import com.contactcenter.domain.routing.RoutingService;
 import com.contactcenter.infrastructure.lock.AgentAssignmentLock;
 import tools.jackson.core.JacksonException;
@@ -1449,6 +1450,55 @@ class ContactRepository extends TenantAwareRepository {
     em.clear();
 
     log.debug("[ContactRepo] completeIfInIvr: contactId={}, rows={}", contactId, updated);
+    return updated;
+  }
+
+  /**
+   * BE-341: completes a contact that is STILL in {@code IVR} when the caller's last bot session ended with the
+   * {@code next} output, i.e. the newest {@code VOICEBOT} stage says {@code COMPLETED_BY_BOT}. A newer stage with
+   * another outcome (escalation, fallback) or with none (session still running) does not qualify, and neither does a
+   * contact that has ever reached a queue. One statement, so the contact is never written as abandoned first.
+   *
+   * <p>The fact is read from {@code contact_event}, not from the Redis IVR session: the status callback may come after
+   * the session has expired. Works without a {@link TenantContext} (telephony callbacks).
+   *
+   * @return updated rows (0 = the rule does not apply)
+   */
+  @Transactional
+  public int completeIfHandledByBot(UUID contactId, UUID tenantId, Instant endedAt) {
+    UUID contextTenant = TenantContext.getTenantIdOrNull();
+    if (contextTenant != null) {
+      assertSameTenant(tenantId);
+    }
+    setTenantContextInDb(tenantId);
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact c
+               SET status     = 'COMPLETED',
+                   ended_at   = ?,
+                   updated_at = NOW()
+             WHERE c.contact_id = ?::uuid
+               AND c.tenant_id  = ?::uuid
+               AND c.status     = 'IVR'
+               AND (SELECT e.metadata ->> 'outcome'
+                      FROM contact_event e
+                     WHERE e.contact_id = c.contact_id
+                       AND e.tenant_id  = c.tenant_id
+                       AND e.stage      = 'VOICEBOT'
+                     ORDER BY e.started_at DESC
+                     LIMIT 1) = 'COMPLETED_BY_BOT'
+               AND NOT EXISTS (SELECT 1
+                                 FROM contact_event q
+                                WHERE q.contact_id = c.contact_id
+                                  AND q.tenant_id  = c.tenant_id
+                                  AND q.stage      = 'QUEUE')
+            """,
+        java.sql.Timestamp.from(endedAt), contactId.toString(), tenantId.toString());
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] completeIfHandledByBot: contactId={}, rows={}", contactId, updated);
     return updated;
   }
 

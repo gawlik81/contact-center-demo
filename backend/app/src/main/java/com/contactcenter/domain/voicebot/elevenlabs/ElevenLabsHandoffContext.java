@@ -1,7 +1,9 @@
 package com.contactcenter.domain.voicebot.elevenlabs;
 
+import com.contactcenter.domain.ivr.IvrEngineService;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -9,7 +11,8 @@ import java.util.Map;
  * the compact constructor bounds them (truncates, never rejects: the caller must still reach a human) and removes
  * characters PostgreSQL {@code jsonb} refuses (NUL, unpaired surrogates).
  */
-public record ElevenLabsHandoffContext(String reason, String summary, Map<String, String> collectedData) {
+public record ElevenLabsHandoffContext(String reason, String summary, Map<String, String> collectedData,
+                                       Map<String, String> scalarData, int omittedEntries) {
 
     public static final int MAX_REASON = 500;
     public static final int MAX_SUMMARY = 2000;
@@ -17,23 +20,52 @@ public record ElevenLabsHandoffContext(String reason, String summary, Map<String
     public static final int MAX_KEY = 64;
     public static final int MAX_VALUE = 200;
 
+    public ElevenLabsHandoffContext(String reason, String summary, Map<String, String> collectedData) {
+        this(reason, summary, collectedData, collectedData);
+    }
+
+    public ElevenLabsHandoffContext(String reason, String summary, Map<String, String> collectedData,
+                                    Map<String, String> scalarData) {
+        this(reason, summary, collectedData, scalarData, 0);
+    }
+
     public ElevenLabsHandoffContext {
         reason = clean(reason, MAX_REASON);
         summary = clean(summary, MAX_SUMMARY);
         Map<String, String> bounded = new LinkedHashMap<>();
         if (collectedData != null) {
             for (Map.Entry<String, String> entry : collectedData.entrySet()) {
-                if (bounded.size() == MAX_ENTRIES) {
-                    break;
-                }
                 String key = clean(entry.getKey(), MAX_KEY);
                 String value = clean(entry.getValue(), MAX_VALUE);
                 if (!key.isEmpty() && !value.isEmpty()) {
-                    bounded.put(key, value);
+                    if (bounded.size() < MAX_ENTRIES) {
+                        bounded.put(key, value);
+                    } else {
+                        omittedEntries++;
+                    }
                 }
             }
         }
         collectedData = Collections.unmodifiableMap(bounded);
+
+        // For the IVR (BE-337): not capped, so that a declared key cannot be pushed out by undeclared ones or by
+        // objects. The request body is size-limited and only declared keys (at most 20) become variables.
+        Map<String, String> scalar = new LinkedHashMap<>();
+        if (scalarData != null) {
+            scalarData.forEach((name, text) -> {
+                String key = clean(name, MAX_KEY).toLowerCase(Locale.ROOT);
+                String value = clean(text, MAX_VALUE);
+                if (!key.isEmpty() && !value.isEmpty()) {
+                    scalar.putIfAbsent(key, value);
+                }
+            });
+        }
+        scalarData = Collections.unmodifiableMap(scalar);
+    }
+
+    /** What the IVR may use as variables (BE-337); {@code scalarData} has no objects or arrays. */
+    IvrEngineService.BotData toBotData() {
+        return new IvrEngineService.BotData(reason, summary, scalarData);
     }
 
     /** At most {@code max} code points; control characters other than line breaks and tabs are dropped. */

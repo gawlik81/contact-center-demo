@@ -31,3 +31,21 @@
 - [BE-307 post-call webhook review](project_be307_postcall_review.md) — 4/5 (2026-12-08): swallowed metadata error, anonymisation rewrite fix
 - [BE-313/FE-191 transcripts review](project_be313_fe191_transcripts_review.md) — 4/5 (2026-12-08): OD-1 bypass via ai-summary and PATCH agentId (pre-existing)
 - [BE-309 PoC tests review](project_be309_poc_tests_review.md) — 4/5 (2026-12-08): partition-date time bomb, telephony status writes lack RLS GUC, not in BE-149
+- [BE-327/328 slots review](project_be327_be328_slots_review.md) — 4/5 (2026-12-09): ALREADY_HELD ambiguity, slot-ttl, allkeys-lru, BE-329 skipped-counter gap
+- [BE-331 legacy voicebot import](project_be331_legacy_import_review.md) — 4/5 (2026-12-10): unguarded system method, flag-left-on, no rollback docs
+- [BE-329 voicebot usage review](project_be329_voicebot_usage_review.md) — 4/5 (2026-12-10): /actuator/** only authenticated() (metrics/env/loggers open to any tenant), no single-flight test
+- [BE-330 connection test review](project_be330_connection_test_review.md) — 5/5 (2026-12-10): open LOWs; Jackson 3 asInt() throws on overflow
+- [BE-332 voicebot E2E + auto-flush fix](project_be332_review.md) — 4/5 (2026-12-10): vacuous audit wait, query-after-mutation bumps @Version
+- [FE-194 voicebot test/usage review](project_fe194_voicebot_test_usage_review.md) — 4/5 (2026-12-10): stale test result after delete/reload (M1)
+- [FE-195 AI agents toggle review](project_fe195_ai_agents_toggle_review.md) — 4/5 (2026-12-10): revert-on-error makes retry a silent no-op (M1)
+- [BE-336 bot outputs review](project_be336_bot_outputs_review.md) — 4/5 (2026-12-11): DTMF-retry queues, resume retry hang-up; entry QUEUE_TRANSFER bug
+- [BE-337 bot_* variables review](project_be337_bot_variables_review.md) — 4/5 (2026-12-11): save-order race, IF log leak, re-check in BE-338/339
+- [BE-338 save_data review](project_be338_save_data_review.md) — 4/5 (2026-12-11): empty-view overwrite, SuperAdmin bootstrap vs RLS latent
+- [BE-339 multi-session review](project_be339_sessions_review.md) — 3.5/5 (2026-12-11): stale-hangup gap, escalate redirect hijack, pointer = last SUCCESSFUL session, session 0 post-call hits newest stage
+- [BE-341 hangup classification review](project_be341_review.md) — 4/5 (2026-12-12): skipped-bot stage overrides next, duplicate stage on merge error
+- [FE-196 voicebot editor review](project_fe196_voicebot_editor_review.md) — 4/5 then follow-up 5/5 (2026-12-12, BE-342 closed)
+- [BE-340 dynamic variables review](project_be340_review.md) — 4/5 (2026-12-12): backward SET redaction gap, late DTMF log, empty placeholder untested
+- [BE-344 rabbit failure logging review](project_be344_rabbit_failure_logging_review.md) — 4/5 (2026-12-12): dev DEBUG logs payload, DLQ log has no ids
+- [FE-197 bot variables review](project_fe197_bot_variables_review.md) — 4.5/5 (2026-12-13): open Lows (dropped invalid name, focus after 400, silent error detail)
+- [BE-345 handover data review](project_be345_handover_review.md) — 4/5 (2026-12-13): contact_event not anonymized, PATCH agentId bypass, Art.15 gap
+- [FE-198 handover panel review](project_fe198_handover_panel_review.md) — 4/5 (2026-12-14): partial responses discarded in apply(), 403-until-assigned edge

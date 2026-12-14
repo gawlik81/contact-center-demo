@@ -1,0 +1,129 @@
+<section class="vb-section" aria-labelledby="vb-usage-title" data-testid="vb-usage">
+  <div class="usage__header">
+    <h2 id="vb-usage-title" class="usage__title">
+      {{ 'voicebotConfig.usage.title' | transloco }}
+    </h2>
+    <button
+      type="button"
+      class="btn btn-outline btn--small"
+      data-testid="vb-usage-refresh"
+      [disabled]="!allowed()"
+      [attr.aria-disabled]="loading() ? 'true' : null"
+      (click)="refresh()"
+    >
+      @if (loading()) {
+        <span class="spinner spinner--dark" aria-hidden="true"></span>
+      }
+      {{ 'voicebotConfig.usage.refresh' | transloco }}
+    </button>
+  </div>
+
+  <p class="sr-only" role="status" aria-live="polite">{{ announcement() }}</p>
+
+  @if (!allowed()) {
+    <p class="hint" data-testid="vb-usage-disabled">
+      {{ 'voicebotConfig.usage.notAllowed' | transloco }}
+    </p>
+  } @else if (usage(); as u) {
+    @if (!u.available) {
+      <p class="hint" data-testid="vb-usage-unavailable">
+        {{ 'voicebotConfig.usage.unavailable' | transloco }}
+      </p>
+    } @else {
+      <dl class="metrics">
+        <div class="metrics__item">
+          <dt>{{ 'voicebotConfig.usage.active' | transloco }}</dt>
+          <dd data-testid="vb-usage-active">
+            <span class="metrics__value">
+              @if (u.maxConcurrentCalls !== null && u.maxConcurrentCalls > 0) {
+                {{
+                  'voicebotConfig.usage.ofLimit'
+                    | transloco
+                      : {
+                          active: formatNumber(u.activeCalls ?? 0),
+                          limit: formatNumber(u.maxConcurrentCalls),
+                        }
+                }}
+              } @else {
+                {{ formatNumber(u.activeCalls ?? 0) }}
+              }
+            </span>
+            <span class="metrics__note">
+              @if (!u.configured) {
+                {{ 'voicebotConfig.usage.notConfigured' | transloco }}
+              } @else if (u.maxConcurrentCalls === null) {
+                {{ 'voicebotConfig.usage.unlimited' | transloco }}
+              } @else if (u.maxConcurrentCalls === 0) {
+                {{ 'voicebotConfig.usage.paused' | transloco }}
+              } @else {
+                {{ 'voicebotConfig.usage.ourLimit' | transloco }}
+              }
+            </span>
+          </dd>
+        </div>
+        <div class="metrics__item">
+          <dt>{{ 'voicebotConfig.usage.skippedToday' | transloco }}</dt>
+          <dd data-testid="vb-usage-today">
+            <span class="metrics__value">{{ formatNumber(u.skippedToday ?? 0) }}</span>
+          </dd>
+        </div>
+        <div class="metrics__item">
+          <dt>{{ 'voicebotConfig.usage.skippedWeek' | transloco }}</dt>
+          <dd data-testid="vb-usage-week">
+            <span class="metrics__value">{{ formatNumber(u.skippedLast7Days ?? 0) }}</span>
+          </dd>
+        </div>
+        @if (u.providerLiveCount !== undefined && u.providerLiveCount !== null) {
+          <div class="metrics__item">
+            <dt>{{ 'voicebotConfig.usage.provider' | transloco }}</dt>
+            <dd data-testid="vb-usage-provider">
+              <span class="metrics__value">{{ formatNumber(u.providerLiveCount) }}</span>
+              <span class="metrics__note">
+                {{ 'voicebotConfig.usage.providerNote' | transloco }}
+              </span>
+            </dd>
+          </div>
+        }
+      </dl>
+
+      @if (u.globalCeilingReached) {
+        <p class="hint hint--warning" data-testid="vb-usage-ceiling">
+          {{ 'voicebotConfig.usage.ceilingReached' | transloco }}
+        </p>
+      }
+      @if (
+        u.effectiveMaxConcurrentCalls !== null &&
+        (u.maxConcurrentCalls === null || u.effectiveMaxConcurrentCalls < u.maxConcurrentCalls)
+      ) {
+        <p class="hint hint--warning" data-testid="vb-usage-effective">
+          {{ 'voicebotConfig.limit.effective' | transloco: { limit: u.effectiveMaxConcurrentCalls } }}
+        </p>
+      }
+    }
+    @if (!u.platformEnabled) {
+      <p class="hint hint--warning" data-testid="vb-usage-platform-off">
+        {{ 'voicebotConfig.usage.platformDisabled' | transloco }}
+      </p>
+    } @else if (u.configured && !u.enabled) {
+      <p class="hint">{{ 'voicebotConfig.usage.botDisabled' | transloco }}</p>
+    }
+    @if (failed()) {
+      <p class="hint hint--warning" role="status" data-testid="vb-usage-stale">
+        {{ 'voicebotConfig.usage.stale' | transloco }}
+      </p>
+    }
+    @if (updatedAt(); as at) {
+      <p class="hint">
+        {{ 'voicebotConfig.usage.updatedAt' | transloco: { time: formatTime(at) } }}
+      </p>
+    }
+  } @else if (failed()) {
+    <p class="hint hint--warning" role="alert" data-testid="vb-usage-error">
+      {{ 'voicebotConfig.usage.loadError' | transloco }}
+    </p>
+  } @else {
+    <div role="status" [attr.aria-label]="'voicebotConfig.usage.loading' | transloco">
+      <div class="skeleton skeleton--field" data-testid="vb-usage-skeleton"></div>
+    </div>
+  }
+</section>

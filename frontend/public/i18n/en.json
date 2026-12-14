@@ -206,6 +206,8 @@
     "skipToContent": "Skip to content",
     "settingsTwilioConfig": "Twilio Integration",
     "settingsAiConfig": "AI Configuration",
+    "settingsAiSummaries": "Call summaries",
+    "settingsAiVoicebot": "Voicebot",
     "settingsDispositionSets": "Disposition Sets",
     "settingsPlugins": "Plugins",
     "settingsDataRetention": "Data Retention",
@@ -455,15 +457,17 @@
       "errorUnknown": "Failed to generate the summary. Please try again."
     },
     "voicebotContext": {
-      "title": "Context from the bot",
+      "title": "Data from IVR and bot",
       "reason": "Reason for handover",
-      "data": "Collected data",
+      "dataIvr": "Data from IVR",
+      "dataBot": "Data from bot",
       "summary": "Conversation summary",
-      "disclaimer": "Collected by the bot. Confirm with the customer.",
+      "disclaimer": "Collected automatically. Confirm it with the customer.",
       "noDetails": "The bot handed over the call without any further details.",
       "fallback": "The voicebot failed and the call was queued without a summary. Ask the customer about their issue.",
-      "loading": "Checking context from the bot…",
-      "error": "Could not load the context from the bot. You can carry on with the call.",
+      "loading": "Checking data from IVR and bot…",
+      "error": "Could not load data from IVR and bot. You can keep handling the call.",
+      "partialError": "Some of the data could not be loaded.",
       "retry": "Try again",
       "retrying": "Loading…"
     },
@@ -1955,12 +1959,36 @@
       "nodeCompareValue": "Compare value",
       "nodeCompareValuePlaceholder": "value or ${variable}",
       "nodeSwitchValuePlaceholder": "value...",
-      "nodeFallbackQueue": "— none (use escalate node) —",
-      "voicebotEscalateHint": "When the voicebot decides to escalate and the \"escalate\" option has a target node – the engine will use that node.",
-      "voicebotFallbackHint": "Otherwise – the engine will transfer directly to this queue.",
-      "voicebotNextHint": "<b>next</b> – conversation completed successfully",
-      "voicebotEscalateNode": "<b>escalate</b> – voicebot decided to escalate to agent",
-      "voicebotFallbackNode": "<b>fallback</b> – voicebot unavailable or error",
+      "nodeFallbackQueue": "— default queue —",
+      "voicebot": {
+        "NEUTRAL": {
+          "promptLabel": "TTS message",
+          "promptHint": "Played to the caller at the start of this node.",
+          "queueHint": "Queue for calls handed from this node to a consultant.",
+          "next": "Where the flow goes after the conversation with the bot ends.",
+          "escalate": "Where the flow goes when the bot hands the call to a consultant.",
+          "fallback": "Where the flow goes when the bot cannot handle the call."
+        },
+        "ELEVENLABS_AGENT": {
+          "badge": "ElevenLabs agent",
+          "promptLabel": "Message before the bot conversation",
+          "promptHint": "Played before the caller is connected to the bot. It is skipped when the bot cannot start. Set the agent’s greeting in ElevenLabs.",
+          "queueHint": "Used when an empty escalate or fallback output sends the call to a consultant, or when the bot cannot be started again. If none is selected: the default queue.",
+          "next": "The bot ended the conversation. Empty: the call is hung up and the contact counts as handled.",
+          "escalate": "The bot hands over to a consultant. Empty: the node’s queue, otherwise the default queue.",
+          "fallback": "Bot unavailable or paused, call limit reached, an error, or a dropped bot connection. Empty: an announcement, then the node’s queue, otherwise the default queue.",
+          "reentry": "After leaving the bot, the caller can return only after a menu choice (MENU) or entering digits (COLLECT_DTMF), up to 3 bot sessions per call. After that, or when returning without caller input, the call goes to the queue and the fallback output is not used."
+        },
+        "ASR_NLU": {
+          "badge": "ASR + NLU",
+          "promptLabel": "Message before recording",
+          "promptHint": "Read before the beep, after which the caller answers. Empty: a default request to speak after the beep (in Polish). ${...} variables are not substituted here.",
+          "queueHint": "Used when the escalate output is empty. If none is selected: the default queue.",
+          "next": "The conversation ended without escalation. Empty: the default queue.",
+          "escalate": "The bot decided a consultant is needed. Empty: the node’s queue, otherwise the default queue.",
+          "fallback": "The bot service is off, not responding or returns an error. Empty: the default queue."
+        }
+      },
       "setAsStart": "Set as start node",
       "isStartNode": "This is the start node",
       "deleteNode": "Delete node",
@@ -1981,11 +2009,54 @@
       "warnIfNoVariable": "IF node \"{{ id }}\" has no variable name set.",
       "warnSwitchNoVariable": "SWITCH node \"{{ id }}\" has no variable name set.",
       "warnSwitchNoDefault": "SWITCH node \"{{ id }}\" has no \"default\" option.",
-      "warnVoicebotNoNext": "VOICEBOT node \"{{ id }}\" has no \"next\" option.",
-      "warnVoicebotNoEscalate": "VOICEBOT node \"{{ id }}\" has no \"escalate\" option.",
-      "warnVoicebotNoFallback": "VOICEBOT node \"{{ id }}\" has no \"fallback\" option.",
+      "warnVoicebotNoNext": "Voicebot node \"{{ id }}\": the next output has no target, so after the bot conversation the call goes to the default queue.",
+      "warnVoicebotNoEscalate": "Voicebot node \"{{ id }}\": the escalate output has no target, so an escalation goes to the node’s queue, otherwise the default queue.",
+      "warnVoicebotNoFallback": "Voicebot node \"{{ id }}\": the fallback output has no target, so if the bot fails the call goes to the default queue.",
+      "warnVoicebotEscalateNoQueue": "Voicebot node \"{{ id }}\": the escalate path leads to a hang-up and never to a queue transfer. The bot promised a consultant, but the caller will be disconnected.",
       "warnOptionBroken": "Option \"{{ key }}\" in node \"{{ id }}\" points to a non-existent node.",
-      "warnUnreachable": "Node \"{{ label }}\" is unreachable from the entry node."
+      "warnUnreachable": "Node \"{{ label }}\" is unreachable from the entry node.",
+      "botData": {
+        "collected": {
+          "title": "Data collected by the bot",
+          "empty": "No data declared.",
+          "placeholder": "e.g. order_id",
+          "match": "Names must be the same as the agent's collected_data fields (letter case is ignored). Only plain values (text, number) are passed on, up to 200 characters.",
+          "availability": "bot_reason and bot_summary (up to 500 characters) have a value only when the bot called the escalate tool. The others need the save_data tool after next or fallback and may be empty.",
+          "prompt": "When the caller returns to the bot, the agent prompt can use data from the earlier session (empty in the first one):"
+        },
+        "input": {
+          "title": "Data passed to the bot",
+          "empty": "The bot receives no variables from the tree.",
+          "placeholder": "variable name",
+          "privacy": "These values are sent to the bot provider and may be personal data. Do not pick PINs, passwords or card numbers.",
+          "limits": "Up to 200 characters per value, 4096 bytes together with bot_* data; what does not fit arrives empty.",
+          "prompt": "In the agent prompt:"
+        },
+        "add": "Add",
+        "remove": "Remove {{ name }}",
+        "count": "{{ count }} of {{ max }}",
+        "errors": {
+          "format_collected": "Only lowercase a-z, digits and _ are allowed (1-40 characters).",
+          "reserved_collected": "The names reason and summary are reserved.",
+          "botPrefix_collected": "Enter the name without the bot_ prefix (it is added for you).",
+          "duplicate_collected": "This name is already on the list.",
+          "max_collected": "You can add at most {{ max }} names.",
+          "format_input": "Only letters a-z and A-Z, digits and _ are allowed (1-40 characters).",
+          "forbidden_input": "The name cannot start with voicebot_, bot_, cc_ or system__.",
+          "duplicate_input": "This name is already on the list.",
+          "max_input": "You can add at most {{ max }} names."
+        },
+        "warnOwnName": "Node \"{{ id }}\": the variable {{ name }} uses the bot data prefix. Set before the bot it blocks bot data of that name, set after the bot it overwrites it.",
+        "warnUndeclared": "Node \"{{ id }}\": reads {{ name }}, which no Voicebot node declares. It will be empty.",
+        "blockedTitle": "The tree cannot be saved",
+        "blockedDescription": "Correct the fields below before saving.",
+        "saveError": {
+          "bot_variables": "Node \"{{ id }}\": the list of data collected by the bot is invalid. Check the names and the limit of 20.",
+          "bot_input_variables": "Node \"{{ id }}\": the list of data passed to the bot is invalid. Check the names and the limit of 20.",
+          "compare_value": "Node \"{{ id }}\": a bot_* variable cannot be part of a regular expression.",
+          "pending": "Node \"{{ id }}\": the name \"{{ name }}\" typed in a bot data list has not been added. Add it or clear the field."
+        }
+      }
     },
     "ivrEditor": {
       "title": "IVR Editor",
@@ -2041,8 +2112,7 @@
       "casesLabel": "Cases",
       "caseValueLabel": "Case value",
       "removeCaseTitle": "Remove case",
-      "escalationQueueLabel": "Escalation queue (optional)",
-      "selectEscalationQueueLabel": "Select escalation queue",
+      "escalationQueueLabel": "Node queue (optional)",
       "debugPanelLabel": "JSON definition preview",
       "copyJson": "Copy",
       "jsonPreviewLabel": "IVR definition JSON",
@@ -2358,7 +2428,7 @@
         "loadError": "Failed to load Twilio configuration."
       },
       "aiConfig": {
-        "title": "AI Configuration",
+        "title": "Call summaries",
         "subtitle": "Manage the AI provider for generating contact summaries.",
         "noConfigTitle": "No AI configuration",
         "noConfigHint": "Set up an AI provider so agents can generate contact summaries.",
@@ -2631,7 +2701,7 @@
         "categoryDescription": {
           "CONTACT_INTERACTIONS": "Contacts, processing events, and e-mail and social media messages (content, addresses, attachments) linked to contacts",
           "RECORDINGS": "Call recordings together with audio files in file storage",
-          "TRANSCRIPTS": "Call transcripts and AI-generated summaries",
+          "TRANSCRIPTS": "Call transcripts, AI-generated summaries, and IVR and bot data handed to the agent",
           "CAMPAIGN_DATA": "Archived contact records of completed outbound campaigns (archive)"
         },
         "history": {
@@ -2739,7 +2809,7 @@
       "SET": "Set Variable",
       "IF": "Condition",
       "SWITCH": "Switch",
-      "VOICEBOT": "Voicebot ASR/NLU"
+      "VOICEBOT": "Voicebot"
     },
     "dispositionEditor": {
       "emptyState": "No custom dispositions — agents see system dispositions.",
@@ -2780,6 +2850,16 @@
       "errorDeactivate": "Failed to deactivate tenant.",
       "successDeactivate": "Tenant deactivated.",
       "confirmDeactivateTitle": "Deactivate tenant",
+      "aiAgents": {
+        "label": "AI agent handling",
+        "column": "AI agents",
+        "on": "Enabled",
+        "off": "Disabled",
+        "help": "Turning this on lets the tenant's administrator enable the voicebot under AI Configuration → Voicebot. Turning it off does not interrupt calls in progress; new calls go to human agents.",
+        "confirmDisable": "Turn off AI agents for tenant “{{name}}”? Calls in progress are not interrupted, new calls go to human agents. The voicebot configuration is kept, but the tenant's administrator will not be able to change it.",
+        "confirmDisableButton": "Turn off AI agents",
+        "confirmKeepButton": "Keep enabled"
+      },
       "addModal": {
         "title": "New tenant",
         "closeLabel": "Close form",
@@ -3215,5 +3295,220 @@
     "emailTemplates": "Email Templates",
     "emailSettings": "Email",
     "socialMedia": "Social Media"
+  },
+  "voicebotConfig": {
+    "title": "Voicebot",
+    "subtitle": "Connection to your ElevenLabs voice agent, secrets and the limit of calls handled by the bot in your organization.",
+    "responsibility": "Your organization is responsible for telling callers that they are talking to an AI assistant and that the call may be recorded.",
+    "statusLabel": "Status",
+    "status": {
+      "NOT_CONFIGURED": "Not configured",
+      "INCOMPLETE": "Incomplete setup",
+      "DISABLED": "Disabled",
+      "NOT_ALLOWED": "Not permitted",
+      "ACTIVE": "Active"
+    },
+    "loading": "Loading voicebot configuration",
+    "loadError": "Could not load the voicebot configuration.",
+    "retry": "Try again",
+    "reload": "Reload",
+    "saved": "Voicebot configuration saved.",
+    "save": "Save configuration",
+    "saving": "Saving...",
+    "copy": "Copy",
+    "copyNamed": "Copy: {{label}}",
+    "copied": "Copied to clipboard.",
+    "copiedNamed": "Copied: {{label}}.",
+    "copyFailed": "Copying failed. Select the value and copy it by hand.",
+    "stateSet": "Set",
+    "stateNotSet": "Not set",
+    "warningsTitle": "Needs attention",
+    "warnings": {
+      "AGENT_ID_MISSING": "The ElevenLabs agent ID is missing.",
+      "API_KEY_MISSING": "The ElevenLabs API key is missing.",
+      "TOOL_SECRET_MISSING": "The tool secret is missing. Generate it in the Secrets section.",
+      "WEBHOOK_SECRET_MISSING": "The post-call webhook secret is missing. The bot works, but call transcripts will be rejected.",
+      "BOT_PAUSED": "The call limit is 0: the bot is paused and all calls go to agents.",
+      "BASE_URL_NOT_CONFIGURED": "The public address of the application is not set, so the values to paste into ElevenLabs are unavailable. Contact your provider.",
+      "AI_AGENTS_NOT_ALLOWED": "AI agents are not enabled for your organization.",
+      "unknown": "Warning: {{code}}."
+    },
+    "notAllowed": {
+      "title": "AI agents are not enabled for your organization",
+      "body": "Contact your provider to enable this feature. Until then the form is read-only, secrets are hidden and calls go to agents."
+    },
+    "empty": {
+      "title": "Voicebot is not configured yet",
+      "body": "Fill in the ElevenLabs connection, set the call limit and save. Then generate the tool secret and only after that enable the voicebot."
+    },
+    "banner": {
+      "conflict": "The configuration was changed by someone else. Reload it so that you do not overwrite their changes (your unsaved form changes will be lost).",
+      "notAllowed": "AI agents are not enabled for your organization, so the voicebot cannot be enabled. Reload the page to refresh the permission.",
+      "incomplete": "The voicebot cannot be enabled: fill in the agent ID and API key and generate the tool secret.",
+      "validation": "Fix the highlighted fields and try again.",
+      "forbidden": "You are not allowed to change the voicebot configuration.",
+      "network": "No connection to the server. Check your network and try again.",
+      "generic": "The operation failed. Try again in a moment.",
+      "rateLimited": "Too many secret rotations. Try again in about {{minutes}} min."
+    },
+    "enable": {
+      "title": "Voicebot handling",
+      "label": "Handle calls with the voicebot",
+      "hint": "When off, new calls go to agents. Calls in progress are not interrupted. Enabling requires an agent ID, an API key and a generated tool secret (Secrets section below)."
+    },
+    "connection": {
+      "title": "ElevenLabs connection",
+      "region": "ElevenLabs account region",
+      "regionHint": "The API key is tied to its region: a key from another region will not work.",
+      "regionEnterprise": "Regions other than US require an ElevenLabs Enterprise account.",
+      "regions": {
+        "US": "US (default)",
+        "EU": "EU",
+        "IN": "IN",
+        "SG": "SG"
+      },
+      "agentId": "Agent ID",
+      "apiKey": "API key",
+      "apiKeyKeepHint": "Leave empty to keep the saved key. Enter a new key to replace it.",
+      "apiKeyNewHint": "Paste the API key from ElevenLabs. It cannot be read back after saving.",
+      "apiKeyPermissions": "The key should have read and write access to Agents (convai).",
+      "regionUnknown": "The saved region is not in the list of known regions. It stays unchanged until you change it.",
+      "apiKeyRegionHint": "Region changed: enter an API key from the new region. The saved key is never sent to another region."
+    },
+    "limit": {
+      "title": "Concurrent call limit",
+      "mode": "How many calls the bot may handle at once",
+      "modeLimit": "Call limit",
+      "modeUnlimited": "No limit",
+      "value": "Maximum calls at once (0-{{max}})",
+      "hint": "Above the limit the caller goes to the queue with a short message. A change takes effect within a few minutes and does not interrupt calls in progress.",
+      "paused": "Bot paused: all calls go to agents.",
+      "unlimitedHint": "No organization limit. The platform ceiling, if any, still applies.",
+      "effective": "A lower platform limit applies: {{limit}} calls at once."
+    },
+    "errors": {
+      "required": "This field is required.",
+      "agentId": "Agent ID: letters, digits, \"_\" and \"-\" only, up to 100 characters.",
+      "apiKey": "API key: up to 512 characters, no spaces or non-ASCII characters.",
+      "limit": "Enter a whole number from 0 to {{max}}.",
+      "server": {
+        "region": "Choose a region from the list.",
+        "agentId": "The server rejected the agent ID.",
+        "apiKey": "The server rejected the API key.",
+        "maxConcurrentCalls": "The server rejected the limit: enter a number from 0 to 1000 or choose \"No limit\"."
+      },
+      "apiKeyRegion": "After changing the region, enter an API key from that region."
+    },
+    "secrets": {
+      "title": "Secrets",
+      "toolTitle": "Tool secret",
+      "toolHint": "ElevenLabs sends it in a header when it hands a call over to an agent. The server generates it and shows it only once.",
+      "rotatedAt": "Last rotation: {{date}}",
+      "previousUntil": "The previous secret still works until {{until}}.",
+      "endPrevious": "End now",
+      "endPreviousConfirm": "The previous secret will stop working within a few minutes on all servers. If the ElevenLabs agent still uses it, call handovers will be rejected. End it?",
+      "previousEnded": "The previous secret has been disabled.",
+      "generate": "Generate secret",
+      "rotate": "Generate new secret",
+      "rotateConfirm": "The new secret is shown only once. The current one keeps working for a transition window (you will see the deadline after generating), after which ElevenLabs must use the new one. Generate a new secret?",
+      "rotateConfirmAction": "Generate",
+      "webhookTitle": "Post-call webhook secret",
+      "webhookLabel": "Webhook secret from ElevenLabs",
+      "webhookLabelReplace": "New webhook secret (replaces the saved one)",
+      "webhookHint": "Paste the secret of the webhook created in ElevenLabs. It cannot be read back after saving.",
+      "webhookInvalid": "Enter the secret (up to 512 characters, no control characters).",
+      "webhookSave": "Save webhook secret",
+      "webhookClear": "Remove secret",
+      "webhookClearConfirm": "Without the webhook secret, call transcripts will be rejected. Remove the secret?",
+      "webhookSaved": "Webhook secret saved.",
+      "webhookCleared": "Webhook secret removed.",
+      "rotateConfirmPrevious": "The previous secret still works. A new rotation invalidates it within a few minutes on all servers, so ElevenLabs must use the new secret. The new secret is shown only once. Generate it?",
+      "rotateAvailable": "You can generate a secret again."
+    },
+    "secretDialog": {
+      "title": "New tool secret",
+      "warning": "Copy this secret now. Once you close this window it cannot be read or recovered, and the Esc key does not close it. Save it in ElevenLabs before closing. After copying, the secret also stays in the system clipboard, so clear the clipboard when you are done.",
+      "valueLabel": "Tool secret",
+      "headerHint": "Paste it in ElevenLabs as the value of the {{header}} header.",
+      "previousHint": "The previous secret still works until {{until}}.",
+      "done": "I copied the secret, close"
+    },
+    "paste": {
+      "title": "Values to paste into ElevenLabs",
+      "intro": "Paste these values into the agent configuration in your ElevenLabs workspace.",
+      "toolUrl": "Tool URL (handover to an agent)",
+      "saveDataUrl": "save_data tool URL (saving data during the call)",
+      "header": "Secret header name",
+      "sessionVar": "Session token variable",
+      "postCallUrl": "Post-call webhook URL",
+      "urlsMissing": "The URLs are unavailable because the public address of the application is not set. Contact your provider.",
+      "webhookInstruction": "Create a post-call webhook in your ElevenLabs workspace, assign it to the agent and paste its secret in the Secrets section. Each organization has its own agent and its own webhook.",
+      "urlRowMissing": "URL unavailable: the public address of the application is not set. Contact your provider."
+    },
+    "danger": {
+      "title": "Delete configuration",
+      "hint": "Removes the connection and all secrets. Calls go to agents.",
+      "delete": "Delete voicebot configuration",
+      "confirm": "Delete the voicebot configuration together with the API key and secrets? This cannot be undone.",
+      "deleted": "Voicebot configuration deleted."
+    },
+    "test": {
+      "action": "Test connection",
+      "running": "Testing...",
+      "hint": "Checks the key and the agent, including values you have not saved. It places no call, costs nothing and saves nothing.",
+      "success": "Connection works: the key can read the agent.",
+      "warningsTitle": "The connection works, but check these ElevenLabs settings",
+      "warnings": {
+        "BURST_ENABLED": "Bursting is enabled on the agent: calls above the plan limit cost twice as much.",
+        "QUEUEING_ENABLED": "The ElevenLabs queue is enabled on the agent. We recommend turning it off: callers should wait in your agent queue.",
+        "AGENT_LIMIT_BELOW_OURS": "The agent's concurrency limit in ElevenLabs is lower than the limit saved here.",
+        "NO_POST_CALL_WEBHOOK": "The agent has no post-call webhook: transcripts will not be saved.",
+        "TRANSCRIPT_EVENT_MISSING": "The post-call webhook does not send the transcript event: transcripts will not be saved.",
+        "unknown": "Another ElevenLabs warning ({{code}}). Check the agent configuration."
+      },
+      "errors": {
+        "NOT_CONFIGURED": "The agent ID and the API key are missing.",
+        "missingApiKey": "The API key is missing. After a region change, enter a key from the new region.",
+        "missingAgentId": "The agent ID is missing.",
+        "UNAUTHORIZED": "ElevenLabs rejected the API key. Check the key, its permissions (agents, convai) and that it matches the selected region.",
+        "AGENT_NOT_FOUND": "No agent with this ID was found in the selected region.",
+        "RATE_LIMITED": "ElevenLabs is limiting requests. Try again in a moment.",
+        "TIMEOUT": "ElevenLabs did not respond in time. Try again.",
+        "UNREACHABLE": "Cannot connect to ElevenLabs. Try again later.",
+        "UNKNOWN": "The test failed for an unknown reason. Try again."
+      },
+      "request": {
+        "network": "The test did not run: no connection to the server.",
+        "rateLimited": "Too many tests. Try again in about {{seconds}} s.",
+        "forbidden": "The test did not run: you do not have permission.",
+        "validation": "The test did not run: fix the highlighted fields.",
+        "generic": "The test could not be run. Try again."
+      },
+      "available": "You can test the connection again."
+    },
+    "usage": {
+      "title": "Usage",
+      "refresh": "Refresh",
+      "refreshed": "Usage data refreshed.",
+      "loading": "Loading usage",
+      "loadError": "Could not load usage data.",
+      "stale": "Could not refresh. Showing the last data received.",
+      "unavailable": "Usage data is temporarily unavailable.",
+      "notAllowed": "Usage data is unavailable because AI agents are not enabled for your organization.",
+      "active": "Active bot calls",
+      "ofLimit": "{{active}} of {{limit}}",
+      "ourLimit": "Your organization's limit",
+      "unlimited": "No organization limit",
+      "paused": "Bot paused (limit 0)",
+      "notConfigured": "Not configured",
+      "skippedToday": "Handed over due to the limit: today",
+      "skippedWeek": "Handed over due to the limit: 7 days",
+      "provider": "On the ElevenLabs side",
+      "providerNote": "Indicative",
+      "ceilingReached": "The platform-wide limit is reached: new calls may go to your agents.",
+      "platformDisabled": "The voicebot is temporarily disabled across the platform.",
+      "botDisabled": "The voicebot is turned off: calls go to your agents.",
+      "updatedAt": "As of {{time}}. Days are counted in UTC."
+    }
   }
 }

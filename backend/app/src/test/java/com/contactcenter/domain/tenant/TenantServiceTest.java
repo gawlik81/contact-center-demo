@@ -63,6 +63,12 @@ class TenantServiceTest {
     @Mock
     private TenantStatusGate tenantStatusGate;
 
+    @Mock
+    private com.contactcenter.domain.audit.AuditLogService auditLogService;
+
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
     @InjectMocks
     private TenantServiceImpl tenantService;
 
@@ -640,6 +646,298 @@ class TenantServiceTest {
             when(tenantRepository.existsByNameIgnoreCaseAndIdNot("Acme Corporation", TENANT_ID))
                     .thenReturn(false);
             assertThat(tenantService.isNameAvailable("Acme Corporation", TENANT_ID)).isTrue();
+        }
+    }
+
+    // =========================================================================
+    // BE-320: uprawnienie platformy "agenci AI" (tenant.ai_agents_enabled)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-320: uprawnienie 'agenci AI'")
+    class AiAgentsPermission {
+
+        @BeforeEach
+        void stubTenant() {
+            when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(activeTenant));
+            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
+        }
+
+        private void callerIs(String role) {
+            TenantContext.setUserRole(role);
+            TenantContext.setUserId(USER_ID);
+        }
+
+        @Test
+        @DisplayName("nowy tenant (Tenant.builder) ma uprawnienie wyłączone")
+        void defaultIsFalse() {
+            assertThat(Tenant.builder().name("x").build().isAiAgentsEnabled()).isFalse();
+            assertThat(new Tenant().isAiAgentsEnabled()).isFalse();
+        }
+
+        @Test
+        @DisplayName("SUPER_ADMIN włącza: zapis, audyt TENANT_AI_AGENTS_CHANGED ze starą i nową wartością, zdarzenie invalidacji")
+        void superAdminEnables() {
+            callerIs("SUPER_ADMIN");
+
+            TenantResponse response = tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, true));
+
+            assertThat(response.aiAgentsEnabled()).isTrue();
+            assertThat(activeTenant.isAiAgentsEnabled()).isTrue();
+
+            org.mockito.ArgumentCaptor<com.contactcenter.domain.audit.AuditLogEvent> audit =
+                    org.mockito.ArgumentCaptor.forClass(com.contactcenter.domain.audit.AuditLogEvent.class);
+            verify(auditLogService).publishAuditEvent(audit.capture());
+            assertThat(audit.getValue().action()).isEqualTo("TENANT_AI_AGENTS_CHANGED");
+            assertThat(audit.getValue().entityType()).isEqualTo("TENANT");
+            assertThat(audit.getValue().entityId()).isEqualTo(TENANT_ID);
+            assertThat(audit.getValue().userId()).isEqualTo(USER_ID);
+            assertThat(audit.getValue().oldValue()).isEqualTo("{\"aiAgentsEnabled\":false}");
+            assertThat(audit.getValue().newValue()).isEqualTo("{\"aiAgentsEnabled\":true}");
+            verify(eventPublisher).publishEvent(
+                    new com.contactcenter.domain.voicebot.VoicebotConfigChangedEvent(TENANT_ID));
+        }
+
+        @Test
+        @DisplayName("SUPER_ADMIN wyłącza: stara=true, nowa=false")
+        void superAdminDisables() {
+            activeTenant.setAiAgentsEnabled(true);
+            callerIs("SUPER_ADMIN");
+
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, false));
+
+            org.mockito.ArgumentCaptor<com.contactcenter.domain.audit.AuditLogEvent> audit =
+                    org.mockito.ArgumentCaptor.forClass(com.contactcenter.domain.audit.AuditLogEvent.class);
+            verify(auditLogService).publishAuditEvent(audit.capture());
+            assertThat(audit.getValue().oldValue()).isEqualTo("{\"aiAgentsEnabled\":true}");
+            assertThat(audit.getValue().newValue()).isEqualTo("{\"aiAgentsEnabled\":false}");
+            assertThat(activeTenant.isAiAgentsEnabled()).isFalse();
+        }
+
+        @Test
+        @DisplayName("ta sama wartość = brak audytu i brak zdarzenia (idempotentne)")
+        void sameValueIsNoOp() {
+            callerIs("SUPER_ADMIN");
+
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, false));
+
+            verifyNoInteractions(auditLogService, eventPublisher);
+        }
+
+        @Test
+        @DisplayName("pole pominięte (null) nie zmienia uprawnienia i nie wymaga roli SUPER_ADMIN")
+        void nullFieldLeavesPermissionUntouched() {
+            activeTenant.setAiAgentsEnabled(true);
+            callerIs("ADMIN");
+
+            TenantResponse response = tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest("Renamed", null, null, null));
+
+            assertThat(response.aiAgentsEnabled()).isTrue();
+            verifyNoInteractions(auditLogService, eventPublisher);
+        }
+
+        @Test
+        @DisplayName("ADMIN/SUPERVISOR/brak roli: AccessDenied, tenant i audyt nietknięte (druga warstwa za @PreAuthorize)")
+        void nonSuperAdminIsDenied() {
+            for (String role : new String[]{"ADMIN", "SUPERVISOR", "AGENT", null}) {
+                TenantContext.clear();
+                if (role != null) {
+                    callerIs(role);
+                }
+                assertThatThrownBy(() -> tenantService.updateTenant(TENANT_ID,
+                        new UpdateTenantRequest(null, null, null, true)))
+                        .as("rola %s", role)
+                        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            }
+            assertThat(activeTenant.isAiAgentsEnabled()).isFalse();
+            verify(tenantRepository, never()).save(any());
+            verifyNoInteractions(auditLogService, eventPublisher);
+        }
+
+        @Test
+        @DisplayName("błąd publikacji audytu nie przerywa zmiany, zdarzenie invalidacji i tak idzie")
+        void auditFailureDoesNotBreakChange() {
+            callerIs("SUPER_ADMIN");
+            doThrow(new IllegalStateException("rabbit down")).when(auditLogService).publishAuditEvent(any());
+
+            TenantResponse response = tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, true));
+
+            assertThat(response.aiAgentsEnabled()).isTrue();
+            verify(eventPublisher).publishEvent(
+                    new com.contactcenter.domain.voicebot.VoicebotConfigChangedEvent(TENANT_ID));
+        }
+
+        @Test
+        @DisplayName("updateTwilioConfig (ADMIN/SUPERVISOR) nie dotyka uprawnienia i nie audytuje jego zmiany")
+        void twilioConfigPathDoesNotTouchPermission() {
+            activeTenant.setAiAgentsEnabled(true);
+            callerIs("ADMIN");
+            TenantContext.setTenantId(TENANT_ID);
+
+            tenantService.updateTwilioConfig(TENANT_ID, new TenantTwilioConfigRequest("+48111000111", null));
+
+            assertThat(activeTenant.isAiAgentsEnabled()).isTrue();
+            assertThat(activeTenant.getConfig()).doesNotContainKey("ai_agents_enabled");
+            verifyNoInteractions(auditLogService, eventPublisher);
+        }
+
+        @Test
+        @DisplayName("updateTenantConfig(Map) (ścieżka wewnętrzna) nie zmienia kolumny uprawnienia")
+        void internalConfigUpdateDoesNotTouchPermission() {
+            activeTenant.setAiAgentsEnabled(true);
+
+            tenantService.updateTenantConfig(TENANT_ID, new HashMap<>(Map.of("ai_agents_enabled", false)));
+
+            assertThat(activeTenant.isAiAgentsEnabled()).isTrue();
+        }
+
+        @Test
+        @DisplayName("createTenant: bez jawnego pola = false, bez audytu")
+        void createDefaultsToFalse() {
+            when(tenantRepository.existsByNameIgnoreCase(any())).thenReturn(false);
+            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> {
+                Tenant t = inv.getArgument(0);
+                t.setId(UUID.randomUUID());
+                return t;
+            });
+
+            TenantResponse response = tenantService.createTenant(new CreateTenantRequest("Plain", null));
+
+            assertThat(response.aiAgentsEnabled()).isFalse();
+            verifyNoInteractions(auditLogService, eventPublisher);
+        }
+
+        @Test
+        @DisplayName("createTenant z jawnym true: nadane i audytowane (false -> true)")
+        void createWithExplicitTrue() {
+            callerIs("SUPER_ADMIN");
+            when(tenantRepository.existsByNameIgnoreCase(any())).thenReturn(false);
+            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> {
+                Tenant t = inv.getArgument(0);
+                t.setId(UUID.randomUUID());
+                return t;
+            });
+
+            TenantResponse response = tenantService.createTenant(new CreateTenantRequest("AI", null, true));
+
+            assertThat(response.aiAgentsEnabled()).isTrue();
+            org.mockito.ArgumentCaptor<com.contactcenter.domain.audit.AuditLogEvent> audit =
+                    org.mockito.ArgumentCaptor.forClass(com.contactcenter.domain.audit.AuditLogEvent.class);
+            verify(auditLogService).publishAuditEvent(audit.capture());
+            assertThat(audit.getValue().entityId()).isEqualTo(response.id());
+            assertThat(audit.getValue().oldValue()).isEqualTo("{\"aiAgentsEnabled\":false}");
+            assertThat(audit.getValue().newValue()).isEqualTo("{\"aiAgentsEnabled\":true}");
+        }
+
+        @Test
+        @DisplayName("M1: createTenant z aiAgentsEnabled=true bez roli SUPER_ADMIN (ADMIN/SUPERVISOR/AGENT/brak) = AccessDenied, nic nie zapisane")
+        void createWithTrueDeniedForNonSuperAdmin() {
+            when(tenantRepository.existsByNameIgnoreCase(any())).thenReturn(false);
+            for (String role : new String[]{"ADMIN", "SUPERVISOR", "AGENT", null}) {
+                TenantContext.clear();
+                if (role != null) {
+                    callerIs(role);
+                }
+                assertThatThrownBy(() -> tenantService.createTenant(new CreateTenantRequest("Evil", null, true)))
+                        .as("rola %s", role)
+                        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            }
+            verify(tenantRepository, never()).save(any());
+            verifyNoInteractions(auditLogService, eventPublisher);
+        }
+
+        @Test
+        @DisplayName("M1: createTenant z aiAgentsEnabled=false/null nie wymaga roli SUPER_ADMIN w serwisie")
+        void createWithoutGrantNeedsNoRole() {
+            when(tenantRepository.existsByNameIgnoreCase(any())).thenReturn(false);
+            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> {
+                Tenant t = inv.getArgument(0);
+                t.setId(UUID.randomUUID());
+                return t;
+            });
+            callerIs("ADMIN");
+
+            assertThat(tenantService.createTenant(new CreateTenantRequest("Fine", null, false)).aiAgentsEnabled()).isFalse();
+        }
+
+        @Test
+        @DisplayName("M2: w transakcji audyt idzie dopiero po COMMIT; zdarzenie invalidacji też tylko jako zdarzenie springowe")
+        void auditPublishedOnlyAfterCommit() {
+            callerIs("SUPER_ADMIN");
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            try {
+                tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, true));
+
+                verifyNoInteractions(auditLogService);
+                for (var sync : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) {
+                    sync.afterCommit();
+                }
+                org.mockito.ArgumentCaptor<com.contactcenter.domain.audit.AuditLogEvent> audit =
+                        org.mockito.ArgumentCaptor.forClass(com.contactcenter.domain.audit.AuditLogEvent.class);
+                verify(auditLogService).publishAuditEvent(audit.capture());
+                assertThat(audit.getValue().action()).isEqualTo("TENANT_AI_AGENTS_CHANGED");
+                assertThat(audit.getValue().userId()).isEqualTo(USER_ID);
+            } finally {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        @Test
+        @DisplayName("M2: rollback (afterCommit nie wywołane) = brak wpisu audytu o zmianie, która nie nastąpiła")
+        void rollbackLeavesNoAuditEntry() {
+            callerIs("SUPER_ADMIN");
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            try {
+                tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, true));
+                for (var sync : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) {
+                    sync.afterCompletion(org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+                }
+            } finally {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            }
+
+            verifyNoInteractions(auditLogService);
+        }
+
+        @Test
+        @DisplayName("M2: createTenant z true i późniejszy błąd (seed retencji) + rollback = brak audytu nieistniejącego tenanta")
+        void createRollbackLeavesNoAudit() {
+            callerIs("SUPER_ADMIN");
+            when(tenantRepository.existsByNameIgnoreCase(any())).thenReturn(false);
+            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> {
+                Tenant t = inv.getArgument(0);
+                t.setId(UUID.randomUUID());
+                return t;
+            });
+            org.mockito.Mockito.doThrow(new IllegalStateException("seed failed")).when(retentionPolicyService)
+                    .seedDefaultPolicies(any());
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            try {
+                assertThatThrownBy(() -> tenantService.createTenant(new CreateTenantRequest("Doomed", null, true)))
+                        .isInstanceOf(IllegalStateException.class);
+                for (var sync : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) {
+                    sync.afterCompletion(org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+                }
+            } finally {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            }
+
+            verifyNoInteractions(auditLogService);
+        }
+
+        @Test
+        @DisplayName("isAiAgentsEnabled: true tylko dla istniejącego tenanta z uprawnieniem; nieznany/null = false")
+        void isAiAgentsEnabledReadsColumn() {
+            UUID unknown = UUID.randomUUID();
+            when(tenantRepository.findAiAgentsEnabledById(TENANT_ID)).thenReturn(Optional.of(true));
+            when(tenantRepository.findAiAgentsEnabledById(unknown)).thenReturn(Optional.empty());
+
+            assertThat(tenantService.isAiAgentsEnabled(TENANT_ID)).isTrue();
+            assertThat(tenantService.isAiAgentsEnabled(unknown)).isFalse();
+            assertThat(tenantService.isAiAgentsEnabled(null)).isFalse();
         }
     }
 }

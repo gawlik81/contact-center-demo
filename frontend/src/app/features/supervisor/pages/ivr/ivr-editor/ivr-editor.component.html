@@ -59,7 +59,7 @@
           </svg>
           Debug JSON
         </button>
-        <button class="btn btn-primary" type="button" (click)="onSave()" [disabled]="saving()">
+        <button #saveButton class="btn btn-primary" type="button" (click)="onSave()" [disabled]="saving()">
           @if (saving()) {
             <svg class="spinner-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" width="16" height="16">
               <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" stroke-dasharray="30 10" />
@@ -229,9 +229,9 @@
                     <span class="node-var-label">{{ node.variable_name || '?' }}</span>
                   </div>
                 }
-                @if (node.type === 'VOICEBOT') {
+                @if (node.type === 'VOICEBOT' && voicebotMode(); as mode) {
                   <div class="node-var-badge">
-                    <span class="node-var-label">ASR + NLU</span>
+                    <span class="node-var-label">{{ 'supervisor.ivr.voicebot.' + mode + '.badge' | transloco }}</span>
                   </div>
                 }
                 <!-- Input port (top-center) -->
@@ -434,31 +434,50 @@
           <div class="props-form">
             <!-- Prompt (not applicable for SET / IF / SWITCH) -->
             @if (node.type !== 'SET' && node.type !== 'IF' && node.type !== 'SWITCH') {
+              @let isBot = node.type === 'VOICEBOT';
+              @let botTexts = 'supervisor.ivr.voicebot.' + (voicebotMode() ?? 'NEUTRAL');
+              <!-- The Whisper path reads the VOICEBOT prompt as is, without substituting variables -->
+              @let promptVariables = availableVariables().length > 0 && !(isBot && voicebotMode() === 'ASR_NLU');
               <div class="form-group">
                 <label class="form-label" [for]="'prompt-' + node.node_id">{{
-                  'supervisor.ivrEditor.promptLabel' | transloco
+                  (isBot ? botTexts + '.promptLabel' : 'supervisor.ivrEditor.promptLabel') | transloco
                 }}</label>
-                <div class="var-field-wrap">
+                <div
+                  class="var-field-wrap"
+                  tabindex="-1"
+                  (focusout)="onVarFocusOut($event)"
+                  (keydown)="onVarKeydown($event)"
+                >
                   <textarea
                     [id]="'prompt-' + node.node_id"
                     class="form-control form-control--textarea"
                     [value]="node.prompt ?? ''"
                     (input)="onVarFieldInput($event, 'prompt')"
-                    (blur)="closeVarDropdown()"
                     rows="3"
                     [placeholder]="'supervisor.ivr.nodeMessagePlaceholder' | transloco"
+                    [attr.aria-describedby]="isBot ? 'vb-prompt-hint-' + node.node_id : null"
                   ></textarea>
-                  @if (showVarDropdown() && varDropdownField() === 'prompt' && availableVariables().length) {
+                  @if (showVarDropdown() && varDropdownField() === 'prompt' && promptVariables) {
                     <div class="var-dropdown">
                       @for (v of availableVariables(); track v) {
-                        <button class="var-dropdown__item" type="button" (mousedown)="insertVariable(v, 'prompt')">
-                          \${{ '{' + v + '}' }}
+                        <button
+                          class="var-dropdown__item"
+                          type="button"
+                          (mousedown)="$event.preventDefault()"
+                          (click)="insertVariable(v, 'prompt')"
+                        >
+                          {{ '${' + v + '}' }}
                         </button>
                       }
                     </div>
                   }
                 </div>
-                @if (availableVariables().length) {
+                @if (isBot) {
+                  <p class="form-hint" [id]="'vb-prompt-hint-' + node.node_id">
+                    {{ botTexts + '.promptHint' | transloco }}
+                  </p>
+                }
+                @if (promptVariables) {
                   <p class="form-hint">{{ 'supervisor.ivr.varHint' | transloco }}</p>
                 }
               </div>
@@ -782,22 +801,31 @@
                 <label class="form-label" [for]="'setval-' + node.node_id">{{
                   'supervisor.ivr.nodeSetValue' | transloco
                 }}</label>
-                <div class="var-field-wrap">
+                <div
+                  class="var-field-wrap"
+                  tabindex="-1"
+                  (focusout)="onVarFocusOut($event)"
+                  (keydown)="onVarKeydown($event)"
+                >
                   <input
                     [id]="'setval-' + node.node_id"
                     class="form-control"
                     type="text"
                     [value]="node.value ?? ''"
                     (input)="onVarFieldInput($event, 'value')"
-                    (blur)="closeVarDropdown()"
                     [placeholder]="'supervisor.ivr.nodeSetValuePlaceholder' | transloco"
                     maxlength="200"
                   />
                   @if (showVarDropdown() && varDropdownField() === 'value' && availableVariables().length) {
                     <div class="var-dropdown">
                       @for (v of availableVariables(); track v) {
-                        <button class="var-dropdown__item" type="button" (mousedown)="insertVariable(v, 'value')">
-                          \${{ '{' + v + '}' }}
+                        <button
+                          class="var-dropdown__item"
+                          type="button"
+                          (mousedown)="$event.preventDefault()"
+                          (click)="insertVariable(v, 'value')"
+                        >
+                          {{ '${' + v + '}' }}
                         </button>
                       }
                     </div>
@@ -825,6 +853,14 @@
               </div>
             }
 
+            @if (node.type === 'IF' || node.type === 'SWITCH') {
+              <datalist id="ivr-variables">
+                @for (v of availableVariables(); track v) {
+                  <option [value]="v"></option>
+                }
+              </datalist>
+            }
+
             <!-- IF: variable_name + operator + compare_value + fixed true/false routing -->
             @if (node.type === 'IF') {
               <div class="form-group">
@@ -839,6 +875,7 @@
                   (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
                   placeholder="np. account_number"
                   maxlength="50"
+                  list="ivr-variables"
                 />
               </div>
               <div class="form-group">
@@ -865,26 +902,31 @@
                   <label class="form-label" [for]="'ifcmp-' + node.node_id">{{
                     'supervisor.ivr.nodeCompareValue' | transloco
                   }}</label>
-                  <div class="var-field-wrap">
+                  <div
+                    class="var-field-wrap"
+                    tabindex="-1"
+                    (focusout)="onVarFocusOut($event)"
+                    (keydown)="onVarKeydown($event)"
+                  >
                     <input
                       [id]="'ifcmp-' + node.node_id"
                       class="form-control"
                       type="text"
                       [value]="node.compare_value ?? ''"
                       (input)="onVarFieldInput($event, 'compare_value')"
-                      (blur)="closeVarDropdown()"
                       [placeholder]="'supervisor.ivr.nodeCompareValuePlaceholder' | transloco"
                       maxlength="200"
                     />
-                    @if (showVarDropdown() && varDropdownField() === 'compare_value' && availableVariables().length) {
+                    @if (showVarDropdown() && varDropdownField() === 'compare_value' && compareVariables().length) {
                       <div class="var-dropdown">
-                        @for (v of availableVariables(); track v) {
+                        @for (v of compareVariables(); track v) {
                           <button
                             class="var-dropdown__item"
                             type="button"
-                            (mousedown)="insertVariable(v, 'compare_value')"
+                            (mousedown)="$event.preventDefault()"
+                            (click)="insertVariable(v, 'compare_value')"
                           >
-                            \${{ '{' + v + '}' }}
+                            {{ '${' + v + '}' }}
                           </button>
                         }
                       </div>
@@ -939,6 +981,7 @@
                   (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
                   placeholder="np. account_type"
                   maxlength="50"
+                  list="ivr-variables"
                 />
               </div>
               <div class="form-group">
@@ -992,6 +1035,7 @@
 
             <!-- VOICEBOT: queue_id (opcjonalne) + stały routing next/escalate/fallback -->
             @if (node.type === 'VOICEBOT') {
+              @let botTexts = 'supervisor.ivr.voicebot.' + (voicebotMode() ?? 'NEUTRAL');
               <div class="form-group">
                 <label class="form-label" [for]="'vb-queue-' + node.node_id">{{
                   'supervisor.ivrEditor.escalationQueueLabel' | transloco
@@ -1002,7 +1046,7 @@
                     class="form-control"
                     [ngModel]="node.queue_id ?? ''"
                     (ngModelChange)="updateSelectedNodeProp('queue_id', $event)"
-                    [attr.aria-label]="'supervisor.ivrEditor.selectEscalationQueueLabel' | transloco"
+                    [attr.aria-describedby]="'vb-queue-hint-' + node.node_id"
                   >
                     <option value="">{{ 'supervisor.ivr.nodeFallbackQueue' | transloco }}</option>
                     @for (q of queues(); track q.id) {
@@ -1017,11 +1061,11 @@
                     [value]="node.queue_id ?? ''"
                     (input)="updateSelectedNodeProp('queue_id', $any($event.target).value)"
                     placeholder="UUID kolejki..."
+                    [attr.aria-describedby]="'vb-queue-hint-' + node.node_id"
                   />
                 }
-                <p class="form-hint">
-                  {{ 'supervisor.ivr.voicebotEscalateHint' | transloco }}
-                  {{ 'supervisor.ivr.voicebotFallbackHint' | transloco }}
+                <p class="form-hint" [id]="'vb-queue-hint-' + node.node_id">
+                  {{ botTexts + '.queueHint' | transloco }}
                 </p>
               </div>
               <div class="form-group">
@@ -1035,6 +1079,7 @@
                         [ngModel]="opt.next_node_id"
                         (ngModelChange)="updateOption($index, 'next_node_id', $event)"
                         [attr.aria-label]="('supervisor.ivrEditor.targetNodeForLabel' | transloco) + ' ' + opt.key"
+                        [attr.aria-describedby]="'vb-out-' + opt.key + '-' + node.node_id"
                       >
                         <option value="">{{ 'supervisor.ivrEditor.noTarget' | transloco }}</option>
                         @for (n of otherNodes(node.node_id); track n.node_id) {
@@ -1046,12 +1091,54 @@
                     </div>
                   }
                 </div>
-                <p class="form-hint">
-                  {{ 'supervisor.ivr.voicebotNextHint' | transloco }}
-                  {{ 'supervisor.ivr.voicebotEscalateNode' | transloco }}
-                  {{ 'supervisor.ivr.voicebotFallbackNode' | transloco }}
-                </p>
+                <dl class="output-help">
+                  @for (key of voicebotOutputs; track key) {
+                    <dt>{{ key }}</dt>
+                    <dd [id]="'vb-out-' + key + '-' + node.node_id">
+                      {{ botTexts + '.' + key | transloco }}
+                    </dd>
+                  }
+                </dl>
+                @if (voicebotMode() === 'ELEVENLABS_AGENT') {
+                  <p class="form-hint">{{ botTexts + '.reentry' | transloco }}</p>
+                }
               </div>
+
+              @if (voicebotMode() === 'ELEVENLABS_AGENT') {
+                <div class="form-group">
+                  <app-bot-name-list
+                    kind="collected"
+                    [nodeId]="node.node_id"
+                    [pending]="pendingNames()['collected:' + node.node_id] ?? ''"
+                    (pendingChange)="setPendingName('collected', node.node_id, $event)"
+                    [names]="node.bot_variables ?? []"
+                    (namesChange)="setBotNames(node.node_id, 'bot_variables', $event)"
+                  />
+                  <p class="form-hint">{{ 'supervisor.ivr.botData.collected.match' | transloco }}</p>
+                  <p class="form-hint">{{ 'supervisor.ivr.botData.collected.availability' | transloco }}</p>
+                  <p class="form-hint">
+                    {{ 'supervisor.ivr.botData.collected.prompt' | transloco }}
+                    <code class="hint-code">{{ botPromptExample }}</code>
+                  </p>
+                </div>
+                <div class="form-group">
+                  <app-bot-name-list
+                    kind="input"
+                    [nodeId]="node.node_id"
+                    [pending]="pendingNames()['input:' + node.node_id] ?? ''"
+                    (pendingChange)="setPendingName('input', node.node_id, $event)"
+                    [names]="node.bot_input_variables ?? []"
+                    [suggestions]="inputSuggestions()"
+                    (namesChange)="setBotNames(node.node_id, 'bot_input_variables', $event)"
+                  />
+                  <p class="privacy-note">{{ 'supervisor.ivr.botData.input.privacy' | transloco }}</p>
+                  <p class="form-hint">
+                    {{ 'supervisor.ivr.botData.input.prompt' | transloco }}
+                    <code class="hint-code">{{ inputPromptExample }}</code>
+                  </p>
+                  <p class="form-hint">{{ 'supervisor.ivr.botData.input.limits' | transloco }}</p>
+                </div>
+              }
             }
 
             <!-- Actions -->
@@ -1118,15 +1205,29 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="warnings-title"
-    (keydown.escape)="showWarningsModal.set(false)"
+    (keydown.escape)="closeModal()"
     tabindex="-1"
   >
     <div class="modal">
       <div class="modal__header">
-        <h2 class="modal__title" id="warnings-title">{{ 'supervisor.ivr.warningsTitle' | transloco }}</h2>
+        <h2 class="modal__title" id="warnings-title">
+          {{
+            (saveErrors().length ? 'supervisor.ivr.botData.blockedTitle' : 'supervisor.ivr.warningsTitle') | transloco
+          }}
+        </h2>
       </div>
       <div class="modal__body">
-        <p class="modal__description">{{ 'supervisor.ivr.warningsDescription' | transloco }}</p>
+        @if (saveErrors().length) {
+          <p class="modal__description">{{ 'supervisor.ivr.botData.blockedDescription' | transloco }}</p>
+          <ul class="warnings-list warnings-list--errors" role="list">
+            @for (e of saveErrors(); track $index) {
+              <li class="warnings-list__item">{{ e }}</li>
+            }
+          </ul>
+        }
+        @if (pendingWarnings().length) {
+          <p class="modal__description">{{ 'supervisor.ivr.warningsDescription' | transloco }}</p>
+        }
         <ul class="warnings-list" role="list">
           @for (w of pendingWarnings(); track $index) {
             <li class="warnings-list__item">
@@ -1144,15 +1245,19 @@
             </li>
           }
         </ul>
-        <p class="modal__question">{{ 'supervisor.ivr.warningsQuestion' | transloco }}</p>
+        @if (!saveErrors().length) {
+          <p class="modal__question">{{ 'supervisor.ivr.warningsQuestion' | transloco }}</p>
+        }
       </div>
       <div class="modal__footer">
-        <button class="btn btn-secondary" type="button" (click)="showWarningsModal.set(false)">
+        <button #modalCancel class="btn btn-secondary" type="button" (click)="closeModal()">
           {{ 'common.cancel' | transloco }}
         </button>
-        <button class="btn btn-primary" type="button" (click)="onSaveAnyway()">
-          {{ 'supervisor.ivrEditor.saveAnyway' | transloco }}
-        </button>
+        @if (!saveErrors().length) {
+          <button class="btn btn-primary" type="button" (click)="onSaveAnyway()">
+            {{ 'supervisor.ivrEditor.saveAnyway' | transloco }}
+          </button>
+        }
       </div>
     </div>
   </div>

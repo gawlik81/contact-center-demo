@@ -18,6 +18,7 @@ import {
 } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, catchError, map, of, switchMap, timer, EMPTY } from 'rxjs';
+import { TenantAiAgentsToggleComponent } from '../tenant-ai-agents-toggle/tenant-ai-agents-toggle.component';
 import { TenantService } from '../tenant.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { TranslocoModule } from '@jsverse/transloco';
@@ -43,7 +44,7 @@ const E164_REGEX = /^\+[1-9]\d{6,14}$/;
 @Component({
   selector: 'app-tenant-add-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, TranslocoModule],
+  imports: [ReactiveFormsModule, TranslocoModule, TenantAiAgentsToggleComponent],
   templateUrl: './tenant-add-modal.component.html',
   styleUrl: './tenant-add-modal.component.scss',
   host: {
@@ -86,6 +87,7 @@ export class TenantAddModalComponent {
       [Validators.required, Validators.min(1), Validators.max(100), Validators.pattern(/^\d+$/)],
     ],
     twilioPhoneNumber: ['', [Validators.pattern(E164_REGEX)]],
+    aiAgentsEnabled: [false],
   });
 
   open(): void {
@@ -95,6 +97,7 @@ export class TenantAddModalComponent {
       maxQueues: 5,
       maxCampaigns: 3,
       twilioPhoneNumber: '',
+      aiAgentsEnabled: false,
     });
     this.visible.set(true);
     const dialog = this.dialogRef()?.nativeElement;
@@ -215,6 +218,7 @@ export class TenantAddModalComponent {
           max_queues: Number(raw.maxQueues),
           max_campaigns: Number(raw.maxCampaigns),
         },
+        aiAgentsEnabled: raw.aiAgentsEnabled === true,
       })
       .pipe(
         switchMap((tenant) => {

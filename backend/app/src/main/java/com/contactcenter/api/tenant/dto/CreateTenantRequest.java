@@ -24,6 +24,16 @@ public record CreateTenantRequest(
 
         @Schema(description = "Limity zasobów tenanta. Jeśli nie podano, stosowane są wartości domyślne.")
         @Valid
-        TenantResourceLimitsDto limits
+        TenantResourceLimitsDto limits,
 
-) {}
+        @Schema(description = "Uprawnienie platformy 'agenci AI' (voicebot) nadawane od razu przez SUPER_ADMIN. " +
+                              "Pominięte lub null = false.", example = "false")
+        Boolean aiAgentsEnabled
+
+) {
+
+    /** Żądanie bez jawnego uprawnienia 'agenci AI' (domyślnie false). */
+    public CreateTenantRequest(String name, TenantResourceLimitsDto limits) {
+        this(name, limits, null);
+    }
+}

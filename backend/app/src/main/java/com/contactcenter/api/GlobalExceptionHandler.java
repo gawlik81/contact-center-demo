@@ -12,6 +12,11 @@ import com.contactcenter.domain.plugin.runtime.PluginActivationTimeoutException;
 import com.contactcenter.domain.plugin.runtime.PluginLifecycleCapacityException;
 import com.contactcenter.domain.plugin.runtime.PluginQuarantinedException;
 import com.contactcenter.domain.exception.EtlSyncInProgressException;
+import com.contactcenter.domain.voicebot.VoicebotConfigConflictException;
+import com.contactcenter.domain.ivr.IvrDefinitionValidationException;
+import com.contactcenter.domain.voicebot.VoicebotConfigValidationException;
+import com.contactcenter.domain.voicebot.VoicebotConnectionTestRateLimitedException;
+import com.contactcenter.domain.voicebot.VoicebotSecretRateLimitedException;
 import com.contactcenter.domain.exception.RoutingRuleConflictException;
 import com.contactcenter.domain.exception.TwilioApiException;
 import com.contactcenter.domain.exception.WhatsAppApiException;
@@ -646,6 +651,92 @@ public class GlobalExceptionHandler {
         problem.setDetail("Operacja narusza ograniczenia danych");
         problem.setProperty("timestamp", Instant.now());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * Konfiguracja voicebota nie może być zapisana w obecnym stanie (BE-321) - HTTP 409 z polem {@code code}
+     * (VERSION_CONFLICT, AI_AGENTS_NOT_ALLOWED, CONFIGURATION_INCOMPLETE) do mapowania w UI.
+     */
+    @ExceptionHandler(VoicebotConfigConflictException.class)
+    public ResponseEntity<ProblemDetail> handleVoicebotConfigConflict(VoicebotConfigConflictException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setType(URI.create(ERROR_BASE_URI + "voicebot-config-conflict"));
+        problem.setTitle("Konflikt konfiguracji voicebota");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", ex.getCode().name());
+        problem.setProperty("timestamp", Instant.now());
+
+        log.info("[API] Konflikt konfiguracji voicebota: code={}", ex.getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * Nieprawidłowe dane konfiguracji voicebota (BE-321) - HTTP 400 z mapą {@code errors} (pole -> komunikat;
+     * komunikaty nigdy nie zawierają przesłanych wartości).
+     */
+    @ExceptionHandler(VoicebotConfigValidationException.class)
+    public ResponseEntity<ProblemDetail> handleVoicebotConfigValidation(VoicebotConfigValidationException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        problem.setType(URI.create(ERROR_BASE_URI + "validation-failed"));
+        problem.setTitle("Walidacja danych wejściowych nie powiodła się");
+        problem.setDetail("Żądanie zawiera nieprawidłowe lub brakujące pola");
+        problem.setProperty("timestamp", Instant.now());
+        problem.setProperty("errors", ex.getErrors());
+
+        log.debug("[API] Błąd walidacji konfiguracji voicebota: pola={}", ex.getErrors().keySet());
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    /**
+     * Nieprawidłowa definicja drzewa IVR (BE-337) - HTTP 400 z mapą {@code errors}
+     * ({@code nodes.<node_id>.<pole>} -> komunikat).
+     */
+    @ExceptionHandler(IvrDefinitionValidationException.class)
+    public ResponseEntity<ProblemDetail> handleIvrDefinitionValidation(IvrDefinitionValidationException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        problem.setType(URI.create(ERROR_BASE_URI + "validation-failed"));
+        problem.setTitle("Walidacja danych wejściowych nie powiodła się");
+        problem.setDetail("Definicja IVR zawiera nieprawidłowe pola");
+        problem.setProperty("timestamp", Instant.now());
+        problem.setProperty("errors", ex.getErrors());
+
+        log.debug("[API] Błąd walidacji definicji IVR: pola={}", ex.getErrors().keySet());
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(VoicebotConnectionTestRateLimitedException.class)
+    public ResponseEntity<ProblemDetail> handleVoicebotConnectionTestRateLimited(
+            VoicebotConnectionTestRateLimitedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
+        problem.setType(URI.create(ERROR_BASE_URI + "rate-limit-exceeded"));
+        problem.setTitle("Zbyt wiele testów połączenia");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", "VOICEBOT_CONNECTION_TEST_RATE_LIMITED");
+        problem.setProperty("retryAfterSeconds", ex.getRetryAfterSeconds());
+        problem.setProperty("timestamp", Instant.now());
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(problem);
+    }
+
+    /**
+     * Zbyt wiele rotacji sekretu narzędzia voicebota (BE-322) - HTTP 429 z nagłówkiem {@code Retry-After} (sekundy do
+     * końca okna limitu). Komunikat nie zawiera żadnych wartości.
+     */
+    @ExceptionHandler(VoicebotSecretRateLimitedException.class)
+    public ResponseEntity<ProblemDetail> handleVoicebotSecretRateLimited(VoicebotSecretRateLimitedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
+        problem.setType(URI.create(ERROR_BASE_URI + "rate-limit-exceeded"));
+        problem.setTitle("Zbyt wiele rotacji sekretu");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", "TOOL_SECRET_ROTATION_RATE_LIMITED");
+        problem.setProperty("retryAfterSeconds", ex.getRetryAfterSeconds());
+        problem.setProperty("timestamp", Instant.now());
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(problem);
     }
 
     /**

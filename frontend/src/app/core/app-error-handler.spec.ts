@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { AppErrorHandler } from './app-error-handler';
@@ -36,5 +37,19 @@ describe('AppErrorHandler (FE-179)', () => {
     handler.handleError(new Error('boom'));
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(logger.error.mock.calls[0][0]).toBe('boom');
+  });
+
+  it('does not log a failed log upload again (feedback loop)', () => {
+    appUpdate.handleChunkLoadError.mockReturnValue(false);
+    handler.handleError(
+      new HttpErrorResponse({ status: 400, url: 'https://host/api/logs', statusText: 'Bad' }),
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('still logs other HTTP errors', () => {
+    appUpdate.handleChunkLoadError.mockReturnValue(false);
+    handler.handleError(new HttpErrorResponse({ status: 403, url: 'https://host/api/tenants' }));
+    expect(logger.error).toHaveBeenCalledTimes(1);
   });
 });

@@ -185,7 +185,13 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
         { provide: PluginAdminService, useValue: { listAgentInstallations: () => of([]) } },
         {
           provide: ContactService,
-          useValue: { releaseContact, abandonContact, acceptContact, getContactEvents },
+          useValue: {
+            releaseContact,
+            abandonContact,
+            acceptContact,
+            getContactEvents,
+            getHandoverData: () => of(null),
+          },
         },
         { provide: HttpClient, useValue: { post: vi.fn().mockReturnValue(of(null)) } },
         {

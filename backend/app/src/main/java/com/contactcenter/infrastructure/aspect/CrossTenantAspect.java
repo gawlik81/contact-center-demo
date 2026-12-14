@@ -68,6 +68,8 @@ public class CrossTenantAspect {
             "/api/telephony/hold-music",
             "/api/public/",
             "/api/oauth/",
+            // takze trasy voicebota ElevenLabs per tenant (BE-325/BE-326): tenant jest w adresie, ale TenantContext
+            // ustawia dopiero kod po uwierzytelnieniu (VoicebotConfigProvider/serwisy) - wyciszenie jest swiadome
             "/api/webhooks/",
             "/api/logs"
     );

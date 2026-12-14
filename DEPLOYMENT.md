@@ -1527,6 +1527,7 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 
 - [ ] Swagger UI wyłączone (`springdoc.swagger-ui.enabled: false` w `application-prod.yml`)
 - [ ] Actuator dostępny tylko z sieci wewnętrznej (Nginx `deny all` dla `/actuator`)
+- [ ] Actuator poza `health` tylko dla `SUPER_ADMIN` (`SecurityConfig`; `AGENT`/`SUPERVISOR`/`ADMIN` dostają 403). `/actuator/health` zostaje publiczny dla healthchecków
 - [ ] `guest` user usunięty z RabbitMQ
 - [ ] Firewall blokuje porty 5432, 6379, 5672, 9000, 8123 z zewnątrz (`ufw status`)
 - [ ] `JWT_SECRET` ma co najmniej 64 znaki losowe (`openssl rand -base64 64`)
@@ -2078,13 +2079,71 @@ $DC up -d frontend nginx
 $DC ps
 ```
 
-### 31.1 (Opcjonalnie) PoC voicebota ElevenLabs (EPIC-34)
+### 31.1 (Opcjonalnie) Voicebot ElevenLabs (EPIC-34/EPIC-35)
 
-Domyślnie wyłączony. Klucze trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu (jest w `.gitignore`;
-**nie dopisuj ich do `.env.local-demo`**, który jest śledzony przez git), `chmod 600`:
+Bot działa wyłącznie na konfiguracji **tenanta z bazy** (`tenant_voicebot_config`). Zmienne `ELEVENLABS_*` z PoC są
+przestarzałe: czyta je tylko jednorazowy import (BE-331) i stare trasy globalne w okresie przejściowym (do BE-333).
+Dopóki są ustawione, backend loguje przy każdym starcie jedno ostrzeżenie WARN z ich nazwami (bez wartości).
+
+#### Kolejność dla nowego tenanta (bez zmiennych środowiskowych)
+
+1. `SUPER_ADMIN` nadaje tenantowi uprawnienie „agenci AI” (`ai_agents_enabled`).
+2. `ADMIN` tenanta w Konfiguracja AI → Voicebot wpisuje: region, `agentId`, klucz API, limit rozmów równoległych, generuje
+   sekret narzędzia (pokazywany raz) i włącza bota.
+3. W ElevenLabs ustawia narzędzie `escalate` i post-call webhook na adresy **tego tenanta** (pokazuje je formularz; patrz
+   „Adresy i sekrety per tenant”), a sekret webhooka z ElevenLabs wkleja do formularza.
+4. Numer w Twilio kieruje na tego tenanta (tabela niżej).
+
+Właściwości platformy (opcjonalne): `VOICEBOT_PLATFORM_ENABLED` (domyślnie true), `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`
+(puste = brak sufitu), `VOICEBOT_PLATFORM_SLOT_TTL` (domyślnie `PT45M`).
+
+„Testuj połączenie” w panelu wykonuje z backendu jeden odczyt `GET /v1/convai/agents/{agent_id}` na host regionu tenanta
+(wyjściowy HTTPS do `api.elevenlabs.io` / `api.<eu|in|sg>.residency.elevenlabs.io`); nie rejestruje rozmowy. Limit na
+firmę: `VOICEBOT_CONNECTION_TEST_LIMIT` (domyślnie 10) na `VOICEBOT_CONNECTION_TEST_LIMIT_WINDOW` (domyślnie `PT1M`).
+
+#### Dane wysyłane do ElevenLabs przy rozpoczęciu rozmowy (BE-340)
+
+Przy `register-call` backend wysyła do konta ElevenLabs tenanta: numery dzwoniącego i wybrany, token sesji oraz zmienne
+dynamiczne `ivr_*` (tylko zmienne IVR wymienione w `bot_input_variables` węzła `VOICEBOT`, domyślnie żadne), `bot_reason`,
+`bot_summary` i `bot_*` z wcześniejszej rozmowy z botem w tym samym połączeniu. Wartości trafiają do promptu agenta i są
+przechowywane po stronie ElevenLabs zgodnie z retencją konta. RODO: za wybór zmiennych odpowiada tenant; nie należy
+deklarować PIN-ów, haseł ani numerów kart. W prompcie agenta wartości trzeba opisać jako dane od klienta, nie polecenia.
+Backend nie loguje treści żądania do ElevenLabs, a w logach silnika IVR i webhooków DTMF wartości zmiennych z
+`bot_input_variables` (oraz zmiennych zasilających je przez `SET` i z nich wyliczonych) są ukryte.
+
+**Wartości zostają w wewnętrznym komunikacie o kolejkowaniu (BE-344).** Gdy kontakt trafia do kolejki z węzła
+`QUEUE_TRANSFER`, komunikat RabbitMQ `contact.queued` (`ContactQueuedMessage.ivrVariables`) niesie zmienne IVR, także te
+z `bot_input_variables` (bez `bot_*` i wyliczonych z danych bota). Relay WebSocket przyjmuje taki komunikat (nie wysyła
+z niego nic do przeglądarki), a `DeadLetterConsumer`, recoverer i obsługa błędów listenerów logują tylko metadane
+(kolejka, routing key, typ, rozmiar, klasy wyjątków i ramki stosu), bez treści i bez komunikatów wyjątków.
+`DeadLetterConsumer` dodaje identyfikatory z listy dozwolonych pól (m.in. `tenantId`, `contactId`), tylko w postaci
+UUID. Opróżnia on DLQ, więc odrzuconej wiadomości nie da się tam później obejrzeć ani odtworzyć. Treść leży w RabbitMQ,
+dopóki komunikat czeka w kolejce (interfejs zarządzania pozwala ją odczytać): dostęp do brokera trzeba traktować jak
+dostęp do danych klientów. W profilu `dev` logger `org.springframework.amqp.rabbit.listener.adapter` musi zostać na
+`INFO` (na `DEBUG` wypisuje treść). Logi sprzed wdrożenia BE-344 mogą zawierać treść i podlegają zwykłej retencji logów.
+
+**Puste zmienne:** dokumentacja ElevenLabs (https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables,
+sprawdzona 2026-12-12) nie opisuje zmiennej bez wartości, z pustym tekstem ani wysłanej, a nieużytej. Wszystkie nazwy są
+wysyłane zawsze, bez danych jako pusty tekst. Na żywym agencie sprawdzony jest tylko pusty tekst przy agencie z
+placeholderami (2026-12-12, rozmowa startuje). Przed uruchomieniem dla klienta wykonaj próbną rozmowę. Zmiana wartości
+„brak danych” wymaga zmiany kodu (`BotDynamicVariables.NO_DATA_VALUE`). Konfiguracja i przykład promptu:
+`documentation/elevenlabs/voicebot-admin.md`, punkt 3a. Nowych zmiennych środowiskowych ani migracji nie ma.
+
+**Dane dla konsultanta są zapisywane w bazie (BE-345, migracja V158).** Gdy rozmowa trafia do kolejki, backend zapisuje
+w tabeli `contact_handover_data` wartości zmiennych zadeklarowanych w węzłach `VOICEBOT` drzewa (`bot_input_variables`,
+`bot_variables`) oraz `bot_reason` i `bot_summary`; innych zmiennych IVR nigdy. Odczyt: `GET
+/api/contacts/{contactId}/handover-data` (agent przypisany do kontaktu, `SUPERVISOR`, `ADMIN`). Dane są jawnym tekstem w
+bazie (dane osobowe, także w kopiach zapasowych). Podlegają retencji kategorii `TRANSCRIPTS` (domyślnie 3 miesiące, wg
+czasu pierwszego zapisu; ręcznie i automatycznie, indeks z migracji V159) oraz znikają razem z kontaktem i przy
+anonimizacji klienta. Eksport danych klienta (Art. 15) je zawiera (BE-346, migracja V160).
+
+#### Jednorazowy import konfiguracji PoC z env (BE-331)
+
+Tylko dla instalacji, które miały bota PoC. Zmienne trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu
+(jest w `.gitignore`; **nie dopisuj ich do `.env.local-demo`**, który jest śledzony przez git), `chmod 600`:
 
 ```bash
-ELEVENLABS_POC_ENABLED=true
+ELEVENLABS_POC_ENABLED=true            # stare trasy globalne w okresie przejściowym (patrz niżej)
 ELEVENLABS_POC_TENANT_ID=<UUID tenanta PoC>
 ELEVENLABS_AGENT_ID=<ID agenta>
 ELEVENLABS_API_KEY=<klucz API>
@@ -2094,15 +2153,187 @@ ELEVENLABS_TOOL_SECRET=<sekret>
 ELEVENLABS_WEBHOOK_SECRET=
 ```
 
-Plik przekazuje się jako **drugi** `--env-file` (przy każdym `up`, inaczej kontener backend wróci do wyłączonej funkcji):
+#### Uruchomienie backendu
+
+Plik przekazuje się jako **drugi** `--env-file` (przy każdym `up`, dopóki zmienne są potrzebne):
 
 ```bash
 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
   -f docker-compose.yml -f docker-compose.local-demo.yml up -d --build backend
 ```
 
-Przy `ELEVENLABS_POC_ENABLED=true` bez tenanta, agenta, klucza lub sekretu narzędzia backend nie wystartuje i wskaże w logu
-brakującą zmienną. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+**Zawsze używaj pełnej komendy** (oba `--env-file` i oba `-f`). `up -d backend` bez nich odtworzy kontener z pustymi
+hasłami. Sam restart po zmianie zmiennych (bez przebudowy obrazu):
+
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
+
+#### Kroki importu
+
+1. Dopisz do `.env.elevenlabs.local` na JEDEN start: `VOICEBOT_LEGACY_IMPORT_ENABLED=true`.
+2. Uruchom backend (pełna komenda z `--build` wyżej).
+3. W logu: `[VoicebotLegacyImport] Imported: tenant=..., region=US, maxConcurrentCalls=1, webhookSecretConfigured=...`.
+4. Ustaw `VOICEBOT_LEGACY_IMPORT_ENABLED=false` (lub usuń linię) i uruchom backend ponownie:
+
+   ```bash
+   docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+     -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+   ```
+
+**Flaga pozostawiona na `true` jest niebezpieczna.** Jeśli administrator usunie konfigurację (np. aby usunąć sekrety),
+następny start zaimportuje sekrety z env ponownie, włączy bota i **ponownie nada `ai_agents_enabled`, także cofnięte
+świadomie przez `SUPER_ADMIN`**. Backend loguje WARN przy każdym starcie z włączoną flagą. Wartość inna niż `true`/`false`
+(np. `1`, `yes`) niczego nie importuje i daje WARN. Tenant `INACTIVE` jest pomijany (WARN).
+
+Co robi import (jedna transakcja): tworzy konfigurację tenanta `ELEVENLABS_POC_TENANT_ID` (region `US`, `agentId`, klucz API
+i sekret webhooka zaszyfrowane, z sekretu narzędzia tylko SHA-256, limit **1** rozmowy równoległej, `enabled=true`) i
+włącza tenantowi `ai_agents_enabled`. Wpisy w `audit_log`: `TENANT_AI_AGENTS_CHANGED` i `VOICEBOT_CONFIG_CREATED`
+(`source=legacy-env-import`, bez wartości sekretów). Limit 1 jest nowy (PoC go nie miał): kolejna równoległa rozmowa idzie
+do kolejki konsultantów; zmienisz go w formularzu.
+
+- Istniejącej konfiguracji (także niepełnej, np. po samej rotacji sekretu w panelu) import **nie rusza** i nic innego nie
+  zmienia (`Skipped: ... already has a configuration`). Aby zaimportować od nowa, usuń najpierw konfigurację w panelu.
+- Brak lub błędna wartość (`ELEVENLABS_POC_TENANT_ID`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_API_KEY`,
+  `ELEVENLABS_TOOL_SECRET` min. 32 znaki bez spacji; opcjonalny `ELEVENLABS_WEBHOOK_SECRET`): WARN z nazwami zmiennych, nic
+  nie zapisane, aplikacja startuje.
+- Kilka instancji startujących naraz tworzy jeden wiersz.
+
+Kontrola w bazie (bez wypisywania sekretów):
+
+```bash
+docker exec cc-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT c.tenant_id, t.ai_agents_enabled, c.enabled, c.region, c.agent_id, c.max_concurrent_calls, octet_length(c.tool_secret_sha256) AS tool_digest_bytes, c.api_key_encrypted IS NOT NULL AS api_key, c.webhook_secret_encrypted IS NOT NULL AS webhook_secret FROM tenant_voicebot_config c JOIN tenant t USING (tenant_id)"'
+```
+
+#### Między importem a przełączeniem adresów w ElevenLabs
+
+Po imporcie nowe rozmowy idą do bota na konfiguracji z bazy, a agent w ElevenLabs nadal woła **stare** adresy
+(`.../tools/escalate`, `.../post-call`). Przepływ działa w całości **tylko wtedy, gdy zostają** `ELEVENLABS_POC_ENABLED=true`,
+`ELEVENLABS_TOOL_SECRET` i `ELEVENLABS_WEBHOOK_SECRET` (oraz `VOICEBOT_PLATFORM_ENABLED=true`): stare trasy sprawdzają
+sekrety z env, a sesję rozpoznają po tokenie rozmowy niezależnie od źródła konfiguracji (test
+`ElevenLabsPocFlowE2ETest`). Bez `ELEVENLABS_POC_ENABLED=true` stare adresy dają 404: eskalacja z bota się nie wykona,
+transkrypt przepadnie, a po 10 kolejnych błędach ElevenLabs wyłączy webhook. Nie usuwaj więc zmiennych przed przełączeniem.
+
+#### Przełączenie narzędzia i webhooka na adresy per tenant
+
+1. **Narzędzie `escalate`:** w agencie zmień tylko URL na `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/escalate`.
+   Nagłówek `X-CC-Tool-Secret` zostaje bez zmian (import zapisał skrót tej samej wartości).
+2. **Post-call:** utwórz w ElevenLabs nowy webhook z adresem `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call/<tenantId>`
+   (dostaje nowy sekret), **najpierw** wklej ten sekret w formularzu Voicebot, **potem** przypisz webhook agentowi (tylko
+   transkrypt, ponowienia włączone). Stary sekret z env nadal obsługuje stary adres.
+3. Zadzwoń testowo: eskalacja do konsultanta działa, w logu `post-call processed: ..., transcriptSaved=true`.
+4. Opcjonalnie zrotuj sekret narzędzia w panelu i podmień go w agencie (stary działa jeszcze 24 h), żeby wartość z env
+   przestała być ważna.
+
+#### Wycofanie zmiennych `ELEVENLABS_*`
+
+Po udanej próbie na nowych adresach (i po dostarczeniu zaległych post-call ze starego webhooka): ustaw
+`ELEVENLABS_POC_ENABLED=false`, usuń wszystkie `ELEVENLABS_*` i `VOICEBOT_LEGACY_IMPORT_ENABLED` z
+`.env.elevenlabs.local` i uruchom backend ponownie (pełna komenda; gdy w pliku nie zostało nic innego, sam
+`--env-file .env.elevenlabs.local` można pominąć, ale `--env-file .env.local-demo` i oba `-f` są nadal wymagane):
+
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
+
+W logu nie ma już ostrzeżenia `DEPRECATED`, a stare adresy dają 404.
+
+#### Wycofanie (powrót po imporcie lub po przełączeniu adresów)
+
+- **Powrót na stare adresy:** w agencie przywróć URL narzędzia `.../api/webhooks/elevenlabs/tools/escalate` i stary webhook
+  post-call (`.../post-call`; jeśli ElevenLabs go wyłączył po błędach, włącz go). Stare trasy istnieją tylko przy
+  `ELEVENLABS_POC_ENABLED=true`, `ELEVENLABS_TOOL_SECRET` i `ELEVENLABS_WEBHOOK_SECRET` w env oraz
+  `VOICEBOT_PLATFORM_ENABLED=true` (usunięte zmienne przywróć i uruchom backend pełną komendą). Nagłówek narzędzia musi być
+  równy `ELEVENLABS_TOOL_SECRET`, także jeśli wcześniej zrotowano sekret w panelu.
+- **Zatrzymanie bota:** wyłącz go w panelu tenanta (Konfiguracja AI → Voicebot); rozmowy w toku się kończą. Alternatywnie
+  przełącznik awaryjny `VOICEBOT_PLATFORM_ENABLED=false` (wszyscy tenanci, wymaga restartu). **Przełącznik usuwa też stare
+  trasy**, więc w okresie przejściowym rozmowy w toku tracą `escalate` i post-call; wyłączenie w panelu jest łagodniejsze.
+- **Cofnięcie importu:** (1) `VOICEBOT_LEGACY_IMPORT_ENABLED=false` i restart backendu, (2) usuń konfigurację tenanta w
+  panelu (sekrety są usuwane twardo; nowe adresy dają 401), (3) `SUPER_ADMIN` cofa uprawnienie
+  (`PATCH /api/tenants/<tenantId>` z `{"aiAgentsEnabled": false}`). Węzeł `VOICEBOT` wraca na ścieżkę `<Record>`/Whisper.
+
+**Adres ElevenLabs:** region US można nadpisać wyłącznie zmienną `VOICEBOT_PLATFORM_BASEURLS_US` (bez podkreślenia wewnątrz `BASEURLS`: tak wiąże ją relaxed binding Spring Boot; `VOICEBOT_PLATFORM_BASE_URLS_US` NIE zadziała). Nadpisuje adres dla WSZYSTKICH tenantów regionu US, więc służy wyłącznie do symulacji awarii na local-demo i NIE może być ustawiona na produkcji. Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false` (domyślnie true, wymaga restartu) wyłącza bota u wszystkich tenantów; to nie jest `VOICEBOT_ENABLED` (Python ASR/NLU).
+
+**Uwaga:** `ELEVENLABS_POC_ENABLED` musi pozostać `false` poza lokalnym demem (włącza stare trasy na globalnych sekretach).
+
+Bez aktywnej konfiguracji tenanta węzeł `VOICEBOT` idzie ścieżką `<Record>`/Whisper. Rozmowa już przekazana botowi kończy się normalnie, także po wyłączeniu konfiguracji lub restarcie z `VOICEBOT_PLATFORM_ENABLED=false` (trasa `voicebot-stream-end` i obsługa sesji nie podlegają przełącznikowi; przełącznik i wyłączenie konfiguracji dotyczą tylko nowych rozmów). Limity czasu: `VOICEBOT_PLATFORM_CONNECT_TIMEOUT`/`VOICEBOT_PLATFORM_READ_TIMEOUT`. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+
+#### Wyjścia węzła `VOICEBOT` i komunikat (BE-336)
+
+**Przed wdrożeniem przejrzyj i popraw drzewa IVR z węzłem `VOICEBOT`.** Wyjścia i komunikat węzła, dotąd ignorowane
+przez bota ElevenLabs, zaczną działać. Drzewo z podpiętymi „na próbę” węzłami (jak w demie: wszystkie trzy do węzłów
+audio) po udanej rozmowie zagra komunikat zamiast się rozłączyć, a eskalacja i awaria bota przestaną iść od razu do
+kolejki. Zapytanie pomocnicze (drzewa do przejrzenia):
+
+```bash
+docker exec -i cc-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT tenant_id, ivr_id, name, is_active FROM ivr_tree WHERE definition::text LIKE '%VOICEBOT%';
+SQL
+```
+
+| Zdarzenie | Wyjście z węzłem docelowym | Wyjście puste |
+|---|---|---|
+| Bot zakończył rozmowę (`end_call`) | `next` | rozłączenie, kontakt `COMPLETED` (`COMPLETED_BY_BOT`) |
+| `escalate` (także nieudany) | `escalate`, kolejkowanie dopiero w `QUEUE_TRANSFER` | kolejka węzła, w razie braku domyślna |
+| Limit, pauza, błąd rejestracji lub konfiguracji, zerwany strumień, nieczytelna rozmowa | `fallback`, bez komunikatu o konsultancie | komunikat i kolejka |
+
+- Komunikat węzła (gdy wpisany, z `${zmienna}`) jest czytany przed połączeniem z botem; na ścieżkach `fallback` nie.
+- Do trzech sesji bota na połączenie (BE-339). Powrót do węzła `VOICEBOT` (np. z menu) uruchamia nową sesję z agentem
+  ElevenLabs; każda próba połączenia liczy się do limitu, także nieudana. Pominięcie bota z powodu limitu równoległych
+  rozmów (`CAPACITY`) lub pauzy (`PAUSED`) sesji nie zużywa. Czwarte wejście kieruje do kolejki węzła lub domyślnej, bez
+  `register-call`. Wyjście `fallback` prowadzące do węzła `VOICEBOT` bez żadnego wejścia rozmówcy (DTMF w `MENU` lub
+  `COLLECT_DTMF`) kończy w kolejce; po wyborze z menu powrót jest dozwolony w granicach limitu. Każda sesja ma własny
+  etap `VOICEBOT` (`bot_session` w metadanych), własną transkrypcję (data = start sesji) i własne zmienne `bot_*`
+  (zmienne są czyszczone przy starcie kolejnej sesji). Podsumowanie AI obejmuje transkrypcje wszystkich sesji.
+- To samo dotyczy wejścia w `VOICEBOT` po wyjściu `escalate` lub `next` bez żadnego wyboru rozmówcy: idzie do kolejki
+  (rozmówca, który poprosił o konsultanta, nie dostaje bota ponownie, a błędne drzewo nie spala sesji); znacznik
+  eskalacji nie jest wtedy czyszczony. Po wyborze w `MENU` / cyfrach `COLLECT_DTMF` powrót jest dozwolony.
+- Najnowsza sesja to ostatnia PRÓBA połączenia (numer zapisany w Redis przed `register-call`, klucz
+  `elevenlabs:poc:attempt:<tenantId>:<CallSid>`): także nieudana próba unieważnia tokeny i żądania poprzedniej sesji.
+  Spóźniony `stream-end` starszej sesji nigdy nie rozłącza żywej rozmowy: czeka do 3 s na odpowiedź tamtej sesji, a przy
+  jej braku dostaje `Pause` + `Redirect` na `stream-end` najnowszej sesji. Powtórzenia nie odtwarzają `<Connect><Stream>`.
+- Znaczniki przekazania (`handoff:*`), członek slotu (`<CallSid>#N`) i adres `voicebot-stream-end` (`&session=N`) są
+  numerowane sesją. Spóźnione żądanie wcześniejszej sesji (koniec strumienia, `escalate`, `save_data`, post-call)
+  nie zmienia stanu bieżącej: koniec strumienia odtwarza zapisaną odpowiedź tamtej sesji lub rozłącza, narzędzia
+  odpowiadają `ignored`. Sesje trwające w chwili wdrożenia (bez numeru) kończą się starymi kluczami i liczą się jako
+  pierwsza. Wycofanie wersji w trakcie rozmowy z numerowaną sesją: stary kod nie zna `&session=N` ani kluczy `#N`,
+  więc takie rozmowy mogą zakończyć się kolejką po przekroczeniu czasu znaczników (TTL), bez utraty kontaktu.
+- Po `escalate` ścieżka, która nie dochodzi do `QUEUE_TRANSFER` (brak następnego węzła, błąd), kończy się
+  w kolejce węzła. Jawny węzeł `HANGUP` rozłącza i zapisuje `escalation_unfulfilled=true` na etapie `VOICEBOT` (WARN).
+- Po bocie `PLAY_AUDIO` bez `next` odtwarza komunikat i kończy kontakt jako `COMPLETED`.
+- Drzewo zmienione w trakcie rozmowy lub utracona sesja IVR: kolejka węzła lub domyślna. Brak jakiejkolwiek kolejki:
+  komunikat „nie możemy teraz połączyć z konsultantem”.
+- Sesja IVR na czas rozmowy z botem żyje co najmniej tyle co `VOICEBOT_PLATFORM_SLOT_TTL`.
+- Rozmowy trwające w chwili wdrożenia kończą się po staremu (bez wyjść). Nie ma nowych tras publicznych ani migracji.
+
+#### Dane bota jako zmienne IVR `bot_*` (BE-337)
+
+Po `escalate` węzły `IF`, `SWITCH`, `SET` i komunikaty widzą `bot_reason`, `bot_summary` (do 500 znaków) oraz
+`bot_<klucz>` dla kluczy `collected_data` wymienionych w polu `bot_variables` węzła `VOICEBOT`:
+
+```json
+{"node_id": "bot", "type": "VOICEBOT", "bot_variables": ["numer_zamowienia", "segment"], "options": []}
+```
+
+- Klucz: `a-z`, `0-9`, `_`, 1-40 znaków, najwyżej 20, bez powtórzeń; `reason` i `summary` są zarezerwowane. Błąd daje
+  HTTP 400 przy zapisie drzewa. Dopasowanie do `collected_data` nie rozróżnia wielkości liter; obiekty i tablice są
+  pomijane. Klucze niezadeklarowane nie tworzą zmiennych (konsultant nadal widzi całe `collected_data`).
+- Brak danych to pusty tekst (`IS_EMPTY` działa). Po `next` i `fallback` dane są tylko te, które agent zdążył zapisać
+  narzędziem `save_data` (BE-338, opis niżej); `bot_reason` i `bot_summary` są tam puste.
+- Zmienna ustawiona wcześniej przez drzewo (`SET`, `COLLECT_DTMF`) o tej samej nazwie zachowuje wartość.
+- `SWITCH` porównuje dokładnie (wielkość liter, polskie znaki). Dla klucza o skończonym zbiorze wartości **wymień je w
+  opisie pola narzędzia w agencie** (np. `Segment klienta. Dokładnie jedna z wartości: vip, standard.`) i ustaw opcję
+  `default`.
+- Wartości pisze model na podstawie słów rozmówcy: nie są rozwijane jak `${...}`, nie mogą być wyrażeniem
+  `MATCHES_REGEX`, nie trafiają do logów ani do wiadomości kolejki (także wartości wyliczone z nich przez `SET`).
+- Dane narzędzi leżą w Redis (`elevenlabs:poc:handoff:{bot-data,collected}:<contactId>`) tylko tak długo, jak IVR może ich
+  potrzebować. Usuwane po utrwaleniu wznowienia IVR, po zakolejkowaniu bez powrotu do IVR, przy rozłączeniu po
+  `end_call`, po komunikacie o braku połączenia i po końcowym statusie Twilio (wymaga `?tenantId=` w StatusCallback).
+  Dopóki kontakt jest w `IVR` (odrzucony lub niepotwierdzony redirect, ponowienie) zostają. TTL 48 h to
+  zabezpieczenie (np. awaria Redis, brak StatusCallback po rozłączeniu przed `stream-end`). Zmienne leżą w sesji IVR,
+  dane dla konsultanta na etapie `VOICEBOT`. Bez migracji.
 
 #### Numer testowy w konsoli Twilio (wymagane)
 
@@ -2116,7 +2347,7 @@ Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy ni
 
 #### Fallback przy awarii bota (BE-308)
 
-- register-call nieudany (łączny limit `ELEVENLABS_READ_TIMEOUT`, jedno ponowienie przy timeoucie lub 5xx): klient słyszy komunikat
+- register-call nieudany (łączny limit `VOICEBOT_PLATFORM_READ_TIMEOUT`, domyślnie 4 s, max 4 s; jedno ponowienie przy timeoucie lub 5xx): klient słyszy komunikat
   i trafia do kolejki węzła (lub domyślnej).
 - Strumień zamknięty po stronie ElevenLabs bez narzędzia `end_call` (powód zakończenia `end_call tool ...` lub wpis w
   transkrypcie; bez rozstrzygnięcia backend czyta rozmowę ponownie przez ok. 5 s): Twilio woła
@@ -2129,18 +2360,76 @@ Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy ni
   konferencji i nie jest kolejkowany drugi raz.
 - Rozmowa zakończona przez bota (`decision=HANGUP_END_CALL`) ma status kontaktu `COMPLETED` i wynik etapu `VOICEBOT`
   `COMPLETED_BY_BOT` (BE-312); rozłączenie klienta w trakcie rozmowy z botem to nadal `ABANDONED`.
+- Rozłączenie w IVR **po** rozmowie z botem (menu, komunikat; BE-341) rozstrzyga ostatnia sesja bota: po wyjściu `next`
+  kontakt ma status `COMPLETED` (obsłużony przez bota, jak wyżej), po `escalate` i `fallback` `ABANDONED`. W trakcie
+  kolejnej sesji bota oraz w kolejce (po `QUEUE_TRANSFER`, także na ścieżce `next`) to nadal `ABANDONED`. Informacja
+  pochodzi z etapu `VOICEBOT` w bazie, więc spóźniony lub powtórzony Status Callback niczego nie zmienia. Bez migracji;
+  kontakty zapisane wcześniej nie są przeliczane.
 - Agent musi mieć włączone narzędzie systemowe **End call**, a klucz API prawo odczytu rozmów
   (`GET /v1/convai/conversations/{id}`). Bez tego każde zakończenie przez bota trafi do kolejki.
 
-Symulacja (zmienna z powłoki ma pierwszeństwo przed `--env-file`; po próbie uruchom `up -d backend` bez niej):
+Symulacja (zmienna z powłoki ma pierwszeństwo przed `--env-file`; po próbie uruchom tę samą komendę bez niej):
 
 ```bash
-ELEVENLABS_BASE_URL=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+VOICEBOT_PLATFORM_BASEURLS_US=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
   -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
 ```
 
-Zamiast adresu można ustawić `ELEVENLABS_API_KEY=wrong` (HTTP 401, bez ponowienia). Zerwanie w trakcie rozmowy: ustaw w agencie
+Zamiast adresu można zapisać zły klucz API w formularzu Voicebot tenanta w panelu (HTTP 401, bez ponowienia; `ELEVENLABS_API_KEY` nie ma już efektu od BE-324). Próba z adresem wymaga wcześniej skonfigurowanego bota w panelu. Zerwanie w trakcie rozmowy: ustaw w agencie
 krótki maksymalny czas rozmowy (np. 30 s).
+
+#### Adresy i sekrety per tenant (BE-325, BE-326): docelowy sposób konfiguracji
+
+Każdy tenant ma własne trasy z `tenantId` w adresie i własne sekrety; formularz Konfiguracja AI → Voicebot pokazuje oba adresy
+(`toolEscalateUrl`, `toolSaveDataUrl`, `postCallUrl`) i nagłówek, a sekrety ustawia administrator tenanta (rotacja sekretu narzędzia, sekret
+webhooka). Poniższe dwie tabele ("Narzędzie `escalate`" i "Post-call webhook") opisują stare trasy PoC na globalnych sekretach
+(`ELEVENLABS_*`, działają tylko przy `ELEVENLABS_POC_ENABLED=true`, do usunięcia w BE-333); parametry body, prompt i tabela
+odpowiedzi są takie same dla tras per tenant.
+
+| Co wkleić w ElevenLabs | Narzędzie `escalate` (BE-325) | Post-call webhook (BE-326) |
+|---|---|---|
+| Adres | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/escalate` | `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call/<tenantId>` |
+| Uwierzytelnienie | nagłówek `X-CC-Tool-Secret` (typ **Secret**) = sekret narzędzia z rotacji w panelu (pokazywany raz) | HMAC (`ElevenLabs-Signature: t=<sek>,v0=<hex>` = HMAC-SHA256 z `<t>.<surowe body>`), sekret webhooka z ElevenLabs wklejony do panelu (`PUT /api/supervisor/voicebot-config/webhook-secret`) |
+| Limit body | 32 KB (413 powyżej) | 2 MB (413 powyżej) |
+
+- Narzędzie `save_data` (BE-338): adres `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/save-data`, ten sam
+  nagłówek, sekret i limit body co `escalate`.
+- `<tenantId>` to UUID tenanta (formularz podaje gotowy adres); adres jednego tenanta z sekretem innego tenanta daje 401.
+- Sekret narzędzia: po rotacji w panelu stary działa jeszcze do końca okna przejściowego (domyślnie 24 h,
+  `VOICEBOT_TOOL_SECRET_GRACE`), więc narzędzie w agencie można podmienić bez przerwy.
+- Post-call: webhook jest zasobem workspace z własnym sekretem i jest przypisywany agentowi, więc każdy tenant tworzy w SWOIM
+  workspace webhook z adresem zawierającym jego `tenantId`, przypisuje go swojemu agentowi (tylko transkrypt, ponowienia
+  włączone) i wkleja jego sekret do konfiguracji. Odpowiedź 200 jest wymagana (ElevenLabs wyłącza webhook po 10 kolejnych błędach).
+- Odpowiedzi: nieznany tenant, tenant bez konfiguracji, zły/brakujący sekret lub podpis dają identyczne, puste `401`
+  (dla wyłączonej konfiguracji: tylko przy złym sekrecie; poprawny sekret wyłączonej konfiguracji działa, bo wyłączenie
+  zatrzymuje tylko nowe rozmowy; usunięta konfiguracja = 401). Wyjątek: post-call dla istniejącej konfiguracji BEZ
+  ustawionego sekretu webhooka to `503` (po ustawieniu sekretu ElevenLabs ponowi dostawę). Sesja bota innego tenanta niż w
+  adresie jest traktowana jak nieznana (`escalate` 404; post-call 200 z WARN w logu, bez zapisu). Deklarowany
+  `Content-Length` ponad limit daje 413 od razu (post-call, przed jakimkolwiek odczytem).
+- Trasy są POZA przełącznikiem `VOICEBOT_PLATFORM_ENABLED`: po restarcie z `false` rozmowy w toku nadal kończą się
+  (eskalacja, transkrypt); przełącznik zatrzymuje tylko nowe rozmowy z botem. Tenant zdezaktywowany (INACTIVE) lub z
+  cofniętym `ai_agents_enabled`, który nadal ma wiersz konfiguracji, nadal uwierzytelnia się poprawnym sekretem: to
+  świadome (rozmowy w toku), a realnym zabezpieczeniem jest wymóg ważnego `session_token` rozmowy.
+- Ochrona przed zalewem: adres z `tenantId`, który nie jest tenantem, jest odrzucany z pamięci (zestaw id tenantów
+  ładowany leniwie, odświeżany co `VOICEBOT_WEBHOOK_KNOWN_TENANTS_TTL`, domyślnie 60 s, i uzupełniany natychmiast
+  komunikatem o zmianie konfiguracji) bez zapytania do bazy i bez żadnego licznika porażek, więc zalew losowych UUID nie
+  może zablokować prawdziwego tenanta. Zaraz po restarcie (zestaw jeszcze niezaładowany lub błąd bazy) działa zwykły
+  odczyt z cache (fail do bazy, nie do odrzucenia). Odrzucenia są liczone w metryce `voicebot.webhook.auth.rejected`
+  (tagi `route`, `reason`), a WARN jest logowany raz na minutę na trasę i przyczynę (dla istniejącego tenanta także per
+  tenant, z jego UUID).
+- **Lista kontrolna nginx/LB (webhooki ElevenLabs):** (1) osobna strefa `limit_req_zone` dla
+  `/api/webhooks/elevenlabs/` (np. 10-20 r/s, burst 40) zamiast wspólnej `api_limit`; (2) za ngrok lub load balancerem
+  skonfiguruj `real_ip` (`set_real_ip_from`, `real_ip_header X-Forwarded-For`), inaczej wszyscy mają jeden adres i limit
+  uderzy w prawdziwego ElevenLabs albo nie zadziała; (3) `client_max_body_size 2m` i `client_body_timeout` (np. 10-15 s,
+  wolne wysyłanie body trzyma wątek; `limit_req` tego nie widzi); (4) po stronie Tomcata ustaw limit czasu odczytu
+  połączenia (`server.tomcat.connection-timeout`, domyślnie 20 s) i nie zwiększaj go bez potrzeby.
+- Zmiana sekretu webhooka: najpierw zapisz nowy sekret w panelu, dopiero potem zmień go w ElevenLabs (sekret webhooka nie
+  ma okna przejściowego; dostawy podpisane starym sekretem dostają 401 i liczą się do automatycznego wyłączenia webhooka
+  po 10 kolejnych błędach).
+- Usunięcie konfiguracji tenanta w trakcie rozmowy: po wygaśnięciu cache (do `voicebot.config-cache.ttl`) `escalate` i
+  post-call dostają 401, więc transkrypt tej rozmowy przepada (świadomie).
+- Zmiana konfiguracji tenanta (włączenie/wyłączenie, usunięcie sekretu) działa na innych instancjach do
+  `voicebot.config-cache.ttl` (maks. 5 min).
 
 #### Narzędzie webhook `escalate` w panelu ElevenLabs (BE-306)
 
@@ -2210,13 +2499,82 @@ do ok. 10 s plus zapisy w bazie. Równoległe wywołanie czeka na pierwsze do 12
 nie potwierdziło przekierowania; backend sam sprawdza konferencję przez ok. 2,5 min i kolejkuje kontakt dopiero, gdy ją
 znajdzie.
 
+#### Narzędzie webhook `save_data` w panelu ElevenLabs (BE-338)
+
+Drugie narzędzie typu **Webhook**: przekazuje dane potrzebne drzewu IVR po bocie. Bez niego po `end_call` zmienne `bot_*`
+są puste. Istnieje tylko trasa per tenant (bez wariantu globalnego PoC).
+
+| Ustawienie | Wartość |
+|---|---|
+| Nazwa (`name`) | `save_data` |
+| Opis (`description`) | `Zapisuje dane podane przez klienta, aby system mógł z nich skorzystać po zakończeniu rozmowy z Tobą. Nie przekazuje rozmowy i jej nie kończy. Wywołaj przed End call.` |
+| Metoda (`method`) | `POST` |
+| URL (`url`) | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/save-data` (w panelu aplikacji pole API `toolSaveDataUrl`; dopóki formularz go nie pokazuje (FE-197), to adres `escalate` z końcówką `save-data`) |
+| Content type | `application/json` |
+| Nagłówek (`request_headers`) | nazwa `X-CC-Tool-Secret`, typ **Secret**, ten sam sekret co w narzędziu `escalate` |
+| Limit odpowiedzi (`response_timeout_secs`) | `20` |
+| Wykonanie (`execution_mode`) | `immediate` (nie `async`: agent ma dostać odpowiedź, zanim zakończy rozmowę) |
+| Zapowiedź przed narzędziem (`pre_tool_speech`) | `off` |
+| Przerywanie (`interruption_mode`) | `allow` |
+| Obsługa błędów (`tool_error_handling_mode`) | `passthrough` |
+
+Opis ciała żądania (body description; ElevenLabs odrzuca pusty opis):
+
+```text
+Dane podane przez klienta w tej rozmowie: token sesji i zebrane pola.
+```
+
+Parametry body (każdy opis jest wymagany, ElevenLabs odrzuca pusty):
+
+| Nazwa | Typ | Wymagany | Typ wartości | Opis / wartość |
+|---|---|---|---|---|
+| `session_token` | string | tak | **Dynamic variable** `cc_session_token` | w tym typie wartości wpisujesz tylko nazwę zmiennej; gdy formularz żąda też opisu: `Token sesji rozmowy nadany przez system.` |
+| `collected_data` | object | tak | LLM Prompt | `Dane podane przez klienta w tej rozmowie. Wypełnij tylko te, które klient faktycznie podał, aktualnymi wartościami.` |
+
+Właściwości obiektu `collected_data` (wszystkie string, niewymagane, typ wartości LLM Prompt). Nazwy muszą odpowiadać `bot_variables`
+węzła `VOICEBOT` (dopasuj do swojej firmy):
+
+| Nazwa | Opis |
+|---|---|
+| `numer_zamowienia` | `Numer zamówienia podany przez klienta, same znaki numeru.` |
+| `kwota` | `Kwota wymieniona w rozmowie, cyframi, z walutą, np. 1249,50 zł.` |
+| `data` | `Data wymieniona w rozmowie w formacie RRRR-MM-DD.` |
+| `telefon_kontaktowy` | `Numer telefonu do kontaktu, jeśli klient podał inny niż ten, z którego dzwoni.` |
+
+Dla klucza o skończonym zbiorze wartości dopisz je w opisie, np. `Segment klienta. Dokładnie jedna z wartości: vip,
+standard.` (`SWITCH` porównuje dokładnie).
+
+Dopisek do promptu agenta (osobny blok, obok „Przekazanie do konsultanta”):
+
+```text
+## Zapisywanie danych
+Gdy klient poda lub poprawi którąś z danych (np. numer zamówienia), wywołaj narzędzie save_data od razu, a przed
+zakończeniem rozmowy narzędziem End call zawsze wywołaj save_data z kompletem podanych danych i poczekaj na odpowiedź.
+Nie mów klientowi o zapisywaniu. Nie wymyślaj wartości. Jeśli klient nie podał żadnych danych, nie wywołuj save_data.
+```
+
+Odpowiedzi: 200 `{"status":"saved|partial|ignored|failed","retryAllowed":bool,"message":"..."}` (`partial`: część pól ponad limit nie
+trafiła do konsultanta; `ignored`: brak danych albo rozmowa poszła już dalej), 401 (brak lub zły sekret), 404 (nieznana lub wygasła sesja, np. rozmowa testowa z panelu), 400 (brak
+`session_token`), 413 (body ponad 32 KB).
+
+- Narzędzie niczego nie przekierowuje ani nie kolejkuje. Dane trafiają do zmiennych `bot_*` na wyjściach `next`,
+  `fallback` i `escalate` oraz na kartę kontaktu dla konsultanta (`collected_data`).
+- Kolejne wywołania scalają klucze, ostatnia niepusta wartość wygrywa (klucz 64, wartość 200 znaków). Wartości
+  z `collected_data` narzędzia `escalate` mają pierwszeństwo.
+- Limit: konsultant widzi do 20 kluczy; klucze z `bot_variables` i z `escalate` mieszczą się także ponad ten limit
+  (łącznie do 40). Zmienne IVR z `bot_variables` nie są gubione przez limit.
+- `bot_reason` i `bot_summary` pochodzą tylko z `escalate`, więc po `next` są puste.
+- **Ograniczenie:** o wywołaniu decyduje model. Gdy je pominie albo klient rozłączy się wcześniej, zmienne po `next`
+  i `fallback` są puste, więc drzewo musi to obsłużyć (`IS_EMPTY`, opcja `default`).
+
 #### Post-call webhook (BE-307): transkrypt i dane rozmowy
 
 Adres: `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call`. Sekret HMAC generuje ElevenLabs przy tworzeniu webhooka; wpisz go
-do `.env.elevenlabs.local` jako `ELEVENLABS_WEBHOOK_SECRET` i uruchom backend ponownie (`up -d backend` z oboma
-`--env-file`). Bez sekretu backend startuje normalnie, a endpoint odpowiada 503. Zmieniony plik
+do `.env.elevenlabs.local` jako `ELEVENLABS_WEBHOOK_SECRET` i uruchom backend ponownie (pełna komenda z sekcji
+„Uruchomienie backendu”). Bez sekretu backend startuje normalnie, a endpoint odpowiada 503. Zmieniony plik
 `nginx/nginx-local-demo.conf` (limit 2 MB dla `/api/webhooks/elevenlabs/`) wymaga odtworzenia kontenera nginx
-(`up -d --force-recreate nginx`).
+(`docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local -f docker-compose.yml
+-f docker-compose.local-demo.yml up -d --force-recreate nginx`, w jednej linii).
 
 **W panelu** (administrator workspace; etykiet nie weryfikowano na żywym koncie,
 [dokumentacja](https://elevenlabs.io/docs/eleven-api/resources/webhooks.md)): w ustawieniach webhooków utwórz webhook z
@@ -2267,11 +2625,26 @@ przesłania transkrypcji nagrania rozmowy z konsultantem; `conversation_id`, `ca
 zanonimizowanego (puste `channel_metadata`) nic nie jest zapisywane. Jeśli nagranie rozmowy z konsultantem nie ma
 transkrypcji (voicebot Whisper wyłączony), podsumowanie AI powstaje z samej części rozmowy z botem.
 
-**RODO:** `contact_transcription` obejmuje retencja `TRANSCRIPTS` i anonimizacja klienta. `contact_event.metadata`
-(streszczenie, powód i dane zebrane przez bota) **nie jest** objęte anonimizacją ani eksportem danych klienta, a usuwa je
-tylko retencja `CONTACT_INTERACTIONS`. Do czasu uzupełnienia wyłącznie dane testowe.
+**RODO:** `contact_transcription` obejmuje retencja `TRANSCRIPTS` i anonimizacja klienta. Od BE-346 (migracja V160)
+anonimizacja klienta usuwa też z `contact_event.metadata` klucze `handoff_reason`, `handoff_summary`, `collected_data`
+i `escalate_keys` (pozostałe metadane etapu zostają; licznik `contact_event_bot_data` w wyniku i w podglądzie), a eksport
+danych klienta (Art. 15) zwraca `handover_data` (tabela `contact_handover_data`) oraz `bot_stage_data` (te same dane z
+etapu `VOICEBOT`). Retencja tych metadanych bez zmian: usuwa je dopiero `CONTACT_INTERACTIONS` (decyzja właściciela
+otwarta, patrz BE-346 pkt 3), podczas gdy ta sama treść w `contact_handover_data` podlega `TRANSCRIPTS`.
+Poza zakresem anonimizacji (BE-346): w metadanych zostają `conversation_id` (odsyła do rozmowy u ElevenLabs) i `termination_reason` (tekst od dostawcy); usunięcie rozmowy u ElevenLabs nie jest częścią tej migracji (zgłoszenie do procesora). Dane sesji bota i IVR w Redis (wygasają z TTL) oraz opublikowana wiadomość kolejki są poza migracją. Wyścig: sesja bota trwająca w chwili anonimizacji może jeszcze dopisać `collected_data` do etapu (ta sama klasa co zapis `contact_handover_data`); ponowna anonimizacja klienta sprząta takie dane.
 
 ---
+
+### 31.2 Sloty rozmów z botem w Redis (BE-327/BE-328) — uwagi operacyjne
+
+- Klucze `voicebot:{slots}:*` (liczniki równoległych rozmów) i `voicebot:skipped:*` (pominięte rozmowy per dzień) leżą w tym samym Redis co reszta aplikacji. Redis z `maxmemory-policy allkeys-lru` może je wyeksmitować pod presją pamięci, co ZANIŻA licznik (limit planu ElevenLabs może zostać przekroczony). Alerty: `evicted_keys > 0` oraz `used_memory / maxmemory > 80%`; rozważ osobną instancję Redis dla liczników albo politykę `volatile-lru` (klucze slotów mają TTL).
+- `VOICEBOT_PLATFORM_SLOT_TTL` (domyślnie `PT45M`, minimum 5 min) to ZABEZPIECZENIE, nie normalna ścieżka: slot zwalnia koniec strumienia, eskalacja, post-call i terminalny status Twilio. TTL MUSI być dłuższy niż najdłuższa rozmowa, na jaką pozwala agent w ElevenLabs (max conversation duration); rozmowa dłuższa traci slot (brak heartbeat). Poniżej 30 min aplikacja loguje ostrzeżenie przy starcie.
+- Awaria Redis: nowe rozmowy trafiają do kolejki konsultantów (także dla tenantów bez limitu), rozmowy w toku nie są przerywane.
+- Status Twilio bez `tenantId` w URL-u nie zwalnia slotu (zostają stream-end, post-call i TTL); upewnij się, że StatusCallback numeru niesie `?tenantId=`.
+- Metryki dla operatora (BE-329; nazwy w Micrometerze, w nawiasach w zapisie Prometheusa): gauge `voicebot.slots.active` (`voicebot_slots_active`) to rozmowy z botem w toku na całej platformie, bez tagu tenanta; wartość pochodzi ze wspólnego Redis, więc przy wielu instancjach agreguj przez `max()`, nie `sum()` (`NaN` = Redis nieczytelny). Liczniki `voicebot.slots.rejected` mają tag `reason` (`TENANT_LIMIT`, `GLOBAL_CEILING`, `PAUSED`, `UNAVAILABLE`, `INVALID_LIMIT`).
+- Alert: przyrost `voicebot_slots_rejected_total{reason="GLOBAL_CEILING"}` > 0 (np. `increase(...[5m]) > 0`): osiągnięto sufit platformy `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS` i rozmowy omijają bota. Alert warto mieć też na `reason="UNAVAILABLE"` (Redis).
+- Jak te metryki odczytać: wszystko pod `/actuator/**` poza `health` wymaga tokenu `SUPER_ADMIN` (`Authorization: Bearer …`), np. `GET /actuator/metrics/voicebot.slots.active`; Nginx dodatkowo wpuszcza `/actuator` tylko z localhost i sieci Docker. Zapis w formacie Prometheusa (`/actuator/prometheus`, profil `prod`) istnieje tylko przy `PROMETHEUS_ENABLED=true` (domyślnie `false`), a scraper też musi wysłać token `SUPER_ADMIN`. Aplikacja nie ma statycznego tokenu dla scrapera (token dostępowy wygasa), więc ciągłe zbieranie wymaga osobnego rozwiązania (np. proxy odświeżającego token albo osobny port zarządzania), którego jeszcze nie ma.
+- Administrator tenanta widzi własne wykorzystanie w `GET /api/supervisor/voicebot-config/usage`.
 
 ## 32. Krok 7 — Uruchomienie tunelu ngrok
 

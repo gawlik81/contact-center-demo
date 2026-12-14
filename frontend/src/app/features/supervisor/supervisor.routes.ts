@@ -152,11 +152,30 @@ export const SUPERVISOR_ROUTES: Routes = [
               ),
           },
           {
+            // FE-192: group "Konfiguracja AI". The empty child keeps the legacy address
+            // /supervisor/settings/ai-config opening the call summaries page.
             path: 'ai-config',
             data: { breadcrumb: 'nav.settingsAiConfig', roles: ['ADMIN'] },
             canActivate: [roleGuard],
-            loadComponent: () =>
-              import('./pages/ai-config/ai-config.component').then((m) => m.AiConfigComponent),
+            children: [
+              {
+                path: '',
+                pathMatch: 'full',
+                // Own data: an empty-path child would otherwise inherit the parent's breadcrumb (F1).
+                data: { breadcrumb: 'nav.settingsAiSummaries', roles: ['ADMIN'] },
+                loadComponent: () =>
+                  import('./pages/ai-config/ai-config.component').then((m) => m.AiConfigComponent),
+              },
+              {
+                path: 'voicebot',
+                data: { breadcrumb: 'nav.settingsAiVoicebot', roles: ['ADMIN'] },
+                canActivate: [roleGuard],
+                loadComponent: () =>
+                  import('./pages/settings/voicebot/voicebot-page.component').then(
+                    (m) => m.VoicebotPageComponent,
+                  ),
+              },
+            ],
           },
           {
             path: 'plugins',

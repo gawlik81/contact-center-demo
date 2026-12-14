@@ -544,6 +544,15 @@ public interface ContactService {
     boolean completeIvrContact(UUID contactId, UUID tenantId, Instant endedAt);
 
     /**
+     * BE-341: the caller hung up in the IVR. When their last bot session ended with the {@code next} output, the contact
+     * is completed (handled by the bot) instead of abandoned.
+     *
+     * @return true when the contact was completed; false when the rule does not apply and the caller of this method
+     *         goes on to classify the hang-up as before
+     */
+    boolean completeIfHandledByBot(UUID contactId, UUID tenantId, Instant endedAt);
+
+    /**
      * Ustawia {@code campaign_contact_record_id} na kontakcie wychodzącym dialera.
      *
      * @param contactId UUID kontaktu
@@ -836,9 +845,11 @@ public interface ContactService {
     List<ContactTranscriptionResponse> getTranscriptions(UUID contactId, UUID tenantId, UUID userId, boolean isAgent);
 
     /**
-     * Zwraca treść najnowszej transkrypcji rozmowy dla wskazanego kontaktu.
+     * Zwraca treść transkrypcji rozmowy dla wskazanego kontaktu, do podsumowania AI.
      *
-     * <p>Odpowiednik {@code ContactTranscriptionRepository.findContentByContactId}.
+     * <p>Zwykle najnowsza transkrypcja (transkrypcja nagrania, bez zmian). Gdy najnowsza jest rozmową z botem (BE-307),
+     * zwracane są wszystkie rozmowy z botem tego kontaktu po kolei, od najstarszej: połączenie może mieć do trzech
+     * sesji bota (BE-339), każda datowana początkiem swojej sesji. Ta sama treść powtórzona (ponowna dostawa) jest raz.
      *
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta (cross-tenant safety)

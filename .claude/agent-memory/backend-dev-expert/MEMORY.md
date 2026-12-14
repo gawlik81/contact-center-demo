@@ -2,6 +2,12 @@
 
 ## Projekt
 
+- [E2E pod RLS a kolejnosc klas](feedback_e2e_restricted_role_class_order.md) — uuid "" na starcie tylko w pelnym verify
+- [BE-338 save_data](project_be338_save_data.md) — hash collected, znacznik bot-data-closed (BE-339 musi go zdjac)
+- [BE-330 test połączenia voicebota](project_be330_voicebot_connection_test.md) — region vs zapisany klucz, 429, allow-lista agentId
+
+- [BE-331 import env voicebota](project_be331_legacy_voicebot_import.md) — jednorazowy import, okres przejsciowy na starych trasach, appender logow na com.contactcenter
+
 - [project_contact_center.md](project_contact_center.md) – Stack, struktura Maven, konwencje, profile Spring Boot, Docker Compose
 - [project_async_tenant_context.md](project_async_tenant_context.md) – RabbitMQ wątki bez TenantContext; CrossTenantAspect HTTP vs async
 - [project_campaign_crud.md](project_campaign_crud.md) – BE-022 Campaign CRUD, V026 ENUM→VARCHAR
@@ -169,3 +175,17 @@
 - [Boot 4 migration PR2](project_boot4_migration_pr2.md) — Jackson 3 legacy mappers, WS golden fix, Tomcat 11 abnormal-close timeout (5 s per session)
 - [Podpis webhooków Twilio per tenant](project_twilio_webhook_signature_tenant.md) — token tenanta = nieufne CallSid/RecordingUrl; format SID, fail-closed tylko dla podpisu tenanta, otwarte: per-tenant callback URL
 - [EPIC-34 PoC ElevenLabs](project_epic34_elevenlabs_poc.md) — BE-304/305/306 gotowe, szwy dla BE-307/308; SDK Twilio: błędy I/O jako ApiException
+- [EPIC-35 BE-319/BE-320 voicebot config + ai_agents_enabled](project_epic35_be319_be320_voicebot_config.md) — kontrakty provider/availability/repo, pulapki harnessu testow
+- [BE-321 API konfiguracji voicebota](project_be321_voicebot_config_api.md) — serwis w domain.voicebot, 400/409 z kodem, audyt afterCommit bez sekretow, no-op PUT nie bumpuje wersji
+- [BE-322 sekrety voicebota (EPIC-35)](project_be322_voicebot_secrets.md) — VoicebotSecretService, VoicebotToolSecrets dla BE-325, limiter Redis, Clock w config service
+- [BE-323 platform properties + kill switch (EPIC-35)](project_be323_platform_properties.md) — voicebot.platform.enabled (nie voicebot.enabled), klient na VoicebotRuntimeConfig, most PoC @Deprecated
+- [BE-324 sciezka glosowa na konfiguracji tenanta (EPIC-35)](project_be324_voicebot_multitenant_flow.md) — most PoC usuniety, stream-end poza kill switchem, env VOICEBOT_PLATFORM_BASEURLS_US
+- [BE-325/BE-326 trasy per tenant (EPIC-35)](project_be325_be326_tenant_webhooks.md) — VoicebotWebhookAuthenticator, budzet porazek, tool+disabled=401, post-call przyjmuje disabled
+- [BE-327/BE-328 sloty rozmow z botem (EPIC-35)](project_be327_be328_voicebot_slots.md) — Lua ZSET, ConnectResult, miejsca zwolnienia slotu, pulapki testow
+- [BE-329 usage voicebota](project_be329_voicebot_usage.md) — kontrakt, providerLiveCount, gauge, pelna awaria Redis = 401
+- [BE-336 wyjscia wezla VOICEBOT](project_be336_voicebot_node_outputs.md) — resumeIvr/resumeAfterBot, klucze per contactId (BE-339), RLS ze stream-end
+- [BE-341 skad "porzucony" i regula po bocie](project_be341_abandonment_source.md) — contact.status, etap VOICEBOT rozstrzyga
+- [BE-340 dynamic variables bota](project_be340_dynamic_variables.md) — ivr_*/bot_*, puste wartosci niezweryfikowane na zywo
+- [Rabbit: bez tresci w logach (BE-344)](feedback_rabbit_listener_no_bodies_in_logs.md) — domyslne logi AMQP cytuja body; typ listenera vs wzorzec klucza
+- [BE-345 dane dla konsultanta](project_be345_handover_data.md) — contact_handover_data, V158 nowa baza anonymize_customer
+- [BE-346 RODO dane bota w contact_event + eksport](project_be346_gdpr_bot_data.md) — V160, licznik contact_event_bot_data, handover_data/bot_stage_data

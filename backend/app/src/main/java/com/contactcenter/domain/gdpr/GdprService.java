@@ -47,7 +47,9 @@ public interface GdprService {
      * <ul>
      *   <li>{@code customer.json}, {@code contacts.json}, {@code scheduled_callbacks.json},
      *       {@code campaign_records.json}, {@code email_messages.json},
-     *       {@code social_messages.json}, {@code transcriptions.json}, {@code ai_summaries.json}
+     *       {@code social_messages.json}, {@code transcriptions.json}, {@code ai_summaries.json},
+     *       {@code handover_data.json} (IVR and bot data kept for the consultant, BE-345),
+     *       {@code bot_stage_data.json} (bot summary and collected data in the contact history, BE-346)
      *       – pełne zbiory danych klienta z {@code export_customer_data} (DB-061)</li>
      *   <li>{@code manifest.json} – metadane eksportu (liczniki {@code matched_by}) oraz lista
      *       obiektów S3 (nagrania, EML, załączniki) z presigned URL-ami; pliki audio/załączniki

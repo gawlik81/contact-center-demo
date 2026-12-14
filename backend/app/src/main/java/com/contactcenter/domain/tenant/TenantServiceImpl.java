@@ -10,7 +10,12 @@ import com.contactcenter.api.tenant.dto.TenantTwilioConfigRequest;
 import com.contactcenter.api.tenant.dto.UpdateTenantRequest;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
+import com.contactcenter.domain.audit.AuditLogEvent;
+import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.domain.retention.RetentionPolicyService;
+import com.contactcenter.domain.voicebot.VoicebotConfigChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.access.AccessDeniedException;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.domain.websocket.SessionCloseReason;
 import com.contactcenter.domain.websocket.WebSocketSessionTerminator;
@@ -69,6 +74,12 @@ class TenantServiceImpl implements TenantService {
      * {@link #userService}.
      */
     private final RetentionPolicyService retentionPolicyService;
+
+    /** BE-320: wpis audytu TENANT_AI_AGENTS_CHANGED (stara i nowa wartość uprawnienia "agenci AI"). */
+    private final AuditLogService auditLogService;
+
+    /** BE-320: zdarzenie unieważniające cache konfiguracji voicebota (dostarczane po commicie). */
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Wstrzykiwany przez setter z {@code @Lazy} aby uniknąć cyklicznej zależności.
@@ -142,15 +153,27 @@ class TenantServiceImpl implements TenantService {
 
         Map<String, Object> config = buildConfig(request.limits());
 
+        // BE-320: brak jawnego pola = false. Nadanie uprawnienia przy tworzeniu wymaga SUPER_ADMIN tak samo jak
+        // zmiana przy aktualizacji (ta sama asercja); @PreAuthorize kontrolera to pierwsza warstwa, asercja w serwisie
+        // chroni wywołania z innych ścieżek niż ten kontroler.
+        boolean aiAgentsEnabled = Boolean.TRUE.equals(request.aiAgentsEnabled());
+        if (aiAgentsEnabled) {
+            assertSuperAdminForAiAgents(null);
+        }
+
         Tenant tenant = Tenant.builder()
                 .name(request.name().trim())
                 .status(TenantStatus.ACTIVE)
                 .config(config)
+                .aiAgentsEnabled(aiAgentsEnabled)
                 .createdAt(Instant.now())
                 .build();
 
         Tenant saved = tenantRepository.save(tenant);
         log.info("[TenantService] Tenant utworzony: id={}, name={}", saved.getId(), saved.getName());
+        if (aiAgentsEnabled) {
+            recordAiAgentsChange(saved.getId(), false, true);
+        }
 
         // BE-111: zasiej domyślne polityki retencji (4 kategorie) — analogicznie do zasiewania
         // tenant.config wyżej. Wołane PO zapisie tenanta (kolejność zachowana dla spójności
@@ -305,8 +328,24 @@ class TenantServiceImpl implements TenantService {
             tenant.setConfig(updatedConfig);
         }
 
+        // BE-320: uprawnienie "agenci AI" zmienia wyłącznie SUPER_ADMIN (OD-2). Kontroler już wymaga tej roli
+        // (pierwsza warstwa); asercja w serwisie obejmuje wywołania z innych ścieżek (create i update).
+        boolean aiAgentsChanged = false;
+        boolean previousAiAgents = tenant.isAiAgentsEnabled();
+        if (request.aiAgentsEnabled() != null) {
+            assertSuperAdminForAiAgents(tenantId);
+            if (request.aiAgentsEnabled() != previousAiAgents) {
+                tenant.setAiAgentsEnabled(request.aiAgentsEnabled());
+                aiAgentsChanged = true;
+            }
+        }
+
         tenant.setUpdatedAt(Instant.now());
         Tenant saved = tenantRepository.save(tenant);
+
+        if (aiAgentsChanged) {
+            recordAiAgentsChange(tenantId, previousAiAgents, saved.isAiAgentsEnabled());
+        }
 
         // Inwaliduj cache metryk admin gdy zmienił się status tenanta
         if (statusChanged) {
@@ -512,6 +551,90 @@ class TenantServiceImpl implements TenantService {
         tenant.setConfig(config);
         tenant.setUpdatedAt(Instant.now());
         tenantRepository.save(tenant);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public java.util.Set<UUID> findAllTenantIds() {
+        return new java.util.HashSet<>(tenantRepository.findAllIds());
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public boolean isAiAgentsEnabled(UUID tenantId) {
+        return tenantId != null && tenantRepository.findAiAgentsEnabledById(tenantId).orElse(false);
+    }
+
+    @Transactional
+    @Override
+    public boolean enableAiAgentsForLegacyImport(UUID tenantId) {
+        // system operation only: the importer runs at startup with no user; any request context is refused
+        if (TenantContext.getUserIdOrNull() != null || TenantContext.getUserRole() != null) {
+            throw new IllegalStateException("enableAiAgentsForLegacyImport must not run in a user context");
+        }
+        if (tenantRepository.enableAiAgentsIfDisabled(tenantId, Instant.now()) == 0) {
+            return false;
+        }
+        recordAiAgentsChange(tenantId, false, true);
+        return true;
+    }
+
+    /** Zmiana uprawnienia "agenci AI" dozwolona wyłącznie dla roli SUPER_ADMIN (BE-320, OD-2). */
+    private void assertSuperAdminForAiAgents(UUID tenantId) {
+        String role = TenantContext.getUserRole();
+        if (!"SUPER_ADMIN".equals(role)) {
+            log.warn("[TenantService] Odmowa zmiany uprawnienia 'agenci AI': rola={}, user={}, tenant={}",
+                    role, TenantContext.getUserIdOrNull(), tenantId);
+            throw new AccessDeniedException("Uprawnienie 'agenci AI' może zmieniać wyłącznie SUPER_ADMIN");
+        }
+    }
+
+    /**
+     * BE-320: audyt TENANT_AI_AGENTS_CHANGED (stara i nowa wartość, bez żadnych innych danych) publikowany PO commicie
+     * oraz zdarzenie unieważniające cache voicebota (też po commicie). Błąd audytu nie przerywa operacji.
+     */
+    private void recordAiAgentsChange(UUID tenantId, boolean oldValue, boolean newValue) {
+        log.info("[TenantService] Zmiana uprawnienia 'agenci AI': tenant={}, {} -> {}", tenantId, oldValue, newValue);
+        // Aktor przechwycony teraz: audyt jest publikowany dopiero po commicie (patrz publishAfterCommit).
+        AuditLogEvent event = new AuditLogEvent(
+                TenantContext.getTenantIdOrNull(),
+                TenantContext.getUserIdOrNull(),
+                "TENANT_AI_AGENTS_CHANGED",
+                "TENANT",
+                tenantId,
+                "{\"aiAgentsEnabled\":" + oldValue + "}",
+                "{\"aiAgentsEnabled\":" + newValue + "}",
+                null,
+                null,
+                Instant.now());
+        publishAfterCommit(() -> {
+            try {
+                auditLogService.publishAuditEvent(event);
+            } catch (RuntimeException e) {
+                log.error("[TenantService] Nie udało się opublikować audytu TENANT_AI_AGENTS_CHANGED: tenant={}, error={}",
+                        tenantId, e.getMessage());
+            }
+        });
+        eventPublisher.publishEvent(new VoicebotConfigChangedEvent(tenantId));
+    }
+
+    /**
+     * Wykonuje akcję dopiero po COMMIT bieżącej transakcji (rollback = akcja się nie wykona), a bez aktywnej
+     * synchronizacji transakcji od razu. Najmniejszy poprawny wzorzec dla audytu, który nie może opisywać zmiany,
+     * której nie było (np. rollback po zapisie tenanta w {@code createTenant}).
+     */
+    private static void publishAfterCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
     }
 
     /**

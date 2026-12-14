@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../../environments/environment';
+import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
 import {
   CreateIvrRequest,
   IvrDefinition,
@@ -9,6 +10,7 @@ import {
   IvrNodeUI,
   IvrResponse,
   UpdateIvrRequest,
+  VoicebotMode,
 } from '../models/ivr.model';
 
 const DEFAULT_NODE_SPACING_X = 260;
@@ -27,12 +29,22 @@ export class IvrService {
     return this.http.get<IvrResponse>(`${this.baseUrl}/${ivrId}`);
   }
 
+  /** The editor falls back to neutral texts on failure, so no error toast. */
+  getVoicebotMode(): Observable<{ botMode: VoicebotMode }> {
+    return this.http.get<{ botMode: VoicebotMode }>(`${this.baseUrl}/voicebot-mode`, {
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
+  }
+
   createIvr(req: CreateIvrRequest): Observable<IvrResponse> {
     return this.http.post<IvrResponse>(this.baseUrl, req);
   }
 
   updateIvr(ivrId: string, req: UpdateIvrRequest): Observable<IvrResponse> {
-    return this.http.patch<IvrResponse>(`${this.baseUrl}/${ivrId}`, req);
+    // The editor reports every failure itself (a 400 names the rejected node fields)
+    return this.http.patch<IvrResponse>(`${this.baseUrl}/${ivrId}`, req, {
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
   }
 
   deleteIvr(ivrId: string): Observable<void> {

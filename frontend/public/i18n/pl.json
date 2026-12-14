@@ -206,6 +206,8 @@
     "skipToContent": "Przejdź do treści",
     "settingsTwilioConfig": "Integracja Twilio",
     "settingsAiConfig": "Konfiguracja AI",
+    "settingsAiSummaries": "Podsumowania rozmów",
+    "settingsAiVoicebot": "Voicebot",
     "settingsDispositionSets": "Zestawy dyspozycji",
     "settingsPlugins": "Pluginy",
     "settingsDataRetention": "Retencja danych",
@@ -455,15 +457,17 @@
       "errorUnknown": "Nie udało się wygenerować podsumowania. Spróbuj ponownie."
     },
     "voicebotContext": {
-      "title": "Kontekst z bota",
+      "title": "Dane z IVR i od bota",
       "reason": "Powód przekazania",
-      "data": "Zebrane dane",
+      "dataIvr": "Dane z IVR",
+      "dataBot": "Dane od bota",
       "summary": "Streszczenie rozmowy",
-      "disclaimer": "Informacje zebrane przez bota. Potwierdź je z klientem.",
+      "disclaimer": "Informacje zebrane automatycznie. Potwierdź je z klientem.",
       "noDetails": "Bot przekazał rozmowę bez dodatkowych informacji.",
       "fallback": "Voicebot uległ awarii i rozmowa trafiła do kolejki bez streszczenia. Zapytaj klienta o sprawę.",
-      "loading": "Sprawdzanie kontekstu z bota…",
-      "error": "Nie udało się pobrać kontekstu z bota. Rozmowę można obsługiwać dalej.",
+      "loading": "Sprawdzanie danych z IVR i od bota…",
+      "error": "Nie udało się pobrać danych z IVR i od bota. Rozmowę można obsługiwać dalej.",
+      "partialError": "Części danych nie udało się pobrać.",
       "retry": "Spróbuj ponownie",
       "retrying": "Pobieranie…"
     },
@@ -1955,12 +1959,36 @@
       "nodeCompareValue": "Wartość porównania",
       "nodeCompareValuePlaceholder": "wartość lub ${zmienna}",
       "nodeSwitchValuePlaceholder": "wartość...",
-      "nodeFallbackQueue": "— brak (użyj węzła escalate) —",
-      "voicebotEscalateHint": "Gdy voicebot zdecyduje o eskalacji i opcja \"escalate\" ma węzeł docelowy – engine użyje węzła.",
-      "voicebotFallbackHint": "Jeśli nie – engine przekaże bezpośrednio do tej kolejki.",
-      "voicebotNextHint": "<b>next</b> – konwersacja zakończona pomyślnie",
-      "voicebotEscalateNode": "<b>escalate</b> – voicebot zdecydował o eskalacji do agenta",
-      "voicebotFallbackNode": "<b>fallback</b> – voicebot niedostępny lub błąd",
+      "nodeFallbackQueue": "— kolejka domyślna —",
+      "voicebot": {
+        "NEUTRAL": {
+          "promptLabel": "Komunikat TTS",
+          "promptHint": "Odtwarzany rozmówcy na początku tego węzła.",
+          "queueHint": "Kolejka dla rozmów przekazywanych z tego węzła do konsultanta.",
+          "next": "Dalszy przepływ po zakończeniu rozmowy z botem.",
+          "escalate": "Dalszy przepływ, gdy bot przekazuje rozmowę do konsultanta.",
+          "fallback": "Dalszy przepływ, gdy bot nie może obsłużyć rozmowy."
+        },
+        "ELEVENLABS_AGENT": {
+          "badge": "Agent ElevenLabs",
+          "promptLabel": "Komunikat przed rozmową z botem",
+          "promptHint": "Odtwarzany przed połączeniem z botem. Jeśli bot się nie uruchomi, komunikat nie jest odtwarzany. Powitanie agenta ustawia się w ElevenLabs.",
+          "queueHint": "Używana, gdy puste wyjście escalate lub fallback kieruje do konsultanta albo gdy bot nie może zostać uruchomiony ponownie. Bez wyboru: kolejka domyślna.",
+          "next": "Bot sam zakończył rozmowę. Puste: rozłączenie, kontakt obsłużony.",
+          "escalate": "Bot przekazuje do konsultanta. Puste: kolejka węzła, a bez niej domyślna.",
+          "fallback": "Bot niedostępny, wstrzymany, osiągnięty limit rozmów, błąd lub urwane połączenie z botem. Puste: komunikat i kolejka węzła, a bez niej domyślna.",
+          "reentry": "Po wyjściu z bota rozmówca może do niego wrócić tylko po wyborze w menu (MENU) lub wpisaniu cyfr (COLLECT_DTMF), do 3 sesji w jednym połączeniu. Potem, a także przy powrocie bez wyboru rozmówcy, rozmowa trafia do kolejki, z pominięciem wyjścia fallback."
+        },
+        "ASR_NLU": {
+          "badge": "ASR + NLU",
+          "promptLabel": "Komunikat przed nagraniem",
+          "promptHint": "Czytany przed sygnałem, po którym rozmówca odpowiada. Puste: „Proszę mówić po sygnale.”. Zmienne ${...} nie są tu podstawiane.",
+          "queueHint": "Używana przy pustym wyjściu escalate. Bez wyboru: kolejka domyślna.",
+          "next": "Rozmowa z botem zakończona bez eskalacji. Puste: kolejka domyślna.",
+          "escalate": "Bot uznał, że potrzebny jest konsultant. Puste: kolejka węzła, a bez niej domyślna.",
+          "fallback": "Usługa bota jest wyłączona, nie odpowiada lub zwraca błąd. Puste: kolejka domyślna."
+        }
+      },
       "setAsStart": "Ustaw jako węzeł startowy",
       "isStartNode": "To jest węzeł startowy",
       "deleteNode": "Usuń węzeł",
@@ -1981,11 +2009,54 @@
       "warnIfNoVariable": "Węzeł IF \"{{ id }}\" nie ma ustawionej nazwy zmiennej.",
       "warnSwitchNoVariable": "Węzeł SWITCH \"{{ id }}\" nie ma ustawionej nazwy zmiennej.",
       "warnSwitchNoDefault": "Węzeł SWITCH \"{{ id }}\" nie ma opcji \"default\".",
-      "warnVoicebotNoNext": "Węzeł VOICEBOT \"{{ id }}\" nie ma opcji \"next\".",
-      "warnVoicebotNoEscalate": "Węzeł VOICEBOT \"{{ id }}\" nie ma opcji \"escalate\".",
-      "warnVoicebotNoFallback": "Węzeł VOICEBOT \"{{ id }}\" nie ma opcji \"fallback\".",
+      "warnVoicebotNoNext": "Węzeł Voicebot \"{{ id }}\": wyjście next nie ma celu, więc po rozmowie z botem połączenie trafi do kolejki domyślnej.",
+      "warnVoicebotNoEscalate": "Węzeł Voicebot \"{{ id }}\": wyjście escalate nie ma celu, więc eskalacja trafi do kolejki węzła, a bez niej do domyślnej.",
+      "warnVoicebotNoFallback": "Węzeł Voicebot \"{{ id }}\": wyjście fallback nie ma celu, więc przy awarii bota połączenie trafi do kolejki domyślnej.",
+      "warnVoicebotEscalateNoQueue": "Węzeł Voicebot \"{{ id }}\": ścieżka z wyjścia escalate prowadzi do rozłączenia i nigdy do transferu do kolejki. Bot obiecał konsultanta, a rozmówca zostanie rozłączony.",
       "warnOptionBroken": "Opcja klawisza \"{{ key }}\" w węźle \"{{ id }}\" wskazuje na nieistniejący węzeł.",
-      "warnUnreachable": "Węzeł \"{{ label }}\" jest nieosiągalny z węzła startowego."
+      "warnUnreachable": "Węzeł \"{{ label }}\" jest nieosiągalny z węzła startowego.",
+      "botData": {
+        "collected": {
+          "title": "Dane zbierane przez bota",
+          "empty": "Brak zadeklarowanych danych.",
+          "placeholder": "np. order_id",
+          "match": "Nazwy muszą być takie same jak pola collected_data agenta (wielkość liter nie ma znaczenia). Przekazywane są tylko proste wartości (tekst, liczba), do 200 znaków.",
+          "availability": "bot_reason i bot_summary (do 500 znaków) mają wartość tylko, gdy bot wywołał narzędzie escalate. Pozostałe po next lub fallback wymagają narzędzia save_data i mogą być puste.",
+          "prompt": "Przy powrocie do bota prompt agenta może używać danych z wcześniejszej sesji (w pierwszej są puste):"
+        },
+        "input": {
+          "title": "Dane przekazywane do bota",
+          "empty": "Bot nie otrzymuje żadnych zmiennych z drzewa.",
+          "placeholder": "nazwa zmiennej",
+          "privacy": "Te wartości trafiają do dostawcy bota i mogą być danymi osobowymi. Nie wybieraj PIN-ów, haseł ani numerów kart.",
+          "limits": "Do 200 znaków na wartość, łącznie z danymi bot_* do 4096 bajtów; nadmiar trafia jako pusty.",
+          "prompt": "W prompcie agenta:"
+        },
+        "add": "Dodaj",
+        "remove": "Usuń {{ name }}",
+        "count": "{{ count }} z {{ max }}",
+        "errors": {
+          "format_collected": "Dozwolone są tylko małe litery a-z, cyfry i _ (1-40 znaków).",
+          "reserved_collected": "Nazwy reason i summary są zarezerwowane.",
+          "botPrefix_collected": "Wpisz nazwę bez prefiksu bot_ (zostanie dodany).",
+          "duplicate_collected": "Ta nazwa jest już na liście.",
+          "max_collected": "Można dodać najwyżej {{ max }} nazw.",
+          "format_input": "Dozwolone są tylko litery a-z i A-Z, cyfry i _ (1-40 znaków).",
+          "forbidden_input": "Nazwa nie może zaczynać się od voicebot_, bot_, cc_ ani system__.",
+          "duplicate_input": "Ta nazwa jest już na liście.",
+          "max_input": "Można dodać najwyżej {{ max }} nazw."
+        },
+        "warnOwnName": "Węzeł \"{{ id }}\": zmienna {{ name }} używa prefiksu danych bota. Ustawiona przed botem zablokuje dane bota o tej nazwie, ustawiona po bocie je nadpisze.",
+        "warnUndeclared": "Węzeł \"{{ id }}\": odwołanie do {{ name }}, której nie deklaruje żaden węzeł Voicebot. Będzie pusta.",
+        "blockedTitle": "Nie można zapisać drzewa",
+        "blockedDescription": "Popraw poniższe pola przed zapisem.",
+        "saveError": {
+          "bot_variables": "Węzeł \"{{ id }}\": nieprawidłowa lista danych zbieranych przez bota. Sprawdź nazwy i limit 20.",
+          "bot_input_variables": "Węzeł \"{{ id }}\": nieprawidłowa lista danych przekazywanych do bota. Sprawdź nazwy i limit 20.",
+          "compare_value": "Węzeł \"{{ id }}\": zmienna bot_* nie może być częścią wyrażenia regularnego.",
+          "pending": "Węzeł \"{{ id }}\": nazwa \"{{ name }}\" wpisana na liście danych bota nie została dodana. Dodaj ją lub wyczyść pole."
+        }
+      }
     },
     "ivrEditor": {
       "title": "Edytor IVR",
@@ -2041,8 +2112,7 @@
       "casesLabel": "Przypadki",
       "caseValueLabel": "Wartość przypadku",
       "removeCaseTitle": "Usuń przypadek",
-      "escalationQueueLabel": "Kolejka eskalacji (opcjonalnie)",
-      "selectEscalationQueueLabel": "Wybierz kolejkę eskalacji",
+      "escalationQueueLabel": "Kolejka węzła (opcjonalnie)",
       "debugPanelLabel": "Podgląd JSON definicji",
       "copyJson": "Kopiuj",
       "jsonPreviewLabel": "JSON definicji IVR",
@@ -2358,7 +2428,7 @@
         "loadError": "Nie udało się załadować konfiguracji Twilio."
       },
       "aiConfig": {
-        "title": "Konfiguracja AI",
+        "title": "Podsumowania rozmów",
         "subtitle": "Zarządzaj dostawcą AI do generowania podsumowań kontaktów.",
         "noConfigTitle": "Brak konfiguracji AI",
         "noConfigHint": "Skonfiguruj dostawcę AI, aby agenci mogli generować podsumowania kontaktów.",
@@ -2631,7 +2701,7 @@
         "categoryDescription": {
           "CONTACT_INTERACTIONS": "Kontakty, zdarzenia przetwarzania oraz wiadomości e-mail i social media (treść, adresy, załączniki) powiązane z kontaktami",
           "RECORDINGS": "Nagrania rozmów wraz z plikami audio w magazynie plików",
-          "TRANSCRIPTS": "Transkrypcje rozmów oraz podsumowania wygenerowane przez AI",
+          "TRANSCRIPTS": "Transkrypcje rozmów, podsumowania wygenerowane przez AI oraz dane z IVR i od bota przekazane konsultantowi",
           "CAMPAIGN_DATA": "Zarchiwizowane rekordy kontaktów zakończonych kampanii wychodzących (archiwum)"
         },
         "history": {
@@ -2739,7 +2809,7 @@
       "SET": "Ustaw zmienną",
       "IF": "Warunek",
       "SWITCH": "Przełącznik",
-      "VOICEBOT": "Voicebot ASR/NLU"
+      "VOICEBOT": "Voicebot"
     },
     "dispositionEditor": {
       "emptyState": "Brak własnych dyspozycji — agenci widzą dyspozycje systemowe.",
@@ -2780,6 +2850,16 @@
       "errorDeactivate": "Nie udało się dezaktywować tenanta.",
       "successDeactivate": "Tenant został dezaktywowany.",
       "confirmDeactivateTitle": "Dezaktywuj tenant",
+      "aiAgents": {
+        "label": "Obsługa przez agentów AI",
+        "column": "Agenci AI",
+        "on": "Włączeni",
+        "off": "Wyłączeni",
+        "help": "Włączenie pozwala administratorowi tenanta włączyć voicebota na stronie Konfiguracja AI → Voicebot. Wyłączenie nie przerywa trwających rozmów, a nowe trafiają do konsultantów.",
+        "confirmDisable": "Wyłączyć agentów AI dla tenanta „{{name}}”? Trwające rozmowy nie zostaną przerwane, nowe trafią do konsultantów. Konfiguracja voicebota zostanie zachowana, ale administrator tenanta nie będzie mógł jej zmieniać.",
+        "confirmDisableButton": "Wyłącz agentów AI",
+        "confirmKeepButton": "Zostaw włączonych"
+      },
       "addModal": {
         "title": "Nowy tenant",
         "closeLabel": "Zamknij formularz",
@@ -3215,5 +3295,220 @@
     "emailTemplates": "Szablony email",
     "emailSettings": "Email",
     "socialMedia": "Social Media"
+  },
+  "voicebotConfig": {
+    "title": "Voicebot",
+    "subtitle": "Połączenie z agentem głosowym ElevenLabs, sekrety i limit rozmów prowadzonych przez bota w Twojej organizacji.",
+    "responsibility": "Twoja organizacja odpowiada za poinformowanie rozmówców, że rozmawiają z asystentem AI, oraz że rozmowa może być nagrywana.",
+    "statusLabel": "Stan",
+    "status": {
+      "NOT_CONFIGURED": "Nieskonfigurowany",
+      "INCOMPLETE": "Konfiguracja niekompletna",
+      "DISABLED": "Wyłączony",
+      "NOT_ALLOWED": "Brak uprawnienia",
+      "ACTIVE": "Aktywny"
+    },
+    "loading": "Wczytywanie konfiguracji voicebota",
+    "loadError": "Nie udało się wczytać konfiguracji voicebota.",
+    "retry": "Spróbuj ponownie",
+    "reload": "Wczytaj ponownie",
+    "saved": "Konfiguracja voicebota zapisana.",
+    "save": "Zapisz konfigurację",
+    "saving": "Zapisywanie...",
+    "copy": "Kopiuj",
+    "copyNamed": "Kopiuj: {{label}}",
+    "copied": "Skopiowano do schowka.",
+    "copiedNamed": "Skopiowano: {{label}}.",
+    "copyFailed": "Nie udało się skopiować. Zaznacz wartość i skopiuj ją ręcznie.",
+    "stateSet": "Ustawiony",
+    "stateNotSet": "Nie ustawiony",
+    "warningsTitle": "Wymaga uwagi",
+    "warnings": {
+      "AGENT_ID_MISSING": "Brak identyfikatora agenta ElevenLabs.",
+      "API_KEY_MISSING": "Brak klucza API ElevenLabs.",
+      "TOOL_SECRET_MISSING": "Brak sekretu narzędzia. Wygeneruj go w sekcji Sekrety.",
+      "WEBHOOK_SECRET_MISSING": "Brak sekretu webhooka post-call. Bot działa, ale transkrypty rozmów będą odrzucane.",
+      "BOT_PAUSED": "Limit rozmów wynosi 0: bot jest wstrzymany, wszystkie rozmowy trafiają do konsultantów.",
+      "BASE_URL_NOT_CONFIGURED": "Publiczny adres aplikacji nie jest ustawiony, dlatego adresy do wklejenia w ElevenLabs nie są dostępne. Skontaktuj się z dostawcą.",
+      "AI_AGENTS_NOT_ALLOWED": "Agenci AI nie są włączeni dla Twojej organizacji.",
+      "unknown": "Ostrzeżenie: {{code}}."
+    },
+    "notAllowed": {
+      "title": "Agenci AI nie są włączeni dla Twojej organizacji",
+      "body": "Skontaktuj się z dostawcą, aby włączyć tę funkcję. Do tego czasu formularz jest tylko do odczytu, sekrety są ukryte, a rozmowy trafiają do konsultantów."
+    },
+    "empty": {
+      "title": "Voicebot nie jest jeszcze skonfigurowany",
+      "body": "Uzupełnij połączenie z ElevenLabs, ustaw limit rozmów i zapisz. Następnie wygeneruj sekret narzędzia i dopiero wtedy włącz voicebota."
+    },
+    "banner": {
+      "conflict": "Konfiguracja została zmieniona przez inną osobę. Wczytaj ją ponownie, aby nie nadpisać cudzych zmian (Twoje niezapisane zmiany w formularzu zostaną utracone).",
+      "notAllowed": "Agenci AI nie są włączeni dla Twojej organizacji, więc nie można włączyć voicebota. Wczytaj stronę ponownie, aby odświeżyć uprawnienia.",
+      "incomplete": "Nie można włączyć voicebota: uzupełnij identyfikator agenta, klucz API i wygeneruj sekret narzędzia.",
+      "validation": "Popraw zaznaczone pola i spróbuj ponownie.",
+      "forbidden": "Nie masz uprawnień do zmiany konfiguracji voicebota.",
+      "network": "Brak połączenia z serwerem. Sprawdź sieć i spróbuj ponownie.",
+      "generic": "Nie udało się wykonać operacji. Spróbuj ponownie za chwilę.",
+      "rateLimited": "Zbyt wiele rotacji sekretu. Spróbuj ponownie za około {{minutes}} min."
+    },
+    "enable": {
+      "title": "Obsługa przez voicebota",
+      "label": "Obsługa przez voicebota",
+      "hint": "Gdy wyłączone, nowe rozmowy trafiają do konsultantów. Trwające rozmowy nie są przerywane. Włączenie wymaga identyfikatora agenta, klucza API i wygenerowanego sekretu narzędzia (sekcja Sekrety poniżej)."
+    },
+    "connection": {
+      "title": "Połączenie z ElevenLabs",
+      "region": "Region konta ElevenLabs",
+      "regionHint": "Klucz API jest związany z regionem: klucz z innego regionu nie zadziała.",
+      "regionEnterprise": "Regiony inne niż US wymagają konta Enterprise w ElevenLabs.",
+      "regions": {
+        "US": "US (domyślny)",
+        "EU": "EU",
+        "IN": "IN",
+        "SG": "SG"
+      },
+      "agentId": "Identyfikator agenta",
+      "apiKey": "Klucz API",
+      "apiKeyKeepHint": "Zostaw puste, aby zachować zapisany klucz. Wpisz nowy klucz, aby go zastąpić.",
+      "apiKeyNewHint": "Wklej klucz API z ElevenLabs. Po zapisie nie będzie można go odczytać.",
+      "apiKeyPermissions": "Klucz powinien mieć uprawnienia odczytu i zapisu agentów (convai).",
+      "regionUnknown": "Zapisany region nie jest na liście znanych regionów. Zostaje bez zmian, dopóki go nie zmienisz.",
+      "apiKeyRegionHint": "Zmieniono region: wpisz klucz API z nowego regionu. Zapisany klucz nie jest wysyłany do innego regionu."
+    },
+    "limit": {
+      "title": "Limit rozmów równoległych",
+      "mode": "Ile rozmów naraz może prowadzić bot",
+      "modeLimit": "Limit rozmów",
+      "modeUnlimited": "Bez limitu",
+      "value": "Maksymalna liczba rozmów naraz (0-{{max}})",
+      "hint": "Powyżej limitu rozmówca trafia do kolejki z krótkim komunikatem. Zmiana zaczyna działać w ciągu kilku minut, bez przerywania trwających rozmów.",
+      "paused": "Bot wstrzymany: wszystkie rozmowy trafiają do konsultantów.",
+      "unlimitedHint": "Bez limitu organizacji. Obowiązuje ewentualny sufit platformy.",
+      "effective": "Obowiązuje niższy limit platformy: {{limit}} rozmów naraz."
+    },
+    "errors": {
+      "required": "To pole jest wymagane.",
+      "agentId": "Identyfikator agenta: tylko litery (bez polskich znaków), cyfry, „_” i „-”, do 100 znaków.",
+      "apiKey": "Klucz API: do 512 znaków, bez spacji i znaków spoza ASCII.",
+      "limit": "Podaj liczbę całkowitą od 0 do {{max}}.",
+      "server": {
+        "region": "Wybierz region z listy.",
+        "agentId": "Serwer odrzucił identyfikator agenta.",
+        "apiKey": "Serwer odrzucił klucz API.",
+        "maxConcurrentCalls": "Serwer odrzucił limit: podaj liczbę od 0 do 1000 albo wybierz „Bez limitu”."
+      },
+      "apiKeyRegion": "Po zmianie regionu wpisz klucz API z tego regionu."
+    },
+    "secrets": {
+      "title": "Sekrety",
+      "toolTitle": "Sekret narzędzia (tool secret)",
+      "toolHint": "ElevenLabs wysyła go w nagłówku przy przekazaniu rozmowy do konsultanta. Generuje go serwer i pokazuje tylko raz.",
+      "rotatedAt": "Ostatnia rotacja: {{date}}",
+      "previousUntil": "Poprzedni sekret nadal działa do {{until}}.",
+      "endPrevious": "Zakończ teraz",
+      "endPreviousConfirm": "Poprzedni sekret przestanie działać w ciągu kilku minut na wszystkich serwerach. Jeśli agent w ElevenLabs nadal go używa, przekazania rozmów będą odrzucane. Zakończyć?",
+      "previousEnded": "Poprzedni sekret został wyłączony.",
+      "generate": "Wygeneruj sekret",
+      "rotate": "Wygeneruj nowy sekret",
+      "rotateConfirm": "Nowy sekret zostanie pokazany tylko raz. Obecny będzie działał jeszcze przez okno przejściowe (termin zobaczysz po wygenerowaniu), potem ElevenLabs musi używać nowego. Wygenerować nowy sekret?",
+      "rotateConfirmAction": "Wygeneruj",
+      "webhookTitle": "Sekret webhooka post-call",
+      "webhookLabel": "Sekret webhooka z ElevenLabs",
+      "webhookLabelReplace": "Nowy sekret webhooka (zastąpi zapisany)",
+      "webhookHint": "Wklej sekret utworzonego w ElevenLabs webhooka. Po zapisie nie będzie można go odczytać.",
+      "webhookInvalid": "Wpisz sekret (do 512 znaków, bez znaków sterujących).",
+      "webhookSave": "Zapisz sekret webhooka",
+      "webhookClear": "Usuń sekret",
+      "webhookClearConfirm": "Bez sekretu webhooka transkrypty rozmów będą odrzucane. Usunąć sekret?",
+      "webhookSaved": "Sekret webhooka zapisany.",
+      "webhookCleared": "Sekret webhooka usunięty.",
+      "rotateConfirmPrevious": "Poprzedni sekret nadal działa. Nowa rotacja unieważni go w ciągu kilku minut na wszystkich serwerach, więc ElevenLabs musi użyć nowego sekretu. Nowy sekret zostanie pokazany tylko raz. Wygenerować?",
+      "rotateAvailable": "Możesz ponownie wygenerować sekret."
+    },
+    "secretDialog": {
+      "title": "Nowy sekret narzędzia",
+      "warning": "Skopiuj ten sekret teraz. Po zamknięciu okna nie będzie można go odczytać ani odzyskać, a klawisz Esc go nie zamyka. Zapisz go w ElevenLabs, zanim zamkniesz okno. Po skopiowaniu sekret zostaje też w schowku systemowym, więc wyczyść schowek, gdy skończysz.",
+      "valueLabel": "Sekret narzędzia",
+      "headerHint": "Wklej go w ElevenLabs jako wartość nagłówka {{header}}.",
+      "previousHint": "Poprzedni sekret działa jeszcze do {{until}}.",
+      "done": "Skopiowałem sekret, zamknij"
+    },
+    "paste": {
+      "title": "Dane do wklejenia w ElevenLabs",
+      "intro": "Wklej te wartości w konfiguracji agenta w swoim workspace ElevenLabs.",
+      "toolUrl": "Adres narzędzia (przekazanie do konsultanta)",
+      "saveDataUrl": "Adres narzędzia save_data (zapis danych w trakcie rozmowy)",
+      "header": "Nazwa nagłówka sekretu",
+      "sessionVar": "Zmienna z tokenem sesji",
+      "postCallUrl": "Adres webhooka post-call",
+      "urlsMissing": "Adresy nie są dostępne, bo publiczny adres aplikacji nie jest ustawiony. Skontaktuj się z dostawcą.",
+      "webhookInstruction": "Utwórz w swoim workspace ElevenLabs webhook post-call, przypisz go agentowi i wklej jego sekret w sekcji Sekrety. Każda organizacja ma własnego agenta i własny webhook.",
+      "urlRowMissing": "Adres niedostępny: publiczny adres aplikacji nie jest ustawiony. Skontaktuj się z dostawcą."
+    },
+    "danger": {
+      "title": "Usuń konfigurację",
+      "hint": "Usuwa połączenie i wszystkie sekrety. Rozmowy trafią do konsultantów.",
+      "delete": "Usuń konfigurację voicebota",
+      "confirm": "Usunąć konfigurację voicebota wraz z kluczem API i sekretami? Tej operacji nie można cofnąć.",
+      "deleted": "Konfiguracja voicebota usunięta."
+    },
+    "test": {
+      "action": "Testuj połączenie",
+      "running": "Testowanie...",
+      "hint": "Test sprawdza klucz i agenta, także wartości jeszcze niezapisane. Nie wykonuje rozmowy, nie generuje kosztów i niczego nie zapisuje.",
+      "success": "Połączenie działa: klucz ma dostęp do agenta.",
+      "warningsTitle": "Połączenie działa, ale sprawdź ustawienia w ElevenLabs",
+      "warnings": {
+        "BURST_ENABLED": "W agencie włączony jest burst: rozmowy ponad limit planu kosztują 2 razy więcej.",
+        "QUEUEING_ENABLED": "W agencie włączona jest kolejka ElevenLabs. Zalecamy ją wyłączyć: rozmowy powinny czekać w kolejce konsultantów.",
+        "AGENT_LIMIT_BELOW_OURS": "Limit rozmów agenta w ElevenLabs jest niższy niż zapisany tutaj limit rozmów równoległych.",
+        "NO_POST_CALL_WEBHOOK": "Agent nie ma webhooka post-call: transkrypty nie będą zapisywane.",
+        "TRANSCRIPT_EVENT_MISSING": "Webhook post-call nie wysyła zdarzenia transkrypcji: transkrypty nie będą zapisywane.",
+        "unknown": "Dodatkowe ostrzeżenie z ElevenLabs ({{code}}). Sprawdź konfigurację agenta."
+      },
+      "errors": {
+        "NOT_CONFIGURED": "Brakuje identyfikatora agenta i klucza API.",
+        "missingApiKey": "Brakuje klucza API. Po zmianie regionu trzeba wpisać klucz z nowego regionu.",
+        "missingAgentId": "Brakuje identyfikatora agenta.",
+        "UNAUTHORIZED": "ElevenLabs odrzucił klucz API. Sprawdź klucz, jego uprawnienia (agenci, convai) i zgodność z wybranym regionem.",
+        "AGENT_NOT_FOUND": "Nie znaleziono agenta o tym identyfikatorze w wybranym regionie.",
+        "RATE_LIMITED": "ElevenLabs ogranicza liczbę zapytań. Spróbuj za chwilę.",
+        "TIMEOUT": "ElevenLabs nie odpowiedział na czas. Spróbuj ponownie.",
+        "UNREACHABLE": "Nie można połączyć się z ElevenLabs. Spróbuj ponownie później.",
+        "UNKNOWN": "Test nie powiódł się z nieznanego powodu. Spróbuj ponownie."
+      },
+      "request": {
+        "network": "Nie wykonano testu: brak połączenia z serwerem.",
+        "rateLimited": "Zbyt wiele testów. Spróbuj ponownie za około {{seconds}} s.",
+        "forbidden": "Nie wykonano testu: brak uprawnień.",
+        "validation": "Nie wykonano testu: popraw zaznaczone pola.",
+        "generic": "Nie udało się wykonać testu. Spróbuj ponownie."
+      },
+      "available": "Możesz ponownie przetestować połączenie."
+    },
+    "usage": {
+      "title": "Wykorzystanie",
+      "refresh": "Odśwież",
+      "refreshed": "Odświeżono dane o wykorzystaniu.",
+      "loading": "Wczytywanie wykorzystania",
+      "loadError": "Nie udało się pobrać danych o wykorzystaniu.",
+      "stale": "Nie udało się odświeżyć. Pokazujemy ostatnie pobrane dane.",
+      "unavailable": "Dane o wykorzystaniu są chwilowo niedostępne.",
+      "notAllowed": "Dane o wykorzystaniu są niedostępne, bo agenci AI nie są włączeni dla Twojej organizacji.",
+      "active": "Aktywne rozmowy z botem",
+      "ofLimit": "{{active}} z {{limit}}",
+      "ourLimit": "Limit Twojej organizacji",
+      "unlimited": "Bez limitu organizacji",
+      "paused": "Bot wstrzymany (limit 0)",
+      "notConfigured": "Brak konfiguracji",
+      "skippedToday": "Przekazane z powodu limitu: dziś",
+      "skippedWeek": "Przekazane z powodu limitu: 7 dni",
+      "provider": "Po stronie ElevenLabs",
+      "providerNote": "Orientacyjnie",
+      "ceilingReached": "Osiągnięto limit całej platformy: nowe rozmowy mogą trafiać do konsultantów.",
+      "platformDisabled": "Voicebot jest chwilowo wyłączony na całej platformie.",
+      "botDisabled": "Voicebot jest wyłączony: rozmowy trafiają do konsultantów.",
+      "updatedAt": "Stan z godziny {{time}}. Doby liczone wg UTC."
+    }
   }
 }

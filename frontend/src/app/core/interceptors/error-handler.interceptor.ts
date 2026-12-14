@@ -23,14 +23,15 @@ export const errorHandlerInterceptor: HttpInterceptorFn = (req, next) => {
   return next(req).pipe(
     catchError((error: unknown) => {
       if (error instanceof HttpErrorResponse && !req.context.get(SKIP_ERROR_TOAST)) {
-        handleHttpError(error, notifications, transloco);
+        notifyHttpError(error, notifications, transloco);
       }
       return throwError(() => error);
     }),
   );
 };
 
-function handleHttpError(
+/** The global toast, also for callers that skip it only for errors they present themselves. */
+export function notifyHttpError(
   error: HttpErrorResponse,
   notifications: NotificationService,
   transloco: TranslocoService,

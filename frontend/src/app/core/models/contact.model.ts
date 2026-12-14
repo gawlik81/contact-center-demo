@@ -117,3 +117,16 @@ export interface ContactTranscription {
   language: string | null;
   segments: TranscriptSegment[];
 }
+
+/** `GET /contacts/{id}/handover-data` (BE-345). Personal data: never log or persist. */
+export interface HandoverDataResponse {
+  contactId: string;
+  reason?: string | null;
+  summary?: string | null;
+  /** IVR variables by their tenant-defined names. */
+  ivrVariables: Record<string, string>;
+  /** Bot variables by key, without the `bot_` prefix. */
+  botVariables: Record<string, string>;
+  capturedAt: string;
+  updatedAt: string;
+}

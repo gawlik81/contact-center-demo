@@ -80,30 +80,56 @@ class ElevenLabsStreamEndControllerMvcTest {
     @DisplayName("poprawny podpis: TwiML z serwisu")
     void signed() throws Exception {
         when(verifier.verify(any())).thenReturn(SignedBy.GLOBAL);
-        when(service.handles(TENANT)).thenReturn(true);
-        when(service.twimlAfterStream(CALL, 0, 0L, false)).thenReturn("<Response><Hangup/></Response>");
+        when(service.twimlAfterStream(TENANT, CALL, 0, 0, 0L, false)).thenReturn("<Response><Hangup/></Response>");
 
         streamEnded(CALL).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
                 .andExpect(content().string("<Response><Hangup/></Response>"));
-        verify(service).twimlAfterStream(CALL, 0, 0L, false);
+        verify(service).twimlAfterStream(TENANT, CALL, 0, 0, 0L, false);
     }
 
     @Test
-    @DisplayName("zly podpis, inny tenant, zly CallSid: 403 bez skutkow")
+    @DisplayName("BE-339: parametr session trafia do serwisu; brak, ujemny lub smieciowy = 0 / 400")
+    void sessionParameter() throws Exception {
+        when(verifier.verify(any())).thenReturn(SignedBy.GLOBAL);
+        when(service.twimlAfterStream(TENANT, CALL, 2, 0, 0L, false)).thenReturn("<Response>two</Response>");
+        when(service.twimlAfterStream(TENANT, CALL, 0, 0, 0L, false)).thenReturn("<Response>zero</Response>");
+
+        mockMvc.perform(post("/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=" + TENANT + "&session=2")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("CallSid", CALL))
+                .andExpect(content().string("<Response>two</Response>"));
+        mockMvc.perform(post("/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=" + TENANT + "&session=-4")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("CallSid", CALL))
+                .andExpect(content().string("<Response>zero</Response>"));
+        mockMvc.perform(post("/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=" + TENANT + "&session=abc")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("CallSid", CALL))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("zly podpis, zly CallSid: 403 bez skutkow")
     void rejected() throws Exception {
-        when(service.handles(TENANT)).thenReturn(true);
         when(verifier.verify(any())).thenReturn(SignedBy.NONE);
         streamEnded(CALL).andExpect(status().isForbidden());
 
         when(verifier.verify(any())).thenReturn(SignedBy.GLOBAL);
         streamEnded("CAxyz").andExpect(status().isForbidden());
 
-        when(service.handles(TENANT)).thenReturn(false);
-        streamEnded(CALL).andExpect(status().isForbidden());
-
         verify(service, org.mockito.Mockito.never()).twimlAfterStream(
-                any(), org.mockito.ArgumentMatchers.anyInt(),
+                any(), any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt(),
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    @DisplayName("BE-324: tenantId nie jest UUID: 400 z walidacji parametru (przed podpisem), bez skutkow w serwisie")
+    void invalidTenantIdIsBadRequest() throws Exception {
+        when(verifier.verify(any())).thenReturn(SignedBy.GLOBAL);
+
+        mockMvc.perform(post("/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=not-a-uuid")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("CallSid", CALL))
+                .andExpect(status().isBadRequest());
+
+        org.mockito.Mockito.verifyNoInteractions(service);
     }
 }

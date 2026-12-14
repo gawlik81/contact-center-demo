@@ -8,6 +8,7 @@ import {
   ContactResponse,
   ContactTranscription,
   EmailPreviewResponse,
+  HandoverDataResponse,
   RecordingUrlResponse,
   RelatedItem,
   SetDispositionRequest,
@@ -85,6 +86,14 @@ export class ContactService {
   getEmailMessageEmlUrl(contactId: string, messageId: string): Observable<RecordingUrlResponse> {
     return this.http.get<RecordingUrlResponse>(
       `${environment.apiUrl}/contacts/${contactId}/email-messages/${messageId}/eml`,
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
+  }
+
+  /** Null on 204 (nothing stored). The panel presents errors itself, so no global toast. */
+  getHandoverData(contactId: string): Observable<HandoverDataResponse | null> {
+    return this.http.get<HandoverDataResponse | null>(
+      `${environment.apiUrl}/contacts/${contactId}/handover-data`,
       { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
     );
   }

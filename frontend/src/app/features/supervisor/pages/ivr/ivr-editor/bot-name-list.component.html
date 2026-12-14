@@ -1,0 +1,66 @@
+@let base = 'supervisor.ivr.botData.' + kind();
+<div class="bot-list" [attr.data-testid]="'bot-list-' + kind()">
+  <label class="bot-list__title" [for]="id()">{{ base + '.title' | transloco }}</label>
+
+  @if (names().length > 0) {
+    <ul class="bot-list__items">
+      @for (name of names(); track $index) {
+        <li class="bot-list__item">
+          <span class="bot-list__name">
+            <span>{{ name }}</span>
+            <code>{{ preview(name) }}</code>
+          </span>
+          <button
+            class="bot-list__remove"
+            type="button"
+            [attr.aria-label]="'supervisor.ivr.botData.remove' | transloco: { name: name }"
+            [title]="'supervisor.ivr.botData.remove' | transloco: { name: name }"
+            (click)="remove($index)"
+          >
+            <span aria-hidden="true">✕</span>
+          </button>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="bot-list__empty">{{ base + '.empty' | transloco }}</p>
+  }
+
+  <div class="bot-list__add">
+    <input
+      #field
+      [id]="id()"
+      class="bot-list__input"
+      type="text"
+      autocomplete="off"
+      spellcheck="false"
+      maxlength="40"
+      [value]="pending()"
+      [attr.list]="suggestions().length ? id() + '-options' : null"
+      [attr.aria-invalid]="error() ? 'true' : null"
+      [attr.aria-describedby]="error() ? id() + '-error' : null"
+      [placeholder]="base + '.placeholder' | transloco"
+      (input)="onDraft(field.value)"
+      (change)="add()"
+      (keydown.enter)="add()"
+    />
+    <button class="bot-list__button" type="button" (click)="add()">
+      {{ 'supervisor.ivr.botData.add' | transloco }}
+    </button>
+  </div>
+  @if (suggestions().length) {
+    <datalist [id]="id() + '-options'">
+      @for (s of suggestions(); track s) {
+        <option [value]="s"></option>
+      }
+    </datalist>
+  }
+  @if (error(); as code) {
+    <p class="bot-list__error" role="alert" [id]="id() + '-error'">
+      {{ 'supervisor.ivr.botData.errors.' + code + '_' + kind() | transloco: { max: max } }}
+    </p>
+  }
+  <p class="bot-list__count">
+    {{ 'supervisor.ivr.botData.count' | transloco: { count: names().length, max: max } }}
+  </p>
+</div>

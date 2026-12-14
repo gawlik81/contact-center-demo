@@ -5,9 +5,14 @@ import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.telephony.TwilioTelephonyAdapter;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.AppUser.UserRole;
+import com.contactcenter.domain.voicebot.VoicebotConfigProvider;
+import com.contactcenter.domain.voicebot.VoicebotSlotService;
+import com.contactcenter.infrastructure.config.SuperAdminBootstrapRunner;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
+import com.contactcenter.infrastructure.persistence.converter.EncryptedStringConverter;
 import com.contactcenter.security.JwtService;
 import com.contactcenter.support.ClickHouseTestContainer;
+import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.contactcenter.support.RabbitMqTestContainer;
 import com.contactcenter.support.RedisTestContainer;
@@ -23,6 +28,9 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.Binding;
@@ -33,6 +41,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.annotation.DirtiesContext;
@@ -58,7 +67,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -66,6 +77,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.slf4j.LoggerFactory;
+import ch.qos.logback.core.read.ListAppender;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -77,8 +91,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
@@ -179,20 +195,33 @@ class ElevenLabsPocFlowE2ETest {
         registry.add("app.base-url", () -> PUBLIC_BASE_URL);
 
         registry.add("elevenlabs.poc.enabled", () -> "true");
-        registry.add("elevenlabs.poc.tenant-id", POC_TENANT::toString);
+        // BE-324: the tenant comes from tenant_voicebot_config (seeded below), NOT from elevenlabs.poc.tenant-id
+        registry.add("app.encryption.secret", () -> JpaTestContext.TEST_ENCRYPTION_SECRET);
         registry.add("elevenlabs.poc.agent-id", () -> "agent_be309");
         registry.add("elevenlabs.poc.api-key", () -> API_KEY);
         registry.add("elevenlabs.poc.tool-secret", () -> TOOL_SECRET);
         registry.add("elevenlabs.poc.webhook-secret", () -> WEBHOOK_SECRET);
-        registry.add("elevenlabs.poc.base-url", ELEVENLABS::url);
+        registry.add("voicebot.platform.base-urls.US", ELEVENLABS::url);
     }
 
+    /**
+     * Not under test here. It queries app_user without a tenant: under this restricted role, on a connection that
+     * startup code has used for a tenant of the shared database, that fails and depends on the order of test classes.
+     */
+    @MockitoBean
+    private SuperAdminBootstrapRunner superAdminBootstrap;
     @MockitoBean(name = "taskScheduler")
     private TaskScheduler taskScheduler;
     @MockitoSpyBean
     private TwilioTelephonyAdapter twilio;
     @MockitoSpyBean
     private ElevenLabsHandoffStore handoffStore;
+    @MockitoSpyBean
+    private VoicebotSlotService slots;
+    @Autowired
+    private VoicebotConfigProvider configProvider;
+    @Autowired
+    private StringRedisTemplate redis;
     @Autowired
     private RabbitTemplate rabbit;
     @Autowired
@@ -214,6 +243,24 @@ class ElevenLabsPocFlowE2ETest {
         db = new JdbcTemplate(superPool);
         seedTenant(POC_TENANT, POC_QUEUE, POC_NUMBER);
         seedTenant(OTHER_TENANT, UUID.randomUUID(), OTHER_NUMBER);
+        seedVoicebotConfig(POC_TENANT);
+    }
+
+    /** BE-324: the bot of a tenant exists only through its row in tenant_voicebot_config + the platform permission. */
+    private static void seedVoicebotConfig(UUID tenant) {
+        db.update("UPDATE tenant SET ai_agents_enabled = TRUE WHERE tenant_id = ?", tenant);
+        EncryptedStringConverter converter = new EncryptedStringConverter(JpaTestContext.TEST_ENCRYPTION_SECRET);
+        byte[] toolSecretDigest;
+        try {
+            toolSecretDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(TOOL_SECRET.getBytes(StandardCharsets.UTF_8));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        db.update("INSERT INTO tenant_voicebot_config (tenant_id, region, enabled, agent_id, api_key_encrypted, "
+                  + "webhook_secret_encrypted, tool_secret_sha256, tool_secret_rotated_at) VALUES (?, 'US', TRUE, ?, ?, ?, ?, now())",
+                tenant, "agent_be309", converter.convertToDatabaseColumn(API_KEY),
+                converter.convertToDatabaseColumn(WEBHOOK_SECRET), toolSecretDigest);
     }
 
     /** A tenant whose number leads to a tree that is a single VOICEBOT node with an escalation queue. */
@@ -225,15 +272,19 @@ class ElevenLabsPocFlowE2ETest {
         UUID tree = UUID.randomUUID();
         db.update("INSERT INTO ivr_tree (ivr_id, tenant_id, name, definition, is_active) "
                   + "VALUES (?, ?, 'Voicebot BE-309', ?::jsonb, TRUE)", tree, tenant,
-                """
-                {"entry_node_id":"bot","nodes":[{"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry",
-                 "queue_id":"%s"}]}""".formatted(queue));
+                plainBotTree(queue));
         UUID phone = UUID.randomUUID();
         db.update("INSERT INTO phone_number (phone_number_id, tenant_id, number) VALUES (?, ?, ?)",
                 phone, tenant, number);
         db.update("INSERT INTO phone_routing_rule (tenant_id, phone_number_id, ivr_tree_id, days_of_week, "
                   + "time_start, time_end) VALUES (?, ?, ?, '{1,2,3,4,5,6,7}', '00:00', '23:59:59.999999')",
                 tenant, phone, tree);
+    }
+
+    private static String plainBotTree(UUID queue) {
+        return """
+                {"entry_node_id":"bot","nodes":[{"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry",
+                 "queue_id":"%s"}]}""".formatted(queue);
     }
 
     private static String adminEmail(UUID tenant) {
@@ -249,6 +300,7 @@ class ElevenLabsPocFlowE2ETest {
     @BeforeEach
     void setUp() {
         ELEVENLABS.reset();
+        clearBotSlots();
         doNothing().when(twilio).redirectCall(any(), anyString(), anyString());
         doReturn(true).when(twilio).isCallLive(any(), anyString());
         doReturn(false).when(twilio).hasActiveConference(any(), anyString());
@@ -275,6 +327,8 @@ class ElevenLabsPocFlowE2ETest {
 
     @AfterEach
     void cleanUp() {
+        setLimit(null);
+        clearBotSlots();
         setBypassRls("NOBYPASSRLS");
         amqp.deleteQueue(publications);
         for (UUID tenant : List.of(POC_TENANT, OTHER_TENANT)) {
@@ -282,6 +336,9 @@ class ElevenLabsPocFlowE2ETest {
             db.update("DELETE FROM contact_event WHERE tenant_id = ?", tenant);
             db.update("DELETE FROM contact WHERE tenant_id = ?", tenant);
         }
+        // a test of the node outputs (BE-336) may have replaced the tree
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?",
+                plainBotTree(POC_QUEUE), POC_TENANT);
     }
 
     // =========================================================================
@@ -388,7 +445,7 @@ class ElevenLabsPocFlowE2ETest {
         int calls = 4;
         // The redirect does not return until every request has reached the lock: they really overlap.
         doAnswer(invocation -> {
-            verify(handoffStore, timeout(8_000).atLeast(calls)).tryLock(call.contactId);
+            verify(handoffStore, timeout(8_000).atLeast(calls)).tryLock(call.contactId, 1);
             return null;
         }).when(twilio).redirectCall(any(), anyString(), anyString());
 
@@ -668,6 +725,232 @@ class ElevenLabsPocFlowE2ETest {
     }
 
     // =========================================================================
+    // BE-328: limit of concurrent bot calls
+    // =========================================================================
+
+    /** Limit of the PoC tenant ({@code null} = none, 0 = paused); the configuration cache is dropped at once. */
+    private void setLimit(Integer limit) {
+        db.update("UPDATE tenant_voicebot_config SET max_concurrent_calls = ? WHERE tenant_id = ?", limit, POC_TENANT);
+        configProvider.invalidate(POC_TENANT);
+    }
+
+    /** Slots live in the Redis shared by the whole test JVM: only the PoC tenant's own and the global set are touched. */
+    private void clearBotSlots() {
+        redis.delete(List.of(com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl.TENANT_KEY_PREFIX + POC_TENANT,
+                com.contactcenter.domain.voicebot.VoicebotSlotServiceImpl.GLOBAL_KEY));
+    }
+
+    private long activeBotCalls() {
+        return slots.activeCount(POC_TENANT).orElseThrow();
+    }
+
+    @Test
+    @DisplayName("BE-328: limit 1, druga rozmowa: komunikat o zajetosci, kolejka (QUEUED), ZERO zadan register-call, bot_skipped_reason=CAPACITY")
+    void capacityReachedQueuesTheCaller() {
+        setLimit(1);
+        BotCall first = callTheBot();
+        assertThat(activeBotCalls()).isEqualTo(1);
+        String callSid = newCallSid();
+
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+
+        UUID contact = contactOf(callSid);
+        assertThat(twiml).contains("Asystent głosowy jest teraz zajęty", "contact-" + contact)
+                .doesNotContain("<Record", "<Connect>");
+        assertThat(ELEVENLABS.registerCalls).as("no request to ElevenLabs for the refused call").hasSize(1);
+        assertThat(status(contact)).isEqualTo("QUEUED");
+        assertThat(published(contact)).hasSize(1);
+        assertThat(openStages(contact)).containsExactly("QUEUE");
+        JsonNode metadata = voicebotMetadata(contact);
+        assertThat(metadata.path("outcome").asString()).isEqualTo("FALLBACK");
+        assertThat(metadata.path("bot_skipped_reason").asString()).isEqualTo("CAPACITY");
+        // the call in progress is untouched and the refused one holds no slot
+        assertThat(activeBotCalls()).isEqualTo(1);
+        assertThat(status(first.contactId)).isEqualTo("IVR");
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("BE-328: limit 0 (bot wstrzymany): kolejka z komunikatem neutralnym, bez register-call, bot_skipped_reason=PAUSED")
+    void pausedBotQueuesEveryone() {
+        setLimit(0);
+        String callSid = newCallSid();
+
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+
+        UUID contact = contactOf(callSid);
+        assertThat(twiml).contains("Łączymy z konsultantem, proszę czekać.", "contact-" + contact)
+                .doesNotContain("zajęty", "niedostępny", "<Record", "<Connect>");
+        assertThat(ELEVENLABS.registerCalls).isEmpty();
+        assertThat(status(contact)).isEqualTo("QUEUED");
+        assertThat(voicebotMetadata(contact).path("bot_skipped_reason").asString()).isEqualTo("PAUSED");
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: bez limitu tenanta (NULL) i bez sufitu bot obsluguje wszystkie rownolegle rozmowy jak dotad")
+    void noLimitMeansNoCap() {
+        setLimit(null);
+        for (int i = 0; i < 3; i++) {
+            String twiml = voice(POC_TENANT, POC_NUMBER, newCallSid());
+            assertThat(twiml).contains("<Connect><Stream");
+        }
+        assertThat(ELEVENLABS.registerCalls).hasSize(3);
+        assertThat(activeBotCalls()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("BE-328: ponowione /voice tego samego CallSid nie zajmuje drugiego slotu (limit 1 nie odrzuca wlasnej rozmowy)")
+    void repeatedVoiceDoesNotTakeASecondSlot() {
+        setLimit(1);
+
+        RetriedCall call = callTheBotTwice();
+
+        assertThat(call.retry.voiceTwiml).contains("<Connect><Stream");
+        assertThat(activeBotCalls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("BE-328: zwolnienie po zwyklym zakonczeniu (stream-end + end_call): licznik 0, nastepna rozmowa trafia do bota")
+    void slotReleasedAfterNormalEnd() {
+        setLimit(1);
+        BotCall call = callTheBot();
+        ELEVENLABS.conversation(call.conversationId, "done", "end_call tool was called.");
+        assertThat(activeBotCalls()).isEqualTo(1);
+
+        assertThat(streamEnd(call)).contains("<Hangup");
+
+        assertThat(activeBotCalls()).isZero();
+        assertThat(voice(POC_TENANT, POC_NUMBER, newCallSid())).contains("<Connect><Stream");
+    }
+
+    @Test
+    @DisplayName("BE-328: zwolnienie po udanej eskalacji do konsultanta")
+    void slotReleasedAfterEscalation() {
+        setLimit(1);
+        BotCall call = callTheBot();
+
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: zwolnienie po nieudanym register-call (500 i 401), takze gdy ponowienie tez zawiodlo")
+    void slotReleasedAfterRegisterFailure() {
+        setLimit(1);
+        ELEVENLABS.registerStatus = 500;
+        voice(POC_TENANT, POC_NUMBER, newCallSid());
+        assertThat(activeBotCalls()).isZero();
+
+        ELEVENLABS.registerStatus = 401;
+        voice(POC_TENANT, POC_NUMBER, newCallSid());
+        assertThat(activeBotCalls()).isZero();
+
+        ELEVENLABS.registerStatus = 200;
+        assertThat(voice(POC_TENANT, POC_NUMBER, newCallSid())).contains("<Connect><Stream");
+    }
+
+    @Test
+    @DisplayName("BE-328: post-call (zabezpieczenie bez stream-end) zwalnia slot, powtorna dostawa nic nie psuje")
+    void slotReleasedByPostCall() {
+        setLimit(2);
+        BotCall call = callTheBot();
+        assertThat(activeBotCalls()).isEqualTo(1);
+
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: status Twilio 'completed' (rozlaczenie w trakcie rozmowy z botem) zwalnia slot")
+    void slotReleasedByTwilioStatus() {
+        setLimit(1);
+        BotCall call = callTheBot();
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: statusy Twilio w toku (ringing, in-progress) NIE zwalniaja slotu")
+    void inProgressTwilioStatusesDoNotRelease() {
+        setLimit(1);
+        BotCall call = callTheBot();
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "ringing");
+        statusCallback(call, "in-progress");
+
+        assertThat(activeBotCalls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("BE-328: status Twilio BEZ tenantId w URL nie zwalnia slotu (udokumentowana luka; zabezpieczenie: stream-end, post-call, TTL)")
+    void twilioStatusWithoutTenantIdDoesNotRelease() {
+        setLimit(1);
+        BotCall call = callTheBot();
+        useDeploymentDatabaseRole();
+
+        twilioPost("/api/telephony/webhook/twilio", Map.of("CallSid", call.callSid, "CallStatus", "completed",
+                "From", CALLER, "To", POC_NUMBER, "Direction", "inbound"));
+
+        assertThat(activeBotCalls()).isEqualTo(1);
+        // the backstops still work
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-328: seria rozmow konczonych roznymi drogami: licznik wraca do 0")
+    void counterReturnsToZeroAfterASeriesOfCalls() {
+        setLimit(3);
+        BotCall escalated = callTheBot();
+        ELEVENLABS.registerCalls.clear();
+        BotCall ended = callTheBotAgain();
+        ELEVENLABS.registerCalls.clear();
+        BotCall postCalled = callTheBotAgain();
+        assertThat(activeBotCalls()).isEqualTo(3);
+
+        escalate(escalated.token);
+        ELEVENLABS.conversation(ended.conversationId, "done", "end_call tool was called.");
+        streamEnd(ended);
+        postCall(postCalled);
+
+        assertThat(activeBotCalls()).isZero();
+        assertThat(slots.activeCountGlobal()).hasValue(0);
+    }
+
+    private BotCall callTheBotAgain() {
+        String callSid = newCallSid();
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+        assertThat(ELEVENLABS.registerCalls).as("register-call, TwiML: %s", twiml).hasSize(1);
+        return new BotCall(callSid, contactOf(callSid), token(ELEVENLABS.registerCalls.getFirst()),
+                ELEVENLABS.lastConversationId, twiml);
+    }
+
+    @Test
+    @DisplayName("BE-328: awaria Redis (licznik niedostepny): kolejka z komunikatem o niedostepnosci, bez register-call i bez 5xx dla Twilio")
+    void slotServiceUnavailableGoesToTheQueue() {
+        setLimit(5);
+        org.mockito.Mockito.doReturn(VoicebotSlotService.Acquisition.UNAVAILABLE).when(slots)
+                .acquire(any(), anyString(), any());
+        String callSid = newCallSid();
+
+        String twiml = voice(POC_TENANT, POC_NUMBER, callSid);
+
+        UUID contact = contactOf(callSid);
+        assertThat(twiml).contains("chwilowo niedostępny", "contact-" + contact).doesNotContain("<Connect>");
+        assertThat(ELEVENLABS.registerCalls).isEmpty();
+        assertThat(status(contact)).isEqualTo("QUEUED");
+        assertThat(voicebotMetadata(contact).has("bot_skipped_reason")).isFalse();
+    }
+
+    // =========================================================================
     // Tenant isolation and authentication
     // =========================================================================
 
@@ -683,7 +966,7 @@ class ElevenLabsPocFlowE2ETest {
     }
 
     @Test
-    @DisplayName("bez poprawnego sekretu lub podpisu nic sie nie zmienia, koniec strumienia obcego tenanta -> 403")
+    @DisplayName("bez poprawnego sekretu lub podpisu nic sie nie zmienia, CallSid obcego tenanta -> przeprosiny, niepodpisany koniec strumienia -> 403")
     void unauthenticatedRequestsHaveNoEffect() {
         BotCall call = callTheBot();
         String escalateBody = escalateBody(call.token);
@@ -694,8 +977,10 @@ class ElevenLabsPocFlowE2ETest {
         assertThat(send(json("/api/webhooks/elevenlabs/post-call", postCallBody(call))
                 .header("ElevenLabs-Signature", elevenLabsSignature("another body"))).statusCode()).isEqualTo(401);
         String streamEndPath = "/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=";
-        assertThat(twilioPost(streamEndPath + OTHER_TENANT, Map.of("CallSid", call.callSid)).statusCode())
-                .isEqualTo(403);
+        // signed by Twilio, but the CallSid belongs to another tenant's session (BE-324): apology, no effect
+        HttpResponse<String> foreignCall = twilioPost(streamEndPath + OTHER_TENANT, Map.of("CallSid", call.callSid));
+        assertThat(foreignCall.statusCode()).isEqualTo(200);
+        assertThat(foreignCall.body()).contains("<Hangup/>").doesNotContain("<Dial", "<Conference");
         assertThat(send(form(streamEndPath + POC_TENANT, "CallSid=" + call.callSid)).statusCode()).isEqualTo(403);
 
         verify(twilio, never()).redirectCall(any(), anyString(), anyString());
@@ -703,6 +988,1005 @@ class ElevenLabsPocFlowE2ETest {
         assertThat(published(call.contactId)).isEmpty();
         assertThat(transcripts(call.contactId)).isEmpty();
         assertThat(voicebotMetadata(call.contactId).has("outcome")).isFalse();
+    }
+
+    // =========================================================================
+    // BE-336: outputs of the VOICEBOT node
+    // =========================================================================
+
+    /** Replaces the tenant's tree for one test: the bot node with all three outputs wired. */
+    private void useTreeWithOutputs(String next, String escalate, String fallback) {
+        String queueNode = "{\"node_id\":\"q\",\"type\":\"QUEUE_TRANSFER\",\"queue_id\":\"" + POC_QUEUE + "\"}";
+        String definition = """
+                {"entry_node_id":"bot","nodes":[
+                 {"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry","queue_id":"%s","options":[
+                   {"key":"next","next_node_id":"%s"},{"key":"escalate","next_node_id":"%s"},
+                   {"key":"fallback","next_node_id":"%s"}]},
+                 {"node_id":"menu","type":"MENU","prompt":"Wybierz jeden","options":[
+                   {"key":"1","next_node_id":"info"},{"key":"9","next_node_id":"bot"}]},
+                 {"node_id":"info","type":"PLAY_AUDIO","prompt":"Komunikat","options":[
+                   {"key":"next","next_node_id":"q"}]},
+                 {"node_id":"bye","type":"HANGUP","prompt":"Po godzinach"},
+                 {"node_id":"say","type":"PLAY_AUDIO","prompt":"Informacja","options":[
+                   {"key":"next","next_node_id":"menu"}]},
+                 %s]}""".formatted(POC_QUEUE, next, escalate, fallback, queueNode);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+    }
+
+    private void endCall(BotCall call) {
+        ELEVENLABS.conversation(call.conversationId, "done", "end_call tool was called.");
+    }
+
+    private String dtmf(BotCall call, String digit) {
+        HttpResponse<String> response = twilioPost("/api/telephony/webhook/twilio/dtmf?tenantId=" + POC_TENANT
+                + "&callId=" + call.callSid, Map.of("CallSid", call.callSid, "Digits", digit));
+        assertThat(response.statusCode()).isEqualTo(200);
+        return response.body();
+    }
+
+    @Test
+    @DisplayName("BE-336: end_call z wyjsciem next - menu zamiast rozlaczenia, potem kolejka; powtorzenia nic nie robia")
+    void nextOutput() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        assertThat(call.voiceTwiml).contains("<Say language=\"pl-PL\">Dzien dobry</Say><Connect>");
+        assertThat(redis.getExpire("ivr:session:" + call.callSid)).isGreaterThan(Duration.ofMinutes(40).toSeconds());
+        endCall(call);
+
+        String menu = streamEnd(call);
+
+        assertThat(menu).contains("<Gather", "Wybierz jeden");
+        assertThat(activeBotCalls()).isZero();
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(openStages(call.contactId)).containsExactly("IVR");
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("COMPLETED_BY_BOT");
+        assertThat(streamEnd(call)).isEqualTo(menu);
+        // a late tool call must not take the caller out of the menu
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+
+        useDeploymentDatabaseRole();
+        String wait = dtmf(call, "1");
+
+        assertThat(wait).contains("<Say language=\"pl-PL\">Komunikat</Say>", "contact-" + call.contactId);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(openStages(call.contactId)).containsExactly("QUEUE");
+        assertThat(stages(call.contactId)).extracting(Stage::name)
+                .containsExactlyInAnyOrder("IVR", "VOICEBOT", "QUEUE");
+        streamEnd(call);
+        assertThat(published(call.contactId)).isEmpty();
+        assertThat(postCall(call).statusCode()).isEqualTo(200);
+        assertThat(transcripts(call.contactId)).hasSize(1);
+        assertThat(voicebotMetadata(call.contactId).path("cost").asInt()).isEqualTo(296);
+    }
+
+    /** The session the caller was sent to by the previous answer (the TwiML carries the new register-call result). */
+    private BotCall nextSession(BotCall previous, String twiml, int registerCallsSoFar) {
+        assertThat(ELEVENLABS.registerCalls).as("register-call, TwiML: %s", twiml).hasSize(registerCallsSoFar);
+        assertThat(twiml).contains("<Connect>");
+        return new BotCall(previous.callSid, previous.contactId, token(ELEVENLABS.registerCalls.getLast()),
+                ELEVENLABS.lastConversationId, twiml);
+    }
+
+    private List<JsonNode> voicebotStages(UUID contact) {
+        return stages(contact).stream().filter(s -> "VOICEBOT".equals(s.name()))
+                .map(s -> JSON.readTree(s.metadata())).toList();
+    }
+
+    // =========================================================================
+    // BE-341: the caller hangs up in the IVR after the bot
+    // =========================================================================
+
+    @ParameterizedTest(name = "wyjscie next do wezla {0}")
+    @ValueSource(strings = {"menu", "say"})
+    @DisplayName("BE-341: next -> menu / komunikat -> rozlaczenie: COMPLETED (obsluzony przez bota), takze po powtorce i spoznieniu")
+    void hangUpAfterNextIsHandledByTheBot(String target) {
+        useTreeWithOutputs(target, "menu", "menu");
+        BotCall call = callTheBot();
+        endCall(call);
+        assertThat(streamEnd(call)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("COMPLETED");
+        assertThat(openStages(call.contactId)).isEmpty();
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("COMPLETED_BY_BOT");
+        Object endedAt = endedAt(call.contactId);
+        statusCallback(call, "completed");
+        forgetCallSessions(call);
+        statusCallback(call, "completed");
+        assertThat(status(call.contactId)).isEqualTo("COMPLETED");
+        assertThat(endedAt(call.contactId)).isEqualTo(endedAt);
+        assertThat(published(call.contactId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("BE-341: pierwszy status dopiero po wygasnieciu sesji w Redis - rozstrzyga baza: next obsluzony, escalate porzucony")
+    void lateStatusCallbackWithoutSessions() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall handled = callTheBot();
+        endCall(handled);
+        streamEnd(handled);
+        ELEVENLABS.reset();
+        BotCall escalated = callTheBot();
+        assertThat(escalate(escalated.token)).isEqualTo("transferred");
+        streamEnd(escalated);
+        forgetCallSessions(handled);
+        forgetCallSessions(escalated);
+        useDeploymentDatabaseRole();
+
+        statusCallback(handled, "completed");
+        statusCallback(escalated, "completed");
+
+        assertThat(status(handled.contactId)).isEqualTo("COMPLETED");
+        assertThat(status(escalated.contactId)).isEqualTo("ABANDONED");
+        statusCallback(escalated, "completed");
+        assertThat(status(escalated.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @ParameterizedTest(name = "wyjscie escalate do wezla {0}")
+    @ValueSource(strings = {"menu", "say"})
+    @DisplayName("BE-341: escalate -> menu / komunikat -> rozlaczenie: ABANDONED")
+    void hangUpAfterEscalateIsAbandoned(String target) {
+        useTreeWithOutputs("menu", target, "menu");
+        BotCall call = callTheBot();
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        assertThat(streamEnd(call)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("BE-341: next -> bot ponownie -> escalate -> rozlaczenie: ABANDONED")
+    void escalationAfterNextIsAbandoned() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall first = callTheBot();
+        endCall(first);
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+        assertThat(escalate(second.token)).isEqualTo("transferred");
+        assertThat(streamEnd(second)).contains("Wybierz jeden");
+
+        statusCallback(second, "completed");
+
+        assertThat(status(second.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("BE-341: escalate -> bot ponownie -> next -> rozlaczenie: COMPLETED")
+    void nextAfterEscalationIsHandled() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall first = callTheBot();
+        assertThat(escalate(first.token)).isEqualTo("transferred");
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+        endCall(second);
+        assertThat(streamEnd(second)).contains("Wybierz jeden");
+
+        statusCallback(second, "completed");
+
+        assertThat(status(second.contactId)).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    @DisplayName("BE-341: rozlaczenie w trakcie drugiej sesji bota (po next): ABANDONED, ostatnia sesja nie ma wyjscia")
+    void hangUpDuringTheSecondSessionIsAbandoned() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall first = callTheBot();
+        endCall(first);
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+
+        statusCallback(second, "completed");
+
+        assertThat(status(second.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("BE-341: fallback -> menu -> rozlaczenie: ABANDONED, jak dotad")
+    void hangUpAfterFallbackIsUnchanged() {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall call = callTheBot();
+        ELEVENLABS.conversation(call.conversationId, "done", "Error: provider failure");
+        assertThat(streamEnd(call)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @ParameterizedTest(name = "bot pominiety: {0}")
+    @CsvSource({"TENANT_LIMIT, CAPACITY", "PAUSED, PAUSED"})
+    @DisplayName("BE-341: next -> bot pominiety (limit / pauza) -> fallback -> rozlaczenie: ABANDONED, mimo wczesniejszego next")
+    void hangUpAfterASkippedBotIsAbandoned(VoicebotSlotService.Acquisition refusal, String reason) {
+        useTreeWithOutputs("menu", "menu", "menu");
+        BotCall call = callTheBot();
+        endCall(call);
+        streamEnd(call);
+        useDeploymentDatabaseRole();
+        doReturn(refusal).when(slots).acquire(any(), anyString(), any());
+        assertThat(dtmf(call, "9")).contains("Wybierz jeden").doesNotContain("<Connect>");
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+        assertThat(voicebotStages(call.contactId)).extracting(stage -> stage.path("bot_skipped_reason").asString(""))
+                .contains(reason);
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    @Test
+    @DisplayName("BE-341: next -> menu -> kolejka -> rozlaczenie: porzucenie w kolejce bez zmian")
+    void queueAbandonmentAfterNextIsUnchanged() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        endCall(call);
+        streamEnd(call);
+        useDeploymentDatabaseRole();
+        assertThat(dtmf(call, "1")).contains("contact-" + call.contactId);
+
+        statusCallback(call, "completed");
+
+        assertThat(status(call.contactId)).isEqualTo("ABANDONED");
+    }
+
+    /** As after the TTL of the Redis keys: the late status callback finds neither the call nor the IVR session. */
+    private void forgetCallSessions(BotCall call) {
+        redis.delete(List.of("call-session:" + call.callSid, "ivr:session:" + call.callSid));
+    }
+
+    private Object endedAt(UUID contact) {
+        return db.queryForObject("SELECT ended_at FROM contact WHERE contact_id = ?", Object.class, contact);
+    }
+
+    @Test
+    @DisplayName("BE-339: powrot do bota przez menu - druga i trzecia sesja, czwarte wejscie idzie do kolejki bez register-call")
+    void backToTheBotStartsNewSessions() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall first = callTheBot();
+        endCall(first);
+        assertThat(streamEnd(first)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+        assertThat(second.voiceTwiml).contains("session=2");
+        assertThat(activeBotCalls()).isEqualTo(1);
+        endCall(second);
+        assertThat(streamEnd(second)).contains("Wybierz jeden");
+        assertThat(activeBotCalls()).isZero();
+
+        BotCall third = nextSession(second, dtmf(second, "9"), 3);
+        assertThat(third.voiceTwiml).contains("session=3");
+        endCall(third);
+        assertThat(streamEnd(third)).contains("Wybierz jeden");
+
+        assertThat(dtmf(third, "9")).contains("contact-" + first.contactId).doesNotContain("<Connect>", "<Record");
+        assertThat(ELEVENLABS.registerCalls).hasSize(3);
+        assertThat(status(first.contactId)).isEqualTo("QUEUED");
+        assertThat(published(first.contactId)).hasSize(1);
+        assertThat(voicebotStages(first.contactId)).extracting(n -> n.path("bot_session").asInt())
+                .containsExactlyInAnyOrder(1, 2, 3);
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-339: spozniona koniec-strumienia, escalate i save_data sesji 1 nie ruszaja sesji 2")
+    void lateRequestsOfAnEarlierSession() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall first = callTheBot();
+        endCall(first);
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+
+        // a late retry of the first stream end must not take the second session's slot or move the call
+        String late = streamEnd(first);
+        assertThat(late).doesNotContain("<Conference", "contact-" + first.contactId);
+        assertThat(activeBotCalls()).isEqualTo(1);
+
+        assertThat(escalate(first.token)).isEqualTo("ignored");
+        assertThat(saveData(first, Map.of("numer", "X-1"))).isEqualTo("ignored");
+        verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+        assertThat(status(first.contactId)).isEqualTo("IVR");
+
+        // the second session still ends normally
+        endCall(second);
+        assertThat(streamEnd(second)).contains("Wybierz jeden");
+        assertThat(activeBotCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("BE-339: transkrypcje sesji sa osobne, uporzadkowane i nie dubluja sie przy ponowieniu webhooka")
+    void transcriptsPerSession() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall first = callTheBot();
+        endCall(first);
+        streamEnd(first);
+        useDeploymentDatabaseRole();
+        BotCall second = nextSession(first, dtmf(first, "9"), 2);
+        endCall(second);
+        streamEnd(second);
+
+        assertThat(postCall(second).statusCode()).isEqualTo(200);
+        assertThat(postCall(first).statusCode()).isEqualTo(200);
+        assertThat(postCall(first).statusCode()).isEqualTo(200);
+        assertThat(postCall(second).statusCode()).isEqualTo(200);
+
+        assertThat(transcripts(first.contactId)).hasSize(2);
+        List<JsonNode> stages = voicebotStages(first.contactId);
+        assertThat(stages).hasSize(2);
+        assertThat(stages).allSatisfy(n -> assertThat(n.path("cost").asInt()).isEqualTo(296));
+    }
+
+    @Test
+    @DisplayName("BE-339: fallback do bota bez wejscia rozmowcy - kolejka; po wyborze z menu bot startuje ponownie")
+    void fallbackBackToTheBot() {
+        useTreeWithOutputs("bye", "bye", "bot");
+        ELEVENLABS.registerStatus = 401;
+        String callSid = newCallSid();
+        assertThat(voice(POC_TENANT, POC_NUMBER, callSid)).contains("contact-" + contactOf(callSid))
+                .doesNotContain("<Connect>");
+        // the failed attempt counted as the first session, the bot is not tried again without input
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+        assertThat(status(contactOf(callSid))).isEqualTo("QUEUED");
+
+        ELEVENLABS.reset();
+        useTreeWithOutputs("bye", "bye", "menu");
+        BotCall dropped = callTheBot();
+        ELEVENLABS.conversation(dropped.conversationId, "done", "Error: provider failure");
+        assertThat(streamEnd(dropped)).contains("Wybierz jeden");
+        useDeploymentDatabaseRole();
+
+        BotCall again = nextSession(dropped, dtmf(dropped, "9"), 2);
+        assertThat(again.voiceTwiml).contains("session=2");
+    }
+
+    @Test
+    @DisplayName("BE-339: pominiecie bota (limit 0) nie zuzywa sesji")
+    void skippedBotDoesNotConsumeASession() {
+        useTreeWithOutputs("menu", "info", "info");
+        setLimit(0);
+        String callSid = newCallSid();
+        assertThat(voice(POC_TENANT, POC_NUMBER, callSid)).contains("contact-" + contactOf(callSid));
+        assertThat(ELEVENLABS.registerCalls).isEmpty();
+        assertThat(voicebotMetadata(contactOf(callSid)).path("bot_skipped_reason").asString()).isEqualTo("PAUSED");
+    }
+
+    @Test
+    @DisplayName("BE-336: escalate z wyjsciem - redirect na koniec strumienia, kolejka dopiero w QUEUE_TRANSFER, raz")
+    void escalateOutput() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        ArgumentCaptor<String> redirect = ArgumentCaptor.forClass(String.class);
+        verify(twilio, times(1)).redirectCall(eq(POC_TENANT), eq(call.callSid), redirect.capture());
+        assertThat(redirect.getValue()).contains(PUBLIC_BASE_URL
+                + "/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=" + POC_TENANT)
+                .doesNotContain("<Conference");
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(published(call.contactId)).isEmpty();
+
+        String wait = streamEnd(call);
+
+        assertThat(wait).contains("<Say language=\"pl-PL\">Komunikat</Say>", "contact-" + call.contactId);
+        assertThat(streamEnd(call)).isEqualTo(wait);
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(openStages(call.contactId)).containsExactly("QUEUE");
+        JsonNode metadata = voicebotMetadata(call.contactId);
+        assertThat(metadata.path("outcome").asString()).isEqualTo("ESCALATED");
+        assertThat(metadata.path("handoff_summary").asString()).isEqualTo("Pyta o fakture");
+        assertThat(metadata.path("collected_data").path("numer_zamowienia").asString()).isEqualTo("A-309");
+    }
+
+    @Test
+    @DisplayName("BE-336: nieznany wynik redirectu na wyjsciu escalate - koniec strumienia i tak obsluguje klienta")
+    void escalateOutputWithUnknownRedirect() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.CallStateUnknownException(call.callSid, "no answer", null))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+
+        assertThat(escalate(call.token)).isEqualTo("unconfirmed");
+        endCall(call);
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId).doesNotContain("<Hangup");
+
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+        verify(twilio, times(1)).redirectCall(any(), anyString(), anyString());
+        assertThat(published(call.contactId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: ponowione DTMF z menu do bota - ten sam TwiML agenta, bez kolejki, jedna sesja")
+    void repeatedDtmfIntoTheBot() {
+        String definition = """
+                {"entry_node_id":"menu","nodes":[
+                 {"node_id":"menu","type":"MENU","prompt":"Wybierz jeden","options":[
+                   {"key":"9","next_node_id":"bot"}]},
+                 {"node_id":"bot","type":"VOICEBOT","prompt":"Dzien dobry","queue_id":"%s"}]}""".formatted(POC_QUEUE);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+        useDeploymentDatabaseRole();
+        BotCall menu = new BotCall(newCallSid(), null, null, null, null);
+        assertThat(voice(POC_TENANT, POC_NUMBER, menu.callSid)).contains("<Gather");
+
+        String agent = dtmf(menu, "9");
+
+        assertThat(agent).contains("<Connect>");
+        assertThat(dtmf(menu, "9")).isEqualTo(agent);
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+        UUID contact = contactOf(menu.callSid);
+        assertThat(status(contact)).isEqualTo("IVR");
+        assertThat(published(contact)).isEmpty();
+        assertThat(activeBotCalls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: odrzucony redirect na wyjsciu escalate - nic w kolejce, koniec strumienia idzie wyjsciem")
+    void escalateOutputWithRejectedRedirect() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.TelephonyException(call.callSid, "rejected"))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+
+        assertThat(escalate(call.token)).isEqualTo("failed");
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+        assertThat(published(call.contactId)).isEmpty();
+
+        endCall(call);
+        assertThat(streamEnd(call))
+                .contains("<Say language=\"pl-PL\">Komunikat</Say>", "contact-" + call.contactId);
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(voicebotMetadata(call.contactId).path("outcome").asString()).isEqualTo("ESCALATED");
+    }
+
+    @Test
+    @DisplayName("BE-336: powtorka po awarii za QUEUE_TRANSFER (brak znacznika) - konferencja, nigdy <Hangup/>")
+    void retryAfterAPartialFailure() {
+        useTreeWithOutputs("q", "info", "info");
+        BotCall call = callTheBot();
+        endCall(call);
+        doThrow(new IllegalStateException("redis down")).when(handoffStore).markResumed(any(), anyInt(), anyString());
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId);
+
+        String again = streamEnd(call);
+
+        assertThat(again).contains("contact-" + call.contactId + "</Conference>").doesNotContain("<Hangup");
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+        assertThat(published(call.contactId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: dwa rownolegle konce strumienia po escalate - wezel wykonany raz, jedna publikacja")
+    void parallelStreamEnd() throws Exception {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<String>> results = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return streamEnd(call);
+                }));
+            }
+            start.countDown();
+            for (Future<String> result : results) {
+                assertThat(result.get(30, TimeUnit.SECONDS)).contains("contact-" + call.contactId);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(stages(call.contactId)).extracting(Stage::name).filteredOn("QUEUE"::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: jawny HANGUP po escalate - rozlaczenie, escalation_unfulfilled, bez kolejki")
+    void escalationEndsAtHangup() {
+        useTreeWithOutputs("menu", "bye", "info");
+        BotCall call = callTheBot();
+        assertThat(escalate(call.token)).isEqualTo("transferred");
+
+        assertThat(streamEnd(call)).contains("Po godzinach", "<Hangup/>");
+
+        assertThat(voicebotMetadata(call.contactId).path("escalation_unfulfilled").asBoolean()).isTrue();
+        assertThat(status(call.contactId)).isEqualTo("COMPLETED");
+        assertThat(published(call.contactId)).isEmpty();
+        assertThat(openStages(call.contactId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("BE-336: zerwany strumien i nieczytelna rozmowa ida wyjsciem fallback, bez komunikatu o konsultancie")
+    void fallbackOutputAfterTheBot() {
+        useTreeWithOutputs("bye", "bye", "menu");
+        BotCall dropped = callTheBot();
+        ELEVENLABS.conversation(dropped.conversationId, "done", "Error: provider failure");
+
+        assertThat(streamEnd(dropped)).contains("Wybierz jeden").doesNotContain("przerwana", "<Conference");
+
+        assertThat(voicebotMetadata(dropped.contactId).path("outcome").asString()).isEqualTo("FALLBACK");
+        assertThat(published(dropped.contactId)).isEmpty();
+
+        ELEVENLABS.reset();
+        BotCall unreadable = callTheBot();
+        assertThat(streamEnd(unreadable)).contains("Wybierz jeden");
+    }
+
+    @Test
+    @DisplayName("BE-336: blad register-call i limit 0 ida wyjsciem fallback; fallback do bota - kolejka")
+    void fallbackOutputAtStart() {
+        useTreeWithOutputs("bye", "bye", "menu");
+        ELEVENLABS.registerStatus = 401;
+        String callSid = newCallSid();
+
+        assertThat(voice(POC_TENANT, POC_NUMBER, callSid)).contains("Wybierz jeden")
+                .doesNotContain("Dzien dobry", "niedost", "<Conference", "<Connect>");
+
+        UUID contact = contactOf(callSid);
+        assertThat(status(contact)).isEqualTo("IVR");
+        assertThat(openStages(contact)).containsExactly("IVR");
+        assertThat(published(contact)).isEmpty();
+
+        setLimit(0);
+        useTreeWithOutputs("bye", "bye", "bot");
+        String loopSid = newCallSid();
+        assertThat(voice(POC_TENANT, POC_NUMBER, loopSid)).contains("contact-" + contactOf(loopSid));
+        assertThat(voicebotMetadata(contactOf(loopSid)).path("bot_skipped_reason").asString()).isEqualTo("PAUSED");
+        assertThat(published(contactOf(loopSid))).hasSize(1);
+        assertThat(ELEVENLABS.registerCalls).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-336: wezel VOICEBOT usuniety w trakcie rozmowy, end_call: kolejka zamiast rozlaczenia")
+    void treeChangedDuringTheCall() {
+        useTreeWithOutputs("menu", "info", "info");
+        BotCall call = callTheBot();
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?",
+                "{\"entry_node_id\":\"x\",\"nodes\":[{\"node_id\":\"x\",\"type\":\"HANGUP\"}]}", POC_TENANT);
+        endCall(call);
+
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId).doesNotContain("<Hangup");
+
+        assertThat(published(call.contactId)).hasSize(1);
+        assertThat(status(call.contactId)).isEqualTo("QUEUED");
+    }
+
+    @Test
+    @DisplayName("BE-337: dane z escalate jako bot_* po nieznanym redirect i stream-end; nie w logach ani w kolejce")
+    void botDataAfterEscalation() {
+        String definition = """
+                {"entry_node_id":"bot","nodes":[
+                 {"node_id":"bot","type":"VOICEBOT","queue_id":"%1$s",
+                  "bot_variables":["segment","numer_zamowienia","lista"],
+                  "options":[{"key":"escalate","next_node_id":"copy"}]},
+                 {"node_id":"copy","type":"SET","variable_name":"kopia","value":"${bot_segment}",
+                  "options":[{"key":"next","next_node_id":"sw"}]},
+                 {"node_id":"sw","type":"SWITCH","variable_name":"bot_segment",
+                  "options":[{"key":"vip","next_node_id":"say"},{"key":"default","next_node_id":"q"}]},
+                 {"node_id":"say","type":"PLAY_AUDIO",
+                  "prompt":"Zamowienie ${bot_numer_zamowienia} [${bot_lista}] ${bot_summary}",
+                  "options":[{"key":"next","next_node_id":"q"}]},
+                 {"node_id":"q","type":"QUEUE_TRANSFER","queue_id":"%1$s"}]}""".formatted(POC_QUEUE);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.CallStateUnknownException(call.callSid, "no answer", null))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+        // the application's own logs: wire-level logs of Redis or HTTP libraries are not ours to filter
+        ch.qos.logback.classic.Logger application =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger("com.contactcenter");
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        application.addAppender(logs);
+        try {
+            String body = JSON.writeValueAsString(Map.of("session_token", call.token, "reason", "powod",
+                    "summary", "Streszczenie-S337", "collected_data", Map.of("Segment", "vip",
+                            "numer_zamowienia", "ZAM-S337", "lista", List.of("L-S337"), "inne", "I-S337")));
+            HttpResponse<String> escalated = send(json("/api/webhooks/elevenlabs/tools/escalate", body)
+                    .header("X-CC-Tool-Secret", TOOL_SECRET));
+            assertThat(escalated.body()).contains("unconfirmed");
+            endCall(call);
+
+            assertThat(streamEnd(call))
+                    .contains("<Say language=\"pl-PL\">Zamowienie ZAM-S337 [] Streszczenie-S337</Say>");
+
+            List<JsonNode> published = published(call.contactId);
+            assertThat(published).hasSize(1);
+            assertThat(published.getFirst().toString()).doesNotContain("S337", "vip", "bot_", "kopia");
+            assertThat(new ArrayList<>(logs.list)).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(line -> line.contains("S337"));
+        } finally {
+            application.detachAppender(logs);
+        }
+        // the consultant still sees everything the agent collected
+        JsonNode collected = voicebotMetadata(call.contactId).path("collected_data");
+        assertThat(collected.path("inne").asString()).isEqualTo("I-S337");
+        assertThat(collected.path("lista").asString()).contains("L-S337");
+    }
+
+    // =========================================================================
+    // BE-338: tool save_data
+    // =========================================================================
+
+    private HttpResponse<String> saveData(UUID tenant, String secret, String token, Map<String, ?> collected) {
+        return send(json("/api/webhooks/elevenlabs/tools/" + tenant + "/save-data",
+                JSON.writeValueAsString(Map.of("session_token", token, "collected_data", collected)))
+                .header("X-CC-Tool-Secret", secret));
+    }
+
+    /** @return the status the agent's LLM reads */
+    private String saveData(BotCall call, Map<String, ?> collected) {
+        HttpResponse<String> response = saveData(POC_TENANT, TOOL_SECRET, call.token, collected);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return JSON.readTree(response.body()).path("status").asString();
+    }
+
+    /** All three outputs play the bot variables and then queue; "next" may instead stop in a menu. */
+    private void useTreeReadingBotData(String next) {
+        String definition = """
+                {"entry_node_id":"bot","nodes":[
+                 {"node_id":"bot","type":"VOICEBOT","queue_id":"%1$s","bot_variables":["numer","segment"],
+                  "options":[{"key":"next","next_node_id":"%2$s"},{"key":"escalate","next_node_id":"say"},
+                             {"key":"fallback","next_node_id":"say"}]},
+                 {"node_id":"say","type":"PLAY_AUDIO",
+                  "prompt":"Dane [${bot_numer}] [${bot_segment}] [${bot_reason}] [${bot_summary}]",
+                  "options":[{"key":"next","next_node_id":"q"}]},
+                 {"node_id":"menu","type":"MENU","prompt":"Menu [${bot_numer}]",
+                  "options":[{"key":"1","next_node_id":"say"}]},
+                 {"node_id":"q","type":"QUEUE_TRANSFER","queue_id":"%1$s"}]}""".formatted(POC_QUEUE, next);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+    }
+
+    private boolean anyBotDataStored(UUID contact) {
+        return botDataStored(contact) || redis.hasKey("elevenlabs:poc:handoff:collected:" + contact + "#1");
+    }
+
+    @Test
+    @DisplayName("BE-338: save_data + end_call + next: zmienne bot_* w wezle docelowym, bot_reason i bot_summary puste")
+    void savedDataReachesTheNextOutput() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        ch.qos.logback.classic.Logger application =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger("com.contactcenter");
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        application.addAppender(logs);
+        try {
+            assertThat(saveData(call, Map.of("Numer", "stary-S338"))).isEqualTo("saved");
+            assertThat(saveData(call, Map.of("numer", "N-S338", "segment", "vip-S338", "inne", "I-S338")))
+                    .isEqualTo("saved");
+            // the tool moves and queues nothing
+            assertThat(status(call.contactId)).isEqualTo("IVR");
+            assertThat(published(call.contactId)).isEmpty();
+            verify(twilio, never()).redirectCall(any(), anyString(), anyString());
+            endCall(call);
+
+            assertThat(streamEnd(call))
+                    .contains("<Say language=\"pl-PL\">Dane [N-S338] [vip-S338] [] []</Say>");
+
+            assertThat(published(call.contactId)).singleElement()
+                    .satisfies(message -> assertThat(message.toString()).doesNotContain("S338", "bot_"));
+            assertThat(new ArrayList<>(logs.list)).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(line -> line.contains("S338"));
+        } finally {
+            application.detachAppender(logs);
+        }
+        assertThat(voicebotMetadata(call.contactId).path("collected_data").path("inne").asString())
+                .isEqualTo("I-S338");
+        assertThat(anyBotDataStored(call.contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-340: register-call dostaje ivr_* z bot_input_variables i bot_*; druga sesja ma dane z pierwszej")
+    void dynamicVariablesOfTheSessions() {
+        useDeploymentDatabaseRole();
+        String definition = """
+                {"entry_node_id":"secret","nodes":[
+                 {"node_id":"secret","type":"SET","variable_name":"niezadeklarowana","value":"jawna-wartosc",
+                  "options":[{"key":"next","next_node_id":"collect"}]},
+                 {"node_id":"collect","type":"COLLECT_DTMF","variable_name":"numer_klienta","max_digits":8,
+                  "options":[{"key":"success","next_node_id":"bot"}]},
+                 {"node_id":"bot","type":"VOICEBOT","queue_id":"%s","bot_variables":["numer"],
+                  "bot_input_variables":["numer_klienta","brakujaca"],
+                  "options":[{"key":"next","next_node_id":"menu"}]},
+                 {"node_id":"menu","type":"MENU","prompt":"Menu",
+                  "options":[{"key":"9","next_node_id":"bot"}]}]}""".formatted(POC_QUEUE);
+        db.update("UPDATE ivr_tree SET definition = ?::jsonb WHERE tenant_id = ?", definition, POC_TENANT);
+        ch.qos.logback.classic.Logger application =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger("com.contactcenter");
+        ch.qos.logback.classic.Level previous = application.getLevel();
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        application.setLevel(ch.qos.logback.classic.Level.TRACE);
+        application.addAppender(logs);
+        try {
+            String callSid = newCallSid();
+            assertThat(voice(POC_TENANT, POC_NUMBER, callSid)).contains("<Gather");
+            BotCall gathering = new BotCall(callSid, contactOf(callSid), null, null, null);
+            BotCall first = nextSession(gathering, dtmf(gathering, "73401234"), 1);
+
+            assertThat(dynamicVariables(0)).containsOnly(
+                    entry("ivr_numer_klienta", "73401234"), entry("ivr_brakujaca", ""),
+                    entry("bot_reason", ""), entry("bot_summary", ""), entry("bot_numer", ""),
+                    entry("cc_session_token", first.token));
+
+            assertThat(saveData(first, Map.of("numer", "N-S340", "inne", "I-S340"))).isEqualTo("saved");
+            endCall(first);
+            assertThat(streamEnd(first)).contains("Menu");
+            BotCall second = nextSession(first, dtmf(first, "9"), 2);
+
+            assertThat(dynamicVariables(1)).containsOnly(
+                    entry("ivr_numer_klienta", "73401234"), entry("ivr_brakujaca", ""),
+                    entry("bot_reason", ""), entry("bot_summary", ""), entry("bot_numer", "N-S340"),
+                    entry("cc_session_token", second.token));
+            assertThat(new ArrayList<>(logs.list)).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(line -> line.contains("73401234") || line.contains("S340"));
+        } finally {
+            application.detachAppender(logs);
+            application.setLevel(previous);
+        }
+    }
+
+    private Map<String, String> dynamicVariables(int registration) {
+        Map<String, String> variables = new HashMap<>();
+        ELEVENLABS.registerCalls.get(registration).path("conversation_initiation_client_data")
+                .path("dynamic_variables").properties()
+                .forEach(property -> variables.put(property.getKey(), property.getValue().asString()));
+        return variables;
+    }
+
+    @Test
+    @DisplayName("BE-338: bez wywolania save_data zmienne sa puste, a przeplyw dziala")
+    void nextOutputWithoutSavedData() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        endCall(call);
+
+        assertThat(streamEnd(call)).contains("<Say language=\"pl-PL\">Dane [] [] [] []</Say>",
+                "contact-" + call.contactId);
+    }
+
+    @Test
+    @DisplayName("BE-338: dane zapisane przed zerwaniem rozmowy sa dostepne na fallback")
+    void savedDataReachesTheFallbackOutput() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        assertThat(saveData(call, Map.of("numer", "F-1"))).isEqualTo("saved");
+        ELEVENLABS.conversation(call.conversationId, "done", "Error: provider failure");
+
+        assertThat(streamEnd(call)).contains("<Say language=\"pl-PL\">Dane [F-1] [] [] []</Say>");
+    }
+
+    @Test
+    @DisplayName("BE-338: escalate ma pierwszenstwo przed save_data, takze gdy save_data przyjdzie pozniej")
+    void escalateWinsOverSavedData() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        assertThat(saveData(call, Map.of("numer", "z-save", "segment", "vip"))).isEqualTo("saved");
+        assertThat(JSON.readTree(send(json("/api/webhooks/elevenlabs/tools/" + POC_TENANT + "/escalate",
+                JSON.writeValueAsString(Map.of("session_token", call.token, "reason", "R", "summary", "S",
+                        "collected_data", Map.of("Numer", "z-escalate"))))
+                .header("X-CC-Tool-Secret", TOOL_SECRET)).body()).path("status").asString())
+                .isEqualTo("transferred");
+        assertThat(saveData(call, Map.of("numer", "po-fakcie"))).isEqualTo("saved");
+
+        assertThat(streamEnd(call)).contains("<Say language=\"pl-PL\">Dane [z-escalate] [vip] [R] [S]</Say>");
+
+        JsonNode collected = voicebotMetadata(call.contactId).path("collected_data");
+        assertThat(collected.path("Numer").asString()).isEqualTo("z-escalate");
+        assertThat(collected.has("numer")).isFalse();
+        assertThat(collected.path("segment").asString()).isEqualTo("vip");
+    }
+
+    @Test
+    @DisplayName("BE-338: rownolegle save_data na prawdziwej bazie nie gubia kluczy na etapie VOICEBOT")
+    void parallelSaveDataLosesNothing() throws Exception {
+        useTreeReadingBotData("say");
+        BotCall call = callTheBot();
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            List<Future<String>> answers = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                String key = "pole_" + i;
+                answers.add(pool.submit(() -> saveData(call, Map.of(key, "x"))));
+            }
+            for (Future<String> answer : answers) {
+                assertThat(answer.get(30, TimeUnit.SECONDS)).isEqualTo("saved");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(voicebotMetadata(call.contactId).path("collected_data").size()).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("BE-338: spoznione save_data po wznowieniu IVR nie zmienia zmiennych i nie odtwarza danych w Redis")
+    void lateSaveDataChangesNothing() {
+        useDeploymentDatabaseRole();
+        useTreeReadingBotData("menu");
+        BotCall call = callTheBot();
+        assertThat(saveData(call, Map.of("numer", "przed"))).isEqualTo("saved");
+        endCall(call);
+        assertThat(streamEnd(call)).contains("Menu [przed]");
+        // the short-lived "resumed" mark is gone and the contact is still in IVR
+        redis.delete("elevenlabs:poc:handoff:resumed:" + call.contactId + "#1");
+        assertThat(status(call.contactId)).isEqualTo("IVR");
+
+        assertThat(saveData(call, Map.of("numer", "po", "segment", "po"))).isEqualTo("ignored");
+
+        assertThat(anyBotDataStored(call.contactId)).isFalse();
+        assertThat(dtmf(call, "1")).contains("<Say language=\"pl-PL\">Dane [przed] [] [] []</Say>");
+        assertThat(saveData(call, Map.of("numer", "po"))).isEqualTo("ignored");
+        assertThat(anyBotDataStored(call.contactId)).isFalse();
+        assertThat(voicebotMetadata(call.contactId).path("collected_data").path("numer").asString())
+                .isEqualTo("przed");
+    }
+
+    @Test
+    @DisplayName("BE-338: zly sekret i nieznany tenant = identyczne 401; sesja innego tenanta jak nieznana (404)")
+    void saveDataAuthentication() {
+        BotCall call = callTheBot();
+        Map<String, String> data = Map.of("numer", "1");
+
+        HttpResponse<String> wrongSecret = saveData(POC_TENANT, "zly-sekret", call.token, data);
+        HttpResponse<String> unknownTenant = saveData(UUID.randomUUID(), TOOL_SECRET, call.token, data);
+        HttpResponse<String> noConfiguration = saveData(OTHER_TENANT, TOOL_SECRET, call.token, data);
+
+        assertThat(List.of(wrongSecret, unknownTenant, noConfiguration)).allSatisfy(response -> {
+            assertThat(response.statusCode()).isEqualTo(401);
+            assertThat(response.body()).isEmpty();
+        });
+        seedVoicebotConfig(OTHER_TENANT);
+        try {
+            configProvider.invalidate(OTHER_TENANT);
+            assertThat(saveData(OTHER_TENANT, TOOL_SECRET, call.token, data).statusCode()).isEqualTo(404);
+        } finally {
+            db.update("DELETE FROM tenant_voicebot_config WHERE tenant_id = ?", OTHER_TENANT);
+            db.update("UPDATE tenant SET ai_agents_enabled = FALSE WHERE tenant_id = ?", OTHER_TENANT);
+            configProvider.invalidate(OTHER_TENANT);
+        }
+        assertThat(anyBotDataStored(call.contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-338: wylaczona konfiguracja jak escalate - zly sekret 401, poprawny zapisuje (rozmowa w toku)")
+    void saveDataWithDisabledConfiguration() {
+        BotCall call = callTheBot();
+        db.update("UPDATE tenant_voicebot_config SET enabled = FALSE WHERE tenant_id = ?", POC_TENANT);
+        try {
+            configProvider.invalidate(POC_TENANT);
+            assertThat(saveData(POC_TENANT, "zly-sekret", call.token, Map.of("numer", "1")).statusCode())
+                    .isEqualTo(401);
+            assertThat(saveData(call, Map.of("numer", "1"))).isEqualTo("saved");
+        } finally {
+            db.update("UPDATE tenant_voicebot_config SET enabled = TRUE WHERE tenant_id = ?", POC_TENANT);
+            configProvider.invalidate(POC_TENANT);
+        }
+    }
+
+    private boolean botDataStored(UUID contact) {
+        return redis.hasKey("elevenlabs:poc:handoff:bot-data:" + contact + "#1");
+    }
+
+    @Test
+    @DisplayName("BE-337: brak powrotu do IVR (hangup po next, kolejka po zerwaniu, koniec rozmowy) usuwa dane")
+    void botDataRemovedWhenTheIvrDoesNotResume() {
+        useDeploymentDatabaseRole();
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.TelephonyException(call.callSid, "rejected"))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+        assertThat(escalate(call.token)).isEqualTo("failed");
+        assertThat(botDataStored(call.contactId)).as("a retry or the stream end may need it").isTrue();
+
+        // escalation was requested, so the end of the stream queues the caller
+        endCall(call);
+        assertThat(streamEnd(call)).contains("contact-" + call.contactId);
+
+        assertThat(botDataStored(call.contactId)).isFalse();
+        assertThat(voicebotMetadata(call.contactId).path("collected_data").path("numer_zamowienia").asString())
+                .isEqualTo("A-309");
+    }
+
+    @Test
+    @DisplayName("BE-337: koniec rozmowy zgloszony przez Twilio usuwa dane nieudanej eskalacji")
+    void botDataRemovedWhenTheCallerHangsUp() {
+        useDeploymentDatabaseRole();
+        BotCall call = callTheBot();
+        doThrow(new TelephonyAdapter.TelephonyException(call.callSid, "rejected"))
+                .when(twilio).redirectCall(any(), anyString(), anyString());
+        assertThat(escalate(call.token)).isEqualTo("failed");
+
+        statusCallback(call, "completed");
+
+        assertThat(botDataStored(call.contactId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-337: /api/ivr zachowuje bot_variables, odrzuca bledne (400), drzewo bez pola bez zmian")
+    void botVariablesThroughTheApi() {
+        useDeploymentDatabaseRole();
+        String jwt = jwtService.issueAccessToken(AppUser.builder().id(ADMINS.get(POC_TENANT)).tenantId(POC_TENANT)
+                .email(adminEmail(POC_TENANT)).role(UserRole.ADMIN).build(), "be337", true);
+        String tree = """
+                {"name":"BE-337 %s","definition":{"entry_node_id":"bot","nodes":[
+                 {"node_id":"bot","type":"VOICEBOT"%s}]}}""";
+
+        HttpResponse<String> created = send(json("/api/ivr", tree.formatted(UUID.randomUUID(),
+                ",\"bot_variables\":[\"numer\"]")).header("Authorization", "Bearer " + jwt));
+        HttpResponse<String> plain = send(json("/api/ivr", tree.formatted(UUID.randomUUID(), ""))
+                .header("Authorization", "Bearer " + jwt));
+        HttpResponse<String> invalid = send(json("/api/ivr", tree.formatted(UUID.randomUUID(),
+                ",\"bot_variables\":[\"reason\"]")).header("Authorization", "Bearer " + jwt));
+
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String id = JSON.readTree(created.body()).path("ivr_id").asString();
+        HttpResponse<String> read = send(request("/api/ivr/" + id).header("Authorization", "Bearer " + jwt).GET());
+        assertThat(JSON.readTree(read.body()).at("/definition/nodes/0/bot_variables/0").asString())
+                .isEqualTo("numer");
+        assertThat(plain.statusCode()).isEqualTo(201);
+        assertThat(plain.body()).doesNotContain("bot_variables");
+        assertThat(invalid.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(invalid.body()).path("errors").path("nodes.bot.bot_variables").asString())
+                .contains("zarezerwowane");
+        HttpResponse<String> patched = send(request("/api/ivr/" + id)
+                .header("Authorization", "Bearer " + jwt).header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+                        {"definition":{"entry_node_id":"bot","nodes":[
+                         {"node_id":"bot","type":"VOICEBOT","bot_variables":["a","a"]}]}}""")));
+        assertThat(patched.statusCode()).isEqualTo(400);
+        db.update("DELETE FROM ivr_tree WHERE tenant_id = ? AND name LIKE 'BE-337 %'", POC_TENANT);
+    }
+
+    @Test
+    @DisplayName("BE-336: GET /api/ivr/voicebot-mode - SUPERVISOR i ADMIN 200, AGENT 403, bez tokenu 401, per tenant")
+    void voicebotModeEndpoint() {
+        useDeploymentDatabaseRole();
+
+        for (UserRole role : List.of(UserRole.ADMIN, UserRole.SUPERVISOR)) {
+            HttpResponse<String> own = voicebotMode(POC_TENANT, role);
+            assertThat(own.statusCode()).isEqualTo(200);
+            assertThat(JSON.readTree(own.body()).path("botMode").asString()).isEqualTo("ELEVENLABS_AGENT");
+            assertThat(own.body()).doesNotContain("agent_be309", API_KEY);
+            assertThat(JSON.readTree(voicebotMode(OTHER_TENANT, role).body()).path("botMode").asString())
+                    .isEqualTo("ASR_NLU");
+        }
+        assertThat(voicebotMode(POC_TENANT, UserRole.AGENT).statusCode()).isEqualTo(403);
+        assertThat(send(request("/api/ivr/voicebot-mode").GET()).statusCode()).isEqualTo(401);
+    }
+
+    private HttpResponse<String> voicebotMode(UUID tenant, UserRole role) {
+        UUID user = ADMINS.get(tenant);
+        if (role != UserRole.ADMIN) {
+            user = UUID.randomUUID();
+            db.update("INSERT INTO app_user (user_id, tenant_id, role, email, password_hash) VALUES (?, ?, ?, ?, ?)",
+                    user, tenant, role.name(), user + "@be336.invalid", "x".repeat(60));
+        }
+        String email = role == UserRole.ADMIN ? adminEmail(tenant) : user + "@be336.invalid";
+        String jwt = jwtService.issueAccessToken(AppUser.builder().id(user).tenantId(tenant)
+                .email(email).role(role).build(), "be336", true);
+        return send(request("/api/ivr/voicebot-mode").header("Authorization", "Bearer " + jwt).GET());
     }
 
     // =========================================================================

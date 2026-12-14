@@ -715,11 +715,40 @@ server:
 voicebot:
   enabled: ${VOICEBOT_ENABLED:false}
   url: ${VOICEBOT_URL:http://localhost:8001}
+  # BE-323: platform settings of the per-tenant ElevenLabs voicebot (EPIC-35). No secrets, no tenant ids.
+  # Base URLs per region (US/EU/IN/SG) have built-in defaults (voicebot.platform.base-urls.<REGION>, https only).
+  platform:
+    enabled: ${VOICEBOT_PLATFORM_ENABLED:true}                       # kill switch: false = no tenant uses the bot
+    connect-timeout: ${VOICEBOT_PLATFORM_CONNECT_TIMEOUT:2s}         # max 2s
+    read-timeout: ${VOICEBOT_PLATFORM_READ_TIMEOUT:4s}               # max 4s, whole response
+    slot-ttl: ${VOICEBOT_PLATFORM_SLOT_TTL:PT45M}                    # BACKSTOP: slot without release expires (BE-327); must exceed the longest agent conversation, min 5m
+    global-max-concurrent-calls: ${VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS:}  # empty = no ceiling (BE-327)
+    tool-secret-grace: ${VOICEBOT_TOOL_SECRET_GRACE:PT24H}           # old tool secret stays valid after a rotation (max 7 days)
+    # base-urls (region -> ElevenLabs address) are NOT set here: the built-in defaults of VoicebotPlatformProperties
+    # apply (US/EU/IN/SG). Local tests of a network failure override one region with the environment variable
+    # VOICEBOT_PLATFORM_BASEURLS_US (note: no underscore inside BASEURLS) - it affects ALL tenants of that region.
+  # BE-331: one-off, explicit import of the PoC environment (elevenlabs.poc.*) into tenant_voicebot_config of
+  # ELEVENLABS_POC_TENANT_ID. Set true for ONE start, then back to false. Never overwrites an existing configuration.
+  legacy-import:
+    enabled: ${VOICEBOT_LEGACY_IMPORT_ENABLED:false}
+  # BE-322: rotation limiter of the tool secret
+  tool-secret:
+    rotation-limit-per-window: ${VOICEBOT_TOOL_SECRET_ROTATION_LIMIT:5}   # rotations per tenant per window
+    rotation-limit-window: ${VOICEBOT_TOOL_SECRET_ROTATION_LIMIT_WINDOW:PT1H}
+  # BE-330: limit of "test connection" requests that reach ElevenLabs
+  connection-test:
+    limit-per-window: ${VOICEBOT_CONNECTION_TEST_LIMIT:10}   # per tenant per window
+    limit-window: ${VOICEBOT_CONNECTION_TEST_LIMIT_WINDOW:PT1M}
+  # BE-325/BE-326: the per-tenant webhooks reject an id that is not a tenant from an in-memory set, reloaded this often
+  webhook:
+    known-tenants-ttl: ${VOICEBOT_WEBHOOK_KNOWN_TENANTS_TTL:60s}
 
 # =============================================================================
-# ElevenLabs voicebot PoC (EPIC-34, BE-304). Off by default. With enabled=true the
-# application refuses to start without tenant-id, agent-id, api-key and tool-secret.
-# Secrets come from the environment only - never put values here.
+# DEPRECATED (BE-323/BE-324) ElevenLabs voicebot PoC (EPIC-34). Off by default. Since BE-324 no call path reads it:
+# the bot works on the per-tenant configuration (admin panel, tenant_voicebot_config). Still read by the legacy
+# tool/post-call routes with global secrets and by the one-off importer (voicebot.legacy-import.enabled, BE-331).
+# Presence of any of these values logs one deprecation WARN per start. Removed in BE-333.
+# base-url and timeouts live in voicebot.platform.*. Secrets come from the environment only.
 # =============================================================================
 elevenlabs:
   poc:
@@ -729,9 +758,6 @@ elevenlabs:
     api-key: ${ELEVENLABS_API_KEY:}
     tool-secret: ${ELEVENLABS_TOOL_SECRET:}        # header of the agent's webhook tool, min. 32 chars
     webhook-secret: ${ELEVENLABS_WEBHOOK_SECRET:}  # post-call webhook; optional, without it deliveries get 503
-    base-url: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io}  # https; http only for loopback
-    connect-timeout: ${ELEVENLABS_CONNECT_TIMEOUT:2s}  # max 2s
-    read-timeout: ${ELEVENLABS_READ_TIMEOUT:4s}        # max 4s, whole response
 
 # =============================================================================
 # Progressive Dialer – silnik automatycznego dzwonienia (BE-024)

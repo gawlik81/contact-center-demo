@@ -1,10 +1,19 @@
-import { ContactEventResponse } from '../../../../core/models/contact.model';
+import { ContactEventResponse, HandoverDataResponse } from '../../../../core/models/contact.model';
 
 export interface VoicebotDataField {
-  /** Original key, unique within the object. */
+  /** Variable name as the tenant defined it; shown as is, unique within its group. */
   key: string;
-  label: string;
   value: string;
+}
+
+/** What the panel shows: the bot stage of the contact merged with the stored handover data. */
+export interface HandoverContext {
+  reason: string;
+  summary: string;
+  ivrFields: VoicebotDataField[];
+  botFields: VoicebotDataField[];
+  /** The bot failed and the call was queued without its handoff. */
+  fallback: boolean;
 }
 
 /**
@@ -46,12 +55,32 @@ function text(value: unknown): string {
 function fields(data: unknown): VoicebotDataField[] {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return [];
   return Object.entries(data)
-    .map(([key, raw]) => ({ key, label: label(key), value: text(raw) }))
+    .map(([key, raw]) => ({ key, value: text(raw) }))
     .filter((field) => field.value !== '');
 }
 
-/** Keys are free-form (tool configuration and LLM): `numer_zamowienia` -> `Numer zamowienia`. */
-function label(key: string): string {
-  const spaced = key.replace(/_+/g, ' ').trim() || key;
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+/**
+ * Merges the bot stage with `GET /contacts/{id}/handover-data` (BE-345); null = nothing to show.
+ * The stored data wins: it is sanitised and includes what was captured before a transfer.
+ * Bot variables and `collected_data` of the same name (any case) are one field.
+ */
+export function toHandoverContext(
+  bot: VoicebotContext | null,
+  data: HandoverDataResponse | null,
+): HandoverContext | null {
+  const handoff = bot?.kind === 'handoff' ? bot : null;
+  const botFields = new Map<string, VoicebotDataField>();
+  for (const field of [...(handoff?.fields ?? []), ...fields(data?.botVariables)]) {
+    botFields.set(field.key.toLowerCase(), field);
+  }
+  const context: HandoverContext = {
+    reason: text(data?.reason) || (handoff?.reason ?? ''),
+    summary: text(data?.summary) || (handoff?.summary ?? ''),
+    ivrFields: fields(data?.ivrVariables),
+    botFields: [...botFields.values()],
+    fallback: bot?.kind === 'fallback',
+  };
+  const hasData =
+    context.reason || context.summary || context.ivrFields.length || context.botFields.length;
+  return bot || hasData ? context : null;
 }

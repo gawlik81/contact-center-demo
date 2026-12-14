@@ -10,6 +10,8 @@ import {
   viewChild,
 } from '@angular/core';
 
+let nextId = 0;
+
 @Component({
   selector: 'app-confirm-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -25,6 +27,8 @@ export class ConfirmDialogComponent implements AfterViewInit, OnChanges {
 
   readonly confirmed = output<void>();
   readonly cancelled = output<void>();
+
+  readonly messageId = `confirm-dialog-message-${nextId++}`;
 
   private readonly dialogRef = viewChild<ElementRef<HTMLDialogElement>>('dialogEl');
 

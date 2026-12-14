@@ -23,17 +23,28 @@ services:
       WEBSOCKET_HMAC_ACCEPT_UNSIGNED: ${WEBSOCKET_HMAC_ACCEPT_UNSIGNED:-false}
       # N5: jawny sufiks srodowiska kanalu sterowania sesjami WS (wymagany na prod, bez domyslnej wartosci w aplikacji)
       WEBSOCKET_SESSION_ENV: ${WEBSOCKET_SESSION_ENV:-local-demo}
-      # EPIC-34: voicebot ElevenLabs (PoC). Domyslnie wylaczony. Wartosci podaj w ignorowanym przez git pliku
-      # .env.elevenlabs.local, przekazanym jako drugi --env-file (DEPLOYMENT.md). NIE wpisuj ich do .env.local-demo.
+      # Przestarzale zmienne PoC ElevenLabs (EPIC-34), WSZYSTKIE OPCJONALNE. Bot dziala na konfiguracji tenanta z bazy;
+      # te wartosci czyta tylko jednorazowy import (BE-331) i stare trasy globalne w okresie przejsciowym (do BE-333).
+      # Podaj je w ignorowanym przez git .env.elevenlabs.local jako drugi --env-file (DEPLOYMENT.md 31.1). NIE wpisuj
+      # ich do .env.local-demo.
       ELEVENLABS_POC_ENABLED: ${ELEVENLABS_POC_ENABLED:-false}
       ELEVENLABS_POC_TENANT_ID: ${ELEVENLABS_POC_TENANT_ID:-}
       ELEVENLABS_AGENT_ID: ${ELEVENLABS_AGENT_ID:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
       ELEVENLABS_TOOL_SECRET: ${ELEVENLABS_TOOL_SECRET:-}
       ELEVENLABS_WEBHOOK_SECRET: ${ELEVENLABS_WEBHOOK_SECRET:-}
-      ELEVENLABS_BASE_URL: ${ELEVENLABS_BASE_URL:-https://api.elevenlabs.io}
-      ELEVENLABS_CONNECT_TIMEOUT: ${ELEVENLABS_CONNECT_TIMEOUT:-2s}
-      ELEVENLABS_READ_TIMEOUT: ${ELEVENLABS_READ_TIMEOUT:-4s}
+      # BE-324: adres ElevenLabs regionu US dla WSZYSTKICH tenantow US. Tylko do symulacji
+      # awarii na local-demo (np. http://127.0.0.1:1, plan testow PoC P1); nazwa BEZ podkreslenia w BASEURLS (relaxed binding).
+      VOICEBOT_PLATFORM_BASEURLS_US: ${VOICEBOT_PLATFORM_BASEURLS_US:-https://api.elevenlabs.io}
+      # BE-323: kill switch platformy (false = zaden tenant nie uzywa bota; wymaga restartu) i limity HTTP
+      VOICEBOT_PLATFORM_ENABLED: ${VOICEBOT_PLATFORM_ENABLED:-true}
+      VOICEBOT_PLATFORM_CONNECT_TIMEOUT: ${VOICEBOT_PLATFORM_CONNECT_TIMEOUT:-2s}
+      VOICEBOT_PLATFORM_READ_TIMEOUT: ${VOICEBOT_PLATFORM_READ_TIMEOUT:-4s}
+      # BE-327: sufit rozmow rownoleglych platformy (puste = brak) i TTL slotu (zabezpieczenie, min. 5 min)
+      VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS: ${VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS:-}
+      VOICEBOT_PLATFORM_SLOT_TTL: ${VOICEBOT_PLATFORM_SLOT_TTL:-PT45M}
+      # BE-331: jednorazowy import konfiguracji PoC do bazy; wlacz na JEDEN start, potem wylacz
+      VOICEBOT_LEGACY_IMPORT_ENABLED: ${VOICEBOT_LEGACY_IMPORT_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

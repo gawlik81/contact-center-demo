@@ -91,7 +91,8 @@ class TwilioWebhookControllerConferenceTest {
             recordingDownloadService,
             twilioProperties,
             new TwilioWebhookSignatureVerifier(twilioProperties,
-                mock(com.contactcenter.domain.tenant.TenantTwilioConfigService.class), "http://localhost:8080")
+                mock(com.contactcenter.domain.tenant.TenantTwilioConfigService.class), "http://localhost:8080"),
+            mock(org.springframework.beans.factory.ObjectProvider.class)
         );
         ReflectionTestUtils.setField(controller, "appBaseUrl", "http://localhost:8080");
 

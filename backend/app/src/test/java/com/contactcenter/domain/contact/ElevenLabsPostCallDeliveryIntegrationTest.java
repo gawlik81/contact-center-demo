@@ -103,13 +103,17 @@ class ElevenLabsPostCallDeliveryIntegrationTest {
         tenant = PostgresTestDatabase.insertTenant(superJdbc, "Tenant BE-307 delivery " + UUID.randomUUID());
         contact = UUID.randomUUID();
         ElevenLabsPocProperties properties = new ElevenLabsPocProperties();
-        properties.setTenantId(tenant);
+        properties.setEnabled(true);
+        properties.setTenantId(tenant.toString());
+        properties.setAgentId("agent_1");
+        properties.setApiKey("fake-api-key-123");
+        properties.setToolSecret("0123456789abcdef0123456789abcdef");
         properties.setWebhookSecret(SECRET);
         ContactEventService events = ctx.getBean(ContactEventService.class);
         ContactService contacts = construct(ContactServiceImpl.class, ctx.getBean(ContactRepository.class),
                 ctx.getBean(ContactTranscriptionRepository.class), events);
         ElevenLabsPostCallService service = construct(ElevenLabsPostCallService.class,
-                properties, sessions, contacts, events, JsonMappers.legacy());
+                sessions, contacts, events, JsonMappers.legacy());
         mockMvc = MockMvcBuilders.standaloneSetup(construct(ElevenLabsPostCallController.class,
                 construct(ElevenLabsWebhookSignature.class, properties), service)).build();
         when(sessions.find("tok")).thenReturn(Optional.of(

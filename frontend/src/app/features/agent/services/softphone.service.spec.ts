@@ -110,6 +110,22 @@ describe('SoftphoneService twilioDeviceError', () => {
     expect(service.twilioDeviceError()).toBeNull();
   });
 
+  it('reports an answered contact only once the answer request has settled', () => {
+    const ids: string[] = [];
+    service.answered$.subscribe((id) => ids.push(id));
+    service.incomingCall({
+      contactId: 'c-1',
+      customerName: 'x',
+      customerPhone: '+48000000000',
+    } as Parameters<SoftphoneService['incomingCall']>[0]);
+
+    service.answerCall();
+    expect(ids).toEqual([]);
+    http.expectOne((r) => r.url.endsWith('/telephony/calls/c-1/answer')).flush(null);
+
+    expect(ids).toEqual(['c-1']);
+  });
+
   describe('retryTwilioDevice', () => {
     const tokenReq = () => http.expectOne((r) => r.url.endsWith('/telephony/voice-token'));
 

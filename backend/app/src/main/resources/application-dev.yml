@@ -148,6 +148,8 @@ logging:
     org.hibernate.SQL: DEBUG
     org.hibernate.orm.jdbc.bind: TRACE
     org.springframework.amqp: DEBUG
+    # BE-344: at DEBUG the listener adapter prints the whole payload (IVR variables = customer data)
+    org.springframework.amqp.rabbit.listener.adapter: INFO
     io.lettuce.core: DEBUG
 
 server:

@@ -60,6 +60,16 @@ public class Tenant {
     @Builder.Default
     private Map<String, Object> config = defaultConfig();
 
+    /**
+     * Platform permission "AI agents" (voicebot), granted ONLY by SUPER_ADMIN through {@code PATCH /api/tenants/{id}}
+     * (BE-320, OD-2). Deliberately a column and not a key of {@link #config}: {@code PATCH /api/tenants/{id}/config}
+     * is open to the tenant's ADMIN/SUPERVISOR, who could otherwise grant it to themselves. Default {@code false}.
+     * The tenant administrator's own switch is {@code tenant_voicebot_config.enabled}.
+     */
+    @Column(name = "ai_agents_enabled", nullable = false)
+    @Builder.Default
+    private boolean aiAgentsEnabled = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

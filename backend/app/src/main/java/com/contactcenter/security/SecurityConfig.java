@@ -169,8 +169,9 @@ public class SecurityConfig {
                 .requestMatchers("/ws-native/**").permitAll()
                 // Endpoint przyjmowania logów z frontendu – publiczny (FE wysyła logi przed zalogowaniem)
                 .requestMatchers("/api/logs").permitAll()
-                // Actuator (poza health) – wymaga autentykacji
-                .requestMatchers("/actuator/**").authenticated()
+                // Actuator (poza health, reguła wyżej) – tylko SUPER_ADMIN (BE-329 review): metryki są ogólnoplatformowe
+                // (np. voicebot.slots.active), a loggers/env pozwalają zmieniać logowanie i czytać konfigurację.
+                .requestMatchers("/actuator/**").hasRole("SUPER_ADMIN")
                 // Endpointy ADMIN platformy – tylko rola SUPER_ADMIN (refaktor ról:
                 // SUPER_ADMIN przejmuje dzisiejszy zakres cross-tenant dawnego ADMIN)
                 .requestMatchers("/api/admin/**").hasRole("SUPER_ADMIN")
@@ -197,6 +198,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/supervisor/twilio-config/**").hasRole("ADMIN")
                 // AI Config – zarządzanie konfiguracją AI per-tenant (BE-088). Refaktor ról: j.w.
                 .requestMatchers("/api/supervisor/ai-config/**").hasRole("ADMIN")
+                // Voicebot Config – własna konfiguracja voicebota tenanta (BE-321, OD-14): tylko ADMIN, SUPERVISOR bez dostępu.
+                .requestMatchers("/api/supervisor/voicebot-config/**").hasRole("ADMIN")
                 // AI Summary – generowanie podsumowania AI dla kontaktu (BE-090)
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/contacts/*/ai-summary").hasAnyRole("AGENT", "SUPERVISOR", "ADMIN")
                 // Wszystkie pozostałe endpointy – wymagają autentykacji

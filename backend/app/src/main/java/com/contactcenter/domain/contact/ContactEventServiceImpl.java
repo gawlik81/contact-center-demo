@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /**
  * Implementacja {@link ContactEventService}.
@@ -90,13 +91,35 @@ class ContactEventServiceImpl implements ContactEventService {
 
     @Override
     public boolean mergeVoicebotMetadataOrThrow(UUID contactId, UUID tenantId, Map<String, Object> patch) {
-        return repository.mergeMetadataOfLatest(contactId, tenantId, "VOICEBOT", patch) > 0;
+        return mergeVoicebotMetadataOrThrow(contactId, tenantId, 0, patch);
+    }
+
+    @Override
+    public boolean mergeVoicebotMetadataOrThrow(UUID contactId, UUID tenantId, int botSession,
+                                                Map<String, Object> patch) {
+        return repository.mergeMetadataOfLatest(contactId, tenantId, "VOICEBOT", botSession, patch) > 0;
+    }
+
+    @Override
+    public boolean updateVoicebotMetadata(UUID contactId, UUID tenantId, UnaryOperator<Map<String, Object>> change) {
+        return updateVoicebotMetadata(contactId, tenantId, 0, change);
+    }
+
+    @Override
+    public boolean updateVoicebotMetadata(UUID contactId, UUID tenantId, int botSession,
+                                          UnaryOperator<Map<String, Object>> change) {
+        return repository.updateMetadataOfLatest(contactId, tenantId, "VOICEBOT", botSession, change);
     }
 
     @Override
     public boolean mergeVoicebotMetadata(UUID contactId, UUID tenantId, Map<String, Object> patch) {
+        return mergeVoicebotMetadata(contactId, tenantId, 0, patch);
+    }
+
+    @Override
+    public boolean mergeVoicebotMetadata(UUID contactId, UUID tenantId, int botSession, Map<String, Object> patch) {
         try {
-            return mergeVoicebotMetadataOrThrow(contactId, tenantId, patch);
+            return mergeVoicebotMetadataOrThrow(contactId, tenantId, botSession, patch);
         } catch (Exception e) {
             // Class name only: the patch holds what the caller said and SQL errors may quote it.
             log.warn("[ContactEventService] Błąd scalania metadanych VOICEBOT: contactId={}, error={}",

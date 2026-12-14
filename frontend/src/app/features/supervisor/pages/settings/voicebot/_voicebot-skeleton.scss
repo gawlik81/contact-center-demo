@@ -1,0 +1,40 @@
+@mixin skeleton {
+  // Skeleton (gradient allowed only for loading skeletons)
+  @keyframes vb-shimmer {
+    0% {
+      background-position: -600px 0;
+    }
+    100% {
+      background-position: 600px 0;
+    }
+  }
+
+  .skeleton-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .skeleton {
+    border-radius: var(--radius-sm);
+    background: linear-gradient(
+      90deg,
+      var(--bg-subtle) 0%,
+      var(--bg-elevated) 40%,
+      var(--bg-subtle) 100%
+    );
+    background-size: 600px 100%;
+    animation: vb-shimmer 1.4s infinite linear;
+
+    &--title {
+      height: 28px;
+      width: 280px;
+      max-width: 100%;
+    }
+
+    &--field {
+      height: 44px;
+      width: 100%;
+    }
+  }
+}

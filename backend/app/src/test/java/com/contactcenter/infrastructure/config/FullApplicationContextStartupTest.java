@@ -20,6 +20,9 @@ import net.javacrumbs.shedlock.core.LockingTaskExecutor;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.zaxxer.hikari.HikariDataSource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry;
+import org.springframework.boot.amqp.autoconfigure.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.DisplayName;
@@ -190,6 +193,19 @@ class FullApplicationContextStartupTest {
         assertThat(environment.getProperty("etl.dw.type")).isEqualTo("clickhouse");
         assertThat(context.containsBean("clickhouseDataSource")).isTrue();
         assertThat(context.containsBean("entityManagerFactory")).isTrue();
+    }
+
+    @Test
+    @DisplayName("BE-344: recoverer i error handler bez treści komunikatów są faktycznie podpięte do listenerów")
+    void rabbitListenersUseMetadataOnlyFailureHandling() {
+        // Boot applies each only when it is the single bean of its type; otherwise the body-logging defaults return
+        Object configurer = context.getBean(SimpleRabbitListenerContainerFactoryConfigurer.class);
+        assertThat(ReflectionTestUtils.getField(configurer, "messageRecoverer"))
+                .isSameAs(context.getBean("metadataOnlyMessageRecoverer"));
+        assertThat(context.getBean(RabbitListenerEndpointRegistry.class).getListenerContainers())
+                .isNotEmpty()
+                .allSatisfy(container -> assertThat(ReflectionTestUtils.getField(container, "errorHandler")
+                        .getClass().getName()).startsWith(RabbitListenerFailureConfig.class.getName()));
     }
 
     @Test
@@ -443,20 +459,28 @@ class FullApplicationContextStartupTest {
     }
 
     @Test
-    @DisplayName("BE-304/309: PoC ElevenLabs domyslnie wylaczony - brak beanow i 404 pod endpointami PoC")
-    void elevenLabsPocIsOffByDefault() {
-        assertThat(context.getBean(com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsPocProperties.class)
-                .isEnabled()).isFalse();
+    @DisplayName("BE-323: bez zmiennych ELEVENLABS_* aplikacja startuje, bot jest dostepny dla zadnego tenanta, "
+            + "trasy na starych sekretach PoC nie istnieja (404), stream-end odrzuca niepodpisane zadanie")
+    void startsWithoutElevenLabsVariablesAndKeepsLegacyRoutesClosed() {
+        var availability = context.getBean(com.contactcenter.domain.voicebot.VoicebotAvailability.class);
+        assertThat(availability.isActive(UUID.randomUUID())).isFalse();
+        assertThat(context.getBean(com.contactcenter.domain.voicebot.VoicebotPlatformProperties.class).isEnabled())
+                .isTrue();
         assertThat(context.getBeanNamesForType(
-                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.class)).isEmpty();
-        assertThat(context.getBeanNamesForType(
-                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsBotSessionStore.class)).isEmpty();
-        assertThat(context.getBeanNamesForType(
-                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsStreamEndService.class)).isEmpty();
-        for (String path : List.of("/api/webhooks/elevenlabs/tools/escalate", "/api/webhooks/elevenlabs/post-call",
-                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.STREAM_END_PATH)) {
+                com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsWebhookSignature.class)).isEmpty();
+        for (String path : List.of("/api/webhooks/elevenlabs/tools/escalate", "/api/webhooks/elevenlabs/post-call")) {
             assertThat(rest.postForEntity(path, Map.of(), String.class).getStatusCode().value()).as(path).isEqualTo(404);
         }
+        // BE-325/BE-326: the per-tenant routes exist without any PoC variable and answer an unknown tenant with a bare 401
+        for (String path : List.of("/api/webhooks/elevenlabs/tools/" + UUID.randomUUID() + "/escalate",
+                "/api/webhooks/elevenlabs/post-call/" + UUID.randomUUID())) {
+            var response = rest.postForEntity(path, Map.of(), String.class);
+            assertThat(response.getStatusCode().value()).as(path).isEqualTo(401);
+            assertThat(response.getBody()).as(path).isNull();
+        }
+        String streamEnd = com.contactcenter.domain.voicebot.elevenlabs.ElevenLabsVoicebot.STREAM_END_PATH
+                + "?tenantId=" + UUID.randomUUID() + "&CallSid=CA0123456789abcdef0123456789abcdef";
+        assertThat(rest.postForEntity(streamEnd, Map.of(), String.class).getStatusCode().value()).isEqualTo(403);
     }
 
     private static boolean hasSchedulerLockMethod(Class<?> type) {

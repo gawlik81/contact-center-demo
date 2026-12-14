@@ -4093,3 +4093,240 @@ _None identified._
 
 ### Summary
 4/5 — można commitować; ticket zamknąć po sprawdzeniu w przeglądarce (także 640x480).
+
+---
+
+## Review: FE-192 (sidenav rekurencyjne podmenu, supervisor.routes.ts, strona-szkielet Voicebot, i18n pl/en/de/uk) — 2026-12-09
+
+Uruchomiono: `ng test --include=**/sidenav.component.spec.ts` (12 testów zielone), `prettier --check` (zmienione pliki + i18n) i `eslint` (sidenav, routes, strona voicebot) — czyste.
+
+### 🐛 Bugs / Critical Issues
+- **F1 (średni, prawdopodobny) `supervisor.routes.ts` trasa `ai-config` → dziecko `path: ''` bez własnego `data`** — dziecko z pustą ścieżką dziedziczy `data` rodzica (rodzic jest bezkomponentowy; `paramsInheritanceStrategy: emptyOnly`), a więc także `breadcrumb: 'nav.settingsAiConfig'`. `BreadcrumbService.buildBreadcrumbs` dopisuje okruszek dla każdej trasy z `data.breadcrumb`, więc na starym adresie `/supervisor/settings/ai-config` powstanie zdublowany „Konfiguracja › Konfiguracja AI › Konfiguracja AI”. Strona „Podsumowania rozmów” nie ma też okruszka o własnej nazwie. Poprawka: dziecku `''` nadaj `data: { breadcrumb: 'nav.settingsAiSummaries', roles: ['ADMIN'] }` (wtedy ścieżka to „Konfiguracja AI › Podsumowania rozmów”). Do weryfikacji w przeglądarce, bo nie ma testu okruszków dla tej trasy.
+
+### ⚠️ Security Concerns
+- **Role (zweryfikowane w kodzie):** rodzic `settings` (`SUPERVISOR`,`ADMIN`) → `ai-config` (`ADMIN` + `roleGuard`) → `voicebot` (własne `roles:['ADMIN']` + `roleGuard`). SUPERVISOR wpisujący adres bezpośrednio trafia na `/forbidden` na poziomie rodzica `ai-config`; dziecko `''` nie ma własnego guarda, ale jest chronione guardem rodzica (Angular uruchamia go przy aktywacji rodzica). Stary adres `/supervisor/settings/ai-config` działa (`pathMatch: 'full'`). Backend i tak egzekwuje ADMIN (BE-321, `/api/supervisor/ai-config`), więc to defense-in-depth. SUPER_ADMIN nie wchodzi w `/supervisor/settings` (rodzic nie ma tej roli) — spójne z OD-14.
+- Filtr nawigacji (`filterNavItemsByRole`) jest rekurencyjny, więc SUPERVISOR nie widzi ani grupy, ani linku Voicebot.
+
+### 🏗️ Architecture / Pattern Violations
+- **F2 (średni) testy nie wykryją usunięcia guarda ani roli z trasy:** brak jakiegokolwiek testu tras (`supervisor.routes`). Kryterium akceptacji „SUPERVISOR na `/…/voicebot` zostaje przekierowany” oraz „stary adres nadal otwiera podsumowania” nie są pokryte; usunięcie `canActivate: [roleGuard]` z `ai-config` lub `voicebot` zostawia wszystkie testy zielone. Dodaj `RouterTestingHarness`/`Router.navigateByUrl` ze stubem `AuthService.getUserRole()`: SUPERVISOR → `/forbidden` dla `/supervisor/settings/ai-config` i `/…/voicebot`, ADMIN → komponenty (lazy), stary adres → `AiConfigComponent`.
+- **F3 (niski) pusta asercja w teście „SUPERVISOR sees neither…”:** `navItems()` zawiera klucze i18n (`label: 'nav.configuration'`), nie napisy „Konfiguracja”, więc `nav.find(i => i.label === 'Konfiguracja')` zwraca `undefined`, lista `labels` jest pusta i `not.toContain('Konfiguracja AI')` przechodzi zawsze. Realnie działa tylko `JSON.stringify(nav)).not.toContain('voicebot')` (łapie trasę z małej litery). Napraw: szukaj po `'nav.configuration'`/`'nav.settingsAiConfig'`. Brak też testu DOM dla SUPERVISOR i testu trybu zwiniętego.
+
+### 🔧 Improvements & Suggestions
+- **F4 (niski) aktywnej gałęzi nie da się zwinąć:** `aria-expanded = isSectionExpanded || isChildActive`, więc na `/voicebot` kliknięcie grupy, ArrowLeft i Escape są efektem pustym (wpis w zbiorze znika, ale `isChildActive` trzyma gałąź otwartą, `aria-expanded` pozostaje `true`). Zachowanie odziedziczone z poziomu 1, ale przy trzech poziomach jest bardziej widoczne; Escape „zwróć fokus na grupę” działa, „zwiń” nie. Zaakceptuj świadomie albo trzymaj stan „ręcznie zwinięte” oddzielnie od automatycznego rozwijania.
+- **F5 (niski) klawiatura:** `onNavKeydown` ok (strzałki góra/dół, prawo/lewo na grupie, Escape; stan zwinięty nie renderuje podmenu, więc nie ma ukrytych celów fokusu). Brakuje: ArrowLeft na liściu → fokus na grupę-rodzica (wzorzec drzewa WAI-ARIA), Home/End, `aria-controls`. Handler opiera się na selektorach DOM i `.click()` — kruche przy zmianie klas BEM. Escape zbiera najbliższe `.sidenav__submenu`, więc na liściu poziomu 2 zwija grupę poziomu 2 (właściwie).
+- **F6 (niski) zwinięty sidenav:** podmenu (każdy poziom) nie jest renderowane w trybie ikon, jak dotąd; ikony „Konfiguracja” podświetla `section-active` także dla gałęzi zagnieżdżonej (rekurencyjne `isChildActive`). Nie da się jednak wejść na Voicebot bez rozwinięcia sidenava (kliknięcie przycisku grupy cicho przestawia zbiór `expandedSections`, bez widocznego skutku) — jak inne grupy, ale kryterium „aktywna pozycja w zwiniętym sidenavie” spełnione tylko na poziomie grupy. Brak testu.
+- **F7 (niski) strona-szkielet w buildzie produkcyjnym:** ADMIN zobaczy aktywną pozycję „Voicebot” prowadzącą do pustej strony z samym nagłówkiem, dopóki FE-193 nie wejdzie. Wydawać razem z FE-193 albo ukryć pozycję (flaga) do tego czasu. Strona nie ma stanu pustego/opisu.
+- **F8 (niski) i18n:** klucze `nav.settingsAiSummaries` i `nav.settingsAiVoicebot` są w komplecie we wszystkich czterech plikach (pl, en, de, uk), w tych samych miejscach. Uwagi: (a) uk „Голосовий бот” jest poprawne, ale reszta pliku uk zostawia „voicebot” po angielsku (`voicebotContext`, hinty konfiguratora przepływów, ok. linii 1961), więc terminologia jest niespójna — uzgodnić jedną nazwę; (b) tytuł strony „Konfiguracja AI” (`supervisor.settings.aiConfig.title`) nie pasuje już do pozycji menu „Podsumowania rozmów” — rozważyć zmianę tytułu/okruszka; (c) niemiecka etykieta „Gesprächszusammenfassungen” jest długa jak na wcięcie trzeciego poziomu (16 px + ikona) — sprawdzić ucinanie przy szerokości sidenava na 1366 px.
+- Logika aktywności: zastąpienie `RouterLinkActive` w podmenu przez `isLinkActive()` (odczyt `currentUrl()` wymusza re-ewaluację w OnPush, `router.isActive(..., exact)`) zachowuje semantykę dotychczasowego `exact: true`; regresji dla innych grup nie widzę (liście bez `children` renderują się tak samo, `isChildActive` dalej oparte na dokładnym dopasowaniu). Linki poziomu 1 nadal używają `RouterLinkActive` — dwa mechanizmy obok siebie; rozważ ujednolicenie.
+
+### ✅ Positive Observations
+- Rekurencyjny `ng-template` z `ngTemplateOutlet` zastępuje powielony markup, głębokość sterowana kontekstem `level`; `expandActiveBranch` rozwija całą ścieżkę do aktywnej trasy.
+- Stary adres zachowany przez dziecko `''` z `pathMatch: 'full'`; ścieżka `voicebot` ładowana leniwie z własnym `roleGuard`.
+- Testy faktycznie sprawdzają `aria-expanded`, `aria-current` (dokładnie jedna aktywna pozycja), rozwijanie obu poziomów i przepływ klawiaturowy (ArrowRight → ArrowDown → Escape z fokusem).
+- Selektor `app-voicebot-page`, OnPush, standalone, Transloco — zgodnie z zasadami frontendowymi.
+
+### Summary
+⭐⭐⭐½ (3.5/5) — działająca, czytelna implementacja z poprawną ochroną ról; do poprawy przed zamknięciem: zdublowany okruszek na starym adresie (F1) oraz testy tras/guardów (F2) i pusta asercja (F3).
+
+### Status poprawek FE-192 (2026-12-09)
+- **F1 — ✅ naprawione.** Dziecko `''` trasy `ai-config` ma własne `data: { breadcrumb: 'nav.settingsAiSummaries', roles: ['ADMIN'] }`. Test (`supervisor.routes.spec.ts`) sprawdza `BreadcrumbService`: stary adres → `role.supervisor › nav.configuration › nav.settingsAiConfig › nav.settingsAiSummaries`, voicebot → `… › nav.settingsAiVoicebot`.
+- **F2 — ✅ naprawione.** Nowy `frontend/src/app/features/supervisor/supervisor.routes.spec.ts` (prawdziwy `Router`, stub `AuthService.getUserRole`): SUPERVISOR → `/forbidden` dla `ai-config` i `ai-config/voicebot`; ADMIN dociera do obu; stary adres rozwiązuje się do `AiConfigComponent`, voicebot do `VoicebotPageComponent`.
+- **F3 — ✅ naprawione.** Asercja szuka po kluczach i18n (`nav.configuration`, `nav.settingsAiConfig`), sprawdza że lista dzieci nie jest pusta oraz brak linków `ai-config` i przycisku grupy w DOM dla SUPERVISORA. Test trybu zwiniętego nadal brak (patrz F6).
+- **F4 — ✅ naprawione.** Stan „zwinięte ręcznie” (`manuallyCollapsed`) jest oddzielony od automatycznego rozwijania; `isGroupOpen()` steruje `aria-expanded`, chevronem i renderem. Kolejna nawigacja ponownie otwiera gałąź z aktywną trasą. Ryzyko regresji niskie: grupy bez aktywnej trasy działają jak dotąd; test dla grupy z aktywną trasą (zwiń/rozwiń).
+- **F5 — ✅ naprawione.** ArrowLeft na liściu → fokus na przycisk grupy-rodzica, Home/End → pierwsza/ostatnia widoczna pozycja, `aria-controls` na przyciskach grup (tylko gdy grupa otwarta, `id` na `<ul>` submenu). Testy dodane. Handler nadal opiera się na selektorach DOM (świadomie, bez refaktoru).
+- **F6 — ⏸ bez zmian kodu.** Zwinięty sidenav nie renderuje podmenu (dla wszystkich grup, zachowanie istniejące); flyout to osobny zakres. Notatka dopisana w FE-193.
+- **F7 — ⏸ bez zmian kodu.** Strona-szkielet Voicebot musi zostać zastąpiona przed merge gałęzi (pozycja widoczna dla ADMIN-ów tenanta). Notatka dopisana w FE-193.
+- **F8 — ⏸ częściowo.** Nic nie przemianowano; pytanie o tytuł strony („Konfiguracja AI” vs „Podsumowania rozmów”) dopisane w FE-193. Uwagi (a) terminologia uk i (c) długość etykiety de przy 1366 px pozostają do sprawdzenia w przeglądarce.
+
+---
+
+## Review: FE-193 (strona Voicebot, serwis, dialog sekretu, i18n) — 2026-12-09
+
+Zakres: `voicebot-config.service.ts` (+spec), `pages/settings/voicebot/*`, klucze `voicebotConfig.*` (pl/en/de/uk), zmiany w TASKS-FRONTEND.md. Kontrakt: BE-321 + BE-322. Testy: 53/53 zielone (`ng test --include 'src/app/features/supervisor/**/*voicebot*.spec.ts'`), ESLint i Prettier czyste, parytet i18n 119/119 kluczy w czterech językach, zgodne placeholdery.
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-tool-secret-dialog.component.ts:217, 264]** (M1, prawdopodobny) `(cancel)="$event.preventDefault()"` nie gwarantuje, że `<dialog>` nie zamknie się natywnie. Chrome pozwala anulować `cancel` tylko raz bez aktywacji użytkownika; kolejny Esc zamyka dialog bez zdarzenia `closed`. Efekt: `revealed()` zostaje z sekretem, a `<input [value]="secret()">` pozostaje w DOM (ukryty), strona znów aktywna. To łamie wymóg „sekret nie zostaje w DOM po zamknięciu". Poprawka: nasłuchiwać `(close)` i emitować `closed` (albo ponownie wołać `showModal()`); dodać test wywołujący `dialog.close()` bezpośrednio. Obecny test (spec:424) sprawdza tylko `preventDefault`.
+- **[en/pl/de/uk.json `secrets.rotateConfirmPrevious`; en.json:3344]** (M2) Kopia obiecuje „unieważni go od razu / invalidates it at once", a BE-322 mówi: na innych instancjach do `voicebot.config-cache.ttl` (maks. 5 min). Wzmianka w nawiasie łagodzi, ale „od razu" zostaje; zmienić na „wkrótce (na wszystkich serwerach do kilku minut)". Analogicznie `endPreviousConfirm` („krótką chwilę") i `limit.hint` („działa od następnej rozmowy") — doprecyzować do „do kilku minut".
+- **[en/pl/de/uk.json `secrets.rotateConfirm`]** (M3) „Obecny będzie działał jeszcze 24 godziny" jest zaszyte na stałe, a okno to właściwość platformy (`voicebot.platform.tool-secret-grace`). Nie mówić liczby; wskazać datę z `previousToolSecretValidUntil` po rotacji (dialog już ją pokazuje).
+
+### ⚠️ Security Concerns
+- Sprawdzone, bez zastrzeżeń: sekret rotacji żyje tylko w `revealed` (signal) i `[value]` inputu dialogu; brak `localStorage`/`sessionStorage`, brak logowania (`LoggingService`/`ErrorHandler` nie dostają ciała odpowiedzi ani żądania), `onDestroy` czyści sygnał, serwis nie cache'uje, a `HttpErrorResponse` nie niesie ciała żądania. Klucz API i sekret webhooka są write-only (pole `password`, `autocomplete="new-password"`, reset po zapisie, nigdy nie wypełniane z GET).
+- **[voicebot-page.component.ts:483, 576–593; .ts:467]** (S1, niski) Pole sekretu webhooka nie jest czyszczone po `deleteConfig`/`reload()` ani po 409 (zostaje w pamięci i w polu). Wywołać `webhookSecret.reset('')` w `load()`/`applyConfig(c, true)` oraz przy `ngOnDestroy`.
+- **[copy-to-clipboard.ts:19–28]** (S2, niski) Fallback `execCommand` dokleja `<textarea>` do `document.body`, a przy otwartym modalnym `<dialog>` reszta strony jest `inert`; kopiowanie może się nie udać w kontekście niezabezpieczonym. Doklejać textarea do `document.activeElement?.closest('dialog') ?? body`. Schowek systemowy po kopiowaniu sekretu pozostaje poza naszą kontrolą; warto dodać zdanie w ostrzeżeniu dialogu.
+
+### 🏗️ Architecture / Pattern Violations
+- **[voicebot-page.component.ts:405–417, 503–511]** (A1) Po pierwszej rotacji w stanie pustym lokalny `config` jest łatany, a potem `applyConfig(c, false)` nie resetuje formularza. Formularz pokazuje limit 1 (domyślny), a serwer utworzył konfigurację bez limitu (`unlimited`); `isConfigured && !dirty` wyłącza „Zapisz" do pierwszej edycji. Admin może więc uznać, że limit 1 obowiązuje. Po pierwszym refreshu z `configured` zmieniającym się false→true wywołać `applyConfig(c, true)`, gdy formularz jest pristine.
+- **[voicebot-page.component.ts:287]** (A2) Nieznany `region` z serwera jest po cichu zamieniany na `US` i przy zapisie nadpisany. Lepiej zachować wartość i dodać ją jako opcję albo pokazać błąd.
+- **[voicebot-page.component.ts:610–612, html:37–41]** (A3) Przycisk „Wczytaj ponownie" przy 409 kasuje niezapisane zmiany bez dodatkowego potwierdzenia (kopia banera o tym informuje, więc akceptowalne). Rozważyć zachowanie edycji i pokazanie różnic.
+- **[voicebot-page.component.ts:221–224]** (A4) `urlsMissing` zapala się tylko gdy oba adresy są `null`; gdy brakuje jednego, wiersz znika bez wyjaśnienia (spec:534 pokrywa tylko oba). Pokazywać komunikat per wiersz.
+- **[voicebot-page.component.html:445–462]** (A5) Przycisk „Usuń konfigurację" jest aktywny także przy `aiAgentsAllowed=false` (reszta formularza read-only). Czy BE to dopuszcza, jest niezweryfikowane; jeśli tak, zostawić, jeśli nie, ukryć.
+
+### 🔧 Improvements & Suggestions
+- **[voicebot-page.component.ts:655–660]** (I1) Odliczanie 429: `setTimeout` jest czyszczony w `onDestroy` (OK, brak wycieku), ale: brak ogłoszenia dla czytników po odblokowaniu przycisku, `seconds*1000` > 2^31 ms przepełniłoby się (zabezpieczyć `Math.min`), a po odświeżeniu strony blokada znika (kolejny klik daje kolejne 429 i zużywa limit; BE liczy też nieudane próby). Zapisać `retryAfter` w stanie strony jest wystarczające, trwałość niepotrzebna.
+- **[voicebot-page.component.ts:620]** (I2) Fallback `3600` s przy braku `Retry-After`/`retryAfterSeconds` to zgadywanie; komunikat „za około 60 min" może wprowadzać w błąd. Użyć wariantu bez liczby.
+- **[voicebot-tool-secret-dialog.component.ts:240–242, 264]** (I3) A11y: Esc zablokowany świadomie (uzasadnione), ale warto dodać `aria-describedby` także na hint nagłówka oraz dopisać w `secretDialog.warning`, że Esc nie zamyka. Fokus po zamknięciu wraca na „Generuj/Rotuj" (dobrze), lecz gdy przycisk jest wtedy `disabled` (np. 429 tuż po), fokus ginie; fallback na nagłówek strony.
+- **[voicebot-page.component.html:15, 6–10]** (I4) Dwa regiony `role=status` (strona i dialog) oraz pill statusu; OK, ale `announcement` na stronie jest ustawiany także dla `notify()` z toastem, więc czytnik może ogłaszać dwukrotnie (toast + live region). Sprawdzić `NotificationService`.
+- **[voicebot-page.component.ts:64–99]** (I5) Cztery prawie identyczne funkcje walidujące (`noWhitespaceOrControl`, `headerSafe`, `noControlChars`, `integerValue`) — wynieść do wspólnego pliku z testami jednostkowymi.
+- **[voicebot-page.component.html]** (I6) Linie > 100 znaków w szablonie (Prettier nie sprawdza HTML w tym repo); zgodnie z regułą `printWidth: 100` warto sformatować.
+- **[TASKS-FRONTEND.md]** (I7) Status 🔧 jest poprawny, liczniki spójne (1/1/2). Notatka „nie oglądane w przeglądarce" — zostaje otwarte kryterium akceptacji. Ścieżka agenta w tickecie (`pages/voicebot-config/`) różni się od faktycznej (`pages/settings/voicebot/`) — poprawić.
+
+### ✅ Positive Observations
+- Wersja traktowana wyłącznie przez `?? null`, nigdy truthiness; test na `version: 0` (spec:208) i `version null` w stanie pustym.
+- Limit: `unlimited` XOR liczba jest budowany z `getRawValue()`; 0 zostaje 0 (nie `null`); pole liczby wyłączane w trybie „Bez limitu"; walidacja całkowita 0–1000; stany `limitIsZero` i `effectiveNote`.
+- Wszystkie żądania z `SKIP_ERROR_TOAST` i jedna klasyfikacja błędów (`classifyVoicebotError`): 409 (3 kody), 400 z mapą pól (komunikaty serwera nie są pokazywane), 429 z `Retry-After`/`retryAfterSeconds`; brak automatycznych ponowień, testy to potwierdzają.
+- Podwójne zatwierdzenie zablokowane; `takeUntilDestroyed` na każdym strumieniu; `OnPush`, standalone, signals, selektor `app-`.
+- `aiAgentsAllowed=false`: formularz wyłączony, sekcja sekretów ukryta (zgodnie z uwagą BE-322), ostrzeżenie `AI_AGENTS_NOT_ALLOWED` nie jest duplikowane.
+- Dobre a11y bazowe: etykiety, `aria-invalid`, `aria-describedby`, fokus na pierwsze błędne pole, nazwy przycisków kopiowania z treścią, jeden `h1`.
+- Parytet i18n 4 języków (w tym ukraiński) bez braków, kopia oparta na kodach ostrzeżeń z fallbackiem `warnings.unknown`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna, dobrze przetestowana implementacja bez blokerów architektonicznych; do poprawy przed merge: natywne zamknięcie dialogu z sekretem (M1) oraz niedokładna kopia o natychmiastowym unieważnieniu i stałych 24 h (M2, M3). Nie zweryfikowano w przeglądarce (rzeczywiste zachowanie Esc w Chrome/Firefox, kontrast, 1366 px).
+
+## Review: FE-194 Voicebot (test połączenia, karta wykorzystania) — 2026-12-10
+
+Zakres: niezacommitowane zmiany na `feature/tenant-voicebot-config` (strona voicebota, dwa nowe komponenty, serwis, SCSS, i18n x4). Kontrakty BE-329/BE-330 porównane z kodem backendu. Uruchomione: 2 pliki spec (95/95 zielone), eslint i prettier --check na zmienionych plikach bez uwag. Bez `ng build` (budżety) i bez przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-connection-test.component.ts:80–86; voicebot-page.component.ts:249, 672]** (M1, Major) Przeterminowany wynik testu po zmianie ZAPISANEJ konfiguracji. Wynik jest czyszczony tylko, gdy zmieni się `request`/`disabled`, a dla wartości zapisanych request to `{apiKey:null, agentId:null, region}`. Usunięcie konfiguracji (region `US` przed i po) zostawia „Połączenie działa: klucz ma dostęp do agenta” przy pustym formularzu. Tak samo po `reload()` po 409 (inny admin zmienił klucz/agenta) i po zapisie nowego limitu (`AGENT_LIMIT_BELOW_OURS` zostaje). Poprawka: input `configKey` (np. `usageRefreshKey()`/`version`) czyszczący `result`/`failure` i unieważniający żądanie w locie (`sent` porównywać także z kluczem). Dodać test „delete po udanym teście” i „zmiana wartości w trakcie żądania”.
+
+### ⚠️ Security Concerns
+_None identified._ Klucz trafia wyłącznie do ciała POST/PUT, brak storage i logów, `SKIP_ERROR_TOAST`, `hint` backendu nie jest renderowany, reguła zmiany regionu zgodna z backendem.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[voicebot-page.component.spec.ts:728]** (m1) Asercja fokusu `toMatch(/vb-api-key|^$/)` przechodzi także, gdy fokus nie został przeniesiony (body ma puste id). Oczekiwać dokładnie `vb-api-key` po `await fixture.whenStable()`.
+- **[voicebot-usage-card.component.ts:108; .html:11–16]** (m2) Każdy automatyczny poll (15 s) pokazuje spinner w „Odśwież” (zmiana szerokości przycisku, `aria-disabled` miga), a kliknięcie w trakcie jest po cichu ignorowane (`:85`). `loading` ustawiać tylko dla odświeżenia ręcznego; klik w trakcie pollu powinien oznaczyć je jako ręczne.
+- **[voicebot-connection-test.component.html:8]** (m3, a11y) Przy 429 natywne `disabled` zabiera fokus z przycisku, a odblokowanie nie jest ogłaszane. Użyć `aria-disabled` (guard w `run()` już jest). Stan „Testowanie...” też nie jest w live region.
+- **[voicebot-usage-card.component.html:111]** (m4) `role="alert"` dla błędu z tła przerywa czytnik; przy migotaniu błąd/sukces powtarza się. Dla `stale` wystarczy `role="status"`.
+- **[voicebot-usage-card.component.spec.ts]** (m5) Brak testów: `refreshKey` anuluje żądanie w locie i czyta od razu, `allowed` true→false czyści dane, timeout 10 s, ogłoszenie po ręcznym odświeżeniu, pułap backoffu. W spec strony (:885–895) `useRealTimers()` przenieść do `afterEach`.
+- **[public/i18n/en.json, uk.json]** (m6) en miesza „organisation” (nowe teksty) z „organization” (istniejące); uk miesza „Voicebot вимкнено” z „бота”/„голосового бота”.
+- **[voicebot-usage-card.component.ts]** (m7, nit) Gdy interceptor zwróci `EMPTY` (`SessionEndedError`), `inFlight`/`loading` zostają true; dziś nieszkodliwe (nawigacja niszczy komponent), `finalize` byłby odporniejszy.
+
+### ✅ Positive Observations
+- Polling: brak nakładania żądań (flaga niezależna od `Subscription`), sprzątanie timera, żądania i listenera w `onDestroy`, pauza przy ukrytej karcie, backoff z pułapem, 401 od razu na 5 min.
+- Błąd żądania testu jest oddzielony od wyniku testu; blokada 429 przeżywa zmianę wartości.
+- `equal` w `testRequest` zapobiega kasowaniu wyniku przez niezwiązane zdarzenia formularza.
+- i18n: 171 kluczy w każdym z 4 języków, zgodne placeholdery; nieznane kody ostrzeżeń i błędów mają fallback.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna implementacja bez blokerów bezpieczeństwa; przed merge poprawić M1 (przeterminowany wynik testu), reszta drobna. Werdykt: APPROVE po poprawieniu M1.
+
+## Review: FE-195 przełącznik „Agenci AI” w panelu platformy — 2026-12-10
+
+Zakres: niezacommitowane zmiany w `features/tenants/` (nowy `tenant-ai-agents-toggle`, add/edit modal, lista, model, spec) i i18n x4. Kontrakt BE-320 porównany z kodem. Uruchomione: `tenant-ai-agents.spec.ts` (10/10), eslint i prettier --check bez uwag. Bez `ng build` i bez przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[tenant-edit-modal.component.ts, `save()` → `catchError`]** (M1, Major) Po nieudanym zapisie przełącznik jest cofany do `tenant().aiAgentsEnabled`, a toast mówi „Spróbuj ponownie”. Ponowne „Zapisz” nie ma już zmiany: brak potwierdzenia, pole pominięte w PATCH, toast sukcesu, agenci AI nadal włączeni (lub wyłączeni przy próbie włączenia). Administrator może uznać, że wyłączył uprawnienie. Przy błędzie sieci/timeoucie „wartość z serwera” jest ponadto tylko przypuszczeniem. Poprawka: usunąć `setValue` w `catchError` (lista nie jest odświeżana, więc stan w UI się nie zmienia; ponowienie znów pyta o potwierdzenie) i zmienić test „restores the server value…”. Jeśli cofnięcie ma zostać, toast musi mówić, że przełącznik przywrócono i zmianę trzeba zaznaczyć ponownie.
+
+### ⚠️ Security Concerns
+_None identified._ Endpoint `SUPER_ADMIN`, pole pomijane bez zmiany, nazwa tenanta w potwierdzeniu interpolowana bezpiecznie.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[i18n/en.json, de.json: `admin.tenants.aiAgents.help`, `confirmDisable`]** (m1) „new calls go to agents” / „neue gehen an Agenten” tuż po „AI agents” / „KI-Agenten” czyta się jak „trafią do agentów AI”. Użyć „human agents” / „menschliche Agenten” (pl i uk mają „konsultantów”).
+- **[shared/components/confirm-dialog]** (m2, a11y, zastane) `<dialog>` bez `aria-labelledby`/`aria-describedby`; fokus ląduje na „Zostaw włączonych”, więc czytnik może nie odczytać skutków. Dodać id na `.confirm-dialog__message` i `aria-describedby`.
+- **[tenant-ai-agents-toggle.component.scss]** (m3, a11y) Natywny input jest ukryty, a tor i kciuk to same tła: w `forced-colors: active` przełącznik i jego stan znikają. Dodać `@media (forced-colors: active)` z `border`/`background: CanvasText|Highlight`.
+- **[tenant-ai-agents-toggle.component.scss:1]** (m4) Tokeny motywu wewnątrz modala z zakodowanym białym tłem: w ciemnym motywie ciemny box w białym oknie. Czytelne; do obejrzenia na local-demo.
+- **[tenant-ai-agents.spec.ts]** (m5) Brak: błąd po potwierdzonym wyłączeniu + ponowne „Zapisz” (ujawniłoby M1); zdarzenie `cancel` na dialogu potwierdzenia (test Escape sprawdza tylko, że host nie robi `preventDefault`); Escape bez potwierdzenia zamyka modal; przełączenie dwa razy pomija pole; `afterEach(() => http.verify())`.
+- **[tenant-edit-modal.component.ts]** (nit, zastane) 5xx daje dwa toasty (interceptor + komponent, brak `SKIP_ERROR_TOAST`).
+- Poza zakresem FE (BE-320): `Tenant` nie ma `@Version` ani `@DynamicUpdate`, więc równoległy `PATCH /{id}/config` może przywrócić stare `ai_agents_enabled` (wąski wyścig, do osobnej weryfikacji).
+
+### ✅ Positive Observations
+- PATCH wysyła `aiAgentsEnabled` tylko przy zmianie; wyłączenie wymaga potwierdzenia, anulowanie przywraca przełącznik i nic nie wysyła.
+- Escape trafia do dialogu potwierdzenia i nie zamyka modala edycji.
+- Natywny checkbox z `role="switch"`, etykieta, `aria-describedby`, widoczny fokus, `prefers-reduced-motion`.
+- Komplet 8 kluczy w pl/en/de/uk, nazwy menu zgodne z `nav.*`; lista z backendu zawiera `ai_agents_enabled`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — czysta, mała implementacja zgodna z kontraktem; przed merge poprawić M1. Werdykt: APPROVE po poprawieniu M1.
+
+## Review: FE-196 edytor IVR, węzeł VOICEBOT wg trybu bota — 2026-12-12
+
+Zakres: niezacommitowany diff `frontend/` + `ivr-editor.component.spec.ts`; porównane z `IvrEngineServiceImpl`, `ElevenLabsEscalationService`, `ElevenLabsStreamEndService`. Uruchomione: spec 13/13, eslint i prettier (ivr) bez uwag, parytet kluczy i placeholderów pl/en/de/uk (176 kluczy, zgodne). Bez `ng build` i przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[ivr-editor.component.ts, `canReachQueue`]** (Medium) Fałszywe ostrzeżenie `warnVoicebotEscalateNoQueue`. Po `escalate` backend kolejkuje także bez węzła `QUEUE_TRANSFER`: `PLAY_AUDIO` bez `next` (`IvrEngineServiceImpl:1635-1641`, `endAfterBot:1039-1041`; tak wygląda nowo dodany węzeł audio), `SET` bez `next` (`:1959-1962`), puste cele MENU/IF/SWITCH (`:1553-1558`), cykl (`StackOverflowError` w `resumeAfterBot`). Rozmówcę traci tylko `HANGUP` (OD-21). Poprawka: ostrzegać, gdy nie ma drogi do `QUEUE_TRANSFER` ORAZ osiągalny jest `HANGUP`. Implementacja jest zgodna z literą ticketu.
+- **[backend, IvrEngineServiceImpl.java:2126]** (poza zakresem FE, potwierdzone) `escalate` sprawdzane tylko `!= null`; edytor zapisuje `""` (`ivr-editor.component.ts:492-497`), więc `transitionToNextNode("")` → `fallbackToDefaultQueue`, a `queue_id` węzła jest pomijane. Poprawka: `hasTarget(escalateOpt)`; razem z nią zmienić `ASR_NLU.queueHint`, `ASR_NLU.escalate` i `warnVoicebotNoEscalate` w 4 językach.
+
+### ⚠️ Security Concerns
+_None identified._ Brak `innerHTML`, znaczniki usunięte z tłumaczeń.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[i18n `ASR_NLU.queueHint`]** (Low) Sugeruje, że kolejka węzła działa przy podłączonym `escalate`. W drzewach z edytora w trybie `ASR_NLU` nie jest używana wcale (`:2126-2130` tylko przy braku opcji).
+- **[ivr-editor.component.html, textarea promptu]** (Low) W `ASR_NLU` podpowiedź `$` nadal otwiera listę zmiennych, choć zmienne nie są podstawiane.
+- **[i18n `ELEVENLABS_AGENT.queueHint`]** (Low) Pomija, że po bocie kolejka węzła ma pierwszeństwo także przy ślepych końcach drzewa (`botQueueId`).
+- **[ivr-editor.component.ts, `voicebotWarnings` default]** (nit) Zapis w trakcie ładowania lub po błędzie trybu nie ostrzega o pustych wyjściach (świadome).
+- **[spec]** (Low) Brak testów: ślepy koniec `PLAY_AUDIO`/IF/SWITCH, zerwane odwołanie w środku ścieżki, `ASR_NLU` z podłączonymi wyjściami, `SKIP_ERROR_TOAST` w `getVoicebotMode`.
+
+### ✅ Positive Observations
+- Teksty trybu `ELEVENLABS_AGENT` zgodne z backendem (next/escalate/fallback, komunikat, powrót do 3 sesji).
+- Nieznane pola węzła (`bot_variables`) przechodzą przez spread w mapowaniu i edycji.
+- Przejście grafu odporne na cykle i zerwane odwołania; `aria-describedby` i `<dl>` poprawne.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — bez blokerów; do poprawy fałszywe ostrzeżenie o ścieżce `escalate`.
+
+## Re-review: FE-196 poprawki — 2026-12-12
+
+- Ostrzeżenie `escalate` (HANGUP osiągalny i brak kolejki), teksty ASR_NLU x4, brak `$` w prompcie ASR_NLU, testy: poprawne (spec 22/22, eslint, prettier). Uwag blokujących brak. ⭐⭐⭐⭐⭐ (5/5).
+
+## Review: FE-197 (zmienne `bot_*` w edytorze IVR, adres `save_data`) — 2026-12-13
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._ Brak `innerHTML`; ostrzeżenie o danych osobowych przy `bot_input_variables` jest.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[bot-name-list.component.ts:55-65, Low]** Nazwa odrzucona walidacją zostaje w polu, a "Zapisz" (blur, `change`, błąd) zapisuje drzewo bez niej i pokazuje sukces. Warto dodać ostrzeżenie przy zapisie albo nie czyścić uwagi użytkownika toastem sukcesu.
+- **[ivr-editor.component.ts, openModal/onSaveFailed, Low]** Po 400 przycisk "Zapisz" jest jeszcze `disabled`, więc `document.activeElement` to zwykle `body` i zamknięcie dialogu nie przywraca fokusu. Zapamiętać element przed `doSave()`.
+- **[ivr.service.ts:43-48, Low]** `SKIP_ERROR_TOAST` wycisza też status 0/403 i `detail` innych 4xx/5xx; zostaje tylko ogólne `errorSave`. Dla błędów bez pól `nodes.*` pokazać `detail` (`usableServerText`) lub komunikat sieci/uprawnień.
+- **[ivr-editor.component.spec.ts, Info]** Brak testu Escape/focusout listy `$` i powrotu fokusu z dialogu.
+
+### ✅ Positive Observations
+- Reguły kluczy i nazw wejściowych oraz jedyna blokada zapisu (`MATCHES_REGEX` + `${bot_`) zgodne 1:1 z `BotIvrVariables`; `bot_` odrzucany tylko przy dodawaniu.
+- Listy zachowane w trybie `ASR_NLU`/nieznanym; pusta lista nie jest wysyłana.
+- `setBotNames` po `nodeId`; lista `$` obsługiwana klawiaturą.
+- 127/127 testów dwóch spec, Prettier czysty, lint 0 błędów (10 ostrzeżeń).
+
+### Summary
+⭐⭐⭐⭐ (4.5/5) — bez blokerów; trzy drobne uwagi UX. Nie sprawdzono w przeglądarce (DoD).
+
+## Review: FE-198 (dane z IVR i od bota, voicebot-context) — 2026-12-14
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-context.component.ts, apply(), Medium]** Gdy na ekranie są dane, a kolejna odpowiedź jest `incomplete`, cały nowy wynik jest odrzucany. Scenariusz: 1. odczyt: etapy OK, handover 500 (widać dane bota); "Spróbuj ponownie": etapy 500, handover OK; pobrane dane IVR przepadają i panel dalej pokazuje stare. To samo przy odświeżeniu po CONTACT_ASSIGNED. Handover 403 (dostęp odebrany) razem z etapami 500 też zostawia stare dane. Poprawka: trzymać ostatnią wartość osobno dla każdego źródła (dla bieżącego `contactId`); błąd przejściowy zachowuje wartość źródła, 4xx ją czyści, sukces nadpisuje; scalać po tym. Dodać test.
+
+### ⚠️ Security Concerns
+_None identified._ Brak wycieku między kontaktami (switchMap + `view()` filtrujące po contactId + remount per karta), brak console/storage/innerHTML, `SKIP_ERROR_TOAST`, backend daje `no-store`.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[component.ts, konstruktor, Low]** 403 przy dzwonieniu leczy tylko CONTACT_ASSIGNED. Jeśli `agentId` zostanie ustawione dopiero przy odebraniu (`AgentCallController` -> `assignAgent`, bez eventu; CALL_INCOMING bez agentId), panel nie zapyta ponownie do przełączenia kart. Rozważyć reload przy przejściu karty w ACTIVE. Niezweryfikowane w działającym systemie.
+- **[component.html, .vbc__partial, Low]** Ostrzeżenie i retry są na końcu przewijanego panelu; przy długim streszczeniu konsultant nie zobaczy, że brakuje danych. Przenieść na górę `vbc__body`. `role="status"` wstawiany razem z treścią bywa nieodczytywany.
+- **[component.ts, apply(), Low]** Retry ze stanu `error` zakończony częściowym sukcesem: `retried` jest false przez `!applied.incomplete`, przycisk znika, fokus spada na `body`.
+- **[model.ts, toHandoverContext + html, Low]** Zapisany `reason/summary` (także z wcześniejszej sesji/transferu) ukrywa notę o awarii bota (`fallback && !hasText`), którą FE-190 pokazywał zawsze przy fallbacku.
+- **[component.ts, load(), Info]** CONTACT_ASSIGNED w stanie `loading` chowa wiersz ładowania na 400 ms i restartuje timeout.
+- **[model.ts / scss, Info]** Zmiana zachowania FE-190: klucze `collected_data` nie są już humanizowane, wszystkie wartości w foncie mono. Potwierdzić, że zamierzone.
+- **[spec, Info]** Brak testów: częściowy błąd z zamianą źródeł, dwa 500, 403 na handover przy odświeżeniu, spóźniona odpowiedź handover poprzedniego kontaktu.
+
+### ✅ Positive Observations
+- Izolacja błędów źródeł (`source()` + forkJoin), anulowanie starych żądań, subskrypcja WS z `takeUntilDestroyed` filtrowana po contactId.
+- Kontrakt zgodny z BE-345 (204 -> null, pola opcjonalne), klucze i18n spójne w pl/en/de/uk.
+- 37/37 testów spec, Prettier czysty, ESLint bez uwag dla komponentu.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — bez blokerów i bez ryzyka pomieszania klientów; przed commitem warto naprawić scalanie częściowych odpowiedzi.

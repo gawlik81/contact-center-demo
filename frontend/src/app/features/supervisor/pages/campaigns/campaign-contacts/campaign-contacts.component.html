@@ -170,15 +170,24 @@
                         <button
                           class="btn btn-call"
                           type="button"
-                          [disabled]="callingRecordId() !== null"
                           [class.btn-call--loading]="callingRecordId() === contact.recordId"
+                          [class.btn-call--cooldown]="cooldownRecordId() === contact.recordId"
+                          [attr.aria-disabled]="callingRecordId() !== null || cooldownSeconds() > 0 ? true : null"
                           (click)="callRecord(contact)"
-                          [attr.aria-label]="('supervisor.campaignContacts.call' | transloco) + ' ' + contact.phone"
+                          [attr.aria-label]="
+                            cooldownSeconds() > 0
+                              ? ('agent.manualCampaign.callPaused' | transloco: { phone: contact.phone })
+                              : ('supervisor.campaignContacts.call' | transloco) + ' ' + contact.phone
+                          "
                           [attr.aria-busy]="callingRecordId() === contact.recordId"
                         >
                           @if (callingRecordId() === contact.recordId) {
                             <span class="btn-call__spinner" aria-hidden="true"></span>
                             {{ 'supervisor.campaignContacts.calling' | transloco }}
+                          } @else if (cooldownSeconds() > 0 && cooldownRecordId() === contact.recordId) {
+                            <span aria-hidden="true">{{
+                              'agent.manualCampaign.cooldownSeconds' | transloco: { seconds: cooldownSeconds() }
+                            }}</span>
                           } @else {
                             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="15" height="15">
                               <path

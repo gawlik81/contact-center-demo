@@ -1,3 +1,4 @@
+import { ServerInstant } from '../../../core/utils/server-instant';
 import { ContactType } from './contact-tab.model';
 
 export interface QueueItem {
@@ -5,7 +6,13 @@ export interface QueueItem {
   type: ContactType;
   customerName: string;
   customerIdentifier: string; // phone number or email
-  waitingSince: Date;
+  /** null when the server value was missing or unparseable (shown as a dash, never as 0:00). */
+  waitingSince: Date | null;
   queueName: string;
   priority: number;
+}
+
+/** A queue item as it arrives over WS: `waitingSince` is epoch seconds or an ISO string. */
+export interface QueueItemWire extends Omit<QueueItem, 'waitingSince'> {
+  waitingSince?: ServerInstant | null;
 }

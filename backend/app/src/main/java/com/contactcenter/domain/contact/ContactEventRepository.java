@@ -3,17 +3,19 @@ package com.contactcenter.domain.contact;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /**
  * Repozytorium zdarzeń kontaktu (historia etapów przetwarzania).
@@ -155,6 +157,132 @@ class ContactEventRepository extends TenantAwareRepository {
         return updated;
     }
 
+    /**
+     * Merges top-level keys into the metadata of the newest stage of this name ({@code jsonb || jsonb}).
+     *
+     * @return number of updated rows (0 = the contact has no such stage)
+     */
+    @Transactional
+    public int mergeMetadataOfLatest(UUID contactId, UUID tenantId, String stage, Map<String, Object> patch) {
+        return mergeMetadataOfLatest(contactId, tenantId, stage, 0, patch);
+    }
+
+    /**
+     * As above, for the stage of one bot session of the call (BE-339): the newest stage of this name whose
+     * {@code bot_session} is {@code botSession}. A late request of an earlier session must not write into the stage of
+     * a later one, so a missing stage is not replaced by another one.
+     *
+     * @param botSession number of the bot session; 0 or less addresses the newest stage WITHOUT a {@code bot_session}
+     */
+    @Transactional
+    public int mergeMetadataOfLatest(UUID contactId, UUID tenantId, String stage, int botSession,
+                                     Map<String, Object> patch) {
+        UUID contextTenant = TenantContext.getTenantIdOrNull();
+        if (contextTenant != null && !contextTenant.equals(tenantId)) {
+            throw new CrossTenantAccessException(contactId, contextTenant, tenantId);
+        }
+        setTenantContextInDb(tenantId);
+
+        var query = em.createNativeQuery("""
+                UPDATE contact_event
+                SET metadata = metadata || CAST(:patch AS jsonb)
+                WHERE contact_id = CAST(:contactId AS uuid)
+                  AND tenant_id  = CAST(:tenantId  AS uuid)
+                  AND event_id = (
+                      SELECT event_id FROM contact_event
+                      WHERE contact_id = CAST(:contactId AS uuid)
+                        AND tenant_id  = CAST(:tenantId  AS uuid)
+                        AND stage      = :stage
+                        %s
+                      ORDER BY started_at DESC
+                      LIMIT 1
+                  )
+                """.formatted(botSessionFilter(botSession)))
+                .setParameter("patch",     metadataToJson(patch))
+                .setParameter("contactId", contactId.toString())
+                .setParameter("tenantId",  tenantId.toString())
+                .setParameter("stage",     stage);
+        if (botSession > 0) {
+            query.setParameter("botSession", String.valueOf(botSession));
+        }
+        int updated = query.executeUpdate();
+        em.flush();
+        em.clear();
+        return updated;
+    }
+
+    /** The condition that picks the stage of one bot session (BE-339). */
+    private static String botSessionFilter(int botSession) {
+        // 0 = a session started before the numbering: only a stage WITHOUT a number (never a numbered session's stage)
+        return botSession > 0 ? "AND metadata ->> 'bot_session' = :botSession"
+                : "AND (metadata -> 'bot_session') IS NULL";
+    }
+
+    /**
+     * Rewrites the metadata of the newest stage of this name from its current value, with the row locked, so that
+     * concurrent writers cannot lose each other's data (BE-338).
+     *
+     * @param change gets a mutable copy of the current metadata and returns what is to be stored
+     * @return false when the contact has no such stage
+     */
+    @Transactional
+    public boolean updateMetadataOfLatest(UUID contactId, UUID tenantId, String stage,
+                                          UnaryOperator<Map<String, Object>> change) {
+        return updateMetadataOfLatest(contactId, tenantId, stage, 0, change);
+    }
+
+    /** As above, for the stage of one bot session of the call (BE-339); see {@link #mergeMetadataOfLatest}. */
+    @Transactional
+    public boolean updateMetadataOfLatest(UUID contactId, UUID tenantId, String stage, int botSession,
+                                          UnaryOperator<Map<String, Object>> change) {
+        UUID contextTenant = TenantContext.getTenantIdOrNull();
+        if (contextTenant != null && !contextTenant.equals(tenantId)) {
+            throw new CrossTenantAccessException(contactId, contextTenant, tenantId);
+        }
+        setTenantContextInDb(tenantId);
+
+        var select = em.createNativeQuery("""
+                SELECT CAST(event_id AS varchar), CAST(metadata AS varchar) FROM contact_event
+                WHERE contact_id = CAST(:contactId AS uuid)
+                  AND tenant_id  = CAST(:tenantId  AS uuid)
+                  AND stage      = :stage
+                  %s
+                ORDER BY started_at DESC
+                LIMIT 1
+                FOR UPDATE
+                """.formatted(botSessionFilter(botSession)))
+                .setParameter("contactId", contactId.toString())
+                .setParameter("tenantId",  tenantId.toString())
+                .setParameter("stage",     stage);
+        if (botSession > 0) {
+            select.setParameter("botSession", String.valueOf(botSession));
+        }
+        List<?> rows = select.getResultList();
+        if (rows.isEmpty()) {
+            return false;
+        }
+        Object[] row = (Object[]) rows.getFirst();
+        Map<String, Object> current = new LinkedHashMap<>();
+        if (row[1] != null) {
+            ((Map<?, ?>) objectMapper.readValue((String) row[1], Map.class))
+                    .forEach((key, value) -> current.put(String.valueOf(key), value));
+        }
+        em.createNativeQuery("""
+                UPDATE contact_event SET metadata = CAST(:metadata AS jsonb)
+                WHERE event_id   = CAST(:eventId   AS uuid)
+                  AND contact_id = CAST(:contactId AS uuid)
+                  AND tenant_id  = CAST(:tenantId  AS uuid)
+                """)
+                .setParameter("metadata",  metadataToJson(change.apply(current)))
+                .setParameter("eventId",   (String) row[0])
+                .setParameter("contactId", contactId.toString())
+                .setParameter("tenantId",  tenantId.toString())
+                .executeUpdate();
+        em.flush();
+        em.clear();
+        return true;
+    }
+
     // =========================================================================
     // BE-113: Retencja – usuwanie batchowane (EPIC-29)
     // =========================================================================
@@ -275,8 +403,9 @@ class ContactEventRepository extends TenantAwareRepository {
         }
         try {
             return objectMapper.writeValueAsString(metadata);
-        } catch (JsonProcessingException e) {
-            log.warn("[ContactEventRepo] Błąd serializacji metadata: {}", e.getMessage());
+        } catch (JacksonException e) {
+            // Class name only: the message may quote the metadata (bot conversation content).
+            log.warn("[ContactEventRepo] Błąd serializacji metadata: {}", e.getClass().getSimpleName());
             return "{}";
         }
     }

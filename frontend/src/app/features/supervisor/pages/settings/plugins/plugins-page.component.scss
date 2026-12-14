@@ -384,6 +384,9 @@
 // ---- Toggle switch ----
 
 .pp-toggle {
+  // Containing block for the visually hidden native input below: without it the focused
+  // control can be scrolled into view relative to an ancestor scroller on click.
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -392,9 +395,18 @@
 
   input {
     position: absolute;
-    opacity: 0;
+    top: 0;
+    left: 0;
     width: 1px;
     height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+    opacity: 0;
   }
 
   &__track {
@@ -425,6 +437,11 @@
     &::after {
       transform: translateX(16px);
     }
+  }
+
+  input:focus-visible + &__track {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   input:disabled + &__track {

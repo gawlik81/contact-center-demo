@@ -34,10 +34,22 @@ import java.util.UUID;
 @Table(name = "queue")
 @Getter
 @Setter
-@NoArgsConstructor
 @AllArgsConstructor
 @Builder
 public class Queue {
+
+    /**
+     * No-arg constructor (JPA and {@code new}): seeds {@code version} with 0, as the former field initializer did.
+     * Deliberately NOT done via a field initializer: {@code @Builder} would ignore it (Lombok warning) and
+     * {@code @Builder.Default} would change builder-created instances from version=null (Spring Data
+     * isNew -> persist) to version=0 (-> merge). Builder instances keep version=null, as before.
+     */
+    public Queue() {
+        this.version = 0L;
+    }
+
+    /** Default limit of open async contacts per agent (V147 column default, MAX_ASYNC_TABS on the frontend). */
+    public static final int DEFAULT_MAX_CONCURRENT_CONTACTS_PER_AGENT = 3;
 
     @Id
     @Column(name = "queue_id")
@@ -74,11 +86,12 @@ public class Queue {
     private Integer stickyAgentTimeoutSeconds = 60;
 
     /**
-     * Limit jednoczesnych kontaktów per agent dla tej kolejki.
+     * Limit otwartych kontaktów ASYNC (e-mail/czat/social) per agent w tej kolejce (egzekwowany od
+     * BE-156); telefon steruje status BUSY. Domyślnie 3 (spójnie z V147 i MAX_ASYNC_TABS).
      */
     @Column(name = "max_concurrent_contacts_per_agent", nullable = false)
     @Builder.Default
-    private Integer maxConcurrentContactsPerAgent = 1;
+    private Integer maxConcurrentContactsPerAgent = DEFAULT_MAX_CONCURRENT_CONTACTS_PER_AGENT;
 
     /**
      * Konfiguracja przepływu oczekiwania (JSONB).
@@ -98,7 +111,7 @@ public class Queue {
 
     @Version
     @Column(nullable = false)
-    private Long version = 0L;
+    private Long version;
 
     @Column(name = "all_agents", nullable = false)
     @Builder.Default

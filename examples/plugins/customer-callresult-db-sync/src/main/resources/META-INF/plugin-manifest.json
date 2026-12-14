@@ -1,7 +1,7 @@
 {
   "pluginKey": "customer-callresult-db-sync",
   "displayName": "Customer Call Result DB Sync",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "vendor": "Acme Sp. z o.o.",
   "vendorContact": "support@acme.example",
   "sdkVersion": "1.x",
@@ -14,5 +14,5 @@
     "contact:read",
     "db:egress:crm-demo-db:5432"
   ],
-  "checksumSha256": "773fae67e8cc62b45c7e2f8d4c0cae62d28fa68127687350a4b969db72f3a334"
+  "checksumSha256": "2ceb9478a927802ab59c969eff977ed4d91d0086f6421eef7faed16d2ad3af16"
 }

@@ -1,11 +1,12 @@
 package com.contactcenter.infrastructure;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.infrastructure.aspect.AuditAspect;
 import com.contactcenter.infrastructure.aspect.Audited;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,8 +49,7 @@ class AuditAspectTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules(); // dla Java time
+        objectMapper = JsonMappers.legacy();
         auditAspect = new AuditAspect(auditLogService, objectMapper);
 
         TenantContext.setTenantId(TENANT_ID);

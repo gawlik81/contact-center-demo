@@ -1,5 +1,6 @@
 package com.contactcenter.domain.user;
 
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.auth.dto.ChangePasswordRequest;
 import com.contactcenter.api.auth.dto.LoginRequest;
 import com.contactcenter.api.auth.dto.LoginResponse;
@@ -12,8 +13,12 @@ import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
+import com.contactcenter.domain.tenant.TenantStatusGate;
+import com.contactcenter.domain.websocket.SessionCloseReason;
+import com.contactcenter.domain.websocket.WebSocketSessionTerminator;
 import com.contactcenter.security.*;
 import com.contactcenter.security.JwtParser.JwtClaims;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
@@ -68,6 +73,46 @@ class AuthServiceImpl implements AuthService {
     private final LoginRateLimiter loginRateLimiter;
     private final UserService userService;
     private final PendingLoginTracker pendingLoginTracker;
+    private final WebSocketSessionTerminator webSocketSessionTerminator;
+    private final TenantStatusGate tenantStatusGate;
+    private final MeterRegistry meters;
+
+    /** BE-271: counter of refused {@code /api/auth/refresh} calls, tag {@code reason} from {@link RefreshRejection}. */
+    static final String METRIC_REFRESH_REJECTED = "auth.refresh.rejected";
+
+    /**
+     * BE-271: closed set of the reasons a refresh is refused with {@link InvalidTokenException}. The client always gets
+     * the same 401 {@code detail}; the reason is visible only in the DEBUG log and in this tag (low cardinality: never
+     * a token, user or tenant id).
+     */
+    enum RefreshRejection {
+        /** The refresh token value is unknown. */
+        UNKNOWN_TOKEN,
+        /** The refresh token was revoked (logout, rotation replay). */
+        REVOKED_TOKEN,
+        /** The refresh token passed its expiry. */
+        EXPIRED_TOKEN,
+        /** The refresh token points at a user that no longer exists. */
+        USER_NOT_FOUND,
+        /** The user is inactive (refused with DisabledException, not InvalidTokenException - see BE-256). */
+        USER_INACTIVE,
+        /** The user's tenant is INACTIVE (refused with DisabledException - see BE-256). */
+        TENANT_INACTIVE;
+
+        String tag() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    private void countRefreshRejected(RefreshRejection reason) {
+        meters.counter(METRIC_REFRESH_REJECTED, "reason", reason.tag()).increment();
+    }
+
+    private InvalidTokenException refreshRefused(RefreshRejection reason) {
+        countRefreshRejected(reason);
+        log.debug("[Auth] Refresh odrzucony: reason={}", reason);
+        return new InvalidTokenException(AuthErrorMessages.UNIFORM_DETAIL);
+    }
 
     // =========================================================================
     // Login
@@ -144,11 +189,17 @@ class AuthServiceImpl implements AuthService {
         AppUser user = appUserRepository.findById(userDetails.getUserId())
                 .orElseThrow(() -> new BadCredentialsException("Nieprawidłowe dane logowania"));
 
+        // BE-249: wspólna bramka statusu tenanta (login/refresh/CONNECT/HTTP). Sprawdzana PO weryfikacji hasła, żeby
+        // nie ujawniać stanu tenanta komuś, kto nie zna hasła; SUPER_ADMIN (bez tenanta) jest pomijany.
+        assertTenantActive(user);
+
         // Po udanym uwierzytelnieniu: zresetuj licznik rate limit
         loginRateLimiter.reset(ip);
 
-        String accessToken = jwtService.issueAccessToken(user, getTenantName(user), !user.isMfaEnabled());
-        String refreshTokenValue = createRefreshToken(user);
+        // BE-249: nowe logowanie = nowa sesja logowania (rodzina refresh tokenów, claim sid)
+        UUID sessionId = UUID.randomUUID();
+        String accessToken = jwtService.issueAccessToken(user, getTenantName(user), !user.isMfaEnabled(), sessionId);
+        String refreshTokenValue = createRefreshToken(user, sessionId);
         long ttl = jwtService.getAccessTokenTtlSeconds();
 
         // Priorytet: zmiana hasła wymagana przed weryfikacją MFA
@@ -210,22 +261,34 @@ class AuthServiceImpl implements AuthService {
         RefreshToken refreshToken = refreshTokenRepository.findByToken(request.refreshToken())
                 .orElseThrow(() -> {
                     log.warn("[Auth] Nieznany refresh token: {}", maskToken(request.refreshToken()));
-                    return new InvalidTokenException("Nieprawidłowy refresh token");
+                    return refreshRefused(RefreshRejection.UNKNOWN_TOKEN);
                 });
 
         if (!refreshToken.isValid()) {
             log.warn("[Auth] Użyto wygasłego lub unieważnionego refresh tokenu. userId={}",
                     refreshToken.getUserId());
-            throw new InvalidTokenException("Refresh token wygasł lub został unieważniony");
+            throw refreshRefused(refreshToken.isRevoked() ? RefreshRejection.REVOKED_TOKEN
+                    : RefreshRejection.EXPIRED_TOKEN);
         }
 
         // Pobierz użytkownika i unieważnij stary token (rotation)
         AppUser user = appUserRepository.findById(refreshToken.getUserId())
-                .orElseThrow(() -> new InvalidTokenException("Użytkownik nie istnieje"));
+                .orElseThrow(() -> refreshRefused(RefreshRejection.USER_NOT_FOUND));
 
         if (!user.isActive()) {
             log.warn("[Auth] Próba refresh dla nieaktywnego użytkownika: userId={}", user.getId());
+            // counted, but the 403 response is deliberately unchanged (disabled-account differences: BE-256)
+            countRefreshRejected(RefreshRejection.USER_INACTIVE);
             throw new DisabledException("Konto użytkownika jest nieaktywne");
+        }
+
+        // BE-233/BE-249: użytkownicy nieaktywnego tenanta nie odnawiają tokenów (updateTenant(INACTIVE) nie dezaktywuje
+        // kont, więc sam status tenanta musi blokować refresh). Wspólna bramka z lokalnym cache TTL 30 s; SUPER_ADMIN
+        // (bez tenanta) pomijany bez żadnego odczytu.
+        if (tenantStatusGate.isBlocked(user.getTenantId())) {
+            log.warn("[Auth] Próba refresh użytkownika nieaktywnego tenanta: userId={}", user.getId());
+            countRefreshRejected(RefreshRejection.TENANT_INACTIVE); // response unchanged (BE-256)
+            throw new DisabledException("Tenant jest nieaktywny");
         }
 
         // Unieważnij stary refresh token
@@ -237,8 +300,10 @@ class AuthServiceImpl implements AuthService {
         // Przy włączonym MFA klient musi ponownie zweryfikować kod TOTP przez /api/auth/mfa/verify.
         // Wcześniejszy kod używał user.isMfaEnabled() co oznaczało, że użytkownik z MFA
         // otrzymywał token z mfaVerified=true bez podania kodu TOTP – luka bezpieczeństwa.
-        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), false);
-        String newRefreshTokenValue = createRefreshToken(user);
+        // BE-249: rotacja dziedziczy rodzinę (sid) - to ona identyfikuje urządzenie, nie wartość tokenu
+        UUID sessionId = refreshToken.getSessionId() != null ? refreshToken.getSessionId() : refreshToken.getId();
+        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), false, sessionId);
+        String newRefreshTokenValue = createRefreshToken(user, sessionId);
 
         log.info("[Auth] Token refresh (rotation): userId={}, tenantId={}", user.getId(), user.getTenantId());
         return LoginResponse.of(newAccessToken, newRefreshTokenValue, jwtService.getAccessTokenTtlSeconds());
@@ -249,11 +314,17 @@ class AuthServiceImpl implements AuthService {
     // =========================================================================
 
     /**
-     * Wylogowuje użytkownika:
+     * Wylogowuje użytkownika Z TEGO URZĄDZENIA:
      * <ol>
      *   <li>Dodaje access token do blacklisty Redis (TTL = pozostały czas ważności)</li>
-     *   <li>Unieważnia refresh token w bazie danych</li>
+     *   <li>Unieważnia refresh token (i całą jego rodzinę) w bazie danych</li>
+     *   <li>Zamyka sesje WebSocket TEGO urządzenia i unieważnia jego tokeny wystawione przed wylogowaniem
+     *       (BE-249); inne urządzenia użytkownika zostają zalogowane - tak jak refresh tokeny</li>
      * </ol>
+     * Urządzenie identyfikuje claim {@code sid} (rodzina refresh tokenów, stała po rotacji), a gdy access token
+     * wygasł lub jest sprzed BE-249 - rodzina przekazanego refresh tokenu (tylko gdy należy do tego samego użytkownika).
+     * Gdy urządzenia nie da się ustalić, wylogowanie zamyka sesje WS wszystkich urządzeń (bezpieczniej niż zostawić
+     * otwartą sesję wylogowanego).
      *
      * @param accessToken   surowy JWT access token (z nagłówka Authorization)
      * @param logoutRequest zawiera refresh token do unieważnienia
@@ -261,24 +332,47 @@ class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public void logout(String accessToken, LogoutRequest logoutRequest) {
+        CallerIdentity caller = identifyCaller(accessToken, logoutRequest.refreshToken());
+
         // Krok 1: Blacklista access tokenu w Redis
         blacklistAccessToken(accessToken);
 
-        // Krok 2: Unieważnij refresh token w DB
-        int revoked = refreshTokenRepository.revokeByToken(logoutRequest.refreshToken());
+        // Krok 2: Unieważnij refresh token w DB (oraz resztę rodziny tego urządzenia)
+        // BE-249 (N-S3): scoped to the caller - a leaked foreign refresh token cannot be revoked through logout
+        int revoked = caller.userId() != null
+                ? refreshTokenRepository.revokeByTokenAndUserId(logoutRequest.refreshToken(), caller.userId())
+                : refreshTokenRepository.revokeByToken(logoutRequest.refreshToken());
         if (revoked == 0) {
             log.warn("[Auth] Logout: refresh token nieznany lub już unieważniony");
+        }
+        if (caller.userId() != null && caller.sessionId() != null) {
+            refreshTokenRepository.revokeBySessionId(caller.userId(), caller.sessionId());
         }
 
         // Krok 3: Jeśli wylogowuje się agent – ustaw status OFFLINE
         setAgentOfflineOnLogout();
         clearPendingLoginOfCurrentUser();
 
+        // Krok 4 (BE-233/BE-249): zamknij sesje WebSocket tego urządzenia na wszystkich instancjach (po commicie,
+        // asynchronicznie, razem ze znacznikiem unieważnienia tokenów tej sesji logowania)
+        try {
+            if (caller.userId() != null && caller.sessionId() != null) {
+                webSocketSessionTerminator.closeLoginSession(caller.tenantId(), caller.userId(), caller.sessionId(),
+                        SessionCloseReason.LOGOUT);
+            } else if (caller.userId() != null) {
+                webSocketSessionTerminator.closeUserSessions(caller.tenantId(), caller.userId(),
+                        SessionCloseReason.LOGOUT);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[Auth] Nie udało się zlecić zamknięcia sesji WebSocket: {}", e.toString());
+        }
+
         log.info("[Auth] Logout wykonany pomyślnie");
     }
 
     /**
-     * Wylogowuje użytkownika ze wszystkich urządzeń (unieważnia wszystkie refresh tokeny).
+     * Wylogowuje użytkownika ze wszystkich urządzeń (unieważnia wszystkie refresh tokeny, zamyka wszystkie jego sesje
+     * WebSocket i unieważnia jego access tokeny wystawione przed wylogowaniem).
      *
      * @param accessToken surowy JWT access token
      * @param userId      UUID użytkownika
@@ -286,11 +380,55 @@ class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public void logoutAll(String accessToken, UUID userId) {
+        CallerIdentity caller = identifyCaller(accessToken, null);
         blacklistAccessToken(accessToken);
         int count = refreshTokenRepository.revokeAllByUserId(userId);
         setAgentOfflineOnLogout();
         clearPendingLogin(userId);
+        try {
+            webSocketSessionTerminator.closeUserSessions(caller.tenantId(), caller.userId() != null
+                    ? caller.userId() : userId, SessionCloseReason.LOGOUT);
+        } catch (RuntimeException e) {
+            log.warn("[Auth] Nie udało się zlecić zamknięcia sesji WebSocket: {}", e.toString());
+        }
         log.info("[Auth] Logout ze wszystkich urządzeń: userId={}, unieważniono {} tokenów", userId, count);
+    }
+
+    /** Kto wylogowuje: para tenant/user (token albo kontekst żądania) i sesja logowania (sid), jeśli da się ją ustalić. */
+    private record CallerIdentity(UUID tenantId, UUID userId, UUID sessionId) {
+    }
+
+    /**
+     * Ustala wywołującego. Użytkownik/tenant: z podpisanego access tokenu, a gdy wygasł - z kontekstu żądania.
+     * Sesja logowania: claim {@code sid}; w razie braku (token sprzed BE-249 / wygasły) rodzina przekazanego refresh
+     * tokenu - ale WYŁĄCZNIE gdy należy do tego samego użytkownika (cudzy refresh token nie może wskazać cudzej sesji).
+     * Best-effort: nigdy nie rzuca.
+     */
+    private CallerIdentity identifyCaller(String accessToken, String refreshTokenValue) {
+        UUID userId = null;
+        UUID tenantId = null;
+        UUID sessionId = null;
+        try {
+            JwtClaims claims = accessToken == null || accessToken.isBlank() ? null : jwtParser.parseQuiet(accessToken);
+            if (claims != null) {
+                userId = claims.userId();
+                tenantId = claims.tenantId();
+                sessionId = claims.sessionId();
+            } else {
+                userId = TenantContext.getUserIdOrNull();
+                tenantId = TenantContext.getTenantIdOrNull();
+            }
+            if (sessionId == null && userId != null && StringUtils.hasText(refreshTokenValue)) {
+                UUID owner = userId;
+                sessionId = refreshTokenRepository.findByToken(refreshTokenValue)
+                        .filter(rt -> owner.equals(rt.getUserId()))
+                        .map(rt -> rt.getSessionId() != null ? rt.getSessionId() : rt.getId())
+                        .orElse(null);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[Auth] Nie udało się ustalić sesji logowania wywołującego: {}", e.toString());
+        }
+        return new CallerIdentity(tenantId, userId, sessionId);
     }
 
     private void clearPendingLoginOfCurrentUser() {
@@ -411,6 +549,9 @@ class AuthServiceImpl implements AuthService {
             log.info("[MFA] MFA aktywowane dla userId={}", userId);
         }
 
+        // BE-249: nowy token zostaje w tej samej sesji logowania (sid), bo to nadal to samo urządzenie
+        UUID sessionId = sessionIdOf(oldAccessToken);
+
         // Blacklista starego access tokenu (z mfaVerified=false)
         if (oldAccessToken != null) {
             blacklistAccessToken(oldAccessToken);
@@ -423,7 +564,7 @@ class AuthServiceImpl implements AuthService {
         }
 
         // Wystaw nowy access token z mfaVerified=true
-        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), true);
+        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), true, sessionId);
         log.info("[MFA] Weryfikacja TOTP pomyślna: userId={}", userId);
         return newAccessToken;
     }
@@ -442,7 +583,9 @@ class AuthServiceImpl implements AuthService {
      *   <li>Zapisanie nowego hasła i wyczyszczenie flagi {@code passwordResetRequired}</li>
      *   <li>Unieważnienie starego access tokenu (blacklista Redis)</li>
      *   <li>Unieważnienie wszystkich refresh tokenów użytkownika</li>
-     *   <li>Wystawienie nowych tokenów</li>
+     *   <li>Wystawienie nowych tokenów W TEJ SAMEJ sesji logowania (sid): bieżące urządzenie zostaje zalogowane</li>
+     *   <li>BE-249: sesje WebSocket POZOSTAŁYCH urządzeń są zamykane, a ich access tokeny unieważniane znacznikiem
+     *       "unieważnione od" per sesja (po commicie, asynchronicznie)</li>
      * </ol>
      *
      * @param userId         UUID zalogowanego użytkownika (z JWT)
@@ -451,7 +594,7 @@ class AuthServiceImpl implements AuthService {
      * @param oldAccessToken stary access token do blacklisty
      * @return nowa para tokenów
      * @throws BadCredentialsException  gdy aktualne hasło jest nieprawidłowe
-     * @throws IllegalArgumentException gdy nowe hasło nie spełnia wymagań siły
+     * @throws BusinessValidationException gdy nowe hasło nie spełnia wymagań siły
      */
     @Transactional
     @Override
@@ -479,7 +622,17 @@ class AuthServiceImpl implements AuthService {
         // Unieważnij stary access token (blacklista Redis)
         blacklistAccessToken(oldAccessToken);
 
-        // Unieważnij wszystkie refresh tokeny użytkownika (wymuszamy re-login na innych urządzeniach)
+        // BE-249: bieżąca sesja logowania (sid starego tokenu; brak = token sprzed BE-249 -> nowa rodzina) i lista
+        // POZOSTAŁYCH aktywnych sesji (przed unieważnieniem refresh tokenów) - dostaną znacznik unieważnienia
+        UUID currentSessionId = sessionIdOf(oldAccessToken);
+        if (currentSessionId == null) {
+            currentSessionId = UUID.randomUUID();
+        }
+        java.util.List<UUID> otherSessionIds =
+                refreshTokenRepository.findActiveSessionIdsExcept(userId, currentSessionId, Instant.now());
+
+        // Unieważnij wszystkie refresh tokeny użytkownika (wymuszamy re-login na innych urządzeniach); bieżące
+        // urządzenie dostaje poniżej nową parę w tej samej rodzinie
         int revokedCount = refreshTokenRepository.revokeAllByUserId(userId);
         log.debug("[Auth] Zmiana hasła: unieważniono {} refresh tokenów dla userId={}", revokedCount, userId);
 
@@ -487,9 +640,18 @@ class AuthServiceImpl implements AuthService {
         user.setPasswordHash(newHash);
         user.setPasswordResetRequired(false);
 
-        // Wystaw nowe tokeny
-        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), !user.isMfaEnabled());
-        String newRefreshTokenValue = createRefreshToken(user);
+        // Wystaw nowe tokeny (ta sama sesja logowania)
+        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), !user.isMfaEnabled(),
+                currentSessionId);
+        String newRefreshTokenValue = createRefreshToken(user, currentSessionId);
+
+        // BE-249: samodzielna zmiana hasła wylogowuje POZOSTAŁE urządzenia (sesje WS + tokeny), bieżące zostaje
+        try {
+            webSocketSessionTerminator.closeOtherLoginSessions(user.getTenantId(), userId, currentSessionId,
+                    otherSessionIds, SessionCloseReason.PASSWORD_CHANGED);
+        } catch (RuntimeException e) {
+            log.warn("[Auth] Nie udało się zlecić zamknięcia sesji WebSocket pozostałych urządzeń: {}", e.toString());
+        }
 
         if (completesLogin) {
             if (user.isMfaEnabled()) {
@@ -525,14 +687,14 @@ class AuthServiceImpl implements AuthService {
      * @param targetUserId  UUID użytkownika do zresetowania
      * @param callerTenantId UUID tenanta wywołującego (z JWT, null dla SUPER_ADMIN)
      * @param callerRole    rola wywołującego ("SUPER_ADMIN" lub "ADMIN")
-     * @throws IllegalArgumentException gdy użytkownik nie istnieje
+     * @throws BusinessValidationException gdy użytkownik nie istnieje
      * @throws AccessDeniedException    gdy ADMIN próbuje resetować użytkownika innego tenanta
      */
     @Transactional
     @Override
     public void forcePasswordReset(UUID targetUserId, UUID callerTenantId, String callerRole) {
         AppUser target = appUserRepository.findById(targetUserId)
-                .orElseThrow(() -> new IllegalArgumentException("Użytkownik nie istnieje"));
+                .orElseThrow(() -> new BusinessValidationException("Użytkownik nie istnieje"));
 
         // ADMIN jest tenant-scoped – może resetować tylko użytkowników swojego tenanta.
         // SUPER_ADMIN (callerTenantId == null) omija tę weryfikację.
@@ -554,6 +716,10 @@ class AuthServiceImpl implements AuthService {
 
         target.setPasswordResetRequired(true);
         appUserRepository.save(target);
+
+        // BE-233: wszystkie refresh tokeny unieważnione - otwarte sesje WebSocket użytkownika też się kończą
+        webSocketSessionTerminator.closeUserSessions(target.getTenantId(), targetUserId,
+                SessionCloseReason.PASSWORD_RESET);
     }
 
     // =========================================================================
@@ -573,13 +739,32 @@ class AuthServiceImpl implements AuthService {
                 .orElse(user.getTenantId().toString());
     }
 
-    private String createRefreshToken(AppUser user) {
+    /** Claim {@code sid} z podpisanego access tokenu; {@code null} gdy brak tokenu, claimu albo token nieważny. */
+    private UUID sessionIdOf(String accessToken) {
+        if (accessToken == null || accessToken.isBlank()) {
+            return null;
+        }
+        JwtClaims claims = jwtParser.parseQuiet(accessToken);
+        return claims == null ? null : claims.sessionId();
+    }
+
+    /** BE-249: odrzuca logowanie użytkownika nieaktywnego tenanta (SUPER_ADMIN bez tenanta pomijany). */
+    private void assertTenantActive(AppUser user) {
+        if (tenantStatusGate.isBlocked(user.getTenantId())) {
+            log.warn("[Auth] Próba logowania użytkownika nieaktywnego tenanta: userId={}, tenantId={}",
+                    user.getId(), user.getTenantId());
+            throw new DisabledException("Tenant jest nieaktywny");
+        }
+    }
+
+    private String createRefreshToken(AppUser user, UUID sessionId) {
         String tokenValue = jwtService.generateRefreshTokenValue();
         Instant expiresAt = jwtService.refreshTokenExpiresAt();
 
         RefreshToken refreshToken = RefreshToken.builder()
                 .userId(user.getId())
                 .tenantId(user.getTenantId())
+                .sessionId(sessionId)
                 .token(tokenValue)
                 .expiresAt(expiresAt)
                 .revoked(false)
@@ -631,14 +816,14 @@ class AuthServiceImpl implements AuthService {
      * min 1 cyfra, min 1 wielka litera.
      *
      * @param password hasło w plain text
-     * @throws IllegalArgumentException gdy hasło nie spełnia wymagań
+     * @throws BusinessValidationException gdy hasło nie spełnia wymagań
      */
     private void validatePasswordStrength(String password) {
         boolean hasDigit = password.chars().anyMatch(Character::isDigit);
         boolean hasUppercase = password.chars().anyMatch(Character::isUpperCase);
 
         if (!hasDigit || !hasUppercase) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Nowe hasło nie spełnia wymagań: musi zawierać min. 1 cyfrę i min. 1 wielką literę"
             );
         }

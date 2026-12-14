@@ -45,10 +45,13 @@ Legenda: ✅ ukończone · 🔧 w toku · ⬜ nie rozpoczęte · 🚫 N/A (zamkn
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 27 | 0 | 1 | 3 | 31 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 1 | 0 | 1 | ⬜ Nie rozpoczęty (wstrzymany) |
-| Bez epiku | Bez epiku (tematy poza numerowanymi epikami) | 21 | 0 | 0 | 0 | 21 | ✅ Zakończony |
-| **RAZEM** | | **82** | **0** | **2** | **3** | **87** | |
+| EPIC-32 | UX i dostępność stanowiska agenta (tylko tickety DB) | 4 | 0 | 2 | 0 | 6 | 🔧 W toku (DB-089, DB-096, DB-097, DB-099 ✅; DB-088 i DB-098 ⬜ backlog, bramkowane wolumenem; DB-088 częściowo pokryty przez V148) |
+| EPIC-33 | Skalowanie poziome i pojemność platformy (tylko tickety DB) | 5 | 0 | 6 | 0 | 11 | 🔧 W toku (poprawka po turze 83, BE-272 (2026-12-05): nowy DB-107 ⬜ — indeks wyrażeniowy `(tenant_id, (channel_metadata->>'sip_call_id'))` na `contact` pod `findContactIdByCallSid`, bramkowany wolumenem; następny wolny DB-108; wcześniej poprawka po turze 83, BE-265 (2026-12-03): nowy DB-106 ⬜ — indeks `scheduled_callback (tenant_id, campaign_contact_record_id)` pod `EXISTS` reguły BE-265, bramkowany wolumenem, migracja V155 w chwili realizacji; poprzednio poprawka po turze 83, BE-237 (2026-12-03): DB-105 ✅ — V154 `chk_scheduled_callback_status` z `FAILED`, razem z BE-237 ✅, numer nadany i zamknięty w tej samej turze; DB-101 NIEPOTRZEBNY dla BE-237 (nie zamknięty); DB-103 ✅ — V153 `degraded_reason` pod BE-245/BE-246, numer nadany i zamknięty w turze 83; DB-104 ⬜ — zaostrzenie CHECK po wdrożeniu na wszystkie instancje; DB-090 ✅ P0, DB-100 ✅ P0 — V151 pod BE-173, numer nadany i zamknięty w turze 78; DB-102 ✅ — V152 pod BE-249, numer nadany i zamknięty w turze 82; DB-091 P1, DB-092/DB-093 P2 ⬜) |
+| EPIC-35 | Konfiguracja voicebota per tenant (tylko tickety DB) | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony (DB-108 → V156, DB-109 → V157) |
+| Bez epiku | Bez epiku (tematy poza numerowanymi epikami) | 23 | 0 | 0 | 0 | 23 | ✅ Zakończony |
+| **RAZEM** | | **95** | **0** | **10** | **3** | **108** | |
 
-Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) nie ma ticketów DB: BE-155 (tura 2026-10-28) zakończony BEZ migracji, więc DB-088 NIE został założony i pozostaje następnym wolnym numerem (DB-087 = ostatni użyty); warunkowo DB-088 mógłby powstać z BE-157 (indeks pod `(tenant_id, agent_id, status)` na `contact`, jeśli `EXPLAIN` wykaże skan wszystkich partycji).
+Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) ma dwa tickety DB: DB-088 (założony 2026-10-31 z BE-157 — indeks częściowy pod `findActiveContactsForAgent`, ⬜ backlog bramkowany wolumenem) i DB-089 (2026-11-04, ✅ — kolumna `app_user.status_changed_at` pod BE-153; migracja V144); następny wolny: DB-090. BE-155 (tura 2026-10-28) zakończony BEZ migracji. EPIC-33 (skalowanie poziome, założony 2026-11-04, tura 67) ma cztery tickety DB: DB-090 (P0, tabela `shedlock`), DB-091 (P1), DB-092 i DB-093 (P2); DB-094 i DB-095 (tura 68, 2026-11-04, bugfix `fix/email-thread-preview-eml`, bez epiku, oba ✅ — V145 `email_message.eml_s3_key` i V146 funkcje RODO); następny wolny: DB-096. Tura 73 (2026-11-07): nowy DB-098 (EPIC-32 jako backlog, domena ETL/DW z EPIC-10 — indeksy wyrażeniowe `COALESCE(updated_at, created_at)` pod CDC/lag ETL; wynik CR BE-212, ⬜, bramkowany wolumenem); następny wolny: DB-099. Tura 74 (2026-11-08): bez nowych ticketów DB; DB-098 podniesiony do Should Have (zależność od BE-213 ✅ — każdy batch CDC to osobny skan z top-N sortem); następny wolny: DB-099. Tura 77 (2026-11-13): DB-090 ✅ (V149) i nowy DB-099 ✅ (V150, EPIC-32 jako backlog). Tura 78 (2026-11-14): nowy DB-100 ✅ (EPIC-33; V151 `campaign_contact.dialing_agent_id` + dwa indeksy częściowe, pod BE-173 ✅; numer nadany i zamknięty w tej samej turze); następny wolny: DB-101. Tura 82 (2026-11-26): nowy DB-102 ✅ (EPIC-33; V152 `refresh_token.session_id` pod BE-249 ✅; numer nadany i zamknięty w tej samej turze; DB-101 NIE został użyty — zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253/BE-237, które odwołują się do „DB-101 (do nadania)”); następny wolny: DB-103 (V153 wolna; DB-101 nadal do nadania przy pierwszej potrzebie migracji). Tura 83 (2026-11-28): nowy DB-103 ✅ (EPIC-33; V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅; numer nadany i zamknięty w tej samej turze) i nowy DB-104 ⬜ (zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje; zależy od DB-103 ✅); DB-101 nadal niewykorzystany (warunkowo dla BE-247/BE-251/BE-253/BE-237); następny wolny: DB-105 (V154 wolna). Poprawka po turze 83, BE-237 (2026-12-03): nowy DB-105 ✅ (EPIC-33; V154 `scheduled_callback_failed_status` — DROP + ADD `chk_scheduled_callback_status` z `FAILED`, `SET LOCAL lock_timeout = '10s'`; zrealizowany razem z BE-237 ✅; numer nadany i zamknięty w tej samej turze); DB-101 okazał się NIEPOTRZEBNY dla BE-237 (rezerwacja agenta przy callbacku zrealizowana predykatem na istniejącym `scheduled_callback.updated_at`, bez nowej tabeli/kolumny) — nie jest zamykany, zostaje do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253); DB-104 przesunięty na kolejną wolną migrację (V155); następny wolny: DB-106 (V155 wolna). EPIC-35 (2026-12-09, konfiguracja voicebota per tenant): nowe DB-108 ⬜ (`tenant.ai_agents_enabled`) i DB-109 ⬜ (tabela `tenant_voicebot_config`); V155 jest już zajęta przez `social_integration_webhook_secrets`, więc numery migracji nadać w dniu realizacji (najbliższa wolna po V155; DB-104/DB-106/DB-107 też planują migracje); następny wolny: DB-110. Dopisek (2026-12-14): migracje V158, V159 (BE-345) i V160 (BE-346) w ramach EPIC-35 wprowadzone w ticketach BE bez osobnych ticketów DB; następny wolny numer ticketu nadal DB-110.
 
 ### Otwarte tickety (⬜ / 🔧) wg EPIC
 
@@ -59,6 +62,38 @@ Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-
 **EPIC-31 – Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app)**
 
 - DB-083 – Role i uprawnienia pod rolę aplikacji `cc_app` (bez BYPASSRLS): GRANT-y, funkcje `SECURITY DEFINER`, REVOKE… – ⬜
+
+**EPIC-32 – UX i dostępność stanowiska agenta**
+
+- DB-088 – [BRAMKOWANY WOLUMENEM] Indeks częściowy pod `findActiveContactsForAgent` (BE-157): brak pruningu partycji `contact` – ⬜ (częściowo zrealizowany przez V148/DB-097: zapytanie o otwarte kontakty pokryte; zostaje ACW i wariant C)
+- DB-096 – Domyślny limit `queue.max_concurrent_contacts_per_agent` = 3 i podniesienie istniejących 1→3 (BE-156) – ✅ (2026-11-07, tura 72; V147)
+- DB-097 – Indeks częściowy `idx_contact_open_async_count (tenant_id, agent_id, queue_id) WHERE status IN (ASSIGNED, ACTIVE, ON_HOLD)` (BE-156/BE-159, CR should-fix #1) – ✅ (2026-11-07, tura 72; V148)
+- DB-098 – [BRAMKOWANY WOLUMENEM] Indeksy wyrażeniowe `COALESCE(updated_at, created_at)` dla `contact` i `campaign_contact` pod zapytania CDC i lag ETL (BE-212; CR 2026-11-07) – ⬜ (tura 73; priorytet podniesiony do Should Have w turze 74 po BE-213 ✅)
+- DB-099 – Indeks częściowy `idx_email_message_eml_contact (tenant_id, contact_id, message_at) WHERE eml_s3_key IS NOT NULL` (BE-196) – ✅ (2026-11-13, tura 77; V150; założony i zamknięty w tej samej turze)
+
+**EPIC-33 – Skalowanie poziome i pojemność platformy**
+
+- DB-090 – Tabela `shedlock` (ShedLock JDBC) – blokady rozproszone dla jobów `@Scheduled` (P0) – ✅ (2026-11-13, tura 77; V149)
+- DB-100 – `campaign_contact.dialing_agent_id` (własność claimu dialera) + indeksy częściowe `idx_campaign_contact_dialing_agent` i `idx_contact_agent_phone_load` (V151, pod BE-173) (P0) – ✅ (2026-11-14, tura 78; V151; numer nadany i zamknięty w tej samej turze)
+- DB-102 – `refresh_token.session_id` (rodzina refresh tokenów = `sid`, pod BE-249; V152; backfill tylko aktywnych tokenów) (Should) – ✅ (2026-11-26, tura 82; V152; CR DB 4/5 → 5/5; numer nadany i zamknięty w tej samej turze)
+- DB-103 – `tenant_plugin_installation.degraded_reason` (przyczyna DEGRADED: CIRCUIT_OPEN / CONFIG_LOAD_FAILED; V153; pod BE-245/BE-246; usuwa przeciążenie `consecutive_failure_count`) (Should) – ✅ (2026-11-28, tura 83; V153; CR DB 4/5; numer nadany i zamknięty w tej samej turze)
+- DB-104 – Zaostrzenie CHECK `degraded_reason` po wdrożeniu na wszystkie instancje (`CHECK ((health_status='DEGRADED') = (degraded_reason IS NOT NULL)) NOT VALID` + `VALIDATE`, usunięcie fallbacku legacy) (Could; po DB-103 ✅) – ⬜
+- DB-106 – [BRAMKOWANY WOLUMENEM] `scheduled_callback`: indeks `(tenant_id, campaign_contact_record_id) WHERE campaign_contact_record_id IS NOT NULL` pod `EXISTS` reguły BE-265 (V155 w chwili realizacji; po BE-265 ✅) (Could) – ⬜
+- DB-107 – [BRAMKOWANY WOLUMENEM] `contact`: indeks wyrażeniowy `(tenant_id, (channel_metadata->>'sip_call_id'))` pod `findContactIdByCallSid` (webhooki Twilio, lookup BE-232; numer migracji przy realizacji) (Could) – ⬜
+- DB-105 – `scheduled_callback`: CHECK `chk_scheduled_callback_status` z wartością `FAILED` (V154; pod BE-237 — reaper/executor zapisują `FAILED`, CHECK z V032 go nie dopuszczał) (Should) – ✅ (2026-12-03, poprawka po turze 83; V154; numer nadany i zamknięty w tej samej turze)
+- DB-091 – Audyt indeksów i planów zapytań pod obciążeniem (`pg_stat_statements`, EXPLAIN na wolumenie 50 tenantów) (P1) – ⬜
+- DB-092 – Replika odczytowa: rola tylko do odczytu, replikacja, monitoring lagu (pod raporty) (P2) – ⬜
+- DB-093 – [BRAMKOWANY] Ocena partycjonowania wg `tenant_id` (HASH/LIST) tabel gorących (P2) – ⬜
+
+**EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych**
+
+- DB-108 – `tenant.ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE`: uprawnienie tenanta do obsługi przez agentów AI, nadawane przez platformę (poza JSONB `tenant.config`; pod BE-319/BE-320) (Must) – ✅ (2026-12-09; V156)
+- DB-109 – Tabela `tenant_voicebot_config` (ElevenLabs per tenant: klucz API i sekret webhooka szyfrowane, skrót tool secret z oknem rotacji, `max_concurrent_calls`, `version`, RLS + FORCE; pod BE-319) (Must) – ✅ (2026-12-09; V157)
+
+**Poprawki (bugfix)**
+
+- DB-094 – Kolumna `email_message.eml_s3_key`: klucz S3 archiwum EML per wiadomość (follow-upy e-mail) – ✅ (2026-11-04, tura 68; V145)
+- DB-095 – Funkcje RODO `anonymize_customer` / `export_customer_data` obejmują `email_message.eml_s3_key` (art. 17 / art. 15) – ✅ (2026-11-04, tura 68; V146)
 
 ---
 
@@ -4339,6 +4374,658 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Adnotacja (tura 35, 2026-10-11):** pkt 3(v) (archiwizacja kampanii jako definer) dotyka funkcji `archive_completed_campaign_contacts()`, którą DB-084 przedefiniowuje (okres archiwizacji per tenant, domyślnie 180 dni, zakres 30–730; sygnatura bez parametrów zachowana). DB-083 i DB-084 NIE zależą od siebie formalnie — kto startuje drugi, bazuje na aktualnej definicji funkcji (`pg_get_functiondef`), nie na V015/V133; odczyt ustawienia per tenant w definerze bez GUC (join po `tenant_id`).
 
 **Adnotacja (tura 36, 2026-10-11 — KOREKTA adnotacji z tury 35):** zdanie „DB-083 i DB-084 NIE zależą od siebie formalnie” jest NIEAKTUALNE — decyzja właściciela P6: **DB-084 wchodzi PRZED DB-083** (`Zależy od` DB-084, `Blokuje` w DB-084 uzupełnione bez ✅). Powód: DB-083 pkt 3(v) po DB-084 przełącza funkcję przez `ALTER FUNCTION` zamiast kopiować ciało. Testy krzyżowe: (a) test czujnika kandydatów z danymi DWÓCH tenantów o RÓŻNYCH progach i parytetem „kandydaci = zarchiwizowane w jednym przebiegu”; (b) test atrybutów funkcji po przełączeniu (`prosecdef = true`, `proconfig` zawiera `search_path=public, pg_temp`, brak regresji progu 30 dni: tenant bez wiersza ustawienia nadal archiwizuje po 180, nie po 30). Zapis w DB-084 („Wynik WP-1”, kryteria „Testy krzyżowe”).
+
+## EPIC-32 – UX i dostępność stanowiska agenta
+
+**Ukończone 4/6** (⬜ nie rozpoczęte: 2) — status epiku: 🔧 W toku (część FE/BE w `TASKS-FRONTEND.md`/`TASKS-BACKEND.md`; tu sześć ticketów DB: DB-089 ✅, DB-096 ✅ (V147), DB-097 ✅ (V148), DB-099 ✅ (V150; tura 77, założony i zamknięty w tej samej turze), DB-088 ⬜ backlog, DB-098 ⬜ backlog (tura 73); numery DB-096/DB-097 dołożone w turze 72, 2026-11-07, i wchodzą od razu jako ✅)
+
+**Uwaga z tury 72 (2026-11-07, z CR BE-159/BE-156 — POZA ZAKRESEM V147; do uwzględnienia w tym tickecie, EPIC-31):** migracja V147 (DB-096 ✅) wykonuje `UPDATE queue ... WHERE max_concurrent_contacts_per_agent = 1`, a `queue` ma FORCE RLS. Przy Flyway uruchamianym rolą bez BYPASSRLS (po przejściu na rolę `cc_app`, BE-148) takie migracje DANYCH dotkną 0 wierszy BEZ błędu (brak `app.current_tenant_id`). Wymóg dla DB-083/BE-148: (a) rola migracyjna z BYPASSRLS (spójnie z korektą z tury 34) albo (b) guard `DO $$` w migracjach aktualizujących dane pod FORCE RLS (`RAISE EXCEPTION`, gdy `NOT rolbypassrls` i nie superuser, lub kontrola liczby zaktualizowanych wierszy). Inwentarz takich migracji zacząć od V147.
+
+**Dopisek (tura 75 cd., BE-216 ✅):** wymaganie wynikające z BE-216 — strażnik CDC ETL czyta `pg_stat_activity` (`xact_start`/`backend_xid` sesji piszących innych ról). Rola aplikacji `cc_app` / rola ETL musi mieć `GRANT pg_read_all_stats` (albo wszyscy writerzy tabel CDC muszą działać jako ta sama rola), inaczej strażnik degraduje się do samego okna bezpieczeństwa (WARN przy starcie). Do uwzględnienia w pkt 1 (role/GRANT-y) i w teście pod rolą ograniczoną; rekomendacja `idle_in_transaction_session_timeout` dla roli aplikacji. Status DB-083 bez zmian (⬜); powiązane: BE-216 ✅, BE-150.
+
+**Dopisek (tura 77, DB-090 ✅ — wynik CR DB-S1):** `V149` (DB-090 ✅) nadaje GRANT DML na `shedlock` dla `app_user`/`cc_app` WARUNKOWO (rola musi istnieć w chwili migracji). **DoD DB-083:** przy przejściu produkcji na `cc_app` jawnie nadać `GRANT SELECT, INSERT, UPDATE, DELETE ON shedlock TO cc_app` (jeśli rola powstała po V149) i dodać do testu pod rolą ograniczoną sprawdzenie, że `JdbcTemplateLockProvider` zakłada/odnawia/zwalnia blokadę — inaczej wszystkie joby `@SchedulerLock` (BE-171 ✅/BE-172 ✅) po cichu przestaną działać (log ERROR, `throwUnexpectedException=false`). Status DB-083 bez zmian (⬜); powiązane: DB-090 ✅, BE-171 ✅, BE-148.
+
+### DB-089 – Kolumna `app_user.status_changed_at`: trwałe źródło czasu rozpoczęcia bieżącego statusu agenta (`statusSince`, BE-153)
+
+**Typ:** Schema (migracja DDL, dodanie kolumny)
+**Priorytet:** Should Have
+**Złożoność:** S (jedna kolumna nullable, bez backfillu i bez indeksu)
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-11-04, migracja `V144__app_user_status_changed_at.sql`)
+**Blokuje:** BE-153 (`statusSince` w `GET /users/me` i w zdarzeniu WS `AGENT_STATUS_CHANGED`) → FE-130
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta
+**Wykonawca:** `db-schema-architect`
+
+**Kontekst:** BE-153 wymaga trwałego czasu rozpoczęcia bieżącego statusu agenta, aby licznik przerwy w UI przeżywał przeładowanie strony. Tabela użytkowników to `app_user` (V003; encja `AppUser`; tabela o nazwie `users` nie istnieje), kolumna `status` `VARCHAR(50) NOT NULL`. Brak znacznika zmiany statusu; `updated_at` jest bezużyteczny, bo `trg_app_user_updated_at` aktualizuje go przy KAŻDYM UPDATE (dane osobowe, `last_login_at`, umiejętności itd.). Status w Redis ma TTL 8 h, a historii statusów nie ma — to zamknęło wariant „tylko Redis”.
+
+**Zrealizowano:**
+- `ALTER TABLE app_user ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMPTZ NULL` + `COMMENT ON COLUMN`; `SET LOCAL lock_timeout = '5s'`; migracja idempotentna.
+- **Semantyka:** `status_changed_at` = moment rozpoczęcia AKTUALNEJ wartości `status`, ustawiany przez aplikację (BE-153) przy każdej zmianie statusu, także przez `AgentBreakActivator`. `NULL` = „nieznane” → API zwraca `statusSince = null`, frontend wraca do czasu klienta.
+- **Bez backfillu (świadomie):** brak wiarygodnego źródła historycznego; skopiowanie `updated_at` publikowałoby fałszywe „od kiedy”, co jest gorsze niż jawne „nieznane”. Istniejące wiersze pozostają `NULL` do najbliższej zmiany statusu.
+- **Bez `DEFAULT`:** `DEFAULT NOW()` oznaczałby sztuczną wartość (czas wdrożenia) dla wszystkich istniejących wierszy; bez DEFAULT `ADD COLUMN` jest operacją na samych metadanych.
+- **Bez indeksu:** wartość jest czytana razem z wierszem po `user_id` / z już załadowanego principala; żadne zapytanie nie filtruje ani nie sortuje po tej kolumnie, a indeks tylko podnosiłby koszt zapisu przy każdej zmianie statusu.
+- **RLS / triggery:** bez zmian — polityki `pol_app_user_*` są niezależne od kolumn (warunek na `tenant_id`), FORCE RLS pozostaje; jedyny trigger (`trg_app_user_updated_at`) dotyka tylko `updated_at`; `app_user` nie jest partycjonowana; `ADD COLUMN` zachowuje właściciela i ACL.
+
+**Kryteria akceptacji:**
+- [x] Kolumna `app_user.status_changed_at TIMESTAMPTZ NULL`, bez DEFAULT, z komentarzem
+- [x] Brak backfillu, brak indeksu — uzasadnienie w nagłówku migracji
+- [x] Składnia zwalidowana na lokalnym PostgreSQL w `BEGIN … ROLLBACK` (baza lokalna bez zmian)
+- [x] `mvn verify -pl app` zielone (migracja V144 stosowana w Testcontainers) — potwierdzone w turze 66 przy BE-153: 2918 testów, 0 F, 0 E, 1 pominięty; `CR-BACKEND.md` „Review: BE-153 + BE-154 (+ DB-089)” APPROVE 4,5/5
+
+**Nie wchodzi w zakres:** logika ustawiania kolumny i DTO (BE-153), historia statusów, raportowanie czasu w statusach, zmiany RLS.
+**Zależności (zaktualizowane w turze 66):** `Zależy od` brak; `Blokuje` BE-153 (✅ ukończony 2026-11-04, tura 66; kolumna ustawiana przez `AppUser.changeStatus` i natywny UPDATE dialera) → FE-130 (✅); następniki: BE-165 ✅, BE-166 ✅ (publikacja zdarzeń statusu; tura 70, 2026-11-06, bez migracji); w backlogu: BE-204 (Redis `session:agent:*` po dialerze).
+
+---
+
+### DB-094 – Kolumna `email_message.eml_s3_key`: klucz S3 archiwum EML per wiadomość (follow-upy w wątku e-mail)
+
+**Typ:** Schema (migracja DDL, dodanie kolumny do tabeli partycjonowanej)
+**Priorytet:** Must Have (bugfix)
+**Złożoność:** S (jedna kolumna nullable, bez backfillu i bez indeksu)
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-11-04, tura 68; migracja `V145__email_message_eml_s3_key.sql`, `mvn verify` 2969 testów, 0 F, 1 pominięty)
+**Blokuje:** BE-164 ✅ (EML per wiadomość w `EmailFollowUpJoiner` / `EmailContactCreator`), DB-095 ✅ (funkcje RODO czytają kolumnę); następnik: BE-196 (retencja EML odpowiedzi)
+**Epic:** bez epiku (bugfix `fix/email-thread-preview-eml`)
+**Wykonawca:** `db-schema-architect`
+
+**Kontekst:** kontakt EMAIL może mieć wiele wierszy `email_message` (odpowiedzi dołączane przez `EmailFollowUpJoiner` po `In-Reply-To`), a plik EML powstawał tylko dla pierwszej wiadomości (klucz w `contact.recording_url`). Decyzja produktowa: każda wiadomość ma własny EML; `contact.recording_url` nadal wskazuje EML pierwszej wiadomości.
+
+**Zakres:** `ALTER TABLE email_message ADD COLUMN IF NOT EXISTS eml_s3_key TEXT NULL` + `COMMENT ON COLUMN`; `SET LOCAL lock_timeout`. Typ `TEXT` jak `contact.recording_url`. Operacja tylko na metadanych (bez DEFAULT, bez przepisania tabeli), propaguje się na wszystkie partycje, w tym `email_message_default`, i na przyszłe (`create_email_message_partition` używa `PARTITION OF`).
+**Bez backfillu (świadomie):** stary `NULL` na najwcześniejszej wiadomości kontaktu = fallback do `contact.recording_url` po stronie backendu. **Bez indeksu:** odczyt po PK. RLS, trigger `message_at`, widoki i funkcje RODO bez zmian; brak tabel archiwalnych odwzorowujących `email_message`.
+
+**Kryteria akceptacji:**
+- [x] Kolumna `email_message.eml_s3_key TEXT NULL` bez DEFAULT, z komentarzem, widoczna na wszystkich partycjach
+- [x] Składnia zwalidowana w `BEGIN … ROLLBACK` na lokalnym PostgreSQL (zrobione 2026-11-04, baza bez zmian)
+- [x] `mvn verify -pl app` zielone (migracja V145 w Testcontainers)
+
+**Ryzyko (zaadresowane w BE-164 ✅):** purge wiersza `email_message` usuwa także obiekt S3 wskazany przez `eml_s3_key` (`purgeRows`, `RecordingRetentionJob`); luka retencji nagrań → BE-196.
+**Notatka wykonania (2026-11-04, tura 68):** Odpowiedzi dołączone przez `In-Reply-To` PRZED poprawką (do 2026-11-04) nie mają własnego EML (`eml_s3_key = NULL`). Backfillu nie będzie — decyzja świadoma; endpoint EML zwraca dla nich 404, a podgląd wątku `emlAvailable = false`. Wyjątek: najstarsza wiadomość kontaktu korzysta z fallbacku do `contact.recording_url`.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-164 ✅, DB-095 ✅; powiązane: BE-196, BE-197 (ewentualny indeks `(tenant_id, contact_id, message_at)` — osobny ticket DB do założenia przy realizacji BE-197, kolejny wolny: DB-096).
+
+---
+
+### DB-095 – Funkcje RODO (`anonymize_customer`, `export_customer_data`) obejmują `email_message.eml_s3_key`
+
+**Typ:** Schema (migracja funkcji PL/pgSQL, `CREATE OR REPLACE` bez zmiany sygnatur)
+**Priorytet:** Must Have (bugfix RODO — EML zawiera PII: adresy, temat, treść, załączniki)
+**Złożoność:** S (trzy małe hunki w każdej z dwóch funkcji, reszta skopiowana 1:1)
+**Zależy od:** DB-094 ✅ (kolumna z V145), BE-164 ✅ (EML per wiadomość — źródło wartości `eml_s3_key`)
+**Status:** ✅ Ukończone (2026-11-04, tura 68; migracja `V146__gdpr_functions_include_email_message_eml_s3_key.sql`, review `db-schema-architect` OK; test `GdprEmlKeyFunctionsTest`; `mvn verify` 2969 testów, 0 F, 1 pominięty)
+**Blokuje:** brak
+**Epic:** bez epiku (bugfix `fix/email-thread-preview-eml`)
+**Wykonawca:** `db-schema-architect` (review), `backend-dev-expert` (autor SQL)
+
+**Kontekst:** po V145 plik EML istnieje dla każdej wiadomości, a `anonymize_customer` (V098) zbierał do czyszczenia S3 tylko `contact.recording_url` i `attachments[*].s3_key`, więc EML-e osoby anonimizowanej przetrwałyby art. 17; `export_customer_data` (V095) nie wykazywał ich w manifeście `s3_keys` (art. 15).
+
+**Zakres:**
+- `anonymize_customer`: `eml_s3_key` w zbiorze `s3_keys` (zbierane PRZED mutacją), `UPDATE email_message` ustawia `eml_s3_key = NULL`, predykat „jeszcze do zanonimizowania” (dry-run i UPDATE) obejmuje `eml_s3_key IS NOT NULL` (idempotencja, dry-run == real).
+- `export_customer_data`: `eml_s3_key` w `s3_keys`.
+- Sygnatury, typ zwracany, `LANGUAGE`, `STABLE` (export), brak `SECURITY DEFINER`, właściciel, brak jawnych GRANT — bez zmian (zweryfikowane vs katalog).
+
+**Kryteria akceptacji:**
+- [x] Ciała V146 różnią się od aktualnych definicji (V098/V095 = stan żywej bazy) wyłącznie zamierzonymi hunkami
+- [x] Dry-run `BEGIN … ROLLBACK` V145+V146 na lokalnej bazie OK; `anonymize_customer(dry_run=true/false)` i `export_customer_data` na realnym kliencie: klucze EML w `s3_keys`, po anonimizacji `eml_s3_key` = NULL, drugie wywołanie = liczniki 0 (zrobione 2026-11-04)
+- [x] Test integracyjny (Testcontainers): wiadomość z `eml_s3_key` → klucz w `s3_keys` eksportu i anonimizacji, po anonimizacji NULL, idempotencja
+- [x] `mvn verify -pl app` zielone; istniejące testy `AnonymizeCustomerExtensionTest` / eksportu bez regresji
+
+**Ryzyko:** sprzątanie S3 po stronie Javy (`GdprServiceImpl#cleanupS3Objects`) musi akceptować klucze `eml_s3_key` (schemat `{tenantId}/...` — wg autora pokryty allow-listą); purge wiersza `email_message` (retencja) usuwa obiekt S3 po stronie Javy od BE-164 ✅; luka retencji nagrań → BE-196.
+**Zależności (tura 68):** `Zależy od` DB-094 ✅, BE-164 ✅; `Blokuje` brak; powiązane: BE-196.
+
+---
+
+### DB-088 – Indeks częściowy pod `findActiveContactsForAgent` (BE-157): brak pruningu partycji `contact` w `GET /api/agent/me/active-contacts`
+
+**Typ:** Perf (migracja indeksu na tabeli partycjonowanej) — ticket profilaktyczny, bramkowany wolumenem
+**Priorytet:** Could Have (przy obecnym wolumenie bez problemu; podnieść do Should Have po wyzwalaczu)
+**Złożoność:** M (indeks na tabeli partycjonowanej + decyzja o wdrożeniu bez blokady zapisu + pomiar na scratch)
+**Zależy od:** BE-157 ✅ (ukończony 2026-10-31, commit `fcb8fe5a`; endpoint `GET /api/agent/me/active-contacts`, `ContactRepository#findActiveContactsForAgent`; zależność spełniona — ticket pozostaje ⬜ wyłącznie z powodu wyzwalacza wolumenowego)
+**Status:** ⬜ Nie rozpoczęte (założony 2026-10-31, tura po BE-157; wyzwalacz wolumenowy poniżej)
+**Blokuje:** brak
+**Powiązane (tura 72):** DB-097 ✅ (V148) — częściowa realizacja, zob. „Notatka z tury 72”; BE-156 ✅, BE-159 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; brak numerowanego epiku wydajności w tym pliku — spójnie z BE-157, z którego ticket wynika; mianownik tabeli DB: nowy wiersz EPIC-32 = 0/1)
+**Wykonawca:** `db-schema-architect` (+ `test-suite-expert` dla testu planu/propagacji indeksu)
+
+**Wyzwalacz realizacji (nie robić wcześniej):** (a) czas odpowiedzi `GET /api/agent/me/active-contacts` p95 powyżej uzgodnionego progu (propozycja: 50 ms po stronie DB) albo (b) liczba partycji `contact` / wolumen historii pojedynczego agenta, przy którym `EXPLAIN (ANALYZE)` obu zapytań przekracza kilka ms na partycję. Do tego czasu ticket zostaje w backlogu.
+
+**Kontekst:** BE-157 dodał endpoint odtwarzający karty kontaktów agenta po przeładowaniu. `ContactRepository#findActiveContactsForAgent` wykonuje dwa zapytania JPQL z jawnym `tenant_id` + `agent_id` (plus RLS): (1) otwarte `status IN ('ASSIGNED','ACTIVE','ON_HOLD')` z `LIMIT` (`ORDER BY assigned_at ASC NULLS LAST, created_at, contact_id`); (2) ACW — `status = 'COMPLETED' AND disposition_code IS NULL AND channel = 'PHONE' AND ended_at IS NOT NULL AND ended_at >= now() - okno` (domyślnie 12 h), `ORDER BY ended_at DESC, contact_id`, na pozostałą pojemność (limit 20). `EXPLAIN` na bazie local-demo (453 wiersze, 2026-10-31): `contact` jest partycjonowana RANGE po `started_at` (12 partycji + `contact_default`), zapytania NIE mają predykatu po `started_at`, więc **brak pruningu — dotykane są wszystkie partycje**. W każdej planer używa `idx_contact_agent_history (tenant_id, agent_id, started_at DESC) WHERE agent_id IS NOT NULL` (Index Cond tenant + agent), a status/dyspozycja/kanał/`ended_at` to dopiero filtr — koszt rośnie liniowo z liczbą partycji i z całą historią agenta (nie z liczbą kontaktów aktywnych). Małe partycje → Seq Scan.
+
+**Zweryfikowane w migracjach (`backend/src/main/resources/db/migration`, stan V143):**
+- `idx_contact_agent_history` — V007 (`ON contact (tenant_id, agent_id, started_at DESC) WHERE agent_id IS NOT NULL`); V093 usunął duplikat `idx_contact_tenant_agent_date` i zostawił tę nazwę.
+- `idx_contact_tenant_status` — V007, odtworzony w V025: `ON contact (tenant_id, status) WHERE status IN ('QUEUED','ACTIVE','ON_HOLD')`. **Nie zawiera `ASSIGNED`** (status dodany w V046, indeksu nie przebudowano) i nie ma `agent_id` — nie obsługuje zapytania (1) ani (2). Uwaga: to osobne, istniejące zaniedbanie (ASSIGNED poza indeksem aktywnych); decyzję o jego poszerzeniu podjąć w tym tickecie albo wydzielić (nie przesądzać).
+- Dozwolone statusy (`chk_contact_status`, ostatnio V073): `IVR, QUEUED, ASSIGNED, ACTIVE, ON_HOLD, COMPLETED, ABANDONED, ERROR, NOT_REACHED, TRANSFERRED` (V046/V056/V060/V073).
+- Partycjonowanie: V007 (`PARTITION BY RANGE (started_at)`, partycje miesięczne, `contact_default`), funkcja `create_contact_partition(INT, INT)` tworzy partycję przez `CREATE TABLE … PARTITION OF contact` (V007; wywoływana z `create_next_month_partitions` V014 i V088) — **partycja utworzona tym poleceniem automatycznie dziedziczy wszystkie indeksy rodzica**, więc indeks założony na rodzicu obejmie przyszłe partycje bez zmiany funkcji. V088 ma bezpiecznik/ATTACH dla `contact_default`.
+
+**Opis / zakres:**
+1. **Indeks(y) częściowy(e) na `contact` (rodzic)** — nazwy i definicję ustalić po pomiarze; kandydaci (ocena wariantów niżej).
+2. **Wdrożenie na tabeli partycjonowanej:** w projekcie indeksy zakładano jako `CREATE INDEX` na rodzicu (V007/V025) — w transakcji Flyway to blokada `SHARE` na rodzicu i każdej partycji (blokuje zapisy `contact`, tabela gorąca). V093 zaznacza: `DROP INDEX CONCURRENTLY` na indeksie partycjonowanym nie jest możliwy; dla dużego wolumenu zalecany ręczny krok DBA: `CREATE INDEX … ON ONLY contact (…)` (indeks rodzica nieważny, bez skanu) + `CREATE INDEX CONCURRENTLY` na każdej partycji (łącznie z `contact_default`) + `ALTER INDEX parent ATTACH PARTITION child` (rodzic staje się ważny po dołączeniu wszystkich). Migracja Flyway MUSI być idempotentna (`IF NOT EXISTS` / guard w `pg_class`/`pg_index`) i użyć `SET LOCAL lock_timeout` (wzór V093); przy małym wolumenie dopuszczalny zwykły `CREATE INDEX` na rodzicu poza szczytem ruchu — decyzja zależna od pomiaru czasu budowy na scratch.
+3. **Dziedziczenie przez nowe partycje:** test (i kryterium), że partycja utworzona przez `create_contact_partition` po migracji ma odpowiednik indeksu (`pg_inherits` / `pg_index.indisvalid`) oraz że `contact_default` go ma. Nie zmieniać `create_contact_partition`, o ile test to potwierdza.
+4. **Pomiar przed/po:** `EXPLAIN (ANALYZE, BUFFERS)` obu zapytań na scratch o realistycznym wolumenie (propozycja: ≥ 500 tys. wierszy `contact`, 20+ tenantów, 24+ partycje, agent z wieloletnią historią, w tym dużo `COMPLETED` bez dyspozycji nie-PHONE); porównanie liczby trafionych buforów i czasu. Pomiar rolą `BYPASSRLS` z jawnym GUC / uwaga na RLS (zob. pułapki skryptów pomiarowych).
+
+**Warianty (ocena):**
+- **A (rekomendowany): jeden indeks częściowy** `(tenant_id, agent_id, ended_at DESC)` z `WHERE status IN ('ASSIGNED','ACTIVE','ON_HOLD') OR (status = 'COMPLETED' AND disposition_code IS NULL)`. Plusy: jeden obiekt, mały (obejmuje tylko wiersze otwarte i „niedomknięte”), pokrywa oba zapytania, koszt zapisu niski (wiersz wypada z indeksu po nadaniu dyspozycji/zamknięciu). Minusy: kolejność kolumn/`ended_at` pod ACW nie służy zapytaniu (1) (sort w pamięci na ≤ kilku wierszach — pomijalny); wiersze `COMPLETED` bez dyspozycji, które nigdy jej nie dostaną (np. kanały bez dyspozycji), zostają w indeksie na stałe — rośnie z historią (ryzyko R2; mitygacja: wariant C lub okno po `ended_at`).
+- **B: dwa osobne indeksy częściowe** — (1) `(tenant_id, agent_id) WHERE status IN ('ASSIGNED','ACTIVE','ON_HOLD')` — minimalny, praktycznie stały rozmiar; (2) `(tenant_id, agent_id, ended_at DESC) WHERE status = 'COMPLETED' AND disposition_code IS NULL AND channel = 'PHONE'` — dokładne dopasowanie do ACW i `ORDER BY ended_at DESC`. Plusy: najlepsze plany i najmniejsze indeksy; Minusy: dwa obiekty do utrzymania × (liczba partycji), predykat `channel='PHONE'` trwale wiąże indeks z regułą biznesową BE-157 (zmiana reguły ACW = nowa migracja).
+- **C (wariant po stronie BE, wymaga decyzji, NIE przesądzać):** dolna granica po `started_at` w zapytaniach (np. `started_at >= now() - N dni`, N ≥ okno ACW + margines na kontakty długie/`ON_HOLD`), by partition pruning ciął partycje — działa bez nowego indeksu lub razem z A/B (wtedy zapytanie dotyka kilku ostatnich partycji, nie wszystkich). Koszt: reguła „kontakt otwarty starszy niż N dni nie wraca w liście” (kontakt `ASSIGNED/ACTIVE/ON_HOLD` zawieszony dłużej niż N dni znikałby z odtwarzania) — to zmiana semantyki BE-157, decyzja właściciela; implementacja po stronie `backend-dev-expert` (osobny ticket BE, jeśli wybrany).
+- **D (odrzucony):** poszerzenie istniejącego `idx_contact_tenant_status` o `agent_id` — zmienia indeks używany przez dashboard RT/V016, nie rozwiązuje ACW, ryzyko regresji innych zapytań.
+- **Rekomendacja:** A (lub B, jeśli pomiar pokaże, że ACW wymaga `ended_at DESC` bez sortu przy dużej liczbie niedomkniętych), ewentualnie w połączeniu z C po decyzji właściciela. Ostateczny wybór po pomiarze na scratch, nie z góry.
+
+**Numer migracji:** kolejny wolny numer ustalić W MOMENCIE REALIZACJI (sprawdzić `flyway_schema_history` żywej bazy ORAZ wszystkie gałęzie; ostatni znany plik w repo: V143). Nie edytować zastosowanych migracji — tylko nowy plik `V{n}__…`.
+
+**Kryteria akceptacji:**
+- [ ] Zmierzone `EXPLAIN (ANALYZE, BUFFERS)` obu zapytań przed i po na danych o realistycznym wolumenie (scratch, nie local-demo), z liczbami (bufory, czas, liczba partycji) zapisanymi w tickecie
+- [ ] Nowy indeks jest faktycznie używany w planie obu zapytań (Index/Bitmap Scan po nowym indeksie, na każdej dotkniętej partycji); bez Seq Scan na partycjach powyżej progu małych tabel
+- [ ] Brak regresji zapisu: pomiar kosztu INSERT/UPDATE statusu (`pgbench`/skrypt) w granicach ustalonego progu (np. ≤ 5%); brak nowych blokad dłuższych niż `lock_timeout` przy wdrożeniu
+- [ ] Nowe partycje (`create_contact_partition`) oraz `contact_default` dziedziczą indeks (test migracyjny: `pg_inherits` + `indisvalid`); indeks rodzica ważny (`indisvalid = true`)
+- [ ] Migracja idempotentna; nie zmienia istniejących indeksów (`idx_contact_agent_history`, `idx_contact_tenant_status`) ani `chk_contact_status`; decyzja o `ASSIGNED` w `idx_contact_tenant_status` zapisana (zrobione tu albo wydzielone)
+- [ ] Test (Testcontainers, wzór pre/post lub „pojedyncza świeża baza”) obejmujący: obecność indeksu, propagację na partycje, plan zapytania (np. `PostgresTestDatabase#explainUsesIndexOrItsPartitionChildren`)
+- [ ] `mvn verify -pl app` zielone (JDK 21), w tym dotychczasowe `ContactRepositoryActiveContactsIntegrationTest` bez zmian semantyki wyników
+- [ ] Dokumentacja `documentation/tech/06-database.md` (nowy indeks, powód, wariant) oraz aktualizacja `PROGRESS.md` po realizacji
+
+**Testy:** integracyjny test migracji (obecność/ważność/propagacja indeksu, idempotencja), test planu na danych syntetycznych (symulacja dziesiątek tenantów i kilkunastu partycji — plan na małych dev-partycjach jest niedeterministyczny), regresja `ContactRepositoryActiveContactsIntegrationTest` i `ContactActiveContactsLookupFallbackIntegrationTest`.
+
+**Ryzyka / uwagi:** (R1) `CREATE INDEX` na rodzicu w transakcji Flyway blokuje zapisy `contact` na czas budowy — mitygacja: `ON ONLY` + `CONCURRENTLY` per partycja jako krok DBA przy dużym wolumenie, `lock_timeout`; (R2) wiersze `COMPLETED` bez dyspozycji nigdy nieuzupełnione zostają w indeksie A — monitorować rozmiar, ewentualnie wariant B/C; (R3) predykat częściowy musi być **dosłownie implikowany** przez WHERE zapytania (planer nie dowodzi `channel='PHONE'` z innego warunku; parametryzowane `IN` w JPQL nie psuje dopasowania, bo statusy są literałami) — sprawdzić na planie generycznym (`force_generic_plan`); (R4) każda zmiana reguł BE-157 (lista statusów otwartych, kanał ACW) wymaga nowej migracji indeksu — dopisać komentarz na indeksie (`COMMENT ON INDEX`) z odnośnikiem do `findActiveContactsForAgent`; (R5) przy zmianie pruningu (wariant C) sprawdzić interakcję z partycją `contact_default` (kontakty ze starym/przyszłym `started_at`).
+**Nie wchodzi w zakres:** zmiana kodu Javy/JPQL (wariant C = osobny ticket BE po decyzji), przebudowa `idx_contact_tenant_status` (chyba że świadomie włączona — patrz kryteria), zmiana partycjonowania `contact`, zmiany RLS/uprawnień, nowy endpoint.
+**Zależności:** `Zależy od` BE-157 ✅ (zapytania i reguły ACW; BE-157 ukończony 2026-10-31, tura 64); `Blokuje` brak; powiązane: DB-055/V093 (porządek indeksów `contact`), V088/V014 (maszyneria partycji).
+**Dopisek (tura 74, BE-210 ✅):** sweeper obecności agenta (`AgentPresenceSweeper`) dla statusu `BUSY` sprawdza istnienie kontaktu PHONE w `ACTIVE`/`ON_HOLD` danego agenta (reguła osieroconego `BUSY` po 10 min) — zapytanie o tym samym kształcie co `findActiveContactsForAgent` (tenant + agent + status). Przy dużej liczbie partycji `contact` ten sam indeks częściowy (DB-088/V148) przyspieszy również tę kontrolę; przy realizacji DB-088 uwzględnić ją w teście planu. Bez zmian wyzwalacza. Powiązane: BE-210 ✅, BE-217.
+
+**Notatka z tury 72 (2026-11-07) — DB-088 CZĘŚCIOWO zrealizowany przez V148 (DB-097 ✅):** migracja `V148__contact_open_async_count_index.sql` założyła `idx_contact_open_async_count ON contact (tenant_id, agent_id, queue_id) WHERE status IN ('ASSIGNED','ACTIVE','ON_HOLD')` (pod `OPEN_ASYNC_COUNT_SQL` z BE-156/BE-159). Ma ten sam predykat i te same wiodące kolumny co wariant B(1) z tego ticketu, więc **zapytanie (1) z BE-157 (otwarte kontakty agenta) jest pokryte** — nie zakładać drugiego indeksu pod to zapytanie. **Pozostaje otwarte (ticket nadal ⬜, nadal bramkowany wolumenem):** (a) część ACW — zapytanie (2): `status = 'COMPLETED' AND disposition_code IS NULL AND channel = 'PHONE'`, sortowanie `ended_at DESC` (wariant B(2) albo A zawężony do ACW); (b) wariant C (dolna granica po `started_at` w zapytaniach BE-157, pruning partycji) — wymaga decyzji właściciela. Pomiar `EXPLAIN (ANALYZE, BUFFERS)` z kryteriów akceptacji dotyczy teraz tylko ACW i ewentualnie sprawdzenia, że zapytanie (1) faktycznie używa V148. Ostatni znany plik migracji w repo: V148.
+**Dopisek (tura 78, DB-100 ✅):** V151 dołożyła na `contact` indeks częściowy `idx_contact_agent_phone_load (tenant_id, agent_id) WHERE agent_id IS NOT NULL AND status IN (QUEUED, ASSIGNED, ACTIVE, ON_HOLD)`, który częściowo dubluje `idx_contact_open_async_count` (V148/DB-097). Przy rozstrzyganiu DB-088 (pomiar na scratch) ZAKRES OBEJMUJE KONSOLIDACJĘ: zostawić jeden z dwóch indeksów lub uzasadnić oba liczbami (koszt zapisu vs pokrycie zapytań PHONE/async). Powiązane: DB-100 ✅, DB-091.
+
+### DB-096 – Domyślny limit `queue.max_concurrent_contacts_per_agent` = 3 i podniesienie istniejących wartości 1→3 (V147, BE-156)
+
+**Typ:** Schema / dane (migracja: `SET DEFAULT` + `UPDATE`)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak (decyzja właściciela 2026-11-07; wymagana przez BE-156)
+**Status:** ✅ Ukończone (2026-11-07, tura 72; `V147__queue_max_concurrent_contacts_default_3.sql`; plik w repo, niezacommitowany; stan żywej bazy nieweryfikowany w tej turze)
+**Blokuje:** BE-156 ✅ (bez V147 egzekwowanie limitu obcięłoby każdego agenta do jednego kontaktu async)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta
+**Wykonawca:** `db-schema-architect` / `backend-dev-expert`
+
+**Kontekst:** kolumna `queue.max_concurrent_contacts_per_agent` (V008, `INT NOT NULL DEFAULT 1`, `chk_queue_max_concurrent CHECK > 0`) nie była egzekwowana. Od BE-156 routing traktuje ją jako limit otwartych kontaktów ASYNC (EMAIL/CHAT/SOCIAL) agenta w kolejce; telefon jest poza limitem (status `BUSY`).
+
+**Zrealizowano:** `ALTER COLUMN ... SET DEFAULT 3` (tylko metadane), `UPDATE queue SET ... = 3 WHERE ... = 1` (wartości inne niż 1 — świadomie ustawione przez admina — nietknięte; kolejki celowo ustawione na 1 są nieodróżnialne od starego domyślnego i też zostają podniesione), `COMMENT ON COLUMN`. Migracja idempotentna; wyzwala `trg_queue_updated_at` (zmiana `updated_at` — bez znaczenia biznesowego).
+
+**Kryteria akceptacji:**
+- [x] Domyślna wartość kolumny = 3, istniejące 1 → 3, CHECK `> 0` spełniony
+- [x] Migracja idempotentna, bez przepisywania tabeli
+- [x] `mvn verify -pl app` zielone (3069 testów, 0 F, 0 E, 1 pominięty; V147 stosowana w Testcontainers)
+- [ ] Guard przy Flyway rolą bez BYPASSRLS — **POZA ZAKRESEM** (CR 2026-11-07, nit): uwaga przeniesiona do EPIC-31 (BE-148, DB-083)
+
+**Ryzyka:** (R1) `UPDATE` pod FORCE RLS zakłada rolę z BYPASSRLS (dziś: tak); po `cc_app` dotknie 0 wierszy bez błędu — zob. BE-148/DB-083.
+**Nie wchodzi w zakres:** zmiana kodu (BE-156), zmiana limitów na froncie (FE-163).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-156 ✅; powiązane: DB-097 ✅, FE-163, DB-083, BE-148.
+
+### DB-097 – Indeks częściowy `idx_contact_open_async_count` pod liczenie zajętych slotów async (V148, BE-156/BE-159)
+
+**Typ:** Perf (indeks częściowy na tabeli partycjonowanej)
+**Priorytet:** Should Have (should-fix #1 z code review BE-159/BE-156)
+**Złożoność:** S
+**Zależy od:** brak (kontekst: BE-156, BE-159 — `ContactRepository.OPEN_ASYNC_COUNT_SQL`)
+**Status:** ✅ Ukończone (2026-11-07, tura 72; `V148__contact_open_async_count_index.sql`; plik w repo, niezacommitowany; stan żywej bazy nieweryfikowany w tej turze)
+**Blokuje:** brak (BE-156 ✅ uznane za gotowe po tej migracji — CR should-fix #1 RESOLVED)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta
+**Wykonawca:** `db-schema-architect` / `backend-dev-expert`
+
+**Kontekst:** COUNT otwartych kontaktów async agenta w kolejce działa POD `pg_advisory_xact_lock(tenant:agent)`; zapytanie nie ma `started_at`, więc brak pruningu partycji. Istniejące indeksy nie pasują (`idx_contact_tenant_status` bez `ASSIGNED` i `agent_id`; `idx_contact_agent_history` przechodzi całą historię agenta).
+
+**Zrealizowano:** `CREATE INDEX IF NOT EXISTS idx_contact_open_async_count ON contact (tenant_id, agent_id, queue_id) WHERE status IN ('ASSIGNED','ACTIVE','ON_HOLD')`; `SET LOCAL lock_timeout = '10s'`; komentarz indeksu; opis kroku DBA (`ON ONLY` + `CONCURRENTLY` per partycja) dla dużego wolumenu; nowe partycje dziedziczą indeks (`create_contact_partition` bez zmian); rollback: `DROP INDEX IF EXISTS`.
+
+**Kryteria akceptacji:**
+- [x] Indeks istnieje, predykat = zbiór „otwartych” (ten sam co BE-157), idempotencja
+- [x] `mvn verify -pl app` zielone (3069 testów, 0 F, 0 E, 1 pominięty)
+- [ ] Pomiar `EXPLAIN (ANALYZE, BUFFERS)` na realistycznym wolumenie — nie wykonany (profilaktycznie; wspólny z DB-088)
+
+**Relacja z DB-088:** ten sam predykat i wiodące kolumny co wariant B(1) z DB-088 — **DB-088 CZĘŚCIOWO zrealizowany** (zapytanie o otwarte kontakty z BE-157 pokryte); zostaje ACW i wariant C (zob. „Notatka z tury 72” w DB-088).
+**Nie wchodzi w zakres:** ACW (DB-088), zmiany `idx_contact_tenant_status`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-156 ✅, BE-159 ✅, DB-088 (częściowo), DB-096 ✅.
+
+### DB-098 – [BRAMKOWANY WOLUMENEM] Indeksy wyrażeniowe `COALESCE(updated_at, created_at)` dla `contact` i `campaign_contact` pod zapytania CDC i lag ETL (BE-212)
+
+**Typ:** Perf (migracja indeksów, w tym na tabeli partycjonowanej `contact`) — ticket profilaktyczny, bramkowany wolumenem
+**Priorytet:** Should Have (PODNIESIONY w turze 74, 2026-11-08, z Could Have — po BE-213 ✅ każdy batch CDC to osobny skan z top-N sortem po wyrażeniu, do 20 skanów na cykl, a grupa remisów > limit jest przechodzona kursorem bez budżetu; zależność dla dużych backlogów; wyzwalacz wolumenowy poniżej nadal decyduje o terminie realizacji)
+**Złożoność:** M (indeks na tabeli partycjonowanej, `CREATE INDEX CONCURRENTLY` per partycja, pomiar `EXPLAIN` na scratch)
+**Zależy od:** BE-213 ✅ (kursor `(effective_ts, id)` i pętla batchy — patrz wyżej), BE-212 ✅ (nowe zapytania lagu `MIN(COALESCE(updated_at, created_at))` + `EXISTS` na `customer`; wspólne stałe `CONTACT_CDC_SOURCE`/`CAMPAIGN_CONTACT_CDC_SOURCE`)
+**Status:** ⬜ Nie rozpoczęte (założony 2026-11-07, tura 73; wyzwalacz wolumenowy poniżej)
+**Blokuje:** brak; powiązane: BE-213 (poprawka znacznika CDC — korzysta z tego samego wyrażenia w `ORDER BY`/`WHERE`), BE-212 ✅, DB-088 (inny indeks na `contact`, bramkowany wolumenem), BE-172, BE-215 ✅ (tura 75: ClickHouse DW — dedup przy odczycie, bez wpływu na indeksy Postgres)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; domena ETL/DW z EPIC-10 — epik pozostaje ✅ 5/5; spójnie z BE-212/BE-213; mianownik tabeli DB: wiersz EPIC-32 = 3/0/2)
+**Wykonawca:** `db-schema-architect` (+ `backend-dev-expert` przy cache w `getStatus`)
+
+**Wyzwalacz realizacji (nie robić wcześniej):** czas zapytania lagu lub fetch CDC (`EXPLAIN (ANALYZE, BUFFERS)`) powyżej kilkudziesięciu ms na wolumenie produkcyjnym albo zauważalny koszt `GET /api/admin/etl/status` w panelu admina.
+
+**Kontekst (CR BE-212, 2026-11-07):** grep migracji — brak jakiegokolwiek indeksu po `updated_at` dla `contact` (partycjonowana) i `campaign_contact`. Nowe zapytania lagu to pełny skan (MIN po wyrażeniu + EXISTS na `customer`), wołane co cykl (60 s) × 2 tabele × instancja oraz 2 skany przy KAŻDYM `GET` statusu ETL (`getStatus()` → `safeDataLag`); dla `lastSyncedAt = EPOCH` skan całości. Pre-existing fetch (`ORDER BY` po wyrażeniu) ma ten sam problem. `COALESCE(timestamptz, timestamptz)` jest IMMUTABLE, więc `CREATE INDEX … ON contact ((COALESCE(updated_at, created_at)))` jest dozwolony.
+
+**Zakres:**
+1. Indeks wyrażeniowy `((COALESCE(updated_at, created_at)))` dla `campaign_contact` oraz dla `contact` (tabela partycjonowana: indeks na tabeli nadrzędnej / `CONCURRENTLY` per partycja zgodnie z maszynerią partycji; pamiętać o partycjach tworzonych w przyszłości).
+2. Weryfikacja, że zapytania lagu i fetch faktycznie używają indeksu (wyrażenie w SQL identyczne z wyrażeniem indeksu — wspólne stałe z BE-212).
+3. Opcjonalnie (strona Java, jeśli pomiar wykaże potrzebę): cache wyniku lagu w `getStatus()` (30–60 s) albo pominięcie zapytania dla `lastSyncedAt == EPOCH`.
+
+**Kryteria akceptacji:**
+- [ ] Pomiar `EXPLAIN (ANALYZE, BUFFERS)` zapytań lagu i fetch przed/po na realistycznym wolumenie (scratch) — zapisany w tickecie
+- [ ] Migracja Flyway (nowy plik, bez edycji zastosowanych), `IF NOT EXISTS`, bez blokady zapisu na tabelach produkcyjnych (decyzja `CONCURRENTLY` udokumentowana)
+- [ ] Plan zapytań lagu używa nowego indeksu (test planu lub ręczny `EXPLAIN` dołączony do ticketu)
+- [ ] Brak regresji zapisu (narzut indeksu na `contact`/`campaign_contact` zmierzony lub uzasadniony)
+- [ ] `mvn verify -pl app` zielone (migracja przechodzi na świeżej bazie)
+
+**Ryzyka:** (R1) narzut zapisu na gorącej tabeli `contact`; (R2) indeks na partycjonowanej tabeli — czas budowy i blokady; (R3) numer migracji: ostatni znany plik V148 (sprawdzić przed utworzeniem).
+**Nie wchodzi w zakres:** zmiana modelu CDC (BE-213), logika alertów (BE-214).
+**Zależności:** `Zależy od` BE-212 ✅; `Blokuje` brak; powiązane: BE-213, DB-088.
+**Dopisek (tura 74, BE-213 ✅):** BE-213 przepisał pobieranie CDC na wspólną pętlę `runCdcLoop` z kursorem keyset `(effective_ts, id)`, ścisłym `> M`, oknem bezpieczeństwa `eff <= NOW() - safety-window` i do `max-batches-per-cycle` (20) batchy na cykl: każdy batch to osobne zapytanie z `ORDER BY` po wyrażeniu i `LIMIT` (top-N sort bez indeksu = skan całości przy każdym batchu), a grupa remisów większa niż limit nie ma budżetu. Indeks wyrażeniowy powinien obejmować też kolumnę rozstrzygającą remisy (para `(COALESCE(updated_at, created_at), id)` — sprawdzić przy realizacji, czy `id`/klucz partycji pasuje do kursora). Priorytet podniesiony do Should Have. Powiązane: BE-215 (agregaty ClickHouse — niezależne od indeksów Postgres), BE-216.
+**Dopisek (tura 75 cd. 2, BE-222 ✅):** BE-222 ✅ przeniósł stemplowanie `created_at`/`updated_at` writerów aplikacji (`campaign_contact`, `contact`) na bazę (`clock_timestamp()` / `NOW()`), bez migracji (najwyższa V148). Nie zmienia to potrzeby ani kształtu indeksów wyrażeniowych z tego ticketu; ticket nadal ⬜, bramkowany wolumenem. Następny wolny numer DB: DB-099 (bez zmian).
+**Dopisek (tura 76):** BE-223 ✅, BE-204 ✅, BE-207 ✅ nie wprowadzają migracji ani zmian schematu (najwyższa V148); BE-207 zmienia tylko zestaw statusów w zapytaniach (`OccupiedSlot`), więc nie wpływa na indeks `idx_contact_open_async_count` z DB-097 ✅ ani na zakres DB-088/DB-098 (oba nadal ⬜, bramkowane wolumenem). Liczniki DB bez zmian (87/0/8/3 = 98); następny wolny numer DB: DB-099.
+
+
+### DB-099 – Indeks częściowy `idx_email_message_eml_contact` na `email_message (tenant_id, contact_id, message_at) WHERE eml_s3_key IS NOT NULL` (V150, pod BE-196)
+
+**Typ:** Perf (indeks częściowy na tabeli partycjonowanej)
+**Priorytet:** Should Have (pod zapytania `RecordingRetentionJob.purgeEmlOnlyContacts`, BE-196)
+**Złożoność:** S
+**Zależy od:** BE-196 ✅ (zapytania `EXPIRED_EML_CONTACTS_SQL`), DB-094 ✅ (kolumna `email_message.eml_s3_key`)
+**Status:** ✅ Ukończone (2026-11-13, tura 77; `V150__email_message_eml_s3_key_partial_index.sql`; gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane; założony i zamknięty w tej samej turze; test planu w `RecordingRetentionEmlOnlyIntegrationTest` (EXPLAIN przycinania i użycia indeksu); stan żywej bazy nieweryfikowany)
+**Blokuje:** brak; powiązane: BE-226 (przepisanie `findTenantIdsWithEml`), DB-097 ✅, DB-094 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; jak BE-196/DB-094; mianownik tabeli DB: wiersz EPIC-32 = 4/0/2)
+**Wykonawca:** `db-schema-architect`
+
+**Zrealizowano:** indeks częściowy `idx_email_message_eml_contact ON email_message (tenant_id, contact_id, message_at) WHERE eml_s3_key IS NOT NULL` z propagacją na partycje (nowe partycje dziedziczą); dokumentacja `documentation/tech/06-database.md` §3.6.
+
+**Kryteria akceptacji:**
+- [x] Indeks istnieje na tabeli nadrzędnej i partycjach, predykat = `eml_s3_key IS NOT NULL`
+- [x] Plan zapytań BE-196 przycina partycje i używa indeksu (test EXPLAIN w `RecordingRetentionEmlOnlyIntegrationTest`)
+- [x] Dokumentacja `06-database.md` §3.6 zaktualizowana
+- [x] `mvn verify -pl app` zielone — po scaleniu 3359 testów, 0 F / 0 E / 1 pominięty
+
+**Ograniczenie (→ BE-226):** `findTenantIdsWithEml` nadal czyta cały indeks częściowy (PostgreSQL bez skip scan), raz dziennie.
+**Nie wchodzi w zakres:** indeks `idx_email_message_*` pod podgląd wątku (BE-197), zmiany `DB-098`.
+**Zależności:** `Zależy od` BE-196 ✅, DB-094 ✅; `Blokuje` brak; powiązane: BE-226, BE-197.
+
+## EPIC-33 – Skalowanie poziome i pojemność platformy
+
+**Ukończone 5/11** (✅ 5 · ⬜ nie rozpoczęte: 6) — status epiku: 🔧 W toku (poprawka po turze 83, BE-272, 2026-12-05: nowy DB-107 ⬜ (indeks wyrażeniowy `sip_call_id` na `contact`, bramkowany wolumenem; numer migracji przy realizacji; następny wolny DB-108); wcześniej poprawka po turze 83, BE-265, 2026-12-03: nowy DB-106 ⬜ (indeks pod `EXISTS` reguły BE-265, bramkowany wolumenem; V155 w chwili realizacji; następny wolny DB-107); wcześniej poprawka po turze 83, BE-237, 2026-12-03: DB-105 ✅ — V154 `scheduled_callback_failed_status` (CHECK statusu z `FAILED`) pod BE-237 ✅, numer nadany i zamknięty w tej samej turze; DB-101 NIEPOTRZEBNY dla BE-237 (nie zamknięty, warunkowo już tylko BE-247/BE-251/BE-253); DB-104 — kolejna wolna migracja V155; V155 wolna, następny wolny DB-106; wcześniej tura 83, 2026-11-28: DB-103 ✅ — V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅, numer nadany i zamknięty w turze 83; nowy DB-104 ⬜ (zaostrzenie CHECK); V154 wolna; DB-101 nadal niewykorzystany; wcześniej tura 82, 2026-11-26: DB-102 ✅ — V152 `refresh_token.session_id` pod BE-249 ✅, numer nadany i zamknięty w turze 82; V153 wolna; DB-101 niewykorzystany, zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253; wcześniej tura 80, 2026-11-19: bez zmian w DB — BE-177, BE-178 i BE-236 ✅ zamknięte bez migracji (V151 nadal najwyższa, V152 i DB-101 wolne); DB-101 może powstać w BE-247 (S5: widok/funkcja SECURITY DEFINER do pre-checku rekoncyliacji wtyczek — decyzja właściciela) lub w BE-246 (kolumna checksum JAR) albo BE-237; wcześniej tura 79, 2026-11-14: bez zmian w DB — BE-230 ✅, BE-175 ✅ i BE-176 ✅ zamknięte bez migracji, V151 nadal najwyższa, V152 i DB-101 wolne; DB-101 powstanie tylko jeśli BE-237 (rezerwacja agenta przy callbacku) wybierze wariant z nową tabelą/kolumną; tura 78: DB-100 ✅/V151 — pod BE-173, numer nadany i zamknięty w turze 78; tura 77: DB-090 ✅/V149; część BE w `TASKS-BACKEND.md`, FE-155 w `TASKS-FRONTEND.md`; tu cztery tickety DB: DB-090 (P0), DB-091 (P1), DB-092 i DB-093 (P2))
+
+### DB-090 – Tabela `shedlock` (ShedLock JDBC) – blokady rozproszone dla jobów `@Scheduled`
+
+**Typ:** Schema (migracja DDL, tabela platformowa)
+**Priorytet:** Must Have (P0)
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-11-13, tura 77; `V149__create_shedlock.sql`; gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane; wykonawca `db-schema-architect`; test `Db090ShedlockMigrationTest` (4); CR „Review: DB-090 — 2026-11-13” w `CR-DATABASE.md` 4,5/5, 0 must-fix, DB-N3 naprawiony (test strefy sesji Europe/Warsaw); stan żywej bazy nieweryfikowany) — odblokował BE-171 ✅
+**Blokuje:** BE-171 (→ BE-172, BE-173, BE-176)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `db-schema-architect`
+
+**Kontekst:** W repo nie ma ShedLock (potwierdza komentarz w `CampaignArchiveJobRepository`); 22 metody `@Scheduled` w 19 klasach uruchomią się na każdej instancji. ShedLock JDBC wymaga tabeli `shedlock(name VARCHAR(64) PK, lock_until TIMESTAMP(3) NOT NULL, locked_at TIMESTAMP(3) NOT NULL, locked_by VARCHAR(255) NOT NULL)`. Ostatnia migracja w repo: V144 (stan 2026-11-04) — numer ustalić W MOMENCIE REALIZACJI (sprawdzić `flyway_schema_history` żywej bazy i wszystkie gałęzie).
+
+**Opis / zakres:**
+- `CREATE TABLE IF NOT EXISTS shedlock` zgodnie ze specyfikacją biblioteki (typy czasowe dopasowane do `usingDbTime()` w BE-171: preferowane `TIMESTAMPTZ`, jeśli wspierane przez wybraną wersję providera — zweryfikować w spike’u).
+- Tabela platformowa: BEZ `tenant_id`, BEZ RLS (nie zawiera danych tenantów); `COMMENT ON TABLE`; `REVOKE ALL FROM PUBLIC`, GRANT dla roli aplikacji (zgodnie z modelem ról z EPIC-31/DB-083: przy rolach `cc_app` — jawny GRANT SELECT/INSERT/UPDATE/DELETE).
+- Wpis w liście wyjątków od reguły „każda tabela ma `tenant_id`” (`RlsValidationService` / DB-071 raport klasyfikacji RLS) — tabela musi być sklasyfikowana jako platformowa, aby walidacja startowa nie zgłaszała błędu.
+- Migracja idempotentna, `SET LOCAL lock_timeout`.
+
+**Kryteria akceptacji:**
+- [x] Migracja `V{n}__create_shedlock.sql` tworzy tabelę ze zgodną strukturą (test: ShedLock `JdbcTemplateLockProvider` zapisuje/odnawia/zwalnia blokadę)
+- [x] `RlsValidationService` i test klasyfikacji RLS uznają `shedlock` za tabelę platformową (0 ostrzeżeń/błędów) — serwis klasyfikuje TENANT po `tenant_id NOT NULL`, więc bez zmian w kodzie; asercja `doesNotContain("shedlock")` w `RlsValidationServiceIntegrationTest` i brak RLS/polityk w `Db090ShedlockMigrationTest`
+- [x] Migracja idempotentna (`IF NOT EXISTS`); stosowana w Testcontainers przez `Db090ShedlockMigrationTest` oraz zwalidowana w `BEGIN … ROLLBACK` na lokalnym `cc-postgres` (tabela nie pozostała w żywej bazie)
+- [x] Uprawnienia: brak dostępu PUBLIC; rola aplikacji ma wymagane GRANT-y
+- [x] `mvn verify -pl app` zielone (migracja stosowana w Testcontainers) — po scaleniu 3359 testów, 0 F / 0 E / 1 pominięty
+- [x] Dokumentacja `documentation/tech/06-database.md` (nowa tabela, cel)
+
+**Ryzyka:** (R1) dryf definicji tabeli przy aktualizacji wersji ShedLock; (R2) `FORCE RLS`/polityki domyślne dodawane masowo przez wcześniejsze migracje — upewnić się, że `shedlock` nie jest nimi objęta.
+**Nie wchodzi w zakres:** zależność w `pom.xml` i adnotacje (BE-171), czyszczenie starych wpisów (ShedLock sam nadpisuje wiersze po nazwie).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-171. Dopisek (tura 77): BE-171 ✅/BE-172 ✅ zamknięte na tej tabeli.
+**Notatka wykonania (2026-11-13, tura 77):** `V149__create_shedlock.sql` — tabela platformowa `shedlock` (`name VARCHAR(64)` PK, `lock_until`/`locked_at` `TIMESTAMP(3)` BEZ strefy, `locked_by VARCHAR(255)`), bez `tenant_id`/RLS, `REVOKE ... FROM PUBLIC`, warunkowy GRANT DML dla `app_user`/`cc_app`. **Świadome odstępstwo od preferencji `TIMESTAMPTZ`:** provider ShedLock 6.10.0 przy `usingDbTime()` używa `timezone('utc', CURRENT_TIMESTAMP)`, więc kolumny muszą być `TIMESTAMP(3)` (test strefy sesji Europe/Warsaw — DB-N3). Dokumentacja: `documentation/tech/06-database.md`. **DB-S1 (wynik CR) → DB-083:** GRANT na `shedlock` dla `cc_app` jest warunkowy (rola musi istnieć w chwili migracji) — przy przejściu na `cc_app` trzeba nadać GRANT jawnie, inaczej joby ShedLock po cichu przestaną działać (dopisek w DB-083).
+
+### DB-091 – Audyt indeksów i planów zapytań pod obciążeniem (`pg_stat_statements`, EXPLAIN na wolumenie 50 tenantów)
+
+**Typ:** Perf (analiza + migracje indeksów)
+**Priorytet:** Should Have (P1)
+**Złożoność:** M/L
+**Zależy od:** BE-185 (dane z testu obciążeniowego); powiązany: DB-088 (EPIC-32, indeks pod `findActiveContactsForAgent`)
+**Status:** ⬜ Nie rozpoczęte
+**Blokuje:** DB-093
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `db-schema-architect` (+ `test-suite-expert`)
+
+**Opis:** Po uruchomieniu BE-185 na bazie scratch z 50 tenantami × 100 agentami: włączyć `pg_stat_statements` (parametr `shared_preload_libraries`, `CREATE EXTENSION` — zależnie od uprawnień), zebrać TOP-N zapytań wg czasu całkowitego i średniego, `EXPLAIN (ANALYZE, BUFFERS)` dla każdego, wskazać braki indeksów/seq scany na partycjach oraz zbędne indeksy (koszt zapisu). Dla kandydatów przygotować migracje indeksów (osobne numery wg konwencji) albo tickety wynikowe; DB-088 rozstrzygnąć na podstawie pomiaru (wyzwalacz wolumenowy tego ticketu).
+
+**Kryteria akceptacji:**
+- [ ] Raport TOP-20 zapytań (czas całkowity, wywołania, średnia, plan) z danych BE-185, zapisany w `documentation/` lub nocie w tickecie
+- [ ] Dla każdej pozycji: decyzja (OK / nowy indeks / zmiana zapytania BE / odrzucone) z uzasadnieniem
+- [ ] Migracje indeksów (jeśli są) idempotentne, `CONCURRENTLY` tam, gdzie zapisy nie mogą być blokowane (tabele partycjonowane: zob. DB-088 pkt 2), `lock_timeout`; pomiar przed/po
+- [ ] Lista nieużywanych indeksów (`pg_stat_user_indexes`, idx_scan = 0) z oceną usunięcia
+- [ ] Rozstrzygnięty status DB-088 (wykonać / pozostawić w backlogu z uzasadnieniem liczbowym)
+- [ ] `mvn verify -pl app` zielone dla każdej dołączonej migracji
+
+**Ryzyka:** (R1) plany na danych syntetycznych różnią się od produkcyjnych (rozkład skośny, tenant dominujący); (R2) pomiar z rolą BYPASSRLS vs. rola aplikacji (EPIC-31) — plan z RLS może być inny; mierzyć rolą z RLS.
+**Nie wchodzi w zakres:** partycjonowanie po `tenant_id` (DB-093), repliki (DB-092).
+**Zależności:** `Zależy od` BE-185; `Blokuje` DB-093; powiązane: DB-088, DB-055/V093.
+
+### DB-092 – Replika odczytowa: rola tylko do odczytu, replikacja, monitoring lagu (pod raporty)
+
+**Typ:** Infrastructure (DB)
+**Priorytet:** Could Have (P2)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Nie rozpoczęte
+**Blokuje:** BE-188
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `db-schema-architect`
+
+**Opis:** `DEPLOYMENT.md` §18 opisuje Postgres Primary + Replica (HA), ARCHITECTURE.md zakłada replikę synchroniczną do failover — ticket rozstrzyga, czy ta sama replika służy do odczytów raportowych (replika asynchroniczna dedykowana raportom jest bezpieczniejsza dla wydajności primary). Zakres: rola `cc_report_ro` (SELECT na schemacie, `default_transaction_read_only`), uprawnienia a RLS (polityki działają na replice; `FORCE RLS`, brak BYPASSRLS dla roli raportowej), parametry replikacji (`hot_standby_feedback`, `max_standby_streaming_delay`), monitoring lagu (zapytanie + metryka dla BE-183/BE-188), procedura odtworzenia repliki.
+
+**Kryteria akceptacji:**
+- [ ] Skrypt/migracja roli `cc_report_ro` (idempotentny) oraz GRANT-y obejmują także tabele partycjonowane i przyszłe partycje (`ALTER DEFAULT PRIVILEGES`)
+- [ ] Test: rola raportowa nie może zapisywać; RLS izoluje tenantów na replice (zapytanie bez kontekstu tenanta zwraca 0 wierszy, nie dane obce)
+- [ ] Wyniki pomiaru lagu pod obciążeniem zapisów (BE-184) i próg rekomendowany dla lag guard w BE-188
+- [ ] Dokumentacja `DEPLOYMENT.md` §18 i `documentation/tech/06-database.md`
+
+**Ryzyka:** (R1) konflikty zapytań na replice (anulowanie długich zapytań); (R2) hasła/role to sekret — nie w repo, nie w `.env.local-demo`.
+**Nie wchodzi w zakres:** routing aplikacji (BE-188), failover automatyczny (Patroni).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-188; powiązane: EPIC-31 (DB-083).
+
+### DB-093 – Ocena partycjonowania wg `tenant_id` (HASH/LIST) tabel gorących – bramkowane wolumenem
+
+**Typ:** Design / Perf (analiza; migracja warunkowa)
+**Priorytet:** Could Have (P2)
+**Złożoność:** L
+**Zależy od:** DB-091
+**Status:** ⬜ Nie rozpoczęte — BRAMKOWANY (wyzwalacz wolumenowy poniżej)
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `db-schema-architect`
+
+**Wyzwalacz realizacji (nie robić wcześniej):** wynik DB-091/BE-185 pokazuje, że (a) VACUUM/autovacuum lub rozmiar indeksów tabeli gorącej degraduje p95 mimo indeksów, LUB (b) potrzebny jest ruch danych jednego tenanta (BE-193) i wydzielenie go jest kosztowne, LUB (c) rozmiar pojedynczej tabeli > uzgodniony próg (propozycja: 200 mln wierszy).
+
+**Opis:** `contact` jest już partycjonowany RANGE(`started_at`) (V007, EPIC-29), tabele wiadomości RANGE po czasie (EPIC-30). Ticket ocenia, czy dodatkowy wymiar `tenant_id` (subpartycje HASH/LIST) lub zamiana kolejności kluczy daje korzyść względem kosztów (liczba partycji = liczba partycji czasu × liczba segmentów, narzut planera, maszyneria `PartitionMaintenanceJob`/`PartitionReclaimJob`). Wynik: dokument decyzji z liczbami; migracja tylko po decyzji i wyzwalaczu.
+
+**Kryteria akceptacji:**
+- [ ] Zmierzone (scratch, wolumen BE-185×N) czasy zapytań i planowania dla wariantów: bez zmian / HASH(tenant_id, M segmentów) / LIST dla dużych tenantów — liczby w dokumencie
+- [ ] Wpływ na maszynerię partycji (V014, V088, `create_contact_partition`, retencja EPIC-29/30) opisany; brak konfliktu z DB-069/BE-137 (partycjonowanie archiwum)
+- [ ] Decyzja: wykonać / odłożyć z wyzwalaczem; jeśli wykonać — plan migracji (online, bez długiej blokady) i osobny ticket implementacyjny
+- [ ] Zgodność z EPIC-31 (`FORCE RLS` na partycjach) opisana
+
+**Ryzyka:** (R1) zmiana klucza partycji tabeli gorącej wymaga przepisania danych; (R2) wzrost liczby partycji pogarsza czas planowania.
+**Nie wchodzi w zakres:** sharding między bazami (zob. model komórkowy BE-189).
+**Zależności:** `Zależy od` DB-091; `Blokuje` brak; powiązane: EPIC-29, EPIC-30 (DB-069), BE-193.
+
+### DB-100 – `campaign_contact.dialing_agent_id` (własność claimu dialera) + indeksy `idx_campaign_contact_dialing_agent` i `idx_contact_agent_phone_load` (V151, pod BE-173)
+
+**Typ:** Schema (migracja DDL: kolumna, trigger, CHECK, indeksy częściowe na tabeli partycjonowanej)
+**Priorytet:** Must Have (P0; część BE-173, bramka „>1 replika”)
+**Złożoność:** M
+**Zależy od:** BE-173 ✅ (numer założony wstecznie w turze 78 — migracja powstała w ramach BE-173; wykonawca po stronie backendu)
+**Status:** ✅ Ukończone (2026-11-14, tura 78; `V151__dialer_claim_agent_ownership.sql`; gałąź `feature/epic33-routing-locks-and-ws-adr` (z `develop` ace01a47), niezacommitowane; numer DB-100 nadany w turze 78 i zamknięty od razu; wykonawca `backend-dev-expert` w ramach BE-173; review DB: `CR-DATABASE.md` „Review: V151 (BE-173)” 4/5; test `CampaignContactDialingAgentIntegrationTest` + EXPLAIN V151 w `ProgressiveDialerCampaignLockIntegrationTest`; pełny `mvn verify` po scaleniu 3503 testy, 0 F / 0 E / 1 pominięty (JDK 21); stan żywej bazy nieweryfikowany — V151 niezastosowana do czasu restartu backendu)
+**Blokuje:** brak; powiązane: BE-173 ✅, BE-230, BE-232, DB-088
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (review: `db-schema-architect` w `CR-DATABASE.md`)
+
+**Kontekst:** Dialer (BE-173) po claimie kontaktu (`status = 'DIALING'`) musi wiedzieć, KTÓREMU agentowi kontakt został zarezerwowany, żeby (a) wspólna blokada per agent z `ContactRepository#assignIfQueued` była weryfikowana ponownie po claimie, (b) `OrphanedDialingReaper` mógł rozpoznać i odzyskać osierocone claimy po awarii instancji. Nowe powiązanie = nowa kolumna z opisową nazwą (zakaz przeciążania kolumn, CLAUDE.md).
+
+**Zrealizowano (V151):**
+- `campaign_contact.dialing_agent_id` — nullable, BEZ FK, znaczenie wyłącznie przy `status = 'DIALING'`;
+- trigger BEFORE UPDATE `trg_campaign_contact_dialing_agent` — wyjście z `DIALING` zeruje kolumnę (wynik CR: must-fix M-1 w BE-173 — zerowanie `dialing_agent_id`);
+- CHECK `chk_cc_dialing_agent_only_when_dialing` (wartość tylko przy `DIALING`);
+- indeks częściowy `idx_campaign_contact_dialing_agent (tenant_id, dialing_agent_id) WHERE status = 'DIALING'` (liczenie/odzysk claimów agenta);
+- indeks częściowy `idx_contact_agent_phone_load (tenant_id, agent_id) WHERE agent_id IS NOT NULL AND status IN ('QUEUED','ASSIGNED','ACTIVE','ON_HOLD')` na partycjonowanej `contact` (obciążenie agenta telefonicznego pod blokadą per agent);
+- komentarz w migracji z ręczną procedurą dla dużych wolumenów (`CREATE INDEX ... ON ONLY` → `CONCURRENTLY` na partycjach → `ATTACH`).
+
+**Kryteria akceptacji:**
+- [x] Kolumna `dialing_agent_id` istnieje, jest nullable i bez FK; CHECK `chk_cc_dialing_agent_only_when_dialing` odrzuca wartość poza `DIALING`
+- [x] Trigger `trg_campaign_contact_dialing_agent` zeruje kolumnę przy wyjściu z `DIALING` (test `CampaignContactDialingAgentIntegrationTest`)
+- [x] Indeksy częściowe istnieją na tabelach nadrzędnych (dla `contact` — z propagacją na partycje); plan zapytań V151 potwierdzony EXPLAIN (`ProgressiveDialerCampaignLockIntegrationTest`)
+- [x] Migracja zweryfikowana w review DB (`CR-DATABASE.md` „Review: V151 (BE-173)” 4/5)
+- [x] `mvn verify -pl app` zielone (JDK 21) — po scaleniu 3503 testy, 0 F / 0 E / 1 pominięty
+
+**Ryzyka / notka:** (R1) `idx_contact_agent_phone_load` CZĘŚCIOWO DUBLUJE `idx_contact_open_async_count` (V148/DB-097) — świadomie, bo pokrywa też wariant PHONE/QUEUED; konsolidacja obu indeksów → DB-088 (zob. dopisek tam); (R2) przy dużych wolumenach `contact` indeks należy zakładać ręcznie wg procedury w komentarzu migracji (`CONCURRENTLY`), nie przez zwykłe `CREATE INDEX` w migracji.
+**Nie wchodzi w zakres:** klucz idempotencji `initiateCall` (BE-232), wyłączność agenta routing PHONE ↔ dialer (BE-230).
+**Zależności:** `Zależy od` BE-173 ✅ (realizowany razem); `Blokuje` brak; powiązane: BE-230, BE-232, DB-088, DB-097 ✅.
+**Notatka wykonania (2026-11-14, tura 78):** migracja V151 dostarczona w ramach BE-173; ticket DB założony wstecznie w turze 78 i zamknięty od razu (mianownik DB/EPIC-33 rośnie o 1 bez przechodzenia przez ⬜). Najwyższa V po turze 78 = V151 (niezastosowana na żywej bazie do restartu backendu).
+**Dopisek (tura 79):** BE-230 ✅ działa bez migracji i opiera się na `idx_contact_agent_phone_load` z V151 (sonda VOICE_LOAD pod lockiem agenta). `EXPLAIN (ANALYZE, BUFFERS)` tej sondy na danych prod-like (wiele partycji `contact`) i ewentualne zawężenie po `started_at` → BE-240 (ewentualne zmiany indeksu → osobny ticket DB, numer DB-101). Konsolidacja z `idx_contact_open_async_count` nadal w DB-088. Liczniki DB bez zmian: 90/7/3 = 100.
+
+### DB-102 – `refresh_token.session_id` (rodzina refresh tokenów = `sid`, pod BE-249; V152)
+
+**Typ:** Schema (migracja DDL: kolumna + backfill)
+**Priorytet:** Should Have (część BE-249)
+**Złożoność:** S
+**Zależy od:** BE-249 ✅ (numer założony wstecznie w turze 82 — migracja powstała w ramach BE-249; wykonawca po stronie backendu)
+**Status:** ✅ Ukończone (2026-11-26, tura 82; `V152__refresh_token_session_id.sql`; gałąź `feature/epic33-ws-session-hardening-hmac` (z `develop` f31fb73a), niezacommitowane; numer DB-102 nadany w turze 82 i zamknięty od razu; wykonawca `backend-dev-expert` w ramach BE-249; review DB: `CR-DATABASE.md` „Review: V152 (BE-249)” 4/5 → „Re-review: V152 (BE-249)” 5/5; stan żywej bazy nieweryfikowany — V152 niezastosowana do czasu restartu backendu)
+**Blokuje:** brak; powiązane: BE-249 ✅, BE-233 ✅, DB-100 ✅ (poprzednia migracja EPIC-33, V151)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (review: `db-schema-architect` w `CR-DATABASE.md`)
+
+**Kontekst:** BE-249 zawęża logout do urządzenia (`logoutAll` = wszystkie), a `changePassword` ma zamykać sesje na POZOSTAŁYCH urządzeniach. Po odświeżeniu tokenu sesja WS może być otwarta starszym access tokenem, więc skrót bieżącego tokenu nie identyfikuje urządzenia — identyfikuje je rodzina refresh tokenów (`sid`).
+
+**Zrealizowano (V152):**
+- nowa, opisowo nazwana kolumna `refresh_token.session_id UUID` (nullable; NIE przeciążamy istniejącej kolumny), dziedziczona przy rotacji, claim `sid` w access tokenie, pole `Entry` rejestru sesji WS;
+- backfill obejmuje tylko aktywne tokeny (niewygasłe, nieodwołane): `session_id = token_id`; wygasłe/odwołane nie są ruszane;
+- kolumna pozostaje nullable na czas rolling deploy; aplikacja traktuje `NULL` jako `COALESCE(session_id, token_id)`;
+- komentarz `COMMENT ON COLUMN`.
+
+**Kryteria akceptacji:**
+- [x] Kolumna `session_id` istnieje, jest nullable; backfill tylko aktywnych tokenów
+- [x] Migracja zweryfikowana w review DB (`CR-DATABASE.md` „Review: V152 (BE-249)” 4/5 → „Re-review: V152 (BE-249)” 5/5)
+- [x] `mvn verify -pl app` zielone (JDK 21) — BE verify (2026-11-28, po poprawce 401 w BE-249): 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21); FE 90 plików / 1338 testów (pierwotnie 2026-11-26: 3952 testy, 9:55 min)
+
+**Nie wchodzi w zakres:** indeks na `session_id` (brak zapytań wymagających go w BE-249), zmiany DW.
+**Zależności:** `Zależy od` BE-249 ✅ (realizowany razem); `Blokuje` brak; powiązane: BE-233 ✅, DB-100 ✅ (V151), BE-255.
+**Notatka wykonania (2026-11-26, tura 82):** migracja V152 dostarczona w ramach BE-249; ticket DB założony wstecznie i zamknięty od razu (mianownik DB/EPIC-33 rośnie o 1 bez przechodzenia przez ⬜). DB-101 pominięty celowo — numer zarezerwowany warunkowo w BE-246/BE-247/BE-251/BE-253/BE-237. Następna wolna migracja: V153.
+
+### DB-103 – `tenant_plugin_installation.degraded_reason` (przyczyna stanu DEGRADED: CIRCUIT_OPEN / CONFIG_LOAD_FAILED; pod BE-245/BE-246; V153)
+
+**Typ:** Schema (migracja DDL: kolumna + miękki CHECK + backfill)
+**Priorytet:** Should Have (część BE-245/BE-246)
+**Złożoność:** S
+**Zależy od:** BE-245 ✅, BE-246 ✅ (numer założony wstecznie w turze 83 — migracja powstała w ramach BE-245/BE-246; wykonawca po stronie backendu)
+**Status:** ✅ Ukończone (2026-11-28, tura 83; `V153__plugin_installation_degraded_reason.sql`; gałąź `feature/epic33-plugin-runtime-hardening` (z `develop` 487ce0bb), zmiany niezacommitowane; numer DB-103 nadany w turze 83 i zamknięty od razu; wykonawca `backend-dev-expert` w ramach BE-245/BE-246; review DB: `CR-DATABASE.md` „Review V153” 4/5, uwagi R1/R3/N1 poprawione; stan żywej bazy nieweryfikowany — V153 niezastosowana do czasu przebudowy/restartu backendu)
+**Blokuje:** DB-104 (zaostrzenie CHECK); powiązane: BE-245 ✅, BE-246 ✅, BE-244 ✅, FE-177, DB-102 ✅ (poprzednia migracja EPIC-33, V152)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (review: `db-schema-architect` w `CR-DATABASE.md`)
+
+**Kontekst:** Stan `DEGRADED` instalacji wtyczki miał dwie przyczyny — otwarty obwód (BE-246) i nieudany load po zmianie konfiguracji (BE-245) — a rozróżniano je pośrednio licznikiem `consecutive_failure_count`. To przeciążenie kolumny (zakaz z CLAUDE.md: „overloaded columns”), więc przyczyna dostała własną, opisowo nazwaną kolumnę.
+
+**Zrealizowano (V153):**
+- nowa kolumna `tenant_plugin_installation.degraded_reason` (wartości `CIRCUIT_OPEN` / `CONFIG_LOAD_FAILED`; nullable);
+- miękki CHECK (tylko dozwolone wartości; bez wiązania z `health_status`, aby rolling deploy ze starym kodem nie łamał zapisów);
+- backfill wg licznika (istniejące wiersze `DEGRADED` dostają przyczynę wywiedzioną z `consecutive_failure_count`);
+- `COMMENT ON COLUMN`;
+- kod: każdy zapis statusu ustawia/czyści przyczynę, `markDegradedByCircuit` nie nadpisuje `DISABLED_BY_ADMIN`, fallback legacy (odczyt z licznika, gdy kolumna pusta), DTO `degradedReason`.
+
+**Kryteria akceptacji:**
+- [x] Kolumna `degraded_reason` istnieje, miękki CHECK na wartościach; backfill wg licznika
+- [x] `consecutive_failure_count` nie jest już używany do rozróżniania przyczyny (brak przeciążenia kolumny)
+- [x] Migracja zweryfikowana w review DB (`CR-DATABASE.md` „Review V153” 4/5; uwagi R1/R3/N1 poprawione); `CR-BACKEND.md` „degraded_reason” 4 → 4,5/5
+- [x] `mvn clean verify -pl app` zielone (JDK 21) — 4176 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 12:03 min; FE 90 plików / 1338 testów
+
+**Nie wchodzi w zakres:** twarde wiązanie `health_status` ↔ `degraded_reason` (→ DB-104, po wdrożeniu na wszystkie instancje), indeks na `degraded_reason`.
+**Zależności:** `Zależy od` BE-245 ✅, BE-246 ✅ (realizowany razem); `Blokuje` DB-104; powiązane: BE-244 ✅, FE-177, DB-102 ✅ (V152).
+**Notatka wykonania (2026-11-28, tura 83):** migracja V153 dostarczona w ramach BE-245/BE-246; ticket DB założony wstecznie i zamknięty od razu (mianownik DB/EPIC-33 rośnie o 1 bez przechodzenia przez ⬜). DB-101 nadal niewykorzystany. Następna wolna migracja: V154. Local-demo wymaga przebudowy, by zastosować V153.
+
+### DB-104 – Zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje
+
+**Typ:** Schema (migracja DDL: czyszczenie + CHECK NOT VALID + VALIDATE)
+**Priorytet:** Could Have (P3)
+**Złożoność:** S
+**Zależy od:** DB-103 ✅ (V153); warunek wdrożeniowy: nowy kod (każdy zapis statusu ustawia/czyści przyczynę) działa na WSZYSTKICH instancjach
+**Status:** ⬜ Do zrobienia (założony 2026-11-28, tura 83; źródło: `CR-DATABASE.md` „Review V153”)
+**Blokuje:** brak; powiązane: DB-103 ✅, BE-245 ✅, BE-246 ✅, FE-177
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (review: `db-schema-architect`)
+
+**Opis:** V153 wprowadziła `degraded_reason` z miękkim CHECK-iem (kompatybilnym z rolling deployem). Po wdrożeniu nowego kodu na wszystkie instancje kolumnę można związać twardo ze statusem.
+
+**Zakres (nowa migracja; numer do potwierdzenia w dniu realizacji — V154 zajęta przez DB-105 ✅ (2026-12-03), następna wolna V155 — zarezerwowana pod DB-106 (bramkowany; numer potwierdzić w dniu realizacji)):**
+- wyczyszczenie `degraded_reason` przy `health_status <> 'DEGRADED'`;
+- ponowny backfill dla wierszy `DEGRADED` bez przyczyny;
+- `CHECK ((health_status = 'DEGRADED') = (degraded_reason IS NOT NULL)) NOT VALID`, następnie `VALIDATE CONSTRAINT` (bez długiej blokady);
+- usunięcie fallbacku legacy w Javie (odczyt z `consecutive_failure_count`) i w SQL.
+
+**Kryteria akceptacji:**
+- [ ] Przed migracją potwierdzone, że wszystkie instancje działają na kodzie z BE-245/BE-246 (zapis statusu ustawia/czyści przyczynę)
+- [ ] Constraint dodany jako `NOT VALID`, potem `VALIDATE`; brak naruszeń na danych po czyszczeniu i backfillu
+- [ ] Fallback legacy usunięty z kodu i SQL; testy repozytorium/serwisu zielone
+- [ ] Review DB w `CR-DATABASE.md`; `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) uruchomienie przed wdrożeniem na wszystkie instancje zepsuje zapisy starego kodu — bramka wdrożeniowa; (R2) niezaładowana V153 na części środowisk.
+**Nie wchodzi w zakres:** zmiany DTO/FE (FE-177).
+**Zależności:** `Zależy od` DB-103 ✅; `Blokuje` brak; powiązane: BE-245 ✅, BE-246 ✅, FE-177.
+
+### DB-105 – `scheduled_callback`: dopuszczenie statusu `FAILED` w CHECK `chk_scheduled_callback_status` (pod BE-237; V154)
+
+**Typ:** Schema (migracja DDL: DROP + ADD CHECK)
+**Priorytet:** Should Have (część BE-237)
+**Złożoność:** S
+**Zależy od:** BE-237 ✅ (numer założony wstecznie — migracja powstała w ramach BE-237; wykonawca po stronie backendu)
+**Status:** ✅ Ukończone (2026-12-03; `V154__scheduled_callback_failed_status.sql`; gałąź `fix/be-237-callback-agent-reservation` (z `develop` 667bc19e, po merge PR #80), zmiany niezacommitowane; numer DB-105 nadany i zamknięty w tej samej turze; wykonawca `backend-dev-expert` w ramach BE-237; review: CR-BACKEND przy BE-237 (4/5 → 4/5 → 4,5/5); `mvn verify -pl app` (JDK 21): 4314 testów, 0F/0E/1S; wymaga przebudowy local-demo — V154 niezastosowana do czasu restartu backendu)
+**Blokuje:** BE-237 (D1: status `FAILED` dla callbacku bez kontaktu po awarii) — odblokowane; powiązane: BE-265 ✅, FE-178, DB-101 (NIEPOTRZEBNY dla BE-237 — nie zamknięty)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (review: CR-BACKEND przy BE-237)
+
+**Kontekst:** CHECK `chk_scheduled_callback_status` z V032 nie dopuszczał `FAILED`, a `ScheduledCallbackExecutor` już wcześniej zapisywał `FAILED` przy błędzie telefonii → UPDATE łamał CHECK, a callback zostawał w `PROCESSING`. BE-237 dodatkowo używa `FAILED` w reaperze (zawieszony `PROCESSING` bez kontaktu — decyzja właściciela: nigdy drugie połączenie do klienta).
+
+**Zrealizowano (V154):**
+- DROP + ADD `chk_scheduled_callback_status` z wartością `FAILED`;
+- `SET LOCAL lock_timeout = '10s'` (spójnie z V129/V150/V151);
+- sprawdzone zależności od statusu: indeksy częściowe filtrują tylko `PENDING`; RLS i enum bez zmian; funkcje GDPR V095/V096/V098/V146 zostawiają `FAILED` bez zmiany; DW/ETL bez zmian;
+- testy harness wykrywają wersję migracji dynamicznie — bez zmian.
+
+**Kryteria akceptacji:**
+- [x] CHECK dopuszcza `FAILED`; UPDATE na `FAILED` nie łamie ograniczenia (test na prawdziwym Postgresie: `ScheduledCallbackExecutorFailedStatusIntegrationTest`)
+- [x] `SET LOCAL lock_timeout = '10s'` w migracji
+- [x] Zależności od statusu sprawdzone (indeksy częściowe, RLS, funkcje GDPR, DW/ETL) — bez zmian
+- [x] Review w CR-BACKEND przy BE-237; `mvn verify -pl app` zielone (JDK 21) — 4314 testów, 0F/0E/1S
+
+**Nie wchodzi w zakres:** UI statusu `FAILED` (FE-178), luka COMPLETED (BE-265), zmiany DW.
+**Zależności:** `Zależy od` BE-237 ✅ (realizowany razem); `Blokuje` BE-237 (odblokowane); powiązane: BE-265, FE-178, DB-101 (niepotrzebny).
+**Notatka wykonania (2026-12-03, poprawka po turze 83):** migracja V154 dostarczona w ramach BE-237; ticket DB założony wstecznie i zamknięty od razu (mianownik DB/EPIC-33 rośnie o 1 bez przechodzenia przez ⬜). DB-101 niewykorzystany — wariant z nową tabelą rezerwacji dla BE-237 odrzucony. Następna wolna migracja: V155. Local-demo wymaga przebudowy, by zastosować V154.
+
+### DB-106 – [BRAMKOWANY WOLUMENEM] `scheduled_callback`: indeks `(tenant_id, campaign_contact_record_id)` pod `EXISTS` reguły reapera BE-265
+
+**Typ:** Schema (migracja DDL: indeks częściowy)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-265 ✅ (reguła `RELEASE_AFTER_FINISHED_CALLBACK_SQL` w `OrphanedDialingReaper`)
+**Status:** ⬜ Do zrobienia — BRAMKOWANY WOLUMENEM (założony 2026-12-03, poprawka po turze 83, BE-265; źródło: CR-BACKEND „Review BE-265”; nie realizować bez wyzwalacza)
+**Blokuje:** brak; powiązane: BE-265 ✅, BE-267, DB-105 ✅ (V154), DB-104 (też planuje kolejną migrację)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (review: `db-schema-architect`)
+
+**Opis:** Reguła BE-265 sprawdza w każdym przebiegu reapera (per tenant, pod ShedLock i RLS) `EXISTS` po `scheduled_callback` filtrowanym po `campaign_contact_record_id` + `campaign_id` oraz statusie, bez filtra `is_deleted` (soft-deleted też się liczy). Istniejące indeksy częściowe `scheduled_callback` filtrują `PENDING` / `is_deleted = false`, więc ten predykat ich nie wykorzystuje; przy dużym wolumenie callbacków grozi skanem.
+
+**Zakres (nowa migracja; numer do potwierdzenia w dniu realizacji — najbliższa wolna V155):**
+- `CREATE INDEX CONCURRENTLY` (Flyway: migracja bez transakcji) `idx_scheduled_callback_tenant_record` na `scheduled_callback (tenant_id, campaign_contact_record_id) WHERE campaign_contact_record_id IS NOT NULL` — bez filtra `is_deleted`;
+- weryfikacja `EXPLAIN (ANALYZE, BUFFERS)` zapytania reguły BE-265 przed/po na wolumenie testowym.
+
+**Wyzwalacz realizacji (bramka):** > ok. 100 tys. callbacków na tenanta albo zmierzone spowolnienie przebiegów reapera (czas `OrphanedDialingReaper` w logach/metrykach); do tego czasu ticket ⬜ bez realizacji.
+
+**Kryteria akceptacji:**
+- [ ] Wyzwalacz wolumenowy potwierdzony pomiarem (liczba callbacków / czas przebiegu reapera)
+- [ ] Migracja `V155__...` (lub kolejna wolna): indeks częściowy `(tenant_id, campaign_contact_record_id) WHERE campaign_contact_record_id IS NOT NULL`, bez `is_deleted`; `SET LOCAL lock_timeout` zgodnie z konwencją lub `CONCURRENTLY` poza transakcją
+- [ ] `EXPLAIN` reguły BE-265 pokazuje użycie indeksu; brak regresji zapisu `scheduled_callback`
+- [ ] Review DB w `CR-DATABASE.md`; `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) koszt zapisu dodatkowego indeksu na gorącej tabeli — stąd bramka wolumenowa; (R2) kolizja numeru V155 z DB-104 — numer potwierdzić w dniu realizacji.
+**Nie wchodzi w zakres:** zmiany reguły reapera (BE-265 ✅, BE-267), partycjonowanie `scheduled_callback`.
+**Zależności:** `Zależy od` BE-265 ✅ (spełnione); `Blokuje` brak; powiązane: BE-267, DB-105 ✅, DB-104.
+
+### DB-107 – [BRAMKOWANY WOLUMENEM] `contact`: indeks wyrażeniowy `(tenant_id, (channel_metadata->>'sip_call_id'))` pod `findContactIdByCallSid`
+
+**Typ:** Schema (migracja DDL: indeks wyrażeniowy na tabeli partycjonowanej)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia — BRAMKOWANY WOLUMENEM (założony 2026-12-05, poprawka po turze 83, BE-272; źródło: wynik BE-232 / webhooki Twilio; nie realizować bez wyzwalacza)
+**Blokuje:** brak; powiązane: BE-232 (lookup kontaktu po `callSid` w idempotencji `initiateCall`), webhooki Twilio (`findContactIdByCallSid`), DB-106 (też planuje kolejną migrację)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (review: `db-schema-architect`)
+
+**Opis:** `findContactIdByCallSid` (webhooki Twilio i lookup z BE-232) wyszukuje kontakt po `channel_metadata->>'sip_call_id'`; bez indeksu oznacza to skan kontaktów tenanta w partycji. Dodać indeks wyrażeniowy `(tenant_id, (channel_metadata->>'sip_call_id'))` na partycjonowanej `contact` (indeks na tabeli nadrzędnej tworzy indeksy partycji).
+
+**Zakres (nowa migracja; numer do potwierdzenia w dniu realizacji — V155 może zająć DB-106 albo inna zmiana, sprawdzić `flyway_schema_history` i pliki migracji):**
+- `CREATE INDEX` na `contact (tenant_id, (channel_metadata->>'sip_call_id'))` (rozważyć `WHERE channel_metadata->>'sip_call_id' IS NOT NULL`; na tabeli partycjonowanej `CONCURRENTLY` nie jest dostępne dla indeksu nadrzędnego — zastosować wzorzec z istniejących migracji partycjonowanych, np. `ON ONLY` + indeksy per partycja);
+- weryfikacja `EXPLAIN (ANALYZE, BUFFERS)` zapytania `findContactIdByCallSid` przed/po na wolumenie testowym.
+
+**Wyzwalacz realizacji (bramka):** zmierzone spowolnienie webhooków Twilio / lookupu `callSid` albo wolumen `contact` na tenanta, przy którym skan partycji jest widoczny w czasie odpowiedzi; do tego czasu ticket ⬜ bez realizacji.
+
+**Kryteria akceptacji:**
+- [ ] Wyzwalacz wolumenowy potwierdzony pomiarem (czas `findContactIdByCallSid` / webhooków)
+- [ ] Migracja (kolejny wolny numer, potwierdzony w dniu realizacji): indeks wyrażeniowy `(tenant_id, (channel_metadata->>'sip_call_id'))` na `contact`, utworzony także na istniejących partycjach; `SET LOCAL lock_timeout` zgodnie z konwencją
+- [ ] `EXPLAIN` `findContactIdByCallSid` pokazuje użycie indeksu; brak regresji zapisu `contact`
+- [ ] Review DB w `CR-DATABASE.md`; `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) koszt zapisu dodatkowego indeksu na gorącej tabeli — stąd bramka wolumenowa; (R2) kolizja numeru migracji z DB-106/DB-104 — numer potwierdzić w dniu realizacji; (R3) tworzenie indeksu na dużej partycjonowanej tabeli — okno i blokady per partycja.
+**Nie wchodzi w zakres:** zmiany zapytań webhooków/BE-232, zmiana modelu `channel_metadata`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-232 ✅ (2026-12-05; lookup połączenia w adapterze i reaperze wywołuje wyszukiwanie po `sip_call_id`; ticket BE-232 odsyła tu jako do brakującego indeksu), DB-106, DB-104.
+
+---
+
+## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
+
+**Ukończone 2/2** — status epiku: ✅ Zakończony (część DB; DB-108 → V156, DB-109 → V157). Opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19, tabela w BE): `TASKS-BACKEND.md`, EPIC-35. Tickety DB: DB-108 (uprawnienie „agenci AI” na tenancie) i DB-109 (tabela `tenant_voicebot_config`). Numery migracji nadane: DB-108 → V156, DB-109 → V157 (najwyższa wcześniej istniejąca: V155; DB-104/DB-106/DB-107 przy realizacji biorą kolejne wolne). Zasady: nowy plik Flyway, nigdy edycja zastosowanej migracji; brak przeciążonych kolumn.
+
+### DB-108 – `tenant.ai_agents_enabled`: uprawnienie tenanta do obsługi przez agentów AI
+
+**Typ:** Schema (migracja DDL)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): migracja V156; testy migracji (12), code review DB (uwagi poprawione bez drugiego przeglądu), `/verify` i zastosowanie na lokalnym demo (2026-12-09)
+**Blokuje:** BE-319, BE-320
+**Epic:** EPIC-35 Konfiguracja voicebota per tenant
+**Wykonawca:** `db-schema-architect`
+
+**Opis:** W kodzie nie ma dziś żadnego przełącznika funkcji ani planu tenanta; `tenant.config` (JSONB) przechowuje limity i strefę czasową, a `PATCH /api/tenants/{id}/config` jest dostępny dla `ADMIN` i `SUPERVISOR`. Uprawnienie nadawane przez platformę musi być więc poza JSONB: nowa kolumna `ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE` w tabeli `tenant` (tabela bez RLS per tenant). Zmieniana wyłącznie przez `PATCH /api/tenants/{id}` (`SUPER_ADMIN`, BE-320).
+
+**Zakres (nowa migracja, najbliższy wolny numer):**
+- `ALTER TABLE tenant ADD COLUMN ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE` (od PostgreSQL 11 stała wartość domyślna nie przepisuje tabeli); `SET LOCAL lock_timeout` zgodnie z konwencją;
+- `COMMENT ON COLUMN` (znaczenie: uprawnienie komercyjne nadawane przez platformę, nie przełącznik tenanta);
+- bez backfillu `TRUE` — istniejący tenant PoC dostaje wartość `TRUE` przez importer z BE-331 (jawny krok operatora), nie przez migrację.
+
+**Kryteria akceptacji:**
+- [ ] Migracja jako nowy plik; istniejące wiersze `tenant` mają `FALSE`; encja `Tenant` zgodna z `ddl-auto: validate`
+- [ ] Brak blokady zapisu na `tenant` powyżej `lock_timeout`; `mvn verify -pl app` zielone (Flyway na pustej i istniejącej bazie)
+- [ ] Review DB w `CR-DATABASE.md`
+
+**Ryzyka:** (R1) pomylenie z kluczem JSONB w `tenant.config` — kolumna jest celowo poza nim (zob. BE-320). (R2) kolizja numeru migracji — potwierdzić w dniu realizacji.
+**Nie wchodzi w zakres:** plany/pakiety tenanta, inne uprawnienia funkcji.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-319, BE-320.
+
+---
+
+### DB-109 – Tabela `tenant_voicebot_config` (konfiguracja voicebota per tenant, sekrety, limit rozmów równoległych)
+
+**Typ:** Schema (migracja DDL)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): migracja V157 (z polem `region`); testy migracji (12), code review DB (uwagi poprawione bez drugiego przeglądu), `/verify` i zastosowanie na lokalnym demo (2026-12-09)
+**Blokuje:** BE-319
+**Epic:** EPIC-35 Konfiguracja voicebota per tenant
+**Wykonawca:** `db-schema-architect`
+
+**Opis:** Nowa tabela, nie rozszerzenie `tenant_ai_config` (ta modeluje dostawcę LLM do podsumowań; użycie jej kolumn dla ElevenLabs byłoby przeciążeniem kolumn). Wzorzec ten sam co `tenant_ai_config` (V064) i `tenant_twilio_config`: jeden wiersz na tenanta, RLS po `tenant_id`, sekrety szyfrowane aplikacyjnie.
+
+**Zakres (nowa migracja, najbliższy wolny numer po DB-108):**
+- `id UUID PK DEFAULT gen_random_uuid()`, `tenant_id UUID NOT NULL REFERENCES tenant(tenant_id) ON DELETE CASCADE`, `CONSTRAINT uq_tenant_voicebot_config UNIQUE (tenant_id)`;
+- `provider VARCHAR(30) NOT NULL DEFAULT 'ELEVENLABS'` z `CHECK (provider IN ('ELEVENLABS'))` (VARCHAR z CHECK, nie natywny ENUM — brak kosztu mapowania, rozszerzalne kolejną migracją);
+- `region VARCHAR(2) NOT NULL DEFAULT 'US'` z `CHECK (region IN ('US','EU','IN','SG'))` (region konta ElevenLabs jest atrybutem konta/klucza, wynik BE-318; platforma wyprowadza z niego adres bazowy, tenant nie wpisuje URL; DEFAULT `US` zachowuje import PoC);
+- `enabled BOOLEAN NOT NULL DEFAULT FALSE` (przełącznik administratora tenanta);
+- `agent_id VARCHAR(100)`, `api_key_encrypted TEXT` (AES-256-GCM przez `EncryptedStringConverter`), `webhook_secret_encrypted TEXT` (bez ograniczenia formatu — ElevenLabs go nie dokumentuje; nullable: ElevenLabs generuje go przy tworzeniu webhooka, więc może powstać po reszcie konfiguracji);
+- `tool_secret_sha256 BYTEA` (32 bajty; sekret jawny nigdy nie jest przechowywany), `tool_secret_rotated_at TIMESTAMPTZ`, `tool_secret_previous_sha256 BYTEA`, `tool_secret_previous_expires_at TIMESTAMPTZ` (okno przejściowe rotacji), z `CHECK` na długość 32 bajty i na spójność pary poprzedni skrót / data wygaśnięcia;
+- `max_concurrent_calls INTEGER` z `CHECK (max_concurrent_calls IS NULL OR max_concurrent_calls >= 0)`; `NULL` = bez limitu tenanta (obowiązuje sufit platformy), `0` = bot wstrzymany;
+- `version BIGINT NOT NULL DEFAULT 0` (optymistyczne blokowanie), `updated_by UUID` (użytkownik zmieniający; bez FK, by usunięcie użytkownika nie blokowało), `created_at`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
+- `ENABLE` i `FORCE ROW LEVEL SECURITY` z polityką izolacji po `tenant_id` zgodną z konwencją najnowszych tabel (GUC `app.tenant_id`; sprawdzić wzorzec w V090 i V125, w tym klauzulę `WITH CHECK`); uprawnienia dla roli aplikacji jak dla pozostałych tabel tenantowych;
+- `COMMENT ON TABLE/COLUMN` (wprost: które kolumny są sekretami i że nie wolno ich eksponować); `CHECK`, że `enabled = TRUE` wymaga `agent_id`, `api_key_encrypted` i `tool_secret_sha256` (spójność egzekwowana przez bazę).
+
+**Kryteria akceptacji:**
+- [ ] Migracja jako nowy plik; tabela tworzy się na pustej i na istniejącej bazie; `ddl-auto: validate` przechodzi po dodaniu encji (BE-319)
+- [ ] Test RLS na prawdziwej bazie z rolą bez `BYPASSRLS`: tenant A nie czyta ani nie zapisuje wiersza tenanta B; brak GUC → brak dostępu
+- [ ] `CHECK`-i odrzucają: ujemny limit, `enabled=TRUE` bez agenta/klucza/skrótu, skrót o złej długości, `provider` lub `region` spoza listy; drugi wiersz dla tego samego tenanta → naruszenie `UNIQUE`
+- [ ] `ON DELETE CASCADE` usuwa konfigurację wraz z tenantem; tabela ujęta w walidacji RLS (`RlsValidationService`)
+- [ ] Review DB w `CR-DATABASE.md`; `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) dopisanie tabeli do listy tabel RLS i `FORCE` — tabele klasy A z V125 pokazały, że łatwo to pominąć; test z DB-109 to pilnuje. (R2) skrót tool secret nie nadaje się do odszyfrowania — celowo; zmiana modelu na szyfrowany wymagałaby nowej kolumny, nie przeciążenia tej. (R3) kolizja numeru migracji.
+**Nie wchodzi w zakres:** tabela historii zmian (audyt przez `audit_log`, OD-15), więcej niż jeden agent na tenanta, inni dostawcy niż ElevenLabs, liczniki rozmów (są w Redis, BE-327).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-319; powiązane DB-108.
+
+---
 
 ## Bez epiku – tematy poza numerowanymi epikami
 

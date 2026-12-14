@@ -1,5 +1,6 @@
 package com.contactcenter.domain.social;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
@@ -475,7 +476,7 @@ class SocialMessageRepository extends TenantAwareRepository {
 
     /** Konwersja wartości kolumny {@code timestamptz} z natywnego zapytania (BE-127). */
     private static Instant toOrphanInstant(Object value) {
-        return value instanceof java.sql.Timestamp ts ? ts.toInstant() : (Instant) value;
+        return NativeRowValues.toInstant(value);
     }
 
     // =========================================================================

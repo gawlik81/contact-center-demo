@@ -10,7 +10,7 @@ import java.util.UUID;
 /**
  * DTO wyniku CLI lookup – dane klienta wzbogacające zdarzenie CALL_INCOMING.
  *
- * <p>Serializowany do Redis (JSON przez GenericJackson2JsonRedisSerializer).
+ * <p>Serializowany do Redis (JSON przez GenericJacksonJsonRedisSerializer).
  * Musi implementować {@link Serializable} i posiadać bezargumentowy konstruktor
  * dostępny dla Jacksona (record zapewnia to przez kanoniczną metodę odtworzenia).
  *

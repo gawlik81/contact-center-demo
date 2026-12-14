@@ -4,7 +4,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import java.util.List;
@@ -19,7 +19,9 @@ import java.util.UUID;
  * <p>Kontener startuje leniwie przy pierwszym użyciu i żyje do końca JVM (sprząta go Ryuk), więc
  * kolejne klasy testowe nie płacą za start bazy i {@code migrate}. Konsekwencja: dane zostają między
  * klasami/testami — testy MUSZĄ używać własnych, losowych tenantów ({@link #insertTenant}) i nie
- * zakładać pustych tabel.
+ * zakładać pustych tabel. W szczególności w bazie może istnieć SUPER_ADMIN (zakłada go
+ * {@code FullApplicationContextStartupTest} przez {@code SuperAdminBootstrapRunner}) oraz wiersze {@code shedlock} -
+ * testy nie mogą zakładać ich braku.
  *
  * <p>Domyślny użytkownik {@code cc_test} jest superuserem (omija RLS) — tak jak {@code ccapp} w demo.
  * Do testów RLS pod rolą ograniczoną: {@link #createRestrictedLoginRole}.
@@ -30,16 +32,16 @@ public final class PostgresTestDatabase {
     private static final String DB_USER = "cc_test";
     private static final String DB_PASSWORD = "cc_test";
 
-    private static PostgreSQLContainer<?> container;
+    private static PostgreSQLContainer container;
 
     private PostgresTestDatabase() {
     }
 
     /** Zwraca kontener (startuje go i migruje schemat przy pierwszym wywołaniu). */
-    private static synchronized PostgreSQLContainer<?> container() {
+    private static synchronized PostgreSQLContainer container() {
         if (container == null) {
             TestcontainersSupport.ensureDockerApiVersion();
-            PostgreSQLContainer<?> started = new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+            PostgreSQLContainer started = new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
                     .withDatabaseName(DB_NAME)
                     .withUsername(DB_USER)
                     .withPassword(DB_PASSWORD);
@@ -100,6 +102,20 @@ public final class PostgresTestDatabase {
                 """.formatted(roleName, password));
         superuserJdbc.execute("GRANT app_user TO " + roleName);
         return password;
+    }
+
+    /**
+     * Usuwa wiersze {@code contact} tenantow o nazwach pasujacych do wzorcow {@code LIKE}. Kontenery sa wspoldzielone
+     * w obrebie JVM, a {@code contact_default} jest zbiorem danych dla planisty: porzucone otwarte kontakty (QUEUED/
+     * ASSIGNED/ACTIVE/ON_HOLD) zawyzaja statystyki partycji i psuja testy kosztowe EXPLAIN w innych klasach
+     * ({@code ProgressiveDialerCampaignLockIntegrationTest#agentFreeProbeUsesV151Indexes}). Test, ktory zatwierdza
+     * kontakty, sprzata je w {@code @AfterEach}/{@code @AfterAll} tym helperem (lub wlasnym DELETE ... WHERE tenant_id).
+     */
+    public static void purgeContactsOfTenantsNamed(JdbcTemplate jdbc, String... nameLikePatterns) {
+        for (String pattern : nameLikePatterns) {
+            jdbc.update("DELETE FROM contact WHERE tenant_id IN (SELECT tenant_id FROM tenant WHERE name LIKE ?)",
+                    pattern);
+        }
     }
 
     /** Wstawia tenanta (minimalny wiersz) i zwraca jego UUID. */

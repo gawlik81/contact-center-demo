@@ -10,7 +10,14 @@ export interface CustomerProfile {
 
 export interface ContactHistoryItem {
   id: string;
-  channel: 'PHONE' | 'EMAIL' | 'CHAT' | 'SOCIAL';
+  /** Sub-channels (SOCIAL_*) come from the API as stored; the family is SOCIAL. */
+  channel:
+    | 'PHONE'
+    | 'EMAIL'
+    | 'SOCIAL'
+    | 'SOCIAL_FACEBOOK'
+    | 'SOCIAL_INSTAGRAM'
+    | 'SOCIAL_WHATSAPP';
   date: string; // ISO 8601
   disposition: string;
   agentName?: string;

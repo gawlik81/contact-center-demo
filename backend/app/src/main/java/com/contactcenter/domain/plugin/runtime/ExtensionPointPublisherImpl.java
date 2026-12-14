@@ -14,7 +14,7 @@ import com.contactcenter.pluginsdk.model.ManualActionRequest;
 import com.contactcenter.pluginsdk.model.ManualActionResult;
 import com.contactcenter.pluginsdk.model.PreContactConnectResult;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -91,6 +91,8 @@ class ExtensionPointPublisherImpl implements ExtensionPointPublisher {
     @Qualifier("pluginInvocationExecutor")
     private final ExecutorService pluginInvocationExecutor;
 
+    private final PluginRuntimeSync pluginRuntimeSync;
+
     // =========================================================================
     // PRE_CONTACT_CONNECT — blocking
     // =========================================================================
@@ -98,6 +100,11 @@ class ExtensionPointPublisherImpl implements ExtensionPointPublisher {
     @Override
     public PreContactConnectResult publishPreContactConnect(UUID tenantId, ContactEvent event) {
         List<PluginInstanceHandle> handles = pluginRegistry.lookup(tenantId, ExtensionPoint.PRE_CONTACT_CONNECT);
+        if (handles.isEmpty()) {
+            // BE-178: ścieżka z twardym budżetem 2 s - nie ładujemy synchronicznie; w tle (z cooldownem) sprawdź w DB,
+            // czy ten tenant ma wtyczki, których ta instancja jeszcze nie ma. Bieżące wywołanie idzie bez wtyczki.
+            pluginRuntimeSync.requestTenantSync(tenantId);
+        }
         long timeoutMs = properties.effectivePreContactConnectTimeoutMs();
 
         for (PluginInstanceHandle handle : handles) {
@@ -129,6 +136,7 @@ class ExtensionPointPublisherImpl implements ExtensionPointPublisher {
                 .orElse(null);
 
         if (handle == null) {
+            pluginRuntimeSync.requestTenantSync(tenantId); // BE-178: doładowanie w tle, następne kliknięcie zadziała
             log.warn("[ExtensionPointPublisher] publishManualAction: instalacja nieaktywna/nieznaleziona "
                             + "dla MANUAL_ACTION: tenant={}, installation={}",
                     tenantId, installationId);
@@ -204,7 +212,8 @@ class ExtensionPointPublisherImpl implements ExtensionPointPublisher {
             UUID relatedContactId,
             Object requestPayload) {
 
-        if (circuitBreakerState.isOpen(handle.installationId())) {
+        CircuitBreakerState.Permit permit = circuitBreakerState.tryAcquire(handle.installationId());
+        if (!permit.allowed()) {
             recordInvocation(tenantId, handle.installationId(), extensionPoint,
                     InvocationStatus.CIRCUIT_OPEN, 0L,
                     "Circuit breaker otwarty (>= " + CircuitBreakerState.FAILURE_THRESHOLD
@@ -213,46 +222,52 @@ class ExtensionPointPublisherImpl implements ExtensionPointPublisher {
             return defaultResult.get();
         }
 
-        TenantContext.Snapshot snapshot = TenantContext.snapshot();
-        long startedAtNanos = System.nanoTime();
-
-        Future<R> future = pluginInvocationExecutor.submit(() -> runOnWorkerThread(
-                snapshot, tenantId, handle, invocation));
-
         try {
-            R result = future.get(timeoutMs, TimeUnit.MILLISECONDS);
-            long durationMs = elapsedMillis(startedAtNanos);
-            circuitBreakerState.recordResult(tenantId, handle.installationId(), true);
-            recordInvocation(tenantId, handle.installationId(), extensionPoint,
-                    InvocationStatus.SUCCESS, durationMs, null, relatedContactId, requestPayload);
-            return result;
-        } catch (TimeoutException e) {
-            // "Timeout = no kill" (ARCHITECTURE.md §11.7) — JVM nie może wymusić zatrzymania
-            // wątku roboczego; best-effort interrupt, wątek może ignorować i dokończyć się jako
-            // orphaned "fire and forget" sink. Wołający NIE czeka dłużej.
-            future.cancel(true);
-            long durationMs = elapsedMillis(startedAtNanos);
-            circuitBreakerState.recordResult(tenantId, handle.installationId(), false);
-            recordInvocation(tenantId, handle.installationId(), extensionPoint,
-                    InvocationStatus.TIMED_OUT, durationMs,
-                    "Przekroczono timeout " + timeoutMs + "ms",
-                    relatedContactId, requestPayload);
-            return defaultResult.get();
-        } catch (ExecutionException e) {
-            long durationMs = elapsedMillis(startedAtNanos);
-            circuitBreakerState.recordResult(tenantId, handle.installationId(), false);
-            String errorSummary = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
-            recordInvocation(tenantId, handle.installationId(), extensionPoint,
-                    InvocationStatus.FAILED, durationMs, errorSummary, relatedContactId, requestPayload);
-            return defaultResult.get();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            long durationMs = elapsedMillis(startedAtNanos);
-            circuitBreakerState.recordResult(tenantId, handle.installationId(), false);
-            recordInvocation(tenantId, handle.installationId(), extensionPoint,
-                    InvocationStatus.FAILED, durationMs, "Wątek wywołujący przerwany",
-                    relatedContactId, requestPayload);
-            return defaultResult.get();
+            TenantContext.Snapshot snapshot = TenantContext.snapshot();
+            long startedAtNanos = System.nanoTime();
+
+            Future<R> future = pluginInvocationExecutor.submit(() -> runOnWorkerThread(
+                    snapshot, tenantId, handle, invocation));
+
+            try {
+                R result = future.get(timeoutMs, TimeUnit.MILLISECONDS);
+                long durationMs = elapsedMillis(startedAtNanos);
+                circuitBreakerState.recordResult(permit, tenantId, true);
+                recordInvocation(tenantId, handle.installationId(), extensionPoint,
+                        InvocationStatus.SUCCESS, durationMs, null, relatedContactId, requestPayload);
+                return result;
+            } catch (TimeoutException e) {
+                // "Timeout = no kill" (ARCHITECTURE.md §11.7) — JVM nie może wymusić zatrzymania
+                // wątku roboczego; best-effort interrupt, wątek może ignorować i dokończyć się jako
+                // orphaned "fire and forget" sink. Wołający NIE czeka dłużej.
+                future.cancel(true);
+                long durationMs = elapsedMillis(startedAtNanos);
+                circuitBreakerState.recordResult(permit, tenantId, false);
+                recordInvocation(tenantId, handle.installationId(), extensionPoint,
+                        InvocationStatus.TIMED_OUT, durationMs,
+                        "Przekroczono timeout " + timeoutMs + "ms",
+                        relatedContactId, requestPayload);
+                return defaultResult.get();
+            } catch (ExecutionException e) {
+                long durationMs = elapsedMillis(startedAtNanos);
+                circuitBreakerState.recordResult(permit, tenantId, false);
+                String errorSummary = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
+                recordInvocation(tenantId, handle.installationId(), extensionPoint,
+                        InvocationStatus.FAILED, durationMs, errorSummary, relatedContactId, requestPayload);
+                return defaultResult.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                long durationMs = elapsedMillis(startedAtNanos);
+                circuitBreakerState.recordResult(permit, tenantId, false);
+                recordInvocation(tenantId, handle.installationId(), extensionPoint,
+                        InvocationStatus.FAILED, durationMs, "Wątek wywołujący przerwany",
+                        relatedContactId, requestPayload);
+                return defaultResult.get();
+            }
+        } finally {
+            // W1 (BE-246): jakikolwiek niezłapany wyjątek (CancellationException, błąd snapshotu/submit, wyjątek z
+            // rejestracji wyniku) nie może zostawić dzierżawy próby half-open; idempotentne po zarejestrowanym wyniku
+            circuitBreakerState.release(permit);
         }
     }
 
@@ -356,7 +371,8 @@ class ExtensionPointPublisherImpl implements ExtensionPointPublisher {
                 handle.grantedPermissions(),
                 installationConfig,
                 customerService,
-                contactService);
+                contactService,
+                handle.revocation()); // BE-244 W2: shares the instance's revocation flag
     }
 
     private static long elapsedMillis(long startedAtNanos) {

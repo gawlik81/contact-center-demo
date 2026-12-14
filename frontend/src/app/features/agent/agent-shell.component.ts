@@ -17,6 +17,9 @@ import { ContactDraftStore } from './services/contact-draft.store';
 import { ContactTabStore } from './services/contact-tab.store';
 import { AgentRecoveryService } from './services/agent-recovery.service';
 import { AgentHotkeysService } from './services/agent-hotkeys.service';
+import { ContactResyncService } from './services/contact-resync.service';
+import { ContactThreadSyncStore } from './services/contact-thread-sync.store';
+import { ContactMessageListenerService } from './services/contact-message-listener.service';
 import { CallLifecycleService } from './services/call-lifecycle.service';
 import { AcwBannerComponent } from './components/acw-banner/acw-banner.component';
 import { AgentShortcutsCheatSheetComponent } from './components/agent-shortcuts-cheat-sheet/agent-shortcuts-cheat-sheet.component';
@@ -47,6 +50,8 @@ export class AgentShellComponent implements OnInit, OnDestroy {
   private readonly softphoneService = inject(SoftphoneService);
   private readonly draftStore = inject(ContactDraftStore);
   private readonly tabStore = inject(ContactTabStore);
+  private readonly threadSync = inject(ContactThreadSyncStore);
+  private readonly resync = inject(ContactResyncService);
   private readonly recoveryService = inject(AgentRecoveryService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -96,6 +101,8 @@ export class AgentShellComponent implements OnInit, OnDestroy {
     inject(AgentHotkeysService);
     // Root service owning call side effects (BUSY / ACW / WS call events) on every agent route.
     inject(CallLifecycleService);
+    // Marks inactive e-mail / social cards when a customer message arrives (FE-135).
+    inject(ContactMessageListenerService);
   }
 
   ngOnInit(): void {
@@ -121,5 +128,9 @@ export class AgentShellComponent implements OnInit, OnDestroy {
     // Tabs are a root singleton too: without this the next agent logging in on the same browser
     // tab would see the previous agent's contacts (names, contactIds).
     this.tabStore.reset();
+    this.threadSync.clear();
+    this.resync.cancel();
+    // A recovery answer still on its way belongs to this session: drop it, and the overflow list.
+    this.recoveryService.reset();
   }
 }

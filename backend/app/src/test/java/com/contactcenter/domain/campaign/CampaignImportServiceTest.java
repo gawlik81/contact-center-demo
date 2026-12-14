@@ -1,8 +1,9 @@
 package com.contactcenter.domain.campaign;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -87,8 +88,7 @@ class CampaignImportServiceTest {
                 fakeRedisStore.get((String) invocation.getArgument(0)));
 
         // Tworzymy serwis ręcznie – ObjectMapper z modułem JavaTimeModule
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        ObjectMapper objectMapper = JsonMappers.legacy();
 
         service = new CampaignImportServiceImpl(
                 campaignRepository,
@@ -112,35 +112,35 @@ class CampaignImportServiceTest {
     class ValidateFile {
 
         @Test
-        @DisplayName("Plik null – wyjątek IllegalArgumentException")
+        @DisplayName("Plik null – wyjątek BusinessValidationException")
         void nullFile_throwsIllegalArgument() {
             assertThatThrownBy(() -> service.validateFile(null))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Plik CSV jest wymagany");
         }
 
         @Test
-        @DisplayName("Pusty plik – wyjątek IllegalArgumentException")
+        @DisplayName("Pusty plik – wyjątek BusinessValidationException")
         void emptyFile_throwsIllegalArgument() {
             MultipartFile emptyFile = new MockMultipartFile("file", "test.csv",
                     "text/csv", new byte[0]);
             assertThatThrownBy(() -> service.validateFile(emptyFile))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Plik CSV jest wymagany");
         }
 
         @Test
-        @DisplayName("Plik bez rozszerzenia .csv – wyjątek IllegalArgumentException")
+        @DisplayName("Plik bez rozszerzenia .csv – wyjątek BusinessValidationException")
         void wrongExtension_throwsIllegalArgument() {
             MultipartFile file = new MockMultipartFile("file", "contacts.xlsx",
                     "application/vnd.ms-excel", "data".getBytes());
             assertThatThrownBy(() -> service.validateFile(file))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Dozwolone są tylko pliki CSV");
         }
 
         @Test
-        @DisplayName("Plik za duży (> 50 MB) – wyjątek IllegalArgumentException")
+        @DisplayName("Plik za duży (> 50 MB) – wyjątek BusinessValidationException")
         void tooLargeFile_throwsIllegalArgument() {
             // Symulujemy plik 51 MB przez mock
             MultipartFile bigFile = mock(MultipartFile.class);
@@ -149,7 +149,7 @@ class CampaignImportServiceTest {
             when(bigFile.getSize()).thenReturn(51L * 1024 * 1024);
 
             assertThatThrownBy(() -> service.validateFile(bigFile))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("za duży");
         }
 
@@ -227,13 +227,13 @@ class CampaignImportServiceTest {
         }
 
         @Test
-        @DisplayName("Plik z błędnym rozszerzeniem – IllegalArgumentException przed sprawdzeniem kampanii")
+        @DisplayName("Plik z błędnym rozszerzeniem – BusinessValidationException przed sprawdzeniem kampanii")
         void wrongExtension_throwsBeforeCampaignCheck() {
             MultipartFile badFile = new MockMultipartFile("file", "data.xlsx",
                     "application/vnd.ms-excel", "data".getBytes());
 
             assertThatThrownBy(() -> service.initiateImport(CAMPAIGN_ID, badFile, true, ",", "\"", null))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Dozwolone są tylko pliki CSV");
 
             // Kampania nie powinna być sprawdzana gdy plik jest niepoprawny
@@ -279,35 +279,35 @@ class CampaignImportServiceTest {
     class ValidateJsonFile {
 
         @Test
-        @DisplayName("Plik null – wyjątek IllegalArgumentException")
+        @DisplayName("Plik null – wyjątek BusinessValidationException")
         void nullFile_throwsIllegalArgument() {
             assertThatThrownBy(() -> service.validateJsonFile(null))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Plik JSON jest wymagany");
         }
 
         @Test
-        @DisplayName("Pusty plik – wyjątek IllegalArgumentException")
+        @DisplayName("Pusty plik – wyjątek BusinessValidationException")
         void emptyFile_throwsIllegalArgument() {
             MultipartFile emptyFile = new MockMultipartFile("file", "test.json",
                     "application/json", new byte[0]);
             assertThatThrownBy(() -> service.validateJsonFile(emptyFile))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Plik JSON jest wymagany");
         }
 
         @Test
-        @DisplayName("Plik bez rozszerzenia .json – wyjątek IllegalArgumentException")
+        @DisplayName("Plik bez rozszerzenia .json – wyjątek BusinessValidationException")
         void wrongExtension_throwsIllegalArgument() {
             MultipartFile file = new MockMultipartFile("file", "contacts.csv",
                     "text/csv", "phone\n+48123456789".getBytes());
             assertThatThrownBy(() -> service.validateJsonFile(file))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Dozwolone są tylko pliki JSON");
         }
 
         @Test
-        @DisplayName("Plik za duży (> 50 MB) – wyjątek IllegalArgumentException")
+        @DisplayName("Plik za duży (> 50 MB) – wyjątek BusinessValidationException")
         void tooLargeFile_throwsIllegalArgument() {
             MultipartFile bigFile = mock(MultipartFile.class);
             when(bigFile.isEmpty()).thenReturn(false);
@@ -315,7 +315,7 @@ class CampaignImportServiceTest {
             when(bigFile.getSize()).thenReturn(51L * 1024 * 1024);
 
             assertThatThrownBy(() -> service.validateJsonFile(bigFile))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("za duży");
         }
 
@@ -361,13 +361,13 @@ class CampaignImportServiceTest {
         }
 
         @Test
-        @DisplayName("Plik z błędnym rozszerzeniem – IllegalArgumentException przed sprawdzeniem kampanii")
+        @DisplayName("Plik z błędnym rozszerzeniem – BusinessValidationException przed sprawdzeniem kampanii")
         void wrongExtension_throwsBeforeCampaignCheck() {
             MultipartFile badFile = new MockMultipartFile("file", "contacts.csv",
                     "text/csv", "phone\n+48123456789".getBytes());
 
             assertThatThrownBy(() -> service.initiateJsonImport(CAMPAIGN_ID, badFile, true))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Dozwolone są tylko pliki JSON");
 
             verifyNoInteractions(campaignRepository);
@@ -567,12 +567,12 @@ class CampaignImportServiceTest {
             // Wartość pod kluczem "tags" musi, po odczytaniu, parsować się jako poprawny JSON
             // (tablica ["a","b"]), a NIE jako Java toString() listy ("[a, b]" – niepoprawny JSON).
             assertThatCode(() -> {
-                var node = new ObjectMapper().readTree(customFieldsJson);
-                var tagsRaw = node.get("tags").asText();
-                var tagsNode = new ObjectMapper().readTree(tagsRaw);
+                var node = JsonMappers.legacy().readTree(customFieldsJson);
+                var tagsRaw = node.get("tags").asString();
+                var tagsNode = JsonMappers.legacy().readTree(tagsRaw);
                 assertThat(tagsNode.isArray()).isTrue();
-                assertThat(tagsNode.get(0).asText()).isEqualTo("a");
-                assertThat(tagsNode.get(1).asText()).isEqualTo("b");
+                assertThat(tagsNode.get(0).asString()).isEqualTo("a");
+                assertThat(tagsNode.get(1).asString()).isEqualTo("b");
             }).doesNotThrowAnyException();
         }
     }
@@ -612,8 +612,7 @@ class CampaignImportServiceTest {
                     .rejectedRows(10)
                     .build();
 
-            ObjectMapper objectMapper = new ObjectMapper();
-            objectMapper.registerModule(new JavaTimeModule());
+            ObjectMapper objectMapper = JsonMappers.legacy();
             String json = objectMapper.writeValueAsString(status);
 
             when(valueOps.get("import:job:" + jobId)).thenReturn(json);

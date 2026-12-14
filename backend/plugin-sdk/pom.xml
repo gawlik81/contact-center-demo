@@ -29,6 +29,10 @@
         JPA/Hibernate – plugin nie może dosięgnąć aplikacji hosta poprzez classpath.
     </description>
 
-    <!-- Brak dodatkowych <dependencies> – moduł zależy wyłącznie od JDK 21. -->
+    <!-- Bytecode level (java.version = 25, class file major 69) is inherited from the parent
+         (Spring Boot parent), so the SDK is built exactly like the rest of the backend.
+         Plugins compiled against this SDK therefore need javac 25. -->
+
+    <!-- Brak dodatkowych <dependencies> – moduł nie ma zależności poza JDK (API Javy 25). -->
 
 </project>

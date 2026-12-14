@@ -33,7 +33,7 @@ public record ContactAssignedEvent(
      * @param queueId            UUID kolejki
      * @param tenantId           UUID tenanta
      * @param strategy           strategia routingu (np. "SKILL_BASED", "STICKY")
-     * @param channel            kanał kontaktu (np. "EMAIL", "PHONE", "CHAT")
+     * @param channel            kanał kontaktu (np. "EMAIL", "PHONE", "SOCIAL")
      * @param customerName       nazwa wyświetlana klienta (adres email lub numer telefonu)
      * @param customerIdentifier identyfikator klienta (adres email lub numer telefonu)
      * @param queueName          nazwa kolejki

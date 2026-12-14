@@ -1,5 +1,6 @@
 package com.contactcenter.domain.retention;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.extern.slf4j.Slf4j;
@@ -91,7 +92,7 @@ class PartitionScannerImpl implements PartitionScanner {
                         partitionName);
                 continue;
             }
-            LocalDate rangeStart = toLocalDate(row[1]);
+            LocalDate rangeStart = NativeRowValues.toLocalDate(row[1]);
             partitions.add(new PartitionInfo(partitionName, rangeStart, rangeStart.plusMonths(1)));
         }
 
@@ -184,19 +185,6 @@ class PartitionScannerImpl implements PartitionScanner {
     // =========================================================================
     // Metody pomocnicze
     // =========================================================================
-
-    private static LocalDate toLocalDate(Object value) {
-        if (value instanceof LocalDate localDate) {
-            return localDate;
-        }
-        if (value instanceof java.sql.Date sqlDate) {
-            return sqlDate.toLocalDate();
-        }
-        if (value instanceof java.sql.Timestamp ts) {
-            return ts.toLocalDateTime().toLocalDate();
-        }
-        throw new IllegalStateException("Nie można przekonwertować na LocalDate: " + value.getClass());
-    }
 
     /**
      * Waliduje, że identyfikator SQL (nazwa tabeli/partycji) zawiera wyłącznie znaki

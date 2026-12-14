@@ -10,6 +10,7 @@ import {
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AuthService } from '../../core/services/auth.service';
 import { WebSocketService } from '../../core/services/websocket.service';
+import { parseServerInstant } from '../../core/utils/server-instant';
 import { SupervisorMetricsService } from './services/supervisor-metrics.service';
 import { AgentMetric, AgentStatus, QueueMetric } from './models/supervisor-metrics.model';
 
@@ -63,6 +64,7 @@ export class SupervisorDashboardComponent implements OnInit, OnDestroy {
     const tenantId = this.auth.currentTenantId();
     if (!tenantId) return;
 
+    // Terminal rejections are not retried silently: the notice stays, polling-based pages carry on.
     if (this.wsService.connectionState() === 'DISCONNECTED') {
       this.wsService.connect();
     }
@@ -81,7 +83,11 @@ export class SupervisorDashboardComponent implements OnInit, OnDestroy {
 
   protected breakMinutes(agent: AgentMetric): number {
     if (agent.status !== 'BREAK' || !agent.breakStartedAt) return 0;
-    const started = new Date(agent.breakStartedAt).getTime();
+    const started = parseServerInstant(agent.breakStartedAt);
+    if (started === null) {
+      console.warn('SUPERVISOR_METRICS: unusable break_started_at', agent.breakStartedAt);
+      return 0;
+    }
     return Math.max(0, Math.floor((Date.now() - started) / 60_000));
   }
 

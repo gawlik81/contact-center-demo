@@ -142,6 +142,12 @@ final class RuntimeTestPluginBuilder {
      * aktywacji.
      */
     static Path buildJarThatThrowsOnActivate(String fullyQualifiedClassName) throws IOException {
+        return buildJarThatThrowsOnActivate(fullyQualifiedClassName, "java/lang/RuntimeException");
+    }
+
+    /** onActivate throws {@code throwableInternalName} (needs a {@code (String)} constructor), e.g. an {@code Error}. */
+    static Path buildJarThatThrowsOnActivate(String fullyQualifiedClassName, String throwableInternalName)
+            throws IOException {
         String internalName = fullyQualifiedClassName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
         cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null,
@@ -151,10 +157,10 @@ final class RuntimeTestPluginBuilder {
         MethodVisitor onActivate = cw.visitMethod(Opcodes.ACC_PUBLIC, "onActivate",
                 "(Lcom/contactcenter/pluginsdk/PluginContext;)V", null, null);
         onActivate.visitCode();
-        onActivate.visitTypeInsn(Opcodes.NEW, "java/lang/RuntimeException");
+        onActivate.visitTypeInsn(Opcodes.NEW, throwableInternalName);
         onActivate.visitInsn(Opcodes.DUP);
         onActivate.visitLdcInsn("plugin testowy, który celowo zawodzi");
-        onActivate.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/RuntimeException", "<init>",
+        onActivate.visitMethodInsn(Opcodes.INVOKESPECIAL, throwableInternalName, "<init>",
                 "(Ljava/lang/String;)V", false);
         onActivate.visitInsn(Opcodes.ATHROW);
         onActivate.visitMaxs(0, 0);
@@ -189,6 +195,86 @@ final class RuntimeTestPluginBuilder {
         writeNoOpOnDeactivate(cw);
         cw.visitEnd();
 
+        return writeJar(fullyQualifiedClassName, cw.toByteArray());
+    }
+
+    /**
+     * Variant, którego {@code onActivate}/{@code onDeactivate} wykonują aktywne oczekiwanie (spin) przez zadany czas i
+     * IGNORUJĄ przerwanie wątku - symulacja wtyczki, której wątku nie da się zatrzymać ({@code future.cancel(true)}
+     * nic nie daje), czyli osieroconego wątku (BE-244). {@code 0} = metoda natychmiast kończy.
+     */
+    static Path buildJarThatSpins(String fullyQualifiedClassName, long activateSpinMillis,
+                                  long deactivateSpinMillis) throws IOException {
+        String internalName = fullyQualifiedClassName.replace('.', '/');
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
+        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null,
+                "java/lang/Object", new String[]{"com/contactcenter/pluginsdk/PluginEntryPoint"});
+        writeNoArgConstructor(cw, internalName);
+        writeSpin(cw, "onActivate", "(Lcom/contactcenter/pluginsdk/PluginContext;)V", activateSpinMillis, 2);
+        writeSpin(cw, "onDeactivate", "()V", deactivateSpinMillis, 1);
+        cw.visitEnd();
+        return writeJar(fullyQualifiedClassName, cw.toByteArray());
+    }
+
+    private static void writeSpin(ClassWriter cw, String name, String descriptor, long spinMillis, int firstFreeLocal) {
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, name, descriptor, null, null);
+        mv.visitCode();
+        emitSpin(mv, spinMillis, firstFreeLocal);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    private static void emitSpin(MethodVisitor mv, long spinMillis, int firstFreeLocal) {
+        if (spinMillis > 0) {
+            // long end = System.currentTimeMillis() + spinMillis; while (System.currentTimeMillis() < end) onSpinWait();
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/System", "currentTimeMillis", "()J", false);
+            mv.visitLdcInsn(spinMillis);
+            mv.visitInsn(Opcodes.LADD);
+            mv.visitVarInsn(Opcodes.LSTORE, firstFreeLocal);
+            org.objectweb.asm.Label loop = new org.objectweb.asm.Label();
+            org.objectweb.asm.Label done = new org.objectweb.asm.Label();
+            mv.visitLabel(loop);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/System", "currentTimeMillis", "()J", false);
+            mv.visitVarInsn(Opcodes.LLOAD, firstFreeLocal);
+            mv.visitInsn(Opcodes.LCMP);
+            mv.visitJumpInsn(Opcodes.IFGE, done);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Thread", "onSpinWait", "()V", false);
+            mv.visitJumpInsn(Opcodes.GOTO, loop);
+            mv.visitLabel(done);
+        }
+    }
+
+    /**
+     * Variant whose {@code onActivate} spins (ignoring interrupts) for {@code spinMillis} and THEN calls
+     * {@code context.getCustomer(customerId)} - the orphaned thread of a timed-out plugin using the context it kept
+     * (BE-244 W2). The call reaches the (mocked) {@code CustomerService} only if the context is still valid, so a test
+     * proves a revoked context by verifying that the service was never called. The exception of a revoked context
+     * propagates out of the thread (nothing catches it); {@code onDeactivate} is a no-op.
+     */
+    static Path buildJarThatCallsContextAfterSpin(String fullyQualifiedClassName, long spinMillis,
+                                                  String customerId) throws IOException {
+        String internalName = fullyQualifiedClassName.replace('.', '/');
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
+        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null,
+                "java/lang/Object", new String[]{"com/contactcenter/pluginsdk/PluginEntryPoint"});
+        writeNoArgConstructor(cw, internalName);
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "onActivate",
+                "(Lcom/contactcenter/pluginsdk/PluginContext;)V", null, null);
+        mv.visitCode();
+        emitSpin(mv, spinMillis, 2);
+        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        mv.visitLdcInsn(customerId);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/UUID", "fromString",
+                "(Ljava/lang/String;)Ljava/util/UUID;", false);
+        mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, "com/contactcenter/pluginsdk/PluginContext",
+                "getCustomer", "(Ljava/util/UUID;)Lcom/contactcenter/pluginsdk/model/CustomerView;", true);
+        mv.visitInsn(Opcodes.POP);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+        writeNoOpOnDeactivate(cw);
+        cw.visitEnd();
         return writeJar(fullyQualifiedClassName, cw.toByteArray());
     }
 
@@ -301,5 +387,62 @@ final class RuntimeTestPluginBuilder {
             Files.write(jarPath, baos.toByteArray());
         }
         return jarPath;
+    }
+
+    /**
+     * Builds an "upload-format" copy of {@code jar}: the same entries plus {@code META-INF/plugin-manifest.json}
+     * whose {@code checksumSha256} is the content digest of the entries (manifest excluded) - exactly what
+     * {@code PluginValidationServiceImpl} accepts and {@code plugin_version.checksum_sha256} stores. Consequently the
+     * SHA-256 of the whole file differs from that checksum (the regression this builder exists for).
+     */
+    static Path withUploadManifest(Path jar) throws IOException {
+        java.util.Map<String, byte[]> entries = readEntries(jar);
+        String digest = PluginTestDigest.of(jar);
+        entries.put(com.contactcenter.domain.plugin.PluginContentDigest.MANIFEST_ENTRY,
+                ("{\"checksumSha256\":\"" + digest + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return writeEntries(entries);
+    }
+
+    /** Copy of {@code jar} with every non-manifest class entry's bytes altered (a tampered object in storage). */
+    static Path tampered(Path jar) throws IOException {
+        java.util.Map<String, byte[]> entries = readEntries(jar);
+        for (var e : entries.entrySet()) {
+            if (e.getKey().endsWith(".class")) {
+                byte[] copy = java.util.Arrays.copyOf(e.getValue(), e.getValue().length + 1);
+                e.setValue(copy);
+            }
+        }
+        return writeEntries(entries);
+    }
+
+    private static java.util.Map<String, byte[]> readEntries(Path jar) throws IOException {
+        java.util.Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            var en = zip.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                if (!e.isDirectory()) {
+                    try (var in = zip.getInputStream(e)) {
+                        entries.put(e.getName(), in.readAllBytes());
+                    }
+                }
+            }
+        }
+        return entries;
+    }
+
+    private static Path writeEntries(java.util.Map<String, byte[]> entries) throws IOException {
+        Path out = Files.createTempFile("runtime-test-plugin-upload-", ".jar");
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
+             ZipOutputStream zos = new ZipOutputStream(baos)) {
+            for (var e : entries.entrySet()) {
+                zos.putNextEntry(new ZipEntry(e.getKey()));
+                zos.write(e.getValue());
+                zos.closeEntry();
+            }
+            zos.finish();
+            Files.write(out, baos.toByteArray());
+        }
+        return out;
     }
 }

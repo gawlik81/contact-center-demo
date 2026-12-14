@@ -5,11 +5,13 @@ import com.contactcenter.api.user.dto.UpdateStatusRequest;
 import com.contactcenter.api.user.dto.UpdateUserRequest;
 import com.contactcenter.api.user.dto.UserResponse;
 import com.contactcenter.domain.exception.ConflictException;
+import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.infrastructure.aspect.Audited;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,7 +47,7 @@ public interface UserService {
      * @param tenantId UUID tenanta z TenantContext
      * @return DTO nowo utworzonego użytkownika
      * @throws com.contactcenter.domain.exception.ResourceLimitExceededException HTTP 422 gdy limit agentów przekroczony
-     * @throws IllegalArgumentException HTTP 422 gdy email już zajęty w tenancie
+     * @throws BusinessValidationException HTTP 422 gdy email już zajęty w tenancie
      */
     UserResponse createUser(CreateUserRequest request, UUID tenantId);
 
@@ -100,7 +102,7 @@ public interface UserService {
      * @param requestingUserId UUID użytkownika wykonującego żądanie
      * @throws ConflictException       HTTP 409 gdy agent ma aktywne kontakty
      * @throws EntityNotFoundException HTTP 422 gdy użytkownik nie istnieje
-     * @throws IllegalArgumentException HTTP 422 gdy próbuje usunąć siebie
+     * @throws BusinessValidationException HTTP 422 gdy próbuje usunąć siebie
      */
     void deleteUser(UUID userId, UUID tenantId, UUID requestingUserId);
 
@@ -130,10 +132,35 @@ public interface UserService {
      * @param request  nowy status
      * @param tenantId UUID tenanta
      * @return DTO zaktualizowanego użytkownika
-     * @throws IllegalArgumentException HTTP 422 gdy status jest niedozwolony (ACTIVE/INACTIVE)
+     * @throws BusinessValidationException HTTP 422 gdy status jest niedozwolony (ACTIVE/INACTIVE)
      * @throws EntityNotFoundException  HTTP 422 gdy użytkownik nie istnieje
      */
     UserResponse updateStatus(UUID userId, UpdateStatusRequest request, UUID tenantId);
+
+    /**
+     * Publishes {@code agent.status.changed} (RabbitMQ; the WS relay forwards it to the agent and
+     * supervisors) for a status change done outside {@link #updateStatus} (e.g. native dialer UPDATE).
+     * Publishes after commit when a transaction is active, otherwise immediately. Failures are logged,
+     * never thrown. Callers must invoke it only after a real transition (BE-165/BE-166).
+     *
+     * @param statusSince persisted {@code app_user.status_changed_at} of the new status (nullable)
+     */
+    void publishStatusChangedAfterCommit(UUID userId, UUID tenantId, UserStatus oldStatus,
+                                         UserStatus newStatus, Instant statusSince);
+
+    /**
+     * Writes the agent's status to the Redis session entry {@code session:agent:{userId}} (same structure and
+     * TTL as {@link #updateStatus}; read by AdminMetricsService) for a status change done outside
+     * {@link #updateStatus} (native dialer UPDATE, BE-204). Writes after commit when a transaction is active,
+     * otherwise immediately. Best-effort: a Redis failure is logged, never thrown. Callers must invoke it only
+     * after a real transition (no write for an UPDATE that changed 0 rows).
+     *
+     * <p>Known narrow race: the write overwrites the whole entry (last write wins). A concurrent
+     * {@link #updateStatus} landing between the dialer's commit and this afterCommit write can be overwritten
+     * with AFTER_CONTACT in Redis until the agent's next status write (DB and event stay correct).
+     * BREAK is rejected ({@link IllegalStateException}) because the entry would lose {@code breakStartedAt}.
+     */
+    void syncAgentSessionStatusAfterCommit(UUID userId, UUID tenantId, UserStatus status);
 
     /**
      * Ustawia status agenta na AVAILABLE po anulowaniu konsultacji (attended transfer bez bridge).
@@ -267,7 +294,8 @@ public interface UserService {
     List<AppUser> findTransferCandidates(UUID tenantId, UUID excludeUserId);
 
     /**
-     * Zwraca wszystkich nieusunietych agentów ze statusem AVAILABLE, cross-tenant.
+     * Zwraca wszystkich nieusunietych agentów (rola AGENT; bez ADMIN/SUPERVISOR – BE-221)
+     * ze statusem AVAILABLE, cross-tenant.
      *
      * <p>Używana przez {@code ProgressiveDialerService} i {@code RoutingService}
      * do cyklicznego pollingu agentów dostępnych do obsługi.
@@ -275,6 +303,29 @@ public interface UserService {
      * @return lista agentów ze statusem AVAILABLE, is_deleted=false
      */
     List<AppUser> findAvailableAgents();
+
+    /**
+     * BE-210: agents whose status requires a live presence (AVAILABLE, AFTER_CONTACT, BREAK, BUSY),
+     * cross-tenant, for the presence sweeper, as a light projection (no credentials/PII columns). The caller
+     * sets {@code TenantContext} per agent.
+     */
+    List<AgentPresenceCandidate> findPresenceTrackedAgents();
+
+    /**
+     * BE-210: moves an agent to OFFLINE because of lost presence - compare-and-set on
+     * {@code expectedStatus}, so a manual change made after the sweeper read the row is never overwritten
+     * and a second instance running the same transition is a silent no-op.
+     *
+     * <p>Goes through the same side effects as {@link #updateStatus}: {@code status_changed_at}, Redis
+     * {@code session:agent:{id}} entry, and {@code agent.status.changed} (with {@code reason=PRESENCE_TIMEOUT})
+     * published after commit.
+     *
+     * <p>Requires {@code TenantContext} of {@code tenantId} (defense in depth, like {@code assertSameTenant}):
+     * a mismatch throws {@code CrossTenantAccessException}.
+     *
+     * @return true when the transition was applied, false when the status was no longer {@code expectedStatus}
+     */
+    boolean markOfflineOnPresenceTimeout(UUID userId, UUID tenantId, UserStatus expectedStatus);
 
     /**
      * Zwraca aktywne tenanty, w których istnieje aktywny, nieusunięty użytkownik z danym emailem.

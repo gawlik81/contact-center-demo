@@ -34,7 +34,7 @@ public interface TenantService {
      *
      * @param request dane nowego tenanta
      * @return DTO z danymi utworzonego tenanta
-     * @throws IllegalArgumentException gdy nazwa jest już zajęta
+     * @throws BusinessValidationException gdy nazwa jest już zajęta
      */
     TenantResponse createTenant(CreateTenantRequest request);
 
@@ -91,7 +91,7 @@ public interface TenantService {
      * @param request  dane do aktualizacji (pola null = bez zmiany)
      * @return DTO z zaktualizowanymi danymi tenanta
      * @throws EntityNotFoundException  gdy tenant nie istnieje
-     * @throws IllegalArgumentException gdy nowa nazwa jest już zajęta
+     * @throws BusinessValidationException gdy nowa nazwa jest już zajęta
      */
     TenantResponse updateTenant(UUID tenantId, UpdateTenantRequest request);
 
@@ -189,6 +189,27 @@ public interface TenantService {
     void updateTenantConfig(UUID tenantId, Map<String, Object> config);
 
     /**
+     * Uprawnienie platformy "agenci AI" tenanta ({@code tenant.ai_agents_enabled}, BE-320).
+     *
+     * <p>Tabela {@code tenant} jest globalna (bez RLS), więc odczyt nie wymaga kontekstu tenanta.
+     *
+     * @param tenantId UUID tenanta
+     * @return true tylko gdy tenant istnieje i ma nadane uprawnienie (nieznany tenant = false)
+     */
+    boolean isAiAgentsEnabled(UUID tenantId);
+
+    /**
+     * SYSTEM operation of the one-off legacy voicebot import (BE-331, OD-17): turns the "AI agents" permission on
+     * WITHOUT the SUPER_ADMIN check, because it runs at startup on the platform operator's explicit flag, with no
+     * user. Audited and published like the SUPER_ADMIN change (BE-320). Must never be reachable from a request: it
+     * throws {@link IllegalStateException} when {@code TenantContext} carries a user id or role, and
+     * {@code VoicebotLegacyImporter} is its only caller (guarded by a test).
+     *
+     * @return true when the permission was changed, false when it was already on or the tenant does not exist
+     */
+    boolean enableAiAgentsForLegacyImport(UUID tenantId);
+
+    /**
      * Zlicza nowych tenantów utworzonych w każdym tygodniu ISO-8601 od podanej daty granicznej.
      *
      * <p>Używane przez {@code AdminMetricsService} do budowy {@code GET /api/admin/metrics/growth}.
@@ -197,4 +218,10 @@ public interface TenantService {
      * @return lista par {@code [week_start, count]}, posortowana rosnąco
      */
     List<Object[]> countNewTenantsByWeekSince(java.time.Instant since);
+
+    /**
+     * Ids of every tenant (one query). For callers that must decide "does this tenant exist" for an UNAUTHENTICATED
+     * request without a query per request (voicebot webhooks, BE-325/BE-326). Callers must cache the result.
+     */
+    java.util.Set<UUID> findAllTenantIds();
 }

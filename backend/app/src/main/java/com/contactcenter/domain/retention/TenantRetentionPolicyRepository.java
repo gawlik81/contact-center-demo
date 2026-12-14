@@ -18,17 +18,15 @@ import java.util.UUID;
  * {@code assertSameTenant(tenantId)} zgodnie z regułą z CLAUDE.md.
  *
  * <p>Wszystkie operacje (odczyt i zapis) mapowane są ręcznie ({@link #mapRow}) z jawnej listy
- * kolumn na {@code List<Object[]>} — wzorzec z {@code AgentBreakRepository}. CELOWO NIE używamy
- * {@code em.createNativeQuery(sql, TenantRetentionPolicy.class)} (mapowanie przez
- * {@code resultClass}): ta encja ma jednocześnie {@code @Enumerated(EnumType.STRING)} i Lombokowy
- * {@code @AllArgsConstructor}, a Hibernate w tej wersji dla natywnych zapytań z {@code resultClass}
- * na takiej encji wybiera ścieżkę {@code NativeQueryConstructorTransformer} — wywołuje konstruktor
- * wszystkoargumentowy POZYCYJNIE z surową wartością JDBC ({@code String} dla kolumny VARCHAR) tam,
- * gdzie oczekiwany jest typ enum, co rzuca {@code ClassCastException} przy NIEPUSTYM wyniku
- * (błąd produkcyjny zaobserwowany na {@code GET /api/tenants/{id}/retention/policies} — patrz
- * historia commitów). Testy jednostkowe z mockowanym {@code EntityManager} tego nie łapały, bo
- * mock zwraca dokładnie ten obiekt, który mu każemy zwrócić — nigdy nie przechodzi przez
- * rzeczywisty mechanizm hydratacji Hibernate.
+ * kolumn na {@code List<Object[]>} — wzorzec z {@code AgentBreakRepository}. Ten wzorzec zostaje, ale jego
+ * pierwotne uzasadnienie bylo bledne: {@code ClassCastException} ({@code String} → enum) NIE wynikal z
+ * {@code @Enumerated} + {@code @AllArgsConstructor}, tylko z tego, ze pakiet {@code domain.retention} nie byl w
+ * {@code @EntityScan} aplikacji. Dla klasy spoza jednostki persystencji Hibernate traktuje {@code resultClass}
+ * jak zwykle DTO i wywoluje konstruktor wszystkoargumentowy pozycyjnie z surowymi wartosciami JDBC. Przyczyne usunieto
+ * w BE-278 (pakiet dodany do {@code @EntityScan}); testy
+ * {@code ManagedEntityNativeQueryCharacterizationIntegrationTest} i {@code EntityScanCompletenessIntegrationTest}
+ * pilnuja zachowania. Testy jednostkowe z mockowanym {@code EntityManager} tego nie lapaly, bo mock nigdy nie
+ * przechodzi przez rzeczywista hydratacje Hibernate.
  */
 @Slf4j
 @Repository

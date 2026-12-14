@@ -106,6 +106,28 @@ pubsub:tenant:{tenant_id}:agent.status
 
 ---
 
+### 9. Sloty rozmow z botem (EPIC-35, BE-327)
+
+```
+voicebot:{slots}:tenant:{tenant_id}   ZSET, czlonek = CallSid, wynik = wygasniecie (epoch ms)
+voicebot:{slots}:all                  ZSET jak wyzej, wszystkie tenanty (sufit platformy)
+```
+
+- Zapis wylacznie skryptem Lua (atomowo: usuniecie wygaslych, limit tenanta, sufit, `ZADD NX`); TTL slotu =
+  `voicebot.platform.slot-ttl` (domyslnie 45 min; zabezpieczenie, musi przekraczac najdluzsza rozmowe agenta), klucz dostaje tez TTL Redis.
+- Hash tag `{slots}` utrzymuje oba klucze skryptu w jednym slocie na wypadek klastra (dzis: standalone).
+- Bez danych osobowych (tylko tenant_id i CallSid). Przy `allkeys-lru` eksmisja klucza zanizy licznik (bezpieczne dla
+  rozmowy, nie dla limitu planu ElevenLabs).
+
+```
+voicebot:skipped:{tenant_id}:{yyyyMMdd}   HASH, pole = CAPACITY | PAUSED, wartosc = liczba pominietych rozmow (UTC), TTL 8 dni
+```
+
+- Zwiekszany best-effort przy kazdej rozmowie pominietej przez limit (BE-328, `HINCRBY` + `EXPIRE` w jednym skrypcie
+  Lua); czytany przez `GET /api/supervisor/voicebot-config/usage` (BE-329). Bez danych osobowych i bez CallSid.
+
+---
+
 ## Konfiguracja Redis (redis.conf)
 
 ```conf

@@ -95,12 +95,21 @@ warstwowymi, nie pełną sandboksacją (RT-10) — patrz <a href="#9-bezpiecze%C
   &lt;scope&gt;provided&lt;/scope&gt; &lt;!-- nie pakuj SDK do własnego JAR-a --&gt;
 &lt;/dependency&gt;
 </code></pre>
-<p>Moduł <strong>nie ma żadnych zależności</strong> poza JDK 21 — zero <code>spring-*</code>, zero
+<p>Moduł <strong>nie ma żadnych zależności</strong> poza JDK 25 — zero <code>spring-*</code>, zero
 <code>jakarta.persistence.*</code>/<code>hibernate-*</code> (wymuszone i weryfikowane przez <code>mvn dependency:tree -pl plugin-sdk</code>
 w CI tego repo). Deweloper pluginu kompiluje swój kod z tym jednym, lekkim JAR-em jako
 zależnością — w runtime SDK jest dostarczany przez platformę (dedykowany <code>ClassLoader</code>
 pluginu ma dostęp tylko do pakietu <code>com.contactcenter.pluginsdk.*</code>), więc <strong>nie pakuj
 klas SDK do własnego JAR-a</strong> (<code>scope=provided</code>).</p>
+<blockquote>
+<p><strong>Wymagany JDK 25 (zmiana dla dostawców zewnętrznych).</strong> SDK i przykładowe pluginy są budowane na
+JDK 25 (bytecode class file major 69). Kompilacja pluginu względem tego SDK wymaga <code>javac</code> 25
+(<code>maven.compiler.release=25</code>) — <code>javac</code> 21 odrzuci klasy SDK z błędem „class file has wrong
+version 69.0, should be 65.0&quot;. Plugin zbudowany wcześniej na starszym JDK (np. 21) oraz
+istniejące, już zainstalowane wersje nadal działają na platformie, bo platforma działa na JVM 25
+(JVM ładuje bytecode starszych wersji). Wersja SDK w manifeście (<code>sdkVersion: &quot;1.x&quot;</code>) pozostaje
+bez zmian — API SDK się nie zmieniło, zmienił się tylko poziom bytecode.</p>
+</blockquote>
 <hr>
 <h2 id="3-kontrakt-pluginentrypoint">3. Kontrakt <code>PluginEntryPoint</code></h2>
 <pre><code class="language-java">public interface PluginEntryPoint {

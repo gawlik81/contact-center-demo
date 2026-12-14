@@ -74,6 +74,7 @@ public class SocialMessage {
      * Mapowane jako ENUM {@code social_platform} (zachowany typ DB, nie VARCHAR).
      */
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @Column(name = "platform", nullable = false, columnDefinition = "social_platform")
     private SocialPlatform platform;
 

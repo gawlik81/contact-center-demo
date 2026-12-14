@@ -26,10 +26,19 @@ import java.util.*;
 @Table(name = "campaign")
 @Getter
 @Setter
-@NoArgsConstructor
 @AllArgsConstructor
 @Builder
 public class Campaign {
+
+    /**
+     * No-arg constructor (JPA and {@code new}): seeds {@code version} with 0, as the former field initializer did.
+     * Deliberately NOT done via a field initializer: {@code @Builder} would ignore it (Lombok warning) and
+     * {@code @Builder.Default} would change builder-created instances from version=null (Spring Data
+     * isNew -> persist) to version=0 (-> merge). Builder instances keep version=null, as before.
+     */
+    public Campaign() {
+        this.version = 0L;
+    }
 
     @Id
     @GeneratedValue
@@ -141,7 +150,7 @@ public class Campaign {
 
     @Version
     @Column(nullable = false)
-    private Long version = 0L;
+    private Long version;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

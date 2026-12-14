@@ -67,6 +67,8 @@ class AuthServiceLastLoginTest {
     @Mock private LoginRateLimiter loginRateLimiter;
     @Mock private UserService userService;
     @Mock private PendingLoginTracker pendingLoginTracker;
+    @Mock private com.contactcenter.domain.websocket.WebSocketSessionTerminator webSocketSessionTerminator;
+    @Mock private com.contactcenter.domain.tenant.TenantStatusGate tenantStatusGate;
 
     private AuthService authService;
 
@@ -74,8 +76,10 @@ class AuthServiceLastLoginTest {
     void setUp() {
         authService = new AuthServiceImpl(authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
-                loginRateLimiter, userService, pendingLoginTracker);
-        when(jwtService.issueAccessToken(any(), any(), anyBoolean())).thenReturn("access");
+                loginRateLimiter, userService, pendingLoginTracker,
+                webSocketSessionTerminator, tenantStatusGate,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+        when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any())).thenReturn("access");
         when(jwtService.generateRefreshTokenValue()).thenReturn("refresh");
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
         when(tenantService.findTenantEntity(TENANT_ID))

@@ -1,5 +1,7 @@
 package com.contactcenter.domain.routing;
 
+import com.contactcenter.domain.contact.ContactChannels;
+import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.user.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -48,6 +50,11 @@ class DefaultRoutingEngine implements RoutingEngine {
 
     private final RedisTemplate<String, Object> redisTemplate;
     private final UserService userService;
+    private final ContactService contactService;
+
+    private static final long COUNT_FAILURE_WARN_INTERVAL_MS = 60_000;
+    private final java.util.concurrent.atomic.AtomicLong lastCountFailureWarnAt =
+            new java.util.concurrent.atomic.AtomicLong(0);
 
     // =========================================================================
     // RoutingEngine
@@ -63,7 +70,7 @@ class DefaultRoutingEngine implements RoutingEngine {
      * </ol>
      */
     @Override
-    public Optional<RoutingResult> findBestAgent(RoutingRequest request) {
+    public Optional<RoutingResult> findBestAgent(RoutingRequest request, VoiceLoadSnapshot voiceLoad) {
         log.debug("[RoutingEngine] Szukam agenta: tenant={}, queue={}, strategy={}, skills={}",
                 request.tenantId(), request.queueId(), request.routingStrategy(), request.requiredSkills());
 
@@ -79,7 +86,7 @@ class DefaultRoutingEngine implements RoutingEngine {
                 log.debug("[RoutingEngine] Sticky agent {} spoza eligibleAgentIds kolejki {} – pomijam sticky",
                         request.preferredAgentId(), request.queueId());
             } else {
-                Optional<RoutingResult> stickyResult = tryStickyAgent(request);
+                Optional<RoutingResult> stickyResult = tryStickyAgent(request, voiceLoad);
                 if (stickyResult.isPresent()) {
                     log.info("[RoutingEngine] Sticky agent wybrany: agentId={}, queue={}",
                             stickyResult.get().agentId(), request.queueId());
@@ -118,6 +125,17 @@ class DefaultRoutingEngine implements RoutingEngine {
                     availableAgents.size(), totalAvailable, request.queueId());
         }
 
+        // 3b. BE-156: agenci na limicie otwartych kontaktów async w tej kolejce - wszystkie strategie
+        if (request.hasAsyncLimit() && !availableAgents.isEmpty()) {
+            availableAgents = filterAgentsUnderAsyncLimit(request, availableAgents);
+        }
+
+        // 3c. BE-230 S7: voice contacts skip agents that already hold a voice load (open PHONE contact / DIALING
+        // record) - a cheap batch pre-filter; the per-agent lock + re-check at write time stays the guarantee
+        if (isVoiceRequest(request) && !availableAgents.isEmpty()) {
+            availableAgents = filterAgentsWithoutVoiceLoad(request, availableAgents, voiceLoad);
+        }
+
         if (availableAgents.isEmpty()) {
             log.debug("[RoutingEngine] Brak dostępnych agentów dla tenant={}", request.tenantId());
             return Optional.empty();
@@ -152,7 +170,7 @@ class DefaultRoutingEngine implements RoutingEngine {
      * @param request żądanie routingu z ustawionym {@code preferredAgentId}
      * @return Optional z wynikiem lub empty gdy agent niedostępny/nieodpowiedni
      */
-    private Optional<RoutingResult> tryStickyAgent(RoutingRequest request) {
+    private Optional<RoutingResult> tryStickyAgent(RoutingRequest request, VoiceLoadSnapshot voiceLoad) {
         UUID preferredAgentId = request.preferredAgentId();
         String redisKey = AGENT_SESSION_KEY_PREFIX + preferredAgentId;
 
@@ -183,12 +201,115 @@ class DefaultRoutingEngine implements RoutingEngine {
                 return Optional.empty();
             }
 
+            // BE-156: sticky agent at the async limit is skipped (fallback to the strategy)
+            if (request.hasAsyncLimit()
+                    && filterAgentsUnderAsyncLimit(request, List.of(session)).isEmpty()) {
+                log.debug("[RoutingEngine] Sticky agent na limicie kontaktów async: agentId={}", preferredAgentId);
+                return Optional.empty();
+            }
+
+            // BE-230 S7: sticky agent already on a voice call / being dialled is skipped (fallback to the strategy)
+            if (isVoiceRequest(request) && filterAgentsWithoutVoiceLoad(request, List.of(session), voiceLoad).isEmpty()) {
+                log.debug("[RoutingEngine] Sticky agent ma już połączenie głosowe: agentId={}", preferredAgentId);
+                return Optional.empty();
+            }
+
             return Optional.of(RoutingResult.sticky(preferredAgentId));
 
         } catch (Exception e) {
             log.warn("[RoutingEngine] Błąd weryfikacji sticky agent {}: {}", preferredAgentId, e.getMessage());
             return Optional.empty();
         }
+    }
+
+    // =========================================================================
+    // BE-156: limit otwartych kontaktów async agenta w kolejce
+    // =========================================================================
+
+    /**
+     * Drops agents that already hold {@code maxConcurrentAsyncPerAgent} open async contacts
+     * (ASSIGNED/ACTIVE/ON_HOLD) in the request's queue. One batch query for all candidates.
+     *
+     * <p>Fail-open on a query error: the atomic check at write time
+     * ({@code ContactRepository#assignIfQueued}) is the authoritative guard, this filter only avoids
+     * pointless attempts and picks sensible candidates.
+     */
+    private List<AgentSessionData> filterAgentsUnderAsyncLimit(RoutingRequest request,
+                                                               List<AgentSessionData> agents) {
+        int limit = request.maxConcurrentAsyncPerAgent();
+        Map<UUID, Long> open;
+        try {
+            open = contactService.countOpenAsyncContactsByAgents(request.tenantId(), request.queueId(),
+                    agents.stream().map(AgentSessionData::agentId).toList());
+        } catch (Exception e) {
+            // Rate-limited WARN: a DB outage would otherwise log once per routing attempt
+            long now = System.currentTimeMillis();
+            long last = lastCountFailureWarnAt.get();
+            if (now - last >= COUNT_FAILURE_WARN_INTERVAL_MS && lastCountFailureWarnAt.compareAndSet(last, now)) {
+                log.warn("[RoutingEngine] Błąd liczenia kontaktów async agentów (queue={}): {} - pomijam filtr limitu " +
+                        "(kolejne błędy w ciągu {} s tylko na DEBUG)", request.queueId(), e.getMessage(),
+                        COUNT_FAILURE_WARN_INTERVAL_MS / 1000);
+            } else {
+                log.debug("[RoutingEngine] Błąd liczenia kontaktów async (queue={}): {}", request.queueId(), e.getMessage());
+            }
+            return agents;
+        }
+        List<AgentSessionData> underLimit = agents.stream()
+                .filter(a -> open.getOrDefault(a.agentId(), 0L) < limit)
+                .toList();
+        log.debug("[RoutingEngine] Po filtrze limitu async ({}): {}/{} agentów, queue={}",
+                limit, underLimit.size(), agents.size(), request.queueId());
+        return underLimit;
+    }
+
+    // =========================================================================
+    // BE-230 S7: wyłączność głosowa agenta - tani filtr wsadowy
+    // =========================================================================
+
+    /** Voice contact = anything that is not async (a legacy contact without a channel counts as PHONE). */
+    private static boolean isVoiceRequest(RoutingRequest request) {
+        return !ContactChannels.isAsync(request.contactChannel());
+    }
+
+    /**
+     * Drops agents that already hold a voice load (an open PHONE contact or a DIALING dialer record) in ONE batch
+     * query. Without it an agent with a ringing ASSIGNED call, still AVAILABLE in the Redis session, would be picked
+     * again and again, every attempt costing a transaction + agent lock before {@code AGENT_BUSY}.
+     *
+     * <p>Fail-open on a query error: the lock + re-check in {@code ContactRepository#assignIfQueued} is the
+     * authoritative guard, this filter only saves pointless attempts.
+     */
+    private List<AgentSessionData> filterAgentsWithoutVoiceLoad(RoutingRequest request,
+                                                                List<AgentSessionData> agents,
+                                                                VoiceLoadSnapshot voiceLoad) {
+        Set<UUID> busy;
+        try {
+            List<UUID> candidateIds = agents.stream().map(AgentSessionData::agentId).toList();
+            // BE-240: within one routing pass the verdict per agent is memoised (one probe per pass, not per contact)
+            busy = voiceLoad != null
+                    ? voiceLoad.busyAmong(candidateIds,
+                            ids -> contactService.findAgentIdsWithVoiceLoad(request.tenantId(), ids))
+                    : contactService.findAgentIdsWithVoiceLoad(request.tenantId(), candidateIds);
+        } catch (Exception e) {
+            long now = System.currentTimeMillis();
+            long last = lastCountFailureWarnAt.get();
+            if (now - last >= COUNT_FAILURE_WARN_INTERVAL_MS && lastCountFailureWarnAt.compareAndSet(last, now)) {
+                log.warn("[RoutingEngine] Błąd sprawdzania obciążenia głosowego agentów (queue={}): {} - pomijam filtr " +
+                        "(kolejne błędy w ciągu {} s tylko na DEBUG)", request.queueId(), e.getMessage(),
+                        COUNT_FAILURE_WARN_INTERVAL_MS / 1000);
+            } else {
+                log.debug("[RoutingEngine] Błąd sprawdzania obciążenia głosowego (queue={}): {}",
+                        request.queueId(), e.getMessage());
+            }
+            return agents;
+        }
+        if (busy == null || busy.isEmpty()) {
+            return agents;
+        }
+        List<AgentSessionData> free = agents.stream().filter(a -> !busy.contains(a.agentId())).toList();
+        log.debug("[RoutingEngine] Po filtrze obciążenia głosowego: {}/{} agentów, queue={}",
+                free.size(), agents.size(), request.queueId());
+        return free;
     }
 
     // =========================================================================
@@ -262,7 +383,14 @@ class DefaultRoutingEngine implements RoutingEngine {
         String counterKey = ROUND_ROBIN_COUNTER_PREFIX + request.queueId();
 
         try {
-            Long counter = redisTemplate.opsForValue().increment(counterKey);
+            Long counter;
+            if (request.retryRound()) {
+                // Re-ask within one pass (chosen agent was full at write time): do not advance the rotation again
+                Object current = redisTemplate.opsForValue().get(counterKey);
+                counter = current != null ? Long.parseLong(current.toString()) : 1L;
+            } else {
+                counter = redisTemplate.opsForValue().increment(counterKey);
+            }
             if (counter == null) {
                 counter = 0L;
             }
@@ -473,7 +601,8 @@ class DefaultRoutingEngine implements RoutingEngine {
     /**
      * Spośród listy kandydatów wybiera agenta z najmniejszą liczbą aktywnych kontaktów.
      *
-     * <p>Aktywne kontakty: status IN (QUEUED, ACTIVE, ON_HOLD). Używa jednego zapytania
+     * <p>Obciążenie agenta: status IN (ASSIGNED, ACTIVE, ON_HOLD, QUEUED) - slot z BE-156 plus QUEUED z agent_id
+     * (wychodzące połączenie agenta), patrz {@code OccupiedSlot#AGENT_LOAD_STATUSES_SQL}. Używa jednego zapytania
      * SQL batch ({@link com.contactcenter.domain.user.UserService#countActiveContactsByAgentIds})
      * zamiast N osobnych SELECT COUNT(*) – eliminuje problem N+1 zapytań.
      *

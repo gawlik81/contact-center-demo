@@ -29,8 +29,9 @@ import org.springframework.context.annotation.Configuration;
  * x-dead-letter-exchange=cc.dlx}, {@code x-dead-letter-routing-key=dlq} →
  * {@link RabbitMQConfig#deadLetterQueue()} → {@code DeadLetterConsumer} (logowanie ERROR).
  * Retry przed DLQ jest skonfigurowany globalnie dla wszystkich listenerów przez
- * {@code spring.rabbitmq.listener.simple.retry} (
- * {@code application-dev.yml}: max-attempts=3, {@code application-prod.yml}: max-attempts=5) —
+ * {@code spring.rabbitmq.listener.simple.retry} (Boot 4 {@code max-retries} = retries AFTER the first delivery:
+ * {@code application-dev.yml}: max-retries=2 (3 attempts in total), {@code application-prod.yml}: max-retries=4
+ * (5 attempts in total)) —
  * ta kolejka nie wymaga własnej konfiguracji retry, zgodnie z istniejącym wzorcem projektu
  * ({@code AuditLogConsumer}/{@code DialerCallbackHandlerImpl} i inne konsumenty domenowe nie
  * deklarują retry per-kolejka).

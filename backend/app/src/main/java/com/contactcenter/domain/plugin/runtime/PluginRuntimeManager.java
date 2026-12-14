@@ -1,5 +1,6 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,6 +21,24 @@ import java.util.UUID;
  * logiki wewnątrz {@code PluginRuntimeManagerImpl}.
  */
 public interface PluginRuntimeManager {
+
+    /**
+     * Pobiera JAR katalogowej wersji instalacji i weryfikuje jego SHA-256 PRZED jakąkolwiek zmianą stanu runtime
+     * (BE-246 W3): wołane przed {@code unload} przy przeładowaniu, żeby niezgodny JAR zostawił stary uchwyt.
+     * Zweryfikowany JAR jest zachowany dla następnego {@link #load} tej instalacji (bez ponownego pobierania).
+     *
+     * @throws RuntimeException gdy instalacja/wersja nie istnieje, pobranie nie powiodło się albo checksum jest
+     *                          niezgodny z katalogiem - stary uchwyt pozostaje nietknięty
+     */
+    default void verifyJarBeforeReload(UUID tenantId, UUID installationId) {
+    }
+
+    /**
+     * Usuwa (wpis i plik) JAR przygotowany przez {@link #verifyJarBeforeReload}, jeśli {@link #load} go nie zużył
+     * (porażka przed pobraniem JAR-a, backoff, wyjątek). Idempotentne; no-op gdy nic nie przygotowano (BE-246 W-A).
+     */
+    default void discardPreparedJar(UUID installationId) {
+    }
 
     /**
      * Ładuje i aktywuje jedną instalację pluginu.
@@ -87,10 +106,50 @@ public interface PluginRuntimeManager {
      * blokuje unload. Usuwa wpis z {@link PluginRegistry} i z wewnętrznej mapy aktywnych
      * uchwytów tego managera, tak by żadna silna referencja do {@link PluginClassLoader} (lub
      * instancji {@code entryPoint}) nie pozostała w aplikacji — warunek niezbędny, by GC mógł
-     * odzyskać classloader.
+     * odzyskać classloader. Przed zamknięciem classloadera odwołuje flagę kontekstu ({@link PluginRevocation}), więc
+     * osierocony wątek pluginu (po timeoucie) nie ma już dostępu do API platformy (BE-244 W2).
+     *
+     * <p><strong>Niezmiennik "{@code load} startuje dopiero po zakończeniu dispose starej instancji"</strong>
+     * (detach + {@code onDeactivate} + zamknięcie classloadera pod jednym lockiem instalacji) obowiązuje dla tej
+     * ścieżki (disable, przeładowanie, unload admina). NIE obowiązuje dla ścieżki REVOKED ({@link #unloadByVersion}):
+     * tam dispose jest asynchroniczny i bez locka (kill switch nigdy nie czeka), więc {@code load} nowej wersji tej
+     * samej instalacji może ruszyć przed końcem starego {@code onDeactivate} (BE-244 R2).
      *
      * @param tenantId       tenant właściciel instalacji
      * @param installationId instalacja do dezaktywacji
      */
     void unload(UUID tenantId, UUID installationId);
+
+    /**
+     * Migawka uchwytów aktywnych w tym procesie (BE-178) — wejście rekoncyliacji z DB między instancjami.
+     * Kopia: późniejsze {@code load}/{@code unload} nie zmieniają zwróconej kolekcji.
+     *
+     * @return uchwyty załadowane w tej instancji (może być pusta, nigdy {@code null})
+     */
+    Collection<PluginInstanceHandle> loadedHandles();
+
+    /**
+     * Natychmiast odwołuje (kill switch, BE-106/BE-178) wszystkie uchwyty danej wersji pluginu w tym procesie.
+     *
+     * <p>Dwufazowo: najpierw (szybko, bez czekania na pluginy) WSZYSTKIE pasujące uchwyty są usuwane z
+     * {@link PluginRegistry} i mapy aktywnych uchwytów — od tego momentu żadne wywołanie ich nie zobaczy — dopiero
+     * potem, osobno dla każdego, {@code onDeactivate} (timeout-bounded, best-effort) i zwolnienie classloadera.
+     * Wersja trafia też do lokalnego zbioru "odwołanych", więc {@code load()} będący w toku w chwili odwołania
+     * samodzielnie się wycofa. Wołać WYŁĄCZNIE po potwierdzeniu {@code REVOKED} w DB (lub z lokalnego endpointu
+     * odwołania). Faza 2 ({@code onDeactivate}) biegnie asynchronicznie i równolegle per uchwyt - metoda zwraca po
+     * fazie 1. Operacja jest nieodwracalna tak jak sam {@code REVOKED}. Flaga {@link PluginRevocation} uchwytu jest
+     * ustawiana już w fazie 1, więc API platformy przestaje być dostępne dla pluginu natychmiast (BE-244 W2).
+     *
+     * @param pluginVersionId odwoływana wersja pluginu
+     * @return liczba odładowanych uchwytów
+     */
+    int unloadByVersion(UUID pluginVersionId);
+
+    /**
+     * Wariant {@link #unloadByVersion} dla odwołania NIEZWERYFIKOWANEGO w DB (awaria bazy w chwili zdarzenia z innej
+     * instancji): uchwyty są zwalniane od razu (kill switch jest fail-safe), ale blokada ponownego załadowania wersji
+     * jest TYMCZASOWA ({@code tombstoneTtlMillis}) i ma ograniczony rozmiar - podrobione zdarzenie nie zablokuje wersji
+     * na stałe. Wpis wygasa WYŁĄCZNIE przez TTL (próba ładowania w tym oknie kończy się błędem i backoffem).
+     */
+    int unloadByVersionUnverified(UUID pluginVersionId, long tombstoneTtlMillis);
 }

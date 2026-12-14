@@ -1,11 +1,14 @@
 package com.contactcenter.domain.user;
 
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.user.dto.*;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.user.AppUser.UserRole;
 import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.domain.tenant.TenantResourceLimitService;
 import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.websocket.SessionCloseReason;
+import com.contactcenter.domain.websocket.WebSocketSessionTerminator;
 import com.contactcenter.infrastructure.aspect.Audited;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.security.TenantContext;
@@ -17,10 +20,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpStatus;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
@@ -56,6 +62,11 @@ class UserServiceImpl implements UserService {
     private static final String REDIS_AGENT_STATUS_KEY = "session:agent:%s";
     private static final Duration REDIS_AGENT_STATUS_TTL = Duration.ofHours(8);
 
+    /** BE-210: statuses that claim "agent is at the desk" and therefore need a live presence. */
+    private static final Set<UserStatus> PRESENCE_TRACKED_STATUSES = Set.of(
+            UserStatus.AVAILABLE, UserStatus.AFTER_CONTACT, UserStatus.BREAK, UserStatus.BUSY
+    );
+
     /** Statusy dozwolone dla endpointu PATCH /users/{id}/status */
     private static final Set<UserStatus> ALLOWED_AGENT_STATUSES = Set.of(
             UserStatus.AVAILABLE, UserStatus.BUSY, UserStatus.BREAK, UserStatus.AFTER_CONTACT, UserStatus.OFFLINE
@@ -67,6 +78,8 @@ class UserServiceImpl implements UserService {
     private final RabbitTemplate rabbitTemplate;
     private final RedisTemplate<String, Object> redisTemplate;
     private final ContactService contactService;
+    private final ApplicationEventPublisher eventPublisher;
+    private final WebSocketSessionTerminator webSocketSessionTerminator;
 
     // =========================================================================
     // Tworzenie użytkownika
@@ -87,7 +100,7 @@ class UserServiceImpl implements UserService {
      * @param tenantId UUID tenanta z TenantContext
      * @return DTO nowo utworzonego użytkownika
      * @throws com.contactcenter.domain.exception.ResourceLimitExceededException HTTP 422 gdy limit agentów przekroczony
-     * @throws IllegalArgumentException HTTP 422 gdy email już zajęty w tenancie
+     * @throws BusinessValidationException HTTP 422 gdy email już zajęty w tenancie
      */
     @Transactional
     @Audited(action = "USER_CREATED", entityType = "USER", entityIdResultAccessor = "id")
@@ -110,7 +123,7 @@ class UserServiceImpl implements UserService {
 
         // Walidacja unikalności email w tenancie
         if (appUserRepository.existsByTenantIdAndEmail(tenantId, request.email())) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Email '" + request.email() + "' jest już zajęty w tym tenancie");
         }
 
@@ -265,7 +278,7 @@ class UserServiceImpl implements UserService {
      * @param requestingUserId UUID użytkownika wykonującego żądanie
      * @throws ConflictException       HTTP 409 gdy agent ma aktywne kontakty
      * @throws EntityNotFoundException HTTP 422 gdy użytkownik nie istnieje
-     * @throws IllegalArgumentException HTTP 422 gdy próbuje usunąć siebie
+     * @throws BusinessValidationException HTTP 422 gdy próbuje usunąć siebie
      */
     @Transactional
     @Audited(action = "USER_DELETED", entityType = "USER", captureOldValue = true,
@@ -274,7 +287,7 @@ class UserServiceImpl implements UserService {
     public void deleteUser(UUID userId, UUID tenantId, UUID requestingUserId) {
         // Nie można usunąć siebie
         if (userId.equals(requestingUserId)) {
-            throw new IllegalArgumentException("Nie można usunąć własnego konta");
+            throw new BusinessValidationException("Nie można usunąć własnego konta");
         }
 
         // Sprawdź czy użytkownik istnieje
@@ -294,6 +307,9 @@ class UserServiceImpl implements UserService {
         if (updated == 0) {
             throw new EntityNotFoundException("Użytkownik nie istnieje: " + userId);
         }
+
+        // BE-233: usunięte konto nie może trzymać otwartej sesji WebSocket
+        webSocketSessionTerminator.closeUserSessions(user.getTenantId(), userId, SessionCloseReason.DEACTIVATED);
 
         log.info("[UserService] Soft delete użytkownika: userId={}, tenantId={}, deletedBy={}",
                 userId, tenantId, requestingUserId);
@@ -337,7 +353,7 @@ class UserServiceImpl implements UserService {
      * @param request  nowy status
      * @param tenantId UUID tenanta
      * @return DTO zaktualizowanego użytkownika
-     * @throws IllegalArgumentException HTTP 422 gdy status jest niedozwolony (ACTIVE/INACTIVE)
+     * @throws BusinessValidationException HTTP 422 gdy status jest niedozwolony (ACTIVE/INACTIVE)
      * @throws EntityNotFoundException  HTTP 422 gdy użytkownik nie istnieje
      */
     @Transactional
@@ -345,7 +361,7 @@ class UserServiceImpl implements UserService {
     public UserResponse updateStatus(UUID userId, UpdateStatusRequest request, UUID tenantId) {
         // Walidacja dozwolonych statusów
         if (!ALLOWED_AGENT_STATUSES.contains(request.status())) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Niedozwolony status: " + request.status() +
                     ". Dozwolone: AVAILABLE, BUSY, BREAK, AFTER_CONTACT");
         }
@@ -360,51 +376,38 @@ class UserServiceImpl implements UserService {
         AppUser user = findUserOrThrow(userId, tenantId);
         UserStatus oldStatus = user.getStatus();
 
-        user.setStatus(request.status());
-        AppUser saved = appUserRepository.save(user);
+        // BE-166: true only on a real transition; same-status write keeps status_changed_at untouched
+        boolean changed = user.changeStatus(request.status(), Instant.now());
+        AppUser saved = changed ? appUserRepository.save(user) : user;
 
         // Zapis statusu w Redis jako structured Map (wymagane przez AdminMetricsService
         // do zliczania agentów online per tenant – musi zawierać tenantId).
-        // Poprzednia implementacja zapisywała plain String (np. "AVAILABLE") co uniemożliwiało
-        // filtrowanie po tenantId w countOnlineAgentsForTenant → zawsze zwracało 0.
-        String redisKey = String.format(REDIS_AGENT_STATUS_KEY, userId);
-        try {
-            Map<String, String> sessionData = new HashMap<>();
-            sessionData.put("tenantId", tenantId.toString());
-            sessionData.put("userId", userId.toString());
-            sessionData.put("status", request.status().name());
-
-            if (request.status() == UserStatus.BREAK) {
-                // Tylko przy nowym wejściu na przerwę ustawiamy timestamp
-                if (oldStatus != UserStatus.BREAK) {
-                    sessionData.put("breakStartedAt", Instant.now().toString());
-                } else {
-                    // Kontynuacja BREAK – zachowaj poprzedni timestamp jeśli istnieje w Redis
-                    String existingBreakStart = getExistingBreakStartedAt(redisKey);
-                    sessionData.put("breakStartedAt",
-                            existingBreakStart != null ? existingBreakStart : Instant.now().toString());
-                }
-            } else {
-                sessionData.put("breakStartedAt", "");
-            }
-
-            redisTemplate.opsForValue().set(redisKey, sessionData, REDIS_AGENT_STATUS_TTL);
-            log.debug("[UserService] Status agenta zapisany w Redis: key={}, status={}, tenantId={}",
-                    redisKey, request.status(), tenantId);
-        } catch (Exception e) {
-            // Redis failure nie blokuje operacji – logujemy warning
-            log.warn("[UserService] Błąd zapisu statusu w Redis: key={}, error={}",
-                    redisKey, e.getMessage());
+        String breakStartedAt = "";
+        if (request.status() == UserStatus.BREAK) {
+            // Tylko przy nowym wejściu na przerwę ustawiamy timestamp; kontynuacja BREAK zachowuje poprzedni
+            breakStartedAt = oldStatus != UserStatus.BREAK
+                    ? Instant.now().toString()
+                    : Optional.ofNullable(getExistingBreakStartedAt(String.format(REDIS_AGENT_STATUS_KEY, userId)))
+                            .orElseGet(() -> Instant.now().toString());
         }
+        writeAgentSessionToRedis(userId, tenantId, request.status(), breakStartedAt);
 
-        // Publikacja eventu RabbitMQ
-        publishStatusChangedEvent(userId, tenantId, oldStatus, request.status());
-
-        log.info("[UserService] Status agenta zmieniony: userId={}, {} -> {}",
-                userId, oldStatus, request.status());
+        // Publikacja eventu RabbitMQ – tylko przy faktycznej zmianie (BE-166). Odświeżenie TTL w Redis
+        // powyżej zostaje także bez zmiany.
+        if (changed) {
+            publishStatusChangedEvent(userId, tenantId, oldStatus, request.status(), saved.getStatusChangedAt());
+            log.info("[UserService] Status agenta zmieniony: userId={}, {} -> {}",
+                    userId, oldStatus, request.status());
+        } else {
+            log.debug("[UserService] Status agenta bez zmiany ({}): userId={} – pomijam event, odświeżono TTL Redis",
+                    oldStatus, userId);
+            requestRoutingRetryIfAvailable(userId, tenantId, request.status());
+        }
 
         // Przy przejściu na AVAILABLE: oczyść błędne/przeterminowane kontakty w kolejce,
         // żeby agent nie dostał do obsługi martwych kontaktów.
+        // Celowo także przy niezmienionym AVAILABLE (BE-166 review): to idempotentny cleanup, a ponowny zapis
+        // AVAILABLE jest też "heartbeatem" retry routingu (patrz requestRoutingRetryIfAvailable).
         if (request.status() == UserStatus.AVAILABLE) {
             try {
                 contactService.terminateStaleQueuedContacts(tenantId);
@@ -445,25 +448,70 @@ class UserServiceImpl implements UserService {
         AppUser agent = findUserOrThrow(agentId, tenantId);
         UserStatus oldStatus = agent.getStatus();
 
-        agent.setStatus(UserStatus.AVAILABLE);
-        appUserRepository.save(agent);
+        boolean changed = agent.changeStatus(UserStatus.AVAILABLE, Instant.now());
+        AppUser savedAgent = changed ? appUserRepository.save(agent) : agent;
 
         // Aktualizuj Redis żeby AdminMetricsService widział poprawny stan agenta
-        String redisKey = String.format(REDIS_AGENT_STATUS_KEY, agentId);
-        try {
-            Map<String, String> sessionData = new HashMap<>();
-            sessionData.put("tenantId", tenantId.toString());
-            sessionData.put("userId", agentId.toString());
-            sessionData.put("status", UserStatus.AVAILABLE.name());
-            sessionData.put("breakStartedAt", "");
-            redisTemplate.opsForValue().set(redisKey, sessionData, REDIS_AGENT_STATUS_TTL);
-        } catch (Exception e) {
-            log.warn("[UserService] Błąd zapisu statusu AVAILABLE w Redis po anulowaniu konsultacji: " +
-                     "agentId={}, error={}", agentId, e.getMessage());
-        }
+        writeAgentSessionToRedis(agentId, tenantId, UserStatus.AVAILABLE, "");
 
         // Propaguj zmianę statusu przez RabbitMQ → WebSocket (agentStatusChanged do agenta i supervisorów)
-        publishStatusChangedEvent(agentId, tenantId, oldStatus, UserStatus.AVAILABLE);
+        if (changed) {
+            publishStatusChangedEvent(agentId, tenantId, oldStatus, UserStatus.AVAILABLE,
+                    savedAgent.getStatusChangedAt());
+        } else {
+            requestRoutingRetryIfAvailable(agentId, tenantId, UserStatus.AVAILABLE);
+        }
+    }
+
+    /**
+     * BE-166: unchanged AVAILABLE no longer publishes {@code agent.status.changed}, yet it must keep
+     * triggering the routing retry of QUEUED contacts (RoutingService is the only retry path for
+     * inbound/social/e-mail). An in-JVM event avoids both the user-facing WS event and a user -> routing
+     * bean dependency (RoutingServiceImpl already depends on UserService). The dialer is deliberately not
+     * notified - it polls available agents. Failures never break the status write.
+     */
+    private void requestRoutingRetryIfAvailable(UUID userId, UUID tenantId, UserStatus status) {
+        if (status != UserStatus.AVAILABLE) {
+            return;
+        }
+        try {
+            eventPublisher.publishEvent(new AgentAvailabilityRefreshedEvent(userId, tenantId));
+        } catch (Exception e) {
+            log.warn("[UserService] Błąd publikacji AgentAvailabilityRefreshedEvent: userId={}, error={}",
+                    userId, e.getMessage());
+        }
+    }
+
+    @Override
+    public void publishStatusChangedAfterCommit(UUID userId, UUID tenantId,
+                                                UserStatus oldStatus, UserStatus newStatus,
+                                                Instant statusSince) {
+        runAfterCommit(() -> publishStatusChangedEvent(userId, tenantId, oldStatus, newStatus, statusSince));
+    }
+
+    @Override
+    public void syncAgentSessionStatusAfterCommit(UUID userId, UUID tenantId, UserStatus status) {
+        if (status == UserStatus.BREAK) {
+            throw new IllegalStateException("BREAK needs breakStartedAt - use updateStatus");
+        }
+        // breakStartedAt = "" : callers only move agents out of AVAILABLE/BUSY (never into/out of BREAK).
+        // writeAgentSessionToRedis is best-effort (catches everything), so a Redis outage neither fails the
+        // caller's transaction (afterCommit runs after it) nor blocks the event registered next to it.
+        runAfterCommit(() -> writeAgentSessionToRedis(userId, tenantId, status, ""));
+    }
+
+    /** Runs the action after the current transaction commits; immediately when no transaction is active. */
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     // =========================================================================
@@ -528,7 +576,65 @@ class UserServiceImpl implements UserService {
     @Transactional(readOnly = true)
     @Override
     public List<AppUser> findAvailableAgents() {
-        return appUserRepository.findAllByStatusAndDeletedFalse(UserStatus.AVAILABLE);
+        return appUserRepository.findAllByStatusAndRoleAndDeletedFalse(UserStatus.AVAILABLE, AppUser.UserRole.AGENT);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public List<AgentPresenceCandidate> findPresenceTrackedAgents() {
+        return appUserRepository.findAgentsByStatusIn(PRESENCE_TRACKED_STATUSES);
+    }
+
+    @Transactional
+    @Override
+    public boolean markOfflineOnPresenceTimeout(UUID userId, UUID tenantId, UserStatus expectedStatus) {
+        // Defense in depth (service-level equivalent of assertSameTenant): the CAS below trusts the parameter.
+        UUID contextTenantId = TenantContext.getTenantIdOrNull();
+        if (!tenantId.equals(contextTenantId)) {
+            log.warn("[UserService][Security] Auto-OFFLINE odrzucony - tenant spoza kontekstu: userId={}, "
+                    + "contextTenant={}, requestedTenant={}", userId, contextTenantId, tenantId);
+            throw new com.contactcenter.domain.exception.CrossTenantAccessException(userId, contextTenantId, tenantId);
+        }
+        if (expectedStatus == UserStatus.OFFLINE) {
+            return false;
+        }
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        // Compare-and-set: no row is touched when the status moved on (manual change, other instance)
+        int updated = appUserRepository.changeStatusIfCurrent(
+                userId, tenantId, expectedStatus, UserStatus.OFFLINE, now);
+        if (updated == 0) {
+            log.debug("[UserService] Auto-OFFLINE pominiety - status juz inny niz {}: userId={}", expectedStatus, userId);
+            return false;
+        }
+
+        // Redis session entry + event only after the DB commit (consumers read the committed row)
+        Runnable afterCommit = () -> {
+            writeAgentSessionToRedis(userId, tenantId, UserStatus.OFFLINE, "");
+            publishStatusChangedEvent(userId, tenantId, expectedStatus, UserStatus.OFFLINE, now,
+                    AgentStatusChangedEvent.REASON_PRESENCE_TIMEOUT);
+        };
+        runAfterCommit(afterCommit);
+        return true;
+    }
+
+    /**
+     * Single writer of the structured {@code session:agent:{userId}} entry (read by AdminMetricsService and
+     * routing). Best-effort: a Redis failure never blocks the status change.
+     */
+    private void writeAgentSessionToRedis(UUID userId, UUID tenantId, UserStatus status, String breakStartedAt) {
+        String redisKey = String.format(REDIS_AGENT_STATUS_KEY, userId);
+        try {
+            Map<String, String> sessionData = new HashMap<>();
+            sessionData.put("tenantId", tenantId.toString());
+            sessionData.put("userId", userId.toString());
+            sessionData.put("status", status.name());
+            sessionData.put("breakStartedAt", breakStartedAt);
+            redisTemplate.opsForValue().set(redisKey, sessionData, REDIS_AGENT_STATUS_TTL);
+            log.debug("[UserService] Status agenta zapisany w Redis: key={}, status={}, tenantId={}",
+                    redisKey, status, tenantId);
+        } catch (Exception e) {
+            log.warn("[UserService] Blad zapisu statusu {} w Redis: key={}, error={}", status, redisKey, e.getMessage());
+        }
     }
 
     @Transactional(readOnly = true)
@@ -629,8 +735,16 @@ class UserServiceImpl implements UserService {
     }
 
     private void publishStatusChangedEvent(UUID userId, UUID tenantId,
-                                            UserStatus oldStatus, UserStatus newStatus) {
-        AgentStatusChangedEvent event = AgentStatusChangedEvent.of(userId, tenantId, oldStatus, newStatus);
+                                            UserStatus oldStatus, UserStatus newStatus,
+                                            Instant statusSince) {
+        publishStatusChangedEvent(userId, tenantId, oldStatus, newStatus, statusSince, null);
+    }
+
+    private void publishStatusChangedEvent(UUID userId, UUID tenantId,
+                                            UserStatus oldStatus, UserStatus newStatus,
+                                            Instant statusSince, String reason) {
+        AgentStatusChangedEvent event =
+                AgentStatusChangedEvent.of(userId, tenantId, oldStatus, newStatus, statusSince, reason);
         try {
             rabbitTemplate.convertAndSend(
                     RabbitMQConfig.EXCHANGE_EVENTS,

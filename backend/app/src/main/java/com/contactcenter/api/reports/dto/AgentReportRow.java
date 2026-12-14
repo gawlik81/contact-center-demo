@@ -18,7 +18,7 @@ import java.util.UUID;
  * @param avgHandleTimeSeconds   średni czas obsługi (duration_seconds) w sekundach
  * @param avgWaitTimeSeconds     średni czas oczekiwania klienta (assigned_at - queued_at) w sekundach
  * @param firstContactResolution wskaźnik FCR: % kontaktów bez CALLBACK/TRANSFER/ESCALATE
- * @param channel                kanał komunikacji (PHONE, EMAIL, CHAT, SOCIAL itp.)
+ * @param channel                kanał komunikacji (PHONE, EMAIL, SOCIAL_* itp.)
  */
 public record AgentReportRow(
         UUID agentId,

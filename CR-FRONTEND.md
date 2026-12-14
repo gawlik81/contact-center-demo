@@ -2502,3 +2502,1831 @@ FE-141 4,5/5, FE-143 5/5, FE-145 3,5/5. Rdzeń FE-145 jest poprawiony (miejsce, 
 **Blokuje commit:** FE-141 i FE-143: nic. FE-145: brak twardego blokera, ale NEW-1 należy naprawić przed commitem (2 linie + test), bo to cel poprawki; NEW-2 (stały kontener alertu) rekomendowany, można do osobnego ticketu po weryfikacji czytnikiem.
 
 **Status (runda 3, FE-145 — 2026-10-30):** runda 3 zaadresowała NEW-1 (straż generacji w handlerach `Device`) i NEW-2 (stały pusty `role="alert"`, osobny `role="status"`, przycisk poza alertem) z rundy 2. Bez ponownego code review — zlecający przejrzał diff i testy. NEW-2 niezweryfikowane czytnikiem ekranu; stan błędu niezweryfikowany na żywo z Twilio. Oceny bez zmian (FE-141 4,5/5, FE-143 5/5, FE-145 3,5/5).
+
+---
+
+## Review: FE-136 — 2026-10-31
+
+Zakres: niezacommitowany diff na `feature/agent-active-contacts-recovery` (`agent-recovery.service.ts` + spec, `contact-tab.store.ts` + spec, `contact-tab.model.ts`, `active-contact.model.ts`, `agent-shell.component.ts` + spec, `agent-desktop.component.{ts,html}`, `softphone.component.{html,scss}`, `recovery-overflow-notice/*`, `public/i18n/{pl,en,de,uk}.json`). Kontrakt BE-157 sprawdzony z `ActiveContactResponse.java`, `ContactPhase.java`, `AgentSelfController.java`. Uruchomione celowane specy (agent-recovery + recovery-overflow-notice: 34 testy zielone). Nie weryfikowałem w przeglądarce (WP-5), kontrastów liczbowo ani z czytnikiem ekranu.
+
+### 🐛 Bugs / Critical Issues
+- **MAJOR-1 `agent-recovery.service.ts:243` + `softphone.component.html:570` — karta `callNotRestored` to ślepa uliczka, która blokuje jedyny slot PHONE.** Karta `ACTIVE` bez sesji softphone nie ma żadnego wyzwalacza przejścia w ACW: `CallLifecycleService.endedEffect` reaguje wyłącznie na `session.state === 'ENDED'` (której nie ma), a recovery rusza tylko przy `ws.onConnect` albo z przycisku „Sprawdź ponownie”, który istnieje wyłącznie w powiadomieniu o overflow. Tekst każe agentowi odświeżyć stronę (ręczne obejście). Skutki: (a) karta wisi, aż agent ją zamknie lub przeładuje stronę; (b) zajmuje `MAX_PHONE_TABS = 1`, więc kolejne połączenie przychodzące dostaje `limitGeneral` i nie dzwoni (kontakt wraca do kolejki przez monitor); (c) zamknięcie (`closeKindOf` → `STALE`, bez potwierdzenia) usuwa kartę, a kontakt w backendzie nadal jest `ACTIVE`, więc następny `onConnect` wskrzesi ją jako `callNotRestored` (pętla „zamknij → wraca”). Fix: przycisk „Sprawdź ponownie” na samej karcie (reuse `service.loading`/`recoverAfterReconnect`) oraz, najlepiej, ograniczony polling (np. co 15–30 s, tylko gdy istnieje karta `callNotRestored`, zatrzymywany po `markAsWrapping`/zamknięciu) — albo reakcja na istniejące zdarzenie WS końca rozmowy dla karty bez sesji. Dodać test: karta `callNotRestored` + kolejna odpowiedź `WRAP_UP` bez ręcznego kroku.
+- **MEDIUM-1 `agent-recovery.service.ts:93-99,150-160` — odpowiedź jest migawką sprzed lokalnych akcji agenta (stale snapshot).** Gdy GET jest w locie, a agent odrzuci dzwoniący telefon, zapisze dyspozycję ACW albo skończy „zwrot do kolejki” (`endRelease` czyści wpis w `releasing`), `apply()` otwiera kartę ponownie, a dla e-mail/social RINGING wysyła jeszcze `POST /accept` na kontakt, który agent właśnie oddał. Okno to czas życia requestu (do 10 s przy timeout), a `onConnect` odpala się przy każdym reconnect. `generation` chroni tylko przed logoutem. Fix: w store prowadzić zbiór `closedSince` (contactId zamkniętych od startu runu; `closeTab`/`closeByContactId` dopisują, `run()` zeruje na starcie i filtruje kandydatów w `apply`) albo porównywać `tabs()` sprzed fetch z bieżącym.
+- **MEDIUM-2 `agent-recovery.service.ts:127-138` + `GlobalExceptionHandler.java:677` — fallback na `404` prawdopodobnie nigdy się nie uruchomi.** Backend ma `@ExceptionHandler(Exception.class)` bez osobnej obsługi `NoResourceFoundException`/`NoHandlerFoundException`; nieznana ścieżka w Spring 6.1 trafia w ten handler i daje `500`, nie `404`. Test używa syntetycznego `404`, więc przechodzi. Kryterium akceptacji „w razie 404 fallback” jest więc nieudowodnione (niezweryfikowane na starszym buildzie). Fix: zweryfikować `curl`-em na buildzie bez BE-157; jeśli `500`, to fallback także dla `500` (GET odczytowy, nieszkodliwy) albo świadomie usunąć fallback (FE i BE wdrażane razem) i zaktualizować kryterium.
+- **MEDIUM-3 `agent-recovery.service.ts:183-190` — `refreshExisting` → `markAsWrapping(tab.id)` ignoruje `wrapUpStartedAt`.** `updateTabStatus` stempluje `Date.now()`, więc karta, która przeszła z `callNotRestored` w ACW, ma licznik ACW od 00:00 zamiast od `wrapUpStartedAt` (nowa karta z `openCard` ma poprawnie). Fałszuje to czas ACW dokładnie w scenariuszu z MAJOR-1. Dodatkowo ścieżka nie ustawia `AFTER_CONTACT` ani `requestAcwFocus`, które daje normalny przepływ; do ustalenia, czy status agenta po F5 i tak pochodzi z backendu (bez tego agent `AVAILABLE` z kartą ACW w slocie PHONE dostaje call, którego karta nie otworzy). Fix: `markAsWrapping(id, since?)` w store + test na `wrappingSince` po przejściu.
+
+### ⚠️ Security Concerns
+- _None identified._ Brak zapisów do `localStorage`/`sessionStorage`/IndexedDB (test „writes nothing to browser storage” + przegląd diffu), szkice tylko w pamięci, `SKIP_ERROR_TOAST` nie ujawnia treści błędu, tekst z backendu (`customerName`, `subject`) renderowany interpolacją (brak `innerHTML`). Uwaga o kliencie: clamp ujemnego czasu ACW jest, ale rozjazd zegara klient/serwer przesuwa licznik (zob. NIT-4).
+
+### 🏗️ Architecture / Pattern Violations
+- **MEDIUM-4 `agent-recovery.service.ts:101-112` — „nie gubić po cichu” nie jest w pełni spełnione.** Dwie ścieżki zostawiają kontakt bez karty i bez wpisu w `overflow`: nieznany `channel` (tylko `console.warn`) oraz PHONE `RINGING`/`IN_PROGRESS` przy żywej sesji softphone innego kontaktu (`continue`). W drugim przypadku to zwykle osierocony kontakt, który agent powinien zobaczyć. Fix: dopisać oba przypadki do `overflow` z osobnym powodem (np. `OTHER_CALL_ACTIVE`, `UNSUPPORTED_CHANNEL`) i kluczem i18n.
+- **MINOR-1 `agent-recovery.service.ts:243-258` — niespójność akceptacji SOCIAL.** Recovery wysyła `accept` dla `RINGING` SOCIAL, a ścieżka na żywo (`incoming-call-alert.service.ts:360-385` + `social-contact.component`) go nie wysyła (grep: `markAccepted`/`acceptContact` tylko w `email-contact`). Albo ścieżka na żywo ma lukę (monitor re-kolejkuje SOCIAL `ASSIGNED`), albo recovery akceptuje więcej, niż zakłada ticket (e-mail/czat). Do potwierdzenia z BE (`accept` dla SOCIAL, `ContactAssignmentMonitor`) i ujednolicenia w jednym miejscu.
+- **MINOR-2 limity** — spójność z magazynem potwierdzona: `tabLimitReason` jest jedynym źródłem, `checkLimits` go używa, SOCIAL liczy się tylko do `MAX_TOTAL` (jak `asyncTabCount`), ACW zajmuje slot PHONE (jak w `openTab`). Brak uwag poza tym, że symulacja `counts` zakłada, iż `openTab` nie odmówi; fallback „late race is not fatal” cicho gubi kontakt (nie trafia do overflow) — dopisać go do `overflow`.
+
+### 🔧 Improvements & Suggestions
+- **MEDIUM-5 `recovery-overflow-notice.component.html:11-19` — a11y/UX przycisku.** (a) Po udanym „Sprawdź ponownie”, gdy overflow się opróżni, `@if` usuwa sekcję razem z fokusowanym przyciskiem: fokus spada na `<body>` (WP-4). Fix: po zniknięciu sekcji przenieść fokus na aktywną kartę/tablist albo ogłosić wynik i zachować fokus na kontenerze. (b) Gdy wynik się nie zmienia (nadal ten sam overflow), brak jakiejkolwiek informacji zwrotnej: `aria-busy` na `<button>` nie jest ogłaszany, a treść live region jest identyczna. Fix: osobny `role="status"` z „Sprawdzam…” / „Nic się nie zmieniło / otwarto N kart” (wzór z `telephony-error` po FE-145). (c) Dla czytnika tytuł jest czytany dwa razy (sr-only status + widoczny `h2`); dopuszczalne, ale rozważyć ogłaszanie tylko zmiany liczby.
+- **MINOR-3 overflow nie odświeża się sam.** Po zamknięciu karty lista nie reaguje, dopóki agent nie kliknie „Sprawdź ponownie” (albo WS się nie połączy). Prosty `effect` na `tabCounts` (debounce, tylko gdy `overflow().length > 0`, współdzielony `inFlight`) usunąłby krok ręczny i rozwiązałby też „kłamiącą” listę (kontakt oddany/zakończony gdzie indziej).
+- **MINOR-4 powiadomienie dla czytnika o odtworzonej karcie `callNotRestored`.** Blok `softphone--idle` ma `role="status"`, ale treść jest obecna od montażu, więc zwykle nie jest ogłaszana; karta pojawia się po reloadzie bez żadnego komunikatu. Użyć `announce()` pulpitu przy otwarciu takiej karty. Brak także wizualnego odróżnienia karty w pasku zakładek (wygląda jak żywa rozmowa) — rozważyć znacznik/etykietę.
+- **MINOR-5 testy `agent-recovery.service.spec.ts`.** Brakuje: współbieżnych wywołań (jeden request), nieznanego kanału, `noteAssignedDuringRelease`, `SOCIAL_*` jako kanału, PHONE `RINGING` (ścieżka `incomingCall`) jako pozytywnego przypadku, powtórnego recovery bez drugiego `accept` (flaga), ścieżki ACW + żywa sesja, oraz wyścigu z MEDIUM-1. Test „reset() discards” jest dobry; dodać też `loading` po `reset()`. Test i18n sprawdza tylko nowe rooty (`recoveryOverflow`, `callNotRestored`), a nie ogólny parytet 4 plików — jest osobny test parytetu w repo? jeśli nie, dodać.
+- **MINOR-6 i18n.** `de.json` używa „Ergebniscode” (`callNotRestored.text`, `phase.WRAP_UP`), a istniejące klucze de nazywają to „Disposition” (`agent.desktop.tabClose.wrapping`/`closeWrapping`, `disposition.codeLabel`): ujednolicić do „Disposition”. Pozostałe: formy `_one/_few/_many/_other` są w komplecie w 4 językach, `pl`: one/few/many/other poprawne, diakrytyki poprawne, forma neutralna płciowo, ASCII „...” zgodne z repo (95:4). Reaktywność zgodna z regułą: `title` w `computed` zwraca tylko klucz + liczbę, `Intl.PluralRules` zależy od `lang()` (toSignal `langChanges$`), tekst w pipe — żadnego `transloco.translate()` w computed.
+- **NIT-1** `recovery-overflow-notice.component.scss:8-19` duplikuje globalne `.sr-only` (`styles.scss:319`) — użyć globalnej klasy.
+- **NIT-2** `scss` hover przycisku: `color-mix(in oklch, var(--warning) 14%, transparent)` — dopuszczalne (tint, nie `black`, więc poza wzorcem FE-141), ale kontrast `--warning-text` na tle hover nie był mierzony (WP-3/WP-5).
+- **NIT-3** softphone: budżet stylów — `softphone.component.scss` 19 915 B (+141 B względem HEAD), ponad ostrzeżeniem 12 kB (już wcześniej, temat FE-138), daleko poniżej błędu 24 kB; wzrost akceptowalny. Zero hexów w nowych/zmienionych plikach; tylko tokeny (`--warning*`, `--text-*`, `--accent`, `--radius-*`).
+- **NIT-4** `disposition-panel.component.ts:92`: licznik ACW liczy `Date.now() - wrapUpStartedAt` — przy rozjeździe zegara (klient/serwer) pokaże błędny czas; po stronie backendu dodać `serverNow` w odpowiedzi albo zaakceptować (ACW to wartość orientacyjna, zob. R1 w tickecie).
+
+### ✅ Positive Observations
+- Jeden request, kolejność `assignedAt` zachowana przy otwieraniu i na liście overflow; plan slotów (otwarte przed ACW) jest przemyślany i pokryty testem.
+- `generation` + `inFlight = null` w `reset()` poprawnie zamykają wyścig logout → login, a `loading` nie jest nadpisywany przez starszy bieg; błąd/timeout nigdy nie odrzuca promise (`SKIP_ERROR_TOAST`, `timeout`, podwójny `catchError`), 404 → legacy z własnym timeoutem.
+- Brak podwójnego `accept`: `markAccepted` przed HTTP + `unmarkAccepted` przy błędzie, `markAccepted` bez HTTP dla kart `IN_PROGRESS` (FE-131); powtórne recovery nie duplikuje kart (sprawdzenie po `contactId` przy odczycie bieżących `tabs()` w `apply`).
+- Mapowanie faz zgodne z kontraktem BE-157: `RINGING` PHONE → `softphone.incomingCall` (pomijane przy żywej sesji), `WRAP_UP` → `WRAPPING` z `wrappingSince = wrapUpStartedAt`, `IN_PROGRESS` PHONE bez fałszywego ACW (słuszne: PATCH dyspozycji na `ACTIVE` daje 409).
+- `tabLimitReason` wyniesione do jednego miejsca i używane przez store; `callNotRestored` czyszczone przy wejściu w ACW.
+- Powiadomienie o overflow: live region zawsze w DOM, `aria-disabled` zamiast `disabled` (fokus zachowany), `aria-labelledby`, przewijana lista z limitem wysokości, `overflow-wrap`, tokeny zamiast hexów, klucze plural z `Intl.PluralRules`.
+
+### Opinie w sprawach otwartych implementatora
+1. **Przycisk ponowienia na karcie PHONE `callNotRestored`: TAK** (MAJOR-1). Tani (reuse serwisu), a bez niego jedyną drogą do ACW jest F5 — lepiej dołożyć go z lekkim pollingiem, bo agent nie wie, kiedy rozmowa się skończyła.
+2. **Overflow `ASSIGNED` (`RINGING`) re-kolejkowany przez `ContactAssignmentMonitor`: nie akceptować — to właściwe zachowanie** (nie zajmujemy kontaktu, którego agent nie widzi; inny agent go obsłuży). Wymaga jednak korekty tekstu: dla `RINGING` hint „nadal przypisane do Ciebie” bywa nieprawdziwy po timeoucie monitora, a lista jest nieodświeżana (MINOR-3). Docelowo: osobna linia „wróci do kolejki, jeśli nie zostanie odebrany” dla `RINGING` i przycisk „Zwróć do kolejki” per pozycja (endpoint `POST /contacts/{id}/release` z BE-160 już jest) dla `IN_PROGRESS` e-mail/social — jako follow-up, nie blokuje.
+3. **Deprecacja `assigned-contact`:** dopiero po rozstrzygnięciu MEDIUM-2 (czy fallback działa) i po wdrożeniu BE-157 na wszystkich środowiskach; kontrolery BE już mają adnotację „do wycofania po FE-136” — oznaczyć `@Deprecated` w Swaggerze po merge, usunięcie fallbacku FE i endpointu w osobnym tickecie.
+
+### Summary
+**3,5/5.** Solidny, dobrze przetestowany rdzeń (jedno wywołanie, limity spójne ze store, `generation`, brak podwójnego `accept`, i18n zgodne z regułą reaktywności), ale karta `callNotRestored` zostawia agenta w ślepej uliczce zajmującej slot PHONE (MAJOR-1), a odpowiedź może wskrzesić kartę po lokalnej akcji agenta (MEDIUM-1).
+
+**Blokuje commit:** MAJOR-1 (przycisk/polling na karcie `callNotRestored` + test przejścia w ACW) — rekomendowane przed commitem. Rekomendowane też: MEDIUM-1 (zbiór zamkniętych w trakcie runu, szczególnie przed `accept`), MEDIUM-2 (sprawdzić `curl`-em status nieznanej ścieżki na starszym buildzie), MEDIUM-3 (`wrappingSince` z backendu). MEDIUM-4/5 i MINOR-y mogą trafić do osobnego ticketu. Do domknięcia WP-5/WP-3: weryfikacja w przeglądarce (oba motywy, 1366×768, pomiar kontrastu hover przycisku) oraz czytnikiem ekranu nie została wykonana w tym review.
+
+### Runda 2 — FE-136 — 2026-10-31
+
+Zakres: ponowna analiza niezacommitowanego diffu po poprawkach (`agent-recovery.service.ts`, `contact-tab.store.ts`, `softphone.component.{ts,html}`, `recovery-overflow-notice/*`, i18n x4). Uruchomiłem pełny zestaw: 74 pliki / 977 testów zielone (zgodnie z raportem). Bez weryfikacji w przeglądarce, bez czytnika ekranu, bez pomiaru kontrastu. Parytet kluczy pl/en/de/uk sprawdzony skryptem: 0 różnic.
+
+#### Status znalezisk z rundy 1
+- MAJOR-1 (karta `callNotRestored`): ZAMKNIĘTE w zasadniczej części (przycisk na karcie, wynik w stałym `role="status"`, polling 20 s tylko przy takiej karcie, przejście w ACW, tekst bez „odśwież stronę”). Zostaje punkt (c) z rundy 1 (zamknięta karta wraca) — patrz MEDIUM-R2-2; oraz restart timera pollingu — MEDIUM-R2-1.
+- MEDIUM-1 (migawka): ZAMKNIĘTE. `closeMark()`/`closedSince()` oparte na monotonicznym liczniku `closeSeq`, nie na znacznikach czasu (poprawnie, bez wrażliwości na zegar); wpis także dla `originalContactId`; `delete`+`set` utrzymuje kolejność, mapa ograniczona do 100.
+- MEDIUM-2 (500): ZAMKNIĘTE (404 lub 500 → legacy, odpowiedź legacy oznaczona `complete:false` i nie czyści overflow, błąd legacy połknięty). Zob. MINOR-R2-1.
+- MEDIUM-3 (`wrappingSince`): ZAMKNIĘTE (`markAsWrapping(id, since?)`, ścieżka dotychczasowa bez `since` zachowuje `Date.now()`, więc żywy tor `CallLifecycleService` bez zmian).
+- MEDIUM-4 (ciche gubienie): ZAMKNIĘTE (`UNSUPPORTED_CHANNEL`, `OTHER_CALL_ACTIVE`, przegrany wyścig w `openCard` trafia do overflow).
+- MEDIUM-5 (a11y przycisku): ZAMKNIĘTE co do zasady (osobny status z wynikiem, fokus na zaznaczoną zakładkę po opróżnieniu). Uwaga: MINOR-R2-2.
+- MINOR-1 (SOCIAL accept): uzasadnione w komentarzu (idempotentny `accept`, luka ścieżki na żywo jako follow-up) — akceptuję, pod warunkiem że follow-up zostanie faktycznie założony. MINOR-3 (odświeżanie overflow), MINOR-4 (ogłoszenie), de „Disposition”, `.sr-only` — ZAMKNIĘTE.
+
+#### Nowe / pozostałe problemy
+- **MEDIUM-R2-1 `agent-recovery.service.ts` (konstruktor, `effect`) — timer pollingu jest restartowany przy każdej zmianie `tabs()`.** Efekt czyta `this.tabStore.tabs().some(...)`, więc zależy od całej tablicy: każda zmiana (przełączenie zakładki, `updateTabCustomerInfo`, zmiana statusu innej karty) uruchamia efekt od nowa, `onCleanup` kasuje `setInterval` i zakłada nowy na pełne 20 s. Przy częstych zmianach (agent przełącza karty, lookup nazwy klienta) polling może się nie odpalić, a nigdy nie „głodzi się” całkowicie tylko dlatego, że zmiany bywają rzadkie. Fix: `private readonly hasNotRestored = computed(() => this.tabStore.tabs().some((t) => t.callNotRestored))` i efekt czyta tylko ten computed (przeliczy się wyłącznie przy zmianie wartości boolean). Dodać test: zmiana innej karty w 19. sekundzie nie przesuwa wywołania.
+- **MEDIUM-R2-2 zamknięta karta `callNotRestored` wraca (pętla „zamknij → wraca” nie jest domknięta).** `closedSince` chroni tylko biegi w locie. Po zamknięciu karty (`STALE`, bez potwierdzenia) kolejny bieg — `onConnect` WS, odświeżenie overflow po 400 ms (gdy lista niepusta) lub ręczne sprawdzenie — widzi kontakt nadal `ACTIVE` i otwiera kartę ponownie, razem z blokadą slotu PHONE. Polling faktycznie się zatrzymuje (zgodnie z deklaracją), ale agent nie ma jak „odłożyć” takiej karty. Fix: sesyjny zbiór odrzuconych (`dismissedNotRestored`, czyszczony w `reset()`), pomijany w `apply` dopóki odpowiedź mówi `IN_PROGRESS`, a zwalniany, gdy kontakt wejdzie w `WRAP_UP` (wtedy karta ACW jest potrzebna). Jeśli to zachowanie jest zamierzone (kontakt naprawdę jeszcze trwa w BE), etykieta `closeStale` powinna to wprost mówić.
+- **MINOR-R2-1 `agent-recovery.service.ts:127-145,168-175` — odpowiedź zastępcza po 500 jest raportowana jako `ok: true`.** Prawdziwy błąd serwera (np. chwilowe 500 z `active-contacts`) uruchamia legacy GET, który się udaje (`complete:false`), więc `lastRun.ok === true`: karta powie „Rozmowa nadal jest oznaczona jako trwająca”, a powiadomienie overflow „Nic się nie zmieniło”, choć właściwego stanu nie poznano (w tym ACW/IN_PROGRESS). Fix: dodać `degraded: boolean` do `RecoverySummary` (= `!fetched.complete`) i traktować jak porażkę w komunikatach (`checkFailed`/`failed`); wtedy 500 nie wprowadza w błąd.
+- **MINOR-R2-2 `recovery-overflow-notice.component.ts:`/`.html` — powtórny identyczny wynik nie jest ogłaszany.** `announcement` zwraca nowy obiekt, ale pipe daje ten sam napis, więc Angular nie modyfikuje węzła tekstowego i region live milczy przy drugim „Nic się nie zmieniło”. Karta w softphone robi to dobrze (`checkResult.set(null)` przed await, tekst znika i wraca). Fix: ten sam wzorzec — czyścić wynik na starcie (np. gdy `loading()` = true, `announcement` zwraca `null`). Ponadto fokus jest przenoszony tylko w `retry()`; gdy lista opróżni się przez automatyczne odświeżenie, a fokus był na przycisku, nadal spada na `<body>` (rzadkie).
+- **MINOR-R2-3 `contact-tab.store.ts` (`reset()`)** nie czyści `closedLog`/`closeSeq` — w singletonie roota zostają `contactId`-y poprzedniego agenta (identyfikatory, nie dane osobowe, ale to niespójne z komentarzem „nic z poprzedniego agenta nie może zostać”). Dopisać `this.closedLog.clear()` w `reset()`.
+- **MINOR-R2-4 `leaveAvailableForAcw()`** — nowy skutek uboczny: wywołanie API zmiany statusu przy odtworzeniu ACW, tylko gdy `AVAILABLE`. Poprawnie: żywy tor (status `BUSY`) nie jest dotykany, błąd połknięty, brak pętli (wywołanie tylko gdy ACW naprawdę dopiero otwarto/przeniesiono, kolejne biegi go nie powtarzają). Dwie uwagi: (a) bieg wyzwolony automatycznie (polling, odświeżenie overflow) może przestawić agenta, który właśnie sam ustawił `AVAILABLE`, na `AFTER_CONTACT` — to spójne z zajętym slotem PHONE, ale zaskakujące, warto to ogłosić (status zmienia się „sam”); (b) `changeStatus` nie ma `SKIP_ERROR_TOAST`, więc błąd może pokazać toast globalny mimo `error: () => undefined` (do sprawdzenia).
+- **NIT-R2-1** „co 20 s” jest wpisane na stałe w czterech tłumaczeniach, a wartość żyje w `CALL_NOT_RESTORED_POLL_MS`; zmiana stałej rozjedzie tekst. Albo parametr `{{seconds}}`, albo tekst bez liczby.
+- **NIT-R2-2** `someOpened`: „Otwarto kart: {{opened}}” unika pluralizacji (akceptowalne, forma bezosobowa/neutralna).
+- **NIT-R2-3** `phoneRank` stawia także martwą kartę `callNotRestored` przed e-mailami w kolejce o slot; zasadne (jeden slot PHONE, ACW nie może czekać), ale `callNotRestored` nie powinno wypierać RINGING e-maila przy `MAX_TOTAL` — w praktyce `MAX_TOTAL` ma 4 sloty, więc ryzyko znikome.
+
+#### Pytania z zadania — odpowiedzi
+- **Cykl życia pollingu / wycieki:** `onCleanup` zawsze kasuje interwał; zatrzymanie przy zamknięciu karty, ACW (`callNotRestored: undefined`) i logout (`tabStore.reset()`) działa. Poza restartem z MEDIUM-R2-1 brak wycieków. Wywołanie `recoverAfterReconnect()` współdzieli `inFlight`, a odpowiedź po `reset()` odrzuca `generation`.
+- **Efekt odświeżenia overflow × polling:** brak burz żądań i pętli. Odświeżenie reaguje wyłącznie na spadek liczby kart i niepustą listę, `apply` kart nie zamyka, tylko otwiera (liczba rośnie, nie wyzwala), a równoległe wywołania sklejane przez `inFlight`. Najgorszy przypadek to 1 żądanie na zamknięcie + 1 na 20 s. Efekt komponentu żyje tylko przy zamontowanym pulpicie. Jedyny skutek uboczny to MEDIUM-R2-2.
+- **`closedSince`:** poprawne (licznik, nie czas). Jedyna luka to brak pamięci „odrzuconych” poza biegiem w locie (MEDIUM-R2-2) i `reset()` (MINOR-R2-3).
+- **Regresja toru na żywo:** nie stwierdzono. `CallLifecycleService`, baner telefonii FE-145 i `softphone.service` bez zmian; `updateTabStatus` bez `since` identyczny jak wcześniej; `softphone.component` dołożył tylko gałąź `callNotRestored`. Priorytet slotu PHONE nie wpływa na tor na żywo (dotyczy wyłącznie `apply`).
+- **i18n:** reaktywność zgodna z regułą (klucze + parametry w `computed`, tekst w pipe, brak `transloco.translate()` w `computed`), parytet 4 plików, formy plural w komplecie, diakrytyki i forma neutralna poprawne.
+
+#### Summary
+**4/5.** Wszystkie MAJOR/MEDIUM z rundy 1 zamknięte poprawnie i z testami (suite 977 zielone); zostały dwa średnie, tanie w naprawie problemy: restart timera pollingu przy każdej zmianie kart (MEDIUM-R2-1) i brak pamięci odrzuconej karty `callNotRestored` (MEDIUM-R2-2).
+
+**Blokuje commit:** nic twardego. Rekomendowane przed commitem: MEDIUM-R2-1 (computed zamiast czytania `tabs()`, kilka linii) oraz MINOR-R2-1 (`degraded` zamiast fałszywego `ok`). MEDIUM-R2-2 i pozostałe MINOR-y mogą pójść do osobnego ticketu, jeśli właściciel potwierdzi, że wskrzeszanie karty jest akceptowalne. Do domknięcia WP-3/WP-5: przeglądarka (oba motywy, 1366×768), pomiar kontrastu hovera przycisków, czytnik ekranu.
+
+### Runda 3 — FE-136 — 2026-10-31
+
+Zakres: weryfikacja poprawek z rundy 2 (`agent-recovery.service.ts`, `agent-status.service.ts`, `recovery-overflow-notice.component.ts`, `agent-desktop.component.ts`, store). Pełny zestaw uruchomiony: 74 pliki / 991 testów zielone. Bez przeglądarki i czytnika ekranu.
+
+#### Status
+- MEDIUM-R2-1 (polling): ZAMKNIĘTE. Efekt czyta wyłącznie `computed hasNotRestored` (inicjalizator pola, więc dostępny w konstruktorze mimo kolejności w pliku); timer nie restartuje się przy zmianach innych kart.
+- MEDIUM-R2-2 (odrzucona karta): ZAMKNIĘTE co do zasady (zbiór `dismissed`, pomijany przy `IN_PROGRESS`, zwalniany przy `WRAP_UP` przed sprawdzeniem limitów, czyszczony w `reset()`), ale patrz MEDIUM-R3-1.
+- MINOR-R2-1 (`degraded`), MINOR-R2-2 (czyszczenie wyniku przy `loading`, fokus w efekcie), MINOR-R2-3 (`reset()` czyści log), NIT (parametr `{{seconds}}`): ZAMKNIĘTE.
+- MINOR-R2-4 (status): ZAMKNIĘTE. `statusSince` porównywany z wartością z początku biegu, zmiana statusu przez agenta w trakcie biegu nie jest cofana; wywołanie ciche (`SKIP_ERROR_TOAST`, bez własnego toasta). Akceptuję opisaną lukę (AVAILABLE ustawiony przed biegiem).
+
+#### Weryfikacja pytań
+- **`changeStatus(status, options = {})`:** kompatybilne wstecz. Wszystkie dotychczasowe wywołania (`agent-status-switcher`, `call-lifecycle` x2, `disposition-save`, `agent-status.service`) przekazują jeden argument, ścieżka bez `silent` identyczna jak przed zmianą (toast przy błędzie, brak kontekstu HTTP).
+- **Cykl życia `dismissed`:** dodawany tylko przy zamknięciu karty `callNotRestored` (`agent-desktop.component.ts:652`), zwalniany przy `WRAP_UP`, czyszczony w `reset()`. Wpis kontaktu, który zniknie z backendu bez przejścia w `WRAP_UP`, zostaje do końca sesji (NIT, znikomy rozmiar).
+- **Efekt fokusu:** efekt komponentu działa przed odświeżeniem szablonu, więc przycisk jest jeszcze w DOM i `focus()` trafia na zaznaczoną zakładkę; obejmuje też auto-odświeżenie. Brak uwag.
+
+#### Nowe
+- **MEDIUM-R3-1 (`agent-recovery.service.ts:82-86,89`) — odrzucona karta nie wraca w obiecanym momencie.** Polling działa tylko gdy istnieje karta `callNotRestored`. Po jej odrzuceniu `hasNotRestored` jest `false`, polling się zatrzymuje, a nic innego nie sprawdza backendu (WS `onConnect` albo odświeżenie overflow tylko przy niepustej liście). Tooltip obiecuje „Wróci, gdy trzeba będzie zapisać dyspozycję”, tymczasem po zakończeniu rozmowy karta ACW nie pojawi się do F5/reconnectu, a to dokładnie scenariusz, w którym dyspozycja jest wymagana. Fix: trzymać `dismissed` jako sygnał (lub `dismissedCount`) i warunek pollingu `hasNotRestored() || dismissedCount() > 0`; po `WRAP_UP`/`reset()` zbiór się opróżnia, więc polling gaśnie. Dodać test: odrzucenie karty → po 20 s zapytanie → `WRAP_UP` otwiera ACW.
+
+### Summary
+**4/5.** Wszystkie wcześniejsze uwagi domknięte poprawnie (991 testów zielone, brak regresji w sygnaturze `changeStatus`), zostaje jedna luka logiczna: po odrzuceniu karty `callNotRestored` polling gaśnie, więc obiecany powrót jako ACW nie następuje bez przeładowania (MEDIUM-R3-1, kilka linii).
+
+**Blokuje commit:** nic twardego; rekomendowane przed commitem MEDIUM-R3-1, bo bez niego odrzucenie karty może zgubić wymaganą dyspozycję do czasu F5. Do domknięcia WP-3/WP-5: przeglądarka (oba motywy, 1366×768), kontrast hovera przycisków, czytnik ekranu.
+
+---
+
+## Review: FE-148 — 2026-11-04
+
+Zakres: `async-contact-accept.service.ts` (+spec), `incoming-call-alert.service.ts`, `agent-recovery.service.ts`, `email-contact.component.ts`, `social-contact.component.ts` + specy. Czesc FE only (BE-161/162 poza zakresem). Uruchomiono: 4 pliki spec / 83 testy zielone, eslint bez bledow (6 starych warningow `no-console`). Bez przegladarki. Dodatkowo odczytano `ContactServiceImpl.acceptContact` + `ContactRepository.acceptIfAssigned`: UPDATE ma `agent_id = ? AND status = 'ASSIGNED'`, wiec spozniony accept po release/reassign nie wskrzesi starego wlasciciela (potwierdzone, tylko odczyt).
+
+### 🐛 Bugs / Critical Issues
+- **MAJOR-1 `incoming-call-alert.service.ts:365-368` (`exists` early return) + `async-contact-accept.service.ts:11-13` — nieudany accept na zywo nie jest ponawiany, gdy karta nie jest zamontowana.** Doc serwisu obiecuje "failed request reverts the mark and the next caller retries", ale na torze na zywo "nastepnym wywolujacym" jest tylko mount karty. Renderowana jest wylacznie aktywna karta (`agent-desktop.component.html:279`, `activeTab()`), a nowa karta EMAIL/SOCIAL otwiera sie nieaktywna albo agent jest na innej trasie. Redelivery `CONTACT_ASSIGNED` z `ContactAssignmentMonitor` (jedyny sygnal "backend nadal widzi ASSIGNED") trafia w `if (exists) return;` zanim dojdzie do accept. Wynik: jeden blad sieci/5xx -> kontakt nigdy nie przejdzie w ACTIVE, monitor po `MAX_RETRIES` przekolejkuje kontakt, ktory agent ma na ekranie — czyli dokladnie scenariusz z opisu FE-148. Fix (1 linia): w galezi `exists` wywolac `asyncAccept.accept(id)` dla EMAIL/SOCIAL (guard `markAccepted` czyni to bezpiecznym i bezkosztowym; po sukcesie flaga blokuje kolejne). Kolejnosc: po `noteAssignedDuringRelease`, zeby nie accept-owac kontaktu w trakcie zwrotu.
+
+### ⚠️ Security Concerns
+_None identified._ Accept po stronie BE jest przypiety do `agent_id` i `status` (zweryfikowane), spozniony/obcy accept jest odrzucany.
+
+### 🏗️ Architecture / Pattern Violations
+- **MEDIUM-1 `agent-desktop.component.ts:723-730` — sciezka "reassigned podczas release" otwiera karte bez accept.** `removeTabKeepingFocus` -> `closeTab` -> `drafts.clear()` zdejmuje flage `accepted`, a potem `tabStore.openFromContactAssigned(reassigned)` otwiera karte (nieaktywna => niezamontowana) z pominieciem `handleAsyncContactAssigned`. Brak accept az do przelaczenia na karte; przy duzo mniejszym oknie niz MAJOR-1, ale to czwarty punkt wejscia, ktorego nie obejmuje deklaracja "jedno miejsce / dokladnie raz". Fix: po `openFromContactAssigned` (reason === null, EMAIL/SOCIAL) wywolac `asyncAccept.accept()`; albo lepiej przeniesc wywolanie accept do jednego miejsca (np. metoda store/serwisu "openAsyncAndAccept") zamiast powtarzac warunek `type === 'EMAIL' || 'SOCIAL'` w kazdym callerze.
+- **MEDIUM-2 `async-contact-accept.service.ts:20-24, 31-39` — komentarz "no toast / silent" jest nieprawdziwy.** `ContactService.acceptContact` nie ustawia `SKIP_ERROR_TOAST`, wiec `errorHandlerInterceptor` pokazuje toast (status 0/5xx: ogolny blad; 4xx: komunikat serwera, np. polski "Kontakt zmienil stan lub wlasciciela..." niezaleznie od jezyka UI). Przy tym `unmarkAccepted` dla bledu **nietrwalego** (400/404/409: kontakt juz zwrocony/reassign/zamkniety) powoduje ponowny accept przy kazdym montowaniu karty i kolejny toast. Starszy kod (email, recovery) mial to samo, ale FE-148 jawnie utrwala te semantyke w serwisie wspolnym i dokumentuje ja blednie. Fix: `acceptContact(id, { silent })` z `HttpContext(SKIP_ERROR_TOAST)`; unmark tylko dla `status === 0 || >= 500` (retry), przy 4xx zostawic flage (retry nic nie da) i ewentualnie zamknac/oznaczyc karte jak w `returnToQueue` (404/409).
+
+### 🔧 Improvements & Suggestions
+- **Opinia: cichy blad jest akceptowalny tylko z ponawianiem.** Agent widzi kontakt i pracuje, wiec brak toastu przy pierwszym bledzie jest OK (accept to sygnal infrastrukturalny), ale wymaga to realnego retry (MAJOR-1; opcjonalnie 1-2 ponowienia z backoffem dla 0/5xx w serwisie). Bez tego "cichy" = "kontakt moze zniknac bez wiedzy agenta". Jesli retry zostanie, toast przy ostatecznej porazce nie jest potrzebny.
+- **MINOR-1 `agent-recovery.service.ts:429-436` vs `incoming-call-alert.service.ts:372` — CHAT niespojny.** Recovery akceptuje kazdy typ != PHONE (w tym CHAT) i dla IN_PROGRESS stawia `markAccepted` dla CHAT, tor na zywo tylko EMAIL/SOCIAL; doc serwisu mowi "EMAIL, SOCIAL". Skoro CHAT nie istnieje w `contact.channel`, ujednolicic do jednego predykatu (np. `isAsyncAcceptable(type)` eksportowany z serwisu), zeby nie rozjechac przy dodaniu kanalu.
+- **MINOR-2** `AsyncContactAcceptService.accept` zwraca `boolean`, ktorego zaden caller nie uzywa (poza testami) — albo uzyc (np. do decyzji o toascie), albo `void`.
+- **MINOR-3** email-contact/social-contact: wywolanie w `ngOnInit` jest poprawne i bez `takeUntilDestroyed` swiadomie; `HttpClient` konczy sie samo, brak wyciekow. Do rozwazenia: skoro tor na zywo oraz recovery juz akceptuja, wywolanie w mount to tylko siatka bezpieczenstwa (reassign-after-release, bledy) — dopisac to w komentarzu, zeby nikt nie usunal go jako "duplikatu".
+
+### Weryfikacja pytan
+- **Dokladnie raz (live/mount/recovery/in-flight):** poprawne. `markAccepted` jest synchroniczny i ustawiany przed requestem, wiec rownolegle wejscia i in-flight sa deduplikowane; flaga jest zdejmowana tylko na bledzie i w `drafts.clear` (zamkniecie/zwrot). Tor recovery->mount i live->recovery (RINGING) nie dubluja.
+- **FE-136 (limity/closedSince/dismissed):** accept jest po udanym `openTab` w obu torach (live: po `openFromContactAssigned === null`; recovery: w `openCard` po `openTab`), wiec kontakty odrzucone przez limity / overflow nie sa akceptowane (test limitow to potwierdza). `closedSince`/`dismissed` odfiltrowuja przed `openCard`. IN_PROGRESS nadal tylko `markAccepted` — semantyka FE-131 zachowana.
+- **FE-132 (release):** `closeTab` zdejmuje flage po sukcesie release; accept w locie vs release: FE nie blokuje, BE bezpieczny dzieki warunkowemu UPDATE (spozniony accept -> 400 + toast, patrz MEDIUM-2). Luka reassign opisana w MEDIUM-1.
+- **Rollback bledu:** `catchError` -> `unmarkAccepted` poprawny; spozniony blad po `clear()` to no-op (brak wycieku). Problem tylko z klasyfikacja bledow (MEDIUM-2).
+
+### Jakosc testow
+- `incoming-call-alert.service.spec`: "exactly once, also when the event is re-delivered" przechodzi dzieki guardowi `exists`, nie `markAccepted` — nie sprawdza deduplikacji serwisu; "reverts the mark ... so the re-delivery retries" dowodzi tylko, ze `markAccepted` zwraca `true`, a w rzeczywistosci redelivery **nie** ponawia (MAJOR-1) — nazwa testu wprowadza w blad. Po poprawce MAJOR-1 dopisac test: blad accept -> redelivery -> drugi `acceptContact`.
+- Test limitow: asercja `calledTimes(tabs().length)` jest slaba — dodac `expect(opened).toBe(MAX_TOTAL_TABS)` i sprawdzenie, ze ID z wywolan == ID otwartych kart.
+- Brak testow: reassign po release (MEDIUM-1), blad 4xx nie powinien odblokowywac retry (MEDIUM-2), integracja live->recovery bez recznego `markAccepted` (spec recovery udaje serwis reczna flaga).
+- Dobre: spec serwisu pokrywa in-flight (`Subject`), IN_PROGRESS, retry po bledzie; recovery: dwa biegi = 1 POST.
+
+### ✅ Positive Observations
+- Jedno miejsce zamiast trzech kopii `markAccepted/catchError/unmark`; usuniety `acceptOnce` z recovery, ktory mial wlasny `HttpClient` i duplikat logiki.
+- Accept wylacznie po udanym `openTab` — odrzucone przez limity kontakty nie sa akceptowane (zgodne z BE-156/FE-136).
+- Serwis `providedIn: 'root'`, bez zwiazania z cyklem zycia komponentu: szybki przelacznik kart nie anuluje requestu.
+- IN_PROGRESS nadal tylko `markAccepted` (FE-131) — brak zbednego POST po F5.
+
+### WP-1…WP-7
+Brak zmian UI/i18n/a11y w tym tickecie; WP-1…WP-7 nie dotycza (do potwierdzenia przez wlasciciela, skoro kryteria ticketu je wymieniaja).
+
+### Summary
+**3.5/5.** Konsolidacja i exactly-once sa poprawne i dobrze przetestowane na poziomie store, ale "retry przy nastepnym wywolaniu" nie dziala na torze na zywo dla niezamontowanej karty (redelivery gubi sie na `exists`), a sciezka reassign-po-release omija accept; komentarz o "silent" jest nieprawdziwy (globalny toast, retry na bledach nietrwalych).
+
+**Blokuje commit:** MAJOR-1 (1 linia + test) — rekomendowane przed commitem, bo kryterium ticketu "blad accept nie zostawia karty w stanie zaakceptowany" bez retry nie chroni przed przekolejkowaniem. MEDIUM-1/2 moga pojsc do osobnego ticketu, ale MEDIUM-2 co najmniej poprawic w komentarzu.
+
+### Runda 2 — FE-148 — 2026-11-04
+
+Zakres: weryfikacja poprawek MAJOR-1, MEDIUM-1, MEDIUM-2 i MINOR (`async-contact-accept.service.ts`, `contact-tab.store.ts`, `contact.service.ts`, `incoming-call-alert.service.ts`, `agent-recovery.service.ts`). Uruchomiono 3 specy (84 testy zielone); pelny zestaw wg implementatora 1019 zielonych. Bez przegladarki.
+
+#### Status
+- **MAJOR-1: ZAMKNIETE.** Galaz `exists` wola `acceptOpened`; guard `markAccepted` blokuje duplikaty, a po nieudanym accept (flaga cofnieta) redelivery z monitora ponawia.
+- **MEDIUM-1: ZAMKNIETE.** Jeden trigger w `ContactTabStore.openFromContactAssigned`, tylko gdy `openTab` zwroci `null` (odrzucone limitem nie sa akceptowane); pokrywa tor live i re-open po release. Recovery uzywa `tabStore.openTab` (nie `openFromContactAssigned`), wiec IN_PROGRESS nadal robi tylko `markAccepted`, a RINGING przechodzi przez `acceptOpened` — zgodnie z FE-131/FE-136.
+- **MEDIUM-2: ZAMKNIETE.** `SKIP_ERROR_TOAST` przez `silent`, 0/5xx ponawiane 2x (1 s/2 s) i dopiero wtedy `unmark`, 4xx zachowuje flage + `console.warn` (dozwolone przez eslint). Komentarze poprawione, zbedny `boolean` usuniety.
+- **MINOR (CHAT / jeden predykat): ZAMKNIETE.** `isAsyncAcceptable` wspolny dla store i recovery.
+
+#### Weryfikacja pytan
+- **Lazy `Injector`:** brak cyklu — `AsyncContactAcceptService` zalezy tylko od `ContactService` (`HttpClient`) i `ContactDraftStore`, zadne nie wstrzykuje `ContactTabStore`. `injector.get` w root-serwisie uzywa root injectora, wywolywane dopiero przy udanym otwarciu karty async, wiec testy store bez `HttpClient` nie wywroca sie dla PHONE (dla EMAIL/SOCIAL/CHAT wymagaja providera `ContactService` — to kosztem ukrytej zaleznosci; akceptowalne, ale warto zostawic komentarz, ktory juz jest).
+- **Trigger store vs recovery IN_PROGRESS:** potwierdzone, patrz MEDIUM-1.
+- **Timery retry vs logout/reset:** NIE sa anulowane (`retry` + `timer` zyje w subskrypcji bez `takeUntil`; `agent-shell` robi `draftStore.clearAll()` i `tabStore.reset()`, ale bez sygnalu do serwisu).
+
+#### Nowe
+- **MINOR-R2-1 (`async-contact-accept.service.ts:60-72`) — retry nie sprawdza, czy kontakt nadal jest "nasz".** Okno to max ok. 3 s. Skutki: (a) po release kontaktu w trakcie backoffu spozniony POST wyjdzie (BE odrzuci 400 przez warunkowy UPDATE `agent_id`+`status`, cicho; brak szkody); (b) po wylogowaniu spozniony POST pojdzie z juz niewazna sesja (401 obsluzy `authInterceptor`, traktowane jako 4xx = final, tylko `console.warn`); (c) koncowy `unmarkAccepted` po transient failure moze zdjac flage nalezaca do nowego przypisania tego samego kontaktu (re-assign po release) — konsekwencja to co najwyzej jeden dodatkowy idempotentny accept. Zadne z tych nie psuje danych (backend chroni), wiec nie blokuje; tanio naprawialne: przed kazdym ponowieniem sprawdzic, czy flaga nadal jest ustawiona (np. `drafts.isAccepted(id)` / `takeWhile`), a `unmark` robic tylko gdy nadal jest. Alternatywnie `takeUntil` na sygnale `reset` z `ContactDraftStore.clearAll`.
+- **NIT:** live path akceptuje teraz tez CHAT (zgodnie z wyjasnieniem: nie istnieje w DB) — dokladnie to, czego chcialem (jeden predykat); komentarz "everything except PHONE" jest prawdziwy.
+- Zmiana BE-161 w `agent-recovery.service.ts` (fallback tylko na 404, 500 => `ok:false`) poza zakresem tego przegladu; testy zielone.
+
+#### Testy
+Zamkniete uwagi z rundy 1: usuniety mylacy test, dodane redelivery-po-bledzie, reopen po release, limity z `MAX_TOTAL_TABS` i zgodnoscia ID, 4xx bez retry, backoff na fake timers, live->recovery bez recznego `markAccepted`, flaga `silent`. Brakuje jedynie testu dla MINOR-R2-1 (retry po release/reset).
+
+#### Summary
+**4.5/5.** Wszystkie uwagi z rundy 1 domkniete poprawnie, z testami i bez cyklu zaleznosci; zostaje drobna, niegrozna luka — ponowienia nie sa anulowane przy zwrocie kontaktu/wylogowaniu (MINOR-R2-1, backend chroni dane).
+
+**Blokuje commit:** nic. MINOR-R2-1 opcjonalnie przed commitem (kilka linii) albo do backlogu.
+
+## Review: FE-130 + FE-135 — 2026-11-04
+
+Zakres: `agent-status.service.ts`, `agent-recovery.service.ts`, `status-elapsed.component.ts`, `contact-tab.store.ts`, nowy `contact-message-listener.service.ts`, `contact-tab-marker.ts`, `agent-desktop.component.{ts,html,scss}`, `social-contact.component.ts`, `email-contact.component.ts`, `ws-event.model.ts`, i18n pl/en/de/uk + specy. Kontrakt BE (`statusSince`, `CONTACT_MESSAGE_RECEIVED`) jeszcze poza drzewem — oceniane wg opisu. Uruchomiono 26 plikow specow z `features/agent` (services, models, status-elapsed, agent-desktop): 383/383 zielone. Sprawdzono dodatkowo kolejnosc sortowania w backendzie (`EmailMessageRepository.findByThreadRootMessageId`, `SocialMessageRepository.findByContactId`).
+
+### 🐛 Bugs / Critical Issues
+- **MEDIUM-1 (`email-contact.component.ts:~265-280`, `social-contact.component.ts:~143-160`) — odswiezenie "najnowszej strony" opiera sie na niezweryfikowanym kontrakcie sortowania.** E-mail: backend zwraca watek `ORDER BY createdAt ASC` (strona 0 = NAJSTARSZE 20), wiec dla watku > 20 wiadomosci `getThread(..., 0, 20)` nigdy nie zawiera nowej wiadomosci i znacznik/odswiezenie nie zadziala (to samo dotyczy pierwszego ladowania — dlug istniejacy, ale FE-135 go dziedziczy i komentarz "newest thread page" jest nieprawdziwy). SOCIAL: backend zwraca `sent_at DESC` (strona 0 = najnowsze), a UI renderuje kolejnosc z API bez sortowania; `fresh` jest doklejane NA KONIEC i w kolejnosci malejacej (przy > 1 nowej wiadomosci odwrocona), `scrollToBottom` zaklada rosnace. Naprawa: przy odswiezeniu sortowac `fresh` po `sentAt`/`createdAt` rosnaco i wstawiac wg tego klucza (albo scalac i sortowac cala liste); dla e-maila ustalic, ktora strona jest "najnowsza" (ostatnia strona wg `totalPages`, albo sortowanie DESC w API). Zweryfikowac w przegladarce na watku > 20 wiadomosci.
+- **MEDIUM-2 (`social-contact.component.ts:~147-153` vs `loadMoreMessages`) — duplikaty po "Zaladuj starsze".** Odswiezenie dokleja k nowych wiadomosci, ale `currentPage` zostaje; backend paginuje listy DESC offsetem, wiec strona `currentPage+1` zawiera teraz k ostatnich wiadomosci strony poprzedniej -> `loadMoreMessages` (`[...response.content, ...current]`, bez dedupe) pokaze duplikaty na styku. Naprawa: dedupe po `messageId` w galezi `!initial` (oraz w e-mailu dla symetrii).
+- **MEDIUM-3 (oba komponenty, `if (this.loading()) return;`) — zdarzenie podczas pierwszego ladowania moze zostac zgubione.** Komentarz zaklada, ze "initial load already covers" wiadomosc, ale zapytanie mogło wystartowac PRZED commitem wiadomosci, a odpowiedz wrocic bez niej; zdarzenie jest wtedy odrzucone i wiadomosc pojawi sie dopiero przy kolejnym zdarzeniu. Okno jest krotkie, ale to dokladnie wyscig, ktory ticket ma domknac. Naprawa: zamiast ignorowac, ustawic flage `refreshPending` i po zakonczeniu ladowania wykonac jedno odswiezenie (dedupe po id i tak chroni przed dublem).
+- **MEDIUM-4 (`agent-status.service.ts:115-131`, `fetchAndSyncStatus`) — spoznione `/users/me` po nowszym zdarzeniu WS cofa status i zegar.** Re-sync na reconnect (lub pierwszy fetch) moze dojsc po `AGENT_STATUS_CHANGED`; `applyStatus` nie porownuje wersji: inny status -> nadpisuje nowszy starszym (+ `statusEpisode`++), ten sam status ze starszym `statusSince` -> cofa licznik i bumpuje epizod (recovery uzna to za zmiane agenta). Teraz, gdy payload niesie znacznik czasu, mozna to tanio odrzucic: gdy `sinceFromServer && parsed !== null && parsed < current` -> ignoruj caly payload (zarowno dla innego, jak i tego samego statusu). Wymaga testu "stale response after newer WS event".
+
+### ⚠️ Security Concerns
+_None identified._ Zdarzenie nie niesie tresci (RODO), stan "nieprzeczytane" tylko w pamieci, `payload.contactId` jest porownywany z otwartymi kartami (brak wycieku miedzy agentami — backend adresuje do agenta).
+
+### 🏗️ Architecture / Pattern Violations
+- **MINOR-1 (`agent-status.service.ts:99-107`) — `stopStatus()` nie zeruje `currentStatus`, `statusSince`, `statusEpisode`, `sinceFromServer`.** Przy ponownym logowaniu w tej samej karcie `initStatus` -> `applyStatus('OFFLINE')` jest no-opem, jesli poprzedni status tez byl `OFFLINE` (zostaje stary `statusSince` i flaga `sinceFromServer=true` poprzedniego agenta), a `statusEpisode` nie startuje od 0. Skutek praktyczny maly (nastepny fetch nadpisze), ale komentarz "starts clean" jest nieprecyzyjny. Naprawa: reset czterech pol w `stopStatus()`.
+- **MINOR-2 (`contact-message-listener.service.ts:22`) — `takeUntilDestroyed(inject(DestroyRef))` w serwisie `root` nigdy sie nie wyzwoli** (DestroyRef injectora root). To akceptowalne (singleton, jedna subskrypcja, `reset()` czysci stan przy wylogowaniu, brak podwojnej subskrypcji), ale komentarz "lives for the whole agent session (instantiated by the agent shell)" jest mylacy — zyje do zamkniecia aplikacji, a `inject()` w shellu tylko go tworzy. Dopisac w komentarzu.
+- **MINOR-3 (`agent-desktop.component.ts` `unreadEffect` + `newContactEffect`) — dwa `announce()` w jednym przebiegu efektow nadpisuja sie** (`announce` czyści i ustawia ostatni tekst). Gdy nowy kontakt i wiadomosc w innej karcie przyjda w tej samej klatce, pierwsze ogloszenie zginie. Rzadkie; ewentualnie kolejka/laczenie tekstow w `announce`.
+
+### 🔧 Improvements & Suggestions
+- **MINOR-4 (oba komponenty, `refresh*`)** — brak serializacji zadan: seria zdarzen to N rownoleglych GET-ow, a odpowiedzi moga wrocic w odwrotnej kolejnosci. Uzyc `Subject` + `exhaustMap`/`switchMap` (z flaga pending z MEDIUM-3) zamiast wolnego `subscribe`.
+- **MINOR-5 (`contact-tab.store.ts:~68-75`) — aktywna karta nie dostaje znacznika, gdy agent jest "poza" nia inaczej niz przez kalendarz** (np. ukryta karta przegladarki, inna trasa powloki). Komentarz listenera obiecuje oznaczanie "while the agent is on another route", co dla aktywnej karty nie jest prawda. Doprecyzowac komentarz albo uwzglednic `document.hidden`/trase.
+- **MINOR-6 — brak resyncu po reconnect WS**: otwarte karty nie odswiezaja watku po ponownym polaczeniu, wiec wiadomosci z okresu rozlaczenia nie pojawia sie ani jako znacznik, ani w watku (zdarzenie to "hint"). Rozwazyc odswiezenie otwartych kart przy `ws.onConnect`.
+- **MINOR-7 (`status-elapsed.component.ts` + `agent-status.service.ts` fallback->server)** — gdy zegar przegladarki spieszy sie/spoznia, licznik stoi na 0:00 przez czas rownowazny przesuniecie (clamp) lub ma staly offset; udokumentowane i zgodne z R1 ticketu. Dodatkowo "refine" fallbacku do wartosci serwera moze skokowo zmienic licznik o skew — akceptowalne.
+- **NIT (`agent-recovery.service.ts:~156`, `leaveAvailableForAcw(statusMark: number | null)`)** — `statusEpisode()` jest zawsze `number`; typ `| null` zbedny. Komentarz w liniach ~371-375 przekracza 100 znakow.
+
+### ✅ Positive Observations
+- `statusEpisode` poprawnie rozdziela "nowy epizod" od rafinacji fallbacku: echo WS wlasnej zmiany (zarowno PATCH->WS, jak i WS->PATCH — drugi `applyStatus` bez `since` wraca na `parsed === null`) nie bumpuje epizodu; re-sync z tymi samymi/`null` wartosciami tez nie. Recovery zachowuje semantyke FE-136 (nie cofa statusu zmienionego w trakcie) — zweryfikowane przegladem logiki i testem.
+- `parseServerInstant` odrzuca `NaN`; `elapsedMs` w `status-elapsed` ma `Number.isFinite` + `Math.max(0, …)` — brak `NaN`/ujemnych wartosci w DOM; usunieto adnotacje "w tej sesji".
+- `breakDurationHint` usuniety z pl/en/de/uk i nigdzie nie wystepuje (grep `src`+`public`: 0 trafien); klucze `UNREAD`/`unreadAnnouncement` obecne w 4 jezykach; martwy `SOCIAL_MESSAGE_RECEIVED`/`SocialMessageReceivedPayload` usuniety w calosci.
+- `calendarReturnEffect` w store: efekt pola w `root` service (kontekst wstrzykiwania OK), odczyty sygnalow sledzone, zapis przez `untracked(syncUnread)` — brak petli; jawne wywolania `syncUnread` w sciezkach store zapewniaja natychmiastowe czyszczenie bez czekania na flush efektu.
+- Stan "nieprzeczytane" tylko w pamieci, jedno zrodlo prawdy (marker + ogloszenie z jednego sygnalu), brak dodatkowego regionu live — jedno ogloszenie polite; `aria-label` karty (`tabAriaLabel`) dostaje tekst `tabMarkerSr.UNREAD`; priorytet ACW > Hold > Call > Unread > Draft przetestowany.
+- Fallback starego backendu: brak zdarzenia = brak znacznika i bledow; odswiezenia ciche przy bledzie.
+
+### Testy
+- Dobre: 9 przypadkow `statusSince` (null/brak, `NaN`, WS, re-sync, nowy epizod, echo), 9 przypadkow store (aktywna/PHONE/kanal, zamkniecie, kalendarz z `TestBed.tick()`), marker, listener, specy refresh e-mail/social (dedupe, inny kontakt/kanal, blad).
+- Luki: (1) brak testu spoznionej odpowiedzi `/users/me` po zdarzeniu WS (MEDIUM-4) oraz kolejnosci WS-przed-PATCH; (2) brak testu `stopStatus()`/ponowne logowanie; (3) specy refresh nie pokrywaja: zdarzenia w trakcie `loading` (MEDIUM-3), `loadMore` po odswiezeniu (MEDIUM-2), kilku nowych wiadomosci naraz i kolejnosci (MEDIUM-1), watku > 20; (4) spec listenera nie sprawdza niezgodnego kanalu ani braku podwojnej subskrypcji po ponownym `inject`.
+
+### Summary
+**3.5/5.** Logika epizodu statusu i stan "nieprzeczytane" w store sa poprawne i dobrze zaprojektowane (bez petli, bez podwojnych ogloszen), ale warstwa odswiezania watkow w komponentach e-mail/social opiera sie na niezweryfikowanej kolejnosci stron (dla e-maila > 20 wiadomosci nie zadziala), moze dublowac wiadomosci po "Zaladuj starsze" i gubi zdarzenie przy trwajacym ladowaniu.
+
+**Verdykt: changes required (male).** Przed commitem: MEDIUM-1, MEDIUM-2, MEDIUM-3 (wspolna poprawka: sortowanie + dedupe + `refreshPending`), MEDIUM-4 (guard `parsed < current`, ~3 linie + test). MINOR-y do backlogu lub opcjonalnie.
+
+## Review: FE-130 + FE-135 — runda 2 — 2026-11-04
+
+Zakres: poprawki po rundzie 1 (`agent-status.service.ts`, `agent-recovery.service.ts`, `contact-message-listener.service.ts`, `agent-desktop.component.ts`, `social-contact.component.ts`, `email-contact.component.ts` + specy). Uruchomiono 6 plikow specow (status, listener, recovery, agent-desktop.tabs, social-contact, email refresh): 153/153 zielone.
+
+### Status ustalen z rundy 1
+- MEDIUM-1: social — zamkniete co do kolejnosci (`mergeChronological`, test wielu nowych wiadomosci), ale patrz R2-1 (regresja przewijania). E-mail — refresh czyta ostatnia strone (probe `getThread(root,0,1)` -> `totalElements`), czyli samo odswiezenie jest poprawne; patrz R2-2 (pogorszenie przy watku > 20 przez dlug w pierwszym ladowaniu).
+- MEDIUM-2 (duplikaty po "Zaladuj starsze"): zamkniete — dedupe po `messageId` (social) i `id` (e-mail) + test "load older after a refresh".
+- MEDIUM-3 (zdarzenie w trakcie ladowania): zamkniete — `refreshPending` + flush po initial load, test w obu komponentach.
+- MEDIUM-4 (spozniony `/users/me`): zamkniete czesciowo — guard `sinceFromServer && parsed < current` dziala dla poczatku pochodzacego z serwera, patrz R2-3.
+- MINOR-1 (`stopStatus` reset): zamkniete + test. MINOR-2: zamkniete (komentarz). MINOR-3 (laczenie ogloszen): zamkniete; lacznik ". " bezpieczny — wszystkie stringi `newContactAnnouncement`/`unreadAnnouncement` koncza sie ")" (pl/en/de/uk), `tabClose.wrapping` bez kropki, wiec brak "..". MINOR-4 (serializacja): zamkniete flagami `refreshInFlight`/`refreshPending` (zamiast exhaustMap — akceptowalne, testy "serializes refreshes"). MINOR-5: udokumentowane jako dlug. MINOR-6 (resync po reconnect WS): NADAL OTWARTE (nie zglaszane jako naprawione) — do ticketu. NIT (`number | null`): zamkniete.
+
+### 🐛 Nowe ustalenia
+- **R2-1 MEDIUM (`social-contact.component.ts:100-115`, `loadMessages`) — po przejsciu na kolejnosc chronologiczna pierwsze ladowanie nie przewija na dol.** Wczesniej API zwracalo DESC (najnowsze na gorze) i `scrollTop=0` pokazywal najnowsze; teraz lista jest rosnaca, a `scrollToBottom()` jest wolane tylko po wysylce i w refreshu (`HEAD` mial je tylko w WS i send). Agent otwierajacy karte z > ~1 ekranem wiadomosci zobaczy NAJSTARSZE z 20 na gorze, a najnowsze poza widokiem. Naprawa: `if (initial) this.scrollToBottom()` po `messages.update`. Przy "Zaladuj starsze" prepend nad `scrollTop≈0` nie ma kotwiczenia (Chrome wylacza scroll anchoring przy offsecie 0) — zapamietac `scrollHeight` przed i skorygowac `scrollTop += nowy - stary` po renderze. Test: initial load wola scroll na dol.
+- **R2-2 MEDIUM (`email-contact.component.ts` `requestRefresh` + znany dlug `loadThread` initial) — refresh pogarsza dlug "pierwsza strona = najstarsze" dla watkow > 20.** Pierwsze ladowanie pokazuje wiadomosci 1-20 (`hasMore` odwrocone = false, wiec brak przycisku). Refresh dokleja OSTATNIA strone na koniec: dla watku 25 wynik jest ciagly (1-20 + 21-25, przypadkiem), ale dla > 40 powstaje niewidoczna luka (np. 1-20 + 41-45) bez zadnego sygnalu, a nowa wiadomosc wyglada, jakby nastepowala bezposrednio po 20. Bez refreshu bylo "nic sie nie pojawia"; teraz "pojawia sie z luka" — mylace dla agenta. Do ticketu osobnego (naprawa pierwszego ladowania: ostatnia strona + poprawne `hasMore = page > 0`); do tego czasu ewentualnie ograniczyc doklejanie do przypadku `lastPage <= currentPage + 1`. Znacznik nieprzeczytanych (store) dziala niezaleznie.
+- **R2-3 LOW (`agent-status.service.ts:~123`, guard) — guard stale nie dziala, gdy obecny poczatek jest fallbackiem klienta (`sinceFromServer=false`).** Okno: PATCH sukces (fallback `Date.now()`), potem spozniony `/users/me` wyslany przed PATCH (starszy status + starszy `statusSince`) wchodzi, bo guard wymaga `sinceFromServer`; cofa status do czasu echa WS. Waskie okno (echo WS zwykle w ms), ale M4 nie jest domkniete w 100%. Opcja: dla payloadu z serwerem porownywac `parsed < current` takze przy fallbacku, ale tylko dla ROZNEGO statusu i z tolerancja skew; albo ignorowac `fetchAndSyncStatus` odpowiedz, jesli w trakcie zawolano `changeStatus` (znacznik zadania). Przypadek odwrotny — guard blednie odrzucajacy poprawna korekte serwera — nie znaleziony: przy `sinceFromServer=true` starszy znacznik serwera jest z definicji nieaktualny; jedyne ryzyko to skew zegarow miedzy instancjami BE (zmiany statusu w obrebie ms), pomijalne.
+- **R2-4 LOW (oba komponenty, `finalize` -> `flushPendingRefresh`/`requestRefresh`) — flagi nie sa resetowane przy destroy.** `takeUntilDestroyed` konczy strumien przy zniszczeniu, `finalize` odpala sie i, gdy `refreshPending`, probuje zaczac nowy refresh na zniszczonym `DestroyRef` (kolejne `takeUntilDestroyed` — w Angularze rzuca NG0911/albo pelna subskrypcja; blad polyka `error: () => undefined`, ale to zbedna praca/ryzyko wycieku). Naprawa: flaga `destroyed` ustawiana w `destroyRef.onDestroy` i guard na poczatku `requestRefresh`. Przy zmianie kontaktu flagi sa per instancja komponentu (karta = instancja), wiec problem dotyczy tylko destroy. Zweryfikowac testem (unmount z `refreshPending=true`).
+- **R2-5 LOW (`email-contact.component.ts` `requestRefresh`) — probe + odczyt = 2 GET-y na zdarzenie i wyscig granicy strony:** gdy miedzy probe a odczytem dojdzie wiadomosc przekraczajaca wielokrotnosc 20, `lastPage` jest za male i najnowsza nie jest odczytana do nastepnego zdarzenia. Mozna odczytywac `lastPage` i `lastPage+1` albo `totalPages` z odpowiedzi i ponowic przy rozbieznosci. Niskie.
+- **NIT (`social-contact.component.ts` `mergeChronological`)** — remisy `sentAt` zachowuja kolejnosc DESC z API (odwrocona w obrebie remisu); dodac drugorzedny klucz (np. kolejnosc wstawienia odwrocona dla wiadomosci z jednej strony) lub `messageId`. Nieparsowalny `sentAt` -> 0 -> na samej gorze.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### ✅ Pozytywy
+- Dedupe + `refreshPending`/`refreshInFlight` poprawnie resetowane w `finalize` (takze po bledzie); test serializacji i zdarzenia w trakcie ladowania.
+- `statusEpisode` rozdzielone od `statusSince`; recovery uzywa epizodu; test "stale /users/me after WS", "WS echo before PATCH", `stopStatus` reset — pokrywaja luki z rundy 1.
+- Laczenie ogloszen bezpieczne dla i18n; kolejka czyszczona w callbacku przed guardem `destroyed`.
+
+### Summary
+**4/5.** Wszystkie MEDIUM z rundy 1 domkniete lub zlagodzone, testy zielone; zostaje regresja UX w social (brak scroll-to-bottom przy pierwszym ladowaniu — R2-1) i swiadomie niedomkniety dlug e-mail > 20 (R2-2), plus drobne luki R2-3/R2-4.
+
+**Verdykt: approve z poprawkami.** Przed commitem: R2-1 (1-2 linie + test). Do ticketu: R2-2 (z naprawa pierwszego ladowania), MINOR-6, R2-3, R2-4, R2-5.
+
+---
+
+## Review: FE — podgląd całego wątku e-mail + EML per wiadomość (BE-164) — 2026-11-04
+
+Scope: contact-detail-modal (ts/html/scss/spec), contact.model.ts, contact.service.ts (+spec), i18n pl/en/de/uk. Verdict: 3.5/5, approve with fixes.
+
+### Bugs / Critical Issues
+- **[MAJOR] contact-detail-modal.component.ts (getEmailPreview / getEmailMessageEmlUrl; contact.service.ts:71-76 and the preview method)** Neither new call passes `SKIP_ERROR_TOAST`, while the component's `catchError` also calls `notifications.error(...)`. `error-handler.interceptor` already toasts on 404/403/5xx/other 4xx. Result: double toast on every failure (known recurring anti-pattern, 2nd+ occurrence). It gets more visible now that the backend returns real 404/400/503 and the agent gets 409 for a foreign contact: the user sees the interceptor warning plus the component error. Fix: add `{ context: new HttpContext().set(SKIP_ERROR_TOAST, true) }` to both service methods, as `getContact` does. Add a test that the context token is set.
+- **[MAJOR] emailTruncated wording is inaccurate for the backend contract (pl/en/de/uk.json)** Backend returns the NEWEST 100 in ASC order, so what is hidden is specifically the OLDER messages. EN says "The remaining messages are not displayed" (ambiguous), PL says "Starsze lub pozostałe" (hedged), DE/UK the same as EN. Suggested: "Showing the latest {{shown}} of {{total}} messages. Older messages are not displayed." and translate that in all four languages. Also consider putting the notice at the top (it is) and making clear the thread starts mid-conversation.
+- **[MINOR] Stale guard is by contactId only** (`loadEmailPreview`, `downloadMessageEml`). Closing and reopening the same contact lets a late response from the first open pass the guard (same id). For EML this could trigger a download the user did not just click. Use a per-request token or `takeUntil(reset$)` / `switchMap` on a subject, which also cancels the HTTP request. Unsubscribing would also remove the need for the guard.
+- **[MINOR] `triggerDownload`** creates an `<a target=_blank>` and clicks it after an async gap. Presigned S3 URLs are cross-origin, so `download` is ignored and the browser navigates a new tab; popup blockers may block it, and `message/rfc822` may render or be ignored. Make sure the backend presigned URL sets `ResponseContentDisposition=attachment; filename=...`. Same pre-existing popup-blocker risk in `downloadEmailAttachment` (`window.open` after async). Appending the anchor to the DOM is the safer pattern for older Firefox.
+- **[MINOR] Dead i18n keys** `sectionEmail`, `downloadEmlBtn`, `previewHtml`, `emailFrom`, `emailDate`, `errorEmlSubject` have 0 references in src after this change but remain in the JSON files. Remove them (or confirm they are used elsewhere) to avoid translation drift.
+
+### Security Concerns
+- **[HIGH, pre-existing, not weakened] Stored XSS via inbound e-mail HTML** — `contact-detail-modal.component.ts` `safeEmailHtmlById`: `bypassSecurityTrustHtml(m.bodyHtml)` on raw inbound HTML. I searched backend: no sanitizer (jsoup/Safelist/OWASP) anywhere in the e-mail ingest or `ContactServiceImpl` preview path (`m.getBodyHtml()` is returned verbatim). Compared with develop: the same bypass existed for the single message, so nothing is weakened, but the blast radius grew (up to 100 untrusted bodies auto-loaded on open — previously the agent had to click "preview"; now any agent/supervisor opening an EMAIL contact renders attacker HTML immediately, so the click-to-opt-in mitigation is gone). `<img onerror>`, `<svg onload>`, `<a href="javascript:">` all execute in the app origin (JWT access). Also `<style>` inside the bypassed HTML is not encapsulated and can restyle the whole app (overlay/phishing). The JSDoc "Sanitised HTML bodies ... same bypass path as before" is misleading: nothing sanitizes. Fix options (pick one, ideally both): (a) sanitize server-side with an allowlist (jsoup Safelist, drop script/style/iframe/form/on*/javascript:, rewrite or strip remote images) before storing or in the preview mapper; (b) render in `<iframe sandbox="" srcdoc=...>` (no allow-scripts, no allow-same-origin) with a CSP meta. Minimum for this PR: stop using the bypass and let Angular's built-in sanitizer handle `[innerHTML]` with a plain string, or DOMPurify before bypass. Open as a separate blocker ticket if not fixed here. Remote images also leak tracking pixels (agent IP/open event) — block by default.
+- **[LOW]** `a.rel = 'noopener noreferrer'` on the download anchor and `noopener` in the template are fine; `fileName` comes from the backend and is only used as `download` hint (safe).
+
+### Architecture / Pattern Violations
+- **[MINOR] SCSS budget (anyComponentStyle 15.58 kB vs 12 kB warning, 24 kB error)** The new block is about 92 lines (~2 kB); the file was already near or over the limit before. Not a blocker (warning only, error at 24 kB), but this modal is a god-component (ts + 600-line html). Recommend extracting the e-mail thread into a standalone `app-email-thread` component (inputs: messages, truncated, totalMessages; outputs: downloadEml, downloadAttachment) with its own scss and spec. That also fixes the budget, removes `emlStates`/`safeEmailHtmlById` from the modal, and shortens the template. Do not raise the budget.
+- **[MINOR]** Comment in `emailMessages` ("backend order is re-asserted defensively") plus client sort of up to 100 items is fine, but `[...messages].sort` runs on each preview change only (computed) — OK.
+- Model: `receivedAt: string | null` is no longer displayed anywhere (UI uses `messageAt`); fine, but then unused in the model — keep for contract parity.
+
+### Improvements & Suggestions
+- **a11y / headings**: `<h3>` per message sits under a section whose label is a `<span>` (not a heading), so the heading level jumps from the modal title straight to h3. Make the section label an `h2` (or use `role=heading aria-level=2`) or demote to avoid skipped levels. The `<h3>` content (direction + sender + time) is a decent accessible name for the `<article aria-labelledby>`.
+- **a11y / EML button**: `aria-label` overrides the visible text, so the state changes (loading text, "Retry") are never announced, and the visible label "Retry"/"Loading..." is not contained in the accessible name (WCAG 2.5.3 Label in Name). Compose the label from state: loading -> "Downloading EML ..."; error -> "Retry download EML ...". Also `aria-busy` together with `disabled` loses focus context on the button; consider `aria-disabled` and keeping focus.
+- **a11y / live regions**: `role="status"` on `.email-thread__notice` inserted together with its content is often not announced; render the container always and update text, or keep as static text (it is static info anyway, plain `<p>` is fine). Per-message `role="alert"` inline errors are OK, but together with the toast announce twice.
+- **Direction** is conveyed by text label plus color: good (not color-only).
+- **Performance with 100 messages**: `bypassSecurityTrustHtml` x100 in one `computed` is cheap; the real cost is 100 full innerHTML bodies, each typically containing the quoted history (quadratic text growth in long threads) rendered at once in an `overflow: hidden` dialog. Recommend: collapse all but the latest 1-3 messages by default (expand on click, render body lazily), or at least `content-visibility: auto; contain-intrinsic-size` on `.email-preview`. OnPush is on and `track msg.messageId` is correct. `emlStates` spreads a Record per update: fine. Inside `@for`, `emlState(msg.messageId)` is called 3x and the date pipe twice per row: negligible.
+- `track att.s3Key`: duplicates possible if the same key appears twice in one message (Angular warns); use `track $index` or `s3Key + filename`.
+- Date format `'dd.MM.yyyy HH:mm'` is hardcoded and ignores the active language (pre-existing pattern; en/de/uk users get PL format). Use `date: 'short'` or Transloco locale.
+- `emailMessages().length === 0` shows `emailEmpty` which is the same key as the "no body" fallback; use a dedicated "no messages" string.
+- Error handling for the new backend statuses: preview shows a generic error + retry for every status; retry is pointless for 404/409 (foreign contact). Consider hiding retry for 4xx and showing a specific message for 409/403.
+
+### Positive Observations
+- Per-message EML state keyed by `messageId` with disabled + `aria-busy` guard against double-click; isolation between messages is tested ("one failing EML download does not break the others").
+- Semantic `<ol>/<li>/<article>/<h3>` structure, `aria-labelledby` on each article, `downloadEmlFor` label names sender and date in all 4 languages.
+- Stale-response guard added, state reset on contact change and on close (`emlStates`), OnPush kept, previously hardcoded Polish strings ("Załączniki", attachment error) now moved to i18n with all 4 languages (8 keys each, parity verified: same 8 keys in pl/en/de/uk, placeholders `{{shown}} {{total}} {{count}} {{sender}} {{date}}` consistent).
+- PHONE path unchanged and covered by a regression test; EMAIL no longer shows the contact-level recording section.
+- Service spec verifies URL + method for both endpoints.
+
+### Tests
+- No test for the stale-response guard (stated as a deliberate decision, yet untested): add a Subject-based test (open c1, switch to c2, emit c1 response, assert not rendered / no download).
+- Truncated-notice test only checks that textContent contains '1' and '150' (weak; would pass on any text containing those digits). Use the exact expected pl string and assert it says older messages are omitted.
+- `clickSpy` count only; assert the created anchor's `href`, `download`, `target`, `rel` (spy on `click` with `this`, or capture via `document.createElement` spy).
+- Missing: XSS regression test (bodyHtml with `<img onerror>`/`<script>` must not produce live handlers — currently it would FAIL, which is the point), 409/404/503 error behaviour, sorting with equal `messageAt`, `emlAvailable: false` already covered, retry after EML error, attachment download.
+- Service spec does not assert `SKIP_ERROR_TOAST` (will be needed after the fix above).
+- Only `pl` loaded in TranslocoTestingModule; no key-parity test across 4 languages (parity checked manually here).
+
+### Summary
+3.5/5 — solid structure, per-message state isolation and i18n parity are good, but the double error toast, the inaccurate truncation wording and (pre-existing, now more exposed because preview auto-loads) unsanitized inbound HTML via `bypassSecurityTrustHtml` need action; SCSS budget overage is acceptable as a warning but argues for extracting an `app-email-thread` component.
+
+
+### Runda 2 — 2026-11-04 (weryfikacja poprawek FE po review BE-164)
+
+Scope: `shared/components/email-thread/*`, `shared/utils/email-srcdoc.util.ts`, `contact-detail-modal` (ts/html/scss/spec), `contact.service.ts` (+spec), `email-thread-message.component.ts`, i18n x4. Ran `ng test` for the modal and service specs: 20/20 green. Verdict: **APPROVE with minor follow-ups, 4.5/5**. All original MAJOR/HIGH findings are fixed.
+
+Status of round-1 findings
+- Stored XSS (HIGH): FIXED. Body is sanitized (Angular `SecurityContext.HTML`), rendered in `<iframe sandbox="allow-same-origin">` without allow-scripts, with CSP `default-src 'none'; img-src data:; style-src 'unsafe-inline'`. The host DOM never receives message HTML. A regression test exists (modal spec ~l.242-262).
+- Double toast: FIXED (`SKIP_ERROR_TOAST` on both calls, asserted in the service spec).
+- Truncation wording: FIXED in pl/en/de/uk ("newest N of total; older not displayed").
+- Stale guard: FIXED with `contactChange$` + `takeUntil` (cancels the HTTP call), re-open test added.
+- Dead i18n keys: FIXED. grep over src and public has 0 hits for sectionEmail, downloadEmlBtn, previewHtml, emailFrom, emailDate, errorEmlSubject. Shared keys (`retry`, `errorEml`, ...) are still referenced.
+- h2 section, persistent role=status, EML aria-disabled/aria-busy with state-following name, aria-expanded/aria-controls, default collapse, track $index, 4xx no-retry, empty state: verified in code.
+- Extraction of app-email-thread: done. SCSS budget is now a warning only (12.82 kB); acceptable.
+
+### Findings (severity-ranked)
+
+**MEDIUM — `email-thread.component.ts` `srcdocs` computed reloads every iframe on each toggle.** The computed reads `isExpanded()` -> `toggled()`. Expanding or collapsing any message rebuilds `SafeHtml` for all expanded messages. Angular compares the new wrapper objects by reference, so every open iframe gets `srcdoc` re-set, reloads, flickers, and loses its scroll position. Fix: memoise per messageId (a `Map<messageId, {html, SafeHtml}>` cache keyed by the source body), or build the srcdoc from a per-message computed or pure pipe that depends only on that message.
+
+**MEDIUM — links inside the frame (UX/phishing, not script execution).** Sanitized `<a href>` survives. With sandbox lacking allow-popups and no `<base target>`, a click navigates the iframe itself to the remote URL. That page then renders inside the modal (script-less), which is a phishing surface that looks like the application's own content. The iframe's `load` handler will also hit a cross-origin document (caught). Fix options: strip `href` or rewrite it to plain text, or add `<base target="_blank" rel="noopener">` in the doc with `sandbox="allow-same-origin allow-popups"` (popups inherit the sandbox; do NOT add `allow-popups-to-escape-sandbox`). Document the decision either way.
+
+**LOW — `buildEmailSrcdoc` text path escapes only `<`, not `&`.** There is no XSS (`<` is escaped, and the text lands in a `<pre>` text context), but a plain-text body that contains `&lt;b&gt;` or `&amp;` renders decoded (fidelity bug). Escape `& < >` in that order. The unchanged text branch also lives in the agent-desktop path (shared change, same output as before, so not a regression).
+
+**LOW — `noContentLabel` is interpolated unescaped.** It comes from transloco (trusted i18n), so it is safe today. Because the util is generic and its output is later passed to `bypassSecurityTrustHtml`, escape it anyway (defence in depth, trivial). Nothing else is interpolated into the template: subject, from and to are rendered through Angular bindings outside the frame, and the util only receives `bodyHtml`, `bodyText` and the label. No injection route from sender or subject into the doc.
+
+**LOW — sandbox analysis.** `allow-same-origin` without `allow-scripts` is safe: no script can run (including via srcdoc inheriting the origin). The parent needs same-origin only to read `scrollHeight`. Risk is only future drift: adding `allow-scripts` alongside `allow-same-origin` would let the frame remove its own sandbox. Recommend a unit assertion (already present for "no allow-scripts") plus a code comment, which exists. Forms are absent from Angular's allow-list, `<meta refresh>` and `<base>` are stripped by the sanitizer, and CSP `default-src 'none'` blocks remote loads. `form-action`/`base-uri` are not needed given the sanitizer, but add `base-uri 'none'; form-action 'none'` to the CSP for belt and braces (cheap).
+
+**LOW — fidelity trade-off, worth knowing.** Angular's sanitizer removes `<style>` and `style` attributes, so rich e-mails (layout tables, colours) render plain, and `style-src 'unsafe-inline'` only serves the util's own template CSS. Remote images are silently dropped with no "load images" affordance. Acceptable for a read-only agent preview; mention in the PR notes. The dev console will log "sanitizing HTML stripped some content" per message (noise only).
+
+**LOW — `onFrameLoad` height.** `documentElement.scrollHeight` is never less than the viewport (initial 160 px), so short messages get roughly 168 px and there is no shrink. It is a one-time measurement, so there is no loop. Optionally measure `body.scrollHeight`/`offsetHeight` instead.
+
+**LOW — tests.** `app-email-thread` has no own spec (the modal spec covers it indirectly: collapse, XSS, EML states). Add a small spec for toggle/aria-expanded, default expansion (newest only), `emlAriaLabel` per state, and the srcdoc cache (once the MEDIUM above is fixed, assert the srcdoc reference is stable across a toggle of another message). Still no key-parity test across 4 languages (parity checked manually: the keys above exist in all four).
+
+**INFO — syncDialogState double-fetch guard.** Correct. `reset()` (called when `contactId` becomes null/closed) sets `currentContactId` to null, so re-opening the same id passes the guard and refetches; in-modal navigation to a related contact updates `currentContactId` and `fetchContact` calls `contactChange$.next()` first. Refresh edge case: if the parent re-passes an identical id without first nulling it, nothing happens (as it did before, since `ngOnChanges` does not fire). Residual risk: a parent that sets the input from A to B directly while the user navigated internally to B skips the refetch (harmless). `takeUntil` before `takeUntilDestroyed` ordering is fine. A cancelled preview does not leave state stuck, because `fetchContact`/`reset` reset it to idle.
+
+**INFO — agent-desktop `EmailThreadMessageComponent.getSrcdoc`.** Delegation to the util with default options is output-identical to the removed inline template (no CSP when `blockRemoteResources` is off; same style block, `<pre>` and fallback `<p>`). No behaviour change. Note that this path still passes raw `bodyHtml` with `sandbox="allow-same-origin"` and no CSP/sanitizer (pre-existing, outside this PR). Its remote images and tracking pixels still load, and its links navigate the frame. Consider enabling `blockRemoteResources` and sanitizing there too, as a follow-up ticket.
+
+**INFO — `emailPreview` error flow.** Toast plus inline retry now is intentional (SKIP_ERROR_TOAST means only the component toast fires); no double toast.
+
+### Positive observations
+- Clean separation: untrusted HTML never touches the host DOM; defence in depth (sanitize + sandbox without scripts + CSP) with comments explaining why the bypass is acceptable.
+- Lazy iframe creation for collapsed messages, 480 px cap, persistent live region, label-in-name EML button that keeps focus (aria-disabled instead of disabled), i18n parity in 4 languages with the corrected truncation text.
+- Request cancellation via `contactChange$` removes the late-response/download race instead of just guarding it.
+- Specs for service (URL, method, SKIP_ERROR_TOAST) and modal (XSS, re-open, EML isolation) pass.
+
+### Summary
+4.5/5 — every earlier blocker (XSS, double toast, wording, stale responses, dead keys, a11y) is resolved with a solid sandbox+sanitizer+CSP design; remaining items are the iframe reload on toggle (srcdoc not memoised), link navigation inside the frame, minor escaping hardening and a missing own spec for `app-email-thread`.
+
+---
+
+## Review: FE-150, FE-153, FE-157, FE-159 (email-contact paging/refresh, email-thread-message sanitization, error-handler.interceptor) — 2026-11-05
+
+Zakres: `git diff develop -- frontend/` + nowe specy (paging, email-thread-message, error-handler.interceptor).
+
+### 🐛 Bugs / Critical Issues
+- **[MEDIUM] email-contact.component.ts `readTail` / `requestRefresh` (~l.300-320, 364-380)** Zmniejszenie się wątku (usunięcie/anonimizacja wiadomości, `totalPages` spada) nie jest obsłużone. `readTail(newestPage)` dostaje pustą stronę z mniejszym `totalPages`, gałąź `last <= page` zwraca `{from: page, responses:[pusta]}` i `newestPage` zostaje zawyżony. Nowa wiadomość, która wyląduje na niższej stronie niż stale `newestPage`, nie zostanie już nigdy pobrana przez refresh (a to jest właśnie cel FE-153). Fix: w `readTail`, gdy `res.totalPages - 1 < page`, ponownie czytaj `max(0, totalPages-1)` i ustaw `newestPage` na tę wartość (clamp). Dodać test „40 -> 39 wiadomości, potem +1".
+- **[LOW-MEDIUM] email-contact.component.ts `loadThread` error path + `readTail`** Po błędzie początkowego ładowania `newestPage=0`, `oldestPage=0` (wątek = [root]). Pierwszy refresh robi `readTail(0)`, który przez `forkJoin` pobiera WSZYSTKIE strony 1..last naraz (nieograniczony fan-out dla długiego wątku) i wciąga cały wątek do widoku. Funkcjonalnie się „leczy", ale bez limitu i bez ustawienia `oldestPage`. Fix: przy błędzie nie wywoływać refreshu (lub ograniczyć `readTail` do np. 3 stron / ponowić `loadThread`).
+- **[LOW] loadMoreMessages — przesunięcie offsetów przy wstawieniu wiadomości z przeszłości.** Komentarz „older messages never move" jest prawdziwy tylko dla appendu. Wstawienie wiadomości starszej niż `oldest loaded` (createdAt wsteczny, np. import/EML z datą z nagłówka) przesuwa offsety i jedna wiadomość na granicy stron nie zostanie nigdy załadowana (dedup chroni przed duplikatem, nie przed luką). Niskie ryzyko; zweryfikować, czy backend sortuje po `createdAt` z tie-breakerem (`id`) — bez niego równe `createdAt` na granicy strony dają luki/duplikaty także w normalnym przepływie.
+
+### ⚠️ Security Concerns
+- **[MEDIUM] email-thread-message.component.ts `srcdoc` (l.~58-70) — `target` przeżywa sanitizer.** Angular sanitizer ma `target` na allowliście atrybutów. Mail z `<a href=... target="_self">` nadpisuje `<base target="_blank">` i nawiguje iframe (zdalna strona renderowana wewnątrz UI aplikacji = powierzchnia phishingowa; CSP dokumentu nie obejmuje nowego dokumentu). `_top` jest blokowany przez sandbox, `_self` nie. Fix: po sanitizacji usunąć/nadpisać `target`: `.replace(/<a\s/gi, '<a target="_blank" rel="noopener noreferrer nofollow" ')` nie wystarczy (pierwszy atrybut wygrywa, więc działa tylko jeśli nasz jest pierwszy — OK, a duplikaty ignorowane; ale dodać test z `target="_self"` i asercją na zachowanie), albo wprost `replace(/\starget\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,'')`. Ta sama luka jest w `shared/components/email-thread/email-thread.component.ts:86` (wzorzec FE-156) — poprawić oba w jednym miejscu (patrz Improvements).
+- **[LOW-MEDIUM] sandbox `allow-same-origin allow-popups`:** okno otwarte z linku dziedziczy sandbox (bez `allow-scripts`), więc docelowe strony (logowanie, SPA) pokażą się bez JS — dla agenta linki z maili będą często „zepsute". Bezpieczne (nie dodawać `allow-popups-to-escape-sandbox` bez decyzji), ale świadomie udokumentować kompromis lub zamiast tego przechwytywać klik w rodzicu (np. kopiuj link / otwórz z `noopener`). `allow-same-origin` bez `allow-scripts` jest OK; asercja w specu chroni przed dryfem.
+- **[LOW] sanitizer + `bypassSecurityTrustHtml`:** schemat poprawny (sanitize -> CSP `default-src 'none'` + `base-uri 'none'` + `form-action 'none'` -> sandbox bez skryptów). `SecurityContext.HTML` usuwa `<script>`, `on*`, `javascript:`, `<meta refresh>`, `<form>`, `<base>`, `<style>`. Regex `<a\s` nie trafi w tekst (sanitizer koduje `<`). Bypass jest uzasadniony. Brak obserwacji na XSS.
+- **[MEDIUM] error-handler.interceptor.ts `extractServerMessage` — gałąź `typeof error.error === 'string'` (l.~92) omija limit 300 znaków i `trim`.** 4xx z proxy/nginx/WAF zwracający stronę HTML (string) pokaże cały dokument w toaście; limit dotyczy tylko obiektów. Fix: ten sam guard (`trim && length <= MAX`) dla stringa, najlepiej odrzucać też treść zaczynającą się od `<`. Pre-existing, ale ticket dodaje właśnie cap jako zabezpieczenie.
+- **[LOW] wyciek przez `detail`:** `GlobalExceptionHandler` ustawia `detail = ex.getMessage()` m.in. dla `IllegalArgumentException` (422, l.~438), `ResourceNotFound/EntityNotFound` (404, nie dochodzi do FE — 404 zwraca wcześniej), `ResourceLimitExceeded` (422), `InvalidToken` (401 — pominięty). Dla 422/`IllegalArgumentException` komunikat pochodzi z kodu domenowego/bibliotek i może zawierać szczegóły techniczne (nazwy kolumn/klas); 300 znaków tego nie filtruje. Rekomendacja: po stronie BE ograniczyć do kontrolowanych wyjątków domenowych; FE nie może tego rozstrzygnąć. Kolejność `message -> detail -> error` jest zgodna z kształtami body (ProblemDetail: `detail`; `ResourceLimitExceeded`: `error="RESOURCE_LIMIT_EXCEEDED"` jest kodem — słusznie za `detail`); odchylenie od ticketu uzasadnione, zapisać w TASKS-FRONTEND.
+- **[INFO]** Walidacja 422 (`errors[]` z polami) nadal pokazuje tylko ogólny `detail` „Żądanie zawiera nieprawidłowe lub brakujące pola" — brak szczegółów dla użytkownika (UX, poza zakresem).
+
+### 🏗️ Architecture / Pattern Violations
+- **[LOW] duplikacja logiki sanitizacji:** blok `sanitize + replace(<a) + buildEmailSrcdoc + bypass` jest skopiowany 1:1 między `email-thread-message.component.ts` a `shared/components/email-thread/email-thread.component.ts`. Wyciągnąć do `email-srcdoc.util.ts` jako `buildSafeEmailSrcdoc(sanitizer, html, text, label): SafeHtml` — jedna poprawka (np. `target` powyżej) zamiast dwóch.
+- **[LOW] `escapeHtml` w utilu eksportowany i używany; `noContentLabel` escapowany — OK.** Brak naruszeń multi-tenancy/guardów (zmiany tylko w widoku).
+
+### 🔧 Improvements & Suggestions
+- **email-contact.component.ts `loadThread`:** dla wątków >=41 wiadomości są 3 sekwencyjne żądania (page 0 -> last -> last-1); strona 0 jest pobierana „tylko jako sonda" (20 rekordów). Tańsza sonda `size=1` zrównoważyłaby koszt (page 0 jest ponownie używana tylko w przypadku totalPages==2). Opcjonalnie, nie blokuje.
+- **Weryfikacja matematyki stron (potwierdzona analitycznie + specami):** totalPages 0 (pusty wątek) -> `{from:0}`, fallback na root, `hasMore=false` OK; 1 -> OK; 2 (partial last) -> reuse pageZero bez dodatkowego żądania OK; 2 (pełna last) -> tylko page 1, `hasMore=true` OK; 3+ -> `from = last-1`, `newestPage = from + len - 1` poprawne także gdy readTail dociągnął dodatkowe strony; `hasMore = oldestPage > 0` poprawne; brak off-by-one w `loadMoreMessages` (`oldest-1 < 0` guard). Race loadMore vs refresh: rozłączne zmienne (`oldestPage` vs `newestPage`), merge po `id` — brak duplikatów; stale po zniszczeniu: `takeUntilDestroyed` + `destroyed` guard; komponent jest per-kontakt (ngOnInit), więc przełączenie kontaktu = nowa instancja. OK.
+- **Scroll:** brak kodu przewijania. Po otwarciu na najnowszej stronie widok jest na górze (najstarsza z załadowanych), najnowsza wiadomość jest na dole listy i agent musi przewijać. Przycisk „starsze" jest nad listą, więc prepend nie psuje pozycji (brak regresji względem poprzedniego zachowania), ale cel FE-150 („agent widzi najnowsze") wymaga `scrollIntoView` ostatniej wiadomości po `loadThread` (i opcjonalnie przy refreshu, gdy agent był na dole). Zweryfikować w UI, ticket tego nie wymaga wprost.
+- **error-handler.interceptor.ts:** komentarz „5xx, 401, 403, 404 and status 0 return earlier" zgodny z kodem; `value.trim()` OK. Rozważyć wspólny helper `isUsableServerText()` dla string/obiekt.
+- **Testy:** 
+  - paging.spec: dobre (20/21/40/41, kolejność, no-extra-request), ale brak: `totalPages:0`/pusty wątek w specu paging (jest tylko fallback w refresh), shrink (patrz Bug 1), błąd loadMore (`error` + `loadingMore=false` w finalize), loadMore podczas refreshu, rzeczywisty `totalPages` zwracany przez fake `Math.max(1, ...)` — maskuje realny kontrakt Spring Page (pusta strona => `totalPages=0`); dodać wariant z 0.
+  - Testy wołają `loadMoreMessages()` synchronicznie na `of(...)` — nie sprawdzają wyścigów (Subject).
+  - email-thread-message.spec: brak testu `target="_self"`, brak testu stabilności referencji `srcdoc` przy zmianie innego inputu (ticket: computed memo), brak testu `javascript:` href; test „blocks remote" sprawdza obecność CSP, nie to, że `<img src=https>` jest nadal w doc (nieszkodliwe dzięki CSP — ok).
+  - interceptor.spec: brak przypadku string-body >300 znaków / HTML (Security 4), brak przypadku `detail` nie-string, brak `ResourceLimitExceeded` (`error` code + `detail` -> detail).
+  - Komentarz i18n: `agent.emailContact.loadOlder` jest nadal używany gdzie indziej? (`loadOlderLabel` dodany we wszystkich 4 językach — OK; zweryfikować, że stary klucz `loadOlder` nie stał się martwy w email-contact.)
+
+### ✅ Positive Observations
+- Czytelny model `ThreadTail` (ciągły zakres stron) eliminuje warunek ciągłości z FE-135; `readTail` weryfikuje `totalPages` odpowiedzi i dociąga brakujące strony jednym `forkJoin` (bez pętli), a `fillToFullPage` ponownie używa page 0 bez dodatkowego żądania.
+- Serializacja `refreshPending`/`refreshInFlight` zachowana; zdarzenie w trakcie ładowania nie ginie; test race granicy 40->41 jest trafny.
+- Defense in depth dla treści maila (sanitize + CSP + sandbox bez `allow-scripts` + noopener), `computed` na `message()` daje stabilną referencję SafeHtml (bez przeładowania iframe).
+- Interceptor: uzasadnione odchylenie kolejności, komentarz wyjaśnia dlaczego; cap 300 znaków; detail tylko dla 4xx.
+- a11y: `aria-busy`, osobna etykieta `loadOlderLabel` w 4 językach.
+
+### Summary
+3.5/5 — **APPROVE WITH FIXES**: matematyka stron i serializacja refreshu są poprawne dla typowych przypadków, ale do poprawy przed merge: (1) clamp `newestPage` przy kurczącym się wątku, (2) `target="_self"` omijający `<base target>` (także w FE-156), (3) brak limitu/trim dla body typu string w interceptorze; reszta to testy i scroll-to-newest.
+
+
+## Review: FE-164 — ping obecności + komunikat o automatycznym OFFLINE (`websocket.service.ts`, `agent-status.service.ts`, `ws-event.model.ts`, `presence-offline-notice`, `agent-desktop`, i18n pl/en/de/uk, specy) — 2026-11-08
+
+Zakres: niezacommitowane zmiany na gałęzi `fix/etl-watermark-and-agent-presence`. Ocena statyczna (nie uruchamiano npm/testów). Kontrakt z BE zweryfikowany z kodem: ramka `WebSocketEvent{eventType, tenantId, payload, timestamp}` → `payload{agentId,status,statusSince,reason}` (`reason` pomijany, gdy null; wartość `PRESENCE_TIMEOUT`) — front czyta właściwe pola (`payload.agentId/status/reason`), a `statusSince` jako ISO-8601. AGENT_STATUS_CHANGED dociera do agenta przez `sendToUser` → `/topic/user/{id}/events` (to, co front subskrybuje). Zachowanie po reconnect: `BREAK`/`AFTER_CONTACT` były i są w `ACTIVE_STATUSES` (poprzednio także zachowywane); zmienił się wyłącznie przypadek serwerowego `OFFLINE` (kiedyś auto-AVAILABLE, teraz serwer wygrywa) — zgodnie z decyzją właściciela.
+
+### 🐛 Bugs / Critical Issues
+- **[RESOLVED 2026-11-08 — okresowa resynchronizacja `GET /users/me` co 60 s (bez nakładania, z ochroną `statusSeq`, ciche błędy) + resync na wake-up; `heartbeatIncoming` bez zmian, bo BE (simple broker bez schedulera) nie wysyła heartbeatów] Połączenie „półotwarte” po stronie klienta: serwer ogłasza OFFLINE, a agent o tym nie wie i nie wraca do sieci.** `heartbeatIncoming: 0` i `PONG` w próżnię (patrz niżej) oznaczają, że klient nie ma żadnego sygnału życia serwera; `client.publish` na martwy socket „udaje się”. Gdy łącze zdechło bez `close` (zmiana sieci, uśpienie laptopa), po 90 s serwer przełącza agenta na OFFLINE, zdarzenie nie dociera, a `onConnect` (jedyny trigger resynchronizacji) nie wystąpi, dopóki przeglądarka sama nie wykryje zerwania TCP — agent wygląda w UI jako AVAILABLE, nie dostaje kontaktów i nie widzi komunikatu. Fix (jedno z): ustawić `heartbeatIncoming` (np. 20000) razem z heartbeatem brokera po stronie BE, albo dodać subskrypcję `/user/events` (PONG) i traktować brak PONG przez ~2 interwały jako zerwanie (`client.forceDisconnect()` → reconnect → resync), albo okresowo (co ping) wołać lekki `GET /users/me`. Bez tego scenariusz „komunikat + droga powrotu” działa tylko przy zerwaniu wykrytym przez przeglądarkę.
+
+### ⚠️ Security Concerns
+_None identified._ Ping nie niesie danych (`{}`), kanał uwierzytelniony JWT w CONNECT; nic wrażliwego w komunikacie ani logach.
+
+### 🏗️ Architecture / Pattern Violations
+- **[RESOLVED 2026-11-08 — dodatkowy ping (debounce 500 ms) na `visibilitychange`→visible, `online`, `focus` + resync statusu; Web Worker rozważony, nie wdrożony; ręczny test „karta w tle 10 min” nadal do wykonania w ticketcie] Timer pingu w karcie w tle (throttling) vs karencja 90 s — nieudowodnione.** `setInterval(30 s)` w głównym wątku: Chrome po ~5 min w tle włącza „intensive throttling” (budzenie raz na minutę, dla łańcuchów timerów), a przy zamrożeniu karty (Page Lifecycle/Memory Saver) timer staje całkowicie. Przy 60 s okresie zapas względem karencji to tylko 30 s — jedno opóźnione wybudzenie = agent z ważnym połączeniem (np. praca w innym oknie/aplikacji CRM obok) dostaje auto-OFFLINE. Wyjątek (rozmowa WebRTC/audio) chroni tylko podczas połączenia. Fix: wysyłać ping dodatkowo na `visibilitychange` (→ visible), `online` i `focus`; rozważyć timer w Web Workerze (nie podlega intensywnemu throttlingowi) albo wydłużyć karencję BE; w ticketcie dodać ręczny test „karta w tle 10 min, AVAILABLE” — nie jest ujęty w specach (vitest z fake timers nie odtworzy throttlingu).
+- **[WONTFIX 2026-11-08 — detekcja martwego łącza zrealizowana przez GET /users/me, więc PONG po stronie FE niepotrzebny; decyzja o usunięciu PONG należy do BE-210] `PONG` jest wysyłany na `/user/{id}/events`, a front subskrybuje `/topic/user/{id}/events` — potwierdzone, brak wpływu na obecność** (serwer liczy ramkę `/app/ping`, nie odpowiedź klienta), ale PONG nie ma odbiorcy, więc nie można go wykorzystać do detekcji martwego łącza (patrz should-fix wyżej). Zdecydować: albo odbierać (dodać subskrypcję), albo zrezygnować z PONG po stronie BE (CR-BACKEND BE-210).
+
+### 🔧 Improvements & Suggestions
+- **[RESOLVED 2026-11-08 — fokus przechodzi na przełącznik statusu (`data-agent-status-trigger`) tylko po faktycznym zniknięciu sekcji; ogłoszenie skrócone do tytułu, bez duplikacji treści, jawnego aria-live nie dodano] A11y: fokus ginie po kliknięciu „Ustaw status Dostępny”.** Po sukcesie `autoOffline` → false, sekcja znika razem z fokusowanym przyciskiem, fokus spada na `body` (czytnik traci kontekst). Przenieść fokus na przełącznik statusu (lub nagłówek strony) po `resume()`; sam komunikat jest OK (osobny region `role="status"` zawsze w DOM, `sr-only`, tekst wstawiany dopiero przy pojawieniu się — dobry wzorzec). `role="status"` ma domyślne `aria-live="polite"` i `aria-atomic="true"`, więc jawny `aria-live` nie jest wymagany; dodanie `aria-live="polite"` jest nieszkodliwe i pomaga starszym kombinacjom AT/przeglądarka — opcjonalne. Przy okazji: tekst ogłoszenia (`announcement`) i widoczna sekcja powtarzają treść — przy nawigacji czytnikiem agent usłyszy to dwukrotnie; rozważyć krótszy tekst ogłoszenia (sam fakt + akcja).
+- **[RESOLVED 2026-11-08 — `/users/me` nie zwraca powodu, więc nowy sygnał `autoOfflineCause`: `PRESENCE_TIMEOUT` (zdarzenie) vs `UNKNOWN` (resync) z łagodniejszym tekstem `bodyUnknown`; zdarzenie podnosi UNKNOWN do PRESENCE_TIMEOUT] Heurystyka `wasActive` przy resynchronizacji daje fałszywy komunikat „utracono połączenie”**, gdy OFFLINE ustawił ktoś inny (druga karta/urządzenie agenta, supervisor, wylogowanie w innej karcie) — front nie zna powodu, bo `/users/me` nie zwraca `reason`. Skutek kosmetyczny (nic nie psuje, droga powrotu poprawna). Jeśli ma być precyzyjnie, wystawić `lastStatusReason` w `UserResponse` albo pominąć komunikat przy resync bez zdarzenia.
+- **[OPEN — DO DECYZJI WŁAŚCICIELA 2026-11-08; zachowanie loginu/reloadu celowo niezmienione] Ścieżka pierwszego ładowania (`fetchAndSyncStatus(false)`) nadal ustawia AVAILABLE, gdy serwer ma OFFLINE** — po auto-OFFLINE i odświeżeniu strony agent wraca do AVAILABLE bez komunikatu (reload = nowa sesja, spójne z logowaniem i z decyzją „bez powrotu po reconnect”), ale warto potwierdzić z właścicielem, że reload ma być traktowany jak świadome wejście. Dodatkowo pierwsze `onConnect` uruchamia drugi `GET /users/me` równolegle z początkowym (wcześniej istniejące zachowanie; sekwencjonowanie `statusSeq` chroni przed wyścigiem — zweryfikowane przypadki: PATCH przed/po GET, zdarzenie WS przed/po GET).
+- **[RESOLVED 2026-11-08 — „zbyt długo” / „too long” / „zu lange” / „надто довгий час”, parytet kluczy pl/en/de/uk zachowany; klucz `announcement` usunięty, dodany `bodyUnknown`] Komunikat „dłużej niż minutę”** jest zahardkodowany w 4 językach, a próg po stronie BE to konfigurowalne 90 s (i 10 min dla BUSY bez rozmowy) — przy zmianie `agent.presence.grace-period-ms` tekst się zdezaktualizuje. Użyć sformułowania bez liczby („na zbyt długo”/„for too long”).
+- **[RESOLVED 2026-11-08 — dodane testy onStompError, onWebSocketError, braku publish przy cichym zerwaniu oraz wake-up] `onStompError`/`onWebSocketError` zatrzymują ping, ale nie ma na to testów** (spec pokrywa `onConnect`, `onWebSocketClose`, `disconnect()` i podwójne `onConnect`) — dodać dwa krótkie przypadki; dodać też test „publish nie jest wołany, gdy `client.connected=false`” w trakcie interwału (ping po cichym zerwaniu).
+
+### ✅ Positive Observations
+- Timer pingu bez wycieków i bez duplikatów: `startPresencePing` zawsze najpierw `stopPresencePing`, zatrzymanie w każdej ścieżce (`onDisconnect`, `onStompError`, `onWebSocketError`, `onWebSocketClose`, `disconnect()`), natychmiastowy ping po połączeniu, i spec z fake timerami dowodzi: brak pingu przed połączeniem, jeden timer po reconnect, brak stackowania przy podwójnym `onConnect`, stop po `disconnect()`.
+- Resynchronizacja po reconnect jest jawna i odporna na wyścigi dzięki `statusSeq` (stara odpowiedź GET odrzucana); `autoOffline` czyszczone przy wyjściu z OFFLINE, w `stopStatus()` i nie ustawiane przy świadomym OFFLINE (test „reconnect while already OFFLINE by choice”).
+- `PresenceOfflineNoticeComponent`: standalone, `OnPush`, prefiks `cc-`, sygnały, `aria-disabled` zamiast `disabled` (fokus nie ucieka podczas zmiany), `aria-labelledby`, sensowna lokalizacja pod toolbarem; kontrakt `reason` jako wąski typ unii (`AgentStatusChangeReason`) i opcjonalne pole zgodne ze starym backendem.
+- i18n: pełny parytet pl/en/de/uk, polskie znaki diakrytyczne zachowane, spójne klucze `agent.presenceOffline.*`; specy zależne od `AgentStatusService` zaktualizowane o `autoOffline` (dialog-escape, desktop, copy/landmarks/remount/tabs).
+
+### Podsumowanie rozstrzygnięć
+- **must-fix (OPEN):** brak.
+- **should-fix (OPEN):** wykrywanie martwego łącza po stronie klienta (heartbeatIncoming/PONG/probe) — bez tego agent przy półotwartym sockecie nie widzi OFFLINE ani nie wraca; ping w karcie w tle (visibilitychange/online/focus, Worker, ręczny test 10 min w tle).
+- **nit (OPEN):** PONG bez odbiorcy, fokus po `resume()` i powtórzenie komunikatów, fałszywy komunikat przy OFFLINE ustawionym gdzie indziej, auto-AVAILABLE przy reloadzie (do potwierdzenia), twardy próg „minuta” w tekście, brak testów ścieżek błędów pingu.
+
+### Summary
+**Rating: 4/5 ⭐** — **APPROVE WITH FIXES.** Implementacja jest czysta, zgodna z kontraktem BE i dobrze przetestowana na poziomie timera i serwisu statusu, ale sama obecność opiera się na timerze, który przeglądarka może spowolnić w karcie w tle, i klient nie ma jak wykryć martwego łącza, więc w tych dwóch scenariuszach agent dostaje OFFLINE bez wiedzy o tym.
+
+---
+
+## Review: FE-163 — uzgodnienie limitów kart z BE-156, lista nadmiaru z promocją i „Zwróć do kolejki”, obsługa 409 (BE-209) (`contact-tab.store.ts`, `agent-recovery.service.ts`, `incoming-call-alert.service.ts`, `contact-conflict.service.ts`, `disposition-save.service.ts`, `contact.service.ts`, `email-contact.component.ts`, `recovery-overflow-notice`, `agent-desktop`, i18n pl/en/de/uk, specy, `documentation/agent-desktop-tab-limits.md`) — 2026-11-08
+
+Zakres: niezacommitowane zmiany na gałęzi `fix/etl-watermark-and-agent-presence`; zmiany FE-164 pominięte (zrecenzowane wcześniej). Sprawdzone też po stronie BE (tylko odczyt): `ContactServiceImpl.acceptContact/releaseContact/abandonContact`, `ContactRepository.countOpenAsyncContactsByAgents`, `DefaultRoutingEngine.filterAgentsUnderAsyncLimit`. Testów nie uruchamiano (zakaz npm/mvn); oceniam ich treść.
+
+### 🐛 Bugs / Critical Issues
+- **[MUST-FIX, RESOLVED 2026-11-08] `agent-recovery.service.ts` `apply()` (`this.overflow.set(next)`, ok. l. 495–505) kasuje wpisy zaparkowane na żywo w trakcie trwającego recovery.** Przed FE-163 lista nadmiaru była wyłącznie pochodną odpowiedzi recovery, więc nadpisanie całej listy było poprawne. Teraz `parkAssigned` (zdarzenie WS) dodaje wpisy lokalnie. Scenariusz: `recoverAfterReconnect()` startuje (ręczne „Sprawdź ponownie”, reconnect, odświeżenie po zamknięciu karty po 400 ms, `ContactConflictService`, polling co 20 s), w trakcie żądania przychodzi `CONTACT_ASSIGNED` bez miejsca → `parkAssigned` robi wpis i `accept` (kontakt jest już `ACTIVE` w BE). Odpowiedź, wygenerowana przed przydziałem, go nie zawiera, a przebieg jest `complete` → `overflow.set(parked)` usuwa wpis. Skutek: kontakt `ACTIVE` u agenta, bez karty i bez wiersza na liście (nie ma też wyjścia „Zwróć do kolejki”); wraca dopiero przy następnym udanym recovery. `closedSince` chroni tylko kontakty zamknięte lokalnie, nie dodane. Ten sam mechanizm: wiersz w trakcie zwrotu (`beginRelease`) — `apply` pomija go przez `noteAssignedDuringRelease` (nie trafia do `parked`), więc wiersz znika, a gdy `release` skończy się błędem 5xx, wiersz „zostaje na liście” tylko w komentarzu — w rzeczywistości już go nie ma (ścieżka `failed` nic nie przywraca). Poprawka: przy `complete` scalać — zachować lokalne wpisy dodane po starcie przebiegu (znacznik `parkSeq`/`closeMark` analogiczny do `closedSince`, albo „wpis młodszy niż start przebiegu przeżywa”), a wpisy w trakcie zwrotu zostawić. Dodać test: park w trakcie `await` żądania recovery (deferred HTTP), potem odpowiedź bez tego kontaktu → wiersz nadal jest.
+
+### ⚠️ Security Concerns
+- _None identified._ Brak nowych powierzchni; `accept`/`release` korzystają z istniejących endpointów, a BE weryfikuje własność (`acceptIfAssigned`, `releaseToQueue` z `agentId`).
+
+### 🏗️ Architecture / Pattern Violations
+- **[SHOULD-FIX, RESOLVED 2026-11-08] `agent-recovery.service.ts` konstruktor, efekt promocji: `returningIds` czytane w `untracked`, więc zmiana tego sygnału nie uruchamia efektu.** Wiersz w trakcie zwrotu jest pomijany w `promoteFromOverflow`; gdy `release` kończy się błędem 5xx (wiersz zostaje), a miejsce na karcie jest wolne, nic już nie wyzwala promocji — kontakt czeka na liście mimo wolnego slotu aż do następnej zmiany `tabs`/`overflow` albo odświeżenia. Poprawka: czytać `this.returningIds()` w części śledzonej efektu (obok `tabs()` i `overflow()`), albo po błędzie jawnie wywołać `promoteFromOverflow()`. Test: błąd release przy wolnym slocie → wiersz staje się kartą.
+- **[SHOULD-FIX, RESOLVED 2026-11-08] Obsługa 409 obiecuje „odświeżyliśmy stan”, a `recoverAfterReconnect()` nie odświeża istniejących kart** (`contact-conflict.service.ts`, i18n `agent.contactConflict.disposition/abandon`). `apply()` dla kontaktu z istniejącą kartą robi tylko `refreshExisting` (ACW PHONE); karta kontaktu zamkniętego/przepiętego w BE zostaje, a kontakt, którego BE już nie zwraca, nie jest z niej usuwany („contact vanished” nie ma tu realizacji). Skutek: agent z kartą kontaktu, który w BE jest już cudzy lub terminalny, dostaje przy każdym zapisie dyspozycji ten sam 409 i ten sam komunikat, bez drogi wyjścia innej niż ręczne zamknięcie karty (a formularz dyspozycji ACW nie ma zamknięcia) — pętla 409, o którą pytał właściciel. Poprawka: po 409 pobrać stan (`active-contacts`), a dla otwartej karty, której kontakt nie jest już na liście agenta, pokazać „Kontakt nie jest już Twój — zamknij kartę” z akcją zamknięcia (z zachowaniem szkicu/notatek do skopiowania); minimum: usunąć twierdzenie „odświeżyliśmy” z tekstów, jeśli odświeżenie nic nie zmienia. Dodatkowo `recoverAfterReconnect()` dołącza do trwającego przebiegu (`inFlight`), który mógł wystartować przed konfliktem — odświeżenie bywa nieaktualne; rozważyć wymuszenie nowego przebiegu po zakończeniu bieżącego.
+- **[SHOULD-FIX, RESOLVED 2026-11-08] Promocja z nadmiaru ufa lokalnej liście, bez rewalidacji, i gubi czas rozpoczęcia** (`promoteFromOverflow`). (a) Kontakt zaparkowany na żywo może w BE być już zamknięty/przepięty (klient rozłączył czat, nadzorca przepiął, timeout) — brak zdarzenia WS, które usuwałoby wpis z listy (zdarzenia dla kart też nie istnieje, ale karta kończy się dyspozycją/zamknięciem przez agenta); promocja otwiera martwą kartę, a `accept` jest wstrzymany przez strażnik `markAccepted`, więc 4xx nigdy nie wróci. Poprawka: przed promocją (albo równolegle) uruchomić `recoverAfterReconnect()` i promować tylko to, co BE nadal zwraca, albo traktować pierwszy błąd 4xx/404 z karty jak usunięcie. (b) `startedAt: new Date()` — zegar karty startuje w chwili promocji, a nie przydziału (recovery używa `assignedAt`); `OverflowContact` nie niesie `assignedAt`/`startedAt`. Dodać pole przy parkowaniu (`new Date()` z chwili przydziału) i użyć go w promocji.
+- **[SHOULD-FIX, RESOLVED 2026-11-08] Rezerwa 1 z 4 miejsc dla PHONE** (`tabLimitReason`) — kierunek rozsądny (przychodzące połączenie nie jest wypierane przez karty async, a przy domyślnym limicie 3 na kolejkę agent z jedną kolejką nigdy nie trafia do nadmiaru), ale: (1) jest bezwarunkowa — agent z kolejkami wyłącznie EMAIL/CHAT traci czwartą kartę bez powodu, a jego nadmiar rośnie; (2) w tym kształcie `MAX_TOTAL_TABS` dla async to w praktyce 3, więc dokument i komentarz o „4 kartach” wprowadzają w błąd; (3) w dokumencie wiersz oznaczony „decyzja FE” bez znacznika „do potwierdzenia przez właściciela”, mimo że wykonawca sam wskazał to jako otwartą decyzję. Rekomendacja: warunkować rezerwę tym, czy agent ma uprawnienie/kolejkę telefoniczną (albo flagą), a do czasu decyzji dopisać w dokumencie i w tickecie „DO POTWIERDZENIA”.
+- **[OPEN — do BE, nie blokuje; bez zmian po stronie FE 2026-11-08] Semantyka `accept` kontaktu bez karty.** Zweryfikowane: `acceptContact` przenosi ASSIGNED → ACTIVE warunkowym `acceptIfAssigned`, idempotentnie, a `countOpenAsyncContactsByAgents` liczy `ASSIGNED`+`ACTIVE`+`ON_HOLD` per kolejka, więc zaparkowany kontakt dalej zajmuje slot BE-156 — to jest zgodne z założeniem i potwierdza, że parkowanie bez `accept` nie ma sensu (monitor zwróciłby kontakt do kolejki po 3 próbach). Nieustalone w kodzie FE/BE przeczytanym w tym przeglądzie: czy `ACTIVE` uruchamia czas obsługi/pierwszej odpowiedzi/timeouty nieaktywności i widoczne obciążenie agenta u nadzorcy (agent „obsługuje” 6 kontaktów, widzi 3). Proponuję krótką notkę w dokumencie kontraktu i potwierdzenie z `backend-dev-expert`, czy metryki mają odróżniać „ACTIVE bez karty”. Ryzyko metryk jest zaakceptowaną konsekwencją decyzji właściciela.
+
+### 🔧 Improvements & Suggestions (nit, OPEN)
+- **[NIT, RESOLVED 2026-11-08] Fokus przy promocji i odświeżeniu listy** (`recovery-overflow-notice.component.ts`): efekt oddający fokus obsługuje tylko opróżnienie listy; gdy promocja lub odświeżenie usuwa wiersz z fokusowanym przyciskiem „Zwróć do kolejki”, a lista nie jest pusta, fokus spada na `<body>`. Spójnie z `returnToQueue()` przenieść fokus na sąsiedni wiersz albo „Sprawdź ponownie”.
+- **[NIT, RESOLVED 2026-11-08] Etykieta fazy dla zaparkowanego kontaktu async** — `parkAssigned` wpisuje `phase: 'RINGING'`, co w liście czyta się „oczekuje na odebranie”, choć kontakt jest już przyjęty (ACTIVE). Wpisać `IN_PROGRESS` po udanym `accept`, albo osobną etykietę „czeka na miejsce”. Wiąże się z tym zachowanie promocji (gałąź `RINGING` ponawia `accept`, gdy poprzedni się nie udał — to zostawić).
+- **[NIT, WONTFIX 2026-11-08] Komunikat poza pulpitem** — gdy agent jest na innej trasie, `parkedOverflow` odsyła do „listy nad kartami”, której nie widać, i nie ma banera z przejściem (jak dla kart). Dodać akcję „Przejdź do pulpitu” albo skrócić tekst.
+- **[NIT, RESOLVED 2026-11-08] Lawina toastów** — przy serii przydziałów: jedno ostrzeżenie na zaparkowany kontakt + jedno `info` na promocję. Zagregować (jedno „X kontaktów czeka…”) albo ograniczyć do jednego aktywnego.
+- **[NIT, RESOLVED 2026-11-08] `email-contact.component.ts` `cancelReply`** — przy 409/błędzie karta jest już zamknięta, a szkic odrzucony; odświeżenie może otworzyć kontakt ponownie bez szkicu. Rozważyć zamykanie karty dopiero po odpowiedzi albo komunikat uwzględniający utratę szkicu.
+- **[NIT, RESOLVED 2026-11-08] `updateContact`** — brak wywołania we froncie (deklaracja wykonawcy zgodna ze stanem: `grep` potwierdza tylko `setDisposition`, `abandonContact`, `releaseContact`); dokument to odnotowuje, więc 409 dla `updateContact` należy uznać za „nie dotyczy”, a punkt zamknąć w tickecie jawnie.
+- **[NIT, RESOLVED 2026-11-08] Dokument `documentation/agent-desktop-tab-limits.md`** — tabela zgodna z BE (statusy `ASSIGNED`/`ACTIVE`/`ON_HOLD`, per kolejka, SOCIAL wliczany), ale brakuje: (a) rozmiaru nadmiaru (do `liczba_kolejek × limit − 3` przy rezerwie) i uwagi, że autorytatywnym strażnikiem jest atomowe `assignIfQueued`, a filtr w `DefaultRoutingEngine` jest fail-open, więc przekroczenie limitu przez BE jest możliwe w wyścigu; (b) ostrzeżenia o trybach awarii (wpis zaparkowany a recovery — patrz must-fix); (c) kroku 5 „zapisana dyspozycja” — kontakty async nie mają ACW, to dotyczy tylko PHONE/zamknięcia karty.
+- **[NIT, RESOLVED 2026-11-08] Dostępność listy** — `max-height: 7.5rem` z przewijaniem: przy wierszach z przyciskami nawigacja klawiaturą działa, ale wiersze bez przycisku (PHONE, nieobsługiwany kanał) nie dają fokusowalnego elementu w obszarze przewijanym; dodać `tabindex="0"` na liście, gdy pojawia się pasek przewijania, lub zostawić — niski priorytet.
+
+### Rozstrzygnięcia poprawek (2026-11-08)
+- **must-fix RESOLVED:** `apply()` przy pełnej odpowiedzi zachowuje wpisy zaparkowane po starcie żądania (`parkSeq`/`parkedAtSeq` vs znacznik z początku przebiegu) i wiersze w trakcie zwrotu (`returningIds`); 5xx przy release zostawia wiersz. Testy z odroczonym żądaniem (Subject) dla obu wyścigów.
+- **should-fix 1 RESOLVED:** `returningIds()` czytane w śledzonej części efektu promocji; test: nieudany release przy wolnym slocie od razu daje kartę.
+- **should-fix 2 RESOLVED:** 409 idzie przez `AgentRecoveryService.reconcileContact` (`GET /contacts/{id}`, nie dołącza do starszego przebiegu): kontakt cudzy/zamknięty/oddany do kolejki/404 zamyka kartę (tekst z formularza/szkicu do schowka), własny aktualizuje kartę (zakończona rozmowa → ACW), brak możliwości sprawdzenia nic nie zmienia. Teksty i18n (pl/en/de/uk) odpowiadają trzem wynikom (`gone`/`goneNotesCopied`/`stillYours`/`unverified`).
+- **should-fix 3 RESOLVED:** promocja rewaliduje kontakt (martwy znika z jedną informacją na serię); `OverflowContact` ma `assignedAt` i `queueId`, karta po promocji używa czasu przydziału. Zdarzenie BE `CONTACT_ASSIGNED` jeszcze nie niesie `assignedAt`/`queueId` (pola opcjonalne w `ContactAssignedPayload`, fallback „teraz”): wpisy z recovery mają realny `assignedAt`.
+- **should-fix 4 RESOLVED (decyzja właściciela 2026-11-08):** rezerwa 1 z 4 dla PHONE: TAK. Warunkowanie pominięte, bo front nie ma wiarygodnego sygnału zdolności telefonicznej (JWT i `/users/me` bez kolejek/kanałów); opisane w dokumencie jako możliwe zadanie BE+FE.
+- **nity:** fokus (efekt śledzący znikający fokusowany wiersz), etykieta „przyjęty, czeka na miejsce”, agregacja toastów (okno 5 s i promocje per seria), `cancelReply` przy 409 zachowuje kartę i szkic, `updateContact` nie dotyczy (zamknięte), dokument uzupełniony (rozmiar nadmiaru, `assignIfQueued`, fail-open, tryby awarii, ACW tylko PHONE), lista z `tabindex="0"`. **WONTFIX:** komunikat poza pulpitem — lista jest tylko na pulpicie, baner z przejściem to osobny zakres (powiązane z FE-151); toasty są zagregowane.
+- **OPEN do BE:** czy `ACTIVE` bez karty uruchamia czas obsługi/SLA/metryki supervisora i obciążenie widoczne dla nadzorcy.
+
+### ✅ Positive Observations
+- Czysta zmiana modelu: usunięte `MAX_ASYNC_TABS`/`asyncTabCount`/`MAX_ASYNC`/`limitMaxAsync`, SOCIAL liczony tak jak EMAIL/CHAT w jednej funkcji `tabLimitReason`; grep nie pokazuje martwych referencji.
+- Semantyka `accept` przy parkowaniu jest poprawna i zgodna z BE: idempotentna (`markAccepted` jako strażnik, `parkAssigned` ponowione dostawy tylko ponawia nieudany accept), a promocja nie wysyła drugiego `accept`.
+- Efekt promocji jest bezpieczny: `untracked` wokół zapisów, kończy się po jednej dodatkowej iteracji, brak pętli i brak kradzenia aktywnej karty (`openTab` dodaje nieaktywną); w `promoteFromOverflow` symulacja `counts.total++` zapobiega przekroczeniu pojemności w jednej pętli.
+- `returnToQueue`: strażnik `generation` na zakończenie sesji, `beginRelease`/`endRelease` chroni przed ponownym przydziałem w trakcie zwrotu, 404/409 traktowane jako „już nie Twój”, `markContactClosed` zapobiega wskrzeszeniu przez spóźnioną odpowiedź recovery.
+- i18n: 2837 kluczy w pl/en/de/uk, brak różnic w zestawach (sprawdzone skryptem), polskie znaki zachowane, klucze nowego przepływu przetłumaczone na wszystkie języki.
+- Lista nadmiaru: `aria-disabled`/`aria-busy` zamiast `disabled` (fokus nie ucieka), pełna nazwa dostępna przycisku z nazwą kontaktu, sensowne przekazanie fokusu po zwrocie wiersza, `role="status"` pozostaje w DOM.
+- 409: wspólny serwis, jeden komunikat (przez `SKIP_ERROR_TOAST`/`silent`, bez podwójnego toastu), formularz i szkic dyspozycji nietknięte; test w `disposition-save.service.spec.ts` obejmuje 409 i „inne błędy”.
+
+### Testy — luki
+- Brak testu wyścigu „park w trakcie trwającego recovery” (patrz must-fix) i „błąd release przy wolnym slocie” (patrz should-fix).
+- Test „2 kolejki × 3” w `agent-recovery.service.spec.ts` dowodzi liczb (3 karty + 3 w nadmiarze, 6 `accept`, 0 `release`) przez ścieżkę recovery; ścieżka na żywo (CONTACT_ASSIGNED) jest pokryta w `contact-tab.store.spec.ts`/`incoming-call-alert.service.spec.ts` ogólnym przypadkiem, bez modelowania kolejek — to wystarczy jako dowód logiki FE, ale nazwa sugeruje więcej, niż test sprawdza.
+- Brak testu, że PHONE w nadmiarze nie jest promowany ani zwalniany, oraz testu rezerwy PHONE z perspektywy `incoming-call-alert` (połączenie przychodzące przy 3 kartach async).
+- Test 409 nie dowodzi, że odświeżenie cokolwiek zmienia dla istniejącej karty (patrz should-fix o pętli 409).
+
+### Podsumowanie rozstrzygnięć
+- **must-fix (OPEN):** 1 — recovery kasuje wpisy zaparkowane/zwracane w trakcie żądania.
+- **should-fix (OPEN):** 4 — `returningIds` poza efektem promocji; 409 bez realnego odświeżenia karty (pętla 409); promocja bez rewalidacji i `startedAt`; rezerwa PHONE bezwarunkowa i niepotwierdzona.
+- **nit (OPEN):** 8 (fokus, etykieta fazy, komunikat poza pulpitem, toasty, `cancelReply`, `updateContact`, dokument, przewijanie listy). Pytanie do BE o metryki `ACTIVE` bez karty (OPEN).
+
+### Summary
+**Rating: 3.5/5 ⭐** — **APPROVE WITH FIXES (po poprawce must-fix).** Kierunek jest właściwy i zgodny z decyzjami właściciela (backend jako źródło prawdy, `accept` przy parkowaniu poprawny względem BE-156, efekty Angulara bez pętli, pełny parytet i18n), ale lista nadmiaru stała się stanem lokalnym, który recovery nadal nadpisuje w całości, co przy współbieżnym przydziale gubi przyjęty kontakt, a obsługa 409 obiecuje odświeżenie, którego dla istniejących kart nie wykonuje.
+
+---
+
+## Review: FE-165 — wskaźnik żywotności ETL w panelu admin-metrics (`admin-metrics-page.component.{ts,html,scss,spec.ts}`, i18n pl/en/de/uk) — 2026-11-12
+
+### Zakres i weryfikacja
+- Przeczytano diff frontendu, ticket FE-165 oraz powiązane metody (`etlVisualStatus`, `formatRelativePast`, polling `timer(0, 30s)`). `prettier --check` dla zmienionych plików: zielony. Testów/lintu nie uruchamiano w tej recenzji.
+
+### must-fix
+_Brak._
+
+### should-fix
+1. **Testy nie dotykają szablonu.** Wszystkie nowe przypadki wołają metody komponentu; nic nie dowodzi, że w DOM: (a) ERROR ma pierwszeństwo przed stale, (b) ikona ma `aria-hidden`, (c) `title` jest ustawiony tylko dla ERROR z `errorMessage`, (d) wiersz `ok` nie renderuje `.etl-liveness`. Dodać 2–3 testy renderujące tabelę (ERROR z długim komunikatem, stale, ok).
+2. **Brakujące przypadki brzegowe w testach**, choć implementacja je obsługuje i ticket/opis je obiecuje: data z przyszłości (nie oznaczana), dokładnie 5:00 (`>` czyli ok) i 5:01 (stale), `RUNNING` + stary `lastRunAt`, `IDLE` + stary `lastRunAt`, komunikat dokładnie 120 znaków (bez `…`) i z samymi białymi znakami. Zależność od `vi.useFakeTimers()` z `createFixture` jest niejawna — `vi.setSystemTime` zadziała tylko dzięki temu; dopisać komentarz albo jawne `vi.useFakeTimers()` w `beforeEach` zagnieżdżonego `describe`.
+3. **Pełny `errorMessage` w `title` jest niedostępny dla klawiatury i czytników ekranu** (`title` na niefokusowalnym `<p>`; brak na dotyku). Skrócone 120 znaków jest widoczne, ale reszta tylko myszą. Opcje: (a) rozwijany `<details>`/przycisk "pokaż pełny komunikat", (b) fokusowalny element z `aria-describedby` wskazującym ukryty pełny tekst, (c) zostawić `title` i uznać 120 znaków za wystarczające (wtedy świadomie odnotować). Dodatkowo `title` jest ustawiany także gdy komunikat nie został skrócony — duplikuje treść (czytniki mogą czytać dwa razy); ustawiać tylko gdy `length > 120`.
+4. **Stale obok zielonego "Gotowe" (otwarty punkt z opisu) — jest mylące.** Przy `status = DONE`, lag 0 i `lastRunAt` sprzed 5–30 min badge pokazuje zielone "Gotowe", a pod nim czerwone "Zadanie nie działa". Dwa sprzeczne sygnały w jednej komórce. Rekomendacja: przy `liveness === 'stale'` nie pokazywać zielonego stanu "done" — albo zmienić badge na `warning` (jak przy lagu) z tekstem żywotności pod spodem, albo zmienić sformułowanie na neutralne ("Brak uruchomienia od {{ago}}"). Co najmniej: ustalić z właścicielem i opisać decyzję w tickecie. Analogicznie przy ERROR badge już mówi "Błąd", a linia powtarza "Zadanie zakończone błędem" — redundancja; wystarczyłby sam komunikat błędu.
+5. **Semantyka `lastRunAt` dla `RUNNING`.** Nie zweryfikowałem po stronie BE, czy `lastRunAt` jest ustawiane na starcie czy na końcu cyklu. Jeśli na końcu, długo trwający `RUNNING` (>5 min) będzie fałszywie "zastały". Potwierdzić z BE-212 (alert `JOB_STALE` stosuje ten sam warunek?) i ewentualnie nie flagować `RUNNING`.
+
+### nit
+1. **Odświeżanie "teraz":** `etlLiveness(row)` jest wywoływane w szablonie, ale komponent jest `OnPush`; przeliczenie następuje tylko przy zmianie sygnału `etlStatuses` (polling co 30 s, `set(data)` tworzy nowe tablice) lub zdarzeniu w komponencie. Opóźnienie flagi stale ≤ ~30 s — akceptowalne, zgodne z pollingiem. Przy błędzie pollingu dane i flaga zamarzają (to samo dotyczy reszty panelu). Czystsze rozwiązanie: `computed()` mapujące wiersze na view-model `{row, liveness, shortError}` zamiast trzech wywołań metod na wiersz przy każdym CD (tanie, ale konwencja projektu to signals/computed). Jeśli zostaje metoda, dopisać komentarz, że "teraz" odświeża się z pollingiem.
+2. **Kolor:** stale i error używają tego samego `--danger-text`. Stale to raczej ostrzeżenie — rozważyć token ostrzegawczy (`--warning-text`, jeśli istnieje) dla odróżnienia; nośnikiem poza kolorem są ikona (wykrzyknik vs zegar) i tekst, więc WCAG 1.4.1 spełnione. Fallback `var(--text-2, var(--danger-text))` zbędny — `--text-2` jest zdefiniowany globalnie w obu motywach. Wszystkie kolory to tokeny — OK.
+3. **Brak regionu live** dla zmiany stanu po pollingu (admin nie dostanie komunikatu czytnika o nowym błędzie ETL). Opcjonalnie `role="status"` na kontenerze listy — ale uwaga na hałas co 30 s; tylko przy zmianie stanu.
+4. **Obcięcie `slice` po jednostkach UTF-16** może przeciąć parę zastępczą (emoji w komunikacie). Marginalne; `Array.from(msg)` jeśli zależy.
+5. **Próg 5 min vs `formatRelativePast` (`Math.round`):** tuż po przekroczeniu progu tekst pokaże "5 min temu" — poprawne, ale mało informatywne; dla >24 h `formatRelativePast` używa na sztywno `'pl-PL'` (przedwcześnie istniejące, nie z tego ticketu) — dla de/en/uk format daty w polskim stylu.
+6. **Zegar klienta (R2):** przesunięcie zegara >5 min oznaczy wszystkie tabele jako stale naraz. Komentarz w kodzie to uczciwie opisuje; docelowo osobny mały ticket BE: pole `stale`/`livenessThresholdMs`/`serverTime` w `EtlTableStatus` (usuwa też drift stałej FE, R1). `export type EtlLiveness` jest eksportowany bez konsumenta zewnętrznego — można zdjąć `export`.
+7. **i18n:** pl/en/de/uk poprawne, diakrytyki zachowane, sformułowania neutralne rodzajowo (rzeczownik "zadanie"/"Job"/"Завдання"). Uwaga merytoryczna: "Zadanie nie działa" / "Job inaktiv" / "Завдання не виконується" sugerują twierdzenie o stanie, którego FE nie zna (wiemy tylko, że od >5 min nie było uruchomienia) — lepsze: "Brak uruchomienia zadania od …" / "Kein Joblauf seit …" / "Завдання не запускалося: …". Klucz `etlLivenessErrorTitle` dobrze osadza `message` w interpolacji (Transloco nie renderuje HTML w `title`). Sprawdzić, że istniejący test parytetu kluczy obejmuje 3 nowe klucze (ticket wymaga).
+
+### Zgodność z kryteriami akceptacji
+- ERROR pokazuje stan błędu + komunikat (obcięty, pełny w `title`): spełnione (z zastrzeżeniem a11y pkt should-fix 3).
+- `lastRunAt` > 5 min → stale; świeża tabela bez `lastRunAt` / nieprawidłowa / przyszła data → nieoznaczona: spełnione (przyszła data bez testu).
+- Brak regresji `lagMinutes` (null/0/>30): spełnione, test dodany (de facto test nieruszonej funkcji).
+- Klucze i18n w 4 językach, prettier zielony: spełnione; `npm test` i `lint` nie uruchamiano w recenzji.
+
+### ✅ Pozytywne
+- Czysta separacja: lag (badge, bez zmian) vs żywotność (osobna linia), ERROR ma pierwszeństwo przed stale, brak flagowania tabel bez `lastRunAt`/z niepoprawną datą (odporność na `NaN`).
+- Ikona `aria-hidden` + `focusable="false"`, informacja przenoszona tekstem; tylko tokeny kolorów; `overflow-wrap: anywhere` chroni układ przed długim komunikatem.
+- Stała progu z komentarzem o powiązaniu z `etl.sync.liveness-threshold-ms` i świadome odnotowanie ryzyk R1/R2 w kodzie.
+- `@let` + `@if` z nowej składni Angulara, standalone, OnPush zachowany.
+
+### Summary
+**Rating: 4/5 ⭐ — APPROVE (bez must-fix), z poprawkami should-fix.** Implementacja spełnia kryteria akceptacji i jest poprawna funkcjonalnie, ale testy nie obejmują szablonu ani przypadków brzegowych, pełny komunikat błędu jest niedostępny z klawiatury, a stale obok zielonego "Gotowe" wysyła sprzeczne sygnały.
+
+
+## Review: FE-168 + FE-160 — 2026-11-12
+
+Zakres: `admin-metrics-page.component.{ts,html,spec.ts}`, `admin-metrics.model.ts`, i18n pl/en/de/uk, nowy `core/i18n/i18n-key-parity.spec.ts`. Kontrakt zweryfikowany z `EtlTableStatus.java` (working tree). Uruchomiono (read-only): `ng test` dla obu specow (60/60 zielone), prettier i eslint zielone.
+
+### Kontrakt FE <-> BE-223
+- `stale: Boolean`, `lastActivityAt: Instant`, `livenessThresholdMs: Long` — model FE (`?: ... | null`) zgodny. `default-property-inclusion: non_null` => pole nieobecne == null; FE obsluguje (`!== true`, `??`). Instant jako ISO string tak samo jak istniejace `lastRunAt`.
+- Wdrozenie FE przed BE: `stale` undefined => zawsze "ok", detekcja zastoju cicho znika (akceptowane w R1 ticketu, ale warto jedno zdanie w PR).
+
+### must-fix
+_Brak._
+
+### should-fix
+1. **AC1 FE-168 spelnione tylko czesciowo / literalnie.** Kryterium: "brak stalej progu i zegara klienta w komponencie". Stala progu usunieta, ale `Date.now()` zostaje w `etlLiveness()` do liczenia N min. To jest zgodne z zakresem pkt 1 ("tekst liczony z `lastActivityAt`"), ale liczba N pochodzi z zegara przegladarki, wiec przy skosie zegara >0 widac np. "Brak aktywnosci od 0 min" obok flagi stale=true (`Math.max(0, ...)` maskuje, nie rozwiazuje) albo N rozjechane z progiem serwera. Propozycja: gdy `minutes * 60000 < livenessThresholdMs` (czyli klient jest niespojny z serwerem) pokazac wariant `etlLivenessStaleUnknown`, a `livenessThresholdMs` wreszcie uzyc (dzis pole w modelu bez konsumenta). Alternatywnie dopisac do ticketu, ze zegar klienta do tekstu jest swiadomie dozwolony.
+2. **Region aria-live: brak testow na scenariusze z review-checklisty.** Testy pokrywaja: pierwsze ladowanie (cisza), 1 tabela stale/ok/error, brak ponownego `set`. Brakuje: (a) 2+ tabel zmieniajacych stan w jednym pollingu (asercja na tresc zlaczona `'. '` i na przekazany `{ table }` — obecnie test widzi tylko klucz, bo TranslocoTestingModule zwraca klucz, wiec param `table` w ogole nie jest weryfikowany), (b) polling z bledem miedzy pollingami (brak ogloszenia, `previousLiveness` nie resetowane), (c) tabela znikajaca/pojawiajaca sie, (d) przejscie stale->error i error->ok. Spy na `signal.set` testuje implementacje, nie zachowanie — lepiej asercja na `textContent` przed/po.
+3. **Zachowanie regionu przy wielu tabelach.** Ogloszenia sa lepione w jeden `aria-atomic` komunikat ("A: ... . B: ..."). Przy awarii ETL (wszystkie tabele stale naraz, realistyczny scenariusz — ten sam cykl) czytnik odczyta liste N zdan. Rozwazyc agregacje ("Synchronizacja nieaktywna dla N tabel") powyzej progu np. 3 tabel. Nie blokuje.
+4. **Tabela pojawiajaca sie po pierwszym ladowaniu juz jako stale/error nie jest ogloszona** (`before === undefined` => continue). Swiadomy wybor (unika szumu), ale to realna luka: nowa tabela CDC z bledem od startu jest niema. Ogloszenie przy `before === undefined && liveness !== 'ok'` jest bezpieczne.
+
+### nit
+1. **Tekst ogloszenia zostaje w regionie bez konca.** Region nie jest czyszczony; dla czytnikow w trybie przegladania stary komunikat pozostaje w drzewie. Powtorzony identyczny tekst nie jest re-ogloszony (signal z ta sama wartoscia nie zmienia DOM) — w praktyce tu nie wystepuje, bo kolejne komunikaty tej samej tabeli sie naprzemiennie roznia (stale/ok), ale przy 2 tabelach A: stale->ok i B: ok->stale w roznych pollingach tez sie roznia. Bezpieczne; opcjonalnie wyczysc po ~10 s.
+2. **`role="status"` + `aria-live="polite"` + `aria-atomic`** — redundantne (status ma implicit polite+atomic), nieszkodliwe; region jest renderowany poza `@if`, co jest poprawne (musi istniec przed zmiana tresci). `sr-only` istnieje globalnie w `styles.scss`.
+3. **Wyciek pamieci / pamiec stanu:** brak. `previousLiveness` jest podmieniane w calosci (`current`) przy kazdym udanym pollingu, wiec usuniete tabele znikaja; po bledzie pollingu (`catchError -> EMPTY`) mapa zostaje z ostatniego sukcesu, wiec po powrocie moga byc ogloszone przejscia, ktore zaszly w czasie awarii — poprawne.
+4. **`getActiveLang()`** zwraca `'pl'|'en'|'de'|'uk'` — poprawne znaczniki BCP-47, `toLocaleString` je przyjmuje (test `en` vs `de` to potwierdza). Reaktywnosc na zmiane jezyka: metoda jest wywolywana w szablonie, a pipe `transloco` w tym samym widoku oznacza OnPush jako dirty przy zmianie jezyka, wiec data przerenderuje sie razem z tekstami; brak testu na przelaczenie jezyka w DOM (test tylko mockuje `getActiveLang`). Nit: brak sledzenia sygnalu — gdyby szablon przestal uzywac pipe w tym widoku, data zostanie w starym jezyku.
+5. **Odstepstwo tekstowe od ticketu:** ticket mowi "Brak uruchomienia od N min", wdrozono "Brak aktywnosci od N min" (slusznie — heartbeat, nie uruchomienie). Zaktualizowac opis ticketu / AC.
+6. **Normalizacja plural-root:** sufiks regex `_(zero|one|two|few|many|other)$` — w repo 19 kluczy z sufiksem, wszystkie to prawdziwe formy mnogie; zero kolizji (zaden rdzen nie istnieje jednoczesnie jako zwykly klucz). Ryzyko przyszle: klucz nie-pluralny konczacy sie np. `_other` (`reason_other`) zostanie potraktowany jako plural i jego brak w jezyku zamaskuje inny `reason_one`; mala, ale warto dopisac w komentarzu. Slabsza strona: parytet na poziomie rdzenia nie wykryje braku `_few/_many` w pl/uk (dokladnie ten przypadek R1 ticketu FE-160 swiadomie akceptuje — rozwazyc osobna asercje "pl/uk maja `_few` i `_many` dla kazdego rdzenia z `_one`").
+7. **Test parytetu:** `findMissingKeys` czysta i testowana negatywnie (4 przypadki, w tym plural i wyjatki) — dobrze. `ALLOWED_MISSING` pusta, parytet 2851/2851 potwierdzony. Drobne: `flattenKeys` — pusty obiekt `{}` nie daje liscia (klucz-kontener znika), a lisc `null` jest liczony; pusta tresc tlumaczenia (`""`) nie jest wykrywana (parytet kluczy, nie jakosci — poza zakresem). Tylko komplet 4 jezykow w `describe`; brak asercji, ze liczba jezykow == `availableLangs` z `app.config.ts`.
+8. **i18n:** diakrytyki zachowane (pl: "aktywnosci"/"synchronizacja dziala ponownie" ok), tresci rodzajowo neutralne we wszystkich 4 jezykach (rzeczownik "Tabela/Tabelle/Таблиця", orzeczniki przy "synchronizacja"). de: "Synchronisierung inaktiv" / "läuft wieder" ok. uk: "знову працює" ok. Uwaga: ogloszenie czyta surowa nazwe tabeli (np. `contact`), ok dla admina.
+9. **Statusy w TASKS-FRONTEND.md** FE-168 i FE-160 nadal ⬜ — do zamkniecia razem (zgodnie z dopiskiem w FE-160).
+
+### Zgodnosc z kryteriami akceptacji
+- FE-168 AC1 (tylko pola serwera, brak stalej/zegara): stala usunieta, decyzja stale/ok wylacznie z serwera — spelnione; zegar tylko do tekstu (patrz should-fix 1).
+- AC2 zawieszony RUNNING wg serwera = stale: spelnione + test.
+- AC3 ogloszenie zmiany w aria-live z testem DOM: spelnione (luki w scenariuszach — should-fix 2).
+- AC4 `formatRelativePast` na jezyku aktywnym: spelnione + test.
+- AC5 testy FE-165 zaktualizowane, test/lint/format zielone: spelnione (zweryfikowano dla zakresu).
+- FE-160: test negatywny jest, rozjazdow brak, wyjatki jawnie (pusta lista), zielone — spelnione.
+
+### Pozytywne
+- Czysta funkcja `findMissingKeys` wyeksportowana i przetestowana negatywnie; globalny test zamiast per-komponent.
+- Liveness jako czyste `computed()` bez efektow ubocznych; side-effect (ogloszenie) w subskrypcji pollingu, `takeUntilDestroyed`, pierwszy load bez ogloszenia (`previousLiveness === null`).
+- Odpornosc na `undefined/null` z BE (kompatybilnosc wsteczna), `NaN` w dacie.
+
+### Summary
+**4/5 — APPROVE (brak must-fix).** Poprawna, zgodna z BE-223 i kryteriami implementacja; do dopracowania: testy scenariuszy aria-live (wiele tabel, param `table`, blad pollingu), spojnosc N min z zegarem klienta oraz ogloszenie nowej tabeli juz zastalej.
+
+---
+
+## Review: FE-169 + FE-170 — 2026-11-14
+
+Zakres: `core/services/websocket.service.ts` (+spec), `agent-status.service.ts` (+spec), `ws-banner` (input `rejection`), `agent-desktop` (isOffline / wsRejection), `public/i18n/{pl,en,de,uk}.json`. Porownane z `StompDestinationAuthorizationInterceptor`, `WebSocketAuthInterceptor`, `JwtParser`.
+Wyniki: `npm run lint` 0 bledow (10 warningow no-console, istniejace), `npm run format:check` OK, `npm test` 87 plikow / 1259 testow zielone.
+
+### Must-fix
+- **M1 `websocket.service.ts` (callbacki `onWebSocketClose`/`onStompError`/`onConnect` w `connect()`, ok. l.150-180)** Callbacki konfiguracji Client nie sa zwiazane z konkretnym klientem — czytaja `this.client`. `disconnect()` robi `deactivate()` i `client = null`; zamkniecie gniazda starego klienta przychodzi asynchronicznie i wywoluje `onWebSocketClose` (stompjs wola callback takze po `deactivate()`). Jesli w miedzyczasie `connect()` utworzyl NOWEGO klienta (wylogowanie → szybkie logowanie, zmiana roli, `agent-shell` destroy/init), stare zdarzenie: ustawia `DISCONNECTED` i `scheduleReconnect()` na NOWYM `this.client` → `deactivate()` zdrowego polaczenia + reconnect po backoffie (wczesniej skutek byl tylko kosmetyczny). Fix: w `connect()` zlap `const client = new Client(...)` i w kazdym callbacku `if (this.client !== client) return;` (albo generacja/epoka).
+- **M2 `websocket.service.ts:connect()` + `scheduleReconnect()` (l.185, 262)** `connect()` nie wola `clearReconnectTimer()`. W oknie backoffu klient jest zdeaktywowany (`active=false`), wiec guard `if (this.client?.active) return` nie zadziala, a `supervisor-dashboard.component.ts:66` wola `connect()` dokladnie gdy stan == `DISCONNECTED` (czyli w backoffie). Powstaje nowy Client, stary timer (do 30 s) nadal trzyma `reconnectTimer !== null`, wiec `scheduleReconnect()` nowego klienta wraca na pierwszej linii — jesli nowy klient padnie w tym oknie, nie wroci nigdy (stan DISCONNECTED na stale). Fix: `clearReconnectTimer()` na poczatku `connect()` (+ test: drop → connect() → drop → oczekiwany activate).
+- **M3 `features/supervisor/pages/users/user-list/user-list.component.ts:169` (+ `supervisor-dashboard.component.html:2`)** Nowe stany terminalne FORBIDDEN/SESSION_EXPIRED nie sa uwzglednione: polling fallback filtruje tylko `DISCONNECTED`/`ERROR`, wiec po terminalnym odrzuceniu supervisor nie ma ani WS, ani pollingu (dane stoja). Dashboard pokazuje generyczny „Disconnected” dla kazdego != CONNECTED i `connect()` odpala tylko dla `DISCONNECTED` (nie wznowi z FORBIDDEN). Fix: wspolny helper/computed `isDown`/`isTerminal` w serwisie, uzyc w obu miejscach; grep po wszystkich uzyciach `connectionState()` przy zmianie unii typu.
+
+### Should-fix
+- **S1 `websocket.service.ts:handleStompError` (TOKEN) → `this.auth.refresh()`** Omija single-flight z `TokenRefreshService`/`auth.interceptor`. Rownolegle 401 z HTTP i ERROR z WS = dwa `POST /auth/refresh` z tym samym refresh tokenem; przy rotacji drugi dostaje 401 → `auth.refresh()` robi `logout()` → agent wylogowany przez wyscig. Fix: wspolna metoda w `AuthService`/`TokenRefreshService` (shareReplay w trakcie lotu), z niej korzysta interceptor i WS.
+- **S2 `handleStompError` (async refresh vs `disconnect()`/`connect()`)** Subskrypcja `refresh()` nie jest anulowana w `disconnect()`. Scenariusz: ERROR TOKEN → refresh w locie → logout/disconnect → login/connect (nowy Client) → stary refresh sie konczy: `next` sprawdza tylko `!this.client` (nowy klient jest non-null) → `scheduleReconnect(true)` zdeaktywuje i zrestartuje nowego klienta, a `error` → `halt('SESSION_EXPIRED')` ubije nowa sesje. Fix: trzymaj `Subscription`/epoke i anuluj w `disconnect()`/`connect()`; w `next`/`error` porownuj z epoka.
+- **S3 `handleStompError` (OTHER) l.~254** Przejsciowy ERROR ustawia tylko `ERROR` i liczy na to, ze serwer zamknie sesje (potem `onWebSocketClose` → reconnect). Spring po ERROR nie gwarantuje zamkniecia gniazda; jesli zostanie otwarte, klient zostaje w `ERROR` bez timera (stompjs z `reconnectDelay:0` tez sie nie podniesie). Fix: w galezi OTHER wywolac `scheduleReconnect()` bezposrednio (idempotentne dzieki guardowi na timerze). Do potwierdzenia w przegladarce (AC5 nie wykonane — patrz nizej).
+- **S4 backoff vs wake/online (`listenForWake`)** `online`/`visibilitychange` nie przyspieszaja reconnectu. Po powrocie sieci agent moze czekac do 30 s (wczesniej ≤1 s) — dla stanowiska kontaktowego to regresja czasu odzyskania. Fix: na `online` (i widocznosc) jesli jest timer backoffu — `clearReconnectTimer()`, `reconnectAttempt = 0`, natychmiastowe `scheduleReconnect(true)`.
+- **S5 `handleStompError` (TOKEN), stan UI** W galezi TOKEN `halted=true` blokuje `onWebSocketClose`, wiec `connectionState` zostaje `CONNECTED`/`CONNECTING` na czas refreshu (przy wolnej sieci sekundy–timeout) mimo martwego polaczenia. Ustaw `DISCONNECTED` (lub `CONNECTING`) przed refreshem.
+- **S6 `ws-banner.component.html:1` aria-live** `role="alert" aria-live="assertive"` + tresc przelaczana miedzy „Laczenie…”/„Utracono polaczenie” przy kazdym cyklu backoffu = czytnik ekranu przerywa agentowi co kilkanascie sekund (przy starym 1 s bylo gorzej, ale problem pozostaje). Fix: `role="status"`/polite dla stanow przejsciowych, `alert` tylko dla `rejection` (terminalne). Dodatkowo oba terminalne komunikaty sa bez akcji: dla SESSION_EXPIRED brak przycisku „Zaloguj ponownie” (w praktyce `auth.refresh()` robi `logout()`, wiec nawigacja nastapi — potwierdz), dla FORBIDDEN tylko tekst „odswiez strone”; ticket opisywal wymuszenie odswiezenia profilu `GET /users/me` zamiast ślepego reconnectu — niezrealizowane (przynajmniej przycisk „Sprobuj ponownie” → `ws.connect()` po refreshu profilu).
+- **S7 Testy (`websocket.service.spec.ts`)** Poprawne: fake timers + `Math.random` = 0 (deterministyczny jitter), okno 60 s > 5 s, reset po `onConnect`, brak stackowania timerow, anulowanie w `disconnect()`. Luki: (a) `activate`/`deactivate` zamockowane — nigdy nie testujemy realnego stompjs (callback `onWebSocketClose` wywolywany przez wlasne `deactivate()`, `activate()` w stanie DEACTIVATING); (b) `refresh = of({})` emituje synchronicznie, wiec test TOKEN nie trafia w okno „refresh w locie” (close przychodzi przed/po resolve) — brak testow dla S2, M1, M2, S3; (c) brak testu terminalnego → `connect()` wznawia (stan i `halted`), brak testu AC3 (AGENT nie subskrybuje `/supervisor`; `registerTopic` robi to dopiero `SupervisorMetricsService` — warto test kontraktowy), (d) brak testow `ws-banner` dla `rejection` (spec nie ruszony) i `agent-desktop` (`isOffline`/`wsRejection`). Test `jitter` ma asercje 15000 dla attempt 5 z random=0 — OK.
+- **S8 AC5 FE-169** „Weryfikacja w przegladarce na local-demo” (sztuczna zabroniona subskrypcja → jeden ERROR, brak petli) — brak sladu wykonania; wymagane zwlaszcza dla S3 i dla klasyfikacji po tekscie (patrz nizej).
+
+### Klasyfikacja po tekscie `message` — analiza (pkt 1)
+Rzeczywiste teksty backendu:
+- `StompDestinationAuthorizationInterceptor.reject()` — JEDEN tekst „Brak uprawnień do wskazanej destynacji STOMP” dla wszystkich sciezek: SUBSCRIBE (no_principal, no_destination, foreign_user/tenant, insufficient_role, destination_not_allowed), SEND (no_principal, destination_not_allowed), default-deny komend (BEGIN/COMMIT/ABORT, server-only, brak komendy). Wszystkie → „uprawnie” → FORBIDDEN. Poprawne, takze dla SUPER_ADMIN bez tenanta (foreign_tenant). Ale `no_principal` (sesja bez zaufanego principala) to de facto blad sesji, nie roli — klient pokaze „brak uprawnien” zamiast prob odnowienia.
+- `WebSocketAuthInterceptor` — „Brak tokenu uwierzytelniającego. …” oraz „Nieprawidłowy token JWT: …” (+ `JwtParser`: „Token JWT wygasł”, „Nieprawidłowy podpis tokenu JWT”, „Brak wymaganego claim '…' w tokenie JWT”) → wszystkie zawieraja „token” → TOKEN. OK. Dziura: `JwtParser.extractUuid*`: „Nieprawidłowy format UUID w claim '…'” bez „token” → OTHER → petla reconnectow ze zlym tokenem bez refreshu/zatrzymania (rzadkie, ale to ten sam brak kontraktu).
+- Kruchosc: (1) zalezy od jezyka i brzmienia (zmiana tekstu/i18n backendu cicho psuje klienta — test FE trzyma kopie tekstu, wiec nie wykryje rozjazdu z BE); (2) kolejnosc sprawdzen: dowolny tekst jjwt doklejony w „Nieprawidłowy token JWT: <e.getMessage()>” zawierajacy „uprawnie” bylby FORBIDDEN; (3) „token” jako szeroki podciag moze zlapac przejsciowe bledy brokera/kanalu wspominajace token; (4) zalezy od tego, czy Spring faktycznie wystawia tekst naszego wyjatku w naglowku `message` — przy opakowaniu w `MessageDeliveryException` ("Failed to send message to ExecutorSubscribableChannel…") klasyfikacja zwroci OTHER i petla 1 req/s (teraz backoff) wroci; trzeba potwierdzic wywolaniem na zywym BE (S8). Przejsciowe bledy (broker/Redis/transient) zostaja OTHER → retry — to jest bezpieczny kierunek; ryzyko jest odwrotne (terminal tam, gdzie powinien byc retry) tylko przez pkt 2/3.
+- **Follow-up BE (propozycja, np. BE-236):** stabilny kod w natywnym naglowku ERROR: `registry.setErrorHandler(new StompSubProtocolErrorHandler() {...})` z nadpisana `handleClientMessageProcessingError` — rozpakowac `MessageDeliveryException`, mapowac wlasne wyjatki (`StompRejectedException(code)`) na `accessor.setNativeHeader("code", …)`; kody: `WS_FORBIDDEN` (SUBSCRIBE/SEND/komenda), `WS_NO_SESSION` (no_principal), `WS_TOKEN_MISSING`, `WS_TOKEN_EXPIRED`, `WS_TOKEN_INVALID`, `WS_INTERNAL` (reszta/transient). `message` zostaje czytelny dla czlowieka. FE: `classifyStompError` czyta `headers['code']` jako zrodlo prawdy, podciagi tylko jako fallback na okres przejsciowy; osobny kod dla wygaslego tokenu pozwala od razu odswiezyc, a dla `WS_TOKEN_INVALID` nie ma sensu refreshowac. Dopisac test kontraktowy BE (kod w ramce) i FE (kody ↔ klasy).
+
+### Pozostale uwagi
+- **FE-170** — usuniecie `ws.publish('/app/agent/status')` + komentarza poprawne; grep nie znajduje innych publikacji na `/app/*` poza `/app/ping`; test „REST only” dobry. Mozna zamknac; potem BE moze usunac wyjatek legacy. Pozostal `ws` w `agent-status.service` — sprawdzic czy wstrzykniecie nadal potrzebne (subskrypcje zdarzen) — nit.
+- **i18n** — klucze `wsForbidden`/`wsSessionExpired` w pl/en/de/uk, parytet OK, diakrytyki poprawne (uk: „Сесія закінчилась” — ok). Nit: pl „Utracono połączenie – próba reconnect” (istniejace) miesza jezyki.
+- **Nit** `RECONNECT_*`/`computeReconnectDelay` wyeksportowane i gotowe do reuse przez FE-155 — dobrze; upewnic sie w FE-155, ze nie powstaje drugi timer. `reconnectAttempt++` zuzywane tez przy sciezce `immediate` — nieszkodliwe.
+- **Nit** `halt()` robi `void this.client?.deactivate()` bez czyszczenia `this.client` — po terminalnym stanie `connect()` dziala tylko dzieki temu, ze `active=false`; warto jawny test.
+
+### ✅ Pozytywne
+- Czysta, czysto testowalna funkcja `computeReconnectDelay` (injectable `random`), equal jitter zgodny ze spec, pulap 30 s.
+- Jeden timer + guard `reconnectTimer !== null` przeciw podwojnemu `onWebSocketClose`; sprawdzenie `this.client !== client || this.halted` w timerze.
+- `beforeConnect` czyta swiezy token przy kazdej probie; jednorazowy refresh na outage (`tokenRefreshTried` resetowany po sukcesie) — brak petli refreshy.
+- Bezpieczny kierunek klasyfikacji: nieznany ERROR = retry z backoffem; log tylko naglowka `message`, nie calej ramki (bez wyciekania body).
+- Rozdzielenie typow stanow (transport vs terminal) + komentarz kontraktu; i18n w 4 jezykach.
+
+### Summary
+**3.5/5 — APPROVE WITH FIXES (3 must-fix).** Sam algorytm backoffu i klasyfikacja sa poprawne i dobrze przetestowane na poziomie jednostkowym, ale izolacja cyklu zycia klienta (callbacki niezwiazane z instancja, timer nieczyszczony w `connect()`, refresh poza single-flight) zostawia realne wyscigi, a nowe stany terminalne psuja polling fallback u supervisora.
+
+---
+
+## Re-review: FE-169 + FE-170 — 2026-11-14
+
+Wyniki: `npm run lint` 0 bledow (10 warningow no-console, istniejace), `npm run format:check` OK, `npm test` 87 plikow / 1273 testy zielone (+14).
+
+### Status punktow z poprzedniego review
+| Punkt | Status | Uwagi |
+|---|---|---|
+| M1 callbacki niezwiazane z klientem | zamkniety | `if (this.client !== client) return;` w onConnect/onDisconnect/onStompError/onWebSocketError/onWebSocketClose; test „late close of a replaced client”. |
+| M2 `connect()` nie czyscil timera | zamkniety | `clearReconnectTimer()` + `cancelRefresh()` na poczatku `connect()`; test. |
+| M3 polling/dashboard a stany terminalne | zamkniety (uwaga N4) | `isDown`/`isTerminal` w serwisie, `user-list` uzywa `ws.isDown()`; dashboard ma tekst i role dla terminalnych. |
+| S1 refresh single-flight | czesciowo (dziala, ale bez testow, N1/N2) | Interceptor (`auth.interceptor.ts:76`), guard i WS ida przez ten sam `authService.refresh()`. |
+| S2 refresh vs disconnect/connect | zamkniety | `refreshSub` anulowany w `connect()`/`disconnect()`/przed nowym refreshem; test. Anulowanie subskrypcji nie przerywa HTTP (refCount:false) — poprawnie. |
+| S3 OTHER polega na close | zamkniety | `scheduleReconnect()` wprost; test. |
+| S4 wake podczas backoffu | zamkniety | tylko `online`/`visibilitychange` (nie `focus`), nie z `halted`/terminal, reset attempt; testy. Nit: kazdy powrot na karte w czasie awarii serwera zeruje backoff (akcja uzytkownika). |
+| S5 stan podczas refreshu | zamkniety | `DISCONNECTED` przed refreshem; test. |
+| S6 aria-live + akcje | zamkniety | role/aria-live zaleznie od `rejection`, przyciski retry/signIn, `retry`→`resumeAfterRejection()`, `signIn`→`logout()`. Nit: `min-height: 1.75rem` (28 px) to maly cel dotykowy. |
+| S7 testy | czesciowo | Dodane: M1, M2, S2–S5, wake x3, resume z terminala, `isDown`, AC3, banner, agent-desktop. Nadal: realny stompjs zamockowany; BRAK testow single-flight w `auth.service.spec.ts`/`auth.interceptor.spec.ts` (bez zmian); brak testu `resumeAfterRejection`. |
+| S8 AC5 przegladarka | otwarty | Brak sladu weryfikacji na local-demo (realny ERROR z BE). |
+| klasyfikacja / BE-236 | czesciowo | „claim” → TOKEN zamyka dziure UUID; `TODO(BE-236)`. Ticket BE na naglowek `code` nadal do zalozenia. |
+
+### Analiza S1 (`auth.service.ts:98-120`)
+- Kolejnosc `tap → catchError → finalize → shareReplay({refCount:false})` jest poprawna. `logout()` leci raz na lot (catchError zrodla, przed multicastem). `finalize` zeruje `refreshInFlight$`, wiec kolejne `refresh()` tworzy swiezy request. Po bledzie shareReplay sie resetuje, ale pole jest juz wyczyszczone — nowi wolajacy nie dostaja starej referencji.
+- Wyscig finalize vs nowy refresh: `finalize` biegnie po dostarczeniu `next/complete`, wiec handler `next` wolajacy `refresh()` synchronicznie w tym samym stosie dostalby jeszcze stary obserwabl. Handlery (retry HTTP, `scheduleReconnect`) sa asynchroniczne — brak realnego wplywu, ale warto zerowac pole w `tap`/`catchError`.
+- **N1 (should-fix)** `refreshInFlight$` ustawiane przy WYWOLANIU, a request startuje przy pierwszej subskrypcji; `refreshToken` czytany przy wywolaniu. Wolajacy bez subskrypcji zostawia pole na stale i kolejne `refresh()` zwroci obserwabl ze STARYM tokenem. Dzis wszyscy subskrybuja od razu, wiec to ryzyko, nie aktywny blad. Fix: `defer(() => http.post(...))` z odczytem tokenu wewnatrz.
+- **N2 (should-fix)** Brak testow: 2 rownolegle `refresh()` → 1 POST i 1 `handleTokens`; blad → 1 `logout()`; wywolanie po zakonczeniu → nowy POST; interceptor 401 + WS rownolegle. Istniejace testy `refresh()` (spec l.238–270) i interceptora przechodza — brak regresji.
+- Interceptor nadal wola `authService.logout()` we wlasnym `catchError` obok logout z `refresh()` (podwojny logout, wzorzec sprzed zmiany; drugi no-op po wyczyszczeniu tokenow). Nit.
+
+### `resumeAfterRejection()`
+- Nie omija guardow `connect()`: po `halt()` klient nieaktywny → powstaje nowy; gdy aktywny → return. Wielokrotne klikniecie: kazde robi osobny `GET /users/me` (brak debounce/disabled), ale koncza sie jednym aktywnym klientem, a po pierwszym `connect()` stan = CONNECTING i baner znika. Brak petli.
+- **N3 (should-fix, maly)** Galaz `error: () => this.connect()` nie sprawdza sesji: przy 401 interceptor robi `logout()`, a callback i tak otwiera WS (zamknie go dopiero `disconnect()` z niszczenia shella). Fix: laczyc w `error` tylko gdy `auth` ma sesje; przycisk disabled w trakcie GET. Brak testu `resumeAfterRejection`.
+
+### Nowe uwagi
+- **N4 (nit)** `supervisor-dashboard.component.html` uzywa kluczy `agent.desktop.wsForbidden/wsSessionExpired` (cross-feature); dashboard dla terminala nie ma akcji ponowienia, a KPI zalezne od WS nie maja pollingu — tylko komunikat.
+- **N5 (nit)** „claim” to szeroki podciag; usunac razem z fallbackiem po BE-236.
+- **N6 (nit)** `agent-desktop.component.ts`: `isOffline` duplikuje `ws.isDown()` (z wyjatkiem CONNECTING — komentarz „same rule” jest nieprecyzyjny); `onWsRetry` wstawiona miedzy pola.
+- i18n `wsRetry`/`wsSignIn` w 4 jezykach, parytet OK.
+
+### ✅ Pozytywne
+- Closure-guard klienta i anulowanie refreshu to minimalne, czyste rozwiazanie wyscigow; kazdy ma test regresyjny.
+- Reuse `refresh()` w jednym miejscu zamiast osobnego mechanizmu w WS.
+- Polityka aria-live: polite dla przejsciowych, alert tylko dla wymagajacych akcji; test na atrybuty.
+
+### Summary
+**4.5/5 — APPROVE (brak must-fix).** M1–M3 i S2–S6 domkniete poprawnie i z testami; S1 dziala, ale single-flight nie ma wlasnych testow i ma lenisty-capture tokenu (N1/N2), a AC5 (realny ERROR z BE w przegladarce) pozostaje otwarty.
+
+---
+
+## Review FE-171 — 2026-11-19 (tura 80, zmiany niezacommitowane na `feature/epic33-ivr-plugins-ws-error-code`)
+
+Zakres: `frontend/src/app/core/services/websocket.service.ts` + `.spec.ts` (klasyfikacja po `headers['code']`, fallback po `message` tylko bez `code`, usuniety podciag „claim", `Object.hasOwn`). Weryfikacja zgodnosci z BE-236 (`WsErrorCode`, `StompErrorCodeHandler`, interceptory) i petli w `handleStompError`. Testow nie uruchamiano.
+
+### Must
+- _Brak._
+
+### Should
+- **S1 (`websocket.service.ts:53`) — `WS_NO_SESSION` -> `'TOKEN'` jest niezgodne z tym, kiedy backend go wysyla.** Backend wysyla `WS_NO_SESSION` wylacznie z `StompDestinationAuthorizationInterceptor` przy `no_principal`, czyli gdy SUBSCRIBE/SEND przyjdzie w sesji WS bez udanego CONNECT (blad kolejnosci ramek / klient pisze przed `CONNECTED`). Token JWT NIE wygasl i nie jest zly — wygasniecie przy CONNECT daje `WS_TOKEN_EXPIRED`, a w trakcie sesji STOMP w ogole nie jest sprawdzane. Konsekwencje przy mapowaniu na TOKEN: (1) zbedny `POST /auth/refresh` (obraca refresh-token bez powodu), (2) przy powtorce `tokenRefreshTried` nie jest zerowany (tylko w `onConnect`), wiec drugi `WS_NO_SESSION` konczy sie `halt('SESSION_EXPIRED')` i baner „sesja wygasla / zaloguj sie" — mylacy komunikat dla bledu protokolu. Petli NIE ma (refresh jednorazowy do udanego `onConnect`, potem halt), wiec to nie blocker. Poprawka: `WS_NO_SESSION: 'OTHER'` (zwykly reconnect z backoffem — nowe CONNECT i tak uwierzytelnia sesje), ewentualnie osobny rodzaj bez refreshu; zaktualizowac JSDoc (l. 43) i test `maps WS_NO_SESSION to ...`. W dokumentacji BE dopisac, ze `WS_NO_SESSION` to nie sygnal do odswiezania tokenu (BE-236 N4).
+- **S2 (`websocket.service.spec.ts`) — brak testu przeplywu przez `onStompError`.** Testy klasyfikatora sa dobre (tabela kodow, nieznany kod, `toString` vs `Object.hasOwn`, `code` ma pierwszenstwo przed `message`), ale nie ma testu, ze ramka z `code: WS_FORBIDDEN` faktycznie daje stan `FORBIDDEN` bez reconnectu, a `WS_TOKEN_EXPIRED` — jeden refresh, potem halt przy powtorce (petla: dwa kolejne bledy `TOKEN` bez `onConnect` pomiedzy). Dopisac 2 testy na serwisie z mockiem klienta (istniejacy blok `WebSocketService reconnect (FE-169)`).
+
+### Nit
+- **N1 (`websocket.service.ts:57-63`)** — `if (code)` odrzuca pusty string (przejdzie do fallbacku — OK), ale `code` z wielkosci liter/bialymi znakami (`' ws_forbidden'`) trafi do `OTHER`; backend zawsze wysyla dokladna nazwe enuma, wiec wystarczy. Dla jasnosci mozna dodac komentarz.
+- **N2 (`websocket.service.ts:210`)** — `console.error('[WS] STOMP error:', frame.headers?.['message'] ?? frame)`: przy ramce z `code` warto logowac `code` (diagnostyka: `WS_INTERNAL` ma generyczny `message` „Wewnętrzny błąd przetwarzania ramki STOMP", wiec dzis w konsoli nic z niego nie wynika).
+- **N3 (`websocket.service.ts:67-77`)** — fallback po `message` jest poprawnie zawezony (usuniety „claim", test: `"Nieprawidłowy format UUID w claim 'sub'"` -> `OTHER`, a z prefiksem „Nieprawidłowy token JWT:" -> `TOKEN`). Zdjecie fallbacku zalezy od wdrozenia BE-236 na wszystkich instancjach — zostawic `TODO(FE-171)` i dopisac date/warunek (np. „po wdrozeniu BE-236 na prod") w TASKS-FRONTEND.md zamiast niejawnego „okres przejsciowy".
+- **N4 (`WsErrorKind`)** — nieznany przyszly kod terminalny (np. `WS_RATE_LIMITED`) bedzie traktowany jak `OTHER` -> nieskonczony reconnect z backoffem do 30 s; zgodne z kontraktem BE („nieznany = WS_INTERNAL"), ale warto miec metryke/log przy trafieniu w galaz „nieznany kod".
+
+### Zgodnosc z kontraktem BE-236
+- Nazwa naglowka `code` i 6 kodow (`WS_FORBIDDEN`, `WS_NO_SESSION`, `WS_TOKEN_MISSING`, `WS_TOKEN_EXPIRED`, `WS_TOKEN_INVALID`, `WS_INTERNAL`) zgodne 1:1 z `WsErrorCode`. `WS_FORBIDDEN` -> terminalny, `WS_TOKEN_*` -> jeden refresh, `WS_INTERNAL`/nieznany -> reconnect: poprawnie. Wyjatek: `WS_NO_SESSION` (S1).
+- Zalozenie fallbacku „brak `code` = stary backend" nie zawsze zachodzi: BE-236 nie dodaje `code` do ramek ERROR przechodzacych przez `handleErrorMessageToClient` (BE-236 S2 w CR-BACKEND.md) — takie ramki pojda sciezka po `message`.
+
+### Pozytywne
+- `Object.hasOwn` zamiast `in`/indeksowania zamyka wyciek z prototypu (`toString`, `constructor`) — pokryte testem; `Readonly<Record<...>>` + domyslne `OTHER` = bezpieczne dla nieznanych kodow.
+- Jasny podzial: klasyfikacja po `code` jest jedyna prawda, `message` nigdy jej nie nadpisuje (test `ignores the message text when a code is present` obejmuje 4 kombinacje).
+- Brak petli: refresh jednorazowy (`tokenRefreshTried`), `halted` blokuje plain retry w trakcie refreshu, klient-guard w closure.
+
+### Summary
+**4/5 — APPROVE (brak must-fix).** Implementacja zgodna z kontraktem poza jednym mapowaniem (`WS_NO_SESSION` -> TOKEN jest semantycznie bledne: wywoluje zbedny refresh i mylacy baner „sesja wygasla", ale bez petli); do dorobienia test przeplywu przez `onStompError`.
+
+## Re-review FE-171 — 2026-11-19 (tura 80, poprawki po pierwszej rundzie; zmiany niezacommitowane)
+
+Zakres: `frontend/src/app/core/services/websocket.service.ts` + `.spec.ts`; weryfikacja punktow z wpisu „Review FE-171” powyzej i zgodnosci z poprawionym BE-236 (`WsErrorCode`, `StompErrorCodeHandler`). Bez ponownego uruchamiania testow (pelny verify zielony wg zlecenia, FE 1295 testow).
+
+### Status punktow
+
+| Punkt | Status | Uwagi |
+|---|---|---|
+| S1 `WS_NO_SESSION` -> `TOKEN` | **Naprawione** | Mapowanie `WS_NO_SESSION: 'OTHER'`, JSDoc (l. 43-46) opisuje powod (blad kolejnosci ramek, nie tokenu); test `WS_NO_SESSION is a plain reconnect without a token refresh` (brak refresh, 1 `activate`). Zgodne z BE (N4 w CR-BACKEND, doc: „NIE sygnal do odswiezania tokenu”). |
+| S2 test przeplywu `onStompError` | **Naprawione** | 3 testy na serwisie z mockiem klienta: `WS_FORBIDDEN` (stan `FORBIDDEN`, brak reconnectu i refresh), dwa `WS_TOKEN_EXPIRED` bez `onConnect` (1 refresh, potem `SESSION_EXPIRED`, 1 `activate`), `WS_NO_SESSION` (reconnect bez refresh). Pokrywa petle, o ktora pytalem. |
+| N1 wielkosc liter/spacje | **Naprawione** | Komentarz „Exact, case-sensitive match”. |
+| N2 log `code` w `onStompError` | **Naprawione** | `console.error('[WS] STOMP error:', code ?? '(no code)', message ?? frame)`. Bez testu na log — nie wymagany. |
+| N3 warunek zdjecia fallbacku | **Naprawione** | `TODO(FE-171)` z warunkiem (po wdrozeniu BE-236 na KAZDEJ instancji, nie data). Ticket w `TASKS-FRONTEND.md` nadal mowi „po okresie przejsciowym” — przy zamknieciu ujednolicic z komentarzem. |
+| N4 nieznany kod | **Naprawione** | `warnedUnknownCodes` + `console.warn` raz na kod; test `warns once per unknown code`. |
+
+### Nowe uwagi (po poprawkach)
+
+**Must / Should** — brak.
+
+**Nit**
+- **N-1 (`websocket.service.ts` JSDoc `classifyByMessageText`, ostatnie zdanie)** — „frames from the backend's generic error path (handleErrorMessageToClient) may lack `code` even on a new backend and rely on this fallback” jest juz nieprawdziwe: BE-236 S2 zostal naprawiony i `handleErrorMessageToClient` dopisuje `WS_INTERNAL`. Usunac zdanie, zeby TODO o zdjeciu fallbacku nie sugerowalo, ze nowy backend moze wysylac ramki bez `code`.
+- **N-2 (`websocket.service.ts`, `warnedUnknownCodes`)** — Set na poziomie modulu: zywotnosc = zywotnosc strony, wartosci pochodza z serwera (nie od uzytkownika), wiec praktycznie ograniczony; ale stan modulowy utrzymuje sie miedzy testami (dzisiejsze testy uzywaja unikalnych kodow `WS_WARN_ONCE`, wiec brak interferencji). Opcjonalnie ograniczyc rozmiar (np. max 20 wpisow) lub trzymac Set w serwisie.
+- **N-3 (`websocket.service.spec.ts`)** — test `ignores the message text...` zawiera przypadek `WS_INTERNAL` + „Brak uprawnien”: dobry. Brakuje przypadku `code` pustego/`''` + `message` (powinno przejsc do fallbacku po tekscie) — drobna luka dla gałęzi `if (code)`.
+
+### Zgodnosc z kontraktem BE-236
+- 6 kodow zgodnych 1:1 z `WsErrorCode`; `WS_NO_SESSION` poprawnie jako `OTHER`. Ramki z `handleErrorMessageToClient` maja teraz `code` (`WS_INTERNAL` -> `OTHER`), wiec nie trafiaja juz niepotrzebnie w fallback po `message`.
+
+### Pozytywne (nowe)
+- Testy przeplywu sprawdzaja zachowanie obserwowalne (stan, liczba `activate`/`refresh`), nie implementacje; scenariusz „dwa wygasniecia bez `onConnect`” dowodzi braku petli refresh.
+- Komentarz przy fallbacku zapisuje warunek wycofania (wdrozenie na kazdej instancji), a nie date.
+
+### Summary
+**4.5/5 — APPROVE (brak Must/Should).** S1 i S2 domkniete poprawnie, N1-N4 wdrozone; zostaja nity: nieaktualne zdanie o `handleErrorMessageToClient` w JSDoc (N-1) i drobna luka w tescie galezi pustego `code` (N-3).
+
+
+---
+
+## Review: FE-173 — Klient WS po BE-233 (refresh odporny na 5xx, SKIP_ERROR_TOAST, renewingSession) — 2026-11-26 (tura 82)
+
+Zakres: `auth.service.ts`, `auth.interceptor.ts`, `websocket.service.ts`, `agent-desktop.component.ts`, i18n `auth.sessionEnded` (pl/en/de/uk), specy (w tym nowy `auth.service.refresh-policy.spec.ts`). Weryfikacja: `npm test` 89 plików / 1312 testów zielone, `npm run lint` 0 błędów (10 ostrzeżeń, wszystkie sprzed zmiany), prettier OK.
+
+**Ocena: 3,5/5 — wymaga drobnych poprawek przed merge (W1, W2).** Rdzeń (polityka 401/403 vs transient, single-flight, loop guard 30 s) jest poprawny i dobrze przetestowany; główne luki to nasilenie wiszących żądań w interceptorze oraz nieobsłużone statusy 4xx po stronie WS.
+
+### W — ważne
+
+- **W1. `auth.interceptor.ts:81-89` + `token-refresh.service.ts` — wiszące żądania nasilone przez FE-173.** Przy nieudanym refresh interceptor robi `refreshTokenSubject.next(null)`, a kolejkowane żądania czekają na `filter(token !== null), take(1)` — nigdy nie dostają ani tokenu, ani błędu. Wcześniej `logout()` + nawigacja niszczyły komponenty i hung requesty znikały. Teraz przy 5xx/sieci/timeoucie (do ~35-40 s: 3 × 10 s + backoff) nie ma ani logoutu, ani nawigacji, więc komponenty zostają na ekranie z wiecznym spinnerem / zablokowanym `forkJoin`, a po końcu retry nic ich nie odblokowuje. Scenariusz: 3 równoległe GET-y dostają 401 po wygaśnięciu tokenu, refresh dostaje 503 → pierwszy request dostaje błąd, dwa pozostałe wiszą na zawsze. Poprawka: kolejka ma dostawać wynik, nie tylko token — np. osobny `Subject<{token?: string; error?: unknown}>` (nie wolno `BehaviorSubject.error()`, bo zabija singleton) i `switchMap(r => r.error ? throwError(() => r.error) : next(addToken(req, r.token)))`. Dodać test interceptora: refresh 503 → kolejkowane żądanie kończy się błędem.
+- **W2. `websocket.service.ts:~412-419` — nieklasyfikowany błąd refresh (np. 400, 404, 429, `Error('No refresh token')`) → `halt('SESSION_EXPIRED')` BEZ logoutu i bez komunikatu.** Warunek `!isRefreshDenied && isRefreshTransient` pomija pozostałe statusy; komentarz mówi „refusal (AuthService already showed the notice and logged out)", co jest prawdą tylko dla 401/403. Scenariusz: rate limit 429 na `/auth/refresh` w burzy po masowym zamknięciu → klient pokazuje baner SESSION_EXPIRED, tokeny zostają w sessionStorage, brak komunikatu — stan niespójny (to dokładnie ten błąd, który FE-173 miał usunąć). Poprawka: 429 (i 408) traktować jako transient w `isRefreshTransient`; dla pozostałych 4xx zdecydować jawnie (logout z komunikatem albo zostawić z błędem) i napisać test. Poprawić komentarz.
+
+### R — ryzyka
+
+- **R1. Pętla przy przejściowym błędzie refresh (`websocket.service.ts:~400-410`).** Brak nieskończonej pętli bez opóźnienia (reconnectAttempt rośnie → backoff do 30 s, każdy refresh trwa do ~40 s), ale cykl „transient → ponownie uzbrojony refresh → reconnect ze starym, znanym jako wygasły tokenem → ERROR → refresh…" jest nieograniczony w czasie. Reconnect ze starym tokenem jest bezcelowy i generuje ERROR po stronie serwera przy każdej próbie. Lepiej: po przejściowym błędzie ponowić samo `refresh()` po backoffie, a reconnect robić dopiero po sukcesie; ewentualnie limit N cykli → `ERROR` z banerem. Dodatkowo `renewingSession=false` + `ERROR` pokazuje baner „offline" po ~35 s — to akceptowalne i zgodne z intencją.
+- **R2. Stale `connectedAt` (`websocket.service.ts:~375`).** Pole nie jest zerowane przy zwykłym zamknięciu (`onWebSocketClose`/`onDisconnect`), tylko przy TOKEN ERROR. Połączenie żyje 1 s, zwykły drop, backoff 30 s, handshake odrzucony TOKEN → `Date.now() - connectedAt ≥ 30 s` → „stabilne", refresh przysługuje. Pętla nadal wymaga udanego `onConnect` w każdym cyklu, więc nie jest to tight loop, ale warunek nie mierzy tego, co deklaruje (czas życia połączenia). Poprawka: zerować `connectedAt` w `onWebSocketClose` po policzeniu czasu życia albo zapisywać `lastLifetimeMs`.
+- **R3. `auth.guard.ts:22-25` — przejściowy błąd refresh przy odświeżeniu strony.** `catchError → createUrlTree(['/auth/login'])` bez czyszczenia tokenów (zgodne z polityką „nie wylogowuj"), bez komunikatu. Użytkownik na chwilowo niedostępnym backendzie ląduje na loginie z nienaruszoną sesją; po wejściu na chronioną trasę guard znów spróbuje refresh, więc stan jest spójny, ale mylący (brak informacji „serwer niedostępny"). Rozważyć komunikat/ retry zamiast cichego redirectu. Odmowa (401/403) w guardzie poprawnie: jeden toast + logout.
+- **R4. Burza refreshów po masowym zamknięciu.** Jitter 0–3 s dotyczy tylko reconnectu; sam `POST /auth/refresh` leci natychmiast z każdego klienta w momencie ERROR. Przy deployu/dezaktywacji tenanta backend dostaje N równoległych refreshy naraz (dla dezaktywacji tenanta i tak 403). Rozważyć jitter przed refresh dla `WS_TOKEN_EXPIRED`. Kryterium „jitter potwierdzony testem" jest spełnione dla reconnectu, nie dla refresh.
+- **R5. Brak `retry` dla żądań użytkownika po sukcesie refresh po stronie WS vs. interceptor** — ok; ale brak ograniczenia łącznego czasu: `refresh()` może blokować interceptor ~40 s (3 próby × 10 s + 1-2 s + 2-4 s). Skrócić timeout lub liczbę prób dla ścieżki interceptora albo pokazać użytkownikowi stan (powiązane z W1).
+
+### N — nity
+
+- **N1. `auth.service.ts` (`refresh()` catchError)** — `warning` + `logout()` przy 401 także wtedy, gdy użytkownik sam się wylogował, a opóźniona odpowiedź refresh przyszła po `logout()` (`tokenService.clearAll()` → kolejny refresh z `null` → 401 → toast „Sesja zakończona"). Scenariusz wąski (WS reconnect w trakcie klikania Wyloguj; `ws.disconnect()` w `ngOnDestroy` shella zwykle go ubija), ale tanie zabezpieczenie: nie pokazywać komunikatu, gdy `getRefreshToken()` jest już null / `currentPayload` null.
+- **N2. Testy (`websocket.service.spec.ts`)** — brak testów: (a) `disconnect()` w trakcie `renewingSession`/oczekiwania na jitter (czy `renewingSession` i timer są czyszczone, refresh anulowany), (b) logout w trakcie backoffu, (c) `connect()` w trakcie refresh. Kod to obsługuje (`cancelRefresh`, `clearReconnectTimer`), ale kryterium „bez pętli/wyścigów" nie jest tym pokryte.
+- **N3. `agent-desktop.component.spec.ts`** — zmiana to jedna linia (mock `renewingSession`); brak testu, że baner jest ukryty przy `renewingSession()=true` i widoczny przy `false`. Kryterium 3 („bez banera") ma pokrycie tylko na poziomie flagi serwisu.
+- **N4. Brak testu interceptora** potwierdzającego, że po odmowie refresh jest dokładnie jedno `logout()` i jeden toast (podwójne wylogowanie usunięto, ale bez testu regresji). Kod jest poprawny: `logout()` raz w `refresh()`, interceptor tylko propaguje błąd; 401 jest pomijany przez error-handler, 403 z refresh ma `SKIP_ERROR_TOAST`.
+- **N5. Test timeoutu (`auth.service.refresh-policy.spec.ts`, „a hung request")** — kończy się na `mock.match(...).length === 1` po pierwszym retry, nie sprawdza stanu końcowego (trzy timeouty → błąd transient, brak logoutu). Test „5xx exhausted" tego częściowo broni, ale dla timeoutu brak.
+- **N6. `error-handler.interceptor.spec.ts`** — nowy test ręcznie ustawia `SKIP_ERROR_TOAST`; faktyczne ustawienie kontekstu na `/auth/refresh` weryfikuje dopiero `refresh-policy.spec` (OK, ale komentarz w teście by to wskazał).
+- **N7. `auth.service.ts` `isRefreshTransient`** — `err.name === 'TimeoutError'`: rxjs `TimeoutError` ma to pole, OK; użyć `instanceof TimeoutError` z rxjs jest czytelniej.
+- **N8. Komunikat `auth.sessionEnded`** — poziom `warning`, spójne we wszystkich 4 językach (diakrytyki PL poprawne). Brak rozróżnienia przyczyn (dezaktywacja vs. limit 12 h); do FE-172/BE-249.
+
+### Odpowiedzi na pytania zlecenia
+
+1. **Pętla refresh → reconnect → ERROR → refresh:** po udanym refresh zabezpiecza ją loop guard (zamknięcie < 30 s od `onConnect`, lub odrzucenie handshake'u, → `SESSION_EXPIRED`; potwierdza test). Ścieżka przejściowego błędu uzbraja refresh ponownie, więc jest długim, ale ograniczonym tempem (backoff ≤ 30 s + czas refresh) cyklem — patrz R1.
+2. **401/403 → jeden komunikat + jeden logout:** tak dla interceptora, WS i guarda (single-flight + `catchError` raz w strumieniu współdzielonym; interceptor nie woła już `logout()`). Wyjątek braku komunikatu: W2 (inne 4xx) i N1.
+3. **Wyścigi:** równoległe refreshe — jedno POST (shareReplay, test single-flight istnieje i przechodzi); `disconnect()` w trakcie jittera/backoffu — czyści timer i subskrypcję, `renewingSession=false`, guard `this.client !== client`; logout w backoffie — shell niszczy komponent → `disconnect()`. Poprawne, ale nieprzetestowane (N2).
+4. **Wiszące żądania w interceptorze:** problem się nasilił — W1.
+5. **AuthGuard przy błędzie przejściowym:** redirect na login bez czyszczenia tokenów, spójny, ale cichy (R3).
+6. **Jakość testów:** fałszywy zegar używany poprawnie (`advanceTimersByTimeAsync`, `Math.random` zamockowany, jitter potwierdzony granicami −1/+1 ms); pokrycie kryteriów dobre dla auth/WS, luki w interceptorze i banerze (N2-N5).
+
+### Pozytywy
+
+- Czysta klasyfikacja błędów wyeksportowana (`isRefreshDenied`/`isRefreshTransient`) i użyta zarówno w serwisie, jak i WS — jedno źródło prawdy.
+- `timeout` przed `retry` (limit na próbę), backoff wykładniczy z jitterem, 401/403 nieretryowane (test).
+- Lazy `Injector.get(TranslocoService)` — bez zbędnego zależności przy budowie.
+- Loop guard mierzony czasem życia połączenia, z testami dla obu stron granicy; `renewingSession` zerowane we wszystkich ścieżkach wyjścia (connect/disconnect/halt/onConnect/transient).
+- `SKIP_ERROR_TOAST` na `/auth/refresh` i test, że komunikat jest jeden.
+
+### Rekomendacja
+
+**Wymaga poprawek przed merge:** W1 (wiszące żądania — realna regresja UX wprowadzona przez brak logoutu) i W2 (nieklasyfikowane 4xx/429 → niespójny stan). R1-R4 do decyzji / osobnych ticketów (R1 można zamknąć razem z W2). Pozostałe N-y opcjonalne. Kryterium „weryfikacja w przeglądarce" (ostatni punkt akceptacji) pozostaje otwarte do wdrożenia BE.
+
+
+---
+
+## Re-review: FE-173 — poprawki po review (W1, W2, N1, R1-R4, N2-N5) — 2026-11-26 (tura 82)
+
+Weryfikacja: `npm test` 90 plików / 1328 testów zielone, lint 0 błędów (10 ostrzeżeń sprzed zmiany), format OK (wg zgłoszenia i ponownego uruchomienia testów/lintu).
+
+**Ocena: 4,5/5 — gotowe do merge** (bez blockerów; zostają uwagi niskiego priorytetu, z czego jedna istniejąca wcześniej luka interceptora warta osobnego ticketu).
+
+### Weryfikacja poprawek
+
+- **W1 — zamknięte.** `refreshOutcome$` (zwykły `Subject`, błąd jako wartość) działa poprawnie. Pytanie o wyścig subskrypcji: nie ma go, bo kolejkowane żądanie subskrybuje się w `handle401` synchronicznie, gdy `isRefreshing === true`; `isRefreshing = false` i `outcome$.next(...)` są w jednym synchronicznym bloku, więc 401 który dotrze po zakończeniu rundy startuje nową rundę, a nie czeka na emisję, której już nie będzie. Test `refresh-failure.spec` (3 żądania, stałe 503, `mock.verify()`) i test 403 (jeden `logout()`, jeden toast) pokrywają regresję.
+- **W2 — zamknięte.** `isRefreshTransient` (0/408/429/5xx/`TimeoutError`) i `isRefreshDenied` (reszta 4xx + `NoRefreshTokenError`) są rozłączne i kompletne; brak „szarej strefy" z poprzedniego review. `NoRefreshTokenError` w `defer` poprawnie zastępuje wcześniejszy bail-out w interceptorze (teraz z komunikatem — zmiana UX na plus).
+- **N1 — zamknięte dla ścieżki błędu** (`sessionGeneration` w `catchError`). Patrz N-A poniżej dla ścieżki sukcesu.
+- **R1/R4 — zamknięte.** `renewSession(attempt)`: jitter przed refresh, reconnect dopiero po sukcesie, limit 5. Licznik `attempt` jest parametrem rekurencji, więc resetuje się z definicji przy każdym nowym TOKEN ERROR (`renewSession(0)`); po sukcesie reconnect (`scheduleReconnect(0)`), a ponowne uzbrojenie wymaga połączenia żyjącego ≥ 30 s (`noteConnectionEnded`). Wyczerpanie limitu → `SESSION_EXPIRED` z zachowanymi tokenami (zgodnie z deklaracją).
+- **R2 — zamknięte.** `noteConnectionEnded()` wołane w `onDisconnect`, `onWebSocketError`, `onWebSocketClose` i TOKEN ERROR; `connectedAt` zerowane przy każdym końcu połączenia.
+- **R3 — zaakceptowane** (komentarz; cichy redirect bez zmiany).
+- **Nowe wyścigi w `renewSession`:** nie znalazłem. `renewTimer` i `refreshSub` są czyszczone w `cancelRefresh()` (wołane z `connect()`, `disconnect()` i na początku TOKEN), podczas oczekiwania `halted = true`, więc zamknięcie gniazda nie planuje zwykłego reconnectu; `halt()` nie czyści `renewTimer`, ale wejście do niego w trakcie renewal jest nieosiągalne (FORBIDDEN wymaga żywego połączenia, a drugi TOKEN przy `tokenRefreshTried` nie następuje bez połączenia).
+
+### Pozostałe uwagi
+
+- **R-A (istniejące wcześniej, nie wprowadzone przez FE-173; osobny ticket).** `auth.interceptor.ts` `handle401`: jeśli żądanie-inicjator zostanie anulowane (zmiana trasy, `switchMap` w komponencie) w trakcie refresh, jego potok nie dojdzie do `switchMap/catchError`, więc `isRefreshing` zostaje `true` na zawsze, a wszystkie kolejne 401 czekają w kolejce bez końca (refresh sam dochodzi do końca dzięki `shareReplay`, ale nikt nie zwalnia flagi i `outcome$` nie emituje). Poprawka: `finalize(() => refreshState.isRefreshing = false)` plus emisja wyniku niezależna od subskrypcji inicjatora (np. subskrypcja `authService.refresh()` w osobnym `.subscribe` zasilającym `outcome$`, a inicjator dołącza do `outcome$` jak pozostałe). Przy braku logoutu po 5xx ryzyko jest teraz bardziej widoczne niż wcześniej.
+- **N-A.** `auth.service.ts` `tap(tokens => handleTokens)`: `sessionGeneration` chroni tylko ścieżkę błędu. Jeśli użytkownik wyloguje się w trakcie refresh, a odpowiedź 200 przyjdzie później, `handleTokens` zapisze tokeny i payload ponownie po wylogowaniu (użytkownik znów „zalogowany" na stronie logowania). Poprawka: w `tap` sprawdzić `generation === this.sessionGeneration`, inaczej odrzucić (`throwError`/ignorować). Wąski wyścig, ale tania poprawka.
+- **N-B.** Komentarz w `refresh()` (JSDoc) ma jedną zbyt długą linię (formatowanie przeszło, ale czytelność): „…WITHOUT a logout: a short outage…" — złamać wiersz.
+- **N-C.** Najgorszy czas odnowienia po przejściowych błędach to ok. 5 × (3 próby × 10 s + backoffy) plus backoffy WS, czyli kilka minut do `SESSION_EXPIRED`; w tym czasie baner „offline" jest widoczny (poprawnie). Warto udokumentować w tickecie jako świadomy kompromis.
+- **R-B.** `AuthGuard` (R3) nadal bez komunikatu przy przejściowym błędzie — decyzja zespołu, nie blokuje.
+
+### Rekomendacja
+
+**Gotowe do merge.** R-A i N-A rekomenduję założyć jako osobne drobne tickety (R-A średni priorytet — dotyczy każdej awarii refresh, nie tylko FE-173). Otwarte pozostaje kryterium weryfikacji w przeglądarce po wdrożeniu BE.
+
+
+### Re-review 2: FE-173 — N-A, R-A, N-B — 2026-11-26 (tura 82)
+
+Weryfikacja: `npm test` 90 plików / 1330 testów zielone, lint 0 błędów.
+
+**Ocena: 5/5 (zakres tej tury) — gotowe do merge.** Brak W; dwa nity.
+
+- **N-A — zamknięte.** `mergeMap` w `auth.service.ts` odrzuca późne 200 po `logout()` (`generation !== sessionGeneration` → `SessionEndedError`), tokeny nie są zapisywane. `SessionEndedError` nie jest ani `isRefreshTransient`, ani `isRefreshDenied`, więc nie daje komunikatu ani drugiego `logout()`. Obsługa wywołujących: WS → `halt('SESSION_EXPIRED')` (poprawnie, sesja i tak skończona); guard → `catchError` → redirect na login; interceptor → żądanie kończy się tym błędem (nie wisi).
+- **R-A — zamknięte.** Refresh na własnej subskrypcji `take(1)`; `isRefreshing` zawsze zwalniane w `next`/`error`, niezależnie od anulowania inicjatora. Inicjator dołącza do `outcome$` jak reszta.
+  - Wycieki: brak. Subskrypcja refresh kończy się sama (timeout 10 s × 3 próby + backoff, max ok. 40 s), więc przy logoutcie/zamknięciu aplikacji nie zostaje nic wiszącego. `ReplaySubject` jest tworzony na rundę, nigdy niekończony, ale każdy waiter używa `take(1)`, więc po emisji nie ma subskrybentów, a stary subject zbiera GC po wymianie referencji w `refreshState`.
+  - Brak wyścigu przy synchronicznym błędzie (`NoRefreshTokenError`): `outcome$` jest przypisany do `refreshState` przed `subscribe`, a `ReplaySubject(1)` odtwarza wynik waiterowi subskrybującemu po emisji.
+
+### Nity
+- **N-1.** `SessionEndedError` trafia jako zwykły `Error` do wywołującego żądania HTTP z interceptora; komponenty z generycznym `catchError → toast` mogą pokazać „nieznany błąd" tuż po wylogowaniu. Wąski przypadek (logout w trakcie refresh), do rozważenia: w interceptorze potraktować go jak anulowanie (`EMPTY`).
+- **N-2.** `refreshTokenSubject` (`BehaviorSubject`) jest już tylko zapisywany, nikt go nie czyta w kodzie produkcyjnym (grep) — martwy stan; usunąć przy okazji (sprawdzić specy).
+- **R-1 (niski).** Logout → szybki ponowny login, gdy stary refresh jeszcze leci: `refreshInFlight$` ma `generation` starej sesji, a nowe `refresh()` dołączy do tego strumienia i dostanie `SessionEndedError`. Wymaga logout+login w ≤ 40 s z jednoczesnym 401; można zerować `refreshInFlight$` w `logout()`.
+
+### Rekomendacja
+**Gotowe do merge.** N-1/N-2/R-1 opcjonalne, bez blokady.
+
+---
+
+## Review: logout bez toastu (FE-173 follow-up) — 2026-11-28
+
+Zakres (tylko nowy fragment): `core/services/auth.service.ts` (`logout()` → `POST /auth/logout` z `SKIP_ERROR_TOAST`), `core/interceptors/auth.interceptor.refresh-failure.spec.ts` (testy „revoked access token” i `it.each([401,403,0,500])`). Nie uruchamiano npm test (równoległy /verify).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Pętla refresh/logout przy 401 z `/auth/logout` jest wykluczona: `isAuthEndpoint()` (auth.interceptor.ts:56-62) pomija `/auth/logout` zanim zadziała `catchError` → 401 nie wywołuje `handle401`, więc nie ma refreshu ani rekurencyjnego `logout()`; dodatkowo `logout()` wywołuje `.pipe(catchError(() => []))`, co połyka błąd. Spec to potwierdza (`mock.verify()` bez drugiego `/auth/refresh`).
+
+### ⚠️ Security Concerns
+_None identified._ Token nadal wysyłany ręcznie w nagłówku (interceptor go nie dołącza), a po stronie BE unieważniony token daje teraz 401 zamiast 403, więc `error-handler.interceptor` (401 → bez toastu, l. 44-47) i tak by nie pokazał toastu; `SKIP_ERROR_TOAST` chroni głównie przed 403/0/5xx.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[auth.service.ts:~250-258]** (N) Komentarz „401/403/0/5xx … już unieważniony” jest nieco nieaktualny po poprawce BE (unieważniony → 401). Można doprecyzować: „401 po unieważnieniu; 403 tylko dla starszych BE; 0/5xx — sieć”.
+- **[auth.service.ts logout()]** (N) Ręczne `Authorization` + wyjątek w `isAuthEndpoint` to ukryte sprzężenie; krótki komentarz w `isAuthEndpoint` („logout dołącza token sam”) zapobiegnie przyszłemu „uproszczeniu”.
+- **[auth.interceptor.refresh-failure.spec.ts:126-145]** (N) Test „revoked access token” łączy kilka asercji (1 notice, 1 logout, brak error-toastu, brak drugiego refreshu); rozważ rozbicie, żeby awaria wskazywała dokładną przyczynę. Etykiety „W1/N4/R-A/N-1” bez kontekstu będą niezrozumiałe poza tą turą — użyj opisowych nazw.
+- **[auth.interceptor.refresh-failure.spec.ts:147-162]** (N) `it.each` dla 401/403/0/500 jest dobry; brak przypadku 429/408 (trywialny, ale spójny z `isRefreshTransient`) — opcjonalnie.
+- **[error-handler.interceptor.ts:44-52]** (R, poza zakresem, informacyjnie) Po poprawce BE każdy 403 oznacza już realny brak uprawnień — warto, żeby toast „errorForbidden” nie był maskowany; obecnie działa poprawnie.
+
+### ✅ Positive Observations
+- `SKIP_ERROR_TOAST` zastosowany spójnie z `refresh()` (ten sam mechanizm `HttpContext`), brak nowego kanału flag.
+- Test ustawia realistyczny stos (`authInterceptor` + `errorHandlerInterceptor` + prawdziwy `AuthService`), dzięki czemu sprawdza efekt użytkownika (brak toastu, jedno powiadomienie `sessionEnded`, jeden logout), a nie szczegół implementacji; `mock.verify()` wyłapuje zbłąkane żądania.
+- Logout lokalny jest niezależny od wyniku best-effort POST (zachowana semantyka), a `sessionGeneration`/zwolnienie slotu refreshu zapobiegają wskrzeszeniu sesji.
+
+### Summary
+⭐⭐⭐⭐½ (4,5/5) — Mała, poprawna zmiana z solidnym testem na realnym stosie interceptorów; brak uwag wymaganych (W) i rekomendowanych (R) dotyczących tej poprawki, tylko nity (komentarz o 403, nazewnictwo testów, sprzężenie z `isAuthEndpoint`).
+
+---
+
+## Review fix/plugin-jar-checksum-verify (FE) — 2026-11-28
+
+Zakres: `plugin-admin.service.ts`, `plugins-page.component.{ts,html,scss,spec.ts}` (git diff -- frontend/). Testy: `npx ng test --watch=false --include=.../plugins/**` -> 17/17 zielone (uwaga: `npx vitest run` bezposrednio nie dziala — brak globali, trzeba `ng test`).
+
+### Bugs / Critical Issues
+- **W1 — plugins-page.component.ts `errorMessage()` + `SKIP_ERROR_TOAST` na enable/disable/rollback: regresja w obsludze 401/403/0/404/400.** Po pominieciu globalnego toastu komponent dla WSZYSTKIEGO poza 409/422/429/503 pokazuje generyczne "Nie udalo sie zmienic stanu pluginu". Skutki: (a) 403 traci "Brak uprawnien" (`common.errorForbidden`), (b) status 0 traci "Brak polaczenia" (`common.errorNetwork`), (c) 400/404 traca komunikat serwera, (d) **401 po nieudanym refreshu** (interceptor auth przekierowuje na /login i celowo NIE pokazuje toastu) teraz daje dodatkowy, mylacy toast bledu przed/po przekierowaniu. Nic nie jest "polykane po cichu" (toast zawsze jest), ale komunikat jest gorszy niz przed zmiana. Fix: nie dublowac logiki — albo (preferowane) usunac `SKIP_ERROR_TOAST` z enable/disable/rollback (globalny interceptor juz dla 4xx pokazuje `detail`, patrz W2) i w komponencie tylko cofac checkbox; albo w komponencie zwracac `null`/brak toastu dla 401 i delegowac 0/403/404 do tych samych kluczy `common.*`.
+- **W2 — przesłanka zmiany jest nieaktualna: globalny interceptor JUZ pokazuje `detail`.** `error-handler.interceptor.ts` `extractServerMessage` czyta `message -> detail -> error` dla kazdego 4xx (409/422/429 -> warning z detail; 5xx -> `common.errorServer`). Komentarze w `plugin-admin.service.ts` ("globalny interceptor nie czyta pola detail", takze przy `uploadJar`) sa wiec nieprawdziwe. Dwa toasty z testu przegladarkowego to byl 5xx/422 z generycznym detail + toast komponentu — rozwiazaniem jest jeden mechanizm, nie kopiowanie logiki. Obecnie logika sanity (300 znakow, `<`) jest zduplikowana, a kolejnosc kluczy rozna (komponent: detail->message, interceptor: message->detail). Fix: wyeksportowac `extractServerMessage`/`usableServerText` z interceptora (lub wspolny util) i uzyc w komponencie; poprawic komentarze w serwisie.
+
+### Security Concerns
+- **Brak XSS.** `toast-container.component.ts` renderuje `{{ toast.message }}` (interpolacja, escapowana) i `role="alert"`; brak `[innerHTML]`. Filtr `startsWith('<')` jest tylko kosmetyczny (stronki WAF), nie zabezpieczenie — OK. `detail` z backendu (generyczny) nie wycieka stack trace'ow dzieki limitowi 300 i whitelistcie statusow; 5xx slusznie ida przez fallback.
+- Uwaga (N): 503/429 `detail` z infrastruktury (np. nginx JSON) moze byc po angielsku/technicznie; whitelista statusow to akceptuje.
+
+### Architecture / Pattern Violations
+- Standalone + `ChangeDetectionStrategy.OnPush` + signals (`installations`, `pendingActionIds`) zachowane; `takeUntilDestroyed` uzyty. Brak naruszen. Jedyna uwaga: bezposrednia mutacja DOM (`checkbox.checked = ...`) w komponencie — akceptowalna jako obejscie natywnego stanu checkboxa, ale patrz N1 (alternatywa deklaratywna).
+
+### Improvements & Suggestions
+- **Poprawnosc revertu (wszystkie sciezki):** sukces — model `enabled = !enabled`, `[checked]` zgodny z natywnym stanem (OK, test "sukces"); blad enable i disable — `checkbox.checked = installation.enabled` przywraca stan (OK, 2 testy). Uwaga: `installation` to domkniete stare obiekt; jesli w trakcie lotu `loadInstallations()` podmieni liste, revert uzywa starej wartosci (marginalne, N).
+- **N1 — galaz `isPending` jest praktycznie martwa:** `[disabled]="isPending(...)"` uniemożliwia zdarzenie `change` na wylaczonym inpucie; wejscie do galezi wymagaloby kliku miedzy `setPending` a CD. Nie szkodzi, ale nie ma na nia testu (brak pokrycia). Albo usunac, albo dodac test przez bezposrednie wywolanie `toggleEnabled(inst, fakeEvent)` z pending.
+- **N2 — alternatywa deklaratywna:** `(click)`+`$event.preventDefault()` i sterowanie `[checked]` wylacznie z modelu (pesymistycznie) eliminuje reczne cofanie i problem rozjazdu DOM/modelu u zrodla; wtedy checkbox zmienia sie dopiero po sukcesie (spojne z tekstem etykiety "Wlaczony/Wylaczony", ktory tez zalezy od modelu). Obecnie podczas lotu suwak pokazuje nowy stan, a etykieta/aria-label stary — niespojnosc wizualna do konca requestu.
+- **N3 — a11y:** po revercie natywny stan `checked` jest poprawny, wiec stan czytany przez SR zgodny; jednak `aria-label` zmienia sie wraz ze stanem ("Wylacz X"/"Wlacz X") na checkboxie — zla praktyka (nazwa + stan podwajaja informacje, SR czyta "Wylacz X, zaznaczone"). Stala nazwa ("Plugin X aktywny") + natywny stan jest bezpieczniejsza (pre-existing). Dodatkowo `disabled` na fokusowanym inpucie w trakcie lotu odbiera fokus klawiaturze — rozwaz `aria-disabled`/`aria-busy` zamiast `disabled`, albo zwrot fokusu po zakonczeniu. Toast ma `role="alert"`, wiec blad jest oglaszany.
+- **N4 — SCSS (`.pp-toggle { position: relative }` + `top/left: 0` na inpucie):** hipoteza jest wiarygodna. Absolutny input bez `top/left` ma "static position", a bez `position:relative` na rodzicu containing block to najblizszy pozycjonowany przodek (np. karta/kontener ze scrollem); `focus()` na klik scrolluje przeglad do tego elementu (stad skok "w gore"). Zmiana naprawia klasyczny problem visually-hidden checkbox. Zalecam jednak wzorzec pelny: `margin:-1px; overflow:hidden; clip: rect(0 0 0 0); white-space:nowrap; pointer-events:none` oraz weryfikacje w przegladarce (przed/po) — bo scroll-shift mogl pochodzic tez z zniknieciu/pojawieniu toastu (kontener `position:fixed`?), a nie tylko z fokusa. Nie potwierdzone testem — oznacz jako hipoteze w commicie.
+- **N5 — testy (jakosc dobra, luki):** testy uzywaja prawdziwego klikniecia DOM i sprawdzaja `input.checked`, wiec realnie lapia regresje bledu #1 (zweryfikowane logicznie: bez revertu `checked` zostaje true). Brakuje: (a) testu 401/403/status 0 (potwierdzilby W1 — dzis oczekiwany wynik to fallback), (b) testu sciezki pending, (c) testu `detail` nie-string / >300 znakow (jest tylko HTML), (d) spec serwisu dla `SKIP_ERROR_TOAST` na `enable/disable/rollback` (jest tylko dla uploadJar, `plugin-admin.service.spec.ts:77`), (e) testu "jeden toast" na prawdziwym stosie interceptorow (obecnie mockowany serwis — nie dowodzi braku dubletu z interceptora). Test "permission toggle" ma ten sam wzorzec, ale nie dotyczy tej zmiany (dobry dodatek).
+- **N6 — i18n detailu serwera:** `detail` jest w jezyku serwera (PL, "user-oriented Polish copy" wg komentarza interceptora). Dla UI wielojezycznego (pl/en/de) to akceptowalne jako stan przejsciowy, ale docelowo backend powinien zwracac stabilny kod (`errorCode`/`type`) mapowany na klucze Transloco; przy generycznym detail dla `PluginActivationException` (422) i tak fallback i18n bylby lepszy niz tekst serwera. Do zapisu jako dlug techniczny.
+- **N7 — drobne:** `[409,422,429,503].includes` jako stala modulu (`HANDLED_STATUSES`); `event?: Event` opcjonalny — template zawsze go przekazuje, mozna uczynic wymaganym i uproscic.
+
+### Positive Observations
+- Test na realnym DOM (`input.click()` + `detectChanges`) odtwarza dokladnie blad z przegladarki, zamiast mockowac sygnaly.
+- `takeUntilDestroyed`, `setPending` w obu galeziach (next/error), brak wyciekow stanu pending.
+- Sanity filtry (dlugosc, HTML) i bezpieczne renderowanie w toascie; zero `innerHTML`.
+- Sensowna diagnoza przyczyny (natywny stan checkboxa vs. niezmienione bindowanie przy OnPush).
+
+### Summary
+⭐⭐⭐½ (3,5/5) — Rewert checkboxa jest poprawny i dobrze przetestowany, ale `SKIP_ERROR_TOAST` + wlasny `errorMessage` dubluja istniejaca logike interceptora (ktory juz pokazuje `detail`) i pogarszaja komunikaty dla 401/403/0/400; wymagane W1/W2 przed merge.
+
+### Re-review (W1–W2) — 2026-11-29
+
+Zakres: `git diff -- frontend/` (service + spec, plugins-page ts/html/scss/spec). Bez uruchamiania testów (verify: lint 0, format OK, 1348 testów).
+
+#### Weryfikacja poprawek
+- **W1 — zamknięte.** `enable/disable/rollback` nie mają już `SKIP_ERROR_TOAST` (spec serwisu `it.each` potwierdza `false`), więc 401 (cisza), 403, status 0, 404, 5xx i 4xx z `detail` obsługuje wyłącznie interceptor. Komponent nie ma własnych toastów błędów.
+- **W2 — zamknięte.** `errorMessage()` usunięte, zero duplikacji `extractServerMessage`. Komentarze w serwisie poprawione (uploadJar: 409 inline + toast komponentu dla reszty — zgodne z kodem; enable: błąd pokazuje interceptor).
+- Ścieżka błędu: `setPending(false)` + `checkbox.checked = installation.enabled` — poprawna dla enable i disable (testy klikają natywny input, nie mockują sygnałów). Rollback po błędzie: tylko `setPending(false)`, brak zmiany modelu, lista nie jest przeładowywana — stan UI spójny.
+- Testy używają prawdziwego serwisu + `errorHandlerInterceptor` przez `HttpTestingController`, więc dowodzą "dokładnie jeden toast" (500/422/429) i braku toastu przy 401.
+- SCSS: pełny wzorzec visually-hidden + `input:focus-visible + &__track` (kompiluje się poprawnie do `.pp-toggle__track`, ten sam wzorzec co istniejące `input:disabled + &__track`). `event` jest teraz wymagany (zamknięte N7b).
+
+#### Bugs / Critical Issues
+_None identified._ Brak uwag W.
+
+#### Uwagi (N, nieblokujące)
+- **N1 — martwe klucze i18n.** `supervisor.settings.plugins.errorToggle` i `errorRollback` nie są już nigdzie używane (grep po `src/` — tylko `public/i18n/{pl,en,de,uk}.json:2520/2524`). Usuń z 4 plików lub zostaw świadomie; nie robi to szkody, ale to martwy tekst do utrzymania.
+- **N2 — fokus (z N3 poprzedniego review, nadal otwarte).** `[disabled]="isPending(...)"` na sfokusowanym inpucie odbiera fokus użytkownikowi klawiatury na czas żądania, a po zakończeniu fokus nie wraca (ani po sukcesie, ani po błędzie — po Space użytkownik "gubi się" na `body`). Rozwiązanie: po zakończeniu (`next`/`error`) `checkbox?.focus()` jeśli `document.activeElement` jest `body`, albo `aria-disabled` + ignorowanie zmiany zamiast `disabled`. Nowy `:focus-visible` na tracku tego nie rozwiązuje (wskaźnik jest, ale po disable znika).
+- **N3 — test: wyciek mocka prototypu.** Test "permission toggle" przypisuje `HTMLDialogElement.prototype.showModal/close = vi.fn()` bez przywracania (spec:365), co zostaje w środowisku do końca pliku/workera. Użyj `vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(...)` + `afterEach(vi.restoreAllMocks)`. Dodatkowo test dotyczy innej zmiany (permission toggle) niż poprawka W1/W2 — OK jako dodatek, ale ogranicza spójność describe'a.
+- **N4 — luki w pokryciu.** Brak testów dla 403 i status 0 (przez interceptor — wystarczyłby jeden `it.each`), oraz gałęzi `isPending` w `toggleEnabled` (nadal praktycznie nieosiągalna przez DOM przy `disabled`; wywołanie bezpośrednie z atrapą `Event` by ją pokryło lub usunąć gałąź). Test sukcesu nie sprawdza braku dodatkowego `HttpTestingController` żądania (verify w afterEach to pokrywa — OK).
+- **N5 — stale closure przy revercie** (bez zmian, marginalne): przy `loadInstallations()` w locie revert używa starej wartości `installation.enabled`; przy wyścigu z rollbackiem tej samej instalacji nie jest to osiągalne (oba blokowane przez pending).
+- **N6 — SCSS:** `clip: rect(0,0,0,0)` jest deprecated (zastępuje je `clip-path`, który już jest) — można usunąć; brak `pointer-events: none` jest nieszkodliwy (1px, kliknięcie obsługuje label).
+- Nadal otwarte jako dług z poprzedniego review: stała nazwa a11y zamiast zmieniającego się `aria-label` (N3-a11y), `detail` serwera nielokalizowany (N6-i18n).
+
+#### Positive Observations
+- Jeden mechanizm obsługi błędów (interceptor) zamiast dwóch; komponent robi tylko sprzątanie stanu UI.
+- Testy na realnym stosie HTTP + interceptor + natywny klik DOM — wiarygodnie wyłapują oba pierwotne błędy (podwójny toast, rozjazd DOM/model).
+- Spec serwisu przypina kontrakt "enable/disable/rollback bez SKIP_ERROR_TOAST", co chroni przed powrotem W1.
+
+### Summary (re-review)
+⭐⭐⭐⭐½ (4,5/5) — W1 i W2 skutecznie zamknięte bez regresji; zostają tylko nity (martwe klucze i18n, utrata fokusu przy `disabled`, wyciek mocka prototypu w teście); można mergować.
+
+## Review: FE-178 — obsługa statusu `FAILED` w listach callbacków (agent + supervisor) — 2026-12-03
+
+Zakres: `git diff -- frontend/` (callback.model.ts, 2 strony callbacków ts/html/scss, i18n pl/en/de/uk) + 2 nowe specy. Bez zmian poza zakresem (BE/DB, "zaplanuj ponownie" nietknięte).
+
+#### Wymagane
+_Brak blokerów._
+
+#### Do rozważenia
+- **W1 — typ nieszczery wobec drutu.** `callback.model.ts:88` i `:52` (`status: CallbackStatus`) obiecują zamknięty zbiór, a ticket sam mówi, że backend może wysłać nieznany status. Ścieżka "unknown" w komponentach jest więc nieosiągalna w typach (stąd `status: string` w helperach i rzutowanie `as CallbackListItem` w specach). Działa poprawnie w runtime (`isCallbackStatus` nie przecieka — to jest guard, nie cast), ale typ DTO kłamie. Opcja: `status: CallbackStatus | (string & {})` w DTO odpowiedzi (a `CallbackStatus` zostawić dla `CallbackListParams.status`, czyli requestu), wtedy spec nie potrzebuje rzutowań. Komentarz w l. 1-5 przyznaje to ("not exhaustive on the wire"), więc rozbieżność jest świadoma — ale wtedy typ powinien ją odzwierciedlać.
+- **W2 — duplikacja helperów etykiet.** `agent-callbacks-page.component.ts:173-179` i `supervisor-callbacks-page.component.ts:211-218` mają identyczne `getStatusLabel`/`getStatusClass` różniące się tylko prefiksem i18n (`agent.callbacksPage.statusLabels` vs `supervisor.callbacks.statusLabels`; oba słowniki mają identyczne wartości w pl/en). Wspólny helper `callbackStatusLabel(transloco, status, keyPrefix)` w modelu lub wspólny klucz `common.callbackStatus.*` usunąłby 2x4 duplikaty tłumaczeń i ryzyko rozjazdu przy kolejnym statusie. Nie blokuje, ale to trzeci taki ticket w tym obszarze.
+- **W3 — cross-feature i18n (potwierdzone).** Strona agenta czyta `supervisor.callbacks.status*` w filtrze (`agent-callbacks-page.component.html:29-33`), a strona supervisora `agent.callbacks.filterStatusLabel` (`supervisor-callbacks-page.component.html:26`) — to drugie to NOWE sprzężenie dodane w tym diffie (wcześniej twardy polski string). Pierwsze jest pre-existing i diff tylko je rozszerza o `statusFailed`, więc nie jest to regres; ale warto wynieść do `common.*` (razem z W2) zamiast pogłębiać. Jedyny drugi `statusFailed` w repo (`supervisor.settings.dataRetention.history`) to inny kontekst — brak kolizji.
+- **W4 — `isEditable()` nadal porównuje do literału** (`agent-...ts:192`, `supervisor-...ts:230`). Poprawne i testowane (FAILED i nieznany → disabled), ale nie wykorzystuje nowego typu; `status === 'PENDING'` nie ma ochrony kompilatora przed literówką. Drobiazg.
+- **W5 — testy: duplikat 1:1 między dwoma specami** (cały plik skopiowany, ~100 linii). Rozważ współdzielony `describe` factory. Poza tym testy są behawioralne (render DOM, klasa badge, tekst, disabled na przyciskach) i asercja `toHaveBeenLastCalledWith(expect.objectContaining({ status: 'FAILED' }))` faktycznie weryfikuje parametr przekazany do serwisu — ale to granica serwisu (mock `listCallbacks`), nie URL `?status=FAILED`. Test `callback.service` na query-param nie dodany; `callback.service.ts` nie ma w ogóle speca (sprawdzone) — serializacja `status` do query-param nie jest nigdzie testowana (luka względem kryterium "przekazuje go do API"). Brak też bezpośrednich testów jednostkowych `isCallbackStatus`/`callbackStatusBadgeClass` (pokryte pośrednio).
+- **W6 — brak testu parytetu kluczy i18n** w tym diffie; ticket go wymaga ("test parytetu kluczy zielony"). Globalny `core/i18n/i18n-key-parity.spec.ts` istnieje i pokrywa pliki (diff dodaje klucze we wszystkich 4 plikach, 3 miejsca, wartości sprawdzone: Nieudane/Failed/Fehlgeschlagen/Невдале) — W6 zamknięte.
+
+#### Nity
+- `supervisor-callbacks-page.component.html:117` i agent `:100`: `aria-label` na `<span>` bez roli jest ignorowany/niezalecany przez czytniki (ARIA: naming prohibited on generic) i dubluje widoczny tekst; tekst `Nieudane` w badge już zapewnia a11y "nie tylko kolor". Pre-existing wzorzec; można usunąć zamiast przenosić do i18n.
+- `getStatusLabel` zwraca surową wartość (`:174`/`:212`) — zgodne z ticketem; surowy `MYSTERY` w UI jest akceptowalny jako diagnostyka.
+- `*.scss`: `&--red` dopisane po `&--grey` w obu plikach (duplikat reguł badge w 2 SCSS — pre-existing). Tokeny `--danger-soft`/`--danger-text` istnieją w `styles.scss:155-156` (light) i `:215-216` (dark), brak hex i fallbacków. OK.
+- `agent-callbacks-page.component.ts:75`: `isCallbackStatus(status) ? status : null` — poprawnie zastępuje rzutowanie; `|| null` dla pustego stringa zachowane semantycznie.
+
+#### Positive Observations
+- `isCallbackStatus` jako prawdziwy type guard + `Record<CallbackStatus, CallbackBadgeClass>` daje wyczerpalność w czasie kompilacji (nowy status bez klasy = błąd kompilacji), a nieznany → `badge--grey` bez wyjątku.
+- Nieznana wartość filtra nie trafia do API (test `BOGUS → null`).
+- Dwa twarde polskie aria-label w supervisorze przeniesione do i18n (efekt uboczny, ale zgodny z konwencją).
+- Zakres dyscyplinowany: brak ruszania BE/DB ani "zaplanuj ponownie".
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Poprawna, bezpieczna typowo i dobrze przetestowana zmiana bez blokerów; zostają do rozważenia nieszczery typ DTO (W1), duplikacja helperów/i18n między stronami (W2/W3) i brak potwierdzenia testu serializacji `status` w serwisie (W5).
+
+#### Re-review FE-178 (W1-W5 + helper testowy) — 2026-12-03
+
+- **W1-W6 zamknięte.** `CallbackStatusWire` w odpowiedziach (`CallbackListItem`), `CallbackListParams.status` zostaje `CallbackStatus`; `callbackStatusLabel`/`callbackStatusBadgeClass`/`isCallbackEditable` w modelu; wspólny namespace `common.callbackStatus.*` + `common.callbackStatusFilterLabel` usuwa sprzężenie agent<->supervisor; martwy `aria-label` ze `<span>` usunięty; nowe `callback.service.spec.ts` (query `status=FAILED`, pominięty dla null) i `callback.model.spec.ts`.
+- **Helper `callback-status-page.spec-helper.ts` — nie wycieka do bundla, ale jest w programie TS aplikacji (N1, nit).** `tsconfig.app.json` ma `include: src/**/*.ts`, `exclude: src/**/*.spec.ts`, więc plik `*.spec-helper.ts` jest kompilowany z aplikacją. Do bundla nie trafia (esbuild idzie od `main.ts`, nikt z kodu aplikacji go nie importuje). Sprawdzone: `tsc`/`ngc -p tsconfig.app.json --noEmit` czyste, a typy vitest wchodzą tylko przez jawny import (`types: []`). Ryzyka: (a) type-check aplikacji zależy od devDependency vitest/@angular/core/testing i importu JSON z `public/` — kruche przy zmianie tsconfig; (b) w repo nie ma konwencji dla helperów testowych (brak innych `*.spec-helper.ts`/`testing/`), więc to nowy precedens. Zalecenie: dodać `"src/**/*.spec-helper.ts"` do `exclude` w `tsconfig.app.json` i do `include` w `tsconfig.spec.json` (lub zmienić nazwę na `*.spec-helper.spec.ts`-bezpieczny wzorzec); wtedy helper jest typowany tylko pod testami. Nie blokuje.
+- Pozostałe: brak nowych uwag; `isCallbackEditable` z typowaną stałą domyka W4.
+
+### Summary (re-review)
+⭐⭐⭐⭐½ (4,5/5) — wszystkie uwagi zaadresowane, brak must-fix; zostaje drobny nit z wyłączeniem helpera testowego z kompilacji aplikacji.
+
+## Review FE-179 + FE-180 — 2026-12-03
+
+Zakres: `git diff -- frontend/` + untracked (chunk-load-error, app-update.service, app-update-banner, app-error-handler.spec, manual-campaign-panel.spec), nginx-spa.conf, i18n x4. Uruchomiono: `npm test` (99 plików / 1425 testów zielone), eslint (0 błędów), prettier --check (OK). Parytet kluczy pl/en/de/uk zweryfikowany ręcznie (komplet).
+
+### 🐛 Bugs / Critical Issues
+- **manual-campaign-panel.component.ts:~190 (`handleCallError`, gałąź `else if (err.status !== 401)`)** Dla 500 (np. nieznany wynik Twilio, BE-266: połączenie MOGŁO zostać zestawione) pokazywany jest `callError` = "Spróbuj ponownie". Komunikat zachęca do ponownego wybrania numeru, co przy niepewnym wyniku grozi drugim połączeniem do klienta (zasada właściciela: nic nie dzwoni dwa razy). Nie jest to automatyczny retry, więc nie blokuje, ale to jedyne miejsce w FE-180, gdzie treść komunikatu sprzeciwia się intencji. Sugestia: osobny komunikat dla 5xx != 503 ("Nie można potwierdzić wyniku połączenia — sprawdź status przed ponowną próbą") i odświeżenie listy rekordów.
+
+### ⚠️ Security Concerns
+- **app-update.service.ts:~88 / PAGE_RELOADER `window.location.assign(url)`** `url` pochodzi z `NavigationError.url` (znormalizowany przez router, zaczyna się od `/`), więc realne ryzyko open-redirect jest niskie. Dla pewności (defence in depth) dodać `url.startsWith('/') && !url.startsWith('//')` przed `assign`, inaczej `reload()`.
+
+### 🏗️ Architecture / Pattern Violations
+- **campaign-contacts.component.ts:290-305 (supervisor)** Zmiana `SKIP_ERROR_TOAST` w `DialerService.manualCall` zmienia zachowanie również tutaj. Wynik sprawdzony po statusach: 503 -> jeden toast `callFailed` (OK, wcześniej 2: `errorServer` + `callFailed`); 0 -> jeden `callFailed` (wcześniej `errorNetwork` + `callFailed`; teraz traci informację "brak połączenia"); 401 -> `callFailed` (wcześniej też, bo komponent nie wyklucza 401 — a przy odświeżeniu sesji/przekierowaniu na login to zbędny toast; wcześniej bez zmian); 403 -> `callFailed` (traci "Brak uprawnień"); 409 -> `err.error.message ?? callFailed` (traci fallback na `detail` z interceptora, a 409 z problem+json bez `message` dostanie ogólny błąd). Każdy status daje dokładnie jeden komunikat, a podwójne toasty zniknęły, więc nie blokuje merge, ale jakość komunikatów supervisora lekko spadła. Rekomendacja (osobny drobny commit w tej gałęzi lub follow-up): wyciągnąć `handleCallError` do wspólnego helpera (np. `features/agent/services/manual-call-error.ts`) lub przynajmniej dodać 0/403/401 i `detail` w komponencie supervisora. Brak spec dla tej ścieżki błędu — dodać.
+- **app-update.service.ts:~123 `hasUnsavedForm()` (`form.ng-dirty`)** Heurystyka widzi tylko `<form>` z FormsModule/ReactiveForms. Pola poza `<form>` (samodzielne `FormControl`, `ngModel` bez formularza, stan w signalach, edytory w modalach/portalach) nie blokują reloadu. R2 z ticketa jest spełnione tylko częściowo; udokumentować to w komentarzu (jest "heuristic") i rozważyć rejestrację przez `RELOAD_BLOCKERS` (dirty-guard) zamiast DOM query.
+
+### 🔧 Improvements & Suggestions
+- **manual-campaign-panel.component.ts:~211 (`startCooldown`)** Odliczanie przez `setInterval(1000)` dryfuje/jest dławione w tle (karta nieaktywna -> przeglądarka może spowolnić do 1/min, cooldown trwa dłużej niż `Retry-After`). Przechowywać `until = Date.now() + s*1000` i liczyć `Math.ceil((until-now)/1000)`. Timer jest poprawnie czyszczony w `onDestroy` i przed ponownym startem; brak auto-retry potwierdzony (grep: jedyne wywołanie `manualCall` w panelu to `callRecord`, wywoływane wyłącznie z `(click)`).
+- **manual-campaign-panel.component.html:~156** Literał `{{ cooldownSeconds() }} s` nie jest przetłumaczony (uk używa "с" w kluczu `callRetryIn`). Wynieść do klucza i18n (`agent.manualCampaign.secondsShort`) albo usunąć jednostkę z widocznego tekstu.
+- **manual-campaign-panel.component.ts:~190 (409 bez `error`)** `body['message'] ?? body['detail']` – pusty string w `message` przesłania `detail`. Użyć kolejnych kandydatów z walidacją (jak `usableServerText` w interceptorze) i wyciągnąć tę funkcję do wspólnego miejsca zamiast duplikować logikę (limit 300, `<`).
+- **manual-campaign-panel.component.html:~141** Po 503 wyłączane są przyciski wszystkich wierszy, a fokus znika przy `disabled` (powtórka uwagi z FE-178). Rozważyć `aria-disabled` + blokadę w `callRecord` (guard już jest), co zachowuje fokus klawiatury.
+- **app-update.service.ts:~74** `lastHandled` odrzuca tylko ten sam obiekt błędu. Jeśli router (NavigationError) i globalny handler dostaną inne obiekty (opakowanie), drugie wywołanie trafi w gałąź "slot zajęty" -> baner + log ERROR tuż przed reloadem. Dodatkowo równoległe 2 chunki (dwa lazy `import()`) dają ten sam efekt. Skutek kosmetyczny (brak pętli), ale łatwo odciąć: po przyznaniu slotu ustawić flagę `reloading = true` i ignorować dalsze błędy chunków do końca życia strony.
+- **app-update-banner.component.ts** Baner `top:1rem` + `z-index:9998` i toast kontener (`z-index:9999`) mogą się zachodzić na 1366 px. Host ma `role=status aria-live=polite` stale w DOM — dobrze (live region istnieje przed treścią). Brak testu a11y i brak zarządzania fokusem (ok dla polite, ale przyciski dostępne dopiero po tabowaniu od początku strony).
+- **nginx-spa.conf:17-21** Reguła `location = /index.html` jest poprawna: (a) w pliku nie ma żadnego `add_header` na poziomie `server`, więc dziedziczenie nie gubi nagłówków bezpieczeństwa (żadne nie istnieją w repo — grep po całym repo: jedyne `add_header` to te dwa w tym pliku); (b) exact match ma pierwszeństwo nad regexem, a fallback `try_files ... /index.html` oraz `index index.html` to wewnętrzne redirecty, które ponownie dopasowują lokalizację, więc deep-linki też dostają `no-cache`; (c) 404 brakującego chunku przechodzi przez `try_files $uri =404` w regexie `.js` (bez `immutable`, bo `add_header` bez `always` nie dotyczy 404). Uwagi: dodać komentarz "add_header w location nadpisuje dziedziczone — przy dodaniu nagłówków bezpieczeństwa na poziomie `server` powtórzyć je tutaj"; `public/i18n/*.json` (niehashowane) nie podpadają pod regex i nie mają polityki cache — po wdrożeniu mogą być serwowane heurystycznie z cache (osobny ticket).
+- **chunk-load-error.ts:~42** Rozwijanie `.error` obejmuje też `HttpErrorResponse.error` (ciało odpowiedzi) — string z treścią pasującą do wzorców (np. strona błędu proxy) zostałby uznany za chunk error. Ryzyko znikome, ale można ograniczyć rozwijanie `.error` do `ErrorEvent`/nie-`HttpErrorResponse`. Wzorzec "failed to load module script" jest szerszy niż sam chunk (każdy module script) — akceptowalne, ale udokumentować. Zwykłe "Failed to fetch" (HTTP) nie pasuje — potwierdzone testem.
+- **Testy** (a) brak testu integracyjnego wiringu `app.config` (`withNavigationErrorHandler` + `RELOAD_BLOCKERS` z leniwym `SoftphoneService`) — najlepiej test routera z `loadComponent` rzucającym błąd chunka, sprawdzający pojedynczy reload i jedno wywołanie `ErrorHandler`; (b) brak testów dla statusów 0/401/403/404 i nie-`HttpErrorResponse` w panelu oraz dla `callRecord` podczas cooldownu; (c) test "no automatic retry" używa `expectNone` bez końcowego `http.verify()`; (d) brak spec supervisora po zmianie `SKIP_ERROR_TOAST`; (e) `chunk-load-error.spec` nie sprawdza `Failed to load module script` MIME z realnym komunikatem Chromium.
+
+### ✅ Positive Observations
+- Jeden punkt wejścia `AppUpdateService` dla routera i `ErrorHandler`, deduplikacja po `Object.is`, log raz (WARN przy reloadzie, ERROR tylko przy banerze); `AppErrorHandler` upraszczony, brak zdublowanych logów.
+- Guard przed pętlą: znacznik czasu zapisywany PRZED reloadem; `sessionStorage` null/rzucający -> baner (fail safe), rzucający blocker -> traktowany jako blokujący; brak reloadu podczas żywego połączenia (`isCallInProgress` obejmuje ringing/active/hold), wstrzyknięty leniwie przez `Injector` (core nie zależy od feature'a).
+- Seams (`PAGE_RELOADER`, `RELOAD_GUARD_STORAGE`, `RELOAD_BLOCKERS`) dają deterministyczne testy bez mockowania `window`.
+- FE-180: wybór wariantów po polu `error`, nie po tekście; `parseRetryAfterSeconds` obsługuje datę HTTP/zero/ujemne i clampuje do 30 s; brak automatycznego ponowienia; timer czyszczony w `onDestroy`; test z prawdziwym `errorHandlerInterceptor` dowodzi pojedynczego toastu; zamieniono hardcodowany polski `aria-label` na i18n.
+- i18n pl/en/de/uk kompletne, z polskimi diakrytykami; standalone + OnPush + signals; prefiks `cc-` dla shared; lint i prettier czyste.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Solidna, dobrze przetestowana implementacja bez blokerów (brak pętli reloadu, brak auto-dial, nginx poprawny); do poprawy komunikat 5xx sugerujący ponowne wybranie przy niepewnym wyniku, regresja jakości komunikatów w widoku supervisora oraz luki testowe wiringu routera.
+
+### Re-review (FE-179 + FE-180) — 2026-12-03
+
+Zweryfikowano: `npm test` 101 plików / 1446 testów zielone; eslint 0 błędów; prettier OK dla src i i18n (nginx-spa.conf poza parserem prettiera — bez znaczenia).
+
+Zaadresowane (potwierdzone w kodzie i testach): 5xx != 503 -> `callOutcomeUnknown` + odświeżenie listy (mapowane w jednym miejscu: `manual-call-error.ts`, współdzielone przez panel i supervisora, z testem supervisora dla 503/409/detail/401); `usableServerText` wyeksportowany i użyty (pusty `message` nie przesłania `detail`); cooldown oparty o deadline (`setInterval(500)` + `Math.ceil`), czyszczony przy destroy; `aria-disabled` w trakcie cooldownu zamiast `disabled` (fokus zachowany, `callRecord` ma guard, hover wyłączony przez `:not(.btn-call--cooldown)`, test "ignores callRecord during the cooldown"); sekundy przez i18n (`cooldownSeconds`); `reloading` flag + test; guard same-origin w `PAGE_RELOADER`; `isChunkLoadError` zwraca false dla `HttpErrorResponse` i nie rozwija `.error`; `chunkLoadNavigationErrorHandler` + spec routera (reload raz, żywe połączenie -> baner, błąd niezwiązany); komentarz nginx i R2; baner przeniesiony do lewego dolnego rogu (brak kolizji z toastem).
+
+Regresje: brak.
+
+Pozostałe nity (nie blokują):
+- `manual-call-error.ts` (case 503 bez kodu): bramkowe 503 z proxy (żadne żądanie nie dotarło do backendu) dostaje tekst "połączenie mogło zostać zainicjowane" — konserwatywne i zgodne z zasadą "nigdy nie dzwoń drugi raz", ale może straszyć; akceptowalne.
+- Supervisor nie ma cooldownu po 503 (tylko komunikat) — spójne z zakresem FE-180 (panel agenta).
+- Brak testów jednostkowych samego `mapManualCallError` dla 0/403/404 (pokryte pośrednio tylko 401/503/409 w supervisorze) — opcjonalne.
+
+Ocena po re-review: ⭐⭐⭐⭐½ (4,5/5) — wszystkie should-fix i nity zamknięte, bez regresji; można mergować. Brak must-fix i should-fix.
+
+## Review: FE-152 (resync zakładek email/social po reconnect WS) — 2026-12-04
+
+Zakres: websocket.service.ts, agent-shell, contact-resync.service.ts, contact-thread-sync.store.ts, contact-tab.store.ts, email/social service (`silent`), email-contact / social-contact + specy. Testy (5 plików, 89 testów) przechodzą (`ng test --include`; goły `vitest run` nie działa w tym repo). Prettier OK.
+
+### Bugs / Critical Issues
+_Brak Critical._
+
+- **Major — contact-resync.service.ts:~118 (`hasNewInboundEmail`)** `lastPage > mark.newestPage` zwraca `true` bez czytania stron. Wątek, który urósł o stronę z samymi OUTBOUND (odpowiedź z innego kanału/sesji, auto-reply), daje fałszywe UNREAD, wbrew regule "tylko INBOUND" z ticketu/komentarza. Dokumentowane jako świadome, ale kosztuje 1 GET więcej, nie jest to "niemożliwe": przy `lastPage > newestPage` odczytać stronę `lastPage` (jedna dodatkowa GET tylko w tym rzadkim przypadku) i sprawdzić INBOUND. Brak testu na ten wariant (test "more pages count as news" utrwala zachowanie).
+
+### Security Concerns
+_None identified._ Żądania idą istniejącymi endpointami z JWT (tenant/agent po stronie BE); `silent` to tylko `SKIP_ERROR_TOAST`. Flaga jest opcjonalna i domyślnie `false`, więc zwykłe przepływy nadal pokazują błędy.
+
+### Architecture / Pattern Violations
+- **Minor — contact-resync.service.ts:55 / agent-shell** Serwis jest `providedIn: 'root'`, a `DestroyRef` to root injector: `unregister` i subskrypcja `run$` żyją do końca aplikacji, nie do zniszczenia shella/wylogowania. Funkcjonalnie bezpieczne (po logout `tabs` puste, `threadSync.clear()`), ale trwające odpytywanie (timer jittera / probe w locie) nie jest anulowane przy `ngOnDestroy` shella. Dodać `reset()`/`cancel()` (np. `run$.next` z flagą lub osobny `Subject` w `switchMap`) wołane z shella obok `threadSync.clear()`.
+- **Minor — contact-thread-sync.store.ts `refresh$`** Zwykły `Subject`: żądanie wysłane, zanim świeżo zamontowana karta zdąży zasubskrybować w `ngOnInit`, ginie. Skutek łagodny (montaż ładuje świeży wątek), ale warto to skomentować.
+
+### Improvements & Suggestions
+- **Minor — websocket.service.ts:276** `onReconnect` odpala też przy cichym odnowieniu tokenu i `resumeAfterRejection` (gdy wiadomości mogły nie zginąć) — akceptowalne (koszt: 1 GET/kartę, jitter 0-1,5 s, concurrency 3), ale zasługuje na jawną wzmiankę w JSDoc (jest) i ewentualny próg "luka > X s" w przyszłości. Wyjątki w callbackach (`forEach`) przerwałyby kolejne callbacki — owinąć w try/catch.
+- **Minor — email/social `requestRefresh`** Logika `pendingSilent` jest poprawna (zdarzenie live = głośne, resync = ciche, reset do `true` po pobraniu kolejki, przekazanie w `finalize`/po `loadThread`), ale **brak testu** na downgrade/upgrade przez `refreshPending` (resync w trakcie lotu + live event => następny GET nie jest silent). Dodać.
+- **Minor — social-contact.component.ts** Kolejka `refreshPending` jest sprawdzana tylko w `finalize`/po `loadMessages`; przy błędzie `loadMessages(initial)` oczekująca flaga zostaje — to samo w mailu (`!root`). Bez wpływu na UX.
+- **Nit — contact-resync.service.spec.ts** Jitter nie jest stubowany (`Math.random`), testy przesuwają zegar o pełne `RESYNC_JITTER_MS` — deterministyczne i nie flaky, ale test "second reconnect cancels" polega na 10 ms przed jitterem, co przy `Math.random()≈0` mogłoby odpalić run wcześniej (praktycznie niemożliwe, jednak `vi.spyOn(Math,'random')` by to wykluczył).
+- **Nit — email.service.ts / social-contact.service.ts** Import `SKIP_ERROR_TOAST` w social po `@angular/common/http`, a przed `rxjs` (kolejność importów niespójna z email). Zduplikowany ternary `silent ? getThread(...,true) : getThread(...)` w `readTail`/`requestRefresh` służy tylko zgodności z istniejącymi spy w testach — uprościć do `getThread(..., silent)`.
+- **Nit — contact-thread-sync.store.ts** `ThreadMark` zapisywany przez efekt przy każdej zmianie sygnałów (także `loadMore` starszych stron) — tanie, ale `note` mógłby pomijać identyczne wartości.
+
+### Weryfikacja punktów z prośby
+- **Kierunek stronicowania:** email (oldest-first, `newestPage` z `FE-150`) oraz social (newest-first, `slice(0, idx)`) obsłużone poprawnie; wątek o >1 stronę większy = news (patrz Major wyżej); social bez znanego `newestId` => cała strona nowa (OK).
+- **Baseline po wysłaniu/live:** karta zamontowana aktualizuje znacznik przez `effect` po każdym refreshu/wysyłce (social dopisuje `sent`; email po wysłaniu zamyka kartę). Dla nieaktywnej karty baseline jest zamrożony do chwili ostatniego pokazania; live INBOUND ustawia UNREAD, a kolejny reconnect ustawia je ponownie (idempotentne), po otwarciu karty znacznik się odświeża — brak fałszywych UNREAD po przeczytaniu.
+- **Wyścigi:** probe porównuje ze znacznikiem sprzed żądania, ale `markUnread` ponownie sprawdza `isActive`/istnienie zakładki w momencie `tap` — karta aktywowana/zamknięta w trakcie nie dostaje flagi. `resyncTab` odczytuje stan zakładki w chwili przetwarzania (po jitterze). `switchMap` anuluje poprzedni przebieg.
+- **Wyciek subskrypcji:** karty używają `takeUntilDestroyed`; usługa — root DestroyRef (patrz wyżej); `onReconnect` zwraca funkcję wyrejestrowującą; `hasConnectedOnce` resetowany w `disconnect()`.
+- **Testy:** pokrycie ticketu (reconnect, brak nowych, błąd nie blokuje, concurrency, anulowanie, calendar, PHONE) dobre; luki: pendingSilent oraz scenariusz "OUTBOUND-only na nowej stronie".
+
+### Positive Observations
+- Czyste rozdzielenie: store bez zależności od WS, usługa orkiestrująca, karty reużywają ścieżki FE-153 (jedno GET, bez skeletonu).
+- Ograniczony fan-out (jitter + `mergeMap(…,3)` + `switchMap`) i `catchError(()=>EMPTY)` per karta; `markUnread` współdzielone z `noteMessageReceived` (jedne reguły).
+- `silent` opcjonalne i domyślnie wyłączone — brak ukrywania błędów w normalnych przepływach.
+- Czyszczenie `threadSync.clear()` przy zniszczeniu shella; `prune` nieistniejących zakładek.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna, dobrze ograniczona implementacja zgodna z ticketem; do poprawy: fałszywe UNREAD przy dodatkowej stronie OUTBOUND (Major, tani fix), anulowanie przebiegu przy wylogowaniu oraz brakujący test przełączania `pendingSilent`.
+
+## Re-review: FE-152 — 2026-12-04
+
+Zweryfikowano poprawki po pierwszym review. Testy (5 plików) zielone, Prettier OK.
+
+### Bugs / Critical Issues
+_None identified._ Major (fałszywe UNREAD przy nowej stronie OUTBOUND) zamknięty: `threadGrewToPage` + dokładnie jedna dodatkowa cicha GET strony najnowszej, UNREAD tylko przy INBOUND; `hasNewInboundEmail` obsługuje wyłącznie tę samą stronę. Kompromis (przy wzroście o >1 stronę strony pośrednie nie są czytane) jest świadomy, ograniczony i opisany w komentarzu.
+
+### Architecture / Pattern Violations
+_None identified._ Refaktor `command$` + `cancel()`: zewnętrzny `switchMap` unsubskrybuje zarówno timer jittera, jak i wewnętrzny `resyncAll` (probe w locie, w tym drugi GET), więc anulowanie jest kompletne (wcześniej drugi switchMap probe'ów nie anulował). `cancel()` w `ngOnDestroy` shella + `tabStore.reset()` + `threadSync.clear()`: po ponownym logowaniu serwis (singleton) przyjmuje kolejny `start`, bo `switchMap` nie kończy się po `EMPTY`. `onReconnect` rejestrowane raz w konstruktorze singletona. Ścieżka "stary stan": reconnect po zniszczeniu shella uruchamia przebieg na pustym `tabs` (no-op); żaden probe nie przeżywa `cancel()`, więc nie ma zapisu `markUnread` do nowej sesji.
+
+### Improvements & Suggestions
+- **Nit** `note()` porównuje przez `JSON.stringify` — poprawne i tanie przy tak małym obiekcie.
+- **Nit** Ternary `silent ? ... : ...` zostawiony świadomie (kompatybilność `toHaveBeenCalledWith`) — akceptowalne.
+- **Nit** Anulowanie nie obejmuje zgłoszonego już `requestRefresh` do zamontowanej karty (karta ginie razem z shellem — bez znaczenia).
+
+### Positive Observations
+- try/catch per callback `onReconnect` z testem; stub `Math.random`; testy cancel, pojedynczej rejestracji, pendingSilent i wariantów OUTBOUND/INBOUND/brak wzrostu.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zaadresowane poprawnie, brak regresji; można mergować.
+
+## Review: FE-182 + FE-172 — 2026-12-04
+
+`ng test --include websocket.service.spec.ts` - 83/83 zielone.
+
+### Blocker
+_None identified._
+
+### Major
+_None identified._
+
+### Minor
+- **websocket.service.ts:257 (beforeConnect) / :311** `errorHandled` jest zerowany w `beforeConnect`. Ścieżka ERROR (OTHER) planuje reconnect od razu, nie czekając na close; jeśli opóźniony close starego gniazda dotrze PO `beforeConnect` nowej próby (backoff krótszy niż zamknięcie transportu), jego `reason` zostanie zaklasyfikowany jako zdarzenie NOWEGO połączenia (np. stary WS_FORBIDDEN zatrzyma świeże połączenie, które jeszcze nie zawiodło; WS_TOKEN -> dodatkowy refresh). Wcześniej opóźniony close dawał tylko zbędne scheduleReconnect. Mitigacja: numeruj próbę (`attemptId` inkrementowany w `beforeConnect`, a w onWebSocketClose porównuj z id gniazda/`event.target`) albo ignoruj close, gdy `connectionState()==='CONNECTING'` i połączenie nie było jeszcze nawiązane. Ryzyko niskie, ale test "next attempt classified afresh" nie obejmuje tej kolejności.
+- **websocket.service.ts:316-323** Ścieżka reason dla `OTHER` (WS_INTERNAL, fallback każdego 1002) ustawia stan `ERROR` (baner offline) i pomija `halted`/DISCONNECTED, w przeciwieństwie do zwykłego dropu. Zmiana zachowania dla niezdekodowanej ramki / 1002 z innego powodu. Akceptowalne (to ten sam efekt co ERROR bez kodu), ale warto wiedzieć; test `close with WS_INTERNAL` to pokrywa.
+- **spec** Brak testu dla zdublowanego `noteConnectionEnded` w ścieżce TOKEN przez close (loop guard FE-173: stabilne połączenie >= STABLE_CONNECTION_MS zamknięte z reason WS_TOKEN_* nie powinno sumować `tokenRefreshTried`). Logika jest poprawna (handleStompError(TOKEN) sam wywołuje noteConnectionEnded, a wyjątek `!== 'TOKEN'` unika podwójnego), ale bez testu regresyjnego łatwo ją zepsuć. Dodaj: connectedAt stabilny -> close('WS_TOKEN_EXPIRED') -> drugi cykl dostaje nowy refresh.
+
+### Nit
+- **classifyStompError** i **classifyCloseReason** duplikują lookup `Object.hasOwn(WS_ERROR_CODE_KIND, ...)`; wyciągnij `kindOfCode(code)`.
+- Komentarz "TOKEN ends the connection itself" - dobry; dodaj, że ERROR+close TOKEN wywołuje `noteConnectionEnded` dwa razy (drugi no-op).
+
+### Weryfikacje (bez uwag)
+- Dedup ERROR+close: `errorHandled` ustawiane w onStompError i w ścieżce reason; testy dla token (jeden refresh) i forbidden. ERROR z kodem ma pierwszeństwo przed innym reason.
+- Brak podwójnego refreshu: `renewSession` używa współdzielonego single-flight `auth.refresh()`; `halted=true` blokuje zwykły retry w kolejnym close.
+- Exact match po `trim()`, `Object.hasOwn` (test 'toString' chroni przed prototypem); nieznany/pusty reason -> null -> dotychczasowy plain drop.
+- FE-172: usunięcie `classifyByMessageText` zgodne z BE-236 N1 (stały message); ERROR bez code -> OTHER/reconnect z backoffem. Ryzyko rolling-deploy ze starym backendem (bez code) świadomie zaakceptowane - upewnij się, że BE-236 jest wdrożone na wszystkich instancjach przed wydaniem FE.
+
+### Positive Observations
+- Testy przepisane na kody zamiast tekstów, osobny `describe` FE-182 z `it.each` dla reasonów nieznanych/pustych.
+
+### Summary
+⭐⭐⭐⭐ (4/5) - poprawna, dobrze przetestowana zmiana; jedyne realne ryzyko to opóźniony close starego gniazda klasyfikowany w nowej próbie połączenia.
+
+## Re-review: FE-182 + FE-172 — 2026-12-04
+
+`ng test --include websocket.service.spec.ts` - 86/86 zielone.
+
+- Stale close: `onWebSocketClose` ignoruje zdarzenie, gdy `event.target !== client.webSocket` (przy braku `target` zachowanie jak dotąd) - domyka opisany wyścig; test na dokładną kolejność dodany.
+- Testy FE-173 na ścieżce close-reason TOKEN, wspólny `kindOfCode`, komentarz OTHER->ERROR - zaadresowane.
+- Nit: guard działa tylko gdy `client.webSocket` istnieje; zdarzenia bez `target` (stare mocki) nie są filtrowane - w produkcji stompjs zawsze ustawia target.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) - wszystkie uwagi zaadresowane, można mergować.
+
+---
+
+## Review: FE report channel filters (BE-201) — 2026-12-04
+
+Zakres: `report.model.ts` (+spec), `reports.service.channel.spec.ts`, `contacts-report.component.{ts,html}`, `reports-placeholder.component.{ts,html,scss}`, `contact.service.ts`, i18n (en/pl/de/uk). Uruchomiono: `report.model.spec.ts` + `reports.service.channel.spec.ts` - 7/7 zielone.
+
+### Blocker
+_None identified._
+
+### Major
+_None identified._
+
+### Minor
+- **contacts-report.component.ts:164-167 / reports-placeholder.component.ts:147-150** Sanityzacja `toReportChannel(params['channel'])` odbywa sie przy patchowaniu formularza z URL, ale `queryParams['channel'] = v.channel` (contacts-report.ts:204) czyta juz wartosc z formularza - spojne. Jednak uzytkownik z zakladka `?channel=CHAT` dostaje po cichu "wszystkie kanaly" bez zadnej informacji (lista pokazuje wszystko, a URL nadal zawiera `channel=CHAT` do pierwszego odswiezenia filtra). Fix: po sanityzacji zsynchronizowac URL (`router.navigate(..., { replaceUrl: true })`) albo pokazac toast; w najmniejszej wersji - zignorowac.
+- **Brak specow komponentow** `contacts-report` i `reports-placeholder` (w katalogach nie ma `*.spec.ts`), wiec sanityzacja URL, mapowanie rodzin w badge'ach (`isSocial`, `channelFamily`, `channelLabelKey`) i klasa `--call` -> PHONE sa pokryte tylko posrednio przez `report.model.spec.ts`. Dodaj spec: `?channel=CHAT` -> pusty select; wiersz `SOCIAL_WHATSAPP` -> klasa `channel-badge--social` i etykieta "Social Media".
+- **reports-placeholder.component.html:~165** `[attr.aria-label]="'Kanal: ' + row.channel"` pokazuje surowa wartosc (np. `SOCIAL_WHATSAPP`) zamiast etykiety i jest zahardkodowane po polsku bez diakrytykow (powtarzajacy sie wzorzec, tu pre-existing). Fix: uzyc `channelLabelKey(row.channel) | transloco` + klucz i18n `supervisor.contactsReport.channelPrefix` jak w contacts-report.
+- **contacts-report.component.ts:`getChannelLabel`/`isSocial`** Etykieta dla `SOCIAL_FACEBOOK/INSTAGRAM/WHATSAPP` jest teraz zawsze "Social Media" - tracona jest informacja o platformie w tabeli (wczesniej wyswietlano surowy kod `SOCIAL_FACEBOOK`, wiec to zmiana widoczna dla uzytkownika). Akceptowalne wg ticketu, ale rozwaz etykiety per platforma jako follow-up.
+- **Select w reports-placeholder.component.html** `aria-label="Filtruj po kanale"` zahardkodowany obok `<label for>` - redundantny i nieprzetlumaczony; label wystarcza.
+
+### Nit
+- `ContactFilterParams.channel?: ReportChannel` w `agent/services/contact.service.ts` importuje typ z `features/supervisor/models` - zaleznosc feature agent -> supervisor. Lepiej przeniesc `ReportChannel`/`REPORT_CHANNELS` do `core/models` (bo `/api/contacts` jest wspoldzielone).
+- `toReportChannel(v.channel) || undefined` przy buildowaniu filtrow jest podwojna sanityzacja (formularz juz zawiera tylko opcje z selecta); nieszkodliwe.
+
+### Weryfikacja punktow z zadania
+- **Sanityzacja URL**: `toReportChannel` zwraca `''` dla wszystkiego poza `PHONE|EMAIL|SOCIAL` (w tym `CALL`, `CHAT`, `SOCIAL_FACEBOOK`, nie-string) - poprawne, bo select oferuje tylko rodziny. Backend przyjmuje tez `SOCIAL_*`, wiec zakladka z `channel=SOCIAL_FACEBOOK` zostanie zignorowana (dopuszczalne).
+- **Inne ekrany wysylajace CALL/CHAT**: grep po `frontend/src` - jedyni nadawcy parametru `channel` to `contact.service.ts:141` i `reports.service.ts:49`, oba typowane `ReportChannel`. `CALL`/`CHAT` zostaly tylko w typach agent desktop (`ContactType 'CHAT'` w `contact.model.ts:9`, `customer-profile.model.ts:13`) - swiadomie poza zakresem (follow-up), nie wysylane jako filtr. `agent-recovery.service.ts` tylko mapuje channel z odpowiedzi.
+- **i18n parity**: `channelChat` usuniety w 4 jezykach; klucze `channelPhone/channelEmail/channelSocial` istnieja w en/pl/de/uk; brak pozostalych odwolan do `channelChat` w `src`/`public`. `reports-placeholder` korzysta z kluczy `supervisor.contactsReport.*` (krzyzowy namespace) - dziala, ale sprzega dwa ekrany.
+- **Slug `validation-failed` vs `validation-error`**: FE nie ma logiki zalezne od sluga (brak odwolan w interceptorze/serwisach), wiec roznica nie ma wplywu; interceptor opiera sie na statusie/`detail`. Uwaga: eksporty CSV/XLSX raportow ida przez blob - przy 400 body jest Blobem, wiec komunikat walidacji nie zostanie wyswietlony (pre-existing, zmniejszone ryzyko, bo select nie wysle blednej wartosci).
+
+### ✅ Positive Observations
+- Jedno zrodlo (`REPORT_CHANNELS` -> typ unii -> opcje selecta), wiec literowka w kanale to blad kompilacji; `reportChannelFamily` czysto mapuje `SOCIAL_*`.
+- Naprawiony ukryty blad: badge telefonu byl kluczowany na `'CALL'`, a backend zwraca `PHONE`.
+- Usuniete martwe style `--chat` i klucze i18n we wszystkich 4 jezykach.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — zmiana poprawna i spojna z backendem, bez regresji; do domkniecia brak specow komponentow dla sanityzacji URL/badge'y oraz drobne kwestie a11y/i18n (aria-label) i kierunek zaleznosci agent -> supervisor.
+
+### Re-review: FE report channel filters (BE-201) — 2026-12-04
+
+Testy (foreground, `ng test`): `report-channel.model.spec`, `reports.service.channel.spec`, specy obu komponentow - 4 pliki, 15/15 zielone. `filterChannelLabel` usuniety z kodu i i18n (brak odwolan).
+
+**Blocker / Major:** _None identified._
+
+**Weryfikacja poprawek**
+- Stale `channel` -> `dropInvalidChannelFromUrl` z `replaceUrl` i `queryParamsHandling: 'merge'`: poprawnie; po usunieciu param jest `undefined`, wiec brak petli nawigacji (puste `channel=` tez jest czyszczone raz). Naprawione.
+- `aria-label` badge'a: `channelPrefix` + etykieta rodziny (fallback surowa wartosc). Naprawione. Redundantny `aria-label` selecta usuniety. Naprawione.
+- Typy w `core/models/report-channel.model.ts` (zaleznosc agent -> supervisor usunieta), podwojna sanityzacja usunieta (`const channel = toReportChannel(v.channel)`). Naprawione.
+- Specy komponentow dodane dla obu stron. Naprawione.
+
+**Nit:** `npx tsc -p tsconfig.app.json` zglasza tylko brak wygenerowanego `environments/version` (artefakt builda, niezwiazany ze zmiana). Etykieta platformy SOCIAL_* wciaz zbiorcza "Social Media" (swiadoma decyzja).
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zaadresowane, testy zielone, brak regresji.
+
+---
+
+## Review: FE-185 + FE-184 (kanały: martwy CHAT, etykiety podkanałów social) — 2026-12-05
+
+Zakres: `git diff -- frontend` w worktree `channel-followups` (36 plików frontendu: 32 w `src`, 4 i18n; +115/−153; backend poza zakresem). Weryfikacja: `npm run lint` 0 błędów (10 ostrzeżeń sprzed zmian), `format:check` OK, `npm test` 108 plików / 1509 testów zielone.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Brak referencji do usuniętych kluczy i18n (`chatPlaceholder*`, `tabChat`, `channels.CHAT`, `channelLabels.CHAT`) ani klas `--chat` / `.chat-placeholder` w `src` i szablonach. Dynamiczne klucze (`contactDetailModal.channelLabels.${…}`, `supervisor.customerDetail.channelLabels.${…}`, `channel-badge--` + `toLowerCase()`) sprawdzone: CHAT nie jest już produkowany (CHECK `chk_contact_channel` w V025 dopuszcza tylko PHONE/EMAIL/SOCIAL_*).
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **[Minor] `agent-desktop.component.scss:495-519`** Po usunięciu `.chat-placeholder` mixin `%contact-placeholder-base` nie ma już żadnego `@extend` (grep: tylko definicja), a nad nim został komentarz `// Chat placeholder`. Martwy SCSS dokładnie w duchu FE-185. Poprawka: usunąć placeholder wraz z komentarzem.
+- **[Minor] `public/i18n/{pl,en,de,uk}.json:252` (`agent.desktop.tabLimitAsync`)** Komunikat dla agenta nadal mówi „limit 3 kontaktów chat/email" (PL/EN/DE/UK), choć to limit kart asynchronicznych EMAIL+SOCIAL, a CHAT nie istnieje. Użytkownik widzi nieprawdziwą nazwę kanału. Poprawka: „email/social" we wszystkich 4 językach (+ ewentualnie test treści).
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `shared/components/contact-detail-modal/contact-detail-modal.component.ts:94,419` oraz `supervisor/pages/customers/customer-detail/customer-detail.component.ts:223`** `translate('…channelLabels.' + channel)` bez fallbacku: nieznany kanał (SOCIAL_FACEBOOK/INSTAGRAM/WHATSAPP już dziś, ewentualny stary CHAT w archiwum) wyświetla surową ścieżkę klucza. Ta zmiana nie pogarsza SOCIAL_*, ale usunięcie `channelLabels.CHAT` (poza listą ticketu) czyni ten sam efekt możliwym dla CHAT. Poprawka: fallback na surową wartość (`translated === key ? channel : translated`, jak w `getStatusLabel`) lub wykorzystanie `reportChannelLabelKey()` ze współdzielonego modelu — dałoby to spójne nazwy Facebook/Instagram/WhatsApp też w modalu i historii klienta (rozszerzenie FE-184).
+- **[Minor] `customer-panel.component.html:165-169`** Klasa `cp__history-channel--{{ item.channel | lowercase }}` i `@switch (item.channel)` bez `@default`: kontakt o nieznanym kanale (np. `SOCIAL_FACEBOOK`, stary CHAT) dostaje badge bez tonu i pustą ikonę SVG (`aria-label` zostaje, więc dostępność nie cierpi). Wcześniej CHAT miał własny wariant. Poprawka: `@default` z ikoną neutralną lub normalizacja kanału (`SOCIAL_*` → `SOCIAL`) przed renderem; zawęzić typ `ContactHistoryItem.channel` świadomie albo zostawić `string`, bo wąski union nie odzwierciedla danych z API.
+- **[Nit] komentarze z „chat"** `agent/services/contact.service.ts:107` („EMAIL or CHAT"), `incoming-call-alert.service.ts:26,367` („email / chat / social"), `recovery-overflow-notice.component.ts:149` („e-mail/social/chat"). Nie są logiką, ale AC1 mówi o braku martwych odniesień; dopisać do sprzątania w tym ticketcie. Komentarze „(e.g. CHAT)" w `contacts-report`/`reports-placeholder` oraz `report-channel.model.ts:3` są uzasadnione (CHAT = 400).
+- **[Nit] `report-channel.model.ts` `reportChannelLabelKey`** Poprawne i czyste: sub-kanał → własny klucz, inne → rodzina, nieznany → `null` (wywołujący pokazują surową wartość). Nieznany `SOCIAL_TIKTOK` dostaje etykietę rodziny — udokumentowane testem. Jedna sugestia: klucze etykiet duplikują się z `REPORT_CHANNEL_OPTIONS`; wystarczy komentarz, że nowy podkanał wymaga wpisu w obu miejscach.
+- **[Nit] `reports-placeholder.component.html:164-166` / `contacts-report.component.html:226-228`** Klasy tonu badge liczone raz po rodzinie, raz po `=== 'PHONE'` — niespójne (sprzed zmiany), bez wpływu na FE-184; do ujednolicenia przy okazji.
+- **[Nit] CSV `contacts-report.component.ts:~325`** eksport dalej zapisuje surowe `c.channel` (nie etykietę) — spójne z R2 FE-184 (ta sama wartość co backend), więc OK; warto tylko zanotować, że eksport nie zmienia się razem z etykietami tabeli.
+
+### ✅ Positive Observations
+- Diff bez szumu Prettiera: zmiany w liniach wyłącznie związane z CHAT/FE-184; `format:check` czysty; w nowych liniach brak literałów hex (usunięte `#dcfce7/#15803d` w `customer-panel.component.scss` to tylko wycięty wariant `--chat`); tokeny `var(--…)` bez zmian.
+- Recovery: `toContactType('CHAT')` → `null` → `park(item, 'UNSUPPORTED_CHANNEL')` (klucz i18n „kanał nieobsługiwany" istnieje w 4 językach), dołożony test negatywny z asercją na overflow — nieznany kanał nie gubi kontaktu i nie dostaje karty; obsługa nieznanego kanału nie pogorszyła się (R1/R2 z ticketu spełnione).
+- Testy FE-184 sprawdzają tekst badge, klasę social i `aria-label` („Kanał: WhatsApp") dla trzech podkanałów, gołego SOCIAL i PHONE; test jednostkowy helpera obejmuje `null`, `FAX`, `SOCIAL_TIKTOK`. Parytet i18n pl/en/de/uk zachowany (klucze usunięte i dodane symetrycznie, test parytetu zielony). Filtr kanału bez zmian zgodnie z decyzją BE-201.
+- Usunięto test placeholdera CHAT razem z funkcjonalnością, wraz z nieużywanym importem `ContactTabStore`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawny, dobrze przetestowany refactor bez blockerów i bez szumu formatowania; do domknięcia drobne resztki (martwy `%contact-placeholder-base`, tekst „chat/email" w `tabLimitAsync`, komentarze) oraz brak fallbacku etykiety kanału w modalu/historii klienta.
+
+---
+
+## Re-review: FE-185 + FE-184 — 2026-12-05
+
+Weryfikacja: `npm run lint` 0 błędów, `format:check` OK, `npm test` 108 plików / 1512 testów zielone. Brak referencji do `getChannelIcon`, `LowerCasePipe`/`lowercase` w customer-panel, `%contact-placeholder-base` ani "chat/email" w `src` i i18n.
+
+### Status poprzednich uwag
+- Martwy `%contact-placeholder-base`: usunięty. OK.
+- `tabLimitAsync`: "email/social" w 4 językach. OK.
+- Fallback etykiety kanału (modal, customer-detail, customer-panel): `resolveChannelLabel` — kolejność własny namespace, potem `reportChannelLabelKey`, potem surowa wartość. Gdy namespace ma klucz (PHONE/EMAIL/SOCIAL/VOICE), zwracany jest dokładnie dotychczasowy tekst, więc istniejące etykiety się nie zmieniają. SOCIAL_* dostaje Facebook/Instagram/WhatsApp zamiast surowego klucza. Zabezpieczone testami `resolveChannelLabel`.
+- customer-panel: `channelTone()` po rodzinie, `@default` z neutralną kropką, usunięte `getChannelIcon` i `LowerCasePipe`. Test sprawdza klasy `--social/--phone/--other`. OK.
+- Nity (komentarze "chat", wskazówki przy `REPORT_CHANNEL_OPTIONS` i `SOCIAL_SUBCHANNEL_LABEL_KEYS`): wprowadzone.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **[Nit] `core/models/report-channel.model.ts` (`resolveChannelLabel`)** Funkcja przyjmuje `translate` jako callback, jest czysta i bez zależności od Angulara, więc nie łamie modelu; nazwa pliku sugeruje jednak "raporty", a używają jej teraz agent, modal i customer-detail. Opcjonalnie przenieść do `core/models/channel-label.ts` z reeksportem (bez pilności).
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `customer-panel.component.scss:~327-352` (`--other`)** Klasa `cp__history-channel--other` nie ma stylu: kafelek bez tła, kropka `currentColor` dziedziczy kolor tekstu rodzica. Kontrast kropki wobec tła panelu jest więc wystarczający (tekst podstawowy), ale element jest wizualnie niespójny z kafelkami phone/email/social, a przy wymuszonym kolorze rodzica może się zlać. To czysto dekoracyjna ikona (`aria-hidden`) z poprawnym `aria-label`, więc WCAG 1.1.1/1.4.11 nie jest naruszone. Poprawka: dodać wariant `&--other { background: var(--surface-2); color: var(--text-muted); }` (tokeny wg DESIGN.md, bez hex) i sprawdzić kontrast ≥3:1 dla grafiki.
+- **[Nit] `resolveChannelLabel`** Jeśli `translate` zwróci pusty string lub klucz, funkcja przechodzi dalej — poprawne. Warto zostawić komentarz, że opiera się na zachowaniu Transloco "brak klucza = zwrot klucza" (to samo założenie co `getStatusLabel`).
+
+### ✅ Positive Observations
+- Zmiana jest zwarta, bez dryfu zakresu; jedna funkcja zastępuje trzy lokalne `translate(...)` i usuwa surowe ścieżki kluczy w UI.
+- Testy pokrywają ścieżki: klucz własny, podkanał, fallback do surowej wartości, ton `--other` w customer-panel.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — wszystkie uwagi zaadresowane poprawnie i bez regresji etykiet; do domknięcia tylko brakujący neutralny styl wariantu `--other`.
+
+---
+
+## Review: FE-181 (pozostałości FE-179/FE-180) — 2026-12-05
+
+Weryfikacja: `npm run lint` 0 błędów (10 ostrzeżeń no-console, nie z tego diffu), `format:check` OK, `npm test` 110 plików / 1545 testów zielone, `nginx -t` (nginx:1.26-alpine) OK. Zakres: punkty (a)-(f) z ticketu.
+
+### 🐛 Bugs / Critical Issues
+- **[Major] `app-update.service.ts` (`requestReload`/`confirmingReload`, ~l.76-121)** Stan potwierdzenia nigdy nie wygasa ani nie jest weryfikowany ponownie. Gdy rozmowa się skończy (albo formularz zostanie zapisany) po pierwszym kliknięciu, baner dalej straszy „przerwie trwającą rozmowę", a przycisk to „Odśwież mimo to". Kolejne kliknięcie przeładuje, ale komunikat jest już nieprawdziwy. Poprawka: `confirmingReload` jako `computed`/efekt zależny od `isReloadBlocked() || hasUnsavedInput()` (blockery to zwykłe funkcje, więc sensowniej sprawdzać przy każdym kliknięciu i dodatkowo zerować flagę timerem ~10 s), albo w `requestReload` przy flagi=true ponownie sprawdzić blockery i jeśli zniknęły, od razu przeładować.
+- **[Minor] `app-update-banner.component.ts` (przycisk ×, ~l.30-40) + `dismiss()`** W trybie potwierdzenia przycisk z etykietą „Anuluj odświeżenie" wywołuje `dismiss()`, czyli zamyka cały baner (`updateAvailable=false`). Użytkownik, który się rozmyślił, traci informację o nowej wersji do następnego błędu chunka. Etykieta obiecuje coś węższego niż robi kod; test to utrwala (`updateAvailable` false). Poprawka: osobna metoda `cancelReload()` zerująca tylko `confirmingReload` (baner wraca do „Odśwież"); „Zamknij komunikat" zostaje wyłącznie w trybie normalnym.
+- **[Minor] `app-update-banner.component.ts` (przycisk akcji)** Dwuklik (albo ponowne kliknięcie w tym samym miejscu, bo przycisk zmienia tylko tekst) natychmiast potwierdza i przeładowuje, czyli zabezpieczenie jest łatwe do obejścia przez odruch. Poprawka: ignorować kolejne kliknięcie przez ~400-500 ms od wejścia w potwierdzenie albo przenieść fokus na „Anuluj" (bezpieczniejszy domyślny wybór).
+
+### ⚠️ Security Concerns
+_None identified._ Nagłówki: `nginx-spa.conf` nie ma dziś `add_header` na poziomie `server`, więc nowy `location ^~ /i18n/` nic nie wyłącza z dziedziczenia (CSP/HSTS ustawia warstwa wyżej — sprawdź, czy nie ingress/proxy przed kontenerem; w tym repo `Dockerfile.frontend` kopiuje tylko ten plik). Komentarz w pliku o pułapce `add_header` jest trafiony; warto go rozszerzyć o `/i18n/`.
+
+### 🏗️ Architecture / Pattern Violations
+- **[Minor] `features/agent/services/dial-cooldown.ts`** Klasa jest używana przez supervisora (`import ../../../../../features/agent/...`), czyli import cross-feature (ten sam wzorzec co `mapManualCallError`). Przenieść oba do `shared/` lub `core/` przy najbliższej okazji (nie blokuje).
+- **[Minor] `dial-cooldown.ts` — brak własnego specu** Cała logika (restart `start()` w trakcie, wyczyszczenie interwału na `onDestroy`, zejście do 0 i `clear()`, deadline vs. tick) jest testowana tylko pośrednio przez spec supervisora. Brak testu wycieku: „po destroy komponentu nie zostaje aktywny interwał" (`vi.getTimerCount() === 0`). Dodać `dial-cooldown.spec.ts` na fake timers.
+- **[Nit] `dial-cooldown.ts:17-27`** `start()` po `onDestroy` założyłby nowy interwał bez właściciela. W obu komponentach chroni to `takeUntilDestroyed` w `callRecord`, więc ryzyko teoretyczne, ale tani guard (`destroyed` flaga) zamyka klasę.
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `app-update.service.ts` `hasUnsavedInput` (~l.157-166)** Fałszywe trafienia: `input.ng-dirty` obejmuje także pola filtrów/wyszukiwarek (dirty po wpisaniu), a wstępnie wypełniony edytor `contenteditable` (np. cytat odpowiedzi w `email-contact.component.html:259`, `adhoc-email-modal.component.html:236`) blokuje reload mimo braku zmian użytkownika. Konsekwencja jest łagodna (baner zamiast auto-reloadu, zgodnie z komentarzem), ale reload jest wtedy zawsze ręczny na stronie e-mail; zaakceptowalne, warto odnotować w tickecie. Brak trafień dla ukrytych/zamkniętych komponentów jest poprawny, bo `@if`/`@defer` nie trzyma ich w DOM; natomiast elementy w `<dialog>` zamkniętym, ale wyrenderowanym, i `hidden`/`display:none` będą liczone (DOM-only) — dodać `:not([hidden])` nie ma sensu bez `checkVisibility()`, więc zostawić i udokumentować.
+- **[Minor] `hasUnsavedInput`** Selektor `[contenteditable="true"]` pomija `contenteditable=""`, `contenteditable` bez wartości i `plaintext-only` (też edytowalne). Użyć `[contenteditable]:not([contenteditable="false"])`. Koszt dwóch `querySelectorAll` jest pomijalny (wywoływane tylko przy błędzie chunka i kliknięciu), więc bez obaw o wydajność.
+- **[Minor] `campaign-contacts.component.html:~172-195` (fokus)** `[disabled]="callingRecordId() !== null"` nadal jest ustawione w trakcie żądania, więc przycisk, który wywołał błąd, w części przeglądarek traci fokus zanim zacznie się cooldown; `aria-disabled` zachowuje fokus tylko w samym cooldownie. Kryterium „fokus zachowany" jest więc spełnione połowicznie. Poprawka: w trakcie żądania też użyć `aria-disabled` + guard w `callRecord` (już jest) zamiast `disabled`, albo po `finalize` przywrócić fokus na przycisk wiersza (`recordId`). Dotyczy także panelu agenta (zachowanie sprzed zmiany, nie regresja).
+- **[Minor] Dostępność odliczania** Plusem: tekst „N s" jest `aria-hidden`, a `aria-label` zmienia się co sekundę bez regionu `aria-live`, więc czytnik nie jest spamowany. Minus: zmiana nazwy sfokusowanego przycisku bywa w NVDA/JAWS doczytywana, a ogłoszenie początku pauzy opiera się wyłącznie na toaście ostrzeżenia. Rozważyć stały `aria-label` w trakcie pauzy („Wybieranie wstrzymane, spróbuj za chwilę") i jeden komunikat na starcie, a licznik zostawić tylko wizualnie.
+- **[Minor] Supervisor: cooldown jest globalny dla wszystkich wierszy** (jeden `DialCooldown` na komponent, przyciski w każdym wierszu liczą w dół jednocześnie i każdy ma własny `aria-label` odświeżany co sekundę). To poprawne semantycznie (blokada agenta jest per konto), ale przy 50-100 wierszach to 50-100 aktualizacji DOM/s; sensowne jest ograniczenie renderu licznika do wiersza, który wywołał błąd, a pozostałym dać tylko `aria-disabled` bez licznika.
+- **[Nit] `nginx-spa.conf:11-17`** `try_files $uri =404` jest domyślnym zachowaniem prefiksowego location ze `root`, ale zmiana jest dobra: brakujący `/i18n/xx.json` zwraca 404 zamiast `index.html` z 200 (wcześniej Transloco dostawał HTML i błąd parsowania). `^~` jest poprawne (regex `\.(js|css|...)$` nie obejmuje `.json`, więc konfliktu nie ma). `gzip` działa (`application/json` jest na liście), ETag/Last-Modified domyślnie włączone, więc `no-cache` daje 304. Dodać do komentarza, że `/i18n/` bez końcowego `/` spada do SPA fallback (bez znaczenia, nikt tak nie woła).
+- **[Nit] Testy `app-update.service.spec.ts`** Test (f) sprząta `document.body.innerHTML` na końcu, ale nie w `finally`/`afterEach`; przy nieudanej asercji zaśmieci kolejne testy. Przenieść do `afterEach`. Brak testu „blokada znika między kliknięciami" (patrz Major wyżej) oraz asercji, że `requestReload` w trybie potwierdzenia nie przeładowuje po `dismiss()`.
+- **[Nit] i18n** Parytet 4 języków zachowany (`confirmMessage/confirmRefresh/cancel`), forma bezosobowa/bezpośrednia spójna z resztą. PL: „Odświeżyć mimo to?" OK. Diakrytyki poprawne.
+
+### ✅ Positive Observations
+- (d) świadomie bez rozróżnienia 503 proxy vs problem+json: decyzja zgodna z zasadą właściciela (wynik nieznany = nie dzwonić ponownie), z testem i komentarzem — słuszne, bo content-type łatwo podrobić/utracić przez proxy.
+- Przepięcie panelu agenta na `DialCooldown` jest behawioralnie równoważne (ten sam deadline, ten sam interwał 500 ms, ta sama kolejność: start cooldownu przed toastem); testy FE-180 zielone bez zmian. Kolejność pól (`destroyRef` przed `new DialCooldown(...)`) poprawna w obu komponentach.
+- `callRecord` guarduje po `cooldownSeconds() > 0`, więc `aria-disabled` nie jest jedyną blokadą; test sprawdza brak żądania i brak automatycznego ponowienia.
+- `manual-call-error.spec.ts` pokrywa granice `parseRetryAfterSeconds` (0, ujemne, ułamek, data HTTP, limit 30) niezależnie od komponentów.
+- Nginx: `nginx -t` przechodzi, `^~` poprawnie wybrane, komentarz o pułapce `add_header`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawny, zwarty zakres z dobrymi testami i bez regresji panelu agenta; do poprawy przed zamknięciem głównie stan potwierdzenia reloadu (nieaktualny komunikat po zniknięciu blokera, „Anuluj" zamyka cały baner, podatność na dwuklik) oraz brak specu `DialCooldown` i niepełne zachowanie fokusu.
+
+---
+
+## Re-review: FE-181 — 2026-12-05
+
+Weryfikacja: `npm run lint` 0 błędów (10 ostrzeżeń no-console spoza diffu), `format:check` OK, `npm test` 111 plików / 1553 testy zielone. Brak odwołań do usuniętego klucza `callRetryIn` (tylko `callPaused`, parytet pl/en/de/uk OK, stary import `agent/services/manual-call-error` nigdzie nie został).
+
+### Status poprzednich uwag
+- Major (nieaktualne potwierdzenie): naprawione — `requestReload` przy każdym kliknięciu sprawdza blokery (brak blokad → reload od razu), TTL 10 s zerowany przez `cancelReload()`. OK.
+- × w trybie potwierdzenia: `cancelReload()`, baner zostaje. OK. Ponowne kliknięcie „Odśwież" po anulowaniu wchodzi w potwierdzenie od nowa (timer czyszczony, `confirmEnteredAt` ustawiany ponownie) — spójne.
+- Dwuklik: 500 ms okna ignorowania. OK.
+- `aria-disabled` zamiast `disabled`: klawiatura (Enter/Space) i klik nadal wywołują `callRecord`, ale blokują go guardy (`callingRecordId`, `cooldownSeconds`, w panelu agenta także `isAvailable`). Przyciski są `type="button"`, poza `<form>`, więc submit nie wchodzi w grę. W panelu agenta `[disabled]="!isAvailable()"` zostaje (świadomie). OK.
+- Stały `aria-label` (`callPaused`), licznik tylko w wierszu z 503 (`cooldownRecordId`), przeniesienie do `shared/utils` z `dial-cooldown.util.spec.ts` i guardem `destroyed`: OK.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `app-update.service.ts` konstruktor (listener `input`)** Listener na `document` w fazie capture nigdy nie jest zdejmowany. Dla serwisu `providedIn: 'root'` w aplikacji to akceptowalne (życie = życie strony), a koszt to jedno `closest()` na zdarzenie `input` (pomijalny). Problem jest w testach: każdy `TestBed.resetTestingModule()` tworzy nowy serwis i dokłada kolejny listener na ten sam globalny `document` (wyciek między testami, test (f) robi to w pętli). Poprawka: `inject(DestroyRef).onDestroy(() => doc.removeEventListener('input', handler, true))` z nazwaną funkcją.
+- **[Minor] `app-update.service.ts` (`confirmTimer`)** Timer 10 s nie jest czyszczony przy destroy serwisu (tylko w testach istotne) i przy ścieżce „blokady zniknęły → `reload()`" po wcześniejszym `cancelReload` nie ma stale timera — OK; przy `dismiss()` czyszczony. Wystarczy dopisać cleanup w tym samym `onDestroy`.
+- **[Minor] `hasUnsavedInput` + `editedEditors`** Edytor liczy się dopiero po zdarzeniu `input`, więc kopia robocza przywrócona programowo (np. z autozapisu/localStorage) nie blokuje auto-reloadu — świadomy kompromis, wart jednej linijki w komentarzu. `data-reload-safe` nie jest nigdzie użyty (martwy punkt rozszerzenia); dodać go na polach filtrów list albo usunąć do czasu użycia.
+- **[Nit] `campaign-contacts.component.ts`** `cooldownRecordId` nie jest zerowane po końcu odliczania; bez skutku (warunek wymaga `cooldownSeconds() > 0`), ale czytelniej zerować razem z licznikiem.
+- **[Nit] Stan „w trakcie żądania" z `aria-disabled`** Czytnik nie dostaje już natywnego „niedostępny" na pozostałych wierszach w trakcie żądania, tylko `aria-disabled`; to poprawne, a wiersz wywołujący ma `aria-busy`.
+
+### ✅ Positive Observations
+- Wszystkie poprzednie uwagi (Major + 3 Minor + nity) zaadresowane, każda z testem; brak dryfu zakresu.
+- Guardy w `callRecord` pokrywają `aria-disabled` w obu komponentach, więc nie ma obejścia przez klawiaturę.
+- Styl `[aria-disabled='true']` spójny z `:hover:not(...)`; kontrast wiersza z cooldownem zachowany.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — poprawki są kompletne i poprawne, bez blockerów; do domknięcia drobny cleanup listenera `input`/timera w `onDestroy` serwisu (głównie dla izolacji testów).
+
+---
+
+## Review: FE-155 (odporność klienta WebSocket) — 2026-12-05
+
+Zakres: `core/services/websocket.service.ts` (+spec), `agent-desktop.component.ts` + 5 specow, `supervisor-dashboard.component.html` (gałąź `feature/fe-155-be-274-ws-heartbeat`, zmiany niezacommitowane). Zgodność z BE-274 sprawdzona (`WebSocketConfig`, `application.yml`, `04-backend.md`, `nginx-local-demo.conf`). Weryfikacja: `npm run lint` 0 błędów (10 istniejących ostrzeżeń), `format:check` OK, `npm test` 109 plików / 1526 testów zielone. Bez weryfikacji w przeglądarce.
+
+### 🐛 Bugs / Critical Issues
+_Brak blokerów._ Zweryfikowane i poprawne:
+- `heartbeatOutgoing=30000` / `heartbeatIncoming=10000` / `heartbeatToleranceMultiplier=3` zgodne z CONNECTED `heart-beat:10000,30000` (stompjs 7.3.0 `stomp-handler.js`: pinger co `max(30000, sy=30000)`, ponger co `max(10000, sx=10000)`, zamknięcie po `delta > 30 s`, czyli realnie 30-40 s). Serwer zamyka po 90 s ciszy klienta = 3 pingi zapasu. `sx=0` wyłącza kontrolę (stary backend bez pętli rozłączeń).
+- Zamknięcie przez ponger idzie ścieżką `onWebSocketClose` → `noteConnectionEnded` → `scheduleReconnect` (test z prawdziwym `Client` i fałszywym socketem to potwierdza).
+- Nazwy pól payloadu (`messageId`, `agentId`, `status`, `statusSince` jako ISO string przy `write-dates-as-timestamps: false`) zgodne z backendem.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **[Major] Odpowiedź na pytanie agenta o `CALL_INCOMING` / `CONTACT_ASSIGNED` (`incoming-call-alert.service.ts:171-205`, `:342-364`, `contact-tab.store.ts:191` `openTab`)** Zdublowane zdarzenia bez klucza NIE są w pełni bezpieczne:
+  - `CALL_INCOMING` (`handleCallIncoming`): drugi egzemplarz trafia w `applyEnrichedDataIfTabExists` (istnieje karta PHONE o tym contactId) i tylko aktualizuje nazwę: brak drugiej karty/dzwonka. OK dopóki karta istnieje. Jeśli karta została już zamknięta (zakończona rozmowa, ACW zapisane), spóźniony duplikat otwiera nową kartę i uruchamia dzwonek dla zakończonego połączenia.
+  - `CONTACT_ASSIGNED` PHONE (`handleContactAssigned`): brak jakiegokolwiek sprawdzenia istnienia. `openTab` nie deduplikuje po `contactId`, a `softphoneService.incomingCall` bezwarunkowo ustawia sesję na `RINGING` (`softphone.service.ts:336`), więc duplikat w trakcie rozmowy dałby drugą kartę i zresetowanie sesji ACTIVE → RINGING plus dzwonek. Gałąź async (`handleAsyncContactAssigned`) ma `exists` i jest idempotentna.
+  - Ocena: to luka istniejąca przed FE-155, a głównym źródłem duplikatów było podwójne subskrybowanie (teraz naprawione) oraz re-delivery z `ContactAssignmentMonitor`. Nie blokuje FE-155, ale warto założyć OSOBNY ticket (P2, S): idempotentny `handleContactAssigned` (guard `tabs().some(contactId)` lub aktywna sesja softphone dla tego contactId, jak w gałęzi async) i guard w `handleCallIncoming` na zamknięty contactId (`ContactTabStore.closedLog` już istnieje). Nie dodawać klucza dedupe dla tych typów w `wsEventDedupeKey` (po `contactId`): wzbogacone drugie `CALL_INCOMING` jest legalne i musi przejść.
+
+### 🔧 Improvements & Suggestions
+- **[Minor] `websocket.service.ts:~355` (konfiguracja klienta) — `heartbeatStrategy`** Nie ustawiono (domyślnie `TickerStrategy.Interval`). Pinger klienta to `setInterval` w wątku strony: w ukrytej karcie (intensive throttling Chrome, ~1 timer/min po 5 min) ping idzie co ~60 s, czyli zapas względem progu 90 s to tylko ~30 s (jeden zgubiony/opóźniony ping = zamknięcie sesji agenta z aplikacją w tle). Ponger (`setInterval`) nie ma wariantu Worker w 7.3.0, ale on tylko opóźnia wykrycie (ramki serwera i tak aktualizują `_lastServerActivityTS`). Poprawka: rozważyć `heartbeatStrategy: TickerStrategy.Worker` (pinger w workerze, bez throttlingu); w repo nie ma CSP (`grep` po nginx i `index.html` pusty), ale gdyby CSP doszło, Worker z blob wymaga `worker-src blob:`. Sprawdzić w przeglądarce (karta w tle >10 min) przed decyzją; udokumentować wybór w komentarzu przy stałych.
+- **[Minor] `websocket.service.ts:~528` `unregisterTopic`** Mapa `subscriptions` per sesja pozwala dziś bezpiecznie anulować uchwyt (anulowanie dotyczy bieżącej sesji; mapa jest czyszczona przy zmianie sesji). Zostawianie żywej subskrypcji do rozłączenia (zdarzenia dalej płyną do `events$`, wyciek do końca sesji) jest teraz zbędne. Propozycja: `unregisterTopic` robi `this.subscriptions.get(d)?.unsubscribe()` + `delete`. Brak wycieku między sesjami (map czyszczona w `onConnect`/`disconnect()`; logout→login OK, `disconnect()` czyści `subscriptions`, `deduper`, `_extraTopics`) — to uwaga o czystości, nie o błędzie.
+- **[Minor] `websocket.service.ts:~374` `resetSubscriptions(this.connectedAt !== null)`** Poprawne (UNSUBSCRIBE idzie przed ponownym subskrybowaniem, więc restart `sub-0` nie anuluje nowych; sprawdzone w kodzie stompjs), ale zależy od niejawnej inwariantu "`connectedAt` jest null po zakończeniu sesji" (`noteConnectionEnded` na każdej ścieżce, w tym TOKEN i zignorowane zamknięcie starego klienta). Nawet przy złamaniu inwariantu skutek jest łagodny (zbędny UNSUBSCRIBE na pustej sesji). Dodać do komentarza, że kolejność "reset przed subscribe" jest kluczowa, i test na nią (patrz niżej).
+- **[Minor] `wsEventDedupeKey` (`websocket.service.ts:~73-92`) — `AGENT_STATUS_CHANGED`** Klucz `agentId+status+statusSince` nie zawiera `reason` (BE-210, np. `PRESENCE_TIMEOUT`) ani `statusSince` jest pochodną DB. A→B→A: `statusSince` różni się przy każdej zmianie, więc nic nie ginie; różni agenci: `agentId` w kluczu, OK. Ryzyko pozostaje tylko wtedy, gdy backend wyśle ten sam status z tym samym `statusSince`, ale inną `reason` (kolejne zdarzenie z innym powodem zostanie zgubione). Dodać `reason ?? ''` do klucza (tanie, bezpieczne) albo potwierdzić w BE, że to niemożliwe.
+- **[Minor] Testy — `websocket.service.spec.ts` (blok `heartbeat`, ~linia 81 diffu)** Test "heartbeat" sprawdza tylko wartości konfiguracji na mocku klienta. Test z prawdziwym `Client` i `FakeSocket` (dobry pomysł, fałszywy zegar poprawnie użyty) sprawdza tylko stronę odbiorczą; `FakeSocket.send()` ignoruje ramki, więc nie ma asercji, że klient FAKTYCZNIE wysyła `\n` co 30 s (to jest druga połowa kontraktu z BE-274: bez tego serwer zamknie sesję po 90 s). Dodać: zapis ramek w `FakeSocket.send`, po CONNECTED z `heart-beat:10000,30000` przesunąć zegar o 30 s i oczekiwać `'\n'`; oraz asercję nagłówka `heart-beat:30000,10000` w ramce CONNECT. Dodać też przypadek `heart-beat:0,0` (brak zamknięcia po długiej ciszy).
+- **[Minor] Testy — `displayState` w komponentach** `supervisor-dashboard.component.html` przeszedł na `displayState()`, ale nie ma testu banera w komponencie nadzorcy (ani debouncowanego `isOffline` w agent-desktop z prawdziwym serwisem); mocki `displayState` w 5 specach tylko dopasowują typ. Dodać jeden test supervisora (`displayState` DISCONNECTED → baner `role="status"`, FORBIDDEN → `role="alert"`).
+- **[Nit] `supervisor-dashboard.component.html:3-4` i `agent-desktop.component.ts:~162`** Mieszanie źródeł: `isTerminal()`/`renewingSession()` czytają surowy stan, a treść banera `displayState`. W praktyce różnica trwa <= 1,5 s i terminalne stany są natychmiastowe (poprawnie: `setState` omija debounce), więc bez skutku, ale warto dodać jeden komentarz przy `isTerminal`, albo wystawić `displayTerminal` obok `displayState`.
+- **[Nit] `setState` (`websocket.service.ts:~766`)** Timer czyta `connectionState()` w chwili odpalenia, więc może pokazać `CONNECTING` bez wcześniejszego `DISCONNECTED` ("łączenie..." zamiast "utracono połączenie"): zachowanie sensowne, ale nieopisane w Javadoc `displayState`. Timer nie ma cleanupu przy zniszczeniu serwisu (root, żyje z aplikacją) i `disconnect()`/każdy stan nieprzejściowy go czyści; setTimeout poza strefą jest zgodny z zoneless (zapis signala).
+- **[Nit] `TASKS-FRONTEND.md`** Wiersz FE-155 (linia ~123) nadal ⬜, a wpis FE-152 już odwołuje się do "FE-155 ✅"; zaktualizować po zamknięciu ticketu. W `application.yml` komentarz BE-274 zaleca "incoming 20000": klient ma 10000 (poprawnie, 10 s = `sx`), więc zaktualizować komentarz po stronie BE.
+- **[Nit] Prettier/konwencje** Format OK, standalone/signals zachowane (`displayState` jako `asReadonly()`, brak BehaviorSubject), brak nowych ostrzeżeń lint w zmienionych plikach.
+
+### ✅ Positive Observations
+- `EventDeduper`: ograniczony (500 kluczy + okno 5 min), kolejność wstawiania jako LRU, odświeżanie wygasłego klucza przesuwa go na koniec; `clear()` przy `disconnect()` zapobiega przeciekowi między tenantami/logowaniami.
+- `subscribeOnce` + mapa per sesja eliminuje podwójne handlery (przyczynę duplikatów) bez ryzyka anulowania nowej subskrypcji przez stary uchwyt `sub-0`; komentarz wyjaśnia dlaczego.
+- Pojedynczy zapis `connectionState` przez `setState`, debounce tylko w stronę "pogorszenia", wszystko inne natychmiast; logika (`isDown`, fallback na polling, `ngOnInit` supervisora) celowo zostaje na surowym stanie, co jest zgodne z wymaganiem.
+- Kontrakt `onReconnect` z FE-152 opisany w komentarzu; brak drugiego sygnału, więc resync nie odpala się podwójnie.
+- Testy używają fałszywego zegara, a test martwego łącza używa prawdziwego klienta stompjs (nie tylko mocka): prawdziwa wartość regresyjna.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — poprawna, zgodna z BE-274 implementacja heartbeatu, subskrypcji i debounce bez blokerów; do domknięcia: test wysyłanego PING-a klienta, decyzja o `TickerStrategy.Worker` dla kart w tle oraz osobny ticket na idempotencję `CONTACT_ASSIGNED` (PHONE) / `CALL_INCOMING` po zamknięciu karty.
+
+---
+
+## Re-review: FE-155 (po poprawkach) — 2026-12-05
+
+Zakres: `websocket.service.ts` + spec, `supervisor-dashboard.component.spec.ts` (nowy), `supervisor-dashboard.component.html`. Testy ukierunkowane przez `npx ng test --watch=false --include=...` (surowy `vitest run` nie działa bez buildera Angulara): 2 pliki, 109 testów zielone.
+
+### Weryfikacja poprawek
+1. `heartbeatStrategy: TickerStrategy.Worker` — OK, komentarz o CSP `worker-src blob:` i fallbacku jest poprawny. Ścieżka Worker NIE jest pokryta testem (jsdom nie ma `Worker`), patrz uwaga M1.
+2. `unregisterTopic` — OK: `get(d)?.unsubscribe()` w try/catch + `delete`, temat nie wraca po reconnect, ponowny `registerTopic` działa (test to sprawdza).
+3. Klucz dedupe z `reason` (pusty string gdy brak) — OK, test z innym `reason`.
+4. Komentarz przy `resetSubscriptions` o kolejności "reset przed subscribe" — OK, wyjaśnia restart id od `sub-0`.
+5. Javadoc `displayState` (CONNECTING bez wcześniejszego DISCONNECTED) — OK.
+6. Nowe testy (unregisterTopic, `invocationCallOrder`, dedupe/reason, kontrakt BE-274 na prawdziwym `Client` + `FakeSocket`: CONNECT `heart-beat:30000,10000`, pierwszy ping po ~30 s, `0,0` bez zamknięcia po 10 min) — OK, merytoryczne.
+7. `supervisor-dashboard.component.spec.ts` — OK (CONNECTED ukryty mimo surowego DISCONNECTED; role/aria-live dla DISCONNECTED i FORBIDDEN).
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ (Duplikaty CALL_INCOMING/CONTACT_ASSIGNED — poza zakresem, FE-186.)
+
+### 🔧 Improvements & Suggestions
+- **[Minor] M1 — ścieżka `TickerStrategy.Worker` bez weryfikacji.** Jedyna realna zmiana funkcjonalna tej rundy nie ma żadnego testu ani ręcznej weryfikacji w przeglądarce (test kontraktu działa na fallbacku Interval). Przed merge: jedna ręczna próba w Chrome (karta w tle >5 min, w DevTools widać worker z blob, brak zamknięcia sesji po ~90 s). Opcjonalnie test z atrapą `globalThis.Worker`.
+- **[Minor] M2 — asercja `expect(typeof Worker).toBe('undefined')`** w teście kontraktu jest krucha (padnie, gdy środowisko testowe kiedyś dostarczy `Worker`); wystarczy komentarz albo `vi.stubGlobal('Worker', undefined)`.
+- **[Nit] N1 — `unregisterTopic` dla destynacji pokrywającej się z kanałem użytkownika** (`/topic/user/{id}/events`, `/topic/tenant/{id}/agents`) anulowałby subskrypcję rdzenną (mapa `subscriptions` jest wspólna). Dziś nikt tak nie robi; ewentualnie guard lub zdanie w Javadoc.
+- **[Nit] N2 — dokumentacja niezamknięta:** `TASKS-FRONTEND.md` (FE-155 nadal ⬜) oraz komentarz BE-274 w `application.yml` ("incoming 20000" vs klient 10000) — zaktualizować przy zamknięciu ticketu.
+
+### ✅ Positive Observations
+- Wszystkie 7 poprawek zaimplementowano dokładnie i z testami, w tym test kolejności przez `invocationCallOrder` i test "nowa sesja nie robi unsubscribe starych uchwytów".
+- Test kontraktu BE-274 sprawdza obie połowy (nagłówek CONNECT i faktyczny ping co 30 s) oraz przypadek `0,0`.
+
+### Summary
+⭐⭐⭐⭐½ (4,5/5) — wszystkie uwagi z pierwszego przeglądu domknięte poprawnie i z testami; zostaje niezweryfikowana w przeglądarce ścieżka Worker (minor) i drobne nity.
+
+## Review FE-187 — WS Instant: epoch seconds + ISO (core/utils/server-instant.ts + consumers) — 2026-12-06
+
+Zakres: uncommitted diff vs develop (14 plików + server-instant.ts/spec + queue-state.service.spec). Uruchomione: server-instant.spec, websocket.service.spec, queue-state.service.spec (121 testów zielone), prettier --check na zmienionych plikach (OK).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Helper poprawny dla formatów z golden files (1793787330.123456000 -> 1793787330123, ISO .123456Z -> .123 przez Date.parse; ten sam klucz dedupe). -0, 0, ujemne, Infinity, NaN, granica 1e11 obsłużone bez wyjątków.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **queue-state.service.ts:19 / queue-panel.component.ts:71** (major) Cichy fallback `waitingSince -> new Date()`: element kolejki, którego czasu nie da się sparsować, pokazuje się jako "0:00" i przy każdym QUEUE_UPDATE licznik startuje od nowa. Agent widzi fałszywy, zaniżony czas oczekiwania (dla wiadomości w SLA to zła informacja), a regresja formatu (np. Jackson 3 zmieni kształt na coś nieoczekiwanego) będzie niewidoczna. Fix: `console.warn` (raz na batch/typ błędu) w QueueStateService + rozważyć render "—" zamiast 0:00 (QueueItem.waitingSince: Date | null). Fallback jest zdublowany w panelu (`?? this.now()`), po normalizacji w serwisie panel nigdy go nie dotknie — usunąć jedno z dwóch.
+- **queue-panel.component.ts:70** (minor) `getWaitingTime(waitingSince: unknown)` kasuje typowanie, mimo że `QueueItem.waitingSince` jest już `Date`. Zostawić `Date`.
+- **server-instant.ts:7 (`ServerInstant = string | number`)** (minor) Typ niczego nie wymusza: helper przyjmuje `unknown`, a nic nie blokuje `new Date(x)` / `as string` na polu `ServerInstant`. Rzeczywista ochrona to przejście przez normalizację w jednym punkcie (jak w QueueStateService). Rozważyć branded type albo ESLint `no-restricted-syntax` na `new Date(<ServerInstant>)`; przynajmniej sygnatura `parseServerInstant(value: ServerInstant | Date | null | undefined)` zamiast `unknown`.
+
+### 🔧 Improvements & Suggestions
+- **server-instant.ts:12 (NUMERIC_STRING)** (minor) Akceptacja numerycznych stringów jest niepotrzebna (Jackson pisze liczbę, nie string) i zmienia semantykę: `"2026"` (które `Date.parse` czyta jako rok 2026) staje się 2026 sekund = 1970-01-01T00:33:46Z. Backend nie wysyła takich ISO, więc ryzyko niskie, ale to nowa niespodzianka w publicznym helperze. Usunąć gałąź (YAGNI) albo ograniczyć do ciągów z kropką/>=9 cyfr.
+- **server-instant.ts:49** (nit) `Math.round(n*1e6)` zaokrągla w górę sub-µs (np. .9999996 -> kolejna ms), a `Date.parse` ISO obcina. Dla Instant z µs (Linux/Java 21) różnica nie występuje (ns=000), double i tak nie niesie ns. Dodać do komentarza, że to świadome i że równoważność z ISO obowiązuje dla precyzji do µs.
+- **supervisor-dashboard.component.ts:86** (minor) Garbage `break_started_at` -> 0 min bez śladu. Źródło to REST (ISO), więc niski priorytet, ale `console.warn` jak wyżej.
+- **Kompletność konsumentów** (info) Golden files mają jeszcze daty: `timestamp` (każda koperta), `receivedAt` (CONTACT_MESSAGE_RECEIVED), `lastContacts[].startedAt` (CALL_INCOMING). W FE brak konsumentów runtime (grep: tylko typy), więc nic nie pominięto; `lastContacts[].startedAt` i `WsEvent.timestamp` warto otypować jako `ServerInstant`, żeby przyszły konsument nie zrobił `new Date()`. `core/models/contact.model.ts` i modal kontaktu to REST (ISO), poza zakresem.
+- **Testy** (minor) Stałe z golden są przepisane ręcznie; brak przypadku `1793787330.123456000` (statusSince z `-reason.json`) i `receivedAt` 1793787329.000123 oraz testu, że wartości w specu = pliki golden (np. kopia JSON fixture). Brak testu queue-state dla garbage (fallback) i testu regresji FE-155 z wejściem `number` w parze z `string` jest — OK (websocket.service.spec).
+- **Styl** (nit) supervisor-metrics.model.ts: brak pustej linii po imporcie; websocket.service.ts: dziwnie złamany docblock ("+\n *    `reason`").
+
+### ✅ Positive Observations
+- Heurystyka sekundy/ms z uzasadnieniem w komentarzu, zaokrąglenie do µs przed ×1000 rozwiązuje realny błąd float (…122.9998), potwierdzone testem.
+- Klucz dedupe po normalizacji do ms: number i ISO dają ten sam klucz w oknie przejściowym; dwa momenty w tej samej ms to zamierzona kolizja (ten sam epizod).
+- Helper nie rzuca, zwraca null; AgentStatusService zachowuje logikę "późna odpowiedź nie cofa statusu".
+- Konsolidacja trzech lokalnych parserów w jeden moduł; testy 121/121 zielone, Prettier czysty.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Poprawny, dobrze przetestowany helper i komplet konsumentów; do poprawy cichy fallback "0:00" w kolejce (major, brak sygnału błędu), luźne typy i zbędna ścieżka numerycznych stringów. Brak blockerów; gotowe do /verify po poprawce majora (lub świadomej akceptacji).
+
+## Re-review FE-187 — po poprawkach — 2026-12-06
+
+Uruchomione: server-instant, websocket.service, queue-state.service, queue-panel specs (137/137 zielone); `npm run lint` 0 errors (10 warningów no-console, wszystkie pre-existing).
+
+### Status uwag
+- Major (cichy fallback 0:00): ZAMKNIĘTE. `waitingSince: Date | null`, jeden warn na batch (N/M + próbka <=40 znaków), panel "—" (aria-hidden) + sr-only "Czas oczekiwania nieznany", styl muted. Jeden fallback.
+- Typ `getWaitingTime(Date | null)`: ZAMKNIĘTE. Sygnatura `ServerInstant | Date | null | undefined`: ZAMKNIĘTE.
+- Numeric strings -> null: ZAMKNIĘTE. Typy `WsEvent.timestamp`, `lastContacts[].startedAt`: ZAMKNIĘTE.
+- Fixtures vs golden: ZAMKNIĘTE (sprawdzone: receivedAt 1793787329.000123, lastContacts 1793692800.25 / 1793363445, waitingSince 1793787240.25 / 1793787000, statusSince .5 i .123456 - zgodne).
+- Nity (komentarz zaokrąglenia, linia, docblock): zamknięte.
+
+### 🔧 Uwagi nowe (wszystkie nit/minor)
+- **eslint.config.js:42** Reguła `no-restricted-syntax` nie daje false positive (lint 0 errors), komunikat czytelny. Ograniczenie: łapie tylko bezpośrednie `new Date(x.prop)`; destrukturyzacja/zmienna pośrednia ją omija - to guardrail, nie gwarancja. Nazwy pól `receivedAt`/`assignedAt` są też w REST (ISO) - jeśli ktoś tam użyje `new Date(m.receivedAt)`, reguła go zablokuje (fałszywy alarm tylko teoretycznie; dziś brak trafień). Komunikat mógłby wspomnieć o `// eslint-disable-next-line` dla REST.
+- **websocket.service.ts:87** Cast `statusSince as ServerInstant | null | undefined` jest bezpieczny (parser waliduje typ w runtime, `unknown` i tak by przeszedł), ale pozorny - można go usunąć, jeśli parametr zostanie `unknown`; zostawienie nie szkodzi.
+- **i18n** Klucz `agent.desktop.queueWaitUnknown` w pl/en/de/uk, parytet OK. Tłumaczenia poprawne gramatycznie ("Czas oczekiwania nieznany", "Wait time unknown", "Wartezeit unbekannt", "Час очікування невідомий"); uk "невідомий" (m.) zgodne z "час" (m.).
+- **Usunięty test panelu** (surowe wartości do panelu) uzasadniony: kontrakt panelu to teraz `Date | null`, a normalizację pokrywa queue-state.spec (golden, ISO, garbage + 1 warn); dodany test dla "—" i sr-only.
+- **queue-state.service.ts:23** `raw[items.findIndex(...)]` czytelnością ustępuje prostemu `find`; nit.
+
+### Summary
+⭐⭐⭐⭐⭐ (4.5/5) — Wszystkie uwagi domknięte, brak blockerów i majorów; zostały tylko nity. Gotowe do /verify.
+
+---
+
+## Review: FE-188 top-navbar sun icon SVG path — 2026-12-07
+
+### 🐛 Bugs / Critical Issues
+_None identified._ (`frontend/src/app/shared/components/top-navbar/top-navbar.component.html:205`) Poprawka jest właściwa: po łuku `a.996.996 0 000-1.41` brakowało komendy `c` przed `-.39-.39-1.03-.39-1.41 0z`, więc parser SVG traktował kolejne liczby jako niejawne powtórzenie łuku (zniekształcony ostatni promień słońca). Nowy fragment `...000-1.41c-.39-.39-1.03-.39-1.41 0z` jest identyczny z oryginalnym wzorem Material i symetryczny do pozostałych promieni. To jedyne wystąpienie tego wzorca w `frontend/src` (grep). Trzeci promień ma `a.996.996 0 000-1.41-.996.996 0 00-1.41 0z` (niejawny drugi łuk z ujemnym rx) — to oryginalna, poprawna notacja Material (rx jest brane jako wartość bezwzględna), nie wymaga zmiany.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **top-navbar.component.html:204** Ikona dekoracyjna ma `aria-hidden="true"` — OK; upewnić się, że przycisk nadrzędny ma `aria-label` (poza zakresem diffu).
+- Wizualna weryfikacja w przeglądarce (motyw jasny/ciemny, ikona słońca) nie została wykonana w tym przeglądzie — warto rzucić okiem przy /verify.
+
+### ✅ Positive Observations
+- Zmiana minimalna (jeden znak), bez efektów ubocznych.
+
+### Summary
+⭐⭐⭐⭐⭐ 5/5 — poprawna, minimalna poprawka ścieżki SVG.
+
+---
+
+## Review: FE-189 sekrety webhooka Meta (social-integrations component/service/model, i18n pl/en/de/uk, specs) — 2026-12-07
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Kontrakt z BE-299 zgodny: `PUT /api/integrations/{id}/webhook-secrets`, body `{appSecret, verifyToken}` (null = bez zmian, "" = wyczysc), odpowiedz 200 + `SocialIntegrationDto` (flagi `appSecretConfigured`/`verifyTokenConfigured`), limit 512 (`maxlength`), ADMIN; WhatsApp connect wysyla `appSecret`/`verifyToken` tylko gdy niepuste.
+
+### ⚠️ Security Concerns
+_None blocking._ Sekrety: tylko w sygnalach `*Input`/`whatsapp*`, zerowane przy `close` dialogu i po sukcesie, nigdy w URL/toastach/console; `autocomplete="new-password"`, nigdy nie prefillowane; SKIP_ERROR_TOAST + generyczny toast bledu.
+
+### 🏗️ Architecture / Pattern Violations
+- **social-integrations.component.ts:~300 (openSecretsDialog) + html:~558** [Wazne, a11y] `showModal()` jest wolane synchronicznie zaraz po `secretsIntegration.set(...)`, a cala zawartosc dialogu (w tym `<h2 id="secrets-dialog-title">`) jest w `@if (secretsIntegration())` i renderuje sie dopiero przy nastepnym CD. Skutki: (1) przy pierwszym otwarciu fokus ladowal na "Anuluj" (jedyny wtedy fokusowalny element), nie na pierwszym polu; (2) `aria-labelledby` wskazuje na nieistniejacy element w chwili otwarcia, wiec czytnik nie ogloszy nazwy dialogu; (3) przy kolejnym otwarciu przez chwile widac stara integracje. Testy tego nie lapia, bo `showModal` jest zamockowany. Fix: renderowac tytul/formularz bez `@if` (z `integration?.`), albo wywolac `showModal()` po CD (`afterNextRender`/`ChangeDetectorRef.detectChanges()` przed `showModal`) i ustawic `autofocus` na pierwszym polu; zerowac `secretsIntegration` w `onSecretsDialogClosed`.
+
+### 🔧 Improvements & Suggestions
+- **component.ts:`secretsRequest`** [Drobne] Trimowanie: dla App Secret (token Meta, bez spacji) i przy wklejaniu z konsoli (koncowy newline/spacja) jest pragmatyczne i poprawne. Dla Verify token ("dowolny ciag") trim zmienia wartosc wzgledem tego, co uzytkownik wpisze w konsoli Meta, jesli celowo uzyl spacji na brzegach (malo prawdopodobne). Input z samych bialych znakow daje cicho `null` (bez zmian), Save zostaje disabled bez komunikatu. Akceptowalne; dodac krotka wzmianke w hincie ("biale znaki na brzegach sa usuwane") albo walidacje. Test dla whitespace-only brakuje.
+- **html: przyciski oka (3-4 miejsca)** [Drobne, a11y] Jednoczesna zmiana `aria-label` ("Pokaz/Ukryj wartosc") i `aria-pressed` daje podwojny stan ("Ukryj wartosc, wcisniety"). Uzyc stalej etykiety + `aria-pressed`, albo zmiennej etykiety bez `aria-pressed`. Dwa przyciski w tym samym dialogu maja identyczna nazwe — dodac nazwe pola ("Pokaz App Secret"). Wzorzec zgodny z istniejacym przyciskiem access tokena, wiec spojnosc vs poprawnosc — do decyzji.
+- **html:~575 `<code aria-labelledby=...>`** [Drobne] `aria-labelledby` na elemencie bez roli jest ignorowane; uzyc `role="textbox" aria-readonly` albo `<input readonly>` (latwiejsze zaznaczanie), lub zwykly tekst.
+- **component.ts:`copyWebhookUrl`** [Drobne] `setTimeout` bez czyszczenia (zmiana sygnalu po zniszczeniu komponentu — nieszkodliwe); zmiana etykiety przycisku bez regionu live (czesciowo pokryta toastem).
+- **component.ts:`webhookUrl()`** [Drobne] URL oparty na `window.location.origin` jest poprawny tylko, gdy UI jest serwowane z tego samego publicznego hosta co API (w dev = localhost:4200, za proxy moze byc inny host niz publiczny dla Meta). DTO ma pole `webhookUrl` — rozwazyc preferowanie go, gdy niepuste, albo dodac w hincie, ze adres musi byc publicznie dostepny (HTTPS). Sciezki `/api/webhooks/{facebook|instagram|whatsapp}` zgodne z `SocialWebhookController`.
+- **html: ostrzezenie `config-warning`** [Drobne] Widoczne tez dla rol bez akcji naprawczej (isAdmin() false). Praktycznie GET jest ADMIN-only, wiec nieistotne; mozna ukryc dla nie-adminow.
+- **maxlength** [Drobne] `[attr.maxlength]` ucina wklejone >512 znakow bez komunikatu; walidacja `trim().length > 512` w formularzu WhatsApp jest martwa przy tym atrybucie.
+- **i18n de.json** [Drobne] "Geheimnis/Webhook-Geheimnisse/Integrationsgeheimnis" brzmi sztucznie; w kontekscie Meta naturalniej "Webhook-Secrets", "Kein Secret fuer die Integration" (spojnie z "App Secret"). PL/EN/UK poprawne i spojne; parytet 27 kluczy OK; `common.optional` istnieje w 4 jezykach. Kosmetyka: "Speichern..." vs istniejaca konwencja wielokropka.
+- **Testy** [Drobne] Brak: whitespace-only -> null; wipe na `onSecretsDialogClosed()`; oba pola wyczyszczone naraz; sciezka bez `navigator.clipboard`; asercja `SKIP_ERROR_TOAST` w service spec; `Object.defineProperty(navigator, 'clipboard')` nie jest przywracany (przeciek miedzy testami). Testy dialogu a11y/fokus nieobecne (mock `showModal`).
+
+### ✅ Positive Observations
+- Poprawna semantyka null/""/wartosc w jednym `computed` (`secretsRequest`), `clear` ma pierwszenstwo nad wpisanym tekstem i zeruje input; checkbox "Usun zapisany sekret" tylko gdy skonfigurowany; Save disabled bez zmian.
+- Wskaznik konfiguracji = ikona + tekst (nie sam kolor); ostrzezenie `role="note"`.
+- Blokada zamkniecia (Esc/Cancel) w trakcie zapisu; `takeUntilDestroyed`; OnPush + signals + standalone; brak hardkodowanych tekstow.
+- Wipe sekretow na `close` (takze Esc), WhatsApp connect nie psuje istniejacego flow (pola opcjonalne `undefined`).
+
+### Wyniki weryfikacji
+- `npm run build` (z `version:generate`): OK (tylko istniejace ostrzezenia budzetu/CommonJS, zadne z social-integrations; scss 10.6 kB < 12 kB).
+- `ng test --include='src/app/features/integrations/**/*.spec.ts'`: 3 pliki, 42 testy zielone.
+- eslint + prettier --check dla `features/integrations` i `public/i18n`: czysto.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Zgodne z kontraktem BE-299, poprawna semantyka sekretow i higiena danych; do poprawy a11y dialogu (render po `showModal`, fokus/nazwa) oraz drobne luki w testach.
+
+### Re-review FE-189 — 2026-12-07
+
+- **W1 (a11y dialogu)**: ZAMKNIETE. `cdr.detectChanges()` przed `showModal()`, tytul/powloka poza `@if`, fokus na `#secrets-app-secret`, `secretsIntegration` zerowane w `onSecretsDialogClosed`. Powrot fokusu: karty sa `@for ... track card.platform`, a zapis sekretow nie wola `loadIntegrations()`, wiec przycisk-wyzwalacz nie jest re-renderowany (element w DOM zostaje) — fokus wraca poprawnie (dodatkowo natywny powrot z `<dialog>`). Test kolejnosci (tytul + input istnieja wewnatrz mocka `showModal`) realnie asertuje zachowanie.
+- **Drobne**: ZAMKNIETE — hint trim/whitespace, staly `aria-label` + `aria-pressed`, `<input readonly>` z labelem, timer czyszczony w `destroyRef.onDestroy`, URL z DTO z fallbackiem na origin, hint HTTPS, walidacja >512 (`role=alert`, blokuje Save/connect), DE, nowe testy.
+- **Regresje**: klucze `showSecretLabel`/`hideSecretLabel` — brak odwolan w `src` i `public` (grep czysty). Feedback kopiowania dla widzacych: nadal widoczny (etykieta przycisku "Kopiuj" -> "Skopiowano" na 2 s) + sr-only live region; usuniecie toasta OK. Blad kopiowania nadal toastem.
+- **Weryfikacja**: testy integracji 3 pliki / 53 zielone; eslint i prettier czyste; `npm run build` OK (chunk social-integrations 53,7 kB, bez nowych ostrzezen).
+- **Uwaga (nit, nie blokuje)**: test "wipe on close" wola handler bezposrednio (mock `close` nie emituje zdarzenia `close`), wiec wiring `(close)` w szablonie nie jest pokryty.
+
+### Summary (re-review)
+⭐⭐⭐⭐⭐ 4.5/5 — wszystkie uwagi domkniete, brak blockerow; zostal jeden nit testowy.
+
+## Review: FE-190 — panel "Kontekst z bota" (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+### Bugs / Critical Issues
+_Brak blockerow._
+- **[Low] `ElevenLabsEscalationService.Enqueue.advance` + `voicebot-context.component.ts`** — kontekst eskalacji jest zapisywany przed redirectem i zakolejkowaniem (OK), ale `outcome=FALLBACK` (i etap VOICEBOT, gdy register-call padl) powstaje PO `updateQueueId` (status QUEUED). Routing poll moze przydzielic kontakt w tym oknie (szerszym przy retry zapisu etapow, 1-30 s); panel pobiera raz na montaz, wiec komunikat o awarii bota nie pojawi sie do przelaczenia karty. Fix: w BE zapisac outcome przed `updateQueueId` albo w FE jeden refetch po odebraniu.
+- **[Low] `voicebot-context.component.ts` `apply`** — retry zakonczony brakiem kontekstu lub 4xx ukrywa panel razem z fokusowanym przyciskiem; fokus spada na `body`.
+
+### Security Concerns
+_Brak nowych po stronie FE._ Stringi bota tylko przez interpolacje, `dir=auto` + `unicode-bidi: isolate`; cudzy kontakt nie jest renderowany (`view()` porownuje contactId, `switchMap` anuluje, remount po `current.id`). Istniejace (BE): `getContactEvents` przepuszcza dowolnego agenta, gdy `contact.agentId == null`, a metadane zawieraja teraz PII rozmowy.
+
+### Architecture / Pattern Violations
+_Brak._
+
+### Improvements & Suggestions
+- **[Follow-up] `agent-desktop.component.html` (komentarz przy `app-voicebot-context`)** — transfer tworzy nowy kontakt (`transferredFromContactId`) bez etapu VOICEBOT, wiec odbiorca transferu nie zobaczy kontekstu takze po bridge. Poza AC FE-190; osobny ticket i doprecyzowanie komentarza.
+- **[Low] layout** — panel pojawia sie po odpowiedzi, czyli w trakcie dzwonienia zweza softphone (do 24rem), przyciski sie przesuwaja; przy wolnym zadaniu wiersz ladowania miga takze dla polaczen bez bota.
+- **[Low] a11y** — `role="status"` wstawiany razem z trescia bywa nieogloszony; pojawienie sie kontekstu nie jest anonsowane.
+- **[Low] testy** — brak: bindowania `null` dla karty konsultacji, `SKIP_ERROR_TOAST` w `ContactService.getContactEvents({silent})`, przekazania fokusu po retry, klasyfikacji 408/429. Zbedna pusta linia w `agent-desktop.tabs.spec.ts` przy `let getContactEvents`.
+- Niezweryfikowane: uklad w przegladarce (wymagane przez DoD).
+
+### Positive Observations
+- Ochrona przed stale data dwuwarstwowa (computed `view` + `switchMap`) i pokryta testami, takze przed tickiem.
+- Opozniony wiersz ladowania, timeout, rozroznienie bledow trwalych; parytet i18n pl/en/de/uk.
+- Skroty klawiszowe (Ctrl+Alt, `?`, Esc) i fokus softphone bez zmian.
+
+### Summary
+4/5 — mozna commitowac; specy celowane 85/85, prettier czysty; ticket zamknac dopiero po sprawdzeniu na zywo.
+
+## Review: FE-191 sekcja „Transkrypt” w contact-detail-modal (niezacommitowane, feature/elevenlabs-poc) — 2026-12-08
+
+Uruchomione: specy modala i `ContactService` 35/35, ESLint i Prettier czyste na zmienionych plikach. Bez sprawdzenia w przeglądarce.
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+_None identified._ Treść idzie przez `textContent`; `contactChange$` anuluje spóźnione odpowiedzi.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **[Low] [component.html, stan loading]** `role="status"` montowany razem z `aria-label`, bez treści: czytnik zwykle nic nie ogłosi. Tekst `loadingTranscript` powinien trafiać do stałego `.transcript-notice`.
+  - **Status:** ✅ Naprawione (2026-12-08). Live region `.transcript-live` (`sr-only`, `role="status"`) montowany razem z dialogiem, przed stanami transkryptu; ogłasza ładowanie, stan pusty i brak uprawnień. Czytnika ekranu nie sprawdzano ręcznie.
+- **[Low] [component.html]** `section` i wewnętrzny `role="region"` mają tę samą nazwę (dwa punkty orientacyjne „Transkrypt”). Można użyć `role="group"` na obszarze przewijanym.
+  - **Status:** ✅ Naprawione (2026-12-08). Obszar przewijany to `role="group"` z własną nazwą (`transcriptContent`).
+- **[Low] [component.ts loadTranscriptions]** 404 i inne trwałe 4xx pokazują „Ponów” (email preview rozróżnia to przez `emailPreviewRetryable`).
+  - **Status:** ✅ Naprawione (2026-12-08). Wspólne `isRetryableStatus` z email preview: trwałe 4xx bez „Ponów”, 408/429/5xx/0 z ponowieniem.
+- **[Low] [i18n transcriptEmpty]** „nie powstał lub został usunięty” jest nieprecyzyjne dla świeżej rozmowy, zanim dojdzie webhook post-call lub transkrypcja nagrania.
+  - **Status:** ✅ Naprawione (2026-12-08). Tekst obejmuje świeżą rozmowę (pl/en/de/uk).
+- **[Low] testy** Nowe `takeUntil` dla events i related nie mają testu (mocki zwracają `of([])`); przetestowane jest tylko nagranie i transkrypt.
+  - **Status:** ✅ Naprawione (2026-12-08). Testy anulowania `events` i `related` przy przejściu na powiązany kontakt.
+
+### Co widzi AGENT
+- Kontakt własny: transkrypt. Kontakt bez agenta: modal się otwiera, sekcja pokazuje brak uprawnień, ale nagranie tej rozmowy nadal można odtworzyć (reguła `/recording`, poza zakresem ticketu). Cudzy kontakt (z historii klienta lub „ostatni kontakt”): `getContact` zwraca 409, więc cały modal jest w stanie błędu, z dwoma toastami (istniało wcześniej).
+
+### Positive Observations
+- `takeUntil(contactChange$)` na events, related i recording jest poprawne (przed `catchError`); naprawia realne ryzyko pokazania nagrania poprzedniego kontaktu. Pozostawiony `relatedLoading=true` po anulowaniu jest niewidoczny i nadpisywany.
+- Obsługa `speaker=null` i `language=null` zgodna z kontraktem; 403/409 bez ponawiania i bez toastu.
+- Klucze i18n kompletne w pl/en/de/uk; testy sprawdzają dokładny tekst, brak HTML, spóźnioną odpowiedź i fokus po ponowieniu.
+
+### Summary
+4/5 — można commitować; ticket zamknąć po sprawdzeniu w przeglądarce (także 640x480).
+
+---
+
+## Review: FE-192 (sidenav rekurencyjne podmenu, supervisor.routes.ts, strona-szkielet Voicebot, i18n pl/en/de/uk) — 2026-12-09
+
+Uruchomiono: `ng test --include=**/sidenav.component.spec.ts` (12 testów zielone), `prettier --check` (zmienione pliki + i18n) i `eslint` (sidenav, routes, strona voicebot) — czyste.
+
+### 🐛 Bugs / Critical Issues
+- **F1 (średni, prawdopodobny) `supervisor.routes.ts` trasa `ai-config` → dziecko `path: ''` bez własnego `data`** — dziecko z pustą ścieżką dziedziczy `data` rodzica (rodzic jest bezkomponentowy; `paramsInheritanceStrategy: emptyOnly`), a więc także `breadcrumb: 'nav.settingsAiConfig'`. `BreadcrumbService.buildBreadcrumbs` dopisuje okruszek dla każdej trasy z `data.breadcrumb`, więc na starym adresie `/supervisor/settings/ai-config` powstanie zdublowany „Konfiguracja › Konfiguracja AI › Konfiguracja AI”. Strona „Podsumowania rozmów” nie ma też okruszka o własnej nazwie. Poprawka: dziecku `''` nadaj `data: { breadcrumb: 'nav.settingsAiSummaries', roles: ['ADMIN'] }` (wtedy ścieżka to „Konfiguracja AI › Podsumowania rozmów”). Do weryfikacji w przeglądarce, bo nie ma testu okruszków dla tej trasy.
+
+### ⚠️ Security Concerns
+- **Role (zweryfikowane w kodzie):** rodzic `settings` (`SUPERVISOR`,`ADMIN`) → `ai-config` (`ADMIN` + `roleGuard`) → `voicebot` (własne `roles:['ADMIN']` + `roleGuard`). SUPERVISOR wpisujący adres bezpośrednio trafia na `/forbidden` na poziomie rodzica `ai-config`; dziecko `''` nie ma własnego guarda, ale jest chronione guardem rodzica (Angular uruchamia go przy aktywacji rodzica). Stary adres `/supervisor/settings/ai-config` działa (`pathMatch: 'full'`). Backend i tak egzekwuje ADMIN (BE-321, `/api/supervisor/ai-config`), więc to defense-in-depth. SUPER_ADMIN nie wchodzi w `/supervisor/settings` (rodzic nie ma tej roli) — spójne z OD-14.
+- Filtr nawigacji (`filterNavItemsByRole`) jest rekurencyjny, więc SUPERVISOR nie widzi ani grupy, ani linku Voicebot.
+
+### 🏗️ Architecture / Pattern Violations
+- **F2 (średni) testy nie wykryją usunięcia guarda ani roli z trasy:** brak jakiegokolwiek testu tras (`supervisor.routes`). Kryterium akceptacji „SUPERVISOR na `/…/voicebot` zostaje przekierowany” oraz „stary adres nadal otwiera podsumowania” nie są pokryte; usunięcie `canActivate: [roleGuard]` z `ai-config` lub `voicebot` zostawia wszystkie testy zielone. Dodaj `RouterTestingHarness`/`Router.navigateByUrl` ze stubem `AuthService.getUserRole()`: SUPERVISOR → `/forbidden` dla `/supervisor/settings/ai-config` i `/…/voicebot`, ADMIN → komponenty (lazy), stary adres → `AiConfigComponent`.
+- **F3 (niski) pusta asercja w teście „SUPERVISOR sees neither…”:** `navItems()` zawiera klucze i18n (`label: 'nav.configuration'`), nie napisy „Konfiguracja”, więc `nav.find(i => i.label === 'Konfiguracja')` zwraca `undefined`, lista `labels` jest pusta i `not.toContain('Konfiguracja AI')` przechodzi zawsze. Realnie działa tylko `JSON.stringify(nav)).not.toContain('voicebot')` (łapie trasę z małej litery). Napraw: szukaj po `'nav.configuration'`/`'nav.settingsAiConfig'`. Brak też testu DOM dla SUPERVISOR i testu trybu zwiniętego.
+
+### 🔧 Improvements & Suggestions
+- **F4 (niski) aktywnej gałęzi nie da się zwinąć:** `aria-expanded = isSectionExpanded || isChildActive`, więc na `/voicebot` kliknięcie grupy, ArrowLeft i Escape są efektem pustym (wpis w zbiorze znika, ale `isChildActive` trzyma gałąź otwartą, `aria-expanded` pozostaje `true`). Zachowanie odziedziczone z poziomu 1, ale przy trzech poziomach jest bardziej widoczne; Escape „zwróć fokus na grupę” działa, „zwiń” nie. Zaakceptuj świadomie albo trzymaj stan „ręcznie zwinięte” oddzielnie od automatycznego rozwijania.
+- **F5 (niski) klawiatura:** `onNavKeydown` ok (strzałki góra/dół, prawo/lewo na grupie, Escape; stan zwinięty nie renderuje podmenu, więc nie ma ukrytych celów fokusu). Brakuje: ArrowLeft na liściu → fokus na grupę-rodzica (wzorzec drzewa WAI-ARIA), Home/End, `aria-controls`. Handler opiera się na selektorach DOM i `.click()` — kruche przy zmianie klas BEM. Escape zbiera najbliższe `.sidenav__submenu`, więc na liściu poziomu 2 zwija grupę poziomu 2 (właściwie).
+- **F6 (niski) zwinięty sidenav:** podmenu (każdy poziom) nie jest renderowane w trybie ikon, jak dotąd; ikony „Konfiguracja” podświetla `section-active` także dla gałęzi zagnieżdżonej (rekurencyjne `isChildActive`). Nie da się jednak wejść na Voicebot bez rozwinięcia sidenava (kliknięcie przycisku grupy cicho przestawia zbiór `expandedSections`, bez widocznego skutku) — jak inne grupy, ale kryterium „aktywna pozycja w zwiniętym sidenavie” spełnione tylko na poziomie grupy. Brak testu.
+- **F7 (niski) strona-szkielet w buildzie produkcyjnym:** ADMIN zobaczy aktywną pozycję „Voicebot” prowadzącą do pustej strony z samym nagłówkiem, dopóki FE-193 nie wejdzie. Wydawać razem z FE-193 albo ukryć pozycję (flaga) do tego czasu. Strona nie ma stanu pustego/opisu.
+- **F8 (niski) i18n:** klucze `nav.settingsAiSummaries` i `nav.settingsAiVoicebot` są w komplecie we wszystkich czterech plikach (pl, en, de, uk), w tych samych miejscach. Uwagi: (a) uk „Голосовий бот” jest poprawne, ale reszta pliku uk zostawia „voicebot” po angielsku (`voicebotContext`, hinty konfiguratora przepływów, ok. linii 1961), więc terminologia jest niespójna — uzgodnić jedną nazwę; (b) tytuł strony „Konfiguracja AI” (`supervisor.settings.aiConfig.title`) nie pasuje już do pozycji menu „Podsumowania rozmów” — rozważyć zmianę tytułu/okruszka; (c) niemiecka etykieta „Gesprächszusammenfassungen” jest długa jak na wcięcie trzeciego poziomu (16 px + ikona) — sprawdzić ucinanie przy szerokości sidenava na 1366 px.
+- Logika aktywności: zastąpienie `RouterLinkActive` w podmenu przez `isLinkActive()` (odczyt `currentUrl()` wymusza re-ewaluację w OnPush, `router.isActive(..., exact)`) zachowuje semantykę dotychczasowego `exact: true`; regresji dla innych grup nie widzę (liście bez `children` renderują się tak samo, `isChildActive` dalej oparte na dokładnym dopasowaniu). Linki poziomu 1 nadal używają `RouterLinkActive` — dwa mechanizmy obok siebie; rozważ ujednolicenie.
+
+### ✅ Positive Observations
+- Rekurencyjny `ng-template` z `ngTemplateOutlet` zastępuje powielony markup, głębokość sterowana kontekstem `level`; `expandActiveBranch` rozwija całą ścieżkę do aktywnej trasy.
+- Stary adres zachowany przez dziecko `''` z `pathMatch: 'full'`; ścieżka `voicebot` ładowana leniwie z własnym `roleGuard`.
+- Testy faktycznie sprawdzają `aria-expanded`, `aria-current` (dokładnie jedna aktywna pozycja), rozwijanie obu poziomów i przepływ klawiaturowy (ArrowRight → ArrowDown → Escape z fokusem).
+- Selektor `app-voicebot-page`, OnPush, standalone, Transloco — zgodnie z zasadami frontendowymi.
+
+### Summary
+⭐⭐⭐½ (3.5/5) — działająca, czytelna implementacja z poprawną ochroną ról; do poprawy przed zamknięciem: zdublowany okruszek na starym adresie (F1) oraz testy tras/guardów (F2) i pusta asercja (F3).
+
+### Status poprawek FE-192 (2026-12-09)
+- **F1 — ✅ naprawione.** Dziecko `''` trasy `ai-config` ma własne `data: { breadcrumb: 'nav.settingsAiSummaries', roles: ['ADMIN'] }`. Test (`supervisor.routes.spec.ts`) sprawdza `BreadcrumbService`: stary adres → `role.supervisor › nav.configuration › nav.settingsAiConfig › nav.settingsAiSummaries`, voicebot → `… › nav.settingsAiVoicebot`.
+- **F2 — ✅ naprawione.** Nowy `frontend/src/app/features/supervisor/supervisor.routes.spec.ts` (prawdziwy `Router`, stub `AuthService.getUserRole`): SUPERVISOR → `/forbidden` dla `ai-config` i `ai-config/voicebot`; ADMIN dociera do obu; stary adres rozwiązuje się do `AiConfigComponent`, voicebot do `VoicebotPageComponent`.
+- **F3 — ✅ naprawione.** Asercja szuka po kluczach i18n (`nav.configuration`, `nav.settingsAiConfig`), sprawdza że lista dzieci nie jest pusta oraz brak linków `ai-config` i przycisku grupy w DOM dla SUPERVISORA. Test trybu zwiniętego nadal brak (patrz F6).
+- **F4 — ✅ naprawione.** Stan „zwinięte ręcznie” (`manuallyCollapsed`) jest oddzielony od automatycznego rozwijania; `isGroupOpen()` steruje `aria-expanded`, chevronem i renderem. Kolejna nawigacja ponownie otwiera gałąź z aktywną trasą. Ryzyko regresji niskie: grupy bez aktywnej trasy działają jak dotąd; test dla grupy z aktywną trasą (zwiń/rozwiń).
+- **F5 — ✅ naprawione.** ArrowLeft na liściu → fokus na przycisk grupy-rodzica, Home/End → pierwsza/ostatnia widoczna pozycja, `aria-controls` na przyciskach grup (tylko gdy grupa otwarta, `id` na `<ul>` submenu). Testy dodane. Handler nadal opiera się na selektorach DOM (świadomie, bez refaktoru).
+- **F6 — ⏸ bez zmian kodu.** Zwinięty sidenav nie renderuje podmenu (dla wszystkich grup, zachowanie istniejące); flyout to osobny zakres. Notatka dopisana w FE-193.
+- **F7 — ⏸ bez zmian kodu.** Strona-szkielet Voicebot musi zostać zastąpiona przed merge gałęzi (pozycja widoczna dla ADMIN-ów tenanta). Notatka dopisana w FE-193.
+- **F8 — ⏸ częściowo.** Nic nie przemianowano; pytanie o tytuł strony („Konfiguracja AI” vs „Podsumowania rozmów”) dopisane w FE-193. Uwagi (a) terminologia uk i (c) długość etykiety de przy 1366 px pozostają do sprawdzenia w przeglądarce.
+
+---
+
+## Review: FE-193 (strona Voicebot, serwis, dialog sekretu, i18n) — 2026-12-09
+
+Zakres: `voicebot-config.service.ts` (+spec), `pages/settings/voicebot/*`, klucze `voicebotConfig.*` (pl/en/de/uk), zmiany w TASKS-FRONTEND.md. Kontrakt: BE-321 + BE-322. Testy: 53/53 zielone (`ng test --include 'src/app/features/supervisor/**/*voicebot*.spec.ts'`), ESLint i Prettier czyste, parytet i18n 119/119 kluczy w czterech językach, zgodne placeholdery.
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-tool-secret-dialog.component.ts:217, 264]** (M1, prawdopodobny) `(cancel)="$event.preventDefault()"` nie gwarantuje, że `<dialog>` nie zamknie się natywnie. Chrome pozwala anulować `cancel` tylko raz bez aktywacji użytkownika; kolejny Esc zamyka dialog bez zdarzenia `closed`. Efekt: `revealed()` zostaje z sekretem, a `<input [value]="secret()">` pozostaje w DOM (ukryty), strona znów aktywna. To łamie wymóg „sekret nie zostaje w DOM po zamknięciu". Poprawka: nasłuchiwać `(close)` i emitować `closed` (albo ponownie wołać `showModal()`); dodać test wywołujący `dialog.close()` bezpośrednio. Obecny test (spec:424) sprawdza tylko `preventDefault`.
+- **[en/pl/de/uk.json `secrets.rotateConfirmPrevious`; en.json:3344]** (M2) Kopia obiecuje „unieważni go od razu / invalidates it at once", a BE-322 mówi: na innych instancjach do `voicebot.config-cache.ttl` (maks. 5 min). Wzmianka w nawiasie łagodzi, ale „od razu" zostaje; zmienić na „wkrótce (na wszystkich serwerach do kilku minut)". Analogicznie `endPreviousConfirm` („krótką chwilę") i `limit.hint` („działa od następnej rozmowy") — doprecyzować do „do kilku minut".
+- **[en/pl/de/uk.json `secrets.rotateConfirm`]** (M3) „Obecny będzie działał jeszcze 24 godziny" jest zaszyte na stałe, a okno to właściwość platformy (`voicebot.platform.tool-secret-grace`). Nie mówić liczby; wskazać datę z `previousToolSecretValidUntil` po rotacji (dialog już ją pokazuje).
+
+### ⚠️ Security Concerns
+- Sprawdzone, bez zastrzeżeń: sekret rotacji żyje tylko w `revealed` (signal) i `[value]` inputu dialogu; brak `localStorage`/`sessionStorage`, brak logowania (`LoggingService`/`ErrorHandler` nie dostają ciała odpowiedzi ani żądania), `onDestroy` czyści sygnał, serwis nie cache'uje, a `HttpErrorResponse` nie niesie ciała żądania. Klucz API i sekret webhooka są write-only (pole `password`, `autocomplete="new-password"`, reset po zapisie, nigdy nie wypełniane z GET).
+- **[voicebot-page.component.ts:483, 576–593; .ts:467]** (S1, niski) Pole sekretu webhooka nie jest czyszczone po `deleteConfig`/`reload()` ani po 409 (zostaje w pamięci i w polu). Wywołać `webhookSecret.reset('')` w `load()`/`applyConfig(c, true)` oraz przy `ngOnDestroy`.
+- **[copy-to-clipboard.ts:19–28]** (S2, niski) Fallback `execCommand` dokleja `<textarea>` do `document.body`, a przy otwartym modalnym `<dialog>` reszta strony jest `inert`; kopiowanie może się nie udać w kontekście niezabezpieczonym. Doklejać textarea do `document.activeElement?.closest('dialog') ?? body`. Schowek systemowy po kopiowaniu sekretu pozostaje poza naszą kontrolą; warto dodać zdanie w ostrzeżeniu dialogu.
+
+### 🏗️ Architecture / Pattern Violations
+- **[voicebot-page.component.ts:405–417, 503–511]** (A1) Po pierwszej rotacji w stanie pustym lokalny `config` jest łatany, a potem `applyConfig(c, false)` nie resetuje formularza. Formularz pokazuje limit 1 (domyślny), a serwer utworzył konfigurację bez limitu (`unlimited`); `isConfigured && !dirty` wyłącza „Zapisz" do pierwszej edycji. Admin może więc uznać, że limit 1 obowiązuje. Po pierwszym refreshu z `configured` zmieniającym się false→true wywołać `applyConfig(c, true)`, gdy formularz jest pristine.
+- **[voicebot-page.component.ts:287]** (A2) Nieznany `region` z serwera jest po cichu zamieniany na `US` i przy zapisie nadpisany. Lepiej zachować wartość i dodać ją jako opcję albo pokazać błąd.
+- **[voicebot-page.component.ts:610–612, html:37–41]** (A3) Przycisk „Wczytaj ponownie" przy 409 kasuje niezapisane zmiany bez dodatkowego potwierdzenia (kopia banera o tym informuje, więc akceptowalne). Rozważyć zachowanie edycji i pokazanie różnic.
+- **[voicebot-page.component.ts:221–224]** (A4) `urlsMissing` zapala się tylko gdy oba adresy są `null`; gdy brakuje jednego, wiersz znika bez wyjaśnienia (spec:534 pokrywa tylko oba). Pokazywać komunikat per wiersz.
+- **[voicebot-page.component.html:445–462]** (A5) Przycisk „Usuń konfigurację" jest aktywny także przy `aiAgentsAllowed=false` (reszta formularza read-only). Czy BE to dopuszcza, jest niezweryfikowane; jeśli tak, zostawić, jeśli nie, ukryć.
+
+### 🔧 Improvements & Suggestions
+- **[voicebot-page.component.ts:655–660]** (I1) Odliczanie 429: `setTimeout` jest czyszczony w `onDestroy` (OK, brak wycieku), ale: brak ogłoszenia dla czytników po odblokowaniu przycisku, `seconds*1000` > 2^31 ms przepełniłoby się (zabezpieczyć `Math.min`), a po odświeżeniu strony blokada znika (kolejny klik daje kolejne 429 i zużywa limit; BE liczy też nieudane próby). Zapisać `retryAfter` w stanie strony jest wystarczające, trwałość niepotrzebna.
+- **[voicebot-page.component.ts:620]** (I2) Fallback `3600` s przy braku `Retry-After`/`retryAfterSeconds` to zgadywanie; komunikat „za około 60 min" może wprowadzać w błąd. Użyć wariantu bez liczby.
+- **[voicebot-tool-secret-dialog.component.ts:240–242, 264]** (I3) A11y: Esc zablokowany świadomie (uzasadnione), ale warto dodać `aria-describedby` także na hint nagłówka oraz dopisać w `secretDialog.warning`, że Esc nie zamyka. Fokus po zamknięciu wraca na „Generuj/Rotuj" (dobrze), lecz gdy przycisk jest wtedy `disabled` (np. 429 tuż po), fokus ginie; fallback na nagłówek strony.
+- **[voicebot-page.component.html:15, 6–10]** (I4) Dwa regiony `role=status` (strona i dialog) oraz pill statusu; OK, ale `announcement` na stronie jest ustawiany także dla `notify()` z toastem, więc czytnik może ogłaszać dwukrotnie (toast + live region). Sprawdzić `NotificationService`.
+- **[voicebot-page.component.ts:64–99]** (I5) Cztery prawie identyczne funkcje walidujące (`noWhitespaceOrControl`, `headerSafe`, `noControlChars`, `integerValue`) — wynieść do wspólnego pliku z testami jednostkowymi.
+- **[voicebot-page.component.html]** (I6) Linie > 100 znaków w szablonie (Prettier nie sprawdza HTML w tym repo); zgodnie z regułą `printWidth: 100` warto sformatować.
+- **[TASKS-FRONTEND.md]** (I7) Status 🔧 jest poprawny, liczniki spójne (1/1/2). Notatka „nie oglądane w przeglądarce" — zostaje otwarte kryterium akceptacji. Ścieżka agenta w tickecie (`pages/voicebot-config/`) różni się od faktycznej (`pages/settings/voicebot/`) — poprawić.
+
+### ✅ Positive Observations
+- Wersja traktowana wyłącznie przez `?? null`, nigdy truthiness; test na `version: 0` (spec:208) i `version null` w stanie pustym.
+- Limit: `unlimited` XOR liczba jest budowany z `getRawValue()`; 0 zostaje 0 (nie `null`); pole liczby wyłączane w trybie „Bez limitu"; walidacja całkowita 0–1000; stany `limitIsZero` i `effectiveNote`.
+- Wszystkie żądania z `SKIP_ERROR_TOAST` i jedna klasyfikacja błędów (`classifyVoicebotError`): 409 (3 kody), 400 z mapą pól (komunikaty serwera nie są pokazywane), 429 z `Retry-After`/`retryAfterSeconds`; brak automatycznych ponowień, testy to potwierdzają.
+- Podwójne zatwierdzenie zablokowane; `takeUntilDestroyed` na każdym strumieniu; `OnPush`, standalone, signals, selektor `app-`.
+- `aiAgentsAllowed=false`: formularz wyłączony, sekcja sekretów ukryta (zgodnie z uwagą BE-322), ostrzeżenie `AI_AGENTS_NOT_ALLOWED` nie jest duplikowane.
+- Dobre a11y bazowe: etykiety, `aria-invalid`, `aria-describedby`, fokus na pierwsze błędne pole, nazwy przycisków kopiowania z treścią, jeden `h1`.
+- Parytet i18n 4 języków (w tym ukraiński) bez braków, kopia oparta na kodach ostrzeżeń z fallbackiem `warnings.unknown`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna, dobrze przetestowana implementacja bez blokerów architektonicznych; do poprawy przed merge: natywne zamknięcie dialogu z sekretem (M1) oraz niedokładna kopia o natychmiastowym unieważnieniu i stałych 24 h (M2, M3). Nie zweryfikowano w przeglądarce (rzeczywiste zachowanie Esc w Chrome/Firefox, kontrast, 1366 px).
+
+## Review: FE-194 Voicebot (test połączenia, karta wykorzystania) — 2026-12-10
+
+Zakres: niezacommitowane zmiany na `feature/tenant-voicebot-config` (strona voicebota, dwa nowe komponenty, serwis, SCSS, i18n x4). Kontrakty BE-329/BE-330 porównane z kodem backendu. Uruchomione: 2 pliki spec (95/95 zielone), eslint i prettier --check na zmienionych plikach bez uwag. Bez `ng build` (budżety) i bez przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-connection-test.component.ts:80–86; voicebot-page.component.ts:249, 672]** (M1, Major) Przeterminowany wynik testu po zmianie ZAPISANEJ konfiguracji. Wynik jest czyszczony tylko, gdy zmieni się `request`/`disabled`, a dla wartości zapisanych request to `{apiKey:null, agentId:null, region}`. Usunięcie konfiguracji (region `US` przed i po) zostawia „Połączenie działa: klucz ma dostęp do agenta” przy pustym formularzu. Tak samo po `reload()` po 409 (inny admin zmienił klucz/agenta) i po zapisie nowego limitu (`AGENT_LIMIT_BELOW_OURS` zostaje). Poprawka: input `configKey` (np. `usageRefreshKey()`/`version`) czyszczący `result`/`failure` i unieważniający żądanie w locie (`sent` porównywać także z kluczem). Dodać test „delete po udanym teście” i „zmiana wartości w trakcie żądania”.
+
+### ⚠️ Security Concerns
+_None identified._ Klucz trafia wyłącznie do ciała POST/PUT, brak storage i logów, `SKIP_ERROR_TOAST`, `hint` backendu nie jest renderowany, reguła zmiany regionu zgodna z backendem.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[voicebot-page.component.spec.ts:728]** (m1) Asercja fokusu `toMatch(/vb-api-key|^$/)` przechodzi także, gdy fokus nie został przeniesiony (body ma puste id). Oczekiwać dokładnie `vb-api-key` po `await fixture.whenStable()`.
+- **[voicebot-usage-card.component.ts:108; .html:11–16]** (m2) Każdy automatyczny poll (15 s) pokazuje spinner w „Odśwież” (zmiana szerokości przycisku, `aria-disabled` miga), a kliknięcie w trakcie jest po cichu ignorowane (`:85`). `loading` ustawiać tylko dla odświeżenia ręcznego; klik w trakcie pollu powinien oznaczyć je jako ręczne.
+- **[voicebot-connection-test.component.html:8]** (m3, a11y) Przy 429 natywne `disabled` zabiera fokus z przycisku, a odblokowanie nie jest ogłaszane. Użyć `aria-disabled` (guard w `run()` już jest). Stan „Testowanie...” też nie jest w live region.
+- **[voicebot-usage-card.component.html:111]** (m4) `role="alert"` dla błędu z tła przerywa czytnik; przy migotaniu błąd/sukces powtarza się. Dla `stale` wystarczy `role="status"`.
+- **[voicebot-usage-card.component.spec.ts]** (m5) Brak testów: `refreshKey` anuluje żądanie w locie i czyta od razu, `allowed` true→false czyści dane, timeout 10 s, ogłoszenie po ręcznym odświeżeniu, pułap backoffu. W spec strony (:885–895) `useRealTimers()` przenieść do `afterEach`.
+- **[public/i18n/en.json, uk.json]** (m6) en miesza „organisation” (nowe teksty) z „organization” (istniejące); uk miesza „Voicebot вимкнено” z „бота”/„голосового бота”.
+- **[voicebot-usage-card.component.ts]** (m7, nit) Gdy interceptor zwróci `EMPTY` (`SessionEndedError`), `inFlight`/`loading` zostają true; dziś nieszkodliwe (nawigacja niszczy komponent), `finalize` byłby odporniejszy.
+
+### ✅ Positive Observations
+- Polling: brak nakładania żądań (flaga niezależna od `Subscription`), sprzątanie timera, żądania i listenera w `onDestroy`, pauza przy ukrytej karcie, backoff z pułapem, 401 od razu na 5 min.
+- Błąd żądania testu jest oddzielony od wyniku testu; blokada 429 przeżywa zmianę wartości.
+- `equal` w `testRequest` zapobiega kasowaniu wyniku przez niezwiązane zdarzenia formularza.
+- i18n: 171 kluczy w każdym z 4 języków, zgodne placeholdery; nieznane kody ostrzeżeń i błędów mają fallback.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — solidna implementacja bez blokerów bezpieczeństwa; przed merge poprawić M1 (przeterminowany wynik testu), reszta drobna. Werdykt: APPROVE po poprawieniu M1.
+
+## Review: FE-195 przełącznik „Agenci AI” w panelu platformy — 2026-12-10
+
+Zakres: niezacommitowane zmiany w `features/tenants/` (nowy `tenant-ai-agents-toggle`, add/edit modal, lista, model, spec) i i18n x4. Kontrakt BE-320 porównany z kodem. Uruchomione: `tenant-ai-agents.spec.ts` (10/10), eslint i prettier --check bez uwag. Bez `ng build` i bez przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[tenant-edit-modal.component.ts, `save()` → `catchError`]** (M1, Major) Po nieudanym zapisie przełącznik jest cofany do `tenant().aiAgentsEnabled`, a toast mówi „Spróbuj ponownie”. Ponowne „Zapisz” nie ma już zmiany: brak potwierdzenia, pole pominięte w PATCH, toast sukcesu, agenci AI nadal włączeni (lub wyłączeni przy próbie włączenia). Administrator może uznać, że wyłączył uprawnienie. Przy błędzie sieci/timeoucie „wartość z serwera” jest ponadto tylko przypuszczeniem. Poprawka: usunąć `setValue` w `catchError` (lista nie jest odświeżana, więc stan w UI się nie zmienia; ponowienie znów pyta o potwierdzenie) i zmienić test „restores the server value…”. Jeśli cofnięcie ma zostać, toast musi mówić, że przełącznik przywrócono i zmianę trzeba zaznaczyć ponownie.
+
+### ⚠️ Security Concerns
+_None identified._ Endpoint `SUPER_ADMIN`, pole pomijane bez zmiany, nazwa tenanta w potwierdzeniu interpolowana bezpiecznie.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[i18n/en.json, de.json: `admin.tenants.aiAgents.help`, `confirmDisable`]** (m1) „new calls go to agents” / „neue gehen an Agenten” tuż po „AI agents” / „KI-Agenten” czyta się jak „trafią do agentów AI”. Użyć „human agents” / „menschliche Agenten” (pl i uk mają „konsultantów”).
+- **[shared/components/confirm-dialog]** (m2, a11y, zastane) `<dialog>` bez `aria-labelledby`/`aria-describedby`; fokus ląduje na „Zostaw włączonych”, więc czytnik może nie odczytać skutków. Dodać id na `.confirm-dialog__message` i `aria-describedby`.
+- **[tenant-ai-agents-toggle.component.scss]** (m3, a11y) Natywny input jest ukryty, a tor i kciuk to same tła: w `forced-colors: active` przełącznik i jego stan znikają. Dodać `@media (forced-colors: active)` z `border`/`background: CanvasText|Highlight`.
+- **[tenant-ai-agents-toggle.component.scss:1]** (m4) Tokeny motywu wewnątrz modala z zakodowanym białym tłem: w ciemnym motywie ciemny box w białym oknie. Czytelne; do obejrzenia na local-demo.
+- **[tenant-ai-agents.spec.ts]** (m5) Brak: błąd po potwierdzonym wyłączeniu + ponowne „Zapisz” (ujawniłoby M1); zdarzenie `cancel` na dialogu potwierdzenia (test Escape sprawdza tylko, że host nie robi `preventDefault`); Escape bez potwierdzenia zamyka modal; przełączenie dwa razy pomija pole; `afterEach(() => http.verify())`.
+- **[tenant-edit-modal.component.ts]** (nit, zastane) 5xx daje dwa toasty (interceptor + komponent, brak `SKIP_ERROR_TOAST`).
+- Poza zakresem FE (BE-320): `Tenant` nie ma `@Version` ani `@DynamicUpdate`, więc równoległy `PATCH /{id}/config` może przywrócić stare `ai_agents_enabled` (wąski wyścig, do osobnej weryfikacji).
+
+### ✅ Positive Observations
+- PATCH wysyła `aiAgentsEnabled` tylko przy zmianie; wyłączenie wymaga potwierdzenia, anulowanie przywraca przełącznik i nic nie wysyła.
+- Escape trafia do dialogu potwierdzenia i nie zamyka modala edycji.
+- Natywny checkbox z `role="switch"`, etykieta, `aria-describedby`, widoczny fokus, `prefers-reduced-motion`.
+- Komplet 8 kluczy w pl/en/de/uk, nazwy menu zgodne z `nav.*`; lista z backendu zawiera `ai_agents_enabled`.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — czysta, mała implementacja zgodna z kontraktem; przed merge poprawić M1. Werdykt: APPROVE po poprawieniu M1.
+
+## Review: FE-196 edytor IVR, węzeł VOICEBOT wg trybu bota — 2026-12-12
+
+Zakres: niezacommitowany diff `frontend/` + `ivr-editor.component.spec.ts`; porównane z `IvrEngineServiceImpl`, `ElevenLabsEscalationService`, `ElevenLabsStreamEndService`. Uruchomione: spec 13/13, eslint i prettier (ivr) bez uwag, parytet kluczy i placeholderów pl/en/de/uk (176 kluczy, zgodne). Bez `ng build` i przeglądarki.
+
+### 🐛 Bugs / Critical Issues
+- **[ivr-editor.component.ts, `canReachQueue`]** (Medium) Fałszywe ostrzeżenie `warnVoicebotEscalateNoQueue`. Po `escalate` backend kolejkuje także bez węzła `QUEUE_TRANSFER`: `PLAY_AUDIO` bez `next` (`IvrEngineServiceImpl:1635-1641`, `endAfterBot:1039-1041`; tak wygląda nowo dodany węzeł audio), `SET` bez `next` (`:1959-1962`), puste cele MENU/IF/SWITCH (`:1553-1558`), cykl (`StackOverflowError` w `resumeAfterBot`). Rozmówcę traci tylko `HANGUP` (OD-21). Poprawka: ostrzegać, gdy nie ma drogi do `QUEUE_TRANSFER` ORAZ osiągalny jest `HANGUP`. Implementacja jest zgodna z literą ticketu.
+- **[backend, IvrEngineServiceImpl.java:2126]** (poza zakresem FE, potwierdzone) `escalate` sprawdzane tylko `!= null`; edytor zapisuje `""` (`ivr-editor.component.ts:492-497`), więc `transitionToNextNode("")` → `fallbackToDefaultQueue`, a `queue_id` węzła jest pomijane. Poprawka: `hasTarget(escalateOpt)`; razem z nią zmienić `ASR_NLU.queueHint`, `ASR_NLU.escalate` i `warnVoicebotNoEscalate` w 4 językach.
+
+### ⚠️ Security Concerns
+_None identified._ Brak `innerHTML`, znaczniki usunięte z tłumaczeń.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[i18n `ASR_NLU.queueHint`]** (Low) Sugeruje, że kolejka węzła działa przy podłączonym `escalate`. W drzewach z edytora w trybie `ASR_NLU` nie jest używana wcale (`:2126-2130` tylko przy braku opcji).
+- **[ivr-editor.component.html, textarea promptu]** (Low) W `ASR_NLU` podpowiedź `$` nadal otwiera listę zmiennych, choć zmienne nie są podstawiane.
+- **[i18n `ELEVENLABS_AGENT.queueHint`]** (Low) Pomija, że po bocie kolejka węzła ma pierwszeństwo także przy ślepych końcach drzewa (`botQueueId`).
+- **[ivr-editor.component.ts, `voicebotWarnings` default]** (nit) Zapis w trakcie ładowania lub po błędzie trybu nie ostrzega o pustych wyjściach (świadome).
+- **[spec]** (Low) Brak testów: ślepy koniec `PLAY_AUDIO`/IF/SWITCH, zerwane odwołanie w środku ścieżki, `ASR_NLU` z podłączonymi wyjściami, `SKIP_ERROR_TOAST` w `getVoicebotMode`.
+
+### ✅ Positive Observations
+- Teksty trybu `ELEVENLABS_AGENT` zgodne z backendem (next/escalate/fallback, komunikat, powrót do 3 sesji).
+- Nieznane pola węzła (`bot_variables`) przechodzą przez spread w mapowaniu i edycji.
+- Przejście grafu odporne na cykle i zerwane odwołania; `aria-describedby` i `<dl>` poprawne.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — bez blokerów; do poprawy fałszywe ostrzeżenie o ścieżce `escalate`.
+
+## Re-review: FE-196 poprawki — 2026-12-12
+
+- Ostrzeżenie `escalate` (HANGUP osiągalny i brak kolejki), teksty ASR_NLU x4, brak `$` w prompcie ASR_NLU, testy: poprawne (spec 22/22, eslint, prettier). Uwag blokujących brak. ⭐⭐⭐⭐⭐ (5/5).
+
+## Review: FE-197 (zmienne `bot_*` w edytorze IVR, adres `save_data`) — 2026-12-13
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._ Brak `innerHTML`; ostrzeżenie o danych osobowych przy `bot_input_variables` jest.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[bot-name-list.component.ts:55-65, Low]** Nazwa odrzucona walidacją zostaje w polu, a "Zapisz" (blur, `change`, błąd) zapisuje drzewo bez niej i pokazuje sukces. Warto dodać ostrzeżenie przy zapisie albo nie czyścić uwagi użytkownika toastem sukcesu.
+- **[ivr-editor.component.ts, openModal/onSaveFailed, Low]** Po 400 przycisk "Zapisz" jest jeszcze `disabled`, więc `document.activeElement` to zwykle `body` i zamknięcie dialogu nie przywraca fokusu. Zapamiętać element przed `doSave()`.
+- **[ivr.service.ts:43-48, Low]** `SKIP_ERROR_TOAST` wycisza też status 0/403 i `detail` innych 4xx/5xx; zostaje tylko ogólne `errorSave`. Dla błędów bez pól `nodes.*` pokazać `detail` (`usableServerText`) lub komunikat sieci/uprawnień.
+- **[ivr-editor.component.spec.ts, Info]** Brak testu Escape/focusout listy `$` i powrotu fokusu z dialogu.
+
+### ✅ Positive Observations
+- Reguły kluczy i nazw wejściowych oraz jedyna blokada zapisu (`MATCHES_REGEX` + `${bot_`) zgodne 1:1 z `BotIvrVariables`; `bot_` odrzucany tylko przy dodawaniu.
+- Listy zachowane w trybie `ASR_NLU`/nieznanym; pusta lista nie jest wysyłana.
+- `setBotNames` po `nodeId`; lista `$` obsługiwana klawiaturą.
+- 127/127 testów dwóch spec, Prettier czysty, lint 0 błędów (10 ostrzeżeń).
+
+### Summary
+⭐⭐⭐⭐ (4.5/5) — bez blokerów; trzy drobne uwagi UX. Nie sprawdzono w przeglądarce (DoD).
+
+## Review: FE-198 (dane z IVR i od bota, voicebot-context) — 2026-12-14
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-context.component.ts, apply(), Medium]** Gdy na ekranie są dane, a kolejna odpowiedź jest `incomplete`, cały nowy wynik jest odrzucany. Scenariusz: 1. odczyt: etapy OK, handover 500 (widać dane bota); "Spróbuj ponownie": etapy 500, handover OK; pobrane dane IVR przepadają i panel dalej pokazuje stare. To samo przy odświeżeniu po CONTACT_ASSIGNED. Handover 403 (dostęp odebrany) razem z etapami 500 też zostawia stare dane. Poprawka: trzymać ostatnią wartość osobno dla każdego źródła (dla bieżącego `contactId`); błąd przejściowy zachowuje wartość źródła, 4xx ją czyści, sukces nadpisuje; scalać po tym. Dodać test.
+
+### ⚠️ Security Concerns
+_None identified._ Brak wycieku między kontaktami (switchMap + `view()` filtrujące po contactId + remount per karta), brak console/storage/innerHTML, `SKIP_ERROR_TOAST`, backend daje `no-store`.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[component.ts, konstruktor, Low]** 403 przy dzwonieniu leczy tylko CONTACT_ASSIGNED. Jeśli `agentId` zostanie ustawione dopiero przy odebraniu (`AgentCallController` -> `assignAgent`, bez eventu; CALL_INCOMING bez agentId), panel nie zapyta ponownie do przełączenia kart. Rozważyć reload przy przejściu karty w ACTIVE. Niezweryfikowane w działającym systemie.
+- **[component.html, .vbc__partial, Low]** Ostrzeżenie i retry są na końcu przewijanego panelu; przy długim streszczeniu konsultant nie zobaczy, że brakuje danych. Przenieść na górę `vbc__body`. `role="status"` wstawiany razem z treścią bywa nieodczytywany.
+- **[component.ts, apply(), Low]** Retry ze stanu `error` zakończony częściowym sukcesem: `retried` jest false przez `!applied.incomplete`, przycisk znika, fokus spada na `body`.
+- **[model.ts, toHandoverContext + html, Low]** Zapisany `reason/summary` (także z wcześniejszej sesji/transferu) ukrywa notę o awarii bota (`fallback && !hasText`), którą FE-190 pokazywał zawsze przy fallbacku.
+- **[component.ts, load(), Info]** CONTACT_ASSIGNED w stanie `loading` chowa wiersz ładowania na 400 ms i restartuje timeout.
+- **[model.ts / scss, Info]** Zmiana zachowania FE-190: klucze `collected_data` nie są już humanizowane, wszystkie wartości w foncie mono. Potwierdzić, że zamierzone.
+- **[spec, Info]** Brak testów: częściowy błąd z zamianą źródeł, dwa 500, 403 na handover przy odświeżeniu, spóźniona odpowiedź handover poprzedniego kontaktu.
+
+### ✅ Positive Observations
+- Izolacja błędów źródeł (`source()` + forkJoin), anulowanie starych żądań, subskrypcja WS z `takeUntilDestroyed` filtrowana po contactId.
+- Kontrakt zgodny z BE-345 (204 -> null, pola opcjonalne), klucze i18n spójne w pl/en/de/uk.
+- 37/37 testów spec, Prettier czysty, ESLint bez uwag dla komponentu.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — bez blokerów i bez ryzyka pomieszania klientów; przed commitem warto naprawić scalanie częściowych odpowiedzi.

@@ -62,6 +62,19 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
     // TelephonyAdapter implementation
     // =========================================================================
 
+    /**
+     * Same rules as the Twilio adapter: same number, started at most {@link #LOOKUP_CLOCK_SKEW_SECONDS} s before
+     * {@code since}, and not yet linked to a contact (a session with a contact is "already linked").
+     */
+    @Override
+    public CallLookup findOutboundCall(UUID tenantId, String to, Instant since) {
+        Instant lowerBound = since.minusSeconds(LOOKUP_CLOCK_SKEW_SECONDS);
+        boolean found = sessions.values().stream().anyMatch(s -> tenantId.equals(s.getTenantId())
+                && to != null && to.equals(s.getTo()) && s.getContactId() == null
+                && s.getStartedAt() != null && !s.getStartedAt().isBefore(lowerBound));
+        return found ? CallLookup.FOUND : CallLookup.NOT_FOUND;
+    }
+
     @Override
     public CallSession initiateCall(UUID tenantId, String from, String to, UUID agentId, UUID campaignId, UUID callbackId) {
         String callId = generateCallId();
@@ -143,6 +156,28 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
                 callId, updated.getTenantId(), updated.getAgentId(),
                 updated.getFrom(), updated.getTo()
         );
+    }
+
+    @Override
+    public void redirectCall(UUID tenantId, String callSid, String twiml) {
+        CallSession session = requireSession(callSid);
+        if (session.getStatus() == CallSession.CallStatus.ENDED || !tenantId.equals(session.getTenantId())) {
+            throw new TelephonyException(callSid, "Nie można przekierować połączenia: " + callSid);
+        }
+        log.info("[MockTelephony] Przekierowanie połączenia (bez efektu audio): callId={}, tenant={}",
+                callSid, tenantId);
+    }
+
+    @Override
+    public boolean isCallLive(UUID tenantId, String callSid) {
+        CallSession session = sessions.get(callSid);
+        return session != null && tenantId.equals(session.getTenantId())
+                && session.getStatus() != CallSession.CallStatus.ENDED;
+    }
+
+    @Override
+    public boolean hasActiveConference(UUID tenantId, String conferenceName) {
+        return false; // no audio, no conferences
     }
 
     @Override
@@ -633,7 +668,6 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
                     .queuedAt(now)
                     .startedAt(now)
                     .channelMetadata(metadata)
-                    .createdAt(now)
                     .build();
 
             contactService.insertContact(contact);

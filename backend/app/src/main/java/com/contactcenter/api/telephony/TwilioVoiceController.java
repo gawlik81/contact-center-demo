@@ -80,7 +80,9 @@ public class TwilioVoiceController {
      * @return JSON z polami {@code token} (JWT) i {@code identity} (agent identity)
      */
     @GetMapping("/features")
-    @PreAuthorize("hasAnyRole('AGENT', 'SUPERVISOR', 'ADMIN')")
+    // SUPER_ADMIN: the tenant edit dialog of the platform panel reads this non-sensitive flag to decide
+    // whether to show the per-tenant status callback field (without it every open ended in a 403 toast).
+    @PreAuthorize("hasAnyRole('AGENT', 'SUPERVISOR', 'ADMIN', 'SUPER_ADMIN')")
     @SecurityRequirement(name = "Bearer Authentication")
     @Operation(summary = "Feature flags modułu telefonii")
     public ResponseEntity<Map<String, Object>> getFeatureFlags() {

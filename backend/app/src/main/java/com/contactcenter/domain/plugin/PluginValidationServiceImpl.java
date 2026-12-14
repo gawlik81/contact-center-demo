@@ -6,15 +6,10 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Enumeration;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
@@ -37,6 +32,17 @@ class PluginValidationServiceImpl implements PluginValidationService {
 
     private static final long MAX_JAR_SIZE_BYTES = 50L * 1024 * 1024;
     private static final byte[] ZIP_MAGIC_BYTES = {0x50, 0x4B, 0x03, 0x04};
+    private final long maxUncompressedBytes;
+
+    PluginValidationServiceImpl() {
+        this(PluginContentDigest.MAX_UNCOMPRESSED_BYTES);
+    }
+
+    /** Test seam: a small cap makes the zip-bomb guard testable without a real 512 MiB archive. */
+    PluginValidationServiceImpl(long maxUncompressedBytes) {
+        this.maxUncompressedBytes = maxUncompressedBytes;
+    }
+
     private static final String META_INF_MANIFEST_ENTRY = "META-INF/plugin-manifest.json";
 
     @Override
@@ -164,40 +170,22 @@ class PluginValidationServiceImpl implements PluginValidationService {
      * wynik.
      */
     private ValidationResult checkChecksum(ZipFile zipFile, String expectedChecksumHex) throws IOException {
-        String actualChecksumHex = sha256OfEntriesExcludingManifest(zipFile);
+        // single shared definition, also used by the runtime integrity checks (PluginContentDigest)
+        String actualChecksumHex;
+        try {
+            actualChecksumHex = PluginContentDigest.ofZip(zipFile, maxUncompressedBytes);
+        } catch (PluginContentDigest.ContentTooLargeException e) {
+            log.warn("[PluginValidationService] JAR odrzucony - przekroczony limit rozmiaru po rozpakowaniu: {}",
+                    e.getMessage());
+            return ValidationResult.rejected("Plik JAR po rozpakowaniu przekracza maksymalny dozwolony rozmiar "
+                    + (e.getLimitBytes() / (1024 * 1024)) + " MiB (możliwa archiwum-bomba)");
+        }
         if (!actualChecksumHex.equalsIgnoreCase(expectedChecksumHex)) {
             return ValidationResult.rejected(
                     "Checksum mismatch: manifest.checksumSha256=" + expectedChecksumHex
                             + ", obliczony=" + actualChecksumHex);
         }
         return null;
-    }
-
-    private String sha256OfEntriesExcludingManifest(ZipFile zipFile) throws IOException {
-        List<String> entryNames = new ArrayList<>();
-        Enumeration<? extends ZipEntry> entries = zipFile.entries();
-        while (entries.hasMoreElements()) {
-            ZipEntry entry = entries.nextElement();
-            if (!entry.isDirectory() && !META_INF_MANIFEST_ENTRY.equals(entry.getName())) {
-                entryNames.add(entry.getName());
-            }
-        }
-        entryNames.sort(String::compareTo);
-
-        MessageDigest digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            // SHA-256 jest gwarantowany przez JDK; to nie powinno się nigdy zdarzyć.
-            throw new IllegalStateException("Algorytm SHA-256 niedostępny w JVM", e);
-        }
-        for (String entryName : entryNames) {
-            digest.update(entryName.getBytes(StandardCharsets.UTF_8));
-            try (InputStream in = zipFile.getInputStream(zipFile.getEntry(entryName))) {
-                digest.update(in.readAllBytes());
-            }
-        }
-        return HexFormat.of().formatHex(digest.digest());
     }
 
     // =========================================================================

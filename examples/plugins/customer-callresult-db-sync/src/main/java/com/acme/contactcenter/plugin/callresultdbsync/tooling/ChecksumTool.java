@@ -28,7 +28,7 @@ import java.util.zip.ZipFile;
  * <p>Użycie po {@code mvn package}:
  * <pre>{@code
  * java -cp target/classes com.acme.contactcenter.plugin.callresultdbsync.tooling.ChecksumTool \
- *     target/customer-callresult-db-sync-plugin-1.0.0.jar
+ *     target/customer-callresult-db-sync-plugin-1.4.0.jar
  * }</pre>
  */
 public final class ChecksumTool {

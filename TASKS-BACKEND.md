@@ -3,7 +3,7 @@
 
 **Wersja:** 1.2
 **Data:** 2026-03-22
-**Stack:** Java 21 + Spring Boot 3.x, Python 3.11+ (AI/automatyzacja), RabbitMQ, Redis, REST/OpenAPI 3.0, JWT/OAuth 2.0
+**Stack:** Java 25 + Spring Boot 4.0.x, Python 3.11+ (AI/automatyzacja), RabbitMQ, Redis, REST/OpenAPI 3.0, JWT/OAuth 2.0
 **Powiązany PRD:** PRD v1.0
 
 ---
@@ -56,13 +56,20 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
-| EPIC-32 | UX i dostępność stanowiska agenta | 3 | 0 | 5 | 0 | 8 | 🔧 W toku |
+| EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| **RAZEM** | | **145** | **0** | **15** | **3** | **163** | |
+| Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
+| Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
+| Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 1 | 0 | 7 | 0 | 8 | — |
+| **RAZEM** | | **275** | **2** | **70** | **3** | **350** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -96,18 +103,227 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 
 | ID | Nazwa | Status |
 |----|-------|--------|
-| BE-153 | `statusSince`: czas rozpoczęcia bieżącego statusu agenta w `GET /users/me` i w zdarzeniu WS zmiany statusu | ⬜ Do zrobienia — blokuje FE-130 |
-| BE-154 | Zdarzenie WS o nowej wiadomości w otwartym kontakcie e-mail/social | ⬜ Do zrobienia — blokuje FE-135 |
-| BE-156 | Routing egzekwuje `queue.max_concurrent_contacts_per_agent` i uwzględnia obciążenie agenta (e-mail/social) | ⬜ Do zrobienia |
-| BE-157 | Lista aktywnych kontaktów agenta `GET /api/agent/me/active-contacts` (odtwarzanie kart i ACW po przeładowaniu) | ⬜ Do zrobienia — blokuje FE-136 |
-| BE-159 | Routing: warunkowy przydział kontaktu, bez podwójnego przydziału przy równoległych przebiegach (PROPOZYCJA, do oceny właściciela; powiązany z BE-156) | ⬜ Do zrobienia — propozycja |
+| BE-153 | `statusSince`: czas rozpoczęcia bieżącego statusu agenta w `GET /users/me` i w zdarzeniu WS zmiany statusu | ✅ Ukończone (2026-11-04, tura 66; po DB-089 ✅/V144; CR 4,5/5) — odblokował FE-130 (✅) |
+| BE-154 | Zdarzenie WS o nowej wiadomości w otwartym kontakcie e-mail/social (+ nowa ścieżka follow-up e-mail przez `In-Reply-To`) | ✅ Ukończone (2026-11-04, tura 66; CR 4,5/5) — odblokował FE-135 (✅) |
+| BE-156 | Routing egzekwuje `queue.max_concurrent_contacts_per_agent` i uwzględnia obciążenie agenta (e-mail/social) | ✅ Ukończone (2026-11-07, tura 72; CR 4/5; V147 = DB-096, V148 = DB-097) — zostają BE-207, BE-208, FE-163 |
+| BE-157 | Lista aktywnych kontaktów agenta `GET /api/agent/me/active-contacts` (odtwarzanie kart i ACW po przeładowaniu) | ✅ Ukończone (2026-10-31, `fcb8fe5a`) — odblokował FE-136 (✅) |
+| BE-159 | Routing: warunkowy przydział kontaktu, bez podwójnego przydziału przy równoległych przebiegach (zatwierdzony przez właściciela 2026-11-07; powiązany z BE-156) | ✅ Ukończone (2026-11-07, tura 72; CR 4/5) — zostaje BE-209 |
 | BE-160 | `POST /api/contacts/{id}/release` — zwrot kontaktu async do kolejki (koniec FIFO), `ReleaseExclusionStore` (wycinek BE-156), poprawki CR (`acceptIfAssigned`, guard AGENT) | ✅ Ukończone (2026-10-29) — blokuje FE-132 (✅) |
+| BE-161 | [BUG] Nieznana ścieżka API zwraca 500 zamiast 404 — brak handlera `NoResourceFoundException` w `GlobalExceptionHandler` (wynik FE-136; tura 64) | ✅ Ukończone (2026-11-04, tura 65; z odstępstwem: także 405 `problem+json`; CR 4/5) |
+| BE-162 | Oznaczenie `GET /api/agent/me/assigned-contact` jako `deprecated` w OpenAPI z następcą `active-contacts` (wynik BE-157/FE-136; tura 64) | ✅ Ukończone (2026-11-04, tura 65) |
+| BE-163 | Wspólna obsługa pozostałych wyjątków Spring MVC w `GlobalExceptionHandler` (415/406/400/413/503 zamiast 500; wynik CR BE-161; tura 65) | ✅ Ukończone (2026-11-05, tura 69) |
+| BE-164 | EML/archiwum dla follow-upów e-mail dołączanych do kontaktu przez `EmailFollowUpJoiner` — zakres rozszerzony: podgląd całego wątku i osobny EML dla każdej wiadomości (wynik BE-154; tura 66) | ✅ Ukończone (2026-11-04, tura 68; po DB-094 ✅/V145 i z DB-095 ✅/V146; CR 4/5, poprawki naniesione) — odblokował FE-156 (✅) |
+| BE-165 | Dialer `AFTER_CONTACT` (natywny UPDATE) nie publikuje `agent.status.changed` ani zdarzenia WS — FE nie zna nowego statusu/`statusSince` do `GET /users/me` (wynik BE-153; tura 66) | ✅ Ukończone (2026-11-06, tura 70; CR 4/5, poprawki naniesione) — luki: BE-204, BE-206 |
+| BE-166 | Wyciszenie `agent.status.changed` przy zapisie tego samego statusu (wynik BE-153; tura 66) | ✅ Ukończone (2026-11-06, tura 70; CR 4/5, poprawki naniesione) — luka: BE-205 |
+| BE-167 | Join follow-upu e-mail: `In-Reply-To` z wieloma ID i nagłówek `References` (wynik BE-154; tura 66) | ⬜ Do zrobienia |
+| BE-168 | Social: warunkowy zapis wiadomości do kontaktu (odczyt kontaktu → zapis nie jest atomowy; wzorzec ścieżki e-mail; wynik BE-154; tura 66) | ✅ Ukończone (2026-11-06, tura 70; CR 4/5, poprawki naniesione) |
+| BE-169 | Dług testowy BE-154: realna współbieżność `FOR SHARE` w join e-mail oraz wątek > 200 wiadomości w `findThreadCustomerSideAddresses` (tura 66) | ⬜ Do zrobienia |
+| BE-170 | [OPCJONALNE] Weryfikacja SPF/DKIM/DMARC dla join follow-upu e-mail (ryzyko zaakceptowane przez właściciela; wynik BE-154; tura 66) | ⬜ Do zrobienia — opcjonalny |
+| BE-196 | `RecordingRetentionJob` wybiera kontakty po `recording_url IS NOT NULL` — EML odpowiedzi z wątku nie są sprzątane, gdy EML pierwszej wiadomości nie powstał (wynik BE-164; tura 68) | ✅ Ukończone (2026-11-13, tura 77; CR 3,5/5; follow-up BE-226; indeks DB-099 ✅) |
+| BE-197 | Podgląd wątku e-mail: limit rozmiaru treści (100 pełnych body), zapytania bez `message_at` (skan partycji), brak indeksu `(tenant_id, contact_id, message_at)`, brak testu EXPLAIN dla `findThreadTail` (wynik CR BE-164; tura 68) | ⬜ Do zrobienia |
+| BE-198 | Spójny klucz S3 EML: pierwsza wiadomość z `receivedAt`, follow-upy z `messageAt` (wynik BE-164; tura 68) | ⬜ Do zrobienia |
+| BE-199 | `@Audited` dla pobrania EML pojedynczej wiadomości `GET /api/contacts/{id}/email-messages/{messageId}/eml` — wymaga decyzji właściciela (wynik BE-164; tura 68) | ⬜ Do zrobienia — decyzja |
+| BE-200 | `GlobalExceptionHandler`: `IllegalArgumentException` → 422 z `detail = ex.getMessage()` może wyciekać szczegóły techniczne i maskuje błędy programistyczne — dedykowany wyjątek walidacji biznesowej, IAE → 500 (wynik CR BE-163; tura 69) | ✅ Ukończone (2026-11-06) |
+| BE-201 | Kanał `CHAT` nie istnieje w `contact.channel` (`chk_contact_channel`), a `@Pattern` w `ContactController` i `ReportsController`/`AgentReportParams` nadal go akceptują (wynik BE-163; tura 69; blokuje BE-272, FE-184, FE-185; powiązane BE-270 ✅) | ✅ Ukończone (2026-12-04; `ContactChannels.FILTER_REGEX` w `@Pattern` na `GET /api/contacts` i `GET /api/reports/agents` (+ CSV/XLSX, wcześniej bez walidacji): `channel=CHAT` i `channel=CALL` → 400; `SOCIAL` to teraz filtr rodziny (`IN` trzech kanałów SOCIAL_*); frontend w tym samym ticketcie (wspólny `report-channel.model.ts`); CR-BACKEND 4,5/5 → 5/5, CR-FRONTEND 4/5 → 5/5) |
+| BE-202 | Niespójne limity uploadu: nginx `client_max_body_size 50m` vs Spring `max-request-size 55MB` — dla 50–55 MB nginx zwraca 413 HTML zamiast `problem+json` (wynik BE-163; tura 69) | ✅ Ukończone (2026-12-04; nginx: osobny location uploadu 56m + domyślny 5m + `error_page 413` → `problem+json`; test spójności `UploadLimitsConsistencyTest`; CR 4/5 → 4,5/5) |
+| BE-203 | Test kolejności wątku e-mail przy równych `createdAt` na prawdziwej bazie (Testcontainers) zamiast asercji na tekst JPQL (wynik CR BE-163/FE-150; tura 69) | ✅ Ukończone (2026-12-06; `EmailMessageThreadOrderIntegrationTest`, 5 testów na Postgresie z Testcontainers; pakiet przed upgrade B razem z BE-277) |
+| BE-204 | Dialer `AFTER_CONTACT` nie odświeża klucza Redis `session:agent:{id}` — Redis (AVAILABLE/BUSY) rozjeżdża się z bazą i zdarzeniem (`AFTER_CONTACT`); czytane przez `AdminMetricsService` (wynik CR BE-165; tura 70) | ✅ Ukończone (2026-11-12, tura 76; CR 3,5/5 → 4/5; Redis po commicie) |
+| BE-205 | [OPCJONALNE] Refaktor `UserService.publishStatusChangedAfterCommit` na `@TransactionalEventListener(AFTER_COMMIT)` zamiast ręcznej synchronizacji transakcji (wynik CR BE-165/BE-166; tura 70) | ⬜ Do zrobienia — Could Have |
+| BE-206 | Test end-to-end dialer → RabbitMQ → `RabbitToWebSocketRelay` → WS dla `AFTER_CONTACT` (dziś zdarzenie pokryte testem kształtu + `RabbitToWebSocketRelayStatusSinceTest`; wynik CR BE-165; tura 70) | ⬜ Do zrobienia |
+| BE-207 | `AppUserRepository.countActiveContactsByAgentIds` (SKILL_BASED, najmniej obciążony agent) liczy QUEUED/ACTIVE/ON_HOLD bez ASSIGNED — niespójne z definicją slotu z BE-156/BE-157 (wynik BE-156; tura 72) | ✅ Ukończone (2026-11-12, tura 76; CR 3,5/5 → 4/5; klasa `OccupiedSlot`) — follow-up: BE-224 |
+| BE-208 | Pozostałości BE-156 („Poza wycinkiem”): trwała historia „kto miał kontakt”, wykluczenie agenta także przy odrzuceniu/timeoucie monitora/ponownym kolejkowaniu, TTL wykluczenia per kolejka/tenant, telefonia, wiersze QUEUE/AGENT w routingu i accept (wynik BE-156; tura 72) | ⬜ Do zrobienia |
+| BE-209 | Ogólne `ContactRepository.update` (`updateContact`, `setDisposition`, `abandonContact`, `terminateStaleQueuedContacts`) nadal robi bezwarunkowy pełny zapis i może nadpisać `agent_id`/`status` ze starego snapshotu (pozostałość BE-159; tura 72) | ✅ Ukończone (2026-11-08, tura 74 dopisek 2; CR 4/5; `mvn verify` 3203 testy) |
+| BE-210 | [BUG] Wykrywanie obecności agenta i automatyczny OFFLINE: „agenci-duchy” w statusie AVAILABLE po zamknięciu karty/restarcie (rejestr sesji WS w Redis, karencja, sweeper, klucz obecności z krótkim TTL; pytanie otwarte: BUSY; zgłoszenie użytkownika; tura 73) | ✅ Ukończone (2026-11-08, tura 74; CR 3,5/5; otwarty punkt: weryfikacja local-demo) — follow-up: BE-217, FE-166 |
+| BE-211 | Poziom logu przebiegu routingu z pollu: `Agent AVAILABLE, próbuję routować…` na DEBUG (INFO tylko dla przebiegów wyzwolonych zdarzeniem; tura 73) | ✅ Ukończone (2026-11-07, tura 73; CR 3,5/5) |
+| BE-212 | [BUG] Fałszywy alarm lagu ETL przy braku zmian w źródle: `checkLagAndAlert` liczy `now - last_synced_at` (znacznik CDC), więc lag rośnie bez końca; osobny alert żywotności (`last_run_at`/ERROR), poprawny `lagMinutes` w statusie ETL (zgłoszenie 2026-11-07; powiązane BE-211; tura 73) | ✅ Ukończone (2026-11-07, tura 73; CR 3,5/5) — follow-upy: BE-213, BE-214, DB-098, FE-165 |
+| BE-213 | [BUG] Utrata danych ETL przy backlogu CDC > LIMIT: znacznik `computeMax*` przeskakuje poza pobrany batch, wyścig fetch↔computeMax (domena EPIC-10; Wysoki P1, M; wynik CR BE-212; tura 73) | ✅ Ukończone (2026-11-08, tura 74; CR 4/5; otwarty punkt: weryfikacja local-demo) — follow-upy: BE-215, BE-216, DB-098 (podniesiony) |
+| BE-214 | Cooldown i deduplikacja alertów ETL `etl.lag.alert` (Redis `SET NX`/zmiana stanu) + drobne nity z CR BE-212 (domena EPIC-10; Średni, S; tura 73) | ✅ Ukończone (2026-11-11, tura 75 cd.; CR 4/5; poprawki naniesione) — powiązane: BE-172 (cooldown nie zastępuje ShedLock), BE-216 ✅ |
+| BE-215 | [BUG] ClickHouse DW: MV `mv_agent_performance_from_contacts` zawyża `agent_performance_dw` po ponownym wstawianiu wierszy; `ReplacingMergeTree` bez `FINAL` w odczytach (domena EPIC-10; Wysoki P1, M; zależy od BE-213 ✅; tura 74) | ✅ Ukończone (2026-11-11, tura 75; CR 4/5; V003 zastosowana na local-demo 2026-11-11) — powiązane: BE-216, DB-098, BE-172 |
+| BE-216 | ETL: transakcje dłuższe niż `safety-window-ms` mogą zostać pominięte przez CDC + nit lag po błędzie cyklu (domena EPIC-10; Średni, M; zależy od BE-213 ✅; tura 74) | ✅ Ukończone (2026-11-11, tura 75 cd.; opcja 2 — strażnik `MIN(xact_start)`; CR 3,5/5) — wymaga `GRANT pg_read_all_stats` w BE-150; follow-up: BE-222 |
+| BE-217 | Obecność agenta, follow-up BE-210: test e2e STOMP, sweeper pod rolą bez BYPASSRLS, osierocony kontakt PHONE, runbook agenta tylko-REST, PONG na nieobsługiwanym kanale (Średni/Niski, M; zależy od BE-210 ✅; tura 74) | ⬜ Do zrobienia |
+| BE-218 | Zdarzenie WS `CONTACT_ASSIGNED` bez `assignedAt` i `queueId` (zależy od FE-163 ✅; Niski, S; tura 74 dopisek 2) | ⬜ Do zrobienia |
+| BE-219 | Kontakt przyjęty w nadmiarze (ACTIVE bez karty): wpływ na AHT/SLA/timeouty/metryki supervisora, ewentualny stan „oczekuje na kartę” (zależy od FE-163 ✅, BE-209 ✅; Średni, S/M; tura 74 dopisek 2) | ⬜ Do zrobienia |
+| BE-220 | Sygnał zdolności telefonicznej agenta w `/users/me` (zależy od FE-163 ✅; blokuje FE-167; Niski, S/M; tura 74 dopisek 2) | ⬜ Do zrobienia |
+| BE-221 | `findAvailableAgents` (poll routingu i dialer) zwraca konta ADMIN/SUPERVISOR w statusie AVAILABLE — korekta diagnozy „agentów-duchów” z 2026-11-07 (Niski, XS/S; tura 74 dopisek 3) | ✅ Ukończone (2026-11-11, tura 75; CR 4,5/5; punkt 2 — domyślny status kont ADMIN/SUPERVISOR — nadal decyzja właściciela) |
+| BE-222 | Stemplowanie `created_at`/`updated_at` po stronie bazy (`NOW()`/DEFAULT) zamiast `Instant.now()` w Javie (`CampaignImportServiceImpl.buildRow`, natywny INSERT w `ContactRepository`) — uszczelnienie strażnika CDC z BE-216 (domena EPIC-10/ETL; Niski/Średni, S; zależy od BE-216 ✅; powiązane: BE-213 ✅, DB-098; tura 75 cd.) | ✅ Ukończone (2026-11-12, tura 75 cd. 2; CR 3,5/5; bez migracji) |
+| BE-223 | Żywotność ETL liczona na serwerze w `GET /api/admin/etl/status` (`stale`, `lastActivityAt`, `livenessThresholdMs`) — usuwa ryzyka R1/R2 z FE-165 i ślepą plamę dla zawieszonego `RUNNING` (domena EPIC-10/ETL; Niski, XS/S; zależy od BE-212 ✅; powiązane: FE-165 ✅; blokuje FE-168; tura 75 cd. 2) | ✅ Ukończone (2026-11-12, tura 76; CR 4/5; bez migracji) — odblokował FE-168 ✅ |
+| BE-224 | Spójna definicja „aktywnych kontaktów” w `ContactRepository.countActiveContactsByTenantId` i `QueueRepository` (bez `ASSIGNED`) + `existsActiveContactsByUserId` na `OccupiedSlot.AGENT_LOAD_STATUSES_SQL` zamiast literału (zależy od BE-207 ✅; powiązane: BE-156 ✅, BE-157 ✅; Niski, S; tura 76) | ✅ Ukończone (2026-11-13, tura 77; CR 3,5/5; follow-up BE-225) |
+| BE-225 | [DECYZJA PRODUKTOWA] Zapytania z odwrotną negacją statusów (`EtlSyncServiceImpl.CONTACT_CDC_SOURCE`, `CustomerRepository`) traktują `ASSIGNED` jako zakończony (zależy od BE-224 ✅; Średni, S/M; tura 77) | ⬜ Do zrobienia — decyzja |
+| BE-226 | `EmailMessageRepository.findTenantIdsWithEml` przez tabelę `tenant` + `EXISTS ... LIMIT 1` zamiast pełnego skanu indeksu częściowego (zależy od BE-196 ✅, DB-099 ✅; Niski, XS/S; tura 77) | ⬜ Do zrobienia |
+| BE-235 | [DECYZJA PRODUKTOWA] Kanał `/topic/tenant/{id}/agents` dostępny dla roli AGENT — `callIncoming` wszystkich połączeń tenanta i statusy kolegów; zawęzić payload albo ograniczyć temat do SUPERVISOR/ADMIN (+ FE) (zależy od BE-229 ✅; Średni; tura 78) | ⬜ Do zrobienia — decyzja |
+| BE-272 | BE-201 follow-up: ujednolicenie typu błędu walidacji — `validation-failed` (`ConstraintViolationException`, `@Validated` na klasie; `GET /api/contacts`) vs `validation-error` (`HandlerMethodValidationException`; `GET /api/reports/agents`); FE od żadnego nie zależy (zależy od BE-201 ✅; powiązane BE-163 ✅; P3, Could Have, S; poprawka po turze 83, BE-201) | ✅ Ukończone (2026-12-05; gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane; jedna odpowiedź `validation-failed` dla `ConstraintViolationException` i `HandlerMethodValidationException` (`validationFailedResponse`, `PARAM_VALIDATION_TITLE`/`_DETAIL`, pola `message`, `timestamp`, `errors`), nazwa parametru = alias HTTP także dla metod niepublicznych i za proxy CGLIB; `GlobalExceptionHandlerMvcTest` (31), `ChannelFilterValidationParityMvcTest` (4), `AdminMetricsControllerValidationMvcTest`; CR-BACKEND 4/5 → 4,5/5; ZMIANA KONTRAKTU API — release note: `type` `validation-error` → `validation-failed` na `/api/reports/agents` (+ eksporty CSV/XLSX) i `AdminMetricsController`) |
+| BE-273 | [DECYZJA] Spójny status błędu walidacji body `@Valid` — przy obecności constraintu na innym parametrze metody Spring 6.1 daje `HandlerMethodValidationException` → 400 `validation-failed`, bez constraintów to samo body daje `MethodArgumentNotValidException` → 422 (zależy od BE-272 ✅; powiązane FE; P3, Could Have, S; poprawka po turze 83, BE-272) | ⬜ Do zrobienia — decyzja |
+
+**EPIC-33 – Skalowanie poziome i pojemność platformy**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-171 | ShedLock (JDBC) na jobach cron/nocnych + klasyfikacja metod `@Scheduled` (faktycznie 24: 22 × S + 2 × T) (P0) | ✅ Ukończone (2026-11-13, tura 77; CR 4/5; odblokował BE-172 ✅, BE-173, BE-176, BE-187) |
+| BE-172 | ShedLock na jobach krótkiego interwału (ETL, e-mail, social, callbacki, monitory) + idempotencja (P0) | ✅ Ukończone (2026-11-13, tura 77; CR 4/5; metody T → BE-173) |
+| BE-173 | Dialer i routing: blokada na poziomie kampanii/kolejki (P0) | ✅ Ukończone (2026-11-14, tura 78; CR 3,5/5 → 4/5; V151 = DB-100 ✅; follow-upy BE-230, BE-231, BE-232) |
+| BE-174 | ADR-14: broker WebSocket dla wielu instancji (RabbitMQ STOMP relay vs alternatywa) – spike + decyzja (P0) | ✅ Ukończone (2026-11-14, tura 78; ADR-14 zaakceptowany: opcja B — Redis pub/sub → lokalny SimpleBroker; spike `documentation/tech/adr-14-ws-broker-spike.md`) |
+| BE-175 | WebSocket: broker wielu instancji zgodnie z ADR-14 — opcja B: Redis pub/sub → lokalny SimpleBroker (wcześniej: STOMP relay) (P0) | ✅ Ukończone (2026-11-14, tura 79; CR 4/5 → 4,5/5; poprawki S-A/S-B/S-C naniesione; odblokował BE-176 ✅; follow-upy BE-241, BE-242, BE-243; 5 000 sesji → BE-184) |
+| BE-176 | Test między-instancyjny WebSocket: 2 instancje + wspólny Redis (P0) | ✅ Ukończone (2026-11-14, tura 79; `WebSocketFanoutCrossInstanceIntegrationTest`; z ODSTĘPSTWAMI: IT bez Postgresa, brak testu „SupervisorMetrics raz na interwał” na 2 instancjach → BE-243, relay Rabbit nietestowany między instancjami, 5 000 sesji → BE-184) |
+| BE-177 | IVR: stan `pendingConference*`/`pendingQueueTransfer*` z pamięci JVM do Redis (P0) | ✅ Ukończone (2026-11-19, tura 80; Redis `ivr:pending:<typ>:<tenantId>:<callSid>`, GETDEL, TTL 2 min; odstępstwo: tenantId w kluczu; CR 3,5/5 → 4,5/5; follow-up N1 → BE-184) |
+| BE-178 | Wtyczki: synchronizacja `PluginRegistry`/`PluginRuntimeManager`/`CircuitBreakerState` między instancjami (P0) | ✅ Ukończone (2026-11-19, tura 80; DB źródłem prawdy + Redis pub/sub `cc:plugin:sync:<env>` jako hint + rekoncyliacja 30 s; CR 3,5/5 → 4/5 → runda 2; follow-upy BE-244…BE-247; 3730 testów) |
+| BE-179 | Cache lokalne: unieważnianie `TwilioRestClient` (Caffeine) i stan `WaitTimeEstimationServiceImpl` (P0) | ✅ Ukończone (2026-11-14, tura 78; CR 3,5/5 → naprawione; Redis pub/sub `cc:cache:invalidate:twilio-client`, WaitTime w Redis) |
+| BE-180 | Parametryzacja pul wątków (`AsyncConfig`, scheduler, wtyczki) i budżet zasobów per instancja (P1; tura 80: `plugins.lifecycle.max-threads`=16 z BE-178 do potwierdzenia/nadpisania) | ⬜ Do zrobienia |
+| BE-181 | PgBouncer (transaction pooling) + budżet `max_connections`; zgodność z RLS i `set_tenant_context` (P1) | ⬜ Do zrobienia |
+| BE-182 | Flyway przy wielu instancjach: job migracji, expand/contract, test równoległego startu (P1) | ⬜ Do zrobienia |
+| BE-183 | Metryki pojemności (Micrometer/Prometheus), dashboardy i alerty nasycenia pul (P1) | ⬜ Do zrobienia |
+| BE-184 | Harness testów obciążeniowych (k6): 500 agentów WS+REST, baseline jednej instancji; od tury 79 także pomiar kosztu `preservePublishOrder`, przepustowości 1 wątku dispatchu fan-outu i test 5 000 sesji (ADR-14 pyt. 3) oraz pomiar kosztu GETDEL zapowiedzi audio IVR w webhooku DTMF (BE-177 N1, tura 80) (P1) | ⬜ Do zrobienia |
+| BE-185 | Testy obciążeniowe: webhooki Twilio, dialer, N instancji; bramka akceptacji pojemności (P1) | ⬜ Do zrobienia |
+| BE-186 | Voicebot (FastAPI): skalowanie poziome, współbieżność i limity CPU/GPU (P1) | ⬜ Do zrobienia |
+| BE-187 | Kubernetes: Helm chart bazowy, HPA, probes i graceful shutdown (drain WS) (P1) | ⬜ Do zrobienia |
+| BE-188 | Repliki odczytowe: routing zapytań raportowych na replikę (P2) | ⬜ Do zrobienia |
+| BE-189 | ADR-15: model komórkowy (cell-based) – decyzja i aktualizacja ARCHITECTURE.md (P2) | ⬜ Do zrobienia |
+| BE-190 | Routing tenant → komórka: rejestr komórek, subdomena/brama, URL-e webhooków Twilio (P2) | ⬜ Do zrobienia |
+| BE-191 | Provisioning komórki: `values-<cell>.yaml` (Helm) i moduł Terraform (P2) | ⬜ Do zrobienia |
+| BE-192 | Orkiestracja migracji Flyway po wielu bazach (komórki) (P2) | ⬜ Do zrobienia |
+| BE-193 | Dedykowana komórka dla dużego tenanta: procedura przeniesienia tenanta między komórkami (P2) | ⬜ Do zrobienia |
+| BE-194 | Dokumentacja pojemności: limity w `ARCHITECTURE.md`, runbook skalowania w `DEPLOYMENT.md` (P1) | ⬜ Do zrobienia |
+| BE-195 | Ochrona przed „hałaśliwym sąsiadem” (noisy neighbor): limity per tenant (P2) | ⬜ Do zrobienia |
+| BE-227 | Naprawa martwego `ContactCenterApplicationIT` — test startu pełnego kontekstu (Testcontainers) jako dowód startu dev/prod (zależy od BE-171 ✅; Średni, M; tura 77) | ✅ Ukończone (2026-11-14, tura 78; `FullApplicationContextStartupTest`, CR 4/5) |
+| BE-228 | Obserwowalność ShedLock (metryka pominiętych/przejętych blokad) i dług `argMax` ClickHouse przy wygaśnięciu blokady (zależy od BE-171 ✅, BE-172 ✅; Niski, Should przed >1 repliką, M; tura 77) | ✅ Ukończone (2026-11-25, tura 81; `MeteredLockProvider`, wersja DW ze źródła, `ShedLockOrphanCleanupJob`; CR 4/5; follow-upy BE-251, BE-252, BE-253) |
+| BE-229 | Autoryzacja STOMP: allow-list SUBSCRIBE/SEND, default-deny komend, weryfikacja `STOMP` jak `CONNECT` — `StompDestinationAuthorizationInterceptor` (P0 bezpieczeństwo; wynik spike’a BE-174; tura 78) | ✅ Ukończone (2026-11-14, tura 78; CR 4/5; numer nadany i zamknięty w tej samej turze) |
+| BE-230 | Wyłączność agenta między routingiem PHONE a dialerem oraz między dwiema kolejkami: blokada per agent (zależy od BE-173 ✅; P0, bramka >1 replika; powiązane BE-159 ✅, BE-156 ✅; tura 78) | ✅ Ukończone (2026-11-14, tura 79; bez migracji; CR 4/5 → 4,5/5; NF1 naprawiony; follow-upy BE-237 ✅ (2026-12-03), BE-238…BE-240) |
+| BE-231 | Inbound PHONE `QUEUED` bez `queue_id` — ryzyko `ERROR` w passie routingu: ocena + wykluczenie w `findQueuedContacts` wg decyzji „Never ERROR” (zależy od BE-173 ✅; Średni, S; tura 78; follow-upy BE-269, BE-270) | ✅ Ukończone (2026-12-04) |
+| BE-232 | Klucz idempotencji `initiateCall` dialera → heurystyczny lookup połączenia w Twilio po utraconej odpowiedzi `create()` (adapter) i telemetria istnienia połączenia w reaperze (brak deterministycznego klucza w API Twilio; zależy od BE-173 ✅; powiązane BE-238 ✅, BE-266 ✅, DB-107; Średni, M; tura 78) | ✅ Ukończone (2026-12-05; gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), niezacommitowane; wykonawca `backend-dev-expert`; CR „Review: BE-232” w `CR-BACKEND.md` 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; bez migracji) |
+| BE-233 | Sesje WS a życie tokenu: blacklista JWT przy CONNECT, zamykanie sesji po `userId`, max-lifetime (zależy od BE-229 ✅; powiązane BE-175; Should przed >1 repliką, M; tura 78) | ✅ Ukończone (2026-11-25, tura 81; rejestr sesji, kanał Redis `cc:ws:session-control`, sweep 5 s, blacklista przy CONNECT fail-closed; CR 3,5/5 → 4/5; follow-upy BE-249, FE-173) |
+| BE-234 | Higiena kanału WS: limit `/app/ping`, alert `ws.stomp.rejected{reason=foreign_*}`, martwy PONG i prefiks `/user`, wyjątek legacy po FE-170 ✅ (zależy od BE-229 ✅, FE-170 ✅ — odblokowane w turze 79; powiązane BE-183; Niski, S/M; tura 78) | ⬜ Do zrobienia |
+| BE-236 | Stabilny natywny nagłówek `code` w ramce STOMP ERROR (`StompSubProtocolErrorHandler`; kody `WS_*`; zależy od BE-229 ✅; blokuje FE-171; P1, S; tura 79) | ✅ Ukończone (2026-11-19, tura 80; `WsErrorCode`, `StompErrorCodeHandler`, tłumik logu ERROR; CR 4/5 → 4,5/5; N1 ✅ 2026-12-04 — stały `message`, zrealizowane w BE-268/FE-172) |
+| BE-237 | Rezerwacja agenta przy callbacku: okno od bramki `checkAgentVoiceFree` do INSERT-a kontaktu w `initiateCall` (zależy od BE-230 ✅, DB-105 ✅; powiązane BE-239, BE-240, BE-265, FE-178 ✅; P1, M; tura 79) | ✅ Ukończone (2026-12-03; V154/DB-105 — CHECK statusu `FAILED`, bez migracji rezerwacji, DB-101 niepotrzebny; CR 4/5 → 4/5 → 4,5/5; follow-upy BE-265, FE-178 ✅) |
+| BE-238 | Zawieszony DIALING po manual dialerze (nieznany wynik → `NO_ANSWER`/`NOT_REACHED`, nigdy PENDING; awaria Redis po udanym połączeniu) i `AGENT_LOCK_TIMEOUT` jako 503 + `Retry-After: 2` zamiast 409 (zależy od BE-230 ✅; follow-upy BE-266 ✅, FE-180 ✅ (zrealizowany 2026-12-03); P2, S/M; tura 79) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 3,5/5 → re-review 4,5/5; bez migracji) |
+| BE-239 | Transfer bezpośredni i outbound agenta poza blokadą wyłączności: metryka `agent.assignment.unguarded`, potem check pod lockiem albo ostrzeżenie w UI (zależy od BE-230 ✅; P2, S/M; tura 79) | ⬜ Do zrobienia |
+| BE-240 | Porządki po BE-230: EXPLAIN sondy VOICE_LOAD, cache filtra S7, martwy `markAsDialing`, `routeContact` bez `@Transactional`, `releaseSavepoint`, test pod rolą bez BYPASSRLS, macierz S1 (zależy od BE-230 ✅; P3, M; tura 79) | ✅ Ukończone (2026-12-06; CR 3,5/5 → 4/5) |
+| BE-241 | Redis dla fan-outu WS: `client-output-buffer-limit pubsub` w compose i DEPLOYMENT.md, ACL `PUBLISH` tylko `cc:ws:*`/`cc:cache:*`, alerty fan-outu (zależy od BE-175 ✅; powiązane BE-183; P1, infra, S; tura 79) | ⬜ Do zrobienia |
+| BE-242 | HMAC-SHA256 koperty fan-outu WS, obowiązkowy sekret na prod (zależy od BE-175 ✅; P1, security, M; tura 79) | ✅ Ukończone (2026-11-26, tura 82; `WebSocketChannelSigner` HMAC-SHA256, rotacja, prod bez sekretu ≥ 32 B nie startuje; odstępstwo A3: metryka `ws.channel.signature.rejected{channel,reason}` — dashboardy BE-183 na nową nazwę; razem z BE-249 ✅; CR 4/5 → 4,5/5; BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21)) |
+| BE-243 | Fan-out WS, dalsze prace: gauge kolejki dispatchu, `degraded`/`queueSize` w health, budżet bajtowy odbiorcy, test „SupervisorMetrics raz na interwał” na 2 instancjach z Postgresem, walidacja kształtu payloadu, strażnik nazw kolejek Rabbit relay (zależy od BE-175 ✅, BE-176 ✅; P2, M; tura 79) | ⬜ Do zrobienia |
+| BE-244 | BE-178 follow-up: cykl życia wtyczek — kwarantanna timeoutów `onActivate` (orphan-wątki), R2 (dispose pod lockiem w ścieżce zdarzeń; `enable` za `reconcileAll` na 1-wątkowym bulkExecutor), testy gałęzi `sync_queue_full`/`revoke_queue_full` (zależy od BE-178 ✅; powiązane BE-180, BE-246 ✅, BE-258; P1, M; tura 80) | ✅ Ukończone (2026-11-28, tura 83; 5 pul, koalescencja, kwarantanna, `PluginRevocation`; CR 3,5 → 4,5/5; follow-upy → BE-258) |
+| BE-245 | BE-178 follow-up: kanał synchronizacji wtyczek — HMAC koperty (razem z BE-242), R4 (deserializacja przed rate-limitem), R6 (afterCommit z fazy innej synchronizacji), propagacja zmiany `installationConfig` (zależy od BE-178 ✅; zależy też od BE-242 ✅ (`WebSocketChannelSigner`), DB-103 ✅ (V153 `degraded_reason`); P1, M; tura 80) | ✅ Ukończone (2026-11-28, tura 83; HMAC `plugin-sync`, `PluginConfigFingerprint`, R4, R6, `CONFIG_LOAD_FAILED`; CR 3,5 → 4 → 4,5/5) |
+| BE-246 | BE-178 follow-up: circuit breaker half-open/TTL + adopcja `DEGRADED` z DB, `PluginAssetController` 404 na niezrekoncyliowanej instancji, wykrywanie nadpisania JAR wersji w miejscu (checksum), rolling deploy ze starą wersją bez nasłuchu (zależy od BE-178 ✅; powiązane BE-244 ✅, BE-245 ✅, DB-103 ✅; P1, M; tura 80) | ✅ Ukończone (2026-11-28, tura 83; half-open 60 s, checksum JAR, lazy load assetów, rolling deploy w `DEPLOYMENT.md`; adopcja `DEGRADED` z DB świadomie pominięta; CR 3,5 → 4/5) |
+| BE-247 | BE-178 S5: koszt rekoncyliacji wtyczek O(tenanci) co 30 s na instancję — pre-check przez widok/funkcję SECURITY DEFINER poza RLS (migracja) (zależy od BE-178 ✅; DECYZJA WŁAŚCICIELA; P2, M; tura 80) | ⬜ Do zrobienia |
+| BE-248 | Niestabilny test `ProgressiveDialerCampaignLockIntegrationTest.agentFreeProbeUsesV151Indexes` (EXPLAIN; raz padł w pełnym przebiegu) — analogia do Db090ShedlockMigrationTest (PR #70) (zależy od BE-173 ✅; P2, S, Testing; tura 80) | ✅ Ukończone (2026-11-25, tura 81; transakcja z rollbackiem + `VACUUM ANALYZE`, 20/20 przebiegów; CR 4/5) |
+| BE-249 | BE-233 follow-up: znacznik „revoked since”, wspólna bramka statusu tenanta (login/refresh/CONNECT), asynchroniczna publikacja, HMAC kopert + Redis ACL, logout per urządzenie, backoff ponowień, metryki tombstone i `ws.connect.rejected{code}` (zależy od BE-233 ✅; powiązane BE-242, BE-241, FE-173; Should, L; tura 81) | ✅ Ukończone (2026-11-26, tura 82; `sid` + V152/DB-102 ✅, znaczniki revoked-since, `TenantStatusGate` (tylko INACTIVE), HMAC kopert razem z BE-242 ✅, logout per urządzenie, `changePassword` zamyka POZOSTAŁE sesje; CR 4/5 → 4,5/5; dopisek 2026-11-28: poprawka 401 zamiast 403 dla unieważnionego tokenu (`UnauthorizedResponseWriter`, `RevokedTokenReturns401MvcTest`; CR 4/5); follow-upy BE-254, BE-255, BE-256, BE-257; weryfikacja w przeglądarce WYKONANA 2026-11-28 (kryterium zamknięte); BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21)) |
+| BE-250 | Niestabilny test `ContactAsyncLimitIntegrationTest.assignmentWaitsForAgentLockAndSeesCommittedSlot` (`Thread.sleep(500)`; zależy od BE-230 ✅; P2, S, Testing; tura 81) | ✅ Ukończone (2026-11-26, tura 82; Awaitility + `pg_locks`, 20/20 bez i pod obciążeniem CPU, kontrola negatywna czerwona; BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21)) |
+| BE-251 | BE-228 follow-up: `DateTime64(6)` dla wersji wiersza DW w ClickHouse (remis w ms) (zależy od BE-228 ✅; ewentualnie DB-101; P2, M; tura 81) | ⬜ Do zrobienia |
+| BE-252 | BE-228 follow-up: warunkowy upsert w `PostgresDwWriter` (zależy od BE-228 ✅; P3, S/M; tura 81) | ⬜ Do zrobienia |
+| BE-253 | BE-228 follow-up (W3): monotoniczna wersja źródła zamiast czasu startu transakcji (zależy od BE-228 ✅; Czeka na DB: DB-101 do nadania; P3, M; tura 81) | ⬜ Do zrobienia |
+| BE-254 | Stabilizacja `StompSubscribeAuthorizationE2ETest.errorCode_forbidden` i `WebSocketSessionLifecycleIntegrationTest.oldTokenCannotReconnectAfterSessionWasClosed` (zależy od brak — istniejący flake wskazany w review BE-233; powiązane BE-249 ✅, BE-250 ✅, BE-268; P2, S, Testing; tura 82) | ✅ Ukończone (2026-12-04) |
+| BE-255 | BE-249 + BE-242 follow-upy z Re-review: N-R1 (drugi przebieg lokalny bez `notAfter`), N-R2 (LRU fan-outu → Caffeine `expireAfterWrite`/pojemność z konfiguracji), N-R3 (identyczne koperty w tej samej ms odrzucane jako replay → `seq`/nonce), N-R4 (tolerancja 5 s), N-R5 (`+@scripting` w ACL Redis) (zależy od BE-249 ✅, BE-242 ✅; powiązane BE-241, BE-245; P2, M; tura 82) | ⬜ Do zrobienia |
+| BE-256 | [DECYZJA PRODUKTOWA] Czy tenant SUSPENDED ma blokować login, refresh i CONNECT (dziś `TenantStatusGate` blokuje tylko INACTIVE) (zależy od BE-249 ✅; powiązane BE-235; Średni, S; tura 82) | ⬜ Do zrobienia |
+| BE-257 | BE-249 follow-up (poprawka 401): `TenantFilter` zwraca w `detail` komunikat parsera JWT („Nieprawidłowy token: …”) zamiast jednolitego `detail`; nity: entry point jako bean, licznik Micrometer zamiast logu DEBUG dla odmów (zależy od BE-249 ✅; powiązane BE-256, FE-173 ✅; P2, S; tura 82, dopisek 2026-11-28; follow-up BE-271) | ✅ Ukończone (2026-12-04) |
+| BE-258 | BE-244 follow-up: runtime wtyczek — limit sierot per wersja/`pluginKey` (N-A), runbook wyjścia z kwarantanny bez restartu JVM (N-F), 409 bez globalnych liczników (N-G), wywołanie w toku po odwołaniu (N-D), fałszywy FAILED przy reload (N-E), pule load/bulk (N-C), sprzątanie kwarantanny (N5) (zależy od BE-244 ✅; powiązane BE-180, BE-246 ✅, BE-247, BE-183; P2, M; tura 83) | ⬜ Do zrobienia |
+| BE-259 | Publiczny `/plugin-assets/{installationId}/**` woła `findActiveHandle` i `ensureInstallationLoaded` bez `TenantContext` → `CrossTenantAspect` loguje ERROR przy każdym żądaniu assetu (zależy od BE-246 ✅; powiązane BE-247; P2, S; poprawka po turze 83) | ✅ Ukończone (2026-11-29) |
+| BE-260 | Follow-upy z review poprawki checksum JAR (BE-246): N1 koszt pełnej dekompresji digestu, N2 `ofJar(byte[])` tylko w testach, N5 `PluginStorageException` → 500 (ujednolicić, np. 503), N6 status REVOKED + pole `reason` w ProblemDetail, N7 `Retry-After` konfigurowalne, A2 rollback zapisuje DB przed `load`, sprzątanie osieroconych obiektów MinIO po overwrite wersji (zależy od BE-246 ✅; powiązane BE-258, BE-259, FE-177; P2, M; poprawka po turze 83) | ⬜ Do zrobienia |
+| BE-261 | `CrossTenantAspect.isExpectedPublicPath` to ręczna kopia prefiksów publicznych — oprzeć na `PublicPathsConfig` albo dodać test spójności, bez poszerzania zakresu wyciszenia (`PUBLIC_PREFIXES` jest szersze, np. `/ws`) (zależy od BE-259 ✅; powiązane BE-246 ✅, BE-260; P3, S; poprawka po turze 83, BE-259) | ✅ Ukończone (2026-11-29) |
+| BE-262 | BE-261 follow-up: usunąć nadmiarowy wpis `/api/auth/mfa/` z `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (MFA wymaga JWT, `TenantFilter` ustawia `TenantContext`; wpis wycisza realny brak kontekstu) (zależy od BE-261 ✅; powiązane BE-263, BE-264; P3, S; poprawka po turze 83, BE-261) | ✅ Ukończone (2026-12-03) |
+| BE-263 | BE-261 follow-up: ujednolicić `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES` (brakuje `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`) + test spójności SecurityConfig ↔ PublicPathsConfig; notka P4 o look-alike prefiksach bez slasha (zależy od BE-261 ✅; powiązane BE-262, BE-264; P3, S/M; poprawka po turze 83, BE-261) | ✅ Ukończone (2026-12-03) |
+| BE-264 | BE-262/BE-263 follow-up (R2 z review): test spójności `SecurityConfig` ↔ `PublicPathsConfig` (MockMvc/kontekst security: każdy prefiks z `PUBLIC_PREFIXES` bez JWT nie daje 401/403; każdy `permitAll` ma pokrycie w `PublicPathsConfig`) + drobna uwaga: CLAUDE.md wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES` (zależy od BE-263 ✅; powiązane BE-261 ✅, BE-262 ✅; P3, S/M; poprawka po turze 83, BE-262/BE-263) | ✅ Ukończone (2026-12-06; test `PublicPathsSecurityConsistencyMvcTest`, 31 przypadków, bez refaktoru; CR 4,5/5) |
+| BE-265 | BE-237 follow-up: luka na ścieżce COMPLETED callbacku kampanijnego — crash po INSERT-cie kontaktu a przed zapisem kluczy Redis `dialer:call:*` zostawia `campaign_contact` w DIALING z `dialing_agent_id = NULL`; rozszerzyć `OrphanedDialingReaper` o regułę trójdrożną (otwarty kontakt → zostaw; zamknięty → NO_ANSWER/NOT_REACHED) (zależy od BE-237 ✅; powiązane BE-238 ✅, BE-266 ✅, DB-105 ✅, FE-178 ✅; P3, S; poprawka po turze 83, BE-237) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 4/5 → re-review 4,5/5; bez migracji; rozszerzenie zakresu o regułę „DIALING z właścicielem, bez kontaktu”) |
+| BE-266 | BE-238 follow-up: nieznany wynik połączenia nigdy nie powoduje ponownego dzwonienia we wszystkich ścieżkach dialera — `dialClaimedContact` (`revertClaimQuietly` → `markCallStateLost`), webhook rozłączenia `DialerCallbackHandlerImpl.updateCampaignContact` (warunek na status), `ScheduledCallbackExecutor` (oddzielenie zapisu kluczy Redis od `initiateCall`) (zależy od BE-238 ✅; powiązane BE-232, BE-237 ✅, BE-265; P2, S/M; poprawka po turze 83, BE-238) | ✅ Ukończone (2026-12-03, poprawka po turze 83; CR 4/5 → re-review 4,5/5; bez migracji) |
+| BE-267 | BE-265 follow-up: porządki w dialerze/reaperze — martwe metody `markAsDialing`/`markRecordAsDialing`, opcjonalny tag `outcome` w `dialer.orphaned_dialing.reaped`, kontakt zamknięty > progu + utracony webhook (COMPLETED zamiast NO_ANSWER), nieaktualny komentarz w V151 (zależy od BE-265 ✅; P3, Could Have, S; poprawka po turze 83, BE-265) | ✅ Ukończone (2026-12-06; (b) pominięte, (c) zostaje `NO_ANSWER` → BE-282) |
+| BE-268 | BE-254 follow-up: deterministyczny fallback dla zgubionej ramki ERROR STOMP — kod w `CloseStatus.reason` przy zamykaniu sesji + 2 nity testowe z Re-review BE-254 (zależy od BE-254 ✅; blokuje FE-182 ✅; powiązane BE-236 ✅, BE-233 ✅, BE-271 ✅; P3, Low, S; poprawka po turze 83, BE-254) | ✅ Ukończone (2026-12-04; kod w `CloseStatus.reason` (1002, fallback `WS_INTERNAL`), nity (b), (c), BE-236 N1; CR 4/5 → 4,5/5) |
+| BE-269 | BE-231 follow-up: sidebar agenta (`findQueuedContactsForAgentView`) nadal pokazuje QUEUED PHONE bez kolejki (rozmówcy w IVR) i zajmują jego LIMIT 50 — ujednolicenie selekcji z `findQueuedContacts` (zależy od BE-231 ✅; powiązane BE-270; P2, S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; wspólny predykat `routableQueuedPredicate`, FE nie zależy od `queueName = null`; bez migracji; CR 4/5 → 5/5) |
+| BE-270 | BE-231 follow-up: jedno źródło prawdy dla „kanał async” (`ContactChannels.isAsync` ↔ predykaty SQL `ContactRepository`) + test parytetu (zależy od BE-231 ✅; blokuje FE-185; powiązane BE-201 ✅, BE-269 ✅; P3, S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; `ContactChannels` jako jedno źródło prawdy „kanał async”: `PERSISTED_CHANNELS` (lustro `chk_contact_channel`), `isAsync` (EMAIL albo prefiks SOCIAL; null i CHAT → false) i `asyncSqlPredicate(col)` generujący listę `IN (...)` — bez LIKE, więc działa indeks btree — używane w `ContactRepository` (`routableQueuedPredicate`, `STALE_QUEUED_SQL`, `OPEN_ASYNC_COUNT_SQL`); test parytetu `ContactChannelsSqlParityIntegrationTest` (6); martwa gałąź CHAT usunięta; bez migracji; CR 4,5/5 → 5/5) |
+| BE-271 | BE-257 follow-up: `/api/auth/refresh` — ujednolicenie komunikatów `InvalidTokenException` z kontraktem 401 (`UNIFORM_DETAIL`) + licznik (zależy od BE-257 ✅; powiązane BE-256; P3, XS/S; poprawka po turze 83, BE-231/BE-257) | ✅ Ukończone (2026-12-04; jednolity `detail`, licznik `auth.refresh.rejected{reason}`; CR 4/5 → 4,5/5) |
+| BE-276 | Audyt natywnych zapytań z `resultClass` (35 wywołań `createNativeQuery(sql, X.class)`) i testy mapowania na prawdziwej bazie (Testcontainers + Flyway + rola z RLS); błąd niepotwierdzony w żadnym wywołaniu (zależy od brak; powiązane BE-278 ✅, BE-277 ✅, BE-264 ✅; P2, M; EPIC-33; pakiet przed upgrade A) | ✅ Ukończone (2026-12-06; CR 4/5 → 4,5/5) |
+| BE-277 | Testy „golden JSON” kontraktów serializacji przed migracją na Jackson 3 (WS/STOMP, koperty i cache Redis, AMQP, REST DTO, tolerancja wejścia; tylko testy; EPIC-33; powiązane BE-175, BE-233, BE-242/BE-249, FE-187, BE-279, BE-280) | ✅ Ukończone (2026-12-06; CR 4/5 → 5/5; 4556 testów) |
+| BE-278 | Pełny `@EntityScan`: `domain.retention`, `domain.agentbreak`, `domain.agentgroup`, `domain.disposition` (8 encji poza skanem — prawdziwa przyczyna wcześniejszego `ClassCastException` w retencji; `ddl-auto: validate` nie walidował 8 tabel) (zależy od brak; znaleziony w BE-276; powiązane BE-276 ✅, BE-277 ✅, BE-281; P2, S; EPIC-33; pakiet przed upgrade A) | ✅ Ukończone (2026-12-06; CR 4,5/5) |
+| BE-279 | BE-277 follow-up: cache Redis — `java.time` w whiteliście `BasicPolymorphicTypeValidator` (`RedisConfig` ~261); latentny błąd LOW: wpis z `Instant` w polu typu `Object` zapisuje się, ale nie daje się odczytać (P3, XS) | ✅ Ukończone (2026-12-07; `allowIfSubType("java.time.")`) |
+| BE-280 | BE-277 follow-up: ujednolicenie formatu `Instant` w AMQP i STOMP (ISO-8601) z oknem dual-read, PO upgrade’ie na Jackson 3; opcjonalnie usunięcie `@class` z payloadu WS (P3, S) | ⬜ Do zrobienia |
+| BE-281 | BE-278 follow-up: wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories` zamiast ręcznej listy pakietów (zależy od BE-278 ✅; P3, XS; EPIC-33) | ✅ Ukończone (2026-12-07; stała `DOMAIN_BASE_PACKAGE`) |
+| BE-282 | BE-267 follow-up (b)+(c): tag `outcome` w `dialer.orphaned_dialing.reaped` oraz reguła `COMPLETED` dla utraconego webhooka — dopiero przy wiarygodnym sygnale odebrania (zależy od BE-267 ✅; powiązane BE-232 ✅, BE-266 ✅; P3, S; EPIC-33) | ⬜ |
+| BE-283 | BE-240 follow-up (A1): stanowy `VoiceLoadSnapshot` jako osobny parametr `RoutingEngine#findBestAgent` zamiast komponentu rekordu `RoutingRequest`; usunięcie konstruktora 10-arg (zależy od BE-240 ✅, BE-289 ✅; PO upgrade’ie; P3, S; EPIC-33) | ✅ Ukończone (2026-12-07) |
+| BE-284 | BE-240 follow-up: martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (`contact.channel` NOT NULL od V007) (zależy od BE-240 ✅; P3, XS; EPIC-33) | ✅ Ukończone (2026-12-07) |
+
+**EPIC-34 – PoC voicebota ElevenLabs**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-302 | Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy | 🔧 W toku |
+| BE-310 | Ewaluacja PoC i raport go/no-go | 🔧 W toku |
+
+**EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-318 | Spike: weryfikacja API ElevenLabs pod konfigurację per tenant | ✅ Zrobione |
+| BE-319 | Encja `TenantVoicebotConfig`, cache z inwalidacją, `VoicebotAvailability` | ✅ Zrobione |
+| BE-320 | `SUPER_ADMIN` nadaje uprawnienie „agenci AI” (`PATCH /api/tenants/{id}`) | ✅ Zrobione |
+| BE-321 | API konfiguracji `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config` | ✅ Zrobione |
+| BE-322 | Sekrety: rotacja tool secret, sekret post-call webhooka | ✅ Ukończone |
+| BE-323 | Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta | ✅ Ukończone |
+| BE-324 | Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta | ✅ Ukończone |
+| BE-325 | Narzędzie `escalate`: sekret per tenant, tenant z adresu | ✅ Ukończone |
+| BE-326 | Post-call webhook: podpis HMAC sekretem tenanta | ✅ Ukończone |
+| BE-327 | Licznik aktywnych sesji bota (Redis): per tenant i sufit platformy | ✅ Ukończone |
+| BE-328 | Egzekwowanie limitu w przebiegu rozmowy (komunikat + kolejka) | ✅ Zrobione |
+| BE-329 | Widoczność dla administratora: `GET …/voicebot-config/usage` i metryki | ✅ Zrobione |
+| BE-330 | „Testuj połączenie” (tylko odczyt, bez kosztu) | ✅ Zrobione |
+| BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ✅ Zrobione |
+| BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ✅ Zrobione |
+| BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
+| BE-335 | Właściciel: sprawdzić minimalne uprawnienia klucza ElevenLabs (`convai_read`) | ⬜ Do zrobienia |
+| BE-336 | Węzeł `VOICEBOT` z agentem ElevenLabs: wyjścia `next`/`escalate`/`fallback` i komunikat TTS | ✅ Zrobione |
+| BE-337 | Dane zebrane przez bota jako zmienne IVR (`bot_*`) | ✅ Zrobione |
+| BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ✅ Zrobione |
+| BE-339 | Powrót do voicebota w połączeniu: do 3 sesji, potem kolejka | ✅ Zrobione |
+| BE-340 | Dane z IVR i `bot_*` przekazywane do sesji bota (dynamic variables) | ✅ Zrobione |
+| BE-345 | Dane z IVR i od bota dostępne dla konsultanta przy przekazanej rozmowie | ✅ Zrobione |
+| BE-346 | RODO: dane od bota w `contact_event` i dane przekazania w anonimizacji i eksporcie klienta (Must Have) | ✅ Zrobione |
+| BE-341 | Rozłączenie w IVR po bocie: ścieżka `next` = obsłużony, `escalate` = porzucony | ✅ Zrobione |
+| BE-342 | Węzeł `VOICEBOT`: puste wyjście `escalate` kieruje do kolejki węzła, nie domyślnej | ✅ Zrobione |
+
+**Bez epiku – Błędy z przeglądów: telefonia, RODO i kontrola dostępu**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ⬜ Do zrobienia |
+| BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ⬜ Do zrobienia |
+| BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) | ⬜ Do zrobienia |
+| BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) | ⬜ Do zrobienia |
+| BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
+| BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ⬜ Do zrobienia |
+| BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ⬜ Do zrobienia |
+| BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-144 | [PORZĄDKOWY] Przepięcie obrazów MinIO z Docker Hub na quay.io z przypiętym tagiem | ⬜ Nie rozpoczęte — blokowany zewnętrznie (licencja AIStor); poza epikiem |
+
+**Bez epiku – Migracja na Java 25 i Spring Boot 4**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-285 | Spring Boot 3.3.5 → 3.5.16 i podniesienie bibliotek (JDK nadal 21) (zależy od brak (poprzedzone paczkami przed upgrade: BE-276 ✅, BE-277 ✅, BE-278 ✅)) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-286 | Spring Boot 3.5.16 → 4.0.10 (Spring 7, Security 7, Hibernate 7.2, Jackson 3) (zależy od BE-285 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-287 | Fix po Hibernate 7: natywne zapytania zwracają DATE jako `LocalDate` (raport agentów) (zależy od BE-286 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-288 | Java 21 → 25 (build, runtime, CI) (zależy od BE-287 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-289 | `plugin-sdk` na Java 25 i nowe wersje przykładowych pluginów (zależy od BE-288 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
+| BE-290 | Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; weryfikacja na local demo, bez zmian w kodzie; google-lookup niezweryfikowany) |
+| BE-291 | Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback) (zależy od BE-290 ✅) | ⬜ Do zrobienia |
+| BE-292 | Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-293 | Dług: `commons-compress` 1.25.0 (CVE) (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; commons-compress 1.28.0) |
+| BE-294 | Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-295 | Dług: GET z `page=-1` zwraca 409 zamiast 400 (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; 400 zamiast 409) |
+| BE-296 | Dług: 4 ostrzeżenia Lombok `@Builder` (`Campaign`, `Customer`, `Queue`, `AppUser`) (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; Lombok `@Builder`) |
+| BE-297 | Dług: `jjwt-jackson` na Jackson 2 i nieaktualne wzmianki `Jackson2*` w komentarzach (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; jjwt-jackson świadomie zostaje) |
+| BE-298 | Dokumentacja: nieaktualne „Spring Boot 3.3.5” w README, ARCHITECTURE i `documentation/tech` (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; Java 25 / Spring Boot 4.0.x) |
+
+**Bez epiku – Bezpieczeństwo webhooków (Meta)**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-299 | Webhooki Meta (Facebook/Instagram/WhatsApp): weryfikacja podpisu `X-Hub-Signature-256` i prawdziwa weryfikacja `hub.verify_token` (zależy od brak; wymaga migracji schematu `social_integration` — w zakresie ticketu; Must Have przed produkcją) | ✅ Ukończone (2026-12-07, gałąź `fix/meta-webhook-signature`) |
+
+**Bez epiku – Dług techniczny: mapowanie natywnych ENUM PostgreSQL**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-300 | Mapowanie natywnych ENUM PostgreSQL w encjach: `queue.routing_strategy` (String + natywny CAST) → `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` i test-strażnik (zależy od BE-299 ✅) | ⬜ Do zrobienia |
 
 ---
 
@@ -776,6 +992,8 @@ Zaimplementowany jako polling-based ETL z PostgreSQL fallback DW. EtlSyncService
 
 ---
 
+**Powiązane (tura 73):** BE-212 — fałszywy alarm lagu ETL przy braku zmian w źródle (`checkLagAndAlert` liczy `now - last_synced_at`); poprawka definicji lagu i alertu żywotności poza zakresem tego ticketu.
+
 ### BE-030b – ETL ClickHouse: docelowy Data Warehouse
 
 **Typ:** Feature – Infrastructure
@@ -838,6 +1056,8 @@ Schemat ClickHouse gotowy: `dw/migrations/V001__create_contacts_dw.sql` (tabele 
 ## EPIC-11 – Routing numerów telefonicznych
 
 **Ukończone 3/3** · ✅ 3 · 🔧 0 · ⬜ 0 · 🚫 0
+
+**Powiązane (tura 73):** BE-212 — fałszywy alarm lagu ETL przy braku zmian w źródle (`checkLagAndAlert` liczy `now - last_synced_at`); poprawka definicji lagu i alertu żywotności poza zakresem tego ticketu.
 
 ### BE-033 – PhoneNumber CRUD API: zarządzanie numerami telefonów tenanta
 
@@ -6004,8 +6224,8 @@ sumaryczne) oraz do `audit_log` (`entity_type='RETENTION_PURGE'`) po zakończeni
   `ContactRepositoryPurgeTest` (6 scenariuszy) weryfikujący samą treść SQL (brak `ctid`, pełny PK,
   poprawne parametry) na poziomie repozytorium. Ograniczenie testów jednostkowych: nie odtwarzają
   fizycznie przełączenia wątku `@Async` (brak kontenera Spring) ani nie weryfikują zachowania na
-  żywej partycjonowanej bazie (projekt nie ma Testcontainers/H2 skonfigurowanych dla testów
-  repozytoriów — wzorzec potwierdzony jedynie manualną weryfikacją opisaną wyżej, poza automatycznym
+  żywej partycjonowanej bazie (w chwili realizacji BE-113 testy repozytoriów nie używały Testcontainers/H2; od tego czasu projekt
+  używa Testcontainers, np. `FullApplicationContextStartupTest` — zdanie poprawione w turze 83; wzorzec potwierdzony jedynie manualną weryfikacją opisaną wyżej, poza automatycznym
   zestawem testów).
 - `mvn verify -pl app`: **BUILD SUCCESS**, 1622 testy, 0 failures, 0 errors (1596 przed BE-113 wg
   notatki BE-117 + 20 nowych w `RetentionPurgeServiceImplTest` + 6 w `ContactRepositoryPurgeTest`).
@@ -6093,7 +6313,7 @@ public void ensureFuturePartitions() {
   żadna pojedyncza usterka SQL nie przerywa pozostałych 17 wywołań ani nie crashuje `@Scheduled`
   metody, wzorzec identyczny do `RetentionEvaluationJob` ("błąd przy jednej kategorii/tenancie nie
   przerywa reszty").
-- **Testy:** bez H2/Testcontainers dla warstwy repozytorium (konwencja projektu, zob.
+- **Testy:** (stan na moment realizacji; od tego czasu projekt używa Testcontainers — poprawione w turze 83) bez H2/Testcontainers dla warstwy repozytorium (konwencja wówczas, zob.
   `PartitionScannerImplTest`) — `PartitionMaintenanceRepositoryTest`
   (mockowany `EntityManager`, weryfikacja dosłownego SQL + parametrów + bezpiecznika identyfikatora,
   9 scenariuszy) i `PartitionMaintenanceJobTest` (mockowane `PartitionMaintenanceRepository`/
@@ -8333,6 +8553,9 @@ backend/app/src/test/java/com/contactcenter/
 
 ---
 
+**Uwaga z tury 72 (2026-11-07, z CR BE-159/BE-156 — POZA ZAKRESEM BE-156/V147):** migracja V147 (`UPDATE queue SET max_concurrent_contacts_per_agent = 3 WHERE ... = 1`) zakłada Flyway uruchamiany rolą z BYPASSRLS (`queue` ma FORCE RLS). Po przejściu produkcji na rolę `cc_app` (NOBYPASSRLS) migracje, które aktualizują DANE w tabelach pod FORCE RLS, dotkną 0 wierszy BEZ błędu. Do uwzględnienia w WP-3/WP-5: inwentarz migracji danych (V147 pierwsza z brzegu), guard `DO $$` (`RAISE EXCEPTION`, gdy `NOT rolbypassrls` i nie superuser) albo rola migracyjna z BYPASSRLS. Powiązane: DB-083, DB-096 ✅ (V147).
+
+
 ### BE-149 – Ścieżki HTTP, audyt, logowanie i lookupy pod rolą aplikacji bez BYPASSRLS (`cc_app`)
 
 **Typ:** Bezpieczeństwo / backend
@@ -8346,6 +8569,8 @@ backend/app/src/test/java/com/contactcenter/
 
 **Kontekst:** pod `cc_app` (`NOBYPASSRLS`) ścieżki bez GUC dają „0 wierszy” (świeże połączenie) albo błąd 22P02 (po pierwszym użyciu połączenia GUC = `''`) — niedeterministycznie (E4, DB-074). Pozycje z `DESIGN-be148-wp1-inwentarz-java.md` (numery #… tamże; nie edytować pliku). Mechanizm dla ścieżek znających tenanta = jawny GUC w tej samej transakcji (`set_tenant_context`) z identyfikatora z żądania/tokenu/zdarzenia; dla ścieżek z nieznanym tenantem = funkcje `SECURITY DEFINER` z DB-083.
 
+**Uwaga z code review BE-338 (2026-12-11):** `SuperAdminBootstrapRunner` (start aplikacji) odpytuje `app_user` bez GUC tenanta; na połączeniu z puli po wcześniejszym `set_config(..., TRUE)` GUC jest pustym tekstem, a polityka `pol_app_user_select` (V123) rzutuje `''::uuid` (22P02). Pod `cc_app` start aplikacji może więc padać niedeterministycznie; w inwentarzu BE-148 (#17) runner jest oznaczony jako bezpieczny („nieweryfikowane”). Dotąd maskuje to BYPASSRLS oraz `@MockitoBean SuperAdminBootstrapRunner` w dwóch testach E2E voicebota. Do rozważenia: `NULLIF(current_setting(...), '')` w nowej migracji albo jawny GUC w runnerze.
+
 **Zakres (ścieżki; klasa B = Java, C = definer):**
 - **#23 logowanie tenantowe** (`AuthServiceImpl#login` → `UserServiceImpl#findAuthenticatableUser:475`, `AppUserRepository#findByTenantIdAndEmailAndActiveTrue`) — GUC = `tenantId` z żądania PRZED lookupem, w transakcji obejmującej lookup i późniejsze `findById`; zmiana kontraktu z Javadoc `AppUserRepository` („nie wołaj `set_tenant_context` przy logowaniu”).
 - **#24 logowanie SUPER_ADMIN** (`findAuthenticatableGlobalUser`, `tenant_id IS NULL`) — odporność na `''` (22P02 mimo filtra `IS NULL`; pomiar z inwentarza).
@@ -8354,6 +8579,7 @@ backend/app/src/test/java/com/contactcenter/
 - **#26 tenants-by-email** (`PublicController#findTenantsByEmail`, `AppUserRepository#findActiveTenantsByUserEmail`, `isSuperAdminEmail`) i **#28 lookup webhooka social** (`SocialIntegrationRepository#findByPlatformAndPageId`, `existsByPlatformAndPageIdAndTenantIdNot`) — przepięcie na funkcje `SECURITY DEFINER` z DB-083 (minimalny zwrot), potem GUC dla dalszej obsługi.
 - **#30 lista użytkowników admina** (`AdminUserServiceImpl:75`, `findAllByDeletedFalse(Pageable)`, cross-tenant) — iteracja per tenant albo funkcja zależnie od UX paginacji (decyzja wykonawcy z uzasadnieniem w notatce).
 - **#21 import klientów** (`CustomerImportServiceImpl#processImportAsync/#processJsonImportAsync`, `jdbcTemplate.batchUpdate`) [N — niezweryfikowane; potwierdzić testem], **#31 `AdminMetricsServiceImpl`** [N], **#20 pozostałe `@RabbitListener`** [N], **#22 `CampaignImportServiceImpl`** [N] — weryfikacja harnessem BE-139, poprawki tylko tam, gdzie test wykaże defekt; wszystkie ścieżki asynchroniczne z `TenantContext.snapshot()/restore()/clear()` w `finally`.
+- **Zapisy statusu kontaktu z telefonii** (dopisane 2026-12-08 z BE-309 i jego review; poza listą #19–#31, a #29 uznaje webhook Twilio za bezpieczny bez zmian): `ContactRepository#updateContactStatusOnTelephonyEvent`, `#updateContactStatusIfNotTerminal`, `#updateContactStatusRequiresNew` robią `UPDATE contact` przez `JdbcTemplate` bez GUC. Potwierdzone testem: tylko `updateContactStatusIfNotTerminal` przez status callback Twilio (22P02, kontakt zostaje w `IVR`; test `@Disabled` `ElevenLabsPocFlowE2ETest#statusCallbackUnderRlsRoleAbandonsTheCaller`). Tylko z odczytu kodu: dwie pozostałe metody oraz wywołania `updateContactStatusIfNotTerminal` z callbacku końca konferencji i `IvrEngineServiceImpl`. Kierunek poprawki: `setTenantContextInDb(tenantId)` w transakcji, bez `assertSameTenant` (adapter bywa bez `TenantContext`).
 - Sprawdzić i nie powielić pułapki: `setTenantContextInDb` jest `@Transactional` na metodzie `protected` (self-invocation — GUC żyje tylko, gdy WOŁAJĄCY jest w transakcji).
 - **Nowe publiczne endpointy: brak** (jeśli powstanie — `SecurityConfig` + `TenantFilter.PUBLIC_PATH_PREFIXES`).
 
@@ -8407,6 +8633,7 @@ backend/app/src/test/java/com/contactcenter/
 **Ryzyka:** (R1) cichy błąd routingu `DataSource`/`TransactionManager` ETL (powrót na rolę aplikacji = „0 wierszy”); (R2) wydajność przy wielu tenantach (N transakcji) — pomiar; (R3) czujnik kandydatów sam może być ślepy, jeśli liczy pod RLS — musi pochodzić z definera; (R4) wspólny scheduler 4 wątków i dodatkowa pula.
 **Nie wchodzi w zakres:** ścieżki HTTP/audyt/logowanie (BE-149), migracje i role (DB-083), zmiana modelu CDC, wymiana sekretów, włączanie flag na produkcji.
 **Zależności:** `Zależy od` BE-148, DB-083, BE-139.
+**Dopisek (tura 75 cd., BE-216 ✅):** wymaganie wynikające z BE-216 — strażnik CDC ETL czyta `pg_stat_activity` (`xact_start`/`backend_xid` sesji piszących). Pod rolą `cc_app` bez uprawnień widzi NULL dla sesji innych ról i degraduje się do samego okna bezpieczeństwa (WARN przy starcie, `ApplicationReadyEvent`). Wymagane: `GRANT pg_read_all_stats TO cc_app` (albo wszyscy writerzy tabel CDC jako ta sama rola); dodatkowo rekomendacja `idle_in_transaction_session_timeout` dla roli aplikacji (zawieszona transakcja `idle in transaction` wstrzymuje kursor ETL). Dotyczy też osobnego `DataSource` ETL (#10). Status BE-150 bez zmian (⬜); powiązane: BE-216 ✅, DB-083.
 **Adnotacja (tura 35, 2026-10-11):** `CampaignArchiveJob`/`CampaignArchiveJobRepository` zmienia też BE-151 (okres archiwizacji per tenant, funkcja SQL z DB-084); brak formalnej zależności — przy równoległej pracy uzgodnić kolejność merge; DB-084 zachowuje sygnaturę funkcji bez parametrów. **Tura 38:** BE-151 ✅ (`760fb263`) — WP-4 BE-120 (flaga w demo) czeka na FE-113 i ponowną zgodę właściciela.
 
 **Adnotacja (tura 36, 2026-10-11):** DB-083 `Zależy od` DB-084 (decyzja P6: DB-084 PRZED DB-083). Czujnik kandydatów archiwizacji kampanii (DB-083 pkt 3(v)) ma predykat identyczny z pętlą funkcji po DB-084 — próg per tenant (`tenant_campaign_archive_setting`, brak wiersza = 180) i `COALESCE(ended_at, updated_at)`; funkcja przełączana na definera przez `ALTER FUNCTION`, nie przez kopię ciała. W BE-150 testy joba pod `cc_app` mają obejmować ≥ 2 tenanty o RÓŻNYCH progach (parytet czujnika z wynikiem przebiegu). Brak nowej formalnej zależności BE-150 od DB-084 (przechodnia przez DB-083).
@@ -8415,17 +8642,17 @@ backend/app/src/test/java/com/contactcenter/
 
 ## EPIC-32 – UX i dostępność stanowiska agenta
 
-**Ukończone 3/8** · ✅ 3 · 🔧 0 · ⬜ 5 · 🚫 0
+**Ukończone 35/52** · ✅ 35 · 🔧 0 · ⬜ 17 · 🚫 0 (dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: BE-203 ✅ (+1 ✅ / −1 ⬜; test kolejności wątku e-mail na prawdziwej bazie); wcześniej poprawka po turze 83, BE-272, 2026-12-05, gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane: BE-272 ✅ (+1 ✅ / −1 ⬜) oraz nowy BE-273 ⬜ (+1 ⬜, +1 w mianowniku; decyzja 400 vs 422 dla body `@Valid`); w `TASKS-FRONTEND.md` FE-184 i FE-185 ✅; w `TASKS-DATABASE.md` nowy DB-107 ⬜ (EPIC-33); następne wolne BE-274, FE-186, DB-108; wcześniej poprawka po turze 83, BE-270/BE-201, 2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane: BE-201 ✅ (+1 ✅ / −1 ⬜ w EPIC-32) oraz nowy BE-272 ⬜ (+1 ⬜, +1 w mianowniku; follow-up BE-201; FE-184 i FE-185 w `TASKS-FRONTEND.md`); BE-270 ✅ w EPIC-33; następne wolne BE-273, FE-186, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-268/BE-271, 2026-12-04: bez zmian w EPIC-32; BE-268 ✅ i BE-271 ✅ w EPIC-33; bez nowych ticketów; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-202/BE-269, 2026-12-04: BE-202 ✅ (+1 ✅ / −1 ⬜ w EPIC-32); BE-269 ✅ w EPIC-33; bez nowych ticketów; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-231/BE-257, 2026-12-04: bez zmian w EPIC-32; BE-231 ✅, BE-257 ✅ oraz nowe BE-269, BE-270, BE-271 w EPIC-33; następne wolne BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-254, 2026-12-04: bez zmian w EPIC-32; BE-254 ✅ i nowy BE-268 w EPIC-33; następne wolne BE-269, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-265, 2026-12-03: bez zmian w EPIC-32; BE-265 ✅ i nowy BE-267 w EPIC-33; następne wolne BE-268, FE-182, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, FE-179/FE-180, 2026-12-03: bez zmian w EPIC-32; następne wolne BE-267, FE-182, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-266, 2026-12-03: bez zmian w EPIC-32; BE-266 ✅ w EPIC-33; następne wolne BE-267, FE-181, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-238, 2026-12-03: bez zmian w EPIC-32; BE-238 ✅ w EPIC-33 oraz nowy BE-266; następne wolne BE-267, FE-181, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-237/DB-105, 2026-12-03: bez zmian w EPIC-32; BE-237 ✅ w EPIC-33 oraz nowy BE-265; wówczas następne wolne BE-266, FE-179, DB-106 (V155 wolna); wcześniej poprawka po turze 83, BE-262/BE-263, 2026-12-03: bez zmian w EPIC-32; BE-262 ✅, BE-263 ✅ oraz nowy BE-264 w EPIC-33; następne wolne BE-265, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-261, 2026-11-29: bez zmian w EPIC-32; BE-261 ✅ oraz nowe BE-262, BE-263 w EPIC-33; następne wolne BE-264, FE-178, DB-105 (V154 wolna); wcześniej poprawka po turze 83, BE-259, 2026-11-29: bez zmian w EPIC-32; BE-259 ✅ i nowy BE-261 w EPIC-33; następne wolne BE-262, FE-178, DB-105 (V154 wolna); wcześniej tura 83, 2026-11-28: bez zmian w EPIC-32; BE-244/245/246 ✅ i nowy BE-258 w EPIC-33; następne wolne BE-259, FE-178, DB-105 (V154 wolna); wcześniej dopisek do tury 82, 2026-11-28: bez zmian w EPIC-32; nowy BE-257 trafił do EPIC-33; następne wolne BE-258, FE-177, DB-103 (V153 wolna); wcześniej tura 82, 2026-11-26: bez zmian w EPIC-32; nowe BE-254…BE-256 trafiły do EPIC-33; następne wolne BE-257, FE-177, DB-103 (V153 wolna); wcześniej tura 81, 2026-11-25: bez zmian w EPIC-32; nowe BE-249…BE-253 trafiły do EPIC-33; następne wolne BE-254, FE-174, DB-101; wcześniej tura 80, 2026-11-19: bez zmian w EPIC-32; nowe BE-244…BE-248 trafiły do EPIC-33; następne wolne BE-249, FE-173, DB-101; wcześniej tura 79, 2026-11-14: bez zmian w EPIC-32; BE-235 nadal ⬜ — decyzja produktowa; nowe BE-236…BE-243 trafiły do EPIC-33; następne wolne BE-244, FE-172, DB-101; wcześniej tura 78, 2026-11-14, gałąź `feature/epic33-routing-locks-and-ws-adr`, niezacommitowane: nowy ⬜ BE-235 [DECYZJA PRODUKTOWA] (kanał `/topic/tenant/{id}/agents` dostępny dla AGENT; wynik BE-229); następne wolne BE-236, FE-171, DB-101; wcześniej tura 77, 2026-11-13, gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane: BE-224 ✅ (`OccupiedSlot.IN_PROGRESS_STATUSES_SQL`, guard usuwania kolejki) i BE-196 ✅ (sprzątanie EML odpowiedzi w `RecordingRetentionJob`; indeks DB-099 ✅/V150); nowe ⬜ BE-225 (decyzja produktowa: odwrotna negacja statusów w ETL/`CustomerRepository`) i BE-226 (`findTenantIdsWithEml`); następne wolne BE-229, FE-169, DB-100; wcześniej tura 76, 2026-11-12, gałąź `fix/etl-liveness-api-and-agent-slots`, niezacommitowane: BE-223 ✅ (żywotność ETL na serwerze), BE-204 ✅ (Redis `session:agent:*` po dialerze) i BE-207 ✅ (`OccupiedSlot`, spójna definicja slotu); nowy ⬜ BE-224 (pozostałe definicje „aktywnych kontaktów”); następne wolne BE-225, FE-169, DB-099; wcześniej tura 75 cd. 2, 2026-11-12, gałąź `fix/etl-db-timestamps-and-liveness-ui`, niezacommitowane: BE-222 ✅ (znaczniki czasu z bazy) i nowy ⬜ BE-223 (żywotność ETL na serwerze, blokuje FE-168); następne wolne BE-224, FE-169, DB-099; wcześniej tura 75 cd., 2026-11-11, gałąź `fix/etl-alert-cooldown-and-cdc-window`, niezacommitowane: BE-214 ✅ (cooldown alertów ETL w Redis) i BE-216 ✅ (strażnik CDC `MIN(xact_start)`); nowy ⬜ BE-222 (stemplowanie czasu po stronie bazy); następne wolne BE-223, FE-168, DB-099; wcześniej tura 75, 2026-11-11, gałąź `fix/etl-dw-correctness`, PR #63 zmergowany do `develop`: BE-215 ✅ (ClickHouse DW odporny na duplikaty, V003) i BE-221 ✅ (`findAvailableAgents` tylko rola AGENT); bez nowych ticketów, następne wolne BE-222, FE-168, DB-099; wcześniej tura 74 dopisek 3, 2026-11-08: weryfikacja local-demo po PR #62, nowy ⬜ BE-221; wcześniej tura 74 dopisek 2, 2026-11-08: BE-209 ✅; nowe ⬜ BE-218, BE-219, BE-220; wcześniej tura 74: BE-210 ✅, BE-213 ✅, nowe ⬜ BE-215, BE-216, BE-217; następny wolny numer BE: BE-225)
 
-> Epik frontendowy (tickety FE-114…FE-136 w `TASKS-FRONTEND.md`). Tickety BE: BE-153 (tura 50, 2026-10-23, zależność follow-upu FE-130) oraz BE-154, BE-155, BE-156 (tura 51, 2026-10-23 — odkrycia `/impeccable shape` dla FE-121/FE-122, poza zakresem briefu; nie blokują FE-125) oraz BE-157 (tura 52, 2026-10-23 — lista aktywnych kontaktów agenta, zatwierdzona przez właściciela; blokuje FE-136) oraz BE-158 (tura 53, 2026-10-23 — odkrycie `test-suite-expert` przy `AgentSelfControllerTest`; nie blokują FE-125). BE-155 dotyczy kanału z EPIC-06 (social), ale jako bug odkryty w EPIC-32 jest liczony tutaj. BE-155 ✅ i BE-158 ✅ (2026-10-28). BE-159 (propozycja z code review BE-155/BE-158, 2026-10-28) — numerowany ⬜, do oceny właściciela. Tura 55 (2026-10-29): BE-160 ✅ (zwrot kontaktu do kolejki, `POST /api/contacts/{id}/release`; FE-132 zależy od BE-160). Tura 57 (2026-10-29): FE-123 ✅; nowy FE-137 (migracja `px` w `@media`); odtwarzanie kontaktu `ACTIVE` po ponownym zalogowaniu zapisane jako uwaga w BE-157/FE-136 (bez nowego ticketu BE). Następne wolne numery: BE-161, FE-138, DB-088.
+> Epik frontendowy (tickety FE-114…FE-136 w `TASKS-FRONTEND.md`). Tickety BE: BE-153 (tura 50, 2026-10-23, zależność follow-upu FE-130) oraz BE-154, BE-155, BE-156 (tura 51, 2026-10-23 — odkrycia `/impeccable shape` dla FE-121/FE-122, poza zakresem briefu; nie blokują FE-125) oraz BE-157 (tura 52, 2026-10-23 — lista aktywnych kontaktów agenta, zatwierdzona przez właściciela; blokuje FE-136) oraz BE-158 (tura 53, 2026-10-23 — odkrycie `test-suite-expert` przy `AgentSelfControllerTest`; nie blokują FE-125). BE-155 dotyczy kanału z EPIC-06 (social), ale jako bug odkryty w EPIC-32 jest liczony tutaj. BE-155 ✅ i BE-158 ✅ (2026-10-28). BE-159 (propozycja z code review BE-155/BE-158, 2026-10-28) — numerowany ⬜, do oceny właściciela. Tura 55 (2026-10-29): BE-160 ✅ (zwrot kontaktu do kolejki, `POST /api/contacts/{id}/release`; FE-132 zależy od BE-160). Tura 57 (2026-10-29): FE-123 ✅; nowy FE-137 (migracja `px` w `@media`); odtwarzanie kontaktu `ACTIVE` po ponownym zalogowaniu zapisane jako uwaga w BE-157/FE-136 (bez nowego ticketu BE). BE-157 ✅ (tura 64, 2026-10-31, `fcb8fe5a`; odblokował FE-136 ✅). Tura 64 (2026-10-31): nowe BE-161 (nieznana ścieżka API zwraca 500 zamiast 404; wynik FE-136) i BE-162 (oznaczenie `assigned-contact` jako deprecated; wynik BE-157/FE-136), oba ⬜; FE-148 i FE-149 w `TASKS-FRONTEND.md`, DB-088 w `TASKS-DATABASE.md` (zał. 2026-10-31, ⬜). Tura 65 (2026-11-04): BE-161 ✅ (handler `NoResourceFoundException` → 404 oraz — odstępstwo — `HttpRequestMethodNotSupportedException` → 405 z `Allow`) i BE-162 ✅ (deprecation `assigned-contact`); nowy BE-163 ⬜ (pozostałe wyjątki Spring MVC); FE-148 ✅ w `TASKS-FRONTEND.md`. Tura 66 (2026-11-04): BE-153 ✅ (po DB-089 ✅, V144) i BE-154 ✅ (zdarzenie WS `CONTACT_MESSAGE_RECEIVED` + nowa ścieżka follow-up e-mail `EmailFollowUpJoiner`, zatwierdzona przez właściciela); odblokowały FE-130 ✅ i FE-135 ✅ w `TASKS-FRONTEND.md`; nowe BE-164…BE-170 ⬜ (wyniki CR i weryfikacji BE-153/BE-154) oraz FE-150…FE-154 ⬜ w `TASKS-FRONTEND.md`. Tura 68 (2026-11-04, gałąź `fix/email-thread-preview-eml`): BE-164 ✅ (podgląd całego wątku + osobny EML dla każdej wiadomości; po DB-094 ✅/V145 i DB-095 ✅/V146 w `TASKS-DATABASE.md`; FE-156 ✅ w `TASKS-FRONTEND.md`); nowe BE-196…BE-199 ⬜ (numery BE-171…BE-195 zajął EPIC-33 w turze 67) oraz FE-157…FE-160 ⬜ w `TASKS-FRONTEND.md`. Tura 69 (2026-11-05, gałąź `fix/agent-email-thread-and-errors`): BE-163 ✅ (wspólna obsługa wyjątków Spring MVC → `problem+json`; FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ w `TASKS-FRONTEND.md`); nowe BE-200 ✅ (tura 71, 2026-11-06), BE-201…BE-203 ⬜ oraz FE-161, FE-162 ⬜ w `TASKS-FRONTEND.md`. Tura 70 (2026-11-06, gałąź `fix/agent-status-events-and-social-join`): BE-165 ✅ (dialer `AFTER_CONTACT` publikuje `agent.status.changed`), BE-166 ✅ (zapis tego samego statusu jest cichy) i BE-168 ✅ (social: `FOR SHARE` na kontakcie przed zapisem wiadomości); nowe BE-204…BE-206 ⬜ (luki z CR; bez nowych ticketów FE/DB). Tura 72 (2026-11-07): BE-156 ✅, BE-159 ✅, DB-096/DB-097 ✅; nowe BE-207…BE-209 ⬜ i FE-163 ⬜. Tura 73 (2026-11-07, zgłoszenie użytkownika — „agenci-duchy”: status AVAILABLE nigdy nie wygasa po zamknięciu karty/restarcie): nowe BE-210 ⬜ (wykrywanie obecności i automatyczny OFFLINE) i BE-211 ⬜ (poziom logu pollu routingu) oraz FE-164 ⬜ w `TASKS-FRONTEND.md`; bez nowych ticketów DB (ewentualny DB-099 — DB-098 zajął w dopisku 2 ticket indeksów CDC — tylko jeśli BE-210 zdecyduje o kolumnie ostatniej aktywności). Tura 73 (dopisek, 2026-11-07): nowy BE-212 ⬜ ([BUG] fałszywy alarm lagu ETL przy braku zmian w źródle; domena ETL/DW z EPIC-10, który pozostaje ✅ 5/5 — ticket liczony tutaj jako backlog, razem z BE-211). Tura 73 (dopisek 2, 2026-11-07, gałąź `fix/routing-conditional-assignment-and-limits`, niezacommitowane): BE-211 ✅ (log pollu routingu na DEBUG) i BE-212 ✅ (lag ETL = wiek najstarszej niezsynchronizowanej zmiany, alert żywotności `checkJobLiveness`, `alertType`); CR „Review: BE-211 + BE-212 — 2026-11-07” 3,5/5 APPROVE WITH FIXES, 0 must-fix, `mvn verify` 3089 testów (0 F, 0 E, 1 pominięty); nowe BE-213 ⬜ ([BUG] P1: utrata danych ETL przy backlogu > LIMIT i wyścig `computeMax*`; domena EPIC-10), BE-214 ⬜ (cooldown alertów ETL), DB-098 ⬜ w `TASKS-DATABASE.md` (indeksy wyrażeniowe CDC) i FE-165 ⬜ w `TASKS-FRONTEND.md` (JOB_STALE/JOB_ERROR w panelu admin-metrics); BE-172 dopisano `checkJobLiveness`. Rekoncyliacja liczników (tura 73): tabela „Indeks wg EPIC” była nieaktualna (RAZEM 153/52/208 przy faktycznych 159/54/216 przed turą). Następne wolne numery: BE-215, FE-166, DB-099 (EPIC-33 zajął BE-171…BE-195, FE-155, DB-090…DB-093 w turze 67).
 
 ### BE-153 – `statusSince`: czas rozpoczęcia bieżącego statusu agenta w `GET /users/me` i w zdarzeniu WS zmiany statusu
 
 **Typ:** Feature (Backend, API)
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** brak twardych (kontekst: FE-120 ✅ — licznik przerwy liczony dziś po stronie klienta, bo API nie zwraca czasu zmiany statusu)
-**Status:** ⬜ Do zrobienia
+**Zależy od:** DB-089 ✅ (kolumna `app_user.status_changed_at`, migracja V144, 2026-11-04 — migracja wydzielona do osobnego ticketu w trakcie realizacji, zgodnie z zakresem); kontekst: FE-120 ✅ — licznik przerwy liczony dotąd po stronie klienta, bo API nie zwracało czasu zmiany statusu
+**Status:** ✅ Ukończone (2026-11-04, tura 66; `backend-dev-expert`; gałąź `feature/status-since-message-events` (od `fix/social-contact-accept`), niezacommitowane; `CR-BACKEND.md` „Review: BE-153 + BE-154 (+ DB-089)” 2 rundy, APPROVE 4,5/5; `mvn verify` 2918 testów, 0 F, 0 E, 1 pominięty)
 **Blokuje:** FE-130
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta
 **Wykonawca:** `backend-dev-expert`
@@ -8438,23 +8665,28 @@ backend/app/src/test/java/com/contactcenter/
 - Tenant isolation; brak wycieku `statusSince` innych agentów przez endpointy bez uprawnień; OpenAPI zaktualizowane.
 
 **Kryteria akceptacji:**
-- [ ] `GET /users/me` zwraca `statusSince` zgodny z ostatnią zmianą statusu (test integracyjny)
-- [ ] Zdarzenie WS zmiany statusu zawiera `statusSince` (test)
-- [ ] Zmiana statusu przez `AgentBreakActivator` aktualizuje `statusSince`
-- [ ] Pole opcjonalne (zgodność wsteczna z FE bez FE-130); OpenAPI/dokumentacja zaktualizowane
-- [ ] `mvn verify -pl app` zielone
+- [x] `GET /users/me` zwraca `statusSince` zgodny z ostatnią zmianą statusu (test integracyjny `UserStatusSinceIntegrationTest`)
+- [x] Zdarzenie WS zmiany statusu zawiera `statusSince` (`RabbitToWebSocketRelayStatusSinceTest`)
+- [x] Zmiana statusu przez `AgentBreakActivator` aktualizuje `statusSince` (`AgentBreakStatusSinceIntegrationTest`); także natywny UPDATE dialera `AFTER_CONTACT` ustawia kolumnę (`DialerAfterContactStatusSinceIntegrationTest`) — ale BEZ publikacji zdarzenia (→ BE-165)
+- [x] Pole opcjonalne (`NULL` = nieznane → `statusSince = null`, zgodność wsteczna z FE bez FE-130); OpenAPI/dokumentacja zaktualizowane
+- [x] `mvn verify -pl app` zielone (2918 testów; z DB-089: migracja V144 zastosowana w Testcontainers)
 
 **Ryzyka:** (R1) brak trwałego źródła czasu zmiany statusu może wymagać migracji DB; (R2) zmiana kontraktu WS — zachować kompatybilność wsteczną.
 **Nie wchodzi w zakres:** historia statusów, raportowanie czasu w statusach, zmiany FE (FE-130).
-**Zależności (tura 50):** `Zależy od` brak; `Blokuje` FE-130.
+**Notatka wykonania (2026-11-04, tura 66; `backend-dev-expert`):**
+- Źródło czasu: kolumna `app_user.status_changed_at` (DB-089 ✅, V144) — ustawiana przez `AppUser.changeStatus` przy każdej zmianie statusu; wartość `NULL` oznacza „nieznane”.
+- `UserResponse.statusSince` (`GET /users/me`), `AgentStatusPayload.statusSince` w WS (`WebSocketEvent`) oraz `AgentStatusChangedEvent.statusSince` (RabbitMQ `agent.status.changed`); `RabbitToWebSocketRelay` przenosi pole do payloadu WS; natywny UPDATE dialera (`DialerCallbackHandlerImpl`, `AFTER_CONTACT`) ustawia kolumnę.
+- Testy: `UserStatusSinceIntegrationTest`, `AgentBreakStatusSinceIntegrationTest`, `DialerAfterContactStatusSinceIntegrationTest`, `RabbitToWebSocketRelayStatusSinceTest`.
+- **Poza zakresem / nowe tickety:** dialer `AFTER_CONTACT` (natywny UPDATE) nie publikuje `agent.status.changed` ani zdarzenia WS → **BE-165**; zdarzenie publikowane także przy zapisie tego samego statusu → **BE-166**.
+**Zależności (zaktualizowane w turze 66):** `Zależy od` DB-089 ✅; `Blokuje` FE-130 (✅ ukończony w tej samej turze); następniki (backlog): BE-165 (publikacja przy `AFTER_CONTACT`), BE-166 (wyciszenie duplikatów).
 
 ### BE-154 – Zdarzenie WS o nowej wiadomości w otwartym kontakcie e-mail/social
 
 **Typ:** Feature (Backend, WebSocket)
 **Priorytet:** Should Have
 **Złożoność:** S/M
-**Zależy od:** brak
-**Status:** ⬜ Do zrobienia
+**Zależy od:** brak twardych (kontekst: BE-155 ✅ — kanał social trafia do agenta)
+**Status:** ✅ Ukończone (2026-11-04, tura 66; `backend-dev-expert`; gałąź `feature/status-since-message-events`, niezacommitowane; `CR-BACKEND.md` „Review: BE-153 + BE-154 (+ DB-089)” 2 rundy, APPROVE 4,5/5; `mvn verify` 2918 testów, 0 F, 0 E, 1 pominięty; weryfikacja na żywo: e-mail z tenantowego Gmaila „Re: test1” dołączył do istniejącego kontaktu, bez nowego kontaktu)
 **Blokuje:** FE-135
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta
 **Wykonawca:** `backend-dev-expert`
@@ -8467,14 +8699,19 @@ backend/app/src/test/java/com/contactcenter/
 - Kontrakt WS udokumentowany (OpenAPI/dokumentacja zdarzeń); zgodność wsteczna — nieznany typ jest ignorowany przez starszy front.
 
 **Kryteria akceptacji:**
-- [ ] Kolejna wiadomość w kontakcie z przydzielonym agentem publikuje zdarzenie tylko do TEGO agenta i tenanta (test integracyjny, w tym izolacja tenantów)
-- [ ] Payload nie zawiera treści wiadomości; zawiera `contactId`, `channel`, `messageId`, `receivedAt`
-- [ ] Pierwsza wiadomość nowego kontaktu nie publikuje tego zdarzenia (ścieżka routingu bez zmian)
-- [ ] Nazwa zdarzenia uzgodniona z FE i spójna z `ws-event.model.ts`; `mvn verify -pl app` zielone
+- [x] Kolejna wiadomość w kontakcie z przydzielonym agentem publikuje zdarzenie tylko do TEGO agenta i tenanta (testy integracyjne `EmailFollowUpEventIntegrationTest` (20), `SocialFollowUpEventIntegrationTest`, `SocialContactQueueIntegrationTest`; `ContactMessageReceivedPublisherTest`)
+- [x] Payload nie zawiera treści wiadomości; zawiera `contactId`, `channel`, `messageId`, `receivedAt`
+- [x] Pierwsza wiadomość nowego kontaktu nie publikuje tego zdarzenia (ścieżka routingu bez zmian)
+- [x] Nazwa zdarzenia `CONTACT_MESSAGE_RECEIVED` uzgodniona z FE i spójna z `ws-event.model.ts` (martwy `SOCIAL_MESSAGE_RECEIVED` usunięty po stronie FE w FE-135); `mvn verify -pl app` zielone (2918 testów)
 
 **Ryzyka:** (R1) zależność od BE-155 — dopóki social nie trafia do agenta, zdarzenie dla social jest niewidoczne w praktyce (e-mail działa niezależnie); (R2) zmiana kontraktu WS — zachować zgodność wsteczną.
 **Nie wchodzi w zakres:** powiadomienia push/e-mail do agenta, licznik nieprzeczytanych po stronie serwera, zmiany FE (FE-135).
-**Zależności (tura 51):** `Zależy od` brak; `Blokuje` FE-135.
+**Notatka wykonania (2026-11-04, tura 66; `backend-dev-expert`):**
+- Zdarzenie WS `CONTACT_MESSAGE_RECEIVED` `{contactId, channel, messageId, receivedAt}` (bez treści), publikowane przez `ContactMessageReceivedPublisher` w `afterCommit` do przydzielonego agenta (tenant-aware). Social: `findActiveSocialContact` rozszerzone o `ASSIGNED`/`ON_HOLD`.
+- **ZAKRES ROZSZERZONY (zatwierdzone przez właściciela produktu):** e-mail nie miał ścieżki follow-upu — odpowiedź klienta tworzyła NOWY kontakt. Dodano `EmailFollowUpJoiner`: dołączenie przez `In-Reply-To` do aktywnego kontaktu przy warunkach: jeden nadawca; nadawca jest stroną kontaktu (`remoteAddress`/`fromAddress`/e-mail klienta/adresy strony klienta w wątku); nie jest to własna skrzynka; atomowy warunkowy UPDATE z `FOR SHARE`, ustawiający `agent_id` i `started_at`; w przeciwnym razie zwykły routing.
+- **Ryzyko świadomie zaakceptowane przez właściciela:** brak SPF/DKIM — podszycie się pod `From` znanego klienta + znany `Message-ID` pozwala dopisać treść do kontaktu (odpowiedź agenta nadal trafia na prawdziwy adres klienta) → opcjonalny **BE-170**.
+- **Nowe tickety (backlog):** BE-164 (EML/archiwum dla dołączonych follow-upów), BE-167 (`In-Reply-To` z wieloma ID, `References`), BE-168 (social: warunkowy zapis), BE-169 (dług testowy: realne `FOR SHARE`, wątek > 200), BE-170 (SPF/DKIM/DMARC, opcjonalny).
+**Zależności (zaktualizowane w turze 66):** `Zależy od` brak twardych (kontekst BE-155 ✅); `Blokuje` FE-135 (✅ ukończony w tej samej turze); następniki: BE-164 ✅, BE-168 ✅ (tura 70), BE-167, BE-169, BE-170 (backlog); powiązany FE-151 (UNREAD poza `/agent/desktop`), FE-152 (resync po reconnect WS).
 
 ### BE-155 – [BUG] Kontakt social prawdopodobnie nigdy nie trafia do agenta: kolejka `null` → `ERROR`, kanał `SOCIAL_*` vs `'SOCIAL'` we froncie, `isReadOnly` porównuje z nieistniejącym `COMPLETED`
 
@@ -8530,9 +8767,9 @@ backend/app/src/test/java/com/contactcenter/
 **Typ:** Feature / Bug (Backend, routing)
 **Priorytet:** Should Have
 **Złożoność:** M
-**Zależy od:** brak (kontekst: BE-159 — propozycja warunkowego przydziału, ta sama ścieżka `routeContact`/`assignContactToAgent`; uzgodnić kolejność merge); kontekst: BE-160 ✅ (wycinek anti-ping-pong zrobiony tam)
-**Status:** ⬜ Do zrobienia
-**Blokuje:** brak
+**Zależy od:** brak (kontekst: BE-159 ✅ — warunkowy przydział, ta sama ścieżka `routeContact`/`assignContactToAgent`, zrealizowany w tej samej turze 72 i w tej samej zmianie; BE-160 ✅ — wycinek anti-ping-pong); DB-096 ✅ (V147, domyślny limit 3), DB-097 ✅ (V148, indeks pod COUNT slotów)
+**Status:** ✅ Ukończone (2026-11-07, tura 72; gałąź `fix/routing-conditional-assignment-and-limits`, zmiany niezacommitowane; CR `CR-BACKEND.md` „Review: BE-159 + BE-156 (+ V147) — 2026-11-07” 4/5, wszystkie 4 should-fix RESOLVED; `mvn verify` 3069 testów, 0 F, 0 E, 1 pominięty; Vitest 83 plików / 1142 testy, lint 0 błędów (10 ostrzeżeń), format OK)
+**Blokuje:** brak formalnie; następniki: FE-163 (uzgodnienie limitów kart FE z limitem BE), BE-207 (spójna definicja slotu w SKILL_BASED), BE-208 (pozostałości „Poza wycinkiem”)
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta
 **Wykonawca:** `backend-dev-expert`
 
@@ -8547,11 +8784,11 @@ backend/app/src/test/java/com/contactcenter/
 - Uzgodnić z FE limity (`MAX_*_TABS`) tak, by backend nie przydzielał kontaktów, które front odrzuci; opisać kontrakt w dokumentacji.
 
 **Kryteria akceptacji:**
-- [ ] Agent z liczbą otwartych kontaktów równą limitowi kolejki nie otrzymuje kolejnego (test dla każdej strategii routingu)
-- [ ] Brak regresji: kolejki bez ustawionego limitu zachowują dotychczasowe zachowanie
-- [ ] Test integracyjny: kontakt nieprzydzielony z powodu limitu pozostaje w kolejce i trafia do kolejnego dostępnego agenta
-- [ ] Limity BE i FE uzgodnione i udokumentowane (jedna tabela wartości)
-- [ ] `mvn verify -pl app` zielone
+- [x] Agent z liczbą otwartych kontaktów równą limitowi kolejki nie otrzymuje kolejnego (test dla każdej strategii routingu)
+- [x] Brak regresji: kolejki bez ustawionego limitu zachowują dotychczasowe zachowanie
+- [x] Test integracyjny: kontakt nieprzydzielony z powodu limitu pozostaje w kolejce i trafia do kolejnego dostępnego agenta
+- [ ] Limity BE i FE uzgodnione i udokumentowane (jedna tabela wartości) — NIE zrealizowane tutaj, przeniesione do FE-163
+- [x] `mvn verify -pl app` zielone (3069 testów, 0 F, 0 E, 1 pominięty)
 
 **Ryzyka:** (R1) zmiana routingu wpływa na wszystkie kolejki — wprowadzić za konfiguracją/flagą lub z domyślnym „brak limitu”; (R2) kolizja z BE-150 (routing pod rolą `cc_app`) — uzgodnić kolejność merge; (R3) różne definicje „otwartego kontaktu” (PHONE vs async).
 **Nie wchodzi w zakres:** nowe strategie routingu, zmiany FE (limity kart FE zostają do uzgodnienia), kanał social bez kolejki (BE-155).
@@ -8568,14 +8805,26 @@ backend/app/src/test/java/com/contactcenter/
 - test realnego silnika routingu z Redis (BE-160 testuje przez mock/podmianę store).
 **Ryzyko (odkryte w BE-160):** `terminateStaleQueuedContacts` kończy jako `ABANDONED` kontakty `QUEUED` starsze niż 30 min także dla kanałów async — zwrócony e-mail (`queued_at=NOW()` resetuje wiek, ale przy braku agentów > 30 min) może przepaść. Rozstrzygnąć przy BE-156 (wyłączyć async z tego sprzątania albo dłuższy próg).
 
+**Decyzje właściciela (2026-11-07):**
+- Limit `queue.max_concurrent_contacts_per_agent` dotyczy WYŁĄCZNIE kontaktów async (EMAIL/CHAT/SOCIAL) agenta w danej kolejce (liczony per kolejka, z wartości kolejki). Telefon jest poza limitem — steruje nim status `BUSY`.
+- Przydział kontaktu async NIE zmienia statusu agenta.
+- `terminateStaleQueuedContacts` nie porzuca kontaktów EMAIL i SOCIAL.
+
+**Notatka z wykonania (2026-11-07, tura 72; `backend-dev-expert`, CR 4/5):** (1) Domyślny limit 3 i podniesienie istniejących 1→3: migracja V147 (DB-096). (2) Indeks częściowy pod liczenie slotów: V148 (DB-097). (3) `DefaultRoutingEngine.filterAgentsUnderAsyncLimit` — filtr limitu we WSZYSTKICH strategiach, fail-open na wyjątek z ostrzeżeniem WARN o ograniczonej częstotliwości; autorytatywny guard w `ContactRepository.assignIfQueued` (`pg_advisory_xact_lock(hashtextextended(tenant:agent))` → COUNT zajętych slotów ASSIGNED/ACTIVE/ON_HOLD → warunkowy UPDATE; wynik w nowym enumie `AssignmentResult`). (4) `RoutingServiceImpl.routeContact`: pętla ponowień do 10 rund, wykluczanie agenta „pełnego”, round-robin nie przesuwa licznika przy ponowieniach; `queueId` z routingu przekazywany jawnie (a nie z encji) i sprawdzany w UPDATE. (5) Wyzwalacz przebiegu routingu po zwolnieniu slotu async (`AgentAvailabilityRefreshedEvent` publikowany po commicie). (6) Deduplikacja pollu per tenant i koalescencja przebiegów per tenant — działa na JEDNEJ instancji; blokada między instancjami = BE-172. (7) Transfer bezpośredni wstawia kontakt od razu jako `ASSIGNED`. (8) Kontakty async nie są zagładzane przez kontakty telefoniczne (brak `break`). (9) `terminateStaleQueuedContacts` nie porzuca EMAIL/SOCIAL. Testy: `ContactAssignmentConcurrencyIntegrationTest`, `ContactAsyncLimitIntegrationTest`, `DefaultRoutingEngineTest`, `RoutingServiceTest`, `QueueServiceTest`, `ContactReleaseIntegrationTest`, `SocialContactToAgentFlowTest`.
+**Uwaga EPIC-31 (z CR, POZA ZAKRESEM tego ticketu):** guard `DO $$` w V147 przy braku BYPASSRLS nie został dodany — po przejściu produkcji na rolę `cc_app` migracje aktualizujące dane w tabelach pod FORCE RLS dotkną 0 wierszy BEZ błędu; uwaga przeniesiona do BE-148 i DB-083.
+**Kryterium niezrealizowane tutaj:** „Limity BE i FE uzgodnione i udokumentowane (jedna tabela wartości)” — przeniesione do **FE-163** (tabela kontraktu BE/FE). Kontrakt dziś: BE liczy limit per kolejka (domyślnie 3); FE globalnie (`MAX_ASYNC_TABS=3` dla CHAT i EMAIL, SOCIAL tylko do `MAX_TOTAL_TABS=4`).
+**Poza wycinkiem — przeniesione do BE-208:** trwała historia „kto miał kontakt”, wykluczenie także przy odrzuceniu/timeoucie `ContactAssignmentMonitor`/ponownym kolejkowaniu, TTL wykluczenia per kolejka/tenant, telefonia, wiersze QUEUE/AGENT w routingu i accept. **Przeniesione do BE-207:** spójna definicja slotu w `AppUserRepository.countActiveContactsByAgentIds` (SKILL_BASED).
+**Zależności (zaktualizowane w turze 72):** `Zależy od` DB-096 ✅, DB-097 ✅ (kontekst: BE-159 ✅, BE-160 ✅); `Blokuje` brak formalnie; następniki: FE-163, BE-207, BE-208; powiązane: BE-209, BE-172 (blokada między instancjami), BE-157 ✅ (ta sama definicja otwartego slotu).
+**Dopisek (tura 78):** wyłączność agenta między routingiem PHONE a dialerem oraz między dwiema kolejkami NIE jest jeszcze zamknięta — `assignIfQueued` dla PHONE nie bierze blokady per agent → **BE-230** ⬜ (P0; zależy od BE-173 ✅). Powiązane: BE-173 ✅, BE-159 ✅.
+
 ### BE-157 – Lista aktywnych kontaktów agenta: `GET /api/agent/me/active-contacts` (odtwarzanie kart i ACW po przeładowaniu)
 
 **Typ:** Feature (Backend, API)
 **Priorytet:** Should Have
 **Złożoność:** M
-**Zależy od:** brak
-**Status:** ⬜ Do zrobienia
-**Blokuje:** FE-136
+**Zależy od:** brak (kontekst: BE-155 ✅ — kanał `SOCIAL` w kolejce agenta i `ContactChannels`; BE-156 — te same definicje „otwartego kontaktu”; DB-088 — indeks pod zapytania tego ticketu, ⬜ backlog bramkowany wolumenem)
+**Status:** ✅ Ukończone (2026-10-31, commit `fcb8fe5a`; code review `CR-BACKEND.md` 4/5 → 4,5/5; `mvn verify` 2870 testów, 0 F, 0 E, 1 pominięty; start aplikacji potwierdzony w local-demo; odstępstwa od spec w „Notatce wykonania”)
+**Blokuje:** FE-136 ✅ (odblokowany; FE-136 ukończony 2026-10-31, tura 64)
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta
 **Wykonawca:** `backend-dev-expert`
 
@@ -8606,7 +8855,7 @@ backend/app/src/test/java/com/contactcenter/
 - `ContactRepository.findActiveContactsForAgent(UUID agentId, UUID tenantId, Instant wrapUpSince, int limit)` — `setTenantContextInDb(tenantId)` jak w `findAssignedContactForAgent` (repozytorium rozszerza `TenantAwareRepository`), warunek `tenantId` JAWNIE w zapytaniu (nie polegać wyłącznie na RLS), jedno zapytanie z `ORDER BY` j.w.
 - Rozwiązanie nazw kolejek i klientów zbiorczo (1 zapytanie na typ, `WHERE id IN (...)` i `tenant_id = ...`), nie `resolveQueueName` w pętli; ewentualna nowa metoda zbiorcza w `QueueService` (zachować wzorzec: błąd rozwiązania nazwy → pusty string, nie 500).
 - `ContactService.findActiveContactsForAgent` + implementacja w `ContactServiceImpl` (mapowanie do `phase`), kontroler tylko deleguje.
-- Sprawdzić plan zapytania (`EXPLAIN`) na tabeli `contact` (partycjonowanej): jeśli brak indeksu pod `(tenant_id, agent_id, status)` powoduje skan wszystkich partycji, założyć OSOBNY ticket DB (numer wolny: DB-088), nie wstawiać migracji w ten ticket bez uzgodnienia.
+- Sprawdzić plan zapytania (`EXPLAIN`) na tabeli `contact` (partycjonowanej): jeśli brak indeksu pod `(tenant_id, agent_id, status)` powoduje skan wszystkich partycji, założyć OSOBNY ticket DB (numer wolny: DB-088) → **DB-088** założony 2026-10-31 (`TASKS-DATABASE.md`; EXPLAIN potwierdził brak pruningu — wszystkie partycje, `idx_contact_agent_history` + filtr statusu; backlog bramkowany wolumenem), nie wstawiać migracji w ten ticket bez uzgodnienia.
 - OpenAPI (`@Operation`, `@ApiResponse` 200/401/403) po polsku jak sąsiednie endpointy.
 - **Poprawka opisów 401/403 w całym `AgentSelfController` (decyzja użytkownika, tura 53):** `@ApiResponse` i Javadoc dla braku/nieprawidłowego JWT mają mówić 401, a dla niewystarczającej roli 403 — dla nowego endpointu ORAZ istniejących `getAssignedContact()` (`@ApiResponse` 403 ok. linii 75) i `getKpi()` (ok. linii 139), które dziś opisują „JWT brakuje lub niewystarczająca rola” jako 403 i nie mają wpisu 401. Źródło prawdy: `TenantFilter` (Javadoc ok. linii 45–47: brak tokenu, token nieprawidłowy/wygasły, brak claims → 401) oraz `AgentSelfControllerTest` (commit `1f645fec`, potwierdza 401). Tylko adnotacje i Javadoc, bez zmiany zachowania runtime.
 - **Lista informacyjna (NIE poprawiać w BE-157)** — inne kontrolery z tym samym rozjazdem znalezione grepem w turze 53: `TwilioVoiceController` (ok. linii 106, „Brak JWT lub niewystarczająca rola” przy 403) i `AgentCallController` (ok. linii 171, „JWT missing or insufficient role” przy 403, opis po angielsku). Opisy typu „Brak roli ADMIN” przy 403 (np. `TenantController`, `AdminMetricsController`, `RetentionController`) są poprawne. Lista bez ticketu — do ewentualnej decyzji właściciela.
@@ -8616,26 +8865,35 @@ backend/app/src/test/java/com/contactcenter/
 **Decyzja o istniejącym endpoincie (rekomendacja):** `GET /api/agent/me/assigned-contact` ZOSTAJE bez zmian zachowania w tym tickecie (jedyny wyjątek: `customerName` korzysta ze wspólnego mapowania prawdziwej nazwy klienta, jak nowy endpoint) (zgodność wsteczna: starszy front i ewentualne inne klienty). Po wdrożeniu FE-136 oznaczyć jako `@Deprecated` w OpenAPI (`deprecated = true`, opis wskazuje następcę); usunięcie w osobnym, późniejszym ticketcie po potwierdzeniu w logach, że nikt go nie woła. Nie przepisywać go na nowy endpoint (inna semantyka: 204, jeden kontakt `ASSIGNED`).
 
 **Kryteria akceptacji:**
-- [ ] `GET /api/agent/me/active-contacts` zwraca 200 i tablicę wszystkich kontaktów agenta w statusach `ASSIGNED`, `ACTIVE`, `ON_HOLD` oraz kontaktów ACW (wg definicji wyżej); brak kontaktów → `[]`
-- [ ] Każdy element zawiera pola z kontraktu (w tym `phase`, `assignedAt`, `wrapUpStartedAt`, `queueName`, `customerName`, `subject`) — FE odtwarza kartę bez dodatkowych wywołań
-- [ ] Kolejność stabilna: `assigned_at ASC NULLS LAST`, `created_at`, `contact_id` (test z remisem `assigned_at`)
-- [ ] Nie zwraca kontaktów: innego agenta tego samego tenanta, agenta innego tenanta, terminalnych (`ABANDONED`, `NOT_REACHED`, `ERROR`, `TRANSFERRED`), `COMPLETED` z ustawioną dyspozycją, `COMPLETED` starszych niż okno ACW, `COMPLETED` kanałów innych niż `PHONE`
-- [ ] `customerName` to prawdziwa nazwa klienta (mapowanie z `customer` po `customer_id`, w obrębie tenanta); fallback na `customerIdentifier` tylko gdy klient nieznany lub nazwa pusta (test)
-- [ ] Ta sama poprawka mapowania `customerName` obejmuje istniejący `assigned-contact` (wspólny kod; rekomendacja: TAK, test regresyjny zmienionego pola)
-- [ ] Liczba zapytań SQL nie rośnie z liczbą kontaktów (kolejki i klienci zbiorczo; test liczący zapytania lub przegląd w code review)
-- [ ] Limit 20 elementów egzekwowany; okno ACW konfigurowalne
-- [ ] `assigned-contact` działa bez zmian poza poprawionym `customerName` (test regresyjny); w OpenAPI opisany jako następca-do-wycofania po FE-136
-- [ ] `@ApiResponse` i Javadoc w `AgentSelfController` opisują brak/nieprawidłowy JWT jako 401 i niewystarczającą rolę jako 403 — dla `active-contacts`, `assigned-contact` i `kpi` (zgodnie z `TenantFilter` i `AgentSelfControllerTest`); wygenerowany `/v3/api-docs` pokazuje 401 dla tych endpointów
-- [ ] OpenAPI zaktualizowane; `mvn verify -pl app` zielone (z JAVA_HOME dla JDK 21)
+- [x] `GET /api/agent/me/active-contacts` zwraca 200 i tablicę wszystkich kontaktów agenta w statusach `ASSIGNED`, `ACTIVE`, `ON_HOLD` oraz kontaktów ACW (wg definicji wyżej); brak kontaktów → `[]`
+- [x] Każdy element zawiera pola z kontraktu (w tym `phase`, `assignedAt`, `wrapUpStartedAt`, `queueName`, `customerName`, `subject`) — FE odtwarza kartę bez dodatkowych wywołań
+- [x] Kolejność stabilna: `assigned_at ASC NULLS LAST`, `created_at`, `contact_id` (test z remisem `assigned_at`)
+- [x] Nie zwraca kontaktów: innego agenta tego samego tenanta, agenta innego tenanta, terminalnych (`ABANDONED`, `NOT_REACHED`, `ERROR`, `TRANSFERRED`), `COMPLETED` z ustawioną dyspozycją, `COMPLETED` starszych niż okno ACW, `COMPLETED` kanałów innych niż `PHONE`
+- [x] `customerName` to prawdziwa nazwa klienta (mapowanie z `customer` po `customer_id`, w obrębie tenanta); fallback na `customerIdentifier` tylko gdy klient nieznany lub nazwa pusta (test)
+- [x] Ta sama poprawka mapowania `customerName` obejmuje istniejący `assigned-contact` (wspólny kod; rekomendacja: TAK, test regresyjny zmienionego pola)
+- [x] Liczba zapytań SQL nie rośnie z liczbą kontaktów (kolejki i klienci zbiorczo; test liczący zapytania lub przegląd w code review)
+- [x] Limit 20 elementów egzekwowany; okno ACW konfigurowalne
+- [ ] `assigned-contact` działa bez zmian poza poprawionym `customerName` (test regresyjny) — SPEŁNIONE w części działania; część „w OpenAPI opisany jako następca-do-wycofania po FE-136” (`deprecated = true`) NIE zrobiona, przeniesiona do BE-162
+- [x] `@ApiResponse` i Javadoc w `AgentSelfController` opisują brak/nieprawidłowy JWT jako 401 i niewystarczającą rolę jako 403 — dla `active-contacts`, `assigned-contact` i `kpi` (zgodnie z `TenantFilter` i `AgentSelfControllerTest`); wygenerowany `/v3/api-docs` pokazuje 401 dla tych endpointów
+- [x] OpenAPI zaktualizowane; `mvn verify -pl app` zielone (z JAVA_HOME dla JDK 21)
 
 **Testy:**
 - Jednostkowe: `ContactServiceTest` (mapowanie statusu na `phase`, ACW tylko `PHONE` + brak dyspozycji + w oknie, fallback nazwy klienta) oraz `AgentSelfControllerTest` — klasę z testami bazowymi istniejących endpointów (`assigned-contact`, `kpi`) tworzy równolegle `test-suite-expert` (dotąd brak jakichkolwiek testów `AgentSelfController`); testy BE-157 ROZSZERZAJĄ tę istniejącą klasę, nie tworzą jej (bez nowego ticketu); pokrycie: 200 + `[]`, rola, użycie `TenantContext.getUserId()` zamiast parametru.
 - Integracyjne (wzorzec `ContactRepositoryPurgeCandidatesIntegrationTest`, prawdziwa baza): zestaw danych z 2 tenantami × 2 agentami; **kontakty innego agenta i innego tenanta NIE mogą wyciec** (asercja na pełnym zbiorze identyfikatorów, nie tylko na liczbie), kolejność, limit, okno ACW, kontakt `COMPLETED` z dyspozycją pominięty, test pod RLS (`app.current_tenant`).
 - Test bezpieczeństwa: wywołanie bez JWT → 401/403; agent nie może podać cudzego `agentId` (brak parametru; próba przez query string ignorowana).
 
+**Notatka wykonania (2026-10-31, tura 64; commit `fcb8fe5a`; `backend-dev-expert`):** endpoint `GET /api/agent/me/active-contacts` działa; `CR-BACKEND.md` 4/5 → 4,5/5; `mvn verify` (JDK 21) 2870 testów, 0 F, 0 E, 1 pominięty; start aplikacji potwierdzony w local-demo (po przebudowie backendu: 200 `[]` dla agenta bez kontaktów, 401 bez tokenu, parametr `agentId` w query ignorowany). **Odstępstwa od specyfikacji powyżej:**
+- `channel` jest NORMALIZOWANY `SOCIAL_*` → `SOCIAL` (jak `assigned-contact` po BE-155, `ContactChannels`), a nie zwracany „bez normalizacji” z bazy.
+- Kanał `CHAT` nie istnieje w bazie (CHECK `chk_contact_channel`), więc rozszerzenie ACW na CHAT jest bezprzedmiotowe (ACW tylko `PHONE`).
+- Limit 20 ucina NAJSTARSZE kontakty ACW; kontakty otwarte (`ASSIGNED`/`ACTIVE`/`ON_HOLD`) zostają zawsze. Dwa zapytania (otwarte + ACW) scalane w Javie, nie jedno zapytanie z `ORDER BY`.
+- Lookupy nazw kolejek i klientów (zbiorczo) bez wspólnej transakcji z zapytaniem głównym; błąd lookupu → fallback (nazwa pusta / `customerIdentifier`), nie HTTP 500.
+- Okno ACW (`agent.active-contacts.wrap-up-window`) walidowane przy starcie aplikacji (fail-fast).
+- `phase` jako enum `ContactPhase` (`RINGING`/`IN_PROGRESS`/`WRAP_UP`).
+- `assigned-contact` dostaje prawdziwą nazwę klienta (wspólne mapowanie), poza tym bez zmian zachowania.
+- Kryterium „`assigned-contact` jako deprecated w OpenAPI” NIE wykonane → BE-162. Powiązane odkrycie z FE-136: nieznana ścieżka API zwraca 500 zamiast 404 → BE-161. Indeks pod zapytania → DB-088 (⬜, bramkowany wolumenem).
 **Ryzyka:** (R1) definicja ACW jest pochodna (`COMPLETED` + brak dyspozycji + okno) — kontakty zamknięte automatycznie przez system mogą wyglądać jak ACW, stąd ograniczenie do `PHONE` i okna; trwały stan ACW z `wrap_up_started_at` wymagałby migracji (poza zakresem, osobny ticket DB tylko jeśli właściciel zażąda dokładnego licznika ACW); (R2) kontakty `SOCIAL` mogą w ogóle nie trafiać do agenta do czasu BE-155 — endpoint zadziała, ale lista nie będzie ich zawierać; (R3) wydajność na tabeli partycjonowanej bez indeksu (zob. EXPLAIN w zakresie); (R4) `customerName` dziś nigdy nie jest prawdziwą nazwą (`AgentSelfController` używa `remoteAddress`) — zmiana jest widoczna dla FE, wymaga mapowania `customer` w tenantcie.
 **Nie wchodzi w zakres:** migracja DB i trwały stan ACW, usunięcie `assigned-contact`, zmiany routingu i limitów (BE-156), zdarzenia WS (BE-154), poprawka kanału social (BE-155), zmiany FE (FE-136).
-**Zależności (tura 52):** `Zależy od` brak; `Blokuje` FE-136. Kontekstowo: BE-155 (kanał `SOCIAL`), BE-156 (limity równoległych kontaktów — te same definicje „otwartego kontaktu”).
+**Zależności (tura 52, zaktualizowane w turze 64):** `Zależy od` brak; `Blokuje` FE-136 ✅. Kontekstowo: BE-155 ✅ (kanał `SOCIAL`), BE-156 (limity równoległych kontaktów — te same definicje „otwartego kontaktu”). Następcy: BE-161 (404 zamiast 500), BE-162 (deprecation `assigned-contact`), DB-088 (indeks, ⬜); konsument: FE-136 ✅ → FE-148, FE-149.
 
 ### BE-158 – KPI agenta `GET /api/agent/me/kpi`: odporne mapowanie wiersza i poprawna semantyka `workTimeSeconds` („Czas pracy”)
 
@@ -8689,14 +8947,14 @@ backend/app/src/test/java/com/contactcenter/
 **Notatka z wykonania (2026-10-28):** `workTimeSeconds = now - max(lastLoginAt, północ UTC)`; fallbacki: null → 0, przyszłość → 0. `last_login_at` zapisywane po pełnym uwierzytelnieniu (login bez MFA, `verifyMfa` po logowaniu hasłem, `changePassword` po wymuszonym resecie) z użyciem Redis `PendingLoginTracker` (TTL 15 min, jednorazowy, czyszczony przy wylogowaniu). Naprawiony zgubiony refresh token (`flushAutomatically`, potwierdzone testem Testcontainers). Warunek tenanta w `updateLastLoginAt`. Dług RLS (zapisy `app_user` w ścieżce logowania pod rolą bez BYPASSRLS) zapisany w BE-150.
 
 
-### BE-159 – Routing: warunkowy przydział kontaktu, bez podwójnego przydziału przy równoległych przebiegach (PROPOZYCJA, do oceny właściciela)
+### BE-159 – Routing: warunkowy przydział kontaktu, bez podwójnego przydziału przy równoległych przebiegach (ZATWIERDZONY przez właściciela 2026-11-07, ✅)
 
-**Typ:** Bug / Hardening (Backend, routing) — propozycja z code review BE-155/BE-158 (2026-10-28), NIE zaimplementowana
+**Typ:** Bug / Hardening (Backend, routing) — propozycja z code review BE-155/BE-158 (2026-10-28); zatwierdzona i zaimplementowana 2026-11-07 (tura 72)
 **Priorytet:** Should Have (do oceny właściciela)
 **Złożoność:** S/M
-**Zależy od:** brak (kontekst: BE-156 — ta sama ścieżka `routeContact`/`assignContactToAgent`; BE-155 ✅ — healing nie zwiększa istotnie ryzyka)
-**Status:** ⬜ Do zrobienia (propozycja, nie zatwierdzona przez właściciela)
-**Blokuje:** brak
+**Zależy od:** brak (kontekst: BE-156 ✅ — ta sama ścieżka `routeContact`/`assignContactToAgent`, zrealizowany razem w turze 72; BE-155 ✅ — healing nie zwiększa istotnie ryzyka; BE-160 ✅ — wcześniejszy warunkowy zapis w `acceptContact`/`release`)
+**Status:** ✅ Ukończone (2026-11-07, tura 72; zakres wg decyzji właściciela: WSZYSTKIE ścieżki przydziału i cofania przydziału; ogólne `ContactRepository.update` celowo bez zmian → BE-209; CR 4/5; `mvn verify` 3069 testów, 0 F, 0 E, 1 pominięty)
+**Blokuje:** brak formalnie; następnik: BE-209 (pozostałość: ogólny `update`)
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta (odkrycie z code review BE-155/BE-158)
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert` dla testu współbieżności)
 
@@ -8705,10 +8963,10 @@ backend/app/src/test/java/com/contactcenter/
 **Powiązane:** BE-156 (limit równoległych kontaktów — ta sama ścieżka), BE-155.
 
 **Kryteria akceptacji:**
-- [ ] Przydział jest warunkowy (`WHERE contact_id = :id AND tenant_id = :tenant AND status = 'QUEUED' AND agent_id IS NULL`) i sprawdza liczbę zaktualizowanych wierszy
-- [ ] 0 zaktualizowanych wierszy → kontakt pominięty, bez publikacji `contact.assigned`, agent pozostaje wolny
-- [ ] Test współbieżności na prawdziwej bazie (Testcontainers): dwa wątki, jeden kontakt, dokładnie jeden zwycięzca
-- [ ] Brak regresji istniejących testów routingu (`RoutingServiceTest`), `mvn verify -pl app` zielone (JDK 21)
+- [x] Przydział jest warunkowy (`WHERE contact_id = :id AND tenant_id = :tenant AND status = 'QUEUED' AND agent_id IS NULL`) i sprawdza liczbę zaktualizowanych wierszy
+- [x] 0 zaktualizowanych wierszy → kontakt pominięty, bez publikacji `contact.assigned`, agent pozostaje wolny
+- [x] Test współbieżności na prawdziwej bazie (Testcontainers): dwa wątki, jeden kontakt, dokładnie jeden zwycięzca
+- [x] Brak regresji istniejących testów routingu (`RoutingServiceTest`), `mvn verify -pl app` zielone (JDK 21)
 
 **Nie wchodzi w zakres:** limit równoległych kontaktów (BE-156), nowe strategie routingu, zmiany FE.
 **Zależności:** `Zależy od` brak; `Blokuje` brak; powiązany z BE-156 (uzgodnić kolejność merge — ta sama metoda).
@@ -8721,12 +8979,17 @@ backend/app/src/test/java/com/contactcenter/
 - `EmailContactCreator.updateContactEntity` (~l. 294);
 - `ContactRepository.assignAgent` (bez warunku na `agent_id`) i `updateAgentId` (bez żadnego warunku).
 
+**Notatka z wykonania (2026-11-07, tura 72; `backend-dev-expert`, wspólnie z BE-156, CR 4/5):** decyzja właściciela — zakres obejmuje wszystkie ścieżki przydziału i cofania przydziału; ogólne `ContactRepository.update` zostaje bez zmian. Warunkowe UPDATE-y z kontrolą liczby wierszy: `assignIfQueued` (`WHERE status='QUEUED' AND agent_id IS NULL`, z `pg_advisory_xact_lock(hashtextextended(tenant:agent))` i liczeniem slotów — wynik w enumie `AssignmentResult`), `markErrorIfQueuedWithoutQueue`, `ContactAssignmentMonitor.resetAssignmentIfAssigned` (zwraca 0, gdy agent zdążył zaakceptować), `EmailContactCreator.completeIfOpen`, warunki w `assignAgent` (dopuszczony także status `ASSIGNED` — naprawia 404 przy odbiorze telefonu przydzielonego przez routing; przejąć może tylko właściciel) i `updateAgentId`. Transfer bezpośredni (`onDirectAgentAssignment`) wstawia kontakt od razu jako `ASSIGNED` (bez okna `QUEUED`; uwaga CR should-fix #4). Test współbieżności na prawdziwej bazie: `ContactAssignmentConcurrencyIntegrationTest` (rola `NOBYPASSRLS`, dwa wątki z `CyclicBarrier`, ×50 iteracji, dokładnie jeden zwycięzca). Kryteria akceptacji ✅.
+**Pozostałość → BE-209:** ogólne `ContactRepository.update` (`updateContact`, `setDisposition`, `abandonContact`, `terminateStaleQueuedContacts`) nadal bezwarunkowy pełny zapis.
+**Zależności (zaktualizowane w turze 72):** `Zależy od` brak; `Blokuje` brak formalnie; następnik: BE-209; powiązane: BE-156 ✅, BE-172 (warunkowy przydział i koalescencja per tenant są gotowe — BE-172 dokłada blokadę między instancjami), BE-173.
+**Dopisek (tura 78):** BE-173 ✅ dołożył blokadę per agent (`AGENT_ASSIGNMENT_LOCK_SQL`, wspólna z `ContactRepository#assignIfQueued`) po stronie dialera; pozostała luka dla PHONE w routingu → **BE-230** ⬜. Powiązane: BE-173 ✅, BE-156 ✅.
+
 ### BE-160 – `POST /api/contacts/{id}/release`: zwrot kontaktu async do kolejki (koniec FIFO) + anti-ping-pong (wycinek BE-156) + poprawki code review
 
 **Typ:** Feature / Hardening (Backend, kontakty i routing)
 **Priorytet:** Must Have (wymagany przez FE-132)
 **Złożoność:** M
-**Zależy od:** brak (kontekst: BE-156 — wycinek anti-ping-pong zrealizowany tutaj; BE-159 — pozostałe ścieżki zapisu bez guardu)
+**Zależy od:** brak (kontekst: BE-156 ✅ — wycinek anti-ping-pong zrealizowany tutaj, reszta w BE-156 ✅ od 2026-11-07; BE-159 ✅ — pozostałe ścieżki zapisu objęte guardem od 2026-11-07, ogólny `update` → BE-209)
 **Status:** ✅ Ukończone (2026-10-29; zmiany niezacommitowane na gałęzi `feature/epic-32-agent-ux-a11y`; testy MockMvc i współbieżności; `mvn verify` backend 2839 testów BUILD SUCCESS, JDK 21; frontend 676 testów zielone)
 **Blokuje:** FE-132 (✅ — front używa tego endpointu do „Zwróć do kolejki” dla EMAIL/SOCIAL)
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta (odkrycie przy FE-132: `abandonContact` kończy kontakt jako ABANDONED, więc nie nadaje się do zwrotu e-mail/social)
@@ -8751,13 +9014,5307 @@ backend/app/src/test/java/com/contactcenter/
 
 **Nie wchodzi w zakres:** reszta BE-156 (limity, trwała historia, timeout monitora, konfiguracja per kolejka, telefonia, „wszyscy wykluczeni”, test z realnym Redis — zob. BE-156); pozostałe ścieżki zapisu bez guardu (BE-159); zmiany FE (FE-132).
 **Ryzyko znane:** `terminateStaleQueuedContacts` kończy `ABANDONED` kontakty `QUEUED` > 30 min także async — zwrócony mail może przepaść (zob. BE-156).
-**Zależności:** `Zależy od` brak; `Blokuje` FE-132 ✅; powiązane: BE-156 (wycinek), BE-159.
+**Zależności:** `Zależy od` brak; `Blokuje` FE-132 ✅; powiązane: BE-156 ✅ (wycinek; reszta ✅ w turze 72), BE-159 ✅, BE-208 (pozostałości anti-ping-pong).
+
+### BE-161 – [BUG] Nieznana ścieżka API zwraca HTTP 500 zamiast 404 (brak handlera `NoResourceFoundException` w `GlobalExceptionHandler`)
+
+**Typ:** Bug / Hardening (Backend, obsługa błędów)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak (kontekst: FE-136 ✅ — fallback frontu na `assigned-contact` obsługuje dziś także 500; BE-157 ✅ — endpoint, przy którym to wykryto)
+**Status:** ✅ Ukończone (2026-11-04, tura 65; `backend-dev-expert`; gałąź `fix/social-contact-accept`, niezacommitowane; `CR-BACKEND.md` „Review: BE-161 + BE-162” 4/5, poprawki rundy 2 zrobione; `mvn clean verify` 2875 testów, 0 F, 0 E, 1 pominięty)
+**Blokuje:** brak (fallback FE-136 zawężony do 404 w turze 65 — notatka, bez twardej zależności)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (odkrycie z FE-136, backlog)
+**Wykonawca:** `backend-dev-expert`
+
+**Uwaga środowiskowa:** `mvn` backendu uruchamiać z `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64` (systemowa Java to 25 — Mockito/Byte Buddy nie działają).
+
+**Opis:** Żądanie do nieistniejącej ścieżki API zwraca 500 `problem+json` typu „internal-error” zamiast 404. Zweryfikowane: `GET /api/agent/me/does-not-exist` → 500. Przyczyna: `GlobalExceptionHandler` nie ma handlera `NoResourceFoundException` (Spring 6.1+, rzucany dla nieobsłużonych zasobów), więc wyjątek trafia do catch-all `Exception` (ok. linii 677). Konsekwencje: błędny sygnał dla klientów i monitoringu (fałszywe 5xx), a fallback FE-136 musi traktować 500 jak „starszy backend bez endpointu” (zamiast samego 404).
+
+**Zakres:**
+- Handler `NoResourceFoundException` w `GlobalExceptionHandler` zwracający 404 w formacie `problem+json` zgodnym z pozostałymi handlerami (bez ujawniania szczegółów wewnętrznych, bez logowania na poziomie ERROR).
+- Test MockMvc: nieznana ścieżka pod `/api/**` → 404 `problem+json`.
+- Sprawdzić, że handler NIE maskuje 405 (`HttpRequestMethodNotSupportedException`) ani 401/403 z łańcucha filtrów (zła metoda na istniejącej ścieżce nadal 405).
+- Notatka dla FE: po wdrożeniu fallback w `agent-recovery.service` (FE-136) można zawęzić z „404 lub 500” do 404 (osobna, drobna zmiana FE bez numeru lub w ramach FE-148).
+
+**Kryteria akceptacji:**
+- [x] `GET /api/agent/me/does-not-exist` (z poprawnym JWT) zwraca 404 `application/problem+json`, nie 500
+- [x] Istniejąca ścieżka z niewłaściwą metodą HTTP zwraca 405 (test) — ODSTĘPSTWO: stan wyjściowy dawał 500, więc kryterium „nadal 405” było niespełnialne; dodano handler 405 `problem+json` z nagłówkiem `Allow` (zaakceptowane w CR)
+- [x] Brak ścieżki bez JWT nadal obsługiwany przez łańcuch filtrów (401 dla ścieżek chronionych) — bez regresji
+- [x] Log nieznanej ścieżki na poziomie niższym niż ERROR (brak fałszywych alarmów)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Notatka wykonania (2026-11-04, tura 65; `backend-dev-expert`):**
+- `GlobalExceptionHandler`: handler `NoResourceFoundException` → 404 `application/problem+json` (type `resource-not-found`, title „Zasób nie istnieje”, detail bez ścieżki; `instance` = ścieżka żądania wg RFC 7807, jak w innych handlerach; log poniżej ERROR).
+- **Odstępstwo zaakceptowane w CR:** również `HttpRequestMethodNotSupportedException` → 405 `problem+json` z `Allow` (stan wyjściowy dawał 500). Bez tokenu nadal 401 (łańcuch filtrów).
+- Dotyczy też ścieżek spoza `/api` (np. `/plugin-assets/**`, nieistniejące `/actuator/xyz`) — wcześniej 500 ze stack trace, teraz 404.
+- Testy: `AgentSelfControllerTest` (sekcja `UnknownPath`). Zweryfikowane na żywo w local-demo po przebudowie backendu: 404 `problem+json`, 405 z `Allow: GET`, 401 bez tokenu.
+- Zostaje poza zakresem (→ BE-163): pozostałe wyjątki Spring MVC trafiające do catch-all (415/406/400/413/503).
+
+**Ryzyka:** (R1) zmiana kodu statusu dla nieznanych ścieżek może zmienić zachowanie klientów, którzy dziś (przypadkiem) polegają na 500 — jedynym znanym jest fallback FE-136 (obsługuje oba kody).
+**Nie wchodzi w zakres:** zmiana fallbacku FE-136 (zrobiona w FE-148/turze 65), przegląd pozostałych handlerów wyjątków Spring MVC (→ BE-163; 405 dodano jako odstępstwo).
+**Zależności (zaktualizowane w turze 65):** `Zależy od` brak; `Blokuje` brak; następnik: BE-163 (pozostałe wyjątki Spring MVC); powiązane: FE-136 ✅ (fallback zawężony do 404 w turze 65), BE-157 ✅.
+
+### BE-162 – Oznaczenie `GET /api/agent/me/assigned-contact` jako `deprecated` w OpenAPI (następca: `active-contacts`)
+
+**Typ:** Refactor / Documentation (Backend, API)
+**Priorytet:** Could Have
+**Złożoność:** XS
+**Zależy od:** BE-157 ✅ (następca `active-contacts`), FE-136 ✅ (front nie woła `assigned-contact` jako ścieżki głównej)
+**Status:** ✅ Ukończone (2026-11-04, tura 65; `backend-dev-expert`; niezacommitowane; `CR-BACKEND.md` „Review: BE-161 + BE-162” 4/5; `mvn clean verify` 2875 testów)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (przeniesione kryterium z BE-157, backlog)
+**Wykonawca:** `backend-dev-expert`
+
+**Uwaga środowiskowa:** `mvn` backendu uruchamiać z `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64`.
+
+**Opis:** Kryterium z BE-157 („`assigned-contact` opisany w OpenAPI jako następca-do-wycofania po FE-136”) nie zostało wykonane w tamtym tickecie. `GET /api/agent/me/assigned-contact` ma zostać oznaczony `@Operation(deprecated = true)` z opisem wskazującym następcę `GET /api/agent/me/active-contacts`. Endpoint działa bez zmian (zgodność wsteczna; FE-136 używa go wyłącznie jako fallbacku przy 404/500).
+
+**Zakres:**
+- `@Operation(deprecated = true)` + opis w `AgentSelfController.getAssignedContact()` wskazujący `active-contacts` jako następcę; `/v3/api-docs` pokazuje `deprecated: true`.
+- Bez zmian zachowania runtime.
+- Usunięcie endpointu i fallbacku FE-136 — osobny, późniejszy ticket po potwierdzeniu w logach, że nikt go nie woła (okres obserwacji do uzgodnienia z właścicielem; ticket usunięcia NIE założony).
+
+**Kryteria akceptacji:**
+- [x] `@Operation(deprecated = true)` + Java `@Deprecated` dla `GET /api/agent/me/assigned-contact` z odwołaniem do `active-contacts` w opisie (test refleksyjny adnotacji); `/api-docs` NIE zweryfikowane na żywo — local-demo działa na profilu `prod`, gdzie springdoc jest wyłączony
+- [x] Zachowanie endpointu bez zmian (istniejące testy `AgentSelfControllerTest` zielone)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Notatka wykonania (2026-11-04, tura 65):** `@Operation(deprecated = true)` + `@Deprecated` na `AgentSelfController.getAssignedContact()`, opis wskazuje następcę `GET /api/agent/me/active-contacts`; zachowanie runtime bez zmian; test refleksyjny adnotacji. Dług: wpis `deprecated: true` w `/api-docs` niezweryfikowany na żywo (profil `prod` wyłącza springdoc).
+
+**Ryzyka:** (R1) generatory klientów OpenAPI mogą wygenerować ostrzeżenia o deprecation — frontend nie korzysta z generatora (ręczne serwisy).
+**Nie wchodzi w zakres:** usunięcie endpointu, usunięcie fallbacku FE-136.
+**Zależności (zaktualizowane w turze 65):** `Zależy od` BE-157 ✅, FE-136 ✅; `Blokuje` brak; następnik (niezałożony): usunięcie `assigned-contact` i fallbacku FE po obserwacji logów.
+
+### BE-163 – Wspólna obsługa pozostałych wyjątków Spring MVC w `GlobalExceptionHandler` (dziś 500 z catch-all)
+
+**Typ:** Bug / Hardening (Backend, obsługa błędów)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** BE-161 ✅ (handlery `NoResourceFoundException` i `HttpRequestMethodNotSupportedException` oraz format `problem+json` już wprowadzone)
+**Status:** ✅ Ukończone (2026-11-05, tura 69; `backend-dev-expert`; gałąź `fix/agent-email-thread-and-errors`, niezacommitowane; CR 4/5 APPROVE WITH FIXES, poprawki zastosowane; `mvn verify` 2990 testów, 0 F, 1 pominięty)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (odkrycie z code review BE-161, backlog; ewentualnie właściwy epik porządkowy BE — decyzja przy realizacji)
+**Wykonawca:** `backend-dev-expert`
+
+**Uwaga środowiskowa:** `mvn` backendu uruchamiać z `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64`.
+
+**Opis:** Po BE-161 część wyjątków Spring MVC ma poprawne statusy, ale pozostałe nadal trafiają do catch-all `Exception` w `GlobalExceptionHandler` i zwracają 500 (fałszywe 5xx w monitoringu, błędny sygnał dla klientów). Należy objąć je wspólną obsługą — jeden handler dla interfejsu `ErrorResponse` (Spring 6) albo dziedziczenie po `ResponseEntityExceptionHandler` — z zachowaniem formatu `problem+json` projektu (bez wycieku szczegółów wewnętrznych).
+
+**Zakres (lista z CR BE-161):**
+- 415 / 406: `HttpMediaTypeNotSupportedException`, `HttpMediaTypeNotAcceptableException`.
+- 400: `MissingServletRequestParameterException`, `MissingRequestHeaderException`, `MissingServletRequestPartException`, `ServletRequestBindingException`, `HttpMessageNotReadableException` (dziś tylko lokalnie w `CampaignArchiveSettingController` jako 422 — świadomie NIE zmieniać), `HandlerMethodValidationException`.
+- 413: `MaxUploadSizeExceededException`.
+- 503: `AsyncRequestTimeoutException`.
+- Testy MockMvc dla każdego wyjątku: właściwy status + `application/problem+json` bez ujawniania szczegółów wewnętrznych; log poniżej ERROR dla błędów klienta.
+- Przy okazji (drobna notka porządkowa, bez osobnego ticketu): Javadoc `ContactAssignmentMonitor` i opisy endpointu accept mówią „EMAIL/CHAT”, a monitor dotyczy każdego kanału; kanał CHAT nie istnieje w `contact.channel` (CHECK `chk_contact_channel`) — poprawić opisy.
+
+**Kryteria akceptacji:**
+- [ ] Każdy z wymienionych wyjątków zwraca właściwy status (415, 406, 400, 413, 503) w formacie `application/problem+json`, bez wycieku szczegółów wewnętrznych
+- [ ] Istniejące mapowania bez zmian (w tym 404/405 z BE-161 i 422 w `CampaignArchiveSettingController`)
+- [ ] Testy MockMvc dla każdego wyjątku z listy
+- [ ] Poprawione opisy „EMAIL/CHAT” (Javadoc `ContactAssignmentMonitor`, opisy accept)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zmiana statusów 500 → 4xx może zmienić zachowanie klientów polegających na 500 — nieznani; (R2) dziedziczenie po `ResponseEntityExceptionHandler` zmienia kolejność/priorytety istniejących handlerów — wymaga testów regresji.
+**Nie wchodzi w zakres:** zmiana mapowania 422 w `CampaignArchiveSettingController`, zmiany FE.
+**Notatka wykonania (2026-11-05, tura 69):** `GlobalExceptionHandler` mapuje wyjątki Spring MVC na `problem+json` (`type` `https://contactcenter.io/errors/<slug>`, `title`, `status`, `detail`, `message` = `detail`, `timestamp`): 415 (+`Accept`), 406, 400 (`missing-parameter`/`header`/`request-part`/`cookie`, `invalid-request`, `validation-error` z mapą `errors` z `HandlerMethodValidationException` bez wartości odrzuconych, `malformed-request-body`), 413 `payload-too-large` (INFO), 503 `request-timeout`; 5xx z `ErrorResponse` (np. `MissingPathVariableException`) → generyczne 500 `internal-error`; jawny `Content-Type: application/problem+json` (406 nie wybucha); 4xx logowane na DEBUG, 5xx na ERROR z URI; `message` dodane też w 404/405 (BE-161); lokalne 422 w `CampaignArchiveSettingController` bez zmian; poprawione opisy EMAIL/CHAT (`ContactAssignmentMonitor`, `ContactController`, `ContactService`). Z CR FE: tie-breaker `ORDER BY createdAt ASC, id ASC` w `EmailMessageRepository.findByThreadRootMessageId`. Testy: `GlobalExceptionHandlerMvcTest` (19), `GlobalExceptionHandlerMultipartRealTest` (prawdziwy Tomcat, 413), `EmailMessageRepositoryThreadOrderTest`. Weryfikacja w przeglądarce: 400 `missing-parameter`, 415, 400 `malformed`, 404 z `message`, bez wycieków.
+**Nowe tickety (backlog):** BE-200 ✅ (2026-11-06; IAE → 422 z `ex.getMessage()`), BE-201 ✅ (2026-12-04; kanał CHAT w walidacji `@Pattern`), BE-202 (limity uploadu nginx vs Spring), BE-203 ✅ (2026-12-06; test kolejności wątku na prawdziwej bazie).
+**Zależności (zaktualizowane w turze 69):** `Zależy od` BE-161 ✅; `Blokuje` brak; następniki (backlog): BE-200 ✅ (tura 71, 2026-11-06), BE-201 ✅ (2026-12-04), BE-202, BE-203 ✅ (2026-12-06); powiązane: BE-162 ✅ (ten sam kontroler/handler, tura 65), FE-159 ✅ (interceptor czyta `detail`).
+
+### BE-164 – EML/archiwum dla follow-upów e-mail dołączanych do kontaktu przez `EmailFollowUpJoiner`
+
+**Typ:** Bug / Feature (Backend, kanał e-mail)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** BE-154 ✅ (`EmailFollowUpJoiner`, 2026-11-04), DB-094 ✅ (kolumna `email_message.eml_s3_key`, V145)
+**Status:** ✅ Ukończone (2026-11-04, tura 68; zakres rozszerzony — osobny EML dla każdej wiadomości)
+**Blokuje:** FE-156 ✅ (podgląd wątku w modalu szczegółów kontaktu), DB-095 ✅ (funkcje RODO — źródło wartości `eml_s3_key`); następniki: BE-196, BE-197, BE-198, BE-199
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-154)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Follow-up e-mail dołączany do istniejącego kontaktu przez `EmailFollowUpJoiner` (BE-154) omija `EmailContactCreator`, który przy tworzeniu kontaktu zapisuje surową wiadomość (EML) i metadane archiwum. Dla dołączonych wiadomości EML/archiwum nie powstaje, więc wątek jest niepełny w archiwum i w eksporcie (RODO/retencja).
+
+**Zakres:** ustalić, które kroki `EmailContactCreator` (zapis EML do magazynu, wiersz archiwum, powiązanie z kontaktem) muszą wykonać także wiadomości dołączane; wydzielić wspólny fragment (bez duplikowania) i wywołać go z joinera; zachować tenant isolation i transakcyjność (zapis EML po commit lub kompensacja przy błędzie).
+
+**Kryteria akceptacji:**
+- [x] Wiadomość dołączona przez `EmailFollowUpJoiner` ma EML i wpis archiwum jak wiadomość z nowego kontaktu (test integracyjny)
+- [x] Błąd zapisu EML nie gubi wiadomości w wątku (spójne zachowanie jak w `EmailContactCreator`)
+- [x] Istniejące testy `EmailFollowUpEventIntegrationTest` i ingestii zielone; `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) wspólny kod z `EmailContactCreator` — regresja ścieżki nowego kontaktu; (R2) retencja/partycje `email_message` (EPIC-30) — zachować klucze i `tenant_id`.
+**Nie wchodzi w zakres:** zmiany FE, nowe reguły dołączania (BE-167).
+**Notatka wykonania (2026-11-04, tura 68; `backend-dev-expert`, commit `ec2aa0a6`, CR + DB-094/DB-095 w `1fdf90b2`):**
+- **Błąd zgłoszony przez użytkownika:** po dołączeniu odpowiedzi przez `In-Reply-To` podgląd nagrania kontaktu pokazywał tylko najnowszą wiadomość, a plik EML zawierał tylko pierwszą. **Decyzja właściciela produktu:** podgląd całego wątku, osobny EML dla każdej wiadomości; `contact.recording_url` nadal równe EML pierwszej wiadomości. **Zakres szerszy niż w tytule ticketu** (pierwotnie tylko EML dla dołączonych follow-upów).
+- `GET /api/contacts/{id}/email-preview` zwraca cały wątek `{messages[], totalMessages, truncated}`: najwyżej 100 NAJNOWSZYCH wiadomości, w kolejności rosnącej, każda z `emlAvailable`; legacy fallback do `recording_url` dotyczy wyłącznie najstarszej wiadomości.
+- Nowy `GET /api/contacts/{id}/email-messages/{messageId}/eml`; własność agenta jak w `/recording` (kontakt innego agenta → 409).
+- `EmailFollowUpJoiner` generuje EML PO publikacji zdarzenia WS i usuwa osierocony obiekt, gdy zapis klucza się nie powiedzie; `EmailContactCreator` zapisuje `eml_s3_key`; `purgeRows` i `RecordingRetentionJob` usuwają pliki EML per wiadomość.
+- `GlobalExceptionHandler` mapuje `ResponseStatusException` na właściwy status i dodaje pole `message` (wcześniej 500); `SocialOAuthController` nie odbija już parametrów żądania.
+- Testy nowe: `EmailMessageEmlIntegrationTest`, `GdprEmlKeyFunctionsTest`, `ContactControllerEmailPreviewMvcTest`, `EmailEmlServiceTest`, `EmailFollowUpJoinerArchiveTest`; rozszerzone: `ContactServiceTest`, `GlobalExceptionHandlerTest`, `RecordingRetentionJobTest`, `EmailFollowUpEventIntegrationTest`, `EmailMessageIngestionIntegrationTest`. `mvn verify`: 2969 testów, 0 F, 1 pominięty. CR backendu 4/5 APPROVE WITH FIXES (poprawki naniesione).
+- Weryfikacja lokalna: kontakt `7bbb58d5` pokazuje 3 wiadomości chronologicznie; endpoint EML: 200 dla pierwszej (fallback legacy), 404 dla wiadomości sprzed poprawki.
+- **Uwaga (bez backfillu, świadomie):** Odpowiedzi dołączone przez `In-Reply-To` PRZED poprawką (do 2026-11-04) nie mają własnego EML (`eml_s3_key = NULL`). Backfillu nie będzie — decyzja świadoma; endpoint EML zwraca dla nich 404, a podgląd wątku `emlAvailable = false`. Wyjątek: najstarsza wiadomość kontaktu korzysta z fallbacku do `contact.recording_url`.
+- **Nowe tickety (backlog):** BE-196 (retencja nagrań a EML odpowiedzi), BE-197 (wydajność i limity podglądu wątku), BE-198 (spójny klucz S3), BE-199 (`@Audited` pobrania EML — decyzja); FE-157…FE-160 w `TASKS-FRONTEND.md`.
+**Zależności (zaktualizowane w turze 68):** `Zależy od` BE-154 ✅, DB-094 ✅; `Blokuje` FE-156 ✅, DB-095 ✅, BE-196…BE-199; powiązane: BE-167, BE-168 ✅ (analogiczne zabezpieczenie dla social), BE-169 (ta sama ścieżka join), BE-163 (pozostałe wyjątki Spring MVC w `GlobalExceptionHandler`).
+
+### BE-165 – Dialer `AFTER_CONTACT` (natywny UPDATE) nie publikuje `agent.status.changed` ani zdarzenia WS
+
+**Typ:** Bug (Backend, zdarzenia statusu agenta)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-153 ✅ (kolumna `status_changed_at` ustawiana już w natywnym UPDATE dialera)
+**Status:** ✅ Ukończone (2026-11-06, tura 70)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-153)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `DialerCallbackHandlerImpl` ustawia status agenta `AFTER_CONTACT` natywnym UPDATE-em (omija `UserServiceImpl`), więc nie publikuje `agent.status.changed` (RabbitMQ) ani zdarzenia WS. Frontend (FE-130 ✅) dowiaduje się o nowym statusie i `statusSince` dopiero z `GET /users/me`.
+
+**Zakres:** po UPDATE (afterCommit) opublikować to samo zdarzenie, co zmiana statusu przez serwis (z `statusSince`); rozważyć przeniesienie do wspólnej metody serwisu, bez zmiany semantyki UPDATE (warunki, `status_changed_at`).
+
+**Kryteria akceptacji:**
+- [x] Przejście agenta w `AFTER_CONTACT` przez dialer publikuje `agent.status.changed` z poprawnym `statusSince` i dociera do WS agenta (test integracyjny)
+- [x] Brak publikacji, gdy UPDATE nie zmienił wiersza (status już `AFTER_CONTACT`) — spójne z BE-166
+- [x] `DialerAfterContactStatusSinceIntegrationTest` i istniejące testy dialera zielone; `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) podwójna publikacja, jeśli ścieżka jest też obsługiwana gdzie indziej; (R2) wątki/tenant context w callbacku dialera (`TenantContext.snapshot()/restore()`).
+**Nie wchodzi w zakres:** zmiany FE, historia statusów.
+**Zależności (zaktualizowane w turze 70):** `Zależy od` BE-153 ✅, BE-166 ✅ (wspólna ścieżka publikacji; zrealizowane razem); `Blokuje` brak; następniki (backlog): BE-204 (Redis `session:agent:*` po dialerze), BE-205 (refaktor na `@TransactionalEventListener`), BE-206 (test e2e dialer → Rabbit → WS); powiązane: FE-130 ✅.
+**Realizacja (2026-11-06, tura 70; `backend-dev-expert`, CR `senior-code-reviewer` 4/5, 7 uwag naniesionych — `CR-BACKEND.md`, sekcja „Review: BE-165 + BE-166 + BE-168 — 2026-11-06”):** `DialerCallbackHandlerImpl.cleanupRedisKeys` — natywny UPDATE zastąpiony CTE `WITH prev … FOR UPDATE` + `UPDATE … RETURNING old_status, tenant_id, status_changed_at` (te same warunki AVAILABLE/BUSY, `status_changed_at = NOW()`); dla każdego zwróconego wiersza wywołanie nowej `UserService.publishStatusChangedAfterCommit` (afterCommit, gdy aktywna synchronizacja transakcji; inaczej od razu; rollback → brak publikacji; wyjątek Rabbita połknięty). 0 wierszy → brak zdarzenia; podwójne wywołanie cleanup w `finally` → jedno zdarzenie. Tenant z wiersza, nie z `TenantContext`. Testy: `DialerAfterContactStatusSinceIntegrationTest`, `DialerCallbackHandlerTest`, `UserStatusSinceIntegrationTest` (w tym prawdziwy rollback). **Znana luka (poza zakresem):** dialer nie aktualizuje Redis `session:agent:*` → BE-204; kryterium „dociera do WS” pokryte testem kształtu zdarzenia + `RabbitToWebSocketRelayStatusSinceTest`, pełny e2e → BE-206; ewentualny refaktor na `@TransactionalEventListener` → BE-205. `mvn verify -pl app`: 3007 testów, 0 F, 0 E, 1 pominięty.
+
+### BE-166 – Wyciszenie `agent.status.changed` przy zapisie tego samego statusu
+
+**Typ:** Bug (Backend, zdarzenia statusu agenta)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-153 ✅ (`AppUser.changeStatus`)
+**Status:** ✅ Ukończone (2026-11-06, tura 70)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-153)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Zapis statusu równego bieżącemu (np. ponowne `AVAILABLE`) publikuje `agent.status.changed` i może przesuwać `statusSince` albo wywoływać fałszywy reset licznika w UI. Zdarzenie ma być publikowane tylko przy faktycznej zmianie wartości.
+
+**Zakres:** w serwisie i w `AppUser.changeStatus` rozstrzygnąć „bez zmiany” (return bez publikacji i bez ruszania `status_changed_at`); ustalić zachowanie dla odświeżenia TTL statusu w Redis (TTL nadal odświeżany).
+
+**Kryteria akceptacji:**
+- [x] Zapis tego samego statusu nie publikuje zdarzenia i nie zmienia `statusSince` (testy jednostkowe + integracyjny)
+- [x] Zmiana statusu publikuje zdarzenie jak dotąd; TTL w Redis odświeżany także bez zmiany
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) konsumenci polegający na zdarzeniu jako „heartbeat” statusu — sprawdzić odbiorców `agent.status.changed`.
+**Nie wchodzi w zakres:** zmiany FE, historia statusów.
+**Zależności (zaktualizowane w turze 70):** `Zależy od` BE-153 ✅; `Blokuje` brak; powiązane: BE-165 ✅ (wspólna ścieżka publikacji), następnik: BE-205 (refaktor publikacji); wewnętrzne zdarzenie `AgentAvailabilityRefreshedEvent` jest konsumowane przez `RoutingServiceImpl` (kontekst BE-156/BE-159 — te same ścieżki routingu).
+**Realizacja (2026-11-06, tura 70; `backend-dev-expert`, CR 4/5):** `AppUser.changeStatus` zwraca `boolean`; `UserServiceImpl.updateStatus` i `setAgentAvailableAfterConsultCancelled` przy braku zmiany pomijają `save`, `agent.status.changed` i zmianę `status_changed_at`; TTL statusu w Redis nadal odświeżany. **R1 (konsumenci przeanalizowani):** `RoutingServiceImpl` i `ProgressiveDialerServiceImpl` reagują tylko na AVAILABLE, `RabbitToWebSocketRelay` przekazuje do WS, brak konsumentów-heartbeatu. **Po CR:** niezmienione AVAILABLE publikuje wewnętrzne zdarzenie JVM `AgentAvailabilityRefreshedEvent` (nowa klasa w `domain/user`) → `RoutingServiceImpl` `@Async @EventListener` → wspólne `retryQueuedContacts` (TenantContext ustawiany i czyszczony na wątku roboczym), więc ponowna próba routingu kontaktów `QUEUED` zostaje zachowana bez zdarzenia WS; dialer bez zmian (odpytuje). `terminateStaleQueuedContacts` świadomie nadal działa przy niezmienionym AVAILABLE (komentarz w kodzie). Testy: `UserServiceTest`, `UserStatusSinceIntegrationTest`, `RoutingServiceTest`, `AgentBreakStatusSinceIntegrationTest`. Opcjonalny refaktor publikacji → BE-205.
+
+### BE-167 – Join follow-upu e-mail: `In-Reply-To` z wieloma ID i nagłówek `References`
+
+**Typ:** Feature / Hardening (Backend, kanał e-mail)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** BE-154 ✅ (`EmailFollowUpJoiner`)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-154)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `EmailFollowUpJoiner` dopasowuje kontakt po pojedynczym `In-Reply-To`. Klienty pocztowe mogą wysłać `In-Reply-To` z wieloma identyfikatorami, a łańcuch wątku jest pełniej opisany w `References`; dziś takie odpowiedzi nie dołączają się do kontaktu i tworzą nowy.
+
+**Zakres:** parsowanie wielu `Message-ID` z `In-Reply-To` (nawiasy `<>`, białe znaki) i z `References` (kolejność od najnowszego); wybór kontaktu przy trafieniu w więcej niż jeden — jednoznaczna reguła (np. najnowsza wiadomość wątku, kontakt aktywny); zachowanie wszystkich warunków bezpieczeństwa z BE-154 (jeden nadawca, strona kontaktu, nie własna skrzynka, atomowy warunkowy UPDATE `FOR SHARE`).
+
+**Kryteria akceptacji:**
+- [ ] `In-Reply-To` z wieloma ID dołącza do kontaktu (test)
+- [ ] `References` bez `In-Reply-To` dołącza do kontaktu (test); wiele kontaktów w jednym łańcuchu → deterministyczny wybór lub routing (test)
+- [ ] Warunki bezpieczeństwa BE-154 bez zmian (testy negatywne: obcy nadawca, własna skrzynka)
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) poszerzenie powierzchni podszycia (więcej nagłówków do sfałszowania) — zob. BE-170; (R2) niejednoznaczny łańcuch przy przekazywaniu wątków.
+**Nie wchodzi w zakres:** SPF/DKIM (BE-170), EML/archiwum (BE-164), zmiany FE.
+**Zależności:** `Zależy od` BE-154 ✅; `Blokuje` brak; powiązane: BE-164, BE-169, BE-170.
+
+### BE-168 – Social: warunkowy zapis wiadomości do kontaktu (odczyt kontaktu → zapis nie jest atomowy)
+
+**Typ:** Bug / Hardening (Backend, kanał social, współbieżność)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** BE-154 ✅ (wzorzec warunkowego UPDATE z `FOR SHARE` w ścieżce e-mail)
+**Status:** ✅ Ukończone (2026-11-06, tura 70)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-154)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `SocialMessageServiceImpl` najpierw odczytuje aktywny kontakt (`findActiveSocialContact`, po BE-154 także `ASSIGNED`/`ON_HOLD`), a następnie zapisuje wiadomość — bez warunku w zapisie. Wiadomość może trafić do kontaktu zamkniętego tuż po odczycie. Ścieżka e-mail (BE-154) robi to atomowo (warunkowy UPDATE z `FOR SHARE`).
+
+**Zakres:** analogiczne zabezpieczenie dla social (zapis warunkowy/blokada współdzielona na wierszu kontaktu, w jednej transakcji z zapisem wiadomości); w razie przegranego wyścigu — ścieżka routingu (nowy kontakt) zamiast wiadomości w kontakcie zamkniętym.
+
+**Kryteria akceptacji:**
+- [x] Wiadomość nie jest zapisywana do kontaktu, który zmienił status na końcowy między odczytem a zapisem (test współbieżności lub deterministyczny z blokadą)
+- [x] Przegrany wyścig → routing/nowy kontakt; brak utraty wiadomości
+- [x] `SocialContactQueueIntegrationTest`, `SocialFollowUpEventIntegrationTest` zielone; `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) zmiana blokad na gorącej tabeli `contact` — ryzyko deadlocków; (R2) współdzielone pliki z BE-164/BE-169.
+**Nie wchodzi w zakres:** zmiany FE, limity równoległych kontaktów (BE-156).
+**Zależności (zaktualizowane w turze 70):** `Zależy od` BE-154 ✅; `Blokuje` brak; powiązane: BE-155 ✅, BE-156 (wyścig dwóch pierwszych wiadomości tego samego nadawcy poza zakresem), BE-159 (warunkowy przydział), BE-169 (testy współbieżności — część social pokryta tu: test realnego `FOR SHARE`; zostaje ścieżka e-mail i wątek > 200).
+**Realizacja (2026-11-06, tura 70; `backend-dev-expert`, CR 4/5):** nowe `ContactRepository.lockActiveSocialContactShared` (+ `ContactService…`; `SELECT 1 … FOR SHARE` po `contact_id`, tenant, kanał, `remote_address`, statusy otwarte QUEUED/ASSIGNED/ACTIVE/ON_HOLD + `started_at` dla przycinania partycji; `Propagation.MANDATORY`) wołane w `SocialMessageServiceImpl.processIncomingMessage` (`@Transactional`) zaraz po `findActiveSocialContact`. Przegrany wyścig → jednorazowy ponowny find + lock, potem fallback: nowy kontakt `QUEUED` + routing `contact.queued`; brak utraty wiadomości. Wybrano `FOR SHARE` zamiast warunkowego `INSERT…SELECT`, by zachować rozróżnialną idempotencję `ON CONFLICT`. Bez migracji. Testy: deterministyczny przegrany wyścig (jednostkowy + integracyjny na prawdziwym Postgresie), prawdziwa współbieżność (zamknięcie blokuje się na `FOR SHARE`, potwierdzone `pg_stat_activity.wait_event_type = Lock`), warunki tenant/nadawca/status — częściowo odciąża BE-169 (część social). Nadal poza zakresem: wyścig dwóch pierwszych wiadomości tego samego nadawcy (dwa nowe kontakty) — odnotowany w BE-156/BE-169.
+
+### BE-204 – Dialer `AFTER_CONTACT` nie odświeża klucza Redis `session:agent:{id}`
+
+**Typ:** Bug (Backend, spójność stanu agenta)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-165 ✅ (CTE `UPDATE … RETURNING` zwraca wiersze do zsynchronizowania)
+**Status:** ✅ Ukończone (2026-11-12, tura 76; niezacommitowane, gałąź `fix/etl-liveness-api-and-agent-slots`; wykonawca `backend-dev-expert`; CR „Review: BE-204 + BE-207 — 2026-11-12” w `CR-BACKEND.md` 3,5/5 → 4/5 po must-fix, should-fixy 2 (częściowo), 3, 4, 5 i nity naprawione; `mvn verify` 3300 testów, 0 F, 0 E, 1 pominięty (końcowy `/verify`, exit 0); bez migracji)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-165 + BE-166 + BE-168, tura 70)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Natywny UPDATE w `DialerCallbackHandlerImpl.cleanupRedisKeys` ustawia `AFTER_CONTACT` w bazie i (od BE-165) publikuje zdarzenie, ale nie zapisuje statusu w Redis `session:agent:{id}`. `AdminMetricsService` czyta ten klucz, więc po dialerze Redis pokazuje AVAILABLE/BUSY, a baza i zdarzenie `AFTER_CONTACT`. Rozbieżność istniała już przed BE-165 (zgłoszona w CR jako nit); metryka „online” obejmuje także `AFTER_CONTACT`, więc skutek jest dziś niewielki.
+
+**Zakres:** dla każdego wiersza zwróconego z UPDATE zaktualizować status w `session:agent:{id}` (z zachowaniem TTL i konwencji kluczy `UserServiceImpl`), najlepiej przez wspólną metodę serwisu zamiast duplikowania logiki w dialerze; błąd Redis nie może psuć transakcji dialera.
+
+**Kryteria akceptacji:**
+- [x] Po przejściu dialera w `AFTER_CONTACT` status w `session:agent:{id}` = `AFTER_CONTACT` (test integracyjny z Redis)
+- [x] Brak zapisu do Redis, gdy UPDATE nie zmienił wiersza (0 wierszy)
+- [x] Awaria Redis nie przerywa transakcji dialera i nie blokuje publikacji zdarzenia (test)
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) kolejność zapisu Redis vs commit bazy (rollback po zapisie do Redis — preferować zapis afterCommit, jak publikacja zdarzenia); (R2) cykl zależności dialer ↔ `UserService` (BE-165 już dodał zależność w jedną stronę).
+**Nie wchodzi w zakres:** zmiany FE, historia statusów, refaktor mechanizmu publikacji (BE-205).
+**Notatka wykonania (2026-11-12, tura 76):** nowa metoda `UserService.syncAgentSessionStatusAfterCommit(userId, tenantId, status)`, wołana per wiersz CTE w `DialerCallbackHandlerImpl.cleanupRedisKeys`; zapisuje Redis `session:agent:{id}` (TTL 8 h, przez `writeAgentSessionToRedis`) PO COMMICIE (rozwiązuje R1). Nowy prywatny helper `runAfterCommit` (wykonanie natychmiastowe, gdy brak transakcji) zastąpił zduplikowany kod w `publishStatusChangedAfterCommit` i `markOfflineOnPresenceTimeout`. Brak zapisu przy 0 wierszy i przy rollbacku; awaria Redis jest połykana (transakcja dialera commituje, zdarzenie wychodzi). `BREAK` odrzucany przez `IllegalStateException` (zapis utraciłby `breakStartedAt`). Wąski wyścig last-write-wins opisany w Javadoc. Fabryka testowa `UserServiceTestSupport.create(...)` zastąpiła refleksję. Test `DialerAfterContactRedisSessionIntegrationTest`: 7 testów (commit, 0 wierszy, rollback, awaria Redis, OFFLINE, brak transakcji, guard BREAK). R2 (cykl zależności dialer ↔ `UserService`) nie wystąpiło.
+**Zależności:** `Zależy od` BE-165 ✅; `Blokuje` brak; powiązane: BE-205 (wspólna metoda publikacji/synchronizacji po commit), BE-206, FE-130 ✅ (licznik statusu opiera się na `GET /users/me`, nie na Redis).
+
+### BE-205 – [OPCJONALNE] Refaktor `publishStatusChangedAfterCommit` na `@TransactionalEventListener`
+
+**Typ:** Refactor (Backend)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-165 ✅, BE-166 ✅
+**Status:** ⬜ Do zrobienia — opcjonalny
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-165 + BE-166 + BE-168, tura 70)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `UserService.publishStatusChangedAfterCommit` jest publiczną metodą interfejsu serwisu, ręcznie rejestruje `TransactionSynchronization` i w braku transakcji publikuje natychmiast; nazwa sugeruje gwarancję „po commit”, której fallback nie daje. Idiomatyczne rozwiązanie Springa to zdarzenie aplikacyjne obsługiwane przez `@TransactionalEventListener(phase = AFTER_COMMIT, fallbackExecution = true)`.
+
+**Zakres:** zastąpić ręczną synchronizację zdarzeniem Springa (np. `AgentStatusChangedEvent`) z listenerem publikującym `agent.status.changed`; zachować semantykę: rollback → brak publikacji, brak transakcji → publikacja od razu, wyjątek Rabbita nie psuje transakcji; ograniczyć powierzchnię interfejsu `UserService`. Rozważyć wspólne użycie z `AgentAvailabilityRefreshedEvent` (BE-166).
+
+**Kryteria akceptacji:**
+- [ ] Zachowanie identyczne jak dziś: commit → 1 zdarzenie, rollback → 0, brak transakcji → 1 natychmiast (testy `UserStatusSinceIntegrationTest` bez zmiany asercji)
+- [ ] `publishStatusChangedAfterCommit` usunięta z publicznego interfejsu `UserService` (lub oznaczona jako wewnętrzna)
+- [ ] `DialerAfterContactStatusSinceIntegrationTest`, `UserServiceTest` i `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) zmiana kolejności publikacji względem innych listenerów `AFTER_COMMIT`; (R2) `@Async` listenery routingu (BE-166) — nie mieszać faz.
+**Nie wchodzi w zakres:** zmiana kształtu zdarzenia WS/RabbitMQ, zmiany FE.
+**Zależności:** `Zależy od` BE-165 ✅, BE-166 ✅; `Blokuje` brak; powiązane: BE-204 (ta sama ścieżka po commit).
+
+### BE-206 – Test end-to-end dialer `AFTER_CONTACT` → RabbitMQ → `RabbitToWebSocketRelay` → WS
+
+**Typ:** Testing (Backend)
+**Priorytet:** Could Have
+**Złożoność:** S/M
+**Zależy od:** BE-165 ✅
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-165 + BE-166 + BE-168, tura 70)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Kryterium BE-165 „zdarzenie dociera do WS agenta” jest dziś pokryte pośrednio: `DialerAfterContactStatusSinceIntegrationTest` używa zamockowanego `UserService` (sprawdza kształt zdarzenia), a przekazanie do WS testuje `RabbitToWebSocketRelayStatusSinceTest`. Brak testu, który przechodzi całą ścieżkę z prawdziwym `publishStatusChangedAfterCommit`.
+
+**Zakres:** test integracyjny (Testcontainers PostgreSQL + RabbitMQ lub istniejący harness): wywołanie `cleanupRedisKeys` dla agenta AVAILABLE/BUSY → wiadomość na wymianie `agent.status.changed` → relay → wiadomość WS do właściwego agenta z poprawnym `statusSince`.
+
+**Kryteria akceptacji:**
+- [ ] Test e2e: przejście dialera w `AFTER_CONTACT` kończy się wiadomością WS z `status = AFTER_CONTACT` i `statusSince` równym `status_changed_at` z bazy
+- [ ] Scenariusz negatywny: 0 zmienionych wierszy → brak wiadomości WS
+- [ ] Brak flaky (oczekiwanie na wiadomość z timeoutem/latch, bez `sleep`); `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) koszt/czas uruchomienia brokera w testach — użyć istniejącej infrastruktury testowej, jeśli jest; (R2) niestabilność oczekiwania na asynchroniczny relay.
+**Nie wchodzi w zakres:** zmiany logiki produkcyjnej (jeśli test ujawni błąd — osobny ticket).
+**Zależności:** `Zależy od` BE-165 ✅; `Blokuje` brak; powiązane: BE-204, BE-205, FE-130 ✅.
+
+### BE-207 – `AppUserRepository.countActiveContactsByAgentIds`: spójna definicja zajętego slotu (ASSIGNED) w strategii SKILL_BASED
+
+**Typ:** Bug / Hardening (Backend, routing)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-156 ✅ (definicja slotu: `ASSIGNED`+`ACTIVE`+`ON_HOLD`, kontakty async, per kolejka)
+**Status:** ✅ Ukończone (2026-11-12, tura 76; niezacommitowane, gałąź `fix/etl-liveness-api-and-agent-slots`; wykonawca `backend-dev-expert`; CR „Review: BE-204 + BE-207 — 2026-11-12” w `CR-BACKEND.md` 3,5/5 → 4/5 po must-fix (fałszywe uzasadnienie pominięcia `QUEUED`), should-fixy 2 (częściowo), 3, 4, 5 i nity naprawione; `mvn verify` 3300 testów, 0 F, 0 E, 1 pominięty (końcowy `/verify`, exit 0); bez migracji) — follow-up: BE-224
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-156, tura 72)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Strategia `SKILL_BASED` wybiera najmniej obciążonego agenta przez `AppUserRepository.countActiveContactsByAgentIds`, które liczy kontakty `QUEUED`/`ACTIVE`/`ON_HOLD` bez `ASSIGNED`. To niespójne z definicją zajętego slotu z BE-156 (`ASSIGNED`+`ACTIVE`+`ON_HOLD`) i BE-157 (lista aktywnych kontaktów). Skutek: agent z kontaktem przydzielonym, ale jeszcze nieprzyjętym, wygląda na mniej obciążonego niż jest.
+
+**Zakres:** ustalić (decyzja wykonawcy z uzasadnieniem), czy `QUEUED` w ogóle powinno być liczone przy `agent_id = X`; dodać `ASSIGNED`; rozważyć wspólną stałą/zapytanie ze slotami z BE-156 (`ContactRepository.OPEN_ASYNC_COUNT_SQL`), tak aby definicja była w jednym miejscu.
+
+**Kryteria akceptacji:**
+- [x] `countActiveContactsByAgentIds` uwzględnia `ASSIGNED` (test: agent z 1 kontaktem `ASSIGNED` jest bardziej obciążony niż agent bez kontaktów)
+- [x] Definicja „zajętego slotu” jest w jednym miejscu lub jawnie udokumentowana w Javadoc obu zapytań
+- [x] Brak regresji `DefaultRoutingEngineTest` (SKILL_BASED); `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) zmiana kolejności wyboru agentów w SKILL_BASED — krótko po wdrożeniu rozkład kontaktów może się przesunąć.
+**Nie wchodzi w zakres:** limit slotów (BE-156 ✅), nowe strategie routingu.
+**Notatka wykonania (2026-11-12, tura 76):** nowa klasa `OccupiedSlot` (`domain.contact`) z dwiema definicjami: `STATUSES_SQL` = `ASSIGNED`/`ACTIVE`/`ON_HOLD` (slot async z BE-156, używany przez `ContactRepository.OPEN_ASYNC_COUNT_SQL`) oraz `AGENT_LOAD_STATUSES_SQL` = `QUEUED`+`ASSIGNED`+`ACTIVE`+`ON_HOLD` (obciążenie agenta, tylko z filtrem `agent_id`). `QUEUED` liczy się do obciążenia agenta, bo wychodzące połączenia agenta są wstawiane jako `QUEUED` z `agent_id` (adaptery Twilio/Mock) aż do `ACTIVE`; pierwsza wersja pomijała `QUEUED` z fałszywym uzasadnieniem — to był MUST-FIX z CR, naprawiony. `countActiveContactsByAgentIds` (SKILL_BASED) używa wariantu obciążenia agenta. `AppUserRepository.existsActiveContactsByUserId` (guard soft-delete) dotąd pomijał `ASSIGNED`; teraz liczy `QUEUED`/`ASSIGNED`/`ACTIVE`/`ON_HOLD`, zapisane jako literał SQL, nie stała (nit — sprowadzenie do `OccupiedSlot.AGENT_LOAD_STATUSES_SQL` w BE-224). Usunięte martwe `countActiveContactsByAgentId`; naprawiony fałszywy Javadoc w `ContactRepository` i `DefaultRoutingEngine`. Test `AppUserRepositoryOccupiedSlotIntegrationTest`: 5 testów (ASSIGNED się liczy, zestaw statusów, wychodzące `QUEUED`, izolacja tenantów, guard soft-delete). Ryzyko R1 materializuje się: rozkład SKILL_BASED może się przesunąć po wdrożeniu.
+**Zależności:** `Zależy od` BE-156 ✅; `Blokuje` brak; follow-up: BE-224; powiązane: BE-157 ✅, BE-159 ✅.
+
+### BE-208 – Pozostałości BE-156: trwała historia „kto miał kontakt”, szersze wykluczenie agenta, TTL per kolejka, telefonia, wiersze QUEUE/AGENT
+
+**Typ:** Feature / Hardening (Backend, routing)
+**Priorytet:** Could Have
+**Złożoność:** M/L
+**Zależy od:** BE-156 ✅, BE-160 ✅ (`ReleaseExclusionStore`)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-156, tura 72)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Pozostałości sekcji „Poza wycinkiem” z BE-156, niewykonane w turze 72 (zakres BE-156 zawężony decyzjami właściciela z 2026-11-07).
+
+**Zakres:**
+- trwała historia „kto miał kontakt” (dziś tylko klucz Redis z TTL `routing.release-exclusion-ttl` = 5 min);
+- wykluczenie agenta także przy odrzuceniu, timeoucie `ContactAssignmentMonitor` i ponownym kolejkowaniu (dziś tylko po `release`);
+- TTL wykluczenia per kolejka/tenant (dziś jedno globalne);
+- telefonia (wykluczenie dotyczy tylko kanałów async);
+- wiersze `QUEUE`/`AGENT` w routingu i `accept` (zamykanie wiersza `QUEUE` / otwieranie `AGENT`);
+- reguły „wszyscy wykluczeni” (co robi routing, gdy każdy dostępny agent jest na liście wykluczeń) i test realnego silnika routingu z Redis.
+
+**Kryteria akceptacji:**
+- [ ] Decyzje właściciela zapisane dla punktów wymagających rozstrzygnięcia (TTL per kolejka, telefonia, „wszyscy wykluczeni”) przed implementacją
+- [ ] Odrzucony/przeterminowany kontakt nie wraca do tego samego agenta w oknie wykluczenia (test)
+- [ ] Test realnego silnika routingu z Redis (bez mocka store)
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) migracja DB dla trwałej historii → osobny ticket DB (następny wolny DB-099; DB-098 zajęty w turze 73); (R2) kolizja z BE-150 (routing pod rolą `cc_app`).
+**Nie wchodzi w zakres:** limit slotów (BE-156 ✅), warunkowy przydział (BE-159 ✅).
+**Zależności:** `Zależy od` BE-156 ✅, BE-160 ✅; `Blokuje` brak; powiązane: BE-209, BE-173.
+**Dopisek (tura 74, dopisek 2):** powiązanie z FE-163 ✅ — zwrot kontaktu z nadmiaru do kolejki (`POST /contacts/{id}/release`, „Zwróć do kolejki”) może wrócić do tego samego agenta; brak wykluczenia poza oknem `ReleaseExclusionStore` (5 min) i tylko po `release`. Zakres BE-208 (wykluczenie przy odrzuceniu/timeoucie/ponownym kolejkowaniu) nie zmienia się, ale zwiększa się waga punktu „wszyscy wykluczeni”.
+
+### BE-209 – Ogólne `ContactRepository.update` nadal nadpisuje `agent_id`/`status` ze starego snapshotu (pozostałość BE-159)
+
+**Typ:** Bug / Hardening (Backend, kontakty)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-159 ✅ (decyzja właściciela 2026-11-07: ogólne `update` celowo bez zmian w BE-159)
+**Status:** ✅ Ukończone (2026-11-08, tura 74, dopisek 2; niezacommitowane, gałąź `fix/etl-watermark-and-agent-presence`; CR „Review: BE-209 — 2026-11-08” 4/5, wszystkie punkty RESOLVED/WONTFIX; `mvn verify` 3203 testy, 0 F, 0 E, 1 pominięty). Zmiana zachowania: przegrany wyścig = 409 `ConflictException` zamiast cichego nadpisania.
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-159, tura 72)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `ContactRepository.update` — używane przez `updateContact`, `setDisposition`, `abandonContact`, `terminateStaleQueuedContacts` — nadal robi bezwarunkowy pełny zapis wiersza i może nadpisać `agent_id` albo `status` wartością ze starego snapshotu encji (równoległy przydział/cofnięcie przydziału wygrywa tylko do czasu takiego zapisu).
+
+**Zakres:** zastąpić pełny zapis zapisami częściowymi/warunkowymi (`UPDATE ... SET tylko_zmieniane_pola WHERE status IN (...)` z kontrolą liczby wierszy) albo dodać optimistic locking (`@Version`/porównanie `updated_at`) per ścieżka; zachować zachowanie zewnętrzne endpointów.
+
+**Kryteria akceptacji:**
+- [x] `setDisposition`, `abandonContact`, `updateContact` i `terminateStaleQueuedContacts` nie nadpisują `agent_id`/`status` zmienionych równolegle (test współbieżności na prawdziwej bazie, jak `ContactAssignmentConcurrencyIntegrationTest`)
+- [x] Zachowane partition pruning (`started_at` w warunku) i `assertSameTenant`
+- [x] Brak regresji testów kontaktów; `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) szeroka zmiana ścieżek zapisu — wprowadzać per metoda; (R2) niepełne pokrycie pól przy zapisie częściowym.
+**Nie wchodzi w zakres:** ścieżki objęte BE-159 ✅ (`assignIfQueued`, `markErrorIfQueuedWithoutQueue`, `resetAssignmentIfAssigned`, `completeIfOpen`, `assignAgent`, `updateAgentId`).
+**Zależności:** `Zależy od` BE-159 ✅; `Blokuje` brak; powiązane: BE-156 ✅, BE-208.
+**Notatka wykonania (2026-11-08, tura 74, dopisek 2):** usunięte ogólne `ContactRepository.update(Contact)` i nieużywane `ContactService.updateContactEntity`; nowe warunkowe zapisy z `assertSameTenant`, GUC tenanta, `tenant_id` + `started_at` w WHERE: `patchIfUnchanged(snapshot, ContactPatch)` (record `ContactPatch`; CAS na status/`agent_id` tylko gdy patch je zmienia), `setDispositionIfNotActive`, `abandonIfOpen` (wspólna lista `TERMINAL_CONTACT_STATUSES`: COMPLETED/ABANDONED/NOT_REACHED/ERROR), `abandonIfStillQueued` (`status='QUEUED'` + `queued_at IS NOT DISTINCT FROM` snapshot). 0 wierszy → ponowny odczyt: 404 / 409 `ConflictException` / idempotentnie (abandon w stanie końcowym) / no-op INFO (terminate). `channelMetadataToJson` nie zapisuje już `{}` przy błędzie serializacji (400). Testy: `ContactStaleWriteConcurrencyIntegrationTest` (19, rola NOBYPASSRLS, wyścigi ×50), `ContactControllerConditionalWriteMvcTest` (409/404 HTTP), `ConditionalWriteZeroRowsTests`.
+**Dopisek (tura 74, dopisek 2):** `Zależy od` BE-159 ✅. Nowe powiązane: FE-163 ✅ (obsługa 409 po stronie FE: `ContactConflictService`/`reconcileContact`), BE-219 (status ACTIVE kontaktu w nadmiarze).
+
+### BE-210 – Wykrywanie obecności agenta i automatyczny OFFLINE („agenci-duchy” w statusie AVAILABLE)
+
+**Typ:** Bug / Feature (Backend, obecność agenta, WebSocket, routing)
+**Priorytet:** Wysoki (błąd funkcjonalny zgłoszony 2026-11-07)
+**Złożoność:** L
+**Zależy od:** BE-166 ✅ (`AgentAvailabilityRefreshedEvent`, ciche zapisy tego samego statusu — sweeper nie może generować szumu), BE-156 ✅/BE-159 ✅ (sloty async zajmowane przez duchy), BE-204 ✅ (Redis `session:agent:*` po dialerze — ta sama ścieżka klucza obecności; zalecana kolejność: BE-204 przed lub razem z BE-210)
+**Status:** ✅ Ukończone (2026-11-08, tura 74; niezacommitowane, gałąź `fix/etl-watermark-and-agent-presence`; CR „Review: BE-210 — 2026-11-08” 3,5/5 → poprawki, must-fix i should-fix RESOLVED; `mvn verify` 3172 testów, 0 F, 0 E, 1 pominięty; OTWARTY PUNKT: weryfikacja na local-demo, zob. kryteria)
+**Blokuje:** FE-164 (wsparcie FE); powiązane: BE-211 (szum w logach, niezależny)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; zgłoszenie użytkownika z local-demo, tura 73 — dlaczego tu: ta sama rodzina co BE-165/BE-166/BE-204 — spójność statusu agenta i jego prezentacja; zależności od EPIC-33: BE-172, BE-174/BE-175)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`, weryfikacja na local-demo)
+
+**Kontekst (diagnoza potwierdzona 2026-11-07):** W logach `cc-backend` co `dialer.agent-poll-interval-ms` (local-demo 15 s, domyślnie 30 s) pojawia się `[RoutingService] Agent AVAILABLE, próbuję routować oczekujące kontakty` dla dwóch agentów (605614b1-d45a-42dd-a594-291cbdf7a86b, tenant 680dc6bb-…; 9c6dcc72-78da-43cd-9468-ef1494d3f441, tenant dd4b5c16-…), choć nikt nie jest zalogowany. W `app_user` obaj mają `status = AVAILABLE`. Przyczyna:
+- `RoutingServiceImpl.pollAvailableAgents` (`@Scheduled fixedDelay`) bierze `userService.findAvailableAgents()` (= `appUserRepository.findAllByStatusAndDeletedFalse(AVAILABLE)`) i odpala `retryQueuedContacts` → `runRetryPass`.
+- `OFFLINE` ustawiany WYŁĄCZNIE przy jawnym wylogowaniu (`AuthServiceImpl`, ~l. 274 i 319–334). Brak obsługi `SessionDisconnectEvent` (grep = 0), brak heartbeatu obecności, brak joba czyszczącego. Klucz Redis `session:agent:{userId}` ma TTL 8 h (`UserServiceImpl.REDIS_AGENT_STATUS_TTL`), ale jego wygaśnięcie nie zmienia kolumny `app_user.status`. Zamknięcie karty, wygaśnięcie tokenu, restart kontenera → AVAILABLE zostaje na zawsze. (Komentarz w `RedisConfig` mówi o TTL 30 s odnawianym heartbeatem — rozbieżność z kodem, do wyjaśnienia/korekty komentarza.)
+- Backend ma `/app/ping` (`WebSocketController.handlePing`), ale frontend go nie wysyła (grep `app/ping` w `frontend/src` = 0); `heartbeatIncoming: 0` w `websocket.service.ts` (zob. FE-155).
+- Skutki: routing (inbound, e-mail, czat, social) przydziela kontakty agentowi-duchowi → `ContactAssignmentMonitor` cofa po timeoutach (3 próby), kontakty krążą; kontakty async zajmują sloty limitu BE-156 (`queue.max_concurrent_contacts_per_agent`, domyślnie 3); dialer kampanii (`ProgressiveDialerServiceImpl`, odpytuje `findAvailableAgents`) może inicjować połączenia dla nieobecnego agenta; metryki supervisora/admina pokazują fałszywą dostępność.
+
+**Zakres:**
+1. **Rejestr sesji WS per użytkownik** (agent może mieć kilka kart): obsługa `SessionConnectEvent`/`SessionConnectedEvent` i `SessionDisconnectEvent`; liczba/zbiór `sessionId` per `userId`. Rejestr NIE w pamięci JVM (wiele instancji, EPIC-33): Redis (np. zbiór `presence:sessions:{userId}` + TTL odnawiany aktywnością) albo wspólna abstrakcja, którą BE-175 (broker zewnętrzny) może zasilić zdarzeniami brokera. Rozłączenie sesji, która NIE jest ostatnia → bez zmian.
+2. **Klucz obecności z krótkim TTL** (propozycja: `presence:agent:{userId}`, TTL 60–90 s, odnawiany przez ramki STOMP: heartbeat klienta i/lub `SEND /app/ping`), niezależny od 8-godzinnego `session:agent:*` (który zostaje nośnikiem statusu dla `AdminMetricsService`). Wejście: `application.yml` — `presence.grace-period` (domyślnie 90 s), `presence.key-ttl`, `presence.sweeper-interval`.
+3. **Przejście na OFFLINE po karencji** (rozłączenie OSTATNIEJ sesji i brak ponownego połączenia przez `presence.grace-period`, domyślnie 90 s — na reconnect/odświeżenie strony): statusy `AVAILABLE`, `AFTER_CONTACT`, `BREAK` → `OFFLINE` przez ISTNIEJĄCĄ ścieżkę zmiany statusu `UserService` (zdarzenie `agent.status.changed` z `statusSince` — BE-153/BE-165/BE-166, wpis Redis `session:agent:*`, audyt/historia statusów jak przy wylogowaniu). Nie wolno pisać bezpośredniego `UPDATE app_user SET status` poza tą ścieżką.
+4. **Sweeper (siatka bezpieczeństwa)** — job cykliczny (np. co 30 s) i jednorazowo po starcie aplikacji (restart kontenera gubi wszystkie sesje WS, więc po starcie obowiązuje ta sama karencja liczona od startu): agenci w statusie ≠ `OFFLINE` (i ≠ `LOGGED_OUT`) bez aktywnej sesji WS i/lub bez klucza obecności dłużej niż próg → `OFFLINE`. Rekomendacja: sweeper jest JEDYNYM wykonawcą przejścia, a `SessionDisconnectEvent` tylko zapisuje `lastDisconnectAt` (prostsze i odporne na wiele instancji niż timery w JVM; opóźnienie ≤ `sweeper-interval`). Wiele instancji: blokada między instancjami po BE-172 (ShedLock); do czasu BE-172 operacja musi być idempotentna (zapis tego samego statusu jest cichy — BE-166).
+5. **Multi-tenancy:** praca per tenant z `TenantContext.snapshot()/restore()/clear()` (w `finally`), brak odczytu cross-tenant poza listą kandydatów; operacje w ramach RLS (rola `cc_app`, EPIC-31) — lista kandydatów przez ścieżkę dozwoloną dla jobów (jak inne joby tenantowe), nie przez obejście RLS.
+6. **Routing/dialer — wybór wykonawcy:** rekomendacja = NIE filtrować w `findAvailableAgents` dodatkowym odczytem Redis (dodatkowe N zapytań w każdym przebiegu pollu i dialera; sweeper z progiem ≤ 2 min wystarcza). Alternatywa do oceny przy implementacji: tani filtr „ostatnia aktywność ≥ T” po kolumnie (wymagałby migracji DB — wtedy osobny ticket DB-099; DB-098 zajął ticket indeksów CDC, tura 73).
+7. **Logi/metryki:** INFO przy automatycznym przejściu w OFFLINE (agentId, tenantId, poprzedni status, powód: `WS_DISCONNECT`/`SWEEPER_NO_PRESENCE`); licznik Micrometer `agent.presence.auto_offline{reason}`.
+
+**Pytanie otwarte (decyzja właściciela) — zachowanie przy `BUSY`:** `BUSY` oznacza aktywną rozmowę telefoniczną. Zamknięcie karty przy rozmowie WebRTC/Twilio zwykle ją przerywa, ale rozłączenie WS może być chwilowe. **Rekomendacja:** NIE przełączać `BUSY` na `OFFLINE` automatycznie, dopóki istnieje kontakt PHONE w statusie `ACTIVE`/`ON_HOLD` tego agenta; sprawdzić ponownie po zakończeniu połączenia (status po rozmowie = `AFTER_CONTACT` → podlega regule z pkt 3), a `BUSY` bez żadnego aktywnego kontaktu PHONE (osierocony) po dłuższej karencji (np. 10 min) przechodzi w `OFFLINE`. Do ustalenia także: czy `BREAK` ma podlegać tej samej karencji (rekomendacja: tak, ta sama 90 s).
+
+**Kryteria akceptacji:**
+- [x] Decyzja właściciela o `BUSY` (i `BREAK`) zapisana w tickecie przed implementacją tego punktu
+- [x] Test jednostkowy/integracyjny: rozłączenie JEDYNEJ sesji → po karencji agent `OFFLINE` (baza, Redis `session:agent:*`, zdarzenie `agent.status.changed` z poprawnym `statusSince`)
+- [x] Reconnect w trakcie karencji → status bez zmian, brak zdarzenia
+- [x] Dwie karty (dwie sesje), zamknięta jedna → status bez zmian
+- [x] Sweeper po „restarcie” (puste rejestry, agent `AVAILABLE` w bazie) → po karencji `OFFLINE`; agent z aktywną sesją/kluczem obecności nietknięty
+- [x] `BUSY` wg decyzji (agent z aktywnym kontaktem PHONE nie jest przełączany)
+- [x] Izolacja tenantów: sweeper nie zmienia statusu agenta innego tenanta, `TenantContext` czyszczony w `finally` (test na prawdziwej bazie, tenant A/B)
+- [x] Zapis `OFFLINE` ponowiony (dwie instancje/dwa przebiegi) nie generuje drugiego zdarzenia (idempotencja, BE-166)
+- [x] Kandydat z aktywną sesją nie jest przełączany przy wyścigu „reconnect vs sweeper” (sprawdzenie obecności tuż przed zapisem, warunkowy zapis po poprzednim statusie)
+- [ ] (OTWARTY PUNKT, tura 74 — niewykonane, wymaga przebudowy `cc-backend`) Weryfikacja na local-demo: zamknięcie karty agenta → po karencji `OFFLINE` w DB i w panelu supervisora; logi `Agent AVAILABLE, próbuję routować…` dla duchów znikają; restart `cc-backend` → duchy `OFFLINE` po karencji — CZĘŚCIOWO zweryfikowane 2026-11-08 na local-demo (tylko odczyty, po przebudowie z PR #62): start sweepera obecności potwierdzony w logu; „duchy” z 2026-11-07 to konta ADMIN/SUPERVISOR, nie agenci (korekta diagnozy → BE-221). NIESPRAWDZONE (zostaje otwarte): auto-OFFLINE po zamknięciu karty agenta w przeglądarce oraz komunikat FE-164
+- [x] `mvn verify -pl app` zielone; dokumentacja konfiguracji (`application.yml`, `.env.local-demo.example`/README) zaktualizowana
+
+**Ryzyka:** (R1) fałszywy OFFLINE przy chwilowej utracie sieci/uśpieniu laptopa — karencja konfigurowalna, FE-164 przywraca stan; (R2) rejestr sesji w pamięci JVM zepsuje się przy 2+ instancjach — dlatego Redis/broker (BE-174/BE-175); (R3) wyścig reconnect vs sweeper — warunkowy zapis; (R4) agent w trakcie rozmowy (BUSY) — decyzja właściciela; (R5) `SessionDisconnectEvent` nie zawsze przychodzi (twarde ubicie procesu/instancji) — dlatego sweeper i TTL klucza obecności; (R6) zależność od egzekwowania RLS (`cc_app`): lista kandydatów sweepera.
+**Nie wchodzi w zakres:** zmiana statusów po stronie FE (FE-164), poziom logów routingu (BE-211), przebudowa brokera WS (BE-174/BE-175), automatyczny powrót do AVAILABLE po reconnect (agent ustawia status świadomie).
+**Notatka wykonania (2026-11-08, tura 74):** decyzje właściciela 2026-11-08: `AVAILABLE`/`AFTER_CONTACT`/`BREAK` → `OFFLINE` po 90 s od utraty ostatniej sesji; `BUSY` przełączany wyłącznie bez kontaktu PHONE w `ACTIVE`/`ON_HOLD` po 10 min; brak `sendBeacon`. Pakiet `domain/presence`: `AgentPresenceRegistry` (Redis ZSET `presence:sessions:{tenant}:{user}` + `presence:last-seen`, skrypty Lua `touch`/`sessionClosed`, znacznik `presence:closed:*`, wartownik epoki `presence:epoch`, throttling `touch` per sesja), `AgentPresenceEventListener` (CONNECTED/SUBSCRIBE/DISCONNECT), `AgentPresenceSweeper` (`@Scheduled` + asynchroniczny przebieg startowy, projekcja `AgentPresenceCandidate`, pipeline po 500, `redisRecoveredAt`, ochrona przed nakładaniem przebiegów), `AgentPresenceProperties` (`@Validated`: `agent.presence.enabled/grace-period-ms/busy-orphan-timeout-ms/sweep-interval-ms/session-ttl-ms/touch-throttle-ms`). `/app/ping` odświeża obecność; warunkowy UPDATE `changeStatusIfCurrent`; `markOfflineOnPresenceTimeout` z kontrolą tenanta; pole `reason: "PRESENCE_TIMEOUT"` w `agent.status.changed` i ramce WS `AGENT_STATUS_CHANGED` (`@JsonIgnoreProperties(ignoreUnknown)`); `spring.data.redis.timeout` = `${REDIS_TIMEOUT}` (2 s; dev/prod parametryzowane); metryka `agent.presence.auto_offline{reason}`. Follow-upy: BE-217 (test e2e STOMP, test pod rolą bez BYPASSRLS, osierocony kontakt PHONE, runbook agenta tylko-REST, PONG na złym kanale), FE-166 (decyzja przy reloadzie, test karty w tle).
+**Zależności:** `Zależy od` BE-166 ✅, BE-156 ✅, BE-159 ✅; zalecane BE-204 ✅; `Blokuje` FE-164; powiązane: BE-172 (blokada sweepera między instancjami), BE-174/BE-175 (rejestr sesji przy brokerze zewnętrznym), FE-155 (heartbeat klienta), BE-075 ✅ (lista agentów do transferu wyklucza `OFFLINE`/`LOGGED_OUT` — zyskuje na poprawnym statusie, bez zmian w kodzie), BE-165 ✅ (ścieżka publikacji statusu), BE-211.
+**Dopisek (tura 74):** `Blokuje` FE-164 ✅ (zamknięty tego samego dnia). Powiązane nowe: BE-217 (follow-up presence), FE-166. Wymaga ShedLock (BE-172) dopiero przy 2+ instancjach — sweeper ma własną ochronę przed nakładaniem tylko w obrębie JVM, przejścia są idempotentne (`changeStatusIfCurrent`); rejestr sesji w Redis jest już gotowy pod EPIC-33, natomiast przy brokerze zewnętrznym (BE-174/BE-175) zdarzenia CONNECT/DISCONNECT muszą być zasilane z brokera, nie z lokalnego `SessionDisconnectEvent`.
+
+### BE-211 – Poziom logu przebiegu routingu z pollu: `Agent AVAILABLE, próbuję routować…` na DEBUG
+
+**Typ:** Refactor / Observability (Backend, routing)
+**Priorytet:** Niski (Could Have)
+**Złożoność:** XS
+**Zależy od:** brak (niezależny od BE-210; po BE-210 szum znika częściowo, ale ticket pozostaje potrzebny — pusty poll z prawdziwymi AVAILABLE agentami też loguje)
+**Status:** ✅ Ukończone (2026-11-07, tura 73; niezacommitowane, gałąź `fix/routing-conditional-assignment-and-limits`; CR „Review: BE-211 + BE-212 — 2026-11-07” 3,5/5 APPROVE WITH FIXES, 0 must-fix, should-fix RESOLVED; `mvn verify` 3089 testów, 0 F, 0 E, 1 pominięty)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; zgłoszenie użytkownika, tura 73)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `RoutingServiceImpl.runRetryPass` (~l. 287) loguje na INFO `Agent AVAILABLE, próbuję routować oczekujące kontakty: agentId=…, tenantId=…` przy KAŻDYM przebiegu, także z `pollAvailableAgents` i także gdy kolejka jest pusta (wynik „Brak oczekujących” jest dopiero na DEBUG). Przy pollu co 15–30 s i N tenantach to stały szum INFO.
+
+**Zakres:** (1) przekazać do `runRetryPass` źródło przebiegu (`POLL` vs `EVENT`); dla `POLL` linia „Agent AVAILABLE, próbuję routować…” na DEBUG; dla przebiegów wyzwolonych zdarzeniem (zmiana statusu na AVAILABLE, `AgentAvailabilityRefreshedEvent`) pozostaje INFO; (2) linia „Znaleziono N oczekujących kontaktów” pozostaje INFO (gdy N > 0); (3) opcjonalnie agregat INFO co N minut (liczba przebiegów pollu/tenantów) — tylko jeśli tani (licznik w pamięci; bez nowego joba).
+
+**Kryteria akceptacji:**
+- [x] Przy pustej kolejce i samym pollu brak logów INFO z `RoutingService` (poziom logowania INFO)
+- [x] Przebieg wyzwolony zmianą statusu na AVAILABLE nadal loguje INFO
+- [x] „Znaleziono N oczekujących kontaktów” (N > 0) nadal na INFO
+- [x] Test (np. `OutputCaptureExtension`/`ListAppender`), jeśli praktyczny; testy `RoutingServiceTest` bez regresji; `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) utrata widoczności diagnostycznej pollu — DEBUG dostępny po zmianie poziomu loggera, ewentualny agregat; (R2) koalescencja przebiegów per tenant (BE-156) — źródło przebiegu musi przeżyć scalenie (INFO, jeśli którekolwiek żądanie było zdarzeniem).
+**Nie wchodzi w zakres:** wykrywanie nieobecnych agentów (BE-210), zmiana interwału pollu.
+**Notatka wykonania (2026-11-07, tura 73):** `RoutingServiceImpl` — `runRetryPass` dostał parametr `fromPoll`/`announceAtInfo`; linia „Agent AVAILABLE, próbuję routować…” przez jedną stałą wiadomość i `log.atLevel(...)` (poll → DEBUG, zdarzenie → INFO); kontynuacje koalescencji (kolejne przebiegi po pierwszym) na DEBUG; „Znaleziono N oczekujących kontaktów” (N > 0) pozostaje INFO. Testy `ListAppender` w `RoutingServiceTest` (poll pusty, zdarzenie, poll z backlogiem). **Poza wykonaniem (nity z CR, WONTFIX):** test „kontynuacja koalescencji = DEBUG”, dostubowanie `routeContact` zamiast połykania wyjątku w trzecim teście, zawężenie asercji `noneMatch(INFO)`; informacja: zdarzenia `onAgentAvailabilityRefreshed`/`onAgentStatusChanged` nadal logują INFO przy pustej kolejce (zgodnie ze specyfikacją; jeśli szum wróci — przenieść INFO za `queuedContacts.isEmpty()`).
+**Weryfikacja na local-demo (2026-11-08, po przebudowie z PR #62, tylko odczyty):** brak logów INFO `Agent AVAILABLE, próbuję routować…` z samego pollu — potwierdzone. Pozostałe wpisy z 2026-11-07 dotyczyły kont ADMIN/SUPERVISOR (zob. BE-221).
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-210, BE-212 (drugi szum w logach local-demo, realizowane razem), BE-156 ✅, BE-166 ✅.
+
+### BE-212 – Fałszywy alarm lagu ETL przy braku zmian w źródle (`checkLagAndAlert`, `EtlTableStatus.lagMinutes`)
+
+**Typ:** Bug (Backend, ETL/DW, monitoring)
+**Priorytet:** Średni
+**Złożoność:** S
+**Zależy od:** BE-030 ✅ (mechanizm CDC i alert lagu), BE-030b ✅ (ETL `campaign_contact`, wpis `etl_sync_state` z V045)
+**Status:** ✅ Ukończone (2026-11-07, tura 73; niezacommitowane, gałąź `fix/routing-conditional-assignment-and-limits`; CR „Review: BE-211 + BE-212 — 2026-11-07” 3,5/5 APPROVE WITH FIXES, 0 must-fix, should-fix 1–4 RESOLVED; `mvn verify` 3089 testów, 0 F, 0 E, 1 pominięty; bez migracji, FE admin-metrics bez zmian) — follow-upy: BE-213 (P1, utrata danych CDC), BE-214, DB-098
+**Blokuje:** brak; powiązane: BE-211 (oba to szum w logach local-demo zgłoszony 2026-11-07, realizowane razem), BE-141 ✅, BE-150, BE-172
+**Epic:** EPIC-10 Dashboardy i raporty (domena ETL/DW; epik pozostaje ✅ 5/5 i nie zmienia licznika — ticket jako backlog liczony w sekcji EPIC-32, jak BE-210/BE-211; zgłoszenie użytkownika, tura 73)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`, weryfikacja na local-demo)
+
+**Kontekst (diagnoza 2026-11-07, potwierdzona w kodzie i w bazie local-demo, tylko odczyt):** `EtlSyncServiceImpl.checkLagAndAlert` liczy lag jako `now - last_synced_at`, a `etl_sync_state.last_synced_at` to znacznik CDC (max `updated_at`/`created_at` zsynchronizowanych rekordów), nie czas przebiegu. Gdy w źródle nie ma zmian, lag rośnie bez końca. Local-demo: `campaign_contact` ma `last_synced_at` = 2026-10-31 12:21 (= max zmiany w źródle, 38 rekordów), `last_run_at` bieżący, status DONE, 0 wierszy w przebiegu — mimo to co cykl pojawia się WARN `[ETL][ALERT] Lag campaign_contact dla tabeli 'campaign_contact' wynosi 10380 minut (próg: 30 min)` oraz wiadomość RabbitMQ `etl.lag.alert` (exchange `cc.events`). `EtlTableStatus.lagMinutes` w statusie ETL (`GET /api/admin/etl/status`, FE: `admin-metrics`) jest równie fałszywy. Tabela `contact` dostanie to samo po > 30 min bez nowych kontaktów (np. w nocy).
+
+**Zakres:**
+1. **Lag danych = wiek najstarszej niezsynchronizowanej zmiany:** zapytanie o `MIN(efektywny znacznik)` wśród rekordów o znaczniku > `last_synced_at`; brak takich rekordów → lag 0. Ta sama definicja znacznika co zapytania CDC danej tabeli (`contact`, `campaign_contact`: `COALESCE(updated_at, created_at)`; agent/queue — wg odpowiednich `SELECT_*_FOR_ETL`). Zapytanie tanie (jeden agregat, bez pełnego skanu — patrz ryzyka).
+2. **Osobny alert żywotności:** `last_run_at` starszy niż konfigurowalny próg (np. `etl.sync.liveness-threshold-minutes`, domyślnie wielokrotność `fixed-delay-ms`) lub status `ERROR`. Rozróżnienie typów alertu w logu i w payloadzie (np. pole `type`: `DATA_LAG` / `LIVENESS`) z zachowaniem kompatybilności wstecznej `etl.lag.alert` (dotychczasowe pola bez zmian, nowe pola tylko dodane).
+3. **Status ETL:** `EtlTableStatus.lagMinutes` pokazuje poprawny lag danych (z pkt 1); ewentualne nowe pole żywotności (np. `lastRunAgeMinutes`) tylko jako dodatek, bez zmiany znaczenia istniejących pól.
+
+**Kryteria akceptacji:**
+- [x] Brak zmian w źródle przy starym `last_synced_at` → brak alertu (WARN ani `etl.lag.alert`), `lagMinutes` = 0
+- [x] Zaległa zmiana starsza niż próg (rekord ze znacznikiem > `last_synced_at`) → alert lagu danych, `lagMinutes` = wiek tej zmiany
+- [x] `last_run_at` starszy niż próg żywotności → alert żywotności (osobny typ w logu i payloadzie)
+- [x] Status `ERROR` → alert żywotności
+- [x] Payload `etl.lag.alert` zachowuje dotychczasowe pola (kompatybilność konsumentów); nowe pola tylko dodane
+- [x] Istniejące testy ETL (`EtlSyncServiceImplTest`, testy integracyjne `infrastructure/etl`) zielone; nowe testy jednostkowe dla czterech scenariuszy powyżej
+- [x] Weryfikacja na local-demo: brak WARN `[ETL][ALERT]` przy braku zmian w źródle (`campaign_contact`), `GET /api/admin/etl/status` pokazuje lag 0; `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) brak indeksu na efektywnym znaczniku CDC (`COALESCE(updated_at, created_at)` jest niewspierany przez zwykły indeks) — zapytanie lagu może skanować dużą tabelę `contact`; jeśli pomiar na wolumenie to potwierdzi, osobny ticket DB (założony w turze 73 jako DB-098; bramkowany wolumenem, jak DB-088), a do tego czasu zapytanie ograniczone predykatem `> last_synced_at` + `LIMIT`/`MIN` po indeksie na `updated_at`; (R2) konsumenci `etl.lag.alert` (grep po repozytorium przed zmianą payloadu) i FE wyświetlający `lagMinutes` (`admin-metrics.model.ts`, `admin-metrics-page.component`) — znaczenie pola ma pozostać „opóźnienie danych”; (R3) zapytanie lagu pod `TenantContext`/RLS: ETL czyta cross-tenant — nie pogarszać stanu względem BE-150 (rola ETL tylko do odczytu musi mieć prawo odczytu znaczników); (R4) wielu instancji — alert żywotności nie może być zdublowany po wdrożeniu ShedLock (BE-172).
+**Nie wchodzi w zakres:** zmiana modelu CDC/watermarku, zmiana interwału ETL, nowe metryki Micrometer (osobno, jeśli potrzebne), poziom logu przebiegu routingu (BE-211).
+- [x] (WYKONANE 2026-11-08, wcześniej OTWARTY PUNKT, tura 74 — niewykonane, wymaga przebudowy `cc-backend`) Weryfikacja na local-demo: brak fałszywego WARN lagu ETL po przebudowie z BE-213; znikanie logów pollu routingu agentów-duchów (BE-210/BE-211) — potwierdzone na local-demo 2026-11-08 (po przebudowie z PR #62, tylko odczyty): brak `[ETL][ALERT]` przy braku zmian w źródle; brak logów INFO pollu routingu (BE-211); pozostałość „duchów” w logach z 2026-11-07 to konta ADMIN/SUPERVISOR (BE-221)
+**Notatka wykonania (2026-11-07, tura 73):** lag danych = wiek najstarszej niezsynchronizowanej zmiany (brak zmian → 0); wspólne stałe źródła CDC `CONTACT_CDC_SOURCE`/`CAMPAIGN_CONTACT_CDC_SOURCE` używane przez fetch i lag (dryf niemożliwy konstrukcyjnie); nowy `@Scheduled` `checkJobLiveness` (`etl.sync.liveness-threshold-ms` = 300000, `etl.sync.liveness-check-interval-ms` = 60000); heartbeat `etl_sync_state.updated_at` po każdym batchu, staleness od max(`last_run_at`, `updated_at`); payload `etl.lag.alert` + `alertType` `DATA_LAG`/`JOB_STALE`/`JOB_ERROR` (dotychczasowe pola zachowane, `errorMessage` obcięty do 200 znaków); try/catch liczenia lagu w `checkLagAndAlert`; `getStatus().lagMinutes` z nowej definicji. **Przeniesione z CR do nowych ticketów:** utrata danych `computeMax*` przy backlogu > LIMIT i wyścig fetch↔computeMax → BE-213; cooldown/deduplikacja alertów → BE-214 (+ drobne nity: walidacja progu liveness, Javadoc tabeli `alertType`, luki testów `getStatus`/`markError`+lag/granica progu); `checkJobLiveness` i joby ETL bez ShedLock → BE-172; indeksy wyrażeniowe CDC i cache `getStatus` → DB-098; panel admin-metrics nie pokazuje `JOB_STALE`/`JOB_ERROR` → FE-165. **WONTFIX (nit):** pula `cc-scheduler-` (poolSize=4) współdzielona z `checkJobLiveness` — odsyłacz do BE-180 (parametryzacja pul).
+**Zależności:** `Zależy od` BE-030 ✅, BE-030b ✅; `Blokuje` brak; powiązane: BE-213, BE-214, DB-098, FE-165, BE-211 ✅, BE-141 ✅ (ten sam serwis), BE-150 (ETL pod rolą `cc_app`), BE-172 (ShedLock ETL).
+
+### BE-213 – [BUG] Utrata danych ETL przy backlogu CDC > LIMIT: znacznik `computeMax*` przeskakuje poza faktycznie pobrany batch oraz wyścig fetch↔computeMax
+
+**Typ:** Bug (Backend, ETL/DW, integralność danych)
+**Priorytet:** Wysoki (P1 — cichy brak danych w DW/analityce)
+**Złożoność:** M
+**Zależy od:** BE-212 ✅ (wspólne stałe źródła CDC `CONTACT_CDC_SOURCE`/`CAMPAIGN_CONTACT_CDC_SOURCE`; nowa definicja lagu); kontekst: BE-030 ✅, BE-030b ✅ (ETL `campaign_contact`, V045)
+**Status:** ✅ Ukończone (2026-11-08, tura 74; niezacommitowane, gałąź `fix/etl-watermark-and-agent-presence`; CR „Review: BE-213 — 2026-11-08” 4/5, must-fix i should-fix RESOLVED poza: okno bezpieczeństwa vs długie transakcje — OPEN, udokumentowane → BE-216, oraz ClickHouse MV — poza zakresem → BE-215; `mvn verify` 3172 testów, 0 F, 0 E, 1 pominięty; bez migracji; OTWARTY PUNKT: weryfikacja na local-demo)
+**Blokuje:** brak; powiązane: BE-212 ✅ (lag NIE wykryje tej utraty — po przeskoku znacznika pominięte wiersze są „poniżej znacznika”, więc lag = 0), BE-172 (ShedLock/realna blokada cyklu ETL), BE-150 (ETL pod rolą `cc_app`)
+**Epic:** EPIC-10 Dashboardy i raporty (domena ETL/DW; epik pozostaje ✅ 5/5 — ticket liczony jako backlog w sekcji EPIC-32, jak BE-211/BE-212; wynik CR „Review: BE-211 + BE-212 — 2026-11-07”, sekcja analizy `computeMaxUpdatedAt`)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`, test na realnej bazie)
+
+**Kontekst (zweryfikowane w kodzie podczas CR):** zapytania fetch CDC (`fetch*`) mają `LIMIT BATCH_SIZE * 10 = 5000` i biorą NAJSTARSZE wiersze, a `computeMaxUpdatedAt` / `computeMaxCampaignContactUpdatedAt` liczą `MAX(...)` po CAŁEJ puli `> last_synced_at`, bez `LIMIT` i bez filtrów fetch. Gdy zaległość przekracza 5000 wierszy, znacznik przeskakuje na globalne maksimum, a wiersze 5001+ nigdy nie trafiają do DW. Scenariusze: pierwszy start na istniejących danych (start od `EPOCH`), dłuższa awaria ETL/DW, masowy import listy `campaign_contact` > 5000 kontaktów. Drugi problem — wyścig: `fetch` i `computeMax` to osobne, nietransakcyjne zapytania, więc wiersz zatwierdzony między nimi ze znacznikiem ≤ nowy MAX zostaje pominięty; analogicznie transakcje, które dostały `NOW()` na starcie, a commitują po odczycie. **Scenariusz QUEUED jest bezpieczny** (trigger `trg_contact_on_update`, V007, ustawia `updated_at = NOW()` przy każdej zmianie statusu, więc kontakt po zakończeniu dostaje znacznik > znacznik ETL i zostanie pobrany).
+
+**Zakres:**
+1. Nowy znacznik = `effective_updated_at` ostatniego (największego) wiersza FAKTYCZNIE pobranego batcha (`ContactDwRow`/`CampaignDwRow` już niosą `effective_updated_at`); usunąć lub zastąpić `computeMax*`.
+2. Tie-breaker przy równych znacznikach: klucz `(effective_updated_at, pk)` (zapisany w `etl_sync_state`, ewentualnie bez migracji w istniejącej kolumnie — decyzja przy realizacji; jeśli potrzebna kolumna → osobny ticket DB) albo `>=` + idempotentny upsert (ReplacingMergeTree).
+3. Pętla „dopóki batch pełny” w jednym cyklu (z limitem iteracji/czasu, żeby nie zagłodzić pozostałych tabel).
+4. Okno bezpieczeństwa (cofnięcie znacznika o kilka sekund) tylko jeśli upsert jest idempotentny — wyścig z transakcjami commitowanymi po odczycie.
+5. Zachować semantykę lagu z BE-212 (lag = wiek najstarszej niezsynchronizowanej zmiany) — po poprawce brak niezsynchronizowanych wierszy poniżej znacznika.
+
+**Kryteria akceptacji:**
+- [x] Test integracyjny (Testcontainers, realna baza): backlog > `LIMIT` (np. 5001+ wierszy `campaign_contact`/`contact`) — po kolejnych cyklach/pętli do DW trafiają WSZYSTKIE wiersze, żaden nie jest pominięty
+- [x] Test równych znaczników na granicy batcha (wiele wierszy z identycznym `updated_at`) — brak pominięć i brak nieskończonej pętli
+- [x] Test wyścigu: wiersz zatwierdzony po `fetch`, ze znacznikiem niższym niż maksimum puli, jest pobrany w następnym cyklu
+- [x] Scenariusz QUEUED/ACTIVE/ON_HOLD → COMPLETED nadal pobierany (regresja trigger V007)
+- [x] Znacznik w `etl_sync_state` nie przeskakuje poza faktycznie przetworzony batch; `getStatus().lagMinutes` i alerty z BE-212 bez regresji
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) zmiana semantyki synchronizacji — wymagany idempotentny upsert po stronie DW (zweryfikować tabele ClickHouse/ReplacingMergeTree); (R2) długi cykl przy dużym backlogu → heartbeat liveness z BE-212 (`updated_at` po każdym batchu) musi nadal działać; (R3) brak realnej blokady cyklu między instancjami (`readAndLockSyncState` z martwym `@Transactional`, wynik CR) — dwie instancje przetwarzają ten sam zakres CDC → BE-172.
+**Nie wchodzi w zakres:** zmiana interwału ETL, przebudowa modelu CDC na logiczną replikację/Debezium, indeksy wyrażeniowe (DB-098), alerty (BE-214).
+**Notatka wykonania (2026-11-08, tura 74):** usunięte `computeMax*`; wspólna pętla `runCdcLoop` z kursorem keyset `(effective_ts, id)` trzymanym w pamięci cyklu; ścisłe `> M`; po pełnym batchu znacznik = największy `ts` < `ts` ostatniego wiersza (ponowne czytanie ogona remisów, upsert idempotentny); grupa remisów > limit przechodzona kursorem; okno bezpieczeństwa `eff <= NOW() - safety-window` (60 s, zegar DB); monotoniczny zapis znacznika po każdym batchu (`advanceMarker`); walidacja konfiguracji fail-fast (`@PostConstruct`); WARN przy wyczerpaniu budżetu batchy; nowe właściwości `etl.sync.fetch-limit`, `etl.sync.write-batch-size`, `etl.sync.max-batches-per-cycle`, `etl.sync.safety-window-ms`. Konsekwencje: ponowne czytanie ogona remisów zawyża agregaty ClickHouse MV (BE-215); transakcje dłuższe niż okno bezpieczeństwa nadal mogą zostać pominięte (BE-216); każdy batch to osobny skan z top-N sortem (do 20 skanów na cykl) → DB-098 podniesiony do Should Have jako zależność dla dużych backlogów.
+- [ ] (OTWARTY PUNKT, tura 74 — niewykonane, wymaga przebudowy `cc-backend`) Weryfikacja na local-demo: brak WARN lagu ETL po przebudowie, backlog drenowany w kolejnych batchach — 2026-11-08: na local-demo nie było danych backlogu (brak `[ETL][ALERT]`, ale drenowanie wielu batchy NIESPRAWDZONE; zostaje otwarte)
+**Zależności:** `Zależy od` BE-212 ✅; `Blokuje` brak; powiązane: BE-030 ✅, BE-030b ✅, BE-172, BE-214, DB-098.
+**Dopisek (tura 74):** `Blokuje` (follow-upy z CR): BE-215 (MV ClickHouse zawyża agregaty po ponownym czytaniu ogona), BE-216 (długie transakcje vs okno bezpieczeństwa); DB-098 podniesiony do Should Have (każdy batch = osobny skan z top-N sortem). BE-172: kursor `runCdcLoop` jest w pamięci cyklu, a znacznik zapisywany monotonicznie (`advanceMarker`), więc dwie instancje nie psują znacznika, ale nadal dublują pracę — realna blokada cyklu (ShedLock) pozostaje w BE-172. BE-214 (cooldown alertów) bez zmian.
+
+### BE-214 – Cooldown i deduplikacja alertów ETL (`etl.lag.alert`): `JOB_ERROR`/`JOB_STALE`/`DATA_LAG` co minutę × tabela × instancja
+
+**Typ:** Improvement (Backend, ETL, monitoring)
+**Priorytet:** Średni
+**Złożoność:** S
+**Zależy od:** BE-212 ✅ (`checkJobLiveness`, `alertType`)
+**Status:** ✅ Ukończone (2026-11-11, tura 75 cd.; niezacommitowane, gałąź `fix/etl-alert-cooldown-and-cdc-window`; CR „Review: BE-214 + BE-216 — 2026-11-11” w `CR-BACKEND.md` 4/5, poprawki naniesione; `mvn -q clean verify -pl app` (JDK 21) EXIT 0, 3267 testów, 0 F, 0 E, 1 pominięty (spoza ETL))
+**Blokuje:** brak; powiązane: BE-172 (ShedLock — przy wielu instancjach cooldown w Redis rozwiązuje duplikaty alertów, zanim ShedLock obejmie ETL), BE-213
+**Epic:** EPIC-10 Dashboardy i raporty (domena ETL/DW; epik pozostaje ✅ 5/5 — ticket liczony jako backlog w sekcji EPIC-32; wynik CR „Review: BE-211 + BE-212 — 2026-11-07”, should-fix pkt 3)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `checkJobLiveness` odpala co 60 s; przy trwałym `ERROR` (np. DW niedostępne) `JOB_ERROR` leci co minutę na tabelę i instancję, a w tym samym cyklu `syncTable` dodatkowo `DATA_LAG` (lag rośnie, bo nic się nie synchronizuje) — 2–3 komunikaty na minutę na tabelę dla jednego incydentu. Ten sam wzorzec dotyczył już `DATA_LAG` (istniejący), ale nowe alerty go potroiły.
+
+**Zakres:**
+1. Cooldown/deduplikacja: alert wysyłany na zmianie stanu (np. wejście w `JOB_ERROR`) oraz co N minut przy trwałym stanie. Preferowany mechanizm: Redis `SET NX` z TTL (np. klucz `etl:alert:{table}:{alertType}`, TTL 15 min, konfigurowalny) — przy okazji eliminuje duplikaty z wielu instancji (do czasu BE-172). Alternatywa minimalna: `JOB_ERROR` tylko gdy `updated_at` zmienił się od ostatniego alertu.
+2. Drobne nity z CR BE-212 (opcjonalnie w tym samym PR): (a) walidacja przy starcie (`@PostConstruct`): WARN gdy `liveness-threshold-ms < 3 × fixed-delay-ms`; (b) Javadoc `EtlSyncService` z tabelą pól payloadu `etl.lag.alert` per `alertType` (`lagMinutes`/`lastSyncedAt` tylko w `DATA_LAG`); (c) brakujące testy: `getStatus()` dla tabeli bez CDC (`lagMinutes == null`) i dla wyjątku zapytania lagu, `checkLivenessAndAlert` dla `lastRunAt == null`/`errorMessage == null`, granica progu liveness (dokładnie == próg), ścieżka `syncTable` → `markError` + `checkLagAndAlert` (podwójny alert).
+
+**Kryteria akceptacji:**
+- [x] Trwały `ERROR` tabeli przez 10 min generuje jeden alert `JOB_ERROR` (nie 10) i co najwyżej jeden `DATA_LAG` na okno cooldownu
+- [x] Zmiana stanu (np. powrót do DONE i ponowny `ERROR`) wysyła alert natychmiast
+- [x] Dwie instancje (test na dwóch kontekstach lub zamockowany Redis `SET NX`) → jeden alert na okno
+- [x] Brak Redis (wyjątek) nie przerywa cyklu ETL ani liveness (fail-open: alert wysyłany, WARN w logu)
+- [x] Cooldown konfigurowalny w `application.yml`; payload `etl.lag.alert` bez zmian kontraktu
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) fail-open vs fail-closed przy awarii Redis (rekomendacja: fail-open — brak alertu groźniejszy niż duplikat); (R2) wyciszone alerty maskują eskalację — wysyłać ponownie po upływie TTL.
+**Nie wchodzi w zakres:** ShedLock na jobach ETL (BE-172), zmiana semantyki lagu (BE-212 ✅), poprawka znacznika CDC (BE-213).
+**Notatka wykonania (2026-11-11, tura 75 cd.):** cooldown alertów `etl.lag.alert` przez Redis `SET NX PX`, klucz `etl:alert:{table}:{alertType}`, wartość = unikalny token UUID, TTL `etl.sync.alert-cooldown-ms` (env `ETL_SYNC_ALERT_COOLDOWN_MS`, domyślnie 900000 = 15 min; `0` wyłącza cooldown, wartość ujemna → fail-fast przy starcie). Wykrywanie zmiany stanu: klucz kasowany przy powrocie do normy (udany cykl / liveness nie-ERROR / lag < próg); próbka `RUNNING` jest neutralna. Po zajęciu slotu re-check stanu (`JOB_ERROR`/`JOB_STALE`) — gdy stan już wrócił do normy, slot zwalniany (tylko jeśli nadal nasz token) i alert nie jest wysyłany (poprawka wyścigu z CR). Fail-open przy błędzie Redis (alert wysyłany, WARN w logu). Payload bez zmian; log `[ETL][ALERT]` nadal przy każdym sprawdzeniu — deduplikowany jest tylko komunikat do brokera. Flapping ERROR/DONE świadomie zaakceptowany i opisany w `ARCHITECTURE.md` (max 1 alert/cykl/tabelę — poziom sprzed BE-214), test `flapping_everyNewErrorAlerts`. Nity z CR BE-212 (a)–(c) zrobione: WARN w `@PostConstruct` dla `liveness-threshold-ms < 3 × fixed-delay-ms`; Javadoc `EtlSyncService` z tabelą pól payloadu per `alertType`; brakujące testy (`getStatus`, liveness, granica progu, ścieżka `markError` + `checkLagAndAlert`). Testy: `EtlSyncAlertCooldownTest` (fake Redis), `EtlSyncAlertCooldownRedisIntegrationTest` (prawdziwy Redis, w tym współbieżny test 2 instancji 2×50 → 1 alert). `ARCHITECTURE.md`: klucz w tabeli kluczy Redis, akapit cooldownu i limitów.
+**Otwarte (bez nowych ticketów):** cooldown NIE zastępuje ShedLock (BE-172) — przy wielu instancjach ogranicza tylko duplikaty alertów, nie podwójne przebiegi ETL; BE-172 nadal ⬜.
+**Zależności:** `Zależy od` BE-212 ✅; `Blokuje` brak; powiązane: BE-172 (cooldown nie zastępuje ShedLock), BE-213 ✅, BE-216 ✅ (ta sama tura 75 cd., wspólny review).
+
+### BE-215 – [BUG] ClickHouse DW: materialized view `mv_agent_performance_from_contacts` zawyża `agent_performance_dw` przy ponownym wstawianiu wierszy; `ReplacingMergeTree` bez `FINAL` w odczytach
+
+**Typ:** Bug (Backend/DW, ClickHouse, integralność agregatów)
+**Priorytet:** Wysoki (P1 — zawyżone KPI agentów w raportach po wdrożeniu BE-213)
+**Złożoność:** M
+**Zależy od:** BE-213 ✅ (ponowne czytanie ogona remisów i ponowienie po błędzie wstawiają ten sam wiersz do `contacts_dw` więcej niż raz), BE-030 ✅ (ETL do DW)
+**Status:** ✅ Ukończone (2026-11-11, tura 75; PR #63 zmergowany do `develop`, gałąź `fix/etl-dw-correctness`; CR „Review: BE-215 + BE-221 — 2026-11-11” w `CR-BACKEND.md` 4/5 APPROVE WITH FIXES — MUST-FIX (entrypoint fail-closed), SHOULD-FIX 2–6 i nit README naniesione; `mvn -q clean verify -pl app` EXIT 0, 3212 testów, 0 F, 0 E, 1 pominięty; po poprawkach CR `ClickHouseDwDedupIntegrationTest` 7/7; OTWARTE PUNKTY w notatce wykonania)
+**Blokuje:** brak; powiązane: BE-213 ✅, BE-216, DB-098
+**Epic:** EPIC-10 Dashboardy i raporty (domena ETL/DW; epik pozostaje ✅ 5/5 — ticket liczony jako backlog w sekcji EPIC-32, jak BE-211…BE-214; wynik CR „Review: BE-213 — 2026-11-08”, punkt „ClickHouse MV — poza zakresem”)
+**Wykonawca:** `backend-dev-expert` (+ `db-schema-architect` dla DDL ClickHouse, `test-suite-expert`)
+
+**Kontekst:** `dw/migrations/V002__add_agent_performance_mv.sql` tworzy widok materializowany `mv_agent_performance_from_contacts`, który przy KAŻDYM `INSERT` do `contacts_dw` wpisuje do `agent_performance_dw` (SummingMergeTree) wartości `count()`, `countIf(...)`, `sum(...)`. `contacts_dw` jest `ReplacingMergeTree` — deduplikacja następuje dopiero przy merge w tle (lub z `FINAL`), a MV widzi każdy wstawiony blok osobno. Od BE-213 ETL celowo czyta ponownie ogon remisów (upsert uznany za idempotentny) i ponawia batch po błędzie, więc ten sam kontakt trafia do `contacts_dw` kilka razy, a MV dolicza go za każdym razem — agregaty `agent_performance_dw` są zawyżone. Dodatkowo odczyty z `ReplacingMergeTree` bez `FINAL`/`argMax` mogą zwracać duplikaty do czasu merge.
+
+**Zakres:**
+1. Wybór strategii (decyzja przy realizacji, rekomendacja w pierwszej kolejności): (a) agregaty liczone przy odczycie z deduplikowanej `contacts_dw` (widok `FINAL`/`argMax(..., version)`), a SummingMergeTree-MV usunięty; (b) `AggregatingMergeTree` z `uniqState(contact_id)` zamiast `count()`; (c) zachowanie MV tylko jako cache z okresowym przeliczeniem z źródła.
+2. Nowa migracja `dw/migrations/V003__…` (bez edycji V002); przeliczenie historyczne zawyżonych wartości (skrypt jednorazowy/`INSERT … SELECT` z deduplikacją) — opisać procedurę.
+3. Przegląd wszystkich zapytań odczytowych po `contacts_dw` (`v_agent_kpi_daily`, `v_campaign_c…`, repozytoria raportów) pod kątem `FINAL`/deduplikacji.
+4. Test integracyjny na ClickHouse (Testcontainers): ten sam wiersz wstawiony 3× daje jedną jednostkę w agregacie; zmiana statusu kontaktu (nowa wersja) nie podwaja liczby.
+5. Notatka (bez osobnego ticketu): `PostgresDwWriter.upsertCampaigns` jest celowym stubem (no-op, log DEBUG „tylko ClickHouse”), a `ClickHouseDwWriter.upsertCampaigns` ma implementację — brak potrzeby osobnego ticketu; zweryfikować tylko, że profil Postgres nie jest używany produkcyjnie (jeśli będzie — wymagana implementacja i osobny ticket).
+
+**Kryteria akceptacji:**
+- [x] Test Testcontainers ClickHouse: wielokrotne wstawienie tego samego kontaktu nie zmienia wartości agregatów agenta
+- [x] Odczyty raportów (KPI agenta, kampanii) nie zwracają duplikatów przed merge (`FINAL`/`argMax` albo agregacja unikalna)
+- [x] Migracja V003 + udokumentowana procedura korekty już zawyżonych danych
+- [x] Zmiana statusu kontaktu w kolejnym cyklu ETL nie podwaja zliczeń
+- [x] `mvn verify -pl app` zielone; dokumentacja DW (`dw/README` lub odpowiednik) zaktualizowana
+
+**Ryzyka:** (R1) zmiana modelu agregacji wymaga przeliczenia historii; (R2) koszt `FINAL` przy dużym wolumenie (pomiar); (R3) zależność od DB-098 tylko pośrednio (indeksy Postgres, nie ClickHouse).
+**Nie wchodzi w zakres:** zmiana algorytmu CDC (BE-213 ✅), alerty ETL (BE-214), implementacja profilu Postgres DW.
+**Notatka wykonania (2026-11-11, tura 75):** wybrana strategia (a) — agregacja przy odczycie z deduplikowanej `contacts_dw`; MV `mv_agent_performance_from_contacts` usunięta w nowej migracji `dw/migrations/V003__dedup_safe_agent_kpi.sql` (V001/V002 bez zmian). Nowy widok `v_contacts_current` (`argMax` po `updated_at`, `GROUP BY tenant_id, contact_id`; kolumny Nullable przez `tupleElement(argMax(tuple(col)))`) — `argMax` zamiast `FINAL`, bo `ReplacingMergeTree` deduplikuje tylko w obrębie partycji `toYYYYMM(started_at)`. Przebudowane `v_agent_kpi_daily` (te same kolumny co w V001) i `v_campaign_conversion` (dedup `campaigns_dw`, `GROUP BY tenant_id, campaign_id, record_id` — ten sam błąd zliczania surowych wierszy). Java nigdy nie czytała `contacts_dw`/`agent_performance_dw` (tylko `INSERT` w `ClickHouseDwWriter`), więc zmiana nie dotyka kodu aplikacji. `docker-compose.yml`: entrypoint `clickhouse-init` fail-closed — sentinel `EXISTS TABLE contact_center_dw.queue_dim` (ostatni obiekt V001), V001/V002 tylko przy `EXISTS = 0`, błąd/nieoczekiwana odpowiedź → `exit 1`, V003 zawsze (wcześniej ponowne uruchomienie init wykonałoby V001 = `CREATE OR REPLACE TABLE` i wyczyściło fakty). Zweryfikowane na jednorazowym kontenerze ClickHouse 24.3: `EXISTS TABLE` na nieistniejącej bazie zwraca 0; smoke test entrypointu (świeża baza, drugi przebieg zachowuje dane, niedostępny serwer → rc=1). Nowy `dw/README.md` (= „dokumentacja DW zaktualizowana”): mechanizm migracji, model odczytu, założenie jednego sekwencyjnego writera (`argMax` po `Instant.now()`; ryzyko przy wielu instancjach — powiązane z BE-172/EPIC-33), koszt (pomaga tylko filtr `tenant_id`, nie data), procedura korekty: V003 → porównanie → `RENAME agent_performance_dw TO agent_performance_dw_legacy` → `DROP` po 2–4 tygodniach. Test `ClickHouseDwDedupIntegrationTest` (Testcontainers `GenericContainer` clickhouse 24.3, realne V001→V003, `STOP MERGES`) 7/7. Punkt 5 zakresu: profil Postgres DW jest tylko dev (prod: `ETL_DW_TYPE` domyślnie `clickhouse`) — stub `PostgresDwWriter.upsertCampaigns` OK, bez nowego ticketu.
+- [x] (tura 75) V003 zastosowana na local-demo 2026-11-11 (`docker exec -i cc-clickhouse clickhouse-client --multiquery`): MV usunięta, nowy `v_contacts_current`; `contacts_dw` 414 wierszy / 413 unikalnych kontaktów; `v_agent_kpi_daily` sum(total_contacts) = 364 wobec 421 w zawyżonej `agent_performance_dw` (tabela pozostawiona — RENAME/DROP decyzja właściciela)
+- [ ] (OTWARTY PUNKT, tura 75 — DECYZJA WŁAŚCICIELA) `RENAME`/`DROP` `agent_performance_dw` po porównaniu z widokiem (korekta historycznych, zawyżonych danych)
+- [ ] (OTWARTY PUNKT, tura 75) R2: koszt odczytu widoków `argMax` niezmierzony na realistycznym wolumenie
+- [ ] (OTWARTE, tura 75, bez nowego ticketu) `wait_time_seconds` nie jest zapisywany przez `ClickHouseDwWriter` (`avg_wait` zawsze 0 — stan sprzed BE-215); Javadoc `ClickHouseDwWriter` wspomina `FINAL` (nieaktualny); brak testu entrypointu `clickhouse-init` w suicie Maven (smoke test wykonany ręcznie)
+**Zależności:** `Zależy od` BE-213 ✅, BE-030 ✅; `Blokuje` brak; powiązane: BE-216, DB-098, BE-172 (założenie jednego writera DW — `argMax` po `Instant.now()`), BE-214, BE-221 ✅ (ta sama tura 75).
+
+### BE-216 – ETL: transakcje dłuższe niż `etl.sync.safety-window-ms` nadal mogą zostać pominięte przez CDC; nit: `checkLagAndAlert` po błędzie cyklu dostaje znacznik sprzed cyklu
+
+**Typ:** Bug / Hardening (Backend, ETL, integralność danych)
+**Priorytet:** Średni
+**Złożoność:** M
+**Zależy od:** BE-213 ✅ (`runCdcLoop`, okno bezpieczeństwa `eff <= NOW() - safety-window`, `advanceMarker`)
+**Status:** ✅ Ukończone (2026-11-11, tura 75 cd.; niezacommitowane, gałąź `fix/etl-alert-cooldown-and-cdc-window`; wybrana opcja 2; CR „Review: BE-214 + BE-216 — 2026-11-11” w `CR-BACKEND.md` 3,5/5, poprawki naniesione; `mvn -q clean verify -pl app` (JDK 21) EXIT 0, 3267 testów, 0 F, 0 E, 1 pominięty (spoza ETL))
+**Blokuje:** BE-222 ✅ (follow-up z CR; zależy od BE-216; zamknięty 2026-11-12, tura 75 cd. 2); powiązane: BE-213 ✅, BE-150 (uprawnienia roli `cc_app` do `pg_stat_activity` — `GRANT pg_read_all_stats`), BE-172, BE-214 ✅ (ta sama tura), BE-215 ✅ (tura 75)
+**Epic:** EPIC-10 Dashboardy i raporty (domena ETL/DW; epik pozostaje ✅ 5/5 — backlog liczony w sekcji EPIC-32; wynik CR „Review: BE-213 — 2026-11-08”, punkt „okno bezpieczeństwa vs długie transakcje — OPEN”)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Kontekst:** BE-213 wprowadza okno bezpieczeństwa 60 s (zegar DB): wiersz jest czytany dopiero, gdy `effective_updated_at <= NOW() - safety-window`. Transakcja, która ustawiła `updated_at = NOW()` na początku (trigger V007 / import) i commituje po dłuższym czasie niż okno (np. import `campaign_contact` w jednej transakcji, długi `UPDATE` masowy), może zostać zatwierdzona już PO przesunięciu znacznika poza jej `updated_at` — wiersze takiej transakcji zostaną pominięte. Okno zmniejsza ryzyko, nie eliminuje.
+
+**Zakres (opcje do oceny, wybrać jedną):**
+1. Import `campaign_contact` w paczkach z osobnymi transakcjami (każda < okno) — najprostsze, po stronie aplikacji.
+2. Znacznik ograniczony przez `MIN(xact_start)` z `pg_stat_activity` (otwarte transakcje piszące) — wymaga uprawnień (`pg_read_all_stats`) dla roli aplikacji, powiązane z BE-150/EPIC-31.
+3. Snapshot `txid`/`xmin` (`pg_current_snapshot()`, `xmin` jako kursor) — dokładne, większy refaktor CDC.
+4. Nit: w `syncTable` przy błędzie cyklu `checkLagAndAlert` otrzymuje znacznik sprzed cyklu, więc lag jest chwilowo przeszacowany — przekazać znacznik zaktualizowany po ostatnim udanym `advanceMarker`.
+
+**Kryteria akceptacji:**
+- [x] Test integracyjny (realna baza): transakcja otwarta dłużej niż `safety-window-ms`, commit po cyklu ETL — wiersze trafiają do DW w kolejnym cyklu (dla wybranej opcji)
+- [x] Udokumentowane gwarancje i granice (maksymalny czas transakcji, jeśli opcja 1)
+- [x] Błąd w środku cyklu nie przeszacowuje lagu w `checkLagAndAlert`; test jednostkowy
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) uprawnienia do `pg_stat_activity` pod `cc_app` (BE-150, EPIC-31 wstrzymany); (R2) opcja 3 zmienia kontrakt `etl_sync_state` (potencjalna migracja → osobny ticket DB).
+**Nie wchodzi w zakres:** idempotencja agregatów w ClickHouse (BE-215), blokada cyklu między instancjami (BE-172).
+**Notatka wykonania (2026-11-11, tura 75 cd.):** wybrana opcja 2 — górna granica fetch CDC = `LEAST(NOW(), MIN(xact_start) otwartych transakcji piszących) − safety-window` (`pg_stat_activity`: client backend, ta sama baza, `backend_xid IS NOT NULL`, bez własnego pid), liczona OSOBNYM zapytaniem PRZED fetchem i przekazywana jako parametr (poprawka wyścigu snapshotu z CR). Okno odejmowane także od strażnika, bo część writerów stempluje czas w Javie przed startem transakcji (`CampaignImportServiceImpl.buildRow` `created_at`, natywny INSERT w `ContactRepository`) — uszczelnienie: BE-222. Import `campaign_contact` i tak commituje paczkami po 1000. Wyłącznik `etl.sync.open-transaction-guard-enabled` (env `ETL_SYNC_OPEN_TRANSACTION_GUARD_ENABLED`, domyślnie `true`). Sprawdzenie przy starcie (`ApplicationReadyEvent`): `rolsuper OR pg_has_role(current_user,'pg_read_all_stats','USAGE')` — głośny WARN, gdy strażnik byłby ślepy (widzi NULL dla sesji innych ról), oraz WARN przy wyłączonym strażniku. Nit lagu: po błędzie w środku cyklu `checkLagAndAlert` dostaje znacznik po ostatnim udanym `advanceMarker`. Testy IT (realna baza): transakcja dłuższa niż okno — ze strażnikiem wiersze docierają w kolejnym cyklu, bez strażnika trwała utrata bez alertu (dowód „przed”); transakcja tylko-odczyt nie trzyma kursora; `campaign_contact`; kilka otwartych transakcji (trzyma najstarszą); `SAVEPOINT`; znacznik z Javy 5 s starszy niż `xact_start` → dostarczony; widoczność `pg_stat_activity` (rola bez `pg_read_all_stats` widzi NULL, po `GRANT` widzi). Stare testy BE-213 z wyłączonym strażnikiem (stabilność). Unit: kolejność strażnik→fetch (`InOrder`), widoczność, nit lagu. Gwarancje i granice opisane w `ARCHITECTURE.md`.
+**Otwarte punkty (bez nowych ticketów poza BE-222):** (1) BE-150/EPIC-31 (rola `cc_app`): wymagany `GRANT pg_read_all_stats TO cc_app` (albo wszyscy writerzy jako ta sama rola), inaczej strażnik degraduje się do samego okna (WARN przy starcie); rekomendacja `idle_in_transaction_session_timeout` dla roli aplikacji — wpisane do BE-150 i DB-083; (2) długa niezwiązana transakcja pisząca wstrzymuje kursor (lag rośnie → `DATA_LAG`; WARN wskazuje blokujący backend); brak metryki Micrometer wieku blokującej transakcji (ETL nie używa `MeterRegistry`); (3) brak deterministycznego testu samego wyścigu snapshotu w bazie (pokryty testem jednostkowym kolejności); (4) BE-222 — stemplowanie czasu po stronie bazy.
+**Zależności:** `Zależy od` BE-213 ✅; `Blokuje` BE-222 (follow-up); powiązane: BE-150 (wymaganie `GRANT pg_read_all_stats`), DB-083 (GRANT-y roli), BE-172, BE-214 ✅, BE-215 ✅, DB-098.
+
+### BE-217 – Obecność agenta (follow-up BE-210): test e2e STOMP, sweeper pod rolą bez BYPASSRLS, osierocony kontakt PHONE, runbook agenta tylko-REST, PONG na nieobsługiwanym kanale
+
+**Typ:** Testing / Hardening (Backend, obecność agenta, WebSocket)
+**Priorytet:** Średni (część pozycji Niski)
+**Złożoność:** M
+**Zależy od:** BE-210 ✅ (pakiet `domain/presence`, `/app/ping`, `reason: PRESENCE_TIMEOUT`)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak; powiązane: BE-210 ✅, FE-164 ✅, BE-172, BE-174/BE-175, EPIC-31 (BE-139/BE-150)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up z CR „Review: BE-210 — 2026-11-08”)
+**Wykonawca:** `backend-dev-expert` + `test-suite-expert`
+
+**Zakres:**
+1. Test end-to-end STOMP: prawdziwe ramki CONNECT/SUBSCRIBE/DISCONNECT przez klienta STOMP z `StompPrincipal` (zamiast bezpośredniego publikowania zdarzeń Spring) — rejestr obecności zapełnia się i opróżnia, po karencji `OFFLINE`.
+2. Test `AgentPresenceSweeper` pod rolą bez `BYPASSRLS` (`cc_app`, EPIC-31): lista kandydatów i zapis statusu działają per tenant bez obejścia RLS (zależność miękka od BE-139/BE-150 — jeśli EPIC-31 nadal wstrzymany, test jako `@Disabled` z warunkiem lub na scratch bazie z rolą testową).
+3. `BUSY` z kontaktem PHONE wiecznie w `ACTIVE` (osierocony kontakt) nigdy nie jest sprzątany przez regułę obecności (kontakt aktywny blokuje przejście) — powiązać z istniejącym sprzątaniem kontaktów (`terminateStaleQueued`/monitory z BE-209; sprawdzić, czy obejmuje `ACTIVE` PHONE); jeśli nie — dodać górny limit wieku aktywnego kontaktu PHONE albo osobny job.
+4. Agent łączący się tylko przez REST (bez WS) dostaje `OFFLINE` po 90 s — runbook/alert/notka w dokumentacji (`DEPLOYMENT.md`/README): objawy, parametry `agent.presence.*`, wyłączenie flagą `agent.presence.enabled=false`.
+5. PONG z `/app/ping` jest wysyłany na `/user/.../events`, a FE subskrybuje `/topic/user/{id}/events` — odpowiedź nie dociera; usunąć PONG albo przekierować na obsługiwany kanał (uzgodnić z FE-164 ✅).
+
+**Kryteria akceptacji:**
+- [ ] Test e2e STOMP (punkt 1) zielony
+- [ ] Test sweepera pod rolą bez BYPASSRLS (punkt 2) albo udokumentowana blokada przez EPIC-31
+- [ ] Decyzja i test dla osieroconego kontaktu PHONE `ACTIVE` (punkt 3)
+- [ ] Runbook agenta tylko-REST w dokumentacji (punkt 4)
+- [ ] PONG usunięty lub dostarczany; test kontraktowy (punkt 5)
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) punkt 2 zależy od stanu EPIC-31 (wstrzymany); (R2) zmiana kanału PONG musi być uzgodniona z FE (brak regresji FE-164 ✅).
+**Nie wchodzi w zakres:** broker zewnętrzny (BE-174/BE-175), ShedLock (BE-172), zmiany FE (FE-166).
+**Zależności:** `Zależy od` BE-210 ✅; `Blokuje` brak; powiązane: FE-164 ✅, BE-172, BE-174, BE-175, BE-139, BE-150, BE-209.
+**Dopisek (tura 78):** punkt „PONG na nieobsługiwanym kanale” — martwy PONG `@SendToUser("/events")` i prefiks `/user` w brokerze do usunięcia → **BE-234** ⬜ (BE-229 ✅ usunął no-op `@SubscribeMapping`; SEND dozwolony tylko na `/app/ping`). Powiązane: BE-229 ✅, BE-234.
+
+### BE-218 – Zdarzenie WS `CONTACT_ASSIGNED` bez `assignedAt` i `queueId`
+
+**Typ:** Feature / Hardening (Backend, WebSocket, kontrakt z FE)
+**Priorytet:** Niski (Could Have)
+**Złożoność:** S
+**Zależy od:** FE-163 ✅ (FE ma `assignedAt`/`queueId` jako pola opcjonalne)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR „Review: FE-163 — 2026-11-08”, tura 74 dopisek 2)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Payload zdarzenia WS `CONTACT_ASSIGNED` nie zawiera `assignedAt` ani `queueId`. Frontend obsługuje je jako pola opcjonalne, a promocja kontaktu z listy nadmiaru (`cc-recovery-overflow-notice`) używa wtedy „teraz” jako czasu przydziału (zaniżony czas oczekiwania/licznik na karcie) i nie zna kolejki kontaktu.
+
+**Zakres:** dodać do payloadu `assignedAt` (znacznik przydziału zapisany w DB, nie czas wysyłki) i `queueId`; zachować zgodność wsteczną (pola dodatkowe); zaktualizować DTO/`WebSocketEvent`, dokumentację zdarzeń i test kontraktowy.
+
+**Kryteria akceptacji:**
+- [ ] Zdarzenie `CONTACT_ASSIGNED` zawiera `assignedAt` (zgodne z wartością w bazie) i `queueId` (test jednostkowy/MVC payloadu)
+- [ ] Starsi klienci bez tych pól działają bez zmian (pola opcjonalne)
+- [ ] `mvn verify -pl app` zielone
+
+**Nie wchodzi w zakres:** zmiany FE (FE ma już obsługę pól opcjonalnych; ewentualne użycie `queueId` — osobna decyzja).
+**Zależności:** `Zależy od` FE-163 ✅; `Blokuje` brak; powiązane: BE-219, BE-209 ✅.
+
+### BE-219 – Kontakt przyjęty w nadmiarze (ACTIVE bez widocznej karty): wpływ na czas obsługi, SLA, timeouty i metryki supervisora
+
+**Typ:** Analiza / Hardening (Backend, kontakty, metryki, SLA)
+**Priorytet:** Średni
+**Złożoność:** S/M
+**Zależy od:** FE-163 ✅ (kontakt w nadmiarze jest od razu `accept`, więc ma status `ACTIVE` bez karty), BE-209 ✅
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; pytanie z CR „Review: FE-163 — 2026-11-08”)
+**Wykonawca:** `backend-dev-expert` (+ decyzja właściciela)
+
+**Opis:** Po FE-163 front przyjmuje każdy przydzielony kontakt, a nadmiar ponad pojemność układu kart trafia na listę `cc-recovery-overflow-notice` — kontakt ma wtedy status `ACTIVE` (wysłane `accept`, żeby `ContactAssignmentMonitor` go nie odsyłał), ale agent nie widzi karty. Trzeba ustalić wpływ na: czas obsługi (AHT) i `started_at`/`accepted_at`, SLA pierwszej odpowiedzi, timeouty nieaktywności/porzucenia, zajęty slot limitu BE-156 (`ASSIGNED`+`ACTIVE`+`ON_HOLD`) oraz metryki supervisora (liczba aktywnych kontaktów agenta).
+
+**Zakres:** (1) analiza i opis skutków dla wymienionych obszarów; (2) decyzja właściciela: zostawić `ACTIVE` czy wprowadzić osobny stan/flagę „przyjęty, oczekuje na kartę” (np. kolumna `awaiting_card_since`, bez przeciążania istniejących kolumn); (3) jeśli flaga — osobne tickety DB/BE/FE.
+
+**Kryteria akceptacji:**
+- [ ] Opis wpływu na AHT/SLA/timeouty/metryki supervisora zapisany w tickecie lub dokumentacji
+- [ ] Decyzja właściciela (zostawić vs flaga/stan) zapisana; przy fladze — wydzielone tickety implementacyjne
+- [ ] Brak zmiany kodu bez zatwierdzonej decyzji
+
+**Ryzyka:** (R1) zawyżone metryki obciążenia agenta (kontakty niewidoczne dla niego); (R2) SLA liczony od akceptacji, nie od faktycznego wyświetlenia karty.
+**Zależności:** `Zależy od` FE-163 ✅, BE-209 ✅; `Blokuje` brak; powiązane: BE-156 ✅, BE-208, BE-218, FE-149 ✅.
+
+### BE-220 – Sygnał zdolności telefonicznej agenta (kolejki/kanały agenta) w `/users/me` lub osobnym endpoincie
+
+**Typ:** Feature (Backend, kontrakt z FE)
+**Priorytet:** Niski (Could Have)
+**Złożoność:** S/M
+**Zależy od:** FE-163 ✅ (bezwarunkowa rezerwa miejsca PHONE w układzie kart)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** FE-167
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik decyzji właściciela w FE-163, tura 74 dopisek 2)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** FE nie ma sygnału, czy agent obsługuje kanał telefoniczny, więc `MAX_TOTAL_TABS = 4` z rezerwą 1 miejsca na PHONE jest bezwarunkowa (agent tylko-async widzi max 3 karty). Backend powinien udostępnić kolejki/kanały agenta (np. pole `channels` lub `voiceEnabled` w `GET /users/me`, albo osobny endpoint).
+
+**Kryteria akceptacji:**
+- [ ] Endpoint zwraca listę kanałów/flagę zdolności telefonicznej wyliczoną z przypisań agenta do kolejek (test, izolacja tenantów)
+- [ ] Zmiana zgodna wstecz (pole dodatkowe), dokumentacja API/OpenAPI zaktualizowana
+- [ ] `mvn verify -pl app` zielone
+
+**Zależności:** `Zależy od` FE-163 ✅; `Blokuje` FE-167; powiązane: BE-156 ✅, BE-210 ✅.
+
+### BE-221 – `findAvailableAgents` (poll routingu i dialer) zwraca konta ADMIN/SUPERVISOR w statusie AVAILABLE
+
+**Typ:** Bug / Hardening (Backend, routing, dialer)
+**Priorytet:** Niski (Could Have)
+**Złożoność:** XS/S
+**Zależy od:** brak (kontekst: BE-210 ✅, BE-211 ✅, BE-166 ✅)
+**Status:** ✅ Ukończone (2026-11-11, tura 75; PR #63 zmergowany do `develop`, gałąź `fix/etl-dw-correctness`; CR „Review: BE-215 + BE-221 — 2026-11-11” 4,5/5 APPROVE, brak must-fix/should-fix; `mvn -q clean verify -pl app` EXIT 0, 3212 testów; punkt 2 zakresu — domyślny status AVAILABLE dla nowych kont ADMIN/SUPERVISOR — NIE zrealizowany, nadal DECYZJA WŁAŚCICIELA)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik weryfikacji local-demo 2026-11-08 po PR #62, tura 74 — dopisek 3)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Kontekst (diagnoza z weryfikacji local-demo 2026-11-08, tylko odczyty; koryguje diagnozę z 2026-11-07, BE-210/BE-211):** „agenci-duchy” z logów `[RoutingService] Agent AVAILABLE, próbuję routować…` (zgłoszenie 2026-11-07) to w rzeczywistości konto ADMIN (`605614b1-…`, tenant KMN Software) i SUPERVISOR (`9c6dcc72-…`, tenant Kampania) — oba w statusie AVAILABLE z pustym `status_changed_at` (od utworzenia konta) i nienależące do żadnej kolejki (`queue_agent` = 0 wierszy). Wszyscy AGENT mają OFFLINE. Wylogowanie (`AuthServiceImpl.setAgentOfflineOnLogout`) i sweeper obecności BE-210 (`findAgentsByStatusIn`) celowo obejmują tylko rolę AGENT. Routing (`v_queue_available_agents` przez `queue_agent`) nie przydzieli im kontaktów, więc skutek funkcjonalny jest zerowy.
+
+**Opis:** `UserServiceImpl.findAvailableAgents()` = `appUserRepository.findAllByStatusAndDeletedFalse(AVAILABLE)` bez filtra roli, więc `RoutingServiceImpl.pollAvailableAgents` co interwał uruchamia pusty przebieg routingu dla tenantów, w których AVAILABLE jest tylko admin/supervisor (po BE-211 bez logów INFO, ale zbędna praca i szum na DEBUG). Do sprawdzenia także pozostali odbiorcy: dialer (`ProgressiveDialerServiceImpl` i inne wywołania `findAvailableAgents` — grep) oraz metryki (liczba dostępnych agentów u supervisora/admina, `AdminMetricsServiceImpl`, `SupervisorMetricsService`).
+
+**Zakres:**
+1. Filtr `role = AGENT` w `findAvailableAgents` albo osobna metoda dla routingu/dialera, jeśli inni wywołujący potrzebują wszystkich ról — wykonawca sprawdza wszystkie wywołania i uzasadnia wybór.
+2. Opcjonalnie (DECYZJA WŁAŚCICIELA, poza zakresem zmiany danych bez decyzji): czy domyślny status AVAILABLE dla nowych kont ADMIN/SUPERVISOR ma sens (alternatywa: ACTIVE/OFFLINE).
+
+**Kryteria akceptacji:**
+- [x] Poll routingu i dialer nie biorą kont innych niż AGENT (test jednostkowy/integracyjny: ADMIN/SUPERVISOR AVAILABLE nie trafia do wyniku, izolacja tenantów bez zmian)
+- [x] Metryki „dostępni agenci” bez zmian albo poprawione (zachowanie opisane w notatce wykonania)
+- [x] Brak regresji routingu i dialera (istniejące testy `RoutingService*`, `ProgressiveDialer*` zielone)
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) inni wywołujący `findAvailableAgents` mogą zakładać wszystkie role (np. metryki) — rozstrzyga grep wywołań; (R2) zmiana domyślnego statusu kont to zmiana danych/zachowania — tylko po decyzji właściciela.
+**Nie wchodzi w zakres:** zmiana sweepera obecności BE-210 i wylogowania (celowo tylko AGENT), migracja danych istniejących kont.
+**Notatka wykonania (2026-11-11, tura 75):** `UserServiceImpl.findAvailableAgents()` → nowa metoda `AppUserRepository.findAllByStatusAndRoleAndDeletedFalse(AVAILABLE, AGENT)`; stara `findAllByStatusAndDeletedFalse` usunięta (brak innych użyć). Wywołujący (grep): `RoutingServiceImpl.pollAvailableAgents` i `ProgressiveDialerServiceImpl.pollAvailableAgents` — oba potrzebują wyłącznie roli AGENT, więc wystarczył filtr w repozytorium (bez osobnej metody). Metryki: `AdminMetricsServiceImpl` i `SupervisorMetricsService` NIE używają tej metody — zachowanie metryk „dostępni agenci” bez zmian. Testy: `UserServiceTest.findAvailableAgents_queriesOnlyAgentRole` + `FindAvailableAgentsIntegrationTest` (Postgres Testcontainers: 2 tenanty, ADMIN, SUPERVISOR, OFFLINE, usunięty); istniejące testy routingu i dialera zielone.
+- [ ] (OTWARTE — DECYZJA WŁAŚCICIELA, tura 75) Punkt 2 zakresu: czy domyślny status AVAILABLE dla nowych kont ADMIN/SUPERVISOR ma sens (alternatywa ACTIVE/OFFLINE); istniejące konta nietknięte
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-210 ✅, BE-211 ✅, BE-166 ✅, BE-215 ✅ (ta sama tura 75, wspólny review).
+
+### BE-222 – Stemplowanie `created_at`/`updated_at` po stronie bazy (`NOW()`/DEFAULT) zamiast `Instant.now()` w Javie: uszczelnienie gwarancji strażnika CDC z BE-216
+
+**Typ:** Hardening (Backend, ETL/CDC, integralność danych)
+**Priorytet:** Niski/Średni
+**Złożoność:** S
+**Zależy od:** BE-216 ✅ (strażnik `MIN(xact_start) − safety-window`; wynik CR „Review: BE-214 + BE-216 — 2026-11-11”)
+**Status:** ✅ Ukończone (2026-11-12, tura 75 cd. 2; niezacommitowane, gałąź `fix/etl-db-timestamps-and-liveness-ui`; wykonawca `backend-dev-expert`; CR „Review: BE-222 — 2026-11-12” w `CR-BACKEND.md` 3,5/5 approve-with-fixes, MUST-FIX R1 i should-fixy 2–5 oraz nity naprawione; `/verify`: `mvn verify` 3274 testy, 0 F, 0 E, 1 pominięty; bez migracji, najwyższa V148) — założony 2026-11-11, tura 75 cd.
+**Blokuje:** brak; powiązane: BE-216 ✅, BE-213 ✅, DB-098, BE-150; BE-223 (żywotność ETL na serwerze — ta sama domena ETL, osobny ticket)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog, jak BE-211…BE-221; domena ETL/EPIC-10, który pozostaje ✅ 5/5 — ticket liczony jako backlog w sekcji EPIC-32)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Kontekst:** strażnik z BE-216 ogranicza górną granicę fetch CDC przez `MIN(xact_start)` otwartych transakcji piszących, ale część writerów stempluje `created_at`/`updated_at` w Javie (`Instant.now()`) PRZED startem transakcji (`CampaignImportServiceImpl.buildRow` — `created_at`; natywny INSERT w `ContactRepository`, wołany z `ContactServiceImpl`). Wiersz może więc mieć czas wcześniejszy niż `xact_start`, a strażnik ratuje to tylko oknem `safety-window` (domyślnie 60 s) — gwarancja jest słabsza niż dla wierszy stemplowanych w bazie (trigger V007 / `NOW()`).
+
+**Zakres:** (1) `CampaignImportServiceImpl.buildRow` i natywny INSERT w `ContactRepository` (używany przez `ContactServiceImpl`): znaczniki czasu nadawane przez bazę w transakcji zapisu (`NOW()` / `DEFAULT`) zamiast `Instant.now()`; (2) przegląd pozostałych writerów tabel CDC (`contact`, `campaign_contact`) pod kątem stemplowania w Javie (grep `Instant.now()` przy `created_at`/`updated_at`) i ocena, czy wymagają tej samej zmiany; (3) testy: znacznik czasu wiersza ≥ `xact_start` transakcji zapisu; brak regresji importu i kontaktów; (4) aktualizacja `ARCHITECTURE.md` (granica gwarancji strażnika) — za zgodą, jeśli dotyczy.
+
+**Kryteria akceptacji:**
+- [x] Znaczniki czasu wierszy CDC (`created_at`/`updated_at`) są nadawane przez bazę w transakcji zapisu (test integracyjny na realnej bazie: czas wiersza ≥ `xact_start`)
+- [x] Brak regresji importu `campaign_contact` i tworzenia kontaktów (istniejące testy `CampaignImport*`, `Contact*` zielone)
+- [x] Test strażnika CDC: wiersz z importu otwartego dłużej niż okno trafia do DW w kolejnym cyklu bez polegania na oknie `safety-window`
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) zmiana semantyki `created_at` — czas commitu transakcji (lub jej startu, `NOW()` = początek transakcji) zamiast czasu zbudowania wiersza w Javie; ewentualne raporty/sortowania zależne od kolejności w obrębie paczki importu; (R2) kod czytający `created_at` z obiektu po zapisie (bez `RETURNING`) może dostać `null`.
+**Nie wchodzi w zakres:** zmiana algorytmu CDC (BE-213 ✅, BE-216 ✅), indeksy wyrażeniowe (DB-098), uprawnienia `pg_stat_activity` (BE-150).
+**Notatka wykonania (2026-11-12, tura 75 cd. 2):** `created_at`/`updated_at` nadaje baza (tylko writerzy aplikacji). INSERT `campaign_contact` w `CampaignContactRepository.buildInsertSql`: `created_at = clock_timestamp()` — zachowuje kolejność wierszy CSV w obrębie paczki 1000 wierszy i jest nadal ≥ `xact_start` transakcji (MUST-FIX R1 z CR: wspólne `NOW()` dawało identyczny `created_at` w całej paczce i psuło kolejność dialera/paginacji). Tiebreaker `record_id` dołożony do ORDER BY: `findPendingByCampaignIds`, lista stronicowana (2 zapytania) i wybór w `ProgressiveDialerServiceImpl`. `ContactRepository.insert`: `created_at = NOW()`, `RETURNING created_at, updated_at` z zapisem zwrotnym do encji (zamyka R2), `updated_at` z parametru `CASE WHEN CAST(:stampUpdatedAt AS boolean) THEN NOW() END` — tylko gdy `entity.updatedAt != null`. Usunięte martwe `.createdAt(now)` w `ContactServiceImpl`, `EmailContactCreator`, `TwilioTelephonyAdapter`, `MockTelephonyAdapter`, `SocialMessageServiceImpl`. `ARCHITECTURE.md` doprecyzowane: gwarancja dotyczy tylko writerów aplikacji; zastrzeżenia dla V088 i wyłączonych triggerów; kursor keyset CDC ma `ORDER BY effective_ts, id`. Testy: nowe `CampaignContactDbTimestampsIntegrationTest` (3, w tym kolejność CSV) i `ContactInsertDbTimestampsIntegrationTest` (3); nowy test w `EtlSyncServiceImplIntegrationTest` opisany jako test kontraktu PostgreSQL (repozytorium jest package-private — odstępstwo od zalecenia CR: test nie woła repozytorium bezpośrednio). Przegląd pozostałych writerów (zakres pkt 2): reszta stemplowania w Javie nie dotyczy tabel CDC lub została usunięta jako martwa. Bez migracji (najwyższa V148 bez zmian).
+**Dopisek (tura 75 cd. 2):** follow-up: BE-223 ⬜ (żywotność ETL liczona na serwerze — niezależne od tego ticketu, ale ta sama domena ETL/CDC).
+**Zależności:** `Zależy od` BE-216 ✅; `Blokuje` brak (BE-223 niezależny); powiązane: BE-213 ✅, DB-098, BE-150, BE-214 ✅.
+
+### BE-223 – Żywotność ETL liczona na serwerze w `GET /api/admin/etl/status` (`stale`, `lastActivityAt`, `livenessThresholdMs`)
+
+**Typ:** Feature (Backend, ETL/admin API; follow-up FE-165)
+**Priorytet:** Niski
+**Złożoność:** XS/S
+**Zależy od:** BE-212 ✅ (alerty żywotności `JOB_STALE`/`JOB_ERROR`, `etl.sync.liveness-threshold-ms`, heartbeat `updated_at` w statusie joba)
+**Status:** ✅ Ukończone (2026-11-12, tura 76; niezacommitowane, gałąź `fix/etl-liveness-api-and-agent-slots`; wykonawca `backend-dev-expert`; CR „Review: BE-223 — 2026-11-12” w `CR-BACKEND.md` 4/5 approve, 0 must-fix, should-fixy S1, S3, S4, N1, N5 naprawione, S5 bezprzedmiotowe, S2 udokumentowane; `mvn verify` 3300 testów, 0 F, 0 E, 1 pominięty (końcowy `/verify`, exit 0); bez migracji) — założony 2026-11-12, tura 75 cd. 2
+**Blokuje:** FE-168 (przełączenie linii żywotności panelu admin-metrics na pole serwera); powiązane: FE-165 ✅, BE-212 ✅, BE-214 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog, jak BE-211…BE-222; domena ETL/EPIC-10, który pozostaje ✅ 5/5 — ticket liczony jako backlog w sekcji EPIC-32)
+**Wykonawca:** `backend-dev-expert`
+
+**Kontekst:** FE-165 ✅ pokazuje w panelu admin-metrics linię żywotności ETL liczoną po stronie klienta (`lastRunAt` starszy niż stała 5 min wg zegara przeglądarki). Ryzyka: (R1) próg zduplikowany w FE i może dryfować względem `etl.sync.liveness-threshold-ms`; (R2) zegar klienta vs serwera; (R3) `last_run_at` = start cyklu, więc zawieszony job w statusie `RUNNING` nie jest widoczny jako „zastały” (liveness w BE opiera się o heartbeat `updated_at`, którego API nie wystawia) — fałszywie negatywna ślepa plama.
+
+**Zakres:** (1) rozszerzyć `EtlTableStatus` / odpowiedź `GET /api/admin/etl/status` o: `stale` (boolean, liczone na serwerze tą samą logiką co alert `JOB_STALE`) i/lub `lastActivityAt` = max(`last_run_at`, heartbeat `updated_at`) oraz `livenessThresholdMs` (wartość z konfiguracji); (2) pola addytywne i nullable (kompatybilność wsteczna FE-165); (3) aktualizacja OpenAPI i Javadoc `EtlSyncService`; (4) testy jednostkowe progu (RUNNING ze starym heartbeatem = stale, RUNNING ze świeżym = nie, DONE/ERROR bez zmian) i kontraktu endpointu.
+
+**Kryteria akceptacji:**
+- [x] Odpowiedź `GET /api/admin/etl/status` zawiera pola żywotności liczone na serwerze; wartość progu pochodzi z `etl.sync.liveness-threshold-ms`
+- [x] Zawieszony `RUNNING` (stary heartbeat) jest zwracany jako `stale`; `RUNNING` ze świeżym heartbeatem nie
+- [x] Pola są addytywne — istniejący klient (FE-165) działa bez zmian; OpenAPI zaktualizowane
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) spójność definicji „stale” z alertem `JOB_STALE` — jedna wspólna metoda, nie druga kopia logiki; (R2) heartbeat jest zapisywany tylko przy aktywnym cyklu — sprawdzić zachowanie przy wyłączonym ETL.
+**Nie wchodzi w zakres:** zmiany FE (FE-168), zmiana algorytmu CDC, nowe alerty.
+**Notatka wykonania (2026-11-12, tura 76):** `GET /api/admin/etl/status` / `EtlTableStatus` dostał 3 addytywne, nullowalne pola: `stale` (Boolean), `lastActivityAt` (Instant = max(`last_run_at`, heartbeat `updated_at`)) i `livenessThresholdMs` (Long, z `etl.sync.liveness-threshold-ms`); pola null są pomijane w JSON (Jackson `non_null`). Jeden wspólny predykat `EtlSyncServiceImpl#evaluateStale(lastActivityAt, now)` (wiek >= próg; null, gdy job nigdy nie ruszył) używany przez alert `JOB_STALE`, ponowny odczyt cooldownu z BE-214 i `getStatus()` (zamyka R1). „Teraz” = zegar bazy: `NOW() AS db_now` odczytywane w tym samym zapytaniu (CR S1). Alert dodatkowo pomija tabele bez CDC oraz stan ERROR. Znane ograniczenie, udokumentowane: job, który nigdy się nie uruchomił, daje `stale = null` i brak alertu, więc scheduler martwy od instalacji nie jest wykrywany. Dokumentacja: `@Schema` na polach, OpenAPI, Javadoc, `ARCHITECTURE.md`. Testy: `LivenessInStatusTest` (stałe `db_now`), `statusAndAlertAgreeAtThreshold` (−1/0/+1 ms), `usesDbClockNotAppClock`, nowy `EtlStatusControllerContractTest` (kształt JSON + 403 dla ADMIN/SUPERVISOR/AGENT). S5 bezprzedmiotowe (brak zegara Javy w ocenie żywotności). R2 (heartbeat tylko przy aktywnym cyklu): przy wyłączonym ETL `stale` wynika z ostatniej aktywności — zgodnie z alertem.
+**Zależności:** `Zależy od` BE-212 ✅; `Blokuje` FE-168 (✅ zamknięty w tej samej turze); powiązane: FE-165 ✅, BE-214 ✅.
+
+
+### BE-224 – Spójna definicja „aktywnych kontaktów” w pozostałych zapytaniach (`countActiveContactsByTenantId`, `QueueRepository`) i `existsActiveContactsByUserId` na `OccupiedSlot`
+
+**Typ:** Refactor / Hardening (Backend, spójność definicji)
+**Priorytet:** Niski
+**Złożoność:** S
+**Zależy od:** BE-207 ✅ (`OccupiedSlot.STATUSES_SQL` / `AGENT_LOAD_STATUSES_SQL`)
+**Status:** ✅ Ukończone (2026-11-13, tura 77; gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane; wykonawca `backend-dev-expert`; CR „Review: BE-224 + BE-196 — 2026-11-13” 3,5/5, 0 must-fix, S1–S6 i nity naprawione; testy `OccupiedSlotTest`, `ContactRepositoryTenantActiveCountIntegrationTest`, `QueueRepositoryHasActiveContactsIntegrationTest` (+ test serwisowy `deleteQueue` z ASSIGNED); przebiegi cząstkowe 3326/3333 zielone, pełny `mvn verify` po scaleniu — wynik w PROGRESS.md) — założony 2026-11-12, tura 76; follow-up BE-225 (wynik CR S7)
+**Blokuje:** brak; powiązane: BE-156 ✅, BE-157 ✅, BE-207 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR „Review: BE-204 + BE-207 — 2026-11-12”)
+**Wykonawca:** `backend-dev-expert`
+
+**Kontekst:** BE-207 ✅ wprowadził klasę `OccupiedSlot` jako jedno miejsce definicji zajętego slotu, ale dwa zapytania nadal używają starego zestawu `QUEUED`/`ACTIVE`/`ON_HOLD` bez `ASSIGNED`: `ContactRepository.countActiveContactsByTenantId` (~l. 2141) i zapytanie w `QueueRepository` (~l. 229). Dodatkowo `AppUserRepository.existsActiveContactsByUserId` zapisuje zestaw statusów jako literał SQL zamiast stałej `OccupiedSlot.AGENT_LOAD_STATUSES_SQL` (nit z CR).
+
+**Zakres:** (1) ustalić dla każdego z dwóch zapytań, czy mają liczyć obciążenie agenta, slot async czy „aktywne w tenancie” i przełączyć je na właściwą definicję z `OccupiedSlot` (decyzja wykonawcy z uzasadnieniem, w Javadoc); (2) `existsActiveContactsByUserId` na `OccupiedSlot.AGENT_LOAD_STATUSES_SQL` zamiast literału; (3) testy integracyjne: kontakt `ASSIGNED` jest liczony w obu zapytaniach.
+
+**Kryteria akceptacji:**
+- [x] `countActiveContactsByTenantId` i zapytanie w `QueueRepository` uwzględniają `ASSIGNED` (lub mają jawnie udokumentowane uzasadnienie braku) — test integracyjny
+- [x] `existsActiveContactsByUserId` używa `OccupiedSlot.AGENT_LOAD_STATUSES_SQL`; test guardu soft-delete z BE-207 zielony
+- [x] Brak regresji testów kolejek i limitów tenanta; `mvn verify -pl app` zielone (po scaleniu 3359 testów, 0 F / 0 E / 1 pominięty)
+
+**Ryzyka:** (R1) zmiana liczników widocznych w panelach (kolejki/limity tenanta) — skutek tylko dla kontaktów `ASSIGNED`.
+**Nie wchodzi w zakres:** zmiany limitu slotów (BE-156 ✅), nowe strategie routingu.
+**Zależności:** `Zależy od` BE-207 ✅; `Blokuje` brak; powiązane: BE-156 ✅, BE-157 ✅; follow-up: BE-225.
+**Notatka wykonania (2026-11-13, tura 77):** nowa stała `OccupiedSlot.IN_PROGRESS_STATUSES_SQL` (QUEUED/ASSIGNED/ACTIVE/ON_HOLD; semantyka „żywe w tenancie/kolejce”, dziś równa `AGENT_LOAD`; `OccupiedSlotTest` pilnuje). `ContactRepository.countActiveContactsByTenantId` (tylko wyświetlanie w `AdminMetricsServiceImpl`) i `QueueRepository.hasActiveContacts` (guard usuwania/dezaktywacji kolejki — **realny bug: kolejkę z kontaktem ASSIGNED dało się usunąć**) przełączone na nową stałą; `AppUserRepository.existsActiveContactsByUserId` na `AGENT_LOAD_STATUSES_SQL`. Literały w `ContactRepository` ~2594/2643 celowo zostawione (dopasowanie otwartej rozmowy follow-up) — z komentarzem w kodzie. Wynik CR S7 → BE-225: zapytania z odwrotną negacją traktujące ASSIGNED jako zakończony (ETL, `CustomerRepository`) wymagają decyzji produktowej.
+
+### BE-225 – [DECYZJA PRODUKTOWA] Zapytania z odwrotną negacją statusów traktujące `ASSIGNED` jako zakończony (ETL CDC, historia klienta)
+
+**Typ:** Bug / Refactor (Backend, spójność definicji „kontakt w toku”)
+**Priorytet:** Średni
+**Złożoność:** S/M
+**Zależy od:** BE-224 ✅ (`OccupiedSlot.IN_PROGRESS_STATUSES_SQL`)
+**Status:** ⬜ Do zrobienia (założony 2026-11-13, tura 77; wymaga decyzji produktowej dla ETL)
+**Blokuje:** brak; powiązane: BE-224 ✅, BE-207 ✅, BE-156 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR „Review: BE-224 + BE-196 — 2026-11-13”, S7; domena ETL/EPIC-10 dla pkt 1)
+**Wykonawca:** `backend-dev-expert`
+
+**Kontekst:** BE-224 ✅ ujednolicił definicję „żywych” kontaktów przez zestaw pozytywny (`OccupiedSlot`). Pozostały zapytania zapisane odwrotną negacją, które traktują `ASSIGNED` jako stan zakończony: (1) `EtlSyncServiceImpl.CONTACT_CDC_SOURCE` — `NOT IN ('QUEUED','ACTIVE','ON_HOLD')` (~l. 124): kontakt ASSIGNED trafia do ETL/DW jak zakończony; (2) `CustomerRepository` ~l. 467 i ~515 („ostatni kontakt”, historia klienta).
+
+**Zakres:** (1) decyzja produktowa, czy kontakt `ASSIGNED` ma być widoczny w DW/ETL i w historii klienta jako zakończony, czy w toku (wpływ na CDC: wiersz w stanie przejściowym vs ponowne wysłanie przy zmianie statusu); (2) przełączyć zapytania na jedną definicję z `OccupiedSlot` (zestaw pozytywny) albo jawnie udokumentować, dlaczego negacja jest zamierzona; (3) testy integracyjne dla kontaktu `ASSIGNED`.
+
+**Kryteria akceptacji:**
+- [ ] Decyzja właściciela/produktu zapisana w tickecie (ETL: ASSIGNED w toku czy zakończony)
+- [ ] `CONTACT_CDC_SOURCE` i zapytania w `CustomerRepository` zgodne z decyzją; test integracyjny dla kontaktu `ASSIGNED`
+- [ ] Brak regresji ETL (`EtlSyncServiceImpl` testy) i historii klienta; `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) zmiana ETL wpływa na dane w DW (ponowne przetwarzanie wierszy, `argMax` — zob. BE-215 ✅); (R2) widoczność „ostatniego kontaktu” w panelu klienta.
+**Nie wchodzi w zakres:** zmiany limitu slotów (BE-156 ✅), nowe statusy kontaktu.
+**Zależności:** `Zależy od` BE-224 ✅; `Blokuje` brak; powiązane: BE-207 ✅, BE-215 ✅.
+
+### BE-226 – `EmailMessageRepository.findTenantIdsWithEml`: zapytanie po tabeli `tenant` z `EXISTS ... LIMIT 1` zamiast pełnego skanu indeksu częściowego
+
+**Typ:** Perf (Backend, retencja)
+**Priorytet:** Niski
+**Złożoność:** XS/S
+**Zależy od:** BE-196 ✅ (`findTenantIdsWithEml`), DB-099 ✅ (indeks częściowy `idx_email_message_eml_contact`)
+**Status:** ⬜ Do zrobienia (założony 2026-11-13, tura 77; wynik DB-099)
+**Blokuje:** brak; powiązane: BE-196 ✅, DB-099 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; jak BE-196/DB-094)
+**Wykonawca:** `backend-dev-expert`
+
+**Kontekst:** `findTenantIdsWithEml` (wybór tenantów dla `RecordingRetentionJob.purgeEmlOnlyContacts`) robi dziś pełny skan indeksu częściowego z DB-099 (PostgreSQL nie ma skip scan); zapytanie wołane raz dziennie.
+
+**Zakres:** przepisać na `SELECT t.tenant_id FROM tenant t WHERE EXISTS (SELECT 1 FROM email_message m WHERE m.tenant_id = t.tenant_id AND m.eml_s3_key IS NOT NULL LIMIT 1)` (jeden odczyt indeksu na tenanta); zachować semantykę (suma z `findTenantsWithRecordings`); test `EXPLAIN` lub test równoważności wyniku.
+
+**Kryteria akceptacji:**
+- [ ] Zapytanie przepisane; wynik identyczny jak dotychczasowy (test integracyjny `EmailMessageTenantDiscoveryIntegrationTest`)
+- [ ] Plan używa indeksu `idx_email_message_eml_contact` z `LIMIT 1` per tenant (EXPLAIN w teście lub w tickecie)
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) tabela `tenant` pod RLS/rolą aplikacji — sprawdzić dostęp w kontekście joba platformowego.
+**Nie wchodzi w zakres:** zmiany indeksu (DB-099), zmiany semantyki retencji.
+**Zależności:** `Zależy od` BE-196 ✅, DB-099 ✅; `Blokuje` brak.
+
+### BE-169 – Dług testowy BE-154: realna współbieżność `FOR SHARE` w join e-mail oraz wątek > 200 wiadomości w `findThreadCustomerSideAddresses`
+
+**Typ:** Testing
+**Priorytet:** Could Have
+**Złożoność:** S/M
+**Zależy od:** BE-154 ✅; zalecana kolejność po BE-167 (testy na docelowym kształcie joinera)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; dług z CR BE-154)
+**Wykonawca:** `test-suite-expert` (+ `backend-dev-expert` przy zmianach kodu)
+
+**Opis:** Testy BE-154 sprawdzają logikę join, ale nie prawdziwą współbieżność (dwa równoległe wątki: join vs zamknięcie kontaktu pod `FOR SHARE`) ani wątek e-mail dłuższy niż limit zapytania (200 wiadomości) w `findThreadCustomerSideAddresses`.
+
+**Kryteria akceptacji:**
+- [ ] Test integracyjny z dwiema transakcjami (Testcontainers PostgreSQL): join konkuruje z zamknięciem kontaktu — wynik deterministyczny (brak wiadomości w kontakcie zamkniętym lub kontakt nadal aktywny)
+- [ ] Test wątku > 200 wiadomości: zachowanie `findThreadCustomerSideAddresses` zgodne z założeniem (limit udokumentowany; adres strony klienta spoza okna nie powoduje błędnego odrzucenia lub jest to świadomie opisane)
+- [ ] Brak flaky (pętla uruchomień lokalnie); `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) testy współbieżności bywają niestabilne — użyć zatrzasków (latch), nie `sleep`.
+**Nie wchodzi w zakres:** zmiany logiki produkcyjnej (chyba że test ujawni błąd — wtedy osobny ticket).
+**Zależności (zaktualizowane w turze 70):** `Zależy od` BE-154 ✅; `Blokuje` brak; powiązane: BE-167, BE-168 ✅ (test realnej współbieżności `FOR SHARE` dla social już istnieje — zakres BE-169 zawęża się do ścieżki e-mail i wątku > 200).
+
+### BE-170 – [OPCJONALNE] Weryfikacja SPF/DKIM/DMARC dla join follow-upu e-mail
+
+**Typ:** Security (Backend, kanał e-mail) — opcjonalny
+**Priorytet:** Could Have
+**Złożoność:** M
+**Zależy od:** BE-154 ✅; decyzja właściciela produktu (ryzyko dziś świadomie zaakceptowane)
+**Status:** ⬜ Do zrobienia — opcjonalny
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-154)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Join follow-upu e-mail (BE-154) ufa nagłówkowi `From`. Bez SPF/DKIM atakujący znający adres klienta i `Message-ID` może dopisać treść do kontaktu (odpowiedź agenta nadal trafia na prawdziwy adres klienta). Ticket obejmuje opcjonalne uzależnienie join od wyniku uwierzytelnienia nadawcy (`Authentication-Results`/własna weryfikacja SPF/DKIM/DMARC) — jako flaga per tenant, z fallbackiem do routingu.
+
+**Kryteria akceptacji:**
+- [ ] Po decyzji właściciela: flaga konfiguracji (per tenant) włączająca wymóg pozytywnego SPF/DKIM/DMARC dla join; wynik negatywny → zwykły routing (nowy kontakt)
+- [ ] Testy dla wyniku pass/fail/brak nagłówka; domyślnie zachowanie bez zmian
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) skrzynki bez nagłówków `Authentication-Results` (IMAP) — fałszywe odrzucenia; (R2) koszt utrzymania weryfikacji po stronie aplikacji.
+**Nie wchodzi w zakres:** zmiany FE; wdrożenie do czasu decyzji właściciela.
+**Zależności:** `Zależy od` BE-154 ✅; `Blokuje` brak; powiązane: BE-167 (poszerzenie nagłówków dopasowania).
+
+### BE-196 – `RecordingRetentionJob`: sprzątanie EML odpowiedzi także wtedy, gdy EML pierwszej wiadomości nie powstał
+
+**Typ:** Bug (Backend, retencja)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** BE-164 ✅ (EML per wiadomość, `email_message.eml_s3_key`), DB-094 ✅
+**Status:** ✅ Ukończone (2026-11-13, tura 77; gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane; wykonawca `backend-dev-expert`; CR „Review: BE-224 + BE-196 — 2026-11-13” w `CR-BACKEND.md` 3,5/5, 0 must-fix, S1–S6 i nity naprawione; testy `RecordingRetentionJobTest`, `RecordingRetentionEmlOnlyIntegrationTest` (15), `EmailMessageTenantDiscoveryIntegrationTest`, `ContactRepositoryTenantsWithRecordingsIntegrationTest`; przebiegi cząstkowe 3326/3333 zielone, pełny `mvn verify` po scaleniu — wynik w PROGRESS.md) — follow-up BE-226; indeks DB-099 ✅ (V150)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-164)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `RecordingRetentionJob` wybiera kontakty po `contact.recording_url IS NOT NULL`. Gdy EML pierwszej wiadomości nie został wygenerowany (`recording_url = NULL`), a odpowiedzi z wątku mają własne `eml_s3_key`, retencja nagrań NIE usuwa plików EML odpowiedzi — sprząta je dopiero purge `CONTACT_INTERACTIONS`. Wynik: pliki EML (PII) żyją dłużej niż okres retencji nagrań.
+
+**Zakres:** rozszerzyć wybór kandydatów o kontakty z wiadomościami mającymi `eml_s3_key IS NOT NULL` (bez pełnego skanu partycji — z granicą `message_at`/`ended_at`), zachować semantykę retencji i idempotencję (po usunięciu obiektu `eml_s3_key = NULL`).
+
+**Kryteria akceptacji:**
+- [x] Kontakt z `recording_url = NULL` i odpowiedziami z `eml_s3_key` po upływie retencji nagrań: obiekty S3 usunięte, `eml_s3_key = NULL` (test w `RecordingRetentionJobTest` i integracyjny)
+- [x] Kontakt z `recording_url` i EML odpowiedzi — zachowanie bez zmian; drugi przebieg joba nic nie robi (idempotencja)
+- [x] Zapytanie wyboru kandydatów ma plan z przycinaniem partycji (test EXPLAIN lub uzasadnienie w teście)
+- [x] `mvn verify -pl app` zielone (JDK 21) — po scaleniu 3359 testów, 0 F / 0 E / 1 pominięty
+
+**Ryzyka:** (R1) koszt zapytania na `email_message` (partycje; zob. BE-197); (R2) wyścig z purge `CONTACT_INTERACTIONS` — usuwanie obiektu musi być idempotentne (brak obiektu = sukces).
+**Nie wchodzi w zakres:** backfill EML dla odpowiedzi sprzed poprawki (świadomie brak), zmiany FE.
+**Zależności:** `Zależy od` BE-164 ✅, DB-094 ✅; `Blokuje` brak; powiązane: BE-198 (klucze S3), DB-095 ✅ (RODO). Dopisek (tura 77): powiązane także DB-099 ✅ (indeks), BE-226 (follow-up).
+**Notatka wykonania (2026-11-13, tura 77):** `RecordingRetentionJob.purgeEmlOnlyContacts`: kandydaci z `EmailMessageRepository.EXPIRED_EML_CONTACTS_SQL` (od `email_message`: `eml_s3_key IS NOT NULL`, `message_at < cutoff` — przycinanie partycji; `EXISTS contact` kanał EMAIL, `recording_url IS NULL`, `ended_at < cutoff`), keyset po `contact_id`, strony po 100, maks. 20 stron/tenant/przebieg, stop po 3 kolejnych w pełni nieudanych stronach. Wybór tenantów = suma `findTenantsWithRecordings` (pierwotna semantyka) i nowego `findTenantIdsWithEml`. Testy m.in. EXPLAIN przycinania i użycia indeksu, idempotencja drugiego przebiegu, 100 wadliwych + 1 dobry. Indeks częściowy pod zapytania: DB-099 ✅ (V150). Follow-up: BE-226 (przepisanie `findTenantIdsWithEml` — dziś pełny skan indeksu częściowego, raz dziennie).
+
+### BE-197 – Podgląd wątku e-mail: limit rozmiaru treści, przycinanie partycji w zapytaniach i indeks `(tenant_id, contact_id, message_at)`
+
+**Typ:** Perf / Hardening (Backend, kanał e-mail)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-164 ✅ (`GET /api/contacts/{id}/email-preview`, `findThreadTail`)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-164)
+**Wykonawca:** `backend-dev-expert` (+ `db-schema-architect` dla indeksu)
+
+**Opis:** Wynik CR BE-164 — cztery powiązane usterki wydajnościowe podglądu wątku: (1) brak limitu rozmiaru treści — odpowiedź może zawierać 100 pełnych body; (2) `findByIdAndContactId` i `findEarliestMessageId` działają bez `message_at`, więc sprawdzają każdą partycję `email_message`; (3) brak indeksu `(tenant_id, contact_id, message_at)`; (4) brak testu EXPLAIN dla `findThreadTail`.
+
+**Zakres:** limit rozmiaru pojedynczego body i/lub sumaryczny (z flagą `truncated` per wiadomość lub globalnie — do ustalenia przy realizacji); przekazywanie `message_at` (z listy lub z kontaktu) do obu zapytań; indeks na tabeli partycjonowanej (kolejny wolny numer DB: DB-096 — ticket DB założyć przy realizacji; zasady jak w DB-094: `lock_timeout`, propagacja na partycje); test planu z przycinaniem partycji dla `findThreadTail`.
+
+**Kryteria akceptacji:**
+- [ ] Odpowiedź podglądu ma górną granicę rozmiaru (test z 100 wiadomościami o dużych body); przycięcie jest sygnalizowane w kontrakcie i obsłużone przez FE-156 (bez regresji)
+- [ ] `findByIdAndContactId` i `findEarliestMessageId` przekazują `message_at`; test EXPLAIN: brak skanu wszystkich partycji
+- [ ] Indeks `(tenant_id, contact_id, message_at)` obecny na wszystkich partycjach (po decyzji o wdrożeniu); test EXPLAIN dla `findThreadTail` używa go
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zmiana kontraktu `email-preview` (limit) — zachować zgodność z FE-156; (R2) indeks na gorącej tabeli — koszt zapisu, powiązane DB-091 (audyt indeksów, EPIC-33).
+**Nie wchodzi w zakres:** zmiana formatu wątku, stronicowanie podglądu (osobna decyzja).
+**Zależności:** `Zależy od` BE-164 ✅; `Blokuje` brak; powiązane: BE-196, FE-156 ✅, DB-091, DB-094 ✅.
+
+### BE-198 – Spójny klucz S3 pliku EML: `receivedAt` (pierwsza wiadomość) vs `messageAt` (follow-upy)
+
+**Typ:** Refactor / Bug (Backend, kanał e-mail)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-164 ✅
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-164)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Klucz S3 EML pierwszej wiadomości jest budowany z `receivedAt`, a kluczy follow-upów z `messageAt`. Różne źródła daty dają niespójny układ kluczy (np. inna data w ścieżce przy wiadomościach z opóźnieniem/zegarem nadawcy) i utrudniają przewidywalne sprzątanie.
+
+**Zakres:** ustalić jedno źródło daty (rekomendacja: `messageAt` jako kolumna partycjonująca `email_message`) i zastosować w obu ścieżkach (`EmailContactCreator`, `EmailFollowUpJoiner`) przez wspólną metodę budowy klucza. Istniejące klucze nie są zmieniane (przechowywane w `eml_s3_key`/`recording_url`).
+
+**Kryteria akceptacji:**
+- [ ] Jedna metoda budująca klucz EML używana przez obie ścieżki; test jednostkowy formatu klucza
+- [ ] Brak zmiany kluczy już zapisanych; testy `EmailEmlServiceTest` i ingestii zielone
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zmiana formatu może rozjechać allow-listę sprzątania S3 (`{tenantId}/...`) — zachować prefiks.
+**Nie wchodzi w zakres:** migracja istniejących kluczy.
+**Zależności:** `Zależy od` BE-164 ✅; `Blokuje` brak; powiązane: BE-196.
+
+### BE-199 – `@Audited` dla pobrania EML pojedynczej wiadomości
+
+**Typ:** Security / Audit (Backend, kanał e-mail)
+**Priorytet:** Could Have
+**Złożoność:** XS/S
+**Zależy od:** BE-164 ✅ (endpoint `GET /api/contacts/{id}/email-messages/{messageId}/eml`)
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant: TAK
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-164)
+**Wykonawca:** `backend-dev-expert`
+
+**Decyzja właściciela (2026-12-07):** TAK — pobranie EML jest audytowane (`@Audited`), akcja `EMAIL_EML_DOWNLOADED`, szczegóły `contactId` + `messageId`, bez treści EML (PII). Audytowane tylko pobranie pliku, nie podgląd. Uzasadnienie: EML zawiera PII; spójność z innymi pobraniami danych kontaktu.
+
+**Opis:** Nowy endpoint pobrania EML pojedynczej wiadomości nie ma adnotacji `@Audited`. EML zawiera PII (adresy, temat, treść, załączniki). Do rozstrzygnięcia: czy pobranie ma wchodzić do dziennika audytu (spójnie z innymi pobraniami danych kontaktu) i z jaką akcją/szczegółami (`contactId`, `messageId`).
+
+**Kryteria akceptacji:**
+- [x] Decyzja właściciela zapisana w tickecie (TAK, akcja `EMAIL_EML_DOWNLOADED`)
+- [ ] Pobranie EML (`GET /api/contacts/{id}/email-messages/{messageId}/eml`) generuje wpis audytu `EMAIL_EML_DOWNLOADED` z `contactId` i `messageId`, bez treści EML (test)
+- [ ] Podgląd `email-preview` nie generuje wpisu audytu (test)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Ryzyka:** (R1) wolumen wpisów audytu przy częstym otwieraniu wątku — audytować tylko pobranie pliku, nie podgląd.
+**Nie wchodzi w zakres:** audyt podglądu `email-preview`.
+**Zależności:** `Zależy od` BE-164 ✅; `Blokuje` brak; powiązane: BE-196.
+
+### BE-200 – `GlobalExceptionHandler`: `IllegalArgumentException` → 422 z `ex.getMessage()` wycieka szczegóły techniczne
+
+**Typ:** Security / Hardening (Backend, obsługa błędów)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** BE-163 ✅ (format `problem+json`, `message` = `detail`)
+**Status:** ✅ Ukończone (2026-11-06; gałąź `fix/be-200-business-validation-exception`, commit/PR w toku; CR 4/5 APPROVE WITH FIXES — uwagi wprowadzone)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-163, tura 69)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Handler `IllegalArgumentException` zwraca 422 z `detail = ex.getMessage()`. `IllegalArgumentException` rzucają też biblioteki i kod techniczny (`Enum.valueOf` — „No enum constant com.contactcenter…”, `UUID.fromString`, Hibernate „Could not resolve attribute”, komunikaty o wnętrzu systemu), więc `detail` może ujawniać nazwy klas/pól, a błędy programistyczne są maskowane jako 422 zamiast 500. FE-159 ✅ wyświetla `detail` dla 4xx, co zwiększa ekspozycję. Wprowadzić dedykowany wyjątek walidacji biznesowej (np. `BusinessValidationException`) z bezpiecznym komunikatem, a `IllegalArgumentException` kierować do catch-all 500.
+
+**Kryteria akceptacji:**
+- [x] Przegląd ok. 145 miejsc `throw new IllegalArgumentException` (i miejsc, gdzie IAE pochodzi z bibliotek) — lista z decyzją: migracja do nowego wyjątku / pozostawienie jako 500
+- [x] Nowy wyjątek mapowany na 422 `problem+json` z bezpiecznym `detail`; `IllegalArgumentException` → generyczne 500 `internal-error` (log ERROR z URI)
+- [x] (nie było potrzebne — zamiast allow-listy wykonano pełną migrację 63 miejsc + test strażnik `IllegalArgumentContractTest`) Opcjonalnie przejściowo: allow-lista klas/komunikatów IAE nadal mapowanych na 422 (do czasu zakończenia migracji), z testem
+- [x] Testy: `Enum.valueOf`/`UUID.fromString` z błędnym wejściem nie ujawniają nazw klas w odpowiedzi; istniejące testy kontrolerów oczekujące 422 zaktualizowane
+- [x] `mvn verify -pl app` zielone (JDK 21)
+  - Zweryfikowano 2026-11-06: `mvn clean verify -pl app` (JDK 21) — 847 klas, 3017 testów, 0 F, 0 E, 1 pominięty; FE: lint 0 błędów / 10 znanych ostrzeżeń, `format:check` OK, Vitest 83 plików / 1142 testy.
+
+**Ryzyka:** (R1) zmiana 422 → 500 w ścieżkach, które dziś celowo używają IAE jako walidacji — klienci (FE) mogą polegać na 422 i `detail`; (R2) duża liczba miejsc — migrować etapami (wzorzec: allow-lista).
+**Nie wchodzi w zakres:** zmiany FE; mapowanie wyjątków Spring MVC (BE-163 ✅).
+**Zależności:** `Zależy od` BE-163 ✅; `Blokuje` brak; powiązane: FE-159 ✅.
+
+**Notatka z wykonania (2026-11-06):** wprowadzono `domain.exception.BusinessValidationException` (422 `problem+json`, type `invalid-argument`, `detail` = bezpieczny komunikat); `IllegalArgumentException` -> generyczne 500 `internal-error` (log ERROR z URI, bez komunikatu w odpowiedzi). Przegląd 104 wystąpień `new IllegalArgumentException(` w `src/main` (nie 145): **63 zmigrowane**, **41 pozostawionych jako IAE**. Pozostałe `valueOf`/`UUID.fromString` na wejściu użytkownika mają lokalny catch lub typowane parametry (400 z BE-163) - brak ścieżek 422->500. Strażnik kontraktu: `IllegalArgumentContractTest` (skan źródeł, allow-lista).
+
+Zmigrowane (komunikaty bez zmian):
+
+| Plik | Miejsc | Powód |
+|---|---|---|
+| `AgentGroupServiceImpl` | 2 | agent spoza tenanta / zła rola (REST 422) |
+| `TenantTwilioConfigServiceImpl` | 2 | format Account SID / numeru |
+| `AdminMetricsServiceImpl` | 2 | parametry `days`/`weeks` |
+| `TenantServiceImpl` | 2 | nazwa tenanta zajęta |
+| `CampaignAssignmentServiceImpl` | 3 | agent/grupa spoza tenanta, rola |
+| `UserServiceImpl` | 3 | email zajęty, usunięcie siebie, status |
+| `ReportsServiceImpl` | 2 | zakres dat |
+| `CampaignImportServiceImpl`, `CustomerImportServiceImpl` | 6+6 | walidacja pliku CSV/JSON |
+| `AdminUserServiceImpl` | 3 | email zajęty |
+| `AuthServiceImpl` | 2 | siła hasła, użytkownik nie istnieje |
+| `TransferRequest` | 2 | kombinacja transferu (komunikaty po polsku) |
+| `PhoneRoutingRuleServiceImpl` | 6 | reguły routingu cross-field |
+| `PhoneNumberServiceImpl` | 1 | format E.164 |
+| `RetentionPolicyServiceImpl`, `CampaignArchiveSettingServiceImpl`, `RetentionController` | 1+2+1 | zakresy retencji, niezgodność kategorii |
+| `AgentCalendarServiceImpl`, `AgentBreakServiceImpl` | 2+2 | zakresy czasu |
+| `AgentBreakController`, `AgentCalendarController` | 1+1 | format ISO-8601 parametru |
+| `QueueAssignmentServiceImpl` | 3 | agent/grupa spoza tenanta |
+| `TenantAiConfigServiceImpl` | 1 | wymagany `azureEndpoint` |
+| `WhatsAppGraphApiVerifier` | 1 | błędny token/numer (422 w connect) |
+| `MockCallController` | 1 | wymagany `callId` |
+| `SocialMessageServiceImpl`, `WhatsAppAdapter` | 2+2 | walidacja wysyłki; `SocialContactController` łapie `BusinessValidationException` -> 400 (bez zmiany statusu dla FE), IAE z bibliotek -> 500 |
+| `TelephonyWebhookController` | 1 | nieznany `eventType`; lokalny catch -> 400 bez zmian |
+
+Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
+
+| Plik | Miejsc | Powód |
+|---|---|---|
+| `JsonMapConverter`, `EncryptedStringConverter` | 2+2 | konwertery/konfiguracja startowa |
+| `TenantContext` | 3 | niezmiennik (null) |
+| `TenantAwareRepository`, `CampaignContactRepository` | 1+1 | niezmiennik |
+| `EmailMessageRepository` | 3 | niezmiennik klucza partycji |
+| `PartitionMaintenanceRepository`, `PartitionScannerImpl` | 1+1 | bezpieczny identyfikator SQL |
+| `EmailAttachmentStorageServiceImpl` | 1 | niezmiennik (pusty klucz S3) |
+| `EmailEncryptionServiceImpl`, `SocialTokenEncryptionService` | 3+3 | konfiguracja/kryptografia |
+| `CampaignArchiveRetentionRepository`, `PlatformRetentionProperties` | 2+1 | konfiguracja startowa |
+| `*Repository` "Cannot convert to Instant/LocalDate" | 9 | niezmiennik mapowania natywnych wierszy |
+| `PluginClassLoader`, `PluginHttpEgressClientImpl`, `PluginRegistrationServiceImpl`, `PluginStorageServiceImpl`, `TenantPluginInstallationRepository` | 1+1+1+1+2 | ścieżki runtime/pluginów |
+
+### BE-201 – Kanał `CHAT` w walidacji kontrolerów mimo braku w `contact.channel`
+
+**Typ:** Bug / Porządki (Backend, walidacja)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** brak (kontekst: BE-163 ✅ poprawił opisy EMAIL/CHAT w Javadoc; wspólny `ContactChannels` z BE-270 ✅)
+**Status:** ✅ Ukończone (2026-12-04; wynik BE-163, tura 69; wykonanie na gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane; wykonawcy `backend-dev-expert` + `angular-frontend-expert` z `impeccable harden` (FE w tym samym ticketcie — R1); CR-BACKEND Review 4,5/5 → Re-review 5/5; CR-FRONTEND Review 4/5 → Re-review 5/5; `/verify` (2026-12-04): przed pierwszym pełnym przebiegiem BE (4421 testów) wykryto regresję `isAsync(null)` – naprawione; pełny `mvn verify` po poprawce: 4419 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1491 testów; ponowny /verify po przeniesieniu na develop 968a3b38: BE `mvn clean verify -pl app` (JDK 21) 4433 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1509 testów)
+**Blokuje:** BE-272, FE-184, FE-185 (follow-upy); powiązane: BE-270 ✅, BE-163 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-163, tura 69)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Kanał `CHAT` nie istnieje w `contact.channel` (CHECK `chk_contact_channel`), a `@Pattern` w `ContactController` (ok. L170–172: `PHONE|EMAIL|CHAT|SOCIAL`) oraz `ReportsController`/`AgentReportParams` nadal go akceptują lub opisują. Żądanie z `CHAT` przechodzi walidację i daje pusty wynik lub błąd bazy. Ustalić zbiór kanałów (z `chk_contact_channel`) i ujednolicić walidację oraz opisy OpenAPI w jednym miejscu (stała/enum).
+
+**Kryteria akceptacji:**
+- [x] `grep` po `CHAT` w `@Pattern`/OpenAPI/Javadoc nie zwraca kanału nieistniejącego w `chk_contact_channel`; źródło prawdy: jedna stała/enum — `ContactChannels.FILTER_REGEX`
+- [x] Żądanie z `channel=CHAT` → 400 `validation-error`; testy dla `ContactController` i raportów — kontakty zwracają `validation-failed`, raporty `validation-error` (istniejące handlery; rozjazd typu → BE-272)
+- [x] Brak regresji istniejących filtrów kanału (PHONE/EMAIL/SOCIAL); `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) klient FE/raportów wysyłający `CHAT` — sprawdzić użycia w FE przed zmianą.
+**Nie wchodzi w zakres:** dodanie kanału CHAT do bazy (osobna decyzja produktowa).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-272, FE-184, FE-185; powiązane: BE-163 ✅, BE-270 ✅ (wspólny `ContactChannels`).
+**Notatka wykonania (2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane; wykonawcy `backend-dev-expert` + `angular-frontend-expert` z `impeccable harden`):**
+- **Backend — walidacja:** `ContactChannels.FILTER_REGEX` = `(?:PHONE|EMAIL|SOCIAL_FACEBOOK|SOCIAL_INSTAGRAM|SOCIAL_WHATSAPP|SOCIAL)` w `@Pattern` na `GET /api/contacts` oraz na `GET /api/reports/agents` wraz z eksportami CSV i XLSX (tam wcześniej nie było walidacji). `channel=CHAT` i `channel=CALL` → 400; kontakty zwracają `validation-failed`, raporty `validation-error` (istniejące handlery — rozjazd typu to BE-272).
+- **Ukryty błąd naprawiony:** `SOCIAL` jest filtrem rodziny `IN ('SOCIAL_FACEBOOK','SOCIAL_INSTAGRAM','SOCIAL_WHATSAPP')`; wcześniej `= 'SOCIAL'` nic nie zwracało. Konkretne wartości używają dokładnego dopasowania przez bind `:channel`.
+- **Porządki:** CHAT usunięty z Javadoc i OpenAPI wielu DTO/zdarzeń oraz z komunikatu 409 w `ContactServiceImpl`.
+- **Testy:** `ContactControllerChannelFilterMvcTest` (11), `ReportsControllerChannelFilterMvcTest` (9), `ContactChannelFilterIntegrationTest` (4).
+- **Frontend (R1 — FE wysyłał CHAT i CALL z filtrów raportów):** wspólne `core/models/report-channel.model.ts` (`ReportChannel` PHONE|EMAIL|SOCIAL, `REPORT_CHANNEL_OPTIONS`, `toReportChannel`, `reportChannelFamily`); dropdowny w `contacts-report` i `reports-placeholder`; stary `?channel=CHAT` w URL jest czyszczony (`replaceUrl`); badge i etykiety mapowane po rodzinie (PHONE zamiast CALL); przetłumaczony `aria-label` (`channelPrefix`); usunięte klucze i18n `channelChat` i `filterChannelLabel` w 4 językach; specy komponentów obu stron.
+- **Zmiana zachowania do release note:** klienci zewnętrzni wysyłający CALL lub CHAT do raportów dostaną 400 zamiast pustej listy.
+- **Baza:** bez migracji.
+- **Review:** CR-BACKEND Review 4,5/5 → Re-review 5/5; CR-FRONTEND Review 4/5 → Re-review 5/5.
+- **`/verify` (2026-12-04):** przed pierwszym pełnym przebiegiem BE (4421 testów) wykryto regresję `isAsync(null)` (wspólna z BE-270) – naprawione; pełny `mvn verify` po poprawce: 4419 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1491 testów; ponowny /verify po przeniesieniu na develop 968a3b38: BE `mvn clean verify -pl app` (JDK 21) 4433 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1509 testów.
+- **Follow-upy (nowe tickety):** BE-272 (ujednolicenie typu błędu walidacji), FE-184 (osobne etykiety/podkanały SOCIAL_* w raportach), FE-185 (usunięcie martwego `'CHAT'` ze stanowiska agenta).
+- **Smoke test na local-demo (2026-12-05, `develop` 38e4206b; zmerge'owane w PR #92, merge 38e4206b):** `/api/reports/agents` i oba eksporty: `channel=CALL`/`CHAT` → 400 `validation-error`; PHONE 15 wierszy + EMAIL 2 = 17 bez filtra; SOCIAL i SOCIAL_FACEBOOK 0 (tenant nie ma kontaktów social — zachowanie rodziny SOCIAL pokryte `ContactChannelFilterIntegrationTest`); `/api/contacts`: CALL/CHAT → 400 `validation-failed`, PHONE 421 (tylko PHONE), EMAIL 55 (tylko EMAIL); i18n bez `channelChat`/`filterChannelLabel` w zbudowanym frontendzie; 0 błędów ERROR w logach backendu. Bez zmian statusu.
+
+### BE-202 – Spójne limity uploadu: nginx `client_max_body_size` vs Spring `max-request-size`
+
+**Typ:** Infrastructure / Bug (konfiguracja)
+**Priorytet:** Could Have
+**Złożoność:** XS/S
+**Zależy od:** BE-163 ✅ (413 `payload-too-large` jako `problem+json` po stronie Spring)
+**Status:** ✅ Ukończone (2026-12-04; wykonanie na gałęzi `fix/be-269-be-202-agent-queue-view-upload-413` (z `develop` bb6fcb44, po merge PR #89 / BE-231, BE-257), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`; CR-BACKEND.md: Review 4/5 → Re-review 4,5/5; `/verify`: BE `mvn verify -pl app` (JDK 21): 4391 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 104 pliki / 1476 testów)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-163, tura 69)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `nginx/nginx-local-demo.conf` ma `client_max_body_size 50m`, a `application.yml` (L122) `spring.servlet.multipart.max-request-size: 55MB`. Dla żądań 50–55 MB nginx odpowiada 413 z HTML-em zanim dotrze do Springa, więc FE nie dostaje `problem+json` (guard `usableServerText` z FE-159 odrzuci HTML i pokaże komunikat domyślny). Ujednolicić limity (nginx ≥ limit Springa albo odwrotnie wg decyzji), sprawdzić pozostałe konfiguracje nginx/ingress i opcjonalnie `error_page 413` zwracające `problem+json`.
+
+**Kryteria akceptacji:**
+- [x] Jeden udokumentowany limit uploadu; nginx (wszystkie pliki konfiguracyjne/ingress) i Spring (`max-file-size`, `max-request-size`) spójne — nginx upload 56m ≥ Spring 55MB (dwie kopie w `DEPLOYMENT.md` + `nginx/nginx-local-demo.conf`; brak k8s/ingress/helm)
+- [x] Żądanie powyżej limitu zwraca 413 `problem+json` (test ręczny na local-demo lub `error_page` w nginx) — `error_page 413 @payload_too_large`; test curl w jednorazowym kontenerze `nginx:1.26-alpine`
+- [x] Dokumentacja (`DEPLOYMENT.md`/komentarz w konfiguracji) zaktualizowana — sekcja „Limity uploadu (BE-202) — jedno źródło prawdy” + komentarz w `application.yml`
+
+**Ryzyka:** (R1) podniesienie limitu nginx zwiększa powierzchnię DoS — rozważyć limit per endpoint.
+**Nie wchodzi w zakres:** zmiana limitów biznesowych załączników.
+**Zależności:** `Zależy od` BE-163 ✅; `Blokuje` brak; powiązane: FE-159 ✅.
+**Notatka wykonania (2026-12-04, gałąź `fix/be-269-be-202-agent-queue-view-upload-413` (z `develop` bb6fcb44, po merge PR #89 / BE-231, BE-257), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`):**
+- **Stan wyjściowy:** Spring `max-file-size` 50MB / `max-request-size` 55MB (bez zmian; limity biznesowe kontrolerów bez zmian: 50 MB pluginy/importy, 25 MB załączniki e-mail). Konfiguracje nginx: `nginx/nginx-local-demo.conf` (compose) + 2 kopie w `DEPLOYMENT.md` (prod 7.4 i local-demo); `frontend/nginx-spa.conf` bez uploadu; brak k8s/ingress/helm.
+- **nginx:** location regex dla uploadu (`/api/supervisor/plugins`, `/api/customers/import[/json]`, `/api/campaigns/{id}/contacts/import[/json]`, `/api/email/attachments/upload`, bez końcowego `/`) z `client_max_body_size 56m` (≥ Spring 55MB → 413 `problem+json` ze Springa, BE-163), `limit_req` i proxy jak `/api/`, timeouty 120 s; domyślny limit na poziomie `http` obniżony 50m → **5m** (R1/DoS); `error_page 413 @payload_too_large` → `application/problem+json` zgodny z `GlobalExceptionHandler` (type `https://contactcenter.io/errors/payload-too-large`, title „Zbyt duży plik”, status, detail, message, timestamp `$time_iso8601` — offset `+00:00` zamiast `Z`, nginx nie ma zmiennej UTC); bez `proxy_intercept_errors`. Dopasowanie wyłącznie po ścieżce, metodę egzekwuje Spring.
+- **Przegląd endpointów:** wszystkie endpointy multipart (4 kontrolery: `PluginUploadController`, `CustomerImportController`, `CampaignImportController`, `EmailAttachmentController`) objęte regexem; brak innych ciał > 5 MB (największy `@RequestBody`: `List<FrontendLogRequest>`).
+- **Dokumentacja:** `DEPLOYMENT.md` — obie kopie + sekcja „Limity uploadu (BE-202) — jedno źródło prawdy” (tabela limitów, reguła nginx ≥ Spring, lista endpointów, jak dodać nowy endpoint, uwaga: powyżej limitu nginx przeglądarka może zgłosić błąd sieci/status 0 zamiast 413). `application.yml` — tylko komentarz.
+- **Testy:** nowy `UploadLimitsConsistencyTest` (4): nginx upload ≥ `max-request-size`, domyślny < upload; type/title zgodne z `GlobalExceptionHandler`; kopie w `DEPLOYMENT.md` (dokładnie 2 bloki) identyczne z configiem; skaner `@RestController` (multipart = `consumes` multipart lub `MultipartFile`/`@RequestPart`) — każdy endpoint multipart musi pasować do regexu nginx + samokontrola znanych ścieżek. `GlobalExceptionHandlerMultipartRealTest` bez zmian, zielony. Ręcznie: `nginx -t` + test curl w jednorazowym kontenerze `nginx:1.26-alpine` (54 MiB → 200, 57 MiB → 413 `problem+json`, 5,7 MiB na zwykły endpoint → 413, 1 KB → 200).
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 4,5/5. Hipotetyczne nity skanera (`consumes` tylko na poziomie klasy, `MultipartHttpServletRequest`/`Part`, metody dziedziczone, `Class.forName` z inicjalizacją) zapisane tutaj, bez nowego ticketu.
+- **Uwagi wdrożeniowe:** produkcyjny `nginx/nginx.conf` nie istnieje w repo (tylko w `DEPLOYMENT.md` 7.4) — przy wdrożeniu przenieść zmiany; local-demo: config montowany jako volume → wystarczy reload/restart `cc-nginx`.
+- **/verify (2026-12-04):** BE `mvn verify -pl app` (JDK 21): 4391 testów, 0F/0E/1S, BUILD SUCCESS. FE: lint 0 błędów, format OK, 104 pliki / 1476 testów.
+- **Follow-upy:** brak (bez nowych ticketów).
+
+### BE-203 – Test kolejności wątku e-mail przy równych `createdAt` na prawdziwej bazie
+
+**Typ:** Testing (Backend)
+**Priorytet:** Could Have
+**Złożoność:** XS
+**Zależy od:** BE-164 ✅ (wątek e-mail), BE-163 ✅ (tie-breaker `id ASC` w `findByThreadRootMessageId`)
+**Status:** ✅ Ukończone (2026-12-06; gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`; CR „BE-277 + BE-203” w `CR-BACKEND.md`: Review 4/5 → Re-review 5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR BE-163/FE-150, tura 69)
+**Wykonawca:** `test-suite-expert`
+
+**Opis:** `EmailMessageRepositoryThreadOrderTest` weryfikuje tie-breaker `ORDER BY createdAt ASC, id ASC` asercją na tekst zapytania JPQL, co nie dowodzi stabilnej kolejności. Dodać test integracyjny na prawdziwej bazie (Testcontainers, partycjonowana `email_message`): wiadomości o identycznym `createdAt` zwracane deterministycznie po `id` na stronach granicznych (stronicowanie FE-150).
+
+**Kryteria akceptacji:**
+- [x] Test na PostgreSQL (Testcontainers) z kilkoma wiadomościami o równym `createdAt`; kolejność i stronicowanie deterministyczne po `id` (5 wiadomości w jednym wątku, identyczny `created_at` co do mikrosekund, 3 partycje, stronicowanie po 2 bez duplikatów i luk)
+- [x] Test pada po usunięciu tie-breakera (weryfikacja negatywna) — oczekiwana kolejność to kolejność bajtów UUID w Postgresie, a test zawiera strażnika, że `UUID.compareTo` w Javie daje INNĄ kolejność, więc przypadkowa/inna kolejność nie przechodzi; nie przeprowadzono osobnego uruchomienia z ręcznie usuniętym `id ASC` (nie udokumentowano)
+- [x] `mvn verify -pl app` zielone (JDK 21); asercja na tekst JPQL (`EmailMessageRepositoryThreadOrderTest`) ZACHOWANA świadomie jako uzupełnienie (nie zastąpiona) — kryterium „usunąć lub zastąpić” zmodyfikowane decyzją pakietu
+
+**Ryzyka:** (R1) UUID `id` nie jest monotoniczny — kryterium to determinizm, nie chronologia.
+**Nie wchodzi w zakres:** zmiany produkcyjne.
+**Zależności:** `Zależy od` BE-164 ✅, BE-163 ✅ (spełnione); `Blokuje` brak; powiązane: FE-150 ✅, BE-277 ✅ (ten sam pakiet).
+**Notatka wykonania (2026-12-06, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`):**
+- **Zmiany:** wyłącznie testy — nowy `EmailMessageThreadOrderIntegrationTest` (5 testów, prawdziwy Postgres z Testcontainers + Flyway, partycjonowana `email_message`); bez zmian w kodzie produkcyjnym, bez migracji. Istniejący `EmailMessageRepositoryThreadOrderTest` pozostaje.
+- **Scenariusze:** 5 wiadomości jednego wątku o identycznym `created_at` (mikrosekundy), w 3 partycjach (2099-01..03 — odległe miesiące, by nie kolidować z partycją DEFAULT używaną przez inne testy na wspólnym kontenerze), przez granice miesięcy, wstawione w nieposortowanej kolejności; oczekiwane `id ASC` wg kolejności bajtów UUID w Postgresie (z strażnikiem, że `UUID.compareTo` daje inną); determinizm w 3 przebiegach; stronicowanie po 2 bez duplikatów i luk; `created_at` ma pierwszeństwo przed `id`; izolacja tenantów; asercja, że wiersze faktycznie leżą w 3 partycjach; sprzątanie w `@AfterEach`.
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 5/5. Uwaga MAJOR z pierwszego przeglądu (partycje 2026_09..11 na współdzielonym kontenerze mogły kolidować z wierszami w partycji DEFAULT — ryzyko flaky zależne od kolejności i daty) zamknięta przeniesieniem danych na 2099-01..03.
+- **/verify (2026-12-06):** backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów.
+
+
+### BE-235 – Kanał `/topic/tenant/{id}/agents` dostępny dla roli AGENT: nadmierne ujawnienie w obrębie tenanta
+
+**Typ:** Security / Privacy (Backend + Frontend, WebSocket)
+**Priorytet:** Średni
+**Złożoność:** M
+**Zależy od:** BE-229 ✅ (allow-lista dopuszcza `/topic/tenant/{own}/agents` dla każdej roli)
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant A (założony 2026-11-14, tura 78; wynik BE-229)
+**Blokuje:** brak; powiązane: BE-229 ✅, BE-233, FE-169
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog — dotyczy zdarzeń wyświetlanych na stanowisku agenta, w tym `callIncoming`, i wymaga zmian FE w agent-desktop; EPIC-33 skupia się na skalowaniu — mianownik tabeli BE: wiersz EPIC-32 = 31/0/19)
+**Wykonawca:** `backend-dev-expert` + `angular-frontend-expert` (oba agenty równolegle)
+
+**Decyzja właściciela (2026-12-07):** WARIANT A — kanał `/topic/tenant/{id}/agents` tylko dla SUPERVISOR/ADMIN (allow-lista subskrypcji z BE-229); agent subskrybuje wyłącznie `/topic/user/{id}/events`. Ustalenia z kodu: przypisane `CALL_INCOMING` już idą unicastem (`RabbitToWebSocketRelay.handleCallIncoming`); broadcastem do agentów idą `CALL_INCOMING` bez `agentId` (przed routingiem, z numerem dzwoniącego) oraz zmiany statusów; FE subskrybuje temat w `frontend/src/app/core/services/websocket.service.ts` (`subscribeToUserEvents`) dla każdej roli.
+
+**Zakres (wariant A):**
+- BE: allow-lista subskrypcji (BE-229) dopuszcza `/topic/tenant/{own}/agents` wyłącznie dla SUPERVISOR/ADMIN; własne `AGENT_STATUS_CHANGED` agenta wysyłane unicastem na `/topic/user/{id}/events`; `CALL_INCOMING` bez `agentId` kierowane tylko do supervisorów.
+- FE: subskrypcja `/agents` tylko dla SUPERVISOR/ADMIN; agent korzysta wyłącznie z `/topic/user/{id}/events`.
+- Ryzyko R1 do sprawdzenia przy realizacji: `transfer-agent-list` i `agent-calendar` (filtrują `AGENT_STATUS_CHANGED`) — czy potrzebują statusów kolegów przez WS.
+
+**Opis:** BE-229 ✅ dopuszcza subskrypcję `/topic/tenant/{own}/agents` dla każdej roli, więc KAŻDY agent tenanta dostaje `callIncoming` WSZYSTKICH połączeń tenanta oraz zmiany statusów kolegów (nadmierne ujawnienie danych w obrębie tenanta — numery dzwoniących, kolejki, statusy). Wymaga decyzji produktowej.
+
+**Warianty:** wybrano (A). Warianty (B) zawężenie payloadu i (C) pozostawienie bez zmian — odrzucone (n/d).
+
+**Kryteria akceptacji:**
+- [x] Decyzja właściciela (wariant A) zapisana w tickecie z uzasadnieniem
+- [ ] Rola AGENT nie może subskrybować `/topic/tenant/{own}/agents` (odmowa w allow-liście; test e2e na rejestrze subskrypcji, jak w BE-229); SUPERVISOR/ADMIN nadal mogą
+- [ ] Agent nie otrzymuje `CALL_INCOMING` cudzych połączeń ani bez `agentId`; własne `AGENT_STATUS_CHANGED` i przypisane `CALL_INCOMING` docierają unicastem na `/topic/user/{id}/events` (testy)
+- [ ] FE: `websocket.service.ts` subskrybuje `/agents` tylko dla SUPERVISOR/ADMIN; brak regresji `transfer-agent-list` i `agent-calendar` (R1 zweryfikowane; jeśli potrzebują statusów kolegów — osobne rozwiązanie w tym tickecie lub ticket pochodny)
+- [ ] Dokumentacja `ARCHITECTURE.md` §5.3/§6.4 zaktualizowana (przy realizacji)
+- [ ] `mvn verify -pl app` zielone (JDK 25) oraz `/verify` FE
+
+**Ryzyka:** (R1) funkcje UI zależne od statusów kolegów (np. transfer do agenta); (R2) zmiana kontraktu kanału wymaga koordynacji z FE (FE-169).
+**Nie wchodzi w zakres:** blacklista JWT (BE-233), limity `/app/ping` (BE-234).
+**Zależności:** `Zależy od` BE-229 ✅; `Blokuje` brak; powiązane: BE-233, FE-169. Decyzja właściciela podjęta 2026-12-07 (wariant A).
+
+
+### BE-272 – Ujednolicenie typu błędu walidacji parametru `channel` (`validation-failed` vs `validation-error`)
+
+**Typ:** Refactor (Backend, obsługa błędów)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-201 ✅
+**Status:** ✅ Ukończone (2026-12-05; gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane; jedna odpowiedź `validation-failed` dla `ConstraintViolationException` i `HandlerMethodValidationException` (`validationFailedResponse`, `PARAM_VALIDATION_TITLE`/`_DETAIL`, pola `message`, `timestamp`, `errors`), nazwa parametru = alias HTTP także dla metod niepublicznych i za proxy CGLIB; `GlobalExceptionHandlerMvcTest` (31), `ChannelFilterValidationParityMvcTest` (4), `AdminMetricsControllerValidationMvcTest`; CR-BACKEND 4/5 → 4,5/5; ZMIANA KONTRAKTU API — release note: `type` `validation-error` → `validation-failed` na `/api/reports/agents` (+ eksporty CSV/XLSX) i `AdminMetricsController`) (założony 2026-12-04, poprawka po turze 83, BE-201; źródło: wynik BE-201 / CR-BACKEND — dwa różne typy `problem+json` dla tej samej klasy błędu)
+**Blokuje:** BE-273 (decyzja o statusie błędu body); powiązane: BE-201 ✅, BE-163 ✅, BE-200 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up BE-201)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Po BE-201 ✅ nieprawidłowy `channel` daje 400 na obu endpointach, ale z różnym `type`: `GET /api/contacts` zwraca `validation-failed` (`ConstraintViolationException`, `@Validated` na klasie kontrolera), a `GET /api/reports/agents` (+ eksporty CSV/XLSX) zwraca `validation-error` (`HandlerMethodValidationException`). Ujednolicić `type` (i kształt `problem+json`) w `GlobalExceptionHandler` albo ujednolicić mechanizm walidacji kontrolerów. Przed zmianą potwierdzić grepem, że FE od żadnego z dwóch `type` nie zależy (stan na BE-201: nie zależy).
+
+**Kryteria akceptacji:**
+- [x] Jeden `type` i jeden kształt `problem+json` dla błędów walidacji parametrów zapytania w obu kontrolerach (test MVC dla obu endpointów, w tym eksporty)
+- [x] Grep po FE potwierdza brak zależności od starych wartości `type` (wynik w notatce wykonania)
+- [x] Brak regresji testów BE-201 (`ContactControllerChannelFilterMvcTest`, `ReportsControllerChannelFilterMvcTest`); `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) klienci zewnętrzni mogą rozróżniać błędy po `type` — zmiana wartości to zmiana kontraktu (release note).
+**Nie wchodzi w zakres:** zmiana semantyki 400, nowe kanały, zmiany FE.
+**Zależności:** `Zależy od` BE-201 ✅ (spełnione); `Blokuje` BE-273; powiązane: BE-163 ✅ (wspólne handlery wyjątków Spring MVC), BE-200 ✅.
+
+**Notatka wykonania (2026-12-05, `backend-dev-expert`):** `GlobalExceptionHandler` — osobny `@ExceptionHandler` dla `HandlerMethodValidationException` (wyjęty z ogólnego handlera Spring MVC) i wspólna `validationFailedResponse(errors)` dla obu wyjątków: `type` `validation-failed`, wspólne `title`/`detail` (`PARAM_VALIDATION_TITLE`/`PARAM_VALIDATION_DETAIL`), pola `message`, `timestamp`, `errors` (klucze posortowane; komunikaty sortowane, deduplikowane, łączone „; ”; brak → „invalid”), `Content-Type: application/problem+json`, bez echa wartości wejściowej (komentarz o zakazie `${validatedValue}`). Nazwa parametru = alias HTTP (`@RequestParam("x")`/`@PathVariable("x")`) w obu ścieżkach; naprawiony błąd: alias nie był rozpoznawany dla metod niepublicznych i za proxy CGLIB (`ClassUtils.getUserClass` + `ReflectionUtils.findMethod`, węzeł PARAMETER). **Zmiana kontraktu API (release note):** `GET /api/reports/agents`, `/agents/export`, `/agents/export/xlsx` oraz `AdminMetricsController` (`days`, `weeks`) zwracają teraz `type` `validation-failed` (było `validation-error`) i inne `title`/`detail`; `ConstraintViolationException` (np. `GET /api/contacts`) dostaje pole `message` i jawny `Content-Type`; statusy bez zmian (400). Grep po FE: brak zależności od starych wartości `type`. Testy: nowe `ChannelFilterValidationParityMvcTest` (4 URL), `admin/AdminMetricsControllerValidationMvcTest`; `GlobalExceptionHandlerMvcTest` (31; m.in. wiele naruszeń z aliasem, `constraintViolationUsesHttpAlias`, `bodyViolationWithParamConstraintIs400`); `ReportsControllerChannelFilterMvcTest`. Dokumentacja: `documentation/tech/04-backend.md` + `html/04-backend.html`. CR-BACKEND: Review 4/5 → Re-review 4,5/5 (+ poprawki minor po re-review). `/verify` (JDK 21): `mvn clean verify -pl app` 4440 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS. Akcja po merge: przebudować obraz backendu local-demo (bez migracji).
+
+### BE-273 – Spójny status błędu walidacji body `@Valid` (400 vs 422)
+
+**Typ:** Refactor (Backend, obsługa błędów)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-272 ✅
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant: 422 (założony 2026-12-05, poprawka po turze 83, BE-272; źródło: CR-BACKEND „Review BE-272” / test `bodyViolationWithParamConstraintIs400`)
+**Blokuje:** brak; powiązane: BE-272 ✅, BE-163 ✅, BE-200 ✅; FE (sprawdzić zależności od statusów 400/422)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up BE-272)
+**Wykonawca:** `backend-dev-expert` 
+
+**Decyzja właściciela (2026-12-07):** 422 dla wszystkich naruszeń body `@Valid`, niezależnie od constraintów na innych parametrach metody. Uzasadnienie: dominująca ścieżka to `MethodArgumentNotValidException` (422); FE już obsługuje 422 m.in. w change-password, campaign-form i campaign-archive-setting. Test `bodyViolationWithParamConstraintIs400` do zmiany na 422 (`HandlerMethodValidationException` dla body `@Valid` mapowany na 422 z tym samym kształtem `problem+json`). Przy realizacji grep FE pod kątem `status === 400` w formularzach z body `@Valid`.
+
+**Opis:** Spring 6.1 przenosi walidację body `@Valid` do `HandlerMethodValidationException` (400 `validation-failed`), gdy metoda kontrolera ma constrainty na innych parametrach; gdy ich nie ma, to samo body daje `MethodArgumentNotValidException` (422). Niespójność istniała przed BE-272; test `bodyViolationWithParamConstraintIs400` utrwala dziś 400. Zdecydować o jednym statusie dla naruszeń body niezależnie od ścieżki (np. 422) i sprawdzić zależności FE od 400/422.
+
+**Kryteria akceptacji:**
+- [x] Decyzja właściciela (422 dla naruszeń body) zapisana w tickecie
+- [ ] Status 422 i jeden kształt `problem+json` dla naruszeń body `@Valid` niezależnie od constraintów na innych parametrach (test MVC dla obu wariantów sygnatury metody; `bodyViolationWithParamConstraintIs400` zmieniony na 422)
+- [ ] Naruszenia samych parametrów (nie body) pozostają bez zmian (400, BE-272 ✅)
+- [ ] Grep po FE (`status === 400` w formularzach z body `@Valid`, interceptory) potwierdza brak regresji; formularze zależne od 400 przepięte na 422; zmiana kontraktu w release note
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Ryzyka:** (R1) zmiana statusu to zmiana kontraktu dla klientów zewnętrznych i FE (obsługa błędów formularzy zależy od kodu).
+**Nie wchodzi w zakres:** zmiana `type`/`title` błędów parametrów (BE-272 ✅), nowe kanały.
+**Zależności:** `Zależy od` BE-272 ✅ (spełnione); `Blokuje` brak; powiązane: BE-163 ✅, BE-200 ✅, FE (obsługa błędów formularzy).
+
+
+
+## EPIC-33 – Skalowanie poziome i pojemność platformy
+
+**Ukończone 50/80** · ✅ 50 · 🔧 0 · ⬜ 30 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade Java 25 / Spring Boot 4 (`chore/post-upgrade-cleanup`): BE-279, BE-281, BE-283, BE-284 ⬜ → ✅ (+4 ✅ / −4 ⬜); BE-280 pozostaje ⬜ (decyzja właściciela); wcześniej dopisek 2026-12-06, paczka 2 przed upgrade (`chore/pre-upgrade-cleanup`, od `develop` 20f1df44, zmiany niezacommitowane): BE-267 ✅ i BE-240 ✅ (+2 ✅ / −2 ⬜), nowe BE-282, BE-283, BE-284 ⬜ (+3 ⬜, +3 w mianowniku); następne wolne BE-285, FE-188, DB-108; wcześniej dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+
+> **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 25) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
+>
+> **Poprawka po turze 83, BE-270 (2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane; wykonawcy `backend-dev-expert` oraz `angular-frontend-expert` z `impeccable harden`; `/verify` (2026-12-04): przed pierwszym pełnym przebiegiem BE (4421 testów) wykryto regresję `isAsync(null)` – naprawione; pełny `mvn verify` po poprawce: 4419 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1491 testów; ponowny /verify po przeniesieniu na develop 968a3b38: BE `mvn clean verify -pl app` (JDK 25) 4433 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1509 testów):** ✅ BE-270 (`ContactChannels` jako jedno źródło prawdy „kanał async”: `PERSISTED_CHANNELS` (lustro `chk_contact_channel`), `isAsync`, `asyncSqlPredicate(col)` (lista `IN (...)`, bez LIKE — indeks btree) używane w `routableQueuedPredicate`, `STALE_QUEUED_SQL` i `OPEN_ASYNC_COUNT_SQL`; martwa gałąź CHAT usunięta; zachowanie `findQueuedContacts` z BE-231 bez zmian; test parytetu `ContactChannelsSqlParityIntegrationTest` (6); regresja `isAsync(null)` → NPE wykryta pełnym verify i naprawiona; bez migracji; CR-BACKEND Review 4,5/5 → Re-review 5/5) oraz ✅ BE-201 w EPIC-32 (walidacja kanału `FILTER_REGEX` + FE w tym samym ticketcie); nowe ⬜ BE-272, FE-184, FE-185 trafiły do EPIC-32. Liczniki: EPIC-33 BE 37/69, EPIC-32 BE 33/51; RAZEM projekt 465 ✅ / 97 ⬜ / 7 🚫 = 569 (BE 213/60/3 = 276, FE 160/28/1 = 189, DB 93/9/3 = 105); następne wolne BE-273, FE-186, DB-107 (V155 wolna; zarezerwowana pod DB-106).
+>
+> **Poprawka po turze 83, BE-268 i BE-271 (2026-12-04, gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany niezacommitowane; wykonawcy `backend-dev-expert` oraz `angular-frontend-expert` z `impeccable harden`; `/verify`: BE `mvn verify -pl app` (JDK 25): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 104 pliki / 1494 testy):** ✅ BE-268 (kod błędu WS w `CloseStatus.reason`: status zamknięcia zawsze 1002 (PROTOCOL_ERROR, wymusza go Spring `StompSubProtocolHandler` po ramce ERROR), `reason` = dokładnie nazwa `WsErrorCode` (≤123 B, bez PII), ten sam kod co w ramce ERROR; mechanizm: `WsCloseReasonDecoratorFactory` (`WebSocketHandlerDecorator`, rejestrowany w `WebSocketConfig.configureWebSocketTransport`) + `WsCloseReasonRegistry` zasilany przez `StompErrorCodeHandler` jeszcze przed wysłaniem ramki; rejestr ograniczony do ~10k wpisów (granica przybliżona), licznik `ws.close_reason.registry.dropped`, WARN max 1 na 10 s, gauge `ws.close_reason.registry.size`, wpis czyszczony przy każdym zamknięciu, zamknięcie 1002 bez kodu → fallback `WS_INTERNAL`; `WebSocketSessionCloser` (wylogowanie, dezaktywacja, zmiana roli/hasła, dezaktywacja tenanta) → `WS_TOKEN_INVALID`, wygaśnięcie tokenu/twardy limit sesji → `WS_TOKEN_EXPIRED`, bez nowych kodów; kolejność close/ERROR bez zmian; nity (b) `InOrder` w M3 `WebSocketSessionTerminatorImplTest` i (c) `tokenOfSession(..., ageSeconds, now)` w `WebSocketSessionLifecycleIntegrationTest`; testy: `WsCloseReasonDecoratorFactoryTest` (6), `StompSubscribeAuthorizationE2ETest` (19), `StompErrorCodeHandlerTest` (11); dokumentacja w `documentation/tech/04-backend.md`; CR-BACKEND Review 4/5 → Re-review 4,5/5); ✅ BE-236 N1 (`WebSocketAuthInterceptor.INVALID_TOKEN_MESSAGE` = „Nieprawidłowy token JWT” jest teraz stałym `message` ramki ERROR zarówno dla tokenu wygasłego, jak i nieprawidłowego; komunikat parsera JWT trafia tylko do logu serwera; test regresji na wyciek) (odnotowane w BE-236); ✅ BE-271 (`/api/auth/refresh`: wszystkie odmowy `InvalidTokenException` w `AuthServiceImpl.refresh` zwracają `detail` = `AuthErrorMessages.UNIFORM_DETAIL` (nowa publiczna klasa w `security/`; `UnauthorizedResponseWriter` wrócił do widoczności pakietowej i ma alias); `GlobalExceptionHandler.handleInvalidTokenException` zwraca jednolity detail; licznik `auth.refresh.rejected{reason}` z zamkniętym enumem `RefreshRejection` (unknown_token, revoked_token, expired_token, user_not_found, user_inactive, tenant_inactive), powód także w logu DEBUG; `DisabledException` jest liczony, ale odpowiedź 403 bez zmian — różnica odpowiedzi dla wyłączonego konta to obszar BE-256; FE nie zależy od starych komunikatów (`token-refresh.service.ts` klasyfikuje odpowiedź tylko po statusie HTTP); testy: `AuthServiceTest` (każda gałąź odmowy), `GlobalExceptionHandlerTest`); równolegle FE-182 i FE-172 w `TASKS-FRONTEND.md` (BE-268 odblokował FE-182); bez nowych ticketów; akcja po merge: przebudować obrazy backendu i frontendu na local-demo (migracje niepotrzebne). Liczniki: EPIC-33 BE 36/69, EPIC-32 BE 32/50; RAZEM projekt 463 ✅ / 96 ⬜ / 7 🚫 = 566; następne wolne BE-272, FE-184, DB-107.
+
+> **Poprawka po turze 83, BE-269 i BE-202 (2026-12-04, gałąź `fix/be-269-be-202-agent-queue-view-upload-413` (z `develop` bb6fcb44, po merge PR #89 / BE-231, BE-257), zmiany niezacommitowane; `/verify`: BE `mvn verify -pl app` (JDK 25): 4391 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 104 pliki / 1476 testów):** ✅ BE-269 (widok agenta `findQueuedContactsForAgentView` nie pokazuje już rozmówców w IVR — PHONE `QUEUED` bez `queue_id` — i nie zużywają oni jego `LIMIT 50`; wspólna statyczna `ContactRepository.routableQueuedPredicate(alias)` z białą listą aliasów używana także przez `findQueuedContacts`; FE nie zależy od `queueName = null`; bez migracji; testy: `QueuelessPhoneContactRoutingIntegrationTest` (8) z testem parytetu obu zapytań; CR-BACKEND Review 4/5 → Re-review 5/5) i ✅ BE-202 w EPIC-32 (spójne limity uploadu: nginx — osobny location uploadu z `client_max_body_size 56m` ≥ Spring 55MB, domyślny limit 50m → 5m, `error_page 413` → `problem+json` zgodny z `GlobalExceptionHandler`; dokumentacja „Limity uploadu (BE-202)” w `DEPLOYMENT.md`; testy: nowy `UploadLimitsConsistencyTest` (4); CR-BACKEND Review 4/5 → Re-review 4,5/5); bez nowych ticketów. Liczniki: EPIC-33 BE 34/69, EPIC-32 BE 32/50; RAZEM projekt 459 ✅ / 100 ⬜ / 7 🚫 = 566; następne wolne BE-272, FE-184, DB-107.
+>
+> **Poprawka po turze 83, BE-231 i BE-257 (2026-12-04, gałąź `fix/be-231-be-257-routing-guard-401-detail` (z `develop` d30b8620, po merge PR #88 / BE-254, FE-152), zmiany niezacommitowane; `/verify`: BE `mvn verify -pl app` (JDK 25): 4384 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 104 pliki / 1476 testów):** ✅ BE-231 (decyzja właściciela „Never ERROR”: kontakty kanałów synchronicznych — PHONE i legacy NULL — bez `queue_id` wykluczone z `findQueuedContacts` w SQL, routing nigdy nie oznacza ich `ERROR`, osierocone sprząta `terminateStaleQueuedContacts` (ABANDONED po 30 min); bez migracji; CR 3,5/5 → 4,5/5) i ✅ BE-257 (jednolity `detail` 401 `UNIFORM_DETAIL`, `UnauthorizedEntryPoint` jako bean, licznik `security.unauthorized{reason}` — 9 wartości `reason`, każde 401 liczone raz; odstępstwo: brak `micrometer-registry-prometheus`, widoczny w `/actuator/metrics/security.unauthorized`, dopisane do zakresu BE-183; CR 4,5/5 → 5/5); nowe ⬜ BE-269 (P2, S; sidebar agenta pokazuje QUEUED PHONE bez kolejki), BE-270 (P3, S; jedno źródło prawdy dla „kanał async” + test parytetu), BE-271 (P3, XS/S; `/api/auth/refresh` — rozróżnialne komunikaty `InvalidTokenException`); dopiski do istniejących BE-268 (wyciek komunikatu parsera JWT w ramce ERROR STOMP; koordynacja z FE-182) i BE-183 (`micrometer-registry-prometheus`, alerty na `security.unauthorized`). Liczniki EPIC-33 BE: 33/69. Następne wolne: BE-272, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106).
+>
+> **Poprawka po turze 83, BE-254 (2026-12-04, gałąź `fix/be-254-fe-152-ws-flake-resync` (z `develop` 8d0157d2, po merge PR #87 / BE-265), zmiany niezacommitowane; `/verify`: BE `mvn verify -pl app` (JDK 25): 4371 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 104 plików / 1476 testów zielone):** ✅ BE-254 (stabilizacja `StompSubscribeAuthorizationE2ETest.errorCode_forbidden` i `WebSocketSessionLifecycleIntegrationTest.oldTokenCannotReconnectAfterSessionWasClosed`; tylko testy, kod produkcyjny bez zmian; przyczyny: (1) wyścig Spring 6.1.14 `ConcurrentWebSocketSessionDecorator` — ERROR wysłany w oknie tuż po CONNECTED trafia tylko do bufora i ginie po zamknięciu sesji, (2) udokumentowane okno `WebSocketSessionTerminatorImpl.runSteps` (zamknięcie lokalne → znacznik revoked-since → drugi przebieg); nowy testowy `StompConnectedSendTracker`; przed poprawką pod obciążeniem CPU porażki 5/150, 3/150, 4/100, po: 150/150 i 100/100; CR-BACKEND „Review BE-254” 4/5 (M1–M5 poprawione) → „Re-review BE-254” 4,5/5); kod produkcyjny bez zmian; nowe ⬜ BE-268 (P3, Low, S; deterministyczny fallback dla zgubionej ramki ERROR — kod w `CloseStatus.reason` — plus 2 nity testowe z Re-review BE-254). Powiązane: FE-152 ✅ (EPIC-32, ta sama gałąź), FE-182 (⬜, zależy od BE-268). Liczniki EPIC-33 BE: 31/66. Następne wolne: BE-269, FE-184, DB-107 (V155 wolna; zarezerwowana pod DB-106).
+>
+> **Poprawka po turze 83, BE-265 (2026-12-03, gałąź `fix/be-265-callback-crash-dialing-record` (z `develop` d8b16b96, po merge PR #86 / FE-179, FE-180), zmiany niezacommitowane; `/verify`: BE `mvn verify -pl app` (JDK 25): 4370 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 101 plików / 1446 testów zielone):** ✅ BE-265 (reaper `OrphanedDialingReaper` zwalnia `campaign_contact` w DIALING bez właściciela po zakończonym callbacku — nowa reguła `RELEASE_AFTER_FINISHED_CALLBACK_SQL`, trójdrożna po `contact.callback_id`: kontakt otwarty lub zamknięty w progu → nietknięty, tylko zamknięte → `NO_ANSWER` z `retry_delay` / `NOT_REACHED`, brak kontaktu → `NO_ANSWER` z `GREATEST(retry_delay, 5 min)` / `NOT_REACHED`, nigdy `PENDING`; floor 5 min także w regule BE-237 N1; ROZSZERZENIE ZAKRESU wg decyzji właściciela 2026-12-03: rekord DIALING z właścicielem, stale, bez kontaktu → `NO_ANSWER`/`NOT_REACHED` zamiast `PENDING` z oddaniem próby; metryka `dialer.orphaned_dialing.reaped{source=callback_completed}`; bez migracji); nowy BE-267 ⬜ (P3, Could Have, S; porządki po BE-265). CR-BACKEND „Review BE-265” 4/5 (0 must-fix, 2 should-fix) → poprawione → „Re-review BE-265” 4,5/5, brak must-fix/should-fix. Liczniki EPIC-33 BE: 30/65. Następne wolne: BE-268, FE-182, DB-107 (V155 wolna; zarezerwowana pod DB-106).
+
+> **Poprawka po turze 83, BE-266 (2026-12-03, gałąź `fix/be-266-unknown-outcome-no-redial` (z `develop` 1129246b, po merge PR #84 / BE-238), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 94 pliki / 1382 testy zielone; BE `mvn verify -pl app` (JDK 25): 4351 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-266 ✅ (nieznany wynik połączenia nigdy nie prowadzi do ponownego dzwonienia we wszystkich ścieżkach dialera: dialer progresywny → `NO_ANSWER` z `max(retry_delay, 5 min)` / `NOT_REACHED` przez wspólny `releaseMayHaveBeenPlaced`, webhook rozłączenia z regułą statusu i dyskryminatorem `last_attempt_at` vs `contact.created_at`, executor callbacków: nieznany wynik → callback `FAILED` + rekord kampanii `NO_ANSWER`/`NOT_REACHED`; metryka `dialer.call_outcome_unknown{source=dialer|callback}`; CR-BACKEND 4/5 → re-review 4,5/5; bez migracji). Liczniki EPIC-33 BE: 29/64. Następne wolne: BE-267, FE-181, DB-106 (V155 wolna).
+> **Poprawka po turze 83, BE-238 (2026-12-03, gałąź `fix/be-238-manual-dialing-revert` (z `develop` 97af55e4, po merge PR #83 / FE-178), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 94 pliki / 1382 testy zielone; BE `mvn verify -pl app` (JDK 25): 4328 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-238 (zawieszony DIALING po manual dialerze: nieznany wynik `initiateCall` i awaria Redis po udanym połączeniu → `NO_ANSWER`/`NOT_REACHED` z opóźnieniem `max(retry_delay, 5 min)`, nigdy `PENDING`; `TwilioTelephonyAdapter` nie rzuca po udanym `Call.creator.create()`; `AGENT_LOCK_TIMEOUT` → 503 + `Retry-After: 2`; metryki z tagiem `source` — zmiana łamiąca dla zapytań bez tagu; CR-BACKEND 3,5/5 z must-fix R1 → re-review 4,5/5; bez migracji) oraz nowe ⬜ BE-266 (P2, S/M; nieznany wynik nigdy nie powoduje ponownego dzwonienia w dialerze progresywnym, webhooku rozłączenia i executorze callbacków; zależy od BE-238 ✅), FE-179 (P3, S; automatyczne odzyskanie po nieudanym ładowaniu chunka JS po wdrożeniu) i FE-180 (P3, S; panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT`; zależy od BE-238 ✅). Liczniki EPIC-33 BE: 28/64. Następne wolne: BE-267, FE-181, DB-106 (V155 wolna).
+> **Poprawka po turze 83, BE-237 (2026-12-03, gałąź `fix/be-237-callback-agent-reservation` (z `develop` 667bc19e, po merge PR #80), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90 plików / 1348 testów zielonych; BE `mvn verify -pl app` (JDK 25): 4314 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-237 (rezerwacja agenta przy callbacku: trzecia gałąź predykatu VOICE_LOAD na `scheduled_callback` w `PROCESSING` z TTL 120 s, reaper `PROCESSING` → `COMPLETED`/`FAILED`, izolacja wyjątków w executorze; CR-BACKEND 4/5 → re-review 4/5 → re-review 2 4,5/5; brak must-fix; bez migracji rezerwacji i bez DB-101 — wariant z nową tabelą NIEPOTRZEBNY) oraz nowy ✅ DB-105 (V154 — CHECK `chk_scheduled_callback_status` z `FAILED`, naprawa usterki sprzed zmiany; tylko w `TASKS-DATABASE.md`) i nowe ⬜ BE-265 (P3, S; luka na ścieżce COMPLETED callbacku kampanijnego; zależy od BE-237 ✅) oraz FE-178 (P2, S; status `FAILED` w UI callbacków; zależy od BE-237 ✅ i DB-105 ✅). Liczniki EPIC-33 BE: 27/63. Wymaga przebudowy local-demo (V154). Następne wolne: BE-266, FE-179, DB-106 (V155 wolna).
+> **Poprawka po turze 83, BE-262 i BE-263 (2026-12-03, gałąź `chore/be-262-263-public-paths` (z `develop` f645e082, po merge PR #79), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików testów zielonych; BE `mvn verify -pl app` (JDK 25): 4300 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-262 i ✅ BE-263 (CR-BACKEND, wspólny wpis: 4,5/5 → re-review 5/5; brak must-fix; R2 odroczone do BE-264) oraz nowy ⬜ BE-264 (P3, S/M; test spójności `SecurityConfig` ↔ `PublicPathsConfig`; zależy od BE-263 ✅). Liczniki EPIC-33 BE: 26/62. Następne wolne: BE-265, FE-178, DB-105.
+> **Poprawka po turze 83, BE-261 (2026-11-29, gałąź `chore/be-261-aspect-public-paths` (z `develop` e6213beb, po merge PR #78), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1348 testów; BE `mvn verify`: 4249 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-261 (CR-BACKEND 4/5 → re-review 4,5/5) oraz nowe ⬜ BE-262 (P3, S; usunąć nadmiarowy `/api/auth/mfa/` z wyciszeń aspektu) i BE-263 (P3, S/M; ujednolicić `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES`); oba zależą od BE-261 ✅. Liczniki EPIC-33 BE: 24/61. Następne wolne: BE-264, FE-178, DB-105.
+> **Poprawka po turze 83, BE-259 (2026-11-29, gałąź `fix/be-259-plugin-assets-tenant-context` (z `develop` aa4100c3, po merge PR #77), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1348 testów; BE `mvn verify`: 4209 testów, 0F/0E/1S, BUILD SUCCESS):** ✅ BE-259 (CR-BACKEND 4/5 → re-review 4,5/5) i nowy ⬜ BE-261 (P3, S; follow-up D1: spójność `isExpectedPublicPath` z `PublicPathsConfig`; zależy od BE-259 ✅). Liczniki EPIC-33 BE: 23/59. Następne wolne: BE-262, FE-178, DB-105.
+
+> **Tura 83 (2026-11-28, gałąź `feature/epic33-plugin-runtime-hardening` (z `develop` 487ce0bb), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1338 testów; BE `mvn clean verify -pl app` (JDK 25): 4176 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 12:03 min; pierwszy przebieg miał 1 porażkę niestabilnego testu czasowego `PluginRuntimeManagerImplLifecycleTest.unloadByVersionDoesNotWaitForSlowDeactivate` (799 vs 800 ms — granica zegarów), poprawiony próg (test-suite-expert, 5/5 przebiegów), drugi pełny przebieg zielony; CR w `CR-BACKEND.md`: „Review/Re-review BE-245” 3,5 → 4 → 4,5/5, „BE-246” 3,5 → 4/5, „BE-244” 3,5 → 4,5/5, „degraded_reason” 4 → 4,5/5; w `CR-DATABASE.md`: „Review V153” 4/5, uwagi R1/R3/N1 poprawione):** ✅ **BE-245** (HMAC koperty `cc:plugin:sync:<env>`, `PluginConfigFingerprint`, R4/R6, `CONFIG_LOAD_FAILED`), ✅ **BE-246** (half-open 60 s, checksum JAR, lazy load assetów, rolling deploy w `DEPLOYMENT.md`; bez adopcji `DEGRADED` z DB), ✅ **BE-244** (5 pul, kwarantanna, `PluginRevocation`), ✅ **DB-103** (V153 `degraded_reason`). Decyzje właściciela (2026-11-28): (1) wspólny sekret HMAC z WS (`WEBSOCKET_HMAC_SECRET`, rotacja PREVIOUS, `ACCEPT_UNSIGNED`); (2) half-open po 60 s, bez adopcji `DEGRADED` z DB; (3) zmiana `installationConfig` = przeładowanie na każdej instancji + reset obwodu; (4) rolling deploy tylko dokumentacją (`DEPLOYMENT.md`). Nowe ⬜: **BE-258** (follow-upy BE-244: N-A, N-F, N-G, N-D, N-E, N-C, N5), **DB-104** (zaostrzenie CHECK `degraded_reason`, zależy od DB-103 ✅), **FE-177** (przyczyna DEGRADED + 409 kwarantanny w UI, zależy od BE-245/BE-246 ✅); BE-247 uzupełniony o kryteria (IT Testcontainers `findEnabledInstallationAcrossTenants`, N6). Poprawiono nieaktualne zdanie „projekt nie ma Testcontainers” (BE-113/BE-114). Liczniki EPIC-33: DB 4/8, BE 22/56, FE 4/10. Następne wolne: BE-259, FE-178, DB-105 (V154 wolna). Uwaga: nowe zmienne konfiguracyjne (opisane w `DEPLOYMENT.md`) mają wartości domyślne — `.env.local-demo` nie wymaga zmian; local-demo wymaga przebudowy, by zastosować V153.
+
+> **Poprawka po turze 83 (2026-11-28, poprawka po turze 83 – gałąź `fix/plugin-jar-checksum-verify` (z `develop` 9a8bd442, po merge PR #76), zmiany niezacommitowane):** regresja BE-246 wykryta w teście przeglądarkowym (włączenie KAŻDEJ wgranej wtyczki → HTTP 500: runtime liczył SHA-256 całego JAR, a `plugin_version.checksum_sha256` to digest ZAWARTOŚCI) — naprawiona i opisana w BE-246 (BE-246 zostaje ✅). Nowe ⬜: BE-259, BE-260. Liczniki EPIC-33 BE: 22/58. Następne wolne: BE-261, FE-178, DB-105.
+>
+> **Tura 82 (2026-11-26, gałąź `feature/epic33-ws-session-hardening-hmac` (z `develop` f31fb73a), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1338 testów; BE `mvn verify -pl app` BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 25); CR w `CR-BACKEND.md`: „Review: BE-249 + BE-242” 4/5 → „Re-review: BE-249 + BE-242” 4,5/5; w `CR-DATABASE.md`: „Review: V152 (BE-249)” 4/5 → „Re-review: V152 (BE-249)” 5/5; w `CR-FRONTEND.md`: „Review: FE-173” 3,5/5 → „Re-review: FE-173” 4,5/5 → „Re-review 2: FE-173” 5/5):** ✅ **BE-249** (sekret HMAC wymagany na prod z trybem `accept-unsigned`; wspólny sekret dla `cc:ws:*`; `changePassword` zamyka POZOSTAŁE sesje; `TenantStatusGate` z cache 30 s — tylko INACTIVE; logout per urządzenie; `sid` = rodzina refresh tokenów, V152 = DB-102 ✅), ✅ **BE-242** (`WebSocketChannelSigner`; odstępstwo A3: `ws.channel.signature.rejected{channel,reason}` zamiast `ws.fanout.rejected{reason}` — dashboardy i alerty BE-183 na nową nazwę), ✅ **BE-250** (Awaitility + `pg_locks`, 20/20 bez i pod obciążeniem), ✅ **FE-173** (w `TASKS-FRONTEND.md`), ✅ **DB-102** (V152). Weryfikacja w przeglądarce WYKONANA 2026-11-28 (patrz dopisek poniżej). Nowe ⬜: BE-254 (flake `StompSubscribeAuthorizationE2ETest.errorCode_forbidden`), BE-255 (N-R1…N-R5), BE-256 (DECYZJA PRODUKTOWA: SUSPENDED), FE-174, FE-175, FE-176. BE-245 może użyć `WebSocketChannelSigner` (zależność dopisana). Liczniki EPIC-33 przed dopiskiem: DB 3/6, BE 19/54, FE 4/9. Następne wolne przed dopiskiem: BE-257, FE-177, DB-103 (V153 wolna; DB-101 zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253). **Dopisek (2026-11-28, ta sama tura 82, zmiany nadal niezacommitowane):** (1) Poprawka z weryfikacji przeglądarkowej (zrealizowana w BE-249, odnotowana w FE-173): REST z poprawnie podpisanym, ale unieważnionym tokenem (blacklista, znacznik revoked-since user/`sid`, tenant INACTIVE, użytkownik nieaktywny) zwracał 403 (domyślny `Http403ForbiddenEntryPoint`) zamiast 401, więc po logout-all front zostawał „zalogowany” z toastem „Access denied”. BE: `SecurityConfig` `authenticationEntryPoint` → 401 `ProblemDetail` przez nowy wspólny `UnauthorizedResponseWriter` (używany także przez `TenantFilter`) z `WWW-Authenticate: Bearer` i jednolitym `detail`; `dispatcherTypeMatchers(ERROR).permitAll()` (błąd 5xx przez `/error` nie zamienia się w 401 i nie wylogowuje); `accessDeniedHandler` bez zmian (uwierzytelniony bez roli = 403); test `RevokedTokenReturns401MvcTest` (13 testów, kontrola negatywna dla ERROR dispatch). FE: `POST /auth/logout` z `SKIP_ERROR_TOAST` (brak dodatkowego toastu przy odrzuconym logout), testy (1338). Review: `CR-BACKEND.md` „Review: 401 dla unieważnionego tokenu (BE-249 follow-up)” 4/5 (R1–R3 poprawione), `CR-FRONTEND.md` „Review: logout bez toastu (FE-173 follow-up)” 4,5/5 (nity poprawione). (2) Weryfikacja w przeglądarce WYKONANA 2026-11-28 (local-demo przebudowane z tej gałęzi, Chrome, dwie karty jako ADMIN KMN Software, każda z własną sesją/`sid`): test 1 logout per urządzenie ✅ (różne `sid` w `refresh_token`; po logout w B karta A: WS połączony 40 s, 0 ERROR, 16 MESSAGE, REST 200; unieważniony tylko refresh token B; 0 ERROR w logach); test 2 logout-all ✅ (204, „unieważniono 4 tokenów”, „Zamknieto 1 sesji WebSocket, powod=LOGOUT”; B: STOMP ERROR `WS_TOKEN_INVALID` → refresh 401 → komunikat `sessionEnded` + logout; karta z unieważnionym tokenem przy CONNECT: ERROR `WS_TOKEN_INVALID` („Token został unieważniony”) → refresh 401 → jeden komunikat + logout; po poprawce REST karty A (bez WS) 401 → refresh 401 → logout 401 → jeden komunikat „Session ended”, bez „Access denied” — przed poprawką było 403 + „Access denied” bez wylogowania); test 3 zmiana hasła ✅ („Zamknieto 1 sesji WebSocket, powod=PASSWORD_CHANGED”, tylko urządzenie A, WS urządzenia zmieniającego nie dostał ERROR; A: ERROR `WS_TOKEN_INVALID` → refresh 401 → jeden komunikat + logout, logout 401 bez toastu; hasło testowego admina przywrócone do pierwotnego; zmiana przez API z karty B, więc B nie przejęła nowej pary tokenów i też się wylogowała — artefakt testu, nie błąd); test 4 awaria backendu ok. 70 s (FE-173) ✅ (baner „Connection lost”, brak wylogowania i brak refresh; 5 prób reconnect z rosnącym odstępem; po starcie backendu ponowne CONNECTED i baner znika; jedno REST 502, potem 200). Kryteria weryfikacji przeglądarkowej BE-249 i FE-173 ZAMKNIĘTE. Uwaga: zamykanie WS przy tenancie INACTIVE nie było weryfikowane ręcznie (pokryte testami integracyjnymi). (3) `/verify` po poprawce: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1338 testów; BE `mvn verify -pl app` (JDK 25): 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (zastępuje liczby 1332 / 3952 / 9:55 min z pierwotnego wpisu 2026-11-26). (4) Nowy ⬜ **BE-257** (P2, S; zależy od BE-249 ✅): `TenantFilter` dla `JwtValidationException` zwraca w `detail` komunikat parsera JWT („Nieprawidłowy token: …”) zamiast jednolitego `detail` z `UnauthorizedResponseWriter`; nity: entry point jako bean, licznik Micrometer zamiast logu DEBUG dla odmów. Liczniki EPIC-33: DB 3/6, BE 19/55, FE 4/9 (razem 70 ticketów: 26 ✅ / 44 ⬜); RAZEM projekt 438 ✅ / 97 ⬜ / 7 🚫 = 542; następne wolne BE-258, FE-177, DB-103 (V153 wolna).
+>
+> **Tura 81 (2026-11-25, gałąź `feature/epic33-ws-session-lifecycle-shedlock-metrics` (z `develop` f634d9c3), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 88 plików / 1296 testów; BE `mvn verify -pl app` (JDK 25) 3819 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 12:08 min; po zmianie jitteru na 30 s przechodzą testy WebSocket: rejestr, closer, terminator, control bus, interceptor oraz lifecycle IT; CR w `CR-BACKEND.md`: „Review/Re-review: BE-233” 3,5/5 → 4/5 (gotowe do merge) i „Review: BE-228 + BE-248” 4/5, uwagi W1–W4, N1 i N2 poprawione):** ✅ **BE-233** (sesje WS a życie tokenu: rejestr per `userId`, kanał kontrolny Redis `cc:ws:session-control:<env>`, zamknięcie ramką ERROR, sweep 5 s per instancja, blacklista JWT przy CONNECT fail-closed `WS_INTERNAL`, `refresh` odrzuca nieaktywny tenant; `websocket.session.*`: max-lifetime PT12H, close-at-token-expiry true, grace PT0S, jitter PT30S (decyzja właściciela), sweep 5000 ms; decyzje właściciela 1–6, w tym logout zamyka sesje na wszystkich urządzeniach — zawężenie → BE-249), ✅ **BE-228** (`MeteredLockProvider` z metrykami `scheduler.lock.attempts` i `scheduler.lock.expired`, wersja DW z `COALESCE(updated_at, created_at)`, `ShedLockOrphanCleanupJob` 03:45 UTC / 7 dni; decyzje D1–D4 zaakceptowane; `dw/README.md` zaktualizowany w commicie), ✅ **BE-248** (test EXPLAIN stabilny: transakcja z rollbackiem + `VACUUM ANALYZE`, 20/20 przebiegów). **BRAMKA „>1 replika backendu”: BE-233 i BE-228 zamknięte — zdjęto ostatnie blokery Should przed produkcją na wielu replikach (zweryfikowane w treści plików; zostają zalecane hardeningi P1: BE-241, BE-242, BE-245, BE-249).** Nowe ⬜: BE-249 (Should; 11 punktów z CR BE-233), BE-250 (flake `ContactAsyncLimitIntegrationTest`), BE-251, BE-252, BE-253 (follow-upy BE-228), FE-173 (obsługa zamknięcia sesji WS po stronie klienta). Liczniki EPIC-33: DB 2/5, BE 16/51, FE 3/6. Następne wolne: BE-254, FE-174, DB-101 (V152 wolna).
+>
+> **Tura 80 (2026-11-19, gałąź `feature/epic33-ivr-plugins-ws-error-code` (z `develop` 42fa40f0), zmiany niezacommitowane; `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 88 plików / 1296 testów; BE `mvn verify -pl app` 3730 testów, 0 F / 0 E / 1 pominięty, JDK 21; CR w `CR-BACKEND.md`: „Review/Re-review: BE-177 + BE-236” 3,5/5 → 4,5/5 i 4/5 → 4,5/5, „Review/Re-review: BE-178” (runda 1 i 2) 3,5/5 → 4/5; w `CR-FRONTEND.md`: „Review/Re-review: FE-171” 4/5 → 4,5/5):** ✅ **BE-177** (P0; stan IVR z JVM do Redis, klucze `ivr:pending:<typ>:<tenantId>:<callSid>` — odstępstwo: `tenantId` w kluczu, GETDEL, TTL 2 min, odczyt fail-open / zapis konferencji fail-closed), ✅ **BE-178** (P0; synchronizacja runtime wtyczek: DB źródłem prawdy, Redis pub/sub `cc:plugin:sync:<env>` jako hint, rekoncyliacja 30 s bez ShedLock; decyzje właściciela 1–5 zaakceptowane, szczegóły w tickecie), ✅ **BE-236** (P1; nagłówek `code` w ramce STOMP ERROR), ✅ **FE-171** (klasyfikacja po `headers['code']`; kryterium 3 — usunięcie fallbacku — ODROCZONE do wdrożenia BE-236 na wszystkich instancjach, jawne odstępstwo → nowy FE-172; AC5 w przeglądarce niewykonane). **Bramka „>1 replika backendu” pozostaje zamknięta; BE-177 i BE-178 (P0) zamknięte — przed produkcją na wielu replikach zostają tylko BE-233 i BE-228 (Should).** Nowe ⬜: BE-244, BE-245, BE-246 (follow-upy BE-178), BE-247 (S5, decyzja właściciela), BE-248 (niestabilny test dialera), FE-172. Zaktualizowane: BE-184 (pomiar GETDEL zapowiedzi audio, BE-177 N1), BE-180 (decyzja 5: `plugins.lifecycle.max-threads`=16). Liczniki EPIC-33: DB 2/5, BE 13/46, FE 3/5. Następne wolne: BE-249, FE-173, DB-101 (V152 wolna).
+>
+> **Tura 79 (2026-11-14, gałąź `feature/epic33-ws-fanout-agent-exclusivity` (z `develop` 66f67f48), zmiany niezacommitowane; `/verify`: FE lint 0 błędów, format OK, 88 plików / 1283 testy; BE `mvn verify` 3595 testów, 0 F / 0 E / 1 pominięty (wynik agenta po poprawce NF1; końcowy `/verify` w toku, liczby do korekty przez właściciela)):** ✅ **BE-230** (wyłączność agenta przy połączeniach głosowych: per-agent advisory lock w `assignIfQueued` dla PHONE, `AGENT_BUSY`/`AGENT_LOCK_TIMEOUT`, `AgentAssignmentLock` z `lock_timeout` 500 ms w SAVEPOINT, wspólne fragmenty `OccupiedSlot.VOICE_*`, CAS manual dialera, bramka callbacku; CR 4/5 → 4,5/5; bez migracji), ✅ **BE-175** (fan-out WS: Redis pub/sub → lokalny SimpleBroker, ADR-14 opcja B; CR 4/5 → 4,5/5), ✅ **BE-176** (test między-instancyjny z odstępstwami), ✅ **FE-169** (klient WS: backoff equal jitter, stany `FORBIDDEN`/`SESSION_EXPIRED`; CR 3,5/5 → 4,5/5; AC5 w przeglądarce NIE wykonane) i ✅ **FE-170**. **Bramka „>1 replika backendu” (BE-175 + BE-230) ZAMKNIĘTA.** Przed produkcją na wielu replikach zostają BE-177 i BE-178 (stan IVR i wtyczek w JVM) oraz BE-233 i BE-228 (Should). Nowe ⬜: BE-236…BE-243 i FE-171. Liczniki EPIC-33: DB 2/5, BE 10/41, FE 2/4. Następne wolne: BE-244, FE-172, DB-101 (V152 wolna).
+>
+> **Tura 78 (2026-11-14, gałąź `feature/epic33-routing-locks-and-ws-adr` (z `develop` ace01a47), zmiany niezacommitowane; `/verify`: FE lint 0, format OK, 1247 testów / 87 plików; BE pełny `mvn verify` po scaleniu: 3503 testy, 0 F / 0 E / 1 pominięty, JDK 21):** ✅ **BE-173** (dialer: advisory xact lock per kampania + blokada per agent + `dialing_agent_id`; routing: ShedLock per kolejka `RoutingQueue_<queueId>`; nowy `OrphanedDialingReaper`; CR 3,5/5 → 4/5), ✅ **DB-100** (NOWY numer; V151 pod BE-173; CR DB 4/5), ✅ **BE-174** (ADR-14 §11.14 zaakceptowany: opcja B — Redis pub/sub → lokalny SimpleBroker; spike `documentation/tech/adr-14-ws-broker-spike.md`), ✅ **BE-179** (Redis pub/sub dla cache Twilio, WaitTime bez stanu lokalnego; CR 3,5/5), ✅ **BE-227** (`FullApplicationContextStartupTest`; CR 4/5), ✅ **BE-229** (NOWY numer, P0 bezpieczeństwo: autoryzacja STOMP; CR 4/5). Zmiana zakresu: BE-175 (opcja B zamiast relay STOMP), BE-176 (2 konteksty + Redis/Postgres). Nowe ⬜: BE-230 (P0, wyłączność agenta), BE-231, BE-232 (follow-upy BE-173), BE-233, BE-234 (follow-upy BE-229), BE-235 (decyzja produktowa; epik EPIC-32), FE-169, FE-170 (`TASKS-FRONTEND.md`). **Bramka „>1 replika backendu” po turze 78: wymaga jeszcze BE-175 i BE-230; BE-173 ✅ i BE-179 ✅ spełnione** (poprzednio: BE-175 i BE-179). Decyzje właściciela otwarte: BE-225, BE-235, obwiednia ADR-14 (pyt. 3: ok. 5 000 sesji / 2–5 instancji, test w BE-175). Liczniki EPIC-33: DB 2/5, BE 7/33, FE 0/3.
+>
+> **Tura 77 (2026-11-13, gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane):** BE-171 ✅ i BE-172 ✅ (ShedLock 6.10.0; DB-090 ✅/V149; inwentarz 24 metody `@Scheduled` = 22 × S + 2 × T), nowe ⬜ BE-227 (martwy `ContactCenterApplicationIT`) i BE-228 (obserwowalność ShedLock + dług `argMax`); pozostaje z fazy 0 ShedLock: BE-173 (metody T). **TWARDA BRAMKA WDROŻENIOWA (tura 77, z CR BE-171/BE-172):** więcej niż 1 replika backendu dopiero po BE-175 (broker współdzielony) i BE-179 — joby publikujące WS przez `SimpleBroker` (`SupervisorMetricsService`, `WaitTimeEstimationServiceImpl`, `ContactAssignmentMonitor`; pośrednio `AgentBreakActivator`, `AgentPresenceSweeper`) dostarczą zdarzenia tylko sesjom na replice-zwycięzcy blokady ShedLock; `WaitTimeEstimationServiceImpl.lastKnownAgentCounts` jest lokalny (BE-179). Wdrożenie: migracja V149 przed nową wersją aplikacji; rolling deploy ze starą wersją bez ShedLock może chwilowo dublować joby.
+
+> **Założony 2026-11-04 (tura 67)** na podstawie analizy kodu (bez testów obciążeniowych): jedna instancja backendu obsłuży szacunkowo ok. 300 agentów / 20 tenantów; cel z `ARCHITECTURE.md` (§7, HPA 3+ replik) to 50 tenantów × 100 agentów. Szacunek jest HIPOTEZĄ do potwierdzenia w BE-184/BE-185. Epik obejmuje usunięcie blokerów skalowania poziomego (WebSocket in-memory, brak blokad `@Scheduled`, stan w pamięci JVM), zarządzanie pulami i połączeniami DB, obserwowalność, testy obciążeniowe jako bramkę, voicebota, oraz (P2) repliki odczytowe i model komórkowy (cell-based). Tickety DB: DB-090…DB-093 (`TASKS-DATABASE.md`); tickety FE: FE-155 (`TASKS-FRONTEND.md`). **Konwencja:** w repo nie ma prefiksu `INF-`; zadania infrastrukturalne mają w tym pliku Typ „Infrastructure” (jak „Bez epiku – Infrastruktura i Fundament”), a numeracja jest wspólna z BE.
+>
+> **Fazy i priorytety (P0 = Must Have, P1 = Should Have, P2 = Could Have):**
+> - **Faza 0 (P0) – blokery poziomego skalowania:** DB-090 → BE-171 → BE-172/BE-173 (ShedLock); BE-174 → BE-175 → BE-176 (WebSocket przez RabbitMQ); BE-177, BE-178, BE-179 (stan w pamięci JVM). Bez fazy 0 uruchomienie 2. repliki powoduje: zdublowane joby, utratę zdarzeń WS między instancjami i błędy IVR.
+> - **Faza 1 (P1) – pojemność i bramka akceptacji:** BE-180 (pule), BE-181 (PgBouncer), BE-182 (Flyway), BE-183 (metryki/alerty), BE-184 → BE-185 (testy obciążeniowe), BE-186 (voicebot), BE-187 (K8s/HPA), BE-194 (dokumentacja), FE-155, DB-091 (indeksy pod obciążeniem).
+> - **Faza 2 (P2) – skala poza jedną bazą:** DB-092 → BE-188 (repliki odczytowe), DB-093 (partycjonowanie po `tenant_id`, ocena), BE-195 (noisy neighbor), BE-189 → BE-190/BE-191/BE-192 → BE-193 (model komórkowy).
+>
+> **Graf zależności (A → B = kolejność):** `DB-090 → BE-171 → BE-172, BE-173`; `BE-174 → BE-175 → BE-176`; `BE-171 → BE-176` (singleton publikacji metryk WS); `BE-177`, `BE-178`, `BE-179` (bez zależności, równolegle); `BE-180 → BE-181`; `BE-183 → BE-184 → BE-185`; `BE-182, BE-175, BE-171 → BE-187`; `BE-175 → FE-155`; `BE-185 → DB-091 → DB-093`; `BE-185, BE-187 → BE-194`; `DB-092, BE-181 → BE-188`; `BE-183 → BE-195`; `BE-185 → BE-189 → BE-190, BE-191, BE-192 → BE-193`; `BE-186` (bez zależności). **Aktualizacja tury 78:** `BE-174 ✅ → BE-175` (zakres: opcja B wg ADR-14); `BE-173 ✅ → BE-230, BE-231, BE-232`; `DB-100 ✅` (V151 realizowana z BE-173); `BE-229 ✅ → BE-233, BE-234, BE-235, FE-169, FE-170`; `FE-170 → BE-234` (usunięcie wyjątku legacy); `BE-179 ✅ → BE-175` (reużycie kontenera pub/sub); `BE-227 ✅ → BE-187` (dowód startu); bramka „>1 replika”: BE-175 + BE-230.
+> **Bramka zamknięcia EPIC-33 (propozycja):** wszystkie P0 ✅, BE-185 ✅ z wynikiem „N instancji obsługuje 500 agentów WS+REST przy progach z ticketu”, BE-194 ✅. Faza 2 może zostać odłożona z wyzwalaczem wolumenowym (precedens: EPIC-30, DB-069).
+> **Powiązania:** EPIC-29/EPIC-30 (partycjonowanie i retencja), EPIC-31 (rola `cc_app` bez BYPASSRLS — DB-083/BE-148; wpływa na BE-181 i BE-188), FE-152 (resynchronizacja kart po reconnect WS).
+> **Weryfikacja odwołań do kodu (2026-11-04):** `WebSocketConfig.java:69` (`enableSimpleBroker("/topic", "/user")`), `AsyncConfig` (core 4 / max 16 / queue 500, scheduler 4), `application-prod.yml:38` (`DB_POOL_MAX_SIZE:30`, min-idle 10), `IvrEngineServiceImpl:51-60` (3 mapy `pendingConference*`/`pendingQueueTransfer*`), `WaitTimeEstimationServiceImpl:75` (`lastKnownAgentCounts`), `PluginRegistryImpl:27`, `PluginRuntimeManagerImpl:71,82` (`newCachedThreadPool` bez limitu, `activeHandles`), `CircuitBreakerState:41`, `TwilioTelephonyAdapter:170,200` (Caffeine `clientCache`), `V023` (`set_tenant_context` = `set_config(..., TRUE)`, czyli transakcyjne), `ProgressiveDialerServiceImpl:430` (`FOR UPDATE SKIP LOCKED`). 22 metody `@Scheduled` w 19 klasach, brak ShedLock w `pom.xml`. W `docker-compose.yml` RabbitMQ (`rabbitmq:3.13-management-alpine`) NIE ma włączonego pluginu STOMP; brak `micrometer-registry-prometheus` w `pom.xml`; brak katalogów Helm/Terraform w repo.
+
+### BE-171 – ShedLock (JDBC) na jobach cron/nocnych + klasyfikacja wszystkich 22 metod `@Scheduled`
+
+**Typ:** Infrastructure (Backend, współbieżność)
+**Priorytet:** Must Have (P0)
+**Złożoność:** M
+**Zależy od:** DB-090 ✅ (tabela `shedlock`)
+**Status:** ✅ Ukończone (2026-11-13, tura 77; gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane; wykonawca `backend-dev-expert`; CR „Review: BE-171 + BE-172 — 2026-11-13” w `CR-BACKEND.md` 4/5, 0 must-fix, should-fixy S1–S7 i nity naprawione; S8 otwarte → BE-227; przebiegi cząstkowe `mvn verify` 3326 testów (główne drzewo) i 3333 (worktree), 0 F, 0 E, 1 pominięty; pełny `mvn verify` po scaleniu — wynik w PROGRESS.md) — odblokował BE-172 ✅, BE-173, BE-176, BE-187
+**Blokuje:** BE-172, BE-173, BE-176, BE-187
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Przy >1 instancji każda metoda `@Scheduled` wykona się na każdej instancji. Ticket wprowadza ShedLock (`shedlock-spring` + `shedlock-provider-jdbc-template`, Postgres), `@EnableSchedulerLock`, konwencję nazw blokad i konfigurację `lockAtMostFor`/`lockAtLeastFor`, oraz zabezpiecza 7 jobów cron/nocnych. Dokument klasyfikacji (w nagłówku ticketu lub `documentation/tech/04-backend.md`) przypisuje KAŻDĄ z 22 metod do jednej z klas: (S) singleton globalny (ShedLock), (I) per instancja (bez blokady, świadomie), (T) shardowalny per tenant/kampania (BE-173).
+
+**Zakres:**
+- Zależności w `backend/pom.xml`; `@EnableSchedulerLock(defaultLockAtMostFor = ...)` w nowej konfiguracji w `infrastructure/config`; `LockProvider` na `JdbcTemplateLockProvider` z `usingDbTime()` (odporność na rozjazd zegarów instancji).
+- `@SchedulerLock` na jobach cron: `RecordingRetentionJob`, `RefreshTokenCleanupJob`, `PendingAttachmentSweepJob`, `CampaignArchiveJob`, `PartitionReclaimJob`, `RetentionEvaluationJob`, `PartitionMaintenanceJob` (wszystkie w `domain/...`). `lockAtMostFor` > realny maksymalny czas przebiegu (kampania/retencja mogą trwać minuty), `lockAtLeastFor` ≥ rozjazd zegarów.
+- Usunięcie adnotacji o braku ShedLock z `CampaignArchiveJobRepository` (linie ok. 23 i 45: odczyt „najnowszego wpisu” przestaje być zawodny przy wielu instancjach) i dostosowanie tamtego kodu, jeśli zakładał wyścig.
+- Tabela klasyfikacji 22 metod z uzasadnieniem (np. `SupervisorMetricsService` co 5 s publikuje przez WS — (S); `AgentBreakActivator`, `ContactAssignmentMonitor`, `WaitTimeEstimationServiceImpl` — decyzja z uzasadnieniem, uwzględniając idempotencję i stan lokalny).
+
+**Kryteria akceptacji:**
+- [x] Zależności dodane (ShedLock 6.10.0, property `shedlock.version`), `LockProvider` z `usingDbTime()`, włączone przechwytywanie `@SchedulerLock` (`ShedLockConfig`) — **start pełnego kontekstu na `dev`/`prod` bez automatycznego dowodu** (`ContactCenterApplicationIT` martwy → BE-227; ręczny start dev/obraz prod po merge)
+- [x] 7 jobów cron ma `@SchedulerLock` z unikalnymi nazwami (`<klasa>_<metoda>`), uzasadnionymi `lockAtMostFor`/`lockAtLeastFor`
+- [x] Tabela klasyfikacji obejmuje 24/24 metod (faktycznie 24, nie 22: 22 × S, 2 × T, I = 0; `documentation/tech/04-backend.md` §4.6 i `ARCHITECTURE.md` §8.6) — zob. notatkę wykonania; oryginalne sformułowanie: 22/22 metod (weryfikacja `grep -rn "@Scheduled"` = liczba wierszy tabeli)
+- [x] Test integracyjny (Testcontainers Postgres, 2 konteksty/wątki; `ShedLockProviderIntegrationTest`): job cron uruchomiony równolegle wykonuje się dokładnie raz; po `lockAtMostFor` blokada się zwalnia
+- [x] `RLS`: tabela `shedlock` poza RLS i poza `tenant_id` (tabela platformowa) — potwierdzone w DB-090, test `RlsValidationService` zielony
+- [x] `mvn verify -pl app` zielone (JDK 21) — po scaleniu 3359 testów, 0 F / 0 E / 1 pominięty
+
+**Ryzyka:** (R1) zbyt krótki `lockAtMostFor` → job równolegle na 2 instancjach; zbyt długi → po awarii instancji job nie wystartuje do wygaśnięcia; (R2) joby partycji/retencji używają `SECURITY DEFINER` i rozbudowanej własnej serializacji — ShedLock jest dodatkiem, nie zamiennikiem (zweryfikować, że nie dubluje blokad); (R3) rola `cc_app` (EPIC-31) wymaga GRANT na `shedlock`.
+**Nie wchodzi w zakres:** joby krótkiego interwału (BE-172), blokada per kampania (BE-173), przeniesienie jobów do osobnego procesu „worker”.
+**Zależności:** `Zależy od` DB-090 ✅; `Blokuje` BE-172 ✅, BE-173, BE-176, BE-187.
+**Notatka wykonania (2026-11-13, tura 77):** ShedLock 6.10.0 (`shedlock-spring` + `shedlock-provider-jdbc-template`, property `shedlock.version`); `ShedLockConfig` (tryb `PROXY_METHOD`, order `HIGHEST_PRECEDENCE`, `proxyTargetClass`, `defaultLockAtMostFor` PT10M, `@Qualifier("dataSource")`, `usingDbTime()`, `lockedBy` = host:pid:uuid). **Inwentarz: 24 metody `@Scheduled` (nie 22)** — 22 × klasa S z `@SchedulerLock`, 2 × T (`ProgressiveDialerServiceImpl#pollAvailableAgents`, `RoutingServiceImpl#pollAvailableAgents` → BE-173), I = 0. Tabela klasyfikacji: `documentation/tech/04-backend.md` §4.6 i `ARCHITECTURE.md` §8.6. Cron dzienne: `lockAtLeastFor` PT10M. Usunięta adnotacja o braku ShedLock w `CampaignArchiveJobRepository` (zakres ticketu). Dług zapisany w §4.6: brak metryki „lock skipped / acquire failure” (`throwUnexpectedException=false` → tylko log ERROR), `argMax` w ClickHouse z `updated_at = now()` przy wygaśnięciu blokady (KeepAliveLockProvider lub `updated_at` ze źródła), daily cron + awaria instancji = przebieg dnia przepada → BE-228. S8 otwarte: `ContactCenterApplicationIT` jest martwy (wyłącza JPA, pada na `entityManagerFactory`, nie jest uruchamiany przez surefire) → BE-227.
+**TWARDA BRAMKA WDROŻENIOWA (tura 77, z CR BE-171/BE-172):** więcej niż 1 replika backendu dopiero po BE-175 (broker współdzielony) i BE-179 — joby publikujące WS przez `SimpleBroker` (`SupervisorMetricsService`, `WaitTimeEstimationServiceImpl`, `ContactAssignmentMonitor`; pośrednio `AgentBreakActivator`, `AgentPresenceSweeper`) dostarczą zdarzenia tylko sesjom na replice-zwycięzcy blokady ShedLock; `WaitTimeEstimationServiceImpl.lastKnownAgentCounts` jest lokalny (BE-179). Wdrożenie: migracja V149 przed nową wersją aplikacji; rolling deploy ze starą wersją bez ShedLock może chwilowo dublować joby.
+
+### BE-172 – ShedLock na jobach krótkiego interwału (ETL, e-mail, social, callbacki, monitory) z weryfikacją idempotencji
+
+**Typ:** Infrastructure (Backend, współbieżność)
+**Priorytet:** Must Have (P0)
+**Złożoność:** M/L
+**Zależy od:** BE-171 ✅
+**Status:** ✅ Ukończone (2026-11-13, tura 77; gałąź `feature/shedlock-scheduled-jobs`, niezacommitowane; zamknięty razem z BE-171; wykonawca `backend-dev-expert`; CR „Review: BE-171 + BE-172 — 2026-11-13” 4/5, 0 must-fix; testy: `SchedulerLockCoverageTest`, `EtlSyncShedLockIntegrationTest`, `EmailPollingShedLockIntegrationTest`, `ContactAssignmentMonitorShedLockIntegrationTest`, `RefreshTokenCleanupJobShedLockIntegrationTest`, `EtlStatusControllerContractTest`; pełny `mvn verify` po scaleniu — wynik w PROGRESS.md)
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** 15 metod krótkiego interwału klasy (S) z tabeli BE-171: `EtlSyncServiceImpl` (4 metody, `etl.sync.fixed-delay-ms`), `EmailPollingServiceImpl` (60 s; podwójny polling tej samej skrzynki IMAP = zdublowane kontakty), `SocialIntegrationServiceImpl` (co godzinę), `ScheduledCallbackExecutor` (60 s), `DialerCallbackHandlerImpl` (ring-timeout 5 s), `CampaignWindowActivator` (60 s), `ContactAssignmentMonitor` (10 s), `AgentBreakActivator` (30 s), `SupervisorMetricsService` (5 s), `WaitTimeEstimationServiceImpl` (30 s). Wybrane metody dostają `@SchedulerLock` z krótkimi `lockAtMostFor`; metody klasy (I)/(T) z BE-171 pozostają bez zmian lub trafiają do BE-173.
+
+**Zakres:**
+- Dla każdej metody: decyzja (S)/(I)/(T) z BE-171 zrealizowana w kodzie; `lockAtMostFor` ≈ 2–3× interwał, `lockAtLeastFor` ≈ ½ interwału.
+- `EmailPollingServiceImpl`: blokada globalna lub per skrzynka/tenant (preferowane per `tenantId`+skrzynka, jeśli kod już iteruje po integracjach) — uniknąć serializacji całego pollingu na jednej instancji.
+- `SupervisorMetricsService`: jedna instancja publikuje metryki przez WS (po BE-175 broker dostarczy zdarzenie do wszystkich sesji); wynik bez blokady = N× publikacja.
+- Audyt idempotencji: co się stanie, gdy blokada wygaśnie w trakcie przebiegu (podwójny przebieg) — każda metoda ma być bezpieczna (UPSERT / `FOR UPDATE SKIP LOCKED` / status).
+
+**Kryteria akceptacji:**
+- [x] Wszystkie metody klasy (S) z BE-171 mają `@SchedulerLock` (22; `SchedulerLockCoverageTest` — pokrycie 100%, `lockAtLeastFor` < interwał, proxy CGLIB); tabela klasyfikacji zaktualizowana o stan „zrealizowane”
+- [x] Test integracyjny na 2 kontekstach: ETL, e-mail polling i monitory wykonują się raz na interwał (zliczanie wywołań mockowanych zależności)
+- [x] Test idempotencji: wymuszone wygaśnięcie blokady w trakcie przebiegu nie tworzy duplikatów kontaktów/wpisów ETL (`EtlSyncShedLockIntegrationTest`: drugi przebieg po wygaśnięciu, brak duplikatów w `contacts_dw`, znacznik się nie cofa; semantyka `argMax` ClickHouse → BE-228)
+- [x] `ContactAssignmentMonitor`, `AgentBreakActivator`, `WaitTimeEstimationServiceImpl`: decyzja udokumentowana, `TenantContext` w jobach wielotenantowych zgodny z regułą snapshot/restore
+- [x] `mvn verify -pl app` zielone — po scaleniu 3359 testów, 0 F / 0 E / 1 pominięty
+
+**Ryzyka:** (R1) blokada globalna dla ETL serializuje pracę — przy dużej liczbie tenantów rozważyć shard per tenant (zapisać jako dług, nie robić tu); (R2) job wykonujący się na instancji A, a wynik czytany z pamięci instancji B (zob. BE-179).
+**Nie wchodzi w zakres:** joby dialera/routingu (BE-173), zmiana interwałów, przenoszenie jobów do osobnego deploymentu.
+**Zależności:** `Zależy od` BE-171 ✅; `Blokuje` brak; powiązane: BE-179; BE-159 ✅/BE-156 ✅ (tura 72): warunkowy przydział i koalescencja przebiegów per tenant są gotowe i działają na jednej instancji — BE-172 dokłada blokadę między instancjami (koalescencja per tenant w `RoutingServiceImpl` nie jest współdzielona między replikami). **Notatka wykonania (2026-11-13, tura 77):** krótkie interwały: `lockAtLeastFor` ≈ 0,8× interwału (odstępstwo od ½ z zakresu ticketu — uzasadnione: przy ½ dwie instancje w przeciwfazie dawałyby 2 przebiegi na interwał), ETL `lockAtMostFor` PT10M. E-mail polling: blokada programowa per tenant `EmailPolling_pollInbox_<tenantId>` (`LockingTaskExecutor`). Usunięty martwy `@Transactional` + `FOR UPDATE` w `EtlSyncServiceImpl.readAndLockSyncState`. Ręczny trigger ETL (`POST /api/admin/etl/trigger`) bierze tę samą blokadę co cykl contact → 409 `ETL_SYNC_IN_PROGRESS` (`EtlSyncInProgressException`). Env ETL ujednolicony: `ETL_SYNC_FIXED_DELAY_MS` kanoniczna, `ETL_SYNC_DELAY_MS` fallback. Kryterium testu idempotencji (wymuszone wygaśnięcie blokady w trakcie przebiegu) nie jest potwierdzone osobnym testem w opisie tury 77 — pozostaje `[ ]` (ryzyko: `argMax` ClickHouse → BE-228). **Metoda T (2 × `pollAvailableAgents`) NIE jest objęta tym ticketem → BE-173** (jedyny pozostały ticket fazy 0 ShedLock).
+**TWARDA BRAMKA WDROŻENIOWA (tura 77, z CR BE-171/BE-172):** więcej niż 1 replika backendu dopiero po BE-175 (broker współdzielony) i BE-179 — joby publikujące WS przez `SimpleBroker` (`SupervisorMetricsService`, `WaitTimeEstimationServiceImpl`, `ContactAssignmentMonitor`; pośrednio `AgentBreakActivator`, `AgentPresenceSweeper`) dostarczą zdarzenia tylko sesjom na replice-zwycięzcy blokady ShedLock; `WaitTimeEstimationServiceImpl.lastKnownAgentCounts` jest lokalny (BE-179). Wdrożenie: migracja V149 przed nową wersją aplikacji; rolling deploy ze starą wersją bez ShedLock może chwilowo dublować joby.
+**Dopisek (tura 73, 2026-11-07, CR BE-212):** (1) lista metod klasy (S) musi objąć także nowy `EtlSyncServiceImpl.checkJobLiveness` (BE-212 ✅, co 60 s) — bez ShedLock każda instancja wyśle ten sam alert `JOB_STALE`/`JOB_ERROR` (do czasu BE-172 łagodzi to cooldown z BE-214); (2) joby ETL (`runContactSync` itd.) bez ShedLock → duplikaty alertów `etl.lag.alert` przy wielu instancjach; (3) `EtlSyncServiceImpl.readAndLockSyncState` ma `@Transactional` na metodzie package-private wołanej self-invocation (adnotacja martwa — `SELECT … FOR UPDATE` w autocommit, blokada zwolniona natychmiast) — realna blokada cyklu (advisory lock/ShedLock) jest warunkiem, by dwie instancje nie przetwarzały tego samego zakresu CDC (powiązane: BE-213). Powiązane: BE-213, BE-214.
+**Dopisek (tura 74, BE-210/BE-213 ✅):** (1) nowy `AgentPresenceSweeper` (BE-210 ✅, `@Scheduled` co `agent.presence.sweep-interval-ms` + przebieg startowy) musi dołączyć do inwentarza jobów pod ShedLock — dziś chroni go tylko flaga nakładania w obrębie JVM; przejścia są idempotentne (`changeStatusIfCurrent`), więc dwie instancje nie generują duplikatu zdarzenia, tylko podwójną pracę; (2) ETL po BE-213 ✅ (`runCdcLoop`): kursor w pamięci cyklu, znacznik zapisywany monotonicznie — dwie instancje nie cofną znacznika, ale ponownie czytają te same batche; ShedLock/advisory lock na cyklu ETL nadal wymagany. Powiązane: BE-210, BE-213, BE-216.
+**Dopisek (tura 75 cd., BE-214 ✅):** cooldown alertów ETL w Redis (`etl:alert:{table}:{alertType}`, `SET NX PX`) ogranicza wyłącznie duplikaty alertów `etl.lag.alert` z wielu instancji — NIE zastępuje ShedLock: dwie instancje nadal mogą jednocześnie wykonywać ten sam cykl ETL (podwójna praca, wyścig o znacznik); zakres BE-172 bez zmian. Strażnik CDC z BE-216 ✅ liczy `MIN(xact_start)` globalnie dla bazy, więc nie zależy od liczby instancji.
+**Dopisek (tura 75, BE-215 ✅):** widoki ClickHouse z BE-215 (`v_contacts_current`, `v_agent_kpi_daily`) deduplikują przez `argMax` po `updated_at` ustawianym w `ClickHouseDwWriter` jako `Instant.now()` — poprawność zakłada JEDEN sekwencyjny writer DW. Przy wielu instancjach ETL bez blokady (ten ticket) starsza wersja wiersza zapisana później przez wolniejszą instancję mogłaby wygrać `argMax`; zob. `dw/README.md`.
+
+### BE-173 – Dialer i routing: blokada na poziomie kampanii/kolejki zamiast pętli na każdej instancji
+
+**Typ:** Infrastructure (Backend, współbieżność)
+**Priorytet:** Must Have (P0)
+**Złożoność:** M
+**Zależy od:** BE-171 ✅; DB-100 ✅ (V151 — migracja wykonana w ramach tego ticketu)
+**Status:** ✅ Ukończone (2026-11-14, tura 78; gałąź `feature/epic33-routing-locks-and-ws-adr` (z `develop` ace01a47), niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR „Review: BE-173” w `CR-BACKEND.md` 3,5/5 → poprawki, „Re-review: BE-173 (poprawki)” 4/5, must-fix M-1 (zerowanie `dialing_agent_id`) naprawiony; testy `ProgressiveDialerCampaignLockIntegrationTest`, `RoutingQueueLockIntegrationTest`, `OrphanedDialingReaperIntegrationTest`, `CampaignContactDialingAgentIntegrationTest`; pełny `mvn verify` po scaleniu wszystkich zmian tury 78: 3503 testy, 0 F / 0 E / 1 pominięty (JDK 21)) — migracja V151 = DB-100 ✅; follow-upy BE-230, BE-231, BE-232
+**Blokuje:** brak (follow-upy zależne od BE-173 ✅: BE-230, BE-231, BE-232)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `ProgressiveDialerServiceImpl` (`@Scheduled`, `dialer.agent-poll-interval-ms`, linia ok. 173) i `RoutingServiceImpl` (ta sama właściwość, linia ok. 412) dobierają kontakty i agentów. Pobranie kolejnego kontaktu używa już `FOR UPDATE SKIP LOCKED` (`ProgressiveDialerServiceImpl` ok. linii 430), ale przydział AGENTÓW i limity równoległych połączeń kampanii nie są chronione między instancjami: dwie instancje mogą wybrać tego samego wolnego agenta lub przekroczyć limit kanałów kampanii. Ticket wprowadza blokadę na poziomie kampanii (dialer) i kolejki (routing), tak aby pętle mogły pracować na wielu instancjach równolegle dla RÓŻNYCH kampanii/kolejek, ale nigdy dla tej samej.
+
+**Zakres:**
+- Blokada per `campaignId`/`queueId` (ShedLock z dynamiczną nazwą `LockConfiguration` lub `pg_try_advisory_xact_lock` w tej samej transakcji co wybór kontaktu — wybrać i uzasadnić; advisory xact lock jest zgodny z PgBouncer w trybie transaction, zob. BE-181).
+- Warunkowy przydział agenta (`UPDATE ... WHERE status = 'AVAILABLE'` z weryfikacją liczby zmienionych wierszy) — wspólne z BE-159 (propozycja EPIC-32), zakres nie dubluje; koordynacja zapisana w obu ticketach.
+- Test: 2 instancje, 1 wolny agent, 10 kontaktów — dokładnie 1 połączenie wychodzące; limit kanałów kampanii nieprzekroczony.
+
+**Kryteria akceptacji:**
+- [x] Żadna para instancji nie przetwarza jednocześnie tej samej kampanii/kolejki (test na 2 kontekstach)
+- [x] Brak podwójnego przydziału agenta przy równoległych przebiegach (test wyścigu, ≥ 100 iteracji)
+- [x] Różne kampanie mogą być obsługiwane równolegle przez różne instancje (test: 2 kampanie → 2 instancje)
+- [x] `TenantContext` w pętli per kampania: snapshot/restore, `clear()` w `finally`
+- [x] Metryki (licznik pominiętych przebiegów z powodu blokady) — surowy licznik Micrometer, dashboard w BE-183
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) rozjazd z BE-159 i BE-156 (EPIC-32) — jedna implementacja warunkowego przydziału; (R2) lock leak przy awarii w połowie przebiegu (advisory xact lock zwalnia się z transakcją).
+**Nie wchodzi w zakres:** zmiana algorytmu dialera, nowe tryby (predictive), limity per tenant (BE-195).
+**Zależności:** `Zależy od` BE-171 ✅; `Blokuje` brak; powiązane: BE-156 ✅, BE-159 ✅ (EPIC-32; ✅ 2026-11-07 — warunkowy przydział kontaktu `assignIfQueued` gotowy, BE-173 obejmuje tylko przydział agenta w dialerze i blokadę między instancjami).
+**Dopisek (tura 77, BE-171 ✅/BE-172 ✅):** ODBLOKOWANY — BE-171 ✅ i BE-172 ✅ (ShedLock 6.10.0, `ShedLockConfig`). To jedyny pozostały ticket fazy 0 ShedLock: 2 metody klasy T (`ProgressiveDialerServiceImpl#pollAvailableAgents`, `RoutingServiceImpl#pollAvailableAgents`) świadomie zostały bez `@SchedulerLock` w BE-172 (inwentarz 24 = 22 × S + 2 × T, I = 0; tabela w `documentation/tech/04-backend.md` §4.6). Blokada ma być na poziomie kampanii/kolejki, nie globalna.
+**Dopisek (tura 78, ✅):** ZAMKNIĘTY. Follow-upy (wyniki CR i analizy): **BE-230** ⬜ P0 (wyłączność agenta routing PHONE ↔ dialer ↔ dwie kolejki; bramka >1 replika), **BE-231** ⬜ (inbound PHONE `QUEUED` bez `queue_id`), **BE-232** ⬜ (klucz idempotencji `initiateCall`). Migracja: **DB-100** ✅ (V151).
+**Notatka wykonania (2026-11-14, tura 78):** **Dialer:** `pg_try_advisory_xact_lock(int,int)` per kampania (przestrzeń `AdvisoryLockKeys.NAMESPACE_DIALER_CAMPAIGN`, klucz `hashtext(campaignId)`) w KRÓTKIEJ transakcji claim; po niej blokada per agent (`AdvisoryLockKeys.AGENT_ASSIGNMENT_LOCK_SQL`, wspólna z `ContactRepository#assignIfQueued`), ponowna weryfikacja „agent wolny” i warunkowy UPDATE `DIALING` z `campaign_contact.dialing_agent_id` (nowa kolumna, V151/DB-100); telefonia (`initiateCall`) poza transakcją; błąd zapisu stanu po udanym `initiateCall` → `NO_ANSWER`/`NOT_REACHED` + log `dialer.call_state_lost`; `revertDialingToPending` tylko z `DIALING`. Wybór mechanizmu (zakres ticketu: ShedLock vs advisory xact lock): dialer = advisory xact lock (zgodny z PgBouncer transaction, BE-181; zwalnia się z transakcją — brak lock leak); blokada kampanii służy USZEREGOWANIU, a poprawność zapewniają: `FOR UPDATE SKIP LOCKED` + warunkowy `DIALING` + blokada per agent + token Redis 60 s. **Routing:** ShedLock programowy per kolejka `RoutingQueue_<queueId>` (`RoutingQueueLock`), wspólny deadline oczekiwania przebiegu event-driven. **Nowy job `OrphanedDialingReaper`** (`@Scheduled` co 5 min + `@SchedulerLock`, `stale-after` 10 min): kontakt żywy → zostaw, zamknięty → `NO_ANSWER`/`NOT_REACHED`, brak kontaktu → `PENDING` i `attempt - 1`. **Metryka** `scheduler.lock.skipped{type}`. **Inwentarz `@Scheduled`: 25 metod** (23 × S + 2 × T zrealizowane per kampania/kolejka) — `documentation/tech/04-backend.md` §4.6, `ARCHITECTURE.md` §8.6. **Testy:** `ProgressiveDialerCampaignLockIntegrationTest` (wyścig 2 instancji, fake-Redis „zawsze true”, EXPLAIN V151), `RoutingQueueLockIntegrationTest` (test kontrolny bez blokady → podwójny przydział), `OrphanedDialingReaperIntegrationTest` (rola bez BYPASSRLS, 2 tenanty, izolacja błędów), `CampaignContactDialingAgentIntegrationTest`. **Bramka „>1 replika backendu” po turze 78:** wymaga jeszcze BE-175 (broker współdzielony, opcja B wg ADR-14) i BE-230 (wyłączność agenta routing PHONE ↔ dialer ↔ dwie kolejki); BE-173 ✅ i BE-179 ✅ spełnione.
+
+### BE-174 – ADR-14: broker WebSocket dla wielu instancji (RabbitMQ STOMP relay vs alternatywa) – spike + decyzja
+
+**Typ:** Design / ADR (Backend, WebSocket)
+**Priorytet:** Must Have (P0)
+**Złożoność:** S/M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-11-14, tura 78; gałąź `feature/epic33-routing-locks-and-ws-adr` (z `develop` ace01a47), niezacommitowane; wykonawca `architecture-designer` (+ `backend-dev-expert` — spike); ADR-14 w `ARCHITECTURE.md` §11.14 (wskaźnik w §9), status „Zaakceptowany (właściciel, 2026-11-13) — opcja B: Redis pub/sub → lokalny SimpleBroker”; raport spike’a `documentation/tech/adr-14-ws-broker-spike.md`) — odblokował BE-175
+**Blokuje:** BE-175 (odblokowany ✅)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `architecture-designer` (+ `backend-dev-expert` dla spike’a)
+
+**Opis:** `WebSocketConfig.java:69` używa `registry.enableSimpleBroker("/topic", "/user")` — broker w pamięci jednej instancji: zdarzenie wysłane przez `SimpMessagingTemplate` (`WebSocketEventBroadcasterImpl`) dociera tylko do sesji podpiętych do TEJ instancji. Ticket rozstrzyga rozwiązanie i zapisuje je jako ADR-14 w `ARCHITECTURE.md` (§9; ostatni istniejący to ADR-13).
+
+**Opcje do oceny (każda z wynikiem pomiaru/spike’a):** (A) `enableStompBrokerRelay` do RabbitMQ z pluginem `rabbitmq_stomp` (RabbitMQ już jest w stosie, ADR-03; wymaga włączenia pluginu — dziś brak w `docker-compose.yml`; klaster RabbitMQ z DEPLOYMENT.md §20); (B) własny relay przez Redis pub/sub (Redis już jest, ADR-04) z `SimpUserRegistry` rozgłaszanym między instancjami; (C) osobny serwis gatewayowy WS (większy koszt, na później). Kryteria wyboru: obsługa destynacji `/user/...` (adresowanie do konkretnego agenta) i `/topic/...`, uwierzytelnianie (`WebSocketAuthInterceptor`), autoryzacja subskrypcji per tenant (brak wycieku `/topic` między tenantami), opóźnienie, zachowanie przy restarcie brokera, koszt operacyjny.
+
+**Kryteria akceptacji:**
+- [x] ADR-14 w `ARCHITECTURE.md` (kontekst, opcje A/B/C, decyzja, konsekwencje) zatwierdzony przez właściciela
+- [x] Spike potwierdza dla wybranej opcji: dostarczenie `/user/{id}/...` z instancji A do sesji na instancji B oraz izolację tenantów w nazwach destynacji
+- [x] Zmierzone opóźnienie dostarczenia (p50/p95) i zużycie zasobów brokera przy 500 symulowanych sesjach — liczby w ADR
+- [x] Wymagania dla BE-175 (konfiguracja, pluginy, credentials systemowe, TLS) wyliczone
+
+**Ryzyka:** (R1) relay STOMP RabbitMQ ma inną semantykę `/user` niż broker prosty (wymaga `setUserDestinationBroadcast`/`setUserRegistryBroadcast` lub kolejek per użytkownik); (R2) plugin STOMP zwiększa liczbę połączeń do RabbitMQ (limity deskryptorów).
+**Nie wchodzi w zakres:** implementacja (BE-175), zmiany FE.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-175.
+**Dopisek (tura 74, BE-210 ✅):** rejestr obecności agenta (`AgentPresenceRegistry`, Redis) jest zasilany lokalnymi zdarzeniami Spring (`SessionConnectedEvent`/`SessionSubscribeEvent`/`SessionDisconnectEvent`) w `AgentPresenceEventListener`. ADR-14 musi rozstrzygnąć, jak te zdarzenia docierają przy brokerze zewnętrznym (relay STOMP: CONNECT/DISCONNECT widzi broker, nie instancja aplikacji — wymagane zdarzenia brokera/advisory albo przeniesienie źródła na heartbeat `/app/ping`). Powiązane: BE-210, BE-217.
+**Dopisek (tura 78, ✅):** ZAMKNIĘTY — ADR-14 zatwierdzony przez właściciela 2026-11-13: **opcja B (Redis pub/sub → lokalny SimpleBroker)**. Zakres BE-175 zmieniony (zob. tam); BE-176 dostosowany (2 konteksty + Redis/Postgres Testcontainers). Spike wykrył lukę bezpieczeństwa (brak autoryzacji SUBSCRIBE/SEND, spoofing zdarzeń przez SEND na `/topic`) → **BE-229** ✅ (P0, zamknięty w tej samej turze); dalsze wyniki: BE-233, BE-234, BE-235.
+**Notatka wykonania (2026-11-14, tura 78):** spike: 500 sesji, 2 instancje; opóźnienie dostarczenia p50/p95: stan dzisiejszy (SimpleBroker, 1 instancja) 50,9 / 204,8 ms; **A** relay RabbitMQ STOMP 137 / 390,5 ms; **B** Redis pub/sub 34,5 / 402,8 ms. Opcja A: restart brokera zrywa WSZYSTKIE sesje (~35 s, burza reconnectów), RabbitMQ odrzuca `/` w nazwach topiców (→ zmiana nazw destynacji w FE), ok. 0,8 MB i 1 deskryptor pliku na sesję; opcja B: Redis ok. 4 MB, zero zmian w FE, kontrakty destynacji bez zmian. **Otwarte pytania ADR (nierozstrzygnięte przez właściciela):** obwiednia docelowa ok. 5 000 sesji / 2–5 instancji i test 5 000 sesji w BE-175 (pyt. 3 — decyzja właściciela nadal otwarta).
+
+### BE-175 – WebSocket: przejście na broker zewnętrzny (STOMP relay) zgodnie z ADR-14
+
+**Typ:** Infrastructure / Feature (Backend, WebSocket)
+**Priorytet:** Must Have (P0)
+**Złożoność:** L
+**Zależy od:** BE-174 ✅
+**Status:** ✅ Ukończone (2026-11-14, tura 79; gałąź `feature/epic33-ws-fanout-agent-exclusivity` (z `develop` 66f67f48), niezacommitowane; zakres wg ADR-14 opcja B zamiast relay STOMP; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR „Review BE-175 + BE-176” → „Re-review BE-175 + BE-176” (2026-11-14) 4/5 → 4,5/5, 0 must-fix, poprawki S-A, S-B, S-C naniesione; `mvn verify` 3595 testów, 0 F / 0 E / 1 pominięty) — odblokował BE-176 ✅; zamknął pierwszą połowę bramki „>1 replika” (druga: BE-230 ✅)
+**Blokuje:** BE-176, BE-187, FE-155
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Zastąpienie `enableSimpleBroker("/topic", "/user")` w `WebSocketConfig` rozwiązaniem z ADR-14 (domyślnie: `enableStompBrokerRelay("/topic", "/queue")` na RabbitMQ). Zachowanie dotychczasowych kontraktów destynacji używanych przez FE (`websocket.service.ts`) i `WebSocketEventBroadcaster`. Konfiguracja wyłączalna flagą (profil `dev`/`local-demo` może dalej używać brokera prostego, żeby nie wymagać pluginu lokalnie — decyzja w ADR).
+
+**ZMIANA ZAKRESU (tura 78, ADR-14 ✅ — opcja B: Redis pub/sub → lokalny SimpleBroker):** poniższy „Opis”, „Zakres” i kryteria dotyczące relay STOMP/RabbitMQ (plugin `rabbitmq_stomp`, `enableStompBrokerRelay`, użytkownik „relay”, `/actuator/health` relay) są NIEAKTUALNE — zastępuje je „Dopisek (tura 78)” na końcu ticketu.
+
+**Zakres:**
+- Włączenie pluginu STOMP w `docker-compose.yml` i `docker-compose.local-demo.yml` (`enabled_plugins`) oraz w dokumentacji klastra RabbitMQ (DEPLOYMENT.md §20); osobny użytkownik RabbitMQ „relay” z minimalnymi uprawnieniami (vhost, hasło w `.env`, nie w repo).
+- `WebSocketConfig`: parametry relay (host, port 61613, login/passcode, heartbeat, `setUserDestinationBroadcast`/`setUserRegistryBroadcast` jeśli wymagane), konfiguracja przez właściwości.
+- `WebSocketAuthInterceptor` i autoryzacja subskrypcji `/topic/tenant/{tenantId}/...` działają bez zmian kontraktu; test negatywny: agent tenanta A nie subskrybuje destynacji tenanta B.
+- Zachowanie przy utracie połączenia z brokerem: backend nie przechodzi w stan „zdrowy” bez relay (wskaźnik w `/actuator/health`), logowanie, ponowne połączenie.
+- Aktualizacja `SupervisorMetricsService` lub innych nadawców tylko jeśli ADR tego wymaga.
+
+**Kryteria akceptacji:**
+- [ ] Brak `enableSimpleBroker` w profilu `prod`; konfiguracja relay parametryzowana
+- [ ] Wszystkie dotychczasowe zdarzenia WS (`AGENT_STATUS_CHANGED`, `CONTACT_MESSAGE_RECEIVED`, powiadomienia o połączeniu, metryki supervisora) docierają do klienta przy pojedynczej instancji (regresja: istniejące testy WS zielone)
+- [ ] Health relay w `/actuator/health`; po restarcie RabbitMQ backend odnawia relay bez restartu aplikacji (test ręczny + opis w DEPLOYMENT.md)
+- [ ] Test izolacji tenantów (subskrypcja cudzego `/topic` odrzucona)
+- [ ] Przepustowość: 500 sesji, 10 zdarzeń/s/tenant bez utraty (wynik pomiaru w tickecie)
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) rozjazd local-demo vs prod (różne brokery) — mitygacja: BE-176 uruchamia test na relay także lokalnie; (R2) `heartbeatIncoming: 0` po stronie FE (zob. FE-155); (R3) autoryzacja subskrypcji działa tylko na `inboundChannel` — upewnić się, że relay nie omija `ChannelInterceptor`.
+**Nie wchodzi w zakres:** test między-instancyjny (BE-176), zmiany FE (FE-155), klaster RabbitMQ (infrastruktura DEPLOYMENT.md).
+**Zależności:** `Zależy od` BE-174 ✅; `Blokuje` BE-176 ✅, BE-187, FE-155; powiązane: BE-229 ✅, BE-230 ✅ (druga część bramki >1 replika, zamknięta w turze 79), BE-241, BE-242, BE-243, BE-184, BE-233, BE-179 ✅.
+**Dopisek (tura 74, BE-210 ✅):** po przejściu na relay STOMP `AgentPresenceEventListener` (BE-210 ✅) przestanie widzieć CONNECT/DISCONNECT sesji — kryterium akceptacji: zdarzenia obecności zasilane z brokera (lub odnowa wyłącznie przez `/app/ping` z FE-164 ✅), test regresji karencji 90 s przy brokerze zewnętrznym. Powiązane: BE-210, BE-217, FE-155.
+**Dopisek (tura 77, BE-171 ✅/BE-172 ✅):** TWARDA BRAMKA WDROŻENIOWA — ten ticket ją zamyka (razem z BE-179): więcej niż 1 replika backendu dopiero po BE-175 (broker współdzielony) i BE-179 — joby publikujące WS przez `SimpleBroker` (`SupervisorMetricsService`, `WaitTimeEstimationServiceImpl`, `ContactAssignmentMonitor`; pośrednio `AgentBreakActivator`, `AgentPresenceSweeper`) dostarczą zdarzenia tylko sesjom na replice-zwycięzcy blokady ShedLock; `WaitTimeEstimationServiceImpl.lastKnownAgentCounts` jest lokalny (BE-179). Wdrożenie: migracja V149 przed nową wersją aplikacji; rolling deploy ze starą wersją bez ShedLock może chwilowo dublować joby.
+**Dopisek (tura 78, BE-174 ✅ — ZAKRES ZMIENIONY, opcja B wg ADR-14 §11.14):** zamiast relay STOMP na RabbitMQ: `WebSocketEventBroadcasterImpl` publikuje KOPERTĘ zdarzenia na kanał Redis, subskrybent na KAŻDEJ instancji wykonuje lokalne `convertAndSend` do własnego `SimpleBroker` (broker prosty zostaje; brak pluginu STOMP, brak zmian `docker-compose`). Wymagania z ADR-14 (a–c) i doprecyzowania ticketu (d–g): (a) reużycie `RedisMessageListenerContainer`/`PubSubListenerContainer` z BE-179 ✅ (`PubSubListenerContainerSupervisor`, bez autostartu, recovery 5 s) z rozstrzygnięciem EXECUTORA (dziś ograniczona pula 2 wątków + kolejka 256 — dla fan-outu WS zwymiarować/oddzielić) i KOLEJNOŚCI dostarczania zdarzeń na jedną sesję; (b) metryki `ws.fanout.*` (opublikowane, dostarczone lokalnie, odrzucone, opóźnienie); (c) destynacje BEZ ZMIAN (`/topic/...`, `/user/...`) — brak zmian FE; (d) [doprecyzowanie] autoryzacja subskrypcji z BE-229 ✅ działa na `inboundChannel` instancji i nie może być omijana przez fan-out (koperta powinna nieść `tenantId`; test izolacji tenantów); (e) [doprecyzowanie] utrata Redis nie zrywa sesji WS na instancji (zdarzenia między instancjami wstrzymane do powrotu Redis) — test; (f) test 5 000 sesji / 2–5 instancji z pyt. 3 ADR (obwiednia — decyzja właściciela otwarta); (g) kryterium „`enableSimpleBroker` nieobecny w `prod`” z oryginału NIE obowiązuje. Zachować: obecność agenta (`AgentPresenceEventListener`, BE-210 ✅) widzi CONNECT/DISCONNECT lokalnie — przy opcji B nie wymaga zdarzeń brokera (dopisek tury 74 w tym ticketcie nieaktualny co do relay). **Bramka „>1 replika backendu” po turze 78:** wymaga jeszcze BE-175 (broker współdzielony, opcja B wg ADR-14) i BE-230 (wyłączność agenta routing PHONE ↔ dialer ↔ dwie kolejki); BE-173 ✅ i BE-179 ✅ spełnione. Powiązane: BE-176, BE-179 ✅, BE-229 ✅, BE-233, BE-234, FE-155.
+**Kryteria akceptacji wg opcji B (tura 79; zastępują nieaktualne kryteria relay STOMP powyżej, które zostają jako zapis historyczny):**
+- [x] Koperta zdarzenia publikowana na kanał Redis `cc:ws:fanout:<env>`; subskrybent na KAŻDEJ instancji wykonuje lokalne `convertAndSend` do własnego SimpleBrokera; destynacje bez zmian (brak zmian FE)
+- [x] Wszystkie dotychczasowe zdarzenia WS docierają do klienta przy pojedynczej instancji (istniejące testy WS zielone)
+- [x] Walidacja odbiorcy: allow-lista destynacji (`StompDestinations`, wspólna z BE-229) i tenant; user-topic wymaga lokalnej sesji i zgodnego tenanta; sfałszowane koperty odrzucane (metryki `ws.fanout.*`)
+- [x] Utrata Redis nie zrywa sesji WS; po powrocie Redis fan-out wznawia się bez restartu aplikacji (`PubSubListenerContainerSupervisor` z BE-179 ✅); `WebSocketFanoutHealthIndicator`
+- [x] Kolejność dostarczania per sesja (`setPreservePublishOrder(true)`), budżet bajtowy publishera 32 MiB, drain przy shutdown
+- [x] Bramka `WebSocketOncePerWindowGate` (Redis `SET NX`, klucz `ws:once:<env>:…`) dla okresowego `QUEUE_AGENT_UPDATE` z pollu routingu (poprawki S-A, S-B, S-C z re-review)
+- [x] RabbitMQ relay (`RabbitToWebSocketRelay`, competing consumers) bez zmian
+- [x] Test między-instancyjny (BE-176 ✅)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+- [ ] Przepustowość 500 sesji / 10 zdarzeń/s/tenant oraz test 5 000 sesji (ADR-14 pyt. 3) — NIE wykonane w tym tickecie; przeniesione do BE-184 (pytanie 3 czeka na decyzję właściciela)
+- [ ] Weryfikacja ręczna na local-demo (przebudowa `cc-backend`, ustawienie `WEBSOCKET_FANOUT_ENV`) — NIE wykonana; akcja po merge (zob. PROGRESS.md)
+**Notatka wykonania (2026-11-14, tura 79):** klasy `WebSocketFanoutPublisher`, `WebSocketFanoutSubscriber`, `WebSocketLocalDispatcher`, `WebSocketFanoutEnvelope`, `WebSocketFanoutMetrics`, `WebSocketFanoutProperties`, `WebSocketFanoutHealthIndicator`, `WebSocketFanoutConfig`; `StompDestinations` jako wspólna allow-lista z BE-229. Kanał `cc:ws:fanout:<env>` (środowisko z `WEBSOCKET_FANOUT_ENV`; domyślnie pierwszy aktywny profil — dwa środowiska z tym samym profilem na wspólnym Redis wymagają jawnej wartości, opis w DEPLOYMENT.md). Pozostałe uwagi z re-review → BE-241 (limit bufora pub/sub, ACL, alerty), BE-242 (HMAC koperty), BE-243 (gauge dispatchu, `degraded`/`queueSize`, budżet bajtowy odbiorcy, walidacja payloadu), BE-184 (koszt `preservePublishOrder`, przepustowość 1 wątku dispatchu, 5 000 sesji).
+
+### BE-176 – Test między-instancyjny WebSocket: 2 instancje backendu + wspólny broker (Testcontainers)
+
+**Typ:** Testing (Backend, integracyjny)
+**Priorytet:** Must Have (P0)
+**Złożoność:** M
+**Zależy od:** BE-175, BE-171 ✅
+**Status:** ✅ Ukończone (2026-11-14, tura 79; gałąź `feature/epic33-ws-fanout-agent-exclusivity`, niezacommitowane; wykonawca `test-suite-expert`; `WebSocketFanoutCrossInstanceIntegrationTest`; CR „Review BE-175 + BE-176” → „Re-review BE-175 + BE-176” 4,5/5; z ODSTĘPSTWAMI wypisanymi w „Notatce wykonania”)
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `test-suite-expert`
+
+**Opis:** Dowód, że zdarzenia WS przechodzą między instancjami. Test uruchamia 2 konteksty Spring (różne porty) na wspólnym Postgres/Redis/RabbitMQ (Testcontainers), łączy klientów STOMP z różnymi instancjami i sprawdza dostarczenie zdarzeń.
+
+**Kryteria akceptacji:**
+- [x] Zdarzenie wysłane przez instancję A (`WebSocketEventBroadcaster`) dociera do sesji agenta podpiętej do instancji B (`/user/...` i `/topic/...`) — user topic i tenant topics
+- [x] Zdarzenie dla agenta bez sesji nie powoduje błędu; po reconnect agent nie dostaje zdarzeń „z przeszłości” (świadoma semantyka: bez odtwarzania, zob. FE-152)
+- [x] Zdarzenia nie wyciekają między tenantami (sfałszowane koperty odrzucane)
+- [ ] `SupervisorMetricsService` publikuje raz na interwał mimo 2 instancji (współpraca z BE-171/BE-172) — ODSTĘPSTWO: NIE wykonane; test na 2 instancjach z Postgresem i wspólnym ShedLockiem → BE-243; w IT pokryta jest bramka „raz na okno” dla pollu routingu (`WebSocketOncePerWindowGate`)
+- [x] Test odporności: awaria i powrót Redis w trakcie testu → fan-out wznawia się w limicie czasowym, sesje nie są zrywane (zamiast „restart brokera”, opcja B)
+- [x] Test uruchamiany w zwykłym `mvn verify -pl app` (bez osobnego profilu)
+
+**Ryzyka:** (R1) czas i niestabilność testów z Testcontainers + 2 kontekstami; (R2) konkurencja portów.
+**Nie wchodzi w zakres:** obciążenie (BE-184), testy FE.
+**Zależności:** `Zależy od` BE-175 ✅, BE-171 ✅; `Blokuje` brak; powiązane: BE-243 (dopełnienie odstępstw), BE-184 (5 000 sesji).
+**Dopisek (tura 77, BE-171 ✅):** zależność od BE-171 spełniona (ShedLock; singleton publikacji metryk WS). Pozostaje BE-175. Test między-instancyjny powinien objąć także joby publikujące przez broker (zob. bramka wdrożeniowa w BE-175).
+**Dopisek (tura 78, ADR-14 ✅ opcja B; BE-174 ✅):** test dostosowany do opcji B — 2 konteksty Spring (różne porty) na wspólnych kontenerach **Postgres + Redis** (Testcontainers); RabbitMQ potrzebny tylko, jeśli kontekst go wymaga do startu (np. `RabbitToWebSocketRelay`), NIE jako broker STOMP. Asercje: zdarzenie z instancji A (`WebSocketEventBroadcaster` → kanał Redis) dociera do sesji na instancji B (`/user/...` i `/topic/...`); brak wycieku między tenantami; restart/utrata Redis w trakcie testu → po powrocie fan-out wznawia się bez restartu aplikacji (zamiast „restart brokera zrywa sesje”); korzystać z `PubSubListenerContainerSupervisor` z BE-179 ✅ i infrastruktury `FullApplicationContextStartupTest` z BE-227 ✅ (kontenery `support/RabbitMqTestContainer`, `support/ClickHouseTestContainer`). Test z BE-229 ✅ (`StompSubscribeAuthorizationE2ETest`) pokrywa autoryzację na jednej instancji; tu — między instancjami. Powiązane: BE-175 (zakres zmieniony), BE-229 ✅, BE-174 ✅.
+**Notatka wykonania (2026-11-14, tura 79):** `WebSocketFanoutCrossInstanceIntegrationTest` — 2–3 konteksty Spring na wspólnym Redis (Testcontainers), prawdziwy STOMP + JWT, `TcpForwarder` do symulacji awarii Redis. **Kryteria ZAMKNIĘTE:** (1) A→B dla user topic i tenant topics; (2) brak odtwarzania zdarzeń po reconnect; (3) brak wycieku między tenantami; (4) sfałszowane koperty odrzucane; (5) awaria i powrót Redis; (6) `websocket.fanout.enabled=false`; (7) „raz na okno” dla okresowego snapshotu z pollu routingu; (8) test uruchamiany w zwykłym `verify`. **ODSTĘPSTWA (nie zamknięte):** (a) IT bez Postgresa (konteksty nie współdzielą bazy); (b) brak testu „`SupervisorMetricsService` publikuje raz na interwał” na 2 instancjach (wymaga Postgresa i wspólnego ShedLocka) → BE-243; (c) relay RabbitMQ (`RabbitToWebSocketRelay`) nie testowany między instancjami; (d) test 5 000 sesji przeniesiony do BE-184 (ADR-14 pyt. 3 czeka na właściciela).
+
+### BE-177 – IVR: stan `pendingConference*`/`pendingQueueTransfer*` z pamięci JVM do Redis (klucz po CallSid)
+
+**Typ:** Refactor / Infrastructure (Backend, telefonia)
+**Priorytet:** Must Have (P0)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-11-19, tura 80; gałąź `feature/epic33-ivr-plugins-ws-error-code` (z `develop` 42fa40f0), niezacommitowane; wykonawca `backend-dev-expert`; CR „Review/Re-review: BE-177 + BE-236” w `CR-BACKEND.md` 3,5/5 → 4,5/5, nity; pełny `mvn verify -pl app` (JDK 21): 3730 testów, 0 F / 0 E / 1 pominięty) — bramka „>1 replika” po BE-177: IVR spełnione
+**Blokuje:** brak; powiązane: BE-184 (pomiar N1)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `IvrEngineServiceImpl` trzyma stan transferów w `ConcurrentHashMap`: `pendingConferenceContactId`, `pendingConferenceQueueId` (UUID) i `pendingQueueTransferPrompt` (linie ok. 51–60), usuwane przez `remove(callId)` (ok. 457–462, 564–565). Webhook Twilio kolejnego kroku może trafić na inną instancję niż ten, który zapisał stan — wtedy transfer konferencyjny/kolejkowy gubi kontekst. Rozwiązanie: Redis (już używany do sesji agentów, `RedisConfig`) z kluczem `ivr:pending:<typ>:<callSid>` i TTL (np. 15–30 min, parametryzowany) ALBO sticky routing po `CallSid` (alternatywa — wymaga LB; mniej odporna na restart i rolling deploy; domyślnie Redis).
+
+**Zakres:**
+- Wydzielenie interfejsu `IvrPendingStateStore` (implementacja Redis; implementacja in-memory tylko dla testów jednostkowych), atomowe `getAndDelete` (`GETDEL`) zastępujące `remove`.
+- Klucze zawierają `tenantId` w prefiksie lub wartości; brak PII (tylko UUID); TTL zabezpiecza przed wyciekiem kluczy przy porzuconej rozmowie.
+- Inwentarz pozostałych pól stanowych w klasach IVR/telefonii (grep po `ConcurrentHashMap`/`static` w `domain/ivr`, `domain/telephony`) — wynik w notatce; nowe tickety tylko dla znalezisk ponad zakres.
+
+**Kryteria akceptacji:**
+- [x] Brak `ConcurrentHashMap` ze stanem rozmowy w `IvrEngineServiceImpl`
+- [x] Test integracyjny (Redis Testcontainers): zapis przez instancję A, odczyt+usunięcie przez instancję B; powtórny odczyt zwraca pusty wynik (jednorazowość)
+- [x] Test TTL: wygaśnięcie klucza → ścieżka awaryjna (dotychczasowe zachowanie przy braku stanu) bez wyjątku
+- [x] Brak regresji istniejących testów IVR; transfer konferencyjny i do kolejki działają (test ręczny w local-demo lub ścieżka zasymulowana webhookami)
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) niedostępność Redis = utrata kontekstu transferu (dziś niemożliwa) — zachowanie awaryjne i log ERROR; (R2) wyścig `GETDEL` przy duplikacie webhooka Twilio (retry) — drugi odczyt pusty, obsłużyć idempotentnie.
+**Nie wchodzi w zakres:** BE-178/BE-179 (inne stany), migracja sesji agentów (już w Redis).
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-178 ✅, BE-184 (pomiar GETDEL zapowiedzi audio).
+**Notatka wykonania (2026-11-19, tura 80):** (1) `IvrPendingStateStore` (interfejs; in-memory tylko w testach: `InMemoryIvrPendingStateStore`), `RedisIvrPendingStateStore`, `IvrPendingStateUnavailableException`; 5 map `ConcurrentHashMap` zastąpionych (`pendingConference*`, `pendingQueueTransferPrompt`, `pendingHangupPrompt`, `pendingPlayAudioPrompt`). (2) **ODSTĘPSTWO od ticketu:** klucze `ivr:pending:<typ>:<tenantId>:<callSid>` — `tenantId` w KLUCZU (izolacja tenantów, CR S3), nie tylko w wartości; jednorazowy odczyt `GETDEL`; TTL domyślnie 2 min (`DEFAULT_TTL` w kodzie, nadpisywalny `IVR_PENDING_STATE_TTL`) zamiast 15–30 min z opisu — webhook następnego kroku przychodzi w sekundach. (3) Odczyt fail-open (brak stanu/Redis → dotychczasowa ścieżka awaryjna + log), zapis konferencji fail-closed PRZED publikacją RabbitMQ, `discardConference` w catch; fallback TwiML zapisuje stan z kolejką domyślną; `deleteSession` w osobnym try. (4) Prompt może zawierać dane z `COLLECT_DTMF` — opis PII w klasie poprawiony (nie „tylko UUID”). (5) Testy: `RedisIvrPendingStateStoreIntegrationTest` (Redis Testcontainers: A→B, jednorazowość, TTL), `IvrEngineServiceTest`, `IvrEngineServiceVoicebotTest`. **Follow-upy:** N1 — GETDEL zapowiedzi audio przy każdym webhooku DTMF → pomiar w BE-184; timer DTMF w trybie nie-TwiML pozostaje w JVM (niskie ryzyko, bez ticketu).
+
+### BE-178 – Wtyczki (EPIC-28): synchronizacja `PluginRegistry`/`PluginRuntimeManager`/`CircuitBreakerState` między instancjami
+
+**Typ:** Infrastructure (Backend, plugin runtime)
+**Priorytet:** Must Have (P0)
+**Złożoność:** L
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-11-19, tura 80; niezacommitowane; wykonawca `backend-dev-expert`; pełny `mvn clean verify -pl app` (JDK 21): 3730 testów, 0 F / 0 E / 1 pominięty, końcowy `/verify` tury 80) — bramka „>1 replika” po BE-178: wtyczki spełnione; BE-177 (IVR) ✅ zamknięty w tej samej turze; w EPIC-33 zostają BE-233 i BE-228 (Should)
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `architecture-designer` dla decyzji)
+
+**Opis:** Wtyczki działają in-process w izolowanych ClassLoaderach (ADR-09). `PluginRegistryImpl` (`byTenantAndExtensionPoint`, ok. linii 27) i `PluginRuntimeManagerImpl` (`activeHandles`, ok. linii 82) są stanem LOKALNYM instancji; `CircuitBreakerState` (`consecutiveFailuresByInstallation`, ok. linii 41) zlicza błędy per instancja. Instalacja/odinstalowanie/odwołanie (`REVOKED`) wtyczki zrealizowane na instancji A nie zmienia stanu instancji B. Ponadto `PluginInvocationConsumer` (RabbitMQ) może odebrać wywołanie na instancji, która nie ma załadowanego handle. Ticket zapewnia spójność.
+
+**Zakres:**
+- Źródło prawdy = baza (instalacje w DB); każda instancja przy starcie ładuje aktywne instalacje (`PluginRuntimeManagerImpl`), a zmiany cyklu życia są rozgłaszane zdarzeniem RabbitMQ (exchange fanout/kolejka per instancja) lub Redis pub/sub; odbiorca ładuje/zwalnia handle.
+- Lazy-load w ścieżce wywołania: brak handle → próba załadowania z DB zamiast błędu (z ochroną przed burzą ładowań).
+- `CircuitBreakerState`: decyzja i implementacja — licznik w Redis (wspólny stan otwarcia obwodu) albo świadomie per instancja z dokumentacją semantyki; domyślnie wspólny stan otwarcia/zamknięcia (kill-switch `REVOKED` musi działać globalnie i natychmiast).
+- `lifecycleExecutor = Executors.newCachedThreadPool(...)` (ok. linii 71): ograniczenie liczby wątków (zob. BE-180 — tu tylko przypisanie właściwości, jeśli BE-180 nie jest gotowy).
+
+**Kryteria akceptacji:**
+- [x] Odwołanie wtyczki (`REVOKED`) na instancji A zatrzymuje wywołania na instancji B w ≤ 5 s (test integracyjny, 2 konteksty)
+- [x] Nowa instancja startująca po instalacji wtyczek ma poprawny rejestr (test: instalacja przed startem drugiej instancji)
+- [x] Wywołanie dostarczone przez RabbitMQ do instancji bez handle kończy się załadowaniem handle i sukcesem lub kontrolowanym błędem, nie wyjątkiem 500
+- [x] Otwarcie obwodu (circuit breaker) widoczne dla wszystkich instancji albo udokumentowane inaczej (decyzja zapisana w ADR/notatce)
+- [x] Izolacja tenantów zachowana (klucze zawierają `tenantId`)
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) ClassLoader per instancja = pamięć × liczba instancji (limit heap, zob. BE-180); (R2) pobieranie JAR z MinIO (`downloadJarToLocalCache`) na każdej instancji — lokalny cache dysku w kontenerach efemerycznych; (R3) rozbieżność wersji wtyczki podczas rolling deploy.
+**Nie wchodzi w zakres:** przeniesienie wtyczek do osobnego procesu (odrzucone w ADR-09), zmiany SDK `plugin-sdk`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-180 (decyzja 5), BE-187; follow-upy: BE-244, BE-245, BE-246, BE-247 (S5, decyzja właściciela), BE-175 ✅/BE-242 (HMAC).
+
+**Notatka wykonania (2026-11-19, tura 80):** (1) **Model:** DB = źródło prawdy; Redis pub/sub `cc:plugin:sync:<env>` (`PluginSyncBus`, dedykowany kontener 1 wątek + supervisor, id instancji, ignorowanie własnych zdarzeń, metryki `plugin.sync.*`) niesie wyłącznie podpowiedzi `INSTALLATION_CHANGED`/`VERSION_REVOKED`/`CIRCUIT_OPENED|CLOSED` (same identyfikatory); odbiorca czyta DB (stan, nie delta). Publikacja po commicie DB w `PluginAdminController`/`PluginRevokeController`. (2) **Rekoncyliacja** `PluginRuntimeSyncServiceImpl#syncTick` na KAŻDEJ instancji, świadomie BEZ ShedLock (klasa I, wiersz #26 w `04-backend.md` §4.6 + wyjątek w `SchedulerLockCoverageTest`), co 30 s i po (re)subskrypcji kanału; karencja 60 s WYŁĄCZNIE dla handle załadowanych poza serwisem sync (admin `enable` ładuje przed flagą w DB; handle załadowany przez rekoncyliację/lazy jest zwalniany bez karencji), odwołana wersja bez karencji. (3) **Kill switch:** `unloadByVersion` dwufazowe (rejestr, potem `onDeactivate`) + lokalny zbiór odwołanych wersji (wyścig z `load()` w toku); `unload()` wyrejestrowuje PRZED `onDeactivate`; opóźnienie: ms normalnie, <= 30 s przy zgubionym zdarzeniu. (4) **Circuit breaker:** licznik lokalny + propagacja OPEN/CLOSED, reset przy zmianie instalacji przez admina; bez adopcji `DEGRADED` z DB (brak half-open). (5) **Konsument RabbitMQ:** pusty lookup -> `ensureTenantLoaded` (leniwie z DB, cooldown per tenant, backoff błędów, single-flight) -> ponowny lookup; niezaładowalna instalacja = kontrolowany `FAILED` w logu + ack (bez requeue); ścieżki z budżetem 2 s tylko `requestTenantSync` w tle. (6) `lifecycleExecutor` ograniczony (`plugins.lifecycle.max-threads`, 16); `PluginRegistryImpl` na `CopyOnWriteArrayList`; `load()` idempotentne. Testy: `PluginRuntimeSyncCrossInstanceIntegrationTest` (3 konteksty + wspólny Redis z Testcontainers, 7 scenariuszy) + 5 klas jednostkowych; `FullApplicationContextStartupTest` (26 `@Scheduled`, 3 kontenery pub/sub, nowy test BE-178). Szczegóły: `documentation/tech/04-backend.md` §4.9, `ARCHITECTURE.md` ADR-09 (addendum).
+**Notatka wykonania — poprawki po CR (2026-11-19, tura 80 cd.):** M1 (bezwarunkowy `unregister` w wycofaniu `load()` + deterministyczny test przeplotu z wrapperem rejestru), S1 (blokada per instalacja + świeży odczyt DB w sekcji krytycznej, ładowanie tylko gdy nadal `enabled`, karencja tylko dla handle spoza serwisu, drugi `unload` po commicie w `disable`), S2 (weryfikacja pary tenant/instalacja względem handle, także zdarzenia obwodu; `ignored{reason}`), S3 (nieznana wersja nie jest potwierdzeniem; blokada z TTL i limitem przy awarii DB; trwałe wpisy tylko po potwierdzeniu), S4 (równoległa faza `onDeactivate`, rozdzielone wykonawcy zdarzeń/bulk/odwołań), S5 częściowo (cooldown EMPTY = interwał rekoncyliacji, jedna mapa handle na przebieg, metryka `plugin.sync.reconcile.duration`; pre-check tenantów z instalacjami -> follow-up, wymaga obejścia RLS), S6 (jeden wpis FAILED na instalację+punkt/60 s, tylko deklarowane punkty, stały `reason`), T1/T2 (replika `listener` bez ticka dowodzi ścieżki zdarzeń; replika `graceful` dowodzi karencji), nity (afterCommit, czyszczenie `TenantContext` w wątkach pul, kosmetyka). Follow-upy: kwarantanna timeoutów `onActivate`, HMAC koperty, half-open obwodu, propagacja `installationConfig`, pre-check kosztu rekoncyliacji.
+**Notatka wykonania — runda 2 CR (2026-11-19):** prawdziwy lock per `installationId` (`KeyedLocks`, wpis usuwany po zwolnieniu) zamiast 64 pasków w `PluginRuntimeSyncServiceImpl` i `PluginRuntimeManagerImpl` (koniec kolizji i flaky testu `disableEventIsNotBlockedBySlowLoad`); `tenantLocks` też sprzątane (R5); `syncLoaded` czyszczone w `installationChanged`/zdarzeniu (R1, karencja po ponownym enable); tymczasowy wpis odwołania wygasa wyłącznie przez TTL (Javadoc) a limit 256 stosowany po wyczyszczeniu wygasłych (R3). Architektura wykonawców: zdarzenia (szybka ścieżka), bulk (ładowania, przebieg okresowy), odwołania + pula `plugin-dispose`. Pełny `mvn verify -pl app` po rundzie 2 (JDK 21): 3730 testów, 0 F / 0 E / 1 pominięty. **Otwarte follow-upy:** S5 (koszt rekoncyliacji O(tenanci), pre-check poza RLS), N2 (kwarantanna timeoutów `onActivate`, rozróżnienie przepełnienia puli), N4 (half-open/TTL obwodu), N7 (propagacja zmiany `installationConfig`), HMAC koperty kanału (z BE-175), testy gałęzi `sync_queue_full`/`revoke_queue_full`, R2 (`dispose` w ścieżce `unload` zdarzeń na osobnym wykonawcy; bulk 1 wątek), R4 (deserializacja payloadu przed rate-limitem w konsumencie), R6 (komentarz: `installationChanged` z fazy afterCommit innej synchronizacji).
+**Decyzje właściciela ZAAKCEPTOWANE (2026-11-19, tura 80):** (1) CB: lokalny licznik + propagacja OPEN/CLOSED, bez adopcji `DEGRADED` z DB (half-open → BE-246); (2) niezaładowalna instalacja w RabbitMQ → `FAILED` + ack, bez requeue; (3) zmiana instalacji przez admina resetuje obwód na wszystkich instancjach; (4) opóźnienie kill switcha do 30 s przy utracie zdarzenia, karencja 60 s, TTL tymczasowego odwołania 120 s — konfigurowalne `plugins.sync.*` (`PLUGINS_SYNC_ENV` dla nazwy kanału); (5) `plugins.lifecycle.max-threads`=16 — do potwierdzenia/nadpisania w BE-180. **Follow-upy zgrupowane w tickety (tura 80):** BE-244 (kwarantanna `onActivate`, R2, testy gałęzi `sync_queue_full`/`revoke_queue_full`), BE-245 (HMAC koperty z BE-242, R4, R6, propagacja `installationConfig`), BE-246 (half-open/TTL obwodu + adopcja `DEGRADED`, `PluginAssetController` 404, checksum JAR, rolling deploy ze starą wersją), BE-247 (S5, decyzja właściciela, migracja).
+
+### BE-179 – Cache lokalne: unieważnianie `TwilioRestClient` (Caffeine) i stan `WaitTimeEstimationServiceImpl` między instancjami
+
+**Typ:** Infrastructure (Backend)
+**Priorytet:** Must Have (P0)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-11-14, tura 78; gałąź `feature/epic33-routing-locks-and-ws-adr` (z `develop` ace01a47), niezacommitowane; wykonawca `backend-dev-expert`; CR „Review: BE-227 + BE-179” w `CR-BACKEND.md` 3,5/5 (M1: start bez Redis) → naprawione; pełny `mvn verify` po scaleniu wszystkich zmian tury 78: 3503 testy, 0 F / 0 E / 1 pominięty (JDK 21)) — bramka „>1 replika”: część BE-179 domknięta (zostają BE-175 i BE-230)
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** (1) `TwilioTelephonyAdapter` trzyma `Cache<UUID, TwilioRestClient> clientCache` (Caffeine, ok. linii 170/200) — po zmianie konfiguracji Twilio tenanta (`TenantTwilioConfigServiceImpl`, rotacja `authToken`/`apiKey`) tylko instancja obsługująca żądanie unieważnia wpis; pozostałe używają starych poświadczeń do końca TTL. (2) `WaitTimeEstimationServiceImpl.lastKnownAgentCounts` (ok. linii 75) to cache „ostatnio znanych liczb agentów” per tenant — przy blokadzie jobu (BE-172) i przełączeniach instancji wartość bywa nieaktualna lub zerowa. Ticket wprowadza unieważnianie cross-instance (Redis pub/sub lub RabbitMQ fanout) i przenosi/rekonstruuje stan.
+
+**Kryteria akceptacji:**
+- [x] Zmiana/usunięcie konfiguracji Twilio tenanta unieważnia `clientCache` na wszystkich instancjach w ≤ 5 s (test 2 konteksty); TTL pozostaje siatką bezpieczeństwa
+- [x] `lastKnownAgentCounts` w Redis (z TTL) albo wyliczane z istniejących sesji agentów w Redis (`scanAgentSessions`) bez stanu lokalnego — decyzja uzasadniona
+- [x] Poświadczenia Twilio nie są logowane ani publikowane w zdarzeniu unieważnienia (tylko `tenantId`)
+- [x] Inwentarz pozostałych cache Caffeine/`@Cacheable` w kodzie (grep) z oceną ryzyka nieaktualności per instancja — wynik w notatce wykonania
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) burza unieważnień przy masowej zmianie konfiguracji — zdarzenie per tenant, bez przeładowania globalnego; (R2) komunikat unieważnienia gubiony przy chwilowej awarii brokera → TTL jako zabezpieczenie.
+**Nie wchodzi w zakres:** BE-177 (IVR), BE-178 (wtyczki).
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-172.
+**Dopisek (tura 77, BE-171 ✅/BE-172 ✅):** TWARDA BRAMKA WDROŻENIOWA — ten ticket ją współtworzy z BE-175; jego zakres obejmuje lokalny stan `WaitTimeEstimationServiceImpl.lastKnownAgentCounts`: więcej niż 1 replika backendu dopiero po BE-175 (broker współdzielony) i BE-179 — joby publikujące WS przez `SimpleBroker` (`SupervisorMetricsService`, `WaitTimeEstimationServiceImpl`, `ContactAssignmentMonitor`; pośrednio `AgentBreakActivator`, `AgentPresenceSweeper`) dostarczą zdarzenia tylko sesjom na replice-zwycięzcy blokady ShedLock; `WaitTimeEstimationServiceImpl.lastKnownAgentCounts` jest lokalny (BE-179). Wdrożenie: migracja V149 przed nową wersją aplikacji; rolling deploy ze starą wersją bez ShedLock może chwilowo dublować joby. BE-172 ✅ wprowadził ShedLock na `WaitTimeEstimationServiceImpl`, więc job działa na jednej instancji, a wynik czytany jest z pamięci tej replika-zwycięzcy.
+**Dopisek (tura 78, ✅):** ZAMKNIĘTY; kontener pub/sub (`PubSubListenerContainer` + `PubSubListenerContainerSupervisor`) jest REUŻYWANY w BE-175 (opcja B ADR-14) — rozstrzygnąć tam executor i kolejność. **Bramka „>1 replika backendu” po turze 78:** wymaga jeszcze BE-175 (broker współdzielony, opcja B wg ADR-14) i BE-230 (wyłączność agenta routing PHONE ↔ dialer ↔ dwie kolejki); BE-173 ✅ i BE-179 ✅ spełnione.
+**Notatka wykonania (2026-11-14, tura 78):** (1) **Twilio:** kanał Redis pub/sub `cc:cache:invalidate:twilio-client` (`CacheInvalidationBus`, `CacheInvalidationChannel`); `TwilioConfigInvalidationPublisher` + adapter na `AFTER_COMMIT`; payload = SAM `tenantId` (brak poświadczeń); atomowe `clientCache.get(tenantId, loader)` (test wyścigu). `PubSubListenerContainer` (bez autostartu, recovery 5 s, ograniczona pula 2 wątków + kolejka 256, metryka odrzuceń) + `PubSubListenerContainerSupervisor` (start po refreshu kontekstu z backoffem 1–30 s) — aplikacja startuje bez Redis (test). (2) **WaitTime:** `WaitTimeEstimationServiceImpl` bez lokalnej mapy `lastKnownAgentCounts`: `cache:queue:stats:{queueId}` + negatywny cache `cache:queue:agents:{tenantId}` (TTL 15 s) + fallback SCAN (`scanAgentSessions`), metryka `cc.ewt.stats.fallback`. (3) **Inwentarz cache lokalnych** — `documentation/tech/04-backend.md` §4.7 (ryzyka wysokie pokryte przez BE-175/BE-177/BE-178).
+
+### BE-180 – Parametryzacja pul wątków (`AsyncConfig`, schedulera, wtyczek) i budżet zasobów per instancja
+
+**Typ:** Infrastructure (Backend, konfiguracja)
+**Priorytet:** Should Have (P1)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-181
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `AsyncConfig` ma na sztywno: `applicationTaskExecutor` core 4 / max 16 / queue 500 oraz scheduler 4 wątki. `PluginRuntimeManagerImpl` używa `Executors.newCachedThreadPool` (bez górnego limitu — ryzyko lawiny wątków). Przy 22 jobach `@Scheduled` i pool schedulera = 4, wolny job (ETL, e-mail) głodzi pozostałe. Ticket przenosi wartości do właściwości (`app.async.*`, `app.scheduler.pool-size`, `plugins.lifecycle.max-threads`) z domyślnymi bezpiecznymi wartościami i dokumentuje budżet (wątki, połączenia DB, heap) per instancja.
+
+**Kryteria akceptacji:**
+- [ ] Wartości puli w `application*.yml` z domyślnymi równymi dzisiejszym (brak zmiany zachowania bez konfiguracji)
+- [ ] `RejectedExecutionHandler` z metryką i logiem (zamiast cichej utraty/`CallerRuns` bez śladu) — zachowanie udokumentowane
+- [ ] `newCachedThreadPool` wtyczek ograniczony (bounded) z kolejką i metryką
+- [ ] Tabela budżetu per instancja (wątki × połączenia Hikari × heap) w `documentation/tech/08-infrastructure.md`
+- [ ] Testy konfiguracji (binding właściwości) i jednostkowy test zachowania przy przepełnieniu kolejki
+- [ ] `mvn verify -pl app` zielone
+
+**Dopisek (tura 80, BE-178 ✅):** BE-178 wprowadził `plugins.lifecycle.max-threads`=16 (kolejka 64) — wartość domyślna do POTWIERDZENIA lub nadpisania w tym tickecie (decyzja 5 właściciela); kryterium „`newCachedThreadPool` wtyczek ograniczony” jest w części spełnione przez BE-178 (pula plugin-dispose, wykonawcy zdarzeń/bulk/odwołań) — tu pozostaje spójna tabela budżetu i właściwości. Powiązane: BE-178 ✅, BE-244.
+
+**Ryzyka:** (R1) zbyt duże pule + Hikari 30 × N instancji przekraczają `max_connections` (formuła w BE-181); (R2) zmiana `CallerRuns`/Abort może zmienić semantykę istniejących `@Async`.
+**Nie wchodzi w zakres:** autoskalowanie wątków, zmiany Hikari (BE-181).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-181; powiązane: BE-178, BE-183.
+
+### BE-181 – PgBouncer (transaction pooling) + budżet `max_connections`; zgodność z RLS i `set_tenant_context`
+
+**Typ:** Infrastructure (Backend + DB)
+**Priorytet:** Should Have (P1)
+**Złożoność:** L
+**Zależy od:** BE-180
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-188
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `db-schema-architect`)
+
+**Opis:** Hikari prod: `maximum-pool-size ${DB_POOL_MAX_SIZE:30}`, `minimum-idle 10`. Przy N replikach backendu liczba połączeń = N × 30 (+ ETL/joby) i szybko zbliża się do `max_connections`. PgBouncer w trybie transaction pooling redukuje połączenia, ale wymaga zgodności: kontekst tenanta ustawia `set_tenant_context` → `set_config('app.current_tenant_id', ..., TRUE)` (V023, tx-local — kompatybilne), LECZ każde wywołanie poza transakcją (autocommit, np. `jdbcTemplate.execute("SELECT set_tenant_context(...)")` w `ScheduledCallbackRepository` ok. linii 438/489 oraz `TenantAwareRepository`) gubi kontekst między instrukcjami w trybie transaction. Ticket weryfikuje, naprawia i testuje.
+
+**Zakres:**
+- Audyt WSZYSTKICH miejsc wołających `set_tenant_context`/czytających RLS poza `@Transactional` (grep); poprawki tak, aby ustawienie kontekstu i zapytania były w jednej transakcji.
+- Kompatybilność: prepared statements (`prepareThreshold=0` lub PgBouncer ≥ 1.21 z `max_prepared_statements`), brak `SET` sesyjnych, brak `LISTEN/NOTIFY`, advisory locks wyłącznie `pg_advisory_xact_lock` (`EmailMessageRepository` — OK) — brak sesyjnych `pg_advisory_lock`.
+- Flyway łączy się BEZPOŚREDNIO z Postgresem (nie przez PgBouncer): osobne `spring.flyway.url/user` (zob. BE-182).
+- Konfiguracja PgBouncera w `docker-compose` (profil opcjonalny) i opis dla K8s; formuła budżetu: `max_connections ≥ Σ(pool_size_PgBouncer) + rezerwa admin + replikacja`; wartości domyślne `DB_POOL_MAX_SIZE` per instancja dostosowane.
+- Zgodność z rolą `cc_app` (EPIC-31): połączenia aplikacyjne przez PgBouncer z rolą bez BYPASSRLS — notatka zależności.
+
+**Kryteria akceptacji:**
+- [ ] Raport audytu: lista wywołań RLS poza transakcją i ich poprawki (0 pozostałych)
+- [ ] Test integracyjny z PgBouncer (Testcontainers, transaction mode): pełen zestaw testów izolacji tenantów (`RlsValidationService` + repozytoria) zielony; 0 wycieków kontekstu między żądaniami różnych tenantów w teście 1000 naprzemiennych żądań
+- [ ] Test negatywny: wywołanie bez transakcji jest wykrywane (guard/test), nie przechodzi cicho
+- [ ] `RlsValidationService` startowy działa przez PgBouncer
+- [ ] Dokumentacja: formuła budżetu połączeń + zalecane wartości dla 1/3/10 replik
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) cichy wyciek kontekstu tenanta = naruszenie izolacji — dlatego test wyścigowy jest kryterium krytycznym; (R2) `FORCE RLS` + brak kontekstu daje puste wyniki zamiast błędu (wniosek z DB-074: GUC placeholder na poolowanym połączeniu zwraca `''`, nie `NULL`); (R3) Hibernate batch i prepared statements.
+**Nie wchodzi w zakres:** repliki odczytowe (BE-188), zmiana ról (EPIC-31).
+**Zależności:** `Zależy od` BE-180; `Blokuje` BE-188; powiązane: EPIC-31 (DB-083, BE-148), BE-182; BE-156 ✅/BE-159 ✅ (tura 72): `pg_advisory_xact_lock` w `ContactRepository.assignIfQueued` jest transakcyjny, więc zgodny z PgBouncer w trybie transaction pooling (zweryfikowane w CR).
+**Dopisek (tura 78, BE-173 ✅):** dialer używa `pg_try_advisory_xact_lock(int,int)` (przestrzeń `NAMESPACE_DIALER_CAMPAIGN`, `hashtext(campaignId)`) i blokady per agent (`AGENT_ASSIGNMENT_LOCK_SQL`) — OBIE xact-scoped, więc zgodne z PgBouncer w trybie transaction; zakaz zamiany na `pg_advisory_lock` sesyjny. Routing używa ShedLock (JDBC, `usingDbTime()` — zwykłe transakcje krótkie). Powiązane: BE-173 ✅, DB-100 ✅.
+
+### BE-182 – Flyway przy wielu instancjach: job migracji, expand/contract, test równoległego startu
+
+**Typ:** Infrastructure (Backend + DB, wdrożenia)
+**Priorytet:** Should Have (P1)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-187, BE-192
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `db-schema-architect`)
+
+**Opis:** Każda instancja uruchamia Flyway przy starcie (`FlywayConfig`, `spring.flyway.enabled=true` w prod). Flyway na Postgresie używa blokady advisory, więc równoległy start jest bezpieczny, ale pozostałe instancje czekają, a przy `rolling update` STARE instancje działają na NOWYM schemacie. Ticket: (a) tryb „migrate-job” — oddzielny krok wdrożenia (profil `migrate`, `spring.flyway.enabled=false` w runtime, `FlywayMigrationStrategy` uruchamiana w jobie), (b) zasady expand/contract dla migracji w okresie rolling deploy, (c) test równoległego startu.
+
+**Kryteria akceptacji:**
+- [ ] Profil/komenda `migrate` wykonuje migracje i kończy proces z kodem wyjścia 0/≠0; runtime w prod ma Flyway wyłączony za flagą (domyślnie zachowanie bez zmian dla local-demo)
+- [ ] Walidacja `validate-on-migrate` pozostaje; aplikacja runtime weryfikuje zgodność wersji schematu (odmowa startu, gdy schemat jest starszy niż wymagany) — `flyway.validate` lub sprawdzenie `flyway_schema_history`
+- [ ] Test: 3 instancje startujące równolegle na pustej bazie → migracje zastosowane raz, brak błędów
+- [ ] Dokument „Zasady migracji przy rolling deploy” (expand → deploy → contract; zakaz destrukcyjnych zmian w jednej wersji; dotyczy też migracji o `lock_timeout`) w `documentation/tech/06-database.md` (spójnie z regułą Flyway z `CLAUDE.md`)
+- [ ] Połączenie migracyjne używa bezpośredniego URL (nie PgBouncer) i dedykowanej roli (powiązanie z EPIC-31/BE-148)
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) migracja destrukcyjna (np. V128/V132 z EPIC-30) blokuje starych instancji w trakcie rolling; (R2) job migracji jako SPOF wdrożenia — retry i alert.
+**Nie wchodzi w zakres:** orkiestracja po wielu bazach (BE-192), zmiana istniejących migracji (zakaz edycji zastosowanych).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-187, BE-192; powiązane: BE-181.
+
+### BE-183 – Metryki pojemności (Micrometer/Prometheus), dashboardy i alerty nasycenia pul
+
+**Typ:** Infrastructure / Observability (Backend)
+**Priorytet:** Should Have (P1)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-184, BE-195
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `application.yml` eksponuje `health,info,metrics,flyway,loggers,env`, brak rejestru Prometheus w `pom.xml`. Ticket dodaje `micrometer-registry-prometheus`, endpoint `/actuator/prometheus` (zabezpieczony: tylko sieć wewnętrzna/rola, NIE publiczny — dwa miejsca: `SecurityConfig` i `TenantFilter.PUBLIC_PATH_PREFIXES` tylko jeśli ma być bez JWT; zalecane: osobny port zarządzania), metryki własne i dashboard + reguły alertów.
+
+**Zakres:** metryki: aktywne sesje WS (gauge, tag `instance`; bez tagu `tenantId` o wysokiej kardynalności — agregat per tenant tylko dla top-N lub w logach), głębokość kolejki `applicationTaskExecutor`, aktywne wątki schedulera, Hikari (active/pending/timeout — wbudowane), opóźnienie jobów `@Scheduled`, lag konsumentów RabbitMQ, liczba pominiętych przebiegów ShedLock, rozmiar mapy/Redis kluczy IVR, czas webhooków Twilio. Dashboard Grafana (JSON w repo, np. `deploy/observability/`) i reguły alertów: Hikari pending > 0 przez 1 min, kolejka executor > 80% pojemności, heap > 85%, reconnect storm WS, lag konsumenta > próg.
+
+**Kryteria akceptacji:**
+- [ ] `/actuator/prometheus` zwraca metryki; dostęp ograniczony (test bezpieczeństwa: anonimowy 401/403 na publicznym porcie)
+- [ ] Wszystkie wymienione metryki zarejestrowane (test jednostkowy `MeterRegistry`), tagi bez kardynalności `tenantId`/`agentId`
+- [ ] Plik dashboardu + plik reguł alertów w repo, zwalidowane (`promtool check rules`)
+- [ ] Dokumentacja: progi alertów i kroki reakcji (runbook link z BE-194)
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) kardynalność metryk per tenant (50 tenantów OK, ale nie per agent); (R2) ekspozycja endpointu.
+**Nie wchodzi w zakres:** wdrożenie Prometheus/Grafana w produkcji (infrastruktura klienta), tracing rozproszony.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-184, BE-195; powiązane: ARCHITECTURE.md §8 (alerty).
+**Dopisek (tura 78):** surowe metryki do spięcia w dashboardach/alertach: `scheduler.lock.skipped{type}` (BE-173; wraz z BE-228), `ws.stomp.rejected{command,reason}` i `ws.stomp.dropped` (BE-229 ✅; alert na `reason=foreign_*` → BE-234), `ws.fanout.*` (BE-175, opcja B), `cc.ewt.stats.fallback` i metryka odrzuceń `PubSubListenerContainer` (BE-179 ✅), `dialer.call_state_lost` (log/licznik BE-173). Powiązane: BE-173 ✅, BE-179 ✅, BE-229 ✅, BE-175, BE-228, BE-234.
+
+**Dopisek (tura 82):** BE-242 ✅ zastąpił planowaną metrykę `ws.fanout.rejected{reason}` wspólną `ws.channel.signature.rejected{channel,reason}` (odstępstwo A3); BE-249 ✅ dołożył `ws.connect.rejected{code}`, `ws.channel.accept_unsigned`, metryki tombstone i sweepu. Dashboardy i alerty BE-183 MUSZĄ używać nowych nazw (alert na martwy Redis niezależny od logów: `ws.connect.rejected{code=WS_INTERNAL}`). Powiązane: BE-242 ✅, BE-249 ✅.
+
+**Dopisek (2026-12-04, BE-257 ✅):** (1) dodanie `micrometer-registry-prometheus` jest warunkiem widoczności metryk w `/actuator/prometheus` — dziś endpoint nie istnieje mimo wpisu w `application-prod.yml`; licznik `security.unauthorized{reason}` z BE-257 ✅ czeka na rejestr (po dodaniu pojawi się jako `security_unauthorized_total{reason}` bez zmian kodu; do tego czasu dostępny w `/actuator/metrics/security.unauthorized`). (2) Alerty na `reason=revoked`, `tenant_blocked`, `auth_unavailable`; NIE na `no_credentials` (szum skanerów). Powiązane: BE-257 ✅.
+
+**Dopisek (2026-12-07, po migracji z PR #103):** dokumentacja (m.in. `DEPLOYMENT.md`) opisuje `/actuator/prometheus`, a zależności `micrometer-registry-prometheus` nadal brak — rozbieżność zamknąć w tym tickecie (bez osobnego zadania na dokumentację).
+
+### BE-184 – Harness testów obciążeniowych (k6): 500 agentów WS+REST, baseline jednej instancji
+
+**Typ:** Testing / Performance (Backend)
+**Priorytet:** Should Have (P1)
+**Złożoność:** L
+**Zależy od:** BE-183 (metryki); uruchomienia wieloinstancyjne wymagają ukończonej fazy 0 (ShedLock i broker WS; zależność miękka, opisana w grafie epiku)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-185
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `test-suite-expert`
+
+**Opis:** Katalog `loadtest/` (k6, ewentualnie Gatling jako uzasadniona alternatywa) z seedem danych (`scripts/` generujący 50 tenantów × 100 agentów w bazie scratch, nie local-demo) i scenariuszami: logowanie + JWT, połączenie STOMP/WS, zmiana statusu agenta, odczyt `GET /users/me`, `active-contacts`, pulpity supervisora, praca na kontaktach. Pierwszy cel: zweryfikowanie hipotezy „1 instancja ≈ 300 agentów / 20 tenantów” i wskazanie pierwszego nasyconego zasobu (CPU, heap, Hikari, wątki).
+
+**Kryteria akceptacji:**
+- [ ] Skrypt seedu tworzy 50 tenantów × 100 agentów (deterministycznie, idempotentnie) wyłącznie na bazie scratch
+- [ ] Scenariusz „agent” (REST+WS) uruchamia 100/300/500 wirtualnych agentów; raport (p50/p95/p99, błędy, liczba utrzymanych sesji WS)
+- [ ] Wynik baseline 1 instancji zapisany w tickecie: maksymalna liczba agentów przy p95 REST < 500 ms (propozycja progu) i 0% błędów; wskazany pierwszy nasycony zasób (metryki z BE-183)
+- [ ] Instrukcja uruchomienia (`loadtest/README.md`), zasoby generatora, bezpieczne środowisko (zakaz uruchamiania na produkcji i local-demo z danymi użytkownika)
+- [ ] Uruchomienie nie wymaga zmian kodu produkcyjnego poza BE-183
+- [ ] (tura 79) Pomiar kosztu `setPreservePublishOrder(true)` w fan-oucie WS (BE-175 ✅): przepustowość i opóźnienie p50/p95 z opcją i bez, przy tenantach z ≥ 1000 sesji
+- [ ] (tura 79) Pomiar przepustowości jednego wątku dispatchu fan-outu (`WebSocketLocalDispatcher`) i punktu nasycenia kolejki; wynik wskazuje, czy potrzebny jest filtr „brak lokalnych subskrybentów” przed parsowaniem payloadu
+- [ ] (tura 80) Pomiar kosztu GETDEL zapowiedzi audio IVR przy każdym webhooku DTMF (BE-177 N1): wywołania Redis/s, p95 webhooka
+- [ ] (tura 79) Test 5 000 sesji / 2–5 instancji (przeniesiony z BE-175/BE-176; ADR-14 pytanie 3 — obwiednia — wciąż czeka na decyzję właściciela, test nie startuje bez niej)
+
+**Ryzyka:** (R1) generator obciążenia sam jest wąskim gardłem (rozproszenie k6); (R2) dane syntetyczne nie odzwierciedlają rozkładu produkcyjnego.
+**Nie wchodzi w zakres:** webhooki Twilio i dialer (BE-185), strojenie (osobne tickety po wynikach).
+**Zależności:** `Zależy od` BE-183; `Blokuje` BE-185; powiązane: BE-175 ✅, BE-176 ✅, BE-171 ✅, BE-243.
+**Dopisek (tura 80, BE-177 ✅):** do harnessu dochodzi pomiar kosztu GETDEL zapowiedzi audio (`pendingPlayAudioPrompt`) przy KAŻDYM webhooku DTMF IVR (BE-177 N1): liczba wywołań Redis/s i opóźnienie p95 webhooka przy ruchu IVR; wynik rozstrzyga, czy potrzebny jest odczyt bez usuwania lub flaga „brak zapowiedzi” w sesji. Powiązane: BE-177 ✅.
+**Dopisek (tura 79, BE-175 ✅/BE-176 ✅):** do harnessu dochodzą trzy pomiary fan-outu opisane w kryteriach (koszt `preservePublishOrder`, przepustowość 1 wątku dispatchu, 5 000 sesji). Obwiednia 5 000 sesji zależy od odpowiedzi właściciela na pytanie 3 z ADR-14 (otwarte).
+
+### BE-185 – Testy obciążeniowe: webhooki Twilio, dialer, N instancji; bramka akceptacji pojemności
+
+**Typ:** Testing / Performance (Backend)
+**Priorytet:** Should Have (P1)
+**Złożoność:** L
+**Zależy od:** BE-184; uruchomienia wieloinstancyjne wymagają ukończonej fazy 0 (zależność miękka, opisana w grafie epiku)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-189, BE-194, DB-091
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `test-suite-expert` (+ `backend-dev-expert`)
+
+**Opis:** Rozszerzenie harnessu o: webhooki Twilio (symulowane żądania z poprawnym podpisem `X-Twilio-Signature` na testowych tokenach — bez ruchu do Twilio), pętlę dialera (kampanie z dużą pulą kontaktów, mock `TelephonyProvider`), oraz uruchomienia 1/2/3 instancji za load balancerem. Wynik to tabela pojemności (agenci/instancję, tenanci/instancję, zużycie Hikari/heap/CPU) i bramka: scenariusz „500 agentów WS+REST + 50 równoległych połączeń głosowych + 3 kampanie dialera” spełnia progi.
+
+**Kryteria akceptacji:**
+- [ ] Scenariusz webhooków (inbound voice, status callback, IVR gather) z podpisem; dedykowany test niezawodności: retry webhooków i duplikaty nie psują stanu (spójne z BE-177)
+- [ ] Scenariusz dialera: brak podwójnego przydziału agenta, brak przekroczenia limitu kanałów kampanii przy 3 instancjach (BE-173)
+- [ ] Skalowanie: 1 → 2 → 3 instancje daje ≥ 1,7× / ≥ 2,3× przepustowości agentów (progi do potwierdzenia w tym tickecie), zdarzenia WS dostarczone 100% między instancjami
+- [ ] Bramka akceptacji w pipeline (nightly lub ręcznie wyzwalana, nie w każdym PR): progi p95/p99, błędy < 0,1%, brak nasycenia Hikari (pending = 0)
+- [ ] Raport pojemności zapisany w `documentation/` oraz wprowadzony do BE-194; hipoteza 300 agentów/20 tenantów potwierdzona lub skorygowana
+- [ ] Test odporności: restart jednej instancji pod obciążeniem — agenci wracają (reconnect WS) w limicie czasowym
+
+**Ryzyka:** (R1) mock telefonii zaniża koszt realnych połączeń; (R2) koszt środowiska (3 instancje + Postgres + RabbitMQ + generator).
+**Nie wchodzi w zakres:** test z prawdziwym Twilio, test GPU voicebota (BE-186).
+**Zależności:** `Zależy od` BE-184; `Blokuje` BE-189, BE-194, DB-091; powiązane: BE-173, BE-175, BE-177.
+
+### BE-186 – Voicebot (FastAPI): skalowanie poziome, współbieżność i limity CPU/GPU
+
+**Typ:** Infrastructure (Python, voicebot)
+**Priorytet:** Should Have (P1)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (Python) (+ `test-suite-expert`)
+
+**Opis:** `voicebot/app` (`main.py`, `session.py`, `rabbit.py`, `asr.py`, `nlu.py`, `summarize.py`, `config.py`). Sesje są już w Redis (`voicebot:session:{id}`, `session.py`), więc usługa jest w dużej mierze bezstanowa. Ticket weryfikuje i domyka: konkurencyjni konsumenci RabbitMQ (`rabbit.py`: kolejka współdzielona, `prefetch`, ack po przetworzeniu), limity współbieżności ASR/NLU (semafor, zaległości), zasoby CPU/GPU (requests/limits, liczba workerów uvicorn/gunicorn względem rdzeni/GPU, brak ładowania modelu per żądanie), health/readiness (`/health`), graceful shutdown (dokończenie bieżących sesji).
+
+**Kryteria akceptacji:**
+- [ ] 2 repliki voicebota na wspólnym Redis/RabbitMQ: jedna sesja obsługiwana przez dowolną replikę, brak podwójnego przetwarzania komunikatu (test integracyjny)
+- [ ] Parametry `prefetch`, liczba workerów i limit współbieżności w `config.py` (zmienne środowiskowe) z domyślnymi i dokumentacją doboru dla CPU/GPU
+- [ ] Pomiar: sesje równoległe na 1 replikę (CPU i, jeśli dostępne, GPU) i punkt nasycenia; wynik w README voicebota
+- [ ] Zachowanie przy nasyceniu: odrzucenie/kolejkowanie z metryką, nie timeouty; metryki Prometheus (sesje aktywne, opóźnienie ASR/NLU)
+- [ ] Testy `voicebot/tests` zielone (`pytest`)
+
+**Ryzyka:** (R1) modele w pamięci GPU na replikę — koszt; (R2) kolejność komunikatów jednej sesji przy wielu konsumentach (partycjonowanie po `session_id`, jeśli wymagane).
+**Nie wchodzi w zakres:** zmiana modeli ASR/NLU, autoskalowanie GPU na bazie metryk (BE-187 definiuje HPA bazowy).
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-187.
+
+### BE-187 – Kubernetes: Helm chart bazowy, HPA, probes i graceful shutdown (drain WS)
+
+**Typ:** Infrastructure (DevOps)
+**Priorytet:** Should Have (P1)
+**Złożoność:** L
+**Zależy od:** BE-175 ✅, BE-171 ✅, BE-182
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-191, BE-194
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (DevOps; konsultacja `architecture-designer`)
+
+**Opis:** `ARCHITECTURE.md` §7 zakłada HPA (3+ replik backendu, scale na CPU > 70%), ale w repo nie ma Helm/Terraform. Ticket tworzy chart bazowy `deploy/helm/contact-center` (backend, voicebot, frontend/nginx, job migracji z BE-182) z `values.yaml`, HPA, PodDisruptionBudget, probes oraz graceful shutdown (`server.shutdown=graceful`, `preStop`, `terminationGracePeriodSeconds`, rozłączenie WS z kodem zachęcającym do reconnect z jitterem, FE-155).
+
+**Kryteria akceptacji:**
+- [ ] `helm lint` i `helm template` bez błędów dla `values.yaml` i przykładowego `values-example.yaml`
+- [ ] HPA: CPU 70% + metryka własna (sesje WS lub kolejka executor) jako opcja; `minReplicas` ≥ 2 w prod, `maxReplicas` parametryzowane
+- [ ] Probes: liveness (proces), readiness (DB, Redis, RabbitMQ, relay STOMP); startup probe uwzględnia czas migracji (gdy nie w jobie)
+- [ ] Graceful shutdown: rolling update 3 replik pod obciążeniem BE-184 nie powoduje błędów 5xx > próg i agenci wracają przez reconnect w ≤ 30 s (test w klastrze testowym, wynik w tickecie)
+- [ ] Sekrety wyłącznie przez `Secret`/zewnętrzny manager, bez wartości w repo
+- [ ] Sticky sessions NIE są wymagane (zweryfikowane — stan w Redis/brokerze); ingress WS z timeoutem ≥ 60 s i obsługą upgrade
+
+**Ryzyka:** (R1) brak klastra testowego w repo — kryteria dla środowiska docelowego do uzgodnienia z właścicielem; (R2) skalowanie w dół ścina sesje WS (PDB + drain).
+**Nie wchodzi w zakres:** provisioning chmury (Terraform: BE-191), zarządzane bazy.
+**Zależności:** `Zależy od` BE-175, BE-171 ✅, BE-182; `Blokuje` BE-191, BE-194; powiązane: BE-186, FE-155.
+**Dopisek (tura 77, BE-171 ✅):** zależność od BE-171 spełniona; pozostają BE-175 i BE-182. HPA/`replicas` > 1 dopiero po BE-175 i BE-179 (twarda bramka wdrożeniowa z BE-175); migracja V149 (`shedlock`) przed nową wersją aplikacji.
+**Dopisek (tura 78, BE-227 ✅):** BE-227 ✅ dostarczył automatyczny DOWÓD STARTU pełnego kontekstu na profilu `prod` (`FullApplicationContextStartupTest`, `@Tag("startup")`, Postgres/Redis/RabbitMQ/ClickHouse Testcontainers, `/actuator/health` UP) — użyć jako bramki w pipeline obrazu i punktu odniesienia dla probes (readiness/startup). **Bramka „>1 replika backendu” (HPA/`replicas` > 1) po turze 78: wymaga jeszcze BE-175 (opcja B ADR-14) i BE-230; BE-173 ✅, BE-179 ✅ spełnione.** Readiness: relay STOMP z oryginalnego kryterium nieaktualny — przy opcji B sprawdzać Redis (`PubSubListenerContainerSupervisor` z BE-179 ✅). Powiązane: BE-227 ✅, BE-175, BE-230.
+
+### BE-188 – Repliki odczytowe: routing zapytań raportowych na replikę (read-only datasource)
+
+**Typ:** Feature (Backend, dane)
+**Priorytet:** Could Have (P2)
+**Złożoność:** M/L
+**Zależy od:** DB-092, BE-181
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Raporty i dashboardy (`reporting`, `SupervisorMetricsService`) obciążają główną bazę. Ticket dodaje drugi `DataSource` (replika, rola tylko do odczytu z DB-092) z routingiem przez `@Transactional(readOnly = true)` lub dedykowany kwalifikator repozytoriów raportowych, z ochroną przed opóźnieniem replikacji (lag guard: powyżej progu fallback na primary) i z zachowaniem RLS/kontekstu tenanta na replice.
+
+**Kryteria akceptacji:**
+- [ ] Flaga `reporting.replica.enabled` (domyślnie wyłączona); wyłączona = zachowanie dzisiejsze
+- [ ] Zapytania raportowe z listy (spis w tickecie) idą na replikę; zapisy i odczyty wymagające spójności (read-your-writes) — na primary
+- [ ] `set_tenant_context` działa na replice (test izolacji tenantów na replice, w tym PgBouncer z BE-181)
+- [ ] Lag guard: lag > próg (np. 5 s) → fallback na primary + metryka; test z symulowanym lagiem
+- [ ] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) odczyt nieaktualnych danych w UI; (R2) konflikt zapytań z recovery na replice (`max_standby_streaming_delay`).
+**Nie wchodzi w zakres:** Citus/sharding, przeniesienie raportów do ClickHouse (już istnieje DW).
+**Zależności:** `Zależy od` DB-092, BE-181; `Blokuje` brak.
+
+### BE-189 – ADR-15: model komórkowy (cell-based) – decyzja i aktualizacja ARCHITECTURE.md
+
+**Typ:** Design / ADR
+**Priorytet:** Could Have (P2)
+**Złożoność:** M
+**Zależy od:** BE-185 (dane o pojemności)
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-190, BE-191, BE-192
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `architecture-designer`
+
+**Opis:** ADR-02 wybrał wspólny PostgreSQL z logiczną multi-tenancy; przy skali poza jedną bazą (lub tenancie o wyjątkowym wolumenie) rozważany jest model komórkowy: niezależne zestawy {backend, Postgres, Redis, RabbitMQ} („komórki”), tenant przypisany do komórki. Ticket opisuje: kryteria wejścia w model komórkowy (progi z BE-185), granice komórki, control plane (rejestr tenant→cell), routing, migracje, tożsamość (wspólny/odrębny logowanie), webhooki Twilio, dane globalne (super-admin, katalog wtyczek), obserwowalność, koszt. Zapisuje ADR-15 i aktualizuje sekcje `ARCHITECTURE.md` (§7 Infrastructure, §9, §10 Risks, Appendix C).
+
+**Kryteria akceptacji:**
+- [ ] ADR-15 z opcjami (A: pozostajemy przy jednej bazie + repliki; B: komórki; C: komórka dedykowana tylko dla dużego tenanta), decyzją i konsekwencjami
+- [ ] Diagram (zgodny z konwencją diagramów w `ARCHITECTURE.md`) komórki i control plane
+- [ ] Tabela „co jest globalne, co per komórka” (users? tenants? plugin catalog? `flyway_schema_history`)
+- [ ] Wyzwalacze wejścia (liczba tenantów/agentów, p95, rozmiar bazy) oparte na wynikach BE-185
+- [ ] Aktualizacja `ARCHITECTURE.md` zatwierdzona przez właściciela
+
+**Ryzyka:** (R1) decyzja przedwczesna bez danych — stąd zależność od BE-185; (R2) konflikt z RLS jako jedyną barierą izolacji (komórki zmieniają model zagrożeń).
+**Nie wchodzi w zakres:** implementacja (BE-190…BE-193).
+**Zależności:** `Zależy od` BE-185; `Blokuje` BE-190, BE-191, BE-192.
+
+### BE-190 – Routing tenant → komórka: rejestr komórek, subdomena/brama, URL-e webhooków Twilio
+
+**Typ:** Feature / Infrastructure (Backend, gateway)
+**Priorytet:** Could Have (P2)
+**Złożoność:** L
+**Zależy od:** BE-189
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-193
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `architecture-designer`)
+
+**Opis:** Implementacja routingu zgodnie z ADR-15: rejestr (`cell`, `tenant_cell` w control plane — tabela w control plane albo konfiguracja — zgodnie z ADR-15; ticket DB zostanie założony po ADR, numer nie jest rezerwowany), brama (nginx/ingress) kierująca po subdomenie `<tenant>.<cell>.<domena>` lub nagłówku/JWT claim `cell`, spójne URL-e webhooków Twilio per komórka (`TwilioProperties`, `tenant_twilio_config`), publiczne ścieżki (dwa miejsca: `SecurityConfig` i `TenantFilter.PUBLIC_PATH_PREFIXES`) bez regresji.
+
+**Kryteria akceptacji:**
+- [ ] Tenant przypisany do komórki trafia na właściwy backend; nieznany tenant — kontrolowany błąd (404/421), bez wycieku informacji o innych komórkach
+- [ ] Webhooki Twilio kierowane do komórki tenanta; test podpisu (`X-Twilio-Signature`) z URL komórki
+- [ ] Token JWT wydany w komórce A odrzucony w komórce B (klucze/issuer per komórka lub claim) — test
+- [ ] Zmiana przypisania tenanta (przeniesienie) wymaga jawnej operacji (BE-193), nie jest efektem ubocznym
+- [ ] `mvn verify -pl app` zielone; aktualizacja `nginx` (przykładowa konfiguracja)
+
+**Ryzyka:** (R1) cache DNS i sesje przy przenoszeniu tenanta; (R2) SSO/logowanie przed znajomością tenanta (login po e-mailu → ustalenie komórki).
+**Nie wchodzi w zakres:** provisioning (BE-191), migracja danych tenanta (BE-193).
+**Zależności:** `Zależy od` BE-189; `Blokuje` BE-193.
+
+### BE-191 – Provisioning komórki: `values-<cell>.yaml` (Helm) i moduł Terraform
+
+**Typ:** Infrastructure (DevOps)
+**Priorytet:** Could Have (P2)
+**Złożoność:** L
+**Zależy od:** BE-189, BE-187
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-193
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (DevOps)
+
+**Opis:** Powtarzalne tworzenie komórki: moduł Terraform (sieć, zarządzany Postgres + repliki, Redis, RabbitMQ, bucket obiektowy, DNS), `values-<cell>.yaml` dla chartu z BE-187, skrypt `new-cell` (walidacja, plan, apply, migracje, rejestracja w control plane z BE-190, smoke test).
+
+**Kryteria akceptacji:**
+- [ ] Jedno polecenie tworzy komórkę z szablonu parametryzowanego (nazwa, region, rozmiar); `terraform validate`/`plan` bez błędów
+- [ ] Migracje bazy komórki wykonane przez job z BE-182; smoke test (`/actuator/health`, logowanie testowego tenanta) zielony
+- [ ] Sekrety unikalne per komórka, rotacja udokumentowana
+- [ ] Procedura wyłączenia/usunięcia komórki (bez utraty danych w innych komórkach)
+
+**Ryzyka:** (R1) koszt per komórka (minimalny rozmiar); (R2) rozjazd wersji komórek.
+**Nie wchodzi w zakres:** migracja danych tenanta (BE-193), wybór dostawcy chmury (wejście: decyzja właściciela).
+**Zależności:** `Zależy od` BE-189, BE-187; `Blokuje` BE-193.
+
+### BE-192 – Orkiestracja migracji Flyway po wielu bazach (komórki): kolejność, kanarki, raport
+
+**Typ:** Infrastructure (Backend + DB)
+**Priorytet:** Could Have (P2)
+**Złożoność:** M
+**Zależy od:** BE-189, BE-182
+**Status:** ⬜ Do zrobienia
+**Blokuje:** BE-193
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `db-schema-architect`)
+
+**Opis:** Narzędzie uruchamiające job migracji z BE-182 kolejno po komórkach: komórka kanaryjska najpierw, zatrzymanie po błędzie, raport wersji schematu per komórka, blokada wdrożenia aplikacji, gdy wersja schematu komórki jest niższa niż wymagana.
+
+**Kryteria akceptacji:**
+- [ ] Polecenie `migrate-all` z listy komórek z control plane; tryb `--dry-run` (lista oczekujących migracji)
+- [ ] Błąd w komórce kanaryjskiej zatrzymuje resztę; stan częściowy raportowany (które komórki na jakiej wersji)
+- [ ] Test na 2 bazach Testcontainers (różne wersje startowe)
+- [ ] Zgodne z zasadą „nie edytuj zastosowanych migracji”; sprawdzenie sum kontrolnych per baza
+
+**Ryzyka:** (R1) migracje długie i blokujące (partycje) — okno serwisowe per komórka; (R2) rozjazd wersji w trakcie awarii.
+**Nie wchodzi w zakres:** provisioning (BE-191).
+**Zależności:** `Zależy od` BE-189, BE-182; `Blokuje` BE-193.
+
+### BE-193 – Dedykowana komórka dla dużego tenanta: procedura przeniesienia tenanta między komórkami
+
+**Typ:** Infrastructure / Runbook (Backend + DB)
+**Priorytet:** Could Have (P2)
+**Złożoność:** XL (do podziału po ADR-15)
+**Zależy od:** BE-190, BE-191, BE-192
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `db-schema-architect`)
+
+**Opis:** Procedura i narzędzie przeniesienia tenanta (np. wyjątkowo dużego) do nowej komórki: eksport danych filtrowany po `tenant_id` (tabele zwykłe i partycjonowane `contact`, `email_message`, `social_message`, archiwa), plik/obiekty MinIO, konfiguracja Twilio, wtyczki, przełączenie routingu, okno read-only, weryfikacja spójności (liczności, sumy kontrolne), rollback. Ticket należy podzielić na podticket(y) po ADR-15.
+
+**Kryteria akceptacji:**
+- [ ] Rejestr tabel z `tenant_id` objętych migracją (generowany z katalogu, test wykrywa nową tabelę bez wpisu)
+- [ ] Przeniesienie tenanta testowego między dwiema komórkami w środowisku testowym: liczności tabel zgodne, brak danych tenanta w komórce źródłowej po zakończeniu (po potwierdzeniu)
+- [ ] Rollback do komórki źródłowej do momentu potwierdzenia
+- [ ] Czas okna read-only zmierzony i opisany; wpływ na webhooki Twilio w trakcie (kolejkowanie/odrzucenie z retry)
+- [ ] Runbook w `DEPLOYMENT.md`
+
+**Ryzyka:** (R1) spójność partycjonowanych tabel i sekwencji; (R2) dane zgodne z RODO/retencją (nie przenosić danych po retencji); (R3) klucze szyfrowania `tenant_twilio_config` per komórka.
+**Nie wchodzi w zakres:** automatyczne przenoszenie bez udziału operatora.
+**Zależności:** `Zależy od` BE-190, BE-191, BE-192; `Blokuje` brak.
+
+### BE-194 – Dokumentacja pojemności: limity w `ARCHITECTURE.md`, runbook skalowania w `DEPLOYMENT.md`
+
+**Typ:** Documentation
+**Priorytet:** Should Have (P1)
+**Złożoność:** M
+**Zależy od:** BE-185, BE-187
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `architecture-designer` (+ `backend-dev-expert`)
+
+**Opis:** Aktualizacja `ARCHITECTURE.md` (§7, Appendix C „Performance Budget”, §10 Risks), `DEPLOYMENT.md` (nowy rozdział: skalowanie poziome, wartości domyślne pul, PgBouncer, runbook „dodaj replikę”, „rolling deploy z migracją”, „WS reconnect storm”, „nasycenie Hikari”, „restart brokera”) oraz `documentation/tech/08-infrastructure.md` i `04-backend.md`. Liczby pochodzą z BE-185 (nie z szacunku).
+
+**Kryteria akceptacji:**
+- [ ] Tabela limitów pojemności (agenci/tenanci na instancję, na replikę DB, na RabbitMQ) z odwołaniem do raportu BE-185 i datą pomiaru
+- [ ] Runbooki dla alertów z BE-183 (kroki reakcji, odwołania do paneli)
+- [ ] Instrukcja dodania replik (HPA, PgBouncer, budżet połączeń) oraz lista ograniczeń (co NIE skaluje się poziomo, jeśli zostały)
+- [ ] Odwołania do ADR-14 i ADR-15 spójne; brak sprzecznych liczb z `PRD.md`
+
+**Ryzyka:** (R1) dokument starzeje się szybciej niż kod — wskazanie źródła liczb (skrypt BE-185).
+**Nie wchodzi w zakres:** dokumentacja użytkownika końcowego.
+**Zależności:** `Zależy od` BE-185, BE-187; `Blokuje` brak.
+
+### BE-195 – Ochrona przed „hałaśliwym sąsiadem” (noisy neighbor): limity per tenant (REST, WS, joby)
+
+**Typ:** Feature (Backend, bezpieczeństwo/operacje)
+**Priorytet:** Could Have (P2)
+**Złożoność:** M/L
+**Zależy od:** BE-183
+**Status:** ⬜ Do zrobienia
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** W jednej instancji/bazie jeden tenant może zająć pule (Hikari, executor, połączenia WS). Ticket dodaje konfigurowalne limity per tenant: liczba równoległych sesji WS, rate limit REST (token bucket w Redis, wspólny dla instancji), maks. równoległych zadań async/ETL, z odpowiedzią 429 + `Retry-After` i metrykami. Limity domyślne wysokie (brak regresji), obniżane na podstawie danych z BE-185.
+
+**Kryteria akceptacji:**
+- [ ] Limity w konfiguracji (domyślne + nadpisanie per tenant w danych tenanta lub właściwościach — decyzja w tickecie, bez przeciążania istniejących kolumn)
+- [ ] 429 z `Retry-After` w formacie `problem+json` zgodnym z `GlobalExceptionHandler`; limit współdzielony między instancjami (Redis)
+- [ ] Test: tenant A przekracza limit, tenant B nie odczuwa degradacji (test obciążeniowy z BE-184)
+- [ ] Metryka odrzuceń per tenant (agregat, z kontrolą kardynalności)
+
+**Ryzyka:** (R1) fałszywe odrzucenia legalnego ruchu (peak o 9:00); (R2) nowa kolumna/tabela limitów wymaga ticketu DB — zapisać, jeśli wybrano trwałe ustawienia.
+**Nie wchodzi w zakres:** billing/quoty komercyjne.
+**Zależności:** `Zależy od` BE-183; `Blokuje` brak.
+
+### BE-227 – Naprawa martwego `ContactCenterApplicationIT`: test startu pełnego kontekstu (Testcontainers) jako dowód startu dev/prod
+
+**Typ:** Testing (Backend, test integracyjny startu aplikacji)
+**Priorytet:** Średni
+**Złożoność:** M
+**Zależy od:** BE-171 ✅ (`ShedLockConfig` i proxy `@SchedulerLock` — brak automatycznego dowodu startu pełnego kontekstu)
+**Status:** ✅ Ukończone (2026-11-14, tura 78; gałąź `feature/epic33-routing-locks-and-ws-adr` (z `develop` ace01a47), niezacommitowane; wykonawca `test-suite-expert` (+ `backend-dev-expert`); CR „Review: BE-227 + BE-179” 3,5/5–4/5, should-fixy naprawione; pełny `mvn verify` po scaleniu wszystkich zmian tury 78: 3503 testy, 0 F / 0 E / 1 pominięty (JDK 21)) — zamyka S8 z BE-171
+**Blokuje:** brak; powiązane: BE-171 ✅, BE-172 ✅, BE-187
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `test-suite-expert` (+ `backend-dev-expert`)
+
+**Kontekst:** `ContactCenterApplicationIT` jest martwy: wyłącza JPA, pada na `entityManagerFactory`, nie jest uruchamiany przez surefire. W efekcie nie ma automatycznego dowodu, że pełny kontekst aplikacji (w tym ShedLock z BE-171 ✅, proxy CGLIB na klasach `@Scheduled`) startuje na profilach `dev`/`prod`.
+
+**Zakres:** naprawić/zastąpić test startu pełnego kontekstu: Testcontainers (Postgres, Redis, RabbitMQ), stuby S3/Twilio, uruchamiany w `mvn verify`; asercje: kontekst startuje, `LockProvider` i proxy `@SchedulerLock` obecne, walidacja RLS startowa zielona.
+
+**Kryteria akceptacji:**
+- [x] Test startu pełnego kontekstu uruchamiany w `mvn verify` (nie pomijany przez surefire/failsafe)
+- [x] Brak zależności od zewnętrznych usług (S3/Twilio stuby)
+- [x] Czas przebiegu zmierzony; test nie destabilizuje pozostałych (porty, kontenery)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) czas startu kontekstu w CI; (R2) współdzielone kontenery z innymi testami integracyjnymi.
+**Nie wchodzi w zakres:** testy obciążeniowe (BE-184/BE-185), test między-instancyjny WS (BE-176).
+**Zależności:** `Zależy od` BE-171 ✅; `Blokuje` brak; powiązane: BE-172 ✅, BE-187.
+**Dopisek (tura 78, ✅):** ZAMKNIĘTY — dowód startu pełnego kontekstu dla BE-187 (probes/Helm) i BE-171 ✅.
+**Notatka wykonania (2026-11-14, tura 78):** `FullApplicationContextStartupTest` — `@SpringBootTest(webEnvironment = RANDOM_PORT)`, profil `prod`, `@Tag("startup")`; Postgres (singleton) + Redis/RabbitMQ/ClickHouse (Testcontainers), rola aplikacji bez superusera/BYPASSRLS, Flyway osobnym użytkownikiem, `@MockBean taskScheduler`. Asercje: `JdbcTemplateLockProvider` obecny; DOKŁADNIE 25 metod `@Scheduled` oraz dokładna lista beanów z `@SchedulerLock` jako proxy ShedLock; wywołanie przez proxy tworzy wiersz `shedlock`; Flyway bez pending; RLS zgodny; `/actuator/health` UP. Martwy `ContactCenterApplicationIT` USUNIĘTY; nowe `support/RabbitMqTestContainer`, `support/ClickHouseTestContainer`.
+
+### BE-228 – Obserwowalność ShedLock (metryka „job pominięty / blokada niezałożona / przejęta po wygaśnięciu”) i dług `argMax` ClickHouse przy wygaśnięciu blokady
+
+**Typ:** Infrastructure (Backend, obserwowalność)
+**Priorytet:** Niski (Should przed >1 repliką)
+**Złożoność:** M
+**Zależy od:** BE-171 ✅, BE-172 ✅
+**Status:** ✅ Ukończone (2026-11-25, tura 81; gałąź `feature/epic33-ws-session-lifecycle-shedlock-metrics` (z `develop` f634d9c3), niezacommitowane; wykonawca `backend-dev-expert`; CR „Review: BE-228 + BE-248” w `CR-BACKEND.md` 4/5, uwagi W1–W4, N1 i N2 poprawione; pełny `mvn verify -pl app` (JDK 21): 3819 testów, 0 F / 0 E / 1 pominięty) (założony 2026-11-13, tura 77; wynik CR BE-171/BE-172)
+**Blokuje:** brak (zdjęty bloker Should „przed >1 repliką”; follow-upy: BE-251, BE-252, BE-253); powiązane: BE-175 ✅, BE-179 ✅, BE-183
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Kontekst:** ShedLock skonfigurowany z `throwUnexpectedException=false` — nieudane założenie blokady kończy się tylko logiem ERROR, bez metryki/alertu. Przy wygaśnięciu blokady w trakcie przebiegu dwie instancje mogą jednocześnie pisać do DW, a `argMax` po `updated_at = now()` w ClickHouse (`ClickHouseDwWriter`) faworyzuje późniejszy zapis (zob. dopisek BE-215 w BE-172). Daily cron + awaria instancji = przebieg dnia przepada.
+
+**Zakres:** (1) owinięcie `LockProvider` licznikiem/metryką: blokada niezałożona (pominięty przebieg), błąd providera, blokada przejęta po wygaśnięciu; alert; (2) rozwiązanie długu `argMax`: `KeepAliveLockProvider` albo `updated_at` ze źródła zamiast `Instant.now()`; (3) opcjonalnie: ponowienie przebiegu dziennego crona po awarii instancji (decyzja w tickecie).
+
+**Kryteria akceptacji:**
+- [x] Metryka/log strukturalny dla: blokada niezałożona, błąd providera, przejęcie po wygaśnięciu (test na `LockProvider`)
+- [x] Wygaśnięcie blokady w trakcie przebiegu ETL nie powoduje przegranej nowszej wersji wiersza w `argMax` (test integracyjny) albo udokumentowane świadome odstępstwo
+- [x] Alert w konfiguracji metryk (powiązanie z BE-183, jeśli już istnieje) — ODSTĘPSTWO: BE-183 / konfiguracji alertów w repo jeszcze nie ma, więc alerty (m.in. „brak `acquired` przez dobę”) opisane jako reguły w dokumentacji (`04-backend.md` §4.6); wpięcie w BE-183
+- [x] `mvn verify -pl app` zielone
+
+**Ryzyka:** (R1) kardynalność metryk (nazwa joba, nie tenant); (R2) `KeepAliveLockProvider` wymaga puli wątków i zarządzania cyklem życia.
+**Nie wchodzi w zakres:** blokady dialera/routingu (BE-173), broker WS (BE-175).
+**Zależności:** `Zależy od` BE-171 ✅, BE-172 ✅; `Blokuje` brak; powiązane: BE-175, BE-179, BE-183.
+**Dopisek (tura 78, BE-173 ✅):** (1) nowe nazwy blokad `RoutingQueue_<queueId>` (ShedLock programowy per kolejka) zostawiają wiersze w `shedlock` po USUNIĘTYCH/dezaktywowanych kolejkach — zaplanować sprzątanie (`DELETE FROM shedlock WHERE name LIKE 'RoutingQueue_%' AND lock_until < now() - interwał` lub join z `queue`); (2) metryka `scheduler.lock.skipped{type}` (BE-173) jest surowym licznikiem — spiąć z metryką „blokada niezałożona/przejęta” z zakresu tego ticketu i z dashboardem BE-183; (3) inwentarz `@Scheduled` = 25 metod (23 × S + 2 × T), test `FullApplicationContextStartupTest` (BE-227 ✅) pilnuje listy. Powiązane: BE-173 ✅, BE-227 ✅, BE-183.
+**Zależności (tura 81):** `Zależy od` BE-171 ✅, BE-172 ✅ (spełnione); `Blokuje` brak; follow-upy: BE-251 (`DateTime64(6)` dla wersji DW), BE-252 (warunkowy upsert `PostgresDwWriter`), BE-253 (monotoniczna wersja źródła zamiast czasu startu transakcji); powiązane: BE-183 (panel: `skipped` dla routingu, `attempts{busy}` tylko dla jobów `@Scheduled`), BE-173 ✅, BE-215 ✅/BE-216 ✅ (kursor CDC — ta sama definicja `COALESCE(updated_at, created_at)`), BE-233 ✅ (inwentarz `@Scheduled` 26 → 27 → 28 po scaleniu).
+**Notatka wykonania (2026-11-25, tura 81):** (1) `MeteredLockProvider` — dekorator `JdbcTemplateLockProvider` z metrykami `scheduler.lock.attempts{lock,result}` i `scheduler.lock.expired{lock,outcome}` (tag `lock` = typ z odciętym UUID + strażnik kardynalności 100); (2) dług `argMax` rozwiązany wersją ze źródła: wersja wiersza DW w ClickHouse = `COALESCE(updated_at, created_at)` zamiast `Instant.now()` (pole `sourceUpdatedAt` w `ContactDwRow`/`CampaignDwRow`, `EtlSyncServiceImpl`, `ClickHouseDwWriter`), test na prawdziwym ClickHouse z kontrolą negatywną; (3) `ShedLockOrphanCleanupJob` o 03:45 UTC, retencja 7 dni (po czasie, bez joina), wzorce `RoutingQueue_%` i `EmailPolling_pollInbox_%`.
+**Decyzje właściciela D1–D4 (zaakceptowane 2026-11-25):** D1 — wersja z `updated_at` zamiast `KeepAliveLockProvider` (ograniczenia: remis w tej samej ms; czas STARTU transakcji zamiast czasu commita); D2 — sprzątanie obejmuje też `EmailPolling_pollInbox_*`; D3 — rozdzielone metryki: `scheduler.lock.skipped{type}` dla routingu, `attempts{busy}` dla `@Scheduled`; D4 — BEZ ponawiania dziennego crona po awarii instancji (zamiast tego alert „żadna instancja nie zdobyła blokady przez dobę” + ręczne uruchomienie; osobny ticket dopiero po decyzji o >1 repliki).
+**Dokumentacja:** `dw/README.md` (dług `argMax` rozwiązany) zostanie zaktualizowany w commicie (nie edytowany w tej turze).
+
+### BE-229 – Autoryzacja STOMP: allow-list SUBSCRIBE/SEND, default-deny komend, weryfikacja `STOMP` jak `CONNECT` (`StompDestinationAuthorizationInterceptor`)
+
+**Typ:** Security (Backend, WebSocket)
+**Priorytet:** Krytyczny (P0, bezpieczeństwo; wykryte w spike’u BE-174)
+**Złożoność:** M
+**Zależy od:** brak (luka wykryta w spike’u BE-174 ✅; powiązane: BE-175)
+**Status:** ✅ Ukończone (2026-11-14, tura 78; gałąź `feature/epic33-routing-locks-and-ws-adr` (z `develop` ace01a47), niezacommitowane; numer BE-229 nadany i zamknięty w tej samej turze; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR „Review: BE-229” w `CR-BACKEND.md` 4/5, must-fix (komenda `STOMP` omijająca JWT) i should-fixy naprawione; testy: 74+ jednostkowych interceptora, e2e `StompSubscribeAuthorizationE2ETest` (rejestr subskrypcji brokera, sentinel, kontrola mutacyjna — bez interceptora testy padają); pełny `mvn verify` po scaleniu wszystkich zmian tury 78: 3503 testy, 0 F / 0 E / 1 pominięty (JDK 21))
+**Blokuje:** BE-233, BE-234, BE-235, FE-169, FE-170 (follow-upy), BE-236 (kod w ERROR, tura 79); powiązane: BE-174 ✅, BE-175, BE-183
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (wynik spike’a BE-174; bezpieczeństwo WS jest warunkiem wielu instancji i brokera współdzielonego)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Spike BE-174 wykazał, że `WebSocketAuthInterceptor` uwierzytelniał tylko `CONNECT`, a po połączeniu KAŻDY klient mógł subskrybować dowolną destynację (`/topic/tenant/{cudzy}/...`) i wysyłać (SEND) ramki na `/topic/...` — czyli podszywać się pod zdarzenia serwera i czytać zdarzenia innych tenantów. Dodatkowo komenda `STOMP` (wariant `CONNECT` STOMP 1.2) omijała weryfikację JWT.
+
+**Zrealizowano:**
+- `StompDestinationAuthorizationInterceptor` wpięty PO `WebSocketAuthInterceptor`: **allow-list SUBSCRIBE** — `/topic/user/{own}/events`, `/topic/tenant/{own}/agents`, `/topic/tenant/{own}/supervisor` (tylko SUPERVISOR/ADMIN); dopasowanie regexem UUID, bez wildcardów; **SEND tylko `/app/ping`** (`/app/agent/status` cicho porzucane + licznik `ws.stomp.dropped` — tymczasowy wyjątek „legacy”, zob. FE-170/BE-234); luka SEND na `/topic` (spoofing zdarzeń między tenantami) ZAMKNIĘTA; **default-deny komend** (BEGIN/COMMIT/ABORT odrzucane; puste ramki tylko jako heartbeat).
+- Odrzucenie → ramka `ERROR` + zamknięcie sesji; metryka `ws.stomp.rejected{command,reason}`; WARN z rate-limitem.
+- `WebSocketAuthInterceptor`: komenda `STOMP` weryfikowana jak `CONNECT` (wcześniej omijała JWT); brak NPE dla SUPER_ADMIN bez tenanta; usunięty no-op `@SubscribeMapping`.
+- `ARCHITECTURE.md` §5.3/§6.4 zaktualizowane.
+
+**Kryteria akceptacji:**
+- [x] Subskrypcja cudzego `/topic/tenant/{id}/...` i cudzego `/topic/user/{id}/events` odrzucona (ERROR + zamknięcie sesji); kanał supervisora tylko dla SUPERVISOR/ADMIN
+- [x] SEND na `/topic/...` (spoofing zdarzeń) odrzucony; SEND dozwolony wyłącznie na `/app/ping` (legacy `/app/agent/status` cicho porzucane + `ws.stomp.dropped`)
+- [x] Komenda `STOMP` weryfikowana jak `CONNECT` (JWT); BEGIN/COMMIT/ABORT odrzucane; puste ramki tylko heartbeat
+- [x] Metryki `ws.stomp.rejected{command,reason}`, `ws.stomp.dropped`; WARN z rate-limitem
+- [x] Test e2e na prawdziwym brokerze/rejestrze subskrypcji (`StompSubscribeAuthorizationE2ETest`) z kontrolą mutacyjną (bez interceptora testy padają)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) klient w pętli reconnectu po ERROR (→ FE-169); (R2) tymczasowy wyjątek „legacy” `/app/agent/status` (→ FE-170, BE-234); (R3) sesje WS żyją dłużej niż token (→ BE-233); (R4) agent widzi cały kanał `/topic/tenant/{id}/agents` (→ BE-235, decyzja produktowa).
+**Nie wchodzi w zakres:** blacklista JWT i zamykanie sesji po wylogowaniu (BE-233), rate-limit `/app/ping` i alerty (BE-234), zawężenie payloadu kanału agentów (BE-235), broker wielu instancji (BE-175).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-233, BE-234, BE-235, FE-169, FE-170; powiązane: BE-174 ✅, BE-175, BE-183, BE-217.
+**Notatka wykonania (2026-11-14, tura 78):** zob. „Zrealizowano”. Wzorce: allow-list regexem UUID zamiast prefiksów (brak wildcardów), default-deny dla komend STOMP. Zmiana kontraktu dla klientów: nieautoryzowane ramki kończą sesję (FE-169).
+**Dopisek (tura 79):** FE-169 ✅ i FE-170 ✅ zamknięte. FE-169 klasyfikuje ERROR po tekście nagłówka `message` (z `TODO(BE-236)`); stabilny nagłówek `code` dostarczy BE-236, a FE-171 usunie fallback. FE-170 ✅ odblokował usunięcie wyjątku legacy `/app/agent/status` (BE-234).
+
+### BE-230 – Wyłączność agenta między routingiem PHONE a dialerem oraz między dwiema kolejkami (blokada per agent / CAS na `app_user`)
+
+**Typ:** Bug / Infrastructure (Backend, współbieżność)
+**Priorytet:** Must Have (P0; bramka „>1 replika backendu”)
+**Złożoność:** M
+**Zależy od:** BE-173 ✅
+**Status:** ✅ Ukończone (2026-11-14, tura 79; gałąź `feature/epic33-ws-fanout-agent-exclusivity` (z `develop` 66f67f48), niezacommitowane; bez migracji — V152 i DB-101 pozostają wolne; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR „Review BE-230” 4/5 → „Re-review BE-230” 4,5/5, NF1 (CAS manual dialera) naprawiony; `mvn verify` 3595 testów, 0 F / 0 E / 1 pominięty (wynik agenta po NF1; końcowy `/verify` w toku); założony 2026-11-14, tura 78; wynik CR BE-173) — zamknął drugą połowę bramki „>1 replika” (pierwsza: BE-175 ✅)
+**Blokuje:** zamknięcie bramki „>1 replika backendu” (wraz z BE-175); powiązane: BE-159 ✅, BE-156 ✅, BE-173 ✅, BE-231, BE-232, follow-upy BE-237 ✅ (2026-12-03), BE-238 ✅ (2026-12-03), BE-239, BE-240, BE-266 ✅ (2026-12-03; follow-up BE-238)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** BE-173 ✅ wprowadził blokadę per agent (`AdvisoryLockKeys.AGENT_ASSIGNMENT_LOCK_SQL`) w dialerze i wspólną z `ContactRepository#assignIfQueued` dla kanałów asynchronicznych, ale `assignIfQueued` dla kanału **PHONE** NIE bierze tej blokady. Skutek: routing (kolejka PHONE) i dialer, albo routing dwóch różnych kolejek (blokada `RoutingQueue_<queueId>` jest per kolejka, nie per agent), mogą w tym samym momencie przydzielić TEGO SAMEGO wolnego agenta telefonicznego do dwóch połączeń (agent obsługuje maksymalnie jedno połączenie głosowe).
+
+**Zakres:**
+- Jedna blokada wyłączności agenta wspólna dla: routingu PHONE (każda kolejka), dialera i przydziałów kanałów async — `pg_advisory_xact_lock` per agent (`AGENT_ASSIGNMENT_LOCK_SQL`) w tej samej transakcji co przydział ALBO warunkowy CAS na `app_user` (`UPDATE ... SET status = 'BUSY' WHERE status = 'AVAILABLE'` z weryfikacją liczby zmienionych wierszy) — wybrać i uzasadnić (zgodność z PgBouncer transaction, BE-181; kolejność blokad bez deadlocków względem blokady kampanii/kolejki).
+- Ponowna weryfikacja „agent wolny” po wzięciu blokady (obciążenie `OccupiedSlot` + `idx_contact_agent_phone_load` z DB-100 ✅).
+- Test wyścigu: routing PHONE vs dialer na jednym agencie oraz dwie kolejki PHONE z jednym wspólnym agentem (≥ 100 iteracji, test kontrolny bez blokady → podwójny przydział).
+
+**Kryteria akceptacji:**
+- [x] Dwa równoległe przydziały tego samego agenta (routing PHONE ↔ dialer, kolejka A ↔ kolejka B) kończą się dokładnie jednym sukcesem (testy wyścigu ×100: `AgentVoiceExclusivityIntegrationTest`, `AgentVoiceExclusivityDialerRaceIntegrationTest`; ODSTĘPSTWO: współbieżne wątki/połączenia na wspólnym Postgresie w jednej JVM, nie osobne konteksty Spring — blokada leży w bazie, więc dowód obejmuje też wiele instancji)
+- [x] Test kontrolny bez blokady wykazuje podwójny przydział (dowód, że test wykrywa błąd): `VoiceAssignmentHarness#assignCheckWithoutLock` — ten sam check i UPDATE bez locka z hookiem między nimi dowodzi, że lock jest konieczny
+- [x] Brak deadlocków przy jednoczesnych przydziałach (test + kolejność blokad opisana w kodzie; kruche założenie „jedna blokada agenta na transakcję” przy `routeContact` → BE-240)
+- [x] Metryka konkurencji o agenta — `agent.assignment.contention{source}` i `agent.assignment.skipped{source,reason}` (surowe liczniki, dashboard w BE-183)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 3595 testów, 0 F / 0 E / 1 pominięty (wynik agenta; końcowy `/verify` w toku)
+
+**Ryzyka:** (R1) zmiana ścieżki gorącej `assignIfQueued` dla PHONE (opóźnienie przydziału); (R2) wzajemna kolejność blokad (kampania/kolejka → agent) musi być stała.
+**Nie wchodzi w zakres:** klucz idempotencji `initiateCall` (BE-232), inbound PHONE bez `queue_id` (BE-231), limity per tenant (BE-195).
+**Zależności:** `Zależy od` BE-173 ✅; `Blokuje` zamknięcie bramki „>1 replika” (z BE-175 ✅) — zamknięta; follow-upy: BE-237 ✅ (zrealizowany 2026-12-03, V154/DB-105), BE-238 ✅ (zrealizowany 2026-12-03), BE-239, BE-240, BE-266 ✅ (zrealizowany 2026-12-03; follow-up BE-238); powiązane: BE-159 ✅, BE-156 ✅, DB-100 ✅, BE-181.
+**Dopisek (bramka, tura 79):** **Bramka „>1 replika backendu” (BE-175 + BE-230) jest ZAMKNIĘTA.** Do produkcji na wielu replikach zostają jeszcze BE-177 i BE-178 (stan IVR i wtyczek w pamięci JVM) oraz BE-233 i BE-228 (Should). Okno callbacku (BE-237) nie zależy od liczby replik (występuje także przy jednej), więc nie jest częścią bramki, ale blokuje uznanie wyłączności agenta za domkniętą dla ścieżki callbacku.
+**Notatka wykonania (2026-11-14, tura 79):** zrealizowano: (1) `ContactRepository#assignIfQueued` dla PHONE bierze per-agent advisory lock (`AGENT_ASSIGNMENT_LOCK_SQL`) i pod nim sprawdza obciążenie głosowe (check VOICE_LOAD); wyniki `AssignmentResult.AGENT_BUSY` i `AGENT_LOCK_TIMEOUT`; (2) `AgentAssignmentLock` ustawia `lock_timeout` 500 ms wewnątrz SAVEPOINT i przywraca poprzednią wartość; (3) wspólne fragmenty SQL w `OccupiedSlot.VOICE_*` (jedno źródło predykatu; test spójności routingu, dialera, zapytania wsadowego); (4) filtr wsadowy agentów z obciążeniem głosowym w `DefaultRoutingEngine` (fail-open); (5) manual dialer `markAsDialingForAgent`: CAS na statusie rekordu, odpowiedzi 409 `AGENT_BUSY`, `RECORD_UNAVAILABLE`, `AGENT_LOCK_TIMEOUT`; (6) bramka callbacku `checkAgentVoiceFree`; (7) transfer bezpośredni świadomie z `exclusiveVoice=false`; (8) metryki `agent.assignment.contention{source}` i `agent.assignment.skipped{source,reason}`; (9) testy wyścigów ×100 z kontrolą „check bez locka”. **Follow-upy z CR:** BE-237 (rezerwacja agenta przy callbacku — „BE-230b”), BE-238 (zawieszony DIALING po manual, 503/429 — „BE-230c”), BE-239 (transfer/outbound poza blokadą — „BE-230d”), BE-240 (porządki — „BE-230e”: S4 EXPLAIN, NF4 cache filtra, martwy `markAsDialing`, `@Transactional` na `routeContact`, `releaseSavepoint`, macierz S1 12 scenariuszy).
+
+### BE-231 – Inbound PHONE `QUEUED` bez `queue_id` (kolejka ustawiana później przez IVR): ryzyko `ERROR` w przebiegu routingu
+
+**Typ:** Bug (Backend, routing / telefonia inbound)
+**Priorytet:** Średni
+**Złożoność:** S
+**Zależy od:** BE-173 ✅ (follow-up; nowa pętla routingu per kolejka)
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-11-14, tura 78; wynik CR BE-173; wykonanie na gałęzi `fix/be-231-be-257-routing-guard-401-detail` (z `develop` d30b8620, po merge PR #88 / BE-254, FE-152), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`; DECYZJA WŁAŚCICIELA „Never ERROR” — wykluczenie w SQL zamiast guardu karencji; CR-BACKEND.md: Review 3,5/5 → Re-review 4,5/5; `/verify`: BE `mvn verify -pl app` (JDK 21): 4384 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 104 pliki / 1476 testów)
+**Blokuje:** brak; follow-upy: BE-269 ✅, BE-270 ✅; powiązane: BE-173 ✅, BE-155 ✅ (analogiczny przypadek kanału social: kolejka `null` → `ERROR`)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-173)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Webhook Twilio wstawia kontakt inbound PHONE ze statusem `QUEUED` bez `queue_id`; kolejka jest ustawiana później przez IVR. Przebieg routingu (`findQueuedContacts`) może w tym oknie zobaczyć kontakt bez kolejki i potraktować go jako błąd (`ERROR`) zamiast pozostawić do czasu przypisania kolejki. Ticket: OCENA (reprodukcja na `local-demo`/testem) i poprawka — guard wieku kontaktu (np. pomijanie kontaktów młodszych niż N s bez `queue_id`) i/lub filtr w `findQueuedContacts` (`queue_id IS NOT NULL`), z zachowaniem sprzątania kontaktów realnie osieroconych (`terminateStaleQueuedContacts`).
+
+**Kryteria akceptacji:**
+- [x] Ocena zapisana w notatce wykonania: czy przypadek występuje (reprodukcja/test), z którym zapytaniem — przypadek ZACHODZIŁ (`findQueuedContacts` → `RoutingServiceImpl.runRetryPass`)
+- [x] Kontakt PHONE `QUEUED` bez `queue_id` NIE przechodzi w `ERROR` w przebiegu routingu (test integracyjny) — ODSTĘPSTWO od pierwotnego AC: bez progu wieku („młodszy niż próg”), wg decyzji właściciela „Never ERROR” nigdy, niezależnie od wieku (testy dla 5 s / 10 min / 31 min)
+- [x] Kontakt bez kolejki starszy niż próg jest nadal sprzątany (test) — `terminateStaleQueuedContacts`: ABANDONED po 30 min (próg na sztywno)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zbyt agresywny filtr ukryje realnie osierocone kontakty (mitygacja: istniejące sprzątanie po starzeniu).
+**Nie wchodzi w zakres:** zmiany IVR i kolejności webhooków Twilio.
+**Zależności:** `Zależy od` BE-173 ✅; `Blokuje` brak; follow-upy: BE-269 ✅ (sidebar agenta), BE-270 ✅ (jedno źródło prawdy „kanał async”); powiązane: BE-155 ✅, BE-230, BE-201 ✅.
+**Notatka wykonania (2026-12-04, gałąź `fix/be-231-be-257-routing-guard-401-detail` (z `develop` d30b8620, po merge PR #88 / BE-254, FE-152), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`):**
+- **Ocena:** przypadek ZACHODZIŁ. `ContactRepository.findQueuedContacts` nie filtrował po `queue_id`; `RoutingServiceImpl.runRetryPass` (faza 1) dla nie-async kontaktu bez kolejki wołał `markQueuedContactWithoutQueueAsError` → `ERROR`. IVR (`IvrEngineServiceImpl`) ustawia `queue_id` dopiero na końcu przepływu, a `updateQueueId` działa tylko dla QUEUED/IVR — kontakt z `ERROR` nigdy nie dostawał kolejki (martwy rekord przy żywym połączeniu).
+- **Pierwsza wersja odrzucona w review (3,5/5):** guard karencji 120 s — okno nie zamyka wyścigu z długim IVR, a młode wiersze bez kolejki zajmowały `LIMIT 50`.
+- **DECYZJA WŁAŚCICIELA (2026-12-04): „Never ERROR”.** Kontakty kanałów synchronicznych (PHONE, legacy NULL) bez `queue_id` wykluczone z `findQueuedContacts` w SQL: `AND (queue_id IS NOT NULL OR COALESCE(channel,'PHONE') IN ('EMAIL','CHAT') OR COALESCE(channel,'PHONE') LIKE 'SOCIAL%')`. Routing nigdy nie oznacza ich `ERROR`; osierocone sprząta istniejące `terminateStaleQueuedContacts` (ABANDONED po 30 min, próg na sztywno). Gałąź `ERROR` zostaje tylko dla async bez kolejki (praktycznie EMAIL; social naprawiany wcześniej przez BE-155 `assignDefaultSocialQueue`).
+- **Baza:** brak migracji. EXPLAIN (20 tys. wierszy): ten sam Bitmap Index Scan po `(tenant_id, status)`, dodatkowy Filter, 1,2 → 2,1 ms — bez potrzeby nowego indeksu.
+- **Pliki:** `ContactRepository.java`, `RoutingServiceImpl.java` (komentarz przy gałęzi `ERROR`).
+- **Testy:** nowy `QueuelessPhoneContactRoutingIntegrationTest` (5, Testcontainers: wykluczenie; regresja `LIMIT 50` z 60 wierszami bez kolejki; PHONE bez kolejki 5 s / 10 min / 31 min nigdy `ERROR`; `updateQueueId` z IVR → routowalny w kolejnym przebiegu; sierota 31 min → ABANDONED); nowy pomocniczy `ContactRepositoryTestBridge` (test-only fasada na package-private repozytorium); `RoutingServiceTest` (testy `ERROR` przeniesione na kanał EMAIL).
+- **Review (CR-BACKEND.md):** Review 3,5/5 → Re-review 4,5/5.
+- **/verify (2026-12-04):** BE `mvn verify -pl app` (JDK 21): 4384 testy, 0F/0E/1S, BUILD SUCCESS. FE: lint 0 błędów, format OK, 104 pliki / 1476 testów.
+- **Follow-upy:** BE-269 (sidebar agenta nadal pokazuje QUEUED PHONE bez kolejki), BE-270 (jedno źródło prawdy dla „kanał async”).
+
+### BE-232 – Klucz idempotencji `initiateCall` dialera (timeout HTTP po utworzeniu połączenia w Twilio → ponowne wybieranie)
+
+**Typ:** Bug / Hardening (Backend, telefonia / dialer)
+**Priorytet:** Średni
+**Złożoność:** M
+**Zależy od:** BE-173 ✅ (follow-up; `revertDialingToPending`, `OrphanedDialingReaper`; spełnione)
+**Status:** ✅ Ukończone (2026-12-05; gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR „Review: BE-232” w `CR-BACKEND.md` 3/5 → „Re-review: BE-232” 4/5, gotowe do merge (poprawki minor po re-review wprowadzone); `/verify`: BE `mvn clean verify -pl app` (JDK 21) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian; bez migracji) (założony 2026-11-14, tura 78; wynik CR BE-173)
+**Blokuje:** brak; powiązane: BE-173 ✅, DB-100 ✅, BE-230 ✅, DB-107 (indeks wyrażeniowy `sip_call_id` pod `findContactIdByCallSid`, bramkowany wolumenem; lookup adaptera i reapera zwiększa liczbę takich zapytań), BE-238 ✅ (2026-12-03; po stronie manual dialera i adaptera nieznany wynik już nie wraca do PENDING — `NO_ANSWER`/`NOT_REACHED`, metryka `dialer.call_outcome_unknown{source=manual}`; reszta ścieżek: BE-266 ✅), BE-266 ✅ (2026-12-03; follow-up BE-238: pozostałe ścieżki dialera — nieznany wynik nigdy nie prowadzi do ponownego dzwonienia, minimalne opóźnienie 5 min także w dialerze progresywnym), BE-265 ✅ (reaper nie przywraca PENDING)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-173)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis (historyczny — stan z 2026-11-14; faktyczny stan wyjściowy i rozwiązanie: zob. „Notatka wykonania”):** Dialer po claimie kontaktu wywołuje `initiateCall` (Twilio) POZA transakcją. Gdy żądanie HTTP przekroczy timeout PO utworzeniu połączenia po stronie Twilio, claim jest cofany do `PENDING` (`revertDialingToPending`) i kontakt zostaje wybrany PONOWNIE — klient dostaje drugie połączenie. Ten sam skutek ma gałąź `OrphanedDialingReaper` „brak kontaktu → `PENDING` i `attempt - 1`”. Ticket wprowadza klucz idempotencji (np. deterministyczny identyfikator próby `campaignContactId + attempt` przekazany do Twilio / zapisany przed wywołaniem) oraz rozstrzygnięcie stanu po timeoucie przez zapytanie do Twilio (czy połączenie powstało) przed cofnięciem claimu.
+
+**Kryteria akceptacji:**
+- [x] Utracona odpowiedź `create()` po utworzeniu połączenia w Twilio (`ApiConnectionException`) nie powoduje drugiego wybierania tego samego kontaktu w tej samej próbie: adapter wykonuje jedno zapytanie lookup i przy dokładnie jednym niepowiązanym kandydacie adoptuje połączenie; w pozostałych przypadkach stan UNKNOWN → reguła BE-238/BE-266 (test `TwilioTelephonyAdapterTest$LostCreateResponse`, stub Twilio)
+- [x] Gałąź reapera „brak kontaktu” nigdy nie przywraca PENDING i nie skraca opóźnienia, gdy połączenie istnieje lub stan jest nieznany — zawsze `NO_ANSWER` z min. 5 min; lookup w Twilio działa jako telemetria poza transakcją (limit `max-per-pass`, budżet, circuit-breaker) (test `OrphanedDialingReaperTwilioLookupIntegrationTest`)
+- [x] Przy niemożności ustalenia stanu — decyzja bezpieczna (nie wybierać ponownie w tej próbie; metryka `dialer.call_state_lost{source=adapter|reaper}` i log)
+- [x] `mvn verify -pl app` zielone (JDK 21): na bazie a3e5a8cc 4456 testów, 0F/0E/1S; ponowny przebieg po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS
+
+**Ryzyka:** (R1) zależność od semantyki idempotencji API Twilio i limitów zapytań; (R2) zwiększenie liczby wywołań Twilio.
+**Nie wchodzi w zakres:** blokady współbieżności (BE-173 ✅, BE-230), zmiany algorytmu dialera.
+**Zależności:** `Zależy od` BE-173 ✅ (spełnione); `Blokuje` brak; powiązane: DB-100 ✅, BE-230 ✅, DB-107 (dwustronnie: DB-107 wskazuje BE-232 jako źródło; brak indeksu na `channel_metadata->>'sip_call_id'`), BE-238 ✅ (częściowo pokrywa ryzyko podwójnego połączenia na ścieżce manual i w adapterze), BE-266 ✅ (zrealizowany 2026-12-03: ścieżki dialera progresywnego, webhooku rozłączenia i executora callbacków; BE-232 dodaje obronę po stronie Twilio — BE-266 jest zabezpieczeniem po stronie bazy i pozostaje regułą nadrzędną), BE-265 ✅.
+
+**Notatka wykonania (2026-12-05, `backend-dev-expert`):**
+- **Stan wyjściowy (opis ticketu był nieaktualny):** reguła „nieznany wynik → nie dzwonić ponownie” była już wdrożona przez BE-266/BE-238 (`revertDialingToPending` usunięte), a reaper nie przywracał PENDING od BE-265. Brakowało twardej obrony po stronie Twilio i sprawdzenia przez reaper istnienia połączenia; skutek: po utraconej odpowiedzi `create()` kontakt kampanii kończył jako `NO_ANSWER` +5 min, mimo że klient dostał połączenie (bez agenta).
+- **Decyzja: heurystyczny lookup zamiast klucza idempotencji.** Twilio `Calls.create` nie ma klucza idempotencji, a deterministycznej korelacji brak (zasób Call nie niesie naszego pola; konferencja `contact-<contactId>` powstaje dopiero po odebraniu).
+- **`TwilioTelephonyAdapter.initiateCall`:** tylko po `ApiConnectionException` z `create()` jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient` lookupu, timeouty `twilio.lookup.connect-timeout-ms`=3000 i `read-timeout-ms`=4000, zamykany w `@PreDestroy`); kandydaci: `date_created` ≥ start próby − 5 s (`TelephonyAdapter.LOOKUP_CLOCK_SKEW_SECONDS`), SID niepowiązany z żadnym kontaktem; dokładnie 1 kandydat → adopcja połączenia (`contactId` generowany przed `create()`; `mergeWithWebhookSession` nie cofa stanu sesji z webhooka); 0 lub >1 → UNKNOWN: oryginalny wyjątek, reguła BE-238/BE-266, `dialer.call_state_lost{source=adapter}`. `ApiException` nie uruchamia lookupu.
+- **`TelephonyAdapter.findOutboundCall`:** enum `CallLookup` (FOUND/NOT_FOUND/UNKNOWN); Twilio i Mock z tym samym marginesem czasu.
+- **`OrphanedDialingReaper`:** reguła „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING (także przy NOT_FOUND — decyzja: dopasowanie po numerze jest heurystyczne); lookup poza transakcją wyłącznie jako telemetria; limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5 (0 wyłącza; jeśli po kilku tygodniach `call_lookup{reaper,FOUND}`=0 — kandydat do usunięcia), budżet `budget-seconds`=60, circuit-breaker po pierwszym UNKNOWN; reaper liczy FOUND przy ≥1 niepowiązanym kandydacie, adapter adoptuje tylko przy dokładnie jednym (różnica zamierzona). Nowy konstruktor `@Autowired` z adapterem; stary 5-argumentowy tylko dla testów.
+- **Metryki:** nowa `dialer.call_lookup{source=adapter|reaper,result}`; nowe źródła `adapter`, `reaper` w `dialer.call_state_lost`. **Konfiguracja:** nowe ustawienia w `application.yml` z ENV. **Bez migracji.**
+- **Testy:** `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9, Testcontainers), `OrphanedDialingReaperWiringTest` (2, kontekst Springa). Dokumentacja: `documentation/tech/04-backend.md`.
+- **Otwarte ryzyko:** dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie, bez ponownego wybierania). Brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107. `getDecryptedConfig` bez cache — koszt pomijalny przy limitach.
+- **Akcja po merge:** przebudować obraz backendu local-demo (bez migracji).
+
+### BE-233 – Sesje WebSocket a życie tokenu: blacklista JWT przy CONNECT, zamykanie sesji po `userId` (logout/dezaktywacja/zmiana roli), maksymalny czas życia sesji
+
+**Typ:** Security (Backend, WebSocket)
+**Priorytet:** Should Have (przed >1 repliką)
+**Złożoność:** M
+**Zależy od:** BE-229 ✅
+**Status:** ✅ Ukończone (2026-11-25, tura 81; gałąź `feature/epic33-ws-session-lifecycle-shedlock-metrics` (z `develop` f634d9c3), niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR „Review: BE-233” w `CR-BACKEND.md` 3,5/5 → „Re-review: BE-233” 4/5, gotowe do merge (poprawki W1, W3, A1, A2, N1, N2, N7); pełny `mvn verify -pl app` (JDK 21): 3819 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 12:08 min) (założony 2026-11-14, tura 78; wynik BE-229)
+**Blokuje:** brak (follow-upy: BE-249, FE-173; zdjęty ostatni bloker Should „przed >1 repliką” wraz z BE-228 ✅); powiązane: BE-175 ✅ (kanał Redis do rozsyłania zamknięcia sesji między instancjami), BE-229 ✅, BE-235, FE-169 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Autoryzacja STOMP (BE-229 ✅) działa przy CONNECT/SUBSCRIBE, ale sesja WS żyje do rozłączenia — niezależnie od ważności tokenu. Po wylogowaniu, dezaktywacji użytkownika lub zmianie jego roli (np. SUPERVISOR → AGENT) otwarta sesja dalej odbiera zdarzenia (m.in. kanał supervisora). Do tego CONNECT nie sprawdza blacklisty JWT. Ticket: (1) sprawdzenie blacklisty JWT przy CONNECT (i `STOMP`); (2) zamykanie WSZYSTKICH sesji danego `userId` przy logout/dezaktywacji/zmianie roli — także na innych instancjach (komunikat na kanale Redis, wspólny mechanizm z fan-outem BE-175); (3) maksymalny czas życia sesji (np. do wygaśnięcia tokenu lub twardy limit; klient wraca przez reconnect z nowym tokenem — FE-169/FE-155).
+
+**Kryteria akceptacji:**
+- [x] CONNECT z tokenem z blacklisty odrzucony (test; przy niedostępnym Redis odmowa fail-closed z kodem `WS_INTERNAL`; drugie sprawdzenie blacklisty po `register` zamyka wyścig CONNECT ↔ logout)
+- [x] Logout / dezaktywacja / zmiana roli zamyka wszystkie sesje użytkownika, także na drugiej instancji (test 2 konteksty, zależnie od BE-175)
+- [x] Sesja po przekroczeniu maksymalnego czasu życia jest zamykana; klient łączy się ponownie (test z fałszywym zegarem)
+- [x] Rejestr sesji po `userId` nie przecieka (czyszczenie przy disconnect; metryka liczby sesji)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 3819 testów, 0 F / 0 E / 1 pominięty (tura 81)
+
+**Ryzyka:** (R1) burza reconnectów po masowym zamknięciu (jitter po stronie FE — FE-155/FE-169); (R2) rozjazd rejestru sesji między instancjami.
+**Nie wchodzi w zakres:** allow-lista destynacji (BE-229 ✅), zawężenie payloadu (BE-235).
+**Zależności:** `Zależy od` BE-229 ✅; `Blokuje` brak; powiązane: BE-175, BE-235, FE-155, FE-169.
+**Zależności (tura 81):** `Zależy od` BE-229 ✅ (spełnione); `Blokuje` brak; follow-upy: BE-249 (Should; 11 punktów odroczonych z „Re-review: BE-233”), FE-173 (obsługa zamknięcia sesji po stronie klienta); powiązane: BE-175 ✅ (wzorzec kanału Redis, `afterCommit`), BE-178 ✅, BE-236 ✅ (kody `WS_TOKEN_INVALID`/`WS_TOKEN_EXPIRED` w ramce ERROR), BE-228 ✅ (inwentarz `@Scheduled` 26 → 28), BE-242 (HMAC kopert — wspólnie z BE-249), BE-250 (niezwiązany flake z tej samej sesji `verify`).
+**Notatka wykonania (2026-11-25, tura 81):** zrealizowano: (1) rejestr sesji WS per `userId` (czyszczenie przy `SessionDisconnectEvent`, tombstone TTL 1 min / limit 10 000 dla DISCONNECT przed `register`); (2) kanał kontrolny Redis `cc:ws:session-control:<env>` (`CLOSE_USER` / `CLOSE_TENANT`, publikacja w `afterCommit`, ten sam wzorzec co BE-175/BE-178); (3) zamknięcie sesji ramką `ERROR` z natywnym nagłówkiem `code` na `clientOutboundChannel` (`WS_TOKEN_INVALID` dla logout/dezaktywacji/zmiany roli/resetu hasła/dezaktywacji tenanta, `WS_TOKEN_EXPIRED` dla wygaśnięcia tokenu i twardego limitu); nieudany `send` → `restoreForRetry` (ponowienie w kolejnym sweepie, bez fail-open); (4) sweep `@Scheduled` co 5 s PER INSTANCJA (bez ShedLock — rejestr jest lokalny dla instancji; klasa I w inwentarzu); (5) blacklista JWT przy CONNECT i `STOMP`; przy niedostępnym Redis odmowa (fail-closed) z kodem `WS_INTERNAL`, log ERROR ≤ 1 / 10 s, `ExpectedStompRejectionLogFilter` wycisza duplikat Springa; (6) `AuthServiceImpl.refresh` odrzuca (przed unieważnieniem refresh tokenu) użytkowników nieaktywnego tenanta (`DisabledException` → 403); (7) wywołania terminatora w `AuthServiceImpl` (logout), `AdminUserServiceImpl` (reset hasła, dezaktywacja, zmiana roli), `UserServiceImpl` (soft delete), `TenantServiceImpl` (dezaktywacja tenanta, `updateTenant` ACTIVE→INACTIVE bez „bounce” przy INACTIVE→INACTIVE).
+**Konfiguracja `websocket.session.*`:** `max-lifetime` PT12H; `close-at-token-expiry` true (kill-switch); `token-expiry-grace` PT0S; `close-jitter` PT30S (decyzja właściciela: zwiększone z PT10S; zmienione w `application.yml`, `WebSocketSessionProperties`, `DEPLOYMENT.md` i `documentation/tech/04-backend.md`); `sweep` 5000 ms.
+**Decyzje właściciela (2026-11-25):** (1) twardy limit 12 h — akceptacja; (2) zamykanie przy wygaśnięciu tokenu — akceptacja; (3) jitter 30 s; (4) logout zamyka teraz sesje WS na WSZYSTKICH urządzeniach — zawężenie do jednego urządzenia (`logoutAll` = wszystkie) odroczone do BE-249; (5) rozszerzony zakres zaakceptowany: reset hasła przez admina, soft delete użytkownika, dezaktywacja tenanta ACTIVE→INACTIVE; (6) brak sprawdzenia statusu tenanta przy CONNECT — wspólna bramka login/refresh/CONNECT z cache trafia do BE-249 (priorytet Should).
+**Znane odstępstwa / luki (→ BE-249):** zamknięcie ≠ unieważnienie tokenu (reconnect STARYM, jeszcze ważnym tokenem jest możliwy do `exp` — W2); `updateTenant(INACTIVE)` nie blokuje `login` hasłem (R3); publikacja koperty na wątku żądania (W4); brak HMAC kopert i Redis ACL (S1); ponowienia zamknięcia bez backoffu i limitu prób (R2); tombstone bez metryk (R1, R4); brak metryki `ws.connect.rejected{code}` (R6).
+**Bramka „>1 replika backendu” (tura 81):** BE-233 i BE-228 zamknięte w tej samej turze — zdjęto OSTATNIE blokery Should przed produkcją na wielu replikach (weryfikacja w treści `TASKS-BACKEND.md`: żaden inny ticket nie ma w polu Zależy od/Blokuje/Status oznaczenia „bramka >1 replika” jako otwartego; BE-175 ✅, BE-230 ✅, BE-177 ✅, BE-178 ✅). Pozostają zalecane hardeningi P1 bez statusu bramki: BE-241/BE-242/BE-245/BE-249 (Redis ACL/HMAC/bramka tenanta), BE-237, BE-244, BE-246.
+**Weryfikacja w przeglądarce 2026-11-25 (local-demo, test 1: logout na drugim urządzeniu):** local-demo przebudowane z `develop` e9f3b0b9 (`cc-backend`); dwie karty Chrome zalogowane jako ten sam ADMIN (tenant KMN Software), każda z własną sesją; w karcie A „Log out” → `POST /api/auth/logout` 204. Karta B: jedna ramka STOMP ERROR (`code:WS_TOKEN_INVALID`, `message` „Sesja WebSocket zakonczona - wymagane ponowne uwierzytelnienie”), WS zamknięty (1002), klient wykonał jedno `POST /api/auth/refresh` 200 i po 0,3 s nowe CONNECT → CONNECTED z 3 subskrypcjami; przez ~45 s łącznie 2 gniazda, 2 CONNECT, 1 ERROR, bez pętli; nowe połączenie odbierało komunikaty dashboardu (16 MESSAGE). Backend: jedna linia INFO „[WS-Session] Zamknieto 1 sesji WebSocket, powod=LOGOUT”, 0 linii ERROR. Karta B pozostała zalogowana — zgodnie z obecnym zakresem (logout unieważnia tylko token i refresh token urządzenia A; zawężenie zamykania WS do urządzenia → BE-249). Nie weryfikowano ręcznie (pokrywają testy integracyjne): reset hasła przez admina, dezaktywacja tenanta, limit 12 h, wygaśnięcie tokenu. Ticket nie ma osobnego kryterium weryfikacji ręcznej/przeglądarkowej, więc żadne [x] nie zostało dodane.
+
+### BE-234 – Higiena kanału WS po BE-229: limit częstotliwości `/app/ping`, alert na `ws.stomp.rejected{reason=foreign_*}`, usunięcie martwego PONG i prefiksu `/user`
+
+**Typ:** Hardening / Refactor (Backend, WebSocket)
+**Priorytet:** Niski
+**Złożoność:** S/M
+**Zależy od:** BE-229 ✅; dla pkt 4 także FE-170 ✅ (odblokowane w turze 79)
+**Status:** ⬜ Do zrobienia (założony 2026-11-14, tura 78; wynik BE-229)
+**Blokuje:** brak; powiązane: BE-183 (alert), BE-217 (PONG), FE-170 (po nim usunięcie wyjątku legacy), BE-229 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** (1) `/app/ping` (jedyny dozwolony SEND, BE-229 ✅) nie ma limitu — klient może zalewać serwer; limit per sesja (np. token bucket) z odrzuceniem nadmiarowych ramek. (2) Alert na `ws.stomp.rejected{reason=foreign_*}` (próby subskrypcji/wysyłki na cudzy tenant/użytkownika = sygnał ataku) — konfiguracja w BE-183. (3) Martwy PONG `@SendToUser("/events")` i prefiks `/user` w brokerze (`setUserDestinationPrefix`/`enableSimpleBroker("/user")`) do usunięcia — kanały są adresowane przez `/topic/user/{id}/events` (zob. BE-217: PONG na nieobsługiwanym kanale). (4) PO zamknięciu FE-170 — usunięcie tymczasowego wyjątku „legacy” `/app/agent/status` z allow-listy `StompDestinationAuthorizationInterceptor` (metryka `ws.stomp.dropped` powinna wcześniej wynosić 0).
+
+**Kryteria akceptacji:**
+- [ ] Limit `/app/ping` per sesja z testem (nadmiar odrzucony, normalny ruch 1/30 s nietknięty; `ws.stomp.rejected{reason=rate_limit}`)
+- [ ] Alert/reguła dla `ws.stomp.rejected{reason=foreign_*}` (spięte z BE-183, jeśli dashboard istnieje)
+- [ ] Martwy PONG i prefiks `/user` usunięte; testy WS zielone, brak regresji obecności (BE-210 ✅)
+- [ ] Po FE-170 ✅ (zamknięty w turze 79 — warunek spełniony, usunięcie możliwe od zaraz): wyjątek `/app/agent/status` usunięty z allow-listy; test negatywny
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zbyt niski limit pinga uderza w legalne odnowienia obecności (ping po `visibilitychange`/`online`/`focus`, FE-164 ✅); (R2) usunięcie `/user` wymaga pewności, że żaden klient go nie używa (grep FE).
+**Nie wchodzi w zakres:** blacklista JWT (BE-233), zawężenie payloadu (BE-235).
+**Zależności:** `Zależy od` BE-229 ✅, FE-170 ✅ (pkt 4); `Blokuje` brak; powiązane: BE-183, BE-217, BE-210 ✅, BE-236.
+**Dopisek (tura 79):** FE-170 ✅ usunął publish `/app/agent/status` w kliencie (CR OK) — tym samym odblokowuje usunięcie tymczasowego wyjątku legacy `/app/agent/status` z allow-listy `StompDestinationAuthorizationInterceptor` (kryterium 4 jest teraz wykonalne). Status ticketu bez zmian (⬜).
+
+### BE-236 – Stabilny natywny nagłówek `code` w ramce STOMP ERROR (kontrakt BE ↔ FE zamiast dopasowania po tekście `message`)
+
+**Typ:** Feature / Hardening (Backend, WebSocket)
+**Priorytet:** P1 (Should Have)
+**Złożoność:** S
+**Zależy od:** BE-229 ✅
+**Status:** ✅ Ukończone (2026-11-19, tura 80; gałąź `feature/epic33-ivr-plugins-ws-error-code`, niezacommitowane; wykonawca `backend-dev-expert`; CR „Review/Re-review: BE-177 + BE-236” w `CR-BACKEND.md` 4/5 → 4,5/5, nity; pełny `mvn verify -pl app`: 3730 testów 0 F / 0 E / 1 S) (założony 2026-11-14, tura 79; źródło: CR-FRONTEND.md „Review: FE-169 + FE-170” i „Re-review: FE-169 + FE-170”, 2026-11-14, punkt „klasyfikacja / BE-236”)
+**Blokuje:** FE-171 ✅; powiązane: FE-169 ✅, BE-229 ✅, BE-233, BE-234
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Po BE-229 odrzucona ramka STOMP kończy się ramką `ERROR` i zamknięciem sesji, ale powód widać tylko w tekście nagłówka `message`. FE-169 ✅ klasyfikuje ERROR po podciągach tego tekstu (z `TODO(BE-236)`; szeroki podciąg „claim” — nit N5 z re-review). Ticket wprowadza stabilny, natywny nagłówek `code` w ramce ERROR, żeby FE nie zależało od brzmienia komunikatów.
+
+**Zakres:**
+- `StompSubProtocolErrorHandler` rejestrowany przez `registry.setErrorHandler(...)` w `WebSocketConfig`; handler rozpakowuje `MessageDeliveryException` (przyczyna z interceptorów `WebSocketAuthInterceptor` i `StompDestinationAuthorizationInterceptor`) i dopisuje nagłówek `code`.
+- Zbiór kodów: `WS_FORBIDDEN` (destynacja niedozwolona dla roli/tenanta), `WS_NO_SESSION`, `WS_TOKEN_MISSING`, `WS_TOKEN_EXPIRED`, `WS_TOKEN_INVALID`, `WS_INTERNAL` (domyślny dla nieznanych wyjątków; bez wycieku szczegółów).
+- Nagłówek `message` zostaje bez zmian (kompatybilność wsteczna na okres przejściowy do FE-171).
+- Dokumentacja kontraktu (`ARCHITECTURE.md` §5.3/§6.4 lub `documentation/tech/04-backend.md`).
+
+**Kryteria akceptacji:**
+- [x] Każde odrzucenie z `StompDestinationAuthorizationInterceptor` i `WebSocketAuthInterceptor` zwraca ramkę ERROR z nagłówkiem `code` z powyższego zbioru
+- [x] Wyjątek spoza zbioru → `WS_INTERNAL`, bez szczegółów wewnętrznych w ramce
+- [x] Testy kontraktowe (e2e na prawdziwym STOMP, np. rozszerzenie `StompSubscribeAuthorizationE2ETest`): po jednym przypadku na każdy kod, asercja na `headers['code']`
+- [x] Nagłówek `message` niezmieniony (test regresji)
+- [x] Kontrakt opisany w dokumentacji (lista kodów i ich znaczenie)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) `MessageDeliveryException` opakowuje przyczynę na różnych poziomach — rozpakowanie musi być odporne (pętla po `getCause()`); (R2) ujawnienie szczegółów w `message` — nie rozszerzać.
+**Nie wchodzi w zakres:** zmiany FE (FE-171), blacklista JWT (BE-233), limit `/app/ping` (BE-234).
+**Zależności:** `Zależy od` BE-229 ✅; `Blokuje` FE-171 ✅; powiązane: FE-169 ✅, FE-172 ✅ (usunięcie fallbacku FE po wdrożeniu BE-236 na wszystkich instancjach; zamknięte 2026-12-04), BE-268 ✅ (N1 zrealizowane).
+**Notatka wykonania (2026-11-19, tura 80):** `WsErrorCode` (`WS_FORBIDDEN`, `WS_NO_SESSION`, `WS_TOKEN_MISSING`, `WS_TOKEN_EXPIRED`, `WS_TOKEN_INVALID`, `WS_INTERNAL`; natywny nagłówek `code`), `StompRejectedException`, `StompErrorCodeHandler` (`handleClientMessageProcessingError` + `handleErrorMessageToClient`; `WS_INTERNAL` z ogólnym `message`; ramki nieparsowalne → WARN z rate-limitem bez stack trace), `CauseChains` (odporne rozpakowanie `getCause()`), `ExpectedStompRejectionLogFilter` (logback TurboFilter tłumiący zbędny ERROR `StompSubProtocolHandler`, test z kontrolą pozytywną), rozszerzone `StompSubscribeAuthorizationE2ETest` i `StompDestinationAuthorizationInterceptorTest`; kontrakt w `documentation/tech/04-backend.md` i `ARCHITECTURE.md`. **Follow-up N1:** echo `e.getMessage()` JWT w nagłówku `message` → stała po usunięciu fallbacku FE (FE-172). **N1 ✅ (2026-12-04, zrealizowane w BE-268 razem z FE-172/FE-182):** `WebSocketAuthInterceptor.INVALID_TOKEN_MESSAGE` = „Nieprawidłowy token JWT” jest stałym `message` ramki ERROR (token wygasły i nieprawidłowy); komunikat parsera tylko w logu serwera; test regresji na wyciek.
+
+### BE-237 – Rezerwacja agenta przy callbacku: okno od bramki do INSERT-a kontaktu w `initiateCall` trwa pełny RTT Twilio
+
+**Typ:** Bug / Hardening (Backend, współbieżność)
+**Priorytet:** P1 (Should Have)
+**Złożoność:** M
+**Zależy od:** BE-230 ✅; DB-105 ✅ (V154, status `FAILED` — zrealizowane razem)
+**Status:** ✅ Ukończone (2026-12-03; założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Re-review BE-230”, 2026-11-14, pkt 2 — „BE-230b”; wykonanie na gałęzi `fix/be-237-callback-agent-reservation` (z `develop` 667bc19e, po merge PR #80), zmiany niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR-BACKEND 4/5 (brak must-fix) → re-review 4/5 (N1) → re-review 2 4,5/5; `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90 plików / 1348 testów zielonych; BE `mvn verify -pl app` (JDK 21): 4314 testów, 0F/0E/1S, BUILD SUCCESS; wymaga przebudowy local-demo — migracja V154)
+**Blokuje:** uznanie wyłączności agenta za domkniętą dla ścieżki callbacku — odblokowane (BE-237 ✅); powiązane: BE-230 ✅, BE-238 ✅ (2026-12-03), BE-239, BE-240, BE-265 (follow-up: luka COMPLETED), BE-266 ✅ (2026-12-03), FE-178 ✅ (follow-up: status `FAILED` w UI), DB-105 ✅ (V154: CHECK statusu `FAILED`), DB-101 (wariant z nową tabelą NIEPOTRZEBNY — nie użyty i nie zamykany)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Bramka `checkAgentVoiceFree` w `ScheduledCallbackExecutor` zwalnia lock agenta przy commicie, PRZED `markAsDialingForCallback`, `resolveCallbackFromNumber` i `initiateCall`. W `TwilioTelephonyAdapter.initiateCall` wiersz `contact` powstaje dopiero po REST do Twilio, więc okno to pełny RTT (setki ms do kilku s). W tym czasie routing lub dialer widzą agenta jako wolnego (DIALING callbacku ma celowo `dialing_agent_id = NULL`, a callback poza kampanią nie ma `campaign_contact`) — efekt: połączenie przychodzące i oddzwonienie na jednym agencie, czyli to, co BE-230 miał wykluczyć. Prawdopodobieństwo średnio-niskie, skutek wysoki.
+
+**Zakres (propozycja bez migracji i bez przeciążania kolumn):**
+- Wiersz `scheduled_callback` jest już w statusie `PROCESSING` z `agent_id` zanim bramka ruszy (`updateStatusIfPending`); dodać trzecią część predykatu `OccupiedSlot.VOICE_LOAD_CONDITION_SQL`: `EXISTS (SELECT 1 FROM scheduled_callback s WHERE s.tenant_id = ? AND s.agent_id = ? AND s.status = 'PROCESSING' AND s.updated_at > NOW() - interval '2 minutes')` (indeks `idx_scheduled_callback_agent_status (tenant_id, agent_id, status)` z V032).
+- Wykluczenie własnego `callback_id` w bramce callbacku (callback nie blokuje sam siebie).
+- TTL na `updated_at` oraz reset zawieszonych `PROCESSING` (job/reaper), żeby awaria nie blokowała agenta na stałe.
+- Rozszerzenie macierzy spójności predykatu (S1) o scenariusze callbacku; ponowny log INFO na każdy tick ponowienia zniżyć do DEBUG po pierwszym razie.
+- Alternatywa (jeśli predykat okaże się niewystarczający): nowa kolumna/tabela rezerwacji — wymaga osobnego ticketu DB (DB-101).
+
+**Kryteria akceptacji:**
+- [x] Callback w oknie `PROCESSING` blokuje przydział tego agenta w routingu i dialerze (`AGENT_BUSY`), a callback nie blokuje sam siebie — trzecia gałąź `VOICE_LOAD_CONDITION_SQL`, samowykluczenie przez `excludeCallbackId`
+- [x] Zawieszony `PROCESSING` starszy niż TTL przestaje blokować agenta i jest resetowany (test z czasem) — TTL 120 s w predykacie; reset w `OrphanedDialingReaper` (próg `stale-after-minutes`, domyślnie 10): jest kontakt → `COMPLETED`, brak kontaktu → `FAILED` (decyzja właściciela D1)
+- [x] Test wyścigu callback × routing (×100) na prawdziwym Postgresie, z kontrolą „bez rezerwacji → podwójny przydział” — wyścig ×100 startujący z PENDING z rotacją kolejności; kontrola z predykatem sprzed BE-237 (`VoiceAssignmentHarness.assignWithPredicate`, 30 iteracji, podwójny przydział w każdej)
+- [x] Macierz spójności predykatu obejmuje scenariusze callbacku; brak regresji w pozostałych 12 scenariuszach — macierz S1 + 6 scenariuszy callbacku
+- [x] Brak nowej migracji (albo jawne uzasadnienie i DB-101) — sama rezerwacja BEZ migracji i BEZ DB-101; jedyna migracja V154/DB-105 naprawia usterkę sprzed zmiany (CHECK z V032 nie dopuszczał `FAILED`)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4314 testów, 0F/0E/1S, BUILD SUCCESS
+
+**Ryzyka:** (R1) rozszerzenie predykatu na ścieżce gorącej (sonda po `scheduled_callback`) — sprawdzić EXPLAIN razem z BE-240; (R2) zbyt długi TTL blokuje agenta po awarii, zbyt krótki nie pokrywa RTT Twilio.
+**Nie wchodzi w zakres:** transfer bezpośredni i outbound agenta (BE-239), zawieszony DIALING po manual (BE-238 ✅, zrealizowany 2026-12-03).
+**Zależności:** `Zależy od` BE-230 ✅ (spełnione), DB-105 ✅ (spełnione, zrealizowane razem); `Blokuje` jw. (odblokowane); powiązane: BE-239 (check pod lockiem korzysta z tego samego predykatu), BE-240 (EXPLAIN sondy, cache filtra S7 i macierz S1 muszą uwzględniać gałąź callbacku), BE-238 ✅ (zrealizowany 2026-12-03), BE-265 (follow-up), BE-266 ✅ (zrealizowany 2026-12-03; follow-up BE-238: oddzielenie zapisu kluczy Redis od `initiateCall` w executorze callbacków, nieznany wynik → callback `FAILED`), FE-178 ✅ (follow-up), DB-101 (niepotrzebny).
+
+**Notatka wykonania (2026-12-03, gałąź `fix/be-237-callback-agent-reservation` (z `develop` 667bc19e, po merge PR #80), zmiany niezacommitowane):**
+- **Analiza wyścigu:** okno potwierdzone — `updateStatusIfPending` commituje PENDING→PROCESSING (`agent_id`, `updated_at`) przed bramką `checkAgentVoiceFree`, a `contact` powstaje dopiero po REST Twilio. Trigger `trg_callback_updated_at` (V009) bumpuje `updated_at` przy każdym UPDATE, więc nowa kolumna nie była potrzebna.
+- **Predykat:** trzecia gałąź `OccupiedSlot.VOICE_LOAD_CONDITION_SQL` — EXISTS `scheduled_callback` (`tenant_id`, `agent_id`, `status='PROCESSING'`, `is_deleted=FALSE`, `updated_at > NOW() - 120 s`, `callback_id IS DISTINCT FROM ?`). Wspólny dla routingu, dialera (`AGENT_STILL_FREE_SQL`), `checkAgentVoiceFree` i manual dialera; batch `VOICE_LOAD_AGENTS_SQL` ma UNION z `VOICE_CALLBACK_LOAD_SQL`.
+  - TTL: stała `CALLBACK_RESERVATION_TTL_SECONDS = 120` (≫ RTT Twilio; awaria blokuje agenta maks. 2 min, R2).
+  - Samowykluczenie: `excludeCallbackId` jako 7. bind-parametr.
+  - Indeks: sonda używa `idx_scheduled_callback_agent_status`; test EXPLAIN pod `enable_seqscan=off` (R1).
+- **Reaper:** `OrphanedDialingReaper` rozszerzony o callbacki zawieszone w PROCESSING (próg `stale-after-minutes`, domyślnie 10): jest kontakt → `COMPLETED`; brak kontaktu → `FAILED`. Decyzja właściciela (D1): nigdy nie ryzykować drugiego połączenia do klienta; supervisor planuje ponownie ręcznie. WARN bez PII, licznik `callback.processing.reset{outcome=completed|failed}`. Dla callbacku kampanijnego, w tej samej instrukcji (CTE), zwalniany jest powiązany `campaign_contact` z DIALING bez właściciela wg reguły reapera DIALING: `NO_ANSWER` z opóźnieniem albo `NOT_REACHED` po wyczerpaniu prób, nigdy PENDING (N1 z re-review).
+- **Executor:** `prepareDial` — try/catch przed Twilio; wyjątek → WARN + cofnięcie do PENDING, partia tenanta kontynuuje (D6). `markFailedQuietly` — zapis FAILED nigdy nie rzuca. Back-off logowany na DEBUG + metryki (`recordAgentContention`, `recordAgentSkipped` z nowym `SOURCE_CALLBACK` / `REASON_STATUS_CHANGED`).
+- **Naprawiona usterka sprzed zmiany:** CHECK z V032 nie dopuszczał `FAILED`, a executor już wcześniej zapisywał FAILED przy błędzie telefonii → UPDATE łamał CHECK, a callback zostawał w PROCESSING. Naprawione przez V154 (DB-105), pokryte testem na prawdziwym Postgresie. DB-101 (wariant z nową tabelą rezerwacji) okazał się NIEPOTRZEBNY — nie zamknięty, nadal do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253).
+- **API:** filtr statusu callbacków to swobodny String; `FAILED` dopisano tylko do Javadoc/OpenAPI (`DialerController`, `ScheduledCallbackResponse`, `ScheduledCallbackService`/`Repository`, `ScheduledCallback`, `RelatedItem`). Brak zmiany kontraktu — UI → FE-178.
+- **Testy:** `AgentVoiceExclusivityGatesIntegrationTest` (macierz S1 + 6 scenariuszy callbacku, 12 dotychczasowych bez regresji; wyścig ×100 z PENDING z rotacją kolejności; kontrola z predykatem sprzed BE-237; EXPLAIN); `AgentVoiceExclusivityDialerRaceIntegrationTest` (callback w PROCESSING → dialer `AGENT_NOT_FREE`, po TTL `CLAIMED`); `OrphanedDialingReaperIntegrationTest` (COMPLETED/FAILED, RLS, zwolnienie rekordu kampanii); nowy `ScheduledCallbackExecutorFailedStatusIntegrationTest`; rozszerzony `ScheduledCallbackExecutorTest`.
+- **Review (CR-BACKEND):** 4/5, brak must-fix; D1: FAILED zamiast PENDING (decyzja właściciela); D2/D3: prawdziwy wyścig + kontrola; D5: uproszczone logowanie; D6: izolacja wyjątków; D7: EXPLAIN; nity poprawione. Re-review 4/5 (N1: rekord kampanii w DIALING po FAILED → poprawione). Re-review 2: 4,5/5. D4 (dwa callbacki jednego agenta na dwóch instancjach po failoverze ShedLock wzajemnie się cofają) — udokumentowane, bez zmiany.
+- **/verify:** BE `mvn verify -pl app` (JDK 21): 4314 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90 plików / 1348 testów zielonych.
+- **Dokumentacja techniczna:** `documentation/tech/04-backend.md` (sekcja 4.6) i `06-database.md` (status FAILED, V154).
+- **Wpływ na local-demo:** wymaga przebudowy local-demo (migracja V154).
+- **Follow-upy:** BE-265 ✅ (luka COMPLETED callbacku kampanijnego; zamknięta 2026-12-03), FE-178 ✅ (status `FAILED` w UI).
+
+### BE-238 – Zawieszony DIALING po manual dialerze (cofnięcie przy wyjątku i awarii Redis) oraz `AGENT_LOCK_TIMEOUT` jako 503/429
+
+**Typ:** Bug (Backend, dialer)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** S/M
+**Zależy od:** BE-230 ✅
+**Status:** ✅ Ukończone (2026-12-03; założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Re-review BE-230”, 2026-11-14, NF2 — „BE-230c”; wykonanie na gałęzi `fix/be-238-manual-dialing-revert` (z `develop` 97af55e4, po merge PR #83 / FE-178), zmiany niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR-BACKEND 3,5/5 (must-fix R1: podwójne połączenie w ścieżce a) → poprawione wraz z nitami → re-review 4,5/5, brak must-fix; `/verify`: BE `mvn verify -pl app` (JDK 21): 4328 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 94 pliki / 1382 testy; bez migracji)
+**Blokuje:** brak; powiązane: BE-230 ✅, BE-232, BE-240, BE-237 ✅, BE-265, BE-266 ✅ (zrealizowany 2026-12-03: pozostałe ścieżki dialera), FE-180 ✅ (follow-up zrealizowany 2026-12-03: obsługa 503 `AGENT_LOCK_TIMEOUT` w panelu manual dialera)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Po BE-230 rekord manual dialera ma `dialing_agent_id`, więc zawieszony `DIALING` blokuje agenta w całym routingu głosowym do ok. 15 min (stale 10 min + interwał reapera 5 min). Ścieżki: (a) wyjątek inny niż `TelephonyException` po bramce — łapany jest tylko `TelephonyException` (`markRecordAsError`); (b) awaria Redis w `saveCallState`/`scheduleNoAnswerTimeout` po udanym `initiateCall` (webhook hangup nie znajdzie klucza). Dodatkowo `AGENT_LOCK_TIMEOUT` jest mapowany na `InvalidOperationException` (409), a semantycznie to 503/429 z `Retry-After`.
+
+**Zakres:** `catch` z cofnięciem `DIALING` przy wyjątku innym niż `TelephonyException` i przy awarii Redis w `saveCallState`; aktualizacja Javadoc `OrphanedDialingReaper` (manual w zakresie); mapowanie `AGENT_LOCK_TIMEOUT` na 503 lub 429 + `Retry-After` w `DialerController`/`GlobalExceptionHandler`; metryka reapera dla rekordów manual; test jednostkowy serwisu i MockMvc kontrolera ścieżki manual (mapowanie `AGENT_BUSY`/`RECORD_UNAVAILABLE`/`AGENT_LOCK_TIMEOUT`, metryki `SOURCE_MANUAL`).
+
+**Kryteria akceptacji:**
+- [x] Wyjątek runtime po bramce i awaria Redis w `saveCallState` zwalniają rekord z `DIALING` i `dialing_agent_id` natychmiast, nie po ok. 15 min — ZMIANA wobec pierwotnego brzmienia: rekord NIGDY nie wraca do `PENDING` (decyzja właściciela z BE-237: nie ryzykować drugiego połączenia), tylko `NO_ANSWER` z opóźnieniem `max(retry_delay, 5 min)` albo `NOT_REACHED`; testy dla obu ścieżek (MockMvc + IT na prawdziwym Postgresie)
+- [x] `AGENT_LOCK_TIMEOUT` zwraca 503 z `Retry-After: 2` (decyzja właściciela: 503, nie 429); `AGENT_BUSY` i `RECORD_UNAVAILABLE` nadal 409
+- [x] Metryka reapera dla rekordów manual (`dialer.orphaned_dialing.reaped{source=manual|dialer|callback}`); Javadoc reapera zaktualizowany
+- [x] Testy serwisu i kontrolera ścieżki manual (w tym metryki `SOURCE_MANUAL`)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4328 testów, 0F/0E/1S, BUILD SUCCESS
+
+**Ryzyka:** (R1) cofnięcie `DIALING` po udanym `initiateCall` może zdublować połączenie — cofać tylko gdy nie ma śladu połączenia (powiązane BE-232, klucz idempotencji). Zmaterializowało się w pierwszej wersji (revert do PENDING) jako must-fix review; ostateczne rozwiązanie: nieznany wynik NIGDY nie wraca do PENDING (patrz Notatka wykonania).
+**Nie wchodzi w zakres:** idempotencja `initiateCall` (BE-232), rezerwacja callbacku (BE-237 ✅, zrealizowany 2026-12-03 — reaper resetuje teraz zawieszone `PROCESSING` callbacków; zawieszony DIALING po manual dialerze zamknięty tu), analogiczne ścieżki dialera progresywnego, webhooku rozłączenia i executora callbacków (BE-266 ✅, zrealizowany 2026-12-03), UI dla 503 (FE-180).
+**Zależności:** `Zależy od` BE-230 ✅ (spełnione); `Blokuje` brak; powiązane: BE-232 ✅ (2026-12-05; lookup połączenia po utraconej odpowiedzi `initiateCall`; BE-238 ogranicza ryzyko podwójnego połączenia na ścieżce manual i w adapterze), BE-240 (zmiana tagów metryk reapera nie wpływa na EXPLAIN/cache S7), BE-237 ✅, BE-265, BE-266 ✅ (follow-up, zrealizowany 2026-12-03), FE-180 ✅ (follow-up, zrealizowany 2026-12-03), BE-230 ✅.
+
+**Notatka wykonania (2026-12-03, gałąź `fix/be-238-manual-dialing-revert` (z `develop` 97af55e4, po merge PR #83 / FE-178), zmiany niezacommitowane):** obie ścieżki potwierdzone w `DialerController.initiateManualCall`.
+- **(a) Wyjątek inny niż `TelephonyException` z `initiateCall`:** wynik jest NIEZNANY, bo połączenie mogło zostać założone. Wywoływane jest `releaseManualDialAfterUnknownOutcome`: rekord przechodzi w `NO_ANSWER` z opóźnieniem `max(retry_delay kampanii, 5 min)` (stała `MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES`, tylko ścieżka manual) albo w `NOT_REACHED` po wyczerpaniu prób; `dialing_agent_id` jest czyszczone; rekord NIGDY nie wraca do `PENDING`. Wyjątek leci dalej (500). Uzasadnienie: decyzja właściciela z BE-237 — nigdy nie ryzykować drugiego połączenia do klienta; pierwsza wersja (revert do PENDING) była must-fix R1 w review. `TelephonyException` (jednoznaczne odrzucenie przez Twilio) → `ERROR` bez zmian.
+- **(b) Awaria Redis w `saveCallState`/`scheduleNoAnswerTimeout` po udanym połączeniu:** `releaseManualDialAfterCallStateLost` (wspólne `CALL_STATE_LOST_SQL`): `NO_ANSWER`/`NOT_REACHED`, agent zwolniony z `dialing_agent_id`; WARN bez PII, endpoint zwraca 200, bo połączenie istnieje. Otwarty kontakt nadal trzyma agenta jako zajętego przez predykat VOICE_LOAD. Linkowanie po połączeniu (`updateCampaignContactRecordId`/`updateLastContactId`) objęte try/catch z WARN.
+- **Adapter `TwilioTelephonyAdapter.initiateCall`:** po udanym `Call.creator.create()` efekty uboczne (`saveSession` Redis, `publishOutbound` RabbitMQ, mapowanie statusu) nie rzucają — WARN, zwracana jest sesja z callSid (`buildSessionAfterCreate`). `ApiConnectionException`/timeouty SDK propagują jako zwykły RuntimeException (wynik nieznany) i nie są oznaczane jako `ERROR`, bo `ERROR` trwale porzuciłby połączenie, które mogło zostać założone. Zmiana dotyczy też dialera progresywnego, callbacków i `AgentCallController`; re-review potwierdził, że jest bezpieczna (callback executor nie dubluje już przy awarii Redis w adapterze, `AgentCallController` zwraca 200 zamiast 500).
+- **`AGENT_LOCK_TIMEOUT`:** decyzja właściciela — **503 + `Retry-After: 2`** (4× domyślne oczekiwanie na lock 500 ms; stała). Nowy `AgentLockTimeoutException` i handler w `GlobalExceptionHandler` (problem+json, `error=AGENT_LOCK_TIMEOUT`, bez PII i stack trace), dopisana adnotacja Swagger 503. `AGENT_BUSY` i `RECORD_UNAVAILABLE` nadal 409.
+- **Metryki:** `dialer.orphaned_dialing.reaped{source=manual|dialer|callback}` (reaper rozpoznaje manual po `campaign.dialer_type='MANUAL'`), `dialer.call_state_lost{source}`, nowa `dialer.call_outcome_unknown{source=manual}`; walidacja tagu w `LockSkipMetrics` (brak NPE). **Zmiana łamiąca:** zapytania czytające te liczniki bez tagu trzeba zsumować po tagu; w repo nie ma takich dashboardów ani alertów (dashboard w BE-183 musi to uwzględnić). Javadoc `OrphanedDialingReaper`: rekordy manual objęte zakresem; rekord `ReapedCounts` zamiast obejścia `int[]`.
+- **Testy:** `DialerManualCallGateTest` (MockMvc: 409/409/503 z `Retry-After`, problem+json; ścieżki a/b), `ProgressiveDialerServiceTest` (minimalne opóźnienie, metryki), `TwilioTelephonyAdapterTest` (brak wyjątku po create, `ApiConnectionException` nie jest `TelephonyException`), nowy IT `manualDialWithUnknownOutcomeIsNeverRedialable` w `ProgressiveDialerCampaignLockIntegrationTest` (prawdziwy Postgres, sprzątanie danych), `OrphanedDialingReaperIntegrationTest` (`reapsManualDialerRecordsAndTagsThemAsManual`), nowy `LockSkipMetricsTest`.
+- **Review (CR-BACKEND):** 3,5/5 z must-fix R1 (podwójne połączenie w ścieżce a) → poprawione wraz z nitami (importy, `ReapedCounts`, walidacja tagu). Re-review 4,5/5, brak must-fix.
+- **/verify:** BE `mvn verify -pl app` (JDK 21): 4328 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 94 pliki / 1382 testy.
+- **Dokumentacja techniczna:** `documentation/tech/04-backend.md`.
+- **Wpływ na local-demo:** bez migracji; wymaga przebudowy obrazu backendu.
+- **Follow-upy:** BE-266 ✅ (zrealizowany 2026-12-03: pozostałe ścieżki dialera — nieznany wynik nigdy nie powoduje ponownego dzwonienia), FE-180 ✅ (zrealizowany 2026-12-03: panel manual dialera, obsługa 503 `AGENT_LOCK_TIMEOUT`).
+
+### BE-239 – Transfer bezpośredni i outbound agenta poza blokadą wyłączności: metryka `agent.assignment.unguarded`, potem check pod lockiem albo ostrzeżenie w UI
+
+**Typ:** Hardening (Backend, współbieżność)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** S/M
+**Zależy od:** BE-230 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Review BE-230” pkt 1 oraz „Re-review BE-230”, 2026-11-14 — „BE-230d”)
+**Blokuje:** brak; powiązane: BE-230 ✅, BE-237 ✅ (2026-12-03; trzecia gałąź predykatu VOICE_LOAD już uwzględnia callback), BE-240
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `angular-frontend-expert` jeśli wariant z ostrzeżeniem w UI)
+
+**Opis:** BE-230 świadomie zostawił poza blokadą wyłączności: transfer bezpośredni (`assignQueuedContactForTransfer` → `exclusiveVoice=false`) oraz outbound agenta (kontakt tworzony przy `initiateCall` po REST do Twilio; okno setek ms). Stan „sprzed BE-230, nie regresja”, wypisany w `documentation/tech/04-backend.md` §4.6. Ticket zaczyna od tanich pomiarów, potem zamyka lukę.
+
+**Zakres:** (1) metryka `agent.assignment.unguarded{source=transfer|outbound}` (surowy licznik; dashboard w BE-183); (2) po zebraniu danych — sprawdzenie obciążenia głosowego pod blokadą agenta przed INSERT-em kontaktu albo ostrzeżenie w UI agenta przy próbie wykonania połączenia, gdy agent ma otwarte połączenie.
+
+**Kryteria akceptacji:**
+- [ ] Metryka `agent.assignment.unguarded{source}` inkrementowana na ścieżkach transferu i outbound; test jednostkowy
+- [ ] Decyzja (w notatce) i implementacja wariantu: check pod lockiem albo ostrzeżenie w UI; test wyścigu dla wybranego wariantu
+- [ ] `documentation/tech/04-backend.md` §4.6 zaktualizowane (lista ścieżek poza blokadą)
+- [ ] `mvn verify -pl app` zielone (JDK 21); przy wariancie UI — lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) blokada na outbound agenta wydłuża ścieżkę gorącą; (R2) transfer bezpośredni celowo bez wyłączności (decyzja zgodna ze ścieżką nowego adaptera) — zmiana wymaga uzgodnienia semantyki.
+**Nie wchodzi w zakres:** callback (BE-237 ✅).
+**Zależności:** `Zależy od` BE-230 ✅; `Blokuje` brak; powiązane: BE-183, BE-237 ✅ (check pod lockiem na tej ścieżce korzysta ze wspólnego `OccupiedSlot.VOICE_LOAD_CONDITION_SQL`, który po BE-237 obejmuje też rezerwację callbacku — bez dodatkowej pracy).
+
+### BE-240 – Porządki po BE-230: EXPLAIN sondy VOICE_LOAD, cache filtra S7, martwy kod, `@Transactional` na `routeContact`, `releaseSavepoint`, test pod rolą bez BYPASSRLS, macierz S1
+
+**Typ:** Refactor / Performance / Testing (Backend)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** M
+**Zależy od:** BE-230 ✅
+**Status:** ✅ Ukończone (2026-12-06; założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Review BE-230” (S4) i „Re-review BE-230”, 2026-11-14 — NF4, „BE-230e”; wykonanie: gałąź `chore/pre-upgrade-cleanup` (z `develop` 20f1df44), zmiany niezacommitowane; paczka 2 przed upgrade Java 25 / Spring Boot 4; CR-BACKEND.md: „Review BE-267 + BE-240 (pakiet przed upgrade 2)” 3,5/5 → „Re-review BE-267 + BE-240” 4/5; `/verify`: pełny `mvn clean verify` + FE zielony — BE 4644 testy, 0 F / 0 E, 1 skipped (develop 4629, +15); FE 114 plików / 1601 testów, lint 0 błędów, format OK)
+**Blokuje:** brak; powiązane: BE-230 ✅, BE-237 ✅ (2026-12-03; dodał gałąź callbacku do sondy VOICE_LOAD i test EXPLAIN pod `enable_seqscan=off`), BE-238 ✅ (2026-12-03; zmiana metryk `dialer.orphaned_dialing.reaped`/`dialer.call_state_lost` — dodany tag `source`; macierz S1 i cache S7 bez zmian)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `db-schema-architect` dla EXPLAIN)
+
+**Opis:** Zbiór drobnych, niezależnych poprawek z CR BE-230, bez wpływu na bramkę „>1 replika”.
+
+**Zakres:**
+- `EXPLAIN (ANALYZE, BUFFERS)` sondy VOICE_LOAD na danych prod-like (wiele partycji `contact`); ewentualne zawężenie po `started_at`.
+- Cache filtra S7 (zbiór zajętych agentów) na czas przebiegu: dziś jedno zapytanie na wywołanie `findBestAgent` (w `runRetryPass` na każdy zakolejkowany kontakt, w `routeContact` do 1+10 razy) — NF4.
+- Usunięcie martwego `ProgressiveDialerService#markRecordAsDialing` i `CampaignContactRepository#markAsDialing` (omijają wyłączność; tylko test repozytorium je woła).
+- `routeContact` bez `@Transactional` (dziś nieczynne dzięki self-invocation; kruche założenie „jedna blokada agenta na transakcję” — przy wywołaniu przez proxy możliwy deadlock A→B/B→A): usunąć adnotację lub `propagation = NOT_SUPPORTED`.
+- `releaseSavepoint` po `rollback(savepoint)` w `AgentAssignmentLock`; asercja `if (con.getAutoCommit()) throw new IllegalStateException(...)`.
+- Test wyścigu dialera pod rolą bez BYPASSRLS (dziś `AgentVoiceExclusivityDialerRaceIntegrationTest` na superuserze).
+- Poprawka macierzy S1: 12 scenariuszy (nie 14) i martwa gałąź `channel IS NULL` (kolumna `contact.channel NOT NULL`, V007); latch zamiast `Thread.sleep(300)` w `manualClaimSeesAnInFlightRoutingAssignment`.
+
+**Kryteria akceptacji:**
+- [x] Wynik `EXPLAIN (ANALYZE, BUFFERS)` sondy zapisany w tickecie (czas, liczba przeszukanych partycji); decyzja o zawężeniu po `started_at` — zob. notatka wykonania (zawężenia NIE wdrożono)
+- [x] Filtr S7 liczony raz na przebieg (test: liczba zapytań na przebieg niezależna od liczby kontaktów w kolejce)
+- [x] Martwy kod usunięty; brak wywołań w produkcji i testach (grep) — zrealizowane w BE-267 (a)
+- [x] `routeContact` bez aktywnego `@Transactional`; test dowodzi braku trzymania wielu locków agentów
+- [x] `releaseSavepoint` po rollbacku i asercja autocommit; testy `AgentAssignmentLock` zielone
+- [x] Test wyścigu dialera pod rolą bez BYPASSRLS
+- [x] Macierz S1 poprawiona (12 + 6 scenariuszy callbacku = 18, asercja `hasSize(18)`); brak `Thread.sleep(300)` w teście manualnym (już nie istniał — test synchronizuje się przez `awaitBackendWaitingOnAdvisoryLock` na `pg_locks`)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) cache filtra S7 może zwracać nieaktualny zbiór w trakcie długiego przebiegu — akceptowalne, bo strażnik pod lockiem i tak weryfikuje.
+**Nie wchodzi w zakres:** rezerwacja callbacku (BE-237 ✅), zawieszony DIALING (BE-238 ✅, zrealizowany 2026-12-03).
+**Uwaga po BE-237 ✅ (2026-12-03):** (1) macierz S1 ma teraz 12 dotychczasowych scenariuszy + 6 scenariuszy callbacku w `AgentVoiceExclusivityGatesIntegrationTest` — poprawka macierzy z tego ticketu musi to uwzględnić; (2) batch `VOICE_LOAD_AGENTS_SQL` (zbiór zajętych agentów, podstawa cache filtra S7) ma UNION z `VOICE_CALLBACK_LOAD_SQL` — cache musi obejmować rezerwacje callbacku (TTL 120 s); (3) EXPLAIN sondy: BE-237 dodał test planu dla gałęzi callbacku (`idx_scheduled_callback_agent_status`, `enable_seqscan=off`), tu zostaje EXPLAIN części `contact` na danych prod-like.
+**Notatka wykonania (2026-12-06, paczka 2 przed upgrade, `chore/pre-upgrade-cleanup`):**
+- `RoutingServiceImpl.routeContact` bez `@Transactional` (adnotacja nieczynna — wszystkie wywołania to self-invocation); ostrzeżenie w interfejsie `RoutingService` (nie wołać w transakcji wywołującego: lock agenta transakcyjny, ryzyko zakleszczenia A→B/B→A). Test `RoutingServiceTransactionBoundaryIntegrationTest` (prawdziwy PG, proxy z `TransactionInterceptor`, kontrola negatywna, test refleksyjny, że `@Transactional` nie wróci).
+- `AgentAssignmentLock`: `releaseSavepoint` po `rollback(savepoint)` + `IllegalStateException` przy autocommit; nowy `AgentAssignmentLockTest` (4), `AgentAssignmentLockIntegrationTest` zielony.
+- Cache filtra S7: nowy `VoiceLoadSnapshot` — werdykt „zajęty głosowo” per agent na czas jednego przebiegu (bez Redis/Caffeine), pole `RoutingRequest.voiceLoadSnapshot`; `runRetryPass` tworzy jeden snapshot na przebieg, `routeContact` własny (do 10 ponownych pytań silnika = 1 sonda); obejmuje rezerwacje callbacku (ta sama sonda z UNION); błąd sondy nie jest cache’owany (fail-open w silniku); `markBusy` po odmowie strażnika `AGENT_BUSY` dla kontaktu nie-async (poprawka W1 z review) i zabezpieczająco po przydziale PHONE. Strażnik pod lockiem pozostaje autorytatywny — brak ryzyka podwójnego przydziału. `RoutingPassVoiceLoadQueryCountTest` (6): 1/5/40 kontaktów → 1 zapytanie na przebieg; odmowa strażnika → jedna próba locka.
+- Martwy kod (`markAsDialing`/`markRecordAsDialing`): zrobione w BE-267 (a).
+- Test wyścigu dialera pod rolą bez BYPASSRLS (`AgentVoiceExclusivityDialerRaceIntegrationTest`, wzorzec `PostgresTestDatabase.createRestrictedLoginRole`; test pilnujący rolsuper=false / rolbypassrls=false / relrowsecurity).
+- Macierz S1: 12 + 6 callbacku = 18 (`hasSize(18)`); usunięta martwa gałąź `OR c.channel IS NULL` w `OccupiedSlot.VOICE_CONTACT_LOAD_SQL` (`contact.channel` NOT NULL od V007); `Thread.sleep(300)` już nie istniał.
+- **EXPLAIN (ANALYZE, BUFFERS) sondy VOICE_LOAD** (Testcontainers, 35 partycji, 450k wierszy, 5 tenantów × 40 agentów, 30 agentów w batch):
+
+  | Wariant | Planowanie | Wykonanie | Partycje |
+  |---|---|---|---|
+  | batch 30 agentów | ~12,9–13,6 ms | ~0,9 ms (shared hit=150) | wszystkie 35 |
+  | jeden agent | ~8,6–12,1 ms | ~0,8 ms | wszystkie 35 |
+  | + literał `started_at` (48 h) | ~1,9–2,2 ms | ~0,09 ms | 1 z danymi + 5 pustych |
+  | + `started_at > NOW() - 48h` | ~13,9 ms | ~0,04 ms | Subplans Removed: 34 |
+
+  Partycje z danymi czytane przez częściowy indeks V151 (Index/Bitmap Scan), Seq Scan tylko na pustych i default. Wniosek: koszt to planowanie, nie wykonanie; po cache S7 ponoszony raz na przebieg. **DECYZJA: zawężenia po `started_at` NIE wdrożono** — otwarty kontakt dowolnego wieku = obciążenie głosowe (zmiana semantyki S1 albo rozjazd pre-filtra ze strażnikiem); planner przechodzi z indeksu V151 na `(tenant_id, started_at)`; `NOW()` nie skraca planowania. Wrócić przy ~100+ partycjach — wtedy tylko pre-filtr batch.
+- Test `VoiceLoadProbeExplainIntegrationTest` zostaje w domyślnym przebiegu: 30 własnych partycji × 2000 wierszy, daty względne (now − 40 lat), `ANALYZE` tylko własnych partycji, całość w transakcji z rollbackiem; asercje na niezmiennikach (brak Seq Scan na partycjach z danymi, indeks V151, brak przycinania bez predykatu, przycinanie z literałem). **Koszt: ~19 s z kontenerem (ciało ~5,7 s)**; brak tagu/wykluczenia z domyślnego przebiegu.
+- Review: 3,5/5 → Re-review 4/5 (K1 — test EXPLAIN liczył partycje z `Bitmap Index Scan`, naprawione; W1, W2, D1 poprawione; W3 częściowo — koszt odnotowany; A1 odroczone → BE-283).
+- **Follow-upy:** BE-283 (A1: `VoiceLoadSnapshot` jako osobny parametr zamiast komponentu rekordu `RoutingRequest`; po upgrade’zie), BE-284 (martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent`). Powiązanie DB-106: wynik EXPLAIN dotyczy sondy na `contact` (indeks V151) i nie zmienia opisu DB-106 (indeks na `scheduled_callback` pod `EXISTS` reguły BE-265).
+
+**Zależności:** `Zależy od` BE-230 ✅; `Blokuje` brak; follow-upy: BE-283, BE-284 (⬜).
+
+### BE-241 – Redis dla fan-outu WS: `client-output-buffer-limit pubsub`, ACL `PUBLISH`, alerty fan-outu
+
+**Typ:** Infrastructure (Backend / DevOps)
+**Priorytet:** P1 (Should Have)
+**Złożoność:** S
+**Zależy od:** BE-175 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Re-review BE-175 + BE-176”, 2026-11-14, F2)
+**Blokuje:** brak; powiązane: BE-183 (alerty/dashboardy), BE-175 ✅, BE-242
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Fan-out WS (BE-175 ✅) opiera się na Redis pub/sub. Wolny subskrybent może rozdąć bufor wyjściowy Redis, a każdy z dostępem do Redis może publikować na kanały `cc:ws:*`. `docker-compose*.yml` i `DEPLOYMENT.md` nie zawierają jeszcze zabezpieczeń (luka operacyjna z re-review).
+
+**Zakres:** `--client-output-buffer-limit "pubsub 64mb 16mb 60"` (lub świadoma, opisana zgoda na domyślne) w `docker-compose.yml` i `docker-compose.local-demo.yml` oraz w `DEPLOYMENT.md`; ACL Redis: `PUBLISH` tylko na kanały `cc:ws:*` i `cc:cache:*`; reguły alertów na `ws.fanout.dropped{reason=redis_unavailable}` i przejścia stanu `listening` (spięte z BE-183); opis `WEBSOCKET_FANOUT_ENV` w `DEPLOYMENT.md`, jeśli niekompletny.
+
+**Kryteria akceptacji:**
+- [ ] Oba pliki compose ustawiają `client-output-buffer-limit pubsub` (wartości w notatce); Redis startuje z flagą (sprawdzenie `CONFIG GET client-output-buffer-limit`)
+- [ ] `DEPLOYMENT.md` opisuje limit bufora, ACL `PUBLISH` (`cc:ws:*`, `cc:cache:*`) i `WEBSOCKET_FANOUT_ENV`
+- [ ] Reguły alertów dla `ws.fanout.dropped{reason=redis_unavailable}` i przejść `listening` (konfiguracja lub spec w BE-183, jeśli dashboardy jeszcze nie istnieją)
+- [ ] Aplikacja działa z ACL (publikacja i subskrypcja fan-outu i cache na local-demo)
+
+**Ryzyka:** (R1) zbyt restrykcyjny ACL blokuje ShedLock/cache/Rabbit relay — przetestować pełny start na local-demo; (R2) nie edytować `.env.local-demo` (sekrety poza repo).
+**Nie wchodzi w zakres:** HMAC koperty (BE-242), gauge kolejki dispatchu (BE-243).
+**Zależności:** `Zależy od` BE-175 ✅; `Blokuje` brak; powiązane: BE-183.
+
+### BE-242 – HMAC-SHA256 koperty fan-outu WS z obowiązkowym sekretem na prod
+
+**Typ:** Security (Backend, WebSocket)
+**Priorytet:** P1 (Should Have)
+**Złożoność:** M
+**Zależy od:** BE-175 ✅; zrealizowany razem z BE-249 ✅ (wspólny sekret i `WebSocketChannelSigner` dla `cc:ws:*`)
+**Status:** ✅ Ukończone (2026-11-26, tura 82; gałąź `feature/epic33-ws-session-hardening-hmac` (z `develop` f31fb73a), zmiany niezacommitowane; CR-BACKEND.md „Review: BE-249 + BE-242” 4/5 → „Re-review: BE-249 + BE-242” 4,5/5; `mvn verify -pl app` — BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21); założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Re-review BE-175 + BE-176”, 2026-11-14, F3)
+**Blokuje:** brak; powiązane: BE-241 (Redis ACL — tylko opisane w `DEPLOYMENT.md`), BE-243, BE-233 ✅, BE-249 ✅ (wspólna realizacja), BE-245 (może użyć `WebSocketChannelSigner`), BE-183 (dashboardy i alerty MUSZĄ używać nowej metryki `ws.channel.signature.rejected{channel,reason}`), BE-255 (follow-upy N-R1…N-R5)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Walidacja odbiorcy (allow-lista, tenant, lokalna sesja) chroni przed błędem nadawcy, ale napastnik z dostępem do Redis może sfałszować kopertę z poprawnym tenantem. HMAC koperty jest jedynym realnym zabezpieczeniem na tę ścieżkę (po jego wprowadzeniu dopuszczenie `null` tenanta w unicaście staje się nieistotne).
+
+**Zakres:** podpis HMAC-SHA256 koperty (`WebSocketFanoutPublisher`) i weryfikacja w `WebSocketFanoutSubscriber` (porównanie w stałym czasie); sekret z konfiguracji (`websocket.fanout.hmac-secret`/zmienna środowiskowa); na profilu `prod` start aplikacji zakończony błędem, gdy sekret brakuje lub jest za krótki; metryka `ws.fanout.rejected{reason=bad_signature}`; wsparcie rotacji (dwa sekrety na czas przejścia) — opisać w `DEPLOYMENT.md`.
+
+**Kryteria akceptacji:**
+- [x] Koperta bez poprawnego podpisu jest odrzucana i liczona (odstępstwo A3: metryka `ws.channel.signature.rejected{channel,reason}` zamiast `ws.fanout.rejected{reason=bad_signature}`); test jednostkowy i IT
+- [x] Na profilu `prod` brak sekretu lub sekret krótszy niż 32 B (twarda podłoga) blokuje start; `FullApplicationContextStartupTest` zaktualizowany
+- [x] Rotacja sekretu bez utraty zdarzeń (test z dwoma sekretami: bieżący + `WEBSOCKET_HMAC_PREVIOUS_SECRET`)
+- [x] `DEPLOYMENT.md` opisuje generowanie i rotację sekretu; sekret nie trafia do repo ani do `.env.local-demo` z repo
+- [x] `mvn verify -pl app` zielone (JDK 21) — BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21)
+
+**Zrealizowano (2026-11-26, tura 82):** `WebSocketChannelSigner` — HMAC-SHA256, porównanie w stałym czasie, okno świeżości 5 min, rotacja (sekret bieżący + `WEBSOCKET_HMAC_PREVIOUS_SECRET`); tryb przejściowy `accept-unsigned` (R1 z ryzyk — rolling deploy); prod bez sekretu lub z sekretem < 32 B nie startuje. Redis ACL tylko opisane w `DEPLOYMENT.md` (BE-241).
+**Odstępstwo A3:** zamiast `ws.fanout.rejected{reason}` wspólna metryka `ws.channel.signature.rejected{channel,reason}` (obejmuje też kanał kontrolny `cc:ws:session-control`). Dashboardy i alerty BE-183 muszą użyć NOWEJ nazwy metryki.
+**Follow-upy (BE-255):** N-R1…N-R5 z „Re-review: BE-249 + BE-242”. **AKCJA WŁAŚCICIELA (wykonana):** `WEBSOCKET_HMAC_SECRET` w `.env.local-demo` — local-demo przebudowane z gałęzi tury 82 i zweryfikowane w przeglądarce 2026-11-28.
+**Ryzyka:** (R1) rolling deploy ze starą wersją bez podpisu — wymagany tryb przejściowy (akceptuj bez podpisu na czas migracji, wyłączalny flagą); (R2) koszt CPU HMAC przy dużym ruchu — zmierzyć w BE-184.
+**Nie wchodzi w zakres:** ACL Redis i bufory (BE-241).
+**Zależności:** `Zależy od` BE-175 ✅ (spełnione); zrealizowany wspólnie z BE-249 ✅; `Blokuje` brak; powiązane: BE-245 (kanał wtyczek `cc:plugin:sync:<env>` — możliwość użycia `WebSocketChannelSigner`), BE-241, BE-183, BE-255.
+
+### BE-243 – Fan-out WS, dalsze prace: gauge dispatchu, health `degraded`, budżet bajtowy odbiorcy, test „SupervisorMetrics raz na interwał”, walidacja payloadu, strażnik nazw kolejek Rabbit relay
+
+**Typ:** Hardening / Testing (Backend, WebSocket)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** M
+**Zależy od:** BE-175 ✅, BE-176 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-14, tura 79; źródło: CR-BACKEND.md „Review BE-175 + BE-176” i „Re-review BE-175 + BE-176”, 2026-11-14: F5/N5/S6, F6, S4)
+**Blokuje:** brak; powiązane: BE-175 ✅, BE-176 ✅, BE-183, BE-184, BE-241, BE-242
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Zbiorcze domknięcie uwag z review BE-175/BE-176 i odstępstw BE-176.
+
+**Zakres:**
+- Gauge kolejki dispatchu i przejść `listening`; `degraded`/`queueSize` w `WebSocketFanoutHealthIndicator`.
+- Budżet bajtowy po stronie odbiorcy (lub niższy `max-message-bytes`): dziś tylko kolejka 2048 × 256 KiB = do 512 MiB w najgorszym razie.
+- Test „`SupervisorMetricsService` publikuje raz na interwał” na 2 instancjach z Postgresem i wspólnym ShedLockiem (odstępstwo BE-176).
+- Walidacja kształtu payloadu koperty po stronie odbiorcy; wymuszenie tenanta po stronie nadawcy dla USER_EVENTS i `tenant_missing` po stronie odbiorcy (N-B); `no_local_session` liczone jako `ignored`, nie `dropped` (N-D).
+- Test-strażnik stałych nazw kolejek relay RabbitMQ (zmiana nazwy cicho zrywa relay) i test PONG z `preservePublishOrder` (N-C).
+
+**Kryteria akceptacji:**
+- [ ] Gauge dispatchu i metryka przejść `listening` widoczne w `/actuator/prometheus`; health pokazuje `degraded` i `queueSize` przy nasyceniu
+- [ ] Odbiorca ma budżet bajtowy lub niższy limit wiadomości; test przekroczenia
+- [ ] IT „SupervisorMetrics raz na interwał” na 2 instancjach z Postgresem i wspólnym ShedLockiem zielony
+- [ ] Walidacja kształtu payloadu i tenanta USER_EVENTS z testami negatywnymi
+- [ ] Test-strażnik nazw kolejek Rabbit relay
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) IT z Postgresem wydłuża `verify` — rozważyć tag/profil z uzasadnieniem; (R2) część punktów ma sens dopiero po wynikach BE-184 (przepustowość dispatchu).
+**Nie wchodzi w zakres:** HMAC (BE-242), konfiguracja Redis (BE-241), pomiary obciążeniowe (BE-184).
+**Zależności:** `Zależy od` BE-175 ✅, BE-176 ✅; `Blokuje` brak.
+
+### BE-244 – BE-178 follow-up: cykl życia wtyczek — kwarantanna timeoutów `onActivate`, dispose w ścieżce zdarzeń (R2), testy gałęzi pełnych kolejek
+
+**Typ:** Hardening / Testing (Backend, plugin runtime)
+**Priorytet:** P1 (Should Have)
+**Złożoność:** M
+**Zależy od:** BE-178 ✅
+**Status:** ✅ Ukończone (2026-11-28, tura 83; gałąź `feature/epic33-plugin-runtime-hardening` (z `develop` 487ce0bb), niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`; CR-BACKEND „Review/Re-review: BE-244” 3,5/5 → 4,5/5; założony 2026-11-19, tura 80; źródło: CR-BACKEND.md „Review/Re-review BE-178” (runda 1 i 2), 2026-11-19)
+**Blokuje:** brak; powiązane: BE-178 ✅, BE-180, BE-246
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Domknięcie uwag z review BE-178 dotyczących wykonawców i cyklu życia handle: timeout `onActivate` zostawia osierocony wątek wtyczki, a w ścieżce zdarzeń `dispose` i `enable` mogą czekać na wspólne, wąskie wykonawcy.
+
+**Zakres:**
+- N2: kwarantanna instalacji po timeoucie `onActivate` (brak ponownej próby w pętli, osierocony wątek zliczany metryką), rozróżnienie przepełnienia puli od timeoutu.
+- R2: `dispose` synchronicznie pod lockiem `KeyedLocks` w ścieżce `unload` zdarzeń (osobny wykonawca nie może go wyprzedzić); `enable` nie czeka za `reconcileAll` na jednowątkowym `bulkExecutor` (osobna ścieżka priorytetowa lub druga pula).
+- Testy gałęzi `sync_queue_full` i `revoke_queue_full` (metryka `ignored{reason}`, log, brak utraty odwołania — rekoncyliacja nadrabia).
+
+**Kryteria akceptacji:**
+- [x] Timeout `onActivate` → instalacja w kwarantannie z TTL, brak pętli ponowień, metryka i log (test)
+- [x] Zdarzenie `unload` nie jest wyprzedzane przez `enable` tej samej instalacji; `enable` nie czeka na przebieg `reconcileAll` (test z wolnym ładowaniem)
+- [x] Testy jednostkowe `sync_queue_full`/`revoke_queue_full` zielone, kontrola pozytywna
+- [x] Brak regresji `PluginRuntimeSyncCrossInstanceIntegrationTest`
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zmiana modelu wykonawców dotyka kill switcha — zachować dwufazowy `unloadByVersion`; (R2) wartości puli zależą od decyzji w BE-180.
+**Nie wchodzi w zakres:** HMAC koperty (BE-245), half-open obwodu (BE-246), pre-check kosztu rekoncyliacji (BE-247).
+**Zależności:** `Zależy od` BE-178 ✅ (spełnione); `Blokuje` brak; powiązane: BE-180 (pule/budżet wątków), BE-246 ✅ (W2: pula i TokenBucket publicznego lazy load assetów), BE-245 ✅; follow-upy z re-review → BE-258 (N-A, N-C, N-D, N-E, N-F, N-G, N5) i BE-247 (N6).
+**Notatka wykonania (2026-11-28, tura 83):** (1) Pięć wydzielonych pul: zdarzenia, load priorytetowa, bulk, asset, revoke — `enable` nie czeka za `reconcileAll`; koalescencja zdarzeń i ładowań (R2). (2) `dispose` synchronicznie pod lockiem `KeyedLocks` w `unload`. (3) Kwarantanna po timeoucie `onActivate`/`onDeactivate`: TTL 10 min podwajany do 1 h, 409 przy `enable`/rollback; limit osieroconych wątków (2 per tenant+wtyczka, 8 łącznie). (4) `PluginRevocation` — kontekst i klienci wtyczki odcięci po `unload`/`REVOKED`/timeoucie (bezpieczeństwo). (5) Osobna pula + `TokenBucket` dla publicznego lazy load assetów (W2 z review BE-246). (6) Testy `sync_queue_full`/`revoke_queue_full`/`load_queue_full`/`asset_queue_full`; `REVOKED` wykonywany natychmiast także przy nasyconych pulach; `@PreDestroy`. CR: 3,5/5 → 4,5/5. Follow-upy: BE-258 (N-A, N-C, N-D, N-E, N-F, N-G, N5) i BE-247 (N6). Stabilizacja testu `PluginRuntimeManagerImplLifecycleTest.unloadByVersionDoesNotWaitForSlowDeactivate` (799 vs 800 ms — granica zegarów; poprawiony próg, test-suite-expert, 5/5 przebiegów).
+
+### BE-245 – BE-178 follow-up: kanał synchronizacji wtyczek — HMAC koperty, R4, R6, propagacja zmiany `installationConfig`
+
+**Typ:** Security / Hardening (Backend, plugin runtime)
+**Priorytet:** P1 (Should Have)
+**Złożoność:** M
+**Zależy od:** BE-178 ✅
+**Status:** ✅ Ukończone (2026-11-28, tura 83; gałąź `feature/epic33-plugin-runtime-hardening` (z `develop` 487ce0bb), niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`; CR-BACKEND „Review/Re-review: BE-245” 3,5/5 → 4/5 → (re-review `degraded_reason`) 4,5/5; założony 2026-11-19, tura 80; źródło: CR-BACKEND.md „Review/Re-review BE-178” (runda 1 i 2), 2026-11-19)
+**Blokuje:** brak; powiązane: BE-178 ✅, BE-242, BE-175 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Kanał Redis `cc:plugin:sync:<env>` niesie wyłącznie podpowiedzi (identyfikatory), ale koperta nie jest podpisana — każdy z dostępem `PUBLISH` może wymusić przeładowania. Ticket podpisuje kopertę i domyka drobne luki spójności.
+
+**Zakres:**
+- HMAC-SHA256 koperty `PluginSyncEnvelope`, wspólny mechanizm i sekret z BE-242 (kolejność: BE-242 pierwszy lub wspólna implementacja); odrzucenie niepodpisanych/źle podpisanych kopert z metryką `ignored{reason}`; sekret obowiązkowy na prod.
+- R4: `deserializePayload` po rate-limicie (dziś przed).
+- R6: `installationChanged` wywoływane z fazy afterCommit INNEJ synchronizacji — rejestracja w poprawnej fazie i test.
+- Propagacja zmiany `installationConfig`: `updateConfig` wywołuje `installationChanged` (dziś nie), reset obwodu zgodnie z decyzją 3.
+
+**Kryteria akceptacji:**
+- [x] Zdarzenie bez/ze złym HMAC jest odrzucane i liczone; poprawne przechodzi (test + kontrola pozytywna)
+- [x] Rate-limit działa przed deserializacją payloadu (test)
+- [x] Zmiana `installationConfig` na instancji A jest widoczna na B w ≤ 5 s (test 2 konteksty) — zdarzeniem; przy utracie zdarzenia rekoncyliacja ≤ 30 s (jawne odstępstwo, tura 83)
+- [x] Brak sekretu na profilu prod blokuje start (spójnie z BE-242) — wspólny sekret `WEBSOCKET_HMAC_SECRET` z BE-242
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) rotacja sekretu przy rolling deploy — okno z dwoma kluczami albo odrzucenia tymczasowe (rekoncyliacja 30 s nadrabia); (R2) wspólny sekret z BE-242 wiąże kolejność wdrożenia.
+**Nie wchodzi w zakres:** half-open obwodu (BE-246), kwarantanna `onActivate` (BE-244).
+**Zależności:** `Zależy od` BE-178 ✅, BE-242 ✅ (wspólny `WebSocketChannelSigner`, sekret `WEBSOCKET_HMAC_SECRET`, rotacja `WEBSOCKET_HMAC_PREVIOUS_SECRET`, `accept-unsigned`), DB-103 ✅ (V153 `degraded_reason` — przyczyna `CONFIG_LOAD_FAILED`) — wszystkie spełnione; `Blokuje` brak; powiązane: BE-175 ✅, BE-249 ✅, BE-255, BE-246 ✅, BE-244 ✅, FE-177 (przyczyna DEGRADED w UI).
+**Notatka wykonania (2026-11-28, tura 83):** Decyzje właściciela (2026-11-28): (1) HMAC kanału wtyczek ze wspólnym sekretem WS (`WEBSOCKET_HMAC_SECRET`, rotacja PREVIOUS, `ACCEPT_UNSIGNED`); (3) zmiana `installationConfig` = przeładowanie na każdej instancji + reset obwodu. Realizacja: podpis HMAC koperty `cc:plugin:sync:<env>` przez `WebSocketChannelSigner` (etykieta `plugin-sync`; metryki `ws.channel.signature.rejected{channel=plugin-sync}` i `plugin.sync.ignored{reason}`); kanoniczny base64url + replay guard po bajtach (poprawka W1 dotyczy też kanałów `cc:ws:*` z tury 82); `PluginConfigFingerprint` (SHA-256 kanonicznego JSON) → przeładowanie przy zmianie config (zdarzenie + rekoncyliacja ≤ 30 s); R4 (rate-limit przed deserializacją), R6 (afterCompletion); DEGRADED/`CONFIG_LOAD_FAILED` widoczne dla admina przy nieudanym load po zmianie config; uszkodzony wiersz config izolowany, zły klucz AES = głośny błąd (start nie pada, ERROR + rekoncyliacja). Odstępstwo od kryterium „≤ 5 s”: zmiana jest propagowana zdarzeniem; przy jego utracie rekoncyliacja nadrabia w ≤ 30 s. CR: 3,5/5 → 4/5 → 4,5/5.
+
+### BE-246 – BE-178 follow-up: circuit breaker half-open/TTL + adopcja `DEGRADED`, 404 `PluginAssetController`, checksum JAR, rolling deploy ze starą wersją
+
+**Typ:** Hardening (Backend, plugin runtime)
+**Priorytet:** P1 (Should Have)
+**Złożoność:** M
+**Zależy od:** BE-178 ✅
+**Status:** ✅ Ukończone (2026-11-28, tura 83; gałąź `feature/epic33-plugin-runtime-hardening` (z `develop` 487ce0bb), niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`; CR-BACKEND „Review/Re-review: BE-246” 3,5/5 → 4/5; założony 2026-11-19, tura 80; źródło: CR-BACKEND.md „Review/Re-review BE-178” (runda 1 i 2), 2026-11-19)
+**Blokuje:** brak; powiązane: BE-178 ✅, BE-244, BE-245
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Luki semantyczne po BE-178: obwód otwarty nigdy sam się nie zamyka (brak half-open/TTL), `PluginAssetController` zwraca 404 na instancji, która jeszcze nie zrekoncyliowała instalacji, nadpisanie JAR tej samej wersji w miejscu nie jest wykrywane, a instancja starej wersji bez nasłuchu nie dostaje zdarzeń podczas rolling deploy.
+
+**Zakres:**
+- N4: half-open/TTL obwodu; wtedy adopcja stanu `DEGRADED` z DB (świadomie odłożona w decyzji 1 właściciela — wymaga potwierdzenia).
+- `PluginAssetController`: lazy load/`ensureTenantLoaded` zamiast 404 na niezrekoncyliowanej instancji.
+- Checksum JAR w instalacji i porównanie przy rekoncyliacji (nadpisanie w miejscu wersji → przeładowanie).
+- Rolling deploy: dokumentacja/DEPLOYMENT.md (stara wersja bez nasłuchu nadrabia dopiero po restarcie) lub wersjonowanie koperty.
+
+**Kryteria akceptacji:**
+- [x] Obwód OPEN przechodzi w half-open po TTL i zamyka się po sukcesie / otwiera po porażce (test), propagacja do innych instancji — TTL 60 s; bez adopcji `DEGRADED` z DB (decyzja właściciela 2026-11-28)
+- [x] `PluginAssetController` obsługuje instalację niezaładowaną lokalnie (200 po lazy load, nie 404; test)
+- [x] Zmiana pliku JAR tej samej wersji wykrywana checksumem i powoduje przeładowanie (test)
+- [x] Procedura rolling deploy opisana w `DEPLOYMENT.md`
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) half-open zmienia semantykę kill switcha tylko dla obwodu, nie dla `REVOKED`; (R2) migracja kolumny checksum, jeśli brak — osobny DB (DB-101/V152 wolne).
+**Nie wchodzi w zakres:** HMAC (BE-245), pule wątków (BE-244/BE-180).
+**Zależności:** `Zależy od` BE-178 ✅ (spełnione); `Blokuje` brak; powiązane: BE-244 ✅ (pula assetów/W2), BE-245 ✅, DB-103 ✅ (V153: `degraded_reason` = `CIRCUIT_OPEN`), BE-247 (N6: globalny rate limit lazy load; docelowo zapytanie po id poza RLS), BE-258, BE-259 (brak `TenantContext` w `/plugin-assets`), BE-260 (follow-upy z review poprawki checksum).
+**Notatka wykonania (2026-11-28, tura 83):** Decyzje właściciela (2026-11-28): half-open po 60 s, BEZ adopcji `DEGRADED` z DB (świadomie pominięta); rolling deploy tylko dokumentacją. (1) Half-open obwodu: `tryAcquire` zwraca `Permit` z tokenem, `release` w `finally`, tylko próba zamyka obwód; jitter TTL ±10%; `plugins.circuit-breaker.open-ttl` = 60 s. (2) Checksum JAR vs `plugin_version.checksum_sha256` (kolumna już istniała — bez nowej migracji pod checksum): odmowa przy niezgodności, weryfikacja nowego JAR przed `unload` starego, wykrywanie nadpisania w miejscu (rozmiar + mtime). (3) `PluginAssetController`: lazy load zamiast 404 (503 + `Retry-After` przy oczekiwaniu, cache negatywny Caffeine, max-waiters). (4) Rolling deploy opisany w `DEPLOYMENT.md`. CR: 3,5/5 → 4/5. Uwagi N6 → BE-247, reszta → BE-258.
+**Poprawka po teście przeglądarkowym 2026-11-28 (2026-11-28, poprawka po turze 83 – gałąź `fix/plugin-jar-checksum-verify` (z `develop` 9a8bd442, po merge PR #76), zmiany niezacommitowane; BE-246 zostaje ✅):** *Regresja:* test w przeglądarce (Chrome, local-demo, admin KMN) po turze 83 wykazał, że włączenie KAŻDEJ wgranej wtyczki dawało HTTP 500 — weryfikacja JAR w runtime liczyła SHA-256 całego pliku, a `plugin_version.checksum_sha256` przechowuje digest ZAWARTOŚCI (SHA-256 posortowanych wpisów ZIP bez katalogów i bez `META-INF/plugin-manifest.json`). Dane w DB/MinIO były poprawne; błąd był tylko po stronie porównania. *Naprawa (BE):* wspólna klasa `PluginContentDigest` używana przez upload i runtime (pobranie z MinIO, `obtainVerifiedJar` z re-checkiem rozmiar+mtime przed load, `verifyJarBeforeReload`, `localCopyChanged`); limit 512 MiB po rozpakowaniu z polskim komunikatem przy uploadzie; sprzątanie pliku tymczasowego przy każdej porażce; `normalizeDigest`; null checksum → kontrolowany błąd. Mapowanie wyjątków: `PluginActivationException` → 422 (ogólny komunikat, bez `objectKey`/hashy); nowy `PluginActivationRefusedException` (odmowa w `onActivate` wtyczki, np. brak wymaganej konfiguracji) → 422 `plugin-activation-refused` z komunikatem „sprawdź konfigurację” (treść wyjątku wtyczki tylko w logu); `PluginActivationTimeoutException` → 409; `PluginLifecycleCapacityException` → 503 + `Retry-After: 30`; kwarantanna 409 bez zmian. *Poprawka FE (bez osobnego ticketu, zob. nota przy FE-177):* przełącznik włączania wtyczki wraca do stanu z modelu po błędzie enable/disable; błędy enable/disable/rollback pokazuje tylko globalny interceptor (jeden toast z `detail` ProblemDetail), usunięto zdublowaną logikę; ukryty input przełącznika z pełnym wzorcem visually-hidden i widocznym focusem (koniec przesunięcia strony po toastach). *Review:* CR-BACKEND 4/5 (W1–W3 poprawione) → re-review CR-BACKEND 4,5/5 (bez blokerów); poprawki re-review: Refused tylko z `onActivate` (A1), `Error` jako przyczyna → bazowy 422 „pakiet niedostępny lub nieprawidłowy”, komunikat Refused „Wtyczka odrzuciła aktywację. Sprawdź konfigurację wtyczki (wymagane parametry) i spróbuj ponownie; jeśli problem się powtarza, skontaktuj się z administratorem platformy.”, log wtyczki przycięty do 500 znaków raz na WARN, „512 MiB”, deterministyczny test plików tymczasowych, test kontrolera enable → 422; CR-FRONTEND 3,5/5 (W1–W2 poprawione) → 4,5/5 (W1–W2 zamknięte, bez blokerów). *Test przeglądarkowy po poprawce:* enable bez konfiguracji → 422 + jeden toast + revert przełącznika; zapis `crmUrlTemplate` → enable 200 (checksum OK, `onActivate`, plugin-ui rozpakowane); assety 200/404; zmiana configu → `reload_config`; disable 200, assety 404; brak przesunięcia strony; WS bez odrzuconych podpisów. `/verify`: FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 1348 testów; BE `mvn clean verify`: 4196 testów, 0 F / 0 E / 1 pominięty. Odkrycia → BE-259 (ERROR `CrossTenantAspect` przy assetach) i BE-260 (follow-upy N1/N2/N5/N6/N7, A2 (rollback: zapis DB przed load) + osierocony obiekt MinIO po overwrite wersji).
+
+### BE-247 – BE-178 S5: koszt rekoncyliacji wtyczek O(tenanci) co 30 s na instancję — pre-check poza RLS [DECYZJA WŁAŚCICIELA]
+
+**Typ:** Performance / Infrastructure (Backend + DB)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** M
+**Zależy od:** BE-178 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-19, tura 80; źródło: CR-BACKEND.md „Review/Re-review BE-178” (runda 1 i 2), 2026-11-19)
+**Blokuje:** brak; powiązane: BE-178 ✅, BE-181, BE-184
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Rekoncyliacja `syncTick` odpytuje bazę per tenant (RLS), więc koszt rośnie liniowo z liczbą tenantów, na każdej instancji co 30 s. Pre-check „które tenanty mają instalacje” wymaga widoku/funkcji SECURITY DEFINER poza RLS, czyli migracji i decyzji o wyjątku od RLS.
+
+**Zakres:**
+- Decyzja właściciela: (A) widok/funkcja SECURITY DEFINER zwracająca (tenantId, wersja/updated_at) instalacji — nowa migracja (V152, DB-101 do nadania), (B) pozostawienie O(tenanci) z pomiarem w BE-184 i progiem, (C) zwiększenie interwału.
+- Po decyzji A: pre-check w `PluginRuntimeSyncServiceImpl`, test RLS (rola bez BYPASSRLS), pomiar przed/po.
+
+**Kryteria akceptacji:**
+- [ ] Decyzja właściciela zapisana w tickecie (A/B/C)
+- [ ] Przy A: migracja + test, że funkcja nie ujawnia danych ponad listę instalacji; rekoncyliacja wykonuje 1 zapytanie pre-check zamiast N
+- [ ] Pomiar `plugin.sync.reconcile.duration` przed/po (przy 50 tenantach)
+- [ ] Test integracyjny na Testcontainers (prawdziwy Postgres + Flyway) dla `findEnabledInstallationAcrossTenants`: ≥ 2 tenanty, RLS pod rolą aplikacyjną bez BYPASSRLS — wynik obejmuje wyłącznie zamierzony zakres (dopisane w turze 83, z review BE-244/BE-246)
+- [ ] Rate limit lazy load assetów (BE-244 W2 / BE-246) jest GLOBALNY (N6) — udokumentować w kodzie/`DEPLOYMENT.md`; docelowo zapytanie po id instalacji poza RLS zamiast skanu po tenantach
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) wyjątek od RLS rozszerza powierzchnię bezpieczeństwa — wąski zakres i review DB; (R2) GUC placeholder na pooled connection (zob. DB-074) — testować pod rolą aplikacyjną.
+**Nie wchodzi w zakres:** inne optymalizacje rekoncyliacji.
+**Zależności:** `Zależy od` BE-178 ✅; `Blokuje` brak; `Czeka na DB`: DB-101 (do nadania przy wariancie A); powiązane: BE-181, BE-184, BE-244 ✅ (N6), BE-246 ✅ (lazy load assetów), BE-258.
+
+### BE-248 – Niestabilny test `ProgressiveDialerCampaignLockIntegrationTest.agentFreeProbeUsesV151Indexes` (EXPLAIN)
+
+**Typ:** Testing (Backend)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-173 ✅
+**Status:** ✅ Ukończone (2026-11-25, tura 81; gałąź `feature/epic33-ws-session-lifecycle-shedlock-metrics`, niezacommitowane; wykonawca `backend-dev-expert`; CR „Review: BE-228 + BE-248” 4/5; zbiór danych w transakcji z rollbackiem + `VACUUM ANALYZE`; wynik 20/20 przebiegów; pełny `mvn verify -pl app`: 3819 testów, 0 F / 0 E / 1 pominięty) (założony 2026-11-19, tura 80; źródło: sesja pełnego `mvn verify` tury 80 (test padł raz w pełnym przebiegu, w izolacji zielony); analogia do naprawionego 2026-11-14 Db090ShedlockMigrationTest (PR #70))
+**Blokuje:** brak; powiązane: BE-173 ✅, DB-100 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Test sprawdzający plan EXPLAIN sondy „agent wolny” (indeksy V151) padł raz w pełnym przebiegu `mvn verify`, w izolacji jest zielony — plan zapytania zależy od statystyk/rozmiaru danych i kolejności testów.
+
+**Zakres:**
+- Ustalić przyczynę (statystyki planera, `ANALYZE`, współdzielona baza Testcontainers, kolejność testów).
+- Ustabilizować asercję (np. `ANALYZE` na tabelach testowych, `enable_seqscan=off` w transakcji testu lub asercja na użycie indeksu przy danych o kontrolowanym rozmiarze) bez osłabiania sensu testu.
+
+**Kryteria akceptacji:**
+- [x] Test zielony w 20 kolejnych pełnych przebiegach `mvn verify -pl app` (lub w pętli z losową kolejnością) — 20/20 przebiegów (tura 81)
+- [x] Asercja nadal wykrywa regresję (kontrola negatywna: brak indeksu → test czerwony)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zbyt sztywne wymuszanie planu maskuje realny problem; (R2) flaky może wrócić przy zmianie wolumenu danych testu.
+**Nie wchodzi w zakres:** zmiany produkcyjnej sondy.
+**Zależności:** `Zależy od` BE-173 ✅; `Blokuje` brak; powiązane: DB-100 ✅, BE-240, BE-228 ✅ (ta sama sesja review; uwaga W2 z CR: `ANALYZE` w teście nie jest w pełni cofany rollbackiem — `reltuples`/`relpages` — naniesiona poprawka w `finally`).
+**Notatka wykonania (2026-11-25, tura 81):** przyczyna — remis kosztów planera na pustych partycjach; poprawka — zbiór danych w transakcji z rollbackiem plus `VACUUM ANALYZE`, asercja na partycji z danymi (`tableoid` + nazwa indeksu potomnego), kontrola negatywna `DROP INDEX` w transakcji; test nie jest osłabiony, a wzmocniony.
+
+
+### BE-249 – BE-233 follow-up: unieważnienie tokenu po zamknięciu sesji WS, wspólna bramka statusu tenanta, asynchroniczna publikacja, HMAC kopert, logout per urządzenie, backoff i metryki
+
+**Typ:** Security / Hardening (Backend, WebSocket)
+**Priorytet:** Should Have (podniesiony po CR BE-233 — D7)
+**Złożoność:** L (rozbić przy realizacji: A = W2 + R3/bramka tenanta, B = W4 + R2 + metryki, C = S1 + logout per urządzenie)
+**Zależy od:** BE-233 ✅; BE-242 ✅ (HMAC zrealizowany wspólnie w tej samej turze, wspólny `WebSocketChannelSigner`); DB-102 ✅ (migracja V152 `refresh_token.session_id`)
+**Status:** ✅ Ukończone (2026-11-26, tura 82; gałąź `feature/epic33-ws-session-hardening-hmac` (z `develop` f31fb73a), zmiany niezacommitowane; CR-BACKEND.md „Review: BE-249 + BE-242” 4/5 → „Re-review: BE-249 + BE-242” 4,5/5; migracja V152 = DB-102 ✅ (CR-DATABASE.md „Review: V152 (BE-249)” 4/5 → „Re-review: V152 (BE-249)” 5/5); `mvn verify -pl app` — BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21); weryfikacja w przeglądarce WYKONANA 2026-11-28 (local-demo przebudowane z tej gałęzi; kryterium zamknięte); dopisek 2026-11-28: poprawka 401 zamiast 403 dla unieważnionego tokenu (CR-BACKEND.md „Review: 401 dla unieważnionego tokenu (BE-249 follow-up)” 4/5, R1–R3 poprawione); założony 2026-11-25, tura 81; źródło: CR-BACKEND.md „Review: BE-233” (D7) i „Re-review: BE-233” („Punkty do BE-249 (zbiorczo)”), decyzje właściciela 4 i 6)
+**Blokuje:** brak; follow-upy (tura 82): BE-255 (N-R1…N-R5), BE-256 (DECYZJA PRODUKTOWA: tenant SUSPENDED), BE-254 (flake `StompSubscribeAuthorizationE2ETest`), BE-257 (dopisek 2026-11-28: jednolity `detail` w `TenantFilter`, nity po poprawce 401); powiązane: BE-233 ✅, BE-242 ✅, BE-245 (może użyć `WebSocketChannelSigner`), BE-241 (Redis ACL — opisane w `DEPLOYMENT.md`), BE-183 (alerty na nowe metryki), BE-175 ✅, FE-173 ✅, DB-102 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** BE-233 ✅ zamyka sesje WS, ale świadomie zostawia luki wskazane w CR. Ticket zbiera 11 punktów odroczonych z „Re-review: BE-233” (`CR-BACKEND.md`):
+1. Znacznik „unieważnione od” per użytkownik (`ws:revoked-since:{userId}`, sprawdzany przy CONNECT i w `JwtAuthFilter`) — W2: zamknięcie sesji ≠ unieważnienie tokenu, klient może wrócić starym ważnym tokenem do `exp`.
+2. Asynchroniczna publikacja koperty poza wątkiem żądania i transakcją (executor ograniczony, backoff) — W4.
+3. HMAC kopert + Redis ACL dla `cc:ws:*` (wspólnie z kanałami BE-175/BE-178) — S1; spiąć z BE-242/BE-245/BE-241.
+4. `logout` zawężone do urządzenia (skrót SHA-256 tokenu w `Entry`) albo jawna decyzja „wyloguj = wszędzie” — D5/A4, decyzja właściciela nr 4 (dziś logout zamyka sesje na wszystkich urządzeniach; `logoutAll` = wszystkie).
+5. Wspólna bramka statusu tenanta (login + refresh + CONNECT/filtr) z krótkim cache (Caffeine 30–60 s lub klucz Redis ustawiany przez `updateTenant`/`deactivateTenant`); do tego czasu `updateTenant(INACTIVE)` nie blokuje logowania hasłem — R3, decyzja właściciela nr 6; poprawić komentarz w `TenantServiceImpl` jeśli nadal błędny.
+6. Ponowienia zamknięcia: backoff (`min(5 s · 2^n, 60 s)`), licznik prób, log zagregowany na cykl sweepu, metryka porzuceń `ws.sessions.close.abandoned` — R2.
+7. Tombstone: metryki (`ws.sessions.tombstones`, `ws.sessions.tombstone.dropped`), polityka przy nasyceniu (usuwać najstarszy), sprawdzanie tombstone w `restoreForRetry` — R1, R4 (+ R5: wynik `register` = `null`).
+8. Metryka `ws.connect.rejected{code}` (alert na martwy Redis niezależny od logów) — R6; powiązane z BE-183; test `StompErrorCodeHandlerTest` dla R7.
+9. `changePassword` (samodzielna zmiana) nie zamyka sesji WS — decyzja; wymuszenie jawnego `WEBSOCKET_SESSION_ENV` w prod (N5); gauge/histogram sweepu (N6).
+10. Punkt FE (z FE-173): `refresh()` nie powinno wylogowywać przy błędzie sieci/5xx; `SKIP_ERROR_TOAST` dla `/auth/refresh`; kolejność wdrożenia FE → BE dla ewentualnego `WS_SESSION_REVOKED` — realizacja w FE-173, tu tylko kontrakt BE.
+11. Testy: SUPER_ADMIN w `refresh` nie woła `findTenantEntity`; `register` zwracający `null` nie psuje CONNECT; 20× pętla `StompSubscribeAuthorizationE2ETest` na `develop` (z pierwszego review); stabilizacja `ContactAsyncLimitIntegrationTest` — osobny ticket BE-250.
+
+**Kryteria akceptacji:**
+- [x] Po zamknięciu sesji (logout/dezaktywacja/zmiana roli) ponowny CONNECT tym samym (jeszcze ważnym) tokenem jest odrzucony (test)
+- [x] `updateTenant(INACTIVE)` blokuje `login`, `refresh`, CONNECT i `JwtAuthFilter` użytkowników tenanta przez wspólną bramkę `TenantStatusGate` z cache Caffeine 30 s; reaktywacja przywraca dostęp (test; SUPER_ADMIN bez tenanta pomijany); UWAGA: bramka blokuje tylko INACTIVE, SUSPENDED nie jest blokowany (→ BE-256)
+- [x] Publikacja koperty nie blokuje wątku żądania i nie jest wykonywana w transakcji; awaria Redis nie psuje logout/zmiany roli (test)
+- [x] Koperta kontrolna ma HMAC (odrzucenie bez/ze złym podpisem, test); Redis ACL opisane w `DEPLOYMENT.md`
+- [x] Decyzja logout per urządzenie vs wszędzie zapisana w tickecie i zaimplementowana (test)
+- [x] Ponowienia zamknięcia z backoffem i zagregowanym logiem; metryki tombstone i `ws.connect.rejected{code}` widoczne w `/actuator/prometheus` (testy)
+- [x] `mvn verify -pl app` zielone (JDK 21) — BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21)
+- [x] REST z poprawnie podpisanym, ale unieważnionym tokenem (blacklista, revoked-since user/`sid`, tenant INACTIVE, użytkownik nieaktywny) zwraca 401 `ProblemDetail` z `WWW-Authenticate: Bearer` (nie 403); błąd 5xx przez `/error` NIE zamienia się w 401; uwierzytelniony bez roli nadal 403 (`RevokedTokenReturns401MvcTest`, 13 testów, kontrola negatywna dla ERROR dispatch) — dopisek 2026-11-28
+- [x] Weryfikacja w przeglądarce na local-demo (2026-11-28, dwie karty ADMIN, osobne `sid`): logout per urządzenie ✅, logout-all ✅, `changePassword` zamyka POZOSTAŁE sesje ✅ (powod=PASSWORD_CHANGED), awaria backendu ~70 s bez wylogowania ✅ (FE-173); zamykanie WS przy tenancie INACTIVE NIE weryfikowane ręcznie (testy integracyjne)
+
+**Decyzje właściciela (2026-11-26, tura 82):** (1) sekret HMAC wymagany na prod, z trybem przejściowym `accept-unsigned`; (2) jeden wspólny sekret dla `cc:ws:*`, nazwa kanału w podpisie; (3) `changePassword` zamyka sesje i unieważnia refresh tokeny na POZOSTAŁYCH urządzeniach; (4) bramka statusu tenanta (login, refresh, CONNECT, `JwtAuthFilter`) z cache Caffeine 30 s; (5) logout per urządzenie, `logoutAll` = wszystkie.
+**Zrealizowano (2026-11-26, tura 82):** `sid` = rodzina refresh tokenów (V152 `refresh_token.session_id` = DB-102 ✅, claim `sid`, pole `Entry` rejestru WS); znaczniki `ws:revoked-since:{userId}` i `ws:revoked-since:sid:{sid}` — monotoniczne (Lua), porównanie z `iat`, jeden MGET razem z blacklistą w `JwtAuthFilter`; `TenantStatusGate` (blokuje tylko INACTIVE; SUSPENDED nie ma w domenie zdefiniowanej semantyki dostępu — decyzja produktowa → BE-256); asynchroniczna publikacja w kolejności local → marker → local → publish na ograniczonym executorze; ochrona przed replay: `registeredAt`/`notAfter` (tolerancja 5 s) i `WebSocketReplayGuard` (LRU); backoff ponowień zamknięcia bez porzucania sesji; metryki: tombstone, sweep, `ws.connect.rejected{code}`, `ws.channel.signature.rejected{channel,reason}`, `ws.channel.accept_unsigned`; jawne `WEBSOCKET_SESSION_ENV` na prod. Follow-upy z Re-review → BE-255, BE-256; stabilizacja flake STOMP → BE-254.
+**Poprawka z weryfikacji przeglądarkowej (2026-11-28):** REST z poprawnie podpisanym, ale unieważnionym tokenem (blacklista, znacznik revoked-since user/`sid`, tenant INACTIVE, użytkownik nieaktywny) zwracał 403 (domyślny `Http403ForbiddenEntryPoint`) zamiast 401, więc po logout-all front zostawał „zalogowany” z toastem „Access denied”. BE: `SecurityConfig` `authenticationEntryPoint` → 401 `ProblemDetail` przez nowy wspólny `UnauthorizedResponseWriter` (używany także przez `TenantFilter`) z `WWW-Authenticate: Bearer` i jednolitym `detail`; `dispatcherTypeMatchers(ERROR).permitAll()` (błąd 5xx przez `/error` nie zamienia się w 401 i nie wylogowuje); `accessDeniedHandler` bez zmian (uwierzytelniony bez roli = 403); test `RevokedTokenReturns401MvcTest` (13 testów, kontrola negatywna dla ERROR dispatch). FE: `POST /auth/logout` z `SKIP_ERROR_TOAST` (brak dodatkowego toastu przy odrzuconym logout), testy (1338). Review: `CR-BACKEND.md` „Review: 401 dla unieważnionego tokenu (BE-249 follow-up)” 4/5 (R1–R3 poprawione), `CR-FRONTEND.md` „Review: logout bez toastu (FE-173 follow-up)” 4,5/5 (nity poprawione). Pozostawione: BE-257.
+**Weryfikacja w przeglądarce (2026-11-28):** Weryfikacja w przeglądarce WYKONANA 2026-11-28 (local-demo przebudowane z tej gałęzi, Chrome, dwie karty jako ADMIN KMN Software, każda z własną sesją/`sid`): test 1 logout per urządzenie ✅ (różne `sid` w `refresh_token`; po logout w B karta A: WS połączony 40 s, 0 ERROR, 16 MESSAGE, REST 200; unieważniony tylko refresh token B; 0 ERROR w logach); test 2 logout-all ✅ (204, „unieważniono 4 tokenów”, „Zamknieto 1 sesji WebSocket, powod=LOGOUT”; B: STOMP ERROR `WS_TOKEN_INVALID` → refresh 401 → komunikat `sessionEnded` + logout; karta z unieważnionym tokenem przy CONNECT: ERROR `WS_TOKEN_INVALID` („Token został unieważniony”) → refresh 401 → jeden komunikat + logout; po poprawce REST karty A (bez WS) 401 → refresh 401 → logout 401 → jeden komunikat „Session ended”, bez „Access denied” — przed poprawką było 403 + „Access denied” bez wylogowania); test 3 zmiana hasła ✅ („Zamknieto 1 sesji WebSocket, powod=PASSWORD_CHANGED”, tylko urządzenie A, WS urządzenia zmieniającego nie dostał ERROR; A: ERROR `WS_TOKEN_INVALID` → refresh 401 → jeden komunikat + logout, logout 401 bez toastu; hasło testowego admina przywrócone do pierwotnego; zmiana przez API z karty B, więc B nie przejęła nowej pary tokenów i też się wylogowała — artefakt testu, nie błąd); test 4 awaria backendu ok. 70 s (FE-173) ✅ (baner „Connection lost”, brak wylogowania i brak refresh; 5 prób reconnect z rosnącym odstępem; po starcie backendu ponowne CONNECTED i baner znika; jedno REST 502, potem 200). Kryteria weryfikacji przeglądarkowej BE-249 i FE-173 ZAMKNIĘTE. Uwaga: zamykanie WS przy tenancie INACTIVE nie było weryfikowane ręcznie (pokryte testami integracyjnymi).
+**AKCJA WŁAŚCICIELA (wykonana):** `WEBSOCKET_HMAC_SECRET` w `.env.local-demo` (min. 32 B; plik poza repo) — bez tego backend na profilu z wymaganym sekretem nie wystartuje; local-demo przebudowane i działa.
+
+**Ryzyka:** (R1) znacznik „revoked since” w Redis dodaje zależność ścieżki HTTP od Redis (fail-open vs fail-closed — decyzja); (R2) zmiana kontraktu kodów ramki wymaga kolejności wdrożenia FE → BE (FE-173); (R3) cache statusu tenanta może opóźnić odcięcie o czas TTL.
+**Nie wchodzi w zakres:** zmiany FE (FE-173), stabilizacja flake `ContactAsyncLimitIntegrationTest` (BE-250).
+**Zależności:** `Zależy od` BE-233 ✅, BE-242 ✅ (wspólny `WebSocketChannelSigner` i sekret), DB-102 ✅ (V152) — wszystkie spełnione; `Blokuje` brak; follow-upy: BE-254, BE-255, BE-256, BE-257; powiązane: BE-245 (może użyć podpisu), BE-241 (Redis ACL), BE-183 (alerty/dashboardy na `ws.connect.rejected{code}`, `ws.channel.signature.rejected{channel,reason}`), FE-173 ✅ (klient: bez nowych kodów STOMP), BE-236 ✅, BE-175 ✅, BE-250 ✅.
+
+### BE-250 – Niestabilny test `ContactAsyncLimitIntegrationTest.assignmentWaitsForAgentLockAndSeesCommittedSlot` (`Thread.sleep(500)`)
+
+**Typ:** Testing (Backend)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-230 ✅ (blokada per agent testowana przez ten test)
+**Status:** ✅ Ukończone (2026-11-26, tura 82; gałąź `feature/epic33-ws-session-hardening-hmac` (z `develop` f31fb73a), zmiany niezacommitowane; `Thread.sleep` zastąpione Awaitility czekającym na `pg_locks` (advisory lock, pula superusera); 20/20 przebiegów bez obciążenia i 20/20 pod obciążeniem CPU; kontrola negatywna czerwona; `mvn verify -pl app` — BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21); założony 2026-11-25, tura 81; źródło: pełny `mvn verify` tury 81 — test padł raz pod obciążeniem CPU, niezwiązany z BE-233; CR-BACKEND.md „Re-review: BE-233”, sekcja „Flake `ContactAsyncLimitIntegrationTest…`”)
+**Blokuje:** brak; powiązane: BE-230 ✅, BE-248 ✅ (analogiczna stabilizacja testu zależnego od czasu/stanu), BE-233 ✅ (brak związku — potwierdzone w CR)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Test używa `Thread.sleep(500)` + asercji `waiter.isDone() == false`, potem `waiter.get(15 s)`. Pada, gdy wątek roboczy nie zdąży rozpocząć blokady (wolny start puli/połączenia przy równoległym obciążeniu) lub gdy `assignIfQueued` rzuci wyjątek (np. wyczerpana pula połączeń przy wielu współdzielonych kontekstach w `mvn verify`). Zamiast `sleep` użyć potwierdzenia, że waiter czeka na locku (`pg_locks`/`pg_stat_activity`).
+
+**Kryteria akceptacji:**
+- [x] Brak `Thread.sleep` jako warunku synchronizacji; oczekiwanie na lock potwierdzone zapytaniem do `pg_locks`/`pg_stat_activity` z limitem czasu
+- [x] Test zielony w 20 kolejnych przebiegach, także pod sztucznym obciążeniem CPU (20/20 bez obciążenia, 20/20 pod obciążeniem CPU)
+- [x] Asercja nadal wykrywa regresję (kontrola negatywna: bez blokady agenta test czerwony)
+- [x] `mvn verify -pl app` zielone (JDK 21) — BE verify: 3965 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS, 11:32 min (JDK 21)
+
+**Ryzyka:** (R1) zapytanie do `pg_locks` zależy od wersji PG/uprawnień roli testowej.
+**Nie wchodzi w zakres:** zmiany produkcyjnej logiki `assignIfQueued`.
+**Zależności:** `Zależy od` BE-230 ✅ (spełnione); `Blokuje` brak; powiązane: BE-248 ✅, BE-233 ✅, BE-249 ✅ (zamknięty w tej samej turze 82, niezwiązany), BE-254 (analogiczny flake testu STOMP).
+
+### BE-251 – BE-228 follow-up: `DateTime64(6)` dla wersji wiersza DW w ClickHouse (remis w tej samej milisekundzie)
+
+**Typ:** Infrastructure / Hardening (Backend + DW ClickHouse)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** M
+**Zależy od:** BE-228 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-25, tura 81; źródło: CR-BACKEND.md „Review: BE-228 + BE-248”, decyzja D1 — follow-up)
+**Blokuje:** brak; powiązane: BE-228 ✅, BE-253, BE-252; `Czeka na DB`: ewentualnie DB-101 (do nadania, jeśli zmiana schematu DW wymaga migracji w `TASKS-DATABASE.md`)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `db-schema-architect`)
+
+**Opis:** Wersja wiersza DW (`COALESCE(updated_at, created_at)`) ma rozdzielczość milisekundy po stronie ClickHouse (`ReplacingMergeTree(updated_at)`, widoki `argMax`), a źródło PostgreSQL ma mikrosekundy. Dwa zapisy tego samego wiersza w tej samej ms dają remis i niedeterministyczny wynik. Ticket: migracja DW (`dw/`) kolumny wersji na `DateTime64(6)` wraz z writerem i widokami, plan migracji istniejących danych.
+
+**Kryteria akceptacji:**
+- [ ] Kolumna wersji `DateTime64(6)` w tabelach DW i widokach `argMax`; writer przekazuje mikrosekundy (test na prawdziwym ClickHouse: dwa zapisy w tej samej ms, ale różnych µs → wygrywa nowszy)
+- [ ] Migracja idempotentna i opisana w `dw/README.md` (bez edycji zastosowanych migracji — nowy plik)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zmiana typu klucza wersji w `ReplacingMergeTree` wymaga przebudowy tabeli; (R2) rozjazd z kursorem CDC (BE-216), jeśli ten zostaje na ms.
+**Nie wchodzi w zakres:** monotoniczna wersja źródła (BE-253), writer PostgreSQL (BE-252).
+**Zależności:** `Zależy od` BE-228 ✅; `Blokuje` brak; `Czeka na DB`: DB-101 (opcjonalnie); powiązane: BE-253, BE-252, BE-215 ✅, BE-216 ✅.
+
+### BE-252 – BE-228 follow-up: warunkowy upsert w `PostgresDwWriter` (`WHERE excluded.source_version >= dw.source_version`)
+
+**Typ:** Hardening (Backend, ETL/DW)
+**Priorytet:** P3 (Won't-now / Nice-to-have)
+**Złożoność:** S/M
+**Zależy od:** BE-228 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-25, tura 81; źródło: CR-BACKEND.md „Review: BE-228 + BE-248”, N6 i decyzja D1)
+**Blokuje:** brak; powiązane: BE-228 ✅, BE-251
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `PostgresDwWriter` (dev/alternatywny writer DW) używa `ON CONFLICT DO UPDATE` bez warunku wersji, więc zachowuje dług „ostatni zapis wygrywa”, który BE-228 rozwiązał tylko dla ClickHouse. Dodać warunek wersji ze źródła (`sourceUpdatedAt` z `ContactDwRow`/`CampaignDwRow`) oraz kolumnę wersji, jeśli brakuje; do czasu realizacji `dw/README.md` ma wskazywać, że dług dotyczy writera PG.
+
+**Kryteria akceptacji:**
+- [ ] Spóźniony zapis starszej wersji nie nadpisuje nowszej (test integracyjny PostgreSQL z kontrolą negatywną)
+- [ ] Remis wersji → zapis idempotentny (ta sama treść)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) potrzebna kolumna wersji w schemacie DW PG (ewentualnie DB-101).
+**Nie wchodzi w zakres:** ClickHouse (BE-228 ✅, BE-251).
+**Zależności:** `Zależy od` BE-228 ✅; `Blokuje` brak; powiązane: BE-251, BE-253.
+
+### BE-253 – BE-228 follow-up (W3): monotoniczna wersja źródła zamiast czasu STARTU transakcji (`NOW()` w triggerach `updated_at`)
+
+**Typ:** Hardening (Backend + DB, ETL)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** M
+**Zależy od:** BE-228 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-25, tura 81; źródło: CR-BACKEND.md „Review: BE-228 + BE-248”, W3/W4 — „osobny ticket DB”)
+**Blokuje:** brak; powiązane: BE-228 ✅, BE-216 ✅ (kursor CDC ma tę samą dziurę), BE-251, BE-222 ✅ (`clock_timestamp()` w writerach aplikacji); `Czeka na DB`: DB-101 (do nadania — zmiana triggerów `fn_set_updated_at()`/`fn_contact_on_update()`)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` + `db-schema-architect`
+
+**Opis:** `fn_set_updated_at()`/`fn_contact_on_update()` ustawiają `NEW.updated_at := NOW()` (czas STARTU transakcji). Dla dwóch nakładających się transakcji na tym samym wierszu późniejszy commit może mieć WCZEŚNIEJSZĄ wersję — po BE-228 oznacza to trwałą przegraną w `argMax` (a nie tylko pominięcie przez kursor CDC). Opcje: `clock_timestamp()` w triggerze albo kolumna/sekwencja monotoniczna (`xmin`/licznik wersji). Dodatkowo (W4): udokumentować okno przejściowe po wdrożeniu (stare wiersze = zegar aplikacji, nowe = zegar bazy).
+
+**Kryteria akceptacji:**
+- [ ] Decyzja (A: `clock_timestamp()`, B: licznik wersji) zapisana w tickecie; opis ograniczeń w `04-backend.md` i `dw/README.md`
+- [ ] Test dwóch nakładających się transakcji: późniejszy commit ma wersję nie mniejszą od wcześniejszego (test integracyjny PostgreSQL)
+- [ ] Nowa migracja (nie edytować zastosowanych), kursor CDC (BE-216) i writer DW używają tej samej definicji wersji
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zmiana semantyki `updated_at` wpływa na kursor CDC i raporty; (R2) migracja na dużych tabelach (partycje).
+**Nie wchodzi w zakres:** rozdzielczość µs po stronie ClickHouse (BE-251).
+**Zależności:** `Zależy od` BE-228 ✅; `Blokuje` brak; `Czeka na DB`: DB-101 (do nadania); powiązane: BE-216 ✅, BE-251, BE-252, BE-222 ✅.
+
+### BE-254 – Stabilizacja `StompSubscribeAuthorizationE2ETest.errorCode_forbidden` (brak ramki ERROR w 15 s w pełnym `verify`)
+
+**Typ:** Testing (Backend, WebSocket)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** S
+**Zależy od:** brak (istniejący flake, wskazany już w review BE-233)
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-11-26, tura 82; źródło: pełny `mvn verify` tury 82 — raz brak ramki ERROR w 15 s, 10/10 w pętli; CR-BACKEND.md „Review: BE-233”; wykonanie na gałęzi `fix/be-254-fe-152-ws-flake-resync` (z `develop` 8d0157d2, po merge PR #87 / BE-265), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`; tylko zmiany w testach, kod produkcyjny bez zmian; CR-BACKEND „Review BE-254” 4/5 (M1–M5 poprawione) → „Re-review BE-254” 4,5/5; `/verify`: BE `mvn verify -pl app` (JDK 21): 4371 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 104 plików / 1476 testów zielone)
+**Blokuje:** brak; powiązane: BE-249 ✅ (pkt 11: pętla 20× testu), BE-250 ✅ (analogiczna stabilizacja testu zależnego od czasu), BE-233 ✅, BE-236 ✅ (kod w ramce ERROR), BE-268 ✅ (follow-up: deterministyczny fallback w `CloseStatus.reason`; zamknięty 2026-12-04)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `StompSubscribeAuthorizationE2ETest.errorCode_forbidden` raz nie otrzymał ramki ERROR w oknie 15 s podczas pełnego `mvn verify` (obciążenie równoległe), a w izolowanej pętli przechodzi 10/10. Ustalić przyczynę (start kontekstu/brokera, kolejność zdarzeń, okno oczekiwania) i zastąpić sztywne okno deterministycznym oczekiwaniem.
+
+**Kryteria akceptacji:**
+- [x] Zidentyfikowana przyczyna flake zapisana w tickecie
+- [x] Test zielony w 20 kolejnych przebiegach, także pod sztucznym obciążeniem CPU
+- [x] Asercja nadal wykrywa regresję (kontrola negatywna)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** zmiany produkcyjnej logiki autoryzacji SUBSCRIBE.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; follow-up: BE-268 ✅ (zależy od BE-254 ✅); powiązane: BE-249 ✅, BE-250 ✅, BE-233 ✅, BE-236 ✅.
+**Obserwacja (2026-12-03, przy BE-266):** w pełnym `mvn verify` raz padł również `WebSocketSessionLifecycleIntegrationTest.oldTokenCannotReconnectAfterSessionWasClosed` (timeout ok. 15 s; w izolacji 18/18 zielone) — prawdopodobnie ta sama klasa problemu (czas pod obciążeniem pełnego builda). Test spoza zakresu BE-266; status BE-254 bez zmian (⬜) — przy stabilizacji uwzględnić oba testy.
+**Notatka wykonania (2026-12-04, gałąź `fix/be-254-fe-152-ws-flake-resync` (z `develop` 8d0157d2, po merge PR #87 / BE-265), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`):**
+- **Zakres:** tylko zmiany w testach, kod produkcyjny bez zmian. Obserwacja z BE-266 (drugi test, `WebSocketSessionLifecycleIntegrationTest.oldTokenCannotReconnectAfterSessionWasClosed`) objęta tym samym ticketem.
+- **Przyczyna 1 (wyścig w Spring 6.1.14 `ConcurrentWebSocketSessionDecorator`):** klient dostaje CONNECTED, zanim wątek serwera zwolni `flushLock` (unlock w `finally` po `delegate.sendMessage`). ERROR wysłany w tym oknie trafia tylko do bufora („Another send already in progress”), a `StompSubProtocolHandler.sendToClient` po ERROR zamyka sesję (`closeInProgress`) i pętla flush kończy się na `shouldNotSend()` — ERROR przepada, klient widzi zamknięcie 1002 bez ramki. Dowód: log TRACE (wpis z buforem 97 B tuż przed close). Dotyczy `errorCode_forbidden`, `forbiddenSubscribe` i 3 z 4 porażek testu lifecycle (`closeUserSessions` tuż po connect).
+- **Przyczyna 2:** `WebSocketSessionTerminatorImpl.runSteps` — lokalne zamknięcie → zapis znacznika revoked-since w Redis → drugi przebieg lokalny (udokumentowane okno). Test czekał tylko na zamknięcie sesji, a reconnect pod obciążeniem wyprzedzał znacznik.
+- **Nowy `backend/app/src/test/java/com/contactcenter/support/StompConnectedSendTracker.java`:** testowy `WebSocketMessageBrokerConfigurer` z `ExecutorChannelInterceptor` na `clientOutboundChannel`; liczy `afterMessageHandled` dla CONNECT_ACK (po zwolnieniu locka); `awaitConnectedSentAfter(baseline)` (Awaitility, alias, limit 10 s). Javadoc: licznik globalny per kontekst, wymaga połączeń sekwencyjnych.
+- **`StompSubscribeAuthorizationE2ETest`:** `RawStomp.connectAndAwaitReady(auth)` w `errorCode_forbidden` i `forbiddenSubscribe`.
+- **`WebSocketSessionLifecycleIntegrationTest`:** tracker w `InstanceApp`; `Client` czeka na tracker po connect (wspólny helper); w `oldTokenCannotReconnectAfterSessionWasClosed` await na `isRevoked(user, sid, issuedAt)` (`issuedAt` liczone raz przy tworzeniu tokenu, bezpiecznik 30 s).
+- **`WebSocketSessionTerminatorImplTest`:** nowy test `sessionOpenedBetweenFirstCloseAndMarkerIsClosedBySecondPass` (kolejność close → marker → close, brak otwartych sesji) — odtwarza pokrycie drugiego przebiegu lokalnego.
+- **Wyniki:** przed poprawką pod obciążeniem CPU (8× `yes`) porażki 5/150, 3/150 i 4/100; po poprawce 150/150 i 100/100; pętla 20× obu klas pod obciążeniem 20/20; po poprawkach z review 5/5. Kontrola negatywna: wyłączenie warunku `foreign_tenant` w `StompDestinationAuthorizationInterceptor` oraz sprawdzenia revocation w `WebSocketAuthInterceptor` → testy czerwone (zmiany cofnięte). Wszystkie kryteria akceptacji spełnione.
+- **Review (CR-BACKEND.md):** „Review BE-254” 4/5 (M1–M5 poprawione), „Re-review BE-254” 4,5/5; 2 nity nieblokujące (przeniesione do BE-268): `InOrder` dla `publishCloseUser` w teście M3; ręczne składanie tokenu w `oldTokenCannotReconnect…` duplikuje `tokenOfSession` + nieaktualny komentarz „token's iat is now-30s (tokenOfSession)”.
+- **/verify:** BE `mvn verify -pl app` (JDK 21): 4371 testów, 0F/0E/1S, BUILD SUCCESS. FE: lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 104 plików / 1476 testów.
+- **Follow-upy:** BE-268 ✅ (fallback `CloseStatus.reason` + nity), dalej FE-182 ✅ (klient WS czyta kod z `reason`).
+
+### BE-255 – BE-249 + BE-242 follow-upy z Re-review (N-R1…N-R5): `notAfter` w przebiegu lokalnym, pojemność LRU fan-outu, `seq`/nonce, tolerancja 5 s, `+@scripting` w ACL Redis
+
+**Typ:** Hardening (Backend, WebSocket)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** M
+**Zależy od:** BE-249 ✅, BE-242 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-26, tura 82; źródło: CR-BACKEND.md „Re-review: BE-249 + BE-242” 4,5/5)
+**Blokuje:** brak; powiązane: BE-241 (Redis ACL — N-R5), BE-245 (wspólny podpis), BE-183, BE-175 ✅, BE-233 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Zakres:**
+- N-R1: drugi przebieg lokalny (local → marker → local → publish) bez `notAfter` — opisać ograniczenie albo poprawić;
+- N-R2: LRU fan-outu (`WebSocketReplayGuard`) zamienić na Caffeine z `expireAfterWrite` lub pojemnością z konfiguracji;
+- N-R3: identyczne, legalne koperty w tej samej milisekundzie są odrzucane jako replay — dodać `seq`/nonce do koperty;
+- N-R4: tolerancja 5 s (`registeredAt`/`notAfter`) — uzasadnić albo uczynić konfigurowalną;
+- N-R5: dodać `+@scripting` do ACL Redis (skrypty Lua znaczników revoked-since) w `DEPLOYMENT.md`.
+
+**Kryteria akceptacji:**
+- [ ] N-R1…N-R5 zamknięte (poprawione albo świadomie opisane w `DEPLOYMENT.md`/`04-backend.md`) z testami tam, gdzie zmieniono kod
+- [ ] Test: dwie identyczne legalne koperty w tej samej ms są obie przetworzone (N-R3)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** semantyka SUSPENDED (BE-256), HMAC kanału wtyczek (BE-245).
+**Zależności:** `Zależy od` BE-249 ✅, BE-242 ✅; `Blokuje` brak; powiązane: BE-241, BE-245, BE-183.
+
+### BE-256 – Tenant SUSPENDED blokuje login, refresh i CONNECT WebSocket (pełna blokada)
+
+**Typ:** Decyzja produktowa / Security (Backend)
+**Priorytet:** Średni
+**Złożoność:** S (po decyzji)
+**Zależy od:** BE-249 ✅ (`TenantStatusGate`)
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant: pełna blokada (założony 2026-11-26, tura 82; źródło: „Re-review: BE-249 + BE-242”)
+**Blokuje:** brak; powiązane: BE-249 ✅, BE-235 (inna decyzja produktowa dot. WS), BE-233 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** właściciel produktu → `backend-dev-expert`
+
+**Decyzja właściciela (2026-12-07):** PEŁNA BLOKADA — SUSPENDED traktowany jak INACTIVE w `TenantStatusGate` (login, refresh, CONNECT WS, `JwtAuthFilter`), aktywne sesje WS tenanta zamykane przy zmianie statusu. Uzasadnienie: mała zmiana spójna z istniejącą bramką; tryb tylko-do-odczytu wymagałby blokady mutacji w całym API (poza zakresem).
+
+**Opis:** `TenantStatusGate` (login, refresh, CONNECT, `JwtAuthFilter`, cache Caffeine 30 s) blokuje tylko tenantów INACTIVE. Status SUSPENDED nie ma w domenie zdefiniowanej semantyki dostępu (np. zawieszenie za płatności: pełna blokada vs. tryb tylko do odczytu). Do rozstrzygnięcia: czy SUSPENDED ma blokować login, refresh i CONNECT.
+
+**Kryteria akceptacji:**
+- [x] Decyzja właściciela zapisana w tickecie (pełna blokada)
+- [ ] `TenantStatusGate` traktuje SUSPENDED jak INACTIVE: login, refresh, CONNECT WS i `JwtAuthFilter` odrzucają (testy dla każdej ścieżki, w tym unieważnienie cache Caffeine 30 s przy zmianie statusu)
+- [ ] Zmiana statusu tenanta na SUSPENDED (i INACTIVE) zamyka aktywne sesje WS tego tenanta (test)
+- [ ] Tryb tylko-do-odczytu: n/d (odrzucony)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** zmiany FE, billing.
+**Zależności:** `Zależy od` BE-249 ✅; `Blokuje` brak; powiązane: BE-235, BE-233 ✅.
+
+### BE-257 – BE-249 follow-up (poprawka 401): jednolity `detail` w `TenantFilter` dla `JwtValidationException`, entry point jako bean, licznik odmów
+
+**Typ:** Hardening / Refactor (Backend, bezpieczeństwo)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-249 ✅ (poprawka 401 zamiast 403: `UnauthorizedResponseWriter`, `SecurityConfig` `authenticationEntryPoint`)
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-11-28, dopisek do tury 82; źródło: CR-BACKEND.md „Review: 401 dla unieważnionego tokenu (BE-249 follow-up)” 4/5 — elementy świadomie pozostawione; wykonanie na gałęzi `fix/be-231-be-257-routing-guard-401-detail` (z `develop` d30b8620, po merge PR #88 / BE-254, FE-152), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`; CR-BACKEND.md: Review 4,5/5 → Re-review 5/5; `/verify`: BE `mvn verify -pl app` (JDK 21): 4384 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 104 pliki / 1476 testów)
+**Blokuje:** brak; follow-upy: BE-271 ✅; powiązane: BE-249 ✅, BE-256 (SUSPENDED — ten sam `TenantStatusGate`), BE-183 (metryki/alerty; po dodaniu rejestru Prometheus), BE-268 ✅ (analogiczny wyciek po stronie WS), FE-173 ✅ (klient reaguje na 401 jednym komunikatem)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Po poprawce BE-249 (401 zamiast 403 dla unieważnionego tokenu, wspólny `UnauthorizedResponseWriter`) zostały trzy drobne punkty:
+1. `TenantFilter` dla `JwtValidationException` zwraca w `detail` komunikat parsera JWT („Nieprawidłowy token: …”) zamiast jednolitego `detail` z `UnauthorizedResponseWriter` — ujednolicić (brak wycieku szczegółów parsera, ten sam kontrakt co ścieżka entry point).
+2. Entry point (`authenticationEntryPoint`) zdefiniować jako bean (dziś tworzony w `SecurityConfig`), aby był wstrzykiwalny i testowalny w izolacji.
+3. Licznik Micrometer (np. `security.unauthorized{reason}`) zamiast logu DEBUG dla odmów 401 — obserwowalność bez zalewu logów.
+
+**Kryteria akceptacji:**
+- [x] `TenantFilter` zwraca dla `JwtValidationException` ten sam `detail` co `UnauthorizedResponseWriter` w pozostałych ścieżkach 401; treść komunikatu parsera nie trafia do odpowiedzi (test)
+- [x] Entry point jest beanem, `SecurityConfig` go wstrzykuje; `RevokedTokenReturns401MvcTest` (teraz 14 testów) nadal zielony, w tym kontrola negatywna dla ERROR dispatch
+- [x] Licznik odmów 401 widoczny w `/actuator/prometheus` (test), bez wysokiej kardynalności etykiet — ODSTĘPSTWO: projekt nie ma `micrometer-registry-prometheus`, więc `/actuator/prometheus` nie istnieje; licznik zweryfikowany przez `MeterRegistry` (test), w runtime widoczny w `/actuator/metrics/security.unauthorized`; zamknięty enum `reason` (9 wartości, bez wysokiej kardynalności); dopisane do zakresu BE-183
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Nie wchodzi w zakres:** zmiany FE, semantyka SUSPENDED (BE-256), zmiana `accessDeniedHandler` (uwierzytelniony bez roli = 403).
+**Zależności:** `Zależy od` BE-249 ✅ (spełnione); `Blokuje` brak; follow-upy: BE-271 ✅ (`/api/auth/refresh`); powiązane: BE-256, BE-183, BE-268 ✅, FE-173 ✅.
+**Notatka wykonania (2026-12-04, gałąź `fix/be-231-be-257-routing-guard-401-detail` (z `develop` d30b8620, po merge PR #88 / BE-254, FE-152), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`):**
+- **Jednolity `detail`:** `UnauthorizedResponseWriter.UNIFORM_DETAIL` („Brak uwierzytelnienia lub token nieważny. Zaloguj się ponownie.”), `write(response, mapper)` bez parametru `detail` → wszystkie 401 w `TenantFilter` (`JwtValidationException`, brak nagłówka, brak `tenant_id`) mają ten sam `detail`; komunikat parsera tylko w logu TRACE. `JwtAuthFilter` nie pisze własnych 401. `GlobalExceptionHandler` — brak wycieku parsera. FE nie zależy od starego `detail` HTTP (grep).
+- **Entry point jako bean:** nowy `UnauthorizedEntryPoint` (`@Component`) wstrzykiwany do `SecurityConfig`; `accessDeniedHandler` bez zmian (403); kolejność filtrów bez zmian (`JwtAuthFilter` → `TenantFilter` → `UsernamePasswordAuthenticationFilter`).
+- **Licznik:** nowy `UnauthorizedMetrics` — `security.unauthorized{reason}`, zamknięty enum (9 wartości): `no_credentials`, `invalid_token`, `expired`, `missing_tenant`, `revoked`, `tenant_blocked`, `user_not_found`, `auth_unavailable`, `unauthenticated`. `TenantFilter` liczy własne 401; `JwtAuthFilter` zapisuje przyczynę w atrybucie żądania, czyta ją entry point; każde 401 liczone dokładnie raz. Dodano `JwtValidationException.isExpired()` (przyczyna `ExpiredJwtException`). Użytkownik nieaktywny/usunięty → `UsernameNotFoundException` → `user_not_found` (zweryfikowane).
+- **ODSTĘPSTWO od AC:** projekt nie ma `micrometer-registry-prometheus` — `/actuator/prometheus` nie istnieje; licznik weryfikowany przez `MeterRegistry`, w runtime widoczny w `/actuator/metrics/security.unauthorized`; po dodaniu rejestru pojawi się jako `security_unauthorized_total{reason}` bez zmian kodu → dopisane do zakresu BE-183.
+- **Pliki:** `security/{JwtAuthFilter,JwtParser,SecurityConfig,TenantFilter,UnauthorizedResponseWriter}.java`, nowe `UnauthorizedEntryPoint.java`, `UnauthorizedMetrics.java`.
+- **Testy:** nowy `UnauthorizedEntryPointTest` (3), `TenantFilterTest` (nowe testy), `RevokedTokenReturns401MvcTest` (14, w tym kontrola negatywna ERROR dispatch), wiring w `AgentSelfControllerTest` i `PluginUiSdkStaticAssetIT`.
+- **Review (CR-BACKEND.md):** Review 4,5/5 → Re-review 5/5.
+- **/verify (2026-12-04):** BE `mvn verify -pl app` (JDK 21): 4384 testy, 0F/0E/1S, BUILD SUCCESS. FE: lint 0 błędów, format OK, 104 pliki / 1476 testów.
+- **Follow-upy:** BE-271 ✅ (`/api/auth/refresh`), BE-183 (rejestr Prometheus + alerty), BE-268 ✅ (wyciek po stronie WS).
+
+### BE-258 – BE-244 follow-up: runtime wtyczek — limit sierot per wersja/`pluginKey`, runbook kwarantanny, 409 bez globalnych liczników, wywołanie w toku po odwołaniu, fałszywy FAILED, pule load/bulk, sprzątanie kwarantanny
+
+**Typ:** Hardening / Documentation (Backend, plugin runtime)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** M (przy planowaniu można rozbić: N-A + N-C | N-D + N-E | N-F + N-G + N5)
+**Zależy od:** BE-244 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-28, tura 83; źródło: CR-BACKEND.md „Re-review BE-244”, 2026-11-28)
+**Blokuje:** brak; powiązane: BE-244 ✅, BE-180 (budżet wątków), BE-246 ✅, BE-245 ✅, BE-247 (N6), BE-183 (alerty)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Pozostałe uwagi z re-review BE-244 (runtime wtyczek). Kill switch i kwarantanna działają, ale ochrona puli i diagnostyka mają jeszcze luki.
+
+**Zakres:**
+- N-A: limit łączny osieroconych wątków (8) nie chroni puli przy wadliwej wersji wtyczki u wielu tenantów — licznik per `pluginKey`/`versionId` albo rezerwa wątków dla pozostałych wtyczek.
+- N-F: runbook (`DEPLOYMENT.md`): wyjście z zablokowanej pary tenant+wtyczka (kwarantanna, limit sierot) bez restartu JVM.
+- N-G: odpowiedź 409 nie ujawnia adminowi tenanta globalnych liczników sierot.
+- N-D: wywołanie w toku po odwołaniu — drugi `requireActive` przed zapisem, `shutdownNow` klienta HTTP, Javadoc kontraktu `PluginRevocation`.
+- N-E: fałszywy `FAILED` przy reload (przejściowy stan podczas przeładowania nie może oznaczać instalacji jako `FAILED`).
+- N-C: pule load/bulk przy wielu wiszących ładowaniach (nasycenie, metryki, zachowanie kolejki).
+- N5 kwarantanny: sprzątanie wygasłych wpisów, poziom logu.
+
+**Kryteria akceptacji:**
+- [ ] Wadliwa wersja u wielu tenantów nie wyczerpuje puli innych wtyczek (test: licznik per `pluginKey`/`versionId` lub rezerwa)
+- [ ] Runbook wyjścia z kwarantanny/limitu sierot bez restartu JVM w `DEPLOYMENT.md`
+- [ ] 409 dla admina tenanta nie zawiera globalnych liczników (test)
+- [ ] Wywołanie w toku po odwołaniu: drugi `requireActive` przed zapisem, klient HTTP przerywany (test)
+- [ ] Reload nie ustawia fałszywego `FAILED` (test)
+- [ ] Wpisy kwarantanny są sprzątane po TTL; poziom logu właściwy (test)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) zmiana limitów sierot dotyka kill switcha — zachować natychmiastowy `REVOKED`; (R2) wartości zależą od BE-180.
+**Nie wchodzi w zakres:** HMAC (BE-245 ✅), half-open (BE-246 ✅), pre-check rekoncyliacji (BE-247).
+**Zależności:** `Zależy od` BE-244 ✅; `Blokuje` brak; powiązane: BE-180, BE-246 ✅, BE-245 ✅, BE-247, BE-183, BE-259 ✅, BE-260.
+
+
+### BE-259 – Publiczny `/plugin-assets/{installationId}/**`: brak `TenantContext` w wątku HTTP → ERROR `CrossTenantAspect` przy każdym żądaniu assetu
+
+**Typ:** Bug / Hardening (Backend, plugin runtime, multi-tenancy)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-246 ✅
+**Status:** ✅ Ukończone (2026-11-29; założony 2026-11-28, poprawka po turze 83; źródło: test przeglądarkowy 2026-11-28 — logi backendu; wykonanie na gałęzi `fix/be-259-plugin-assets-tenant-context`, niezacommitowane; `mvn verify` w toku)
+**Blokuje:** brak; powiązane: BE-246 ✅, BE-247 (zapytanie po id poza RLS), BE-244 ✅, BE-258, BE-260, BE-261
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Publiczny endpoint `/plugin-assets/{installationId}/**` (`PluginAssetController`) woła `PluginRuntimeManager.findActiveHandle` i `PluginRuntimeSync.ensureInstallationLoaded` bez ustawionego `TenantContext`. `CrossTenantAspect` loguje przy KAŻDYM żądaniu assetu ERROR „TenantContext NIE JEST ustawiony … w wątku HTTP” (szum w logach i alertach; odpowiedzi HTTP są poprawne). `findActiveHandle` bez kontekstu istniało przed turą 83; tura 83 (BE-246) dołożyła `ensureInstallationLoaded`.
+
+**Kryteria akceptacji:**
+- [x] Tenant instalacji ustalany zapytaniem po `installationId` poza RLS (spójnie z BE-247) ALBO metody oznaczone jako świadomie cross-tenant/system (adnotacja/whitelist w aspekcie) z uzasadnieniem bezpieczeństwa w Javadoc — wybór opisany w notatce wykonania (wybrany wariant „świadomie publiczna ścieżka”, zob. notatka wykonania)
+- [x] Pobranie assetu (200/404/503) nie generuje wpisu ERROR od `CrossTenantAspect` (test z przechwyceniem logu) — `CrossTenantAspectPublicPathLoggingTest` (Logback ListAppender)
+- [x] Brak regresji izolacji: asset instalacji innego tenanta nadal 404; nie wprowadza się wycieku cross-tenant (test) — zob. notatka wykonania, AC3
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4209 testów, 0F/0E/1S
+
+**Ryzyka:** (R1) whitelist w aspekcie osłabia ochronę przed przypadkowym użyciem bez kontekstu — wąski zakres (tylko te dwie metody); (R2) zakres zbieżny z BE-247 — ustalić kolejność, by nie robić zapytania dwa razy.
+**Nie wchodzi w zakres:** globalny rate limit lazy load (BE-247 N6).
+**Zależności:** `Zależy od` BE-246 ✅ (spełnione); `Blokuje` brak; powiązane: BE-247, BE-244 ✅, BE-258, BE-260, BE-261 (follow-up D1 — spójność `isExpectedPublicPath`).
+
+**Notatka wykonania (2026-11-29, gałąź `fix/be-259-plugin-assets-tenant-context` (z `develop` aa4100c3, po merge PR #77), zmiany niezacommitowane):**
+- **Wybrany wariant:** „świadomie publiczna ścieżka” w `CrossTenantAspect` (NIE zapytanie o tenanta poza RLS — to zakres BE-247, wymaga SECURITY DEFINER/migracji i decyzji właściciela). Wąski zakres zgodnie z R1: nowa `isPluginAssetRuntimeLookup(uri, className, methodName)` — trace zamiast ERROR WYŁĄCZNIE gdy URI zaczyna się od `/plugin-assets/` (ścisły prefiks, case-sensitive) ORAZ metoda to `PluginRuntimeManagerImpl.findActiveHandle` lub `PluginRuntimeSyncServiceImpl.ensureInstallationLoaded` (nazwy jako publiczne stałe w aspekcie). Inna metoda/klasa domenowa pod `/plugin-assets/` nadal loguje ERROR. Sprawdzenie tylko w gałęzi wątku HTTP (bez kosztu `resolveRequestUri()` na wątkach async). Javadoc z uzasadnieniem bezpieczeństwa: endpoint publiczny z założenia (`SecurityConfig` permitAll, `PublicPathsConfig`, `TenantFilter`), kluczowany nieodgadywalnym `installationId` (UUID), serwuje tylko statyczne `plugin-ui/` aktywnej instalacji; lazy load na `assetExecutor` ustawia tenanta lokalnie (`loadInstallationById` → `reconcileInstallation` → `withTenant`). `isExpectedPublicPath` bez zmian. `/plugin-ui-sdk.js` to plik statyczny, nie przechodzi przez serwisy domenowe.
+- **Testy:** nowy `CrossTenantAspectPublicPathLoggingTest` (Logback ListAppender): obie metody pod `/plugin-assets/...` (też `;jsessionid`) → brak ERROR; inna metoda tej samej klasy, inna klasa, `/api/supervisor/plugins`, `/plugin-assets-evil/...`, `/plugin-assets`, `/x/plugin-assets/a`, `/PLUGIN-ASSETS/...`, `/plugin-ui-sdk.js` → ERROR; test refleksyjny, że klasy/metody ze stałych istnieją (`Class.forName` + `getDeclaredMethod`). Testy celowane: 37/0F/0E.
+- **AC3 (izolacja):** endpoint nie ma tenanta, kluczowany `installationId`; nieznana/nieaktywna instalacja → 404 pokryte istniejącym `PluginAssetControllerTest.NotFoundTests.unknownInstallation_returns404` (+ brak UI / brak pliku). Zachowanie HTTP bez zmian.
+- **Review:** CR-BACKEND 4/5 (W1 zakres per-ścieżka → zawężone do 2 metod; W2 notatka AC; D2/D3/D5 poprawione), re-review 4,5/5 (N1 koszt `resolveRequestUri` na wątkach async → przeniesione do gałęzi HTTP; N2 test refleksyjny; N3 Javadoc; N4 przypadek `/plugin-ui-sdk.js` — wszystkie poprawione).
+- **/verify:** FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1348 testów; BE `mvn verify`: 4209 testów, 0F/0E/1S, BUILD SUCCESS.
+- **Follow-up:** BE-261 (D1 — lista `isExpectedPublicPath` jako ręczna kopia prefiksów).
+
+
+### BE-260 – BE-246 follow-up (poprawka checksum JAR): koszt digestu, statusy błędów aktywacji (MinIO, REVOKED), `Retry-After`, sprzątanie obiektów MinIO po overwrite
+
+**Typ:** Hardening / Refactor (Backend, plugin runtime)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** M (można rozbić: N1+N2 | N5+N6+N7 | A2 rollback | sprzątanie MinIO)
+**Zależy od:** BE-246 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-28, poprawka po turze 83, gałąź `fix/plugin-jar-checksum-verify`; źródło: CR-BACKEND.md — review poprawki `PluginContentDigest`, uwagi N1/N2/N5/N6/N7, oraz re-review A2 i obserwacja w MinIO)
+**Blokuje:** brak; powiązane: BE-246 ✅, BE-258, BE-259 ✅, FE-177
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Uwagi niekrytyczne z review poprawki weryfikacji checksum JAR oraz porządek w storage.
+
+**Zakres:**
+- N1: pełna dekompresja JAR do policzenia digestu przy każdej zmianie rozmiaru/mtime — ocena kosztu (duże JAR-y), ewentualnie cache digestu per (objectKey, size, mtime) lub liczenie strumieniowe.
+- N2: `PluginContentDigest.ofJar(byte[])` używane tylko w testach — przenieść do kodu testowego albo użyć w produkcji.
+- N5: awaria MinIO (`PluginStorageException`) nadal daje 500 — ujednolicić statusy (np. 503 z `Retry-After`) i komunikat bez szczegółów storage.
+- N6: osobny status dla `REVOKED` (409) oraz pole `reason` w ProblemDetail odpowiedzi aktywacji (stabilny kod, nie tekst — pod mapowanie w FE-177).
+- N7: `Retry-After` (dziś stałe 30 s dla `PluginLifecycleCapacityException`) konfigurowalne właściwością.
+- A2 (re-review): `PluginAdminController.rollback` zapisuje stan w DB przed `load(targetId)`; przy odmowie `onActivate` klient dostaje 422, a DB jest już przełożona, runtime trzyma starą instalację do rekoncyliacji (zachowanie sprzed tej gałęzi, wcześniej jako 500) — load/weryfikacja przed zapisem albo kompensacja.
+- Porządek w MinIO: osierocony obiekt po overwrite wersji (przykład: `…/f4001d50-…-crm-url-launcher-plugin-1.1.0.jar`) — sprzątanie starych kluczy przy overwrite (po udanym commicie nowego klucza, bezpiecznie względem aktywnych instalacji).
+
+**Kryteria akceptacji:**
+- [ ] N1: udokumentowany/zmierzony koszt digestu; przy zmianie stat nie ma wielokrotnej dekompresji tego samego pliku (test)
+- [ ] N2: `ofJar(byte[])` nie jest API produkcyjnym używanym wyłącznie przez testy (albo ma użycie produkcyjne)
+- [ ] N5: `PluginStorageException` przy aktywacji/upload → jednolity status (np. 503) bez ujawniania `objectKey`/szczegółów (test MVC)
+- [ ] N6: REVOKED → 409 z polem `reason` w ProblemDetail; pozostałe odmowy aktywacji z `reason` (test MVC)
+- [ ] N7: `Retry-After` pochodzi z konfiguracji (domyślnie 30), test
+- [ ] A2: odmowa `onActivate` przy rollbacku nie zostawia DB przełożonej względem runtime — load/weryfikacja przed zapisem albo kompensacja (test: 422 i stan DB niezmieniony / przywrócony)
+- [ ] Overwrite wersji usuwa stary obiekt MinIO tylko gdy nie jest używany; przy błędzie usunięcia — log WARN, bez przerwania uploadu (test)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) usunięcie obiektu MinIO używanego przez instalację na innej instancji (rolling deploy) — usuwać dopiero po commicie i z opóźnieniem/GC; (R2) zmiana kodów błędu wymaga zgrania z FE-177.
+**Nie wchodzi w zakres:** limit sierot, kwarantanna, pule (BE-258); `TenantContext` w assetach (BE-259).
+**Zależności:** `Zależy od` BE-246 ✅ (spełnione); `Blokuje` brak; powiązane: BE-258, BE-259 ✅, FE-177 (mapowanie `type`/`reason` na Transloco).
+### BE-261 – `CrossTenantAspect.isExpectedPublicPath`: spójność listy publicznych prefiksów z `PublicPathsConfig`
+
+**Typ:** Refactor / Hardening (Backend, multi-tenancy, bezpieczeństwo)
+**Priorytet:** P3 (Won't-now / Could Have)
+**Złożoność:** S
+**Zależy od:** BE-259 ✅
+**Status:** ✅ Ukończone (2026-11-29; założony 2026-11-29, poprawka po turze 83, BE-259, gałąź `fix/be-259-plugin-assets-tenant-context`; źródło: CR-BACKEND — uwaga D1 przy BE-259; nie pasuje tematycznie do BE-260 (plugin runtime); wykonanie na gałęzi `chore/be-261-aspect-public-paths`, niezacommitowane; BE `mvn verify`: 4249 testów, 0F/0E/1S, BUILD SUCCESS)
+**Blokuje:** brak; powiązane: BE-259 ✅, BE-246 ✅, BE-260, BE-262 ✅, BE-263 ✅, BE-264
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (porządek bezpieczeństwa/infrastruktury multi-tenancy; brak osobnego epiku bezpieczeństwa)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `CrossTenantAspect.isExpectedPublicPath` utrzymuje ręczną kopię prefiksów ścieżek publicznych. Lista może się rozjechać z `PublicPathsConfig` / `TenantFilter.PUBLIC_PATH_PREFIXES` / `SecurityConfig` (nowy publiczny endpoint → fałszywy ERROR albo, w drugą stronę, niezamierzone wyciszenie).
+
+**Zakres:**
+- Oprzeć `isExpectedPublicPath` na `PublicPathsConfig` ALBO dodać test spójności (każdy prefiks z aspektu istnieje w `PublicPathsConfig`; różnice jawnie wyliczone).
+- NIE poszerzać zakresu wyciszenia: `PUBLIC_PREFIXES` jest szersze (np. `/ws`), więc przejęcie całej listy wymaga jawnej decyzji, które prefiksy mają być wyciszone.
+
+**Kryteria akceptacji:**
+- [x] Lista prefiksów w `CrossTenantAspect` pochodzi z `PublicPathsConfig` albo test spójności wykrywa rozjazd (test negatywny: dodanie prefiksu tylko w jednym miejscu kończy się niepowodzeniem) — wybrany test spójności w obu kierunkach (`CrossTenantAspectPublicPathConsistencyTest`)
+- [x] Zakres wyciszenia nie jest szerszy niż dziś (test: `/ws` i inne szersze prefiksy z `PUBLIC_PREFIXES` nadal logują ERROR, jeśli dziś logują) — te same 9 prefiksów w tej samej kolejności; niewyciszane przypadki generowane ze stałych
+- [x] Zachowanie `isPluginAssetRuntimeLookup` (BE-259) bez zmian
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4249 testów, 0F/0E/1S
+
+**Ryzyka:** (R1) przypadkowe poszerzenie wyciszenia osłabia wykrywanie braku `TenantContext`; (R2) zmiana zbieżna z przyszłymi zmianami BE-247.
+**Nie wchodzi w zakres:** `isPluginAssetRuntimeLookup` i plugin runtime (BE-259 ✅, BE-260); zapytania poza RLS (BE-247).
+**Zależności:** `Zależy od` BE-259 ✅ (spełnione); `Blokuje` brak; powiązane: BE-246 ✅, BE-260, BE-262 ✅ (follow-up: nadmiarowy `/api/auth/mfa/`; zrealizowany 2026-12-03), BE-263 ✅ (follow-up: `JwtAuthFilter.PUBLIC_PATH_PREFIXES`; zrealizowany 2026-12-03), BE-264 (follow-up: test spójności `SecurityConfig` ↔ `PublicPathsConfig`).
+
+**Notatka wykonania (2026-11-29, gałąź `chore/be-261-aspect-public-paths` (z `develop` e6213beb, po merge PR #78), zmiany niezacommitowane):**
+- **Wybrany wariant:** „jawna podlista + test spójności” (NIE wyprowadzanie listy aspektu z `PublicPathsConfig` — automatycznie wyciszałoby każdy nowy publiczny endpoint, ryzyko R1). `CrossTenantAspect`: lista 9 prefiksów wydzielona do `public static final List<String> EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (te same prefiksy, ta sama kolejność); `isExpectedPublicPath` = `anyMatch(uri::startsWith)` — semantyka runtime 1:1; `isPluginAssetRuntimeLookup` (BE-259) bez zmian. Javadoc: źródło prawdy `PublicPathsConfig`, aspekt to świadoma podlista. `PublicPathsConfig` Javadoc: dodając publiczny prefiks zdecyduj o wyciszaniu w aspekcie (wymusza test). `SecurityConfig`: poprawiony tylko nieprawdziwy komentarz Javadoc (~l.39) — MFA i logout wymagają JWT, publiczne tylko `/api/auth/login` i `/api/auth/refresh`; konfiguracja bez zmian.
+- **Podział:** wyciszane: `/api/auth/login`, `/api/auth/refresh`, `/api/telephony/webhook`, `/api/telephony/hold-music`, `/api/public/`, `/api/oauth/`, `/api/webhooks/`, `/api/logs` + wyjątek tylko-w-aspekcie `/api/auth/mfa/` (nadmiarowy, pozostawiony 1:1 — follow-up BE-262); publiczne-niewyciszane (jawna lista w teście z uzasadnieniem): `/ws`, `/ws-native`, `/actuator/health`, `/api-docs`, `/swagger-ui`, `/webhooks/`, `/plugin-assets/` (wąski wyjątek per-metoda BE-259), `/plugin-ui-sdk.js`.
+- **Testy:** nowy `CrossTenantAspectPublicPathConsistencyTest` (40 testów): spójność w obu kierunkach (prefiks tylko w aspekcie albo tylko w `PublicPathsConfig` → fail z instrukcją), brak martwych/nakładających się wyjątków, brak duplikatów, przypadki runtime generowane ze stałych (`@MethodSource`): wyciszane → 0 ERROR + wpis trace `[CrossTenant][Public]`, niewyciszane → 1 ERROR. Celowane `CrossTenantAspect*Test`: 66/0F/0E.
+- **Review:** CR-BACKEND 4/5 (T1 komunikaty asercji, T2 martwy wyjątek, T3 duplikaty, T4 `@MethodSource`, T5 dowód gałęzi trace — poprawione + komentarz `SecurityConfig`), re-review 4,5/5 (pozostały kosmetyczne N1–N3).
+- **/verify:** FE lint 0 błędów (10 ostrzeżeń istniejących), format OK, 90 plików / 1348 testów; BE `mvn verify`: 4249 testów, 0F/0E/1S, BUILD SUCCESS.
+- **Follow-upy:** BE-262 ✅, BE-263 ✅ (oba zrealizowane 2026-12-03), BE-264 (R2 z review BE-262/BE-263).
+
+
+### BE-262 – Usunięcie nadmiarowego `/api/auth/mfa/` z wyciszeń `CrossTenantAspect`
+
+**Typ:** Refactor / Hardening (Backend, multi-tenancy)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-261 ✅
+**Status:** ✅ Ukończone (2026-12-03; założony 2026-11-29, poprawka po turze 83, BE-261; źródło: CR-BACKEND / notatka wykonania BE-261; wykonanie na gałęzi `chore/be-262-263-public-paths`, wspólnie z BE-263, niezacommitowane; BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS)
+**Blokuje:** brak; powiązane: BE-261 ✅, BE-263 ✅, BE-264
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `/api/auth/mfa/setup` i `/api/auth/mfa/verify` wymagają JWT (nie ma ich w `PublicPathsConfig` ani w `permitAll`), a `TenantFilter` ustawia `TenantContext`. Wpis `/api/auth/mfa/` w `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (wyjątek tylko-w-aspekcie, pozostawiony 1:1 w BE-261) wycisza realny brak kontekstu na MFA i osłabia wykrywanie błędu konfiguracji filtrów.
+
+**Zakres:**
+- Usunąć `/api/auth/mfa/` z `EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT`.
+- W `CrossTenantAspectPublicPathConsistencyTest` usunąć `ASPECT_ONLY_EXCEPTIONS` (lub zostawić pustą) i przypadek `/api/auth/mfa/verify`.
+
+**Kryteria akceptacji:**
+- [x] Wpis `/api/auth/mfa/` usunięty z aspektu
+- [x] Test spójności bez listy `ASPECT_ONLY_EXCEPTIONS` (lub pusta)
+- [x] Brak ERROR w normalnym przepływie MFA (test z ustawionym `TenantContext`)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4300 testów, 0F/0E/1S
+
+**Ryzyka:** (R1) jeśli któryś wątek MFA faktycznie działa bez `TenantContext`, usunięcie ujawni ERROR — zbadać w teście przepływu MFA.
+**Nie wchodzi w zakres:** `JwtAuthFilter.PUBLIC_PATH_PREFIXES` (BE-263).
+**Zależności:** `Zależy od` BE-261 ✅ (spełnione); `Blokuje` brak; powiązane: BE-263 ✅ (wspólna gałąź i wspólny wpis review), BE-264 (follow-up: test spójności `SecurityConfig` ↔ `PublicPathsConfig`).
+
+**Notatka wykonania (2026-12-03, gałąź `chore/be-262-263-public-paths` (z `develop` f645e082, po merge PR #79), zmiany niezacommitowane):**
+- Usunięto `/api/auth/mfa/` z `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` (Javadoc zaktualizowany). Lista aspektu jest teraz ścisłym podzbiorem `PublicPathsConfig.PUBLIC_PREFIXES`.
+- `CrossTenantAspectPublicPathConsistencyTest`: usunięto `ASPECT_ONLY_EXCEPTIONS` i powiązane testy. Nowy test parametryzowany dla `/api/auth/mfa/setup` i `/api/auth/mfa/verify`: z `TenantContext` 0 ERROR; po `TenantContext.clear()` dokładnie 1 ERROR i brak trace `[CrossTenant][Public]`.
+- R1 sprawdzone: na `/api/auth/mfa/*` nie ma kroku MFA przed uwierzytelnieniem. `AuthController` `GET /mfa/setup` i `POST /mfa/verify` przyjmują `@AuthenticationPrincipal`, więc wymagają Bearer JWT. MFA podczas logowania idzie przez `/api/auth/login`, które nadal jest wyciszone.
+- **Review:** CR-BACKEND, wspólny wpis BE-262 + BE-263 (zob. notatka BE-263): 4,5/5, brak must-fix; re-review 5/5.
+- **/verify:** BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90/90 plików testów zielonych.
+- **Follow-up:** BE-264.
+
+
+
+
+### BE-263 – Ujednolicenie `JwtAuthFilter.PUBLIC_PATH_PREFIXES` z `PublicPathsConfig.PUBLIC_PREFIXES`
+
+**Typ:** Refactor / Hardening (Backend, bezpieczeństwo, wydajność)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S/M
+**Zależy od:** BE-261 ✅
+**Status:** ✅ Ukończone (2026-12-03; założony 2026-11-29, poprawka po turze 83, BE-261; źródło: CR-BACKEND / notatka wykonania BE-261; wykonanie na gałęzi `chore/be-262-263-public-paths`, wspólnie z BE-262, niezacommitowane; BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS)
+**Blokuje:** brak; powiązane: BE-261 ✅, BE-262 ✅, BE-264
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `JwtAuthFilter.PUBLIC_PATH_PREFIXES` nie zawiera prefiksów: `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`, choć Javadoc twierdzi, że listy są te same co `PublicPathsConfig.PUBLIC_PREFIXES`. Skutek: brak wpływu na bezpieczeństwo (ścieżki są `permitAll`, nieważny token jest łapany i przepuszczany), ale przy nagłówku Bearer filtr robi parse + MGET Redis + `loadUserByUsername` (głównie `/api/logs` z FE i handshake `/ws*`), a awaria Redis daje WARN.
+
+**Zakres:**
+- Przed zmianą sprawdzić, czy `FrontendLogController` (i handshake WS) nie czyta `SecurityContext`.
+- Ujednolicić listę (najlepiej jedno źródło: `PublicPathsConfig`) i poprawić Javadoc.
+- Rozważyć test spójności `SecurityConfig` ↔ `PublicPathsConfig` ↔ `JwtAuthFilter` (część `JwtAuthFilter` ↔ `PublicPathsConfig` zrobiona tu; część `SecurityConfig` ↔ `PublicPathsConfig` przeniesiona do BE-264).
+- Notka P4: prefiksy bez slasha (`/ws`, `/api/logs`) przez `startsWith` łapią look-alike (`/wsfoo`, `/api/logsX`) — dziś brak takich mapowań; rozważyć prefiksy ze slashem po sprawdzeniu klientów SockJS/STOMP.
+
+**Kryteria akceptacji:**
+- [x] Brak odczytu `SecurityContext` w `FrontendLogController` i handshake WS potwierdzony (grep/test) — `SecurityContextHolder` w `src/main` tylko w `JwtAuthFilter`; brak HandshakeInterceptor/HandshakeHandler
+- [x] `JwtAuthFilter.PUBLIC_PATH_PREFIXES` zgodne z `PublicPathsConfig.PUBLIC_PREFIXES` (test spójności) — lista prywatna usunięta, `PublicPathsConfig.isPublic(path)` używane w obu filtrach; test zgodności w `JwtAuthFilterRevocationTest`
+- [x] Żądanie `/api/logs` / handshake `/ws*` z nagłówkiem Bearer nie wykonuje parse/MGET Redis/`loadUserByUsername` (test)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4300 testów, 0F/0E/1S
+
+**Ryzyka:** (R1) endpoint publiczny, który jednak czyta tożsamość z tokenu, straci kontekst uwierzytelnienia — sprawdzić przed zmianą; (R2) zmiana prefiksów na ze-slashem może zepsuć klientów SockJS/STOMP.
+**Nie wchodzi w zakres:** lista wyciszeń `CrossTenantAspect` (BE-261 ✅, BE-262).
+**Zależności:** `Zależy od` BE-261 ✅ (spełnione); `Blokuje` brak; powiązane: BE-262 ✅ (wspólna gałąź i wspólny wpis review), BE-264 (follow-up: test spójności `SecurityConfig` ↔ `PublicPathsConfig`).
+
+**Notatka wykonania (2026-12-03, gałąź `chore/be-262-263-public-paths` (z `develop` f645e082, po merge PR #79), zmiany niezacommitowane):**
+- `JwtAuthFilter`: usunięta prywatna lista `PUBLIC_PATH_PREFIXES`. Nowa metoda `PublicPathsConfig.isPublic(path)` (static, null-safe, `startsWith`) jest używana przez `JwtAuthFilter.isPublicPath` i `TenantFilter.isPublicPath`, więc jest jedno źródło prawdy i jedna semantyka dopasowania. `JwtAuthFilter` pomija teraz dodatkowo: `/ws`, `/ws-native`, `/api/logs`, `/api/oauth/`, `/api/webhooks/`, `/plugin-assets/`, `/plugin-ui-sdk.js`.
+- **R1 (sprawdzone przez implementera i niezależnie przez reviewera):** `SecurityContextHolder` występuje w `src/main` tylko w `JwtAuthFilter`; `FrontendLogController`, `SocialWebhookController` i `PluginAssetController` nie czytają principal; callback OAuth (jedyne mapowanie pod `/api/oauth/`) ustawia `TenantContext` ze stanu w Redis; WS: uwierzytelnianie tylko w STOMP CONNECT (`WebSocketAuthInterceptor` → `StompPrincipal`), brak HandshakeInterceptor/HandshakeHandler; każdy nowo pomijany prefiks ma `permitAll` w `SecurityConfig`; brak chronionych mapowań look-alike (`/ws…`, `/api/logs…`).
+- **Javadoc:** `PublicPathsConfig` (jedno źródło prawdy dla `TenantFilter` i `JwtAuthFilter`; `SecurityConfig` utrzymywany ręcznie i bez testu → BE-264; notka P4 o prefiksach bez slasha), `JwtAuthFilter`, a także poprawione nieaktualne odniesienia do `PUBLIC_PATH_PREFIXES` w `PublicController`, `TwilioWebhookController` i `TransferController`.
+- **Testy:** nowy `PublicPathsConfigTest` (każdy prefiks oraz prefiks+sufiks, ścieżki chronione, null, charakteryzacja look-alike: `/wsfoo`, `/api/logsX` → true jako znany problem P4). Rozszerzony `JwtAuthFilterRevocationTest`: zgodność z `PUBLIC_PREFIXES`; ścieżki chronione nie są publiczne; żądanie z Bearer na `/api/logs`, `/ws/info`, `/ws-native`, `/api/oauth/FACEBOOK/callback`, `/api/webhooks/whatsapp`, `/plugin-assets/...`, `/plugin-ui-sdk.js` → `verifyNoInteractions` dla parsera, blacklisty, userDetails, revocation i gate; test regresji: `/api/agents` nadal parsuje token.
+- **Review (CR-BACKEND, wspólny wpis BE-262 + BE-263):** 4,5/5, brak must-fix. Poprawione: R1 (duplikacja `isPublicPath` w dwóch filtrach), R3 (brak testu zgodności z `TenantFilter`), R4 (brak testu look-alike) i nity. R2 (test `SecurityConfig` ↔ `PublicPathsConfig`) odroczone do BE-264. Re-review 5/5.
+- **/verify:** BE `mvn verify -pl app` (JDK 21): 4300 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90/90 plików testów zielonych.
+- **Follow-up:** BE-264.
+
+
+### BE-264 – Test spójności `SecurityConfig` ↔ `PublicPathsConfig`
+
+**Typ:** Testing / Hardening (Backend, bezpieczeństwo)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S/M
+**Zależy od:** BE-263 ✅
+**Status:** ✅ Ukończone (2026-12-06; założony 2026-12-03, poprawka po turze 83, BE-262/BE-263; źródło: CR-BACKEND, R2 z review BE-262 + BE-263; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (ec5eaf0a) i wypchnięty; CR „Review BE-264 + BE-276” 4/5 → „Re-review BE-264 + BE-276 + BE-278” 4,5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów); frontend bez zmian w tym pakiecie). Kryterium o `CLAUDE.md` NIE wykonane — plik edytuje wyłącznie właściciel (zob. notatka wykonania)
+**Blokuje:** brak; powiązane: BE-261 ✅, BE-262 ✅, BE-263 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (ten sam epik co BE-262/BE-263)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Po BE-263 `PublicPathsConfig.PUBLIC_PREFIXES` jest jednym źródłem prawdy dla `TenantFilter` i `JwtAuthFilter` (`PublicPathsConfig.isPublic`), ale lista `permitAll` w `SecurityConfig` jest utrzymywana ręcznie i nie ma testu spójności. Nowy publiczny prefiks dodany tylko w jednym z dwóch miejsc kończy się odwrotnym efektem niż zamierzony (401/403 mimo wpisu w `PublicPathsConfig`, albo ścieżka `permitAll` bez pominięcia w filtrach i z fałszywym ERROR `CrossTenantAspect`).
+
+**Zakres:**
+- Test na MockMvc lub w kontekście security (np. `@SpringBootTest`/`@WebMvcTest` z `SecurityConfig` i filtrami):
+  - dla każdego prefiksu z `PublicPathsConfig.PUBLIC_PREFIXES` żądanie bez JWT nie dostaje 401/403 (uwaga: kształty matcherów w `SecurityConfig` różnią się od prefiksów, np. `/api/oauth/*/callback`, `/ws/**`; test musi zbudować reprezentatywną ścieżkę per prefiks);
+  - w drugą stronę: każdy `permitAll` w `SecurityConfig` ma pokrycie w `PublicPathsConfig`.
+- Jawna lista wyjątków (jeśli jakiś `permitAll` celowo nie jest w `PublicPathsConfig`) z uzasadnieniem, w stylu testu z BE-261.
+- Drobna uwaga do poprawy przez właściciela (poza zakresem kodu): sekcja „Nowy publiczny endpoint — dwa miejsca” w `CLAUDE.md` wspomina nieaktualne `TenantFilter.PUBLIC_PATH_PREFIXES`; powinno być `PublicPathsConfig.PUBLIC_PREFIXES`.
+
+**Kryteria akceptacji:**
+- [x] Test: każdy prefiks z `PUBLIC_PREFIXES` (reprezentatywna ścieżka) bez JWT nie daje 401/403 (mapa `CONCRETE_SAMPLES`, np. `/api/oauth/facebook/callback`)
+- [x] Test: każdy `permitAll` z `SecurityConfig` ma pokrycie w `PublicPathsConfig` (lub jest na jawnej liście wyjątków z uzasadnieniem) — bez wyjątków; asymetria `/api/oauth/` przypięta osobnym testem
+- [x] Test negatywny: dodanie prefiksu tylko w jednym miejscu kończy się niepowodzeniem z czytelnym komunikatem (sprawdzone mutacją: zmiana `/ws-native/**` na `authenticated()` powoduje porażkę testu)
+- [ ] Uwaga o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` w `CLAUDE.md` przekazana właścicielowi (zmiana pliku poza zakresem ticketu) — NIE wykonane: `CLAUDE.md` edytuje wyłącznie właściciel; poprawka (zamiana na `PublicPathsConfig.PUBLIC_PREFIXES`) pozostaje do zrobienia przez niego, odnotowana tutaj
+- [x] `mvn verify -pl app` zielone (JDK 21) — `mvn clean verify`: BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
+
+**Ryzyka:** (R1) różne kształty matcherów (`/api/oauth/*/callback`, `/ws/**`) — fałszywe alarmy przy naiwnym dopasowaniu; (R2) test kontekstu security wydłuża `mvn verify` — preferować lekki `@WebMvcTest`/standalone, jeśli wystarczy.
+**Nie wchodzi w zakres:** zmiana `SecurityConfig` ani `PublicPathsConfig` (chyba że test ujawni realny rozjazd — wtedy osobny ticket lub jawna poprawka); look-alike prefiksy bez slasha (notka P4 w `PublicPathsConfig`); lista wyciszeń `CrossTenantAspect` (BE-261 ✅, BE-262 ✅); edycja `CLAUDE.md` (właściciel).
+**Zależności:** `Zależy od` BE-263 ✅ (spełnione); `Blokuje` brak; powiązane: BE-261 ✅, BE-262 ✅, BE-263 ✅.
+**Notatka wykonania (2026-12-06, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), commit ec5eaf0a; pakiet przed upgrade A — przygotowanie do Spring Boot 4 / Security 7):**
+- **Dostarczone jako TEST, bez refaktoru:** `PublicPathsSecurityConsistencyMvcTest` (31 przypadków; `@WebMvcTest` z prawdziwymi `SecurityConfig`, `JwtAuthFilter`, `TenantFilter`, `UnauthorizedEntryPoint`; bez wewnętrznych API Security 6, żeby test przeżył upgrade do Security 7).
+- **Kierunek 1:** każdy prefiks z `PublicPathsConfig.PUBLIC_PREFIXES` bez JWT daje status różny od 401/403 (konkretna próbka per prefiks w mapie `CONCRETE_SAMPLES`, np. `/api/oauth/facebook/callback`, bo `SecurityConfig` ma węższy `/api/oauth/*/callback`). Ścieżki chronione i look-alike (`/wsfoo`, `/api/logsXYZ`, `/api/telephony/other`) → 401. POST do 3 webhooków przechodzi.
+- **Kierunek odwrotny:** każdy literał `.requestMatchers(...).permitAll()` ze źródła `SecurityConfig` jest publiczny wg `PublicPathsConfig.isPublic`, plus kontrolny licznik reguł (zabezpieczenie przed cichym zerowym dopasowaniem parsera źródła).
+- **Przypięta asymetria `/api/oauth/`:** `/api/oauth/probe` → 401 (`TenantFilter` przepuszcza cały prefiks, `SecurityConfig` tylko `*/callback`) — świadomie udokumentowana, nie poprawiana.
+- **Mutacja (test negatywny):** zmiana `/ws-native/**` na `authenticated()` powoduje porażkę testu.
+- **Kod produkcyjny:** zmieniono wyłącznie Javadoc w `PublicPathsConfig`; `SecurityConfig` bez zmian.
+- **`CLAUDE.md`:** kryterium o nieaktualnym `TenantFilter.PUBLIC_PATH_PREFIXES` pozostaje otwarte — plik edytuje tylko właściciel.
+- **Powiązane (ten sam pakiet):** BE-276 ✅, BE-278 ✅, BE-281 ⬜.
+
+### BE-265 – Luka na ścieżce COMPLETED callbacku kampanijnego: `campaign_contact` zostaje w DIALING po crashu między INSERT-em kontaktu a zapisem kluczy Redis
+
+**Typ:** Bug / Hardening (Backend, spójność danych)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-237 ✅
+**Status:** ✅ Ukończone (2026-12-03; założony 2026-12-03, poprawka po turze 83, BE-237; źródło: CR-BACKEND / notatka wykonania BE-237, znana luka udokumentowana w `documentation/tech/04-backend.md`; wykonanie na gałęzi `fix/be-265-callback-crash-dialing-record` (z `develop` d8b16b96, po merge PR #86 / FE-179, FE-180), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review BE-265” 4/5 (0 must-fix, 2 should-fix) → poprawione → „Re-review BE-265” 4,5/5, brak must-fix/should-fix; `/verify`: BE `mvn verify -pl app` (JDK 21): 4370 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 101 plików / 1446 testów zielone; bez migracji)
+**Blokuje:** brak; powiązane: BE-237 ✅, BE-238 ✅ (2026-12-03), BE-266 ✅ (2026-12-03; executor callbacków: nieznany wynik i awaria Redis po udanym połączeniu obsłużone — luka crash między INSERT-em kontaktu a zapisem kluczy Redis zamknięta tutaj), BE-267 (follow-up porządkowy), DB-105 ✅, FE-178 ✅ (status `FAILED` w UI; zamknięty 2026-12-03)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (ten sam epik co BE-237)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** W `ScheduledCallbackExecutor` (ok. linii 199–210) kontakt powstaje w `initiateCall`, a klucze Redis `dialer:call:*` są zapisywane dopiero po nim. Crash instancji po INSERT-cie kontaktu, a przed zapisem kluczy, daje: callback `COMPLETED` (reaper z BE-237 widzi kontakt), ale `campaign_contact` zostaje w DIALING z `dialing_agent_id = NULL`. Nie zwalnia go handler rozłączenia (brak klucza Redis), ani żaden reaper (`OrphanedDialingReaper` obsługuje DIALING z właścicielem lub zawieszone PROCESSING bez kontaktu).
+
+**Zakres:**
+- Rozszerzyć reaper o regułę trójdrożną jak reaper DIALING: kontakt otwarty (połączenie trwa) → zostaw; kontakt zamknięty → zwolnij rekord: `NO_ANSWER` z opóźnieniem albo `NOT_REACHED` po wyczerpaniu prób, nigdy PENDING (spójnie z N1 z BE-237).
+- Test integracyjny na prawdziwym Postgresie (callback `COMPLETED` + `campaign_contact` w DIALING bez właściciela + kontakt otwarty/zamknięty), w tym RLS.
+- Zaktualizować `documentation/tech/04-backend.md` (usunąć wpis o znanej luce).
+
+**Kryteria akceptacji:**
+- [x] `campaign_contact` w DIALING bez właściciela, powiązany z callbackiem `COMPLETED` i zamkniętym kontaktem, jest zwalniany (`NO_ANSWER`/`NOT_REACHED` wg prób), nigdy do PENDING
+- [x] Przy otwartym kontakcie (połączenie trwa) rekord zostaje nietknięty
+- [x] Test integracyjny pokrywa oba przypadki oraz RLS; brak regresji `OrphanedDialingReaperIntegrationTest`
+- [x] Dokumentacja techniczna zaktualizowana
+- [x] Rozszerzenie zakresu (decyzja właściciela 2026-12-03): rekord DIALING z właścicielem, stale, bez kontaktu → `NO_ANSWER` z `GREATEST(retry_delay, 5 min)` / `NOT_REACHED` zamiast `PENDING`; luka usunięta z `04-backend.md`
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4370 testów, 0F/0E/1S, BUILD SUCCESS
+
+**Ryzyka:** (R1) zwolnienie rekordu przy trwającym połączeniu spowodowałoby drugie wydzwonienie do klienta — reguła „otwarty kontakt → zostaw” jest obowiązkowa.
+**Nie wchodzi w zakres:** zawieszony DIALING po manual dialerze (BE-238 ✅, zrealizowany 2026-12-03), UI (FE-178).
+**Zależności:** `Zależy od` BE-237 ✅ (spełnione), BE-238 ✅, BE-266 ✅, DB-105 ✅ (wszystkie spełnione); `Blokuje` brak; powiązane: FE-178 ✅ (UI statusu `FAILED`; zamknięty 2026-12-03), BE-267 ✅ (2026-12-06; follow-up porządkowy zrealizowany), DB-106 (⬜, bramkowany wolumenem; indeks pod `EXISTS` reguły).
+
+**Notatka wykonania (2026-12-03, gałąź `fix/be-265-callback-crash-dialing-record` (z `develop` d8b16b96, po merge PR #86 / FE-179, FE-180), zmiany niezacommitowane; wykonawca `backend-dev-expert`):**
+- **Nowa reguła `RELEASE_AFTER_FINISHED_CALLBACK_SQL`** (`reapRecordsOfFinishedCallbacksForTenant`, wywoływana w `reapOrphanedDialing()` zaraz po resecie `PROCESSING` — jeden przebieg rozstrzyga callback i rekord; ShedLock, RLS per tenant): `campaign_contact` w DIALING bez właściciela (`dialing_agent_id IS NULL`), `last_attempt_at IS NOT NULL`, `updated_at` starsze niż `max(5, stale-after-minutes)` (domyślnie 10 min), z callbackiem rekordu (`scheduled_callback.campaign_contact_record_id` + `campaign_id`) w `COMPLETED`/`FAILED`/`CANCELLED` zakończonym dla tego dialu (heurystyka `s.updated_at >= cc.last_attempt_at`; soft-deleted też się liczy), bez callbacka `PENDING`/`PROCESSING`.
+- **Reguła trójdrożna po `contact.callback_id`:** kontakt otwarty (`OccupiedSlot`) → nietknięty (R1: połączenie trwa); kontakt zamknięty niedawno (w progu) → nietknięty (ochrona przed wyścigiem z webhookiem); tylko zamknięte kontakty → `NO_ANSWER` z `retry_delay` kampanii (jak `PLACED_CLOSED_SQL`) / `NOT_REACHED`; brak kontaktu („mogło wyjść”) → `NO_ANSWER` z `GREATEST(retry_delay, 5 min)` / `NOT_REACHED` (`next_attempt_at = NULL`). Nigdy `PENDING`. Pokrywa też inne okna crashu executora (po `FAILED` przed zwolnieniem rekordu, po awarii Redis). Udokumentowany kompromis: crash po `TelephonyException` między `FAILED` a `revertDialingToCallback` → `NO_ANSWER` zamiast `CALLBACK`.
+- **Should-fix z CR:** reguła BE-237 N1 (`STUCK_CALLBACK_NEVER_PLACED_SQL`) dostała floor `GREATEST(retry_delay, 5 min)` (przypadek „mogło wyjść”). `PLACED_CLOSED_SQL` bez floora (połączenie na pewno było).
+- **ROZSZERZENIE ZAKRESU — decyzja właściciela 2026-12-03** (pytanie po CR: naprawić w BE-265 czy osobny ticket → „w BE-265”): dawna reguła `NEVER_PLACED_SQL` (przemianowana na `NO_CONTACT_SQL`) — rekord DIALING z właścicielem, stale, bez kontaktu — zamiast `PENDING` (z oddaniem próby) → `NO_ANSWER` z `GREATEST(retry_delay, 5 min)` / `NOT_REACHED`; próba z claimu pozostaje zużyta. Usunięta znana luka z `04-backend.md`. Świadome konsekwencje: crash po claimie a przed `initiateCall` zużywa próbę bez połączenia (przy ostatniej próbie od razu `NOT_REACHED`); spóźniony webhook rozłączenia nie zmieni rekordu zwolnionego bez kontaktu na `COMPLETED` (brak kontaktu do dopasowania; bezpieczne, bez ponownego dzwonienia).
+- **Metryka i log:** `dialer.orphaned_dialing.reaped{source=callback_completed}` (nowy tag walidowany w `LockSkipMetrics.REAPED_SOURCES`), WARN bez PII.
+- **Testy:** nowa klasa `OrphanedDialingReaperFinishedCallbackIntegrationTest` (16 testów, Testcontainers; w tym RLS, idempotencja, soft-deleted/`CANCELLED`, scenariusz crashu w jednym przebiegu), `OrphanedDialingReaperIntegrationTest` (10; `PENDING` → `NO_ANSWER`, floor, `NOT_REACHED`, floor N1), `LockSkipMetricsTest`.
+- **Review (CR-BACKEND):** „Review BE-265” 4/5 (0 must-fix, 2 should-fix) → poprawione → „Re-review BE-265” 4,5/5, brak must-fix/should-fix.
+- **/verify:** BE `mvn verify -pl app` (JDK 21) po ostatniej zmianie kodu: 4370 testów, 0F/0E/1S, BUILD SUCCESS. FE: lint 0 błędów (10 istniejących ostrzeżeń), format OK, 101 plików / 1446 testów.
+- **Pliki:** `OrphanedDialingReaper.java`, `CampaignContactRepository.java` (Javadoc), `LockSkipMetrics.java`, testy jw.; dokumentacja techniczna `documentation/tech/04-backend.md` zaktualizowana (usunięta znana luka).
+- **Wpływ na local-demo:** bez migracji; wymaga przebudowy obrazu backendu. Zapytania/dashboardy o `dialer.orphaned_dialing.reaped` sumować po tagu `source`.
+- **Follow-upy:** BE-267 ✅ (porządki; 2026-12-06), DB-106 (indeks, bramkowany wolumenem).
+
+### BE-266 – Nieznany wynik połączenia nigdy nie powoduje ponownego dzwonienia we wszystkich ścieżkach dialera (dialer progresywny, webhook rozłączenia, executor callbacków)
+
+**Typ:** Bug / Hardening (Backend, dialer / spójność danych)
+**Priorytet:** P2 (Could Have)
+**Złożoność:** S/M
+**Zależy od:** BE-238 ✅
+**Status:** ✅ Ukończone (2026-12-03; założony 2026-12-03, poprawka po turze 83, BE-238; źródło: CR-BACKEND.md „Review BE-238” / „Re-review BE-238”, follow-up; wykonanie na gałęzi `fix/be-266-unknown-outcome-no-redial` (z `develop` 1129246b, po merge PR #84 / BE-238), zmiany niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR-BACKEND 4/5 → poprawione → re-review 4,5/5, brak must-fix; `/verify`: BE `mvn verify -pl app` (JDK 21): 4351 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, 94 pliki / 1382 testy; bez migracji)
+**Blokuje:** brak; powiązane: BE-238 ✅, BE-232 ✅ (2026-12-05; heurystyczny lookup połączenia po stronie Twilio zamiast klucza idempotencji), BE-237 ✅, BE-265 (ten sam wzorzec „nieznany/zamknięty stan → `NO_ANSWER`/`NOT_REACHED`, nigdy PENDING”)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (ten sam epik co BE-238)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** BE-238 wprowadził zasadę „nieznany wynik połączenia nigdy nie wraca do `PENDING`” dla ścieżki manual i adaptera Twilio. Trzy pozostałe miejsca nadal mogą spowodować drugie połączenie do klienta po timeoucie/`ApiConnectionException`, gdy połączenie mogło wyjść: (1) dialer progresywny — `ProgressiveDialerServiceImpl.dialClaimedContact`; (2) webhook rozłączenia — `DialerCallbackHandlerImpl.updateCampaignContact` bez warunku na status; (3) `ScheduledCallbackExecutor` — własny zapis kluczy Redis w tym samym `try` co `initiateCall`.
+
+**Zakres:**
+- (1) `ProgressiveDialerServiceImpl.dialClaimedContact`, `catch (RuntimeException)` (ok. l. 408–412): dziś `revertClaimQuietly` daje `PENDING` z oddaną próbą. Zamienić na `markCallStateLost` z minimalnym opóźnieniem (decyzja podjęta z właścicielem: dialer progresywny też dostaje minimalne opóźnienie 5 min jak manual), metryka `dialer.call_outcome_unknown{source=dialer}`, WARN bez PII. Zaktualizować testy `unexpectedFailureReleasesAgentTokenAndInterruptIsNotASkip` i `adapterFailure` (oczekiwanie `PENDING` → `NO_ANSWER`).
+- (2) Webhook rozłączenia `DialerCallbackHandlerImpl.updateCampaignContact` nie ma warunku na status. Dodać regułę: dopuszczać `DIALING` oraz `NO_ANSWER`/`NOT_REACHED` ustawione przez release (późne odebranie → `COMPLETED` jest pożądane), nie nadpisywać stanów końcowych ani rekordu ponownie przejętego (nowy claim).
+- (3) `ScheduledCallbackExecutor`: własny zapis kluczy Redis w tym samym `try` co `initiateCall` może po udanym połączeniu cofnąć rekord — oddzielić jak w BE-238 (błąd po udanym połączeniu → WARN, bez cofania).
+
+**Kryteria akceptacji:**
+- [x] Wyjątek runtime z `initiateCall` w dialerze progresywnym nie przywraca kontaktu do `PENDING`: `NO_ANSWER` z opóźnieniem (albo `NOT_REACHED` po wyczerpaniu prób), agent zwolniony; metryka `dialer.call_outcome_unknown{source=dialer}`; decyzja o minimalnym opóźnieniu w notatce
+- [x] Zaktualizowane testy `unexpectedFailureReleasesAgentTokenAndInterruptIsNotASkip` i `adapterFailure`; przerwanie wątku (interrupt) nadal nie jest „pominięciem”
+- [x] Webhook rozłączenia aktualizuje tylko rekord w `DIALING` lub w `NO_ANSWER`/`NOT_REACHED` ustawiony przez release; nie nadpisuje stanów końcowych ani rekordu ponownie przejętego; test na prawdziwym Postgresie (późne odebranie → `COMPLETED`)
+- [x] `ScheduledCallbackExecutor`: awaria zapisu kluczy Redis po udanym `initiateCall` nie cofa rekordu callbacku/kampanii; test
+- [x] `documentation/tech/04-backend.md` zaktualizowane (reguła „nieznany wynik” dla wszystkich ścieżek)
+- [x] `mvn verify -pl app` zielone (JDK 21) — 4351 testów, 0F/0E/1S, BUILD SUCCESS
+
+**Ryzyka:** (R1) reguła statusu w webhooku musi rozróżniać rekord ponownie przejęty (nowy claim po upływie opóźnienia) od rekordu zwolnionego przez release — inaczej późny webhook nadpisze nową próbę; (R2) zmiana oczekiwań istniejących testów dialera progresywnego (PENDING → NO_ANSWER) — sprawdzić brak regresji statystyk kampanii; (R3) opóźnienie 5 min dla dialera progresywnego spowalnia ponowienie w kampaniach o niskiej liczbie kontaktów — decyzja produktowa.
+**Nie wchodzi w zakres:** klucz idempotencji `initiateCall` po stronie Twilio (BE-232), UI (FE-180), reguła trójdrożna reapera dla callbacku `COMPLETED` (BE-265).
+**Zależności:** `Zależy od` BE-238 ✅ (spełnione); `Blokuje` brak; powiązane: BE-238 ✅ (zamknięty 2026-12-03), BE-237 ✅ (reaper `PROCESSING` zostaje siatką dla awarii samego zapisu COMPLETED), BE-232 ✅ (2026-12-05; heurystyczny lookup połączenia w Twilio zamiast klucza idempotencji; BE-266 pozostaje zabezpieczeniem po stronie bazy), BE-265 (✅ 2026-12-03 — luka crash między INSERT-em kontaktu a zapisem kluczy Redis zamknięta), FE-180 ✅ (sąsiedni follow-up BE-238, zrealizowany 2026-12-03; komunikat `callOutcomeUnknown` w panelu manual dialera jest spójny z BE-266 — nieznany wynik nie zachęca do ponownego dzwonienia).
+
+**Notatka wykonania (2026-12-03, gałąź `fix/be-266-unknown-outcome-no-redial` (z `develop` 1129246b, po merge PR #84 / BE-238), zmiany niezacommitowane):**
+- **Zasada właściciela:** nieznany wynik połączenia nigdy nie prowadzi do ponownego dzwonienia. **Decyzja (wspólnie z właścicielem):** dialer progresywny też dostaje minimalne opóźnienie `MAY_HAVE_BEEN_PLACED_MIN_DELAY_MINUTES` = 5 min (R3 zaakceptowane).
+- **(1) Dialer progresywny — `ProgressiveDialerServiceImpl.dialClaimedContact`:** `catch (RuntimeException)` nie cofa już do `PENDING`. Zamiast tego: metryka `dialer.call_outcome_unknown{source=dialer}`, WARN bez PII, potem wspólny publiczny helper `releaseMayHaveBeenPlaced` — daje `NO_ANSWER` z `max(retry_delay, 5 min)` albo `NOT_REACHED` i czyści `dialing_agent_id`. Wyjątek leci dalej. Minimalne opóźnienie obejmuje też istniejącą ścieżkę progresywną „Redis padł po udanym połączeniu”. `TelephonyException` → `ERROR` oraz zwolnienie tokenu agenta w `finally` — bez zmian. Świadomy kompromis: catch łapie też błędy sprzed wysłania żądania do Twilio (wcześniej `PENDING`); teraz zużywają próbę i 5 min, a przy małym `max_attempts` dają trwałe `NOT_REACHED`. `revertClaimQuietly` oraz `CampaignContactRepository.revertDialingToPending` usunięte (martwy kod).
+- **(2) Webhook rozłączenia — `DialerCallbackHandlerImpl.updateCampaignContactAfterHangup`** (ścieżki hangup i ring timeout, przeciążenie `handleNoAnswer` z `contactId`): aktualizacja tylko gdy rekord jest (a) `DIALING`/`CONNECTED` i `dialing_agent_id` jest NULL lub równy agentowi z Redis, albo (b) `NO_ANSWER`/`NOT_REACHED` po zwolnieniu, ale tylko przy znanym kontakcie tego połączenia. Dyskryminator: `last_attempt_at IS NULL OR last_attempt_at <= contact.created_at` — oba czasy pochodzą z `NOW()` tej samej bazy, a przejęcie rekordu commituje się przed `initiateCall`, więc ponowne przejęcie podnosi `last_attempt_at` ponad `created_at` starego kontaktu (rozwiązanie R1). Usunięty kontakt → brak dopasowania (bezpiecznie w obu gałęziach); NULL `last_attempt_at` dozwolony tylko dla rekordów w toku. Spóźnione rozłączenie odebranej rozmowy zmienia zwolniony `NO_ANSWER` na `COMPLETED` (pożądane) i czyści `next_attempt_at` przy statusie końcowym. Stany końcowe oraz rekord przejęty ponownie zostają nietknięte. Zapisy agenta (`handleCompleted`, `handleCallbackDisposition`, `handleAnswered`) — bez strażnika.
+- **(3) Executor callbacków — `ScheduledCallbackExecutor`:** `initiateCall` oddzielony od zapisów kluczy Redis i od `COMPLETED`. `TelephonyException` → `FAILED` + `revertDialingToCallback` (bez zmian). Nieznany wynik `initiateCall` (rozszerzenie zgodne z decyzją BE-237 D1) → callback `FAILED` + rekord kampanii `NO_ANSWER`/`NOT_REACHED` + metryka `source=callback`; wcześniej cofał do `CALLBACK`, co groziło dublowaniem. Awaria Redis po udanym połączeniu → WARN, `call_state_lost{source=callback}`, rekord wg reguły „mogło wyjść”, callback `COMPLETED`. Awaria samego zapisu `COMPLETED` → zostaje reaperowi z BE-237. Nowa zależność executora od `ProgressiveDialerService` (`releaseCallbackDialAfterMayHaveBeenPlaced`), brak cyklu; domyślne wartości 3/60 przez wspólne stałe `DEFAULT_MAX_ATTEMPTS`/`DEFAULT_RETRY_DELAY_MINUTES`.
+- **Testy:** nowy `DialerHangupStatusRuleIntegrationTest` — 18 testów na prawdziwym Postgresie (reguła statusu, NULL `last_attempt_at`, usunięty kontakt, `contactId=null`, czyszczenie `next_attempt_at`, dwie prawdziwe sekwencje przez `markAsDialingForAgent` + `CALL_STATE_LOST_SQL`: spóźnione rozłączenie → `COMPLETED`; ponowne przejęcie → stare rozłączenie nie rusza rekordu). `ScheduledCallbackExecutorFailedStatusIntegrationTest`: nieznany wynik callbacku → `FAILED` + `NO_ANSWER` z opóźnieniem 300 s / `NOT_REACHED`. `ProgressiveDialerCampaignLockIntegrationTest`: `unknownOutcomeAppliesDelayFloorAndExhaustionRule` (dokładna asercja 300 s). Zaktualizowane: `ProgressiveDialerServiceTest`, `ScheduledCallbackExecutorTest`, `CampaignContactDialingAgentIntegrationTest`.
+- **Review (CR-BACKEND):** 4/5 — wymagana poprawka w dokumentacji technicznej (zdanie o `revertDialingToPending`) oraz uwagi do rozważenia (COALESCE fail-open, `next_attempt_at`, testy prawdziwej sekwencji, IT callbacku, krucha asercja, magic numbers, nity) — wszystko poprawione. Re-review 4,5/5, brak must-fix; pozostał nit: w IT callbacku `markAsDialingForCallback` jest mockowany.
+- **/verify:** BE `mvn verify -pl app` (JDK 21): 4351 testów, 0F/0E/1S, BUILD SUCCESS. Wcześniejszy przebieg miał 1 niestabilny test spoza zakresu: `WebSocketSessionLifecycleIntegrationTest.oldTokenCannotReconnectAfterSessionWasClosed` (timeout 15 s; w izolacji 18/18) — zapisane jako obserwacja w BE-254. FE: lint 0 błędów (10 istniejących ostrzeżeń), format OK, 94 pliki / 1382 testy.
+- **Dokumentacja techniczna:** `documentation/tech/04-backend.md`.
+- **Wpływ na local-demo:** bez migracji; wymaga przebudowy obrazu backendu. Zapytania/dashboardy o `dialer.call_outcome_unknown` sumować po tagu `source` (manual/dialer/callback).
+
+
+
+### BE-267 – Porządki po BE-265 w dialerze/reaperze (martwe metody, tag `outcome`, utracony webhook, komentarz V151)
+
+**Typ:** Refactor / Hardening (Backend, dialer / reaper)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-265 ✅
+**Status:** ✅ Ukończone (2026-12-06; założony 2026-12-03, poprawka po turze 83, BE-265; źródło: CR-BACKEND „Review BE-265” / „Re-review BE-265”, uwagi niekrytyczne; wykonanie: gałąź `chore/pre-upgrade-cleanup` (z `develop` 20f1df44), zmiany niezacommitowane; paczka 2 przed upgrade; CR-BACKEND.md: „Review BE-267 + BE-240 (pakiet przed upgrade 2)” 3,5/5 → „Re-review BE-267 + BE-240” 4/5; `/verify`: pełny `mvn clean verify` + FE zielony — BE 4644 testy, 0 F / 0 E, 1 skipped (develop 4629, +15); FE 114 plików / 1601 testów, lint 0 błędów, format OK; 64 celowane testy dialera/reapera zielone)
+**Blokuje:** brak; powiązane: BE-265 ✅, BE-266 ✅, BE-237 ✅, DB-100 ✅ (V151), DB-106 (⬜, indeks pod `EXISTS` reguły BE-265)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (ten sam epik co BE-265)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Drobne pozostałości po BE-265, niewchodzące w jego zakres, zebrane w jeden ticket porządkowy.
+
+**Zakres:**
+- (a) Usunąć martwe metody produkcyjne `markAsDialing` / `markRecordAsDialing` — najpierw zweryfikować (grep po całym module, w tym testach i refleksji), że nie mają wywołań produkcyjnych; testy zależne przepiąć na aktualne metody (`markAsDialingForAgent` / `markAsDialingForCallback`).
+- (b) Opcjonalny tag `outcome` w metryce `dialer.orphaned_dialing.reaped` (rozróżnienie „po połączeniu” vs „bez kontaktu”); tag walidowany whitelistą jak `source` w `LockSkipMetrics`, bez wysokiej kardynalności.
+- (c) Kontakt zamknięty dawniej niż próg + utracony webhook rozłączenia → dziś rekord dostaje `NO_ANSWER`; rozważyć `COMPLETED` na podstawie `answered_at` / dyspozycji kontaktu (decyzja produktowa; bez ponownego dzwonienia w żadnym wariancie).
+- (d) Nieaktualny komentarz w migracji V151 („NULL for callback/manual dials”) — NIE edytować zastosowanej migracji (Flyway); odnotować rozbieżność w dokumentacji `06-database.md` (obecnie `dialing_agent_id` może być NULL także dla rekordów po ścieżce callbacku z kontaktem i reguł reapera).
+
+**Kryteria akceptacji:**
+- [x] (a) Potwierdzone brakiem użyć, że `markAsDialing` / `markRecordAsDialing` są martwe; usunięte wraz z nieużywanym kodem pomocniczym; kompilacja i testy zielone
+- [x] (b) n/d — POMINIĘTE świadomie (zob. notatka wykonania). Jeśli wdrożone: tag `outcome` z zamkniętym zbiorem wartości, test `LockSkipMetricsTest`; zapytania/dashboardy zachowują kompatybilność (sumowanie po `source`)
+- [x] (c) Decyzja (COMPLETED vs `NO_ANSWER`) zapisana w notatce; jeśli zmiana — test integracyjny na prawdziwym Postgresie i brak ponownego dzwonienia
+- [x] (d) Rozbieżność komentarza V151 odnotowana w `documentation/tech/06-database.md`; plik migracji V151 bez zmian
+- [x] `mvn verify -pl app` zielone (JDK 21) — celowane testy zielone; pełny `mvn clean verify` w `/verify` zielony — BE 4644 testy, 0 F / 0 E, 1 skipped (develop 4629, +15); FE 114 plików / 1601 testów, lint 0 błędów, format OK
+
+**Ryzyka:** (R1) usunięcie metody używanej refleksyjnie lub w testach — weryfikacja grepem i kompilacją testów; (R2) zmiana (c) może nadpisać `NO_ANSWER` błędnym `COMPLETED` — wymaga wiarygodnego sygnału odebrania.
+**Nie wchodzi w zakres:** indeks pod `EXISTS` reguły BE-265 (DB-106), idempotencja `initiateCall` (BE-232), zmiany UI.
+**Notatka wykonania (2026-12-06, paczka 2 przed upgrade, `chore/pre-upgrade-cleanup`):**
+- (a) ✅ Usunięte martwe `CampaignContactRepository#markAsDialing` i `ProgressiveDialerService#markRecordAsDialing` (+ `Impl`); grep: brak użyć w kodzie; `CampaignContactDialingAgentIntegrationTest` — test przemianowany na `triggerNeverKeepsAStaleOwner` (usunięta część testująca tylko martwą metodę). Zamyka też punkt „martwy kod” z BE-240.
+- (b) POMINIĘTE świadomie (kryterium „jeśli wdrożone” — n/d): źródło `callback_completed` z `RELEASE_AFTER_FINISHED_CALLBACK_SQL` zwraca tylko `record_id` i scala „kontakt zamknięty” z „brak kontaktu” — wymagałoby `RETURNING` z dodatkowym `EXISTS`; tag podwoiłby serie per `source` i wymagał zmiany sygnatury `recordDialingReaped` oraz testów reapera; `source` już niesie większość informacji. Przeniesione do BE-282.
+- (c) DECYZJA: zostaje `NO_ANSWER`, logika reapera bez zmian. Uzasadnienie: przy utraconym webhooku brak wiarygodnego sygnału odebrania (`answered_at`/dyspozycja ustawiane przez webhook); ryzyko R2 — fałszywe `COMPLETED` trwale zamknęłoby nieodebrany numer; `NO_ANSWER` = retry z opóźnieniem `max(retry_delay, 5 min)` lub `NOT_REACHED`; późny webhook nadal zamienia na `COMPLETED` (BE-266). Zasada „nigdy drugie połączenie z nieznanym wynikiem” zachowana. Ewentualna zmiana → BE-282.
+- (d) ✅ Rozbieżność komentarza V151 odnotowana w `documentation/tech/06-database.md` (sekcja 3.4, wiersz `campaign_contact`): NULL `dialing_agent_id` w DIALING tylko dla ścieżki callbacku kampanijnego (`markAsDialingForCallback`); manual i progresywny zapisują właściciela; reguły reapera czyszczą właściciela razem ze zmianą statusu. Migracja V151 bez zmian.
+- Testy: 64 celowane testy dialera/reapera zielone. Follow-up: BE-282 (⬜, P3, S).
+
+**Zależności:** `Zależy od` BE-265 ✅ (spełnione); `Blokuje` brak; powiązane: BE-266 ✅, DB-106, DB-100 ✅. Follow-up: BE-282 (⬜).
+
+### BE-268 – Deterministyczny fallback dla zgubionej ramki ERROR STOMP (kod w `CloseStatus.reason`) + nity testowe z Re-review BE-254
+
+**Typ:** Hardening (Backend, WebSocket) / Testing
+**Priorytet:** P3 (Low)
+**Złożoność:** S
+**Zależy od:** BE-254 ✅
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-12-04, poprawka po turze 83, BE-254; źródło: wynik analizy BE-254 — wyścig Spring `ConcurrentWebSocketSessionDecorator` oraz CR-BACKEND „Re-review BE-254”, 2 nity nieblokujące; wykonanie na gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND.md: Review 4/5 → Re-review 4,5/5; `/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy)
+**Blokuje:** FE-182; powiązane: BE-254 ✅, BE-236 ✅ (kod w ramce ERROR), BE-233 ✅ (zamykanie sesji po unieważnieniu), BE-271 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-254)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Wynik BE-254: ramka ERROR STOMP wysłana w ciągu milisekund po CONNECTED (w oknie, zanim wątek serwera zwolni `flushLock` w `ConcurrentWebSocketSessionDecorator`, Spring 6.1.14) może zginąć — trafia do bufora, a sesja jest zamykana przed jego opróżnieniem; klient widzi zamknięcie bez ramki. W BE-254 ustabilizowano tylko testy (czekanie na zwolnienie locka), zachowanie produkcyjne pozostało. Ten ticket dodaje deterministyczny fallback: kod błędu (np. `WS_FORBIDDEN`, `WS_TOKEN_INVALID`) przekazywany także w `CloseStatus.reason` przy zamykaniu sesji, tak aby klient miał kod nawet bez ramki ERROR. Nie odraczać ani nie przestawiać zamknięcia sesji w stosie Spring (ryzyko regresji kolejności close/ERROR).
+
+**Zakres:**
+- (a) Przy zamykaniu sesji po błędzie autoryzacji/unieważnieniu ustawiać `CloseStatus.reason` z kodem z kontraktu BE-236 (krótki, bez danych wrażliwych; limit 123 B reason wg RFC 6455); ramka ERROR zostaje bez zmian (ścieżka główna).
+- (b) Nit testowy z Re-review BE-254: `InOrder` dla `publishCloseUser` w teście M3 (`WebSocketSessionTerminatorImplTest`).
+- (c) Nit testowy z Re-review BE-254: w `oldTokenCannotReconnectAfterSessionWasClosed` zastąpić ręczne składanie tokenu przeciążeniem `tokenOfSession(now)` i usunąć nieaktualny komentarz „token's iat is now-30s (tokenOfSession)”.
+
+**Kryteria akceptacji:**
+- [x] Zamknięcie sesji po odrzuceniu SUBSCRIBE / unieważnieniu sesji niesie kod w `CloseStatus.reason` (test integracyjny odczytujący reason po stronie klienta; przypadek bez ramki ERROR pokrywa test jednostkowy dekoratora — E2E nie wymusi utraty ramki deterministycznie)
+- [x] Ramka ERROR z `code` bez zmian (testy BE-236 zielone); brak zmiany kolejności close/ERROR
+- [x] `reason` ≤ 123 B, bez PII i identyfikatorów tenanta/użytkownika
+- [x] (b) i (c) wdrożone, testy zielone
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) różne implementacje klienta/proxy mogą obcinać lub pomijać `reason` — fallback jest best-effort, ścieżką główną pozostaje ramka ERROR; (R2) zmiana w stosie zamykania sesji może zmienić kolejność zdarzeń — pokryć testem na prawdziwym kontekście STOMP (`StompConnectedSendTracker` z BE-254).
+**Nie wchodzi w zakres:** zmiany biblioteki Spring, odraczanie/przestawianie zamknięcia sesji, zmiany po stronie klienta (FE-182).
+**Zależności:** `Zależy od` BE-254 ✅ (spełnione); `Blokuje` FE-182 (odblokowany; FE-182 ✅ w tej samej gałęzi); powiązane: BE-236 ✅, BE-233 ✅, BE-257 ✅, BE-271 ✅ (ten sam temat jednolitych komunikatów po stronie REST), FE-172 ✅ (usunięcie fallbacku FE, BE-236 N1).
+**Dopisek (2026-12-04, przy BE-257 ✅):** `WebSocketAuthInterceptor` nadal wkłada komunikat parsera JWT do ramki ERROR STOMP („Nieprawidłowy token JWT: …”) — wyciek analogiczny do tego, który BE-257 usunął po stronie REST (`UNIFORM_DETAIL`). FE (`websocket.service.ts`) klasyfikuje błędy po tym tekście, więc zmiana wymaga koordynacji z FE-182 (najpierw klasyfikacja po `code`, potem ujednolicenie komunikatu). Zakres BE-268 nie zmienia się po stronie liczników; do rozstrzygnięcia przy realizacji (osobny punkt lub osobny ticket).
+**Notatka wykonania (2026-12-04, gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany niezacommitowane; wykonawca `backend-dev-expert`):**
+- **Mechanizm:** status zamknięcia zawsze 1002 (PROTOCOL_ERROR) — wymusza go Spring `StompSubProtocolHandler` po ramce ERROR. `reason` = dokładnie nazwa `WsErrorCode` (≤123 B, bez PII), ten sam kod co w ramce ERROR. `WsCloseReasonDecoratorFactory` (`WebSocketHandlerDecorator`) rejestrowany w `WebSocketConfig.configureWebSocketTransport`; `StompErrorCodeHandler` zapisuje kod per `sessionId` w `WsCloseReasonRegistry` jeszcze przed wysłaniem ramki. Kolejność close/ERROR bez zmian.
+- **Rejestr:** ograniczony do ok. 10 tys. wpisów (granica przybliżona); przy przepełnieniu licznik `ws.close_reason.registry.dropped` i WARN max 1 na 10 s; rozmiar wystawia gauge `ws.close_reason.registry.size`; wpis czyszczony przy każdym zamknięciu; zamknięcie 1002 bez zapisanego kodu → fallback `WS_INTERNAL`.
+- **Mapowanie kodów:** unieważnienie sesji przez `WebSocketSessionCloser` (wylogowanie, dezaktywacja, zmiana roli lub hasła, dezaktywacja tenanta) → `WS_TOKEN_INVALID`; wygaśnięcie tokenu lub twardy limit czasu sesji → `WS_TOKEN_EXPIRED`. Nie dodano nowych kodów.
+- **Nity z Re-review BE-254:** (b) `InOrder` w M3 `WebSocketSessionTerminatorImplTest`; (c) `tokenOfSession(..., ageSeconds, now)` w `WebSocketSessionLifecycleIntegrationTest`.
+- **BE-236 N1 (rozstrzygnięcie dopisku z 2026-12-04):** `WebSocketAuthInterceptor.INVALID_TOKEN_MESSAGE` = „Nieprawidłowy token JWT” to teraz stały `message` w ramce ERROR (token wygasły i nieprawidłowy); komunikat parsera tylko w logu serwera; test regresji na wyciek. Zrealizowane razem z FE-172 (fallback FE po tekście usunięty).
+- **Testy:** `WsCloseReasonDecoratorFactoryTest` (6); `StompSubscribeAuthorizationE2ETest` (19): reason równy kodowi ERROR dla 6 kodów, test pod podatnym na wyścig timingiem `closeReasonIsCorrectUnderRacyTiming`, test closera; `StompErrorCodeHandlerTest` (11), w tym przypadek z null `sessionId`. Prawdziwy przypadek bez ramki ERROR pokrywa test jednostkowy dekoratora — E2E nie wymusi utraty ramki deterministycznie.
+- **Dokumentacja:** akapit w `documentation/tech/04-backend.md`.
+- **Baza:** bez migracji.
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 4,5/5.
+- **`/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy.**
+- **Akcja po merge:** przebudować obrazy backendu i frontendu na local-demo (migracje niepotrzebne).
+- **Follow-upy:** brak nowych; FE-182 ✅ (klient czyta kod z `reason`).
+- **Potwierdzenie w przeglądarce i merge (2026-12-05):** zmerge'owane do `develop` w PR #91 (merge 968a3b38); na local-demo z `develop` 38e4206b zabroniona subskrypcja STOMP daje 1 ramkę ERROR z `code: WS_FORBIDDEN`, a serwer zamyka WebSocket kodem 1002 z `reason` = `WS_FORBIDDEN`; klient nie wchodzi w pętlę reconnectu (szczegóły — notatka FE-172 w `TASKS-FRONTEND.md`). Bez zmian statusu.
+
+### BE-269 – Sidebar agenta: `findQueuedContactsForAgentView` pokazuje QUEUED PHONE bez kolejki (rozmówcy w IVR) i zajmuje jego `LIMIT 50` — ujednolicenie selekcji z `findQueuedContacts`
+
+**Typ:** Bug / Refactor (Backend, routing / widok agenta)
+**Priorytet:** P2
+**Złożoność:** S
+**Zależy od:** BE-231 ✅
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-12-04, poprawka po turze 83, BE-231/BE-257; źródło: wynik BE-231 — `findQueuedContacts` wyklucza PHONE bez `queue_id`, widok agenta nie; wykonanie na gałęzi `fix/be-269-be-202-agent-queue-view-upload-413` (z `develop` bb6fcb44, po merge PR #89 / BE-231, BE-257), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`; CR-BACKEND.md: Review 4/5 → Re-review 5/5; `/verify`: BE `mvn verify -pl app` (JDK 21): 4391 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 104 pliki / 1476 testów)
+**Blokuje:** brak; powiązane: BE-231 ✅, BE-270 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-231)
+**Wykonawca:** `backend-dev-expert` (+ `angular-frontend-expert`, jeśli FE zależy od wierszy z `queueName = null`)
+
+**Opis:** `ContactRepository.findQueuedContactsForAgentView` (ok. l. 2881–2932) nadal zwraca kontakty QUEUED PHONE bez `queue_id` — rozmówców w trakcie IVR, których agent nie może przejąć (pusta nazwa kolejki) — i zajmują one jego `LIMIT 50`, wypychając kontakty faktycznie do przejęcia. Po BE-231 ✅ routing (`findQueuedContacts`) ich nie widzi; widok agenta powinien stosować tę samą selekcję (wspólny fragment SQL zamiast dwóch niezależnych predykatów).
+
+**Kryteria akceptacji:**
+- [x] Przed zmianą sprawdzone (grep/testy FE), czy FE nie zależy od wierszy z `queueName = null`; wynik zapisany w notatce wykonania — FE NIE zależy
+- [x] `findQueuedContactsForAgentView` nie zwraca kontaktów PHONE QUEUED bez `queue_id` i nie zużywają one `LIMIT 50` (test integracyjny z 60 wierszami bez kolejki + kontakt z kolejką)
+- [x] Wspólny fragment SQL (stała) dla selekcji „routowalne QUEUED” używany przez oba zapytania, albo test parytetu; powiązanie z BE-270 — `routableQueuedPredicate(alias)` + test parytetu
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) FE może polegać na wierszach z `queueName = null` (np. licznik „w IVR”) — sprawdzić przed zmianą; (R2) zmiana kontraktu widoku agenta bez zmiany DTO.
+**Nie wchodzi w zakres:** zmiany IVR, nowy widok „rozmówcy w IVR”, zmiana progu sprzątania sierot.
+**Zależności:** `Zależy od` BE-231 ✅ (spełnione); `Blokuje` brak; powiązane: BE-270 ✅.
+**Notatka wykonania (2026-12-04, gałąź `fix/be-269-be-202-agent-queue-view-upload-413` (z `develop` bb6fcb44, po merge PR #89 / BE-231, BE-257), zmiany niezacommitowane; wykonawca `backend-dev-expert` + `test-suite-expert`):**
+- **Sprawdzenie FE przed zmianą:** FE NIE zależy od wierszy z `queueName = null` — `queueName` jest tylko wyświetlane w `queue-panel.component.html:37`; dane przychodzą przez WS `queue-agent-update` budowany w `RoutingServiceImpl.buildQueueUpdate` z `findQueuedContactsForAgentView` (jedyny konsument). Efekt: rozmówcy w IVR znikają z panelu kolejki agenta (zamierzone). Bez zmian FE i DTO.
+- **Zmiana:** nowa statyczna `ContactRepository.routableQueuedPredicate(String alias)` z białą listą aliasów {`contact`, `c`} (inaczej `IllegalArgumentException`) — wspólny fragment SQL „routowalne QUEUED” (`queue_id IS NOT NULL OR kanał async`) używany przez `findQueuedContacts` i `findQueuedContactsForAgentView`; Javadoc `ContactChannels.isAsync` wskazuje na nią (powiązanie z BE-270). Async bez kolejki (EMAIL/SOCIAL) nadal widoczne w widoku; PHONE bez `queue_id` wykluczone.
+- **Przegląd innych zapytań (review):** supervisor/admin już filtrują `queue_id` (`getAvgCurrentWaitSeconds`, `countWaitingByQueueId`, `TransferQueueStatsRepository`); `calls_in_ivr` z sesji IVR w Redis; pozostałe zapytania QUEUED to sprzątanie/przydział — celowo bez predykatu. Żaden widok supervisora/wallboardu nie zmienia liczników.
+- **Testy:** `QueuelessPhoneContactRoutingIntegrationTest` (8, Testcontainers): 60 PHONE bez kolejki + 1 z kolejką → widok zwraca kolejkowany; EMAIL/SOCIAL bez kolejki zostają; parytet: 55 routowalnych (> `LIMIT` 50), wykluczone PHONE bez kolejki, EMAIL ACTIVE, EMAIL innego tenanta → oba zapytania zwracają dokładnie te same 50 w tej samej kolejności. `ContactRepositoryTestBridge` + `findQueuedContactsForAgentView`.
+- **Baza:** bez migracji.
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 5/5.
+- **/verify (2026-12-04):** BE `mvn verify -pl app` (JDK 21): 4391 testów, 0F/0E/1S, BUILD SUCCESS. FE: lint 0 błędów, format OK, 104 pliki / 1476 testów.
+- **Akcja po merge:** przebudować obraz backendu na local-demo (bez migracji).
+- **Follow-upy:** brak nowych; BE-270 (jedno źródło prawdy „kanał async”) zamknięty 2026-12-04 (gałąź `fix/be-270-be-201-channel-single-source`).
+
+### BE-270 – Jedno źródło prawdy dla „kanał async” (`ContactChannels.isAsync` ↔ predykaty SQL) + test parytetu
+
+**Typ:** Refactor / Testing (Backend)
+**Priorytet:** P3
+**Złożoność:** S
+**Zależy od:** BE-231 ✅
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-12-04, poprawka po turze 83, BE-231/BE-257; źródło: wynik BE-231 — trzeci predykat „async” w SQL; wykonanie na gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR-BACKEND Review 4,5/5 → Re-review 5/5; CR-FRONTEND Review 4/5 → Re-review 5/5; `/verify` (2026-12-04): przed pierwszym pełnym przebiegiem BE (4421 testów) wykryto regresję `isAsync(null)` – naprawione; pełny `mvn verify` po poprawce: 4419 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1491 testów; ponowny /verify po przeniesieniu na develop 968a3b38: BE `mvn clean verify -pl app` (JDK 21) 4433 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1509 testów)
+**Blokuje:** FE-185; powiązane: BE-231 ✅, BE-269 ✅, BE-201 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-231)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Definicja „kanał async” istnieje w kilku miejscach: `ContactChannels.isAsync` (Java), `ContactRepository` (ok. l. 1130), predykat w `findQueuedContacts` (ok. l. 1811, dodany w BE-231) oraz odwrotny w `findStaleQueuedContacts`. Rozjazd = cichy błąd routingu (kontakt `ERROR` albo niewidoczny). Ticket: test parytetu (każda wartość z `chk_contact_channel` + `CHAT` → wynik `isAsync` vs wynik zapytań) albo wspólna stała Java z fragmentem SQL. Uwaga: `CHAT` jest niedozwolony przez CHECK (V025) — martwa część predykatu; powiązane BE-201.
+
+**Kryteria akceptacji:**
+- [x] Test parytetu: dla każdej wartości dozwolonej przez `chk_contact_channel` (oraz `CHAT`) `ContactChannels.isAsync` zgadza się z klasyfikacją w `findQueuedContacts` i `findStaleQueuedContacts` (Testcontainers), albo predykaty SQL generowane z jednej stałej — oba: `asyncSqlPredicate` + `ContactChannelsSqlParityIntegrationTest`
+- [x] Rozstrzygnięty los martwej gałęzi `CHAT` (usunięcie lub świadomy komentarz; powiązanie z BE-201) — usunięta
+- [x] Zachowanie `findQueuedContacts` z BE-231 bez zmian (testy `QueuelessPhoneContactRoutingIntegrationTest` zielone)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) generowanie SQL ze stałych utrudnia lekturę zapytań — test parytetu jest tańszą alternatywą.
+**Nie wchodzi w zakres:** zmiana semantyki kanałów, migracja `chk_contact_channel`.
+**Zależności:** `Zależy od` BE-231 ✅ (spełnione); `Blokuje` FE-185; powiązane: BE-269 ✅, BE-201 ✅.
+**Notatka wykonania (2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmiany niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`)):**
+- **`ContactChannels`:** stałe PHONE, EMAIL i SOCIAL_*; `PERSISTED_CHANNELS` (lustro `chk_contact_channel`); `isAsync` (EMAIL albo prefiks SOCIAL, null → false, CHAT → false); `asyncSqlPredicate(col)` generuje listę `IN (...)` z `PERSISTED_CHANNELS` przefiltrowanych przez `isAsync` — w SQL nie ma już LIKE, więc działa indeks btree.
+- **`ContactRepository`:** używa tego w `routableQueuedPredicate`, w `STALE_QUEUED_SQL` (stała, `.formatted`, jawne `AND NOT (`) oraz w `OPEN_ASYNC_COUNT_SQL`. Zachowanie `findQueuedContacts` z BE-231 („Never ERROR”) bez zmian; martwa gałąź CHAT usunięta.
+- **Test parytetu:** `ContactChannelsSqlParityIntegrationTest` (6) — czyta CHECK przez `pg_get_constraintdef` (regex ograniczony do IN/ARRAY), sprawdza zgodność `isAsync` z `findQueuedContacts`, `findStaleQueuedContacts`, `findQueuedContactsForAgentView` i licznikiem open-async oraz że NULL channel jest nie do wstawienia (NOT NULL, V007).
+- **Regresja wykryta pełnym verify:** `isAsync(null)` → NPE — naprawione; testy używające CHAT jako „jakiegoś kanału async” przepięto na SOCIAL_FACEBOOK.
+- **Baza:** bez migracji.
+- **Review:** CR-BACKEND Review 4,5/5 → Re-review 5/5.
+- **`/verify` (2026-12-04):** przed pierwszym pełnym przebiegiem BE (4421 testów) wykryto regresję `isAsync(null)` – naprawione; pełny `mvn verify` po poprawce: 4419 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1491 testów; ponowny /verify po przeniesieniu na develop 968a3b38: BE `mvn clean verify -pl app` (JDK 21) 4433 testy, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów, format OK, 108 plików / 1509 testów.
+- **Follow-upy:** FE-185 (usunięcie martwego `'CHAT'` z typów i logiki stanowiska agenta; zależy od BE-201 ✅ i BE-270 ✅).
+
+
+### BE-271 – `/api/auth/refresh`: ujednolicenie komunikatów `InvalidTokenException` z kontraktem 401 + licznik
+
+**Typ:** Hardening (Backend, bezpieczeństwo)
+**Priorytet:** P3
+**Złożoność:** XS/S
+**Zależy od:** BE-257 ✅
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-12-04, poprawka po turze 83, BE-231/BE-257; źródło: wynik BE-257 — `AuthServiceImpl` poza zakresem tamtego ticketu; wykonanie na gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND.md: Review 4/5 → Re-review 4,5/5; `/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy)
+**Blokuje:** brak; powiązane: BE-257 ✅, BE-256
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-257)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** `/api/auth/refresh` (`AuthServiceImpl`, ok. l. 225/231/236): `InvalidTokenException` zwraca rozróżnialne komunikaty (w tym „Użytkownik nie istnieje”) — niespójne z kontraktem 401 z BE-257 ✅ (`UNIFORM_DETAIL`). Ujednolicić `detail` (wymaga wyniesienia stałej `UNIFORM_DETAIL` z package-private) i dodać licznik odmów (np. w `UnauthorizedMetrics` lub osobny, z zamkniętym enumem `reason`). Ryzyko enumeracji niskie — wymaga poprawnie podpisanego refresh tokenu.
+
+**Kryteria akceptacji:**
+- [x] Wszystkie odmowy `/api/auth/refresh` zwracają ten sam `detail` co kontrakt 401 z BE-257 (test dla każdej gałęzi `InvalidTokenException`, w tym „użytkownik nie istnieje”)
+- [x] Powód rozróżniony tylko w logu (TRACE/DEBUG) i w liczniku z zamkniętym enumem `reason` (bez wysokiej kardynalności)
+- [x] FE (`auth.service.ts` / interceptor) nie zależy od starych komunikatów (grep, potwierdzone w notatce)
+- [x] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) FE klasyfikujący odpowiedź refresh po tekście komunikatu (FE-173/FE-174) — sprawdzić przed zmianą.
+**Nie wchodzi w zakres:** zmiana semantyki rotacji refresh tokenów, SUSPENDED (BE-256).
+**Zależności:** `Zależy od` BE-257 ✅ (spełnione); `Blokuje` brak; powiązane: BE-256 (różnica odpowiedzi dla wyłączonego konta — poza zakresem), BE-249 ✅, FE-173 ✅, BE-268 ✅ (ten sam temat po stronie WS).
+**Notatka wykonania (2026-12-04, gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany niezacommitowane; wykonawca `backend-dev-expert`):**
+- **Detail:** wszystkie odmowy `InvalidTokenException` w `AuthServiceImpl.refresh` zwracają `detail` = `AuthErrorMessages.UNIFORM_DETAIL` — nowa publiczna klasa w `security/`; `UnauthorizedResponseWriter` wrócił do widoczności pakietowej i ma alias. `GlobalExceptionHandler.handleInvalidTokenException` zwraca jednolity detail; Javadoc zaznacza, że dotyczy każdego `InvalidTokenException` (rzucany tylko w refresh).
+- **Licznik:** `auth.refresh.rejected{reason}` z zamkniętym enumem `RefreshRejection`: unknown_token, revoked_token, expired_token, user_not_found, user_inactive, tenant_inactive; powód także w logu DEBUG. `AuthServiceImpl` przyjmuje `MeterRegistry`.
+- **`DisabledException`** (nieaktywny użytkownik lub tenant) jest liczony, ale odpowiedź 403 się nie zmienia — różnica odpowiedzi dla wyłączonego konta to obszar BE-256 (komentarz w kodzie).
+- **FE (grep):** klient nie zależy od starych komunikatów — `token-refresh.service.ts` klasyfikuje odpowiedź tylko po statusie HTTP (R1 zdjęte, bez zmian FE).
+- **Testy:** `AuthServiceTest` (każda gałąź odmowy), `GlobalExceptionHandlerTest`.
+- **Baza:** bez migracji.
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 4,5/5.
+- **`/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy.**
+- **Akcja po merge:** przebudować obrazy backendu i frontendu na local-demo (migracje niepotrzebne).
+- **Follow-upy:** BE-256 (różnica odpowiedzi dla wyłączonego konta), BE-183 (rejestr Prometheus — licznik widoczny w `/actuator/metrics`).
+- **Smoke test na local-demo (2026-12-05, `develop` 38e4206b; zmerge'owane w PR #91, merge 968a3b38):** `POST /api/auth/refresh` z błędnym tokenem → 401 z jednolitym `detail` (z nagłówkiem tenanta i bez); 0 błędów ERROR w logach backendu. Bez zmian statusu.
+
+
+### BE-274 – Heartbeat serwera STOMP (SimpleBroker) + wykrywanie martwych sesji
+
+**Typ:** Feature / Hardening (Backend, WebSocket)
+**Priorytet:** P1
+**Złożoność:** M
+**Zależy od:** BE-268 ✅ (mechanizm kodu w `CloseStatus.reason`, `WsCloseReasonRegistry`, `WS_INTERNAL`); BE-175 ✅ (SimpleBroker po ADR-14, opcja B)
+**Status:** ✅ Ukończone (2026-12-05; gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `backend-dev-expert` (+ `test-suite-expert`); CR „Review BE-274” w `CR-BACKEND.md` 4/5 → Re-review 4,5/5, drobne uwagi poprawione; `/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów) — założony i zamknięty 2026-12-05 jako para z FE-155
+**Blokuje:** brak; powiązane: BE-275 ✅ (follow-up: prawdziwy `sessionId` w logu timeoutu), FE-155 ✅ (kontrakt heartbeatu po stronie klienta), BE-268 ✅, BE-210 ✅ (ping obecności `/app/ping`), BE-175 ✅, FE-186 (inny temat — idempotencja zdarzeń)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Wbudowany SimpleBroker nie miał skonfigurowanego heartbeatu — serwer nie wysyłał ramek keep-alive i nie wykrywał martwych sesji (np. klient za zerwanym NAT-em lub zawieszona karta). Ticket włącza heartbeat serwera, zamyka milczącego klienta ze znanym kodem i dodaje licznik zamknięć z powodu braku heartbeatu. Jest drugą połową kontraktu z FE-155 ✅ (klient wysyła 30000 ms, oczekuje 10000 ms).
+
+**Zakres (zrealizowany):**
+- `WebSocketConfig`: `SimpleBrokerRegistration.setHeartbeatValue({server-outgoing, server-incoming})` z `websocket.heartbeat.server-outgoing-ms` (ENV `WEBSOCKET_HEARTBEAT_SERVER_OUTGOING_MS`, domyślnie 10000) i `websocket.heartbeat.server-incoming-ms` (ENV `WEBSOCKET_HEARTBEAT_SERVER_INCOMING_MS`, domyślnie 30000); `0` = dany kierunek wyłączony.
+- Dedykowany `wsHeartbeatTaskScheduler` (pula 1 wątek, `autowireCandidate=false`, wątki `cc-ws-heartbeat-*`).
+- WARN przy starcie, gdy `server-incoming` ∈ (0, 15000) (`isIncomingHeartbeatRisky`) — zbyt agresywny próg zamyka karty w tle (throttling).
+- Serwer zamyka milczącego klienta po 3×max(cx, `server-incoming`) = 90 s: ramka ERROR „Session closed.” + `code:WS_INTERNAL` + zamknięcie 1002 z `reason=WS_INTERNAL` (mechanizm z BE-268 ✅).
+- `StompErrorCodeHandler`: licznik `ws.heartbeat.timeout`; log INFO ograniczony do 1 na 10 s z dopiskiem „N more suppressed”; nowy konstruktor `(WsCloseReasonRegistry, MeterRegistry)`.
+- 30 s zamiast 20 s dla `server-incoming` z powodu intensywnego throttlingu timerów w ukrytych kartach Chrome (~1 timer/min); `proxy_read_timeout 3600s` na `/ws` w nginx jest wystarczający (komentarz w `nginx/nginx-local-demo.conf`).
+
+**Kryteria akceptacji:**
+- [x] Ramka CONNECTED zawiera `heart-beat` zgodny z konfiguracją (domyślnie 10000,30000); wartość `0` wyłącza kierunek
+- [x] Klient milczący > 3×max(cx, `server-incoming`) jest zamykany: ERROR „Session closed.” z `code:WS_INTERNAL`, zamknięcie 1002 z `reason=WS_INTERNAL`
+- [x] Licznik `ws.heartbeat.timeout` rośnie tylko przy zamknięciu z powodu braku heartbeatu; normalne zamknięcie i DISCONNECT z `receipt` go nie zwiększają (test negatywny)
+- [x] Log INFO ograniczony do 1 na 10 s z „N more suppressed”
+- [x] WARN przy starcie dla `server-incoming` ∈ (0, 15000); brak WARN dla 0 i wartości ≥ 15000
+- [x] Wartości domyślne produkcyjne pokryte testem (`WebSocketProdConfigurationTest`)
+- [x] Dokumentacja: `documentation/tech/04-backend.md`, komentarz w `nginx/nginx-local-demo.conf`
+- [x] `mvn clean verify` zielone (JDK 21)
+
+**Ryzyka:** (R1) DISCONNECT bez `receipt` od klientów innych niż stompjs również zwiększa licznik `ws.heartbeat.timeout` (stompjs zawsze wysyła `receipt`) — ograniczenie znane, niekrytyczne; (R2) zbyt niski `server-incoming` zamyka karty w tle (stąd 30 s i WARN); (R3) niezgodność z klientem = pętla rozłączeń — kontrakt z FE-155 ✅ pokryty testem kontraktowym na prawdziwym kliencie stompjs.
+**Nie wchodzi w zakres:** zmiany protokołu zdarzeń, broker zewnętrzny (BE-175/ADR-14), zmiany logiki obecności (`/app/ping`, BE-210).
+**Zależności:** `Zależy od` BE-268 ✅, BE-175 ✅ (spełnione); `Blokuje` brak; powiązane: FE-155 ✅ (para — klient wysyła 30000 / oczekuje 10000), BE-210 ✅, BE-254 ✅.
+**Notatka wykonania (2026-12-05, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `backend-dev-expert`):**
+- **Zmiany:** `WebSocketConfig`, `StompErrorCodeHandler`, `application.yml` (`websocket.heartbeat.*`), `nginx/nginx-local-demo.conf` (komentarz), `documentation/tech/04-backend.md`; bez migracji.
+- **Testy:** nowy `StompHeartbeatE2ETest` (7, w tym test negatywny: normalne zamknięcie i DISCONNECT z `receipt` nie zwiększają licznika), `StompErrorCodeHandlerTest` (13), `WebSocketProdConfigurationTest` (6, wartości domyślne produkcyjne).
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 4,5/5; drobne uwagi poprawione.
+- **`/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów.**
+- **Akcja po merge:** przebudować obraz backendu i frontendu local-demo (para z FE-155); ręczna weryfikacja w prawdziwym Chrome (karta w tle > 5 min) — zob. FE-155.
+- **Weryfikacja przeglądarkowa na local-demo (2026-12-05, po merge PR #97):** handshake `heart-beat` 30000,10000 ↔ 10000,30000, Web Worker aktywny, 330 s bez rozłączeń; milczący klient zamknięty po ok. 92 s (ERROR `WS_INTERNAL` + zamknięcie 1002), reconnect po 1 s, bez banera. Ręczny test karty w tle w prawdziwym Chrome pozostaje otwarty. Usterka logu („Session null closed”) → BE-275 ✅.
+
+
+### BE-275 – Heartbeat timeout: prawdziwy sessionId w logu i rejestrze powodu zamknięcia
+
+**Typ:** Bug (Backend, WebSocket, obserwowalność)
+**Priorytet:** P3
+**Złożoność:** XS
+**Zależy od:** BE-274 ✅ (heartbeat serwera, `StompErrorCodeHandler`, licznik `ws.heartbeat.timeout`)
+**Status:** ✅ Ukończone (2026-12-06; gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR „BE-275” w `CR-BACKEND.md` 4,5/5, drobne uwagi poprawione; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4478 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów) — założony i zamknięty 2026-12-06
+**Blokuje:** brak; powiązane: BE-274 ✅, BE-268 ✅ (`WsCloseReasonRegistry` / powód zamknięcia), FE-155 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Weryfikacja przeglądarkowa BE-274/FE-155 na local-demo (2026-12-05, po merge PR #97) potwierdziła poprawne zamknięcie milczącego klienta po ok. 92 s (ERROR `WS_INTERNAL` + zamknięcie 1002, reconnect po 1 s, bez banera), ale log brzmiał „Session null closed by the server …; 0 more suppressed”. Ticket naprawia identyfikator sesji w logu i w rejestrze powodu zamknięcia oraz kosmetykę sufiksu.
+
+**Przyczyna:**
+- W Spring 6.1.14 `StompSubProtocolHandler` dla DISCONNECT_ACK bez `receipt` buduje świeżą ramkę ERROR „Session closed.” (`StompHeaderAccessor.create(ERROR)`) bez `sessionId`.
+- `handleErrorMessageToClient` dostaje tylko tę ramkę, więc `recordCloseReason` również dostawał null i `WsCloseReasonRegistry.record` było no-opem. Powód 1002/`WS_INTERNAL` docierał do klienta wyłącznie przez fallback w `WsCloseReasonDecoratorFactory.withReason`.
+
+**Zakres (zrealizowany):**
+- `StompErrorCodeHandler.outboundSessionInterceptor()` — `ExecutorChannelInterceptor` na `clientOutboundChannel`; `ThreadLocal` ze stosem `sessionId` obsługiwanych wiadomości: push w `beforeHandle`, poll w `afterMessageHandled`; zagnieżdżona wiadomość nie nadpisuje i nie dziedziczy id zewnętrznej.
+- `sessionIdOf(message)` — najpierw nagłówek, potem `ThreadLocal`.
+- „Session unknown” przy braku id, bez NPE; sufiks „; N more suppressed” tylko dla N > 0.
+- `WebSocketConfig`: jedna współdzielona instancja `StompErrorCodeHandler` (`setErrorHandler` + `configureClientOutboundChannel`).
+- Dokumentacja: `documentation/tech/04-backend.md`.
+
+**Kryteria akceptacji:**
+- [x] Log zamknięcia z powodu braku heartbeatu zawiera prawdziwy `sessionId` (test E2E: `ListAppender` z regexem `Session (?!null|unknown)\S+ closed`)
+- [x] `WsCloseReasonRegistry.record` dostaje id sesji także dla ramki ERROR bez `sessionId` w nagłówku (id z interceptora)
+- [x] Zagnieżdżone `send` nie nadpisuje i nie dziedziczy id zewnętrznej wiadomości (stos w `ThreadLocal`)
+- [x] Brak id → „Session unknown”, bez NPE; sufiks „; N more suppressed” tylko dla N > 0
+- [x] Gałąź `existing != null` z id z interceptora pokryta testem
+- [x] Dokumentacja zaktualizowana (`documentation/tech/04-backend.md`)
+- [x] `mvn clean verify` zielone (JDK 21) — wynik: BUILD SUCCESS, 4478 testów, 0 F / 0 E, 1 skipped
+
+**Nie wchodzi w zakres:** zmiany kontraktu heartbeatu (BE-274), zmiany po stronie klienta (FE-155), uniknięcie licznika `ws.heartbeat.timeout` przy DISCONNECT bez `receipt` (znane ograniczenie R1 z BE-274).
+**Zależności:** `Zależy od` BE-274 ✅ (spełnione); `Blokuje` brak; powiązane: BE-268 ✅, FE-155 ✅.
+**Notatka wykonania (2026-12-06, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane; wykonawca `backend-dev-expert`):**
+- **Zmiany:** `StompErrorCodeHandler`, `WebSocketConfig`, `documentation/tech/04-backend.md`; bez migracji.
+- **Testy:** `StompErrorCodeHandlerTest` (17, w tym zagnieżdżone `send` i gałąź `existing != null` z id z interceptora), `StompHeartbeatE2ETest` (7, z `ListAppender` i regexem `Session (?!null|unknown)\S+ closed`).
+- **Review (CR-BACKEND.md):** 4,5/5, drobne uwagi poprawione.
+- **`/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4478 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów.**
+- **Akcja po merge:** przebudować obraz backendu local-demo (bez migracji; frontend bez zmian).
+
+### BE-277 – Testy „golden JSON” kontraktów serializacji przed migracją na Jackson 3
+
+**Typ:** Testing (Backend; tylko testy, bez zmian w kodzie produkcyjnym i bez migracji)
+**Priorytet:** P2
+**Złożoność:** M
+**Zależy od:** brak (BE-175 ✅, BE-233, BE-242/BE-249 — powiązane, nie blokujące)
+**Status:** ✅ Ukończone (2026-12-06; gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`; CR „BE-277 + BE-203” w `CR-BACKEND.md`: Review 4/5 → Re-review 5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów) — założony i zamknięty 2026-12-06
+**Blokuje:** odblokowuje migrację Spring Boot 4 / Jackson 3 / Hibernate 7 / Java 25 (ticketu migracyjnego w TASKS brak — przygotowanie do migracji Java 25 / Spring Boot 4; plan: `MIGRACJA-JAVA25.md`, niewersjonowany); powiązane: BE-175 ✅, BE-233, BE-242/BE-249 (fan-out WS, HMAC), BE-203 ✅ (ten sam pakiet), FE-187 (poprawka frontendu wynikająca ze znaleziska 2), BE-279, BE-280
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `test-suite-expert`
+
+**Opis:** Jackson 3 (Spring Boot 4) zmienia domyślne zachowania serializacji (m.in. format `Instant`, tolerancję wejścia, domyślne ustawienia mappera) i pakiet (`tools.jackson.*`). Ticket wprowadza siatkę bezpieczeństwa: pliki wzorcowe („golden”) z dokładnym kształtem JSON każdego kontraktu, który opuszcza proces — do frontendu (WS/REST) lub do innej instancji (Redis, AMQP) — oraz testy porównujące wynik produkcyjnej ścieżki serializacji z tymi plikami. Po upgrade’ie czerwony test oznacza ZMIANĘ KONTRAKTU, którą trzeba świadomie zaakceptować (FE / kompatybilność między instancjami), a nie „poprawić asercję”.
+
+**Zakres (zrealizowany):**
+- `backend/app/src/test/resources/golden/` z `README.md` (kolejność kroków po upgrade’ie: 1) przepisać importy Jackson 2→3 jeden do jednego, bez zmiany asercji, 2) uruchomić i przeczytać różnice, 3) zdecydować per plik (kontrakt frontendu / kontrakt między instancjami), 4) dual-read dla `redis/`, cache i `amqp/` na czas rolling deploy); każdy podkatalog ma własny `README.md`.
+- `websocket/` (20 plików: `agent-status-changed*`, `contact-assigned*`, `call-*` (incoming/outbound/answered/hangup/transfer-consult/consult-*/bridge-complete), `contact-message-received`, `queue-update`, `queue-agent-update*`, `recording-ready`, `pong`): `WebSocketEventGoldenJsonTest` (24 testy) na prawdziwym konwerterze STOMP frameworka i `RabbitToWebSocketRelay`; JSONAssert STRICT oraz jeden test dokładnych bajtów formatu `Instant`.
+- `redis/`: `RedisEnvelopeGoldenJsonTest` (13) — koperty fan-out / session-control / plugin-sync, kanoniczny tekst podpisywany HMAC (known-answer zweryfikowany niezależnie w Pythonie), round trip, naruszenie → REJECTED; `RedisCacheGoldenJsonTest` (5) — wpis cache z `@class` (`CustomerCliResult`) zapisany przez „starą wersję” poprawnie się deserializuje; whitelista.
+- `amqp/`: `AmqpMessageGoldenJsonTest` (7) na produkcyjnym `Jackson2JsonMessageConverter` (`contentType`, `__TypeId__`, body; odczyt jak w listenerze).
+- `rest/`: `RestDtoGoldenJsonTest` (9) — login (3 warianty), kontakt, kampania, raport agenta, RFC 7807 validation-failed.
+- `RequestDeserializationToleranceTest` (14) — przypina dzisiejszą tolerancję wejścia (nieznane pola ignorowane, tokeny końcowe tolerowane, koercje, nazwy rozróżniane wielkością liter, `Instant` z liczby epoch akceptowany itd.).
+- Regeneracja wyłącznie opt-in `-Dgolden.update=true` (test ZAWSZE kończy się porażką „przejrzyj `git diff`”; zablokowane, gdy ustawione `CI`).
+- Strażnik: żaden `WebSocketMessageBrokerConfigurer` nie nadpisuje `configureMessageConverters`.
+
+**Kryteria akceptacji:**
+- [x] Pliki golden dla WS, Redis (koperty + cache), AMQP i REST z README opisującym kolejność kroków po upgrade’ie
+- [x] Testy używają produkcyjnych ścieżek serializacji (konwerter STOMP frameworka, `RabbitToWebSocketRelay`, `Jackson2JsonMessageConverter`, mapper kopert Redis, autokonfiguracja Boot dla REST)
+- [x] Podpis HMAC kanonicznego tekstu zweryfikowany niezależnie od kodu Javy (Python, ten sam sekret testowy) i zamrożony literałem
+- [x] Regeneracja tylko świadoma (`-Dgolden.update=true`, test zawsze pada, blokada w CI)
+- [x] Tolerancja wejścia (`RequestDeserializationToleranceTest`) przypięta
+- [x] Zero zmian w kodzie produkcyjnym i migracjach
+- [x] `mvn clean verify` zielone (JDK 21) — wynik: BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped
+
+**Nie wchodzi w zakres:** sama migracja na Spring Boot 4 / Jackson 3; naprawa znalezisk (patrz BE-279, BE-280, FE-187); testy kontraktów spoza serializacji JSON.
+**Zależności:** `Zależy od` brak; `Blokuje` migrację Spring Boot 4 / Jackson 3 (BE-286 ✅); powiązane: BE-175 ✅, BE-233, BE-242/BE-249, BE-203 ✅, FE-187, BE-279, BE-280.
+**Notatka wykonania (2026-12-06, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane; wykonawca `test-suite-expert`):**
+- **Zmiany:** wyłącznie testy i zasoby (`golden/**`, klasy testowe wymienione wyżej, wspólny helper `GoldenJson`); bez kodu produkcyjnego, bez migracji.
+- **Znaleziska udokumentowane przez testy:**
+  1. Trzy różne formaty `Instant`: REST — ISO-8601; STOMP — liczba epoch-seconds z 9 miejscami po przecinku (`SimpMessagingTemplate` używa domyślnego konwertera Springa, nie mappera Boot); AMQP — double w notacji wykładniczej (`1.793787330123456E9`, nanosekundy tracone); `AgentStatusChangedEvent.statusSince` w AMQP jest ISO (`@JsonFormat`). Jackson 3 zmieni format STOMP na ISO, więc pliki golden WS PO UPGRADE’IE PO CZYMŚ ZAŚWIECĄ SIĘ NA CZERWONO z oczekiwanego powodu — to zmiana kontraktu (decyzja i kontrakt z frontendem — zob. BE-280, FE-187).
+  2. Błąd frontendu jako skutek punktu 1: `parseServerInstant` (`Date.parse`) zwraca NaN dla liczbowego `statusSince` z WS, a klucz deduplikacji z FE-155 nie działa dla `AGENT_STATUS_CHANGED`. Naprawia FE-187 ✅ (2026-12-06, gałąź `fix/fe-187-ws-instant-parsing`); tu tylko: powiązane FE-187 ✅.
+  3. `@class` z nazwą klasy Javy wycieka do `CALL_INCOMING.lastContacts[]` (skutek `@JsonTypeInfo` na DTO cache’owanym w Redis) — opcjonalne usunięcie w BE-280.
+  4. null vs brak pola różni się między WS (jawny `null`) a REST (`null` pomijany).
+- **Znaleziska produkcyjne → follow-upy:** BE-279 (whitelista `java.time` w cache Redis; latentne, LOW), BE-280 (ujednolicenie `Instant` w AMQP/STOMP; LOW/informacyjnie).
+- **Review (CR-BACKEND.md):** Review 4/5 → Re-review 5/5, bez blockerów i majorów; kanoniczne pliki HMAC potwierdzone niezależnie w Pythonie.
+- **/verify (2026-12-06):** backend `mvn clean verify` (JDK 21) BUILD SUCCESS, 4556 testów, 0 F / 0 E, 1 skipped; frontend lint 0 błędów (10 ostrzeżeń no-console, bez zmian), format OK, 112 plików / 1579 testów.
+
+### BE-279 – Cache Redis: `java.time` w whiteliście `BasicPolymorphicTypeValidator`
+
+**Typ:** Bug (Backend, cache Redis; latentny)
+**Priorytet:** P3
+**Złożoność:** XS
+**Zależy od:** BE-277 ✅ (test regresyjny w `RedisCacheGoldenJsonTest`)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak; powiązane: BE-277 ✅, BE-280
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Serializer cache w `RedisConfig` (~261) używa default typingu z `BasicPolymorphicTypeValidator`, którego whitelista dopuszcza tylko `com.contactcenter` i `java.util`. Wpis z `Instant` w polu/mapie typu `Object` jest zapisywany jako `["java.time.Instant", ...]`, ale odczyt zawodzi, bo `java.time` nie jest na whiteliście. Błąd LOW i latentny: żaden produkcyjny pisarz tego dziś nie robi (przejrzane: `UserServiceImpl` — `Map<String,String>`, dialer — stringi CSV, `CallSession` — pole typowane `Instant`, `CLI_LOOKUP` `CustomerCliResult` — typowany `Instant`). BE-277 przypina znane ograniczenie testem w `RedisCacheGoldenJsonTest`.
+
+**Kryteria akceptacji:**
+- [x] Dodać `allowIfSubType("java.time")` do whitelisty (lub, alternatywnie, zakazać pól `Object` w cache’owanych DTO — decyzja wykonawcy z uzasadnieniem)
+- [x] Test regresyjny w `RedisCacheGoldenJsonTest` zmieniony z „przypina ograniczenie” na „wpis z `Instant` w `Object` odczytuje się poprawnie”
+- [x] Pozostałe testy whitelisty (odrzucenie `@class` spoza whitelisty) nadal zielone; `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** zmiana formatu `Instant` w AMQP/STOMP (BE-280).
+**Realizacja (2026-12-07):** `RedisConfig`: `allowIfSubType("java.time.")` (z kropką — prefiks pakietu, bez przypadkowego dopasowania np. `java.timex`) oraz przy okazji `java.util.` z kropką (wcześniej `java.util` bez kropki dopuszczało też `java.utilx.*`). `RedisCacheGoldenJsonTest`: test „przypina ograniczenie” zamieniony na round-trip żywy i zamrożony golden z `Instant` w polu `Object`; test negatywny: klasa `java.timex.*` nadal odrzucana; pozostałe testy whitelisty zielone.
+**Zależności:** `Zależy od` BE-277 ✅ (test regresyjny w `RedisCacheGoldenJsonTest`); `Blokuje` brak; powiązane: BE-277 ✅, BE-280 ⬜ (ten sam obszar serializacji; zadania niezależne).
+
+### BE-280 – Ujednolicenie formatu `Instant` w AMQP i STOMP (ISO-8601) z oknem dual-read
+
+**Typ:** Refactor / Contract (Backend, AMQP + WebSocket)
+**Priorytet:** P3
+**Złożoność:** S
+**Zależy od:** BE-277 ✅, BE-286 ✅ (migracja na Spring Boot 4 / Jackson 3; warunek „po upgrade’ie” spełniony 2026-12-07), FE-187 ✅ (klient tolerancyjny na oba formaty)
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07: realizować z oknem dual-read (założony 2026-12-06; wynik BE-277)
+**Blokuje:** brak; powiązane: BE-277 ✅, BE-279, FE-187
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji; BE-264 i BE-203 — odpowiednio EPIC-33 / EPIC-32 — należą do tego samego cyklu „pakietów przed upgrade’em”; EPIC-33 wybrany, bo kontrakty chronione przez ticket — koperty Redis/HMAC, fan-out WS, AMQP — to wire format między instancjami podczas rolling deploy, czyli wprost skalowanie poziome; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Decyzja właściciela (2026-12-07):** REALIZOWAĆ z oknem dual-read: konsumenci AMQP czytają oba formaty (liczba i ISO-8601), producenci AMQP i STOMP wysyłają ISO-8601; pliki golden aktualizowane świadomie (`-Dgolden.update=true` + przegląd `git diff`); opcjonalnie usunięcie `@class` z `CALL_INCOMING.lastContacts[]`. Warunek „po upgrade’ie” spełniony (BE-286 ✅, FE-187 ✅).
+
+**Opis:** AMQP wysyła `Instant` jako double w notacji wykładniczej (utrata nanosekund; w tym samym komunikacie `statusSince` jest ISO), STOMP jako liczbę epoch-seconds. Dziś żaden konsument nie korzysta z precyzji (jedyny: `RecordingServiceImpl.buildS3Key` formatuje tylko rok/miesiąc). Docelowo jeden format ISO-8601 z oknem przejściowym, w którym konsumenci czytają oba formaty. Opcjonalnie usunąć `@class` z payloadu WS (`CALL_INCOMING.lastContacts[]`).
+
+**Kryteria akceptacji:**
+- [ ] AMQP i STOMP serializują `Instant` jako ISO-8601; okno przejściowe z dual-read po stronie konsumentów AMQP (rolling deploy) i frontendu (FE-187)
+- [ ] Pliki golden WS/AMQP świadomie zaktualizowane przez `-Dgolden.update=true` z przeglądem `git diff` i opisem decyzji
+- [ ] (opcjonalnie) brak `@class` w payloadzie WS `CALL_INCOMING.lastContacts[]`
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** sama migracja na Jackson 3; zmiana formatu REST (już ISO).
+**Zależności:** `Zależy od` BE-277 ✅, BE-286 ✅, FE-187; `Blokuje` brak.
+
+### BE-276 – Audyt natywnych zapytań z `resultClass` i testy mapowania na prawdziwej bazie
+
+**Typ:** Testing / Audyt (Backend; tylko testy, bez zmian zachowania produkcyjnego)
+**Priorytet:** P2
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-06; założony i zamknięty 2026-12-06; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (f24f9506) i wypchnięty; CR „Review BE-264 + BE-276” 4/5 (1 major: niepełny audyt — zamknięty) → „Re-review BE-264 + BE-276 + BE-278” 4,5/5; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów); frontend poza zakresem pakietu)
+**Blokuje:** brak; powiązane: BE-278 ✅ (znaleziony w tym audycie), BE-277 ✅, BE-264 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `test-suite-expert` (+ `backend-dev-expert`)
+
+**Opis:** Wcześniejszy błąd w retencji (`createNativeQuery(sql, X.class)` + `ClassCastException`; naprawiony wcześniej w commicie 2978f305) mógł się powtarzać w innych miejscach. Hibernate 7 zmienia mapowanie wyników natywnych zapytań, więc przed migracją zinwentaryzowano wszystkie wywołania i przypięto testami na prawdziwej bazie ich mapowanie.
+
+**Zakres (zrealizowany):**
+- Audyt wszystkich 35 wywołań `createNativeQuery(sql, X.class)` w `src/main`: Campaign 8, Contact 8, ScheduledCallback 6, Customer 5, Queue 3, PhoneNumber 2, TenantTwilioConfig 1, TenantAiConfig 1, PhoneRoutingRule 1. Błąd NIE został potwierdzony w żadnym z nich (wszystkie te encje są w `@EntityScan`). Retencja była już naprawiona (2978f305). Audyt ujawnił natomiast brakujące pakiety w `@EntityScan` — osobny ticket BE-278.
+- Testy na prawdziwym Postgresie (Testcontainers + Flyway + rola z RLS), niepuste wyniki, asercje pól (enum PG `ai_provider`, `@Convert`, JSONB, `integer[]`, `TIME`), izolacja tenantów w każdej klasie:
+  - `TenantConfigNativeQueryMappingIntegrationTest`, `QueueNativeQueryMappingIntegrationTest`;
+  - `ScheduledCallbackNativeQueryMappingIntegrationTest` (parametryzowany, 9 metod), `CampaignNativeQueryMappingIntegrationTest` (8 parametryzowanych);
+  - `ContactNativeQueryMappingIntegrationTest`, `CustomerNativeQueryMappingIntegrationTest`;
+  - `PhoneNumberNativeQueryMappingIntegrationTest` (z `PhoneRoutingRule`).
+  - 3 ścieżki Contact pokryte istniejącymi testami (`ContactChannelsSqlParity`, `ContactAsyncLimit`, `SocialContactQueue`).
+- Wspólny `RealHibernateFixture` (sprzątanie per tenant od dzieci, zamykanie pul przy błędzie).
+
+**Kryteria akceptacji:**
+- [x] Zinwentaryzowane wszystkie 35 wywołań `createNativeQuery(sql, X.class)` z wynikiem „błąd niepotwierdzony”
+- [x] Każda grupa zapytań ma test na prawdziwej bazie z niepustym wynikiem i asercjami pól (enum PG, `@Convert`, JSONB, `integer[]`, `TIME`)
+- [x] Izolacja tenantów sprawdzona w każdej klasie testowej (rola z RLS)
+- [x] Zero zmian zachowania produkcyjnego
+- [x] `mvn clean verify` zielone (JDK 21) — BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
+
+**Uwagi do upgrade’u Spring Boot 4 / Hibernate 7:** `@MockBean` → `@MockitoBean`; pakiet dla `EntityScan` w Boot 4; `org.springframework.orm.hibernate5.SpringBeanContainer` → `orm.jpa.hibernate` w Spring 7 (TODO w `JpaTestContext` i `ProductionEntityScan`). Te testy uruchomić jako pierwsze po migracji.
+
+**Nie wchodzi w zakres:** refaktor zapytań na DTO/projekcje; sama migracja.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-278 ✅, BE-277 ✅, BE-264 ✅. Historia: commit 2978f305 (wcześniejsza naprawa w retencji).
+
+### BE-278 – Pełny `@EntityScan`: retention, agentbreak, agentgroup, disposition
+
+**Typ:** Bug / Hardening (Backend, JPA)
+**Priorytet:** P2
+**Złożoność:** S
+**Zależy od:** brak (znaleziony w trakcie audytu BE-276)
+**Status:** ✅ Ukończone (2026-12-06; założony i zamknięty 2026-12-06; gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3), kod zacommitowany (4e1b77d4) i wypchnięty; CR „Re-review BE-264 + BE-276 + BE-278” 4,5/5; dodatkowo recenzent uruchomił `FullApplicationContextStartupTest` (profil prod, pełny kontekst, validate) — przechodzi; `/verify` (2026-12-06): backend `mvn clean verify` (JDK 21) po merge `develop` z pakietem B BUILD SUCCESS, 4629 testów, 0 F / 0 E, 1 skipped (przed merge: 4551 testów))
+**Blokuje:** brak; powiązane: BE-276 ✅, BE-277 ✅, BE-281; najlepiej przed migracją Boot 4 / Hibernate 7
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis (prawdziwa przyczyna wcześniejszego błędu w retencji):** `@EntityScan` w `ContactCenterApplication` nie obejmował `domain.retention`, `domain.agentbreak`, `domain.agentgroup`, `domain.disposition` (8 klas `@Entity`). Skutki:
+- `createNativeQuery(sql, X.class)` mapowało te klasy jak DTO (pozycyjny Lombokowy `@AllArgsConstructor` na surowych wartościach JDBC), stąd `ClassCastException String→Enum`; wcześniejsze wyjaśnienie „winny jest enum” było błędne;
+- `ddl-auto: validate` nie walidował tych 8 tabel.
+
+**Poprawka:**
+- 4 pakiety dodane do `@EntityScan` (`@EnableJpaRepositories` bez zmian, brak wspólnego pakietu bazowego — zob. BE-281);
+- poprawione mylące komentarze w `TenantRetentionPolicyRepository`, `RetentionPurgeLogRepository`, `EmailMessageRepository`;
+- `Object[]` + `mapRow` pozostawione.
+
+**Testy:**
+- `EntityScanCompletenessIntegrationTest`: jedna PU z pełnego skanu, hbm2ddl validate na Flyway; przechodzi; `JpaTestContext.bootLikeProperties()` z strategiami nazewnictwa Boot i dialektem czytanym z `application.yml`.
+- `ManagedEntityNativeQueryCharacterizationIntegrationTest`: encja zarządzana z enumem + AllArgs + `SELECT *` działa; niezarządzana rzuca `ClassCastException`. Punkt decyzyjny po Hibernate 7 — oba scenariusze opisane.
+- `NativeQueryResultClassGuardTest`: `unmanagedEntities()` jest puste, plus kontrola skanera.
+- `ProductionEntityScan` czyta `@EntityScan` refleksją.
+
+**Kryteria akceptacji:**
+- [x] 4 pakiety w `@EntityScan`; `EntityScanCompletenessIntegrationTest` (validate na Flyway) zielony
+- [x] Strażnik `NativeQueryResultClassGuardTest` — brak niezarządzanych encji używanych jako `resultClass`
+- [x] Test charakteryzujący zachowanie zarządzanej i niezarządzanej encji (punkt decyzyjny po Hibernate 7)
+- [x] `FullApplicationContextStartupTest` (profil prod, pełny kontekst) przechodzi
+- [x] `mvn clean verify` zielone (JDK 21) — BUILD SUCCESS, 4629 testów po merge `develop` (przed merge 4551)
+
+**Ryzyko (niskie):** żadne repozytorium, JPQL, persist ani find nie używa tych encji; brak Envers, `@EntityListeners` i cache L2 — zachowanie runtime bez zmian. Zmiana operacyjna: niezgodność kolumn w tych 8 tabelach zatrzymuje start aplikacji zamiast dawać błąd w runtime. Wymaga kolejności „najpierw migracja, potem aplikacja” (już obowiązuje).
+**Nie wchodzi w zakres:** wspólny pakiet bazowy (BE-281); przepisanie `Object[]` + `mapRow`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-276 ✅, BE-277 ✅, BE-281.
+
+### BE-281 – Wspólny pakiet bazowy `com.contactcenter.domain` dla `@EntityScan` i `@EnableJpaRepositories`
+
+**Typ:** Refactor (Backend, konfiguracja JPA)
+**Priorytet:** P3
+**Złożoność:** XS
+**Zależy od:** BE-278 ✅
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak; powiązane: BE-278 ✅, BE-276 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (przygotowanie do migracji, pakiet przed upgrade A; ten sam cykl „pakietów przed upgrade’em” co BE-264 i BE-277 — BE-264 ma własne pole Epic = EPIC-33, więc nowe tickety trafiają tam, gdzie leży BE-264 i BE-277; brak osobnego epiku „dług techniczny/testy”)
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Ręcznie utrzymywana lista pakietów w `@EntityScan` / `@EnableJpaRepositories` spowodowała całą klasę błędów (BE-278). Propozycja: jeden pakiet bazowy dla obu adnotacji. Przed regresją chroni strażnik z BE-278 (`NativeQueryResultClassGuardTest`). Uwaga na tryb ścisły Spring Data (JPA + Redis): sprawdzić, że repozytoria Redis nie są przechwytywane przez skan JPA. Najlepiej w trakcie lub po migracji Boot 4.
+
+**Kryteria akceptacji:**
+- [x] `@EntityScan` i `@EnableJpaRepositories` używają jednego pakietu bazowego (bez ręcznej listy podpakietów)
+- [x] Repozytoria Redis nie są wykrywane przez skan JPA (brak ostrzeżeń trybu ścisłego); aplikacja startuje
+- [x] `NativeQueryResultClassGuardTest`, `EntityScanCompletenessIntegrationTest` i `FullApplicationContextStartupTest` zielone
+- [x] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** zmiana struktury pakietów domeny.
+**Realizacja (2026-12-07):** `ContactCenterApplication`: stała `DOMAIN_BASE_PACKAGE = "com.contactcenter.domain"` użyta w `@EntityScan` i `@EnableJpaRepositories` (zamiast list 17 i 6 pakietów). `NativeQueryResultClassGuardTest` rozszerzony do 4 przypadków (wszystkie encje i repozytoria Spring Data leżą pod `domain`; obie adnotacje wskazują dokładnie ten pakiet bazowy); `ProductionEntityScan` zaktualizowany. Brak nowych encji i beanów; repozytoria Redis nie są przechwytywane przez skan JPA (start aplikacji i `FullApplicationContextStartupTest` zielone).
+**Zależności:** `Zależy od` BE-278 ✅; `Blokuje` brak; powiązane: BE-276 ✅ (strażnik `NativeQueryResultClassGuardTest`), BE-286 ✅ (warunek „w trakcie/po migracji Boot 4” spełniony).
+
+### BE-282 – Tag `outcome` w `dialer.orphaned_dialing.reaped` i reguła `COMPLETED` dla utraconego webhooka (follow-up BE-267)
+
+**Typ:** Refactor / Hardening (Backend, dialer / reaper)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-267 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-06; follow-up BE-267 (b)/(c), paczka 2 przed upgrade)
+**Blokuje:** brak; powiązane: BE-267 ✅, BE-232 ✅ (lookup połączenia Twilio — dziś tylko telemetria), BE-266 ✅, BE-265 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Opis:** Dwie rzeczy świadomie pominięte w BE-267. (1) Tag `outcome` w metryce `dialer.orphaned_dialing.reaped` (rozróżnienie „po połączeniu” vs „bez kontaktu”): źródło `callback_completed` z `RELEASE_AFTER_FINISHED_CALLBACK_SQL` zwraca dziś tylko `record_id` — trzeba `RETURNING` z dodatkowym `EXISTS`, zmiany sygnatury `recordDialingReaped` i testów reapera; tag podwoi serie per `source`, więc wdrażać tylko jeśli dashboardy tego potrzebują. (2) Reguła `COMPLETED` zamiast `NO_ANSWER` dla rekordu z kontaktem zamkniętym dawniej niż próg i utraconym webhookiem — dopiero gdy pojawi się wiarygodny sygnał odebrania (np. lookup Twilio z BE-232 awansowany z telemetrii do źródła prawdy albo `answered_at` ustawiane niezależnie od webhooka).
+
+**Kryteria akceptacji:**
+- [ ] Decyzja produktowa/techniczna o źródle sygnału odebrania zapisana w notatce (bez sygnału — ticket zamknięty jako 🚫 N/A)
+- [ ] Jeśli tag `outcome`: zamknięty zbiór wartości (whitelist jak `source` w `LockSkipMetrics`), test `LockSkipMetricsTest`, kompatybilność sumowania po `source`
+- [ ] Jeśli reguła `COMPLETED`: test integracyjny na prawdziwym Postgresie; brak ponownego dzwonienia w żadnym wariancie; późny webhook nadal poprawia wynik (BE-266)
+- [ ] `mvn verify -pl app` zielone (JDK 21)
+
+**Ryzyka:** (R1) fałszywe `COMPLETED` trwale zamyka nieodebrany numer; (R2) wzrost kardynalności metryk.
+**Nie wchodzi w zakres:** indeks DB-106, idempotencja `initiateCall` (BE-232 ✅).
+**Zależności:** `Zależy od` BE-267 ✅; `Blokuje` brak; powiązane: BE-232 ✅, BE-266 ✅.
+
+### BE-283 – `VoiceLoadSnapshot` jako osobny parametr silnika routingu zamiast komponentu rekordu `RoutingRequest` (follow-up BE-240, A1)
+
+**Typ:** Refactor (Backend, routing)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-240 ✅
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak; powiązane: BE-240 ✅, BE-230 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** Stanowy, mutowalny `VoiceLoadSnapshot` jako komponent rekordu `RoutingRequest` psuje semantykę wartości (`equals/hashCode` porównują snapshot przez tożsamość, `toString()` zawiera obiekt). Dziś nic na tym nie polega, ale to pułapka. Przekazać snapshot osobnym parametrem (`RoutingEngine#findBestAgent(request, snapshot)`) i usunąć konstruktor 10-arg `RoutingRequest`, używany już tylko w `DefaultRoutingEngineTest:541`.
+
+**Kryteria akceptacji:**
+- [x] `RoutingRequest` nie zawiera stanowego snapshotu; `findBestAgent` przyjmuje go osobno
+- [x] Usunięty konstruktor 10-arg (i inne nieużywane konstruktory „legacy”); testy przepięte
+- [x] `RoutingPassVoiceLoadQueryCountTest`, `DefaultRoutingEngineTest*`, `RoutingService*Test` zielone; liczba zapytań na przebieg bez zmian (1)
+- [x] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** zmiana semantyki snapshotu (S7) i strażnika pod lockiem.
+**Realizacja (2026-12-07):** `VoiceLoadSnapshot` usunięty z rekordu `RoutingRequest` (wraz z konstruktorem 10-arg i `withVoiceLoadSnapshot`). `RoutingEngine#findBestAgent(request, VoiceLoadSnapshot)` jest jedyną metodą interfejsu — wariant 1-arg (default) usunięty po review (pułapka mocków: mock nie wywołuje default). `DefaultRoutingEngineTest`: helper `find(request)`. Semantyka BE-240 bez zmian — 1 sonda `VOICE_LOAD` na przebieg (`RoutingPassVoiceLoadQueryCountTest` zielony).
+**Zależności:** `Zależy od` BE-240 ✅, BE-289 ✅ (warunek „PO upgrade’zie” spełniony); `Blokuje` brak; powiązane: BE-230 ✅.
+
+### BE-284 – Martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (follow-up BE-240)
+
+**Typ:** Refactor (Backend)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** XS
+**Zależy od:** BE-240 ✅
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak; powiązane: BE-240 ✅, BE-230 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `backend-dev-expert`
+
+**Opis:** `contact.channel` jest `NOT NULL` od V007 (`chk_contact_channel` V025), więc warunek `(channel = 'PHONE' OR channel IS NULL)` w `ContactRepository#existsActivePhoneContactByAgent` zawiera martwą gałąź — jak ta usunięta w BE-240 z `OccupiedSlot`. Zawęzić do `channel = 'PHONE'`, zachowując zgodność z indeksem częściowym V151 i testem parytetu `ContactChannelsSqlParityIntegrationTest`.
+
+**Kryteria akceptacji:**
+- [x] Predykat bez `OR channel IS NULL`; testy `AgentVoiceExclusivity*IntegrationTest` zielone
+- [x] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** zmiany semantyki wyłączności głosowej.
+**Realizacja (2026-12-07):** `ContactRepository#existsActivePhoneContactByAgent`: predykat zawężony do `channel = 'PHONE'` (usunięta martwa gałąź `OR channel IS NULL`; `contact.channel` NOT NULL od V007). Zgodność z indeksem częściowym V151 i parytetem `ContactChannelsSqlParityIntegrationTest` zachowana; `AgentVoiceExclusivity*IntegrationTest` zielone.
+**Zależności:** `Zależy od` BE-240 ✅; `Blokuje` brak; powiązane: BE-230 ✅, DB-100 ✅ (indeks częściowy V151).
+
+---
+
+## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
+
+**Ukończone 10/12** · ✅ 10 · 🔧 2 · ⬜ 0 · 🚫 0
+
+**Cel:** jeden testowy numer telefonu, polski agent ElevenLabs podłączony do naszego Twilio przez „register-call” (backend zwraca TwiML otrzymany z ElevenLabs), z eskalacją do kolejki konsultantów i kontekstem rozmowy widocznym dla konsultanta. Źródła: `documentation/elevenlabs/elevenlabs-integration-analysis.md`, dokumentacja register-call (https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/register-call.md). Tickety: BE-301..BE-310, BE-312, BE-313 oraz FE-190, FE-191. Błąd ponowionego `/voice` znaleziony w BE-309 prowadzony poza epikiem: BE-317. **Bez zmian schematu DB** (brak ticketów w `TASKS-DATABASE.md`).
+
+**Kolejność:** BE-302 (część A) → **BE-301 (spike, bramka go/no-go)** → BE-304 → BE-305 → BE-306 → BE-308; BE-304 + BE-305 → BE-307; BE-306 → FE-190; BE-307 → BE-313 → FE-191 (rozszerzenie z 2026-12-08, nie blokuje BE-310); BE-309 po BE-305..308; BE-310 na końcu. BE-303 można robić równolegle od początku. **Przy NO-GO w BE-301 pozostałe tickety (poza BE-303) nie startują.**
+
+**Kryteria sukcesu PoC — PROPOZYCJE do akceptacji właściciela** (pomiar w BE-310, próba: min. 30 rozmów, min. 3 osoby, w tym z telefonu komórkowego w hałasie):
+
+| Obszar | Metryka | Proponowany próg |
+|---|---|---|
+| Rozpoznawanie mowy (PL) | poprawnie rozpoznana intencja rozmówcy | ≥ 90% rozmów |
+| Rozpoznawanie mowy (PL) | WER na skrypcie zdań referencyjnych (transkrypt vs skrypt) | ≤ 15% |
+| Opóźnienie | od końca wypowiedzi klienta do początku odpowiedzi bota (pomiar z nagrania) | mediana ≤ 1,2 s, p95 ≤ 2,5 s |
+| Liczby i daty | poprawny odczyt przez bota (min. 40 próbek: kwoty z groszami, daty, godziny, numery telefonów i zamówień) | ≥ 95%, 0 błędów w kwotach |
+| Liczby i daty | poprawne rozpoznanie liczb dyktowanych przez klienta | ≥ 90% |
+| Przekazanie | klient w konferencji, konsultant odbiera, audio w obie strony | ≥ 19 z 20 prób, 0 zerwanych połączeń |
+| Przekazanie | czas od wywołania `escalate` do muzyki/komunikatu oczekiwania | ≤ 3 s |
+| Kontekst | powód, streszczenie i zebrane dane widoczne u konsultanta przy odebraniu | 100% udanych przekazań |
+| Awaria dostawcy | rozmowa trafia do kolejki przy niedostępnym ElevenLabs | 100% prób |
+| Koszt | ElevenLabs + LLM, bez Twilio | ≤ 0,15 USD/min i ≤ 0,50 USD na rozmowę 3 min |
+
+**Poza zakresem PoC:** konfiguracja ElevenLabs per tenant w DB (wzorzec `tenant_ai_config`) i UI administracyjne; więcej niż jeden tenant; kampanie wychodzące; chatbot (social/WWW); mailbot; nowy typ węzła w edytorze IVR; nagrywanie części rozmowy z botem w naszym S3; webhook `post_call_audio`; raporty i statystyki bota; zmiany w logice statusów końcowych kontaktu; limity równoległości; Zero Retention Mode / rezydencja UE; produkcyjne wdrożenie. **PoC wyłącznie na danych testowych (syntetycznych)** — żadnych rozmów z prawdziwymi klientami. Wyświetlanie transkryptu w szczegółach kontaktu włączone do zakresu 2026-12-08 (BE-313, FE-191). Konfiguracja per tenant i limity równoległości (wyłączone z PoC): EPIC-35 (BE-318…BE-333).
+
+**Ustalenia z weryfikacji kodu (2026-12-07), istotne dla zakresu:**
+- `ContactQueuedMessage.ivrVariables` **nie ma żadnego konsumenta** (poza testem `IvrEngineServiceTest`). Wbrew założeniu z analizy samo wypełnienie tego pola nie pokaże kontekstu konsultantowi → BE-306 zapisuje kontekst w `contact_event`, FE-190 go wyświetla.
+- Agent Desktop nie pokazuje dziś transkryptu ani kontekstu IVR; `contact-detail-modal` pokazuje z etapów tylko nazwy (drzewo, kolejka, agent, cel transferu).
+- Prefiks `/api/webhooks/` jest już publiczny w `SecurityConfig` (`/api/webhooks/**`), `PublicPathsConfig.PUBLIC_PREFIXES` i `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT`. Endpointy PoC pod `/api/webhooks/elevenlabs/**` nie wymagają nowych wpisów (tylko testów).
+- `nginx/nginx-local-demo.conf`: `location ^~ /api/webhooks/` ma `client_max_body_size 1m`.
+
+### BE-301 – Spike: przekierowanie trwającej rozmowy ze strumienia ElevenLabs do konferencji `contact-{contactId}` (bramka go/no-go)
+
+**Typ:** Spike
+**Priorytet:** Must Have
+**Złożoność:** S (limit czasu: 2 dni)
+**Zależy od:** BE-302 (tylko część A)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): GO, 5/5 prób, notatka `documentation/elevenlabs/poc-spike-redirect.md`; czas do usłyszenia komunikatu niezmierzony (→ BE-310)
+**Blokuje:** BE-304, FE-190 (pośrednio cały dalszy łańcuch EPIC-34)
+**Agent:** `backend-dev-expert` (rozmowy testowe wykonuje właściciel)
+
+**Opis:** Największe ryzyko PoC. Skryptem jednorazowym (poza kodem produkcyjnym, np. mały serwer zwracający TwiML z register-call + wywołanie Twilio REST) sprawdzić, czy trwające połączenie obsługiwane przez ElevenLabs można przenieść do konferencji Twilio i dołączyć do niej drugą osobę.
+
+- **Wariant 1:** `Calls(customerCallSid).update(twiml = <Dial><Conference>contact-{id}</Conference></Dial>)` w trakcie rozmowy z botem (TwiML jak `IvrEngineServiceImpl#buildWaitInConferenceTwiml`).
+- **Wariant 2 (zapasowy):** dopisanie `<Redirect>` za `<Connect>` w TwiML z ElevenLabs i zakończenie strumienia po stronie ElevenLabs (np. narzędziem kończącym rozmowę); nasz endpoint zwraca TwiML konferencji.
+
+**Do zweryfikowania (nie zakładać):** jaki dokładnie TwiML zwraca register-call i czy można go modyfikować; czy REST `update` na takim połączeniu działa; czy Twilio wykonuje czasowniki po `<Connect>` po zamknięciu strumienia; co dzieje się z konwersacją ElevenLabs po przekierowaniu (powód zakończenia, czy i kiedy przychodzi post-call webhook); czy agent zdąży wypowiedzieć zapowiedź przed przekierowaniem; adres HTTP endpointu register-call (dokumentacja pokazuje tylko wywołania SDK).
+
+**Kryteria akceptacji:**
+- [ ] Wariant 1 lub 2: 5 z 5 prób kończy się dwukierunkowym audio w konferencji, bez zerwania połączenia klienta
+- [ ] Zmierzony czas od żądania przekierowania do usłyszenia komunikatu oczekiwania
+- [ ] Odpowiedzi na wszystkie punkty „do zweryfikowania” zapisane w `documentation/elevenlabs/poc-spike-redirect.md` (z zanonimizowanym przykładem TwiML, bez kluczy i tokenów)
+- [ ] Wskazany wariant dla BE-306/BE-308 i kolejność operacji (przekierowanie vs publikacja do kolejki)
+- [ ] Jawna decyzja **GO / NO-GO** zaakceptowana przez właściciela; przy NO-GO krótka ocena alternatyw (natywna integracja Twilio, SIP trunk) i zatrzymanie EPIC-34
+
+**Definicja ukończenia (DoD):** notatka ze spike'a i decyzja właściciela; kod spike'a nie trafia do `backend/`.
+**Zależności:** `Zależy od` BE-302 (część A); `Blokuje` BE-304, FE-190.
+
+### BE-302 – Kroki ręczne właściciela: konto ElevenLabs, agent PL, tunel HTTPS, numer testowy
+
+**Typ:** Infrastructure (ręczne, właściciel)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** 🔧 W toku (EPIC-34): części A i B skonfigurowane 2026-12-08 (w tym post-call webhook); brakuje zapisania planu, limitu równoległych rozmów i aktualnych stawek
+**Blokuje:** BE-301 (część A), BE-310 (całość)
+**Agent:** właściciel (pomocniczo `backend-dev-expert`; instrukcję krok po kroku można wygenerować skillem `mattpocock-skills:wizard`)
+
+**Część A (przed spike'iem):**
+1. Konto ElevenLabs i wybór planu; klucz API (minimalne uprawnienia, jeśli plan pozwala).
+2. Agent testowy: język polski, polski głos, model TTS i LLM obsługujące polski (dostępność polskiego w STT czasu rzeczywistego i ustawieniach agenta — **do weryfikacji**).
+3. Audio **μ-law 8000 Hz** w obu miejscach: wyjście TTS (sekcja Voice) i format wejściowy (sekcja Advanced).
+4. Pierwsza wiadomość agenta: informacja, że rozmówca rozmawia z AI i że rozmowa jest nagrywana/przetwarzana (przed jakąkolwiek interakcją).
+5. Publiczny tunel HTTPS do lokalnego demo (ngrok, `DEPLOYMENT.md` część C) i `APP_BASE_URL`.
+6. Numer testowy Twilio z Voice URL `…/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` **oraz Status Callback** `…/api/telephony/webhook/twilio?tenantId=<tenant PoC>` (POST) na **globalnym** koncie Twilio (patrz BE-303; Status Callback wymagany od BE-306, `DEPLOYMENT.md` 31.1).
+
+**Część B (przed testami E2E):**
+7. Narzędzie webhook `escalate` → `POST {APP_BASE_URL}/api/webhooks/elevenlabs/tools/escalate`, nagłówek z sekretem typu „Secret”; parametry: `reason`, `summary`, `collected_data`, oraz identyfikator sesji ze zmiennej dynamicznej (BE-305/306).
+8. Post-call webhook (tylko `post_call_transcription`, **bez** `post_call_audio`) → `{APP_BASE_URL}/api/webhooks/elevenlabs/post-call`; zapisać sekret podpisu.
+9. Prompt agenta: scenariusz testowy z liczbami i datami oraz reguły, kiedy eskalować; ustawić krótką retencję konwersacji, jeśli plan pozwala.
+10. W aplikacji (istniejące UI): drzewo IVR z węzłem `VOICEBOT` (ze wskazaną kolejką), reguła routingu numeru testowego na to drzewo, konsultant testowy w kolejce.
+
+**Sekrety:** wyłącznie w zmiennych środowiskowych. `.env.local-demo` jest śledzony przez git — **nie wpisywać tam kluczy**; użyć osobnego, ignorowanego pliku (BE-304).
+
+**Kryteria akceptacji:**
+- [ ] Część A wykonana; rozmowa z agentem po polsku działa w panelu ElevenLabs
+- [ ] Część B wykonana; ID agenta i nazwy zmiennych środowiskowych przekazane wykonawcom (bez wartości sekretów w repozytorium i czacie)
+- [ ] Zapisany plan, limit równoległych rozmów i aktualne stawki (strona cennika miała promocję do 15 grudnia)
+
+**Definicja ukończenia (DoD):** konfiguracja potwierdzona przez właściciela.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-301 (A), BE-310.
+
+### BE-303 – Weryfikacja `X-Twilio-Signature` dla tenanta PoC (warunek wystawienia tunelu)
+
+**Typ:** Bug / Security (weryfikacja)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): poprawka i testy w PR #109; na żywo połączenia przychodzące przechodzą z `TWILIO_SIGNATURE_VALIDATION_ENABLED=true`, a `/voice`, status, `/conference`, `/recording` bez podpisu lub ze złym podpisem zwracają 403
+**Blokuje:** BE-310
+**Agent:** `debug-specialist` (ewentualna poprawka: `backend-dev-expert`)
+
+**Opis:** `TwilioWebhookController#validateTwilioSignature` weryfikuje podpis wyłącznie globalnym `twilioProperties.getAuthToken()`. Zakres tylko w takim stopniu, w jakim dotyczy tenanta PoC.
+
+**Do zweryfikowania (nieodtworzone w działającym systemie):**
+1. Czy tenant PoC / numer testowy działa na koncie globalnym (brak własnego `tenant_twilio_config` lub to samo konto).
+2. Czy w lokalnym demo walidacja jest włączona (`TWILIO_SIGNATURE_VALIDATION_ENABLED`; profil `dev` ją wyłącza).
+3. Metoda buduje URL jako `appBaseUrl + getRequestURI()`, czyli **bez query stringa**. Według udokumentowanego algorytmu Twilio podpis obejmuje pełny URL z query stringiem — jeśli to się potwierdzi, webhooki z `?tenantId=` są przy włączonej walidacji odrzucane.
+
+**Kryteria akceptacji:**
+- [ ] Punkty 1–3 rozstrzygnięte testem (wektor podpisu z SDK Twilio lub prawdziwe żądanie przez tunel)
+- [ ] Połączenie na numer testowy przechodzi z **włączoną** walidacją podpisu; żądanie bez podpisu lub ze złym podpisem → 403
+- [ ] Jeśli potwierdzony punkt 3: poprawka i test regresyjny dla endpointów `/voice`, `/status`, `/conference`, `/recording`
+- [ ] Obsługa tokenu per tenant **nie** wchodzi w zakres — jeśli PoC jej wymaga, zgłosić właścicielowi i założyć osobny ticket
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), wynik zapisany w tickecie.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-310.
+
+### BE-304 – Konfiguracja PoC (flaga, tenant, sekrety z env) i klient register-call
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-301 (GO)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i uruchomienie w lokalnym demo. Konfiguracja: `DEPLOYMENT.md` 31.1
+**Blokuje:** BE-305, BE-307
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ElevenLabsPocProperties` (`elevenlabs.poc.*`): `enabled` (domyślnie `false`), `tenant-id`, `agent-id`, `api-key`, `tool-secret`, `webhook-secret`, `base-url`, timeouty; wszystko z env w `application.yml` i przekazane do kontenera w `docker-compose.local-demo.yml`. Klient HTTP `ElevenLabsClient#registerCall(from, to, direction=inbound, dynamicVariables)` zwracający TwiML (`conversation_initiation_client_data.dynamic_variables`). Dokładny URL i nazwę nagłówka autoryzacji potwierdzić z BE-301.
+
+**Kryteria akceptacji:**
+- [ ] Przy `enabled=false` zachowanie aplikacji bez zmian, a endpointy `/api/webhooks/elevenlabs/**` zwracają 404
+- [ ] `enabled=true` z brakującym `tenant-id`/`agent-id`/sekretem → czytelny błąd startu (lub ERROR i wyłączona funkcja — jeden wariant, udokumentowany)
+- [ ] Connect timeout ≤ 2 s, read timeout ≤ 4 s, bez automatycznych ponowień (Twilio czeka na odpowiedź webhooka)
+- [ ] Odpowiedź inna niż 2xx, pusta lub nie będąca TwiML (`<Response>`) → typowany wyjątek
+- [ ] Klucze i sekrety nie trafiają do logów, gita ani odpowiedzi API; `.env.elevenlabs.local` dodany do `.gitignore` i opisany jako drugi `--env-file`; wartości w `.env.local-demo` bez zmian
+
+**Definicja ukończenia (DoD):** testy jednostkowe klienta (stub HTTP), code review.
+**Zależności:** `Zależy od` BE-301; `Blokuje` BE-305, BE-307.
+
+### BE-305 – Wejście IVR: węzeł `VOICEBOT` obsługiwany przez ElevenLabs register-call
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-304
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): na żywo działa przez menu IVR; fallback z BE-308 wdrożony i sprawdzony
+**Blokuje:** BE-306, BE-307, BE-308, BE-309
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `IvrEngineServiceImpl` (gałąź `VOICEBOT` w `buildTwimlForNode`): gdy flaga włączona i tenant = tenant PoC, zamiast `<Record>` (Whisper) wywołać register-call i zwrócić jego TwiML. Bez nowego typu węzła i bez zmian w edytorze IVR; kolejka docelowa eskalacji = `queueId` węzła. Zapisać w Redis sesję bota (losowy token sesji → `tenantId`, `contactId`, `callSid`, `queueId`; TTL ≥ 24 h, bo post-call webhook może być ponawiany) i przekazać token jako zmienną dynamiczną. Otworzyć etap `VOICEBOT` (`ContactEventService#openVoicebot`).
+
+**Uwagi:** `handleVoiceWebhook` czyści `TenantContext` przed uruchomieniem IVR — ustawiać kontekst jawnie tam, gdzie wymaga go zapis. `buildTwimlForNode` dokleja prompt przez `replace("<Response>", …)` — sprawdzić, czy działa na TwiML z ElevenLabs. Do Redis i zmiennych dynamicznych nie wkładać sekretów.
+
+**Kryteria akceptacji:**
+- [ ] Połączenie na numer testowy tenanta PoC słyszy agenta ElevenLabs, w tym informację o AI i nagrywaniu
+- [ ] Kontakt ma status `IVR` i otwarty etap `VOICEBOT`; sesja połączenia zarejestrowana w adapterze
+- [ ] Inni tenanci i wyłączona flaga: dotychczasowa ścieżka `<Record>`/Whisper bez zmian
+- [ ] Brak `contactId` (tryb degraded) → fallback z BE-308 zamiast rozmowy z botem
+- [ ] Węzeł bez `queueId` → fallback do domyślnej kolejki przy eskalacji, z logiem WARN
+
+**Definicja ukończenia (DoD):** testy jednostkowe, code review.
+**Zależności:** `Zależy od` BE-304; `Blokuje` BE-306, BE-307, BE-308, BE-309.
+
+### BE-306 – Narzędzie `escalate`: uwierzytelniony, idempotentny endpoint przekazujący do kolejki
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-305
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review, na żywo 3 eskalacje do panelu agenta (odebranie, hold, zakończenie, kontakt `COMPLETED`, kontekst w `contact_event`). Znane ograniczenia: L2 (ponowienia tylko w pamięci), L3; niesprawdzone na żywo: ścieżka `unconfirmed` (widoczność konferencji `init`) i porzucenie w kolejce. Poprawki po code review nie miały drugiego przeglądu. B4 w BE-307
+**Blokuje:** BE-308, BE-309, BE-310, FE-190
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/webhooks/elevenlabs/tools/escalate`. Uwierzytelnienie: sekret w nagłówku, porównanie w stałym czasie. `tenantId` i `contactId` **wyłącznie** z sesji bota w Redis (nigdy z body); sesja musi należeć do tenanta PoC. `TenantContext.setTenantId` jawnie, `clear()` w `finally`; zapisy przez repozytoria `TenantAwareRepository`.
+
+Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie połączenia do konferencji `contact-{contactId}` klientem Twilio tenanta (nowa metoda w `TwilioTelephonyAdapter`, TwiML wspólny z `buildWaitInConferenceTwiml`, bez duplikowania), (3) `contactService.updateQueueId` (`IVR` → `QUEUED`), (4) `closeVoicebot`, `closeIvr`, `openQueue`, (5) publikacja `ContactQueuedMessage` (`ivrVariables` wypełnić dla spójności, choć nikt go nie czyta).
+
+**Kontrakt kontekstu** (metadata etapu `VOICEBOT`, JSONB, bez migracji; scalenie metadanych wymaga nowej metody w `ContactEventService`): `bot_provider="ELEVENLABS"`, `handoff_reason` (≤ 500 zn.), `handoff_summary` (≤ 2000 zn.), `collected_data` (mapa string→string, ≤ 20 kluczy, wartość ≤ 200 zn.), `outcome="ESCALATED"`. Dane trafiają przy eskalacji, bo post-call webhook może przyjść dopiero po odebraniu przez konsultanta.
+
+**Uwaga RODO:** w migracjach nie znaleziono anonimizacji `contact_event.metadata` (do weryfikacji) — dlatego PoC tylko na danych testowych; wymóg przed wersją produkcyjną.
+
+**Z code review BE-304/305 (B4, `CR-BACKEND.md`):** po zakończeniu rozmowy w bocie etapy `IVR` i `VOICEBOT` zostają otwarte (obsługa ENDED w `TwilioTelephonyAdapter` zamyka tylko AGENT/HOLD/QUEUE), a kontakt dostaje `ABANDONED`. BE-307 przewiduje zamknięcie tylko `VOICEBOT` — zamknięcie `IVR` też trzeba uwzględnić. Nowe beany i kontrolery PoC oznaczać `@ConditionalOnElevenLabsPoc` (nie `@ConditionalOnProperty`).
+
+**Kryteria akceptacji:**
+- [ ] Brak lub zły sekret → 401; nieznana/wygasła sesja → 404; sesja innego tenanta → odrzucona; w żadnym z tych przypadków brak skutków ubocznych
+- [ ] Udana eskalacja: klient w konferencji, kontakt `QUEUED`, konsultant dostaje `CONTACT_ASSIGNED`, rozmowa dwukierunkowa
+- [ ] Powtórne i równoległe wywołanie dla tej samej sesji → ta sama odpowiedź sukcesu, dokładnie jedno przekierowanie i jedna publikacja (blokada atomowa w Redis)
+- [ ] Błąd przekierowania Twilio → brak publikacji do kolejki, możliwa ponowna próba, odpowiedź pozwalająca botowi poinformować klienta
+- [ ] Błąd po udanym przekierowaniu nie zostawia klienta w konferencji bez wpisu w kolejce (ponowienie lub kolejka domyślna)
+- [ ] Callback zakończenia konferencji i `StatusCallback` działają jak dla zwykłego połączenia (porzucenie → `ABANDONED`)
+- [ ] Prefiks pokryty istniejącymi wpisami w `SecurityConfig` i `PublicPathsConfig`; `PublicPathsSecurityConsistencyMvcTest` zielony i test: żądanie bez JWT dochodzi do kontrolera
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-305; `Blokuje` BE-308, BE-309, BE-310, FE-190.
+
+### BE-307 – Post-call webhook: weryfikacja `ElevenLabs-Signature`, transkrypt i `contact_event`, limit nginx
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-304, BE-305
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review (poprawki bez drugiego przeglądu), `/verify` i próba na żywo: prawdziwa dostawa z poprawnym podpisem → 200, jeden transkrypt (pl), metadane etapu `VOICEBOT` zapisane, `outcome=COMPLETED_BY_BOT` i status `COMPLETED` bez zmian. Algorytm: HMAC-SHA256 z `<t>.<surowe body>`, nagłówek `t=...,v0=...`, tolerancja 30 min. Konfiguracja: `DEPLOYMENT.md` 31.1. Po próbie na żywo: znaczniki TTS (np. `[slow]`) są usuwane z wypowiedzi bota przed zapisem transkryptu
+
+**Otwarte (nie sprawdzone w próbie na żywo, do BE-310):** (P3-2) czy ponowienie ElevenLabs jest podpisane nowym `t` (jeśli nie, ponowienia po 30 min dostaną 401); (P3-3) bez transkrypcji nagrania podsumowanie AI rozmowy z konsultantem powstaje z samej części botowej (`AiSummaryServiceImpl.extractContent`); zmierzyć rozmiar payloadu 10-minutowej rozmowy względem limitu 2 MB (413 nie jest ponawiane).
+**Blokuje:** BE-309, BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/webhooks/elevenlabs/post-call`. Weryfikacja podpisu na **surowym** body przed parsowaniem, z kontrolą wieku znacznika czasu. **Formuła HMAC i tolerancja — do weryfikacji** (strona dokumentacji post-call webhooks ich nie opisuje, odsyła do SDK): ustalić na podstawie kodu oficjalnego SDK i potwierdzić prawdziwą dostawą; nie implementować z pamięci. Korelacja przez token sesji z `data.conversation_initiation_client_data.dynamic_variables`. Zapis: transkrypt (z oznaczeniem mówcy) przez `ContactService#saveTranscription(..., "pl")`; do metadanych etapu `VOICEBOT`: `conversation_id`, `call_duration_secs`, `cost` (jednostkę zweryfikować), powód zakończenia. Etapy `VOICEBOT` i `IVR` zamyka już BE-312 (B4 z code review BE-304/305); rozmowa zakończona przez bota ma `outcome="COMPLETED_BY_BOT"` — nie nadpisywać. Metadane scalać przez `ContactEventService#mergeVoicebotMetadata` (BE-306) i nie nadpisywać `outcome="ESCALATED"`.
+
+**nginx:** dedykowane `location ^~ /api/webhooks/elevenlabs/` w `nginx/nginx-local-demo.conf` z `client_max_body_size 2m` (propozycja; zmierzyć realny rozmiar dla 10-minutowej rozmowy) i taki sam limit w aplikacji. Audio webhook pozostaje wyłączony.
+
+**Uwagi:** nagranie konferencji jest później transkrybowane i zapisywane jako osobny wiersz (`TwilioRecordingDownloadServiceImpl`); odczyt bierze najnowszy — spóźnione ponowienie webhooka nie może przesłonić transkryptu rozmowy z konsultantem (deduplikacja). Bez eskalacji kontakt `IVR` po rozłączeniu dostanie prawdopodobnie `ABANDONED` — znane ograniczenie PoC, tylko udokumentować.
+
+**Kryteria akceptacji:**
+- [ ] Zły/brakujący podpis lub przeterminowany znacznik → 401, nic nie zapisane
+- [ ] Poprawna dostawa → 200, transkrypt i metadane zapisane pod właściwym tenantem (kontekst ustawiony jawnie)
+- [ ] Ta sama `conversation_id` dostarczona dwukrotnie → 200 i brak duplikatu
+- [ ] `post_call_audio` i nieznane typy → 200 bez zapisu; nieznane pola payloadu nie powodują błędu; nieznana sesja → 200 z logiem WARN
+- [ ] Body ponad limit → 413; treść transkryptu nie trafia do logów
+- [ ] Prefiks publiczny pokryty w obu listach (jak BE-306); `nginx -t` przechodzi
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-304, BE-305; `Blokuje` BE-309, BE-310.
+
+### BE-308 – Fallback: niedostępny ElevenLabs, zerwany strumień, nieudana eskalacja
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-305, BE-306
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i próby na żywo (normalne zakończenie przez bota, ElevenLabs nieosiągalny → komunikat i kolejka, eskalacja). Zakończenie przez bota rozpoznawane po `termination_reason` (w `processing`). Otwarte osobno: status kontaktu i etapy po rozmowie zakończonej w bocie. Niesprawdzone na żywo: zerwanie strumienia w trakcie rozmowy. Poprawki po code review bez drugiego przeglądu; L2 pozostaje
+**Blokuje:** BE-309, BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** Klient nigdy nie może zostać rozłączony ani zostawiony w ciszy. (a) Błąd/timeout register-call → krótki komunikat po polsku i przekierowanie do kolejki węzła (reuse `routeDirectlyToQueue`, z zamknięciem etapów `VOICEBOT`/`IVR`). (b) Strumień kończy się w trakcie rozmowy (awaria, limit równoległości, brak środków) bez eskalacji → `<Redirect>` po `<Connect>` na endpoint Twilio (z walidacją podpisu), który rozróżnia normalne zakończenie od awarii i w razie awarii kieruje do kolejki. Wykonalność (b) i sposób rozróżnienia zależą od wyników BE-301.
+
+**Z code review BE-304/305 (B2, `CR-BACKEND.md`):** przy `voicebot.enabled=true`, po nieudanym register-call, odpowiedź Whispera z `continueConversation` i pustym `responseText` powoduje ponowne wywołanie ElevenLabs w środku dialogu i drugi etap `VOICEBOT` (`IvrEngineServiceImpl#buildVoicebotTwiml`). Rozstrzygnąć przy docelowym fallbacku.
+
+**Kryteria akceptacji:**
+- [ ] Zły klucz API / nieosiągalny host / timeout → klient w kolejce, łączny czas ciszy ≤ 6 s, log ERROR
+- [ ] Zakończenie strumienia w trakcie rozmowy bez eskalacji → klient w kolejce (albo udokumentowane NIEWYKONALNE z BE-301 i zaakceptowane przez właściciela)
+- [ ] Eskalacja i fallback nie mogą oba zakolejkować kontaktu (wspólna blokada idempotencji z BE-306)
+- [ ] Normalne zakończenie rozmowy przez bota → rozłączenie bez trafiania do kolejki
+
+**Definicja ukończenia (DoD):** testy jednostkowe, próba ręczna z błędnym kluczem, code review.
+**Zależności:** `Zależy od` BE-305, BE-306; `Blokuje` BE-309, BE-310.
+
+### BE-309 – Testy integracyjne i regresyjne ścieżki PoC
+
+**Typ:** Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-305, BE-306, BE-307, BE-308
+**Status:** ✅ Ukończone (2026-12-09; EPIC-34): testy, code review (uwagi poprawione, bez drugiego przeglądu), `/verify` zielone (frontend 1683 testy; backend 5135 testów, 0 błędów, 3 pominięte, w tym dwa testy `@Disabled` dokumentujące błędy produkcyjne: zapisy statusu kontaktu pod rolą bez `BYPASSRLS` — w zakresie BE-149 — oraz duplikat kontaktu przy ponowionym `/voice` — BE-317, test `repeatedVoiceWebhookKeepsOneContact`)
+**Blokuje:** BE-310
+**Agent:** `test-suite-expert`
+
+**Opis:** Testy ponad jednostkowe z poprzednich ticketów, ze stubem ElevenLabs i mockiem Twilio (bez sieci i prawdziwych kluczy).
+
+**Kryteria akceptacji:**
+- [x] Scenariusz end-to-end: voice webhook → TwiML bota → `escalate` → kontakt `QUEUED` + publikacja → post-call → transkrypt i metadane
+- [x] Post-call przed i po eskalacji; duplikaty; równoległy `escalate`; izolacja tenantów; wyłączona flaga (flaga: `ElevenLabsPocConfigurationTest` i `ElevenLabsPostCallWithoutSecretMvcTest`, poza testem E2E)
+- [x] Test na Testcontainers dla scalania metadanych etapu `VOICEBOT` (partycjonowana `contact_event`, RLS)
+- [x] `/verify` zielone (JDK 25)
+
+**Definicja ukończenia (DoD):** testy w CI, code review.
+**Zależności:** `Zależy od` BE-305..BE-308; `Blokuje` BE-310.
+
+### BE-310 – Ewaluacja PoC i raport go/no-go
+
+**Typ:** Documentation / Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-302, BE-303, BE-306, BE-307, BE-308, BE-309, FE-190
+**Status:** 🔧 W toku (zestaw do ewaluacji gotowy 2026-12-09: `documentation/elevenlabs/poc-test-plan.md`, arkusz, `scripts/poc-eval/`; rozmowy i akceptacja progów czekają na właściciela; EPIC-34)
+**Blokuje:** brak (decyzja o voicebocie produkcyjnym)
+**Agent:** `test-suite-expert` (scenariusze i zestawienie wyników); rozmowy i decyzja: właściciel
+
+**Opis:** Skrypt testowy (zdania referencyjne, zestaw liczb i dat, scenariusze eskalacji i awarii), wykonanie rozmów, pomiar wg tabeli progów w nagłówku epiku, raport `documentation/elevenlabs/poc-report.md`. Opóźnienie mierzyć z nagrania rozmowy (czy ElevenLabs udostępnia metryki opóźnień per tura — do weryfikacji). Koszt: ElevenLabs + LLM z panelu/`metadata.cost`, Twilio z logów połączeń (w tym ewentualna opłata za Media Streams — do weryfikacji).
+
+**Kryteria akceptacji:**
+- [ ] Progi zaakceptowane lub poprawione przez właściciela **przed** testami
+- [ ] Min. 30 rozmów i 20 prób przekazania; wyniki w tabeli: próg / wynik / PASS-FAIL
+- [ ] Średni koszt na rozmowę i na minutę z rozbiciem na składniki
+- [ ] Lista ograniczeń i otwartych kwestii dla wersji produkcyjnej (DPA, rezydencja UE, retencja, anonimizacja `contact_event`, klucze per tenant, status kontaktu bez eskalacji, nagranie części z botem)
+- [ ] Rekomendacja i decyzja właściciela GO / NO-GO / powtórzyć z poprawkami
+- [ ] Po testach flaga PoC wyłączona, tunel zamknięty
+
+**Definicja ukończenia (DoD):** raport zatwierdzony przez właściciela.
+**Zależności:** `Zależy od` BE-302, BE-303, BE-306..BE-309, FE-190; `Blokuje` brak.
+
+### BE-312 – Status kontaktu i etapy po rozmowie zakończonej w bocie; przekierowanie po udanej eskalacji
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-308
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review i próby na żywo (pożegnanie → `COMPLETED`/`COMPLETED_BY_BOT`, rozłączenie w trakcie → `ABANDONED`; etapy IVR i VOICEBOT zamknięte). Poprawki po code review bez drugiego przeglądu
+**Blokuje:** BE-310
+**Agent:** `backend-dev-expert`
+
+**Opis:** Z testów na żywo. (1) Rozmowa zakończona przez bota dostawała `ABANDONED`, a etapy `IVR` i `VOICEBOT` zostawały otwarte. (2) Po udanej eskalacji Twilio potrafi wykonać `<Redirect>` po `<Connect>`; skutek jest nieszkodliwy (ta sama konferencja, bez drugiego kolejkowania), błędne były komentarze w kodzie.
+
+**Decyzja właściciela:** zakończenie przez bota (`HANGUP_END_CALL`) → `COMPLETED`; rozłączenie klienta w trakcie rozmowy z botem → `ABANDONED`; w obu przypadkach etapy zamknięte. Zaakceptowane: rozmowy `COMPLETED` w bocie wchodzą do liczników i czasu obsługi platformy i obniżają FCR.
+
+**Kryteria akceptacji:**
+- [x] `HANGUP_END_CALL`: warunkowo `IVR` → `COMPLETED` przed zwróceniem TwiML, wynik `COMPLETED_BY_BOT`, zamknięte `VOICEBOT` i `IVR`; błąd zapisu nie zmienia TwiML
+- [x] Koniec połączenia (każde, także bez bota i bez sesji w Redis) zamyka otwarte `VOICEBOT` i `IVR`, bez zmiany wyników `ESCALATED`/`FALLBACK`
+- [x] Stream-end po udanej eskalacji zwraca TwiML konferencji bez drugiego kolejkowania; linia `Stream end:` ma `handoffDone`
+
+**Definicja ukończenia (DoD):** testy, code review, próba na żywo.
+**Zależności:** `Zależy od` BE-308; `Blokuje` BE-310.
+
+---
+
+### BE-313 – API odczytu transkryptów kontaktu: `GET /api/contacts/{id}/transcriptions`
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-307
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review (uwagi Low poprawione, bez drugiego przeglądu), `/verify` i potwierdzenie właściciela w działającej aplikacji (2026-12-08). OD-1 = wariant domyślny (AGENT nie czyta transkryptu kontaktu bez `agentId`); obejścia tej reguły starszymi ścieżkami: BE-315, BE-316
+**Blokuje:** FE-191
+**Agent:** `backend-dev-expert`
+
+**Opis:** Dziś żaden endpoint REST nie zwraca transkryptu, a `ContactService#findTranscriptionContent` daje tylko najnowszy wiersz (używa go `AiSummaryServiceImpl` — bez zmian). Kontakt może mieć kilka wierszy `contact_transcription`: rozmowę z botem ElevenLabs (BE-307, `created_at` = początek kontaktu) i późniejszy transkrypt nagrania konferencji z konsultantem (`TwilioRecordingDownloadServiceImpl`, tylko przy włączonym voicebocie Whisper). Endpoint zwraca **wszystkie**, żeby nowszy nie zasłaniał części botowej. Tylko odczyt, bez migracji schematu (indeks po `contact_id` istnieje).
+
+**Kontrakt:** `200` z tablicą (może być pusta), kolejność `created_at ASC`, potem `transcription_id`:
+
+```json
+[
+  { "transcriptionId": "…", "source": "VOICEBOT", "language": "pl",
+    "segments": [ { "speaker": "BOT", "text": "Dzień dobry…" }, { "speaker": "CUSTOMER", "text": "Chcę…" } ] },
+  { "transcriptionId": "…", "source": "RECORDING", "language": "pl",
+    "segments": [ { "speaker": null, "text": "cała treść jednym blokiem" } ] }
+]
+```
+
+- Tabela nie ma kolumny źródła. `VOICEBOT` = treść zaczyna się od `Bot: ` lub `Klient: ` (stałe `AGENT_LABEL`/`CALLER_LABEL` z `ElevenLabsPostCallService`). Linia bez prefiksu to dalszy ciąg poprzedniej wypowiedzi (wiadomość może zawierać `\n`). Każda inna treść = `RECORDING`.
+- Transkrypt Whisper nie ma podziału na mówców (`voicebot/app/asr.py` oddaje samo `text`): jeden segment, `speaker=null`, bez zgadywania.
+- Wiersze o identycznej treści (ponowne przetworzenie nagrania; `saveTranscription` nie deduplikuje) zwracane raz.
+- Odczyt działa także przy wyłączonej fladze PoC (parser nie może zależeć od beana `@ConditionalOnElevenLabsPoc`).
+- Bez filtra kanału i bez paginacji: kontakt bez wierszy → `[]`, nie `404`.
+
+**Dostęp (transkrypt to dane osobowe):** role `ADMIN`, `SUPERVISOR`, `AGENT`; zawsze w obrębie tenanta; kontakt nieistniejący lub obcego tenanta jak w `/recording`. `AGENT` tylko gdy `contact.agentId` = jego ID, w przeciwnym razie `409` (konwencja `InvalidOperationException`).
+
+> **DECYZJA WŁAŚCICIELA (OD-1):** czy konsultant ma czytać transkrypt kontaktu **bez** `agentId` (np. rozmowy zakończone w całości w bocie lub porzucone)? `/{id}`, `/recording`, `/events` i `/email-preview` na to pozwalają (wyjątek uzasadniony w kodzie połączeniem jeszcze nieodebranym), a `/customer/{customerId}` pokazuje konsultantowi całą historię klienta, więc taki kontakt da się otworzyć. **Domyślnie w tym tickecie: nie** (mniejszy dostęp; widzą go SUPERVISOR/ADMIN). Wariant alternatywny: reguła identyczna jak w `/recording`. Reguł innych endpointów ten ticket nie zmienia.
+
+**Anonimizacja i retencja:** `anonymize_customer` (V096) usuwa wiersze, a retencja `TRANSCRIPTS` (90 dni) czyści je niezależnie od kontaktu → w obu przypadkach `200 []`; bez dodatkowych flag w odpowiedzi.
+
+**Kryteria akceptacji:**
+- [ ] Kontakt z transkryptem bota i nagrania zwraca oba, bot pierwszy (test integracyjny)
+- [ ] Parsowanie: prefiksy → `BOT`/`CUSTOMER` bez prefiksu w `text`; wypowiedź wieloliniowa pozostaje jednym segmentem; transkrypt Whisper → jeden segment `speaker=null`
+- [ ] Testy dostępu: AGENT własny `200`, cudzy `409`, bez `agentId` `409` (lub wg OD-1); SUPERVISOR i ADMIN `200`; bez tokenu `401`; obcy tenant nie dostaje danych
+- [ ] Brak wierszy (także po anonimizacji i purge) → `200 []`
+- [ ] Treść transkryptu nie trafia do logów; endpoint opisany w OpenAPI
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** edycja, usuwanie, wyszukiwanie, eksport; audyt odczytów; diaryzacja Whisper; migracje schematu.
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-307; `Blokuje` FE-191.
+
+---
+
+## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
+
+**Ukończone 24/26** · ✅ 24 · 🔧 0 · ⬜ 2 · 🚫 0 (tylko backend; otwarte: BE-333 bramkowany, BE-335; tickety DB: DB-108, DB-109 w `TASKS-DATABASE.md`; tickety FE: FE-192…FE-199 w `TASKS-FRONTEND.md`; powiązane, ale bez epiku i niewliczone: BE-334, BE-343, BE-344; stan z 2026-12-14, po BE-346)
+
+**BRAMKA EPIKU SCALENIA/WDROŻENIA (review BE-324, 2026-12-09): SPEŁNIONA 2026-12-10** (BE-325 i BE-326 ukończone: trasy `escalate` i post-call per tenant istnieją i nie podlegają przełącznikowi awaryjnemu). Treść bramki, dla historii: gałąź `feature/tenant-voicebot-config` NIE może trafić do środowiska z prawdziwymi tenantami (merge do `main`, wydanie), dopóki BE-325 i BE-326 (trasy `escalate` i post-call per tenant) nie są zrobione. Od BE-324 bot uruchamia się dla każdego tenanta skonfigurowanego w panelu, a jedyne trasy `escalate`/post-call to stare trasy na globalnych sekretach (tylko przy `elevenlabs.poc.enabled=true`), więc tenant z panelu miałby bota bez działającej eskalacji i post-call.
+
+**Cel:** przenieść konfigurację voicebota ElevenLabs z zmiennych środowiskowych (`ElevenLabsPocProperties`, `ELEVENLABS_*`, `DEPLOYMENT.md` 31.1) do bazy, osobno dla każdego tenanta, i udostępnić ją administratorowi tenanta w panelu: Ustawienia → **Konfiguracja AI → Voicebot**. Konfiguracja obowiązuje tylko dla tenantów z włączoną obsługą przez agentów AI. W konfiguracji administrator określa **limit rozmów równoległych przekazywanych do voicebota** (powyżej limitu rozmówca trafia do kolejki konsultantów, bez rozmowy z botem). Źródło wymagania: właściciel produktu (2026-12-09): „konfiguracja powinna być zapisana przy każdym tenancie osobno, jeśli tenant ma włączoną obsługę przez agentów AI; konfiguracja »Voicebot« w panelu administratora tenanta jako podlevel »Konfiguracja AI«; dodatkowo potrzebne w konfiguracji określenie limitów ile połączeń równoległych można przekazać do Voicebota”. Poprzednik: EPIC-34 (PoC, jeden tenant, konfiguracja z env).
+
+**Zakres:**
+- konfiguracja per tenant: przełącznik, `agent_id`, klucz API, sekret narzędzi (tool secret), sekret post-call webhooka, limit rozmów równoległych; sekrety szyfrowane lub tylko w postaci skrótu, nigdy zwracane ani logowane;
+- „przełącznik obsługi przez agentów AI” na poziomie tenanta (uprawnienie nadawane przez platformę) oraz osobny przełącznik w konfiguracji tenanta;
+- uwierzytelnianie narzędzi (`escalate`) i post-call webhooka sekretem **danego tenanta**, z rozpoznaniem tenanta z adresu żądania, nie tylko z sesji;
+- licznik aktywnych sesji bota per tenant i globalnie (Redis), sufit platformy, zachowanie przy przekroczeniu (kolejka + krótki komunikat, ponowne użycie fallbacku z BE-308), widoczność dla administratora;
+- akcja „Testuj połączenie” (bezpieczne wywołanie tylko do odczytu), stan wyłączony przy braku uprawnienia AI, i18n pl/en/de/uk;
+- migracja konfiguracji z env (jednorazowy import) i wygaszenie zmiennych `ELEVENLABS_*`.
+
+**Poza zakresem:** konfiguracja treści agenta w ElevenLabs (prompt, głos, narzędzia, wiedza) — zostaje po stronie ElevenLabs; wielu agentów lub wiele botów per tenant (jeden agent na tenanta); inni dostawcy voicebota niż ElevenLabs (kolumna `provider` przygotowana, bez implementacji); chatbot/mailbot; rezerwacja pojemności per tenant na wspólnym koncie (gwarantowany udział); rozliczanie kosztów i raporty bota; konfiguracja języka komunikatów o limicie per tenant (komunikaty po polsku jak w BE-308); Zero Retention Mode i rezydencja danych; nagrywanie części rozmowy z botem; zmiany w modelu `tenant_ai_config` (podsumowania LLM) — pozostaje bez zmian.
+
+**Decyzje projektowe podjęte w kodzie (uzasadnienie):**
+1. **Nowa tabela `tenant_voicebot_config`, nie rozszerzenie `tenant_ai_config`.** `tenant_ai_config` modeluje dostawcę LLM do podsumowań (`provider` = ANTHROPIC/OPENAI/AZURE_OPENAI, jeden `api_key_encrypted`, `model_name`); użycie jej kolumn dla ElevenLabs byłoby przeciążeniem kolumn (zakaz z `CLAUDE.md`), a jeden klucz nie wystarcza (klucz API + sekret narzędzi + sekret webhooka). Wzorzec pozostaje ten sam: RLS po `tenant_id`, `UNIQUE (tenant_id)`, szyfrowanie `EncryptedStringConverter`, maskowanie w odpowiedziach, inwalidacja cache przez `CacheInvalidationBus` (jak `TwilioConfigInvalidationPublisher`), akcja `POST …/test` (jak `TenantTwilioConfigController`).
+2. **Uprawnienie „agenci AI” jako kolumna `tenant.ai_agents_enabled BOOLEAN NOT NULL DEFAULT FALSE`, nie klucz w `tenant.config` (JSONB).** W kodzie nie ma dziś żadnego przełącznika funkcji ani planu; `tenant.config` zawiera limity i strefę czasową, a `PATCH /api/tenants/{id}/config` jest dostępny dla `ADMIN` i `SUPERVISOR` — administrator tenanta mógłby sam sobie nadać uprawnienie. Kolumna zmieniana wyłącznie przez `PATCH /api/tenants/{id}` (`SUPER_ADMIN`) tego nie dopuszcza i ma typ oraz domyślną wartość egzekwowane przez bazę. Efektywna dostępność = `ai_agents_enabled` ORAZ `tenant_voicebot_config.enabled` ORAZ konfiguracja kompletna.
+3. **Wyłączny wpływ tenanta: `agent_id`, klucz API, sekrety, limit, przełącznik.** `base_url` i limity czasu (`connect`/`read`, ≤ 2 s / ≤ 4 s z BE-304, bo Twilio czeka na webhook głosowy) pozostają właściwościami platformy: `base_url` edytowalny przez tenanta to wektor SSRF (serwer wywołałby dowolny adres w imieniu tenanta).
+4. **Tool secret generowany przez serwer, pokazywany raz, w bazie tylko SHA-256** (sekret ma wysoką entropię, służy wyłącznie do porównania, więc odszyfrowanie nie jest potrzebne); rotacja z oknem przejściowym (stary skrót ważny do 24 h), bo zmiana nagłówka w agencie ElevenLabs nie jest atomowa. **Sekret post-call webhooka szyfrowany** (potrzebny w postaci jawnej do HMAC; generuje go ElevenLabs, administrator go wkleja).
+5. **Rozpoznanie tenanta w żądaniach publicznych: `tenantId` w ścieżce** (`/api/webhooks/elevenlabs/tools/{tenantId}/escalate`, `/api/webhooks/elevenlabs/post-call/{tenantId}`), jak w webhookach Twilio (`?tenantId=`). Po wczytaniu sekretu tenanta (kontekst RLS ustawiony jawnie na czas odczytu) następuje weryfikacja sekretu/podpisu, a dopiero potem odczyt sesji; sesja musi należeć do tego samego tenanta. Nieznany tenant, wyłączona konfiguracja i zły sekret dają **identyczną** odpowiedź 401 (brak wyliczania tenantów). Adres jest wyświetlany administratorowi w UI do wklejenia w ElevenLabs.
+6. **Limit liczony jako aktywne sesje bota (od rozpoczęcia rejestracji rozmowy w ElevenLabs do końca strumienia, eskalacji lub rozłączenia), w Redis, atomowo (skrypt Lua).** Rozmowa przekazana konsultantowi przestaje być liczona. Wpisy po zerwanych połączeniach wygasają po TTL bezpieczeństwa; zwolnienie jest jawne i idempotentne po `callSid`.
+7. **Przekroczenie limitu = kolejka konsultantów z krótkim komunikatem** (ponowne użycie `ElevenLabsEscalationService#fallbackToQueue` z BE-308, nowy powód), nie odrzucenie połączenia i nie ścieżka Whisper. Redis niedostępny = ta sama ścieżka (bot i tak wymaga Redis na sesję).
+8. **Wersjonowanie: kolumna `version` (optymistyczne blokowanie) + dziennik audytu (`@Audited`), bez tabeli historii.** Dwóch administratorów nie nadpisze sobie zmian; kto i kiedy zmienił konfigurację (w tym rotację sekretów, bez wartości) jest w `audit_log`.
+
+**Kolejność realizacji:** DB-108, DB-109 (równolegle) → BE-318 (spike, równolegle z DB) → BE-319 → BE-320, BE-321, BE-327 (równolegle) → BE-322 → BE-323 → BE-324, BE-325, BE-326 → BE-328 → BE-329, BE-330, BE-331 → BE-332; FE-192 od początku, FE-193 po BE-321/BE-322, FE-194 po BE-329/BE-330, FE-195 po BE-320; BE-333 dopiero po jednym wydaniu od BE-331.
+**Kolejność realizacji — rozszerzenie (2026-12-11…14):** BE-336 (po BE-324, BE-328) → BE-337 → BE-338, BE-339 → BE-340, BE-341; FE-196 po BE-336, FE-197 po BE-337/BE-340/FE-196; BE-345 (po BE-337, BE-340) → BE-346, FE-198 (FE-198 także po FE-190 z EPIC-34); BE-335 po BE-330 (ręcznie, właściciel); BE-342 i FE-199 niezależne; poza epikiem: BE-334 (z BE-331), BE-343 (po BE-342), BE-344 (zmienne IVR z BE-340).
+
+**Weryfikacja kodu (2026-12-09), istotne dla zakresu:**
+- Wszystkie beany bota są dziś warunkowe (`@ConditionalOnElevenLabsPoc` ← `elevenlabs.poc.enabled`) i ograniczone do jednego tenanta: `ElevenLabsVoicebot#handles`, `ElevenLabsStreamEndService#handles`, `ElevenLabsPostCallService` (filtr `properties.getTenantId()`), `ElevenLabsEscalationService`. Węzeł `VOICEBOT` w `IvrEngineServiceImpl#buildVoicebotTwiml` dla pozostałych tenantów używa ścieżki `<Record>`/Whisper — ta ścieżka pozostaje dla tenantów bez agentów AI.
+- `ElevenLabsToolController` sprawdza globalny nagłówek `X-CC-Tool-Secret` **przed** odczytem body; token sesji (a z niego tenant) jest dopiero w body. Przy sekrecie per tenant tenant musi wynikać z adresu (decyzja 5).
+- `ElevenLabsBotSession` (Redis, TTL 48 h) niesie `tenantId`; klucze `elevenlabs:poc:session:*` i `elevenlabs:poc:call:*`.
+- Sufit współbieżności po stronie ElevenLabs jest na workspace (analiza `documentation/elevenlabs/elevenlabs-integration-analysis.md`, pkt 5): przy wspólnym koncie jeden tenant może zająć całą pojemność — stąd sufit platformy (BE-327) i, jako model docelowy, klucz API per tenant (decyzja właściciela OD-1).
+- Nginx: `location ^~ /api/webhooks/elevenlabs/` (2 MB) pokrywa nowe ścieżki; prefiks `/api/webhooks/**` jest już publiczny w `SecurityConfig`, `PublicPathsConfig` i `CrossTenantAspect` — potrzebne tylko testy zgodności.
+- Frontend: „Konfiguracja AI” to dziś liść menu (`nav.settingsAiConfig`, trasa `/supervisor/settings/ai-config`, rola `ADMIN`); sidenav obsługuje jeden poziom `children`, więc podpoziom wymaga zmiany (FE-192).
+
+**Wyniki weryfikacji API ElevenLabs (BE-318, `documentation/elevenlabs/multitenant-spike.md`, 2026-12-09):** (a) test połączenia: `GET /v1/convai/agents/{agent_id}` z `xi-api-key`, 404 = brak agenta, 401 = zły klucz lub brak uprawnienia (`missing_permissions`), zweryfikowane odczytem na koncie testowym; (b) bieżące użycie workspace odczytywalne (`GET /v1/convai/analytics/live-count`), limit workspace niedostępny w API; (c) webhook post-call jest per agent (osobny zasób workspace z własnym sekretem), więc webhook per tenant jest możliwy; (d) po przekroczeniu limitu ElevenLabs domyślnie odrzuca rozmowę, per agent może ją kolejkować (domyślnie włączone) albo przyjąć w trybie burst (2x cena); kod odpowiedzi `register-call` w tym przypadku nieznany; (e) regiony: `api.eu.residency…`, `api.in.residency…`, `api.sg.residency…` — osobne konto i klucz, funkcja Enterprise. **Otwarte (do ręcznego sprawdzenia przez właściciela, BE-318 pozostaje 🔧):** minimalne uprawnienia klucza; kod i czas odpowiedzi `register-call` przy przekroczeniu limitu i przy włączonej kolejce ElevenLabs; odczyt limitu workspace; format i odczyt sekretu webhooka. **Migracje:** DB-108 → V156, DB-109 → V157 (w realizacji; DB-109 zawiera kolumnę `region` i brak ograniczenia formatu sekretu webhooka).
+
+**Decyzje właściciela (każda z rekomendowaną wartością domyślną; tickety zakładają domyślne, dopóki właściciel nie rozstrzygnie inaczej):**
+
+| ID | Decyzja | Rekomendacja domyślna | Dotyczy |
+|---|---|---|---|
+| OD-1 | Model konta ElevenLabs: własne konto i klucz API każdego tenanta czy wspólne konto platformy | Konto per tenant (własna pojemność współbieżności i koszty, brak głodzenia innych tenantów); wspólne konto tylko z sufitem platformy | BE-318, BE-323, BE-327 (**zatwierdzone przez właściciela 2026-12-09**) |
+| OD-2 | Kto nadaje uprawnienie „agenci AI” tenantowi | Wyłącznie `SUPER_ADMIN` (platforma); `ADMIN` tenanta widzi stan tylko do odczytu | DB-108, BE-320, FE-195 (**zatwierdzone przez właściciela 2026-12-09**) |
+| OD-3 | Przełączniki: jeden czy dwie warstwy | Dwie: uprawnienie platformy (`tenant.ai_agents_enabled`) i przełącznik `enabled` administratora tenanta | DB-109, BE-319 |
+| OD-4 | Semantyka limitu rozmów równoległych | `NULL` = bez limitu tenanta (obowiązuje sufit platformy); `0` = bot wstrzymany (wszystko do kolejki); przy pierwszym włączeniu limit podawany jawnie, UI proponuje 1; górna granica 1000 | DB-109, BE-321, BE-327 |
+| OD-5 | Sufit platformy | **Opcjonalny** (domyślnie wyłączony): przy koncie per tenant (OD-1) każdy tenant ma własną pojemność, a limitu workspace nie da się odczytać z API (BE-318), więc sufit trzeba wpisywać ręcznie. **Wymagany tylko** dla tenantów na wspólnym koncie platformy (`VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS` > 0); bez rezerwacji pojemności per tenant; suma limitów może przekraczać sufit (ostrzeżenie w logu) | BE-327 |
+| OD-6 | Zachowanie po osiągnięciu limitu | Kolejka konsultantów z krótkim komunikatem (fallback BE-308); nie odrzucenie, nie ścieżka Whisper | BE-328 (**zatwierdzone przez właściciela 2026-12-09**) |
+| OD-7 | Co jest liczone | Sesje w bocie: od rozpoczęcia rejestracji w ElevenLabs do końca strumienia, eskalacji lub rozłączenia; rozmowa z konsultantem po eskalacji nie jest liczona | BE-327, BE-328 |
+| OD-8 | TTL wpisu licznika (zabezpieczenie po zerwanym połączeniu) | 20 minut, nie krócej niż maksymalny czas rozmowy skonfigurowany w agencie ElevenLabs + zapas | BE-323, BE-327 |
+| OD-9 | Zachowanie przy niedostępnym Redis | Rozmowa do kolejki konsultantów (bot i tak wymaga Redis na sesję) | BE-327, BE-328 |
+| OD-10 | Czy tenant edytuje adres bazowy i limity czasu | Tenant **nie** podaje adresu URL; wybiera **region** (`US`/`EU`/`IN`/`SG`, domyślnie `US`; regiony inne niż US to funkcja Enterprise ElevenLabs), a adres wylicza platforma z własnej listy (SSRF). Limity czasu pozostają właściwościami platformy (limit czasu webhooka Twilio) | DB-109, BE-321, BE-323 |
+| OD-11 | Tool secret | Generowany przez serwer, pokazywany raz, w bazie tylko SHA-256, okno przejściowe rotacji 24 h; sekret webhooka (z ElevenLabs) szyfrowany | DB-109, BE-322, BE-325 |
+| OD-12 | Post-call webhook per tenant | **Rozstrzygnięte: tak** (BE-318: webhook jest per agent, z własnym sekretem): `tenantId` w adresie i sekret tenanta, każdy tenant z własnym agentem i własnym webhookiem, niezależnie od modelu konta. Trasa globalna routowana po tokenie sesji tylko w okresie przejściowym (BE-333). Otwarte: czy sekret da się odczytać po utworzeniu i jego format | BE-318, BE-326 |
+| OD-13 | „Voicebot” jako podpoziom „Konfiguracji AI” | Zagnieżdżone menu: Konfiguracja AI → Podsumowania rozmów / Voicebot (dosłownie jak w wymaganiu); alternatywa tańsza: zakładki na stronie `ai-config` | FE-192 (**zatwierdzone przez właściciela 2026-12-09**) |
+| OD-14 | Kto edytuje konfigurację voicebota | Wyłącznie `ADMIN` tenanta (jak konfiguracja AI i Twilio); `SUPERVISOR` bez dostępu | BE-321, FE-192, FE-193 |
+| OD-15 | Wersjonowanie i audyt | `@Version` (optymistyczne blokowanie) + dziennik audytu bez wartości sekretów; bez tabeli historii | DB-109, BE-321 |
+| OD-16 | Wyłączenie a usunięcie konfiguracji | Wyłączenie (`enabled=false` lub brak uprawnienia): nowe rozmowy do kolejki/Whisper, rozmowy w toku i spóźnione post-call dokończone; usunięcie: twarde usunięcie sekretów, spóźnione dostawy odrzucane (401) | BE-321, BE-324, BE-326 |
+| OD-17 | Migracja z env | Jednorazowy, jawnie włączany import dla tenanta PoC, jedno wydanie okresu przejściowego, potem usunięcie (BE-333); tenant PoC dostaje `ai_agents_enabled=true` | BE-331, BE-333 |
+| OD-18 | Przełącznik awaryjny platformy | `VOICEBOT_PLATFORM_ENABLED` / `voicebot.platform.enabled` (domyślnie true, zmiana wymaga restartu): false wyłącza bota u wszystkich tenantów bez zmian w bazie; to NIE jest `VOICEBOT_ENABLED` (Python ASR/NLU, BE-014, domyślnie false) | BE-323 |
+| OD-19 | Język komunikatów o limicie | Po polsku jak BE-308; język per tenant poza zakresem epiku | BE-328 |
+
+---
+
+### BE-318 – Spike: weryfikacja API ElevenLabs pod konfigurację per tenant (test połączenia, limity współbieżności, webhook per agent)
+
+**Typ:** Spike
+**Priorytet:** Must Have
+**Złożoność:** S (limit czasu: 1 dzień)
+**Zależy od:** brak
+**Status:** ✅ Ukończone (zamknięte 2026-12-10 decyzją właściciela; EPIC-35). Notatka: `documentation/elevenlabs/multitenant-spike.md`. Ręczne sprawdzenie minimalnych uprawnień klucza przeniesione do BE-335. Pozostałe trzy (odpowiedź `register-call` po przekroczeniu limitu i przy kolejce, odczyt limitu workspace, odczyt sekretu i limit liczby webhooków) świadomie pominięte: nie wpływają na obecne rozwiązanie.
+**Blokuje:** BE-323, BE-327, BE-330; rozstrzyga OD-1 i OD-12
+**Agent:** `backend-dev-expert`
+
+**Opis:** Zweryfikować w oficjalnej dokumentacji i na koncie testowym (bez wywołań płatnych): (a) endpoint tylko do odczytu dla „Testuj połączenie” (klucz + `agent_id`), jego kody błędów (401, 404, 429) i wymagane uprawnienia klucza (klucz o ograniczonych uprawnieniach — czy odczyt agenta jest dozwolony); (b) czy API udostępnia limit współbieżności i bieżące użycie workspace (do ostrzeżeń w UI i do sufitu platformy); (c) czy webhook post-call konfiguruje się per agent czy per workspace, ile webhooków można mieć i czy każdy ma własny sekret; (d) zachowanie po przekroczeniu limitu współbieżności (odrzucenie rejestracji rozmowy, kod odpowiedzi); (e) czy istnieją regionalne adresy bazowe (rezydencja) i czy wymagają osobnych kluczy. Wynik: notatka `documentation/elevenlabs/tenant-config-spike.md` (źródła, daty, odpowiedzi na a–e, rekomendacja dla OD-1/OD-12).
+
+**Kryteria akceptacji:**
+- [ ] Notatka odpowiada na pytania (a)–(e) z odnośnikami do dokumentacji; to, czego nie dało się potwierdzić, jest oznaczone jako niepotwierdzone
+- [ ] Wskazany konkretny endpoint „Testuj połączenie” (metoda, ścieżka, nagłówki, kody odpowiedzi) albo jawna decyzja, że bezpieczne sprawdzenie jest niemożliwe (wtedy BE-330 zmienia zakres)
+- [ ] Rekomendacja dla OD-1 (konto per tenant vs wspólne) i OD-12 (webhook per tenant) przekazana właścicielowi
+- [ ] Żadnych kosztownych wywołań (rejestracja rozmowy, symulacje) podczas spike'u
+
+**Definicja ukończenia (DoD):** notatka w repozytorium, akceptacja właściciela.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-323, BE-327, BE-330.
+
+---
+
+### BE-335 – Minimalne uprawnienia klucza API ElevenLabs (sprawdzenie ręczne właściciela)
+
+**Typ:** Chore
+**Priorytet:** Should Have (przed podłączeniem pierwszej zewnętrznej firmy)
+**Status:** ⬜ Do zrobienia (założony 2026-12-10; z BE-318)
+**Zależy od:** BE-330
+**Blokuje:** brak
+
+**Opis:** Utworzyć klucz z samym `convai_read`, użyć „Testuj połączenie” i wykonać jedną rozmowę testową (`register-call`). Jeśli brakuje uprawnienia, dodawać po jednym. Wynik dopisać do `DEPLOYMENT.md` (instrukcja dla tenanta).
+
+**Zależności:** `Zależy od` BE-330; `Blokuje` brak.
+
+---
+
+### BE-319 – Encja `TenantVoicebotConfig`, repozytorium, serwis odczytu z cache i inwalidacją oraz `VoicebotAvailability`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** DB-108, DB-109
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): encja, repozytorium, dostawca konfiguracji, `VoicebotAvailability`; testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09)
+**Blokuje:** BE-320, BE-321, BE-322, BE-323, BE-324, BE-325, BE-326, BE-327
+**Agent:** `backend-dev-expert`
+
+**Opis:** Pakiet `com.contactcenter.domain.voicebot` (poza podpakietem `elevenlabs`): encja `TenantVoicebotConfig` zmapowana na tabelę z DB-109 (pola sekretów z `EncryptedStringConverter`, skrót tool secret jako `byte[]`, `@Version`), `TenantVoicebotConfigRepository` rozszerzający `TenantAwareRepository` (`assertSameTenant` przed zapisem; `@EntityScan` pokrywa `com.contactcenter.domain` — test-strażnik z BE-278/BE-281), rekord `VoicebotRuntimeConfig` (odszyfrowane dane do użytku wewnętrznego, bez `toString()` — jak `ElevenLabsPocProperties`). Serwis `VoicebotConfigProvider#find(UUID tenantId)` z krótkim cache (np. 60 s) i inwalidacją międzyinstancyjną: nowy kanał `VOICEBOT_CONFIG` w `CacheInvalidationChannel`, publikacja po commicie (wzór: `TwilioConfigInvalidationPublisher`, payload = wyłącznie `tenantId`). `VoicebotAvailability#isActive(UUID tenantId)` = `tenant.ai_agents_enabled` ∧ `enabled` ∧ konfiguracja kompletna (agent id, klucz API, tool secret). Odczyt zawsze z jawnie ustawionym `TenantContext` (webhook głosowy czyści kontekst przed IVR — ustawiać i czyścić w `finally`).
+
+**Kryteria akceptacji:**
+- [ ] Odczyt konfiguracji innego tenanta niemożliwy (test RLS na prawdziwej bazie: tenant A nie widzi wiersza tenanta B, także przy braku `TenantContext`)
+- [ ] Zmiana konfiguracji na jednej instancji unieważnia cache pozostałych (test z `CacheInvalidationBus`); błąd Redis nie wywraca zapisu
+- [ ] `isActive` = false gdy brak flagi AI na tenancie, gdy `enabled=false` albo gdy brakuje agenta, klucza lub tool secret; true tylko dla pełnej konfiguracji
+- [ ] Rekordy/klasy z sekretami nie mają `toString()` ujawniającego wartości; test odpowiedzi/logów
+- [ ] Wartości odszyfrowane nie trafiają do cache Redis (tylko do pamięci procesu) — test
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne (Testcontainers, rola z RLS), code review.
+**Zależności:** `Zależy od` DB-108, DB-109; `Blokuje` BE-320…BE-327.
+**Uwaga ze schematu (DB-109, V157):** przed KAŻDYM odczytem `tenant_voicebot_config` na ścieżkach bez kontekstu tenanta (webhook post-call, tool `escalate`, `VoicebotAvailability`) ustawić GUC `app.current_tenant_id`. Na połączeniu z puli, które wcześniej ustawiło GUC, odczyt bez ponownego ustawienia daje błąd 22P02 (`''::uuid`), nie 0 wierszy — polityka jest celowo identyczna z rodzeństwem (bez `NULLIF`), a test migracji pilnuje tego kontraktu. Kolumna `tenant.ai_agents_enabled` istnieje od V156 (encja `Tenant` do uzupełnienia w BE-320).
+
+---
+
+### BE-320 – `SUPER_ADMIN` nadaje uprawnienie „agenci AI” tenantowi (`PATCH /api/tenants/{id}`)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** DB-108, BE-319
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): `tenant.ai_agents_enabled`, uprawnienie tylko SUPER_ADMIN (także przy tworzeniu firmy), audyt po commit; testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09)
+**Blokuje:** FE-195
+**Agent:** `backend-dev-expert`
+
+**Opis:** Dodać pole `aiAgentsEnabled` (boolean) do odpowiedzi `GET /api/tenants/{id}` i listy oraz do żądania `PATCH /api/tenants/{id}` (kontroler jest `hasRole('SUPER_ADMIN')`). Pole **nie** może być zmieniane przez `PATCH /api/tenants/{id}/config` (dostępny dla `ADMIN`/`SUPERVISOR`) ani przez `POST /api/tenants` bez jawnego pola (domyślnie `false`). Zmiana audytowana (`@Audited`, akcja `TENANT_AI_AGENTS_CHANGED`, stara i nowa wartość). Wyłączenie uprawnienia nie usuwa konfiguracji ani aktywnych rozmów; nowe rozmowy przestają trafiać do bota po inwalidacji cache (BE-319).
+
+**Kryteria akceptacji:**
+- [ ] `PATCH` z `aiAgentsEnabled` działa tylko dla `SUPER_ADMIN`; `ADMIN` tenanta dostaje 403 przy próbie zmiany tą drogą oraz przez `/config` (pole ignorowane lub 400 — jedno zachowanie, opisane w OpenAPI)
+- [ ] Domyślnie `false` dla nowych i istniejących tenantów
+- [ ] Wpis w audycie z poprzednią i nową wartością; zmiana unieważnia cache `VOICEBOT_CONFIG` tenanta
+- [ ] Odpowiedź `GET /api/supervisor/voicebot-config` (BE-321) pokazuje stan uprawnienia (`aiAgentsAllowed`) tylko do odczytu
+
+**Definicja ukończenia (DoD):** testy MockMvc (role), code review.
+**Zależności:** `Zależy od` DB-108, BE-319; `Blokuje` FE-195.
+**Uwaga z review (2026-12-09):** audyt `TENANT_AI_AGENTS_CHANGED` ma `tenant_id` aktora (dla `SUPER_ADMIN` null), więc nie trafia do widoku audytu tenanta docelowego (tylko `entityId`); decyzja o `tenantId`=target odłożona (I4). Okno propagacji wyłączenia uprawnienia na innych instancjach <= TTL cache (domyślnie 60 s, maks. 5 min).
+
+---
+
+### BE-321 – API konfiguracji voicebota tenanta: `GET`/`PUT`/`DELETE /api/supervisor/voicebot-config`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): API `GET/PUT/DELETE /api/supervisor/voicebot-config` (limit jawny: liczba 0–1000 albo `unlimited`, DELETE z wersją); testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09). Kontrakt po review: akapit poniżej
+**Blokuje:** BE-322, BE-330, FE-193
+**Agent:** `backend-dev-expert`
+
+**Opis:** Kontroler w pakiecie `api/supervisor/voicebot` wzorowany na `TenantAiConfigController` (`@PreAuthorize("hasRole('ADMIN')")`, tenant z `TenantContext`). `GET`: 200 z konfiguracją albo 200 ze stanem pustym (nigdy sekrety): `aiAgentsAllowed` (uprawnienie z DB-108, tylko odczyt), `enabled`, `agentId`, `apiKeyMasked` (jak w `TenantAiConfigResponse`: ostatnie znaki), `apiKeyConfigured`, `toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`, `maxConcurrentCalls` (null = bez limitu tenanta), `effectiveMaxConcurrentCalls` (min z sufitem platformy z BE-327; null gdy brak), `version`, `updatedAt`, `updatedBy`, oraz adresy do wklejenia w ElevenLabs (`toolEscalateUrl`, `postCallUrl` zbudowane z `APP_BASE_URL` i `tenantId`, nazwa nagłówka sekretu, nazwa zmiennej `cc_session_token`). `PUT`: upsert `enabled`, `agentId`, `apiKey` (puste/null = zachowaj), `maxConcurrentCalls` (≥ 0, górna granica rozsądna, np. 1000; `null` jawnie = bez limitu tenanta), `version` (409 przy niezgodności). Walidacja: `agentId` bez znaków sterujących i spacji, długość; `apiKey` tylko znaki dozwolone w nagłówku HTTP (jak `HEADER_SAFE` w `ElevenLabsPocProperties`); `enabled=true` wymaga kompletnej konfiguracji (agent, klucz, tool secret — ten tworzy BE-322) oraz `aiAgentsAllowed`, inaczej 409 z kodem błędu do mapowania w UI. `DELETE` usuwa wiersz (twarde usunięcie sekretów). `@Audited` na zapisach z listą pól wrażliwych wykluczonych z `old_value`/`new_value` (klucz API, skróty, sekret webhooka — sprawdzić `AuditAspect.SENSITIVE_FIELDS` i dopisać nazwy pól albo audytować DTO bez sekretów); w audycie widać fakt zmiany sekretu, nie jego wartość. Publikacja inwalidacji cache po commicie. **Region (wynik BE-318):** pole `region` (`US`/`EU`/`IN`/`SG`, domyślnie `US`, walidowane po stronie serwera względem listy dozwolonych wartości z DB-109, nigdy dowolny adres URL) w `GET` i `PUT`; region jest atrybutem konta ElevenLabs tenanta (osobne środowisko i osobny klucz, klucz z innego regionu nie zadziała), a adres bazowy wylicza z niego platforma (BE-323). Regiony inne niż `US` to funkcja Enterprise ElevenLabs. Zgodność regionu z kluczem sprawdza „Testuj połączenie” (BE-330). **Uzupełnienie 2026-12-10 (decyzja właściciela):** zmiana `region` bez nowego `apiKey`, gdy klucz jest zapisany, daje 400 (`errors.apiKey`); zapisany klucz nigdy nie trafia do innego regionu.
+
+**Kryteria akceptacji:**
+- [ ] `ADMIN` tenanta: pełny dostęp do własnej konfiguracji; `SUPERVISOR`, `AGENT`: 403; brak tokenu: 401; ADMIN tenanta A nie widzi ani nie zmienia konfiguracji tenanta B
+- [ ] Żadna odpowiedź, log ani wpis audytu nie zawierają klucza API, tool secret ani sekretu webhooka (test przeszukujący odpowiedzi, logi i `audit_log` po zapisie ze znanymi wartościami)
+- [ ] `PUT` bez `apiKey` zachowuje klucz; równoległe dwa `PUT` z tą samą `version` → jeden 409
+- [ ] `enabled=true` przy braku uprawnienia AI lub niekompletnej konfiguracji → 409 z kodem; `maxConcurrentCalls < 0` → 400
+- [ ] Zmiana limitu działa od następnej rozmowy (inwalidacja cache), bez przerywania trwających
+- [ ] OpenAPI opisuje kody 200/204/400/401/403/409; adresy `toolEscalateUrl`/`postCallUrl` poprawne dla tenanta
+- [ ] `region` spoza listy → 400; zmiana regionu unieważnia cache i nie przerywa trwających rozmów; domyślnie `US` dla nowej konfiguracji
+
+**Definicja ukończenia (DoD):** testy MockMvc i integracyjne, code review (`senior-code-reviewer`), OpenAPI.
+**Zależności:** `Zależy od` BE-319; `Blokuje` BE-322, BE-330, FE-193.
+**Uwaga ze schematu (DB-109, V157):** (1) Pusty/biały `apiKey` odrzucić **przed** szyfrowaniem — baza widzi tylko szyfrogram, więc `chk_tvc_api_key_not_blank` go nie złapie. (2) Wskaźnik „konfiguracja kompletna” nie wymaga sekretu webhooka (baza dopuszcza `enabled=TRUE` bez niego), więc status musi ostrzegać, że brak sekretu post-call = transkrypty odrzucane. (3) `max_concurrent_calls`: walidować `0..1000` w aplikacji, `null` jawnie = bez limitu, `0` = wstrzymany. (4) `region` (`US/EU/IN/SG`, domyślnie `US`) — walidacja w DTO zgodna z CHECK. (5) `updated_at` ustawia aplikacja (brak triggera); zapisy natywne muszą same podbijać `version`.
+
+**Kontrakt po review (2026-12-09, dla FE-193):** (1) `PUT` to pełny replace pól niesekretnych; limit jest jawnym wyborem (OD-4): `maxConcurrentCalls` (liczba 0–1000, `0` = bot wstrzymany) albo `unlimited: true` (bez limitu firmy) - brak obu, oba naraz lub `unlimited:false` bez liczby = 400 z `errors.maxConcurrentCalls`; pominięte pole nigdy nie znaczy „bez limitu”. Odpowiedź: `maxConcurrentCalls` (null = bez limitu firmy) i `unlimited` (true, gdy konfiguracja istnieje bez limitu; stan pusty = false). (2) `DELETE ?version=<wersja z GET>`: brak parametru = 400 (`errors.version`), nieaktualna wersja = 409 `VERSION_CONFLICT`; 204 także, gdy konfiguracji w ogóle nie ma (idempotencja tylko wtedy). (3) `PUT` niczego niezmieniający (te same pola, brak nowego klucza) nie zapisuje, nie audytuje i nie inwaliduje cache; zwraca bieżący stan z tą samą wersją. (4) Unikalność `tenant_id` przy równoległym pierwszym zapisie (po nazwie ograniczenia) = `VERSION_CONFLICT`; inne naruszenia ograniczeń nie są mapowane na konflikt wersji. (5) Gdy `app.base-url` jest pusty, zawiera `PLACEHOLDER` (niewypełniony szablon) albo w profilu `prod` nie ustawiono `APP_BASE_URL` i obowiązuje wbudowany adres domyślny z `application.yml`, `warnings` zawiera `BASE_URL_NOT_CONFIGURED`, a `toolEscalateUrl`/`postCallUrl` są `null` (UI nie pokazuje adresów do wklejenia); jawnie ustawiony adres, także ngrok (lokalne demo), jest pokazywany. (6) Maska klucza pokazuje ostatnie 4 znaki tylko dla kluczy ≥ 32 znaków (krótsze w całości); odesłanie maski w `apiKey` = 400. (7) Wyjątek od konwencji: błędy walidacji tego endpointu to 400 (wymaganie ticketu), a nie 422 jak przy Bean Validation w reszcie API.
+
+---
+
+### BE-322 – Sekrety voicebota: generowanie i rotacja tool secret, ustawianie sekretu post-call webhooka
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-321
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): rotacja tool secret, sekret webhooka, limiter 5/h; testy, code review (4,5/5, uwagi poprawione), `/verify`
+**Blokuje:** BE-325, BE-326, FE-193
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/supervisor/voicebot-config/tool-secret/rotate`: generuje sekret (`SecureRandom`, 32 bajty → hex, ≥ 32 znaków ASCII bez spacji), zwraca go **jeden raz** w odpowiedzi, zapisuje wyłącznie SHA-256; poprzedni skrót trafia do `tool_secret_previous_sha256` z `tool_secret_previous_expires_at` = teraz + 24 h (okno przejściowe; stały czas konfigurowalny platformowo). Odpowiedź z `Cache-Control: no-store`. `PUT /api/supervisor/voicebot-config/webhook-secret` (body `{secret}`): zapisuje zaszyfrowany sekret post-call webhooka (bez walidacji formatu: ElevenLabs nie dokumentuje formatu ani długości sekretu — wynik BE-318; walidować tylko niepusty ciąg bez znaków sterujących i rozsądną górną granicę długości, np. 512 znaków); `DELETE` tego zasobu usuwa sekret (post-call → 503 do ponownego ustawienia, jak dziś). Obie operacje audytowane jako zdarzenia bez wartości (`VOICEBOT_TOOL_SECRET_ROTATED`, `VOICEBOT_WEBHOOK_SECRET_SET`), z inwalidacją cache. Limit żądań rotacji per tenant (np. 5/godz.), by nie wypchnąć okna przejściowego. Sekret generuje ElevenLabs przy tworzeniu webhooka (w odpowiedzi tworzenia; listing webhooków go nie zwraca, a czy da się go odczytać później jest niepotwierdzone), administrator kopiuje go do naszej konfiguracji.
+
+**Kryteria akceptacji:**
+- [ ] Sekret jawny występuje tylko w odpowiedzi na rotację i nigdzie więcej (baza: tylko skrót; logi, audyt, odpowiedzi `GET`: brak) — test
+- [ ] Po rotacji stary i nowy sekret są akceptowane (BE-325) do końca okna; po oknie tylko nowy; kolejna rotacja w oknie nadpisuje „poprzedni” (nie przedłuża dwóch starych)
+- [ ] Sekret webhooka zapisany zaszyfrowany (`EncryptedStringConverter`); `GET` zwraca tylko `webhookSecretConfigured`
+- [ ] Tylko `ADMIN` tenanta; operacje na cudzym tenancie niemożliwe
+- [ ] Przekroczenie limitu rotacji → 429; odpowiedź rotacji ma `Cache-Control: no-store`
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-321; `Blokuje` BE-325, BE-326, FE-193.
+**Kontrakt endpointów (2026-12-10, dla FE-193):** wszystkie pod `/api/supervisor/voicebot-config`, tylko rola `ADMIN` tenanta (SUPERVISOR/AGENT/SUPER_ADMIN = 403, brak tokenu = 401), tenant z kontekstu, odpowiedzi `200` z `Cache-Control: no-store`. Zapisy wymagają `version` z `GET` (400 `errors.version` gdy brak dla istniejącej konfiguracji, 409 `code=VERSION_CONFLICT` gdy nieaktualna, także przy dwóch równoległych żądaniach). Gdy konfiguracji nie ma, `rotate` i `PUT webhook-secret` tworzą pustą, wyłączoną konfigurację (wtedy `version` w żądaniu = null; w odpowiedziach i następnym `GET` wersja może wynosić 0, null jest tylko w żądaniu tworzącym).
+- `POST /tool-secret/rotate`, ciało opcjonalne `{"version": <long>|null}`. `200`: `{"toolSecret": "<64 znaki hex>", "toolSecretHeaderName": "X-CC-Tool-Secret", "toolSecretRotatedAt": "<ISO>", "previousToolSecretValidUntil": "<ISO>"|null, "version": <nowa wersja>}`. `toolSecret` występuje TYLKO tu i tylko raz (w bazie wyłącznie SHA-256, nie da się odczytać ponownie: UI pokazuje go z przyciskiem kopiowania i ostrzega, że po zamknięciu zniknie). `previousToolSecretValidUntil` = koniec okna przejściowego (domyślnie teraz + 24 h, `voicebot.tool-secret.transition-window`); `null` przy pierwszym sekrecie. Kolejna rotacja w oknie nadpisuje „poprzedni”. `429` (limit 5/godz./tenant, `voicebot.tool-secret.rotation-limit-per-window`): nagłówek `Retry-After`, ciało to pełny ProblemDetail (`type`, `title`, `status`, `detail`, `timestamp`, `code`=`TOOL_SECRET_ROTATION_RATE_LIMITED`, `retryAfterSeconds`); limit liczy też nieudane próby (400/409). Okno przejściowe musi być > 0 (konfiguracja z `PT0S` jest odrzucana przy starcie).
+- `DELETE /tool-secret/previous?version=<v>`: kończy okno przejściowe (na tej instancji natychmiast, na pozostałych do `voicebot.config-cache.ttl`, maks. 5 min; stary sekret przestaje wtedy działać). `200` z pełnym obiektem konfiguracji jak `GET` (nowa `version`); brak poprzedniego sekretu = bez zmian (ta sama `version`). Brak `version` w tym i w `DELETE /webhook-secret` daje 400 tylko, gdy konfiguracja istnieje; gdy jej nie ma, 200 ze stanem pustym.
+- `PUT /webhook-secret`, ciało `{"secret": "<tekst>", "version": <long>|null}`. Walidacja: po przycięciu (trim) niepusty, do 512 znaków, bez znaków sterujących ASCII (format nie jest sprawdzany); błąd = 400 `errors.secret` (bez echa wartości). Sekret jest tylko do zapisu (szyfrowany, nigdy zwracany). `200` z pełnym obiektem konfiguracji jak `GET` (`webhookSecretConfigured: true`); ten sam sekret ponownie = bez zmian (ta sama `version`).
+- `DELETE /webhook-secret?version=<v>`: `200` z pełnym obiektem konfiguracji (`webhookSecretConfigured: false`, ostrzeżenie `WEBHOOK_SECRET_MISSING`; post-call → 503 do ponownego ustawienia); brak sekretu = bez zmian; usunięcie działa tak samo jak zakończenie okna (lokalnie natychmiast, na innych instancjach do TTL cache).
+- `GET /api/supervisor/voicebot-config` (BE-321) dostał pole `previousToolSecretValidUntil` (ISO albo `null`; niepuste tylko, gdy okno poprzedniego sekretu jeszcze trwa): UI pokazuje „stary sekret działa do …” i przycisk zakończenia okna. Pozostałe pola bez zmian (`toolSecretConfigured`, `toolSecretRotatedAt`, `webhookSecretConfigured`).
+- `rotate` i `PUT /webhook-secret` nie sprawdzają `aiAgentsAllowed` (sprawdza je dopiero włączenie `enabled=true`); FE ukrywa sekcję sekretów, gdy uprawnienia brak.
+- Znaczniki czasu: w odpowiedzi rotacji mają precyzję nanosekund, w `GET` mikrosekund; nie porównywać ich przez równość.
+- Włączenie (`PUT` konfiguracji z `enabled=true`) staje się możliwe po pierwszej rotacji (`toolSecretConfigured: true`); rotacja nie zmienia `enabled`.
+- Audyt (`VOICEBOT_CONFIG`, bez wartości, po commit): `VOICEBOT_TOOL_SECRET_ROTATED`, `VOICEBOT_TOOL_SECRET_PREVIOUS_REVOKED`, `VOICEBOT_WEBHOOK_SECRET_SET`, `VOICEBOT_WEBHOOK_SECRET_CLEARED`. Weryfikacja dla BE-325: `VoicebotToolSecrets.matches(runtimeConfig, presentedSecret, now)` (skrót SHA-256 + `MessageDigest.isEqual` po wszystkich akceptowanych skrótach, `VoicebotRuntimeConfig#acceptedToolSecretDigests`); uwierzytelnienie i limit żądań muszą poprzedzić `VoicebotConfigProvider#find`.
+- S2 z review BE-322 (CR-BACKEND.md): kandydat na osobny ticket, poza zakresem BE-322.
+- Skrót poprzedniego sekretu po upływie okna nie jest akceptowany, ale fizycznie zostaje w bazie do następnej rotacji, ręcznego zakończenia okna albo usunięcia konfiguracji (brak zadania czyszczącego między tenantami: tabela pod RLS).
+
+**Uwaga z review BE-319 (2026-12-09):** (1) ścieżki webhooków muszą uwierzytelnić/ograniczyć tempo żądań PRZED `VoicebotConfigProvider#find` (cache negatywny nie chroni przed losowymi UUID); (2) szyfrogram `EncryptedStringConverter` nie ma AAD (tenant/kolumna) - jak `TenantAiConfig`, poza zakresem; (3) BE-321 musi zapisywać przez `save(config, expectedVersion)` z `version` z żądania.
+
+---
+
+### BE-323 – Właściwości platformy voicebota i klient ElevenLabs na poświadczeniach tenanta
+
+**Typ:** Refactor
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-318
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5395 testów)
+**Blokuje:** BE-324, BE-326, BE-330
+**Agent:** `backend-dev-expert`
+
+**Opis:** Zastąpić `ElevenLabsPocProperties` (jeden tenant, jeden klucz, `@PostConstruct` zatrzymujące start) właściwościami platformy `VoicebotPlatformProperties` (prefiks np. `voicebot`): mapa dozwolonych adresów bazowych per region (`US` = `https://api.elevenlabs.io`, `EU` = `https://api.eu.residency.elevenlabs.io`, `IN` = `https://api.in.residency.elevenlabs.io`, `SG` = `https://api.sg.residency.elevenlabs.io`; wszystkie https, http tylko dla loopback w testach) zamiast jednego `base-url`, `connect-timeout`/`read-timeout` (limity jak w BE-304: ≤ 2 s / ≤ 4 s), `slot-ttl`, `global-max-concurrent-calls` (sufit, BE-327), `tool-secret-grace` (24 h), przełącznik awaryjny `voicebot.platform.enabled` (env `VOICEBOT_PLATFORM_ENABLED`, domyślnie true, zmiana wymaga restartu; false = żaden tenant nie używa bota; różny od `VOICEBOT_ENABLED` z BE-014). Bez sekretów i bez `tenantId` w env. `ElevenLabsClient` pobiera klucz API i `agent_id` per wywołanie (z `VoicebotRuntimeConfig`), zamiast ze wspólnych właściwości; budżet czasu register-call bez zmian. Beany bota przestają być warunkowane `elevenlabs.poc.enabled`: `ConditionalOnElevenLabsPoc` zastąpiony warunkiem przełącznika awaryjnego. Walidacja startu (zatrzymanie aplikacji) znika — niekompletna konfiguracja tenanta daje stan „nieaktywny” (BE-319), nie błąd startu. Stare właściwości `elevenlabs.poc.*` pozostają czytane tylko przez importer z BE-331 (oznaczone `@Deprecated`). **Region (wynik BE-318):** `ElevenLabsClient` wybiera adres bazowy z regionu tenanta (`VoicebotRuntimeConfig.region`) wyłącznie z mapy platformy; tenant nie podaje adresu (OD-10: wybiera region z listy). Klucz jest związany z regionem, więc błędny region objawia się jako 401. **Błąd register-call:** ElevenLabs nie dokumentuje kodu odpowiedzi przy przekroczeniu limitu (BE-318), więc każdy nie-2xx, timeout i błąd parsowania TwiML traktować jako awarię bota z fallbackiem do kolejki konsultantów (jak w BE-308), bez zakładania konkretnego kodu.
+
+**Kryteria akceptacji:**
+- [x] Aplikacja startuje bez żadnej zmiennej `ELEVENLABS_*`; testy `FullApplicationContextStartupTest`/`ElevenLabsPocConfigurationTest` zaktualizowane
+- [x] Klient używa klucza i agenta wskazanego tenanta (test z dwoma tenantami i lokalnym serwerem JDK `HttpServer` — `MockWebServer` nie jest zależnością projektu: nagłówek `xi-api-key` i `agent_id` zgodne z tenantem wywołania)
+- [x] `base_url` i limity czasu walidowane jak w BE-304 (nie zwiększone ponad limity)
+- [x] Klucz API nie pojawia się w logach, wyjątkach ani `toString()` (test, jak dla `ElevenLabsClientTest`)
+- [x] Przełącznik awaryjny `voicebot.platform.enabled=false` (patrz odstępstwo w „Implementacji”) wyłącza bota dla wszystkich tenantów bez zmian w bazie
+- [x] Każdy nie-2xx, timeout i niepoprawny TwiML z register-call kończy się fallbackiem do kolejki (test z kodami 4xx/5xx i ciałem nie-TwiML)
+- [x] Adres bazowy zawsze z mapy regionów platformy; region spoza mapy niemożliwy do ustawienia (test)
+
+**Definicja ukończenia (DoD):** testy jednostkowe, code review.
+**Zależności:** `Zależy od` BE-319, BE-318; `Blokuje` BE-324, BE-326, BE-330.
+**Uwaga z review BE-319 (2026-12-09):** `VoicebotAvailability` należy rozszerzyć o przełącznik awaryjny `voicebot.platform.enabled` (env `VOICEBOT_PLATFORM_ENABLED`, domyślnie true, wymaga restartu; różny od `VOICEBOT_ENABLED` z BE-014); limit tempa przed `find` na ścieżkach webhooków (S4).
+
+**Uwaga z review BE-321 (2026-12-09):** `VoicebotConfigServiceImpl` (BE-321) czyta sufit platformy z zgadniętej właściwości `voicebot.platform.global-max-concurrent-calls` (opcjonalna, brak = bez sufitu). Przy wprowadzaniu `VoicebotPlatformProperties` (BE-323) / egzekwowaniu sufitu (BE-327) przenieść ją do wspólnego beana właściwości platformy i dodać test spójności (jedno źródło prawdy dla `effectiveMaxConcurrentCalls` i licznika slotów).
+
+**Implementacja (2026-12-09, gotowe do code review):**
+- `VoicebotPlatformProperties` (prefiks `voicebot.platform`): mapa `base-urls` region → adres (US/EU/IN/SG, https; http tylko loopback), `connect-timeout` ≤ 2 s, `read-timeout` ≤ 4 s, `slot-ttl` (20 min), `global-max-concurrent-calls` (opcjonalny; ≤ 0 = brak sufitu), `tool-secret-grace` (24 h, max 7 dni), przełącznik awaryjny `enabled`. Niepoprawne wartości PLATFORMY zatrzymują start; niekompletna konfiguracja tenanta nigdy. Adres wyłącznie przez `baseUrl(VoicebotRegion)`; region spoza enuma/mapy niemożliwy (klucz spoza enuma nie wiąże się, brak wpisu = błąd walidacji).
+- **Odstępstwo od opisu: przełącznik to `voicebot.platform.enabled` (env `VOICEBOT_PLATFORM_ENABLED`), nie `voicebot.enabled`.** `voicebot.enabled` (domyślnie false) już przełącza osobną mikrousługę Python ASR/NLU (BE-014: `VoicebotClientImpl` `@ConditionalOnProperty`, `TwilioRecordingDownloadServiceImpl`, `IvrEngineServiceImpl`); zmiana jego domyślnej wartości na true uruchomiłaby ten klient wszędzie. OD-18 (`VOICEBOT_ENABLED`) do uzgodnienia z właścicielem.
+- `ConditionalOnVoicebotEnabled` zastępuje `ConditionalOnElevenLabsPoc` (beany: `ElevenLabsClient`, magazyny sesji/handoffu, `ElevenLabsVoicebot`, `ElevenLabsStreamEndService`/kontroler, `ElevenLabsEscalationService`, `ElevenLabsPostCallService`). `VoicebotAvailability#isActive` sprawdza przełącznik jako pierwszy (bez dotykania bazy).
+- `ElevenLabsClient#registerCall/fetchConversation` przyjmują `VoicebotRuntimeConfig` (klucz, agent, region per wywołanie); adres z mapy platformy; klucz tylko w nagłówku `xi-api-key`, nigdy w logach/wyjątkach/`toString()`; nieużywalny klucz/region/agent = `ElevenLabsException` bez wysłania żądania.
+- `voicebot.tool-secret.transition-window` zastąpione przez `voicebot.platform.tool-secret-grace` (`VoicebotSecretServiceImpl`); `VoicebotConfigServiceImpl` czyta sufit z `VoicebotPlatformProperties` (zamiast zgadniętej `@Value`); test spójności `VoicebotPlatformPropertiesConsistencyTest`.
+- Walidacja startu `elevenlabs.poc.*` usunięta.
+- **TYMCZASOWY most dla lokalnego dema (TODO(BE-324/BE-331)):** `ElevenLabsPocProperties` (`@Deprecated`, bez `base-url`/timeoutów, bez walidacji) + `ElevenLabsPocBridge` (`@Deprecated`) budują `VoicebotRuntimeConfig` (region US) z `elevenlabs.poc.*` dla istniejącej ścieżki PoC (`ElevenLabsVoicebot#handles`/`connect`, `ElevenLabsStreamEndService`, eskalacja, post-call). Niekompletne PoC = most nieaktywny + WARN z nazwami zmiennych (nie błąd startu). Trasy na starych globalnych sekretach (tool, post-call, `ElevenLabsWebhookSignature`) istnieją tylko przy `ConditionalOnElevenLabsPocBridge` (przełącznik włączony ORAZ `elevenlabs.poc.enabled=true`). `application.yml`: `voicebot.platform.base-urls.US` nadal bierze `ELEVENLABS_BASE_URL` (docker-compose.local-demo.yml, plan testów PoC); `ELEVENLABS_CONNECT_TIMEOUT`/`ELEVENLABS_READ_TIMEOUT` nie mają już efektu (limity: `VOICEBOT_PLATFORM_*`). BE-324 usuwa most i `handles`, BE-331 importer, BE-325/BE-326 trasy per tenant.
+---
+
+### BE-324 – Węzeł `VOICEBOT`, strumień, eskalacja i fallback na konfiguracji tenanta zamiast „tenanta PoC”
+
+**Typ:** Refactor
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-323
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5399 testów); bramka scalenia (BE-325/BE-326) spełniona 2026-12-10
+**Blokuje:** BE-328, BE-331, BE-336
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `IvrEngineServiceImpl#buildVoicebotTwiml`: warunek `elevenLabsVoicebot.handles(tenantId)` zastąpić `VoicebotAvailability#isActive(tenantId)` (BE-319); tenant nieaktywny zachowuje dotychczasową ścieżkę `<Record>`/Whisper bez zmian. `ElevenLabsVoicebot#handles`, `ElevenLabsStreamEndService#handles`, filtry `properties.getTenantId()` w `ElevenLabsPostCallService`, `ElevenLabsEscalationService` (sesja musi należeć do tenanta z aktywną konfiguracją) i adresy `…?tenantId=` w TwiML (`STREAM_END_PATH`) dostosować do wielu tenantów. Kontroler `ElevenLabsStreamEndController` zachowuje weryfikację podpisu Twilio i sprawdzenie `handles(tenantId)` (teraz per tenant). Stan „sesja istnieje, ale konfiguracja tenanta została później wyłączona” musi dokończyć rozmowę w toku (strumień, eskalacja, zakończenie) — wyłączenie wpływa tylko na nowe rozmowy.
+
+**Kryteria akceptacji:**
+- [x] Dwa tenanty z aktywną konfiguracją obsługiwane równolegle: każdy z własnym agentem i kluczem; sesje i `callSid` nie mieszają się (test E2E z dwoma tenantami: `ElevenLabsTwoTenantsFlowTest`, lokalny serwer JDK odrzucający klucz niezgodny z agentem)
+- [x] Tenant bez uprawnienia AI lub z `enabled=false`: ścieżka Whisper jak dotąd (`IvrEngineElevenLabsTest`: `VoicebotAvailability` nieaktywna = `<Record>`, brak beana = `<Record>` bez NPE)
+- [x] Wyłączenie konfiguracji w trakcie rozmowy nie zrywa jej: eskalacja i stream-end działają do końca sesji (test: stream-end po `enabled=false` czyta rozmowę kluczem tenanta; konfiguracja usunięta = nieodczytywalna rozmowa = kolejka)
+- [x] Brak `contactId`, brak kolejki i fallback BE-308 zachowują się jak przed zmianą
+- [x] Żadne odwołanie do `ElevenLabsPocProperties#getTenantId` w kodzie produkcyjnym (poza importerem BE-331, którego jeszcze nie ma; klasa oznaczona `@Deprecated`)
+- [x] Zmienna `ELEVENLABS_BASE_URL` usunięta z `application.yml` i z `docker-compose.local-demo.yml`; zastępnik do testu awarii sieci: `VOICEBOT_PLATFORM_BASEURLS_US` (bez podkreślenia w `BASEURLS`; test wiązania zmiennej środowiskowej), opisany w `DEPLOYMENT.md` 31.1 i `documentation/elevenlabs/poc-test-plan.md` (P1)
+
+**Definicja ukończenia (DoD):** testy jednostkowe i przepływowe, code review; przełącznik awaryjny usuwa też `ElevenLabsStreamEndController` (rozmowy w toku dostają 404 na `Redirect` po restarcie) — świadomie albo trasa zostaje poza przełącznikiem; `IvrEngineServiceImpl` ma `@Autowired(required = false) ElevenLabsVoicebot`, więc przejście na `VoicebotAvailability#isActive` wymaga sprawdzenia null (inaczej NPE).
+**Zależności:** `Zależy od` BE-319, BE-323; `Blokuje` BE-328, BE-331, BE-336.
+
+**Decyzja (2026-12-09): przełącznik awaryjny a `ElevenLabsStreamEndController`.** Trasa stream-end i cały „ogon” rozmowy w toku zostają POZA przełącznikiem `voicebot.platform.enabled`: bez `@ConditionalOnVoicebotEnabled` są `ElevenLabsStreamEndController`, `ElevenLabsStreamEndService`, `ElevenLabsEscalationService`, `ElevenLabsPostCallService`, `ElevenLabsClient`, `ElevenLabsBotSessionStore`, `ElevenLabsHandoffStore`. Za przełącznikiem zostaje tylko `ElevenLabsVoicebot` (nowe rozmowy) i trasy na starych globalnych sekretach (do BE-325/BE-326/BE-333). `VoicebotAvailability#isActive` sprawdza przełącznik jako pierwszy, więc nowe rozmowy idą ścieżką Whisper; rozmowa przekazana botowi przed restartem z `false` dostaje `<Redirect>` na działającą trasę zamiast 404. Uzasadnienie: restart nie może zrywać rozmów w toku (OD-16).
+
+**Implementacja (2026-12-09, gotowe do code review):**
+- `IvrEngineServiceImpl#buildVoicebotTwiml`: `elevenLabsVoicebot != null && voicebotAvailability.isActive(tenantId)`; brak beana (przełącznik) = `<Record>` bez NPE i bez pytania o dostępność.
+- `ElevenLabsVoicebot` bierze konfigurację z `VoicebotConfigProvider#find(tenantId)` (wymaga `enabled` i kompletności; inaczej wyjątek = pusty wynik = kolejka). `handles` usunięte.
+- `ElevenLabsStreamEndService#twimlAfterStream(tenantId, callSid, …)`: tenant z (podpisanego) `?tenantId=` musi być tenantem sesji CallSid (sesja innego tenanta = przeprosiny, bez odczytu i kolejkowania); adresy ponowień niosą tenant żądania zamiast globalnego; klucz/agent z `VoicebotConfigProvider` bez sprawdzania `enabled`/`ai_agents_enabled` (rozmowa w toku kończy się). Kontroler: podpis Twilio + format CallSid, bez `handles`.
+- `ElevenLabsEscalationService`, `ElevenLabsPostCallService`: usunięty filtr tenanta PoC; tenant wyłącznie z sesji po tokenie.
+- `ElevenLabsPocBridge` usunięty (nikt nie czyta `elevenlabs.poc.*` w ścieżce rozmowy). Zostaje `ElevenLabsPocProperties` (`@Deprecated`, `getTenantId` TYLKO dla importera BE-331) i `ConditionalOnElevenLabsPocBridge` dla starych tras na globalnych sekretach (narzędzie `escalate`, post-call).
+- Testy: `ElevenLabsTwoTenantsFlowTest` (nowy), `ElevenLabsPocFlowE2ETest` (konfiguracja PoC z bazy, nie z `elevenlabs.poc.tenant-id`), `ElevenLabsStreamEndServiceTest`, `ElevenLabsVoicebotTest`, `IvrEngineElevenLabsTest`, `ElevenLabsPocConfigurationTest` (kill switch usuwa tylko bota, wiązanie `VOICEBOT_PLATFORM_BASEURLS_US`), pozostałe dostosowane.
+- Uwaga dla BE-325/BE-326: stare trasy na globalnych sekretach (`escalate`, post-call) nie ograniczają już sesji do tenanta PoC (tenant wynika z sesji; token sesji jest nieodgadywalny). Per-tenant sekret i tenant z adresu (BE-325/BE-326) to domykają; do czasu BE-333 trasy działają tylko przy `elevenlabs.poc.enabled=true`.
+
+**BRAMKA SCALENIA/WDROŻENIA (review BE-324, 2026-12-09), SPEŁNIONA 2026-12-10 przez BE-325 i BE-326 (poniżej treść pierwotna):** gałąź `feature/tenant-voicebot-config` NIE może trafić do środowiska z prawdziwymi tenantami (merge do `main`, wydanie), dopóki BE-325 i BE-326 (trasy `escalate` i post-call per tenant) nie są zrobione. Od BE-324 bot uruchamia się dla każdego tenanta skonfigurowanego w panelu, a jedyne trasy `escalate`/post-call to stare trasy na globalnych sekretach (tylko przy `elevenlabs.poc.enabled=true`), więc tenant z panelu miałby bota bez działającej eskalacji i post-call.
+
+**WAŻNE dla lokalnego dema (okres BE-324 → BE-331):** po BE-324 bot tenanta KMN Software działa WYŁĄCZNIE na konfiguracji z bazy (`tenant_voicebot_config` + `tenant.ai_agents_enabled`). Zmienne `ELEVENLABS_*` w `.env.elevenlabs.local` nie uruchamiają już bota, a importer to BE-331 (jeszcze nie zaimplementowany). Do czasu BE-331 bot dema jest NIEAKTYWNY (węzeł `VOICEBOT` idzie ścieżką `<Record>`/Whisper), chyba że właściciel wprowadzi konfigurację w panelu: (1) SUPER_ADMIN nadaje tenantowi KMN Software uprawnienie „agenci AI” (`ai_agents_enabled`), (2) administrator tenanta wypełnia formularz Konfiguracja AI → Voicebot: region (`US`), `agentId`, klucz API (`apiKey`), włączenie (`enabled`), wygenerowanie sekretu narzędzia (rotacja tool secret, wartość pokazywana raz, do wklejenia w narzędziu `escalate` agenta ElevenLabs) i, gdy post-call ma działać, sekret webhooka (`webhookSecret`); opcjonalnie `maxConcurrentCalls`. Uwaga: stare narzędzie `escalate` w agencie używa starego globalnego sekretu i adresu bez `{tenantId}`; trasa per tenant to BE-325, więc do czasu BE-325 eskalacja dema działa tylko jeśli `elevenlabs.poc.enabled=true` i stare zmienne są nadal przekazane. **Aktualizacja 2026-12-10 (BE-325/BE-326):** trasy per tenant istnieją; w agencie ElevenLabs trzeba podmienić adres narzędzia na `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/escalate` z sekretem z rotacji w panelu, a webhook post-call na `.../post-call/<tenantId>` z jego sekretem wklejonym do panelu (`DEPLOYMENT.md`, „Adresy i sekrety per tenant”).
+---
+
+### BE-325 – Narzędzie `escalate`: sekret per tenant, tenant z adresu, okno przejściowe rotacji
+
+**Typ:** Feature (bezpieczeństwo)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-322
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): trasa `escalate` per tenant, `VoicebotWebhookAuthenticator`, budżet porażek; testy (jednostkowe, MockMvc, kontekst), `mvn clean verify` (5465 testów, 3 pominięte); code review (`senior-code-reviewer`) do wykonania przez wywołującego
+**Blokuje:** BE-331, BE-332
+**Bramka:** spełniona 2026-12-10 (BE-325 + BE-326 gotowe; bramka scalenia BE-324 zdjęta).
+**Agent:** `backend-dev-expert`
+
+**Opis:** Nowa trasa `POST /api/webhooks/elevenlabs/tools/{tenantId}/escalate`. Kolejność: (1) ustaw `TenantContext` na tenant z adresu na czas odczytu konfiguracji, wczytaj skrót(i) sekretu; (2) porównaj SHA-256 nagłówka `X-CC-Tool-Secret` ze skrótem aktualnym i — w oknie przejściowym — poprzednim, w stałym czasie (`MessageDigest.isEqual`); gdy tenant nieznany, konfiguracja wyłączona lub bez sekretu, porównać z atrapą, aby czas i odpowiedź były takie same (401, brak rozróżnienia); (3) dopiero po uwierzytelnieniu przeczytać body (limit 32 KB jak dziś, 413 powyżej); (4) sesję odczytać po `session_token` i odrzucić (nie ujawniając różnicy), gdy `session.tenantId` ≠ tenant z adresu. Dotychczasowa trasa bez `{tenantId}` i globalny sekret pozostają do czasu BE-333 (oznaczone jako przestarzałe, uruchomione tylko gdy skonfigurowano sekret legacy z importu BE-331). Doc w UI/`DEPLOYMENT.md`: adres i nagłówek do wklejenia w narzędziu agenta. Opcjonalnie `limit_req` w nginx dla `location ^~ /api/webhooks/elevenlabs/` (nieuwierzytelniony odczyt konfiguracji po `tenantId` nie może być narzędziem do obciążania bazy — cache z BE-319 także dla negatywnych wyników).
+
+**Kryteria akceptacji:**
+- [x] Nowa trasa `escalate` leży POZA przełącznikiem `voicebot.platform.enabled` (bez `@ConditionalOnVoicebotEnabled`): rozmowy w toku kończą się po restarcie z przełącznikiem `false` (BE-324, OD-16); test
+- [x] Zły, brakujący lub cudzy sekret → 401 identyczny dla nieistniejącego, wyłączonego i istniejącego tenanta; nic nie zapisane; body nieczytane. Wyłączona konfiguracja z POPRAWNYM sekretem jest uwierzytelniona (rozmowy w toku, decyzja 2026-12-10); usunięta konfiguracja = 401
+- [x] Sekret tenanta A nie działa na adresie tenanta B; token sesji tenanta A użyty na adresie tenanta B → odrzucony (test)
+- [x] W oknie przejściowym po rotacji działają oba sekrety, po oknie tylko nowy
+- [x] Brak sekretów w logach (WARN z samą przyczyną); test porównania stałoczasowego (digesty)
+- [x] Trasa publiczna pokryta w `SecurityConfig`, `PublicPathsConfig` i `CrossTenantAspect` (test zgodności `PublicPathsSecurityConsistencyMvcTest` zielony; decyzja o `EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` jawna)
+
+**Definicja ukończenia (DoD):** testy MockMvc i jednostkowe, code review (`senior-code-reviewer`, nacisk na bezpieczeństwo).
+**Zależności:** `Zależy od` BE-319, BE-322; `Blokuje` BE-331, BE-332.
+
+**Implementacja (2026-12-10):**
+- `POST /api/webhooks/elevenlabs/tools/{tenantId}/escalate` (`ElevenLabsTenantToolController`), bez `@ConditionalOnVoicebotEnabled`; stara trasa globalna bez zmian (współdzielony `ElevenLabsToolRequestHandler`: odczyt body 32 KB/413, 400, odpowiedzi dla LLM). Uwierzytelnienie w `domain.voicebot.VoicebotWebhookAuthenticator#authenticateTool` (kontrolery api nie widzą `VoicebotRuntimeConfig`, reguła S1): SHA-256 nagłówka, porównanie `VoicebotToolSecrets.matchesAny` z `acceptedToolSecretDigests` (aktualny + poprzedni w oknie), atrapa dla nieznanego/wyłączonego/bez sekretu/błędnego UUID; `TenantContext` z adresu ustawia tylko `VoicebotConfigProvider#find` (i przywraca). Body czytane dopiero po uwierzytelnieniu. `ElevenLabsEscalationService#escalate(expectedTenantId, token, ctx)`: sesja innego tenanta = `UNKNOWN_SESSION` (404, jak nieznany token).
+- Ochrona przed zalewem losowych `tenantId` (uwaga z review BE-319; poprawione po review BE-325/326): adres z `tenantId`, który nie jest tenantem, jest odrzucany z pamięci przez `VoicebotKnownTenants` (zestaw id z globalnej tabeli `tenant`, nie z `tenant_voicebot_config` pod RLS; leniwe ładowanie, TTL 60 s, `VOICEBOT_WEBHOOK_KNOWN_TENANTS_TTL`, dopisywanie przez komunikat `VOICEBOT_CONFIG`; niezaładowany zestaw = zwykły odczyt z cache, nie odrzucenie) bez bazy i bez licznika, więc nie ma budżetu do wyczerpania. Poprzedni budżet porażek usunięty. Metryka `voicebot.webhook.auth.rejected{route,reason}`, WARN raz na minutę na klucz z sparsowanym UUID. Post-call: deklarowany `Content-Length` > 2 MB = 413 od razu. nginx: `limit_req` istnieje; lista kontrolna (osobna strefa, `real_ip`, `client_body_timeout`) w `DEPLOYMENT.md`.
+- Trasa publiczna: `/api/webhooks/**` w `SecurityConfig`, `/api/webhooks/` w `PublicPathsConfig.PUBLIC_PREFIXES` i `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` już ją obejmowały (decyzja: bez nowych prefiksów, dodane komentarze); `PublicPathsSecurityConsistencyMvcTest` zielony. Adresy w formularzu (`toolEscalateUrl`, `postCallUrl` z `VoicebotConfigService.TOOL_ESCALATE_PATH`/`POST_CALL_PATH`) są zgodne z trasami co do znaku (istniejące testy).
+- **Decyzja (2026-12-10, OD-16/BE-324):** wyłączona konfiguracja z poprawnym sekretem nadal uwierzytelnia (rozmowy w toku kończą się; wyłączenie zatrzymuje tylko nowe rozmowy). Kryterium „wyłączony tenant → 401” dotyczy ZŁEGO/brakującego sekretu; usunięta konfiguracja, brak skrótu sekretu i nieznany tenant → 401.
+
+---
+
+
+### BE-326 – Post-call webhook: podpis HMAC sekretem tenanta, `tenantId` w adresie
+
+**Typ:** Feature (bezpieczeństwo)
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-322, BE-323
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): trasa post-call per tenant, `ElevenLabsSignatureVerifier` (sekret per wywołanie); testy (jednostkowe, MockMvc, kontekst), `mvn clean verify` (5465 testów, 3 pominięte); code review (`senior-code-reviewer`) do wykonania przez wywołującego
+**Blokuje:** BE-331, BE-332
+**Bramka:** spełniona 2026-12-10 (BE-325 + BE-326 gotowe; bramka scalenia BE-324 zdjęta).
+**Agent:** `backend-dev-expert`
+
+**Opis:** Nowa trasa `POST /api/webhooks/elevenlabs/post-call/{tenantId}`. `ElevenLabsWebhookSignature` przestaje być singletonem z jednym sekretem: weryfikacja przyjmuje sekret wskazany per wywołanie (z `VoicebotRuntimeConfig` tenanta; algorytm bez zmian: HMAC-SHA256 z `<t>.<surowe body>`, nagłówek `t=…,v0=…`, tolerancja 30 min). Sekret nieustawiony → 503 (jak dziś), ale tylko dla istniejącego, aktywnego lub wyłączonego, tenanta; nieznany tenant → 401 jak zły podpis (bez wyliczania). `ElevenLabsPostCallService#process` filtruje sesję po tenancie z adresu (zamiast `properties.getTenantId()`); `session.tenantId` ≠ adres → odrzucenie z logiem WARN. Wyłączona konfiguracja nadal przyjmuje spóźnione dostawy dla sesji w toku (decyzja OD-16); usunięta konfiguracja → 401. Dotychczasowa trasa globalna zostaje do BE-333 (decyzja OD-12: przy wspólnym koncie ElevenLabs bez webhooków per tenant trasa globalna pozostaje, routowana po tokenie sesji — rozstrzygnąć po BE-318). **Wymóg konfiguracji po stronie ElevenLabs (wynik BE-318):** webhook post-call jest przypisywany agentowi (`workspace_overrides.webhooks`, webhook jest osobnym zasobem workspace z własnym sekretem HMAC), więc każdy tenant musi mieć własnego agenta z przypisanym własnym webhookiem o adresie zawierającym jego `tenantId`; odpowiedź 200 jest wymagana (ElevenLabs automatycznie wyłącza webhook po co najmniej 10 kolejnych błędach). To działa niezależnie od modelu konta; trasa globalna jest potrzebna tylko w okresie przejściowym (BE-333).
+
+**Kryteria akceptacji:**
+- [x] Nowa trasa post-call leży POZA przełącznikiem `voicebot.platform.enabled` (bez `@ConditionalOnVoicebotEnabled`): rozmowy w toku kończą się po restarcie z przełącznikiem `false` (BE-324, OD-16); test
+- [x] Podpis wygenerowany sekretem tenanta A nie przechodzi na adresie tenanta B (test)
+- [x] Poprawna dostawa zapisuje transkrypt i metadane pod właściwym tenantem; ta sama `conversation_id` dwa razy → jeden zapis (zachowanie BE-307)
+- [x] Zły/brakujący/przeterminowany podpis → 401 i brak zapisu; ponad limit rozmiaru → 413; treść transkryptu nie trafia do logów
+- [x] Odpowiedź dla nieistniejącego tenanta nie różni się od odpowiedzi dla złego podpisu
+- [x] Prefiks publiczny pokryty w obu listach i w teście zgodności
+- [x] Dokumentacja (`DEPLOYMENT.md`, tekst w UI) wskazuje kroki: utworzyć webhook w swoim workspace, przypisać go agentowi, wkleić jego sekret do konfiguracji
+
+**Definicja ukończenia (DoD):** testy MockMvc i jednostkowe, code review (`senior-code-reviewer`).
+**Zależności:** `Zależy od` BE-319, BE-322, BE-323; `Blokuje` BE-331, BE-332.
+
+**Implementacja (2026-12-10):**
+- `POST /api/webhooks/elevenlabs/post-call/{tenantId}` (`ElevenLabsTenantPostCallController`), bez `@ConditionalOnVoicebotEnabled`. Algorytm podpisu wydzielony do bezstanowego `ElevenLabsSignatureVerifier` (sekret przekazywany per wywołanie; HMAC-SHA256 z `<t>.<surowe body>`, `t=…,v0=…`, tolerancja 30 min wstecz / 5 min naprzód); `ElevenLabsWebhookSignature` (trasa globalna) deleguje do niego. Kolejność: weryfikator tenanta (`VoicebotWebhookAuthenticator#postCallVerifier`) → 503 tylko dla istniejącej konfiguracji bez sekretu webhooka → 401 po samym nagłówku (body nieczytane) → body (2 MB/413) → HMAC (atrapa dla nieznanego tenanta) → `ElevenLabsPostCallService#process(tenantId, body)`; sesja innego tenanta niż w adresie: WARN i brak zapisu (200, jak każda nieznana rozmowa). Wyłączona konfiguracja przyjmuje spóźnione dostawy; usunięta (brak wiersza) = 401.
+- Zachowanie BE-307 (jeden zapis per `conversation_id`) bez zmian (serwis współdzielony); log tylko z przyczyną.
+- Otwarte: 503 dla istniejącej konfiguracji bez sekretu ujawnia nieuwierzytelnionemu, że tenant ma konfigurację bez sekretu (brzmienie ticketu; ryzyko niskie, UUID tenanta nie jest jawny).
+
+---
+
+
+### BE-327 – Licznik aktywnych sesji bota: sloty w Redis per tenant i globalnie (atomowo, z wygasaniem)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-319, BE-318
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5526 testów, 3 pominięte)
+**Blokuje:** BE-328, BE-329
+**Agent:** `backend-dev-expert`
+
+**Opis:** Serwis `VoicebotSlotService`: `acquire(tenantId, callSid)` → `ACQUIRED` | `TENANT_LIMIT` | `GLOBAL_CEILING` | `PAUSED` (limit 0) | `UNAVAILABLE` (błąd Redis); `release(tenantId, callSid)` (idempotentne); `activeCount(tenantId)`, `activeCountGlobal()`. Struktura: ZSET `voicebot:slots:{tenantId}` i `voicebot:slots:all` (członek = `callSid`, wynik = czas wygaśnięcia = teraz + `slot-ttl`, domyślnie 20 min); skrypt Lua wykonujący atomowo: usunięcie wygasłych, sprawdzenie limitu tenanta (`NULL` = bez limitu tenanta, `0` = wstrzymany) i sufitu globalnego, `ZADD NX` (ponowne `acquire` tego samego `callSid` — np. ponowione `/voice` — nie zajmuje drugiego slotu). Klucze muszą trafiać do jednego slotu hash, jeśli Redis działa w klastrze (hash tag; sprawdzić tryb Redis w `RedisConfig`/EPIC-33). Limit tenanta czytany z `VoicebotConfigProvider` (BE-319), sufit z `VoicebotPlatformProperties` (BE-323; do czasu BE-323 stała konfiguracyjna). Zmiana limitu nie zwalnia ani nie przerywa istniejących slotów. Błąd Redis → `UNAVAILABLE`, nigdy wyjątek do ścieżki połączenia. Metryki Micrometer: `voicebot.slots.acquired`, `voicebot.slots.rejected{reason}` (bez tagu `tenantId`, jak w konwencji niskiej kardynalności), czas wykonania skryptu. **Sufit platformy opcjonalny (wynik BE-318, OD-1/OD-5):** przy koncie per tenant każdy tenant ma własną pojemność ElevenLabs, a limitu workspace nie da się odczytać z API, więc `global-max-concurrent-calls` jest opcjonalny (domyślnie wyłączony = brak sufitu) i wymagany tylko dla tenantów na wspólnym koncie platformy. Limit tenanta wpisuje administrator ręcznie i powinien być niższy niż limit planu ElevenLabs.
+
+**Kryteria akceptacji:**
+- [x] Test współbieżności na prawdziwym Redis (Testcontainers): 100 równoległych `acquire` przy limicie 5 → dokładnie 5 `ACQUIRED`, reszta `TENANT_LIMIT`; to samo dla sufitu globalnego przy wielu tenantach
+- [x] Ponowne `acquire` tego samego `callSid` → `ACQUIRED` bez zwiększenia licznika; `release` dwa razy → licznik nie schodzi poniżej rzeczywistego
+- [x] Slot po zerwanym połączeniu (brak `release`) wygasa po `slot-ttl` i nie blokuje kolejnych rozmów (test z krótkim TTL i kontrolowanym zegarem)
+- [x] Limit `0` → `PAUSED`; `null` → tylko sufit platformy; obniżenie limitu poniżej liczby aktywnych nie usuwa slotów, ale blokuje nowe do spadku licznika
+- [x] Wyłączony Redis → `UNAVAILABLE` w czasie krótszym niż budżet webhooka głosowego (brak zawieszenia ścieżki połączenia)
+- [x] Brak danych osobowych w kluczach (tylko `tenantId` i `callSid`)
+- [x] Brak ustawionego sufitu globalnego nie blokuje rozmów (tylko limit tenanta); sufit ustawiony działa jak dotąd (test obu wariantów)
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne na Redis, code review.
+**Zależności:** `Zależy od` BE-319, BE-318; `Blokuje` BE-328, BE-329.
+**Uwaga ze schematu (DB-109, V157):** `max_concurrent_calls`: `NULL` = bez limitu tenanta, `0` = bot wstrzymany — nie zlewać w kodzie (`Integer`; `if (limit != null && limit > 0)` zamieniłoby `0` w „bez limitu”). Górna granica 1000 jest tylko w aplikacji (baza pilnuje `>= 0`).
+
+**Uwaga z review BE-321 (2026-12-09):** `VoicebotConfigServiceImpl` (BE-321) czyta sufit platformy z zgadniętej właściwości `voicebot.platform.global-max-concurrent-calls` (opcjonalna, brak = bez sufitu). Przy wprowadzaniu `VoicebotPlatformProperties` (BE-323) / egzekwowaniu sufitu (BE-327) przenieść ją do wspólnego beana właściwości platformy i dodać test spójności (jedno źródło prawdy dla `effectiveMaxConcurrentCalls` i licznika slotów).
+
+**Implementacja (2026-12-09, gotowe do code review):**
+- `VoicebotSlotService` (interfejs, `domain.voicebot`) + `VoicebotSlotServiceImpl`: `acquire(tenantId, callSid)` (limit z `VoicebotConfigProvider`; brak konfiguracji lub błąd odczytu = `UNAVAILABLE`), `acquire(tenantId, callSid, Integer limit)` (limit już odczytany przez wywołującego: ta sama konfiguracja, z którą startuje rozmowa; `null` = bez limitu tenanta, `0` = `PAUSED`, ujemny = zepsute dane = pauza), `release`, `activeCount`, `activeCountGlobal` (`OptionalLong`, pusty przy błędzie Redis; policzone bez wygasłych). Bean poza przełącznikiem awaryjnym (rozmowy w toku zwalniają sloty po wyłączeniu bota).
+- Redis: ZSET `voicebot:{slots}:tenant:<tenantId>` i `voicebot:{slots}:all` (członek = `callSid`, wynik = wygaśnięcie w epoch ms z zegara aplikacji). Wspólny hash tag `{slots}` (Redis dziś standalone, EPIC-33 nie wprowadza klastra; tag kosztuje tyle co nic, a utrzymuje oba klucze skryptu w jednym slocie). Skrypt Lua: usunięcie wygasłych z obu zbiorów → `ZSCORE` (już trzymany `callSid` przechodzi bez zmian: ponowione `/voice` i rozmowa w toku po obniżeniu limitu) → pauza → limit tenanta → sufit → `ZADD NX` do obu zbiorów + `PEXPIRE`. Skrypt zwalniania usuwa z zbioru globalnego tylko gdy tenant faktycznie trzymał slot (obcy tenant nie zwolni cudzego).
+- Sufit z `VoicebotPlatformProperties#getGlobalMaxConcurrentCalls` (to samo źródło co `effectiveMaxConcurrentCalls` w BE-321); zbiór globalny prowadzony zawsze (BE-329 pokaże użycie także bez sufitu), sufit egzekwowany tylko gdy ustawiony.
+- Błąd Redis (`RuntimeException`) = `UNAVAILABLE`, log WARN tylko z nazwą klasy wyjątku (komunikat Redis może cytować klucz z `callSid`). Czas odpowiedzi ogranicza timeout komend Lettuce (`spring.data.redis.timeout`, domyślnie 2 s, poniżej budżetu webhooka głosowego).
+- Metryki bez tagu `tenantId`: `voicebot.slots.acquired`, `voicebot.slots.rejected{reason}` (`TENANT_LIMIT`/`GLOBAL_CEILING`/`PAUSED`/`UNAVAILABLE`), `voicebot.slots.released`, timer `voicebot.slots.script`.
+- Dokumentacja kluczy: `backend/src/main/resources/redis-keys.md` (sekcja 9).
+- Testy: `VoicebotSlotServiceIntegrationTest` (14, prawdziwy Redis): 100 równoległych `acquire` przy limicie 5 = dokładnie 5; sufit 10 przy 4 tenantach (200 równoległych); idempotencja `callSid` i podwójny `release`; wygasanie z kontrolowanym zegarem (`MutableClock`); limit 0/null; obniżenie limitu; izolacja `release` per tenant; limit z providera; brak danych osobowych w kluczach; Redis wyłączony (`TcpForwarder`) = `UNAVAILABLE` w < 3 s.
+- **Poprawki po review (2026-12-09, 4/5):** (a) wynik `ALREADY_HELD` (skrypt zwraca kod 5), odrębny od `ACQUIRED`: `connect` zwalnia slot przy porażce TYLKO gdy wziął go sam (ponowione `/voice` z nieudanym drugim connect nie zwalnia slotu żywej pierwszej sesji); (b) usunięty martwy `acquire(tenantId, callSid)` (limit zawsze z konfiguracji wywołującego; serwis nie zależy od `VoicebotConfigProvider`); (c) `recordSkipped` (dzienny hash Redis, patrz BE-328); (d) ujemny limit: WARN raz na tenant na 60 s (`PerTenantWarnLimiter`) i osobny powód metryki `rejected{reason=INVALID_LIMIT}` (wynik nadal `PAUSED`); (e) `slot-ttl` domyślnie 45 min, minimum 5 min (walidacja startu), ostrzeżenie < 30 min, brak heartbeat.
+- **Decyzje (rejestr):** (1) `slot-ttl` to zabezpieczenie; głównie zwalnia koniec strumienia/eskalacja/post-call/status Twilio; musi przekraczać najdłuższą rozmowę agenta; rozmowa dłuższa traci slot (licznik zaniża). (2) Założenie „stale release”: spóźnione zdarzenie starszej próby tego samego `CallSid` może zwolnić slot nowszej; brak generacji, bo `CallSid` to jedna rozmowa. (3) Eksmisja `allkeys-lru` zaniża licznik: uwagi operacyjne w `DEPLOYMENT.md` 31.2 (alert `evicted_keys > 0`, pamięć > 80%, osobny Redis lub `volatile-lru`). (4) Zegar aplikacji decyduje o wygaśnięciu (rozjazd sekund tolerowany).
+---
+
+### BE-328 – Egzekwowanie limitu w przebiegu rozmowy: pobranie slotu przed rejestracją, zwolnienie, komunikat, kolejka
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-324, BE-327
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5526 testów); próba właściciela na local-demo (dwie równoległe rozmowy przy limicie 1) wykonana (2026-12-10, commit 11c81921)
+**Blokuje:** BE-329, BE-332, BE-336
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `ElevenLabsVoicebot#connect`: `acquire(tenantId, callSid)` **przed** wywołaniem register-call (przy odmowie nie ma zapytania do ElevenLabs ani sesji bota). Odmowa → `ElevenLabsEscalationService#fallbackToQueue` z nowymi powodami w `FallbackReason`: `CAPACITY_REACHED` („Asystent głosowy jest teraz zajęty. Łączymy z konsultantem, proszę czekać.”) dla `TENANT_LIMIT`/`GLOBAL_CEILING`; `BOT_PAUSED` (limit 0 — komunikat neutralny jak `ESCALATION_REQUESTED`, bez sugerowania chwilowego zajęcia); `UNAVAILABLE` (Redis) → istniejący `BOT_UNAVAILABLE`. Zwolnienie slotu: nieudany register-call; zakończenie strumienia (`ElevenLabsStreamEndService`); udana eskalacja do konsultanta (`ElevenLabsEscalationService`); post-call webhook (idempotentnie, zabezpieczenie na wypadek braku stream-end); status Twilio kończący rozmowę (rozłączenie w trakcie rozmowy z botem). Zdarzenie dla kontaktu: w metadanych etapu IVR/VOICEBOT znacznik `bot_skipped_reason` (`CAPACITY`/`PAUSED`), licznik `voicebot.calls.skipped{reason}`, log WARN z ograniczeniem częstotliwości (bez `callSid` w poziomie INFO). Dotychczasowy przebieg dla tenantów bez limitu nie zmienia się. **Kolejność jest ochroną (wynik BE-318):** ElevenLabs odrzuca rozmowy ponad swój limit, a per agent może je kolejkować (domyślnie włączone dla nowych agentów) albo przyjmować w trybie burst (2x cena, niższy priorytet); kod i czas odpowiedzi `register-call` w tych przypadkach są niezbadane. Pobranie slotu przed register-call jest więc jedyną ochroną przed uruchomieniem kolejki lub burstu ElevenLabs; limit tenanta ma być niższy niż limit planu.
+
+**Kryteria akceptacji:**
+- [x] Przy limicie N rozmowa N+1 nie wywołuje register-call, słyszy komunikat i trafia do kolejki tenanta (kontakt `QUEUED`, test przepływu z dwoma tenantami: limit tenanta A nie wpływa na B)
+- [x] Limit 0: wszystkie rozmowy do kolejki z komunikatem neutralnym; `NULL`: bot do sufitu platformy
+- [x] Każda droga zakończenia (stream-end, eskalacja, błąd rejestracji, post-call, rozłączenie) zwalnia slot dokładnie raz; liczba aktywnych wraca do 0 po serii rozmów (test przepływowy)
+- [x] Ponowione `/voice` dla tego samego `CallSid` nie zajmuje drugiego slotu
+- [x] Awaria Redis → rozmowa do kolejki, bez błędu 5xx w odpowiedzi dla Twilio
+- [x] `ElevenLabsPocFlowE2ETest` (lub następca) zielony; nowe testy dla ścieżek limitu
+- [x] Test kolejności: przy odmowie slotu nie następuje żadne wywołanie register-call (weryfikacja na `MockWebServer`: zero żądań)
+
+**Definicja ukończenia (DoD):** testy jednostkowe i przepływowe, code review, próba na local-demo (dwie równoległe rozmowy przy limicie 1).
+**Zależności:** `Zależy od` BE-324, BE-327; `Blokuje` BE-329, BE-332, BE-336.
+
+**Implementacja (2026-12-09, gotowe do code review):**
+- `ElevenLabsVoicebot#connect` zwraca `ConnectResult(Optional<String> twiml, FallbackReason fallbackReason)` (zamiast `Optional<String>`, bo IVR potrzebuje powodu). Kolejność: sesja połączenia → konfiguracja tenanta → **`acquire(tenantId, callSid, config.maxConcurrentCalls())`** → `newSession` → register-call. Odmowa = zero żądań do ElevenLabs i brak sesji bota. `TENANT_LIMIT`/`GLOBAL_CEILING` → `CAPACITY_REACHED`; `PAUSED` → `BOT_PAUSED`; `UNAVAILABLE` → `BOT_UNAVAILABLE`. `IvrEngineServiceImpl#queueWithoutElevenLabs` przekazuje powód do `fallbackToQueue` (reszta przepływu BE-308 bez zmian).
+- `FallbackReason`: `CAPACITY_REACHED` („Asystent głosowy jest teraz zajęty. Łączymy z konsultantem, proszę czekać.”) i `BOT_PAUSED` („Łączymy z konsultantem, proszę czekać.”, neutralny); `skippedReason()` = `CAPACITY`/`PAUSED`. Zapis `bot_skipped_reason` na etapie VOICEBOT (ten etap powstaje przy fallbacku wraz z `outcome=FALLBACK`, bo register-call nie został wykonany) przez `Enqueue`.
+- Licznik `voicebot.calls.skipped{reason=CAPACITY|PAUSED}`; log WARN co najwyżej raz na 30 s (tenant, powód, liczba pominiętych od ostatniego ostrzeżenia), `callSid` tylko na DEBUG. `UNAVAILABLE` liczy `voicebot.slots.rejected{reason=UNAVAILABLE}` (BE-327), nie `calls.skipped`.
+- Zwolnienie slotu (idempotentne, zawsze tenant-scoped): nieudany register-call (oba `catch` w `connect`, także po wyczerpaniu ponowienia); koniec strumienia (`ElevenLabsStreamEndService`, na początku, przed szukaniem sesji, z tenantem z podpisanego `?tenantId=`); eskalacja `TRANSFERRED` i `confirmed()` (także tło `ConfirmRedirect`; `UNCONFIRMED`/`FAILED_RETRYABLE` slotu NIE zwalniają, bot może jeszcze rozmawiać); `fallbackToQueue` ze statusem `QUEUED`; post-call (`ElevenLabsPostCallService`, przed zapisem, który może rzucić do ponowienia dostawy); status Twilio `completed`/`busy`/`no-answer`/`failed`/`canceled` w `TwilioWebhookController#handleStatusCallback` (tylko gdy URL niesie `tenantId`; bean opcjonalny przez `ObjectProvider` w konstruktorze). Reszta: wygaśnięcie po `slot-ttl`.
+- Testy: `ElevenLabsPocFlowE2ETest` +11 (pełny kontekst, prawdziwy Redis/Postgres, serwer ElevenLabs z zerową liczbą żądań przy odmowie): limit 1 → komunikat + QUEUED + `bot_skipped_reason=CAPACITY`; limit 0 → komunikat neutralny + `PAUSED`; NULL bez limitu; ponowione `/voice` (ten sam `CallSid`) bez drugiego slotu; zwolnienie po stream-end/`end_call`, eskalacji, 500 i 401 register-call, post-call (dwie dostawy), statusie Twilio `completed`; seria rozmów różnymi drogami → licznik 0; awaria licznika → kolejka, bez 5xx. `ElevenLabsTwoTenantsFlowTest` +1 (prawdziwy Redis: limit A nie wpływa na B, rozmowa A+1 omija ElevenLabs, stream-end A zwalnia slot). Jednostkowe: `ElevenLabsVoicebotTest` (kolejność acquire → register-call przez `InOrder`, powody, liczniki), `ElevenLabsEscalationServiceTest`, `ElevenLabsStreamEndServiceTest`, `ElevenLabsPostCallServiceTest`, `IvrEngineElevenLabsTest`.
+- **Poprawki po review (2026-12-09, 4/5):** (a) `ALREADY_HELD` w `connect` (patrz BE-327); (b) dzienny licznik pominiętych w Redis `voicebot:skipped:{tenantId}:{yyyyMMdd}` (hash, pole `CAPACITY`/`PAUSED`, TTL 8 dni, `VoicebotSlotService#recordSkipped`, best-effort, nie rzuca; dla BE-329); (c) `UNAVAILABLE` → best-effort `release` (odpowiedź skryptu mogła zginąć); (d) limiter WARN o pominięciu per tenant; (e) `TwilioWebhookController` bierze `ObjectProvider<VoicebotSlotService>` w konstruktorze; (f) testy: statusy `ringing`/`in-progress` nie zwalniają, status bez `tenantId` nie zwalnia (luka udokumentowana), porażka drugiego connect zachowuje slot pierwszego.
+- **Decyzje (rejestr):** (1) awaria Redis = fail-closed do kolejki także dla tenantów bez limitu (pojemność nieznana; rozmowy w toku nie są przerywane); (2) na ścieżce ponowienia kolejkowania (`retryQueueingTwiml`) tekst jest ogólny (`BOT_UNAVAILABLE`); (3) status Twilio bez `tenantId` w URL-u nie zwalnia slotu (zabezpieczenia: stream-end, post-call, TTL); (4) założenie „stale release” i ryzyko eksmisji — patrz BE-327 i `DEPLOYMENT.md` 31.2.
+- **Nie zrobione (poza zakresem lub do ustalenia):** próba na local-demo (dwie równoległe rozmowy przy limicie 1) wymaga ręcznej rozmowy z prawdziwym ElevenLabs/Twilio i zostaje dla właściciela; po ponowieniu kolejkowania przez `retryQueueingTwiml` powód odmowy zamienia się na ogólny `BOT_UNAVAILABLE` (decyzja 2 wyżej).
+
+---
+
+### BE-329 – Widoczność dla administratora: `GET /api/supervisor/voicebot-config/usage` i metryki
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-327, BE-328
+**Status:** ✅ Zrobione (2026-12-10; EPIC-35): code review (`CR-BACKEND.md`), uwagi poprawione, `mvn clean verify` (5586 testów)
+**Blokuje:** FE-194
+**Agent:** `backend-dev-expert`
+
+**Opis:** Endpoint tylko do odczytu (`ADMIN`) zwracający: `activeCalls`, `maxConcurrentCalls`, `effectiveMaxConcurrentCalls`, `globalCeilingReached` (bool, bez ujawniania liczb innych tenantów), `skippedToday` i `skippedLast7Days` (z liczników Redis `voicebot:skipped:{tenantId}:{yyyyMMdd}` TTL 8 dni, inkrementowanych w BE-328), `peakActiveToday` (opcjonalnie). Brak danych osobowych i identyfikatorów rozmów w odpowiedzi. Gauge platformowy `voicebot.slots.active` (bez tagu tenanta) dla operatora; opis w `DEPLOYMENT.md` (alert: `rejected{reason=global_ceiling}` > 0). **Użycie po stronie ElevenLabs (wynik BE-318):** opcjonalnie pole `providerLiveCount` z `GET /v1/convai/analytics/live-count?agent_id=…` (poglądowe, cache kilkanaście sekund, nie na każde żądanie, zawężone do agenta tenanta). Limitu workspace nie da się odczytać z API, więc odpowiedź i UI nie obiecują „X z Y” po stronie ElevenLabs; wiarygodny jest tylko nasz licznik slotów względem naszego limitu.
+
+**Kryteria akceptacji:**
+- [x] Odpowiedź zawiera wyłącznie dane własnego tenanta; liczby innych tenantów niewidoczne nawet pośrednio (poza flagą `globalCeilingReached`)
+- [x] Wartości zgodne z `VoicebotSlotService` po serii rozmów (test); brak danych → zera, nie błąd
+- [x] Redis niedostępny → 200 z polem `available=false`, nie 500
+- [x] Tylko `ADMIN` (403 dla pozostałych ról)
+- [x] `providerLiveCount` jest opcjonalne: błąd, 401 lub timeout ElevenLabs daje brak pola, nie błąd całego endpointu; brak wywołania przy braku konfiguracji
+
+**Kontrakt odpowiedzi (dla FE-194):** `GET /api/supervisor/voicebot-config/usage`, rola `ADMIN` (401 bez tokenu, 403 dla pozostałych ról), `Cache-Control: no-store`, brak parametrów (tenant z tokenu).
+
+```json
+{
+  "available": true,
+  "platformEnabled": true,
+  "configured": true,
+  "enabled": true,
+  "activeCalls": 2,
+  "maxConcurrentCalls": 5,
+  "effectiveMaxConcurrentCalls": 5,
+  "globalCeilingReached": false,
+  "skippedToday": 1,
+  "skippedLast7Days": 7,
+  "providerLiveCount": 2
+}
+```
+
+| Pole | Typ | Znaczenie |
+|---|---|---|
+| `available` | boolean | `false` = Redis nieczytelny; wtedy `activeCalls`, `globalCeilingReached`, `skippedToday`, `skippedLast7Days` są `null` |
+| `platformEnabled` | boolean | `false` = kill switch platformy |
+| `configured` / `enabled` | boolean | czy tenant ma konfigurację / przełącznik bota (`false` bez konfiguracji). Uprawnienie AI: `aiAgentsAllowed` z `GET …/voicebot-config` |
+| `activeCalls` | number \| null | rozmowy z botem w toku (0 gdy brak danych) |
+| `maxConcurrentCalls` | number \| null | limit tenanta; `null` = bez limitu albo brak konfiguracji (rozróżnia `configured`), `0` = wstrzymany |
+| `effectiveMaxConcurrentCalls` | number \| null | min(limit tenanta, sufit platformy), jak w `GET …/voicebot-config`; `null` = żadnego |
+| `globalCeilingReached` | boolean \| null | osiągnięty sufit platformy (`false` bez sufitu) |
+| `skippedToday` / `skippedLast7Days` | number \| null | rozmowy pominięte z powodu limitu lub pauzy (doby UTC, 7 dni łącznie z dziś) |
+| `providerLiveCount` | number, pole opcjonalne | rozmowy agenta wg ElevenLabs (orientacyjnie, cache 15 s). Pole nieobecne przy błędzie, 401, timeoucie, braku lub niekompletnej konfiguracji, wyłączonym bocie, braku uprawnienia AI i kill switchu |
+
+Wszystkie pola poza `providerLiveCount` są zawsze obecne (jawne `null`).
+
+**Uwagi z realizacji:** `peakActiveToday` pominięte (wymagałoby zmiany skryptu Lua). Przy pełnej awarii Redis żądanie nie dojdzie do endpointu, bo `JwtAuthFilter` nie może sprawdzić unieważnienia tokenu i odpowiada 401 (istniejące zachowanie, niezmienione); `available=false` dotyczy błędów odczytu liczników po uwierzytelnieniu.
+
+**Poprawki po review (2026-12-10):** `/actuator/**` poza `health` tylko dla `SUPER_ADMIN` (wcześniej dowolny zalogowany, także `AGENT`, czytał metryki całej platformy oraz mógł zmieniać poziomy logów przez `loggers`; test `ActuatorAccessSecurityMvcTest`); testy single-flight i braku klucza API w logach; klucz cache `providerLiveCount` zawiera też region i agenta; `DEPLOYMENT.md` opisuje dostęp do metryk. Uwagi LOW nie objęte zleceniem (metryka błędów live-count, pipeline odczytów Redis, poziom logu gauge'a) pozostają otwarte.
+
+**Definicja ukończenia (DoD):** testy MockMvc, code review.
+**Zależności:** `Zależy od` BE-327, BE-328; `Blokuje` FE-194.
+
+---
+
+### BE-330 – „Testuj połączenie”: `POST /api/supervisor/voicebot-config/test` (tylko odczyt, bez kosztu)
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-318, BE-321, BE-323
+**Status:** ✅ Zrobione (2026-12-10; EPIC-35); code review APPROVE, uwagi LOW poprawione
+**Blokuje:** FE-194, BE-335
+**Agent:** `backend-dev-expert`
+
+**Opis:** Wzorzec `TenantTwilioConfigController#test`: zawsze 200, wynik w polu `success` i `errorCode` (`NOT_CONFIGURED`, `UNAUTHORIZED`, `AGENT_NOT_FOUND`, `TIMEOUT`, `UNREACHABLE`, `RATE_LIMITED`, `UNKNOWN`) bez surowych komunikatów dostawcy. Używa zapisanych poświadczeń tenanta (opcjonalnie `apiKey` i `agentId` z formularza, niezapisane — do sprawdzenia przed zapisem; nigdy nie logować). Wywołanie wyłącznie odczytowe wskazane w BE-318 `GET {baseUrl}/v1/convai/agents/{agent_id}` z nagłówkiem `xi-api-key`, zweryfikowane w BE-318, z limitami czasu platformy, bez rejestracji rozmowy i bez kosztu. Ograniczenie częstotliwości per tenant (np. 10/min) i adres bazowy wyłącznie z właściwości platformy (SSRF). Jeśli BE-318 stwierdzi, że bezpiecznego wywołania nie ma, ticket zmienia zakres na walidację formatu i lokalne sprawdzenie kompletności. **Ustalenia z BE-318:** endpoint `GET {baseUrl}/v1/convai/agents/{agent_id}` (adres bazowy z regionu tenanta, BE-323). Mapowanie: 200 → `success=true`; 404 (`detail.code=document_not_found`) → `AGENT_NOT_FOUND`; 401 (także `detail.status=missing_permissions` — klucz bez uprawnienia, np. `convai_read`) → `UNAUTHORIZED` (z podpowiedzią o uprawnieniach i regionie); 429 → `RATE_LIMITED`. Odpowiedź ElevenLabs jest duża i zawiera pełną konfigurację agenta (prompt, narzędzia, dane właściciela): **nie logować ani nie zwracać ciała**, odczytać wyłącznie wąskie pola: `platform_settings.workspace_overrides.webhooks.post_call_webhook_id` i `events` (czy zawiera `transcript`), `platform_settings.call_limits` (`agent_concurrency_limit`, `bursting_enabled`), `platform_settings.queueing_config.enabled`. Wynik zawiera listę `warnings` (kody, bez surowego tekstu dostawcy): `BURST_ENABLED` (koszt 2x), `QUEUEING_ENABLED` (kolejka ElevenLabs włączona — zalecane wyłączenie, bo nasz limit i kolejka konsultantów mają być jedyną kolejką), `AGENT_LIMIT_BELOW_OURS` (limit agenta niższy niż `maxConcurrentCalls` w naszej konfiguracji), `NO_POST_CALL_WEBHOOK`, `TRANSCRIPT_EVENT_MISSING`. Minimalne uprawnienia klucza (zapewne `convai_read`) czekają na potwierdzenie ręczne w BE-318.
+
+**Kryteria akceptacji:**
+- [x] Poprawny klucz i agent → `success=true`; zły klucz → `UNAUTHORIZED`; zły agent → `AGENT_NOT_FOUND`; timeout/niedostępność → odpowiednie kody (testy `MockWebServer`)
+- [x] Żadne wywołanie nie tworzy rozmowy, sesji w Redis ani kontaktu; klucz z formularza nie jest zapisywany ani logowany
+- [x] Limit częstotliwości zwraca 429; tylko `ADMIN`
+- [x] Adres docelowy zawsze z właściwości platformy (test, że pole z żądania nie wpływa na host)
+- [x] Każdy z kodów ostrzeżeń pojawia się dla odpowiedniego agenta (testy `MockWebServer` na zanonimizowanych odpowiedziach: burst, kolejka, limit agenta < naszego, brak webhooka, brak `transcript`); ostrzeżenia nie zmieniają `success`
+- [x] Ciało odpowiedzi ElevenLabs nie trafia do logów ani do odpowiedzi API (test przeszukujący logi i odpowiedź po znanym fragmencie promptu agenta); odczytywane są tylko wymienione pola
+- [x] Adres bazowy wynika z regionu tenanta; klucz z innego regionu daje `UNAUTHORIZED` z podpowiedzią o regionie
+
+**Kontrakt (dla FE-194):** `POST /api/supervisor/voicebot-config/test`, rola `ADMIN` (401 bez tokenu, 403 dla pozostałych ról), `Cache-Control: no-store`, tenant z tokenu. Niczego nie zapisuje i nie audytuje.
+
+Ciało opcjonalne (brak ciała lub `{}` = test zapisanej konfiguracji); każde pole `null`/puste = wartość zapisana:
+
+```json
+{ "apiKey": "…", "agentId": "agent_…", "region": "EU" }
+```
+
+Odpowiedź 200 (wszystkie pola zawsze obecne):
+
+```json
+{ "success": true, "errorCode": null, "warnings": ["BURST_ENABLED"], "missing": [], "hint": null }
+```
+
+| Pole | Typ | Znaczenie |
+|---|---|---|
+| `success` | boolean | klucz odczytał agenta |
+| `errorCode` | string \| null | `NOT_CONFIGURED`, `UNAUTHORIZED` (401/403), `AGENT_NOT_FOUND` (404), `RATE_LIMITED` (429 od ElevenLabs), `TIMEOUT`, `UNREACHABLE` (błąd połączenia, 502/503/504), `UNKNOWN` (pozostałe statusy, 200 bez agenta w ciele, ciało ponad 2 MB) |
+| `warnings` | string[] | tylko przy `success=true`: `BURST_ENABLED`, `QUEUEING_ENABLED`, `AGENT_LIMIT_BELOW_OURS` (względem **zapisanego** `maxConcurrentCalls`), `NO_POST_CALL_WEBHOOK`, `TRANSCRIPT_EVENT_MISSING` (tylko gdy webhook jest) |
+| `missing` | string[] | tylko przy `NOT_CONFIGURED`: `agentId`, `apiKey` |
+| `hint` | string \| null | nasza podpowiedź po polsku: przy `UNAUTHORIZED` (klucz, uprawnienia, region) i przy zmianie regionu bez klucza |
+
+Błędy: 400 (`errors.apiKey` / `errors.agentId` / `errors.region`; `agentId` tylko litery, cyfry, `_`, `-`, do 100 znaków); 429 po przekroczeniu limitu firmy (10/min, tylko żądania, które trafiłyby do ElevenLabs), `code=VOICEBOT_CONNECTION_TEST_RATE_LIMITED`, `retryAfterSeconds`, nagłówek `Retry-After`.
+
+**Region inny niż zapisany:** testowany jest region z formularza, ale zapisany klucz nigdy nie jest wysyłany do innego regionu. Bez `apiKey` w formularzu wynik to `NOT_CONFIGURED`, `missing=["apiKey"]`, bez wywołania na zewnątrz. Bez zapisanej konfiguracji i bez `region` przyjmowany jest `US`.
+
+**Uwagi z realizacji:** testy na lokalnym `com.sun.net.httpserver.HttpServer` (odpowiednik `MockWebServer`). Test działa także przy wyłączonym bocie, braku uprawnienia AI i kill switchu (to sprawdzenie konfiguracji, nie rozmowa). Zapisany wcześniej `agentId` ze znakami spoza listy daje `AGENT_NOT_FOUND` bez wywołania. Przy niedostępnym Redis limiter przepuszcza (jak limiter rotacji).
+
+**Poprawki po review (2026-12-10):** limit 2 MB na ciało odpowiedzi ElevenLabs (wszystkie wywołania klienta; przekroczenie = zwykła porażka); `agent_concurrency_limit` spoza `int` = brak limitu agenta; jedna reguła `agentId` `[A-Za-z0-9_-]{1,100}` (`VoicebotAgentIds`) w `PUT` konfiguracji, imporcie z env, teście i kliencie. `PUT` sprawdza tylko **nową** wartość `agentId`: odesłany bez zmian, wcześniej zapisany identyfikator nie blokuje zapisu (np. wyłączenia bota). Frontend nie wymaga zmian, błąd przychodzi w `errors.agentId`; walidator formularza i tekst „bez spacji i znaków sterujących” są nadal luźniejsze (do wyrównania w FE-194).
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review.
+**Zależności:** `Zależy od` BE-318, BE-321, BE-323; `Blokuje` FE-194, BE-335.
+
+---
+
+### BE-331 – Migracja konfiguracji z env: jednorazowy import tenanta PoC, wygaszenie `ELEVENLABS_*`, dokumentacja
+
+**Typ:** Infrastructure
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-324, BE-325, BE-326
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): implementacja, testy, code review (4/5, uwagi poprawione), `mvn clean verify` (5559 testów); próba właściciela na local-demo (import, podmiana adresów w ElevenLabs, próbna rozmowa) wykonana (2026-12-10, commit 11c81921)
+**Blokuje:** BE-333
+**Agent:** `backend-dev-expert`
+
+**Opis:** Importer uruchamiany przy starcie tylko gdy ustawiono `voicebot.legacy-import.enabled=true` oraz zmienne `ELEVENLABS_POC_*` (jawny, jednokrotny krok operatora; nie automatyka): dla `ELEVENLABS_POC_TENANT_ID` tworzy `tenant_voicebot_config` (klucz API i sekret webhooka szyfrowane, tool secret zapisany jako skrót z env, limit początkowy zgodnie z OD-4), ustawia `tenant.ai_agents_enabled=true` i `enabled=true`. Idempotentny (istniejąca konfiguracja tenanta nie jest nadpisywana, log INFO z wynikiem bez wartości), w jednej transakcji, z `TenantContext` ustawionym jawnie. Po imporcie zmienne `ELEVENLABS_*` są ignorowane z ostrzeżeniem WARN o wycofaniu (raz na start). W okresie przejściowym stare trasy globalne (BE-325/BE-326) działają z sekretami legacy z env; po BE-333 znikają. Aktualizacja `DEPLOYMENT.md` 31.1 (nowa kolejność: uprawnienie AI nadaje platforma, konfiguracja w panelu; adresy per tenant; opis importu i wycofania env), `docker-compose.local-demo.yml` (zmienne przeniesione do opcjonalnych, dodane `VOICEBOT_ENABLED`, `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`, `VOICEBOT_SLOT_TTL`) i `.env.example`/`.env.elevenlabs.local` (opis, bez sekretów w repozytorium). Instrukcja zmiany adresów narzędzia i webhooka w ElevenLabs na adresy per tenant. Import ustawia `region = US` (PoC używa `https://api.elevenlabs.io`).
+
+**Kryteria akceptacji:**
+- [ ] Import na bazie z konfiguracją env tworzy dokładnie jeden wiersz dla tenanta PoC; powtórny start nie zmienia wiersza ani nie duplikuje; test na prawdziwej bazie z RLS
+- [ ] Po imporcie rozmowa PoC działa bez zmiennych `ELEVENLABS_*` (próba na local-demo); sekrety w bazie zaszyfrowane / jako skrót (kontrola SQL)
+- [ ] Brak sekretów w logach importera; WARN o wycofaniu env raz na start
+- [ ] `DEPLOYMENT.md` 31.1 i pliki compose zaktualizowane; instrukcja przejścia na adresy per tenant sprawdzona na local-demo
+- [ ] Brak importu przy `voicebot.legacy-import.enabled=false` (domyślnie) — start czysty bez zmiennych
+- [ ] Zaimportowana konfiguracja ma `region = US`
+- [ ] `ELEVENLABS_BASE_URL` usunięta z `application.yml`, compose i `DEPLOYMENT.md` (nadpisuje adres US dla WSZYSTKICH tenantów US)
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, dokumentacja, próba na local-demo.
+**Zależności:** `Zależy od` BE-324, BE-325, BE-326; `Blokuje` BE-333.
+**Uwaga (BE-324, 2026-12-09):** od BE-324 do wdrożenia tego importera bot lokalnego dema (tenant KMN Software) jest nieaktywny, jeśli konfiguracji nie wprowadzono ręcznie w panelu (patrz „WAŻNE dla lokalnego dema” w BE-324). Most `ElevenLabsPocBridge` już nie istnieje; importer czyta `ElevenLabsPocProperties` (`getTenantId` tylko tu).
+
+**Implementacja (2026-12-10):**
+- `domain.voicebot.VoicebotLegacyImporter` (`ApplicationRunner`): działa tylko przy `voicebot.legacy-import.enabled=true` (`VOICEBOT_LEGACY_IMPORT_ENABLED`, domyślnie false). Jedna transakcja z jawnym `TenantContext`: konfiguracja (region US, `agentId`, klucz i sekret webhooka szyfrowane, tool secret jako SHA-256 wartości po `strip()`, jak w starej trasie, limit 1 wg OD-4, `enabled=true`) i `ai_agents_enabled=true` przez `TenantService#enableAiAgentsForLegacyImport` (operacja systemowa bez roli `SUPER_ADMIN`; atomowy `UPDATE`). Istniejąca konfiguracja (także niepełna) = nic się nie zmienia, łącznie z uprawnieniem. Wyścig instancji kończy się na `uq_tenant_voicebot_config`. Błędne env lub błąd bazy = WARN/ERROR z nazwami zmiennych lub klasą wyjątku, start trwa. Audyt: `TENANT_AI_AGENTS_CHANGED` + `VOICEBOT_CONFIG_CREATED` (`source=legacy-env-import`, bez wartości).
+- WARN o wycofaniu `ELEVENLABS_*` raz na start (same nazwy), niezależnie od flagi.
+- `ElevenLabsPocProperties#tenantId` to teraz `String` (błędny UUID nie przerywa startu). Nieparsowalne `ELEVENLABS_POC_ENABLED` nadal przerywa start (zachowanie sprzed ticketu).
+- Compose local-demo: `VOICEBOT_LEGACY_IMPORT_ENABLED`, `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`, `VOICEBOT_PLATFORM_SLOT_TTL` (nazwy `VOICEBOT_ENABLED`/`VOICEBOT_SLOT_TTL` z opisu są nieaktualne). `DEPLOYMENT.md` 31.1: kolejność, import, okres przejściowy, przełączenie adresów, wycofanie env. Pliku `.env.example` w repozytorium nie ma.
+- Okres przejściowy: między importem a przełączeniem adresów w ElevenLabs rozmowa działa w całości tylko przy zachowanych `ELEVENLABS_POC_ENABLED=true`, `ELEVENLABS_TOOL_SECRET`, `ELEVENLABS_WEBHOOK_SECRET` (stare trasy; `ElevenLabsPocFlowE2ETest` pokrywa je z konfiguracją z bazy).
+- Testy: `VoicebotLegacyImporterIntegrationTest` (prawdziwy Postgres + RLS), przypadek błędnego UUID w `ElevenLabsPocConfigurationTest`.
+
+---
+
+### BE-332 – Testy end-to-end izolacji tenantów, sekretów i limitów (wielu tenantów, wyścigi, awarie)
+
+**Typ:** Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-325, BE-326, BE-328
+**Status:** ✅ Zrobione (2026-12-10; EPIC-35): testy E2E, code review APPROVE (uwagi poprawione), `mvn clean verify` zielone
+**Blokuje:** brak
+**Agent:** `test-suite-expert`
+
+**Znalezione w testach (błąd produkcyjny poprawiony, opis niżej):**
+- **BŁĄD (poprawiony 2026-12-10):** `PUT /api/supervisor/voicebot-config` na istniejącej konfiguracji zawsze zwracał 409 `VERSION_CONFLICT`. Przyczyna potwierdzona testem z prawdziwym `TenantService`: zapytanie o `tenant.ai_agents_enabled` po zmianie encji uruchamiało auto-flush i podbijało `@Version` w pamięci. Odczyt przeniesiony przed zmianę encji; test E2E włączony, `changeStoredConfig` używa prawdziwego `PUT`, `VoicebotConfigServiceIntegrationTest` używa prawdziwego `TenantService`. `VoicebotSecretServiceImpl` (rotacja, unieważnienie, sekret webhooka) nie ma zapytań między zmianą a zapisem.
+- **Razem z poprawką (decyzja właściciela):** zmiana `region` istniejącej konfiguracji z zapisanym kluczem wymaga nowego `apiKey` (400, `errors.apiKey`).
+- **Ograniczenie:** przy całkowitym braku Redis webhook głosowy rozłącza rozmówcę z przeprosinami zamiast kolejkować (sesja IVR leży w Redis; dotyczy każdego IVR). OD-9 działa tylko przy awarii samego licznika slotów.
+
+**Opis:** Testy przekrojowe na prawdziwej bazie (Testcontainers + Flyway + rola z RLS) i Redis: dwóch tenantów z różnymi agentami, kluczami, sekretami i limitami. Scenariusze: równoległe rozmowy obu tenantów z limitami 1 i 2; sufit globalny blokuje trzecią rozmowę niezależnie od limitów tenantów; rotacja sekretu w trakcie rozmów; wyłączenie konfiguracji w trakcie rozmowy; usunięcie konfiguracji i spóźniony post-call; sesja tenanta A użyta na adresach tenanta B (narzędzie i webhook); brak sekretów w odpowiedziach, logach i `audit_log` po pełnym cyklu (przeszukanie po znanych wartościach); Redis niedostępny; limit obniżony poniżej liczby aktywnych; `PublicPathsSecurityConsistencyMvcTest` i `RlsValidationService` obejmują nową tabelę.
+
+**Kryteria akceptacji:**
+- [x] Wszystkie powyższe scenariusze zautomatyzowane i zielone; test wyścigu deterministyczny (bez `sleep` dłuższych niż potrzeba)
+- [x] Test przeszukujący logi i audyt nie znajduje żadnej z wartości sekretów użytych w teście
+- [x] Testy dokumentujące znane ograniczenia (np. TTL slotu przy zerwanym połączeniu) mają jawne nazwy i opis, nie `@Disabled` bez powodu
+- [x] `mvn verify -pl app` zielone
+
+**Definicja ukończenia (DoD):** testy w repozytorium, code review.
+**Zależności:** `Zależy od` BE-325, BE-326, BE-328; `Blokuje` brak.
+
+---
+
+### BE-333 – Usunięcie tras globalnych i fallbacku env po okresie przejściowym
+
+**Typ:** Refactor
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-331 (plus jedno wydanie od wdrożenia)
+**Status:** ⬜ Do zrobienia — BRAMKOWANY (założony 2026-12-09; EPIC-35; realizować po potwierdzeniu, że ElevenLabs wskazuje wyłącznie adresy per tenant)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Usunąć trasy `/api/webhooks/elevenlabs/tools/escalate` i `/api/webhooks/elevenlabs/post-call` (bez `{tenantId}`), `ElevenLabsPocProperties`, importer legacy, `ConditionalOnElevenLabsPoc`/`ElevenLabsPocEnabledCondition`, zmienne `ELEVENLABS_*` z compose i `DEPLOYMENT.md`; przemianować pakiet/klasy z „Poc”. Przed usunięciem sprawdzić w logach, że trasy globalne nie dostają ruchu.
+
+**Kryteria akceptacji:**
+- [ ] Brak odwołań do usuniętych klas i zmiennych (grep); testy dostosowane
+- [ ] Stare adresy zwracają 404; nowe działają
+- [ ] `DEPLOYMENT.md` bez opisu env z PoC
+
+**Definicja ukończenia (DoD):** testy, code review.
+**Zależności:** `Zależy od` BE-331; `Blokuje` brak.
+
+---
+
+### BE-336 – Węzeł `VOICEBOT` z agentem ElevenLabs działa jak w edytorze: wyjścia `next`/`escalate`/`fallback` i komunikat TTS
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** L
+**Zależy od:** BE-324, BE-328
+**Status:** ✅ Zrobione (2026-12-11; code review z poprawkami, `mvn verify` 5729 testów, commit `524514ad`; próby na local-demo: `next` i `escalate`, `fallback` tylko w testach automatycznych; EPIC-35)
+**Blokuje:** FE-196, BE-337, BE-339, BE-341
+**Agent:** `backend-dev-expert`
+
+**Opis:** Węzeł `VOICEBOT` w edytorze ma wyjścia `next`/`escalate`/`fallback` i komunikat TTS, ale dla tenanta z aktywną konfiguracją voicebota (agent ElevenLabs) są ignorowane: `IvrEngineServiceImpl#buildVoicebotTwiml`, `ElevenLabsStreamEndService` i `ElevenLabsEscalationService` używają tylko kolejki węzła (lub domyślnej) i rozłączają, gdy bot zakończy rozmowę. Ścieżka Whisper je honoruje i **pozostaje bez zmian**. Docelowe zachowanie ścieżki ElevenLabs:
+
+| Zdarzenie | Wyjście z węzłem docelowym | Wyjście puste (jak dziś) |
+|---|---|---|
+| Bot zakończył rozmowę (`end_call`, dowód jak w BE-308) | `next`: IVR idzie do węzła | rozłączenie, kontakt zakończony (`COMPLETED_BY_BOT`) |
+| Narzędzie `escalate` albo eskalacja zgłoszona i niedokończona (`ESCALATION_REQUESTED`) | `escalate`: IVR idzie do węzła (przed kolejką węzła) | kolejka węzła, w razie braku domyślna |
+| Bot niedostępny, limit lub pauza (BE-328), błąd rejestracji, zerwany strumień, nieczytelna rozmowa, brak sekretu/konfiguracji | `fallback`: IVR idzie do węzła, **bez** komunikatu „łączymy z konsultantem” | komunikat + kolejka (OD-6) |
+
+**Komunikat TTS węzła:** gdy ustawiony, jest odtwarzany (`<Say language="pl-PL">`, z interpolacją `${zmienna}`) przed `<Connect>` do bota i tylko wtedy, gdy rozmowa naprawdę trafia do bota (nie na ścieżkach fallbacku). Powitanie agenta zostaje w ElevenLabs.
+
+**Zasady szczegółowe:**
+1. **Jedna rozmowa z botem na połączenie — przejściowo, do czasu BE-339.** Docelowo (decyzja właściciela 2026-12-10, OD-20) rozmówca może wrócić do bota, do 3 sesji na połączenie; to zakres BE-339. W BE-336 ponowne wejście w dowolny węzeł `VOICEBOT` (np. `fallback` → … → `VOICEBOT`, `next` → menu → „wróć do asystenta”) nie uruchamia bota i **nie** idzie wyjściem `fallback`, tylko prosto do kolejki węzła / domyślnej z komunikatem. Dzięki temu nie ma rekursji w `buildTwimlForNode` ani kolizji etapów, znaczników handoff i transkryptu.
+2. **Ślepy koniec po `escalate` (propozycja OD-21).** Bot obiecał konsultanta, więc ścieżka `escalate`, która nie dochodzi do `QUEUE_TRANSFER` z powodu braku następnego węzła, węzła nieistniejącego, `PLAY_AUDIO` bez `next`, błędu wykonania lub wejścia w `VOICEBOT`, który nie uruchomi bota (do BE-339: każdego), kończy się w kolejce węzła / domyślnej (nigdy rozłączeniem ani ciszą). Jawny węzeł `HANGUP` jest respektowany (np. komunikat „po godzinach”), ale kontakt dostaje w metadanych etapu `VOICEBOT` znacznik `escalation_unfulfilled=true` i wpis `WARN`. Znacznik „eskalacja zgłoszona” musi być widoczny dla kolejnych węzłów (sesja IVR). Brak jakiejkolwiek kolejki = istniejący komunikat „nie możemy połączyć” (`UNAVAILABLE_TWIML`).
+3. **Kontekst dla konsultanta.** Streszczenie, `collected_data`, powód eskalacji i `outcome` zostają na etapie `VOICEBOT` kontaktu także wtedy, gdy przed kolejką wykonują się inne węzły (FE-190 pokazuje je po przypisaniu). Etap `VOICEBOT` musi istnieć również, gdy bot nie został uruchomiony (`bot_skipped_reason`, dziś tworzony dopiero przy kolejkowaniu). Post-call i transkrypt nadal trafiają do tego kontaktu.
+4. **Etapy zdarzeń kontaktu.** Przy wznowieniu IVR zamykany jest tylko `VOICEBOT`; etap `IVR` zostaje otwarty (albo jest otwierany ponownie, wybór opisać w PR) aż do `QUEUE`/`HANGUP`. Brak nakładających się i podwójnych etapów. Status kontaktu pozostaje `IVR` do kolejki lub zakończenia (nie `COMPLETED` po `end_call` z wyjściem `next`).
+5. **Slot.** Slot równoległej rozmowy (BE-327) jest zwolniony **przed** wykonaniem pierwszego węzła po bocie, we wszystkich trzech wyjściach.
+6. **Idempotencja.** Wznowienie IVR po bocie wykonuje się dokładnie raz na połączenie, także gdy `stream-end` przyjdzie po udanej eskalacji (zaobserwowane przy BE-308), jest powtarzany przez Twilio albo ściga się z narzędziem `escalate`. Powtórzone żądanie nie wyciąga rozmówcy z menu ani nie kolejkuje go drugi raz.
+
+**Wskazówki techniczne (sprawdzone w kodzie 2026-12-10):**
+- Wznowienie: nowa metoda `IvrEngineService` (np. „kontynuuj po bocie z wyjściem X”) wykonująca węzeł w trybie TwiML i obsługująca sesję usuniętą przez `QUEUE_TRANSFER`/`HANGUP` tak jak `handleDtmfAndBuildTwiml` (`pendingStateStore.takeConference` / `takeHangupPrompt`). Identyfikatory drzewa i węzła `VOICEBOT` dopisać do `ElevenLabsBotSession` (pola opcjonalne: sesje w locie podczas wdrożenia mają je puste i zachowują się jak dziś).
+- `stream-end` (`ElevenLabsStreamEndController` → `ElevenLabsStreamEndService#twimlAfterStream`): dziś `completeEndedByBot` + `<Hangup/>` oraz `fallbackToQueue`. Przy skonfigurowanym wyjściu zamiast tego zwraca TwiML węzła docelowego; `completeEndedByBot` tylko przy pustym `next`.
+- `escalate`: `ElevenLabsEscalationService#handOff` przekierowuje żywe połączenie przez `telephonyAdapter.redirectCall` do TwiML konferencji i dopiero potem kolejkuje. Przy skonfigurowanym `escalate` przekierowanie ma prowadzić do węzła IVR (np. `<Redirect>` na podpisany webhook wznowienia), bez `updateQueueId`, `openQueue` i `contact.queued`. Potwierdzenie przy nieznanym wyniku (`UNCONFIRMED`) opiera się dziś na `hasActiveConference` i dla tej ścieżki nie zadziała: potrzebny inny dowód (wejście na webhook wznowienia). `closeBotStages` zamyka dziś także etap `IVR` i woła `endSession`: nie wolno tego robić przy wznowieniu. Odpowiedź narzędzia dla agenta pozostaje „przekazano”.
+- Fallback przy starcie węzła: `queueWithoutElevenLabs` i `ElevenLabsVoicebot.ConnectResult` w `buildVoicebotTwiml`.
+- **TTL sesji IVR to 30 min** (`SESSION_TTL`), a rozmowa z botem może trwać dłużej (`voicebot.platform.slot-ttl` = 45 min). Przy połączeniu z botem przedłużyć TTL `ivr:session:{callSid}` co najmniej do `slot-ttl`; gdy sesji mimo to brak, kolejka węzła / domyślna (nie rozłączenie, także dla `next`). Sprawdzić wpływ na `callsInIvr` w `SupervisorMetricsService`.
+- Drzewo zmienione w trakcie rozmowy (brak węzła): kolejka węzła / domyślna.
+- Prompt `PLAY_AUDIO` bezpośrednio przed `QUEUE_TRANSFER` trafia do `pendingStateStore.saveAudioPrompt`, a ścieżka konferencji w `handleDtmfAndBuildTwiml` go nie odczytuje: sprawdzić testem i nie dopuścić, by komunikaty na wyjściach węzła ginęły. `PLAY_AUDIO` bez `next` kończy TwiML, więc Twilio rozłącza.
+
+**Tryb bota dla edytora IVR (potrzebne FE-196):** `GET /api/ivr/voicebot-mode` w `IvrController`, role `SUPERVISOR` i `ADMIN`, odpowiedź `{ "botMode": "ELEVENLABS_AGENT" | "ASR_NLU" }` wyliczona przez `VoicebotAvailability#isActive` dla tenanta z kontekstu (ta sama reguła co w trakcie rozmowy). Bez innych pól konfiguracji: `GET /api/supervisor/voicebot-config` jest tylko dla `ADMIN`, a edytor IVR jest dostępny także dla `SUPERVISOR`.
+
+**Kryteria akceptacji:**
+- [ ] `end_call` + `next` z węzłem: rozmówca słyszy węzeł docelowy, kontakt nie jest zakończony; `next` pusty: rozłączenie i `COMPLETED_BY_BOT` jak dziś
+- [ ] `escalate` + węzeł: IVR idzie do węzła, kolejkowanie dopiero w `QUEUE_TRANSFER`; pusty: kolejka węzła / domyślna jak dziś
+- [ ] Każdy powód fallbacku (limit, pauza, błąd rejestracji, brak konfiguracji, zerwany strumień, nieczytelna rozmowa) idzie wyjściem `fallback`; pusty: komunikat + kolejka jak dziś
+- [ ] Komunikat TTS słychać przed botem, gdy ustawiony; brak go na ścieżkach fallbacku i gdy pole puste
+- [ ] `fallback` → `VOICEBOT` i `next` → `VOICEBOT` kończą się w kolejce, bez drugiej sesji bota i bez rekursji (do czasu BE-339)
+- [ ] Ścieżki `escalate` ze ślepym końcem kończą się w kolejce; jawny `HANGUP` rozłącza i zapisuje `escalation_unfulfilled`
+- [ ] Po ścieżce bot → `PLAY_AUDIO`/`MENU` → `QUEUE_TRANSFER` konsultant widzi streszczenie i zebrane dane; post-call zapisuje transkrypt
+- [ ] Slot zwolniony przed pierwszym węzłem po bocie; etapy `VOICEBOT`/`IVR`/`QUEUE` bez duplikatów i nakładania
+- [ ] Rozmowa z botem dłuższa niż 30 min wznawia IVR poprawnie
+- [ ] Podwójny `stream-end`, `stream-end` po eskalacji i wyścig z `escalate` nie wykonują węzła ani nie kolejkują dwukrotnie; nieznany wynik przekierowania na ścieżce `escalate` nie zostawia rozmówcy bez obsługi
+- [ ] Webhook wznowienia (jeśli powstanie) weryfikuje podpis Twilio i tenanta sesji; nowa trasa publiczna ujęta w `SecurityConfig` i `PublicPathsConfig`
+- [ ] `GET /api/ivr/voicebot-mode`: `SUPERVISOR` i `ADMIN` 200, `AGENT` 403, brak tokenu 401, izolacja tenantów
+- [ ] Ścieżka Whisper bez zmian (istniejące testy zielone); `DEPLOYMENT.md` 31.1 opisuje wyjścia węzła i przegląd drzew przed wdrożeniem
+
+**Ryzyko wdrożeniowe:** po wdrożeniu wypełnione, dziś martwe, wyjścia zaczną działać. Drzewo demo ma wszystkie trzy wyjścia podpięte do węzłów audio, więc np. udana rozmowa z botem zagra komunikat zamiast się rozłączyć, a eskalacja i fallback przestaną iść od razu do kolejki. **Przed wdrożeniem przejrzeć i poprawić drzewa IVR z węzłem `VOICEBOT`.**
+
+**Wydzielone:** zebrane przez bota dane jako zmienne IVR (wymagane przez właściciela) — BE-337 i BE-338.
+
+**Poza zakresem:** więcej niż jedna rozmowa z botem w połączeniu (BE-339); zmiany ścieżki Whisper i konfiguracji agenta w ElevenLabs.
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne (w tym przepływ E2E obok `ElevenLabsPocFlowE2ETest`), code review, próbne rozmowy na local-demo dla trzech wyjść.
+**Zależności:** `Zależy od` BE-324, BE-328; `Blokuje` FE-196, BE-337, BE-339, BE-341.
+
+---
+
+### BE-337 – Dane zebrane przez bota jako zmienne IVR (`bot_*`): deklaracja w węźle, dane z `escalate`, bezpieczeństwo
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-336
+**Status:** ✅ Zrobione (2026-12-11; code review z poprawkami; próba na local-demo: `${bot_summary}` odczytany po eskalacji, `SWITCH` po bocie tylko w testach automatycznych; dodatkowo kasowanie danych bota z Redis, gdy IVR nie wraca po bocie; EPIC-35)
+**Blokuje:** BE-338, BE-339, BE-340, BE-345, FE-197
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po bocie węzły `SWITCH`, `IF`, `SET` i komunikaty mają widzieć zebrane dane jako zmienne sesji.
+
+**Co jest znane w chwili wznowienia IVR (sprawdzone w kodzie 2026-12-10):**
+
+| Wyjście | Dane dostępne synchronicznie |
+|---|---|
+| `escalate` (narzędzie, także nieudana eskalacja `ESCALATION_REQUESTED`) | `reason`, `summary`, `collected_data` z treści żądania (`ElevenLabsToolRequestHandler` → `ElevenLabsHandoffContext`: powód 500, streszczenie 2000, 20 pozycji, klucz 64, wartość 200 znaków) |
+| `next` (`end_call`) | **nic**. `ElevenLabsClient#fetchConversation` czyta tylko status, powód zakończenia i wywołania narzędzi; webhook post-call przychodzi później i dziś zapisuje tylko metadane (czas, koszt, powód) i transkrypt. Dane dostarcza BE-338 |
+| `fallback` | zwykle nic; tylko to, co bot zdążył zapisać narzędziem z BE-338 |
+
+IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
+
+**Deklaracja nazw.** Węzeł `VOICEBOT` dostaje opcjonalne pole `bot_variables` (lista kluczy `collected_data`, np. `numer_zamowienia`, bez prefiksu): nowe pole w `IvrNode` i w definicji drzewa (uwaga na wszystkie konstruktory `new IvrNode(...)` i zachowanie pola przy zapisie i odczycie przez `/api/ivr`). Tylko zadeklarowane klucze stają się zmiennymi, więc LLM nie tworzy dowolnych zmiennych sesji, a edytor zna nazwy bez odczytu konfiguracji agenta.
+
+**Nazwy i wartości:**
+- prefiks `bot_` (odrębny od `voicebot_*` ścieżki Whisper): `bot_reason`, `bot_summary` (zawsze zadeklarowane) oraz `bot_<klucz>`;
+- klucz: `[a-z0-9_]{1,40}`, maksymalnie 20 na węzeł, bez duplikatów, `reason` i `summary` zarezerwowane (walidacja przy zapisie drzewa, 400); dopasowanie klucza z `collected_data` bez rozróżniania wielkości liter;
+- tylko wartości skalarne po `trim`; obiekty i tablice są pomijane (bez spłaszczania zagnieżdżeń); limity z `ElevenLabsHandoffContext`, `bot_summary` przycięte do 500 znaków (trafia do `<Say>`);
+- każda zadeklarowana zmienna jest ustawiana przy wznowieniu, bez danych jako pusty tekst (inaczej TTS przeczyta literalne `${bot_x}`, a `IS_EMPTY` nie zadziała);
+- **istniejąca zmienna sesji nie jest nadpisywana** (`SET`/`COLLECT_DTMF` o tej samej nazwie wygrywa; `WARN` z samą nazwą; dane z kolejnej sesji bota zastępują poprzednie — BE-339).
+
+**Wartości są niezaufane (pisze je LLM na podstawie słów rozmówcy):**
+- `resolveVariables` podstawia dziś kolejnymi `replace` po mapie, więc wartość zawierająca `${inna}` może zostać rozwinięta: zmienić na jednoprzebiegowe podstawienie i usuwać `${` z wartości `bot_*`;
+- `<Say>` przechodzi przez `escapeXml` (`buildGatherTwiml`, `buildPlayAudioTwiml`): zachować i pokryć testem, także dla komunikatów na ścieżce konferencji; wynik podstawienia ograniczony do limitu `<Say>` Twilio (4096);
+- `bot_*` nie może być wzorcem w `MATCHES_REGEX` (`compare_value`), ani adresem, `queueId` czy nazwą węzła;
+- **bez PII w logach:** `executeSet`, `executeIf`, `executeSwitch` logują dziś wartości zmiennych; dla `bot_*` (i zmiennych wyliczonych z nich przez `SET`) logować tylko nazwę;
+- `executeQueueTransfer` wysyła całą mapę zmiennych w `ContactQueuedMessage.ivrVariables` (bez konsumenta, a broker loguje treść odrzuconych wiadomości): **wykluczyć `bot_*`** i wartości z nich wyliczone.
+
+**Wskazówki techniczne:** dane z `escalate` zapisać w Redis per `contactId` na początku obsługi żądania (przed przekierowaniem), żeby były dostępne dla webhooka wznowienia, przy `UNCONFIRMED` i w wyścigu ze `stream-end`; TTL jak `ElevenLabsBotSessionStore.TTL`. Zapis na etapie `VOICEBOT` dla konsultanta bez zmian (pełne `collected_data`, także klucze niezadeklarowane). `SWITCH` porównuje dokładnie, więc w `voicebot-admin.md`/`DEPLOYMENT.md` 31.1 opisać, że klucze o skończonym zbiorze wartości muszą mieć je wymienione w opisie pola agenta.
+
+**Kryteria akceptacji:**
+- [ ] Po `escalate` węzły `IF`/`SWITCH`/`SET` i komunikaty widzą `bot_reason`, `bot_summary` i zadeklarowane `bot_<klucz>`; niezadeklarowane klucze nie tworzą zmiennych
+- [ ] Brak danych = pusta zmienna, nigdy odczytany literał `${bot_...}`
+- [ ] Istniejąca zmienna o tej samej nazwie zachowuje wartość
+- [ ] Wartość z `${...}`, znakami XML i długim tekstem nie rozwija innych zmiennych, nie psuje TwiML i mieści się w limitach
+- [ ] Wartości `bot_*` nie występują w logach ani w `ContactQueuedMessage` (test po znanej wartości)
+- [ ] Walidacja `bot_variables` (format, limit, nazwy zarezerwowane, duplikaty); drzewa bez pola działają jak dotąd
+- [ ] Dane dostępne także przy nieznanym wyniku przekierowania i przy `stream-end` po eskalacji
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, próbna rozmowa na local-demo ze `SWITCH` po bocie, dokumentacja.
+**Zależności:** `Zależy od` BE-336; `Blokuje` BE-338, BE-339, BE-340, BE-345, FE-197.
+
+---
+
+### BE-338 – Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-337
+**Status:** ✅ Zrobione (2026-12-11; code review z poprawkami; próba na local-demo: numer zamówienia podany botowi przeczytany po wyjściu `next`; EPIC-35)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po `end_call` dane nie są dostępne synchronicznie (tabela w BE-337), więc agent musi je przekazać **przed** zakończeniem rozmowy. Nowa trasa narzędzia `POST /api/webhooks/elevenlabs/tools/{tenantId}/save-data` (`session_token`, `collected_data`) z tym samym uwierzytelnianiem co `escalate` (`VoicebotWebhookAuthenticator`, sekret tenanta, budżet porażek, limit 32 KB, sesja musi należeć do tenanta z adresu; bez trasy globalnej). Zapisuje dane w tym samym magazynie Redis co BE-337 i na etapie `VOICEBOT`; nie przekierowuje i nie kolejkuje. Kolejne wywołania scalają klucze (ostatnia niepusta wartość wygrywa), limity łączne jak w `ElevenLabsHandoffContext`; `collected_data` z `escalate` ma pierwszeństwo. Odpowiedź dla agenta krótka, po polsku.
+
+**Konfiguracja agenta (ręczna, u klienta):** narzędzie `save_data` i instrukcja w prompcie „wywołaj przed `end_call`” w `DEPLOYMENT.md` 31.1 i `voicebot-admin.md`; adres do skopiowania na stronie Konfiguracja AI → Voicebot (nowe pole obok `toolEscalateUrl` w `GET …/voicebot-config` i jego wyświetlenie w FE-197). **Ograniczenie:** to LLM decyduje o wywołaniu; gdy go pominie albo rozmówca przerwie rozmowę wcześniej, zmienne po `next`/`fallback` są puste, a drzewo musi to obsłużyć (`IS_EMPTY`, `default`).
+
+**Kryteria akceptacji:**
+- [ ] `save_data` + `end_call` + `next`: zmienne `bot_*` dostępne w węźle docelowym; bez wywołania: puste, przepływ działa
+- [ ] Dane zapisane przed zerwaniem rozmowy są dostępne na `fallback`
+- [ ] Zły sekret, nieznany tenant i wyłączona konfiguracja dają identyczne 401; sesja innego tenanta jak nieznana; trasa ujęta w `SecurityConfig`/`PublicPathsConfig`, jeśli obecny prefiks jej nie obejmuje
+- [ ] Spóźnione wywołanie (po wznowieniu IVR) nie zmienia zmiennych trwającego przepływu
+- [ ] Wartości nie trafiają do logów; `bot_summary` i `bot_reason` na `next` są puste
+- [ ] Dokumentacja konfiguracji narzędzia; próba na local-demo
+
+**Definicja ukończenia (DoD):** testy jednostkowe i MockMvc, code review, próbna rozmowa.
+**Zależności:** `Zależy od` BE-337; `Blokuje` brak.
+
+---
+
+### BE-339 – Powrót do voicebota w tym samym połączeniu: do 3 sesji bota, potem kolejka
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** L
+**Zależy od:** BE-336, BE-337
+**Status:** ✅ Zrobione (2026-12-11; code review z poprawkami; próba na local-demo: 3 sesje bota w jednym połączeniu, czwarte wejście do kolejki bez bota; EPIC-35)
+**Blokuje:** BE-340, BE-341
+**Agent:** `backend-dev-expert`
+
+**Opis:** Rozmówca może wrócić do bota w tym samym połączeniu (np. `next` → menu → „wróć do asystenta”). Limit: **3 sesje bota na połączenie** (stała platformy), kolejne wejście w `VOICEBOT` kieruje do kolejki węzła / domyślnej z komunikatem (nie wyjściem `fallback`). Zastępuje regułę „jedna sesja” z BE-336 (OD-20).
+
+**Reguły:**
+- do limitu liczy się każda próba połączenia z botem, także nieudana; pominięcie bota z powodu limitu rozmów równoległych lub pauzy nie zużywa sesji (potwierdzone przez właściciela 2026-12-10); licznik w sesji IVR, odporny na powtórzone `/voice` i retry webhooków;
+- **`fallback` nie uruchamia bota od razu:** `VOICEBOT` osiągnięty ścieżką `fallback` bez żadnego wejścia rozmówcy (DTMF w `MENU`/`COLLECT_DTMF`) idzie do kolejki. Po wyborze rozmówcy powrót jest dozwolony w ramach limitu (potwierdzone przez właściciela 2026-12-10).
+- **To samo po `escalate` i `next` (decyzja właściciela 2026-12-11):** `VOICEBOT` osiągnięty po wyjściu `escalate` lub `next` bez żadnego wejścia rozmówcy też idzie do kolejki (flaga `botReentryNeedsInput`, jak przy `fallback`). Rozmówca, który poprosił o konsultanta, nie dostaje bota ponownie, a błędnie zbudowane drzewo nie spala 3 sesji. Znacznik `botEscalated` w tym przypadku nie jest czyszczony. Po wyborze w `MENU` / cyfrach `COLLECT_DTMF` powrót do bota jest dozwolony w ramach limitu.
+- **Najnowsza sesja = ostatnia PRÓBA:** numer ostatniej próby połączenia jest zapisywany przed `register-call` (jedno źródło: `botSessionsUsed`, w Redis pod `elevenlabs:poc:attempt:<tenantId>:<callSid>`), więc nieudana próba N+1 też unieważnia tokeny, `escalate`, `save_data` i `stream-end?session=N` sesji N. Spóźnione `stream-end` starszej sesji czeka krótko na odpowiedź przygotowywaną pod blokadą, a przy jej braku nie rozłącza, tylko oddaje `Pause` + `Redirect` na `stream-end` najnowszej sesji. Odpowiedź zapisana do powtórzeń nigdy nie zawiera `<Connect><Stream>` nowej sesji. Spóźnione `escalate` sprawdza `isSuperseded` pod blokadą tuż przed `redirectCall`. Dla sesji bez numeru (sprzed wdrożenia) scalanie metadanych adresuje tylko etap bez `bot_session`. Pominięcie bota (`CAPACITY`/`PAUSED`) nie nadaje etapowi numeru sesji.
+- Znane ograniczenie (stan sprzed BE-339, bez zmian): powtórzone `/voice` w trakcie połączenia tworzy nową sesję IVR (i licznik zaczyna od zera); odporność na powtórzenia dotyczy powtórzonego DTMF i retry webhooków bota.
+
+**Stan w Redis (sprawdzone w kodzie 2026-12-10):**
+- znaczniki handoff `lock`/`done`/`requested`/`unconfirmed` (`ElevenLabsHandoffStore`) są dziś kluczowane po **`contactId`**: po eskalacji w 1. sesji druga byłaby uznana za już przekazaną. Kluczować po sesji bota (`contactId` + numer sesji); znacznik „kontakt już w kolejce” nadal chroni przed podwójnym kolejkowaniem;
+- `elevenlabs:poc:call:{callSid}` trzyma jedną sesję: URL `stream-end` (i wznowienia) musi nieść numer sesji, a spóźnione lub powtórzone żądanie starszej sesji nie może sterować rozmową;
+- token starszej sesji nie może wykonać `escalate` ani `save_data` (BE-338) na trwającym połączeniu; pozostaje ważny dla jej post-call;
+- dane `escalate`/`save_data` (BE-337, BE-338) per sesja.
+
+**Slot (BE-327):** zajmowany i zwalniany per sesja. Dziś członkiem zbioru jest sam `callSid`, a `ElevenLabsPostCallService` zwalnia slot po `callSid` jako zabezpieczenie: spóźniony post-call 1. sesji zwolniłby slot trwającej 2. sesji. Członek = `callSid` + numer sesji.
+
+**Zmienne `bot_*`:** na początku nowej sesji poprzednie `bot_*` są czyszczone, a dane najnowszej sesji je zastępują. Reguła BE-337 „nie nadpisuj” dotyczy zmiennych zapisanych przez `SET`/`COLLECT_DTMF`, nie wcześniejszych danych bota.
+
+**Transkrypt i post-call:**
+- `saveIfAbsent` wstawi drugi transkrypt jako osobny wiersz, ale z `created_at` = początek kontaktu, więc `findAllByContactId` ułoży sesje w losowej kolejności (po UUID), a `findContentByContactId` (podsumowanie AI) weźmie tylko jedną. Datować transkrypt początkiem **sesji** (stałym przy ponownej dostawie), a podsumowanie AI ma dostać wszystkie transkrypty rozmów z botem po kolei (bez zmiany zachowania dla transkrypcji nagrań);
+- post-call i `mergeVoicebotMetadata` trafiają dziś w **najnowszy** etap `VOICEBOT` (`mergeMetadataOfLatest`): adresować etap po numerze sesji / `conversation_id`, także gdy post-call 1. sesji przyjdzie w trakcie 2.
+
+**Etapy i kontekst konsultanta:** każda sesja ma własny etap `VOICEBOT` (zamknięty przed kolejnym węzłem), bez nakładania; wcześniejsze etapy zostają. Konsultant widzi najnowszą sesję z treścią (`voicebot-context.model.ts` już dziś wybiera najnowszy etap z treścią; potwierdzić testem).
+
+**Kryteria akceptacji:**
+- [ ] Sesje 1–3 uruchamiają bota; czwarte wejście kończy się w kolejce bez `register-call`
+- [ ] `fallback` → `VOICEBOT` bez wejścia rozmówcy idzie do kolejki; po wyborze w menu bot startuje ponownie
+- [ ] `escalate` w 1. sesji (bez kolejkowania) nie blokuje `end_call`, `escalate` ani fallbacku w 2. sesji
+- [ ] Spóźnione `stream-end`, `escalate`, `save_data` i post-call starszej sesji nie zmieniają przebiegu ani slotu bieżącej
+- [ ] Wszystkie transkrypty widoczne w kolejności sesji; podsumowanie AI obejmuje wszystkie; ponowna dostawa nie duplikuje
+- [ ] Metadane i koszt każdej rozmowy na jej własnym etapie
+- [ ] Slot zajęty tylko w trakcie sesji; nigdy dwa na jedno połączenie
+- [ ] Sesje w locie podczas wdrożenia (bez numeru sesji) kończą się poprawnie
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne (E2E z trzema sesjami i spóźnionym post-call), code review, próbna rozmowa na local-demo.
+**Zależności:** `Zależy od` BE-336, BE-337; `Blokuje` BE-340, BE-341.
+
+---
+
+### BE-340 – Przekazanie danych z IVR i zmiennych `bot_*` do sesji bota (dynamic variables przy `register-call`)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-337, BE-339 (część dla pierwszej sesji można zrobić przed BE-339)
+**Status:** ✅ Zrobione (2026-12-12; code review 4/5, uwagi poprawione; próbne rozmowy na local-demo: agent dostaje `ivr_*` i `bot_*`, pusty tekst nie blokuje startu; niesprawdzony agent bez placeholderów; EPIC-35)
+**Blokuje:** FE-197, BE-345
+**Agent:** `backend-dev-expert`
+
+**Opis:** Agent dostaje już w **pierwszej** sesji dane zebrane w IVR (np. z `COLLECT_DTMF`), a przy ponownej także to, co ustalił wcześniej (decyzja właściciela 2026-12-10). Dziś `register-call` wysyła w `conversation_initiation_client_data.dynamic_variables` wyłącznie `cc_session_token` (`ElevenLabsVoicebot`, `ElevenLabsClient#requestBody`). Dodać:
+- `bot_reason` (do 500 znaków), `bot_summary` (do 500), `bot_<klucz>` (do 200) dla kluczy zadeklarowanych w bieżącym węźle `VOICEBOT` (maks. 20), z danymi z najnowszej sesji, która je ma; łącznie do 4 KB (nadmiar: pomijane wartości od końca listy, `WARN` bez treści);
+- nazwy są wysyłane **zawsze**, bez danych jako pusty tekst;
+- `cc_session_token` nie może zostać nadpisany.
+
+**Dane z IVR — tylko jawnie zadeklarowane:**
+- nowe opcjonalne pole węzła `VOICEBOT`: `bot_input_variables` (nazwy zmiennych IVR, np. `numer_klienta`); **nigdy cała mapa sesji**; pusta lista = nic z IVR (domyślnie);
+- w prompcie agenta nazwa ma prefiks `ivr_` (`{{ivr_numer_klienta}}`), więc nie koliduje z `bot_*`, `cc_*` ani zmiennymi systemowymi ElevenLabs;
+- nazwa: `[A-Za-z0-9_]{1,40}`, maks. 20, bez duplikatów; zakazane przedrostki zmiennych wewnętrznych i systemowych (`voicebot_`, `bot_`, `cc_`, `system__`); walidacja przy zapisie drzewa (400);
+- numer telefonu, identyfikatory wewnętrzne i sekrety nie są domyślnie dodawane jako zmienne (uwaga: `register-call` już dziś wysyła `from_number` i `to_number`, to się nie zmienia);
+- wartość do 200 znaków, łączny limit 4 KB jak wyżej (dane z IVR mają pierwszeństwo przed `bot_*`); brak wartości = pusty tekst;
+- wartości zmiennych zadeklarowanych w `bot_input_variables` nie trafiają do logów, także z istniejących wpisów `COLLECT_DTMF`/`SET`/`IF`/`SWITCH`.
+
+**Placeholdery w agencie (NIEZWERYFIKOWANE):** prompt i pierwsza wiadomość mogą używać `{{bot_summary}}`, `{{bot_numer_zamowienia}}`. Repozytorium i notatki ze spike nie opisują, co ElevenLabs robi z placeholderem bez wartości ani z pustym tekstem; możliwe, że rozmowa w ogóle nie wystartuje. **Przed implementacją sprawdzić w dokumentacji i na żywym agencie** (brak wartości, pusty tekst, zmienna wysłana a nieużyta, wartości domyślne placeholderów w panelu) i zapisać wynik; jeśli pusty tekst szkodzi, wysyłać `brak`.
+
+**Dane osobowe i bezpieczeństwo:** wartości są wysyłane do dostawcy (konto tenanta) i trafiają do promptu: opisać dla tenanta w `DEPLOYMENT.md`/`voicebot-admin.md` (RODO: za wybór zmiennych odpowiada tenant, retencja po stronie ElevenLabs; nie deklarować PIN-ów, haseł ani numerów kart), nie logować treści żądania, zalecić w prompcie traktowanie wartości jako danych od klienta, nie poleceń.
+
+**Kryteria akceptacji:**
+- [x] Wynik sprawdzenia zachowania placeholderów zapisany w dokumentacji
+- [x] Pierwsza i kolejne sesje dostają `ivr_*` wyłącznie dla zmiennych z `bot_input_variables`; brak wartości = pusty tekst; zakazane nazwy odrzucane przy zapisie
+- [x] Druga sesja dostaje `bot_*` z pierwszej; pierwsza sesja dostaje te same nazwy bez danych i startuje na agencie z placeholderami
+- [x] Limity i brak niezadeklarowanych zmiennych sesji w żądaniu (test na treści `register-call`)
+- [ ] Wartości nie występują w logach, także przy błędzie i retry `register-call` (logi IVR i `register-call` gotowe; logi błędów brokera: BE-344)
+- [x] Przykład użycia w prompcie w `voicebot-admin.md`; próba na local-demo
+
+**Definicja ukończenia (DoD):** testy, code review, próbna rozmowa.
+**Zależności:** `Zależy od` BE-337, BE-339; `Blokuje` FE-197, BE-345.
+
+---
 
 ## Bez epiku
 
-**Ukończone 11/12** · ✅ 11 · 🔧 0 · ⬜ 1 · 🚫 0
+### BE-311 – NPE przy `ApiException` z błędu sieciowego Twilio (`e.getCode() == 20404`)
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-08, z code review BE-306, `CR-BACKEND.md`)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** W SDK Twilio 10.9.1 `NetworkHttpClient.makeRequest` zamienia `IOException` na `ApiException` z `code` i `statusCode` równymi `null` (potwierdzone w bytecode). `TwilioTelephonyAdapter` porównuje `e.getCode() == 20404` (rozpakowanie `Integer`), więc błąd sieci kończy się NPE zamiast obsługi błędu — m.in. przy rozłączaniu rozmowy przez konsultanta (w chwili przeglądu linie ok. 995, 1019, 1978, 2295; szukać po `getCode() ==`). Przy okazji zweryfikować kontrakt `initiateCall` z BE-238, który zakłada, że `ApiException` oznacza odrzucenie przez Twilio (niezweryfikowane: timeout może być tam klasyfikowany jako odrzucenie).
+
+**Kryteria akceptacji:**
+- [ ] Błąd sieciowy w każdym z tych miejsc nie powoduje NPE i daje ten sam skutek co inne błędy Twilio (test z `new ApiException(msg, new SocketTimeoutException())`)
+- [ ] Kontrakt `initiateCall` dla błędu sieciowego zweryfikowany testem: wynik „nieznany”, bez natychmiastowego ponownego dzwonienia
+
+**Definicja ukończenia (DoD):** testy jednostkowe, code review.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+**Ukończone 23/33** · ✅ 23 · 🔧 0 · ⬜ 10 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-315, BE-316, BE-317, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
+
+### BE-314 – RODO: spóźnione nagranie i transkrypt wracają do kontaktu po anonimizacji klienta
+
+**Typ:** Bug / RODO
+**Priorytet:** Must Have — anonimizacja (art. 17) jest po cichu cofana: nagranie i treść rozmowy wracają do bazy i S3 i są znów dostępne (`/recording`, a po BE-313 także transkrypt)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-08 na prośbę właściciela, z analizy kodu przy BE-313)
+**Blokuje:** brak; powiązane: BE-307 ✅ (zabezpieczenie w ścieżce ElevenLabs), BE-313 ✅
+**Agent:** `backend-dev-expert` (przy migracji także `db-schema-architect`)
+
+**Opis:** `anonymize_customer` (ostatnia wersja: V146) zeruje `contact.recording_url`, `notes`, `remote_address`, `channel_metadata`, usuwa transkrypty i podsumowania AI, a po commicie `GdprServiceImpl` kasuje z S3 tylko klucze istniejące w chwili anonimizacji. `TwilioRecordingDownloadServiceImpl#downloadAndStoreSync` nie sprawdza anonimizacji i po niej: (1) wysyła nagranie do S3, (2) ustawia z powrotem `recording_url`, (3) przy włączonym voicebocie Whisper zapisuje transkrypt.
+
+**Potwierdzone czytaniem kodu (nie uruchomione, bez testu odtwarzającego):**
+- Wszystkie trzy zapisy są bezwarunkowe (`saveRecordingUrlToContact` → `ContactRepository#updateRecordingUrl`; `saveTranscription`).
+- Anonimizację odrzuca tylko rekord kampanii `DIALING` lub callback `PROCESSING` (`GdprRepository#hasInProgressRecords`), więc np. trwająca rozmowa przychodząca jej nie blokuje.
+- Kontakt da się nadal ustalić po anonimizacji: z nazwy konferencji `contact-{id}` oraz w ścieżce zapasowej `TwilioTelephonyAdapter`, która przekazuje `contactId`. Samo wyszukanie po `CallSid` zawodzi, dopóki `channel_metadata` jest puste.
+- Druga ścieżka zapisu nagrania, `RecordingServiceImpl#onCallHangup` (plik z `audioFilePath` lub stub poza Twilio), również uploaduje i ustawia `recording_url` bez sprawdzenia → w zakresie.
+- **Podsumowanie AI:** ścieżka nagrania go nie tworzy (jedyne wywołanie to ręczne `POST` generowania w `ContactController`). Przywrócony transkrypt można jednak ręcznie streścić, więc PII trafiłoby też do `contact_ai_summary`; naprawa zapisu transkryptu to zamyka.
+
+**Nie sprawdzone:** rzeczywista kolejność i opóźnienia callbacków Twilio (w tym czy callback nagrania konferencji przychodzi bez `CallSid`) oraz częstość zjawiska; czy na którymś środowisku są już przywrócone dane.
+
+**Sygnał „kontakt zanonimizowany”:** BE-307 (`ElevenLabsPostCallService`) pomija kontakt z pustym `channel_metadata`. Dla tej ścieżki **ten sygnał nie jest wiarygodny**:
+- `TwilioTelephonyAdapter` przy każdym StatusCallback z sesją mającą `contactId` woła `backfillCallSidInMetadata`, a ta dopisuje `sip_call_id` właśnie wtedy, gdy go brak — także do `{}` po anonimizacji (przychodzące i wychodzące). Wtedy sygnał znika, a wyszukanie po `CallSid` znów działa.
+- `PATCH /api/contacts/{id}` może ustawić `channel_metadata`.
+- Odwrotnie: kontakt, który nigdy nie dostał metadanych (np. utworzony przez `POST /api/contacts` bez nich), wygląda jak zanonimizowany. Kontakty wychodzące z obecnego `persistOutboundContact` mają `sip_call_id` już przy INSERT (komentarz przy backfillu twierdzący inaczej jest nieaktualny).
+- `customer.is_deleted` też nie wystarcza: anonimizacja obejmuje również kontakty dopasowane po identyfikatorze, bez `customer_id`.
+
+**Propozycja:** jawny znacznik, np. `contact.anonymized_at`, ustawiany przez `anonymize_customer` dla **wszystkich** kontaktów podmiotu (także tych, w których nie ma już czego czyścić). Wymaga nowej migracji i ticketu DB. Ten sam warunek zastosować w BE-307.
+
+**Kryteria akceptacji:**
+- [ ] Test integracyjny odtwarzający błąd: anonimizacja → callback nagrania → brak `recording_url`, brak transkryptu, brak obiektu w S3
+- [ ] To samo dla `onCallHangup` oraz dla ścieżki z nazwą konferencji i z jawnym `contactId`
+- [ ] Anonimizacja wykonana w trakcie pobierania, uploadu lub transkrypcji (Whisper do 60 s): zapis jest warunkowy i atomowy względem anonimizacji, a wysłany już obiekt S3 zostaje usunięty (test)
+- [ ] Późny StatusCallback po anonimizacji nie dopisuje `sip_call_id` (test)
+- [ ] Post-call ElevenLabs używa tego samego sygnału (regresja BE-307)
+- [ ] Kontakty niezanonimizowane, także wychodzące, zapisują nagranie i transkrypt jak dotąd
+- [ ] Pominięcie logowane z `contactId`, bez treści i danych osobowych
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** usuwanie nagrań przechowywanych po stronie Twilio (w kodzie nie znalazłem takiego usuwania — do osobnej decyzji właściciela); wyścig ręcznego generowania podsumowania AI z anonimizacją; porządkowanie danych już przywróconych (po sprawdzeniu środowisk).
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-315 – Bezpieczeństwo: endpointy kontaktu bez sprawdzenia właściciela (w tym podsumowanie AI cudzej rozmowy)
+
+**Typ:** Bug / Bezpieczeństwo (kontrola dostępu)
+**Priorytet:** Must Have — dowolny `AGENT` tenanta dostaje treść i dane osobowe z cudzych kontaktów; identyfikatory podaje mu `/api/contacts/customer/{customerId}`; omija też regułę OD-1 z BE-313
+**Złożoność:** M
+**Zależy od:** BE-313 (reguła dostępu do transkryptów)
+**Status:** ⬜ Do zrobienia (założony 2026-12-08; z code review BE-313, `CR-BACKEND.md`; luka istniała wcześniej)
+**Blokuje:** brak; powiązane: BE-313, BE-316
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/contacts/{id}/ai-summary` (`ContactController#generateAiSummary` → `AiSummaryServiceImpl#generateSummary`) nie przyjmuje użytkownika ani roli. `AGENT` dostaje streszczenie najnowszego transkryptu dowolnego kontaktu `PHONE` w tenancie (lub treści e-maila dla `EMAIL`), o ile tenant ma konfigurację AI; wynik jest zapisywany w `contact_ai_summary`, a treść wysyłana do dostawcy AI.
+
+**Pozostałe endpointy `ContactController` z tą samą luką (w zakresie):**
+
+| Endpoint | Co dziś może `AGENT` na cudzym kontakcie |
+|---|---|
+| `GET /{id}/related` | numery, adresy, imiona i nazwiska z powiązanych kontaktów i callbacków; Javadoc obiecuje pustą listę dla cudzego kontaktu, kod tego nie robi |
+| `POST /{id}/accept` | dla kontaktu `ACTIVE` zwrot idempotentny **przed** sprawdzeniem właściciela → pełny `ContactResponse` (adres, notatki, metadane) |
+| `POST /{id}/abandon` | to samo dla kontaktu w stanie końcowym |
+| `GET /{id}/available-dispositions` | tylko lista dyspozycji kampanii/kolejki (niska waga) |
+
+**Potwierdzone czytaniem kodu; niczego nie uruchomiono i nie ma testu odtwarzającego.**
+
+**Oczekiwane zachowanie:**
+- `ai-summary`: ta sama reguła co `getTranscriptions` (BE-313) — `AGENT` tylko gdy `contact.agentId` = jego ID (także bez `agentId` → odmowa, `409`); `SUPERVISOR`/`ADMIN` bez zmian. Odmowa przed wywołaniem dostawcy AI i przed zapisem. Regułę ma mieć jedno wspólne miejsce.
+- `accept`/`abandon`: sprawdzenie właściciela przed zwrotem idempotentnym; ponowienie przez właściciela nadal `200`.
+- `related`: jak w Javadoc (cudzy kontakt → `200 []`). `available-dispositions`: reguła jak w `getContact`.
+
+**Uwaga o regresji:** frontend woła `ai-summary` z panelu dyspozycji i karty e-mail (`app-ai-summary-panel`). Po transferze konsultant może mieć otwarty kontakt `TRANSFERRED` należący do poprzedniego agenta (`setDisposition` ma dla niego wyjątek) — przy nowej regule dostanie odmowę; sprawdzić ten scenariusz i potwierdzić z właścicielem, czy to akceptowalne.
+
+**Kryteria akceptacji:**
+- [ ] `ai-summary`: własny `200`; cudzy i bez `agentId` `409`, bez wywołania `AiSummaryClient` i bez wiersza w `contact_ai_summary`; `SUPERVISOR`/`ADMIN` `200`
+- [ ] `accept`/`abandon` na cudzym kontakcie `ACTIVE` / zakończonym → `409`, bez danych kontaktu; idempotencja właściciela zachowana
+- [ ] `related` i `available-dispositions` wg opisu (testy)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** dopuszczenie kontaktów bez `agentId` w `/{id}`, `/recording`, `/events`, `/email-preview`; `/customer/{customerId}` (cała historia klienta dla agenta to zachowanie zamierzone). **Do osobnego ticketu (poza `ContactController`, ta sama klasa luki, wg czytania kodu):** `GET /api/contacts/{id}/social/messages` i `POST /api/contacts/{id}/social/message` (`SocialContactController`) oraz `GET /api/email/contacts/{contactId}/message` (`EmailController`) nie sprawdzają właściciela.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-313; `Blokuje` brak.
+
+---
+
+### BE-316 – Bezpieczeństwo: `AGENT` może przypisać sobie kontakt bez agenta (`PATCH /api/contacts/{id}`, `answer`)
+
+**Typ:** Bug / Bezpieczeństwo (kontrola dostępu)
+**Priorytet:** Must Have — dwoma żądaniami `AGENT` zyskuje prawa właściciela (transkrypt, nagranie, podsumowanie AI), omijając OD-1, i fałszuje przypisanie kontaktu w raportach
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-08; z code review BE-313, `CR-BACKEND.md`; luka istniała wcześniej)
+**Blokuje:** brak; powiązane: BE-313, BE-315
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ContactServiceImpl#updateContact` pozwala `AGENT` zmieniać kontakt bez `agentId` i zapisuje przekazane `agentId` (`patchIfUnchanged`). `rejectAgentOnUnownedQueuedAsync` chroni tylko kontakty `EMAIL`/`SOCIAL` w `QUEUED`, więc kontakt `PHONE` w dowolnym statusie (np. zakończony w bocie) da się przejąć przez `{"agentId": "<własne id>"}`. Na własnym kontakcie `AGENT` może też w ten sposób przepisać go na innego użytkownika.
+
+**Druga droga (w zakresie):** `POST /api/telephony/calls/{callId}/answer` przyjmuje jako `callId` UUID kontaktu, ignoruje błąd adaptera telefonii i woła `assignAgent` bez sprawdzenia, czy kontakt był temu agentowi przydzielony. `assignAgent` zapisuje dla kontaktu bez agenta w statusie `QUEUED`/`ASSIGNED`/`ACTIVE`, dowolnego kanału.
+
+**Czy coś legalnego zależy od zmiany `agentId` przez agenta:**
+- Frontend: **nie** — w `frontend/src/app` nie ma wywołania `PATCH /api/contacts/{id}` ani `POST /api/contacts`; jedyny `PATCH` kontaktu to `/{id}/disposition`.
+- Backend: `updateContact` woła tylko `ContactController`; przydział idzie przez routing i `assignAgent`.
+- `answer` to zwykła ścieżka odbierania telefonu — nie wolno jej zepsuć (także dla połączeń przypisywanych dopiero przy odebraniu, konsultacji i transferu).
+- Nie sprawdzone: klienci zewnętrzni API.
+
+**Potwierdzone czytaniem kodu; niczego nie uruchomiono i nie ma testu odtwarzającego.**
+
+**Propozycja:** dla roli `AGENT` odrzucać w `PATCH` każde `agentId` różne od obecnego (`409`), także własne dla kontaktu bez agenta. W `answer` pozwolić na przypisanie tylko, gdy kontakt rzeczywiście był temu agentowi zaoferowany (źródło prawdy o ofercie do ustalenia — nie analizowane). `POST /api/contacts` też przyjmuje dowolne `agentId` od agenta: sprawdzić i ograniczyć do własnego lub pustego.
+
+**Kryteria akceptacji:**
+- [ ] `AGENT`: `PATCH` z `agentId` na kontakcie bez agenta → `409`, `agent_id` bez zmian, transkrypt nadal `409`
+- [ ] `AGENT`: `PATCH` przepisujący własny kontakt na inną osobę → `409`; pozostałe pola `PATCH` działają jak dotąd
+- [ ] `SUPERVISOR`/`ADMIN` mogą zmieniać `agentId`
+- [ ] `answer` z UUID kontaktu niezaoferowanego agentowi nie przypisuje go; odebranie zaoferowanego połączenia, konsultacja i transfer działają (testy)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** kontrole odczytu z BE-315; korekta historycznych przypisań.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`, próba odebrania połączenia na local-demo.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-317 – Telefonia: ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (konsultant trafia do złej konferencji)
+
+**Typ:** Bug
+**Priorytet:** Should Have — skutek ciężki (zgubiona rozmowa: brak dźwięku, osierocony kontakt w kolejce), ale częstość ponowień `/voice` przez Twilio nie jest zmierzona i nie ma przypadku z produkcji ani z lokalnego demo; podnieść do Must Have, jeśli logi pokażą powtórzone `CallSid`
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-34 nie obejmuje, bo błąd nie dotyczy tylko bota; z BE-309)
+**Blokuje:** brak; powiązane: BE-309 ✅
+**Agent:** `backend-dev-expert`
+
+**Opis:** `TwilioWebhookController#handleVoiceWebhook` przy każdym wywołaniu tworzy kontakt (`contactService.createContact`, `sip_call_id` = `CallSid`), bez sprawdzenia, czy kontakt dla tego `CallSid` już istnieje. Sesję połączenia rejestruje `TwilioTelephonyAdapter#registerIncomingCall`, który jest idempotentny i **zachowuje pierwszą** sesję (a więc pierwszy `contactId`). TwiML odpowiedzi jest zaś budowany z `contactId` nowego kontaktu (konferencja `contact-{contactId}` w `IvrEngineServiceImpl`). Skutki:
+- dzwoniący czeka w konferencji drugiego kontaktu, a sesja wskazuje pierwszy;
+- po StatusCallback jeden kontakt jest `ABANDONED`, drugi zostaje `QUEUED` (martwy wpis w kolejce);
+- `answerCall` — **z czytania kodu, niezweryfikowane**: konsultant jest dołączany do konferencji kontaktu z sesji, czyli pierwszego, więc bez dźwięku.
+
+**Dowód:** wyłączony test `repeatedVoiceWebhookKeepsOneContact` w `backend/app/src/test/java/com/contactcenter/domain/voicebot/elevenlabs/ElevenLabsPocFlowE2ETest.java` (`@Disabled`; po włączeniu nie przechodzą wszystkie trzy asercje: liczba kontaktów, konferencja dzwoniącego, statusy po rozłączeniu). W bazie nie ma unikalności `sip_call_id` (kontakt jest tabelą partycjonowaną, więc indeks unikalny musiałby zawierać klucz partycji).
+
+**Nie sprawdzone:** jak często Twilio faktycznie powtarza `/voice` (timeout, błąd 5xx, błąd połączenia); czy koniec konferencji sprząta drugi kontakt (test pokazuje, że nie po StatusCallback); czy inne punkty tworzące kontakt z webhooka mają ten sam problem.
+
+**Propozycja:** idempotencja po `CallSid`, a nie po numerze dzwoniącego. `CallSid` jest identyfikatorem połączenia nadawanym przez Twilio i już jest kluczem sesji (`registerIncomingCall`) oraz `sip_call_id`. W webhooku: pod blokadą `pg_advisory_xact_lock` z kluczem `tenant + CallSid` (wzorzec z `ContactTranscriptionRepository#saveIfAbsent`; unikalny indeks odpada przez partycjonowanie) znaleźć istniejący kontakt (`findContactIdByCallSid`) i go użyć, w przeciwnym razie utworzyć. Blokada pokrywa też równoległe duplikaty. Dla ponowienia TwiML ma wskazywać konferencję tego samego kontaktu, a ścieżka bota nadal dostaje nowy token i nowe `register-call` (test `repeatedVoiceWebhookStillReachesTheBot` musi pozostać zielony).
+
+**Kryteria akceptacji:**
+- [ ] Włączony i zielony test `repeatedVoiceWebhookKeepsOneContact` (usunięty `@Disabled`)
+- [ ] Test równoległych duplikatów tego samego `CallSid`: jeden kontakt
+- [ ] Różne `CallSid` (także ten sam numer dzwoniącego) nadal dają osobne kontakty
+- [ ] Ścieżki bez bota (kolejka bezpośrednio, IVR) objęte tym samym zachowaniem; błąd odnalezienia nie powstrzymuje obsługi połączenia (tryb degraded jak dotąd)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** deduplikacja istniejących kontaktów; połączenia wychodzące.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-334 – Logger Hibernate na poziomie DEBUG wypisuje sekrety encji jawnym tekstem
+
+**Typ:** Bug (bezpieczeństwo)
+**Priorytet:** Should Have — wymaga ręcznego włączenia poziomu DEBUG; w sprawdzonych `application*.yml` nie jest włączony
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-10; z BE-331)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Przy `logging.level.org.hibernate=DEBUG` Hibernate wypisuje całe encje, w tym `apiKey` i `webhookSecret` konfiguracji voicebota po odszyfrowaniu (potwierdzone testem przy BE-331). Prawdopodobnie dotyczy to wszystkich encji z polami szyfrowanymi (`EncryptedStringConverter`) — do sprawdzenia.
+
+**Kryteria akceptacji:**
+- [ ] Lista encji z polami szyfrowanymi i potwierdzenie, które z nich wyciekają do logu
+- [ ] Włączenie `org.hibernate=DEBUG` (także przez zmienną środowiskową) nie wypisuje wartości sekretów (np. zablokowany logger drukujący encje w `logback-spring.xml`); test
+- [ ] Log SQL pozostaje dostępny do debugowania
+- [ ] `mvn verify -pl app` zielone
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`).
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
 
 ### Bez epiku – Infrastruktura i Fundament
 
@@ -9210,6 +14767,332 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 - **Zmienione pliki (z `git show 04c40d7 --stat`):** `AuditAspect.java`, `Audited.java`, `AuditAspectTest.java` (+226 linii — nowe nested classes `EntityIdResultAccessor`, `RegressionExistingBehaviorUnchanged`), `ContactServiceImpl.java`, `CustomerServiceImpl.java`, `QueueServiceImpl.java`, `UserServiceImpl.java`.
 - **`mvn verify`:** nie zweryfikowany osobno dla tego commitu (część wspólnej gałęzi z BE-131/BE-141); pełny `mvn -o clean verify -pl app` dla BIEŻĄCEGO stanu repo (po przywróceniu tej notatki, czysta zmiana dokumentacji) wykonany w ramach tej sesji 2026-10-07 — wynik w raporcie koordynatora.
 
+### Bez epiku – Migracja na Java 25 i Spring Boot 4
+
+**Ukończone 11/14** · ✅ 11 · 🔧 0 · ⬜ 3 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade: BE-293, BE-295, BE-296, BE-297, BE-298 ⬜ → ✅; otwarte: BE-291, BE-292, BE-294)
+
+> Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-301 (BE-299 ✅ 2026-12-07, BE-300 założony 2026-12-07 — mapowanie natywnych ENUM; BE-299 zajęty 2026-12-07 — Bezpieczeństwo webhooków Meta; wymaga migracji `social_integration`).
+
+### BE-285 – Spring Boot 3.3.5 → 3.5.16 i podniesienie bibliotek (JDK nadal 21)
+
+**Typ:** Infrastructure (Backend)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** brak (poprzedzone paczkami przed upgrade: BE-276 ✅, BE-277 ✅, BE-278 ✅)
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-286 ✅
+
+**Opis:** Pierwszy etap migracji (plan: `MIGRACJA-JAVA25.md`). Spring Boot 3.3.5 → 3.5.16; Lombok 1.18.46, JaCoCo 0.8.16, MapStruct 1.6.3, ASM 9.11.1, Flyway 11, Testcontainers 1.21.4; `@MockBean` → `@MockitoBean`; `StompErrorCodeHandler`: „Unknown session” → `WS_NO_SESSION`. Commity 7d484461, 292316ec.
+
+**Kryteria akceptacji:**
+- [x] Backend zbudowany na Boot 3.5.16 z wymienionymi wersjami bibliotek
+- [x] `@MockBean` zastąpione przez `@MockitoBean`
+- [x] „Unknown session” w STOMP mapowane na `WS_NO_SESSION`
+
+### BE-286 – Spring Boot 3.5.16 → 4.0.10 (Spring 7, Security 7, Hibernate 7.2, Jackson 3)
+
+**Typ:** Infrastructure / Refactor (Backend)
+**Priorytet:** Should Have
+**Złożoność:** XL
+**Zależy od:** BE-285 ✅
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-287 ✅, BE-280
+
+**Opis:** Spring Boot 4.0.10: Spring Framework 7, Security 7, Hibernate 7.2, Jackson 3 w trybie zgodnym z Jackson 2 (`JsonMappers`, `JacksonConfig`), springdoc 3.0.3, Testcontainers 2; nowa property `websocket.close-send-timeout-ms`; Rabbit `max-retries` dev=2, prod=4 (liczba ponowień po pierwszej dostawie). Commity 23d1f6dd, 98a07790, e5eee872.
+
+**Kryteria akceptacji:**
+- [x] Backend działa na Boot 4.0.10 z Jackson 3 w trybie zgodnym z Jackson 2
+- [x] `websocket.close-send-timeout-ms` i `max-retries` (dev=2, prod=4) skonfigurowane
+- [x] Testy dostosowane do Boot 4, nowe testy mappera
+
+### BE-287 – Fix po Hibernate 7: natywne zapytania zwracają DATE jako `LocalDate` (raport agentów)
+
+**Typ:** Bug (Backend)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-286 ✅
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-288 ✅
+
+**Opis:** Raport agentów rzucał `ClassCastException`, bo Hibernate 7 zwraca kolumny DATE z natywnych zapytań jako `LocalDate`. Znalezione ręcznie na local demo. Helper `infrastructure/persistence/NativeRowValues` i testy na prawdziwym Postgresie. Commit 2e82bd91.
+
+**Kryteria akceptacji:**
+- [x] Raport agentów działa bez `ClassCastException`
+- [x] Konwersja typów wiersza przez `NativeRowValues`
+- [x] Testy na prawdziwym Postgresie
+
+### BE-288 – Java 21 → 25 (build, runtime, CI)
+
+**Typ:** Infrastructure
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-287 ✅
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-289 ✅
+
+**Opis:** Java 25 w `pom.xml`, `Dockerfile.backend` (Temurin 25 alpine) i CI; `--enable-native-access=ALL-UNNAMED`; `lz4-java` → `at.yawk.lz4` 1.10.4. Dokumentacja techniczna zaktualizowana w części dotyczącej Javy (wersja Boota — patrz BE-298). Commity ceab6b23, 2ed49cdf, a0a85371.
+
+**Kryteria akceptacji:**
+- [x] Build, obraz Dockera i CI na Java 25
+- [x] Usunięte ostrzeżenia JVM (natywny dostęp, lz4)
+- [x] `lz4-java` z koordynat `at.yawk.lz4` 1.10.4
+
+### BE-289 – `plugin-sdk` na Java 25 i nowe wersje przykładowych pluginów
+
+**Typ:** Infrastructure / Refactor (Backend, pluginy)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-288 ✅
+**Status:** ✅ Ukończone (2026-12-07; PR #103, gałąź `chore/java-25`, zmergowane do `develop` ee67a289)
+**Blokuje:** BE-290, BE-292, BE-293, BE-294, BE-295, BE-296, BE-297, BE-298, BE-283
+
+**Opis:** `plugin-sdk` kompilowany na Java 25 (bytecode 69) — **dostawcy pluginów muszą mieć `javac` 25**. Nowe wersje przykładów: `crm-url-launcher` 1.2.0, `customer-callresult-db-sync` 1.4.0, `customer-google-lookup` 1.1.0. Commity 6ad9c39b, 299bbc8d.
+
+**Kryteria akceptacji:**
+- [x] `plugin-sdk` i przykładowe pluginy zbudowane na Java 25
+- [x] Wymóg `javac` 25 dla dostawców udokumentowany
+
+### BE-290 – Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ
+
+**Typ:** Testing
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-289 ✅
+**Status:** ✅ Ukończone (2026-12-07; weryfikacja ręczna na local demo po migracji Java 25 / Spring Boot 4.0.10, bez zmian w kodzie; założony 2026-12-07 po migracji z PR #103)
+**Blokuje:** BE-291 (odblokowany — BE-290 ✅)
+
+**Opis:** Obszary nieobjęte dotychczasową ręczną weryfikacją na local demo. Webhooki Twilio/Meta: sprawdzić, że skonfigurowane URL-e nie mają końcowego ukośnika (Spring 7 go nie dopasowuje). Pluginy: `customer-callresult-db-sync` wymaga konfiguracji `jdbcUrl`, `customer-google-lookup` wymaga klucza API.
+
+**Kryteria akceptacji:**
+- [x] Import CSV (klienci i kampania) działa — klienci: `POST /api/customers/import`, 4 wiersze → imported=3, failed=1 (raport błędów poprawny), polskie znaki i daty (`consent_date`, `createdAt`) OK, deduplikacja SKIP działa; kampania: `POST /api/campaigns/{id}/contacts/import` → importedRows=3, rejectedRows=1 („invalid phone abc”), status PENDING, `custom_fields` jsonb z diakrytykami OK
+- [x] Eksport i anonimizacja GDPR działają — eksport ZIP (także dla klienta z 470 kontaktami: enumy, jsonb, timestampy OK), podgląd anonimizacji (dry-run) i anonimizacja (HTTP 204, audit `CUSTOMER_ANONYMIZED`, ponowny eksport → 404)
+- [x] Webhooki Twilio i Meta przyjmowane; skonfigurowane URL-e bez końcowego ukośnika — Twilio (`/api/telephony/webhook/twilio[/voice|/dtmf|/conference|/recording]`) i Meta (`/api/webhooks/{facebook,instagram,whatsapp}`) bez końcowego slasha działają; ze slashem 404 (oczekiwane w Spring 7, bez 500); `tenant_twilio_config.status_callback_url` bez slasha; `social_integration` pusta
+- [x] Pluginy działają przy kontakcie (db-sync z `jdbcUrl`; google-lookup z kluczem API — **częściowo**: google-lookup NIEZWERYFIKOWANY) — JAR-y z bytecode Java 25 ładują się; `customer-callresult-db-sync` 1.4.0: `POST_CONTACT_END` (53 ms) i `DISPOSITION_SET` (18 ms) SUCCESS, wiersze 89 i 90 w `crm-demo-db.call_results`; `crm-url-launcher` 1.2.0: 2× `MANUAL_ACTION` SUCCESS; obie instalacje HEALTHY, 0 błędów. `customer-google-lookup` nie przetestowany (nie wgrany ponownie, brak klucza API) — bez nowego ticketu
+- [x] Wiadomości RabbitMQ sprzed migracji są poprawnie konsumowane — 22 kolejki puste (w tym `cc.queue.dead-letter`), 0 `MessageConversionException`/`ListenerExecutionFailedException` od startu; zastrzeżenie: nie da się udowodnić, że w kolejkach leżały wiadomości sprzed migracji — odczyt starego formatu pokrywa `AmqpMessageGoldenJsonTest`
+
+**Uwagi z weryfikacji (2026-12-07):**
+- Na local demo walidacja podpisu Twilio jest wyłączona zmienną `TWILIO_SIGNATURE_VALIDATION_ENABLED` (celowo w demo; na prod domyślnie `true`).
+- Kampania w DRAFT pokazuje `totalRecords=0` mimo zaimportowanych rekordów — niezweryfikowane w kodzie, brak ticketu.
+- Przy okazji znaleziono lukę bezpieczeństwa niezwiązaną z migracją: `SocialWebhookController` nie weryfikuje podpisu POST ani `hub.verify_token` → **BE-299**.
+- Dane testowe pozostały w demo (klienci `BE290-*`, kampania „BE290 test” `b12602fe-31ff-4fc4-8b86-e1ad4458f1f1`, 2 kontakty z `callSid=CAtest`).
+
+### BE-291 – Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback)
+
+**Typ:** Documentation / Infrastructure
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-290 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** Plan przejścia z Java 21 / Boot 3.3.5 na Java 25 / Boot 4.0.10 na produkcji. Punkt wyjścia: `MIGRACJA-JAVA25.md` (obejmuje local demo). Migracja nie zmieniła schematu DB. Powiązane: BE-292 (wynik pomiaru LZ4).
+
+**Kryteria akceptacji:**
+- [ ] Opisany rolling deploy z uwzględnieniem zgodności kopert `cc:ws:*` między starą a nową wersją
+- [ ] Opisany backup i procedura rollbacku
+- [ ] Uwzględniona informacja dla dostawców pluginów o wymogu `javac` 25
+
+### BE-292 – Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL
+
+**Typ:** Testing (wydajność)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** Na obrazie alpine (musl) LZ4 działa w implementacji JavaSafe. Zmierzyć wpływ przy dużym wolumenie ETL i porównać z alternatywą (np. obraz nie-alpine), jeśli narzut okaże się istotny. Powiązane: BE-291.
+
+**Kryteria akceptacji:**
+- [ ] Pomiar czasu / przepustowości ETL na dużym zbiorze zapisany w notatce
+- [ ] Decyzja: zostaje JavaSafe na musl albo zmiana (z uzasadnieniem)
+
+### BE-293 – Dług: `commons-compress` 1.25.0 (CVE)
+
+**Typ:** Bug (bezpieczeństwo, zależności)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak
+
+**Opis:** `commons-compress` 1.25.0 ma znane CVE. Nie jest zadeklarowany bezpośrednio w `pom.xml` — ustalić źródło (`mvn dependency:tree`, scope) i podnieść wersję.
+
+**Kryteria akceptacji:**
+- [x] Źródło zależności ustalone
+- [x] Wersja bez znanych CVE; `mvn verify -pl app` zielone (JDK 25)
+
+**Realizacja (2026-12-07):** `commons-compress` 1.28.0 przypięty w `dependencyManagement` w `backend/pom.xml` (wersja przychodzi tranzytywnie przez `poi-ooxml` 5.2.5; CVE-2024-25710, CVE-2024-26308). Testy eksportu XLSX zielone. Pin do zdjęcia, gdy POI przyniesie nowszą wersję.
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: brak (pin do zdjęcia przy kolejnej aktualizacji POI).
+
+### BE-294 – Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify
+
+**Typ:** Refactor (Backend)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Blokuje:** brak
+
+**Opis:** Ok. 91 ostrzeżeń deprecacji po przejściu na Spring 7. Zamienić adnotacje na JSpecify (uwaga: JSpecify to adnotacje typów — inna pozycja przy typach zagnieżdżonych i tablicach).
+
+**Kryteria akceptacji:**
+- [ ] Brak importów `org.springframework.lang.Nullable`/`NonNull`
+- [ ] Brak ostrzeżeń deprecacji z tego tytułu; `mvn verify -pl app` zielone
+
+### BE-295 – Dług: GET z `page=-1` zwraca 409 zamiast 400
+
+**Typ:** Bug (Backend)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak
+
+**Opis:** Ujemny numer strony w GET kończy się statusem 409; poprawny jest 400. Sprawdzić wszystkie endpointy stronicowane.
+
+**Kryteria akceptacji:**
+- [x] `page=-1` zwraca 400 w formacie błędu walidacji
+- [x] Test MVC pokrywający przypadek
+
+**Realizacja (2026-12-07):** Przyczyna: ujemny `page` → natywny SQL z `OFFSET` < 0 → PostgreSQL 2201X → `DataIntegrityViolationException` → 409. Poprawka: `PagingParamsInterceptor` (GET `/api/**`: `page` < 0, `size` < 1 lub `(long) page * size` > `Integer.MAX_VALUE` → 400 `validation-failed`), `InvalidPagingParametersException` + handler w `GlobalExceptionHandler`, rejestracja w `WebMvcConfig`; 9 offsetów w repozytoriach jako `long`; martwy `Math.max` w `AuditLogController` usunięty. Testy: `PagingParamsValidationMvcTest` (6) i `PagingParamsSecurityMvcTest` (3: bez tokenu 401, z tokenem 400). Zmiana zachowania: ujemny `page` dawniej cicho klampowany (AuditLog, endpointy z `Pageable`) → teraz 400; frontend nigdy nie wysyła takich wartości.
+**Zależności:** `Zależy od` BE-289 ✅ (Spring 7 / Hibernate 7); `Blokuje` brak; powiązane: brak.
+
+### BE-296 – Dług: 4 ostrzeżenia Lombok `@Builder` (`Campaign`, `Customer`, `Queue`, `AppUser`)
+
+**Typ:** Refactor (Backend)
+**Priorytet:** Could Have
+**Złożoność:** XS
+**Zależy od:** BE-289 ✅
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak
+
+**Opis:** Usunąć 4 ostrzeżenia kompilacji `@Builder` (typowo brak `@Builder.Default` przy inicjalizatorze pola) bez zmiany zachowania encji.
+
+**Kryteria akceptacji:**
+- [x] Brak ostrzeżeń `@Builder` dla 4 klas
+- [x] Wartości domyślne przy budowaniu bez zmian (testy)
+
+**Realizacja (2026-12-07):** 4 ostrzeżenia Lombok `@Builder` na `@Version Long version = 0L` (`AppUser`, `Customer`, `Campaign`, `Queue`) usunięte bez `@Builder.Default` (zmieniłoby ścieżkę persist → merge); jawny publiczny konstruktor no-arg ustawia `version = 0`. `EntityVersionDefaultsTest` (4, w tym `isNew` na metamodelu Hibernate). Pre-existing, bez zmian: `new X()` + `save()` idzie ścieżką merge.
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: brak.
+
+### BE-297 – Dług: `jjwt-jackson` na Jackson 2 i nieaktualne wzmianki `Jackson2*` w komentarzach
+
+**Typ:** Refactor (Backend)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-289 ✅
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak
+
+**Opis:** `jjwt-jackson` nadal ciągnie Jackson 2. Ocenić zastąpienie (wariant jjwt dla Jackson 3, jeśli dostępny, albo własny serializer) i poprawić komentarze wskazujące na klasy `Jackson2*`.
+
+**Kryteria akceptacji:**
+- [x] Decyzja o `jjwt-jackson` zapisana (wymiana albo świadome pozostawienie)
+- [x] Komentarze `Jackson2*` zaktualizowane
+
+**Realizacja (2026-12-07):** `jjwt-jackson` świadomie zostaje: jjwt 0.12.6/0.13.x nie ma modułu Jackson 3, a Jackson 2 i tak jest potrzebny Hibernate 7.2 (jsonb `FormatMapper`) — uzasadnienie w komentarzu w `backend/app/pom.xml`. Poprawione nieaktualne wzmianki `Jackson2*` w komentarzach (`AuditLogConsumer`, `ImportJobStatus`, `CustomerCliResult`, `TwilioTelephonyAdapter`). Tokeny JWT bez zmian (testy JWT zielone).
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: BE-286 ✅ (Jackson 3 w trybie zgodnym). Do ponownej oceny, gdy jjwt wyda moduł Jackson 3.
+
+### BE-298 – Dokumentacja: nieaktualne „Spring Boot 3.3.5” w README, ARCHITECTURE i `documentation/tech`
+
+**Typ:** Documentation
+**Priorytet:** Could Have
+**Złożoność:** XS
+**Zależy od:** BE-289 ✅
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`, paczka 3 po upgrade Java 25 / Spring Boot 4; CR 4/5 → re-review 4,5/5; `mvn clean verify` 4690 testów, 0 F / 0 E, 1 skipped)
+**Blokuje:** brak
+
+**Opis:** README.md, ARCHITECTURE.md i `documentation/tech` (`03-tech-stack.md` i wersja HTML, `04-backend.md`) nadal podają Spring Boot 3.3.x. Zapisów historycznych (np. spike ADR-14, opisy pomiarów) nie przepisywać. Wzmianki o `/actuator/prometheus` bez zależności `micrometer-registry-prometheus` są objęte BE-183.
+
+**Kryteria akceptacji:**
+- [x] Opisy bieżącego stacku podają Spring Boot 4.0.10 / Java 25
+
+**Realizacja (2026-12-07):** README, ARCHITECTURE oraz `documentation/tech` (`03-tech-stack`, `04-backend`, wersje md i html) podają Java 25 / Spring Boot 4.0.x; wzmianki historyczne (np. spike ADR-14, opisy pomiarów) celowo bez zmian.
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: BE-183 ⬜ (wzmianki o `/actuator/prometheus` bez zależności `micrometer-registry-prometheus` — poza zakresem tego ticketu).
+
+### BE-299 – Webhooki Meta (Facebook/Instagram/WhatsApp): weryfikacja podpisu `X-Hub-Signature-256` i prawdziwa weryfikacja `hub.verify_token`
+
+**Typ:** Security (Backend)
+**Priorytet:** Must Have przed produkcją
+**Złożoność:** M
+**Zależy od:** brak (kod); wymaga migracji schematu `social_integration` — w zakresie tego ticketu (zob. Zakres p.1)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `fix/meta-webhook-signature`; założony 2026-12-07, znaleziony przy BE-290, NIE jest regresją migracji Java 25 / Spring Boot 4; review 3,5/5 → re-review 4,5/5)
+**Blokuje:** BE-300 ⬜ (wzorzec `NAMED_ENUM`), FE-189 ✅ (UI sekretów); powiązane: BE-290 ✅ (źródło znaleziska), podpis Twilio `X-Twilio-Signature` w `TwilioWebhookController` (wzorzec flagi i testów)
+**Epic:** Bez epiku (Bezpieczeństwo webhooków; EPIC-20 „Per-tenant konfiguracja Twilio” jest zamknięty i dotyczy wyłącznie Twilio)
+
+**Stan zastany:** `backend/app/src/main/java/com/contactcenter/api/social/SocialWebhookController.java` (`/api/webhooks/{facebook,instagram,whatsapp}`): POST nie weryfikuje podpisu (komentarz Javadoc ~linia 37: „Weryfikacja autentyczności (HMAC signature) powinna być dodana w produckji”), a GET verify (~linie 62-73) akceptuje dowolny `hub.verify_token` i zwraca `hub.challenge` (komentarz „W produkcji: weryfikuj token z konfiguracją per integracja. Stub”). Endpoint publiczny — każdy może wstrzyknąć fałszywą wiadomość do kolejki RabbitMQ (`SocialMessagePublisher`). Tabela `social_integration` (V010) ma `access_token_encrypted BYTEA` i `platform_config JSONB` (komentarz o verify tokenie FB), ale brak kolumny na app secret.
+
+**Opis:** Dodać weryfikację autentyczności webhooków Meta: (1) POST — nagłówek `X-Hub-Signature-256: sha256=<hex>` = HMAC SHA-256 z app secret Meta liczony na SUROWYCH bajtach body (przed deserializacją JSON), porównanie stałoczasowe (`MessageDigest.isEqual`); (2) GET — `hub.verify_token` porównywany (stałoczasowo) z tokenem skonfigurowanym dla integracji, a nie akceptowany bezwarunkowo.
+
+**Zakres:**
+1. **Migracja schematu** (nowy plik Flyway; numer = następny wolny w dniu realizacji, ostatnia V154; nie edytować zastosowanych) — kolumny w `social_integration` na sekrety: `app_secret_encrypted BYTEA` oraz `verify_token_encrypted BYTEA` (albo verify token w `platform_config` — decyzja przy realizacji; sekrety wyłącznie szyfrowane, wzorzec jak `access_token_encrypted`). Kolumny dopuszczają NULL (istniejące integracje); RLS/FORCE RLS już obejmuje tabelę. Brak osobnego ticketu DB (numer DB-108 pozostaje wolny) — migracja jest częścią BE-299.
+2. **Odczyt body bez utraty surowych bajtów** — `@RequestBody byte[]` lub `HttpServletRequest`/`ContentCachingRequestWrapper`; parsowanie JSON po weryfikacji.
+3. **Wyznaczenie integracji/sekretu:** POST — po `entry[].id` (page_id) → `social_integration` (platforma wg ścieżki) → odszyfrowany app secret (`SocialIntegrationService`/`SocialIntegrationDecrypted`, `EncryptedStringConverter`); GET — porównanie z verify tokenem integracji danej platformy (brak dopasowania → 403).
+4. **Odrzucanie:** brak nagłówka / zły podpis / nieznana integracja / brak skonfigurowanego sekretu → 401/403 (bez ujawniania powodu), log WARN bez sekretów; poprawny podpis → dotychczasowe zachowanie (200 i publikacja do RabbitMQ).
+5. **Feature flag** analogiczny do `twilio.signature-validation-enabled` (np. `social.webhook.signature-validation-enabled: ${SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED:true}`, domyślnie `true`; wyłączony w `application-dev.yml`; ostrzeżenie WARN przy starcie, gdy wyłączony — jak w `TwilioWebhookController`).
+6. Konfiguracja sekretów per integracja przez istniejące API/UI integracji social (jeśli brak pola — wskazać w raporcie jako follow-up FE, nie rozszerzać zakresu).
+
+**Kryteria akceptacji:**
+- [x] POST bez nagłówka `X-Hub-Signature-256` lub z błędnym podpisem jest odrzucany (401/403) i nic nie trafia do RabbitMQ
+- [x] HMAC SHA-256 z app secret liczony na surowym body; porównanie stałoczasowe; zmiana choćby jednego bajtu body unieważnia podpis
+- [x] `hub.verify_token` porównywany z konfiguracją integracji (`social_integration`); zły/brak tokenu → 403, poprawny → 200 z `hub.challenge`
+- [x] Sekret (app secret) i verify token per tenant/integracja przechowywane zaszyfrowane (BYTEA), nigdy w plaintext ani w logach
+- [x] Migracja dodająca kolumny (kolejny wolny numer, bez edycji zastosowanych migracji; istniejące integracje nie psują się — NULL → odrzucenie przy włączonej fladze, jawny komunikat w logu)
+- [x] Feature flag `…signature-validation-enabled` (domyślnie `true`; `false` tylko w dev/local-demo z ostrzeżeniem przy starcie)
+- [x] Testy: poprawny podpis, błędny podpis, brak nagłówka, zmienione body, poprawny/zły `verify_token`, flaga wyłączona; dla trzech platform (Facebook, Instagram, WhatsApp)
+- [x] Brak regresji: Twilio webhooki i dotychczasowy przepływ `SocialMessagePublisher` bez zmian; `mvn verify -pl app` zielone
+
+**Realizacja (2026-12-07, gałąź `fix/meta-webhook-signature`):**
+- **Migracja** `V155__social_integration_webhook_secrets.sql`: `app_secret_encrypted BYTEA`, `verify_token_encrypted BYTEA` (NULL); szyfrowanie aplikacyjne `SocialTokenEncryptionService` (AES-256-GCM) jak `access_token_encrypted`; RLS/indeksy bez zmian.
+- **POST** `/api/webhooks/{facebook,instagram,whatsapp}` — kolejność kontroli: limit body (`social.webhook.max-body-bytes`, 1 MiB → 413) → format nagłówka `sha256=` + 64 hex (403) → jedno parsowanie JSON → ≤ 50 różnych id (403) → jedno zapytanie IN. HMAC SHA-256 na surowych bajtach, `MessageDigest.isEqual`. Identyfikacja integracji: FB/IG `entry[].id`, WhatsApp `changes[].value.metadata.phone_number_id`. Paczki Meta: żądanie autentyczne, gdy podpis pasuje do jednego efektywnego sekretu S; przetwarzane tylko wpisy z sekretem S, pozostałe pomijane z WARN (sanityzacja logów: znaki sterujące → `?`, max 64 znaki); 403 gdy żaden wpis nie przeszedł; jednolite 403 bez ujawniania powodu.
+- **GET verify:** `hub.mode=subscribe`, stałoczasowe porównanie `hub.verify_token` (SHA-256 + `isEqual`, bez wczesnego wyjścia) z tokenami integracji platformy i tokenem platformowym; challenge zwracany tylko przy zgodności i nie jest logowany.
+- **Flaga** `social.webhook.signature-validation-enabled` (`SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED`, domyślnie `true`, `false` w `application-dev.yml`, WARN przy starcie).
+- **Fallback per platforma:** istniejące `social.facebook.app-secret`, `social.instagram.app-secret` + nowe `social.whatsapp.app-secret` (`WHATSAPP_APP_SECRET`); verify token `social.webhook.verify-token` (`META_WEBHOOK_VERIFY_TOKEN`). Sekret integracji ma pierwszeństwo; nieodszyfrowalny sekret = pominięcie (bez fallbacku).
+- **API:** `PUT /api/integrations/{id}/webhook-secrets` (ADMIN, write-only; `null` = bez zmian, `""` = wyczyść); WhatsApp connect przyjmuje opcjonalne `appSecret`/`verifyToken` w tej samej transakcji; DTO zwraca wyłącznie `appSecretConfigured`/`verifyTokenConfigured`; `toString` maskuje; audit zapisuje tylko nazwy zmienionych pól.
+- **nginx:** `location ^~ /api/webhooks/` z `client_max_body_size 1m` (`nginx/nginx-local-demo.conf`); limit aplikacyjny jako defense in depth.
+- **Błędy zastane naprawione przy okazji** (wykryte testem na prawdziwym PostgreSQL, NIE regresja Boot 4): `SocialIntegration.platform` i `SocialMessage.platform` bindowane jako VARCHAR do natywnego ENUM `social_platform` → zapis integracji i zapytania JPQL po platformie padały (podłączanie WhatsApp/FB/IG nie działało) — naprawione `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`; `SocialIntegration.platformConfig` (JSONB) bindowany jako VARCHAR → `@JdbcTypeCode(SqlTypes.JSON)`. Nowy `SocialIntegrationPersistenceIntegrationTest` (Testcontainers). Uogólnienie na pozostałe encje: BE-300 ⬜.
+- **Testy:** `MetaSignatureVerifierTest` 10, `SocialWebhookAuthServiceTest` 15, `SocialWebhookAuthMvcTest` 32, `SocialWebhookSecretsIntegrationTest` 5, `SocialIntegrationPersistenceIntegrationTest` 4, `SocialOAuthControllerWebhookSecretsTest` 2 (+ istniejące Social* zielone).
+- **Review i weryfikacja:** senior-code-reviewer 3,5/5 → re-review 4,5/5, bez blockerów. `/verify`: BE `mvn clean verify` 4758 testów, 0 F / 0 E, 1 skipped (develop 4690, +68); FE 114 plików / 1601 testów, lint 0 błędów, format OK.
+- **Uwagi operacyjne:** w profilu prod bez sekretu integracji ani fallbacku webhooki Meta dostają 403, a Meta po czasie wyłącza subskrypcję. Local demo (profil prod, `env_file` `.env.local-demo`) wymaga dopisania `FACEBOOK_APP_SECRET`/`INSTAGRAM_APP_SECRET`/`WHATSAPP_APP_SECRET`/`META_WEBHOOK_VERIFY_TOKEN` albo `SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED=false` (tylko lokalnie).
+- **Drobne, nieblokujące, bez ticketów:** koszt GET verify (SELECT + odszyfrowanie wszystkich tokenów platformy — rozważyć cache/`limit_req`); brak metryki na pominięte wpisy z innym sekretem; brak ochrony przed replay (Meta nie podaje timestampu; dedup z BE-132); lookup cross-tenant wymaga BYPASSRLS (powiązanie z BE-148).
+
+**Wskazówki techniczne:** wzorzec walidacji i flagi — `TwilioWebhookController` (~linie 118, 752) i `application.yml` (`twilio.signature-validation-enabled`); szyfrowanie — `EncryptedStringConverter`, `SocialIntegrationDecrypted`. Pamiętać o regułach z `CLAUDE.md`: nowa kolumna = opisowa nazwa (bez przeciążania `access_token_encrypted`), endpoint pozostaje publiczny (`SecurityConfig` + `TenantFilter.PUBLIC_PATH_PREFIXES` bez zmian). Ścieżki ze slashem na końcu zwracają 404 (Spring 7) — bez zmian.
+
+**Nie wchodzi w zakres:** rotacja sekretów, UI do wprowadzania sekretów (follow-up FE, jeśli brak), zmiana formatu wiadomości RabbitMQ.
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, dokumentacja (README/ARCHITECTURE sekcja webhooków social, `.env`/konfiguracja flagi).
+**Zależności:** `Zależy od` brak (kod; migracja V155 w zakresie ticketu); `Blokuje` BE-300 ⬜ (wzorzec `NAMED_ENUM`), FE-189 ✅ (UI sekretów webhooka); powiązane: BE-290 ✅, BE-132 (dedup), BE-148 ⬜ (BYPASSRLS), `TwilioWebhookController` (wzorzec flagi).
+
+### BE-300 – Mapowanie natywnych ENUM PostgreSQL w encjach: `queue.routing_strategy` (String + natywny CAST) — ujednolicenie na `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` i test-strażnik
+
+**Typ:** Tech debt (Backend)
+**Priorytet:** P3
+**Złożoność:** S
+**Zależy od:** BE-299 ✅ (wzorzec `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` i `SocialIntegrationPersistenceIntegrationTest`)
+**Status:** ⬜ Do zrobienia (założony 2026-12-07; znaleziony przy BE-299)
+**Blokuje:** brak; powiązane: BE-276 ✅ / BE-278 ✅ (strażnicy mapowania), BE-299 ✅
+**Epic:** Bez epiku (dług techniczny)
+
+**Kontekst:** Przy BE-299 wykryto, że pola mapowane na natywne typy ENUM PostgreSQL bez `NAMED_ENUM` są bindowane jako VARCHAR i padają przy INSERT/JPQL (naprawione dla `social_platform`: `SocialIntegration.platform`, `SocialMessage.platform`). `Queue` mapuje `routing_strategy` jako `String`, a `QueueRepository` używa `CAST` w natywnych INSERT/UPDATE — działa, ale każde przyszłe JPQL/Criteria po tym polu padnie.
+
+**Zakres:**
+1. Przegląd wszystkich kolumn o typach z `CREATE TYPE` (`ai_provider`, `campaign_*`, `contact_*`, `dialer_type`, `routing_strategy`, `social_platform`, `tenant_status`, `user_role`, `user_status`): które kolumny nadal są natywnymi ENUM, a które zamieniono na VARCHAR (migracje), vs mapowanie w encjach.
+2. Ujednolicenie mapowania: `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` (i enum Java zamiast `String`, gdzie sensowne); usunięcie zbędnych `CAST` w `QueueRepository`, jeśli to bezpieczne.
+3. Test-strażnik na Testcontainers (PostgreSQL): skan metamodelu — każde pole na kolumnie natywnego ENUM ma `NAMED_ENUM`; wzorzec jak BE-276/BE-278.
+
+**Kryteria akceptacji:**
+- [ ] Zestawienie kolumn natywny ENUM vs VARCHAR vs mapowanie encji (w opisie PR / komentarzu testu)
+- [ ] Wszystkie pola encji na kolumnach natywnych ENUM mają `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`
+- [ ] `Queue.routingStrategy` zapisywane i odczytywane przez JPQL/Criteria bez `CAST`
+- [ ] Test-strażnik (Testcontainers) pada, gdy nowe pole na natywnym ENUM nie ma `NAMED_ENUM`
+- [ ] Brak regresji: `mvn verify -pl app` zielone
+
+**Nie wchodzi w zakres:** zmiana schematu (konwersja ENUM na VARCHAR), zmiana wartości enumów.
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review.
+**Zależności:** `Zależy od` BE-299 ✅; `Blokuje` brak; powiązane: BE-276 ✅, BE-278 ✅.
+
 ---
 
 ## Dodatki
@@ -9310,3 +15193,155 @@ BE-027 + BE-010 → BE-037 (Recording presigned URL)
 | Per-tenant konfiguracja Twilio (EPIC-20) | 7 | 0 | 7 |
 
 ---
+
+---
+
+### BE-341 – Klasyfikacja kontaktu po rozłączeniu w IVR po rozmowie z botem
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-336, BE-339
+**Status:** ✅ Zrobione (2026-12-12; code review; próba na local-demo: rozłączenie w menu po `next` daje status zakończony, `escalate` tylko w testach automatycznych; EPIC-35)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po bocie rozmówca wraca do IVR i może się rozłączyć w menu lub przy komunikacie. Dziś każdy taki kontakt liczy się jako porzucony.
+
+**Reguły:**
+- rozłączenie na ścieżce po wyjściu `next` (bot załatwił sprawę): kontakt **obsłużony** przez bota, jak `end_call` przy pustym `next` (`COMPLETED_BY_BOT`), nie porzucony;
+- rozłączenie na ścieżce po `escalate` (klient nie doczekał się konsultanta): **porzucony**, jak dziś;
+- decyduje wyjście ostatniej sesji bota; ścieżka `fallback` i IVR bez bota bez zmian;
+- porzucenie w kolejce (po `QUEUE_TRANSFER`) bez zmian, także na ścieżce `next` (założenie, właściciel może zmienić).
+- bot pominięty po wcześniejszym `next` (limit rozmów lub pauza → `fallback`) i rozłączenie: **porzucony** (decyzja właściciela 2026-12-12: klient chciał jeszcze coś załatwić i mu się nie udało).
+
+**Kryteria akceptacji:**
+- [ ] `next` → menu / komunikat → rozłączenie rozmówcy: kontakt nie jest porzucony ani w liście kontaktów, ani w raportach i KPI
+- [ ] `escalate` → menu / komunikat → rozłączenie: porzucony
+- [ ] `next` → bot ponownie → `escalate` → rozłączenie: porzucony; odwrotna kolejność: obsłużony
+- [ ] `fallback`, IVR bez bota i porzucenie w kolejce bez zmian
+- [ ] Powtórzony lub spóźniony status Twilio nie zmienia klasyfikacji
+
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review, próbne rozmowy na local-demo dla `next` i `escalate`.
+
+---
+
+### BE-342 – Węzeł `VOICEBOT`: puste wyjście `escalate` pomija kolejkę węzła
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ✅ Zrobione (2026-12-12; code review 5/5, testy jednostkowe, `mvn verify`; EPIC-35)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Edytor IVR zapisuje niepodpięte wyjście jako `next_node_id: ""`, a `executeVoicebot` sprawdza dla `escalate` tylko `!= null`. Rozmowa trafia do kolejki domyślnej zamiast do kolejki węzła.
+
+**Kryteria akceptacji:**
+- [x] puste `escalate` działa jak brak wyjścia: kolejka węzła, potem domyślna
+- [x] testy jednostkowe dla obu przypadków
+
+---
+
+### BE-343 – IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` traktowane jak istniejące
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-12 po BE-342; bez epiku)
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** Edytor IVR zapisuje niepodpięte wyjście jako `next_node_id: ""`. W `IvrEngineServiceImpl` część węzłów sprawdza tylko obecność opcji, więc `""` trafia do `transitionToNextNode("")`: błąd w logu i kolejka domyślna. Dotyczy:
+- `MENU`: wybrany klawisz DTMF i wyjście `timeout`;
+- `COLLECT_DTMF`: wyjścia `timeout` i `success`;
+- `IF`: `true` / `false`;
+- `SWITCH`: dopasowana opcja i `default` (puste dopasowanie nie przechodzi do `default`).
+
+Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == null`; dla `""` spodziewany błąd formatu UUID (wniosek z lektury kodu, bez testu).
+
+**Kryteria akceptacji:**
+- [ ] puste wyjście działa jak brak wyjścia w każdym z wymienionych węzłów (zapasowa logika danego węzła)
+- [ ] puste dopasowanie w `SWITCH` przechodzi do `default`
+- [ ] `queueId: ""` działa jak brak kolejki
+- [ ] testy jednostkowe dla każdego przypadku
+
+---
+
+### BE-344 – Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, treść trafia do logów
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ✅ Zrobione (2026-12-12; bez epiku): testy (także z prawdziwym RabbitMQ), code review (4/5, uwagi poprawione), próbna rozmowa na local-demo bez błędów w logach, kolejki puste; zamknięty przez właściciela. `contact.queued` nie jest wysyłany do przeglądarki, więc kryterium „dociera do interfejsu” nie ma zastosowania; publikowanie zmiennych w komunikacie bez zmian.
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:** `RabbitToWebSocketRelay#onContactEvent` (kolejka z kluczem `contact.#`) przyjmuje treść jako `Map<String, String>`, a `ContactQueuedMessage.ivrVariables` to zagnieżdżony obiekt. Dla niepustej mapy konwerter rzuca `MessageConversionException`. Potwierdzone programem próbnym z konwerterem o tej samej konfiguracji (dla `null` konwersja przechodzi); na żywym brokerze nie odtworzone. Błąd sprzed BE-340.
+
+**Skutki:**
+- zdarzenie o kontakcie w kolejce nie dociera przez relay do interfejsu (wniosek z kodu);
+- odrzucony komunikat trafia do DLQ, a `DeadLetterConsumer` loguje treść (do 500 znaków, `ERROR`);
+- domyślny recoverer Spring AMQP loguje komunikat w `WARN` (`Message.toString()` zawiera treść);
+- w logach mogą znaleźć się dane klientów ze zmiennych IVR, także z `bot_input_variables`.
+
+**Kryteria akceptacji:**
+- [ ] odtworzenie na local-demo przed poprawką (`QUEUE_TRANSFER` po zebraniu zmiennej)
+- [ ] komunikat z niepustym `ivrVariables` jest obsłużony przez relay i dociera do interfejsu; test z prawdziwym konwerterem
+- [ ] pozostałe metody relaya sprawdzone pod kątem tego samego problemu z typem
+- [ ] `DeadLetterConsumer` i recoverer nie logują treści komunikatu
+- [ ] ocena, czy zmienne zadeklarowane w `bot_input_variables` w ogóle publikować w komunikacie (decyzja właściciela)
+
+---
+
+### BE-345 – Dane z IVR i od bota dostępne dla konsultanta przy przekazanej rozmowie
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-337, BE-340
+**Status:** ✅ Zrobione (2026-12-13; EPIC-35): V158 i V159, `GET /api/contacts/{contactId}/handover-data`, dane pod retencją `TRANSCRIPTS` (decyzja właściciela), code review, `mvn verify`; wyświetlanie w panelu agenta: FE-198
+**Blokuje:** FE-198, BE-346
+**Agent:** `backend-dev-expert`
+
+**Opis:** Konsultant nie widzi danych zebranych w IVR ani przez bota: zmienne IVR nie są zapisywane przy kontakcie ani wysyłane do przeglądarki. Zapisać je przy kontakcie i udostępnić przez API panelu agenta.
+
+**Zakres (propozycja, do potwierdzenia przez właściciela):**
+- tylko zmienne zadeklarowane w węźle `VOICEBOT` (`bot_input_variables`, `bot_variables`) oraz `bot_reason` i `bot_summary`; nigdy cała mapa sesji (np. PIN zebrany z klawiatury);
+- zapis w nowej, opisowo nazwanej kolumnie lub tabeli (bez przeciążania istniejących), z RLS;
+- dostęp: agent obsługujący kontakt i nadzorca tenanta (patrz BE-315);
+- dane objęte retencją i anonimizacją RODO.
+
+**Kryteria akceptacji:**
+- [ ] po przekazaniu rozmowy do kolejki dane są dostępne dla kontaktu przez API
+- [ ] niezadeklarowane zmienne nie są zapisywane ani zwracane
+- [ ] agent bez prawa do kontaktu i inny tenant nie mają dostępu
+- [ ] anonimizacja i retencja usuwają dane
+- [ ] wartości nie występują w logach
+
+---
+
+### BE-346 – RODO: dane od bota w `contact_event` i dane przekazania w anonimizacji i eksporcie klienta
+
+**Typ:** Bug
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-345
+**Status:** ✅ Zrobione (2026-12-14; EPIC-35): V160 (anonimizacja kluczy bota w `contact_event`, eksport `handover_data` i `bot_stage_data`), testy z prawdziwym PostgreSQL, code review (4,5/5, uwagi poprawione), migracja zastosowana na local-demo bez błędów; decyzje właściciela 3 i 4 zapisane
+**Blokuje:** brak
+**Agent:** `backend-dev-expert`
+
+**Opis:**
+1. `anonymize_customer` (V158) nie czyści `contact_event.metadata` etapu `VOICEBOT`: `handoff_reason`, `handoff_summary`, `collected_data` (`ElevenLabsHandoffContext`, zapis w `ElevenLabsEscalationService`). Dane przeżywają anonimizację (art. 17) i znikają dopiero z retencją. Błąd starszy niż BE-345.
+2. Eksport danych klienta (art. 15) nie obejmuje `contact_handover_data`.
+3. **Decyzja właściciela (2026-12-14):** dane zapisane przy kontakcie (metadane etapu `VOICEBOT` w `contact_event`) mają retencję kontaktu (`CONTACT_INTERACTIONS`), a dane zapisane przy transkrypcji (`contact_handover_data`) retencję transkrypcji (`TRANSCRIPTS`). Bez zmian w kodzie retencji.
+4. **Decyzja właściciela (2026-12-14):** `ContactQueuedMessage.ivrVariables` nadal publikowane w komplecie, bez zmian (BE-344 chroni logi).
+
+**Kryteria akceptacji:**
+- [x] anonimizacja klienta usuwa te klucze z `contact_event.metadata` (nowa migracja; licznik w wyniku i w trybie dry-run); pozostałe metadane zostają
+- [x] sprawdzone, czy inne ścieżki zapisują do `contact_event` dane od bota lub z IVR
+- [x] eksport klienta zawiera dane przekazania
+- [x] testy integracyjne, także izolacji tenantów; żadnych wartości w logach

@@ -5,7 +5,11 @@ import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -471,10 +475,20 @@ public class RabbitMQConfig {
      *
      * <p>Używany zarówno przez {@link RabbitTemplate} (wysyłanie) jak i
      * {@link SimpleRabbitListenerContainerFactory} (odbieranie).
+     *
+     * <p>The wire format must stay identical to the one written by Jackson 2 / {@code Jackson2JsonMessageConverter}
+     * (old messages may still sit in the queues, instances may run mixed versions during a rolling deploy).
+     * The mapper therefore mirrors the former {@code JacksonUtils.enhancedObjectMapper()} (Jackson 2 defaults,
+     * {@code DEFAULT_VIEW_INCLUSION} and {@code FAIL_ON_UNKNOWN_PROPERTIES} off, parameter names detected,
+     * java.time as numeric timestamps). Guarded by {@code AmqpMessageGoldenJsonTest}.
      */
     @Bean
     public MessageConverter jacksonMessageConverter() {
-        return new Jackson2JsonMessageConverter();
+        JsonMapper mapper = JsonMappers.legacyBuilder()
+                .disable(MapperFeature.DEFAULT_VIEW_INCLUSION)
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .build();
+        return new JacksonJsonMessageConverter(mapper);
     }
 
     /**

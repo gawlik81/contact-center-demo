@@ -1,5 +1,6 @@
 package com.contactcenter.domain.gdpr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.customer.dto.AnonymizePreviewResponse;
 import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.domain.customer.Customer;
@@ -10,8 +11,7 @@ import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.recording.RecordingService;
 import com.contactcenter.infrastructure.config.S3Properties;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -80,7 +80,7 @@ class GdprServiceTest {
                 emailAttachmentStorageService,
                 new S3Properties(),
                 auditLogService,
-                new ObjectMapper().registerModule(new JavaTimeModule())
+                JsonMappers.legacy()
         );
     }
 
@@ -127,7 +127,11 @@ class GdprServiceTest {
             assertThat(entries).containsOnlyKeys(
                     "customer.json", "contacts.json", "scheduled_callbacks.json", "campaign_records.json",
                     "email_messages.json", "social_messages.json", "transcriptions.json", "ai_summaries.json",
-                    "manifest.json");
+                    "handover_data.json", "bot_stage_data.json", "manifest.json");
+
+            // BE-346: the data of the bot / IVR reach the archive as they are in the export result
+            assertThat(new String(entries.get("handover_data.json"))).contains("handover-reason-marker");
+            assertThat(new String(entries.get("bot_stage_data.json"))).contains("stage-summary-marker");
 
             String manifestJson = new String(entries.get("manifest.json"));
             assertThat(manifestJson)
@@ -390,6 +394,8 @@ class GdprServiceTest {
                   "social_messages": [],
                   "transcriptions": [],
                   "ai_summaries": [],
+                  "handover_data": [],
+                  "bot_stage_data": [],
                   "s3_keys": [],
                   "matched_by_link": 0,
                   "matched_by_identifier": 0
@@ -411,6 +417,8 @@ class GdprServiceTest {
                   "social_messages": [],
                   "transcriptions": [],
                   "ai_summaries": [],
+                  "handover_data": [{"contact_id": "c1", "bot_reason": "handover-reason-marker"}],
+                  "bot_stage_data": [{"contact_id": "c1", "data": {"handoff_summary": "stage-summary-marker"}}],
                   "s3_keys": ["%s", "%s"],
                   "matched_by_link": 2,
                   "matched_by_identifier": 1

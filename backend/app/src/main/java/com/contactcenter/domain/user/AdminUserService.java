@@ -7,6 +7,7 @@ import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -40,6 +41,16 @@ public interface AdminUserService {
     Page<UserResponse> listUsers(UUID tenantId, Pageable pageable);
 
     /**
+     * Unikalne, posortowane skills użytkowników wskazanego tenanta.
+     *
+     * <p>tenantId pochodzi z parametru żądania (nie z TenantContext).
+     *
+     * @param tenantId UUID tenanta (wymagany)
+     * @return lista skill tagów; pusta, gdy tenant nie ma żadnych
+     */
+    List<String> listSkills(UUID tenantId);
+
+    /**
      * Tworzy nowego użytkownika w podanym tenancie.
      *
      * <p>tenantId pochodzi z ciała żądania (nie z TenantContext) –
@@ -47,7 +58,7 @@ public interface AdminUserService {
      *
      * @param request żądanie z tenantId, danymi użytkownika i hasłem
      * @return DTO nowo utworzonego użytkownika
-     * @throws IllegalArgumentException HTTP 422 gdy email zajęty w tenancie
+     * @throws BusinessValidationException HTTP 422 gdy email zajęty w tenancie
      */
     UserResponse createUser(AdminCreateUserRequest request);
 
@@ -61,7 +72,7 @@ public interface AdminUserService {
      * @param request żądanie z polami do aktualizacji
      * @return DTO zaktualizowanego użytkownika
      * @throws EntityNotFoundException HTTP 404 gdy użytkownik nie istnieje lub usunięty
-     * @throws IllegalArgumentException HTTP 422 gdy email zajęty w tenancie
+     * @throws BusinessValidationException HTTP 422 gdy email zajęty w tenancie
      */
     UserResponse updateUser(UUID userId, AdminUpdateUserRequest request);
 

@@ -1,0 +1,35 @@
+{
+ "status": "done",
+ "conversation_id": "conv_esc_noagent",
+ "has_audio": false,
+ "metadata": {
+  "call_duration_secs": 29,
+  "cost": 20,
+  "cost_fiat": null,
+  "charging": {
+   "llm_price": null,
+   "free_minutes_consumed": 1.5,
+   "dev_discount": true
+  }
+ },
+ "transcript": [
+  {
+   "role": "user",
+   "message": "chcę rozmawiać z człowiekiem",
+   "time_in_call_secs": 3,
+   "tool_calls": [
+    {
+     "tool_name": "escalate"
+    }
+   ],
+   "tool_results": [
+    {
+     "tool_name": "escalate",
+     "result_value": "nie json"
+    }
+   ],
+   "interrupted": false,
+   "conversation_turn_metrics": null
+  }
+ ]
+}

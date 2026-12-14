@@ -1,5 +1,7 @@
 package com.contactcenter.domain.tenant;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.admin.dto.AdminMetricsResponse;
 import com.contactcenter.api.admin.dto.ContactChannelMatrix;
 import com.contactcenter.api.admin.dto.GrowthMetrics;
@@ -332,7 +334,7 @@ class AdminMetricsServiceImpl implements AdminMetricsService {
     @Transactional(readOnly = true)
     public ContactChannelMatrix getContactChannelMatrix(int days) {
         if (!ALLOWED_CHANNEL_MATRIX_DAYS.contains(days)) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Parametr days musi być jedną z wartości 7, 30, 90. Podano: " + days);
         }
 
@@ -392,7 +394,7 @@ class AdminMetricsServiceImpl implements AdminMetricsService {
     @Transactional(readOnly = true)
     public GrowthMetrics getGrowthMetrics(int weeks) {
         if (weeks < 1 || weeks > 52) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Parametr weeks musi być w zakresie 1-52. Podano: " + weeks);
         }
 
@@ -660,7 +662,7 @@ class AdminMetricsServiceImpl implements AdminMetricsService {
     private Map<LocalDate, Long> toWeekCountMap(List<Object[]> rows) {
         Map<LocalDate, Long> map = new HashMap<>();
         for (Object[] row : rows) {
-            map.put(toLocalDate(row[0]), toLong(row[1]));
+            map.put(NativeRowValues.toLocalDate(row[0]), toLong(row[1]));
         }
         return map;
     }
@@ -728,7 +730,7 @@ class AdminMetricsServiceImpl implements AdminMetricsService {
             try {
                 QueueInformation queueInfo = rabbitAdmin.getQueueInfo(queueName);
                 if (queueInfo != null) {
-                    messageCount = queueInfo.getMessageCount();
+                    messageCount = (int) Math.min(queueInfo.getMessageCount(), Integer.MAX_VALUE);
                 } else {
                     log.warn("[AdminMetrics] Kolejka RabbitMQ nie istnieje lub niedostępna: {}", queueName);
                 }
@@ -782,21 +784,6 @@ class AdminMetricsServiceImpl implements AdminMetricsService {
     /** Konwertuje wynik natywnego zapytania SQL (Number) na long. 0 gdy null/niepoprawny typ. */
     private static long toLong(Object value) {
         return value instanceof Number number ? number.longValue() : 0L;
-    }
-
-    /** Konwertuje kolumnę {@code week_start} natywnego zapytania (java.sql.Date/Timestamp) na LocalDate. */
-    private static LocalDate toLocalDate(Object value) {
-        if (value instanceof LocalDate localDate) {
-            return localDate;
-        }
-        if (value instanceof java.sql.Date sqlDate) {
-            return sqlDate.toLocalDate();
-        }
-        if (value instanceof java.sql.Timestamp timestamp) {
-            return timestamp.toLocalDateTime().toLocalDate();
-        }
-        throw new IllegalStateException("Nieoczekiwany typ dla week_start: "
-                + (value != null ? value.getClass() : "null"));
     }
 
     /** Zaokrągla do 2 miejsc po przecinku (BigDecimal dla precyzji) – wzorzec z ReportsServiceImpl. */

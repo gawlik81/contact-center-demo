@@ -1,20 +1,29 @@
 package com.contactcenter.domain.contact;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
+import com.contactcenter.security.TenantContext;
 import com.contactcenter.domain.routing.RoutingService;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.contactcenter.infrastructure.lock.AgentAssignmentLock;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -40,6 +49,15 @@ class ContactRepository extends TenantAwareRepository {
 
   private final JdbcTemplate jdbcTemplate;
   private final ObjectMapper objectMapper;
+
+  /**
+   * BE-230 S5: how long {@link #assignIfQueued} waits for the per-agent advisory lock before it gives the agent up
+   * ({@code AGENT_LOCK_TIMEOUT}). Holders keep the lock for a few milliseconds, so a hit means a stuck transaction;
+   * kept short (same order as {@code dialer.campaign-lock.wait-ms}) so a RabbitMQ listener / ShedLock-held pass is
+   * never parked behind it.
+   */
+  @Value("${agent-assignment.lock-timeout-ms:500}")
+  private long agentLockTimeoutMs = 500;
 
   public ContactRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
     this.jdbcTemplate = jdbcTemplate;
@@ -114,7 +132,7 @@ class ContactRepository extends TenantAwareRepository {
       int page, int size) {
     setTenantContextInDb(tenantId);
 
-    int offset = page * size;
+    long offset = (long) page * size;
     log.debug("[ContactRepo] Lista kontaktów: tenant={}, agentId={}, customerId={}, status={}, " +
             "channel={}, queueId={}, campaignId={}, remoteAddress={}, durationMin={}, durationMax={}, " +
             "page={}, size={}",
@@ -185,7 +203,7 @@ class ContactRepository extends TenantAwareRepository {
   public List<Contact> findByCustomerId(UUID customerId, UUID tenantId, int page, int size) {
     setTenantContextInDb(tenantId);
 
-    int offset = page * size;
+    long offset = (long) page * size;
     log.debug("[ContactRepo] Historia klienta: customerId={}, tenant={}, page={}, size={}",
         customerId, tenantId, page, size);
 
@@ -414,8 +432,20 @@ class ContactRepository extends TenantAwareRepository {
    * {@code contact_channel}, {@code contact_direction}, {@code contact_status} – te typy
    * nie istnieją po V025 i spowodowałyby błąd {@code type does not exist}.
    *
+   * <p><strong>BE-222:</strong> {@code created_at} (and {@code updated_at}, when the caller expects it to be
+   * set) are stamped by the database ({@code NOW()} = start of the writing transaction), NOT taken from the
+   * entity: a Java {@code Instant.now()} taken before the transaction would be earlier than its
+   * {@code xact_start} and weaken the ETL CDC guard (oldest open write transaction). The values the database
+   * chose are read back with {@code RETURNING} and written into the passed entity, so callers reading
+   * {@code getCreatedAt()} after the insert never see a stale / null value. {@code updated_at} is
+   * {@code NOW()} when the entity carries a non-null {@code updatedAt}, otherwise it stays {@code NULL}
+   * (as before; an explicit, bound flag - not text templating). {@code NOW()} (not {@code clock_timestamp()}) is
+   * deliberate here: a single row has no intra-batch ordering concern, and {@code created_at == updated_at} stays
+   * exact. The ordered bulk path ({@code campaign_contact} import) uses {@code clock_timestamp()} instead.
+   * Other time columns (started_at, queued_at, ...) are business data and stay application-supplied.
+   *
    * @param contact encja kontaktu do zapisu (contactId musi być ustawiony)
-   * @return przekazana encja (trigger oblicza duration_seconds przy UPDATE)
+   * @return przekazana encja z uzupełnionymi {@code createdAt}/{@code updatedAt} (trigger oblicza duration_seconds przy UPDATE)
    */
   @Transactional
   public Contact insert(Contact contact) {
@@ -425,7 +455,11 @@ class ContactRepository extends TenantAwareRepository {
     log.info("[ContactRepo] Tworzenie kontaktu: tenant={}, channel={}, direction={}",
         contact.getTenantId(), contact.getChannel(), contact.getDirection());
 
-    em.createNativeQuery("""
+    // Explicit rule: updated_at is stamped only when the caller marked the entity with a non-null updatedAt.
+    boolean stampUpdatedAt = contact.getUpdatedAt() != null;
+
+    @SuppressWarnings("unchecked")
+    List<Object[]> stamped = em.createNativeQuery("""
             INSERT INTO contact (
                 contact_id, tenant_id, customer_id, agent_id, queue_id, campaign_id,
                 channel, direction, status, remote_address,
@@ -453,13 +487,15 @@ class ContactRepository extends TenantAwareRepository {
                 :notes,
                 :recordingUrl,
                 CAST(:channelMetadata AS jsonb),
-                :createdAt,
-                :updatedAt,
+                NOW(),
+                CASE WHEN CAST(:stampUpdatedAt AS boolean) THEN NOW() END,
                 CAST(:callbackId AS uuid),
                 CAST(:transferredFromContactId AS uuid),
                 CAST(:campaignContactRecordId AS uuid)
             )
+            RETURNING created_at, updated_at
             """)
+        .setParameter("stampUpdatedAt", stampUpdatedAt)
         .setParameter("contactId", contact.getContactId().toString())
         .setParameter("tenantId", contact.getTenantId().toString())
         .setParameter("customerId", uuidToString(contact.getCustomerId()))
@@ -479,82 +515,234 @@ class ContactRepository extends TenantAwareRepository {
         .setParameter("notes", contact.getNotes())
         .setParameter("recordingUrl", contact.getRecordingUrl())
         .setParameter("channelMetadata", channelMetadataToJson(contact.getChannelMetadata()))
-        .setParameter("createdAt", contact.getCreatedAt())
-        .setParameter("updatedAt", contact.getUpdatedAt())
         .setParameter("callbackId", uuidToString(contact.getCallbackId()))
         .setParameter("transferredFromContactId", uuidToString(contact.getTransferredFromContactId()))
         .setParameter("campaignContactRecordId", uuidToString(contact.getCampaignContactRecordId()))
-        .executeUpdate();
+        .getResultList();
+
+    Object[] row = stamped.get(0);
+    contact.setCreatedAt(toInstant(row[0]));
+    contact.setUpdatedAt(row[1] != null ? toInstant(row[1]) : null);
 
     log.info("[ContactRepo] Kontakt utworzony: contactId={}, tenant={}",
         contact.getContactId(), contact.getTenantId());
     return contact;
   }
 
+  /**
+   * Terminal contact states - single source of truth shared with {@code ContactServiceImpl}
+   * (idempotency checks) and the SQL of {@link #abandonIfOpen} so the two cannot drift apart.
+   * Fixed literals only (never request data), hence safe to inline into SQL.
+   */
+  public static final java.util.Set<String> TERMINAL_CONTACT_STATUSES =
+      java.util.Set.of("COMPLETED", "ABANDONED", "NOT_REACHED", "ERROR");
+
+  private static final String TERMINAL_STATUSES_SQL_LIST = "'COMPLETED', 'ABANDONED', 'NOT_REACHED', 'ERROR'";
+
   // =========================================================================
-  // BE-027: Aktualizacja – natywny UPDATE
+  // BE-209: Partial / conditional writes (replaces the full-row BE-027 update)
   // =========================================================================
+  //
+  // The former general update(Contact) wrote EVERY column from an entity snapshot, so a stale snapshot could
+  // overwrite agent_id / status changed in the meantime (assignIfQueued, resetAssignmentIfAssigned, ...).
+  // Every method below writes only the columns its operation owns and carries the precondition in the WHERE
+  // clause (compare-and-set), so the row count tells the caller whether the precondition still held.
+  // started_at (the partition key from the entity the caller read) prunes the partitioned table.
 
   /**
-   * Aktualizuje istniejący kontakt przez natywny UPDATE.
+   * PATCH-style write used by {@code updateContact}: sets ONLY the non-null fields of {@code patch} and only
+   * when the row still has the status and agent the caller based its decision on (compare-and-set against
+   * the snapshot). {@code agent_id}/{@code status} are therefore never overwritten with a stale value, and
+   * when the patch changes them the transition is conditional.
    *
-   * <p>Trigger {@code fn_contact_on_update} automatycznie:
-   * <ul>
-   *   <li>Ustawia {@code updated_at = NOW()}</li>
-   *   <li>Oblicza {@code duration_seconds} gdy ustawiamy {@code ended_at}</li>
-   * </ul>
+   * @param snapshot entity as read by the caller (contactId, tenantId, startedAt, status, agentId are used)
+   * <p>The status/agent compare-and-set is applied only when the patch itself changes {@code status} or
+   * {@code agent_id}; otherwise the row is matched by tenant/id/started_at only.
    *
-   * <p>Klucz partycji {@code started_at} jest wymagany w WHERE – pozwala PostgreSQL
-   * ograniczyć UPDATE do jednej partycji bez skanowania wszystkich.
-   *
-   * <p>{@code status} to {@code VARCHAR} po V025 – używamy {@code CAST(:status AS VARCHAR)}.
-   *
-   * @param contact encja kontaktu z wypełnionym contactId i startedAt
-   * @return liczba zaktualizowanych wierszy (0 = kontakt nie istnieje)
+   * @return updated rows (0 = not found, other tenant, or (for status/agent patches) status/agent changed concurrently)
    */
   @Transactional
-  public int update(Contact contact) {
-    assertSameTenant(contact.getTenantId());
-    setTenantContextInDb(contact.getTenantId());
+  public int patchIfUnchanged(Contact snapshot, ContactPatch patch) {
+    Objects.requireNonNull(snapshot.getStartedAt(), "startedAt (partition key, Contact.startedAt is non-null)");
+    assertSameTenant(snapshot.getTenantId());
+    setTenantContextInDb(snapshot.getTenantId());
 
-    log.debug("[ContactRepo] Aktualizacja kontaktu: contactId={}, tenant={}",
-        contact.getContactId(), contact.getTenantId());
+    // Only fixed SQL fragments are appended; all values are bound parameters.
+    StringBuilder sql = new StringBuilder("UPDATE contact SET updated_at = NOW()");
+    List<Object> args = new ArrayList<>();
+    if (patch.agentId() != null) {
+      sql.append(", agent_id = ?::uuid");
+      args.add(patch.agentId().toString());
+    }
+    if (patch.status() != null) {
+      sql.append(", status = ?");
+      args.add(patch.status());
+    }
+    if (patch.assignedAt() != null) {
+      sql.append(", assigned_at = ?");
+      args.add(java.sql.Timestamp.from(patch.assignedAt()));
+    }
+    if (patch.endedAt() != null) {
+      sql.append(", ended_at = ?");
+      args.add(java.sql.Timestamp.from(patch.endedAt()));
+    }
+    if (patch.remoteAddress() != null) {
+      sql.append(", remote_address = ?");
+      args.add(patch.remoteAddress());
+    }
+    if (patch.channelMetadata() != null) {
+      sql.append(", channel_metadata = ?::jsonb");
+      args.add(channelMetadataToJson(patch.channelMetadata()));
+    }
+    sql.append(" WHERE contact_id = ?::uuid AND tenant_id = ?::uuid AND started_at = ?");
+    args.add(snapshot.getContactId().toString());
+    args.add(snapshot.getTenantId().toString());
+    args.add(java.sql.Timestamp.from(snapshot.getStartedAt()));
+    // CAS on status/agent_id only when the patch touches them. A patch of independent columns
+    // (remote_address, channel_metadata, assigned_at, ended_at) does not depend on who owns the contact
+    // right now, so a concurrent hold/resume/transfer must not turn it into a spurious 409.
+    if (patch.status() != null || patch.agentId() != null) {
+      sql.append(" AND status = ?");
+      args.add(snapshot.getStatus());
+      if (snapshot.getAgentId() == null) {
+        sql.append(" AND agent_id IS NULL");
+      } else {
+        sql.append(" AND agent_id = ?::uuid");
+        args.add(snapshot.getAgentId().toString());
+      }
+    }
 
-    int updated = em.createNativeQuery("""
-            UPDATE contact SET
-                agent_id          = CAST(:agentId AS uuid),
-                status            = CAST(:status AS VARCHAR),
-                assigned_at       = :assignedAt,
-                ended_at          = :endedAt,
-                remote_address    = :remoteAddress,
-                disposition_code  = :dispositionCode,
-                notes             = :notes,
-                channel_metadata  = CAST(:channelMetadata AS jsonb)
-            WHERE contact_id = CAST(:contactId AS uuid)
-              AND tenant_id  = CAST(:tenantId AS uuid)
-              AND started_at = :startedAt
-            """)
-        .setParameter("agentId", uuidToString(contact.getAgentId()))
-        .setParameter("status", contact.getStatus())
-        .setParameter("assignedAt", contact.getAssignedAt())
-        .setParameter("endedAt", contact.getEndedAt())
-        .setParameter("remoteAddress", contact.getRemoteAddress())
-        .setParameter("dispositionCode", contact.getDispositionCode())
-        .setParameter("notes", contact.getNotes())
-        .setParameter("channelMetadata", channelMetadataToJson(contact.getChannelMetadata()))
-        .setParameter("contactId", contact.getContactId().toString())
-        .setParameter("tenantId", contact.getTenantId().toString())
-        .setParameter("startedAt", contact.getStartedAt())
-        .executeUpdate();
+    int updated = jdbcTemplate.update(sql.toString(), args.toArray());
 
-    log.debug("[ContactRepo] Zaktualizowano {} wierszy dla contactId={}", updated, contact.getContactId());
-
-    // Wyczyść L1 cache Hibernate po natywnym UPDATE – trigger DB mógł zmienić
-    // duration_seconds i updated_at. Bez flush+clear kolejny JPQL select trafił
-    // w cache i zwróciłby stan sprzed UPDATE.
+    // Trigger fn_contact_on_update recomputes duration_seconds; drop L1 so the next read sees it.
     em.flush();
     em.clear();
 
+    log.debug("[ContactRepo] patchIfUnchanged: contactId={}, rows={}", snapshot.getContactId(), updated);
+    return updated;
+  }
+
+  /**
+   * Sets disposition code and notes ONLY (never {@code agent_id}/{@code status}) on a contact that is not
+   * {@code QUEUED}/{@code ACTIVE} any more than when the caller validated it, and that is still held by the
+   * agent the ownership check was done against.
+   *
+   * @param expectedAgentId owner seen by the caller's ownership check ({@code null} = unowned)
+   * @return updated rows (0 = not found, now QUEUED/ACTIVE, or owner changed concurrently)
+   */
+  @Transactional
+  public int setDispositionIfNotActive(UUID contactId, UUID tenantId, Instant startedAt, UUID expectedAgentId,
+                                       String dispositionCode, String notes) {
+    Objects.requireNonNull(startedAt, "startedAt (partition key, Contact.startedAt is non-null)");
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    List<Object> args = new ArrayList<>(Arrays.asList(dispositionCode, notes, contactId.toString(),
+        tenantId.toString(), java.sql.Timestamp.from(startedAt)));
+    String agentCondition;
+    if (expectedAgentId == null) {
+      agentCondition = "agent_id IS NULL";
+    } else {
+      agentCondition = "agent_id = ?::uuid";
+      args.add(expectedAgentId.toString());
+    }
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET disposition_code = ?,
+                   notes            = ?,
+                   updated_at       = NOW()
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND started_at = ?
+               AND status NOT IN ('QUEUED', 'ACTIVE')
+               AND %s
+            """.formatted(agentCondition), args.toArray());
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] setDispositionIfNotActive: contactId={}, rows={}", contactId, updated);
+    return updated;
+  }
+
+  /**
+   * Abandons a contact that is not in a terminal state ({@link #TERMINAL_CONTACT_STATUSES}) and is still held by the agent the
+   * caller's ownership check was done against. Writes status + ended_at only; {@code agent_id} is untouched.
+   *
+   * @param expectedAgentId owner seen by the caller's ownership check ({@code null} = unowned)
+   * @return updated rows (0 = not found, already terminal - COMPLETED/ABANDONED/NOT_REACHED/ERROR are never overwritten - or owner changed concurrently)
+   */
+  @Transactional
+  public int abandonIfOpen(UUID contactId, UUID tenantId, Instant startedAt, UUID expectedAgentId,
+                           Instant endedAt) {
+    Objects.requireNonNull(startedAt, "startedAt (partition key, Contact.startedAt is non-null)");
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    List<Object> args = new ArrayList<>(List.of(java.sql.Timestamp.from(endedAt), contactId.toString(),
+        tenantId.toString(), java.sql.Timestamp.from(startedAt)));
+    String agentCondition;
+    if (expectedAgentId == null) {
+      agentCondition = "agent_id IS NULL";
+    } else {
+      agentCondition = "agent_id = ?::uuid";
+      args.add(expectedAgentId.toString());
+    }
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET status     = 'ABANDONED',
+                   ended_at   = ?,
+                   updated_at = NOW()
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND started_at = ?
+               AND status NOT IN (%s)
+               AND %s
+            """.formatted(TERMINAL_STATUSES_SQL_LIST, agentCondition), args.toArray());
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] abandonIfOpen: contactId={}, rows={}", contactId, updated);
+    return updated;
+  }
+
+  /**
+   * Abandons a contact that is STILL {@code QUEUED} (stale-queue cleanup). Writes status + ended_at only, so
+   * an assignment that happened after the candidate list was read (status moved to ASSIGNED) is not undone.
+   *
+   * @param queuedAt {@code queued_at} from the candidate snapshot ({@code null} allowed)
+   * @return updated rows (0 = no longer QUEUED, re-queued since the snapshot, or not found)
+   */
+  @Transactional
+  public int abandonIfStillQueued(UUID contactId, UUID tenantId, Instant startedAt, Instant queuedAt,
+                                  Instant endedAt) {
+    Objects.requireNonNull(startedAt, "startedAt (partition key, Contact.startedAt is non-null)");
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    // queued_at is compared with IS NOT DISTINCT FROM (the column is nullable): a contact that was released and
+    // re-queued (BE-160 resets queued_at) after the candidate list was read is not the stale one we saw.
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET status     = 'ABANDONED',
+                   ended_at   = ?,
+                   updated_at = NOW()
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND started_at = ?
+               AND status     = 'QUEUED'
+               AND queued_at IS NOT DISTINCT FROM ?::timestamptz
+            """,
+        java.sql.Timestamp.from(endedAt), contactId.toString(), tenantId.toString(),
+        java.sql.Timestamp.from(startedAt), queuedAt == null ? null : java.sql.Timestamp.from(queuedAt));
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] abandonIfStillQueued: contactId={}, rows={}", contactId, updated);
     return updated;
   }
 
@@ -694,7 +882,7 @@ class ContactRepository extends TenantAwareRepository {
     List<Object[]> rows = query.getResultList();
 
     List<ContactPurgeCandidate> candidates = rows.stream()
-        .map(row -> new ContactPurgeCandidate(toPurgeUuid(row[0]), toPurgeInstant(row[1])))
+        .map(row -> new ContactPurgeCandidate(toPurgeUuid(row[0]), toInstant(row[1])))
         .toList();
 
     log.debug("[ContactRepo] Strona kandydatów do purge (z usuwaniem wiadomości): tenant={}, cutoff={}, "
@@ -774,15 +962,15 @@ class ContactRepository extends TenantAwareRepository {
     return value instanceof UUID uuid ? uuid : UUID.fromString(value.toString());
   }
 
-  /** Konwersja wartości kolumny {@code timestamptz} z natywnego zapytania (BE-126). */
-  private static Instant toPurgeInstant(Object value) {
-    return value instanceof java.sql.Timestamp ts ? ts.toInstant() : (Instant) value;
+  /** Konwersja wartości kolumny {@code timestamptz} z natywnego zapytania (BE-126, BE-222). */
+  private static Instant toInstant(Object value) {
+    return NativeRowValues.toInstant(value);
   }
 
   /**
    * Assigns an agent to a contact that was created without one (e.g. inbound Twilio call).
    *
-   * <p>Unlike {@link #update(Contact)}, this method does NOT require {@code started_at}
+   * <p>Unlike {@code update(Contact)} (removed in BE-209), this method does NOT require {@code started_at}
    * in the WHERE clause because it uses JdbcTemplate with positional parameters.
    * PostgreSQL will scan all partitions by {@code contact_id + tenant_id}.
    * This is intentional – the caller (answer endpoint) only knows the callId/contactId,
@@ -790,11 +978,18 @@ class ContactRepository extends TenantAwareRepository {
    *
    * <p>Sets {@code agent_id}, {@code assigned_at} and {@code status = 'ACTIVE'}.
    *
+   * <p>BE-159: the WHERE clause also requires {@code agent_id IS NULL OR agent_id = :agentId}, so an
+   * answer racing with another assignment can never silently overwrite a different owner (idempotent
+   * for the same agent). BE-156: {@code ASSIGNED} is accepted too - routing leaves phone contacts ASSIGNED, so the
+   * owning agent answering such a contact (e.g. mock adapter, or the ASSIGNED -> ACTIVE step after dialing
+   * the agent failed) must move it to ACTIVE instead of getting "not found"; the ownership clause above
+   * keeps other agents out.
+   *
    * @param contactId  UUID of the contact to update
    * @param tenantId   UUID of the tenant (cross-tenant safety)
    * @param agentId    UUID of the agent who answered the call
    * @param assignedAt timestamp when the agent answered
-   * @return number of updated rows (0 = contact not found or wrong tenant)
+   * @return number of updated rows (0 = contact not found, wrong tenant, wrong status or owned by another agent)
    */
   @Transactional
   public int assignAgent(UUID contactId, UUID tenantId, UUID agentId, Instant assignedAt) {
@@ -811,12 +1006,14 @@ class ContactRepository extends TenantAwareRepository {
                 status      = 'ACTIVE'
             WHERE contact_id = ?::uuid
               AND tenant_id  = ?::uuid
-              AND status IN ('QUEUED', 'ACTIVE')
+              AND status IN ('QUEUED', 'ASSIGNED', 'ACTIVE')
+              AND (agent_id IS NULL OR agent_id = ?::uuid)
             """,
         agentId.toString(),
         java.sql.Timestamp.from(assignedAt),
         contactId.toString(),
-        tenantId.toString()
+        tenantId.toString(),
+        agentId.toString()
     );
 
     // Clear Hibernate L1 cache – native UPDATE via JdbcTemplate bypasses EntityManager
@@ -879,7 +1076,7 @@ class ContactRepository extends TenantAwareRepository {
   /**
    * Conditionally moves a contact {@code ASSIGNED -> ACTIVE} for the owning agent (BE-160 review).
    *
-   * <p>Unlike {@link #update(Contact)} (unconditional full-state write) the WHERE clause carries
+   * <p>Unlike the former {@code update(Contact)} (removed in BE-209; an unconditional full-state write) the WHERE clause carries
    * {@code status = 'ASSIGNED' AND agent_id = :agentId}, so an accept that lost a race with
    * {@link #releaseToQueue} or a re-assignment cannot resurrect the old owner.
    *
@@ -909,6 +1106,403 @@ class ContactRepository extends TenantAwareRepository {
   }
 
   // =========================================================================
+  // BE-159: conditional (compare-and-set) writes for every assign / un-assign path
+  // =========================================================================
+
+  /**
+   * Statuses in which an async contact occupies one of the agent's slots (same set as BE-157 active-contacts).
+   * The status set is {@link OccupiedSlot#STATUSES_SQL} (QUEUED excluded: an async contact waiting
+   * for an agent holds no slot). {@code AppUserRepository.countActiveContactsByAgentIds} (BE-207) uses the
+   * broader {@link OccupiedSlot#AGENT_LOAD_STATUSES_SQL} (adds QUEUED = agent-owned outbound dial) and a wider
+   * scope (all channels, whole tenant); the difference is deliberate and documented there.
+   */
+  static final String OPEN_ASYNC_COUNT_SQL = """
+      SELECT agent_id, COUNT(*)
+        FROM contact
+       WHERE tenant_id = CAST(:tenantId AS uuid)
+         AND queue_id  = CAST(:queueId AS uuid)
+         AND agent_id IN (:agentIds)
+         AND status IN (%s)
+         AND %s
+       GROUP BY agent_id
+      """.formatted(OccupiedSlot.STATUSES_SQL, ContactChannels.asyncSqlPredicate("channel"));
+
+  /**
+   * Open ASYNC contacts (EMAIL/SOCIAL*; statuses ASSIGNED/ACTIVE/ON_HOLD) per agent in ONE queue (BE-156).
+   * Phone contacts are never counted. Agents without open contacts are absent from the map.
+   */
+  @Transactional(readOnly = true)
+  public Map<UUID, Long> countOpenAsyncContactsByAgents(UUID tenantId, UUID queueId, List<UUID> agentIds) {
+    Map<UUID, Long> counts = new HashMap<>();
+    if (agentIds == null || agentIds.isEmpty()) {
+      return counts;
+    }
+    setTenantContextInDb(tenantId);
+    List<?> rows = em.createNativeQuery(OPEN_ASYNC_COUNT_SQL)
+        .setParameter("tenantId", tenantId.toString())
+        .setParameter("queueId", queueId.toString())
+        .setParameter("agentIds", agentIds)
+        .getResultList();
+    for (Object row : rows) {
+      Object[] cols = (Object[]) row;
+      counts.put(toPurgeUuid(cols[0]), ((Number) cols[1]).longValue());
+    }
+    return counts;
+  }
+
+  /**
+   * BE-230 S7: which of {@code agentIds} hold a voice load right now (an open PHONE contact or a DIALING dialer
+   * record) - ONE batch query, the same predicate fragments as {@link OccupiedSlot#VOICE_LOAD_EXISTS_SQL}.
+   * A plain read WITHOUT the agent lock: a routing pre-filter, never a guarantee.
+   */
+  @Transactional(readOnly = true)
+  public Set<UUID> findAgentIdsWithVoiceLoad(UUID tenantId, Collection<UUID> agentIds) {
+    if (agentIds == null || agentIds.isEmpty()) {
+      return Set.of();
+    }
+    setTenantContextInDb(tenantId);
+    List<?> rows = em.createNativeQuery(OccupiedSlot.VOICE_LOAD_AGENTS_SQL)
+        .setParameter("tenantId", tenantId.toString())
+        .setParameter("agentIds", agentIds)
+        .getResultList();
+    Set<UUID> busy = new HashSet<>();
+    for (Object row : rows) {
+      busy.add(toPurgeUuid(row));
+    }
+    return busy;
+  }
+
+  /**
+   * BE-210: true when the agent still holds a PHONE contact in progress (ACTIVE or ON_HOLD) - the call runs in
+   * Twilio independently of the agent's browser, so the presence sweeper must not flip such a BUSY agent to
+   * OFFLINE. {@code contact.channel} is NOT NULL (V007, chk_contact_channel V025), so there is no
+   * legacy NULL-channel branch (BE-284).
+   */
+  @Transactional(readOnly = true)
+  public boolean existsActivePhoneContactByAgent(UUID tenantId, UUID agentId) {
+    setTenantContextInDb(tenantId);
+    Object result = em.createNativeQuery("""
+            SELECT EXISTS (
+              SELECT 1 FROM contact
+               WHERE tenant_id = CAST(:tenantId AS uuid)
+                 AND agent_id  = CAST(:agentId AS uuid)
+                 AND status IN ('ACTIVE', 'ON_HOLD')
+                 AND channel = 'PHONE'
+            )
+            """)
+        .setParameter("tenantId", tenantId.toString())
+        .setParameter("agentId", agentId.toString())
+        .getSingleResult();
+    return Boolean.TRUE.equals(result);
+  }
+
+  /**
+   * Atomically assigns a still-unclaimed QUEUED contact to an agent (BE-159), optionally under the agent's
+   * async load limit (BE-156).
+   *
+   * <p>{@code WHERE status = 'QUEUED' AND agent_id IS NULL}: of several concurrent routing passes
+   * exactly one gets the contact; the others are told {@link AssignmentResult#CONTACT_UNAVAILABLE} and must
+   * skip it without side effects. Under READ COMMITTED the loser's WHERE is re-evaluated after the winner
+   * commits and no longer matches.
+   *
+   * <p><strong>Limit (BE-156):</strong> when {@code maxAsyncPerAgent != null}, the check "agent holds fewer than N
+   * open async contacts in this queue" and the UPDATE must be one atomic step, otherwise two different
+   * contacts could both pass the count and exceed the limit. It is serialized per (tenant, agent) with
+   * {@code pg_advisory_xact_lock}: transaction-scoped (released on commit/rollback, so PgBouncer transaction
+   * pooling is safe - unlike session-level advisory locks), takes no row lock on {@code app_user} (which agent
+   * status updates, logins and FK checks on {@code contact.agent_id} contend for) and needs no UPDATE policy.
+   * Under READ COMMITTED every statement sees a fresh snapshot, so the count that follows the lock includes
+   * everything the previous lock holder committed. The lock lives until the surrounding transaction ends.
+   *
+   * <p>{@code started_at} (the partition key from the entity the caller read) prunes the partitioned table.
+   *
+   * <p><strong>Transaction contract:</strong> this method MUST run in its own SHORT transaction (the service
+   * method {@code assignQueuedContact} is the transaction boundary). The advisory lock is held until that
+   * transaction ends; if a caller ever wrapped a whole retry loop (several agents) in one transaction,
+   * two passes taking agent locks in different orders (A then B vs B then A) could deadlock.
+   *
+   * @param maxAsyncPerAgent open-async-contacts limit of the queue, or {@code null} (phone) = no limit check
+   * @param queueId          queue the limit applies to, passed EXPLICITLY by routing (the queue the pass is
+   *                         routing for), never read from the contact row; {@code null} with a limit set
+   *                         means "cannot evaluate" and yields {@code CONTACT_UNAVAILABLE}
+   */
+  @Transactional
+  public AssignmentResult assignIfQueued(UUID contactId, UUID tenantId, Instant startedAt, UUID agentId,
+                                         UUID queueId, Integer maxAsyncPerAgent) {
+    return assignIfQueued(contactId, tenantId, startedAt, agentId, queueId, maxAsyncPerAgent, false);
+  }
+
+  /**
+   * Same as the 6-argument form plus <strong>voice exclusivity (BE-230)</strong>.
+   *
+   * <p>When {@code exclusiveVoice} is true (the contact is a PHONE contact) the agent's per-agent advisory lock
+   * ({@link AgentAssignmentLock}, bounded by {@code agent-assignment.lock-timeout-ms}) is taken and, UNDER it, the
+   * agent is re-verified free of voice load ({@link OccupiedSlot#VOICE_LOAD_EXISTS_SQL}: open PHONE contact or
+   * DIALING dialer record); otherwise {@link AssignmentResult#AGENT_BUSY}. A lock that stays held longer than the
+   * timeout gives {@link AssignmentResult#AGENT_LOCK_TIMEOUT} (agent skipped, nothing written). The dialer claim
+   * takes the same lock and runs the same predicate, so routing(queue A) x routing(queue B) x dialer on one agent are
+   * serialised per agent: the second path sees the first one's committed ASSIGNED / DIALING row.
+   *
+   * <p><strong>Isolation requirement:</strong> correctness relies on {@code READ COMMITTED} (the PostgreSQL and Spring
+   * default - nothing in the application raises it). Under READ COMMITTED every statement takes a fresh snapshot, so
+   * the load probe that follows the lock sees what the previous lock holder committed. Under REPEATABLE READ /
+   * SERIALIZABLE the snapshot would be fixed by the first statement of the transaction (taken BEFORE the lock) and
+   * the check would be blind to that commit - exclusivity would silently break.
+   *
+   * <p><strong>Lock order (no deadlock):</strong> outer exclusion (ShedLock of the queue / advisory lock of the
+   * campaign) -> per-agent lock, always in this order, and every transaction takes AT MOST ONE agent lock (one
+   * short transaction per assignment), so two transactions can never wait for each other in a cycle.
+   *
+   * @param exclusiveVoice true = enforce one voice contact per agent; false = async contact (limit via
+   *                       {@code maxAsyncPerAgent}, unaffected by voice load) or a deliberately unguarded path
+   *                       (direct transfer chosen by a human)
+   */
+  @Transactional
+  public AssignmentResult assignIfQueued(UUID contactId, UUID tenantId, Instant startedAt, UUID agentId,
+                                         UUID queueId, Integer maxAsyncPerAgent, boolean exclusiveVoice) {
+    Objects.requireNonNull(startedAt, "startedAt (partition key, Contact.startedAt is non-null)");
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    if (exclusiveVoice) {
+      if (!AgentAssignmentLock.tryAcquire(jdbcTemplate, tenantId, agentId, agentLockTimeoutMs)) {
+        log.warn("[ContactRepo] assignIfQueued: lock agenta {} niedostepny w {} ms - AGENT_LOCK_TIMEOUT (contactId={})",
+            agentId, agentLockTimeoutMs, contactId);
+        return AssignmentResult.AGENT_LOCK_TIMEOUT;
+      }
+      if (OccupiedSlot.hasVoiceLoad(jdbcTemplate, tenantId, agentId)) {
+        log.debug("[ContactRepo] assignIfQueued: agent {} ma juz polaczenie glosowe/DIALING - AGENT_BUSY (contactId={})",
+            agentId, contactId);
+        return AssignmentResult.AGENT_BUSY;
+      }
+    }
+
+    if (maxAsyncPerAgent != null) {
+      if (queueId == null) {
+        // Never throw here (a thrown exception would end in the RabbitMQ DLQ): without a queue the limit
+        // cannot be evaluated, so the contact is not assigned and stays QUEUED for a later pass.
+        log.warn("[ContactRepo] assignIfQueued: limit ustawiony, ale brak queueId - pomijam: contactId={}", contactId);
+        return AssignmentResult.CONTACT_UNAVAILABLE;
+      }
+      if (!AgentAssignmentLock.tryAcquire(jdbcTemplate, tenantId, agentId, agentLockTimeoutMs)) {
+        log.warn("[ContactRepo] assignIfQueued: lock agenta {} niedostepny w {} ms - AGENT_LOCK_TIMEOUT (contactId={})",
+            agentId, agentLockTimeoutMs, contactId);
+        return AssignmentResult.AGENT_LOCK_TIMEOUT;
+      }
+      long open = countOpenAsyncContactsByAgents(tenantId, queueId, List.of(agentId))
+          .getOrDefault(agentId, 0L);
+      if (open >= maxAsyncPerAgent) {
+        log.debug("[ContactRepo] assignIfQueued: agent {} na limicie ({}/{}) w kolejce {}",
+            agentId, open, maxAsyncPerAgent, queueId);
+        return AssignmentResult.AGENT_AT_LIMIT;
+      }
+    }
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET agent_id    = ?::uuid,
+                   status      = 'ASSIGNED',
+                   assigned_at = NOW(),
+                   updated_at  = NOW()
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND started_at = ?
+               AND status     = 'QUEUED'
+               AND agent_id IS NULL
+            """,
+        agentId.toString(), contactId.toString(), tenantId.toString(),
+        java.sql.Timestamp.from(startedAt));
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] assignIfQueued: contactId={}, agentId={}, rows={}", contactId, agentId, updated);
+    return updated > 0 ? AssignmentResult.ASSIGNED : AssignmentResult.CONTACT_UNAVAILABLE;
+  }
+
+  /**
+   * Atomically ends a QUEUED, queue-less, unassigned contact with {@code ERROR} (BE-159) - the routing
+   * pass found no queue for it. A concurrent assignment or a queue resolved in the meantime wins (0 rows).
+   *
+   * @return updated rows (0 = contact no longer QUEUED / got a queue or an agent / not found)
+   */
+  @Transactional
+  public int markErrorIfQueuedWithoutQueue(UUID contactId, UUID tenantId, Instant startedAt, Instant endedAt) {
+    Objects.requireNonNull(startedAt, "startedAt (partition key, Contact.startedAt is non-null)");
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET status     = 'ERROR',
+                   ended_at   = ?,
+                   updated_at = NOW()
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND started_at = ?
+               AND status     = 'QUEUED'
+               AND queue_id IS NULL
+               AND agent_id IS NULL
+            """,
+        java.sql.Timestamp.from(endedAt), contactId.toString(), tenantId.toString(),
+        java.sql.Timestamp.from(startedAt));
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] markErrorIfQueuedWithoutQueue: contactId={}, rows={}", contactId, updated);
+    return updated;
+  }
+
+  /**
+   * Atomically takes back an unanswered assignment (BE-159, {@code ContactAssignmentMonitor}): resets the
+   * contact to QUEUED only while it is still {@code ASSIGNED} to {@code expectedAgentId}. If the agent
+   * accepted ({@code ACTIVE}), released it or routing already moved it to someone else, nothing is written.
+   *
+   * @return updated rows (0 = no longer ASSIGNED to that agent / not found)
+   */
+  @Transactional
+  public int resetAssignmentIfAssigned(UUID contactId, UUID tenantId, Instant startedAt, UUID expectedAgentId) {
+    Objects.requireNonNull(startedAt, "startedAt (partition key, Contact.startedAt is non-null)");
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET status      = 'QUEUED',
+                   agent_id    = NULL,
+                   assigned_at = NULL,
+                   updated_at  = NOW()
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND started_at = ?
+               AND status     = 'ASSIGNED'
+               AND agent_id   = ?::uuid
+            """,
+        contactId.toString(), tenantId.toString(), java.sql.Timestamp.from(startedAt),
+        expectedAgentId.toString());
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] resetAssignmentIfAssigned: contactId={}, expectedAgentId={}, rows={}",
+        contactId, expectedAgentId, updated);
+    return updated;
+  }
+
+  /**
+   * Completes a contact that is not yet in {@code COMPLETED}/{@code ABANDONED} (BE-159, e-mail reply sent).
+   * Targeted write (status + ended_at only) instead of the full-entity {@code update(Contact)} (removed in BE-209), so a
+   * stale snapshot cannot overwrite an agent / status changed concurrently.
+   *
+   * @return updated rows (0 = already COMPLETED/ABANDONED or not found)
+   */
+  @Transactional
+  public int completeIfOpen(UUID contactId, UUID tenantId, Instant startedAt, Instant endedAt) {
+    Objects.requireNonNull(startedAt, "startedAt (partition key, Contact.startedAt is non-null)");
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET status     = 'COMPLETED',
+                   ended_at   = ?,
+                   updated_at = ?
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND started_at = ?
+               AND status NOT IN ('COMPLETED', 'ABANDONED')
+            """,
+        java.sql.Timestamp.from(endedAt), java.sql.Timestamp.from(endedAt),
+        contactId.toString(), tenantId.toString(), java.sql.Timestamp.from(startedAt));
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] completeIfOpen: contactId={}, rows={}", contactId, updated);
+    return updated;
+  }
+
+  /**
+   * BE-312: completes a contact that is STILL in {@code IVR} (the voicebot ended the call itself). A contact that
+   * was queued or already ended in the meantime is left untouched. No {@code started_at}, like
+   * {@link #updateQueueId}: the caller does not know the partition.
+   *
+   * @return updated rows (0 = not in IVR any more, other tenant or not found)
+   */
+  @Transactional
+  public int completeIfInIvr(UUID contactId, UUID tenantId, Instant endedAt) {
+    assertSameTenant(tenantId);
+    setTenantContextInDb(tenantId);
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact
+               SET status     = 'COMPLETED',
+                   ended_at   = ?,
+                   updated_at = NOW()
+             WHERE contact_id = ?::uuid
+               AND tenant_id  = ?::uuid
+               AND status     = 'IVR'
+            """,
+        java.sql.Timestamp.from(endedAt), contactId.toString(), tenantId.toString());
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] completeIfInIvr: contactId={}, rows={}", contactId, updated);
+    return updated;
+  }
+
+  /**
+   * BE-341: completes a contact that is STILL in {@code IVR} when the caller's last bot session ended with the
+   * {@code next} output, i.e. the newest {@code VOICEBOT} stage says {@code COMPLETED_BY_BOT}. A newer stage with
+   * another outcome (escalation, fallback) or with none (session still running) does not qualify, and neither does a
+   * contact that has ever reached a queue. One statement, so the contact is never written as abandoned first.
+   *
+   * <p>The fact is read from {@code contact_event}, not from the Redis IVR session: the status callback may come after
+   * the session has expired. Works without a {@link TenantContext} (telephony callbacks).
+   *
+   * @return updated rows (0 = the rule does not apply)
+   */
+  @Transactional
+  public int completeIfHandledByBot(UUID contactId, UUID tenantId, Instant endedAt) {
+    UUID contextTenant = TenantContext.getTenantIdOrNull();
+    if (contextTenant != null) {
+      assertSameTenant(tenantId);
+    }
+    setTenantContextInDb(tenantId);
+
+    int updated = jdbcTemplate.update("""
+            UPDATE contact c
+               SET status     = 'COMPLETED',
+                   ended_at   = ?,
+                   updated_at = NOW()
+             WHERE c.contact_id = ?::uuid
+               AND c.tenant_id  = ?::uuid
+               AND c.status     = 'IVR'
+               AND (SELECT e.metadata ->> 'outcome'
+                      FROM contact_event e
+                     WHERE e.contact_id = c.contact_id
+                       AND e.tenant_id  = c.tenant_id
+                       AND e.stage      = 'VOICEBOT'
+                     ORDER BY e.started_at DESC
+                     LIMIT 1) = 'COMPLETED_BY_BOT'
+               AND NOT EXISTS (SELECT 1
+                                 FROM contact_event q
+                                WHERE q.contact_id = c.contact_id
+                                  AND q.tenant_id  = c.tenant_id
+                                  AND q.stage      = 'QUEUE')
+            """,
+        java.sql.Timestamp.from(endedAt), contactId.toString(), tenantId.toString());
+
+    em.flush();
+    em.clear();
+
+    log.debug("[ContactRepo] completeIfHandledByBot: contactId={}, rows={}", contactId, updated);
+    return updated;
+  }
+
+  // =========================================================================
   // Aktualizacja agent_id (attended transfer – przepisanie kontaktu na Agent2)
   // =========================================================================
 
@@ -918,26 +1512,33 @@ class ContactRepository extends TenantAwareRepository {
    * <p>Używane przy attended transfer gdy Agent2 przejmuje kontakt po bridge.
    * W przeciwieństwie do {@link #assignAgent}, nie zmienia statusu kontaktu.
    *
+   * <p>BE-159: zapis warunkowy - tylko kontakt nadal w toku ({@code ASSIGNED}/{@code ACTIVE}/{@code ON_HOLD}).
+   * Kontakt zakończony/porzucony/zwrócony do kolejki nie dostaje "wskrzeszonego" właściciela.
+   *
    * @param contactId  UUID kontaktu
    * @param tenantId   UUID tenanta
    * @param newAgentId UUID nowego agenta
+   * @return liczba zmienionych wierszy (0 = kontakt nie istnieje lub nie jest już w toku)
    */
-  public void updateAgentId(UUID contactId, UUID tenantId, UUID newAgentId) {
+  @Transactional
+  public int updateAgentId(UUID contactId, UUID tenantId, UUID newAgentId) {
     assertSameTenant(tenantId);
     setTenantContextInDb(tenantId);
 
-    jdbcTemplate.update("""
+    int updated = jdbcTemplate.update("""
             UPDATE contact
             SET agent_id = ?::uuid
             WHERE contact_id = ?::uuid
               AND tenant_id  = ?::uuid
+              AND status IN ('ASSIGNED', 'ACTIVE', 'ON_HOLD')
             """,
         newAgentId.toString(), contactId.toString(), tenantId.toString());
 
     em.flush();
     em.clear();
 
-    log.debug("[ContactRepo] updateAgentId: contactId={}, newAgentId={}", contactId, newAgentId);
+    log.debug("[ContactRepo] updateAgentId: contactId={}, newAgentId={}, rows={}", contactId, newAgentId, updated);
+    return updated;
   }
 
   // =========================================================================
@@ -1172,8 +1773,10 @@ class ContactRepository extends TenantAwareRepository {
       params.put("status", status);
     }
     if (channel != null && !channel.isBlank()) {
-      sql.append(" AND channel = CAST(:channel AS VARCHAR)");
-      params.put("channel", channel);
+      sql.append(" AND ").append(ContactChannels.channelFilterSql("channel", channel));
+      if (!ContactChannels.isChannelFamilyFilter(channel)) {
+        params.put("channel", channel);
+      }
     }
     if (dateFrom != null) {
       sql.append(" AND started_at >= :dateFrom");
@@ -1227,11 +1830,13 @@ class ContactRepository extends TenantAwareRepository {
    * (String, Number, Boolean) i nie escapowała znaków kontrolnych Unicode –
    * wartości zagnieżdżone (List, Map) były błędnie serializowane przez {@code val.toString()}.
    *
-   * <p>Przy błędzie serializacji zwraca {@code "{}"} i loguje warning – operacja
-   * zapisu nie jest przerywana (zgubienie metadanych jest mniej krytyczne niż błąd kontaktu).
+   * <p>Przy błędzie serializacji rzuca {@link IllegalArgumentException} (transakcja jest wycofywana,
+   * GlobalExceptionHandler mapuje na HTTP 400) zamiast po cichu zapisywać {@code "{}"} i kasować istniejące
+   * metadane (BE-209: to jedyna droga zapisu channel_metadata w PATCH).
    *
    * @param metadata mapa metadanych kanałowych (może być null lub pusta)
    * @return poprawny JSON string do wstawienia jako JSONB w PostgreSQL
+   * @throws IllegalArgumentException gdy mapy nie da się zserializować
    */
   private String channelMetadataToJson(Map<String, Object> metadata) {
     if (metadata == null || metadata.isEmpty()) {
@@ -1240,15 +1845,40 @@ class ContactRepository extends TenantAwareRepository {
     try {
       return objectMapper.writeValueAsString(metadata);
     }
-    catch (JsonProcessingException e) {
+    catch (JacksonException e) {
       log.warn("[ContactRepo] Błąd serializacji channelMetadata: {}", e.getMessage());
-      return "{}";
+      throw new IllegalArgumentException("channelMetadata nie może zostać zserializowane do JSON: "
+          + e.getOriginalMessage(), e);
     }
   }
 
   // =========================================================================
   // BE-019: Routing – pobieranie oczekujących kontaktów
   // =========================================================================
+
+  /** Whitelist of table aliases accepted by {@link #routableQueuedPredicate} (the value is concatenated into SQL). */
+  private static final java.util.Set<String> ROUTABLE_PREDICATE_ALIASES = java.util.Set.of("contact", "c");
+
+  /**
+   * Wspólny fragment SQL „routowalne QUEUED" (BE-231/BE-269): kontakt ma kolejkę albo jest kanałem
+   * asynchronicznym (EMAIL/SOCIAL_*; legacy NULL channel traktowany jak PHONE). Używany przez
+   * {@link #findQueuedContacts} i {@link #findQueuedContactsForAgentView}.
+   *
+   * <p>Alias jest parametrem, bo w widoku agenta tabela {@code queue} też ma kolumnę {@code queue_id}
+   * (niekwalifikowana nazwa byłaby niejednoznaczna). Definicja „async" musi być zgodna z
+   * {@link ContactChannels#isAsync}: fragment generuje {@link ContactChannels#asyncSqlPredicate} (BE-270, test parytetu
+   * {@code ContactChannelsSqlParityIntegrationTest}).
+   *
+   * @param alias alias (lub nazwa) tabeli contact w zapytaniu - tylko z białej listy {@code contact}/{@code c}
+   *              (wartość trafia do SQL przez konkatenację); inny alias = {@link IllegalArgumentException}
+   */
+  static String routableQueuedPredicate(String alias) {
+    if (!ROUTABLE_PREDICATE_ALIASES.contains(alias)) {
+      throw new IllegalArgumentException("Unsupported contact table alias: " + alias);
+    }
+    return "(" + alias + ".queue_id IS NOT NULL"
+        + " OR " + ContactChannels.asyncSqlPredicate("COALESCE(" + alias + ".channel, 'PHONE')") + ")";
+  }
 
   /**
    * Pobiera kontakty ze statusem QUEUED dla danego tenanta (oczekujące na przydzielenie agenta).
@@ -1257,6 +1887,12 @@ class ContactRepository extends TenantAwareRepository {
    * do retry routingu gdy agent staje się AVAILABLE. Posortowane od najstarszych (FIFO).
    *
    * <p>Limit 50 – chroni przed zbyt dużym batche'm w jednym wywołaniu listenera.
+   *
+   * <p>BE-231: kontakty kanałów synchronicznych (PHONE, także legacy channel NULL) BEZ {@code queue_id} są
+   * wykluczane - kolejkę nadaje im IVR dopiero na końcu przepływu (inbound zapisany przez webhook jako QUEUED
+   * bez kolejki), więc nie są jeszcze routowalne i nie mogą zajmować miejsc w limicie. Osierocone sprząta
+   * {@code terminateStaleQueuedContacts} (ABANDONED po 30 min). Kanały asynchroniczne (EMAIL/SOCIAL_*)
+   * zostają (BE-155: kolejka domyślna social).
    *
    * @param tenantId UUID tenanta
    * @return lista oczekujących kontaktów posortowana od najstarszych (queuedAt ASC)
@@ -1273,6 +1909,8 @@ class ContactRepository extends TenantAwareRepository {
                 SELECT * FROM contact
                 WHERE tenant_id = CAST(:tenantId AS uuid)
                   AND status    = 'QUEUED'
+                  AND """ + routableQueuedPredicate("contact") + """
+
                 ORDER BY queued_at ASC NULLS LAST
                 LIMIT 50
                 """,
@@ -1289,6 +1927,23 @@ class ContactRepository extends TenantAwareRepository {
   // =========================================================================
 
   /**
+   * SQL of {@link #findStaleQueuedContacts}: non-async channels only (explicit {@code NOT (...)}; BE-270).
+   * The channel predicate is the sole {@code %s}; the query has no other {@code %} characters.
+   */
+  static final String STALE_QUEUED_SQL = """
+      SELECT * FROM contact
+      WHERE tenant_id = CAST(:tenantId AS uuid)
+        AND status    = 'QUEUED'
+        AND NOT %s
+        AND (
+            queued_at < :olderThan
+            OR channel_metadata->>'callStatus' IN ('failed', 'busy', 'no-answer', 'canceled')
+            OR (channel_metadata->>'error')::boolean = true
+        )
+      ORDER BY queued_at ASC
+      """.formatted(ContactChannels.asyncSqlPredicate("COALESCE(channel, 'PHONE')"));
+
+  /**
    * Zwraca kontakty w statusie QUEUED, które są uznawane za "błędne" i powinny zostać
    * zakończone ze statusem ERROR.
    *
@@ -1300,6 +1955,10 @@ class ContactRepository extends TenantAwareRepository {
    *       {@code 'failed'}, {@code 'busy'}, {@code 'no-answer'} lub {@code 'canceled'}.</li>
    *   <li>Flaga błędu: {@code channel_metadata->>'error'} rzutowane na boolean = true.</li>
    * </ul>
+   *
+   * <p>BE-156: kontakty EMAIL i SOCIAL_* są POMIJANE (mogą czekać na agenta bez limitu czasu - agent może być
+   * zajęty/pełny dłużej niż 30 min); sprzątanie dotyczy tylko telefonu (warunek to negacja
+   * {@link ContactChannels#asyncSqlPredicate}, BE-270; CHAT nie jest persystowanym kanałem - {@code chk_contact_channel}).
    *
    * <p>Brak limitu wynikowego – caller ({@link com.contactcenter.domain.contact.ContactService})
    * przetwarza cały batch w jednej transakcji.
@@ -1317,17 +1976,7 @@ class ContactRepository extends TenantAwareRepository {
 
     @SuppressWarnings("unchecked")
     List<Contact> results = em.createNativeQuery(
-            """
-                SELECT * FROM contact
-                WHERE tenant_id = CAST(:tenantId AS uuid)
-                  AND status    = 'QUEUED'
-                  AND (
-                      queued_at < :olderThan
-                      OR channel_metadata->>'callStatus' IN ('failed', 'busy', 'no-answer', 'canceled')
-                      OR (channel_metadata->>'error')::boolean = true
-                  )
-                ORDER BY queued_at ASC
-                """,
+            STALE_QUEUED_SQL,
             Contact.class)
         .setParameter("tenantId", tenantId.toString())
         .setParameter("olderThan", olderThan)
@@ -1627,8 +2276,12 @@ class ContactRepository extends TenantAwareRepository {
   /**
    * Pobiera wszystkie tenantId, które posiadają kontakty z nagraniami.
    *
+   * <p>Od BE-196 job retencji łączy tę listę z {@code EmailMessageService#findTenantIdsWithEml()} (tenanci z EML
+   * odpowiedzi bez nagrania).
+   *
    * <p><strong>WYŁĄCZNIE DLA SCHEDULED JOB ({@code RecordingRetentionJob}) – POMIJA RLS.</strong>
-   * Metoda celowo nie wywołuje {@code setTenantContextInDb()} – zwraca dane wszystkich tenantów.
+   * Metoda celowo nie wywołuje {@code setTenantContextInDb()} – zwraca dane wszystkich tenantów (wymaga roli
+   * połączenia omijającej RLS, jak w produkcji).
    * Jeśli zostanie wywołana przez pomyłkę ze ścieżki HTTP, ujawni dane cross-tenant.
    *
    * <p>Asercja w metodzie wymusza brak aktywnego TenantContext – jeśli kontekst HTTP jest
@@ -1666,7 +2319,14 @@ class ContactRepository extends TenantAwareRepository {
   // =========================================================================
 
   /**
-   * Zlicza aktywne/w toku kontakty tenanta (status QUEUED, ACTIVE lub ON_HOLD).
+   * Zlicza aktywne/w toku kontakty tenanta (BE-224: {@link OccupiedSlot#IN_PROGRESS_STATUSES_SQL} =
+   * QUEUED, ASSIGNED, ACTIVE, ON_HOLD).
+   *
+   * <p>Semantyka: licznik "kontaktow zywych w tenancie" dla paneli administratora
+   * ({@code TenantDetailMetrics.activeContacts}, {@code totalActiveContacts}) - NIE obciazenie agenta
+   * (to {@link OccupiedSlot#AGENT_LOAD_STATUSES_SQL}, wymaga filtra {@code agent_id}) i NIE slot async
+   * ({@link OccupiedSlot#STATUSES_SQL}, pomija QUEUED). Kontakt ASSIGNED (zroutowany, dzwoni, jeszcze
+   * nieprzyjety) jest zywy, wiec jest liczony; nie jest to limit tenanta (wywolujacy tylko wyswietlaja wynik).
    *
    * <p>Wywoływana per tenant (jawny {@code tenantId}) – ustawia kontekst RLS przed zapytaniem,
    * bezpieczna do wywołania w pętli po wielu tenantach (wzorzec analogiczny do
@@ -1686,8 +2346,8 @@ class ContactRepository extends TenantAwareRepository {
     Number count = (Number) em.createNativeQuery("""
             SELECT COUNT(*) FROM contact
             WHERE tenant_id = CAST(:tenantId AS uuid)
-              AND status IN ('QUEUED', 'ACTIVE', 'ON_HOLD')
-            """)
+              AND status IN (%s)
+            """.formatted(OccupiedSlot.IN_PROGRESS_STATUSES_SQL))
         .setParameter("tenantId", tenantId.toString())
         .getSingleResult();
 
@@ -1930,8 +2590,10 @@ class ContactRepository extends TenantAwareRepository {
       params.put("queueId", queueId.toString());
     }
     if (channel != null && !channel.isBlank()) {
-      sql.append("  AND c.channel = CAST(:channel AS VARCHAR)\n");
-      params.put("channel", channel);
+      sql.append("  AND ").append(ContactChannels.channelFilterSql("c.channel", channel)).append("\n");
+      if (!ContactChannels.isChannelFamilyFilter(channel)) {
+        params.put("channel", channel);
+      }
     }
   }
 
@@ -2101,7 +2763,8 @@ class ContactRepository extends TenantAwareRepository {
   /**
    * Szuka aktywnego kontaktu social media dla danego nadawcy.
    *
-   * <p>Aktywny kontakt social to kontakt ze statusem QUEUED lub ACTIVE,
+   * <p>Aktywny kontakt social to kontakt ze statusem QUEUED, ASSIGNED, ACTIVE lub ON_HOLD
+   * (BE-154: spójnie z e-mail - follow-up w trakcie ASSIGNED/ON_HOLD dołącza zamiast tworzyć duplikat),
    * z kanałem odpowiadającym platformie (SOCIAL_FACEBOOK, SOCIAL_INSTAGRAM, SOCIAL_WHATSAPP)
    * i remote_address równym zewnętrznemu ID nadawcy.
    *
@@ -2121,13 +2784,15 @@ class ContactRepository extends TenantAwareRepository {
         tenantId, senderExternalId, channel);
 
     @SuppressWarnings("unchecked")
+    // BE-224: the status literal below is deliberate, NOT OccupiedSlot.IN_PROGRESS_STATUSES_SQL - it means "open
+    // conversation of this sender" (follow-up matching), a different meaning with the same members today.
     List<Contact> results = em.createNativeQuery(
             """
                 SELECT * FROM contact
                 WHERE tenant_id     = CAST(:tenantId AS uuid)
                   AND channel       = CAST(:channel AS VARCHAR)
                   AND remote_address = :senderExternalId
-                  AND status        IN ('QUEUED', 'ACTIVE')
+                  AND status        IN ('QUEUED', 'ASSIGNED', 'ACTIVE', 'ON_HOLD')
                 LIMIT 1
                 """,
             Contact.class)
@@ -2140,6 +2805,55 @@ class ContactRepository extends TenantAwareRepository {
         senderExternalId, results.isEmpty() ? "nie znaleziono" : results.get(0).getContactId());
 
     return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
+  }
+
+  /**
+   * BE-168: re-checks, under a shared row lock, that the social contact read earlier by
+   * {@link #findActiveSocialContact} is still open, so an inbound message can be attached to it
+   * atomically (the lock lives until the surrounding transaction ends - the caller saves the message
+   * in the same transaction).
+   *
+   * <p>{@code FOR SHARE} on the single contact row (PK lookup, {@code started_at} prunes the partitioned
+   * table): a concurrent close (UPDATE to a terminal status) either commits first - under READ COMMITTED the
+   * WHERE is re-evaluated after the wait, the row no longer matches and this returns {@code false} - or it
+   * waits until the message transaction commits. Only this ONE row is locked and nothing else on {@code contact}
+   * is written afterwards, so no lock ordering problem arises (the e-mail join, BE-154, takes the same lock
+   * type on the same single row).
+   *
+   * <p>{@code started_at = :startedAt} (the partition key, never NULL - {@code requireNonNull}) is a plain
+   * equality on a bound parameter, so the partitioned table is pruned to a single partition.
+   *
+   * <p>Must be called inside a transaction ({@code Propagation.MANDATORY} - it throws instead of silently
+   * releasing the lock at once and protecting nothing).
+   *
+   * @return true = contact still QUEUED/ASSIGNED/ACTIVE/ON_HOLD and locked; false = lost race (route as new)
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean lockActiveSocialContactShared(UUID tenantId, UUID contactId, String channel,
+                                               String senderExternalId, Instant startedAt) {
+    Objects.requireNonNull(startedAt, "startedAt (partition key, Contact.startedAt is non-null)");
+    setTenantContextInDb(tenantId);
+
+    // BE-224: the status literal below is deliberate, NOT OccupiedSlot.IN_PROGRESS_STATUSES_SQL - it means "open
+    // conversation of this sender" (follow-up matching), a different meaning with the same members today.
+    List<?> rows = em.createNativeQuery(
+            """
+                SELECT 1 FROM contact
+                WHERE contact_id     = CAST(:contactId AS uuid)
+                  AND tenant_id      = CAST(:tenantId AS uuid)
+                  AND channel        = CAST(:channel AS VARCHAR)
+                  AND remote_address = :senderExternalId
+                  AND status         IN ('QUEUED', 'ASSIGNED', 'ACTIVE', 'ON_HOLD')
+                  AND started_at     = :startedAt
+                FOR SHARE
+                """)
+        .setParameter("contactId", contactId.toString())
+        .setParameter("tenantId", tenantId.toString())
+        .setParameter("channel", channel)
+        .setParameter("senderExternalId", senderExternalId)
+        .setParameter("startedAt", startedAt)
+        .getResultList();
+    return !rows.isEmpty();
   }
 
   // =========================================================================
@@ -2204,6 +2918,66 @@ class ContactRepository extends TenantAwareRepository {
     return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
   }
 
+  /**
+   * Active contacts of one agent (BE-157): statuses ASSIGNED/ACTIVE/ON_HOLD plus derived ACW
+   * (COMPLETED PHONE contact without disposition that ended at or after {@code wrapUpSince}).
+   *
+   * <p>At most two tenant-scoped queries regardless of the data size: (1) open contacts, (2) ACW contacts
+   * newest-first, only as many as still fit under {@code limit}. Truncation therefore always keeps open
+   * contacts (a ringing contact must never disappear) and drops the OLDEST ACW by {@code ended_at}.
+   * If open contacts alone exceed {@code limit} (practically impossible - the frontend caps open tabs),
+   * the first {@code limit} in the final order are kept, deterministically.
+   *
+   * <p>Final order of the returned list: {@code assigned_at ASC NULLS LAST, created_at ASC, contact_id ASC}
+   * (contact_id compared like PostgreSQL does: bytewise == lexicographic hex).
+   *
+   * @param agentId      agent (owner of the contacts)
+   * @param tenantId     tenant
+   * @param wrapUpSince  lower bound of {@code ended_at} for ACW contacts
+   * @param limit        maximum number of returned contacts
+   * @return contacts in the stable order described above, never more than {@code limit}
+   */
+  @Transactional(readOnly = true)
+  public List<Contact> findActiveContactsForAgent(UUID agentId, UUID tenantId, Instant wrapUpSince, int limit) {
+    setTenantContextInDb(tenantId);
+
+    log.debug("[ContactRepo] findActiveContactsForAgent: agentId={}, tenant={}, wrapUpSince={}, limit={}",
+        agentId, tenantId, wrapUpSince, limit);
+
+    List<Contact> open = em.createQuery(
+            "SELECT c FROM Contact c WHERE c.agentId = :agentId AND c.tenantId = :tenantId " +
+            "AND c.status IN ('ASSIGNED', 'ACTIVE', 'ON_HOLD') " +
+            "ORDER BY c.assignedAt ASC NULLS LAST, c.createdAt ASC, c.contactId ASC",
+            Contact.class)
+        .setParameter("agentId", agentId)
+        .setParameter("tenantId", tenantId)
+        .setMaxResults(limit)
+        .getResultList();
+
+    List<Contact> merged = new ArrayList<>(open);
+    int remaining = limit - open.size();
+    if (remaining > 0) {
+      List<Contact> wrapUp = em.createQuery(
+              "SELECT c FROM Contact c WHERE c.agentId = :agentId AND c.tenantId = :tenantId " +
+              "AND c.status = 'COMPLETED' AND c.dispositionCode IS NULL AND c.channel = 'PHONE' " +
+              "AND c.endedAt IS NOT NULL AND c.endedAt >= :wrapUpSince " +
+              "ORDER BY c.endedAt DESC, c.contactId ASC",
+              Contact.class)
+          .setParameter("agentId", agentId)
+          .setParameter("tenantId", tenantId)
+          .setParameter("wrapUpSince", wrapUpSince)
+          .setMaxResults(remaining)
+          .getResultList();
+      merged.addAll(wrapUp);
+    }
+
+    merged.sort(Comparator
+        .comparing(Contact::getAssignedAt, Comparator.nullsLast(Comparator.<Instant>naturalOrder()))
+        .thenComparing(Contact::getCreatedAt, Comparator.nullsLast(Comparator.<Instant>naturalOrder()))
+        .thenComparing(c -> c.getContactId().toString()));
+    return merged;
+  }
+
   // =========================================================================
   // Agent queue view – dane potrzebne do sidebaru agenta
   // =========================================================================
@@ -2215,6 +2989,10 @@ class ContactRepository extends TenantAwareRepository {
    * <p>Zapytanie natywne z LEFT JOIN do {@code queue} i {@code customer}.
    * Gdy klient jest znany – zwraca imię i nazwisko; w przeciwnym razie {@code remote_address}.
    * Limit 50 – spójny z {@link #findQueuedContacts}.
+   *
+   * <p>BE-269: selekcja „routowalne QUEUED" jest wspólna z {@link #findQueuedContacts}
+   * ({@link #routableQueuedPredicate}) - PHONE bez {@code queue_id} (rozmówca w IVR) nie jest pokazywany
+   * i nie zużywa limitu; kanały async (EMAIL/SOCIAL_*) bez kolejki zostają widoczne (jak dotąd).
    *
    * @param tenantId UUID tenanta
    * @return lista projekcji {@link QueuedContactView} posortowana wg queued_at ASC
@@ -2246,6 +3024,8 @@ class ContactRepository extends TenantAwareRepository {
                   AND cu.tenant_id   = c.tenant_id
             WHERE c.tenant_id = CAST(? AS uuid)
               AND c.status    = 'QUEUED'
+              AND """ + routableQueuedPredicate("c") + """
+
             ORDER BY c.queued_at ASC NULLS LAST
             LIMIT 50
             """,

@@ -159,7 +159,6 @@ Angular SPA  <--STOMP over native WebSocket (/ws-native)-->  Spring Boot (WebSoc
                             /topic/user/{userId}/events
                             /topic/tenant/{tenantId}/agents
                             /topic/tenant/{tenantId}/supervisor
-                            /topic/tenant/{tenantId}/queue/{queueId}
 ```
 
 Agent presence, queue depths, and real-time dashboard metrics are maintained in Redis (and
@@ -234,8 +233,8 @@ WebSocket event flows.
 
 ### 3.2 Spring Boot Backend (Modular Monolith)
 
-Single Maven multi-module project (`backend/pom.xml` parent + `backend/app`), Java 21 /
-Spring Boot 3.3.5. Code is organized by **technical layer first**, with domain modules as
+Single Maven multi-module project (`backend/pom.xml` parent + `backend/app`), Java 25 /
+Spring Boot 4.0.x (Spring 7, Security 7, Hibernate 7.2, Jackson 3). Code is organized by **technical layer first**, with domain modules as
 packages within each layer:
 
 ```
@@ -346,6 +345,19 @@ shared conversation-session state (`ivr:session:{callId}`).
   `social_message` rows.
 - OAuth tokens encrypted at rest (AES-256-GCM, `SocialTokenEncryptionService`), stored in
   `social_integration`.
+- **Webhook authenticity (BE-299):** `SocialWebhookController` reads the RAW POST body and
+  `SocialWebhookAuthService` verifies `X-Hub-Signature-256` (HMAC-SHA256, constant-time compare,
+  `MetaSignatureVerifier`) with the app secret of the integration resolved from the payload
+  (`entry[].id`, WhatsApp: `metadata.phone_number_id`; one IN-query; batch semantics: the request is authentic
+  if the signature matches one effective secret, only entries sharing it are processed, others are skipped).
+  Cheap checks (body cap -> 413, header `sha256=`+64 hex, <= 50 ids) precede any DB access. The GET
+  handshake compares `hub.verify_token` with the integration/platform verify tokens and reflects
+  `hub.challenge` only on a match. Rejections are a uniform HTTP 403 (reason only in WARN log, no secrets).
+  Per-integration secrets live in `social_integration.app_secret_encrypted` / `verify_token_encrypted`
+  (AES-256-GCM, V155), set write-only via `PUT /api/integrations/{id}/webhook-secrets`. Optional
+  platform fallback (existing `social.{facebook,instagram,whatsapp}.app-secret` and
+  `social.webhook.verify-token` = `META_WEBHOOK_VERIFY_TOKEN`) applies only when the integration has no own value. Flag
+  `social.webhook.signature-validation-enabled` (default `true`, `false` only in `application-dev.yml`).
 
 > A common `ChannelAdapter` interface as originally envisioned is realized in spirit (each
 > channel has its own adapter/registry), but the concrete interface shapes differ per channel
@@ -517,9 +529,13 @@ Full DDL, indexes, partitioning helper functions and Mermaid ER diagrams:
 | Key Pattern | Type | Content |
 |-------------|------|---------|
 | `jwt:blacklist:{jti}` | String (TTL = token expiry) | revoked access-token marker |
-| Agent presence / heartbeats | Hash | status, last-seen — used by routing/availability views |
+| `session:agent:{userId}` | Hash (TTL 8 h) | agent status snapshot (status, break start) |
+| `presence:sessions:{tenantId}:{userId}` | Sorted set | live STOMP sessions → epoch ms of last signal (CONNECTED/SUBSCRIBE/`/app/ping`); alive within `agent.presence.session-ttl-ms` (BE-210) |
+| `presence:last-seen:{tenantId}:{userId}`, `presence:closed:*`, `presence:epoch` | String | last presence signal, closed-session markers (late ping ignored), registry epoch sentinel (detects a flushed Redis) |
 | `ivr:session:{callId}` | Hash/String | voicebot conversation session state (shared with `voicebot/`) |
+| `ivr:pending:{conference\|hangup\|audio}:{tenantId}:{callSid}` | String (JSON, TTL `ivr.pending-state.ttl`, default 2 min) | IVR state handed between consecutive Twilio webhooks of one call (conference context after QUEUE_TRANSFER, hangup / play-audio prompts); read once with atomic `GETDEL`, so any instance can serve the next webhook; tenant is part of the key (a foreign `tenantId` never hits or destroys the state); value = UUIDs + prompt text AFTER variable substitution, so it may contain values collected by `COLLECT_DTMF` - treat as personal data, hence the short TTL (BE-177) |
 | Dialer de-duplication locks | String (`SET NX`) | prevents double-dialing the same `campaign_contact` record |
+| `etl:alert:{table}:{alertType}` | String (`SET NX PX`, TTL = `etl.sync.alert-cooldown-ms`, default 15 min) | cooldown slot of an `etl.lag.alert` (`alertType` = `DATA_LAG` \| `JOB_STALE` \| `JOB_ERROR`); shared by all instances, deleted on recovery (BE-214) |
 | Tenant/queue config caches | Hash/String | short-TTL caches to avoid repeated PostgreSQL reads |
 
 > The original plan's Redis-only "queue depth / sorted-set of waiting contacts" model is
@@ -542,6 +558,95 @@ queue dimension   -- via runQueueDimSync()
 
 Sync status/lag is tracked per table in `etl_sync_state` (PostgreSQL) and surfaced via
 `EtlStatusController` / `AdminMetricsController` (`/api/admin/etl/status`).
+
+- **Data lag** (BE-212) = age of the oldest source change not yet synced to the DW
+  (`MIN(effective_ts) WHERE effective_ts > last_synced_at`, same CDC source/filters as the fetch);
+  `0` when nothing is pending. `last_synced_at` is the CDC watermark, not the run time, so an idle
+  source never raises a lag alert.
+- **Job liveness** (`checkJobLiveness`, every `etl.sync.liveness-check-interval-ms`, default 60 s):
+  alerts when `status = ERROR` or the newest of `last_run_at` / `updated_at` (heartbeat refreshed
+  after every written batch) is older than `etl.sync.liveness-threshold-ms` (default 5 min, keep
+  ≥ 3 × `etl.sync.fixed-delay-ms`).
+- **Liveness in the status API** (BE-223): `GET /api/admin/etl/status` additionally returns per table
+  `stale` (Boolean, computed by the same `EtlSyncServiceImpl#evaluateStale` as `JOB_STALE`; `null` when the
+  job never ran), `lastActivityAt` (`max(last_run_at, updated_at)`, ISO-8601 UTC) and `livenessThresholdMs`
+  (`etl.sync.liveness-threshold-ms`). There is no separate ETL on/off flag: when the jobs do not run, the
+  heartbeat is not written and `stale` turns `true` after the threshold. The age is computed against the
+  DB clock (`NOW()` read in the same query as the timestamps), for both the status and the alert. `stale` uses
+  the same time predicate as `JOB_STALE`, but the alert additionally skips non-CDC tables and `ERROR` rows
+  (alerted as `JOB_ERROR`), while the status reports `stale` for every row. Null fields are omitted in JSON
+  (`non_null`). Known limitation: a job that never ran (`last_run_at` NULL) yields no `stale` and no alert, so
+  a scheduler dead since install is not detected.
+- Alerts are logged as `[ETL][ALERT]` and published to `cc.events` / `etl.lag.alert` with
+  `alertType` = `DATA_LAG` | `JOB_STALE` | `JOB_ERROR` (`errorMessage` truncated to 200 chars).
+- **Alert cooldown** (BE-214): the broker message for a `(table, alertType)` pair is sent once per
+  `etl.sync.alert-cooldown-ms` (default 15 min) via Redis `SET NX PX` on `etl:alert:{table}:{alertType}`
+  (shared by all instances, so duplicate alerts from several instances are also suppressed). Recovery
+  (cycle `DONE`, liveness OK, lag below threshold) deletes the key, so the next entry into the state
+  (e.g. `DONE` → `ERROR`) alerts at once; a persistent state re-alerts after the TTL. A `RUNNING` sample
+  does not count as recovery. The slot value is a unique owner token: after taking the slot the service
+  re-reads the job state, and if it recovered in the meantime (a cycle ended `DONE` between the liveness
+  read and the `SET NX`) it drops the alert and deletes the slot only if it still holds its own token, so
+  a late thread can neither send a false alert nor leave a slot that mutes the next real one (`JOB_STALE`
+  gets the same check; `DATA_LAG` is evaluated and cleared by the same per-table cycle thread). Redis
+  failure = fail-open (alert sent, WARN logged); a failed slot delete (recovery) only delays the next
+  alert for that state until the TTL; `0` disables the cooldown. Accepted behaviour: a job flapping
+  `ERROR`/`DONE` alerts on every new `ERROR` (each one follows a real recovery), i.e. at most one alert per
+  cycle per table — the pre-BE-214 rate, never worse — so no extra "last sent" spacing key is kept. The `[ETL][ALERT]` WARN log is written on every check; payload contract unchanged. Cross-instance
+  exclusion of the ETL cycles is provided by ShedLock (BE-172, see §8.6); the cooldown above remains the guard against
+  duplicate alerts.
+- **CDC cursor** (BE-213): the watermark is derived only from rows actually fetched and written
+  (no table-wide `MAX`). `runCdcLoop` pages with a keyset cursor `(effective_ts, id)` up to
+  `etl.sync.max-batches-per-cycle` × `etl.sync.fetch-limit` rows per cycle; after a full batch the
+  watermark stops just below the last timestamp, so a cut tie group is re-read (DW upserts are
+  idempotent). The watermark is advanced monotonically after every written batch. After a mid-cycle
+  failure the lag check uses the marker persisted by the last successful advance (BE-216).
+  ClickHouse aggregates fed by materialized views over-count re-read rows (BE-215).
+- **Upper bound of the fetch and long transactions** (BE-213, BE-216): `updated_at`/`created_at` are
+  stamped with `NOW()` = transaction *start* (triggers V002/V007, `DEFAULT NOW()`), so a transaction that
+  commits late would land below an already advanced watermark. A row is fetched only when
+  `effective_ts <= LEAST(NOW(), oldest open write transaction start) - etl.sync.safety-window-ms`
+  (default 60 s). The bound is computed by a separate statement executed *before* each fetch and passed as
+  a parameter (autocommit, READ COMMITTED: every statement takes its own snapshot): reading
+  `pg_stat_activity` inside the fetch itself would happen after the data snapshot, and a long transaction
+  committing in between would be invisible both in the data and in the guard. "Open write transaction" = a `client backend` of this database in `pg_stat_activity`
+  with `backend_xid IS NOT NULL`, excluding the ETL's own backend
+  (`etl.sync.open-transaction-guard-enabled`, default `true`). A row written by such a transaction has
+  `effective_ts >= xact_start`, so the cursor cannot pass it before the commit, however long the
+  transaction runs (e.g. a bulk update); it is delivered in the cycle after the commit. No schema change.
+  Since BE-222 every *application* writer of the CDC tables stamps the timestamps in the database inside the
+  writing transaction: the `campaign_contact` import INSERT sets `created_at = clock_timestamp()` (always >=
+  `xact_start`, yet distinct per row, so the CSV order inside a 1000-row chunk survives for the dialer pick and
+  pagination; every ORDER BY on `created_at` also has a `record_id` tiebreaker); its `ON CONFLICT DO UPDATE`
+  path sets `updated_at = NOW()` explicitly (trigger V009 confirms it); `ContactRepository#insert` writes
+  `created_at` (and `updated_at` when the caller asks) as `NOW()` and reads them back with `RETURNING` into the
+  entity; all UPDATEs go through the V007/V009 triggers (`NEW.updated_at := NOW()`, overriding any value the
+  application sends). The guarantee `effective_ts >= xact_start` therefore holds for every such row,
+  independent of the safety window. Caveats: one-off migrations that copy old timestamps (V088 move from
+  `contact_default`) do not obey it, and the trigger guarantee is void while triggers are off
+  (`session_replication_role = replica`, `DISABLE TRIGGER`, as V137 does once for `campaign`). The window stays
+  subtracted from the guard as defence in depth (a future writer stamping the time in Java, manual SQL with an
+  explicit timestamp). The CDC keyset cursor orders by `(effective_ts, id)`, so ties stay deterministic.
+  Limits: (1) any long-lived write transaction — even an unrelated one (retention purge, bulk
+  maintenance) — holds the cursor back for its duration; the lag grows and `DATA_LAG` fires after 30 min
+  (its WARN log names the blocking backend: pid, state, `application_name`, `xact_start`). A connection
+  stuck `idle in transaction` after a write blocks the cursor indefinitely, so set
+  `idle_in_transaction_session_timeout` (e.g. a few minutes) on the application role (relates to BE-150).
+  No Micrometer gauge for the age of the blocking transaction exists: the ETL service has no
+  `MeterRegistry` today, so this is left as a follow-up;
+  (2) a transaction that has only read so far has no xid and is invisible to the guard — if it writes
+  later, only the window protects it (read-only phase longer than the window, then a write);
+  (3) `pg_stat_activity` masks `xact_start`/`backend_xid` of sessions of *other roles* unless the reading
+  role is a superuser or a member of `pg_read_all_stats` (same-role sessions stay visible). Today the
+  application role is a superuser/BYPASSRLS role (full visibility); for the future `cc_app` role
+  (BE-150, EPIC-31) either every writer — application, Flyway owner, DBA sessions — must run as that
+  role or `cc_app` must be granted `pg_read_all_stats` (otherwise the guard silently degrades to the
+  window-only behaviour). At startup (`ApplicationReadyEvent`) the service checks
+  `rolsuper OR pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')` and logs a loud WARN when the guard
+  would be blind (the application keeps running); a WARN is also logged when
+  `etl.sync.open-transaction-guard-enabled=false`; (4) prepared (2PC) transactions are not listed in `pg_stat_activity` (not
+  used); (5) with `safety-window-ms = 0` two transactions started in the very same microsecond could tie
+  at the cap (irrelevant with the default window).
 
 ---
 
@@ -678,20 +783,45 @@ Auth: WebSocketAuthInterceptor validates the JWT on STOMP CONNECT and builds a
 
 Subscriptions (server -> client):
   /topic/user/{userId}/events            # per-agent: assignments, call state, notifications
-  /topic/tenant/{tenantId}/agents         # supervisor: agent presence/status changes
+  /topic/tenant/{tenantId}/agents         # tenant-wide broadcast, also for AGENT role: presence/status changes, CALL_INCOMING
   /topic/tenant/{tenantId}/supervisor     # supervisor: live KPI/dashboard updates
-  /topic/tenant/{tenantId}/queue/{queueId} # queue depth / wait-time updates
+  (Not existing: /topic/tenant/{id}/queue/{queueId} — QUEUE_WAIT_UPDATE goes through .../supervisor. SUBSCRIBE is
+   allow-listed per principal, see §6.4; KPI metrics travel on .../supervisor as SUPERVISOR_METRICS.)
 
 Representative WsEvent types (server -> client):
   CONTACT_ASSIGNED     { contactId, channel, customerId, customerName, remoteAddress }
   CONTACT_ENDED        { contactId, durationSeconds }
-  AGENT_STATUS_CHANGED { agentId, status }
+  AGENT_STATUS_CHANGED { agentId, status, statusSince, reason? }   # reason = PRESENCE_TIMEOUT on auto-OFFLINE
   QUEUE_WAIT_UPDATE    { queueId, depth, estimatedWaitSeconds }
   SYSTEM_NOTIFICATION  { severity, message }
 
-Internal relay: RabbitToWebSocketRelay consumes cc.queue.call-events and republishes to
-the relevant /topic/... destinations; some services (SupervisorMetricsService,
-WaitTimeEstimationService) publish directly via SimpMessagingTemplate.
+Presence (BE-210, FE-164): the client sends STOMP SEND /app/ping after connect and every 30 s
+(plus on visibilitychange/online/focus). AgentPresenceSweeper (every
+agent.presence.sweep-interval-ms, and once after startup) switches agents without presence
+to OFFLINE: AVAILABLE/AFTER_CONTACT/BREAK after agent.presence.grace-period-ms (90 s), BUSY
+only without an ACTIVE/ON_HOLD PHONE contact after agent.presence.busy-orphan-timeout-ms
+(10 min). The write is a conditional UPDATE on the previously read status; a Redis outage or
+flush restarts the grace period. The client also resyncs its own status via GET /users/me
+every 60 s and never auto-restores AVAILABLE after a reconnect.
+
+Internal relay: RabbitToWebSocketRelay consumes the cc.queue.ws-relay-* queues (fixed names = one shared queue
+per event group, competing consumers: each Rabbit event is handled by exactly ONE instance) and passes it to
+WebSocketEventBroadcaster. All publishers (the relay, SupervisorMetricsService, WaitTimeEstimationService,
+ContactAssignmentMonitor, ...) go through WebSocketEventBroadcaster - it is the only user of the broker template.
+
+Multi-instance delivery (BE-175, ADR-14 option B, §11.14): every instance keeps its own in-memory SimpleBroker;
+WebSocketEventBroadcasterImpl -> WebSocketFanoutPublisher delivers the event to the local broker and publishes an
+envelope to the Redis channel cc:ws:fanout:<environment>; WebSocketFanoutSubscriber on every OTHER instance validates it and hands
+it to its local broker. Destinations and the frontend are unchanged.
+
+   publisher instance A                         Redis pub/sub                    instance B (and C ...)
+   broadcaster.sendToX(...)                   channel cc:ws:fanout
+     |- serialize once (messaging converter)        |                         WebSocketFanoutSubscriber (1 ordered thread)
+     |- local SimpleBroker.send  --> sessions on A  |                          |- size / JSON / version checks
+     '- envelope {v,src,dest,tenantId,ts,payload}  |                          |- src == own id?  ignore (no duplicate)
+         -> 1 ordered publisher thread -- PUBLISH ->'-- every instance ------>|- dest in the SUBSCRIBE allow-list (§6.4)
+                                                                              |- tenant topics: envelope tenant == dest tenant
+                                                                              '- local SimpleBroker.send --> sessions on B
 ```
 
 ### 5.4 Voicebot API (internal network only)
@@ -803,6 +933,52 @@ Current public prefixes: `/actuator/health`, `/api-docs`, `/swagger-ui`, `/api/a
 `WebSocketAuthInterceptor` validates the JWT on the STOMP `CONNECT` frame and builds a
 `StompPrincipal(userId, tenantId, role)`; a missing/invalid JWT rejects the CONNECT.
 
+**SUBSCRIBE/SEND authorization (BE-229).** `StompDestinationAuthorizationInterceptor` (registered after the auth
+interceptor) enforces an allow-list from the CONNECT principal only (client headers are ignored): SUBSCRIBE
+`/topic/user/{ownUserId}/events`, `/topic/tenant/{ownTenantId}/agents`, `/topic/tenant/{ownTenantId}/supervisor`
+(SUPERVISOR/ADMIN only), exact lowercase-UUID regex; everything else (wildcards, foreign user/tenant, `/user/**`, `/app/**`)
+-> ERROR frame + session closed, WARN log and counter `ws.stomp.rejected{command,reason}`. SEND is allowed only to
+`/app/ping` (legacy `/app/agent/status` has no handler and is dropped silently); SEND to `/topic/**` is rejected.
+The command set is default-deny (CONNECT/STOMP via JWT; SUBSCRIBE, UNSUBSCRIBE, SEND, ACK, NACK, DISCONNECT; BEGIN/COMMIT/ABORT rejected).
+Role and tenant are frozen at CONNECT for the lifetime of the session (known debt: no session revocation on logout/role change).
+A new destination must be added to this allow-list (and its tests) together with `WebSocketEventBroadcasterImpl`.
+
+**STOMP ERROR code contract (BE-236, BE <-> FE).** Every rejected frame gets an `ERROR` frame carrying a native header
+`code` (stable, do not rename; FE-171 classifies by it instead of matching the `message` text). The `message` header is
+unchanged for expected rejections. `StompErrorCodeHandler` (registered via `registry.setErrorHandler`) unwraps the cause
+chain (`MessageDeliveryException` -> ... -> `StompRejectedException`, bounded depth, cycle-safe); the interceptors throw
+`StompRejectedException(WsErrorCode, message)`.
+
+| `code` | Meaning | Source |
+|---|---|---|
+| `WS_TOKEN_MISSING` | CONNECT/STOMP without a JWT | `WebSocketAuthInterceptor` |
+| `WS_TOKEN_EXPIRED` | JWT expired (`exp`); client should refresh the token and reconnect | `WebSocketAuthInterceptor` |
+| `WS_TOKEN_INVALID` | JWT invalid (signature, issuer, claims, format) | `WebSocketAuthInterceptor` |
+| `WS_NO_SESSION` | SUBSCRIBE/SEND on a session without an authenticated principal (no prior valid CONNECT) | `StompDestinationAuthorizationInterceptor` (`no_principal`) |
+| `WS_FORBIDDEN` | destination/command not allowed for the role or tenant (all other authorization rejections) | `StompDestinationAuthorizationInterceptor` |
+| `WS_INTERNAL` | any other exception; the frame carries a generic `message` with no internal details, the cause is logged on ERROR | `StompErrorCodeHandler` |
+
+The session is closed after every ERROR frame. Unknown future codes must be treated by clients like `WS_INTERNAL`.
+Notes: `WS_TOKEN_EXPIRED` is raised only at CONNECT/STOMP (a token expiring during an open session produces no ERROR);
+`WS_NO_SESSION` is a client protocol error (SUBSCRIBE/SEND before a valid CONNECT), NOT a signal to refresh the token -
+reconnect with backoff; unparsable frames also map to `WS_INTERNAL` (logged as a rate-limited WARN without stack trace,
+1 per 10 s). ERROR frames sent by the application/broker via `handleErrorMessageToClient` get `code` too (default
+`WS_INTERNAL` when absent), so every ERROR frame carries `code`. On that path the `message` header is Spring's base behavior (application/broker-built text, not sanitized, unlike `WS_INTERNAL` from the inbound channel).
+Spring's `StompSubProtocolHandler` additionally logs an ERROR "Failed to send message to MessageChannel ..." for every
+rejected SUBSCRIBE/SEND (hard-coded level, includes the sessionId); `ExpectedStompRejectionLogFilter` (logback turbo filter, `logback-spring.xml`)
+drops only that duplicate when it ends with the fixed authorization-rejection message - the rejection stays visible as the
+interceptor's rate-limited WARN and the `ws.stomp.rejected` counter, other errors of that logger are untouched.
+
+**Cross-instance fan-out is not trusted blindly (BE-175).** The allow-list lives in one class, `StompDestinations`
+(shared by the SUBSCRIBE interceptor and the fan-out): the receiver of a Redis envelope accepts only the three
+broadcast destination shapes, requires for `/topic/tenant/{id}/...` that the envelope's `tenantId` equals the tenant in
+the destination, enforces a size limit (`websocket.fanout.max-message-bytes`, default 256 KiB) and a format version,
+and ignores envelopes carrying its own instance id. Anything else is dropped and counted
+(`ws.fanout.dropped{direction=receive,reason}`), never logged with payload. Client SUBSCRIBE authorization still runs on
+the inbound channel of the instance that holds the session, so a fan-out message cannot reach a session that could not
+subscribe to its destination. Residual trust: whoever can `PUBLISH` on Redis can inject a valid event into an allowed
+destination (Redis is on the trusted network with a password; same assumption as BE-179).
+
 ### 6.5 Data Protection
 
 | Layer | Mechanism |
@@ -818,6 +994,18 @@ Current public prefixes: `/actuator/health`, `/api-docs`, `/swagger-ui`, `/api/a
 > implemented** — secrets are environment variables (Docker Compose `.env*`) plus the
 > AES-256-GCM application-level encryption above. Centralized secrets management remains a
 > future consideration.
+
+#### 6.5.1 E-mail content rendering (sandboxed iframe)
+
+E-mail bodies are rendered in an `<iframe>` built by `buildSafeEmailSrcdoc` with
+`sandbox="allow-same-origin allow-popups"` (no `allow-scripts`) and a CSP that blocks remote
+resources (tracking-pixel protection). **Decision (owner, 2026-12-07, FE-161):** the
+`allow-popups-to-escape-sandbox` flag is deliberately **not** added. Links open in a new tab
+(`target=_blank`, `rel=noopener noreferrer nofollow`) but inherit the sandbox restrictions, so
+target pages that require JavaScript (logins, SPAs) may not work. Phishing resistance takes
+precedence over this convenience; an agent who needs the page can copy the link and open it
+manually. Remote images stay blocked by default; the per-message "show images" action is
+tracked in FE-162 (CSP relaxed for `img-src` of that single message only, state not persisted).
 
 ### 6.6 GDPR / RODO Compliance
 
@@ -909,7 +1097,7 @@ and `backend_logs`/`nginx_logs` in local-demo. `docker compose down` preserves v
 **Key environment variable groups** (`.env.local-demo`): database (`DB_*`), Redis
 (`REDIS_*`), RabbitMQ (`RABBITMQ_*`), S3/MinIO (`S3_*`), ClickHouse (`CLICKHOUSE_*`,
 `ETL_DW_TYPE`), JWT/security (`JWT_*`, `APP_ENCRYPTION_SECRET`, `EMAIL_ENCRYPTION_KEY`,
-`SOCIAL_TOKEN_ENCRYPTION_KEY`), Twilio (`TWILIO_*`), voicebot (`VOICEBOT_ENABLED`,
+`SOCIAL_TOKEN_ENCRYPTION_KEY`), Meta webhooks (`SOCIAL_WEBHOOK_SIGNATURE_VALIDATION_ENABLED`, `FACEBOOK_APP_SECRET`, `INSTAGRAM_APP_SECRET`, `WHATSAPP_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`), Twilio (`TWILIO_*`), voicebot (`VOICEBOT_ENABLED`,
 `VOICEBOT_URL`), dialer (`DIALER_AGENT_POLL_INTERVAL_MS`), and general
 (`SPRING_PROFILES_ACTIVE`, `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS`,
 `PROMETHEUS_ENABLED`, `APP_BASE_URL`).
@@ -1030,7 +1218,7 @@ Boot's default `ProblemDetail`/exception handling provides.
 **Implemented today:**
 - `spring-boot-starter-actuator`, base path `/actuator`, `/actuator/health` used by Docker
   Compose healthchecks.
-- Prometheus registry conditionally enabled (`management.metrics.export.prometheus.enabled:
+- Prometheus registry conditionally enabled (`management.prometheus.metrics.export.enabled:
   ${PROMETHEUS_ENABLED:false}`) in `application-prod.yml` — present but off by default.
 - Application-level dashboards: `admin` module (`AdminMetricsController`, cross-tenant) and
   `supervisor` module (`SupervisorMetricsService`, per-tenant KPIs pushed over WebSocket) —
@@ -1091,6 +1279,35 @@ inactive backstops. Design: `DESIGN-message-retention-and-partitioning.md`.
 All `@Scheduled` jobs that touch tenant-scoped data must follow the `TenantContext.snapshot()`/
 `restore()`/`clear()` pattern documented in `CLAUDE.md` and `documentation/tech/04-backend.md`,
 since `@Scheduled` methods run outside the normal request thread and filter chain.
+
+**Deployment gate: more than one backend replica only after BE-175 (shared WebSocket broker) and BE-179.** WebSocket uses the in-memory `SimpleBroker`; with ShedLock only the lock winner publishes, so sessions on other replicas would miss the events of `SupervisorMetricsService` (metrics), `WaitTimeEstimationServiceImpl` (EWT) and `ContactAssignmentMonitor` (repeated `CONTACT_ASSIGNED`; the retry counter would still grow and reset the contact to QUEUED despite a live session), and indirectly of `AgentBreakActivator`/`AgentPresenceSweeper` status events. Production and compose stay at ONE instance until then.
+
+**Gate status (2026-11-14):** the WebSocket half of the gate is closed by BE-175 (Redis fan-out into every local broker, §5.3/§11.14) and BE-179 is done; BE-230 (agent exclusivity routing PHONE <-> dialer <-> two queues <-> manual dialer, under a per-agent advisory lock) is done as well, so the deployment gate for more than one replica is closed. The remaining windows (scheduled-callback gate without a reservation, agent outbound call and direct transfer outside the lock, listed in `documentation/tech/04-backend.md` section 4.6) do not depend on the replica count - they exist with a single instance too - and are tracked as follow-ups BE-230b-d (working names; final numbers are assigned by the TASKS update).
+
+**Distributed locks (ShedLock, BE-171/BE-172).** Every `@Scheduled` method runs on every backend instance, so with
+more than one replica the singleton jobs are serialized through the platform table `shedlock` (V149, no RLS, no
+`tenant_id`) using `@SchedulerLock` (Spring AOP advisor around the method, DB-clock based `usingDbTime()`; configuration
+in `infrastructure/config/ShedLockConfig`). All 25 `@Scheduled` methods are classified as S (singleton, ShedLock), I
+(per instance) or T (shardable per tenant/campaign/queue, BE-173): 23 are S, 2 are T (dialer/routing agent polling,
+deliberately without `@SchedulerLock`: per-campaign / per-queue exclusion since BE-173, see below), none is I. Lock names follow `<Class>_<method>`; e-mail polling takes one lock per tenant
+mailbox (`EmailPolling_pollInbox_<tenantId>`). `lockAtMostFor` is a crash safety net, not a run-time limit, so every
+job must stay idempotent when a lock expires mid-run; `lockAtLeastFor` caps the cross-instance cadence and must stay below the job interval (~0.75-0.8x for short intervals; 10 min for the daily crons, to absorb JVM clock skew between nodes). Details, per-job values and the idempotency audit:
+**Per-campaign / per-queue exclusion (BE-173).** The dialer and routing loops may run on several instances at once, for
+DIFFERENT campaigns/queues, never for the same one. Dialer: `pg_try_advisory_xact_lock(namespace, hashtext(campaignId))`
+(two-int form, key space disjoint from the existing `bigint` advisory locks; registry in `infrastructure/lock/AdvisoryLockKeys`)
+taken in the SHORT claim transaction (agent still free + contact `FOR UPDATE SKIP LOCKED` -> conditional `DIALING`); it is
+released at commit, BEFORE the telephony call, and is PgBouncer-transaction-mode safe. The campaign lock orders work and avoids redundant effort; correctness comes from `SKIP LOCKED`, the conditional
+`DIALING` write, the per-agent advisory lock (same key as `assignIfQueued`) with a re-check of "agent still free"
+(`campaign_contact.dialing_agent_id`, V151) and the Redis `SET NX dialer:agent:<id>` token (60 s). Orphaned `DIALING`
+records are reaped by `OrphanedDialingReaper`. Agent exclusivity between two queues and between routing and the dialer (BE-230): PHONE routing
+takes the same per-agent advisory lock (bounded by `agent-assignment.lock-timeout-ms`) and re-verifies the agent's voice load under it
+(one shared predicate, `OccupiedSlot.VOICE_LOAD_CONDITION_SQL`); the manual dialer takes the same claim, the callback executor a lock + check gate.
+Paths deliberately outside the lock (direct transfer, agent-initiated outbound, the callback gap) are listed in `documentation/tech/04-backend.md` section 4.6. Routing: ShedLock `RoutingQueue_<queueId>` (programmatic,
+`RoutingQueueLock`) around the queue's "pick agent + conditional write" step, because the routing pass is deliberately not one
+transaction. A pass that finds the lock busy is skipped and counted in the Micrometer counter `scheduler.lock.skipped`
+(tag `type=dialer|routing`, no tenant/campaign/queue tags - unbounded cardinality).
+
+`documentation/tech/04-backend.md` §4.6. The manual ETL trigger takes the same lock as the scheduled contact cycle (409 `ETL_SYNC_IN_PROGRESS` when busy). Known limits: a lock that expires mid-cycle can briefly allow two ClickHouse writers (`argMax` by write time, tracked as debt); instance-local state read by other instances (`WaitTimeEstimationServiceImpl`) is tracked in BE-179.
 
 ---
 
@@ -1195,6 +1412,9 @@ interface TelephonyAdapter {
 > `ChannelAdapter` Java interface spanning telephony/email/social; each channel has its own
 > adapter shape. See §3.4.
 
+> **Later ADRs:** ADR-09…ADR-13 (EPIC-28, plugins) and **ADR-14** (WebSocket delivery across backend
+> instances, EPIC-33 / BE-174, *Accepted — option B*) are recorded in §11.14.
+
 ---
 
 ## 10. Risks and Mitigations
@@ -1243,7 +1463,7 @@ interface TelephonyAdapter {
 |-------|-----------|----------------|----------------|
 | Frontend framework | Angular | ^21.2.0, standalone components, no NgModules | |
 | Frontend language/tooling | TypeScript ~5.9.2, RxJS ~7.8.0, `@jsverse/transloco` ^8.3.0, Vitest, ESLint+Prettier | | |
-| Backend runtime | Java + Spring Boot | Java 21, Spring Boot 3.3.5 | Maven multi-module (`backend/pom.xml` + `backend/app`) |
+| Backend runtime | Java + Spring Boot | Java 25, Spring Boot 4.0.x (Spring 7, Security 7, Hibernate 7.2, Jackson 3) | Maven multi-module (`backend/pom.xml` + `backend/app`) |
 | Backend libs | JJWT (RS256), MapStruct, Lombok, springdoc-openapi, Resilience4j (where used), Caffeine | | |
 | AI / Voicebot service | Python + FastAPI + Uvicorn | `voicebot/` | Whisper (ASR), Anthropic/OpenAI SDKs (summaries), `aio_pika`, `pydantic-settings` |
 | Relational database | PostgreSQL | 16 (alpine) | Flyway `V001`-`V073+`, RLS |
@@ -1899,6 +2119,74 @@ implementation of "how is `entryPoint.onXxx` actually invoked" would be replaced
 RPC call into a sidecar/container, with `PluginContext` calls proxied the same way
 `TelephonyAdapter` (ADR-05) abstracts the provider underneath a stable interface.
 
+**Addendum — several backend instances (BE-178, EPIC-33).** In-process means the runtime (`PluginRegistry`,
+`PluginRuntimeManager` handles/ClassLoaders, circuit-breaker state) is per instance. The database stays the source of
+truth (`tenant_plugin_installation.enabled`, `plugin_version.status`); every instance converges its own memory by (1)
+Redis pub/sub hints on `cc:plugin:sync:<env>` published after the DB commit (`INSTALLATION_CHANGED`, `VERSION_REVOKED`,
+`CIRCUIT_OPENED/CLOSED`; the receiver re-reads the DB, so loss/duplication/reordering is harmless), (2) a periodic
+per-instance reconciliation against the DB — deliberately without ShedLock, because it reconciles each instance's own
+memory — also run on every (re)subscription, and (3) lazy loading in the invocation path (RabbitMQ consumer; the
+latency-budgeted blocking paths only trigger a background sync). The `REVOKED` kill switch is applied on every instance in
+tens of milliseconds normally and within one reconciliation interval (default 30 s) if the event is lost. The circuit
+breaker keeps a local counter (no Redis round-trip on the 2 s `PRE_CONTACT_CONNECT` path) and propagates the OPEN/CLOSED
+state. Hardening after code review: each installation's state changes run under a per-installation lock with a fresh DB read
+inside it (a stale snapshot never resurrects a disabled plugin); event pairs (tenantId, installationId) are verified
+against the local handle; revocation requires DB confirmation (unknown version = ignored, DB outage = unload with a
+TTL-bounded block only); the slow `onDeactivate` phase of a revocation runs in parallel and the fast unload path of
+events never queues behind loads. BE-245: the envelopes are HMAC-signed with the SAME secret and mechanism as the
+`cc:ws:*` channels (no new variable; a missing secret blocks the prod start), and an administrator's change of
+`installationConfig` reloads the plugin on every instance (configuration fingerprint in the handle, repaired by the
+reconciliation if the event is lost). Details: `documentation/tech/04-backend.md` §4.9.
+
+**Addendum (BE-244, executor model and lifecycle quarantine).** The runtime sync uses five single-purpose executors so that no
+kind of work can starve another: `event` (fast unload part of an event), `load` (priority path: the reload an event asked for
+— an `enable` or version change no longer waits behind a full reconciliation pass, which takes minutes with many JARs),
+`bulk` (periodic reconciliation, one thread), `asset` (the lazy load behind the PUBLIC asset endpoint, with a global token
+bucket in front of the tenant scan) and `revoke` (kill switch phase 1). A full queue never loses state: it is counted
+(`plugin.sync.dropped{reason}`), logged, and the DB-driven reconciliation catches up. `unload` now detaches AND disposes the
+old instance under one per-installation `KeyedLocks` lock, so a later `load` of the same installation cannot overtake it; the
+kill switch (`unloadByVersion`) stays two-phase and lock-free. An `onActivate` that times out leaves an unstoppable thread
+(the in-process model has no hard kill, as ADR-09 states), so the installation is quarantined (TTL, doubling on repeats,
+keyed to the version and configuration it hung with) instead of retried in a loop, orphans are counted
+(`plugin.lifecycle.orphaned`), and pool saturation is told apart from a plugin timeout (never quarantines the victim).
+This bounds, but does not remove, the residual risk ADR-09 accepts: a hostile plugin can still burn lifecycle threads once per
+(version, configuration, TTL) per instance.
+
+**Addendum (BE-244 review, orphaned threads).** Two limits tighten that residual risk. (1) *Revocation of the context:* every
+loaded instance has a one-way `PluginRevocation` flag shared by its `PluginContext`s and the clients/config/logger they hand
+out; it is set BEFORE the class loader is closed (unload, kill switch phase 1, timeout of a callback) and every platform API
+reachable from plugin code checks it, so an orphaned thread of a revoked or timed-out plugin can no longer touch the tenant's
+data, egress or decrypted secrets (it cannot be stopped, but it is cut off). (2) *Bounded orphans:* orphans are counted per
+(tenant, plugin) and globally, keyed independently of the configuration fingerprint, so an administrator changing the
+configuration cannot mint fresh attempts; past `plugins.lifecycle.max-orphans-per-plugin` (2) the plugin's `load` is refused
+without touching the pool (the global cap only refuses plugins that already have an orphan), and a hanging `onDeactivate`
+quarantines the installation like `onActivate` does. The residual risk is now: a hostile plugin can burn at most
+`max-orphans-per-plugin` lifecycle threads per instance until they really return. The invariant "a load starts only after the
+old instance was disposed" holds for `unload` but deliberately not for the REVOKED path (the kill switch never waits); the old
+instance is already cut off by its revocation flag. Also: one hanging installation can no longer starve the event executor
+(coalescing key held to the end of the task), and the lock hierarchy tenant -> installation -> load is documented in
+`KeyedLocks`. Details: `documentation/tech/04-backend.md` §4.9.
+
+**Addendum (BE-246, owner decisions of 2026-11-28).** (a) The circuit breaker now half-opens: after
+`plugins.circuit-breaker.open-ttl` (default 60 s) an open circuit — local or opened remotely — lets exactly ONE probe call per
+instance through; a success closes it (and propagates `CIRCUIT_CLOSED`), a failure reopens it with a fresh TTL (and propagates
+`CIRCUIT_OPENED`). Half-open never applies to `REVOKED`/the kill switch. The circuit state is still NOT restored from
+`health_status=DEGRADED` in the database (decision of round 80 confirmed): a restart starts closed. (b) The JAR is verified
+against `plugin_version.checksum_sha256` before it is loaded (mismatch = refusal), the handle remembers the verified checksum, and
+the reconciliation reloads a plugin whose version row was overwritten in place (catalog checksum changed) or whose local copy
+changed (stat pre-check, hash only on a changed stat). (c) The public `PluginAssetController` lazily loads an installation this
+instance has not reconciled yet (bounded wait, 503 + `Retry-After` on timeout, negative cache and an in-flight cap against id
+scans, plus a cap on HTTP threads waiting for the same slow load) instead of answering 404. (d) Rolling deploy from a version without the sync listener is a documented procedure
+(`DEPLOYMENT.md`), not an envelope-versioning feature: the old instance catches up by reconciliation (<= 30 s) or at restart.
+(e) Review hardening: half-open is an explicit contract — `tryAcquire` returns a permit carrying a probe token, `isOpenReadOnly`
+reads without side effects, callers release the probe in a `finally`, and only the call that holds the token decides the probe
+(a stale in-flight result neither closes nor reopens the circuit, so a partially failing plugin cannot flap it). The open TTL carries
+a +/-10% jitter, and since each instance holds its own lease at most N probes (N = instances) run per TTL after a shared opening,
+not one globally; that is accepted (a failed probe re-publishes `CIRCUIT_OPENED`, which renews the TTL elsewhere, so there is no
+cascade). A reload caused by a changed JAR/version/configuration first downloads and verifies the new JAR and only then unloads the old
+instance: on a mismatch the old handle keeps serving (WARN, `plugin.sync.reload.refused`, backoff), whereas `REVOKED`/disable still
+unload at once.
+
 ### ADR-10: Event-Driven Extension Points Over a Generic Interceptor Chain
 
 **Decision:** a fixed, versioned set of named extension points (`PRE_CONTACT_CONNECT`,
@@ -1973,6 +2261,150 @@ the full RLS treatment from §4.1.
 **Consequences:** a single buggy or malicious plugin *version* can be globally revoked
 (ADR-11/§11.11) without per-tenant cleanup, while each tenant's choice to install/configure/
 enable it remains fully isolated and independently auditable.
+
+### ADR-14: WebSocket Delivery Across Backend Instances — Redis Pub/Sub Fan-out into the Local Simple Broker (Accepted); RabbitMQ STOMP Relay as the Escalation Path
+
+> Numbered after ADR-13 and recorded here (next to ADR-09…ADR-13); it is a platform-wide decision of EPIC-33
+> (ticket BE-174), not a plugin decision. Spike code/method/raw numbers:
+> `documentation/tech/adr-14-ws-broker-spike.md`.
+
+**Status:** **Accepted (owner, 2026-11-13) — option B.** This deviates from the default originally assumed in BE-175/BE-176
+(RabbitMQ STOMP relay); the relay option stays fully specified below as the escalation path.
+
+**Context.** `WebSocketConfig` uses `enableSimpleBroker("/topic", "/user")`: an in-memory broker per JVM.
+`WebSocketEventBroadcasterImpl` (the only user of `SimpMessagingTemplate`; verified by grep) therefore reaches only
+the sessions connected to the instance that called it, which blocks running more than one replica (§8.6 gate: more than
+1 replica only after BE-175 and BE-179). Today's destinations: `/topic/user/{userId}/events` (unicast — *not* a
+`/user/...` destination), `/topic/tenant/{tenantId}/agents`, `/topic/tenant/{tenantId}/supervisor`
+(+ `/supervisor/metrics`). Target scale (PRD NFR-P05, ADR-03): ~100 agents x ~50 tenants = **~5,000 sessions**, 2–5 instances.
+
+**Finding F-1 (existing defect, independent of the broker choice).** There is **no SUBSCRIBE authorization**:
+`WebSocketAuthInterceptor` acts only on CONNECT and the `@SubscribeMapping("/topic/...")` in `WebSocketController` is
+never invoked for broker destinations (and only logs). Reproduced in the spike with the production-equivalent
+setup (SimpleBroker + CONNECT-only auth): an `AGENT` of tenant 1 subscribed to `/topic/**`, `/topic/tenant/*/agents`
+and `/topic/user/{otherUser}/events` (Ant patterns are honoured by the simple broker) **and received tenant 2's and another
+user's events**. This is fixed independently of the broker choice in ticket **BE-229** (P0, SUBSCRIBE allow-list + SEND control; requirement R1).
+
+**Options.**
+
+| Criterion | A: `enableStompBrokerRelay` -> RabbitMQ `rabbitmq_stomp` | B: Redis pub/sub fan-out into the local SimpleBroker | C: separate WS gateway service |
+|---|---|---|---|
+| Unicast to one agent | works; `/user/queue/...` also works across instances only with `setUserDestinationBroadcast` (verified), but leaks one **durable** queue per session (below); `/topic/user.{id}.events` works | works with today's `/topic/user/{id}/events` (every instance receives it, only the owner has a session); `convertAndSendToUser` across instances not supported (unused by the app) | same as A or B inside the gateway |
+| `/topic` broadcast | native | native | native |
+| Destination names | **must change**: RabbitMQ rejects `/` inside a topic name (`'/user/…/events' is not a valid topic destination`); dots required -> FE + BE rename | unchanged | unchanged or renamed |
+| Authentication (inbound interceptor) | stays in the app (verified: CONNECT + SUBSCRIBE interceptor runs before the relay) | stays | moves/duplicates in gateway (JWT validation twice) |
+| Per-tenant subscription authorization | app allow-list is **mandatory**: the broker itself honours `#`/`*` (raw STOMP client subscribed `/topic/#` and received other tenants' events); STOMP port must never be reachable by clients | app allow-list mandatory too (simple broker honours Ant patterns, F-1) | in gateway |
+| Latency (light load, 100 msg/s) | p50 5.8 / p95 16.3 ms (+2.8 / +7.8 ms vs. local) | p50 9.7 / p95 30.5 ms (untuned Lettuce listener; same order of magnitude) | extra hop |
+| Broker restart | **all sessions dropped**; recovery 38.9 s (broker boot ~25–35 s) + reconnect storm: 11,155 closes / 500 sessions | no session drop; events lost only during the gap (at-most-once, consistent with FE-152) | gateway restarts drop sessions |
+| Resources at 500 sessions | 502 TCP conns + 502 channels, **1,004 queues/consumers**, ~10k Erlang procs, ~1 fd/session, +240–290 MB RAM, ~77 % of one core at 5.1k deliveries/s | Redis: 5 connections, ~4 MB, ~1.4 % CPU | new deployable + still needs A or B behind it |
+| Ops cost | plugin on all nodes, `cc_relay` user/vhost, TLS on 61613, `nofile` raise, memory sizing, FE rename | none new (spring-data-redis already present) | highest (new service, CI/CD, scaling) |
+| Custom code | ~config only | ~150 LOC (publisher + subscriber + metrics) | large |
+| Presence events (BE-210) | unchanged (verified) | unchanged | must move into the gateway |
+
+**Spike results** (single host, 4 vCPU, everything incl. RabbitMQ/Redis and 500 simulated clients on one machine and one
+JVM, so absolute latencies are pessimistic and tails are harness-bound; Spring Boot 3.3.5, RabbitMQ 3.13.7; 2 app instances,
+500 sessions = 10 tenants x 50, 250 per instance, each tenant 10 events/s to its topic (fan-out 50) + 100 unicasts/s, publishers alternate
+instances so ~50 % of deliveries cross instances, 60 s):
+
+| Scenario | Deliveries (expected/received) | p50 | p95 | p99 | max |
+|---|---|---|---|---|---|
+| Today: 1 instance, SimpleBroker (baseline) | 314,160 / 314,160 | 50.9 ms | 204.8 ms | 431.5 ms | 972 ms |
+| A: relay, 2 instances | 285,550 / 285,600 (0 lost) | 137.0 ms | 390.5 ms | 527.1 ms | 883 ms |
+| A, same-instance vs cross-instance deliveries | 142.7k / 142.9k | 137.8 / 136.0 ms | 392.7 / 388.6 ms | 525.8 / 528.2 ms | – |
+| B: Redis fan-out, 2 instances | 312,120 / 312,120 | 34.5 ms | 402.8 ms | 946.2 ms | 1,813 ms |
+| Light load (100 unicast/s): local / A / B | 3,010 / 3,130 / 3,010, 0 lost | 3.0 / 5.8 / 9.7 ms | 8.5 / 16.3 / 30.5 ms | 14.4 / 25.5 / 58.7 ms | – |
+
+Delivery A -> B for `/topic/...` (and `/user/queue/events` with `setUserDestinationBroadcast`) was confirmed, cross-tenant
+subscriptions were denied by the allow-list (cross-tenant, cross-user, `#`, `*`, `tenant.#`, legacy slash names, relay-internal
+topics), presence events (`SessionConnectedEvent` with principal, `SessionSubscribeEvent`, `SessionDisconnectEvent`, also on TCP abort) fire
+**on the instance holding the WebSocket, never on the other** — the relay only changes the app<->broker leg, the browser's
+socket still terminates in the app (so the BE-174 premise that CONNECT/DISCONNECT become visible only to the broker does not hold).
+Under A at 500 sessions: broker RAM 161 MB idle -> 201 MB (sessions, no traffic) -> 397–449 MB (under load); with the container's default
+`nofile`=1024 the broker reports `sockets_total`=832, i.e. a hard ceiling of ~830 sessions (500 sessions used 549 fds).
+Extrapolation to 5,000 sessions: ~5,000 connections, ~10,000 queues, ~100k Erlang processes, +0.4–2.9 GB RAM (0.08 MB/session idle … 0.57 MB/session
+under load) against a 1.6 GB high watermark of a 4 GB node (DEPLOYMENT §20), where hitting the watermark **blocks publishers of the business
+queues too**. Not measured beyond 500 sessions (single 4-core host shared with other workloads); to be verified in BE-184/BE-175.
+
+**Decision (accepted by the owner, 2026-11-13).** Adopt **Option B** for the current scale: keep `SimpleBroker` per instance, publish every WebSocket event once to
+a Redis pub/sub channel and have every instance re-inject it into its local broker (sessions are always local to one instance). Reasons:
+(1) no session loss when the infrastructure restarts (A: 500 sessions x ~22 reconnects each during a 35 s broker restart; Redis blips are invisible to sockets);
+(2) zero new infrastructure and no destination rename or FE change, so BE-175 shrinks and FE-155 becomes independent;
+(3) WS fan-out (~5k deliveries/s at 500 sessions, ~50k at 5,000) stays off the RabbitMQ nodes that carry routing/telephony events — under A a
+WS-induced memory alarm would stall contact routing; under B the extra Redis load is ~1 % CPU;
+(4) A's per-session cost (2 queues, 1 TCP connection, ~1 fd) and operational surface (plugin, TLS, ulimits, vhost/permissions, `/user/queue` leak) buys nothing the app uses today:
+no `convertAndSendToUser` across instances, no replay, no durable user queues;
+(5) presence (BE-210/BE-217) and the `WebSocketAuthInterceptor` stay untouched.
+**C is deferred**: it still needs A or B behind it and adds a service to deploy; revisit when WS-tier deploys dropping sessions or connection counts justify a separate tier.
+**Escalate to A** if any of: > ~10 instances or > ~20k sessions (B fans every message into every instance); a need for delivery guarantees/replay or durable per-user queues;
+total WS publish rate > ~2,000 msg/s (each instance would ingest all of it); multi-datacentre WS. If the owner prefers A now, apply the "A requirements" below.
+
+**Consequences.** At-most-once delivery (as today; resync on reconnect is FE-152/FE-155). Every instance receives every WS event (N x fan-in; trivial at
+~500 publishes/s). Redis becomes a runtime dependency of event delivery (it already is for presence, ShedLock §8.6, caches): publish failures fall back to
+local-only delivery with a metric. Rolling deployments drop sockets of the restarted instance exactly as today. `convertAndSendToUser` must not be used for cross-instance
+unicast (documented rule: unicast = `/topic/user/{id}/events` through the broadcaster).
+
+**Requirements for BE-175 (Option B).**
+- **R1 (P0, owned by BE-229, delivered in parallel with/ahead of BE-175, not part of BE-175):** SUBSCRIBE allow-list in the inbound interceptor — only `/topic/user/{ownUserId}/events`, `/topic/tenant/{ownTenantId}/agents`,
+  `/topic/tenant/{ownTenantId}/supervisor[/metrics]` (SUPERVISOR/ADMIN only), strict regex with UUIDs (no `*`, `**`, `?`, `{`, `#`); everything else (including `/app/**` and `/user/**` unless justified) -> ERROR + close;
+  negative tests (cross-tenant, cross-user, patterns, role). Replace the no-op `@SubscribeMapping`.
+- `WebSocketEventBroadcasterImpl` publishes an envelope {destination, JSON payload, tenantId, originInstance, ts} to one Redis channel (single choke point; keep method contracts and the
+  swallow-and-log error handling); a `RedisMessageListenerContainer` subscriber (reconnect/resubscribe built in) calls `SimpMessagingTemplate.convertAndSend` locally with the same content type; bounded hand-off + drop counter instead of unbounded buffering;
+  accept only the three known destination prefixes from the channel.
+- On publish failure: deliver locally and count it; no double delivery when publish succeeded. Metrics `ws.fanout.{published,received,dropped,local_fallback}`; Redis listener state in `/actuator/health`.
+- Verify Redis `client-output-buffer-limit pubsub` (default 32mb/8mb/60 s) in compose/DEPLOYMENT; channel name from config, no secrets involved.
+- Keep `/topic/**` destinations, `/app/ping`, heartbeat and `AgentPresenceEventListener` unchanged; remove the `/user` simple-broker prefix only if the PONG `@SendToUser` is deliberately dropped or moved to `/topic/user/{id}/events` (the FE does not subscribe to `/user/events` today).
+- BE-176: 2 Spring contexts + Redis (+ Postgres) Testcontainers; A->B delivery for user and tenant topics; tenant isolation negatives; events from ShedLock jobs reach sessions on every instance; Redis restart -> sessions stay connected, delivery resumes; presence events local to the holding instance.
+- Load check in BE-175/BE-184: 500 sessions at 10 events/s/tenant (this ADR's profile) and a 5,000-session extrapolation run.
+
+**A requirements (only if the owner selects the relay).** `reactor-netty-http` dependency (absent today — `enableStompBrokerRelay` fails at start with "No compatible version of Reactor Netty");
+`rabbitmq_stomp` in `enabled_plugins` on every node (compose local/local-demo via mounted `enabled_plugins`; DEPLOYMENT §20; Kubernetes statefulset config) and STOMP port 61613 reachable **only** from the app network (the broker enforces no
+destination ACL: raw STOMP `/topic/#` received other tenants); dedicated vhost (e.g. `/contact-center-ws`) and user `cc_relay` (no management tag) with least privilege — validated in the spike:
+configure `^(stomp-subscription-.*|events-user.*)$`, write `^(amq\.topic|amq\.default|stomp-subscription-.*|events-user.*)$`, read `^(amq\.topic|stomp-subscription-.*|events-user.*)$` — credentials only via `.env`/secret store
+(`websocket.relay.login/passcode`, set `setClientLogin/Passcode` and `setSystemLogin/Passcode`), never in the repo; TLS on the STOMP listener (61614) with a custom `ReactorNettyTcpClient` (`setTcpClient`), also to list several broker nodes;
+raise `nofile` for the RabbitMQ container/pods (>= 65,536; default 1024 caps at ~830 sessions) and size memory for ~0.6 MB/session or run a dedicated broker/vhost-isolated node for WS;
+rename destinations to `/topic/user.{userId}.events`, `/topic/tenant.{tenantId}.agents|supervisor|supervisor.metrics` (touch points: `WebSocketEventBroadcasterImpl`, `SupervisorMetricsService.METRICS_DESTINATION`, FE `websocket.service.ts`,
+`supervisor-metrics.service.ts`, `user-list.component.ts`, specs); for the rolling deploy rewrite legacy slash SUBSCRIBE destinations to the dotted form in the interceptor for one release (old FE builds would otherwise loop on ERROR);
+do **not** use `/user/queue/...` (RabbitMQ `/queue/` queues are durable and not auto-deleted: 500 sessions left 500 queues behind) or, if unavoidable, inject `auto-delete:true` server-side; omit `setUserDestinationBroadcast/RegistryBroadcast` when `/user` is unused (verified to work when needed);
+heartbeats are passed through to the broker (a client that stops sending heartbeats is cut by the broker with "Connection to broker closed") — FE-155/FE-164 must keep `heartbeatOutgoing` alive in background tabs, set `setSystemHeartbeatSendInterval/ReceiveInterval` (10 s used in the spike);
+broker down: every session is closed and rejected until the relay reconnects (BrokerAvailabilityEvent false/true observed on both instances, 350 `MessageDeliveryException`s in 35 s) -> health indicator on `BrokerAvailabilityEvent`, rate-limited error logging, FE reconnect backoff with jitter **before** production (fixed 1 s produced ~320 reconnects/s), and the presence grace period (90 s) must stay above the broker restart time (~35 s measured);
+presence listeners must be idempotent (duplicate `SessionDisconnectEvent`s seen); BE-176 additionally covers the broker restart.
+
+**Owner decisions and open items.** Resolved 2026-11-13: (1) option B approved as the default for BE-175/BE-176; (2) R1 is shipped as its own P0 ticket BE-229. **Still open:** (3) Is ~5,000 sessions / 2–5 instances the right design envelope, and may BE-175 acceptance include a 5,000-session test? (4) For A: dedicated RabbitMQ (vhost-isolated node) for WS acceptable?
+
+**Implementation status (BE-175 ✅ / BE-176 ✅, 2026-11-14) — option B delivered.** Code: `infrastructure/websocket/*`
+(`WebSocketFanoutPublisher`, `WebSocketFanoutSubscriber`, `WebSocketLocalDispatcher`, `WebSocketFanoutMetrics`,
+`WebSocketFanoutProperties`, `WebSocketFanoutHealthIndicator`), `infrastructure/config/WebSocketFanoutConfig`,
+`security/StompDestinations`; `WebSocketEventBroadcasterImpl` is the single entry. Details in
+`documentation/tech/04-backend.md` §4.8.
+- *Container/executor (requirement (a)):* same `PubSubListenerContainer` + `PubSubListenerContainerSupervisor` pattern as
+  BE-179 (no autostart, recovery 5 s, supervisor backoff 1–30 s, so the app boots without Redis), but a **dedicated
+  instance** `wsFanoutListenerContainer` with ONE dispatch thread (the shared 2-thread container would reorder events of
+  one sender) and a larger bounded queue (8192; overflow = drop + `ws.fanout.dropped{reason=dispatch_queue_full}`), so a
+  burst of WS events cannot starve cache invalidations. The BE-179 container is `@Primary`.
+- *Duplicates from unlocked jobs (review M1):* "exactly once" holds for RabbitMQ events and ShedLock jobs. The only
+  job publishing to WebSocket without `@SchedulerLock` is `RoutingServiceImpl#pollAvailableAgents`; its periodic
+  QUEUE_AGENT_UPDATE snapshot goes through `sendToTenantAgentsOncePerWindow` (Redis `SET NX PX` gate, window = 0.8 x poll
+  interval, event-driven updates never gated), so each session gets one copy per interval.
+- *Channel/instance id (review S1/S2):* channel = `cc:ws:fanout:<environment>` (default first active profile); instance
+  id always carries a random per-process suffix. `/topic/user/{id}/events` envelopes are delivered only to users with a
+  local session, with the envelope tenant checked against the session principal. HMAC signing is a follow-up.
+- *Ordering:* `brokerChannel` is synchronous; reordering happened on `clientOutboundChannel`, now
+  `setPreservePublishOrder(true)` (per-session order end-to-end, cost to be measured in BE-184).
+- *RabbitMQ relay:* unchanged. The `cc.queue.ws-relay-*` queues have fixed names, i.e. competing consumers: each
+  event is consumed by one instance only, which publishes it through the broadcaster -> Redis -> all instances. No
+  duplicates arise, and per-instance (anonymous) queues, which WOULD multiply deliveries, were deliberately not introduced.
+- *Local delivery first:* the publishing instance delivers synchronously to its own broker (independent of Redis) and
+  the Redis hand-off is asynchronous (one ordered publisher thread, bounded queue 4096), so a hung Redis never stalls
+  RabbitMQ listeners, schedulers or request threads. After a failed publish the sender backs off
+  (`websocket.fanout.publish-backoff-ms`, 2 s) and drops/counts instead of piling up; no replay after recovery (at-most-once,
+  FE-152).
+- *Metrics:* `ws.fanout.published{topic}`, `ws.fanout.received{topic}`, `ws.fanout.delivered{origin=local|remote}`,
+  `ws.fanout.dropped{direction=publish|receive,reason}`, `ws.fanout.lag` (timer; clock skew between hosts shows up in
+  it), gauge `ws.fanout.publish.queue.size`; `/actuator/health` component `webSocketFanout` (always UP, `listening=false` =
+  local-only degraded mode). `local_fallback` from the requirements is `dropped{publish,redis_unavailable}`.
+- *Not done / open:* the 5,000-session test (open question 3 of the owner is still unanswered; BE-184), verification of
+  Redis `client-output-buffer-limit pubsub` in compose/DEPLOYMENT, and the unicast `/topic/user/{id}/events` is delivered to
+  every instance (N x fan-in, as accepted in the Decision). The `/user` simple-broker prefix stays (PONG `@SendToUser`).
 
 ### 11.15 Risks and Mitigations (RT-09 through RT-14)
 

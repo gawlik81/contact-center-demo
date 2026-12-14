@@ -12,10 +12,11 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.domain.websocket.WebSocketEvent;
 import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -106,6 +107,9 @@ class SupervisorMetricsService {
      * <p>Disconnected supervisor automatycznie przestaje otrzymywać eventy – STOMP
      * w Spring usuwa subskrypcje przy rozłączeniu klienta.
      */
+    @SchedulerLock(name = "SupervisorMetricsService_broadcastMetrics",
+            lockAtMostFor = "PT15S",
+            lockAtLeastFor = "PT3S")
     @Scheduled(fixedRate = 5000)
     @Transactional(readOnly = true)
     public void broadcastMetrics() {
@@ -431,7 +435,7 @@ class SupervisorMetricsService {
 
                     JsonNode node = objectMapper.readTree(raw);
                     JsonNode tenantIdNode = node.get("tenant_id");
-                    if (tenantIdNode != null && tenantIdStr.equals(tenantIdNode.asText())) {
+                    if (tenantIdNode != null && tenantIdStr.equals(tenantIdNode.asString())) {
                         count++;
                     }
                 } catch (Exception e) {
@@ -535,15 +539,8 @@ class SupervisorMetricsService {
                 Instant.now()
         );
         try {
-            // Używamy bezpośrednio SimpMessagingTemplate przez broadcaster
-            // WebSocketEventBroadcaster nie ma dedykowanej metody dla /supervisor/metrics,
-            // dlatego przekazujemy event na dokładny destination przez sendToTenantSupervisors.
-            // Uwaga: sendToTenantSupervisors wysyła na /topic/tenant/{id}/supervisor,
-            // a metryki trafiają na /topic/tenant/{id}/supervisor/metrics – różne sub-topici.
-            // Używamy własnej wysyłki przez SimpMessagingTemplate wstrzykniętego pośrednio.
-            // W architekturze projektu WebSocketEventBroadcaster owrapowuje SimpMessagingTemplate,
-            // ale nie udostępnia go publicznie. Wysyłamy więc zdarzenie na /supervisor
-            // z eventType=SUPERVISOR_METRICS, aby frontend mógł odfiltrować po typie.
+            // Metryki idą tym samym tematem co pozostałe zdarzenia supervisora (/supervisor, eventType=SUPERVISOR_METRICS);
+            // od BE-175 broadcaster rozsyła je do sesji na wszystkich instancjach (job ma ShedLock, więc raz na interwał).
             webSocketEventBroadcaster.sendToTenantSupervisors(tenantId, event);
             log.trace("[SupervisorMetrics] Metryki wysłane do tenanta {}: agenci={}, kolejki={}",
                     tenantId, payload.agents().size(), payload.queues().size());

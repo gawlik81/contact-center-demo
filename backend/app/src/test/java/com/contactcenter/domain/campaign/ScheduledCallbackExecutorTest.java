@@ -6,7 +6,12 @@ import com.contactcenter.domain.user.UserService;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.security.TenantContext;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -65,6 +71,12 @@ class ScheduledCallbackExecutorTest {
     @Mock
     private ValueOperations<String, String> valueOps;
 
+    @Mock
+    private LockSkipMetrics lockSkipMetrics;
+
+    @Mock
+    private ProgressiveDialerService progressiveDialerService;
+
     @InjectMocks
     private ScheduledCallbackExecutor executor;
 
@@ -86,6 +98,9 @@ class ScheduledCallbackExecutorTest {
 
         // Redis – domyślnie skonfigurowane ValueOperations
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
+
+        // BE-230 P1: by default the agent holds no voice load
+        when(campaignContactRepository.checkAgentVoiceFree(any(), any(), any())).thenReturn(AgentGate.FREE);
     }
 
     @AfterEach
@@ -251,6 +266,114 @@ class ScheduledCallbackExecutorTest {
     }
 
     // =========================================================================
+    // BE-230 P1: agent AVAILABLE per status, ale z obciążeniem głosowym (lock + check) -> PENDING
+    // =========================================================================
+
+    private void givenDueAgentCallbackWithAvailableAgent(ScheduledCallback callback) {
+        when(tenantService.getActiveTenants()).thenReturn(List.of(activeTenant));
+        when(callbackRepository.findDueCallbacks(eq(TENANT_ID), anyInt())).thenReturn(List.of(callback));
+        when(callbackRepository.updateStatusIfPending(eq(CALLBACK_ID), eq(TENANT_ID), eq("PROCESSING"))).thenReturn(1);
+        when(userService.findAgentByIdAndTenantId(AGENT_ID, TENANT_ID)).thenReturn(java.util.Optional.of(
+                AppUser.builder().id(AGENT_ID).tenantId(TENANT_ID).status(AppUser.UserStatus.AVAILABLE).build()));
+    }
+
+    @Test
+    @DisplayName("BE-230: agent AVAILABLE, ale z otwartym połączeniem głosowym → callback wraca do PENDING, kampania nietknięta")
+    void executeScheduledCallbacks_agentHoldsVoiceLoad_callbackRevertedToPending() {
+        ScheduledCallback callback = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, "+48123456789");
+        givenDueAgentCallbackWithAvailableAgent(callback);
+        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID)).thenReturn(AgentGate.BUSY);
+
+        executor.executeScheduledCallbacks();
+
+        verifyNoInteractions(telephonyAdapter);
+        verify(campaignContactRepository, never()).markAsDialingForCallback(any(), any(), any());
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "PENDING", TENANT_ID);
+        verify(lockSkipMetrics).recordAgentContention(LockSkipMetrics.SOURCE_CALLBACK);
+    }
+
+    @Test
+    @DisplayName("BE-230 S5: lock agenta niedostępny w limicie czasu → callback wraca do PENDING, metryka lock_timeout")
+    void executeScheduledCallbacks_agentLockTimeout_callbackRevertedToPending() {
+        ScheduledCallback callback = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, "+48123456789");
+        givenDueAgentCallbackWithAvailableAgent(callback);
+        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID)).thenReturn(AgentGate.LOCK_TIMEOUT);
+
+        executor.executeScheduledCallbacks();
+
+        verifyNoInteractions(telephonyAdapter);
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "PENDING", TENANT_ID);
+        verify(lockSkipMetrics).recordAgentSkipped(LockSkipMetrics.SOURCE_CALLBACK, LockSkipMetrics.REASON_LOCK_TIMEOUT);
+        verify(lockSkipMetrics, never()).recordAgentContention(any());
+    }
+
+    @Test
+    @DisplayName("BE-237: cofniecie callbacku (agent zajety) loguje na DEBUG (nie INFO) i zwieksza metryke contention przy kazdym ticku")
+    void executeScheduledCallbacks_repeatedBackOff_debugLogAndMetric() {
+        ScheduledCallback callback = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, "+48123456789");
+        givenDueAgentCallbackWithAvailableAgent(callback);
+        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID)).thenReturn(AgentGate.BUSY);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(ScheduledCallbackExecutor.class);
+        Level previous = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            executor.executeScheduledCallbacks();
+            executor.executeScheduledCallbacks();
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previous);
+        }
+
+        List<ILoggingEvent> backOffs = appender.list.stream()
+                .filter(e -> e.getFormattedMessage().contains("cofam callback")).toList();
+        assertThat(backOffs).hasSize(2).allMatch(e -> e.getLevel() == Level.DEBUG);
+        verify(lockSkipMetrics, times(2)).recordAgentContention(LockSkipMetrics.SOURCE_CALLBACK);
+    }
+
+    @Test
+    @DisplayName("BE-237 D6: wyjatek w bramce nie przerywa partii - callback wraca do PENDING (WARN), kolejny jest realizowany, Twilio nie ruszone dla pierwszego")
+    void executeScheduledCallbacks_gateThrows_revertsToPendingAndContinuesBatch() {
+        UUID secondId = UUID.randomUUID();
+        UUID secondAgent = UUID.randomUUID();
+        ScheduledCallback first = buildCallback(CALLBACK_ID, TENANT_ID, AGENT_ID, "+48123456789");
+        ScheduledCallback second = buildCallback(secondId, TENANT_ID, secondAgent, "+48123456780");
+        when(tenantService.getActiveTenants()).thenReturn(List.of(activeTenant));
+        when(callbackRepository.findDueCallbacks(eq(TENANT_ID), anyInt())).thenReturn(List.of(first, second));
+        when(callbackRepository.updateStatusIfPending(any(), eq(TENANT_ID), eq("PROCESSING"))).thenReturn(1);
+        AppUser available = mock(AppUser.class);
+        when(available.getStatus()).thenReturn(AppUser.UserStatus.AVAILABLE);
+        when(userService.findAgentByIdAndTenantId(any(), eq(TENANT_ID))).thenReturn(java.util.Optional.of(available));
+        when(campaignContactRepository.checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID))
+                .thenThrow(new IllegalStateException("db down"));
+        CallSession session = mock(CallSession.class);
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
+
+        executor.executeScheduledCallbacks();
+
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "PENDING", TENANT_ID);
+        verify(telephonyAdapter, times(1)).initiateCall(eq(TENANT_ID), any(), eq("+48123456780"), eq(secondAgent),
+                any(), eq(secondId));
+        verify(callbackRepository).updateStatus(secondId, "COMPLETED", TENANT_ID);
+    }
+
+    @Test
+    @DisplayName("BE-230: callback bez przypisanego agenta nie przechodzi przez bramkę wyłączności")
+    void executeScheduledCallbacks_callbackWithoutAgent_gateNotConsulted() {
+        ScheduledCallback callback = buildCallback(CALLBACK_ID, TENANT_ID, null, "+48123456789");
+        when(tenantService.getActiveTenants()).thenReturn(List.of(activeTenant));
+        when(callbackRepository.findDueCallbacks(eq(TENANT_ID), anyInt())).thenReturn(List.of(callback));
+        when(callbackRepository.updateStatusIfPending(eq(CALLBACK_ID), eq(TENANT_ID), eq("PROCESSING"))).thenReturn(1);
+
+        executor.executeScheduledCallbacks();
+
+        verify(campaignContactRepository, never()).checkAgentVoiceFree(any(), any(), any());
+    }
+
+    // =========================================================================
     // Test 6: Agent sticky BREAK → brak initiateCall, status wraca do PENDING
     // =========================================================================
 
@@ -353,6 +476,89 @@ class ScheduledCallbackExecutorTest {
     }
 
     // =========================================================================
+    // BE-266: nieznany wynik / awaria po udanym initiateCall nigdy nie cofa do re-dialu
+    // =========================================================================
+
+    private ScheduledCallback givenDueCampaignCallback() {
+        ScheduledCallback callback = buildCampaignCallback(CALLBACK_ID, TENANT_ID, AGENT_ID,
+                "+48123456789", CAMPAIGN_ID, RECORD_ID);
+        when(tenantService.getActiveTenants()).thenReturn(List.of(activeTenant));
+        when(callbackRepository.findDueCallbacks(eq(TENANT_ID), anyInt())).thenReturn(List.of(callback));
+        when(callbackRepository.updateStatusIfPending(eq(CALLBACK_ID), eq(TENANT_ID), eq("PROCESSING")))
+                .thenReturn(1);
+        when(userService.findAgentByIdAndTenantId(AGENT_ID, TENANT_ID))
+                .thenReturn(java.util.Optional.of(buildAvailableAgent(AGENT_ID, TENANT_ID)));
+        return callback;
+    }
+
+    @Test
+    @DisplayName("BE-266: awaria Redis PO udanym initiateCall -> callback COMPLETED, rekord 'may have been placed', nigdy revert/FAILED/PENDING")
+    void campaignCallback_redisFailsAfterSuccessfulCall_neverRevertsOrFails() {
+        givenDueCampaignCallback();
+        CallSession session = mock(CallSession.class);
+        when(session.getCallId()).thenReturn("CA_redis_down");
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
+        doThrow(new org.springframework.data.redis.RedisConnectionFailureException("redis down"))
+                .when(valueOps).set(anyString(), anyString(), anyLong(), any(TimeUnit.class));
+
+        executor.executeScheduledCallbacks();
+
+        verify(telephonyAdapter, times(1)).initiateCall(any(), any(), any(), any(), any(), any());
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "COMPLETED", TENANT_ID);
+        verify(callbackRepository, never()).updateStatus(eq(CALLBACK_ID), eq("FAILED"), any());
+        verify(callbackRepository, never()).updateStatus(eq(CALLBACK_ID), eq("PENDING"), any());
+        verify(campaignContactRepository, never()).revertDialingToCallback(any(), any(), any(), any());
+        verify(progressiveDialerService).releaseCallbackDialAfterMayHaveBeenPlaced(RECORD_ID, CAMPAIGN_ID, TENANT_ID);
+        verify(lockSkipMetrics).recordCallStateLost(LockSkipMetrics.SOURCE_CALLBACK);
+    }
+
+    @Test
+    @DisplayName("BE-266: bledny zapis COMPLETED po udanym polaczeniu nie cofa rekordu kampanii (zostaje reaperowi)")
+    void campaignCallback_completedWriteFailsAfterSuccessfulCall_doesNotRevert() {
+        givenDueCampaignCallback();
+        CallSession session = mock(CallSession.class);
+        when(session.getCallId()).thenReturn("CA_ok");
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any())).thenReturn(session);
+        doThrow(new IllegalStateException("db down"))
+                .when(callbackRepository).updateStatus(CALLBACK_ID, "COMPLETED", TENANT_ID);
+
+        executor.executeScheduledCallbacks();
+
+        verify(callbackRepository, never()).updateStatus(eq(CALLBACK_ID), eq("FAILED"), any());
+        verify(campaignContactRepository, never()).revertDialingToCallback(any(), any(), any(), any());
+        verify(progressiveDialerService, never()).releaseCallbackDialAfterMayHaveBeenPlaced(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("BE-266 R1: wyjatek runtime z initiateCall (wynik nieznany) -> callback FAILED, rekord 'may have been placed', BEZ revertDialingToCallback")
+    void campaignCallback_unknownOutcomeFromInitiateCall_noRedial() {
+        givenDueCampaignCallback();
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("connect timeout"));
+
+        executor.executeScheduledCallbacks();
+
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "FAILED", TENANT_ID);
+        verify(campaignContactRepository, never()).revertDialingToCallback(any(), any(), any(), any());
+        verify(progressiveDialerService).releaseCallbackDialAfterMayHaveBeenPlaced(RECORD_ID, CAMPAIGN_ID, TENANT_ID);
+        verify(lockSkipMetrics).recordCallOutcomeUnknown(LockSkipMetrics.SOURCE_CALLBACK);
+    }
+
+    @Test
+    @DisplayName("BE-266: TelephonyException (jednoznaczne odrzucenie) nadal cofa DIALING -> CALLBACK")
+    void campaignCallback_definiteRejection_stillRevertsToCallback() {
+        givenDueCampaignCallback();
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new TelephonyAdapter.TelephonyException("rejected"));
+
+        executor.executeScheduledCallbacks();
+
+        verify(callbackRepository).updateStatus(CALLBACK_ID, "FAILED", TENANT_ID);
+        verify(campaignContactRepository).revertDialingToCallback(eq(RECORD_ID), eq(CAMPAIGN_ID), eq(TENANT_ID), any());
+        verify(progressiveDialerService, never()).releaseCallbackDialAfterMayHaveBeenPlaced(any(), any(), any());
+    }
+
+    // =========================================================================
     // Test 9: Callback bez campaignId → backward compatible (brak zmian w DB kampanii)
     // =========================================================================
 
@@ -379,8 +585,10 @@ class ScheduledCallbackExecutorTest {
         // when
         executor.executeScheduledCallbacks();
 
-        // then – brak interakcji z campaignContactRepository
-        verifyNoInteractions(campaignContactRepository);
+        // then – brak zapisu DIALING w campaign_contact (BE-230: jedyna interakcja to bramka wyłączności agenta)
+        verify(campaignContactRepository).checkAgentVoiceFree(TENANT_ID, AGENT_ID, CALLBACK_ID);
+        verify(campaignContactRepository, never()).markAsDialingForCallback(any(), any(), any());
+        verifyNoMoreInteractions(campaignContactRepository);
 
         // Redis: brak kluczy dialer:callback-attempt (nie kampanijny)
         verify(valueOps, never()).set(contains("dialer:callback-attempt:"), any(), anyLong(), any());

@@ -74,6 +74,13 @@ Dane połączenia (do konfiguracji instalacji pluginu):
 
 ---
 
+**Wersja:** 1.4.0 — wymaga **JDK 25** (`maven.compiler.release=25`, bytecode major 69) oraz
+`plugin-sdk` zbudowanego na JDK 25 (Krok 0).
+
+**Zmiany w 1.4.0:** przebudowa na Javę 25, bez zmian funkcjonalnych. Wcześniej zainstalowane
+wersje pluginu (zbudowane na JDK 21) nadal działają na platformie; nowe kompilacje względem
+SDK wymagają javac 25.
+
 ## Krok 0 — zbuduj i zainstaluj `plugin-sdk` lokalnie
 
 Ten projekt zależy od `com.contactcenter:contact-center-plugin-sdk:1.0.0-SNAPSHOT`, który nie
@@ -108,7 +115,7 @@ projekt zawiera narzędzie replikujące dokładnie ten algorytm:
 
 ```bash
 java -cp target/classes com.acme.contactcenter.plugin.callresultdbsync.tooling.ChecksumTool \
-    target/customer-callresult-db-sync-plugin-1.2.0.jar
+    target/customer-callresult-db-sync-plugin-1.4.0.jar
 ```
 
 Wypisze 64-znakowy hex string.
@@ -125,7 +132,7 @@ mvn -q package
 Ponieważ checksum jest liczony z wyłączeniem wpisu manifestu, zmiana TYLKO tego pola nie
 zmienia hashu innych wpisów (klasy/zasoby pluginu są nieruszone między tymi dwiema budowami,
 więc checksum z kroku 2 wciąż jest poprawny). Wynikowy plik:
-`target/customer-callresult-db-sync-plugin-1.2.0.jar` jest gotowy do uploadu.
+`target/customer-callresult-db-sync-plugin-1.4.0.jar` jest gotowy do uploadu.
 
 > ⚠️ **Niedeterminizm budowy:** bajtowa reprodukowalność JAR-a jest zagwarantowana TYLKO między
 > budowami na tym samym środowisku (ta sama wersja JDK/Maven, ten sam OS) — inny JDK/Maven/OS
@@ -137,7 +144,7 @@ więc checksum z kroku 2 wciąż jest poprawny). Wynikowy plik:
 
 1. Zaloguj się jako `SUPERVISOR`/`ADMIN`, przejdź do **Ustawienia → Pluginy**
    (`/supervisor/settings/plugins`).
-2. Wgraj `customer-callresult-db-sync-plugin-1.2.0.jar` (drag&drop lub wybór pliku).
+2. Wgraj `customer-callresult-db-sync-plugin-1.4.0.jar` (drag&drop lub wybór pliku).
 3. Po statusie `VALIDATED` kliknij **Zainstaluj**, zatwierdź uprawnienia
    (`contact:read`, `db:egress:crm-demo-db:5432`).
 4. Skonfiguruj połączenie z bazą docelową — **patrz sekcja "Konfiguracja" poniżej**.

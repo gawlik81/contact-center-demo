@@ -4,6 +4,7 @@ import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.api.contact.dto.ContactTranscriptionResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.api.contact.dto.DispositionRequest;
 import com.contactcenter.api.contact.dto.UpdateContactRequest;
@@ -11,6 +12,7 @@ import com.contactcenter.api.dialer.dto.CreateInboundCallbackRequest;
 import com.contactcenter.api.dialer.dto.ScheduledCallbackResponse;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.contact.Contact;
+import com.contactcenter.domain.contact.ContactChannels;
 import com.contactcenter.domain.campaign.ScheduledCallback;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.campaign.ScheduledCallbackService;
@@ -128,6 +130,15 @@ public class ContactController {
         }
     }
 
+    private UUID parseMessageId(String messageId) {
+        try {
+            return UUID.fromString(messageId);
+        } catch (IllegalArgumentException e) {
+            throw new jakarta.persistence.EntityNotFoundException(
+                    "Wiadomość nie istnieje: podany identyfikator nie jest poprawnym UUID.");
+        }
+    }
+
     // =========================================================================
     // Lista kontaktów z paginacją i filtrami
     // =========================================================================
@@ -158,9 +169,9 @@ public class ContactController {
                      message = "status musi być jednym z: QUEUED, ACTIVE, ON_HOLD, COMPLETED, ABANDONED, TRANSFERRED")
             @RequestParam(required = false) String status,
 
-            @Parameter(description = "Filtr po kanale: PHONE, EMAIL, CHAT, SOCIAL")
-            @Pattern(regexp = "PHONE|EMAIL|CHAT|SOCIAL",
-                     message = "channel musi być jednym z: PHONE, EMAIL, CHAT, SOCIAL")
+            @Parameter(description = "Filtr po kanale: " + ContactChannels.FILTER_VALUES_DESCRIPTION)
+            @Pattern(regexp = ContactChannels.FILTER_REGEX,
+                     message = "channel musi być jednym z: " + ContactChannels.FILTER_VALUES_DESCRIPTION)
             @RequestParam(required = false) String channel,
 
             @Parameter(description = "Filtr od daty started_at (format YYYY-MM-DD, np. 2026-04-01)")
@@ -458,16 +469,51 @@ public class ContactController {
     }
 
     // =========================================================================
+    // Transcripts (BE-313)
+    // =========================================================================
+
+    @GetMapping("/{id}/transcriptions")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR', 'AGENT')")
+    @Operation(
+            summary = "Get all transcripts of a contact",
+            description = "Returns the transcripts of the contact, oldest first: the conversation with the voicebot "
+                          + "(speakers BOT and CUSTOMER) and the transcript of the recording (one segment without a "
+                          + "speaker). An AGENT may read only contacts assigned to them; a contact without an agent "
+                          + "is readable by SUPERVISOR and ADMIN only.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Transcripts (may be empty)"),
+                    @ApiResponse(responseCode = "401", description = "Not authenticated"),
+                    @ApiResponse(responseCode = "403", description = "Role not allowed"),
+                    @ApiResponse(responseCode = "404", description = "Contact not found"),
+                    @ApiResponse(responseCode = "409", description = "Contact is not assigned to this agent")
+            }
+    )
+    public ResponseEntity<List<ContactTranscriptionResponse>> getContactTranscriptions(
+            @Parameter(description = "Contact UUID", required = true)
+            @PathVariable String id
+    ) {
+        UUID contactId = parseContactId(id);
+        UUID tenantId = TenantContext.getTenantId();
+        UUID userId = TenantContext.getUserId();
+        boolean isAgent = currentUserIsAgent();
+        log.debug("[ContactController] Transcripts: contactId={}, tenant={}, isAgent={}", contactId, tenantId, isAgent);
+        return ResponseEntity.ok(contactService.getTranscriptions(contactId, tenantId, userId, isAgent));
+    }
+
+    // =========================================================================
     // Podgląd treści wiadomości email kontaktu
     // =========================================================================
 
     @GetMapping("/{id}/email-preview")
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR', 'AGENT')")
     @Operation(
-        summary = "Podgląd treści wiadomości email",
-        description = "Zwraca nagłówki i treść (HTML/text) pierwszej wiadomości email powiązanej z kontaktem. " +
-                      "Kontakt musi być kanałem EMAIL, w przeciwnym razie zwracany jest HTTP 400. " +
-                      "Dostępny dla wszystkich ról (ADMIN, SUPERVISOR, AGENT).",
+        summary = "Podgląd całej rozmowy e-mail kontaktu",
+        description = "Zwraca WSZYSTKIE wiadomości e-mail kontaktu (nagłówki, treść HTML/text, załączniki) " +
+                      "w kolejności chronologicznej (najstarsza pierwsza), max 100 najnowszych (pole truncated). " +
+                      "Każda wiadomość ma flagę emlAvailable - własne archiwum EML pobierane przez " +
+                      "GET /api/contacts/{id}/email-messages/{messageId}/eml. " +
+                      "Kontakt musi być kanałem EMAIL, w przeciwnym razie HTTP 400. " +
+                      "AGENT może przeglądać tylko własne kontakty (jak /recording); SUPERVISOR i ADMIN - wszystkie.",
         parameters = {
             @Parameter(
                 name = "id",
@@ -477,11 +523,12 @@ public class ContactController {
             )
         },
         responses = {
-            @ApiResponse(responseCode = "200", description = "Podgląd wiadomości email"),
+            @ApiResponse(responseCode = "200", description = "Podgląd rozmowy e-mail"),
             @ApiResponse(responseCode = "400", description = "Kontakt nie jest kanałem EMAIL"),
             @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
             @ApiResponse(responseCode = "403", description = "Brak uprawnień"),
-            @ApiResponse(responseCode = "404", description = "Kontakt nie istnieje lub brak wiadomości email")
+            @ApiResponse(responseCode = "404", description = "Kontakt nie istnieje lub brak wiadomości email"),
+            @ApiResponse(responseCode = "409", description = "AGENT próbuje podejrzeć cudzy kontakt")
         }
     )
     public ResponseEntity<EmailPreviewResponse> getEmailPreview(
@@ -490,11 +537,55 @@ public class ContactController {
     ) {
         UUID contactId = parseContactId(id);
         UUID tenantId = TenantContext.getTenantId();
+        UUID userId = TenantContext.getUserId();
+        boolean isAgent = currentUserIsAgent();
 
-        log.debug("[ContactController] Podgląd email: contactId={}, tenant={}", contactId, tenantId);
+        log.debug("[ContactController] Podgląd email: contactId={}, tenant={}, isAgent={}",
+                contactId, tenantId, isAgent);
 
-        EmailPreviewResponse response = contactService.getEmailPreview(contactId, tenantId);
+        EmailPreviewResponse response = contactService.getEmailPreview(contactId, tenantId, userId, isAgent);
         return ResponseEntity.ok(response);
+    }
+
+    // =========================================================================
+    // Presigned URL do archiwum EML jednej wiadomości kontaktu
+    // =========================================================================
+
+    @GetMapping("/{id}/email-messages/{messageId}/eml")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR', 'AGENT')")
+    @Operation(
+        summary = "Pobierz presigned URL archiwum EML jednej wiadomości",
+        description = "Generuje presigned URL (ważny 15 minut) do pliku EML (message/rfc822) wskazanej wiadomości " +
+                      "kontaktu EMAIL. Wiadomość musi należeć do kontaktu i tenanta. " +
+                      "AGENT może pobierać EML tylko własnych kontaktów.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Presigned URL wygenerowany pomyślnie"),
+            @ApiResponse(responseCode = "400", description = "Kontakt nie jest kanałem EMAIL"),
+            @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
+            @ApiResponse(responseCode = "403", description = "Brak uprawnień"),
+            @ApiResponse(responseCode = "404",
+                         description = "Kontakt nie istnieje, wiadomość nie istnieje/nie należy do kontaktu albo nie ma EML"),
+            @ApiResponse(responseCode = "409", description = "AGENT próbuje pobrać EML cudzego kontaktu"),
+            @ApiResponse(responseCode = "503", description = "Usługa MinIO/S3 jest niedostępna")
+        }
+    )
+    public ResponseEntity<ContactRecordingUrlResponse> getEmailMessageEml(
+            @Parameter(description = "UUID kontaktu", required = true)
+            @PathVariable String id,
+            @Parameter(description = "UUID wiadomości e-mail", required = true)
+            @PathVariable String messageId
+    ) {
+        UUID contactId = parseContactId(id);
+        UUID parsedMessageId = parseMessageId(messageId);
+        UUID tenantId = TenantContext.getTenantId();
+        UUID userId = TenantContext.getUserId();
+        boolean isAgent = currentUserIsAgent();
+
+        log.debug("[ContactController] EML wiadomości: contactId={}, messageId={}, tenant={}, isAgent={}",
+                contactId, parsedMessageId, tenantId, isAgent);
+
+        return ResponseEntity.ok(contactService.getEmailMessageEmlUrl(
+                contactId, parsedMessageId, tenantId, userId, isAgent));
     }
 
     // =========================================================================
@@ -748,7 +839,7 @@ public class ContactController {
     }
 
     // =========================================================================
-    // Przyjęcie kontaktu przez agenta (EMAIL/CHAT – ASSIGNED → ACTIVE)
+    // Przyjęcie kontaktu przez agenta (kanały asynchroniczne – ASSIGNED → ACTIVE)
     // =========================================================================
 
     @PostMapping("/{id}/accept")
@@ -757,7 +848,7 @@ public class ContactController {
         summary = "Potwierdź odebranie kontaktu (ASSIGNED → ACTIVE)",
         description = """
                 Przełącza kontakt ze statusu ASSIGNED na ACTIVE. Wywoływany przez agenta
-                zaraz po otwarciu zakładki z kontaktem EMAIL lub CHAT, aby zatrzymać
+                zaraz po otwarciu zakładki z kontaktem asynchronicznym (EMAIL, SOCIAL), aby zatrzymać
                 ContactAssignmentMonitor przed re-kolejkowaniem kontaktu.
                 Operacja jest idempotentna – wielokrotne wywołanie nie powoduje błędu.
                 """,
@@ -782,13 +873,13 @@ public class ContactController {
     }
 
     // =========================================================================
-    // Porzucenie kontaktu przez agenta (EMAIL/CHAT – anulowanie bez odpowiedzi)
+    // Porzucenie kontaktu przez agenta (kanały asynchroniczne – anulowanie bez odpowiedzi)
     // =========================================================================
 
     @PostMapping("/{id}/abandon")
     @PreAuthorize("hasAnyRole('AGENT', 'SUPERVISOR', 'ADMIN')")
     @Operation(
-        summary = "Porzuć kontakt EMAIL/CHAT bez odpowiedzi (→ ABANDONED)",
+        summary = "Porzuć kontakt asynchroniczny bez odpowiedzi (→ ABANDONED)",
         description = """
                 Ustawia status kontaktu na ABANDONED. Wywoływany gdy agent klika "Anuluj"
                 w zakładce emaila – kontakt nie zostanie ponownie zroutowany.
@@ -823,7 +914,7 @@ public class ContactController {
     @Operation(
         summary = "Zwróć kontakt asynchroniczny do kolejki (→ QUEUED)",
         description = """
-                Zwraca kontakt EMAIL/CHAT/SOCIAL przypisany do agenta (ASSIGNED lub ACTIVE) do kolejki:
+                Zwraca kontakt EMAIL/SOCIAL przypisany do agenta (ASSIGNED lub ACTIVE) do kolejki:
                 status QUEUED, agent_id wyczyszczony, a routing może przydzielić go innemu agentowi.
                 W odróżnieniu od /abandon nie jest to stan końcowy. Kanał PHONE oraz stany końcowe
                 są odrzucane (409). Operacja jest idempotentna – kontakt już w kolejce (QUEUED, bez agenta)

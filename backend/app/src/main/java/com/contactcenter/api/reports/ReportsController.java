@@ -3,6 +3,7 @@ package com.contactcenter.api.reports;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.reports.dto.AgentReportParams;
 import com.contactcenter.api.reports.dto.AgentReportRow;
+import com.contactcenter.domain.contact.ContactChannels;
 import com.contactcenter.domain.reporting.ReportsService;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -11,6 +12,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -48,6 +50,8 @@ import java.util.UUID;
 @Tag(name = "Reports", description = "Raporty historyczne – agregacje per agent i kampania (BE-028)")
 public class ReportsController {
 
+    private static final String CHANNEL_MESSAGE = "channel musi być jednym z: " + ContactChannels.FILTER_VALUES_DESCRIPTION;
+
     private final ReportsService reportsService;
 
     // =========================================================================
@@ -61,7 +65,7 @@ public class ReportsController {
      * @param dateTo   data końca zakresu (ISO date, wymagane, max 90 dni od dateFrom)
      * @param agentId  filtr po agencie (opcjonalne)
      * @param queueId  filtr po kolejce (opcjonalne)
-     * @param channel  filtr po kanale: CALL/EMAIL/CHAT/SOCIAL (opcjonalne)
+     * @param channel  filtr po kanale: one of {@link ContactChannels#FILTER_REGEX}; anything else is 400 (opcjonalne)
      * @param page     numer strony (domyślnie 0)
      * @param size     rozmiar strony (domyślnie 20, max 100)
      * @return paginowana lista wierszy raportu
@@ -82,7 +86,8 @@ public class ReportsController {
             @Parameter(description = "Filtr: UUID kolejki")
             @RequestParam(required = false) UUID queueId,
 
-            @Parameter(description = "Filtr: kanał (CALL/EMAIL/CHAT/SOCIAL)")
+            @Parameter(description = "Filtr: kanał (" + ContactChannels.FILTER_VALUES_DESCRIPTION + ")")
+            @Pattern(regexp = ContactChannels.FILTER_REGEX, message = CHANNEL_MESSAGE)
             @RequestParam(required = false) String channel,
 
             @Parameter(description = "Numer strony (0-based)")
@@ -146,6 +151,7 @@ public class ReportsController {
             @RequestParam @NotNull @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
             @RequestParam(required = false) UUID agentId,
             @RequestParam(required = false) UUID queueId,
+            @Pattern(regexp = ContactChannels.FILTER_REGEX, message = CHANNEL_MESSAGE)
             @RequestParam(required = false) String channel
     ) {
         UUID tenantId = TenantContext.getTenantId();
@@ -191,6 +197,7 @@ public class ReportsController {
             @RequestParam @NotNull @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
             @RequestParam(required = false) UUID agentId,
             @RequestParam(required = false) UUID queueId,
+            @Pattern(regexp = ContactChannels.FILTER_REGEX, message = CHANNEL_MESSAGE)
             @RequestParam(required = false) String channel
     ) {
         UUID tenantId = TenantContext.getTenantId();

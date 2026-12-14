@@ -1,11 +1,9 @@
 package com.contactcenter.domain.retention.dto;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
-
-import java.io.IOException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.deser.std.StdDeserializer;
 
 /**
  * Akceptuje WYŁĄCZNIE literał całkowity JSON ({@code 30}). Domyślny Jackson (ACCEPT_FLOAT_AS_INT,
@@ -21,7 +19,7 @@ public class StrictIntegerDeserializer extends StdDeserializer<Integer> {
     }
 
     @Override
-    public Integer deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
+    public Integer deserialize(JsonParser p, DeserializationContext ctxt) {
         if (p.currentToken() == JsonToken.VALUE_NUMBER_INT) {
             return p.getIntValue(); // przepełnienie int -> InputCoercionException (też 422)
         }

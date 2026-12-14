@@ -1,5 +1,6 @@
 package com.contactcenter.security;
 
+import com.contactcenter.domain.tenant.TenantStatusGate;
 import com.contactcenter.security.JwtParser.JwtClaims;
 import com.contactcenter.security.JwtParser.JwtValidationException;
 import io.jsonwebtoken.Claims;
@@ -24,7 +25,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Date;
-import java.util.Set;
 
 /**
  * Filtr HTTP ustawiający {@link org.springframework.security.core.context.SecurityContext}
@@ -45,7 +45,8 @@ import java.util.Set;
  *   <li>{@code UsernamePasswordAuthenticationFilter} – pomijany (STATELESS)</li>
  * </ol>
  *
- * <p>Dla publicznych endpointów filtr przepuszcza żądanie bez autentykacji
+ * <p>Dla publicznych endpointów ({@link PublicPathsConfig#PUBLIC_PREFIXES}) filtr przepuszcza żądanie
+ * bez autentykacji
  * (SecurityContext pozostaje pusty – Spring Security sprawdza to w autoryzacji).
  */
 @Slf4j
@@ -55,27 +56,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
-    /**
-     * Publiczne ścieżki – te same co w TenantFilter i SecurityConfig.
-     * Dla tych ścieżek filtr nie próbuje autentykować (brak wymogu JWT).
-     */
-    private static final Set<String> PUBLIC_PATH_PREFIXES = Set.of(
-            "/actuator/health",
-            "/api-docs",
-            "/swagger-ui",
-            "/api/auth/login",
-            "/api/auth/refresh",
-            "/api/public/",
-            "/webhooks/",
-            // Webhook VoIP – weryfikacja przez X-Webhook-Secret (nie przez JWT)
-            "/api/telephony/webhook",
-            // Hold music TwiML – wywoływany przez Twilio jako waitUrl w Conference (bez JWT)
-            "/api/telephony/hold-music"
-    );
-
     private final JwtParser jwtParser;
     private final TokenBlacklistService tokenBlacklistService;
     private final UserDetailsServiceImpl userDetailsService;
+    private final TokenRevocationService tokenRevocationService;
+    private final TenantStatusGate tenantStatusGate;
 
     @Override
     protected void doFilterInternal(
@@ -111,11 +96,21 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             // Krok 1: Parsuj i waliduj token (podpis, exp, iss, claims)
             JwtClaims claims = jwtParser.parse(token);
 
-            // Krok 2: Sprawdź blacklistę Redis (logout/revoke)
-            if (tokenBlacklistService.isBlacklisted(token)) {
-                log.info("[JwtAuthFilter] Token na blackliście Redis. Odmowa dostępu dla userId={}",
-                        claims.userId());
-                // Przepuszczamy bez ustawiania SecurityContext – Spring Security zwróci 401
+            // Krok 2 (BE-249 N2): blacklista (logout/revoke) ORAZ znacznik "unieważnione od" (per user / per sid,
+            // porównanie z iat tokenu) jednym MGET. Awaria Redis = wyjątek w tym try -> catch (Exception) niżej,
+            // SecurityContext pusty, chroniony endpoint odpowiada 401 przez authenticationEntryPoint w SecurityConfig (fail-closed).
+            if (tokenRevocationService.isBlacklistedOrRevoked(tokenBlacklistService.blacklistKey(token),
+                    claims.userId(), claims.sessionId(), claims.issuedAt())) {
+                // Bez SecurityContext -> authenticationEntryPoint zwróci 401 (front odświeża/wylogowuje tylko na 401).
+                // DEBUG: front odpytuje API co kilka sekund, więc po unieważnieniu byłoby to dziesiątki wpisów INFO
+                // Odmowę liczy UnauthorizedEntryPoint (security.unauthorized{reason=revoked}) zamiast logu DEBUG.
+                UnauthorizedMetrics.markReason(request, UnauthorizedMetrics.Reason.REVOKED);
+                filterChain.doFilter(request, response);
+                return;
+            }
+            // Krok 2b (BE-249): status tenanta (lokalny cache TTL 30 s, SUPER_ADMIN bez tenanta pomijany)
+            if (tenantStatusGate.isBlocked(claims.tenantId())) {
+                UnauthorizedMetrics.markReason(request, UnauthorizedMetrics.Reason.TENANT_BLOCKED);
                 filterChain.doFilter(request, response);
                 return;
             }
@@ -143,9 +138,17 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         } catch (JwtValidationException e) {
             // Nieprawidłowy/wygasły token – przepuszczamy bez SecurityContext
-            log.debug("[JwtAuthFilter] Walidacja JWT nieudana: {}", e.getMessage());
+            // Nieosiągalne dla chronionej ścieżki odmowy: TenantFilter (następny w łańcuchu) sam odpowie 401 i policzy
+            // przyczynę, więc tu bez markReason.
+            log.trace("[JwtAuthFilter] Walidacja JWT nieudana: {}", e.getMessage());
+        } catch (org.springframework.security.core.userdetails.UsernameNotFoundException e) {
+            // Użytkownik z poprawnego tokenu usunięty/nieaktywny - 401 przez entry point (reason=user_not_found)
+            UnauthorizedMetrics.markReason(request, UnauthorizedMetrics.Reason.USER_NOT_FOUND);
+            log.trace("[JwtAuthFilter] Użytkownik z tokenu nie istnieje: {}", e.getMessage());
         } catch (Exception e) {
-            // Nieoczekiwany błąd – logujemy i przepuszczamy (nie blokujemy ruchu awaryjnie)
+            // Nieoczekiwany błąd (w tym awaria Redis przy blackliście/znaczniku) – logujemy i przepuszczamy ŻĄDANIE
+            // dalej BEZ SecurityContext, więc chroniony endpoint odpowie 401 przez authenticationEntryPoint (nie nadajemy uprawnień awaryjnie)
+            UnauthorizedMetrics.markReason(request, UnauthorizedMetrics.Reason.AUTH_UNAVAILABLE);
             log.warn("[JwtAuthFilter] Nieoczekiwany błąd podczas przetwarzania JWT: {}", e.getMessage());
         }
 
@@ -156,7 +159,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     // Metody pomocnicze
     // =========================================================================
 
-    private boolean isPublicPath(String path) {
-        return PUBLIC_PATH_PREFIXES.stream().anyMatch(path::startsWith);
+    /**
+     * Publiczne ścieżki – jedno źródło prawdy: {@link PublicPathsConfig#PUBLIC_PREFIXES}
+     * (tak samo jak w {@link TenantFilter}). Dla tych ścieżek filtr nie próbuje autentykować (BE-263).
+     */
+    boolean isPublicPath(String path) {
+        return PublicPathsConfig.isPublic(path);
     }
 }

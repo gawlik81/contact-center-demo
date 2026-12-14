@@ -5,7 +5,7 @@ import com.contactcenter.domain.plugin.PluginInvocationLog;
 import com.contactcenter.domain.plugin.PluginInvocationLogRepository;
 import com.contactcenter.domain.plugin.PluginRegistrationService;
 import com.contactcenter.domain.plugin.dto.PluginInvocationLogDto;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;

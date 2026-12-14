@@ -1,12 +1,13 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.plugin.ExtensionPoint;
 import com.contactcenter.domain.plugin.PluginInvocationLog;
 import com.contactcenter.domain.plugin.PluginInvocationLogRepository;
 import com.contactcenter.domain.plugin.PluginRegistrationService;
 import com.contactcenter.domain.plugin.dto.PluginInvocationLogDto;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -56,7 +57,7 @@ class PluginInvocationLogServiceImplTest {
     void setUp() {
         // ObjectMapper realny (nie mock) – test PII musi weryfikować zawartość JSON faktycznie
         // wyprodukowanego przez serializację, nie zachowanie mocka.
-        service = new PluginInvocationLogServiceImpl(repository, pluginRegistrationService, new ObjectMapper());
+        service = new PluginInvocationLogServiceImpl(repository, pluginRegistrationService, JsonMappers.legacy());
     }
 
     @Nested

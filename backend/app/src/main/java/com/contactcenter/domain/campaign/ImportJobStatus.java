@@ -15,7 +15,7 @@ import java.util.UUID;
  * <p>Przechowywany w Redis pod kluczem {@code import:job:{jobId}} (TTL 1h).
  * Pole {@code status} przechodzi przez stany: QUEUED → PROCESSING → COMPLETED / FAILED_PARTIAL.
  *
- * <p>Implementuje {@link Serializable} – wymagane przez GenericJackson2JsonRedisSerializer.
+ * <p>Implementuje {@link Serializable} – wymagane przez GenericJacksonJsonRedisSerializer.
  */
 @Getter
 @Setter

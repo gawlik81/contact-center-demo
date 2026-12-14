@@ -1,5 +1,6 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.plugin.ExtensionPoint;
@@ -17,8 +18,7 @@ import com.contactcenter.pluginsdk.model.ManualActionRequest;
 import com.contactcenter.pluginsdk.model.ManualActionResult;
 import com.contactcenter.pluginsdk.model.PreContactConnectResult;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -71,6 +71,7 @@ class ExtensionPointPublisherImplTest {
     @Mock private RabbitTemplate rabbitTemplate;
     @Mock private PluginInvocationLogService pluginInvocationLogService;
     @Mock private PluginCatalogQueryService pluginCatalogQueryService;
+    @Mock private PluginRuntimeSync pluginRuntimeSync;
 
     private CircuitBreakerState circuitBreakerState;
     private PluginInvocationProperties properties;
@@ -85,11 +86,11 @@ class ExtensionPointPublisherImplTest {
         properties.setPreContactConnectTimeoutMs(2000L);
         properties.setManualActionTimeoutMs(5000L);
         executorService = Executors.newCachedThreadPool();
-        objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        objectMapper = JsonMappers.legacy();
         publisher = new ExtensionPointPublisherImpl(
                 pluginRegistry, circuitBreakerState, customerService, contactService,
                 properties, rabbitTemplate, objectMapper, pluginInvocationLogService,
-                pluginCatalogQueryService, executorService);
+                pluginCatalogQueryService, executorService, pluginRuntimeSync);
 
         TenantContext.setTenantId(TENANT_ID);
         TenantContext.setUserId(UUID.randomUUID());
@@ -181,8 +182,8 @@ class ExtensionPointPublisherImplTest {
             assertThat(result.warning()).isNull();
 
             // Circuit breaker zarejestrował błąd (TIMED_OUT liczy się jak failure).
-            verify(pluginRegistrationService, never()).updateHealthStatus(
-                    any(), any(), any(), org.mockito.ArgumentMatchers.eq(1));
+            verify(pluginRegistrationService, never()).markDegradedByCircuit(
+                    any(), any(), org.mockito.ArgumentMatchers.eq(1));
             verify(pluginInvocationLogService).record(
                     eq(TENANT_ID), eq(INSTALLATION_ID), eq(ExtensionPoint.PRE_CONTACT_CONNECT),
                     eq(InvocationStatus.TIMED_OUT), org.mockito.ArgumentMatchers.anyLong(),
@@ -620,6 +621,92 @@ class ExtensionPointPublisherImplTest {
 
             // Nie powinno rzucić wyjątku do wołającego — publikacja jest non-critical.
             publisher.publishPostContactEnd(TENANT_ID, contactEvent());
+        }
+    }
+
+    @Nested
+    @DisplayName("BE-178: instancja bez handle na ścieżkach z twardym budżetem")
+    class LazySyncOnBudgetedPaths {
+
+        @Test
+        @DisplayName("PRE_CONTACT_CONNECT bez handle: zwraca pusty wynik OD RAZU i zleca synchronizację w tle (bez ładowania synchronicznego)")
+        void preContactConnectWithoutHandlesRequestsBackgroundSync() {
+            when(pluginRegistry.lookup(TENANT_ID, ExtensionPoint.PRE_CONTACT_CONNECT)).thenReturn(List.of());
+
+            PreContactConnectResult result = publisher.publishPreContactConnect(TENANT_ID, contactEvent());
+
+            assertThat(result).isEqualTo(PreContactConnectResult.empty());
+            verify(pluginRuntimeSync).requestTenantSync(TENANT_ID);
+            verify(pluginRuntimeSync, never()).ensureTenantLoaded(any());
+        }
+
+        @Test
+        @DisplayName("MANUAL_ACTION bez handle: unsupported od razu + synchronizacja w tle (następne kliknięcie zadziała)")
+        void manualActionWithoutHandleRequestsBackgroundSync() {
+            when(pluginRegistry.lookup(TENANT_ID, ExtensionPoint.MANUAL_ACTION)).thenReturn(List.of());
+
+            ManualActionResult result = publisher.publishManualAction(TENANT_ID, INSTALLATION_ID,
+                    new ManualActionRequest("open-ticket", null, null, Map.of()));
+
+            assertThat(result.success()).isFalse();
+            verify(pluginRuntimeSync).requestTenantSync(TENANT_ID);
+        }
+
+        @Test
+        @DisplayName("PRE_CONTACT_CONNECT z handle: żadnego dodatkowego wywołania synchronizacji")
+        void preContactConnectWithHandlesDoesNotTouchSync() {
+            PluginEntryPoint entryPoint = new PluginEntryPoint() {
+                @Override public void onActivate(PluginContext context) { }
+                @Override public void onDeactivate() { }
+            };
+            when(pluginRegistry.lookup(TENANT_ID, ExtensionPoint.PRE_CONTACT_CONNECT))
+                    .thenReturn(List.of(handleWith(entryPoint)));
+            when(pluginCatalogQueryService.findInstallation(any(), any())).thenReturn(Optional.empty());
+
+            publisher.publishPreContactConnect(TENANT_ID, contactEvent());
+
+            verify(pluginRuntimeSync, never()).requestTenantSync(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("BE-246 W1: dzierżawa próby half-open nie wycieka po niezłapanym wyjątku")
+    class HalfOpenLeaseLeakTests {
+
+        @Test
+        @DisplayName("CancellationException z Future.get po przyznaniu próby -> dzierżawa zwolniona, następny wołający próbuje od razu")
+        void cancellationAfterProbeGrantedReleasesTheLease() {
+            java.util.concurrent.atomic.AtomicLong nanos = new java.util.concurrent.atomic.AtomicLong(1_000);
+            CircuitBreakerState breaker = new CircuitBreakerState(
+                    pluginRegistrationService, null, java.time.Duration.ofSeconds(60), nanos::get);
+            for (int i = 0; i < CircuitBreakerState.FAILURE_THRESHOLD; i++) {
+                breaker.recordResult(TENANT_ID, INSTALLATION_ID, false);
+            }
+            nanos.addAndGet(java.time.Duration.ofSeconds(61).toNanos());
+            ExecutorService cancelling = org.mockito.Mockito.mock(ExecutorService.class);
+            java.util.concurrent.CompletableFuture<Object> cancelled = new java.util.concurrent.CompletableFuture<>();
+            cancelled.cancel(true);
+            org.mockito.Mockito.doReturn(cancelled).when(cancelling)
+                    .submit(org.mockito.ArgumentMatchers.<java.util.concurrent.Callable<Object>>any());
+            ExtensionPointPublisherImpl leaking = new ExtensionPointPublisherImpl(
+                    pluginRegistry, breaker, customerService, contactService,
+                    properties, rabbitTemplate, objectMapper, pluginInvocationLogService,
+                    pluginCatalogQueryService, cancelling, pluginRuntimeSync);
+            PluginEntryPoint entryPoint = new PluginEntryPoint() {
+                @Override public void onActivate(PluginContext context) { }
+                @Override public void onDeactivate() { }
+            };
+            when(pluginRegistry.lookup(TENANT_ID, ExtensionPoint.PRE_CONTACT_CONNECT))
+                    .thenReturn(List.of(handleWith(entryPoint)));
+
+            try {
+                leaking.publishPreContactConnect(TENANT_ID, contactEvent());
+            } catch (RuntimeException expectedCancellation) {
+                // the publisher may let it propagate: what matters is the lease
+            }
+
+            assertThat(breaker.tryAcquire(INSTALLATION_ID).isProbe())
+                    .as("the probe lease must be free again right after the exception").isTrue();
         }
     }
 }

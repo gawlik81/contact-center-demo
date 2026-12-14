@@ -1,10 +1,11 @@
 package com.contactcenter.domain.plugin;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.plugin.dto.PluginVersionDto;
 import com.contactcenter.domain.plugin.dto.ValidationResult;
 import com.contactcenter.infrastructure.config.S3Properties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -59,7 +60,7 @@ class PluginStorageServiceImpl implements PluginStorageService {
 
     private static final String META_INF_MANIFEST_ENTRY = "META-INF/plugin-manifest.json";
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMappers.legacy();
 
     private final S3Client s3Client;
     private final S3Properties s3Properties;

@@ -1,0 +1,8 @@
+[
+  {"agentId": "33333333-3333-4333-8333-333333333333", "agentName": "Test Agent", "date": "2026-11-04",
+   "contactsCount": 12, "avgHandleTimeSeconds": 187.5, "avgWaitTimeSeconds": 12.25,
+   "firstContactResolution": 0.8, "channel": "PHONE"},
+  {"agentId": "33333333-3333-4333-8333-333333333333", "agentName": "Test Agent", "date": "2026-11-05",
+   "contactsCount": 0, "avgHandleTimeSeconds": 0.0, "avgWaitTimeSeconds": 0.0,
+   "firstContactResolution": 0.0}
+]

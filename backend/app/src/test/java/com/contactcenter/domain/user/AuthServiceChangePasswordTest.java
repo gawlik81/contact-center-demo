@@ -1,5 +1,6 @@
 package com.contactcenter.domain.user;
 
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.auth.dto.ChangePasswordRequest;
 import com.contactcenter.api.auth.dto.LoginResponse;
 import com.contactcenter.domain.tenant.Tenant;
@@ -33,8 +34,8 @@ import static org.mockito.Mockito.*;
  * <ul>
  *   <li>Poprawna zmiana hasła – zwraca nowe tokeny, czyści flagę passwordResetRequired</li>
  *   <li>Błędne aktualne hasło – BadCredentialsException</li>
- *   <li>Nowe hasło bez cyfry – IllegalArgumentException</li>
- *   <li>Nowe hasło bez wielkiej litery – IllegalArgumentException</li>
+ *   <li>Nowe hasło bez cyfry – BusinessValidationException</li>
+ *   <li>Nowe hasło bez wielkiej litery – BusinessValidationException</li>
  * </ul>
  */
 @ExtendWith(MockitoExtension.class)
@@ -70,7 +71,10 @@ class AuthServiceChangePasswordTest {
                 tokenBlacklistService, mfaService,
                 appUserRepository, refreshTokenRepository,
                 tenantService, passwordEncoder, loginRateLimiter, userService,
-                mock(com.contactcenter.security.PendingLoginTracker.class)
+                mock(com.contactcenter.security.PendingLoginTracker.class),
+                mock(com.contactcenter.domain.websocket.WebSocketSessionTerminator.class),
+                mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry()
         );
     }
 
@@ -108,7 +112,7 @@ class AuthServiceChangePasswordTest {
             when(passwordEncoder.matches("OldPass1", oldHash)).thenReturn(true);
             when(passwordEncoder.encode("NewPass2")).thenReturn(newHash);
             when(refreshTokenRepository.revokeAllByUserId(USER_ID)).thenReturn(2);
-            when(jwtService.issueAccessToken(any(AppUser.class), anyString(), anyBoolean()))
+            when(jwtService.issueAccessToken(any(AppUser.class), anyString(), anyBoolean(), any()))
                     .thenReturn("new.access.token");
             when(jwtService.generateRefreshTokenValue()).thenReturn("new-refresh-token-uuid");
             when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
@@ -143,7 +147,7 @@ class AuthServiceChangePasswordTest {
             when(passwordEncoder.matches(anyString(), anyString())).thenReturn(true);
             when(passwordEncoder.encode(anyString())).thenReturn("$2a$12$newHash");
             when(refreshTokenRepository.revokeAllByUserId(any())).thenReturn(0);
-            when(jwtService.issueAccessToken(any(), anyString(), anyBoolean())).thenReturn("token");
+            when(jwtService.issueAccessToken(any(), anyString(), anyBoolean(), any())).thenReturn("token");
             when(jwtService.generateRefreshTokenValue()).thenReturn("refresh-uuid");
             when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
             when(jwtService.refreshTokenExpiresAt()).thenReturn(java.time.Instant.now().plusSeconds(604800));
@@ -187,7 +191,7 @@ class AuthServiceChangePasswordTest {
     class WeakNewPassword {
 
         @Test
-        @DisplayName("rzuca IllegalArgumentException gdy nowe hasło nie zawiera cyfry")
+        @DisplayName("rzuca BusinessValidationException gdy nowe hasło nie zawiera cyfry")
         void changePassword_noDigitInNewPassword_throwsIllegalArgument() {
             // given
             AppUser user = buildUser("$2a$12$hash");
@@ -199,12 +203,12 @@ class AuthServiceChangePasswordTest {
 
             // when / then
             assertThatThrownBy(() -> authService.changePassword(USER_ID, TENANT_ID, request, "token"))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("cyfr");
         }
 
         @Test
-        @DisplayName("rzuca IllegalArgumentException gdy nowe hasło nie zawiera wielkiej litery")
+        @DisplayName("rzuca BusinessValidationException gdy nowe hasło nie zawiera wielkiej litery")
         void changePassword_noUppercaseInNewPassword_throwsIllegalArgument() {
             // given
             AppUser user = buildUser("$2a$12$hash");
@@ -216,12 +220,12 @@ class AuthServiceChangePasswordTest {
 
             // when / then
             assertThatThrownBy(() -> authService.changePassword(USER_ID, TENANT_ID, request, "token"))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("wielk");
         }
 
         @Test
-        @DisplayName("rzuca IllegalArgumentException gdy nowe hasło same cyfry")
+        @DisplayName("rzuca BusinessValidationException gdy nowe hasło same cyfry")
         void changePassword_onlyDigitsInNewPassword_throwsIllegalArgument() {
             // given
             AppUser user = buildUser("$2a$12$hash");
@@ -232,7 +236,7 @@ class AuthServiceChangePasswordTest {
 
             // when / then
             assertThatThrownBy(() -> authService.changePassword(USER_ID, TENANT_ID, request, "token"))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(BusinessValidationException.class);
         }
     }
 }

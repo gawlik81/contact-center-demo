@@ -1,5 +1,6 @@
 package com.contactcenter.domain.tenant;
 
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.tenant.dto.CreateTenantRequest;
 import com.contactcenter.api.tenant.dto.TenantFilterParams;
@@ -9,8 +10,15 @@ import com.contactcenter.api.tenant.dto.TenantTwilioConfigRequest;
 import com.contactcenter.api.tenant.dto.UpdateTenantRequest;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
+import com.contactcenter.domain.audit.AuditLogEvent;
+import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.domain.retention.RetentionPolicyService;
+import com.contactcenter.domain.voicebot.VoicebotConfigChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.access.AccessDeniedException;
 import com.contactcenter.domain.user.UserService;
+import com.contactcenter.domain.websocket.SessionCloseReason;
+import com.contactcenter.domain.websocket.WebSocketSessionTerminator;
 import com.contactcenter.domain.tenant.Tenant.TenantStatus;
 import com.contactcenter.infrastructure.aspect.Audited;
 import com.contactcenter.security.TenantContext;
@@ -48,6 +56,12 @@ class TenantServiceImpl implements TenantService {
 
     private final TenantRepository tenantRepository;
 
+    /** BE-233: zamyka sesje WebSocket tenanta (na wszystkich instancjach) po jego dezaktywacji. */
+    private final WebSocketSessionTerminator webSocketSessionTerminator;
+
+    /** BE-249: wspólna bramka statusu tenanta (login/refresh/CONNECT/filtr HTTP); lokalny cache TTL 30 s. */
+    private final TenantStatusGate tenantStatusGate;
+
     /**
      * Zależność wstrzykiwana zwykłym polem finalnym (bez {@code @Autowired @Lazy}) — mimo że
      * {@link #createTenant} wywołuje {@link RetentionPolicyService#seedDefaultPolicies}, brak tu
@@ -60,6 +74,12 @@ class TenantServiceImpl implements TenantService {
      * {@link #userService}.
      */
     private final RetentionPolicyService retentionPolicyService;
+
+    /** BE-320: wpis audytu TENANT_AI_AGENTS_CHANGED (stara i nowa wartość uprawnienia "agenci AI"). */
+    private final AuditLogService auditLogService;
+
+    /** BE-320: zdarzenie unieważniające cache konfiguracji voicebota (dostarczane po commicie). */
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Wstrzykiwany przez setter z {@code @Lazy} aby uniknąć cyklicznej zależności.
@@ -118,7 +138,7 @@ class TenantServiceImpl implements TenantService {
      *
      * @param request dane nowego tenanta
      * @return DTO z danymi utworzonego tenanta
-     * @throws IllegalArgumentException gdy nazwa jest już zajęta
+     * @throws BusinessValidationException gdy nazwa jest już zajęta
      */
     @Audited(action = "TENANT_CREATED", entityType = "TENANT")
     @Transactional
@@ -127,21 +147,33 @@ class TenantServiceImpl implements TenantService {
         log.info("[TenantService] Tworzenie tenanta: name={}", request.name());
 
         if (tenantRepository.existsByNameIgnoreCase(request.name())) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Nazwa tenanta jest już zajęta: '" + request.name() + "'");
         }
 
         Map<String, Object> config = buildConfig(request.limits());
 
+        // BE-320: brak jawnego pola = false. Nadanie uprawnienia przy tworzeniu wymaga SUPER_ADMIN tak samo jak
+        // zmiana przy aktualizacji (ta sama asercja); @PreAuthorize kontrolera to pierwsza warstwa, asercja w serwisie
+        // chroni wywołania z innych ścieżek niż ten kontroler.
+        boolean aiAgentsEnabled = Boolean.TRUE.equals(request.aiAgentsEnabled());
+        if (aiAgentsEnabled) {
+            assertSuperAdminForAiAgents(null);
+        }
+
         Tenant tenant = Tenant.builder()
                 .name(request.name().trim())
                 .status(TenantStatus.ACTIVE)
                 .config(config)
+                .aiAgentsEnabled(aiAgentsEnabled)
                 .createdAt(Instant.now())
                 .build();
 
         Tenant saved = tenantRepository.save(tenant);
         log.info("[TenantService] Tenant utworzony: id={}, name={}", saved.getId(), saved.getName());
+        if (aiAgentsEnabled) {
+            recordAiAgentsChange(saved.getId(), false, true);
+        }
 
         // BE-111: zasiej domyślne polityki retencji (4 kategorie) — analogicznie do zasiewania
         // tenant.config wyżej. Wołane PO zapisie tenanta (kolejność zachowana dla spójności
@@ -253,7 +285,7 @@ class TenantServiceImpl implements TenantService {
      * @param request  dane do aktualizacji (pola null = bez zmiany)
      * @return DTO z zaktualizowanymi danymi tenanta
      * @throws EntityNotFoundException  gdy tenant nie istnieje
-     * @throws IllegalArgumentException gdy nowa nazwa jest już zajęta
+     * @throws BusinessValidationException gdy nowa nazwa jest już zajęta
      */
     @Audited(
         action = "TENANT_UPDATED",
@@ -273,7 +305,7 @@ class TenantServiceImpl implements TenantService {
         if (StringUtils.hasText(request.name())
                 && !request.name().trim().equalsIgnoreCase(tenant.getName())) {
             if (tenantRepository.existsByNameIgnoreCaseAndIdNot(request.name(), tenantId)) {
-                throw new IllegalArgumentException(
+                throw new BusinessValidationException(
                         "Nazwa tenanta jest już zajęta: '" + request.name() + "'");
             }
             tenant.setName(request.name().trim());
@@ -281,7 +313,9 @@ class TenantServiceImpl implements TenantService {
 
         // Zmiana statusu
         boolean statusChanged = false;
+        boolean becameInactive = false;
         if (request.status() != null) {
+            becameInactive = tenant.getStatus() != TenantStatus.INACTIVE && request.status() == TenantStatus.INACTIVE;
             log.info("[TenantService] Zmiana statusu tenanta id={}: {} -> {}",
                     tenantId, tenant.getStatus(), request.status());
             tenant.setStatus(request.status());
@@ -294,12 +328,39 @@ class TenantServiceImpl implements TenantService {
             tenant.setConfig(updatedConfig);
         }
 
+        // BE-320: uprawnienie "agenci AI" zmienia wyłącznie SUPER_ADMIN (OD-2). Kontroler już wymaga tej roli
+        // (pierwsza warstwa); asercja w serwisie obejmuje wywołania z innych ścieżek (create i update).
+        boolean aiAgentsChanged = false;
+        boolean previousAiAgents = tenant.isAiAgentsEnabled();
+        if (request.aiAgentsEnabled() != null) {
+            assertSuperAdminForAiAgents(tenantId);
+            if (request.aiAgentsEnabled() != previousAiAgents) {
+                tenant.setAiAgentsEnabled(request.aiAgentsEnabled());
+                aiAgentsChanged = true;
+            }
+        }
+
         tenant.setUpdatedAt(Instant.now());
         Tenant saved = tenantRepository.save(tenant);
+
+        if (aiAgentsChanged) {
+            recordAiAgentsChange(tenantId, previousAiAgents, saved.isAiAgentsEnabled());
+        }
 
         // Inwaliduj cache metryk admin gdy zmienił się status tenanta
         if (statusChanged) {
             adminMetricsService.evictGlobalMetricsCache();
+            // BE-233: only a real transition to INACTIVE closes sessions (INACTIVE -> INACTIVE must not cause a
+            // reconnect storm).
+            // BE-249: INACTIVE blocks login, refresh, WebSocket CONNECT and HTTP requests of the tenant's users through
+            // the shared TenantStatusGate (the accounts are NOT deactivated - only deactivateTenant does that). This
+            // instance drops its cache entry at once (reactivation works immediately here); other instances learn it
+            // after at most tenant.status-gate.ttl (30 s by default). Open WebSocket sessions are closed at once on
+            // all instances (below).
+            tenantStatusGate.invalidateAroundCommit(tenantId);
+            if (becameInactive) {
+                webSocketSessionTerminator.closeTenantSessions(tenantId, SessionCloseReason.TENANT_DEACTIVATED);
+            }
         }
 
         log.info("[TenantService] Tenant zaktualizowany: id={}", saved.getId());
@@ -350,6 +411,11 @@ class TenantServiceImpl implements TenantService {
 
         // Inwaliduj cache metryk admin – tenant zmienił status na INACTIVE
         adminMetricsService.evictGlobalMetricsCache();
+        // BE-249: the tenant status gate (login/refresh/CONNECT/HTTP) must see INACTIVE without waiting for the TTL
+        tenantStatusGate.invalidateAroundCommit(tenantId);
+
+        // BE-233: otwarte sesje WebSocket użytkowników tenanta kończą się (na wszystkich instancjach, po commicie)
+        webSocketSessionTerminator.closeTenantSessions(tenantId, SessionCloseReason.TENANT_DEACTIVATED);
     }
 
     /**
@@ -485,6 +551,90 @@ class TenantServiceImpl implements TenantService {
         tenant.setConfig(config);
         tenant.setUpdatedAt(Instant.now());
         tenantRepository.save(tenant);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public java.util.Set<UUID> findAllTenantIds() {
+        return new java.util.HashSet<>(tenantRepository.findAllIds());
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public boolean isAiAgentsEnabled(UUID tenantId) {
+        return tenantId != null && tenantRepository.findAiAgentsEnabledById(tenantId).orElse(false);
+    }
+
+    @Transactional
+    @Override
+    public boolean enableAiAgentsForLegacyImport(UUID tenantId) {
+        // system operation only: the importer runs at startup with no user; any request context is refused
+        if (TenantContext.getUserIdOrNull() != null || TenantContext.getUserRole() != null) {
+            throw new IllegalStateException("enableAiAgentsForLegacyImport must not run in a user context");
+        }
+        if (tenantRepository.enableAiAgentsIfDisabled(tenantId, Instant.now()) == 0) {
+            return false;
+        }
+        recordAiAgentsChange(tenantId, false, true);
+        return true;
+    }
+
+    /** Zmiana uprawnienia "agenci AI" dozwolona wyłącznie dla roli SUPER_ADMIN (BE-320, OD-2). */
+    private void assertSuperAdminForAiAgents(UUID tenantId) {
+        String role = TenantContext.getUserRole();
+        if (!"SUPER_ADMIN".equals(role)) {
+            log.warn("[TenantService] Odmowa zmiany uprawnienia 'agenci AI': rola={}, user={}, tenant={}",
+                    role, TenantContext.getUserIdOrNull(), tenantId);
+            throw new AccessDeniedException("Uprawnienie 'agenci AI' może zmieniać wyłącznie SUPER_ADMIN");
+        }
+    }
+
+    /**
+     * BE-320: audyt TENANT_AI_AGENTS_CHANGED (stara i nowa wartość, bez żadnych innych danych) publikowany PO commicie
+     * oraz zdarzenie unieważniające cache voicebota (też po commicie). Błąd audytu nie przerywa operacji.
+     */
+    private void recordAiAgentsChange(UUID tenantId, boolean oldValue, boolean newValue) {
+        log.info("[TenantService] Zmiana uprawnienia 'agenci AI': tenant={}, {} -> {}", tenantId, oldValue, newValue);
+        // Aktor przechwycony teraz: audyt jest publikowany dopiero po commicie (patrz publishAfterCommit).
+        AuditLogEvent event = new AuditLogEvent(
+                TenantContext.getTenantIdOrNull(),
+                TenantContext.getUserIdOrNull(),
+                "TENANT_AI_AGENTS_CHANGED",
+                "TENANT",
+                tenantId,
+                "{\"aiAgentsEnabled\":" + oldValue + "}",
+                "{\"aiAgentsEnabled\":" + newValue + "}",
+                null,
+                null,
+                Instant.now());
+        publishAfterCommit(() -> {
+            try {
+                auditLogService.publishAuditEvent(event);
+            } catch (RuntimeException e) {
+                log.error("[TenantService] Nie udało się opublikować audytu TENANT_AI_AGENTS_CHANGED: tenant={}, error={}",
+                        tenantId, e.getMessage());
+            }
+        });
+        eventPublisher.publishEvent(new VoicebotConfigChangedEvent(tenantId));
+    }
+
+    /**
+     * Wykonuje akcję dopiero po COMMIT bieżącej transakcji (rollback = akcja się nie wykona), a bez aktywnej
+     * synchronizacji transakcji od razu. Najmniejszy poprawny wzorzec dla audytu, który nie może opisywać zmiany,
+     * której nie było (np. rollback po zapisie tenanta w {@code createTenant}).
+     */
+    private static void publishAfterCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
     }
 
     /**

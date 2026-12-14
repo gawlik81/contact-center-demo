@@ -134,6 +134,11 @@
     color: var(--text-muted);
   }
 
+  // Unknown wait time: neutral, not the urgent danger colour of a real wait.
+  &__wait--unknown {
+    color: var(--text-muted);
+  }
+
   &__wait {
     font-size: var(--fs-2xs);
     font-weight: 700;

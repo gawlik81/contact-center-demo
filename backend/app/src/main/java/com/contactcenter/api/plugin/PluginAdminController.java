@@ -8,9 +8,12 @@ import com.contactcenter.domain.plugin.dto.PluginVersionDto;
 import com.contactcenter.domain.plugin.dto.TenantPluginInstallationDto;
 import com.contactcenter.domain.plugin.dto.UpdateInstallationConfigRequest;
 import com.contactcenter.domain.plugin.runtime.PluginRuntimeManager;
+import com.contactcenter.domain.plugin.runtime.PluginRuntimeSync;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,6 +21,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -71,6 +75,7 @@ public class PluginAdminController {
     private final PluginRegistrationService pluginRegistrationService;
     private final PluginRuntimeManager pluginRuntimeManager;
     private final PluginCatalogQueryService pluginCatalogQueryService;
+    private final PluginRuntimeSync pluginRuntimeSync;
 
     // =========================================================================
     // GET — listowanie instalacji tenanta
@@ -203,6 +208,9 @@ public class PluginAdminController {
         TenantPluginInstallationDto installation = pluginRegistrationService.install(
                 tenantId, pluginVersionId, grantedPermissions, userId);
 
+        // BE-178: po commicie DB - pozostałe instancje zrekoncyliują instalację (no-op gdy enabled=false)
+        pluginRuntimeSync.installationChanged(tenantId, installation.id());
+
         return ResponseEntity.status(HttpStatus.CREATED).body(installation);
     }
 
@@ -224,7 +232,12 @@ public class PluginAdminController {
                     @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
                     @ApiResponse(responseCode = "403", description = "Brak uprawnień (wymagane ADMIN)"),
                     @ApiResponse(responseCode = "404", description = "Instalacja nie istnieje"),
-                    @ApiResponse(responseCode = "500", description = "Aktywacja runtime nie powiodła się (onActivate/timeout/REVOKED)")
+                    @ApiResponse(responseCode = "409", description = "Instalacja w kwarantannie po timeoucie "
+                            + "onActivate/onDeactivate albo wtyczka ma zbyt wiele osieroconych watkow "
+                            + "(ponów po wygaśnięciu kwarantanny, zakonczeniu watkow albo po zmianie wersji/konfiguracji)",
+                            content = @Content(mediaType = "application/problem+json",
+                                    schema = @Schema(implementation = ProblemDetail.class))),
+                    @ApiResponse(responseCode = "422", description = "Aktywacja runtime nie powiodła się (JAR niedostępny/uszkodzony, onActivate); 409 kwarantanna/timeout; 503 przeciążenie puli")
             }
     )
     public ResponseEntity<Void> enable(
@@ -248,6 +261,8 @@ public class PluginAdminController {
         }
 
         pluginRegistrationService.enable(tenantId, id);
+        // BE-178: DB zatwierdzona -> pozostałe instancje doładują runtime (źródło prawdy: enabled w DB)
+        pluginRuntimeSync.installationChanged(tenantId, id);
 
         return ResponseEntity.ok().build();
     }
@@ -287,6 +302,11 @@ public class PluginAdminController {
         // unload() jest no-op (loguje warn) jeśli instalacja nie była aktywna w tym węźle.
         pluginRuntimeManager.unload(tenantId, id);
         pluginRegistrationService.disable(tenantId, id);
+        // BE-178: w oknie między unload a commitem flagi leniwa/rekoncyliacyjna ścieżka tej instancji mogła
+        // przeładować wtyczkę (DB mówiła jeszcze enabled) - po commicie odładuj ponownie (idempotentne)
+        pluginRuntimeManager.unload(tenantId, id);
+        // BE-178: pozostałe instancje odładują runtime po zatwierdzeniu flagi w DB
+        pluginRuntimeSync.installationChanged(tenantId, id);
 
         return ResponseEntity.ok().build();
     }
@@ -307,7 +327,12 @@ public class PluginAdminController {
                     @ApiResponse(responseCode = "200", description = "Rollback wykonany"),
                     @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
                     @ApiResponse(responseCode = "403", description = "Brak uprawnień (wymagane ADMIN)"),
-                    @ApiResponse(responseCode = "404", description = "Któraś instalacja nie istnieje dla tenanta")
+                    @ApiResponse(responseCode = "404", description = "Któraś instalacja nie istnieje dla tenanta"),
+                    @ApiResponse(responseCode = "409", description = "Instalacja docelowa w kwarantannie po timeoucie "
+                            + "onActivate/onDeactivate albo wtyczka ma zbyt wiele osieroconych watkow "
+                            + "(ponów po wygaśnięciu kwarantanny, zakonczeniu watkow albo po zmianie wersji/konfiguracji)",
+                            content = @Content(mediaType = "application/problem+json",
+                                    schema = @Schema(implementation = ProblemDetail.class)))
             }
     )
     public ResponseEntity<TenantPluginInstallationDto> rollback(
@@ -328,6 +353,9 @@ public class PluginAdminController {
             pluginRuntimeManager.load(tenantId, targetId);
         }
         pluginRuntimeManager.unload(tenantId, id);
+        // BE-178: obie instalacje zmieniły stan w DB (target enabled, id disabled)
+        pluginRuntimeSync.installationChanged(tenantId, targetId);
+        pluginRuntimeSync.installationChanged(tenantId, id);
 
         return ResponseEntity.ok(result);
     }
@@ -375,6 +403,8 @@ public class PluginAdminController {
         }
 
         pluginRegistrationService.uninstall(tenantId, id);
+        // BE-178: wiersz usunięty -> pozostałe instancje odładują runtime
+        pluginRuntimeSync.installationChanged(tenantId, id);
 
         return ResponseEntity.noContent().build();
     }
@@ -441,6 +471,15 @@ public class PluginAdminController {
                 id, tenantId, request.config().keySet());
 
         pluginRegistrationService.updateConfig(tenantId, id, request.config());
+        // BE-245: the committed configuration is applied by reloading the plugin on every instance (incl. this one)
+        // the write is already committed: a failure of the propagation must not turn a successful save into a 500
+        // (the periodic reconciliation of every instance compares configuration fingerprints and catches up)
+        try {
+            pluginRuntimeSync.installationConfigChanged(tenantId, id);
+        } catch (RuntimeException e) {
+            log.warn("[PluginAdminController] Konfiguracja instalacji {} (tenant {}) zapisana, ale propagacja zmiany "
+                    + "nieudana: {}. Rekoncyliacja z DB nadrobi.", id, tenantId, e.toString());
+        }
 
         return ResponseEntity.ok().build();
     }

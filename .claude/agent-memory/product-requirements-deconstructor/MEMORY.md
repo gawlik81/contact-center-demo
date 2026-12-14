@@ -27,3 +27,16 @@
 - [Tura 51: shape FE-121/122](project_tura51_shape.md) — FE-121 parasol FE-131..134, FE-135/136, BE-154..156, 345/387
 - [Tura 54: EPIC-32 FE-131/134, BE-155/158](project_tura54_epic32.md) — 349/390, BE-159 jako ⬜, wolne BE-160/FE-137/DB-088
 - [Tura 60: FE-129 ✅, FE-143](project_tura60_fe129.md) — 358/398, EPIC-32 18/30, blokują tylko FE-127/FE-128
+- [Tura 66: EPIC-32 statusSince/CONTACT_MESSAGE_RECEIVED](project_tura66_epic32.md) — 374/421, FE-150..154, BE-164..170, wolne FE-155/BE-171/DB-090
+- [Tura 67: EPIC-33 skalowanie poziome](project_tura67_epic33.md) — 30 ticketów ⬜, 374/451, brak INF-, wolne DB-094/BE-196/FE-156
+- [Tura 68: watek e-mail EML](project_tura68_email_thread.md) — BE-164/FE-156/DB-094/095 ✅, BE-196..199, FE-157..160, 378/462
+- [Tura 69: EPIC-32 FE-150/153/157/159, BE-163](project_tura69_epic32.md) — 383/78/7 z 468, nowe BE-200..203, FE-161/162
+- [Tura 70: BE-165/166/168 ✅, BE-204..206](project_tura70_epic32.md) — 386/78/7 z 471, wolne BE-207/FE-163/DB-096
+- [Tura 71: BE-200 ✅](project_tura71_be200.md) — 387/77/7 z 471, wolne BE-207/FE-163/DB-096
+- [Tura 72: BE-156/BE-159 ✅, DB-096/097](project_tura72_be156_be159.md) — 391/79/7 z 477, nowe BE-207..209, FE-163, wolne BE-210/FE-164/DB-098
+- [Tura 73: agenci-duchy BE-210/211, FE-164, BE-212 lag ETL](project_tura73_ghost_agents.md) — dopisek 2: BE-211/212 ✅, BE-213/214, DB-098, FE-165; 393/85/7=485, wolne BE-215/FE-166/DB-099
+- [Tura 74: BE-213/BE-210/FE-164 ✅](project_tura74_etl_presence.md) — nowe BE-215..217, FE-166, DB-098 podniesiony, 396/86/7=489, wolne BE-218/FE-167/DB-099
+- [Tura 74 dopisek 2: BE-209/FE-163 ✅, FE-149 skorygowane na ⬜](project_tura74_dopisek2.md) — nowe BE-218..220, FE-167, 398/88/7=493, wolne BE-221/FE-168/DB-099
+- [Tura 74 dopisek 3: weryfikacja local-demo, BE-221](project_tura74_dopisek3.md) — duchy=ADMIN/SUPERVISOR, 398/89/7=494, wolne BE-222/FE-168/DB-099; rekoncyliacja indeksów zakończona, BE-108/109 nie liczone
+- [Tura 80: EPIC-33 BE-177/178/236, FE-171](project_tura80_epic33.md) — 430/91/7=528, nowe BE-244..248, FE-172, wolne BE-249/FE-173/DB-101
+- [EPIC-34 PoC voicebota ElevenLabs](project_epic34_elevenlabs_poc.md) — BE-301..310, FE-190, wolne BE-311/FE-191, ivrVariables bez konsumenta

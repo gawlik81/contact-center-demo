@@ -1,16 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpClient, HttpResponse } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { of } from 'rxjs';
 import { ContactTab } from '../models/contact-tab.model';
 import { ContactDraftStore } from './contact-draft.store';
-import { AgentRecoveryService } from './agent-recovery.service';
-import {
-  ContactTabStore,
-  MAX_ASYNC_TABS,
-  MAX_PHONE_TABS,
-  MAX_TOTAL_TABS,
-} from './contact-tab.store';
-import { SoftphoneService } from './softphone.service';
+import { ContactTabStore, MAX_PHONE_TABS, MAX_TOTAL_TABS } from './contact-tab.store';
 
 function tabInput(id: string, type: ContactTab['type'], isActive?: boolean) {
   return {
@@ -29,7 +22,9 @@ describe('ContactTabStore (FE-133: a new contact does not take the active tab)',
   let store: ContactTabStore;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: {} }] });
+    TestBed.configureTestingModule({
+      providers: [{ provide: HttpClient, useValue: { post: () => of(null) } }],
+    });
     store = TestBed.inject(ContactTabStore);
     store.reset();
   });
@@ -108,9 +103,18 @@ describe('ContactTabStore (FE-133: a new contact does not take the active tab)',
       expect(store.tabs()).toHaveLength(MAX_PHONE_TABS);
     });
 
-    it('rejects a fourth e-mail/chat tab', () => {
-      for (let i = 0; i < MAX_ASYNC_TABS; i++) store.openTab(tabInput('e' + i, 'EMAIL'));
-      expect(store.openTab(tabInput('e-extra', 'CHAT'))).toBe('MAX_ASYNC');
+    it('never refuses an async contact for its own limit, only for the strip capacity', () => {
+      // MAX_TOTAL_TABS - MAX_PHONE_TABS async cards fit; one slot stays free for a call
+      const asyncCapacity = MAX_TOTAL_TABS - MAX_PHONE_TABS;
+      const types = ['EMAIL', 'SOCIAL', 'EMAIL', 'SOCIAL', 'EMAIL'] as const;
+      for (let i = 0; i < asyncCapacity; i++) {
+        expect(store.openTab(tabInput('a' + i, types[i]))).toBeNull();
+      }
+      expect(store.openTab(tabInput('over', 'EMAIL'))).toBe('MAX_TOTAL');
+      expect(store.openTab(tabInput('over-s', 'SOCIAL'))).toBe('MAX_TOTAL');
+      // the reserved slot still takes a call
+      expect(store.openTab(tabInput('call', 'PHONE'))).toBeNull();
+      expect(store.tabs()).toHaveLength(MAX_TOTAL_TABS);
     });
 
     it('rejects anything over the total limit', () => {
@@ -127,7 +131,9 @@ describe('ContactTabStore (FE-133: a new contact does not take the active tab)',
 describe('ContactTabStore contact names and release tracking', () => {
   let store: ContactTabStore;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: {} }] });
+    TestBed.configureTestingModule({
+      providers: [{ provide: HttpClient, useValue: { post: () => of(null) } }],
+    });
     store = TestBed.inject(ContactTabStore);
     store.reset();
   });
@@ -160,58 +166,20 @@ describe('ContactTabStore contact names and release tracking', () => {
   });
 });
 
-describe('AgentRecoveryService with the inactive-by-default tabs', () => {
-  let store: ContactTabStore;
-  let recovery: AgentRecoveryService;
-  let post: ReturnType<typeof vi.fn>;
-  let get: ReturnType<typeof vi.fn>;
-
-  function assigned(channel: string, id: string): void {
-    get.mockReturnValue(
-      of(
-        new HttpResponse({
-          status: 200,
-          body: { contactId: id, channel, customerIdentifier: 'k@x.pl', customerName: 'Klient' },
-        }),
-      ),
-    );
-  }
-
-  beforeEach(() => {
-    post = vi.fn().mockReturnValue(of(null));
-    get = vi.fn();
+describe('ContactTabStore close log (FE-136)', () => {
+  it('reset() forgets what the previous agent closed', () => {
     TestBed.configureTestingModule({
-      providers: [{ provide: HttpClient, useValue: { get, post } }],
+      providers: [{ provide: HttpClient, useValue: { post: () => of(null) } }],
     });
-    store = TestBed.inject(ContactTabStore);
+    const store = TestBed.inject(ContactTabStore);
     store.reset();
-    TestBed.inject(SoftphoneService).session.set(null);
-    recovery = TestBed.inject(AgentRecoveryService);
-  });
-
-  it('restores an e-mail contact as an inactive tab and accepts it', async () => {
+    const mark = store.closeMark();
     store.openTab(tabInput('a', 'EMAIL'));
-    assigned('EMAIL', 'c-recovered');
-    await recovery.recoverAfterReconnect();
-
-    expect(store.tabs().map((t) => t.contactId)).toEqual(['c-a', 'c-recovered']);
-    expect(store.activeTab()?.id).toBe('a');
-    expect(post).toHaveBeenCalledTimes(1);
-  });
-
-  it('makes a recovered contact the active tab when there was none', async () => {
-    assigned('EMAIL', 'c-recovered');
-    await recovery.recoverAfterReconnect();
-    expect(store.activeTab()?.contactId).toBe('c-recovered');
-  });
-
-  it('does not open nor accept a contact over the limit', async () => {
-    for (let i = 0; i < MAX_ASYNC_TABS; i++) store.openTab(tabInput('e' + i, 'EMAIL'));
-    assigned('EMAIL', 'c-over');
-    await recovery.recoverAfterReconnect();
-
-    expect(store.tabs()).toHaveLength(MAX_ASYNC_TABS);
-    expect(post).not.toHaveBeenCalled();
+    store.closeByContactId('c-a');
+    expect(store.closedSince(mark).has('c-a')).toBe(true);
+    store.reset();
+    expect(store.closedSince(0).size).toBe(0);
+    expect(store.closeMark()).toBe(0);
   });
 });
 
@@ -219,7 +187,9 @@ describe('ContactTabStore ACW state (FE-122)', () => {
   let store: ContactTabStore;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: {} }] });
+    TestBed.configureTestingModule({
+      providers: [{ provide: HttpClient, useValue: { post: () => of(null) } }],
+    });
     store = TestBed.inject(ContactTabStore);
     store.reset();
   });
@@ -296,5 +266,100 @@ describe('ContactTabStore ACW state (FE-122)', () => {
     store.calendarOpen.set(true);
     store.reset();
     expect(store.calendarOpen()).toBe(false);
+  });
+});
+
+describe('ContactTabStore unread state (FE-135)', () => {
+  let store: ContactTabStore;
+  const msg = (contactId: string, channel: 'EMAIL' | 'SOCIAL' = 'EMAIL') => ({
+    contactId,
+    channel,
+    messageId: 'm',
+    receivedAt: '2026-11-04T09:00:00Z',
+  });
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: HttpClient, useValue: { post: () => of(null) } }],
+    });
+    store = TestBed.inject(ContactTabStore);
+    store.reset();
+    store.openTab(tabInput('a', 'EMAIL'));
+    store.openTab(tabInput('b', 'EMAIL'));
+    store.openTab(tabInput('s', 'SOCIAL'));
+    store.openTab(tabInput('p', 'PHONE'));
+  });
+
+  it('flags an inactive e-mail / social tab', () => {
+    store.noteMessageReceived(msg('c-b'));
+    store.noteMessageReceived(msg('c-s', 'SOCIAL'));
+    expect([...store.unreadContactIds()].sort()).toEqual(['c-b', 'c-s']);
+  });
+
+  it('ignores the active tab, unknown contacts, PHONE tabs and a mismatching channel', () => {
+    store.noteMessageReceived(msg('c-a'));
+    store.noteMessageReceived(msg('c-zzz'));
+    store.noteMessageReceived(msg('c-p'));
+    store.noteMessageReceived(msg('c-s', 'EMAIL'));
+    expect(store.unreadContactIds().size).toBe(0);
+  });
+
+  it('clears the flag when the tab is activated', () => {
+    store.noteMessageReceived(msg('c-b'));
+    store.setActiveTab('b');
+    expect(store.unreadContactIds().size).toBe(0);
+    // a later message in the (now active) tab is not flagged either
+    store.noteMessageReceived(msg('c-b'));
+    expect(store.unreadContactIds().size).toBe(0);
+    // ...but after switching away it can be flagged again
+    store.setActiveTab('a');
+    store.noteMessageReceived(msg('c-b'));
+    expect(store.unreadContactIds().has('c-b')).toBe(true);
+  });
+
+  it('clears the flag when the tab closes', () => {
+    store.noteMessageReceived(msg('c-b'));
+    store.closeTab('b');
+    expect(store.unreadContactIds().size).toBe(0);
+  });
+
+  it('closing the active tab activates its neighbour, which clears that neighbour flag only', () => {
+    store.noteMessageReceived(msg('c-b'));
+    store.noteMessageReceived(msg('c-s', 'SOCIAL'));
+    store.closeTab('a'); // 'b' becomes active
+    expect([...store.unreadContactIds()]).toEqual(['c-s']);
+  });
+
+  it('closing an unrelated inactive tab keeps the flag', () => {
+    store.noteMessageReceived(msg('c-s', 'SOCIAL'));
+    store.closeTab('p');
+    expect(store.unreadContactIds().has('c-s')).toBe(true);
+  });
+
+  it('is dropped by reset()', () => {
+    store.noteMessageReceived(msg('c-b'));
+    store.reset();
+    expect(store.unreadContactIds().size).toBe(0);
+  });
+
+  it('flags the active tab while the calendar covers it and clears it on return', () => {
+    store.calendarOpen.set(true);
+    store.noteMessageReceived(msg('c-a')); // 'a' is the active tab
+    expect(store.unreadContactIds().has('c-a')).toBe(true);
+
+    TestBed.tick();
+    expect(store.unreadContactIds().has('c-a')).toBe(true); // still hidden: stays flagged
+
+    store.calendarOpen.set(false);
+    TestBed.tick();
+    expect(store.unreadContactIds().size).toBe(0);
+  });
+
+  it('keeps an inactive tab flag when the calendar closes', () => {
+    store.calendarOpen.set(true);
+    store.noteMessageReceived(msg('c-b'));
+    store.calendarOpen.set(false);
+    TestBed.tick();
+    expect(store.unreadContactIds().has('c-b')).toBe(true);
   });
 });

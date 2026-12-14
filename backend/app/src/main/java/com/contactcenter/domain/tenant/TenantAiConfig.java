@@ -3,9 +3,9 @@ package com.contactcenter.domain.tenant;
 import com.contactcenter.infrastructure.persistence.converter.EncryptedStringConverter;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.JdbcType;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
-import org.hibernate.dialect.PostgreSQLEnumJdbcType;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -29,7 +29,7 @@ public class TenantAiConfig {
     private UUID tenantId;
 
     @Enumerated(EnumType.STRING)
-    @JdbcType(PostgreSQLEnumJdbcType.class)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @Column(name = "provider", nullable = false, columnDefinition = "ai_provider")
     private AiProvider provider;
 

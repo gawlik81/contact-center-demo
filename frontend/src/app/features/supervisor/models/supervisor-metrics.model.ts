@@ -1,3 +1,5 @@
+import { ServerInstant } from '../../../core/utils/server-instant';
+
 export type AgentStatus = 'AVAILABLE' | 'BUSY' | 'BREAK' | 'AFTER_CONTACT' | 'OFFLINE';
 
 export interface AgentMetric {
@@ -5,7 +7,7 @@ export interface AgentMetric {
   name: string;
   status: AgentStatus;
   currentContact: string | null;
-  breakStartedAt: string | null; // ISO 8601, null when not on break
+  breakStartedAt: ServerInstant | null; // ISO 8601 or epoch seconds, null when not on break
 }
 
 export interface QueueMetric {
@@ -35,7 +37,7 @@ export interface SupervisorMetricsRawPayload {
     name: string;
     status: AgentStatus;
     current_contact: string | null;
-    break_started_at: string | null;
+    break_started_at: ServerInstant | null;
   }[];
   queues: {
     id: string;

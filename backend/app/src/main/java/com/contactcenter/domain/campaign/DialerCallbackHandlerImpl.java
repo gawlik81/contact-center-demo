@@ -1,11 +1,14 @@
 package com.contactcenter.domain.campaign;
 
 import com.contactcenter.domain.telephony.CallEvent;
+import com.contactcenter.domain.user.AppUser;
+import com.contactcenter.domain.user.UserService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.security.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -33,14 +36,15 @@ import org.springframework.scheduling.annotation.Scheduled;
 class DialerCallbackHandlerImpl implements DialerCallbackHandler {
 
     // Wartości domyślne gdy kampania nie jest dostępna
-    private static final int DEFAULT_MAX_ATTEMPTS = 3;
-    private static final int DEFAULT_RETRY_DELAY_MINUTES = 60;
+    static final int DEFAULT_MAX_ATTEMPTS = 3;
+    static final int DEFAULT_RETRY_DELAY_MINUTES = 60;
 
     private final ScheduledCallbackRepository scheduledCallbackRepository;
     private final CampaignRepository campaignRepository;
     private final StringRedisTemplate redisTemplate;
     private final JdbcTemplate jdbcTemplate;
     private final TelephonyAdapter telephonyAdapter;
+    private final UserService userService;
 
     // =========================================================================
     // RabbitMQ listener – zakończenie połączenia kampanijnego (call.hangup)
@@ -123,10 +127,12 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
                 Campaign campaign = loadCampaignOrNull(campaignId, tenantId);
                 int maxAttempts = campaign != null ? campaign.getMaxAttempts() : DEFAULT_MAX_ATTEMPTS;
                 int retryDelayMinutes = campaign != null ? campaign.getRetryDelayMinutes() : DEFAULT_RETRY_DELAY_MINUTES;
-                handleNoAnswer(callSid, tenantId, campaignId, recordId, agentId, maxAttempts, retryDelayMinutes);
+                handleNoAnswer(callSid, tenantId, campaignId, recordId, agentId, maxAttempts, retryDelayMinutes,
+                        callEvent.getContactId());
             } else {
-                // completed, canceled, failed, null → zakończ jako COMPLETED
-                updateCampaignContact(recordId, campaignId, tenantId, "COMPLETED", null, null);
+                // completed, canceled, failed, null → zakończ jako COMPLETED (BE-266: tylko rekord tego połączenia)
+                updateCampaignContactAfterHangup(recordId, campaignId, tenantId, "COMPLETED", null,
+                        agentId, callEvent.getContactId());
                 log.info("[DialerHandler] Rekord kampanijny {} → COMPLETED po hangup (outcome={}, callSid={})",
                         recordId, outcome, callSid);
             }
@@ -154,6 +160,9 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
      * <p>Atomowość: używa {@code GETDEL} (pobierz i usuń atomicznie) na kluczu {@code dialer:call},
      * co gwarantuje że tylko jeden wywołujący (ten job lub {@code onCallHangup}) przetworzy zdarzenie.
      */
+    @SchedulerLock(name = "DialerCallbackHandlerImpl_checkRingTimeouts",
+            lockAtMostFor = "${shedlock.ring-timeout.at-most-for:PT30S}",
+            lockAtLeastFor = "${shedlock.ring-timeout.at-least-for:PT4S}")
     @Scheduled(fixedDelayString = "${dialer.ring-timeout-check-interval-ms:5000}")
     public void checkRingTimeouts() {
         // SCAN zamiast KEYS – nieblokujące, bezpieczne przy dużej liczbie kluczy
@@ -277,6 +286,18 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
     @Transactional
     public void handleNoAnswer(String callSid, UUID tenantId, UUID campaignId,
                                UUID recordId, UUID agentId, int maxAttempts, int retryDelayMinutes) {
+        handleNoAnswer(callSid, tenantId, campaignId, recordId, agentId, maxAttempts, retryDelayMinutes, null);
+    }
+
+    /**
+     * @param contactId contact of THIS call when known (hangup webhook); {@code null} on the ring-timeout path. It lets
+     *                  the status rule recognise a record released as "may have been placed" (see
+     *                  {@link #updateCampaignContactAfterHangup}).
+     */
+    @Transactional
+    public void handleNoAnswer(String callSid, UUID tenantId, UUID campaignId,
+                               UUID recordId, UUID agentId, int maxAttempts, int retryDelayMinutes,
+                               UUID contactId) {
         log.info("[DialerHandler] NO_ANSWER: callSid={}, kontakt={}, kampania={}", callSid, recordId, campaignId);
 
         // Sprawdź czy to był callback attempt (zainicjowany przez ScheduledCallbackExecutor)
@@ -286,7 +307,8 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
         if (isCallbackAttempt) {
             // Callback attempt: zaplanuj kolejną próbę BEZ sprawdzania attempt_count
             Instant nextAttempt = Instant.now().plus(retryDelayMinutes, ChronoUnit.MINUTES);
-            updateCampaignContact(recordId, campaignId, tenantId, "NO_ANSWER", nextAttempt, null);
+            updateCampaignContactAfterHangup(recordId, campaignId, tenantId, "NO_ANSWER", nextAttempt,
+                    agentId, contactId);
             redisTemplate.delete("dialer:callback-attempt:" + callSid);
             log.info("[DialerHandler] Kontakt {} – NO_ANSWER po callback attempt, next_attempt_at={} (+{}min), callSid={}",
                     recordId, nextAttempt, retryDelayMinutes, callSid);
@@ -296,13 +318,15 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
 
             if (attemptCount >= maxAttempts) {
                 // Wyczerpano próby – rekord finalny (niedodzwoniony)
-                updateCampaignContact(recordId, campaignId, tenantId, "NOT_REACHED", null, null);
+                updateCampaignContactAfterHangup(recordId, campaignId, tenantId, "NOT_REACHED", null,
+                        agentId, contactId);
                 log.info("[DialerHandler] Kontakt {} wyczerpał próby ({}/{}), status=NOT_REACHED",
                         recordId, attemptCount, maxAttempts);
             } else {
                 // Zaplanuj kolejną próbę wg konfiguracji kampanii
                 Instant nextAttempt = Instant.now().plus(retryDelayMinutes, ChronoUnit.MINUTES);
-                updateCampaignContact(recordId, campaignId, tenantId, "NO_ANSWER", nextAttempt, null);
+                updateCampaignContactAfterHangup(recordId, campaignId, tenantId, "NO_ANSWER", nextAttempt,
+                    agentId, contactId);
                 log.info("[DialerHandler] Kontakt {} – NO_ANSWER, próba {}/{}, next_attempt_at={} (+{}min)",
                         recordId, attemptCount, maxAttempts, nextAttempt, retryDelayMinutes);
             }
@@ -451,77 +475,89 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
     private void updateCampaignContact(UUID recordId, UUID campaignId, UUID tenantId,
                                         String newStatus, Instant nextAttemptAt,
                                         String dispositionCode) {
+        executeStatusUpdate(recordId, campaignId, tenantId, newStatus, nextAttemptAt, dispositionCode, null, null,
+                false);
+    }
+
+    /**
+     * BE-266: status update coming from the hangup / ring-timeout path of a dialer call. Unlike agent-driven updates
+     * it only touches a record that still belongs to THIS call:
+     * <ul>
+     *   <li>{@code DIALING} / {@code CONNECTED} (in flight) - owned by this agent ({@code dialing_agent_id} NULL for
+     *       callbacks) and not re-claimed since;</li>
+     *   <li>{@code NO_ANSWER} / {@code NOT_REACHED} - ONLY when this call's contact is known: the record was released
+     *       by the "call may have been placed" resolution and the late hangup of the real call may now say
+     *       COMPLETED (desirable).</li>
+     * </ul>
+     * Everything else (COMPLETED, CALLBACK, ERROR, PENDING, ... i.e. final or agent-set states) is left alone.
+     *
+     * <p>Discriminator for "re-claimed by a newer dial" (no migration): every claim stamps
+     * {@code last_attempt_at = NOW()}, and this call's contact is INSERTed after its own claim, so
+     * {@code last_attempt_at <= contact.created_at} holds exactly while this call is the latest attempt of the record;
+     * a newer claim makes {@code last_attempt_at} greater. Fail-safe in both branches: when the call's contact no
+     * longer exists (hard delete by retention / GDPR) the subselect is NULL and nothing matches; only a NULL
+     * {@code last_attempt_at} (legacy rows claimed before the column was stamped) is let through for in-flight
+     * records, as there is nothing to compare. The release itself does not touch
+     * {@code last_attempt_at}, so a released record still matches. When the contact is unknown the released states are
+     * not matched at all (cannot prove the attempt) and an in-flight record is matched by agent ownership only.
+     */
+    private void updateCampaignContactAfterHangup(UUID recordId, UUID campaignId, UUID tenantId,
+                                                   String newStatus, Instant nextAttemptAt,
+                                                   UUID agentId, UUID contactId) {
+        int rows = executeStatusUpdate(recordId, campaignId, tenantId, newStatus, nextAttemptAt, null,
+                agentId, contactId, true);
+        if (rows == 0) {
+            log.info("[DialerHandler] Hangup: rekord {} (kampania {}) nie należy już do tego połączenia "
+                    + "(stan końcowy lub ponowny claim) - bez zmiany", recordId, campaignId);
+        }
+    }
+
+    private int executeStatusUpdate(UUID recordId, UUID campaignId, UUID tenantId,
+                                    String newStatus, Instant nextAttemptAt, String dispositionCode,
+                                    UUID agentId, UUID contactId, boolean guarded) {
         setTenantContextInJdbc(tenantId);
 
-        if (nextAttemptAt != null && dispositionCode != null) {
-            jdbcTemplate.update(
-                    """
-                    UPDATE campaign_contact
-                    SET status = ?,
-                        next_attempt_at = ?,
-                        disposition_code = ?,
-                        updated_at = NOW()
-                    WHERE record_id = ?::uuid
-                      AND campaign_id = ?::uuid
-                      AND tenant_id = ?::uuid
-                    """,
-                    newStatus,
-                    java.sql.Timestamp.from(nextAttemptAt),
-                    dispositionCode,
-                    recordId.toString(),
-                    campaignId.toString(),
-                    tenantId.toString()
-            );
-        } else if (nextAttemptAt != null) {
-            jdbcTemplate.update(
-                    """
-                    UPDATE campaign_contact
-                    SET status = ?,
-                        next_attempt_at = ?,
-                        updated_at = NOW()
-                    WHERE record_id = ?::uuid
-                      AND campaign_id = ?::uuid
-                      AND tenant_id = ?::uuid
-                    """,
-                    newStatus,
-                    java.sql.Timestamp.from(nextAttemptAt),
-                    recordId.toString(),
-                    campaignId.toString(),
-                    tenantId.toString()
-            );
-        } else if (dispositionCode != null) {
-            jdbcTemplate.update(
-                    """
-                    UPDATE campaign_contact
-                    SET status = ?,
-                        disposition_code = ?,
-                        updated_at = NOW()
-                    WHERE record_id = ?::uuid
-                      AND campaign_id = ?::uuid
-                      AND tenant_id = ?::uuid
-                    """,
-                    newStatus,
-                    dispositionCode,
-                    recordId.toString(),
-                    campaignId.toString(),
-                    tenantId.toString()
-            );
-        } else {
-            jdbcTemplate.update(
-                    """
-                    UPDATE campaign_contact
-                    SET status = ?,
-                        updated_at = NOW()
-                    WHERE record_id = ?::uuid
-                      AND campaign_id = ?::uuid
-                      AND tenant_id = ?::uuid
-                    """,
-                    newStatus,
-                    recordId.toString(),
-                    campaignId.toString(),
-                    tenantId.toString()
-            );
+        StringBuilder sql = new StringBuilder("UPDATE campaign_contact SET status = ?, dialing_agent_id = NULL");
+        List<Object> params = new ArrayList<>();
+        params.add(newStatus);
+        if (nextAttemptAt != null) {
+            sql.append(", next_attempt_at = ?");
+            params.add(java.sql.Timestamp.from(nextAttemptAt));
         }
+        if (dispositionCode != null) {
+            sql.append(", disposition_code = ?");
+            params.add(dispositionCode);
+        }
+        if (guarded && nextAttemptAt == null) {
+            // a final status set by the hangup must not keep a stale retry time (e.g. released NO_ANSWER -> COMPLETED)
+            sql.append(", next_attempt_at = NULL");
+        }
+        sql.append(", updated_at = NOW() WHERE record_id = ?::uuid AND campaign_id = ?::uuid AND tenant_id = ?::uuid");
+        params.add(recordId.toString());
+        params.add(campaignId.toString());
+        params.add(tenantId.toString());
+
+        if (guarded) {
+            if (contactId == null) {
+                sql.append(" AND status IN ('DIALING', 'CONNECTED')"
+                        + " AND (dialing_agent_id IS NULL OR dialing_agent_id = ?::uuid)");
+                params.add(agentId.toString());
+            } else {
+                String callCreatedAt = "(SELECT c.created_at FROM contact c"
+                        + " WHERE c.tenant_id = ?::uuid AND c.contact_id = ?::uuid)";
+                sql.append(" AND ((status IN ('DIALING', 'CONNECTED')"
+                        + " AND (dialing_agent_id IS NULL OR dialing_agent_id = ?::uuid)"
+                        + " AND (last_attempt_at IS NULL OR last_attempt_at <= " + callCreatedAt + "))"
+                        + " OR (status IN ('NO_ANSWER', 'NOT_REACHED') AND last_attempt_at <= " + callCreatedAt
+                        + "))");
+                params.add(agentId.toString());
+                params.add(tenantId.toString());
+                params.add(contactId.toString());
+                params.add(tenantId.toString());
+                params.add(contactId.toString());
+            }
+        }
+        return jdbcTemplate.update(sql.toString(), params.toArray());
     }
 
     /**
@@ -593,16 +629,32 @@ class DialerCallbackHandlerImpl implements DialerCallbackHandler {
             // Ustaw AFTER_CONTACT – zapobiega ponownemu wydzwonieniu przez pollAvailableAgents()
             // zanim agent zapisze dyspozycję i ręcznie wróci do AVAILABLE.
             // Zmiana tylko z AVAILABLE/BUSY – nie nadpisuje BREAK/OFFLINE/INACTIVE.
-            int updated = jdbcTemplate.update(
-                "UPDATE app_user SET status = 'AFTER_CONTACT', updated_at = NOW() " +
-                "WHERE user_id = ?::uuid AND status IN ('AVAILABLE', 'BUSY')",
+            // CTE zachowuje semantykę UPDATE (warunek status IN AVAILABLE/BUSY, status_changed_at = NOW()),
+            // a zwraca poprzedni status, tenant i zapisany status_changed_at potrzebne do eventu (BE-165).
+            List<AfterContactTransition> transitions = jdbcTemplate.query(
+                "WITH prev AS (SELECT user_id, status FROM app_user " +
+                "              WHERE user_id = ?::uuid AND status IN ('AVAILABLE', 'BUSY') FOR UPDATE) " +
+                "UPDATE app_user u SET status = 'AFTER_CONTACT', status_changed_at = NOW(), updated_at = NOW() " +
+                "FROM prev WHERE u.user_id = prev.user_id " +
+                "RETURNING prev.status AS old_status, u.tenant_id AS tenant_id, u.status_changed_at AS since",
+                (rs, i) -> new AfterContactTransition(
+                        AppUser.UserStatus.valueOf(rs.getString("old_status")),
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getTimestamp("since").toInstant()),
                 agentId.toString()
             );
-            if (updated > 0) {
+            // 0 wierszy (już AFTER_CONTACT / BREAK / OFFLINE) → brak zmiany, brak eventu (BE-165/BE-166)
+            for (AfterContactTransition t : transitions) {
                 log.debug("[DialerHandler] Agent {} → AFTER_CONTACT (ACW po połączeniu kampanijnym)", agentId);
+                // BE-204: Redis session first (best-effort, never throws) so it cannot block the event below
+                userService.syncAgentSessionStatusAfterCommit(agentId, t.tenantId(), AppUser.UserStatus.AFTER_CONTACT);
+                userService.publishStatusChangedAfterCommit(agentId, t.tenantId(), t.oldStatus(),
+                        AppUser.UserStatus.AFTER_CONTACT, t.since());
             }
         }
     }
+
+    private record AfterContactTransition(AppUser.UserStatus oldStatus, UUID tenantId, Instant since) { }
 
     /**
      * Maskuje numer telefonu dla logów.

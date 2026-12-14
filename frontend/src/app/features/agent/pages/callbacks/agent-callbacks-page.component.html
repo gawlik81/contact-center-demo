@@ -23,13 +23,14 @@
         class="filter-select"
         formControlName="status"
         (change)="onFilterChange()"
-        [attr.aria-label]="'agent.callbacks.filterStatusLabel' | transloco"
+        [attr.aria-label]="'common.callbackStatusFilterLabel' | transloco"
       >
         <option [ngValue]="null">{{ 'common.all' | transloco }}</option>
-        <option value="PENDING">{{ 'supervisor.callbacks.statusPending' | transloco }}</option>
-        <option value="PROCESSING">{{ 'supervisor.callbacks.statusProcessing' | transloco }}</option>
-        <option value="COMPLETED">{{ 'supervisor.callbacks.statusCompleted' | transloco }}</option>
-        <option value="CANCELLED">{{ 'supervisor.callbacks.statusCancelled' | transloco }}</option>
+        <option value="PENDING">{{ 'common.callbackStatus.PENDING' | transloco }}</option>
+        <option value="PROCESSING">{{ 'common.callbackStatus.PROCESSING' | transloco }}</option>
+        <option value="COMPLETED">{{ 'common.callbackStatus.COMPLETED' | transloco }}</option>
+        <option value="CANCELLED">{{ 'common.callbackStatus.CANCELLED' | transloco }}</option>
+        <option value="FAILED">{{ 'common.callbackStatus.FAILED' | transloco }}</option>
       </select>
     </div>
 
@@ -93,11 +94,7 @@
                   {{ truncateNote(cb.notes) }}
                 </td>
                 <td class="cell-status">
-                  <span
-                    class="badge"
-                    [class]="getStatusClass(cb.status)"
-                    [attr.aria-label]="('common.status' | transloco) + ': ' + getStatusLabel(cb.status)"
-                  >
+                  <span class="badge" [class]="getStatusClass(cb.status)">
                     {{ getStatusLabel(cb.status) }}
                   </span>
                 </td>

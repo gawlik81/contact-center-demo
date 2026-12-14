@@ -1,0 +1,76 @@
+{
+ "status": "done",
+ "conversation_id": "conv_bot_end",
+ "has_audio": true,
+ "metadata": {
+  "call_duration_secs": 180,
+  "cost": 120,
+  "cost_fiat": 0.3,
+  "termination_reason": "end_call tool was called.",
+  "charging": {
+   "llm_price": 0.06
+  }
+ },
+ "transcript": [
+  {
+   "role": "user",
+   "message": "Dzień dobry, dzwonię w sprawie opóźnionej przesyłki.",
+   "time_in_call_secs": 2,
+   "tool_calls": [],
+   "tool_results": [],
+   "interrupted": false,
+   "conversation_turn_metrics": null
+  },
+  {
+   "role": "agent",
+   "message": "Dobrze",
+   "time_in_call_secs": 4,
+   "tool_calls": [],
+   "tool_results": [],
+   "interrupted": false,
+   "conversation_turn_metrics": {
+    "metrics": {
+     "convai_asr_trailing_service_latency": {
+      "elapsed_time": 0.1
+     },
+     "convai_llm_service_ttfb": {
+      "elapsed_time": 0.5
+     },
+     "convai_tts_service_ttfb": {
+      "elapsed_time": 0.3
+     }
+    }
+   }
+  },
+  {
+   "role": "user",
+   "message": "Dziękuję bardzo za pomoc, do widzenia.",
+   "time_in_call_secs": 100,
+   "tool_calls": [],
+   "tool_results": [],
+   "interrupted": false,
+   "conversation_turn_metrics": null
+  },
+  {
+   "role": "agent",
+   "message": "Do widzenia",
+   "time_in_call_secs": 103,
+   "tool_calls": [],
+   "tool_results": [],
+   "interrupted": true,
+   "conversation_turn_metrics": {
+    "metrics": {
+     "convai_asr_trailing_service_latency": {
+      "elapsed_time": 0.1
+     },
+     "convai_llm_service_ttfb": {
+      "elapsed_time": 0.5
+     },
+     "convai_tts_service_ttfb": {
+      "elapsed_time": 0.3
+     }
+    }
+   }
+  }
+ ]
+}

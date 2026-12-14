@@ -23,6 +23,7 @@ import { catchError, of } from 'rxjs';
 import { WebSocketService } from '../../../../core/services/websocket.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { AgentStatusService } from '../../services/agent-status.service';
+import { AgentRecoveryService } from '../../services/agent-recovery.service';
 import { ContactTabStore } from '../../services/contact-tab.store';
 import { ContactDraftStore } from '../../services/contact-draft.store';
 import { NotificationService } from '../../../../core/services/notification.service';
@@ -38,7 +39,10 @@ import { DispositionSaveService } from '../../services/disposition-save.service'
 import { CallState } from '../../models/call-session.model';
 import { AcwBannerComponent } from '../../components/acw-banner/acw-banner.component';
 import { TelephonyErrorComponent } from '../../components/telephony-error/telephony-error.component';
+import { PresenceOfflineNoticeComponent } from '../../components/presence-offline-notice/presence-offline-notice.component';
+import { RecoveryOverflowNoticeComponent } from '../../components/recovery-overflow-notice/recovery-overflow-notice.component';
 import { SoftphoneComponent } from '../../components/softphone/softphone.component';
+import { VoicebotContextComponent } from '../../components/voicebot-context/voicebot-context.component';
 import { CustomerPanelComponent } from '../../components/customer-panel/customer-panel.component';
 import { DispositionPanelComponent } from '../../components/disposition-panel/disposition-panel.component';
 import { EmailContactComponent } from './email-contact/email-contact.component';
@@ -67,7 +71,7 @@ const ANNOUNCEMENT_CLEAR_MS = 7000;
  * - HANGUP: live call (active / held / transferring) -> confirm, hang up, the lifecycle moves
  *   the tab to ACW (the disposition is closed by saving, never by removing the tab)
  * - REJECT: ringing call -> confirm, reject
- * - RETURN: EMAIL/SOCIAL/CHAT -> release back to the queue (confirm only with an unsent draft)
+ * - RETURN: EMAIL/SOCIAL -> release back to the queue (confirm only with an unsent draft)
  * - STALE: PHONE tab without a live call -> just remove it
  * - null: not closable (ACW)
  */
@@ -92,6 +96,7 @@ interface ToolbarManualAction {
     LowerCasePipe,
     TranslocoModule,
     SoftphoneComponent,
+    VoicebotContextComponent,
     CustomerPanelComponent,
     DispositionPanelComponent,
     EmailContactComponent,
@@ -108,6 +113,8 @@ interface ToolbarManualAction {
     ConfirmDialogComponent,
     AcwBannerComponent,
     TelephonyErrorComponent,
+    RecoveryOverflowNoticeComponent,
+    PresenceOfflineNoticeComponent,
   ],
   templateUrl: './agent-desktop.component.html',
   styleUrl: './agent-desktop.component.scss',
@@ -120,6 +127,7 @@ export class AgentDesktopComponent implements OnInit {
 
   private readonly ws = inject(WebSocketService);
   protected readonly statusService = inject(AgentStatusService);
+  private readonly recovery = inject(AgentRecoveryService);
   protected readonly tabStore = inject(ContactTabStore);
   private readonly drafts = inject(ContactDraftStore);
   private readonly contactService = inject(ContactService);
@@ -145,10 +153,28 @@ export class AgentDesktopComponent implements OnInit {
   protected readonly hotkeys = inject(AgentHotkeysService);
   protected readonly shortcuts = AGENT_SHORTCUTS;
 
-  protected readonly connectionState = this.ws.connectionState;
+  // The debounced UI state (FE-155): a sub-second drop does not flash the banner/indicator.
+  protected readonly connectionState = this.ws.displayState;
+  // Deliberate local copy of WebSocketService.isDown (everything except CONNECTED/CONNECTING): the
+  // desktop specs mock WebSocketService with displayState only. Keep both rules in sync.
+  // A silent session renewal (token close -> refresh -> reconnect, FE-173) is not "offline" for the
+  // banner: it lasts seconds and happens routinely.
   protected readonly isOffline = computed(
-    () => this.connectionState() === 'DISCONNECTED' || this.connectionState() === 'ERROR',
+    () =>
+      this.connectionState() !== 'CONNECTED' &&
+      this.connectionState() !== 'CONNECTING' &&
+      !this.ws.renewingSession(),
   );
+  protected readonly wsResuming = this.ws.resuming;
+
+  protected onWsRetry(): void {
+    this.ws.resumeAfterRejection();
+  }
+
+  protected readonly wsRejection = computed(() => {
+    const state = this.connectionState();
+    return state === 'FORBIDDEN' || state === 'SESSION_EXPIRED' ? state : null;
+  });
   protected readonly isReconnecting = computed(() => this.connectionState() === 'CONNECTING');
 
   protected readonly tabs = this.tabStore.tabs;
@@ -160,11 +186,17 @@ export class AgentDesktopComponent implements OnInit {
    */
   protected readonly tabMarkers = computed(() => {
     const session = this.softphoneService.session();
+    const unread = this.tabStore.unreadContactIds();
     const markers = new Map<string, TabMarker | null>();
     for (const tab of this.tabs()) {
       markers.set(
         tab.id,
-        resolveTabMarker(tab, session, this.drafts.hasUnsentDraft(tab.contactId)),
+        resolveTabMarker(
+          tab,
+          session,
+          this.drafts.hasUnsentDraft(tab.contactId),
+          unread.has(tab.contactId),
+        ),
       );
     }
     return markers;
@@ -188,6 +220,7 @@ export class AgentDesktopComponent implements OnInit {
    */
   protected readonly politeAnnouncement = signal('');
   private announcementTimer: ReturnType<typeof setTimeout> | undefined;
+  private queuedAnnouncements: string[] = [];
 
   /** Tab being closed: a confirmation dialog is open for it. */
   protected readonly pendingClose = signal<PendingTabClose | null>(null);
@@ -383,6 +416,34 @@ export class AgentDesktopComponent implements OnInit {
     });
   });
 
+  /** Unread flags already announced; a flag is announced once, when it appears (FE-135). */
+  private announcedUnread = new Set(this.tabStore.unreadContactIds());
+
+  /**
+   * A customer message in an inactive card is announced through the same polite region as a new
+   * contact (no second live region). Marker + announcement come from one source, the store.
+   */
+  private readonly unreadEffect = effect(() => {
+    const unread = this.tabStore.unreadContactIds();
+    untracked(() => {
+      const fresh = this.tabs().filter(
+        (t) => unread.has(t.contactId) && !this.announcedUnread.has(t.contactId),
+      );
+      this.announcedUnread = new Set(unread);
+      if (fresh.length === 0) return;
+      this.announce(
+        fresh
+          .map((t) =>
+            this.transloco.translate('agent.desktop.unreadAnnouncement', {
+              who: t.customerName,
+              type: this.getTabTypeLabel(t),
+            }),
+          )
+          .join('. '),
+      );
+    });
+  });
+
   /**
    * A pending close confirmation must not outlive its premise: when the tab vanishes, enters ACW,
    * or the call state it was asked about changes, the dialog is dismissed.
@@ -405,10 +466,16 @@ export class AgentDesktopComponent implements OnInit {
   private announce(text: string): void {
     clearTimeout(this.announcementTimer);
     this.politeAnnouncement.set('');
+    // Several announcements in one pass (e.g. a new contact and an unread message) are spoken
+    // together instead of the last one replacing the others.
+    this.queuedAnnouncements.push(text);
+    if (this.queuedAnnouncements.length > 1) return;
     afterNextRender(
       () => {
+        const joined = this.queuedAnnouncements.join('. ');
+        this.queuedAnnouncements = [];
         if (this.destroyed) return;
-        this.politeAnnouncement.set(text);
+        this.politeAnnouncement.set(joined);
         clearTimeout(this.announcementTimer);
         this.announcementTimer = setTimeout(
           () => this.politeAnnouncement.set(''),
@@ -588,7 +655,7 @@ export class AgentDesktopComponent implements OnInit {
         key = 'closePhone';
         break;
       case 'STALE':
-        key = 'closeStale';
+        key = tab.callNotRestored ? 'closeNotRestored' : 'closeStale';
         break;
       default:
         key = 'closeAsync';
@@ -632,7 +699,7 @@ export class AgentDesktopComponent implements OnInit {
    * used; it gets focus back when the confirmation is cancelled).
    * - PHONE live call: confirm, hang up; the tab then goes to ACW instead of disappearing.
    * - PHONE ringing: confirm, reject. PHONE without a call: the stale tab is just removed.
-   * - EMAIL/SOCIAL/CHAT: release to the queue; confirm only when an unsent draft exists.
+   * - EMAIL/SOCIAL: release to the queue; confirm only when an unsent draft exists.
    * - PHONE in ACW: nothing; the reason is announced politely.
    */
   protected requestClose(tab: ContactTab, trigger?: HTMLElement): void {
@@ -644,6 +711,8 @@ export class AgentDesktopComponent implements OnInit {
       return;
     }
     if (kind === 'STALE') {
+      // A "call not restored" card is hidden, not finished: it returns when a disposition is due.
+      if (tab.callNotRestored) this.recovery.dismissNotRestored(tab.contactId);
       this.removeTabKeepingFocus(tab);
     } else if (kind === 'RETURN' && !this.drafts.hasUnsentDraft(tab.contactId)) {
       this.returnToQueue(tab);
@@ -702,7 +771,7 @@ export class AgentDesktopComponent implements OnInit {
   }
 
   /**
-   * Returns an EMAIL/SOCIAL/CHAT contact via `POST /contacts/{id}/release`. The tab (and its
+   * Returns an EMAIL/SOCIAL contact via `POST /contacts/{id}/release`. The tab (and its
    * draft) is removed only after the API succeeded. 404/409 mean the contact is no longer this
    * agent's (reassigned, closed): retrying can never succeed, so the tab is removed with an
    * explanation instead of becoming a zombie. Any other error keeps tab and draft.
@@ -720,7 +789,9 @@ export class AgentDesktopComponent implements OnInit {
         if (reassigned) {
           // The backend handed the same contact back before the response arrived: re-open it
           // (inactive, announced as a new contact) instead of leaving it assigned without a tab.
-          this.tabStore.openFromContactAssigned(reassigned);
+          if (this.tabStore.openFromContactAssigned(reassigned) !== null) {
+            this.recovery.parkAssigned(reassigned, 'MAX_TOTAL');
+          }
         } else {
           this.notifications.success(
             this.transloco.translate('agent.desktop.tabClose.returned', {
@@ -800,8 +871,6 @@ export class AgentDesktopComponent implements OnInit {
     switch (tab.type) {
       case 'PHONE':
         return 'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z';
-      case 'CHAT':
-        return 'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z';
       case 'EMAIL':
         return 'M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z';
       case 'SOCIAL':
@@ -814,8 +883,6 @@ export class AgentDesktopComponent implements OnInit {
     switch (tab.type) {
       case 'PHONE':
         return this.transloco.translate('agent.desktop.tabPhone');
-      case 'CHAT':
-        return this.transloco.translate('agent.desktop.tabChat');
       case 'EMAIL':
         return this.transloco.translate('agent.desktop.tabEmail');
       case 'SOCIAL':

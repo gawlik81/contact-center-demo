@@ -1,11 +1,14 @@
 package com.contactcenter.domain.user;
 
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.user.dto.AdminCreateUserRequest;
 import com.contactcenter.api.user.dto.AdminUpdateUserRequest;
 import com.contactcenter.api.user.dto.UserResponse;
 import com.contactcenter.domain.user.AppUser.UserRole;
 import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.domain.tenant.TenantResourceLimitService;
+import com.contactcenter.domain.websocket.SessionCloseReason;
+import com.contactcenter.domain.websocket.WebSocketSessionTerminator;
 import com.contactcenter.security.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -50,6 +54,7 @@ class AdminUserServiceImpl implements AdminUserService {
     private final PasswordEncoder passwordEncoder;
     private final TenantResourceLimitService tenantResourceLimitService;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final WebSocketSessionTerminator webSocketSessionTerminator;
 
     // =========================================================================
     // Lista użytkowników (cross-tenant)
@@ -78,6 +83,20 @@ class AdminUserServiceImpl implements AdminUserService {
     }
 
     // =========================================================================
+    // Skills wskazanego tenanta (cross-tenant)
+    // =========================================================================
+
+    /**
+     * Unikalne skills tenanta. Izolacja wynika z jawnego {@code WHERE tenant_id = :tenantId}
+     * w zapytaniu, nie z TenantContext (SUPER_ADMIN go nie ma).
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> listSkills(UUID tenantId) {
+        return appUserRepository.findAllDistinctSkillsByTenantId(tenantId);
+    }
+
+    // =========================================================================
     // Tworzenie użytkownika (cross-tenant)
     // =========================================================================
 
@@ -90,7 +109,7 @@ class AdminUserServiceImpl implements AdminUserService {
      *
      * @param request żądanie z tenantId, danymi użytkownika i hasłem
      * @return DTO nowo utworzonego użytkownika
-     * @throws IllegalArgumentException HTTP 422 gdy email zajęty w tenancie (lub wśród SUPER_ADMIN)
+     * @throws BusinessValidationException HTTP 422 gdy email zajęty w tenancie (lub wśród SUPER_ADMIN)
      */
     @Override
     @Transactional
@@ -112,7 +131,7 @@ class AdminUserServiceImpl implements AdminUserService {
 
         // Walidacja unikalności email w tenancie
         if (appUserRepository.existsByTenantIdAndEmail(tenantId, request.email())) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Email '" + request.email() + "' jest już zajęty w tym tenancie");
         }
 
@@ -147,7 +166,7 @@ class AdminUserServiceImpl implements AdminUserService {
      * (np. na wypadek utraty dostępu do jedynego konta).
      *
      * @throws ResponseStatusException  HTTP 400 gdy żądanie zawiera tenantId (SUPER_ADMIN go nie ma)
-     * @throws IllegalArgumentException HTTP 422 gdy email jest już zajęty przez inne konto SUPER_ADMIN
+     * @throws BusinessValidationException HTTP 422 gdy email jest już zajęty przez inne konto SUPER_ADMIN
      */
     private UserResponse createSuperAdminUser(AdminCreateUserRequest request) {
         if (request.tenantId() != null) {
@@ -157,7 +176,7 @@ class AdminUserServiceImpl implements AdminUserService {
 
         String email = request.email().toLowerCase().trim();
         if (appUserRepository.existsActiveSuperAdminByEmail(email)) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Email '" + email + "' jest już zajęty przez inne konto SUPER_ADMIN");
         }
 
@@ -196,7 +215,7 @@ class AdminUserServiceImpl implements AdminUserService {
      * @param request żądanie z polami do aktualizacji
      * @return DTO zaktualizowanego użytkownika
      * @throws EntityNotFoundException HTTP 404 gdy użytkownik nie istnieje lub usunięty
-     * @throws IllegalArgumentException HTTP 422 gdy email zajęty w tenancie
+     * @throws BusinessValidationException HTTP 422 gdy email zajęty w tenancie
      * @throws AccessDeniedException   HTTP 403 gdy SUPER_ADMIN próbuje edytować własne konto
      */
     @Override
@@ -233,12 +252,14 @@ class AdminUserServiceImpl implements AdminUserService {
             String newEmail = request.email().toLowerCase().trim();
             if (!newEmail.equals(user.getEmail())) {
                 if (appUserRepository.existsByTenantIdAndEmail(user.getTenantId(), newEmail)) {
-                    throw new IllegalArgumentException(
+                    throw new BusinessValidationException(
                             "Email '" + newEmail + "' jest już zajęty w tym tenancie");
                 }
                 user.setEmail(newEmail);
             }
         }
+        boolean roleChanged = request.role() != null && !request.role().equals(user.getRole());
+        boolean deactivated = Boolean.FALSE.equals(request.active()) && user.isActive();
         if (request.role() != null) {
             user.setRole(request.role());
         }
@@ -250,6 +271,15 @@ class AdminUserServiceImpl implements AdminUserService {
         }
 
         AppUser saved = appUserRepository.save(user);
+
+        // BE-233: dezaktywacja / zmiana roli kończy otwarte sesje WebSocket (na wszystkich instancjach, po commicie)
+        if (deactivated) {
+            webSocketSessionTerminator.closeUserSessions(saved.getTenantId(), saved.getId(),
+                    SessionCloseReason.DEACTIVATED);
+        } else if (roleChanged) {
+            webSocketSessionTerminator.closeUserSessions(saved.getTenantId(), saved.getId(),
+                    SessionCloseReason.ROLE_CHANGED);
+        }
         log.info("[AdminUserService] Zaktualizowano użytkownika przez Admina: userId={}, tenantId={}",
                 saved.getId(), saved.getTenantId());
 
@@ -286,6 +316,7 @@ class AdminUserServiceImpl implements AdminUserService {
         user.setDeleted(true);
         user.setActive(false);
         appUserRepository.save(user);
+        webSocketSessionTerminator.closeUserSessions(user.getTenantId(), userId, SessionCloseReason.DEACTIVATED);
 
         log.info("[AdminUserService] Usunięto użytkownika przez Admina (soft delete): userId={}, tenantId={}",
                 userId, user.getTenantId());
@@ -327,6 +358,7 @@ class AdminUserServiceImpl implements AdminUserService {
 
         user.setPasswordResetRequired(true);
         appUserRepository.save(user);
+        webSocketSessionTerminator.closeUserSessions(user.getTenantId(), userId, SessionCloseReason.PASSWORD_RESET);
 
         log.info("[AdminUserService] Wymuszono zmianę hasła przez Admina: userId={}, tenantId={}",
                 userId, user.getTenantId());

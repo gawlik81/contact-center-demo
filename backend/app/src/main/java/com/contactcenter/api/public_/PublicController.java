@@ -22,7 +22,7 @@ import java.util.UUID;
  * Publiczne endpointy – dostępne bez JWT (strona logowania itp.).
  *
  * <p>Ścieżka /api/public/** jest dodana do listy permitAll w SecurityConfig
- * oraz PUBLIC_PATH_PREFIXES w JwtAuthFilter i TenantFilter.
+ * oraz {@code PublicPathsConfig.PUBLIC_PREFIXES} (używane przez JwtAuthFilter i TenantFilter).
  */
 @RestController
 @RequestMapping("/api/public")

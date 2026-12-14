@@ -243,7 +243,7 @@ Poniższe pliki **nie istnieją w repozytorium** i musisz je stworzyć przed dep
 
 ```dockerfile
 # Etap 1: Budowanie artefaktu Maven
-FROM maven:3.9.6-eclipse-temurin-21-alpine AS builder
+FROM maven:3.9.11-eclipse-temurin-25-alpine AS builder
 
 WORKDIR /build
 COPY pom.xml .
@@ -260,7 +260,7 @@ COPY src src
 RUN mvn clean package -pl app -DskipTests -q
 
 # Etap 2: Minimalny obraz runtime
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 
 # Niepriwilegowany użytkownik
 RUN addgroup -S ccapp && adduser -S ccapp -G ccapp
@@ -274,7 +274,9 @@ RUN mkdir -p /var/log/contact-center && chown ccapp:ccapp /var/log/contact-cente
 
 USER ccapp
 
+# --enable-native-access: Netty/lz4 call System.loadLibrary; JDK 24+ warns unless native access is granted
 ENTRYPOINT ["java", \
+  "--enable-native-access=ALL-UNNAMED", \
   "-XX:MaxRAMPercentage=75.0", \
   "-XX:+UseG1GC", \
   "-XX:+HeapDumpOnOutOfMemoryError", \
@@ -396,7 +398,10 @@ http {
     tcp_nopush      on;
     tcp_nodelay     on;
     keepalive_timeout 65;
-    client_max_body_size 50m;
+    # BE-202: domyślny limit body dla CAŁEGO API (JSON itp.) jest mały - ogranicza powierzchnię DoS.
+    # Pełny limit uploadu (56m) obowiązuje tylko w location uploadowym poniżej.
+    # Źródło prawdy i opis: DEPLOYMENT.md, sekcja „Limity uploadu”.
+    client_max_body_size 5m;
 
     # Rate limiting: 100 żądań/s per IP
     limit_req_zone $binary_remote_addr zone=api_limit:10m rate=100r/s;
@@ -439,6 +444,38 @@ http {
 
         # HSTS (opcjonalne — wymuś HTTPS na zawsze)
         add_header Strict-Transport-Security "max-age=31536000" always;
+
+        # BE-202: 413 generowane przez nginx (body > client_max_body_size) w tym samym kontrakcie
+        # application/problem+json co Spring (type/title/status/detail/message jak GlobalExceptionHandler, BE-163).
+        # Odpowiedzi 413 z backendu przechodzą bez zmian (brak proxy_intercept_errors).
+        # timestamp: $time_iso8601 jest w czasie lokalnym serwera (nginx nie ma zmiennej UTC); obraz nginx:alpine bez TZ działa w UTC (offset +00:00, nie Z).
+        error_page 413 @payload_too_large;
+        location @payload_too_large {
+            default_type application/problem+json;
+            charset utf-8;
+            charset_types application/problem+json;
+            return 413 '{"type":"https://contactcenter.io/errors/payload-too-large","title":"Zbyt duży plik","status":413,"detail":"Przesłany plik lub żądanie przekracza dopuszczalny rozmiar.","message":"Przesłany plik lub żądanie przekracza dopuszczalny rozmiar.","timestamp":"$time_iso8601"}';
+        }
+
+        # BE-202: endpointy uploadu (multipart) - limit 56m = Spring max-request-size (55MB) + 1 MiB zapasu,
+        # więc dla większości zbyt dużych żądań 413 problem+json zwraca Spring (GlobalExceptionHandler, BE-163);
+        # żądania > 56m odcina nginx i zwraca ten sam kontrakt przez @payload_too_large.
+        # Zmieniając limit zmień też: application.yml (spring.servlet.multipart) i DEPLOYMENT.md.
+        # Dopasowanie wyłącznie po ŚCIEŻCE (nginx location nie rozróżnia metody HTTP; metodę egzekwuje Spring).
+        # Regex ma pierwszeństwo przed prefiksem /api/. Bez opcjonalnego ukośnika końcowego (Spring 6 zwraca 404).
+        location ~ ^/api/(supervisor/plugins|customers/import(/json)?|campaigns/[^/]+/contacts/import(/json)?|email/attachments/upload)$ {
+            client_max_body_size 56m;
+            limit_req zone=api_limit burst=200 nodelay;
+            proxy_pass         http://backend;
+            proxy_http_version 1.1;
+            proxy_set_header   Host              $host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 10s;
+            proxy_read_timeout    120s;
+            proxy_send_timeout    120s;
+        }
 
         # ── REST API ─────────────────────────────────────────────
         location /api/ {
@@ -507,6 +544,33 @@ http {
 ```
 
 > **WAŻNE:** Zastąp wszystkie wystąpienia `TWOJA_DOMENA` właściwą nazwą domeny (np. `cc-demo.twojafirma.pl`).
+
+### Limity uploadu (BE-202) — jedno źródło prawdy
+
+| Warstwa | Ustawienie | Wartość | Zakres |
+|---|---|---|---|
+| Spring | `spring.servlet.multipart.max-file-size` (`application.yml`) | 50MB | pojedynczy plik |
+| Spring | `spring.servlet.multipart.max-request-size` (`application.yml`) | 55MB | całe żądanie multipart (pliki + narzut) |
+| Kontrolery | `MAX_FILE_SIZE_BYTES` / `MAX_JAR_SIZE_BYTES` | 50 MB (pluginy, importy CSV/JSON), 25 MB (załączniki e-mail) | limity biznesowe — bez zmian |
+| nginx | `client_max_body_size` w location uploadowym | **56m** | tylko endpointy uploadu (poniżej) |
+| nginx | `client_max_body_size` domyślny (http) | 5m | pozostałe API, WebSocket, SPA |
+
+Reguła: **limit nginx dla uploadu ≥ `max-request-size` Springa** (tu 56m = 55MB + 1 MiB zapasu; nginx i Spring liczą w MiB).
+Dzięki temu dla żądań zbyt dużych, ale mieszczących się w limicie nginx, odpowiedź 413 `application/problem+json`
+(`type` `https://contactcenter.io/errors/payload-too-large`, `GlobalExceptionHandler`, BE-163) generuje Spring.
+Żądania > 56m odcina nginx i zwraca **ten sam kontrakt** (`error_page 413 @payload_too_large`), więc frontend zawsze
+dostaje `problem+json`, nigdy HTML.
+
+Ścieżki uploadu (location regex w nginx, dopasowanie wyłącznie po ścieżce — nginx nie rozróżnia metody HTTP, metodę
+egzekwuje Spring; w praktyce to endpointy `POST`): `/api/supervisor/plugins`, `/api/customers/import[/json]`,
+`/api/campaigns/{id}/contacts/import[/json]`, `/api/email/attachments/upload`. Dodając nowy endpoint
+multipart dopisz go do regexu w `nginx/nginx-local-demo.conf` i w konfiguracji produkcyjnej (sekcje 7.4 i 25+).
+Zmieniając limit zmień **wszystkie** miejsca z tabeli. Test `UploadLimitsConsistencyTest` pilnuje, że nginx ≥ Spring.
+Uwaga (klient): gdy body przekracza limit nginx, nginx odpowiada 413 i zamyka połączenie, zanim klient skończy
+wysyłać — przeglądarka może wtedy zgłosić błąd sieci (status 0) zamiast 413. Frontend powinien traktować to jako
+„plik za duży / błąd sieci”, a nie zakładać zawsze obecności `problem+json`.
+
+Uwaga: zmiana nginx wymaga przeładowania (`docker compose ... restart nginx`); zmiana Springa — przebudowy backendu.
 
 ---
 
@@ -693,6 +757,21 @@ REDIS_PORT=6379
 REDIS_PASSWORD=<min-20-znakow-losowe-haslo>
 REDIS_DATABASE=0
 REDIS_SSL_ENABLED=false
+# Fan-out WebSocket (BE-175): przy WSPÓLNYM Redis różne środowiska MUSZĄ mieć różne wartości (domyślnie: pierwszy profil)
+WEBSOCKET_FANOUT_ENV=prod
+# Zamykanie sesji WS po logout/dezaktywacji/zmianie roli na wszystkich instancjach (BE-233): jw., różne wartości dla środowisk na wspólnym Redis.
+# Od BE-249 (N5) na profilu prod zmienna jest WYMAGANA (brak wartości domyślnej): bez niej backend nie wystartuje.
+WEBSOCKET_SESSION_ENV=prod
+# Twardy limit życia sesji WS (ISO-8601; 0 = brak, zostaje wygaśnięcie tokenu) i rozproszenie reconnectów
+WEBSOCKET_SESSION_MAX_LIFETIME=PT12H
+WEBSOCKET_SESSION_CLOSE_JITTER=PT30S
+# Sekret HMAC kopert na kanałach Redis cc:ws:* (BE-242/BE-249) — WYMAGANY na profilu prod, min. 32 bajty; brak lub
+# za krótki = backend NIE wystartuje. Generowanie i rotacja: sekcja "Kanały Redis cc:ws:* — HMAC, rotacja, ACL" niżej.
+WEBSOCKET_HMAC_SECRET=<wynik: openssl rand -base64 48>
+# Tylko podczas rotacji sekretu (poza nią zostaw puste):
+WEBSOCKET_HMAC_PREVIOUS_SECRET=
+# Tylko podczas wdrożenia z wersji bez podpisu (rolling deploy); domyślnie false:
+WEBSOCKET_HMAC_ACCEPT_UNSIGNED=false
 REDIS_POOL_MAX_ACTIVE=16
 REDIS_POOL_MAX_IDLE=16
 REDIS_POOL_MIN_IDLE=4
@@ -748,6 +827,9 @@ openssl rand -base64 32
 # JWT Secret (min. 64 znaki)
 openssl rand -base64 64
 
+# Sekret HMAC kanałów Redis cc:ws:* (WEBSOCKET_HMAC_SECRET, min. 32 bajty; to polecenie daje 64 znaki)
+openssl rand -base64 48
+
 # Weryfikacja przed startem — sprawdź czy zmienne są wypełnione
 grep -E "^(DB_PASSWORD|REDIS_PASSWORD|RABBITMQ_PASSWORD|JWT_SECRET|MINIO_ACCESS_KEY|MINIO_SECRET_KEY)=" .env.prod | \
   awk -F= '{if ($2=="<"||length($2)<10) print "UWAGA: "$1" jest puste lub za krótkie!"}'
@@ -757,6 +839,176 @@ grep -E "^(DB_PASSWORD|REDIS_PASSWORD|RABBITMQ_PASSWORD|JWT_SECRET|MINIO_ACCESS_
 # Zabezpiecz plik — dostępny tylko dla root
 chmod 600 .env.prod
 ```
+
+### Kanały Redis cc:ws:* — HMAC, rotacja, ACL (BE-242, BE-249)
+
+Instancje backendu wymieniają się przez Redis pub/sub dwoma rodzajami kopert: zdarzeniami WebSocket (`cc:ws:fanout:<env>`,
+BE-175) i poleceniami zamknięcia sesji po logout/dezaktywacji/zmianie roli (`cc:ws:session-control:<env>`, BE-233).
+Napastnik z dostępem do `PUBLISH` w Redis mógłby sfałszować kopertę z poprawnym tenantem, więc **każda koperta jest
+podpisana HMAC-SHA256**: jeden wspólny sekret dla wszystkich kanałów `cc:ws:*`, nazwa kanału jest częścią podpisanych
+danych (koperty nie da się przenieść z jednego kanału na drugi), porównanie w stałym czasie, podpis obejmuje też czas
+publikacji. **Powtórki (replay).** Okno świeżości (`WEBSOCKET_HMAC_MAX_AGE`, domyślnie 5 min, twarda górna granica 15 min)
+jedynie ODCINA bardzo stare koperty; przed powtórką w oknie chroni co innego: (1) odbiorca pamięta podpisy ostatnich
+kopert i drugą kopię tego samego podpisu odrzuca (`reason=replay`, `ws_session_control_dropped_total`,
+`ws_fanout_dropped_total`), (2) zamknięcie z koperty obejmuje wyłącznie sesje zarejestrowane do czasu publikacji koperty
+(+ `websocket.session.control.replay-tolerance`, domyślnie 5 s), więc powtórzona koperta nie zamknie sesji powstałych po
+ponownym logowaniu ani po reaktywacji tenanta. Napastnik z dostępem do Redis i sekretem nadal może podpisać NOWĄ kopertę —
+dlatego sekret i `REDIS_PASSWORD` są jedyną barierą (ACL: BE-241).
+
+| Zmienna | Znaczenie |
+|---|---|
+| `WEBSOCKET_HMAC_SECRET` | bieżący sekret; **wymagany na prod**, min. 32 bajty (UTF-8). Backend podpisuje nim zawsze |
+| `WEBSOCKET_HMAC_PREVIOUS_SECRET` | drugi sekret akceptowany przy weryfikacji (tylko na czas rotacji) |
+| `WEBSOCKET_HMAC_ACCEPT_UNSIGNED` | `true` = tryb przejściowy: koperty BEZ podpisu są akceptowane (do rolling deploy z wersji bez podpisu); koperty ze ZŁYM podpisem są odrzucane zawsze |
+| `WEBSOCKET_HMAC_MIN_SECRET_BYTES` | minimalna długość; nie da się jej obniżyć poniżej 32 (twarda podłoga w kodzie) |
+
+**Kanał synchronizacji wtyczek (BE-245).** Ten sam sekret i ta sama zasada obejmują trzeci kanał, `cc:plugin:sync:<env>`
+(zdarzenia `INSTALLATION_CHANGED`, `VERSION_REVOKED`, `CIRCUIT_OPENED/CLOSED`; BE-178): NIE ma osobnej zmiennej —
+`WEBSOCKET_HMAC_SECRET`, `WEBSOCKET_HMAC_PREVIOUS_SECRET` (rotacja) i `WEBSOCKET_HMAC_ACCEPT_UNSIGNED` (tryb przejściowy)
+działają identycznie, a brak sekretu na prod blokuje start także dla tego kanału (jeden bean podpisujący). Bez podpisu
+każdy z dostępem do `PUBLISH` mógłby wymuszać przeładowania wtyczek wybranych tenantów. Odrzucone koperty są liczone
+metryką `ws_channel_signature_rejected_total{channel="plugin-sync",reason}` (ta sama co dla kanałów WS) oraz
+`plugin_sync_ignored_total{reason}` (`missing_signature` | `bad_signature` | `stale_signature` | `replay`); każdy przyrost
+`bad_signature` na `plugin-sync` traktuj jak próbę fałszerstwa. Zdarzenie jest tylko podpowiedzią — odrzucona (także
+omyłkowo, np. w oknie rotacji sekretu albo rolling deployu z instancją bez podpisu) koperta jest nadrabiana okresową
+rekoncyliacją z DB w <= 30 s. Kolejność wdrożenia i rotacji jest wspólna z kanałami `cc:ws:*` (poniżej); procedura rolling deployu dla kanału wtyczek
+jest w podsekcji „Rolling deploy a synchronizacja wtyczek (BE-246)” poniżej.
+
+**Generowanie** (na serwerze, wartość wklej do `.env.prod`; nie commituj jej i nie wypisuj w logach):
+
+```bash
+openssl rand -base64 48
+```
+
+**Start na prod.** Profil `prod` ustawia `websocket.hmac.required=true`: brak `WEBSOCKET_HMAC_SECRET` albo sekret krótszy niż
+32 bajty kończy start aplikacji błędem z nazwą zmiennej. Profile `dev`/`test` nie wymagają sekretu (podpisywanie jest wtedy
+wyłączone). To samo dotyczy `WEBSOCKET_SESSION_ENV` (jawna nazwa środowiska kanału sterowania sesjami, bez wartości domyślnej na prod).
+
+**Zegary (NTP).** Znacznik unieważnienia porównuje `iat` tokenu (zegar instancji wystawiającej) z czasem zdarzenia (zegar
+instancji obsługującej zmianę), a podpis koperty niesie czas publikacji. Wszystkie hosty backendu MUSZĄ mieć zsynchronizowany
+czas (NTP/chrony, dryf < 1 s): przy większym dryfie świeżo zalogowany użytkownik może być chwilowo odrzucany po
+`logoutAll`/zmianie roli, a koperty z hosta z dryfem > okno świeżości dostają `stale_signature`.
+
+**Metryki** (`/actuator/prometheus`): `ws_channel_signature_rejected_total{channel,reason}` z `reason` =
+`bad_signature` | `missing_signature` | `stale_signature` (alert: każdy przyrost `bad_signature` to próba fałszerstwa albo
+niespójna konfiguracja sekretu), `ws_channel_signature_unsigned_accepted_total{channel}` (tryb przejściowy; po wdrożeniu
+powinien być 0), gauge `ws_channel_accept_unsigned` (**1 = tryb przejściowy włączony** — alert, gdy równe 1 poza oknem
+wdrożenia: zapomniane `WEBSOCKET_HMAC_ACCEPT_UNSIGNED=true` na stałe wyłącza ochronę przed fałszerstwem),
+`ws_sessions_close_abandoned_total` (alarm: zamknięcie sesji nie dochodzi do klienta mimo wielu prób; sesja NIE jest
+porzucana, ponawianie trwa co 60 s) oraz dla kanału fan-out także `ws_fanout_dropped_total{direction="receive",reason}`.
+
+**Wdrożenie z wersji bez podpisu (rolling deploy).** Stara wersja nie podpisuje, więc nowa musi chwilowo akceptować koperty
+bez podpisu: (1) ustaw `WEBSOCKET_HMAC_SECRET` oraz `WEBSOCKET_HMAC_ACCEPT_UNSIGNED=true` i wdróż kolejne instancje;
+(2) gdy wszystkie są nowe i `ws_channel_signature_unsigned_accepted_total` przestaje rosnąć, ustaw
+`WEBSOCKET_HMAC_ACCEPT_UNSIGNED=false` i wdróż ponownie. Uwaga: nowa wersja wysyła nowe typy kopert sterujących
+(`CLOSE_SESSION`, `CLOSE_USER_EXCEPT_SESSION`) i powód `PASSWORD_CHANGED`; stara instancja policzy je jako `malformed`
+(sesje na niej wygasną najpóźniej z tokenem) — dotyczy tylko okna rolling deploy.
+
+**Rolling deploy kanału synchronizacji wtyczek a podpis (BE-245).** Ten krok dotyczy WYŁĄCZNIE podpisu kopert
+`cc:plugin:sync:<env>` i jest niezależny od BE-246:
+
+- **Instancja z BE-178, ale bez podpisu BE-245** publikuje koperty bez `sig`. Nowe instancje odrzucają je jako
+  `missing_signature`, dopóki `WEBSOCKET_HMAC_ACCEPT_UNSIGNED=false`; odrzucone zdarzenie nadrabia okresowa rekoncyliacja z DB
+  w <= 30 s (`plugins.sync.reconcile-interval-ms`), więc nic nie zostaje nieaktualne na stałe.
+- **Kolejność:** (1) wdrażaj nowe instancje z `WEBSOCKET_HMAC_SECRET=<sekret>` ORAZ `WEBSOCKET_HMAC_ACCEPT_UNSIGNED=true`
+  (nowe przyjmują koperty starych bez podpisu, stare ignorują pole `sig`); (2) gdy żadna stara instancja nie została i
+  `ws_channel_signature_unsigned_accepted_total{channel="plugin-sync"}` przestaje rosnąć, ustaw
+  `WEBSOCKET_HMAC_ACCEPT_UNSIGNED=false` i wdróż ponownie (gauge `ws_channel_accept_unsigned` = 0). Zapomniane `true` na stałe
+  wyłącza ochronę przed fałszerstwem kanału (alert na gauge).
+
+**Rolling deploy a synchronizacja wtyczek (BE-246).** Koperta kanału `cc:plugin:sync:<env>` NIE jest wersjonowana pod
+kątem rolling deployu; zamiast tego obowiązuje procedura (zdarzenie jest tylko podpowiedzią - źródłem prawdy jest DB):
+
+- **Instancja sprzed BE-178** (bez nasłuchu kanału i bez rekoncyliacji) nie dostaje żadnych zdarzeń i nie nadrabia ich
+  sama. Jej restart (w tej samej, starej wersji) daje wyłącznie stan z chwili startu (start ładuje wszystkie włączone
+  instalacje z DB), a każda późniejsza zmiana wtyczek znów do niej nie dotrze - **restart starej wersji więc niczego trwale nie
+  naprawia:** nadal nie ma nasłuchu ani rekoncyliacji. Na czas okna wdrożenia
+  włączenie/wyłączenie/odwołanie wtyczki widać na takiej instancji z opóźnieniem; ogranicz zmiany wtyczek (zwłaszcza `REVOKED`,
+  kill switch) do czasu zakończenia wdrożenia, a instancje starej wersji **zastępuj nowymi jako pierwsze albo wyłącz je z puli
+  ruchu** (nie restartuj ich w tej samej wersji).
+- **Instancja sprzed BE-246** (z BE-178/245) nie robi half-open: obwód otwarty (po 5 błędach albo zdarzeniem z innej
+  instancji) zostaje otwarty **do restartu tej instancji** albo do zmiany instalacji przez administratora; nie przeładowuje też
+  JAR-a po zmianie checksumu w katalogu i nie ładuje leniwie zasobów UI po id. Nowe instancje zamykają obwód udaną próbą
+  i rozgłaszają `CIRCUIT_CLOSED`, ale instancja sprzed BE-246 nadal go zastosuje tylko jako zwykłe zdarzenie (zamknie obwód
+  lokalnie, jeśli go ma) - obwód otwarty lokalnie przez nią samą nie ma samoleczenia. Dla wtyczek zawodzących w trakcie okna wdrożenia
+  oczekuj, że instancje starej wersji będą pomijać wywołania do własnego restartu/wymiany.
+- **Weryfikacja po wdrożeniu:** `plugin_sync_received_total{type}` rośnie na każdej instancji po włączeniu testowej wtyczki,
+  `plugin_sync_ignored_total{reason="missing_signature"}` nie rośnie, a wtyczka wyłączona na jednej instancji znika z
+  pozostałych w <= 30 s. Dodatkowo `plugin_sync_reload_refused_total` powinno być 0 (przyrost = nowy JAR nie przeszedł
+  weryfikacji SHA-256, wtyczka dalej działa na starym uchwycie; WARN w logu ze szczegółami) oraz
+  `plugin_sync_asset_lazy_total{result="waiters_shed"}` (przyrost = wiele żądań zasobów UI na to samo wolno ładowane id; 503 + `Retry-After`).
+- **Nowe nadpisanie JAR tej samej wersji** (`overwrite=true`) jest przeładowywane przez rekoncyliację każdej instancji po
+  zmianie checksumu w katalogu (BE-246): nowy JAR jest pobierany i weryfikowany (SHA-256) PRZED wyładowaniem starego; przy
+  niezgodności stary uchwyt dalej obsługuje ruch, a kolejna próba następuje po `plugins.sync.failed-load-backoff-ms` (60 s).
+  Instancja sprzed BE-246 zachowa stary JAR do restartu.
+- **Konfiguracja:** `PLUGINS_CIRCUIT_BREAKER_OPEN_TTL` (domyślnie `60s`), `PLUGINS_CIRCUIT_BREAKER_OPEN_TTL_JITTER`
+  (domyślnie `0.1` = +/-10%, rozprasza próby instancji), `PLUGINS_SYNC_ASSET_LAZY_MAX_WAITERS` (domyślnie 4 wątki HTTP na jedno
+  wolne ładowanie).
+- **Wykonawcy synchronizacji wtyczek i kwarantanna `onActivate` (BE-244).** Nowe zmienne (wszystkie opcjonalne, wartości
+  domyślne wystarczają dla jednej-kilku replik; reszta budżetu zasobów: BE-180):
+
+  | Zmienna | Domyślnie | Znaczenie |
+  |---|---|---|
+  | `PLUGINS_SYNC_LOAD_THREADS` / `PLUGINS_SYNC_LOAD_QUEUE` | 2 / 64 | priorytetowy wykonawca (prze)ładowań po zdarzeniu (enable, zmiana wersji/konfiguracji) - nie czeka za rekoncyliacją okresową |
+  | `PLUGINS_SYNC_ASSET_LAZY_THREADS` / `PLUGINS_SYNC_ASSET_LAZY_QUEUE` | 2 / 16 | osobny wykonawca leniwego ładowania zasobów UI (publiczny endpoint), nigdy wspólny z rekoncyliacją |
+  | `PLUGINS_SYNC_ASSET_LAZY_RATE_PER_SECOND` / `PLUGINS_SYNC_ASSET_LAZY_RATE_BURST` | 10 / 20 | globalny rate limit skanów tenantów dla nieznanych id (przed skanem); nadmiar = 503 + `Retry-After` |
+  | `PLUGINS_LIFECYCLE_CALLBACK_TIMEOUT_MS` | 10000 | timeout `onActivate`/`onDeactivate`; po nim wątek wtyczki zostaje osierocony |
+  | `PLUGINS_LIFECYCLE_MAX_ORPHANS_PER_PLUGIN` / `PLUGINS_LIFECYCLE_MAX_ORPHANS_TOTAL` | 2 / 8 | limit osieroconych watkow callbackow (po timeoucie) na (tenant, wtyczka) i laczny; po przekroczeniu `load` tej wtyczki jest odrzucany (409, kwarantanna) bez dotykania puli, az sieroty sie zakoncza. Klucz limitu nie zalezy od konfiguracji wtyczki. Laczny limit dotyczy tylko wtyczek, ktore juz maja sieroty |
+  | `PLUGINS_LIFECYCLE_QUARANTINE_TTL_MS` / `PLUGINS_LIFECYCLE_QUARANTINE_MAX_TTL_MS` | 600000 / 3600000 | kwarantanna instalacji po timeoucie `onActivate` ORAZ `onDeactivate` (bez ponowień w pętli); kolejny timeout tego samego wejścia podwaja TTL do maksimum |
+
+  Walidacja: `plugins.sync.*` (stawki, liczby watkow, pojemnosci kolejek, timeouty) musi byc dodatnie - zla wartosc blokuje start aplikacji (BE-244 N3). `asset_queue_full` i `shed` zwracaja 503 + `Retry-After` (jak `rate_limited`), nie 404; `plugin_sync_reconcile_total{result="load_queue_full|coalesced"}`.
+
+  Nowe/zmienione metryki (Prometheus): `plugin_lifecycle_orphaned` (gauge: wiszące callbacki zajmujące wątki puli; alarm przy
+  `>= PLUGINS_LIFECYCLE_MAX_THREADS / 2`), `plugin_lifecycle_timeout_total{callback}` (callback wystartował i nie skończył),
+  `plugin_lifecycle_rejected_total{callback}` (przepełnienie puli - to NIE wina wtyczki), `plugin_lifecycle_quarantine_total{result="entered|rejected|orphan_limit"}`,
+  `plugin_sync_dropped_total{reason}` z nowymi powodami `load_queue_full` i `asset_queue_full` (obok `sync_queue_full`,
+  `revoke_queue_full`; każdy odrzut = WARN/ERROR w logu, a rekoncyliacja z DB nadrabia stan w <= 30 s) oraz
+  `plugin_sync_asset_lazy_total{result}` z nowymi/istotnymi wartościami `rate_limited` (przekroczony rate limit),
+  `shed` (limit RÓŻNYCH id naraz) i `negative_cache` (powtórne nieznane id). Ciągły wzrost `rate_limited`/`shed` przy
+  braku wzrostu `loaded` oznacza skanowanie losowych id publicznego endpointu - rozważ limit na brzegu (WAF/ingress).
+  Instalacja w kwarantannie zwraca przy próbie `enable`/przeładowania komunikat „w kwarantannie po timeoucie onActivate()"
+  do wygaśnięcia TTL albo do zmiany wersji/konfiguracji; restart instancji czyści kwarantannę (stan w pamięci).
+
+**Rotacja sekretu bez utraty zdarzeń** (3 kolejne rolling deploye; „poprzedni” oznacza tu „drugi akceptowany”):
+
+1. akceptuj nowy sekret obok starego: `WEBSOCKET_HMAC_SECRET=<STARY>`, `WEBSOCKET_HMAC_PREVIOUS_SECRET=<NOWY>`;
+2. przełącz podpisywanie: `WEBSOCKET_HMAC_SECRET=<NOWY>`, `WEBSOCKET_HMAC_PREVIOUS_SECRET=<STARY>` (instancje z kroku 1 i 2
+   wymieniają zdarzenia w obie strony — sprawdzone testem integracyjnym);
+3. po wdrożeniu wszystkich instancji usuń stary: `WEBSOCKET_HMAC_PREVIOUS_SECRET=` (puste).
+
+Nie wolno od razu zamienić `SECRET` na nowy na wszystkich instancjach bez kroku 1: instancje jeszcze niezaktualizowane
+odrzuciłyby koperty podpisane nowym sekretem (`bad_signature`), a zdarzenia WebSocket byłyby tracone.
+
+**Redis ACL dla kanałów `cc:ws:*` (zalecenie, poza zakresem BE-242; realizuje BE-241).** HMAC chroni autentyczność kopert,
+ale nie przed zalewaniem kanału ani czytaniem ruchu. Zalecana separacja ról w Redis 6+: osobny użytkownik aplikacji z
+uprawnieniem `PUBLISH`/`SUBSCRIBE` wyłącznie na `cc:ws:*`, `cc:plugin:*` i potrzebne klucze (`~jwt:blacklist:*`,
+`~ws:*`, `~session:*`, ...), bez `+@dangerous` i bez `PSUBSCRIBE *`, np.:
+
+```
+ACL SETUSER cc-app on >HASLO ~* &cc:ws:* &cc:plugin:* +@all -@dangerous -@admin
+```
+
+`REDIS_PASSWORD` pozostaje jedyną barierą wstępu — nie zapisuj go w repozytorium (patrz BE-241 po komplet reguł i limity buforów
+klientów pub/sub).
+
+**Demo lokalne (`docker-compose.local-demo.yml`)** działa na `SPRING_PROFILES_ACTIVE=prod`, więc też wymaga sekretu:
+dopisz `WEBSOCKET_HMAC_SECRET=<openssl rand -base64 48>` do `.env.local-demo` (plik jest śledzony w git z wartościami
+zastępczymi — lokalne sekrety trzymasz tylko w working tree i NIE dodajesz ich do commita). Compose przekazuje
+zmienną do kontenera backendu (`WEBSOCKET_HMAC_SECRET: ${WEBSOCKET_HMAC_SECRET:-}`) i ustawia
+`WEBSOCKET_SESSION_ENV` (domyślnie `local-demo`); uruchamiaj zawsze z `--env-file .env.local-demo`.
+
+**Jednorazowy skutek wdrożenia (release notes, BE-249).** Access tokeny wystawione przed wdrożeniem nie mają claimu `sid`,
+a rodziny refresh tokenów powstają dopiero przy kolejnym logowaniu/odświeżeniu (migracja V152 nadaje aktywnym tokenom
+rodzinę = ich id). W oknie do TTL access tokenu (15 min): (1) wylogowanie lub samodzielna zmiana hasła takim tokenem zamyka
+sesje WS wszystkich urządzeń użytkownika (nie tylko bieżącego) i użytkownik łączy się ponownie po odświeżeniu tokenu;
+(2) znacznik per urządzenie nie obejmuje tokenów bez `sid` (wygasają z `exp`). Nie wymaga działań operatora.
+
+**Znaczniki unieważnienia tokenów (Redis).** Logout, dezaktywacja, zmiana roli, reset i zmiana hasła zapisują w Redis
+znacznik „unieważnione od” (`ws:revoked-since:{userId}` albo `ws:revoked-since:sid:{sid}`, TTL = czas życia access tokenu
++ 1 min); token wystawiony PRZED znacznikiem jest odrzucany zarówno przy CONNECT WebSocket, jak i w `JwtAuthFilter`. Przy
+awarii Redis ścieżka HTTP zachowuje się jak przy blackliście JWT (żądanie bez uwierzytelnienia → 401), a CONNECT jest
+odrzucany (`WS_INTERNAL`, fail-closed). Status tenanta (`INACTIVE`) blokuje login, refresh, CONNECT i HTTP przez lokalny
+cache 30 s na instancję (`TENANT_STATUS_GATE_TTL`), więc reaktywacja na innej instancji jest widoczna po najwyżej 30 s.
 
 ---
 
@@ -1275,6 +1527,7 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 
 - [ ] Swagger UI wyłączone (`springdoc.swagger-ui.enabled: false` w `application-prod.yml`)
 - [ ] Actuator dostępny tylko z sieci wewnętrznej (Nginx `deny all` dla `/actuator`)
+- [ ] Actuator poza `health` tylko dla `SUPER_ADMIN` (`SecurityConfig`; `AGENT`/`SUPERVISOR`/`ADMIN` dostają 403). `/actuator/health` zostaje publiczny dla healthchecków
 - [ ] `guest` user usunięty z RabbitMQ
 - [ ] Firewall blokuje porty 5432, 6379, 5672, 9000, 8123 z zewnątrz (`ufw status`)
 - [ ] `JWT_SECRET` ma co najmniej 64 znaki losowe (`openssl rand -base64 64`)
@@ -1442,7 +1695,10 @@ http {
 
     sendfile on;
     keepalive_timeout 65;
-    client_max_body_size 50m;
+    # BE-202: domyślny limit body dla CAŁEGO API (JSON itp.) jest mały - ogranicza powierzchnię DoS.
+    # Pełny limit uploadu (56m) obowiązuje tylko w location uploadowym poniżej.
+    # Źródło prawdy i opis: DEPLOYMENT.md, sekcja „Limity uploadu”.
+    client_max_body_size 5m;
 
     # Rate limiting
     limit_req_zone $binary_remote_addr zone=api_limit:10m rate=100r/s;
@@ -1456,6 +1712,38 @@ http {
     server {
         listen 80;
         server_name _;  # akceptuj każdy hostname
+
+        # BE-202: 413 generowane przez nginx (body > client_max_body_size) w tym samym kontrakcie
+        # application/problem+json co Spring (type/title/status/detail/message jak GlobalExceptionHandler, BE-163).
+        # Odpowiedzi 413 z backendu przechodzą bez zmian (brak proxy_intercept_errors).
+        # timestamp: $time_iso8601 jest w czasie lokalnym serwera (nginx nie ma zmiennej UTC); obraz nginx:alpine bez TZ działa w UTC (offset +00:00, nie Z).
+        error_page 413 @payload_too_large;
+        location @payload_too_large {
+            default_type application/problem+json;
+            charset utf-8;
+            charset_types application/problem+json;
+            return 413 '{"type":"https://contactcenter.io/errors/payload-too-large","title":"Zbyt duży plik","status":413,"detail":"Przesłany plik lub żądanie przekracza dopuszczalny rozmiar.","message":"Przesłany plik lub żądanie przekracza dopuszczalny rozmiar.","timestamp":"$time_iso8601"}';
+        }
+
+        # BE-202: endpointy uploadu (multipart) - limit 56m = Spring max-request-size (55MB) + 1 MiB zapasu,
+        # więc dla większości zbyt dużych żądań 413 problem+json zwraca Spring (GlobalExceptionHandler, BE-163);
+        # żądania > 56m odcina nginx i zwraca ten sam kontrakt przez @payload_too_large.
+        # Zmieniając limit zmień też: application.yml (spring.servlet.multipart) i DEPLOYMENT.md.
+        # Dopasowanie wyłącznie po ŚCIEŻCE (nginx location nie rozróżnia metody HTTP; metodę egzekwuje Spring).
+        # Regex ma pierwszeństwo przed prefiksem /api/. Bez opcjonalnego ukośnika końcowego (Spring 6 zwraca 404).
+        location ~ ^/api/(supervisor/plugins|customers/import(/json)?|campaigns/[^/]+/contacts/import(/json)?|email/attachments/upload)$ {
+            client_max_body_size 56m;
+            limit_req zone=api_limit burst=200 nodelay;
+            proxy_pass         http://backend;
+            proxy_http_version 1.1;
+            proxy_set_header   Host              $host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto https;
+            proxy_connect_timeout 10s;
+            proxy_read_timeout    120s;
+            proxy_send_timeout    120s;
+        }
 
         # REST API
         location /api/ {
@@ -1724,6 +2012,9 @@ APP_BASE_URL=https://PLACEHOLDER_UZUPELNIJ_PO_STARCIE_NGROK
 CORS_ALLOWED_ORIGINS=https://PLACEHOLDER_UZUPELNIJ_PO_STARCIE_NGROK,http://localhost:4200,http://localhost:3000
 WEBSOCKET_ALLOWED_ORIGINS=https://PLACEHOLDER_UZUPELNIJ_PO_STARCIE_NGROK,http://localhost:4200,http://localhost:3000
 SPRING_PROFILES_ACTIVE=prod
+# BE-242/BE-249: sekret HMAC kanałów Redis cc:ws:* — WYMAGANY na profilu prod (min. 32 bajty), inaczej backend nie wystartuje.
+# Wygeneruj: openssl rand -base64 48   (szczegóły i rotacja: sekcja "Kanały Redis cc:ws:* — HMAC, rotacja, ACL")
+WEBSOCKET_HMAC_SECRET=<wynik: openssl rand -base64 48>
 SERVER_PORT=8080
 LOG_PATH=/var/log/contact-center
 LOG_FILE=/var/log/contact-center/app.log
@@ -1788,7 +2079,572 @@ $DC up -d frontend nginx
 $DC ps
 ```
 
+### 31.1 (Opcjonalnie) Voicebot ElevenLabs (EPIC-34/EPIC-35)
+
+Bot działa wyłącznie na konfiguracji **tenanta z bazy** (`tenant_voicebot_config`). Zmienne `ELEVENLABS_*` z PoC są
+przestarzałe: czyta je tylko jednorazowy import (BE-331) i stare trasy globalne w okresie przejściowym (do BE-333).
+Dopóki są ustawione, backend loguje przy każdym starcie jedno ostrzeżenie WARN z ich nazwami (bez wartości).
+
+#### Kolejność dla nowego tenanta (bez zmiennych środowiskowych)
+
+1. `SUPER_ADMIN` nadaje tenantowi uprawnienie „agenci AI” (`ai_agents_enabled`).
+2. `ADMIN` tenanta w Konfiguracja AI → Voicebot wpisuje: region, `agentId`, klucz API, limit rozmów równoległych, generuje
+   sekret narzędzia (pokazywany raz) i włącza bota.
+3. W ElevenLabs ustawia narzędzie `escalate` i post-call webhook na adresy **tego tenanta** (pokazuje je formularz; patrz
+   „Adresy i sekrety per tenant”), a sekret webhooka z ElevenLabs wkleja do formularza.
+4. Numer w Twilio kieruje na tego tenanta (tabela niżej).
+
+Właściwości platformy (opcjonalne): `VOICEBOT_PLATFORM_ENABLED` (domyślnie true), `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS`
+(puste = brak sufitu), `VOICEBOT_PLATFORM_SLOT_TTL` (domyślnie `PT45M`).
+
+„Testuj połączenie” w panelu wykonuje z backendu jeden odczyt `GET /v1/convai/agents/{agent_id}` na host regionu tenanta
+(wyjściowy HTTPS do `api.elevenlabs.io` / `api.<eu|in|sg>.residency.elevenlabs.io`); nie rejestruje rozmowy. Limit na
+firmę: `VOICEBOT_CONNECTION_TEST_LIMIT` (domyślnie 10) na `VOICEBOT_CONNECTION_TEST_LIMIT_WINDOW` (domyślnie `PT1M`).
+
+#### Dane wysyłane do ElevenLabs przy rozpoczęciu rozmowy (BE-340)
+
+Przy `register-call` backend wysyła do konta ElevenLabs tenanta: numery dzwoniącego i wybrany, token sesji oraz zmienne
+dynamiczne `ivr_*` (tylko zmienne IVR wymienione w `bot_input_variables` węzła `VOICEBOT`, domyślnie żadne), `bot_reason`,
+`bot_summary` i `bot_*` z wcześniejszej rozmowy z botem w tym samym połączeniu. Wartości trafiają do promptu agenta i są
+przechowywane po stronie ElevenLabs zgodnie z retencją konta. RODO: za wybór zmiennych odpowiada tenant; nie należy
+deklarować PIN-ów, haseł ani numerów kart. W prompcie agenta wartości trzeba opisać jako dane od klienta, nie polecenia.
+Backend nie loguje treści żądania do ElevenLabs, a w logach silnika IVR i webhooków DTMF wartości zmiennych z
+`bot_input_variables` (oraz zmiennych zasilających je przez `SET` i z nich wyliczonych) są ukryte.
+
+**Wartości zostają w wewnętrznym komunikacie o kolejkowaniu (BE-344).** Gdy kontakt trafia do kolejki z węzła
+`QUEUE_TRANSFER`, komunikat RabbitMQ `contact.queued` (`ContactQueuedMessage.ivrVariables`) niesie zmienne IVR, także te
+z `bot_input_variables` (bez `bot_*` i wyliczonych z danych bota). Relay WebSocket przyjmuje taki komunikat (nie wysyła
+z niego nic do przeglądarki), a `DeadLetterConsumer`, recoverer i obsługa błędów listenerów logują tylko metadane
+(kolejka, routing key, typ, rozmiar, klasy wyjątków i ramki stosu), bez treści i bez komunikatów wyjątków.
+`DeadLetterConsumer` dodaje identyfikatory z listy dozwolonych pól (m.in. `tenantId`, `contactId`), tylko w postaci
+UUID. Opróżnia on DLQ, więc odrzuconej wiadomości nie da się tam później obejrzeć ani odtworzyć. Treść leży w RabbitMQ,
+dopóki komunikat czeka w kolejce (interfejs zarządzania pozwala ją odczytać): dostęp do brokera trzeba traktować jak
+dostęp do danych klientów. W profilu `dev` logger `org.springframework.amqp.rabbit.listener.adapter` musi zostać na
+`INFO` (na `DEBUG` wypisuje treść). Logi sprzed wdrożenia BE-344 mogą zawierać treść i podlegają zwykłej retencji logów.
+
+**Puste zmienne:** dokumentacja ElevenLabs (https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables,
+sprawdzona 2026-12-12) nie opisuje zmiennej bez wartości, z pustym tekstem ani wysłanej, a nieużytej. Wszystkie nazwy są
+wysyłane zawsze, bez danych jako pusty tekst. Na żywym agencie sprawdzony jest tylko pusty tekst przy agencie z
+placeholderami (2026-12-12, rozmowa startuje). Przed uruchomieniem dla klienta wykonaj próbną rozmowę. Zmiana wartości
+„brak danych” wymaga zmiany kodu (`BotDynamicVariables.NO_DATA_VALUE`). Konfiguracja i przykład promptu:
+`documentation/elevenlabs/voicebot-admin.md`, punkt 3a. Nowych zmiennych środowiskowych ani migracji nie ma.
+
+**Dane dla konsultanta są zapisywane w bazie (BE-345, migracja V158).** Gdy rozmowa trafia do kolejki, backend zapisuje
+w tabeli `contact_handover_data` wartości zmiennych zadeklarowanych w węzłach `VOICEBOT` drzewa (`bot_input_variables`,
+`bot_variables`) oraz `bot_reason` i `bot_summary`; innych zmiennych IVR nigdy. Odczyt: `GET
+/api/contacts/{contactId}/handover-data` (agent przypisany do kontaktu, `SUPERVISOR`, `ADMIN`). Dane są jawnym tekstem w
+bazie (dane osobowe, także w kopiach zapasowych). Podlegają retencji kategorii `TRANSCRIPTS` (domyślnie 3 miesiące, wg
+czasu pierwszego zapisu; ręcznie i automatycznie, indeks z migracji V159) oraz znikają razem z kontaktem i przy
+anonimizacji klienta. Eksport danych klienta (Art. 15) je zawiera (BE-346, migracja V160).
+
+#### Jednorazowy import konfiguracji PoC z env (BE-331)
+
+Tylko dla instalacji, które miały bota PoC. Zmienne trzymaj w osobnym pliku `.env.elevenlabs.local` w katalogu projektu
+(jest w `.gitignore`; **nie dopisuj ich do `.env.local-demo`**, który jest śledzony przez git), `chmod 600`:
+
+```bash
+ELEVENLABS_POC_ENABLED=true            # stare trasy globalne w okresie przejściowym (patrz niżej)
+ELEVENLABS_POC_TENANT_ID=<UUID tenanta PoC>
+ELEVENLABS_AGENT_ID=<ID agenta>
+ELEVENLABS_API_KEY=<klucz API>
+# sekret narzędzia escalate, min. 32 znaki bez spacji, np. wynik: openssl rand -hex 32
+ELEVENLABS_TOOL_SECRET=<sekret>
+# sekret post-call webhooka (BE-307): generuje go ElevenLabs przy tworzeniu webhooka, patrz niżej
+ELEVENLABS_WEBHOOK_SECRET=
+```
+
+#### Uruchomienie backendu
+
+Plik przekazuje się jako **drugi** `--env-file` (przy każdym `up`, dopóki zmienne są potrzebne):
+
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d --build backend
+```
+
+**Zawsze używaj pełnej komendy** (oba `--env-file` i oba `-f`). `up -d backend` bez nich odtworzy kontener z pustymi
+hasłami. Sam restart po zmianie zmiennych (bez przebudowy obrazu):
+
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
+
+#### Kroki importu
+
+1. Dopisz do `.env.elevenlabs.local` na JEDEN start: `VOICEBOT_LEGACY_IMPORT_ENABLED=true`.
+2. Uruchom backend (pełna komenda z `--build` wyżej).
+3. W logu: `[VoicebotLegacyImport] Imported: tenant=..., region=US, maxConcurrentCalls=1, webhookSecretConfigured=...`.
+4. Ustaw `VOICEBOT_LEGACY_IMPORT_ENABLED=false` (lub usuń linię) i uruchom backend ponownie:
+
+   ```bash
+   docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+     -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+   ```
+
+**Flaga pozostawiona na `true` jest niebezpieczna.** Jeśli administrator usunie konfigurację (np. aby usunąć sekrety),
+następny start zaimportuje sekrety z env ponownie, włączy bota i **ponownie nada `ai_agents_enabled`, także cofnięte
+świadomie przez `SUPER_ADMIN`**. Backend loguje WARN przy każdym starcie z włączoną flagą. Wartość inna niż `true`/`false`
+(np. `1`, `yes`) niczego nie importuje i daje WARN. Tenant `INACTIVE` jest pomijany (WARN).
+
+Co robi import (jedna transakcja): tworzy konfigurację tenanta `ELEVENLABS_POC_TENANT_ID` (region `US`, `agentId`, klucz API
+i sekret webhooka zaszyfrowane, z sekretu narzędzia tylko SHA-256, limit **1** rozmowy równoległej, `enabled=true`) i
+włącza tenantowi `ai_agents_enabled`. Wpisy w `audit_log`: `TENANT_AI_AGENTS_CHANGED` i `VOICEBOT_CONFIG_CREATED`
+(`source=legacy-env-import`, bez wartości sekretów). Limit 1 jest nowy (PoC go nie miał): kolejna równoległa rozmowa idzie
+do kolejki konsultantów; zmienisz go w formularzu.
+
+- Istniejącej konfiguracji (także niepełnej, np. po samej rotacji sekretu w panelu) import **nie rusza** i nic innego nie
+  zmienia (`Skipped: ... already has a configuration`). Aby zaimportować od nowa, usuń najpierw konfigurację w panelu.
+- Brak lub błędna wartość (`ELEVENLABS_POC_TENANT_ID`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_API_KEY`,
+  `ELEVENLABS_TOOL_SECRET` min. 32 znaki bez spacji; opcjonalny `ELEVENLABS_WEBHOOK_SECRET`): WARN z nazwami zmiennych, nic
+  nie zapisane, aplikacja startuje.
+- Kilka instancji startujących naraz tworzy jeden wiersz.
+
+Kontrola w bazie (bez wypisywania sekretów):
+
+```bash
+docker exec cc-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT c.tenant_id, t.ai_agents_enabled, c.enabled, c.region, c.agent_id, c.max_concurrent_calls, octet_length(c.tool_secret_sha256) AS tool_digest_bytes, c.api_key_encrypted IS NOT NULL AS api_key, c.webhook_secret_encrypted IS NOT NULL AS webhook_secret FROM tenant_voicebot_config c JOIN tenant t USING (tenant_id)"'
+```
+
+#### Między importem a przełączeniem adresów w ElevenLabs
+
+Po imporcie nowe rozmowy idą do bota na konfiguracji z bazy, a agent w ElevenLabs nadal woła **stare** adresy
+(`.../tools/escalate`, `.../post-call`). Przepływ działa w całości **tylko wtedy, gdy zostają** `ELEVENLABS_POC_ENABLED=true`,
+`ELEVENLABS_TOOL_SECRET` i `ELEVENLABS_WEBHOOK_SECRET` (oraz `VOICEBOT_PLATFORM_ENABLED=true`): stare trasy sprawdzają
+sekrety z env, a sesję rozpoznają po tokenie rozmowy niezależnie od źródła konfiguracji (test
+`ElevenLabsPocFlowE2ETest`). Bez `ELEVENLABS_POC_ENABLED=true` stare adresy dają 404: eskalacja z bota się nie wykona,
+transkrypt przepadnie, a po 10 kolejnych błędach ElevenLabs wyłączy webhook. Nie usuwaj więc zmiennych przed przełączeniem.
+
+#### Przełączenie narzędzia i webhooka na adresy per tenant
+
+1. **Narzędzie `escalate`:** w agencie zmień tylko URL na `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/escalate`.
+   Nagłówek `X-CC-Tool-Secret` zostaje bez zmian (import zapisał skrót tej samej wartości).
+2. **Post-call:** utwórz w ElevenLabs nowy webhook z adresem `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call/<tenantId>`
+   (dostaje nowy sekret), **najpierw** wklej ten sekret w formularzu Voicebot, **potem** przypisz webhook agentowi (tylko
+   transkrypt, ponowienia włączone). Stary sekret z env nadal obsługuje stary adres.
+3. Zadzwoń testowo: eskalacja do konsultanta działa, w logu `post-call processed: ..., transcriptSaved=true`.
+4. Opcjonalnie zrotuj sekret narzędzia w panelu i podmień go w agencie (stary działa jeszcze 24 h), żeby wartość z env
+   przestała być ważna.
+
+#### Wycofanie zmiennych `ELEVENLABS_*`
+
+Po udanej próbie na nowych adresach (i po dostarczeniu zaległych post-call ze starego webhooka): ustaw
+`ELEVENLABS_POC_ENABLED=false`, usuń wszystkie `ELEVENLABS_*` i `VOICEBOT_LEGACY_IMPORT_ENABLED` z
+`.env.elevenlabs.local` i uruchom backend ponownie (pełna komenda; gdy w pliku nie zostało nic innego, sam
+`--env-file .env.elevenlabs.local` można pominąć, ale `--env-file .env.local-demo` i oba `-f` są nadal wymagane):
+
+```bash
+docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
+
+W logu nie ma już ostrzeżenia `DEPRECATED`, a stare adresy dają 404.
+
+#### Wycofanie (powrót po imporcie lub po przełączeniu adresów)
+
+- **Powrót na stare adresy:** w agencie przywróć URL narzędzia `.../api/webhooks/elevenlabs/tools/escalate` i stary webhook
+  post-call (`.../post-call`; jeśli ElevenLabs go wyłączył po błędach, włącz go). Stare trasy istnieją tylko przy
+  `ELEVENLABS_POC_ENABLED=true`, `ELEVENLABS_TOOL_SECRET` i `ELEVENLABS_WEBHOOK_SECRET` w env oraz
+  `VOICEBOT_PLATFORM_ENABLED=true` (usunięte zmienne przywróć i uruchom backend pełną komendą). Nagłówek narzędzia musi być
+  równy `ELEVENLABS_TOOL_SECRET`, także jeśli wcześniej zrotowano sekret w panelu.
+- **Zatrzymanie bota:** wyłącz go w panelu tenanta (Konfiguracja AI → Voicebot); rozmowy w toku się kończą. Alternatywnie
+  przełącznik awaryjny `VOICEBOT_PLATFORM_ENABLED=false` (wszyscy tenanci, wymaga restartu). **Przełącznik usuwa też stare
+  trasy**, więc w okresie przejściowym rozmowy w toku tracą `escalate` i post-call; wyłączenie w panelu jest łagodniejsze.
+- **Cofnięcie importu:** (1) `VOICEBOT_LEGACY_IMPORT_ENABLED=false` i restart backendu, (2) usuń konfigurację tenanta w
+  panelu (sekrety są usuwane twardo; nowe adresy dają 401), (3) `SUPER_ADMIN` cofa uprawnienie
+  (`PATCH /api/tenants/<tenantId>` z `{"aiAgentsEnabled": false}`). Węzeł `VOICEBOT` wraca na ścieżkę `<Record>`/Whisper.
+
+**Adres ElevenLabs:** region US można nadpisać wyłącznie zmienną `VOICEBOT_PLATFORM_BASEURLS_US` (bez podkreślenia wewnątrz `BASEURLS`: tak wiąże ją relaxed binding Spring Boot; `VOICEBOT_PLATFORM_BASE_URLS_US` NIE zadziała). Nadpisuje adres dla WSZYSTKICH tenantów regionu US, więc służy wyłącznie do symulacji awarii na local-demo i NIE może być ustawiona na produkcji. Przełącznik awaryjny: `VOICEBOT_PLATFORM_ENABLED=false` (domyślnie true, wymaga restartu) wyłącza bota u wszystkich tenantów; to nie jest `VOICEBOT_ENABLED` (Python ASR/NLU).
+
+**Uwaga:** `ELEVENLABS_POC_ENABLED` musi pozostać `false` poza lokalnym demem (włącza stare trasy na globalnych sekretach).
+
+Bez aktywnej konfiguracji tenanta węzeł `VOICEBOT` idzie ścieżką `<Record>`/Whisper. Rozmowa już przekazana botowi kończy się normalnie, także po wyłączeniu konfiguracji lub restarcie z `VOICEBOT_PLATFORM_ENABLED=false` (trasa `voicebot-stream-end` i obsługa sesji nie podlegają przełącznikowi; przełącznik i wyłączenie konfiguracji dotyczą tylko nowych rozmów). Limity czasu: `VOICEBOT_PLATFORM_CONNECT_TIMEOUT`/`VOICEBOT_PLATFORM_READ_TIMEOUT`. Token sesji rozmowy trafia do agenta jako zmienna dynamiczna `cc_session_token`.
+
+#### Wyjścia węzła `VOICEBOT` i komunikat (BE-336)
+
+**Przed wdrożeniem przejrzyj i popraw drzewa IVR z węzłem `VOICEBOT`.** Wyjścia i komunikat węzła, dotąd ignorowane
+przez bota ElevenLabs, zaczną działać. Drzewo z podpiętymi „na próbę” węzłami (jak w demie: wszystkie trzy do węzłów
+audio) po udanej rozmowie zagra komunikat zamiast się rozłączyć, a eskalacja i awaria bota przestaną iść od razu do
+kolejki. Zapytanie pomocnicze (drzewa do przejrzenia):
+
+```bash
+docker exec -i cc-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT tenant_id, ivr_id, name, is_active FROM ivr_tree WHERE definition::text LIKE '%VOICEBOT%';
+SQL
+```
+
+| Zdarzenie | Wyjście z węzłem docelowym | Wyjście puste |
+|---|---|---|
+| Bot zakończył rozmowę (`end_call`) | `next` | rozłączenie, kontakt `COMPLETED` (`COMPLETED_BY_BOT`) |
+| `escalate` (także nieudany) | `escalate`, kolejkowanie dopiero w `QUEUE_TRANSFER` | kolejka węzła, w razie braku domyślna |
+| Limit, pauza, błąd rejestracji lub konfiguracji, zerwany strumień, nieczytelna rozmowa | `fallback`, bez komunikatu o konsultancie | komunikat i kolejka |
+
+- Komunikat węzła (gdy wpisany, z `${zmienna}`) jest czytany przed połączeniem z botem; na ścieżkach `fallback` nie.
+- Do trzech sesji bota na połączenie (BE-339). Powrót do węzła `VOICEBOT` (np. z menu) uruchamia nową sesję z agentem
+  ElevenLabs; każda próba połączenia liczy się do limitu, także nieudana. Pominięcie bota z powodu limitu równoległych
+  rozmów (`CAPACITY`) lub pauzy (`PAUSED`) sesji nie zużywa. Czwarte wejście kieruje do kolejki węzła lub domyślnej, bez
+  `register-call`. Wyjście `fallback` prowadzące do węzła `VOICEBOT` bez żadnego wejścia rozmówcy (DTMF w `MENU` lub
+  `COLLECT_DTMF`) kończy w kolejce; po wyborze z menu powrót jest dozwolony w granicach limitu. Każda sesja ma własny
+  etap `VOICEBOT` (`bot_session` w metadanych), własną transkrypcję (data = start sesji) i własne zmienne `bot_*`
+  (zmienne są czyszczone przy starcie kolejnej sesji). Podsumowanie AI obejmuje transkrypcje wszystkich sesji.
+- To samo dotyczy wejścia w `VOICEBOT` po wyjściu `escalate` lub `next` bez żadnego wyboru rozmówcy: idzie do kolejki
+  (rozmówca, który poprosił o konsultanta, nie dostaje bota ponownie, a błędne drzewo nie spala sesji); znacznik
+  eskalacji nie jest wtedy czyszczony. Po wyborze w `MENU` / cyfrach `COLLECT_DTMF` powrót jest dozwolony.
+- Najnowsza sesja to ostatnia PRÓBA połączenia (numer zapisany w Redis przed `register-call`, klucz
+  `elevenlabs:poc:attempt:<tenantId>:<CallSid>`): także nieudana próba unieważnia tokeny i żądania poprzedniej sesji.
+  Spóźniony `stream-end` starszej sesji nigdy nie rozłącza żywej rozmowy: czeka do 3 s na odpowiedź tamtej sesji, a przy
+  jej braku dostaje `Pause` + `Redirect` na `stream-end` najnowszej sesji. Powtórzenia nie odtwarzają `<Connect><Stream>`.
+- Znaczniki przekazania (`handoff:*`), członek slotu (`<CallSid>#N`) i adres `voicebot-stream-end` (`&session=N`) są
+  numerowane sesją. Spóźnione żądanie wcześniejszej sesji (koniec strumienia, `escalate`, `save_data`, post-call)
+  nie zmienia stanu bieżącej: koniec strumienia odtwarza zapisaną odpowiedź tamtej sesji lub rozłącza, narzędzia
+  odpowiadają `ignored`. Sesje trwające w chwili wdrożenia (bez numeru) kończą się starymi kluczami i liczą się jako
+  pierwsza. Wycofanie wersji w trakcie rozmowy z numerowaną sesją: stary kod nie zna `&session=N` ani kluczy `#N`,
+  więc takie rozmowy mogą zakończyć się kolejką po przekroczeniu czasu znaczników (TTL), bez utraty kontaktu.
+- Po `escalate` ścieżka, która nie dochodzi do `QUEUE_TRANSFER` (brak następnego węzła, błąd), kończy się
+  w kolejce węzła. Jawny węzeł `HANGUP` rozłącza i zapisuje `escalation_unfulfilled=true` na etapie `VOICEBOT` (WARN).
+- Po bocie `PLAY_AUDIO` bez `next` odtwarza komunikat i kończy kontakt jako `COMPLETED`.
+- Drzewo zmienione w trakcie rozmowy lub utracona sesja IVR: kolejka węzła lub domyślna. Brak jakiejkolwiek kolejki:
+  komunikat „nie możemy teraz połączyć z konsultantem”.
+- Sesja IVR na czas rozmowy z botem żyje co najmniej tyle co `VOICEBOT_PLATFORM_SLOT_TTL`.
+- Rozmowy trwające w chwili wdrożenia kończą się po staremu (bez wyjść). Nie ma nowych tras publicznych ani migracji.
+
+#### Dane bota jako zmienne IVR `bot_*` (BE-337)
+
+Po `escalate` węzły `IF`, `SWITCH`, `SET` i komunikaty widzą `bot_reason`, `bot_summary` (do 500 znaków) oraz
+`bot_<klucz>` dla kluczy `collected_data` wymienionych w polu `bot_variables` węzła `VOICEBOT`:
+
+```json
+{"node_id": "bot", "type": "VOICEBOT", "bot_variables": ["numer_zamowienia", "segment"], "options": []}
+```
+
+- Klucz: `a-z`, `0-9`, `_`, 1-40 znaków, najwyżej 20, bez powtórzeń; `reason` i `summary` są zarezerwowane. Błąd daje
+  HTTP 400 przy zapisie drzewa. Dopasowanie do `collected_data` nie rozróżnia wielkości liter; obiekty i tablice są
+  pomijane. Klucze niezadeklarowane nie tworzą zmiennych (konsultant nadal widzi całe `collected_data`).
+- Brak danych to pusty tekst (`IS_EMPTY` działa). Po `next` i `fallback` dane są tylko te, które agent zdążył zapisać
+  narzędziem `save_data` (BE-338, opis niżej); `bot_reason` i `bot_summary` są tam puste.
+- Zmienna ustawiona wcześniej przez drzewo (`SET`, `COLLECT_DTMF`) o tej samej nazwie zachowuje wartość.
+- `SWITCH` porównuje dokładnie (wielkość liter, polskie znaki). Dla klucza o skończonym zbiorze wartości **wymień je w
+  opisie pola narzędzia w agencie** (np. `Segment klienta. Dokładnie jedna z wartości: vip, standard.`) i ustaw opcję
+  `default`.
+- Wartości pisze model na podstawie słów rozmówcy: nie są rozwijane jak `${...}`, nie mogą być wyrażeniem
+  `MATCHES_REGEX`, nie trafiają do logów ani do wiadomości kolejki (także wartości wyliczone z nich przez `SET`).
+- Dane narzędzi leżą w Redis (`elevenlabs:poc:handoff:{bot-data,collected}:<contactId>`) tylko tak długo, jak IVR może ich
+  potrzebować. Usuwane po utrwaleniu wznowienia IVR, po zakolejkowaniu bez powrotu do IVR, przy rozłączeniu po
+  `end_call`, po komunikacie o braku połączenia i po końcowym statusie Twilio (wymaga `?tenantId=` w StatusCallback).
+  Dopóki kontakt jest w `IVR` (odrzucony lub niepotwierdzony redirect, ponowienie) zostają. TTL 48 h to
+  zabezpieczenie (np. awaria Redis, brak StatusCallback po rozłączeniu przed `stream-end`). Zmienne leżą w sesji IVR,
+  dane dla konsultanta na etapie `VOICEBOT`. Bez migracji.
+
+#### Numer testowy w konsoli Twilio (wymagane)
+
+| Pole numeru | Wartość |
+|---|---|
+| A call comes in (Voice URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio/voice?tenantId=<tenant PoC>` |
+| **Call status changes** (Status Callback URL, POST) | `<APP_BASE_URL>/api/telephony/webhook/twilio?tenantId=<tenant PoC>` |
+
+Bez Status Callback backend nie dowie się, że klient się rozłączył, gdy nie był jeszcze w konferencji (w trakcie komunikatu
+„Łączymy z konsultantem” lub rozmowy z botem): kontakt może zostać w kolejce lub w statusie `IVR`.
+
+#### Fallback przy awarii bota (BE-308)
+
+- register-call nieudany (łączny limit `VOICEBOT_PLATFORM_READ_TIMEOUT`, domyślnie 4 s, max 4 s; jedno ponowienie przy timeoucie lub 5xx): klient słyszy komunikat
+  i trafia do kolejki węzła (lub domyślnej).
+- Strumień zamknięty po stronie ElevenLabs bez narzędzia `end_call` (powód zakończenia `end_call tool ...` lub wpis w
+  transkrypcie; bez rozstrzygnięcia backend czyta rozmowę ponownie przez ok. 5 s): Twilio woła
+  `<APP_BASE_URL>/api/telephony/webhook/twilio/voicebot-stream-end` (adres jest w TwiML, nic nie konfiguruje się w konsoli Twilio),
+  a klient trafia do kolejki. Dotyczy to też zakończenia przez limit czasu rozmowy lub ciszy.
+- Jeśli agent wywołał `escalate`, a przekazanie się nie udało, klient trafia do kolejki także po `end_call`.
+- Każda decyzja po zamknięciu strumienia to jedna linia logu backendu:
+  `Stream end: decision=..., status=..., endCall=..., terminationReason="...", attempt=..., retried=..., escalationRequested=..., handoffDone=...`.
+  Po udanej eskalacji Twilio może jeszcze wykonać to przekierowanie (`handoffDone=true`) — klient zostaje w tej samej
+  konferencji i nie jest kolejkowany drugi raz.
+- Rozmowa zakończona przez bota (`decision=HANGUP_END_CALL`) ma status kontaktu `COMPLETED` i wynik etapu `VOICEBOT`
+  `COMPLETED_BY_BOT` (BE-312); rozłączenie klienta w trakcie rozmowy z botem to nadal `ABANDONED`.
+- Rozłączenie w IVR **po** rozmowie z botem (menu, komunikat; BE-341) rozstrzyga ostatnia sesja bota: po wyjściu `next`
+  kontakt ma status `COMPLETED` (obsłużony przez bota, jak wyżej), po `escalate` i `fallback` `ABANDONED`. W trakcie
+  kolejnej sesji bota oraz w kolejce (po `QUEUE_TRANSFER`, także na ścieżce `next`) to nadal `ABANDONED`. Informacja
+  pochodzi z etapu `VOICEBOT` w bazie, więc spóźniony lub powtórzony Status Callback niczego nie zmienia. Bez migracji;
+  kontakty zapisane wcześniej nie są przeliczane.
+- Agent musi mieć włączone narzędzie systemowe **End call**, a klucz API prawo odczytu rozmów
+  (`GET /v1/convai/conversations/{id}`). Bez tego każde zakończenie przez bota trafi do kolejki.
+
+Symulacja (zmienna z powłoki ma pierwszeństwo przed `--env-file`; po próbie uruchom tę samą komendę bez niej):
+
+```bash
+VOICEBOT_PLATFORM_BASEURLS_US=http://127.0.0.1:1 docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local \
+  -f docker-compose.yml -f docker-compose.local-demo.yml up -d backend
+```
+
+Zamiast adresu można zapisać zły klucz API w formularzu Voicebot tenanta w panelu (HTTP 401, bez ponowienia; `ELEVENLABS_API_KEY` nie ma już efektu od BE-324). Próba z adresem wymaga wcześniej skonfigurowanego bota w panelu. Zerwanie w trakcie rozmowy: ustaw w agencie
+krótki maksymalny czas rozmowy (np. 30 s).
+
+#### Adresy i sekrety per tenant (BE-325, BE-326): docelowy sposób konfiguracji
+
+Każdy tenant ma własne trasy z `tenantId` w adresie i własne sekrety; formularz Konfiguracja AI → Voicebot pokazuje oba adresy
+(`toolEscalateUrl`, `toolSaveDataUrl`, `postCallUrl`) i nagłówek, a sekrety ustawia administrator tenanta (rotacja sekretu narzędzia, sekret
+webhooka). Poniższe dwie tabele ("Narzędzie `escalate`" i "Post-call webhook") opisują stare trasy PoC na globalnych sekretach
+(`ELEVENLABS_*`, działają tylko przy `ELEVENLABS_POC_ENABLED=true`, do usunięcia w BE-333); parametry body, prompt i tabela
+odpowiedzi są takie same dla tras per tenant.
+
+| Co wkleić w ElevenLabs | Narzędzie `escalate` (BE-325) | Post-call webhook (BE-326) |
+|---|---|---|
+| Adres | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/escalate` | `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call/<tenantId>` |
+| Uwierzytelnienie | nagłówek `X-CC-Tool-Secret` (typ **Secret**) = sekret narzędzia z rotacji w panelu (pokazywany raz) | HMAC (`ElevenLabs-Signature: t=<sek>,v0=<hex>` = HMAC-SHA256 z `<t>.<surowe body>`), sekret webhooka z ElevenLabs wklejony do panelu (`PUT /api/supervisor/voicebot-config/webhook-secret`) |
+| Limit body | 32 KB (413 powyżej) | 2 MB (413 powyżej) |
+
+- Narzędzie `save_data` (BE-338): adres `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/save-data`, ten sam
+  nagłówek, sekret i limit body co `escalate`.
+- `<tenantId>` to UUID tenanta (formularz podaje gotowy adres); adres jednego tenanta z sekretem innego tenanta daje 401.
+- Sekret narzędzia: po rotacji w panelu stary działa jeszcze do końca okna przejściowego (domyślnie 24 h,
+  `VOICEBOT_TOOL_SECRET_GRACE`), więc narzędzie w agencie można podmienić bez przerwy.
+- Post-call: webhook jest zasobem workspace z własnym sekretem i jest przypisywany agentowi, więc każdy tenant tworzy w SWOIM
+  workspace webhook z adresem zawierającym jego `tenantId`, przypisuje go swojemu agentowi (tylko transkrypt, ponowienia
+  włączone) i wkleja jego sekret do konfiguracji. Odpowiedź 200 jest wymagana (ElevenLabs wyłącza webhook po 10 kolejnych błędach).
+- Odpowiedzi: nieznany tenant, tenant bez konfiguracji, zły/brakujący sekret lub podpis dają identyczne, puste `401`
+  (dla wyłączonej konfiguracji: tylko przy złym sekrecie; poprawny sekret wyłączonej konfiguracji działa, bo wyłączenie
+  zatrzymuje tylko nowe rozmowy; usunięta konfiguracja = 401). Wyjątek: post-call dla istniejącej konfiguracji BEZ
+  ustawionego sekretu webhooka to `503` (po ustawieniu sekretu ElevenLabs ponowi dostawę). Sesja bota innego tenanta niż w
+  adresie jest traktowana jak nieznana (`escalate` 404; post-call 200 z WARN w logu, bez zapisu). Deklarowany
+  `Content-Length` ponad limit daje 413 od razu (post-call, przed jakimkolwiek odczytem).
+- Trasy są POZA przełącznikiem `VOICEBOT_PLATFORM_ENABLED`: po restarcie z `false` rozmowy w toku nadal kończą się
+  (eskalacja, transkrypt); przełącznik zatrzymuje tylko nowe rozmowy z botem. Tenant zdezaktywowany (INACTIVE) lub z
+  cofniętym `ai_agents_enabled`, który nadal ma wiersz konfiguracji, nadal uwierzytelnia się poprawnym sekretem: to
+  świadome (rozmowy w toku), a realnym zabezpieczeniem jest wymóg ważnego `session_token` rozmowy.
+- Ochrona przed zalewem: adres z `tenantId`, który nie jest tenantem, jest odrzucany z pamięci (zestaw id tenantów
+  ładowany leniwie, odświeżany co `VOICEBOT_WEBHOOK_KNOWN_TENANTS_TTL`, domyślnie 60 s, i uzupełniany natychmiast
+  komunikatem o zmianie konfiguracji) bez zapytania do bazy i bez żadnego licznika porażek, więc zalew losowych UUID nie
+  może zablokować prawdziwego tenanta. Zaraz po restarcie (zestaw jeszcze niezaładowany lub błąd bazy) działa zwykły
+  odczyt z cache (fail do bazy, nie do odrzucenia). Odrzucenia są liczone w metryce `voicebot.webhook.auth.rejected`
+  (tagi `route`, `reason`), a WARN jest logowany raz na minutę na trasę i przyczynę (dla istniejącego tenanta także per
+  tenant, z jego UUID).
+- **Lista kontrolna nginx/LB (webhooki ElevenLabs):** (1) osobna strefa `limit_req_zone` dla
+  `/api/webhooks/elevenlabs/` (np. 10-20 r/s, burst 40) zamiast wspólnej `api_limit`; (2) za ngrok lub load balancerem
+  skonfiguruj `real_ip` (`set_real_ip_from`, `real_ip_header X-Forwarded-For`), inaczej wszyscy mają jeden adres i limit
+  uderzy w prawdziwego ElevenLabs albo nie zadziała; (3) `client_max_body_size 2m` i `client_body_timeout` (np. 10-15 s,
+  wolne wysyłanie body trzyma wątek; `limit_req` tego nie widzi); (4) po stronie Tomcata ustaw limit czasu odczytu
+  połączenia (`server.tomcat.connection-timeout`, domyślnie 20 s) i nie zwiększaj go bez potrzeby.
+- Zmiana sekretu webhooka: najpierw zapisz nowy sekret w panelu, dopiero potem zmień go w ElevenLabs (sekret webhooka nie
+  ma okna przejściowego; dostawy podpisane starym sekretem dostają 401 i liczą się do automatycznego wyłączenia webhooka
+  po 10 kolejnych błędach).
+- Usunięcie konfiguracji tenanta w trakcie rozmowy: po wygaśnięciu cache (do `voicebot.config-cache.ttl`) `escalate` i
+  post-call dostają 401, więc transkrypt tej rozmowy przepada (świadomie).
+- Zmiana konfiguracji tenanta (włączenie/wyłączenie, usunięcie sekretu) działa na innych instancjach do
+  `voicebot.config-cache.ttl` (maks. 5 min).
+
+#### Narzędzie webhook `escalate` w panelu ElevenLabs (BE-306)
+
+W agencie dodaj narzędzie typu **Webhook**. Nazwy w nawiasach to pola API (dokumentacja:
+[create tool](https://elevenlabs.io/docs/eleven-agents/api-reference/tools/create.md),
+[server tools](https://elevenlabs.io/docs/eleven-agents/customization/tools/server-tools.md),
+[dynamic variables](https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables.md)).
+Etykiet w panelu nie weryfikowano na żywym koncie.
+
+| Ustawienie | Wartość |
+|---|---|
+| Nazwa (`name`) | `escalate` |
+| Opis (`description`) | `Przekazuje rozmowę do konsultanta (człowieka). Użyj, gdy klient o to prosi, jest zdenerwowany albo sprawy nie da się załatwić. Po sukcesie rozmowa z Tobą się kończy.` |
+| Metoda (`method`) | `POST` |
+| URL (`url`) | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/escalate` (pełny adres HTTPS tunelu) |
+| Content type | `application/json` |
+| Nagłówek (`request_headers`) | nazwa `X-CC-Tool-Secret`, typ **Secret**; nowy sekret o wartości **identycznej** z `ELEVENLABS_TOOL_SECRET` |
+| Limit odpowiedzi (`response_timeout_secs`) | `20` (nie mniej) |
+| Wykonanie (`execution_mode`) | `post_tool_speech` (narzędzie rusza dopiero, gdy agent skończy mówić) |
+| Zapowiedź przed narzędziem (`pre_tool_speech`) | `force` |
+| Przerywanie (`interruption_mode`) | `disable_during_tool_and_turn` |
+| Obsługa błędów (`tool_error_handling_mode`) | `passthrough` |
+
+Parametry body (typ wartości **LLM Prompt**, o ile nie zaznaczono inaczej):
+
+| Nazwa | Typ | Wymagany | Opis / wartość |
+|---|---|---|---|
+| `session_token` | string | tak | typ wartości **Dynamic variable**, zmienna `cc_session_token` (nie LLM Prompt) |
+| `reason` | string | tak | `Krótki powód przekazania do konsultanta, po polsku, maksymalnie jedno zdanie.` |
+| `summary` | string | tak | `Streszczenie rozmowy dla konsultanta po polsku: czego chce klient, co już ustalono i co zostało do zrobienia. Maksymalnie 5 zdań.` |
+| `collected_data` | object | nie | `Dane podane przez klienta w tej rozmowie. Wypełnij tylko te, które klient faktycznie podał.` |
+
+Właściwości obiektu `collected_data` (wszystkie string, niewymagane; dopasuj do scenariusza testowego):
+
+| Nazwa | Opis |
+|---|---|
+| `numer_zamowienia` | `Numer zamówienia podany przez klienta, same znaki numeru.` |
+| `kwota` | `Kwota wymieniona w rozmowie, cyframi, z walutą, np. 1249,50 zł.` |
+| `data` | `Data wymieniona w rozmowie w formacie RRRR-MM-DD.` |
+| `telefon_kontaktowy` | `Numer telefonu do kontaktu, jeśli klient podał inny niż ten, z którego dzwoni.` |
+
+Zmienna `cc_session_token` jest podawana przez backend przy `register-call`; przy rozmowie testowej z panelu ElevenLabs nie
+istnieje (backend odpowie 404). Nie wstawiaj jej do promptu ani do pierwszej wiadomości.
+
+Dopisek do promptu agenta:
+
+```text
+## Przekazanie do konsultanta
+Przekaż rozmowę, gdy klient prosi o człowieka, jest zdenerwowany albo nie umiesz załatwić sprawy.
+1. Najpierw powiedz jedno krótkie zdanie, np. "Łączę z konsultantem, proszę chwilę poczekać." Nie zadawaj już pytań.
+2. Dopiero potem wywołaj narzędzie escalate z powodem, streszczeniem i zebranymi danymi.
+3. Gdy narzędzie zwróci status "transferred", nic więcej nie mów i nie wywołuj go ponownie.
+4. Gdy zwróci status "unconfirmed" lub "in_progress", poproś klienta jednym zdaniem o chwilę i wywołaj je ponownie
+   (najwyżej dwa ponowienia).
+5. Gdy zwróci status "failed" i retryAllowed=true, powiedz, że próbujesz jeszcze raz, i wywołaj je ponownie tylko raz.
+6. Gdy znów się nie uda, retryAllowed=false albo narzędzie zwróci błąd: przeproś, powiedz, że nie możesz teraz połączyć
+   z konsultantem, i poproś o telefon później. Nie obiecuj oddzwonienia.
+```
+
+Odpowiedzi endpointu: 200 `{"status":"transferred|unconfirmed|in_progress|failed","retryAllowed":bool,"message":"..."}`, 401 (brak lub zły
+sekret), 404 (nieznana lub wygasła sesja), 400 (brak `session_token`), 413 (body ponad 32 KB). Dłuższe wartości są przycinane
+(powód 500, streszczenie 2000 znaków, 20 kluczy po 200 znaków), nie odrzucane.
+
+Czas odpowiedzi: żądania do Twilio z tego narzędzia nie są ponawiane przez SDK i mają limit 2 s na połączenie i 3 s na
+odczyt (`twilio.live-call.connect-timeout-ms` / `read-timeout-ms`); w jednym wywołaniu są najwyżej dwa, czyli nominalnie
+do ok. 10 s plus zapisy w bazie. Równoległe wywołanie czeka na pierwsze do 12 s. Status `unconfirmed` oznacza, że Twilio
+nie potwierdziło przekierowania; backend sam sprawdza konferencję przez ok. 2,5 min i kolejkuje kontakt dopiero, gdy ją
+znajdzie.
+
+#### Narzędzie webhook `save_data` w panelu ElevenLabs (BE-338)
+
+Drugie narzędzie typu **Webhook**: przekazuje dane potrzebne drzewu IVR po bocie. Bez niego po `end_call` zmienne `bot_*`
+są puste. Istnieje tylko trasa per tenant (bez wariantu globalnego PoC).
+
+| Ustawienie | Wartość |
+|---|---|
+| Nazwa (`name`) | `save_data` |
+| Opis (`description`) | `Zapisuje dane podane przez klienta, aby system mógł z nich skorzystać po zakończeniu rozmowy z Tobą. Nie przekazuje rozmowy i jej nie kończy. Wywołaj przed End call.` |
+| Metoda (`method`) | `POST` |
+| URL (`url`) | `<APP_BASE_URL>/api/webhooks/elevenlabs/tools/<tenantId>/save-data` (w panelu aplikacji pole API `toolSaveDataUrl`; dopóki formularz go nie pokazuje (FE-197), to adres `escalate` z końcówką `save-data`) |
+| Content type | `application/json` |
+| Nagłówek (`request_headers`) | nazwa `X-CC-Tool-Secret`, typ **Secret**, ten sam sekret co w narzędziu `escalate` |
+| Limit odpowiedzi (`response_timeout_secs`) | `20` |
+| Wykonanie (`execution_mode`) | `immediate` (nie `async`: agent ma dostać odpowiedź, zanim zakończy rozmowę) |
+| Zapowiedź przed narzędziem (`pre_tool_speech`) | `off` |
+| Przerywanie (`interruption_mode`) | `allow` |
+| Obsługa błędów (`tool_error_handling_mode`) | `passthrough` |
+
+Opis ciała żądania (body description; ElevenLabs odrzuca pusty opis):
+
+```text
+Dane podane przez klienta w tej rozmowie: token sesji i zebrane pola.
+```
+
+Parametry body (każdy opis jest wymagany, ElevenLabs odrzuca pusty):
+
+| Nazwa | Typ | Wymagany | Typ wartości | Opis / wartość |
+|---|---|---|---|---|
+| `session_token` | string | tak | **Dynamic variable** `cc_session_token` | w tym typie wartości wpisujesz tylko nazwę zmiennej; gdy formularz żąda też opisu: `Token sesji rozmowy nadany przez system.` |
+| `collected_data` | object | tak | LLM Prompt | `Dane podane przez klienta w tej rozmowie. Wypełnij tylko te, które klient faktycznie podał, aktualnymi wartościami.` |
+
+Właściwości obiektu `collected_data` (wszystkie string, niewymagane, typ wartości LLM Prompt). Nazwy muszą odpowiadać `bot_variables`
+węzła `VOICEBOT` (dopasuj do swojej firmy):
+
+| Nazwa | Opis |
+|---|---|
+| `numer_zamowienia` | `Numer zamówienia podany przez klienta, same znaki numeru.` |
+| `kwota` | `Kwota wymieniona w rozmowie, cyframi, z walutą, np. 1249,50 zł.` |
+| `data` | `Data wymieniona w rozmowie w formacie RRRR-MM-DD.` |
+| `telefon_kontaktowy` | `Numer telefonu do kontaktu, jeśli klient podał inny niż ten, z którego dzwoni.` |
+
+Dla klucza o skończonym zbiorze wartości dopisz je w opisie, np. `Segment klienta. Dokładnie jedna z wartości: vip,
+standard.` (`SWITCH` porównuje dokładnie).
+
+Dopisek do promptu agenta (osobny blok, obok „Przekazanie do konsultanta”):
+
+```text
+## Zapisywanie danych
+Gdy klient poda lub poprawi którąś z danych (np. numer zamówienia), wywołaj narzędzie save_data od razu, a przed
+zakończeniem rozmowy narzędziem End call zawsze wywołaj save_data z kompletem podanych danych i poczekaj na odpowiedź.
+Nie mów klientowi o zapisywaniu. Nie wymyślaj wartości. Jeśli klient nie podał żadnych danych, nie wywołuj save_data.
+```
+
+Odpowiedzi: 200 `{"status":"saved|partial|ignored|failed","retryAllowed":bool,"message":"..."}` (`partial`: część pól ponad limit nie
+trafiła do konsultanta; `ignored`: brak danych albo rozmowa poszła już dalej), 401 (brak lub zły sekret), 404 (nieznana lub wygasła sesja, np. rozmowa testowa z panelu), 400 (brak
+`session_token`), 413 (body ponad 32 KB).
+
+- Narzędzie niczego nie przekierowuje ani nie kolejkuje. Dane trafiają do zmiennych `bot_*` na wyjściach `next`,
+  `fallback` i `escalate` oraz na kartę kontaktu dla konsultanta (`collected_data`).
+- Kolejne wywołania scalają klucze, ostatnia niepusta wartość wygrywa (klucz 64, wartość 200 znaków). Wartości
+  z `collected_data` narzędzia `escalate` mają pierwszeństwo.
+- Limit: konsultant widzi do 20 kluczy; klucze z `bot_variables` i z `escalate` mieszczą się także ponad ten limit
+  (łącznie do 40). Zmienne IVR z `bot_variables` nie są gubione przez limit.
+- `bot_reason` i `bot_summary` pochodzą tylko z `escalate`, więc po `next` są puste.
+- **Ograniczenie:** o wywołaniu decyduje model. Gdy je pominie albo klient rozłączy się wcześniej, zmienne po `next`
+  i `fallback` są puste, więc drzewo musi to obsłużyć (`IS_EMPTY`, opcja `default`).
+
+#### Post-call webhook (BE-307): transkrypt i dane rozmowy
+
+Adres: `<APP_BASE_URL>/api/webhooks/elevenlabs/post-call`. Sekret HMAC generuje ElevenLabs przy tworzeniu webhooka; wpisz go
+do `.env.elevenlabs.local` jako `ELEVENLABS_WEBHOOK_SECRET` i uruchom backend ponownie (pełna komenda z sekcji
+„Uruchomienie backendu”). Bez sekretu backend startuje normalnie, a endpoint odpowiada 503. Zmieniony plik
+`nginx/nginx-local-demo.conf` (limit 2 MB dla `/api/webhooks/elevenlabs/`) wymaga odtworzenia kontenera nginx
+(`docker compose --env-file .env.local-demo --env-file .env.elevenlabs.local -f docker-compose.yml
+-f docker-compose.local-demo.yml up -d --force-recreate nginx`, w jednej linii).
+
+**W panelu** (administrator workspace; etykiet nie weryfikowano na żywym koncie,
+[dokumentacja](https://elevenlabs.io/docs/eleven-api/resources/webhooks.md)): w ustawieniach webhooków utwórz webhook z
+uwierzytelnieniem HMAC i powyższym adresem, zapisz sekret, włącz **ponowienia** (domyślnie wyłączone), a w ustawieniach
+ElevenAgents lub agenta wybierz go jako post-call webhook z jednym zdarzeniem: transkrypt. **Audio zostaw wyłączone.**
+
+**Przez API** (wykonane na koncie PoC 2026-12-08). Klucz API musi mieć uprawnienie `webhooks_write`, bez niego
+tworzenie kończy się 401 `missing_permissions`; po konfiguracji można je odebrać. Przypisanie poniżej dotyczy tylko agenta PoC
+(`platform_settings.workspace_overrides`); dla całego workspace służy `PATCH /v1/convai/settings` z tym samym obiektem
+`webhooks`.
+
+```bash
+read -rs XI_KEY          # klucz API; nie trafia do historii powłoki
+# 1. utworzenie webhooka: odpowiedź zawiera webhook_id i webhook_secret (zapisz od razu)
+curl -sS -X POST https://api.elevenlabs.io/v1/workspace/webhooks \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"settings":{"auth_type":"hmac","name":"cc-poc-post-call","webhook_url":"<APP_BASE_URL>/api/webhooks/elevenlabs/post-call"}}'
+# 2. ponowienia przy 5xx, 429, 408 i timeoutach (name i is_disabled podane razem, jak w formularzu aktualizacji)
+curl -sS -X PATCH https://api.elevenlabs.io/v1/workspace/webhooks/<webhook_id> \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"name":"cc-poc-post-call","is_disabled":false,"retry_enabled":true}'
+# 3. przypisanie do agenta PoC, tylko transkrypt
+curl -sS -X PATCH https://api.elevenlabs.io/v1/convai/agents/<ELEVENLABS_AGENT_ID> \
+  -H "xi-api-key: $XI_KEY" -H 'Content-Type: application/json' \
+  -d '{"platform_settings":{"workspace_overrides":{"webhooks":{"post_call_webhook_id":"<webhook_id>","events":["transcript"]}}}}'
+unset XI_KEY
+```
+
+Po zmianie adresu tunelu (`APP_BASE_URL`) utwórz webhook od nowa (nowy sekret).
+
+**Sprawdzenie:** po testowej rozmowie w logu backendu jest `post-call processed: contactId=..., transcriptSaved=true`.
+Próbne zdarzenie z panelu (lub `POST /v1/workspace/webhooks/<webhook_id>/test` z body `{"webhook_type":"post_call_transcription"}`) daje 200 i `post-call ignored`.
+
+| Odpowiedź | Znaczenie |
+|---|---|
+| 200 | zapisane albo świadomie pominięte (inny typ zdarzenia, nieznana lub wygasła sesja, np. rozmowa z panelu, kontakt już zanonimizowany); przyczyna w logu |
+| 401 | brak lub zły podpis, znacznik czasu starszy niż 30 min lub więcej niż 5 min w przyszłości (nie jest ponawiane); sam nagłówek jest sprawdzany przed czytaniem body |
+| 413 | body ponad 2 MB |
+| 500 | błąd odczytu lub zapisu (Redis, baza), także samych metadanych etapu; ElevenLabs ponawia, jeśli włączono ponowienia |
+| 503 | brak `ELEVENLABS_WEBHOOK_SECRET` |
+
+ElevenLabs wyłącza webhook po 10 kolejnych nieudanych dostawach, jeśli ostatnia udana była ponad 7 dni temu lub nie było
+żadnej; wtedy trzeba go włączyć ręcznie.
+
+Zapis: transkrypt (`Bot:` / `Klient:`; z wypowiedzi bota usuwane są znaczniki TTS typu `[slow]`) w `contact_transcription` z `created_at` równym początkowi kontaktu, więc nie
+przesłania transkrypcji nagrania rozmowy z konsultantem; `conversation_id`, `call_duration_secs`, `cost` (kredyty) i
+`termination_reason` w metadanych etapu `VOICEBOT`. Statusy kontaktu i `outcome` nie są zmieniane. Dla kontaktu
+zanonimizowanego (puste `channel_metadata`) nic nie jest zapisywane. Jeśli nagranie rozmowy z konsultantem nie ma
+transkrypcji (voicebot Whisper wyłączony), podsumowanie AI powstaje z samej części rozmowy z botem.
+
+**RODO:** `contact_transcription` obejmuje retencja `TRANSCRIPTS` i anonimizacja klienta. Od BE-346 (migracja V160)
+anonimizacja klienta usuwa też z `contact_event.metadata` klucze `handoff_reason`, `handoff_summary`, `collected_data`
+i `escalate_keys` (pozostałe metadane etapu zostają; licznik `contact_event_bot_data` w wyniku i w podglądzie), a eksport
+danych klienta (Art. 15) zwraca `handover_data` (tabela `contact_handover_data`) oraz `bot_stage_data` (te same dane z
+etapu `VOICEBOT`). Retencja tych metadanych bez zmian: usuwa je dopiero `CONTACT_INTERACTIONS` (decyzja właściciela
+otwarta, patrz BE-346 pkt 3), podczas gdy ta sama treść w `contact_handover_data` podlega `TRANSCRIPTS`.
+Poza zakresem anonimizacji (BE-346): w metadanych zostają `conversation_id` (odsyła do rozmowy u ElevenLabs) i `termination_reason` (tekst od dostawcy); usunięcie rozmowy u ElevenLabs nie jest częścią tej migracji (zgłoszenie do procesora). Dane sesji bota i IVR w Redis (wygasają z TTL) oraz opublikowana wiadomość kolejki są poza migracją. Wyścig: sesja bota trwająca w chwili anonimizacji może jeszcze dopisać `collected_data` do etapu (ta sama klasa co zapis `contact_handover_data`); ponowna anonimizacja klienta sprząta takie dane.
+
 ---
+
+### 31.2 Sloty rozmów z botem w Redis (BE-327/BE-328) — uwagi operacyjne
+
+- Klucze `voicebot:{slots}:*` (liczniki równoległych rozmów) i `voicebot:skipped:*` (pominięte rozmowy per dzień) leżą w tym samym Redis co reszta aplikacji. Redis z `maxmemory-policy allkeys-lru` może je wyeksmitować pod presją pamięci, co ZANIŻA licznik (limit planu ElevenLabs może zostać przekroczony). Alerty: `evicted_keys > 0` oraz `used_memory / maxmemory > 80%`; rozważ osobną instancję Redis dla liczników albo politykę `volatile-lru` (klucze slotów mają TTL).
+- `VOICEBOT_PLATFORM_SLOT_TTL` (domyślnie `PT45M`, minimum 5 min) to ZABEZPIECZENIE, nie normalna ścieżka: slot zwalnia koniec strumienia, eskalacja, post-call i terminalny status Twilio. TTL MUSI być dłuższy niż najdłuższa rozmowa, na jaką pozwala agent w ElevenLabs (max conversation duration); rozmowa dłuższa traci slot (brak heartbeat). Poniżej 30 min aplikacja loguje ostrzeżenie przy starcie.
+- Awaria Redis: nowe rozmowy trafiają do kolejki konsultantów (także dla tenantów bez limitu), rozmowy w toku nie są przerywane.
+- Status Twilio bez `tenantId` w URL-u nie zwalnia slotu (zostają stream-end, post-call i TTL); upewnij się, że StatusCallback numeru niesie `?tenantId=`.
+- Metryki dla operatora (BE-329; nazwy w Micrometerze, w nawiasach w zapisie Prometheusa): gauge `voicebot.slots.active` (`voicebot_slots_active`) to rozmowy z botem w toku na całej platformie, bez tagu tenanta; wartość pochodzi ze wspólnego Redis, więc przy wielu instancjach agreguj przez `max()`, nie `sum()` (`NaN` = Redis nieczytelny). Liczniki `voicebot.slots.rejected` mają tag `reason` (`TENANT_LIMIT`, `GLOBAL_CEILING`, `PAUSED`, `UNAVAILABLE`, `INVALID_LIMIT`).
+- Alert: przyrost `voicebot_slots_rejected_total{reason="GLOBAL_CEILING"}` > 0 (np. `increase(...[5m]) > 0`): osiągnięto sufit platformy `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS` i rozmowy omijają bota. Alert warto mieć też na `reason="UNAVAILABLE"` (Redis).
+- Jak te metryki odczytać: wszystko pod `/actuator/**` poza `health` wymaga tokenu `SUPER_ADMIN` (`Authorization: Bearer …`), np. `GET /actuator/metrics/voicebot.slots.active`; Nginx dodatkowo wpuszcza `/actuator` tylko z localhost i sieci Docker. Zapis w formacie Prometheusa (`/actuator/prometheus`, profil `prod`) istnieje tylko przy `PROMETHEUS_ENABLED=true` (domyślnie `false`), a scraper też musi wysłać token `SUPER_ADMIN`. Aplikacja nie ma statycznego tokenu dla scrapera (token dostępowy wygasa), więc ciągłe zbieranie wymaga osobnego rozwiązania (np. proxy odświeżającego token albo osobny port zarządzania), którego jeszcze nie ma.
+- Administrator tenanta widzi własne wykorzystanie w `GET /api/supervisor/voicebot-config/usage`.
 
 ## 32. Krok 7 — Uruchomienie tunelu ngrok
 

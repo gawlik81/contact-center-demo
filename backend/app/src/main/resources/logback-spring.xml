@@ -9,7 +9,7 @@
     FILE_FE  – logi frontendu z rotacją (osobny plik, niższe limity retencji)
 
   Poziomy logowania czytane z application.yml przez <springProperty>.
-  Profil 'dev': com.contactcenter loguje na DEBUG.
+  Profil 'dev' (application-dev.yml): com.contactcenter loguje na DEBUG.
 -->
 <configuration>
 
@@ -38,6 +38,9 @@
     <!-- Wzorzec dla FE – zamiast [%thread] stały tag [FRONTEND] -->
     <property name="PATTERN_FE"
               value="%d{yyyy-MM-dd HH:mm:ss.SSS, Europe/Warsaw} [FRONTEND] %-5level [%X{tenantId}] %logger{36} - %msg%n"/>
+
+    <!-- BE-236: wycisza duplikat ERROR Springa przy oczekiwanym odrzuceniu SUBSCRIBE/SEND (patrz Javadoc filtra) -->
+    <turboFilter class="com.contactcenter.infrastructure.logging.ExpectedStompRejectionLogFilter"/>
 
     <!-- =========================================================
          Appender: CONSOLE
@@ -96,24 +99,6 @@
     </logger>
 
     <!-- =========================================================
-         Profil DEV – bardziej szczegółowe logowanie
-         ========================================================= -->
-    <springProfile name="dev">
-        <logger name="com.contactcenter" level="DEBUG" additivity="false">
-            <appender-ref ref="CONSOLE"/>
-            <appender-ref ref="FILE_BE"/>
-        </logger>
-        <logger name="org.springframework.security" level="DEBUG" additivity="false">
-            <appender-ref ref="CONSOLE"/>
-            <appender-ref ref="FILE_BE"/>
-        </logger>
-        <logger name="org.flywaydb" level="DEBUG" additivity="false">
-            <appender-ref ref="CONSOLE"/>
-            <appender-ref ref="FILE_BE"/>
-        </logger>
-    </springProfile>
-
-    <!-- =========================================================
          Root logger – poziom i appendery sterowane przez application.yml
          ========================================================= -->
     <root level="${LOG_LEVEL_ROOT}">
@@ -121,11 +106,11 @@
         <appender-ref ref="FILE_BE"/>
     </root>
 
-    <!-- Poziom dla pakietu aplikacji (poza profilem dev) -->
-    <springProfile name="!dev">
-        <logger name="com.contactcenter" level="${LOG_LEVEL_APP}"/>
-        <logger name="org.springframework.security" level="${LOG_LEVEL_SECURITY}"/>
-        <logger name="org.flywaydb" level="${LOG_LEVEL_FLYWAY}"/>
-    </springProfile>
+    <!-- Poziomy pakietów, wspólne dla wszystkich profili. Bez additivity=false i własnych appenderów:
+         appendery daje root. Konfiguracja z XML zostaje w JVM także dla kolejnych kontekstów Springa (testy),
+         więc loggery zależne od profilu odcinały potem appendery podpięte do root. -->
+    <logger name="com.contactcenter" level="${LOG_LEVEL_APP}"/>
+    <logger name="org.springframework.security" level="${LOG_LEVEL_SECURITY}"/>
+    <logger name="org.flywaydb" level="${LOG_LEVEL_FLYWAY}"/>
 
 </configuration>

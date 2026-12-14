@@ -54,9 +54,12 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-28 | Per-Tenant Plugin (Extension) System | 6 | 0 | 0 | 0 | 6 | ✅ Zakończony |
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
-| EPIC-32 | UX i dostępność stanowiska agenta | 24 | 0 | 10 | 0 | 34 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
-| Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
-| **Razem** | | **136** | **0** | **14** | **1** | **151** |
+| EPIC-32 | UX i dostępność stanowiska agenta | 42 | 0 | 15 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
+| EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 5 | 2 | 1 | 0 | 8 | 🔧 W toku |
+| Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
+| **Razem** | | **175** | **2** | **25** | **1** | **203** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -77,11 +80,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-127 – [BUG] `AdminUserFormComponent` nie ładuje `availableSkills` — lista podpowiedzi umiejętności zawsze pusta — ✅ (2026-10-30, tura 61; ładowanie przez `UserService.getSkills()`, `skillsLoading`/`skillsLoadFailed`, region live; zmiany niezacommitowane; CR 3,5/5 → 4,5/5)
 - FE-128 – i18n poza powierzchnią agenta: literały PL w `admin-user-form`, `queue-form`, `softphone.service` — ✅ (2026-10-30, tura 61; klucze i18n, parytet 2784 kluczy w 4 językach, `createTwilioDevice` jako seam testowy; zmiany niezacommitowane; CR 3,5/5 → 4,5/5)
 - FE-129 – Format KPI „Czas pracy” w top-navbar: 225:56 (minuty > 60 w formacie mm:ss) — ✅ (2026-10-30, tura 60; format `h:mm`, sr-only z jednostkami, `kpiNoData`; zmiany niezacommitowane; CR 3,5/5 → 4,5/5)
-- FE-130 – Licznik przerwy (`cc-status-elapsed`) z `statusSince` z API; usunięcie adnotacji „w tej sesji” — ⬜ (Do zrobienia; czeka na BE-153; backlog, nie blokuje epiku; powiązany z FE-129 — KPI)
+- FE-130 – Licznik przerwy (`cc-status-elapsed`) z `statusSince` z API; usunięcie adnotacji „w tej sesji” — ✅ (2026-11-04, tura 66; po BE-153 ✅; CR 4/5 (2 rundy); `npm test` 77 plików / 1076 testów; weryfikacja w przeglądarce: licznik ciągły między kartami 0:42 = 0:42 = DB, reset przez WS z drugiej karty; powiązany z FE-129 — KPI; następniki: BE-165, BE-166)
 - FE-132 – WP-B (FE-121): bezpieczne zamykanie kart — × poza `role="tab"`, Delete, potwierdzenia, „Zwróć do kolejki” — ✅ (2026-10-29; zależy od BE-160 ✅)
 - FE-133 – WP-C (FE-121): znaczniki stanu na kartach (ACW > Wstrzymana > Rozmowa > Szkic), nowy kontakt bez przejmowania aktywnej karty — ✅ (2026-10-29)
-- FE-135 – Znacznik „nieprzeczytane / czeka klient” na kartach e-mail/social — ⬜ (Do zrobienia; czeka na BE-154; FE-133 ✅; backlog, nie blokuje epiku)
-- FE-136 – Odtwarzanie kart po przeładowaniu: wiele kontaktów, SOCIAL, `ACTIVE`, ACW — ⬜ (Do zrobienia; po BE-157; FE-122 ✅, FE-131 ✅; backlog, nie blokuje epiku)
+- FE-135 – Znacznik „nieprzeczytane / czeka klient” na kartach e-mail/social — ✅ (2026-11-04, tura 66; po BE-154 ✅, FE-133 ✅; CR 4/5 (2 rundy); `impeccable harden` + `polish`; `npm test` 77 plików / 1076 testów; kontrast znacznika 6,30:1 jasny / 7,79:1 ciemny; następniki: FE-150…FE-154)
+- FE-136 – Odtwarzanie kart po przeładowaniu: wiele kontaktów, SOCIAL, `ACTIVE`, ACW — ✅ (2026-10-31, tura 64; po BE-157 ✅; fallback zawężony do 404 w turze 65 po BE-161 ✅; CR 3,5 → 4 → 4/5, 4 rundy; `npm test` 74 plików / 995 testów; dług: test z prawdziwymi kontaktami i Twilio, czytnik ekranu)
 - FE-137 – Migracja literałów `px` w `@media` poza powierzchnią agenta/powłoką na skalę breakpointów (`_breakpoints.scss`) — ⬜ (Do zrobienia; wynik FE-123; backlog, nie blokuje epiku)
 - FE-138 – Budżety stylów i bundla: pozostałe komponenty ponad 12 kB (`anyComponentStyle`) i bundle initial 567 kB przy budżecie 500 kB — ⬜ (Do zrobienia; wynik FE-124, backlog, nie blokuje epiku; wspólne pliki z FE-139/FE-140: softphone, email-contact, adhoc-email-modal)
 - FE-139 – Flat-at-Rest: usunięcie dekoracyjnych gradientów z powierzchni agenta (ok. 13 w 8 plikach) — ⬜ (Do zrobienia; wynik FE-125, P2; backlog, nie blokuje epiku)
@@ -93,6 +96,68 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-145 – Wyświetlenie błędu telefonii agentowi: konsument `twilioDeviceError` z akcją ponowienia — ✅ (2026-10-30, tura 62; CR 2,5/5 → 3,5/5, runda 3 bez ponownego CR; wynik FE-128 / NEW-1 CR; Should Have, S)
 - FE-146 – Reaktywność i18n: `translate()` w `computed`/polach inicjalizowanych raz poza `queue-panel` i `top-navbar` (wzorzec z FE-129/FE-143) — ⬜ (Do zrobienia; wynik FE-143; backlog, nie blokuje epiku; Should Have, S/M)
 - FE-147 – Niestabilny test `social-integrations.component.spec.ts` (WhatsApp connect dialog; pada sporadycznie w pełnym `npm test`) — ✅ (2026-10-30, tura 63; zabezpieczone, nieodtworzone: 0/10 przebiegów przed zmianą, stuby `HTMLDialogElement` w `beforeEach` + sprzątanie w `afterEach`; wynik CR FE-145; Should Have, XS/S)
+- FE-148 – Akceptacja kontaktów asynchronicznych (EMAIL/SOCIAL) w `ASSIGNED` na ścieżce na żywo: nowy `AsyncContactAcceptService` (jeden accept na kontakt, guard `markAccepted`; wynik FE-136) — ✅ (2026-11-04, tura 65; CR 3,5 → 4,5/5; `npm test` 75 plików / 1023 testy; dług: WP-5 bez weryfikacji w przeglądarce)
+- FE-149 – Przycisk „Zwróć do kolejki” przy pozycjach w `cc-recovery-overflow-notice` (`POST /api/contacts/{id}/release`, BE-160 ✅) — ⬜ (częściowo zrealizowane w FE-163, 2026-11-08; zostaje weryfikacja WP-1…WP-7 na local-demo i potwierdzenie z FE-132; wynik FE-136; backlog, nie blokuje epiku; Could Have, S)
+- FE-150 – [BUG] Wątek e-mail > 20 wiadomości: pierwsze ładowanie czyta stronę 0 (najstarsze, `ORDER BY createdAt ASC`), a `hasMore` jest odwrócone — odwrócić stronicowanie; następnie odświeżenie z FE-135 bez warunku ciągłości — ✅ (2026-11-05, tura 69; po FE-135 ✅; CR 3,5/5 APPROVE WITH FIXES, poprawki zastosowane; `impeccable harden`; `npm test` 83 plików / 1142 testy; liczby żądań przy otwarciu 20→1, 21→2, 40→2, 41→3; zweryfikowane w przeglądarce local-demo; następnik: FE-153 ✅)
+- FE-151 – Znacznik UNREAD i ogłoszenie nowej wiadomości, gdy agent jest na trasie innej niż `/agent/desktop` lub karta przeglądarki jest w tle — ⬜ (Do zrobienia; wynik FE-135; backlog, nie blokuje epiku; Should Have, S/M)
+- FE-152 – Resynchronizacja otwartych kart e-mail/social po ponownym połączeniu WS (wiadomości z okresu rozłączenia) — ✅ (Ukończone 2026-12-04; CR 4/5 → 5/5; wynik FE-135; backlog, nie blokuje epiku; Should Have, S/M; follow-up FE-183)
+- FE-153 – Odświeżenie wątku e-mail wykonuje 2 GET (próba + ostatnia strona): wiadomość na granicy strony między nimi jest pomijana do następnego zdarzenia — ✅ (2026-11-05, tura 69; po FE-150 ✅; jeden GET strony `newestPage`, dociągnięcie brakujących stron raz (max 2), serializacja odświeżeń; CR 3,5/5)
+- FE-154 – Nazwa klienta zwężona do 2 liter na karcie ze znacznikiem przy wąskim viewport (~913 px); dotyczy też znaczników FE-133 — ⬜ (Do zrobienia; wynik FE-135/FE-133; backlog, nie blokuje epiku; Could Have, S)
+- FE-156 – Modal szczegółów kontaktu pokazuje cały wątek e-mail (`app-email-thread`): zwinięte starsze wiadomości, osobny EML i stan pobierania per wiadomość; usunięty przycisk EML na poziomie kontaktu; poprawka XSS (sandbox + CSP) — ✅ (2026-11-04, tura 68; po BE-164 ✅; CR 3,5 → 4,5/5; `npm test` 80 plików / 1105 testów)
+- FE-157 – Stanowisko agenta (`email-thread-message`) renderuje `bodyHtml` bez sanityzacji i CSP — zdalne obrazy (piksele śledzące) się ładują; włączyć `blockRemoteResources` i sanityzację jak w `app-email-thread` — ✅ (2026-11-05, tura 69; po FE-156 ✅; wspólny `buildSafeEmailSrcdoc` w `email-srcdoc.util.ts`, naprawia też `target=_self` w `app-email-thread`; sandbox bez `allow-scripts`; zweryfikowane w przeglądarce; następniki: FE-161, FE-162)
+- FE-158 – SCSS modalu szczegółów kontaktu 12,82 kB przekracza budżet 12 kB (ostrzeżenie `anyComponentStyle`) — wydzielić dalsze fragmenty — ⬜ (Do zrobienia; wynik FE-156; backlog, nie blokuje epiku; Could Have, S)
+- FE-159 – Interceptor błędów czyta `body.message`/`body.error`, a pozostałe handlery ProblemDetail wysyłają tylko `detail` — dodać `detail` jako fallback — ✅ (2026-11-05, tura 69; kolejność `message` → `detail` → `error` (świadome odstępstwo: 422 `ResourceLimitExceeded` ma kod maszynowy w `error`), `detail` tylko dla 4xx, guard `usableServerText`; po BE-163 ✅)
+- FE-160 – Brak testu parytetu kluczy i18n między językami (pl/en/de/uk) — dodać test — ✅ (Ukończone 2026-11-12, tura 76, razem z FE-168; CR 4/5; wynik CR FE-156; backlog, nie blokuje epiku; Could Have, S)
+- FE-161 – [DECYZJA PO/security] `allow-popups-to-escape-sandbox` dla linków z maili: strony otwierane z linków dziedziczą sandbox bez skryptów (logowania/SPA mogą nie działać) — ✅ (Ukończone 2026-12-07, decyzja B: bez kodu; wynik FE-157; Could Have, XS/S)
+- FE-162 – [DECYZJA UX/security] Opcja „pokaż obrazy” dla wiadomości e-mail (zdalne obrazy zablokowane CSP po FE-157) — ⬜ (Do zrobienia; wynik FE-157 / R1; backlog, nie blokuje epiku; Could Have, S)
+- FE-163 – Uzgodnienie limitów kart na froncie (`MAX_ASYNC_TABS`, `MAX_TOTAL_TABS`) z limitem backendu `queue.max_concurrent_contacts_per_agent` (per kolejka, domyślnie 3) + tabela kontraktu BE/FE — ✅ (Ukończone 2026-11-08, tura 74 dopisek 2; CR 3,5/5; wynik BE-156 ✅; backlog, nie blokuje epiku; follow-up: FE-149 ⬜ częściowo, FE-167)
+- FE-165 – Panel admin-metrics: widoczny stan żywotności ETL (`status` ERROR / zastały `lastRunAt`, odpowiednik alertów `JOB_ERROR`/`JOB_STALE`) obok `lagMinutes` — ✅ (Ukończone 2026-11-12, tura 75 cd. 2; CR 4/5; follow-up FE-168 ✅ (tura 76); wynik CR BE-212; backlog, nie blokuje epiku; Could Have, S)
+- FE-166 – Obecność agenta (follow-up FE-164): decyzja o komunikacie po reloadzie/loginie po automatycznym OFFLINE, ręczny test „karta w tle 10 min” — ⬜ (Do zrobienia; tura 74; backlog, nie blokuje epiku; Could Have, S)
+- FE-167 – Warunkowa rezerwa miejsca PHONE w układzie kart po sygnale zdolności telefonicznej agenta (zależy od FE-163 ✅, BE-220) — ⬜ (Do zrobienia; tura 74 dopisek 2; backlog, nie blokuje epiku; Could Have, S)
+- FE-168 – Panel admin-metrics: linia żywotności ETL z pola serwera (BE-223) zamiast progu i zegara klienta + pominięte nity FE-165 (region `aria-live`, zakodowane `pl-PL` w `formatRelativePast`; opcjonalnie test parytetu i18n — patrz FE-160 ✅) — ✅ (Ukończone 2026-11-12, tura 76; CR 4/5; zależy od BE-223 ✅; niezweryfikowane w przeglądarce — MFA admina; backlog, nie blokuje epiku; Could Have, S)
+- FE-164 – Wsparcie obecności agenta po stronie FE (heartbeat `/app/ping`, komunikat po automatycznym OFFLINE, best-effort `pagehide`; wynik zgłoszenia „agenci-duchy”) — ✅ (Ukończone 2026-11-08, tura 74; CR 4/5; follow-up FE-166; backlog, nie blokuje epiku; Should Have, M)
+- FE-183 – Pozostałości FE-152: sondowanie nieaktywnych kart bez baseline (karta nigdy niepokazana) oraz wzrost wątku e-mail o >1 stronę — ⬜ (Do zrobienia; założony 2026-12-04, poprawka po turze 83, FE-152; zależy od FE-152 ✅; powiązane FE-151, FE-135 ✅; backlog, nie blokuje epiku; Could Have, S)
+- FE-184 – Raporty: osobne etykiety SOCIAL_FACEBOOK/SOCIAL_INSTAGRAM/SOCIAL_WHATSAPP (dziś wszystkie „Social Media”), opcjonalnie podkanały w filtrze (zależy od BE-201 ✅; powiązane FE-185; backlog; Could Have, P3, S) — ✅ Ukończone (2026-12-05; gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane; osobne etykiety Facebook/Instagram/WhatsApp (`core/models/channel-label.ts`) w raportach i widokach kontaktu; filtr kanału bez zmian — podkanały w filtrze NIE wdrożone (opcjonalne AC, osobna decyzja UX); CR-FRONTEND 4/5 → 4,5/5) (założony 2026-12-04, poprawka po turze 83, BE-201)
+- FE-185 – Usunięcie martwego `'CHAT'` z typów i logiki stanowiska agenta (zależy od BE-201 ✅, BE-270 ✅; powiązane FE-184; backlog; Could Have, P3, S) — ✅ Ukończone (2026-12-05; gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane; martwy `CHAT` usunięty z typów, logiki, SCSS i i18n stanowiska agenta; CR-FRONTEND 4/5 → 4,5/5) (założony 2026-12-04, poprawka po turze 83, BE-201)
+
+**EPIC-33 – Skalowanie poziome i pojemność platformy**
+
+- FE-155 – Odporność klienta WebSocket na zmianę instancji: backoff z jitterem, wykrywanie martwego połączenia, deduplikacja zdarzeń (P1; po BE-175 ✅, BE-274 ✅) — ✅ (Ukończone 2026-12-05; CR 4/5 → 4,5/5; pozostaje ręczna weryfikacja: karta w tle > 5 min w prawdziwym Chrome)
+- FE-169 – WebSocket: zatrzymanie auto-reconnect po błędzie autoryzacji (ERROR z BE-229) i backoff z jitterem zamiast stałego 1 s (Średni; po BE-229 ✅; wspólny backoff z FE-155) — ✅ (Ukończone 2026-11-14, tura 79; CR 3,5/5 → 4,5/5; AC5 w przeglądarce zweryfikowane 2026-11-25)
+- FE-170 – Usunięcie `ws.publish('/app/agent/status')` i mylącego komentarza w `agent-status.service.ts` (Niski; po BE-229 ✅) — ✅ (Ukończone 2026-11-14, tura 79; CR OK)
+- FE-171 – Klient WS czyta natywny nagłówek `headers['code']` ramki STOMP ERROR zamiast podciągów `message`; usunięcie fallbacku (także „claim”) po okresie przejściowym (Średni, S; po BE-236, FE-169 ✅; tura 79) — ✅ (Ukończone 2026-11-19, tura 80; CR 4/5 → 4,5/5; kryterium 3 — usunięcie fallbacku — odroczone do FE-172; AC5 w przeglądarce zweryfikowane 2026-11-25)
+- FE-172 – Usunięcie fallbacku po tekście `message` w `websocket.service.ts` po wdrożeniu BE-236 na wszystkich instancjach (Średni, S; po FE-171 ✅, BE-236 ✅; tura 80) — ✅ (Ukończone 2026-12-04; CR 4/5 → 5/5; AC przeglądarkowe zweryfikowane 2026-12-05 na local-demo z develop 38e4206b)
+- FE-173 – Klient WS po BE-233: obsługa zamknięcia sesji przez serwer (komunikat i reconnect po wylogowaniu/limicie), `refresh()` bez wylogowania przy błędzie sieci/5xx, `SKIP_ERROR_TOAST` dla `/auth/refresh` (Niski/Średni, S/M; po BE-233 ✅; tura 81) — ✅ (Ukończone 2026-11-26, tura 82; CR 3,5/5 → 4,5/5 → 5/5; kryterium przeglądarkowe zamknięte 2026-11-28; dopisek: `POST /auth/logout` z `SKIP_ERROR_TOAST` (CR 4,5/5); follow-upy FE-174, FE-175, FE-176)
+- FE-174 – Klient WS/auth: `refresh()` blokuje interceptor do ~40 s (R5) i najgorszy czas do `SESSION_EXPIRED` to kilka minut (N-C) (Niski/Średni, S; po FE-173 ✅; powiązane BE-249 ✅, FE-155; tura 82) — ⬜ (Do zrobienia)
+- FE-175 – AuthGuard bez komunikatu przy błędzie przejściowym `refresh()` (R3/R-B) (Niski/Średni, S; po FE-173 ✅; tura 82) — ⬜ (Do zrobienia)
+- FE-176 – Komunikat po zamknięciu sesji bez rozróżnienia przyczyny (N6, N8) (Niski, S; po FE-173 ✅; powiązane FE-172 ✅, BE-249 ✅; tura 82) — ⬜ (Do zrobienia)
+- FE-177 – Lista wtyczek: przyczyna DEGRADED przy badge (`degradedReason`: CIRCUIT_OPEN / CONFIG_LOAD_FAILED) + komunikat przy 409 kwarantanny przy enable/rollback (Niski/Średni, S; po BE-245 ✅, BE-246 ✅, DB-103 ✅; powiązane BE-244 ✅; tura 83) — ⬜ (Do zrobienia)
+- FE-178 – Callbacki: obsługa statusu `FAILED` w UI agenta i supervisora (typy `CallbackStatus`, badge/etykieta + i18n pl/en/de/uk, opcja filtra, brak założenia zamkniętego zbioru statusów; ewentualne „zaplanuj ponownie” poza zakresem — `PUT /callbacks/{id}` wymaga PENDING) (Średni, S; po BE-237 ✅, DB-105 ✅; powiązane BE-265 ✅; poprawka po turze 83, BE-237) — ✅ (Ukończone 2026-12-03, poprawka po turze 83; CR-FRONTEND 4/5 → 4,5/5; follow-up: „zaplanuj ponownie” dla `FAILED` poza zakresem)
+- FE-179 – Automatyczne odzyskanie po nieudanym ładowaniu leniwego fragmentu JS po wdrożeniu nowej wersji (wykrycie `ChunkLoadError` / „Failed to fetch dynamically imported module”, jednorazowy reload z zabezpieczeniem przed pętlą albo komunikat „Dostępna nowa wersja — odśwież”, i18n pl/en/de/uk, test Vitest, opcjonalnie `no-cache` dla `index.html` w nginx) (Niski, S; bez zależności blokujących; powiązane FE-178 (zaobserwowane przy teście FE-178 na local-demo); poprawka po turze 83, BE-238) — ✅ (Ukończone 2026-12-03, poprawka po turze 83; CR-FRONTEND 4/5 → 4,5/5; opcjonalny `no-cache` dla `index.html` w nginx wykonany; follow-up: FE-181)
+- FE-180 – Panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT` (jeden toast zamiast dwóch, komunikat „System chwilowo zajęty”, przycisk Dial nieaktywny przez `Retry-After`, rozróżnienie 409 `AGENT_BUSY`/`RECORD_UNAVAILABLE` po polu `error`, i18n pl/en/de/uk) (Niski, S; po BE-238 ✅; poprawka po turze 83, BE-238) — ✅ (Ukończone 2026-12-03, poprawka po turze 83; CR-FRONTEND 4/5 → 4,5/5; zakres rozszerzony o ekran supervisora; follow-up: FE-181)
+- FE-181 – Drobne pozostałości FE-179/FE-180 (cooldown `Retry-After` na ekranie supervisora, testy `mapManualCallError`/`parseRetryAfterSeconds`, potwierdzenie „Odśwież” podczas rozmowy, 503 z proxy vs `problem+json`, cache niehashowanych `public/i18n/*.json` w nginx, blokada reloadu dla stanu poza `<form>`) (Niski, S; po FE-179 ✅, FE-180 ✅; poprawka po turze 83, FE-179/FE-180) — ✅ (Ukończone 2026-12-05; `fix/fe-181-retry-after-leftovers`, niezacommitowane; CR 4/5 → 4,5/5)
+- FE-182 – Klient WS: zamknięcie z `reason` zawierającym kod traktowane jak ramka ERROR z `code` (fallback po zgubionej ramce; zależy od BE-268 ✅; powiązane FE-171 ✅, FE-173 ✅) — ✅ (Ukończone 2026-12-04; CR 4/5 → 5/5; założony 2026-12-04, poprawka po turze 83, BE-254; P3, Low, S)
+- FE-186 – Idempotentna obsługa zduplikowanych zdarzeń CALL_INCOMING / CONTACT_ASSIGNED (brak drugiej karty, drugiego dzwonka i resetu softphone'a ACTIVE→RINGING; zależy od FE-155 ✅; powiązane BE-274 ✅; P2, S; założony 2026-12-05, review FE-155) — ⬜ (Do zrobienia)
+- FE-187 – Parsowanie instantów z WebSocket (epoch seconds) — statusSince/waitingSince/assignedAt/receivedAt/breakStartedAt (STOMP serializuje `Instant` jako liczbę epoch-seconds, REST jako ISO-8601; wspólny helper `parseServerInstant`/`toServerDate`; zależy od BE-277 ✅; powiązane BE-274 ✅/FE-155 ✅, FE-186, BE-280; P2, Should Have, S) — ✅ (Ukończone 2026-12-06; gałąź `fix/fe-187-ws-instant-parsing` (commit 9ab806be, `develop` 12bd08d9 wmergowany); CR 4/5 → 4,5/5; założony 2026-12-06, wynik BE-277)
+
+**EPIC-34 – PoC voicebota ElevenLabs**
+
+- FE-191 – Szczegóły kontaktu: sekcja „Transkrypt” — ✅ (Ukończone 2026-12-08)
+
+**EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych**
+
+- FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli (sidenav, trzeci poziom; Must, M; OD-13) — ✅ (Ukończone 2026-12-09)
+- FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety (jednorazowy ekran rotacji), limit rozmów równoległych, adresy do wklejenia w ElevenLabs (po BE-321, BE-322, FE-192; Must, M) — ✅ (Ukończone)
+- FE-194 – Strona „Voicebot”: „Testuj połączenie”, karta wykorzystania limitu, stany (po BE-329, BE-330, FE-193; Should, S) — 🔧 (W trakcie: kod, testy i poprawki po code review gotowe, czeka na sprawdzenie właściciela na local-demo)
+- FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta, `SUPER_ADMIN` (po BE-320; Must, S) — 🔧 (W trakcie: kod i testy gotowe, czeka na sprawdzenie właściciela na local-demo)
+- FE-196 – Edytor IVR: węzeł `VOICEBOT` zgodny z trybem bota (nazwa, podpowiedzi, dosłowne `<b>`, ostrzeżenia; po BE-336; Should, S) — ✅ (Ukończone 2026-12-12)
+- FE-197 – Edytor IVR: zmienne bota `bot_*` (deklaracja w węźle, podpowiadanie `$`, `IF`, `SWITCH`; po BE-337, BE-340, FE-196; Must, M) — ✅ (Ukończone 2026-12-13)
+- FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie (po BE-345; Should, S) — ✅ (Ukończone 2026-12-14)
+- FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy (Should, S) — ⬜ (Do zrobienia)
+
+**Bez epiku – Integracje social: sekrety webhooka Meta**
+
+- FE-189 – Integracje social: UI sekretów webhooka Meta (App Secret, Verify token) i wskaźniki konfiguracji — ✅ (Ukończone 2026-12-07, gałąź `feature/meta-webhook-secrets-ui`; Should Have przed produkcją z Meta, S; zależy od BE-299 ✅)
 
 ---
 
@@ -5906,11 +5971,11 @@ Nie zgadywałem że działa — DTO i przepływ zweryfikowane statycznie (kod ź
 
 ## EPIC-32 – UX i dostępność stanowiska agenta
 
-**Ukończone 24/34** (✅ 24 · 🔧 0 · ⬜ 10 · 🚫 0) — status epiku: ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia). FE-127, FE-128 i FE-129 ✅ zdjęły ostatnie blokery. **Backlog epiku pozostaje otwarty (⬜), epiku nie blokował:** FE-130, FE-135…FE-140, FE-142, FE-144, FE-146 oraz BE-153…BE-157 (precedens: EPIC-30 — zamknięty z otwartymi ⬜ DB-069/BE-137). **Wynik:** audyt `/impeccable audit` 12/20 → 15/20 (niedobór 1 pkt wobec celu ≥ 16 zaakceptowany przez właściciela, R1), krytyka 17/40 → 30/40, 0 × P0/P1. **Dług weryfikacji ręcznej (niewykonany):** czytnik ekranu (m.in. `tablist` z `aria-owns`, regiony live), prawdziwe połączenie Twilio/ACW (otwarte kryterium FE-114), emulacja `prefers-reduced-motion` (→ FE-142), ekrany admina/supervisora (wymagają MFA w local-demo: podpowiedzi umiejętności, napisy ról, walidacje po zmianie języka, toasty kolejki; FE-126/FE-127/FE-128), przegląd tłumaczeń de/uk przez native speakera (dług z FE-113).
+**Ukończone 42/57** (✅ 42 · 🔧 0 · ⬜ 15 · 🚫 0; korekta 2026-12-10: FE-161 ✅ (decyzja 2026-12-07) nie był policzony; poprawka po turze 83, BE-272/FE-184/FE-185 (2026-12-05, gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane): FE-184 ✅ i FE-185 ✅ (+2 ✅ / −2 ⬜, mianownik bez zmian); nowy BE-273 w `TASKS-BACKEND.md`, nowy DB-107 w `TASKS-DATABASE.md`; następne wolne BE-274, FE-186, DB-108; wcześniej poprawka po turze 83, BE-270/BE-201 (2026-12-04, gałąź `fix/be-270-be-201-channel-single-source` (z `develop` df186204, przeniesiona na 968a3b38 po merge PR #91 / BE-268, BE-271, FE-182, FE-172), zmerge'owane do `develop` w PR #92, merge 38e4206b): nowe FE-184 i FE-185 ⬜ (+2 ⬜, +2 w mianowniku; follow-upy BE-201); zmiany FE z BE-201 (R1: filtr kanału w raportach, wspólny `report-channel.model.ts`) wykonane w tamtym tickecie BE bez osobnego ticketu FE; następne wolne BE-273, FE-186, DB-107 (V155 wolna; zarezerwowana pod DB-106); wcześniej poprawka po turze 83, BE-268/FE-182 (2026-12-04): bez zmian w EPIC-32 FE (FE-182 ✅ i FE-172 ✅ w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, BE-254/FE-152 (2026-12-04): FE-152 ✅ oraz nowy FE-183 w EPIC-32 (nowy FE-182 w EPIC-33); następne wolne FE-184; wcześniej poprawka po turze 83, FE-179/FE-180 (2026-12-03): bez zmian w EPIC-32 FE (FE-179 i FE-180 ✅ oraz nowy FE-181 w EPIC-33); następne wolne FE-182; wcześniej poprawka po turze 83, BE-238 (2026-12-03): bez zmian w EPIC-32 FE (nowe FE-179 i FE-180 w EPIC-33); następne wolne FE-181; wcześniej poprawka po turze 83, FE-178 (2026-12-03): bez zmian w EPIC-32 FE (FE-178 ✅ w EPIC-33); następne wolne FE-179; wcześniej poprawka po turze 83, BE-237 (2026-12-03): bez zmian w EPIC-32 FE (nowy FE-178 w EPIC-33); następne wolne FE-179; wcześniej tura 82 (2026-11-26): bez zmian w EPIC-32 FE (FE-173 ✅ i nowe FE-174…FE-176 w EPIC-33); następne wolne FE-177; wcześniej tura 81 (2026-11-25): bez zmian w EPIC-32 FE (nowy FE-173 w EPIC-33); następne wolne FE-174; wcześniej tura 80 (2026-11-19): bez zmian w EPIC-32 FE (FE-171 ✅ oraz nowy FE-172 w EPIC-33); następne wolne FE-173; wcześniej tura 79 (2026-11-14): bez zmian w EPIC-32 FE (FE-169 ✅ i FE-170 ✅ oraz nowy FE-171 w EPIC-33); następne wolne FE-172; wcześniej tura 78 (2026-11-14): bez zmian w EPIC-32 FE (nowe FE-169 i FE-170 trafiły do EPIC-33; FE-168 leży w tej sekcji pliku, ale jego epik to EPIC-32); następne wolne FE-171; wcześniej tura 77 (2026-11-13): bez zmian FE (zamknięte BE-171/172/224/196, DB-090/099; nowe BE-225…228); następne wolne FE-169; wcześniej tura 76 (2026-11-12): FE-168 ✅ (linia żywotności ETL z pola serwera BE-223 ✅, region `aria-live`) i FE-160 ✅ (test parytetu kluczy i18n, domknięty razem z FE-168); następne wolne FE-169; wcześniej tura 75 cd. 2 (2026-11-12): FE-165 ✅, nowy FE-168 ⬜ (zależy od BE-223); następne wolne FE-169; wcześniej tura 74 dopisek 2 (2026-11-08): FE-163 ✅, FE-149 ⬜ (częściowo zrealizowane w FE-163; korekta: wcześniej błędnie ✅), nowy FE-167 ⬜; wcześniej tura 74 (2026-11-08): FE-164 ✅, nowy FE-166 ⬜; FE-165 dołożony w turze 73 (dopisek 2, 2026-11-07, wynik CR BE-212) jako ⬜ backlog; rekoncyliacja tabeli (EPIC-32 było 33/16/49 przy faktycznych 33/17/50); FE-163 dołożony w turze 72, 2026-11-07, jako ⬜ backlog; FE-164 dołożony w turze 73, 2026-11-07, jako ⬜ backlog) — status epiku: ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia). FE-127, FE-128 i FE-129 ✅ zdjęły ostatnie blokery. **Backlog epiku pozostaje otwarty (⬜), epiku nie blokował:** FE-137…FE-140, FE-142, FE-144, FE-146, FE-149, FE-151, FE-152, FE-154, FE-158, FE-160…FE-162 oraz BE-156, BE-159, BE-165…BE-170, BE-196…BE-203 (FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ i BE-163 ✅ zamknięte w turze 69; BE-164 ✅ i FE-156 ✅ zamknięte w turze 68; BE-161 ✅, BE-162 ✅ i FE-148 ✅ zamknięte w turze 65; FE-130 ✅, FE-135 ✅, BE-153 ✅ i BE-154 ✅ zamknięte w turze 66; precedens: EPIC-30 — zamknięty z otwartymi ⬜ DB-069/BE-137). **Wynik:** audyt `/impeccable audit` 12/20 → 15/20 (niedobór 1 pkt wobec celu ≥ 16 zaakceptowany przez właściciela, R1), krytyka 17/40 → 30/40, 0 × P0/P1. **Dług weryfikacji ręcznej (niewykonany):** czytnik ekranu (m.in. `tablist` z `aria-owns`, regiony live), prawdziwe połączenie Twilio/ACW (otwarte kryterium FE-114), emulacja `prefers-reduced-motion` (→ FE-142), ekrany admina/supervisora (wymagają MFA w local-demo: podpowiedzi umiejętności, napisy ról, walidacje po zmianie języka, toasty kolejki; FE-126/FE-127/FE-128), przegląd tłumaczeń de/uk przez native speakera (dług z FE-113).
 
 > Źródło: krytyka `/impeccable critique` z 2026-10-21 (`.impeccable/critique/2026-10-21T18-41-51Z__frontend-src-app-features-agent.md`, 17/40, 2 × P0, 3 × P1), audyt `/impeccable audit` z 2026-10-22 (12/20 „Acceptable”; 4 × P1, P2, P3), review `CR-FRONTEND.md` „Review: Agent surface — hardening momentu połączenia przychodzącego” (2026-10-21, 3,5/5), `PRODUCT.md` (agent ma pierwszeństwo; WCAG 2.1 AA; pełna obsługa z klawiatury; „żaden tekst nie na sztywno w jednym języku”) i `DESIGN.md` (The Lamp Rule, The Token-Only Rule, The One Family Rule, The Flat-at-Rest Rule; `.impeccable/design.json`). Zakres wg decyzji właściciela: „Wszystko”; priorytet „Moment dzwonienia” (zrobiony — FE-114); ACW/dyspozycja ma być **stanem karty kontaktu (niemodalnym)**, nie blokującą nakładką; skróty: Ctrl+Alt+Enter odbierz, Ctrl+Alt+Backspace rozłącz/odrzuć, Ctrl+Alt+M wycisz, `?` ściąga.
 > **Zakres:** wyłącznie frontend (powierzchnia `agent` + shell). Tickety BE epiku (w `TASKS-BACKEND.md`): BE-153 (`statusSince`, tura 50) oraz z tury 51 BE-154 (zdarzenie WS nowej wiadomości), BE-155 (BUG: kanał social nie dociera do agenta), BE-156 (limit równoległych kontaktów w routingu). Pytanie o backend dla FE-122 rozstrzygnięte w briefie (2026-10-23): ACW dokańcza otwarte kontakty, bez zmian BE. Pytanie o backend dla FE-136 rozstrzygnięte w turze 52 (2026-10-23): ticket BE-157 (lista aktywnych kontaktów agenta). Tura 55 (2026-10-29): dołożony BE-160 (`POST /api/contacts/{id}/release`, ✅) — zależność FE-132 → BE-160.
-> **Numeracja:** FE-114…FE-125 (poprzedni najwyższy: FE-113); FE-146 i FE-147 dołożone w turze 62 (2026-10-30) z wyników FE-143 (reaktywność i18n poza `queue-panel`/`top-navbar`) i CR FE-145 (niestabilny test `social-integrations`; backlog); FE-141, FE-143 i FE-145 zamknięte w turze 62 (backlog się kurczy); FE-144 i FE-145 dołożone w turze 61 (2026-10-30) z wyników FE-128/CR FE-127+FE-128 (i18n pozostałych ekranów; błąd telefonii niewidoczny dla agenta; backlog); FE-143 dołożony w turze 60 (2026-10-30) z code review FE-129 (ta sama usterka reaktywności w `queue-panel`, backlog); FE-139…FE-142 dołożone w turze 59 (2026-10-30) z wyników FE-125 (propozycje P2/P3: gradienty, fallbacki hex, tokeny `disposition-sets`, drobne P3); FE-126 dołożony w turze 49 (2026-10-23) z wyniku FE-116; FE-127…FE-130 (+ BE-153) dołożone w turze 50 (2026-10-23) z wyników FE-119/FE-120/FE-126. FE-137 dołożony w turze 57 (2026-10-29) z wyniku FE-123 (migracja `px` w `@media` poza agentem/powłoką). FE-138 dołożony w turze 58 (2026-10-30) z wyniku FE-124 (budżety stylów i bundla poza pulpitem agenta). FE-131…FE-136 (+ BE-154, BE-155, BE-156) dołożone w turze 51 (2026-10-23) po `/impeccable shape` dla FE-121/FE-122: FE-131…FE-134 to pakiety WP-A…WP-D parasola FE-121 (FE-121 zostaje ticketem-parasolem, jak BE-148), FE-135/FE-136/BE-154…BE-156 to odkrycia poza zakresem briefu. EPIC-32 był wolny (ostatni epik: EPIC-31, bez ticketów FE).
+> **Numeracja:** FE-114…FE-125 (poprzedni najwyższy: FE-113); FE-156…FE-160 dołożone w turze 68 (2026-11-04) z błędu podglądu wątku e-mail (BE-164: cały wątek + EML per wiadomość; FE-156 ✅ zamknięty od razu, FE-157…FE-160 z CR FE-156; numer FE-155 zajął EPIC-33 w turze 67); FE-148 i FE-149 dołożone w turze 64 (2026-10-31) z wyników FE-136 (akceptacja kontaktu SOCIAL na ścieżce na żywo; zwrot do kolejki z komunikatu „poza limitem kart”; oba backlog, nie blokują epiku; powiązane BE-161, BE-162 w `TASKS-BACKEND.md`); FE-146 i FE-147 dołożone w turze 62 (2026-10-30) z wyników FE-143 (reaktywność i18n poza `queue-panel`/`top-navbar`) i CR FE-145 (niestabilny test `social-integrations`; backlog); FE-141, FE-143 i FE-145 zamknięte w turze 62 (backlog się kurczy); FE-144 i FE-145 dołożone w turze 61 (2026-10-30) z wyników FE-128/CR FE-127+FE-128 (i18n pozostałych ekranów; błąd telefonii niewidoczny dla agenta; backlog); FE-143 dołożony w turze 60 (2026-10-30) z code review FE-129 (ta sama usterka reaktywności w `queue-panel`, backlog); FE-139…FE-142 dołożone w turze 59 (2026-10-30) z wyników FE-125 (propozycje P2/P3: gradienty, fallbacki hex, tokeny `disposition-sets`, drobne P3); FE-126 dołożony w turze 49 (2026-10-23) z wyniku FE-116; FE-127…FE-130 (+ BE-153) dołożone w turze 50 (2026-10-23) z wyników FE-119/FE-120/FE-126. FE-137 dołożony w turze 57 (2026-10-29) z wyniku FE-123 (migracja `px` w `@media` poza agentem/powłoką). FE-138 dołożony w turze 58 (2026-10-30) z wyniku FE-124 (budżety stylów i bundla poza pulpitem agenta). FE-131…FE-136 (+ BE-154, BE-155, BE-156) dołożone w turze 51 (2026-10-23) po `/impeccable shape` dla FE-121/FE-122: FE-131…FE-134 to pakiety WP-A…WP-D parasola FE-121 (FE-121 zostaje ticketem-parasolem, jak BE-148), FE-135/FE-136/BE-154…BE-156 to odkrycia poza zakresem briefu. EPIC-32 był wolny (ostatni epik: EPIC-31, bez ticketów FE). Tura 65 (2026-11-04): FE-148 ✅ (backlog się kurczy); BE-161 ✅ i BE-162 ✅ w `TASKS-BACKEND.md`; nowy BE-163 ⬜ (pozostałe wyjątki Spring MVC → właściwe statusy). Tura 66 (2026-11-04): FE-130 ✅ (po BE-153 ✅) i FE-135 ✅ (po BE-154 ✅); nowe FE-150…FE-154 ⬜ (wyniki CR i weryfikacji w przeglądarce FE-135) oraz BE-164…BE-170 ⬜ w `TASKS-BACKEND.md`; DB-089 ✅ w `TASKS-DATABASE.md`. Następne wolne numery (stan po turze 66): FE-155, BE-171, DB-090. Tura 69 (2026-11-05, gałąź `fix/agent-email-thread-and-errors`): FE-150 ✅, FE-153 ✅, FE-157 ✅, FE-159 ✅ i BE-163 ✅; nowe ⬜ FE-161 (decyzja: `allow-popups-to-escape-sandbox`), FE-162 (decyzja: „pokaż obrazy”) oraz BE-200…BE-203 w `TASKS-BACKEND.md`; Tura 70 (2026-11-06, gałąź `fix/agent-status-events-and-social-join`): bez zmian statusów FE; BE-165 ✅, BE-166 ✅ i BE-168 ✅ w `TASKS-BACKEND.md` (kontekst FE-130 ✅: `agent.status.changed` z `statusSince` po `AFTER_CONTACT` dialera, ciche przy tym samym statusie); nowe BE-204…BE-206 ⬜ w `TASKS-BACKEND.md`; następne wolne numery: FE-163, BE-207, DB-096.
 > **Fazy:** (1) fundament tokenów — FE-115…FE-118 (`/impeccable polish` + `harden`); (2) treść i drobne domknięcia — FE-119 ✅, FE-120 ✅, FE-126 ✅ (tura 50; `clarify` + `harden`) oraz wynikowe FE-127…FE-129 (FE-129 ✅ tura 60; FE-127 ✅ i FE-128 ✅ tura 61) i FE-130 (po BE-153); (3) praca na wielu kontaktach — FE-121, FE-122 (`/impeccable shape`, potem implementacja; największe ryzyko); (4) układ i wydajność — FE-123, FE-124 (`layout` + `optimize`); (5) zamknięcie — FE-125 (ponowny audyt i krytyka). FE-114 to faza 0 (już wykonana).
 >
 > **Wspólne kryteria (WP) dla każdego ticketu EPIC-32:**
@@ -5923,7 +5988,7 @@ Nie zgadywałem że działa — DTO i przepływ zweryfikowane statycznie (kod ź
 > - **WP-7** (decyzja właściciela 2026-10-23) każdy ticket realizowany przez skill `impeccable:impeccable` z poleceniem właściwym dla ticketu (np. `polish`, `harden`, `typeset`, `clarify`, `shape`, `layout`, `optimize`), wczytanym przez agenta przed zmianami; w notatce wykonania: użyte polecenie i wynik `impeccable detect`.
 > - **Wykonawca:** `angular-frontend-expert`; tickety wizualne/tokenowe (FE-115, FE-116, FE-118, FE-123, FE-124) projekt/polish przez `ui-premium-designer`, implementacja i testy przez `angular-frontend-expert`; FE-121/FE-122 poprzedza `/impeccable shape`.
 >
-> Graf zależności (A → B = kolejność wykonania): `FE-114 ✅`;  `FE-115 ✅ → FE-116 ✅`;  `FE-115 ✅ → FE-118 ✅`;  `FE-116 ✅ → FE-126` (faza 2, obok FE-119/FE-120);  `FE-117 ✅` (była równolegle z FE-115, bez zależności; zalecana przed FE-116/FE-118 — spełnione, nie twarda zależność);  `FE-119`, `FE-120` (bez twardych zależności; zalecane po fazie 1);  `FE-121` = parasol (brief zatwierdzony 2026-10-23, pakiety FE-131…FE-134; domknięcie procesowe po pakietach);  `FE-121 ✅` (parasol zamknięty 2026-10-29 po FE-131…FE-134);  `FE-131 ✅ → FE-132 ✅`;  `BE-160 ✅ → FE-132 ✅` (endpoint `POST /api/contacts/{id}/release`, 2026-10-29);  `FE-131 ✅ → FE-133 ✅`;  `FE-131 ✅, FE-133 ✅ → FE-122 ✅` (2026-10-29);  `FE-134 ✅` (bez zależności);  `FE-121 ✅, FE-131 ✅…FE-134 ✅, FE-122 ✅ → FE-123 ✅` (wszystkie pakiety ukończone; FE-123 ✅ 2026-10-29);  `FE-123 ✅ → FE-137` (migracja `px` w `@media` poza agentem/powłoką, nie blokuje FE-125);  `FE-124 ✅ → FE-138` (budżety stylów i bundla, nie blokuje FE-125);  `BE-154, FE-133 ✅ → FE-135`;  `FE-122 ✅, FE-131 ✅, BE-157 → FE-136`;  `BE-155 ✅` (kanał SOCIAL i kolejka — warunek wartości FE-136 dla SOCIAL, bez twardej zależności);  `BE-158 ✅` (powiązany z FE-129, bez zależności);  `BE-159` (propozycja, powiązana z BE-156, bez zależności);  `BE-154 → FE-135`;  `BE-156` (wycinek anti-ping-pong zrobiony w BE-160 ✅; reszta otwarta);  `BE-159` (propozycja; ścieżki bez guardu wypisane w tickecie, BE-160 domknął część);  `FE-116 ✅, FE-118 ✅, FE-123 ✅ → FE-124 ✅` (2026-10-30);  `FE-119 ✅ → FE-128, FE-129`;  `FE-126 ✅ → FE-127`;  `BE-153 → FE-130` (FE-120 ✅);  `FE-114…FE-124 (z FE-131…FE-134), FE-126…FE-129 → FE-125` (FE-130/BE-153, FE-135/FE-136 i BE-154…BE-156 nie blokują);  `FE-125 ✅ → FE-139, FE-140, FE-141, FE-142` (tura 59; wszystkie backlog, nie blokują epiku);  `FE-139 → FE-140` (wspólne pliki: softphone, customer-panel, email-contact, modale callbacków);  `FE-138 ↔ FE-139/FE-140` (wspólne pliki softphone/email-contact/adhoc-email-modal — kolejność dowolna, ale koordynować, by nie rozjeżdżać pomiaru kB);  `FE-129 ↔ FE-130` (KPI, powiązane);  `FE-127 ✅, FE-128 ✅ → zamknięcie EPIC-32` (FE-129 ✅ 2026-10-30; FE-125 ✅ zamknięty bez nich decyzją właściciela 2026-10-30; EPIC-32 ✅ zamknięty 2026-10-30, tura 61);  `FE-128 ✅ → FE-144, FE-145` (tura 61; backlog, nie blokują epiku; FE-144 do podziału po przeglądzie listy);  `FE-129 ✅ → FE-143 ✅` (tura 60; zamknięty w turze 62; wzorzec naprawy reaktywności z FE-129);  `FE-143 ✅ → FE-146` (tura 62; backlog, nie blokuje epiku; ten sam wzorzec w pozostałych ekranach);  `FE-125 ✅ → FE-141 ✅` (zamknięty w turze 62);  `FE-141 ✅ → FE-140` (tura 62: wspólny wzorzec hover `opacity: .88` zamiast `color-mix(... black)` w 4 plikach);  `FE-128 ✅ → FE-145 ✅` (zamknięty w turze 62);  `FE-147 ✅` (bez zależności; niestabilny test, zamknięty w turze 63 jako zabezpieczony, nieodtworzony).
+> Graf zależności (A → B = kolejność wykonania): `FE-114 ✅`;  `FE-115 ✅ → FE-116 ✅`;  `FE-115 ✅ → FE-118 ✅`;  `FE-116 ✅ → FE-126` (faza 2, obok FE-119/FE-120);  `FE-117 ✅` (była równolegle z FE-115, bez zależności; zalecana przed FE-116/FE-118 — spełnione, nie twarda zależność);  `FE-119`, `FE-120` (bez twardych zależności; zalecane po fazie 1);  `FE-121` = parasol (brief zatwierdzony 2026-10-23, pakiety FE-131…FE-134; domknięcie procesowe po pakietach);  `FE-121 ✅` (parasol zamknięty 2026-10-29 po FE-131…FE-134);  `FE-131 ✅ → FE-132 ✅`;  `BE-160 ✅ → FE-132 ✅` (endpoint `POST /api/contacts/{id}/release`, 2026-10-29);  `FE-131 ✅ → FE-133 ✅`;  `FE-131 ✅, FE-133 ✅ → FE-122 ✅` (2026-10-29);  `FE-134 ✅` (bez zależności);  `FE-121 ✅, FE-131 ✅…FE-134 ✅, FE-122 ✅ → FE-123 ✅` (wszystkie pakiety ukończone; FE-123 ✅ 2026-10-29);  `FE-123 ✅ → FE-137` (migracja `px` w `@media` poza agentem/powłoką, nie blokuje FE-125);  `FE-124 ✅ → FE-138` (budżety stylów i bundla, nie blokuje FE-125);  `BE-154, FE-133 ✅ → FE-135`;  `FE-122 ✅, FE-131 ✅, BE-157 ✅ → FE-136 ✅` (BE-157 ✅ `fcb8fe5a` 2026-10-31, FE-136 ✅ 2026-10-31, tura 64);  `BE-155 ✅` (kanał SOCIAL i kolejka — warunek wartości FE-136 dla SOCIAL, bez twardej zależności);  `BE-158 ✅` (powiązany z FE-129, bez zależności);  `BE-159` (propozycja, powiązana z BE-156, bez zależności);  `BE-154 → FE-135`;  `BE-156` (wycinek anti-ping-pong zrobiony w BE-160 ✅; reszta otwarta);  `BE-159` (propozycja; ścieżki bez guardu wypisane w tickecie, BE-160 domknął część);  `FE-116 ✅, FE-118 ✅, FE-123 ✅ → FE-124 ✅` (2026-10-30);  `FE-119 ✅ → FE-128, FE-129`;  `FE-126 ✅ → FE-127`;  `BE-153 → FE-130` (FE-120 ✅);  `FE-114…FE-124 (z FE-131…FE-134), FE-126…FE-129 → FE-125` (FE-130/BE-153, FE-135/FE-136 i BE-154…BE-156 nie blokują);  `FE-125 ✅ → FE-139, FE-140, FE-141, FE-142` (tura 59; wszystkie backlog, nie blokują epiku);  `FE-139 → FE-140` (wspólne pliki: softphone, customer-panel, email-contact, modale callbacków);  `FE-138 ↔ FE-139/FE-140` (wspólne pliki softphone/email-contact/adhoc-email-modal — kolejność dowolna, ale koordynować, by nie rozjeżdżać pomiaru kB);  `FE-129 ↔ FE-130` (KPI, powiązane);  `FE-127 ✅, FE-128 ✅ → zamknięcie EPIC-32` (FE-129 ✅ 2026-10-30; FE-125 ✅ zamknięty bez nich decyzją właściciela 2026-10-30; EPIC-32 ✅ zamknięty 2026-10-30, tura 61);  `FE-128 ✅ → FE-144, FE-145` (tura 61; backlog, nie blokują epiku; FE-144 do podziału po przeglądzie listy);  `FE-129 ✅ → FE-143 ✅` (tura 60; zamknięty w turze 62; wzorzec naprawy reaktywności z FE-129);  `FE-143 ✅ → FE-146` (tura 62; backlog, nie blokuje epiku; ten sam wzorzec w pozostałych ekranach);  `FE-125 ✅ → FE-141 ✅` (zamknięty w turze 62);  `FE-141 ✅ → FE-140` (tura 62: wspólny wzorzec hover `opacity: .88` zamiast `color-mix(... black)` w 4 plikach);  `FE-128 ✅ → FE-145 ✅` (zamknięty w turze 62);  `FE-147 ✅` (bez zależności; niestabilny test, zamknięty w turze 63 jako zabezpieczony, nieodtworzony);  `BE-157 ✅ → FE-136 ✅` (tura 64);  `FE-136 ✅ → FE-148 ✅, FE-149` (tura 64; FE-148 ✅ zamknięty w turze 65 — jeden `AsyncContactAcceptService` dla e-mail/SOCIAL i recovery; FE-149 backlog, nie blokuje epiku);  `BE-161 ✅ → FE-136` (fallback `assigned-contact` zawężony do samego 404, tura 65);  `BE-160 ✅ → FE-149` (endpoint `POST /api/contacts/{id}/release`);  `BE-155 ✅` (kontekst FE-148: kanał SOCIAL w ASSIGNED, bez twardej zależności);  `BE-157 ✅, FE-136 ✅ → BE-162` (deprecation `assigned-contact`, w `TASKS-BACKEND.md`);  `BE-161 ✅ ↔ FE-136 ✅` (BE-161 ✅ 2026-11-04; fallback FE-136 zawężony do 404 w turze 65, 500 → nieblokujący błąd);  `BE-157 ✅ → DB-088` (indeks pod `findActiveContactsForAgent`, ⬜ bramkowany wolumenem).
 
 ### FE-114 – Hardening momentu dzwonienia: widoczny baner, skróty klawiszowe, ściąga, Esc w modalach
 
@@ -6570,23 +6635,26 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Typ:** Frontend implementation (follow-up BE-153)
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-153 (API `statusSince`), FE-120 ✅ (ukończony 2026-10-23, tura 50 — licznik po stronie klienta)
-**Status:** ⬜ Do zrobienia
-**Czeka na BE:** BE-153
-**Blokuje:** brak
+**Zależy od:** BE-153 ✅ (API `statusSince`, ukończony 2026-11-04, tura 66), FE-120 ✅ (ukończony 2026-10-23, tura 50 — licznik po stronie klienta)
+**Status:** ✅ Ukończone (2026-11-04, tura 66; `angular-frontend-expert`; gałąź `feature/status-since-message-events`, niezacommitowane; `CR-FRONTEND.md` „Review: FE-130 + FE-135” 2 rundy, 4/5; `npm test` 77 plików / 1076 testów, lint 0 błędów (10 ostrzeżeń), format OK)
+**Czeka na BE:** BE-153 ✅
+**Blokuje:** brak (następniki: BE-165 ✅, BE-166 ✅ — tura 70; backlog: BE-204, BE-206)
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta
 **Wykonawca:** `angular-frontend-expert`
 
 **Opis:** Po BE-153 `cc-status-elapsed` ma liczyć czas od `statusSince` zwróconego przez `GET /users/me` oraz z payloadu WS `AgentStatusChangedPayload`, dzięki czemu licznik przeżywa przeładowanie strony. Usuwa się adnotację „w tej sesji” z `title`/tekstu dla czytnika.
 
 **Kryteria akceptacji:**
-- [ ] Licznik startuje od `statusSince` z API; po przeładowaniu strony wartość jest ciągła (test + przeglądarka)
-- [ ] Zmiana statusu przez WS aktualizuje punkt startu licznika
-- [ ] Usunięta adnotacja „w tej sesji” (4 języki, brak martwych kluczy); fallback do czasu klienta, gdy API nie zwraca `statusSince` (stary backend)
-- [ ] WP-1…WP-6
+- [x] Licznik startuje od `statusSince` z API; po przeładowaniu strony wartość jest ciągła (testy + przeglądarka: 0:42 = 0:42 = DB między kartami)
+- [x] Zmiana statusu przez WS aktualizuje punkt startu licznika (reset przez WS z drugiej karty zweryfikowany w przeglądarce)
+- [x] Usunięta adnotacja „w tej sesji” (klucz `agent.status.breakDurationHint` usunięty w 4 językach, brak martwych kluczy); fallback do czasu klienta, gdy API nie zwraca `statusSince` (stary backend / `NULL`)
+- [x] WP-1…WP-6
 
 **Ryzyka:** (R1) rozjazd zegarów klient/serwer — liczyć względem czasu serwera lub odnotować tolerancję; (R2) rolling deploy FE przed BE — stąd fallback.
 **Nie wchodzi w zakres:** zmiany backendu (BE-153).
+
+**Notatka wykonania (2026-11-04, tura 66; `angular-frontend-expert`):** `AgentStatusService` bierze `statusSince` z `GET /users/me` i z payloadu WS; `statusEpisode` jako znacznik odtworzenia licznika; straż przed spóźnioną odpowiedzią `/users/me` (`statusSeq`); wartość licznika obcięta do ≥ 0 (rozjazd zegarów klient/serwer); `status-elapsed` bez adnotacji „w tej sesji”. Dług: dialer `AFTER_CONTACT` (natywny UPDATE) nie publikuje zdarzenia — FE zna nowy status dopiero z `GET /users/me` → BE-165; zapis tego samego statusu publikuje zdarzenie → BE-166.
+**Zależności (zaktualizowane w turze 66):** `Zależy od` BE-153 ✅, FE-120 ✅; `Czeka na BE` BE-153 ✅; `Blokuje` brak; następniki: BE-165 ✅, BE-166 ✅ (tura 70, 2026-11-06 — dialer `AFTER_CONTACT` publikuje `agent.status.changed` z `statusSince`, ponowne ustawienie tego samego statusu jest ciche, więc licznik nie jest fałszywie resetowany); backlog: BE-204 (Redis po dialerze), BE-206 (test e2e do WS).
 
 ### FE-131 – WP-A (FE-121): Magazyn szkiców per kontakt (e-mail, social, notatka PHONE) bez ponownego `acceptContact` przy powrocie na kartę
 
@@ -6737,51 +6805,67 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Typ:** Frontend implementation (follow-up, poza zakresem briefu FE-121)
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-154 (zdarzenie WS o nowej wiadomości), FE-133 (znaczniki kart)
-**Status:** ⬜ Do zrobienia
-**Czeka na BE:** BE-154
-**Blokuje:** brak
+**Zależy od:** BE-154 ✅ (zdarzenie WS o nowej wiadomości, 2026-11-04), FE-133 ✅ (znaczniki kart)
+**Status:** ✅ Ukończone (2026-11-04, tura 66; `angular-frontend-expert` + `impeccable harden` + `polish`; gałąź `feature/status-since-message-events`, niezacommitowane; `CR-FRONTEND.md` „Review: FE-130 + FE-135” 2 rundy, 4/5; `npm test` 77 plików / 1076 testów, lint 0 błędów (10 ostrzeżeń), format OK)
+**Czeka na BE:** BE-154 ✅
+**Blokuje:** brak (następniki backlogu: FE-150…FE-154)
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta
 **Wykonawca:** `angular-frontend-expert` + `impeccable polish`
 
 **Opis:** Po BE-154 karta kontaktu e-mail/social ma pokazywać, że w nieaktywnej karcie czeka nowa wiadomość klienta. Znacznik dołącza do hierarchii z FE-133 (miejsce w priorytecie do ustalenia: proponowane ponad „Szkic”, pod „Rozmowa”), znika po otwarciu karty.
 
 **Kryteria akceptacji:**
-- [ ] Nowa wiadomość klienta w otwartym kontakcie e-mail/social oznacza nieaktywną kartę znacznikiem (ikona + tekst dla czytnika) i ogłoszeniem polite
-- [ ] Znacznik znika po aktywacji karty; stan „nieprzeczytane” tylko w pamięci
-- [ ] Kontrast AA w obu motywach; i18n w 4 językach
-- [ ] Fallback: stary backend bez zdarzenia — brak znacznika, bez błędów
-- [ ] WP-1…WP-7
+- [x] Nowa wiadomość klienta w otwartym kontakcie e-mail/social oznacza nieaktywną kartę znacznikiem UNREAD (ikona + `aria-label`) i pojedynczym ogłoszeniem polite (kolejka `queuedAnnouncements`), także przy otwartym kalendarzu
+- [x] Znacznik znika po aktywacji karty; stan „nieprzeczytane” tylko w pamięci
+- [x] Kontrast AA w obu motywach (6,30:1 jasny / 7,79:1 ciemny); i18n w 4 językach
+- [x] Fallback: stary backend bez zdarzenia — brak znacznika, bez błędów
+- [x] WP-1…WP-7 (WP-5 w przeglądarce local-demo; przy 913 px nazwa klienta ucięta do 2 liter — jak przy znacznikach FE-133, → FE-154; przy 1366 px poprawnie)
 
 **Ryzyka:** (R1) zdarzenie WS nie jest wysyłane dziś (front nasłuchuje `SOCIAL_MESSAGE_RECEIVED`, którego backend nie emituje) — nie zaczynać przed BE-154.
 **Nie wchodzi w zakres:** powiadomienia systemowe/dźwiękowe, trwałe liczniki nieprzeczytanych.
+
+**Notatka wykonania (2026-11-04, tura 66; `angular-frontend-expert` + `impeccable harden` + `polish`):**
+- `ContactTabStore.noteMessageReceived`/`syncUnread`, `ContactMessageListenerService` (nasłuch `CONTACT_MESSAGE_RECEIVED`); usunięty martwy `SOCIAL_MESSAGE_RECEIVED` (`ws-event.model.ts`, `social-message.model.ts`).
+- Odświeżenie wątku w aktywnej karcie: social — `mergeChronological` (wątek social jest teraz chronologiczny, przewinięcie na dół, kotwiczenie przy „starsze”); e-mail — tylko ostatnia strona i tylko gdy ciągła z wczytanym zakresem.
+- Weryfikacja w przeglądarce (local-demo): znacznik + `aria-label` + ogłoszenie polite, znika po aktywacji; odświeżenie wątku social w aktywnej karcie; e-mail live (Gmail tenanta): „Re: test1” dołączył do istniejącego kontaktu bez tworzenia nowego.
+- **Nowe tickety (backlog):** FE-150 (BUG: wątek e-mail > 20 wiadomości — stronicowanie odwrócone; potem odświeżenie bez warunku ciągłości), FE-151 (UNREAD poza `/agent/desktop` / karta w tle), FE-152 (resync po reconnect WS), FE-153 (odświeżenie e-mail: 2 GET), FE-154 (nazwa klienta ucięta przy ~913 px).
+**Zależności (zaktualizowane w turze 66):** `Zależy od` BE-154 ✅, FE-133 ✅; `Czeka na BE` BE-154 ✅; `Blokuje` brak; następniki: FE-150, FE-151, FE-152, FE-153, FE-154.
 
 ### FE-136 – Odtwarzanie kart po przeładowaniu strony: wiele kontaktów, SOCIAL, `ACTIVE` i ACW (`agent-recovery.service`)
 
 **Typ:** Frontend implementation (odporność)
 **Priorytet:** Should Have
 **Złożoność:** M
-**Zależy od:** FE-122 ✅ (ACW jako stan karty, 2026-10-29), FE-131 ✅ (magazyn szkiców), BE-157 (lista aktywnych kontaktów agenta); kontekstowo BE-155 ✅ (kanał SOCIAL i kolejka)
-**Status:** ⬜ Do zrobienia
-**Czeka na BE:** BE-157 — `GET /api/agent/me/active-contacts` (tablica wszystkich aktywnych kontaktów agenta: `ASSIGNED`, `ACTIVE`, `ON_HOLD` i ACW; pole `phase` = `RINGING`/`IN_PROGRESS`/`WRAP_UP`, `wrapUpStartedAt`, `queueName`, `customerName`, `subject`; kolejność `assigned_at ASC`; maks. 20; `[]` gdy brak). Pytanie otwarte rozstrzygnięte 2026-10-23 (tura 52) — właściciel zatwierdził ticket BE-157. Stary `GET /api/agent/me/assigned-contact` zostaje (zgodność wsteczna), po FE-136 oznaczany jako deprecated.
-**Blokuje:** brak
+**Zależy od:** FE-122 ✅ (ACW jako stan karty, 2026-10-29), FE-131 ✅ (magazyn szkiców), BE-157 ✅ (lista aktywnych kontaktów agenta, `fcb8fe5a`, 2026-10-31); kontekstowo BE-155 ✅ (kanał SOCIAL i kolejka)
+**Status:** ✅ Ukończone (2026-10-31, tura 64; zmiany niezacommitowane na gałęzi `feature/agent-active-contacts-recovery`; 4 rundy code review `CR-FRONTEND.md` 3,5 → 4 → 4/5, MEDIUM-R3-1 zamknięty w rundzie 4; `npm test` 74 plików / 995 testów (było 71/907), lint 0 błędów; `impeccable harden` w każdej rundzie, `detect` bez nowych znalezisk)
+**Czeka na BE:** BE-157 ✅ (ukończony 2026-10-31, `fcb8fe5a`) — `GET /api/agent/me/active-contacts` (tablica wszystkich aktywnych kontaktów agenta: `ASSIGNED`, `ACTIVE`, `ON_HOLD` i ACW; pole `phase` = `RINGING`/`IN_PROGRESS`/`WRAP_UP`, `wrapUpStartedAt`, `queueName`, `customerName`, `subject`; kolejność `assigned_at ASC`; maks. 20; `[]` gdy brak). Pytanie otwarte rozstrzygnięte 2026-10-23 (tura 52) — właściciel zatwierdził ticket BE-157. Stary `GET /api/agent/me/assigned-contact` zostaje (zgodność wsteczna), po FE-136 oznaczany jako deprecated.
+**Blokuje:** brak (następniki backlogu: FE-148 ✅, FE-149; powiązane BE-161 ✅, BE-162 ✅)
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta
 **Wykonawca:** `angular-frontend-expert` + `impeccable harden` (backend: `backend-dev-expert` w BE-157)
 
 **Opis:** `agent-recovery.service` odtwarza po przeładowaniu tylko jeden kontakt `ASSIGNED` (`GET /api/agent/me/assigned-contact`). Po BE-157 serwis ma wołać `GET /api/agent/me/active-contacts` i odtwarzać karty z jednej odpowiedzi: `phase=RINGING` → dzwonek/akceptacja jak dotąd (e-mail/chat: `acceptContact`), `phase=IN_PROGRESS` → karta bez `acceptContact`, `phase=WRAP_UP` → karta ACW z formularzem (czas ACW z `wrapUpStartedAt`). Agent z kilkoma kartami, kontaktem SOCIAL, kontaktem `ACTIVE` lub kontaktem w ACW traci je z pulpitu (kontakty zostają w bazie — zob. FE-132/BE-156).
 
 **Kryteria akceptacji:**
-- [ ] Po przeładowaniu odtwarzane są wszystkie otwarte kontakty agenta (w tym SOCIAL i `ACTIVE`) z JEDNEGO wywołania `active-contacts`, w kolejności `assignedAt`, z zachowaniem limitów kart (nadmiarowe kontakty nie są gubione po cichu — komunikat/lista „poza limitem kart”)
-- [ ] Błąd/timeout endpointu nie blokuje pulpitu; w razie `404` (starszy backend) fallback do `assigned-contact`
-- [ ] Kontakt po rozmowie bez dyspozycji wraca jako karta ACW z formularzem (FE-122)
-- [ ] Nie wywołuje ponownego `acceptContact` dla kontaktu już `ACTIVE` (FE-131)
-- [ ] Szkice nie są odtwarzane (pamięć, RODO) — brak próby zapisu w przeglądarce
-- [ ] WP-1…WP-7
+- [x] Po przeładowaniu odtwarzane są wszystkie otwarte kontakty agenta (w tym SOCIAL i `ACTIVE`) z JEDNEGO wywołania `active-contacts`, w kolejności `assignedAt`, z zachowaniem limitów kart (nadmiarowe kontakty nie są gubione po cichu — komunikat/lista „poza limitem kart”)
+- [x] Błąd/timeout endpointu nie blokuje pulpitu; w razie `404` (starszy backend) fallback do `assigned-contact`
+- [x] Kontakt po rozmowie bez dyspozycji wraca jako karta ACW z formularzem (FE-122)
+- [x] Nie wywołuje ponownego `acceptContact` dla kontaktu już `ACTIVE` (FE-131)
+- [x] Szkice nie są odtwarzane (pamięć, RODO) — brak próby zapisu w przeglądarce
+- [x] WP-1…WP-7 (WP-5 w przeglądarce local-demo z PODMIENIONĄ odpowiedzią `active-contacts` — agent testowy bez prawdziwych kontaktów; EN, ciemny motyw; patrz dług w notatce wykonania)
 
+**Notatka wykonania (2026-10-31, tura 64; `angular-frontend-expert` + `impeccable harden`):**
+- `agent-recovery.service` korzysta z `GET /api/agent/me/active-contacts` (jedno wywołanie, kolejność `assignedAt`); fallback do `assigned-contact` przy 404 ORAZ 500 (backend zwracał 500 dla nieznanej ścieżki — zob. BE-161; po BE-161 ✅ fallback zawężony do 404 — notatka z tury 65 poniżej).
+- Fazy: `RINGING` — dzwonek (PHONE) lub jednokrotny accept (`acceptOnce`) dla e-mail/SOCIAL; `IN_PROGRESS` — bez ponownego accept; PHONE → karta `callNotRestored` z przyciskiem „Sprawdź ponownie” i pollingiem co 20 s (także po ukryciu karty) do przejścia kontaktu w ACW; `WRAP_UP` — karta ACW z licznikiem od `wrapUpStartedAt`.
+- Priorytet slotów PHONE; nadmiarowe kontakty nie giną po cichu: komponent `cc-recovery-overflow-notice` („poza limitem kart”, powody `UNSUPPORTED_CHANNEL` / `OTHER_CALL_ACTIVE`).
+- Brak zapisu szkiców w przeglądarce; `reset()` przy wylogowaniu, odtwarzanie działa też po ponownym zalogowaniu bez F5; `AFTER_CONTACT` ustawiany cicho tylko gdy bezpieczne.
+- Pliki: `agent-recovery.service.ts` (+ spec), `agent-shell.component.ts`, `agent-status.service.ts`, `contact-tab.store.ts`, `contact-tab.model.ts`, nowy `active-contact.model.ts`, `softphone.component.*` (karta `callNotRestored`, `softphone.not-restored.spec.ts`), `agent-desktop.component.*`, `recovery-overflow-notice/`, klucze i18n w 4 językach.
+- **Dług:** brak testu z prawdziwymi kontaktami i Twilio (WP-5 na podmienionej odpowiedzi); czytnik ekranu niesprawdzony; motyw jasny i 1366 px niesprawdzone; budżet `softphone.component.scss` 14,76 kB (stare przekroczenie → FE-138). **Nowe tickety backlogu:** FE-148 (accept SOCIAL na ścieżce na żywo), FE-149 („Zwróć do kolejki” z komunikatu poza limitem); BE-161 (404 zamiast 500), BE-162 (deprecation `assigned-contact`).
+**Notatka (2026-11-04, tura 65 — zawężenie fallbacku po BE-161 ✅):** fallback `agent-recovery.service` do `GET /api/agent/me/assigned-contact` obejmuje teraz wyłącznie 404 (starszy backend bez `active-contacts`); 500 traktowany jest jak zwykły błąd — nieblokujący (pulpit działa, błąd bez przerwania). Powód: BE-161 ✅ (handler `NoResourceFoundException` → 404 `problem+json`) usunął fałszywe 500 dla nieznanej ścieżki. Zmiana w gałęzi `fix/social-contact-accept` razem z FE-148; bez osobnego ticketu. Zależności: `BE-161 ✅ → FE-136` (fallback 404).
 **Notatka (2026-10-29, z FE-122):** po F5 stan ACW karty (`wrappingSince`, szkic dyspozycji) nie jest odtwarzany — odtworzenie karty ACW z `phase=WRAP_UP` należy do tego ticketu (R3); szkice w pamięci nie są trwałe (RODO).
 **Notatka (2026-10-29, z FE-123 — niezbadany objaw):** kontakt w stanie `ACTIVE` nie jest odtwarzany po ponownym zalogowaniu — `agent-recovery.service` korzysta dziś z `GET /api/agent/me/assigned-contact`, który zwraca tylko kontakt `ASSIGNED`. To jest już pokryte zakresem tego ticketu i BE-157 (`active-contacts` obejmuje `ACTIVE`/`ON_HOLD`, `phase=IN_PROGRESS`), więc NIE zakładano osobnego ticketu BE. Do sprawdzenia przy realizacji: scenariusz „wylogowanie → ponowne logowanie” (nie tylko F5) — czy `agent-recovery.service` jest uruchamiany także po ponownym zalogowaniu bez przeładowania strony, oraz test z kontaktem `ACTIVE` bez ponownego `acceptContact`.
 **Ryzyka:** (R1) kontakty `SOCIAL` pojawią się na liście dopiero po BE-155 (bug kanału); ACW to stan pochodny backendu (`COMPLETED` bez dyspozycji, tylko `PHONE`, okno 12 h) — czas ACW to `endedAt`, nie dokładny moment wejścia; (R2) rozbieżność liczby kart z limitami (`MAX_*_TABS`) — zob. BE-156.
 **Nie wchodzi w zakres:** trwałość szkiców po przeładowaniu, odtwarzanie rozmowy WebRTC.
+**Zależności (zaktualizowane w turze 64):** `Zależy od` FE-122 ✅, FE-131 ✅, BE-157 ✅; `Czeka na BE` BE-157 ✅; `Blokuje` brak; następniki: FE-148 ✅ (tura 65), FE-149; powiązane: BE-155 ✅, BE-160 ✅ (użyty w FE-149), BE-161 ✅ (fallback zawężony do 404 w turze 65), BE-162 ✅ (deprecation endpointu zastępowanego, tura 65).
 
 
 ### FE-137 – Migracja literałów `px` w `@media` poza powierzchnią agenta i powłoką na skalę breakpointów
@@ -7128,9 +7212,1526 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Nie wchodzi w zakres:** refaktor pozostałych specs.
 
 
+### FE-148 – Akceptacja kontaktu SOCIAL w `ASSIGNED` na ścieżce na żywo (`social-contact.component` nie wysyłał `POST /api/contacts/{id}/accept`) ✅
+
+**Typ:** Bug / Frontend implementation (kanały asynchroniczne; wymaga potwierdzenia po stronie BE)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** FE-136 ✅ (recovery już wysyła accept dla RINGING SOCIAL — `acceptOnce`); kontekst: BE-155 ✅ (kanał SOCIAL trafia do agenta)
+**Status:** ✅ Ukończone (2026-11-04, tura 65; gałąź `fix/social-contact-accept`, niezacommitowane, niewypchnięta; CR-FRONTEND.md 3,5 → 4,5/5, MINOR-R2-1 zamknięty w rundzie 3; `npm test` 75 plików / 1023 testy (było 74/995); `impeccable harden` w każdej rundzie; bez zmian UI/i18n)
+**Czeka na BE:** ✅ potwierdzone odczytem kodu 2026-11-04 (bez nowego ticketu BE; zob. notatka wykonania) — potwierdzenie (bez nowego ticketu BE, o ile potwierdzi się obecne zachowanie): przejście `ASSIGNED` → `ACTIVE` po `POST /api/contacts/{id}/accept` dla kanału SOCIAL oraz pomijanie przez `ContactAssignmentMonitor` kontaktów zaakceptowanych
+**Blokuje:** brak (backlog, nie blokuje epiku)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog po zamknięciu; wynik FE-136)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden` (potwierdzenie BE: `backend-dev-expert`)
+
+**Opis:** Na ścieżce na żywo (kontakt SOCIAL w statusie `ASSIGNED` przychodzi zdarzeniem WS) `social-contact.component` NIE wysyła `POST /api/contacts/{id}/accept`; accept wysyła tylko `email-contact.component` przez `ContactDraftStore.markAccepted`. `ContactAssignmentMonitor` ponawia `CONTACT_ASSIGNED` i po `MAX_RETRIES` przekolejkowuje kontakt, który agent już obsługuje. Recovery z FE-136 wysyła accept dla `RINGING` SOCIAL (`acceptOnce`), więc dziś zachowanie po F5 i na żywo jest niespójne.
+
+**Zakres:**
+- Ujednolicić akceptację kart asynchronicznych (e-mail, SOCIAL) w jednym miejscu — serwis — z guardem `markAccepted`/`unmarkAccepted` (dokładnie jeden accept na kontakt, także przy równoległym wejściu z recovery i ze ścieżki na żywo; błąd accept cofa znacznik).
+- `social-contact.component` używa tego serwisu zamiast własnej (nieistniejącej) obsługi; `email-contact.component` i `agent-recovery.service` (`acceptOnce`) korzystają z tego samego mechanizmu.
+- Test jednostkowy: dokładnie jeden `POST /accept` na kontakt dla SOCIAL (na żywo oraz po recovery), ponowienie po błędzie.
+- Potwierdzić z BE (`backend-dev-expert`, odczyt kodu `acceptContact`/`acceptIfAssigned` i `ContactAssignmentMonitor`): przejście `ASSIGNED` → `ACTIVE` i pominięcie kontaktu przez monitor po accept; wynik zapisać w notatce wykonania (jeśli monitor nadal przekolejkowuje — osobny ticket BE).
+
+**Kryteria akceptacji:**
+- [x] Kontakt SOCIAL w `ASSIGNED` otwarty na żywo jest akceptowany dokładnie raz (`POST /api/contacts/{id}/accept`), bez podwójnego accept z recovery
+- [x] Akceptacja kart asynchronicznych w jednym serwisie z guardem `markAccepted`/`unmarkAccepted`; błąd accept cofa znacznik i nie zostawia karty w stanie „zaakceptowany”
+- [x] Test jednostkowy dokładnie jednego accept (na żywo i po recovery)
+- [x] Potwierdzone z BE: `ASSIGNED` → `ACTIVE` po accept i pominięcie kontaktu przez `ContactAssignmentMonitor`; wynik w notatce
+- [x] WP-1…WP-7 (z `impeccable harden`; WP-5 NIE wykonane w przeglądarce — dług, zob. notatka)
+
+**Notatka wykonania (2026-11-04, tura 65; `angular-frontend-expert` + `impeccable harden` w każdej rundzie; bez zmian UI i i18n):**
+- Nowy `AsyncContactAcceptService` (`frontend/src/app/features/agent/services/async-contact-accept.service.ts` + spec): accept kart asynchronicznych (EMAIL/SOCIAL; predykat `isAsyncAcceptable` = typ ≠ PHONE, wspólny z recovery) dokładnie raz, guard `ContactDraftStore.markAccepted`. Jeden trigger w `ContactTabStore.openFromContactAssigned` — tylko po udanym `openTab` (więc nie dla kontaktów odrzuconych limitem kart); obejmuje ścieżkę live i ponowne otwarcie po zwrocie do kolejki; redelivery `CONTACT_ASSIGNED` dla otwartej karty ponawia nieudany accept; mount kart e-mail/social to siatka bezpieczeństwa.
+- Accept cichy (`SKIP_ERROR_TOAST`); status 0/5xx ponawiany 2× (1 s, 2 s), po wyczerpaniu znacznik cofany (`unmarkAccepted`); 4xx zachowuje znacznik + `console.warn`. Epoka znacznika (`acceptEpoch`) anuluje ponowienia przy wylogowaniu, zwrocie i nowym przypisaniu. `agent-recovery.service` (`acceptOnce`) i `email-contact.component` korzystają z tego samego mechanizmu.
+- **Potwierdzenie BE (odczyt kodu, bez zmian):** `acceptContact` jest niezależny od kanału; warunkowy UPDATE `ASSIGNED` → `ACTIVE` (`acceptIfAssigned`), kontakt już `ACTIVE` → 200 idempotentnie; `ContactAssignmentMonitor` bierze tylko `ASSIGNED`, więc zaakceptowany kontakt nie jest przekolejkowywany. R1 nie zaszło — brak nowego ticketu BE. Przy okazji zapisano drobną notkę porządkową w BE-163 (Javadoc monitora i opisy accept mówią „EMAIL/CHAT”, a dotyczy każdego kanału; CHAT nie istnieje w `contact.channel`).
+- Dodatkowo w tej gałęzi: fallback FE-136 do `assigned-contact` zawężony z „404 lub 500” do samego 404 (po BE-161 ✅; zob. notatka w FE-136).
+- Pliki: `async-contact-accept.service.ts` (+ spec, nowe), `contact-tab.store.ts` (+ spec), `contact-draft.store.ts`, `contact.service.ts`, `agent-recovery.service.ts` (+ spec), `email-contact.component.ts` (+ spec szkiców), `social-contact.component.ts` (+ spec), `incoming-call-alert.service.ts` (+ spec), `agent-desktop.tabs.spec.ts`.
+- **Dług:** WP-5 (weryfikacja w przeglądarce) NIE wykonana — ścieżka live wymaga prawdziwego przypisania kontaktu SOCIAL, a zmiana nie ma efektu wizualnego; kryteria pokryte testami jednostkowymi.
+
+**Ryzyka:** (R1) jeśli BE nie traktuje accepta SOCIAL tak jak e-mail (np. brak przejścia statusu), potrzebny osobny ticket BE; (R2) wspólne pliki z FE-131/FE-136 (`ContactDraftStore`, `agent-recovery.service`) — uzgodnić kolejność merge.
+**Nie wchodzi w zakres:** zmiany `ContactAssignmentMonitor` (jeśli potwierdzenie wykaże błąd — nowy ticket BE), nowe kanały.
+**Zależności (zaktualizowane w turze 65):** `Zależy od` FE-136 ✅; kontekst BE-155 ✅; `Czeka na BE` potwierdzone (bez zmian po stronie BE); `Blokuje` brak; powiązane: BE-159 (`ContactAssignmentMonitor.handleMaxRetriesExceeded` — ścieżka zapisu bez guardu), BE-161 ✅ (zawężenie fallbacku FE-136 w tej samej gałęzi), BE-163 (notka porządkowa „EMAIL/CHAT”).
+
+### FE-149 – Przycisk „Zwróć do kolejki” przy pozycjach `cc-recovery-overflow-notice`
+
+**Typ:** Frontend implementation (odporność / UX)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** FE-136 ✅ (komponent `cc-recovery-overflow-notice`), BE-160 ✅ (`POST /api/contacts/{id}/release`)
+**Status:** ⬜ Częściowo zrealizowane w FE-163 (2026-11-08, tura 74, dopisek 2; niezacommitowane, gałąź `fix/etl-watermark-and-agent-presence`; korekta: wcześniej błędnie oznaczone ✅). Zrobione i potwierdzone kodem/testami: przycisk `overflow-return` per pozycja dla kanałów async (`recovery-overflow-notice.component.html`), PHONE bez zwrotu (`canReturn`), linia `hintRinging` dla `RINGING`, obsługa 404/409 w `agent-recovery.service.ts` (`returnToQueue`; w specu serwisu testy sukcesu, 5xx i 409, bez osobnego testu 404), klucze i18n w 4 językach (parytet w specu). **Zostaje:** (1) weryfikacja WP-1…WP-7 (`impeccable harden`) na local-demo, (2) osobne potwierdzenie zgodne z FE-132 (zwrot jednym kliknięciem, z blokadą ponownego kliknięcia `aria-busy`, nie spełnia tego wymogu).
+**Czeka na BE:** brak (BE-160 ✅)
+**Blokuje:** brak (backlog, nie blokuje epiku)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog po zamknięciu; wynik FE-136)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Komunikat „poza limitem kart” z FE-136 informuje o kontaktach, które nie zmieściły się w limitach kart po odtworzeniu, ale agent nie ma jak ich z niego oddać. Należy dodać przy każdej pozycji akcję „Zwróć do kolejki” (`POST /api/contacts/{id}/release`, BE-160 ✅ — dla kanałów EMAIL/SOCIAL) oraz osobną akcję/linię dla kontaktów `RINGING` (dla których zwrot ma inne skutki i wymaga osobnej decyzji UX).
+
+**Zakres:**
+- Przycisk per pozycja w `cc-recovery-overflow-notice` dla EMAIL/SOCIAL, z potwierdzeniem zgodnym z FE-132 (bez nowego wzorca); kody 200 (idempotentny), 404/409 → pozycja znika z komunikatu z krótkim komunikatem, inne błędy → pozycja zostaje.
+- Osobna akcja lub linia dla `RINGING` (np. wyjaśnienie, że kontakt wróci do kolejki automatycznie, albo wyłączony przycisk z opisem) — decyzja UX w `impeccable shape`/`clarify`.
+- Pozycje PHONE (`OTHER_CALL_ACTIVE`, `UNSUPPORTED_CHANNEL`) bez akcji zwrotu.
+- Dostępność: fokus po zniknięciu pozycji, region live, cel ≥ 24 px; i18n w 4 językach.
+
+**Kryteria akceptacji:**
+- [x] Każda pozycja EMAIL/SOCIAL w komunikacie ma przycisk „Zwróć do kolejki” wywołujący `POST /api/contacts/{id}/release`
+- [ ] Potwierdzenie zwrotu zgodne z FE-132 (zakres: „z potwierdzeniem zgodnym z FE-132”) — brak, zwrot jednym kliknięciem z blokadą ponownego kliknięcia
+- [x] 200/404/409 usuwają pozycję z komunikatu; inne błędy zostawiają ją z komunikatem błędu; brak podwójnego wywołania przy szybkim kliknięciu
+- [x] Pozycje `RINGING` mają osobną, opisaną akcję/linię; pozycje PHONE bez zwrotu
+- [x] Testy jednostkowe (sukces, 404/409, błąd, `RINGING`), klucze i18n w pl/en/de/uk (parytet)
+- [ ] WP-1…WP-7 (z `impeccable harden`) — niezweryfikowane na local-demo
+
+**Ryzyka:** (R1) zwrot kontaktu `RINGING` ma inne skutki dla routingu (anti-ping-pong, `ReleaseExclusionStore`) — potwierdzić z BE-160/BE-156; (R2) ryzyko pomylenia z × z FE-132 (to samo wywołanie, inny punkt wejścia).
+**Nie wchodzi w zakres:** zmiany BE, przebudowa logiki limitów kart (BE-156), trwałość komunikatu po F5.
+**Zależności:** `Zależy od` FE-136 ✅, BE-160 ✅; `Blokuje` brak; powiązane: FE-132 ✅ (wzorzec „Zwróć do kolejki”).
+**Dopisek (tura 74, dopisek 2):** `Zależy od` FE-136 ✅, BE-160 ✅, FE-163 ✅ (część zrealizowana w jego ramach dla kanałów async; ticket zostaje ⬜ do weryfikacji WP i potwierdzenia z FE-132). Powiązane: BE-208 (zwrot może wrócić do tego samego agenta), BE-219.
+
+### FE-150 – [BUG] Wątek e-mail > 20 wiadomości: pierwsze ładowanie czyta stronę 0 (najstarsze), `hasMore` odwrócone
+
+**Typ:** Bug / Frontend implementation (kanał e-mail)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** FE-135 ✅ (odświeżenie wątku z warunkiem ciągłości — do usunięcia w tym tickecie)
+**Status:** ✅ Ukończone (2026-11-05, tura 69; gałąź `fix/agent-email-thread-and-errors`, niezacommitowane; CR 3,5/5 APPROVE WITH FIXES, poprawki zastosowane; `impeccable harden`; `npm test` 83 plików / 1142 testy, lint 0 błędów, format OK)
+**Czeka na BE:** brak (backend sortuje `ORDER BY createdAt ASC`; jeśli endpoint nie pozwala czytać od końca — odwrócenie po stronie FE przez `totalPages` z pierwszej odpowiedzi, ewentualnie parametr sortowania po stronie BE do rozstrzygnięcia przy realizacji)
+**Blokuje:** FE-153 (przebudowuje to samo odświeżenie na odwróconym stronicowaniu; zalecana kolejność FE-150 → FE-153)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-135)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** W `email-contact.component` pierwsze ładowanie wątku czyta stronę 0, czyli NAJSTARSZE wiadomości (backend `ORDER BY createdAt ASC`), a flaga `hasMore` jest odwrócona względem faktycznego stanu. Przy wątku > 20 wiadomości agent widzi początek wątku zamiast najnowszych wiadomości. Należy odwrócić stronicowanie (najnowsza strona jako pierwsza, „starsze” dociąga wcześniejsze), a następnie uprościć odświeżenie z FE-135 — usunąć warunek ciągłości (ostatnia strona zawsze dokleja się do wczytanego zakresu).
+
+**Kryteria akceptacji:**
+- [ ] Wątek > 20 wiadomości otwiera się na najnowszych wiadomościach; „starsze” dociąga poprzednie strony w poprawnej kolejności; `hasMore` zgodne ze stanem (testy dla 20, 21, 40, 41 wiadomości)
+- [ ] Odświeżenie po `CONTACT_MESSAGE_RECEIVED` nie wymaga warunku ciągłości i nie duplikuje wiadomości
+- [ ] Brak regresji kotwiczenia przewijania i dostępności listy (WP-1…WP-7)
+
+**Ryzyka:** (R1) zmiana kolejności stron może zdublować wiadomość na granicy stron — scalanie po `messageId`; (R2) wspólny kod z FE-153.
+**Nie wchodzi w zakres:** zmiany routingu/joinu e-mail po stronie BE (BE-164, BE-167).
+**Zależności:** `Zależy od` FE-135 ✅; `Blokuje` FE-153 (✅ w turze 69); powiązane: FE-152.
+**Notatka wykonania (2026-11-05, tura 69):** ostatnia strona z `totalPages` pierwszej odpowiedzi; przy niepełnej ostatniej stronie dociągnięta strona last-1 (dla `totalPages==2` bez ponownego GET strony 0); „starsze” = `oldestPage-1`, `hasMore = oldestPage > 0`; scalanie po `id`; usunięty warunek ciągłości z FE-135; wątek kurczący się i pusty obsłużone; spóźniona odpowiedź „starsze” odrzucana po resecie; przypinanie widoku do najnowszej wiadomości (ResizeObserver, do pierwszej interakcji użytkownika). Liczby żądań: 20→1, 21→2, 40→2, 41→3. Nowe testy: `email-contact.component.paging.spec.ts`, przepisany `…refresh.spec.ts`. Weryfikacja w przeglądarce (local-demo, wątek 21/41/22). Tie-breaker `ORDER BY createdAt ASC, id ASC` w `EmailMessageRepository.findByThreadRootMessageId` (z CR FE; test na prawdziwej bazie → BE-203).
+**Zależności (zaktualizowane w turze 69):** `Zależy od` FE-135 ✅; `Blokuje` FE-153 ✅; powiązane: FE-152, BE-203.
+
+### FE-151 – Znacznik UNREAD i ogłoszenie nowej wiadomości poza `/agent/desktop` i przy karcie przeglądarki w tle
+
+**Typ:** Frontend implementation (UX / dostępność)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** FE-135 ✅, BE-154 ✅ (zdarzenie WS)
+**Status:** ⬜ Do zrobienia
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-135)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Znacznik UNREAD i ogłoszenie z FE-135 działają, gdy agent jest na `/agent/desktop` przy aktywnym oknie. Gdy agent jest na innej trasie (np. `/agent/profile`, kalendarz poza pulpitem) lub karta przeglądarki jest w tle, nowa wiadomość nie jest sygnalizowana (nasłuch i stan są związane z pulpitem). Należy przenieść nasłuch na poziom powłoki agenta oraz dodać sygnał dla karty w tle (np. tytuł dokumentu / odznaka w nawigacji — decyzja UX w `impeccable clarify`), bez powiadomień systemowych/dźwiękowych.
+
+**Kryteria akceptacji:**
+- [ ] Wiadomość odebrana na innej trasie agenta oznacza kartę kontaktu UNREAD; po powrocie na pulpit znacznik jest widoczny
+- [ ] Przy karcie przeglądarki w tle nowa wiadomość jest sygnalizowana w sposób dostępny (ustalony w UX), znika po powrocie
+- [ ] Pojedyncze ogłoszenie polite (bez dubli przy wielu wiadomościach); i18n w 4 językach; kontrast AA
+- [ ] WP-1…WP-7
+
+**Ryzyka:** (R1) dublowanie nasłuchu z `ContactMessageListenerService`; (R2) zmiana tytułu dokumentu a czytniki ekranu.
+**Nie wchodzi w zakres:** powiadomienia systemowe/dźwiękowe, trwałe liczniki.
+**Zależności:** `Zależy od` FE-135 ✅, BE-154 ✅; `Blokuje` brak; powiązane: FE-152.
+**Dopisek (tura 74, dopisek 2):** powiązane z FE-163 ✅ — komunikat/znacznik o liście nadmiaru kart (`cc-recovery-overflow-notice`) poza `/agent/desktop` uznany w FE-163 za WONTFIX i przeniesiony tutaj.
+
+### FE-152 – Resynchronizacja otwartych kart e-mail/social po ponownym połączeniu WS
+
+**Typ:** Frontend implementation (odporność)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** FE-135 ✅; zalecana kolejność po FE-150 ✅ i FE-153 ✅ (korzysta z odświeżenia wątku e-mail)
+**Status:** ✅ Ukończone (2026-12-04; gałąź `fix/be-254-fe-152-ws-flake-resync` (z `develop` 8d0157d2, po merge PR #87 / BE-265), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`; CR-FRONTEND „Review FE-152” 4/5 (Major: fałszywe UNREAD przy nowej stronie z samymi OUTBOUND — poprawione; Minory poprawione) → „Re-review FE-152” 5/5; `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 104 plików / 1476 testów zielone; BE `mvn verify -pl app` (JDK 21): 4371 testów, 0F/0E/1S)
+**Czeka na BE:** brak
+**Blokuje:** brak; follow-up: FE-183 (⬜)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-135)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Zdarzenia `CONTACT_MESSAGE_RECEIVED` z okresu rozłączenia WS nie są odtwarzane — po ponownym połączeniu otwarte karty e-mail/social mogą nie mieć nowych wiadomości, a znaczniki UNREAD nie powstają. Po reconnect należy odświeżyć wątki otwartych kart (i ustawić UNREAD dla nieaktywnych, jeśli doszły wiadomości).
+
+**Kryteria akceptacji:**
+- [x] Po ponownym połączeniu WS otwarte karty e-mail/social odświeżają wątek (jedno zapytanie na kartę, bez burzy żądań)
+- [x] Nieaktywna karta z nowymi wiadomościami dostaje UNREAD; aktywna odświeża się bez migotania
+- [x] Testy (reconnect, brak nowych wiadomości, błąd odświeżenia nie blokuje pulpitu); WP-1…WP-7
+
+**Ryzyka:** (R1) wykrycie „nowych” wiadomości bez licznika po stronie serwera (porównanie ostatniego `messageId`/`receivedAt`); (R2) burza żądań przy wielu kartach.
+**Nie wchodzi w zakres:** trwały licznik nieprzeczytanych po stronie serwera, odtwarzanie zdarzeń przez BE.
+**Zależności:** `Zależy od` FE-135 ✅ (spełnione); `Blokuje` brak; follow-up: FE-183 (⬜; zależy od FE-152 ✅); powiązane: FE-136 ✅ (recovery po przeładowaniu), FE-150 ✅, FE-151 (⬜), FE-153 ✅, FE-155 ✅ (sygnał „reconnected”), FE-169 ✅, FE-171 ✅, FE-173 ✅.
+**Notatka wykonania (2026-12-04, gałąź `fix/be-254-fe-152-ws-flake-resync` (z `develop` 8d0157d2, po merge PR #87 / BE-265), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`):**
+- **`WebSocketService.onReconnect(cb)`** (zwraca funkcję wyrejestrowania): odpala przy każdym STOMP `onConnect` po pierwszym udanym w sesji (`hasConnectedOnce`, reset w `disconnect()`); obejmuje też ciche odnowienie tokenu i `resumeAfterRejection` (tylko koszt); każdy callback w try/catch.
+- **Nowy `ContactThreadSyncStore`:** baseline zamontowanej karty (e-mail: rootId/newestPage/lastId; social: newestId), `refreshRequests$`, `note()` pomija identyczny baseline.
+- **Nowy `ContactResyncService`** (root, start z shella agenta): jitter 0–1500 ms (`RESYNC_JITTER_MS`), jeden `switchMap` na `command$` (kolejny reconnect lub `cancel()` anuluje jitter i sondy w locie), `mergeMap` z limitem 3 (`RESYNC_MAX_CONCURRENCY`). Aktywna karta (kalendarz zamknięty) → `requestRefresh` → ścieżka odświeżenia z FE-153 (jeden GET, `refreshPending`, bez skeletonu). Nieaktywna lub przykryta kalendarzem → jedno ciche GET najnowszej strony, porównanie z baseline; nowe INBOUND → `ContactTabStore.markUnread` (współdzielone z `noteMessageReceived`). Wątek e-mail urósł o stronę → jedno dodatkowe ciche GET nowej strony, UNREAD tylko przy INBOUND. Błędy per karta połykane.
+- **`EmailService.getThread` / `SocialContactService.getMessages`:** opcjonalny `silent` → `SKIP_ERROR_TOAST`; flaga `pendingSilent` w kolejce `refreshPending` (zdarzenie na żywo podnosi kolejny GET do głośnego).
+- **Shell `ngOnDestroy`:** `resync.cancel()` + `threadSync.clear()`.
+- **Pliki:** `core/services/websocket.service.ts` (+spec), `features/agent/agent-shell.component.ts` (+spec), `features/agent/services/{contact-tab.store.ts, email.service.ts, social-contact.service.ts, contact-thread-sync.store.ts (nowy), contact-resync.service.ts (nowy) + spec}`, `email-contact.component.ts` (+ nowy `.resync.spec.ts`), `social-contact.component.ts` (+ nowy `.resync.spec.ts`). Bez nowych tekstów/i18n.
+- **impeccable:** `harden` zastosowany (checklista: błędy sieci, współbieżność, brak flickera).
+- **Review (CR-FRONTEND.md):** „Review FE-152” 4/5 (Major: fałszywe UNREAD przy nowej stronie z samymi OUTBOUND — poprawione; Minory poprawione) → „Re-review FE-152” 5/5.
+- **/verify:** FE lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 104 plików / 1476 testów; BE `mvn verify -pl app` (JDK 21): 4371 testów, 0F/0E/1S.
+- **Znane ograniczenia:** (a) nieaktywna karta nigdy niepokazana nie ma baseline i nie jest sondowana (otwarcie karty ładuje pełny wątek); (b) agent poza `/agent/desktop` — brak zamontowanej karty, refresh przy powrocie (dług FE-135/FE-151); (c) wzrost wątku e-mail o >1 stronę — strony pośrednie nie są czytane.
+- **Follow-upy:** FE-183 (a i c powyżej).
+
+### FE-153 – Odświeżenie wątku e-mail: 2 GET (próba + ostatnia strona) pomija wiadomość na granicy strony
+
+**Typ:** Bug / Hardening (Frontend, kanał e-mail)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** FE-135 ✅; zalecana kolejność po FE-150 (ta sama funkcja odświeżenia na odwróconym stronicowaniu)
+**Status:** ✅ Ukończone (2026-11-05, tura 69; gałąź `fix/agent-email-thread-and-errors`, niezacommitowane; CR 3,5/5)
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-135)
+**Wykonawca:** `angular-frontend-expert`
+
+**Opis:** Odświeżenie wątku e-mail wykonuje dwa żądania GET: próbne (liczba wiadomości/stron) i pobranie ostatniej strony. Wiadomość, która przyjdzie na granicy strony między tymi żądaniami, jest pomijana do następnego zdarzenia. Po FE-150 należy sprowadzić odświeżenie do jednego żądania lub zabezpieczyć je (ponowne sprawdzenie sumy po pobraniu).
+
+**Kryteria akceptacji:**
+- [ ] Wiadomość docierająca między żądaniami nie jest gubiona (test z przesuwającą się granicą strony)
+- [ ] Odświeżenie wykonuje jedno żądanie albo weryfikuje spójność i ponawia raz
+- [ ] Brak regresji z FE-150/FE-135; WP-1…WP-7
+
+**Ryzyka:** (R1) pętla ponowień — ograniczyć do jednego ponowienia.
+**Nie wchodzi w zakres:** zmiany kontraktu API (chyba że konieczne — wtedy ticket BE).
+**Zależności:** `Zależy od` FE-135 ✅, FE-150 ✅; `Blokuje` brak; powiązane: FE-152.
+**Notatka wykonania (2026-11-05, tura 69):** jeden GET strony `newestPage`; gdy `totalPages` urosło — brakujące strony raz (`forkJoin`), max `MAX_CATCH_UP_PAGES=2`; przy większej luce lub po błędzie pierwszego ładowania — reset do 2 najnowszych stron; serializacja `refreshPending`. Test: `email-contact.component.refresh.spec.ts`.
+
+### FE-154 – Nazwa klienta zwężona do 2 liter na karcie ze znacznikiem przy wąskim viewport (~913 px)
+
+**Typ:** Bug / UX (Frontend, układ kart kontaktów)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** FE-133 ✅ (znaczniki stanu kart), FE-135 ✅ (znacznik UNREAD)
+**Status:** ⬜ Do zrobienia
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-135/FE-133)
+**Wykonawca:** `angular-frontend-expert` + `impeccable layout`
+
+**Opis:** Przy szerokości ~913 px nazwa klienta na karcie z znacznikiem (UNREAD, a także znaczniki FE-133) jest przycinana do 2 liter; przy 1366 px układ jest poprawny. Należy przeprojektować układ karty (zwężenie/ukrycie tekstu znacznika, pozostawienie ikony z `aria-label`, minimalna szerokość nazwy), nie pogarszając kontrastu ani dostępności.
+
+**Kryteria akceptacji:**
+- [ ] Przy 913 px nazwa klienta ma co najmniej czytelną, ustaloną minimalną szerokość (np. ≥ 8 znaków lub wielokropek po sensownym fragmencie) dla kart z każdym typem znacznika
+- [ ] Znacznik pozostaje dostępny (ikona + `aria-label`), kontrast AA w obu motywach; brak regresji przy 1366 px i 1920 px
+- [ ] Weryfikacja w przeglądarce przy 913/1056/1366 px; WP-1…WP-7
+
+**Ryzyka:** (R1) kolizja z układem 1366×768 (FE-123 ✅) i skalą breakpointów.
+**Nie wchodzi w zakres:** zmiany hierarchii znaczników (FE-133).
+**Zależności:** `Zależy od` FE-133 ✅, FE-135 ✅; `Blokuje` brak; powiązane: FE-123 ✅.
+
+### FE-156 – Modal szczegółów kontaktu pokazuje cały wątek e-mail (`app-email-thread`); EML per wiadomość
+
+**Typ:** Bug / Frontend implementation (kanał e-mail)
+**Priorytet:** Must Have (bugfix zgłoszony przez użytkownika)
+**Złożoność:** M
+**Zależy od:** BE-164 ✅ (`email-preview` zwraca cały wątek `{messages[], totalMessages, truncated}`; `GET /api/contacts/{id}/email-messages/{messageId}/eml`)
+**Status:** ✅ Ukończone (2026-11-04, tura 68; commit `a17f42cb`, CR w `1fdf90b2`)
+**Czeka na BE:** brak (BE-164 ✅)
+**Blokuje:** brak; następniki: FE-157 (wspólny `email-srcdoc.util.ts`), FE-158, FE-159, FE-160
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; błąd poza briefem epiku)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden` + `impeccable polish`
+
+**Opis:** Po dołączeniu odpowiedzi przez `In-Reply-To` podgląd nagrania w modalu szczegółów kontaktu pokazywał tylko najnowszą wiadomość, a EML zawierał tylko pierwszą. Decyzja właściciela: podgląd całego wątku, osobny EML dla każdej wiadomości.
+
+**Zrealizowano:**
+- Nowy komponent `app-email-thread`: wątek w kolejności chronologicznej, starsze wiadomości zwinięte, każda wiadomość z własnym przyciskiem pobrania EML i własnym stanem (ładowanie/błąd); przycisk EML na poziomie kontaktu dla kontaktów EMAIL usunięty.
+- **Poprawka XSS:** sanityzacja Angulara, `iframe` z `sandbox="allow-same-origin allow-popups"` (bez `allow-scripts`), CSP blokujące zasoby zdalne, `base target="_blank"`. Wspólny builder `srcdoc` w `email-srcdoc.util.ts` (używany także przez stanowisko agenta; teraz escapuje `&`).
+- `SKIP_ERROR_TOAST` (błędy obsługiwane lokalnie), anulowanie spóźnionych odpowiedzi, i18n w 4 językach (pl/en/de/uk), usunięte martwe klucze.
+- Wyniki: `npm test` 80 plików / 1105 testów, lint 0 błędów (10 ostrzeżeń), format OK; CR frontendu 3,5/5 (runda 1) → 4,5/5 (runda 2), poprawki naniesione. Weryfikacja w przeglądarce: modal szczegółów kontaktu `7bbb58d5` (3 wiadomości) OK.
+
+**Kryteria akceptacji:**
+- [x] Modal pokazuje cały wątek e-mail (do 100 najnowszych, `truncated` sygnalizowane), starsze zwinięte
+- [x] Każda wiadomość ma własny EML i własny stan pobierania; wiadomości sprzed poprawki (`emlAvailable = false`) bez aktywnego przycisku
+- [x] Przycisk EML na poziomie kontaktu EMAIL usunięty
+- [x] Treść HTML renderowana bezpiecznie (sandbox bez skryptów, CSP bez zasobów zdalnych, sanityzacja)
+- [x] Testy jednostkowe, lint i format zielone; klucze i18n w pl/en/de/uk
+
+**Notatka:** odpowiedzi dołączone przed poprawką nie mają EML i nie będzie backfillu (decyzja świadoma; zob. BE-164).
+**Nie wchodzi w zakres:** stanowisko agenta (→ FE-157), budżet SCSS (→ FE-158), fallback `detail` w interceptorze (→ FE-159), test parytetu i18n (→ FE-160).
+**Zależności:** `Zależy od` BE-164 ✅; `Blokuje` brak; powiązane: FE-157, FE-158, FE-159, FE-160, BE-197 (limit rozmiaru treści podglądu).
+
+### FE-157 – Stanowisko agenta: `email-thread-message` renderuje `bodyHtml` bez sanityzacji i CSP (piksele śledzące)
+
+**Typ:** Security / Frontend implementation (kanał e-mail)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** FE-156 ✅ (wspólny `email-srcdoc.util.ts`, wzorzec `blockRemoteResources` i sanityzacji z `app-email-thread`)
+**Status:** ✅ Ukończone (2026-11-05, tura 69; gałąź `fix/agent-email-thread-and-errors`, niezacommitowane; `npm test` 83 plików / 1142 testy; weryfikacja w przeglądarce)
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR FE-156)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** `email-thread-message` (stanowisko agenta) renderuje `bodyHtml` bez sanityzacji i bez CSP, więc zdalne obrazy (piksele śledzące) się ładują i ujawniają aktywność agenta nadawcy. Należy włączyć `blockRemoteResources` oraz sanityzację tak jak w `app-email-thread` (FE-156).
+
+**Kryteria akceptacji:**
+- [ ] `bodyHtml` przechodzi przez sanityzację i wspólny builder `srcdoc` z CSP blokującym zasoby zdalne (test: wiadomość ze zdalnym obrazem nie wykonuje żądania)
+- [ ] Brak regresji wyglądu wątku i dostępności listy (WP-1…WP-7)
+- [ ] Testy jednostkowe, lint i format zielone
+
+**Ryzyka:** (R1) agent może chcieć zobaczyć zdalne obrazy — rozważyć jawną akcję „pokaż obrazy” (osobna decyzja).
+**Nie wchodzi w zakres:** zmiany BE.
+**Zależności:** `Zależy od` FE-156 ✅; `Blokuje` brak; następniki (backlog, decyzje): FE-161, FE-162; powiązane: FE-150, FE-153 (ta sama powierzchnia wątku).
+**Notatka wykonania (2026-11-05, tura 69):** wspólny helper `buildSafeEmailSrcdoc(sanitizer, html, text, label)` w `shared/utils/email-srcdoc.util.ts`: sanityzacja Angular, `DOMParser` wymusza `target=_blank` + `rel="noopener noreferrer nofollow"` na `a`/`area` (naprawia też lukę `target=_self` w `app-email-thread` z FE-156), CSP blokujące zasoby zdalne, iframe `sandbox="allow-same-origin allow-popups"` bez `allow-scripts`, `srcdoc` jako `computed`. Użyty w `email-thread-message` i `app-email-thread` — usunięta duplikacja. Weryfikacja w przeglądarce: zdalny obraz niezaładowany, `javascript:` i `onerror` usunięte. Ryzyko R1 (zdalne obrazy) → FE-162; dziedziczenie sandboxa przez otwierane strony → FE-161.
+
+### FE-158 – SCSS modalu szczegółów kontaktu 12,82 kB przekracza budżet 12 kB
+
+**Typ:** Refactor (Frontend, styl)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** FE-156 ✅ (ostrzeżenie wprowadzone przez zmianę modalu)
+**Status:** ⬜ Do zrobienia
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-156)
+**Wykonawca:** `angular-frontend-expert` + `impeccable optimize`
+
+**Opis:** Po FE-156 styl komponentu modalu szczegółów kontaktu ma 12,82 kB (pomiar z ostrzeżenia `anyComponentStyle`, jak w FE-124) wobec budżetu 12 kB. Wydzielić dalsze fragmenty (podkomponenty, partiale) bez zmiany wyglądu.
+
+**Kryteria akceptacji:**
+- [ ] `ng build` bez ostrzeżenia `anyComponentStyle` dla tego komponentu (≤ 12 kB)
+- [ ] Brak zmian wizualnych (przegląd w przeglądarce, oba motywy)
+- [ ] Testy, lint i format zielone
+
+**Ryzyka:** (R1) regresje specyficzności selektorów po wydzieleniu.
+**Nie wchodzi w zakres:** pozostałe komponenty ponad budżetem (→ FE-138).
+**Zależności:** `Zależy od` FE-156 ✅; `Blokuje` brak; powiązane: FE-138 (budżety stylów i bundla).
+
+### FE-159 – Interceptor błędów: odczyt `detail` z ProblemDetail jako fallback
+
+**Typ:** Bug (Frontend, obsługa błędów)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak twardych (kontekst: BE-164 ✅ dodał pole `message` w `GlobalExceptionHandler`; FE-156 ✅)
+**Status:** ✅ Ukończone (2026-11-05, tura 69; gałąź `fix/agent-email-thread-and-errors`, niezacommitowane; nowy `error-handler.interceptor.spec.ts`)
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-156/BE-164)
+**Wykonawca:** `angular-frontend-expert`
+
+**Opis:** Interceptor błędów odczytuje `body.message` lub `body.error`, ale pozostałe handlery ProblemDetail (np. BE-161/BE-163) wysyłają tylko `detail`. Komunikat błędu jest wtedy pomijany. Dodać `detail` jako fallback.
+
+**Kryteria akceptacji:**
+- [ ] Kolejność odczytu: `message` → `error` → `detail` → komunikat domyślny (test dla każdego wariantu)
+- [ ] Brak regresji `SKIP_ERROR_TOAST` i istniejących testów interceptora
+- [ ] Testy, lint i format zielone
+
+**Ryzyka:** (R1) ujawnienie technicznego `detail` użytkownikowi — wyświetlać tylko dla znanych statusów lub po przeglądzie treści.
+**Nie wchodzi w zakres:** zmiany BE (BE-163).
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-163 ✅ (tura 69), BE-164 ✅, FE-156 ✅.
+**Notatka wykonania (2026-11-05, tura 69):** kolejność odczytu `message` → `detail` → `error` (świadome odstępstwo od kryterium: `ResourceLimitExceeded` 422 ma kod maszynowy w `error`, więc musi być po `detail`); `detail` używany tylko dla 4xx (0/401/403/404/5xx mają stałe komunikaty); wspólny guard `usableServerText`: trim, max 300 znaków, odrzucanie HTML (nginx/WAF). Kryterium akceptacji „message → error → detail” zrealizowane w zmodyfikowanej kolejności.
+
+### FE-160 – Test parytetu kluczy i18n między językami (pl/en/de/uk)
+
+**Typ:** Testing (Frontend, i18n)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** brak twardych (kontekst: FE-156 ✅ dodał klucze w 4 językach i usunął martwe)
+**Status:** ✅ Ukończone (2026-11-12, tura 76; domknięty razem z FE-168; niezacommitowane, gałąź `fix/etl-liveness-api-and-agent-slots`; wykonawca `angular-frontend-expert` zamiast `test-suite-expert`; CR „Review: FE-168 + FE-160 — 2026-11-12” w `CR-FRONTEND.md` 4/5 APPROVE, should-fixy 1–4 naprawione; `/verify`: lint 0 błędów (10 wcześniejszych ostrzeżeń `no-console`), format OK, 1247 testów / 87 plików zielone)
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR FE-156)
+**Wykonawca:** `test-suite-expert`
+
+**Opis:** Nie ma testu, który wykrywa rozjazd zestawów kluczy między plikami tłumaczeń. Dodać test Vitest porównujący zestaw kluczy (zagnieżdżonych, z odmianami `_one/_few/_many/_other`) w pl/en/de/uk.
+
+**Kryteria akceptacji:**
+- [x] Test pada, gdy klucz występuje w jednym języku i brak go w pozostałych (test negatywny)
+- [x] Istniejące rozjazdy naprawione lub jawnie wylistowane jako wyjątki z uzasadnieniem
+- [x] Testy, lint i format zielone
+
+**Ryzyka:** (R1) odmiany liczby różne w językach (pl/uk mają więcej form) — porównywać rdzeń klucza.
+**Nie wchodzi w zakres:** przegląd jakości tłumaczeń de/uk (dług z FE-113).
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: FE-144, FE-146 (i18n).
+**Notatka wykonania (2026-11-12, tura 76):** nowy `frontend/src/app/core/i18n/i18n-key-parity.spec.ts`: czysta funkcja `findMissingKeys(dicts, allowed)` z testem negatywnym (test pada, gdy klucz jest tylko w jednym języku). Normalizacja rdzenia odmian liczby (`_zero/_one/_two/_few/_many/_other`), więc różne zestawy form w pl/uk nie dają fałszywych rozjazdów (R1). Jawna, pusta lista `ALLOWED_MISSING` (pola lang/key/reason) — dziś brak rozjazdów (po 2851 kluczy w każdym z 4 języków), więc nic nie wymagało wyjątku ani naprawy.
+**Dopisek (tura 75 cd. 2):** FE-168 (follow-up FE-165 ✅) zawiera opcjonalny punkt „ogólny test parytetu kluczy i18n pl/en/de/uk” — pokrywa się z tym ticketem; przy realizacji w FE-168 zamknąć FE-160 razem z nim. Zrealizowane w turze 76 razem z FE-168 (oba ✅).
+
+### FE-161 – `allow-popups-to-escape-sandbox` dla linków z maili
+
+**Typ:** Decyzja produktowa / Security (zamknięty decyzją, bez kodu) (Frontend, kanał e-mail)
+**Priorytet:** Could Have
+**Złożoność:** XS/S (po decyzji)
+**Zależy od:** FE-157 ✅ (iframe `sandbox="allow-same-origin allow-popups"` bez `allow-scripts`)
+**Status:** ✅ Ukończone (2026-12-07, decyzja B: bez kodu; nota w `ARCHITECTURE.md` §6.5.1)
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-157, tura 69)
+**Wykonawca:** `angular-frontend-expert` (po decyzji)
+
+**Decyzja właściciela (2026-12-07):** WARIANT B — zostawić obecne zachowanie, BEZ `allow-popups-to-escape-sandbox`. Uzasadnienie: bezpieczeństwo wobec phishingu ważniejsze niż działanie stron wymagających JS po kliknięciu linku; agent może skopiować link i otworzyć go ręcznie. Udokumentowano w `ARCHITECTURE.md` §6.5.1.
+
+**Opis:** Po FE-157 linki w treści maila otwierają się w nowej karcie (`target=_blank`, `noopener`), ale strony otwierane z iframe z `sandbox` dziedziczą ograniczenia sandboxa (brak skryptów), więc strony wymagające JS (logowanie, SPA) mogą nie działać. Rozstrzygnąć, czy dodać `allow-popups-to-escape-sandbox` (strona docelowa działa normalnie, ale zyskuje pełne uprawnienia — ryzyko phishingu/otwarcia złośliwej strony przez agenta) czy zostawić obecne zachowanie.
+
+**Kryteria akceptacji:**
+- [x] Decyzja PO/security zapisana w tickecie (opcja B: zostawić, udokumentować)
+- [x] Opcja A (dodanie flagi): n/d — odrzucona
+- [x] Opcja B udokumentowana w `ARCHITECTURE.md` (§6.5.1)
+- [x] Testy, lint i format: n/d (brak zmian w kodzie)
+
+**Ryzyka:** (R1) ucieczka z sandboxa zwiększa powierzchnię ataku (phishing); (R2) `rel=noopener noreferrer nofollow` bez zmian.
+**Nie wchodzi w zakres:** opcja „pokaż obrazy” (→ FE-162).
+**Zależności:** `Zależy od` FE-157 ✅; `Blokuje` brak; powiązane: FE-162, FE-156 ✅.
+
+### FE-162 – Opcja „pokaż obrazy” dla wiadomości e-mail
+
+**Typ:** Feature / Security (Frontend, kanał e-mail)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** FE-157 ✅ (zdalne obrazy zablokowane CSP w `buildSafeEmailSrcdoc`)
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant: per wiadomość
+**Czeka na BE:** brak
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik FE-157 / R1, tura 69)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`/`harden`
+
+**Decyzja właściciela (2026-12-07):** PER WIADOMOŚĆ — przycisk „Pokaż obrazy” nad treścią wiadomości, domyślnie zablokowane; stan NIE jest utrwalany (ani między wiadomościami, ani po przeładowaniu); CSP rozluźniane wyłącznie dla `img-src` w tej jednej wiadomości. Bez listy zaufanych nadawców (nie zakładamy osobnego ticketu).
+
+**Opis:** FE-157 blokuje zdalne zasoby CSP (ochrona przed pikselami śledzącymi), więc maile oparte na obrazach (newslettery, podpisy z logo) wyglądają na uszkodzone. Rozważyć jawną akcję per wiadomość „pokaż obrazy” (domyślnie zablokowane); lista zaufanych nadawców i zostawienie samej blokady — odrzucone.
+
+**Kryteria akceptacji:**
+- [x] Decyzja zapisana w tickecie (per wiadomość)
+- [ ] Przycisk „Pokaż obrazy” nad treścią; obrazy domyślnie zablokowane, akcja jawna i dostępna z klawiatury; stan nie utrwalany (ani między wiadomościami, ani po przeładowaniu); CSP rozluźniane wyłącznie dla `img-src` w tej jednej wiadomości
+- [ ] Lista zaufanych nadawców: n/d
+- [ ] Test: bez akcji brak żądań zdalnych; po akcji obraz ładuje się tylko w tej wiadomości
+- [ ] Teksty w 4 językach (pl/en/de/uk); testy, lint i format zielone
+
+**Ryzyka:** (R1) ujawnienie aktywności agenta nadawcy (IP, otwarcie) po włączeniu obrazów; (R2) różnice między pulpitem a modalem — używać wspólnego buildera.
+**Nie wchodzi w zakres:** `allow-popups-to-escape-sandbox` (→ FE-161).
+**Zależności:** `Zależy od` FE-157 ✅; `Blokuje` brak; powiązane: FE-161.
+
+
+### FE-163 – Uzgodnienie limitów kart na froncie z limitem backendu `queue.max_concurrent_contacts_per_agent` (+ tabela kontraktu BE/FE)
+
+**Typ:** Hardening / Decyzja techniczna (Frontend, stanowisko agenta; kontrakt z backendem)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** BE-156 ✅ (limit egzekwowany w routingu od 2026-11-07, tura 72; decyzje właściciela: limit dotyczy tylko kontaktów async w danej kolejce, telefon poza limitem)
+**Status:** ✅ Ukończone (2026-11-08, tura 74, dopisek 2; niezacommitowane, gałąź `fix/etl-watermark-and-agent-presence`; CR-FRONTEND „Review: FE-163 — 2026-11-08” 3,5/5 → poprawki, must-fix RESOLVED; Vitest 86 plików / 1215 testów, lint 0 błędów / 10 ostrzeżeń, format OK)
+**Czeka na BE:** brak (BE-156 ✅; ewentualna zmiana kontraktu BE — osobny ticket)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik BE-156, tura 72)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`/`harden` (komunikat o odrzuceniu karty) — z udziałem `backend-dev-expert` przy ewentualnej zmianie kontraktu
+
+**Opis:** Backend liczy limit OSOBNO dla każdej kolejki, z wartości `queue.max_concurrent_contacts_per_agent` (domyślnie 3 po V147/DB-096), i tylko dla kontaktów async (EMAIL/CHAT/SOCIAL); telefon jest poza limitem (steruje nim status `BUSY`). Front (`contact-tab.store.ts`) liczy GLOBALNIE: `MAX_PHONE_TABS = 1`, `MAX_ASYNC_TABS = 3` dla CHAT i EMAIL, a SOCIAL tylko do `MAX_TOTAL_TABS = 4`. Skutek: agent przypisany do kilku kolejek może dostać więcej kontaktów, niż front przyjmie (np. 3+3 w dwóch kolejkach), a odrzucony przez front kontakt wraca do kolejki dopiero po 3 próbach `ContactAssignmentMonitor`; agent z limitem kolejki ustawionym wyżej niż 3 też zostanie obcięty przez front.
+
+**Tabela kontraktu BE/FE (stan po turze 72; do uzupełnienia o wynik decyzji):**
+
+| Aspekt | Backend (BE-156 ✅) | Frontend (`contact-tab.store.ts`) | Rozbieżność |
+|--------|--------------------|-----------------------------------|-------------|
+| Zakres liczenia | per kolejka (`queue_id`) | globalnie, wszystkie kolejki | tak |
+| Źródło limitu | `queue.max_concurrent_contacts_per_agent` (domyślnie 3, konfigurowalne) | stała `MAX_ASYNC_TABS = 3` | tak, gdy kolejka ma limit ≠ 3 |
+| EMAIL / CHAT | liczone do limitu kolejki | liczone do `MAX_ASYNC_TABS` | częściowa (zakres) |
+| SOCIAL | liczone do limitu kolejki | NIE liczone do `MAX_ASYNC_TABS`, tylko do `MAX_TOTAL_TABS = 4` | tak |
+| PHONE | poza limitem (status `BUSY`) | `MAX_PHONE_TABS = 1` | zgodne co do zasady |
+| Razem | brak limitu łącznego | `MAX_TOTAL_TABS = 4` | tak |
+| Zajęty slot | `ASSIGNED`+`ACTIVE`+`ON_HOLD` | karta otwarta (także szkic/ACW) | do ustalenia |
+
+**Zakres:** (1) decyzja właściciela/wykonawcy, która strona jest źródłem prawdy (rekomendacja: backend; front przyjmuje każdy kontakt przydzielony przez backend i ogranicza tylko, gdy to ochrona układu — wtedy komunikat i natychmiastowy `release` zamiast czekania na 3 próby monitora); (2) uzgodnienie stałych albo pobieranie limitu z API; (3) ujednolicenie liczenia SOCIAL; (4) wpis kontraktu (tabela wyżej, wersja docelowa) w dokumentacji `documentation/`.
+
+**Kryteria akceptacji:**
+- [x] Decyzja o źródle prawdy zapisana w tickecie, tabela kontraktu uzupełniona stanem docelowym
+- [x] Kontakt przydzielony przez backend w ramach limitu kolejki nie jest odrzucany przez front, albo — jeśli front odrzuca — wraca do kolejki natychmiast (bez czekania na `ContactAssignmentMonitor`)
+- [x] SOCIAL liczony spójnie z EMAIL/CHAT (lub udokumentowane odstępstwo)
+- [x] Test: agent w dwóch kolejkach z limitem 3 (razem 6 kontaktów async) — zachowanie zgodne z decyzją
+- [x] Teksty w 4 językach (pl/en/de/uk), jeśli zmienia się komunikat; testy, lint i format zielone
+
+**Ryzyka:** (R1) zmiana `MAX_TOTAL_TABS` wpływa na układ kart (FE-121/FE-133, 1366×768); (R2) pobieranie limitu z API wymaga zmiany kontraktu BE.
+**Nie wchodzi w zakres:** zmiana egzekwowania limitu w routingu (BE-156 ✅), wykluczenia agenta po odrzuceniu (BE-208), przebudowa układu kart.
+**Zależności:** `Zależy od` BE-156 ✅; `Blokuje` brak; powiązane: FE-149 (zwrot do kolejki z komunikatu „poza limitem kart”), FE-132 ✅, FE-148 ✅, BE-208, BE-209.
+**Notatka wykonania (2026-11-08, tura 74, dopisek 2):** decyzje właściciela: backend jest źródłem prawdy (limit per kolejka, BE-156), front przyjmuje każdy przydzielony kontakt; SOCIAL liczony jak EMAIL/CHAT; usunięty `MAX_ASYNC_TABS`, zostają `MAX_PHONE_TABS = 1` i `MAX_TOTAL_TABS = 4` z bezwarunkową rezerwą 1 miejsca na PHONE (async max 3 widoczne karty; FE nie ma sygnału zdolności telefonicznej → BE-220/FE-167). Nadmiar ponad pojemność układu → lista `cc-recovery-overflow-notice` z „Zwróć do kolejki” (`POST /contacts/{id}/release`) i promocją z rewalidacją `GET /contacts/{id}` po zwolnieniu miejsca; kontakt w nadmiarze jest od razu `accept` (`ContactAssignmentMonitor` go nie odsyła; skutki → BE-219). Obsługa 409 z BE-209 (`ContactConflictService` + `reconcileContact`: zamknięcie/aktualizacja karty, tekst do schowka, bez pętli 409 w ACW; `cancelReply` zachowuje szkic); agregacja toastów; dokument kontraktu `documentation/agent-desktop-tab-limits.md`. FE-151: komunikat o liście nadmiaru poza pulpitem — WONTFIX w tym tickecie.
+**Dopisek (tura 74, dopisek 2):** `Zależy od` BE-156 ✅, BE-209 ✅ (409). Nowe powiązane: BE-218 (`assignedAt`/`queueId` w `CONTACT_ASSIGNED`), BE-219 (ACTIVE bez karty), BE-220 → FE-167 (warunkowa rezerwa PHONE), BE-208 (zwrot z nadmiaru może wrócić do tego samego agenta), FE-151.
+
+### FE-164 – Wsparcie obecności agenta po stronie FE: heartbeat `/app/ping`, komunikat po automatycznym OFFLINE, best-effort `pagehide`
+
+**Typ:** Feature / Hardening (Frontend, stanowisko agenta; kontrakt z BE-210)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-210 ✅ (rejestr sesji, klucz obecności, karencja i kontrakt zdarzenia — sam FE bez BE nie naprawia duchów)
+**Status:** ✅ Ukończone (2026-11-08, tura 74; niezacommitowane, gałąź `fix/etl-watermark-and-agent-presence`; CR-FRONTEND „Review: FE-164 — 2026-11-08” 4/5 → poprawki RESOLVED; Vitest 85 plików / 1174 testy, lint 0 błędów / 10 ostrzeżeń, format OK; ręczny test „karta w tle 10 min” niewykonany → FE-166)
+**Czeka na BE:** BE-210 ✅ (nazwa/semantyka heartbeatu i powód zmiany statusu w zdarzeniu `agent.status.changed`, jeśli BE doda pole `reason`)
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik zgłoszenia „agenci-duchy”, tura 73)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify` (komunikat po automatycznym OFFLINE) i `harden` (odporność heartbeatu, wiele kart)
+
+**Opis:** `websocket.service.ts` ma `heartbeatOutgoing: 20000` i `heartbeatIncoming: 0`, a endpoint `/app/ping` (`WebSocketController.handlePing`) nie jest wywoływany przez front (grep `app/ping` w `frontend/src` = 0). Po BE-210 klucz obecności z krótkim TTL musi być odnawiany aktywnością klienta; ponadto gdy backend przełączy agenta na OFFLINE (np. po uśpieniu laptopa dłuższym niż karencja), UI nie może dalej pokazywać „Dostępny”.
+
+**Zakres:**
+1. Heartbeat obecności zgodny z kontraktem BE-210 (STOMP heartbeat i/lub `SEND /app/ping` co ≤ 1/3 TTL klucza obecności); wznowienie po reconnect; uzgodnić `heartbeatIncoming` z FE-155 (jedna konfiguracja, brak sprzecznych zmian).
+2. Status z serwera (`agent.status.changed`, `GET /users/me`) NADPISUJE lokalny: po automatycznym OFFLINE UI przechodzi w OFFLINE bez lokalnego „przywracania” AVAILABLE; agent po powrocie widzi czytelny, nieinwazyjny komunikat („Zmieniono status na Offline z powodu braku połączenia”) i świadomie wraca do AVAILABLE (bez automatycznego powrotu).
+3. Best-effort `navigator.sendBeacon`/`fetch keepalive` przy `pagehide` — tylko jeśli BE-210 wystawi endpoint „sesja zamknięta”; z zastrzeżeniem wielu kart (zamknięcie jednej karty nie może wylogować/odłączyć agenta, który ma drugą) i odświeżenia strony (karencja BE obsługuje reconnect). Domyślnie NIE implementować, jeśli BE-210 polega wyłącznie na `SessionDisconnectEvent` — wtedy zamknąć jako „nie dotyczy” w tym punkcie.
+4. Teksty w 4 językach (pl/en/de/uk), dostępność (`role="status"`/`aria-live=polite`, bez kradzenia fokusu — The Lamp Rule z `DESIGN.md`).
+
+**Kryteria akceptacji:**
+- [x] Heartbeat wysyłany w ustalonym interwale, wstrzymany przy braku połączenia, wznowiony po reconnect (test z fake timers)
+- [x] Zdarzenie `agent.status.changed` → `OFFLINE` w trakcie otwartej sesji aktualizuje UI i wyświetla komunikat; lokalny stan nie nadpisuje serwerowego
+- [x] Dwie karty tego samego agenta: zamknięcie jednej nie zmienia statusu w drugiej (o ile BE-210 tego dotyczy; test kontraktowy)
+- [x] Punkt `pagehide` rozstrzygnięty (zaimplementowany albo udokumentowany jako „nie dotyczy”)
+- [x] Klucze i18n w pl/en/de/uk (test parytetu FE-160), `npm test`, `npm run lint`, `npm run format:check` zielone
+
+**Ryzyka:** (R1) konflikt konfiguracji heartbeatu z FE-155 (jedna zmiana `websocket.service.ts`); (R2) agenci z przeglądarką w tle — throttling timerów w nieaktywnych kartach (heartbeat w tle może spóźniać się >TTL; rozważyć Web Worker lub zapas w TTL BE); (R3) `sendBeacon` nie niesie nagłówka `Authorization` — wymaga innego uwierzytelnienia (dlatego domyślnie poza zakresem).
+**Nie wchodzi w zakres:** logika karencji/sweepera (BE-210), poziomy logów (BE-211), reconnect z jitterem i deduplikacja zdarzeń (FE-155).
+**Notatka wykonania (2026-11-08, tura 74):** ping `/app/ping` po connect i co 30 s; ping + resync na `visibilitychange`/`online`/`focus` (debounce 500 ms); okresowy resync `GET /users/me` co 60 s (bez nakładania, `statusSeq`, cicho); po reconnect serwer wygrywa (bez automatycznego AVAILABLE); komponent `cc-presence-offline-notice` (przyczyna `PRESENCE_TIMEOUT` vs nieznana, fokus na przełącznik statusu); i18n pl/en/de/uk; `sendBeacon` — „nie dotyczy” (decyzja właściciela 2026-11-08, BE-210). Follow-up: FE-166 (decyzja przy reloadzie/loginie po automatycznym OFFLINE, ręczny test karty w tle), BE-217 (PONG na `/user/.../events` nie dociera do subskrypcji `/topic/user/{id}/events`).
+**Zależności:** `Zależy od` BE-210; `Blokuje` brak; powiązane: FE-155 (heartbeat/reconnect WS), FE-130 ✅ (`statusSince`), FE-148 ✅, FE-153 ✅.
+**Dopisek (tura 74):** `Zależy od` BE-210 ✅. Nowe powiązane: FE-166 (follow-up), BE-217 (PONG). FE-155: ping co 30 s i resync zostały zrealizowane w tym tickecie — FE-155 przy zmianie `heartbeatIncoming`/backoffu musi zachować ping obecności (jedna konfiguracja w `websocket.service.ts`).
+
+### FE-165 – Panel admin-metrics: widoczny stan żywotności ETL (`status` ERROR, zastały `lastRunAt`) obok `lagMinutes`
+
+**Typ:** Feature (Frontend, panel administracyjny; kontrakt z BE-212)
+**Priorytet:** Niski (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-212 ✅ (`EtlTableStatus.lagMinutes` = lag danych, alerty żywotności `JOB_STALE`/`JOB_ERROR`; `GET /api/admin/etl/status` już zwraca `status`, `lastRunAt`, `errorMessage` — bez zmian po stronie BE)
+**Status:** ✅ Ukończone (2026-11-12, tura 75 cd. 2; niezacommitowane, gałąź `fix/etl-db-timestamps-and-liveness-ui`; wykonawca `angular-frontend-expert` + `impeccable clarify` i `harden`; CR „Review: FE-165 — 2026-11-12” w `CR-FRONTEND.md` 4/5 APPROVE, should-fixy naprawione; `/verify`: lint 0 błędów, format OK, 1229 testów / 86 plików zielone; NIEZWERYFIKOWANE w przeglądarce — panel wymaga MFA admina w local-demo; kontrast WCAG w obu motywach niezweryfikowany)
+**Blokuje:** brak; follow-up: FE-168 (pole serwera z BE-223); powiązane: BE-214 (cooldown alertów), BE-213, BE-223
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik CR „Review: BE-211 + BE-212 — 2026-11-07”, uwaga o FE admin-metrics; ticket opcjonalny)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify` (teksty stanu) i `harden` (stany puste/błędu)
+
+**Opis:** Po BE-212 `lagMinutes` oznacza wyłącznie opóźnienie danych (0 = brak zaległości, `null` = tabela bez CDC), a stan „job martwy / w błędzie” jest sygnalizowany tylko alertem `etl.lag.alert` (RabbitMQ), którego panel nie widzi. Admin zobaczy więc „lag 0” także wtedy, gdy ETL stoi w `ERROR` albo nie uruchamia się od > progu. Panel `admin-metrics` (`admin-metrics.model.ts`, `admin-metrics-page.component`) powinien pokazać stan żywotności per tabela.
+
+**Zakres:**
+1. Wskaźnik stanu tabeli ETL: `ERROR` (z obciętym `errorMessage` w `title`/tekście pomocniczym) oraz „zastały” (`lastRunAt` starszy niż próg zgodny z `etl.sync.liveness-threshold-ms`, domyślnie 5 min — próg jako stała FE z komentarzem lub, jeśli BE doda pole, z API).
+2. Rozróżnienie wizualne: lag danych (ostrzeżenie > 30 min, bez zmian) vs żywotność joba (błąd/zastały); kolor nie jako jedyny nośnik (ikona/tekst), dostępność WCAG 2.1 AA.
+3. Teksty w 4 językach (pl/en/de/uk), test parytetu kluczy.
+
+**Kryteria akceptacji:**
+- [x] Tabela ze `status = ERROR` pokazuje stan błędu (nie samo „lag 0”) wraz z komunikatem
+- [x] Tabela z `lastRunAt` starszym niż próg pokazuje stan „zastały”; świeża tabela bez `lastRunAt` nie jest oznaczona błędem
+- [x] Istniejące zachowanie `lagMinutes` (`null`/0/> 30 min) bez regresji
+- [x] Klucze i18n w pl/en/de/uk; `npm test`, `npm run lint`, `npm run format:check` zielone
+
+**Ryzyka:** (R1) próg zastałości zduplikowany po stronie FE — drift względem konfiguracji BE (rozwiązanie docelowe: pole w API, osobny mały ticket BE); (R2) zegar klienta vs serwera przy liczeniu wieku `lastRunAt` — preferować wartość z serwera.
+**Nie wchodzi w zakres:** zmiany BE, alerty push/e-mail, historia incydentów ETL.
+**Notatka wykonania (2026-11-12, tura 75 cd. 2):** panel `frontend/src/app/features/admin/pages/metrics`: linia żywotności ETL pod plakietką lagu. ERROR: plakietka już mówi „Błąd”, linia pokazuje komunikat obcięty do 120 punktów kodowych; pełny tekst w natywnym `<details>` „Pokaż pełny komunikat” tylko przy obcięciu. STALE: ostrzeżenie (token `--warning-text`, ikona zegara — kolor nie jest jedynym nośnikiem) „Brak uruchomienia od N min”, gdy `lastRunAt` > 5 min wg zegara klienta; stała odzwierciedla backendowe `etl.sync.liveness-threshold-ms` (ryzyko R1 świadomie zaakceptowane do BE-223/FE-168). RUNNING nigdy nie jest „zastały” (`last_run_at` = start cyklu, a liveness w BE opiera się o heartbeat, którego API nie wystawia — ślepa plama, rozwiązywana w BE-223). Świeży wiersz bez `lastRunAt` lub z datą nieprawidłową/przyszłą nie jest oznaczany. `computed()` view-model wiersza. i18n: 2 klucze w pl/en/de/uk (`admin.metrics.etlLivenessStale`, `etlLivenessShowFull`). Testy: 14 w bloku liveness (5 DOM). Pominięte nity z CR (przeniesione do FE-168): region `aria-live` przy zmianie stanu po pollingu, zakodowane `'pl-PL'` w `formatRelativePast`. Test parytetu kluczy i18n między językami nadal w FE-160 ⬜. Niezweryfikowane w przeglądarce (MFA admina w local-demo) i kontrast WCAG w obu motywach.
+**Zależności:** `Zależy od` BE-212 ✅; `Blokuje` brak; follow-up FE-168 ✅ (zależy od BE-223 ✅; zamknięty w turze 76); powiązane: BE-214, BE-213, BE-223 ✅, FE-160 ✅.
+
+### FE-166 – Obecność agenta (follow-up FE-164): ręczny test „karta w tle 10 min”
+
+**Typ:** Testing / Hardening (Frontend, stanowisko agenta)
+**Priorytet:** Niski (Could Have)
+**Złożoność:** S
+**Zależy od:** FE-164 ✅ (ping obecności, `cc-presence-offline-notice`), BE-210 ✅ (karencja 90 s, `reason: PRESENCE_TIMEOUT`)
+**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant A (pozostaje test ręczny „karta w tle 10 min”)
+**Blokuje:** brak; powiązane: FE-155, BE-217
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up z CR-FRONTEND „Review: FE-164 — 2026-11-08”)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`
+
+**Decyzja właściciela (2026-12-07):** WARIANT A — zostawić zachowanie po reloadzie/loginie bez zmian (AVAILABLE bez komunikatu). Do wykonania pozostaje test „karta w tle 10 min” (uwaga: headless Chromium nie odtwarza intensive throttling — test ręczny w prawdziwym Chrome) i ewentualny Web Worker dla timera pingu. Warianty B i C (zmiana BE `GET /users/me`) odrzucone.
+
+**Zakres:**
+1. (DECYZJA PODJĘTA — wariant A, bez zmian) pierwsze ładowanie/reload/login po automatycznym OFFLINE ustawia `AVAILABLE` bez komunikatu (zachowanie loginu, bez zmian względem stanu sprzed BE-210). Opcje: (A) zostawić; (B) pokazać `cc-presence-offline-notice` także po reloadzie/loginie, gdy ostatnia przyczyna to `PRESENCE_TIMEOUT` (wymaga pola przyczyny w `GET /users/me` — zmiana BE); (C) po loginie nie ustawiać AVAILABLE automatycznie po `PRESENCE_TIMEOUT`.
+2. Ręczny test „karta w tle 10 min” w prawdziwym Chrome, nie headless (Chrome intensive throttling vs karencja 90 s): sprawdzić, czy ping 30 s w karcie w tle nie spóźnia się ponad próg 90 s; ewentualnie przenieść timer do Web Workera.
+
+**Kryteria akceptacji:**
+- [x] Decyzja właściciela zapisana w tickecie (A; zakres B/C: n/d)
+- [ ] Wynik testu ręcznego karty w tle (Chrome, 10+ min) zapisany; przy fałszywych OFFLINE — wdrożony Web Worker lub zwiększona karencja (ticket BE)
+- [ ] `npm test`, `npm run lint`, `npm run format:check` zielone (jeśli kod)
+
+**Ryzyka:** (R1) Chrome throttluje timery w tle do 1/min po 5 min ukrycia — ping co 30 s może się spóźniać; (R2) opcje B/C odrzucone — brak zmian kontraktu BE; (R3) headless Chromium nie odtwarza intensive throttling.
+**Nie wchodzi w zakres:** logika karencji (BE-210 ✅), PONG (BE-217).
+**Zależności:** `Zależy od` FE-164 ✅, BE-210 ✅; `Blokuje` brak; powiązane: FE-155, BE-217.
+
+### FE-167 – Warunkowa rezerwa miejsca PHONE w układzie kart (po sygnale zdolności telefonicznej agenta z BE-220)
+
+**Typ:** Hardening (Frontend, stanowisko agenta)
+**Priorytet:** Niski (Could Have)
+**Złożoność:** S
+**Zależy od:** FE-163 ✅, BE-220 (sygnał zdolności telefonicznej)
+**Status:** ⬜ Do zrobienia
+**Czeka na BE:** BE-220
+**Blokuje:** brak
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; wynik decyzji właściciela w FE-163, tura 74 dopisek 2)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** `contact-tab.store.ts` rezerwuje bezwarunkowo 1 miejsce z `MAX_TOTAL_TABS = 4` na PHONE, więc agent bez kanału telefonicznego widzi najwyżej 3 karty. Po BE-220 rezerwa ma być warunkowa: agent bez zdolności telefonicznej dostaje pełne 4 miejsca async.
+
+**Kryteria akceptacji:**
+- [ ] Agent z kanałem telefonicznym: układ jak dziś (async max 3 + 1 PHONE)
+- [ ] Agent bez kanału telefonicznego: async do `MAX_TOTAL_TABS` (4), bez nadmiaru dla 4. kontaktu
+- [ ] Brak sygnału (starszy backend) → zachowanie bezpieczne jak dziś (rezerwa)
+- [ ] Zaktualizowany `documentation/agent-desktop-tab-limits.md`; testy, lint, format zielone
+
+**Zależności:** `Zależy od` FE-163 ✅, BE-220; `Czeka na BE` BE-220; `Blokuje` brak; powiązane: BE-218.
+
+### FE-183 – Pozostałości FE-152: sondowanie nieaktywnych kart bez baseline i wzrost wątku e-mail o >1 stronę
+
+**Typ:** Hardening (Frontend, odporność, kanały e-mail/social)
+**Priorytet:** Could Have (P3)
+**Złożoność:** S
+**Zależy od:** FE-152 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-04, poprawka po turze 83, FE-152; źródło: CR-FRONTEND „Review FE-152” / „Re-review FE-152” i znane ograniczenia z notatki wykonania FE-152)
+**Czeka na BE:** brak
+**Blokuje:** brak; powiązane: FE-152 ✅, FE-151 (⬜, UNREAD poza `/agent/desktop`), FE-135 ✅
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up FE-152)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Pozostałości FE-152 świadomie wyłączone z jego zakresu: (a) nieaktywna karta, która nigdy nie była pokazana, nie ma baseline w `ContactThreadSyncStore`, więc `ContactResyncService` jej nie sonduje (otwarcie karty ładuje pełny wątek, ale znacznik UNREAD z okresu rozłączenia nie powstaje); (c) wzrost wątku e-mail o więcej niż jedną stronę — strony pośrednie nie są czytane, więc po długim rozłączeniu UNREAD może nie powstać dla wiadomości INBOUND na stronach pośrednich.
+
+**Zakres:**
+- (a) Baseline dla kart bez montowania: np. z `ContactTabStore` lub ostatniego zdarzenia WS (`CONTACT_MESSAGE_RECEIVED`) — tak, aby `ContactResyncService` mógł wykonać ciche GET także dla takiej karty; bez ładowania pełnego wątku i bez toastów.
+- (c) Dociągnięcie stron pośrednich przy wzroście wątku e-mail o >1 stronę — z limitem liczby stron i z zachowaniem limitu równoległości (`RESYNC_MAX_CONCURRENCY`); UNREAD tylko przy INBOUND.
+
+**Kryteria akceptacji:**
+- [ ] Karta nigdy niepokazana, z nową wiadomością INBOUND z okresu rozłączenia, dostaje UNREAD po reconnect (test)
+- [ ] Wzrost wątku e-mail o >1 stronę: UNREAD wynika z INBOUND na dowolnej nowej stronie, liczba GET ograniczona limitem; brak UNREAD przy samych OUTBOUND (test)
+- [ ] Brak burzy żądań (jitter i limit 3 zachowane), błąd pojedynczej karty nie blokuje pozostałych
+- [ ] Lint 0 błędów, format OK, `npm test` zielone; bez nowych tekstów lub z kompletnym i18n pl/en/de/uk i testem parytetu
+
+**Ryzyka:** (R1) źródło baseline dla karty niepokazanej bez zbędnych zapytań (koszt vs wartość); (R2) wiele stron pośrednich = więcej GET na kartę — wymaga twardego limitu.
+**Nie wchodzi w zakres:** UNREAD poza `/agent/desktop` (FE-151), trwały licznik nieprzeczytanych po stronie serwera, odtwarzanie zdarzeń przez BE.
+**Zależności:** `Zależy od` FE-152 ✅ (spełnione); `Blokuje` brak; powiązane: FE-151, FE-135 ✅, FE-153 ✅.
+
+### FE-184 – Raporty: osobne etykiety i opcjonalne podkanały dla SOCIAL_FACEBOOK / SOCIAL_INSTAGRAM / SOCIAL_WHATSAPP
+
+**Typ:** Feature / Improvement (Frontend, raporty)
+**Priorytet:** Could Have (P3)
+**Złożoność:** S
+**Zależy od:** BE-201 ✅
+**Status:** ✅ Ukończone (2026-12-05; gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane; osobne etykiety Facebook/Instagram/WhatsApp (`core/models/channel-label.ts`) w raportach i widokach kontaktu; filtr kanału bez zmian — podkanały w filtrze NIE wdrożone (opcjonalne AC, osobna decyzja UX); CR-FRONTEND 4/5 → 4,5/5) (założony 2026-12-04, poprawka po turze 83, BE-201; źródło: notatka wykonania BE-201 — FE mapuje kanały po rodzinie)
+**Czeka na BE:** brak (backend po BE-201 ✅ akceptuje konkretne wartości SOCIAL_* przez dokładne dopasowanie `:channel`)
+**Blokuje:** brak; powiązane: BE-201 ✅, FE-185
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up BE-201)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`
+
+**Opis:** Po BE-201 ✅ raporty (`contacts-report`, `reports-placeholder`) mapują SOCIAL_FACEBOOK, SOCIAL_INSTAGRAM i SOCIAL_WHATSAPP na rodzinę SOCIAL (`reportChannelFamily` w `core/models/report-channel.model.ts`), więc badge i etykiety pokazują wszędzie „Social Media”. Dodać osobne etykiety per podkanał (i18n pl/en/de/uk) oraz — opcjonalnie — podkanały w filtrze kanału, bo backend je akceptuje (`FILTER_REGEX`).
+
+**Kryteria akceptacji:**
+- [x] Badge/etykieta w tabeli raportu rozróżnia Facebook, Instagram i WhatsApp (test komponentu)
+- [ ] (opcjonalnie, NIE wdrożone — osobna decyzja UX) filtr kanału oferuje podkanały obok rodziny SOCIAL; `?channel=` w URL z konkretnym podkanałem przywracany poprawnie, nieznana wartość czyszczona (`replaceUrl`)
+- [x] i18n pl/en/de/uk kompletne (test parytetu), `aria-label` przetłumaczony
+- [x] Lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) rozrost listy opcji filtra — zachować rodzinę SOCIAL jako domyślną; (R2) eksporty CSV/XLSX muszą dostać tę samą wartość `channel` co tabela.
+**Nie wchodzi w zakres:** nowe kanały, zmiany backendu, zmiany semantyki filtra rodziny SOCIAL.
+**Zależności:** `Zależy od` BE-201 ✅ (spełnione); `Blokuje` brak; powiązane: FE-185 (ten sam obszar kanałów), BE-272 (typ błędu walidacji, FE od niego nie zależy).
+
+**Notatka wykonania (2026-12-05, `angular-frontend-expert` + `impeccable:impeccable`: `harden`, `clarify`, `polish`):** nowy `core/models/channel-label.ts` (`reportChannelLabelKey`, `resolveChannelLabel` — kolejność: namespace → podkanał/rodzina → surowa wartość zamiast ścieżki klucza; `SOCIAL_SUBCHANNEL_LABEL_KEYS`) użyty w `contacts-report`, `reports-placeholder`, `contact-detail-modal`, `customer-detail` i `customer-panel` (ton/ikona po rodzinie `channelTone()`, `@default` + styl `--other` z tokenów `--bg-subtle`/`--text-2`; `ContactHistoryItem.channel` poszerzony o SOCIAL_*); nowe klucze `supervisor.contactsReport.channelFacebook|channelInstagram|channelWhatsapp` (pl/en/de/uk). Filtr kanału bez zmian (PHONE/EMAIL/SOCIAL, decyzja z BE-201) — podkanały w filtrze nie wdrożone; eksport CSV nadal surowe `channel`. CR-FRONTEND: Review 4/5 → Re-review 4,5/5 (+ poprawki po re-review). `/verify`: lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 109 plików / 1512 testów. Akcja po merge: przebudować obraz frontendu local-demo.
+
+### FE-185 – Usunięcie martwego `'CHAT'` z typów i logiki stanowiska agenta
+
+**Typ:** Refactor (Frontend, stanowisko agenta)
+**Priorytet:** Could Have (P3)
+**Złożoność:** S
+**Zależy od:** BE-201 ✅, BE-270 ✅
+**Status:** ✅ Ukończone (2026-12-05; gałąź `chore/channel-followups-be-272-fe-184-fe-185` (z `develop` a3e5a8cc), zmiany niezacommitowane; martwy `CHAT` usunięty z typów, logiki, SCSS i i18n stanowiska agenta; CR-FRONTEND 4/5 → 4,5/5) (założony 2026-12-04, poprawka po turze 83, BE-201; źródło: grep po `CHAT` przy BE-201 — kanał nie istnieje w `chk_contact_channel`)
+**Czeka na BE:** brak (BE-201 ✅ i BE-270 ✅ ustaliły zbiór kanałów: PHONE, EMAIL, SOCIAL_*)
+**Blokuje:** brak; powiązane: BE-201 ✅, BE-270 ✅, FE-184, FE-119 ✅ (placeholder CHAT „Czat nie jest jeszcze dostępny”)
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up BE-201)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Wartość `'CHAT'` nadal występuje w typach i logice stanowiska agenta, mimo że backend nigdy jej nie zwraca (CHECK `chk_contact_channel`, BE-201 ✅, BE-270 ✅). Usunąć martwą gałąź z: `ContactType` w `core/models/contact.model.ts`, `customer-profile.model.ts`, `features/agent/models/contact-tab.model.ts`, `active-contact.model.ts`, `agent-desktop.component.ts/.html`, `customer-panel.component.ts/.html`, `queue-panel.component.ts`, `contact-tab.store.ts`, `async-contact-accept.service.ts`, `agent-recovery.service.ts`, `contact.service.ts` oraz klucza i18n `channelLabels.CHAT` w customer-detail. Przy usuwaniu sprawdzić, czy placeholder czatu z FE-119 ✅ nadal jest potrzebny.
+
+**Kryteria akceptacji:**
+- [x] `grep` po `'CHAT'` w `frontend/src` nie znajduje martwej logiki kanału (poza komentarzami/testami negatywnymi, jeśli uzasadnione)
+- [x] Klucz i18n `channelLabels.CHAT` usunięty we wszystkich 4 językach (test parytetu zielony)
+- [x] Brak regresji ścieżek PHONE / EMAIL / SOCIAL_* na stanowisku agenta (istniejące testy zielone)
+- [x] Lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) niektóre gałęzie `switch`/`if` mogą pełnić rolę domyślnego fallbacku — usunięcie CHAT nie może zmienić obsługi nieznanego kanału; (R2) odtwarzanie kart po przeładowaniu (FE-136 ✅) — sprawdzić `agent-recovery.service.ts`.
+**Nie wchodzi w zakres:** implementacja kanału czat, zmiany backendu, raporty supervisora (domknięte w BE-201).
+**Zależności:** `Zależy od` BE-201 ✅, BE-270 ✅ (spełnione); `Blokuje` brak; powiązane: FE-184, FE-119 ✅.
+
+**Notatka wykonania (2026-12-05, `angular-frontend-expert` + `impeccable:impeccable` `harden`):** usunięty `'CHAT'` z `ContactType`, modeli (`contact.model.ts`, `customer-profile.model.ts`, `contact-tab.model.ts`, `active-contact.model.ts`), `agent-desktop`, `customer-panel`, `queue-panel`, `contact-tab.store`, `async-contact-accept.service`, `agent-recovery.service`; SCSS: warianty `--chat` i martwy `%contact-placeholder-base`; 7 kluczy i18n × 4 języki (w tym `contactDetailModal.channelLabels.CHAT`); `toContactType('CHAT')` → `null`, odtwarzanie kart parkuje nieznany kanał jako `UNSUPPORTED_CHANNEL` („Inny kanał”); `agent.desktop.tabLimitAsync` „email/social” w 4 językach. CR-FRONTEND: Review 4/5 → Re-review 4,5/5 (+ poprawki po re-review). `/verify`: jak FE-184 (109 plików / 1512 testów). Akcja po merge: przebudować obraz frontendu local-demo.
+
+## EPIC-33 – Skalowanie poziome i pojemność platformy
+
+**Ukończone 12/17** (✅ 12 · 🔧 0 · ⬜ 5 · 🚫 0) — status epiku: 🔧 W toku (dopisek 2026-12-06, FE-187: nowy FE-187 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); gałąź `fix/fe-187-ws-instant-parsing` (commit 9ab806be, `develop` 12bd08d9 wmergowany); CR 4/5 → 4,5/5; następne wolne FE-188; wcześniej dopisek 2026-12-05, BE-274 + FE-155: ✅ FE-155 (+1 ✅ / −1 ⬜) oraz nowy FE-186 ⬜ (+1 ⬜, +1 w mianowniku); gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; CR 4/5 → 4,5/5; następne wolne FE-187; wcześniej dopisek 2026-12-05, FE-181: ✅ FE-181 (+1 ✅ / −1 ⬜, mianownik bez zmian; gałąź `fix/fe-181-retry-after-leftovers` (z `develop` 78f3e0ca po merge PR #95 / BE-232), zmiany niezacommitowane; CR 4/5 → 4,5/5; następne wolne FE-186); wcześniej dopisek 2026-12-05: AC przeglądarkowe FE-172 i potwierdzenie FE-182 na local-demo z develop 38e4206b; bez zmian statusów; wcześniej poprawka po turze 83, BE-268/FE-182, 2026-12-04, gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany niezacommitowane; wykonawcy `backend-dev-expert` oraz `angular-frontend-expert` z `impeccable harden`: FE-182 ✅ (klient WS: kod z `reason` zamknięcia jak ramka ERROR; BE-268 ✅) i FE-172 ✅ (usunięty fallback po tekście `message`; razem z BE-236 N1 w BE); CR-FRONTEND Review 4/5 → Re-review 5/5; FE 104 pliki / 1494 testy, lint 0 błędów; bez nowych ticketów; następne wolne FE-184; wcześniej poprawka po turze 83, BE-254/FE-152, 2026-12-04: nowy FE-182 ⬜ (klient WS czyta kod z `reason` zamknięcia; zależy od BE-268); FE-152 ✅ i FE-183 w EPIC-32; następne wolne FE-184; wcześniej poprawka po turze 83, FE-179/FE-180, 2026-12-03: FE-179 ✅ (automatyczne odzyskanie po nieudanym ładowaniu chunka JS) i FE-180 ✅ (panel manual dialera: 503 `AGENT_LOCK_TIMEOUT`, 409 po polu `error`); CR-FRONTEND 4/5 → 4,5/5; FE 101 plików / 1446 testów; nowy FE-181 ⬜ (drobne pozostałości); liczniki EPIC-33 FE 7/14; następne wolne FE-182; wcześniej poprawka po turze 83, BE-238, 2026-12-03: nowe FE-179 ⬜ (automatyczne odzyskanie po nieudanym ładowaniu chunka JS po wdrożeniu; zaobserwowane przy teście FE-178) i FE-180 ⬜ (panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT`; zależy od BE-238 ✅); bez zmian statusów FE; liczniki EPIC-33 FE 5/13; następne wolne FE-181; wcześniej poprawka po turze 83, FE-178, 2026-12-03: FE-178 ✅ (status `FAILED` callbacków w UI agenta i supervisora; CR-FRONTEND 4/5 → 4,5/5; FE 94 pliki / 1382 testy); bez nowych ticketów, następne wolne FE-179; wcześniej poprawka po turze 83, BE-237, 2026-12-03: nowy FE-178 ⬜ (status `FAILED` callbacków w UI; zależy od BE-237 ✅ i DB-105 ✅); bez zmian statusów FE; następne wolne FE-179; wcześniej tura 83, 2026-11-28: nowy FE-177 ⬜ (przyczyna DEGRADED + 409 kwarantanny w UI; zależy od BE-245/BE-246 ✅); bez zmian statusów FE; następne wolne FE-178; wcześniej dopisek do tury 82, 2026-11-28: kryterium przeglądarkowe FE-173 zamknięte, `POST /auth/logout` z `SKIP_ERROR_TOAST` (CR 4,5/5), FE 1338 testów; bez nowych ticketów FE, następne wolne FE-177; tura 82, 2026-11-26: FE-173 ✅ (CR 3,5/5 → 4,5/5 → 5/5; kryterium przeglądarkowe było otwarte do wdrożenia BE-249); nowe FE-174, FE-175, FE-176 ⬜ (follow-upy FE-173); wcześniej tura 81, 2026-11-25: nowy FE-173 ⬜ (obsługa zamknięcia sesji WS przez serwer po BE-233 ✅; follow-upy FE z CR BE-233); wcześniej tura 80, 2026-11-19: FE-171 ✅ (klasyfikacja po `headers['code']`, CR 4/5 → 4,5/5, kryterium 3 odroczone); nowy FE-172 ⬜ (usunięcie fallbacku po wdrożeniu BE-236); wcześniej tura 79, 2026-11-14: FE-169 ✅ i FE-170 ✅; nowy FE-171 ⬜; epik w przeważającej części backendowy/infrastrukturalny; tu tickety FE wynikające ze skalowania poziomego i z BE-229: FE-155, FE-169, FE-170 (dwa ostatnie dołożone w turze 78, 2026-11-14) i FE-171 (tura 79); tickety BE: BE-171…BE-195, DB: DB-090…DB-093)
+
+### FE-168 – Panel admin-metrics: linia żywotności ETL z pola serwera (BE-223) zamiast progu i zegara klienta + pominięte nity FE-165
+
+**Typ:** Refactor / Feature (Frontend, panel administracyjny; follow-up FE-165)
+**Priorytet:** Niski (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-223 ✅ (pola żywotności w `GET /api/admin/etl/status`); FE-165 ✅ (linia żywotności, `computed()` view-model)
+**Status:** ✅ Ukończone (2026-11-12, tura 76; niezacommitowane, gałąź `fix/etl-liveness-api-and-agent-slots`; wykonawca `angular-frontend-expert` + `impeccable` (kontekst, `harden`, `clarify`); CR „Review: FE-168 + FE-160 — 2026-11-12” w `CR-FRONTEND.md` 4/5 APPROVE, 0 must-fix, should-fixy 1–4 naprawione; `/verify`: lint 0 błędów (10 wcześniejszych ostrzeżeń `no-console`), format OK, 1247 testów / 87 plików zielone; NIEZWERYFIKOWANE w przeglądarce — panel wymaga MFA admina) — założony 2026-11-12, tura 75 cd. 2
+**Blokuje:** brak; powiązane: FE-165 ✅, FE-160 (test parytetu i18n), BE-223
+**Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog; follow-up z CR-FRONTEND „Review: FE-165 — 2026-11-12”)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden` (aria-live) i `clarify`
+
+**Opis:** Po BE-223 serwer zwraca żywotność ETL (`stale` i/lub `lastActivityAt`, `livenessThresholdMs`). Linia żywotności w panelu `admin-metrics` ma przestać liczyć zastałość po stronie klienta (stała 5 min i zegar przeglądarki z FE-165) i korzystać z pola serwera — usuwa to ryzyka R1/R2 z FE-165 i pokrywa zawieszony `RUNNING`.
+
+**Zakres:**
+1. Przełączenie linii żywotności na pole serwera; usunięcie stałej progu i porównania z zegarem klienta (tekst „Brak uruchomienia od N min” liczony z `lastActivityAt`, jeśli dostępne).
+2. Nity z CR FE-165 pominięte w FE-165: region `aria-live` ogłaszający zmianę stanu żywotności po pollingu; zakodowane `'pl-PL'` w `formatRelativePast` → język aktywny z `TranslateService`/`LOCALE_ID`.
+3. Opcjonalnie: ogólny test parytetu kluczy i18n pl/en/de/uk (dziś tylko `data-retention.component.spec.ts` sprawdza własne klucze) — pokrywa się z istniejącym FE-160 ⬜; do decyzji, czy realizować tutaj (i zamknąć FE-160), czy osobno.
+
+**Kryteria akceptacji:**
+- [x] Linia żywotności korzysta wyłącznie z pól serwera; brak stałej progu i zegara klienta w komponencie
+- [x] Zawieszony `RUNNING` (wg serwera `stale`) jest oznaczony jak „zastały”
+- [x] Zmiana stanu żywotności po pollingu jest ogłaszana w regionie `aria-live` (test DOM)
+- [x] `formatRelativePast` używa języka aktywnego, nie zakodowanego `pl-PL`
+- [x] Istniejące testy liveness z FE-165 zaktualizowane; `npm test`, `npm run lint`, `npm run format:check` zielone
+
+**Ryzyka:** (R1) wdrożenie FE przed BE-223 — pole `undefined`; zachować wsteczną kompatybilność lub wdrażać po BE-223; (R2) region `aria-live` może „czytać” przy każdym pollingu — ogłaszać tylko przy zmianie stanu.
+**Nie wchodzi w zakres:** zmiany BE (BE-223), alerty push/e-mail, historia incydentów ETL.
+**Notatka wykonania (2026-11-12, tura 76):** panel `admin-metrics`: linia żywotności korzysta wyłącznie z pól serwera: ERROR ma pierwszeństwo, STALE wyłącznie gdy `stale === true`. Usunięte: próg po stronie FE, porównanie z zegarem klienta i szczególny przypadek RUNNING; brakujące pole = null, więc bez zapasowej logiki po stronie klienta (R1 — starszy backend nie oznacza tabel jako zastałych). Tekst zmieniony na „Brak aktywności od N min” (było „Brak uruchomienia”), N z `lastActivityAt` (fallback `lastRunAt`) wyłącznie do wyświetlenia. `etlLivenessStaleUnknown` pokazywany, gdy N jest niewiarygodne (nieparsowalne, ujemne, < 1 min lub < `livenessThresholdMs`) — daje to polu `livenessThresholdMs` konsumenta. Region `sr-only` (`role="status" aria-live="polite" aria-atomic`): ogłasza przejścia stanu per tabela po pollingu; nic przy pierwszym ładowaniu; nowa tabela jest ogłaszana, gdy nie jest ok; komunikat zbiorczy, gdy w jednym pollingu zmienia się > 3 tabel (R2). `formatRelativePast` używa `transloco.getActiveLang()` zamiast zakodowanego `pl-PL`. Nowe klucze i18n w pl/en/de/uk: `etlLivenessStaleUnknown`, `etlLivenessAnnounceStale/Error/Ok/Many`; zmieniony tekst `etlLivenessStale`. Testy liveness z FE-165 zaktualizowane. Test parytetu i18n (punkt 3 zakresu) zrealizowany jako FE-160 ✅. Niezweryfikowane w przeglądarce (MFA admina w local-demo).
+**Zależności:** `Zależy od` BE-223 ✅, FE-165 ✅; `Blokuje` brak; powiązane: FE-160 ✅, BE-223 ✅.
+
+
+> **Numeracja:** FE-155 (poprzedni najwyższy: FE-154). Następny wolny numer FE: FE-174 (FE-156…FE-168 zajął EPIC-32 w turach 68–75; FE-169/FE-170 tura 78; FE-171 tura 79; FE-172 tura 80; FE-173 tura 81). FE-174…FE-176 tura 82. Następny wolny numer po turze 82: FE-177. FE-177 tura 83. Następny wolny numer po turze 83: FE-178. FE-178 poprawka po turze 83, BE-237 (2026-12-03). Następny wolny numer: FE-179. FE-178 ✅ zamknięty 2026-12-03 (bez nowych numerów). FE-179 i FE-180 poprawka po turze 83, BE-238 (2026-12-03). Następny wolny numer: FE-181. FE-179 i FE-180 ✅ zamknięte 2026-12-03; FE-181 poprawka po turze 83, FE-179/FE-180 (2026-12-03). Następny wolny numer: FE-182. FE-182 (EPIC-33) i FE-183 (EPIC-32) poprawka po turze 83, BE-254/FE-152 (2026-12-04). Następny wolny numer: FE-184.
+
+### FE-155 – Odporność klienta WebSocket na zmianę instancji: backoff z jitterem, wykrywanie martwego połączenia, deduplikacja zdarzeń
+
+**Typ:** Frontend implementation (odporność)
+**Priorytet:** Should Have (P1)
+**Złożoność:** M
+**Zależy od:** BE-175 ✅ (broker zewnętrzny; po nim rolling deploy i przełączenia instancji są normalnym zdarzeniem; zamknięty w turze 79 — fan-out Redis, kontrakt destynacji bez zmian)
+**Status:** ✅ Ukończone (2026-12-05; gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`; CR „Review FE-155” w `CR-FRONTEND.md` 4/5 → Re-review 4,5/5, drobne uwagi poprawione; `/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów; do wykonania ręcznie: karta w tle > 5 min w prawdziwym Chrome po przebudowie local-demo)
+**Czeka na BE:** BE-175 ✅ (kontrakt: kody zamknięcia, zachowanie `/user` po reconnect; spełnione w turze 79); BE-274 ✅ (heartbeat serwera STOMP; spełnione 2026-12-05)
+**Blokuje:** brak
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** `core/services/websocket.service.ts` konfiguruje klienta STOMP z `reconnectDelay: 1000` (stały), `heartbeatOutgoing: 20000` i `heartbeatIncoming: 0` (brak wykrywania martwego połączenia od strony serwera). Przy skalowaniu poziomym: (1) rolling deploy/skalowanie w dół zrywa jednocześnie wszystkie sesje danej instancji — stały 1 s bez jitteru powoduje burzę reconnectów (thundering herd) na pozostałe instancje; (2) `heartbeatIncoming: 0` nie wykryje „zawieszonej” instancji za load balancerem; (3) po reconnect zdarzenia mogą zostać dostarczone podwójnie (np. zdarzenie wysłane tuż przed zerwaniem i ponowione) lub w innej kolejności. Ticket nie zmienia kontraktu zdarzeń.
+
+**Zakres:**
+- Reconnect z wykładniczym backoffem + jitterem (np. 1 s → max 30 s, ±50%), reset po udanym połączeniu; ponowne subskrypcje po reconnect (bez duplikatów subskrypcji).
+- `heartbeatIncoming` > 0 (np. 20000, zgodnie z serwerem po BE-175) i obsługa timeoutu jako rozłączenia.
+- Deduplikacja zdarzeń po stronie klienta tam, gdzie zdarzenie niesie identyfikator/znacznik (np. `CONTACT_MESSAGE_RECEIVED` po `messageId`, `AGENT_STATUS_CHANGED` po `statusSince`); zdarzenia bez klucza — idempotentna obsługa w konsumentach (przegląd konsumentów, lista w notatce wykonania).
+- Wskaźnik stanu połączenia (istniejący, jeśli jest) pokazuje „łączenie ponowne”; brak migotania przy krótkim zerwaniu (debounce).
+- Współpraca z FE-152 (resynchronizacja kart po reconnect): FE-155 dostarcza sygnał „reconnected”, FE-152 odświeża wątki; kolejność dowolna, ale bez dublowania odświeżeń.
+
+**Kryteria akceptacji:**
+- [x] Odstępy reconnectu rosną wykładniczo z jitterem, maks. 30 s; test jednostkowy z fałszywym zegarem (rozkład opóźnień, reset po sukcesie) — backoff dostarczył FE-169 ✅, FE-155 go reużywa
+- [x] Po reconnect subskrypcje odtworzone dokładnie raz (test: wielokrotny reconnect nie mnoży handlerów)
+- [x] Brak zdarzeń dostarczonych dwukrotnie do UI (test: to samo zdarzenie dwa razy → jeden efekt) dla `CONTACT_MESSAGE_RECEIVED` i `AGENT_STATUS_CHANGED`
+- [x] `heartbeatIncoming` włączony (10000 ms, tolerancja ×3 — zamiast przykładowych 20000 z opisu, zgodnie z BE-274); symulowany brak ramek serwera → rozłączenie i reconnect w limicie czasowym
+- [x] Sygnał „reconnected” udostępniony serwisom (kontrakt z FE-152 opisany w komentarzu/notatce)
+- [ ] WP-1…WP-7 z sekcji EPIC-32 mają zastosowanie analogicznie (lint 0 błędów ✅, format OK ✅, `npm test` zielone ✅, i18n pl/en/de/uk dla nowych tekstów ✅; weryfikacja w przeglądarce na local-demo z restartem backendu — OTWARTE: karta w tle > 5 min w prawdziwym Chrome po przebudowie local-demo)
+
+**Ryzyka:** (R1) zmiana `heartbeatIncoming` wymaga zgodnej konfiguracji serwera (BE-175) — niezgodność = pętla rozłączeń; (R2) deduplikacja po kluczu wymaga stabilnych identyfikatorów w payloadach (część zdarzeń ich nie ma); (R3) skumulowany efekt z FE-152 (podwójne odświeżenia).
+**Nie wchodzi w zakres:** odtwarzanie zdarzeń przez backend (świadomie poza zakresem — zob. FE-152), zmiany w protokole zdarzeń.
+**Zależności:** `Zależy od` BE-175 ✅, BE-274 ✅ (para — kontrakt heartbeatu); `Blokuje` brak; powiązane: FE-152, FE-135 ✅, BE-176 ✅, FE-169 ✅, FE-186 (follow-up z review — idempotencja zduplikowanych CALL_INCOMING/CONTACT_ASSIGNED).
+**Dopisek (tura 74, FE-164 ✅/BE-210 ✅):** FE-164 dodał do `websocket.service.ts` ping obecności `/app/ping` (po connect i co 30 s, ping + resync na `visibilitychange`/`online`/`focus`, resync `GET /users/me` co 60 s). Wykrywanie martwego połączenia i backoff z FE-155 muszą współistnieć z tym pingiem (nie dublować timerów; ping jest też sygnałem obecności po stronie BE — brak pingu > 90 s = `OFFLINE`). Powiązane: BE-210 ✅, FE-164 ✅, BE-217 (PONG), BE-174/BE-175 (obecność przy brokerze zewnętrznym).
+**Dopisek (tura 78, BE-229 ✅/BE-174 ✅):** (1) ADR-14 ✅ wybrał opcję B (Redis pub/sub → lokalny SimpleBroker): zero zmian FE w nazwach destynacji (RabbitMQ odrzucałby `/` w topicach) — kontrakt `/topic/...` bez zmian, po BE-175 rolling deploy dalej zrywa sesje instancji, więc backoff z jitterem pozostaje potrzebny. (2) BE-229 ✅: serwer odrzuca niedozwolone SUBSCRIBE/SEND ramką `ERROR` i zamyka sesję — klient NIE może po tym ślepo łączyć się co 1 s (→ FE-169, wspólna implementacja backoffu; kolejność dowolna, jedna funkcja backoffu, bez dublowania timerów). (3) FE-170: usunięcie martwej publikacji `/app/agent/status`. (4) Dozwolone SEND po BE-229: wyłącznie `/app/ping`. Powiązane: FE-169, FE-170, BE-229 ✅, BE-174 ✅, BE-175, BE-233.
+**Dopisek (tura 79, FE-169 ✅):** FE-169 dostarczył w `websocket.service.ts` backoff z equal jitter (0,5–1 s, kolejne kroki rosną do 30 s, reset po sukcesie), wake z `online` i `visibilitychange` oraz guard klienta w closure — FE-155 ma tę funkcję REUŻYĆ, nie dublować timerów (pamiętać o pingu `/app/ping` z FE-164 ✅). W zakresie FE-155 zostają pozostałe elementy (`heartbeatIncoming` > 0, deduplikacja zdarzeń, sygnał „reconnected” dla FE-152); przed startem porównać z aktualnym kodem `websocket.service.ts`. BE-175 ✅ (opcja B) nie zmienia kontraktu destynacji.
+**Notatka wykonania (2026-12-05, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`):**
+- **Heartbeat** (`core/services/websocket.service.ts`): `HEARTBEAT_OUTGOING_MS=30000`, `HEARTBEAT_INCOMING_MS=10000`, tolerancja ×3 (połączenie uznane za martwe po 30 s ciszy serwera). `heartbeatStrategy: TickerStrategy.Worker` (fallback do `Interval`, gdy Worker niedostępny; ewentualne CSP wymagałoby `worker-src blob:`). Kontrakt z BE-274 ✅: klient wysyła 30000 / oczekuje 10000.
+- **Subskrypcje:** mapa `subscriptions` per sesja STOMP z `subscribeOnce`, resetowana przed subskrypcją (identyfikatory STOMP zaczynają się od `sub-0`); `unregisterTopic` anuluje subskrypcję i usuwa ją z mapy; guard uniemożliwia wyrejestrowanie tematów rdzeniowych (`/topic/user/{id}/events`, `/topic/tenant/{id}/agents`).
+- **Deduplikacja po reconnect:** `wsEventDedupeKey` (`CONTACT_MESSAGE_RECEIVED` po `messageId`; `AGENT_STATUS_CHANGED` po `agentId`+`status`+`statusSince`+`reason`); `EventDeduper` trzyma 500 kluczy przez 5 min. Zdarzenia bez klucza (m.in. `CALL_INCOMING`, `CONTACT_ASSIGNED`) nie są objęte — follow-up FE-186.
+- **Stan połączenia:** `displayState` z debounce 1500 ms (krótkie zerwanie bez banera); `onReconnect()` jako sygnał „reconnected” dla serwisów (FE-152). Zmiany w `agent-desktop` oraz baner w `supervisor-dashboard` (role `status`/`polite` dla DISCONNECTED, `alert`/`assertive` dla FORBIDDEN).
+- **Testy:** test kontraktowy z BE-274 na prawdziwym kliencie stompjs (CONNECT `heart-beat:30000,10000`, ping po ~30 s, serwer `0,0` nigdy nie zamyka); test ścieżki Worker; nowy `supervisor-dashboard.component.spec.ts`; zaktualizowane specy `websocket.service` i `agent-desktop`.
+- **Review (CR-FRONTEND.md):** Review 4/5 → Re-review 4,5/5; drobne uwagi poprawione. Z review wyszedł follow-up FE-186.
+- **`/verify` (2026-12-05): backend `mvn clean verify` 4474 testy, 0F/0E, 1 pominięty (skipped), BUILD SUCCESS; frontend lint 0 błędów, format OK, `npm test` 110 plików / 1537 testów.**
+- **Pozostaje (ręcznie):** karta w tle > 5 min w prawdziwym Chrome po przebudowie local-demo. **Akcja po merge:** przebudować obrazy backendu i frontendu local-demo (para z BE-274).
+
+### FE-169 – WebSocket: zatrzymanie auto-reconnect po błędzie autoryzacji (ERROR z BE-229) i backoff z jitterem zamiast stałego 1 s
+
+**Typ:** Frontend implementation (odporność / bezpieczeństwo klienta WS)
+**Priorytet:** Średni
+**Złożoność:** S
+**Zależy od:** BE-229 ✅ (kontrakt: odrzucenie ramki STOMP → ramka `ERROR` + zamknięcie sesji przez serwer)
+**Status:** ✅ Ukończone (2026-11-14, tura 79; gałąź `feature/epic33-ws-fanout-agent-exclusivity` (z `develop` 66f67f48), niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden` na `websocket.service.ts` i `ws-banner`; CR „Review: FE-169 + FE-170” 3,5/5 → „Re-review: FE-169 + FE-170” 4,5/5, poprawki N1–N3 naniesione; lint 0 błędów, format OK, 88 plików / 1283 testy; kryterium 5 (weryfikacja w przeglądarce) zweryfikowane 2026-11-25 (wspólnie z FE-171 AC5); założony 2026-11-14, tura 78; wynik BE-229 / CR „Review: BE-229”)
+**Czeka na BE:** brak (BE-229 ✅)
+**Blokuje:** brak; powiązane: FE-155 (backoff z jitterem — wspólna implementacja), BE-229 ✅, BE-175, BE-233
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (klient WS po zmianach serwera BE-229/BE-175; ten sam plik `websocket.service.ts` co FE-155; EPIC-32 jest zamknięty i dotyczy UX stanowiska agenta)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Po BE-229 serwer odrzuca niedozwolone SUBSCRIBE/SEND (`StompDestinationAuthorizationInterceptor`) odpowiedzią `ERROR` i ZAMYKA sesję. `core/services/websocket.service.ts` ma `reconnectDelay: 1000` (stały), więc klient, który subskrybuje zabronioną destynację (np. po zmianie roli agent → brak uprawnienia do `/topic/tenant/{id}/supervisor`), wpada w pętlę „połącz → ERROR → zamknięcie → po 1 s połącz” — 1 żądanie/s na sesję i spam WARN/metryk `ws.stomp.rejected` (alert BE-234/BE-183 będzie fałszywie wzbudzany). Ticket: (1) rozróżnić ERROR z autoryzacji od zerwania sieci i NIE ponawiać połączenia automatycznie (komunikat/stan „brak uprawnień do kanału”, wymuszenie odświeżenia profilu `GET /users/me` zamiast ślepego reconnectu); (2) dla pozostałych rozłączeń backoff wykładniczy z jitterem zamiast stałego 1 s.
+
+**Zakres:**
+- Obsługa ramki `ERROR` (`onStompError`): klasyfikacja po treści/nagłówku `message` (autoryzacja vs inne), zatrzymanie `reconnectDelay` (`deactivate`/`reconnectDelay = 0`) dla autoryzacji; ręczne wznowienie po zmianie sesji/roli (login, odświeżenie tokenu).
+- Backoff z jitterem: JEDNA implementacja wspólna z FE-155 — kto realizuje pierwszy, dostarcza funkcję backoffu, drugi ją reużywa (bez dublowania timerów; pamiętać o pingu obecności `/app/ping` z FE-164 ✅).
+- Subskrybować tylko destynacje dozwolone dla roli (AGENT nie subskrybuje `/topic/tenant/{id}/supervisor`) — przegląd subskrypcji po stronie klienta względem allow-listy z BE-229.
+- Teksty i18n pl/en/de/uk dla stanu „brak uprawnień do kanału”.
+
+**Kryteria akceptacji:**
+- [x] ERROR z autoryzacji nie powoduje automatycznego reconnectu (test: ramka `ERROR` → brak kolejnej próby `activate` w oknie > 5 s, stan widoczny dla UI)
+- [x] Zerwanie sieci (bez ERROR) → reconnect z backoffem wykładniczym + jitter, maks. 30 s, reset po sukcesie (test z fałszywym zegarem; wspólny z FE-155)
+- [x] Klient roli AGENT nie subskrybuje kanału supervisora (test serwisu/komponentu) — brak odrzuceń `ws.stomp.rejected{reason=foreign_*}` w normalnym użyciu
+- [x] Nowe teksty w 4 językach (parytet kluczy i18n), lint 0 błędów, format OK, `npm test` zielone (88 plików / 1283 testy)
+- [x] Weryfikacja w przeglądarce na local-demo: sztuczna próba zabronionej subskrypcji → jeden ERROR, brak pętli (zweryfikowane 2026-11-25, local-demo z develop 1586d3c3; wspólna weryfikacja z FE-171 AC5)
+
+**Ryzyka:** (R1) błędna klasyfikacja ERROR (zbyt szeroko → klient nie wraca po chwilowym błędzie brokera); (R2) rozjazd z FE-155 (dwa mechanizmy backoffu).
+**Nie wchodzi w zakres:** zmiany serwera (BE-229 ✅, BE-233), heartbeat i deduplikacja zdarzeń (FE-155).
+**Zależności:** `Zależy od` BE-229 ✅; `Blokuje` brak; follow-up: FE-171 (po BE-236); powiązane: FE-155, FE-170 ✅, BE-233, BE-234, BE-236.
+**Notatka wykonania (2026-11-14, tura 79):** `impeccable harden` na `core/services/websocket.service.ts` i komponencie `ws-banner`. (1) Backoff z equal jitter: 0,5–1 s, kolejne kroki rosną do 30 s, reset po sukcesie. (2) Stany `FORBIDDEN` i `SESSION_EXPIRED` po ramce ERROR z BE-229; klasyfikacja po tekście nagłówka `message` z `TODO(BE-236)` (stabilny nagłówek `code` → BE-236, usunięcie fallbacku → FE-171). (3) Jednorazowy refresh tokenu przy wygaśnięciu; `isDown` i `isTerminal`; guard klienta w closure (spóźnione callbacki zastąpionego klienta ignorowane); wake z `online` i `visibilitychange`; `resumeAfterRejection`. (4) `ws-banner` z akcjami retry i signIn oraz a11y (aria-live zależnie od rodzaju stanu); teksty i18n pl/en/de/uk. (5) `AuthService.refresh()` jako single-flight, wspólny z interceptorem. Poprawki z re-review N1–N3 naniesione. **Weryfikacja w przeglądarce (kryterium 5):** wykonana 2026-11-25 na local-demo z develop 1586d3c3, wspólnie z FE-171 AC5 — jeden ERROR `WS_FORBIDDEN`, stan terminalny, brak pętli reconnectu (szczegóły: PROGRESS.md, tura 80, dopisek 2026-11-25).
+
+### FE-170 – Usunięcie `ws.publish('/app/agent/status')` i mylącego komentarza w `agent-status.service.ts`
+
+**Typ:** Refactor / sprzątanie (frontend)
+**Priorytet:** Niski
+**Złożoność:** XS
+**Zależy od:** BE-229 ✅ (serwer cicho porzuca SEND na `/app/agent/status` i liczy `ws.stomp.dropped`)
+**Status:** ✅ Ukończone (2026-11-14, tura 79; gałąź `feature/epic33-ws-fanout-agent-exclusivity`, niezacommitowane; wykonawca `angular-frontend-expert`; CR „Review: FE-169 + FE-170” i „Re-review” — FE-170 bez uwag; lint 0 błędów, format OK, 88 plików / 1283 testy; założony 2026-11-14, tura 78; wynik BE-229) — odblokował usunięcie wyjątku legacy `/app/agent/status` w BE-234
+**Czeka na BE:** brak (BE-229 ✅)
+**Blokuje:** usunięcie wyjątku „legacy” `/app/agent/status` z allow-listy w `StompDestinationAuthorizationInterceptor` (po stronie BE — dopisek w BE-234)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (sprzątanie klienta WS po BE-229, razem z FE-155/FE-169; EPIC-32 zamknięty)
+**Wykonawca:** `angular-frontend-expert`
+
+**Opis:** `agent-status.service.ts` (ok. l. 293) wywołuje `ws.publish('/app/agent/status')` z komentarzem sugerującym, że backend przetwarza tę wiadomość — po usunięciu `@MessageMapping` handler nie istnieje (BE-229 usunął też no-op `@SubscribeMapping`), a po BE-229 ramka jest cicho porzucana (licznik `ws.stomp.dropped`) tylko dlatego, że allow-lista zawiera tymczasowy wyjątek „legacy”. Status agenta zmienia się wyłącznie przez REST (`PUT /users/me/status`) i zdarzenia serwera.
+
+**Zakres:** usunąć wywołanie `ws.publish('/app/agent/status')` i mylący komentarz; sprawdzić grepem inne publikacje na nieistniejące destynacje `/app/*` (dozwolone tylko `/app/ping`); test serwisu (brak publikacji WS przy zmianie statusu).
+
+**Kryteria akceptacji:**
+- [x] Brak `ws.publish('/app/agent/status')` i komentarza o przetwarzaniu przez backend w `agent-status.service.ts`
+- [x] `grep` po `frontend/src` nie znajduje publikacji na destynacje `/app/*` inne niż `/app/ping`
+- [x] Zmiana statusu agenta działa jak dotąd (REST + zdarzenie `agent.status.changed`); test jednostkowy zielony
+- [x] Lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) ukryta zależność od starej publikacji (np. testy e2e) — sprawdzić grepem i testami.
+**Nie wchodzi w zakres:** zmiany allow-listy po stronie BE (po FE-170 — BE-234), backoff/jitter (FE-155/FE-169).
+**Zależności:** `Zależy od` BE-229 ✅; `Blokuje` (po stronie BE) usunięcie wyjątku legacy — BE-234 (odblokowane w turze 79); powiązane: FE-169 ✅, FE-155.
+**Notatka wykonania (2026-11-14, tura 79):** usunięty `ws.publish('/app/agent/status')` i mylący komentarz w `agent-status.service.ts`; status agenta zmienia się wyłącznie przez REST i zdarzenia serwera. Po FE-170 ✅ BE-234 może usunąć tymczasowy wyjątek legacy z allow-listy.
+
+### FE-171 – Klient WS czyta natywny nagłówek `headers['code']` ramki STOMP ERROR zamiast podciągów `message`; usunięcie fallbacku po okresie przejściowym
+
+**Typ:** Refactor / Hardening (frontend, WebSocket)
+**Priorytet:** Średni
+**Złożoność:** S
+**Zależy od:** BE-236 ✅, FE-169 ✅
+**Status:** ✅ Ukończone (2026-11-19, tura 80; gałąź `feature/epic33-ivr-plugins-ws-error-code`, niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`; CR „Review/Re-review: FE-171” w `CR-FRONTEND.md` 4/5 → 4,5/5, nity; `/verify`: lint 0 błędów, format OK, 88 plików / 1296 testów; Z JAWNYM ODSTĘPSTWEM: kryterium 3 (usunięcie fallbacku) odroczone → FE-172; AC5 w przeglądarce zweryfikowane 2026-11-25) (założony 2026-11-14, tura 79; źródło: CR-FRONTEND.md „Review: FE-169 + FE-170” i „Re-review: FE-169 + FE-170”, 2026-11-14, punkty „klasyfikacja / BE-236” i N5)
+**Czeka na BE:** BE-236 ✅ (stabilny nagłówek `code` w ramce ERROR: `WS_FORBIDDEN`, `WS_NO_SESSION`, `WS_TOKEN_MISSING`, `WS_TOKEN_EXPIRED`, `WS_TOKEN_INVALID`, `WS_INTERNAL`)
+**Blokuje:** FE-172
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (klient WS; ten sam plik `websocket.service.ts` co FE-155/FE-169)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** FE-169 ✅ klasyfikuje ramkę ERROR (autoryzacja vs inne, wygaśnięcie tokenu) po podciągach tekstu `message` (z `TODO(BE-236)`), w tym szerokim podciągu „claim” (nit N5). Po BE-236 serwer dołącza natywny nagłówek `code`; klient ma go czytać i przestać zależeć od brzmienia komunikatów.
+
+**Zakres:** w `core/services/websocket.service.ts` (`onStompError`) mapować `headers['code']` na stany `FORBIDDEN` / `SESSION_EXPIRED` / pozostałe; fallback po tekście `message` zostaje na okres przejściowy (rolling deploy ze starym backendem), po czym zostaje usunięty razem z podciągiem „claim” i `TODO(BE-236)`; testy serwisu dla każdego kodu; brak zmian tekstów i18n.
+
+**Kryteria akceptacji:**
+- [x] `headers['code']` jest podstawą klasyfikacji: `WS_FORBIDDEN` → `FORBIDDEN`, `WS_TOKEN_EXPIRED`/`WS_TOKEN_INVALID`/`WS_TOKEN_MISSING`/`WS_NO_SESSION` → ścieżka sesji (refresh/`SESSION_EXPIRED`), `WS_INTERNAL` → zwykły reconnect z backoffem; test na każdy kod
+- [x] Brak `code` w ramce (stary backend) → fallback po `message` zachowuje dotychczasowe zachowanie (test), dopóki fallback istnieje
+- [ ] Po okresie przejściowym fallback po tekście `message`, podciąg „claim” i `TODO(BE-236)` usunięte; grep po `frontend/src` nie znajduje podciągów komunikatów w klasyfikacji
+- [x] Lint 0 błędów, format OK, `npm test` zielone
+- [x] Weryfikacja w przeglądarce na local-demo: zabroniona subskrypcja → jeden ERROR z `code`, brak pętli (razem z weryfikacją FE-169 AC5) (zweryfikowane 2026-11-25, local-demo z develop 1586d3c3)
+
+**Ryzyka:** (R1) usunięcie fallbacku przed wdrożeniem BE-236 na wszystkich instancjach → źle sklasyfikowane ERROR (pętla reconnectu); termin usunięcia ustalić po wdrożeniu BE-236.
+**Nie wchodzi w zakres:** zmiany serwera (BE-236), heartbeat i deduplikacja (FE-155).
+**Zależności:** `Zależy od` BE-236 ✅, FE-169 ✅; `Blokuje` FE-172; powiązane: FE-155, BE-229 ✅, BE-236 N1.
+**Notatka wykonania (2026-11-19, tura 80):** `impeccable harden` na `core/services/websocket.service.ts`: klasyfikacja ramki STOMP ERROR po `headers['code']` — `WS_FORBIDDEN` → `FORBIDDEN`; `WS_TOKEN_*` → ścieżka sesji; `WS_NO_SESSION`, `WS_INTERNAL` i kod nieznany → `OTHER`/reconnect z backoffem; pusty `code` = brak kodu; `Object.hasOwn` na nagłówkach, jednorazowy warn nieznanego kodu (limit 32), log `code`. Fallback po `message` WYŁĄCZNIE dla ramek bez `code`; usunięty szeroki podciąg „claim”; `TODO(BE-236)` → `TODO(FE-172)`. **KRYTERIUM 3 (usunięcie fallbacku) ODROCZONE** do wdrożenia BE-236 na wszystkich instancjach (R1 ticketu) — ticket zamknięty z jawnym odstępstwem, usunięcie w FE-172. **AC5 (przeglądarka, local-demo)** zweryfikowane 2026-11-25 (razem z AC5 FE-169; local-demo z develop 1586d3c3).
+
+### FE-172 – Usunięcie fallbacku po tekście `message` w klasyfikacji ramki STOMP ERROR (`websocket.service.ts`) po wdrożeniu BE-236 na wszystkich instancjach
+
+**Typ:** Refactor / Hardening (frontend, WebSocket)
+**Priorytet:** Średni
+**Złożoność:** S
+**Zależy od:** FE-171 ✅, BE-236 ✅ (SPEŁNIONY — WARUNEK OPERACYJNY: BE-236 wdrożony na WSZYSTKICH instancjach backendu — brak starych replik bez nagłówka `code`)
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-11-19, tura 80; źródło: odroczone kryterium 3 FE-171 oraz CR-FRONTEND.md „Review/Re-review: FE-171”; wykonanie na gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany zmerge'owane do `develop` (PR #91, merge 968a3b38); wykonawca `angular-frontend-expert` + `impeccable harden`; CR-FRONTEND.md: Review 4/5 → Re-review 5/5; `/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy; AC weryfikacji w przeglądarce zweryfikowane 2026-12-05 na local-demo z develop 38e4206b; zmerge'owane do `develop` w PR #91, merge 968a3b38)
+**Blokuje:** brak; powiązane: FE-171 ✅, BE-236 ✅ (follow-up N1 po stronie BE), FE-169 ✅, FE-155
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (klient WS; ten sam plik `websocket.service.ts`)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** FE-171 ✅ klasyfikuje ramkę ERROR po `headers['code']`, ale zachował fallback po tekście `message` dla ramek bez `code` (rolling deploy ze starym backendem). Po wdrożeniu BE-236 na wszystkich instancjach fallback jest martwym kodem i utrwala zależność od brzmienia komunikatów.
+
+**Zakres:** w `core/services/websocket.service.ts` usunąć fallback po `message` i `TODO(FE-172)`; ramka bez `code` → `OTHER`/reconnect z backoffem (zachowanie bezpieczne, bez pętli); testy: usunięcie przypadków fallbacku, test „brak `code` → reconnect z backoffem”; razem z tym, po stronie BE (BE-236 N1): zastąpić echo `e.getMessage()` JWT w nagłówku `message` stałym tekstem (drobna zmiana BE w tym samym wydaniu lub osobny ticket BE nadany przy realizacji).
+
+**Kryteria akceptacji:**
+- [x] Potwierdzone (notatka w tickecie), że BE-236 działa na wszystkich instancjach środowiska docelowego — local-demo: jedna instancja z BE-236; produkcja: BE-236 jest od dawna na `develop`, przed wydaniem FE musi działać na wszystkich instancjach
+- [x] Fallback po tekście `message` i `TODO(FE-172)` usunięte; grep po `frontend/src` nie znajduje podciągów komunikatów w klasyfikacji
+- [x] Ramka ERROR bez `code` → reconnect z backoffem, bez pętli (test)
+- [x] BE-236 N1: `message` z JWT zastąpiony stałą (test regresji po stronie BE)
+- [x] Lint 0 błędów, format OK, `npm test` zielone
+- [x] Weryfikacja w przeglądarce na local-demo: zabroniona subskrypcja → jeden ERROR z `code`, brak pętli (razem z AC5 FE-169/FE-171) (zweryfikowane 2026-12-05, local-demo z develop 38e4206b)
+
+**Ryzyka:** (R1) usunięcie fallbacku przed wdrożeniem BE-236 na wszystkich instancjach → źle sklasyfikowane ERROR (pętla reconnectu); (R2) zmiana `message` po stronie BE nie może wyprzedzać FE bez fallbacku.
+**Nie wchodzi w zakres:** heartbeat i deduplikacja (FE-155), zmiany kodów (BE-236).
+**Zależności:** `Zależy od` FE-171 ✅, BE-236 ✅; `Blokuje` brak; powiązane: FE-169 ✅, FE-155, FE-182 ✅ (ten sam plik `websocket.service.ts`, wspólna ścieżka `handleStompError`), BE-268 ✅ (BE-236 N1 zrealizowane po stronie BE).
+**Notatka wykonania (2026-12-04, gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany zmerge'owane do `develop` (PR #91, merge 968a3b38); wykonawca `angular-frontend-expert` + `impeccable harden`):**
+- Usunięty fallback po tekście `message` oraz `TODO(FE-172)` w `core/services/websocket.service.ts`; ramka ERROR bez `code` → OTHER i reconnect z backoffem, bez pętli.
+- **Warunek operacyjny:** local-demo ma jedną instancję z BE-236. Przy wdrożeniu produkcyjnym BE-236 musi działać na wszystkich instancjach przed wydaniem frontendu — spełnione, BE-236 jest od dawna na `develop`.
+- **BE-236 N1** (stały `message` w ramce ERROR, komunikat parsera tylko w logu) zrealizowany po stronie BE w BE-268 w tej samej gałęzi.
+- **Testy:** spec WS — 86 testów (usunięte przypadki fallbacku, test „brak `code` → reconnect z backoffem”).
+- **Review (CR-FRONTEND.md):** Review 4/5 → Re-review 5/5.
+- **`/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy.**
+- **Merge:** zmerge'owane do `develop` w PR #91 (merge 968a3b38) wraz z BE-268, BE-271, FE-182; local-demo przebudowane z `develop` 38e4206b (po PR #92) 2026-12-05 — akcja po merge wykonana.
+- **Weryfikacja w przeglądarce (2026-12-05, local-demo z `develop` 38e4206b):** headless Chromium (Playwright, izolowany profil), logowanie formularzem jako ADMIN tenanta KMN, 1366×768, przez nginx `http://localhost`; skrypt wstrzyknięty przed logowaniem opakowuje `window.WebSocket` (podmiana destynacji SUBSCRIBE `/topic/user/<własny id>/events` na temat innego użytkownika, log ramek i zdarzeń close); obserwacja 45 s na scenariusz. Wyniki: (1) baseline — 1 połączenie `/ws-native`, CONNECTED, 3 × SUBSCRIBE + `/app/ping`, MESSAGE przychodzą, 0 ramek ERROR; (2) zabroniona subskrypcja — dokładnie 1 ramka ERROR z `code: WS_FORBIDDEN` i stałym `message` „Brak uprawnień do wskazanej destynacji STOMP”, klient wysyła DISCONNECT, serwer zamyka WebSocket kodem 1002 z `reason` = `WS_FORBIDDEN` (BE-268), 1 próba połączenia w 45 s (brak reconnectu/pętli), w konsoli jeden wpis `[WS] STOMP error: WS_FORBIDDEN …`, baner „Brak uprawnień do kanału czasu rzeczywistego – odśwież stronę lub skontaktuj się z administratorem”; (3) zgubiona ramka ERROR (FE-182) — ramka odrzucona po stronie klienta przed stompjs, klient klasyfikuje kod z samego `reason` zamknięcia (`WS_FORBIDDEN`, 1002) → ten sam stan FORBIDDEN i ten sam baner, 1 próba połączenia w 45 s, brak reconnectu i podwójnej obsługi. Zamyka ostatnie otwarte AC FE-172 (razem z AC5 FE-169/FE-171).
+
+### FE-173 – Klient WS po BE-233: obsługa zamknięcia sesji przez serwer (komunikat, reconnect), `refresh()` odporny na błędy sieci/5xx, bez toastu 403 z `/auth/refresh`
+
+**Typ:** Feature / Hardening (frontend, WebSocket)
+**Priorytet:** Niski/Średni
+**Złożoność:** S/M
+**Zależy od:** BE-233 ✅ (serwer zamyka sesje ramką ERROR `WS_TOKEN_INVALID` / `WS_TOKEN_EXPIRED`), FE-171 ✅ (klasyfikacja po `headers['code']`), FE-169 ✅ (stany `FORBIDDEN`/`SESSION_EXPIRED`, backoff)
+**Status:** ✅ Ukończone (2026-11-26, tura 82; gałąź `feature/epic33-ws-session-hardening-hmac` (z `develop` f31fb73a), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`; CR-FRONTEND.md „Review: FE-173” 3,5/5 → „Re-review: FE-173” 4,5/5 → „Re-review 2: FE-173” 5/5; `/verify` FE: lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90 plików / 1338 testów; kryterium weryfikacji w przeglądarce ZAMKNIĘTE 2026-11-28 (local-demo przebudowane z gałęzi tury 82); dopisek 2026-11-28: `POST /auth/logout` z `SKIP_ERROR_TOAST` (CR-FRONTEND.md „Review: logout bez toastu (FE-173 follow-up)” 4,5/5, nity poprawione; testy 1338); założony 2026-11-25, tura 81; źródło: CR-BACKEND.md „Review: BE-233” (D7, FE-173) i „Re-review: BE-233” (sekcja „FE po odmowie refresh”, punkt 10 „Punkty do BE-249”))
+**Blokuje:** brak; follow-upy (tura 82): FE-174 (R5 + N-C), FE-175 (R3/R-B), FE-176 (N6 + N8); powiązane: BE-233 ✅, BE-249 ✅ (kontrakt kodów — klient bez nowych kodów STOMP; poprawka 401 zamiast 403 dla unieważnionego tokenu zrealizowana w BE-249, nit po stronie BE → BE-257), FE-172, FE-155, FE-169 ✅, FE-171 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (klient WS; ten sam plik `websocket.service.ts`)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden` (komunikaty: `clarify`)
+
+**Opis:** BE-233 ✅ zamyka sesje WS po stronie serwera (logout, dezaktywacja, zmiana roli, reset hasła, dezaktywacja tenanta, wygaśnięcie tokenu co ~15 min, twardy limit 12 h) ramką ERROR z kodem `WS_TOKEN_INVALID` lub `WS_TOKEN_EXPIRED`. Klient obsługuje to już ogólnie (jeden `auth.refresh()` + reconnect, `SESSION_EXPIRED` przy drugim błędzie), ale CR wskazał luki UX i odporności:
+1. `auth.service.ts` `refresh()` wylogowuje przy KAŻDYM błędzie — także przy błędzie sieci/5xx; chwilowa awaria w momencie wygaśnięcia tokenu (teraz co 15 min na sesję przez WS) wyrzuca użytkownika. Wylogowanie tylko przy 401/403, przy błędzie sieci/5xx — ponowienie z backoffem.
+2. Odpowiedź 403 z `/auth/refresh` przechodzi przez `error-handler.interceptor` (brak `SKIP_ERROR_TOAST` dla refresh) — użytkownik widzi toast „brak uprawnień” tuż przed przekierowaniem na login; ustawić `SKIP_ERROR_TOAST` dla `/auth/refresh`.
+3. Komunikat dla użytkownika po zamknięciu sesji z powodu wylogowania/dezaktywacji/limitu (zamiast cichego `SESSION_EXPIRED`); reconnect po zamknięciu z powodu wygaśnięcia tokenu/limitu bez widocznego bannera (agent nie powinien widzieć „rozłączono” co 15 min).
+4. Jitter reconnectu po masowym zamknięciu (burza reconnectów po zamknięciu tenanta/deployu; zgodnie z FE-169 equal jitter — sprawdzić, czy wystarcza przy PT30S po stronie BE).
+5. Jeśli BE-249 wprowadzi nowy kod (`WS_SESSION_REVOKED`): klient musi go znać PRZED wdrożeniem BE (kolejność FE → BE); nieznany kod → traktowany jak `OTHER`/`WS_INTERNAL`.
+
+**Kryteria akceptacji:**
+- [x] Błąd przejściowy z `/auth/refresh` (0, 408, 429, 5xx, timeout) NIE wylogowuje (ponowienie 2× z backoffem); odmowa (401, 403, pozostałe 4xx, brak tokenu) → jeden komunikat `auth.sessionEnded` i logout (testy)
+- [x] `/auth/refresh` ma `SKIP_ERROR_TOAST` — brak toastu „brak uprawnień” przy odmowie (test interceptora)
+- [x] Zamknięcie sesji z `WS_TOKEN_EXPIRED` (wygaśnięcie/limit) → cichy refresh + reconnect bez banera (`renewingSession` ukrywa baner offline); `WS_TOKEN_INVALID` po odmowie refresh → komunikat i `SESSION_EXPIRED` bez pętli (limit 5 prób odnowienia, loop guard 30 s; testy)
+- [x] Brak burzy reconnectów: jitter 0–3 s przed refresh potwierdzony testem z fałszywym zegarem
+- [x] Lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` zielone (90 plików / 1338 testów)
+- [x] `POST /auth/logout` z `SKIP_ERROR_TOAST` — brak dodatkowego toastu przy odrzuconym logout (dopisek 2026-11-28; testy 1338)
+- [x] Weryfikacja w przeglądarce na local-demo (2026-11-28, dwie karty ADMIN, osobne `sid`): logout per urządzenie, logout-all, zmiana hasła → jeden komunikat `sessionEnded` + logout, bez pętli i bez „Access denied” (po poprawce 401 w BE-249); awaria backendu ~70 s → baner „Connection lost”, brak wylogowania i refresh, 5 prób reconnect z rosnącym odstępem, po starcie backendu ponowne CONNECTED
+
+**Zrealizowano (2026-11-26, tura 82):** `refresh()` — przejściowe: 0, 408, 429, 5xx, timeout (retry 2× z backoffem); odmowa: 401, 403, pozostałe 4xx, brak tokenu → jeden komunikat `auth.sessionEnded` i logout; `SKIP_ERROR_TOAST` na `/auth/refresh`; kolejka interceptora z wynikiem rundy (`ReplaySubject` per runda, refresh niezależny od inicjatora); `sessionGeneration` (po logout brak zapisu tokenów i brak komunikatu); WS: jitter 0–3 s przed refresh, reconnect dopiero po udanym refresh, limit 5 prób odnowienia, loop guard 30 s, `renewingSession` ukrywa baner offline; bez nowych kodów STOMP. **Dopisek (2026-11-28):** w weryfikacji przeglądarkowej wykryto, że REST z unieważnionym tokenem dostawał 403 zamiast 401 (front po logout-all zostawał „zalogowany” z toastem „Access denied”) — poprawka po stronie BE w BE-249 ✅ (`UnauthorizedResponseWriter`, 401 `ProblemDetail`, `WWW-Authenticate: Bearer`); w FE: `POST /auth/logout` z `SKIP_ERROR_TOAST`. Po poprawce: REST 401 → refresh 401 → logout 401 → jeden komunikat „Session ended”. `/verify` FE: lint 0 błędów (10 istniejących ostrzeżeń), format OK, 90 plików / 1338 testów. Follow-upy → FE-174 (R5: refresh blokuje interceptor do ~40 s; N-C: najgorszy czas do `SESSION_EXPIRED` to kilka minut), FE-175 (R3/R-B: AuthGuard bez komunikatu przy błędzie przejściowym), FE-176 (N6 i N8: komunikat bez rozróżnienia przyczyny, powiązane z FE-172).
+
+**Ryzyka:** (R1) zbyt łagodny `refresh()` może maskować realne unieważnienie sesji — wylogowanie nadal przy 401/403; (R2) zmiana kodów po stronie BE (BE-249) wymaga kolejności FE → BE.
+**Nie wchodzi w zakres:** usunięcie fallbacku `message` (FE-172), heartbeat/deduplikacja (FE-155), zmiany serwera (BE-249).
+**Zależności:** `Zależy od` BE-233 ✅, FE-171 ✅, FE-169 ✅ (wszystkie spełnione); weryfikacja w przeglądarce wykonana 2026-11-28 (po wdrożeniu BE-249 ✅ na local-demo; poprawka 401 w BE-249 ✅, nit po stronie BE: BE-257); `Blokuje` brak; follow-upy: FE-174, FE-175, FE-176; powiązane: BE-249 ✅, FE-172, FE-155.
+
+### FE-174 – Klient WS/auth: ograniczenie blokowania interceptora przez `refresh()` (do ~40 s) i skrócenie najgorszego czasu do `SESSION_EXPIRED`
+
+**Typ:** Hardening (frontend, auth / WebSocket)
+**Priorytet:** Niski/Średni
+**Złożoność:** S
+**Zależy od:** FE-173 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-26, tura 82; źródło: CR-FRONTEND.md „Re-review: FE-173” / „Re-review 2: FE-173” — R5, N-C)
+**Blokuje:** brak; powiązane: FE-173 ✅, BE-249 ✅, FE-155, FE-175, FE-176
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (klient WS)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** (R5) `refresh()` z retry 2× i backoffem blokuje kolejkę interceptora do ok. 40 s — żądania HTTP czekają na wynik rundy. (N-C) Najgorszy czas do `SESSION_EXPIRED` (retry `refresh()` + do 5 prób odnowienia sesji WS + loop guard 30 s) sięga kilku minut. Ocenić i skrócić (limit czasu oczekiwania żądań w kolejce, budżet czasu rundy) bez utraty odporności na błędy przejściowe z FE-173.
+
+**Kryteria akceptacji:**
+- [ ] Żądania w kolejce interceptora nie czekają na refresh dłużej niż ustalony budżet (test z fałszywym zegarem)
+- [ ] Najgorszy czas do `SESSION_EXPIRED` zmierzony testem i udokumentowany w tickecie/komentarzu
+- [ ] Brak regresji FE-173 (testy `refresh()`, interceptora, WS)
+- [ ] Lint 0 błędów, format OK, `npm test` zielone
+
+**Nie wchodzi w zakres:** komunikaty (FE-176), AuthGuard (FE-175), heartbeat/deduplikacja (FE-155).
+**Zależności:** `Zależy od` FE-173 ✅; `Blokuje` brak; powiązane: BE-249 ✅, FE-155, FE-175, FE-176.
+
+### FE-175 – AuthGuard: komunikat dla użytkownika przy błędzie przejściowym `refresh()` (R3/R-B)
+
+**Typ:** Hardening / UX (frontend, auth)
+**Priorytet:** Niski/Średni
+**Złożoność:** S
+**Zależy od:** FE-173 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-26, tura 82; źródło: CR-FRONTEND.md „Re-review: FE-173” — R3, R-B)
+**Blokuje:** brak; powiązane: FE-173 ✅, FE-174, FE-176
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (klient WS)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`
+
+**Opis:** Gdy `AuthGuard` wywoła `refresh()` i trafi na błąd przejściowy (0, 408, 429, 5xx, timeout), użytkownik nie dostaje komunikatu (nawigacja jest wstrzymana/odrzucona bez informacji). Dodać czytelny komunikat i możliwość ponowienia, spójny z `auth.sessionEnded` z FE-173.
+
+**Kryteria akceptacji:**
+- [ ] Błąd przejściowy w guardzie → komunikat (i18n pl/en/de/uk) bez wylogowania
+- [ ] Odmowa (401/403) nadal → jeden komunikat `auth.sessionEnded` i logout (bez duplikatu)
+- [ ] Testy guardu; lint 0 błędów, format OK, `npm test` zielone
+
+**Nie wchodzi w zakres:** budżet czasu refresh (FE-174), rozróżnienie przyczyn (FE-176).
+**Zależności:** `Zależy od` FE-173 ✅; `Blokuje` brak; powiązane: FE-174, FE-176.
+
+### FE-176 – Komunikat po zamknięciu sesji z rozróżnieniem przyczyny (N6, N8)
+
+**Typ:** UX (frontend, auth / WebSocket)
+**Priorytet:** Niski
+**Złożoność:** S
+**Zależy od:** FE-173 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-11-26, tura 82; źródło: CR-FRONTEND.md „Re-review: FE-173” — N6, N8)
+**Blokuje:** brak; powiązane: FE-173 ✅, FE-172 ✅ (fallback po `message`), BE-249 ✅, FE-174, FE-175
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (klient WS)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify`
+
+**Opis:** Komunikat `auth.sessionEnded` jest ogólny — nie rozróżnia przyczyny (wylogowanie na innym urządzeniu, zmiana hasła, dezaktywacja, limit sesji). Dziś klient nie dostaje od BE dedykowanych kodów; rozróżnienie wymaga albo nowego kodu STOMP (kolejność wdrożenia FE → BE), albo dodatkowego pola. Powiązane z FE-172 (usunięcie fallbacku po `message`).
+
+**Kryteria akceptacji:**
+- [ ] Decyzja: źródło informacji o przyczynie (nowy kod BE vs. kontekst klienta) zapisana w tickecie
+- [ ] Komunikaty per przyczyna (i18n pl/en/de/uk); nieznany kod → komunikat ogólny
+- [ ] Lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) nowy kod STOMP wymaga kolejności FE → BE i ewentualnie nowego ticketu BE.
+**Nie wchodzi w zakres:** budżet czasu (FE-174), AuthGuard (FE-175), usunięcie fallbacku `message` (FE-172).
+**Zależności:** `Zależy od` FE-173 ✅; `Blokuje` brak; powiązane: FE-172 ✅, BE-249 ✅, FE-174, FE-175.
+
+### FE-177 – Lista wtyczek: przyczyna DEGRADED przy badge (`degradedReason`) i obsługa 409 kwarantanny przy enable/rollback
+
+**Typ:** UX (frontend, zarządzanie wtyczkami)
+**Priorytet:** Niski/Średni
+**Złożoność:** S
+**Zależy od:** BE-245 ✅, BE-246 ✅ (DTO `degradedReason` z DB-103 ✅/V153)
+**Status:** ⬜ Do zrobienia (założony 2026-11-28, tura 83; źródło: CR-BACKEND.md „degraded_reason” i „Re-review BE-244”)
+**Blokuje:** brak; powiązane: BE-244 ✅ (409 kwarantanny), BE-245 ✅, BE-246 ✅, DB-103 ✅, BE-258 (N-G: treść 409)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (UI wtyczek)
+**Wykonawca:** `angular-frontend-expert` + `impeccable clarify` (ścieżka: komponent listy wtyczek tenanta/admina)
+
+**Opis:** Backend rozróżnia przyczyny stanu `DEGRADED` (`degradedReason`: `CIRCUIT_OPEN` — obwód otwarty po awariach, `CONFIG_LOAD_FAILED` — nieudany load po zmianie konfiguracji) oraz zwraca 409 przy `enable`/rollback instalacji w kwarantannie po timeoucie `onActivate`/`onDeactivate`. UI nie pokazuje ani przyczyny, ani sensownego komunikatu.
+
+**Kryteria akceptacji:**
+- [ ] Badge DEGRADED na liście wtyczek pokazuje przyczynę (tekst/tooltip, i18n pl/en/de/uk) wg `degradedReason`; nieznana/brak wartości → komunikat ogólny
+- [ ] 409 kwarantanny przy `enable`/rollback → czytelny komunikat (bez surowego błędu HTTP, bez globalnego toastu duplikującego), wskazujący, że wtyczka jest chwilowo zablokowana i kiedy spróbować ponownie
+- [ ] Dostępność (a11y): przyczyna dostępna nie tylko kolorem
+- [ ] Komunikaty 422 `plugin-activation-failed` / `plugin-activation-refused` (backend zwraca je od poprawki z 2026-11-28, BE-246) są pokazywane przez globalny interceptor (jeden toast z `detail`); rozważyć mapowanie `type` (a docelowo `reason` z BE-260) na klucze Transloco pl/en/de/uk zamiast polskiego `detail` z serwera, bez zdublowanego toastu
+- [ ] Nieblokujące follow-upy z re-review FE (CR-FRONTEND 4,5/5, poprawka przełącznika wtyczek): N1 usunąć nieużywane klucze i18n `supervisor.settings.plugins.errorToggle` / `errorRollback` (pl/en/de/uk); N2 `disabled` na sfokusowanym przełączniku odbiera fokus klawiaturze w trakcie żądania — przywrócić `focus()` po zakończeniu albo użyć `aria-disabled`; N3 spec nadpisuje `HTMLDialogElement.prototype.showModal/close` bez przywracania — `vi.spyOn` + restore; N4 dodać testy błędów 403 i status 0; N6 zbędne `clip` przy `clip-path` w stylu visually-hidden
+- [ ] Testy komponentu/serwisu; lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) kształt treści 409 może się zmienić w BE-258 (N-G) — opierać się na kodzie błędu, nie na tekście.
+**Nie wchodzi w zakres:** zmiany BE/DB, runbook (BE-258).
+**Zależności:** `Zależy od` BE-245 ✅, BE-246 ✅; `Blokuje` brak; powiązane: BE-244 ✅, DB-103 ✅, BE-258, DB-104, BE-260 (`reason` w ProblemDetail aktywacji).
+**Nota (poprawka po turze 83, 2026-11-28, gałąź `fix/plugin-jar-checksum-verify`):** przy regresji BE-246 poprawiono też FE bez osobnego ticketu — przełącznik włączania wtyczki wraca do stanu z modelu po błędzie enable/disable (natywny checkbox + OnPush); błędy enable/disable/rollback pokazuje tylko globalny interceptor (jeden toast z `detail`), usunięto zdublowaną logikę; ukryty input przełącznika z pełnym wzorcem visually-hidden + widoczny focus (koniec przesunięcia strony po toastach). CR-FRONTEND 3,5/5 (W1–W2 poprawione) → 4,5/5 (W1–W2 zamknięte, bez blokerów); `/verify` FE: lint 0 błędów, format OK, 1348 testów. Status FE-177 bez zmian (⬜).
+
+### FE-178 – Callbacki: obsługa statusu `FAILED` (agent i supervisor): typy, badge, i18n, filtr
+
+**Typ:** Feature / Hardening (Frontend, widoki callbacków)
+**Priorytet:** P2 (Should Have)
+**Złożoność:** S
+**Zależy od:** BE-237 ✅, DB-105 ✅
+**Status:** ✅ Ukończone (2026-12-03, poprawka po turze 83; gałąź `feature/fe-178-callback-failed-status` (z `develop` 706d3f92, po merge PR #82), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden` + `clarify`; CR „Review/Re-review: FE-178” w `CR-FRONTEND.md` 4/5 → 4,5/5, brak must-fix; `/verify`: FE lint 0 błędów (10 ostrzeżeń sprzed zmiany), format OK, 94 pliki / 1382 testy zielone, build OK; 4314 testów BE zielonych) (założony 2026-12-03, poprawka po turze 83, BE-237; źródło: notatka wykonania BE-237 i CR-BACKEND — status `FAILED` jest od BE-237 zapisywany przez reaper/executor, a UI znało tylko `PENDING|PROCESSING|COMPLETED|CANCELLED`)
+**Blokuje:** brak; powiązane: BE-237 ✅, DB-105 ✅, BE-265 ✅, FE-179 ✅ (nieudane ładowanie chunka zaobserwowano przy teście FE-178)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (spójnie z FE-177 i BE-237; widoki callbacków nie mają osobnego epiku w tej sekcji)
+**Wykonawca:** `angular-frontend-expert` + `impeccable` (polecenia: `harden` dla zbioru statusów i i18n, `clarify` dla etykiet; ścieżki: `frontend/src/app/features/agent/` i `frontend/src/app/features/supervisor/pages/callbacks/`)
+
+**Opis:** Od BE-237 callback zawieszony w `PROCESSING` bez kontaktu (oraz błąd telefonii w executorze) kończy ze statusem `FAILED` (CHECK dopuszczony w V154/DB-105). Filtr statusu w API to swobodny String, więc backend nie zmienia kontraktu, ale UI traktuje status jako zamknięty zbiór: lista z `FAILED` pokaże surową wartość lub zepsuty badge, a supervisor nie ma jak przefiltrować nieudanych oddzwonień.
+
+**Zakres:**
+- Typy statusu w `frontend/src/app/features/agent/models/callback.model.ts` (l. 13, 19, 50): dodać `'FAILED'`; rzutowania w `agent-callbacks-page.component.ts:71` i `supervisor-callbacks-page.component.ts:104` zastąpić wspólnym typem.
+- Etykieta/badge dla `FAILED` (kolor + tekst/ikona, nie tylko kolor) i klucze i18n pl/en/de/uk wraz z testem parytetu kluczy.
+- Opcja filtra `FAILED` na listach agenta i supervisora.
+- Weryfikacja, że lista, sortowanie i akcje nie zakładają zamkniętego zbioru statusów (nieznany status → neutralny badge z surową wartością, bez wyjątku); akcje edycji/anulowania niedostępne dla `FAILED`.
+- „Zaplanuj ponownie” dla `FAILED` (supervisor): POZA ZAKRESEM — backend nie ma endpointu zmiany terminu dla innych statusów niż PENDING (`PUT /api/dialer/callbacks/{id}` → HTTP 409); obecnie supervisor planuje nowy callback ręcznie (`POST /api/dialer/callbacks`). Jeśli produkt tego zechce — osobny ticket BE + FE.
+
+**Kryteria akceptacji:**
+- [x] Modele i komponenty list (agent i supervisor) akceptują `FAILED` bez rzutowań na zamknięty zbiór; nieznany status nie psuje listy
+- [x] Badge/etykieta `FAILED` z tekstem (a11y: nie tylko kolor) oraz tłumaczenia pl/en/de/uk; test parytetu kluczy i18n zielony
+- [x] Filtr statusu oferuje `FAILED` na obu listach i przekazuje go do API
+- [x] Brak akcji edycji/anulowania/przełożenia dla `FAILED` (spójnie z backendem: 409)
+- [x] Testy komponentów/serwisu; lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) rozjazd nazw statusów z backendem — źródłem prawdy jest `ScheduledCallbackResponse`/Javadoc dopisany w BE-237; (R2) brak endpointu ponownego zaplanowania może wymagać decyzji produktowej.
+**Nie wchodzi w zakres:** zmiany BE/DB, „zaplanuj ponownie” dla `FAILED` (jw.), luka COMPLETED po stronie BE (BE-265 ✅, zamknięta 2026-12-03).
+**Zależności:** `Zależy od` BE-237 ✅ (spełnione), DB-105 ✅ (spełnione); `Blokuje` brak; powiązane: BE-265 (✅ 2026-12-03; luka COMPLETED po stronie BE, bez wpływu na UI), BE-237 ✅, DB-105 ✅ (źródło statusu `FAILED`), FE-177 (ten sam epik, osobny obszar UI), FE-179 (⬜; problem z ładowaniem chunka zaobserwowany przy teście FE-178 na local-demo).
+**Notatka wykonania (2026-12-03, poprawka po turze 83, FE-178):** gałąź `feature/fe-178-callback-failed-status` (z `develop` 706d3f92, po merge PR #82), zmiany niezacommitowane.
+- **Model `callback.model.ts`:** `CALLBACK_STATUSES` i typ `CallbackStatus` (PENDING/PROCESSING/COMPLETED/CANCELLED/FAILED); `CallbackStatusWire = CallbackStatus | (string & {})` dla odpowiedzi API (uczciwy wobec nieznanych wartości), parametry filtra mają zamknięty `CallbackStatus`; funkcje pomocnicze `isCallbackStatus`, `callbackStatusBadgeClass`, `callbackStatusLabel`, `isCallbackEditable` (typowana stała `EDITABLE_CALLBACK_STATUS`).
+- **Strony agenta i supervisora:** rzutowania na zamknięty zbiór zastąpione type-guardem; nieznany status → neutralny `badge--grey` z surową wartością, bez wyjątku; nieznana wartość filtra → `null` do API; opcja `FAILED` w filtrach obu list; akcje edycji i anulowania tylko dla `PENDING` (niedostępne dla `FAILED` i nieznanego statusu).
+- **Badge `FAILED`:** `.badge--red` na tokenach `--danger-soft`/`--danger-text`, bez hexów; status pokazany tekstem, nie samym kolorem; zbędny `aria-label` na `<span>` bez roli usunięty.
+- **i18n:** wspólna przestrzeń `common.callbackStatus.*` i `common.callbackStatusFilterLabel` w pl/en/de/uk (pl „Nieudane”, en „Failed”, de „Fehlgeschlagen”, uk „Невдале”); usunięte duplikaty per strona oraz sprzężenie kluczy między widokami (agent czytał `supervisor.*`, supervisor `agent.*`); dwa zahardkodowane polskie aria-labele supervisora przeniesione do i18n; test parytetu kluczy zielony.
+- **Testy:** nowe `callback.model.spec.ts` i `callback.service.spec.ts` (HttpTestingController: `status=FAILED` w query, pominięty dla null); wspólny zestaw testów stron `callback-status-page.spec-helper.ts` (`describeCallbackStatusPage`); konwencja helperów testowych: `*.spec-helper.ts` wykluczone w `tsconfig.app.json`, dołączone w `tsconfig.spec.json`.
+- **impeccable:** `harden` (zbiór statusów, fallback, i18n, gating akcji; wykrył hardkodowane aria-labele), `clarify` (copy `FAILED`). Detektor zgłosił jedną uwagę sprzed zmiany: `overused-font` Geist Mono w `agent-callbacks-page.component.scss:39`, nieruszone.
+- **Review (CR-FRONTEND):** 4/5, brak must-fix; poprawione W1 (typ DTO), W2/W3 (duplikacja i sprzężenie i18n), W4 (`isEditable`), W5 (testy serwisu i helperów), nit aria-label; re-review 4,5/5, nit tsconfig dla spec-helperów poprawiony.
+- **`/verify`:** FE lint 0 błędów (10 ostrzeżeń sprzed zmiany), format OK, 94 pliki / 1382 testy zielone, build OK; BE `mvn verify -pl app` (JDK 21): 4314 testów, 0 F / 0 E / 1 pominięty, BUILD SUCCESS.
+- **Poza zakresem (bez zmian):** „zaplanuj ponownie” dla `FAILED` — backend pozwala edytować tylko `PENDING` (`PUT /api/dialer/callbacks/{id}` → 409).
+
+### FE-179 – Automatyczne odzyskanie po nieudanym ładowaniu leniwego fragmentu JS po wdrożeniu nowej wersji
+
+**Typ:** Hardening / Bug (Frontend, obsługa błędów, infrastruktura FE)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** brak (follow-up: FE-181 ✅)
+**Status:** ✅ Ukończone (2026-12-03, poprawka po turze 83; gałąź `fix/fe-179-180-chunk-reload-dialer-503` (z `develop` 0d4e5a53, po merge PR #85 / BE-266), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden`; CR „Review FE-179 + FE-180 — 2026-12-03” i „Re-review” w `CR-FRONTEND.md` 4/5 → 4,5/5, 0 must-fix, 0 should-fix; `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 101 plików / 1446 testów zielone; backend bez zmian; brak weryfikacji w przeglądarce (do sprawdzenia po przebudowie local-demo)) (założony 2026-12-03, poprawka po turze 83, BE-238; źródło: obserwacja przy teście FE-178 na local-demo)
+**Blokuje:** brak; powiązane: FE-178 ✅ (w trakcie jego testu zaobserwowano problem), FE-173 ✅ (inna ścieżka odzyskiwania po stronie klienta — sesja WS), FE-181 (drobne pozostałości: pkt c, e, f)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (spójnie z FE-177/FE-178 i wdrożeniami wielu replik; widoki FE nie mają osobnego epiku infrastruktury w tym pliku)
+**Wykonawca:** `angular-frontend-expert` + `impeccable` (polecenie: `harden`; ścieżki: `frontend/src/app/core/` (`GlobalErrorHandler`/`AppErrorHandler`), konfiguracja routera, opcjonalnie konfiguracja nginx)
+
+**Opis:** Zaobserwowane 2026-12-03 przy teście FE-178 na local-demo: karta otwarta przed przebudową; przy wejściu w leniwie ładowany widok stary `main-*.js` żąda nieistniejącego `chunk-*.js`, serwer odpowiada 404 + `index.html`, a przeglądarka zgłasza błąd MIME „text/html” oraz „error loading dynamically imported module”. Efekt: pusty widok i dwa wpisy ERROR (`GlobalErrorHandler`, `AppErrorHandler`), bez drogi wyjścia dla użytkownika poza ręcznym odświeżeniem.
+
+**Zakres:**
+- Wykrycie błędu ładowania chunka (`ChunkLoadError` / „Failed to fetch dynamically imported module” / „error loading dynamically imported module”) w `GlobalErrorHandler` albo w obsłudze błędów routera.
+- Jednorazowy pełny reload z zabezpieczeniem przed pętlą (np. flaga w `sessionStorage`) albo komunikat „Dostępna nowa wersja — odśwież”.
+- i18n pl/en/de/uk wraz z testem parytetu kluczy.
+- Test Vitest (wykrycie błędu, jednokrotność reloadu, brak pętli, zwykłe błędy bez efektu ubocznego).
+- Opcjonalnie: nagłówki cache dla `index.html` w nginx (`no-cache`) — sprawdzić obecną konfigurację; bez zmiany, jeśli już ustawione.
+
+**Kryteria akceptacji:**
+- [x] Błąd ładowania chunka po wdrożeniu nowej wersji kończy się jednorazowym automatycznym przeładowaniem strony albo czytelnym komunikatem „Dostępna nowa wersja — odśwież”; brak pustego widoku bez wyjścia
+- [x] Zabezpieczenie przed pętlą reloadu (druga awaria w tej samej sesji → komunikat zamiast kolejnego reloadu)
+- [x] Błędy niezwiązane z ładowaniem chunka nie wyzwalają reloadu; log ERROR nie jest zdublowany dla tego przypadku
+- [x] Klucze i18n pl/en/de/uk, test parytetu kluczy zielony
+- [x] Test Vitest; lint 0 błędów, format OK, `npm test` zielone
+- [x] (opcjonalnie) `index.html` serwowany z `Cache-Control: no-cache` — potwierdzone w konfiguracji nginx
+
+**Ryzyka:** (R1) pętla przeładowań przy realnie niedostępnym chunku (np. awaria CDN) — obowiązkowa flaga w `sessionStorage` z kluczem per wersja/sesja; (R2) utrata niezapisanego stanu formularza przy automatycznym reloadzie — rozważyć komunikat zamiast reloadu na widokach z formularzami; (R3) komunikaty błędów różnią się między przeglądarkami — dopasowanie po kilku wzorcach.
+**Nie wchodzi w zakres:** zmiany BE/DB, strategia wersjonowania i wdrożeń (blue/green), service worker.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: FE-178 ✅ (miejsce zaobserwowania), FE-173 ✅, FE-181 ✅ (follow-up: potwierdzenie „Odśwież” podczas rozmowy, cache `public/i18n/*.json`, blokada dla stanu poza `<form>`).
+**Notatka wykonania (2026-12-03, poprawka po turze 83, FE-179):** gałąź `fix/fe-179-180-chunk-reload-dialer-503` (z `develop` 0d4e5a53, po merge PR #85 / BE-266), zmiany niezacommitowane.
+- **Wykrywanie:** `core/chunk-load-error.ts` — `isChunkLoadError` rozpoznaje komunikaty Chromium/Firefox/Safari, błąd MIME „Failed to load module script”, webpackowe „Loading chunk N failed” i `ChunkLoadError`; `HttpErrorResponse` nigdy nie jest błędem chunka.
+- **`core/services/app-update.service.ts`:** jeden automatyczny reload na docelowy URL nieudanej nawigacji; strażnik w `sessionStorage` (`cc.chunkReload.attemptedAt`, okno 2 min); druga awaria w oknie albo brak/błąd `sessionStorage` → nieblokujący baner zamiast reloadu; flaga `reloading` (kolejne błędy po starcie reloadu połykane bez banera i logu); token `RELOAD_BLOCKERS` — w `app.config.ts` blokada podczas aktywnej rozmowy (`SoftphoneService.isCallInProgress`, leniwie; rzucający predykat = blokada) oraz heurystyka `form.ng-dirty` (ograniczenie R2 opisane w komentarzu); seamy testowe `PAGE_RELOADER` (tylko ścieżki same-origin `/…`) i `RELOAD_GUARD_STORAGE`; pojedynczy log (WARN przy reloadzie, ERROR przy banerze).
+- **Integracja:** `core/chunk-load-navigation-error-handler.ts` użyty w `withNavigationErrorHandler`; `AppErrorHandler` deleguje do serwisu (deduplikacja router + `ErrorHandler`).
+- **Baner:** `shared/components/app-update-banner/` (`cc-app-update-banner`, `role="status"`, lewy dolny róg, nie nachodzi na toasty; akcje Odśwież / Zamknij).
+- **nginx:** `frontend/nginx-spa.conf` — `location = /index.html` z `Cache-Control: no-cache` + komentarz o dziedziczeniu `add_header`; brakujące `.js` już zwracały 404.
+- **i18n:** `common.appUpdate.{message,refresh,dismiss}` w pl/en/de/uk; test parytetu kluczy zielony.
+- **Testy:** `chunk-load-error.spec.ts`, `app-update.service.spec.ts`, `app-error-handler.spec.ts`, spec banera, integracyjny `chunk-load-navigation-error-handler.spec.ts` (router).
+- **Review (CR-FRONTEND):** 4/5 → po poprawkach re-review 4,5/5, 0 must-fix, 0 should-fix.
+- **`/verify`:** `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 101 plików / 1446 testów zielone; backend bez zmian; brak weryfikacji w przeglądarce (do sprawdzenia po przebudowie local-demo).
+- **Poza zakresem / do FE-181:** potwierdzenie „Odśwież” na banerze podczas aktywnej rozmowy, polityka cache niehashowanych `public/i18n/*.json`, blokada reloadu dla stanu niezapisanego poza `<form>`.
+
+### FE-180 – Panel manual dialera: obsługa 503 `AGENT_LOCK_TIMEOUT` i rozróżnienie 409 po polu `error`
+
+**Typ:** Feature / Hardening (Frontend, panel agenta — manual dialer)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** BE-238 ✅
+**Status:** ✅ Ukończone (2026-12-03, poprawka po turze 83; gałąź `fix/fe-179-180-chunk-reload-dialer-503` (z `develop` 0d4e5a53, po merge PR #85 / BE-266), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable harden` + `clarify`; CR „Review FE-179 + FE-180 — 2026-12-03” i „Re-review” w `CR-FRONTEND.md` 4/5 → 4,5/5, 0 must-fix, 0 should-fix; `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 101 plików / 1446 testów zielone; backend bez zmian; brak weryfikacji w przeglądarce (do sprawdzenia po przebudowie local-demo)) (założony 2026-12-03, poprawka po turze 83, BE-238; źródło: CR-BACKEND „Review BE-238” — kontrakt 503 `AGENT_LOCK_TIMEOUT` z `Retry-After: 2` jest po stronie BE gotowy, UI go nie obsługuje)
+**Blokuje:** brak; powiązane: BE-238 ✅ (kontrakt 503 + `Retry-After: 2`, problem+json z polem `error`), BE-266 ✅ (inne ścieżki dialera; komunikat `callOutcomeUnknown` spójny z zasadą „nieznany wynik nigdy nie zachęca do ponownego dzwonienia”), FE-181 (drobne pozostałości: pkt a, b, d)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-238)
+**Wykonawca:** `angular-frontend-expert` + `impeccable` (polecenia: `harden`, `clarify`; ścieżki: `frontend/src/app/features/agent/` (`manual-campaign-panel.component.ts`), `frontend/src/app/core/` (`error-handler.interceptor.ts`))
+
+**Opis:** Od BE-238 `POST /dialer/manual/call` zwraca 503 + `Retry-After: 2` z `error=AGENT_LOCK_TIMEOUT` przy przekroczeniu oczekiwania na lock agenta (409 pozostaje dla `AGENT_BUSY` i `RECORD_UNAVAILABLE`). Dziś przy 503 globalny `error-handler.interceptor.ts` (status ≥ 500) pokazuje toast `common.errorServer`, a panel `manual-campaign-panel.component.ts` w `callRecord()` drugi toast `agent.manualCampaign.callError` — razem podwójny toast. Panel nie czyta `Retry-After` ani pola `error`.
+
+**Zakres:**
+- `SKIP_ERROR_TOAST` dla odpowiedzi 503 na `/dialer/manual/call` (jeden komunikat zamiast dwóch).
+- Komunikat „System chwilowo zajęty, spróbuj za chwilę” dla `error=AGENT_LOCK_TIMEOUT`.
+- Przycisk Dial nieaktywny przez czas `Retry-After` (albo jedna automatyczna ponowna próba).
+- Rozróżnienie 409 `AGENT_BUSY` i `RECORD_UNAVAILABLE` po polu `error` (osobne komunikaty).
+- i18n pl/en/de/uk wraz z testem parytetu kluczy.
+- Test Vitest (503 z/bez `Retry-After`, oba warianty 409, pojedynczy toast).
+
+**Kryteria akceptacji:**
+- [x] Przy 503 `AGENT_LOCK_TIMEOUT` użytkownik widzi dokładnie jeden komunikat „System chwilowo zajęty…” (bez zdublowanego toastu z interceptora)
+- [x] Przycisk Dial jest nieaktywny przez czas `Retry-After` (domyślnie 2 s, gdy nagłówka brak) albo wykonywana jest jedna automatyczna ponowna próba; stan komunikowany tekstem, nie tylko kolorem
+- [x] 409 `AGENT_BUSY` i `RECORD_UNAVAILABLE` mają osobne, zrozumiałe komunikaty wybierane po polu `error`, nie po tekście
+- [x] Klucze i18n pl/en/de/uk, test parytetu kluczy zielony
+- [x] Testy Vitest; lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) wyjątek `SKIP_ERROR_TOAST` tylko dla tej ścieżki — nie wyciszać 5xx globalnie; (R2) automatyczne ponowienie bez limitu mogłoby zapętlić wybieranie — maks. jedna próba; (R3) nagłówek `Retry-After` może być w formie daty HTTP — obsłużyć sekundy, resztę traktować jak domyślne.
+**Nie wchodzi w zakres:** zmiany BE/DB (kontrakt gotowy w BE-238), pozostałe ścieżki dialera (BE-266), `Retry-After` dla innych endpointów.
+**Zależności:** `Zależy od` BE-238 ✅ (spełnione); `Blokuje` brak; powiązane: BE-238 ✅, BE-266 ✅, FE-179 ✅ (ten sam epik, osobny obszar), FE-181 ✅ (follow-up: cooldown na ekranie supervisora, testy `mapManualCallError`, 503 z proxy vs `problem+json`).
+**Notatka wykonania (2026-12-03, poprawka po turze 83, FE-180):** gałąź `fix/fe-179-180-chunk-reload-dialer-503` (z `develop` 0d4e5a53, po merge PR #85 / BE-266), zmiany niezacommitowane.
+- **Współdzielone mapowanie:** `features/agent/services/manual-call-error.ts` — `mapManualCallError` i `parseRetryAfterSeconds` (tylko liczba całkowita sekund; brak, data HTTP lub wartość niepoprawna → 2 s; limit 30 s); używane przez panel agenta i ekran supervisora `campaign-contacts.component.ts` (rozszerzenie zakresu ponad pierwotny opis: `SKIP_ERROR_TOAST` w `DialerService.manualCall` objął też supervisora).
+- **Jeden komunikat na błąd:** `DialerService.manualCall` z `SKIP_ERROR_TOAST` (tylko to żądanie; wcześniej podwójny toast także przy 409 i 500); `usableServerText` wyeksportowany z interceptora.
+- **Mapowanie błędów:** 503 `AGENT_LOCK_TIMEOUT` → „System chwilowo zajęty, spróbuj za chwilę” + blokada Dial na czas `Retry-After` (oparta o deadline, `aria-disabled` zachowuje fokus, widoczne odliczanie „N s” z i18n, BRAK automatycznej ponownej próby — zasada właściciela); 409 `AGENT_BUSY` i `RECORD_UNAVAILABLE` — osobne komunikaty po polu `error` (`RECORD_UNAVAILABLE` odświeża listę); inne 409 → `message`/`detail` serwera; 404/0/403 własne komunikaty; 401 bez toastu; inne 5xx (oraz 503 bez kodu) → `callOutcomeUnknown` „Błąd serwera: połączenie mogło zostać zainicjowane. Sprawdź softphone i status rekordu, zanim zadzwonisz ponownie.” + odświeżenie listy (spójne z BE-266).
+- **Dostępność i i18n:** aria-label przycisku przeniesiony do i18n; klucze `agent.manualCampaign.{callTo,callRetryIn,callSystemBusy,callAgentBusy,callRecordUnavailable,callOutcomeUnknown,cooldownSeconds}` w pl/en/de/uk; test parytetu kluczy zielony.
+- **Testy:** spec panelu (19 testów) i nowy spec supervisora `campaign-contacts.component.spec.ts` (9 testów, pojedynczy toast).
+- **Review (CR-FRONTEND):** 4/5 → po poprawkach re-review 4,5/5, 0 must-fix, 0 should-fix.
+- **`/verify`:** `/verify`: FE lint 0 błędów (10 istniejących ostrzeżeń `no-console`), format OK, 101 plików / 1446 testów zielone; backend bez zmian; brak weryfikacji w przeglądarce (do sprawdzenia po przebudowie local-demo).
+- **Poza zakresem / do FE-181:** cooldown `Retry-After` na ekranie supervisora (dziś tylko komunikat), bezpośrednie testy `mapManualCallError` (statusy 0/403/404) i `parseRetryAfterSeconds`, rozróżnienie 503 z proxy po `content-type` `problem+json`.
+
+### FE-181 – Drobne pozostałości FE-179/FE-180
+
+**Typ:** Hardening / Testing (Frontend, odzyskiwanie po wdrożeniu, panel manual dialera, nginx)
+**Priorytet:** P3 (Could Have)
+**Złożoność:** S
+**Zależy od:** FE-179 ✅, FE-180 ✅
+**Status:** ✅ Ukończone (2026-12-05; gałąź `fix/fe-181-retry-after-leftovers` (z `develop` 78f3e0ca po merge PR #95 / BE-232), zmiany niezacommitowane; wykonawca `angular-frontend-expert` + `impeccable` `harden`, `clarify`; CR „Review FE-181” w `CR-FRONTEND.md` 4/5 → Re-review 4,5/5 (+ drobne poprawki po re-review); `/verify` (2026-12-05): FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 111 plików / 1554 testy; BE bez zmian) (założony 2026-12-03, poprawka po turze 83, FE-179/FE-180; źródło: CR-FRONTEND „Review FE-179 + FE-180 — 2026-12-03” i „Re-review” — pozostałości niskiego priorytetu)
+**Blokuje:** brak; powiązane: FE-179 ✅, FE-180 ✅, BE-238 ✅, BE-266 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up FE-179/FE-180)
+**Wykonawca:** `angular-frontend-expert` + `impeccable` (polecenia: `harden`, `clarify`; ścieżki: `frontend/src/app/features/agent/`, `frontend/src/app/features/supervisor/pages/campaigns/campaign-contacts/`, `frontend/src/app/core/`, `frontend/src/app/shared/components/app-update-banner/`, `frontend/nginx-spa.conf`)
+
+**Opis:** Zbiorczy ticket na drobne pozostałości po FE-179 i FE-180, które świadomie wyłączono z ich zakresu. Każdy punkt jest niezależny i może być zrealizowany osobno lub odrzucony po ocenie.
+
+**Zakres:**
+- (a) Cooldown `Retry-After` także na ekranie supervisora (`campaign-contacts.component.ts`): dziś po 503 `AGENT_LOCK_TIMEOUT` pokazywany jest tylko komunikat, przycisk wybierania nie jest blokowany (bez automatycznej ponownej próby — zasada właściciela).
+- (b) Bezpośrednie testy jednostkowe `mapManualCallError` (statusy 0/403/404 i pozostałe gałęzie) oraz `parseRetryAfterSeconds` (liczba, 0, ujemna, data HTTP, śmieci, limit 30 s) w osobnym `manual-call-error.spec.ts`, niezależnie od specu panelu.
+- (c) Potwierdzenie przy kliknięciu „Odśwież” na banerze FE-179 podczas aktywnej rozmowy (dziś blokada dotyczy tylko automatycznego reloadu; ręczne kliknięcie przeładowuje bez pytania).
+- (d) 503 zwrócone przez proxy (bez dotarcia do backendu) pokazuje „połączenie mogło zostać zainicjowane” — rozważyć rozróżnienie po `content-type` `application/problem+json` (odpowiedź z BE) vs inne.
+- (e) Polityka cache dla niehashowanych `frontend/public/i18n/*.json` w nginx (analogicznie do `index.html` z FE-179; ryzyko nieaktualnych tłumaczeń po wdrożeniu).
+- (f) Blokada reloadu dla stanu niezapisanego poza `<form>` (rozszerzenie tokenu `RELOAD_BLOCKERS`; dziś heurystyka tylko `form.ng-dirty`, ograniczenie R2 z FE-179).
+
+**Kryteria akceptacji:**
+- [x] (a) Po 503 `AGENT_LOCK_TIMEOUT` na ekranie supervisora akcja wybierania jest nieaktywna przez `Retry-After` (domyślnie 2 s), stan komunikowany tekstem, fokus zachowany (`aria-disabled`); brak automatycznej ponownej próby
+- [x] (b) `manual-call-error.spec.ts` pokrywa wszystkie gałęzie `mapManualCallError` i `parseRetryAfterSeconds` bez zależności od komponentów
+- [x] (c) „Odśwież” na banerze przy aktywnej rozmowie wymaga potwierdzenia; bez rozmowy działa jak dotąd
+- [x] (d) Decyzja udokumentowana (wdrożone rozróżnienie po `content-type` albo świadome odrzucenie z uzasadnieniem w tickecie)
+- [x] (e) Niehashowane `public/i18n/*.json` mają jawną politykę cache w `nginx-spa.conf` (np. `no-cache`/rewalidacja) albo decyzję o zachowaniu stanu obecnego z uzasadnieniem
+- [x] (f) Dodatkowy blokujący predykat w `RELOAD_BLOCKERS` dla stanu niezapisanego poza `<form>` (z testem) albo udokumentowana rezygnacja
+- [x] Klucze i18n pl/en/de/uk (jeśli dodane), test parytetu zielony; lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) punkty (c) i (f) zwiększają złożoność `AppUpdateService` — trzymać się istniejących seamów (`RELOAD_BLOCKERS`, `PAGE_RELOADER`); (R2) polityka cache (e) może zwiększyć liczbę żądań o tłumaczenia — rozważyć `ETag`/rewalidację zamiast `no-store`; (R3) punkt (d) zależy od tego, czy proxy produkcyjne zwraca rozpoznawalny `content-type`.
+**Nie wchodzi w zakres:** zmiany BE/DB, service worker, strategia wersjonowania i wdrożeń (blue/green), ponowna próba automatyczna po 503.
+**Zależności:** `Zależy od` FE-179 ✅, FE-180 ✅ (spełnione); `Blokuje` brak; powiązane: BE-238 ✅, BE-266 ✅, FE-173 ✅ (inna ścieżka odzyskiwania — sesja WS), FE-155 (ten sam plik klienta WS poza zakresem; nie dotykany); wspólna klasa `DialCooldown` używana przez panel agenta (FE-180 ✅) i `campaign-contacts` supervisora.
+
+**Notatka wykonania (2026-12-05, `angular-frontend-expert` + `impeccable:impeccable` `harden`, `clarify`):**
+- (a) `shared/utils/dial-cooldown.util.ts` (`DialCooldown`: deadline, cleanup w `onDestroy`, guard `destroyed`) w `manual-campaign-panel` i `campaign-contacts`; odliczanie „N s” tylko w wierszu, który dostał 503 (`cooldownRecordId` jako `computed`), pozostałe wiersze `aria-disabled`; `aria-disabled` zamiast `disabled` także w trakcie żądania (fokus zostaje), blokada przez guardy `callRecord`; stały `aria-label` `agent.manualCampaign.callPaused` (zastąpił `callRetryIn`; 4 języki), pauzę ogłasza istniejący toast `aria-live`; brak automatycznego retry (zasada FE-180).
+- (b) `shared/utils/manual-call-error.util.ts` (przeniesione `mapManualCallError`, `parseRetryAfterSeconds`) + `manual-call-error.util.spec.ts` (wszystkie gałęzie) i `dial-cooldown.util.spec.ts` (nazwa pliku speca odbiega od `manual-call-error.spec.ts` z zakresu — wynika z konwencji `*.util.ts`).
+- (c) `AppUpdateService.requestReload()` + `confirmingReload`: blokady sprawdzane przy każdym kliknięciu (bez blokad → reload od razu), stan potwierdzenia wygasa po 10 s, 500 ms ochrony przed dwuklikiem, `cancelReload()` dla „×” (baner zostaje); klucze `common.appUpdate.{confirmMessage,confirmRefresh,cancel}` (4 języki); cleanup listenera i timera w `DestroyRef`.
+- (d) Decyzja: świadomie BEZ rozróżnienia 503 z proxy vs `problem+json` — 503 bez `AGENT_LOCK_TIMEOUT` = wynik nieznany (zasada właściciela: nieznany wynik → nie dzwonić ponownie); komentarz w kodzie + test.
+- (e) `frontend/nginx-spa.conf`: `location ^~ /i18n/` z `Cache-Control: no-cache` (rewalidacja ETag → 304) i `try_files $uri =404` (brakujący plik → 404 zamiast `index.html`); `nginx -t` OK; komentarz o pułapce `add_header`.
+- (f) `hasUnsavedInput` zamiast `hasUnsavedForm`: `form.ng-dirty`, `input|textarea|select.ng-dirty` (bez `input[type=search]`), edytor `[contenteditable]:not([contenteditable="false"])` tylko po zdarzeniu `input` użytkownika (`WeakSet`); kompromis: szkic przywrócony programowo nie blokuje auto-reloadu; brak opt-outu dla pól filtrów (fałszywy alarm tylko obniża auto-reload do banera).
+- Akcja po merge: przebudować obraz frontendu local-demo (`nginx-spa.conf` w obrazie frontendu); bez migracji, backend bez zmian.
+
+### FE-182 – Klient WS: zamknięcie z `reason` zawierającym kod traktowane jak ramka ERROR z `code`
+
+**Typ:** Hardening (Frontend, klient WebSocket)
+**Priorytet:** P3 (Low)
+**Złożoność:** S
+**Zależy od:** BE-268 ✅
+**Status:** ✅ Ukończone (2026-12-04; założony 2026-12-04, poprawka po turze 83, BE-254; źródło: wynik analizy BE-254 — zgubiona ramka ERROR przy zamknięciu w ms po CONNECTED; wykonanie na gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany zmerge'owane do `develop` (PR #91, merge 968a3b38); wykonawca `angular-frontend-expert` + `impeccable harden`; CR-FRONTEND.md: Review 4/5 → Re-review 5/5; `/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy)
+**Blokuje:** brak; powiązane: BE-268 ✅, FE-172 ✅, BE-254 ✅, FE-171 ✅ (kod z natywnego nagłówka `code`), FE-173 ✅ (zamknięcie sesji przez serwer), FE-169 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (klient WS; ten sam plik `websocket.service.ts`)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Gdy ramka ERROR zginie (wyścig po stronie serwera opisany w BE-254), klient widzi zamknięcie bez ramki i klasyfikuje je jako `OTHER` — zwykły reconnect z backoffem (samonaprawa, bez pętli, ale bez właściwej obsługi np. zatrzymania auto-reconnect po błędzie autoryzacji). Po BE-268 serwer dołącza kod w `CloseStatus.reason`; `websocket.service.ts` powinien traktować close z `reason` zawierającym znany kod jak ramkę ERROR z `code` (ta sama klasyfikacja co w FE-171).
+
+**Kryteria akceptacji:**
+- [x] Close z `reason` zawierającym znany kod (`WS_FORBIDDEN`, `WS_TOKEN_INVALID`, …) jest klasyfikowany tak samo jak ramka ERROR z tym `code`
+- [x] Close bez `reason` lub z nieznanym kodem zachowuje dotychczasowe zachowanie (`OTHER`, reconnect z backoffem)
+- [x] Ramka ERROR i close dla tej samej sesji nie powodują podwójnej obsługi (deduplikacja)
+- [x] Testy (ERROR z kodem, close z kodem, close bez kodu, oba sygnały naraz); lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) rozbieżność nazw kodów z kontraktem BE-236 — źródłem prawdy jest backend; (R2) podwójna obsługa ERROR + close.
+**Nie wchodzi w zakres:** zmiany BE (BE-268), nowe teksty UI (jeśli brak — użyć istniejących komunikatów z FE-169/FE-173).
+**Zależności:** `Zależy od` BE-268 ✅ (spełnione); `Blokuje` brak; powiązane: FE-171 ✅, FE-173 ✅, FE-169 ✅, BE-254 ✅, FE-172 ✅ (ten sam plik i ścieżka `handleStompError`).
+**Notatka wykonania (2026-12-04, gałąź `fix/be-268-fe-182-ws-error-contract` (z `develop` df186204, po merge PR #90 / BE-269, BE-202), zmiany zmerge'owane do `develop` (PR #91, merge 968a3b38); wykonawca `angular-frontend-expert` + `impeccable harden`):**
+- Zmiany w `core/services/websocket.service.ts` i jego specu. `classifyCloseReason` robi dokładne dopasowanie przyciętego `CloseEvent.reason` przez wspólną funkcję `kindOfCode` (z `Object.hasOwn`); dopasowanie prowadzi tą samą ścieżką `handleStompError` co ramka ERROR.
+- **Deduplikacja** ERROR i close: flaga `errorHandled` na każdą próbę połączenia. Spóźnione zamknięcie starego socketu (`event.target` różny od bieżącego `client.webSocket`) jest ignorowane.
+- Ścieżka TOKEN nie wywołuje drugi raz `noteConnectionEnded`, więc pętla z FE-173 jest chroniona (testy regresji).
+- OTHER przez close ustawia stan `ERROR` — celowo, opisane komentarzem.
+- **Testy:** spec WS — 86 testów (ERROR z kodem, close z kodem, close bez kodu, oba sygnały naraz, spóźniony close starego socketu).
+- **Review (CR-FRONTEND.md):** Review 4/5 → Re-review 5/5.
+- **`/verify` (2026-12-04): BE `mvn verify -pl app` (JDK 21): 4405 testów, 0F/0E/1S, BUILD SUCCESS; FE lint 0 błędów (10 istniejących ostrzeżeń), format OK, `npm test` 104 pliki / 1494 testy.**
+- **Merge i akcja po merge:** zmerge'owane do `develop` w PR #91 (merge 968a3b38); local-demo przebudowane z `develop` 38e4206b 2026-12-05.
+- **Potwierdzenie w przeglądarce (2026-12-05, scenariusz 3, local-demo z `develop` 38e4206b; metoda i pozostałe scenariusze — notatka FE-172):** ramka ERROR odrzucona po stronie klienta przed stompjs → klient klasyfikuje kod z samego `reason` zamknięcia (`WS_FORBIDDEN`, 1002) → stan FORBIDDEN i baner jak przy ramce ERROR, 1 próba połączenia w 45 s, brak reconnectu i podwójnej obsługi.
+
+
+### FE-186 – Idempotentna obsługa zduplikowanych zdarzeń CALL_INCOMING / CONTACT_ASSIGNED
+
+**Typ:** Hardening (Frontend, obsługa zdarzeń WS na stanowisku agenta)
+**Priorytet:** P2
+**Złożoność:** S
+**Zależy od:** FE-155 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-05, wynik review FE-155 — CR-FRONTEND „Review FE-155”)
+**Blokuje:** brak; powiązane: FE-155 ✅, BE-274 ✅, FE-152, FE-164 ✅
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up FE-155)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Deduplikacja z FE-155 (`wsEventDedupeKey`) obejmuje wyłącznie `CONTACT_MESSAGE_RECEIVED` i `AGENT_STATUS_CHANGED`. Zduplikowane `CALL_INCOMING` lub `CONTACT_ASSIGNED` po reconnect lub ponownym dostarczeniu (poza oknem/kluczem deduplikacji FE-155) mogą: (1) zdublować kartę w `contact-tab.store`, (2) ponownie uruchomić dzwonek `incoming-call-alert`, (3) zresetować softphone ze stanu ACTIVE do RINGING. Ticket czyni obsługę tych zdarzeń idempotentną.
+
+**Zakres (propozycja; wybrać wariant lub połączyć):**
+- Guard w `handleContactAssigned`: no-op, gdy karta dla danego `contactId` już istnieje.
+- `closedLog` / lista niedawno obsłużonych identyfikatorów połączeń w `handleCallIncoming` (ponowne zdarzenie dla obsłużonego/aktywnego połączenia ignorowane).
+- Alternatywnie lub dodatkowo: rozszerzenie `wsEventDedupeKey` o stabilne klucze dla tych zdarzeń (np. `callSid` / `contactId` + znacznik), jeśli payload je niesie.
+
+**Kryteria akceptacji:**
+- [ ] Zduplikowane `CONTACT_ASSIGNED` dla istniejącej karty nie tworzy drugiej karty w `contact-tab.store`
+- [ ] Zduplikowane `CALL_INCOMING` nie uruchamia ponownie dzwonka `incoming-call-alert`
+- [ ] Zduplikowane `CALL_INCOMING` w trakcie rozmowy nie zmienia stanu softphone'a (ACTIVE nie wraca do RINGING)
+- [ ] Testy jednostkowe dla każdej ścieżki (karta, dzwonek, softphone) oraz test, że pierwsze zdarzenie nadal działa
+- [ ] Lint 0 błędów, format OK, `npm test` zielone
+
+**Ryzyka:** (R1) zbyt agresywna deduplikacja może zgubić prawdziwe ponowne połączenie od tego samego klienta — klucz musi zawierać identyfikator połączenia/kontaktu, nie samego dzwoniącego; (R2) payload może nie mieć stabilnego klucza (sprawdzić kontrakt `CALL_INCOMING`/`CONTACT_ASSIGNED`).
+**Nie wchodzi w zakres:** zmiany BE/kontraktu zdarzeń, odtwarzanie zdarzeń po reconnect (poza zakresem — zob. FE-152/FE-155).
+**Zależności:** `Zależy od` FE-155 ✅ (spełnione); `Blokuje` brak; powiązane: FE-152, FE-164 ✅, BE-274 ✅.
+
+### FE-187 – Parsowanie instantów z WebSocket (epoch seconds) — statusSince/waitingSince/assignedAt/receivedAt/breakStartedAt
+
+**Typ:** Bug (Frontend, kontrakt zdarzeń WS)
+**Priorytet:** P2
+**Złożoność:** S
+**Must/Should Have:** Should Have
+**Zależy od:** BE-277 ✅ (golden JSON wykrył rozbieżność formatów)
+**Status:** ✅ Ukończone (2026-12-06; założony i zamknięty w tej samej turze, wynik BE-277)
+**Blokuje:** brak; powiązane: BE-277 ✅, BE-274 ✅/FE-155 ✅ (klucz deduplikacji w `websocket.service`), FE-186 ⬜ (ten sam obszar zdarzeń WS), BE-280 ⬜ (ujednolicenie `Instant` w AMQP/STOMP po upgrade'ie — FE-187 jest klientem tolerancyjnym na oba formaty)
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy (follow-up BE-277)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** Testy „golden JSON” (BE-277 ✅) wykazały, że STOMP (`SimpMessagingTemplate` na domyślnym konwerterze Springa, nie mapperze Boota) serializuje `Instant` jako liczbę epoch-seconds z 9 miejscami po przecinku, a REST jako ISO-8601. Frontend robił `new Date(x)` / `Date.parse(x)` na polach z WS, co dawało `NaN` / błędne daty („od kiedy” w statusie agenta, czas oczekiwania w kolejce, minuty przerwy na dashboardzie supervisora). Przyszły upgrade Spring Boot 4 / Jackson 3 może zmienić format — ticket czyni frontend odpornym na oba formaty.
+
+**Zakres wykonany (commit 9ab806be):**
+- Nowy helper `frontend/src/app/core/utils/server-instant.ts`: `parseServerInstant`, `toServerDate`, typ `ServerInstant = string | number`; heurystyka |v| < 1e11 → sekundy; sekundy zaokrąglane do µs przed ms; stringi numeryczne → `null`; + spec.
+- `core/utils/ws-golden-fixtures.ts` — fixtury z rzeczywistych golden JSON backendu.
+- ESLint `no-restricted-syntax` blokujący `new Date(x.statusSince|waitingSince|assignedAt|receivedAt|breakStartedAt)`.
+- `websocket.service`: klucz deduplikacji znormalizowany do ms (to samo zdarzenie w formacie sekund i ISO = jeden klucz).
+- Modele: `ws-event.model`, `queue-item.model` (`waitingSince: Date | null`, `QueueItemWire`), `supervisor-metrics.model`.
+- `agent-status.service`, `agent-recovery.service`, `queue-state.service` (warn raz na batch przy nieparsowalnym czasie), `supervisor-dashboard` (`breakMinutes` — warn).
+- `queue-panel`: przy nieznanym czasie „—” z sr-only „Czas oczekiwania nieznany” (klucz i18n `agent.desktop.queueWaitUnknown` w pl/en/de/uk), klasa muted.
+- Nowy `queue-state.service.spec.ts`; rozszerzone speci websocket / agent-status / agent-recovery / queue-panel / supervisor-dashboard.
+
+**Kryteria akceptacji:**
+- [x] Liczba epoch-seconds (także z ułamkiem) i ISO-8601 dają tę samą datę; wartości nieparsowalne → `null`, bez `NaN`
+- [x] `statusSince`, `waitingSince`, `assignedAt`, `receivedAt`, `breakStartedAt` z WS parsowane wspólnym helperem we wszystkich serwisach/komponentach
+- [x] Klucz deduplikacji WS (FE-155) identyczny dla tego samego zdarzenia w obu formatach
+- [x] Nieznany czas oczekiwania w kolejce: „—” + tekst sr-only, i18n w 4 językach
+- [x] Reguła ESLint blokuje regresję (`new Date(...)` na tych polach)
+- [x] Testy jednostkowe dla helpera i każdej ścieżki
+
+**Review (CR-FRONTEND.md):** Review 4/5 → Re-review 4,5/5, uwagi poprawione.
+**/verify (2026-12-06, przed merge `develop`):** FE 114 plików / 1601 testów zielone, lint 0 błędów, format OK; backend bez zmian. /verify FE zielony.
+**Nie wchodzi w zakres:** zmiana formatu po stronie BE (BE-280, po upgrade'ie na Jackson 3); `CALL_INCOMING`/`CONTACT_ASSIGNED` idempotentność (FE-186).
+**Zależności:** `Zależy od` BE-277 ✅; `Blokuje` brak; powiązane: BE-274 ✅, FE-155 ✅, FE-186, BE-280.
+
+---
+
+---
+
+## EPIC-34 – PoC voicebota ElevenLabs (register-call + eskalacja do konsultanta)
+
+**Ukończone 2/2** (✅ 2 · 🔧 0 · ⬜ 0 · 🚫 0) — opis epiku, progi sukcesu i zakres wyłączony: `TASKS-BACKEND.md`, EPIC-34. Tickety frontendowe: FE-190 (kontekst rozmowy z botem u konsultanta) i FE-191 (transkrypt w szczegółach kontaktu).
+
+### FE-190 – Agent Desktop: panel „Kontekst z bota” dla przekazanego połączenia
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-301 (GO), BE-306 (kontrakt metadanych)
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): `app-voicebot-context`; testy, `impeccable harden`, code review, potwierdzenie właściciela w działającej aplikacji. Znane ograniczenia z CR (bez ticketów): kontekst nie przechodzi na nowy kontakt po transferze; komunikat FALLBACK może się nie pojawić przy bardzo szybkim przydziale; drobne uwagi fokus/układ/czytnik ekranu
+**Blokuje:** BE-310, FE-198
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/agent/`)
+
+**Opis:** Dla karty kontaktu telefonicznego w Agent Desktop pobrać istniejące `GET /api/contacts/{id}/events` (`ContactService#getContactEvents`) i, gdy etap `VOICEBOT` ma `bot_provider="ELEVENLABS"`, pokazać zwarty panel: powód eskalacji, streszczenie, zebrane dane (klucz–wartość). Bez nowego endpointu; transkrypt bota poza zakresem. Standalone component z prefiksem `app-`, `signal()`/`computed()`, teksty przez Transloco (wszystkie języki w repo), treści z bota renderowane wyłącznie jako tekst.
+
+**Kontrakt danych (z BE-306, zaimplementowany 2026-12-08):** element odpowiedzi `GET /api/contacts/{id}/events`:
+
+```json
+{
+  "eventId": "7f0c…",
+  "stage": "VOICEBOT",
+  "startedAt": "2026-12-08T10:00:00Z",
+  "endedAt": "2026-12-08T10:01:30Z",
+  "durationSeconds": 90,
+  "metadata": {
+    "bot_provider": "ELEVENLABS",
+    "conversation_id": "conv_…",
+    "ivr_tree_id": "3a1b…",
+    "ivr_tree_name": "PoC",
+    "handoff_reason": "Klient prosi o konsultanta w sprawie reklamacji.",
+    "handoff_summary": "Klient reklamuje zamówienie…",
+    "collected_data": { "numer_zamowienia": "12345", "kwota": "1249,50 zł" },
+    "outcome": "ESCALATED"
+  }
+}
+```
+
+- Brać **ostatni** (po `startedAt`) etap `VOICEBOT` z `bot_provider="ELEVENLABS"` i obecnym kluczem `handoff_reason`.
+- `handoff_reason` (≤ 500 zn.) i `handoff_summary` (≤ 2000 zn., mogą zawierać `\n`) są stringami, ale mogą być puste.
+- `collected_data` to obiekt string→string, może być `{}`; ≤ 20 kluczy, klucz ≤ 64, wartość ≤ 200 zn. Nazwy kluczy pochodzą z konfiguracji narzędzia i od LLM (nie zakładać stałego zestawu; `notatka` = tekst swobodny).
+- `conversation_id`, `ivr_tree_id`, `ivr_tree_name` mogą być nieobecne lub `null`; `endedAt`, `durationSeconds` i `outcome` mogą jeszcze nie istnieć w chwili otwarcia karty. Nie uzależniać panelu od `outcome`.
+
+**Kryteria akceptacji:**
+- [ ] Panel widoczny od otwarcia karty przydzielonego połączenia (przed/w chwili odebrania), także po odświeżeniu strony
+- [ ] Kontakt bez etapu `VOICEBOT` / bez kontekstu: panel nie jest renderowany, brak zmian układu
+- [ ] Błąd lub opóźnienie pobrania nie blokuje obsługi rozmowy; możliwe ponowienie
+- [ ] Przełączanie kart nie pokazuje kontekstu innego kontaktu (anulowanie spóźnionych odpowiedzi)
+- [ ] Długie streszczenie i wiele pól nie wypychają softphone'u; panel dostępny z klawiatury
+- [ ] Testy Vitest; `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-301, BE-306; `Blokuje` BE-310, FE-198.
+
+---
+
+### FE-191 – Szczegóły kontaktu: sekcja „Transkrypt”
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-313
+**Status:** ✅ Ukończone (2026-12-08; EPIC-34): testy, code review (uwagi Low poprawione, bez drugiego przeglądu), `/verify` i potwierdzenie właściciela w działającej aplikacji (2026-12-08)
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/shared/components/contact-detail-modal/`)
+
+**Opis:** W `contact-detail-modal` dodać sekcję tylko do odczytu z transkryptami kontaktu telefonicznego (`GET /api/contacts/{id}/transcriptions`, kontrakt w BE-313). Modal jest wspólny (pulpit i klienci agenta; klienci, kampanie i raport kontaktów supervisora), więc zmiana działa we wszystkich tych miejscach. Pobranie automatyczne po załadowaniu kontaktu `PHONE`, z `SKIP_ERROR_TOAST` (stan błędu w sekcji).
+
+- Osobny blok na każdy element, w kolejności z API, z nagłówkiem wg `source`: „Rozmowa z botem” / „Transkrypt nagrania”. Żaden blok nie zastępuje drugiego.
+- `speaker` `BOT`/`CUSTOMER` → przetłumaczona etykieta przy wypowiedzi; `null` → tekst ciągły bez etykiet (z zachowaniem łamania linii).
+- Treść wyłącznie jako tekst (bez `innerHTML`); atrybut `lang` z pola `language`.
+- Długi transkrypt przewija się w obrębie sekcji (obszar osiągalny z klawiatury, z dostępną nazwą); długie ciągi bez spacji się łamią.
+
+**Kryteria akceptacji:**
+- [ ] Kontakt z dwoma transkryptami pokazuje oba, bot pierwszy
+- [ ] Stany: ładowanie; pusty (neutralny komunikat: brak transkryptu — nie powstał lub został usunięty); błąd z ponowieniem; `409` → informacja o braku uprawnień bez ponawiania
+- [ ] Błąd pobrania nie blokuje reszty modala; kontakty inne niż `PHONE` nie wysyłają żądania i nie pokazują sekcji
+- [ ] Przełączenie na powiązany kontakt lub zamknięcie modala anuluje spóźnioną odpowiedź (`takeUntil(contactChange$)`) — nigdy nie widać cudzego transkryptu
+- [ ] Długi transkrypt nie rozpycha modala (także przy jego minimalnym rozmiarze 640×480)
+- [ ] Teksty przez Transloco w `pl`, `en`, `de`, `uk` (`frontend/public/i18n/`)
+- [ ] Testy Vitest; `npm run lint` i `format:check` zielone
+
+**Nie wchodzi w zakres:** edycja, wyszukiwanie, eksport i kopiowanie; synchronizacja z nagraniem; transkrypt w panelu aktywnej rozmowy (FE-190); przenoszenie transkryptu na kontakt po transferze.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-313; `Blokuje` brak.
+
+---
+
+## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
+
+**Ukończone 5/8** (✅ 5 · 🔧 2 · ⬜ 1 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota), FE-198 (dane z IVR i od bota w panelu agenta), FE-199 (ostrzeżenie przed przeładowaniem karty w rozmowie; ⬜). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+
+### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ✅ Ukończone (2026-12-09; EPIC-35): zagnieżdżone menu Konfiguracja AI → Podsumowania rozmów / Voicebot (ADMIN), strona Voicebot to zaślepka do podmiany w FE-193 przed merge; testy, code review (uwagi poprawione bez drugiego przeglądu), `/verify` (2026-12-09); nie oglądane jeszcze w przeglądarce
+**Blokuje:** FE-193
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable layout` na `frontend/src/app/shared/components/sidenav/`)
+
+**Opis:** Dziś „Konfiguracja AI” (`nav.settingsAiConfig`, `/supervisor/settings/ai-config`) jest liściem pod „Konfiguracja”; sidenav obsługuje jeden poziom `children`. Zmienić „Konfiguracja AI” w grupę z dwoma pozycjami: „Podsumowania rozmów” (istniejąca strona, trasa `/supervisor/settings/ai-config` bez zmiany adresu — zakładki użytkowników nie przestają działać) i „Voicebot” (nowa trasa `/supervisor/settings/ai-config/voicebot`, lazy `loadComponent`, `roles: ['ADMIN']` i `roleGuard`, breadcrumb). Wymaga obsługi trzeciego poziomu w `sidenav.component` (rekurencyjny render `children`, `aria-expanded`, obsługa klawiaturą, zachowanie w zwiniętym sidenavie, aktywna ścieżka rozwija grupę). Jeśli właściciel wybierze wariant zakładek (OD-13), zakres zmienia się na zakładki na stronie `ai-config` z tymi samymi trasami. Komponent strony z FE-193 może być na tym etapie pustym szkieletem. Klucze `nav.*` w `pl`, `en`, `de`, `uk`.
+
+**Kryteria akceptacji:**
+- [ ] Menu „Konfiguracja → Konfiguracja AI” rozwija się i pokazuje „Podsumowania rozmów” oraz „Voicebot”; widoczne wyłącznie dla roli `ADMIN` (jak dziś)
+- [ ] Bezpośrednie wejście na `/supervisor/settings/ai-config` (zakładka z poprzedniej wersji) nadal otwiera podsumowania; `SUPERVISOR` wchodzący na `/…/voicebot` zostaje przekierowany jak przy innych stronach tylko dla `ADMIN`
+- [ ] Nawigacja klawiaturą (strzałki/Enter/Esc), `aria-expanded`, poprawne podświetlenie aktywnej pozycji także w zwiniętym sidenavie; brak regresji pozostałych grup menu
+- [ ] Teksty przez Transloco w `pl`, `en`, `de`, `uk` (`frontend/public/i18n/`)
+- [ ] Testy Vitest (sidenav: filtrowanie ról, rozwijanie, aktywna trasa); `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` brak; `Blokuje` FE-193.
+
+---
+
+### FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety, adresy do wklejenia w ElevenLabs
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-321, BE-322, FE-192
+**Status:** ✅ Ukończone (2026-12-10; EPIC-35): formularz, sekrety (jednorazowy ekran rotacji), limit, adresy do wklejenia; testy, code review (4/5, uwagi poprawione), `/verify`; do sprawdzenia ręcznie w przeglądarce: motyw jasny/ciemny, klawiatura, długie teksty DE
+**Blokuje:** FE-194
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable shape` do zaprojektowania układu, następnie `impeccable:impeccable harden` na `frontend/src/app/features/supervisor/pages/voicebot-config/`)
+
+**Opis:** Standalone component `app-voicebot-config` (`signal()`/`computed()`, `ReactiveForms`, serwis `voicebot-config.service.ts` wzorowany na `ai-config.service.ts`). Sekcje: (1) stan — przełącznik „Obsługa przez voicebota” (wyłączony i z wyjaśnieniem, gdy `aiAgentsAllowed=false`: „Agenci AI nie są włączeni dla Twojej organizacji — skontaktuj się z dostawcą”); (2) połączenie z ElevenLabs — `agentId`, klucz API (pole hasła, maskowana wartość z API, puste = bez zmiany, jak w `ai-config`), (3) sekrety — tool secret: stan „ustawiony / data rotacji” i akcja „Wygeneruj nowy” z potwierdzeniem; nowy sekret pokazany **jeden raz** w oknie z kopiowaniem do schowka i ostrzeżeniem (po zamknięciu nieodzyskiwalny; stary działa 24 h), sekret webhooka: pole do wklejenia i stan „ustawiony”; (4) limity — `maxConcurrentCalls` (liczba ≥ 0) z przełącznikiem „Bez limitu tenanta” (wtedy pole nieaktywne) i podpowiedzią: 0 = wszystkie rozmowy do konsultantów, powyżej limitu rozmówca trafia do kolejki z krótkim komunikatem; pokazać `effectiveMaxConcurrentCalls`, gdy sufit platformy jest niższy; (5) „Dane do wklejenia w ElevenLabs” — `toolEscalateUrl`, nazwa nagłówka sekretu, `postCallUrl`, nazwa zmiennej `cc_session_token` z przyciskami kopiowania. Walidacja zgodna z backendem (BE-321), błędy pól i błąd 409 (konflikt wersji → komunikat „Konfiguracja została zmieniona przez inną osobę”, przeładowanie; brak uprawnienia AI) z mapowaniem kodów. Zapis tylko dla `ADMIN`. Informacja dla administratora, że tenant odpowiada za poinformowanie rozmówców o rozmowie z AI i nagrywaniu (tekst, bez własnej logiki). Sekrety nigdy w `localStorage`, logach konsoli ani w stanie po zamknięciu okna rotacji; pole klucza z `autocomplete="off"`. **Region (wynik BE-318, OD-10):** pole „Region” (lista `US`/`EU`/`IN`/`SG`, domyślnie `US`) obok `agentId` i klucza API, z podpowiedzią, że regiony inne niż US wymagają konta Enterprise w ElevenLabs, że klucz jest związany z regionem (klucz z innego regionu nie zadziała) i że klucz powinien mieć uprawnienia odczytu i zapisu Agents (convai) — dokładny zestaw do potwierdzenia w BE-318. Instrukcja dla administratora w sekcji „Dane do wklejenia”: utworzyć w swoim workspace webhook post-call, przypisać go agentowi i wkleić jego sekret (każdy tenant ma własnego agenta i webhook).
+
+**Uwagi z code review FE-192 (2026-12-09):**
+- Strona-szkielet `VoicebotPageComponent` (`pages/settings/voicebot/`) MUSI zostać zastąpiona przed merge gałęzi `feature/tenant-voicebot-config`: pozycja menu „Voicebot” jest już widoczna dla ADMIN-ów tenanta i prowadzi do pustej strony (F6/F7).
+- Do rozstrzygnięcia: tytuł istniejącej strony `supervisor.settings.aiConfig.title` („Konfiguracja AI”) nie pasuje do pozycji menu „Podsumowania rozmów”; rozważyć zmianę tytułu strony (F8).
+- Zwinięty sidenav (ikony) nie pokazuje podmenu żadnej grupy; dojście do „Voicebot” wymaga rozwiniętego sidenava (F6).
+
+**Kryteria akceptacji:**
+- [ ] Pusta konfiguracja: formularz utworzenia; zapis tworzy konfigurację; ponowne wejście pokazuje maskę klucza i stany sekretów, nigdy wartości
+- [ ] Przy `aiAgentsAllowed=false` przełącznik i zapis „włączony” zablokowane, reszta pól edytowalna lub tylko do odczytu (jedno zachowanie, spójne z backendem), z czytelnym wyjaśnieniem
+- [ ] Rotacja tool secret: jednorazowy ekran z kopiowaniem; po zamknięciu wartość znika z pamięci komponentu; nowa rotacja wymaga potwierdzenia
+- [ ] Limit: 0, liczba dodatnia i „bez limitu” poprawnie wysyłane (`null` vs `0` rozróżnione); wartość ujemna/nienumeryczna odrzucona w formularzu
+- [ ] Konflikt wersji, 400, 403 i błąd sieci mają osobne, zrozumiałe komunikaty; zapis blokuje podwójne kliknięcie
+- [ ] Dostępność: etykiety, opisy błędów powiązane z polami, kolejność fokusu, okno sekretu jako dialog z pułapką fokusu i zwrotem fokusu; kontrast zgodny z pozostałymi stronami ustawień
+- [ ] Teksty przez Transloco w `pl`, `en`, `de`, `uk` (klucze `voicebotConfig.*`); testy Vitest (formularz, maskowanie, `null` vs `0`, rotacja); `npm run lint` i `format:check` zielone
+- [ ] Pole „Region” wysyłane i odczytywane z API, domyślnie `US`, walidacja zgodna z BE-321; tekst o Enterprise widoczny przy regionach innych niż `US`
+- [ ] Teksty pola Region i podpowiedzi o uprawnieniach klucza w `pl`, `en`, `de`, `uk`
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo, potwierdzenie właściciela.
+**Zależności:** `Zależy od` BE-321, BE-322, FE-192; `Blokuje` FE-194.
+
+---
+
+### FE-194 – Strona „Voicebot”: „Testuj połączenie”, wykorzystanie limitu i stany
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-329, BE-330, FE-193
+**Status:** 🔧 W trakcie (2026-12-10; EPIC-35): implementacja i testy gotowe (`impeccable harden`, detector bez uwag), code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m7 (bez drugiego przeglądu); czeka na sprawdzenie przez właściciela w przeglądarce na local-demo. Przy `aiAgentsAllowed=false` przycisk „Usuń konfigurację” z FE-193 pozostaje aktywny (sprzątanie danych). Karta wykorzystania po 401 (pełna awaria Redis) czeka 5 min do kolejnej próby
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable polish` na `frontend/src/app/features/supervisor/pages/voicebot-config/`)
+
+**Opis:** (1) Przycisk „Testuj połączenie” (`POST /api/supervisor/voicebot-config/test`, wzorzec strony Twilio): stan ładowania, wynik z `success`/`errorCode` zamapowany na komunikaty (zły klucz, nie znaleziono agenta, timeout, brak konfiguracji, zbyt wiele prób); test może użyć wartości z formularza przed zapisem (bez przechowywania). Komunikat, że test nie wykonuje rozmowy i nie generuje kosztów. (2) Karta „Wykorzystanie”: aktywne rozmowy z botem i limit (`GET …/usage`), liczba rozmów przekazanych do konsultantów z powodu limitu dziś i w 7 dniach, informacja gdy sufit platformy jest osiągnięty, odświeżanie ręczne i okresowe (wolne, np. 15 s, tylko przy widocznej karcie; zatrzymanie po wyjściu ze strony). `available=false` → neutralny komunikat „dane chwilowo niedostępne”. (3) Spójne stany: ładowanie (szkielet), błąd pobrania z ponowieniem, stan „wyłączone” (brak uprawnienia AI) z wyszarzonymi akcjami testu i wykorzystania. **Ostrzeżenia z testu połączenia (wynik BE-318, kody z BE-330):** oprócz `success`/`errorCode` wyświetlić listę `warnings` jako czytelne, nieblokujące komunikaty: `BURST_ENABLED` (burst ElevenLabs włączony — rozmowy ponad limit planu kosztują 2x), `QUEUEING_ENABLED` (kolejka ElevenLabs włączona — zalecane wyłączenie, rozmowy mają czekać w kolejce konsultantów), `AGENT_LIMIT_BELOW_OURS` (limit agenta niższy niż ustawiony tu limit rozmów równoległych), `NO_POST_CALL_WEBHOOK` i `TRANSCRIPT_EVENT_MISSING` (transkrypty nie będą zapisywane); nieznany kod → ogólny komunikat, nie błąd. Błąd `UNAUTHORIZED` zawiera podpowiedź o uprawnieniach klucza i regionie. Karta wykorzystania pokazuje nasz licznik względem naszego limitu; opcjonalne `providerLiveCount` oznaczyć jako „po stronie ElevenLabs, orientacyjnie”, bez zapisu typu „X z Y” dla limitu ElevenLabs.
+
+**Zmiana regionu (decyzja właściciela, 2026-12-10, backend gotowy):** `PUT …/voicebot-config` odrzuca zmianę `region` bez nowego `apiKey` (400, `errors.apiKey`), bo zapisany klucz nie może trafić do innego regionu. Formularz po zmianie regionu (gdy `apiKeyConfigured=true`) wymaga wpisania klucza (walidator i podpowiedź w `pl`, `en`, `de`, `uk`); powrót do zapisanego regionu zdejmuje wymóg. Przy okazji wyrównać walidator `agentId` do `[A-Za-z0-9_-]{1,100}` i tekst błędu (dziś „bez spacji i znaków sterujących”).
+
+**Kryteria akceptacji:**
+- [x] Zmiana regionu bez wpisanego klucza blokuje zapis z czytelnym komunikatem przy polu klucza; błąd serwera `errors.apiKey` też trafia pod to pole
+- [x] Test połączenia pokazuje wynik dla każdego `errorCode`; wielokrotne kliknięcie nie wysyła równoległych żądań; błąd sieci nie jest mylony z wynikiem testu
+- [x] Karta wykorzystania pokazuje wartości z API i poprawnie obsługuje limit `null` („bez limitu tenanta”), `0` („wstrzymany”) oraz `available=false`
+- [x] Odświeżanie nie działa w tle (karta nieaktywna / strona opuszczona), brak wycieku subskrypcji (test)
+- [x] Stan wyłączony przy `aiAgentsAllowed=false`: brak aktywnych przycisków wywołujących API
+- [x] Teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+- [x] Każdy kod ostrzeżenia ma przetłumaczony komunikat w `pl`, `en`, `de`, `uk`; nieznany kod nie powoduje błędu; ostrzeżenia nie blokują zapisu
+- [x] `providerLiveCount` nieobecne → brak pola na karcie (bez błędu); wartość opisana jako orientacyjna
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-329, BE-330, FE-193; `Blokuje` brak.
+
+---
+
+### FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta (`SUPER_ADMIN`)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-320
+**Status:** 🔧 W trakcie (2026-12-10; EPIC-35): przełącznik w oknach dodawania i edycji tenanta, kolumna „Agenci AI” na liście, potwierdzenie przy wyłączaniu; testy, lint, format i build zielone (`impeccable clarify`, detector bez uwag); code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m5 (bez drugiego przeglądu); czeka na sprawdzenie przez właściciela w przeglądarce na local-demo
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable clarify` na `frontend/src/app/features/tenants/`)
+
+**Opis:** W `tenant-edit-modal` (i, jeśli ma sens, `tenant-add-modal` z domyślną wartością wyłączoną) dodać przełącznik „Obsługa przez agentów AI” zasilający `PATCH /api/tenants/{id}` (`aiAgentsEnabled`), rozszerzyć `tenant.model.ts`, pokazać stan w liście/szczegółach tenanta. Tekst pomocy: włączenie udostępnia administratorowi tenanta stronę Konfiguracja AI → Voicebot; wyłączenie nie przerywa trwających rozmów, a nowe trafiają do konsultantów. Widoczne tylko dla `SUPER_ADMIN` (jak reszta modala).
+
+**Kryteria akceptacji:**
+- [ ] Przełącznik odzwierciedla wartość z API i zapisuje zmianę; domyślnie wyłączony dla nowych tenantów
+- [ ] Zmiana wymaga potwierdzenia przy wyłączaniu (tekst o skutkach); błąd zapisu nie zmienia stanu w UI
+- [ ] Teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-320; `Blokuje` brak.
+
+---
+
+### FE-196 – Edytor IVR: węzeł `VOICEBOT` opisany zgodnie z trybem bota (nazwa, podpowiedzi, ostrzeżenia)
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-336
+**Status:** ✅ Ukończone (2026-12-12; EPIC-35): implementacja i testy (`impeccable clarify`), code review (`CR-FRONTEND.md`, 4/5, poprawki 5/5), ostrzeżenie o `escalate` tylko gdy da się dojść do `HANGUP`, a nie da się do kolejki (decyzja właściciela); zamknięty przez właściciela
+**Blokuje:** FE-197
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable clarify` na `frontend/src/app/features/supervisor/pages/ivr/ivr-editor/`)
+
+**Opis:** Edytor opisuje węzeł `VOICEBOT` tak, jakby zawsze działała ścieżka Whisper. Zmiany:
+1. **Tryb bota.** Edytor pobiera `GET /api/ivr/voicebot-mode` (BE-336; role `SUPERVISOR` i `ADMIN`): `ELEVENLABS_AGENT` albo `ASR_NLU`. Nie używać `GET /api/supervisor/voicebot-config` (tylko `ADMIN`). Podczas ładowania i po błędzie pokazywać teksty neutralne (bez zgadywania trybu), edytor i zapis działają dalej.
+2. **Nazwa.** Węzeł, legenda i paleta: „Voicebot” zamiast „Voicebot ASR/NLU” (`supervisor.ivrNodeLabels.VOICEBOT`); plakietka na węźle (dziś na sztywno „ASR + NLU” w szablonie) zależna od trybu: „Agent ElevenLabs” / „ASR + NLU” / ukryta.
+3. **Podpowiedzi per tryb.** `ELEVENLABS_AGENT`: `next` = po zakończeniu rozmowy przez bota (puste: rozłączenie); `escalate` = gdy bot przekazuje do konsultanta (puste: kolejka węzła, potem domyślna); `fallback` = bot niedostępny, limit lub błąd (puste: komunikat i kolejka); komunikat TTS = odtwarzany przed połączeniem z botem, powitanie agenta ustawia się w ElevenLabs; rozmówca może wrócić do bota, do 3 sesji w połączeniu, potem kolejka (BE-339; jeśli FE-196 wejdzie przed BE-339, tekst mówi o jednej sesji). `ASR_NLU`: obecne znaczenie (puste `next` = domyślna kolejka). Dotyczy też `voicebotEscalateHint`, `voicebotFallbackHint`, etykiety pola promptu i opcji pustej kolejki (dziś „— brak (użyj węzła escalate) —”).
+4. **Dosłowne `<b>`.** Teksty `voicebotNextHint`, `voicebotEscalateNode`, `voicebotFallbackNode` zawierają `<b>`, a są wstawiane interpolacją. Usunąć znaczniki z tłumaczeń i zbudować wyróżnienie w szablonie (np. lista definicji), bez `innerHTML`.
+5. **Ostrzeżenia przy zapisie.** W trybie `ELEVENLABS_AGENT` wyjścia są opcjonalne: brak `next`/`escalate`/`fallback` nie daje ostrzeżenia (dziś `warnVoicebotNo*` w `validateDefinition`). W trybie `ASR_NLU` zostają, z opisem skutku. W obu trybach nadal ostrzegać o celu wskazującym nieistniejący węzeł (`warnOptionBroken`). W trybie `ELEVENLABS_AGENT` dodać ostrzeżenie, gdy cel `escalate` nie ma żadnej drogi do `QUEUE_TRANSFER` (zgodnie z OD-21 w BE-336).
+
+**Kryteria akceptacji:**
+- [ ] Nazwa i plakietka węzła zgodne z trybem; `SUPERVISOR` i `ADMIN` widzą to samo bez błędu 403
+- [ ] Podpowiedzi poprawne w obu trybach; w panelu `VOICEBOT` nie widać znaczników HTML
+- [ ] Agent ElevenLabs: zapis drzewa z pustymi wyjściami bez ostrzeżeń; ostrzeżenia o zerwanym odwołaniu i o `escalate` bez drogi do kolejki działają
+- [ ] Błąd `voicebot-mode` nie blokuje edycji ani zapisu
+- [ ] Teksty w `pl`, `en`, `de`, `uk` (`frontend/public/i18n`); motyw jasny i ciemny; testy Vitest; `npm run lint` i `format:check` zielone
+
+**Ryzyko wdrożeniowe:** od BE-336 podpięte wyjścia zaczynają działać także dla agenta ElevenLabs. Drzewo demo prowadzi wszystkie trzy wyjścia do węzłów audio: **przed wdrożeniem przejrzeć drzewa z węzłem `VOICEBOT`** (FE-196 wdrażać razem z BE-336).
+
+**Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-336; `Blokuje` FE-197.
+
+---
+
+### FE-197 – Edytor IVR: zmienne bota (`bot_*`) w węźle `VOICEBOT`, podpowiadaniu `$`, `IF` i `SWITCH`
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-337, BE-340, FE-196
+**Status:** ✅ Ukończone (2026-12-13; EPIC-35): implementacja i testy (`impeccable harden`), code review (`CR-FRONTEND.md`, 4,5/5) z poprawionymi uwagami, poprawiony zbędny `\` w podpowiedziach zmiennych; sprawdzony i zamknięty przez właściciela
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/supervisor/pages/ivr/ivr-editor/`)
+
+**Opis:**
+1. W panelu węzła `VOICEBOT` (tryb `ELEVENLABS_AGENT`) lista „Dane zbierane przez bota” (`bot_variables`, BE-337): dodawanie i usuwanie kluczy, walidacja jak w BE-337, podgląd nazwy `${bot_<klucz>}`, informacja, że klucze muszą być identyczne z polami `collected_data` agenta. Pole przechodzi przez model i mapowanie API (`ivr.model.ts`, `toApiDefinition`) bez utraty przy zapisie.
+2. `availableVariables` (dziś tylko `COLLECT_DTMF` i `SET`) obejmuje `bot_reason`, `bot_summary` i zadeklarowane `bot_<klucz>` z węzłów `VOICEBOT`, w trybie `ELEVENLABS_AGENT`.
+3. Pole nazwy zmiennej w `IF` i `SWITCH` (dziś wolny tekst) dostaje te same podpowiedzi (`datalist` lub odpowiednik), nadal pozwala wpisać własną nazwę.
+4. Opis przy `bot_variables`: w prompcie agenta można ich użyć jako `{{bot_<klucz>}}` przy ponownej sesji (BE-340). Opisy: `bot_reason`/`bot_summary` mają wartość tylko po eskalacji; pozostałe po `next`/`fallback` wymagają narzędzia `save_data` (BE-338) i mogą być puste.
+5. Ostrzeżenia: `SET`/`COLLECT_DTMF` ze zmienną na `bot_` (nadpisałaby daną bota); odwołanie do niezadeklarowanej `bot_*`; `MATCHES_REGEX` z `bot_*` we wzorcu.
+6. Strona Konfiguracja AI → Voicebot: adres narzędzia `save_data` do skopiowania (gdy BE-338 udostępni pole), obok adresu `escalate`.
+7. W panelu węzła `VOICEBOT` druga lista „Dane przekazywane do bota” (`bot_input_variables`, BE-340): wybór ze zmiennych drzewa (`COLLECT_DTMF`, `SET`) lub wpisanie nazwy, domyślnie pusta, podgląd `{{ivr_<nazwa>}}`, widoczna informacja, że wartości trafiają do dostawcy bota (dane osobowe; nie wybierać PIN-ów, haseł, numerów kart). Pole zachowane przy zapisie.
+
+**Kryteria akceptacji:**
+- [ ] Zadeklarowane klucze zapisują się i wracają po ponownym otwarciu drzewa
+- [ ] Zmienne bota podpowiadane w komunikatach, `value`, `compare_value`, `IF` i `SWITCH`
+- [ ] Lista `bot_input_variables` zapisuje się i wraca, domyślnie pusta, z informacją o danych osobowych
+- [ ] Walidacja kluczy i trzy ostrzeżenia działają; tryb `ASR_NLU` bez zmian
+- [ ] Teksty w `pl`, `en`, `de`, `uk`; dostępność z klawiatury; testy Vitest; `npm run lint` i `format:check` zielone
+
+**Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
+**Zależności:** `Zależy od` BE-337, BE-340, FE-196; `Blokuje` brak.
+
+---
+
+### FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-345, FE-190
+**Status:** ✅ Ukończone (2026-12-14; EPIC-35): dane połączone z kontekstem od bota (FE-190) w panelu rozmowy, testy, code review (`CR-FRONTEND.md`, 4/5, uwagi poprawione); próba na local-demo przeszła (przeładowanie strony rozłącza rozmowę: patrz FE-199); zamknięty przez właściciela
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable shape` na panel agenta)
+
+**Opis:** Przy przekazanej rozmowie konsultant widzi dane zebrane w IVR i przez bota (np. numer klienta, numer zamówienia, powód, streszczenie), żeby nie pytać o nie ponownie.
+
+**Kryteria akceptacji:**
+- [ ] sekcja widoczna tylko, gdy są dane; puste pola ukryte
+- [ ] długie streszczenie czytelne, motyw jasny i ciemny, klawiatura
+- [ ] teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+
+---
+
+### FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-14 po próbie FE-198; EPIC-35)
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
+
+**Opis:** Rozmowa agenta działa w otwartej karcie przeglądarki (Twilio Voice w WebRTC), więc przeładowanie lub zamknięcie karty (F5, Ctrl+W) rozłącza klienta bez ostrzeżenia. Dodać zdarzenie `beforeunload`, aktywne tylko gdy jest połączona lub dzwoniąca rozmowa (w tym konsultacja i połączenia wychodzące), z natywnym pytaniem przeglądarki; poza rozmową bez zmian. Sprawdzić, co dzieje się z kontaktem po takim rozłączeniu (status, ponowne zaoferowanie), i opisać to w raporcie; zmiany backendu poza zakresem.
+
+**Kryteria akceptacji:**
+- [ ] w trakcie rozmowy przeładowanie i zamknięcie karty pokazują pytanie przeglądarki; bez rozmowy go nie ma
+- [ ] pytanie znika po zakończeniu rozmowy i po wylogowaniu; brak wycieków nasłuchiwania
+- [ ] testy Vitest; `npm run lint` i `format:check` zielone
+
+---
+
 ## Bez epiku
 
-**Ukończone 7/7** (✅ 7 · 🔧 0 · ⬜ 0 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem
+**Ukończone 9/9** (✅ 9 · 🔧 0 · ⬜ 0 · 🚫 0) — tickety niepowiązane z numerowanym EPIC-iem (dopisek 2026-12-07: nowy FE-188 ✅, +1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜; dopisek 2026-12-07, BE-299: nowy FE-189 ⬜; dopisek 2026-12-07, FE-189 ⬜→✅, +1 ✅, −1 ⬜)
 
 ### Temat: Fundament aplikacji
 
@@ -7340,6 +8941,86 @@ Nowy komponent `AdHocEmailModalComponent` — formularz wysyłki nowego emaila d
 - [ ] Anulowanie: modal zamknięty, brak wywołania API
 - [ ] Tłumaczenia w pl.json i en.json
 - [ ] Brak emaila klienta: przycisk niewidoczny lub disabled
+
+---
+
+### Temat: Poprawki po upgrade Java 25 / Spring Boot 4
+
+Ukończone 1/1
+
+### FE-188 – Błędna ścieżka SVG ikony słońca (przełącznik motywu) w top-navbar — 2 błędy konsoli `Expected arc flag`
+
+**Typ:** Bug (Frontend)
+**Priorytet:** P3
+**Złożoność:** XS
+**Must/Should Have:** Could Have
+**Zależy od:** brak (regresja z FE-143 ✅, commit a019f569)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `chore/post-upgrade-cleanup`; założony i zamknięty w tej samej turze, znaleziony w smoke teście po FE-187)
+**Czeka na BE:** brak
+**Blokuje:** brak; powiązane: FE-143 ✅ (zmiana, w której powstał błąd), FE-187 ✅ (smoke test, w którym wykryto)
+**Epic:** brak (poprawka po upgrade; ticket spoza numerowanego epiku)
+**Wykonawca:** `angular-frontend-expert` + `impeccable harden`
+
+**Opis:** W `frontend/src/app/shared/components/top-navbar/top-navbar.component.html` (~linia 205, zmienione w a019f569, FE-143) w ścieżce ikony słońca (przełącznik motywu) po łuku `a.996.996 0 000-1.41` brakowało komendy `c`, więc reszta danych była parsowana jako niejawny łuk z błędnymi flagami — 2 błędy konsoli `Expected arc flag`. Poprawka: `...000-1.41c-.39-.39-1.03-.39-1.41 0z`.
+
+**Kryteria akceptacji:**
+- [x] Brak błędów `Expected arc flag` w konsoli przy renderze top-navbar
+- [x] Ikona słońca renderuje się symetrycznie (8 promieni) — render headless
+- [x] Brak innych błędnych atrybutów `d` w `frontend/src` — skan 457 atrybutów, bez znalezisk
+- [x] Testy top-navbar zielone (107)
+
+**Realizacja (2026-12-07):** jedna zmiana w szablonie `top-navbar.component.html` (dodana komenda `c` w ścieżce słońca). `impeccable harden` — minimalny zakres. /verify: FE 114 plików / 1601 testów, lint 0 błędów, format OK; review FE 5/5 (CR-FRONTEND.md).
+**Nie wchodzi w zakres:** zmiana wyglądu ikon, inne komponenty.
+**Zależności:** `Zależy od` brak (regresja FE-143 ✅); `Blokuje` brak; powiązane: FE-143 ✅, FE-187 ✅.
+
+### Temat: Integracje social — sekrety webhooka Meta
+
+Ukończone 0/1
+
+### FE-189 – Integracje social: UI sekretów webhooka Meta (App Secret, Verify token) i wskaźniki konfiguracji
+
+**Typ:** Feature (Frontend)
+**Priorytet:** Should Have (przed produkcją z Meta)
+**Złożoność:** S
+**Must/Should Have:** Should Have
+**Zależy od:** BE-299 ✅ (API `PUT /api/integrations/{id}/webhook-secrets`, pola `appSecretConfigured`/`verifyTokenConfigured`, opcjonalne `appSecret`/`verifyToken` w WhatsApp connect)
+**Status:** ✅ Ukończone (2026-12-07, gałąź `feature/meta-webhook-secrets-ui`; założony 2026-12-07 przy zamknięciu BE-299)
+**Czeka na BE:** brak (BE-299 ✅)
+**Blokuje:** brak; powiązane: BE-299 ✅, BE-300 ⬜
+**Epic:** brak (spoza numerowanego epiku)
+**Wykonawca:** `angular-frontend-expert` + `impeccable` (np. `harden`/`clarify`/`polish`; w prompcie podać polecenie i ścieżkę)
+
+**Opis:** Po BE-299 webhooki Meta bez skonfigurowanego sekretu (integracji lub fallbacku platformowego) dostają 403, więc administrator musi móc podać App Secret i Verify token z poziomu UI. Zakres:
+1. Formularz podłączenia WhatsApp: opcjonalne pola App Secret i Verify token (`input type=password`, write-only), wysyłane w `POST /api/integrations/WHATSAPP/connect`.
+2. Lista integracji: akcja „Sekrety webhooka” wołająca `PUT /api/integrations/{id}/webhook-secrets` (`null` = bez zmian, `""` = wyczyść) dla wszystkich platform (ADMIN).
+3. Wskaźniki `appSecretConfigured`/`verifyTokenConfigured` z ostrzeżeniem „webhook odrzuca wiadomości”, gdy brak sekretu i brak fallbacku.
+4. Instrukcja z URL-em webhooka `/api/webhooks/{platform}` do wklejenia w konsoli Meta.
+5. i18n PL/EN; testy (Vitest).
+
+**Kryteria akceptacji:**
+- [x] Pola App Secret / Verify token w formularzu WhatsApp są typu password, nigdy nie wypełniane wartością z backendu
+- [x] Akcja „Sekrety webhooka” wysyła `null` dla pustego/niezmienionego pola i `""` dla jawnego wyczyszczenia
+- [x] Wskaźniki konfiguracji i ostrzeżenie widoczne na liście dla wszystkich platform
+- [x] Wyświetlany poprawny URL webhooka dla danej platformy
+- [x] Teksty PL/EN; testy komponentu i serwisu zielone; lint i format bez błędów
+
+**Wskazówki techniczne:** pliki startowe: `frontend/src/app/features/integrations/` (`social-integrations.component`, `social-integration.service`, `social-integration.model`). Reguły: standalone, signals, prefiks `app-`, Prettier (printWidth 100, singleQuote).
+
+**Nie wchodzi w zakres:** rotacja sekretów, zmiana kontraktu backendu, ustawianie sekretów platformowych (konfiguracja środowiska).
+
+**Realizacja (2026-12-07, gałąź `feature/meta-webhook-secrets-ui`):**
+- Model/serwis: pola `appSecretConfigured`/`verifyTokenConfigured`, `WebhookSecretsRequest`, opcjonalne sekrety w `WhatsAppConnectRequest`; `updateWebhookSecrets` (`PUT /api/integrations/{id}/webhook-secrets`, `SKIP_ERROR_TOAST`); kontrakt zgodny z BE-299 (`null` = bez zmian, `""` = wyczyść, 200 + DTO, ADMIN).
+- Lista integracji: przy każdej podłączonej integracji (wszystkie platformy) wskaźniki App Secret / Verify token (ikona + tekst, nie sam kolor); notka `role="note"` przy braku App Secret („…webhooki Meta będą odrzucane (403), chyba że skonfigurowano sekret na poziomie platformy”).
+- Akcja „Sekrety webhooka” (tylko ADMIN, `AuthService.currentRole()`): natywny `<dialog>` — tytuł zawsze w DOM, `detectChanges()` przed `showModal()`, fokus na pierwszym polu, powrót fokusu na wyzwalacz, czyszczenie stanu przy zamknięciu; URL webhooka jako `<input readonly>` z etykietą (preferuje `webhookUrl` z DTO, fallback `origin + /api/webhooks/{platform}`), kopiowanie z sr-only `aria-live` i zmianą etykiety „Skopiowano”, guard na brak `navigator.clipboard`, hint o publicznym HTTPS; pola password `autocomplete="new-password"`, nigdy nie wypełniane z backendu; checkbox „Usuń zapisany sekret” tylko gdy skonfigurowany; semantyka: puste/same spacje → `null`, wyczyść → `""`, inaczej wartość po trimie (hint o usuwaniu spacji); walidacja >512 widoczna (`role="alert"`, `aria-invalid`) zamiast `maxlength`; Zapisz nieaktywny bez zmian.
+- Formularz WhatsApp connect: opcjonalne App Secret i Verify token (wysyłane tylko gdy niepuste), te same hinty i walidacja.
+- Przyciski pokaż/ukryj: stała etykieta z nazwą pola + `aria-pressed` (także istniejący przycisk tokena dostępu; usunięte stare klucze `show/hide*Label`).
+- i18n PL/EN/DE/UK (DE: „Webhook-Secrets”, „App Secret”), parytet kluczy zachowany.
+- impeccable: `shape` (brief bez rund pytań — sesja nieinteraktywna) + `harden` (ręczny przegląd wg harden.md), `detect` 0 findings.
+- Testy: `social-integrations.secrets.spec.ts` (nowy), `services/social-integration.service.spec.ts` (nowy), `social-integrations.component.spec.ts` (zaktualizowany) — 53 testy integracji zielone.
+- Review: `senior-code-reviewer` 4/5 → re-review 4,5/5, bez blockerów (nit: wiring `(close)` w szablonie nie jest pokryty testem). `/verify`: FE 116 plików / 1632 testy (develop 1601, +31), lint 0 błędów (10 starych ostrzeżeń `no-console`), format OK; `npm run build` OK; BE 4758 testów, 0 F / 0 E, 1 skipped.
+
+**Definicja ukończenia (DoD):** kod i testy jednostkowe, code review, `/verify`.
+**Zależności:** `Zależy od` BE-299 ✅; `Blokuje` brak; powiązane: BE-299 ✅, BE-300 ⬜ (nie blokuje).
 
 ---
 

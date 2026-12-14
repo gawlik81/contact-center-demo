@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { Observable } from 'rxjs';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { PluginAdminService } from './plugin-admin.service';
@@ -74,7 +75,7 @@ describe('PluginAdminService – uploadJar', () => {
     req.flush(mockVersion);
   });
 
-  it('ustawia SKIP_ERROR_TOAST, żeby globalny interceptor nie dublował błędu konfliktu', () => {
+  it('ustawia SKIP_ERROR_TOAST, bo konflikt jest pokazywany inline, a nie toastem', () => {
     service.uploadJar(jarFile(), false).subscribe({ error: () => undefined });
 
     const req = httpMock.expectOne((r) => r.method === 'POST' && r.url === UPLOAD_URL);
@@ -83,5 +84,35 @@ describe('PluginAdminService – uploadJar', () => {
       { title: 'Konflikt stanu zasobu', status: 409, detail: 'konflikt' },
       { status: 409, statusText: 'Conflict' },
     );
+  });
+});
+
+describe('PluginAdminService – enable/disable/rollback', () => {
+  let service: PluginAdminService;
+  let httpMock: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(PluginAdminService);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  it.each([
+    ['enable', () => service.enable('i1'), '/api/supervisor/plugins/installations/i1/enable'],
+    ['disable', () => service.disable('i1'), '/api/supervisor/plugins/installations/i1/disable'],
+    [
+      'rollback',
+      () => service.rollback('i1', 't1'),
+      '/api/supervisor/plugins/installations/i1/rollback/t1',
+    ],
+  ])('%s NIE ustawia SKIP_ERROR_TOAST (błąd pokazuje globalny interceptor)', (_n, call, url) => {
+    (call() as Observable<unknown>).subscribe();
+    const req = httpMock.expectOne((r) => r.method === 'POST' && r.url === url);
+    expect(req.request.context.get(SKIP_ERROR_TOAST)).toBe(false);
+    req.flush(null);
   });
 });

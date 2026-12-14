@@ -1,5 +1,6 @@
 package com.contactcenter.domain.customer;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
@@ -7,8 +8,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -230,7 +233,7 @@ class CustomerRepository extends TenantAwareRepository {
     public List<Customer> findByTenantIdPaged(UUID tenantId, int page, int size) {
         setTenantContextInDb(tenantId);
 
-        int offset = page * size;
+        long offset = (long) page * size;
         log.debug("[CustomerRepo] Lista klientów: tenant={}, page={}, size={}, offset={}",
                 tenantId, page, size, offset);
 
@@ -405,6 +408,36 @@ class CustomerRepository extends TenantAwareRepository {
         return customer;
     }
 
+    /**
+     * Bulk display-name lookup (one query), tenant condition explicit in the query (RLS is a second line).
+     * Anonymized customers and blank names are omitted.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> findDisplayNamesByIds(UUID tenantId, Collection<UUID> customerIds) {
+        Map<UUID, String> names = new HashMap<>();
+        if (customerIds == null || customerIds.isEmpty()) {
+            return names;
+        }
+        setTenantContextInDb(tenantId);
+
+        List<Object[]> rows = em.createQuery(
+                        "SELECT c.customerId, c.firstName, c.lastName FROM Customer c " +
+                        "WHERE c.tenantId = :tenantId AND c.customerId IN :ids AND c.deleted = false",
+                        Object[].class)
+                .setParameter("tenantId", tenantId)
+                .setParameter("ids", customerIds)
+                .getResultList();
+        for (Object[] row : rows) {
+            String first = row[1] == null ? "" : ((String) row[1]).trim();
+            String last = row[2] == null ? "" : ((String) row[2]).trim();
+            String full = (first + " " + last).trim();
+            if (!full.isEmpty()) {
+                names.put((UUID) row[0], full);
+            }
+        }
+        return names;
+    }
+
     // =========================================================================
     // Metody pomocnicze (historia kontaktów – istniejąca funkcjonalność)
     // =========================================================================
@@ -444,13 +477,7 @@ class CustomerRepository extends TenantAwareRepository {
             return Optional.empty();
         }
         Object result = rows.get(0);
-        if (result instanceof java.sql.Timestamp ts) {
-            return Optional.of(ts.toInstant());
-        }
-        if (result instanceof java.time.OffsetDateTime odt) {
-            return Optional.of(odt.toInstant());
-        }
-        return Optional.of(Instant.parse(result.toString()));
+        return Optional.of(NativeRowValues.toInstant(result));
     }
 
     /**

@@ -1,5 +1,7 @@
 package com.contactcenter.domain.email;
 
+import tools.jackson.databind.cfg.DateTimeFeature;
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
@@ -9,9 +11,8 @@ import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.mail.Flags;
 import jakarta.mail.Folder;
@@ -164,10 +165,11 @@ class EmailMessageIngestionIntegrationTest {
         when(emlService.generateAndUpload(any(), any(), any())).thenReturn("eml/be134.eml");
 
         poller = new EmailPollingServiceImpl(tenantService, repository, routing, publisher,
-                encryption, storage, new ObjectMapper());
+                encryption, storage, JsonMappers.legacy(),
+                mock(EmailFollowUpJoiner.class), com.contactcenter.support.NoOpLockProvider.executor());
         creator = new EmailContactCreator(contactService, customerService, repository, rabbit, emlService);
         sender = new EmailSendServiceImpl(repository, publisher, tenantService, encryption,
-                mock(EmailTemplateService.class), mock(TemplateVariableResolver.class), storage, new ObjectMapper());
+                mock(EmailTemplateService.class), mock(TemplateVariableResolver.class), storage, JsonMappers.legacy());
     }
 
     @AfterEach
@@ -214,6 +216,8 @@ class EmailMessageIngestionIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT contact_id FROM email_message WHERE message_id = ?",
                 UUID.class, messageId)).isEqualTo(contactId);
         verify(contactService).updateRecordingUrl(eq(contactId), eq(tenantId), eq("eml/be134.eml"));
+        assertThat(row(messageId).get("eml_s3_key")).as("V145: ten sam klucz zapisany per wiadomosc")
+                .isEqualTo("eml/be134.eml");
         assertThat(instant(row(messageId), "message_at")).as("UPDATE powiązania nie zmienia klucza partycji")
                 .isEqualTo(INTERNAL_DATE);
     }
@@ -312,6 +316,24 @@ class EmailMessageIngestionIntegrationTest {
         }
 
         @Test
+        @DisplayName("ad hoc OUTBOUND (email.sent bez contactId): kontakt + EML, klucz zapisany w eml_s3_key (V145)")
+        void adHocOutbound_setsEmlS3KeyAndRecordingUrl() throws Exception {
+            when(tenantService.findTenantEntity(tenantId)).thenReturn(Optional.of(tenant));
+            EmailSendServiceImpl spied = spy(sender);
+            doNothing().when(spied).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+            EmailMessage sent = spied.sendNew(tenantId, "klient@example.com", "Temat", "<p>x</p>",
+                    UUID.fromString(AGENT_ID_TEXT), List.of());
+
+            creator.onEmailEvent(events(EmailEventPublisher.EventType.SENT).get(0));
+
+            ArgumentCaptor<Contact> contact = ArgumentCaptor.forClass(Contact.class);
+            verify(contactService).insertContact(contact.capture());
+            verify(contactService).updateRecordingUrl(eq(contact.getValue().getContactId()), eq(tenantId),
+                    eq("eml/be134.eml"));
+            assertThat(row(sent.getId()).get("eml_s3_key")).isEqualTo("eml/be134.eml");
+        }
+
+        @Test
         @DisplayName("sendReply: lookup oryginału po samym id (API), odpowiedź ma messageAt == sentAt")
         void sendReply_lookupByIdAndMessageAtEqualsSentAt() throws Exception {
             String header = "<orig-" + UUID.randomUUID() + "@ext.example>";
@@ -371,6 +393,9 @@ class EmailMessageIngestionIntegrationTest {
 
             Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter();
             org.springframework.amqp.core.Message wire = converter.toMessage(event, new MessageProperties());
+            // Like @RabbitListener: target type from the method parameter (inferred), not from the __TypeId__ header
+            // (spring-amqp 3.2 by default trusts only java.util/java.lang for types taken from the header)
+            wire.getMessageProperties().setInferredArgumentType(EmailEventPublisher.EmailEvent.class);
             EmailEventPublisher.EmailEvent back = (EmailEventPublisher.EmailEvent) converter.fromMessage(wire);
 
             assertThat(back.messageAt()).isEqualTo(at);
@@ -387,7 +412,8 @@ class EmailMessageIngestionIntegrationTest {
             Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter();
             org.springframework.amqp.core.Message wire = converter.toMessage(event, new MessageProperties());
             // Ten sam JSON, ale typ docelowy = kształt sprzed BE-134 (bez messageAt)
-            wire.getMessageProperties().setHeader("__TypeId__", PreBe134EmailEvent.class.getName());
+            // Like @RabbitListener: type from the method parameter (inferred), not from the __TypeId__ header
+            wire.getMessageProperties().setInferredArgumentType(PreBe134EmailEvent.class);
 
             Object parsed = converter.fromMessage(wire);
 
@@ -603,7 +629,7 @@ class EmailMessageIngestionIntegrationTest {
 
     private Map<String, Object> row(UUID messageId) {
         return jdbc.queryForMap(
-                "SELECT message_id, message_at, received_at, sent_at, contact_id, direction "
+                "SELECT message_id, message_at, received_at, sent_at, contact_id, direction, eml_s3_key "
                         + "FROM email_message WHERE message_id = ?", messageId);
     }
 
@@ -614,9 +640,7 @@ class EmailMessageIngestionIntegrationTest {
 
     /** Mapper JSON zbliżony do konfiguracji Spring (daty ISO-8601, nie liczby). */
     private static ObjectMapper legacyMapper() {
-        return new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        return JsonMappers.legacyBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
     }
 
     /** Kształt zdarzenia sprzed BE-134 (bez {@code messageAt}) — do testu wdrożenia kroczącego. */

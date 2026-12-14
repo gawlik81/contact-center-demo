@@ -1,9 +1,10 @@
 package com.contactcenter.domain.plugin.runtime;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.pluginsdk.PluginConfig;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
@@ -24,23 +25,38 @@ import java.util.Optional;
 @Slf4j
 final class PluginConfigImpl implements PluginConfig {
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMappers.legacy();
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {};
 
     private final Map<String, String> values;
 
+    private final PluginRevocation revocation;
+
     PluginConfigImpl(String installationConfigJson) {
+        this(installationConfigJson, new PluginRevocation());
+    }
+
+    /** @param revocation set when the instance is unloaded/revoked/timed out: the (decrypted) values are then unreadable (BE-244 W2) */
+    PluginConfigImpl(String installationConfigJson, PluginRevocation revocation) {
         this.values = parse(installationConfigJson);
+        this.revocation = revocation;
     }
 
     @Override
     public Optional<String> get(String key) {
+        revocation.requireActive();
         return Optional.ofNullable(values.get(key));
     }
 
     @Override
     public String getOrDefault(String key, String defaultValue) {
+        revocation.requireActive();
         return values.getOrDefault(key, defaultValue);
+    }
+
+    /** Platform-internal read (the context constructor wiring the DB client); never reachable from plugin code. */
+    Optional<String> peek(String key) {
+        return Optional.ofNullable(values.get(key));
     }
 
     private static Map<String, String> parse(String json) {
@@ -49,7 +65,7 @@ final class PluginConfigImpl implements PluginConfig {
         }
         try {
             return OBJECT_MAPPER.readValue(json, STRING_MAP_TYPE);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[PluginConfig] Nie można sparsować installationConfig jako Map<String,String>: {}",
                     e.getMessage());
             return Map.of();

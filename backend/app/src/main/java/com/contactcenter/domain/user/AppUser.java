@@ -32,11 +32,20 @@ import java.util.UUID;
 @Table(name = "app_user")
 @Getter
 @Setter
-@NoArgsConstructor
 @AllArgsConstructor
 @Builder
 @ToString(exclude = {"passwordHash", "mfaSecret"})
 public class AppUser {
+
+    /**
+     * No-arg constructor (JPA and {@code new}): seeds {@code version} with 0, as the former field initializer did.
+     * Deliberately NOT done via a field initializer: {@code @Builder} would ignore it (Lombok warning) and
+     * {@code @Builder.Default} would change builder-created instances from version=null (Spring Data
+     * isNew -> persist) to version=0 (-> merge). Builder instances keep version=null, as before.
+     */
+    public AppUser() {
+        this.version = 0L;
+    }
 
     @Id
     @GeneratedValue
@@ -97,6 +106,14 @@ public class AppUser {
     @Column(name = "status", nullable = false, length = 50)
     private UserStatus status;
 
+    /**
+     * Moment the CURRENT value of {@link #status} started (UTC, microsecond precision), column
+     * {@code status_changed_at} (V144, BE-153 {@code statusSince}). NULL = unknown. Move it only through
+     * {@link #changeStatus(UserStatus, Instant)} so a same-status write never shifts the timestamp.
+     */
+    @Column(name = "status_changed_at")
+    private Instant statusChangedAt;
+
     @Column(name = "first_name", length = 100)
     private String firstName;
 
@@ -132,7 +149,7 @@ public class AppUser {
 
     @Version
     @Column(nullable = false)
-    private Long version = 0L;
+    private Long version;
 
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
@@ -156,6 +173,22 @@ public class AppUser {
     @PreUpdate
     protected void onUpdate() {
         updatedAt = Instant.now();
+    }
+
+    /**
+     * Sets the status and, only on a real transition (old != new), stamps {@link #statusChangedAt}.
+     *
+     * @param newStatus new status
+     * @param now       transition time (truncated to micros to match what PostgreSQL stores)
+     * @return true when the status actually changed
+     */
+    public boolean changeStatus(UserStatus newStatus, Instant now) {
+        if (newStatus == status) {
+            return false;
+        }
+        this.status = newStatus;
+        this.statusChangedAt = now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        return true;
     }
 
     /** Wyliczona rola Spring Security – alias dla pola role. */

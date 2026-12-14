@@ -59,6 +59,8 @@ docker compose --env-file .env.local-demo -f docker-compose.yml -f docker-compos
 
 ### Backend (uruchamiać z `backend/`)
 
+Stos: Java 25, Spring Boot 4.0.x (Spring 7, Security 7, Hibernate 7, Jackson 3). Build wymaga pełnego JDK 25 z `javac`; sam JRE kończy się mylącym błędem „release version 25 not supported”.
+
 ```bash
 mvn package -pl app -DskipTests            # build
 mvn test -pl app                           # wszystkie testy
@@ -102,8 +104,10 @@ Lokalne usługi po `docker compose up -d`:
 
 ### Nowy publiczny endpoint — dwa miejsca
 
-1. `SecurityConfig` – lista `requestMatchers` (permit)
-2. `TenantFilter.PUBLIC_PATH_PREFIXES` – pomija weryfikację JWT
+1. `SecurityConfig` – lista `requestMatchers` (permit, wzorce z `/**`)
+2. `PublicPathsConfig.PUBLIC_PREFIXES` – jedno źródło prawdy dla `JwtAuthFilter` i `TenantFilter` (pominięcie weryfikacji JWT)
+
+Zgodność obu list pilnuje `PublicPathsSecurityConsistencyMvcTest`. Zdecyduj też, czy `CrossTenantAspect.EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT` ma objąć nowy prefiks.
 
 ### Flyway — zasady migracji
 

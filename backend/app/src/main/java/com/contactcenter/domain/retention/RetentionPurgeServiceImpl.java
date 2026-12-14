@@ -3,6 +3,7 @@ package com.contactcenter.domain.retention;
 import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.domain.contact.ContactEventService;
+import com.contactcenter.domain.contact.ContactHandoverDataService;
 import com.contactcenter.domain.contact.ContactPurgeCandidate;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.email.EmailMessageService;
@@ -77,6 +78,7 @@ class RetentionPurgeServiceImpl implements RetentionPurgeService {
     private final RetentionPurgeLogRepository purgeLogRepository;
     private final ContactService contactService;
     private final ContactEventService contactEventService;
+    private final ContactHandoverDataService handoverDataService;
     private final EmailMessageService emailMessageService;
     private final SocialMessageService socialMessageService;
     private final AuditLogService auditLogService;
@@ -250,6 +252,8 @@ class RetentionPurgeServiceImpl implements RetentionPurgeService {
      *
      * @see #purgeContactInteractionsWithMessageDeletion(UUID, Instant) odpowiednik dla flagi = true
      */
+    // Deliberate use of the deprecated detachContactReferences: path for the delete-messages=false flag (D1 != A).
+    @SuppressWarnings("deprecation")
     private long purgeContactInteractionsLegacy(UUID tenantId, Instant cutoff) {
         long totalDeleted = 0;
         int effectiveBatchSize = effectiveBatchSize();
@@ -468,7 +472,8 @@ class RetentionPurgeServiceImpl implements RetentionPurgeService {
     }
 
     /**
-     * Usuwa dane kategorii TRANSCRIPTS: {@code contact_transcription} oraz {@code contact_ai_summary}.
+     * Usuwa dane kategorii TRANSCRIPTS: {@code contact_transcription}, {@code contact_ai_summary} oraz
+     * {@code contact_handover_data} (BE-345, wg {@code captured_at}).
      */
     private long purgeTranscripts(UUID tenantId, Instant cutoff) {
         long totalDeleted = 0;
@@ -485,6 +490,12 @@ class RetentionPurgeServiceImpl implements RetentionPurgeService {
             summariesDeletedInBatch = contactService.purgeAiSummariesOlderThan(tenantId, cutoff, effectiveBatchSize);
             totalDeleted += summariesDeletedInBatch;
         } while (summariesDeletedInBatch == effectiveBatchSize);
+
+        int handoverDeletedInBatch;
+        do {
+            handoverDeletedInBatch = handoverDataService.purgeOlderThan(tenantId, cutoff, effectiveBatchSize);
+            totalDeleted += handoverDeletedInBatch;
+        } while (handoverDeletedInBatch == effectiveBatchSize);
 
         return totalDeleted;
     }

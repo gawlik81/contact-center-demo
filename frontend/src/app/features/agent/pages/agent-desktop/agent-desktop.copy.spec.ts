@@ -11,15 +11,13 @@ import { PluginAdminService } from '../../../plugins/services/plugin-admin.servi
 import { AgentCalendarService } from '../../services/agent-calendar.service';
 import { AgentHotkeysService } from '../../services/agent-hotkeys.service';
 import { AgentStatusService } from '../../services/agent-status.service';
-import { ContactTabStore } from '../../services/contact-tab.store';
 import { IncomingCallAlertService } from '../../services/incoming-call-alert.service';
 import { QueueStateService } from '../../services/queue-state.service';
 import { AgentDesktopComponent } from './agent-desktop.component';
 
 /**
  * FE-119: copy and structure on the real desktop template. One "add break" entry point (the
- * toolbar button, early in the tab order) and an honest placeholder for the unimplemented CHAT
- * channel.
+ * toolbar button, early in the tab order).
  */
 describe('AgentDesktopComponent copy and structure (real template)', () => {
   let fixture: ComponentFixture<AgentDesktopComponent>;
@@ -37,7 +35,11 @@ describe('AgentDesktopComponent copy and structure (real template)', () => {
       providers: [
         {
           provide: WebSocketService,
-          useValue: { events$: new Subject(), connectionState: signal('CONNECTED') },
+          useValue: {
+            events$: new Subject(),
+            connectionState: signal('CONNECTED'),
+            displayState: signal('CONNECTED'),
+          },
         },
         { provide: AuthService, useValue: { currentTenantId: signal('t-1') } },
         {
@@ -46,6 +48,7 @@ describe('AgentDesktopComponent copy and structure (real template)', () => {
             initStatus: vi.fn(),
             currentStatus: signal('AVAILABLE'),
             isChanging: signal(false),
+            autoOffline: signal(false),
             changeStatus: () => of(null),
           },
         },
@@ -106,25 +109,5 @@ describe('AgentDesktopComponent copy and structure (real template)', () => {
     addBreakButtons()[0].click();
     fixture.detectChanges();
     expect(root.querySelector('app-add-break-modal')).not.toBeNull();
-  });
-
-  it('does not pretend a CHAT contact is handled: shows an honest "not available yet" state', async () => {
-    TestBed.inject(ContactTabStore).openTab({
-      id: 'chat-1',
-      type: 'CHAT',
-      contactId: 'c-1',
-      customerName: 'Jan Kowalski',
-      customerIdentifier: 'jan@example.com',
-      status: 'ACTIVE',
-      startedAt: new Date(),
-      isActive: true,
-    });
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const placeholder = root.querySelector('.chat-placeholder');
-    expect(placeholder?.textContent).toContain(pl.agent.desktop.chatPlaceholder);
-    expect(placeholder?.textContent).not.toMatch(/zostanie załadowany|Panel chatu/);
-    expect(placeholder?.getAttribute('role')).toBe('status');
   });
 });

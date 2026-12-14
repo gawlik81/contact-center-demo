@@ -6,7 +6,7 @@ export interface ContactResponse {
   agentName: string | null;
   queueId?: string;
   campaignId?: string;
-  channel: 'PHONE' | 'EMAIL' | 'CHAT' | 'SOCIAL';
+  channel: 'PHONE' | 'EMAIL' | 'SOCIAL';
   status:
     | 'IVR'
     | 'QUEUED'
@@ -62,16 +62,30 @@ export interface RecordingUrlResponse {
   contentType?: string; // 'audio/mpeg' | 'message/rfc822'
 }
 
-export interface EmailPreviewResponse {
+export interface EmailPreviewMessage {
+  messageId: string;
   from: string;
   to: string;
   cc: string | null;
   subject: string | null;
   bodyHtml: string | null;
   bodyText: string | null;
-  receivedAt: string;
+  /** ISO timestamp; null for OUTBOUND messages. */
+  receivedAt: string | null;
+  /** ISO timestamp, always present; chronological sort key. */
+  messageAt: string;
   direction: 'INBOUND' | 'OUTBOUND';
   attachments: EmailAttachmentInfo[];
+  /** True when an EML archive exists for this message. */
+  emlAvailable: boolean;
+}
+
+export interface EmailPreviewResponse {
+  /** Chronological ASC (oldest first). */
+  messages: EmailPreviewMessage[];
+  totalMessages: number;
+  /** True when more messages exist than the returned cap. */
+  truncated: boolean;
 }
 
 export interface EmailAttachmentInfo {
@@ -88,4 +102,31 @@ export interface ContactEventResponse {
   endedAt: string | null;
   durationSeconds: number | null;
   metadata: Record<string, string>;
+}
+
+/** One utterance; `speaker` is null when the source has no speaker separation (recording). */
+export interface TranscriptSegment {
+  speaker: 'BOT' | 'CUSTOMER' | null;
+  text: string;
+}
+
+/** Element of `GET /api/contacts/{id}/transcriptions` (BE-313). */
+export interface ContactTranscription {
+  transcriptionId: string;
+  source: 'VOICEBOT' | 'RECORDING';
+  language: string | null;
+  segments: TranscriptSegment[];
+}
+
+/** `GET /contacts/{id}/handover-data` (BE-345). Personal data: never log or persist. */
+export interface HandoverDataResponse {
+  contactId: string;
+  reason?: string | null;
+  summary?: string | null;
+  /** IVR variables by their tenant-defined names. */
+  ivrVariables: Record<string, string>;
+  /** Bot variables by key, without the `bot_` prefix. */
+  botVariables: Record<string, string>;
+  capturedAt: string;
+  updatedAt: string;
 }

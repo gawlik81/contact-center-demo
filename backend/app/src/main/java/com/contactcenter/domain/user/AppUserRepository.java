@@ -1,5 +1,6 @@
 package com.contactcenter.domain.user;
 
+import com.contactcenter.domain.contact.OccupiedSlot;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -266,7 +267,8 @@ interface AppUserRepository extends JpaRepository<AppUser, UUID> {
     List<String> findAllDistinctSkillsByTenantId(@Param("tenantId") UUID tenantId);
 
     /**
-     * Sprawdza czy agent ma aktywne kontakty (status IN QUEUED, ACTIVE, ON_HOLD).
+     * Sprawdza czy agent ma aktywne kontakty ({@link OccupiedSlot#AGENT_LOAD_STATUSES_SQL} =
+     * QUEUED, ASSIGNED, ACTIVE, ON_HOLD).
      *
      * <p>Używane przed soft delete agenta – nie można usunąć agenta z aktywnymi kontaktami.
      *
@@ -274,35 +276,13 @@ interface AppUserRepository extends JpaRepository<AppUser, UUID> {
      * @param tenantId UUID tenanta (izolacja)
      * @return true jeśli agent ma co najmniej jeden aktywny kontakt
      */
-    @Query(value = """
-            SELECT EXISTS (
-                SELECT 1 FROM contact
-                WHERE agent_id = CAST(:userId AS uuid)
-                  AND tenant_id = CAST(:tenantId AS uuid)
-                  AND status IN ('QUEUED', 'ACTIVE', 'ON_HOLD')
-            )
-            """, nativeQuery = true)
+    @Query(value = "SELECT EXISTS ("
+            + "SELECT 1 FROM contact "
+            + "WHERE agent_id = CAST(:userId AS uuid) "
+            + "AND tenant_id = CAST(:tenantId AS uuid) "
+            + "AND status IN (" + OccupiedSlot.AGENT_LOAD_STATUSES_SQL + "))", nativeQuery = true)
     boolean existsActiveContactsByUserId(@Param("userId") UUID userId,
                                           @Param("tenantId") UUID tenantId);
-
-    /**
-     * Zlicza aktywne kontakty przypisane do agenta.
-     *
-     * <p>Używane przez routing engine (BE-019) do wybrania najmniej obciążonego
-     * agenta w strategii SKILL_BASED. Aktywne statusy: QUEUED, ACTIVE, ON_HOLD.
-     *
-     * @param agentId  UUID agenta
-     * @param tenantId UUID tenanta (izolacja cross-tenant)
-     * @return liczba aktywnych kontaktów agenta
-     */
-    @Query(value = """
-            SELECT COUNT(*) FROM contact
-            WHERE agent_id  = CAST(:agentId AS uuid)
-              AND tenant_id = CAST(:tenantId AS uuid)
-              AND status    IN ('QUEUED', 'ACTIVE', 'ON_HOLD')
-            """, nativeQuery = true)
-    long countActiveContactsByAgentId(@Param("agentId") UUID agentId,
-                                       @Param("tenantId") UUID tenantId);
 
     /**
      * Zwraca agentów dostępnych jako kandydaci do przyjęcia transferu połączenia.
@@ -339,25 +319,27 @@ interface AppUserRepository extends JpaRepository<AppUser, UUID> {
     /**
      * Zwraca liczbę aktywnych kontaktów dla listy agentów w jednym zapytaniu SQL (batch).
      *
-     * <p>Zastępuje N osobnych wywołań {@link #countActiveContactsByAgentId} w strategii SKILL_BASED,
+     * <p>Zastępuje N osobnych wywołań pojedynczych zliczeń w strategii SKILL_BASED,
      * eliminując problem N+1 zapytań. Wynik zawiera tylko agentów z co najmniej jednym aktywnym
      * kontaktem – agenci z 0 kontaktów są pomijani przez GROUP BY (należy obsłużyć ich jako 0
      * po stronie aplikacji).
      *
-     * <p>Aktywne statusy: QUEUED, ACTIVE, ON_HOLD.
+     * <p>Obciążenie agenta (BE-207): {@link OccupiedSlot#AGENT_LOAD_STATUSES_SQL} = ASSIGNED, ACTIVE, ON_HOLD
+     * (slot z BE-156/BE-157, {@link OccupiedSlot#STATUSES_SQL}) plus QUEUED. QUEUED z {@code agent_id = X}
+     * to wychodzące połączenie agenta (adaptery telefonii wstawiają je jako QUEUED z agent_id aż do ACTIVE),
+     * więc zajmuje agenta. Różnice względem {@code ContactRepository.OPEN_ASYNC_COUNT_SQL}: tam tylko
+     * kontakty async w jednej kolejce (limit slotów), tu wszystkie kanały i cały tenant.
      *
      * @param tenantId  UUID tenanta (izolacja cross-tenant)
      * @param agentIds  lista UUID agentów do sprawdzenia
      * @return lista par [agent_id, active_contacts_count] jako Object[]
      */
-    @Query(value = """
-            SELECT agent_id::text, COUNT(*) AS active_contacts
-            FROM contact
-            WHERE tenant_id = CAST(:tenantId AS uuid)
-              AND agent_id  IN (:agentIds)
-              AND status    IN ('QUEUED', 'ACTIVE', 'ON_HOLD')
-            GROUP BY agent_id
-            """, nativeQuery = true)
+    @Query(value = "SELECT agent_id::text, COUNT(*) AS active_contacts "
+            + "FROM contact "
+            + "WHERE tenant_id = CAST(:tenantId AS uuid) "
+            + "AND agent_id IN (:agentIds) "
+            + "AND status IN (" + OccupiedSlot.AGENT_LOAD_STATUSES_SQL + ") "
+            + "GROUP BY agent_id", nativeQuery = true)
     List<Object[]> countActiveContactsByAgentIds(@Param("tenantId") UUID tenantId,
                                                   @Param("agentIds") List<UUID> agentIds);
 
@@ -438,10 +420,39 @@ interface AppUserRepository extends JpaRepository<AppUser, UUID> {
      * <p>Brak paginacji – lista agentów online jest zazwyczaj krótka (kilkuset agentów
      * na instalację). Jeśli w przyszłości wzrośnie, dodaj stronicowanie.
      *
+     * <p>Filtr po roli (BE-221): konta ADMIN/SUPERVISOR nie należą do kolejek i nie
+     * odbierają kontaktów, więc nie powinny trafiać do pollingu routingu/dialera.
+     *
      * @param status  status agenta (np. {@link AppUser.UserStatus#AVAILABLE})
-     * @return lista agentów z danym statusem, is_deleted=false
+     * @param role    rola użytkownika (dla routingu/dialera: {@link AppUser.UserRole#AGENT})
+     * @return lista użytkowników z danym statusem i rolą, is_deleted=false
      */
-    List<AppUser> findAllByStatusAndDeletedFalse(AppUser.UserStatus status);
+    List<AppUser> findAllByStatusAndRoleAndDeletedFalse(AppUser.UserStatus status, AppUser.UserRole role);
+
+    /**
+     * BE-210: presence-sweeper candidates (projection, no sensitive columns) - non-deleted AGENTs in one of the given statuses, cross-tenant by
+     * design (same contract as {@link #findAllByStatusAndRoleAndDeletedFalse}: the caller sets the tenant context
+     * per agent before acting on a row).
+     */
+    @Query("SELECT new com.contactcenter.domain.user.AgentPresenceCandidate("
+            + "u.id, u.tenantId, u.status, u.statusChangedAt, u.lastLoginAt) "
+            + "FROM AppUser u WHERE u.role = com.contactcenter.domain.user.AppUser.UserRole.AGENT "
+            + "AND u.deleted = false AND u.status IN :statuses")
+    List<AgentPresenceCandidate> findAgentsByStatusIn(@Param("statuses") java.util.Collection<AppUser.UserStatus> statuses);
+
+    /**
+     * BE-210: compare-and-set status change - applies only while the row still holds {@code expected}.
+     * Two sweepers (or a sweeper racing a manual change / reconnect-driven status write) can never both win.
+     *
+     * @return 1 when the transition happened, 0 when the status had already changed (or user not in tenant)
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE AppUser u SET u.status = :newStatus, u.statusChangedAt = :at "
+            + "WHERE u.id = :userId AND u.tenantId = :tenantId AND u.deleted = false AND u.status = :expected")
+    int changeStatusIfCurrent(@Param("userId") UUID userId, @Param("tenantId") UUID tenantId,
+                              @Param("expected") AppUser.UserStatus expected,
+                              @Param("newStatus") AppUser.UserStatus newStatus,
+                              @Param("at") java.time.Instant at);
 
     /**
      * Lista wszystkich użytkowników ze wszystkich tenantów (nie usuniętych) z paginacją.

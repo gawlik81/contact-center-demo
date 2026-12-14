@@ -1,10 +1,13 @@
 package com.contactcenter.domain.social;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.routing.ContactQueuedMessage;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.infrastructure.social.SocialAdapterRegistry;
+import com.contactcenter.domain.websocket.ContactMessageReceivedPublisher;
 import com.contactcenter.security.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,12 +26,15 @@ import java.util.UUID;
 @RequiredArgsConstructor
 class SocialMessageServiceImpl implements SocialMessageService {
 
+    private static final tools.jackson.databind.ObjectMapper MAPPER = JsonMappers.legacy();
+
     private final SocialIntegrationRepository socialIntegrationRepository;
     private final SocialMessageRepository socialMessageRepository;
     private final ContactService contactService;
     private final SocialAdapterRegistry adapterRegistry;
     private final RabbitTemplate rabbitTemplate;
     private final SocialDefaultQueueResolver defaultQueueResolver;
+    private final ContactMessageReceivedPublisher messageReceivedPublisher;
 
     // =========================================================================
     // Przetwarzanie przychodzących wiadomości
@@ -87,10 +93,24 @@ class SocialMessageServiceImpl implements SocialMessageService {
         Optional<Contact> activeContact = contactService
                 .findActiveSocialContact(tenantId, incoming.senderExternalId(), channel);
 
+        // BE-168: read-then-write is not atomic - take a shared lock on the contact row (held until this
+        // transaction commits, i.e. past the message INSERT below). Lost race (contact became terminal after
+        // the read): re-find ONCE (the sender may have another open contact; findActiveSocialContact has no
+        // ORDER BY) and lock that one. Still nothing/lost again -> new contact + routing, message never lost.
+        if (activeContact.isPresent()
+                && !contactService.lockActiveSocialContactShared(tenantId, activeContact.get())) {
+            log.info("[SocialMessage] Kontakt {} zamknięty między odczytem a zapisem – ponawiam wyszukiwanie",
+                    activeContact.get().getContactId());
+            activeContact = contactService
+                    .findActiveSocialContact(tenantId, incoming.senderExternalId(), channel)
+                    .filter(c -> contactService.lockActiveSocialContactShared(tenantId, c));
+        }
+
         boolean isNewContact = activeContact.isEmpty();
         UUID contactId;
 
         UUID queueId = null;
+        UUID assignedAgentId = null;
         if (isNewContact) {
             // BE-155: new social contact gets the tenant's default social queue (no more queueId = null)
             queueId = defaultQueueResolver.resolve(tenantId).orElse(null);
@@ -99,6 +119,7 @@ class SocialMessageServiceImpl implements SocialMessageService {
                     contactId, channel, incoming.senderExternalId());
         } else {
             contactId = activeContact.get().getContactId();
+            assignedAgentId = activeContact.get().getAgentId();
             log.info("[SocialMessage] Dołączam do istniejącego kontaktu: contactId={}, sender={}",
                     contactId, incoming.senderExternalId());
         }
@@ -144,6 +165,13 @@ class SocialMessageServiceImpl implements SocialMessageService {
         // 6. Dla nowego kontaktu – opublikuj do routingu. Bez kolejki (tenant nie ma aktywnej kolejki)
         // NIE publikujemy contact.queued (routeContact wymaga kolejki): kontakt zostaje QUEUED,
         // a RoutingService ponownie rozwiąże kolejkę przy kolejnym przebiegu (agent.status.changed).
+        // BE-154: kolejna wiadomość w istniejącym kontakcie -> zdarzenie WS do przydzielonego agenta
+        // (po commit, bez treści; błąd publikacji nie wpływa na zapis).
+        if (!isNewContact) {
+            messageReceivedPublisher.publish(tenantId, contactId, assignedAgentId, channel,
+                    message.getMessageId(), message.getReceivedAt());
+        }
+
         if (isNewContact) {
             if (queueId != null) {
                 publishContactQueued(contactId, queueId, tenantId);
@@ -222,13 +250,13 @@ class SocialMessageServiceImpl implements SocialMessageService {
      */
     protected SendContext loadSendContext(UUID contactId, UUID tenantId) {
         Contact contact = contactService.findContactEntity(contactId, tenantId)
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new BusinessValidationException(
                         "Kontakt nie istnieje: contactId=" + contactId));
 
         String channel = contact.getChannel();
         SocialPlatform platform = channelToPlatform(channel);
         if (platform == null) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Kontakt nie jest kanałem social media: channel=" + channel);
         }
 
@@ -406,7 +434,6 @@ class SocialMessageServiceImpl implements SocialMessageService {
                 .remoteAddress(incoming.senderExternalId())
                 .queuedAt(now)
                 .startedAt(now)
-                .createdAt(now)
                 .updatedAt(now)
                 .build();
 
@@ -472,9 +499,8 @@ class SocialMessageServiceImpl implements SocialMessageService {
             return "[]";
         }
         try {
-            return new com.fasterxml.jackson.databind.ObjectMapper()
-                    .writeValueAsString(attachments);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return MAPPER.writeValueAsString(attachments);
+        } catch (tools.jackson.core.JacksonException e) {
             log.warn("[SocialMessage] Błąd serializacji załączników: {}", e.getMessage());
             return "[]";
         }

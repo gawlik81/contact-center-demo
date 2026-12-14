@@ -15,7 +15,14 @@ import { catchError, finalize, of } from 'rxjs';
 import { CallbackService } from '../../../agent/services/callback.service';
 import { UserService } from '../../services/user.service';
 import { NotificationService } from '../../../../core/services/notification.service';
-import { CallbackListItem } from '../../../agent/models/callback.model';
+import {
+  CallbackListItem,
+  CallbackStatusWire,
+  callbackStatusBadgeClass,
+  callbackStatusLabel,
+  isCallbackEditable,
+  isCallbackStatus,
+} from '../../../agent/models/callback.model';
 import {
   AgentOption,
   EditCallbackModalComponent,
@@ -101,7 +108,7 @@ export class SupervisorCallbacksPageComponent implements OnInit {
 
     this.callbackService
       .listCallbacks({
-        status: (status as 'PENDING' | 'COMPLETED' | 'CANCELLED' | 'PROCESSING' | null) || null,
+        status: isCallbackStatus(status) ? status : null,
         agentId: agentId || null,
         sortDir: (sortDir as 'ASC' | 'DESC') || 'ASC',
         page: this.page(),
@@ -204,18 +211,12 @@ export class SupervisorCallbacksPageComponent implements OnInit {
     }
   }
 
-  getStatusLabel(status: string): string {
-    return this.transloco.translate(`supervisor.callbacks.statusLabels.${status}`);
+  getStatusLabel(status: CallbackStatusWire): string {
+    return callbackStatusLabel(status, (key) => this.transloco.translate(key));
   }
 
-  getStatusClass(status: string): string {
-    const classes: Record<string, string> = {
-      PENDING: 'badge--blue',
-      PROCESSING: 'badge--orange',
-      COMPLETED: 'badge--green',
-      CANCELLED: 'badge--grey',
-    };
-    return classes[status] ?? '';
+  getStatusClass(status: CallbackStatusWire): string {
+    return callbackStatusBadgeClass(status);
   }
 
   getClientName(cb: CallbackListItem): string {
@@ -228,8 +229,8 @@ export class SupervisorCallbacksPageComponent implements OnInit {
     return note.length > 60 ? note.slice(0, 60) + '…' : note;
   }
 
-  isEditable(status: string): boolean {
-    return status === 'PENDING';
+  isEditable(status: CallbackStatusWire): boolean {
+    return isCallbackEditable(status);
   }
 
   trackById(_index: number, cb: CallbackListItem): string {

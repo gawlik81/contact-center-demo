@@ -57,6 +57,7 @@
               <th scope="col">Nazwa</th>
               <th scope="col">Status</th>
               <th scope="col">Max agentow</th>
+              <th scope="col">{{ 'admin.tenants.aiAgents.column' | transloco }}</th>
               <th scope="col">Data utworzenia</th>
               <th scope="col"><span class="sr-only">Akcje</span></th>
             </tr>
@@ -87,6 +88,13 @@
                   </span>
                 </td>
                 <td>{{ tenant.config.max_agents }}</td>
+                <td>
+                  <span class="ai-badge" [class.ai-badge--on]="tenant.aiAgentsEnabled">
+                    {{
+                      (tenant.aiAgentsEnabled ? 'admin.tenants.aiAgents.on' : 'admin.tenants.aiAgents.off') | transloco
+                    }}
+                  </span>
+                </td>
                 <td>{{ tenant.createdAt | date: 'dd.MM.yyyy HH:mm' }}</td>
                 <td class="tenant-actions">
                   <div class="action-group" role="group" [attr.aria-label]="'Akcje dla tenanta ' + tenant.name">

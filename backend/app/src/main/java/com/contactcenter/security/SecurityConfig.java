@@ -1,14 +1,17 @@
 package com.contactcenter.security;
 
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DefaultAuthenticationEventPublisher;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -34,7 +37,8 @@ import java.util.List;
  *       i BCryptPasswordEncoder(12)</li>
  *   <li>Dodano {@link AuthenticationManager} bean (do wstrzyknięcia w AuthService)</li>
  *   <li>Dodano CORS konfigurację dla Angular SPA</li>
- *   <li>Dodano endpointy MFA (/api/auth/mfa/**) i logout do listy publicznych</li>
+ *   <li>Endpointy MFA (/api/auth/mfa/**) i logout wymagają Bearer JWT (NIE są publiczne –
+ *       publiczne są tylko /api/auth/login i /api/auth/refresh)</li>
  * </ul>
  *
  * <p>Kolejność filtrów (od pierwszego do ostatniego):
@@ -58,6 +62,7 @@ public class SecurityConfig {
     private final JwtAuthFilter jwtAuthFilter;
     private final UserDetailsServiceImpl userDetailsService;
     private final PasswordEncoder passwordEncoder;
+    private final UnauthorizedEntryPoint unauthorizedEntryPoint;
 
     /** Dozwolone origins CORS – nadpisywalne przez ENV var (prod: domena SPA). */
     @Value("${cors.allowed-origins:http://localhost:4200,http://localhost:3000}")
@@ -112,9 +117,22 @@ public class SecurityConfig {
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 
+            // Brak (lub unieważnione) uwierzytelnienie na chronionym zasobie -> 401 ProblemDetail.
+            // Bez tego Spring Security odpowiada domyślnym 403 (Http403ForbiddenEntryPoint) także dla tokenu
+            // poprawnie podpisanego, ale unieważnionego przez JwtAuthFilter (blacklista, revoked-since, tenant
+            // nieaktywny), a frontend odświeża/wylogowuje wyłącznie na 401. accessDeniedHandler (uwierzytelniony
+            // bez uprawnień) pozostaje domyślny -> 403.
+            .exceptionHandling(eh -> eh.authenticationEntryPoint(unauthorizedEntryPoint))
+
             // Reguły autoryzacji
             // Lista publicznych ścieżek zsynchronizowana z PublicPathsConfig.PUBLIC_PREFIXES
             .authorizeHttpRequests(auth -> auth
+                // Dispatch ERROR (forward kontenera na /error po bledzie poza MVC, np. wyjatek w filtrze lub
+                // sendError). JwtAuthFilter/TenantFilter (OncePerRequestFilter) go pomijaja, wiec bez tej reguly
+                // zadanie trafialoby jako anonimowe na anyRequest().authenticated() i zwykly blad 5xx zamienialby
+                // sie w 401 (frontend: refresh/wylogowanie). /error zwraca tylko domyslne atrybuty Boot
+                // (timestamp, status, error, path) - server.error.include-* nie sa wlaczone.
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // Health check – publiczny (Kubernetes liveness/readiness probe)
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 // Dokumentacja API – publiczna w DEV
@@ -151,8 +169,9 @@ public class SecurityConfig {
                 .requestMatchers("/ws-native/**").permitAll()
                 // Endpoint przyjmowania logów z frontendu – publiczny (FE wysyła logi przed zalogowaniem)
                 .requestMatchers("/api/logs").permitAll()
-                // Actuator (poza health) – wymaga autentykacji
-                .requestMatchers("/actuator/**").authenticated()
+                // Actuator (poza health, reguła wyżej) – tylko SUPER_ADMIN (BE-329 review): metryki są ogólnoplatformowe
+                // (np. voicebot.slots.active), a loggers/env pozwalają zmieniać logowanie i czytać konfigurację.
+                .requestMatchers("/actuator/**").hasRole("SUPER_ADMIN")
                 // Endpointy ADMIN platformy – tylko rola SUPER_ADMIN (refaktor ról:
                 // SUPER_ADMIN przejmuje dzisiejszy zakres cross-tenant dawnego ADMIN)
                 .requestMatchers("/api/admin/**").hasRole("SUPER_ADMIN")
@@ -179,6 +198,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/supervisor/twilio-config/**").hasRole("ADMIN")
                 // AI Config – zarządzanie konfiguracją AI per-tenant (BE-088). Refaktor ról: j.w.
                 .requestMatchers("/api/supervisor/ai-config/**").hasRole("ADMIN")
+                // Voicebot Config – własna konfiguracja voicebota tenanta (BE-321, OD-14): tylko ADMIN, SUPERVISOR bez dostępu.
+                .requestMatchers("/api/supervisor/voicebot-config/**").hasRole("ADMIN")
                 // AI Summary – generowanie podsumowania AI dla kontaktu (BE-090)
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/contacts/*/ai-summary").hasAnyRole("AGENT", "SUPERVISOR", "ADMIN")
                 // Wszystkie pozostałe endpointy – wymagają autentykacji
@@ -202,35 +223,30 @@ public class SecurityConfig {
     // =========================================================================
 
     /**
-     * Provider autentykacji: ładuje użytkownika przez UserDetailsService + weryfikuje hasło bcrypt.
+     * AuthenticationManager used by {@code AuthServiceImpl#login}: one {@link DaoAuthenticationProvider} (loads the
+     * user via {@link UserDetailsServiceImpl}, verifies the bcrypt hash).
      *
-     * <p>{@link DaoAuthenticationProvider} wywołuje:
+     * <p>{@link DaoAuthenticationProvider} calls:
      * <ol>
      *   <li>{@code UserDetailsService.loadUserByUsername(tenantId:email)}</li>
      *   <li>{@code PasswordEncoder.matches(rawPassword, encodedPassword)}</li>
      * </ol>
+     *
+     * <p>The provider is deliberately NOT a bean: an {@code AuthenticationProvider} bean makes Spring Security log
+     * "Global AuthenticationManager configured with an AuthenticationProvider bean" (the global manager would be
+     * built from it, while the application only needs this manager). The manager is built explicitly instead, the
+     * same way {@code AuthenticationConfiguration} would build it (a {@link ProviderManager} over the provider,
+     * credentials erased, authentication events published), so the login behaviour is unchanged.
      */
     @Bean
-    public DaoAuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
-        provider.setUserDetailsService(userDetailsService);
+    public AuthenticationManager authenticationManager(ApplicationEventPublisher eventPublisher) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder);
         // Nie ujawniamy czy konto istnieje czy hasło jest złe (security best practice)
         provider.setHideUserNotFoundExceptions(true);
-        return provider;
-    }
-
-    /**
-     * AuthenticationManager – wstrzykiwany do AuthService do wywołania autentykacji.
-     *
-     * <p>Spring Boot 3 wymaga jawnego beana – nie konfiguruje go automatycznie
-     * gdy definiujemy własny {@code SecurityFilterChain}.
-     */
-    @Bean
-    public AuthenticationManager authenticationManager(
-            AuthenticationConfiguration authenticationConfiguration
-    ) throws Exception {
-        return authenticationConfiguration.getAuthenticationManager();
+        ProviderManager manager = new ProviderManager(provider);
+        manager.setAuthenticationEventPublisher(new DefaultAuthenticationEventPublisher(eventPublisher));
+        return manager;
     }
 
     // =========================================================================

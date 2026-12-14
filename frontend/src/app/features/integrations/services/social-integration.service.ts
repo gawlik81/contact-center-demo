@@ -5,6 +5,7 @@ import {
   OAuthInitiateResponse,
   SocialIntegration,
   SocialPlatform,
+  WebhookSecretsRequest,
   WhatsAppConnectRequest,
 } from '../models/social-integration.model';
 import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
@@ -44,5 +45,17 @@ export class SocialIntegrationService {
     return this.http.post<SocialIntegration>('/api/integrations/WHATSAPP/connect', request, {
       context: new HttpContext().set(SKIP_ERROR_TOAST, true),
     });
+  }
+
+  /** Returns the updated integration (flags only; secrets are never echoed back). */
+  updateWebhookSecrets(
+    integrationId: string,
+    request: WebhookSecretsRequest,
+  ): Observable<SocialIntegration> {
+    return this.http.put<SocialIntegration>(
+      `/api/integrations/${integrationId}/webhook-secrets`,
+      request,
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
   }
 }

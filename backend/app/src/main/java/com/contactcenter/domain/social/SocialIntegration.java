@@ -2,7 +2,9 @@ package com.contactcenter.domain.social;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -37,7 +39,10 @@ public class SocialIntegration {
     @Column(name = "tenant_id", nullable = false, updatable = false)
     private UUID tenantId;
 
+    // NAMED_ENUM: bind as the native PostgreSQL ENUM social_platform (a plain @Enumerated(STRING) binds
+    // VARCHAR and fails with "operator does not exist: social_platform = character varying").
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @Column(name = "platform", nullable = false, columnDefinition = "social_platform")
     private SocialPlatform platform;
 
@@ -54,6 +59,21 @@ public class SocialIntegration {
     @Column(name = "access_token_encrypted", columnDefinition = "BYTEA")
     private byte[] accessTokenEncrypted;
 
+    /**
+     * BE-299: Meta App Secret (AES-256-GCM, ten sam schemat co {@code access_token_encrypted}).
+     * Klucz HMAC SHA-256 dla {@code X-Hub-Signature-256}. NULL = brak (webhook odrzucany, chyba że
+     * ustawiony platformowy fallback). Nigdy plaintext, nigdy w logach.
+     */
+    @Column(name = "app_secret_encrypted", columnDefinition = "BYTEA")
+    private byte[] appSecretEncrypted;
+
+    /**
+     * BE-299: token weryfikacyjny subskrypcji webhooka ({@code hub.verify_token}), AES-256-GCM.
+     * NULL = brak. Nigdy plaintext, nigdy w logach.
+     */
+    @Column(name = "verify_token_encrypted", columnDefinition = "BYTEA")
+    private byte[] verifyTokenEncrypted;
+
     @Column(name = "token_expires_at")
     private Instant tokenExpiresAt;
 
@@ -68,6 +88,9 @@ public class SocialIntegration {
     @Builder.Default
     private String webhookStatus = "ACTIVE";
 
+    // JSON jdbc type: a plain String would be bound as VARCHAR and rejected by the JSONB column
+    // (same latent INSERT bug as the platform enum; same mapping as SocialMessage.attachments).
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "platform_config", columnDefinition = "JSONB")
     @Builder.Default
     private String platformConfig = "{}";

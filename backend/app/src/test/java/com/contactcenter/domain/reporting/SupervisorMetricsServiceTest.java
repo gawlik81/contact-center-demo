@@ -1,5 +1,6 @@
 package com.contactcenter.domain.reporting;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.api.supervisor.SupervisorMetricsPayload;
 import com.contactcenter.api.supervisor.SupervisorMetricsPayload.AgentMetric;
 import com.contactcenter.api.supervisor.SupervisorMetricsPayload.KpiMetric;
@@ -14,7 +15,7 @@ import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.domain.websocket.WebSocketEvent;
 import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -80,7 +81,7 @@ class SupervisorMetricsServiceTest {
     @Mock private WebSocketEventBroadcaster webSocketEventBroadcaster;
     @Mock private ValueOperations<String, Object> valueOps;
     @Mock private org.springframework.data.redis.core.ValueOperations<String, String> stringValueOps;
-    @org.mockito.Spy private ObjectMapper objectMapper = new ObjectMapper();
+    @org.mockito.Spy private ObjectMapper objectMapper = JsonMappers.legacy();
 
     @Spy @InjectMocks
     private SupervisorMetricsService service;

@@ -1,6 +1,7 @@
 package com.contactcenter.api.tenant.dto;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -39,14 +40,14 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 class TenantResourceLimitsDtoTest {
 
     /**
-     * Zwykły {@code new ObjectMapper()} (bez żadnej customowej konfiguracji) reprezentuje
+     * Zwykły {@code JsonMappers.legacy()} (bez żadnej customowej konfiguracji) reprezentuje
      * dokładnie te ustawienia unknown-properties, jakich Spring Boot używa domyślnie w tym
      * projekcie (brak override {@code spring.jackson.deserialization.fail-on-unknown-properties}
      * — patrz javadoc klasy). {@code @JsonIgnoreProperties} na DTO działa niezależnie od
      * konfiguracji globalnej {@code ObjectMapper}, więc ten test jest miarodajny bez potrzeby
      * uruchamiania pełnego kontekstu Spring MVC.
      */
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
 
     @Test
     @DisplayName("ignoruje pole recording_retention_days w body (usunięte, backward-compat) zamiast rzucać wyjątek -> nie 500")

@@ -353,6 +353,10 @@ export class SoftphoneService implements OnDestroy {
     });
   }
 
+  private readonly answeredSubject = new Subject<string>();
+  /** Contact id, once the answer request has settled: the contact is the agent's by then. */
+  readonly answered$ = this.answeredSubject.asObservable();
+
   answerCall(): void {
     const s = this.session();
     if (!s || s.state !== 'RINGING') return;
@@ -369,7 +373,7 @@ export class SoftphoneService implements OnDestroy {
 
     this.answerCallHttp(s.contactId)
       .pipe(catchError(() => of(null)))
-      .subscribe();
+      .subscribe(() => this.answeredSubject.next(s.contactId));
   }
 
   hangupCall(): void {

@@ -69,7 +69,7 @@ class ScheduledCallbackRepository extends TenantAwareRepository {
     public List<ScheduledCallback> findPendingByTenantId(UUID tenantId, int page, int size) {
         setTenantContextInDb(tenantId);
 
-        int offset = page * size;
+        long offset = (long) page * size;
 
         @SuppressWarnings("unchecked")
         List<ScheduledCallback> results = em.createNativeQuery(
@@ -133,7 +133,7 @@ class ScheduledCallbackRepository extends TenantAwareRepository {
         setTenantContextInDb(tenantId);
 
         String order = "DESC".equalsIgnoreCase(sortDirection) ? "DESC" : "ASC";
-        int offset = page * size;
+        long offset = (long) page * size;
 
         String sql = status != null
                 ? String.format("""
@@ -221,7 +221,7 @@ class ScheduledCallbackRepository extends TenantAwareRepository {
         setTenantContextInDb(tenantId);
 
         String order = "DESC".equalsIgnoreCase(sortDirection) ? "DESC" : "ASC";
-        int offset = page * size;
+        long offset = (long) page * size;
 
         StringBuilder sqlBuilder = new StringBuilder(String.format("""
                 SELECT * FROM scheduled_callback
@@ -480,7 +480,7 @@ class ScheduledCallbackRepository extends TenantAwareRepository {
      * <p>Używane przez dialer przy zmianie statusu PENDING → PROCESSING lub COMPLETED.
      *
      * @param callbackId UUID callbacku
-     * @param newStatus  nowy status (PENDING, PROCESSING, COMPLETED, CANCELLED)
+     * @param newStatus  nowy status (PENDING, PROCESSING, COMPLETED, CANCELLED, FAILED)
      * @param tenantId   UUID tenanta (walidacja cross-tenant)
      * @return liczba zaktualizowanych wierszy (0 gdy callback nie istnieje lub inny tenant)
      */

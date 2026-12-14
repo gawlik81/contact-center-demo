@@ -1,3 +1,5 @@
+import { resolveChannelLabel } from '../../../../core/models/channel-label';
+import { reportChannelFamily } from '../../../../core/models/report-channel.model';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   ChangeDetectionStrategy,
@@ -15,7 +17,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DatePipe, LowerCasePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subscription, throwError } from 'rxjs';
@@ -32,7 +34,7 @@ type PanelState = 'loading' | 'known' | 'unknown' | 'empty' | 'error';
 @Component({
   selector: 'cc-customer-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, LowerCasePipe, TranslocoModule],
+  imports: [DatePipe, TranslocoModule],
   templateUrl: './customer-panel.component.html',
   styleUrl: './customer-panel.component.scss',
 })
@@ -146,21 +148,17 @@ export class CustomerPanelComponent implements OnChanges {
       });
   }
 
-  protected getChannelIcon(channel: ContactHistoryItem['channel']): string {
-    switch (channel) {
-      case 'PHONE':
-        return 'phone';
-      case 'EMAIL':
-        return 'email';
-      case 'CHAT':
-        return 'chat';
-      case 'SOCIAL':
-        return 'share';
-    }
+  protected getChannelLabel(channel: string): string {
+    return resolveChannelLabel(
+      (k) => this.transloco.translate(k),
+      channel,
+      'agent.customerPanel.channels',
+    );
   }
 
-  protected getChannelLabel(channel: ContactHistoryItem['channel']): string {
-    return this.transloco.translate(`agent.customerPanel.channels.${channel}`);
+  /** SOCIAL_FACEBOOK etc. share the SOCIAL tone; unknown channels get the neutral one. */
+  protected channelTone(channel: string): string {
+    return (reportChannelFamily(channel) ?? 'other').toLowerCase();
   }
 
   protected navigateToFullProfile(): void {

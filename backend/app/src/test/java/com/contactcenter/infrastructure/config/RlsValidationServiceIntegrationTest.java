@@ -86,6 +86,9 @@ class RlsValidationServiceIntegrationTest {
         // Klasa GLOBAL (DB-071) – tenant_id NOT NULL, ale świadomie bez izolacji RLS.
         assertThat(tables).doesNotContain("tenant", "plugin_version");
 
+        // Tabela platformowa bez tenant_id (DB-090, ShedLock) – poza klasa TENANT z definicji.
+        assertThat(tables).doesNotContain("shedlock");
+
         // Klasa MIXED (DB-071) – tenant_id nullable (NULL = rekord globalny), wykluczona naturalnie
         // przez is_nullable = 'NO', nie przez nazwę.
         assertThat(tables).doesNotContain("audit_log", "app_user", "refresh_token", "gdpr_processing_register");
@@ -166,6 +169,15 @@ class RlsValidationServiceIntegrationTest {
                 .as("naruszenie na tabeli POZA znanym zakresem DB-074 oznacza prawdziwą regresję polityk "
                         + "RLS (nie stan przejściowy) – sprawdź pg_policies/pg_class dla tej tabeli")
                 .isSubsetOf(allowedToStillViolate);
+    }
+
+    @Test
+    @DisplayName("BE-332: tenant_voicebot_config jest tabela klasy TENANT bez zadnego naruszenia RLS")
+    void voicebotConfigTableIsValidatedAndClean() {
+        List<String> tenantTables = service.findTenantClassTables();
+
+        assertThat(tenantTables).contains("tenant_voicebot_config");
+        assertThat(service.findCommandCoverageViolations(List.of("tenant_voicebot_config"))).isEmpty();
     }
 
     private Set<String> independentlyComputeViolatingTables(List<String> tables) {

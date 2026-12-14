@@ -101,13 +101,11 @@ public class AuditLogController {
             @RequestParam(defaultValue = "0")  int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        // Ogranicz rozmiar strony do maksimum (wymóg akceptacyjny BE-005)
+        // Ogranicz rozmiar strony do maksimum (wymóg akceptacyjny BE-005); page >= 0 i size >= 1 gwarantuje
+        // PagingParamsInterceptor (BE-295)
         int effectiveSize = Math.min(size, MAX_PAGE_SIZE);
-        if (effectiveSize <= 0) {
-            effectiveSize = 20;
-        }
 
-        Pageable pageable = PageRequest.of(Math.max(page, 0), effectiveSize);
+        Pageable pageable = PageRequest.of(page, effectiveSize);
 
         log.debug("[AuditLog] Zapytanie: tenantId={}, entityType={}, userId={}, dateFrom={}, dateTo={}, page={}, size={}",
                 tenantId, entityType, userId, dateFrom, dateTo, page, effectiveSize);

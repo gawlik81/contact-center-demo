@@ -3,6 +3,8 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { Subject, of, throwError } from 'rxjs';
 import { SocialIntegrationsComponent } from './social-integrations.component';
 import { SocialIntegrationService } from '../../services/social-integration.service';
+import { signal } from '@angular/core';
+import { AuthService } from '../../../../core/services/auth.service';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { SocialIntegration, WhatsAppConnectRequest } from '../../models/social-integration.model';
 
@@ -16,6 +18,8 @@ const mockConnectedIntegration: SocialIntegration = {
   webhookUrl: 'https://example.test/webhook',
   createdAt: '2026-01-01T08:00:00Z',
   updatedAt: '2026-01-01T08:00:00Z',
+  appSecretConfigured: false,
+  verifyTokenConfigured: false,
 };
 
 describe('SocialIntegrationsComponent - WhatsApp connect dialog', () => {
@@ -127,6 +131,7 @@ describe('SocialIntegrationsComponent - WhatsApp connect dialog', () => {
       providers: [
         { provide: SocialIntegrationService, useValue: integrationServiceMock },
         { provide: NotificationService, useValue: notificationServiceMock },
+        { provide: AuthService, useValue: { currentRole: signal('ADMIN') } },
       ],
     }).compileComponents();
 

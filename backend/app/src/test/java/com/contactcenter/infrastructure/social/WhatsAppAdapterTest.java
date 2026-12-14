@@ -1,12 +1,14 @@
 package com.contactcenter.infrastructure.social;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.WhatsAppApiException;
 import com.contactcenter.domain.social.SocialIntegrationDecrypted;
 import com.contactcenter.domain.social.SocialIntegrationService;
 import com.contactcenter.domain.social.SocialMediaAdapter;
 import com.contactcenter.domain.social.SocialPlatform;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -58,7 +60,7 @@ class WhatsAppAdapterTest {
     @Mock
     private SocialIntegrationService integrationService;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
 
     private com.sun.net.httpserver.HttpServer httpServer;
     private WhatsAppAdapter adapter;
@@ -143,10 +145,10 @@ class WhatsAppAdapterTest {
             assertThat(capturedContentType.get()).isEqualTo("application/json");
 
             JsonNode body = objectMapper.readTree(capturedBody.get());
-            assertThat(body.get("messaging_product").asText()).isEqualTo("whatsapp");
-            assertThat(body.get("to").asText()).isEqualTo(RECIPIENT);
-            assertThat(body.get("type").asText()).isEqualTo("text");
-            assertThat(body.get("text").get("body").asText()).isEqualTo("Cześć, jak mogę pomóc?");
+            assertThat(body.get("messaging_product").asString()).isEqualTo("whatsapp");
+            assertThat(body.get("to").asString()).isEqualTo(RECIPIENT);
+            assertThat(body.get("type").asString()).isEqualTo("text");
+            assertThat(body.get("text").get("body").asString()).isEqualTo("Cześć, jak mogę pomóc?");
         }
 
         @Test
@@ -168,7 +170,7 @@ class WhatsAppAdapterTest {
             // objectMapper.readTree rzuciłby wyjątek, gdyby body było uszkodzonym JSON-em
             // (np. przez niezescapowany cudzysłów wstrzyknięty ręczną konkatenacją stringów)
             JsonNode body = objectMapper.readTree(capturedBody.get());
-            assertThat(body.get("text").get("body").asText()).isEqualTo(tricky);
+            assertThat(body.get("text").get("body").asString()).isEqualTo(tricky);
         }
     }
 
@@ -181,33 +183,33 @@ class WhatsAppAdapterTest {
     class ErrorScenarios {
 
         @Test
-        @DisplayName("attachmentUrls niepuste -> IllegalArgumentException (naprawa code review 2026-08-29: " +
+        @DisplayName("attachmentUrls niepuste -> BusinessValidationException (naprawa code review 2026-08-29: " +
                      "wcześniej cicho ignorowane), integracja NIE jest pobierana ani wysyłana")
-        void nonEmptyAttachmentUrls_throwsIllegalArgumentException() {
+        void nonEmptyAttachmentUrls_throwsBusinessValidationException() {
             assertThatThrownBy(() -> adapter.sendMessage(INTEGRATION_ID, RECIPIENT, "Zobacz załącznik",
                     List.of("https://example.com/image.png")))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Załączniki nie są obsługiwane");
 
             verifyNoInteractions(integrationService);
         }
 
         @Test
-        @DisplayName("content=null -> IllegalArgumentException zamiast wysłania {\"text\":{\"body\":null}} " +
+        @DisplayName("content=null -> BusinessValidationException zamiast wysłania {\"text\":{\"body\":null}} " +
                      "do Graph API, integracja NIE jest pobierana")
-        void nullContent_throwsIllegalArgumentException() {
+        void nullContent_throwsBusinessValidationException() {
             assertThatThrownBy(() -> adapter.sendMessage(INTEGRATION_ID, RECIPIENT, null, List.of()))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("nie może być pusta");
 
             verifyNoInteractions(integrationService);
         }
 
         @Test
-        @DisplayName("content pusty/blank (same spacje) -> IllegalArgumentException")
-        void blankContent_throwsIllegalArgumentException() {
+        @DisplayName("content pusty/blank (same spacje) -> BusinessValidationException")
+        void blankContent_throwsBusinessValidationException() {
             assertThatThrownBy(() -> adapter.sendMessage(INTEGRATION_ID, RECIPIENT, "   ", List.of()))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("nie może być pusta");
 
             verifyNoInteractions(integrationService);

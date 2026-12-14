@@ -152,7 +152,9 @@ class RabbitToWebSocketRelay {
             UUID tenantId = UUID.fromString(tenantIdStr);
             UUID agentId  = UUID.fromString(agentIdStr);
 
-            WebSocketEvent event = WebSocketEvent.agentStatusChanged(tenantId, agentId, status);
+            WebSocketEvent event = WebSocketEvent.agentStatusChanged(
+                    tenantId, agentId, status, parseInstantOrNull(payload.get("statusSince")),
+                    blankToNull(payload.get("reason")));
 
             // Zmiana statusu agenta → unicast do samego agenta + broadcast do supervisorów tenanta
             broadcaster.sendToUser(agentId, event);
@@ -165,6 +167,23 @@ class RabbitToWebSocketRelay {
         }
     }
 
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    /** Lenient ISO-8601 parse of the optional {@code statusSince}; null/blank/invalid -> null (unknown). */
+    private static java.time.Instant parseInstantOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return java.time.Instant.parse(value);
+        } catch (java.time.format.DateTimeParseException e) {
+            log.debug("[WS-Relay] Nieprawidłowy statusSince '{}' - traktuję jako nieznany", value);
+            return null;
+        }
+    }
+
     // =========================================================================
     // Listenery eventów kontaktów (contact.*)
     // =========================================================================
@@ -173,7 +192,8 @@ class RabbitToWebSocketRelay {
      * Obsługuje eventy kontaktów: {@code contact.assigned} i {@code contact.queued}.
      *
      * <p>Payload: mapa z kluczami {@code agentId}, {@code tenantId}, {@code contactId},
-     * {@code channel}.
+     * {@code channel}. Wartości nie muszą być tekstem ({@code contact.queued} niesie zagnieżdżone
+     * {@code ivrVariables} - dane klienta), więc typ to {@code Object}, a payload nie jest logowany (BE-344).
      */
     @RabbitListener(bindings = @QueueBinding(
             value = @Queue(
@@ -196,12 +216,13 @@ class RabbitToWebSocketRelay {
             ),
             key = "contact.#"
     ))
-    public void onContactEvent(Map<String, String> payload,
+    public void onContactEvent(Map<String, Object> payload,
                                 @Header(AmqpHeaders.RECEIVED_ROUTING_KEY) String routingKey) {
-        log.debug("[WS-Relay] Otrzymano Contact event: routingKey={}, payload={}", routingKey, payload);
+        log.debug("[WS-Relay] Otrzymano Contact event: routingKey={}, contactId={}",
+                routingKey, payload.get("contactId"));
 
         try {
-            String tenantIdStr = payload.get("tenantId");
+            String tenantIdStr = text(payload, "tenantId", null);
             if (tenantIdStr == null) {
                 log.warn("[WS-Relay] Contact event bez tenantId: routingKey={}", routingKey);
                 return;
@@ -404,17 +425,18 @@ class RabbitToWebSocketRelay {
         broadcaster.sendToUser(targetAgentId, WebSocketEvent.callBridgeComplete(callEvent));
     }
 
-    private void handleContactAssigned(Map<String, String> payload, UUID tenantId) {
-        String agentIdStr         = payload.get("agentId");
-        String contactIdStr       = payload.get("contactId");
-        String channel            = payload.getOrDefault("channel", "UNKNOWN");
-        String customerName       = payload.getOrDefault("customerName", "");
-        String customerIdentifier = payload.getOrDefault("customerIdentifier", "");
-        String queueName          = payload.getOrDefault("queueName", "");
-        String customerId         = payload.get("customerId");
+    private void handleContactAssigned(Map<String, Object> payload, UUID tenantId) {
+        String agentIdStr         = text(payload, "agentId", null);
+        String contactIdStr       = text(payload, "contactId", null);
+        String channel            = text(payload, "channel", "UNKNOWN");
+        String customerName       = text(payload, "customerName", "");
+        String customerIdentifier = text(payload, "customerIdentifier", "");
+        String queueName          = text(payload, "queueName", "");
+        String customerId         = text(payload, "customerId", null);
 
         if (agentIdStr == null || contactIdStr == null) {
-            log.warn("[WS-Relay] contact.assigned bez agentId lub contactId: payload={}", payload);
+            log.warn("[WS-Relay] contact.assigned bez agentId lub contactId: tenantId={}, contactId={}",
+                    tenantId, contactIdStr);
             return;
         }
 
@@ -427,13 +449,13 @@ class RabbitToWebSocketRelay {
         broadcaster.sendToUser(agentId, event);
     }
 
-    private void handleContactQueued(Map<String, String> payload, UUID tenantId) {
+    private void handleContactQueued(Map<String, Object> payload, UUID tenantId) {
         // Kontakt w kolejce → powiadomienie supervisorów
-        String contactIdStr = payload.get("contactId");
-        String channel      = payload.getOrDefault("channel", "UNKNOWN");
+        String contactIdStr = text(payload, "contactId", null);
+        String channel      = text(payload, "channel", "UNKNOWN");
 
         if (contactIdStr == null) {
-            log.warn("[WS-Relay] contact.queued bez contactId: payload={}", payload);
+            log.warn("[WS-Relay] contact.queued bez contactId: tenantId={}", tenantId);
             return;
         }
 
@@ -443,6 +465,15 @@ class RabbitToWebSocketRelay {
         // W pełnej implementacji: pobierz statystyki kolejki z Redis i wyślij QueueUpdate
         log.debug("[WS-Relay] contact.queued: contactId={}, channel={}, tenantId={}",
                 contactIdStr, channel, tenantId);
+    }
+
+    /** Like {@code getOrDefault} on a text map: the default applies only to an absent key. */
+    private static String text(Map<String, Object> payload, String key, String defaultValue) {
+        if (!payload.containsKey(key)) {
+            return defaultValue;
+        }
+        Object value = payload.get(key);
+        return value == null ? null : value.toString();
     }
 
     private int parseIntSafe(String value, int defaultValue) {

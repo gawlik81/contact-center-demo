@@ -1,0 +1,53 @@
+@use './voicebot-shared' as shared;
+
+@include shared.base;
+
+.test {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-1);
+
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+.outcome {
+  margin: 0.25rem 0 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+
+  &--success {
+    background: var(--success-soft);
+    color: var(--success-text);
+  }
+
+  &--warning {
+    background: var(--warning-soft);
+    border-color: color-mix(in oklch, var(--warning) 60%, transparent);
+    color: var(--warning-text);
+  }
+
+  &--danger {
+    background: var(--danger-soft);
+    border-color: color-mix(in oklch, var(--danger) 40%, transparent);
+    color: var(--danger-text);
+  }
+
+  &__title {
+    margin: 0 0 0.375rem;
+    font-weight: 600;
+  }
+
+  &__list {
+    margin: 0;
+    padding-left: 1.25rem;
+    max-width: 65ch;
+  }
+}

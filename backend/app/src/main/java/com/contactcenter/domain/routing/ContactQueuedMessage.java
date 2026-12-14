@@ -28,4 +28,11 @@ public record ContactQueuedMessage(
     public ContactQueuedMessage(UUID contactId, UUID queueId, UUID tenantId) {
         this(contactId, queueId, tenantId, null);
     }
+
+    /** IVR variables are caller data: their values never reach a log through this record (BE-344). */
+    @Override
+    public String toString() {
+        return "ContactQueuedMessage[contactId=" + contactId + ", queueId=" + queueId + ", tenantId=" + tenantId
+                + ", ivrVariables=" + (ivrVariables == null ? "null" : ivrVariables.size() + " hidden") + "]";
+    }
 }

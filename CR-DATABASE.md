@@ -861,3 +861,249 @@ Zakres: `V142__purge_campaign_contact_archive_pk_nested_loop.sql`, test migracyj
 ### Summary
 
 **Ocena: 4/5 ⭐ — migracja jest semantycznie wierna V126 i poprawnie obsługuje pustą partię oraz zakres `SET`, a test parytetu na dwóch bazach jest solidny; odejmuję za nieprawdziwą tezę „odporne na partycjonowanie” (DELETE bez `archived_at` nad-usunie po zmianie PK w DB-069), pustą asercję kolejności w teście i nieaktualny status „niezastosowana” (V142 jest już na żywej bazie, więc poprawki tylko przez V143).**
+
+---
+
+## Review: DB-090 — 2026-11-13
+
+Zakres: `backend/src/main/resources/db/migration/V149__create_shedlock.sql`, `Db090ShedlockMigrationTest`, `RlsValidationServiceIntegrationTest` (+3 linie), `documentation/tech/06-database.md` (wiersz `shedlock`). Porownanie z SQL providera `shedlock-provider-jdbc-template:6.10.0` (`PostgresSqlServerTimeStatementsSource`, z `-sources.jar`). Uruchomione: `Db090ShedlockMigrationTest` + `SchedulerLockCoverageTest` (zielone, JDK 21; Flyway stosuje V149 w Testcontainers).
+
+**Ocena: 4,5/5 — zatwierdzone, brak must-fix.**
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Struktura zgodna z DDL ShedLock (`name VARCHAR(64) PK`, `lock_until/locked_at TIMESTAMP(3) NOT NULL`, `locked_by VARCHAR(255) NOT NULL`); wszystkie 4 instrukcje providera (INSERT ... ON CONFLICT, UPDATE, unlock, extend) dzialaja na tej definicji.
+
+### ⚠️ Security Concerns
+_None identified._ `REVOKE ALL ... FROM PUBLIC`, DML (bez TRUNCATE/DDL) dla `app_user`; test uprawnien potwierdza brak `TRUNCATE` dla roli aplikacyjnej. Tabela bez danych tenantow, wiec brak RLS jest wlasciwy (`RlsValidationService` klasyfikuje po `tenant_id NOT NULL`; asercja w `RlsValidationServiceIntegrationTest` + test `platformTableWithoutTenantAndRls`).
+
+### 🏗️ Architecture / Pattern Violations
+- **DB-S1 (should-fix, ryzyko uspione) GRANT warunkowy dla `cc_app` zadziala tylko jesli rola istnieje W CHWILI migracji (`V149:56-64`).** Blok `DO` pomija `cc_app`, jesli nie istnieje; gdy EPIC-31/DB-083 utworzy te role pozniej, wiersz `shedlock` nie dostanie uprawnien, chyba ze tamta migracja robi `GRANT ... ON ALL TABLES` / `ALTER DEFAULT PRIVILEGES`. Skutek: po przejsciu aplikacji na `cc_app` `JdbcTemplateLockProvider` loguje ERROR (`permission denied`) i — przy `throwUnexpectedException=false` — wszystkie joby po cichu przestaja sie wykonywac na wszystkich instancjach. Dopisac punkt do DoD DB-083 ("jawny GRANT na `shedlock` albo test, ze `cc_app` ma DML na tabelach platformowych") oraz, jesli mozna, test: rola z `createRestrictedLoginRole` (jest `ShedLockProviderIntegrationTest#restrictedApplicationRoleCanLock`) powtorzony po utworzeniu `cc_app`.
+- Odstepstwo od spec (`TIMESTAMPTZ` preferowany -> `TIMESTAMP(3)`) jest **uzasadnione i poprawne** (kontrakt `timezone('utc', CURRENT_TIMESTAMP)` providera) i jawnie opisane; spec dopuszczal je ("jesli wspierane przez wybrana wersje").
+
+### 🔧 Improvements & Suggestions
+- **DB-N1.** Uzasadnienie w naglowku V149 i `06-database.md` ("TIMESTAMPTZ przesunalby blokady o offset strefy sesji") jest przesadzone: przy tej samej strefie sesji zapis i porownanie bylyby spojne; realne problemy to sesje o roznych strefach i niejednoznacznosc DST (np. Europe/Warsaw 02:00-03:00). Doprecyzowac jednym zdaniem — decyzja pozostaje slusznie TIMESTAMP.
+- **DB-N2.** Komentarz "22 metody @Scheduled w 19 klasach" (V149 linia 3) jest nieaktualny (po BE-172: 24 w 21 klasach; migracji nie edytowac — Flyway checksum! — wystarczy dokumentacja; tego komentarza NIE poprawiac w pliku zastosowanym).
+- **DB-N3.** `Db090ShedlockMigrationTest#providerSqlWorksWithNonUtcSessionTimeZone` odtwarza SQL providera recznie (stale w tescie) — dryf przy aktualizacji ShedLock (R1 z ticketu) nie zostanie wykryty. Taniej i pewniej: ten sam scenariusz przez prawdziwy `JdbcTemplateLockProvider` z pula, w ktorej `connectionInitSql = 'SET TimeZone=''Europe/Warsaw'''` (dodatkowo `ShedLockProviderIntegrationTest` nie ma zadnej sesji z nie-UTC strefa, wiec sam test `lockUntilUsesDatabaseClock` nie chroni decyzji TIMESTAMP vs TIMESTAMPTZ — przeszedlby tez na TIMESTAMPTZ w sesji UTC).
+- **DB-N4.** Wysokoczestotliwosciowe UPDATE-y (do 24 wierszy, najczestsze co 5 s) sa HOT-owe (PK nie jest zmieniany), wiec bloat jest pomijalny; mozna opcjonalnie `ALTER TABLE shedlock SET (fillfactor = 70, autovacuum_vacuum_scale_factor = 0.0, autovacuum_vacuum_threshold = 50)` — nie wymagane.
+- **DB-N5.** `SET LOCAL lock_timeout` przy `CREATE TABLE IF NOT EXISTS` praktycznie bez efektu (spec tego wymagal; zgodne z konwencja innych migracji — zostawic).
+
+### ✅ Positive Observations
+- Typ czasowy dobrany na podstawie zrodel providera, nie "z pamieci"; test wykonuje caly cykl insert/odmowa/extend/unlock/re-acquire na sesji Europe/Warsaw z asercja przesuniecia 55-65 s.
+- Test struktury sprawdza typ, precyzje (3), dlugosci, NOT NULL i PK z `information_schema`, a uprawnienia — przez realna role z ograniczeniami (INSERT/DELETE ok, `TRUNCATE` odmowa).
+- Numer V149 poprawnie ustalony (V148 ostatnia na galezi), idempotencja (`IF NOT EXISTS`, powtarzalne REVOKE/GRANT/COMMENT), `COMMENT ON` tabeli i kolumn, dokumentacja `06-database.md` ze wzmianka o niezmienianiu typow i o sprawdzeniu DDL przy aktualizacji wersji.
+- Swiadome wyjscie poza RLS z udokumentowanym uzasadnieniem i dowodem testowym (brak polityk, brak FORCE, poza klasa TENANT).
+
+### Summary
+4,5/5 — poprawna, minimalna i dobrze przetestowana migracja platformowa; jedyne realne ryzyko to warunkowy GRANT dla przyszlej roli `cc_app` (do wpisania w DoD DB-083), reszta to doprecyzowania uzasadnienia i wzmocnienie testu na drift providera.
+
+---
+
+## Review: V151 (BE-173) — 2026-11-13
+
+Plik: `backend/src/main/resources/db/migration/V151__dialer_claim_agent_ownership.sql`
+
+### 🐛 Bugs / Critical Issues
+- **V151:21-23, 42 (design, M-1 w CR-BACKEND)** — kolumna celowo nie jest zerowana przy wyjściu z DIALING, a "all readers filter on status = 'DIALING'" jest prawdą tylko pod warunkiem, że każde wejście w DIALING ustawia kolumnę. Ścieżki callback/manual (`markAsDialingForCallback`, `markAsDialing`) jej nie ustawiają, więc dziedziczą starego agenta i reaper/sondy działają na złych rekordach. Albo ustawiać/zerować kolumnę na KAŻDYM wejściu/wyjściu z DIALING (zalecane), albo dodać `CHECK (status = 'DIALING' OR dialing_agent_id IS NULL)` jako twardą gwarancję (wymusiłoby to czyszczenie w każdym handlerze i wychwyciłoby regresje w testach).
+
+### ⚠️ Security Concerns
+- _None identified._ `dialing_agent_id` to identyfikator operacyjny agenta (UUID), nie dana osobowa klienta; funkcje RODO (`anonymize_customer` V096/V146, `export_customer_data`) działają na kliencie i nie wymagają zmian. Repozytorium nie ma funkcji pseudonimizacji `app_user`/agenta, którą trzeba by rozszerzyć. Funkcje archiwizacji (V138/V140/V141) mają jawne listy kolumn, więc nowa kolumna ich nie psuje (i słusznie nie trafia do archiwum). Tabela ma RLS (V112, FORCE); nowe indeksy zaczynają się od `tenant_id`.
+
+### 🏗️ Architecture / Pattern Violations
+- Reguła "brak przeciążania kolumn" (CLAUDE.md): spełniona — nowa, opisowo nazwana kolumna `dialing_agent_id` (nie recykling `customer_id` itp.). OK. Zastrzeżenie: semantyka "ważna tylko gdy status=DIALING" to właśnie ukryty kontrakt, który doprowadził do M-1 (patrz wyżej).
+- Brak FK: uzasadnienie (agent soft-deleted, wartość przejściowa) jest rozsądne; tabela jest partycjonowana LIST po `campaign_id` z jedną partycją default, a FK do `app_user` dodawałby blokadę/koszt na gorącej ścieżce zapisu. Akceptowalne; kolumna `UUID` bez `NOT NULL` jest poprawna (NULL = callback/manual).
+- **V151:25-31 vs V148:52-68 (should-fix)** — V148 opisuje pełną procedurę ręczną dla dużego wolumenu (`CREATE INDEX ... ON ONLY contact` + `CREATE INDEX CONCURRENTLY` per partycja + `ALTER INDEX ... ATTACH PARTITION`, ze wskazaniem, że `create_contact_partition` dziedziczy indeks). V151 mówi tylko "run the CONCURRENTLY variant manually first" — bez `ON ONLY`/ATTACH. `CREATE INDEX CONCURRENTLY` na tabeli partycjonowanej kończy się błędem, więc DBA nie ma tu działającej instrukcji. Skopiować procedurę z V148 dla `idx_contact_agent_phone_load`. Zwykły `CREATE INDEX` w transakcji Flyway (SHARE lock na `contact` + każdą partycję, `lock_timeout 10s`) jest spójny z V148 i akceptowalny przy predykacie częściowym, ale dla `contact` to druga taka migracja z rzędu — wolumen warto zgłosić do bramki wdrożeniowej.
+
+### 🔧 Improvements & Suggestions
+- **V151:23 (komentarz) i `ProgressiveDialerCampaignLockIntegrationTest.java:563`** — migracja odsyła do nieistniejącej klasy `ProgressiveDialerClaimIndexIntegrationTest` ("EXPLAIN proof"). Test EXPLAIN istnieje, ale jako `agentFreeProbeUsesV151Indexes` w `ProgressiveDialerCampaignLockIntegrationTest`. Poprawić odwołanie (nie edytować zastosowanej migracji po wdrożeniu — V151 jest jeszcze niezacommitowana, więc komentarz można poprawić teraz).
+- **Nadmiar indeksów na `contact`**: `idx_contact_agent_phone_load (tenant_id, agent_id) WHERE ... IN (QUEUED,ASSIGNED,ACTIVE,ON_HOLD)` jest nadzbiorem po statusach względem `idx_contact_open_async_count` (V148, `(tenant_id, agent_id, queue_id)`, bez QUEUED) i prefiksem po kolumnach. Dwa indeksy tego samego rodzaju na najgorętszej tabeli = podwójny koszt zapisu przy każdej zmianie statusu. Uzasadnione zapytaniem sondy (bez `queue_id`, z QUEUED) i udokumentowane, ale warto zanotować w backlogu (DB-088) możliwość konsolidacji do jednego indeksu `(tenant_id, agent_id) INCLUDE/queue` po zmierzeniu.
+- `idx_campaign_contact_dialing_agent`: partial `WHERE status = 'DIALING'` używa tylko stałej tekstowej (IMMUTABLE), bez `NOW()`/rzutowań `::DATE` — zgodne z regułą. Zawiera wyłącznie rekordy w locie, więc koszt marginalny. OK.
+- Idempotencja: `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `COMMENT` jest powtarzalne; rollback opisany. `SET LOCAL lock_timeout` w transakcji Flyway — poprawnie. `ADD COLUMN` nullable bez DEFAULT to operacja metadanych (brak przepisywania tabeli), choć na partycjonowanej bierze krótki ACCESS EXCLUSIVE chroniony `lock_timeout`.
+- Nazwa pliku `V151__dialer_claim_agent_ownership.sql` zgodna z konwencją; numer kolejny po V150.
+
+### ✅ Positive Observations
+- Wyczerpujący komentarz uzasadniający każdy element (S1/S3), jawny rollback, spójność predykatu indeksu z `OccupiedSlot.AGENT_LOAD_STATUSES_SQL` (identyczna lista literałów, planner może udowodnić implikację) i dowód EXPLAIN w teście.
+- Świadome zachowanie reguły "nowa kolumna zamiast przeciążenia" oraz rozpoznanie, że `campaign_contact` ma jedną partycję default (mały koszt `CREATE INDEX`).
+
+### Summary
+⭐⭐⭐⭐ (4/5) — migracja jest poprawna technicznie (idempotentna, RLS-neutralna, bez funkcji mutowalnych w predykatach), ale wymaga doprecyzowania runbooka CONCURRENTLY (parytet z V148), poprawienia martwego odwołania do testu oraz decyzji o czyszczeniu kolumny (M-1), bo "brak zerowania" jest źródłem błędu na ścieżkach callback/manual.
+
+---
+
+## Review: V152 (BE-249) — 2026-11-26
+
+Plik: `backend/src/main/resources/db/migration/V152__refresh_token_session_id.sql` (numer następny po V151, nazwa zgodna z konwencją).
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._ Kolumna `session_id` nie zawiera sekretu (identyfikator rodziny, nie token); tabela `refresh_token` nie ma RLS (V012/V125 jej nie obejmują) i V152 tego nie zmienia — dostęp zawężają zapytania po `user_id` z podpisanego tokenu.
+
+### 🏗️ Architecture / Pattern Violations
+- **V152:18 — `refresh_token` nie spełnia konwencji tabel (brak `is_deleted`, `updated_at`, indeksu `(tenant_id, pk)`; `tenant_id` nullable od V081).** Wyjątek istniał od V003 (tabela techniczna czyszczona cronem), V152 go nie pogłębia i nie jest jego miejscem do naprawy — odnotować jako dług, nie blokować.
+
+### 🔧 Improvements & Suggestions
+- **V152:20 (`UPDATE … WHERE session_id IS NULL`) — backfill obejmuje także wiersze unieważnione i wygasłe**, które nigdy nie będą użyte (kod i tak robi fallback `rt.getId()`; `findActiveSessionIdsExcept` filtruje aktywne). Na dużej tabeli to zbędny zapis całej tabeli w jednej transakcji Flyway (WAL, bloat, długie blokady wierszy względem logowań). Zawęzić: `WHERE session_id IS NULL AND is_revoked = FALSE AND expires_at > NOW()` (w `UPDATE` `NOW()` jest dozwolone; reguła IMMUTABLE dotyczy tylko predykatów indeksów). Tabela jest sprzątana cronem (V014), więc realnie mała — priorytet niski.
+- **Indeks na `session_id` — niepotrzebny.** `revokeBySessionId` i `findActiveSessionIdsExcept` filtrują `user_id = ?` (istniejący `idx_refresh_token_user_id`), a wierszy na użytkownika jest kilka–kilkadziesiąt. Nie dodawać (zbędny koszt zapisu przy każdej rotacji).
+- **Rolling deploy:** komentarz „NULL … never produced by the new code” jest prawdziwy, ale stare instancje działające podczas wdrożenia nadal wstawiają `session_id = NULL` po wykonaniu migracji. Kod Java to znosi (`getSessionId() != null ? … : getId()`), lecz zapytania `revokeBySessionId` i `findActiveSessionIdsExcept` nie widzą takich wierszy. Tanie domknięcie w zapytaniach: `COALESCE(rt.sessionId, rt.id)` zamiast `rt.sessionId` (lub `OR (rt.sessionId IS NULL AND rt.id = :sessionId)`); wtedy NOT NULL nigdy nie będzie potrzebne.
+- Idempotencja: `ADD COLUMN IF NOT EXISTS` (operacja metadanych, bez przepisywania tabeli) + `UPDATE … WHERE session_id IS NULL` (powtarzalny) + `COMMENT` — OK. Rollback: `ALTER TABLE refresh_token DROP COLUMN session_id` jest bezpieczny (kod zadziała po cofnięciu tylko wraz z poprzednią wersją aplikacji); warto dopisać w nagłówku.
+- Dodanie kolumny nullable bez DEFAULT i bez FK/CHECK — świadome i uzasadnione w komentarzu (rodzina nie ma własnej tabeli).
+
+### ✅ Positive Observations
+- Zgodne z regułą „nowa kolumna o opisowej nazwie zamiast przeciążenia” (`session_id`, a nie reużycie `token_id`).
+- Komentarz tłumaczy dlaczego (rotacja a hash access tokenu), co z istniejącymi wierszami i co z tokenami sprzed wdrożenia.
+- Brak funkcji mutowalnych w predykatach, brak indeksów częściowych, brak ingerencji w RLS.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Poprawna, idempotentna, tania migracja metadanych; do poprawy tylko zakres backfillu (zbędny zapis wierszy martwych) i obsługa NULL z okresu rolling deploy po stronie zapytań.
+
+---
+
+## Re-review: V152 (BE-249) — 2026-11-26
+
+### Weryfikacja poprawek
+- **Backfill zawężony — OK.** `UPDATE refresh_token SET session_id = token_id WHERE session_id IS NULL AND is_revoked = FALSE AND expires_at > NOW()` — nie przepisuje wierszy martwych; `NOW()` w `UPDATE` jest dozwolone (reguła IMMUTABLE dotyczy tylko predykatów indeksów). Nadal idempotentne (`ADD COLUMN IF NOT EXISTS` + `WHERE session_id IS NULL`).
+- **NULL z okresu rolling deploy — OK.** Komentarz nagłówka poprawnie opisuje, że stare instancje po migracji wstawiają `session_id = NULL`; zapytania w `RefreshTokenRepository` (`revokeBySessionId`, `findActiveSessionIdsExcept`) używają `COALESCE(rt.sessionId, rt.id)`, więc kolumna może zostać nullable. Spójne z backfillem (wiersz NULL i wiersz z `session_id = token_id` dają tę samą rodzinę, rotacja dziedziczy `getId()`).
+- **Indeks na `session_id`** — nadal zbędny (`COALESCE(...)` i tak nie użyłby indeksu; zapytania zawężone przez `idx_refresh_token_user_id`).
+- **Rollback** — dopisanie `DROP COLUMN` do nagłówka pozostaje opcjonalne (niski priorytet).
+
+### Bugs / Security / Architecture
+_None identified._ RLS: `refresh_token` nadal bez RLS (bez zmian); dług konwencji tabeli (brak `is_deleted`/`updated_at`/indeksu `(tenant_id, pk)`) pozostaje poza zakresem V152.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — Mała, idempotentna migracja metadanych z zawężonym backfillem i poprawnym rozwiązaniem okna rolling deploy po stronie zapytań; brak uwag.
+
+---
+
+## Review: V153 (degraded_reason, tura 83) — 2026-11-28
+
+Zakres: `backend/src/main/resources/db/migration/V153__plugin_installation_degraded_reason.sql` (niezacommitowana, gałąź `feature/epic33-plugin-runtime-hardening`). Kod Java jeszcze nie przepięty — ocena dotyczy samej migracji i kontraktu z aplikacją.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ SQL poprawny składniowo i semantycznie; backfill obejmuje dokładnie wiersze `DEGRADED` bez przyczyny.
+
+### ⚠️ Security Concerns
+_None identified._ RLS: kolumna dziedziczy politykę `tenant_plugin_installation_isolation` (FORCE RLS, V075/V110) — nowa kolumna nie wymaga zmian polityki ani grantów (uprawnienia tabelowe). Backfill wykonuje się jako właściciel migracji, więc RLS go nie ogranicza (zamierzone, obejmuje wszystkie tenanty).
+
+### 🏗️ Architecture / Pattern Violations
+- **(W1) V153:11-20 — plan zaostrzenia CHECK istnieje tylko jako komentarz w pliku SQL, nie jako zadanie.** `grep` po `TASKS-DATABASE.md` nie znajduje follow-upu. Bez ticketu miękki CHECK zostanie na stałe (a z nim fallback „legacy NULL → licznik" w Javie). Założyć zadanie DB-xxx „twardy CHECK degraded_reason ↔ health_status" z warunkiem startu (wszystkie instancje na nowym kodzie) i usunięciem fallbacku z Javy po VALIDATE.
+- **(W2) V153:19 — opisany plan „NOT VALID + VALIDATE" jest niedookreślony i w tej formie nie przejdzie.** Po rolling deployu w tabeli mogą być wiersze DEGRADED+NULL (zapis starej instancji) oraz HEALTHY+reason (stara instancja czyści status bez czyszczenia przyczyny). Przed `VALIDATE CONSTRAINT` potrzebne są dwa kroki naprawcze w tej samej/poprzedzającej migracji: `UPDATE … SET degraded_reason = NULL WHERE health_status <> 'DEGRADED' AND degraded_reason IS NOT NULL` oraz powtórka backfillu (`CASE` po liczniku). Docelowy warunek: `(health_status = 'DEGRADED') = (degraded_reason IS NOT NULL)`; `ADD CONSTRAINT … NOT VALID` (nowe zapisy od razu pilnowane, krótki lock), potem osobno `VALIDATE`. Dopisać te kroki do ticketu z W1.
+
+### 🔧 Improvements & Suggestions
+- **(R1) V153:45 — próg `>= 5` zahardkodowany w SQL powiela `TenantPluginInstallation.CIRCUIT_FAILURE_THRESHOLD = 5`.** Migracja jest zamrożona w czasie, więc to akceptowalne, ale dopisać do komentarza „5 = CIRCUIT_FAILURE_THRESHOLD w chwili V153", żeby przyszła zmiana stałej nie wyglądała na rozjazd. Ta sama stała powielona jest w fallbacku Javy — najlepiej jedna stała i test, który ją używa.
+- **(R2) V153:36-42 — `ADD CONSTRAINT … CHECK` bez `NOT VALID` skanuje tabelę pod ACCESS EXCLUSIVE.** Kolumna dopiero co dodana (same NULL), tabela mała (tenant x plugin), więc koszt pomijalny i skan jest tani; `NOT VALID` + `VALIDATE` byłoby tu zbędną komplikacją. Zostawić jak jest — tylko świadomie.
+- **(R3) COMMENT na `consecutive_failure_count` / `health_status` (V075:45) opisuje stare znaczenie** (DEGRADED po N porażkach). Dodać w V153 `COMMENT ON COLUMN … consecutive_failure_count` („licznik kolejnych porażek wywołań; NIE koduje przyczyny DEGRADED — od V153 patrz degraded_reason"), żeby katalog nie utrwalał przeciążenia, które ta migracja usuwa. Stary komentarz `health_status` jest nadal prawdziwy, ale niepełny.
+- **(R4) V153:32-34 — `ADD COLUMN IF NOT EXISTS` po cichu zaakceptuje istniejącą kolumnę o innym typie/długości.** Zgodne ze stylem repo (V152), więc nie blokuje; zwykłe ryzyko wzorca.
+- **(N1) Nazwa i wartości.** `degraded_reason` — dobra, opisowa, zgodna z regułą „nowa kolumna zamiast przeciążenia". `CIRCUIT` / `CONFIG_LOAD` zwięzłe, ale niesymetryczne (rzeczownik vs fraza); `CIRCUIT_OPEN` i `CONFIG_LOAD_FAILED` byłyby jednoznaczniejsze w logach/UI. Kosmetyka — zmiana po wdrożeniu kosztuje migrację danych, więc decyzja teraz albo wcale. `VARCHAR(32)` + CHECK (zamiast typu ENUM) zgodne z konwencją repo (`health_status VARCHAR(20)` + CHECK).
+- **(N2) Idempotencja i backfill.** `WHERE health_status = 'DEGRADED' AND degraded_reason IS NULL` — powtarzalny no-op przy drugim uruchomieniu; nie rusza `updated_at` (słusznie: to korekta metadanych, nie zmiana biznesowa). Okno wyścigu ze starą instancją (zapis DEGRADED po backfillu → NULL) jest świadomie obsłużone fallbackiem w aplikacji.
+- **(N3) Brak indeksu — słusznie.** Kolumna nie jest filtrowana, tabela mała; uzasadnienie w nagłówku poprawne.
+- **(N4) Nazewnictwo constraintu** `chk_tenant_plugin_installation_degraded_reason` zgodne z `chk_tenant_plugin_installation_health` (V075) i konwencją `chk_<tabela>_<opis>` (91 użyć w repo). Blok `DO $$ … pg_constraint` jest powtarzalny i obecny w repo (V012, V039, V100…).
+- **(N5) Miękki CHECK — decyzja właściwa.** Twarda zależność krzyżowa złamałaby zapisy starych instancji w oknie rolling deploy (throw przy każdym zapisie zdrowia, w tym ścieżce circuit breakera — czyli akurat gdy plugin już zawodzi). Uzasadnienie w nagłówku jest kompletne i poprawne. Ryzyko rezydualne: dopóki invariant pilnuje tylko aplikacja, każdy nowy UPDATE statusu bez ustawienia/wyczyszczenia reason zostawi niespójność — wymagane testy: po każdej ścieżce (circuit open, config fail, recovery, DISABLED_BY_ADMIN, reload OK) sprawdzić parę (status, reason).
+
+### ✅ Positive Observations
+- Realnie usuwa przeciążenie `consecutive_failure_count` zgodnie z zakazem z CLAUDE.md: osobna kolumna z opisową nazwą.
+- Operacje tanie: nullable bez DEFAULT = tylko metadane, brak przepisania tabeli; CHECK na samych NULL.
+- Nagłówek tłumaczy dlaczego, czemu miękki CHECK, jak traktować legacy (DEGRADED+NULL) i czemu brak indeksu/zmian RLS — rzadko spotykany poziom uzasadnienia.
+- Pełna idempotencja (IF NOT EXISTS, kontrola pg_constraint, warunek `IS NULL` w backfillu), COMMENT ON COLUMN, brak funkcji mutowalnych/indeksów częściowych, poprawne nazewnictwo pliku (V153, brak luk po V152).
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Czysta, idempotentna i tania migracja z trafną decyzją o miękkim CHECK; do domknięcia: zapisać zaostrzenie CHECK jako ticket z konkretnymi krokami naprawczymi przed VALIDATE (W1/W2) oraz uaktualnić COMMENT licznika (R3).
+
+---
+
+## Review: V156__tenant_ai_agents_enabled.sql, V157__create_tenant_voicebot_config.sql, Db108Db109TenantVoicebotMigrationsTest.java (DB-108, DB-109, EPIC-35) — 2026-12-09
+
+Test uruchomiony na czysto (`mvn clean test -pl app -Dtest=Db108Db109TenantVoicebotMigrationsTest`): 9/9 PASS, lancuch 155 -> 157 stosuje sie bez bledow.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Zaden blocker; SQL jest poprawny, a testy przechodza.
+
+### ⚠️ Security Concerns
+- **V157 `chk_tvc_api_key_not_blank` (linia ~65)** CHECK `btrim(api_key_encrypted) <> ''` jest praktycznie martwy dla sciezki aplikacyjnej: `EncryptedStringConverter` zwraca base64(IV+ciphertext+tag), wiec zaszyfrowany pusty klucz NIE jest pustym tekstem. Pusty/biały klucz wpisany przez serwis przejdzie CHECK, a potem `chk_tvc_enabled_requires_complete` tez go przepusci. Dla `enabled=TRUE` ochrona przed "pustym kluczem" musi byc w walidacji BE-321 (odrzucenie blank PRZED szyfrowaniem). Zapisac to w opisie ticketu BE-321 i w komentarzu kolumny, zeby nikt nie liczyl, ze baza to lapie.
+- Brak innych uwag: sekrety oznaczone w COMMENT, jawny tool secret nie jest przechowywany, SHA-256 wymuszone na 32 bajty.
+
+### 🏗️ Architecture / Pattern Violations
+- **V157 `updated_by UUID` bez FK (S2, niski)** Rodzeństwo V136 (`tenant_campaign_archive_setting`) ma `updated_by UUID REFERENCES app_user(user_id) ON DELETE SET NULL`. Uzasadnienie w komentarzu ("usuniecie uzytkownika nie moze blokowac ani zmieniac konfiguracji") nie trzyma sie: `ON DELETE SET NULL` niczego nie blokuje, a `app_user` jest soft-delete, wiec fizyczne DELETE prawie nie wystepuje. Bez FK mozna zapisac UUID nieistniejacego uzytkownika (literowka, inny tenant). Albo ujednolicic z V136 (FK + SET NULL), albo przeformulowac komentarz na prawdziwy powod (np. SUPER_ADMIN/audyt, uzytkownik z innego tenanta). Test przybija stan "FK count == 1", wiec trzeba go zmienic razem z decyzja.
+- **V157 brak `is_deleted` i indeksu `(tenant_id, id)` (informacyjnie)** Niezmiennik projektu wymaga `is_deleted` i kompozytowego indeksu `(tenant_id, pk)`. Tabela singleton-per-tenant (jak `tenant_ai_config`, V136, V051) swiadomie je pomija i `UNIQUE (tenant_id)` pokrywa jedyny wzorzec dostepu - odstepstwo jest akceptowalne, ale komentarz naglowka mowi tylko o indeksie. Dopisac jedno zdanie "bez is_deleted: twardy DELETE + CASCADE z tenant, wiersz konfiguracji nie jest encja biznesowa". `RlsValidationService` tego nie sprawdza, wiec nic nie padnie.
+- **RLS - zgodne ze wzorcem.** Polityka identyczna z V136/V125 (`current_setting('app.current_tenant_id', TRUE)::uuid`, USING + WITH CHECK, ENABLE + FORCE). Lepsza niz `tenant_ai_config` (V064: stara nazwa GUC `app.tenant_id`, brak FORCE, brak WITH CHECK - martwa polityka, znany problem V090/V069). Jawny GRANT zbedny dzieki `ALTER DEFAULT PRIVILEGES` z V012 - test `has_table_privilege` to potwierdza. `RlsValidationService` wykrywa tabele dynamicznie (zapytanie `tenant_id NOT NULL`, nie lista), wiec rejestracja klasy jest automatyczna; test to weryfikuje (`findTenantClassTables().contains`).
+- **Zachowanie GUC (pytanie z zadania).** `''::uuid` rzuca 22P02: po pierwszym `SET LOCAL`/`set_config(..., true)` na polaczeniu GUC zostaje jako pusty string po commit/rollback, wiec polaczenie z puli bez ponownego ustawienia GUC daje blad, a nie 0 wierszy. Wzorzec jest ten sam we wszystkich tabelach z `current_setting('app.current_tenant_id', TRUE)::uuid` (35 plikow migracji, V125/V136 itd.), wiec V157 jest SPOJNA z reszta. To dzialanie fail-closed (blad glosny zamiast cichego "brak konfiguracji"), akceptowalne. Ryzyko praktyczne dotyczy sciezek bez kontekstu tenanta: webhook post-call (tenant z adresu) i wywolania tool escalate MUSZA ustawic GUC przed odczytem `tenant_voicebot_config`, inaczej dostana 22P02 -> 500, a nie 401/404. Nie zmieniac samej polityki (NULLIF rozjechaloby ja z reszta); udokumentowac w BE-319/BE-327.
+
+### 🔧 Improvements & Suggestions
+- **M1 (srednie) Test nie dowodzi izolacji na polaczeniu z puli z "zepsutym" GUC.** `table_rlsIsolationUnderAppUser` sprawdza "brak GUC" tylko na SWIEZYM polaczeniu (GUC nieustawiony -> NULL -> 0 wierszy), czyli dokladnie ten przypadek, ktory w produkcji nie wystepuje; realny przypadek (GUC = '' po wczesniejszej transakcji) zwraca 22P02 i nie jest pokryty, wiec raport o 22P02 nie ma testu regresyjnego. Dodac: `set_config('app.current_tenant_id', x, true)` w transakcji, commit, potem SELECT i `assertThat(sqlState).isEqualTo("22P02")` - to utrwala swiadomy kontrakt fail-closed i ostrzeze kazdego, kto zmieni polityke na NULLIF.
+- **M2 (srednie, lax) Okno rotacji nie jest spojne z `tool_secret_sha256` ani z `tool_secret_rotated_at`.** Pozwalaja: (a) `tool_secret_previous_sha256` ustawione przy `tool_secret_sha256 IS NULL` (poprzedni bez aktualnego), (b) poprzedni == aktualny (rotacja no-op, okno 24 h akceptuje ten sam sekret, bez efektu, ale tez bez sygnalu bledu), (c) `tool_secret_sha256` ustawione bez `tool_secret_rotated_at` (UI pokaze "nigdy"). Proponowane CHECK-i: `tool_secret_previous_sha256 IS NULL OR tool_secret_sha256 IS NOT NULL` oraz `(tool_secret_sha256 IS NULL) = (tool_secret_rotated_at IS NULL)`. Para `previous_sha256 <-> expires_at` jest poprawna i przetestowana.
+- **M3 `chk_tvc_enabled_requires_complete` - dobra scislosc, jedna luka.** Wymaga agent_id, api_key i tool_secret, a webhook secret jest celowo opcjonalny (poprawnie, powstaje po konfiguracji agenta w ElevenLabs; COMMENT mowi "post-call odrzucany do czasu ustawienia"). Skutek do odnotowania w BE: bot moze byc `enabled=TRUE` i przyjmowac rozmowy, a post-call (transkrypty, BE-307) bedzie odrzucany - to musi byc widoczne w statusie "konfiguracja kompletna" (UI/BE-321), inaczej admin zobaczy zielony bot bez transkryptow. Nie zmieniac CHECK.
+- **`max_concurrent_calls`: gorna granica 1000 - zostawic w aplikacji.** Uzasadnienie: jedyny writer to BE-321 pod RLS, granica jest polityka produktowa (moze sie zmienic bez migracji z `ACCESS EXCLUSIVE`), a `>= 0` w bazie lapie realny blad (ujemna wartosc zdejmowalaby limit w naiwnym `if (n > 0)`). Opcjonalnie luzny bezpiecznik typu `<= 100000` w bazie nie jest potrzebny; warunek: walidacja `@Max(1000)` + test BE oraz explicit obsluga 0 vs NULL w BE-327 (`NULL` = bez limitu, `0` = wstrzymany - latwo pomylic w `Integer` i `if (limit != null && limit > 0)`).
+- **`region VARCHAR(2)` + CHECK.** OK dla US/EU/IN/SG; kazdy nowy region ElevenLabs = migracja (komentarz kolumny to mowi). Spojne z `provider`. Brak uwag.
+- **Typ kolumn zaszyfrowanych.** `TEXT` jak w `tenant_ai_config.api_key_encrypted` i `EncryptedStringConverter` (base64 IV+ct+tag, rosnie z dlugoscia klucza) - poprawne, spojne, bez limitu dlugosci. `webhook_secret_encrypted` tak samo. Nie ma ryzyka obcinania.
+- **`version BIGINT NOT NULL DEFAULT 0` pod `@Version`.** Poprawne; Hibernate 7 przy `Long` wersja `0` jako start jest OK. Pamietac: zapisy natywne SQL (jesli powstana) musza sami inkrementowac `version` (test to robi recznie).
+- **Brak triggera `updated_at`.** Tak samo jak V136/V051, wiec spojne - `updated_at` musi ustawiac aplikacja (`@PreUpdate`/`@UpdateTimestamp`). Przy `@Version` wersja bedzie dzialac, ale `updated_at` nie zmieni sie przy zapisie natywnym.
+- **Numeracja i Flyway (V156/V157).** Najwyzsza na `origin/develop` = V155, `origin/main` jest dalej w tyle, wiec V156/V157 sa wolne. Ryzyko: DB-104/DB-106/DB-107 tez planuja migracje - kolizja numeru na rownoleglej galezi da `Found more than one migration with version`, a w prod `out-of-order: false` zablokuje start, gdy ktos wciagnie nizszy numer pozniej. Sprawdzic `git fetch` + liste plikow tuz przed merge/PR; nic nie edytuje zastosowanych migracji (V156/V157 sa nowymi plikami, V155 nietkniete).
+- **lock_timeout / idempotencja.** `SET LOCAL lock_timeout = '10s'` w transakcji Flyway jest poprawne i spojne z V150/V151/V154/V155. `ADD COLUMN ... NOT NULL DEFAULT FALSE` na PG 11+ bez przepisania tabeli, krotki ACCESS EXCLUSIVE na `tenant`. W V157 `REFERENCES tenant` bierze SHARE ROW EXCLUSIVE na `tenant` (kolejkuje zapisy do `tenant`, nie odczyty) - krotko, ale tez objete lock_timeout. Idempotencja: `CREATE TABLE IF NOT EXISTS` MASKUJE rozjazd ksztaltu (gdy tabela istnieje juz w innym ksztalcie, CHECK-i i kolumny nie zostana dodane, a migracja przejdzie) - przy czystym lancuchu nieistotne, ale nie nazywac tego "bezpiecznym retry" dla czesciowo zaaplikowanej bazy; Flyway i tak jest transakcyjny (DDL w PG jest transakcyjny), wiec stan polowiczny nie wystapi.
+- **ddl-auto: validate a brakujace pole w `Tenant`.** `validate` sprawdza tylko pola encji wzgledem bazy; dodatkowa kolumna `tenant.ai_agents_enabled` bez pola w encji NIE lamie startu (zweryfikowano: `Tenant.java` nie ma pola, a lancuch testowy przechodzi; test nie uruchamia kontekstu Hibernate, wiec to wniosek z semantyki validate, nie z uruchomienia). Odwrotnie byloby blokujace: pole w encji bez kolumny. Wazne dla rolloutu: wdrazac migracje PRZED kodem BE-319/320; przy rolling deploy stare instancje po V156 dalej dzialaja (kolumna ma DEFAULT), a `INSERT` tenanta ze starej instancji dostaje FALSE.
+- **Test: czy padnie przy usunieciu constraintu?** Tak dla wiekszosci: `assertViolates` wymaga wyjatku zawierajacego NAZWE konkretnego constraintu, wiec usuniecie `chk_tvc_*` (lub zmiana nazwy) = brak wyjatku = FAIL; `enabled` testowane trzema osobnymi insertami (po jednym brakujacym polu), przeciwnie do "OR" w CHECK, wiec zluzowanie warunku dla jednego pola zostanie wykryte; UPDATE-owy przypadek zamyka obejscie. Luki mutacyjne: (1) `assertViolates("tenant_voicebot_config", ... region NULL)` dopasowuje tylko nazwe tabeli, ktora jest w kazdym komunikacie - przechodzi przy KAZDYM naruszeniu (np. zepsutym CHECK), wiec nie dowodzi NOT NULL; zmienic na `"region"` lub sprawdzac SQLState 23502. (2) Brak asercji granicy `agent_id` dlugosci 100 (VARCHAR(100)) i `provider` 30 - trywialne, ale wymieniane w `table_structure` jako `character_maximum_length`, wiec ok. (3) `chk_tvc_api_key_not_blank` testuje tylko `''`, nie `'   '` (btrim). (4) `chk_tvc_tool_secret_prev_pair` ma oba kierunki - dobrze. (5) Zgodnie z M1 brak testu 22P02. (6) V156 nie ma testu, ze `ADD COLUMN IF NOT EXISTS` ponowne uruchomienie jest bezpieczne (idempotencja V156/V157 deklarowana w naglowku, nieprzetestowana) - dodac drugie `migrate()` z `repair`-owym wykonaniem skryptu SQL na gotowej bazie, jesli idempotencja ma byc twierdzeniem.
+- **Test: pinowanie po opisie migracji** (`"tenant ai agents enabled"`, `"create tenant voicebot config"`) jest odporne na kolejne tickety, ale kruche na zmiane nazwy pliku (rzuci `AssertionError`, glosno - akceptowalne).
+
+### ✅ Positive Observations
+- RLS lepsze niz sasiad `tenant_ai_config`: poprawna nazwa GUC, FORCE, WITH CHECK, plus test pod rola `app_user` bez BYPASSRLS obejmujacy SELECT/INSERT/UPDATE/DELETE cudzego tenanta i przepisanie `tenant_id` w UPDATE (WITH CHECK).
+- Decyzja o osobnej kolumnie `tenant.ai_agents_enabled` poza JSONB `config` (eskalacja uprawnien przez PATCH config dostepny dla ADMIN/SUPERVISOR) jest trafna i udokumentowana; backfill FALSE dowiedziony na bazie "pre" z istniejacym tenantem.
+- Brak przeciazonych kolumn: `previous_*` + para CHECK, osobne `tool_secret_rotated_at`, `region` jako wlasna kolumna zamiast wyprowadzania z URL (SSRF, OD-10).
+- Skrot SHA-256 `BYTEA` z `octet_length = 32` zamiast tekstu; sekret jawny nie jest przechowywany; kazdy sekret oznaczony w COMMENT.
+- Test na prawdziwym PG 16 z pelnym lancuchem Flyway, dynamiczny dobor wersji, sprawdza uprawnienia (brak TRUNCATE, brak GRANT dla PUBLIC) i walidator RLS.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — Poprawne, spojne z V136/V125 migracje bez blockerow, a test realnie lapie usuniecie wiekszosci CHECK-ow; do domkniecia: dociagnac CHECK-i rotacji (M2), dodac test kontraktu 22P02 (M1), poprawic slaby `assertViolates` na region NULL, wyrownac `updated_by` z V136 lub poprawic uzasadnienie.
+
+### Status poprawek po review V156/V157 (2026-12-09)
+- **M1** ✅ test `table_reusedConnectionWithoutGucFailsClosed` (set_config + commit, odczyt bez GUC → 22P02); polityka bez NULLIF, identyczna z rodzeństwem.
+- **M2** ✅ CHECK-i `chk_tvc_tool_secret_prev_needs_current`, `chk_tvc_tool_secret_prev_differs` (poprzedni ≠ aktualny), `chk_tvc_tool_secret_rotated_pair` + testy każdej luki.
+- **M3** ✅ (bez zmiany CHECK) uwaga o ostrzeżeniu o braku sekretu webhooka dopisana w BE-321.
+- **Low 3 / Security** ✅ komentarz kolumny i tabeli: pusty klucz odrzuca aplikacja przed szyfrowaniem (uwaga w BE-321).
+- **S2** ✅ `updated_by` → FK `app_user(user_id) ON DELETE SET NULL` jak V136; test FK (liczba, SET NULL, odrzucenie obcego UUID).
+- **Luki testów** ✅ region NULL (SQLState 23502 + nazwa kolumny), przypadek `'   '` dla api_key, test idempotencji (ponowne zastosowanie SQL V156/V157); nagłówek V157: brak `is_deleted`/indeksu (singleton per tenant), brak triggera `updated_at`.
+- **Notatki BE** ✅ BE-319 (GUC przed każdym odczytem), BE-321 (blank key, ostrzeżenie o webhooku, 0 vs NULL, granica 1000 w aplikacji), BE-327 (0 vs NULL).
+- Weryfikacja: klasa testowa 12/12, razem z testami RLS/migracji 230 testów bez błędów (mvn, foreground).
+
+
+## Review: V158__create_contact_handover_data.sql (BE-345) — 2026-12-13
+
+### Bugs / Critical Issues
+_None identified._ `anonymize_customer` compared by script with the V146 body: only additions (counter, dry-run count, DELETE, two `counts` keys).
+
+### Security Concerns
+- **[pre-existing, V146/V158]** `anonymize_customer` does not touch `contact_event`: VOICEBOT stage metadata (`handoff_reason`, `handoff_summary`, `collected_data`, `ElevenLabsHandoffContext.java:89-91`) survives Art. 17. Needs its own ticket.
+
+### Architecture / Pattern Violations
+- **[V158:16-26]** No `is_deleted`; `captured_at` instead of `created_at`.
+
+### Improvements & Suggestions
+- **[V158:40-49]** Trigger runs under FORCE RLS without SECURITY DEFINER: a delete of `contact` by a non-BYPASSRLS owner without `app.current_tenant_id` silently leaves orphans. Current app delete paths set the GUC (`ContactRepository.deleteBatchOlderThan`, `deleteContacts`).
+
+### Positive Observations
+- FORCE RLS, fail-closed `NULLIF` policy, trigger instead of an impossible FK to the partitioned `contact`, `lock_timeout`.
+
+### Summary
+4.5/5 — correct and minimal migration.
+
+## Review: V160__gdpr_bot_data_in_contact_event_and_export.sql, GdprServiceImpl ZIP, GdprBotDataIntegrationTest (BE-346) — 2026-12-14
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Diff vs V158 (anonymize_customer) and V146 (export_customer_data) is purely additive; headers (STABLE/VOLATILE, no SECURITY DEFINER, search_path) unchanged; p_dry_run NULL guard kept.
+
+### ⚠️ Security Concerns
+- **V160 anonymize_customer** Only top-level keys handoff_reason/handoff_summary/collected_data/escalate_keys are removed. `termination_reason` (free text from ElevenLabs post-call) and `conversation_id` (links to transcript held at ElevenLabs) stay; low risk, document that art. 17 toward the processor is out of scope.
+- **Race:** a bot session still active during anonymization can re-merge collected_data afterwards (mergeMetadataOfLatest). Same class as handover_data; accept/document.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **V160 UPDATE/count** predicate (contact_id via unnest join + tenant_id, no started_at) cannot prune partitions: one idx_contact_event_contact probe per contact per partition. Acceptable (retention bounds partitions); `ev.contact_id = ANY(v_contact_ids)` would be simpler/more plannable.
+- **Export bot_stage_data** `jsonb_each(ev.metadata)` errors if metadata is a jsonb array containing a matching string (jsonb_exists_any is true for array elements). Theoretical; add `jsonb_typeof(ev.metadata)='object'` to both predicates.
+- **manifest.json** does not list handover_data/bot_stage_data counts.
+- COMMENT via obj_description concatenation is not re-run safe (appends again) and would null the comment if it were NULL; fine for Flyway once-only.
+
+### ✅ Positive Observations
+- tenant_id predicate on every new read/write, frozen subject set reused, idempotent (rows without keys not matched), counter shared by dry-run and real path, real tests as restricted role incl. cross-tenant and other-customer isolation, escalate_keys excluded from export.
+
+### Summary
+⭐⭐⭐⭐⭐ 4.5/5 — correct, minimal, well tested; only low-severity hardening items.

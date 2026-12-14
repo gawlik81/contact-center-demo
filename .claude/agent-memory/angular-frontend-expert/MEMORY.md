@@ -95,3 +95,9 @@
 - [FE-119 hardcoded copy, BRAND, CHAT, aiSummary i18n](./project_fe119_hardcoded_copy.md) – KPI bez fałszywych celów (navbar), core/brand.ts, jeden przycisk przerwy w nagłówku, agent.aiSummary.*, testy OnPush+transloco per język
 - [FE-122 ACW inline (2026-10-29)](./project_fe122_acw_inline.md) – panel jako treść karty PHONE, DispositionSaveService, cc-acw-banner, focus request w ContactTabStore
 - [FE-123 layout 1366x768 (2026-10-29)](./project_fe123_layout_1366.md) – skala breakpointow (_breakpoints.scss), tokeny wysokosci chrome, rezerwa dla bannera ACW, rail sidenavu agenta
+- [FE-136 odtwarzanie kart (2026-10-31)](./project_fe136_recovery.md) – active-contacts, planowanie slotow, overflow notice, callNotRestored dla PHONE IN_PROGRESS, re-login przez reset() w shellu
+- [FE-148 unified async accept (2026-11-04)](./project_fe148_async_accept.md) – AsyncContactAcceptService, jedyny nadawca POST accept dla EMAIL/SOCIAL (live, mount karty, recovery)
+- [FE-163 CR fixes (2026-11-08)](./project_fe163_cr_fixes.md) – recovery merge vs live parks, reconcileContact (409), promotion revalidation, rezerwa PHONE bezwarunkowa (decyzja właściciela)
+- [Checkbox revert on error + SKIP_ERROR_TOAST (2026-11-28)](./feedback_checkbox_revert_on_error.md) – native checkbox revert by hand, one toast per handled error
+- [pre-wrap: bind textContent](./feedback_prewrap_textcontent.md) – Prettier adds visible spaces around interpolation in pre-wrap elements
+- [Transloco eats literal braces](./feedback_transloco_braces.md) – keep {{x}} literals in TS constants, not in i18n JSON

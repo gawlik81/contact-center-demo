@@ -1,12 +1,16 @@
 package com.contactcenter.domain.ivr;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.voicebot.VoicebotClient;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -15,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -25,6 +30,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -69,8 +75,9 @@ class IvrEngineServiceVoicebotTest {
     @Mock private VoicebotClient voicebotClient;
     @Mock private ContactEventService contactEventService;
 
+    private final InMemoryIvrPendingStateStore pendingStateStore = new InMemoryIvrPendingStateStore();
     private IvrEngineServiceImpl ivrEngineService;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
 
     @BeforeEach
     void setUp() {
@@ -84,7 +91,8 @@ class IvrEngineServiceVoicebotTest {
                 stringRedisTemplate,
                 taskScheduler,
                 objectMapper,
-                contactEventService
+                contactEventService,
+                pendingStateStore
         );
         lenient().when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
     }
@@ -321,6 +329,123 @@ class IvrEngineServiceVoicebotTest {
             verify(rabbitTemplate, atLeastOnce()).convertAndSend(
                     anyString(), anyString(), any(Object.class)
             );
+            // BE-177: ścieżka VOICEBOT zapisuje stan konferencji w magazynie (kolejka z węzła), który następny
+            // webhook nagrania zużywa jednorazowo
+            assertThat(pendingStateStore.takeConference(CALL_ID, TENANT_ID))
+                    .hasValueSatisfying(pc -> assertThat(pc.queueId()).isEqualTo(QUEUE_ID));
+            assertThat(pendingStateStore.takeConference(CALL_ID, TENANT_ID)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("puste wyjście escalate (\"\" z edytora) = brak: kontakt trafia do kolejki węzła, nie domyślnej (BE-342)")
+        void executeVoicebot_blankEscalate_shouldTransferToNodeQueue() {
+            when(voicebotClient.processTurn(any())).thenReturn(Optional.of(buildTurnResponse(true)));
+            lenient().when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue()));
+            IvrNode node = nodeWithBlankEscalate(QUEUE_ID.toString());
+            when(ivrTreeRepository.findByIvrIdAndTenantId(IVR_ID, TENANT_ID))
+                    .thenReturn(Optional.of(buildIvrTree(NODE_VOICEBOT, List.of(node, hangupNode(NODE_NEXT)))));
+
+            ivrEngineService.executeVoicebot(CALL_ID, node, buildSession());
+
+            assertThat(pendingStateStore.takeConference(CALL_ID, TENANT_ID))
+                    .hasValueSatisfying(pc -> assertThat(pc.queueId()).isEqualTo(QUEUE_ID));
+        }
+
+        @Test
+        @DisplayName("puste wyjście escalate bez kolejki węzła: kolejka domyślna, bez przejścia do węzła \"\" (BE-342)")
+        void executeVoicebot_blankEscalateWithoutNodeQueue_shouldUseDefaultQueueDirectly() {
+            when(voicebotClient.processTurn(any())).thenReturn(Optional.of(buildTurnResponse(true)));
+            when(queueService.getAllQueues(TENANT_ID)).thenReturn(List.of(buildQueue()));
+            IvrNode node = nodeWithBlankEscalate(null);
+            when(ivrTreeRepository.findByIvrIdAndTenantId(IVR_ID, TENANT_ID))
+                    .thenReturn(Optional.of(buildIvrTree(NODE_VOICEBOT, List.of(node, hangupNode(NODE_NEXT)))));
+            Logger logger = (Logger) LoggerFactory.getLogger(IvrEngineServiceImpl.class);
+            ListAppender<ILoggingEvent> logs = new ListAppender<>();
+            logs.start();
+            logger.addAppender(logs);
+
+            try {
+                ivrEngineService.executeVoicebot(CALL_ID, node, buildSession());
+            } finally {
+                logger.detachAppender(logs);
+            }
+
+            verify(queueService).getAllQueues(TENANT_ID);
+            assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("eskalacja bez docelowego węzła/kolejki"))
+                    .noneMatch(message -> message.contains("Następny węzeł nie istnieje"));
+        }
+
+        private IvrNode nodeWithBlankEscalate(String queueId) {
+            return new IvrNode(
+                    NODE_VOICEBOT, IvrNodeType.VOICEBOT,
+                    null, null,
+                    List.of(new IvrOption("next", NODE_NEXT), new IvrOption("escalate", "")),
+                    queueId,
+                    0, 0, null, 0, 0, null, null, null, null
+            );
+        }
+
+        /** Węzeł VOICEBOT z kolejką docelową + drzewo + sesja w "Redis" (usuwana po delete). */
+        private void stubSessionLifecycle(IvrNode node, boolean twimlMode, java.util.concurrent.atomic.AtomicBoolean deleted)
+                throws Exception {
+            IvrTree ivr = buildIvrTree(NODE_VOICEBOT, List.of(node, hangupNode(NODE_NEXT)));
+            lenient().when(ivrTreeRepository.findByIvrIdAndTenantId(IVR_ID, TENANT_ID)).thenReturn(Optional.of(ivr));
+            lenient().when(ivrTreeRepository.findActiveByTenantId(TENANT_ID)).thenReturn(Optional.of(ivr));
+            IvrSessionData session = buildSession();
+            session.setTwimlMode(twimlMode);
+            String json = objectMapper.writeValueAsString(session);
+            lenient().when(valueOps.get("ivr:session:" + CALL_ID)).thenAnswer(inv -> deleted.get() ? null : json);
+            lenient().when(stringRedisTemplate.delete(anyString())).thenAnswer(inv -> {
+                deleted.set(true);
+                return true;
+            });
+        }
+
+        private IvrNode nodeWithQueue() {
+            return new IvrNode(NODE_VOICEBOT, IvrNodeType.VOICEBOT, null, null,
+                    List.of(new IvrOption("next", NODE_NEXT)), QUEUE_ID.toString(),
+                    0, 0, null, 0, 0, null, null, null, null);
+        }
+
+        @Test
+        @DisplayName("webhook nagrania po eskalacji: konferencja + historia (closeVoicebot ESCALATED, openQueue kolejki węzła), stan zużyty")
+        void recordingWebhook_afterEscalation_buildsConferenceAndPersistsHistory() throws Exception {
+            when(voicebotClient.processTurn(any())).thenReturn(Optional.of(buildTurnResponse(true)));
+            when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue()));
+            stubSessionLifecycle(nodeWithQueue(), true, new java.util.concurrent.atomic.AtomicBoolean());
+
+            String twiml = ivrEngineService.handleVoicebotRecordingAndBuildTwiml(
+                    CALL_ID, TENANT_ID, "https://cc.example.com", null, "3");
+
+            assertThat(twiml).contains("<Conference").contains("contact-");
+            org.mockito.ArgumentCaptor<UUID> contact = org.mockito.ArgumentCaptor.forClass(UUID.class);
+            verify(contactEventService).closeVoicebot(contact.capture(), eq(TENANT_ID), eq("ESCALATED"));
+            verify(contactEventService).openQueue(eq(contact.getValue()), eq(TENANT_ID), eq(QUEUE_ID), isNull(), any());
+            assertThat(pendingStateStore.isEmpty()).isTrue();
+        }
+
+        @Test
+        @DisplayName("webhook nagrania po FALLBACKU (RabbitMQ rzucił raz): historia i konferencja dla kolejki DOMYŚLNEJ")
+        void recordingWebhook_afterFallback_persistsHistoryForDefaultQueue() throws Exception {
+            UUID defaultQueueId = UUID.randomUUID();
+            Queue defaultQueue = new Queue();
+            defaultQueue.setQueueId(defaultQueueId);
+            defaultQueue.setTenantId(TENANT_ID);
+            defaultQueue.setName("Domyslna");
+            when(voicebotClient.processTurn(any())).thenReturn(Optional.of(buildTurnResponse(true)));
+            when(queueService.findQueueEntity(QUEUE_ID, TENANT_ID)).thenReturn(Optional.of(buildQueue()));
+            when(queueService.getAllQueues(TENANT_ID)).thenReturn(List.of(defaultQueue));
+            doThrow(new RuntimeException("rabbit blip")).doNothing().when(rabbitTemplate)
+                    .convertAndSend(anyString(), anyString(), any(Object.class));
+            stubSessionLifecycle(nodeWithQueue(), true, new java.util.concurrent.atomic.AtomicBoolean());
+
+            String twiml = ivrEngineService.handleVoicebotRecordingAndBuildTwiml(
+                    CALL_ID, TENANT_ID, "https://cc.example.com", null, "3");
+
+            assertThat(twiml).contains("<Conference");
+            verify(contactEventService).closeVoicebot(any(UUID.class), eq(TENANT_ID), eq("ESCALATED"));
+            verify(contactEventService).openQueue(any(UUID.class), eq(TENANT_ID), eq(defaultQueueId), isNull(), any());
         }
     }
 }

@@ -62,7 +62,8 @@ spring:
     out-of-order: true
     # Automatyczne czyszczenie wyłączone – nigdy nie edytuj pliku migracji,
     # który już został zastosowany. Zamiast tego twórz nowy plik V0xx__fix.sql.
-    clean-on-validation-error: false
+    # (Boot 4 no longer has spring.flyway.clean-on-validation-error; Flyway never cleans on validation errors
+    # unless clean is invoked explicitly, and clean-disabled blocks even that)
     clean-disabled: true
     # Placeholder dla seed: aktywny tylko w dev
     placeholders:
@@ -92,7 +93,7 @@ spring:
       # Timeout połączenia (ms)
       connect-timeout: 2000
       # Timeout odczytu (ms)
-      timeout: 2000
+      timeout: ${REDIS_TIMEOUT:2000}
       lettuce:
         pool:
           # Maksymalna liczba połączeń w puli
@@ -124,7 +125,7 @@ spring:
         retry:
           enabled: true
           initial-interval: 1000
-          max-attempts: 3
+          max-retries: 2  # Boot 4: retries AFTER the first delivery (was max-attempts: 3 total attempts)
           multiplier: 2.0
 
 # =============================================================================
@@ -147,6 +148,8 @@ logging:
     org.hibernate.SQL: DEBUG
     org.hibernate.orm.jdbc.bind: TRACE
     org.springframework.amqp: DEBUG
+    # BE-344: at DEBUG the listener adapter prints the whole payload (IVR variables = customer data)
+    org.springframework.amqp.rabbit.listener.adapter: INFO
     io.lettuce.core: DEBUG
 
 server:
@@ -156,6 +159,12 @@ server:
 # Twilio Voice SDK – placeholders dla lokalnego developmentu
 # W prawdziwym dev ustaw zmienne ENV: TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, TWILIO_TWIML_APP_SID
 # =============================================================================
+# BE-299 DEV ONLY: nie weryfikuj X-Hub-Signature-256 ani hub.verify_token webhooków Meta
+# (lokalnie brak publicznego URL/app secret). W prod musi być true (domyślne w application.yml).
+social:
+  webhook:
+    signature-validation-enabled: false
+
 twilio:
   api-key-sid: ${TWILIO_API_KEY_SID:SK_DEV_PLACEHOLDER}
   api-key-secret: ${TWILIO_API_KEY_SECRET:dev_secret_placeholder_32chars__}
@@ -196,7 +205,7 @@ etl:
     type: ${ETL_DW_TYPE:postgres}
   sync:
     # Interwał ETL w ms – 60s domyślnie (nadpisywalne przez ENV)
-    fixed-delay-ms: ${ETL_SYNC_DELAY_MS:60000}
+    fixed-delay-ms: ${ETL_SYNC_FIXED_DELAY_MS:${ETL_SYNC_DELAY_MS:60000}}
 
 # =============================================================================
 # Agent Breaks Activator – DEV: krótszy interwał (10s) dla wygody testowania
@@ -206,3 +215,10 @@ agent:
     activator:
       enabled: ${AGENT_BREAKS_ACTIVATOR_ENABLED:true}
       interval-ms: ${AGENT_BREAKS_ACTIVATOR_INTERVAL_MS:10000}
+
+# BE-172: ShedLock dla AgentBreakActivator - lockAtLeastFor musi byc < interwalu (10 s w dev), inaczej blokada
+# spowolni job do cadence lockAtLeastFor. Pozostale joby: domyslne wartosci inline w @SchedulerLock.
+shedlock:
+  break-activator:
+    at-most-for: PT30S
+    at-least-for: PT8S

@@ -2,6 +2,12 @@
 
 ## Projekt
 
+- [E2E pod RLS a kolejnosc klas](feedback_e2e_restricted_role_class_order.md) — uuid "" na starcie tylko w pelnym verify
+- [BE-338 save_data](project_be338_save_data.md) — hash collected, znacznik bot-data-closed (BE-339 musi go zdjac)
+- [BE-330 test połączenia voicebota](project_be330_voicebot_connection_test.md) — region vs zapisany klucz, 429, allow-lista agentId
+
+- [BE-331 import env voicebota](project_be331_legacy_voicebot_import.md) — jednorazowy import, okres przejsciowy na starych trasach, appender logow na com.contactcenter
+
 - [project_contact_center.md](project_contact_center.md) – Stack, struktura Maven, konwencje, profile Spring Boot, Docker Compose
 - [project_async_tenant_context.md](project_async_tenant_context.md) – RabbitMQ wątki bez TenantContext; CrossTenantAspect HTTP vs async
 - [project_campaign_crud.md](project_campaign_crud.md) – BE-022 Campaign CRUD, V026 ENUM→VARCHAR
@@ -145,3 +151,41 @@
 - [BE-120 CampaignArchiveJob (EPIC-30)](project_be120_campaign_archive_job.md) — flaga false, pomiar RLS app_user (GUC '' = blad uuid), perf 30x10k=17.7s/186MB WAL
 - [BE-121 pętla partii purge campaign_contact_archive](project_be121_campaign_archive_purge_loop.md) — koniec = wynik 0, REQUIRES_NEW per partia, guard max-batches
 - [DB-082 CronFailureLogRepository (Java)](project_db082_cron_failure_log_java.md) — REQUIRES_NEW ślad ERROR, wpięcie w 3 miejscach, purge tylko wokół purgeCampaignData
+- [BE-157 GET /api/agent/me/active-contacts](project_be157_active_contacts.md) — ACW pochodne, bulk nazwy, EXPLAIN bez prunningu partycji (DB-088), harness z rola RLS
+- [BE-161/162 404/405 handlery + deprecated assigned-contact](project_be161_be162_404_405_deprecation.md) — wyjatki MVC wpadaja w catch-all 500; 405 przez ex.getHeaders()
+- [BE-164 EML per wiadomosc + podglad rozmowy](project_be164_email_thread_eml_per_message.md) — eml_s3_key, V146 GDPR, sprzatanie S3, pulapka ResponseStatusException->500
+- [BE-171/BE-172 ShedLock (EPIC-33)](project_be171_be172_shedlock.md) — ShedLock 6.10.0 na Spring 6.1, lockAtLeastFor ~0.8x, PROXY_METHOD blokuje bezposrednie wywolania, DelegatingDataSource w testach
+- [BE-173 blokady dialer/routing (EPIC-33)](project_be173_dialer_routing_locks.md) — advisory xact per kampania (claim tx), ShedLock per kolejka, wait-ms, osierocone DIALING
+- [BE-175/BE-176 fan-out WS miedzy instancjami (EPIC-33)](project_be175_be176_ws_fanout.md) — Redis pub/sub -> lokalny SimpleBroker, dedykowany kontener 1 watek, pulapki testow (converter JSON, args vs yml, wspolny scratchpad)
+- [BE-178 sync runtime wtyczek między instancjami](project_be178_plugin_runtime_sync.md) — Redis pub/sub podpowiedź + rekoncyliacja bez ShedLock + lazy load; CB lokalny+propagacja
+- [BE-233 sesje WS a życie tokenu](project_be233_ws_session_lifecycle.md) — ERROR przez clientOutboundChannel zamyka transport; rejestr synchronized; Closer vs interceptor (cykl beanów); UNLOCKED_BY_DESIGN
+- [BE-228 obserwowalnosc ShedLock + argMax ze zrodla](project_be228_shedlock_observability.md) — MeteredLockProvider, sprzatanie shedlock, wersja DW ze zrodla
+- [Test EXPLAIN: remis kosztow na pustych tabelach](feedback_explain_test_tie_on_empty_partitions.md) — dane realistyczne+ANALYZE w tx z rollbackiem, kontrola negatywna (BE-248)
+- [BE-249/BE-242 WS hardening (tura 82)](project_be249_be242_ws_hardening.md) — sid=rodzina refresh (V152), revoked-since, TenantStatusGate, HMAC cc:ws:*, pulapki Spring args/@InjectMocks
+- [Unieważniony token 401 nie 403](project_revoked_token_401_entrypoint.md) — authenticationEntryPoint + UnauthorizedResponseWriter, RevokedTokenReturns401MvcTest
+- [BE-245 HMAC plugin-sync + odcisk konfiguracji (EPIC-33)](project_be245_plugin_sync_hmac_config.md) — wspolny signer z WS, installationConfigChanged, R4/R6, pulapki IT
+- [BE-246 half-open obwodu + checksum JAR + lazy load assetow (EPIC-33)](project_be246_circuit_halfopen_jar_checksum.md) — isOpen ma efekt uboczny (dzierzawa proby), checksum odmowa load, ensureInstallationLoaded
+- [BE-245 poprawki po review (tura 83)](project_be245_review_fixes_tura83.md) — kanoniczny sig+klucz guarda, reload pod jednym lockiem, DEGRADED po zlej konfiguracji
+- [BE-246 poprawki po review (tura 83)](project_be246_review_fixes_tura83.md) — Permit/tryAcquire/release, token próby, jitter TTL, verifyJarBeforeReload przed unload, limit czekających
+- [BE-244 wykonawcy sync + kwarantanna onActivate (EPIC-33)](project_be244_executors_quarantine.md) — 5 pul, rate limit assetów, unload pod lockiem, pułapki testów (ghost w kolejce, spin bytecode)
+- [BE-245 degraded_reason V153 (tura 83)](project_be245_degraded_reason_v153.md) — enum DegradedReason, CAS po reason, effectiveDegradedReason (legacy), obwod nadpisuje config, 409 kwarantanna
+- [BE-244 poprawki po review (tura 83)](project_be244_review_fixes_tura83.md) — PluginRevocation w handle/kontekscie, limity osieroconych per (tenant, wtyczka), klucz koalescencji do konca zadania, markDegradedByCircuit CAS
+- [Plugin checksum = content digest](feedback_plugin_checksum_is_content_digest.md) — PluginContentDigest, nie hash pliku; BE-246 bug 500 na enable, 422 handler
+- [BE-240 VoiceLoadSnapshot + EXPLAIN sondy contact](project_be240_cleanup_voice_snapshot.md) — cache S7 na przebieg, brak zawężenia started_at (uzasadnienie)
+- [Boot 4 migration PR2](project_boot4_migration_pr2.md) — Jackson 3 legacy mappers, WS golden fix, Tomcat 11 abnormal-close timeout (5 s per session)
+- [Podpis webhooków Twilio per tenant](project_twilio_webhook_signature_tenant.md) — token tenanta = nieufne CallSid/RecordingUrl; format SID, fail-closed tylko dla podpisu tenanta, otwarte: per-tenant callback URL
+- [EPIC-34 PoC ElevenLabs](project_epic34_elevenlabs_poc.md) — BE-304/305/306 gotowe, szwy dla BE-307/308; SDK Twilio: błędy I/O jako ApiException
+- [EPIC-35 BE-319/BE-320 voicebot config + ai_agents_enabled](project_epic35_be319_be320_voicebot_config.md) — kontrakty provider/availability/repo, pulapki harnessu testow
+- [BE-321 API konfiguracji voicebota](project_be321_voicebot_config_api.md) — serwis w domain.voicebot, 400/409 z kodem, audyt afterCommit bez sekretow, no-op PUT nie bumpuje wersji
+- [BE-322 sekrety voicebota (EPIC-35)](project_be322_voicebot_secrets.md) — VoicebotSecretService, VoicebotToolSecrets dla BE-325, limiter Redis, Clock w config service
+- [BE-323 platform properties + kill switch (EPIC-35)](project_be323_platform_properties.md) — voicebot.platform.enabled (nie voicebot.enabled), klient na VoicebotRuntimeConfig, most PoC @Deprecated
+- [BE-324 sciezka glosowa na konfiguracji tenanta (EPIC-35)](project_be324_voicebot_multitenant_flow.md) — most PoC usuniety, stream-end poza kill switchem, env VOICEBOT_PLATFORM_BASEURLS_US
+- [BE-325/BE-326 trasy per tenant (EPIC-35)](project_be325_be326_tenant_webhooks.md) — VoicebotWebhookAuthenticator, budzet porazek, tool+disabled=401, post-call przyjmuje disabled
+- [BE-327/BE-328 sloty rozmow z botem (EPIC-35)](project_be327_be328_voicebot_slots.md) — Lua ZSET, ConnectResult, miejsca zwolnienia slotu, pulapki testow
+- [BE-329 usage voicebota](project_be329_voicebot_usage.md) — kontrakt, providerLiveCount, gauge, pelna awaria Redis = 401
+- [BE-336 wyjscia wezla VOICEBOT](project_be336_voicebot_node_outputs.md) — resumeIvr/resumeAfterBot, klucze per contactId (BE-339), RLS ze stream-end
+- [BE-341 skad "porzucony" i regula po bocie](project_be341_abandonment_source.md) — contact.status, etap VOICEBOT rozstrzyga
+- [BE-340 dynamic variables bota](project_be340_dynamic_variables.md) — ivr_*/bot_*, puste wartosci niezweryfikowane na zywo
+- [Rabbit: bez tresci w logach (BE-344)](feedback_rabbit_listener_no_bodies_in_logs.md) — domyslne logi AMQP cytuja body; typ listenera vs wzorzec klucza
+- [BE-345 dane dla konsultanta](project_be345_handover_data.md) — contact_handover_data, V158 nowa baza anonymize_customer
+- [BE-346 RODO dane bota w contact_event + eksport](project_be346_gdpr_bot_data.md) — V160, licznik contact_event_bot_data, handover_data/bot_stage_data

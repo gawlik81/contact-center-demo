@@ -1,16 +1,20 @@
 package com.contactcenter.domain.queue;
 
+import com.contactcenter.domain.contact.OccupiedSlot;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 
 import com.contactcenter.api.PagedResponse;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -56,7 +60,7 @@ class QueueRepository extends TenantAwareRepository {
     public PagedResponse<Queue> findAllByTenantId(UUID tenantId, String name, int page, int size) {
         setTenantContextInDb(tenantId);
 
-        int offset = page * size;
+        long offset = (long) page * size;
         log.debug("[QueueRepo] Lista kolejek: tenant={}, name={}, page={}, size={}",
                 tenantId, name, page, size);
 
@@ -153,6 +157,30 @@ class QueueRepository extends TenantAwareRepository {
     }
 
     /**
+     * Bulk name lookup (one query): queue names for the given ids within the tenant.
+     * Unknown ids are simply absent from the result.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> findNamesByIds(UUID tenantId, Collection<UUID> queueIds) {
+        Map<UUID, String> names = new HashMap<>();
+        if (queueIds == null || queueIds.isEmpty()) {
+            return names;
+        }
+        setTenantContextInDb(tenantId);
+
+        List<Object[]> rows = em.createQuery(
+                        "SELECT q.queueId, q.name FROM Queue q WHERE q.tenantId = :tenantId AND q.queueId IN :ids",
+                        Object[].class)
+                .setParameter("tenantId", tenantId)
+                .setParameter("ids", queueIds)
+                .getResultList();
+        for (Object[] row : rows) {
+            names.put((UUID) row[0], (String) row[1]);
+        }
+        return names;
+    }
+
+    /**
      * Pobiera aktywną kolejkę przypisaną do danego adresu email.
      *
      * <p>Używane przez {@code EmailRoutingService} jako drugi krok routingu:
@@ -184,8 +212,10 @@ class QueueRepository extends TenantAwareRepository {
     /**
      * Sprawdza czy w kolejce istnieją aktywne kontakty.
      *
-     * <p>Aktywne statusy kontaktów: QUEUED, ACTIVE, ON_HOLD.
-     * Używane przy próbie usunięcia (deaktywacji) kolejki.
+     * <p>Aktywne statusy kontaktów (BE-224): {@link OccupiedSlot#IN_PROGRESS_STATUSES_SQL} =
+     * QUEUED, ASSIGNED, ACTIVE, ON_HOLD. Używane jako guard przy próbie usunięcia (deaktywacji) kolejki:
+     * kontakt ASSIGNED (zroutowany do agenta, jeszcze nieprzyjęty) jest żywy i zniknąłby razem z kolejką,
+     * więc musi blokować usunięcie - to semantyka "żywych kontaktów kolejki", nie obciążenia agenta.
      *
      * @param queueId  UUID kolejki
      * @param tenantId UUID tenanta
@@ -199,8 +229,8 @@ class QueueRepository extends TenantAwareRepository {
                 SELECT COUNT(*) FROM contact
                 WHERE queue_id  = CAST(:queueId AS uuid)
                   AND tenant_id = CAST(:tenantId AS uuid)
-                  AND status    IN ('QUEUED', 'ACTIVE', 'ON_HOLD')
-                """)
+                  AND status    IN (%s)
+                """.formatted(OccupiedSlot.IN_PROGRESS_STATUSES_SQL))
                 .setParameter("queueId", queueId.toString())
                 .setParameter("tenantId", tenantId.toString())
                 .getSingleResult();
@@ -391,7 +421,7 @@ class QueueRepository extends TenantAwareRepository {
         }
         try {
             return objectMapper.writeValueAsString(skills);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[QueueRepo] Błąd serializacji requiredSkills do JSON, fallback na []: {}", e.getMessage());
             return "[]";
         }

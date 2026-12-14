@@ -3,7 +3,7 @@
 ## 9.1 Wymagania
 
 - Docker + Docker Compose
-- Java 21 + Maven (do pracy z backendem poza kontenerem)
+- Java 25 + Maven (do pracy z backendem poza kontenerem)
 - Node.js (LTS) + npm (do pracy z frontendem)
 - Dostęp do repozytorium git
 

@@ -3,6 +3,8 @@ package com.contactcenter.domain.ivr;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.HashMap;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
 
@@ -63,6 +65,51 @@ public class IvrSessionData {
     @JsonProperty("twiml_mode")
     private boolean twimlMode;
 
+    /**
+     * Wizyty w węźle VOICEBOT obsługiwanym przez agenta ElevenLabs (BE-336), także te, w których bota pominięto z
+     * powodu limitu rozmów równoległych lub pauzy. Więcej niż zero = połączenie jest „po bocie”.
+     */
+    @JsonProperty("voicebot_visits")
+    private int voicebotVisits;
+
+    /**
+     * Zużyte sesje bota w tym połączeniu (BE-339): każda próba połączenia z agentem, także nieudana; pominięcie bota
+     * z powodu limitu rozmów równoległych lub pauzy sesji nie zużywa. Numer bieżącej sesji = ta wartość. Limit: 3.
+     */
+    @JsonProperty("bot_sessions_used")
+    private int botSessionsUsed;
+
+    /**
+     * Do węzła VOICEBOT doszliśmy po wyjściu bota (fallback, eskalacja) i od tej pory rozmówca niczego nie wybrał
+     * (DTMF w MENU / COLLECT_DTMF): ponowne wejście w VOICEBOT bez wyboru idzie do kolejki (BE-339).
+     */
+    @JsonProperty("bot_reentry_needs_input")
+    private boolean botReentryNeedsInput;
+
+    /** Bot poprosił o konsultanta: ślepe końce IVR kończą się w kolejce (BE-336, OD-21). */
+    @JsonProperty("bot_escalated")
+    private boolean botEscalated;
+
+    /** Kolejka węzła VOICEBOT (lub domyślna) ustalona przy łączeniu z botem (BE-336). */
+    @JsonProperty("bot_queue_id")
+    private UUID botQueueId;
+
+    /** Zmienne ustawione z danych bota (BE-337); kolejna sesja bota może je zastąpić. */
+    @JsonProperty("bot_data_variables")
+    private Set<String> botDataVariables = new HashSet<>();
+
+    /** Zmienne wyliczone przez SET z danych bota (BE-337): tak samo poufne jak {@code bot_*}. */
+    @JsonProperty("bot_derived_variables")
+    private Set<String> botDerivedVariables = new HashSet<>();
+
+    /**
+     * What the bot sessions of the call have told, by key without the {@code bot_} prefix: the newest non-empty value
+     * of each (BE-340). Unlike the {@code bot_*} variables it survives the start of the next session, which gets it.
+     * Personal data: never logged nor published.
+     */
+    @JsonProperty("bot_memory")
+    private Map<String, String> botMemory = new HashMap<>();
+
     // Domyślny konstruktor dla Jackson
     public IvrSessionData() {}
 
@@ -97,6 +144,21 @@ public class IvrSessionData {
 
     public boolean isTwimlMode() { return twimlMode; }
     public void setTwimlMode(boolean twimlMode) { this.twimlMode = twimlMode; }
+
+    public int getVoicebotVisits() { return voicebotVisits; }
+    public void setVoicebotVisits(int voicebotVisits) { this.voicebotVisits = voicebotVisits; }
+
+    public int getBotSessionsUsed() { return botSessionsUsed; }
+    public void setBotSessionsUsed(int botSessionsUsed) { this.botSessionsUsed = botSessionsUsed; }
+
+    public boolean isBotReentryNeedsInput() { return botReentryNeedsInput; }
+    public void setBotReentryNeedsInput(boolean botReentryNeedsInput) { this.botReentryNeedsInput = botReentryNeedsInput; }
+
+    public boolean isBotEscalated() { return botEscalated; }
+    public void setBotEscalated(boolean botEscalated) { this.botEscalated = botEscalated; }
+
+    public UUID getBotQueueId() { return botQueueId; }
+    public void setBotQueueId(UUID botQueueId) { this.botQueueId = botQueueId; }
 
     /** Inkrementuje licznik prób. */
     public void incrementRetryCount() {
@@ -156,6 +218,47 @@ public class IvrSessionData {
     public void setVariable(String name, String value) {
         if (variables == null) variables = new HashMap<>();
         variables.put(name, value);
+        botDataVariables.remove(name);
+        botDerivedVariables.remove(name);
+    }
+
+    void rememberBotData(String key, String value) {
+        if (value != null && !value.isEmpty()) {
+            botMemory.put(key, value);
+        }
+    }
+
+    String rememberedBotData(String key) {
+        return botMemory.get(key);
+    }
+
+    /** A variable holding data collected by the bot (BE-337). */
+    void setBotDataVariable(String name, String value) {
+        setVariable(name, value);
+        botDataVariables.add(name);
+    }
+
+    /** A new bot session starts: what an earlier one has told is not valid for the flow any more (BE-339). */
+    void clearBotDataVariables() {
+        if (variables != null) {
+            botDataVariables.forEach(variables::remove);
+        }
+        botDataVariables.clear();
+    }
+
+    /** A variable computed from sensitive ones (BE-337). */
+    void setBotDerivedVariable(String name, String value) {
+        setVariable(name, value);
+        botDerivedVariables.add(name);
+    }
+
+    boolean isBotDataVariable(String name) {
+        return botDataVariables.contains(name);
+    }
+
+    /** True when the value must not be logged nor published: {@code bot_*} and what was computed from it. */
+    boolean isSensitiveVariable(String name) {
+        return name != null && (name.startsWith(BotIvrVariables.PREFIX) || botDerivedVariables.contains(name));
     }
 
     /**

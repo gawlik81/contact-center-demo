@@ -54,6 +54,17 @@ class GlobalExceptionHandlerTest {
         webRequest = new ServletWebRequest(request);
     }
 
+    @Test
+    @DisplayName("BE-271: InvalidTokenException -> 401 z jednolitym detail (nie z komunikatem wyjątku)")
+    void invalidToken_returnsUniformDetail() {
+        ResponseEntity<ProblemDetail> response = handler.handleInvalidTokenException(
+                new com.contactcenter.domain.user.InvalidTokenException("sekretny-powod"), webRequest);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody().getDetail())
+                .isEqualTo(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+    }
+
     // =========================================================================
     // Testy CrossTenantAccessException – kryterium akceptacji BE-002
     // =========================================================================
@@ -358,6 +369,42 @@ class GlobalExceptionHandlerTest {
     // =========================================================================
 
     @Nested
+    @DisplayName("BusinessValidationException / IllegalArgumentException (BE-200)")
+    class BusinessValidationTests {
+
+        @Test
+        @DisplayName("BusinessValidationException -> 422 invalid-argument z komunikatem w detail")
+        void businessValidation_returns422WithMessage() {
+            ResponseEntity<ProblemDetail> response = handler.handleBusinessValidationException(
+                    new com.contactcenter.domain.exception.BusinessValidationException("Email jest zajęty"),
+                    webRequest);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+            ProblemDetail problem = response.getBody();
+            assertThat(problem).isNotNull();
+            assertThat(problem.getType().toString()).endsWith("invalid-argument");
+            assertThat(problem.getTitle()).isEqualTo("Nieprawidłowe dane");
+            assertThat(problem.getDetail()).isEqualTo("Email jest zajęty");
+            assertThat(problem.getProperties()).containsKey("timestamp");
+        }
+
+        @Test
+        @DisplayName("IllegalArgumentException -> 500 internal-error, komunikat nie trafia do odpowiedzi")
+        void illegalArgument_returns500WithoutMessage() {
+            ResponseEntity<ProblemDetail> response = handler.handleIllegalArgumentException(
+                    new IllegalArgumentException("No enum constant com.contactcenter.Foo.BAR"), webRequest);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+            ProblemDetail problem = response.getBody();
+            assertThat(problem).isNotNull();
+            assertThat(problem.getType().toString()).endsWith("internal-error");
+            assertThat(problem.getDetail()).isEqualTo(
+                    "Wystąpił nieoczekiwany błąd. Spróbuj ponownie lub skontaktuj się z administratorem.");
+            assertThat(problem.getProperties()).containsKey("timestamp");
+        }
+    }
+
+    @Nested
     @DisplayName("Exception (fallback) – HTTP 500")
     class GenericExceptionTests {
 
@@ -409,6 +456,49 @@ class GlobalExceptionHandlerTest {
             ProblemDetail problem = response.getBody();
             assertThat(problem).isNotNull();
             assertThat(problem.getProperties()).containsKey("timestamp");
+        }
+    }
+
+    @Nested
+    @DisplayName("ResponseStatusException – zwraca własny status (nie 500)")
+    class ResponseStatusExceptionTests {
+
+        @Test
+        @DisplayName("4xx: status, detail i message z reason, timestamp")
+        void clientError() {
+            ResponseEntity<ProblemDetail> response = handler.handleResponseStatusException(
+                    new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Brak EML"),
+                    webRequest);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            ProblemDetail p = response.getBody();
+            assertThat(p).isNotNull();
+            assertThat(p.getStatus()).isEqualTo(404);
+            assertThat(p.getDetail()).isEqualTo("Brak EML");
+            assertThat(p.getProperties()).containsEntry("message", "Brak EML").containsKey("timestamp");
+        }
+
+        @Test
+        @DisplayName("5xx: zachowuje status 503 i komunikat")
+        void serverError() {
+            ResponseEntity<ProblemDetail> response = handler.handleResponseStatusException(
+                    new org.springframework.web.server.ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                            "S3 niedostepny", new RuntimeException("cause")),
+                    webRequest);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(response.getBody().getProperties()).containsEntry("message", "S3 niedostepny");
+        }
+
+        @Test
+        @DisplayName("null reason: detail i message = reason phrase statusu")
+        void nullReason() {
+            ResponseEntity<ProblemDetail> response = handler.handleResponseStatusException(
+                    new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST), webRequest);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().getDetail()).isEqualTo("Bad Request");
+            assertThat(response.getBody().getProperties()).containsEntry("message", "Bad Request");
         }
     }
 }

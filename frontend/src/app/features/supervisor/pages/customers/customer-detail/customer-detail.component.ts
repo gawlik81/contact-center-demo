@@ -1,3 +1,4 @@
+import { resolveChannelLabel } from '../../../../../core/models/channel-label';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   ChangeDetectionStrategy,
@@ -220,7 +221,11 @@ export class CustomerDetailComponent implements OnInit {
   }
 
   getChannelLabel(channel: string): string {
-    return this.transloco.translate(`supervisor.customerDetail.channelLabels.${channel}`);
+    return resolveChannelLabel(
+      (k) => this.transloco.translate(k),
+      channel,
+      'supervisor.customerDetail.channelLabels',
+    );
   }
 
   getDirectionLabel(direction: string): string {

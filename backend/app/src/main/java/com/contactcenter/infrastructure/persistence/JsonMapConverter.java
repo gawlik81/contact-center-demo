@@ -1,8 +1,9 @@
 package com.contactcenter.infrastructure.persistence;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
 import lombok.extern.slf4j.Slf4j;
@@ -22,7 +23,7 @@ import java.util.Map;
 @Converter(autoApply = false)
 public class JsonMapConverter implements AttributeConverter<Map<String, Object>, String> {
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMappers.legacy();
     private static final TypeReference<Map<String, Object>> MAP_TYPE =
             new TypeReference<Map<String, Object>>() {};
 
@@ -33,7 +34,7 @@ public class JsonMapConverter implements AttributeConverter<Map<String, Object>,
         }
         try {
             return OBJECT_MAPPER.writeValueAsString(attribute);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[JsonMapConverter] Błąd serializacji Map do JSON: {}", e.getMessage());
             throw new IllegalArgumentException("Nie można serializować konfiguracji do JSON", e);
         }
@@ -46,7 +47,7 @@ public class JsonMapConverter implements AttributeConverter<Map<String, Object>,
         }
         try {
             return OBJECT_MAPPER.readValue(dbData, MAP_TYPE);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[JsonMapConverter] Błąd deserializacji JSON do Map: {}", e.getMessage());
             throw new IllegalArgumentException("Nie można deserializować konfiguracji z JSON", e);
         }

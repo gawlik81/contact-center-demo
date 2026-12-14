@@ -9,6 +9,7 @@ import com.contactcenter.domain.plugin.dto.PluginConfigEntryDto;
 import com.contactcenter.domain.plugin.dto.PluginVersionDto;
 import com.contactcenter.domain.plugin.dto.TenantPluginInstallationDto;
 import com.contactcenter.domain.plugin.runtime.PluginRuntimeManager;
+import com.contactcenter.domain.plugin.runtime.PluginRuntimeSync;
 import com.contactcenter.security.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,6 +67,7 @@ class PluginAdminControllerTest {
     @Mock private PluginRegistrationService pluginRegistrationService;
     @Mock private PluginRuntimeManager pluginRuntimeManager;
     @Mock private PluginCatalogQueryService pluginCatalogQueryService;
+    @Mock private PluginRuntimeSync pluginRuntimeSync;
 
     private PluginAdminController controller;
     private MockedStatic<TenantContext> tenantContextMock;
@@ -73,7 +75,7 @@ class PluginAdminControllerTest {
     @BeforeEach
     void setUp() {
         controller = new PluginAdminController(
-                pluginRegistrationService, pluginRuntimeManager, pluginCatalogQueryService);
+                pluginRegistrationService, pluginRuntimeManager, pluginCatalogQueryService, pluginRuntimeSync);
         tenantContextMock = mockStatic(TenantContext.class);
         tenantContextMock.when(TenantContext::getTenantId).thenReturn(TENANT_ID);
         tenantContextMock.when(TenantContext::getUserId).thenReturn(USER_ID);
@@ -88,7 +90,7 @@ class PluginAdminControllerTest {
         return new TenantPluginInstallationDto(
                 id, TENANT_ID, PLUGIN_VERSION_ID, "acme-crm-sync", "Acme CRM Sync", "1.0.0",
                 enabled, List.of(), "HEALTHY", 0, List.of(), List.of(), USER_ID, Instant.now(), Instant.now(),
-                List.of());
+                List.of(), null);
     }
 
     // =========================================================================
@@ -217,6 +219,19 @@ class PluginAdminControllerTest {
         }
 
         @Test
+        @DisplayName("BE-178: po zatwierdzeniu enabled w DB rozgłasza zmianę pozostałym instancjom")
+        void enable_announcesChangeAfterDbCommit() {
+            when(pluginRegistrationService.getInstallation(TENANT_ID, INSTALLATION_ID))
+                    .thenReturn(installationDto(INSTALLATION_ID, false));
+
+            controller.enable(INSTALLATION_ID);
+
+            InOrder order = inOrder(pluginRegistrationService, pluginRuntimeSync);
+            order.verify(pluginRegistrationService).enable(TENANT_ID, INSTALLATION_ID);
+            order.verify(pluginRuntimeSync).installationChanged(TENANT_ID, INSTALLATION_ID);
+        }
+
+        @Test
         @DisplayName("KRYTERIUM AKCEPTACJI (idempotentność): NIE woła load() ponownie gdy już załadowana")
         void enable_alreadyLoaded_doesNotCallLoadAgain() {
             when(pluginRegistrationService.getInstallation(TENANT_ID, INSTALLATION_ID))
@@ -227,6 +242,23 @@ class PluginAdminControllerTest {
 
             verify(pluginRuntimeManager, never()).load(any(), any());
             verify(pluginRegistrationService).enable(TENANT_ID, INSTALLATION_ID);
+        }
+
+        @Test
+        @DisplayName("BE-244: kwarantanna onActivate -> PluginQuarantinedException propaguje (GlobalExceptionHandler = 409), "
+                + "DB i sync bez zmian")
+        void enable_quarantined_propagatesAndLeavesDbUntouched() {
+            when(pluginRegistrationService.getInstallation(TENANT_ID, INSTALLATION_ID))
+                    .thenReturn(installationDto(INSTALLATION_ID, false));
+            when(pluginRuntimeManager.isLoaded(INSTALLATION_ID)).thenReturn(false);
+            org.mockito.Mockito.doThrow(new com.contactcenter.domain.plugin.runtime.PluginQuarantinedException("kwarantanna"))
+                    .when(pluginRuntimeManager).load(TENANT_ID, INSTALLATION_ID);
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.enable(INSTALLATION_ID))
+                    .isInstanceOf(com.contactcenter.domain.plugin.runtime.PluginQuarantinedException.class);
+
+            verify(pluginRegistrationService, never()).enable(any(), any());
+            verify(pluginRuntimeSync, never()).installationChanged(any(), any());
         }
 
         @Test
@@ -267,6 +299,19 @@ class PluginAdminControllerTest {
             order.verify(pluginRuntimeManager).unload(TENANT_ID, INSTALLATION_ID);
             order.verify(pluginRegistrationService).disable(TENANT_ID, INSTALLATION_ID);
         }
+
+        @Test
+        @DisplayName("BE-178: po zatwierdzeniu disabled w DB rozgłasza zmianę pozostałym instancjom")
+        void disable_announcesChangeAfterDbCommit() {
+            when(pluginRegistrationService.getInstallation(TENANT_ID, INSTALLATION_ID))
+                    .thenReturn(installationDto(INSTALLATION_ID, true));
+
+            controller.disable(INSTALLATION_ID);
+
+            InOrder order = inOrder(pluginRegistrationService, pluginRuntimeSync);
+            order.verify(pluginRegistrationService).disable(TENANT_ID, INSTALLATION_ID);
+            order.verify(pluginRuntimeSync).installationChanged(TENANT_ID, INSTALLATION_ID);
+        }
     }
 
     // =========================================================================
@@ -305,6 +350,42 @@ class PluginAdminControllerTest {
 
             verify(pluginRuntimeManager, never()).load(any(), any());
             verify(pluginRuntimeManager).unload(TENANT_ID, INSTALLATION_ID);
+        }
+    }
+
+    // =========================================================================
+    // PATCH updateConfig (BE-245)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("updateConfig()")
+    class UpdateConfig {
+
+        @Test
+        @DisplayName("BE-245: po zapisie konfiguracji rozgłasza zmianę (przeładowanie wtyczki na każdej instancji), dopiero PO serwisie")
+        void updateConfig_announcesConfigChangeAfterDbCommit() {
+            java.util.Map<String, String> config = java.util.Map.of("endpoint", "http://example.com");
+
+            controller.updateConfig(INSTALLATION_ID,
+                    new com.contactcenter.domain.plugin.dto.UpdateInstallationConfigRequest(config));
+
+            InOrder order = inOrder(pluginRegistrationService, pluginRuntimeSync);
+            order.verify(pluginRegistrationService).updateConfig(TENANT_ID, INSTALLATION_ID, config);
+            order.verify(pluginRuntimeSync).installationConfigChanged(TENANT_ID, INSTALLATION_ID);
+        }
+
+        @Test
+        @DisplayName("BE-245 R5: wyjątek propagacji PO zacommitowanym zapisie nie zamienia sukcesu w 500 (200 OK, rekoncyliacja nadrobi)")
+        void updateConfig_propagationFailureStillReturns200() {
+            java.util.Map<String, String> config = java.util.Map.of("endpoint", "http://example.com");
+            org.mockito.Mockito.doThrow(new IllegalStateException("boom")).when(pluginRuntimeSync)
+                    .installationConfigChanged(TENANT_ID, INSTALLATION_ID);
+
+            ResponseEntity<Void> response = controller.updateConfig(INSTALLATION_ID,
+                    new com.contactcenter.domain.plugin.dto.UpdateInstallationConfigRequest(config));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            org.mockito.Mockito.verify(pluginRegistrationService).updateConfig(TENANT_ID, INSTALLATION_ID, config);
         }
     }
 
@@ -365,6 +446,19 @@ class PluginAdminControllerTest {
             InOrder order = inOrder(pluginRuntimeManager, pluginRegistrationService);
             order.verify(pluginRuntimeManager).unload(TENANT_ID, INSTALLATION_ID);
             order.verify(pluginRegistrationService).uninstall(TENANT_ID, INSTALLATION_ID);
+        }
+
+        @Test
+        @DisplayName("BE-178: po usunięciu wiersza rozgłasza zmianę pozostałym instancjom")
+        void uninstall_announcesChangeAfterDbCommit() {
+            when(pluginRegistrationService.getInstallation(TENANT_ID, INSTALLATION_ID))
+                    .thenReturn(installationDto(INSTALLATION_ID, true));
+
+            controller.uninstall(INSTALLATION_ID);
+
+            InOrder order = inOrder(pluginRegistrationService, pluginRuntimeSync);
+            order.verify(pluginRegistrationService).uninstall(TENANT_ID, INSTALLATION_ID);
+            order.verify(pluginRuntimeSync).installationChanged(TENANT_ID, INSTALLATION_ID);
         }
 
         @Test

@@ -21,7 +21,7 @@ import java.util.UUID;
  * publikacji.
  *
  * <p><strong>{@code eventPayload} jako mapa, nie jako jeden z trzech rekordów SDK:</strong>
- * {@code Jackson2JsonMessageConverter} (zob. {@code RabbitMQConfig#jacksonMessageConverter})
+ * {@code JacksonJsonMessageConverter} (Jackson 3) (zob. {@code RabbitMQConfig#jacksonMessageConverter})
  * serializuje ten rekord do JSON wraz z typem docelowym zapisanym w nagłówku
  * {@code __TypeId__} — przy odbiorze Spring AMQP zdeserializuje {@code eventPayload} jako
  * {@code Map<String,Object>} (typ generyczny na polu rekordu), NIE jako

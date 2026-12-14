@@ -23,7 +23,13 @@
 
 <!-- WebSocket disconnection banner -->
 @if (isOffline()) {
-  <app-ws-banner [reconnecting]="isReconnecting()" />
+  <app-ws-banner
+    [reconnecting]="isReconnecting()"
+    [rejection]="wsRejection()"
+    [busy]="wsResuming()"
+    (retry)="onWsRetry()"
+    (signIn)="authService.logout()"
+  />
 }
 
 <div class="desktop">
@@ -128,6 +134,12 @@
   <!-- Telephony (Twilio Device) failure: visible regardless of the active tab -->
   <app-telephony-error />
 
+  <!-- Contacts that did not get a card on recovery because of the tab limits (FE-136) -->
+  <cc-recovery-overflow-notice />
+
+  <!-- Server switched the agent to OFFLINE after lost presence: explanation + way back (FE-164) -->
+  <cc-presence-offline-notice />
+
   <!-- ===== BODY: sidebar + main ===== -->
   <div class="desktop__body">
     <!-- SIDEBAR: queue + manual campaigns -->
@@ -174,7 +186,6 @@
                     role="presentation"
                     [class.contact-tab-item--active]="tab.isActive"
                     [class.contact-tab-item--phone]="tab.type === 'PHONE'"
-                    [class.contact-tab-item--chat]="tab.type === 'CHAT'"
                     [class.contact-tab-item--email]="tab.type === 'EMAIL'"
                     [class.contact-tab-item--social]="tab.type === 'SOCIAL'"
                   >
@@ -217,6 +228,11 @@
                               @case ('CALL') {
                                 <path
                                   d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"
+                                />
+                              }
+                              @case ('UNREAD') {
+                                <path
+                                  d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"
                                 />
                               }
                               @case ('DRAFT') {
@@ -287,19 +303,17 @@
                                 [prefillNotes]="phoneNoteOf(current)"
                               />
                             } @else {
-                              <app-softphone [tab]="current" />
+                              <div class="phone-stage">
+                                <div class="phone-stage__layout">
+                                  <app-softphone [tab]="current" />
+                                  <!-- A consultation card has no contact of its own yet: the agent cannot read
+                                       the original one before the transfer is completed. -->
+                                  <app-voicebot-context
+                                    [contactId]="current.originalContactId ? null : current.contactId"
+                                  />
+                                </div>
+                              </div>
                             }
-                          }
-                          @case ('CHAT') {
-                            <div class="chat-placeholder" role="status">
-                              <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-                                <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z" />
-                              </svg>
-                              <p>{{ 'agent.desktop.chatPlaceholder' | transloco }}</p>
-                              <p class="chat-placeholder__sub">
-                                {{ 'agent.desktop.chatPlaceholderSub' | transloco }}
-                              </p>
-                            </div>
                           }
                           @case ('EMAIL') {
                             <cc-email-contact

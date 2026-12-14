@@ -1,0 +1,12 @@
+{
+  "type": "https://contactcenter.io/errors/validation-failed",
+  "title": "Walidacja danych wejściowych nie powiodła się",
+  "status": 422,
+  "detail": "Żądanie zawiera nieprawidłowe lub brakujące pola",
+  "instance": "/probe/login",
+  "timestamp": "<dynamic: ISO-8601 instant string>",
+  "errors": {
+    "email": "Nieprawidłowy format email",
+    "password": "Hasło musi mieć od 8 do 128 znaków"
+  }
+}

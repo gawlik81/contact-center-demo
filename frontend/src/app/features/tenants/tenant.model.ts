@@ -22,6 +22,8 @@ export interface Tenant {
   status: TenantStatus;
   config: TenantConfig;
   limits?: TenantLimits;
+  /** Platform entitlement "AI agents" (voicebot); only SUPER_ADMIN can change it. */
+  aiAgentsEnabled: boolean;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -34,6 +36,7 @@ export interface CreateTenantRequest {
     max_campaigns?: number;
     timezone?: string;
   };
+  aiAgentsEnabled?: boolean;
 }
 
 export interface UpdateTenantRequest {
@@ -44,6 +47,8 @@ export interface UpdateTenantRequest {
     max_queues?: number | null;
     max_campaigns?: number | null;
   } | null;
+  /** Omitted = unchanged. */
+  aiAgentsEnabled?: boolean;
 }
 
 export interface PagedResponse<T> {

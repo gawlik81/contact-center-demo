@@ -152,7 +152,6 @@ class EmailContactCreator {
                 .queuedAt(now)
                 .startedAt(now)
                 .channelMetadata(channelMetadata)
-                .createdAt(now)
                 .updatedAt(now)
                 .build();
 
@@ -206,7 +205,8 @@ class EmailContactCreator {
     }
 
     /**
-     * Generuje plik EML z wiadomości email i zapisuje klucz S3 w kolumnie {@code recording_url} kontaktu.
+     * Generuje plik EML z wiadomości email i zapisuje klucz S3 w kolumnie {@code recording_url} kontaktu
+     * oraz w {@code email_message.eml_s3_key} tej wiadomości (V145).
      *
      * <p>Operacja jest "best-effort" – błąd generowania EML nie blokuje routingu kontaktu.
      * Wyjątki są tylko logowane.
@@ -223,8 +223,11 @@ class EmailContactCreator {
                 log.warn("[EmailContact] Nie znaleziono wiadomości do generowania EML: messageId={}", messageId);
                 return;
             }
-            String s3Key = emailEmlService.generateAndUpload(msgOpt.get(), contactId, tenantId);
+            EmailMessage message = msgOpt.get();
+            String s3Key = emailEmlService.generateAndUpload(message, contactId, tenantId);
             contactService.updateRecordingUrl(contactId, tenantId, s3Key);
+            // V145: ten sam klucz zapisujemy tez per wiadomosc (contact.recording_url bez zmian)
+            emailMessageRepository.updateEmlS3Key(message.getId(), message.getMessageAt(), tenantId, s3Key);
             log.info("[EmailContact] EML zapisany w S3: contactId={}, s3Key={}", contactId, s3Key);
         } catch (Exception e) {
             // EML jest best-effort – nie blokuje routingu kontaktu
@@ -287,12 +290,13 @@ class EmailContactCreator {
         try {
             contactService.findContactEntity(contactId, tenantId).ifPresent(contact -> {
                 if (!"COMPLETED".equals(contact.getStatus()) && !"ABANDONED".equals(contact.getStatus())) {
-                    Instant now = Instant.now();
-                    contact.setStatus("COMPLETED");
-                    contact.setEndedAt(now);
-                    contact.setUpdatedAt(now);
-                    contactService.updateContactEntity(contact);
-                    log.info("[EmailContact] Kontakt EMAIL zakończony po wysłaniu odpowiedzi: contactId={}", contactId);
+                    // BE-159: targeted conditional write (not COMPLETED/ABANDONED yet) instead of a
+                    // full-entity overwrite from a possibly stale snapshot
+                    if (contactService.completeContactIfOpen(contact, Instant.now())) {
+                        log.info("[EmailContact] Kontakt EMAIL zakończony po wysłaniu odpowiedzi: contactId={}", contactId);
+                    } else {
+                        log.info("[EmailContact] Kontakt EMAIL już zakończony w międzyczasie – pomijam: contactId={}", contactId);
+                    }
                 }
             });
 
@@ -370,7 +374,6 @@ class EmailContactCreator {
                 .startedAt(now)
                 .endedAt(now)
                 .channelMetadata(channelMetadata)
-                .createdAt(now)
                 .updatedAt(now)
                 .build();
 
@@ -459,7 +462,6 @@ class EmailContactCreator {
                 .startedAt(now)
                 .endedAt(now)
                 .channelMetadata(channelMetadata)
-                .createdAt(now)
                 .updatedAt(now)
                 .build();
 

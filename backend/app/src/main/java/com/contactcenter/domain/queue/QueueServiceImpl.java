@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,7 +56,7 @@ class QueueServiceImpl implements QueueService {
                         : 60)
                 .maxConcurrentContactsPerAgent(request.maxConcurrentContactsPerAgent() != null
                         ? request.maxConcurrentContactsPerAgent()
-                        : 1)
+                        : Queue.DEFAULT_MAX_CONCURRENT_CONTACTS_PER_AGENT)
                 .emailAddress(request.emailAddress())
                 .waitConfig(request.waitConfig())
                 .active(request.active() != null ? request.active() : true)
@@ -173,6 +174,12 @@ class QueueServiceImpl implements QueueService {
     @Transactional(readOnly = true)
     public Optional<Queue> findQueueEntity(UUID queueId, UUID tenantId) {
         return queueRepository.findByIdAndTenantId(queueId, tenantId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, String> findQueueNamesByIds(UUID tenantId, Collection<UUID> queueIds) {
+        return queueRepository.findNamesByIds(tenantId, queueIds);
     }
 
     @Override

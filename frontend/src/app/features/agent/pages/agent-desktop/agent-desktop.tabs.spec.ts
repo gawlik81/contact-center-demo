@@ -75,6 +75,9 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
   let drafts: ContactDraftStore;
   let softphone: SoftphoneService;
   let releaseContact: ReturnType<typeof vi.fn>;
+  let acceptContact: ReturnType<typeof vi.fn>;
+
+  let getContactEvents: ReturnType<typeof vi.fn>;
   let abandonContact: ReturnType<typeof vi.fn>;
   let notifications: {
     info: ReturnType<typeof vi.fn>;
@@ -142,6 +145,8 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
     };
     releaseContact = vi.fn().mockReturnValue(of({} as ContactResponse));
     abandonContact = vi.fn().mockReturnValue(of({}));
+    acceptContact = vi.fn().mockReturnValue(of({}));
+    getContactEvents = vi.fn().mockReturnValue(of([]));
     notifications = { info: vi.fn(), error: vi.fn(), success: vi.fn() };
     TestBed.configureTestingModule({
       imports: [
@@ -154,7 +159,11 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
       providers: [
         {
           provide: WebSocketService,
-          useValue: { events$: new Subject(), connectionState: signal('CONNECTED') },
+          useValue: {
+            events$: new Subject(),
+            connectionState: signal('CONNECTED'),
+            displayState: signal('CONNECTED'),
+          },
         },
         { provide: AuthService, useValue: { currentTenantId: signal('t-1') } },
         {
@@ -163,6 +172,7 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
             initStatus: vi.fn(),
             currentStatus: signal('AVAILABLE'),
             isChanging: signal(false),
+            autoOffline: signal(false),
             changeStatus: () => of(null),
           },
         },
@@ -173,7 +183,16 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
         },
         { provide: QueueStateService, useValue: { queueItems: signal([]) } },
         { provide: PluginAdminService, useValue: { listAgentInstallations: () => of([]) } },
-        { provide: ContactService, useValue: { releaseContact, abandonContact } },
+        {
+          provide: ContactService,
+          useValue: {
+            releaseContact,
+            abandonContact,
+            acceptContact,
+            getContactEvents,
+            getHandoverData: () => of(null),
+          },
+        },
         { provide: HttpClient, useValue: { post: vi.fn().mockReturnValue(of(null)) } },
         {
           provide: AgentHotkeysService,
@@ -217,6 +236,23 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
 
   afterEach(() => {
     document.body.innerHTML = '';
+  });
+
+  describe('bot context (FE-190)', () => {
+    it('asks for the events of the active phone contact, and again after switching back', async () => {
+      open('a', 'PHONE');
+      open('b', 'EMAIL');
+      await settle();
+      expect(getContactEvents.mock.calls.map((c) => c[0])).toEqual(['c-a']);
+
+      store.setActiveTab('b');
+      await settle();
+      expect(root.querySelector('app-voicebot-context')).toBeNull();
+
+      store.setActiveTab('a');
+      await settle();
+      expect(getContactEvents).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('markup (FE-132)', () => {
@@ -666,6 +702,9 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
       expect(store.tabs().map((t) => t.contactId)).toEqual(['c-b', 'c-a']);
       expect(store.activeTab()?.contactId).toBe('c-b');
       expect(live()).toContain('Nowy kontakt: Klient a');
+      // the re-opened card is confirmed to the backend exactly once (FE-148)
+      expect(acceptContact).toHaveBeenCalledTimes(1);
+      expect(acceptContact).toHaveBeenCalledWith('c-a', { silent: true });
       expect(notifications.success).not.toHaveBeenCalled();
       // the release is over: a later assignment is a plain one again
       expect(store.noteAssignedDuringRelease(assigned('c-a'))).toBe(false);
@@ -786,7 +825,7 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
       announce('Pierwsze');
       announce('Drugie');
       await settle();
-      expect(live()).toBe('Drugie');
+      expect(live()).toBe('Pierwsze. Drugie');
       expect(vi.getTimerCount()).toBe(base + 1);
 
       vi.advanceTimersByTime(7500);
@@ -807,6 +846,72 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
 
       fixture.destroy();
       expect(vi.getTimerCount()).toBeLessThan(base + 1);
+    });
+  });
+
+  describe('unread marker (FE-135)', () => {
+    const received = (contactId: string, channel: 'EMAIL' | 'SOCIAL' = 'EMAIL') =>
+      store.noteMessageReceived({ contactId, channel, messageId: 'm1', receivedAt: 'x' });
+
+    it('marks an inactive e-mail tab with icon, text, SR label and one polite announcement', async () => {
+      open('a', 'EMAIL');
+      open('b', 'EMAIL');
+      await settle();
+      received('c-b');
+      await settle();
+
+      expect(markers('tab-b')).toEqual([pl.agent.desktop.tabMarker.UNREAD]);
+      expect(tabEl('tab-b').querySelector('.contact-tab__marker svg')).not.toBeNull();
+      expect(tabEl('tab-b').getAttribute('aria-label')).toContain(
+        pl.agent.desktop.tabMarkerSr.UNREAD,
+      );
+      expect(live()).toBe('Nowa wiadomość od klienta: Klient b (Email)');
+      expect(
+        root.ownerDocument.querySelectorAll('[aria-live="polite"][role="status"]').length,
+      ).toBe(1);
+      expect(markers('tab-a')).toEqual([]);
+    });
+
+    it('beats Draft, loses to Call, and disappears when the tab is activated', async () => {
+      open('a', 'EMAIL');
+      open('b', 'SOCIAL');
+      drafts.setSocialReply('c-b', 'x');
+      await settle();
+      expect(markers('tab-b')).toEqual([pl.agent.desktop.tabMarker.DRAFT]);
+      received('c-b', 'SOCIAL');
+      await settle();
+      expect(markers('tab-b')).toEqual([pl.agent.desktop.tabMarker.UNREAD]);
+
+      tabEl('tab-b').click();
+      await settle();
+      expect(markers('tab-b')).toEqual([pl.agent.desktop.tabMarker.DRAFT]);
+    });
+
+    it('speaks a new contact and an unread message of the same moment together', async () => {
+      open('a', 'EMAIL');
+      open('b', 'EMAIL');
+      await settle();
+      store.openFromContactAssigned({
+        contactId: 'c-new',
+        type: 'EMAIL',
+        customerName: 'Nowy',
+        customerIdentifier: 'n@example.test',
+      } as never);
+      received('c-b');
+      await settle();
+
+      expect(live()).toContain('Nowy kontakt: Nowy (Email)');
+      expect(live()).toContain('Nowa wiadomość od klienta: Klient b (Email)');
+    });
+
+    it('shows nothing for the active tab or an unknown contact', async () => {
+      open('a', 'EMAIL');
+      await settle();
+      received('c-a');
+      received('c-unknown');
+      await settle();
+      expect(markers('tab-a')).toEqual([]);
+      expect(live()).toBe('');
     });
   });
 
@@ -924,7 +1029,6 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
     it('does not announce tabs that were already open when the desktop is mounted again', async () => {
       open('a', 'EMAIL');
       open('b', 'SOCIAL');
-      open('c', 'EMAIL');
       fixture.destroy();
 
       fixture = TestBed.createComponent(AgentDesktopComponent);
@@ -932,7 +1036,7 @@ describe('AgentDesktopComponent contact tabs (real template)', () => {
       await settle();
       expect(live()).toBe('');
 
-      open('d', 'SOCIAL'); // limit reached (4 total) is fine: only 3 async + this social
+      open('d', 'SOCIAL');
       await settle();
       expect(live()).toContain('Klient d');
     });

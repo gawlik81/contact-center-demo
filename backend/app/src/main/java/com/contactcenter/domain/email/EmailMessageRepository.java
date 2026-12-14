@@ -1,5 +1,6 @@
 package com.contactcenter.domain.email;
 
+import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -238,6 +239,250 @@ class EmailMessageRepository extends TenantAwareRepository {
     }
 
     /**
+     * Atomically attaches an inbound message to an existing contact (BE-154 follow-up join).
+     *
+     * <p>A single conditional UPDATE: the row is changed only while the contact is still an EMAIL contact of
+     * the same tenant in {@code ASSIGNED/ACTIVE/ON_HOLD} still assigned to the agent that was read
+     * ({@code agent_id = :agentId}, so the WS event goes to the right agent; {@code started_at} prunes the
+     * partitioned {@code contact} table). The contact row is locked
+     * ({@code FOR SHARE}) for the duration of the statement, so a concurrent close (COMPLETED after the agent's
+     * reply) either commits first (0 rows, caller routes the message as new) or waits for this transaction.
+     * Only messages not yet linked to any contact ({@code contact_id IS NULL}) are touched.
+     *
+     * @return true when exactly one row was attached; false = condition not met (route as a new contact)
+     */
+    public boolean attachToOpenAssignedContact(UUID messageId, Instant messageAt, UUID contactId, UUID tenantId,
+                                               UUID agentId, Instant contactStartedAt) {
+        assertSameTenant(tenantId, messageId);
+        setTenantContextInDb();
+        requireStorableMessageAt(messageAt);
+        int updated = em.createNativeQuery("""
+                UPDATE email_message m
+                   SET contact_id = CAST(:contactId AS uuid)
+                 WHERE m.tenant_id  = CAST(:tenantId AS uuid)
+                   AND m.message_id = CAST(:messageId AS uuid)
+                   AND m.message_at = CAST(:messageAt AS timestamptz)
+                   AND m.contact_id IS NULL
+                   AND EXISTS (SELECT 1 FROM contact c
+                                WHERE c.contact_id = CAST(:contactId AS uuid)
+                                  AND c.tenant_id  = CAST(:tenantId AS uuid)
+                                  AND c.channel    = 'EMAIL'
+                                  AND c.status IN ('ASSIGNED', 'ACTIVE', 'ON_HOLD')
+                                  AND c.agent_id   = CAST(:agentId AS uuid)
+                                  AND c.started_at = CAST(:startedAt AS timestamptz)
+                                FOR SHARE)
+                """)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("messageId", messageId.toString())
+                .setParameter("messageAt", messageAt)
+                .setParameter("contactId", contactId.toString())
+                .setParameter("agentId", agentId.toString())
+                .setParameter("startedAt", contactStartedAt)
+                .executeUpdate();
+        return updated == 1;
+    }
+
+    /**
+     * Stores the S3 key of the EML archive generated for ONE message ({@code email_message.eml_s3_key}, V145).
+     *
+     * <p>Native UPDATE by the FULL key {@code (message_id, message_at)} (partition pruning) plus
+     * {@code tenant_id}. Touches only {@code eml_s3_key}; never {@code contact.recording_url}.
+     *
+     * @return true when exactly one row was updated
+     */
+    public boolean updateEmlS3Key(UUID messageId, Instant messageAt, UUID tenantId, String emlS3Key) {
+        assertSameTenant(tenantId, messageId);
+        setTenantContextInDb();
+        requireStorableMessageAt(messageAt);
+        int updated = em.createNativeQuery("""
+                UPDATE email_message
+                   SET eml_s3_key = CAST(:emlS3Key AS text)
+                 WHERE tenant_id  = CAST(:tenantId AS uuid)
+                   AND message_id = CAST(:messageId AS uuid)
+                   AND message_at = CAST(:messageAt AS timestamptz)
+                """)
+                .setParameter("emlS3Key", emlS3Key)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("messageId", messageId.toString())
+                .setParameter("messageAt", messageAt)
+                .executeUpdate();
+        if (updated != 1) {
+            log.warn("[EmailMessageRepo] eml_s3_key: UPDATE dotknął {} wierszy (oczekiwano 1): messageId={}, messageAt={}",
+                    updated, messageId, messageAt);
+        }
+        return updated == 1;
+    }
+
+    /** Distinct non-null EML keys of the contact's messages (retention cleanup). */
+    @Transactional(readOnly = true)
+    public List<String> findEmlKeysByContactId(UUID tenantId, UUID contactId) {
+        assertSameTenant(tenantId);
+        setTenantContextInDb(tenantId);
+        @SuppressWarnings("unchecked")
+        List<String> keys = em.createNativeQuery("""
+                SELECT DISTINCT eml_s3_key
+                  FROM email_message
+                 WHERE tenant_id  = CAST(:tenantId AS uuid)
+                   AND contact_id = CAST(:contactId AS uuid)
+                   AND eml_s3_key IS NOT NULL
+                """)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("contactId", contactId.toString())
+                .getResultList();
+        return keys;
+    }
+
+    /** Lowest possible UUID: keyset start of {@link #findContactIdsWithExpiredEml}. */
+    static final UUID KEYSET_START = new UUID(0L, 0L);
+
+    /**
+     * BE-196: ended EMAIL contacts WITHOUT {@code recording_url} whose messages still carry an EML object
+     * ({@code eml_s3_key IS NOT NULL}) - the leftover that the recording-driven retention
+     * ({@code contact.recording_url IS NOT NULL}) never reaches (the first message's EML was not generated, but
+     * replies have their own).
+     *
+     * <p>The query is driven by {@code email_message} (rows with a live key, the set that shrinks to empty as the
+     * cleanup proceeds - a partial index {@code (tenant_id, contact_id) WHERE eml_s3_key IS NOT NULL} fits it) and
+     * semi-joins {@code contact}; contacts that were already cleaned never re-enter the work set, so the cost does
+     * not grow with history. {@code m.message_at < cutoff} bounds the RANGE partitioning column: partitions newer
+     * than the retention horizon are pruned. Retention semantics match recordings: {@code contact.ended_at <
+     * cutoff} (open threads, {@code ended_at IS NULL}, and fresh contacts are skipped). Messages of a contact
+     * never post-date its end (follow-ups join only open contacts), so {@code message_at < cutoff} does not drop
+     * valid candidates; once a contact qualifies, {@link #findEmlKeysByContactId} + {@link #clearEmlS3Keys} handle
+     * ALL of its keys.
+     *
+     * <p>Keyset paging: ordered by {@code contact_id}, strictly after {@code afterContactId}
+     * ({@link #KEYSET_START} for the first page) - a permanently failing contact is passed over by the next page
+     * instead of eating the limit again within one run.
+     *
+     * <p>Runs under RLS of {@code tenantId} (GUC set here) and filters {@code tenant_id} explicitly.
+     *
+     * @return distinct contact ids ascending (at most {@code limit})
+     */
+    @Transactional(readOnly = true)
+    public List<UUID> findContactIdsWithExpiredEml(UUID tenantId, Instant cutoff, UUID afterContactId, int limit) {
+        assertSameTenant(tenantId);
+        setTenantContextInDb(tenantId);
+        @SuppressWarnings("unchecked")
+        List<Object> rows = em.createNativeQuery(EXPIRED_EML_CONTACTS_SQL)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("cutoff", cutoff)
+                .setParameter("after", (afterContactId != null ? afterContactId : KEYSET_START).toString())
+                .setParameter("limit", limit)
+                .getResultList();
+        List<UUID> ids = new ArrayList<>(rows.size());
+        for (Object row : rows) {
+            ids.add(UUID.fromString(row.toString()));
+        }
+        return ids;
+    }
+
+    /** SQL of {@link #findContactIdsWithExpiredEml} (package-visible for the EXPLAIN test). */
+    static final String EXPIRED_EML_CONTACTS_SQL = """
+            SELECT DISTINCT m.contact_id
+              FROM email_message m
+             WHERE m.tenant_id = CAST(:tenantId AS uuid)
+               AND m.eml_s3_key IS NOT NULL
+               AND m.message_at < :cutoff
+               AND m.contact_id > CAST(:after AS uuid)
+               AND EXISTS (SELECT 1
+                             FROM contact c
+                            WHERE c.tenant_id = m.tenant_id
+                              AND c.contact_id = m.contact_id
+                              AND c.channel = 'EMAIL'
+                              AND c.recording_url IS NULL
+                              AND c.ended_at IS NOT NULL
+                              AND c.ended_at < :cutoff)
+             ORDER BY m.contact_id
+             LIMIT :limit
+            """;
+
+    /**
+     * BE-196: tenants that own at least one message with a live EML key (work discovery for
+     * {@code RecordingRetentionJob}).
+     *
+     * <p><strong>CROSS-TENANT, FOR THE SCHEDULED JOB ONLY.</strong> Same model as
+     * {@code ContactRepository#findTenantsWithRecordings}: no {@code set_tenant_context}, so it sees all tenants only
+     * on a connection whose role bypasses RLS (the production application role; see
+     * {@code RlsValidationService}); under a restricted role it returns nothing. Fails fast when a
+     * {@code TenantContext} is active (a request thread must never call it).
+     */
+    @Transactional(readOnly = true)
+    public List<UUID> findTenantIdsWithEml() {
+        if (com.contactcenter.security.TenantContext.getTenantIdOrNull() != null) {
+            throw new IllegalStateException("findTenantIdsWithEml() is cross-tenant and must not run with an "
+                    + "active TenantContext");
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> rows = em.createNativeQuery(
+                "SELECT DISTINCT tenant_id FROM email_message WHERE eml_s3_key IS NOT NULL").getResultList();
+        List<UUID> ids = new ArrayList<>(rows.size());
+        for (Object row : rows) {
+            ids.add(UUID.fromString(row.toString()));
+        }
+        return ids;
+    }
+
+    /** NULLs {@code eml_s3_key} of the contact's messages whose object was just deleted from S3. */
+    public int clearEmlS3Keys(UUID tenantId, UUID contactId, Collection<String> deletedKeys) {
+        if (deletedKeys == null || deletedKeys.isEmpty()) {
+            return 0;
+        }
+        assertSameTenant(tenantId);
+        setTenantContextInDb(tenantId);
+        List<String> all = List.copyOf(deletedKeys);
+        int updated = 0;
+        for (int from = 0; from < all.size(); from += IN_LIST_CHUNK_SIZE) {
+            updated += em.createNativeQuery("""
+                    UPDATE email_message
+                       SET eml_s3_key = NULL
+                     WHERE tenant_id  = CAST(:tenantId AS uuid)
+                       AND contact_id = CAST(:contactId AS uuid)
+                       AND eml_s3_key IN (:keys)
+                    """)
+                    .setParameter("tenantId", tenantId.toString())
+                    .setParameter("contactId", contactId.toString())
+                    .setParameter("keys", all.subList(from, Math.min(from + IN_LIST_CHUNK_SIZE, all.size())))
+                    .executeUpdate();
+        }
+        return updated;
+    }
+
+    /**
+     * Customer-side addresses already seen in a contact's thread: the sender of INBOUND messages and the
+     * recipients (to/cc) of OUTBOUND ones.
+     * Distinct combinations, newest first (deterministic under the cap). Our own mailbox (inbound {@code to}, outbound {@code from}) is
+     * deliberately excluded. Raw header values (may be comma-separated lists), capped.
+     */
+    @Transactional(readOnly = true)
+    public List<String> findThreadCustomerSideAddresses(UUID contactId, UUID tenantId) {
+        setTenantContextInDb(tenantId);
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery("""
+                SELECT direction, from_address, to_address, cc_address
+                  FROM email_message
+                 WHERE tenant_id = CAST(:tenantId AS uuid)
+                   AND contact_id = CAST(:contactId AS uuid)
+                 GROUP BY direction, from_address, to_address, cc_address
+                 ORDER BY max(message_at) DESC
+                 LIMIT 200
+                """)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("contactId", contactId.toString())
+                .getResultList();
+        List<String> addresses = new java.util.ArrayList<>();
+        for (Object[] r : rows) {
+            if ("INBOUND".equals(r[0])) {
+                addresses.add((String) r[1]);
+            } else {
+                addresses.add((String) r[2]);
+                addresses.add((String) r[3]);
+            }
+        }
+        return addresses;
+    }
+
+    /**
      * Wymusza kontrakt {@link #save}: {@code messageAt} ustawione i o precyzji mikrosekund.
      *
      * <p>PostgreSQL przechowuje {@code timestamptz} z dokładnością do mikrosekund. Wartość z
@@ -315,7 +560,7 @@ class EmailMessageRepository extends TenantAwareRepository {
      * Projekcja zawiera {@code message_at} (BE-134): faza 3 usuwa wiersze pełnym kluczem złożonym.
      */
     static final String FIND_ATTACHMENTS_SQL = """
-            SELECT message_id, message_at, contact_id, CAST(attachments AS text)
+            SELECT message_id, message_at, contact_id, CAST(attachments AS text), eml_s3_key
             FROM email_message
             WHERE tenant_id = CAST(:tenantId AS uuid)
               AND contact_id IN (:contactIds)
@@ -349,7 +594,13 @@ class EmailMessageRepository extends TenantAwareRepository {
      * {@link #deleteByIds} identyfikuje wiersze pełnym kluczem (wzorzec
      * {@code ContactRepository#deleteBatchOlderThan}).
      */
-    record AttachmentsRow(UUID messageId, Instant messageAt, UUID contactId, String attachmentsJson) {
+    record AttachmentsRow(UUID messageId, Instant messageAt, UUID contactId, String attachmentsJson,
+                          String emlS3Key) {
+
+        /** Wiersz bez klucza EML (wiersze sprzed V145 / wywołania nieznające kolumny {@code eml_s3_key}). */
+        AttachmentsRow(UUID messageId, Instant messageAt, UUID contactId, String attachmentsJson) {
+            this(messageId, messageAt, contactId, attachmentsJson, null);
+        }
 
         /** Pełny klucz wiadomości — do mapy „zlecone do usunięcia" i porównania z potwierdzeniem RETURNING. */
         EmailMessageId key() {
@@ -362,9 +613,9 @@ class EmailMessageRepository extends TenantAwareRepository {
      * razem z metadanymi załączników — bez usuwania czegokolwiek.
      *
      * <p><strong>Natywny SQL z projekcją skalarną</strong> ({@code Object[]}), nie
-     * {@code createNativeQuery(sql, EmailMessage.class)} — w tym projekcie natywne zapytania z
-     * {@code resultClass} i kolumnami enum kończyły się {@code ClassCastException} (EPIC-29), a do
-     * fazy S3 potrzebne są tylko cztery kolumny. JSONB jest rzutowany na tekst po stronie SQL;
+     * {@code createNativeQuery(sql, EmailMessage.class)} — do fazy S3 potrzebne są tylko cztery
+     * kolumny (EmailMessage jest zarządzaną encją; wcześniejsze {@code ClassCastException} z EPIC-29 dotyczyły
+     * encji spoza {@code @EntityScan}, naprawione w BE-278). JSONB jest rzutowany na tekst po stronie SQL;
      * parsowanie i odporność na uszkodzone dane: {@code EmailAttachmentKeys#extractS3Keys}.
      *
      * <p><strong>Indeks:</strong> {@code contact_id IN (...)} korzysta z
@@ -483,7 +734,8 @@ class EmailMessageRepository extends TenantAwareRepository {
      * {@code null}. Package-private, żeby test jednostkowy pokrył ścieżkę {@code NULL} bez bazy.
      */
     static AttachmentsRow toAttachmentsRow(Object[] row) {
-        return new AttachmentsRow(toUuid(row[0]), toInstant(row[1]), toUuid(row[2]), (String) row[3]);
+        return new AttachmentsRow(toUuid(row[0]), toInstant(row[1]), toUuid(row[2]), (String) row[3],
+                row.length > 4 ? (String) row[4] : null);
     }
 
     /** Konwersja wartości kolumny {@code uuid} z natywnego zapytania; {@code null} (kolumna NULL) → {@code null}. */
@@ -499,16 +751,7 @@ class EmailMessageRepository extends TenantAwareRepository {
      * {@code java.sql.Timestamp}, {@code Instant} albo {@code OffsetDateTime} — wszystkie trzy obsługiwane.
      */
     static Instant toInstant(Object value) {
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof java.sql.Timestamp ts) {
-            return ts.toInstant();
-        }
-        if (value instanceof java.time.OffsetDateTime odt) {
-            return odt.toInstant();
-        }
-        return (Instant) value;
+        return NativeRowValues.toInstant(value);
     }
 
     // =========================================================================
@@ -559,7 +802,7 @@ class EmailMessageRepository extends TenantAwareRepository {
 
     /** SQL pierwszej strony sweepu sierot (brak kursora) — package-private dla testu EXPLAIN. */
     static final String FIND_ORPHANS_FIRST_PAGE_SQL = """
-            SELECT message_id, message_at, CAST(attachments AS text)
+            SELECT message_id, message_at, CAST(attachments AS text), eml_s3_key
             FROM email_message
             WHERE tenant_id = CAST(:tenantId AS uuid)
               AND contact_id IS NULL
@@ -571,7 +814,7 @@ class EmailMessageRepository extends TenantAwareRepository {
 
     /** SQL kolejnych stron sweepu sierot (kursor keyset) — package-private dla testu EXPLAIN. */
     static final String FIND_ORPHANS_NEXT_PAGE_SQL = """
-            SELECT message_id, message_at, CAST(attachments AS text)
+            SELECT message_id, message_at, CAST(attachments AS text), eml_s3_key
             FROM email_message
             WHERE tenant_id = CAST(:tenantId AS uuid)
               AND contact_id IS NULL
@@ -588,11 +831,16 @@ class EmailMessageRepository extends TenantAwareRepository {
      * {@code contactId} jest zawsze {@code null} z definicji sierot. {@code messageAt} służy też do
      * zbudowania {@link EmailOrphanCursor} kolejnej strony.
      */
-    record OrphanCandidate(UUID messageId, Instant messageAt, String attachmentsJson) {
+    record OrphanCandidate(UUID messageId, Instant messageAt, String attachmentsJson, String emlS3Key) {
+
+        /** Kandydat bez klucza EML (wiersze sprzed V145). */
+        OrphanCandidate(UUID messageId, Instant messageAt, String attachmentsJson) {
+            this(messageId, messageAt, attachmentsJson, null);
+        }
 
         /** Konwersja do {@link AttachmentsRow} — wejście {@link EmailMessageServiceImpl#purgeRows}. */
         AttachmentsRow toAttachmentsRow() {
-            return new AttachmentsRow(messageId, messageAt, null, attachmentsJson);
+            return new AttachmentsRow(messageId, messageAt, null, attachmentsJson, emlS3Key);
         }
     }
 
@@ -671,7 +919,7 @@ class EmailMessageRepository extends TenantAwareRepository {
         List<Object[]> rows = query.getResultList();
 
         List<OrphanCandidate> candidates = rows.stream()
-                .map(row -> new OrphanCandidate(toUuid(row[0]), toInstant(row[1]), (String) row[2]))
+                .map(row -> new OrphanCandidate(toUuid(row[0]), toInstant(row[1]), (String) row[2], (String) row[3]))
                 .toList();
 
         log.debug("[EmailMessageRepo] Strona sierot do purge: tenant={}, cutoff={}, cursor={}, zwrócono={}",
@@ -929,6 +1177,74 @@ class EmailMessageRepository extends TenantAwareRepository {
     }
 
     /**
+     * The NEWEST {@code limit} messages of a contact, returned in chronological order
+     * ({@code message_at ASC, created_at ASC, message_id ASC}) - whole-conversation preview.
+     */
+    @Transactional(readOnly = true)
+    public List<EmailMessage> findThreadTail(UUID contactId, UUID tenantId, int limit) {
+        setTenantContextInDb(tenantId);
+        List<EmailMessage> newestFirst = em.createQuery(
+                        "SELECT m FROM EmailMessage m " +
+                        "WHERE m.contactId = :contactId AND m.tenantId = :tenantId " +
+                        "ORDER BY m.messageAt DESC, m.createdAt DESC, m.id DESC",
+                        EmailMessage.class)
+                .setParameter("contactId", contactId)
+                .setParameter("tenantId", tenantId)
+                .setMaxResults(limit)
+                .getResultList();
+        List<EmailMessage> chronological = new ArrayList<>(newestFirst);
+        java.util.Collections.reverse(chronological);
+        return chronological;
+    }
+
+    /** Number of messages linked to the contact. */
+    @Transactional(readOnly = true)
+    public long countByContactId(UUID contactId, UUID tenantId) {
+        setTenantContextInDb(tenantId);
+        return em.createQuery(
+                        "SELECT COUNT(m) FROM EmailMessage m WHERE m.contactId = :contactId AND m.tenantId = :tenantId",
+                        Long.class)
+                .setParameter("contactId", contactId)
+                .setParameter("tenantId", tenantId)
+                .getSingleResult();
+    }
+
+    /**
+     * A message of the given contact and tenant by {@code message_id} (no partition key known by the caller:
+     * per-partition PK index probe, bounded by the number of partitions, same as {@link #findById(UUID)}).
+     */
+    @Transactional(readOnly = true)
+    public Optional<EmailMessage> findByIdAndContactId(UUID messageId, UUID contactId, UUID tenantId) {
+        setTenantContextInDb(tenantId);
+        List<EmailMessage> results = em.createQuery(
+                        "SELECT m FROM EmailMessage m " +
+                        "WHERE m.id = :id AND m.contactId = :contactId AND m.tenantId = :tenantId",
+                        EmailMessage.class)
+                .setParameter("id", messageId)
+                .setParameter("contactId", contactId)
+                .setParameter("tenantId", tenantId)
+                .setMaxResults(1)
+                .getResultList();
+        return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
+    }
+
+    /** Id of the contact's EARLIEST message (same ordering as {@link #findThreadTail}). */
+    @Transactional(readOnly = true)
+    public Optional<UUID> findEarliestMessageId(UUID contactId, UUID tenantId) {
+        setTenantContextInDb(tenantId);
+        List<UUID> ids = em.createQuery(
+                        "SELECT m.id FROM EmailMessage m " +
+                        "WHERE m.contactId = :contactId AND m.tenantId = :tenantId " +
+                        "ORDER BY m.messageAt ASC, m.createdAt ASC, m.id ASC",
+                        UUID.class)
+                .setParameter("contactId", contactId)
+                .setParameter("tenantId", tenantId)
+                .setMaxResults(1)
+                .getResultList();
+        return ids.isEmpty() ? Optional.empty() : Optional.of(ids.get(0));
+    }
+
+    /**
      * Pobiera listę wiadomości w wątku emailowym (pogrupowane po In-Reply-To).
      *
      * <p>Wątek identyfikowany jest przez pierwotny {@code messageIdHeader}.
@@ -949,7 +1265,7 @@ class EmailMessageRepository extends TenantAwareRepository {
                         "SELECT m FROM EmailMessage m " +
                         "WHERE m.tenantId = :tenantId " +
                         "AND (m.messageIdHeader = :rootId OR m.inReplyTo = :rootId) " +
-                        "ORDER BY m.createdAt ASC",
+                        "ORDER BY m.createdAt ASC, m.id ASC",
                         EmailMessage.class)
                 .setParameter("tenantId", tenantId)
                 .setParameter("rootId", originalMessageIdHeader)

@@ -1,11 +1,21 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { HttpClient } from '@angular/common/http';
 import { TranslocoService } from '@jsverse/transloco';
-import { Subject } from 'rxjs';
-import { IncomingCallAlert, IncomingCallAlertService } from './incoming-call-alert.service';
+import { Subject, defer, of, throwError } from 'rxjs';
+import {
+  IncomingCallAlert,
+  IncomingCallAlertService,
+  PARK_TOAST_WINDOW_MS,
+} from './incoming-call-alert.service';
 import { SoftphoneService } from './softphone.service';
-import { ContactTabStore } from './contact-tab.store';
+import { ContactTabStore, MAX_TOTAL_TABS } from './contact-tab.store';
+import { ACCEPT_RETRY_BASE_MS, ACCEPT_RETRY_COUNT } from './async-contact-accept.service';
+import { ContactDraftStore } from './contact-draft.store';
+import { ContactService } from './contact.service';
+import { AgentRecoveryService } from './agent-recovery.service';
+import { AgentStatusService } from './agent-status.service';
 import { CustomerLookupService } from './customer-lookup.service';
 import { WebSocketService } from '../../../core/services/websocket.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -21,6 +31,17 @@ beforeAll(() => {
 @Component({ template: '' })
 class BlankComponent {}
 
+/** Cold request: every (re)subscription is one HTTP attempt, answered from `answers` in order. */
+function attempts(answers: ({ status: number } | null)[]) {
+  const counter = { n: 0 };
+  const request = defer(() => {
+    const answer = answers[Math.min(counter.n, answers.length - 1)];
+    counter.n++;
+    return answer ? throwError(() => answer) : of(null);
+  });
+  return { counter, request };
+}
+
 describe('IncomingCallAlertService', () => {
   let service: IncomingCallAlertService;
   let store: ContactTabStore;
@@ -29,6 +50,7 @@ describe('IncomingCallAlertService', () => {
   const session = signal<CallSession | null>(null);
   const softphone = { session, incomingCall: vi.fn(), updateCustomerName: vi.fn() };
   const notifications = { warning: vi.fn(), info: vi.fn() };
+  const contactApi = { acceptContact: vi.fn() };
 
   const ringing = (contactId: string): CallSession => ({
     contactId,
@@ -56,6 +78,7 @@ describe('IncomingCallAlertService', () => {
   const setup = async (url: string) => {
     vi.clearAllMocks();
     session.set(null);
+    contactApi.acceptContact.mockReturnValue(of(null));
     events$ = new Subject<WsEvent>();
     TestBed.configureTestingModule({
       providers: [
@@ -67,6 +90,12 @@ describe('IncomingCallAlertService', () => {
         { provide: NotificationService, useValue: notifications },
         { provide: TranslocoService, useValue: { translate: (k: string) => k } },
         { provide: SoftphoneService, useValue: softphone },
+        { provide: ContactService, useValue: contactApi },
+        { provide: HttpClient, useValue: { get: vi.fn(), post: vi.fn() } },
+        {
+          provide: AgentStatusService,
+          useValue: { currentStatus: signal('AVAILABLE'), statusEpisode: signal(0) },
+        },
         { provide: CustomerLookupService, useValue: { evict: vi.fn(), lookupByPhone: vi.fn() } },
       ],
     });
@@ -158,6 +187,122 @@ describe('IncomingCallAlertService', () => {
       emitAssigned('EMAIL', 'c-mail');
       emitAssigned('EMAIL', 'c-mail');
       expect(notifications.info).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('accept of async contacts on the live path (FE-148)', () => {
+    beforeEach(() => setup('/agent/customers'));
+
+    it('accepts a new SOCIAL contact exactly once, also when the event is re-delivered', () => {
+      emitAssigned('SOCIAL', 'c-soc');
+      emitAssigned('SOCIAL', 'c-soc');
+      expect(contactApi.acceptContact).toHaveBeenCalledTimes(1);
+      expect(contactApi.acceptContact).toHaveBeenCalledWith('c-soc', { silent: true });
+    });
+
+    it('accepts a new EMAIL contact exactly once and the card mount does not repeat it', () => {
+      emitAssigned('EMAIL', 'c-mail');
+      expect(contactApi.acceptContact).toHaveBeenCalledTimes(1);
+      expect(TestBed.inject(ContactDraftStore).markAccepted('c-mail')).toBe(false);
+    });
+
+    it('never rejects a contact for the card layout: the surplus is parked and accepted', () => {
+      const total = MAX_TOTAL_TABS + 3;
+      for (let i = 0; i < total; i++) emitAssigned('SOCIAL', 'c-' + i);
+      const opened = store.tabs().map((t) => t.contactId);
+      const parked = TestBed.inject(AgentRecoveryService)
+        .overflow()
+        .map((o) => o.contactId);
+      // 3 async cards (one slot is kept for a call), the rest waits in the overflow list
+      expect(opened).toHaveLength(MAX_TOTAL_TABS - 1);
+      expect(parked).toHaveLength(total - opened.length);
+      expect([...opened, ...parked].sort()).toEqual(
+        Array.from({ length: total }, (_, i) => 'c-' + i).sort(),
+      );
+      // every assigned contact is confirmed to the backend exactly once, none is left for the
+      // ContactAssignmentMonitor to re-send and finally re-queue
+      const accepted = contactApi.acceptContact.mock.calls.map((c) => c[0]).sort();
+      expect(accepted).toEqual(Array.from({ length: total }, (_, i) => 'c-' + i).sort());
+      expect(notifications.warning).toHaveBeenCalledWith('agent.incomingCall.parkedOverflow');
+    });
+
+    it('a series of parked contacts gives one named toast and one summary, not one each', () => {
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < MAX_TOTAL_TABS - 1 + 4; i++) emitAssigned('SOCIAL', 'c-' + i);
+        // 4 contacts are parked: only the first one is announced right away
+        expect(notifications.warning).toHaveBeenCalledTimes(1);
+        expect(notifications.warning).toHaveBeenCalledWith('agent.incomingCall.parkedOverflow');
+
+        vi.advanceTimersByTime(PARK_TOAST_WINDOW_MS);
+        expect(notifications.warning).toHaveBeenCalledTimes(2);
+        expect(notifications.warning).toHaveBeenLastCalledWith(
+          'agent.incomingCall.parkedOverflowMore',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a re-delivery of a parked contact opens no card and sends no second accept', () => {
+      for (let i = 0; i < MAX_TOTAL_TABS; i++) emitAssigned('EMAIL', 'c-' + i);
+      const parkedId = 'c-' + (MAX_TOTAL_TABS - 1);
+      expect(store.tabs().some((t) => t.contactId === parkedId)).toBe(false);
+      const calls = contactApi.acceptContact.mock.calls.length;
+      emitAssigned('EMAIL', parkedId);
+      expect(store.tabs().some((t) => t.contactId === parkedId)).toBe(false);
+      expect(contactApi.acceptContact.mock.calls.length).toBe(calls);
+    });
+
+    it('never accepts a PHONE contact here', () => {
+      vi.mocked(TestBed.inject(CustomerLookupService).lookupByPhone).mockReturnValue(of(null));
+      emitAssigned('PHONE', 'c-phone');
+      expect(contactApi.acceptContact).not.toHaveBeenCalled();
+    });
+
+    it('retries a transient failure inside the service and keeps one mark', async () => {
+      vi.useFakeTimers();
+      try {
+        const { counter, request } = attempts([{ status: 503 }, null]);
+        contactApi.acceptContact.mockReturnValue(request);
+        emitAssigned('SOCIAL', 'c-soc');
+        await vi.advanceTimersByTimeAsync(ACCEPT_RETRY_BASE_MS);
+        expect(counter.n).toBe(2);
+        expect(TestBed.inject(ContactDraftStore).markAccepted('c-soc')).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a re-delivery with the card not mounted retries an accept that failed for good', async () => {
+      vi.useFakeTimers();
+      try {
+        const failing = attempts([{ status: 0 }]);
+        contactApi.acceptContact.mockReturnValue(failing.request);
+        emitAssigned('SOCIAL', 'c-soc');
+        await vi.advanceTimersByTimeAsync(ACCEPT_RETRY_BASE_MS * 3);
+        expect(failing.counter.n).toBe(1 + ACCEPT_RETRY_COUNT);
+
+        const ok = attempts([null]);
+        contactApi.acceptContact.mockReturnValue(ok.request);
+        emitAssigned('SOCIAL', 'c-soc'); // ContactAssignmentMonitor re-sends CONTACT_ASSIGNED
+        expect(store.tabs().filter((t) => t.contactId === 'c-soc')).toHaveLength(1);
+        expect(ok.counter.n).toBe(1);
+        emitAssigned('SOCIAL', 'c-soc');
+        expect(ok.counter.n).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a 4xx answer keeps the mark: the re-delivery does not loop', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      contactApi.acceptContact.mockReturnValue(throwError(() => ({ status: 409 })));
+      emitAssigned('SOCIAL', 'c-soc');
+      emitAssigned('SOCIAL', 'c-soc');
+      expect(contactApi.acceptContact).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
     });
   });
 

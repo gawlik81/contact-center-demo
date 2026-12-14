@@ -1,9 +1,12 @@
 package com.contactcenter.domain.contact;
 
 import com.contactcenter.api.PagedResponse;
+import com.contactcenter.api.contact.dto.ActiveContactResponse;
+import com.contactcenter.api.contact.dto.ContactPhase;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.api.contact.dto.ContactTranscriptionResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.api.contact.dto.DispositionRequest;
 import com.contactcenter.api.contact.dto.EmailPreviewResponse;
@@ -13,6 +16,8 @@ import com.contactcenter.api.telephony.dto.TransferCallRequest;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.domain.exception.TranscriptAccessDeniedException;
+import com.contactcenter.domain.email.EmailAttachmentKeys;
 import com.contactcenter.domain.email.EmailMessage;
 import com.contactcenter.domain.recording.RecordingException;
 import com.contactcenter.domain.recording.RecordingService;
@@ -20,8 +25,10 @@ import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.domain.campaign.CampaignService;
+import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.disposition.CustomDispositionService;
 import com.contactcenter.domain.email.EmailMessageService;
+import com.contactcenter.domain.email.EmailThread;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.routing.ContactQueuedMessage;
 import com.contactcenter.domain.routing.ReleaseExclusionStore;
@@ -37,12 +44,15 @@ import com.contactcenter.infrastructure.aspect.Audited;
 import com.contactcenter.pluginsdk.model.ContactEvent;
 import com.contactcenter.pluginsdk.model.DispositionEvent;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -58,14 +68,17 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Implementacja {@link ContactService}.
@@ -86,7 +99,12 @@ import java.util.UUID;
 class ContactServiceImpl implements ContactService {
 
     private static final int MAX_PAGE_SIZE = 100;
+    /** Between the transcripts of the bot sessions of one call in the text handed to the AI summary (BE-339). */
+    static final String BOT_TRANSCRIPT_SEPARATOR = "\n---\n";
     private static final int RECORDING_URL_TTL_MINUTES = 15;
+
+    /** Limit wiadomości zwracanych przez podgląd rozmowy e-mail (najnowsze; reszta => truncated). */
+    private static final int EMAIL_PREVIEW_MAX_MESSAGES = 100;
 
     private final ContactRepository contactRepository;
     private final ContactAiSummaryRepository contactAiSummaryRepository;
@@ -94,6 +112,7 @@ class ContactServiceImpl implements ContactService {
     private final RecordingService recordingService;
     private final EmailMessageService emailMessageService;
     private final QueueService queueService;
+    private final CustomerService customerService;
     private final CampaignService campaignService;
     private final CustomDispositionService customDispositionService;
     private final ContactEventService contactEventService;
@@ -115,6 +134,17 @@ class ContactServiceImpl implements ContactService {
     @Lazy
     public void setUserService(UserService userService) {
         this.userService = userService;
+    }
+
+    /**
+     * BE-156: used to ask routing for another pass when an agent frees an async slot. Setter injection
+     * (optional) keeps the constructor stable; {@code null} (unit tests) simply disables the trigger.
+     */
+    private org.springframework.context.ApplicationEventPublisher routingTriggerPublisher;
+
+    @Autowired(required = false)
+    public void setRoutingTriggerPublisher(org.springframework.context.ApplicationEventPublisher publisher) {
+        this.routingTriggerPublisher = publisher;
     }
 
     /**
@@ -145,8 +175,8 @@ class ContactServiceImpl implements ContactService {
         this.socialDefaultQueueResolver = socialDefaultQueueResolver;
     }
 
-    private static final Set<String> TERMINAL_CONTACT_STATUSES =
-            Set.of("COMPLETED", "ABANDONED", "NOT_REACHED", "ERROR");
+    // Single source of truth shared with the SQL of ContactRepository#abandonIfOpen
+    private static final Set<String> TERMINAL_CONTACT_STATUSES = ContactRepository.TERMINAL_CONTACT_STATUSES;
 
     // =========================================================================
     // Tworzenie kontaktu
@@ -181,7 +211,6 @@ class ContactServiceImpl implements ContactService {
                 .startedAt(startedAt)
                 .channelMetadata(request.channelMetadata() != null
                         ? new HashMap<>(request.channelMetadata()) : new HashMap<>())
-                .createdAt(now)
                 .callbackId(request.callbackId())
                 .build();
 
@@ -517,38 +546,35 @@ class ContactServiceImpl implements ContactService {
         }
         rejectAgentOnUnownedQueuedAsync(contact, isAgent);
 
-        // PATCH semantics – null = bez zmiany
-        if (request.agentId() != null) {
-            contact.setAgentId(request.agentId());
+        // PATCH semantics – null = bez zmiany. BE-209: only the requested columns are written, and only if the
+        // row still has the status/agent this decision was based on (a parallel assignment / release wins
+        // instead of being overwritten by this stale snapshot).
+        ContactPatch patch = new ContactPatch(request.agentId(), request.status(), request.assignedAt(),
+                request.endedAt(), request.remoteAddress(),
+                request.channelMetadata() != null ? new HashMap<>(request.channelMetadata()) : null);
+        if (contactRepository.patchIfUnchanged(contact, patch) == 0) {
+            throw staleContactWrite(contact, "Nie udało się zaktualizować kontaktu: " + contactId);
         }
-        if (request.status() != null) {
-            contact.setStatus(request.status());
+
+        // Only what the code below reads (status for logging/terminal check, agentId for the routing pass);
+        // the response is re-read from the DB at the end, so the rest of the entity need not be synchronised.
+        if (patch.agentId() != null) {
+            contact.setAgentId(patch.agentId());
+        }
+        if (patch.status() != null) {
+            contact.setStatus(patch.status());
         }
         if ("COMPLETED".equals(request.status()) || "ABANDONED".equals(request.status())) {
             contactEventService.closeAgent(contactId, tenantId);
             contactEventService.closeQueue(contactId, tenantId);
             contactEventService.closeHold(contactId, tenantId);
         }
-        if (request.assignedAt() != null) {
-            contact.setAssignedAt(request.assignedAt());
-        }
-        if (request.endedAt() != null) {
-            contact.setEndedAt(request.endedAt());
-        }
-        if (request.remoteAddress() != null) {
-            contact.setRemoteAddress(request.remoteAddress());
-        }
-        if (request.channelMetadata() != null) {
-            contact.setChannelMetadata(new HashMap<>(request.channelMetadata()));
-        }
-
-        int updated = contactRepository.update(contact);
-        if (updated == 0) {
-            throw new EntityNotFoundException("Nie udało się zaktualizować kontaktu: " + contactId);
-        }
 
         log.info("[ContactService] Kontakt zaktualizowany: contactId={}, tenant={}, status={}",
                 contactId, tenantId, contact.getStatus());
+        if (TERMINAL_CONTACT_STATUSES.contains(contact.getStatus())) {
+            requestRoutingPassAfterSlotFreed(contact);
+        }
 
         // Odczyt po UPDATE – trigger mógł zmienić duration_seconds i updated_at.
         // Używamy getContactInternal bo uprawnienia zostały już zweryfikowane wyżej.
@@ -589,13 +615,15 @@ class ContactServiceImpl implements ContactService {
                     "Nie można ustawić disposition dla aktywnego kontaktu (status: " + contact.getStatus() + ")");
         }
 
+        // BE-209: writes disposition_code + notes only (agent_id/status untouched); the "not QUEUED/ACTIVE" and
+        // ownership checks above are repeated atomically in the WHERE clause.
+        int updated = contactRepository.setDispositionIfNotActive(contactId, tenantId, contact.getStartedAt(),
+                contact.getAgentId(), request.dispositionCode(), request.notes());
+        if (updated == 0) {
+            throw staleContactWrite(contact, "Nie udało się ustawić disposition dla kontaktu: " + contactId);
+        }
         contact.setDispositionCode(request.dispositionCode());
         contact.setNotes(request.notes());
-
-        int updated = contactRepository.update(contact);
-        if (updated == 0) {
-            throw new EntityNotFoundException("Nie udało się ustawić disposition dla kontaktu: " + contactId);
-        }
 
         log.info("[ContactService] Disposition ustawiony: contactId={}, tenant={}, code={}",
                 contactId, tenantId, request.dispositionCode());
@@ -622,13 +650,18 @@ class ContactServiceImpl implements ContactService {
 
         // If already assigned to a different agent – reject (do not silently overwrite ownership)
         if (contact.getAgentId() != null && !agentId.equals(contact.getAgentId())) {
-            throw new InvalidOperationException(
-                    "Kontakt jest już przypisany do innego agenta: " + contactId);
+            throw new InvalidOperationException(describeNotAssignable(contact));
         }
 
         Instant assignedAt = Instant.now();
         int updated = contactRepository.assignAgent(contactId, tenantId, agentId, assignedAt);
         if (updated == 0) {
+            // BE-159: the conditional write also fails when another agent took the contact between the
+            // read above and the UPDATE - report that as an ownership conflict, not as "not found".
+            Contact current = findContactOrThrow(contactId, tenantId);
+            if (current.getAgentId() != null && !agentId.equals(current.getAgentId())) {
+                throw new InvalidOperationException(describeNotAssignable(current));
+            }
             throw new EntityNotFoundException(
                     "Nie udało się przypisać agenta do kontaktu (zły status lub brak rekordu): " + contactId);
         }
@@ -645,8 +678,16 @@ class ContactServiceImpl implements ContactService {
         return getContactInternal(contactId, tenantId);
     }
 
+    /** Message for a contact owned by another agent; a closed contact is reported as closed, not as "taken". */
+    private static String describeNotAssignable(Contact contact) {
+        if (TERMINAL_CONTACT_STATUSES.contains(contact.getStatus())) {
+            return "Kontakt jest już zakończony (status: " + contact.getStatus() + "): " + contact.getContactId();
+        }
+        return "Kontakt jest już przypisany do innego agenta: " + contact.getContactId();
+    }
+
     // =========================================================================
-    // Przyjęcie kontaktu przez agenta (EMAIL / CHAT – potwierdzenie odebrania)
+    // Przyjęcie kontaktu przez agenta (EMAIL / SOCIAL – potwierdzenie odebrania)
     // =========================================================================
 
     @Transactional
@@ -693,7 +734,7 @@ class ContactServiceImpl implements ContactService {
     }
 
     // =========================================================================
-    // Porzucenie kontaktu przez agenta (EMAIL / CHAT – anulowanie bez odpowiedzi)
+    // Porzucenie kontaktu przez agenta (EMAIL / SOCIAL – anulowanie bez odpowiedzi)
     // =========================================================================
 
     @Transactional
@@ -703,7 +744,8 @@ class ContactServiceImpl implements ContactService {
         Contact contact = findContactOrThrow(contactId, tenantId);
 
         // Idempotentność – kontakt już w stanie końcowym
-        if ("ABANDONED".equals(contact.getStatus()) || "COMPLETED".equals(contact.getStatus())) {
+        // (COMPLETED/ABANDONED/NOT_REACHED/ERROR - a terminal state, esp. ERROR/NOT_REACHED, is never overwritten)
+        if (TERMINAL_CONTACT_STATUSES.contains(contact.getStatus())) {
             return getContactInternal(contactId, tenantId);
         }
 
@@ -717,16 +759,28 @@ class ContactServiceImpl implements ContactService {
         rejectAgentOnUnownedQueuedAsync(contact, "AGENT".equals(role) || "ROLE_AGENT".equals(role));
 
         Instant now = Instant.now();
+        // BE-209: status + ended_at only, from any non-terminal state, still held by the verified owner
+        if (contactRepository.abandonIfOpen(contactId, tenantId, contact.getStartedAt(), contact.getAgentId(),
+                now) == 0) {
+            // Lost the race. If the contact reached a terminal state meanwhile the request is idempotent
+            // (same as the early return above); otherwise the owner changed under us -> 409.
+            Contact current = contactRepository.findById(contactId, tenantId)
+                    .orElseThrow(() -> new EntityNotFoundException("Kontakt nie istnieje: " + contactId));
+            if (TERMINAL_CONTACT_STATUSES.contains(current.getStatus())) {
+                return getContactInternal(contactId, tenantId);
+            }
+            throw new ConflictException("Kontakt został zmieniony równolegle, spróbuj ponownie: " + contactId);
+        }
         contact.setStatus("ABANDONED");
         contact.setEndedAt(now);
         contact.setUpdatedAt(now);
-        contactRepository.update(contact);
 
         contactEventService.closeAgent(contactId, tenantId);
         contactEventService.closeQueue(contactId, tenantId);
 
         log.info("[ContactService] Kontakt porzucony przez agenta: contactId={}, agentId={}, tenant={}",
                 contactId, agentId, tenantId);
+        requestRoutingPassAfterSlotFreed(contact);
 
         return getContactInternal(contactId, tenantId);
     }
@@ -743,7 +797,7 @@ class ContactServiceImpl implements ContactService {
 
         if (!ContactChannels.isAsync(contact.getChannel())) {
             throw new InvalidOperationException(
-                    "Zwrot do kolejki dotyczy tylko kanałów asynchronicznych (EMAIL, CHAT, SOCIAL): " + contactId);
+                    "Zwrot do kolejki dotyczy tylko kanałów asynchronicznych (EMAIL, SOCIAL): " + contactId);
         }
 
         // Idempotency - already waiting in the queue with no agent. Ownership cannot be proven here (agent_id
@@ -793,6 +847,7 @@ class ContactServiceImpl implements ContactService {
         contactEventService.openQueue(contactId, tenantId, queueId, queueName, now);
 
         publishContactQueuedAfterCommit(new ContactQueuedMessage(contactId, queueId, tenantId), agentId);
+        requestRoutingPassAfterSlotFreed(contact); // after the exclusion/contact.queued hook (same order)
 
         log.info("[ContactService] Kontakt zwrócony do kolejki: contactId={}, agentId={}, queueId={}, tenant={}",
                 contactId, agentId, queueId, tenantId);
@@ -813,6 +868,40 @@ class ContactServiceImpl implements ContactService {
         }
         throw new InvalidOperationException(
                 "Kontakt nie ma kolejki, do której można go zwrócić: " + contact.getContactId());
+    }
+
+    /**
+     * BE-156: an agent just freed an async slot (contact closed / abandoned / returned to the queue), but they
+     * stay AVAILABLE, so no {@code agent.status.changed} fires. Ask routing for a pass for this tenant right
+     * after the commit (the pass counts open contacts, so it must see the closed row). Without this trigger
+     * the next queued contact would wait for {@code pollAvailableAgents} (up to 30 s). Failures are swallowed.
+     */
+    private void requestRoutingPassAfterSlotFreed(Contact contact) {
+        if (routingTriggerPublisher == null || contact.getAgentId() == null
+                || !ContactChannels.isAsync(contact.getChannel())) {
+            return;
+        }
+        com.contactcenter.domain.user.AgentAvailabilityRefreshedEvent event =
+                new com.contactcenter.domain.user.AgentAvailabilityRefreshedEvent(
+                        contact.getAgentId(), contact.getTenantId());
+        Runnable publish = () -> {
+            try {
+                routingTriggerPublisher.publishEvent(event);
+            } catch (Exception e) {
+                log.warn("[ContactService] Nie udało się zlecić przebiegu routingu po zwolnieniu slotu: " +
+                        "contactId={}, error={}", contact.getContactId(), e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publish.run();
+                }
+            });
+        } else {
+            publish.run();
+        }
     }
 
     /** Records the exclusion and publishes after the DB commit so routing never sees the pre-release row. */
@@ -945,60 +1034,166 @@ class ContactServiceImpl implements ContactService {
 
     @Transactional(readOnly = true)
     @Override
-    public EmailPreviewResponse getEmailPreview(UUID contactId, UUID tenantId) {
+    public EmailPreviewResponse getEmailPreview(UUID contactId, UUID tenantId, UUID userId, boolean isAgent) {
         Contact contact = findContactOrThrow(contactId, tenantId);
+        requireEmailChannel(contact);
 
-        if (!"EMAIL".equals(contact.getChannel())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Kontakt nie jest kanałem EMAIL");
+        // AGENT widzi tylko własne kontakty (jak /recording); brak agentId (kontakt w kolejce) jest dozwolony.
+        if (isAgent && contact.getAgentId() != null && !userId.equals(contact.getAgentId())) {
+            throw new InvalidOperationException(
+                    "Agent może przeglądać wiadomości email tylko własnych kontaktów: " + contactId);
         }
 
-        // Próba 1: szukaj po contact_id (działa dla INBOUND – EmailMessage ma contact_id ustawione)
-        Page<EmailMessage> page = emailMessageService.findByContactId(
-                contactId, tenantId, Pageable.ofSize(1));
+        // Cała rozmowa: najnowsze EMAIL_PREVIEW_MAX_MESSAGES wiadomości kontaktu, chronologicznie (ASC).
+        EmailThread thread = emailMessageService.findThreadByContactId(
+                contactId, tenantId, EMAIL_PREVIEW_MAX_MESSAGES);
+        List<EmailMessage> messages = thread.messages();
+        long total = thread.total();
+        boolean truncated = thread.truncated();
 
-        EmailMessage message = page.getContent().stream().findFirst().orElse(null);
-
-        // Próba 2: dla OUTBOUND – EmailMessage.contact_id nie jest aktualizowane;
-        // zamiast tego kontakt ma w channelMetadata klucz "emailMessageId" z UUID wiadomości.
-        if (message == null) {
-            Object emailMsgIdObj = contact.getChannelMetadata() != null
-                    ? contact.getChannelMetadata().get("emailMessageId")
-                    : null;
-            if (emailMsgIdObj instanceof String emailMsgIdStr && !emailMsgIdStr.isBlank()) {
-                try {
-                    UUID emailMsgId = UUID.fromString(emailMsgIdStr);
-                    // BE-134: channelMetadata niesie tylko message_id (bez message_at) — lookup po samym id;
-                    // koszt: indeks PK każdej partycji email_message, dla podglądu jednego wiersza akceptowalny
-                    message = emailMessageService.findById(emailMsgId).orElse(null);
-                } catch (IllegalArgumentException e) {
-                    log.warn("[ContactService] Nieprawidłowy UUID w channelMetadata.emailMessageId: " +
-                            "contactId={}, wartość={}", contactId, emailMsgIdObj);
-                }
+        // Fallback dla OUTBOUND – EmailMessage.contact_id nie wskazuje tego kontaktu; kontakt ma w
+        // channelMetadata klucz "emailMessageId" z UUID wiadomości. Wynik: jednoelementowa lista.
+        if (messages.isEmpty()) {
+            EmailMessage fallback = findOutboundMessageFromMetadata(contact, tenantId).orElse(null);
+            if (fallback == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Brak wiadomości email dla kontaktu: " + contactId);
             }
+            messages = List.of(fallback);
+            total = 1;
+            truncated = false;
         }
 
+        // Tylko NAJWCZEŚNIEJSZA wiadomość kontaktu może użyć fallbacku do contact.recording_url (legacy sprzed
+        // V145). Gdy lista jest ucięta, najwcześniejsza wiadomość nie jest w niej zawarta - fallback nie dotyczy nikogo.
+        UUID earliestId = truncated ? null : messages.get(0).getId();
+
+        log.debug("[ContactService] Podgląd email: contactId={}, messages={}, total={}, truncated={}",
+                contactId, messages.size(), total, truncated);
+
+        List<EmailPreviewResponse.MessageDto> dtos = messages.stream()
+                .map(m -> new EmailPreviewResponse.MessageDto(
+                        m.getId(),
+                        m.getFromAddress(),
+                        m.getToAddress(),
+                        m.getCcAddress(),
+                        m.getSubject(),
+                        m.getBodyHtml(),
+                        m.getBodyText(),
+                        m.getReceivedAt(),
+                        m.getMessageAt(),
+                        m.getDirection(),
+                        parseAttachmentDtos(m.getAttachments()),
+                        resolveEmlKey(m, contact, earliestId) != null))
+                .toList();
+
+        return new EmailPreviewResponse(dtos, total, truncated);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public ContactRecordingUrlResponse getEmailMessageEmlUrl(UUID contactId, UUID messageId, UUID tenantId,
+                                                              UUID userId, boolean isAgent) {
+        Contact contact = findContactOrThrow(contactId, tenantId);
+        requireEmailChannel(contact);
+
+        if (isAgent && contact.getAgentId() != null && !userId.equals(contact.getAgentId())) {
+            throw new InvalidOperationException(
+                    "Agent może pobierać EML tylko własnych kontaktów: " + contactId);
+        }
+
+        // Wiadomość MUSI należeć do tego kontaktu i tenanta; OUTBOUND bez wiązania contact_id: jedyna wiadomość
+        // wskazana w channelMetadata kontaktu (spójnie z podglądem).
+        EmailMessage message = emailMessageService.findByIdAndContactId(messageId, contactId, tenantId).orElse(null);
+        UUID earliestId = null;
+        if (message == null) {
+            if (emailMessageService.findEarliestMessageId(contactId, tenantId).isEmpty()) {
+                message = findOutboundMessageFromMetadata(contact, tenantId)
+                        .filter(m -> m.getId().equals(messageId))
+                        .orElse(null);
+                earliestId = message != null ? message.getId() : null;
+            }
+        } else if (isBlank(message.getEmlS3Key())) {
+            earliestId = emailMessageService.findEarliestMessageId(contactId, tenantId).orElse(null);
+        }
         if (message == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-                    "Brak wiadomości email dla kontaktu: " + contactId);
+                    "Wiadomość email nie należy do kontaktu: " + messageId);
         }
 
-        log.debug("[ContactService] Podgląd email: contactId={}, messageId={}, direction={}",
-                contactId, message.getId(), message.getDirection());
+        String s3Key = resolveEmlKey(message, contact, earliestId);
+        if (s3Key == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "Brak archiwum EML dla wiadomości: " + messageId);
+        }
+        if (!EmailAttachmentKeys.isRecordingKeyOwnedByTenant(tenantId, s3Key)) {
+            log.error("[ContactService] Klucz EML spoza prefiksu tenanta - odmowa: contactId={}, messageId={}, "
+                    + "tenant={}", contactId, messageId, tenantId);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "Brak archiwum EML dla wiadomości: " + messageId);
+        }
 
-        List<EmailPreviewResponse.AttachmentDto> attachments = parseAttachmentDtos(message.getAttachments());
+        Duration ttl = Duration.ofMinutes(RECORDING_URL_TTL_MINUTES);
+        String presignedUrl;
+        try {
+            presignedUrl = recordingService.generatePresignedUrlForKey(s3Key, ttl);
+        } catch (RecordingException e) {
+            log.error("[ContactService] Błąd generowania presigned URL EML: contactId={}, messageId={}, error={}",
+                    contactId, messageId, e.getMessage(), e);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Usługa nagrań jest chwilowo niedostępna. Spróbuj ponownie za chwilę.");
+        }
 
-        return new EmailPreviewResponse(
-                message.getFromAddress(),
-                message.getToAddress(),
-                message.getCcAddress(),
-                message.getSubject(),
-                message.getBodyHtml(),
-                message.getBodyText(),
-                message.getReceivedAt(),
-                message.getDirection(),
-                attachments
-        );
+        log.info("[ContactService] Wygenerowano presigned URL do EML wiadomości: contactId={}, messageId={}, "
+                + "tenant={}, ttlMinutes={}", contactId, messageId, tenantId, RECORDING_URL_TTL_MINUTES);
+
+        return new ContactRecordingUrlResponse(presignedUrl, Instant.now().plus(ttl), s3Key, null, "message/rfc822");
+    }
+
+    private static void requireEmailChannel(Contact contact) {
+        if (!"EMAIL".equals(contact.getChannel())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Kontakt nie jest kanałem EMAIL");
+        }
+    }
+
+    /**
+     * Klucz EML wiadomości: {@code eml_s3_key}; albo (legacy, wiersze sprzed V145) dla NAJWCZEŚNIEJSZEJ wiadomości
+     * kontaktu {@code contact.recording_url} zakończone na {@code .eml}. {@code null} = brak EML.
+     */
+    private static String resolveEmlKey(EmailMessage message, Contact contact, UUID earliestMessageId) {
+        if (!isBlank(message.getEmlS3Key())) {
+            return message.getEmlS3Key();
+        }
+        String recordingUrl = contact.getRecordingUrl();
+        if (earliestMessageId != null && earliestMessageId.equals(message.getId())
+                && !isBlank(recordingUrl) && recordingUrl.toLowerCase(java.util.Locale.ROOT).endsWith(".eml")) {
+            return recordingUrl;
+        }
+        return null;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /** Wiadomość wskazana przez {@code channelMetadata.emailMessageId} (OUTBOUND), ograniczona do tenanta. */
+    private Optional<EmailMessage> findOutboundMessageFromMetadata(Contact contact, UUID tenantId) {
+        Object emailMsgIdObj = contact.getChannelMetadata() != null
+                ? contact.getChannelMetadata().get("emailMessageId")
+                : null;
+        if (emailMsgIdObj instanceof String emailMsgIdStr && !emailMsgIdStr.isBlank()) {
+            try {
+                UUID emailMsgId = UUID.fromString(emailMsgIdStr);
+                // BE-134: channelMetadata niesie tylko message_id (bez message_at) — lookup po samym id
+                // (indeks PK każdej partycji); findById nie filtruje tenanta (tylko RLS) - sprawdzamy jawnie.
+                return emailMessageService.findById(emailMsgId)
+                        .filter(m -> tenantId.equals(m.getTenantId()));
+            } catch (IllegalArgumentException e) {
+                log.warn("[ContactService] Nieprawidłowy UUID w channelMetadata.emailMessageId: " +
+                        "contactId={}, wartość={}", contact.getContactId(), emailMsgIdObj);
+            }
+        }
+        return Optional.empty();
     }
 
     private List<EmailPreviewResponse.AttachmentDto> parseAttachmentDtos(String attachmentsJson) {
@@ -1041,6 +1236,32 @@ class ContactServiceImpl implements ContactService {
         return contactEventService.getHistory(contactId, tenantId)
                 .stream()
                 .map(ContactEventResponse::from)
+                .toList();
+    }
+
+    // =========================================================================
+    // Transcripts (BE-313)
+    // =========================================================================
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ContactTranscriptionResponse> getTranscriptions(
+            UUID contactId, UUID tenantId, UUID userId, boolean isAgent) {
+
+        Contact contact = findContactOrThrow(contactId, tenantId);
+
+        // Stricter than the other reads of a contact: a missing agentId does not open the transcript to agents.
+        if (isAgent && !userId.equals(contact.getAgentId())) {
+            throw new TranscriptAccessDeniedException(
+                    "Agent może przeglądać tylko transkrypty własnych kontaktów: " + contactId);
+        }
+
+        // A reprocessed recording is stored again with the same content; the oldest row is kept.
+        Set<String> seen = new HashSet<>();
+        return contactTranscriptionRepository.findAllByContactId(contactId, tenantId)
+                .stream()
+                .filter(row -> seen.add(row.content()))
+                .map(TranscriptFormat::toResponse)
                 .toList();
     }
 
@@ -1365,7 +1586,6 @@ class ContactServiceImpl implements ContactService {
                 .agentId(agentId)
                 .customerId(original.getCustomerId())
                 .queueId(original.getQueueId())
-                .createdAt(now)
                 .startedAt(now)
                 .assignedAt(now)
                 .queuedAt(now)
@@ -1400,13 +1620,14 @@ class ContactServiceImpl implements ContactService {
         for (Contact contact : staleContacts) {
             // Przeterminowane kontakty QUEUED to klienci którzy się rozłączyli bez obsługi –
             // właściwy status to ABANDONED, a nie ERROR.
-            contact.setStatus("ABANDONED");
-            contact.setEndedAt(now);
-            int updated = contactRepository.update(contact);
+            // BE-209: conditional on status still being QUEUED; agent_id untouched. 0 rows = the contact was
+            // assigned / completed after the candidate list was read -> nothing to clean up (not an error).
+            int updated = contactRepository.abandonIfStillQueued(contact.getContactId(), tenantId,
+                    contact.getStartedAt(), contact.getQueuedAt(), now);
             if (updated > 0) {
                 terminated++;
             } else {
-                log.warn("[ContactService] Nie udało się zaktualizować kontaktu ABANDONED: contactId={}, tenant={}",
+                log.info("[ContactService] Pominięto kontakt - nie jest już QUEUED: contactId={}, tenant={}",
                         contact.getContactId(), tenantId);
             }
         }
@@ -1463,8 +1684,94 @@ class ContactServiceImpl implements ContactService {
 
     @Override
     @Transactional
-    public int updateContactEntity(Contact contact) {
-        return contactRepository.update(contact);
+    public AssignmentResult assignQueuedContact(Contact contact, UUID agentId, UUID queueId,
+                                                Integer maxAsyncPerAgent) {
+        return assign(contact, agentId, queueId, maxAsyncPerAgent, !ContactChannels.isAsync(contact.getChannel()));
+    }
+
+    @Override
+    @Transactional
+    public AssignmentResult assignQueuedContactForTransfer(Contact contact, UUID agentId) {
+        return assign(contact, agentId, null, null, false);
+    }
+
+    private AssignmentResult assign(Contact contact, UUID agentId, UUID queueId, Integer maxAsyncPerAgent,
+                                    boolean exclusiveVoice) {
+        AssignmentResult result = contactRepository.assignIfQueued(
+                contact.getContactId(), contact.getTenantId(), contact.getStartedAt(), agentId,
+                queueId, maxAsyncPerAgent, exclusiveVoice);
+        if (result == AssignmentResult.ASSIGNED) {
+            contact.setAgentId(agentId);
+            contact.setStatus("ASSIGNED");
+            contact.setAssignedAt(Instant.now());
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<UUID> findAgentIdsWithVoiceLoad(UUID tenantId, Collection<UUID> agentIds) {
+        return contactRepository.findAgentIdsWithVoiceLoad(tenantId, agentIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasActivePhoneContact(UUID tenantId, UUID agentId) {
+        return contactRepository.existsActivePhoneContactByAgent(tenantId, agentId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, Long> countOpenAsyncContactsByAgents(UUID tenantId, UUID queueId, List<UUID> agentIds) {
+        return contactRepository.countOpenAsyncContactsByAgents(tenantId, queueId, agentIds);
+    }
+
+    @Override
+    @Transactional
+    public boolean markQueuedContactWithoutQueueAsError(Contact contact, Instant endedAt) {
+        int updated = contactRepository.markErrorIfQueuedWithoutQueue(
+                contact.getContactId(), contact.getTenantId(), contact.getStartedAt(), endedAt);
+        if (updated == 0) {
+            return false;
+        }
+        contact.setStatus("ERROR");
+        contact.setEndedAt(endedAt);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean completeContactIfOpen(Contact contact, Instant endedAt) {
+        int updated = contactRepository.completeIfOpen(
+                contact.getContactId(), contact.getTenantId(), contact.getStartedAt(), endedAt);
+        if (updated == 0) {
+            return false;
+        }
+        contact.setStatus("COMPLETED");
+        contact.setEndedAt(endedAt);
+        contact.setUpdatedAt(endedAt);
+        requestRoutingPassAfterSlotFreed(contact);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean completeIvrContact(UUID contactId, UUID tenantId, Instant endedAt) {
+        if (contactRepository.completeIfInIvr(contactId, tenantId, endedAt) == 0) {
+            return false;
+        }
+        publishPostContactEndIfTerminal(contactId, tenantId, "COMPLETED", endedAt);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean completeIfHandledByBot(UUID contactId, UUID tenantId, Instant endedAt) {
+        if (contactRepository.completeIfHandledByBot(contactId, tenantId, endedAt) == 0) {
+            return false;
+        }
+        publishPostContactEndIfTerminal(contactId, tenantId, "COMPLETED", endedAt);
+        return true;
     }
 
     @Override
@@ -1609,9 +1916,160 @@ class ContactServiceImpl implements ContactService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockActiveSocialContactShared(UUID tenantId, Contact contact) {
+        return contactRepository.lockActiveSocialContactShared(tenantId, contact.getContactId(),
+                contact.getChannel(), contact.getRemoteAddress(), contact.getStartedAt());
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public Optional<Contact> findAssignedContactForAgent(UUID agentId, UUID tenantId) {
         return contactRepository.findAssignedContactForAgent(agentId, tenantId);
+    }
+
+    /** Hard cap of {@code active-contacts} (safety limit, BE-157). */
+    static final int ACTIVE_CONTACTS_LIMIT = 20;
+
+    // Kept as String and parsed with Boot's DurationStyle (12h, 30m, PT12H) so the bean also works in plain
+    // Spring contexts (integration tests) that have no String -> Duration conversion service.
+    // Parsed and validated once (fail-fast) in init(); the field stays settable for tests via setter.
+    @Value("${agent.active-contacts.wrap-up-window:12h}")
+    private String activeContactsWrapUpWindowSetting = "12h";
+
+    /** How long a COMPLETED PHONE contact without disposition still counts as ACW (BE-157). */
+    private Duration activeContactsWrapUpWindow = Duration.ofHours(12);
+
+    @PostConstruct
+    void initActiveContactsWrapUpWindow() {
+        setActiveContactsWrapUpWindow(activeContactsWrapUpWindowSetting);
+    }
+
+    /** Parses and validates the ACW window; rejects unparsable and non-positive values (fail-fast at startup). */
+    void setActiveContactsWrapUpWindow(String setting) {
+        Duration window;
+        try {
+            window = DurationStyle.detectAndParse(setting);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException(
+                    "Invalid agent.active-contacts.wrap-up-window: '" + setting + "'", e);
+        }
+        if (window.isZero() || window.isNegative()) {
+            throw new IllegalStateException(
+                    "agent.active-contacts.wrap-up-window must be positive, got '" + setting + "'");
+        }
+        this.activeContactsWrapUpWindow = window;
+    }
+
+    /**
+     * Deliberately NOT {@code @Transactional}: every repository/service call below runs in its own
+     * read-only transaction. A failing name lookup (queue/customer) therefore only rolls back ITS OWN
+     * transaction and cannot poison a shared one (a swallowed exception through a transactional proxy would
+     * mark an outer transaction rollback-only -> {@code UnexpectedRollbackException} -> 500; PostgreSQL also
+     * aborts a transaction after a failed statement). The name fallback in the catch blocks is thus real.
+     */
+    @Override
+    public List<ActiveContactResponse> findActiveContactsForAgent(UUID agentId, UUID tenantId) {
+        Instant wrapUpSince = Instant.now().minus(activeContactsWrapUpWindow);
+        List<Contact> contacts = contactRepository.findActiveContactsForAgent(
+                agentId, tenantId, wrapUpSince, ACTIVE_CONTACTS_LIMIT);
+        if (contacts.isEmpty()) {
+            return List.of();
+        }
+        if (contacts.size() >= ACTIVE_CONTACTS_LIMIT) {
+            log.warn("[Contact] active-contacts limit ({}) reached: agentId={}, tenantId={} - oldest wrap-up "
+                    + "contacts may be omitted (abandoned dispositions?)",
+                    ACTIVE_CONTACTS_LIMIT, agentId, tenantId);
+        }
+
+        Set<UUID> queueIds = new HashSet<>();
+        Set<UUID> customerIds = new HashSet<>();
+        for (Contact c : contacts) {
+            if (c.getQueueId() != null) {
+                queueIds.add(c.getQueueId());
+            }
+            if (c.getCustomerId() != null) {
+                customerIds.add(c.getCustomerId());
+            }
+        }
+        Map<UUID, String> queueNames = lookupQueueNames(tenantId, queueIds);
+        Map<UUID, String> customerNames = lookupCustomerNames(tenantId, customerIds);
+
+        List<ActiveContactResponse> result = contacts.stream()
+                .map(c -> toActiveContactResponse(c, queueNames, customerNames))
+                .toList();
+        log.debug("[Contact] findActiveContactsForAgent: agentId={}, tenantId={}, count={}",
+                agentId, tenantId, result.size());
+        return result;
+    }
+
+    /** Not transactional on purpose - see {@link #findActiveContactsForAgent}. */
+    @Override
+    public String resolveCustomerDisplayName(Contact contact, UUID tenantId) {
+        Map<UUID, String> names = contact.getCustomerId() == null
+                ? Map.of()
+                : lookupCustomerNames(tenantId, Set.of(contact.getCustomerId()));
+        return customerDisplayName(contact, names);
+    }
+
+    private static String customerDisplayName(Contact contact, Map<UUID, String> customerNames) {
+        String name = contact.getCustomerId() == null ? null : customerNames.get(contact.getCustomerId());
+        if (name != null && !name.isBlank()) {
+            return name;
+        }
+        return contact.getRemoteAddress();
+    }
+
+    private Map<UUID, String> lookupQueueNames(UUID tenantId, Set<UUID> queueIds) {
+        if (queueIds.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return queueService.findQueueNamesByIds(tenantId, queueIds);
+        } catch (Exception e) {
+            log.warn("[Contact] Queue name resolution failed (tenantId={}): {}", tenantId, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private Map<UUID, String> lookupCustomerNames(UUID tenantId, Set<UUID> customerIds) {
+        if (customerIds.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return customerService.findDisplayNamesByIds(tenantId, customerIds);
+        } catch (Exception e) {
+            log.warn("[Contact] Customer name resolution failed (tenantId={}): {}", tenantId, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private static ActiveContactResponse toActiveContactResponse(
+            Contact c, Map<UUID, String> queueNames, Map<UUID, String> customerNames) {
+        ContactPhase phase = switch (c.getStatus() == null ? "" : c.getStatus()) {
+            case "ASSIGNED" -> ContactPhase.RINGING;
+            case "COMPLETED" -> ContactPhase.WRAP_UP;
+            default -> ContactPhase.IN_PROGRESS; // ACTIVE, ON_HOLD
+        };
+        boolean wrapUp = phase == ContactPhase.WRAP_UP;
+        String queueName = c.getQueueId() == null ? "" : queueNames.getOrDefault(c.getQueueId(), "");
+        Object subject = c.getChannelMetadata() == null ? null : c.getChannelMetadata().get("subject");
+        return new ActiveContactResponse(
+                c.getContactId().toString(),
+                ContactChannels.toAgentDesktopType(c.getChannel()),
+                c.getDirection(),
+                c.getStatus(),
+                phase,
+                c.getAssignedAt(),
+                c.getStartedAt(),
+                c.getEndedAt(),
+                wrapUp ? c.getEndedAt() : null,
+                c.getCustomerId() == null ? null : c.getCustomerId().toString(),
+                c.getRemoteAddress(),
+                customerDisplayName(c, customerNames),
+                c.getQueueId() == null ? null : c.getQueueId().toString(),
+                queueName,
+                subject instanceof String s && !s.isBlank() ? s : null);
     }
 
     @Override
@@ -1635,13 +2093,34 @@ class ContactServiceImpl implements ContactService {
     @Override
     @Transactional(readOnly = true)
     public Optional<String> findTranscriptionContent(UUID contactId, UUID tenantId) {
-        return contactTranscriptionRepository.findContentByContactId(contactId, tenantId);
+        // Only the newest one first (LIMIT 1): the rest is read when it is a bot conversation
+        Optional<String> newest = contactTranscriptionRepository.findContentByContactId(contactId, tenantId);
+        if (newest.isEmpty() || !TranscriptFormat.isBotTranscript(newest.get())) {
+            // The transcript of a recording is read as before: the newest one (BE-339 does not change it)
+            return newest;
+        }
+        List<TranscriptionRow> rows = contactTranscriptionRepository.findAllByContactId(contactId, tenantId);
+        // Bot conversations (BE-339): a call may have several, dated by the start of their session, so they are all
+        // read, in that order; a reprocessed or redelivered one is stored once.
+        Set<String> seen = new HashSet<>();
+        return Optional.of(rows.stream()
+                .map(TranscriptionRow::content)
+                .filter(TranscriptFormat::isBotTranscript)
+                .filter(seen::add)
+                .collect(Collectors.joining(BOT_TRANSCRIPT_SEPARATOR)));
     }
 
     @Override
     @Transactional
     public void saveTranscription(UUID contactId, UUID tenantId, String content, String language) {
         contactTranscriptionRepository.save(contactId, tenantId, content, language);
+    }
+
+    @Override
+    @Transactional
+    public boolean saveTranscriptionIfAbsent(UUID contactId, UUID tenantId, String content, String language,
+                                             Instant createdAt) {
+        return contactTranscriptionRepository.saveIfAbsent(contactId, tenantId, content, language, createdAt);
     }
 
     @Override
@@ -1711,6 +2190,17 @@ class ContactServiceImpl implements ContactService {
     // =========================================================================
     // Metody pomocnicze
     // =========================================================================
+
+    /**
+     * BE-209: a conditional write matched 0 rows. Re-reads the contact to tell "gone" (404, as before) from
+     * "changed concurrently" (409 - the caller's decision was based on a stale state; retrying is safe).
+     */
+    private RuntimeException staleContactWrite(Contact snapshot, String notFoundMessage) {
+        return contactRepository.findById(snapshot.getContactId(), snapshot.getTenantId())
+                .<RuntimeException>map(current -> new ConflictException(
+                        "Kontakt został zmieniony równolegle, spróbuj ponownie: " + snapshot.getContactId()))
+                .orElseGet(() -> new EntityNotFoundException(notFoundMessage));
+    }
 
     /**
      * BE-160: after a release an async contact legitimately sits in QUEUED with no agent, so the generic

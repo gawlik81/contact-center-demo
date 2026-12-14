@@ -16,3 +16,6 @@ node_modules/
 #Bugfix
 BUGFIX*
 DEBUG*
+
+# Sekrety PoC ElevenLabs (EPIC-34)
+.env.elevenlabs.local

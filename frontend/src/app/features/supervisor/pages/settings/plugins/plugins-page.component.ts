@@ -346,8 +346,12 @@ export class PluginsPageComponent implements OnInit {
     });
   }
 
-  toggleEnabled(installation: TenantPluginInstallationDto): void {
-    if (this.isPending(installation.id)) return;
+  toggleEnabled(installation: TenantPluginInstallationDto, event: Event): void {
+    const checkbox = event.target instanceof HTMLInputElement ? event.target : null;
+    if (this.isPending(installation.id)) {
+      if (checkbox) checkbox.checked = installation.enabled;
+      return;
+    }
     this.setPending(installation.id, true);
     const action$ = installation.enabled
       ? this.pluginAdminService.disable(installation.id)
@@ -368,10 +372,11 @@ export class PluginsPageComponent implements OnInit {
         );
       },
       error: () => {
+        // The global HTTP interceptor already showed the (single) error toast.
         this.setPending(installation.id, false);
-        this.notifications.error(
-          this.transloco.translate('supervisor.settings.plugins.errorToggle'),
-        );
+        // The native click already flipped the DOM state, but the model did not change, so the
+        // [checked] binding will not re-render: restore the control to the real state by hand.
+        if (checkbox) checkbox.checked = installation.enabled;
       },
     });
   }
@@ -393,10 +398,8 @@ export class PluginsPageComponent implements OnInit {
           this.loadInstallations();
         },
         error: () => {
+          // The global HTTP interceptor already showed the error toast.
           this.setPending(installation.id, false);
-          this.notifications.error(
-            this.transloco.translate('supervisor.settings.plugins.errorRollback'),
-          );
         },
       });
   }

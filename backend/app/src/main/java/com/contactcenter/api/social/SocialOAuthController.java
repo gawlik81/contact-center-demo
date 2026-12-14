@@ -3,14 +3,15 @@ package com.contactcenter.api.social;
 import com.contactcenter.api.social.dto.OAuthInitiateResponse;
 import com.contactcenter.api.social.dto.SocialIntegrationDto;
 import com.contactcenter.api.social.dto.SocialIntegrationListResponse;
+import com.contactcenter.api.social.dto.WebhookSecretsRequest;
 import com.contactcenter.api.social.dto.WhatsAppConnectRequest;
 import com.contactcenter.domain.social.SocialPlatform;
 import com.contactcenter.domain.social.SocialIntegrationService;
 import com.contactcenter.infrastructure.social.WhatsAppGraphApiVerifier;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -162,7 +163,7 @@ public class SocialOAuthController {
         if (error != null) {
             log.warn("[SocialOAuth] Użytkownik odmówił dostępu: platform={}, error={}", socialPlatform, error);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Autoryzacja OAuth odrzucona przez użytkownika: " + error);
+                    "Autoryzacja OAuth odrzucona przez użytkownika");
         }
 
         if (code == null || code.isBlank()) {
@@ -269,8 +270,8 @@ public class SocialOAuthController {
      * PRZED {@link SocialIntegrationService#saveIntegration}, który jest {@code @Transactional} –
      * blokujące HTTP do zewnętrznego API nie może wykonywać się wewnątrz transakcji (dokładnie ten
      * anti-pattern naprawiony wcześniej w {@code WhatsAppAdapter}/{@code SocialMessageServiceImpl}).
-     * Błędne dane (401/403/404 z Graph API) kończą się {@code IllegalArgumentException} → HTTP 422
-     * (patrz {@code GlobalExceptionHandler.handleIllegalArgumentException}) – integracja NIE jest
+     * Błędne dane (401/403/404 z Graph API) kończą się {@code BusinessValidationException} → HTTP 422
+     * (patrz {@code GlobalExceptionHandler.handleBusinessValidationException}) – integracja NIE jest
      * zapisywana.
      */
     @PostMapping("/api/integrations/WHATSAPP/connect")
@@ -289,19 +290,53 @@ public class SocialOAuthController {
 
         String platformConfig = buildWhatsAppPlatformConfig(request.businessAccountId());
 
-        SocialIntegrationDto saved = integrationService.saveIntegration(
-                SocialPlatform.WHATSAPP,
-                request.phoneNumberId(),
-                request.displayName(),
-                request.accessToken(),
-                null, // WhatsApp permanent access token nie wygasa
-                platformConfig
-        );
+        // BE-299: optional webhook secrets are saved in the SAME transaction as the integration
+        // (write-only; never echoed back, only the *Configured flags). Without secrets the original
+        // 6-argument overload is used.
+        SocialIntegrationDto saved = (request.appSecret() == null && request.verifyToken() == null)
+                ? integrationService.saveIntegration(
+                        SocialPlatform.WHATSAPP,
+                        request.phoneNumberId(),
+                        request.displayName(),
+                        request.accessToken(),
+                        null, // WhatsApp permanent access token nie wygasa
+                        platformConfig)
+                : integrationService.saveIntegration(
+                        SocialPlatform.WHATSAPP,
+                        request.phoneNumberId(),
+                        request.displayName(),
+                        request.accessToken(),
+                        null,
+                        platformConfig,
+                        request.appSecret(),
+                        request.verifyToken());
 
         log.info("[SocialOAuth] WhatsApp podłączony: integrationId={}, tenant={}, phoneNumberId={}",
                 saved.integrationId(), tenantId, request.phoneNumberId());
 
         return ResponseEntity.ok(saved);
+    }
+
+    // =========================================================================
+    // PUT /api/integrations/{integrationId}/webhook-secrets – sekrety webhooka Meta (BE-299)
+    // =========================================================================
+
+    /**
+     * Ustawia app secret (X-Hub-Signature-256) i/lub verify token (hub.verify_token) integracji –
+     * dla każdej platformy (Facebook/Instagram przychodzą z OAuth, więc nie mają własnego formularza).
+     * Pola write-only: {@code null} = bez zmiany, pusty string = wyczyść. Odpowiedź zawiera tylko
+     * flagi {@code appSecretConfigured}/{@code verifyTokenConfigured}.
+     */
+    @PutMapping("/api/integrations/{integrationId}/webhook-secrets")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Ustaw sekrety webhooka Meta (app secret, verify token) – write-only")
+    public ResponseEntity<SocialIntegrationDto> updateWebhookSecrets(
+            @PathVariable @Parameter(description = "UUID integracji") UUID integrationId,
+            @Valid @RequestBody WebhookSecretsRequest request) {
+
+        log.info("[SocialOAuth] Aktualizacja sekretów webhooka: integrationId={}", integrationId);
+        return ResponseEntity.ok(integrationService.updateWebhookSecrets(
+                integrationId, request.appSecret(), request.verifyToken()));
     }
 
     // =========================================================================
@@ -328,7 +363,7 @@ public class SocialOAuthController {
             return SocialPlatform.valueOf(platform.toUpperCase());
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Nieznana platforma: " + platform + ". Dozwolone: FACEBOOK, INSTAGRAM, WHATSAPP");
+                    "Nieznana platforma. Dozwolone: FACEBOOK, INSTAGRAM, WHATSAPP");
         }
     }
 
@@ -409,7 +444,7 @@ public class SocialOAuthController {
         node.put("businessAccountId", businessAccountId);
         try {
             return objectMapper.writeValueAsString(node);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // Praktycznie nieosiągalne dla prostego ObjectNode z jednym polem tekstowym,
             // ale obsługujemy zgodnie z checked exception w sygnaturze Jacksona.
             log.warn("[SocialOAuth] Błąd serializacji platformConfig dla WhatsApp: {}", e.getMessage());

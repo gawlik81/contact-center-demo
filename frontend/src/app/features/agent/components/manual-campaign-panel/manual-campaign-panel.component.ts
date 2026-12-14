@@ -12,6 +12,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, catchError, finalize, of, switchMap, timer } from 'rxjs';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DialerService } from '../../services/dialer.service';
+import { DialCooldown } from '../../../../shared/utils/dial-cooldown.util';
+import { mapManualCallError } from '../../../../shared/utils/manual-call-error.util';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { AgentStatus } from '../../models/agent-status.model';
 import {
@@ -45,6 +47,10 @@ export class ManualCampaignPanelComponent implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly campaignRows = signal<CampaignRow[]>([]);
   protected readonly callingRecordId = signal<string | null>(null);
+
+  /** Seconds left of the dial pause after 503 AGENT_LOCK_TIMEOUT; 0 = dialing allowed. */
+  private readonly cooldown = new DialCooldown(this.destroyRef);
+  protected readonly cooldownSeconds = this.cooldown.seconds;
 
   protected readonly isAvailable = computed(() => this.agentStatus() === 'AVAILABLE');
 
@@ -109,6 +115,7 @@ export class ManualCampaignPanelComponent implements OnInit {
   protected callRecord(group: ManualCampaignGroup, record: ManualCampaignRecord): void {
     if (this.callingRecordId() !== null) return;
     if (!this.isAvailable()) return;
+    if (this.cooldownSeconds() > 0) return;
 
     this.callingRecordId.set(record.recordId);
     this.dialerService
@@ -139,21 +146,23 @@ export class ManualCampaignPanelComponent implements OnInit {
             `${this.transloco.translate('agent.manualCampaign.callInitiating')} ${displayName} (${record.phone})`,
           );
         },
-        error: (err) => {
-          if (err.status === 409) {
-            const msg: string = err.error?.message ?? '';
-            this.notifications.error(
-              msg || this.transloco.translate('agent.manualCampaign.callError'),
-            );
-          } else if (err.status === 404) {
-            this.notifications.error(
-              this.transloco.translate('agent.manualCampaign.callRecordNotFound'),
-            );
-          } else {
-            this.notifications.error(this.transloco.translate('agent.manualCampaign.callError'));
-          }
-        },
+        error: (err: unknown) => this.handleCallError(err),
       });
+  }
+
+  /** One message per failure: the request skips the global error toast (see mapManualCallError). */
+  private handleCallError(err: unknown): void {
+    const result = mapManualCallError(err);
+    if (result.retryAfterSeconds !== null) {
+      // Nothing was written, no call placed. Pause dialing; never retry automatically.
+      this.cooldown.start(result.retryAfterSeconds);
+    }
+    if (result.messageKey !== null) {
+      const message = result.text ?? this.transloco.translate<string>(result.messageKey);
+      if (result.level === 'warning') this.notifications.warning(message);
+      else this.notifications.error(message);
+    }
+    if (result.refreshRecords) this.refresh();
   }
 
   protected readonly trackByCampaignId = (_i: number, row: CampaignRow) => row.group.campaignId;

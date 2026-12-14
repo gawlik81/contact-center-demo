@@ -33,10 +33,10 @@
 
       <div class="filter-field">
         <label for="channel" class="filter-label">{{ 'supervisor.reports.channelLabel' | transloco }}</label>
-        <select id="channel" class="filter-select" formControlName="channel" aria-label="Filtruj po kanale">
+        <select id="channel" class="filter-select" formControlName="channel">
           <option value="">{{ 'supervisor.reports.allChannels' | transloco }}</option>
-          @for (ch of channels; track ch) {
-            <option [value]="ch">{{ ch }}</option>
+          @for (ch of channels; track ch.value) {
+            <option [value]="ch.value">{{ ch.labelKey | transloco }}</option>
           }
         </select>
       </div>
@@ -161,13 +161,15 @@
                 <td class="report-cell">
                   <span
                     class="channel-badge"
-                    [class.channel-badge--call]="row.channel === 'CALL'"
-                    [class.channel-badge--email]="row.channel === 'EMAIL'"
-                    [class.channel-badge--chat]="row.channel === 'CHAT'"
-                    [class.channel-badge--social]="row.channel === 'SOCIAL'"
-                    [attr.aria-label]="'Kanal: ' + row.channel"
+                    [class.channel-badge--call]="channelFamily(row.channel) === 'PHONE'"
+                    [class.channel-badge--email]="channelFamily(row.channel) === 'EMAIL'"
+                    [class.channel-badge--social]="channelFamily(row.channel) === 'SOCIAL'"
+                    [attr.aria-label]="
+                      ('supervisor.contactsReport.channelPrefix' | transloco) +
+                      (channelLabelKey(row.channel) ? (channelLabelKey(row.channel)! | transloco) : row.channel)
+                    "
                   >
-                    {{ row.channel }}
+                    {{ channelLabelKey(row.channel) ? (channelLabelKey(row.channel)! | transloco) : row.channel }}
                   </span>
                 </td>
                 <td class="report-cell report-cell--number">{{ row.contactsCount }}</td>

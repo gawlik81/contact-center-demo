@@ -27,7 +27,7 @@ public record CustomerLookupResponse(
      * Skrócony opis historycznego kontaktu klienta.
      *
      * @param id          UUID kontaktu
-     * @param channel     kanał: PHONE, EMAIL, CHAT, SOCIAL
+     * @param channel     kanał: PHONE, EMAIL, SOCIAL
      * @param disposition status/dyspozycja kontaktu
      * @param date        czas rozpoczęcia w formacie ISO 8601
      * @param agentName   imię agenta (opcjonalne)

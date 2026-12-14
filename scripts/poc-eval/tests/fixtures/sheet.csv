@@ -1,0 +1,7 @@
+call_id,caller,environment,scenario_type,scenario_code,reference_set,start_time,conversation_id,contact_id,intent_ok,dictated_total,dictated_correct,bot_read_total,bot_read_correct,amount_errors,handoff_result,announce_to_wait_audio_s,audio_both_ways,dropped,context_ok,collected_data_ok,bot_goodbye_ok,queued_ok
+A01,A,halas,R,R1,Z1,08:20,conv_bot_end,,T,,,,,,,,,,,,T,
+A03,A,cisza,N,N1,,08:40,,,,6,5,7,7,0,,,,,,,,
+A05,A,cisza,H,H1,,08:00,conv_esc_ok,,T,,,,,,OK,2.5,T,N,T,,,
+A06,A,cisza,H,H3,,08:10,conv_esc_noagent,,T,,,,,,FAIL,,,,,,,
+A07,A,cisza,H,H3,,08:11,,,T,,,,,,OK,3.5,T,N,T,T,,
+P01,O,cisza,P,P1,,09:00,,,,,,,,,,,,,,,,T

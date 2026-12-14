@@ -1,8 +1,9 @@
 package com.contactcenter.infrastructure.config;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.support.TestcontainersSupport;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationVersion;
@@ -13,7 +14,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.util.StreamUtils;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -63,15 +64,15 @@ class Db056PurgeCampaignContactArchivePkNestedLoopMigrationTest {
     private static final String V142_DESC = "purge campaign contact archive pk nested loop";
     private static final String V142_SCRIPT = "db/migration/V142__purge_campaign_contact_archive_pk_nested_loop.sql";
     private static final String V143_SCRIPT = "db/migration/V143__purge_campaign_contact_archive_full_row_identity.sql";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMappers.legacy();
     private static final String FN = "purge_campaign_contact_archive";
 
     private static final UUID TENANT_A = UUID.fromString("a0000000-0000-0000-0000-00000000056a");
     private static final UUID TENANT_B = UUID.fromString("b0000000-0000-0000-0000-00000000056b");
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
                     .withDatabaseName("postgres").withUsername(USER).withPassword(PASSWORD);
 
     private static JdbcTemplate pre;
@@ -416,17 +417,17 @@ class Db056PurgeCampaignContactArchivePkNestedLoopMigrationTest {
     private static void assertPkNestedLoopPlan(JsonNode plan) {
         List<JsonNode> nodes = new ArrayList<>();
         plan.findParents("Node Type").forEach(nodes::add);
-        List<String> types = nodes.stream().map(n -> n.get("Node Type").asText()).toList();
+        List<String> types = nodes.stream().map(n -> n.get("Node Type").asString()).toList();
         assertThat(types).as("typy wezlow planu DELETE: " + types)
                 .contains("ModifyTable", "Nested Loop")
                 .doesNotContain("Hash Join", "Merge Join", "Hash");
         assertThat(nodes).as("Index Scan po PK archiwum").anySatisfy(n -> {
-            assertThat(n.get("Node Type").asText()).isEqualTo("Index Scan");
-            assertThat(n.path("Index Name").asText()).isEqualTo("pk_campaign_contact_archive");
+            assertThat(n.get("Node Type").asString()).isEqualTo("Index Scan");
+            assertThat(n.path("Index Name").asString()).isEqualTo("pk_campaign_contact_archive");
         });
         assertThat(nodes).as("zaden Seq Scan na archiwum").noneSatisfy(n -> {
-            assertThat(n.get("Node Type").asText()).isEqualTo("Seq Scan");
-            assertThat(n.path("Relation Name").asText()).isEqualTo("campaign_contact_archive");
+            assertThat(n.get("Node Type").asString()).isEqualTo("Seq Scan");
+            assertThat(n.path("Relation Name").asString()).isEqualTo("campaign_contact_archive");
         });
     }
 
@@ -592,7 +593,7 @@ class Db056PurgeCampaignContactArchivePkNestedLoopMigrationTest {
             }
             JsonNode root = JSON.readTree(msg.substring(plan + "plan:".length()).trim());
             JsonNode first = root.isArray() ? root.get(0) : root;
-            if (first.path("Query Text").asText().contains("DELETE FROM campaign_contact_archive")) {
+            if (first.path("Query Text").asString().contains("DELETE FROM campaign_contact_archive")) {
                 return first.get("Plan");
             }
             all.append(msg).append('\n');

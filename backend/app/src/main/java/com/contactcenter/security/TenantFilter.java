@@ -2,7 +2,7 @@ package com.contactcenter.security;
 
 import com.contactcenter.security.JwtParser.JwtClaims;
 import com.contactcenter.security.JwtParser.JwtValidationException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,17 +11,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.ProblemDetail;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.net.URI;
-import java.time.Instant;
 
 /**
  * Filtr HTTP ekstrahujący tenant_id i user_id z JWT i ustawiający {@link TenantContext}.
@@ -56,7 +51,6 @@ import java.time.Instant;
 public class TenantFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
-    private static final String ERROR_BASE_URI = "https://contactcenter.io/errors/";
 
     // MDC klucze – synchronizowane z wzorcem logowania w application.yml
     static final String MDC_TENANT_ID  = "tenantId";
@@ -65,6 +59,7 @@ public class TenantFilter extends OncePerRequestFilter {
 
     private final JwtParser jwtParser;
     private final ObjectMapper objectMapper;
+    private final UnauthorizedMetrics unauthorizedMetrics;
 
     // =========================================================================
     // Główna logika filtra
@@ -95,8 +90,7 @@ public class TenantFilter extends OncePerRequestFilter {
             String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
             if (!StringUtils.hasText(authHeader) || !authHeader.startsWith(BEARER_PREFIX)) {
                 log.debug("[TenantFilter] Brak nagłówka Authorization dla: {}", path);
-                sendUnauthorized(response, "Brak tokenu uwierzytelniającego. " +
-                        "Wymagany nagłówek: Authorization: Bearer <token>");
+                sendUnauthorized(response, UnauthorizedMetrics.Reason.NO_CREDENTIALS);
                 return;
             }
 
@@ -106,8 +100,9 @@ public class TenantFilter extends OncePerRequestFilter {
             try {
                 claims = jwtParser.parse(token);
             } catch (JwtValidationException e) {
-                log.debug("[TenantFilter] Nieprawidłowy token JWT dla {}: {}", path, e.getMessage());
-                sendUnauthorized(response, "Nieprawidłowy token: " + e.getMessage());
+                // BE-257: komunikat parsera tylko do logu (nie do odpowiedzi); odmowy liczy metryka
+                log.trace("[TenantFilter] Nieprawidłowy token JWT dla {}: {}", path, e.getMessage());
+                sendUnauthorized(response, UnauthorizedMetrics.reasonOf(e));
                 return;
             }
 
@@ -117,7 +112,7 @@ public class TenantFilter extends OncePerRequestFilter {
             // ale chroni przed nieoczekiwanym stanem (np. spreparowany/uszkodzony token).
             if (claims.tenantId() == null && !"SUPER_ADMIN".equals(claims.role())) {
                 log.warn("[TenantFilter] Token bez tenant_id dla roli innej niż SUPER_ADMIN: role={}", claims.role());
-                sendUnauthorized(response, "Nieprawidłowy token: brak wymaganego tenant_id");
+                sendUnauthorized(response, UnauthorizedMetrics.Reason.MISSING_TENANT);
                 return;
             }
 
@@ -160,8 +155,7 @@ public class TenantFilter extends OncePerRequestFilter {
      * Lista publicznych ścieżek zarządzana centralnie w {@link PublicPathsConfig}.
      */
     private boolean isPublicPath(String path) {
-        return PublicPathsConfig.PUBLIC_PREFIXES.stream()
-                .anyMatch(path::startsWith);
+        return PublicPathsConfig.isPublic(path);
     }
 
     /**
@@ -170,19 +164,14 @@ public class TenantFilter extends OncePerRequestFilter {
      * <p>Nie deleguje do Spring Security, bo TenantFilter działa przed
      * {@code ExceptionTranslationFilter}. Błąd musi być zapisany bezpośrednio
      * do {@code HttpServletResponse}.
+     *
+     * <p>Zapis idzie przez {@link UnauthorizedResponseWriter}, wspolny z {@link UnauthorizedEntryPoint}
+     * (ten sam {@code type}/{@code title}/{@code detail}/{@code WWW-Authenticate}); nie duplikuj tej logiki
+     * lokalnie ani nie wkładaj do {@code detail} komunikatów parsera. Każde 401 liczy {@code security.unauthorized}.
      */
-    private void sendUnauthorized(HttpServletResponse response, String detail) throws IOException {
-        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        problem.setType(URI.create(ERROR_BASE_URI + "unauthorized"));
-        problem.setTitle("Brak uwierzytelnienia");
-        problem.setDetail(detail);
-        // Używamy String zamiast Instant – ObjectMapper w filtrze może nie mieć modułu JSR310
-        problem.setProperty("timestamp", Instant.now().toString());
-
-        response.setStatus(HttpStatus.UNAUTHORIZED.value());
-        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-        response.setCharacterEncoding("UTF-8");
-        objectMapper.writeValue(response.getWriter(), problem);
+    private void sendUnauthorized(HttpServletResponse response, UnauthorizedMetrics.Reason reason) throws IOException {
+        unauthorizedMetrics.record(reason);
+        UnauthorizedResponseWriter.write(response, objectMapper);
     }
 
     /**

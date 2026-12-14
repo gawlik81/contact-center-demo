@@ -1,5 +1,13 @@
 {
   "common": {
+    "appUpdate": {
+      "message": "Eine neue Version der Anwendung ist verfügbar — bitte Seite neu laden",
+      "refresh": "Neu laden",
+      "dismiss": "Hinweis schließen",
+      "confirmMessage": "Beim Neuladen wird das laufende Gespräch beendet oder es gehen ungespeicherte Daten verloren. Trotzdem neu laden?",
+      "confirmRefresh": "Trotzdem neu laden",
+      "cancel": "Neuladen abbrechen"
+    },
     "save": "Speichern",
     "cancel": "Abbrechen",
     "delete": "Löschen",
@@ -85,9 +93,18 @@
       "negative": "Negativ",
       "neutral": "Neutral",
       "warning": "Warnung"
-    }
+    },
+    "callbackStatus": {
+      "PENDING": "Ausstehend",
+      "PROCESSING": "In Bearbeitung",
+      "COMPLETED": "Abgeschlossen",
+      "CANCELLED": "Storniert",
+      "FAILED": "Fehlgeschlagen"
+    },
+    "callbackStatusFilterLabel": "Nach Status filtern"
   },
   "auth": {
+    "sessionEnded": "Sitzung beendet – bitte erneut anmelden",
     "login": {
       "title": "Anmelden",
       "emailLabel": "E-Mail-Adresse",
@@ -189,6 +206,8 @@
     "skipToContent": "Zum Inhalt springen",
     "settingsTwilioConfig": "Twilio-Integration",
     "settingsAiConfig": "KI-Konfiguration",
+    "settingsAiSummaries": "Gesprächszusammenfassungen",
+    "settingsAiVoicebot": "Voicebot",
     "settingsDispositionSets": "Dispositions-Sets",
     "settingsPlugins": "Plugins",
     "settingsDataRetention": "Datenaufbewahrung",
@@ -214,7 +233,6 @@
       "afterContact": "Nachbearbeitungszeit",
       "offline": "Offline",
       "breakDuration": "Dauer der Pause",
-      "breakDurationHint": "Zeit seit der Statusänderung in dieser Sitzung",
       "errorLoad": "Agentenstatus konnte nicht geladen werden.",
       "errorChange": "Status konnte nicht geändert werden. Bitte erneut versuchen.",
       "changedAnnouncement": "Status geändert auf: {{status}}"
@@ -230,9 +248,13 @@
       "disconnected": "Getrennt",
       "wsDisconnected": "Verbindung verloren – Wiederverbindung wird versucht",
       "wsReconnecting": "Mit Server verbinden",
+      "wsForbidden": "Keine Berechtigung für den Echtzeitkanal – Seite neu laden oder Administrator kontaktieren",
+      "wsSessionExpired": "Sitzung abgelaufen – bitte erneut anmelden",
+      "wsRetry": "Erneut versuchen",
+      "wsSignIn": "Erneut anmelden",
       "tabLimit": "Sie haben das Limit für aktive Kontakte erreicht.",
       "tabLimitPhone": "Sie können jeweils nur 1 Telefonanruf bearbeiten.",
-      "tabLimitAsync": "Sie haben das Limit von 3 Chat/E-Mail-Kontakten gleichzeitig erreicht.",
+      "tabLimitAsync": "Sie haben das Limit von 3 E-Mail/Social-Media-Kontakten gleichzeitig erreicht.",
       "tabLimitTotal": "Sie haben das Maximum von 4 aktiven Kontakten erreicht.",
       "queueTitle": "Warteschlange",
       "queueEmpty": "Keine wartenden Kontakte",
@@ -241,14 +263,13 @@
       "queueWaitingCount_many": "{{count}} wartend",
       "queueWaitingCount_other": "{{count}} wartend",
       "queueWaitTime": "Wartezeit",
+      "queueWaitUnknown": "unbekannt",
       "sidebarLabel": "Kontaktwarteschlange und manuelle Kampagnen",
       "mainRegionLabel": "Kontakte und Kalender",
       "noActiveContacts": "Keine aktiven Kontakte",
       "noActiveContactsSub": "Warten Sie auf eine Kontaktzuweisung oder nehmen Sie einen Anruf aus der Warteschlange an",
       "tabBarLabel": "Aktive Kontakte",
       "contactSince": "Seit",
-      "chatPlaceholder": "Chat ist noch nicht verfügbar",
-      "chatPlaceholderSub": "Dieser Kontakt kann hier nicht bearbeitet werden. Schließen Sie den Tab.",
       "kpiStripLabel": "Agenten-Kennzahlen",
       "kpiHandled": "Bearbeitet",
       "kpiHandledSub": "heute",
@@ -272,7 +293,6 @@
       "viewSwitcher": "Ansicht wechseln",
       "calendar": "Kalender",
       "tabPhone": "Telefon",
-      "tabChat": "Chat",
       "tabEmail": "E-Mail",
       "tabSocial": "Social",
       "replySent": "Antwort gesendet",
@@ -288,15 +308,18 @@
         "ACW": "ACW",
         "HOLD": "Gehalten",
         "CALL": "Im Gespräch",
+        "UNREAD": "Neue Nachricht",
         "DRAFT": "Entwurf"
       },
       "tabMarkerSr": {
         "ACW": "Nachbearbeitung (ACW)",
         "HOLD": "Gespräch gehalten",
         "CALL": "Gespräch läuft",
+        "UNREAD": "neue Kundennachricht",
         "DRAFT": "nicht gesendeter Entwurf"
       },
       "newContactAnnouncement": "Neuer Kontakt: {{who}} ({{type}})",
+      "unreadAnnouncement": "Neue Kundennachricht: {{who}} ({{type}})",
       "tabClose": {
         "closePhone": "Auflegen und Kontakt {{name}} schließen",
         "closeAsync": "In die Warteschlange zurückgeben und Kontakt {{name}} schließen",
@@ -314,7 +337,8 @@
         "closeWrapping": "Schließen nicht möglich, Disposition für {{name}} speichern",
         "confirmReject": "Anruf von {{name}} abweisen?",
         "confirmRejectAction": "Abweisen",
-        "notYours": "Kontakt {{name}} ist Ihnen nicht mehr zugewiesen. Der Tab wurde geschlossen."
+        "notYours": "Kontakt {{name}} ist Ihnen nicht mehr zugewiesen. Der Tab wurde geschlossen.",
+        "closeNotRestored": "Gesprächskarte für {{name}} ausblenden. Sie kehrt zurück, sobald eine Disposition fällig ist."
       }
     },
     "softphone": {
@@ -393,6 +417,14 @@
         "retry": "Erneut versuchen",
         "retrying": "Wird wiederholt…",
         "stillUnavailable": "Weiterhin nicht verfügbar"
+      },
+      "callNotRestored": {
+        "title": "Das Gespräch wurde nicht wiederhergestellt",
+        "text": "Die Seite wurde während des Gesprächs neu geladen, daher kehrt die Sprachverbindung nicht zu dieser Karte zurück. Nach dem Gesprächsende wechselt die Karte zur Disposition; das wird alle {{seconds}} s geprüft, Sie können auch sofort prüfen.",
+        "check": "Erneut prüfen",
+        "checking": "Prüfung läuft...",
+        "stillOpen": "Das Gespräch ist weiterhin als laufend markiert.",
+        "checkFailed": "Die Prüfung ist fehlgeschlagen. Versuchen Sie es gleich erneut."
       }
     },
     "disposition": {
@@ -424,6 +456,21 @@
       "errorUnavailable": "Der KI-Dienst ist vorübergehend nicht verfügbar. Bitte versuchen Sie es erneut.",
       "errorUnknown": "Die Zusammenfassung konnte nicht erstellt werden. Bitte versuchen Sie es erneut."
     },
+    "voicebotContext": {
+      "title": "Daten aus IVR und Bot",
+      "reason": "Grund der Übergabe",
+      "dataIvr": "Daten aus dem IVR",
+      "dataBot": "Daten vom Bot",
+      "summary": "Zusammenfassung des Gesprächs",
+      "disclaimer": "Automatisch erfasst. Bitte mit dem Kunden bestätigen.",
+      "noDetails": "Der Bot hat das Gespräch ohne weitere Angaben übergeben.",
+      "fallback": "Der Voicebot ist ausgefallen und das Gespräch kam ohne Zusammenfassung in die Warteschlange. Fragen Sie den Kunden nach seinem Anliegen.",
+      "loading": "Daten aus IVR und Bot werden geprüft…",
+      "error": "Daten aus IVR und Bot konnten nicht geladen werden. Sie können den Anruf weiter bearbeiten.",
+      "partialError": "Ein Teil der Daten konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "retrying": "Wird geladen…"
+    },
     "customerPanel": {
       "emptyTitle": "Kein aktiver Kontakt",
       "empty": "Die Kundenkarte erscheint hier, wenn ein Gespräch angenommen wird.",
@@ -438,7 +485,6 @@
       "channels": {
         "PHONE": "Telefon",
         "EMAIL": "E-Mail",
-        "CHAT": "Chat",
         "SOCIAL": "Social"
       },
       "recentContacts": "Letzte Kontakte",
@@ -452,7 +498,6 @@
     "incomingCall": {
       "label": "Eingehender Anruf",
       "limitMaxPhone": "Sie können nur 1 Telefonanruf gleichzeitig bearbeiten.",
-      "limitMaxAsync": "Sie haben das Limit von 3 Chat/E-Mail-Kontakten erreicht.",
       "limitMaxTotal": "Sie haben das Maximum von 4 aktiven Kontakten erreicht.",
       "limitGeneral": "Sie haben das Limit aktiver Kontakte erreicht.",
       "systemNotificationTitle": "Eingehender Anruf",
@@ -460,13 +505,21 @@
       "goToContact": "Zum Kontakt",
       "hide": "Benachrichtigung ausblenden",
       "inCall": "Gespräch läuft",
-      "openDesktop": "Zum Desktop"
+      "openDesktop": "Zum Desktop",
+      "parkedOverflow": "Neuer Kontakt {{name}} wartet außerhalb des Kartenlimits. Er steht in der Liste über den Karten: Er öffnet sich, sobald ein Platz frei wird, oder geben Sie ihn in die Warteschlange zurück.",
+      "parkedOverflowMore": "Weitere Kontakte warten außerhalb des Kartenlimits (insgesamt: {{count}}). Alle stehen in der Liste über den Karten."
     },
     "acwBanner": {
       "title": "Dispositionscode fehlt noch",
       "action": "Disposition ausfüllen",
       "announcement": "Das Gespräch mit {{who}} ist beendet. Bitte die Disposition ausfüllen.",
       "more": "+{{count}} weitere"
+    },
+    "presenceOffline": {
+      "title": "Dein Status wurde auf Offline gesetzt",
+      "body": "Die Verbindung zum Server war zu lange unterbrochen, daher erhältst du keine neuen Kontakte. Setze deinen Status auf Verfügbar, sobald du bereit bist.",
+      "bodyUnknown": "Der Status Offline wurde gesetzt, als die Verbindung zum Server instabil war oder von anderer Stelle (z. B. einem anderen Tab), daher erhältst du keine neuen Kontakte. Setze deinen Status auf Verfügbar, sobald du bereit bist.",
+      "action": "Status auf Verfügbar setzen"
     },
     "addBreak": {
       "titleAdd": "Pause hinzufügen",
@@ -580,7 +633,14 @@
       "errorLoad": "Kampagnen konnten nicht geladen werden.",
       "callError": "Anruf konnte nicht initiiert werden.",
       "callRecordNotFound": "Datensatz nicht gefunden.",
-      "callInitiating": "Anruf wird initiiert an"
+      "callInitiating": "Anruf wird initiiert an",
+      "callTo": "{{ phone }} anrufen",
+      "callPaused": "Wählen pausiert, gleich erneut versuchen ({{ phone }})",
+      "callSystemBusy": "System vorübergehend ausgelastet, bitte gleich erneut versuchen",
+      "callAgentBusy": "Sie haben bereits ein aktives Gespräch oder einen laufenden Wählvorgang. Beenden Sie es, bevor Sie erneut anrufen.",
+      "callRecordUnavailable": "Dieser Datensatz wurde von einem anderen Agenten übernommen oder hat den Status geändert. Die Liste wurde aktualisiert.",
+      "callOutcomeUnknown": "Serverfehler: Der Anruf wurde möglicherweise bereits ausgelöst. Prüfen Sie Softphone und Datensatzstatus, bevor Sie erneut anrufen.",
+      "cooldownSeconds": "{{ seconds }} s"
     },
     "emailContact": {
       "loadingLabel": "E-Mail-Nachrichten werden geladen",
@@ -779,7 +839,6 @@
       "title": "Meine Rückrufe",
       "filterStatus": "Status",
       "filterSort": "Sortieren",
-      "filterStatusLabel": "Nach Status filtern",
       "filterSortLabel": "Rückrufe sortieren",
       "statusAll": "Alle",
       "statusPending": "Ausstehend",
@@ -919,12 +978,6 @@
       "errorLoad": "Rückrufe konnten nicht geladen werden.",
       "cancelSuccess": "Rückruf storniert",
       "cancelError": "Rückruf konnte nicht storniert werden.",
-      "statusLabels": {
-        "PENDING": "Ausstehend",
-        "PROCESSING": "In Bearbeitung",
-        "COMPLETED": "Abgeschlossen",
-        "CANCELLED": "Storniert"
-      },
       "paginationLabel": "Seitennavigation"
     },
     "customersTab": {
@@ -997,6 +1050,56 @@
       "cheatSheet": "Kürzel ein- / ausblenden",
       "tabs": "Zwischen Kontakt-Tabs wechseln",
       "statusMenu": "Im Statusmenü navigieren"
+    },
+    "recoveryOverflow": {
+      "title_one": "{{count}} Kontakt außerhalb des Kartenlimits",
+      "title_few": "{{count}} Kontakte außerhalb des Kartenlimits",
+      "title_many": "{{count}} Kontakte außerhalb des Kartenlimits",
+      "title_other": "{{count}} Kontakte außerhalb des Kartenlimits",
+      "hint": "Diese Kontakte wurden Ihnen zugewiesen, passen aber nicht auf den Desktop. Schließen Sie eine Karte, dann öffnet sich der Kontakt von selbst. Sie können ihn auch in die Warteschlange zurückgeben.",
+      "retry": "Erneut prüfen",
+      "retrying": "Prüfung läuft...",
+      "listLabel": "Kontakte außerhalb des Kartenlimits",
+      "channel": {
+        "PHONE": "Telefon",
+        "EMAIL": "E-Mail",
+        "SOCIAL": "Social",
+        "UNKNOWN": "Anderer Kanal"
+      },
+      "phase": {
+        "RINGING": "wartet auf Annahme",
+        "IN_PROGRESS": "in Bearbeitung",
+        "WRAP_UP": "Disposition ausstehend",
+        "WAITING_SLOT": "angenommen, wartet auf einen Platz"
+      },
+      "hintRinging": "Ein Kontakt, der auf Annahme wartet, geht zurück in die Warteschlange, wenn er nicht angenommen wird.",
+      "reason": {
+        "OTHER_CALL_ACTIVE": "ein anderes Gespräch läuft",
+        "UNSUPPORTED_CHANNEL": "Kanal nicht unterstützt"
+      },
+      "result": {
+        "failed": "Die Prüfung ist fehlgeschlagen. Versuchen Sie es gleich erneut.",
+        "allOpened": "Alle Kontakte haben jetzt eine Karte.",
+        "someOpened": "Geöffnete Karten: {{opened}}. Weiterhin außerhalb des Limits: {{remaining}}.",
+        "noChange": "Nichts hat sich geändert. Geben Sie einen Kartenplatz frei und prüfen Sie erneut.",
+        "callNotRestored": "Eine Gesprächskarte wurde wiederhergestellt, die nach dem Neuladen der Seite nicht fortgesetzt werden kann. Bitte prüfen."
+      },
+      "returnToQueue": "In die Warteschlange zurückgeben",
+      "returning": "Wird zurückgegeben...",
+      "returnToQueueLabel": "Kontakt {{name}} in die Warteschlange zurückgeben",
+      "returnError": "Kontakt {{name}} konnte nicht in die Warteschlange zurückgegeben werden. Er bleibt in der Liste, versuchen Sie es erneut.",
+      "promoted": "Kontakt {{name}} hat jetzt eine Karte auf dem Desktop.",
+      "promotedMany": "Kontakte, die jetzt eine Karte auf dem Desktop haben: {{count}}.",
+      "vanished": "Kontakt {{name}} gehört nicht mehr Ihnen (geschlossen oder übergeben) und wurde aus der Liste entfernt.",
+      "vanishedMany": "Aus der Liste entfernte Kontakte, die nicht mehr Ihnen gehören: {{count}}."
+    },
+    "contactConflict": {
+      "disposition": "Disposition nicht gespeichert: Der Kontakt wurde in der Zwischenzeit geändert, gehört aber weiterhin Ihnen. Ihre Notizen bleiben im Formular, speichern Sie erneut.",
+      "abandon": "Der Kontakt wurde nicht geschlossen: Er wurde in der Zwischenzeit geändert, gehört aber weiterhin Ihnen. Prüfen Sie seinen Status und versuchen Sie es erneut.",
+      "abandonFailed": "Der Kontakt konnte auf dem Server nicht geschlossen werden. Prüfen Sie seinen Status in der Kontaktliste.",
+      "gone": "Dieser Kontakt gehört nicht mehr Ihnen (geschlossen, beendet oder übergeben). Wir haben seine Karte geschlossen.",
+      "goneNotesCopied": "Dieser Kontakt gehört nicht mehr Ihnen (geschlossen, beendet oder übergeben). Wir haben seine Karte geschlossen und den eingegebenen Text in die Zwischenablage kopiert.",
+      "unverified": "Der Kontakt wurde in der Zwischenzeit geändert, sein aktueller Status konnte nicht geprüft werden. Es wurde nichts geändert, versuchen Sie es gleich noch einmal."
     }
   },
   "supervisor": {
@@ -1615,7 +1718,6 @@
         "PHONE": "Telefon",
         "VOICE": "Telefon",
         "EMAIL": "E-Mail",
-        "CHAT": "Chat",
         "SOCIAL": "Soziale Medien"
       },
       "direction": "Richtung",
@@ -1850,12 +1952,36 @@
       "nodeCompareValue": "Vergleichswert",
       "nodeCompareValuePlaceholder": "Wert oder ${variable}",
       "nodeSwitchValuePlaceholder": "Wert...",
-      "nodeFallbackQueue": "— keiner (Eskalations-Knoten verwenden) —",
-      "voicebotEscalateHint": "Wenn der Voicebot eine Eskalation entscheidet und die \"escalate\"-Option einen Zielknoten hat – verwendet die Engine diesen Knoten.",
-      "voicebotFallbackHint": "Andernfalls – übergibt die Engine direkt an diese Warteschlange.",
-      "voicebotNextHint": "<b>next</b> – Konversation erfolgreich abgeschlossen",
-      "voicebotEscalateNode": "<b>escalate</b> – Voicebot hat Eskalation zum Agenten entschieden",
-      "voicebotFallbackNode": "<b>fallback</b> – Voicebot nicht verfügbar oder Fehler",
+      "nodeFallbackQueue": "— Standardwarteschlange —",
+      "voicebot": {
+        "NEUTRAL": {
+          "promptLabel": "TTS-Nachricht",
+          "promptHint": "Wird dem Anrufer zu Beginn dieses Knotens vorgespielt.",
+          "queueHint": "Warteschlange für Anrufe, die von diesem Knoten an einen Mitarbeiter gehen.",
+          "next": "Weiterer Ablauf nach Ende des Gesprächs mit dem Bot.",
+          "escalate": "Weiterer Ablauf, wenn der Bot an einen Mitarbeiter übergibt.",
+          "fallback": "Weiterer Ablauf, wenn der Bot den Anruf nicht bearbeiten kann."
+        },
+        "ELEVENLABS_AGENT": {
+          "badge": "ElevenLabs-Agent",
+          "promptLabel": "Ansage vor dem Bot-Gespräch",
+          "promptHint": "Wird vor der Verbindung mit dem Bot abgespielt. Startet der Bot nicht, entfällt die Ansage. Die Begrüßung des Agenten wird in ElevenLabs eingestellt.",
+          "queueHint": "Wird verwendet, wenn ein leerer Ausgang escalate oder fallback an einen Mitarbeiter leitet oder der Bot nicht erneut gestartet werden kann. Ohne Auswahl: Standardwarteschlange.",
+          "next": "Der Bot hat das Gespräch beendet. Leer: Auflegen, der Kontakt gilt als erledigt.",
+          "escalate": "Der Bot übergibt an einen Mitarbeiter. Leer: Warteschlange des Knotens, sonst die Standardwarteschlange.",
+          "fallback": "Bot nicht verfügbar oder pausiert, Gesprächslimit erreicht, Fehler oder abgebrochene Bot-Verbindung. Leer: Ansage, dann Warteschlange des Knotens, sonst die Standardwarteschlange.",
+          "reentry": "Nach dem Verlassen des Bots kann der Anrufer nur nach einer Menüauswahl (MENU) oder Zifferneingabe (COLLECT_DTMF) zurückkehren, höchstens 3 Sitzungen pro Anruf. Danach oder bei Rückkehr ohne Eingabe geht der Anruf in die Warteschlange, ohne den Ausgang fallback."
+        },
+        "ASR_NLU": {
+          "badge": "ASR + NLU",
+          "promptLabel": "Ansage vor der Aufnahme",
+          "promptHint": "Wird vor dem Signalton vorgelesen, danach antwortet der Anrufer. Leer: Standardaufforderung zum Sprechen (auf Polnisch). Variablen ${...} werden hier nicht ersetzt.",
+          "queueHint": "Wird bei leerem Ausgang escalate verwendet. Ohne Auswahl: Standardwarteschlange.",
+          "next": "Gespräch ohne Eskalation beendet. Leer: Standardwarteschlange.",
+          "escalate": "Der Bot hält einen Mitarbeiter für nötig. Leer: Warteschlange des Knotens, sonst die Standardwarteschlange.",
+          "fallback": "Der Bot-Dienst ist aus, antwortet nicht oder meldet einen Fehler. Leer: Standardwarteschlange."
+        }
+      },
       "setAsStart": "Als Startknoten festlegen",
       "isStartNode": "Dies ist der Startknoten",
       "deleteNode": "Knoten löschen",
@@ -1883,11 +2009,54 @@
       "warnIfNoVariable": "IF-Knoten \"{{ id }}\" hat keinen Variablennamen.",
       "warnSwitchNoVariable": "SWITCH-Knoten \"{{ id }}\" hat keinen Variablennamen.",
       "warnSwitchNoDefault": "SWITCH-Knoten \"{{ id }}\" hat keine \"default\"-Option.",
-      "warnVoicebotNoNext": "VOICEBOT-Knoten \"{{ id }}\" hat keine \"next\"-Option.",
-      "warnVoicebotNoEscalate": "VOICEBOT-Knoten \"{{ id }}\" hat keine \"escalate\"-Option.",
-      "warnVoicebotNoFallback": "VOICEBOT-Knoten \"{{ id }}\" hat keine \"fallback\"-Option.",
+      "warnVoicebotNoNext": "Voicebot-Knoten \"{{ id }}\": Ausgang next hat kein Ziel, daher geht der Anruf nach dem Bot-Gespräch in die Standardwarteschlange.",
+      "warnVoicebotNoEscalate": "Voicebot-Knoten \"{{ id }}\": Ausgang escalate hat kein Ziel, daher geht eine Eskalation in die Warteschlange des Knotens, sonst in die Standardwarteschlange.",
+      "warnVoicebotNoFallback": "Voicebot-Knoten \"{{ id }}\": Ausgang fallback hat kein Ziel, daher geht der Anruf bei einem Bot-Ausfall in die Standardwarteschlange.",
+      "warnVoicebotEscalateNoQueue": "Voicebot-Knoten \"{{ id }}\": Der Weg vom Ausgang escalate führt zum Auflegen und nie zu einer Weiterleitung in die Warteschlange. Der Bot hat einen Mitarbeiter zugesagt, doch der Anrufer wird getrennt.",
       "warnOptionBroken": "Option \"{{ key }}\" in Knoten \"{{ id }}\" verweist auf einen nicht vorhandenen Knoten.",
-      "warnUnreachable": "Knoten \"{{ label }}\" ist vom Startknoten aus nicht erreichbar."
+      "warnUnreachable": "Knoten \"{{ label }}\" ist vom Startknoten aus nicht erreichbar.",
+      "botData": {
+        "collected": {
+          "title": "Vom Bot erfasste Daten",
+          "empty": "Keine Daten deklariert.",
+          "placeholder": "z. B. order_id",
+          "match": "Die Namen müssen mit den collected_data-Feldern des Agenten übereinstimmen (Groß-/Kleinschreibung wird ignoriert). Übergeben werden nur einfache Werte (Text, Zahl), bis 200 Zeichen.",
+          "availability": "bot_reason und bot_summary (bis 500 Zeichen) haben nur dann einen Wert, wenn der Bot das Tool escalate aufgerufen hat. Alle anderen benötigen nach next oder fallback das Tool save_data und können leer sein.",
+          "prompt": "Kehrt der Anrufer zum Bot zurück, kann der Agent-Prompt Daten der früheren Sitzung verwenden (in der ersten sind sie leer):"
+        },
+        "input": {
+          "title": "An den Bot übergebene Daten",
+          "empty": "Der Bot erhält keine Variablen aus dem Baum.",
+          "placeholder": "Variablenname",
+          "privacy": "Diese Werte gehen an den Bot-Anbieter und können personenbezogene Daten sein. Wählen Sie keine PINs, Passwörter oder Kartennummern.",
+          "limits": "Bis 200 Zeichen je Wert, zusammen mit den bot_*-Daten bis 4096 Byte; was nicht passt, kommt leer an.",
+          "prompt": "Im Agent-Prompt:"
+        },
+        "add": "Hinzufügen",
+        "remove": "{{ name }} entfernen",
+        "count": "{{ count }} von {{ max }}",
+        "errors": {
+          "format_collected": "Erlaubt sind nur Kleinbuchstaben a-z, Ziffern und _ (1-40 Zeichen).",
+          "reserved_collected": "Die Namen reason und summary sind reserviert.",
+          "botPrefix_collected": "Geben Sie den Namen ohne das Präfix bot_ ein (es wird ergänzt).",
+          "duplicate_collected": "Dieser Name steht bereits in der Liste.",
+          "max_collected": "Höchstens {{ max }} Namen sind möglich.",
+          "format_input": "Erlaubt sind nur Buchstaben a-z und A-Z, Ziffern und _ (1-40 Zeichen).",
+          "forbidden_input": "Der Name darf nicht mit voicebot_, bot_, cc_ oder system__ beginnen.",
+          "duplicate_input": "Dieser Name steht bereits in der Liste.",
+          "max_input": "Höchstens {{ max }} Namen sind möglich."
+        },
+        "warnOwnName": "Knoten \"{{ id }}\": Die Variable {{ name }} nutzt das Präfix der Bot-Daten. Vor dem Bot gesetzt blockiert sie die Bot-Daten dieses Namens, danach gesetzt überschreibt sie sie.",
+        "warnUndeclared": "Knoten \"{{ id }}\": liest {{ name }}, das kein Voicebot-Knoten deklariert. Der Wert bleibt leer.",
+        "blockedTitle": "Der Baum kann nicht gespeichert werden",
+        "blockedDescription": "Korrigieren Sie vor dem Speichern die folgenden Felder.",
+        "saveError": {
+          "bot_variables": "Knoten \"{{ id }}\": Die Liste der vom Bot erfassten Daten ist ungültig. Prüfen Sie die Namen und das Limit von 20.",
+          "bot_input_variables": "Knoten \"{{ id }}\": Die Liste der an den Bot übergebenen Daten ist ungültig. Prüfen Sie die Namen und das Limit von 20.",
+          "compare_value": "Knoten \"{{ id }}\": Eine bot_*-Variable darf nicht Teil eines regulären Ausdrucks sein.",
+          "pending": "Knoten \"{{ id }}\": Der in eine Bot-Datenliste eingegebene Name \"{{ name }}\" wurde nicht hinzugefügt. Fügen Sie ihn hinzu oder leeren Sie das Feld."
+        }
+      }
     },
     "ivrEditor": {
       "title": "IVR-Editor",
@@ -1943,8 +2112,7 @@
       "casesLabel": "Fälle",
       "caseValueLabel": "Fallwert",
       "removeCaseTitle": "Fall entfernen",
-      "escalationQueueLabel": "Eskalationswarteschlange (optional)",
-      "selectEscalationQueueLabel": "Eskalationswarteschlange auswählen",
+      "escalationQueueLabel": "Warteschlange des Knotens (optional)",
       "debugPanelLabel": "JSON-Definitionsvorschau",
       "copyJson": "Kopieren",
       "jsonPreviewLabel": "IVR-Definition JSON",
@@ -1970,10 +2138,6 @@
       "emptyText": "Keine Rückrufe.",
       "loadingLabel": "Wird geladen...",
       "filtersLabel": "Filter der Rückrufliste",
-      "statusPending": "Ausstehend",
-      "statusProcessing": "In Bearbeitung",
-      "statusCompleted": "Abgeschlossen",
-      "statusCancelled": "Storniert",
       "agentLabel": "Agent",
       "allAgents": "Alle Agenten",
       "sortLabel": "Sortieren",
@@ -1992,12 +2156,6 @@
       "errorLoad": "Rückrufe konnten nicht geladen werden.",
       "ofCallbacks": "Rückrufe",
       "showing": "Anzeigen",
-      "statusLabels": {
-        "CANCELLED": "Storniert",
-        "COMPLETED": "Abgeschlossen",
-        "PENDING": "Ausstehend",
-        "PROCESSING": "In Bearbeitung"
-      },
       "successCancel": "Rückruf wurde storniert."
     },
     "contactsReport": {
@@ -2058,7 +2216,6 @@
       "nextPage": "Nächste",
       "filterDateFromLabel": "Datum von",
       "filterDateToLabel": "Datum bis",
-      "filterChannelLabel": "Nach Kanal filtern",
       "filterStatusLabel": "Nach Status filtern",
       "filterQueueLabel": "Nach Warteschlange filtern",
       "filterAddressLabel": "Nach Nummer oder Adresse filtern",
@@ -2066,8 +2223,10 @@
       "filterDurationMaxLabel": "Maximale Dauer in Sekunden",
       "channelPhone": "Telefon",
       "channelEmail": "E-Mail",
-      "channelChat": "Chat",
       "channelSocial": "Soziale Medien",
+      "channelFacebook": "Facebook",
+      "channelInstagram": "Instagram",
+      "channelWhatsapp": "WhatsApp",
       "csvColDateTime": "Datum & Uhrzeit",
       "csvColChannel": "Kanal",
       "csvColDirection": "Richtung",
@@ -2269,7 +2428,7 @@
         "loadError": "Twilio-Konfiguration konnte nicht geladen werden."
       },
       "aiConfig": {
-        "title": "KI-Konfiguration",
+        "title": "Gesprächszusammenfassungen",
         "subtitle": "Verwalten Sie den KI-Anbieter für die Generierung von Kontaktzusammenfassungen.",
         "noConfigTitle": "Keine KI-Konfiguration",
         "noConfigHint": "Richten Sie einen KI-Anbieter ein, damit Agenten Kontaktzusammenfassungen erstellen können.",
@@ -2542,7 +2701,7 @@
         "categoryDescription": {
           "CONTACT_INTERACTIONS": "Kontakte, Verarbeitungsereignisse sowie E-Mail- und Social-Media-Nachrichten (Inhalt, Adressen, Anhänge), die mit Kontakten verknüpft sind",
           "RECORDINGS": "Gesprächsaufzeichnungen samt Audiodateien im Dateispeicher",
-          "TRANSCRIPTS": "Gesprächstranskripte und KI-generierte Zusammenfassungen",
+          "TRANSCRIPTS": "Gesprächstranskripte, KI-generierte Zusammenfassungen sowie an Agenten übergebene IVR- und Bot-Daten",
           "CAMPAIGN_DATA": "Archivierte Kontaktdatensätze abgeschlossener ausgehender Kampagnen (Archiv)"
         },
         "history": {
@@ -2650,7 +2809,7 @@
       "SET": "Variable setzen",
       "IF": "Bedingung",
       "SWITCH": "Schalter",
-      "VOICEBOT": "Voicebot ASR/NLU"
+      "VOICEBOT": "Voicebot"
     },
     "dispositionEditor": {
       "emptyState": "Keine eigenen Dispositionen — Agenten sehen die Systemdispositionen.",
@@ -2691,6 +2850,16 @@
       "errorDeactivate": "Mandant konnte nicht deaktiviert werden.",
       "errorLoad": "Mandanten konnten nicht geladen werden.",
       "successDeactivate": "Mandant wurde deaktiviert.",
+      "aiAgents": {
+        "label": "Bearbeitung durch KI-Agenten",
+        "column": "KI-Agenten",
+        "on": "Aktiviert",
+        "off": "Deaktiviert",
+        "help": "Beim Aktivieren kann der Administrator des Mandanten den Voicebot unter KI-Konfiguration → Voicebot einschalten. Das Deaktivieren unterbricht keine laufenden Gespräche; neue gehen an menschliche Agenten.",
+        "confirmDisable": "KI-Agenten für den Mandanten „{{name}}“ deaktivieren? Laufende Gespräche werden nicht unterbrochen, neue gehen an menschliche Agenten. Die Voicebot-Konfiguration bleibt erhalten, der Administrator des Mandanten kann sie aber nicht ändern.",
+        "confirmDisableButton": "KI-Agenten deaktivieren",
+        "confirmKeepButton": "Aktiviert lassen"
+      },
       "addModal": {
         "title": "Neuer Tenant",
         "closeLabel": "Formular schließen",
@@ -2839,6 +3008,13 @@
       "etlJustNow": "gerade eben",
       "etlMinutesAgo": "vor {{ count }} Min.",
       "etlHoursAgo": "vor {{ count }} Std.",
+      "etlLivenessStale": "Keine Aktivität seit {{ minutes }} Min.",
+      "etlLivenessStaleUnknown": "Keine Aktivität",
+      "etlLivenessAnnounceStale": "Tabelle {{ table }}: Synchronisierung inaktiv",
+      "etlLivenessAnnounceError": "Tabelle {{ table }}: Synchronisierungsfehler",
+      "etlLivenessAnnounceOk": "Tabelle {{ table }}: Synchronisierung läuft wieder",
+      "etlLivenessAnnounceMany": "ETL-Status in {{ count }} Tabellen geändert",
+      "etlLivenessShowFull": "Vollständige Meldung anzeigen",
       "tenantsRankingTitle": "Mandanten-Ranking",
       "tenantsRankingLabel": "Mandanten-Ranking mit erweiterten Metriken",
       "colContactsToday": "Kontakte heute",
@@ -2922,7 +3098,8 @@
       "successCreate": "Benutzer wurde erstellt.",
       "successEdit": "Benutzer wurde aktualisiert.",
       "skillsLoadError": "Fähigkeitsvorschläge konnten nicht geladen werden. Fähigkeiten manuell eingeben und Enter drücken.",
-      "skillsEmpty": "Es sind noch keine Fähigkeiten definiert. Namen eingeben und Enter drücken."
+      "skillsEmpty": "Es sind noch keine Fähigkeiten definiert. Namen eingeben und Enter drücken.",
+      "skillsManualHint": "Fähigkeit eingeben und Enter drücken."
     }
   },
   "language": {
@@ -2951,27 +3128,31 @@
     "fieldDisposition": "Disposition",
     "fieldAgent": "Agent",
     "fieldNotes": "Notizen",
-    "sectionEmail": "E-Mail-Nachricht (EML)",
+    "sectionEmailConversation": "E-Mail-Korrespondenz",
+    "emailDirectionInbound": "Eingehend",
+    "emailDirectionOutbound": "Ausgehend",
+    "emailAttachments": "Anhänge ({{count}}):",
+    "errorEml": "Die EML-Datei dieser Nachricht konnte nicht heruntergeladen werden.",
+    "errorAttachment": "Der Anhang konnte nicht heruntergeladen werden. Bitte erneut versuchen.",
     "sectionRecording": "Gesprächsaufnahme",
     "downloadEml": "EML herunterladen",
     "loadRecording": "Aufnahme laden",
     "loadingEml": "EML-Datei wird heruntergeladen...",
     "loadingRecording": "Aufnahme wird geladen...",
     "errorFetchPrefix": "Konnte nicht abgerufen werden:",
-    "errorEmlSubject": "EML-Nachricht",
     "errorRecordingSubject": "Aufnahme",
     "retry": "Erneut versuchen",
     "linkExpires": "Link gültig bis:",
-    "downloadEmlBtn": "EML-Datei herunterladen",
-    "previewHtml": "HTML-Vorschau",
     "loadingPreview": "Vorschau wird geladen...",
     "errorPreviewText": "Vorschau konnte nicht geladen werden.",
-    "emailFrom": "Von:",
     "emailTo": "An:",
     "emailCc": "CC:",
     "emailSubject": "Betreff:",
-    "emailDate": "Datum:",
-    "emailEmpty": "Kein Nachrichteninhalt.",
+    "emailTruncated": "Angezeigt werden die neuesten {{shown}} von {{total}} Nachrichten; ältere Nachrichten werden nicht angezeigt.",
+    "emailNoMessages": "Dieser Kontakt enthält keine Nachrichten.",
+    "emailNoContent": "Diese Nachricht hat keinen Inhalt.",
+    "emailBodyFrame": "Nachrichteninhalt von {{sender}}, {{date}}",
+    "emlActionFor": "{{action}}: {{sender}}, {{date}}",
     "sectionEvents": "Kontaktverlauf",
     "noEvents": "Keine aufgezeichneten Phasen.",
     "eventInProgress": "laufend",
@@ -2995,6 +3176,16 @@
     "errorLoad": "Kontaktdetails konnten nicht geladen werden.",
     "errorRecording": "Aufnahme-URL konnte nicht geladen werden.",
     "errorEmailPreview": "E-Mail-Vorschau konnte nicht geladen werden.",
+    "sectionTranscript": "Transkript",
+    "transcriptSourceVOICEBOT": "Gespräch mit dem Bot",
+    "transcriptSourceRECORDING": "Transkript der Aufnahme",
+    "transcriptSpeakerBOT": "Bot",
+    "transcriptSpeakerCUSTOMER": "Kunde",
+    "loadingTranscript": "Transkript wird geladen...",
+    "transcriptContent": "Wortlaut des Transkripts",
+    "transcriptEmpty": "Kein Transkript — nach einem kürzlich beendeten Gespräch ist es eventuell noch nicht eingetroffen, oder es wurde nicht erstellt bzw. gelöscht.",
+    "transcriptForbidden": "Sie haben keine Berechtigung, das Transkript dieses Kontakts anzusehen.",
+    "errorTranscript": "Das Transkript konnte nicht geladen werden.",
     "loadingRelated": "Verknüpfte Kontakte werden geladen...",
     "callbackStatusLabels": {
       "PENDING": "Ausstehend",
@@ -3005,7 +3196,6 @@
     "channelLabels": {
       "PHONE": "Telefon",
       "EMAIL": "E-Mail",
-      "CHAT": "Chat",
       "SOCIAL": "Social"
     },
     "directionLabels": {
@@ -3071,14 +3261,255 @@
       "businessAccountIdLabel": "Business-Konto-ID",
       "fieldRequired": "Dieses Feld ist erforderlich.",
       "fieldTooLong": "Dieses Feld darf höchstens {{ max }} Zeichen enthalten.",
-      "showTokenLabel": "Token anzeigen",
-      "hideTokenLabel": "Token verbergen",
+      "appSecretLabel": "App Secret",
+      "verifyTokenLabel": "Verify-Token",
+      "secretConfigured": "Konfiguriert",
+      "secretNotConfigured": "Nicht konfiguriert",
+      "noAppSecretWarning": "Kein Secret für die Integration — Meta-Webhooks werden abgelehnt (403), sofern kein Secret auf Plattformebene konfiguriert ist.",
+      "webhookSecrets": "Webhook-Secrets",
+      "webhookSecretsTitle": "Webhook-Secrets — {{ platform }}",
+      "webhookSecretsIntro": "Werte werden verschlüsselt gespeichert und nie wieder angezeigt. Lassen Sie ein Feld leer, um den gespeicherten Wert beizubehalten.",
+      "webhookUrlLabel": "Webhook-URL",
+      "webhookUrlHint": "Fügen Sie diese URL in der Meta-for-Developers-Konsole als Callback-URL ein und tragen Sie den Verify-Token im gleichnamigen Feld ein. Die URL muss öffentlich und per HTTPS erreichbar sein — Meta akzeptiert keine lokalen oder HTTP-Adressen.",
+      "copyUrl": "Kopieren",
+      "urlCopiedShort": "Kopiert",
+      "urlCopied": "Webhook-URL in die Zwischenablage kopiert.",
+      "urlCopyFailed": "URL konnte nicht kopiert werden. Markieren und manuell kopieren.",
+      "appSecretHint": "App Secret der Meta-App zur Signaturprüfung (X-Hub-Signature-256). Max. 512 Zeichen.",
+      "verifyTokenHint": "Beliebige Zeichenfolge; derselbe Wert wird in der Meta-Konsole eingetragen. Max. 512 Zeichen.",
+      "appSecretHintConnect": "App Secret der Meta-App (Signaturprüfung des Webhooks). Kann auch später über „Webhook-Secrets“ gesetzt werden.",
+      "verifyTokenHintConnect": "Verifizierungstoken des Webhooks, der auch in der Meta-Konsole eingetragen wird. Kann auch später gesetzt werden.",
+      "secretKeepPlaceholder": "Gespeichert — zum Ersetzen eingeben",
+      "secretEmptyPlaceholder": "Nicht gesetzt",
+      "toggleSecretVisibility": "{{ field }} anzeigen",
+      "secretTrimHint": "Leerzeichen am Anfang und Ende werden entfernt.",
+      "secretWhitespaceOnly": "Nur Leerzeichen — das Feld gilt als leer (keine Änderung).",
+      "secretClear": "Gespeichertes Secret entfernen",
+      "secretClearNotice": "Der gespeicherte Wert wird beim Speichern entfernt.",
+      "savingSecrets": "Speichern...",
+      "errorSecrets": "Webhook-Secrets konnten nicht gespeichert werden.",
+      "successSecrets": "Webhook-Secrets gespeichert.",
       "webhookStatus": {
         "ACTIVE": "Aktiv",
         "INACTIVE": "Inaktiv",
         "ERROR": "Fehler",
         "EXPIRED_TOKEN": "Token abgelaufen"
       }
+    }
+  },
+  "voicebotConfig": {
+    "title": "Voicebot",
+    "subtitle": "Verbindung zu Ihrem ElevenLabs-Sprachagenten, Geheimnisse und Limit der vom Bot geführten Gespräche in Ihrer Organisation.",
+    "responsibility": "Ihre Organisation ist dafür verantwortlich, Anrufer darüber zu informieren, dass sie mit einem KI-Assistenten sprechen und dass das Gespräch aufgezeichnet werden kann.",
+    "statusLabel": "Status",
+    "status": {
+      "NOT_CONFIGURED": "Nicht konfiguriert",
+      "INCOMPLETE": "Konfiguration unvollständig",
+      "DISABLED": "Deaktiviert",
+      "NOT_ALLOWED": "Nicht berechtigt",
+      "ACTIVE": "Aktiv"
+    },
+    "loading": "Voicebot-Konfiguration wird geladen",
+    "loadError": "Die Voicebot-Konfiguration konnte nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "reload": "Neu laden",
+    "saved": "Voicebot-Konfiguration gespeichert.",
+    "save": "Konfiguration speichern",
+    "saving": "Wird gespeichert...",
+    "copy": "Kopieren",
+    "copyNamed": "Kopieren: {{label}}",
+    "copied": "In die Zwischenablage kopiert.",
+    "copiedNamed": "Kopiert: {{label}}.",
+    "copyFailed": "Kopieren fehlgeschlagen. Markieren Sie den Wert und kopieren Sie ihn manuell.",
+    "stateSet": "Gesetzt",
+    "stateNotSet": "Nicht gesetzt",
+    "warningsTitle": "Erfordert Aufmerksamkeit",
+    "warnings": {
+      "AGENT_ID_MISSING": "Die ElevenLabs-Agenten-ID fehlt.",
+      "API_KEY_MISSING": "Der ElevenLabs-API-Schlüssel fehlt.",
+      "TOOL_SECRET_MISSING": "Das Tool-Geheimnis fehlt. Erzeugen Sie es im Abschnitt Geheimnisse.",
+      "WEBHOOK_SECRET_MISSING": "Das Post-Call-Webhook-Geheimnis fehlt. Der Bot funktioniert, aber Gesprächstranskripte werden abgelehnt.",
+      "BOT_PAUSED": "Das Gesprächslimit beträgt 0: Der Bot ist angehalten, alle Gespräche gehen an Agenten.",
+      "BASE_URL_NOT_CONFIGURED": "Die öffentliche Adresse der Anwendung ist nicht gesetzt, daher sind die Werte für ElevenLabs nicht verfügbar. Wenden Sie sich an Ihren Anbieter.",
+      "AI_AGENTS_NOT_ALLOWED": "KI-Agenten sind für Ihre Organisation nicht aktiviert.",
+      "unknown": "Warnung: {{code}}."
+    },
+    "notAllowed": {
+      "title": "KI-Agenten sind für Ihre Organisation nicht aktiviert",
+      "body": "Wenden Sie sich an Ihren Anbieter, um diese Funktion freizuschalten. Bis dahin ist das Formular schreibgeschützt, Geheimnisse sind ausgeblendet und Gespräche gehen an Agenten."
+    },
+    "empty": {
+      "title": "Der Voicebot ist noch nicht konfiguriert",
+      "body": "Tragen Sie die ElevenLabs-Verbindung ein, legen Sie das Gesprächslimit fest und speichern Sie. Erzeugen Sie danach das Tool-Geheimnis und aktivieren Sie erst dann den Voicebot."
+    },
+    "banner": {
+      "conflict": "Die Konfiguration wurde von jemand anderem geändert. Laden Sie sie neu, um fremde Änderungen nicht zu überschreiben (Ihre nicht gespeicherten Änderungen im Formular gehen verloren).",
+      "notAllowed": "KI-Agenten sind für Ihre Organisation nicht aktiviert, daher kann der Voicebot nicht aktiviert werden. Laden Sie die Seite neu, um die Berechtigung zu aktualisieren.",
+      "incomplete": "Der Voicebot kann nicht aktiviert werden: Tragen Sie Agenten-ID und API-Schlüssel ein und erzeugen Sie das Tool-Geheimnis.",
+      "validation": "Korrigieren Sie die markierten Felder und versuchen Sie es erneut.",
+      "forbidden": "Sie dürfen die Voicebot-Konfiguration nicht ändern.",
+      "network": "Keine Verbindung zum Server. Prüfen Sie Ihr Netzwerk und versuchen Sie es erneut.",
+      "generic": "Der Vorgang ist fehlgeschlagen. Versuchen Sie es gleich noch einmal.",
+      "rateLimited": "Zu viele Rotationen des Geheimnisses. Versuchen Sie es in etwa {{minutes}} Min. erneut."
+    },
+    "enable": {
+      "title": "Bearbeitung durch den Voicebot",
+      "label": "Gespräche vom Voicebot bearbeiten lassen",
+      "hint": "Wenn ausgeschaltet, gehen neue Gespräche an Agenten. Laufende Gespräche werden nicht unterbrochen. Das Aktivieren erfordert Agenten-ID, API-Schlüssel und ein erzeugtes Tool-Geheimnis (Abschnitt Geheimnisse unten)."
+    },
+    "connection": {
+      "title": "Verbindung zu ElevenLabs",
+      "region": "Region des ElevenLabs-Kontos",
+      "regionHint": "Der API-Schlüssel ist an die Region gebunden: Ein Schlüssel aus einer anderen Region funktioniert nicht.",
+      "regionEnterprise": "Andere Regionen als US erfordern ein ElevenLabs-Enterprise-Konto.",
+      "regions": {
+        "US": "US (Standard)",
+        "EU": "EU",
+        "IN": "IN",
+        "SG": "SG"
+      },
+      "agentId": "Agenten-ID",
+      "apiKey": "API-Schlüssel",
+      "apiKeyKeepHint": "Leer lassen, um den gespeicherten Schlüssel zu behalten. Geben Sie einen neuen Schlüssel ein, um ihn zu ersetzen.",
+      "apiKeyNewHint": "Fügen Sie den API-Schlüssel aus ElevenLabs ein. Nach dem Speichern kann er nicht mehr gelesen werden.",
+      "apiKeyPermissions": "Der Schlüssel sollte Lese- und Schreibrechte für Agenten (convai) haben.",
+      "regionUnknown": "Die gespeicherte Region steht nicht in der Liste bekannter Regionen. Sie bleibt unverändert, bis Sie sie ändern.",
+      "apiKeyRegionHint": "Region geändert: Geben Sie einen API-Schlüssel der neuen Region ein. Der gespeicherte Schlüssel wird nie an eine andere Region gesendet."
+    },
+    "limit": {
+      "title": "Limit paralleler Gespräche",
+      "mode": "Wie viele Gespräche der Bot gleichzeitig führen darf",
+      "modeLimit": "Gesprächslimit",
+      "modeUnlimited": "Kein Limit",
+      "value": "Maximale Anzahl gleichzeitiger Gespräche (0-{{max}})",
+      "hint": "Über dem Limit gelangt der Anrufer mit einer kurzen Ansage in die Warteschlange. Eine Änderung wirkt innerhalb weniger Minuten und unterbricht laufende Gespräche nicht.",
+      "paused": "Bot angehalten: Alle Gespräche gehen an Agenten.",
+      "unlimitedHint": "Kein Limit der Organisation. Eine eventuelle Obergrenze der Plattform gilt weiterhin.",
+      "effective": "Es gilt ein niedrigeres Plattformlimit: {{limit}} gleichzeitige Gespräche."
+    },
+    "errors": {
+      "required": "Dieses Feld ist erforderlich.",
+      "agentId": "Agent-ID: nur Buchstaben (ohne Umlaute), Ziffern, „_“ und „-“, höchstens 100 Zeichen.",
+      "apiKey": "API-Schlüssel: bis zu 512 Zeichen, ohne Leerzeichen und Nicht-ASCII-Zeichen.",
+      "limit": "Geben Sie eine ganze Zahl von 0 bis {{max}} ein.",
+      "server": {
+        "region": "Wählen Sie eine Region aus der Liste.",
+        "agentId": "Der Server hat die Agenten-ID abgelehnt.",
+        "apiKey": "Der Server hat den API-Schlüssel abgelehnt.",
+        "maxConcurrentCalls": "Der Server hat das Limit abgelehnt: Geben Sie eine Zahl von 0 bis 1000 ein oder wählen Sie „Kein Limit“."
+      },
+      "apiKeyRegion": "Geben Sie nach dem Regionswechsel einen API-Schlüssel dieser Region ein."
+    },
+    "secrets": {
+      "title": "Geheimnisse",
+      "toolTitle": "Tool-Geheimnis",
+      "toolHint": "ElevenLabs sendet es in einem Header, wenn ein Gespräch an einen Agenten übergeben wird. Der Server erzeugt es und zeigt es nur einmal an.",
+      "rotatedAt": "Letzte Rotation: {{date}}",
+      "previousUntil": "Das vorherige Geheimnis funktioniert noch bis {{until}}.",
+      "endPrevious": "Jetzt beenden",
+      "endPreviousConfirm": "Das vorherige Geheimnis funktioniert innerhalb weniger Minuten auf allen Servern nicht mehr. Wenn der ElevenLabs-Agent es noch verwendet, werden Gesprächsübergaben abgelehnt. Beenden?",
+      "previousEnded": "Das vorherige Geheimnis wurde deaktiviert.",
+      "generate": "Geheimnis erzeugen",
+      "rotate": "Neues Geheimnis erzeugen",
+      "rotateConfirm": "Das neue Geheimnis wird nur einmal angezeigt. Das aktuelle funktioniert noch während eines Übergangsfensters (die Frist sehen Sie nach dem Erzeugen), danach muss ElevenLabs das neue verwenden. Neues Geheimnis erzeugen?",
+      "rotateConfirmAction": "Erzeugen",
+      "webhookTitle": "Post-Call-Webhook-Geheimnis",
+      "webhookLabel": "Webhook-Geheimnis aus ElevenLabs",
+      "webhookLabelReplace": "Neues Webhook-Geheimnis (ersetzt das gespeicherte)",
+      "webhookHint": "Fügen Sie das Geheimnis des in ElevenLabs erstellten Webhooks ein. Nach dem Speichern kann es nicht mehr gelesen werden.",
+      "webhookInvalid": "Geben Sie das Geheimnis ein (bis zu 512 Zeichen, keine Steuerzeichen).",
+      "webhookSave": "Webhook-Geheimnis speichern",
+      "webhookClear": "Geheimnis entfernen",
+      "webhookClearConfirm": "Ohne Webhook-Geheimnis werden Gesprächstranskripte abgelehnt. Geheimnis entfernen?",
+      "webhookSaved": "Webhook-Geheimnis gespeichert.",
+      "webhookCleared": "Webhook-Geheimnis entfernt.",
+      "rotateConfirmPrevious": "Das vorherige Geheimnis funktioniert noch. Eine neue Rotation macht es innerhalb weniger Minuten auf allen Servern ungültig, daher muss ElevenLabs das neue Geheimnis verwenden. Das neue Geheimnis wird nur einmal angezeigt. Erzeugen?",
+      "rotateAvailable": "Sie können das Geheimnis erneut erzeugen."
+    },
+    "secretDialog": {
+      "title": "Neues Tool-Geheimnis",
+      "warning": "Kopieren Sie dieses Geheimnis jetzt. Nach dem Schließen des Fensters kann es weder gelesen noch wiederhergestellt werden, und die Esc-Taste schließt es nicht. Speichern Sie es in ElevenLabs, bevor Sie das Fenster schließen. Nach dem Kopieren bleibt das Geheimnis auch in der Systemzwischenablage, leeren Sie sie danach.",
+      "valueLabel": "Tool-Geheimnis",
+      "headerHint": "Fügen Sie es in ElevenLabs als Wert des Headers {{header}} ein.",
+      "previousHint": "Das vorherige Geheimnis funktioniert noch bis {{until}}.",
+      "done": "Ich habe das Geheimnis kopiert, schließen"
+    },
+    "paste": {
+      "title": "Werte zum Einfügen in ElevenLabs",
+      "intro": "Fügen Sie diese Werte in die Agentenkonfiguration in Ihrem ElevenLabs-Workspace ein.",
+      "toolUrl": "Tool-URL (Übergabe an einen Agenten)",
+      "saveDataUrl": "URL des Tools save_data (Daten während des Gesprächs speichern)",
+      "header": "Name des Geheimnis-Headers",
+      "sessionVar": "Variable für das Sitzungstoken",
+      "postCallUrl": "URL des Post-Call-Webhooks",
+      "urlsMissing": "Die Adressen sind nicht verfügbar, weil die öffentliche Adresse der Anwendung nicht gesetzt ist. Wenden Sie sich an Ihren Anbieter.",
+      "webhookInstruction": "Erstellen Sie in Ihrem ElevenLabs-Workspace einen Post-Call-Webhook, weisen Sie ihn dem Agenten zu und fügen Sie sein Geheimnis im Abschnitt Geheimnisse ein. Jede Organisation hat einen eigenen Agenten und einen eigenen Webhook.",
+      "urlRowMissing": "Adresse nicht verfügbar: Die öffentliche Adresse der Anwendung ist nicht gesetzt. Wenden Sie sich an Ihren Anbieter."
+    },
+    "danger": {
+      "title": "Konfiguration löschen",
+      "hint": "Entfernt die Verbindung und alle Geheimnisse. Gespräche gehen an Agenten.",
+      "delete": "Voicebot-Konfiguration löschen",
+      "confirm": "Voicebot-Konfiguration samt API-Schlüssel und Geheimnissen löschen? Dies kann nicht rückgängig gemacht werden.",
+      "deleted": "Voicebot-Konfiguration gelöscht."
+    },
+    "test": {
+      "action": "Verbindung testen",
+      "running": "Test läuft...",
+      "hint": "Prüft Schlüssel und Agent, auch noch nicht gespeicherte Werte. Es wird kein Gespräch geführt, es entstehen keine Kosten und nichts wird gespeichert.",
+      "success": "Die Verbindung funktioniert: Der Schlüssel hat Zugriff auf den Agenten.",
+      "warningsTitle": "Die Verbindung funktioniert, prüfen Sie aber diese Einstellungen in ElevenLabs",
+      "warnings": {
+        "BURST_ENABLED": "Beim Agenten ist Bursting aktiviert: Gespräche über dem Tariflimit kosten doppelt so viel.",
+        "QUEUEING_ENABLED": "Beim Agenten ist die ElevenLabs-Warteschlange aktiviert. Wir empfehlen, sie auszuschalten: Anrufer sollen in der Warteschlange Ihrer Mitarbeiter warten.",
+        "AGENT_LIMIT_BELOW_OURS": "Das Gesprächslimit des Agenten in ElevenLabs ist niedriger als das hier gespeicherte Limit.",
+        "NO_POST_CALL_WEBHOOK": "Der Agent hat keinen Post-Call-Webhook: Transkripte werden nicht gespeichert.",
+        "TRANSCRIPT_EVENT_MISSING": "Der Post-Call-Webhook sendet kein Transkript-Ereignis: Transkripte werden nicht gespeichert.",
+        "unknown": "Weitere Warnung von ElevenLabs ({{code}}). Prüfen Sie die Konfiguration des Agenten."
+      },
+      "errors": {
+        "NOT_CONFIGURED": "Agent-ID und API-Schlüssel fehlen.",
+        "missingApiKey": "Der API-Schlüssel fehlt. Geben Sie nach einem Regionswechsel einen Schlüssel der neuen Region ein.",
+        "missingAgentId": "Die Agent-ID fehlt.",
+        "UNAUTHORIZED": "ElevenLabs hat den API-Schlüssel abgelehnt. Prüfen Sie Schlüssel, Berechtigungen (Agenten, convai) und die ausgewählte Region.",
+        "AGENT_NOT_FOUND": "In der ausgewählten Region gibt es keinen Agenten mit dieser ID.",
+        "RATE_LIMITED": "ElevenLabs begrenzt die Anfragen. Versuchen Sie es gleich erneut.",
+        "TIMEOUT": "ElevenLabs hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.",
+        "UNREACHABLE": "Keine Verbindung zu ElevenLabs. Versuchen Sie es später erneut.",
+        "UNKNOWN": "Der Test ist aus unbekanntem Grund fehlgeschlagen. Versuchen Sie es erneut."
+      },
+      "request": {
+        "network": "Test nicht ausgeführt: keine Verbindung zum Server.",
+        "rateLimited": "Zu viele Tests. Versuchen Sie es in etwa {{seconds}} s erneut.",
+        "forbidden": "Test nicht ausgeführt: fehlende Berechtigung.",
+        "validation": "Test nicht ausgeführt: Korrigieren Sie die markierten Felder.",
+        "generic": "Der Test konnte nicht ausgeführt werden. Versuchen Sie es erneut."
+      },
+      "available": "Sie können die Verbindung wieder testen."
+    },
+    "usage": {
+      "title": "Auslastung",
+      "refresh": "Aktualisieren",
+      "refreshed": "Auslastungsdaten aktualisiert.",
+      "loading": "Auslastung wird geladen",
+      "loadError": "Auslastungsdaten konnten nicht geladen werden.",
+      "stale": "Aktualisierung fehlgeschlagen. Es werden die zuletzt empfangenen Daten angezeigt.",
+      "unavailable": "Auslastungsdaten sind vorübergehend nicht verfügbar.",
+      "notAllowed": "Auslastungsdaten sind nicht verfügbar, weil KI-Agenten für Ihre Organisation nicht aktiviert sind.",
+      "active": "Aktive Bot-Gespräche",
+      "ofLimit": "{{active}} von {{limit}}",
+      "ourLimit": "Limit Ihrer Organisation",
+      "unlimited": "Kein Organisationslimit",
+      "paused": "Bot pausiert (Limit 0)",
+      "notConfigured": "Nicht konfiguriert",
+      "skippedToday": "Wegen Limit weitergeleitet: heute",
+      "skippedWeek": "Wegen Limit weitergeleitet: 7 Tage",
+      "provider": "Auf Seite von ElevenLabs",
+      "providerNote": "Richtwert",
+      "ceilingReached": "Das plattformweite Limit ist erreicht: Neue Gespräche können an Ihre Mitarbeiter gehen.",
+      "platformDisabled": "Der Voicebot ist vorübergehend auf der gesamten Plattform deaktiviert.",
+      "botDisabled": "Der Voicebot ist ausgeschaltet: Gespräche gehen an Ihre Mitarbeiter.",
+      "updatedAt": "Stand {{time}}. Tage werden nach UTC gezählt."
     }
   }
 }

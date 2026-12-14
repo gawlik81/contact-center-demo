@@ -1,4 +1,4 @@
-export type ContactType = 'PHONE' | 'CHAT' | 'EMAIL' | 'SOCIAL';
+export type ContactType = 'PHONE' | 'EMAIL' | 'SOCIAL';
 export type ContactTabStatus = 'ACTIVE' | 'HOLD' | 'WRAPPING';
 export type CallDirection = 'INBOUND' | 'OUTBOUND';
 
@@ -24,7 +24,7 @@ export interface ContactTab {
   status: ContactTabStatus;
   isActive: boolean;
   startedAt: Date;
-  /** Only set for PHONE tabs; undefined for CHAT/EMAIL */
+  /** Only set for PHONE tabs; undefined for EMAIL/SOCIAL */
   direction?: CallDirection;
   /** Customer UUID – propagated from ContactAssignedPayload when available */
   customerId?: string;
@@ -37,4 +37,9 @@ export interface ContactTab {
   originalContactId?: string;
   /** Epoch ms when the tab entered WRAPPING (ACW); the ACW timer is derived from it. */
   wrappingSince?: number;
+  /**
+   * PHONE card restored after a page reload while the call was still in progress: the browser leg
+   * of the call (WebRTC) cannot be restored, so the card explains it instead of showing controls.
+   */
+  callNotRestored?: boolean;
 }

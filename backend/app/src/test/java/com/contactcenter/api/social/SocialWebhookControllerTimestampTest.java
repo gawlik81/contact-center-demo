@@ -1,9 +1,10 @@
 package com.contactcenter.api.social;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.social.IncomingSocialMessage;
 import com.contactcenter.domain.social.SocialMessagePublisher;
 import com.contactcenter.domain.social.SocialPlatform;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -33,7 +34,14 @@ import static org.mockito.Mockito.verify;
 @DisplayName("SocialWebhookController – deterministyczny sentAt dla FB/IG z payloadu (BE-132)")
 class SocialWebhookControllerTimestampTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
+
+    /** BE-299: signature checks are covered by SocialWebhookAuthMvcTest (package domain.social); here they are off. */
+    private static com.contactcenter.domain.social.SocialWebhookAuthService authDisabled() {
+        var auth = mock(com.contactcenter.domain.social.SocialWebhookAuthService.class);
+        org.mockito.Mockito.when(auth.isValidationEnabled()).thenReturn(false);
+        return auth;
+    }
 
     // =========================================================================
     // Facebook
@@ -43,17 +51,17 @@ class SocialWebhookControllerTimestampTest {
     @DisplayName("Facebook: redelivery IDENTYCZNEGO payloadu -> IncomingSocialMessage.sentAt IDENTYCZNY przy obu dostawach")
     void facebook_redeliveryOfSamePayload_producesIdenticalSentAt() {
         SocialMessagePublisher publisher = mock(SocialMessagePublisher.class);
-        SocialWebhookController controller = new SocialWebhookController(publisher, objectMapper);
+        SocialWebhookController controller = new SocialWebhookController(publisher, objectMapper, authDisabled());
 
         long eventTimestampMillis = 1_729_000_000_000L; // czas zdarzenia ustalony przez Meta
         String payload = facebookPayload("mid-fb-redelivery-1", eventTimestampMillis);
 
         // Pierwsza dostawa
-        controller.handleFacebookWebhook(payload);
+        controller.handleFacebookWebhook(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
         // "Redelivery" tego samego zdarzenia -- platforma wysyła DOKŁADNIE ten sam payload ponownie,
         // niezależnie od tego, kiedy faktycznie doszło do ponownej dostawy (wall-clock różny, ale tu
         // nie ma to znaczenia -- testujemy wartość pola, nie czas testu).
-        controller.handleFacebookWebhook(payload);
+        controller.handleFacebookWebhook(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
 
         ArgumentCaptor<IncomingSocialMessage> captor = ArgumentCaptor.forClass(IncomingSocialMessage.class);
         verify(publisher, times(2)).publish(captor.capture());
@@ -71,7 +79,7 @@ class SocialWebhookControllerTimestampTest {
     @DisplayName("Facebook: brak pola timestamp w zdarzeniu -> fallback Instant.now() (udokumentowane ograniczenie)")
     void facebook_missingTimestamp_fallsBackToNow() {
         SocialMessagePublisher publisher = mock(SocialMessagePublisher.class);
-        SocialWebhookController controller = new SocialWebhookController(publisher, objectMapper);
+        SocialWebhookController controller = new SocialWebhookController(publisher, objectMapper, authDisabled());
 
         String payload = """
                 {
@@ -87,7 +95,7 @@ class SocialWebhookControllerTimestampTest {
                 """;
 
         Instant before = Instant.now();
-        controller.handleFacebookWebhook(payload);
+        controller.handleFacebookWebhook(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
         Instant after = Instant.now();
 
         ArgumentCaptor<IncomingSocialMessage> captor = ArgumentCaptor.forClass(IncomingSocialMessage.class);
@@ -105,7 +113,7 @@ class SocialWebhookControllerTimestampTest {
     @DisplayName("Instagram: redelivery IDENTYCZNEGO payloadu -> IncomingSocialMessage.sentAt IDENTYCZNY przy obu dostawach")
     void instagram_redeliveryOfSamePayload_producesIdenticalSentAt() {
         SocialMessagePublisher publisher = mock(SocialMessagePublisher.class);
-        SocialWebhookController controller = new SocialWebhookController(publisher, objectMapper);
+        SocialWebhookController controller = new SocialWebhookController(publisher, objectMapper, authDisabled());
 
         long eventTimestampMillis = 1_729_100_000_000L;
         String payload = """
@@ -122,8 +130,8 @@ class SocialWebhookControllerTimestampTest {
                 }
                 """.formatted(eventTimestampMillis);
 
-        controller.handleInstagramWebhook(payload);
-        controller.handleInstagramWebhook(payload);
+        controller.handleInstagramWebhook(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
+        controller.handleInstagramWebhook(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
 
         ArgumentCaptor<IncomingSocialMessage> captor = ArgumentCaptor.forClass(IncomingSocialMessage.class);
         verify(publisher, times(2)).publish(captor.capture());
@@ -142,7 +150,7 @@ class SocialWebhookControllerTimestampTest {
     @DisplayName("WhatsApp: bez regresji -- timestamp w SEKUNDACH (nie milisekundach jak FB/IG)")
     void whatsapp_timestampInSeconds_unaffectedByFbIgFix() {
         SocialMessagePublisher publisher = mock(SocialMessagePublisher.class);
-        SocialWebhookController controller = new SocialWebhookController(publisher, objectMapper);
+        SocialWebhookController controller = new SocialWebhookController(publisher, objectMapper, authDisabled());
 
         long timestampSeconds = 1_729_000_000L;
         String payload = """
@@ -165,7 +173,7 @@ class SocialWebhookControllerTimestampTest {
                 }
                 """.formatted(timestampSeconds);
 
-        controller.handleWhatsAppWebhook(payload);
+        controller.handleWhatsAppWebhook(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
 
         ArgumentCaptor<IncomingSocialMessage> captor = ArgumentCaptor.forClass(IncomingSocialMessage.class);
         verify(publisher).publish(captor.capture());

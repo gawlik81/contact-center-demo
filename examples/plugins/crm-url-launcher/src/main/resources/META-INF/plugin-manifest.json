@@ -1,7 +1,7 @@
 {
   "pluginKey": "crm-url-launcher",
   "displayName": "CRM URL Launcher",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "vendor": "Acme Sp. z o.o.",
   "vendorContact": "support@acme.example",
   "sdkVersion": "1.x",
@@ -16,5 +16,5 @@
       "sandbox": "allow-scripts allow-forms"
     }
   ],
-  "checksumSha256": "f5cbf1cc2744e999d3c44a78fc511c301f796541df2ef5ce02fdb502d34d17ec"
+  "checksumSha256": "a3a8024f90256de16cca79e817367a6bdb9624a710ccfd48a48afe9bcc6b42e0"
 }

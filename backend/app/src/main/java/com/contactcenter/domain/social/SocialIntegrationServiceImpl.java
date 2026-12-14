@@ -4,9 +4,11 @@ import com.contactcenter.api.social.dto.SocialIntegrationDto;
 import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.domain.audit.AuditLogService;
 import com.contactcenter.domain.exception.ConflictException;
+import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.security.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -53,7 +55,9 @@ class SocialIntegrationServiceImpl implements SocialIntegrationService {
             String displayName,
             String accessToken,
             Instant expiresAt,
-            String platformConfig) {
+            String platformConfig,
+            String appSecret,
+            String verifyToken) {
 
         UUID tenantId = TenantContext.getTenantId();
 
@@ -104,6 +108,8 @@ class SocialIntegrationServiceImpl implements SocialIntegrationService {
             integration.setPlatformConfig(platformConfig);
         }
 
+        applyWebhookSecrets(integration, appSecret, verifyToken);
+
         SocialIntegration saved = repository.save(integration);
 
         // Audit log
@@ -125,6 +131,48 @@ class SocialIntegrationServiceImpl implements SocialIntegrationService {
                 isNew ? "Nowa" : "Zaktualizowana",
                 saved.getIntegrationId(), platform, pageId, tenantId);
 
+        return toDto(saved);
+    }
+
+    /** null = unchanged, empty = cleared, otherwise encrypted (AES-256-GCM, same scheme as the access token). */
+    private void applyWebhookSecrets(SocialIntegration integration, String appSecret, String verifyToken) {
+        if (appSecret != null) {
+            integration.setAppSecretEncrypted(appSecret.isEmpty() ? null : encryptionService.encrypt(appSecret));
+        }
+        if (verifyToken != null) {
+            integration.setVerifyTokenEncrypted(verifyToken.isEmpty() ? null : encryptionService.encrypt(verifyToken));
+        }
+    }
+
+    @Override
+    @Transactional
+    public SocialIntegrationDto updateWebhookSecrets(UUID integrationId, String appSecret, String verifyToken) {
+        UUID tenantId = TenantContext.getTenantId();
+
+        SocialIntegration integration = repository
+                .findByTenantIdAndIntegrationId(tenantId, integrationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Integracja nie istnieje: " + integrationId));
+
+        applyWebhookSecrets(integration, appSecret, verifyToken);
+
+        SocialIntegration saved = repository.save(integration);
+
+        // Audit: only WHICH fields changed - never the values.
+        auditLogService.publishAuditEvent(new AuditLogEvent(
+                tenantId,
+                TenantContext.getUserId(),
+                "SOCIAL_INTEGRATION_WEBHOOK_SECRETS_UPDATED",
+                ENTITY_TYPE,
+                saved.getIntegrationId(),
+                null,
+                String.format("{\"appSecretChanged\":%s,\"verifyTokenChanged\":%s}",
+                        appSecret != null, verifyToken != null),
+                null,
+                null,
+                Instant.now()
+        ));
+        log.info("[SocialIntegration] Zaktualizowano sekrety webhooka: integrationId={}, appSecretChanged={}, "
+                + "verifyTokenChanged={}, tenant={}", integrationId, appSecret != null, verifyToken != null, tenantId);
         return toDto(saved);
     }
 
@@ -247,6 +295,9 @@ class SocialIntegrationServiceImpl implements SocialIntegrationService {
      * <p>WhatsApp: tokeny nie wygasają – pomijane (tokenExpiresAt = null).
      * Facebook / Instagram: wykonywane long-lived token exchange przez Graph API.
      */
+    @SchedulerLock(name = "SocialIntegrationServiceImpl_refreshExpiringTokens",
+            lockAtMostFor = "PT2H",
+            lockAtLeastFor = "PT45M")
     @Scheduled(fixedDelay = 3_600_000)
     public void refreshExpiringTokens() {
         Instant threshold = Instant.now().plus(REFRESH_THRESHOLD_HOURS, ChronoUnit.HOURS);
@@ -451,7 +502,9 @@ class SocialIntegrationServiceImpl implements SocialIntegrationService {
                 entity.getTokenExpiresAt(),
                 entity.getWebhookUrl(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt()
+                entity.getUpdatedAt(),
+                entity.getAppSecretEncrypted() != null && entity.getAppSecretEncrypted().length > 0,
+                entity.getVerifyTokenEncrypted() != null && entity.getVerifyTokenEncrypted().length > 0
         );
     }
 }

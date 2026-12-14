@@ -1,10 +1,12 @@
 package com.contactcenter.domain.contact;
 
 import com.contactcenter.api.PagedResponse;
+import com.contactcenter.api.contact.dto.ActiveContactResponse;
 import com.contactcenter.api.contact.dto.ContactEventResponse;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.api.contact.dto.ContactTranscriptionResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.api.contact.dto.DispositionRequest;
 import com.contactcenter.api.contact.dto.EmailPreviewResponse;
@@ -21,7 +23,9 @@ import jakarta.persistence.EntityNotFoundException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -176,7 +180,7 @@ public interface ContactService {
      * Przełącza kontakt ze statusu ASSIGNED na ACTIVE.
      *
      * <p>Wywoływany przez agenta bezpośrednio po otwarciu zakładki z kontaktem
-     * asynchronicznym (EMAIL, CHAT). Informuje {@link ContactAssignmentMonitor},
+     * asynchronicznym (EMAIL, SOCIAL). Informuje {@link ContactAssignmentMonitor},
      * że kontakt został odebrany i nie wymaga ponownego wysyłania CONTACT_ASSIGNED.
      *
      * <p>Operacja jest idempotentna – jeśli kontakt jest już ACTIVE, zwraca go bez
@@ -193,7 +197,7 @@ public interface ContactService {
     ContactResponse acceptContact(UUID contactId, UUID tenantId, UUID agentId);
 
     /**
-     * Porzuca kontakt EMAIL/CHAT przez agenta (bez wysyłania odpowiedzi).
+     * Porzuca kontakt asynchroniczny (EMAIL/SOCIAL) przez agenta (bez wysyłania odpowiedzi).
      *
      * <p>Wywoływany gdy agent klika "Anuluj" w zakładce emaila. Ustawia status
      * kontaktu na ABANDONED i zamyka zakładkę po stronie frontendu.
@@ -211,7 +215,7 @@ public interface ContactService {
     ContactResponse abandonContact(UUID contactId, UUID tenantId, UUID agentId);
 
     /**
-     * Returns an async contact (EMAIL / CHAT / SOCIAL_*) held by the agent back to the queue (BE-160).
+     * Returns an async contact (EMAIL / SOCIAL_*) held by the agent back to the queue (BE-160).
      *
      * <p>Unlike {@link #abandonContact} this is NOT terminal: the contact goes back to {@code QUEUED}
      * with {@code agent_id} cleared, the AGENT stage is closed, a new QUEUE stage is opened and
@@ -265,18 +269,33 @@ public interface ContactService {
                                                  UUID userId, boolean isAgent);
 
     /**
-     * Pobiera podgląd wiadomości email powiązanej z kontaktem.
+     * Pobiera podgląd CAŁEJ rozmowy e-mail kontaktu: wiadomości chronologicznie (najstarsza pierwsza, limit 100
+     * najnowszych), licznik i flaga ucięcia.
      *
-     * <p>Kontakt musi być kanałem EMAIL. Pobiera pierwszą wiadomość posortowaną
-     * malejąco po {@code received_at} z tabeli {@code email_message}.
+     * <p>Kontakt musi być kanałem EMAIL. AGENT może przeglądać tylko własne kontakty (jak {@link #getRecordingUrl});
+     * brak {@code agentId} na kontakcie (w kolejce) jest dozwolony.
      *
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta z TenantContext
-     * @return DTO z nagłówkami i treścią wiadomości
-     * @throws ResponseStatusException HTTP 400 gdy kontakt nie jest kanałem EMAIL;
-     *                                 HTTP 404 gdy kontakt nie istnieje lub brak wiadomości email
+     * @param userId    UUID zalogowanego użytkownika (weryfikacja dla AGENT)
+     * @param isAgent   true gdy zalogowany użytkownik jest AGENT
+     * @return DTO z listą wiadomości
+     * @throws ResponseStatusException   HTTP 400 gdy kontakt nie jest kanałem EMAIL;
+     *                                   HTTP 404 gdy kontakt nie istnieje lub brak wiadomości email
+     * @throws InvalidOperationException HTTP 409 gdy AGENT próbuje podejrzeć cudzy kontakt
      */
-    EmailPreviewResponse getEmailPreview(UUID contactId, UUID tenantId);
+    EmailPreviewResponse getEmailPreview(UUID contactId, UUID tenantId, UUID userId, boolean isAgent);
+
+    /**
+     * Presigned URL do archiwum EML JEDNEJ wiadomości kontaktu (TTL jak {@link #getRecordingUrl}).
+     *
+     * @throws ResponseStatusException   HTTP 400 gdy kontakt nie jest kanałem EMAIL;
+     *                                   HTTP 404 gdy wiadomość nie należy do kontaktu/tenanta albo nie ma EML;
+     *                                   HTTP 503 gdy S3 jest niedostępny
+     * @throws InvalidOperationException HTTP 409 gdy AGENT próbuje pobrać EML cudzego kontaktu
+     */
+    ContactRecordingUrlResponse getEmailMessageEmlUrl(UUID contactId, UUID messageId, UUID tenantId,
+                                                       UUID userId, boolean isAgent);
 
     /**
      * Pobiera historię etapów kontaktu posortowaną chronologicznie.
@@ -315,7 +334,7 @@ public interface ContactService {
      * @param tenantId UUID tenanta z TenantContext
      * @param userId   UUID zalogowanego agenta z TenantContext
      * @return nowa sesja połączenia zwrócona przez adapter
-     * @throws IllegalArgumentException  HTTP 422 gdy kombinacja targetType+transferType jest niedozwolona
+     * @throws BusinessValidationException  HTTP 422 gdy kombinacja targetType+transferType jest niedozwolona
      *                                   lub brakuje wymaganego pola (np. phoneNumber dla PHONE)
      * @throws EntityNotFoundException   HTTP 404 gdy kontakt powiązany z callId nie istnieje lub inny tenant
      * @throws CrossTenantAccessException HTTP 403 gdy kontakt należy do innego tenanta
@@ -455,16 +474,83 @@ public interface ContactService {
     Contact insertContact(Contact contact);
 
     /**
-     * Aktualizuje istniejącą encję kontaktu przez natywny UPDATE.
+     * BE-159/BE-156: atomically assigns a still-QUEUED, unclaimed contact to {@code agentId}
+     * ({@code WHERE status='QUEUED' AND agent_id IS NULL}), optionally under the agent's async load limit.
+     * On success the in-memory entity is updated too.
      *
-     * <p>Odpowiednik {@code ContactRepository.update(Contact)} – używane przez konsumentów,
-     * którzy modyfikują encję {@link Contact} otrzymaną z {@link #findContactEntity} i zapisują ją
-     * bez przechodzenia przez pełny cykl {@code updateContact}/DTO.
-     *
-     * @param contact encja kontaktu z wypełnionym contactId i startedAt
-     * @return liczba zaktualizowanych wierszy (0 = kontakt nie istnieje)
+     * @param contact           entity read from the DB (contactId, tenantId and startedAt required)
+     * @param queueId           queue the routing pass is for (explicit, NOT read from the entity); the limit is
+     *                          counted in this queue
+     * @param maxAsyncPerAgent  limit of open async contacts of the agent in {@code queueId}
+     *                          ({@code queue.max_concurrent_contacts_per_agent}); {@code null} = no limit (phone)
+     * @return {@code ASSIGNED} = this caller won the contact; {@code CONTACT_UNAVAILABLE} = already assigned / no
+     *         longer QUEUED; {@code AGENT_AT_LIMIT} = agent is full (contact stays QUEUED, try another agent);
+     *         {@code AGENT_BUSY} (BE-230, voice contacts only) = the agent already holds a voice contact / DIALING
+     *         dialer record - checked under the per-agent advisory lock shared with the dialer;
+     *         {@code AGENT_LOCK_TIMEOUT} (BE-230) = that lock stayed held beyond the lock timeout (agent skipped).
+     *         Anything but ASSIGNED: publish nothing, keep the agent free.
      */
-    int updateContactEntity(Contact contact);
+    AssignmentResult assignQueuedContact(Contact contact, UUID agentId, UUID queueId, Integer maxAsyncPerAgent);
+
+    /**
+     * BE-230 S3: conditional assignment of a QUEUED contact to the agent a HUMAN chose (direct transfer; message from
+     * an older telephony adapter or a retried delivery). Same {@code WHERE status='QUEUED' AND agent_id IS NULL}
+     * guard as {@link #assignQueuedContact}, but deliberately WITHOUT voice exclusivity: the customer is already in the
+     * target agent's conference, so refusing the assignment would strand them on a QUEUED contact; this is the same
+     * decision as the adapter's direct INSERT as {@code ASSIGNED} (see 04-backend.md section 4.6, "paths outside the lock").
+     *
+     * @return {@code ASSIGNED} or {@code CONTACT_UNAVAILABLE} (never {@code AGENT_BUSY} / {@code AGENT_LOCK_TIMEOUT})
+     */
+    AssignmentResult assignQueuedContactForTransfer(Contact contact, UUID agentId);
+
+    /**
+     * BE-230 S7: which of {@code agentIds} hold a voice load (an open PHONE contact or a DIALING dialer record).
+     * One batch query; a routing PRE-FILTER only (no agent lock), the lock at write time is the guarantee.
+     */
+    Set<UUID> findAgentIdsWithVoiceLoad(UUID tenantId, Collection<UUID> agentIds);
+
+    /**
+     * BE-156: number of open ASYNC contacts (EMAIL/SOCIAL*; ASSIGNED/ACTIVE/ON_HOLD) per agent in one queue.
+     * Agents with none are absent from the result.
+     */
+    Map<UUID, Long> countOpenAsyncContactsByAgents(UUID tenantId, UUID queueId, List<UUID> agentIds);
+
+    /**
+     * BE-210: whether the agent holds a PHONE contact in ACTIVE/ON_HOLD (a call in progress that outlives the
+     * agent's browser session).
+     */
+    boolean hasActivePhoneContact(UUID tenantId, UUID agentId);
+
+    /**
+     * BE-159: atomically ends a QUEUED, queue-less, unassigned contact with {@code ERROR}.
+     *
+     * @return true = marked; false = the contact changed in the meantime (nothing written)
+     */
+    boolean markQueuedContactWithoutQueueAsError(Contact contact, Instant endedAt);
+
+    /**
+     * BE-159: atomically completes a contact that is not yet COMPLETED/ABANDONED (targeted write).
+     *
+     * @return true = completed now; false = already terminal / not found
+     */
+    boolean completeContactIfOpen(Contact contact, Instant endedAt);
+
+    /**
+     * BE-312: atomically completes a contact that is still in {@code IVR} (call ended by the voicebot).
+     * Requires TenantContext of {@code tenantId}.
+     *
+     * @return true = completed now; false = no longer in IVR / not found
+     */
+    boolean completeIvrContact(UUID contactId, UUID tenantId, Instant endedAt);
+
+    /**
+     * BE-341: the caller hung up in the IVR. When their last bot session ended with the {@code next} output, the contact
+     * is completed (handled by the bot) instead of abandoned.
+     *
+     * @return true when the contact was completed; false when the rule does not apply and the caller of this method
+     *         goes on to classify the hang-up as before
+     */
+    boolean completeIfHandledByBot(UUID contactId, UUID tenantId, Instant endedAt);
 
     /**
      * Ustawia {@code campaign_contact_record_id} na kontakcie wychodzącym dialera.
@@ -679,6 +765,16 @@ public interface ContactService {
     Optional<Contact> findActiveSocialContact(UUID tenantId, String senderExternalId, String channel);
 
     /**
+     * BE-168: takes a shared row lock ({@code FOR SHARE}) on a social contact previously returned by
+     * {@link #findActiveSocialContact} and confirms it is still QUEUED/ASSIGNED/ACTIVE/ON_HOLD. The lock is
+     * held until the CALLER's transaction ends, so a message saved in that same transaction cannot land in a
+     * contact closed in between. Must be called inside a transaction.
+     *
+     * @return true = contact still open and locked; false = it became terminal (caller routes as new contact)
+     */
+    boolean lockActiveSocialContactShared(UUID tenantId, Contact contact);
+
+    /**
      * Zwraca kontakt aktualnie przypisany (status ASSIGNED) do danego agenta.
      *
      * @param agentId  UUID agenta
@@ -686,6 +782,26 @@ public interface ContactService {
      * @return Optional z kontaktem ASSIGNED lub empty gdy brak
      */
     Optional<Contact> findAssignedContactForAgent(UUID agentId, UUID tenantId);
+
+    /**
+     * Lists all active contacts of the agent (BE-157): ASSIGNED, ACTIVE, ON_HOLD and derived ACW
+     * (COMPLETED PHONE contact without disposition within the configured wrap-up window).
+     * Queue and customer names are resolved in bulk (no N+1); a name-resolution failure never fails the call.
+     *
+     * @param agentId  UUID of the agent
+     * @param tenantId UUID of the tenant
+     * <p>Over the limit the OLDEST wrap-up (ACW) contacts are dropped; open contacts are always kept.
+     *
+     * @return up to 20 contacts in stable order, empty list when none
+     */
+    List<ActiveContactResponse> findActiveContactsForAgent(UUID agentId, UUID tenantId);
+
+    /**
+     * Display name of the customer of a single contact: real customer name when resolvable,
+     * otherwise {@code remoteAddress}. Same mapping as {@link #findActiveContactsForAgent}.
+     * Never throws - a lookup failure falls back to {@code remoteAddress}.
+     */
+    String resolveCustomerDisplayName(Contact contact, UUID tenantId);
 
     /**
      * Zwraca listę oczekujących kontaktów (status QUEUED) z detalami potrzebnymi
@@ -718,9 +834,22 @@ public interface ContactService {
     void updateNotes(UUID contactId, UUID tenantId, String notes);
 
     /**
-     * Zwraca treść najnowszej transkrypcji rozmowy dla wskazanego kontaktu.
+     * Returns all transcripts of the contact, oldest first; rows with identical content are returned once (BE-313).
+     * Unlike the other reads of a contact, an agent gets no access to a contact without an agent.
      *
-     * <p>Odpowiednik {@code ContactTranscriptionRepository.findContentByContactId}.
+     * @return empty when there is no transcript (never created, purged or anonymised)
+     * @throws jakarta.persistence.EntityNotFoundException when the contact does not exist in this tenant
+     * @throws com.contactcenter.domain.exception.InvalidOperationException when an agent asks for a contact
+     *         that is not assigned to them
+     */
+    List<ContactTranscriptionResponse> getTranscriptions(UUID contactId, UUID tenantId, UUID userId, boolean isAgent);
+
+    /**
+     * Zwraca treść transkrypcji rozmowy dla wskazanego kontaktu, do podsumowania AI.
+     *
+     * <p>Zwykle najnowsza transkrypcja (transkrypcja nagrania, bez zmian). Gdy najnowsza jest rozmową z botem (BE-307),
+     * zwracane są wszystkie rozmowy z botem tego kontaktu po kolei, od najstarszej: połączenie może mieć do trzech
+     * sesji bota (BE-339), każda datowana początkiem swojej sesji. Ta sama treść powtórzona (ponowna dostawa) jest raz.
      *
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta (cross-tenant safety)
@@ -739,6 +868,14 @@ public interface ContactService {
      * @param language  wykryty język ISO 639-1 (np. "pl", "en") – może być null
      */
     void saveTranscription(UUID contactId, UUID tenantId, String content, String language);
+
+    /**
+     * Saves a transcription dated {@code createdAt}, unless the same one is already stored (BE-307).
+     *
+     * @return true when it was saved now
+     */
+    boolean saveTranscriptionIfAbsent(UUID contactId, UUID tenantId, String content, String language,
+                                      Instant createdAt);
 
     /**
      * Zapisuje nowy rekord podsumowania AI dla kontaktu.

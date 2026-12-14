@@ -86,6 +86,18 @@ describe('QueuePanelComponent', () => {
     );
   });
 
+  it('an unknown wait shows a dash with an accessible "unknown" label, not 0:00 (FE-187)', () => {
+    items.set([makeItem({ waitingSince: null })]);
+    const fixture = TestBed.createComponent(QueuePanelComponent);
+    fixture.detectChanges();
+    const wait = (fixture.nativeElement as HTMLElement).querySelector('.queue-item__wait');
+    expect(wait?.classList.contains('queue-item__wait--unknown')).toBe(true);
+    expect(wait?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('\u2014');
+    expect(wait?.querySelector('.sr-only')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      `${pl.agent.desktop.queueWaitTime} ${pl.agent.desktop.queueWaitUnknown}`,
+    );
+  });
+
   it('shows the display name instead of a raw "Name <email>" header', () => {
     items.set([
       makeItem({ id: 'q-1', customerName: 'Anna Test <anna@example.test>' }),
@@ -145,7 +157,7 @@ describe('QueuePanelComponent', () => {
 
   it('draws a distinct icon for every channel type', () => {
     const types = Object.keys(TYPE_ICONS) as QueueItem['type'][];
-    expect(types.sort()).toEqual(['CHAT', 'EMAIL', 'PHONE', 'SOCIAL']);
+    expect(types.sort()).toEqual(['EMAIL', 'PHONE', 'SOCIAL']);
     items.set(types.map((type, i) => makeItem({ id: `q-${i}`, type })));
     const fixture = TestBed.createComponent(QueuePanelComponent);
     fixture.detectChanges();
@@ -153,7 +165,7 @@ describe('QueuePanelComponent', () => {
       (fixture.nativeElement as HTMLElement).querySelectorAll('.queue-item__avatar path'),
     ).map((p) => p.getAttribute('d'));
     expect(paths).toEqual(types.map((t) => TYPE_ICONS[t]));
-    expect(new Set(paths).size).toBe(4);
+    expect(new Set(paths).size).toBe(3);
   });
 
   it('exposes the wait time to assistive tech once and hides the visual copy', () => {

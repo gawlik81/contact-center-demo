@@ -1,14 +1,15 @@
 package com.contactcenter.domain.plugin;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.plugin.dto.ManualActionDto;
 import com.contactcenter.domain.plugin.dto.PluginConfigEntryDto;
 import com.contactcenter.domain.plugin.dto.TenantPluginInstallationDto;
 import com.contactcenter.domain.plugin.dto.UiPanelDto;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -28,8 +29,9 @@ class PluginRegistrationServiceImpl implements PluginRegistrationService {
     // FAIL_ON_UNKNOWN_PROPERTIES wyłączone — manifest.uiPanels niesie pole "sandbox" (konsumowane
     // przez FE-099 cc-plugin-panel-host, nie przez ten DTO, patrz Javadoc UiPanelDto), które
     // convertValue inaczej odrzuciłby jako nierozpoznaną właściwość rekordu UiPanelDto.
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper OBJECT_MAPPER = JsonMappers.legacyBuilder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
 
     private final TenantPluginInstallationRepository installationRepository;
     private final PluginVersionRepository pluginVersionRepository;
@@ -163,22 +165,36 @@ class PluginRegistrationServiceImpl implements PluginRegistrationService {
 
     @Override
     @Transactional
-    public boolean updateHealthStatus(UUID tenantId, UUID installationId, String healthStatus,
-                                       int consecutiveFailureCount) {
-        int updated = installationRepository.updateHealthStatus(
-                installationId, tenantId, healthStatus, consecutiveFailureCount);
+    public boolean markDegradedByCircuit(UUID tenantId, UUID installationId, int consecutiveFailureCount) {
+        int updated = installationRepository.markDegradedByCircuit(installationId, tenantId, consecutiveFailureCount);
 
         if (updated == 0) {
-            log.warn("[PluginRegistrationService] updateHealthStatus: instalacja nie istnieje, "
-                            + "pomijam (best-effort): tenant={}, installation={}, healthStatus={}",
-                    tenantId, installationId, healthStatus);
+            log.warn("[PluginRegistrationService] markDegradedByCircuit: instalacja nie istnieje albo wylaczona przez "
+                    + "admina, pomijam (best-effort): tenant={}, installation={}", tenantId, installationId);
             return false;
         }
 
-        log.debug("[PluginRegistrationService] updateHealthStatus: tenant={}, installation={}, "
-                        + "healthStatus={}, consecutiveFailureCount={}",
-                tenantId, installationId, healthStatus, consecutiveFailureCount);
+        log.debug("[PluginRegistrationService] markDegradedByCircuit: tenant={}, installation={}, failures={}",
+                tenantId, installationId, consecutiveFailureCount);
         return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean markDegradedByConfigLoad(UUID tenantId, UUID installationId) {
+        return installationRepository.markDegradedByConfigLoad(installationId, tenantId) > 0;
+    }
+
+    @Override
+    @Transactional
+    public boolean clearDegraded(UUID tenantId, UUID installationId, boolean includeCircuit) {
+        return installationRepository.clearDegraded(installationId, tenantId, includeCircuit) > 0;
+    }
+
+    @Override
+    @Transactional
+    public boolean clearCircuitDegraded(UUID tenantId, UUID installationId) {
+        return installationRepository.clearCircuitDegraded(installationId, tenantId) > 0;
     }
 
     @Override
@@ -247,7 +263,7 @@ class PluginRegistrationServiceImpl implements PluginRegistrationService {
                         return new PluginConfigEntryDto(e.getKey(), secret, secret ? null : e.getValue());
                     })
                     .toList();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[PluginRegistrationServiceImpl] Nie można sparsować installationConfig "
                     + "w getConfigEntries: {}", e.getMessage());
             return List.of();
@@ -291,7 +307,7 @@ class PluginRegistrationServiceImpl implements PluginRegistrationService {
     private static String writeConfigJson(Map<String, String> config) {
         try {
             return OBJECT_MAPPER.writeValueAsString(config);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[PluginRegistrationService] Błąd serializacji config do JSON: {}", e.getMessage());
             throw new IllegalArgumentException("Nie można serializować config do JSON", e);
         }
@@ -446,7 +462,8 @@ class PluginRegistrationServiceImpl implements PluginRegistrationService {
                 i.getInstalledByUserId(),
                 i.getInstalledAt(),
                 i.getUpdatedAt(),
-                configuredKeys
+                configuredKeys,
+                i.effectiveDegradedReason()
         );
     }
 
@@ -463,7 +480,7 @@ class PluginRegistrationServiceImpl implements PluginRegistrationService {
             @SuppressWarnings("unchecked")
             Map<String, Object> config = OBJECT_MAPPER.readValue(installationConfig, Map.class);
             return config.keySet().stream().sorted().toList();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[PluginRegistrationServiceImpl] Nie można sparsować installationConfig "
                     + "w celu wydobycia kluczy: {}", e.getMessage());
             return List.of();

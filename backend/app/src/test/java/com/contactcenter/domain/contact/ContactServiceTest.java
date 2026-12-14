@@ -1,18 +1,22 @@
 package com.contactcenter.domain.contact;
 
 import com.contactcenter.api.PagedResponse;
+import com.contactcenter.api.contact.dto.ActiveContactResponse;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
+import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.api.contact.dto.DispositionRequest;
 import com.contactcenter.api.contact.dto.UpdateContactRequest;
+import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.email.EmailMessage;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.domain.campaign.CampaignService;
 import com.contactcenter.domain.disposition.CustomDispositionService;
 import com.contactcenter.domain.email.EmailMessageService;
+import com.contactcenter.domain.email.EmailThread;
 import com.contactcenter.domain.plugin.runtime.ExtensionPointPublisher;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.recording.RecordingException;
@@ -67,6 +71,7 @@ class ContactServiceTest {
     @Mock private EmailMessageService emailMessageService;
     @Mock private UserService userService;
     @Mock private QueueService queueService;
+    @Mock private CustomerService customerService;
     @Mock private CampaignService campaignService;
     @Mock private CustomDispositionService customDispositionService;
     @Mock private ContactEventService contactEventService;
@@ -565,7 +570,7 @@ class ContactServiceTest {
             Contact existing = buildContact(CONTACT_ID, "ACTIVE");
             existing.setAgentId(OTHER_AGENT); // przypisany inny agent
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(existing));
-            when(contactRepository.update(any(Contact.class))).thenReturn(1);
+            when(contactRepository.patchIfUnchanged(any(Contact.class), any(ContactPatch.class))).thenReturn(1);
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(existing));
 
             UpdateContactRequest request = new UpdateContactRequest(
@@ -575,7 +580,7 @@ class ContactServiceTest {
             assertThatNoException().isThrownBy(() ->
                     contactService.updateContact(CONTACT_ID, request, TENANT_ID, AGENT_ID, false));
 
-            verify(contactRepository).update(any(Contact.class));
+            verify(contactRepository).patchIfUnchanged(any(Contact.class), any(ContactPatch.class));
         }
 
         @Test
@@ -585,7 +590,7 @@ class ContactServiceTest {
             Contact existing = buildContact(CONTACT_ID, "ACTIVE");
             existing.setAgentId(AGENT_ID); // ten sam agent
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(existing));
-            when(contactRepository.update(any(Contact.class))).thenReturn(1);
+            when(contactRepository.patchIfUnchanged(any(Contact.class), any(ContactPatch.class))).thenReturn(1);
 
             UpdateContactRequest request = new UpdateContactRequest(null, "ON_HOLD", null, null, null, null);
 
@@ -618,7 +623,7 @@ class ContactServiceTest {
             Contact existing = buildContact(CONTACT_ID, "ACTIVE");
             existing.setAgentId(AGENT_ID);
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(existing));
-            when(contactRepository.update(any(Contact.class))).thenReturn(1);
+            when(contactRepository.patchIfUnchanged(any(Contact.class), any(ContactPatch.class))).thenReturn(1);
 
             UpdateContactRequest request = new UpdateContactRequest(
                     null, "ON_HOLD", null, null, null, null
@@ -628,10 +633,9 @@ class ContactServiceTest {
             contactService.updateContact(CONTACT_ID, request, TENANT_ID, AGENT_ID, true);
 
             // then – status zmieniony, agentId bez zmian
-            verify(contactRepository).update(argThat(c ->
-                    "ON_HOLD".equals(c.getStatus())
-                    && AGENT_ID.equals(c.getAgentId())
-            ));
+            // (the snapshot is synced with the written values afterwards, so only the patch is asserted)
+            verify(contactRepository).patchIfUnchanged(any(Contact.class),
+                    argThat(p -> "ON_HOLD".equals(p.status()) && p.agentId() == null && p.endedAt() == null));
         }
 
         @Test
@@ -663,7 +667,7 @@ class ContactServiceTest {
             Contact contact = buildContact(CONTACT_ID, "COMPLETED");
             contact.setAgentId(AGENT_ID);
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(contactRepository.update(any(Contact.class))).thenReturn(1);
+            when(contactRepository.setDispositionIfNotActive(any(), any(), any(), any(), any(), any())).thenReturn(1);
 
             DispositionRequest request = new DispositionRequest("SALE", null);
 
@@ -671,7 +675,8 @@ class ContactServiceTest {
             contactService.setDisposition(CONTACT_ID, request, TENANT_ID, AGENT_ID, true);
 
             // then
-            verify(contactRepository).update(argThat(c -> "SALE".equals(c.getDispositionCode())));
+            verify(contactRepository).setDispositionIfNotActive(eq(CONTACT_ID), eq(TENANT_ID), any(), eq(AGENT_ID),
+                    eq("SALE"), isNull());
         }
 
         @Test
@@ -732,13 +737,160 @@ class ContactServiceTest {
             Contact contact = buildContact(CONTACT_ID, "COMPLETED");
             contact.setAgentId(OTHER_AGENT);
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(contactRepository.update(any(Contact.class))).thenReturn(1);
+            when(contactRepository.setDispositionIfNotActive(any(), any(), any(), any(), any(), any())).thenReturn(1);
 
             DispositionRequest request = new DispositionRequest("CALLBACK", null);
 
             // when – isAgent=false = SUPERVISOR
             assertThatNoException().isThrownBy(() ->
                     contactService.setDisposition(CONTACT_ID, request, TENANT_ID, AGENT_ID, false));
+        }
+    }
+
+    // =========================================================================
+    // BE-209: zachowanie przy 0 zaktualizowanych wierszy (zapis warunkowy przegrał wyścig)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-209: zapisy warunkowe - 0 wierszy")
+    class ConditionalWriteZeroRowsTests {
+
+        @Test
+        @DisplayName("updateContact: 0 wierszy, kontakt istnieje -> ConflictException (409), bez efektow ubocznych")
+        void updateContact_zeroRowsExistingContact_isConflict() {
+            Contact existing = buildContact(CONTACT_ID, "ASSIGNED");
+            existing.setAgentId(AGENT_ID);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(existing));
+            when(contactRepository.patchIfUnchanged(any(), any())).thenReturn(0);
+
+            UpdateContactRequest request = new UpdateContactRequest(null, "COMPLETED", null, null, null, null);
+
+            assertThatThrownBy(() -> contactService.updateContact(CONTACT_ID, request, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ConflictException.class);
+            verifyNoInteractions(contactEventService);
+        }
+
+        @Test
+        @DisplayName("updateContact: 0 wierszy, kontakt zniknal -> EntityNotFoundException (404)")
+        void updateContact_zeroRowsMissingContact_isNotFound() {
+            Contact existing = buildContact(CONTACT_ID, "ACTIVE");
+            existing.setAgentId(AGENT_ID);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(existing), Optional.empty());
+            when(contactRepository.patchIfUnchanged(any(), any())).thenReturn(0);
+
+            UpdateContactRequest request = new UpdateContactRequest(null, "ON_HOLD", null, null, null, null);
+
+            assertThatThrownBy(() -> contactService.updateContact(CONTACT_ID, request, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(EntityNotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("updateContact: PATCH nie niesie agent_id/status, gdy request ich nie zawiera")
+        void updateContact_patchOmitsUntouchedColumns() {
+            Contact existing = buildContact(CONTACT_ID, "ACTIVE");
+            existing.setAgentId(AGENT_ID);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(existing));
+            when(contactRepository.patchIfUnchanged(any(), any())).thenReturn(1);
+
+            contactService.updateContact(CONTACT_ID,
+                    new UpdateContactRequest(null, null, null, null, "+48123456789", null),
+                    TENANT_ID, AGENT_ID, true);
+
+            verify(contactRepository).patchIfUnchanged(any(), argThat(p ->
+                    p.agentId() == null && p.status() == null && "+48123456789".equals(p.remoteAddress())));
+        }
+
+        @Test
+        @DisplayName("setDisposition: 0 wierszy (kontakt zmieniony rownolegle) -> ConflictException, bez publikacji")
+        void setDisposition_zeroRows_isConflict() {
+            Contact contact = buildContact(CONTACT_ID, "COMPLETED");
+            contact.setAgentId(AGENT_ID);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(contactRepository.setDispositionIfNotActive(any(), any(), any(), any(), any(), any())).thenReturn(0);
+
+            assertThatThrownBy(() -> contactService.setDisposition(CONTACT_ID, new DispositionRequest("SALE", null),
+                    TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ConflictException.class);
+            verifyNoInteractions(extensionPointPublisher);
+        }
+
+        @Test
+        @DisplayName("abandonContact: ERROR/NOT_REACHED to stan koncowy -> idempotentnie, bez zapisu i bez zamykania zdarzen")
+        void abandonContact_errorAndNotReached_areIdempotentNoWrite() {
+            for (String terminal : List.of("ERROR", "NOT_REACHED")) {
+                Contact contact = buildContact(CONTACT_ID, terminal);
+                contact.setAgentId(AGENT_ID);
+                when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+
+                assertThatNoException().isThrownBy(
+                        () -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID));
+            }
+            verify(contactRepository, never()).abandonIfOpen(any(), any(), any(), any(), any());
+            verifyNoInteractions(contactEventService);
+        }
+
+        @Test
+        @DisplayName("abandonContact: 0 wierszy, kontakt przeszedl w ERROR rownolegle -> idempotentnie (nie 409)")
+        void abandonContact_zeroRowsNowError_isIdempotent() {
+            Contact open = buildContact(CONTACT_ID, "ACTIVE");
+            open.setAgentId(AGENT_ID);
+            Contact error = buildContact(CONTACT_ID, "ERROR");
+            error.setAgentId(AGENT_ID);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(open), Optional.of(error), Optional.of(error));
+            when(contactRepository.abandonIfOpen(any(), any(), any(), any(), any())).thenReturn(0);
+
+            assertThatNoException().isThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID));
+            verifyNoInteractions(contactEventService);
+        }
+
+        @Test
+        @DisplayName("abandonContact: 0 wierszy, kontakt juz w stanie koncowym -> idempotentnie, bez zamykania zdarzen")
+        void abandonContact_zeroRowsNowTerminal_isIdempotent() {
+            Contact open = buildContact(CONTACT_ID, "ACTIVE");
+            open.setAgentId(AGENT_ID);
+            Contact completed = buildContact(CONTACT_ID, "COMPLETED");
+            completed.setAgentId(AGENT_ID);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(open), Optional.of(completed), Optional.of(completed));
+            when(contactRepository.abandonIfOpen(any(), any(), any(), any(), any())).thenReturn(0);
+
+            assertThatNoException().isThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID));
+            verifyNoInteractions(contactEventService);
+        }
+
+        @Test
+        @DisplayName("abandonContact: 0 wierszy, kontakt nadal otwarty (zmiana wlasciciela) -> ConflictException")
+        void abandonContact_zeroRowsStillOpen_isConflict() {
+            Contact open = buildContact(CONTACT_ID, "ACTIVE");
+            open.setAgentId(AGENT_ID);
+            Contact reassigned = buildContact(CONTACT_ID, "ACTIVE");
+            reassigned.setAgentId(OTHER_AGENT);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(open), Optional.of(reassigned));
+            when(contactRepository.abandonIfOpen(any(), any(), any(), any(), any())).thenReturn(0);
+
+            assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID))
+                    .isInstanceOf(ConflictException.class);
+            verifyNoInteractions(contactEventService);
+        }
+
+        @Test
+        @DisplayName("terminateStaleQueuedContacts: kontakt juz nie QUEUED (0 wierszy) jest pominiety, reszta przetworzona")
+        void terminateStale_skipsContactsNoLongerQueued() {
+            Contact lost = buildContact(UUID.randomUUID(), "QUEUED");
+            Contact won = buildContact(UUID.randomUUID(), "QUEUED");
+            when(contactRepository.findStaleQueuedContacts(eq(TENANT_ID), any())).thenReturn(List.of(lost, won));
+            when(contactRepository.abandonIfStillQueued(eq(lost.getContactId()), eq(TENANT_ID), any(), any(), any()))
+                    .thenReturn(0);
+            when(contactRepository.abandonIfStillQueued(eq(won.getContactId()), eq(TENANT_ID), any(), any(), any()))
+                    .thenReturn(1);
+
+            assertThatNoException().isThrownBy(() -> contactService.terminateStaleQueuedContacts(TENANT_ID));
+
+            verify(contactRepository).abandonIfStillQueued(eq(lost.getContactId()), eq(TENANT_ID), any(), any(), any());
+            verify(contactRepository).abandonIfStillQueued(eq(won.getContactId()), eq(TENANT_ID), any(), any(), any());
         }
     }
 
@@ -998,121 +1150,341 @@ class ContactServiceTest {
     }
 
     // =========================================================================
-    // Podgląd treści wiadomości email
+    // Podgląd całej rozmowy e-mail + EML per wiadomość
     // =========================================================================
 
     @Nested
-    @DisplayName("getEmailPreview")
+    @DisplayName("getEmailPreview / getEmailMessageEmlUrl (cała rozmowa, EML per wiadomość)")
     class GetEmailPreviewTests {
 
-        private static final UUID MESSAGE_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-        private static final Instant RECEIVED_AT = Instant.parse("2026-04-17T10:30:00Z");
+        private static final UUID MSG_1 = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1");
+        private static final UUID MSG_2 = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2");
+        private static final UUID MSG_3 = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa3");
+        private static final Instant AT_1 = Instant.parse("2026-04-17T10:30:00Z");
+        private static final Instant AT_2 = Instant.parse("2026-04-17T11:30:00Z");
+        private static final Instant AT_3 = Instant.parse("2026-04-17T12:30:00Z");
+        private static final String PRESIGNED_URL = "https://minio.example.com/signed-eml";
+        private static final String LEGACY_EML = TENANT_ID + "/2026/04/" + CONTACT_ID + ".eml";
+        private static final String MSG_EML_KEY = TENANT_ID + "/2026/04/" + CONTACT_ID + "/" + MSG_2 + ".eml";
 
-        @Test
-        @DisplayName("zwraca EmailPreviewResponse gdy kontakt EMAIL ma wiadomość")
-        void getEmailPreview_returnsResponseWhenEmailContactAndMessageExists() {
-            // given
-            Contact contact = buildEmailContact(CONTACT_ID, "COMPLETED");
-            EmailMessage message = buildEmailMessage(MESSAGE_ID, contactId -> contact.getContactId());
+        private void givenThread(Contact contact, List<EmailMessage> messages, long total, boolean truncated) {
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(emailMessageService.findByContactId(eq(CONTACT_ID), eq(TENANT_ID), any(Pageable.class)))
-                    .thenReturn(new PageImpl<>(List.of(message)));
-
-            // when
-            EmailPreviewResponse response = contactService.getEmailPreview(CONTACT_ID, TENANT_ID);
-
-            // then
-            assertThat(response.from()).isEqualTo("klient@example.com");
-            assertThat(response.to()).isEqualTo("support@firma.pl");
-            assertThat(response.subject()).isEqualTo("Prośba o pomoc");
-            assertThat(response.bodyHtml()).isEqualTo("<p>Treść HTML</p>");
-            assertThat(response.bodyText()).isEqualTo("Treść tekstowa");
-            assertThat(response.receivedAt()).isEqualTo(RECEIVED_AT);
-            assertThat(response.direction()).isEqualTo("INBOUND");
+            when(emailMessageService.findThreadByContactId(CONTACT_ID, TENANT_ID, 100))
+                    .thenReturn(new EmailThread(messages, total, truncated));
         }
 
         @Test
-        @DisplayName("rzuca ResponseStatusException 400 gdy kontakt nie jest kanałem EMAIL")
-        void getEmailPreview_throwsBadRequestWhenNotEmailChannel() {
-            // given
-            Contact contact = buildContact(CONTACT_ID, "COMPLETED"); // kanał PHONE
+        @DisplayName("zwraca całą rozmowę chronologicznie z messageAt, direction i emlAvailable per wiadomość")
+        void returnsWholeConversation() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            contact.setRecordingUrl(LEGACY_EML);
+            EmailMessage first = message(MSG_1, AT_1, "INBOUND", null);
+            EmailMessage reply = message(MSG_2, AT_2, "OUTBOUND", MSG_EML_KEY);
+            EmailMessage followUp = message(MSG_3, AT_3, "INBOUND", null);
+            givenThread(contact, List.of(first, reply, followUp), 3, false);
+
+            EmailPreviewResponse response = contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true);
+
+            assertThat(response.totalMessages()).isEqualTo(3);
+            assertThat(response.truncated()).isFalse();
+            assertThat(response.messages()).extracting(EmailPreviewResponse.MessageDto::messageId)
+                    .containsExactly(MSG_1, MSG_2, MSG_3);
+            assertThat(response.messages()).extracting(EmailPreviewResponse.MessageDto::messageAt)
+                    .containsExactly(AT_1, AT_2, AT_3);
+            assertThat(response.messages()).extracting(EmailPreviewResponse.MessageDto::direction)
+                    .containsExactly("INBOUND", "OUTBOUND", "INBOUND");
+            EmailPreviewResponse.MessageDto dto = response.messages().get(0);
+            assertThat(dto.from()).isEqualTo("klient@example.com");
+            assertThat(dto.to()).isEqualTo("support@firma.pl");
+            assertThat(dto.subject()).isEqualTo("Prośba o pomoc");
+            assertThat(dto.bodyHtml()).isEqualTo("<p>Treść HTML</p>");
+            assertThat(dto.bodyText()).isEqualTo("Treść tekstowa");
+            assertThat(dto.receivedAt()).isEqualTo(AT_1);
+        }
+
+        @Test
+        @DisplayName("legacy fallback do recording_url (.eml) dotyczy WYŁĄCZNIE najwcześniejszej wiadomości bez klucza")
+        void legacyFallbackOnlyOnEarliest() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            contact.setRecordingUrl(LEGACY_EML);
+            givenThread(contact, List.of(
+                    message(MSG_1, AT_1, "INBOUND", null),       // najwcześniejsza, legacy -> true
+                    message(MSG_2, AT_2, "INBOUND", null),       // późniejsza bez klucza -> false
+                    message(MSG_3, AT_3, "INBOUND", MSG_EML_KEY) // własny klucz -> true
+            ), 3, false);
+
+            EmailPreviewResponse response = contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true);
+
+            assertThat(response.messages()).extracting(EmailPreviewResponse.MessageDto::emlAvailable)
+                    .containsExactly(true, false, true);
+        }
+
+        @Test
+        @DisplayName("recording_url inne niż .eml (np. .mp3) nie daje fallbacku nawet dla najwcześniejszej")
+        void noFallbackWhenRecordingUrlIsNotEml() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            contact.setRecordingUrl(TENANT_ID + "/2026/04/" + CONTACT_ID + ".mp3");
+            givenThread(contact, List.of(message(MSG_1, AT_1, "INBOUND", null)), 1, false);
+
+            assertThat(contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true)
+                    .messages().get(0).emlAvailable()).isFalse();
+        }
+
+        @Test
+        @DisplayName("lista ucięta (truncated): przekazuje totalMessages/truncated i NIE stosuje fallbacku (najwcześniejszej nie ma na liście)")
+        void truncatedThreadHasNoLegacyFallback() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            contact.setRecordingUrl(LEGACY_EML);
+            givenThread(contact, List.of(
+                    message(MSG_2, AT_2, "INBOUND", null),
+                    message(MSG_3, AT_3, "INBOUND", null)), 150, true);
+
+            EmailPreviewResponse response = contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true);
+
+            assertThat(response.truncated()).isTrue();
+            assertThat(response.totalMessages()).isEqualTo(150);
+            assertThat(response.messages()).extracting(EmailPreviewResponse.MessageDto::emlAvailable)
+                    .containsExactly(false, false);
+        }
+
+        @Test
+        @DisplayName("OUTBOUND: brak wierszy po contact_id -> fallback do channelMetadata.emailMessageId, lista jednoelementowa")
+        void outboundFallbackReturnsSingleMessage() {
+            Contact contact = buildEmailContact(CONTACT_ID, "COMPLETED");
+            contact.setDirection("OUTBOUND");
+            contact.setRecordingUrl(LEGACY_EML);
+            contact.getChannelMetadata().put("emailMessageId", MSG_1.toString());
+            givenThread(contact, List.of(), 0, false);
+            when(emailMessageService.findById(MSG_1)).thenReturn(Optional.of(message(MSG_1, AT_1, "OUTBOUND", null)));
+
+            EmailPreviewResponse response = contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true);
+
+            assertThat(response.messages()).hasSize(1);
+            assertThat(response.totalMessages()).isEqualTo(1);
+            assertThat(response.truncated()).isFalse();
+            assertThat(response.messages().get(0).messageId()).isEqualTo(MSG_1);
+            assertThat(response.messages().get(0).emlAvailable()).as("jedyna = najwcześniejsza -> legacy fallback").isTrue();
+        }
+
+        @Test
+        @DisplayName("fallback OUTBOUND ignoruje wiadomość z innego tenanta (404)")
+        void outboundFallbackRejectsForeignTenantMessage() {
+            Contact contact = buildEmailContact(CONTACT_ID, "COMPLETED");
+            contact.getChannelMetadata().put("emailMessageId", MSG_1.toString());
+            givenThread(contact, List.of(), 0, false);
+            EmailMessage foreign = message(MSG_1, AT_1, "OUTBOUND", null);
+            foreign.setTenantId(UUID.randomUUID());
+            when(emailMessageService.findById(MSG_1)).thenReturn(Optional.of(foreign));
+
+            assertThatThrownBy(() -> contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("rzuca 400 gdy kontakt nie jest kanałem EMAIL")
+        void throwsBadRequestWhenNotEmailChannel() {
+            Contact contact = buildContact(CONTACT_ID, "COMPLETED"); // PHONE
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
 
-            // when / then
-            assertThatThrownBy(() -> contactService.getEmailPreview(CONTACT_ID, TENANT_ID))
-                    .isInstanceOf(ResponseStatusException.class)
-                    .satisfies(ex -> {
-                        ResponseStatusException rse = (ResponseStatusException) ex;
-                        assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-                        assertThat(rse.getReason()).contains("EMAIL");
+            assertThatThrownBy(() -> contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                        assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                        assertThat(e.getReason()).contains("EMAIL");
                     });
-
             verifyNoInteractions(emailMessageService);
         }
 
         @Test
-        @DisplayName("rzuca ResponseStatusException 404 gdy kontakt EMAIL nie ma wiadomości")
-        void getEmailPreview_throwsNotFoundWhenNoEmailMessages() {
-            // given
-            Contact contact = buildEmailContact(CONTACT_ID, "COMPLETED");
-            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(emailMessageService.findByContactId(eq(CONTACT_ID), eq(TENANT_ID), any(Pageable.class)))
-                    .thenReturn(new PageImpl<>(List.of()));
+        @DisplayName("rzuca 404 gdy kontakt EMAIL nie ma wiadomości ani fallbacku")
+        void throwsNotFoundWhenNoEmailMessages() {
+            givenThread(buildEmailContact(CONTACT_ID, "COMPLETED"), List.of(), 0, false);
 
-            // when / then
-            assertThatThrownBy(() -> contactService.getEmailPreview(CONTACT_ID, TENANT_ID))
-                    .isInstanceOf(ResponseStatusException.class)
-                    .satisfies(ex -> {
-                        ResponseStatusException rse = (ResponseStatusException) ex;
-                        assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-                        assertThat(rse.getReason()).contains(CONTACT_ID.toString());
+            assertThatThrownBy(() -> contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                        assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+                        assertThat(e.getReason()).contains(CONTACT_ID.toString());
                     });
         }
 
         @Test
         @DisplayName("rzuca EntityNotFoundException gdy kontakt nie istnieje")
-        void getEmailPreview_throwsWhenContactNotFound() {
-            // given
+        void throwsWhenContactNotFound() {
             when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.empty());
 
-            // when / then
-            assertThatThrownBy(() -> contactService.getEmailPreview(CONTACT_ID, TENANT_ID))
+            assertThatThrownBy(() -> contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true))
                     .isInstanceOf(EntityNotFoundException.class)
                     .hasMessageContaining(CONTACT_ID.toString());
-
             verifyNoInteractions(emailMessageService);
         }
 
         @Test
-        @DisplayName("zwraca null dla pól cc i bodyHtml gdy są null w encji")
-        void getEmailPreview_returnsNullFieldsWhenAbsentInMessage() {
-            // given
+        @DisplayName("AGENT cudzego kontaktu -> InvalidOperationException (409), bez odczytu wiadomości")
+        void otherAgentIsRejected() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            contact.setAgentId(OTHER_AGENT);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+
+            assertThatThrownBy(() -> contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(InvalidOperationException.class);
+            verifyNoInteractions(emailMessageService);
+        }
+
+        @Test
+        @DisplayName("kontakt bez agenta (w kolejce) jest dostępny dla AGENT; SUPERVISOR/ADMIN widzi cudzy kontakt")
+        void unassignedContactAndPrivilegedRolesAreAllowed() {
+            Contact queued = buildEmailContact(CONTACT_ID, "QUEUED");
+            queued.setAgentId(null);
+            givenThread(queued, List.of(message(MSG_1, AT_1, "INBOUND", null)), 1, false);
+            assertThat(contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true).messages()).hasSize(1);
+
+            Contact foreign = buildEmailContact(CONTACT_ID, "ACTIVE");
+            foreign.setAgentId(OTHER_AGENT);
+            givenThread(foreign, List.of(message(MSG_1, AT_1, "INBOUND", null)), 1, false);
+            assertThat(contactService.getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, false).messages()).hasSize(1);
+        }
+
+        // ---- GET /contacts/{id}/email-messages/{messageId}/eml --------------------------------
+
+        @Test
+        @DisplayName("EML: wiadomość z własnym kluczem -> presigned URL, message/rfc822, durationSeconds null")
+        void emlUrlHappyPath() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(emailMessageService.findByIdAndContactId(MSG_2, CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(message(MSG_2, AT_2, "INBOUND", MSG_EML_KEY)));
+            when(recordingService.generatePresignedUrlForKey(eq(MSG_EML_KEY), any(Duration.class)))
+                    .thenReturn(PRESIGNED_URL);
+
+            ContactRecordingUrlResponse response =
+                    contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_2, TENANT_ID, AGENT_ID, true);
+
+            assertThat(response.presignedUrl()).isEqualTo(PRESIGNED_URL);
+            assertThat(response.fileName()).isEqualTo(MSG_EML_KEY);
+            assertThat(response.contentType()).isEqualTo("message/rfc822");
+            assertThat(response.durationSeconds()).isNull();
+            assertThat(response.expiresAt()).isBetween(
+                    Instant.now().plusSeconds(14 * 60), Instant.now().plusSeconds(16 * 60));
+            ArgumentCaptor<Duration> ttl = ArgumentCaptor.forClass(Duration.class);
+            verify(recordingService).generatePresignedUrlForKey(eq(MSG_EML_KEY), ttl.capture());
+            assertThat(ttl.getValue()).isEqualTo(Duration.ofMinutes(15));
+        }
+
+        @Test
+        @DisplayName("EML: najwcześniejsza wiadomość bez klucza używa recording_url (legacy); późniejsza bez klucza -> 404")
+        void emlUrlLegacyFallbackOnlyForEarliest() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            contact.setRecordingUrl(LEGACY_EML);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(emailMessageService.findEarliestMessageId(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(MSG_1));
+            when(emailMessageService.findByIdAndContactId(MSG_1, CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(message(MSG_1, AT_1, "INBOUND", null)));
+            when(emailMessageService.findByIdAndContactId(MSG_3, CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(message(MSG_3, AT_3, "INBOUND", null)));
+            when(recordingService.generatePresignedUrlForKey(eq(LEGACY_EML), any(Duration.class)))
+                    .thenReturn(PRESIGNED_URL);
+
+            assertThat(contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_1, TENANT_ID, AGENT_ID, true).fileName())
+                    .isEqualTo(LEGACY_EML);
+
+            assertThatThrownBy(() -> contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_3, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("EML: wiadomość nienależąca do kontaktu/tenanta -> 404 (bez presign)")
+        void emlUrlForeignMessageIs404() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(emailMessageService.findByIdAndContactId(MSG_3, CONTACT_ID, TENANT_ID)).thenReturn(Optional.empty());
+            when(emailMessageService.findEarliestMessageId(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(MSG_1));
+
+            assertThatThrownBy(() -> contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_3, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+            verifyNoInteractions(recordingService);
+        }
+
+        @Test
+        @DisplayName("EML: klucz spoza prefiksu tenanta -> 404 (obrona w głąb), bez presign")
+        void emlUrlKeyOutsideTenantPrefixIs404() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(emailMessageService.findByIdAndContactId(MSG_2, CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(message(MSG_2, AT_2, "INBOUND", UUID.randomUUID() + "/2026/04/x.eml")));
+
+            assertThatThrownBy(() -> contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_2, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+            verifyNoInteractions(recordingService);
+        }
+
+        @Test
+        @DisplayName("EML: cudzy AGENT -> InvalidOperationException (409); kanał inny niż EMAIL -> 400")
+        void emlUrlOwnershipAndChannel() {
+            Contact foreign = buildEmailContact(CONTACT_ID, "ACTIVE");
+            foreign.setAgentId(OTHER_AGENT);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(foreign));
+            assertThatThrownBy(() -> contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_2, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(InvalidOperationException.class);
+
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(buildContact(CONTACT_ID, "COMPLETED")));
+            assertThatThrownBy(() -> contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_2, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            verifyNoInteractions(emailMessageService);
+        }
+
+        @Test
+        @DisplayName("EML: awaria S3/presign -> 503")
+        void emlUrlPresignFailureIs503() {
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(emailMessageService.findByIdAndContactId(MSG_2, CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(message(MSG_2, AT_2, "INBOUND", MSG_EML_KEY)));
+            when(recordingService.generatePresignedUrlForKey(any(), any(Duration.class)))
+                    .thenThrow(new RecordingException("s3 down", new RuntimeException()));
+
+            assertThatThrownBy(() -> contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_2, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        }
+
+        @Test
+        @DisplayName("EML: OUTBOUND bez wierszy po contact_id -> wiadomość z channelMetadata (z legacy fallbackiem)")
+        void emlUrlOutboundFallback() {
             Contact contact = buildEmailContact(CONTACT_ID, "COMPLETED");
-            EmailMessage message = EmailMessage.builder()
-                    .id(MESSAGE_ID)
+            contact.setRecordingUrl(LEGACY_EML);
+            contact.getChannelMetadata().put("emailMessageId", MSG_1.toString());
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(emailMessageService.findByIdAndContactId(MSG_1, CONTACT_ID, TENANT_ID)).thenReturn(Optional.empty());
+            when(emailMessageService.findEarliestMessageId(CONTACT_ID, TENANT_ID)).thenReturn(Optional.empty());
+            when(emailMessageService.findById(MSG_1)).thenReturn(Optional.of(message(MSG_1, AT_1, "OUTBOUND", null)));
+            when(recordingService.generatePresignedUrlForKey(eq(LEGACY_EML), any(Duration.class)))
+                    .thenReturn(PRESIGNED_URL);
+
+            assertThat(contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_1, TENANT_ID, AGENT_ID, true).fileName())
+                    .isEqualTo(LEGACY_EML);
+        }
+
+        private EmailMessage message(UUID id, Instant at, String direction, String emlKey) {
+            return EmailMessage.builder()
+                    .id(id)
+                    .messageAt(at)
                     .tenantId(TENANT_ID)
                     .contactId(CONTACT_ID)
-                    .direction("INBOUND")
+                    .direction(direction)
                     .fromAddress("klient@example.com")
                     .toAddress("support@firma.pl")
-                    .ccAddress(null)
-                    .subject("Test")
-                    .bodyHtml(null)
-                    .bodyText("Tylko tekst")
-                    .receivedAt(RECEIVED_AT)
-                    .createdAt(Instant.now())
+                    .subject("Prośba o pomoc")
+                    .bodyHtml("<p>Treść HTML</p>")
+                    .bodyText("Treść tekstowa")
+                    .receivedAt(at)
+                    .createdAt(at)
+                    .emlS3Key(emlKey)
                     .build();
-            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
-            when(emailMessageService.findByContactId(eq(CONTACT_ID), eq(TENANT_ID), any(Pageable.class)))
-                    .thenReturn(new PageImpl<>(List.of(message)));
-
-            // when
-            EmailPreviewResponse response = contactService.getEmailPreview(CONTACT_ID, TENANT_ID);
-
-            // then
-            assertThat(response.cc()).isNull();
-            assertThat(response.bodyHtml()).isNull();
-            assertThat(response.bodyText()).isEqualTo("Tylko tekst");
         }
 
         private Contact buildEmailContact(UUID contactId, String status) {
@@ -1132,23 +1504,238 @@ class ContactServiceTest {
                     .createdAt(now)
                     .build();
         }
+    }
 
-        private EmailMessage buildEmailMessage(UUID messageId,
-                java.util.function.Function<UUID, UUID> contactIdSupplier) {
-            return EmailMessage.builder()
-                    .id(messageId)
-                    .tenantId(TENANT_ID)
-                    .contactId(contactIdSupplier.apply(messageId))
-                    .direction("INBOUND")
-                    .fromAddress("klient@example.com")
-                    .toAddress("support@firma.pl")
-                    .ccAddress(null)
-                    .subject("Prośba o pomoc")
-                    .bodyHtml("<p>Treść HTML</p>")
-                    .bodyText("Treść tekstowa")
-                    .receivedAt(RECEIVED_AT)
-                    .createdAt(Instant.now())
-                    .build();
+    // =========================================================================
+    // BE-157: findActiveContactsForAgent / resolveCustomerDisplayName
+    // =========================================================================
+
+    @Nested
+    @DisplayName("findActiveContactsForAgent (BE-157)")
+    class FindActiveContactsForAgent {
+
+        private final UUID queueId = UUID.randomUUID();
+
+        private Contact contact(String status, UUID customerId, UUID qId) {
+            Contact c = buildContact(UUID.randomUUID(), status);
+            c.setCustomerId(customerId);
+            c.setQueueId(qId);
+            return c;
+        }
+
+        @Test
+        @DisplayName("mapuje status na phase: ASSIGNED->RINGING, ACTIVE/ON_HOLD->IN_PROGRESS, COMPLETED->WRAP_UP")
+        void mapsStatusToPhase() {
+            Contact assigned = contact("ASSIGNED", null, null);
+            Contact active = contact("ACTIVE", null, null);
+            Contact onHold = contact("ON_HOLD", null, null);
+            Contact completed = contact("COMPLETED", null, null);
+            Instant ended = Instant.parse("2026-10-30T10:00:00Z");
+            completed.setEndedAt(ended);
+            active.setEndedAt(ended); // endedAt set on non-ACW must NOT leak into wrapUpStartedAt
+            when(contactRepository.findActiveContactsForAgent(eq(AGENT_ID), eq(TENANT_ID), any(), eq(20)))
+                    .thenReturn(List.of(assigned, active, onHold, completed));
+
+            List<ActiveContactResponse> result = contactService.findActiveContactsForAgent(AGENT_ID, TENANT_ID);
+
+            assertThat(result).extracting(r -> r.phase().name())
+                    .containsExactly("RINGING", "IN_PROGRESS", "IN_PROGRESS", "WRAP_UP");
+            assertThat(result).extracting(ActiveContactResponse::status)
+                    .containsExactly("ASSIGNED", "ACTIVE", "ON_HOLD", "COMPLETED");
+            assertThat(result).extracting(ActiveContactResponse::wrapUpStartedAt)
+                    .containsExactly(null, null, null, ended);
+        }
+
+        @Test
+        @DisplayName("okno ACW: wrapUpSince = now - 12h domyslnie, a konfiguracja je zmienia")
+        void wrapUpWindowIsConfigurable() {
+            when(contactRepository.findActiveContactsForAgent(any(), any(), any(), anyInt())).thenReturn(List.of());
+            ArgumentCaptor<Instant> since = ArgumentCaptor.forClass(Instant.class);
+
+            Instant before = Instant.now();
+            contactService.findActiveContactsForAgent(AGENT_ID, TENANT_ID);
+            verify(contactRepository).findActiveContactsForAgent(eq(AGENT_ID), eq(TENANT_ID), since.capture(), eq(20));
+            assertThat(since.getValue()).isBetween(
+                    before.minus(Duration.ofHours(12)).minusSeconds(1), Instant.now().minus(Duration.ofHours(12)));
+
+            contactService.setActiveContactsWrapUpWindow("30m");
+            contactService.findActiveContactsForAgent(AGENT_ID, TENANT_ID);
+            verify(contactRepository, times(2))
+                    .findActiveContactsForAgent(eq(AGENT_ID), eq(TENANT_ID), since.capture(), eq(20));
+            assertThat(since.getValue()).isAfter(Instant.now().minus(Duration.ofMinutes(31)));
+        }
+
+        @Test
+        @DisplayName("fail-fast: okno ACW niepoprawne lub <= 0 jest odrzucane")
+        void invalidWrapUpWindowRejected() {
+            assertThatThrownBy(() -> contactService.setActiveContactsWrapUpWindow("abc"))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> contactService.setActiveContactsWrapUpWindow("0s"))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> contactService.setActiveContactsWrapUpWindow("-5m"))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        @DisplayName("puste wyniki: [] bez zapytan o kolejki i klientow")
+        void emptyResult_noLookups() {
+            when(contactRepository.findActiveContactsForAgent(any(), any(), any(), anyInt())).thenReturn(List.of());
+
+            assertThat(contactService.findActiveContactsForAgent(AGENT_ID, TENANT_ID)).isEmpty();
+
+            verifyNoInteractions(queueService, customerService);
+        }
+
+        @Test
+        @DisplayName("nazwy zbiorczo: po jednym wywolaniu na typ niezaleznie od liczby kontaktow")
+        void bulkLookup_oneCallPerType() {
+            UUID customerId = UUID.randomUUID();
+            List<Contact> contacts = List.of(
+                    contact("ASSIGNED", customerId, queueId),
+                    contact("ACTIVE", customerId, queueId),
+                    contact("ON_HOLD", UUID.randomUUID(), queueId));
+            when(contactRepository.findActiveContactsForAgent(any(), any(), any(), anyInt())).thenReturn(contacts);
+            when(queueService.findQueueNamesByIds(eq(TENANT_ID), any())).thenReturn(Map.of(queueId, "Sales PL"));
+            when(customerService.findDisplayNamesByIds(eq(TENANT_ID), any()))
+                    .thenReturn(Map.of(customerId, "Jan Kowalski"));
+
+            List<ActiveContactResponse> result = contactService.findActiveContactsForAgent(AGENT_ID, TENANT_ID);
+
+            verify(queueService, times(1)).findQueueNamesByIds(eq(TENANT_ID), any());
+            verify(customerService, times(1)).findDisplayNamesByIds(eq(TENANT_ID), any());
+            verify(queueService, never()).findQueueEntity(any(), any());
+            assertThat(result).extracting(ActiveContactResponse::queueName).containsOnly("Sales PL");
+            assertThat(result).extracting(ActiveContactResponse::customerName)
+                    .containsExactly("Jan Kowalski", "Jan Kowalski", "+48501234567"); // unknown -> identifier
+        }
+
+        @Test
+        @DisplayName("blad rozwiazywania nazw nie psuje odpowiedzi: queueName='', customerName=identyfikator")
+        void lookupFailure_fallsBack() {
+            when(contactRepository.findActiveContactsForAgent(any(), any(), any(), anyInt()))
+                    .thenReturn(List.of(contact("ACTIVE", CUSTOMER_ID, queueId)));
+            when(queueService.findQueueNamesByIds(any(), any())).thenThrow(new RuntimeException("db"));
+            when(customerService.findDisplayNamesByIds(any(), any())).thenThrow(new RuntimeException("db"));
+
+            List<ActiveContactResponse> result = contactService.findActiveContactsForAgent(AGENT_ID, TENANT_ID);
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).queueName()).isEmpty();
+            assertThat(result.get(0).customerName()).isEqualTo("+48501234567");
+            assertThat(result.get(0).customerIdentifier()).isEqualTo("+48501234567");
+        }
+
+        @Test
+        @DisplayName("subject z channel_metadata (EMAIL), kanal SOCIAL_* zwiniety do SOCIAL, pola identyfikatorow")
+        void subjectChannelAndIds() {
+            Contact email = contact("ACTIVE", null, queueId);
+            email.setChannel("EMAIL");
+            email.setChannelMetadata(new HashMap<>(Map.of("subject", "Reklamacja")));
+            Contact social = contact("ASSIGNED", null, null);
+            social.setChannel("SOCIAL_FACEBOOK");
+            when(contactRepository.findActiveContactsForAgent(any(), any(), any(), anyInt()))
+                    .thenReturn(List.of(email, social));
+
+            List<ActiveContactResponse> result = contactService.findActiveContactsForAgent(AGENT_ID, TENANT_ID);
+
+            assertThat(result.get(0).subject()).isEqualTo("Reklamacja");
+            assertThat(result.get(0).channel()).isEqualTo("EMAIL");
+            assertThat(result.get(0).queueId()).isEqualTo(queueId.toString());
+            assertThat(result.get(1).subject()).isNull();
+            assertThat(result.get(1).channel()).isEqualTo("SOCIAL");
+            assertThat(result.get(1).queueId()).isNull();
+            assertThat(result.get(1).queueName()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("resolveCustomerDisplayName: prawdziwa nazwa, a przy braku/pustej nazwie fallback na remoteAddress")
+        void resolveCustomerDisplayName_fallback() {
+            UUID known = UUID.randomUUID();
+            when(customerService.findDisplayNamesByIds(eq(TENANT_ID), any())).thenReturn(Map.of(known, "Anna Nowak"));
+
+            assertThat(contactService.resolveCustomerDisplayName(contact("ASSIGNED", known, null), TENANT_ID))
+                    .isEqualTo("Anna Nowak");
+            assertThat(contactService.resolveCustomerDisplayName(contact("ASSIGNED", UUID.randomUUID(), null), TENANT_ID))
+                    .isEqualTo("+48501234567");
+            assertThat(contactService.resolveCustomerDisplayName(contact("ASSIGNED", null, null), TENANT_ID))
+                    .isEqualTo("+48501234567");
+        }
+    }
+
+    @Nested
+    @DisplayName("assignQueuedContact - wylacznosc glosowa (BE-230)")
+    class AssignQueuedContactVoiceExclusivityTests {
+
+        @Test
+        @DisplayName("kontakt PHONE (i legacy bez kanalu) -> repozytorium dostaje exclusiveVoice=true; EMAIL/SOCIAL -> false")
+        void passesVoiceExclusivityByChannel() {
+            UUID queue = UUID.randomUUID();
+            when(contactRepository.assignIfQueued(any(), any(), any(), any(), any(), any(), eq(true)))
+                    .thenReturn(AssignmentResult.AGENT_BUSY);
+            when(contactRepository.assignIfQueued(any(), any(), any(), any(), any(), any(), eq(false)))
+                    .thenReturn(AssignmentResult.ASSIGNED);
+
+            Contact phone = buildContact(CONTACT_ID, "QUEUED");
+            Contact legacy = buildContact(CONTACT_ID, "QUEUED");
+            legacy.setChannel(null);
+            Contact email = buildContact(CONTACT_ID, "QUEUED");
+            email.setChannel("EMAIL");
+            Contact chat = buildContact(CONTACT_ID, "QUEUED");
+            chat.setChannel("SOCIAL_FACEBOOK");
+
+            assertThat(contactService.assignQueuedContact(phone, AGENT_ID, queue, null))
+                    .isEqualTo(AssignmentResult.AGENT_BUSY);
+            assertThat(contactService.assignQueuedContact(legacy, AGENT_ID, queue, null))
+                    .isEqualTo(AssignmentResult.AGENT_BUSY);
+            assertThat(contactService.assignQueuedContact(email, AGENT_ID, queue, 3))
+                    .isEqualTo(AssignmentResult.ASSIGNED);
+            assertThat(contactService.assignQueuedContact(chat, AGENT_ID, queue, 3))
+                    .isEqualTo(AssignmentResult.ASSIGNED);
+        }
+
+        @Test
+        @DisplayName("BE-230 S3: assignQueuedContactForTransfer -> exclusiveVoice=false takze dla PHONE, bez limitu i kolejki; sukces aktualizuje encje")
+        void transferAssignmentBypassesVoiceExclusivity() {
+            when(contactRepository.assignIfQueued(any(), any(), any(), any(), isNull(), isNull(), eq(false)))
+                    .thenReturn(AssignmentResult.ASSIGNED);
+            Contact phone = buildContact(CONTACT_ID, "QUEUED");
+            phone.setAgentId(null);
+
+            assertThat(contactService.assignQueuedContactForTransfer(phone, AGENT_ID))
+                    .isEqualTo(AssignmentResult.ASSIGNED);
+
+            verify(contactRepository, never()).assignIfQueued(any(), any(), any(), any(), any(), any(), eq(true));
+            assertThat(phone.getStatus()).isEqualTo("ASSIGNED");
+            assertThat(phone.getAgentId()).isEqualTo(AGENT_ID);
+        }
+
+        @Test
+        @DisplayName("BE-230 S5: AGENT_LOCK_TIMEOUT nie zmienia encji w pamieci")
+        void lockTimeoutLeavesEntityUntouched() {
+            when(contactRepository.assignIfQueued(any(), any(), any(), any(), any(), any(), eq(true)))
+                    .thenReturn(AssignmentResult.AGENT_LOCK_TIMEOUT);
+            Contact phone = buildContact(CONTACT_ID, "QUEUED");
+            phone.setAgentId(null);
+
+            assertThat(contactService.assignQueuedContact(phone, AGENT_ID, UUID.randomUUID(), null))
+                    .isEqualTo(AssignmentResult.AGENT_LOCK_TIMEOUT);
+
+            assertThat(phone.getStatus()).isEqualTo("QUEUED");
+            assertThat(phone.getAgentId()).isNull();
+        }
+
+        @Test
+        @DisplayName("AGENT_BUSY nie zmienia encji w pamieci (kontakt zostaje QUEUED)")
+        void agentBusyLeavesEntityUntouched() {
+            when(contactRepository.assignIfQueued(any(), any(), any(), any(), any(), any(), eq(true)))
+                    .thenReturn(AssignmentResult.AGENT_BUSY);
+            Contact phone = buildContact(CONTACT_ID, "QUEUED");
+            phone.setAgentId(null);
+
+            contactService.assignQueuedContact(phone, AGENT_ID, UUID.randomUUID(), null);
+
+            assertThat(phone.getStatus()).isEqualTo("QUEUED");
+            assertThat(phone.getAgentId()).isNull();
         }
     }
 

@@ -1,13 +1,14 @@
 package com.contactcenter.domain.gdpr;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.support.TestcontainersSupport;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -51,13 +52,13 @@ class MaskAuditLogPiiTest {
     private static final String PASSWORD = "cc_test";
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
                     .withDatabaseName(DB)
                     .withUsername(USER)
                     .withPassword(PASSWORD);
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMappers.legacy();
 
     private static final UUID TENANT_A = UUID.randomUUID();
     private static final UUID TENANT_B = UUID.randomUUID();
@@ -106,26 +107,26 @@ class MaskAuditLogPiiTest {
             JsonNode created = jsonColumn(c,
                     "SELECT new_value::text FROM audit_log WHERE action = 'CUSTOMER_CREATED' AND new_value->>'customerId' = ?",
                     CUSTOMER_MAIN.toString());
-            assertThat(created.get("firstName").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("lastName").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("phone").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("email").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("customFields").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("gdprConsent").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("externalId").asText()).isEqualTo("[MASKED]");
+            assertThat(created.get("firstName").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("lastName").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("phone").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("email").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("customFields").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("gdprConsent").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("externalId").asString()).isEqualTo("[MASKED]");
             // pola NIE-PII zostaja nietkniete
-            assertThat(created.get("customerId").asText()).isEqualTo(CUSTOMER_MAIN.toString());
-            assertThat(created.get("tenantId").asText()).isEqualTo(TENANT_A.toString());
-            assertThat(created.get("source").asText()).isEqualTo("MANUAL");
+            assertThat(created.get("customerId").asString()).isEqualTo(CUSTOMER_MAIN.toString());
+            assertThat(created.get("tenantId").asString()).isEqualTo(TENANT_A.toString());
+            assertThat(created.get("source").asString()).isEqualTo("MANUAL");
             assertThat(created.get("deleted").asBoolean()).isFalse();
 
             JsonNode updatedOld = jsonColumn(c, "SELECT old_value::text FROM audit_log WHERE action = 'CUSTOMER_UPDATED' AND entity_id = ?", CUSTOMER_MAIN);
             JsonNode updatedNew = jsonColumn(c, "SELECT new_value::text FROM audit_log WHERE action = 'CUSTOMER_UPDATED' AND entity_id = ?", CUSTOMER_MAIN);
-            assertThat(updatedOld.get("firstName").asText()).isEqualTo("[MASKED]");
-            assertThat(updatedNew.get("firstName").asText()).isEqualTo("[MASKED]");
-            assertThat(updatedNew.get("externalId").asText()).isEqualTo("[MASKED]");
-            assertThat(updatedNew.get("source").asText()).isEqualTo("MANUAL");
-            assertThat(updatedNew.get("customerId").asText()).isEqualTo(CUSTOMER_MAIN.toString());
+            assertThat(updatedOld.get("firstName").asString()).isEqualTo("[MASKED]");
+            assertThat(updatedNew.get("firstName").asString()).isEqualTo("[MASKED]");
+            assertThat(updatedNew.get("externalId").asString()).isEqualTo("[MASKED]");
+            assertThat(updatedNew.get("source").asString()).isEqualTo("MANUAL");
+            assertThat(updatedNew.get("customerId").asString()).isEqualTo(CUSTOMER_MAIN.toString());
             return null;
         });
     }
@@ -145,24 +146,24 @@ class MaskAuditLogPiiTest {
             JsonNode created = jsonColumn(c,
                     "SELECT new_value::text FROM audit_log WHERE action = 'CONTACT_CREATED' AND new_value->>'contactId' = ?",
                     CONTACT_CREATED_BUGGY.toString());
-            assertThat(created.get("remoteAddress").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("channelMetadata").asText()).isEqualTo("[MASKED]");
-            assertThat(created.get("contactId").asText()).isEqualTo(CONTACT_CREATED_BUGGY.toString());
-            assertThat(created.get("customerId").asText()).isEqualTo(CUSTOMER_MAIN.toString());
-            assertThat(created.get("status").asText()).isEqualTo("QUEUED");
-            assertThat(created.get("channel").asText()).isEqualTo("PHONE");
+            assertThat(created.get("remoteAddress").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("channelMetadata").asString()).isEqualTo("[MASKED]");
+            assertThat(created.get("contactId").asString()).isEqualTo(CONTACT_CREATED_BUGGY.toString());
+            assertThat(created.get("customerId").asString()).isEqualTo(CUSTOMER_MAIN.toString());
+            assertThat(created.get("status").asString()).isEqualTo("QUEUED");
+            assertThat(created.get("channel").asString()).isEqualTo("PHONE");
 
             JsonNode dispositionOld = jsonColumn(c, "SELECT old_value::text FROM audit_log WHERE action = 'CONTACT_DISPOSITION_SET' AND entity_id = ?", CONTACT_DISPOSITION);
             JsonNode dispositionNew = jsonColumn(c, "SELECT new_value::text FROM audit_log WHERE action = 'CONTACT_DISPOSITION_SET' AND entity_id = ?", CONTACT_DISPOSITION);
-            assertThat(dispositionOld.get("remoteAddress").asText()).isEqualTo("[MASKED]");
-            assertThat(dispositionNew.get("remoteAddress").asText()).isEqualTo("[MASKED]");
-            assertThat(dispositionNew.get("notes").asText()).isEqualTo("[MASKED]");
-            assertThat(dispositionNew.get("channelMetadata").asText()).isEqualTo("[MASKED]");
+            assertThat(dispositionOld.get("remoteAddress").asString()).isEqualTo("[MASKED]");
+            assertThat(dispositionNew.get("remoteAddress").asString()).isEqualTo("[MASKED]");
+            assertThat(dispositionNew.get("notes").asString()).isEqualTo("[MASKED]");
+            assertThat(dispositionNew.get("channelMetadata").asString()).isEqualTo("[MASKED]");
             // pola operacyjne NIE-PII zostaja nietkniete
-            assertThat(dispositionNew.get("dispositionCode").asText()).isEqualTo("OTHER");
-            assertThat(dispositionNew.get("status").asText()).isEqualTo("COMPLETED");
+            assertThat(dispositionNew.get("dispositionCode").asString()).isEqualTo("OTHER");
+            assertThat(dispositionNew.get("status").asString()).isEqualTo("COMPLETED");
             assertThat(dispositionNew.get("durationSeconds").asInt()).isEqualTo(42);
-            assertThat(dispositionNew.get("contactId").asText()).isEqualTo(CONTACT_DISPOSITION.toString());
+            assertThat(dispositionNew.get("contactId").asString()).isEqualTo(CONTACT_DISPOSITION.toString());
             return null;
         });
     }
@@ -199,10 +200,10 @@ class MaskAuditLogPiiTest {
             scalarJson(c, "SELECT anonymize_customer(?, ?, ?, FALSE)", CUSTOMER_MAIN, TENANT_A, UUID.randomUUID());
 
             JsonNode other = jsonColumn(c, "SELECT new_value::text FROM audit_log WHERE action = 'CUSTOMER_CREATED' AND new_value->>'customerId' = ?", CUSTOMER_OTHER_SAME_TENANT.toString());
-            assertThat(other.get("firstName").asText()).isEqualTo("Inny");
+            assertThat(other.get("firstName").asString()).isEqualTo("Inny");
 
             JsonNode foreign = jsonColumn(c, "SELECT new_value::text FROM audit_log WHERE action = 'CUSTOMER_CREATED' AND new_value->>'customerId' = ?", CUSTOMER_FOREIGN_TENANT.toString());
-            assertThat(foreign.get("firstName").asText()).isEqualTo("Obcy");
+            assertThat(foreign.get("firstName").asString()).isEqualTo("Obcy");
             return null;
         });
     }
@@ -264,8 +265,8 @@ class MaskAuditLogPiiTest {
             assertThat(maskedCount).isGreaterThanOrEqualTo(0); // funkcja zwraca INT (SELECT, nie UPDATE) -- ROW_COUNT poprzez update() to 1 (jeden wiersz wyniku SELECT), sprawdzamy realny efekt ponizej
 
             JsonNode masked = jsonColumn(c, "SELECT new_value::text FROM audit_log WHERE action = 'CONTACT_CREATED' AND new_value->>'contactId' = ?", CONTACT_STANDALONE.toString());
-            assertThat(masked.get("remoteAddress").asText()).isEqualTo("[MASKED]");
-            assertThat(masked.get("customerId").asText()).isEqualTo(CUSTOMER_STANDALONE.toString());
+            assertThat(masked.get("remoteAddress").asString()).isEqualTo("[MASKED]");
+            assertThat(masked.get("customerId").asString()).isEqualTo(CUSTOMER_STANDALONE.toString());
 
             // customer sam nie byl wolany anonymize_customer -- customer.phone/email nietkniete
             assertThat(scalar(c, "SELECT is_deleted FROM customer WHERE customer_id = ?", CUSTOMER_STANDALONE)).isEqualTo("false");

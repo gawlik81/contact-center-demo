@@ -1,8 +1,10 @@
 package com.contactcenter.domain.routing;
 
 import com.contactcenter.api.user.dto.AgentStatusChangedEvent;
+import com.contactcenter.domain.user.AgentAvailabilityRefreshedEvent;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.AppUser.UserStatus;
+import com.contactcenter.domain.contact.AssignmentResult;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.social.SocialDefaultQueueResolver;
 import com.contactcenter.domain.contact.ContactChannels;
@@ -22,13 +24,21 @@ import com.contactcenter.security.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.event.Level;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -62,14 +72,39 @@ class RoutingServiceImpl implements RoutingService {
     private final ContactEventService contactEventService;
     private final SocialDefaultQueueResolver socialDefaultQueueResolver;
     private final ReleaseExclusionStore releaseExclusionStore;
+    /** BE-173: cross-instance exclusion per queue (agent selection + conditional write of one queue). */
+    private final RoutingQueueLock queueLock;
+
+    /** Poll interval of {@link #pollAvailableAgents} (BE-175: window of the once-per-interval snapshot gate). */
+    @org.springframework.beans.factory.annotation.Value("${dialer.agent-poll-interval-ms:30000}")
+    private long pollIntervalMs;
+
+    /** Upper bound of engine re-asks within one routeContact when chosen agents turn out to be at their limit. */
+    private static final int MAX_ROUTING_ATTEMPTS = 10;
 
     // =========================================================================
     // Główna metoda routingu
     // =========================================================================
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p><strong>No transaction (BE-240):</strong> deliberately NOT {@code @Transactional}. The async limit lock in
+     * {@code ContactRepository#assignIfQueued} and the per-agent voice lock must live in the SHORT transaction of
+     * {@code ContactService#assignQueuedContact}, not for the whole retry loop: a transaction spanning several
+     * attempts would hold several agent locks, and two passes taking them in different orders (A then B / B then A)
+     * could deadlock. The annotation used to be inert only because every caller is a self-invocation; removing it
+     * (rather than {@code NOT_SUPPORTED}) leaves nothing for a future proxy call to start. A caller that wants this
+     * method inside its own transaction would suspend nothing and hold those locks - do not do that.
+     */
     @Override
-    @Transactional
     public Optional<UUID> routeContact(UUID contactId, UUID queueId, UUID tenantId) {
+        // BE-240: a standalone call is its own pass - the up-to-10 engine re-asks share one voice-load probe
+        return routeContact(contactId, queueId, tenantId, new VoiceLoadSnapshot());
+    }
+
+    /** Routes one contact; {@code voiceLoad} is shared by every engine call of the surrounding pass (BE-240). */
+    private Optional<UUID> routeContact(UUID contactId, UUID queueId, UUID tenantId, VoiceLoadSnapshot voiceLoad) {
         log.info("[RoutingService] Routing kontaktu: contactId={}, queueId={}, tenantId={}",
                 contactId, queueId, tenantId);
 
@@ -107,34 +142,61 @@ class RoutingServiceImpl implements RoutingService {
                 : Set.of();
         RoutingRequest request = RoutingRequest.of(contact, queue, tenantId, eligibleAgentIds, excludedAgentIds);
 
-        // 5. Wywołaj silnik routingu
-        Optional<RoutingResult> result = routingEngine.findBestAgent(request);
-
-        if (result.isPresent()) {
+        // 5. Wywołaj silnik routingu. BE-156: the engine already skips agents at their async limit, but the
+        // limit is re-checked atomically at write time; an agent that filled up in between is excluded for
+        // this pass and the engine is asked again (each round excludes one more agent, so it terminates).
+        Optional<RoutingResult> result = routingEngine.findBestAgent(request, voiceLoad);
+        for (int attempt = 0; attempt < MAX_ROUTING_ATTEMPTS; attempt++) {
+            if (result.isEmpty()) {
+                break;
+            }
             RoutingResult routing = result.get();
             UUID agentId = routing.agentId();
 
             log.info("[RoutingService] Agent znaleziony: contactId={}, agentId={}, strategy={}",
                     contactId, agentId, routing.strategy());
 
-            // 6a. Aktualizuj kontakt – przypisz agenta i zmień status na ACTIVE
-            assignContactToAgent(contact, agentId, tenantId);
+            // 6a. Conditional assignment (BE-159): WHERE status='QUEUED' AND agent_id IS NULL, plus the atomic
+            // async limit (BE-156). Anything but ASSIGNED: no contact.assigned, the agent stays free.
+            AssignmentResult assignment = assignContactToAgent(contact, agentId, tenantId,
+                    queueId, request.maxConcurrentAsyncPerAgent());
+            if (isAgentRejection(assignment)) {
+                recordAgentRejection(assignment);
+                // BE-240: the guard under the lock found a voice load the pre-filter did not know about (or had
+                // memoised as free) - remember it so the rest of the pass does not offer this agent again
+                if (assignment == AssignmentResult.AGENT_BUSY && !ContactChannels.isAsync(contact.getChannel())) {
+                    voiceLoad.markBusy(agentId);
+                }
+                Set<UUID> excluded = new HashSet<>(request.excludedAgentIds());
+                excluded.add(agentId);
+                request = request.withExcludedAgents(excluded);
+                result = routingEngine.findBestAgent(request, voiceLoad);
+                continue;
+            }
+            if (assignment != AssignmentResult.ASSIGNED) {
+                return Optional.empty(); // CONTACT_UNAVAILABLE: a parallel path took the contact
+            }
 
-            // 6b. Opublikuj event contact.assigned
+            // BE-240: the agent now holds a voice load - the rest of the pass must not offer it another call
+            if (!ContactChannels.isAsync(contact.getChannel())) {
+                voiceLoad.markBusy(agentId);
+            }
+
+            // 6b. Opublikuj event contact.assigned (only after the successful conditional write)
             publishAssignedEvent(contactId, agentId, queueId, tenantId, routing.strategy(), contact, queue.getName());
 
             return Optional.of(agentId);
-
-        } else {
-            log.info("[RoutingService] Brak dostępnych agentów, kontakt czeka: contactId={}, queueId={}",
-                    contactId, queueId);
-
-            // Kontakt pozostaje w statusie QUEUED w DB.
-            // NIE publikujemy contact.queued – to spowodowałoby nieskończoną pętlę
-            // (onContactQueued → routeContact → brak agentów → contact.queued → ...).
-            // Retry nastąpi przy evencie agent.status.changed (patrz onAgentStatusChanged).
-            return Optional.empty();
         }
+
+        log.info("[RoutingService] Brak dostępnych agentów (zajęci / na limicie / wykluczeni), kontakt czeka: " +
+                "contactId={}, queueId={}", contactId, queueId);
+
+        // Kontakt pozostaje w statusie QUEUED w DB.
+        // NIE publikujemy contact.queued – to spowodowałoby nieskończoną pętlę
+        // (onContactQueued → routeContact → brak agentów → contact.queued → ...).
+        // Retry nastąpi przy evencie agent.status.changed, po zwolnieniu slotu async (BE-156)
+        // albo w pollAvailableAgents (patrz onAgentStatusChanged).
+        return Optional.empty();
     }
 
     // =========================================================================
@@ -158,7 +220,15 @@ class RoutingServiceImpl implements RoutingService {
                 event.tenantId(), null, null, "SYSTEM");
         TenantContext.restore(snapshot);
         try {
-            routeContact(event.contactId(), event.queueId(), event.tenantId());
+            // BE-173: one routing decision per queue at a time across instances. Busy for longer than the bounded
+            // wait -> the contact stays QUEUED and is picked up by the holder's pass / the next trigger / the poll.
+            if (event.queueId() == null) {
+                routeContact(event.contactId(), event.queueId(), event.tenantId());
+            } else if (!queueLock.runLocked(event.queueId(), queueLock.defaultWait(),
+                    () -> routeContact(event.contactId(), event.queueId(), event.tenantId()))) {
+                log.info("[RoutingService] Kolejka {} zajęta przez inną instancję - kontakt {} zostaje QUEUED do "
+                        + "następnego przebiegu", event.queueId(), event.contactId());
+            }
         } catch (Exception e) {
             log.error("[RoutingService] Błąd podczas routingu kontaktu z eventu RabbitMQ: " +
                     "contactId={}, error={}", event.contactId(), e.getMessage(), e);
@@ -196,31 +266,102 @@ class RoutingServiceImpl implements RoutingService {
             return;
         }
 
-        log.info("[RoutingService] Agent stał się AVAILABLE, próbuję routować oczekujące kontakty: " +
-                "agentId={}, tenantId={}", event.userId(), event.tenantId());
+        retryQueuedContacts(event.tenantId(), event.userId(), false);
+    }
+
+    /**
+     * BE-166: ponowny zapis AVAILABLE przez agenta, który już jest AVAILABLE, nie publikuje
+     * {@code agent.status.changed} (brak eventu WS ani ruszania {@code status_changed_at}), ale nadal
+     * ma uruchomić retry routingu kontaktów QUEUED (jedyny mechanizm retry dla inbound/social/e-mail).
+     * Dlatego {@code UserService} publikuje wewnętrzny {@link AgentAvailabilityRefreshedEvent}
+     * (bez zależności beana user → routing, która tworzyłaby cykl). {@code @Async} - nie blokuje żądania HTTP;
+     * kontekst tenanta ustawiany i czyszczony na wątku roboczym.
+     */
+    @Async
+    @EventListener
+    public void onAgentAvailabilityRefreshed(AgentAvailabilityRefreshedEvent event) {
+        retryQueuedContacts(event.tenantId(), event.userId(), false);
+    }
+
+    /**
+     * Tenants with a backlog pass running right now IN THIS JVM (cheap coalescing of triggers). Exclusion BETWEEN
+     * instances is per queue ({@link RoutingQueueLock}, BE-173), not per tenant.
+     */
+    private final Set<UUID> passesRunning = ConcurrentHashMap.newKeySet();
+
+    /** Tenants that requested another pass while one was running: at most ONE follow-up pass is run for them. */
+    private final Set<UUID> passesDirty = ConcurrentHashMap.newKeySet();
+
+    /**
+     * One backlog pass per tenant at a time, with coalescing (BE-156 review): a request that arrives while a pass is
+     * running only marks the tenant "dirty" and returns; the running thread then runs ONE more pass. This bounds
+     * the load when many contacts close at once (each close asks for a pass) or when the 30 s poll overlaps
+     * with event-driven passes. Exceptions propagate to the caller of the pass that threw (cleanup in finally).
+     *
+     * <p>BE-211: {@code fromPoll} passes (periodic safety net) announce themselves at DEBUG so an idle tenant does not
+     * flood the INFO log every poll interval; event-driven passes announce at INFO. Follow-up passes triggered by the
+     * "dirty" flag are continuations and always announce at DEBUG. Coalescing behaviour is unchanged.
+     */
+    private void retryQueuedContacts(UUID tenantId, UUID availableAgentId, boolean fromPoll) {
+        // BE-175: only the poll's own (first) pass may pass through the once-per-window snapshot gate; passes forced by
+        // the "dirty" flag (an event arrived meanwhile) are event-driven and must publish their snapshot directly.
+        boolean firstPass = true;
+        while (true) {
+            if (!passesRunning.add(tenantId)) {
+                passesDirty.add(tenantId);
+                log.debug("[RoutingService] Przebieg dla tenanta {} w toku – zlecono kolejny (koalescencja)", tenantId);
+                return;
+            }
+            try {
+                boolean announceAtInfo = !fromPoll;
+                do {
+                    passesDirty.remove(tenantId);
+                    runRetryPass(tenantId, availableAgentId, announceAtInfo,
+                            fromPoll ? java.time.Duration.ZERO : queueLock.defaultWait(), fromPoll && firstPass);
+                    firstPass = false;
+                    announceAtInfo = false;
+                } while (passesDirty.contains(tenantId));
+            } finally {
+                passesRunning.remove(tenantId);
+            }
+            // A request may have marked the tenant dirty between the loop check and the removal above
+            if (!passesDirty.contains(tenantId)) {
+                return;
+            }
+        }
+    }
+
+    private void runRetryPass(UUID tenantId, UUID availableAgentId, boolean announceAtInfo,
+                              java.time.Duration queueLockWait, boolean fromPoll) {
+        log.atLevel(announceAtInfo ? Level.INFO : Level.DEBUG)
+                .log("[RoutingService] Agent AVAILABLE, próbuję routować oczekujące kontakty: "
+                        + "agentId={}, tenantId={}", availableAgentId, tenantId);
 
         TenantContext.Snapshot snapshot = new TenantContext.Snapshot(
-                event.tenantId(), event.userId(), null, "SYSTEM");
+                tenantId, availableAgentId, null, "SYSTEM");
         TenantContext.restore(snapshot);
         try {
-            List<Contact> queuedContacts = contactService.findQueuedContacts(event.tenantId());
+            List<Contact> queuedContacts = contactService.findQueuedContacts(tenantId);
 
             if (queuedContacts.isEmpty()) {
-                log.debug("[RoutingService] Brak oczekujących kontaktów dla tenanta: {}", event.tenantId());
+                log.debug("[RoutingService] Brak oczekujących kontaktów dla tenanta: {}", tenantId);
                 return;
             }
 
             log.info("[RoutingService] Znaleziono {} oczekujących kontaktów dla tenanta: {}",
-                    queuedContacts.size(), event.tenantId());
+                    queuedContacts.size(), tenantId);
 
             // BE-155: the default social queue is resolved at most ONCE per pass (2 queries + one WARN),
             // and only when some social contact actually lacks a queue.
             boolean needsSocialQueue = queuedContacts.stream()
                     .anyMatch(c -> c.getQueueId() == null && ContactChannels.isSocial(c.getChannel()));
             Optional<UUID> socialQueueId = needsSocialQueue
-                    ? socialDefaultQueueResolver.resolve(event.tenantId())
+                    ? socialDefaultQueueResolver.resolve(tenantId)
                     : Optional.empty();
 
+            // BE-173, phase 1 (no lock): settle the queue of every contact and group by queue (first-appearance
+            // order). Social default-queue resolution and the ERROR path are per contact and conditional writes.
+            Map<UUID, List<Contact>> byQueue = new LinkedHashMap<>();
             for (Contact contact : queuedContacts) {
                 // Kontakty OUTBOUND z kampanii mają agentId ustawiony przez dialer w momencie
                 // inicjowania połączenia. RoutingService nie powinien ich dotykać – agent jest
@@ -237,52 +378,92 @@ class RoutingServiceImpl implements RoutingService {
                     // BE-155: social contact without a queue (created before the default social queue
                     // existed, or the tenant had no queue at that time) - resolve the tenant default
                     // instead of ending the contact with ERROR.
-                    if (!assignDefaultSocialQueue(contact, event.tenantId(), socialQueueId)) {
+                    if (!assignDefaultSocialQueue(contact, tenantId, socialQueueId)) {
                         continue; // stays QUEUED, retried on the next pass; WARN logged by the resolver
                     }
                 }
 
+                // BE-231: PHONE (non-async) contacts without a queue never reach this pass (findQueuedContacts
+                // excludes them: the IVR sets the queue later, orphans are ABANDONED by terminateStaleQueuedContacts).
+                // Only async channels without a queue (EMAIL; social is healed above) can still get here.
                 if (contact.getQueueId() == null) {
                     log.warn("[RoutingService] Kontakt bez queueId – kończę ze statusem ERROR: contactId={}",
                             contact.getContactId());
                     try {
-                        contact.setStatus("ERROR");
-                        contact.setEndedAt(Instant.now());
-                        contactService.updateContactEntity(contact);
+                        // BE-159: conditional (still QUEUED, no queue, no agent) - a concurrent pass that
+                        // assigned the contact or resolved its queue wins
+                        if (!contactService.markQueuedContactWithoutQueueAsError(contact, Instant.now())) {
+                            log.info("[RoutingService] Kontakt bez queueId zmienił stan w międzyczasie – " +
+                                    "pomijam ERROR: contactId={}", contact.getContactId());
+                        }
                     } catch (Exception ex) {
                         log.error("[RoutingService] Błąd przy kończeniu kontaktu bez queueId: contactId={}, error={}",
                                 contact.getContactId(), ex.getMessage());
                     }
                     continue;
                 }
+                byQueue.computeIfAbsent(contact.getQueueId(), q -> new ArrayList<>()).add(contact);
+            }
 
-                try {
-                    Optional<UUID> agentId = routeContact(
-                            contact.getContactId(),
-                            contact.getQueueId(),
-                            event.tenantId()
-                    );
-
-                    if (agentId.isPresent()) {
-                        log.info("[RoutingService] Oczekujący kontakt przydzielony: contactId={}, agentId={}",
-                                contact.getContactId(), agentId.get());
-                        // Jeden agent może obsłużyć jeden kontakt naraz – przerywamy po pierwszym
-                        // przydzieleniu (agent jest teraz zajęty)
-                        break;
-                    }
-                } catch (Exception e) {
-                    log.error("[RoutingService] Błąd routingu oczekującego kontaktu: contactId={}, error={}",
-                            contact.getContactId(), e.getMessage(), e);
-                    // Kontynuuj z kolejnym kontaktem – jeden błąd nie blokuje pozostałych
+            // BE-173, phase 2: each queue under its own cross-instance lock. The "phone agent is busy until the next
+            // trigger" shortcut stays pass-wide (shared across queues), exactly as before.
+            AtomicBoolean phoneAssigned = new AtomicBoolean(false);
+            // BE-240: ONE voice-load snapshot (S7 filter) for the whole pass, shared by all queues and contacts
+            VoiceLoadSnapshot voiceLoad = new VoiceLoadSnapshot();
+            // ONE wait budget for the whole pass (not per queue): N busy queues must not hold this thread - and the
+            // tenant's coalescing slot - for N x wait. Later queues get what is left (at least one attempt each).
+            long deadlineNanos = System.nanoTime() + queueLockWait.toNanos();
+            for (Map.Entry<UUID, List<Contact>> queueContacts : byQueue.entrySet()) {
+                java.time.Duration remaining = java.time.Duration.ofNanos(
+                        Math.max(0L, deadlineNanos - System.nanoTime()));
+                boolean ran = queueLock.runLocked(queueContacts.getKey(), remaining,
+                        () -> routeQueueContacts(queueContacts.getValue(), tenantId, phoneAssigned, voiceLoad));
+                if (!ran) {
+                    log.debug("[RoutingService] Kolejka {} zajęta przez inną instancję - pomijam {} kontaktów " +
+                            "w tym przebiegu", queueContacts.getKey(), queueContacts.getValue().size());
                 }
             }
         } catch (Exception e) {
             log.error("[RoutingService] Błąd pobierania oczekujących kontaktów dla tenanta={}: error={}",
-                    event.tenantId(), e.getMessage(), e);
-            throw new RuntimeException("Błąd retry routingu dla tenanta " + event.tenantId(), e);
+                    tenantId, e.getMessage(), e);
+            throw new RuntimeException("Błąd retry routingu dla tenanta " + tenantId, e);
         } finally {
-            broadcastQueueStateToAgents(event.tenantId());
+            broadcastQueueStateToAgents(tenantId, fromPoll);
             TenantContext.clear();
+        }
+    }
+
+    /** Routes the backlog of ONE queue; the caller holds the queue lock (BE-173). Per-contact errors do not stop it. */
+    private void routeQueueContacts(List<Contact> contacts, UUID tenantId, AtomicBoolean phoneAssigned,
+                                    VoiceLoadSnapshot voiceLoad) {
+        for (Contact contact : contacts) {
+            if (phoneAssigned.get() && !ContactChannels.isAsync(contact.getChannel())) {
+                continue; // phone path: the agent that took a call is busy until the next trigger
+            }
+            try {
+                Optional<UUID> agentId = routeContact(
+                        contact.getContactId(),
+                        contact.getQueueId(),
+                        tenantId,
+                        voiceLoad
+                );
+
+                if (agentId.isPresent()) {
+                    log.info("[RoutingService] Oczekujący kontakt przydzielony: contactId={}, agentId={}",
+                            contact.getContactId(), agentId.get());
+                    // Telefon: jeden agent = jeden kontakt naraz - kolejne kontakty TELEFONICZNE pomijamy, ale
+                    // async leżące za nim w liście nadal przydzielamy (brak zagłodzenia, BE-156 review).
+                    // Async (BE-156): agent zostaje AVAILABLE; kolejne kontakty przydzielamy dalej,
+                    // a limit slotów egzekwuje silnik routingu i atomowy zapis.
+                    if (!ContactChannels.isAsync(contact.getChannel())) {
+                        phoneAssigned.set(true);
+                    }
+                }
+            } catch (Exception e) {
+                log.error("[RoutingService] Błąd routingu oczekującego kontaktu: contactId={}, error={}",
+                        contact.getContactId(), e.getMessage(), e);
+                // Kontynuuj z kolejnym kontaktem – jeden błąd nie blokuje pozostałych
+            }
         }
     }
 
@@ -358,7 +539,26 @@ class RoutingServiceImpl implements RoutingService {
                     .orElseThrow(() -> new IllegalStateException(
                             "Kontakt nie istnieje: " + message.contactId()));
 
-            assignContactToAgent(contact, message.agentId(), message.tenantId());
+            // Since BE-159 review the telephony adapter inserts the transferred contact ALREADY ASSIGNED to the
+            // target agent (no QUEUED window in which a routing pass could hand it to someone else). A QUEUED
+            // contact (message from an older adapter / retried delivery) is still assigned here conditionally.
+            boolean insertedAssigned = "ASSIGNED".equals(contact.getStatus())
+                    && message.agentId().equals(contact.getAgentId());
+            if (!insertedAssigned) {
+                // BE-230 S3: WITHOUT voice exclusivity, exactly like the adapter's direct INSERT as ASSIGNED - the
+                // target agent was chosen by a human and the customer is already in their conference, so an
+                // AGENT_BUSY refusal would strand the customer on a QUEUED contact (the two paths of one
+                // transfer must behave the same). Only CONTACT_UNAVAILABLE is possible here.
+                AssignmentResult transfer = contactService.assignQueuedContactForTransfer(contact, message.agentId());
+                if (transfer != AssignmentResult.ASSIGNED) {
+                    // BE-159: the contact was claimed by another path first (e.g. a routing pass picked the
+                    // freshly inserted QUEUED contact) - no contact.assigned, nothing else to do.
+                    log.warn("[RoutingService] Bezpośrednie przypisanie pominięte ({}) – kontakt nie jest już " +
+                            "QUEUED bez agenta: contactId={}, agentId={}", transfer, message.contactId(),
+                            message.agentId());
+                    return;
+                }
+            }
             // Nie wywołujemy closeQueue() — dla direct transfer do agenta etap QUEUE
             // nie jest tworzony (transferToAgentViaConference nie wywołuje openQueue()),
             // więc closeQueue() zawsze trafiałby w pustkę i generował WARN w logach.
@@ -408,6 +608,11 @@ class RoutingServiceImpl implements RoutingService {
      *
      * <p>Używa {@code fixedDelay} – kolejna iteracja startuje PO zakończeniu poprzedniej
      * (ochrona przed nakładaniem się przy wolnych tenantach).
+     *
+     * <p>BE-173: celowo BEZ {@code @SchedulerLock} (klasa T) - metoda może chodzić na wielu instancjach naraz, a
+     * wzajemne wykluczanie jest per KOLEJKA ({@link RoutingQueueLock}, ShedLock {@code RoutingQueue_<queueId>}) wewnątrz
+     * przebiegu. Przebieg z pollingu nie czeka na zajętą kolejkę (następny za 30 s), przebiegi event-driven czekają
+     * krótko (routing.queue-lock.wait-ms).
      */
     @Scheduled(fixedDelayString = "${dialer.agent-poll-interval-ms:30000}")
     public void pollAvailableAgents() {
@@ -421,54 +626,40 @@ class RoutingServiceImpl implements RoutingService {
         log.debug("[RoutingService] pollAvailableAgents: sprawdzam {} AVAILABLE agentów",
                 availableAgents.size());
 
+        // BE-156 review: ONE backlog pass per tenant (not per agent). The pass lets the engine pick among all
+        // AVAILABLE agents, so repeating it for every agent only multiplied the DB load (agents x backlog).
+        Map<UUID, UUID> triggerAgentByTenant = new LinkedHashMap<>();
         for (AppUser agent : availableAgents) {
-            UUID agentId  = agent.getId();
-            UUID tenantId = agent.getTenantId();
-
-            TenantContext.Snapshot snapshot =
-                    new TenantContext.Snapshot(tenantId, agentId, null, "SYSTEM");
-            TenantContext.restore(snapshot);
-            try {
-                List<Contact> queuedContacts = contactService.findQueuedContacts(tenantId);
-                if (queuedContacts.isEmpty()) {
-                    continue;
-                }
-
-                for (Contact contact : queuedContacts) {
-                    // Kontakty OUTBOUND z kampanii mają agenta przypisanego przez dialer –
-                    // RoutingService nie powinien ich dotykać (duplikacja przypisania).
-                    if ("OUTBOUND".equals(contact.getDirection()) && contact.getAgentId() != null) {
-                        continue;
-                    }
-
-                    if (contact.getQueueId() == null) {
-                        continue;
-                    }
-
-                    Optional<UUID> assignedAgent = routeContact(
-                            contact.getContactId(),
-                            contact.getQueueId(),
-                            tenantId
-                    );
-
-                    if (assignedAgent.isPresent()) {
-                        broadcastQueueStateToAgents(tenantId);
-                        // Agent zajęty po przydzieleniu kontaktu – przejdź do następnego agenta
-                        break;
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("[RoutingService] pollAvailableAgents: błąd dla agenta {}: {}",
-                        agentId, e.getMessage());
-            } finally {
-                TenantContext.clear();
-            }
+            triggerAgentByTenant.putIfAbsent(agent.getTenantId(), agent.getId());
         }
+        triggerAgentByTenant.forEach((tenantId, agentId) -> {
+            try {
+                retryQueuedContacts(tenantId, agentId, true);
+            } catch (Exception e) {
+                log.warn("[RoutingService] pollAvailableAgents: błąd dla tenanta {}: {}", tenantId, e.getMessage());
+            }
+        });
     }
 
     // =========================================================================
     // Metody pomocnicze
     // =========================================================================
+
+    /** The chosen agent cannot take this contact (limit / voice load / lock timeout): exclude them and ask again. */
+    private static boolean isAgentRejection(AssignmentResult assignment) {
+        return assignment == AssignmentResult.AGENT_AT_LIMIT
+                || assignment == AssignmentResult.AGENT_BUSY
+                || assignment == AssignmentResult.AGENT_LOCK_TIMEOUT;
+    }
+
+    /** BE-230: metrics of a rejection - real contention vs a stuck per-agent lock; the async limit is not counted. */
+    private void recordAgentRejection(AssignmentResult assignment) {
+        switch (assignment) {
+            case AGENT_BUSY -> queueLock.recordAgentContention();   // another path (queue / dialer) took the agent
+            case AGENT_LOCK_TIMEOUT -> queueLock.recordAgentLockTimeout();
+            default -> { /* AGENT_AT_LIMIT: ordinary BE-156 limit, not an exclusivity event */ }
+        }
+    }
 
     /**
      * Aktualizuje kontakt – przypisuje agenta i ustawia status ASSIGNED.
@@ -478,23 +669,30 @@ class RoutingServiceImpl implements RoutingService {
      * Przejście ASSIGNED → ACTIVE następuje dopiero gdy adapter telefoniczny wykona
      * faktyczne zestawienie połączenia audio (dialAgentIntoConference).
      *
-     * @param contact  encja kontaktu
-     * @param agentId  UUID wybranego agenta
-     * @param tenantId UUID tenanta
+     * <p>BE-159: zapis jest warunkowy ({@code WHERE status='QUEUED' AND agent_id IS NULL}); wynik inny niż
+     * {@code ASSIGNED} oznacza brak przydziału i caller MUSI pominąć kontakt (bez efektów ubocznych).
+     * BE-156: {@code maxAsyncPerAgent != null} dodatkowo egzekwuje atomowo limit otwartych kontaktów async agenta.
+     * BE-230: kontakt PHONE wymusza wyłączność głosową agenta ({@code AGENT_BUSY}); transfer bezpośredni idzie
+     * osobną metodą serwisu bez wyłączności ({@code assignQueuedContactForTransfer}).
+     *
+     * @param contact          encja kontaktu
+     * @param agentId          UUID wybranego agenta
+     * @param tenantId         UUID tenanta
+     * @param queueId          kolejka tego przebiegu routingu (jawnie, nie z encji)
+     * @param maxAsyncPerAgent limit kontaktów async agenta w kolejce lub null (telefon)
+     * @return wynik przydziału
      */
-    private void assignContactToAgent(Contact contact, UUID agentId, UUID tenantId) {
-        contact.setAgentId(agentId);
-        contact.setStatus("ASSIGNED");
-        contact.setAssignedAt(Instant.now());
-
-        int updated = contactService.updateContactEntity(contact);
-        if (updated == 0) {
-            log.warn("[RoutingService] Nie zaktualizowano kontaktu (0 wierszy): contactId={}",
-                    contact.getContactId());
-        } else {
-            log.debug("[RoutingService] Kontakt przypisany do agenta: contactId={}, agentId={}",
-                    contact.getContactId(), agentId);
+    private AssignmentResult assignContactToAgent(Contact contact, UUID agentId, UUID tenantId,
+                                                  UUID queueId, Integer maxAsyncPerAgent) {
+        AssignmentResult result = contactService.assignQueuedContact(contact, agentId, queueId, maxAsyncPerAgent);
+        if (result != AssignmentResult.ASSIGNED) {
+            log.info("[RoutingService] Kontakt nieprzydzielony ({}) – pomijam: contactId={}, agentId={}, " +
+                    "tenantId={}", result, contact.getContactId(), agentId, tenantId);
+            return result;
         }
+        log.debug("[RoutingService] Kontakt przypisany do agenta: contactId={}, agentId={}",
+                contact.getContactId(), agentId);
+        return result;
     }
 
     /**
@@ -539,29 +737,43 @@ class RoutingServiceImpl implements RoutingService {
      * @param tenantId UUID of the tenant whose agents should receive the update
      */
     private void broadcastQueueStateToAgents(UUID tenantId) {
+        broadcastQueueStateToAgents(tenantId, false);
+    }
+
+    /**
+     * BE-175 (review M1): the unlocked 30 s poll runs on EVERY instance and, with the cross-instance WebSocket fan-out,
+     * each instance's snapshot would reach every session - so a poll-triggered snapshot is published at most once
+     * per ~interval cluster-wide ({@code fromPoll}); event-driven ones always go out (they run on one instance).
+     */
+    private void broadcastQueueStateToAgents(UUID tenantId, boolean fromPoll) {
         try {
-            List<QueuedContactView> views =
-                    contactService.findQueuedContactsForAgentView(tenantId);
-
-            List<WebSocketEvent.QueueItemDto> items = views.stream()
-                    .map(v -> new WebSocketEvent.QueueItemDto(
-                            v.contactId().toString(),
-                            ContactChannels.toAgentDesktopType(v.channel()),
-                            v.customerName(),
-                            v.remoteAddress(),
-                            v.queuedAt(),
-                            v.queueName(),
-                            0
-                    ))
-                    .toList();
-
-            broadcaster.sendToTenantAgents(tenantId, WebSocketEvent.queueAgentUpdate(tenantId, items));
-            log.debug("[RoutingService] Queue update sent to agents: tenantId={}, items={}",
-                    tenantId, items.size());
+            if (fromPoll) {
+                broadcaster.sendToTenantAgentsOncePerWindow(tenantId, "queue-agent-update",
+                        java.time.Duration.ofMillis(pollIntervalMs * 8 / 10), () -> buildQueueUpdate(tenantId));
+                return;
+            }
+            broadcaster.sendToTenantAgents(tenantId, buildQueueUpdate(tenantId));
+            log.debug("[RoutingService] Queue update sent to agents: tenantId={}", tenantId);
         } catch (Exception e) {
             log.warn("[RoutingService] Failed to broadcast queue update to agents: tenantId={}, error={}",
                     tenantId, e.getMessage());
         }
+    }
+
+    private WebSocketEvent buildQueueUpdate(UUID tenantId) {
+        List<QueuedContactView> views = contactService.findQueuedContactsForAgentView(tenantId);
+        List<WebSocketEvent.QueueItemDto> items = views.stream()
+                .map(v -> new WebSocketEvent.QueueItemDto(
+                        v.contactId().toString(),
+                        ContactChannels.toAgentDesktopType(v.channel()),
+                        v.customerName(),
+                        v.remoteAddress(),
+                        v.queuedAt(),
+                        v.queueName(),
+                        0
+                ))
+                .toList();
+        return WebSocketEvent.queueAgentUpdate(tenantId, items);
     }
 
     /**

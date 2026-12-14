@@ -210,6 +210,11 @@
     background: var(--bg-elevated);
     color: var(--text-2);
   }
+
+  &--red {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+  }
 }
 
 // ── Responsive column hiding ────────────────────────────────────────────────

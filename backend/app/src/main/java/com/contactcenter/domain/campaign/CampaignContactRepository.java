@@ -4,12 +4,16 @@ import com.contactcenter.domain.repository.TenantAwareRepository;
 
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.campaign.dto.CampaignContactResponse;
+import com.contactcenter.domain.contact.OccupiedSlot;
+import com.contactcenter.infrastructure.lock.AgentAssignmentLock;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCallback;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +46,10 @@ class CampaignContactRepository extends TenantAwareRepository {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+
+    /** BE-230 S5: bound on waiting for the per-agent advisory lock (see {@code AgentAssignmentLock}). */
+    @Value("${agent-assignment.lock-timeout-ms:500}")
+    private long agentLockTimeoutMs = 500;
 
     public CampaignContactRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
@@ -104,6 +112,12 @@ class CampaignContactRepository extends TenantAwareRepository {
 
     /**
      * Buduje SQL INSERT z odpowiednią klauzulą ON CONFLICT.
+     *
+     * <p>BE-222: {@code created_at} is stamped by the database with {@code clock_timestamp()} (never by the
+     * application clock): always >= the transaction's {@code xact_start} (ETL CDC guard) yet distinct per row, so
+     * the CSV order inside a chunk survives in {@code created_at} (dialer pick order, pagination). Rows of a JDBC
+     * batch are executed one by one, hence strictly increasing values. The upsert path sets {@code updated_at}
+     * explicitly ({@code NOW()} below; trigger V009 confirms it).
      */
     private String buildInsertSql(boolean skipDuplicates) {
         String baseInsert = """
@@ -111,7 +125,7 @@ class CampaignContactRepository extends TenantAwareRepository {
                     (record_id, campaign_id, tenant_id, phone, first_name, last_name,
                      custom_fields, status, created_at)
                 VALUES
-                    (gen_random_uuid(), ?::uuid, ?::uuid, ?, ?, ?, ?::jsonb, 'PENDING', ?)
+                    (gen_random_uuid(), ?::uuid, ?::uuid, ?, ?, ?, ?::jsonb, 'PENDING', clock_timestamp())
                 """;
 
         if (skipDuplicates) {
@@ -268,39 +282,9 @@ class CampaignContactRepository extends TenantAwareRepository {
     }
 
     /**
-     * Aktualizuje status rekordu campaign_contact na DIALING (przy starcie połączenia).
-     *
-     * @param recordId   UUID rekordu
-     * @param campaignId UUID kampanii
-     * @param tenantId   UUID tenanta
-     */
-    @Transactional
-    public void markAsDialing(UUID recordId, UUID campaignId, UUID tenantId) {
-        setTenantContextInDb(tenantId);
-        jdbcTemplate.execute("SELECT set_tenant_context(?::uuid)", (PreparedStatementCallback<Void>) ps -> { ps.setString(1, tenantId.toString()); ps.execute(); return null; });
-
-        jdbcTemplate.update(
-                """
-                UPDATE campaign_contact
-                SET status = 'DIALING',
-                    last_attempt_at = NOW(),
-                    next_attempt_at = NULL,
-                    attempt_count = attempt_count + 1,
-                    updated_at = NOW()
-                WHERE record_id = ?::uuid
-                  AND campaign_id = ?::uuid
-                  AND tenant_id = ?::uuid
-                """,
-                recordId.toString(),
-                campaignId.toString(),
-                tenantId.toString()
-        );
-    }
-
-    /**
      * Aktualizuje status rekordu campaign_contact na DIALING przy realizacji callbacku kampanijnego.
      *
-     * <p>Różni się od {@link #markAsDialing} tym, że <strong>NIE inkrementuje {@code attempt_count}</strong> –
+     * <p>W odróżnieniu od claimu dialera ({@code markAsDialingForAgent}) <strong>NIE inkrementuje {@code attempt_count}</strong> –
      * oddzwonienie to callback attempt, a nie nowa próba dialera w kampanii.
      *
      * @param recordId   UUID rekordu
@@ -315,6 +299,7 @@ class CampaignContactRepository extends TenantAwareRepository {
                 """
                 UPDATE campaign_contact
                 SET status = 'DIALING',
+                    dialing_agent_id = NULL,
                     last_attempt_at = NOW(),
                     updated_at = NOW()
                 WHERE record_id = ?::uuid
@@ -325,6 +310,78 @@ class CampaignContactRepository extends TenantAwareRepository {
                 campaignId.toString(),
                 tenantId.toString()
         );
+    }
+
+    /**
+     * BE-230 P1 (callback executor): is the agent free of voice load RIGHT NOW? The per-agent advisory lock is taken
+     * first (bounded wait), so a routing / dialer claim that already passed its own check and is about to write
+     * finishes (commits) before the load is read - the read is never stale against an in-flight claimer.
+     *
+     * <p>BE-237: the window after this gate (lock released at commit) up to the contact INSERT of
+     * {@code initiateCall} is covered by the callback's own {@code PROCESSING} row, which
+     * {@link OccupiedSlot#VOICE_LOAD_CONDITION_SQL} counts as a voice load for {@link OccupiedSlot#CALLBACK_RESERVATION_TTL_SECONDS}.
+     * The 3-argument form excludes the asking callback's own row (it is PROCESSING before it gets here).
+     */
+    @Transactional
+    public AgentGate checkAgentVoiceFree(UUID tenantId, UUID agentId) {
+        return checkAgentVoiceFree(tenantId, agentId, null);
+    }
+
+    /** @param callbackId the callback asking (its own PROCESSING reservation is ignored); null = none */
+    @Transactional
+    public AgentGate checkAgentVoiceFree(UUID tenantId, UUID agentId, UUID callbackId) {
+        assertSameTenant(tenantId);
+        setTenantContextInDb(tenantId);
+        if (!AgentAssignmentLock.tryAcquire(jdbcTemplate, tenantId, agentId, agentLockTimeoutMs)) {
+            return AgentGate.LOCK_TIMEOUT;
+        }
+        return OccupiedSlot.hasVoiceLoad(jdbcTemplate, tenantId, agentId, callbackId)
+                ? AgentGate.BUSY : AgentGate.FREE;
+    }
+
+    /**
+     * BE-230 P1 (manual dialer): per-agent lock + voice-load check + DIALING write with
+     * {@code dialing_agent_id = agentId} in ONE transaction - exactly the progressive dialer's claim
+     * ({@code ProgressiveDialerServiceImpl#claimNextContact}), so the agent is visible as "dialling" to routing and
+     * the progressive dialer from this commit on (the manual dial IS a claim for that agent; unlike a callback it
+     * increments {@code attempt_count}; the reaper keeps that attempt consumed - it never gives it back).
+     * Cleared by the existing DIALING exits ({@code DialerCallbackHandler}, {@code markAsError}, reaper).
+     *
+     * <p>The UPDATE is a compare-and-set on the source status ({@code PENDING / NO_ANSWER / FAILED} - the statuses the
+     * manual dialer endpoint accepts), so two agents racing for one record cannot both claim it (NF1): the loser
+     * changes 0 rows and gets {@link AgentGate#RECORD_UNAVAILABLE}.
+     *
+     * @return {@link AgentGate#FREE} = the record is now DIALING for the agent; otherwise nothing was written
+     */
+    @Transactional
+    public AgentGate markAsDialingForAgent(UUID recordId, UUID campaignId, UUID tenantId, UUID agentId) {
+        AgentGate gate = checkAgentVoiceFree(tenantId, agentId);
+        if (gate != AgentGate.FREE) {
+            return gate;
+        }
+        int rows = jdbcTemplate.update(
+                """
+                UPDATE campaign_contact
+                SET status = 'DIALING',
+                    dialing_agent_id = ?::uuid,
+                    last_attempt_at = NOW(),
+                    next_attempt_at = NULL,
+                    attempt_count = attempt_count + 1,
+                    updated_at = NOW()
+                WHERE record_id = ?::uuid
+                  AND campaign_id = ?::uuid
+                  AND tenant_id = ?::uuid
+                  AND status IN ('PENDING', 'NO_ANSWER', 'FAILED')
+                """,
+                agentId.toString(),
+                recordId.toString(),
+                campaignId.toString(),
+                tenantId.toString()
+        );
+                if (rows == 0) {
+            return AgentGate.RECORD_UNAVAILABLE;
+        }
+        return AgentGate.FREE;
     }
 
     /**
@@ -347,6 +404,7 @@ class CampaignContactRepository extends TenantAwareRepository {
                 """
                 UPDATE campaign_contact
                 SET status = 'CALLBACK',
+                    dialing_agent_id = NULL,
                     next_attempt_at = ?,
                     updated_at = NOW()
                 WHERE record_id = ?::uuid
@@ -379,34 +437,7 @@ class CampaignContactRepository extends TenantAwareRepository {
                 """
                 UPDATE campaign_contact
                 SET status = 'ERROR',
-                    updated_at = NOW()
-                WHERE record_id = ?::uuid
-                  AND campaign_id = ?::uuid
-                  AND tenant_id = ?::uuid
-                """,
-                recordId.toString(),
-                campaignId.toString(),
-                tenantId.toString()
-        );
-    }
-
-    /**
-     * Wycofuje status rekordu z DIALING z powrotem na PENDING (rollback przy błędzie telefonii).
-     *
-     * @param recordId   UUID rekordu
-     * @param campaignId UUID kampanii
-     * @param tenantId   UUID tenanta
-     */
-    @Transactional
-    public void revertDialingToPending(UUID recordId, UUID campaignId, UUID tenantId) {
-        setTenantContextInDb(tenantId);
-        jdbcTemplate.execute("SELECT set_tenant_context(?::uuid)", (PreparedStatementCallback<Void>) ps -> { ps.setString(1, tenantId.toString()); ps.execute(); return null; });
-
-        jdbcTemplate.update(
-                """
-                UPDATE campaign_contact
-                SET status = 'PENDING',
-                    attempt_count = GREATEST(attempt_count - 1, 0),
+                    dialing_agent_id = NULL,
                     updated_at = NOW()
                 WHERE record_id = ?::uuid
                   AND campaign_id = ?::uuid
@@ -459,7 +490,7 @@ class CampaignContactRepository extends TenantAwareRepository {
                 )
                   AND status IN ('PENDING', 'NO_ANSWER', 'FAILED')
                   AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
-                ORDER BY campaign_id ASC, created_at ASC
+                ORDER BY campaign_id ASC, created_at ASC, record_id ASC
                 """;
 
         // Parametry: tenantId + wszystkie campaignId
@@ -561,7 +592,7 @@ class CampaignContactRepository extends TenantAwareRepository {
                     WHERE campaign_id = ?::uuid
                       AND tenant_id = ?::uuid
                       AND status = ?
-                    ORDER BY created_at DESC
+                    ORDER BY created_at DESC, record_id DESC
                     LIMIT ? OFFSET ?
                     """;
             selectParams.add(campaignId.toString());
@@ -575,7 +606,7 @@ class CampaignContactRepository extends TenantAwareRepository {
                     FROM campaign_contact
                     WHERE campaign_id = ?::uuid
                       AND tenant_id = ?::uuid
-                    ORDER BY created_at DESC
+                    ORDER BY created_at DESC, record_id DESC
                     LIMIT ? OFFSET ?
                     """;
             selectParams.add(campaignId.toString());
@@ -584,9 +615,7 @@ class CampaignContactRepository extends TenantAwareRepository {
         selectParams.add(size);
         selectParams.add((long) page * size);
 
-        List<CampaignContactResponse> content = jdbcTemplate.query(
-                selectSql,
-                selectParams.toArray(),
+        RowMapper<CampaignContactResponse> rowMapper =
                 (rs, rowNum) -> {
                     UUID recordId = UUID.fromString(rs.getString("record_id"));
                     String phone = rs.getString("phone");
@@ -620,8 +649,8 @@ class CampaignContactRepository extends TenantAwareRepository {
                             nextAttemptAt,
                             lastContactId
                     );
-                }
-        );
+                };
+        List<CampaignContactResponse> content = jdbcTemplate.query(selectSql, rowMapper, selectParams.toArray());
 
         int totalPages = (int) Math.ceil((double) totalElements / size);
         boolean isFirst = page == 0;

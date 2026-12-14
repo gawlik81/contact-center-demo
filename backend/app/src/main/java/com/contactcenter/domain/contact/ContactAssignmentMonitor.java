@@ -10,6 +10,7 @@ import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.security.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -79,6 +80,9 @@ class ContactAssignmentMonitor {
      * <p>Błąd pojedynczego kontaktu nie przerywa pętli – każdy jest opakowywany
      * w try/catch dla izolacji awarii.
      */
+    @SchedulerLock(name = "ContactAssignmentMonitor_checkStaleAssignments",
+            lockAtMostFor = "PT30S",
+            lockAtLeastFor = "PT8S")
     @Scheduled(fixedDelay = 10_000)
     public void checkStaleAssignments() {
         Instant cutoff = Instant.now().minusSeconds(STALE_THRESHOLD_SECONDS);
@@ -109,9 +113,9 @@ class ContactAssignmentMonitor {
      * Przetwarza pojedynczy kontakt ze statusem ASSIGNED.
      *
      * <ul>
-     *   <li>Kontakty EMAIL i CHAT są obsługiwane przez HTTP polling (nie przez WebSocket CONTACT_ASSIGNED).
+     *   <li>Kontakty asynchroniczne (EMAIL, SOCIAL) są obsługiwane przez HTTP polling (nie przez WebSocket CONTACT_ASSIGNED).
      *       Gdy agent pobierze taki kontakt, wywołuje {@code POST /api/contacts/{id}/accept} który
-     *       zmienia status na ACTIVE – monitor pomija kontakty w tym statusie przez zapytanie SQL.
+     *       zmienia status na ACTIVE – monitor (działa dla każdego kanału) pomija kontakty w tym statusie przez zapytanie SQL.
      *       Dopóki kontakt jest ASSIGNED (agent jeszcze go nie otworzył), monitor re-wysyła WS event
      *       tak jak dla PHONE, co pozwala odświeżyć zakładkę agenta.</li>
      *   <li>retry &lt; MAX_RETRIES: re-wysyła CONTACT_ASSIGNED przez WebSocket i inkrementuje licznik.</li>
@@ -214,18 +218,26 @@ class ContactAssignmentMonitor {
         log.warn("[AssignmentMonitor] Wyczerpano {} prób dla contactId={}, tenantId={} – " +
                  "reset do QUEUED i re-kolejkowanie", MAX_RETRIES, contactId, tenantId);
 
-        // Reset statusu do QUEUED w DB
+        // Reset statusu do QUEUED w DB - BE-159: conditional, only while the contact is STILL ASSIGNED to the
+        // agent the monitor saw (an accept / release / re-assignment in the meantime must not be undone).
         try {
             TenantContext.setTenantId(tenantId);
+            UUID expectedAgentId = contact.getAgentId();
+            if (expectedAgentId == null) {
+                log.warn("[AssignmentMonitor] Kontakt ASSIGNED bez agentId – pomijam reset: contactId={}",
+                        contactId);
+                return;
+            }
+            int updated = contactRepository.resetAssignmentIfAssigned(
+                    contactId, tenantId, contact.getStartedAt(), expectedAgentId);
+            if (updated == 0) {
+                log.info("[AssignmentMonitor] Kontakt nie jest już ASSIGNED do agenta {} – pomijam reset " +
+                         "i re-kolejkowanie: contactId={}", expectedAgentId, contactId);
+                return;
+            }
             contact.setStatus("QUEUED");
             contact.setAgentId(null);
             contact.setAssignedAt(null);
-            int updated = contactRepository.update(contact);
-            if (updated == 0) {
-                log.warn("[AssignmentMonitor] Update kontaktu zwrócił 0 wierszy: contactId={}. " +
-                         "Kontakt mógł zmienić status w międzyczasie.", contactId);
-                return;
-            }
         } catch (Exception e) {
             log.error("[AssignmentMonitor] Błąd resetu kontaktu do QUEUED: contactId={}, error={}",
                     contactId, e.getMessage(), e);

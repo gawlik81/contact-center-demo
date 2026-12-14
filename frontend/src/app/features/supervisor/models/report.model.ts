@@ -1,3 +1,5 @@
+import { ReportChannel } from '../../../core/models/report-channel.model';
+
 export interface AgentReportRow {
   agentId: string;
   agentName: string;
@@ -14,5 +16,5 @@ export interface AgentReportFilters {
   dateTo: string;
   agentId?: string;
   queueId?: string;
-  channel?: string;
+  channel?: ReportChannel;
 }

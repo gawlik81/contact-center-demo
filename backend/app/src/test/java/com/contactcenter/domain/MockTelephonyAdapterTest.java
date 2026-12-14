@@ -103,6 +103,19 @@ class MockTelephonyAdapterTest {
         }
 
         @Test
+        @DisplayName("BE-232: findOutboundCall - sesja powiazana z kontaktem albo starsza niz margines nie jest 'znalezionym' polaczeniem")
+        void findOutboundCallIgnoresLinkedAndOlderSessions() {
+            adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null);
+
+            // the mock links every session to a contact -> excluded, exactly like a linked Twilio SID
+            assertThat(adapter.findOutboundCall(TENANT_ID, TO, java.time.Instant.now().minusSeconds(60)))
+                    .isEqualTo(TelephonyAdapter.CallLookup.NOT_FOUND);
+            // an attempt that started well after the session (older than the skew margin) never matches it
+            assertThat(adapter.findOutboundCall(TENANT_ID, TO, java.time.Instant.now().plusSeconds(60)))
+                    .isEqualTo(TelephonyAdapter.CallLookup.NOT_FOUND);
+        }
+
+        @Test
         @DisplayName("każde wywołanie powinno generować unikalny callId")
         void shouldGenerateUniqueCallIds() {
             CallSession s1 = adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null);

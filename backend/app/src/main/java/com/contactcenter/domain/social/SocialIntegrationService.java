@@ -37,13 +37,40 @@ public interface SocialIntegrationService {
      * @param platformConfig JSON string z dodatkową konfiguracją per-platforma
      * @return DTO zapisanej integracji (bez tokenu w plaintext)
      */
+    default SocialIntegrationDto saveIntegration(
+            SocialPlatform platform,
+            String pageId,
+            String displayName,
+            String accessToken,
+            Instant expiresAt,
+            String platformConfig) {
+        return saveIntegration(platform, pageId, displayName, accessToken, expiresAt, platformConfig, null, null);
+    }
+
+    /**
+     * Jak {@link #saveIntegration(SocialPlatform, String, String, String, Instant, String)}, ale w TEJ SAMEJ
+     * transakcji ustawia sekrety webhooka Meta (BE-299): {@code null} = bez zmiany, pusty string = wyczyść,
+     * inaczej szyfrowane AES-256-GCM. Atomowe: błąd zapisu sekretów cofa też zapis integracji.
+     */
     SocialIntegrationDto saveIntegration(
             SocialPlatform platform,
             String pageId,
             String displayName,
             String accessToken,
             Instant expiresAt,
-            String platformConfig);
+            String platformConfig,
+            String appSecret,
+            String verifyToken);
+
+    /**
+     * BE-299: ustawia sekrety webhooka Meta integracji aktualnego tenanta (szyfrowane AES-256-GCM
+     * tym samym mechanizmem co token dostępu). {@code null} = bez zmiany, pusty string = wyczyść.
+     * Sekrety nie są nigdy zwracane ani logowane.
+     *
+     * @throws com.contactcenter.domain.exception.ResourceNotFoundException gdy integracja nie istnieje
+     *                                                                       dla aktualnego tenanta
+     */
+    SocialIntegrationDto updateWebhookSecrets(UUID integrationId, String appSecret, String verifyToken);
 
     /**
      * Zwraca listę wszystkich integracji aktualnego tenanta.

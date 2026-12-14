@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -42,6 +43,36 @@ import java.util.UUID;
 @Aspect
 @Component
 public class CrossTenantAspect {
+
+    /** BE-259: simple class/method names allowed without TenantContext under {@code /plugin-assets/}. */
+    public static final String RUNTIME_MANAGER_CLASS = "PluginRuntimeManagerImpl";
+    public static final String FIND_ACTIVE_HANDLE = "findActiveHandle";
+    public static final String RUNTIME_SYNC_CLASS = "PluginRuntimeSyncServiceImpl";
+    public static final String ENSURE_INSTALLATION_LOADED = "ensureInstallationLoaded";
+
+    /**
+     * BE-261: prefiksy publiczne, pod którymi brak TenantContext w wątku HTTP jest oczekiwany
+     * (ERROR wyciszony do TRACE). Ścisła podlista {@code PublicPathsConfig.PUBLIC_PREFIXES}
+     * (BE-262: bez wyjątków tylko-w-aspekcie; test spójności to wymusza). Semantyka: {@code startsWith}.
+     * Endpointy MFA ({@code /api/auth/mfa/**}) wymagają JWT, więc TenantContext jest tam ustawiony
+     * i ewentualny jego brak ma logować ERROR.
+     *
+     * <p>Dodając publiczny prefiks w {@code PublicPathsConfig} zdecyduj, czy trafia tu (wyciszenie),
+     * czy na jawną listę „publiczne, ale nie wyciszane" w teście spójności.
+     */
+    public static final List<String> EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT = List.of(
+            // Auth: login/refresh nie wymagają JWT (MFA wymaga JWT – celowo nie wyciszane, BE-262)
+            "/api/auth/login",
+            "/api/auth/refresh",
+            "/api/telephony/webhook",
+            "/api/telephony/hold-music",
+            "/api/public/",
+            "/api/oauth/",
+            // takze trasy voicebota ElevenLabs per tenant (BE-325/BE-326): tenant jest w adresie, ale TenantContext
+            // ustawia dopiero kod po uwierzytelnieniu (VoicebotConfigProvider/serwisy) - wyciszenie jest swiadome
+            "/api/webhooks/",
+            "/api/logs"
+    );
 
     // =========================================================================
     // Pointcuty
@@ -119,6 +150,8 @@ public class CrossTenantAspect {
      *
      * <p>Gdy TenantContext nie jest ustawiony dla żądania HTTP, to błąd konfiguracji
      * filtrów (TenantFilter powinien był zablokować żądanie wcześniej). Loguje ERROR.
+     * Wyjątek: lookupy runtime pluginów ({@code findActiveHandle}, {@code ensureInstallationLoaded})
+     * pod publicznym {@code /plugin-assets/} (BE-259) – patrz {@link #isPluginAssetRuntimeLookup}.
      *
      * @param joinPoint punkt złączenia
      */
@@ -153,7 +186,11 @@ public class CrossTenantAspect {
                 // Sprawdź URI – webhooks Twilio są publiczne i celowo nie mają TenantContext.
                 // Logowanie ERROR dla tych ścieżek byłoby fałszywym alarmem.
                 String requestUri = resolveRequestUri();
-                if (requestUri != null && isExpectedPublicPath(requestUri)) {
+                if (isPluginAssetRuntimeLookup(requestUri, className, methodName)) {
+                    log.trace("[CrossTenant][PluginAsset] TenantContext nie ustawiony dla {}.{} "
+                            + "(oczekiwane – publiczny /plugin-assets/, lookup po installationId; BE-259)",
+                            className, methodName);
+                } else if (requestUri != null && isExpectedPublicPath(requestUri)) {
                     log.trace("[CrossTenant][Public] TenantContext nie ustawiony dla publicznego "
                             + "endpointu {}.{} (URI={}; oczekiwane – TenantFilter pomija tę ścieżkę)",
                             className, methodName, requestUri);
@@ -197,20 +234,43 @@ public class CrossTenantAspect {
     }
 
     /**
+     * BE-259: publiczny endpoint {@code /plugin-assets/{installationId}/**} woła na wątku HTTP
+     * wyłącznie dwie metody runtime pluginów, które celowo nie używają {@code TenantContext}.
+     * Wyciszenie dotyczy KOMBINACJI ścieżki i metody – inna metoda domenowa pod tym samym
+     * prefiksem nadal jest zgłaszana jako ERROR (błąd konfiguracji / wyciek kontekstu).
+     *
+     * <p>Uzasadnienie bezpieczeństwa: endpoint jest publiczny z założenia ({@code SecurityConfig}
+     * permitAll, {@code PublicPathsConfig} zawiera prefiks, {@code TenantFilter} go pomija).
+     * Dostęp kluczuje nieodgadywalny {@code installationId} (UUID), a serwowane są wyłącznie
+     * statyczne pliki rozpakowanego {@code plugin-ui/} aktywnej instalacji.
+     * {@code findActiveHandle} czyta mapę w pamięci, a {@code ensureInstallationLoaded} na wątku
+     * HTTP woła tylko {@code findActiveHandle} i deleguje lazy load (z limitem i negative cache)
+     * na wątek {@code assetExecutor}, który nie jest wątkiem HTTP, a tenant ustawia lokalnie
+     * ({@code reconcileInstallation} → {@code withTenant}). Zapytanie o tenanta poza RLS jest
+     * zakresem BE-247.
+     *
+     * <p>Prefiks jest ścisły i rozróżnia wielkość liter: {@code /plugin-assets-x}, {@code /plugin-assets}
+     * i {@code /PLUGIN-ASSETS/} NIE pasują. ({@code /plugin-ui-sdk.js} to plik statyczny i nie
+     * przechodzi przez serwisy domenowe.)
+     */
+    private boolean isPluginAssetRuntimeLookup(String uri, String className, String methodName) {
+        if (uri == null || !uri.startsWith("/plugin-assets/")) {
+            return false;
+        }
+        return (RUNTIME_MANAGER_CLASS.equals(className) && FIND_ACTIVE_HANDLE.equals(methodName))
+            || (RUNTIME_SYNC_CLASS.equals(className) && ENSURE_INSTALLATION_LOADED.equals(methodName));
+    }
+
+    /**
      * Publiczne ścieżki, dla których brak TenantContext jest oczekiwany.
-     * Musi być spójne z {@code TenantFilter.PUBLIC_PATH_PREFIXES}.
+     *
+     * <p>Źródłem prawdy dla ścieżek publicznych jest {@code security/PublicPathsConfig}
+     * (używane przez {@code TenantFilter}). Ta lista to ŚWIADOMA podlista – nie jest z niej
+     * wyprowadzana automatycznie, bo wtedy każdy nowy publiczny endpoint po cichu traciłby
+     * alarm ERROR. Spójność pilnuje {@code CrossTenantAspectPublicPathConsistencyTest} (BE-261).
      */
     private boolean isExpectedPublicPath(String uri) {
-        // Auth endpoints: TenantContext nie jest ustawiony celowo (login/refresh nie wymagają JWT)
-        return uri.startsWith("/api/auth/login")
-            || uri.startsWith("/api/auth/refresh")
-            || uri.startsWith("/api/auth/mfa/")
-            || uri.startsWith("/api/telephony/webhook")
-            || uri.startsWith("/api/telephony/hold-music")
-            || uri.startsWith("/api/public/")
-            || uri.startsWith("/api/oauth/")
-            || uri.startsWith("/api/webhooks/")
-            || uri.startsWith("/api/logs");
+        return EXPECTED_PUBLIC_PREFIXES_WITHOUT_TENANT.stream().anyMatch(uri::startsWith);
     }
 
     /**

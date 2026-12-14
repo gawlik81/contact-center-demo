@@ -1,13 +1,15 @@
 package com.contactcenter.api.social;
 
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.social.dto.SocialIntegrationDto;
 import com.contactcenter.api.social.dto.WhatsAppConnectRequest;
 import com.contactcenter.domain.social.SocialIntegrationService;
 import com.contactcenter.domain.social.SocialPlatform;
 import com.contactcenter.infrastructure.social.WhatsAppGraphApiVerifier;
 import com.contactcenter.security.TenantContext;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -79,7 +81,7 @@ class SocialOAuthControllerTest {
     @Mock
     private WhatsAppGraphApiVerifier whatsAppGraphApiVerifier;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMappers.legacy();
 
     private SocialOAuthController controller;
 
@@ -134,7 +136,7 @@ class SocialOAuthControllerTest {
             String platformConfig = platformConfigCaptor.getValue();
             assertThat(platformConfig).isNotNull();
             JsonNode node = objectMapper.readTree(platformConfig);
-            assertThat(node.get("businessAccountId").asText()).isEqualTo("waba-987");
+            assertThat(node.get("businessAccountId").asString()).isEqualTo("waba-987");
         }
 
         @Test
@@ -192,7 +194,7 @@ class SocialOAuthControllerTest {
             // objectMapper.readTree rzuciłby wyjątek gdyby JSON był uszkodzony przez
             // nieprawidłowo zescapowany cudzysłów - to jest właściwa weryfikacja tego wymogu
             JsonNode node = objectMapper.readTree(captor.getValue());
-            assertThat(node.get("businessAccountId").asText()).isEqualTo(tricky);
+            assertThat(node.get("businessAccountId").asString()).isEqualTo(tricky);
         }
     }
 
@@ -226,20 +228,20 @@ class SocialOAuthControllerTest {
         }
 
         @Test
-        @DisplayName("weryfikacja nieudana (błędny token/numer) -> IllegalArgumentException propagowany, " +
+        @DisplayName("weryfikacja nieudana (błędny token/numer) -> BusinessValidationException propagowany, " +
                      "saveIntegration NIGDY nie jest wywołane – integracja nie jest zapisywana")
         void verificationFails_doesNotSaveIntegration() {
             WhatsAppConnectRequest request = new WhatsAppConnectRequest(
                     "1234567890", "invalid-token", "Supermarket Support", null);
 
-            doThrow(new IllegalArgumentException(
+            doThrow(new BusinessValidationException(
                     "Nieprawidłowy token dostępu lub identyfikator numeru telefonu. " +
                     "Sprawdź dane w Meta Business Suite i spróbuj ponownie."))
                     .when(whatsAppGraphApiVerifier)
                     .verifyPhoneNumberAccess("1234567890", "invalid-token");
 
             assertThatThrownBy(() -> controller.connectWhatsApp(request))
-                    .isInstanceOf(IllegalArgumentException.class)
+                    .isInstanceOf(BusinessValidationException.class)
                     .hasMessageContaining("Nieprawidłowy token dostępu lub identyfikator numeru telefonu");
 
             verify(integrationService, never()).saveIntegration(any(), any(), any(), any(), any(), any());

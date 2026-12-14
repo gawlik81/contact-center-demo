@@ -1,0 +1,18 @@
+<!-- The host modals are hardcoded white in both themes, so the light tokens are pinned here. -->
+<div class="ai-toggle" data-theme="light">
+  <label class="ai-toggle__label" [for]="inputId">
+    <span class="ai-toggle__text">{{ 'admin.tenants.aiAgents.label' | transloco }}</span>
+    <input
+      [id]="inputId"
+      type="checkbox"
+      role="switch"
+      class="ai-toggle__input"
+      [formControl]="control()"
+      [attr.aria-describedby]="inputId + '-hint'"
+    />
+    <span class="ai-toggle__track" aria-hidden="true"></span>
+  </label>
+  <p class="ai-toggle__hint" [id]="inputId + '-hint'">
+    {{ 'admin.tenants.aiAgents.help' | transloco }}
+  </p>
+</div>

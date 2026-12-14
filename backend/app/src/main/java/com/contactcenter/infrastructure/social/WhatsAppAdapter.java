@@ -1,13 +1,14 @@
 package com.contactcenter.infrastructure.social;
 
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.WhatsAppApiException;
 import com.contactcenter.domain.social.SocialIntegrationDecrypted;
 import com.contactcenter.domain.social.SocialIntegrationService;
 import com.contactcenter.domain.social.SocialPlatform;
 import com.contactcenter.domain.social.SocialMediaAdapter;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -93,7 +94,7 @@ public class WhatsAppAdapter implements SocialMediaAdapter {
         // implementacji (tylko wiadomości tekstowe).
         // TODO: obsługa typów image/document/audio przez odrębne body zgodne z Cloud API.
         if (attachmentUrls != null && !attachmentUrls.isEmpty()) {
-            throw new IllegalArgumentException(
+            throw new BusinessValidationException(
                     "Załączniki nie są obsługiwane w integracji WhatsApp — wyślij wiadomość tekstową.");
         }
 
@@ -101,7 +102,7 @@ public class WhatsAppAdapter implements SocialMediaAdapter {
         // które Graph API odrzuci z HTTP 400 – dla agenta objawiłoby się to niejasnym 502
         // zamiast czytelnego błędu walidacji w momencie próby wysyłki.
         if (content == null || content.isBlank()) {
-            throw new IllegalArgumentException("Treść wiadomości WhatsApp nie może być pusta.");
+            throw new BusinessValidationException("Treść wiadomości WhatsApp nie może być pusta.");
         }
 
         SocialIntegrationDecrypted integration = integrationService.getDecryptedIntegration(integrationId);
@@ -170,7 +171,7 @@ public class WhatsAppAdapter implements SocialMediaAdapter {
 
         try {
             return objectMapper.writeValueAsString(body);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new WhatsAppApiException("Błąd serializacji treści wiadomości WhatsApp", e);
         }
     }

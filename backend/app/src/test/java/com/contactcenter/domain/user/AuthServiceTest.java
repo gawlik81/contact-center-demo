@@ -1,5 +1,6 @@
 package com.contactcenter.domain.user;
 
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.api.auth.dto.ChangePasswordRequest;
 import com.contactcenter.api.auth.dto.LoginRequest;
 import com.contactcenter.api.auth.dto.LoginResponse;
@@ -93,6 +94,11 @@ class AuthServiceTest {
     @Mock private LoginRateLimiter      loginRateLimiter;
     @Mock private UserService           userService;
     @Mock private PendingLoginTracker   pendingLoginTracker;
+    @Mock private com.contactcenter.domain.websocket.WebSocketSessionTerminator webSocketSessionTerminator;
+    @Mock private com.contactcenter.domain.tenant.TenantStatusGate tenantStatusGate;
+
+    private final io.micrometer.core.instrument.MeterRegistry meters =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
 
     private AuthService authService;
 
@@ -101,11 +107,12 @@ class AuthServiceTest {
         authService = new AuthServiceImpl(
                 authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService,
-                passwordEncoder, loginRateLimiter, userService, pendingLoginTracker
+                passwordEncoder, loginRateLimiter, userService, pendingLoginTracker,
+                webSocketSessionTerminator, tenantStatusGate, meters
         );
 
         // Wspólne defaulty
-        when(jwtService.issueAccessToken(any(), anyString(), anyBoolean())).thenReturn(ACCESS_TOKEN);
+        when(jwtService.issueAccessToken(any(), anyString(), anyBoolean(), any())).thenReturn(ACCESS_TOKEN);
         when(jwtService.generateRefreshTokenValue()).thenReturn(REFRESH_TOKEN);
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
         when(tenantService.findTenantEntity(TENANT_ID)).thenReturn(Optional.of(buildTenant()));
@@ -251,7 +258,7 @@ class AuthServiceTest {
             when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(superAdmin));
             // Nadpisuje domyślny stub z @BeforeEach: anyString() NIE dopasowuje null –
             // SUPER_ADMIN nie ma tenantName (getTenantName() zwraca null).
-            when(jwtService.issueAccessToken(eq(superAdmin), isNull(), anyBoolean())).thenReturn(ACCESS_TOKEN);
+            when(jwtService.issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any())).thenReturn(ACCESS_TOKEN);
 
             LoginResponse response = authService.login(
                     new LoginRequest("", USER_EMAIL, PASSWORD), CLIENT_IP);
@@ -272,7 +279,7 @@ class AuthServiceTest {
 
             when(authenticationManager.authenticate(any())).thenReturn(auth);
             when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(superAdmin));
-            when(jwtService.issueAccessToken(eq(superAdmin), isNull(), anyBoolean())).thenReturn(ACCESS_TOKEN);
+            when(jwtService.issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any())).thenReturn(ACCESS_TOKEN);
 
             LoginResponse response = authService.login(
                     new LoginRequest(null, USER_EMAIL, PASSWORD), CLIENT_IP);
@@ -295,7 +302,7 @@ class AuthServiceTest {
             authService.login(new LoginRequest(null, USER_EMAIL, PASSWORD), CLIENT_IP);
 
             verify(tenantService, never()).findTenantEntity(any());
-            verify(jwtService).issueAccessToken(eq(superAdmin), isNull(), anyBoolean());
+            verify(jwtService).issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any());
         }
 
         @Test
@@ -341,6 +348,35 @@ class AuthServiceTest {
         }
 
         @Test
+        @DisplayName("BE-233/BE-249: refresh uzytkownika nieaktywnego tenanta (wspolna bramka) jest odrzucony, refresh token nietkniety")
+        void refresh_inactiveTenant_isRejected() {
+            AppUser user = buildUser(false, false, true);
+            RefreshToken existing = buildRefreshToken(false);
+            when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(existing));
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+            when(tenantStatusGate.isBlocked(TENANT_ID)).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(org.springframework.security.authentication.DisabledException.class);
+
+            assertThat(existing.isRevoked()).isFalse();
+            verify(refreshTokenRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("BE-233: refresh uzytkownika aktywnego tenanta dziala")
+        void refresh_activeTenant_works() {
+            AppUser user = buildUser(false, false, true);
+            RefreshToken existing = buildRefreshToken(false);
+            Tenant active = Tenant.builder().id(TENANT_ID).name("T").status(Tenant.TenantStatus.ACTIVE).build();
+            when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(existing));
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+            when(tenantService.findTenantEntity(TENANT_ID)).thenReturn(Optional.of(active));
+
+            assertThat(authService.refresh(new RefreshRequest(REFRESH_TOKEN)).accessToken()).isEqualTo(ACCESS_TOKEN);
+        }
+
+        @Test
         @DisplayName("nowy access token NIE ma mfaVerified=true (wymagana ponowna weryfikacja MFA)")
         void refresh_mfaUser_newTokenHasMfaVerifiedFalse() {
             AppUser user = buildUser(true, false, true);
@@ -352,7 +388,7 @@ class AuthServiceTest {
             authService.refresh(new RefreshRequest(REFRESH_TOKEN));
 
             // mfaVerified MUSI być false – refresh token nie zastępuje weryfikacji TOTP
-            verify(jwtService).issueAccessToken(any(), anyString(), eq(false));
+            verify(jwtService).issueAccessToken(any(), anyString(), eq(false), any());
         }
 
         @Test
@@ -361,7 +397,9 @@ class AuthServiceTest {
             when(refreshTokenRepository.findByToken(anyString())).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest("unknown-token")))
-                    .isInstanceOf(InvalidTokenException.class);
+                    .isInstanceOf(InvalidTokenException.class)
+                    .hasMessage(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+            assertRefreshRejected("unknown_token");
         }
 
         @Test
@@ -373,7 +411,9 @@ class AuthServiceTest {
             when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(expired));
 
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
-                    .isInstanceOf(InvalidTokenException.class);
+                    .isInstanceOf(InvalidTokenException.class)
+                    .hasMessage(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+            assertRefreshRejected("expired_token");
         }
 
         @Test
@@ -384,7 +424,30 @@ class AuthServiceTest {
             when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(revoked));
 
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
-                    .isInstanceOf(InvalidTokenException.class);
+                    .isInstanceOf(InvalidTokenException.class)
+                    .hasMessage(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+            assertRefreshRejected("revoked_token");
+        }
+
+        @Test
+        @DisplayName("BE-271: użytkownik z tokenu nie istnieje -> ten sam detail co pozostałe odmowy, licznik user_not_found")
+        void refresh_userNotFound_throwsUniformInvalidTokenException() {
+            when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(buildRefreshToken(false)));
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(InvalidTokenException.class)
+                    .hasMessage(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
+            assertRefreshRejected("user_not_found");
+        }
+
+        /** BE-271: exactly one increment, for the expected reason only (closed tag set, no other reason counted). */
+        private void assertRefreshRejected(String reasonTag) {
+            for (AuthServiceImpl.RefreshRejection r : AuthServiceImpl.RefreshRejection.values()) {
+                var counter = meters.find(AuthServiceImpl.METRIC_REFRESH_REJECTED).tag("reason", r.tag()).counter();
+                assertThat(counter == null ? 0.0 : counter.count()).as(r.tag())
+                        .isEqualTo(r.tag().equals(reasonTag) ? 1.0 : 0.0);
+            }
         }
 
         @Test
@@ -398,6 +461,19 @@ class AuthServiceTest {
 
             assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
                     .isInstanceOf(DisabledException.class);
+            assertRefreshRejected("user_inactive"); // BE-271: counted, response unchanged
+        }
+
+        @Test
+        @DisplayName("BE-271: nieaktywny tenant -> DisabledException bez zmian, licznik tenant_inactive")
+        void refresh_inactiveTenant_countedAndStillDisabledException() {
+            when(refreshTokenRepository.findByToken(REFRESH_TOKEN)).thenReturn(Optional.of(buildRefreshToken(false)));
+            when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(buildUser(false, false, true)));
+            when(tenantStatusGate.isBlocked(any())).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                    .isInstanceOf(DisabledException.class).hasMessage("Tenant jest nieaktywny");
+            assertRefreshRejected("tenant_inactive");
         }
     }
 
@@ -415,12 +491,56 @@ class AuthServiceTest {
             when(jwtParser.parseQuiet(ACCESS_TOKEN)).thenReturn(
                     new JwtParser.JwtClaims(TENANT_ID, USER_ID, "AGENT", USER_EMAIL,
                             Instant.now().plusSeconds(300)));
-            when(refreshTokenRepository.revokeByToken(REFRESH_TOKEN)).thenReturn(1);
+            when(refreshTokenRepository.revokeByTokenAndUserId(REFRESH_TOKEN, USER_ID)).thenReturn(1);
 
             authService.logout(ACCESS_TOKEN, new LogoutRequest(REFRESH_TOKEN));
 
             verify(tokenBlacklistService).blacklist(eq(ACCESS_TOKEN), any(Instant.class));
-            verify(refreshTokenRepository).revokeByToken(REFRESH_TOKEN);
+            verify(refreshTokenRepository).revokeByTokenAndUserId(REFRESH_TOKEN, USER_ID);
+        }
+
+        @Test
+        @DisplayName("BE-233: zamyka sesje WebSocket pary tenant/user z tokenu (LOGOUT)")
+        void logout_closesWebSocketSessionsOfTokenOwner() {
+            when(jwtParser.parseQuiet(ACCESS_TOKEN)).thenReturn(
+                    new JwtParser.JwtClaims(TENANT_ID, USER_ID, "AGENT", USER_EMAIL,
+                            Instant.now().plusSeconds(300)));
+
+            authService.logout(ACCESS_TOKEN, new LogoutRequest(REFRESH_TOKEN));
+
+            verify(webSocketSessionTerminator).closeUserSessions(TENANT_ID, USER_ID,
+                    com.contactcenter.domain.websocket.SessionCloseReason.LOGOUT);
+        }
+
+        @Test
+        @DisplayName("BE-233: token juz wygasly (parseQuiet=null) -> para z TenantContext")
+        void logout_expiredTokenFallsBackToTenantContext() {
+            when(jwtParser.parseQuiet(ACCESS_TOKEN)).thenReturn(null);
+            TenantContext.setTenantId(TENANT_ID);
+            TenantContext.setUserId(USER_ID);
+            TenantContext.setUserRole("SUPERVISOR");
+            try {
+                authService.logout(ACCESS_TOKEN, new LogoutRequest(REFRESH_TOKEN));
+            } finally {
+                TenantContext.clear();
+            }
+
+            verify(webSocketSessionTerminator).closeUserSessions(TENANT_ID, USER_ID,
+                    com.contactcenter.domain.websocket.SessionCloseReason.LOGOUT);
+        }
+
+        @Test
+        @DisplayName("BE-233: blad terminatora nie przerywa wylogowania")
+        void logout_terminatorFailureDoesNotBreakLogout() {
+            when(jwtParser.parseQuiet(ACCESS_TOKEN)).thenReturn(
+                    new JwtParser.JwtClaims(TENANT_ID, USER_ID, "SUPERVISOR", USER_EMAIL,
+                            Instant.now().plusSeconds(300)));
+            org.mockito.Mockito.doThrow(new IllegalStateException("x")).when(webSocketSessionTerminator)
+                    .closeUserSessions(any(), any(), any());
+
+            org.assertj.core.api.Assertions.assertThatCode(
+                    () -> authService.logout(ACCESS_TOKEN, new LogoutRequest(REFRESH_TOKEN))).doesNotThrowAnyException();
+            verify(refreshTokenRepository).revokeByTokenAndUserId(REFRESH_TOKEN, USER_ID);
         }
 
         @Test
@@ -433,7 +553,7 @@ class AuthServiceTest {
             when(jwtParser.parseQuiet(ACCESS_TOKEN)).thenReturn(
                     new JwtParser.JwtClaims(TENANT_ID, USER_ID, "AGENT", USER_EMAIL,
                             Instant.now().plusSeconds(300)));
-            when(refreshTokenRepository.revokeByToken(REFRESH_TOKEN)).thenReturn(1);
+            when(refreshTokenRepository.revokeByTokenAndUserId(REFRESH_TOKEN, USER_ID)).thenReturn(1);
 
             authService.logout(ACCESS_TOKEN, new LogoutRequest(REFRESH_TOKEN));
 
@@ -450,7 +570,7 @@ class AuthServiceTest {
             when(jwtParser.parseQuiet(ACCESS_TOKEN)).thenReturn(
                     new JwtParser.JwtClaims(TENANT_ID, USER_ID, "SUPERVISOR", USER_EMAIL,
                             Instant.now().plusSeconds(300)));
-            when(refreshTokenRepository.revokeByToken(REFRESH_TOKEN)).thenReturn(1);
+            when(refreshTokenRepository.revokeByTokenAndUserId(REFRESH_TOKEN, USER_ID)).thenReturn(1);
 
             authService.logout(ACCESS_TOKEN, new LogoutRequest(REFRESH_TOKEN));
 
@@ -494,7 +614,7 @@ class AuthServiceTest {
                     new MfaVerifyRequest(VALID_CODE), ACCESS_TOKEN);
 
             assertThat(newToken).isEqualTo(ACCESS_TOKEN);
-            verify(jwtService).issueAccessToken(eq(user), anyString(), eq(true));
+            verify(jwtService).issueAccessToken(eq(user), anyString(), eq(true), any());
         }
 
         @Test
@@ -637,7 +757,7 @@ class AuthServiceTest {
         }
 
         @Test
-        @DisplayName("rzuca IllegalArgumentException gdy nowe hasło nie spełnia wymagań siły")
+        @DisplayName("rzuca BusinessValidationException gdy nowe hasło nie spełnia wymagań siły")
         void changePassword_weakNewPassword_throwsIllegalArgument() {
             AppUser user = buildUser(false, false, true);
 
@@ -648,7 +768,7 @@ class AuthServiceTest {
             assertThatThrownBy(() ->
                     authService.changePassword(USER_ID, TENANT_ID,
                             new ChangePasswordRequest(PASSWORD, "weakpassword"), ACCESS_TOKEN))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(BusinessValidationException.class);
         }
     }
 
@@ -769,13 +889,13 @@ class AuthServiceTest {
         }
 
         @Test
-        @DisplayName("rzuca IllegalArgumentException gdy użytkownik nie istnieje")
+        @DisplayName("rzuca BusinessValidationException gdy użytkownik nie istnieje")
         void forcePasswordReset_unknownUser_throwsIllegalArgument() {
             when(appUserRepository.findById(USER_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() ->
                     authService.forcePasswordReset(USER_ID, TENANT_ID, "ADMIN"))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(BusinessValidationException.class);
         }
     }
 

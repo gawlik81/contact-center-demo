@@ -4,22 +4,28 @@ import com.contactcenter.api.admin.dto.AdminMetricsResponse;
 import com.contactcenter.api.admin.dto.ContactChannelMatrix;
 import com.contactcenter.api.admin.dto.GrowthMetrics;
 import com.contactcenter.api.admin.dto.UsageMetrics;
+import com.contactcenter.infrastructure.json.JsonMappers;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.DefaultTyping;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
-import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
+import com.contactcenter.infrastructure.cache.PubSubListenerContainer;
+import com.contactcenter.infrastructure.cache.PubSubListenerContainerSupervisor;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
+import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
@@ -35,7 +41,8 @@ import java.util.Map;
  * <p>Użycie Redis w projekcie:
  * <ul>
  *   <li>JWT blacklista (logout/revoke) – TTL = pozostały czas ważności tokenu</li>
- *   <li>Agent presence – status agentów (TTL = 30s, odnawiane przy heartbeat)</li>
+ *   <li>Status agentów {@code session:agent:{userId}} – TTL 8h (UserServiceImpl); obecność WebSocket agenta
+ *       to osobne klucze {@code presence:*} (AgentPresenceRegistry, BE-210)</li>
  *   <li>Cache kolejek (stats) – TTL 5s</li>
  *   <li>Cache metryk admin – TTL 30s</li>
  *   <li>Cache CLI lookup (numery telefonów) – TTL 5 min</li>
@@ -80,6 +87,27 @@ public class RedisConfig {
     }
 
     /**
+     * Wspólny kontener subskrypcji Redis pub/sub (BE-179: unieważnianie cache lokalnych między instancjami;
+     * docelowo także broker WebSocket z ADR-14 / BE-175). Bez auto-startu - startuje go
+     * {@link PubSubListenerContainerSupervisor} w tle z retry, więc aplikacja wstaje także przy martwym Redis.
+     * Executory są ograniczone (patrz {@link PubSubListenerContainer}); kolejność zdarzeń nie jest gwarantowana
+     * (2 wątki dispatchu) - fan-out WebSocket (BE-175) ma własną instancję z 1 wątkiem
+     * ({@code WebSocketFanoutConfig#wsFanoutListenerContainer}); ten bean jest {@code @Primary}.
+     */
+    @Bean
+    @Primary
+    public PubSubListenerContainer redisMessageListenerContainer(RedisConnectionFactory connectionFactory,
+                                                                 MeterRegistry meterRegistry) {
+        return new PubSubListenerContainer(connectionFactory, meterRegistry);
+    }
+
+    @Bean
+    public PubSubListenerContainerSupervisor pubSubListenerContainerSupervisor(
+            PubSubListenerContainer redisMessageListenerContainer) {
+        return new PubSubListenerContainerSupervisor(redisMessageListenerContainer, 1_000, "cache-pubsub");
+    }
+
+    /**
      * RedisTemplate z serializacją String klucz / JSON wartość.
      *
      * <p>Używany bezpośrednio w serwisach (JWT blacklista, rate limiting,
@@ -96,8 +124,8 @@ public class RedisConfig {
         template.setHashKeySerializer(stringSerializer);
 
         // Wartości jako JSON (z informacją o typie – umożliwia deserializację)
-        GenericJackson2JsonRedisSerializer jsonSerializer =
-                new GenericJackson2JsonRedisSerializer(redisObjectMapper());
+        GenericJacksonJsonRedisSerializer jsonSerializer =
+                new GenericJacksonJsonRedisSerializer(redisObjectMapper());
         template.setValueSerializer(jsonSerializer);
         template.setHashValueSerializer(jsonSerializer);
 
@@ -123,27 +151,26 @@ public class RedisConfig {
                                 new StringRedisSerializer()))
                 .serializeValuesWith(
                         RedisSerializationContext.SerializationPair.fromSerializer(
-                                new GenericJackson2JsonRedisSerializer(redisObjectMapper())))
+                                new GenericJacksonJsonRedisSerializer(redisObjectMapper())))
                 // Nie cachujemy wartości null (zapobiega cache poisoning)
                 .disableCachingNullValues();
 
         // Serializator typowany dla AdminMetricsResponse.
         //
-        // Problem: Java record kompiluje się do final class. GenericJackson2JsonRedisSerializer
+        // Problem: Java record kompiluje się do final class. GenericJacksonJsonRedisSerializer
         // z DefaultTyping.NON_FINAL pomija typy final przy generowaniu pola @class w JSON.
         // Przy deserializacji do Object Jackson nie ma type metadata i rzuca
         // "missing type id property '@class'".
         //
-        // Rozwiązanie: Jackson2JsonRedisSerializer z jawnie podanym typem docelowym.
+        // Rozwiązanie: JacksonJsonRedisSerializer z jawnie podanym typem docelowym.
         // Nie wymaga @class w JSON – deserializuje zawsze do AdminMetricsResponse.
         // Obiekt ObjectMapper bez defaultTyping jest wystarczający (typ znany statycznie).
-        ObjectMapper adminMetricsObjectMapper = new ObjectMapper();
-        adminMetricsObjectMapper.registerModule(new JavaTimeModule());
-        adminMetricsObjectMapper.disable(
-                com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        ObjectMapper adminMetricsObjectMapper = JsonMappers.legacyBuilder()
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .build();
 
-        Jackson2JsonRedisSerializer<AdminMetricsResponse> adminMetricsSerializer =
-                new Jackson2JsonRedisSerializer<>(adminMetricsObjectMapper, AdminMetricsResponse.class);
+        JacksonJsonRedisSerializer<AdminMetricsResponse> adminMetricsSerializer =
+                new JacksonJsonRedisSerializer<>(adminMetricsObjectMapper, AdminMetricsResponse.class);
 
         RedisCacheConfiguration adminMetricsConfig = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(TTL_ADMIN_METRICS)
@@ -157,8 +184,8 @@ public class RedisConfig {
 
         // Serializatory typowane dla UsageMetrics/GrowthMetrics – ten sam problem @class co przy
         // AdminMetricsResponse (record = final class, patrz Javadoc poniżej i wyżej).
-        Jackson2JsonRedisSerializer<UsageMetrics> usageMetricsSerializer =
-                new Jackson2JsonRedisSerializer<>(adminMetricsObjectMapper, UsageMetrics.class);
+        JacksonJsonRedisSerializer<UsageMetrics> usageMetricsSerializer =
+                new JacksonJsonRedisSerializer<>(adminMetricsObjectMapper, UsageMetrics.class);
         RedisCacheConfiguration usageMetricsConfig = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(TTL_REPORT_CACHE)
                 .serializeKeysWith(
@@ -169,8 +196,8 @@ public class RedisConfig {
                                 usageMetricsSerializer))
                 .disableCachingNullValues();
 
-        Jackson2JsonRedisSerializer<GrowthMetrics> growthMetricsSerializer =
-                new Jackson2JsonRedisSerializer<>(adminMetricsObjectMapper, GrowthMetrics.class);
+        JacksonJsonRedisSerializer<GrowthMetrics> growthMetricsSerializer =
+                new JacksonJsonRedisSerializer<>(adminMetricsObjectMapper, GrowthMetrics.class);
         RedisCacheConfiguration growthMetricsConfig = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(TTL_ADMIN_METRICS_GROWTH)
                 .serializeKeysWith(
@@ -184,10 +211,10 @@ public class RedisConfig {
         // Serializator typowany dla ContactChannelMatrix – OSOBNY cache name od
         // ADMIN_METRICS_USAGE/UsageMetrics. Współdzielenie jednego cache name przez dwa różne
         // typy DTO (z różnymi kluczami "usage"/"channel-breakdown") powodowało
-        // UnrecognizedPropertyException przy odczycie – Jackson2JsonRedisSerializer jest
+        // UnrecognizedPropertyException przy odczycie – JacksonJsonRedisSerializer jest
         // typowany na konkretną klasę per cache name, nie per klucz w tym cache.
-        Jackson2JsonRedisSerializer<ContactChannelMatrix> channelMatrixSerializer =
-                new Jackson2JsonRedisSerializer<>(adminMetricsObjectMapper, ContactChannelMatrix.class);
+        JacksonJsonRedisSerializer<ContactChannelMatrix> channelMatrixSerializer =
+                new JacksonJsonRedisSerializer<>(adminMetricsObjectMapper, ContactChannelMatrix.class);
         RedisCacheConfiguration channelMatrixConfig = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(TTL_REPORT_CACHE)
                 .serializeKeysWith(
@@ -228,27 +255,26 @@ public class RedisConfig {
      * gdy atakujący może zapisywać do Redis.
      *
      * <p>Zastąpiono przez {@link BasicPolymorphicTypeValidator} z białą listą pakietów:
-     * {@code com.contactcenter} (klasy aplikacji) i {@code java.util} (standardowe kolekcje).
+     * {@code com.contactcenter} (klasy aplikacji), {@code java.util} (standardowe kolekcje)
+     * i {@code java.time} (daty/czas, BE-279).
      * Próba deserializacji do klasy spoza białej listy rzuci {@code InvalidTypeIdException}.
      */
     private ObjectMapper redisObjectMapper() {
-        ObjectMapper mapper = new ObjectMapper();
-        mapper.registerModule(new JavaTimeModule());
-
         // Biała lista typów dozwolonych przy deserializacji z Redis
         PolymorphicTypeValidator ptv = BasicPolymorphicTypeValidator.builder()
                 .allowIfBaseType("com.contactcenter")
                 .allowIfSubType("com.contactcenter")
-                .allowIfSubType("java.util")
+                .allowIfSubType("java.util.")
+                // BE-279: Instant/other JSR-310 values inside Object-typed fields are written with a type id
+                // (["java.time.Instant", ...]) and must be readable back. Allow only the java.time package
+                // (prefix with trailing dot so e.g. "java.timex" is not matched).
+                .allowIfSubType("java.time.")
                 .build();
 
         // Zapisuje informację o typie Java – umożliwia deserializację polimorficznych obiektów
-        mapper.activateDefaultTyping(
-                ptv,
-                ObjectMapper.DefaultTyping.NON_FINAL,
-                JsonTypeInfo.As.PROPERTY
-        );
-        return mapper;
+        return JsonMappers.legacyBuilder()
+                .activateDefaultTyping(ptv, DefaultTyping.NON_FINAL, JsonTypeInfo.As.PROPERTY)
+                .build();
     }
 
     /**

@@ -3,6 +3,7 @@ package com.contactcenter.domain;
 import com.contactcenter.domain.tenant.TwilioConfigChangedEvent;
 import com.contactcenter.domain.customer.Customer;
 import com.contactcenter.domain.tenant.Tenant;
+import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.queue.QueueService;
@@ -694,6 +695,75 @@ class TwilioTelephonyAdapterTest {
 
             assertThat(adapter.getCallSession(CALL_SID).getEndedAt()).isNotNull();
         }
+
+        @Test
+        @DisplayName("koniec polaczenia zamyka otwarte etapy VOICEBOT i IVR, status kontaktu ABANDONED (BE-312)")
+        void completedShouldCloseBotAndIvrStages() {
+            UUID contactId = UUID.randomUUID();
+            adapter.registerIncomingCall(CALL_SID, FROM, TO, TENANT_ID, contactId);
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound");
+
+            verify(contactService).updateContactStatusIfNotTerminal(
+                    eq(contactId), eq(TENANT_ID), eq("ABANDONED"), any());
+            verify(contactEventService).closeVoicebotIfOpen(contactId, TENANT_ID);
+            verify(contactEventService).closeIvrIfOpen(contactId, TENANT_ID);
+            verify(contactEventService, never()).mergeVoicebotMetadata(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("'completed' bez sesji w Redis tez zamyka etapy VOICEBOT i IVR (BE-312)")
+        void completedWithoutSessionShouldCloseBotAndIvrStages() {
+            UUID contactId = UUID.randomUUID();
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID)).thenReturn(Optional.of(contactId));
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound");
+
+            // Warunkowo: kontakt COMPLETED nie moze zostac nadpisany na ABANDONED
+            verify(contactService).updateContactStatusIfNotTerminal(
+                    eq(contactId), eq(TENANT_ID), eq("ABANDONED"), any());
+            verify(contactService, never()).updateContactStatusOnTelephonyEvent(any(), any(), any(), any());
+            verify(contactEventService).closeVoicebotIfOpen(contactId, TENANT_ID);
+            verify(contactEventService).closeIvrIfOpen(contactId, TENANT_ID);
+        }
+
+        @Test
+        @DisplayName("contactId odtworzony z bazy tez ma zamykane etapy (BE-312)")
+        void recoveredContactIdShouldCloseStages() {
+            UUID contactId = UUID.randomUUID();
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).from(FROM).to(TO)
+                    .status(CallSession.CallStatus.RINGING).direction("OUTBOUND").build());
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID)).thenReturn(Optional.of(contactId));
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "outbound-api");
+
+            verify(contactEventService).closeVoicebotIfOpen(contactId, TENANT_ID);
+            verify(contactEventService).closeIvrIfOpen(contactId, TENANT_ID);
+        }
+
+        @Test
+        @DisplayName("koniec nogi CONSULTATION nie zamyka etapow rozmowy klienta (BE-312)")
+        void consultationLegShouldNotCloseStages() {
+            putSessionIntoRedis(CallSession.builder().callId(CALL_SID).tenantId(TENANT_ID).from(FROM).to(TO)
+                    .status(CallSession.CallStatus.ACTIVE).direction("CONSULTATION")
+                    .contactId(UUID.randomUUID()).build());
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "outbound-api");
+
+            verify(contactEventService, never()).closeVoicebotIfOpen(any(), any());
+            verify(contactEventService, never()).closeIvrIfOpen(any(), any());
+        }
+
+        @Test
+        @DisplayName("trwajace polaczenie nie zamyka etapow VOICEBOT i IVR (BE-312)")
+        void inProgressShouldNotCloseBotAndIvrStages() {
+            adapter.registerIncomingCall(CALL_SID, FROM, TO, TENANT_ID, UUID.randomUUID());
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "in-progress", TENANT_ID, "inbound");
+
+            verify(contactEventService, never()).closeVoicebotIfOpen(any(), any());
+            verify(contactEventService, never()).closeIvrIfOpen(any(), any());
+        }
     }
 
     // =========================================================================
@@ -861,6 +931,309 @@ class TwilioTelephonyAdapterTest {
                         .hasMessageContaining("Twilio");
             }
         }
+
+        private CallCreator creatorReturning(Object result) {
+            CallCreator mockCreator = mock(CallCreator.class);
+            when(mockCreator.setStatusCallback(any(java.net.URI.class))).thenReturn(mockCreator);
+            when(mockCreator.setStatusCallbackMethod(any())).thenReturn(mockCreator);
+            when(mockCreator.setStatusCallbackEvent(anyList())).thenReturn(mockCreator);
+            if (result instanceof RuntimeException ex) {
+                when(mockCreator.create(any(com.twilio.http.TwilioRestClient.class))).thenThrow(ex);
+            } else {
+                when(mockCreator.create(any(com.twilio.http.TwilioRestClient.class))).thenReturn((Call) result);
+            }
+            return mockCreator;
+        }
+
+        @Test
+        @DisplayName("BE-238 R1: awaria po udanym create() (publikacja zdarzenia) NIE rzuca - sesja z callSid wraca")
+        void postCreateFailuresDoNotThrow() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                Call call = mock(Call.class);
+                when(call.getSid()).thenReturn(CALL_SID);
+                when(call.getStatus()).thenReturn(null); // unmappable status must not break a placed call
+                CallCreator creator = creatorReturning(call);
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+                doThrow(new RuntimeException("rabbit down")).when(eventPublisher)
+                        .publishOutbound(any(), any(), any(), any(), any(), any());
+
+                com.contactcenter.domain.telephony.CallSession session =
+                        adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null);
+
+                assertThat(session.getCallId()).isEqualTo(CALL_SID);
+            }
+        }
+
+        @Test
+        @DisplayName("BE-238 R1: timeout / ApiConnectionException = wynik nieznany -> NIE TelephonyException (wolajacy nie moze oznaczyc 'nie powstalo')")
+        void connectionFailureIsAnUnknownOutcomeNotATelephonyException() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator creator = creatorReturning(new com.twilio.exception.ApiConnectionException("timeout"));
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class)
+                        .isNotInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
+    }
+
+    // =========================================================================
+    // BE-232 - utracona odpowiedz create(): rozstrzygniecie stanu zapytaniem do Twilio
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-232: utracona odpowiedz create() - twarda idempotencja po stronie Twilio")
+    class LostCreateResponse {
+
+        private final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+
+        private CallCreator lostResponseCreator() {
+            CallCreator mockCreator = mock(CallCreator.class);
+            when(mockCreator.setStatusCallback(any(java.net.URI.class))).thenReturn(mockCreator);
+            when(mockCreator.setStatusCallbackMethod(any())).thenReturn(mockCreator);
+            when(mockCreator.setStatusCallbackEvent(anyList())).thenReturn(mockCreator);
+            when(mockCreator.create(any(com.twilio.http.TwilioRestClient.class)))
+                    .thenThrow(new com.twilio.exception.ApiConnectionException("Read timed out"));
+            return mockCreator;
+        }
+
+        @SuppressWarnings("unchecked")
+        private com.twilio.rest.api.v2010.account.CallReader readerReturning(java.util.List<Call> calls) {
+            var reader = mock(com.twilio.rest.api.v2010.account.CallReader.class);
+            when(reader.setTo(any(com.twilio.type.PhoneNumber.class))).thenReturn(reader);
+            when(reader.setFrom(any(com.twilio.type.PhoneNumber.class))).thenReturn(reader);
+            when(reader.setPageSize(any(Long.class))).thenReturn(reader);
+            com.twilio.base.Page<Call> page = mock(com.twilio.base.Page.class);
+            when(page.getRecords()).thenReturn(calls);
+            when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class))).thenReturn(page);
+            return reader;
+        }
+
+        private Call callCreatedAt(java.time.ZonedDateTime createdAt) {
+            Call call = mock(Call.class);
+            when(call.getSid()).thenReturn(CALL_SID);
+            when(call.getDateCreated()).thenReturn(createdAt);
+            return call;
+        }
+
+        @Test
+        @DisplayName("odpowiedz utracona PO utworzeniu polaczenia -> polaczenie przejete, brak wyjatku (dialer nie wybiera ponownie)")
+        void lostResponseWithExistingCallIsAdopted() {
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of(callCreatedAt(java.time.ZonedDateTime.now())));
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                com.contactcenter.domain.telephony.CallSession session =
+                        adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null);
+
+                assertThat(session.getCallId()).isEqualTo(CALL_SID);
+                assertThat(meters.get("dialer.call_lookup").tags("source", "adapter", "result", "FOUND")
+                        .counter().count()).isEqualTo(1.0);
+                assertThat(meters.get("dialer.call_state_lost").tags("source", "adapter").counter().count())
+                        .isZero();
+            }
+        }
+
+        @Test
+        @DisplayName("odpowiedz utracona, w Twilio brak polaczenia -> stan nieustalony: wyjatek + dialer.call_state_lost")
+        void lostResponseWithoutCallStaysUnknown() {
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of());
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class);
+
+                assertThat(meters.get("dialer.call_lookup").tags("source", "adapter", "result", "NOT_FOUND")
+                        .counter().count()).isEqualTo(1.0);
+                assertThat(meters.get("dialer.call_state_lost").tags("source", "adapter").counter().count())
+                        .isEqualTo(1.0);
+            }
+        }
+
+        @Test
+        @DisplayName("polaczenie 15 s PRZED proba (margines to tylko kilka sekund) nie jest adoptowane")
+        void callCreatedBeforeTheAttemptIsIgnored() {
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of(callCreatedAt(java.time.ZonedDateTime.now().minusSeconds(15))));
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class);
+            }
+        }
+
+        @Test
+        @DisplayName("odpowiedz utracona i lookup w Twilio rzuca -> oryginalny wyjatek + call_lookup UNKNOWN")
+        void lookupFailureKeepsTheOriginalException() {
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of());
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new com.twilio.exception.ApiConnectionException("lookup timeout"));
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class)
+                        .hasMessageContaining("Read timed out");
+
+                assertThat(meters.get("dialer.call_lookup").tags("source", "adapter", "result", "UNKNOWN")
+                        .counter().count()).isEqualTo(1.0);
+            }
+        }
+
+        @Test
+        @DisplayName("jednoznaczne odrzucenie przez Twilio (ApiException) NIE uruchamia lookupu")
+        void definiteRejectionDoesNotTriggerLookup() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator mockCreator = mock(CallCreator.class);
+                when(mockCreator.setStatusCallback(any(java.net.URI.class))).thenReturn(mockCreator);
+                when(mockCreator.setStatusCallbackMethod(any())).thenReturn(mockCreator);
+                when(mockCreator.setStatusCallbackEvent(anyList())).thenReturn(mockCreator);
+                when(mockCreator.create(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new ApiException("bad number", 21211, null, 400, null));
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(mockCreator);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+
+                mockedCall.verify(Call::reader, org.mockito.Mockito.never());
+            }
+        }
+
+        @Test
+        @DisplayName("dwoch kandydatow -> niejednoznaczne: bez adopcji, wyjatek + call_state_lost")
+        void twoCandidatesAreNotAdopted() {
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of(
+                        callCreatedAt(java.time.ZonedDateTime.now()), callCreatedAt(java.time.ZonedDateTime.now())));
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class);
+
+                assertThat(meters.get("dialer.call_state_lost").tags("source", "adapter").counter().count())
+                        .isEqualTo(1.0);
+            }
+        }
+
+        @Test
+        @DisplayName("kandydat, ktorego sid jest juz powiazany z kontaktem, jest pomijany")
+        void alreadyLinkedSidIsSkipped() {
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID))
+                    .thenReturn(Optional.of(UUID.randomUUID()));
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of(callCreatedAt(java.time.ZonedDateTime.now())));
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class);
+                assertThat(meters.get("dialer.call_lookup").tags("source", "adapter", "result", "NOT_FOUND")
+                        .counter().count()).isEqualTo(1.0);
+            }
+        }
+
+        @Test
+        @DisplayName("429 przy lookupie -> UNKNOWN, oryginalny wyjatek")
+        void rateLimitedLookupIsUnknown() {
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of());
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new ApiException("Too Many Requests", 20429, null, 429, null));
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class);
+                assertThat(meters.get("dialer.call_lookup").tags("source", "adapter", "result", "UNKNOWN")
+                        .counter().count()).isEqualTo(1.0);
+                assertThat(adapter.findOutboundCall(TENANT_ID, TO, java.time.Instant.now()))
+                        .isEqualTo(TelephonyAdapter.CallLookup.UNKNOWN);
+            }
+        }
+
+        @Test
+        @DisplayName("persistOutboundContact zwraca null po adopcji (blad DB) -> sesja nadal zwrocona, bez wyjatku")
+        void adoptionSurvivesFailedContactPersist() {
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            doThrow(new RuntimeException("db down")).when(contactService).insertContact(any());
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of(callCreatedAt(java.time.ZonedDateTime.now())));
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                com.contactcenter.domain.telephony.CallSession session =
+                        adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null);
+
+                assertThat(session.getCallId()).isEqualTo(CALL_SID);
+                assertThat(session.getContactId()).isNull();
+            }
+        }
+
+        @Test
+        @DisplayName("wyscig webhook <-> adopcja: minimalna sesja z webhooka (ACTIVE) nie jest cofnieta, a adopcja dopina contactId")
+        void adoptionDoesNotRewindStatusStoredByAnEarlyWebhook() {
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "in-progress", TENANT_ID, "outbound-api");
+            assertThat(adapter.getSession(CALL_SID).orElseThrow().getContactId()).isNull();
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator lost = lostResponseCreator();
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(lost);
+                var reader = readerReturning(java.util.List.of(callCreatedAt(java.time.ZonedDateTime.now())));
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null);
+
+                var stored = adapter.getSession(CALL_SID).orElseThrow();
+                assertThat(stored.getStatus()).isEqualTo(com.contactcenter.domain.telephony.CallSession.CallStatus.ACTIVE);
+                assertThat(stored.getContactId()).isNotNull();
+                assertThat(stored.getAgentId()).isEqualTo(AGENT_ID);
+            }
+        }
+
+        @Test
+        @DisplayName("findOutboundCall: FOUND / NOT_FOUND / UNKNOWN (blad)")
+        void findOutboundCallResults() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                java.time.Instant since = java.time.Instant.now().minusSeconds(60);
+                var found = readerReturning(java.util.List.of(callCreatedAt(java.time.ZonedDateTime.now())));
+                var none = readerReturning(java.util.List.of());
+                var failing = readerReturning(java.util.List.of());
+                when(failing.firstPage(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new com.twilio.exception.ApiConnectionException("down"));
+
+                mockedCall.when(Call::reader).thenReturn(found);
+                assertThat(adapter.findOutboundCall(TENANT_ID, TO, since))
+                        .isEqualTo(TelephonyAdapter.CallLookup.FOUND);
+                mockedCall.when(Call::reader).thenReturn(none);
+                assertThat(adapter.findOutboundCall(TENANT_ID, TO, since))
+                        .isEqualTo(TelephonyAdapter.CallLookup.NOT_FOUND);
+                mockedCall.when(Call::reader).thenReturn(failing);
+                assertThat(adapter.findOutboundCall(TENANT_ID, TO, since))
+                        .isEqualTo(TelephonyAdapter.CallLookup.UNKNOWN);
+            }
+        }
     }
 
     // =========================================================================
@@ -997,6 +1370,113 @@ class TwilioTelephonyAdapterTest {
             // onTwilioConfigChanged nie rzuca wyjątku nawet gdy wpis nie był w cache
             assertThatNoException().isThrownBy(() ->
                     adapter.onTwilioConfigChanged(new TwilioConfigChangedEvent(TENANT_ID)));
+        }
+    }
+
+    @Nested
+    @DisplayName("redirectCall - przekierowanie trwajacego polaczenia (BE-306)")
+    class RedirectCall {
+
+        private static final String TWIML = "<Response><Hangup/></Response>";
+
+        private void redirectFailing(RuntimeException failure, Class<? extends Throwable> expected) {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                call.when(() -> Call.updater(CALL_SID)).thenReturn(updater);
+                when(updater.setTwiml(any(Twiml.class))).thenReturn(updater);
+                when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenThrow(failure);
+
+                assertThatThrownBy(() -> adapter.redirectCall(TENANT_ID, CALL_SID, TWIML))
+                        .isExactlyInstanceOf(expected);
+            }
+        }
+
+        @Test
+        @DisplayName("sukces: TwiML wyslany klientem tenanta")
+        void success() {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                CallUpdater updater = mock(CallUpdater.class);
+                call.when(() -> Call.updater(CALL_SID)).thenReturn(updater);
+                when(updater.setTwiml(any(Twiml.class))).thenReturn(updater);
+
+                adapter.redirectCall(TENANT_ID, CALL_SID, TWIML);
+
+                verify(updater).update(any(com.twilio.http.TwilioRestClient.class));
+                verify(tenantTwilioConfigService).getDecryptedConfig(TENANT_ID);
+            }
+        }
+
+        @Test
+        @DisplayName("odpowiedz 4xx lub brak polaczenia z Twilio: na pewno nie przekierowano")
+        void certainlyNotRedirected() {
+            redirectFailing(new ApiException("not in-progress", 21220, null, 400, null),
+                    TelephonyAdapter.TelephonyException.class);
+            redirectFailing(new ApiException("refused", new java.net.ConnectException("refused")),
+                    TelephonyAdapter.TelephonyException.class);
+            redirectFailing(new ApiException("dns", new java.net.UnknownHostException("api.twilio.com")),
+                    TelephonyAdapter.TelephonyException.class);
+            redirectFailing(new ApiException("connect", new org.apache.http.conn.ConnectTimeoutException("t")),
+                    TelephonyAdapter.TelephonyException.class);
+        }
+
+        @Test
+        @DisplayName("stan polaczenia: zywe tylko queued/ringing/in-progress, 404 = brak, blad = nie wiadomo")
+        void callLiveness() {
+            try (MockedStatic<Call> call = mockStatic(Call.class)) {
+                com.twilio.rest.api.v2010.account.CallFetcher fetcher =
+                        mock(com.twilio.rest.api.v2010.account.CallFetcher.class);
+                Call resource = mock(Call.class);
+                call.when(() -> Call.fetcher(CALL_SID)).thenReturn(fetcher);
+                when(fetcher.fetch(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenReturn(resource, resource)
+                        .thenThrow(new ApiException("gone", 20404, null, 404, null))
+                        .thenThrow(new ApiException("read", new java.net.SocketTimeoutException("t")));
+                when(resource.getStatus()).thenReturn(Call.Status.IN_PROGRESS, Call.Status.COMPLETED);
+
+                assertThat(adapter.isCallLive(TENANT_ID, CALL_SID)).isTrue();
+                assertThat(adapter.isCallLive(TENANT_ID, CALL_SID)).isFalse();
+                assertThat(adapter.isCallLive(TENANT_ID, CALL_SID)).isFalse();
+                assertThatThrownBy(() -> adapter.isCallLive(TENANT_ID, CALL_SID))
+                        .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
+
+        @Test
+        @DisplayName("konferencja czekajaca na moderatora (init) liczy sie, zakonczona nie")
+        void activeConference() {
+            try (MockedStatic<Conference> conferences = mockStatic(Conference.class)) {
+                ConferenceReader reader = mock(ConferenceReader.class);
+                conferences.when(Conference::reader).thenReturn(reader);
+                when(reader.setFriendlyName("contact-x")).thenReturn(reader);
+                when(reader.setPageSize(org.mockito.ArgumentMatchers.anyLong())).thenReturn(reader);
+                Conference waiting = mock(Conference.class);
+                when(waiting.getStatus()).thenReturn(Conference.Status.INIT);
+                Conference ended = mock(Conference.class);
+                when(ended.getStatus()).thenReturn(Conference.Status.COMPLETED);
+                @SuppressWarnings("unchecked")
+                com.twilio.base.Page<Conference> page = mock(com.twilio.base.Page.class);
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class))).thenReturn(page);
+                when(page.getRecords()).thenReturn(List.of(ended, waiting), List.of(ended));
+
+                assertThat(adapter.hasActiveConference(TENANT_ID, "contact-x")).isTrue();
+                assertThat(adapter.hasActiveConference(TENANT_ID, "contact-x")).isFalse();
+
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new ApiException("read", new java.net.SocketTimeoutException("t")));
+                assertThatThrownBy(() -> adapter.hasActiveConference(TENANT_ID, "contact-x"))
+                        .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
+
+        @Test
+        @DisplayName("brak odpowiedzi lub 5xx: wynik nieznany")
+        void unknownResult() {
+            redirectFailing(new ApiException("read", new java.net.SocketTimeoutException("Read timed out")),
+                    TelephonyAdapter.CallStateUnknownException.class);
+            redirectFailing(new ApiException("server", 20500, null, 503, null),
+                    TelephonyAdapter.CallStateUnknownException.class);
+            redirectFailing(new com.twilio.exception.ApiConnectionException("no response"),
+                    TelephonyAdapter.CallStateUnknownException.class);
         }
     }
 }

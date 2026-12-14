@@ -24,7 +24,7 @@ public enum RetentionDataCategory {
     /** Nagrania rozmów (URL w contact.recording_url + obiekt S3) — personalizowalna per tenant. */
     RECORDINGS,
 
-    /** Transkrypcje rozmów i podsumowania AI (contact_transcription, contact_ai_summary) — retencja platformowa 3 mies. (90 dni). */
+    /** Transkrypcje rozmów i podsumowania AI (contact_transcription, contact_ai_summary) oraz dane z IVR i od bota dla konsultanta (contact_handover_data, BE-345) — retencja platformowa 3 mies. (90 dni). */
     TRANSCRIPTS,
 
     /** Zarchiwizowane dane kampanii (campaign_contact_archive) — retencja platformowa 60 mies. */

@@ -180,14 +180,29 @@ class PluginRuntimeManagerImplTest {
         }
 
         @Test
-        @DisplayName("onActivate rzucające wyjątek → PluginActivationException, instalacja nie jest rejestrowana")
+        @DisplayName("onActivate rzucające wyjątek → PluginActivationRefusedException (podklasa), instalacja nie jest rejestrowana")
         void onActivateThrowingAbortsActivation() throws IOException {
             String className = "com.acme.ThrowingPlugin";
             Path jarPath = registerJar(RuntimeTestPluginBuilder.buildJarThatThrowsOnActivate(className));
             stubInstallationAndVersionWithJar(jarPath, className, List.of());
 
             assertThatThrownBy(() -> manager.load(TENANT_ID, INSTALLATION_ID))
-                    .isInstanceOf(PluginActivationException.class);
+                    .isInstanceOf(PluginActivationRefusedException.class);
+
+            verify(pluginRegistry, never()).register(any(), any());
+        }
+
+        @Test
+        @DisplayName("onActivate rzucające Error (NoClassDefFoundError) → bazowy PluginActivationException (problem pakietu), NIE Refused")
+        void onActivateThrowingErrorIsPackageProblemNotRefused() throws IOException {
+            String className = "com.acme.ErrorThrowingPlugin";
+            Path jarPath = registerJar(RuntimeTestPluginBuilder.buildJarThatThrowsOnActivate(
+                    className, "java/lang/NoClassDefFoundError"));
+            stubInstallationAndVersionWithJar(jarPath, className, List.of());
+
+            assertThatThrownBy(() -> manager.load(TENANT_ID, INSTALLATION_ID))
+                    .isInstanceOf(PluginActivationException.class)
+                    .isNotInstanceOf(PluginActivationRefusedException.class);
 
             verify(pluginRegistry, never()).register(any(), any());
         }
@@ -397,6 +412,7 @@ class PluginRuntimeManagerImplTest {
 
         @Test
         @DisplayName("KRYTERIUM AKCEPTACJI: po unload, classloader jest eligible dla GC (WeakReference)")
+        @SuppressWarnings("removal") // System.runFinalization: brak zamiennika, best-effort w tescie GC
         void classLoaderIsGarbageCollectibleAfterUnload() throws IOException {
             String className = "com.acme.GcCheckPlugin";
             stubInstallationAndVersion(className, List.of());
@@ -475,6 +491,7 @@ class PluginRuntimeManagerImplTest {
                 .thenReturn(Optional.of(pluginVersion));
 
         byte[] jarBytes = Files.readAllBytes(jarPath);
+        pluginVersion.setChecksumSha256(PluginTestDigest.of(jarBytes));
         lenient().when(pluginStorageService.downloadJar(pluginVersion.getJarObjectKey())).thenReturn(jarBytes);
     }
 

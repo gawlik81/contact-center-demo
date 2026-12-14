@@ -36,8 +36,9 @@ export class PluginAdminService {
    *   `false` (domyślnie) nie dodaje parametru, więc ponowny upload tej samej wersji kończy się
    *   HTTP 409.
    *
-   * Żądanie ma `SKIP_ERROR_TOAST`: globalny interceptor nie czyta pola `detail` z ProblemDetail,
-   * więc jego ogólny toast nie pokazałby treści konfliktu — wołający sam obsługuje błędy.
+   * Żądanie ma `SKIP_ERROR_TOAST`, bo 409 (ta sama wersja już wgrana) jest pokazywany inline
+   * z podpowiedzią o przełączniku overwrite, a pozostałe błędy uploadu mają własny toast
+   * komponentu — inaczej użytkownik zobaczyłby dwa komunikaty.
    */
   uploadJar(file: File, overwrite = false): Observable<PluginVersionDto> {
     const formData = new FormData();
@@ -78,6 +79,9 @@ export class PluginAdminService {
 
   /**
    * Włącza instalację pluginu (DB flag + idempotentny load runtime).
+   *
+   * Błędy (w tym treść `detail` z ProblemDetail dla 4xx) pokazuje globalny interceptor —
+   * to jedyny toast; wołający tylko sprząta stan UI.
    */
   enable(installationId: string): Observable<void> {
     return this.http.post<void>(`${this.base}/installations/${installationId}/enable`, {});

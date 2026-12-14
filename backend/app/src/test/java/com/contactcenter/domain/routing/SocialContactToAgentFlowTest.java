@@ -1,6 +1,7 @@
 package com.contactcenter.domain.routing;
 
 import com.contactcenter.api.user.dto.AgentStatusChangedEvent;
+import com.contactcenter.domain.contact.AssignmentResult;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactService;
@@ -98,19 +99,22 @@ class SocialContactToAgentFlowTest {
         when(contactService.findActiveSocialContact(any(), anyString(), anyString())).thenReturn(Optional.empty());
         when(contactService.findContactEntity(any(), any())).thenAnswer(inv -> storedContacts.stream()
                 .filter(c -> c.getContactId().equals(inv.getArgument(0))).findFirst());
-        when(contactService.updateContactEntity(any())).thenReturn(1);
+        when(contactService.assignQueuedContact(any(Contact.class), any(UUID.class), any(), any())).thenAnswer(inv -> assignWins(inv));
         lenient().when(contactService.findQueuedContactsForAgentView(any())).thenReturn(List.of());
 
         QueueAssignmentService queueAssignmentService = mock(QueueAssignmentService.class);
         when(queueAssignmentService.isAllAgents(any(UUID.class), any(UUID.class))).thenReturn(true);
-        when(routingEngine.findBestAgent(any()))
+        when(routingEngine.findBestAgent(any(), any()))
                 .thenReturn(Optional.of(RoutingResult.of(AGENT_ID, "FIRST_AVAILABLE")));
 
         SocialDefaultQueueResolver resolver = new SocialDefaultQueueResolver(tenantService, queueService);
         routingService = new RoutingServiceImpl(routingEngine, queueService, mock(CustomerService.class),
                 rabbitTemplate, queueAssignmentService, mock(UserService.class),
                 mock(WebSocketEventBroadcaster.class), contactService, mock(ContactEventService.class),
-                resolver, mock(ReleaseExclusionStore.class));
+                resolver, mock(ReleaseExclusionStore.class),
+                new RoutingQueueLock(com.contactcenter.support.NoOpLockProvider.executor(),
+                        new com.contactcenter.infrastructure.lock.LockSkipMetrics(
+                                new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), 0, 50, 60_000));
 
         // Repositories are package-private in domain.social: mocked reflectively with name-based answers
         Object integrationRepository = mock(Class.forName(
@@ -135,7 +139,8 @@ class SocialContactToAgentFlowTest {
         Constructor<?> ctor = implClass.getDeclaredConstructors()[0];
         ctor.setAccessible(true);
         socialService = (SocialMessageService) ctor.newInstance(integrationRepository, messageRepository,
-                contactService, mock(SocialAdapterRegistry.class), rabbitTemplate, resolver);
+                contactService, mock(SocialAdapterRegistry.class), rabbitTemplate, resolver,
+                mock(com.contactcenter.domain.websocket.ContactMessageReceivedPublisher.class));
     }
 
     @AfterEach
@@ -210,9 +215,18 @@ class SocialContactToAgentFlowTest {
         when(contactService.updateQueueId(legacy.getContactId(), TENANT_ID, QUEUE_ID)).thenReturn(1);
 
         routingService.onAgentStatusChanged(AgentStatusChangedEvent.of(
-                AGENT_ID, TENANT_ID, UserStatus.BREAK, UserStatus.AVAILABLE));
+                AGENT_ID, TENANT_ID, UserStatus.BREAK, UserStatus.AVAILABLE, null));
 
         verify(contactService).updateQueueId(legacy.getContactId(), TENANT_ID, QUEUE_ID);
         assertThat(legacy.getStatus()).isEqualTo("ASSIGNED");
+    }
+
+    /** Stands in for the conditional DB write that wins: mutates the entity like the real service does (BE-159). */
+    private static AssignmentResult assignWins(org.mockito.invocation.InvocationOnMock inv) {
+        Contact c = inv.getArgument(0);
+        c.setAgentId(inv.getArgument(1));
+        c.setStatus("ASSIGNED");
+        c.setAssignedAt(Instant.now());
+        return AssignmentResult.ASSIGNED;
     }
 }

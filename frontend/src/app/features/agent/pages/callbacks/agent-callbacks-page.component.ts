@@ -14,7 +14,14 @@ import { ReactiveFormsModule, FormBuilder } from '@angular/forms';
 import { catchError, finalize, of } from 'rxjs';
 import { CallbackService } from '../../services/callback.service';
 import { NotificationService } from '../../../../core/services/notification.service';
-import { CallbackListItem } from '../../models/callback.model';
+import {
+  CallbackListItem,
+  CallbackStatusWire,
+  callbackStatusBadgeClass,
+  callbackStatusLabel,
+  isCallbackEditable,
+  isCallbackStatus,
+} from '../../models/callback.model';
 import { RescheduleCallbackModalComponent } from '../../components/reschedule-callback-modal/reschedule-callback-modal.component';
 
 @Component({
@@ -68,7 +75,7 @@ export class AgentCallbacksPageComponent implements OnInit {
 
     this.callbackService
       .listCallbacks({
-        status: (status as 'PENDING' | 'COMPLETED' | 'CANCELLED' | 'PROCESSING' | null) || null,
+        status: isCallbackStatus(status) ? status : null,
         sortDir: (sortDir as 'ASC' | 'DESC') || 'ASC',
         page: this.page(),
         size: this.pageSize(),
@@ -166,18 +173,12 @@ export class AgentCallbacksPageComponent implements OnInit {
     }
   }
 
-  getStatusLabel(status: string): string {
-    return this.transloco.translate(`agent.callbacksPage.statusLabels.${status}`);
+  getStatusLabel(status: CallbackStatusWire): string {
+    return callbackStatusLabel(status, (key) => this.transloco.translate(key));
   }
 
-  getStatusClass(status: string): string {
-    const classes: Record<string, string> = {
-      PENDING: 'badge--blue',
-      PROCESSING: 'badge--orange',
-      COMPLETED: 'badge--green',
-      CANCELLED: 'badge--grey',
-    };
-    return classes[status] ?? '';
+  getStatusClass(status: CallbackStatusWire): string {
+    return callbackStatusBadgeClass(status);
   }
 
   getClientName(cb: CallbackListItem): string {
@@ -190,8 +191,8 @@ export class AgentCallbacksPageComponent implements OnInit {
     return note.length > 60 ? note.slice(0, 60) + '…' : note;
   }
 
-  isEditable(status: string): boolean {
-    return status === 'PENDING';
+  isEditable(status: CallbackStatusWire): boolean {
+    return isCallbackEditable(status);
   }
 
   getScheduledDate(cb: CallbackListItem): Date {

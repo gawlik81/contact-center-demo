@@ -222,7 +222,9 @@
           </div>
         </div>
         <span class="form-hint" id="adm-skill-status">
-          @if (skillsLoading()) {
+          @if (!skillsTenantId()) {
+            {{ 'admin.userForm.skillsManualHint' | transloco }}
+          } @else if (skillsLoading()) {
             {{ 'common.loading_data' | transloco }}
           } @else if (skillsLoadFailed()) {
             {{ 'admin.userForm.skillsLoadError' | transloco }}
@@ -236,7 +238,7 @@
         <span class="sr-only" role="status" data-testid="adm-skill-live">
           @if (skillsLoadFailed()) {
             {{ 'admin.userForm.skillsLoadError' | transloco }}
-          } @else if (!skillsLoading() && availableSkills().length === 0) {
+          } @else if (skillsTenantId() && !skillsLoading() && availableSkills().length === 0) {
             {{ 'admin.userForm.skillsEmpty' | transloco }}
           }
         </span>

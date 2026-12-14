@@ -3098,7 +3098,8 @@
       "skillsAddPlaceholder": "Add skill...",
       "saveEditLabel": "Save user changes",
       "skillsLoadError": "Could not load skill suggestions. Type skills manually and press Enter.",
-      "skillsEmpty": "No skills are defined yet. Type a name and press Enter."
+      "skillsEmpty": "No skills are defined yet. Type a name and press Enter.",
+      "skillsManualHint": "Type a skill name and press Enter."
     }
   },
   "language": {

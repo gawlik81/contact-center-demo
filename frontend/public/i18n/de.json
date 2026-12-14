@@ -3098,7 +3098,8 @@
       "successCreate": "Benutzer wurde erstellt.",
       "successEdit": "Benutzer wurde aktualisiert.",
       "skillsLoadError": "Fähigkeitsvorschläge konnten nicht geladen werden. Fähigkeiten manuell eingeben und Enter drücken.",
-      "skillsEmpty": "Es sind noch keine Fähigkeiten definiert. Namen eingeben und Enter drücken."
+      "skillsEmpty": "Es sind noch keine Fähigkeiten definiert. Namen eingeben und Enter drücken.",
+      "skillsManualHint": "Fähigkeit eingeben und Enter drücken."
     }
   },
   "language": {

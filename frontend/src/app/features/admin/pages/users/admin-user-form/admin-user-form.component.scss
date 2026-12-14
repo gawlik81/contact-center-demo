@@ -206,6 +206,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0.2rem 0.4rem 0.2rem 0.6rem;
   border-radius: 4px;
   background: var(--success-soft);
@@ -220,6 +222,7 @@
     justify-content: center;
     width: 18px;
     height: 18px;
+    flex-shrink: 0;
     border: none;
     border-radius: 3px;
     background: transparent;
@@ -278,6 +281,7 @@
 
   &__item {
     padding: 0.5rem 0.875rem;
+    overflow-wrap: anywhere;
     font-size: 0.9375rem;
     color: var(--text-1);
     cursor: pointer;

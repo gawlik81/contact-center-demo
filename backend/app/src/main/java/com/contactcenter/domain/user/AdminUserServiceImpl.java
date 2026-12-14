@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -79,6 +80,20 @@ class AdminUserServiceImpl implements AdminUserService {
             page = appUserRepository.findAllByDeletedFalse(pageable);
         }
         return page.map(UserResponse::from);
+    }
+
+    // =========================================================================
+    // Skills wskazanego tenanta (cross-tenant)
+    // =========================================================================
+
+    /**
+     * Unikalne skills tenanta. Izolacja wynika z jawnego {@code WHERE tenant_id = :tenantId}
+     * w zapytaniu, nie z TenantContext (SUPER_ADMIN go nie ma).
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> listSkills(UUID tenantId) {
+        return appUserRepository.findAllDistinctSkillsByTenantId(tenantId);
     }
 
     // =========================================================================

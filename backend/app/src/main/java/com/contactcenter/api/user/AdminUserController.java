@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -32,6 +33,7 @@ import java.util.UUID;
  * <p>Endpointy:
  * <ul>
  *   <li>GET  /api/admin/users             – lista użytkowników ze wszystkich tenantów (opcjonalny filtr tenantId)</li>
+ *   <li>GET  /api/admin/users/skills      – unikalne skills wskazanego tenanta (tenantId wymagany)</li>
  *   <li>POST /api/admin/users             – tworzenie użytkownika w podanym tenancie</li>
  * </ul>
  *
@@ -74,6 +76,30 @@ public class AdminUserController {
             @PageableDefault(size = 20, sort = "email") Pageable pageable
     ) {
         return ResponseEntity.ok(PagedResponse.from(adminUserService.listUsers(tenantId, pageable)));
+    }
+
+    // =========================================================================
+    // Skills wskazanego tenanta (cross-tenant)
+    // =========================================================================
+
+    @GetMapping("/skills")
+    @Operation(
+        summary = "Lista unikalnych skills wskazanego tenanta",
+        description = "Zwraca zdeduplikowaną, posortowaną listę skill tagów użytkowników tenanta " +
+                      "podanego w parametrze tenantId. Odpowiednik GET /api/users/skills dla SUPER_ADMIN, " +
+                      "który nie ma własnego tenanta.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Lista skills (pusta, gdy tenant nie ma żadnych)"),
+            @ApiResponse(responseCode = "400", description = "Brak lub nieprawidłowy format tenantId"),
+            @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
+            @ApiResponse(responseCode = "403", description = "Brak uprawnień – wymagana rola SUPER_ADMIN")
+        }
+    )
+    public ResponseEntity<List<String>> listSkills(
+            @Parameter(description = "UUID tenanta", required = true)
+            @RequestParam UUID tenantId
+    ) {
+        return ResponseEntity.ok(adminUserService.listSkills(tenantId));
     }
 
     // =========================================================================

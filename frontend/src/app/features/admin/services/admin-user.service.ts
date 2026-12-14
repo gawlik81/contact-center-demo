@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../../environments/environment';
+import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
 import {
   AdminCreateUserRequest,
   AdminPagedResponse,
@@ -26,6 +27,17 @@ export class AdminUserService {
 
     return this.http.get<AdminPagedResponse<AdminUserResponse>>(this.baseUrl, {
       params: httpParams,
+    });
+  }
+
+  /**
+   * Skill suggestions of one tenant. No global error toast: the user form shows its own inline
+   * hint and stays usable.
+   */
+  getSkills(tenantId: string): Observable<string[]> {
+    return this.http.get<string[]>(`${this.baseUrl}/skills`, {
+      params: new HttpParams().set('tenantId', tenantId),
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
     });
   }
 

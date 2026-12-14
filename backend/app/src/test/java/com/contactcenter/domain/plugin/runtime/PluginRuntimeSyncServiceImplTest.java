@@ -989,6 +989,12 @@ class PluginRuntimeSyncServiceImplTest {
         void configFixWithOpenCircuitEndsHealthy() {
             dbHas(installation(INSTALLATION, TENANT, VERSION, true), PluginVersion.PluginVersionStatus.VALIDATED);
             when(manager.findActiveHandle(INSTALLATION)).thenReturn(Optional.empty());
+            // like the real manager, a load registers the handle: the event-scheduled reconcile and the direct one
+            // below may run in either order, and only the first of them loads
+            org.mockito.Mockito.doAnswer(inv -> {
+                loaded(handle(INSTALLATION, TENANT, VERSION, System.currentTimeMillis()));
+                return null;
+            }).when(manager).load(TENANT, INSTALLATION);
 
             sync.installationConfigChanged(TENANT, INSTALLATION); // resets the circuit locally, marks the reset pending
             reconcile();

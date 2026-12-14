@@ -4302,3 +4302,31 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐ (4.5/5) — bez blokerów; trzy drobne uwagi UX. Nie sprawdzono w przeglądarce (DoD).
+
+## Review: FE-198 (dane z IVR i od bota, voicebot-context) — 2026-12-14
+
+### 🐛 Bugs / Critical Issues
+- **[voicebot-context.component.ts, apply(), Medium]** Gdy na ekranie są dane, a kolejna odpowiedź jest `incomplete`, cały nowy wynik jest odrzucany. Scenariusz: 1. odczyt: etapy OK, handover 500 (widać dane bota); "Spróbuj ponownie": etapy 500, handover OK; pobrane dane IVR przepadają i panel dalej pokazuje stare. To samo przy odświeżeniu po CONTACT_ASSIGNED. Handover 403 (dostęp odebrany) razem z etapami 500 też zostawia stare dane. Poprawka: trzymać ostatnią wartość osobno dla każdego źródła (dla bieżącego `contactId`); błąd przejściowy zachowuje wartość źródła, 4xx ją czyści, sukces nadpisuje; scalać po tym. Dodać test.
+
+### ⚠️ Security Concerns
+_None identified._ Brak wycieku między kontaktami (switchMap + `view()` filtrujące po contactId + remount per karta), brak console/storage/innerHTML, `SKIP_ERROR_TOAST`, backend daje `no-store`.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[component.ts, konstruktor, Low]** 403 przy dzwonieniu leczy tylko CONTACT_ASSIGNED. Jeśli `agentId` zostanie ustawione dopiero przy odebraniu (`AgentCallController` -> `assignAgent`, bez eventu; CALL_INCOMING bez agentId), panel nie zapyta ponownie do przełączenia kart. Rozważyć reload przy przejściu karty w ACTIVE. Niezweryfikowane w działającym systemie.
+- **[component.html, .vbc__partial, Low]** Ostrzeżenie i retry są na końcu przewijanego panelu; przy długim streszczeniu konsultant nie zobaczy, że brakuje danych. Przenieść na górę `vbc__body`. `role="status"` wstawiany razem z treścią bywa nieodczytywany.
+- **[component.ts, apply(), Low]** Retry ze stanu `error` zakończony częściowym sukcesem: `retried` jest false przez `!applied.incomplete`, przycisk znika, fokus spada na `body`.
+- **[model.ts, toHandoverContext + html, Low]** Zapisany `reason/summary` (także z wcześniejszej sesji/transferu) ukrywa notę o awarii bota (`fallback && !hasText`), którą FE-190 pokazywał zawsze przy fallbacku.
+- **[component.ts, load(), Info]** CONTACT_ASSIGNED w stanie `loading` chowa wiersz ładowania na 400 ms i restartuje timeout.
+- **[model.ts / scss, Info]** Zmiana zachowania FE-190: klucze `collected_data` nie są już humanizowane, wszystkie wartości w foncie mono. Potwierdzić, że zamierzone.
+- **[spec, Info]** Brak testów: częściowy błąd z zamianą źródeł, dwa 500, 403 na handover przy odświeżeniu, spóźniona odpowiedź handover poprzedniego kontaktu.
+
+### ✅ Positive Observations
+- Izolacja błędów źródeł (`source()` + forkJoin), anulowanie starych żądań, subskrypcja WS z `takeUntilDestroyed` filtrowana po contactId.
+- Kontrakt zgodny z BE-345 (204 -> null, pola opcjonalne), klucze i18n spójne w pl/en/de/uk.
+- 37/37 testów spec, Prettier czysty, ESLint bez uwag dla komponentu.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — bez blokerów i bez ryzyka pomieszania klientów; przed commitem warto naprawić scalanie częściowych odpowiedzi.

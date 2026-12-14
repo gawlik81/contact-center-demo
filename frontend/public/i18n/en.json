@@ -457,15 +457,17 @@
       "errorUnknown": "Failed to generate the summary. Please try again."
     },
     "voicebotContext": {
-      "title": "Context from the bot",
+      "title": "Data from IVR and bot",
       "reason": "Reason for handover",
-      "data": "Collected data",
+      "dataIvr": "Data from IVR",
+      "dataBot": "Data from bot",
       "summary": "Conversation summary",
-      "disclaimer": "Collected by the bot. Confirm with the customer.",
+      "disclaimer": "Collected automatically. Confirm it with the customer.",
       "noDetails": "The bot handed over the call without any further details.",
       "fallback": "The voicebot failed and the call was queued without a summary. Ask the customer about their issue.",
-      "loading": "Checking context from the bot…",
-      "error": "Could not load the context from the bot. You can carry on with the call.",
+      "loading": "Checking data from IVR and bot…",
+      "error": "Could not load data from IVR and bot. You can keep handling the call.",
+      "partialError": "Some of the data could not be loaded.",
       "retry": "Try again",
       "retrying": "Loading…"
     },

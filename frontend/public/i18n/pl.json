@@ -457,15 +457,17 @@
       "errorUnknown": "Nie udało się wygenerować podsumowania. Spróbuj ponownie."
     },
     "voicebotContext": {
-      "title": "Kontekst z bota",
+      "title": "Dane z IVR i od bota",
       "reason": "Powód przekazania",
-      "data": "Zebrane dane",
+      "dataIvr": "Dane z IVR",
+      "dataBot": "Dane od bota",
       "summary": "Streszczenie rozmowy",
-      "disclaimer": "Informacje zebrane przez bota. Potwierdź je z klientem.",
+      "disclaimer": "Informacje zebrane automatycznie. Potwierdź je z klientem.",
       "noDetails": "Bot przekazał rozmowę bez dodatkowych informacji.",
       "fallback": "Voicebot uległ awarii i rozmowa trafiła do kolejki bez streszczenia. Zapytaj klienta o sprawę.",
-      "loading": "Sprawdzanie kontekstu z bota…",
-      "error": "Nie udało się pobrać kontekstu z bota. Rozmowę można obsługiwać dalej.",
+      "loading": "Sprawdzanie danych z IVR i od bota…",
+      "error": "Nie udało się pobrać danych z IVR i od bota. Rozmowę można obsługiwać dalej.",
+      "partialError": "Części danych nie udało się pobrać.",
       "retry": "Spróbuj ponownie",
       "retrying": "Pobieranie…"
     },

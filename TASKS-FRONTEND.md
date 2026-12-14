@@ -57,7 +57,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-32 | UX i dostępność stanowiska agenta | 42 | 0 | 15 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 4 | 2 | 1 | 0 | 7 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 5 | 2 | 1 | 0 | 8 | 🔧 W toku |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
 | **Razem** | | **172** | **2** | **26** | **1** | **201** |
 
@@ -152,7 +152,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta, `SUPER_ADMIN` (po BE-320; Must, S) — 🔧 (W trakcie: kod i testy gotowe, czeka na sprawdzenie właściciela na local-demo)
 - FE-196 – Edytor IVR: węzeł `VOICEBOT` zgodny z trybem bota (nazwa, podpowiedzi, dosłowne `<b>`, ostrzeżenia; po BE-336; Should, S) — ✅ (Ukończone 2026-12-12)
 - FE-197 – Edytor IVR: zmienne bota `bot_*` (deklaracja w węźle, podpowiadanie `$`, `IF`, `SWITCH`; po BE-337, BE-340, FE-196; Must, M) — ✅ (Ukończone 2026-12-13)
-- FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie (po BE-345; Should, S) — ⬜ (Do zrobienia)
+- FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie (po BE-345; Should, S) — ✅ (Ukończone 2026-12-14)
+- FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy (Should, S) — ⬜ (Do zrobienia)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -8518,7 +8519,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 4/7** (✅ 4 · 🔧 2 · ⬜ 1 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+**Ukończone 5/8** (✅ 5 · 🔧 2 · ⬜ 1 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
 
 ### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
 
@@ -8696,7 +8697,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-345
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-14; EPIC-35): dane połączone z kontekstem od bota (FE-190) w panelu rozmowy, testy, code review (`CR-FRONTEND.md`, 4/5, uwagi poprawione); próba na local-demo przeszła (przeładowanie strony rozłącza rozmowę: patrz FE-199); zamknięty przez właściciela
 **Blokuje:** brak
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable shape` na panel agenta)
 
@@ -8706,6 +8707,25 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - [ ] sekcja widoczna tylko, gdy są dane; puste pola ukryte
 - [ ] długie streszczenie czytelne, motyw jasny i ciemny, klawiatura
 - [ ] teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+
+---
+
+### FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-14 po próbie FE-198; EPIC-35)
+**Blokuje:** brak
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
+
+**Opis:** Rozmowa agenta działa w otwartej karcie przeglądarki (Twilio Voice w WebRTC), więc przeładowanie lub zamknięcie karty (F5, Ctrl+W) rozłącza klienta bez ostrzeżenia. Dodać zdarzenie `beforeunload`, aktywne tylko gdy jest połączona lub dzwoniąca rozmowa (w tym konsultacja i połączenia wychodzące), z natywnym pytaniem przeglądarki; poza rozmową bez zmian. Sprawdzić, co dzieje się z kontaktem po takim rozłączeniu (status, ponowne zaoferowanie), i opisać to w raporcie; zmiany backendu poza zakresem.
+
+**Kryteria akceptacji:**
+- [ ] w trakcie rozmowy przeładowanie i zamknięcie karty pokazują pytanie przeglądarki; bez rozmowy go nie ma
+- [ ] pytanie znika po zakończeniu rozmowy i po wylogowaniu; brak wycieków nasłuchiwania
+- [ ] testy Vitest; `npm run lint` i `format:check` zielone
 
 ---
 

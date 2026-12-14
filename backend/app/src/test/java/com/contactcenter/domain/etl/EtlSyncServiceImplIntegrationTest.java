@@ -454,7 +454,9 @@ class EtlSyncServiceImplIntegrationTest {
         saveMarkers();
         // sub-microsecond nanos on purpose (CI JVM clock): PostgreSQL timestamptz ROUNDS to micros, so the expected
         // value is compared against the DB round-trip, not a Java truncation
-        Instant start = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.SECONDS).plusNanos(417_409_700);
+        // the marker itself is inside the window (5 min old, window 10 min): the CDC query is cross-tenant, so with an
+        // older marker the rows left by other test classes on the shared DB would be fetched and would move it
+        Instant start = Instant.now().minusSeconds(300).truncatedTo(ChronoUnit.SECONDS).plusNanos(417_409_700);
         setMarker("contact", start);
         // large window and rows with timestamps in the past (no sleeping, no dependence on wall-clock pauses)
         ReflectionTestUtils.setField(service, "safetyWindowMs", 600_000L);

@@ -21,9 +21,8 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
-import { catchError, of } from 'rxjs';
+import { catchError, distinctUntilChanged, of, Subject, switchMap, tap } from 'rxjs';
 import { AdminUserService } from '../../../services/admin-user.service';
-import { UserService } from '../../../../supervisor/services/user.service';
 import { NotificationService } from '../../../../../core/services/notification.service';
 import { Tenant } from '../../../../tenants/tenant.model';
 import { AdminUserResponse } from '../../../models/admin-user.model';
@@ -58,7 +57,6 @@ export class AdminUserFormComponent implements OnInit, AfterViewInit {
   readonly cancelled = output<void>();
 
   private readonly adminUserService = inject(AdminUserService);
-  private readonly userService = inject(UserService);
   private readonly notifications = inject(NotificationService);
   private readonly transloco = inject(TranslocoService);
   private readonly fb = inject(FormBuilder);
@@ -67,6 +65,9 @@ export class AdminUserFormComponent implements OnInit, AfterViewInit {
   private readonly dialogRef = viewChild<ElementRef<HTMLDialogElement>>('dialogEl');
 
   readonly submitting = signal(false);
+  /** Tenant whose suggestions are shown; null when there is no tenant to ask about. */
+  readonly skillsTenantId = signal<string | null>(null);
+  private readonly skillsTenant$ = new Subject<string | null>();
   readonly availableSkills = signal<string[]>([]);
   /** True while the suggestion list is being fetched. */
   readonly skillsLoading = signal(false);
@@ -106,7 +107,7 @@ export class AdminUserFormComponent implements OnInit, AfterViewInit {
   });
 
   ngOnInit(): void {
-    this.loadSkills();
+    this.watchSkillsTenant();
     const editUser = this.user();
     if (editUser) {
       // Tryb edycji – wypełnij formularz danymi użytkownika
@@ -119,6 +120,7 @@ export class AdminUserFormComponent implements OnInit, AfterViewInit {
         active: editUser.active,
       });
       this.selectedSkills.set([...editUser.skills]);
+      this.skillsTenant$.next(editUser.tenantId);
       // Email disabled – nie pozwolamy zmienić w uproszczonym trybie
       // (możliwe przez pole aktywne dla ADMIN)
       this.form.get('tenantId')?.disable();
@@ -126,6 +128,11 @@ export class AdminUserFormComponent implements OnInit, AfterViewInit {
       this.form.get('password')?.clearValidators();
       this.form.get('password')?.updateValueAndValidity();
     } else {
+      // Podpowiedzi skilli podążają za wybranym tenantem (subskrypcja przed preselekcją).
+      this.form.controls.tenantId.valueChanges
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((tenantId) => this.skillsTenant$.next(tenantId || null));
+
       // Tryb tworzenia – pre-select first tenant if only one available
       const tenantList = this.tenants();
       if (tenantList.length === 1) {
@@ -151,18 +158,30 @@ export class AdminUserFormComponent implements OnInit, AfterViewInit {
   }
 
   /**
-   * Loads skill suggestions from the same endpoint as user-form / queue-form.
+   * Reloads skill suggestions whenever the tenant changes; switchMap cancels the stale request.
    * A failure never blocks the form: skills can still be typed by hand.
    */
-  private loadSkills(): void {
-    this.skillsLoading.set(true);
-    this.userService
-      .getSkills()
+  private watchSkillsTenant(): void {
+    this.skillsTenant$
       .pipe(
-        catchError(() => {
-          this.skillsLoadFailed.set(true);
-          return of<string[]>([]);
+        // updateValueAndValidity() re-emits the same value – do not reload for it
+        distinctUntilChanged(),
+        tap((tenantId) => {
+          this.skillsTenantId.set(tenantId);
+          this.availableSkills.set([]);
+          this.skillsLoadFailed.set(false);
+          this.skillsLoading.set(tenantId !== null);
         }),
+        switchMap((tenantId) =>
+          tenantId === null
+            ? of<string[]>([])
+            : this.adminUserService.getSkills(tenantId).pipe(
+                catchError(() => {
+                  this.skillsLoadFailed.set(true);
+                  return of<string[]>([]);
+                }),
+              ),
+        ),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((skills) => {

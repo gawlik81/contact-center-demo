@@ -73,6 +73,22 @@ class AdminUserServiceImplTest {
     }
 
     @Nested
+    @DisplayName("listSkills")
+    class ListSkillsTests {
+
+        @Test
+        @DisplayName("deleguje do repozytorium z jawnym tenantId, bez tenanta w TenantContext")
+        void shouldDelegateWithExplicitTenantId() {
+            when(appUserRepository.findAllDistinctSkillsByTenantId(TENANT_ID))
+                    .thenReturn(List.of("billing", "sales"));
+
+            assertThat(TenantContext.isSet()).isFalse();
+            assertThat(adminUserService.listSkills(TENANT_ID)).containsExactly("billing", "sales");
+            verify(appUserRepository).findAllDistinctSkillsByTenantId(TENANT_ID);
+        }
+    }
+
+    @Nested
     @DisplayName("createUser")
     class CreateUserTests {
 

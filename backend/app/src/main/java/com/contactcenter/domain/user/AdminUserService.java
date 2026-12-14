@@ -7,6 +7,7 @@ import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -38,6 +39,16 @@ public interface AdminUserService {
      * @return paginowana odpowiedź z DTO użytkowników
      */
     Page<UserResponse> listUsers(UUID tenantId, Pageable pageable);
+
+    /**
+     * Unikalne, posortowane skills użytkowników wskazanego tenanta.
+     *
+     * <p>tenantId pochodzi z parametru żądania (nie z TenantContext).
+     *
+     * @param tenantId UUID tenanta (wymagany)
+     * @return lista skill tagów; pusta, gdy tenant nie ma żadnych
+     */
+    List<String> listSkills(UUID tenantId);
 
     /**
      * Tworzy nowego użytkownika w podanym tenancie.

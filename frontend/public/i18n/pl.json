@@ -3098,7 +3098,8 @@
       "skillsAddPlaceholder": "Dodaj skill...",
       "saveEditLabel": "Zapisz zmiany użytkownika",
       "skillsLoadError": "Nie udało się wczytać podpowiedzi skilli. Wpisz skille ręcznie i naciśnij Enter.",
-      "skillsEmpty": "Brak zdefiniowanych skilli. Wpisz nazwę i naciśnij Enter."
+      "skillsEmpty": "Brak zdefiniowanych skilli. Wpisz nazwę i naciśnij Enter.",
+      "skillsManualHint": "Wpisz nazwę skilla i naciśnij Enter."
     }
   },
   "language": {

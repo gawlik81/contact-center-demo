@@ -4,7 +4,6 @@ import { Subject, of, throwError } from 'rxjs';
 import pl from '../../../../../../../public/i18n/pl.json';
 import { NotificationService } from '../../../../../core/services/notification.service';
 import { AdminUserService } from '../../../services/admin-user.service';
-import { UserService } from '../../../../supervisor/services/user.service';
 import { AdminUserFormComponent } from './admin-user-form.component';
 
 beforeAll(() => {
@@ -46,13 +45,15 @@ describe('AdminUserFormComponent skill listbox keyboard', () => {
         }),
       ],
       providers: [
-        { provide: AdminUserService, useValue: {} },
-        { provide: UserService, useValue: { getSkills: () => of(['billing', 'sales', 'tech']) } },
+        {
+          provide: AdminUserService,
+          useValue: { getSkills: () => of(['billing', 'sales', 'tech']) },
+        },
         { provide: NotificationService, useValue: { success: vi.fn(), error: vi.fn() } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(AdminUserFormComponent);
-    fixture.componentRef.setInput('tenants', []);
+    fixture.componentRef.setInput('tenants', [{ id: 't1', name: 'T1' }]);
     cmp = fixture.componentInstance;
     cancelled = vi.fn<() => void>();
     cmp.cancelled.subscribe(cancelled);
@@ -111,9 +112,10 @@ describe('AdminUserFormComponent skill listbox keyboard', () => {
 
 describe('AdminUserFormComponent skill loading', () => {
   async function setup(
-    getSkills: () => unknown,
+    getSkills: (tenantId: string) => unknown,
     createUser: ReturnType<typeof vi.fn> = vi.fn(),
     edit?: { updateUser: ReturnType<typeof vi.fn>; user: unknown },
+    tenants = [{ id: 't1', name: 'T1' }],
   ) {
     await TestBed.configureTestingModule({
       imports: [
@@ -124,13 +126,15 @@ describe('AdminUserFormComponent skill loading', () => {
         }),
       ],
       providers: [
-        { provide: AdminUserService, useValue: { createUser, updateUser: edit?.updateUser } },
-        { provide: UserService, useValue: { getSkills } },
+        {
+          provide: AdminUserService,
+          useValue: { getSkills, createUser, updateUser: edit?.updateUser },
+        },
         { provide: NotificationService, useValue: { success: vi.fn(), error: vi.fn() } },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(AdminUserFormComponent);
-    fixture.componentRef.setInput('tenants', [{ id: 't1', name: 'T1' }]);
+    fixture.componentRef.setInput('tenants', tenants);
     if (edit) fixture.componentRef.setInput('user', edit.user);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -272,5 +276,88 @@ describe('AdminUserFormComponent skill loading', () => {
       pl.supervisor.userForm.errors.firstNameMaxLength,
     );
     expect(cmp.roleOptions()[0]).toEqual({ value: 'SUPER_ADMIN', labelKey: 'role.superAdmin' });
+  });
+
+  const twoTenants = [
+    { id: 't1', name: 'T1' },
+    { id: 't2', name: 'T2' },
+  ];
+
+  it('makes no request and shows no error until a tenant is chosen', async () => {
+    const getSkills = vi.fn(() => of(['billing']));
+    const f = await setup(getSkills, undefined, undefined, twoTenants);
+    expect(getSkills).not.toHaveBeenCalled();
+    expect(f.componentInstance.availableSkills()).toEqual([]);
+    expect(f.componentInstance.skillsLoading()).toBe(false);
+    expect(status(f)).toBe(pl.admin.userForm.skillsManualHint);
+    expect(live(f)).toBe('');
+  });
+
+  it('follows the selected tenant, cancels the stale request and keeps selected skills', async () => {
+    const requests: Record<string, Subject<string[]>> = { t1: new Subject(), t2: new Subject() };
+    const getSkills = vi.fn((id: string) => requests[id]);
+    const f = await setup(getSkills, undefined, undefined, twoTenants);
+    const cmp = f.componentInstance;
+    cmp.addSkill('manual');
+    cmp.form.controls.tenantId.setValue('t1');
+    expect(cmp.skillsLoading()).toBe(true);
+    cmp.form.controls.tenantId.setValue('t2');
+    expect(requests['t1'].observed).toBe(false);
+    expect(getSkills.mock.calls).toEqual([['t1'], ['t2']]);
+    requests['t2'].next(['sales']);
+    expect(cmp.availableSkills()).toEqual(['sales']);
+    expect(cmp.skillsLoading()).toBe(false);
+    expect(cmp.selectedSkills()).toEqual(['manual']);
+  });
+
+  it('resets the error on reload and drops the previous suggestions', async () => {
+    const t2 = new Subject<string[]>();
+    const f = await setup(
+      (id) => (id === 't1' ? throwError(() => new Error('500')) : t2),
+      undefined,
+      undefined,
+      twoTenants,
+    );
+    const cmp = f.componentInstance;
+    cmp.form.controls.tenantId.setValue('t1');
+    expect(cmp.skillsLoadFailed()).toBe(true);
+    cmp.form.controls.tenantId.setValue('t2');
+    expect(cmp.skillsLoadFailed()).toBe(false);
+    expect(cmp.skillsLoading()).toBe(true);
+    t2.next(['sales']);
+    cmp.form.controls.tenantId.setValue('');
+    expect(cmp.availableSkills()).toEqual([]);
+    expect(cmp.skillsLoading()).toBe(false);
+    expect(cmp.skillsLoadFailed()).toBe(false);
+  });
+
+  it('loads once for the preselected tenant and clears suggestions for SUPER_ADMIN', async () => {
+    const getSkills = vi.fn(() => of(['billing']));
+    const f = await setup(getSkills);
+    const cmp = f.componentInstance;
+    cmp.form.controls.role.setValue('SUPERVISOR');
+    expect(getSkills.mock.calls).toEqual([['t1']]);
+    cmp.form.controls.role.setValue('SUPER_ADMIN');
+    f.detectChanges();
+    expect(getSkills).toHaveBeenCalledTimes(1);
+    expect(cmp.availableSkills()).toEqual([]);
+    expect(status(f)).toBe(pl.admin.userForm.skillsManualHint);
+    expect(live(f)).toBe('');
+  });
+
+  it("edit mode: asks for the edited user's tenant", async () => {
+    const getSkills = vi.fn(() => of(['billing']));
+    const user = {
+      id: 'u1',
+      tenantId: 't2',
+      firstName: 'Jan',
+      lastName: 'Kowalski',
+      email: 'jan@example.com',
+      role: 'AGENT',
+      active: true,
+      skills: [],
+    };
+    await setup(getSkills, undefined, { updateUser: vi.fn(), user }, twoTenants);
+    expect(getSkills.mock.calls).toEqual([['t2']]);
   });
 });

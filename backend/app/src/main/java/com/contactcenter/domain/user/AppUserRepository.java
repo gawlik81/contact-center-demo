@@ -3,7 +3,9 @@ package com.contactcenter.domain.user;
 import com.contactcenter.domain.contact.OccupiedSlot;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -37,6 +39,25 @@ import java.util.UUID;
  */
 @Repository
 interface AppUserRepository extends JpaRepository<AppUser, UUID> {
+
+    /**
+     * BE-373: locks the user row and loads its CURRENT version. Taken by {@code resetMfa}, {@code forcePasswordReset}
+     * and {@code verifyMfaWithResult} as their FIRST step (lock order app_user -> refresh_token everywhere), so a reset
+     * and a TOTP verification of the same account are serialized: a verify that waited for a committed reset re-reads
+     * the row (READ COMMITTED) and finds the secret gone, instead of issuing a fresh {@code mfaVerified=true} token
+     * after the reset.
+     *
+     * <p>{@code PESSIMISTIC_WRITE} on PostgreSQL (Hibernate 7.2) is {@code SELECT ... FOR NO KEY UPDATE}, not
+     * {@code FOR UPDATE}. That is deliberate: it does not conflict with the {@code FOR KEY SHARE} lock that the FK
+     * {@code refresh_token.user_id} takes on the user row when a token is INSERTed (refresh, login), so
+     * {@code refresh()} does not wait for, or deadlock with, these paths; a native {@code FOR UPDATE} would conflict
+     * with it and create a cycle. Keep the JPA lock mode, do not replace it with a native query. Write lock rather
+     * than share: verify of an account in setup upgrades to a write ({@code enableMfa}), and two share-lock holders
+     * upgrading would deadlock. The lock is held to the end of the short transaction.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM AppUser u WHERE u.id = :userId")
+    Optional<AppUser> lockByIdForUpdate(@Param("userId") UUID userId);
 
     /**
      * Znajdź użytkownika po email i tenantId.

@@ -10,6 +10,7 @@ import com.contactcenter.api.auth.dto.MfaVerifyRequest;
 import com.contactcenter.api.auth.dto.RefreshRequest;
 import com.contactcenter.api.user.dto.UpdateStatusRequest;
 import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.infrastructure.aspect.Audited;
 import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
@@ -31,6 +32,8 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
@@ -80,6 +83,8 @@ class AuthServiceImpl implements AuthService {
 
     /** BE-271: counter of refused {@code /api/auth/refresh} calls, tag {@code reason} from {@link RefreshRejection}. */
     static final String METRIC_REFRESH_REJECTED = "auth.refresh.rejected";
+    /** BE-373: refused MFA reset (tag {@code reason}: FOREIGN_TENANT, SUPER_ADMIN_TARGET). */
+    static final String METRIC_MFA_RESET_DENIED = "security.mfa.reset.denied";
 
     /**
      * BE-271: closed set of the reasons a refresh is refused with {@link InvalidTokenException}. The client always gets
@@ -555,6 +560,10 @@ class AuthServiceImpl implements AuthService {
         // BE-347: attempt limit (5 per 15 min per user) counted BEFORE the check; 429 once exceeded
         mfaAttemptLimiter.checkAndIncrement(userId);
 
+        // BE-373: serialize with an administrator's resetMfa of the same account. The row lock is taken BEFORE the
+        // user is read, so the state below (secret, mfa_enabled) is the one committed after any reset we waited for;
+        // a reset that wins leaves no secret and the verify is refused instead of minting a verified token.
+        appUserRepository.lockByIdForUpdate(userId);
         AppUser user = appUserRepository.findById(userId)
                 .orElseThrow(() -> new BadCredentialsException("Użytkownik nie istnieje"));
 
@@ -739,6 +748,10 @@ class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public void forcePasswordReset(UUID targetUserId, UUID callerTenantId, String callerRole) {
+        // Lock order app_user -> refresh_token, the same as resetMfa and verifyMfaWithResult (and changePassword,
+        // whose first write is the app_user UPDATE). Without this first step force-reset locked refresh_token rows
+        // first and a concurrent reset/verify of the same account could deadlock (HTTP 500).
+        appUserRepository.lockByIdForUpdate(targetUserId);
         AppUser target = appUserRepository.findById(targetUserId)
                 .orElseThrow(() -> new BusinessValidationException("Użytkownik nie istnieje"));
 
@@ -766,6 +779,77 @@ class AuthServiceImpl implements AuthService {
         // BE-233: wszystkie refresh tokeny unieważnione - otwarte sesje WebSocket użytkownika też się kończą
         webSocketSessionTerminator.closeUserSessions(target.getTenantId(), targetUserId,
                 SessionCloseReason.PASSWORD_RESET);
+    }
+
+    // =========================================================================
+    // Reset MFA (BE-373)
+    // =========================================================================
+
+    @Transactional
+    @Audited(action = "USER_MFA_RESET", entityType = "USER", entityIdParamIndex = 0)
+    @Override
+    public MfaResetResult resetMfa(UUID targetUserId, UUID callerUserId, UUID callerTenantId, String callerRole) {
+        boolean superAdmin = "SUPER_ADMIN".equals(callerRole);
+
+        // Row lock first (see AppUserRepository#lockByIdForUpdate): a concurrent reset or TOTP verify of the target
+        // waits here, and the state read below is the committed one (a second concurrent reset sees MFA already off).
+        appUserRepository.lockByIdForUpdate(targetUserId);
+        AppUser target = appUserRepository.findById(targetUserId)
+                .filter(u -> !u.isDeleted())
+                .orElseThrow(() -> new BusinessValidationException("Użytkownik nie istnieje"));
+
+        // ADMIN is tenant-scoped; a SUPER_ADMIN target has tenant_id NULL, so it never equals the tenant of an ADMIN.
+        if (!superAdmin && (callerTenantId == null || !Objects.equals(target.getTenantId(), callerTenantId))) {
+            // Security trail of a refused attempt (the audit entry exists only for a successful reset): a counter to
+            // alert on and a structured WARN with ids only (no e-mail, no secret).
+            String reason = target.getRole() == AppUser.UserRole.SUPER_ADMIN ? "SUPER_ADMIN_TARGET" : "FOREIGN_TENANT";
+            meters.counter(METRIC_MFA_RESET_DENIED, "reason", reason).increment();
+            log.warn("[Auth][Security] MFA reset refused: reason={}, actorId={}, actorRole={}, actorTenantId={}, " +
+                     "targetId={}, targetTenantId={}",
+                    reason, callerUserId, callerRole, callerTenantId, targetUserId, target.getTenantId());
+            throw new AccessDeniedException("Możesz resetować MFA tylko użytkowników własnego tenanta");
+        }
+
+        if (targetUserId.equals(callerUserId)) {
+            throw new MfaResetConflictException(MfaResetConflictException.Code.MFA_RESET_SELF,
+                    "Nie można zresetować własnego MFA - poproś innego administratora");
+        }
+        if (!target.isMfaEnabled()) {
+            throw new MfaResetConflictException(MfaResetConflictException.Code.MFA_NOT_ENABLED,
+                    "Użytkownik nie ma aktywnego MFA");
+        }
+
+        // Same order as forcePasswordReset: the bulk update (clearAutomatically) detaches the loaded entity and drops
+        // its unflushed changes, so it MUST run before the entity is modified and saved.
+        int revokedCount = refreshTokenRepository.revokeAllByUserId(targetUserId);
+
+        target.setMfaEnabled(false);
+        target.setMfaSecret(null);
+        appUserRepository.save(target);
+        resetMfaAttemptsAfterCommit(targetUserId);
+
+        log.info("[Auth] Reset MFA: targetUserId={}, tenantId={}, by userId={} role={}, unieważniono {} tokenów",
+                targetUserId, target.getTenantId(), callerUserId, callerRole, revokedCount);
+
+        // All refresh tokens are revoked - the open WebSocket sessions end and the access tokens issued before this
+        // moment are rejected (revoked-since marker written by the terminator).
+        webSocketSessionTerminator.closeUserSessions(target.getTenantId(), targetUserId, SessionCloseReason.MFA_RESET);
+
+        return new MfaResetResult(targetUserId, target.getTenantId(), target.getRole().name(), false);
+    }
+
+    /** Clears the TOTP attempt counter only once the reset is committed (a rollback must not relax the limit). */
+    private void resetMfaAttemptsAfterCommit(UUID userId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    mfaAttemptLimiter.reset(userId);
+                }
+            });
+        } else {
+            mfaAttemptLimiter.reset(userId);
+        }
     }
 
     // =========================================================================

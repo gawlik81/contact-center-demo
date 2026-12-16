@@ -24,6 +24,9 @@ public record UpdateUserRequest(
         /** Nowa lista skills – null = bez zmiany, pusta lista = wyczyść skills. */
         List<String> skills,
 
-        /** Zmiana flagi MFA. */
+        /**
+         * BE-373: nieobsługiwane (pole zostaje, by klient dostał czytelny błąd) - każda wartość inna niż null daje HTTP 400. Reset MFA:
+         *             {@code POST /api/auth/mfa/reset/{userId}}; włączenie: {@code /api/auth/mfa/setup} + {@code /verify}.
+         */
         Boolean mfaEnabled
 ) {}

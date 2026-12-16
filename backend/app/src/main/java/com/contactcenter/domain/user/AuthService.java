@@ -174,4 +174,30 @@ public interface AuthService {
      * @throws AccessDeniedException    gdy SUPERVISOR próbuje resetować użytkownika innego tenanta
      */
     void forcePasswordReset(UUID targetUserId, UUID callerTenantId, String callerRole);
+
+    /**
+     * BE-373: an administrator resets the MFA of a user (lost device).
+     *
+     * <p>Rules: SUPER_ADMIN - any user; ADMIN - only users of the own tenant (a SUPER_ADMIN target has no tenant, so it
+     * is refused as well). Resetting the own MFA and resetting an account without active MFA are 409
+     * ({@link MfaResetConflictException}).
+     *
+     * <p>Effects: {@code mfa_enabled=false}, {@code mfa_secret=NULL}, all refresh tokens revoked, access tokens issued
+     * before the reset rejected and WebSocket sessions closed (same order as {@link #forcePasswordReset}). Audited as
+     * {@code USER_MFA_RESET}; the result carries NO secret (it is serialized into {@code new_value}).
+     *
+     * @param targetUserId   user whose MFA is reset
+     * @param callerUserId   administrator performing the reset (from the JWT)
+     * @param callerTenantId tenant of the administrator (null for SUPER_ADMIN)
+     * @param callerRole     role of the administrator ("SUPER_ADMIN" or "ADMIN")
+     * @return what was reset (target id, tenant, role) - used for the audit entry
+     * @throws BusinessValidationException the user does not exist (HTTP 422, like force-reset)
+     * @throws AccessDeniedException       ADMIN targets another tenant or a SUPER_ADMIN (HTTP 403)
+     * @throws MfaResetConflictException   own account or MFA not enabled (HTTP 409)
+     */
+    MfaResetResult resetMfa(UUID targetUserId, UUID callerUserId, UUID callerTenantId, String callerRole);
+
+    /** Outcome of {@link #resetMfa}; serialized to the audit {@code new_value} (no secret fields). */
+    record MfaResetResult(UUID userId, UUID tenantId, String role, boolean mfaEnabled) {
+    }
 }

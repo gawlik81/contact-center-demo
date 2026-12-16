@@ -311,6 +311,30 @@ class UserServiceTest {
         }
 
         @Test
+        @DisplayName("BE-373: mfaEnabled (false i true) -> MfaFieldNotSupportedException PRZED załadowaniem użytkownika")
+        void shouldRejectMfaEnabledFieldBeforeLoadingUser() {
+            TenantContext.setUserRole("ADMIN");
+
+            for (boolean value : new boolean[] {false, true}) {
+                assertThatThrownBy(() -> userService.updateUser(USER_ID,
+                        new UpdateUserRequest("Jan", null, null, value), TENANT_ID))
+                        .isInstanceOf(MfaFieldNotSupportedException.class);
+            }
+
+            org.mockito.Mockito.verifyNoInteractions(appUserRepository);
+        }
+
+        @Test
+        @DisplayName("BE-373: SUPERVISOR z mfaEnabled nadal dostaje 403 (przed 400)")
+        void supervisorWithMfaEnabledGets403() {
+            // TenantContext rola SUPERVISOR ustawiona w setUp()
+            assertThatThrownBy(() -> userService.updateUser(USER_ID,
+                    new UpdateUserRequest(null, null, null, false), TENANT_ID))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            org.mockito.Mockito.verifyNoInteractions(appUserRepository);
+        }
+
+        @Test
         @DisplayName("SUPERVISOR może zaktualizować wyłącznie skills agenta")
         void supervisorShouldUpdateOnlySkillsOfAgent() {
             // TenantContext.setUserRole("SUPERVISOR") ustawione domyślnie w setUp()

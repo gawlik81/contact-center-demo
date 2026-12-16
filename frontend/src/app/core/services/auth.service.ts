@@ -6,6 +6,7 @@ import {
   Observable,
   tap,
   mergeMap,
+  map,
   of,
   catchError,
   throwError,
@@ -71,22 +72,56 @@ export interface LoginRequest {
   password: string;
 }
 
+/**
+ * Body of POST /auth/login, /auth/refresh and /auth/change-password. When `mfaRequired` or
+ * `passwordResetRequired` is set the tokens are PENDING: they are only good for finishing the login
+ * (mfa/verify, change-password, logout) and must never be stored as a working session.
+ */
 export interface LoginResponse {
   accessToken: string;
   refreshToken?: string;
-  requiresMfa?: boolean;
-  mfaToken?: string;
+  tokenType?: string;
+  expiresIn?: number;
+  mfaRequired?: boolean;
   passwordResetRequired?: boolean;
 }
+
+export type RefreshResponse = LoginResponse;
 
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
 }
 
+/** Body of POST /auth/mfa/verify (no refresh token: the one from login stays valid). */
+export interface MfaVerifyResponse {
+  accessToken: string;
+  tokenType?: string;
+  /** Only when an admin forced a password reset after the login started: the token is pending. */
+  passwordResetRequired?: boolean;
+}
+
 export interface MfaVerifyRequest {
-  mfaToken: string;
   code: string;
+}
+
+/** What the login response means for the caller. */
+export type LoginOutcome = 'authenticated' | 'mfa' | 'passwordChange';
+
+/** verifyMfa() was called with no pending login (e.g. the user left the step). */
+export class NoPendingMfaError extends Error {
+  constructor() {
+    super('No pending MFA login');
+    this.name = 'NoPendingMfaError';
+  }
+}
+
+/** A refresh answered with a pending (MFA / password change) session: it was not stored. */
+export class IncompleteSessionError extends Error {
+  constructor() {
+    super('Session is not fully authenticated');
+    this.name = 'IncompleteSessionError';
+  }
 }
 
 export interface ChangePasswordRequest {
@@ -134,26 +169,105 @@ export class AuthService {
   }
 
   /**
-   * Step 2 (MFA): Verify TOTP code.
-   * Returns final tokens on success.
+   * Interprets a login response. A pending MFA session is kept ONLY in memory of this service
+   * (never in TokenService / sessionStorage): the user is not authenticated until the code is
+   * accepted. A forced password change keeps today's behaviour (access token in memory so the
+   * change-password route can be opened; no refresh token yet).
    */
-  verifyMfa(mfaToken: string, code: string): Observable<AuthTokens> {
-    const body: MfaVerifyRequest = { mfaToken, code };
-    return this.http.post<AuthTokens>(`${environment.apiUrl}/auth/mfa/verify`, body).pipe(
-      tap((tokens) => this.handleTokens(tokens)),
-      catchError((err) => throwError(() => err)),
-    );
+  processLoginResponse(response: LoginResponse): LoginOutcome {
+    if (response.passwordResetRequired) {
+      this.handleTokens({ accessToken: response.accessToken, refreshToken: '' });
+      return 'passwordChange';
+    }
+    if (response.mfaRequired) {
+      this.beginMfa({
+        accessToken: response.accessToken,
+        refreshToken: response.refreshToken ?? '',
+      });
+      return 'mfa';
+    }
+    this.handleTokens({
+      accessToken: response.accessToken,
+      refreshToken: response.refreshToken ?? '',
+    });
+    return 'authenticated';
+  }
+
+  /** In-memory pending login (access + refresh token issued before the TOTP code). */
+  private pendingMfa: AuthTokens | null = null;
+  private readonly _mfaPending = signal(false);
+  readonly mfaPending = this._mfaPending.asReadonly();
+
+  private beginMfa(tokens: AuthTokens): void {
+    this.pendingMfa = tokens;
+    this._mfaPending.set(true);
+  }
+
+  /** True when the pending token is past its exp: the code can no longer be accepted. */
+  isPendingMfaExpired(): boolean {
+    return !!this.pendingMfa && this.tokenService.isTokenExpired(this.pendingMfa.accessToken);
+  }
+
+  /** Drops the pending login and revokes it server-side (best effort). Leaving the MFA step. */
+  discardPendingMfa(): void {
+    const pending = this.pendingMfa;
+    this.pendingMfa = null;
+    this._mfaPending.set(false);
+    if (pending) this.revokeOnServer(pending.accessToken, pending.refreshToken);
   }
 
   /**
-   * Change password (called when passwordResetRequired flag is set).
-   * Returns new tokens on success.
+   * Step 2 (MFA): verify the TOTP code. The pending access token goes as an explicit Bearer header
+   * (the interceptor skips auth endpoints). On success the returned access token is stored together
+   * with the refresh token kept from login / change-password. If the returned token is still
+   * pending a forced password change it is NOT a session: it is handled like a login with
+   * passwordResetRequired and the caller goes to the password change step.
    */
-  changePassword(currentPassword: string, newPassword: string): Observable<AuthTokens> {
+  verifyMfa(code: string): Observable<LoginOutcome> {
+    const pending = this.pendingMfa;
+    if (!pending) return throwError(() => new NoPendingMfaError());
+    const body: MfaVerifyRequest = { code };
+    return this.http
+      .post<MfaVerifyResponse>(`${environment.apiUrl}/auth/mfa/verify`, body, {
+        headers: { Authorization: `Bearer ${pending.accessToken}` },
+        context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+      })
+      .pipe(
+        map((res): LoginOutcome => {
+          // Another verify (or a discard) may have completed meanwhile: only the owner stores.
+          if (this.pendingMfa !== pending) return 'authenticated';
+          this.pendingMfa = null;
+          this._mfaPending.set(false);
+          if (res.passwordResetRequired) {
+            this.handleTokens({ accessToken: res.accessToken, refreshToken: '' });
+            return 'passwordChange';
+          }
+          this.handleTokens({ accessToken: res.accessToken, refreshToken: pending.refreshToken });
+          return 'authenticated';
+        }),
+      );
+  }
+
+  /**
+   * Change password (forced change after login). Without MFA the new tokens become the session.
+   * With `mfaRequired` they are pending: nothing is stored, the caller goes to the code step.
+   */
+  changePassword(currentPassword: string, newPassword: string): Observable<LoginResponse> {
     const body: ChangePasswordRequest = { currentPassword, newPassword };
-    return this.http.post<AuthTokens>(`${environment.apiUrl}/auth/change-password`, body).pipe(
-      tap((tokens) => this.handleTokens(tokens)),
-      catchError((err) => throwError(() => err)),
+    return this.http.post<LoginResponse>(`${environment.apiUrl}/auth/change-password`, body).pipe(
+      tap((res) => {
+        if (res.mfaRequired) {
+          // The password-change token is replaced by the pending MFA one; no session yet.
+          this.tokenService.clearAll();
+          this._currentPayload.set(null);
+          this.beginMfa({ accessToken: res.accessToken, refreshToken: res.refreshToken ?? '' });
+        } else {
+          this.handleTokens({
+            accessToken: res.accessToken,
+            refreshToken: res.refreshToken ?? '',
+          });
+        }
+      }),
     );
   }
 
@@ -187,7 +301,7 @@ export class AuthService {
         const stream$: Observable<AuthTokens> = defer(() => {
           const refreshToken = this.tokenService.getRefreshToken();
           if (!refreshToken) return throwError(() => new NoRefreshTokenError());
-          return this.http.post<AuthTokens>(
+          return this.http.post<RefreshResponse>(
             `${environment.apiUrl}/auth/refresh`,
             { refreshToken },
             { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
@@ -207,8 +321,21 @@ export class AuthService {
             if (generation !== this.sessionGeneration) {
               return throwError(() => new SessionEndedError());
             }
-            this.handleTokens(tokens);
-            return of(tokens);
+            if (tokens.mfaRequired || tokens.passwordResetRequired) {
+              // Pending session (e.g. an MFA account whose session was never verified): not a working
+              // session. Revoke the pending tokens, end the session with one notice.
+              this.endIncompleteSession({
+                accessToken: tokens.accessToken,
+                refreshToken: tokens.refreshToken ?? '',
+              });
+              return throwError(() => new IncompleteSessionError());
+            }
+            const stored: AuthTokens = {
+              accessToken: tokens.accessToken,
+              refreshToken: tokens.refreshToken ?? '',
+            };
+            this.handleTokens(stored);
+            return of(stored);
           }),
           catchError((err) => {
             releaseSlot();
@@ -236,42 +363,62 @@ export class AuthService {
     this.refreshInFlight$ = null;
     const accessToken = this.tokenService.getAccessToken();
     const refreshToken = this.tokenService.getRefreshToken();
-    if (accessToken && refreshToken) {
-      // Best-effort server-side blacklisting: we fire the request and do not
-      // wait for a response. The local token is cleared immediately regardless
-      // of the server outcome. A network failure here is acceptable because the
-      // access token TTL is short (15 min) and the refresh token is cleared
-      // from sessionStorage below, preventing silent re-authentication.
-      // Authorization header must be set explicitly because the auth interceptor
-      // skips /auth/logout to avoid 401-retry loops (see isAuthEndpoint in
-      // auth.interceptor.ts: this header depends on that exclusion). Without it the backend
-      // receives no JWT → TenantContext is never populated → setAgentOfflineOnLogout()
-      // reads null role and returns early without changing the agent status.
-      this.http
-        .post(
-          `${environment.apiUrl}/auth/logout`,
-          { refreshToken },
-          {
-            headers: { Authorization: `Bearer ${accessToken}` },
-            // Best-effort call: the local logout happens regardless, so a 401/0/5xx here
-            // (401 = an already revoked access token; 403 only for an authenticated user without rights) must not surface as an extra error toast.
-            context: new HttpContext().set(SKIP_ERROR_TOAST, true),
-          },
-        )
-        .pipe(catchError(() => []))
-        .subscribe();
-    }
-    this.tokenService.clearAll();
-    this._currentPayload.set(null);
+    if (accessToken && refreshToken) this.revokeOnServer(accessToken, refreshToken);
+    this.clearLocalSession();
     this.router.navigate(['/auth/login']);
   }
 
   /**
-   * Saves tokens and updates in-memory state.
-   * Called after successful MFA verification or change-password.
+   * Ends a session that never finished MFA / the forced password change (refresh answered with a
+   * pending session, 403 MFA_REQUIRED / PASSWORD_CHANGE_REQUIRED). One notice, then the login page.
+   * Idempotent: parallel failing requests find nothing left to end, so there is no toast storm.
+   * `pending` are the tokens to revoke instead of the stored ones (a refresh answer).
    */
-  handleLoginSuccess(tokens: AuthTokens): void {
-    this.handleTokens(tokens);
+  endIncompleteSession(pending?: AuthTokens): void {
+    const hadSession =
+      !!pending ||
+      !!this.tokenService.getAccessToken() ||
+      !!this.tokenService.getRefreshToken() ||
+      !!this._currentPayload();
+    if (!hadSession) return;
+    this.sessionGeneration++;
+    this.refreshInFlight$ = null;
+    const accessToken = pending?.accessToken ?? this.tokenService.getAccessToken();
+    const refreshToken = pending?.refreshToken ?? this.tokenService.getRefreshToken();
+    if (accessToken && refreshToken) this.revokeOnServer(accessToken, refreshToken);
+    this.clearLocalSession();
+    this.notifications.warning(
+      this.injector.get(TranslocoService).translate('auth.sessionIncomplete'),
+    );
+    this.router.navigate(['/auth/login']);
+  }
+
+  private clearLocalSession(): void {
+    this.tokenService.clearAll();
+    this._currentPayload.set(null);
+    this.pendingMfa = null;
+    this._mfaPending.set(false);
+  }
+
+  /**
+   * Best-effort server-side blacklisting: fire and forget, the local state is cleared regardless.
+   * The Authorization header must be set explicitly because the auth interceptor skips
+   * /auth/logout to avoid 401-retry loops. Without it the backend receives no JWT, TenantContext is
+   * never populated and the agent status is not set offline on logout.
+   */
+  private revokeOnServer(accessToken: string, refreshToken: string): void {
+    this.http
+      .post(
+        `${environment.apiUrl}/auth/logout`,
+        { refreshToken },
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          // Best-effort: a 401/0/5xx here must not surface as an extra error toast.
+          context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+        },
+      )
+      .pipe(catchError(() => []))
+      .subscribe();
   }
 
   getAccessToken(): string | null {

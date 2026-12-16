@@ -2,6 +2,7 @@ import { HttpContextToken, HttpErrorResponse, HttpInterceptorFn } from '@angular
 import { inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { catchError, throwError } from 'rxjs';
+import { isIncompleteAuthError } from '../services/auth-incomplete';
 import { NotificationService } from '../services/notification.service';
 
 /** Pass this token via HttpContext to suppress the global error toast for a request. */
@@ -48,6 +49,8 @@ export function notifyHttpError(
   }
 
   if (error.status === 403) {
+    // MFA_REQUIRED / PASSWORD_CHANGE_REQUIRED end the session with their own single notice.
+    if (isIncompleteAuthError(error)) return;
     notifications.error(transloco.translate('common.errorForbidden'));
     return;
   }

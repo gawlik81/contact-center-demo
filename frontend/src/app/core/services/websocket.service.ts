@@ -147,18 +147,22 @@ export const MAX_RENEWAL_ATTEMPTS = 5;
  * `message` text never overrides it.
  *  - WS_FORBIDDEN: SUBSCRIBE/SEND rejected, a retry would be rejected again: reconnecting stops.
  *  - WS_TOKEN_EXPIRED / WS_TOKEN_INVALID / WS_TOKEN_MISSING: one refresh-and-retry.
+ *  - AUTH_INCOMPLETE: the token belongs to a session that has not finished MFA / the forced
+ *    password change. No refresh and no reconnect: the session is ended (notice, login page).
  *  - WS_NO_SESSION: the server got SUBSCRIBE/SEND before a successful CONNECT. A protocol-order
  *    problem, not a token one (the token is fine), so no refresh: plain reconnect, which
  *    authenticates the new session.
  *  - WS_INTERNAL and any unknown code: transient, plain reconnect with backoff (no loop risk).
  */
-export type WsErrorKind = 'FORBIDDEN' | 'TOKEN' | 'OTHER';
+export type WsErrorKind = 'FORBIDDEN' | 'TOKEN' | 'INCOMPLETE' | 'OTHER';
 
 const WS_ERROR_CODE_KIND: Readonly<Record<string, WsErrorKind>> = {
   WS_FORBIDDEN: 'FORBIDDEN',
   WS_TOKEN_EXPIRED: 'TOKEN',
   WS_TOKEN_INVALID: 'TOKEN',
   WS_TOKEN_MISSING: 'TOKEN',
+  // The token is pending (MFA / forced password change): refreshing cannot fix it.
+  AUTH_INCOMPLETE: 'INCOMPLETE',
   WS_NO_SESSION: 'OTHER',
   WS_INTERNAL: 'OTHER',
 };
@@ -560,6 +564,12 @@ export class WebSocketService {
   private handleStompError(kind: WsErrorKind): void {
     if (kind === 'FORBIDDEN') {
       this.halt('FORBIDDEN');
+      return;
+    }
+    if (kind === 'INCOMPLETE') {
+      this.noteConnectionEnded();
+      this.halt('FORBIDDEN');
+      this.auth.endIncompleteSession();
       return;
     }
     if (kind === 'TOKEN') {

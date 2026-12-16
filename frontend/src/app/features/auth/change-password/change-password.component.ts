@@ -181,8 +181,13 @@ export class ChangePasswordComponent {
     const { currentPassword, newPassword } = this.form.getRawValue();
 
     this.authService.changePassword(currentPassword!, newPassword!).subscribe({
-      next: () => {
+      next: (response) => {
         this.loading.set(false);
+        if (response.mfaRequired) {
+          // The account also has MFA: the new tokens are pending, the code step comes next.
+          this.router.navigate(['/auth/login']);
+          return;
+        }
         const role = this.authService.getUserRole();
         if (role) {
           this.router.navigate([this.authService.getRoleDefaultRoute(role)]);

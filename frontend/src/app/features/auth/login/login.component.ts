@@ -1,8 +1,19 @@
-import { Component, ChangeDetectionStrategy, inject, signal, computed } from '@angular/core';
+import {
+  Component,
+  ChangeDetectionStrategy,
+  DestroyRef,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { AuthService, LoginResponse } from '../../../core/services/auth.service';
+import { AuthService, LoginResponse, NoPendingMfaError } from '../../../core/services/auth.service';
 import { PublicTenantService, PublicTenant } from '../services/public-tenant.service';
 import { BRAND } from '../../../core/brand';
 
@@ -22,6 +33,10 @@ export class LoginComponent {
   private readonly router = inject(Router);
   private readonly publicTenantService = inject(PublicTenantService);
   private readonly transloco = inject(TranslocoService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  /** The code input: focused when the step opens and again after a rejected code. */
+  private readonly mfaCodeInput = viewChild<ElementRef<HTMLInputElement>>('mfaCodeInput');
 
   readonly step = signal<LoginStep>('email');
   readonly matchedTenants = signal<PublicTenant[]>([]);
@@ -36,11 +51,26 @@ export class LoginComponent {
   );
   readonly isMfaStep = computed(() => this.step() === 'mfa');
 
-  /** Stored after successful login when MFA is required */
-  private mfaToken = '';
-
   /** Selected tenantId – set programmatically after email lookup */
   private resolvedTenantId = '';
+
+  constructor() {
+    // Arriving from the forced password change of an MFA account: the pending login is already in
+    // AuthService, so the code step opens straight away.
+    if (this.authService.mfaPending()) this.step.set('mfa');
+
+    // Focus moves to the code field whenever the step is entered.
+    effect(() => {
+      const input = this.mfaCodeInput();
+      if (input && this.isMfaStep()) input.nativeElement.focus();
+    });
+
+    // Leaving the login page without a verified code drops the pending tokens (they live in memory
+    // only and are revoked server-side). A successful verify has already cleared them.
+    this.destroyRef.onDestroy(() => {
+      if (this.authService.mfaPending()) this.authService.discardPendingMfa();
+    });
+  }
 
   // ── Step 1: Email form ────────────────────────────────────────────────────
 
@@ -213,30 +243,70 @@ export class LoginComponent {
   }
 
   onSubmitMfa(): void {
+    if (this.loading()) return;
     this.mfaForm.markAllAsTouched();
-    if (this.mfaForm.invalid) return;
+    if (this.mfaForm.invalid) {
+      this.mfaCodeInput()?.nativeElement.focus();
+      return;
+    }
 
     this.loading.set(true);
     this.errorMessage.set(null);
 
     const code = this.mfaForm.getRawValue().code!;
 
-    this.authService.verifyMfa(this.mfaToken, code).subscribe({
-      next: (tokens) => {
+    this.authService.verifyMfa(code).subscribe({
+      next: (outcome) => {
         this.loading.set(false);
-        this.authService.handleLoginSuccess(tokens);
+        if (outcome === 'passwordChange') {
+          // An admin forced a password reset after this login started.
+          this.router.navigate(['/auth/change-password']);
+          return;
+        }
         this.navigateToDashboard();
       },
       error: (err) => {
         this.loading.set(false);
+        // 401 on an expired pending token is not a wrong code: nothing can be accepted any more.
+        if (
+          err instanceof NoPendingMfaError ||
+          (err?.status === 401 && this.authService.isPendingMfaExpired())
+        ) {
+          // The pending login is gone (left the step, or revoked): start over.
+          this.backToCredentials();
+          this.errorMessage.set(this.transloco.translate('auth.errors.mfaSessionLost'));
+          return;
+        }
+        // 401: wrong code, the user stays on the step (the pending login is still valid).
         const status = err?.status;
         if (status === 401) {
           this.errorMessage.set(this.transloco.translate('auth.errors.invalidMfaCode'));
+        } else if (status === 429) {
+          this.errorMessage.set(this.tooManyAttemptsMessage(err));
         } else {
           this.errorMessage.set(this.transloco.translate('auth.errors.mfaFailed'));
         }
+        this.mfaForm.reset();
+        this.mfaCodeInput()?.nativeElement.focus();
       },
     });
+  }
+
+  /** Names the wait in minutes when the server sent Retry-After (seconds), else a generic text. */
+  private tooManyAttemptsMessage(err: HttpErrorResponse): string {
+    const seconds = Number.parseInt(err.headers?.get('Retry-After') ?? '', 10);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      const minutes = Math.max(1, Math.ceil(seconds / 60));
+      return this.transloco.translate('auth.errors.mfaTooManyAttemptsWait', { minutes });
+    }
+    return this.transloco.translate('auth.errors.mfaTooManyAttempts');
+  }
+
+  /** Keeps only digits, so a pasted "123 456" or "123-456" is accepted. */
+  onCodeInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const digits = input.value.replace(/\D/g, '').slice(0, 6);
+    if (digits !== input.value) this.codeControl().setValue(digits);
   }
 
   backToEmail(): void {
@@ -247,35 +317,28 @@ export class LoginComponent {
   }
 
   backToCredentials(): void {
-    this.mfaToken = '';
+    this.authService.discardPendingMfa();
     this.mfaForm.reset();
     this.errorMessage.set(null);
-    this.step.set('credentials');
+    // After a forced password change there is no email entered on this page: start from the top.
+    this.step.set(this.emailValue ? 'credentials' : 'email');
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────
 
   private handleLoginResponse(response: LoginResponse): void {
-    if (response.passwordResetRequired) {
-      this.authService.handleLoginSuccess({
-        accessToken: response.accessToken,
-        refreshToken: '',
-      });
-      this.router.navigate(['/auth/change-password']);
-      return;
+    switch (this.authService.processLoginResponse(response)) {
+      case 'passwordChange':
+        this.router.navigate(['/auth/change-password']);
+        return;
+      case 'mfa':
+        this.mfaForm.reset();
+        this.step.set('mfa');
+        return;
+      case 'authenticated':
+        this.navigateToDashboard();
+        return;
     }
-
-    if (response.requiresMfa && response.mfaToken) {
-      this.mfaToken = response.mfaToken;
-      this.step.set('mfa');
-      return;
-    }
-
-    this.authService.handleLoginSuccess({
-      accessToken: response.accessToken,
-      refreshToken: response.refreshToken ?? '',
-    });
-    this.navigateToDashboard();
   }
 
   private navigateToDashboard(): void {

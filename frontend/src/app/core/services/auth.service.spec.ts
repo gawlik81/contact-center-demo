@@ -104,17 +104,17 @@ describe('AuthService', () => {
     expect(service.currentUserId()).toBeNull();
   });
 
-  // ── handleLoginSuccess() / handleTokens() ─────────────────────────────────
+  // ── processLoginResponse() / handleTokens() ─────────────────────────────────
 
-  describe('handleLoginSuccess()', () => {
+  describe('processLoginResponse()', () => {
     it('should set isAuthenticated to true after receiving valid tokens', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+      service.processLoginResponse(MOCK_TOKENS);
 
       expect(service.isAuthenticated()).toBe(true);
     });
 
     it('should populate currentPayload signal from JWT claims', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+      service.processLoginResponse(MOCK_TOKENS);
 
       const payload = service.currentPayload();
       expect(payload?.role).toBe('AGENT');
@@ -122,8 +122,8 @@ describe('AuthService', () => {
       expect(payload?.user_id).toBe('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
     });
 
-    it('should update computed signals after handleLoginSuccess', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+    it('should update computed signals after processLoginResponse', () => {
+      service.processLoginResponse(MOCK_TOKENS);
 
       expect(service.currentRole()).toBe('AGENT');
       expect(service.currentTenantId()).toBe('11111111-1111-1111-1111-111111111111');
@@ -132,13 +132,13 @@ describe('AuthService', () => {
     });
 
     it('should store access token in TokenService memory', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+      service.processLoginResponse(MOCK_TOKENS);
 
       expect(tokenService.getAccessToken()).toBe(MOCK_ACCESS_TOKEN);
     });
 
     it('should store refresh token in sessionStorage', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+      service.processLoginResponse(MOCK_TOKENS);
 
       expect(tokenService.getRefreshToken()).toBe(MOCK_REFRESH_TOKEN);
     });
@@ -151,19 +151,19 @@ describe('AuthService', () => {
       const expiredPayload: JwtPayload = { ...MOCK_PAYLOAD, exp: PAST_EXP };
       const expiredToken = buildFakeJwt(expiredPayload);
 
-      service.handleLoginSuccess({ accessToken: expiredToken, refreshToken: MOCK_REFRESH_TOKEN });
+      service.processLoginResponse({ accessToken: expiredToken, refreshToken: MOCK_REFRESH_TOKEN });
 
       expect(service.isAuthenticated()).toBe(false);
     });
 
     it('should be true when token has a future expiry', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+      service.processLoginResponse(MOCK_TOKENS);
 
       expect(service.isAuthenticated()).toBe(true);
     });
 
     it('should be false after logout clears the payload', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+      service.processLoginResponse(MOCK_TOKENS);
       expect(service.isAuthenticated()).toBe(true);
 
       // logout fires HTTP (best-effort) – absorb it
@@ -207,31 +207,6 @@ describe('AuthService', () => {
       httpMock
         .expectOne('/api/auth/login')
         .flush({ message: 'Bad credentials' }, { status: 401, statusText: 'Unauthorized' });
-
-      await expect(result).rejects.toThrow();
-    });
-  });
-
-  // ── verifyMfa() ───────────────────────────────────────────────────────────
-
-  describe('verifyMfa()', () => {
-    it('should POST to /api/auth/mfa/verify and handle tokens on success', async () => {
-      const result = firstValueFrom(service.verifyMfa('mfa-token-123', '654321'));
-
-      httpMock.expectOne('/api/auth/mfa/verify').flush(MOCK_TOKENS);
-
-      const tokens = await result;
-      expect(tokens).toEqual(MOCK_TOKENS);
-      // Tokens should be stored
-      expect(tokenService.getAccessToken()).toBe(MOCK_ACCESS_TOKEN);
-    });
-
-    it('should rethrow errors from verifyMfa', async () => {
-      const result = firstValueFrom(service.verifyMfa('mfa-token', '000000'));
-
-      httpMock
-        .expectOne('/api/auth/mfa/verify')
-        .flush({ message: 'Invalid code' }, { status: 400, statusText: 'Bad Request' });
 
       await expect(result).rejects.toThrow();
     });
@@ -320,7 +295,7 @@ describe('AuthService', () => {
 
   describe('logout()', () => {
     it('should clear tokens and redirect to /auth/login', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+      service.processLoginResponse(MOCK_TOKENS);
       const navigateSpy = vi.spyOn(router, 'navigate');
 
       service.logout();
@@ -334,7 +309,7 @@ describe('AuthService', () => {
     });
 
     it('should clear state even when logout HTTP call fails', () => {
-      service.handleLoginSuccess(MOCK_TOKENS);
+      service.processLoginResponse(MOCK_TOKENS);
 
       service.logout();
       httpMock

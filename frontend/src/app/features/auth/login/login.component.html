@@ -123,7 +123,7 @@
     @if (isMfaStep()) {
       <div class="step-wrapper">
         <h2 class="step-title">{{ 'auth.login.mfaTitle' | transloco }}</h2>
-        <p class="step-subtitle">
+        <p id="mfa-hint" class="step-subtitle">
           {{ 'auth.login.mfaSubtitle' | transloco }}
         </p>
 
@@ -131,16 +131,21 @@
           <div class="form-field">
             <label for="mfa-code" class="form-label">{{ 'auth.login.mfaCodeLabel' | transloco }}</label>
             <input
+              #mfaCodeInput
               id="mfa-code"
               type="text"
               inputmode="numeric"
+              enterkeyhint="done"
               formControlName="code"
               autocomplete="one-time-code"
               placeholder="000000"
               maxlength="6"
-              [class.input-invalid]="codeInvalid()"
+              spellcheck="false"
+              (input)="onCodeInput($event)"
+              [class.input-invalid]="codeInvalid() || !!errorMessage()"
               aria-required="true"
-              [attr.aria-describedby]="codeInvalid() ? 'code-error' : null"
+              [attr.aria-invalid]="codeInvalid() || !!errorMessage()"
+              [attr.aria-describedby]="codeInvalid() ? 'mfa-hint code-error' : 'mfa-hint'"
             />
             @if (codeInvalid()) {
               <span id="code-error" class="field-error" role="alert">

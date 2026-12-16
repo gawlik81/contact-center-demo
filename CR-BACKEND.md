@@ -8376,3 +8376,39 @@ _None identified._
 - **[Low] [documentation/elevenlabs/voicebot-developer.md]** V159 is listed above V158.
 
 5/5 — small, consistent, tested.
+
+---
+
+## Review: DB-124 + BE-347 — 2026-12-16
+
+Scope: V161, AuthServiceImpl, JwtAuthFilter, PendingAuth(+ResponseWriter), MfaAttemptLimiter, JwtService/JwtParser, WebSocketAuthInterceptor, docs. Targeted tests run and green: JwtAuthFilterPendingTokenTest, PendingAuthTest, MfaAttemptLimiterTest, JwtServiceTest, JwtAuthFilterRevocationTest, WebSocketAuthInterceptorTest, AuthService{,ChangePassword,Session}Test, MfaEnforcementE2ETest (16, real PG/Redis/Rabbit/STOMP), PublicPathsSecurityConsistencyMvcTest.
+
+### Bugs / Critical Issues
+- _No bypass found._ Refresh, change-password, verify, logout, legacy tokens, SUPER_ADMIN all checked (see answers in the report). No must-fix.
+- **[Medium] [AuthServiceImpl.refresh ~L309 vs markMfaVerifiedBySessionId]** Race verify vs refresh rotation: refresh reads `refreshToken.isMfaVerified()` of the single presented row. If it read R1 (false) before verify committed the family UPDATE, the INSERT of R2 happens with `mfa_verified=false` inside a verified family. Effect is a spurious second TOTP prompt (fail-safe, not a bypass). Fix: in refresh use `refreshToken.isMfaVerified() || refreshTokenRepository.existsMfaVerifiedBySessionId(userId, sessionId)` (same query changePassword already uses), or re-run the UPDATE after the INSERT.
+- **[Low] [AuthServiceImpl.logout, clearPendingLoginOfCurrentUser]** A pending-session logout (attacker who knows only the password) still consumes the per-USER pending-login marker, so a victim mid-login loses `lastLoginAt` recording. Skip `clearPendingLogin` when `caller.loginIncomplete()`.
+
+### Security Concerns
+- **[Medium, accepted risk, document it] [MfaAttemptLimiter]** Per-user counter = lockout tool: anyone with the password can log in (login limiter is per IP, reset on success) and burn 5 wrong codes, blocking the real user from `mfa/verify` for 15 min, repeatedly. Per-user is the right key (per-session/IP would allow unlimited guessing via new logins), already-verified sessions keep working (refresh of a verified family is unaffected). Add a counter metric (`auth.mfa.rate_limited`) + alert, only a log WARN exists today. Redis eviction (`allkeys-lru`, see BE-327 review) can silently reset the counter; use a volatile-* policy or a dedicated DB for security counters.
+- **[Low] [PendingAuth.allows / JwtAuthFilter]** Exact-match on `getRequestURI()`: `;jsessionid`, trailing slash, double slash are all denied (safe direction). OK.
+- **[Info, pre-existing]** `mfa/verify` with a full token of a non-MFA user enrols MFA (first activation). A stolen password + session can enrol the attacker's authenticator and lock out the owner. Out of scope, worth a ticket (require current password or existing code to enable).
+
+### Architecture / Pattern Violations
+- **[Low]** `/mfa/setup` is not in the MFA allow-list (ticket text said "tam gdzie dziś działa"). Correct today because setup returns 409 for MFA accounts and non-MFA accounts never get `pending`; keep it that way if tenant-mandated MFA is ever added (then a pending-ENROLL step is needed).
+- Filter order and public-path rule intact (no new public paths; PublicPathsSecurityConsistencyMvcTest green).
+
+### Improvements & Suggestions
+- **Docs** ARCHITECTURE.md 6.2 and 04-backend.md match the code for pending/allow-list/403 codes/limiter/AUTH_INCOMPLETE/V161. Missing: the new `jti` claim in both claim tables; the rolling-deploy / rollback note (pending token accepted as full by old instances); `role` rows still list only ADMIN|SUPERVISOR|AGENT (SUPER_ADMIN, pre-existing). 06-database.md OK.
+- **[Low] [MfaAttemptLimiter.checkAndIncrement]** `getExpire` on every attempt = extra round trip; do it only when `count == 1` and rely on a short Lua/`EXPIRE NX` for healing. Retry-After is always 900 even late in the window.
+- **[Low]** Redis down: `verify` throws a DataAccessException -> generic 500 (not 503). Unreachable in practice because JwtAuthFilter fails closed with 401 first. Login also 500s on Redis down (pre-existing LoginRateLimiter), so no new availability hole.
+- **Test gaps:** no concurrent verify-vs-refresh test, no test that two parallel refreshes of one token both inherit the same state, no test for the Retry-After header at the HTTP layer.
+- **jti:** UUID.randomUUID per token is cheap; token grows ~75 chars (jti is never read; consider using it for per-token revocation later). No token-string comparisons in main code; blacklist key stays SHA-256 of the whole token, so every re-issue now gets a distinct key (the intended fix). Old instances ignore jti.
+- **Rolling deploy:** see report. V161 is metadata-only (constant DEFAULT), `lock_timeout 5s` set, old inserts get FALSE.
+
+### Positive Observations
+- Default-deny exact POST allow-list in one enum; gate placed AFTER blacklist/user load, so revoked tokens still get 401 and pending denials are 403 (no refresh loop); response written outside the try so an I/O failure cannot fall through to the chain.
+- Unknown `pending` value is refused, not treated as full. INCR before check with TTL healing. Family-level state (V152 session) is the right model; inheritance on rotation and carry-over in change-password read BEFORE the revoke.
+- Logout of a pending session no longer lets a password holder set agents OFFLINE. Comprehensive E2E (16 scenarios incl. SUPER_ADMIN, STOMP, legacy token window).
+
+### Summary
+⭐⭐⭐⭐ (4/5) — sound, default-deny design with strong E2E coverage and no bypass found; one rotation race, lockout/alerting and doc gaps (jti, rollout note) remain.

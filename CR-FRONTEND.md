@@ -4330,3 +4330,35 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — bez blokerów i bez ryzyka pomieszania klientów; przed commitem warto naprawić scalanie częściowych odpowiedzi.
+
+---
+
+## Review: FE-200 — 2026-12-16
+
+Scope: auth.service.ts, auth.interceptor.ts, error-handler.interceptor.ts, auth-incomplete.ts, login/change-password components, websocket.service.ts, i18n. Specs run via `ng test` (10 files, 218 tests green). Note: plain `npx vitest` fails ("initTestEnvironment") for Angular specs, use `ng test --include`.
+
+### Bugs / Critical Issues
+- **[Medium] [auth.service.ts verifyMfa map() ~L225 / login.component.onSubmitMfa]** Verify can return a token that is still `pending: PASSWORD_CHANGE` (admin forced a reset after this login started, BE returns only `{accessToken}`). The client stores it as a full session and navigates to the dashboard; the first API call gets 403 PASSWORD_CHANGE_REQUIRED -> `endIncompleteSession` -> notice -> login. Not a security issue (backend enforces) but a confusing bounce and the old session is destroyed. Fix: decode the `pending` claim of the returned token (the client already parses the JWT) and send the user to `/auth/change-password` instead of storing as authenticated, or have the backend add `passwordResetRequired` to the verify body (preferred, contract change).
+- **[Medium] [auth.service.ts refresh() ~L316-324 / auth.interceptor.ts L48-51]** `IncompleteSessionError` is not mapped to `EMPTY` in `handle401` (only `SessionEndedError` is), so the initiating request and queued requests surface a raw non-HTTP error to component `catchError`/`error:` handlers on top of the "sign-in not completed" notice (extra "unknown error" text or toast). Treat it like `SessionEndedError`.
+- **[Low-Medium] [login.component.onSubmitMfa]** Pending token expires after 15 min; verify then gets 401 (expired JWT) and the UI says "invalid code" forever. Distinguish: on 401 decode `exp` of the pending token, or on a second 401 call `backToCredentials()` with `mfaSessionLost`.
+
+### Security Concerns
+- Pending MFA tokens are held only in a private field and a boolean signal, never in TokenService/sessionStorage: verified in code and specs. Verify sends the explicit Bearer; `/auth/mfa/verify` is excluded from the interceptor, so its 401 never triggers refresh. OK.
+- **[Low] [endIncompleteSession for PASSWORD_CHANGE]** The pending password-change token is stored with `refreshToken: ''`, so `revokeOnServer` (needs both) is skipped; the pending token lives its 15 min server-side. Low impact (it can only change the password); revoke with the access token alone.
+- **[Pre-existing, confirmed]** Wrong current password in a forced change returns 401 -> `handle401` -> refresh with empty refresh token -> `NoRefreshTokenError` -> logout. The user loses the change-password page on a typo. Fix: add `/auth/change-password` to the interceptor's 401-skip list (or pass a SKIP flag) so the 401 reaches the form; not made worse by this PR but now more visible because the forced path is the only way in.
+
+### Architecture / Pattern Violations
+- **[Low]** Mixed responsibility: `endIncompleteSession` in AuthService calls `injector.get(TranslocoService)` lazily; acceptable (cycle avoidance), keep the comment.
+
+### Improvements & Suggestions
+- 403 MFA_REQUIRED / PASSWORD_CHANGE_REQUIRED: one notice via idempotent `endIncompleteSession` (hadSession guard + generation bump), `notifyHttpError` returns early so no second "forbidden" toast; WS `AUTH_INCOMPLETE` halts without refresh/reconnect (spec covers both ERROR frame and close reason). Good.
+- Forced reset then MFA path: change-password clears local state, begins pending MFA, login page opens on the code step; verify marks the same sid family. Correct; component spec covers navigation. `backToCredentials` falls back to the email step when no email is known: good.
+- After deploy, MFA users with live sessions are bounced once at refresh with the notice; users with `password_reset_required=true` and a live session too. Mention in release notes (ticket already asks).
+- i18n: PL strings have diacritics; confirm de/uk keys for `sessionIncomplete`, `mfaSessionLost`, `mfaTooManyAttempts` are really translated, not copied (not checked line by line).
+- Specs missing: verify returning a PASSWORD_CHANGE-pending token; IncompleteSessionError reaching a component.
+
+### Positive Observations
+- Contract fields fixed (`mfaRequired`, no `mfaToken`), code input sanitises paste, focus management and `aria-invalid`/`aria-describedby`, in-flight double-submit guard, pending login revoked on leave/destroy, ownership check (`this.pendingMfa === pending`) against races.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — secure handling of pending tokens and clean 403/AUTH_INCOMPLETE paths; the PASSWORD_CHANGE-after-verify edge and the leaked `IncompleteSessionError` should be fixed before merge.

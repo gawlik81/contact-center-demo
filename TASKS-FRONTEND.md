@@ -59,9 +59,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 5 | 2 | 1 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 3 | 0 | 3 | ⬜ Nie rozpoczęty |
-| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36) | 0 | 0 | 1 | 0 | 1 | — |
+| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ⬜, FE-205 ⬜) | 1 | 0 | 2 | 0 | 3 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **175** | **2** | **29** | **1** | **207** |
+| **Razem** | | **176** | **2** | **30** | **1** | **209** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -156,6 +156,11 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-197 – Edytor IVR: zmienne bota `bot_*` (deklaracja w węźle, podpowiadanie `$`, `IF`, `SWITCH`; po BE-337, BE-340, FE-196; Must, M) — ✅ (Ukończone 2026-12-13)
 - FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie (po BE-345; Should, S) — ✅ (Ukończone 2026-12-14)
 - FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy (Should, S) — ⬜ (Do zrobienia)
+
+**Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
+
+- FE-204 – Ekran „Bezpieczeństwo konta”: samodzielne włączenie MFA (Must Have, S–M) — ⬜ (Do zrobienia; zależy od FE-200 ✅, BE-347 ✅)
+- FE-205 – Przycisk „Zresetuj MFA” przy użytkowniku w panelu administratora i panelu platformy (Must Have, S) — ⬜ (Do zrobienia; zależy od BE-373)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -9114,8 +9119,8 @@ Ukończone 0/1
 **Priorytet:** Must Have (PILNE, bezpieczeństwo)
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-347
+**Status:** ✅ Zrobione (2026-12-16; bez epiku): krok kodu TOTP zgodny z kontraktem backendu, tokeny przed kodem tylko w pamięci, obsługa 403 `MFA_REQUIRED` / `PASSWORD_CHANGE_REQUIRED` i `AUTH_INCOMPLETE` bez pętli refresh, code review (`CR-FRONTEND.md`, „Review: FE-200 — 2026-12-16”, 4/5, poprawki zalecane z review wprowadzone), `/verify`: lint 0 błędów (10 starych ostrzeżeń `no-console`), format OK, 130 plików testów, build OK
+**Blokuje:** BE-347 ✅, FE-204
 **Epic:** Bez epiku (powiązane: EPIC-36)
 **Fala:** poza falami (pilne, niezależne od mobile)
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/auth/login/`)
@@ -9135,6 +9140,99 @@ Zakres: kontrakt `mfaRequired`; token wstępny trzymany tylko w pamięci kompone
 **Testy:** Vitest dla `auth.service`, `login.component`, interceptora (na kształtach odpowiedzi z backendu); ręczna próba na local-demo z kontem z MFA; `npm run lint`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Notatka wykonania (2026-12-16):**
+- kontrakt `mfaRequired` (bez `mfaToken`); token wstępny trzymany tylko w pamięci (prywatne pole i sygnał, nigdy w `TokenService` ani storage) i wysyłany jako Bearer do `POST /auth/mfa/verify`; refresh token zapisywany dopiero po udanym kodzie;
+- krok kodu w `login.component` (sanityzacja wklejania, fokus, `aria-invalid` / `aria-describedby`, blokada podwójnego wysłania, unieważnienie niedokończonego logowania przy opuszczeniu ekranu); błędny kod nie wylogowuje, 429 ma osobny komunikat;
+- obsługa 403 `MFA_REQUIRED` / `PASSWORD_CHANGE_REQUIRED` (jedno powiadomienie, bez pętli refresh i bez drugiego toastu) oraz `AUTH_INCOMPLETE` w STOMP (bez refresh i ponownego łączenia);
+- `mfa/verify` zwracający `passwordResetRequired` (reset wymuszony w trakcie logowania) przekierowuje do zmiany hasła; `change-password` konta z MFA wraca do kroku kodu;
+- błędne obecne hasło przy wymuszonej zmianie nie wylogowuje użytkownika;
+- teksty `pl`, `en`, `de`, `uk`.
+
+**Uwagi do wydania:** wdrożyć razem z backendem (BE-347 ✅); sesje kont z MFA i z wymuszoną zmianą hasła zostaną raz zapytane przy następnym refresh (komunikat „logowanie niedokończone”).
+
+**Pozostałości:** (1) teksty `de` i `uk` bez przeglądu native speakera (jak wcześniej); (2) token `PASSWORD_CHANGE`-pending nie jest unieważniany na serwerze (wygasa po 15 min); (3) ręczna próba na local-demo z kontem z MFA do wykonania przez właściciela.
+
+**Zależności po realizacji:** `Zależy od` brak; `Blokuje` BE-347 ✅ (zrobione), FE-204.
+
+---
+
+### FE-204 – Ekran „Bezpieczeństwo konta”: samodzielne włączenie MFA
+
+**Typ:** Feature (bezpieczeństwo)
+**Priorytet:** Must Have
+**Złożoność:** S–M
+**Zależy od:** FE-200 ✅, BE-347 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-16, decyzja właściciela)
+**Blokuje:** brak
+**Epic:** Bez epiku (powiązane: BE-347, FE-200)
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` z poleceniami `shape` (projekt ekranu i przepływu), potem `harden` (stany błędów, dostępność, i18n) na `frontend/src/app/features/` — nowa strona konta; ścieżka do ustalenia przy `shape`)
+
+**Opis:** Po BE-347 MFA jest egzekwowane, ale użytkownik nie ma w interfejsie jak je włączyć (`GET /api/auth/mfa/setup` i `POST /api/auth/mfa/verify` nie mają żadnego ekranu). Dodać ekran „Bezpieczeństwo konta”, dostępny z menu użytkownika dla każdej roli (SUPER_ADMIN, ADMIN, SUPERVISOR, AGENT).
+
+Stan MFA: sprawdzono w kodzie 2026-12-16 — `GET /api/users/me` zwraca `UserResponse` z polem `mfaEnabled` (`UserResponse.from` mapuje `user.isMfaEnabled()`), ale endpoint ma `@PreAuthorize("hasAnyRole('ADMIN','SUPERVISOR','AGENT')")`, więc dla SUPER_ADMIN zwraca 403. Dla pozostałych ról zależność backendowa nie jest potrzebna. Dla SUPER_ADMIN do decyzji przy `shape`: (a) poszerzyć `@PreAuthorize` `GET /users/me` o `SUPER_ADMIN` (po sprawdzeniu, że `userService.getUser(userId, tenantId)` działa dla konta platformy) — mała zmiana backendowa, którą wykonuje `backend-dev-expert` przed tym ticketem lub jako jego część, albo (b) dla SUPER_ADMIN nie pokazywać stanu z góry i wnioskować go z odpowiedzi 409 na `mfa/setup`. Zalecane (a); wynik zapisać w tickecie.
+
+Przepływ:
+1. ekran pokazuje stan MFA (włączone / wyłączone);
+2. przy wyłączonym: przycisk „Włącz MFA” → `GET /api/auth/mfa/setup` → kod QR (data URI) i sekret do ręcznego wpisania;
+3. użytkownik przepisuje kod z aplikacji → `POST /api/auth/mfa/verify` aktywuje MFA; bieżąca sesja zostaje zweryfikowana (BE-347 zwraca nowy access token z `mfaVerified=true` dla tej samej rodziny sesji), bez ponownego logowania — klient podmienia access token;
+4. 409 przy `mfa/setup` (MFA już aktywne): ekran pokazuje stan „włączone”, bez błędu;
+5. wyłączanie MFA przez użytkownika jest poza zakresem (reset robi administrator: BE-373, FE-205).
+
+Wymagania bezpieczeństwa: sekret i kod QR nigdy nie trafiają do `localStorage` / `sessionStorage` ani do logów (także `console`) i są czyszczone z pamięci po opuszczeniu ekranu, po sukcesie i po anulowaniu; brak cache odpowiedzi `mfa/setup`. Obsługa 400 (zły format), 401 (zły kod; nie wylogowuje), 429 (limit prób, z `Retry-After`), `AUTH_INCOMPLETE`.
+
+Dostępność i UX: fokus po przejściu między krokami, ogłaszanie błędów (`aria-live`), `autocomplete="one-time-code"`, `inputmode="numeric"`, tekst alternatywny kodu QR, ręczne wpisanie sekretu jako pełnowartościowa alternatywa, obsługa klawiatury. Teksty `pl`, `en`, `de`, `uk`.
+
+**Poza zakresem:** wyłączanie MFA przez użytkownika, kody zapasowe, wymóg hasła lub kodu przy pierwszym włączeniu (uwaga z review BE-347: `mfa/verify` dla konta bez MFA aktywuje MFA bez dodatkowego potwierdzenia — osobna decyzja bezpieczeństwa).
+
+**Kryteria akceptacji:**
+- [ ] pozycja „Bezpieczeństwo konta” w menu użytkownika dla każdej roli, w tym SUPER_ADMIN
+- [ ] ekran pokazuje poprawny stan MFA; ścieżka SUPER_ADMIN zgodna z decyzją (a) lub (b)
+- [ ] pełny przepływ: setup → QR i sekret → kod → aktywacja; po sukcesie stan „włączone”, sesja nadal działa bez ponownego logowania
+- [ ] 409 przy setup pokazuje stan „włączone”; błędny kod pokazuje komunikat i nie wylogowuje; 429 ma osobny komunikat
+- [ ] sekret i QR nie trafiają do żadnego storage ani logów i są czyszczone po opuszczeniu ekranu (test)
+- [ ] fokus, ogłaszanie błędów, `autocomplete="one-time-code"`; klawiatura bez myszy
+- [ ] teksty `pl`, `en`, `de`, `uk`
+
+**Testy:** Vitest dla komponentu i serwisu (kształty odpowiedzi backendu: `MfaSetupResponse`, `{accessToken}`), test czyszczenia sekretu, test braku zapisu do storage; ręczna próba na local-demo (konto bez MFA → włączenie → wylogowanie → logowanie z kodem); `npm run lint`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, `/verify`.
+
+**Zależności:** `Zależy od` FE-200 ✅, BE-347 ✅; `Blokuje` brak; powiązane: BE-373 / FE-205 (reset MFA przez administratora).
+
+---
+
+### FE-205 – Przycisk „Zresetuj MFA” przy użytkowniku w panelu administratora i panelu platformy
+
+**Typ:** Feature (bezpieczeństwo)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-373
+**Status:** ⬜ Do zrobienia (założony 2026-12-16, decyzja właściciela)
+**Blokuje:** brak
+**Epic:** Bez epiku (powiązane: BE-347, FE-200)
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/admin/` (lista i formularz użytkowników tenanta) oraz ekranie użytkowników panelu platformy SUPER_ADMIN)
+
+**Opis:** Administrator tenanta (ADMIN) i administrator platformy (SUPER_ADMIN) potrzebują w interfejsie odzyskiwania dostępu użytkownika, który stracił urządzenie z MFA. Dodać akcję „Zresetuj MFA” przy użytkowniku, wywołującą endpoint z BE-373.
+
+Zakres:
+- przycisk widoczny tylko, gdy użytkownik ma MFA (`mfaEnabled=true` z `UserResponse`; modele `admin-user.model.ts` i `user.model.ts` już mają to pole); ukryty przy własnym koncie oraz zgodnie z regułami BE-373 (ADMIN nie resetuje SUPER_ADMIN);
+- okno potwierdzenia wyjaśnia skutki: użytkownik zostanie wylogowany ze wszystkich urządzeń i przy następnym logowaniu będzie musiał skonfigurować MFA od nowa;
+- komunikat sukcesu lub błędu (403, 409, 422), odświeżenie stanu użytkownika po resecie;
+- teksty `pl`, `en`, `de`, `uk`.
+
+**Kryteria akceptacji:**
+- [ ] przycisk widoczny tylko przy `mfaEnabled=true` i nie przy własnym koncie, w panelu ADMIN i w panelu SUPER_ADMIN
+- [ ] okno potwierdzenia opisuje skutki; anulowanie nic nie wysyła
+- [ ] sukces: komunikat, stan użytkownika odświeżony (brak MFA); błąd: czytelny komunikat, stan bez zmian
+- [ ] fokus i obsługa klawiatury w oknie, blokada podwójnego kliknięcia w trakcie żądania
+- [ ] teksty `pl`, `en`, `de`, `uk`
+
+**Testy:** Vitest dla komponentów i serwisów (widoczność przycisku, potwierdzenie, sukces, błędy); ręczna próba na local-demo; `npm run lint`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, `/verify`.
+
+**Zależności:** `Zależy od` BE-373; `Blokuje` brak; powiązane: FE-204.
 
 ---
 

@@ -246,17 +246,29 @@ class ElevenLabsPostCallServiceTest {
     }
 
     @Test
-    @DisplayName("kontakt zanonimizowany (puste channel_metadata): nic nie zapisujemy")
+    @DisplayName("kontakt zanonimizowany (anonymized_at, BE-314), także z dopisanym później channel_metadata: nic nie zapisujemy")
     void anonymisedContact() {
         session(TENANT, "conv_1");
-        contactWithMetadata(Map.of());
+        // A late StatusCallback or a PATCH may have filled channel_metadata again: only the marker counts.
+        when(contacts.findContactEntity(CONTACT, TENANT)).thenReturn(Optional.of(Contact.builder()
+                .contactId(CONTACT).startedAt(STARTED).channelMetadata(Map.of("sip_call_id", "CA1"))
+                .anonymizedAt(Instant.parse("2026-12-09T10:00:00Z")).build()));
 
-        service.process(event("post_call_transcription", "conv_1"));
-        contactWithMetadata(null);
         service.process(event("post_call_transcription", "conv_1"));
 
         verify(contacts, never()).saveTranscriptionIfAbsent(any(), any(), any(), any(), any());
         verifyNoInteractions(events);
+    }
+
+    @Test
+    @DisplayName("puste channel_metadata bez anonymized_at to NIE zanonimizowany kontakt (BE-314): transkrypt zapisany")
+    void emptyMetadataWithoutMarkerIsStillStored() {
+        session(TENANT, "conv_1");
+        contactWithMetadata(Map.of());
+
+        service.process(event("post_call_transcription", "conv_1"));
+
+        verify(contacts).saveTranscriptionIfAbsent(any(), any(), any(), any(), any());
     }
 
     @Test

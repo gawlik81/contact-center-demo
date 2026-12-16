@@ -224,10 +224,28 @@ class EmailContactCreator {
                 return;
             }
             EmailMessage message = msgOpt.get();
+            // BE-314: an anonymised contact gets no EML back (it is full e-mail content); checked before generating.
+            if (contactService.isContactAnonymized(contactId, tenantId)) {
+                log.warn("[EmailContact] Kontakt zanonimizowany – EML pominięty: contactId={}", contactId);
+                return;
+            }
             String s3Key = emailEmlService.generateAndUpload(message, contactId, tenantId);
-            contactService.updateRecordingUrl(contactId, tenantId, s3Key);
-            // V145: ten sam klucz zapisujemy tez per wiadomosc (contact.recording_url bez zmian)
-            emailMessageRepository.updateEmlS3Key(message.getId(), message.getMessageAt(), tenantId, s3Key);
+            if (!contactService.updateRecordingUrl(contactId, tenantId, s3Key)) {
+                // Anonymised while generating/uploading: nothing may point at the object, and it must not stay.
+                log.warn("[EmailContact] Kontakt zanonimizowany w trakcie generowania EML – usuwam obiekt S3: "
+                        + "contactId={}, s3Key={}", contactId, s3Key);
+                emailEmlService.deleteOrphaned(contactId, s3Key);
+                return;
+            }
+            // V145: ten sam klucz zapisujemy tez per wiadomosc (contact.recording_url bez zmian); the UPDATE is
+            // conditional on the contact not being anonymised (BE-314)
+            if (!emailMessageRepository.updateEmlS3Key(message.getId(), message.getMessageAt(), tenantId, s3Key)
+                    && contactService.isContactAnonymized(contactId, tenantId)) {
+                log.warn("[EmailContact] Kontakt zanonimizowany przed zapisem eml_s3_key – usuwam obiekt S3: "
+                        + "contactId={}, s3Key={}", contactId, s3Key);
+                emailEmlService.deleteOrphaned(contactId, s3Key);
+                return;
+            }
             log.info("[EmailContact] EML zapisany w S3: contactId={}, s3Key={}", contactId, s3Key);
         } catch (Exception e) {
             // EML jest best-effort – nie blokuje routingu kontaktu

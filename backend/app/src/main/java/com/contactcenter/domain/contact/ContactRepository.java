@@ -396,6 +396,7 @@ class ContactRepository extends TenantAwareRepository {
                 updated_at = NOW()
             WHERE contact_id = CAST(? AS uuid)
               AND tenant_id  = CAST(? AS uuid)
+              AND anonymized_at IS NULL
               AND (channel_metadata->>'sip_call_id' IS NULL
                    OR channel_metadata->>'sip_call_id' = '')
             """,
@@ -408,7 +409,7 @@ class ContactRepository extends TenantAwareRepository {
       log.info("[ContactRepository] Backfill sip_call_id: contactId={}, callSid={}, tenant={}",
           contactId, callSid, tenantId);
     } else {
-      log.debug("[ContactRepository] Backfill sip_call_id pominięty (już ustawiony lub brak rekordu): " +
+      log.debug("[ContactRepository] Backfill sip_call_id pominięty (już ustawiony, brak rekordu lub kontakt zanonimizowany – BE-314): " +
                 "contactId={}, callSid={}", contactId, callSid);
     }
   }
@@ -2127,27 +2128,45 @@ class ContactRepository extends TenantAwareRepository {
    * @param contactId    UUID kontaktu
    * @param tenantId     UUID tenanta (do weryfikacji RLS i assertSameTenant)
    * @param recordingUrl ścieżka S3 w formacie {@code /{tenantId}/{year}/{month}/{contactId}.mp3}
+   * @return true gdy zapisano; false gdy kontakt nie istnieje albo jest zanonimizowany (BE-314) — wtedy
+   *     wywołujący musi sam usunąć wysłany już obiekt S3
    */
   @Transactional
-  public void updateRecordingUrl(UUID contactId, UUID tenantId, String recordingUrl) {
+  public boolean updateRecordingUrl(UUID contactId, UUID tenantId, String recordingUrl) {
     assertSameTenant(tenantId, contactId);
     setTenantContextInDb(tenantId);
 
+    // BE-314: the guard is part of the UPDATE itself, so that it is atomic against anonymize_customer: that function
+    // updates the same contact row, so one of the two waits for the other and re-checks the row after the wait.
     int updated = jdbcTemplate.update(
-        "UPDATE contact SET recording_url = ?, updated_at = NOW() WHERE contact_id = ? AND tenant_id = ?",
+        "UPDATE contact SET recording_url = ?, updated_at = NOW() "
+            + "WHERE contact_id = ? AND tenant_id = ? AND anonymized_at IS NULL",
         recordingUrl,
         contactId,
         tenantId
     );
 
     if (updated == 0) {
-      log.warn("[ContactRepository] Nie znaleziono kontaktu do aktualizacji recording_url: contactId={}, tenantId={}",
-          contactId, tenantId);
+      log.warn("[ContactRepository] recording_url nie zapisany (brak kontaktu lub kontakt zanonimizowany): "
+          + "contactId={}, tenantId={}", contactId, tenantId);
+      return false;
     }
-    else {
-      log.debug("[ContactRepository] Zaktualizowano recording_url: contactId={}, url={}",
-          contactId, recordingUrl);
-    }
+    log.debug("[ContactRepository] Zaktualizowano recording_url: contactId={}", contactId);
+    return true;
+  }
+
+  /**
+   * Czy kontakt został zanonimizowany ({@code anonymized_at IS NOT NULL}, BE-314). Brak kontaktu daje false.
+   * Sprawdzenie wstępne, żeby nie pobierać i nie wysyłać nagrania; sam zapis jest dodatkowo warunkowy.
+   */
+  @Transactional(readOnly = true)
+  public boolean isAnonymized(UUID contactId, UUID tenantId) {
+    assertSameTenant(tenantId, contactId);
+    setTenantContextInDb(tenantId);
+    Boolean anonymized = jdbcTemplate.queryForObject(
+        "SELECT EXISTS (SELECT 1 FROM contact WHERE contact_id = ? AND tenant_id = ? AND anonymized_at IS NOT NULL)",
+        Boolean.class, contactId, tenantId);
+    return Boolean.TRUE.equals(anonymized);
   }
 
   /**

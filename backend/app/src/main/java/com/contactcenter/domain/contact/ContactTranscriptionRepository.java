@@ -60,11 +60,18 @@ class ContactTranscriptionRepository extends TenantAwareRepository {
      * @param tenantId  UUID tenanta (cross-tenant safety)
      * @param content   pełna transkrypcja rozmowy
      * @param language  wykryty język ISO 639-1 (np. "pl", "en") – może być null
+     * @return true gdy zapisano; false gdy kontakt jest zanonimizowany lub nie istnieje (BE-314)
      */
     @Transactional
-    public void save(UUID contactId, UUID tenantId, String content, String language) {
+    public boolean save(UUID contactId, UUID tenantId, String content, String language) {
         assertSameTenant(tenantId);
         setTenantContextInDb(tenantId);
+
+        if (!lockContactUnlessAnonymized(contactId, tenantId)) {
+            log.warn("[ContactTranscriptionRepo] Transkrypcja pominięta (kontakt zanonimizowany lub nie istnieje): "
+                    + "contactId={}", contactId);
+            return false;
+        }
 
         Instant createdAt = Instant.now();
 
@@ -80,6 +87,32 @@ class ContactTranscriptionRepository extends TenantAwareRepository {
 
         log.info("[ContactTranscriptionRepo] Zapisano transkrypcję: contactId={}, language={}, length={}",
                 contactId, language, content.length());
+        return true;
+    }
+
+    /**
+     * BE-314: takes a shared row lock on the contact row, provided it is not anonymised, for the rest of the
+     * transaction. {@code anonymize_customer} updates that very row (it is its first mutation, before it deletes the
+     * transcripts), and UPDATE conflicts with {@code FOR SHARE}, so the two are serialised:
+     * <ul>
+     *   <li>the anonymisation commits first: this SELECT waits for it, re-reads the row and finds
+     *       {@code anonymized_at} set, so nothing is inserted;</li>
+     *   <li>the insert comes first: the anonymisation waits for this transaction, and its later statement that
+     *       deletes the transcripts (a new snapshot in READ COMMITTED) sees and removes the inserted row.</li>
+     * </ul>
+     * A plain "check, then insert" would leave a window for a transcript to survive the anonymisation.
+     * {@code FOR SHARE} rather than {@code FOR UPDATE}: concurrent transcript writers of one contact do not block
+     * each other.
+     *
+     * @return true when the contact exists and is not anonymised (and is now locked)
+     */
+    private boolean lockContactUnlessAnonymized(UUID contactId, UUID tenantId) {
+        return !jdbcTemplate.queryForList("""
+                SELECT 1 FROM contact
+                WHERE contact_id = ?::uuid AND tenant_id = ?::uuid AND anonymized_at IS NULL
+                FOR SHARE
+                """,
+                contactId.toString(), tenantId.toString()).isEmpty();
     }
 
     /**
@@ -87,7 +120,7 @@ class ContactTranscriptionRepository extends TenantAwareRepository {
      * same time and content (BE-307: redelivered webhooks). The advisory lock makes concurrent deliveries wait, so
      * that no unique constraint is needed.
      *
-     * @return true when a row was inserted
+     * @return true when a row was inserted; false when it was already there or the contact is anonymised (BE-314)
      */
     @Transactional
     public boolean saveIfAbsent(UUID contactId, UUID tenantId, String content, String language, Instant createdAt) {
@@ -96,6 +129,11 @@ class ContactTranscriptionRepository extends TenantAwareRepository {
 
         jdbcTemplate.queryForRowSet("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 "contact_transcription:" + contactId);
+        if (!lockContactUnlessAnonymized(contactId, tenantId)) {
+            log.warn("[ContactTranscriptionRepo] saveIfAbsent pominięty (kontakt zanonimizowany lub nie istnieje): "
+                    + "contactId={}", contactId);
+            return false;
+        }
         Timestamp at = Timestamp.from(createdAt);
         int inserted = jdbcTemplate.update("""
                 INSERT INTO contact_transcription (contact_id, tenant_id, content, language, created_at)

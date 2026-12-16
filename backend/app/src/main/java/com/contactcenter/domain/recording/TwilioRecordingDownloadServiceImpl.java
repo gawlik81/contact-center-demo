@@ -175,7 +175,8 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
      * @param tenantId      tenant z URL callbacku – wybiera konto Twilio
      * @return Optional z UUID contactId lub empty przy błędzie Twilio API lub złym formacie nazwy
      */
-    private Optional<UUID> resolveContactIdFromConference(String conferenceSid, UUID tenantId) {
+    // Package-private (visible for testing): the test replaces the Twilio SDK call with a spy.
+    Optional<UUID> resolveContactIdFromConference(String conferenceSid, UUID tenantId) {
         try {
             Conference conference = fetchConference(conferenceSid, tenantId);
             String friendlyName = conference.getFriendlyName();
@@ -230,6 +231,15 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
             UUID contactId,
             UUID tenantId) throws IOException, InterruptedException {
 
+        // BE-314: a late callback must not bring the recording and transcript back to an anonymised contact. The
+        // marker is checked before downloading and uploading; the writes below are conditional too, for an
+        // anonymisation that comes in while the file is being downloaded, uploaded or transcribed.
+        if (contactService.isContactAnonymized(contactId, tenantId)) {
+            log.warn("[TwilioRecDownload] Kontakt zanonimizowany – nagranie pominięte: contactId={}, tenantId={}",
+                    contactId, tenantId);
+            return;
+        }
+
         Path tempFile = null;
         try {
             // 1. Pobierz plik z Twilio do pliku tymczasowego (streaming, nie byte[])
@@ -242,40 +252,27 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
             uploadToS3(s3Key, tempFile);
 
             // 4. Zapisz klucz S3 do tabeli contact (deleguje do RecordingService)
-            recordingService.saveRecordingUrlToContact(contactId, tenantId, s3Key);
+            if (!recordingService.saveRecordingUrlToContact(contactId, tenantId, s3Key)) {
+                // Anonymised while downloading/uploading: no row points at the object, so it must not stay in S3.
+                log.warn("[TwilioRecDownload] Kontakt zanonimizowany w trakcie pobierania – usuwam obiekt S3 "
+                         + "i pomijam transkrypcję: contactId={}, s3Key={}", contactId, s3Key);
+                recordingService.deleteOrphanedObject(contactId, s3Key);
+                return;
+            }
 
             log.info("[TwilioRecDownload] Nagranie zapisane w S3: contactId={}, s3Key={}, size={}B",
                     contactId, s3Key, Files.size(tempFile));
 
             // 5. Transkrypcja nagrania przez Whisper (voicebot) – opcjonalna, nie przerywa flow
-            try {
-                if (voicebotClient.isPresent()) {
-                    byte[] audioBytes = Files.readAllBytes(tempFile);
-                    Optional<VoicebotClient.TranscribeResponse> transcriptOpt =
-                            voicebotClient.get().transcribeFull(audioBytes, "mp3");
-                    transcriptOpt.ifPresent(response -> {
-                        String transcript = response.transcript();
-                        if (transcript != null && !transcript.isBlank()) {
-                            contactService.saveTranscription(
-                                    contactId, tenantId, transcript, response.language());
-                            log.info("[TwilioRecDownload] Transkrypt zapisany w contact_transcription: " +
-                                     "contactId={}, language={}, length={}",
-                                    contactId, response.language(), transcript.length());
-                        } else {
-                            log.debug("[TwilioRecDownload] Pusty transkrypt – contact_transcription nie zaktualizowane: contactId={}",
-                                    contactId);
-                        }
-                    });
-                } else {
-                    log.debug("[TwilioRecDownload] Voicebot wyłączony (voicebot.enabled=false) – transkrypcja pominięta: contactId={}",
-                            contactId);
-                }
-            } catch (Exception e) {
-                log.warn("[TwilioRecDownload] Transkrypcja nie powiodła się (nagranie w S3, contact_transcription puste): " +
-                         "contactId={}, error={}", contactId, e.getMessage());
-                // Nie przerywaj – nagranie jest już w S3
-            }
+            boolean anonymizedMeanwhile = transcribeAndStore(tempFile, contactId, tenantId);
 
+            if (anonymizedMeanwhile) {
+                // The recording_url was written before the anonymisation (which nulled it and, from its key list,
+                // deletes the object); do not announce a recording that is gone. Deleting the key again is idempotent
+                // and covers the narrow case of an anonymisation that listed its keys just before our write.
+                recordingService.deleteOrphanedObject(contactId, s3Key);
+                return;
+            }
             recordingService.notifyRecordingReady(contactId, tenantId);
 
         } finally {
@@ -288,6 +285,49 @@ class TwilioRecordingDownloadServiceImpl implements TwilioRecordingDownloadServi
                             tempFile, delEx.getMessage());
                 }
             }
+        }
+    }
+
+    /**
+     * Transcribes the recording (Whisper) and stores the transcript; best-effort, a failure never aborts the flow.
+     *
+     * @return true when the transcript was rejected because the contact was anonymised in the meantime (the
+     *         transcription takes up to 60 s), so the caller must not announce the recording
+     */
+    private boolean transcribeAndStore(Path audioFile, UUID contactId, UUID tenantId) {
+        try {
+            if (voicebotClient.isEmpty()) {
+                log.debug("[TwilioRecDownload] Voicebot wyłączony (voicebot.enabled=false) – transkrypcja pominięta: contactId={}",
+                        contactId);
+                return false;
+            }
+            Optional<VoicebotClient.TranscribeResponse> transcriptOpt =
+                    voicebotClient.get().transcribeFull(Files.readAllBytes(audioFile), "mp3");
+            if (transcriptOpt.isEmpty()) {
+                return false;
+            }
+            VoicebotClient.TranscribeResponse response = transcriptOpt.get();
+            String transcript = response.transcript();
+            if (transcript == null || transcript.isBlank()) {
+                log.debug("[TwilioRecDownload] Pusty transkrypt – contact_transcription nie zaktualizowane: contactId={}",
+                        contactId);
+                return false;
+            }
+            // Conditional and atomic against anonymize_customer (BE-314).
+            if (contactService.saveTranscription(contactId, tenantId, transcript, response.language())) {
+                log.info("[TwilioRecDownload] Transkrypt zapisany w contact_transcription: " +
+                         "contactId={}, language={}, length={}",
+                        contactId, response.language(), transcript.length());
+                return false;
+            }
+            log.warn("[TwilioRecDownload] Kontakt zanonimizowany w trakcie transkrypcji – "
+                     + "transkrypt pominięty: contactId={}", contactId);
+            return true;
+        } catch (Exception e) {
+            log.warn("[TwilioRecDownload] Transkrypcja nie powiodła się (nagranie w S3, contact_transcription puste): " +
+                     "contactId={}, error={}", contactId, e.getMessage());
+            // Nie przerywaj – nagranie jest już w S3
+            return false;
         }
     }
 

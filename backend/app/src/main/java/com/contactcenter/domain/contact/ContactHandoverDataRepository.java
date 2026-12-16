@@ -28,7 +28,8 @@ class ContactHandoverDataRepository extends TenantAwareRepository {
     private static final int MAX_TRANSFER_DEPTH = 5;
 
     /**
-     * Writes nothing for a contact that does not exist in the tenant or belongs to an anonymized customer. A repeated
+     * Writes nothing for a contact that does not exist in the tenant or is anonymized (BE-314 marker {@code anonymized_at}, which covers contacts matched by identifier as well; the row
+     * lock serialises with anonymize_customer, which deletes the handover row after updating the contact). A repeated
      * capture keeps every earlier value the new data has nothing for.
      */
     private static final String UPSERT_SQL = """
@@ -38,9 +39,9 @@ class ContactHandoverDataRepository extends TenantAwareRepository {
                    NULLIF(:reason, ''), NULLIF(:summary, '')
             FROM contact c
             WHERE c.contact_id = CAST(:contactId AS uuid) AND c.tenant_id = CAST(:tenantId AS uuid)
-              AND NOT EXISTS (SELECT 1 FROM customer cu
-                              WHERE cu.customer_id = c.customer_id AND cu.tenant_id = c.tenant_id AND cu.is_deleted)
+              AND c.anonymized_at IS NULL
             LIMIT 1
+            FOR SHARE OF c
             ON CONFLICT (tenant_id, contact_id) DO UPDATE SET
                 ivr_variables = h.ivr_variables || EXCLUDED.ivr_variables,
                 bot_variables = h.bot_variables || EXCLUDED.bot_variables,

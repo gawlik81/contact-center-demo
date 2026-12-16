@@ -94,13 +94,33 @@ class EmailEmlService {
         return upload(message, contactId, buildMessageEmlS3Key(tenantId, contactId, message.getId(), timestamp));
     }
 
-    /** Best-effort removal of an EML object that ended up unreferenced (idempotent; S3 errors are logged only). */
+    /** Counter of failed compensations (BE-314); null in a bare context. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private io.micrometer.core.instrument.MeterRegistry meterRegistry;
+
+    /** Best-effort removal of an EML object that ended up unreferenced (idempotent; failures are logged only). */
     public void deleteQuietly(String s3Key) {
+        tryDelete(s3Key);
+    }
+
+    /**
+     * BE-314 compensation: removes the EML uploaded for a contact that was anonymised in the meantime. A failure is
+     * reported with the {@code GDPR_ORPHAN_S3_OBJECT} marker and a counter (no retry yet), never thrown.
+     */
+    public void deleteOrphaned(UUID contactId, String s3Key) {
+        if (!tryDelete(s3Key)) {
+            com.contactcenter.domain.recording.GdprOrphanS3Object.report(meterRegistry, contactId, s3Key, "eml");
+        }
+    }
+
+    private boolean tryDelete(String s3Key) {
         try {
             s3Client.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder()
                     .bucket(s3Properties.getBucket()).key(s3Key).build());
+            return true;
         } catch (RuntimeException e) {
             log.error("[EmailEml] Nie udało się usunąć EML z S3: s3Key={}, error={}", s3Key, e.getMessage());
+            return false;
         }
     }
 

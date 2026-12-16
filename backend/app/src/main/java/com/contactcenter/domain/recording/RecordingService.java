@@ -57,8 +57,10 @@ public interface RecordingService {
      * @param contactId    UUID kontaktu
      * @param tenantId     UUID tenanta (wymagany dla RLS)
      * @param s3Key        klucz obiektu w S3 (np. recordings/{tenantId}/{contactId}/{sid}.mp3)
+     * @return true gdy zapisano; false gdy kontakt jest zanonimizowany lub nie istnieje (BE-314) – wywołujący
+     *         usuwa wtedy wysłany już obiekt S3
      */
-    void saveRecordingUrlToContact(UUID contactId, UUID tenantId, String s3Key);
+    boolean saveRecordingUrlToContact(UUID contactId, UUID tenantId, String s3Key);
 
     /**
      * Wysyła powiadomienie WebSocket do agenta o dostępności nagrania.
@@ -114,6 +116,13 @@ public interface RecordingService {
      * @param s3Key ścieżka w buckecie
      */
     void deleteFromS3(String s3Key);
+
+    /**
+     * Compensation of BE-314: deletes an object that was uploaded for a contact that turned out to be anonymised, so
+     * that no row points at it. A failure is not thrown but reported with the {@link GdprOrphanS3Object#LOG_MARKER}
+     * log marker and a counter (no retry yet).
+     */
+    void deleteOrphanedObject(UUID contactId, String s3Key);
 
     /**
      * Buduje klucz S3 zgodnie z konwencją: {@code /{tenantId}/{year}/{month}/{contactId}.mp3}

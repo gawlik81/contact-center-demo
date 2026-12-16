@@ -37,6 +37,7 @@ class EmailFollowUpJoinerArchiveTest {
     private EmailMessageRepository repository;
     private ContactMessageReceivedPublisher publisher;
     private EmailEmlService eml;
+    private ContactService contactService;
     private EmailFollowUpJoiner joiner;
     private EmailMessage saved;
 
@@ -45,7 +46,7 @@ class EmailFollowUpJoinerArchiveTest {
         repository = mock(EmailMessageRepository.class);
         publisher = mock(ContactMessageReceivedPublisher.class);
         eml = mock(EmailEmlService.class);
-        ContactService contactService = mock(ContactService.class);
+        contactService = mock(ContactService.class);
         joiner = new EmailFollowUpJoiner(repository, contactService, mock(CustomerService.class), publisher, eml);
 
         EmailMessage parent = EmailMessage.builder().id(UUID.randomUUID()).tenantId(TENANT).contactId(CONTACT).build();
@@ -99,6 +100,19 @@ class EmailFollowUpJoinerArchiveTest {
 
         verify(eml).deleteQuietly(KEY);
         assertThat(saved.getEmlS3Key()).isNull();
+    }
+
+    @Test
+    @DisplayName("BE-314: odmowa zapisu klucza z powodu anonimizacji -> deleteOrphaned (marker + licznik), nie deleteQuietly")
+    void anonymisedContactUsesOrphanCompensation() {
+        when(eml.generateAndUploadForMessage(any(), any(), any())).thenReturn(KEY);
+        when(repository.updateEmlS3Key(any(), any(), any(), anyString())).thenReturn(false);
+        when(contactService.isContactAnonymized(CONTACT, TENANT)).thenReturn(true);
+
+        assertThat(joiner.tryJoin(saved, TENANT, "biuro@example.com")).isTrue();
+
+        verify(eml).deleteOrphaned(CONTACT, KEY);
+        verify(eml, never()).deleteQuietly(any());
     }
 
     @Test

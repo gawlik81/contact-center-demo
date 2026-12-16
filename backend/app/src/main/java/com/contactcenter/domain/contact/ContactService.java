@@ -639,8 +639,15 @@ public interface ContactService {
      * @param contactId    UUID kontaktu
      * @param tenantId     UUID tenanta (do weryfikacji RLS i assertSameTenant)
      * @param recordingUrl ścieżka S3 w formacie {@code /{tenantId}/{year}/{month}/{contactId}.mp3}
+     * @return true gdy zapisano; false gdy kontakt nie istnieje lub jest zanonimizowany (BE-314) – wywołujący
+     *         usuwa wtedy wysłany już obiekt S3
      */
-    void updateRecordingUrl(UUID contactId, UUID tenantId, String recordingUrl);
+    boolean updateRecordingUrl(UUID contactId, UUID tenantId, String recordingUrl);
+
+    /**
+     * Czy kontakt jest zanonimizowany ({@code contact.anonymized_at IS NOT NULL}, BE-314). Brak kontaktu daje false.
+     */
+    boolean isContactAnonymized(UUID contactId, UUID tenantId);
 
     /**
      * Pobiera ścieżkę S3 nagrania dla danego kontaktu.
@@ -869,13 +876,15 @@ public interface ContactService {
      * @param tenantId  UUID tenanta (cross-tenant safety)
      * @param content   pełna transkrypcja rozmowy
      * @param language  wykryty język ISO 639-1 (np. "pl", "en") – może być null
+     * @return true gdy zapisano; false gdy kontakt jest zanonimizowany lub nie istnieje (BE-314) – zapis jest
+     *         warunkowy i atomowy względem {@code anonymize_customer}
      */
-    void saveTranscription(UUID contactId, UUID tenantId, String content, String language);
+    boolean saveTranscription(UUID contactId, UUID tenantId, String content, String language);
 
     /**
      * Saves a transcription dated {@code createdAt}, unless the same one is already stored (BE-307).
      *
-     * @return true when it was saved now
+     * @return true when it was saved now; false when it was already there or the contact is anonymised (BE-314)
      */
     boolean saveTranscriptionIfAbsent(UUID contactId, UUID tenantId, String content, String language,
                                       Instant createdAt);

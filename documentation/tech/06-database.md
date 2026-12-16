@@ -228,7 +228,7 @@ CONTACT + EMAIL + SOCIAL, V017).
 
 | Tabela | PK | Opis |
 |---|---|---|
-| `contact` | `(contact_id, started_at)` | **Partycjonowana RANGE po `started_at` (miesięcznie)**. Jeden kontakt = jedna interakcja (połączenie, email, chat). |
+| `contact` | `(contact_id, started_at)` | **Partycjonowana RANGE po `started_at` (miesięcznie)**. Jeden kontakt = jedna interakcja (połączenie, email, chat). Kolumna `anonymized_at` (`TIMESTAMPTZ NULL`, V162, BE-314): znacznik, że kontakt należy do podmiotu zanonimizowanego (art. 17); ustawia go wyłącznie `anonymize_customer` (pierwszy czas zostaje, dla wszystkich kontaktów podmiotu – po `customer_id` i po identyfikatorze, także tych bez czego czyścić); spóźnione zapisy nagrania, transkryptu i `sip_call_id` muszą go respektować. Bez indeksu (odczyt po PK). |
 | `contact_event` | `event_id` (UUID) | Historia etapów kontaktu (V059) – `IVR/VOICEBOT/QUEUE/AGENT/ON_HOLD/CONSULTING/TRANSFER`. |
 | `contact_transcription` | `transcription_id` (UUID) | Transkrypcja Whisper (V067), bez FK do `contact` (partycjonowana). |
 | `contact_ai_summary` | `ai_summary_id` (UUID) | Podsumowanie AI (V068, wyodrębnione z `contact`), bez FK. |
@@ -633,6 +633,10 @@ podmiotu `fn_customer_subject_ids` (dopasowanie kluczem obcym **oraz** znormaliz
 telefonem/e-mailem). Rekord „w toku" (`campaign_contact` w `DIALING`, `scheduled_callback` w
 `PROCESSING`) kończy rzeczywistą anonimizację HTTP 409. Funkcje `anonymize_customer`/
 `export_customer_data` nie są martwe – są wołane z Javy.
+Od V162 `anonymize_customer` ustawia też `contact.anonymized_at = COALESCE(anonymized_at, now())` na każdym kontakcie
+podmiotu (zamrożony zbiór CONTACT); licznik `counts.contact` nadal liczy tylko wiersze, z których usunięto dane.
+Backfill V162 (pętla po tenantach z `app.current_tenant_id`, działa też bez BYPASSRLS) oznaczył kontakty po `customer_id` klientów z wpisem `CUSTOMER_ANONYMIZED` w `audit_log`, utworzone nie później niż pierwszy taki wpis; kontaktów
+dopasowanych tylko po identyfikatorze nie da się odtworzyć.
 
 ---
 

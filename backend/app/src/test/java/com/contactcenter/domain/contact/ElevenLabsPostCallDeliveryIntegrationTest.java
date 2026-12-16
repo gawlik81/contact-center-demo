@@ -186,9 +186,11 @@ class ElevenLabsPostCallDeliveryIntegrationTest {
     }
 
     @Test
-    @DisplayName("kontakt zanonimizowany: 200 i nic nie wraca do bazy")
+    @DisplayName("kontakt zanonimizowany (anonymized_at, BE-314): 200 i nic nie wraca do bazy")
     void anonymised() throws Exception {
-        insertContact("{}");
+        // The marker decides, not channel_metadata: a late StatusCallback may have filled it again.
+        insertContact("{\"sip_call_id\":\"CA1\"}");
+        superJdbc.update("UPDATE contact SET anonymized_at = now() WHERE contact_id = ?", contact);
 
         deliver();
 

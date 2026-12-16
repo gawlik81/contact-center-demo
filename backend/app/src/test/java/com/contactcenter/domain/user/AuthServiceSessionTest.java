@@ -87,11 +87,12 @@ class AuthServiceSessionTest {
         authService = new AuthServiceImpl(authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
                 loginRateLimiter, userService, pendingLoginTracker, terminator, tenantStatusGate,
-                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+                mock(com.contactcenter.security.MfaAttemptLimiter.class));
         Tenant tenant = new Tenant();
         tenant.setName("T");
         when(tenantService.findTenantEntity(any())).thenReturn(Optional.of(tenant));
-        when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any())).thenReturn("new.access");
+        when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any(), any())).thenReturn("new.access");
         when(jwtService.generateRefreshTokenValue()).thenReturn("new-refresh");
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
         when(jwtService.refreshTokenExpiresAt()).thenReturn(Instant.now().plusSeconds(3600));
@@ -132,7 +133,7 @@ class AuthServiceSessionTest {
         authService.login(new LoginRequest(TENANT_ID.toString(), "a@t.com", "pw"), "1.1.1.1");
 
         ArgumentCaptor<UUID> sid = ArgumentCaptor.forClass(UUID.class);
-        verify(jwtService).issueAccessToken(eq(u), anyString(), anyBoolean(), sid.capture());
+        verify(jwtService).issueAccessToken(eq(u), anyString(), anyBoolean(), sid.capture(), any());
         assertThat(sid.getValue()).isNotNull();
         assertThat(savedRefreshToken().getValue().getSessionId()).isEqualTo(sid.getValue());
     }
@@ -150,7 +151,7 @@ class AuthServiceSessionTest {
         assertThatThrownBy(() -> authService.login(new LoginRequest(TENANT_ID.toString(), "a@t.com", "pw"), "1.1.1.1"))
                 .isInstanceOf(DisabledException.class);
 
-        verify(jwtService, never()).issueAccessToken(any(), any(), anyBoolean(), any());
+        verify(jwtService, never()).issueAccessToken(any(), any(), anyBoolean(), any(), any());
         verify(refreshTokenRepository, never()).save(any());
     }
 
@@ -171,6 +172,29 @@ class AuthServiceSessionTest {
     }
 
     @Test
+    @DisplayName("BE-347: refresh nie zapisuje mfa_verified=false do rodziny zweryfikowanej w miedzyczasie (wyscig verify/refresh)")
+    void refreshDoesNotUnverifyAFamilyVerifiedMeanwhile() {
+        AppUser u = user(TENANT_ID, AppUser.UserRole.AGENT);
+        u.setMfaEnabled(true);
+        // the presented row was read as unverified, but verify has committed for the family since
+        RefreshToken old = RefreshToken.builder().id(UUID.randomUUID()).userId(USER_ID).tenantId(TENANT_ID)
+                .token(REFRESH).sessionId(SID).mfaVerified(false).expiresAt(Instant.now().plusSeconds(600))
+                .revoked(false).build();
+        when(refreshTokenRepository.findByToken(REFRESH)).thenReturn(Optional.of(old));
+        when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(u));
+        when(refreshTokenRepository.existsMfaVerifiedBySessionId(USER_ID, SID)).thenReturn(true);
+
+        var response = authService.refresh(new RefreshRequest(REFRESH));
+
+        assertThat(response.mfaRequired()).isNull();
+        verify(jwtService).issueAccessToken(eq(u), anyString(), eq(true), eq(SID), org.mockito.ArgumentMatchers.isNull());
+        ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(refreshTokenRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertThat(saved.getAllValues().stream().filter(t -> "new-refresh".equals(t.getToken()))
+                .findFirst().orElseThrow().isMfaVerified()).isTrue();
+    }
+
+    @Test
     @DisplayName("refresh: rotacja DZIEDZICZY rodzine (sid) - nowy access token i nowy refresh token w tej samej sesji")
     void refreshInheritsSession() {
         AppUser u = user(TENANT_ID, AppUser.UserRole.AGENT);
@@ -181,7 +205,7 @@ class AuthServiceSessionTest {
 
         authService.refresh(new RefreshRequest(REFRESH));
 
-        verify(jwtService).issueAccessToken(eq(u), anyString(), eq(false), eq(SID));
+        verify(jwtService).issueAccessToken(eq(u), anyString(), eq(true), eq(SID), any());
         ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
         verify(refreshTokenRepository, org.mockito.Mockito.times(2)).save(saved.capture()); // old (revoked) + new
         assertThat(saved.getAllValues().stream().filter(t -> "new-refresh".equals(t.getToken()))
@@ -290,7 +314,7 @@ class AuthServiceSessionTest {
         verify(terminator).closeOtherLoginSessions(TENANT_ID, USER_ID, SID, List.of(other1, other2),
                 SessionCloseReason.PASSWORD_CHANGED);
         verify(terminator, never()).closeUserSessions(any(), any(), any());
-        verify(jwtService).issueAccessToken(eq(u), anyString(), anyBoolean(), eq(SID));
+        verify(jwtService).issueAccessToken(eq(u), anyString(), anyBoolean(), eq(SID), any());
         assertThat(savedRefreshToken().getValue().getSessionId()).isEqualTo(SID);
         verify(refreshTokenRepository).revokeAllByUserId(USER_ID);
     }
@@ -307,7 +331,7 @@ class AuthServiceSessionTest {
         authService.changePassword(USER_ID, TENANT_ID, new ChangePasswordRequest("OldPass1", "NewPass2"), ACCESS);
 
         ArgumentCaptor<UUID> sid = ArgumentCaptor.forClass(UUID.class);
-        verify(jwtService).issueAccessToken(eq(u), anyString(), anyBoolean(), sid.capture());
+        verify(jwtService).issueAccessToken(eq(u), anyString(), anyBoolean(), sid.capture(), any());
         assertThat(sid.getValue()).isNotNull();
         verify(terminator).closeOtherLoginSessions(eq(TENANT_ID), eq(USER_ID), eq(sid.getValue()), any(),
                 eq(SessionCloseReason.PASSWORD_CHANGED));
@@ -342,7 +366,7 @@ class AuthServiceSessionTest {
 
         authService.verifyMfa(USER_ID, new MfaVerifyRequest("123456"), ACCESS);
 
-        verify(jwtService).issueAccessToken(eq(u), anyString(), eq(true), eq(SID));
+        verify(jwtService).issueAccessToken(eq(u), anyString(), eq(true), eq(SID), any());
     }
 
     @Test

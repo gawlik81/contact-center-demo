@@ -53,6 +53,8 @@ public class JwtParser {
     public static final String CLAIM_ROLE      = "role";
     /** BE-249: identyfikator sesji logowania (rodziny refresh tokenów); opcjonalny. */
     public static final String CLAIM_SESSION_ID = "sid";
+    /** BE-347: present only on tokens of an unfinished login ({@link PendingAuth}); absent = full token. */
+    public static final String CLAIM_PENDING = PendingAuth.CLAIM;
 
     private final JwtProperties jwtProperties;
     private final ResourceLoader resourceLoader = new DefaultResourceLoader();
@@ -134,7 +136,14 @@ public class JwtParser {
             Instant issuedAt = claims.getIssuedAt() != null ? claims.getIssuedAt().toInstant() : null;
             UUID sessionId = extractOptionalUuid(claims, CLAIM_SESSION_ID);
 
-            return new JwtClaims(tenantId, userId, role, claims.getSubject(), expiry, issuedAt, sessionId);
+            PendingAuth pending;
+            try {
+                pending = PendingAuth.fromClaim(claims.get(CLAIM_PENDING, String.class));
+            } catch (IllegalArgumentException e) {
+                throw new JwtValidationException("Nieprawidłowa wartość claim '" + CLAIM_PENDING + "'");
+            }
+
+            return new JwtClaims(tenantId, userId, role, claims.getSubject(), expiry, issuedAt, sessionId, pending);
 
         } catch (ExpiredJwtException e) {
             log.debug("[JWT] Token wygasł: {}", e.getMessage());
@@ -261,6 +270,7 @@ public class JwtParser {
      * @param expiresAt czas wygaśnięcia tokenu z claim {@code exp} (może być null dla tokenów bez exp)
      * @param issuedAt  claim {@code iat} (sekundy; null gdy brak) - porównywany ze znacznikiem "unieważnione od" (BE-249)
      * @param sessionId claim {@code sid} = identyfikator sesji logowania/urządzenia (null dla tokenów sprzed BE-249)
+     * @param pending   claim {@code pending} (BE-347): krok niedokończonego logowania; null = token pełny
      */
     public record JwtClaims(
             UUID tenantId,
@@ -269,11 +279,18 @@ public class JwtParser {
             String subject,
             Instant expiresAt,
             Instant issuedAt,
-            UUID sessionId
+            UUID sessionId,
+            PendingAuth pending
     ) {
+        /** Claims without {@code pending} (a full token; tokens issued before BE-347, tests). */
+        public JwtClaims(UUID tenantId, UUID userId, String role, String subject, Instant expiresAt,
+                         Instant issuedAt, UUID sessionId) {
+            this(tenantId, userId, role, subject, expiresAt, issuedAt, sessionId, null);
+        }
+
         /** Claims without {@code iat}/{@code sid} (tokens issued before BE-249, tests). */
         public JwtClaims(UUID tenantId, UUID userId, String role, String subject, Instant expiresAt) {
-            this(tenantId, userId, role, subject, expiresAt, null, null);
+            this(tenantId, userId, role, subject, expiresAt, null, null, null);
         }
     }
 

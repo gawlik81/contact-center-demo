@@ -92,6 +92,7 @@ class AuthServiceTest {
     @Mock private TenantService tenantService;
     @Mock private PasswordEncoder       passwordEncoder;
     @Mock private LoginRateLimiter      loginRateLimiter;
+    @Mock private com.contactcenter.security.MfaAttemptLimiter mfaAttemptLimiter;
     @Mock private UserService           userService;
     @Mock private PendingLoginTracker   pendingLoginTracker;
     @Mock private com.contactcenter.domain.websocket.WebSocketSessionTerminator webSocketSessionTerminator;
@@ -108,11 +109,11 @@ class AuthServiceTest {
                 authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService,
                 passwordEncoder, loginRateLimiter, userService, pendingLoginTracker,
-                webSocketSessionTerminator, tenantStatusGate, meters
+                webSocketSessionTerminator, tenantStatusGate, meters, mfaAttemptLimiter
         );
 
         // Wspólne defaulty
-        when(jwtService.issueAccessToken(any(), anyString(), anyBoolean(), any())).thenReturn(ACCESS_TOKEN);
+        when(jwtService.issueAccessToken(any(), anyString(), anyBoolean(), any(), any())).thenReturn(ACCESS_TOKEN);
         when(jwtService.generateRefreshTokenValue()).thenReturn(REFRESH_TOKEN);
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
         when(tenantService.findTenantEntity(TENANT_ID)).thenReturn(Optional.of(buildTenant()));
@@ -258,7 +259,7 @@ class AuthServiceTest {
             when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(superAdmin));
             // Nadpisuje domyślny stub z @BeforeEach: anyString() NIE dopasowuje null –
             // SUPER_ADMIN nie ma tenantName (getTenantName() zwraca null).
-            when(jwtService.issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any())).thenReturn(ACCESS_TOKEN);
+            when(jwtService.issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any(), any())).thenReturn(ACCESS_TOKEN);
 
             LoginResponse response = authService.login(
                     new LoginRequest("", USER_EMAIL, PASSWORD), CLIENT_IP);
@@ -279,7 +280,7 @@ class AuthServiceTest {
 
             when(authenticationManager.authenticate(any())).thenReturn(auth);
             when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(superAdmin));
-            when(jwtService.issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any())).thenReturn(ACCESS_TOKEN);
+            when(jwtService.issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any(), any())).thenReturn(ACCESS_TOKEN);
 
             LoginResponse response = authService.login(
                     new LoginRequest(null, USER_EMAIL, PASSWORD), CLIENT_IP);
@@ -302,7 +303,7 @@ class AuthServiceTest {
             authService.login(new LoginRequest(null, USER_EMAIL, PASSWORD), CLIENT_IP);
 
             verify(tenantService, never()).findTenantEntity(any());
-            verify(jwtService).issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any());
+            verify(jwtService).issueAccessToken(eq(superAdmin), isNull(), anyBoolean(), any(), any());
         }
 
         @Test
@@ -388,7 +389,7 @@ class AuthServiceTest {
             authService.refresh(new RefreshRequest(REFRESH_TOKEN));
 
             // mfaVerified MUSI być false – refresh token nie zastępuje weryfikacji TOTP
-            verify(jwtService).issueAccessToken(any(), anyString(), eq(false), any());
+            verify(jwtService).issueAccessToken(any(), anyString(), eq(false), any(), any());
         }
 
         @Test
@@ -614,7 +615,7 @@ class AuthServiceTest {
                     new MfaVerifyRequest(VALID_CODE), ACCESS_TOKEN);
 
             assertThat(newToken).isEqualTo(ACCESS_TOKEN);
-            verify(jwtService).issueAccessToken(eq(user), anyString(), eq(true), any());
+            verify(jwtService).issueAccessToken(eq(user), anyString(), eq(true), any(), any());
         }
 
         @Test

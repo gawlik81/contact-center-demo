@@ -11,6 +11,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.lang.NonNull;
@@ -61,6 +62,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final UserDetailsServiceImpl userDetailsService;
     private final TokenRevocationService tokenRevocationService;
     private final TenantStatusGate tenantStatusGate;
+    private final ObjectMapper objectMapper;
+    private final UnauthorizedMetrics unauthorizedMetrics;
 
     @Override
     protected void doFilterInternal(
@@ -92,6 +95,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         String token = authHeader.substring(BEARER_PREFIX.length()).trim();
 
+        PendingAuth deniedPending = null;
         try {
             // Krok 1: Parsuj i waliduj token (podpis, exp, iss, claims)
             JwtClaims claims = jwtParser.parse(token);
@@ -123,18 +127,33 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     : UserDetailsServiceImpl.buildGlobalKey(claims.subject());
             UserDetails userDetails = userDetailsService.loadUserByUsername(userKey);
 
-            // Krok 4: Ustaw Authentication w SecurityContext
-            UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(
-                            userDetails,
-                            null, // credentials = null (token już zwalidowany)
-                            userDetails.getAuthorities()
-                    );
-            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-            SecurityContextHolder.getContext().setAuthentication(authentication);
+            // Krok 3b (BE-347): token niedokończonego logowania (claim "pending") otwiera tylko kroki kończące
+            // logowanie i logout; reszta = 403 z kodem (nie 401, bo klient odpowiedziałby odświeżeniem tokenu).
+            // Jedyne miejsce egzekwowania HTTP; STOMP CONNECT pilnuje WebSocketAuthInterceptor. Sprawdzenie PO
+            // blackliście/użytkowniku, więc unieważniony token nadal dostaje 401.
+            PendingAuth pending = claims.pending();
+            if (pending != null && !pending.allows(request.getMethod(), path)) {
+                unauthorizedMetrics.recordPendingDenied(pending);
+                log.debug("[JwtAuthFilter] Token niedokończonego logowania ({}) na niedozwolonej ścieżce: userId={}",
+                        pending, claims.userId());
+                deniedPending = pending;
+                // bez Authentication w SecurityContext; odpowiedź zapisuje kod PO bloku try (wyjątek I/O nie może
+                // zostać potraktowany jak awaria uwierzytelniania i puścić żądania dalej)
+            } else {
 
-            log.trace("[JwtAuthFilter] SecurityContext ustawiony: userId={}, tenantId={}, role={}",
-                    claims.userId(), claims.tenantId(), claims.role());
+                // Krok 4: Ustaw Authentication w SecurityContext
+                UsernamePasswordAuthenticationToken authentication =
+                        new UsernamePasswordAuthenticationToken(
+                                userDetails,
+                                null, // credentials = null (token już zwalidowany)
+                                userDetails.getAuthorities()
+                        );
+                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+
+                log.trace("[JwtAuthFilter] SecurityContext ustawiony: userId={}, tenantId={}, role={}",
+                        claims.userId(), claims.tenantId(), claims.role());
+            }
 
         } catch (JwtValidationException e) {
             // Nieprawidłowy/wygasły token – przepuszczamy bez SecurityContext
@@ -152,6 +171,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             log.warn("[JwtAuthFilter] Nieoczekiwany błąd podczas przetwarzania JWT: {}", e.getMessage());
         }
 
+        if (deniedPending != null) {
+            PendingAuthResponseWriter.write(response, objectMapper, deniedPending);
+            return;
+        }
         filterChain.doFilter(request, response);
     }
 

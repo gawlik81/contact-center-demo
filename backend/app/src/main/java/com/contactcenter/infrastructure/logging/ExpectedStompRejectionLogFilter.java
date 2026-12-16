@@ -33,7 +33,8 @@ public class ExpectedStompRejectionLogFilter extends TurboFilter {
         return format.endsWith(StompDestinationAuthorizationInterceptor.REJECTION_MESSAGE)
                 || format.endsWith(com.contactcenter.security.WebSocketAuthInterceptor.BLACKLISTED_MESSAGE)
                 || format.endsWith(com.contactcenter.security.WebSocketAuthInterceptor.UNVERIFIABLE_MESSAGE)
-                || format.endsWith(com.contactcenter.security.WebSocketAuthInterceptor.TENANT_INACTIVE_MESSAGE);
+                || format.endsWith(com.contactcenter.security.WebSocketAuthInterceptor.TENANT_INACTIVE_MESSAGE)
+                || format.endsWith(com.contactcenter.security.WebSocketAuthInterceptor.AUTH_INCOMPLETE_MESSAGE);
     }
 
     @Override

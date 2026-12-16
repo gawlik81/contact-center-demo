@@ -63,6 +63,8 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
     public static final String INVALID_TOKEN_MESSAGE = "Nieprawidłowy token JWT";
     public static final String UNVERIFIABLE_MESSAGE = "Nie można zweryfikować tokenu";
     public static final String TENANT_INACTIVE_MESSAGE = "Konto organizacji jest nieaktywne";
+    /** BE-347: constant {@code message} for a token of an unfinished login (the step is not revealed here). */
+    public static final String AUTH_INCOMPLETE_MESSAGE = "Logowanie nie zostało dokończone";
 
     /** BE-249: counter of rejected CONNECTs by error code (alert on a dead Redis independent of the logs). */
     public static final String METRIC_CONNECT_REJECTED = "ws.connect.rejected";
@@ -85,7 +87,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
     @jakarta.annotation.PostConstruct
     void registerRejectionCounters() {
         for (WsErrorCode code : new WsErrorCode[]{WsErrorCode.WS_TOKEN_MISSING, WsErrorCode.WS_TOKEN_EXPIRED,
-                WsErrorCode.WS_TOKEN_INVALID, WsErrorCode.WS_INTERNAL}) {
+                WsErrorCode.WS_TOKEN_INVALID, WsErrorCode.AUTH_INCOMPLETE, WsErrorCode.WS_INTERNAL}) {
             meters.counter(METRIC_CONNECT_REJECTED, "code", code.name());
         }
     }
@@ -127,6 +129,14 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
         // BE-233/BE-249: te same warunki co w JwtAuthFilter (HTTP) - blacklista, znacznik "unieważnione od", status
         // tenanta; po wylogowaniu/zamknięciu sesji ten sam (jeszcze ważny) token nie otwiera nowej sesji WS.
         checkNotRevoked(token, claims);
+
+        // BE-347: token niedokończonego logowania (TOTP / wymuszona zmiana hasła) nie otwiera sesji STOMP -
+        // ten sam warunek co w JwtAuthFilter (HTTP), ale tu nie ma "dozwolonych" ramek: sesja WS nie kończy logowania.
+        if (claims.pending() != null) {
+            log.debug("[WS-Auth] Token niedokończonego logowania ({}) - odrzucam połączenie: userId={}",
+                    claims.pending(), claims.userId());
+            throw rejected(WsErrorCode.AUTH_INCOMPLETE, AUTH_INCOMPLETE_MESSAGE, null);
+        }
 
         // Używamy ORYGINALNEGO, mutable accessora z wiadomości CONNECT.
         // Frames CONNECT przychodzące przez kanał wejściowy są zawsze mutable –

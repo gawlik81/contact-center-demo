@@ -999,9 +999,12 @@ publiczny):
 | `tenant_id` | UUID tenanta |
 | `tenant_name` | nazwa tenanta (do UI) |
 | `user_id` | UUID użytkownika |
-| `role` | `ADMIN` \| `SUPERVISOR` \| `AGENT` |
+| `role` | `SUPER_ADMIN` \| `ADMIN` \| `SUPERVISOR` \| `AGENT` (`SUPER_ADMIN` bez `tenant_id`/`tenant_name`) |
 | `email` | email (duplikat `sub`, do czytelności) |
-| `mfaVerified` | `true` po przejściu TOTP |
+| `jti` | BE-347: losowy identyfikator unikalny dla każdego tokenu (podpis RS256 jest deterministyczny, więc identyczne claimy w tej samej sekundzie dawały identyczny napis tokenu, który wpis blacklisty poprzedniego tokenu unieważniał) |
+| `sid` | identyfikator sesji logowania (rodzina refresh tokenów), stały po rotacji |
+| `mfaVerified` | `true` po przejściu TOTP (informacyjny: nic go nie egzekwuje) |
+| `pending` | BE-347: `MFA` \| `PASSWORD_CHANGE`, TYLKO na tokenie niedokończonego logowania; brak = token pełny |
 | `iss` | `jwt.issuer` (domyślnie `contact-center`) |
 | `exp` / `iat` | access token TTL = 900s (15 min) |
 
@@ -1024,8 +1027,44 @@ Przepływ:
 GET /api/auth/mfa/setup   → generateSecret() + generateQrCodeDataUri() (otpauth://)
                               użytkownik skanuje QR w Google Authenticator/Authy
 POST /api/auth/mfa/verify → verifyCode(secret, code, userId)
-                              sukces → JWT z mfaVerified=true
+                              sukces → JWT z mfaVerified=true (bez claimu pending)
 ```
+
+**Egzekwowanie (BE-347).** Login konta z MFA lub z `passwordResetRequired` zwraca token z claimem `pending`
+(`PendingAuth`): najpierw `PASSWORD_CHANGE`, potem `MFA`. Token `pending` otwiera wyłącznie: `MFA` -> `POST
+/api/auth/mfa/verify` i `POST /api/auth/logout`; `PASSWORD_CHANGE` -> `POST /api/auth/change-password` i `POST
+/api/auth/logout`. Każde inne żądanie uwierzytelnione dostaje **403** `application/problem+json` z polem `code` =
+`MFA_REQUIRED` / `PASSWORD_CHANGE_REQUIRED` (nie 401, żeby klient nie odświeżał tokenu). Egzekwuje to jedno miejsce,
+`JwtAuthFilter` (po sprawdzeniu blacklisty i użytkownika, więc unieważniony token nadal dostaje 401), a STOMP CONNECT
+`WebSocketAuthInterceptor` (kod `AUTH_INCOMPLETE`). Ścieżki publiczne (`/api/auth/login`, `/api/auth/refresh`, ...) nie
+sprawdzają tokenu. Konta bez MFA i bez wymuszonej zmiany hasła: tokeny bez claimu `pending`, zachowanie bez zmian.
+
+Stan TOTP żyje w rodzinie refresh tokenów (`refresh_token.mfa_verified`, V161): `mfa/verify` oznacza całą rodzinę
+(`sid` z tokenu pending), a każda rotacja dziedziczy flagę. `/refresh` rodziny niezweryfikowanej konta z MFA zwraca token
+`pending` i `mfaRequired=true`; konta z wymuszoną zmianą hasła - token `pending` i `passwordResetRequired=true`.
+`change-password` w sesji już zweryfikowanej nie żąda drugiego kodu (flaga przenoszona do nowej rodziny wierszy).
+
+Limit prób: `MfaAttemptLimiter` - 5 prób kodu na użytkownika na 15 min (Redis `rate:mfa:{userId}`, jedno atomowe
+wywołanie Lua zwracające też pozostały TTL), potem 429 z `Retry-After` = faktyczna liczba sekund do końca okna (ten sam
+kształt co limiter logowania); poprawny kod zeruje licznik. Jeśli administrator wymusił zmianę hasła po rozpoczęciu
+logowania, `mfa/verify` zwraca token PASSWORD_CHANGE-pending i `passwordResetRequired: true` w treści (poza tym pola nie
+ma). Wylogowanie sesji `pending` unieważnia rodzinę i token, ale nie zmienia statusu agenta ani znacznika oczekującego
+logowania użytkownika (logowanie się nie zakończyło).
+
+- **Zablokowanie użytkownika:** limit jest per użytkownik (per IP lub per sesja pozwoliłyby zgadywać bez ograniczeń przez
+  nowe logowania), więc każdy, kto zna hasło, może wyczerpać 5 prób i zablokować prawdziwego użytkownika w `mfa/verify`
+  na maks. 15 min (wielokrotnie); sesje już zweryfikowane działają dalej. Każda zablokowana próba zwiększa licznik
+  `security.mfa.attempts.blocked` (alert na utrzymującym się tempie) i daje WARN w logu.
+- **Eviction Redis:** wyeksmitowany klucz `rate:mfa:*` po cichu zeruje limit. Pliki compose używają `allkeys-lru`, które
+  może go usunąć (`volatile-*` też, bo klucze mają TTL; prefiks klucza niczego nie chroni, polityka jest globalna dla
+  instancji). Klucze bezpieczeństwa (`rate:*`, `mfa:used:*`, `jwt:blacklist:*`, znaczniki revoked-since) powinny leżeć na
+  instancji z `noeviction` (minimum: alert `evicted_keys > 0` i pamięć > 80%). BE-347 nie zmienia plików compose.
+- **Wdrożenie / rollback:** tokeny wystawione przed wdrożeniem nie mają claimu `pending` i nowa instancja akceptuje je do
+  wygaśnięcia (TTL 15 min); w trakcie rolling deploy stare instancje też przyjmują tokeny bez `pending`. Rollback otwiera
+  to okno ponownie (stary kod ignoruje `pending`, więc token pending staje się pełnym). Po wdrożeniu sesje kont z MFA
+  (istniejące wiersze mają `mfa_verified=false`) i użytkownicy z `password_reset_required` są pytani raz, przy najbliższym
+  refresh. Backend i frontend wdrażać razem (nowy backend ze starym frontendem uniemożliwia MFA-owcom dokończenie
+  logowania w webie).
 
 ### 2.4 Role i autoryzacja
 
@@ -1078,6 +1117,7 @@ głębokość, odporna na cykle); interceptory rzucają `StompRejectedException(
 | `WS_NO_SESSION` | SUBSCRIBE/SEND w sesji bez uwierzytelnionego principala (brak wcześniejszego poprawnego CONNECT) | `StompDestinationAuthorizationInterceptor` (`no_principal`) |
 | `WS_FORBIDDEN` | destynacja/komenda niedozwolona dla roli lub tenanta (pozostałe odrzucenia autoryzacji) | `StompDestinationAuthorizationInterceptor` |
 | `WS_INTERNAL` | każdy inny wyjątek; ramka ma ogólny `message` bez szczegółów wewnętrznych, przyczyna logowana na ERROR | `StompErrorCodeHandler` |
+| `AUTH_INCOMPLETE` | BE-347: token niedokończonego logowania (claim `pending`: TOTP albo wymuszona zmiana hasła); to NIE sygnał do odświeżenia tokenu ani pętli reconnect - klient najpierw kończy logowanie | `WebSocketAuthInterceptor` |
 
 Po każdej ramce ERROR sesja jest zamykana. Klient traktuje nieznany (przyszły) kod jak `WS_INTERNAL`.
 **Kod w `CloseStatus.reason` (BE-268, fallback dla zgubionej ramki ERROR):** zamknięcie po ramce ERROR ma status `1002`

@@ -173,28 +173,35 @@ public class AuthController {
         summary = "Weryfikacja kodu TOTP",
         description = "Weryfikuje 6-cyfrowy kod TOTP z aplikacji MFA. " +
                       "Przy pierwszym wywołaniu aktywuje MFA na koncie. " +
-                      "Zwraca nowy access token z claim mfaVerified=true.",
+                      "Zwraca nowy access token z claim mfaVerified=true; cała sesja logowania (rodzina refresh " +
+                      "tokenów) staje się zweryfikowana, więc kolejne /refresh nie żądają kodu (BE-347). " +
+                      "Limit: 5 błędnych kodów / 15 min / użytkownik.",
         responses = {
             @ApiResponse(responseCode = "200", description = "Kod TOTP prawidłowy"),
             @ApiResponse(responseCode = "400", description = "Nieprawidłowy format kodu"),
-            @ApiResponse(responseCode = "401", description = "Nieprawidłowy kod TOTP")
+            @ApiResponse(responseCode = "401", description = "Nieprawidłowy kod TOTP"),
+            @ApiResponse(responseCode = "429", description = "Zbyt wiele prób (Retry-After)")
         }
     )
-    public ResponseEntity<Map<String, String>> mfaVerify(
+    public ResponseEntity<Map<String, Object>> mfaVerify(
             @Valid @RequestBody MfaVerifyRequest request,
             @AuthenticationPrincipal AppUserDetails userDetails,
             HttpServletRequest httpRequest
     ) {
         String oldAccessToken = extractBearerToken(httpRequest);
-        String newAccessToken = authService.verifyMfa(
+        AuthService.MfaVerifyResult result = authService.verifyMfaWithResult(
                 userDetails.getUserId(),
                 request,
                 oldAccessToken
         );
-        return ResponseEntity.ok(Map.of(
-                "accessToken", newAccessToken,
-                "tokenType", "Bearer"
-        ));
+        // passwordResetRequired only when the token is PASSWORD_CHANGE-pending (absent otherwise)
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("accessToken", result.accessToken());
+        body.put("tokenType", "Bearer");
+        if (result.passwordResetRequired()) {
+            body.put("passwordResetRequired", true);
+        }
+        return ResponseEntity.ok(body);
     }
 
     // =========================================================================

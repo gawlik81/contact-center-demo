@@ -886,8 +886,11 @@ multi-tenancy (`TenantContext` ThreadLocal + DB session variable for RLS).
 | `sub`, `email` | user's email |
 | `tenant_id`, `tenant_name` | tenant UUID and display name |
 | `user_id` | user UUID |
-| `role` | `ADMIN` \| `SUPERVISOR` \| `AGENT` |
-| `mfaVerified` | `true` once TOTP has been completed |
+| `role` | `SUPER_ADMIN` \| `ADMIN` \| `SUPERVISOR` \| `AGENT` (`SUPER_ADMIN` has no `tenant_id`/`tenant_name`) |
+| `jti` | BE-347: random id, unique per token (RS256 signing is deterministic, so identical claims in the same second used to give an identical token string, which a blacklist entry of the previous token would then revoke) |
+| `sid` | login session id (refresh-token family), stable across rotation |
+| `mfaVerified` | `true` once TOTP has been completed (informational, not enforced) |
+| `pending` | BE-347: `MFA` \| `PASSWORD_CHANGE`, present ONLY on tokens of an unfinished login; absent = full token |
 | `iss` | `jwt.issuer` (default `contact-center`) |
 | `exp`/`iat` | access token TTL = 900s (15 min) |
 
@@ -900,7 +903,33 @@ multi-tenancy (`TenantContext` ThreadLocal + DB session variable for RLS).
 - **MFA (TOTP, RFC 6238):** `MfaService` — SHA1, 6 digits, 30s period, ±1 step tolerance.
   Replay protection via `mfa:used:{userId}:{code}` in Redis (TTL 90s). Flow:
   `GET /api/auth/mfa/setup` (generates secret + QR code) -> user scans in an authenticator
-  app -> `POST /api/auth/mfa/verify` -> JWT reissued with `mfaVerified=true`.
+  app -> `POST /api/auth/mfa/verify` -> JWT reissued with `mfaVerified=true` (no `pending`).
+- **Enforcement (BE-347):** login of an MFA account or one with a forced password change returns a token carrying
+  `pending` (password change first, then MFA). Such a token opens only `mfa/verify` / `change-password` (per step) and
+  `logout`; any other authenticated request gets **403** `application/problem+json` with `code` =
+  `MFA_REQUIRED` / `PASSWORD_CHANGE_REQUIRED` (not 401, so clients do not loop on refresh). One gate, `JwtAuthFilter`;
+  STOMP CONNECT is refused with `AUTH_INCOMPLETE`. TOTP state is kept per refresh-token family
+  (`refresh_token.mfa_verified`): `mfa/verify` marks the family, rotation inherits it, `/refresh` of an unverified family
+  of an MFA account returns a pending token with `mfaRequired=true`. `mfa/verify` allows 5 codes per user per 15 min
+  (Redis, one atomic Lua call), then 429 with `Retry-After` = the real remaining seconds of the window. If an
+  administrator forced a password change after the login started, `mfa/verify` returns a PASSWORD_CHANGE-pending token
+  and `passwordResetRequired: true` in the body (absent otherwise). A logout with a pending token revokes the family
+  and blacklists the token, but changes neither the agent status nor the user's pending-login marker.
+  - **Lockout trade-off:** the limit is per user (per IP or per session would allow unlimited guessing through new
+    logins), so anyone who knows the password can burn the 5 attempts and block the real user from `mfa/verify` for up to
+    15 minutes, repeatedly. Sessions already verified are unaffected. Every blocked attempt increments
+    `security.mfa.attempts.blocked` (alert on a sustained rate); there is also a WARN log.
+  - **Redis eviction:** the counter (`rate:mfa:*`) lives in Redis; an evicted key silently resets the budget. The
+    compose files use `allkeys-lru`, which can evict it (a `volatile-*` policy can too, the keys carry a TTL, and a key
+    prefix cannot protect anything because the policy is instance-wide). Ops must run the security keys (`rate:*`,
+    `mfa:used:*`, `jwt:blacklist:*`, revoked-since markers) on an instance with `noeviction` (or at least alert on
+    `evicted_keys > 0` and memory above 80%). Not changed in the compose files by BE-347.
+- **Rollout / rollback (BE-347):** tokens issued before the rollout have no `pending` claim and are accepted by a new
+  instance until they expire (access TTL 15 min); during a rolling deploy old instances also accept tokens without
+  `pending`. A rollback reopens that window (old code ignores `pending`, so a pending token becomes a full token). After
+  the deploy, sessions of MFA accounts (existing refresh-token rows have `mfa_verified=false`) and users with
+  `password_reset_required` are asked once, at their next refresh. Deploy backend and frontend together: a new backend
+  with an old frontend leaves MFA users unable to complete the web login.
 
 ### 6.3 Authorization (RBAC)
 
@@ -958,6 +987,7 @@ chain (`MessageDeliveryException` -> ... -> `StompRejectedException`, bounded de
 | `WS_NO_SESSION` | SUBSCRIBE/SEND on a session without an authenticated principal (no prior valid CONNECT) | `StompDestinationAuthorizationInterceptor` (`no_principal`) |
 | `WS_FORBIDDEN` | destination/command not allowed for the role or tenant (all other authorization rejections) | `StompDestinationAuthorizationInterceptor` |
 | `WS_INTERNAL` | any other exception; the frame carries a generic `message` with no internal details, the cause is logged on ERROR | `StompErrorCodeHandler` |
+| `AUTH_INCOMPLETE` | BE-347: token of an unfinished login (`pending` claim: TOTP or forced password change still to do); NOT a signal to refresh the token or reconnect in a loop | `WebSocketAuthInterceptor` |
 
 The session is closed after every ERROR frame. Unknown future codes must be treated by clients like `WS_INTERNAL`.
 Notes: `WS_TOKEN_EXPIRED` is raised only at CONNECT/STOMP (a token expiring during an open session produces no ERROR);

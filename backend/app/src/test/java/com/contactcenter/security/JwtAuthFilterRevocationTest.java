@@ -52,7 +52,9 @@ class JwtAuthFilterRevocationTest {
         userDetailsService = mock(UserDetailsServiceImpl.class);
         revocation = mock(TokenRevocationService.class);
         gate = mock(TenantStatusGate.class);
-        filter = new JwtAuthFilter(jwtParser, blacklist, userDetailsService, revocation, gate);
+        filter = new JwtAuthFilter(jwtParser, blacklist, userDetailsService, revocation, gate,
+                new tools.jackson.databind.json.JsonMapper(),
+                new UnauthorizedMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         when(jwtParser.parse("tok")).thenReturn(new JwtClaims(TENANT, USER, "AGENT", "a@t.com",
                 IAT.plusSeconds(900), IAT, SID));
         UserDetails details = mock(UserDetails.class);

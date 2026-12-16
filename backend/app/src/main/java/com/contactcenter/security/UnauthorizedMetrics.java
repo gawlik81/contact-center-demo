@@ -51,6 +51,9 @@ public class UnauthorizedMetrics {
         return e.isExpired() ? Reason.EXPIRED : Reason.INVALID_TOKEN;
     }
 
+    /** BE-347: counter of requests refused because the token belongs to an unfinished login (tag {@code code}). */
+    public static final String PENDING_DENIED_METER = "security.pending_auth.denied";
+
     private final MeterRegistry meters;
 
     public UnauthorizedMetrics(MeterRegistry meters) {
@@ -59,6 +62,11 @@ public class UnauthorizedMetrics {
 
     public void record(Reason reason) {
         meters.counter(METER_NAME, "reason", reason.tag()).increment();
+    }
+
+    /** BE-347: a pending token hit an endpoint it may not use (403, not 401). Tag = fixed {@link PendingAuth} code. */
+    public void recordPendingDenied(PendingAuth pending) {
+        meters.counter(PENDING_DENIED_METER, "code", pending.errorCode()).increment();
     }
 
     /** Zapamiętuje przyczynę na żądaniu; odczytuje ją {@link UnauthorizedEntryPoint}. */

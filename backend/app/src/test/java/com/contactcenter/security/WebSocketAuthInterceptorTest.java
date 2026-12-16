@@ -667,4 +667,40 @@ class WebSocketAuthInterceptorTest {
             assertThat(rejectedCount(WsErrorCode.WS_INTERNAL)).isZero();
         }
     }
+
+    @Nested
+    @DisplayName("BE-347: token niedokończonego logowania (claim pending)")
+    class PendingTokenTest {
+
+        @Test
+        @DisplayName("CONNECT z tokenem pending (MFA / zmiana hasła) -> AUTH_INCOMPLETE, brak rejestracji sesji, licznik")
+        void pendingTokenIsRejectedWithAuthIncomplete() {
+            for (PendingAuth pending : PendingAuth.values()) {
+                org.mockito.Mockito.lenient().when(jwtParser.parse("pending.jwt")).thenReturn(new JwtClaims(TENANT_ID,
+                        USER_ID, ROLE, "user@test.com", Instant.parse("2030-01-01T00:00:00Z"), null, null, pending));
+
+                assertThatThrownBy(() -> interceptor.preSend(buildConnectMessage("Bearer pending.jwt", null), channel))
+                        .isInstanceOfSatisfying(StompRejectedException.class, e -> {
+                            assertThat(e.getCode()).isEqualTo(WsErrorCode.AUTH_INCOMPLETE);
+                            assertThat(e.getMessage()).isEqualTo(WebSocketAuthInterceptor.AUTH_INCOMPLETE_MESSAGE);
+                        });
+            }
+
+            verifyNoInteractions(sessionRegistry);
+            assertThat(rejectedCount(WsErrorCode.AUTH_INCOMPLETE)).isEqualTo(PendingAuth.values().length);
+        }
+
+        @Test
+        @DisplayName("unieważniony token pending nadal dostaje WS_TOKEN_INVALID (kolejność: unieważnienie przed AUTH_INCOMPLETE)")
+        void revokedPendingTokenKeepsTheRevokedCode() {
+            org.mockito.Mockito.lenient().when(jwtParser.parse("pending.jwt")).thenReturn(new JwtClaims(TENANT_ID,
+                    USER_ID, ROLE, "user@test.com", Instant.parse("2030-01-01T00:00:00Z"), null, null,
+                    PendingAuth.MFA));
+            when(tokenBlacklistService.isBlacklisted("pending.jwt")).thenReturn(true);
+
+            assertThatThrownBy(() -> interceptor.preSend(buildConnectMessage("Bearer pending.jwt", null), channel))
+                    .isInstanceOfSatisfying(StompRejectedException.class,
+                            e -> assertThat(e.getCode()).isEqualTo(WsErrorCode.WS_TOKEN_INVALID));
+        }
+    }
 }

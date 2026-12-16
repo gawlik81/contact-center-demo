@@ -74,6 +74,35 @@ class JwtServiceTest {
     // =========================================================================
 
     @Nested
+    @DisplayName("issueAccessToken() - pending i jti (BE-347)")
+    class PendingAndTokenId {
+
+        @Test
+        @DisplayName("claim pending tylko na tokenie niedokończonego logowania; parser go odczytuje, brak = null")
+        void pendingClaimRoundTrip() {
+            UUID sid = UUID.randomUUID();
+
+            assertThat(jwtParser.parse(jwtService.issueAccessToken(buildUser(), "T", false, sid, PendingAuth.MFA))
+                    .pending()).isEqualTo(PendingAuth.MFA);
+            assertThat(jwtParser.parse(jwtService.issueAccessToken(buildUser(), "T", false, sid,
+                    PendingAuth.PASSWORD_CHANGE)).pending()).isEqualTo(PendingAuth.PASSWORD_CHANGE);
+            assertThat(jwtParser.parse(jwtService.issueAccessToken(buildUser(), "T", true, sid, null)).pending())
+                    .isNull();
+            assertThat(jwtParser.parse(jwtService.issueAccessToken(buildUser(), "T", true, sid)).pending()).isNull();
+        }
+
+        @Test
+        @DisplayName("dwa tokeny o tych samych claimach w tej samej sekundzie to RÓŻNE napisy (jti): re-emisja po blackliście")
+        void tokensWithTheSameClaimsAreDistinct() {
+            UUID sid = UUID.randomUUID();
+            AppUser user = buildUser();
+
+            assertThat(jwtService.issueAccessToken(user, "T", true, sid))
+                    .isNotEqualTo(jwtService.issueAccessToken(user, "T", true, sid));
+        }
+    }
+
+    @Nested
     @DisplayName("issueAccessToken() - sid i iat (BE-249)")
     class SessionIdAndIssuedAt {
 

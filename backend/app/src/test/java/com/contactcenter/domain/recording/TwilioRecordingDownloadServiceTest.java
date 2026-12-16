@@ -176,6 +176,7 @@ class TwilioRecordingDownloadServiceTest {
             when(recordingService.buildS3Key(tenantId, contactId, null)).thenReturn(expectedKey);
             when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
                     .thenReturn(PutObjectResponse.builder().build());
+            when(recordingService.saveRecordingUrlToContact(any(), any(), any())).thenReturn(true);
 
             // Act
             service.downloadAndStoreSync(recordingUrl, recordingSid, contactId, tenantId);
@@ -195,6 +196,46 @@ class TwilioRecordingDownloadServiceTest {
                     any(UUID.class), any(UUID.class), keyCaptor.capture());
             assertThat(keyCaptor.getValue()).isEqualTo(expectedKey);
         }
+    }
+
+    // =========================================================================
+    // BE-314 – kontakt zanonimizowany (pełny przebieg na prawdziwej bazie: Be314LateRecording…IntegrationTest)
+    // =========================================================================
+
+    @Test
+    @DisplayName("BE-314: kontakt zanonimizowany – nic nie jest pobierane ani uploadowane")
+    void anonymisedContactIsSkippedBeforeDownload() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID contactId = UUID.randomUUID();
+        when(contactService.isContactAnonymized(contactId, tenantId)).thenReturn(true);
+
+        service.downloadAndStoreSync("http://localhost:" + serverPort + "/RE1.mp3", "RE1", contactId, tenantId);
+
+        org.mockito.Mockito.verifyNoInteractions(s3Client, recordingService);
+    }
+
+    @Test
+    @DisplayName("BE-314: zapis recording_url odrzucony (anonimizacja w trakcie) – wysłany obiekt S3 usunięty, bez powiadomienia")
+    void rejectedWriteDeletesUploadedObject() throws Exception {
+        byte[] audio = "FAKE".getBytes(StandardCharsets.UTF_8);
+        httpServer.createContext("/2010-04-01/Accounts/ACtest/Recordings/RE1.mp3", exchange -> {
+            exchange.sendResponseHeaders(200, audio.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(audio);
+            }
+        });
+        httpServer.start();
+        UUID tenantId = UUID.randomUUID();
+        UUID contactId = UUID.randomUUID();
+        when(recordingService.buildS3Key(tenantId, contactId, null)).thenReturn("k/1.mp3");
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenReturn(PutObjectResponse.builder().build());
+        when(recordingService.saveRecordingUrlToContact(contactId, tenantId, "k/1.mp3")).thenReturn(false);
+
+        service.downloadAndStoreSync("http://localhost:" + serverPort + "/2010-04-01/Accounts/ACtest/Recordings/RE1.mp3", "RE1", contactId, tenantId);
+
+        verify(recordingService).deleteOrphanedObject(contactId, "k/1.mp3");
+        verify(recordingService, org.mockito.Mockito.never()).notifyRecordingReady(any(), any());
     }
 
     // =========================================================================
@@ -282,6 +323,7 @@ class TwilioRecordingDownloadServiceTest {
         var strict = new TwilioRecordingDownloadServiceImpl(
                 new TwilioMediaAccess(twilioProperties, tenantTwilioConfigService),
                 s3Properties, s3Client, recordingService, java.util.Optional.empty());
+        strict.setContactService(contactService);
 
         assertThatThrownBy(() -> strict.downloadAndStoreSync(
                 "http://localhost:" + serverPort + "/RE1.mp3", "RE1", UUID.randomUUID(), UUID.randomUUID()))

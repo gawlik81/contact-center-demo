@@ -160,6 +160,7 @@ class EmailMessageIngestionIntegrationTest {
         encryption = new EmailEncryptionServiceImpl(TEST_KEY);
         storage = mock(EmailAttachmentStorageService.class);
         contactService = mock(ContactService.class);
+        when(contactService.updateRecordingUrl(any(), any(), any())).thenReturn(true);
         customerService = mock(CustomerService.class);
         emlService = mock(EmailEmlService.class);
         when(emlService.generateAndUpload(any(), any(), any())).thenReturn("eml/be134.eml");

@@ -94,6 +94,7 @@ class EmailFollowUpJoiner {
      */
     private void archiveEmlAfterJoin(EmailMessage saved, UUID contactId, UUID tenantId) {
         String key = null;
+        boolean anonymised = false;
         try {
             key = emailEmlService.generateAndUploadForMessage(saved, contactId, tenantId);
             if (emailMessageRepository.updateEmlS3Key(saved.getId(), saved.getMessageAt(), tenantId, key)) {
@@ -102,6 +103,9 @@ class EmailFollowUpJoiner {
             }
             log.error("[EmailFollowUp] Klucz EML nie został zapisany (0 wierszy) - usuwam wgrany obiekt: "
                     + "contactId={}, messageId={}", contactId, saved.getId());
+            // BE-314: the usual reason of a rejected write is an anonymisation that came in; a failed delete is then
+            // reported with the GDPR_ORPHAN_S3_OBJECT marker and a counter, not only logged.
+            anonymised = contactService.isContactAnonymized(contactId, tenantId);
         } catch (Exception e) {
             log.error("[EmailFollowUp] Nie udało się zarchiwizować EML follow-upu (join pozostaje ważny): "
                     + "contactId={}, messageId={}, error={}", contactId, saved.getId(), e.getMessage(), e);
@@ -109,7 +113,11 @@ class EmailFollowUpJoiner {
         if (key != null) {
             // Object uploaded but not referenced from the row: best-effort removal so no orphan stays in S3.
             try {
-                emailEmlService.deleteQuietly(key);
+                if (anonymised) {
+                    emailEmlService.deleteOrphaned(contactId, key);
+                } else {
+                    emailEmlService.deleteQuietly(key);
+                }
             } catch (Exception e) {
                 log.error("[EmailFollowUp] Nie udało się usunąć osieroconego EML: messageId={}, error={}",
                         saved.getId(), e.getMessage());

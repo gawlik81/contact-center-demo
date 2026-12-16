@@ -61,6 +61,15 @@ class ContactTranscriptionSaveIfAbsentIntegrationTest {
         TenantContext.clear();
         superJdbc.update("DELETE FROM contact_transcription WHERE tenant_id IN "
                 + "(SELECT tenant_id FROM tenant WHERE name LIKE 'Tenant BE-307 %')");
+        PostgresTestDatabase.purgeContactsOfTenantsNamed(superJdbc, "Tenant BE-307 %");
+    }
+
+    /** BE-314: the transcript is written only for an existing, not anonymised contact. */
+    private static UUID insertContact(UUID tenant) {
+        UUID id = UUID.randomUUID();
+        superJdbc.update("INSERT INTO contact (contact_id, tenant_id, channel, direction, status, started_at) "
+                + "VALUES (?, ?, 'PHONE', 'INBOUND', 'COMPLETED', now())", id, tenant);
+        return id;
     }
 
     private static int rows(UUID contact) {
@@ -72,7 +81,7 @@ class ContactTranscriptionSaveIfAbsentIntegrationTest {
     @DisplayName("ponowna dostawa nie tworzy duplikatu i nie przeslania pozniejszej transkrypcji nagrania")
     void redelivery() {
         UUID tenant = PostgresTestDatabase.insertTenant(superJdbc, "Tenant BE-307 " + UUID.randomUUID());
-        UUID contact = UUID.randomUUID();
+        UUID contact = insertContact(tenant);
         Instant started = Instant.now().minus(10, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MICROS);
         TenantContext.setTenantId(tenant);
         repository.save(contact, tenant, "nagranie konsultanta", "pl");
@@ -102,7 +111,7 @@ class ContactTranscriptionSaveIfAbsentIntegrationTest {
     @DisplayName("rownolegle dostawy: dokladnie jeden wiersz")
     void concurrent() throws Exception {
         UUID tenant = PostgresTestDatabase.insertTenant(superJdbc, "Tenant BE-307 " + UUID.randomUUID());
-        UUID contact = UUID.randomUUID();
+        UUID contact = insertContact(tenant);
         Instant started = Instant.now().truncatedTo(ChronoUnit.MICROS);
         ExecutorService executor = Executors.newFixedThreadPool(4);
         try {

@@ -9,12 +9,14 @@ import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.infrastructure.config.S3Properties;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.TenantContext;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
@@ -59,6 +61,10 @@ class RecordingServiceImpl implements RecordingService {
      */
     @Autowired(required = false)
     private TwilioProperties twilioProperties;
+
+    /** Counter of compensations that failed (BE-314); null in a bare context. */
+    @Autowired(required = false)
+    private MeterRegistry meterRegistry;
 
     /**
      * ContactService – wstrzykiwany przez setter z {@code @Lazy} aby uniknąć
@@ -148,15 +154,31 @@ class RecordingServiceImpl implements RecordingService {
         }
 
         try {
+            // BE-314: an anonymised contact must not get a recording back; checked before the upload (the write
+            // below is conditional as well, for an anonymisation that comes in between).
+            if (isAnonymized(contactId, tenantId)) {
+                log.warn("[Recording] Kontakt zanonimizowany – nagranie pominięte: contactId={}, callId={}",
+                        contactId, event.getCallId());
+                return;
+            }
+
             String s3Key = buildS3Key(tenantId, contactId, event.getTimestamp());
             uploadToS3(s3Key, audioFile);
 
             // Wątek RabbitMQ listener nie przechodzi przez TenantFilter – ustawiamy kontekst ręcznie
+            boolean saved;
             TenantContext.setTenantId(tenantId);
             try {
-                contactService.updateRecordingUrl(contactId, tenantId, s3Key);
+                saved = contactService.updateRecordingUrl(contactId, tenantId, s3Key);
             } finally {
                 TenantContext.clear();
+            }
+            if (!saved) {
+                // Anonymised while uploading: the object is already in S3 and no row points at it.
+                log.warn("[Recording] Kontakt zanonimizowany w trakcie uploadu – usuwam obiekt S3: contactId={}, "
+                        + "s3Key={}", contactId, s3Key);
+                deleteOrphanedObject(contactId, s3Key);
+                return;
             }
             notifyRecordingReady(contactId, tenantId);
 
@@ -169,17 +191,34 @@ class RecordingServiceImpl implements RecordingService {
         }
     }
 
+    private boolean isAnonymized(UUID contactId, UUID tenantId) {
+        UUID previousTenantId = TenantContext.getTenantIdOrNull();
+        TenantContext.setTenantId(tenantId);
+        try {
+            return contactService.isContactAnonymized(contactId, tenantId);
+        } finally {
+            if (previousTenantId != null) {
+                TenantContext.setTenantId(previousTenantId);
+            } else {
+                TenantContext.clear();
+            }
+        }
+    }
+
     // =========================================================================
     // Zapis URL nagrania do kontaktu (używane przez TwilioRecordingDownloadService)
     // =========================================================================
 
     @Override
-    public void saveRecordingUrlToContact(UUID contactId, UUID tenantId, String s3Key) {
+    public boolean saveRecordingUrlToContact(UUID contactId, UUID tenantId, String s3Key) {
         UUID previousTenantId = TenantContext.getTenantIdOrNull();
         TenantContext.setTenantId(tenantId);
         try {
-            contactService.updateRecordingUrl(contactId, tenantId, s3Key);
-            log.info("[Recording] Zapisano recording_url w DB: contactId={}, s3Key={}", contactId, s3Key);
+            boolean saved = contactService.updateRecordingUrl(contactId, tenantId, s3Key);
+            if (saved) {
+                log.info("[Recording] Zapisano recording_url w DB: contactId={}, s3Key={}", contactId, s3Key);
+            }
+            return saved;
         } finally {
             if (previousTenantId != null) {
                 TenantContext.setTenantId(previousTenantId);
@@ -305,6 +344,19 @@ class RecordingServiceImpl implements RecordingService {
 
     @Override
     public void deleteFromS3(String s3Key) {
+        tryDelete(s3Key);
+        // No throw on failure – the retention job should continue with the remaining files
+    }
+
+    @Override
+    public void deleteOrphanedObject(UUID contactId, String s3Key) {
+        if (!tryDelete(s3Key)) {
+            GdprOrphanS3Object.report(meterRegistry, contactId, s3Key, "recording");
+        }
+    }
+
+    /** Any SDK failure (S3 error as well as a network one) is a failed delete, never an exception. */
+    private boolean tryDelete(String s3Key) {
         try {
             DeleteObjectRequest deleteRequest = DeleteObjectRequest.builder()
                     .bucket(s3Properties.getBucket())
@@ -314,10 +366,11 @@ class RecordingServiceImpl implements RecordingService {
             s3Client.deleteObject(deleteRequest);
 
             log.info("[Recording] Usunięto plik S3: key={}", s3Key);
+            return true;
 
-        } catch (S3Exception e) {
+        } catch (SdkException e) {
             log.error("[Recording] Błąd usuwania pliku S3: key={}, error={}", s3Key, e.getMessage(), e);
-            // Nie rzucamy – job retencji powinien kontynuować dla pozostałych plików
+            return false;
         }
     }
 

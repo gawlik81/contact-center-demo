@@ -149,6 +149,14 @@ public class Contact {
     @Builder.Default
     private Map<String, Object> channelMetadata = new HashMap<>();
 
+    /**
+     * Set by the {@code anonymize_customer} DB function (BE-314) when the contact's data subject is anonymised;
+     * null otherwise. Read-only for the application: it is never set from the API or any Java code, and neither
+     * inserted nor updated through JPA. A late recording, transcript or Call SID must not be written once it is set.
+     */
+    @Column(name = "anonymized_at", insertable = false, updatable = false)
+    private Instant anonymizedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

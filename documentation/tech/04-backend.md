@@ -651,6 +651,23 @@ Pakiet: `com.contactcenter.domain.recording`.
 Konferencje Twilio (`TwilioWebhookController` → `/recording`) wywołują
 `TwilioRecordingDownloadService` po zakończeniu nagrywania.
 
+**RODO – spóźnione nagranie po anonimizacji (BE-314).** Sygnałem „kontakt zanonimizowany” jest wyłącznie
+`contact.anonymized_at IS NOT NULL` (ustawiane przez funkcję `anonymize_customer` dla wszystkich kontaktów podmiotu);
+puste `channel_metadata` ani `customer.is_deleted` nie są wiarygodne. Po ustawieniu znacznika kontakt nie dostaje
+z powrotem nagrania, transkryptu ani `sip_call_id`:
+
+- `downloadAndStoreSync` i `RecordingServiceImpl#onCallHangup` sprawdzają znacznik PRZED pobraniem i uploadem
+  (pominięcie logowane z `contactId`, bez treści); zapis `recording_url` to `UPDATE … AND anonymized_at IS NULL`
+  zwracający liczbę wierszy – gdy 0 (anonimizacja w trakcie), wysłany już obiekt S3 jest usuwany;
+- zapis transkryptu (Whisper i post-call ElevenLabs) w jednej transakcji najpierw bierze `SELECT … FOR SHARE` wiersza
+  kontaktu z `anonymized_at IS NULL`; `anonymize_customer` aktualizuje ten sam wiersz jako pierwszą mutację, więc blokada
+  serializuje oba zapisy (wygrywa anonimizacja → nic nie wstawiamy; wygrywa zapis → anonimizacja usuwa wstawiony wiersz
+  kolejną instrukcją);
+- `backfillCallSidInMetadata` ma warunek `anonymized_at IS NULL` w UPDATE;
+- `ElevenLabsPostCallService` używa tego samego znacznika (`Contact#getAnonymizedAt`).
+
+Pole `Contact.anonymizedAt` jest tylko do odczytu (`insertable/updatable = false`) – nigdy nie ustawia go kod aplikacji.
+
 ---
 
 ### 1.17 reports

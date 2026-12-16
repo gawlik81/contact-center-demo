@@ -239,6 +239,56 @@ class ContactHandoverDataIntegrationTest {
     }
 
     @Test
+    @DisplayName("BE-314: kontakt ze znacznikiem anonymized_at (takze bez customer_id) nie dostaje danych przekazania")
+    void markerBlocksCaptureWithoutCustomerLink() {
+        UUID byIdentifier = UUID.randomUUID();
+        superJdbc.update("INSERT INTO contact (contact_id, tenant_id, agent_id, channel, direction, status, "
+                + "remote_address, started_at, anonymized_at) "
+                + "VALUES (?, ?, ?, 'PHONE', 'INBOUND', 'QUEUED', NULL, now(), now())", byIdentifier, tenant, agent);
+
+        service.capture(tenant, byIdentifier, data(SECRET, Map.of(), Map.of()));
+
+        assertThat(rows()).isZero();
+        service.capture(tenant, contact, data(SECRET, Map.of(), Map.of()));
+        assertThat(rows()).as("a contact without the marker still gets its data").isOne();
+    }
+
+    @Test
+    @DisplayName("BE-314: upsert danych przekazania bierze FOR SHARE wiersza kontaktu (czeka na transakcje trzymajaca go)")
+    void captureShareLocksTheContactRow() throws Exception {
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (java.sql.Connection holder = superPool.getConnection()) {
+            holder.setAutoCommit(false);
+            int holderPid;
+            try (var st = holder.createStatement()) {
+                var rs = st.executeQuery("SELECT pg_backend_pid()");
+                rs.next();
+                holderPid = rs.getInt(1);
+                st.execute("SELECT 1 FROM contact WHERE contact_id = '" + contact + "' FOR UPDATE");
+            }
+            java.util.concurrent.Future<?> capture = executor.submit(
+                    () -> service.capture(tenant, contact, data(SECRET, Map.of(), Map.of())));
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+            boolean blocked = false;
+            while (!blocked && System.nanoTime() < deadline) {
+                blocked = Boolean.TRUE.equals(superJdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                        + "WHERE datname = current_database() AND ? = ANY(pg_blocking_pids(pid)))", Boolean.class,
+                        holderPid));
+                if (!blocked) {
+                    Thread.sleep(50);
+                }
+            }
+            assertThat(blocked).as("capture waits for the lock on the contact row").isTrue();
+            assertThat(capture.isDone()).isFalse();
+            holder.commit();
+            capture.get(15, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(rows()).isOne();
+    }
+
+    @Test
     @DisplayName("retencja TRANSCRIPTS: usuwa stare partiami, zostawia nowsze i dane innego tenanta")
     void transcriptRetention() {
         UUID oldOne = insertContact(agent, null);

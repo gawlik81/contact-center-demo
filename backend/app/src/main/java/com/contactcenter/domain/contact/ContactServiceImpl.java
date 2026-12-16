@@ -1884,8 +1884,14 @@ class ContactServiceImpl implements ContactService {
 
     @Override
     @Transactional
-    public void updateRecordingUrl(UUID contactId, UUID tenantId, String recordingUrl) {
-        contactRepository.updateRecordingUrl(contactId, tenantId, recordingUrl);
+    public boolean updateRecordingUrl(UUID contactId, UUID tenantId, String recordingUrl) {
+        return contactRepository.updateRecordingUrl(contactId, tenantId, recordingUrl);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isContactAnonymized(UUID contactId, UUID tenantId) {
+        return contactRepository.isAnonymized(contactId, tenantId);
     }
 
     @Override
@@ -2160,8 +2166,8 @@ class ContactServiceImpl implements ContactService {
 
     @Override
     @Transactional
-    public void saveTranscription(UUID contactId, UUID tenantId, String content, String language) {
-        contactTranscriptionRepository.save(contactId, tenantId, content, language);
+    public boolean saveTranscription(UUID contactId, UUID tenantId, String content, String language) {
+        return contactTranscriptionRepository.save(contactId, tenantId, content, language);
     }
 
     @Override

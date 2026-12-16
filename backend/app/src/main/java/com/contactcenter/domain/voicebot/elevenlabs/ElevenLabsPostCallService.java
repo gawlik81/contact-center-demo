@@ -142,9 +142,10 @@ public class ElevenLabsPostCallService {
             log.warn("[ElevenLabs] post-call ignored: contact not found: contactId={}", session.contactId());
             return;
         }
-        // anonymize_customer deletes the transcripts and empties channel_metadata; a call contact otherwise always
-        // has at least its CallSid there. A redelivery must not bring the conversation back.
-        if (contact.getChannelMetadata() == null || contact.getChannelMetadata().isEmpty()) {
+        // anonymize_customer deletes the transcripts and sets contact.anonymized_at (BE-314: an explicit marker; empty
+        // channel_metadata is not reliable, a late StatusCallback or a PATCH could fill it again). A redelivery must
+        // not bring the conversation back; the transcript write below is conditional on the same marker as well.
+        if (contact.getAnonymizedAt() != null) {
             log.warn("[ElevenLabs] post-call ignored: contact is anonymised: contactId={}", session.contactId());
             return;
         }

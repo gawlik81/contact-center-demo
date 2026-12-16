@@ -287,6 +287,8 @@ class EmailMessageRepository extends TenantAwareRepository {
      *
      * <p>Native UPDATE by the FULL key {@code (message_id, message_at)} (partition pruning) plus
      * {@code tenant_id}. Touches only {@code eml_s3_key}; never {@code contact.recording_url}.
+     * BE-314: writes nothing when the message's contact is anonymised (the caller then deletes the object); the
+     * contact row is share-locked first, so the check is atomic against anonymize_customer.
      *
      * @return true when exactly one row was updated
      */
@@ -294,6 +296,29 @@ class EmailMessageRepository extends TenantAwareRepository {
         assertSameTenant(tenantId, messageId);
         setTenantContextInDb();
         requireStorableMessageAt(messageAt);
+        // BE-314: share-lock the message's contact row first (lock order contact -> email_message, as in
+        // anonymize_customer, which updates contact before email_message). The anonymiser then either finished before
+        // (anonymised flag seen here, nothing written) or waits for this transaction and afterwards clears the key
+        // we write; a check without a lock would leave a window for an orphaned object.
+        @SuppressWarnings("unchecked")
+        List<Boolean> anonymised = em.createNativeQuery("""
+                SELECT c.anonymized_at IS NOT NULL
+                  FROM contact c
+                 WHERE c.tenant_id  = CAST(:tenantId AS uuid)
+                   AND c.contact_id = (SELECT m.contact_id FROM email_message m
+                                        WHERE m.tenant_id  = CAST(:tenantId AS uuid)
+                                          AND m.message_id = CAST(:messageId AS uuid)
+                                          AND m.message_at = CAST(:messageAt AS timestamptz))
+                   FOR SHARE OF c
+                """)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("messageId", messageId.toString())
+                .setParameter("messageAt", messageAt)
+                .getResultList();
+        if (!anonymised.isEmpty() && Boolean.TRUE.equals(anonymised.get(0))) {
+            log.warn("[EmailMessageRepo] eml_s3_key pominięty (kontakt zanonimizowany): messageId={}", messageId);
+            return false;
+        }
         int updated = em.createNativeQuery("""
                 UPDATE email_message
                    SET eml_s3_key = CAST(:emlS3Key AS text)

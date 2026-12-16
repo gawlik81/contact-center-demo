@@ -226,6 +226,17 @@ class UserServiceImpl implements UserService {
              fetchOldValueMethod = "getUser", entityIdParamIndex = 0)
     @Override
     public UserResponse updateUser(UUID userId, UpdateUserRequest request, UUID tenantId) {
+        // BE-373: MFA is not changed through PATCH (the old branch cleared only the flag, kept mfa_secret and left the
+        // sessions open). Reset: POST /api/auth/mfa/reset/{userId}; enabling: /api/auth/mfa/setup + /verify. A non-null
+        // value is refused loudly (not ignored) and BEFORE the user is loaded, so the field cannot be used to probe
+        // ids. SUPERVISOR keeps 403 ahead of 400 (he may touch skills only).
+        if (request.mfaEnabled() != null) {
+            if ("SUPERVISOR".equalsIgnoreCase(TenantContext.getUserRole())) {
+                throw new AccessDeniedException("Supervisor może modyfikować wyłącznie pole skills");
+            }
+            throw new MfaFieldNotSupportedException();
+        }
+
         AppUser user = findUserOrThrow(userId, tenantId);
 
         if ("SUPERVISOR".equalsIgnoreCase(TenantContext.getUserRole())) {
@@ -233,7 +244,7 @@ class UserServiceImpl implements UserService {
                 throw new AccessDeniedException(
                         "Supervisor może modyfikować wyłącznie skille agentów");
             }
-            if (request.firstName() != null || request.lastName() != null || request.mfaEnabled() != null) {
+            if (request.firstName() != null || request.lastName() != null) {
                 throw new AccessDeniedException(
                         "Supervisor może modyfikować wyłącznie pole skills");
             }
@@ -247,10 +258,6 @@ class UserServiceImpl implements UserService {
         }
         if (request.skills() != null) {
             user.setSkills(new ArrayList<>(request.skills()));
-        }
-        if (request.mfaEnabled() != null && !request.mfaEnabled()) {
-            // Pozwalamy wyłączyć MFA (włączenie przez /auth/mfa/setup)
-            user.setMfaEnabled(false);
         }
 
         AppUser saved = appUserRepository.save(user);

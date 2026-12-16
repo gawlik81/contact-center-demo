@@ -8570,3 +8570,81 @@ Scope: uncommitted worktree `gdpr`. Tests run in the foreground (`ContactHandove
 
 ### Summary
 4.5/5 - the must-fix and all should-fix items are closed and the 84 targeted tests pass; one narrow non-atomic window remains on the follow-up EML pointer (`updateEmlS3Key` without a contact lock) plus a missing alert marker on that path.
+
+## Review: BE-373 — 2026-12-16
+
+Scope: reset MFA by an administrator (`POST /api/auth/mfa/reset/{userId}`), `GET /api/users/me` for SUPER_ADMIN, PATCH `mfaEnabled` -> 400. Files: `AuthController`, `AuthService(Impl)`, `MfaResetConflictException`, `GlobalExceptionHandler`, `UserController`, `UserServiceImpl`, `UpdateUserRequest`, `SessionCloseReason`, `04-backend.md`, tests `AuthServiceResetMfaTest`, `MfaResetE2ETest`, `UserServiceTest`. Ran `AuthServiceResetMfaTest` + `UserServiceTest`: green. `MfaResetE2ETest` (Testcontainers) was not run.
+
+### Must-fix
+_None identified._ The access matrix is correct (see Positive).
+
+### Should-fix
+- **AuthServiceImpl.java:817 (+ WebSocketSessionTerminator contract)** Access-token invalidation is best-effort and asynchronous: the revoked-since marker is written on an executor after commit, and a Redis failure is only logged. For a "lost device" reset this means a stolen, already-verified access token (`mfaVerified=true`) can stay valid up to its TTL if Redis is down, and for a few ms to 1 s regardless. Refresh tokens are revoked synchronously in the DB, so the exposure is bounded by the access TTL. Fix: document this explicitly in `04-backend.md` ("best effort, bounded by access-token TTL"), and consider raising the marker synchronously (or failing the reset with 503) for this security operation; at minimum add a metric/alert on marker-write failure.
+- **AuthServiceImpl.java:~776-820 (race reset vs `verifyMfaWithResult`)** `verifyMfaWithResult` loads the user (enabled=true, secret present), does not write the entity (uses `enableMfa`/`markMfaVerifiedBySessionId` bulk updates) and issues a new `mfaVerified=true` access token. If it interleaves with a committed reset, the target gets a fresh verified token AFTER the reset (iat is not < marker within the same second; no OCC conflict because the entity is not saved). The window is small and impact bounded by access TTL, but it is exactly the scenario the reviewer was asked about. Fix: re-check `mfa_enabled`/secret atomically in the verify path before issuing a token (e.g. `findById` with `PESSIMISTIC_WRITE` in verify, or a conditional bulk update returning row count), or lock the target row (`SELECT ... FOR UPDATE`) in `resetMfa`. Add a test that interleaves the two (even a deterministic one with a latch).
+- **Race reset vs `mfa/setup`/`mfa/verify` of a target in setup:** verified safe, not a defect. A target mid-setup has `mfa_enabled=false`, so reset returns 409 `MFA_NOT_ENABLED` and leaves the half-configured secret untouched; a target with MFA on cannot call setup (409). Note, however, that the secret of a mid-setup target survives an admin "reset" attempt (the UI says "nothing to reset"); acceptable, but mention it in the OpenAPI text so admins know the user can simply re-run setup.
+- **AuthServiceImpl.java:779-790 (existence oracle)** `findById` is not tenant-scoped: an ADMIN gets 422 for a non-existent id and 403 for an id that exists in another tenant/SUPER_ADMIN. Same behaviour as `forcePasswordReset` (so consistent), and ids are UUIDs, but it is a cross-tenant existence oracle. Consider returning the same code for "missing" and "out of scope" for ADMIN (contract-compatible: 403 for both), or at least log it as accepted risk.
+- **AuthServiceImpl.java:781-790 (audit of refused attempts)** `@Audited` only fires on success; a refused cross-tenant / SUPER_ADMIN-target attempt (the security-relevant event) is only a `log.warn` with no requestId guarantee and no audit row. Add an explicit audit/security event for the 403 branches.
+- **UserServiceImpl.java:246 (+ tests)** The 400 for `mfaEnabled` is thrown after the SUPERVISOR check and after loading the user; a SUPERVISOR sending `mfaEnabled` gets 403 (fine), ADMIN gets 400. Use the project's usual exception (`BusinessValidationException`, mapped by `GlobalExceptionHandler`) instead of `ResponseStatusException` if the handler would otherwise render a different problem+json shape (the only other use is line 114, so this is consistent but untyped), and move the check before `findUserOrThrow` so a nonexistent user cannot be probed with the field. Also this is a behavioural break for any external client that previously sent `mfaEnabled:false`; call it out in the release notes.
+
+### Nit
+- **AuthServiceImpl.java:810** `mfaAttemptLimiter.reset(targetUserId)` runs inside the transaction before commit; on rollback the limiter is already cleared. Harmless (it only relaxes the target's own counter) but better after commit or in `afterCommit`.
+- **UserController.java:156** `getTenantIdOrNull()` makes a null tenant of a non-SUPER_ADMIN fall into `(id, tenant_id IS NULL)`; it cannot leak data (PK lookup, a tenant user's row has a non-null tenant), but make intent explicit: branch on `TenantContext` role == SUPER_ADMIN, otherwise `getTenantId()` (throws). Verify with a test that two SUPER_ADMIN accounts each get their own row from `/me` (current E2E checks only id/email of the caller, which is sufficient for ownership but not for the "foreign NULL-tenant row" claim).
+- **MfaResetE2ETest.java:441** `Thread.sleep(1100)` sidesteps the 1 s revoked-since resolution, so the test proves nothing about same-second tokens (documented gap, but then the claim "access tokens issued before the reset are rejected" is only true for older-than-1 s tokens). Add one assertion documenting the same-second behaviour, or fix the resolution (compare `iat <= marker` with marker = reset instant floor, accepting that a token issued in the same second after the reset is rejected and must refresh).
+- **MfaResetE2ETest (582 lines, ws polling loops up to 10 s)** heavy but valuable; extract helpers (`account`, `reset`) to a shared support class if more MFA E2E tests are added (FE-204/205).
+- **AuthServiceResetMfaTest** verifies order via Mockito `InOrder`, good, but there is no test for `ObjectOptimisticLockingFailureException` (two admins resetting concurrently: second gets the generic 409 from the handler at GlobalExceptionHandler:379, not `MFA_NOT_ENABLED`). Acceptable, add a line to the docs.
+- **04-backend.md** Section on reset is accurate and matches the code; add the 403-vs-422 oracle note and the "best-effort access token invalidation" caveat above.
+
+### Positive Observations
+- Access control matches the contract: `@PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")` plus in-service tenant scoping; a SUPER_ADMIN target has `tenant_id NULL` so `Objects.equals` against the ADMIN's tenant correctly denies it, and `callerTenantId == null` for a non-SUPER_ADMIN is denied (fail closed). Self-reset is checked after scope, so no info leak.
+- Pending (BE-347) tokens cannot reach the endpoint (default deny, covered by `pendingTokenCannotReset`).
+- Correct order `revokeAllByUserId` (clearAutomatically) -> mutate -> save, with the reason documented; `@Version` on `AppUser` gives optimistic locking against concurrent resets.
+- No secret in logs (log lines carry ids/role only), `@ToString` excludes `mfaSecret`, `MfaResetResult` has no secret field, audit `new_value` contains `{userId, tenantId, role, mfaEnabled:false}`; the SUPER_ADMIN audit-tenant gap is closed by putting the target tenant in `new_value`.
+- Machine-readable 409 `code` via a dedicated exception + handler; `/me` for SUPER_ADMIN uses a PK lookup so no foreign `tenant_id IS NULL` row can be returned. OpenAPI annotations are complete and consistent with `04-backend.md`.
+- E2E covers the full matrix (role x tenant x target x self), session invalidation incl. a live STOMP session, audit row and secret absence, and PATCH regression.
+
+### Summary
+4/5 — the access-control and ordering are right and well tested; the open items are the best-effort/async access-token invalidation, an unguarded reset-vs-verify race window, and missing audit of refused attempts.
+
+---
+
+## Re-review: BE-373 — 2026-12-16
+
+Scope: poprawki po pierwszym review (blokada wiersza reset/verify, metryka odmów, `MfaFieldNotSupportedException`, `afterCommit` dla limitera, `getMe` dla SUPER_ADMIN, `no-store` na `/mfa/setup`, dokumentacja). Uruchomione: `MfaResetE2ETest` (19), `AuthServiceResetMfaTest` (8), `MfaEnforcementE2ETest` (17) - zielone.
+
+### Status punktów z pierwszego review
+- Should-fix: best-effort unieważnianie access tokenów - ZAMKNIĘTE (opis + metryka `ws.session.control.async.rejected` w `04-backend.md`, świadoma decyzja).
+- Should-fix: wyścig reset vs `verifyMfaWithResult` - ZAMKNIĘTE w kodzie (`lockByIdForUpdate` przed odczytem w obu ścieżkach, żadna encja nie jest wcześniej w kontekście persystencji, `open-in-view=false`). Brak testu współbieżnego (patrz niżej).
+- Should-fix: audyt odmów 403 - ZAMKNIĘTE (licznik `security.mfa.reset.denied{reason}` + WARN z samymi id; test E2E loguje oba powody).
+- Should-fix: 400 dla `mfaEnabled` po wczytaniu użytkownika - ZAMKNIĘTE (`MfaFieldNotSupportedException` przed `findUserOrThrow`; SUPERVISOR nadal 403 przed 400).
+- Wyrocznia 403/422 - ZAMKNIĘTE jako świadoma decyzja, opisana w kontrolerze i `04-backend.md`.
+- Nit: `mfaAttemptLimiter.reset` w `afterCommit` - ZAMKNIĘTE (z fallbackiem bez synchronizacji).
+- Nit: `getMe` i tenant null - ZAMKNIĘTE (jawne rozgałęzienie po roli, test z dwoma kontami SUPER_ADMIN w `MfaResetE2ETest`).
+- Nit: `Cache-Control: no-store` + `Pragma` na `/mfa/setup` - ZAMKNIĘTE (asercja w E2E).
+- Nit: brak testu OCC - nieaktualne (blokada serializuje; drugi reset dostaje 409 `MFA_NOT_ENABLED`).
+- Nit: `Thread.sleep(1100)` w E2E (same-second gap) - OTWARTE, bez zmian, udokumentowane.
+
+### Analiza blokady `FOR UPDATE` (pytanie główne)
+- **Tryb blokady.** `PESSIMISTIC_WRITE` na PostgreSQL w Hibernate 7.2.25 generuje `FOR NO KEY UPDATE` (potwierdzone w bytecode `PostgreSQLDialect#getForUpdateString`), a nie `FOR UPDATE`. To kluczowe: nie koliduje z `FOR KEY SHARE`, które FK `refresh_token.user_id -> app_user` zakłada przy każdym INSERT-cie refresh tokenu. Gdyby to był prawdziwy `FOR UPDATE`, powstałby cykl: `refresh()` trzyma starą linię `refresh_token` (UPDATE) i czeka na KEY SHARE na `app_user`, a reset/verify trzyma `app_user` i czeka na tę linię (`revokeAllByUserId` / `markMfaVerifiedBySessionId`). Przy `NO KEY UPDATE` tego cyklu nie ma. `login`/`refresh` nie blokują się na verify/reset.
+- **Kolejność blokad.** resetMfa i verify: `app_user` -> `refresh_token`. `changePassword`: tak samo. `forcePasswordReset`: `refresh_token` -> `app_user` (odwrotnie, `revokeAllByUserId` przed `save`). Konkurencja `forcePasswordReset` z `resetMfa`/verify na tym samym koncie może się zakleszczyć (PG zabija jedną transakcję po ~1 s, klient dostaje 500). Ta para istniała już wcześniej z `changePassword`, więc to nie regresja, ale okno się poszerzyło.
+- **Redis pod blokadą.** Limiter `checkAndIncrement` jest przed blokadą (dobrze). Pod blokadą w verify: `mfaService.verifyCode` (Redis replay), `mfaAttemptLimiter.reset`, `blacklistAccessToken`, `pendingLoginTracker.consume` i podpis RS256. Timeout Lettuce 2 s, więc przy awarii Redisa blokada trzyma do kilku sekund. Blokuje to tylko inne UPDATE-y tego jednego wiersza `app_user` (status agenta, edycja admina, reset), a verify jest ograniczony do 5 prób / 15 min. Wcześniej wiersz i tak był blokowany przez `recordLogin`, więc wzrost jest ograniczony. Akceptowalne.
+- **Regresja:** nie znaleziono; wszystkie trzy zestawy testów zielone.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### Nowe ustalenia
+- **Should-fix (niski): `AuthServiceImpl#forcePasswordReset` (~l.768-773) - odwrócona kolejność blokad względem resetMfa/verify.** Zamień na `lockByIdForUpdate` jako pierwszy krok (jak w resetMfa); usuwa także starą parę z `changePassword`. Bez tego zakleszczenie jest możliwe, choć rzadkie (admin robi force-reset w tej samej sekundzie, w której cel weryfikuje TOTP).
+- **Should-fix (niski): brak testu współbieżnego wyścigu reset x verify.** `AuthServiceResetMfaTest` sprawdza tylko kolejność wywołań (`InOrder`), a E2E tylko sekwencję "reset, potem verify -> 409". Test z dwoma wątkami (verify trzyma blokadę, reset czeka, verify commit, reset commit; potem asercja, że token wydany przed resetem jest odrzucany) dowiódłby, że blokada działa w PG. Obecnie poprawność opiera się na lekturze kodu.
+- **Nit: Javadoc `AppUserRepository#lockByIdForUpdate` i `04-backend.md` (l.1072-1075) mówią `SELECT ... FOR UPDATE`.** Faktycznie jest `FOR NO KEY UPDATE`, i właśnie to uzasadnia brak kolizji z FK. Popraw opis i dopisz zdanie o KEY SHARE, żeby nikt nie "naprawił" tego na natywne `FOR UPDATE` (to wprowadziłoby deadlock opisany wyżej). Uzasadnienie "FOR SHARE vs upgrade" pozostaje prawdziwe.
+- **Nit (do FE-204/205): PATCH z `mfaEnabled != null` daje teraz 400 także od ADMIN-a.** `admin-user.model.ts` i `user.model.ts` nadal mają pole `mfaEnabled`; potwierdź, że formularze edycji nie wysyłają go w PATCH (inaczej edycja imienia zacznie zwracać 400).
+- **Nit: same-second marker (iat vs revoked-since)** - token `mfaVerified=true` wydany przez verify tuż przed resetem w tej samej sekundzie może przeżyć do końca TTL. Ograniczone TTL i opisane; bez zmian.
+
+### ✅ Positive Observations
+- Zamknięcie okna wyścigu bez zmiany modelu zapisu: blokada przed odczytem, kolejność `app_user` -> `refresh_token` zgodna z `changePassword`.
+- Odmowy 403 mają metrykę o niskiej kardynalności (`reason`) i log bez PII (same UUID-y, brak e-maila i sekretu).
+- Limiter przed blokadą wiersza, więc ataki brute-force na TOTP nie mnożą czasu trzymania blokady.
+- `resetMfaAttemptsAfterCommit` z bezpiecznym fallbackiem; rollback nie rozluźnia limitu.
+- Sprawdzenie SUPERVISOR 403 przed 400 zachowane i przetestowane; E2E nadal pokrywa HTTP + STOMP.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5): wszystkie punkty z pierwszego review zamknięte, blokada bezpieczna (`FOR NO KEY UPDATE`, brak deadlocku z FK ani refresh), bez must-fix; zostają niski priorytet `forcePasswordReset` (odwrócona kolejność blokad), brak testu współbieżnego i poprawka opisu `FOR UPDATE` w dokumentacji.

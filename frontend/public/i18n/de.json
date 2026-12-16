@@ -221,7 +221,8 @@
     "themeLight": "Helles Design",
     "themeAuto": "Automatisches Design",
     "themeDark": "Dunkles Design",
-    "roleAria": "Rolle: {{ role }}"
+    "roleAria": "Rolle: {{ role }}",
+    "accountSecurity": "Kontosicherheit"
   },
   "role": {
     "superAdmin": "Hauptadministrator",
@@ -3517,5 +3518,49 @@
       "botDisabled": "Der Voicebot ist ausgeschaltet: Gespräche gehen an Ihre Mitarbeiter.",
       "updatedAt": "Stand {{time}}. Tage werden nach UTC gezählt."
     }
+  },
+  "account": {
+    "security": {
+      "title": "Kontosicherheit",
+      "mfaTitle": "Zwei-Faktor-Authentifizierung (MFA)",
+      "statusOn": "Aktiv",
+      "statusOff": "Nicht aktiv",
+      "disabledIntro": "Bei der Anmeldung geben Sie neben dem Passwort einen Einmalcode aus einer Authenticator-App auf Ihrem Smartphone ein, z. B. Google Authenticator, Microsoft Authenticator oder Authy.",
+      "enable": "MFA aktivieren",
+      "starting": "Wird vorbereitet…",
+      "setupTitle": "Authenticator-App einrichten",
+      "step1Title": "Konto zur App hinzufügen",
+      "step1Text": "Scannen Sie den QR-Code in der Authenticator-App oder geben Sie den Schlüssel manuell ein.",
+      "qrAlt": "QR-Code zum Hinzufügen des Kontos in einer Authenticator-App. Wenn Sie ihn nicht scannen können, nutzen Sie den Schlüssel daneben.",
+      "manualLabel": "Schlüssel zur manuellen Eingabe",
+      "manualHint": "Wählen Sie in der App die Eingabe eines Schlüssels und den zeitbasierten Typ (TOTP). Geben Sie diesen Schlüssel an niemanden weiter.",
+      "copy": "Schlüssel kopieren",
+      "copied": "Schlüssel in die Zwischenablage kopiert.",
+      "copyFailed": "Kopieren nicht möglich. Markieren Sie den Schlüssel und kopieren Sie ihn manuell.",
+      "step2Title": "Mit einem Code aus der App bestätigen",
+      "activate": "MFA aktivieren",
+      "activated": "MFA wurde aktiviert.",
+      "activatedDetail": "MFA ist aktiv. Bei der nächsten Anmeldung geben Sie einen Code aus der App ein.",
+      "enabledIntro": "MFA ist für Ihr Konto aktiv. Bei der Anmeldung geben Sie einen Code aus Ihrer Authenticator-App ein.",
+      "disableInfo": "MFA kann nicht selbst deaktiviert werden. Wenn Sie den Zugriff auf Ihre Authenticator-App verloren haben, bitten Sie einen Administrator, Ihre MFA zurückzusetzen.",
+      "alreadyEnabled": "MFA ist für dieses Konto bereits aktiv.",
+      "errors": {
+        "loadFailed": "Der MFA-Status konnte nicht geprüft werden. Bitte versuchen Sie es erneut.",
+        "setupFailed": "Die MFA-Einrichtung konnte nicht gestartet werden. Bitte versuchen Sie es erneut."
+      }
+    }
+  },
+  "mfaReset": {
+    "action": "MFA zurücksetzen",
+    "actionFor": "MFA von {{ name }} zurücksetzen",
+    "confirm": "MFA für {{ name }} ({{ email }}) zurücksetzen? Der Benutzer wird auf allen Geräten abgemeldet und muss MFA bei der nächsten Anmeldung neu einrichten.",
+    "confirmLabel": "MFA zurücksetzen",
+    "cancelLabel": "Abbrechen",
+    "success": "Die MFA von {{ name }} wurde zurückgesetzt.",
+    "notEnabled": "{{ name }} hat keine aktive MFA mehr. Die Liste wurde aktualisiert.",
+    "self": "Sie können die MFA Ihres eigenen Kontos nicht zurücksetzen.",
+    "forbidden": "Keine Berechtigung, die MFA dieses Benutzers zurückzusetzen.",
+    "notFound": "Benutzer nicht gefunden. Aktualisieren Sie die Liste.",
+    "error": "MFA konnte nicht zurückgesetzt werden. Bitte versuchen Sie es erneut."
   }
 }

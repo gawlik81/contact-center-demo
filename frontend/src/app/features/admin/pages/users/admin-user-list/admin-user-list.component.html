@@ -1,6 +1,6 @@
 <div class="user-list">
   <div class="user-list__header">
-    <h1 class="user-list__title">{{ 'admin.userList.title' | transloco }}</h1>
+    <h1 class="user-list__title" tabindex="-1">{{ 'admin.userList.title' | transloco }}</h1>
     <button
       class="btn btn-primary"
       type="button"
@@ -69,7 +69,7 @@
           </thead>
           <tbody>
             @for (user of users(); track user.id) {
-              <tr class="user-row">
+              <tr class="user-row" [attr.data-user-id]="user.id">
                 <td class="user-tenant">
                   <span class="tenant-badge">{{ getTenantName(user.tenantId) }}</span>
                 </td>
@@ -168,6 +168,33 @@
                         />
                       </svg>
                     </button>
+                    @if (canResetMfa(user)) {
+                      <button
+                        class="btn btn-icon btn-force-reset"
+                        type="button"
+                        [disabled]="mfaResettingId() !== null"
+                        (click)="openMfaReset(user)"
+                        [attr.aria-label]="
+                          'mfaReset.actionFor' | transloco: { name: user.firstName + ' ' + user.lastName }
+                        "
+                        [title]="'mfaReset.action' | transloco"
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          width="16"
+                          height="16"
+                          aria-hidden="true"
+                        >
+                          <path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z" />
+                          <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" />
+                        </svg>
+                      </button>
+                    }
                     <button
                       class="btn btn-icon btn-delete"
                       type="button"
@@ -350,4 +377,16 @@
     </div>
   </dialog>
   <div class="confirm-dialog-backdrop" (click)="closeForceResetModal()" aria-hidden="true"></div>
+}
+
+<!-- Reset MFA confirmation (FE-205) -->
+@if (mfaResetUser(); as resetUser) {
+  <app-confirm-dialog
+    [message]="mfaResetMessage(resetUser)"
+    [confirmLabel]="'mfaReset.confirmLabel' | transloco"
+    [cancelLabel]="'mfaReset.cancelLabel' | transloco"
+    [danger]="true"
+    (confirmed)="confirmMfaReset()"
+    (cancelled)="cancelMfaReset()"
+  />
 }

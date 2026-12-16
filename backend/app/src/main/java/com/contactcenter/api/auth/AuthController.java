@@ -17,6 +17,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -39,7 +40,8 @@ import java.util.UUID;
  *   <li>{@code GET  /api/auth/mfa/setup}           – generowanie TOTP secret + QR code</li>
  *   <li>{@code POST /api/auth/mfa/verify}          – weryfikacja kodu TOTP</li>
  *   <li>{@code POST /api/auth/change-password}     – zmiana hasła (wymaga JWT)</li>
- *   <li>{@code POST /api/auth/force-reset/{userId}} – wymuszenie zmiany hasła (ADMIN/SUPERVISOR)</li>
+ *   <li>{@code POST /api/auth/force-reset/{userId}} – wymuszenie zmiany hasła (SUPER_ADMIN/ADMIN)</li>
+ *   <li>{@code POST /api/auth/mfa/reset/{userId}}  – reset MFA użytkownika (SUPER_ADMIN/ADMIN, BE-373)</li>
  * </ul>
  */
 @Slf4j
@@ -150,7 +152,8 @@ public class AuthController {
     @Operation(
         summary = "Inicjalizacja MFA",
         description = "Generuje TOTP secret i URI QR code do zeskanowania w Google Authenticator. " +
-                      "Po zeskanowaniu QR kodu wywołaj POST /api/auth/mfa/verify aby aktywować MFA.",
+                      "Po zeskanowaniu QR kodu wywołaj POST /api/auth/mfa/verify aby aktywować MFA. " +
+                      "qrCodeUri to data URI PNG. Odpowiedź zawiera sekret TOTP: Cache-Control: no-store.",
         responses = {
             @ApiResponse(responseCode = "200", description = "Secret i QR code wygenerowane"),
             @ApiResponse(responseCode = "409", description = "MFA już aktywne"),
@@ -164,7 +167,12 @@ public class AuthController {
                 userDetails.getUserId(),
                 userDetails.getEmail()
         );
-        return ResponseEntity.ok(response);
+        // The body carries the TOTP secret and its QR code: never stored by a browser or a proxy. Set explicitly, not
+        // left to the Spring Security default header writer (that one is a global setting that could be turned off).
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(response);
     }
 
     @PostMapping("/mfa/verify")
@@ -264,6 +272,55 @@ public class AuthController {
     ) {
         authService.forcePasswordReset(
                 userId,
+                userDetails.getTenantId(),
+                userDetails.getRole()
+        );
+        return ResponseEntity.noContent().build();
+    }
+
+    // =========================================================================
+    // Reset MFA (SUPER_ADMIN / ADMIN) - BE-373
+    // =========================================================================
+
+    @PostMapping("/mfa/reset/{userId}")
+    @SecurityRequirement(name = "Bearer Authentication")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN')")
+    @Operation(
+        summary = "Zresetuj MFA użytkownika",
+        description = "Wyłącza MFA wskazanego użytkownika (utrata urządzenia): mfa_enabled=false, usuwa sekret TOTP, " +
+                      "unieważnia wszystkie jego refresh tokeny, access tokeny wystawione przed resetem i sesje " +
+                      "WebSocket. Użytkownik skonfiguruje MFA ponownie przez GET /api/auth/mfa/setup + " +
+                      "POST /api/auth/mfa/verify. Audyt: USER_MFA_RESET (bez sekretu). " +
+                      "SUPER_ADMIN resetuje dowolnego użytkownika; ADMIN wyłącznie użytkowników własnego tenanta " +
+                      "(konto SUPER_ADMIN i obcy tenant: 403). SUPERVISOR i AGENT: 403. " +
+                      "Operacja NIE jest idempotentna: konto bez aktywnego MFA daje 409 MFA_NOT_ENABLED " +
+                      "(klient odświeża stan), a reset własnego MFA 409 MFA_RESET_SELF. Użytkownik w trakcie " +
+                      "konfiguracji (mfa_enabled=false, sekret zapisany przez /mfa/setup) też dostaje 409 " +
+                      "MFA_NOT_ENABLED: nie ma czego resetować, a on sam może po prostu powtórzyć setup " +
+                      "(nowy sekret nadpisuje stary). " +
+                      "Zakres sprawdzany jest po znalezieniu użytkownika (jak w force-reset): nieistniejący id daje " +
+                      "422, a istniejący poza zakresem ADMIN-a (obcy tenant, konto SUPER_ADMIN) 403, więc " +
+                      "odpowiedź ujawnia istnienie identyfikatora (UUID, świadomie zaakceptowane, spójne z " +
+                      "force-reset). Odmowy 403 są liczone (security.mfa.reset.denied) i logowane. " +
+                      "Równoległe resety tego samego konta są serializowane blokadą wiersza: drugi dostaje 409 " +
+                      "MFA_NOT_ENABLED. " +
+                      "Kody 409 w polu problem+json 'code'. Token niedokończonego logowania (pending) nie ma " +
+                      "dostępu do tego endpointu.",
+        responses = {
+            @ApiResponse(responseCode = "204", description = "MFA zresetowane, sesje użytkownika unieważnione"),
+            @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
+            @ApiResponse(responseCode = "403", description = "Brak uprawnień, obcy tenant lub konto SUPER_ADMIN (dla ADMIN)"),
+            @ApiResponse(responseCode = "409", description = "code=MFA_RESET_SELF (własne konto) lub code=MFA_NOT_ENABLED"),
+            @ApiResponse(responseCode = "422", description = "Użytkownik nie istnieje")
+        }
+    )
+    public ResponseEntity<Void> resetMfa(
+            @PathVariable UUID userId,
+            @AuthenticationPrincipal AppUserDetails userDetails
+    ) {
+        authService.resetMfa(
+                userId,
+                userDetails.getUserId(),
                 userDetails.getTenantId(),
                 userDetails.getRole()
         );

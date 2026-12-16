@@ -221,7 +221,8 @@
     "themeLight": "Light theme",
     "themeAuto": "Automatic theme",
     "themeDark": "Dark theme",
-    "roleAria": "Role: {{ role }}"
+    "roleAria": "Role: {{ role }}",
+    "accountSecurity": "Account security"
   },
   "role": {
     "superAdmin": "Super Admin",
@@ -3517,5 +3518,49 @@
       "botDisabled": "The voicebot is turned off: calls go to your agents.",
       "updatedAt": "As of {{time}}. Days are counted in UTC."
     }
+  },
+  "account": {
+    "security": {
+      "title": "Account security",
+      "mfaTitle": "Two-step verification (MFA)",
+      "statusOn": "On",
+      "statusOff": "Off",
+      "disabledIntro": "When you sign in, besides your password you will enter a one-time code from an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or Authy.",
+      "enable": "Turn on MFA",
+      "starting": "Preparing…",
+      "setupTitle": "Set up your authenticator app",
+      "step1Title": "Add the account to the app",
+      "step1Text": "Scan the QR code in your authenticator app, or type the key in by hand.",
+      "qrAlt": "QR code for adding the account to an authenticator app. If you cannot scan it, use the key next to it.",
+      "manualLabel": "Key for manual entry",
+      "manualHint": "In the app choose to enter a key and the time-based (TOTP) type. Do not share this key with anyone.",
+      "copy": "Copy key",
+      "copied": "Key copied to the clipboard.",
+      "copyFailed": "Could not copy. Select the key and copy it by hand.",
+      "step2Title": "Confirm with a code from the app",
+      "activate": "Activate MFA",
+      "activated": "MFA has been turned on.",
+      "activatedDetail": "MFA is on. Next time you sign in you will enter a code from the app.",
+      "enabledIntro": "MFA is on for your account. When you sign in you enter a code from your authenticator app.",
+      "disableInfo": "You cannot turn MFA off yourself. If you lost access to your authenticator app, ask an administrator to reset your MFA.",
+      "alreadyEnabled": "MFA is already active on this account.",
+      "errors": {
+        "loadFailed": "Could not check the MFA state. Please try again.",
+        "setupFailed": "Could not start the MFA setup. Please try again."
+      }
+    }
+  },
+  "mfaReset": {
+    "action": "Reset MFA",
+    "actionFor": "Reset MFA of {{ name }}",
+    "confirm": "Reset MFA for {{ name }} ({{ email }})? The user will be signed out on all devices and will have to set up MFA again at the next sign-in.",
+    "confirmLabel": "Reset MFA",
+    "cancelLabel": "Cancel",
+    "success": "MFA of {{ name }} has been reset.",
+    "notEnabled": "{{ name }} no longer has MFA turned on. The list has been refreshed.",
+    "self": "You cannot reset the MFA of your own account.",
+    "forbidden": "You are not allowed to reset the MFA of this user.",
+    "notFound": "User not found. Refresh the list.",
+    "error": "Could not reset MFA. Please try again."
   }
 }

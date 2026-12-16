@@ -61,7 +61,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361 ✅) | 1 | 0 | 24 | 0 | 25 | ⬜ Nie rozpoczęty |
-| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ⬜) | 1 | 0 | 1 | 0 | 2 | — |
+| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅) | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 4 | 0 | 5 | 0 | 9 | — |
-| **RAZEM** | | **280** | **2** | **93** | **3** | **378** | |
+| **RAZEM** | | **281** | **2** | **92** | **3** | **378** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -295,7 +295,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 
 | ID | Nazwa | Status |
 |----|-------|--------|
-| BE-373 | Reset MFA użytkownika przez administratora (Must Have) | ⬜ Do zrobienia |
+| BE-373 | Reset MFA użytkownika przez administratora (Must Have) (zależy od BE-347 ✅; blokuje FE-205 ✅, FE-204 ✅) | ✅ Zrobione |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -15862,8 +15862,8 @@ Wdrożenie razem z FE-200 lub po nim (inaczej użytkownicy z MFA zostaną zablok
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-347 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-16, decyzja właściciela)
-**Blokuje:** FE-205
+**Status:** ✅ Zrobione (2026-12-16; bez epiku): `POST /api/auth/mfa/reset/{userId}` → 204 (SUPER_ADMIN dowolny; ADMIN tylko własny tenant; obcy tenant i cel SUPER_ADMIN → 403; reset własnego konta 409 `MFA_RESET_SELF`; konto bez MFA 409 `MFA_NOT_ENABLED`; brak użytkownika 422); czyści `mfa_enabled` i `mfa_secret`, unieważnia refresh tokeny, access tokeny (best-effort, po commicie) i sesje WebSocket; audyt `USER_MFA_RESET` bez sekretu; metryka `security.mfa.reset.denied{reason}`; blokada wiersza `app_user` (`PESSIMISTIC_WRITE`) w reset, verify i force-reset (zamyka wyścig reset ↔ verify); `PATCH /api/users/{id}` z `mfaEnabled` → 400 (`MfaFieldNotSupportedException`, ZMIANA ŁAMIĄCA dla zewnętrznych klientów — do release notes); `GET /api/users/me` działa też dla SUPER_ADMIN; `GET /api/auth/mfa/setup` z `Cache-Control: no-store`; code review (`CR-BACKEND.md`, „Review: BE-373” 4/5, „Re-review” 4,5/5, poprawki wprowadzone); testy celowane BE 133 + E2E; `/verify` gałęzi: FE lint 0 błędów (10 starych ostrzeżeń), format OK, 136 plików testów, `npm run build` OK; BE `mvn verify` 5973 testów, 0 F / 0 E, 3 skipped
+**Blokuje:** FE-205, FE-204 (część `GET /api/users/me` dla SUPER_ADMIN)
 **Epic:** Bez epiku (powiązane: BE-347, FE-200)
 **Agent:** `backend-dev-expert`
 
@@ -15894,7 +15894,9 @@ Reguły:
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, `/verify`, dokumentacja API (`documentation/tech/04-backend.md`).
 
-**Zależności po realizacji:** `Zależy od` BE-347 ✅; `Blokuje` FE-205.
+**Pozostałości:** (1) rozdzielczość 1 s znacznika unieważnienia access tokenów; (2) wyrocznia 403/422 (jak `force-reset`); (3) ręczny test na local-demo do wykonania przez właściciela.
+
+**Zależności po realizacji:** `Zależy od` BE-347 ✅; `Blokuje` FE-205, FE-204 (oba ✅ 2026-12-16).
 
 ---
 

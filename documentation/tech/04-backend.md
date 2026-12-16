@@ -210,10 +210,11 @@ biznesowej.
 | POST | `/api/auth/refresh` | publiczny | odnowienie access tokenu z refresh tokenu |
 | POST | `/api/auth/logout` | auth | unieważnienie pojedynczego refresh tokenu + blacklista access tokenu |
 | POST | `/api/auth/logout-all` | auth | unieważnienie wszystkich sesji użytkownika |
-| GET | `/api/auth/mfa/setup` | auth | generuje TOTP secret + QR code |
+| GET | `/api/auth/mfa/setup` | auth | generuje TOTP secret + QR code (`qrCodeUri` = data URI PNG, gotowy do `<img src>`); 409 gdy MFA już aktywne |
 | POST | `/api/auth/mfa/verify` | auth | weryfikacja kodu TOTP, aktywacja MFA |
 | POST | `/api/auth/change-password` | auth | zmiana własnego hasła |
-| POST | `/api/auth/force-reset/{userId}` | ADMIN/SUPERVISOR | wymuszenie resetu hasła innego użytkownika |
+| POST | `/api/auth/force-reset/{userId}` | SUPER_ADMIN/ADMIN | wymuszenie resetu hasła innego użytkownika |
+| POST | `/api/auth/mfa/reset/{userId}` | SUPER_ADMIN/ADMIN | reset MFA użytkownika (BE-373), 204; patrz sekcja 2.3 |
 
 Szczegóły JWT i MFA – patrz sekcja 2 (Security).
 
@@ -867,10 +868,10 @@ Pakiet: `com.contactcenter.domain.user`.
 |---|---|---|---|
 | POST | `/api/users` | ADMIN/SUPERVISOR | utworzenie użytkownika |
 | GET | `/api/users` | ADMIN/SUPERVISOR | lista |
-| GET | `/api/users/me` | wszyscy | profil zalogowanego |
+| GET | `/api/users/me` | wszyscy (także SUPER_ADMIN, BE-373) | profil zalogowanego, z `mfaEnabled` |
 | GET | `/api/users/skills` | ADMIN/SUPERVISOR | lista dostępnych skilli (routing) |
 | GET | `/api/users/{id}` | ADMIN/SUPERVISOR | szczegóły |
-| PATCH | `/api/users/{id}` | ADMIN/SUPERVISOR | edycja |
+| PATCH | `/api/users/{id}` | ADMIN/SUPERVISOR | edycja (firstName/lastName/skills); `mfaEnabled` niedozwolone: 400 (BE-373) |
 | DELETE | `/api/users/{id}` | ADMIN/SUPERVISOR | usunięcie |
 | PATCH | `/api/users/me/status` | wszyscy | zmiana własnego statusu (AVAILABLE/BREAK/...) → publikuje `agent.status.changed` |
 | PATCH | `/api/users/{id}/status` | wszyscy* | zmiana statusu innego użytkownika (np. supervisor wymusza) |
@@ -1041,7 +1042,7 @@ Ochrona przed replay attack: użyty kod zapisywany w Redis
 
 Przepływ:
 ```
-GET /api/auth/mfa/setup   → generateSecret() + generateQrCodeDataUri() (otpauth://)
+GET /api/auth/mfa/setup   → generateSecret() + generateQrCodeDataUri() (data:image/png;base64, kod QR otpauth://)
                               użytkownik skanuje QR w Google Authenticator/Authy
 POST /api/auth/mfa/verify → verifyCode(secret, code, userId)
                               sukces → JWT z mfaVerified=true (bez claimu pending)
@@ -1060,6 +1061,58 @@ Stan TOTP żyje w rodzinie refresh tokenów (`refresh_token.mfa_verified`, V161)
 (`sid` z tokenu pending), a każda rotacja dziedziczy flagę. `/refresh` rodziny niezweryfikowanej konta z MFA zwraca token
 `pending` i `mfaRequired=true`; konta z wymuszoną zmianą hasła - token `pending` i `passwordResetRequired=true`.
 `change-password` w sesji już zweryfikowanej nie żąda drugiego kodu (flaga przenoszona do nowej rodziny wierszy).
+
+**Reset MFA przez administratora (BE-373).** `POST /api/auth/mfa/reset/{userId}` -> 204 (`AuthController`,
+`AuthService#resetMfa`), dla SUPER_ADMIN (dowolny użytkownik) i ADMIN (tylko własny tenant; konto SUPER_ADMIN ma
+`tenant_id IS NULL`, więc dla ADMIN to 403 tak jak obcy tenant). SUPERVISOR i AGENT: 403; nieistniejący użytkownik: 422
+(jak `force-reset`). Odmowy stanu to 409 problem+json z polem `code`: `MFA_RESET_SELF` (własne konto) i
+`MFA_NOT_ENABLED` (brak aktywnego MFA; operacja nie jest idempotentna, żeby UI odświeżył stan). Skutek:
+`mfa_enabled=false`, `mfa_secret=NULL`, wszystkie refresh tokeny unieważnione (przed zapisem encji, tak jak w
+`forcePasswordReset`), znacznik revoked-since (access tokeny wystawione przed resetem dają 401) i zamknięcie sesji
+WebSocket (`SessionCloseReason.MFA_RESET`), wyzerowany licznik `MfaAttemptLimiter`. Audyt `USER_MFA_RESET`
+(`userId` = administrator, `entity_id` = cel, `new_value` = `{userId, tenantId, role, mfaEnabled:false}` bez sekretu;
+`tenant_id` wpisu to tenant wywołującego, dla SUPER_ADMIN pusty, dlatego tenant celu jest w `new_value`). Endpoint nie
+jest publiczny, a token `pending` (MFA lub zmiana hasła) go nie otwiera (domyślna odmowa `PendingAuth`). Ponowne
+włączenie: zwykły `mfa/setup` + `mfa/verify`. `PATCH /api/users/{id}` z `mfaEnabled` (false lub true) zwraca 400
+(dawna gałąź ustawiała tylko flagę i zostawiała sekret oraz sesje). Znacznik revoked-since ma rozdzielczość 1 s
+(`iat < marker`): access token wystawiony w tej samej sekundzie co reset nie jest odrzucony.
+
+Dodatkowe gwarancje i ograniczenia resetu (BE-373, po review):
+- **Unieważnienie access tokenów jest best-effort i po commicie** (tak samo jak przy `force-reset`): znacznik
+  revoked-since zapisuje asynchronicznie `WebSocketSessionTerminator`. Refresh tokeny są unieważniane synchronicznie w
+  tej samej transakcji, więc ekspozycja skradzionego access tokenu jest ograniczona jego TTL, a przy awarii Redisa
+  także do wygaśnięcia tokenu. Błąd zapisu znacznika jest liczony metryką `auth.token.revocation.mark.failures`
+  (tag `scope`), a odrzucenie zadania przez pełną kolejkę metryką `ws.session.control.async.rejected`; obie
+  obejmują `force-reset`, reset MFA i inne zdarzenia zamykające sesje. Alert na utrzymujący się wzrost. Operacja
+  nie jest celowo synchroniczna ani nie kończy się 503 przy awarii Redisa.
+- **Wyścig z `mfa/verify` i kolejność blokad:** reset, `forcePasswordReset` i `verifyMfaWithResult` biorą blokadę
+  wiersza użytkownika (`AppUserRepository#lockByIdForUpdate`) jako PIERWSZY krok, przed odczytem stanu, więc
+  kolejność blokad jest wszędzie ta sama: `app_user` -> `refresh_token` (`changePassword` zaczyna od zapisu
+  `app_user`, więc też jest zgodne). Bez tego `force-reset` blokował najpierw `refresh_token` i równoległe wywołanie
+  dla tego samego konta mogło dać deadlock (500). Verify, który czekał na zatwierdzony reset, czyta już stan po nim
+  (brak sekretu) i jest odrzucany (409), więc nie wyda tokenu `mfaVerified=true` po resecie. Tryb
+  `PESSIMISTIC_WRITE` to na PostgreSQL (Hibernate 7.2) `SELECT ... FOR NO KEY UPDATE`, a nie `FOR UPDATE`: nie
+  koliduje z `FOR KEY SHARE`, które FK `refresh_token.user_id` zakłada na wierszu użytkownika przy INSERT tokenu
+  (login, `refresh()`), więc `refresh()` nie czeka i nie tworzy cyklu; natywne `FOR UPDATE` by kolidowało. Nie
+  zamieniać na zapytanie natywne. Blokada zapisu, a nie współdzielona: verify konta w trakcie konfiguracji robi potem
+  `enableMfa` (zapis) i dwie współdzielone blokady podnoszone do zapisu zakleszczałyby się. Blokada trwa do końca
+  krótkiej transakcji. Równoległe resety tego samego konta są serializowane tą samą blokadą (drugi dostaje 409
+  `MFA_NOT_ENABLED`, nie konflikt OCC).
+- **Użytkownik w trakcie konfiguracji** (`mfa_enabled=false`, sekret zapisany przez `mfa/setup`) dostaje 409
+  `MFA_NOT_ENABLED`; może po prostu powtórzyć setup (nowy sekret nadpisuje stary).
+- **Wyrocznia 403/422 (świadomie zaakceptowana):** zakres sprawdzany jest po znalezieniu użytkownika (jak w
+  `force-reset`): nieistniejący id daje 422, a istniejący poza zakresem ADMIN-a (obcy tenant, konto SUPER_ADMIN) 403,
+  więc ADMIN może rozpoznać istnienie UUID-a. Identyfikatory są UUID-ami, a zachowanie jest spójne z `force-reset`.
+- **Ślad odmów:** audyt `USER_MFA_RESET` powstaje tylko po sukcesie. Odmowa 403 zwiększa licznik
+  `security.mfa.reset.denied` (tag `reason`: `FOREIGN_TENANT` | `SUPER_ADMIN_TARGET`) i zapisuje ustrukturyzowany
+  `WARN` `[Auth][Security]` z `actorId`, `actorRole`, `actorTenantId`, `targetId`, `targetTenantId` (bez e-maila).
+  W projekcie nie ma wzorca audytu odmów autoryzacji w serwisach.
+- Licznik prób TOTP celu (`MfaAttemptLimiter`) jest zerowany dopiero po commicie transakcji resetu.
+- `PATCH /api/users/{id}` z `mfaEnabled` odrzuca `MfaFieldNotSupportedException` (400, mapa `errors`) PRZED
+  załadowaniem użytkownika, SUPERVISOR nadal dostaje 403 przed 400. Zmiana łamiąca dla zewnętrznych klientów, którzy
+  wysyłali `mfaEnabled:false` (do release notes).
+- `GET /api/auth/mfa/setup` zwraca `Cache-Control: no-store` i `Pragma: no-cache` ustawione jawnie w kontrolerze
+  (odpowiedź niesie sekret TOTP i kod QR; nie polegamy na domyślnym nagłówku Spring Security).
 
 Limit prób: `MfaAttemptLimiter` - 5 prób kodu na użytkownika na 15 min (Redis `rate:mfa:{userId}`, jedno atomowe
 wywołanie Lua zwracające też pozostały TTL), potem 429 z `Retry-After` = faktyczna liczba sekund do końca okna (ten sam

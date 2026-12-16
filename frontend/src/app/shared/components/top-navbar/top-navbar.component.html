@@ -260,6 +260,33 @@
 
     <app-language-switcher />
 
+    @if (accountSecurityLink(); as securityLink) {
+      <a
+        class="navbar__account"
+        [attr.href]="securityLink"
+        [class.navbar__account--active]="accountSecurityActive()"
+        [attr.aria-current]="accountSecurityActive() ? 'page' : null"
+        (click)="onOpenAccountSecurity($event, securityLink)"
+        [attr.aria-label]="'nav.accountSecurity' | transloco"
+        [title]="'nav.accountSecurity' | transloco"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z" />
+          <path d="M9 12l2 2 4-4" />
+        </svg>
+        <span class="navbar__account-label">{{ 'nav.accountSecurity' | transloco }}</span>
+      </a>
+    }
+
     <button class="navbar__logout" type="button" [attr.aria-label]="'nav.logout' | transloco" (click)="onLogout()">
       <svg
         viewBox="0 0 24 24"

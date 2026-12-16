@@ -35,6 +35,14 @@ export const AGENT_ROUTES: Routes = [
             (m) => m.AgentCallbacksPageComponent,
           ),
       },
+      {
+        path: 'account/security',
+        data: { breadcrumb: 'nav.accountSecurity' },
+        loadComponent: () =>
+          import('../account/security/account-security.component').then(
+            (m) => m.AccountSecurityComponent,
+          ),
+      },
     ],
   },
 ];

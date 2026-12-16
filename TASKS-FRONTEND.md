@@ -59,9 +59,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 5 | 2 | 1 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 3 | 0 | 3 | ⬜ Nie rozpoczęty |
-| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ⬜, FE-205 ⬜) | 1 | 0 | 2 | 0 | 3 | — |
+| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **176** | **2** | **30** | **1** | **209** |
+| **Razem** | | **178** | **2** | **28** | **1** | **209** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -159,8 +159,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
-- FE-204 – Ekran „Bezpieczeństwo konta”: samodzielne włączenie MFA (Must Have, S–M) — ⬜ (Do zrobienia; zależy od FE-200 ✅, BE-347 ✅)
-- FE-205 – Przycisk „Zresetuj MFA” przy użytkowniku w panelu administratora i panelu platformy (Must Have, S) — ⬜ (Do zrobienia; zależy od BE-373)
+- FE-204 – Ekran „Bezpieczeństwo konta”: samodzielne włączenie MFA (Must Have, S–M) — ✅ (Zrobione 2026-12-16; zależy od FE-200 ✅, BE-347 ✅, BE-373 ✅)
+- FE-205 – Przycisk „Zresetuj MFA” przy użytkowniku w panelu administratora i panelu platformy (Must Have, S) — ✅ (Zrobione 2026-12-16; zależy od BE-373 ✅)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -9162,8 +9162,8 @@ Zakres: kontrakt `mfaRequired`; token wstępny trzymany tylko w pamięci kompone
 **Typ:** Feature (bezpieczeństwo)
 **Priorytet:** Must Have
 **Złożoność:** S–M
-**Zależy od:** FE-200 ✅, BE-347 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-16, decyzja właściciela)
+**Zależy od:** FE-200 ✅, BE-347 ✅, BE-373 ✅ (`GET /api/users/me` dla SUPER_ADMIN)
+**Status:** ✅ Zrobione (2026-12-16; bez epiku): ekran „Bezpieczeństwo konta” (`features/account/security/`), wejście z górnego paska dla każdej roli (także SUPER_ADMIN, decyzja (a): `GET /api/users/me` poszerzony w BE-373); przepływ setup → QR (data URI) i sekret z kopiowaniem → kod → verify; sekret tylko w pamięci i czyszczony; obsługa 409 i 429; 401 z verify rozróżnia zły kod od utraconej sesji; `passwordResetRequired` zachowuje refresh token; naprawiony ten sam błąd martwej walidacji w `login.component.ts` (FE-200); code review (`CR-FRONTEND.md`, „Review: FE-204 + FE-205” 4/5 z must-fix, „Re-review” 4,5/5, poprawki wprowadzone); FE: 2041 testów, `/verify` gałęzi: FE lint 0 błędów (10 starych ostrzeżeń), format OK, 136 plików testów, `npm run build` OK; BE `mvn verify` 5973 testów, 0 F / 0 E, 3 skipped
 **Blokuje:** brak
 **Epic:** Bez epiku (powiązane: BE-347, FE-200)
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable` z poleceniami `shape` (projekt ekranu i przepływu), potem `harden` (stany błędów, dostępność, i18n) na `frontend/src/app/features/` — nowa strona konta; ścieżka do ustalenia przy `shape`)
@@ -9198,7 +9198,9 @@ Dostępność i UX: fokus po przejściu między krokami, ogłaszanie błędów (
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, `/verify`.
 
-**Zależności:** `Zależy od` FE-200 ✅, BE-347 ✅; `Blokuje` brak; powiązane: BE-373 / FE-205 (reset MFA przez administratora).
+**Pozostałości:** (1) teksty `de` i `uk` bez przeglądu native speakera; (2) heurystyka ponownej próby `verify` po odświeżeniu tokenu (FE-204); (3) ręczny test na local-demo do wykonania przez właściciela.
+
+**Zależności po realizacji:** `Zależy od` FE-200 ✅, BE-347 ✅, BE-373 ✅; `Blokuje` brak; powiązane: FE-205 ✅ (reset MFA przez administratora).
 
 ---
 
@@ -9207,8 +9209,8 @@ Dostępność i UX: fokus po przejściu między krokami, ogłaszanie błędów (
 **Typ:** Feature (bezpieczeństwo)
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** BE-373
-**Status:** ⬜ Do zrobienia (założony 2026-12-16, decyzja właściciela)
+**Zależy od:** BE-373 ✅
+**Status:** ✅ Zrobione (2026-12-16; bez epiku): przycisk „Zresetuj MFA” w `admin-user-list` (SUPER_ADMIN) i `user-list` (ADMIN tenanta); widoczność według ról (tylko `mfaEnabled=true`, nie własne konto, ADMIN nie resetuje SUPER_ADMIN), okno potwierdzenia, obsługa 204/409/422, przywracanie fokusu; code review (`CR-FRONTEND.md`, „Review: FE-204 + FE-205” 4/5 z must-fix, „Re-review” 4,5/5, poprawki wprowadzone); FE: 2041 testów, `/verify` gałęzi: FE lint 0 błędów (10 starych ostrzeżeń), format OK, 136 plików testów, `npm run build` OK; BE `mvn verify` 5973 testów, 0 F / 0 E, 3 skipped
 **Blokuje:** brak
 **Epic:** Bez epiku (powiązane: BE-347, FE-200)
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/features/admin/` (lista i formularz użytkowników tenanta) oraz ekranie użytkowników panelu platformy SUPER_ADMIN)
@@ -9232,7 +9234,9 @@ Zakres:
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, `/verify`.
 
-**Zależności:** `Zależy od` BE-373; `Blokuje` brak; powiązane: FE-204.
+**Pozostałości:** (1) teksty `de` i `uk` bez przeglądu native speakera; (2) ręczny test na local-demo do wykonania przez właściciela.
+
+**Zależności po realizacji:** `Zależy od` BE-373 ✅; `Blokuje` brak; powiązane: FE-204 ✅.
 
 ---
 

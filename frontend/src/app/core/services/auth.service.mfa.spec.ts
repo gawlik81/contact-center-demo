@@ -6,7 +6,12 @@ import { TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
-import { AuthService, IncompleteSessionError, NoPendingMfaError } from './auth.service';
+import {
+  AuthService,
+  IncompleteSessionError,
+  NoPendingMfaError,
+  SessionEndedError,
+} from './auth.service';
 import { NotificationService } from './notification.service';
 import { TokenService } from './token.service';
 
@@ -224,5 +229,103 @@ describe('AuthService: MFA enforcement (FE-200)', () => {
 
     http.expectOne('/api/auth/logout').flush(null);
     expect(warning).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AuthService.completeMfaSetup (FE-204)', () => {
+  let service: AuthService;
+  let http: HttpTestingController;
+  let tokens: TokenService;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: '**', children: [] }]),
+        { provide: TranslocoService, useValue: { translate: (k: string) => k } },
+        { provide: NotificationService, useValue: { warning: vi.fn(), error: vi.fn() } },
+      ],
+    });
+    service = TestBed.inject(AuthService);
+    http = TestBed.inject(HttpTestingController);
+    tokens = TestBed.inject(TokenService);
+    tokens.setAccessToken(jwt({ mfaVerified: false }));
+    tokens.setRefreshToken('refresh-1');
+  });
+
+  afterEach(() => {
+    http.verify();
+    sessionStorage.clear();
+  });
+
+  it('posts the code with the current token and swaps the access token, keeping the refresh', async () => {
+    const before = tokens.getAccessToken();
+    const fresh = jwt({ mfaVerified: true });
+    const result = firstValueFrom(service.completeMfaSetup('123456'));
+    const req = http.expectOne('/api/auth/mfa/verify');
+    expect(req.request.body).toEqual({ code: '123456' });
+    expect(req.request.headers.get('Authorization')).toBe(`Bearer ${before}`);
+    req.flush({ accessToken: fresh, tokenType: 'Bearer' });
+    expect(await result).toBe('authenticated');
+    expect(tokens.getAccessToken()).toBe(fresh);
+    expect(tokens.getRefreshToken()).toBe('refresh-1');
+  });
+
+  it('a wrong code (401) with a live session leaves the session untouched', async () => {
+    const before = tokens.getAccessToken();
+    const result = firstValueFrom(service.completeMfaSetup('000000'));
+    http.expectOne('/api/auth/mfa/verify').flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/users/me').flush({ id: 'u', mfaEnabled: false });
+    await expect(result).rejects.toMatchObject({ status: 401 });
+    expect(tokens.getAccessToken()).toBe(before);
+    expect(tokens.getRefreshToken()).toBe('refresh-1');
+  });
+
+  it('a 401 from a dead session is reported as an ended session, not a wrong code', async () => {
+    const result = firstValueFrom(service.completeMfaSetup('123456'));
+    http.expectOne('/api/auth/mfa/verify').flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/users/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+    await expect(result).rejects.toBeInstanceOf(SessionEndedError);
+  });
+
+  it('a token refreshed during the 401 check means the code was not judged: it is retried', async () => {
+    const fresh = jwt({ mfaVerified: true });
+    const activated = jwt({ mfaVerified: true, v: 2 });
+    const result = firstValueFrom(service.completeMfaSetup('123456'));
+    http.expectOne('/api/auth/mfa/verify').flush({}, { status: 401, statusText: 'Unauthorized' });
+    // Stands in for the interceptor's silent refresh.
+    tokens.setAccessToken(fresh);
+    http.expectOne('/api/users/me').flush({ id: 'u' });
+    const retry = http.expectOne('/api/auth/mfa/verify');
+    expect(retry.request.headers.get('Authorization')).toBe(`Bearer ${fresh}`);
+    retry.flush({ accessToken: activated, tokenType: 'Bearer' });
+    expect(await result).toBe('authenticated');
+    expect(tokens.getAccessToken()).toBe(activated);
+  });
+
+  it('refreshes first when the token is about to expire (30 s skew)', async () => {
+    const almost = jwt({ exp: Math.floor(Date.now() / 1000) + 10 });
+    tokens.setAccessToken(almost);
+    const refreshed = jwt({ mfaVerified: false, v: 3 });
+    const result = firstValueFrom(service.completeMfaSetup('123456'));
+    const refresh = http.expectOne('/api/auth/refresh');
+    refresh.flush({ accessToken: refreshed, refreshToken: 'refresh-2' });
+    const verify = http.expectOne('/api/auth/mfa/verify');
+    expect(verify.request.headers.get('Authorization')).toBe(`Bearer ${refreshed}`);
+    verify.flush({ accessToken: jwt({ mfaVerified: true }), tokenType: 'Bearer' });
+    await result;
+  });
+
+  it('a pending password-change token keeps the existing refresh token (nothing orphaned)', async () => {
+    const pending = jwt({ passwordChangeRequired: true });
+    const result = firstValueFrom(service.completeMfaSetup('123456'));
+    http
+      .expectOne('/api/auth/mfa/verify')
+      .flush({ accessToken: pending, tokenType: 'Bearer', passwordResetRequired: true });
+    expect(await result).toBe('passwordChange');
+    expect(tokens.getAccessToken()).toBe(pending);
+    expect(tokens.getRefreshToken()).toBe('refresh-1');
   });
 });

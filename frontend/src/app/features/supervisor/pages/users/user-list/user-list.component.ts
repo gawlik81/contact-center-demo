@@ -1,6 +1,9 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
   DestroyRef,
   OnInit,
   computed,
@@ -24,6 +27,12 @@ import {
 import { UserService } from '../../../services/user.service';
 import { NotificationService } from '../../../../../core/services/notification.service';
 import { AuthService } from '../../../../../core/services/auth.service';
+import {
+  MfaService,
+  canResetMfa,
+  classifyMfaResetFailure,
+} from '../../../../../core/services/mfa.service';
+import { ConfirmDialogComponent } from '../../../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { WebSocketService } from '../../../../../core/services/websocket.service';
 import { PagedResponse, UserResponse, UserRole, UserStatus } from '../../../models/user.model';
 import { AgentStatusChangedPayload, WsEvent } from '../../../../agent/models/ws-event.model';
@@ -46,6 +55,7 @@ const POLLING_INTERVAL_MS = 30_000;
     UserFormComponent,
     UserDeleteModalComponent,
     UserResetPasswordModalComponent,
+    ConfirmDialogComponent,
   ],
   templateUrl: './user-list.component.html',
   styleUrl: './user-list.component.scss',
@@ -56,6 +66,9 @@ export class UserListComponent implements OnInit {
   private readonly transloco = inject(TranslocoService);
   private readonly auth = inject(AuthService);
   private readonly ws = inject(WebSocketService);
+  private readonly mfa = inject(MfaService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -73,6 +86,82 @@ export class UserListComponent implements OnInit {
    * force-reset dowolnego użytkownika tenanta).
    */
   readonly isAdmin = computed(() => this.auth.currentRole() === 'ADMIN');
+
+  /** FE-205: "Reset MFA" only for ADMIN, users with MFA, not the own account, never a SUPER_ADMIN. */
+  canResetMfa(user: UserResponse): boolean {
+    return canResetMfa(user, this.auth.currentUserId(), this.auth.currentRole());
+  }
+
+  /** User whose MFA reset awaits confirmation; the dialog is open while it is set. */
+  readonly mfaResetUser = signal<UserResponse | null>(null);
+  /** Id of the user whose reset request is in flight: blocks a second click on every row. */
+  readonly mfaResettingId = signal<string | null>(null);
+
+  mfaResetMessage(user: UserResponse): string {
+    return this.transloco.translate('mfaReset.confirm', {
+      name: `${user.firstName} ${user.lastName}`,
+      email: user.email,
+    });
+  }
+
+  openMfaReset(user: UserResponse): void {
+    if (!this.canResetMfa(user) || this.mfaResettingId()) return;
+    this.mfaResetUser.set(user);
+  }
+
+  cancelMfaReset(): void {
+    this.mfaResetUser.set(null);
+  }
+
+  /**
+   * The reset button disappears with the reload (the user no longer has MFA), so focus would fall
+   * back to <body>: move it to the row's next action, or to the page title when the row is gone.
+   */
+  private focusRowAfterReload(userId: string): void {
+    // After the reloaded table is rendered (it is replaced by a skeleton while loading).
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        const target =
+          root.querySelector<HTMLElement>(
+            `tr[data-user-id="${userId}"] .user-actions button:not([disabled])`,
+          ) ?? root.querySelector<HTMLElement>('.user-list__title');
+        target?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  confirmMfaReset(): void {
+    const user = this.mfaResetUser();
+    this.mfaResetUser.set(null);
+    if (!user || this.mfaResettingId()) return;
+
+    const name = `${user.firstName} ${user.lastName}`;
+    this.mfaResettingId.set(user.id);
+    this.mfa
+      .resetUserMfa(user.id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.mfaResettingId.set(null)),
+      )
+      .subscribe({
+        next: () => {
+          this.notifications.success(this.transloco.translate('mfaReset.success', { name }));
+          this.loadUsers(() => this.focusRowAfterReload(user.id));
+        },
+        error: (err: unknown) => {
+          const failure = classifyMfaResetFailure(err);
+          if (failure === 'notEnabled') {
+            this.notifications.info(this.transloco.translate('mfaReset.notEnabled', { name }));
+            this.loadUsers(() => this.focusRowAfterReload(user.id));
+            return;
+          }
+          this.notifications.error(this.transloco.translate(`mfaReset.${failure}`));
+          if (failure === 'notFound') this.loadUsers(() => this.focusRowAfterReload(user.id));
+        },
+      });
+  }
 
   /** SUPERVISOR może otworzyć edycję (tryb "tylko skille") wyłącznie dla agentów. */
   canEdit(user: UserResponse): boolean {
@@ -218,7 +307,7 @@ export class UserListComponent implements OnInit {
     };
   }
 
-  loadUsers(): void {
+  loadUsers(onLoaded?: () => void): void {
     this.loading.set(true);
 
     this.userService
@@ -244,6 +333,7 @@ export class UserListComponent implements OnInit {
         this.totalElements.set(response.totalElements);
         this.totalPages.set(response.totalPages);
         this.loading.set(false);
+        onLoaded?.();
       });
   }
 

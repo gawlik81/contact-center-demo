@@ -140,6 +140,35 @@ describe('LoginComponent (FE-200)', () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it('shows the local validation error and aria-invalid for a malformed code after submit', () => {
+    enterMfaStep();
+    typeCode('12');
+    component.onSubmitMfa();
+    fixture.detectChanges();
+
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('#mfa-code');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(fixture.nativeElement.querySelector('#code-error')?.textContent).toContain(
+      'Kod ma 6 cyfr.',
+    );
+    expect(auth.verifyMfa).not.toHaveBeenCalled();
+  });
+
+  it('shows the email and password validation errors after a rejected submit', () => {
+    component.emailStepForm.setValue({ email: 'not-an-email' });
+    component.onSubmitEmail();
+    fixture.detectChanges();
+    expect(component.emailStepInvalid()).toBe(true);
+    expect(component.emailStepErrorMessage()).not.toBeNull();
+
+    component.step.set('credentials');
+    component.credentialsForm.patchValue({ password: '' });
+    component.onSubmitCredentials();
+    fixture.detectChanges();
+    expect(component.passwordInvalid()).toBe(true);
+    expect(component.passwordErrorMessage()).not.toBeNull();
+  });
+
   it('keeps only digits when a code is pasted with spaces', () => {
     enterMfaStep();
     const input = typeCode('123 456');

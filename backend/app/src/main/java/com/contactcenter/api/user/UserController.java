@@ -135,13 +135,14 @@ public class UserController {
     // =========================================================================
 
     @GetMapping("/me")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR', 'AGENT')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR', 'AGENT')")
     @Operation(
         summary = "Dane zalogowanego użytkownika",
         description = "Zwraca pełne dane użytkownika wynikające z JWT (userId z TenantContext). " +
                       "Używane do inicjalizacji stanu aplikacji po zalogowaniu (np. status agenta). " +
                       "Pole statusSince (ISO-8601 UTC, nullable) = początek bieżącego statusu agenta; null gdy nieznany. " +
-                      "Pola wrażliwe (passwordHash, mfaSecret) nie są uwzględniane w odpowiedzi.",
+                      "Pola wrażliwe (passwordHash, mfaSecret) nie są uwzględniane w odpowiedzi. " +
+                      "Odpowiedź zawiera mfaEnabled (wszystkie role, także SUPER_ADMIN – konto platformy bez tenanta).",
         responses = {
             @ApiResponse(responseCode = "200", description = "Dane zalogowanego użytkownika"),
             @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
@@ -150,7 +151,10 @@ public class UserController {
     )
     public ResponseEntity<UserResponse> getMe() {
         UUID userId = TenantContext.getUserId();
-        UUID tenantId = TenantContext.getTenantId();
+        // SUPER_ADMIN is a platform account without a tenant (tenant_id IS NULL, no tenantId in the context): the
+        // branch is explicit, so every other role still needs a tenant (getTenantId() throws) and can never fall into
+        // the NULL-tenant lookup. The lookup is by primary key + tenant, so it only returns the caller's own row.
+        UUID tenantId = "SUPER_ADMIN".equals(TenantContext.getUserRole()) ? null : TenantContext.getTenantId();
         log.debug("[UserController] GET /me: userId={}, tenantId={}", userId, tenantId);
         UserResponse response = userService.getUser(userId, tenantId);
         return ResponseEntity.ok(response);
@@ -220,11 +224,12 @@ public class UserController {
                       "Nie pozwala na zmianę email, roli ani hasła. " +
                       "SUPERVISOR może modyfikować wyłącznie pole skills, i tylko dla " +
                       "użytkowników z rolą AGENT (refaktor ról – utrata zarządzania " +
-                      "użytkownikami). ADMIN może edytować firstName/lastName/skills/mfaEnabled " +
-                      "dowolnego użytkownika tenanta.",
+                      "użytkownikami). ADMIN może edytować firstName/lastName/skills " +
+                      "dowolnego użytkownika tenanta. Pole mfaEnabled NIE jest obsługiwane (BE-373): " +
+                      "każda wartość inna niż null daje 400 – reset MFA to POST /api/auth/mfa/reset/{userId}.",
         responses = {
             @ApiResponse(responseCode = "200", description = "Użytkownik zaktualizowany"),
-            @ApiResponse(responseCode = "400", description = "Błąd walidacji"),
+            @ApiResponse(responseCode = "400", description = "Błąd walidacji lub próba zmiany mfaEnabled"),
             @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
             @ApiResponse(responseCode = "403", description = "Brak uprawnień, lub SUPERVISOR próbuje zmienić " +
                                                               "coś poza skills agenta"),

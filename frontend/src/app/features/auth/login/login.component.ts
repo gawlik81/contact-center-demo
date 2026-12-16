@@ -9,6 +9,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { merge } from 'rxjs';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
@@ -91,16 +93,27 @@ export class LoginComponent {
     code: ['', [Validators.required, Validators.pattern(/^\d{6}$/)]],
   });
 
+  /**
+   * Value / status / touched changes of every form. Reactive-forms state is not a signal, so the
+   * validation computeds below read this one to be re-evaluated when a field changes or is touched.
+   */
+  private readonly formEvents = toSignal(
+    merge(this.emailStepForm.events, this.credentialsForm.events, this.mfaForm.events),
+    { initialValue: null },
+  );
+
   // ── Computed helpers: email step ──────────────────────────────────────────
 
   readonly emailStepControl = computed(() => this.emailStepForm.get('email')!);
 
   readonly emailStepInvalid = computed(() => {
+    this.formEvents();
     const ctrl = this.emailStepControl();
     return ctrl.invalid && (ctrl.dirty || ctrl.touched);
   });
 
   readonly emailStepErrorMessage = computed(() => {
+    this.formEvents();
     const ctrl = this.emailStepControl();
     if (!ctrl.invalid || !(ctrl.dirty || ctrl.touched)) return null;
     if (ctrl.hasError('required')) return this.transloco.translate('auth.validation.emailRequired');
@@ -114,16 +127,19 @@ export class LoginComponent {
   readonly passwordControl = computed(() => this.credentialsForm.get('password')!);
 
   readonly tenantIdInvalid = computed(() => {
+    this.formEvents();
     const ctrl = this.tenantIdControl();
     return ctrl.invalid && (ctrl.dirty || ctrl.touched);
   });
 
   readonly passwordInvalid = computed(() => {
+    this.formEvents();
     const ctrl = this.passwordControl();
     return ctrl.invalid && (ctrl.dirty || ctrl.touched);
   });
 
   readonly passwordErrorMessage = computed(() => {
+    this.formEvents();
     const ctrl = this.passwordControl();
     if (!ctrl.invalid || !(ctrl.dirty || ctrl.touched)) return null;
     if (ctrl.hasError('required'))
@@ -138,11 +154,13 @@ export class LoginComponent {
   readonly codeControl = computed(() => this.mfaForm.get('code')!);
 
   readonly codeInvalid = computed(() => {
+    this.formEvents();
     const ctrl = this.codeControl();
     return ctrl.invalid && (ctrl.dirty || ctrl.touched);
   });
 
   readonly codeErrorMessage = computed(() => {
+    this.formEvents();
     const ctrl = this.codeControl();
     if (!ctrl.invalid || !(ctrl.dirty || ctrl.touched)) return null;
     if (ctrl.hasError('required'))

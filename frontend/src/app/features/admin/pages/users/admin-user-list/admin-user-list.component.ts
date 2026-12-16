@@ -2,6 +2,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
   DestroyRef,
   inject,
   OnInit,
@@ -9,10 +12,16 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { catchError, of, EMPTY } from 'rxjs';
+import { catchError, of, EMPTY, finalize } from 'rxjs';
 import { AdminUserService } from '../../../services/admin-user.service';
 import { TenantService } from '../../../../tenants/tenant.service';
 import { NotificationService } from '../../../../../core/services/notification.service';
+import {
+  MfaService,
+  canResetMfa,
+  classifyMfaResetFailure,
+} from '../../../../../core/services/mfa.service';
+import { ConfirmDialogComponent } from '../../../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { AuthService } from '../../../../../core/services/auth.service';
 import { AdminPagedResponse, AdminUserResponse } from '../../../models/admin-user.model';
 import { Tenant } from '../../../../tenants/tenant.model';
@@ -22,7 +31,7 @@ import { UserRole, UserStatus } from '../../../../supervisor/models/user.model';
 @Component({
   selector: 'cc-admin-user-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoModule, ReactiveFormsModule, AdminUserFormComponent],
+  imports: [TranslocoModule, ReactiveFormsModule, AdminUserFormComponent, ConfirmDialogComponent],
   templateUrl: './admin-user-list.component.html',
   styleUrl: './admin-user-list.component.scss',
 })
@@ -31,6 +40,9 @@ export class AdminUserListComponent implements OnInit {
   private readonly tenantService = inject(TenantService);
   private readonly notifications = inject(NotificationService);
   private readonly auth = inject(AuthService);
+  private readonly mfa = inject(MfaService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private readonly transloco = inject(TranslocoService);
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
@@ -89,7 +101,7 @@ export class AdminUserListComponent implements OnInit {
       });
   }
 
-  loadUsers(): void {
+  loadUsers(onLoaded?: () => void): void {
     this.loading.set(true);
     const { tenantId } = this.filterForm.getRawValue();
 
@@ -120,6 +132,7 @@ export class AdminUserListComponent implements OnInit {
         this.totalElements.set(response.totalElements);
         this.totalPages.set(response.totalPages);
         this.loading.set(false);
+        onLoaded?.();
       });
   }
 
@@ -136,6 +149,82 @@ export class AdminUserListComponent implements OnInit {
    */
   isSelf(user: AdminUserResponse): boolean {
     return user.id === this.auth.currentUserId();
+  }
+
+  // ── Reset MFA (FE-205) ─────────────────────────────────────────────────────
+
+  readonly mfaResetUser = signal<AdminUserResponse | null>(null);
+  /** Id of the user whose reset request is in flight: blocks a second click on every row. */
+  readonly mfaResettingId = signal<string | null>(null);
+
+  canResetMfa(user: AdminUserResponse): boolean {
+    return canResetMfa(user, this.auth.currentUserId(), this.auth.currentRole());
+  }
+
+  mfaResetMessage(user: AdminUserResponse): string {
+    return this.transloco.translate('mfaReset.confirm', {
+      name: `${user.firstName} ${user.lastName}`,
+      email: user.email,
+    });
+  }
+
+  openMfaReset(user: AdminUserResponse): void {
+    if (!this.canResetMfa(user) || this.mfaResettingId()) return;
+    this.mfaResetUser.set(user);
+  }
+
+  cancelMfaReset(): void {
+    this.mfaResetUser.set(null);
+  }
+
+  /**
+   * The reset button disappears with the reload (the user no longer has MFA), so focus would fall
+   * back to <body>: move it to the row's next action, or to the page title when the row is gone.
+   */
+  private focusRowAfterReload(userId: string): void {
+    // After the reloaded table is rendered (it is replaced by a skeleton while loading).
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        const target =
+          root.querySelector<HTMLElement>(
+            `tr[data-user-id="${userId}"] .user-actions button:not([disabled])`,
+          ) ?? root.querySelector<HTMLElement>('.user-list__title');
+        target?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  confirmMfaReset(): void {
+    const user = this.mfaResetUser();
+    this.mfaResetUser.set(null);
+    if (!user || this.mfaResettingId()) return;
+
+    const name = `${user.firstName} ${user.lastName}`;
+    this.mfaResettingId.set(user.id);
+    this.mfa
+      .resetUserMfa(user.id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.mfaResettingId.set(null)),
+      )
+      .subscribe({
+        next: () => {
+          this.notifications.success(this.transloco.translate('mfaReset.success', { name }));
+          this.loadUsers(() => this.focusRowAfterReload(user.id));
+        },
+        error: (err: unknown) => {
+          const failure = classifyMfaResetFailure(err);
+          if (failure === 'notEnabled') {
+            this.notifications.info(this.transloco.translate('mfaReset.notEnabled', { name }));
+            this.loadUsers(() => this.focusRowAfterReload(user.id));
+            return;
+          }
+          this.notifications.error(this.transloco.translate(`mfaReset.${failure}`));
+          if (failure === 'notFound') this.loadUsers(() => this.focusRowAfterReload(user.id));
+        },
+      });
   }
 
   // ── Tworzenie ─────────────────────────────────────────────────────────────

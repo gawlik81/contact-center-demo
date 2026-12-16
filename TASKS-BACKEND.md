@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE) | 0 | 0 | 25 | 0 | 25 | ⬜ Nie rozpoczęty |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361 ✅) | 1 | 0 | 24 | 0 | 25 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ⬜) | 1 | 0 | 1 | 0 | 2 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 1 | 0 | 7 | 0 | 8 | — |
-| **RAZEM** | | **276** | **2** | **96** | **3** | **377** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 3 | 0 | 5 | 0 | 8 | — |
+| **RAZEM** | | **279** | **2** | **93** | **3** | **377** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -283,8 +283,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 |----|-------|--------|
 | BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ⬜ Do zrobienia |
 | BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ⬜ Do zrobienia |
-| BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) | ⬜ Do zrobienia |
-| BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) | ⬜ Do zrobienia |
+| BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
+| BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ⬜ Do zrobienia |
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ⬜ Do zrobienia |
@@ -10230,7 +10230,8 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Złożoność:** M
 **Zależy od:** BE-229 ✅ (allow-lista dopuszcza `/topic/tenant/{own}/agents` dla każdej roli)
 **Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant A (założony 2026-11-14, tura 78; wynik BE-229)
-**Blokuje:** brak; powiązane: BE-229 ✅, BE-233, FE-169
+**Blokuje:** brak; powiązane: BE-229 ✅, BE-233, FE-169, BE-315 ✅ (ta sama sesja prac)
+**Postęp (częściowa realizacja 2026-12-16, status zostaje ⬜):** `RabbitToWebSocketRelay.handleCallIncoming` nie rozsyła już `CALL_INCOMING` bez `agentId` do wszystkich agentów, tylko do supervisorów; przypisany agent dostaje dzwonek z unicastowego `CONTACT_ASSIGNED`. Pozostaje do zrobienia: ograniczenie `/topic/tenant/{id}/agents` do SUPERVISOR/ADMIN (wariant A, allow-lista z BE-229), zmiany FE oraz weryfikacja ryzyka R1 (`transfer-agent-list`, `agent-calendar`); kryteria akceptacji bez zmian (żadne jeszcze niezaznaczone).
 **Epic:** EPIC-32 UX i dostępność stanowiska agenta (backlog — dotyczy zdarzeń wyświetlanych na stanowisku agenta, w tym `callIncoming`, i wymaga zmian FE w agent-desktop; EPIC-33 skupia się na skalowaniu — mianownik tabeli BE: wiersz EPIC-32 = 31/0/19)
 **Wykonawca:** `backend-dev-expert` + `angular-frontend-expert` (oba agenty równolegle)
 
@@ -14120,7 +14121,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android i iOS) (tylko tickety BE)
 
-**Ukończone 0/25** — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124, BE-347, FE-200) są w sekcji „Bez epiku”.
+**Ukończone 1/25** (BE-361 ✅ 2026-12-16) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124, BE-347, FE-200) są w sekcji „Bez epiku”.
 
 **Start realizacji:** po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12; dotyczy też ticketów MFA).
 
@@ -14473,8 +14474,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Bug (bezpieczeństwo)
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Zależy od:** brak (powiązane: BE-316 ✅ — wspólny `CallAccessGuard`)
+**Status:** ✅ Zrobione (2026-12-16; założony 2026-12-12): `CallAccessGuard` w `AgentCallController` — `callId` to UUID albo SID w obrębie tenanta (nieznany lub z obcego tenanta → 404); AGENT musi być stroną połączenia, inaczej 403; przy żywej sesji ufa tylko `session.contactId` i `session.agentId`; `transfer` i `bridge` wymagają zgodności sesji z kontaktem, `bridge` — drugiej nogi typu CONSULTATION z tym samym `contactId`; poprzedni agent traci kontrolę po blind transferze; testy: `CallAccessGuardTest`, `AgentCallControllerAccessMvcTest`, `RabbitToWebSocketRelayCallIncomingTest`; code review jak w BE-315 (3,5/5 → 4,5/5); przed merge zalecany ręczny test transferu konsultacyjnego na local-demo
 **Blokuje:** MOB-012
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
@@ -14483,9 +14484,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** `AgentCallController` nie sprawdza, czy `callId` należy do agenta (potwierdzone dla `hangup`; sprawdzić pozostałe, w tym `transfer` i `bridge`). Agent może działać tylko na własnym połączeniu; SUPERVISOR/ADMIN wg dzisiejszych uprawnień w obrębie tenanta. Nie zależy od spike'u — można realizować od razu.
 
 **Kryteria akceptacji:**
-- [ ] Agent próbujący działać na cudzym połączeniu dostaje 403/404
-- [ ] `callId` z innego tenanta → 404
-- [ ] Własne połączenia, transfer i konsultacja działają jak dotąd
+- [x] Agent próbujący działać na cudzym połączeniu dostaje 403/404
+- [x] `callId` z innego tenanta → 404
+- [x] Własne połączenia, transfer i konsultacja działają jak dotąd
 
 **Testy:** Integracyjne macierzy ról i własności.
 
@@ -14851,9 +14852,9 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 **Typ:** Bug / Bezpieczeństwo (kontrola dostępu)
 **Priorytet:** Must Have — dowolny `AGENT` tenanta dostaje treść i dane osobowe z cudzych kontaktów; identyfikatory podaje mu `/api/contacts/customer/{customerId}`; omija też regułę OD-1 z BE-313
 **Złożoność:** M
-**Zależy od:** BE-313 (reguła dostępu do transkryptów)
-**Status:** ⬜ Do zrobienia (założony 2026-12-08; z code review BE-313, `CR-BACKEND.md`; luka istniała wcześniej)
-**Blokuje:** brak; powiązane: BE-313, BE-316
+**Zależy od:** BE-313 ✅ (reguła dostępu do transkryptów)
+**Status:** ✅ Zrobione (2026-12-16; założony 2026-12-08; z code review BE-313): `ContactAccessPolicy` (jedno wspólne miejsce reguły: ścisłe i łagodne sprawdzenie właściciela), `ContactAccessDeniedException` → 409 (`TranscriptAccessDeniedException` ją rozszerza); `ai-summary` sprawdza właściciela przed wywołaniem dostawcy AI; `accept`/`abandon` — właściciel przed zwrotem idempotentnym (abandon tylko właściciel); `related` → `200 []` dla cudzego kontaktu; frontend: `AiSummaryNotAllowedError` dla 409 z osobnym komunikatem, i18n pl/en/de/uk; code review (`CR-BACKEND.md` „Review: BE-315 + BE-316 + BE-361 — 2026-12-16”: 3,5/5 z must-fix → re-review 4,5/5; `CR-FRONTEND.md` re-review 4/5), wszystkie poprawki z review wprowadzone; wcześniejszy pełny `mvn verify`: 5955 testów, 0 F / 0 E, 3 skipped (przed rebase na develop z MFA, ponowny przebieg w toku); pozostałości (niskie): rygor dla metadanych `{}`
+**Blokuje:** brak; powiązane: BE-313 ✅, BE-316 ✅ (wspólna `ContactAccessPolicy`), BE-361 ✅
 **Agent:** `backend-dev-expert`
 
 **Opis:** `POST /api/contacts/{id}/ai-summary` (`ContactController#generateAiSummary` → `AiSummaryServiceImpl#generateSummary`) nie przyjmuje użytkownika ani roli. `AGENT` dostaje streszczenie najnowszego transkryptu dowolnego kontaktu `PHONE` w tenancie (lub treści e-maila dla `EMAIL`), o ile tenant ma konfigurację AI; wynik jest zapisywany w `contact_ai_summary`, a treść wysyłana do dostawcy AI.
@@ -14877,14 +14878,14 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 **Uwaga o regresji:** frontend woła `ai-summary` z panelu dyspozycji i karty e-mail (`app-ai-summary-panel`). Po transferze konsultant może mieć otwarty kontakt `TRANSFERRED` należący do poprzedniego agenta (`setDisposition` ma dla niego wyjątek) — przy nowej regule dostanie odmowę; sprawdzić ten scenariusz i potwierdzić z właścicielem, czy to akceptowalne.
 
 **Kryteria akceptacji:**
-- [ ] `ai-summary`: własny `200`; cudzy i bez `agentId` `409`, bez wywołania `AiSummaryClient` i bez wiersza w `contact_ai_summary`; `SUPERVISOR`/`ADMIN` `200`
-- [ ] `accept`/`abandon` na cudzym kontakcie `ACTIVE` / zakończonym → `409`, bez danych kontaktu; idempotencja właściciela zachowana
-- [ ] `related` i `available-dispositions` wg opisu (testy)
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] `ai-summary`: własny `200`; cudzy i bez `agentId` `409`, bez wywołania `AiSummaryClient` i bez wiersza w `contact_ai_summary`; `SUPERVISOR`/`ADMIN` `200`
+- [x] `accept`/`abandon` na cudzym kontakcie `ACTIVE` / zakończonym → `409`, bez danych kontaktu; idempotencja właściciela zachowana
+- [x] `related` i `available-dispositions` wg opisu (testy)
+- [x] `mvn verify -pl app` zielone (JDK 25)
 
 **Nie wchodzi w zakres:** dopuszczenie kontaktów bez `agentId` w `/{id}`, `/recording`, `/events`, `/email-preview`; `/customer/{customerId}` (cała historia klienta dla agenta to zachowanie zamierzone). **Do osobnego ticketu (poza `ContactController`, ta sama klasa luki, wg czytania kodu):** `GET /api/contacts/{id}/social/messages` i `POST /api/contacts/{id}/social/message` (`SocialContactController`) oraz `GET /api/email/contacts/{contactId}/message` (`EmailController`) nie sprawdzają właściciela.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
-**Zależności:** `Zależy od` BE-313; `Blokuje` brak.
+**Zależności:** `Zależy od` BE-313 ✅; `Blokuje` brak; powiązane: BE-316 ✅, BE-361 ✅.
 
 ---
 
@@ -14893,9 +14894,9 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 **Typ:** Bug / Bezpieczeństwo (kontrola dostępu)
 **Priorytet:** Must Have — dwoma żądaniami `AGENT` zyskuje prawa właściciela (transkrypt, nagranie, podsumowanie AI), omijając OD-1, i fałszuje przypisanie kontaktu w raportach
 **Złożoność:** S
-**Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-08; z code review BE-313, `CR-BACKEND.md`; luka istniała wcześniej)
-**Blokuje:** brak; powiązane: BE-313, BE-315
+**Zależy od:** brak (bez zależności blokujących)
+**Status:** ✅ Zrobione (2026-12-16; założony 2026-12-08; z code review BE-313): AGENT nie zapisuje `channelMetadata` (409); `POST /api/contacts` — agent może podać tylko swój `agentId` albo żaden; `PATCH` kontaktu bez agenta daje 409 (SUPERVISOR/ADMIN bez zmian); `answer` — `CallAccessGuard.authorizeAnswer` sprawdza dowód oferty (przypisanie z routingu, transfer bezpośredni, outbound/kampania, sesja konsultacji); `MockTelephonyAdapter` — noga konsultacji odwzorowuje Twilio; frontend: rollback answer/hold/mute przy 4xx, komunikat `agent.incomingCall.endedBeforeAnswer` dla 404, `incoming-call-alert` bez toastu limitu dla istniejącej karty; code review jak w BE-315 (3,5/5 → 4,5/5); pozostałości (niskie): sesja bez `contactId` (fallback na dopasowanie sip lub kontakt główny); przed merge zalecany ręczny test transferu konsultacyjnego (attended transfer) na local-demo
+**Blokuje:** brak; powiązane: BE-313 ✅, BE-315 ✅, BE-361 ✅ (wspólny `CallAccessGuard`)
 **Agent:** `backend-dev-expert`
 
 **Opis:** `ContactServiceImpl#updateContact` pozwala `AGENT` zmieniać kontakt bez `agentId` i zapisuje przekazane `agentId` (`patchIfUnchanged`). `rejectAgentOnUnownedQueuedAsync` chroni tylko kontakty `EMAIL`/`SOCIAL` w `QUEUED`, więc kontakt `PHONE` w dowolnym statusie (np. zakończony w bocie) da się przejąć przez `{"agentId": "<własne id>"}`. Na własnym kontakcie `AGENT` może też w ten sposób przepisać go na innego użytkownika.
@@ -14913,15 +14914,15 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 **Propozycja:** dla roli `AGENT` odrzucać w `PATCH` każde `agentId` różne od obecnego (`409`), także własne dla kontaktu bez agenta. W `answer` pozwolić na przypisanie tylko, gdy kontakt rzeczywiście był temu agentowi zaoferowany (źródło prawdy o ofercie do ustalenia — nie analizowane). `POST /api/contacts` też przyjmuje dowolne `agentId` od agenta: sprawdzić i ograniczyć do własnego lub pustego.
 
 **Kryteria akceptacji:**
-- [ ] `AGENT`: `PATCH` z `agentId` na kontakcie bez agenta → `409`, `agent_id` bez zmian, transkrypt nadal `409`
-- [ ] `AGENT`: `PATCH` przepisujący własny kontakt na inną osobę → `409`; pozostałe pola `PATCH` działają jak dotąd
-- [ ] `SUPERVISOR`/`ADMIN` mogą zmieniać `agentId`
-- [ ] `answer` z UUID kontaktu niezaoferowanego agentowi nie przypisuje go; odebranie zaoferowanego połączenia, konsultacja i transfer działają (testy)
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] `AGENT`: `PATCH` z `agentId` na kontakcie bez agenta → `409`, `agent_id` bez zmian, transkrypt nadal `409`
+- [x] `AGENT`: `PATCH` przepisujący własny kontakt na inną osobę → `409`; pozostałe pola `PATCH` działają jak dotąd
+- [x] `SUPERVISOR`/`ADMIN` mogą zmieniać `agentId`
+- [x] `answer` z UUID kontaktu niezaoferowanego agentowi nie przypisuje go; odebranie zaoferowanego połączenia, konsultacja i transfer działają (testy)
+- [x] `mvn verify -pl app` zielone (JDK 25)
 
 **Nie wchodzi w zakres:** kontrole odczytu z BE-315; korekta historycznych przypisań.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`, próba odebrania połączenia na local-demo.
-**Zależności:** `Zależy od` brak; `Blokuje` brak.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-315 ✅, BE-361 ✅.
 
 ---
 

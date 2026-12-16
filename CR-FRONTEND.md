@@ -4390,3 +4390,67 @@ _None identified._ Standalone, signal/computed, `takeUntilDestroyed`; `answerRef
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — zmiana poprawna i przetestowana; do poprawy sztywne `AVAILABLE` po odmowie, a właściwe usunięcie "dzwoniących wszystkich agentów" wymaga BE-235.
+
+---
+
+## Review: FE-204 + FE-205 — 2026-12-16
+
+Zakres: `features/account/security/*`, `core/services/mfa.service.ts`, `auth.service.ts#completeMfaSetup`, navbar, trasy `account/security` (admin/supervisor/agent), `admin-user-list` i `user-list` (reset MFA), i18n pl/en/de/uk, specy. Weryfikacja: 9 plików specowych (162 testy) zielone, `npm run lint` 0 błędów (10 warningów sprzed zmian), Prettier OK, klucze i18n zgodne we wszystkich 4 językach.
+
+### Must-fix
+- **account-security.component.ts:92-105 (+ html:129-138)** `codeInvalid` / `codeErrorMessage` to `computed()` bez żadnej zależności sygnałowej (`codeControl` zwraca stałą kontrolkę, a `ctrl.invalid/dirty/touched` nie są sygnałami). Wartość zostaje zapamiętana przy pierwszym odczycie (przed dotknięciem pola, czyli `false`/`null`), więc komunikat „kod 6 cyfr” i `aria-invalid` z walidacji lokalnej nigdy się nie pojawią. Test z linii 200 sprawdza tylko brak requestu, nie komunikat, więc tego nie wykrywa. Ten sam wzorzec jest w `login.component.ts:140` (do sprawdzenia osobno). Poprawka: sygnał z `statusChanges`/`events` (`toSignal`) albo zwykłe metody wywoływane w szablonie (OnPush odświeża się po zdarzeniach `input`/`submit`); dopisać test na widoczność błędu po `submitCode()` z `'12'`.
+
+### Should-fix
+- **auth.service.ts:277-279** Gałąź `passwordResetRequired` zapisuje `refreshToken: ''` i nadpisuje w sessionStorage prawdziwy refresh token w pełni zalogowanej sesji. Po stronie serwera token zostaje żywy (osierocony), a klient traci możliwość jego unieważnienia przy `logout`. Zachowaj istniejący refresh token (jak w gałęzi sukcesu) albo jawnie unieważnij go przed nadpisaniem.
+- **auth.service.ts:262-266 + account-security.component.ts:248-249** `isTokenExpired` bez marginesu: token ważny jeszcze 1-2 s przejdzie jako „świeży”, a `mfa/verify` jest pominięty w interceptorze (brak retry), więc 401 zostanie pokazany jako „nieprawidłowy kod”. Tak samo token unieważniony po stronie serwera (np. reset hasła/sesji) daje wieczne „zły kod” bez wylogowania. Dodaj skew (np. 30 s) przy decyzji o odświeżeniu i przy 401 z `verify` jedno wywołanie przez interceptor (`GET /users/me`), żeby odróżnić martwą sesję od złego kodu.
+- **admin-user-list.component.ts:~187 / user-list.component.ts (confirmMfaReset)** Po sukcesie przycisk „Zresetuj MFA” znika z DOM (lista się przeładowuje, `mfaEnabled=false`), a dialog zamknięty — fokus ucieka na `body`. Przywróć fokus na wiersz/ przycisk akcji (np. nagłówek tabeli albo przycisk „Zresetuj hasło” tego wiersza) po `loadUsers()`.
+- **admin-user-list.component.ts / user-list.component.ts (`confirmMfaReset`)** Brak testu na wyścig: `loadUsers()` po 409 `MFA_NOT_ENABLED` i `notFound` oraz blokady `mfaResettingId` przy drugim kliknięciu w innym wierszu. Specy `*.mfa-reset.spec.ts` obejmują 5-6 przypadków; dopisz te dwa.
+- **top-navbar.component.ts:~96-101** Obsługa `<a href>` + `navigateByUrl` jest poprawna (Ctrl/Meta/środkowy przycisk zostają natywne, `<base href="/">`), ale to dodatkowa logika zamiast `RouterLink`. Akceptowalne wobec specyfikacji bez `ActivatedRoute`; jeśli `provideRouter([])` w specach jest tani, rozważ `RouterLink` + `routerLinkActive` i usunięcie `accountSecurityActive`/`onOpenAccountSecurity`.
+
+### Nit
+- **pl.json / en.json / de.json / uk.json `mfaReset.badge`** Klucz nieużywany w żadnym szablonie (martwy tekst); usuń albo użyj jako znacznika MFA w liście.
+- **account-security.component.html:165 + .ts:207** Po aktywacji komunikat jest ogłaszany podwójnie (toast `success` + `role="status"` w panelu). Zostaw jedno.
+- **account-security.component.ts:268-270** Komentarz mówi `queueMicrotask`, kod używa `setTimeout` — popraw komentarz.
+- **account-security.component.html:100-103** Dwa elementy z `copyStatus` (sr-only z `aria-live` i widoczny `aria-hidden`) — poprawne, ale miejsce `aria-live` powinno istnieć w DOM przed zmianą tekstu (jest) — bez uwag, tylko do wiadomości.
+- **mfa.service.ts** `GET /auth/mfa/setup` ma efekt uboczny (nowy sekret) i niesie sekret w odpowiedzi; upewnij się po stronie BE, że odpowiedź ma `Cache-Control: no-store`.
+
+### Odpowiedzi na decyzje implementującego
+- Link w navbarze jako `<a href>` + `navigateByUrl`: **akceptuję** (patrz wyżej, nit-poziom).
+- Trasa `account/security` pod każdym shellem roli: **akceptuję**. Shell zostaje żywy, więc WebSocket i otwarta rozmowa agenta nie są rozłączane; guardy ról na rodzicu (`app.routes.ts`) są zachowane, ADMIN trafia pod `/supervisor`, SUPER_ADMIN pod `/admin`. Brak regresji w nawigacji agenta.
+- `completeMfaSetup` (odświeżenie wygasłego tokenu, podmiana access tokenu, refresh zostaje): **akceptuję z poprawkami** z sekcji Should-fix (skew, gałąź `passwordResetRequired`). `sessionGeneration` poprawnie chroni przed wskrzeszeniem sesji po wylogowaniu w trakcie; `SessionEndedError` i `IncompleteSessionError` są obsłużone w komponencie; podwójne kliknięcie blokują `verifying()`/`starting()`.
+
+### Pozytywy
+- Sekret i QR tylko w sygnale `setup`, czyszczone przy sukcesie, anulowaniu, `IncompleteSession` i `ngOnDestroy`; brak logów i zapisu do storage (test `never writes the secret…`). Kontrakt 409/429/Retry-After i `SKIP_ERROR_TOAST` obsłużone; `classifyMfaResetFailure` mapuje 409 po `code`, 422 jako „nie znaleziono”.
+- `canResetMfa` odpowiada kontraktowi (nie własne konto, ADMIN nie widzi SUPER_ADMIN); klucze i18n kompletne w 4 językach z polskimi znakami.
+- Dostępność: fokus po zmianie widoku, `role="alert"` dla błędów, `aria-busy`, `aria-current`, etykiety `aria-label` z nazwą użytkownika.
+
+### Ocena
+⭐⭐⭐⭐ (4/5) — dobra, bezpieczna implementacja; blokuje jedynie martwa walidacja lokalna kodu (computed bez zależności) i do poprawy gałąź `passwordResetRequired`.
+
+---
+
+## Re-review: FE-204 + FE-205 — 2026-12-16
+
+Weryfikacja: 5 plików specowych (71 testów: auth.service.mfa, login, account-security, oba `*.mfa-reset`) zielone; `npm run lint` 0 błędów (10 warningów sprzed zmian).
+
+### Status wcześniejszych punktów
+- **Must-fix: martwa walidacja** — ZAMKNIĘTE. `account-security.component.ts` (`codeEvents = toSignal(...controls.code.events)`) oraz `login.component.ts` (`formEvents` z merge trzech formularzy, zadeklarowany po `emailStepForm`/`credentialsForm`/`mfaForm`, więc kolejność inicjalizacji jest poprawna). Zmiana w loginie jest czysto addytywna (tylko odczyt sygnału w computed), przepływy FE-200 niezmienione, spec loginu zielony.
+- **`passwordResetRequired` kasowało refresh token** — ZAMKNIĘTE (zachowany istniejący token w obu gałęziach).
+- **Skew i 401 z `mfa/verify`** — ZAMKNIĘTE. Skew 30 s (`isExpiringSoon`, token bez payloadu traktowany jako wygasły), 401 rozstrzygane przez `GET /users/me` (martwa sesja -> `SessionEndedError`, w tym pusty strumień przez `defaultIfEmpty`).
+- **Fokus po resecie** — ZAMKNIĘTE dla ścieżki sukcesu (wiersz -> pierwszy aktywny przycisk, w przeciwnym razie `h1[tabindex=-1]`), z testami.
+- **Testy 409/422 + `mfaResettingId`** — ZAMKNIĘTE.
+- **Nity** (martwy klucz i18n, podwójne ogłoszenie, komentarz) — ZAMKNIĘTE.
+
+### Analiza ponownej próby (punkt ryzyka)
+Pętli nie ma: retry (`post$` w `mergeMap`) leży wewnątrz `catchError`, więc jego błąd nie wraca do tej samej obsługi; maksymalnie 1 ponowne wysłanie. Retry następuje tylko gdy `GET /users/me` żyje ORAZ token zmienił się względem `usedToken`, czyli gdy 401 prawdopodobnie dotyczył tokenu, a nie kodu. Zły kod przy żywym, niezmienionym tokenie = brak retry (test 276). Brak podwójnego wysłania w zwykłych ścieżkach (blokada `verifying()`).
+
+### Nowe ustalenia
+- **[Low] auth.service.ts, retry po `token !== usedToken`** Warunek jest heurystyką: jeśli inne żądanie odświeży token równolegle z błędnym kodem, ten sam (już oceniony) kod poleci drugi raz i zużyje kolejną z 5 prób. Rzadkie (rotacja tokenu w oknie kilkuset ms), skutek niewielki. Ewentualnie ograniczyć retry do przypadku, gdy to sam `GET /users/me` wywołał refresh (flaga), albo dopisać test dokumentujący zachowanie.
+- **[Low] auth.service.ts** 401 z ponowionego `mfa/verify` nie przechodzi ponownie przez rozstrzyganie sesji i trafia do UI jako „zły kod”, także gdy sesja umarła w międzyczasie. Akceptowalne (kolejna próba użytkownika ją wykryje), ale warto w komentarzu.
+- **[Low] admin-user-list / user-list `confirmMfaReset`** Ścieżki 409 `notEnabled` i `notFound` wywołują `loadUsers()` bez przywracania fokusu (przycisk kliknięty przed dialogiem znika po przeładowaniu, fokus wraca na `body`). Użyj tego samego `focusRowAfterReload`. Dodatkowo `setTimeout` po `loading.set(false)` może wyprzedzić render tabeli w trybie zoneless/OnPush (tabela jest pod `@if (loading())`); w testach działa, ale warto zweryfikować ręcznie lub użyć `afterNextRender`.
+
+### Konwencje
+Standalone, signals, `takeUntilDestroyed`, OnPush, Prettier i lint bez uwag.
+
+### Ocena
+⭐⭐⭐⭐½ (4,5/5) — wszystkie punkty z poprzedniego review zamknięte, brak blokerów; zostały trzy drobne uwagi (heurystyka retry, fokus na ścieżkach błędu).

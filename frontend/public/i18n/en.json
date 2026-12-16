@@ -458,6 +458,7 @@
       "meta": "Model: {{ model }} · tokens: {{ tokens }}",
       "errorNotConfigured": "Set up an AI provider in the supervisor settings.",
       "errorUnavailable": "The AI service is temporarily unavailable. Please try again.",
+      "errorNotAllowed": "Only the agent handling this contact can generate the summary.",
       "errorUnknown": "Failed to generate the summary. Please try again."
     },
     "voicebotContext": {
@@ -504,6 +505,7 @@
       "limitMaxPhone": "You can only handle 1 phone call at a time.",
       "limitMaxTotal": "You have reached the maximum limit of 4 active contacts.",
       "limitGeneral": "You have reached the active contact limit.",
+      "endedBeforeAnswer": "The call ended before it could be answered.",
       "systemNotificationTitle": "Incoming call",
       "labelAsync": "New contact",
       "goToContact": "Go to contact",

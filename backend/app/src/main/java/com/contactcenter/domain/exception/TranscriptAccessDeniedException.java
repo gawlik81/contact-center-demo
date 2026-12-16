@@ -1,11 +1,10 @@
 package com.contactcenter.domain.exception;
 
 /**
- * An agent asked for the transcripts of a contact that is not assigned to them (BE-313). Answered like any
- * {@link InvalidOperationException} (HTTP 409), but it is an expected refusal: the contact details ask for the
- * transcripts on their own, so it is not logged as a warning.
+ * An agent asked for the transcripts of a contact that is not assigned to them (BE-313). Same refusal as
+ * {@link ContactAccessDeniedException} (HTTP 409); kept as a subtype so the transcript case stays identifiable.
  */
-public class TranscriptAccessDeniedException extends InvalidOperationException {
+public class TranscriptAccessDeniedException extends ContactAccessDeniedException {
 
     public TranscriptAccessDeniedException(String message) {
         super(message);

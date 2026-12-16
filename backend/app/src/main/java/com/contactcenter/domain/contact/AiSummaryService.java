@@ -37,13 +37,17 @@ public interface AiSummaryService {
      *
      * @param contactId UUID kontaktu do podsumowania
      * @param tenantId  UUID tenanta
+     * @param userId    UUID wywołującego użytkownika
+     * @param isAgent   {@code true} dla roli AGENT: tylko własny kontakt (BE-315, ta sama reguła co transkrypty);
+     *                  odmowa następuje przed wywołaniem dostawcy AI i przed zapisem
      * @return wynik z podsumowaniem, nazwą modelu i liczbą tokenów
+     * @throws com.contactcenter.domain.exception.ContactAccessDeniedException HTTP 409 gdy agent nie jest właścicielem
      * @throws ResourceNotFoundException    gdy kontakt nie istnieje
      * @throws AiConfigNotFoundException    gdy tenant nie ma konfiguracji AI
      * @throws com.contactcenter.domain.exception.AiSummaryGenerationException
      *         gdy serwis AI zwrócił błąd lub jest niedostępny
      */
-    AiSummaryResult generateSummary(UUID contactId, UUID tenantId);
+    AiSummaryResult generateSummary(UUID contactId, UUID tenantId, UUID userId, boolean isAgent);
 
     /**
      * Wyodrębnia treść kontaktu do podsumowania zależnie od kanału.

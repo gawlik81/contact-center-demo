@@ -3,7 +3,9 @@ package com.contactcenter.domain.contact;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.contact.dto.ActiveContactResponse;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
+import com.contactcenter.api.telephony.dto.TransferCallRequest;
 import com.contactcenter.domain.customer.CustomerService;
+import com.contactcenter.domain.exception.ContactAccessDeniedException;
 import com.contactcenter.api.contact.dto.ContactRecordingUrlResponse;
 import com.contactcenter.api.contact.dto.ContactResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
@@ -21,6 +23,7 @@ import com.contactcenter.domain.plugin.runtime.ExtensionPointPublisher;
 import com.contactcenter.domain.queue.QueueService;
 import com.contactcenter.domain.recording.RecordingException;
 import com.contactcenter.domain.recording.RecordingService;
+import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.telephony.TelephonyEventPublisher;
 import com.contactcenter.security.TenantContext;
@@ -824,7 +827,7 @@ class ContactServiceTest {
                 when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
 
                 assertThatNoException().isThrownBy(
-                        () -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID));
+                        () -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true));
             }
             verify(contactRepository, never()).abandonIfOpen(any(), any(), any(), any(), any());
             verifyNoInteractions(contactEventService);
@@ -841,7 +844,7 @@ class ContactServiceTest {
                     .thenReturn(Optional.of(open), Optional.of(error), Optional.of(error));
             when(contactRepository.abandonIfOpen(any(), any(), any(), any(), any())).thenReturn(0);
 
-            assertThatNoException().isThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID));
+            assertThatNoException().isThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true));
             verifyNoInteractions(contactEventService);
         }
 
@@ -856,7 +859,7 @@ class ContactServiceTest {
                     .thenReturn(Optional.of(open), Optional.of(completed), Optional.of(completed));
             when(contactRepository.abandonIfOpen(any(), any(), any(), any(), any())).thenReturn(0);
 
-            assertThatNoException().isThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID));
+            assertThatNoException().isThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true));
             verifyNoInteractions(contactEventService);
         }
 
@@ -871,7 +874,7 @@ class ContactServiceTest {
                     .thenReturn(Optional.of(open), Optional.of(reassigned));
             when(contactRepository.abandonIfOpen(any(), any(), any(), any(), any())).thenReturn(0);
 
-            assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID))
+            assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
                     .isInstanceOf(ConflictException.class);
             verifyNoInteractions(contactEventService);
         }
@@ -1736,6 +1739,355 @@ class ContactServiceTest {
 
             assertThat(phone.getStatus()).isEqualTo("QUEUED");
             assertThat(phone.getAgentId()).isNull();
+        }
+    }
+
+    // =========================================================================
+    // BE-315 / BE-316: agent access control
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-315/BE-316 - AGENT sees and changes only own contacts")
+    class AgentAccessControlTests {
+
+        private Contact contactOf(UUID agentId, String status) {
+            Contact c = buildContact(CONTACT_ID, status);
+            c.setAgentId(agentId);
+            return c;
+        }
+
+        private UpdateContactRequest reassign(UUID agentId) {
+            return new UpdateContactRequest(agentId, null, null, null, null, null);
+        }
+
+        // --- BE-316: PATCH agentId ----------------------------------------------------------------
+
+        @Test
+        @DisplayName("PATCH: AGENT cannot claim a contact without an agent (409, no write)")
+        void agentCannotClaimUnownedContact() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(null, "COMPLETED")));
+
+            assertThatThrownBy(() -> contactService.updateContact(
+                    CONTACT_ID, reassign(AGENT_ID), TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+
+            verify(contactRepository, never()).patchIfUnchanged(any(), any());
+        }
+
+        @Test
+        @DisplayName("PATCH: AGENT cannot hand an own contact to somebody else (409, no write)")
+        void agentCannotReassignOwnContact() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+
+            assertThatThrownBy(() -> contactService.updateContact(
+                    CONTACT_ID, reassign(OTHER_AGENT), TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+
+            verify(contactRepository, never()).patchIfUnchanged(any(), any());
+        }
+
+        @Test
+        @DisplayName("PATCH: AGENT re-sending own agentId and changing other fields still works")
+        void agentMayResendOwnAgentId() {
+            Contact existing = contactOf(AGENT_ID, "ACTIVE");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(existing));
+            when(contactRepository.patchIfUnchanged(any(Contact.class), any(ContactPatch.class))).thenReturn(1);
+
+            assertThatNoException().isThrownBy(() -> contactService.updateContact(
+                    CONTACT_ID, new UpdateContactRequest(AGENT_ID, "ON_HOLD", null, null, null, null),
+                    TENANT_ID, AGENT_ID, true));
+        }
+
+        @Test
+        @DisplayName("PATCH: SUPERVISOR/ADMIN may change agentId, also on a contact without an agent")
+        void supervisorMayChangeAgentId() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(null, "COMPLETED")));
+            when(contactRepository.patchIfUnchanged(any(Contact.class), any(ContactPatch.class))).thenReturn(1);
+
+            assertThatNoException().isThrownBy(() -> contactService.updateContact(
+                    CONTACT_ID, reassign(OTHER_AGENT), TENANT_ID, UUID.randomUUID(), false));
+            verify(contactRepository).patchIfUnchanged(any(Contact.class), any(ContactPatch.class));
+        }
+
+        // --- BE-315: accept / abandon ---------------------------------------------------------------
+
+        @Test
+        @DisplayName("accept: foreign ACTIVE contact -> 409 before the idempotent return")
+        void acceptForeignActiveIsRefused() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(OTHER_AGENT, "ACTIVE")));
+
+            assertThatThrownBy(() -> contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+        }
+
+        @Test
+        @DisplayName("accept: the owner repeating accept on an ACTIVE contact still gets the contact")
+        void acceptOwnActiveIsIdempotent() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+
+            assertThat(contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID, true).status())
+                    .isEqualTo("ACTIVE");
+        }
+
+        @Test
+        @DisplayName("accept: SUPERVISOR keeps the idempotent return on any ACTIVE contact")
+        void acceptSupervisorUnchanged() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(OTHER_AGENT, "ACTIVE")));
+
+            assertThatNoException().isThrownBy(
+                    () -> contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID, false));
+        }
+
+        @Test
+        @DisplayName("abandon: foreign contact in a terminal state -> 409, no data returned")
+        void abandonForeignTerminalIsRefused() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(OTHER_AGENT, "COMPLETED")));
+
+            assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+        }
+
+        @Test
+        @DisplayName("abandon: terminal contact without an agent is not returned to an AGENT either")
+        void abandonUnownedTerminalIsRefused() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(null, "COMPLETED")));
+
+            assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+        }
+
+        @Test
+        @DisplayName("abandon: the owner repeating abandon on a terminal contact still gets 200; SUPERVISOR unchanged")
+        void abandonOwnTerminalIsIdempotent() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ABANDONED")));
+
+            assertThatNoException().isThrownBy(
+                    () -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true));
+            assertThatNoException().isThrownBy(
+                    () -> contactService.abandonContact(CONTACT_ID, TENANT_ID, UUID.randomUUID(), false));
+        }
+
+        // --- BE-361: bridge may only join the consultation leg of this call ---------------------------
+
+        @Test
+        @DisplayName("bridge: a second leg that is not the consultation of this call is refused before any bridging")
+        void bridgeRefusesForeignSecondLeg() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+            UUID otherContact = UUID.randomUUID();
+            CallSession anotherCall = CallSession.builder().callId("CA999").tenantId(TENANT_ID).agentId(OTHER_AGENT)
+                    .contactId(otherContact).status(CallSession.CallStatus.ACTIVE).build();
+            CallSession consultOfAnotherCall = anotherCall.withDirection("CONSULTATION");
+            when(telephonyAdapter.getSession("CA999")).thenReturn(Optional.of(anotherCall));
+            when(telephonyAdapter.getSession("CA888")).thenReturn(Optional.of(consultOfAnotherCall));
+
+            assertThatThrownBy(() -> contactService.bridgeCalls(CONTACT_ID.toString(), "CA999", TENANT_ID, AGENT_ID))
+                    .isInstanceOf(InvalidOperationException.class);
+            assertThatThrownBy(() -> contactService.bridgeCalls(CONTACT_ID.toString(), "CA888", TENANT_ID, AGENT_ID))
+                    .isInstanceOf(InvalidOperationException.class);
+
+            verify(telephonyAdapter, never()).bridgeCalls(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("bridge: own consultation leg (CONSULTATION, same contact) is bridged")
+        void bridgeAcceptsOwnConsultationLeg() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+            CallSession leg = CallSession.builder().callId("CA777").tenantId(TENANT_ID).agentId(OTHER_AGENT)
+                    .contactId(CONTACT_ID).direction("CONSULTATION").status(CallSession.CallStatus.ACTIVE).build();
+            when(telephonyAdapter.getSession("CA777")).thenReturn(Optional.of(leg));
+
+            assertThatNoException().isThrownBy(() ->
+                    contactService.bridgeCalls(CONTACT_ID.toString(), "CA777", TENANT_ID, AGENT_ID));
+
+            verify(telephonyAdapter).bridgeCalls(eq(CONTACT_ID.toString()), eq("CA777"), any());
+        }
+
+        // --- review fixes: PATCH / abandon on contacts without an agent, metadata ---------------------
+
+        @Test
+        @DisplayName("PATCH: AGENT may not touch a contact without an agent at all (status, endedAt, ...)")
+        void agentCannotPatchUnownedContact() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(null, "QUEUED")));
+
+            assertThatThrownBy(() -> contactService.updateContact(CONTACT_ID,
+                    new UpdateContactRequest(null, "COMPLETED", null, Instant.now(), null, null),
+                    TENANT_ID, AGENT_ID, true)).isInstanceOf(ContactAccessDeniedException.class);
+
+            verify(contactRepository, never()).patchIfUnchanged(any(), any());
+        }
+
+        @Test
+        @DisplayName("PATCH: AGENT may not write channelMetadata even on an own contact; SUPERVISOR may")
+        void agentCannotWriteChannelMetadata() {
+            Contact own = contactOf(AGENT_ID, "ACTIVE");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(own));
+            when(contactRepository.patchIfUnchanged(any(Contact.class), any(ContactPatch.class))).thenReturn(1);
+            UpdateContactRequest forged = new UpdateContactRequest(null, null, null, null, null,
+                    Map.of("sip_call_id", "CAforeign"));
+
+            assertThatThrownBy(() -> contactService.updateContact(CONTACT_ID, forged, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+            verify(contactRepository, never()).patchIfUnchanged(any(), any());
+
+            assertThatNoException().isThrownBy(
+                    () -> contactService.updateContact(CONTACT_ID, forged, TENANT_ID, UUID.randomUUID(), false));
+        }
+
+        @Test
+        @DisplayName("abandon: AGENT may not abandon an open contact without an agent (PHONE or async); owner still can")
+        void agentCannotAbandonOpenUnownedContact() {
+            Contact phone = contactOf(null, "QUEUED");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(phone));
+            assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+
+            Contact email = contactOf(null, "QUEUED");
+            email.setChannel("EMAIL");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(email));
+            assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+
+            verify(contactRepository, never()).abandonIfOpen(any(), any(), any(), any(), any());
+
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+            when(contactRepository.abandonIfOpen(any(), any(), any(), any(), any())).thenReturn(1);
+            assertThatNoException().isThrownBy(
+                    () -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true));
+        }
+
+        // --- BE-361: transfer / bridge must match the live session ------------------------------------
+
+        private TransferCallRequest queueTransfer() {
+            return new TransferCallRequest(TelephonyAdapter.TransferType.BLIND,
+                    com.contactcenter.domain.telephony.TransferTargetType.QUEUE, null, null, UUID.randomUUID());
+        }
+
+        @Test
+        @DisplayName("transfer: own contact carrying a foreign SID cannot transfer that live call")
+        void transferWithInjectedSidIsRefused() {
+            UUID victimContact = UUID.randomUUID();
+            Contact forged = contactOf(AGENT_ID, "ACTIVE");
+            when(contactRepository.findContactIdByCallSid("CAforeign", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(forged));
+            when(telephonyAdapter.getSession("CAforeign")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CAforeign").tenantId(TENANT_ID).contactId(victimContact).agentId(null)
+                    .status(CallSession.CallStatus.ACTIVE).build()));
+
+            assertThatThrownBy(() -> contactService.initiateTransfer("CAforeign", queueTransfer(), TENANT_ID, AGENT_ID))
+                    .isInstanceOf(InvalidOperationException.class);
+
+            verify(telephonyAdapter, never()).initiateTransfer(any(), any());
+        }
+
+        @Test
+        @DisplayName("transfer: the owner of the contact the session points at transfers normally (UUID and SID)")
+        void ownTransferStillWorks() {
+            Contact own = contactOf(AGENT_ID, "ACTIVE");
+            when(contactRepository.findContactIdByCallSid("CA1", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(own));
+            when(contactRepository.findCallSidByContactId(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of("CA1"));
+            when(telephonyAdapter.getSession("CA1")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA1").tenantId(TENANT_ID).contactId(CONTACT_ID)
+                    .status(CallSession.CallStatus.ACTIVE).build()));
+            CallSession result = CallSession.builder().callId("CA1").tenantId(TENANT_ID).build();
+            when(telephonyAdapter.initiateTransfer(any(), any())).thenReturn(result);
+
+            assertThat(contactService.initiateTransfer("CA1", queueTransfer(), TENANT_ID, AGENT_ID)).isSameAs(result);
+            assertThat(contactService.initiateTransfer(CONTACT_ID.toString(), queueTransfer(), TENANT_ID, AGENT_ID))
+                    .isSameAs(result);
+        }
+
+        @Test
+        @DisplayName("bridge: own contact carrying a foreign SID cannot bridge that live call")
+        void bridgeWithInjectedSidIsRefused() {
+            when(contactRepository.findContactIdByCallSid("CAforeign", TENANT_ID)).thenReturn(Optional.of(CONTACT_ID));
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+            UUID victimContact = UUID.randomUUID();
+            when(telephonyAdapter.getSession("CAforeign")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CAforeign").tenantId(TENANT_ID).contactId(victimContact)
+                    .status(CallSession.CallStatus.ACTIVE).build()));
+            when(telephonyAdapter.getSession("CA777")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA777").tenantId(TENANT_ID).contactId(victimContact).direction("CONSULTATION")
+                    .status(CallSession.CallStatus.ACTIVE).build()));
+
+            assertThatThrownBy(() -> contactService.bridgeCalls("CAforeign", "CA777", TENANT_ID, AGENT_ID))
+                    .isInstanceOf(InvalidOperationException.class);
+
+            verify(telephonyAdapter, never()).bridgeCalls(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("attended transfer to a PHONE number: first leg ON_HOLD, consultation leg without agent -> bridge works")
+        void bridgeAfterHoldToPhone() {
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+            when(telephonyAdapter.getSession("CA1")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA1").tenantId(TENANT_ID).contactId(CONTACT_ID).agentId(AGENT_ID)
+                    .status(CallSession.CallStatus.ON_HOLD).build()));
+            when(telephonyAdapter.getSession("CA2")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA2").tenantId(TENANT_ID).contactId(CONTACT_ID).agentId(null).direction("CONSULTATION")
+                    .to("+48123456789").status(CallSession.CallStatus.ACTIVE).build()));
+
+            assertThatNoException().isThrownBy(
+                    () -> contactService.bridgeCalls(CONTACT_ID.toString(), "CA2", TENANT_ID, AGENT_ID));
+
+            verify(telephonyAdapter).bridgeCalls(eq(CONTACT_ID.toString()), eq("CA2"), any());
+        }
+
+        @Test
+        @DisplayName("attended transfer to an agent after hold -> bridge creates Agent 2's contact; chained second transfer works")
+        void bridgeAfterHoldToAgentAndChained() {
+            // first transfer: AGENT_ID (owner) -> OTHER_AGENT
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(AGENT_ID, "ACTIVE")));
+            when(telephonyAdapter.getSession("CA1")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA1").tenantId(TENANT_ID).contactId(CONTACT_ID).agentId(AGENT_ID)
+                    .status(CallSession.CallStatus.ON_HOLD).build()));
+            when(telephonyAdapter.getSession("CA2")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA2").tenantId(TENANT_ID).contactId(CONTACT_ID).agentId(OTHER_AGENT)
+                    .direction("CONSULTATION").status(CallSession.CallStatus.ACTIVE).build()));
+
+            assertThatNoException().isThrownBy(
+                    () -> contactService.bridgeCalls(CONTACT_ID.toString(), "CA2", TENANT_ID, AGENT_ID));
+            ArgumentCaptor<UUID> newContact = ArgumentCaptor.forClass(UUID.class);
+            verify(telephonyAdapter).bridgeCalls(eq(CONTACT_ID.toString()), eq("CA2"), newContact.capture());
+            verify(contactRepository).insert(any(Contact.class));
+
+            // chained: OTHER_AGENT owns the new contact and consults a third agent from it
+            UUID chained = newContact.getValue();
+            UUID third = UUID.randomUUID();
+            Contact secondContact = contactOf(OTHER_AGENT, "ACTIVE");
+            secondContact.setContactId(chained);
+            when(contactRepository.findById(chained, TENANT_ID)).thenReturn(Optional.of(secondContact));
+            when(telephonyAdapter.getSession("CA2")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA2").tenantId(TENANT_ID).contactId(chained).agentId(OTHER_AGENT)
+                    .status(CallSession.CallStatus.ON_HOLD).build()));
+            when(telephonyAdapter.getSession("CA3")).thenReturn(Optional.of(CallSession.builder()
+                    .callId("CA3").tenantId(TENANT_ID).contactId(chained).agentId(third)
+                    .direction("CONSULTATION").status(CallSession.CallStatus.ACTIVE).build()));
+
+            assertThatNoException().isThrownBy(
+                    () -> contactService.bridgeCalls(chained.toString(), "CA3", TENANT_ID, OTHER_AGENT));
+            verify(telephonyAdapter).bridgeCalls(eq(chained.toString()), eq("CA3"), any());
+
+            // the first agent can no longer bridge the already-bridged leg (direction was cleared, contact moved)
+            assertThatThrownBy(() -> contactService.bridgeCalls(CONTACT_ID.toString(), "CA3", TENANT_ID, AGENT_ID))
+                    .isInstanceOf(InvalidOperationException.class);
+        }
+
+        // --- BE-313 rule shared with BE-315 ------------------------------------------------------------
+
+        @Test
+        @DisplayName("ContactAccessPolicy: strict rule refuses a contact without an agent, lenient rule allows it")
+        void policyStrictVsLenient() {
+            Contact unowned = contactOf(null, "QUEUED");
+            assertThatThrownBy(() -> ContactAccessPolicy.requireOwner(unowned, AGENT_ID, true, "x"))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+            assertThatNoException().isThrownBy(
+                    () -> ContactAccessPolicy.requireNotOwnedByOther(unowned, AGENT_ID, true, "x"));
+            assertThatThrownBy(() -> ContactAccessPolicy.requireNotOwnedByOther(
+                    contactOf(OTHER_AGENT, "ACTIVE"), AGENT_ID, true, "x"))
+                    .isInstanceOf(ContactAccessDeniedException.class);
+            assertThatNoException().isThrownBy(
+                    () -> ContactAccessPolicy.requireOwner(unowned, AGENT_ID, false, "x"));
         }
     }
 

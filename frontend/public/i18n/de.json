@@ -458,6 +458,7 @@
       "meta": "Modell: {{ model }} · Tokens: {{ tokens }}",
       "errorNotConfigured": "KI-Anbieter in den Supervisor-Einstellungen einrichten.",
       "errorUnavailable": "Der KI-Dienst ist vorübergehend nicht verfügbar. Bitte versuchen Sie es erneut.",
+      "errorNotAllowed": "Die Zusammenfassung kann nur der Agent erstellen, der diesen Kontakt bearbeitet.",
       "errorUnknown": "Die Zusammenfassung konnte nicht erstellt werden. Bitte versuchen Sie es erneut."
     },
     "voicebotContext": {
@@ -504,6 +505,7 @@
       "limitMaxPhone": "Sie können nur 1 Telefonanruf gleichzeitig bearbeiten.",
       "limitMaxTotal": "Sie haben das Maximum von 4 aktiven Kontakten erreicht.",
       "limitGeneral": "Sie haben das Limit aktiver Kontakte erreicht.",
+      "endedBeforeAnswer": "Der Anruf wurde beendet, bevor er angenommen werden konnte.",
       "systemNotificationTitle": "Eingehender Anruf",
       "labelAsync": "Neuer Kontakt",
       "goToContact": "Zum Kontakt",

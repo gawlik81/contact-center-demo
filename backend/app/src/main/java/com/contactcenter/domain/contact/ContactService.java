@@ -189,12 +189,14 @@ public interface ContactService {
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta
      * @param agentId   UUID agenta (z TenantContext) – weryfikacja własności
+     * @param isAgent   {@code true} dla roli AGENT: własność jest sprawdzana PRZED zwrotem idempotentnym (BE-315),
+     *                  więc cudzy kontakt nigdy nie jest zwracany; SUPERVISOR/ADMIN bez zmian
      * @return zaktualizowany DTO kontaktu
      * @throws EntityNotFoundException   HTTP 404 gdy kontakt nie istnieje
      * @throws InvalidOperationException HTTP 409 gdy kontakt należy do innego agenta
      *                                   lub jest w niedozwolonym statusie (COMPLETED, ABANDONED)
      */
-    ContactResponse acceptContact(UUID contactId, UUID tenantId, UUID agentId);
+    ContactResponse acceptContact(UUID contactId, UUID tenantId, UUID agentId, boolean isAgent);
 
     /**
      * Porzuca kontakt asynchroniczny (EMAIL/SOCIAL) przez agenta (bez wysyłania odpowiedzi).
@@ -208,11 +210,12 @@ public interface ContactService {
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta
      * @param agentId   UUID agenta (z TenantContext) – weryfikacja własności
+     * @param isAgent   {@code true} dla roli AGENT: własność jest sprawdzana PRZED zwrotem idempotentnym (BE-315)
      * @return zaktualizowany DTO kontaktu
      * @throws EntityNotFoundException   HTTP 404 gdy kontakt nie istnieje
      * @throws InvalidOperationException HTTP 409 gdy kontakt należy do innego agenta
      */
-    ContactResponse abandonContact(UUID contactId, UUID tenantId, UUID agentId);
+    ContactResponse abandonContact(UUID contactId, UUID tenantId, UUID agentId, boolean isAgent);
 
     /**
      * Returns an async contact (EMAIL / SOCIAL_*) held by the agent back to the queue (BE-160).

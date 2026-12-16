@@ -51,6 +51,7 @@ describe('IncomingCallAlertService', () => {
   const softphone = { session, incomingCall: vi.fn(), updateCustomerName: vi.fn() };
   const notifications = { warning: vi.fn(), info: vi.fn() };
   const contactApi = { acceptContact: vi.fn() };
+  const lookupByPhone = vi.fn();
 
   const ringing = (contactId: string): CallSession => ({
     contactId,
@@ -79,6 +80,7 @@ describe('IncomingCallAlertService', () => {
     vi.clearAllMocks();
     session.set(null);
     contactApi.acceptContact.mockReturnValue(of(null));
+    lookupByPhone.mockReturnValue(of(null));
     events$ = new Subject<WsEvent>();
     TestBed.configureTestingModule({
       providers: [
@@ -96,7 +98,7 @@ describe('IncomingCallAlertService', () => {
           provide: AgentStatusService,
           useValue: { currentStatus: signal('AVAILABLE'), statusEpisode: signal(0) },
         },
-        { provide: CustomerLookupService, useValue: { evict: vi.fn(), lookupByPhone: vi.fn() } },
+        { provide: CustomerLookupService, useValue: { evict: vi.fn(), lookupByPhone } },
       ],
     });
     router = TestBed.inject(Router);
@@ -112,6 +114,66 @@ describe('IncomingCallAlertService', () => {
       eventType: 'CONTACT_ASSIGNED',
       payload: { contactId, type, customerName: 'Anna', customerIdentifier: 'anna@example.com' },
     } as WsEvent);
+
+  describe('routed inbound call (CONTACT_ASSIGNED is the only ring source)', () => {
+    beforeEach(() => setup('/agent/desktop'));
+
+    const assignPhone = (extra: object = {}) =>
+      events$.next({
+        eventType: 'CONTACT_ASSIGNED',
+        payload: {
+          contactId: 'c-call',
+          type: 'PHONE',
+          customerName: '',
+          customerIdentifier: '+48123456789',
+          queueName: 'Sprzedaz',
+          ...extra,
+        },
+      } as WsEvent);
+
+    it('does not ring an agent the call was not routed to', () => {
+      events$.next({
+        eventType: 'AGENT_STATUS_CHANGED',
+        payload: { agentId: 'someone-else', status: 'BUSY' },
+      } as WsEvent);
+      expect(softphone.incomingCall).not.toHaveBeenCalled();
+      expect(store.tabs()).toEqual([]);
+      expect(service.pendingAlert()).toBeNull();
+      expect(notifications.warning).not.toHaveBeenCalled();
+    });
+
+    it('rings with the number, then the looked-up name, and shows no limit toast', () => {
+      const lookup$ = new Subject<{ firstName: string; lastName: string }>();
+      lookupByPhone.mockReturnValue(lookup$);
+      assignPhone();
+      expect(service.pendingAlert()).toMatchObject({ customerPhone: '+48123456789' });
+      lookup$.next({ firstName: 'Jan', lastName: 'Nowak' });
+
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(1);
+      expect(lookupByPhone).toHaveBeenCalledWith('+48123456789');
+      expect(service.pendingAlert()).toMatchObject({
+        kind: 'PHONE',
+        customerPhone: '+48123456789',
+        customerName: 'Jan Nowak',
+      });
+      expect(softphone.updateCustomerName).toHaveBeenCalledWith('Jan Nowak');
+      expect(notifications.warning).not.toHaveBeenCalled();
+    });
+
+    it('keeps the number when the lookup finds nobody', () => {
+      assignPhone();
+      expect(service.pendingAlert()).toMatchObject({ customerPhone: '+48123456789' });
+      expect(store.tabs().filter((t) => t.type === 'PHONE')).toHaveLength(1);
+    });
+
+    it('a repeated CONTACT_ASSIGNED for the open call raises no phone-limit toast', () => {
+      assignPhone();
+      assignPhone({ customerName: 'Jan Nowak' });
+      expect(store.tabs().filter((t) => t.type === 'PHONE')).toHaveLength(1);
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(1);
+      expect(notifications.warning).not.toHaveBeenCalled();
+    });
+  });
 
   describe('non-phone CONTACT_ASSIGNED off the desktop', () => {
     beforeEach(() => setup('/agent/customers'));

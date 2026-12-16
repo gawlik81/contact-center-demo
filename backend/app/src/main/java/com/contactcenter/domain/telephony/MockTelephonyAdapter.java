@@ -311,7 +311,10 @@ public class MockTelephonyAdapter implements TelephonyAdapter {
                     .to(target)
                     .status(CallSession.CallStatus.RINGING)
                     .startedAt(now)
-                    .contactId(secondLegContactId)
+                    // like the Twilio adapter: the consultation leg carries the ORIGINAL contact and direction
+                    // CONSULTATION (bridgeCalls and CallAccessGuard rely on both)
+                    .contactId(session.getContactId() != null ? session.getContactId() : secondLegContactId)
+                    .direction("CONSULTATION")
                     .build();
 
             sessions.put(secondLegCallId, secondLeg);

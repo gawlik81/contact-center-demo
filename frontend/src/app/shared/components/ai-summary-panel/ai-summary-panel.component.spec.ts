@@ -6,6 +6,7 @@ import pl from '../../../../../public/i18n/pl.json';
 import {
   AiConfigNotSetError,
   AiServiceUnavailableError,
+  AiSummaryNotAllowedError,
   AiSummaryService,
 } from '../../../features/agent/services/ai-summary.service';
 import { AiSummaryPanelComponent } from './ai-summary-panel.component';
@@ -53,10 +54,34 @@ describe.each([
   it.each([
     [new AiConfigNotSetError(), 'errorNotConfigured'],
     [new AiServiceUnavailableError(), 'errorUnavailable'],
+    [new AiSummaryNotAllowedError(), 'errorNotAllowed'],
     [new Error('boom'), 'errorUnknown'],
   ] as const)('maps %o to a translated message', async (err, key) => {
     generateSummary.mockReturnValue(throwError(() => err));
     await generate();
     expect(root.querySelector('[role="alert"]')?.textContent).toContain(dict.agent.aiSummary[key]);
+  });
+
+  it('does not suggest retrying and disables the action after a 409', async () => {
+    generateSummary.mockReturnValue(throwError(() => new AiSummaryNotAllowedError()));
+    await generate();
+    const text = root.querySelector('[role="alert"]')?.textContent ?? '';
+    expect(text).toContain(dict.agent.aiSummary.errorNotAllowed);
+    expect(text).not.toContain(dict.agent.aiSummary.errorUnknown);
+    expect(root.querySelector<HTMLButtonElement>('.btn--secondary')?.disabled).toBe(true);
+  });
+
+  it('clears the 409 state when the panel is reused for another contact', async () => {
+    generateSummary.mockReturnValue(throwError(() => new AiSummaryNotAllowedError()));
+    await generate();
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+
+    fixture.componentRef.setInput('contactId', 'c-2');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('.btn--secondary')?.disabled).toBe(false);
   });
 });

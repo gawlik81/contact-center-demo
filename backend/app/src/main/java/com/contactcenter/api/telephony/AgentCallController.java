@@ -5,8 +5,10 @@ import com.contactcenter.api.telephony.dto.OutboundCallRequest;
 import com.contactcenter.api.telephony.dto.OutboundCallResponse;
 import com.contactcenter.api.telephony.dto.TransferCallRequest;
 import com.contactcenter.domain.contact.Contact;
+import com.contactcenter.domain.contact.ContactAccessPolicy;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.tenant.TenantTwilioConfigService;
+import com.contactcenter.domain.telephony.CallAccessGuard;
 import com.contactcenter.domain.telephony.CallSession;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.infrastructure.config.TwilioProperties;
@@ -60,6 +62,7 @@ public class AgentCallController {
     private final ContactService contactService;
     private final TenantTwilioConfigService tenantTwilioConfigService;
     private final TwilioProperties twilioProperties;
+    private final CallAccessGuard callAccessGuard;
 
     // =========================================================================
     // Initiate outbound call (ad hoc – without campaign)
@@ -178,7 +181,10 @@ public class AgentCallController {
         UUID tenantId = TenantContext.getTenantId();
         UUID agentId  = TenantContext.getUserId();
 
-        String resolvedCallSid = resolveCallSid(callId, tenantId);
+        // BE-316: the call must have been offered to this agent - checked before the adapter is touched
+        CallAccessGuard.AuthorizedCall call =
+                callAccessGuard.authorizeAnswer(callId, tenantId, agentId, currentUserIsAgent());
+        String resolvedCallSid = call.resolvedCallSid();
         log.info("[AgentCallController] ANSWER: callId={}, resolvedCallSid={}, agentId={}, tenant={}",
                 callId, resolvedCallSid, agentId, tenantId);
 
@@ -191,14 +197,8 @@ public class AgentCallController {
             // We still want to update agent_id in the DB if the session exists.
         }
 
-        // Step 2 – resolve contactId: if original callId was a UUID use it directly,
-        // otherwise fall back to session lookup (for CA... style callSids).
-        UUID contactId;
-        try {
-            contactId = UUID.fromString(callId);
-        } catch (IllegalArgumentException e) {
-            contactId = resolveContactId(resolvedCallSid);
-        }
+        // Step 2 – the contact the call is handled under (resolved and authorized by the guard)
+        UUID contactId = call.contactId();
         if (contactId == null) {
             log.warn("[AgentCallController] Brak contactId w sesji dla callId={} – pomijam aktualizację agenta w DB",
                     callId);
@@ -209,13 +209,7 @@ public class AgentCallController {
         // original contact. Calling assignAgent() on it would overwrite Agent1's ownership
         // with Agent2's agentId. For CONSULTATION legs Agent2 joins the Twilio conference
         // automatically via TwiML – no DB assignment needed here.
-        boolean isConsultationLeg = false;
-        try {
-            CallSession consultSession = telephonyAdapter.getCallSession(resolvedCallSid);
-            isConsultationLeg = "CONSULTATION".equals(consultSession.getDirection());
-        } catch (TelephonyAdapter.TelephonyException ignored) {
-            // session may not exist yet – treat as non-consultation (safe default)
-        }
+        boolean isConsultationLeg = call.consultationLeg();
 
         if (isConsultationLeg) {
             log.info("[AgentCallController] Consultation leg answered – skipping assignAgent to avoid overwriting Agent1 ownership: " +
@@ -263,7 +257,8 @@ public class AgentCallController {
     ) {
         UUID agentId = TenantContext.getUserId();
         UUID tenantId = TenantContext.getTenantId();
-        String resolvedCallSid = resolveCallSid(callId, tenantId);
+        String resolvedCallSid = callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent())
+                .resolvedCallSid();
         log.info("[AgentCallController] HANGUP: callId={}, resolvedCallSid={}, agentId={}", callId, resolvedCallSid, agentId);
 
         try {
@@ -302,7 +297,8 @@ public class AgentCallController {
     ) {
         UUID agentId = TenantContext.getUserId();
         UUID tenantId = TenantContext.getTenantId();
-        String resolvedCallSid = resolveCallSid(callId, tenantId);
+        String resolvedCallSid = callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent())
+                .resolvedCallSid();
         log.info("[AgentCallController] HOLD: callId={}, resolvedCallSid={}, hold={}, agentId={}", callId, resolvedCallSid, hold, agentId);
 
         telephonyAdapter.holdCall(resolvedCallSid, hold);
@@ -334,7 +330,8 @@ public class AgentCallController {
     ) {
         UUID agentId = TenantContext.getUserId();
         UUID tenantId = TenantContext.getTenantId();
-        String resolvedCallSid = resolveCallSid(callId, tenantId);
+        String resolvedCallSid = callAccessGuard.authorize(callId, tenantId, agentId, currentUserIsAgent())
+                .resolvedCallSid();
         log.info("[AgentCallController] MUTE: callId={}, resolvedCallSid={}, mute={}, agentId={}", callId, resolvedCallSid, mute, agentId);
 
         telephonyAdapter.muteCall(resolvedCallSid, mute);
@@ -507,12 +504,12 @@ public class AgentCallController {
     public ResponseEntity<Map<String, Object>> getSession(
             @PathVariable String callId
     ) {
-        try {
-            CallSession session = telephonyAdapter.getCallSession(callId);
-            return ResponseEntity.ok(sessionToMap(session));
-        } catch (TelephonyAdapter.TelephonyException e) {
+        CallSession session = callAccessGuard.authorize(
+                callId, TenantContext.getTenantId(), TenantContext.getUserId(), currentUserIsAgent()).session();
+        if (session == null) {
             return ResponseEntity.notFound().build();
         }
+        return ResponseEntity.ok(sessionToMap(session));
     }
 
     // =========================================================================
@@ -575,46 +572,9 @@ public class AgentCallController {
 
 
 
-    /**
-     * Translates a callId to a Twilio CallSid if the callId looks like a UUID (contactId from DB).
-     *
-     * <p>The frontend receives {@code contactId} (UUID) via the WebSocket {@code contact.assigned}
-     * event and uses it in endpoint URLs. The telephony adapter session map is keyed by
-     * Twilio CallSid (CA...), so the UUID must be resolved to a CallSid via the DB lookup.
-     *
-     * @param callId   the raw callId from the path variable (may be UUID or CA...)
-     * @param tenantId tenant scope for the DB lookup
-     * @return Twilio CallSid or the original callId if resolution fails / not needed
-     */
-    private String resolveCallSid(String callId, UUID tenantId) {
-        try {
-            UUID contactId = UUID.fromString(callId);
-            return contactService.findCallSidByContactId(contactId, tenantId)
-                    .orElse(callId);
-        } catch (IllegalArgumentException e) {
-            return callId;
-        }
-    }
-
-    /**
-     * Resolves the database contactId from the telephony session cache.
-     *
-     * <p>For inbound Twilio calls the contactId is stored in the session by
-     * {@link com.contactcenter.domain.telephony.TwilioTelephonyAdapter#handleWebhookStatusUpdate}.
-     * For mock calls it is stored by
-     * {@link com.contactcenter.domain.telephony.MockTelephonyAdapter#simulateIncomingCall}.
-     *
-     * @param callId the telephony callId
-     * @return UUID of the contact record or null if the session does not contain one
-     */
-    private UUID resolveContactId(String callId) {
-        try {
-            CallSession session = telephonyAdapter.getCallSession(callId);
-            return session.getContactId();
-        } catch (TelephonyAdapter.TelephonyException e) {
-            log.warn("[AgentCallController] Nie znaleziono sesji dla callId={}: {}", callId, e.getMessage());
-            return null;
-        }
+    /** AGENT is restricted to their own calls; SUPERVISOR/ADMIN keep tenant-wide access (BE-361). */
+    private boolean currentUserIsAgent() {
+        return ContactAccessPolicy.isAgentRole(TenantContext.getUserRole());
     }
 
     private Map<String, Object> sessionToMap(CallSession session) {

@@ -4362,3 +4362,31 @@ Scope: auth.service.ts, auth.interceptor.ts, error-handler.interceptor.ts, auth-
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — secure handling of pending tokens and clean 403/AUTH_INCOMPLETE paths; the PASSWORD_CHANGE-after-verify edge and the leaked `IncompleteSessionError` should be fixed before merge.
+
+## Re-review: BE-315 + BE-316 + BE-361, część frontendowa — 2026-12-16
+
+Zakres: `ai-summary.service.ts` (+spec), `ai-summary-panel` (ts/html/spec), `softphone.service.ts`, `call-lifecycle.service.ts` (+spec), i18n pl/en/de/uk. Testy celowane (`ng test --include`): 4 pliki, 60 testów, zielone. Nie uruchamiano w przeglądarce.
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+_None identified._
+
+### Architecture / Pattern Violations
+_None identified._ Standalone, signal/computed, `takeUntilDestroyed`; `answerRefused$` jako Subject w tym samym stylu co `answered$`.
+
+### Improvements & Suggestions
+- **[Should-fix] [call-lifecycle.service.ts, subskrypcja `answerRefused$`]** Po odmowie status agenta jest ustawiany na sztywno na `AVAILABLE`. Agent na przerwie (BREAK), w trakcie ACW albo mający inny kontakt dostanie `AVAILABLE`, bo optymistyczne ACTIVE przestawiło go na BUSY, a poprzedni status nie jest zapamiętany. Zapamiętaj status sprzed odebrania (w `answerCall` / w efekcie ACTIVE -> BUSY) i przywróć właśnie ten; albo nie zmieniaj statusu, jeśli przed odebraniem agent nie był AVAILABLE.
+- **[Should-fix, zależne od BE-235] [incoming-call-alert.service.ts `handleCallIncoming`]** Dopóki backend rozsyła `CALL_INCOMING` bez `agentId` do wszystkich agentów, każdy agent dzwoni przy każdym połączeniu przychodzącym, zajmuje jedyną kartę telefonu (`MAX_PHONE_TABS = 1`) i po odebraniu dostaje 409 + wymuszone AVAILABLE. Rollback jest dobrą siatką bezpieczeństwa, ale nie zastępuje usunięcia rozgłoszenia (patrz sekcja w CR-BACKEND.md). Po BE-235 dodać też test: `CALL_INCOMING` nie dzwoni u nie-agenta.
+- **[Low] [softphone.service.ts `rollbackRefusedAnswer`]** Każde 4xx (także 404 przy zakończonym połączeniu, 403) kasuje sesję i kartę. To zamierzone, ale 404 po rozłączeniu klienta powinno raczej iść ścieżką `remoteHangup` (ACW), a nie zamykać kartę bez dyspozycji; sprawdzić, czy kontakt zakończony przez klienta nadal wymaga dyspozycji.
+- **[Low] [ai-summary-panel]** Przycisk zostaje zablokowany do końca życia komponentu po 409 (`notAllowed`); przy zmianie `contactId` na wejściu stan błędu powinien być zerowany (sprawdzić, czy komponent jest odtwarzany per karta).
+- **[Low]** `SKIP_ERROR_TOAST` na hold/mute/hangup: poprawne (UI kończy lokalnie), ale błąd `hold`/`mute` nie ma żadnej informacji dla agenta; rozważyć cofnięcie optymistycznego stanu przy 4xx tak jak w `answerCall`.
+
+### Positive Observations
+- 409 mapowany na osobny błąd z własnym komunikatem (klucz we wszystkich czterech językach), przycisk wyłączony (ponowna próba nie ma sensu) i brak podwójnego toasta dzięki `SKIP_ERROR_TOAST`.
+- Rollback odebrania jest ograniczony do sesji o tym samym `contactId` (`current?.contactId !== contactId`), więc spóźniona odpowiedź nie skasuje innej rozmowy; `answered$` nie jest emitowane po odmowie.
+- Testy pokrywają odmowę, brak rollbacku przy 5xx i mapowanie 409.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — zmiana poprawna i przetestowana; do poprawy sztywne `AVAILABLE` po odmowie, a właściwe usunięcie "dzwoniących wszystkich agentów" wymaga BE-235.

@@ -125,7 +125,7 @@ class ContactControllerConditionalWriteMvcTest {
     @WithMockUser(roles = "AGENT")
     @DisplayName("POST /{id}/abandon: przegrany CAS (zmiana wlasciciela) -> 409, kontakt zniknal -> 404, sukces -> 200")
     void abandonLostCasIs409VanishedIs404AndOkIs200() throws Exception {
-        when(contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID))
+        when(contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
                 .thenThrow(new ConflictException("Kontakt został zmieniony równolegle: " + CONTACT_ID))
                 .thenThrow(new EntityNotFoundException("Kontakt nie istnieje: " + CONTACT_ID))
                 .thenReturn(org.mockito.Mockito.mock(ContactResponse.class));

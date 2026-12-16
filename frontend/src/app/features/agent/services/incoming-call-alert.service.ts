@@ -340,6 +340,16 @@ export class IncomingCallAlertService implements OnDestroy {
   }
 
   private handleContactAssigned(payload: ContactAssignedPayload): void {
+    // Re-delivery (or an older backend that also sent CALL_INCOMING): the tab already exists, so
+    // only refresh the data; opening it again would trip the phone limit and toast spuriously.
+    if (
+      this.applyEnrichedDataIfTabExists(
+        payload.contactId,
+        normalizeContactName(payload.customerName),
+      )
+    ) {
+      return;
+    }
     const reason = this.tabStore.openFromContactAssigned(payload);
 
     if (reason !== null) {

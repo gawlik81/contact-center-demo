@@ -1,0 +1,228 @@
+package com.contactcenter.api.telephony;
+
+import com.contactcenter.api.GlobalExceptionHandler;
+import com.contactcenter.api.contact.dto.ContactResponse;
+import com.contactcenter.domain.contact.Contact;
+import com.contactcenter.domain.contact.ContactService;
+import com.contactcenter.domain.exception.ContactAccessDeniedException;
+import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.domain.tenant.TenantTwilioConfigService;
+import com.contactcenter.domain.telephony.CallAccessGuard;
+import com.contactcenter.domain.telephony.CallSession;
+import com.contactcenter.domain.telephony.TelephonyAdapter;
+import com.contactcenter.infrastructure.config.TwilioProperties;
+import com.contactcenter.security.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * BE-316 / BE-361: HTTP contract of {@link AgentCallController} with the real {@link CallAccessGuard}: the
+ * adapter and the contact service are never reached for a call the agent has no right to.
+ */
+@WebMvcTest(controllers = AgentCallController.class)
+@AutoConfigureMockMvc(addFilters = false)
+@ContextConfiguration(classes = AgentCallControllerAccessMvcTest.MinimalBootConfig.class)
+@DisplayName("AgentCallController - wlasnosc polaczenia (BE-316, BE-361)")
+class AgentCallControllerAccessMvcTest {
+
+    // Deliberately NOT @SpringBootConfiguration: a second one in the same package breaks the config search of
+    // other tests ("Found multiple @SpringBootConfiguration"), depending on class order. Referenced explicitly below.
+    @Configuration
+    @EnableAutoConfiguration
+    @EnableMethodSecurity(prePostEnabled = true)
+    @Import({AgentCallController.class, CallAccessGuard.class, GlobalExceptionHandler.class})
+    static class MinimalBootConfig {
+    }
+
+    private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID CONTACT = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID ME = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final UUID OTHER = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    private static final String SID = "CA111";
+    private static final String CALLS = "/api/telephony/calls/";
+
+    @Autowired private MockMvc mockMvc;
+
+    @MockitoBean private TelephonyAdapter telephonyAdapter;
+    @MockitoBean private ContactService contactService;
+    @MockitoBean private TenantTwilioConfigService tenantTwilioConfigService;
+    @MockitoBean private TwilioProperties twilioProperties;
+
+    @BeforeEach
+    void setUp() {
+        TenantContext.setTenantId(TENANT);
+        TenantContext.setUserId(ME);
+        TenantContext.setUserRole("AGENT");
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
+    }
+
+    private void givenCall(UUID contactAgent, UUID sessionAgent, String status) {
+        Contact c = Contact.builder().contactId(CONTACT).tenantId(TENANT).agentId(contactAgent)
+                .channel("PHONE").status(status).direction("INBOUND").build();
+        CallSession s = CallSession.builder().callId(SID).tenantId(TENANT).agentId(sessionAgent).contactId(CONTACT)
+                .status(CallSession.CallStatus.RINGING).build();
+        when(contactService.findContactEntity(CONTACT, TENANT)).thenReturn(Optional.of(c));
+        when(contactService.findCallSidByContactId(CONTACT, TENANT)).thenReturn(Optional.of(SID));
+        when(contactService.findByChannelMetadataValue("sip_call_id", SID, TENANT)).thenReturn(List.of(c));
+        when(telephonyAdapter.getSession(SID)).thenReturn(Optional.of(s));
+        when(telephonyAdapter.getCallSession(SID)).thenReturn(s);
+    }
+
+    // --- BE-361 ---------------------------------------------------------------------------------
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("hangup/hold/mute/session on a foreign call: 403 and the adapter is never touched")
+    void foreignCallIsForbidden() throws Exception {
+        givenCall(OTHER, OTHER, "ACTIVE");
+
+        mockMvc.perform(post(CALLS + CONTACT + "/hangup")).andExpect(status().isForbidden());
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isForbidden());
+        mockMvc.perform(post(CALLS + SID + "/hold")).andExpect(status().isForbidden());
+        mockMvc.perform(post(CALLS + SID + "/mute")).andExpect(status().isForbidden());
+        mockMvc.perform(get(CALLS + SID + "/session")).andExpect(status().isForbidden());
+
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+        verify(telephonyAdapter, never()).holdCall(anyString(), anyBoolean());
+        verify(telephonyAdapter, never()).muteCall(anyString(), anyBoolean());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("own call: hangup 204, hold 204, mute 204, session 200")
+    void ownCallWorks() throws Exception {
+        givenCall(ME, null, "ACTIVE");
+
+        mockMvc.perform(post(CALLS + CONTACT + "/hangup")).andExpect(status().isNoContent());
+        mockMvc.perform(post(CALLS + SID + "/hold")).andExpect(status().isNoContent());
+        mockMvc.perform(post(CALLS + SID + "/mute")).andExpect(status().isNoContent());
+        mockMvc.perform(get(CALLS + SID + "/session")).andExpect(status().isOk());
+
+        verify(telephonyAdapter).hangupCall(SID);
+        verify(telephonyAdapter).holdCall(SID, true);
+        verify(telephonyAdapter).muteCall(SID, true);
+    }
+
+    @Test
+    @WithMockUser(roles = "SUPERVISOR")
+    @DisplayName("SUPERVISOR keeps tenant-wide access to any call")
+    void supervisorMayActOnAnyCall() throws Exception {
+        TenantContext.setUserRole("SUPERVISOR");
+        givenCall(OTHER, OTHER, "ACTIVE");
+
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isNoContent());
+        mockMvc.perform(get(CALLS + SID + "/session")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("call of another tenant or unknown call: 404 for every role, nothing executed")
+    void foreignTenantCallIsNotFound() throws Exception {
+        TenantContext.setUserRole("ADMIN");
+        CallSession foreign = CallSession.builder().callId(SID).tenantId(UUID.randomUUID())
+                .status(CallSession.CallStatus.ACTIVE).build();
+        when(telephonyAdapter.getSession(SID)).thenReturn(Optional.of(foreign));
+        when(contactService.findContactEntity(CONTACT, TENANT)).thenReturn(Optional.empty());
+
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isNotFound());
+        mockMvc.perform(post(CALLS + CONTACT + "/hold")).andExpect(status().isNotFound());
+        mockMvc.perform(get(CALLS + SID + "/session")).andExpect(status().isNotFound());
+        verify(telephonyAdapter, never()).hangupCall(anyString());
+    }
+
+    // --- BE-316: answer ----------------------------------------------------------------------------
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("answer: routed call offered to the agent -> 200 and assignAgent")
+    void answerRoutedCall() throws Exception {
+        givenCall(ME, null, "ASSIGNED");
+        when(contactService.assignAgent(CONTACT, TENANT, ME)).thenReturn(org.mockito.Mockito.mock(ContactResponse.class));
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isOk());
+        mockMvc.perform(post(CALLS + SID + "/answer")).andExpect(status().isOk());
+
+        verify(telephonyAdapter, org.mockito.Mockito.times(2)).answerCall(SID, ME);
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("answer: call not offered to the agent -> 409, adapter and assignAgent untouched")
+    void answerNotOfferedIsRefused() throws Exception {
+        givenCall(null, null, "QUEUED");
+
+        mockMvc.perform(post(CALLS + CONTACT + "/answer")).andExpect(status().isConflict());
+        givenCall(OTHER, null, "ASSIGNED");
+        mockMvc.perform(post(CALLS + SID + "/answer")).andExpect(status().isConflict());
+
+        verify(telephonyAdapter, never()).answerCall(anyString(), any());
+        verify(contactService, never()).assignAgent(any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("answer: consultation target answers the leg without taking over the initiator's contact")
+    void answerConsultationLeg() throws Exception {
+        Contact original = Contact.builder().contactId(CONTACT).tenantId(TENANT).agentId(OTHER)
+                .channel("PHONE").status("ACTIVE").build();
+        CallSession leg = CallSession.builder().callId("CA222").tenantId(TENANT).agentId(ME).contactId(CONTACT)
+                .direction("CONSULTATION").status(CallSession.CallStatus.RINGING).build();
+        when(telephonyAdapter.getSession("CA222")).thenReturn(Optional.of(leg));
+        when(contactService.findContactEntity(CONTACT, TENANT)).thenReturn(Optional.of(original));
+        when(contactService.findByChannelMetadataValue("sip_call_id", "CA222", TENANT)).thenReturn(List.of());
+
+        mockMvc.perform(post(CALLS + "CA222/answer")).andExpect(status().isOk());
+
+        verify(telephonyAdapter).answerCall("CA222", ME);
+        verify(contactService, never()).assignAgent(any(), any(), any());
+    }
+
+    // --- transfer / bridge: ownership stays enforced by the service -------------------------------------
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("transfer and bridge of a foreign call: the service refusal reaches the client as 409")
+    void transferAndBridgeRefusalPropagates() throws Exception {
+        when(contactService.initiateTransfer(anyString(), any(), any(), any()))
+                .thenThrow(new InvalidOperationException("Agent nie jest właścicielem kontaktu"));
+        org.mockito.Mockito.doThrow(new InvalidOperationException("Agent nie jest właścicielem kontaktu"))
+                .when(contactService).bridgeCalls(anyString(), anyString(), any(), any());
+
+        mockMvc.perform(post(CALLS + CONTACT + "/transfer").contentType("application/json")
+                        .content("{\"targetType\":\"QUEUE\",\"transferType\":\"BLIND\","
+                                + "\"queueId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post(CALLS + CONTACT + "/bridge/CA222")).andExpect(status().isConflict());
+    }
+}

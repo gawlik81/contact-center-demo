@@ -13,6 +13,7 @@ import com.contactcenter.api.dialer.dto.ScheduledCallbackResponse;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactChannels;
+import com.contactcenter.domain.contact.ContactAccessPolicy;
 import com.contactcenter.domain.campaign.ScheduledCallback;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.campaign.ScheduledCallbackService;
@@ -96,8 +97,7 @@ public class ContactController {
      * Obsługuje oba warianty: "ROLE_AGENT" (Spring Security prefix) i "AGENT" (raw).
      */
     private boolean currentUserIsAgent() {
-        String role = TenantContext.getUserRole();
-        return "ROLE_AGENT".equals(role) || "AGENT".equals(role);
+        return ContactAccessPolicy.isAgentRole(TenantContext.getUserRole());
     }
 
     /**
@@ -271,6 +271,12 @@ public class ContactController {
     ) {
         UUID tenantId = TenantContext.getTenantId();
         log.debug("[ContactController] Tworzenie kontaktu: tenant={}, channel={}", tenantId, request.channel());
+
+        // BE-316: an agent may create a contact for themselves or without an agent, never for somebody else
+        ContactAccessPolicy.requireNoAgentChange(
+                TenantContext.getUserId(), request.agentId(), currentUserIsAgent());
+        // BE-361: channel_metadata identifies telephony calls (sip_call_id), an agent never writes it
+        ContactAccessPolicy.requireNoChannelMetadataWrite(request.channelMetadata(), currentUserIsAgent());
 
         ContactResponse response = contactService.createContact(request, tenantId);
 
@@ -699,6 +705,11 @@ public class ContactController {
         Contact contact = contactService.findContactEntity(contactId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Kontakt nie istnieje: " + contactId));
 
+        // BE-315: as documented above, an agent gets an empty list for a contact that is not theirs
+        if (currentUserIsAgent() && !ContactAccessPolicy.isOwner(contact, TenantContext.getUserId())) {
+            return ResponseEntity.ok(List.of());
+        }
+
         List<RelatedItem> related = new ArrayList<>();
 
         // --- Kierunek A: ten kontakt ma callback_id (jest "dzieckiem" realizacji callbacku) ---
@@ -868,7 +879,7 @@ public class ContactController {
 
         log.debug("[ContactController] acceptContact: contactId={}, agent={}, tenant={}", contactId, agentId, tenantId);
 
-        ContactResponse response = contactService.acceptContact(contactId, tenantId, agentId);
+        ContactResponse response = contactService.acceptContact(contactId, tenantId, agentId, currentUserIsAgent());
         return ResponseEntity.ok(response);
     }
 
@@ -901,7 +912,7 @@ public class ContactController {
 
         log.debug("[ContactController] abandonContact: contactId={}, agent={}, tenant={}", contactId, agentId, tenantId);
 
-        ContactResponse response = contactService.abandonContact(contactId, tenantId, agentId);
+        ContactResponse response = contactService.abandonContact(contactId, tenantId, agentId, currentUserIsAgent());
         return ResponseEntity.ok(response);
     }
 
@@ -972,6 +983,10 @@ public class ContactController {
         Contact contact = contactService.findContactEntity(contactId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Kontakt nie istnieje: " + contactId));
 
+        // BE-315: same rule as getContact (a contact still without an agent is readable, a foreign one is not)
+        ContactAccessPolicy.requireNotOwnedByOther(
+                contact, TenantContext.getUserId(), currentUserIsAgent(), "przeglądać");
+
         List<AvailableDispositionDto> dispositions = customDispositionService.resolveForContact(
                 contact.getCampaignId(), contact.getQueueId(), tenantId);
 
@@ -991,6 +1006,7 @@ public class ContactController {
         responses = {
             @ApiResponse(responseCode = "200", description = "Podsumowanie wygenerowane"),
             @ApiResponse(responseCode = "404", description = "Kontakt nie istnieje"),
+            @ApiResponse(responseCode = "409", description = "AGENT próbuje podsumować cudzy kontakt (lub bez agenta)"),
             @ApiResponse(responseCode = "422", description = "Brak konfiguracji AI dla tenanta"),
             @ApiResponse(responseCode = "502", description = "Błąd serwisu AI")
         }
@@ -1001,7 +1017,8 @@ public class ContactController {
     ) {
         UUID tenantId = TenantContext.getTenantId();
         log.debug("[ContactController] POST /{}/ai-summary, tenant={}", contactId, tenantId);
-        AiSummaryService.AiSummaryResult result = aiSummaryService.generateSummary(contactId, tenantId);
+        AiSummaryService.AiSummaryResult result = aiSummaryService.generateSummary(
+                contactId, tenantId, TenantContext.getUserId(), currentUserIsAgent());
         return ResponseEntity.ok(new AiSummaryResponse(
                 result.summary(), result.modelUsed(), result.tokensUsed()));
     }

@@ -24,7 +24,7 @@ import com.contactcenter.domain.telephony.TelephonyAdapter;
 import com.contactcenter.domain.exception.AgentLockTimeoutException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.InvalidOperationException;
-import com.contactcenter.domain.exception.TranscriptAccessDeniedException;
+import com.contactcenter.domain.exception.ContactAccessDeniedException;
 import com.contactcenter.domain.exception.RateLimitExceededException;
 import com.contactcenter.domain.exception.ResourceLimitExceededException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
@@ -895,12 +895,12 @@ public class GlobalExceptionHandler {
         return invalidOperationResponse(ex);
     }
 
-    /** BE-313: the same HTTP 409, logged at DEBUG because the client asks without knowing who owns the contact. */
-    @ExceptionHandler(TranscriptAccessDeniedException.class)
-    public ResponseEntity<ProblemDetail> handleTranscriptAccessDeniedException(
-            TranscriptAccessDeniedException ex, WebRequest request) {
+    /** BE-313/315/316: the same HTTP 409, logged at DEBUG because the client asks without knowing who owns the contact. */
+    @ExceptionHandler(ContactAccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleContactAccessDeniedException(
+            ContactAccessDeniedException ex, WebRequest request) {
 
-        log.debug("[API] Transcript access refused: {}", ex.getMessage());
+        log.debug("[API] Contact access refused: {}", ex.getMessage());
         return invalidOperationResponse(ex);
     }
 

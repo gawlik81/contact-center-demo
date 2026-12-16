@@ -16,6 +16,7 @@ import com.contactcenter.api.telephony.dto.TransferCallRequest;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.domain.exception.ContactAccessDeniedException;
 import com.contactcenter.domain.exception.TranscriptAccessDeniedException;
 import com.contactcenter.domain.email.EmailAttachmentKeys;
 import com.contactcenter.domain.email.EmailMessage;
@@ -538,13 +539,13 @@ class ContactServiceImpl implements ContactService {
                                          UUID tenantId, UUID userId, boolean isAgent) {
         Contact contact = findContactOrThrow(contactId, tenantId);
 
-        // AGENT may only modify their own contacts.
-        // Allow when agentId is null – inbound Twilio calls have no agent assigned at creation time.
-        if (isAgent && contact.getAgentId() != null && !userId.equals(contact.getAgentId())) {
-            throw new InvalidOperationException(
-                    "Agent może aktualizować tylko kontakty przypisane do siebie: " + contactId);
-        }
-        rejectAgentOnUnownedQueuedAsync(contact, isAgent);
+        // AGENT may only modify their own contacts; a contact without an agent is nobody's (BE-316 review): the
+        // agent is assigned by routing / transfer / answer, never by a PATCH.
+        ContactAccessPolicy.requireOwner(contact, userId, isAgent, "aktualizować");
+        // BE-316: an agent never changes the agent (no claiming an unowned contact, no re-assigning an own one)
+        ContactAccessPolicy.requireNoAgentChange(contact.getAgentId(), request.agentId(), isAgent);
+        // BE-361: channel_metadata identifies telephony calls - never writable by an agent
+        ContactAccessPolicy.requireNoChannelMetadataWrite(request.channelMetadata(), isAgent);
 
         // PATCH semantics – null = bez zmiany. BE-209: only the requested columns are written, and only if the
         // row still has the status/agent this decision was based on (a parallel assignment / release wins
@@ -693,8 +694,13 @@ class ContactServiceImpl implements ContactService {
     @Transactional
     @Audited(action = "CONTACT_ACCEPTED", entityType = "CONTACT")
     @Override
-    public ContactResponse acceptContact(UUID contactId, UUID tenantId, UUID agentId) {
+    public ContactResponse acceptContact(UUID contactId, UUID tenantId, UUID agentId, boolean isAgent) {
         Contact contact = findContactOrThrow(contactId, tenantId);
+
+        // BE-315: ownership BEFORE the idempotent return, so a foreign ACTIVE contact is never handed back
+        if (isAgent && !ContactAccessPolicy.isOwner(contact, agentId)) {
+            throw new ContactAccessDeniedException("Kontakt jest przypisany do innego agenta: " + contactId);
+        }
 
         // Idempotentność – kontakt już aktywny (np. drugi request po refreshu)
         if ("ACTIVE".equals(contact.getStatus())) {
@@ -740,8 +746,14 @@ class ContactServiceImpl implements ContactService {
     @Transactional
     @Audited(action = "CONTACT_ABANDONED", entityType = "CONTACT")
     @Override
-    public ContactResponse abandonContact(UUID contactId, UUID tenantId, UUID agentId) {
+    public ContactResponse abandonContact(UUID contactId, UUID tenantId, UUID agentId, boolean isAgent) {
         Contact contact = findContactOrThrow(contactId, tenantId);
+
+        // BE-315: an agent abandons only their own contact - a terminal one is returned idempotently only to its
+        // owner, and an open one without an agent (any channel) is nobody's to abandon
+        if (isAgent && !ContactAccessPolicy.isOwner(contact, agentId)) {
+            throw new ContactAccessDeniedException("Kontakt jest przypisany do innego agenta: " + contactId);
+        }
 
         // Idempotentność – kontakt już w stanie końcowym
         // (COMPLETED/ABANDONED/NOT_REACHED/ERROR - a terminal state, esp. ERROR/NOT_REACHED, is never overwritten)
@@ -755,8 +767,7 @@ class ContactServiceImpl implements ContactService {
                     "Kontakt jest przypisany do innego agenta: " + contactId);
         }
         // BE-160: QUEUED async contact with no agent (e.g. returned to the queue) is not the caller's any more
-        String role = TenantContext.getUserRole();
-        rejectAgentOnUnownedQueuedAsync(contact, "AGENT".equals(role) || "ROLE_AGENT".equals(role));
+        rejectAgentOnUnownedQueuedAsync(contact, isAgent);
 
         Instant now = Instant.now();
         // BE-209: status + ended_at only, from any non-terminal state, still held by the verified owner
@@ -1251,7 +1262,7 @@ class ContactServiceImpl implements ContactService {
         Contact contact = findContactOrThrow(contactId, tenantId);
 
         // Stricter than the other reads of a contact: a missing agentId does not open the transcript to agents.
-        if (isAgent && !userId.equals(contact.getAgentId())) {
+        if (isAgent && !ContactAccessPolicy.isOwner(contact, userId)) {
             throw new TranscriptAccessDeniedException(
                     "Agent może przeglądać tylko transkrypty własnych kontaktów: " + contactId);
         }
@@ -1296,6 +1307,7 @@ class ContactServiceImpl implements ContactService {
             throw new InvalidOperationException(
                     "Agent nie jest właścicielem kontaktu (transfer niedozwolony): " + contactId);
         }
+        requireSessionMatchesContact(callId, contact, tenantId);
 
         if (!"ACTIVE".equals(contact.getStatus())) {
             throw new ConflictException(
@@ -1401,6 +1413,33 @@ class ContactServiceImpl implements ContactService {
     }
 
     /**
+     * BE-361: the contact resolved from {@code callId} (UUID, or {@code sip_call_id} metadata) must be the contact
+     * the live call session points at. {@code sip_call_id} alone is not a proof of ownership, so an own contact
+     * carrying somebody else's SID cannot be used to transfer / bridge that call. No session (or one without a
+     * contact) = nothing to compare, the adapter itself refuses an unknown call.
+     */
+    private void requireSessionMatchesContact(String callId, Contact contact, UUID tenantId) {
+        CallSession session = telephonyAdapter.getSession(callId).orElse(null);
+        if (session == null && parseUuidOrNull(callId) != null) {
+            String sid = contactRepository.findCallSidByContactId(contact.getContactId(), tenantId).orElse(null);
+            session = sid != null ? telephonyAdapter.getSession(sid).orElse(null) : null;
+        }
+        if (session != null && session.getContactId() != null
+                && !contact.getContactId().equals(session.getContactId())) {
+            throw new InvalidOperationException(
+                    "Połączenie nie jest już obsługiwane w tym kontakcie: " + contact.getContactId());
+        }
+    }
+
+    private static UUID parseUuidOrNull(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
      * Rejestruje zdarzenie TRANSFER w historii kontaktu.
      *
      * <p>Metadane zdarzenia zawierają transfer_type, target_type i identyfikator celu.
@@ -1486,6 +1525,7 @@ class ContactServiceImpl implements ContactService {
             throw new InvalidOperationException(
                     "Agent nie jest właścicielem kontaktu (bridge niedozwolony): " + contactId);
         }
+        requireSessionMatchesContact(callId, contact, tenantId);
 
         // 3b. Weryfikacja cross-tenant dla drugiej nogi – pobierz sesję do późniejszego użycia
         CallSession secondSession = telephonyAdapter.getSession(secondCallId)
@@ -1493,6 +1533,14 @@ class ContactServiceImpl implements ContactService {
                         "Sesja drugiej nogi nie istnieje: " + secondCallId));
         if (!tenantId.equals(secondSession.getTenantId())) {
             throw new CrossTenantAccessException(contactId, tenantId, secondSession.getTenantId());
+        }
+
+        // BE-361: the second leg must be the consultation leg opened from THIS call - otherwise an agent could
+        // pull any other call of the tenant (another agent's consultation or call) into their own bridge
+        if (!"CONSULTATION".equals(secondSession.getDirection())
+                || !contactId.equals(secondSession.getContactId())) {
+            throw new InvalidOperationException(
+                    "Druga noga nie jest konsultacją tego połączenia (bridge niedozwolony): " + secondCallId);
         }
 
         log.info("[ContactService] Inicjowanie bridge: callId={}, secondCallId={}, " +

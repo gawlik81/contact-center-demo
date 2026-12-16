@@ -442,7 +442,7 @@ class ContactReleaseIntegrationTest {
 
             Object[] results = runConcurrently(
                     () -> contactService.releaseContact(contactId, tenantId, agentA),
-                    () -> contactService.acceptContact(contactId, tenantId, agentA));
+                    () -> contactService.acceptContact(contactId, tenantId, agentA, true));
 
             // release never fails (ASSIGNED and ACTIVE are both agent-held); accept either wins first or gets 409
             assertThat(results[0]).as("round %d release", i).isInstanceOf(ContactResponse.class);
@@ -553,7 +553,7 @@ class ContactReleaseIntegrationTest {
 
         refreshedEvents.clear();
         UUID abandoned = insertHeldContact("EMAIL", "ACTIVE");
-        contactService.abandonContact(abandoned, tenantId, agentA);
+        contactService.abandonContact(abandoned, tenantId, agentA, true);
         assertThat(refreshedEvents).hasSize(1);
     }
 

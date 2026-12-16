@@ -354,7 +354,7 @@ class ContactServiceReleaseTest {
         givenContact(contact("EMAIL", "ASSIGNED", AGENT_ID, QUEUE_ID), contact("EMAIL", "ACTIVE", AGENT_ID, QUEUE_ID));
         when(contactRepository.acceptIfAssigned(CONTACT_ID, TENANT_ID, AGENT_ID)).thenReturn(1);
 
-        ContactResponse response = contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID);
+        ContactResponse response = contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID, true);
 
         assertThat(response.status()).isEqualTo("ACTIVE");
         verifyNoContactWrites();
@@ -368,7 +368,7 @@ class ContactServiceReleaseTest {
                 Optional.of(contact("EMAIL", "QUEUED", null, QUEUE_ID)));
         when(contactRepository.acceptIfAssigned(CONTACT_ID, TENANT_ID, AGENT_ID)).thenReturn(0);
 
-        assertThatThrownBy(() -> contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID))
+        assertThatThrownBy(() -> contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
                 .isInstanceOf(InvalidOperationException.class);
         verifyNoContactWrites();
     }
@@ -381,7 +381,7 @@ class ContactServiceReleaseTest {
                 Optional.of(contact("EMAIL", "ASSIGNED", AGENT_ID, QUEUE_ID)), Optional.of(active));
         when(contactRepository.acceptIfAssigned(CONTACT_ID, TENANT_ID, AGENT_ID)).thenReturn(0);
 
-        assertThat(contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID).status()).isEqualTo("ACTIVE");
+        assertThat(contactService.acceptContact(CONTACT_ID, TENANT_ID, AGENT_ID, true).status()).isEqualTo("ACTIVE");
     }
 
     @ParameterizedTest(name = "kanal {0}: AGENT nie moze abandon/update/disposition na QUEUED bez agenta")
@@ -394,7 +394,7 @@ class ContactServiceReleaseTest {
         com.contactcenter.api.contact.dto.DispositionRequest disposition =
                 new com.contactcenter.api.contact.dto.DispositionRequest("RESOLVED", null);
 
-        assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID))
+        assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
                 .isInstanceOf(InvalidOperationException.class);
         assertThatThrownBy(() -> contactService.updateContact(CONTACT_ID, patch, TENANT_ID, AGENT_ID, true))
                 .isInstanceOf(InvalidOperationException.class);
@@ -414,7 +414,7 @@ class ContactServiceReleaseTest {
         TenantContext.setUserRole("SUPERVISOR");
 
         // abandon: terminal ABANDONED written
-        contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID);
+        contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, false);
         verify(contactRepository).abandonIfOpen(eq(CONTACT_ID), eq(TENANT_ID), any(), any(), any());
 
         // updateContact (isAgent=false) passes the guard
@@ -424,15 +424,15 @@ class ContactServiceReleaseTest {
     }
 
     @Test
-    @DisplayName("PHONE QUEUED bez agenta: AGENT nadal moze abandon (guard dotyczy tylko async)")
-    void phoneUnaffectedByGuard() {
+    @DisplayName("PHONE QUEUED bez agenta: AGENT nie moze abandon (BE-315 review: tylko wlasne kontakty)")
+    void phoneWithoutAgentIsNotAbandonableByAgent() {
         Contact phone = contact("PHONE", "QUEUED", null, QUEUE_ID);
         givenContact(phone, phone);
-        when(contactRepository.abandonIfOpen(any(), any(), any(), any(), any())).thenReturn(1);
 
-        contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID);
+        assertThatThrownBy(() -> contactService.abandonContact(CONTACT_ID, TENANT_ID, AGENT_ID, true))
+                .isInstanceOf(com.contactcenter.domain.exception.ContactAccessDeniedException.class);
 
-        verify(contactRepository).abandonIfOpen(eq(CONTACT_ID), eq(TENANT_ID), any(), any(), any());
+        verify(contactRepository, never()).abandonIfOpen(any(), any(), any(), any(), any());
     }
 
     @Test

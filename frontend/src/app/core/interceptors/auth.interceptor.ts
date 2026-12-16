@@ -7,7 +7,8 @@ import {
 import { inject } from '@angular/core';
 import { EMPTY, ReplaySubject, catchError, switchMap, throwError, take } from 'rxjs';
 import { RefreshOutcome } from '../services/token-refresh.service';
-import { AuthService, SessionEndedError } from '../services/auth.service';
+import { AuthService, IncompleteSessionError, SessionEndedError } from '../services/auth.service';
+import { isIncompleteAuthError } from '../services/auth-incomplete';
 import { TokenService } from '../services/token.service';
 import { TokenRefreshService } from '../services/token-refresh.service';
 
@@ -35,12 +36,27 @@ export const authInterceptor: HttpInterceptorFn = (
 
   return next(authReq).pipe(
     catchError((error: unknown) => {
-      if (error instanceof HttpErrorResponse && error.status === 401) {
+      // 403 MFA_REQUIRED / PASSWORD_CHANGE_REQUIRED: the session never finished its login. One notice
+      // and back to the login page (idempotent for parallel requests); the request is abandoned.
+      if (isIncompleteAuthError(error)) {
+        authService.endIncompleteSession();
+        return EMPTY;
+      }
+      // A 401 from change-password is a wrong current password, not an expired token: no refresh
+      // and no logout, the form shows the message.
+      if (
+        error instanceof HttpErrorResponse &&
+        error.status === 401 &&
+        !req.url.includes('/auth/change-password')
+      ) {
         return handle401(req, next, authService, refreshState).pipe(
-          // The user logged out while the refresh was running: the request is simply abandoned, so
-          // component-level catchError handlers do not flash an "unknown error" after logout.
+          // The user logged out while the refresh was running, or the refresh showed that the
+          // session was never fully authenticated (one notice already shown): the request is
+          // simply abandoned, so component-level handlers do not flash an "unknown error".
           catchError((err: unknown) =>
-            err instanceof SessionEndedError ? EMPTY : throwError(() => err),
+            err instanceof SessionEndedError || err instanceof IncompleteSessionError
+              ? EMPTY
+              : throwError(() => err),
           ),
         );
       }

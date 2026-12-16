@@ -105,6 +105,7 @@
   },
   "auth": {
     "sessionEnded": "Sitzung beendet – bitte erneut anmelden",
+    "sessionIncomplete": "Die Anmeldung wurde nicht abgeschlossen (MFA-Code oder Passwortänderung erforderlich). Bitte erneut anmelden.",
     "login": {
       "title": "Anmelden",
       "emailLabel": "E-Mail-Adresse",
@@ -159,6 +160,9 @@
       "serverError": "Ein Serverfehler ist aufgetreten. Bitte versuchen Sie es erneut.",
       "invalidMfaCode": "Ungültiger Bestätigungscode.",
       "mfaFailed": "Verifizierung fehlgeschlagen. Bitte versuchen Sie es erneut.",
+      "mfaTooManyAttempts": "Zu viele falsche Codes. Bitte kurz warten und erneut versuchen.",
+      "mfaTooManyAttemptsWait": "Zu viele falsche Codes. Bitte in {{ minutes }} Min. erneut versuchen.",
+      "mfaSessionLost": "Die Anmeldung ist abgelaufen. Bitte erneut anmelden.",
       "currentPasswordWrong": "Das aktuelle Passwort ist falsch.",
       "passwordPolicyViolation": "Das neue Passwort erfüllt nicht die Sicherheitsanforderungen."
     },

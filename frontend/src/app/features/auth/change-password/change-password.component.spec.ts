@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 
 import { ChangePasswordComponent } from './change-password.component';
@@ -86,6 +87,52 @@ describe('ChangePasswordComponent', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+  });
+
+  // ── Submit outcome (FE-200) ───────────────────────────────────────────────────
+
+  function submitValidForm(): void {
+    setInputValue('#current-password', 'OldPassw0rd!');
+    setInputValue('#new-password', 'NewPassw0rd!2026');
+    setInputValue('#confirm-password', 'NewPassw0rd!2026');
+    component.onSubmit();
+  }
+
+  it('goes to the app when the password change completes the login', () => {
+    authServiceMock.changePassword.mockReturnValue(
+      of({ accessToken: 'x', refreshToken: 'y', tokenType: 'Bearer', expiresIn: 900 }),
+    );
+    submitValidForm();
+
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/agent']);
+  });
+
+  it('a wrong current password (401) shows the message on the form and stays on the page', () => {
+    authServiceMock.changePassword.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 401, statusText: 'Unauthorized' })),
+    );
+    submitValidForm();
+    fixture.detectChanges();
+
+    expect(component.errorMessage()).toBe('Nieprawidłowe aktualne hasło.');
+    expect(TestBed.inject(Router).navigate).not.toHaveBeenCalled();
+  });
+
+  it('goes to the MFA code step, not into the app, when the response has mfaRequired', () => {
+    authServiceMock.changePassword.mockReturnValue(
+      of({
+        accessToken: 'x',
+        refreshToken: 'y',
+        tokenType: 'Bearer',
+        expiresIn: 900,
+        mfaRequired: true,
+      }),
+    );
+    submitValidForm();
+
+    const navigate = TestBed.inject(Router).navigate as ReturnType<typeof vi.fn>;
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(['/auth/login']);
   });
 
   // ── Password strength indicator (reactivity regression) ─────────────────────

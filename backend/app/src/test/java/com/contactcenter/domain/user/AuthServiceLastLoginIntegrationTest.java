@@ -73,7 +73,7 @@ class AuthServiceLastLoginIntegrationTest {
         jdbc = new JdbcTemplate(pool);
 
         JwtService jwtService = mock(JwtService.class);
-        when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any())).thenReturn("access");
+        when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any(), any())).thenReturn("access");
         when(jwtService.generateRefreshTokenValue())
                 .thenAnswer(inv -> "rt-" + UUID.randomUUID() + "-" + TOKEN_SEQ.incrementAndGet());
         when(jwtService.refreshTokenExpiresAt()).thenAnswer(inv -> Instant.now().plusSeconds(3600));
@@ -100,7 +100,8 @@ class AuthServiceLastLoginIntegrationTest {
                             mock(UserService.class), mock(PendingLoginTracker.class),
                             mock(com.contactcenter.domain.websocket.WebSocketSessionTerminator.class),
                             mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
-                            new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
+                            new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+                            mock(com.contactcenter.security.MfaAttemptLimiter.class)));
                 });
         authService = ctx.getBean(AuthService.class);
     }

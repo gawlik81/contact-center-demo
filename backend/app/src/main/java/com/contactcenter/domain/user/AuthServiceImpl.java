@@ -76,6 +76,7 @@ class AuthServiceImpl implements AuthService {
     private final WebSocketSessionTerminator webSocketSessionTerminator;
     private final TenantStatusGate tenantStatusGate;
     private final MeterRegistry meters;
+    private final MfaAttemptLimiter mfaAttemptLimiter;
 
     /** BE-271: counter of refused {@code /api/auth/refresh} calls, tag {@code reason} from {@link RefreshRejection}. */
     static final String METRIC_REFRESH_REJECTED = "auth.refresh.rejected";
@@ -198,8 +199,12 @@ class AuthServiceImpl implements AuthService {
 
         // BE-249: nowe logowanie = nowa sesja logowania (rodzina refresh tokenów, claim sid)
         UUID sessionId = UUID.randomUUID();
-        String accessToken = jwtService.issueAccessToken(user, getTenantName(user), !user.isMfaEnabled(), sessionId);
-        String refreshTokenValue = createRefreshToken(user, sessionId);
+        // BE-347: a new login session is never MFA-verified; the token of an unfinished login carries the "pending"
+        // claim (password change first, then TOTP) and is good only for finishing the login
+        PendingAuth pending = pendingFor(user, false);
+        String accessToken = jwtService.issueAccessToken(user, getTenantName(user), !user.isMfaEnabled(), sessionId,
+                pending);
+        String refreshTokenValue = createRefreshToken(user, sessionId, false);
         long ttl = jwtService.getAccessTokenTtlSeconds();
 
         // Priorytet: zmiana hasła wymagana przed weryfikacją MFA
@@ -302,11 +307,20 @@ class AuthServiceImpl implements AuthService {
         // otrzymywał token z mfaVerified=true bez podania kodu TOTP – luka bezpieczeństwa.
         // BE-249: rotacja dziedziczy rodzinę (sid) - to ona identyfikuje urządzenie, nie wartość tokenu
         UUID sessionId = refreshToken.getSessionId() != null ? refreshToken.getSessionId() : refreshToken.getId();
-        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), false, sessionId);
-        String newRefreshTokenValue = createRefreshToken(user, sessionId);
+        // BE-347: the new row INHERITS the TOTP state of the family (DB-124); an MFA user whose family has not passed
+        // TOTP, or a user with a forced password change, gets a pending token and the matching flag in the response
+        // The family is re-read: a verify that committed after this row was read must not be undone by writing
+        // mfa_verified=false into a verified family (a spurious second TOTP prompt).
+        boolean familyMfaVerified = refreshToken.isMfaVerified()
+                || refreshTokenRepository.existsMfaVerifiedBySessionId(user.getId(), sessionId);
+        PendingAuth pending = pendingFor(user, familyMfaVerified);
+        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user),
+                !user.isMfaEnabled() || familyMfaVerified, sessionId, pending);
+        String newRefreshTokenValue = createRefreshToken(user, sessionId, familyMfaVerified);
 
-        log.info("[Auth] Token refresh (rotation): userId={}, tenantId={}", user.getId(), user.getTenantId());
-        return LoginResponse.of(newAccessToken, newRefreshTokenValue, jwtService.getAccessTokenTtlSeconds());
+        log.info("[Auth] Token refresh (rotation): userId={}, tenantId={}, pending={}", user.getId(),
+                user.getTenantId(), pending);
+        return loginResponse(pending, newAccessToken, newRefreshTokenValue, jwtService.getAccessTokenTtlSeconds());
     }
 
     // =========================================================================
@@ -349,9 +363,17 @@ class AuthServiceImpl implements AuthService {
             refreshTokenRepository.revokeBySessionId(caller.userId(), caller.sessionId());
         }
 
-        // Krok 3: Jeśli wylogowuje się agent – ustaw status OFFLINE
-        setAgentOfflineOnLogout();
-        clearPendingLoginOfCurrentUser();
+        // Krok 3: Jeśli wylogowuje się agent – ustaw status OFFLINE. BE-347: logowanie z tokenem "pending" nigdy
+        // się nie zakończyło (agent nie dostał statusu, nie miał sesji WS), więc jego wylogowanie nie rusza statusu -
+        // inaczej każdy, kto zna hasło, mógłby przestawić status agenta na OFFLINE.
+        if (!caller.loginIncomplete()) {
+            setAgentOfflineOnLogout();
+        }
+        // BE-347: the marker belongs to a login IN PROGRESS; a logout with a pending token (any holder of the password
+        // can produce one) must not consume the marker of another, real login of this user.
+        if (!caller.loginIncomplete()) {
+            clearPendingLoginOfCurrentUser();
+        }
 
         // Krok 4 (BE-233/BE-249): zamknij sesje WebSocket tego urządzenia na wszystkich instancjach (po commicie,
         // asynchronicznie, razem ze znacznikiem unieważnienia tokenów tej sesji logowania)
@@ -395,7 +417,7 @@ class AuthServiceImpl implements AuthService {
     }
 
     /** Kto wylogowuje: para tenant/user (token albo kontekst żądania) i sesja logowania (sid), jeśli da się ją ustalić. */
-    private record CallerIdentity(UUID tenantId, UUID userId, UUID sessionId) {
+    private record CallerIdentity(UUID tenantId, UUID userId, UUID sessionId, boolean loginIncomplete) {
     }
 
     /**
@@ -408,12 +430,14 @@ class AuthServiceImpl implements AuthService {
         UUID userId = null;
         UUID tenantId = null;
         UUID sessionId = null;
+        boolean loginIncomplete = false;
         try {
             JwtClaims claims = accessToken == null || accessToken.isBlank() ? null : jwtParser.parseQuiet(accessToken);
             if (claims != null) {
                 userId = claims.userId();
                 tenantId = claims.tenantId();
                 sessionId = claims.sessionId();
+                loginIncomplete = claims.pending() != null;
             } else {
                 userId = TenantContext.getUserIdOrNull();
                 tenantId = TenantContext.getTenantIdOrNull();
@@ -428,7 +452,7 @@ class AuthServiceImpl implements AuthService {
         } catch (RuntimeException e) {
             log.warn("[Auth] Nie udało się ustalić sesji logowania wywołującego: {}", e.toString());
         }
-        return new CallerIdentity(tenantId, userId, sessionId);
+        return new CallerIdentity(tenantId, userId, sessionId, loginIncomplete);
     }
 
     private void clearPendingLoginOfCurrentUser() {
@@ -527,7 +551,10 @@ class AuthServiceImpl implements AuthService {
      */
     @Transactional
     @Override
-    public String verifyMfa(UUID userId, MfaVerifyRequest request, String oldAccessToken) {
+    public MfaVerifyResult verifyMfaWithResult(UUID userId, MfaVerifyRequest request, String oldAccessToken) {
+        // BE-347: attempt limit (5 per 15 min per user) counted BEFORE the check; 429 once exceeded
+        mfaAttemptLimiter.checkAndIncrement(userId);
+
         AppUser user = appUserRepository.findById(userId)
                 .orElseThrow(() -> new BadCredentialsException("Użytkownik nie istnieje"));
 
@@ -541,6 +568,7 @@ class AuthServiceImpl implements AuthService {
             log.warn("[MFA] Nieprawidłowy lub już użyty kod TOTP dla userId={}", userId);
             throw new BadCredentialsException("Nieprawidłowy kod MFA");
         }
+        mfaAttemptLimiter.reset(userId);
 
         // Pierwsza weryfikacja: aktywuj MFA na koncie
         if (!user.isMfaEnabled()) {
@@ -552,6 +580,15 @@ class AuthServiceImpl implements AuthService {
         // BE-249: nowy token zostaje w tej samej sesji logowania (sid), bo to nadal to samo urządzenie
         UUID sessionId = sessionIdOf(oldAccessToken);
 
+        // BE-347: the whole login session (family) has now passed TOTP, so rotations inherit it. A token without sid
+        // (issued before BE-249) cannot name a family: it gets the verified access token and nothing is marked.
+        if (sessionId != null) {
+            refreshTokenRepository.markMfaVerifiedBySessionId(userId, sessionId);
+        } else {
+            log.warn("[MFA] Token without sid (issued before BE-249): TOTP verified, no refresh-token family marked: "
+                    + "userId={}", userId);
+        }
+
         // Blacklista starego access tokenu (z mfaVerified=false)
         if (oldAccessToken != null) {
             blacklistAccessToken(oldAccessToken);
@@ -559,14 +596,17 @@ class AuthServiceImpl implements AuthService {
 
         // Logowanie zakończone dopiero tutaj – ale TYLKO gdy poprzedzało je świeże logowanie hasłem.
         // Verify po refresh tokenu lub pierwsza aktywacja MFA w trwającej sesji nie zmieniają lastLoginAt.
-        if (pendingLoginTracker.consume(userId)) {
+        // BE-347: a forced password change still pending (set by an administrator after this login started) keeps the
+        // login unfinished: the token stays PASSWORD_CHANGE-pending and changePassword() finishes the login.
+        PendingAuth pending = pendingFor(user, true);
+        if (pending == null && pendingLoginTracker.consume(userId)) {
             recordLogin(user);
         }
 
-        // Wystaw nowy access token z mfaVerified=true
-        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), true, sessionId);
+        // Wystaw nowy access token z mfaVerified=true (pełny tylko gdy nie czeka zmiana hasła)
+        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), true, sessionId, pending);
         log.info("[MFA] Weryfikacja TOTP pomyślna: userId={}", userId);
-        return newAccessToken;
+        return new MfaVerifyResult(newAccessToken, pending == PendingAuth.PASSWORD_CHANGE);
     }
 
     // =========================================================================
@@ -625,6 +665,10 @@ class AuthServiceImpl implements AuthService {
         // BE-249: bieżąca sesja logowania (sid starego tokenu; brak = token sprzed BE-249 -> nowa rodzina) i lista
         // POZOSTAŁYCH aktywnych sesji (przed unieważnieniem refresh tokenów) - dostaną znacznik unieważnienia
         UUID currentSessionId = sessionIdOf(oldAccessToken);
+        // BE-347: the TOTP state of the session is carried over to the new family rows (read BEFORE the revoke); a
+        // verified session does not ask for a second code. No sid = a new family = not verified.
+        boolean familyMfaVerified = currentSessionId != null
+                && refreshTokenRepository.existsMfaVerifiedBySessionId(userId, currentSessionId);
         if (currentSessionId == null) {
             currentSessionId = UUID.randomUUID();
         }
@@ -641,9 +685,11 @@ class AuthServiceImpl implements AuthService {
         user.setPasswordResetRequired(false);
 
         // Wystaw nowe tokeny (ta sama sesja logowania)
-        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user), !user.isMfaEnabled(),
-                currentSessionId);
-        String newRefreshTokenValue = createRefreshToken(user, currentSessionId);
+        // The password change is done (reset flag cleared), so the only step left can be TOTP.
+        PendingAuth pending = pendingFor(user, familyMfaVerified);
+        String newAccessToken = jwtService.issueAccessToken(user, getTenantName(user),
+                !user.isMfaEnabled() || familyMfaVerified, currentSessionId, pending);
+        String newRefreshTokenValue = createRefreshToken(user, currentSessionId, familyMfaVerified);
 
         // BE-249: samodzielna zmiana hasła wylogowuje POZOSTAŁE urządzenia (sesje WS + tokeny), bieżące zostaje
         try {
@@ -654,7 +700,7 @@ class AuthServiceImpl implements AuthService {
         }
 
         if (completesLogin) {
-            if (user.isMfaEnabled()) {
+            if (pending != null) {
                 pendingLoginTracker.markPending(userId); // dokończy verifyMfa()
             } else {
                 // znacznik ustawiony w login() nie jest już potrzebny - bez tego późniejsza pierwsza
@@ -664,8 +710,8 @@ class AuthServiceImpl implements AuthService {
             }
         }
 
-        log.info("[Auth] Hasło zmienione pomyślnie: userId={}, tenantId={}", userId, tenantId);
-        return LoginResponse.of(newAccessToken, newRefreshTokenValue, jwtService.getAccessTokenTtlSeconds());
+        log.info("[Auth] Hasło zmienione pomyślnie: userId={}, tenantId={}, pending={}", userId, tenantId, pending);
+        return loginResponse(pending, newAccessToken, newRefreshTokenValue, jwtService.getAccessTokenTtlSeconds());
     }
 
     // =========================================================================
@@ -757,7 +803,32 @@ class AuthServiceImpl implements AuthService {
         }
     }
 
-    private String createRefreshToken(AppUser user, UUID sessionId) {
+    /**
+     * BE-347: the step an account still owes at this moment. A forced password change comes BEFORE TOTP; TOTP is owed
+     * by an MFA account whose login session (refresh-token family) has not passed it. {@code null} = full token.
+     */
+    private static PendingAuth pendingFor(AppUser user, boolean familyMfaVerified) {
+        if (user.isPasswordResetRequired()) {
+            return PendingAuth.PASSWORD_CHANGE;
+        }
+        if (user.isMfaEnabled() && !familyMfaVerified) {
+            return PendingAuth.MFA;
+        }
+        return null;
+    }
+
+    /** Response flags follow the step: password change -> passwordResetRequired, TOTP -> mfaRequired. */
+    private static LoginResponse loginResponse(PendingAuth pending, String accessToken, String refreshToken, long ttl) {
+        if (pending == PendingAuth.PASSWORD_CHANGE) {
+            return LoginResponse.passwordResetRequired(accessToken, refreshToken, ttl);
+        }
+        if (pending == PendingAuth.MFA) {
+            return LoginResponse.mfaRequired(accessToken, refreshToken, ttl);
+        }
+        return LoginResponse.of(accessToken, refreshToken, ttl);
+    }
+
+    private String createRefreshToken(AppUser user, UUID sessionId, boolean mfaVerified) {
         String tokenValue = jwtService.generateRefreshTokenValue();
         Instant expiresAt = jwtService.refreshTokenExpiresAt();
 
@@ -765,6 +836,7 @@ class AuthServiceImpl implements AuthService {
                 .userId(user.getId())
                 .tenantId(user.getTenantId())
                 .sessionId(sessionId)
+                .mfaVerified(mfaVerified)
                 .token(tokenValue)
                 .expiresAt(expiresAt)
                 .revoked(false)

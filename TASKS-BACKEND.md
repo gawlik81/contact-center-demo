@@ -61,7 +61,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE) | 0 | 0 | 25 | 0 | 25 | ⬜ Nie rozpoczęty |
-| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36) | 0 | 0 | 1 | 0 | 1 | — |
+| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ⬜) | 1 | 0 | 1 | 0 | 2 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 1 | 0 | 7 | 0 | 8 | — |
-| **RAZEM** | | **275** | **2** | **96** | **3** | **376** | |
+| **RAZEM** | | **276** | **2** | **96** | **3** | **377** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -289,6 +289,12 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ⬜ Do zrobienia |
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ⬜ Do zrobienia |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
+
+**Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
+
+| ID | Nazwa | Status |
+|----|-------|--------|
+| BE-373 | Reset MFA użytkownika przez administratora (Must Have) | ⬜ Do zrobienia |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -14176,7 +14182,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** DB-125, BE-347
+**Zależy od:** DB-125, BE-347 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-352, BE-353, BE-354, BE-355, BE-358
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -15760,9 +15766,9 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Typ:** Bug (bezpieczeństwo)
 **Priorytet:** Must Have (PILNE, bezpieczeństwo)
 **Złożoność:** M
-**Zależy od:** DB-124, FE-200
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-350, MOB-006
+**Zależy od:** DB-124 ✅, FE-200 ✅
+**Status:** ✅ Zrobione (2026-12-16; bez epiku): bramka `pending` w `JwtAuthFilter` i w STOMP CONNECT, migracja V161 (DB-124), limit prób TOTP, claim `jti`, code review (`CR-BACKEND.md`, „Review: DB-124 + BE-347 — 2026-12-16”, 4/5, poprawki zalecane z review wprowadzone), `/verify`: `mvn verify` 5939 testów, 0 F / 0 E, 3 skipped (w tym `MfaEnforcementE2ETest`, 16 scenariuszy na prawdziwym PG/Redis/RabbitMQ/STOMP)
+**Blokuje:** BE-350, MOB-006, BE-373, FE-204
 **Epic:** Bez epiku (powiązane: EPIC-36)
 **Fala:** poza falami (pilne, niezależne od mobile)
 **Agent:** `backend-dev-expert`
@@ -15791,6 +15797,70 @@ Wdrożenie razem z FE-200 lub po nim (inaczej użytkownicy z MFA zostaną zablok
 **Testy:** Integracyjne (MockMvc + Testcontainers): macierz stan konta × endpoint, rotacja refresh, WS CONNECT, limit TOTP; regresja `PublicPathsSecurityConsistencyMvcTest`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Notatka wykonania (2026-12-16):**
+- migracja V161 `refresh_token.mfa_verified` (DB-124);
+- claim `pending` (`MFA` | `PASSWORD_CHANGE`) tylko na tokenach niedokończonego logowania; bramka w `JwtAuthFilter` (domyślna odmowa, jawna lista dozwolonych wywołań `PendingAuth`): 403 `application/problem+json` z `code` `MFA_REQUIRED` albo `PASSWORD_CHANGE_REQUIRED`; STOMP CONNECT odrzucany kodem `AUTH_INCOMPLETE`;
+- `refresh` dziedziczy `mfa_verified` rodziny sesji (`sid`), odporny na wyścig z `mfa/verify`; `change-password` konta z MFA zwraca `mfaRequired=true`;
+- limit prób TOTP: 5 na 15 min per użytkownik (Redis, `MfaAttemptLimiter`), 429 z rzeczywistym `Retry-After`, metryka `security.mfa.attempts.blocked`;
+- `jti` w każdym access tokenie (osobny klucz czarnej listy per wystawiony token);
+- `mfa/verify` zwraca `passwordResetRequired`, gdy reset hasła wymuszono w trakcie logowania;
+- konta bez MFA i SUPER_ADMIN bez MFA: bez zmian zachowania.
+
+**Uwagi do wydania:**
+- wdrożyć backend i frontend razem (FE-200 ✅ jest częścią tego samego wydania);
+- okno rolling deploy: tokeny bez `pending` są akceptowane do końca rolloutu plus 15 min (stare instancje nie znają claimu `pending`), a rollback otwiera to okno ponownie;
+- sesje kont z MFA i z wymuszoną zmianą hasła zostaną raz zapytane o kod / nowe hasło przy następnym `refresh`;
+- Redis w produkcji powinien mieć politykę `noeviction` (lub `volatile-*`) dla kluczy bezpieczeństwa (licznik prób TOTP, czarna lista); `docker-compose` ma `allkeys-lru` — do BE-291.
+
+**Pozostałości (poza zakresem tego ticketu):**
+- token `PASSWORD_CHANGE`-pending nie jest unieważniany na serwerze (wygasa po 15 min; może tylko zmienić hasło);
+- per-user licznik prób TOTP pozwala komuś znającemu hasło zablokować prawdziwego użytkownika na 15 min (zaakceptowane ryzyko; do rozważenia alert na metrykę);
+- `mfa/verify` dla konta bez MFA aktywuje MFA bez podania hasła lub kodu (istniejące zachowanie, wskazane w review) — do rozważenia przy FE-204.
+
+**Zależności po realizacji:** `Zależy od` DB-124 ✅, FE-200 ✅; `Blokuje` BE-350 (EPIC-36), MOB-006, BE-373, FE-204.
+
+---
+
+### BE-373 – Reset MFA użytkownika przez administratora
+
+**Typ:** Feature (bezpieczeństwo)
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** BE-347 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-16, decyzja właściciela)
+**Blokuje:** FE-205
+**Epic:** Bez epiku (powiązane: BE-347, FE-200)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po BE-347 konto z MFA nie zaloguje się bez kodu TOTP, a obecnie nie ma wspieranej drogi odzyskania dostępu po utracie urządzenia. Jedyna istniejąca ścieżka, `UserServiceImpl#updateUser` z `mfaEnabled=false` (`PATCH /api/users/{id}`), ustawia tylko flagę, zostawia `mfa_secret` i nie unieważnia sesji; sprawdzono w kodzie 2026-12-16, że frontend (`admin-user-form`, `user-form`) nie wysyła `mfaEnabled` (modele `admin-user.model.ts`, `user.model.ts` tylko go odczytują). Bez resetu MFA nie jest bezpiecznie włączyć dla użytkowników (FE-204).
+
+Zakres: endpoint resetu MFA wskazanego użytkownika. Miejsce (po sprawdzeniu kodu 2026-12-16): `AuthController` obok istniejącego `POST /api/auth/force-reset/{userId}` (`@PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")`, `AuthService#forcePasswordReset`, ten sam wzorzec unieważniania sesji) — proponowany adres `POST /api/auth/mfa/reset/{userId}` → 204. Alternatywa do decyzji implementującego: `POST /api/users/{userId}/mfa/reset` w `UserController` (ale tam brak `SUPER_ADMIN`, który używa `/api/admin/users`).
+
+Reguły:
+- ADMIN: tylko użytkownicy własnego tenanta; SUPER_ADMIN: dowolni; ADMIN nie resetuje SUPER_ADMIN (403); SUPERVISOR i AGENT bez dostępu (403);
+- reset własnego MFA zabroniony: 409;
+- użytkownik bez aktywnego MFA: 409 (lub idempotentne 204 — do ustalenia i opisania w OpenAPI);
+- użytkownik nie istnieje lub inny tenant (ADMIN): 422/403 zgodnie z `force-reset`;
+- czyści `mfa_enabled` i `mfa_secret`, unieważnia wszystkie sesje użytkownika (refresh tokeny `revokeAllByUserId`, unieważnienie access tokenów `TokenRevocationService` i sesji WebSocket — tak jak `forcePasswordReset`; kolejność zapis → unieważnienie jak w komentarzu przy `revokeAllByUserId`);
+- zapis audytu `USER_MFA_RESET` (`@Audited`, bez sekretu w wartościach starych/nowych);
+- `UserServiceImpl#updateUser` z `mfaEnabled=false`: usunąć tę gałąź (wywołanie z `mfaEnabled=false` zwraca 400 lub jest ignorowane z ostrzeżeniem w OpenAPI) albo delegować do resetu; sprawdzić wszystkich wołających (`grep mfaEnabled`: `UserController#updateUser`, `UpdateUserRequest`, testy) i opisać decyzję w tickecie.
+
+**Kryteria akceptacji:**
+- [ ] ADMIN resetuje MFA użytkownika własnego tenanta; użytkownik z innego tenanta: odmowa
+- [ ] SUPER_ADMIN resetuje MFA użytkownika dowolnego tenanta
+- [ ] ADMIN nie zresetuje SUPER_ADMIN; SUPERVISOR i AGENT dostają 403
+- [ ] reset własnego MFA: 409
+- [ ] po resecie `mfa_enabled=false`, `mfa_secret` pusty, wszystkie refresh tokeny i sesje WebSocket użytkownika unieważnione, access token użytkownika odrzucony
+- [ ] wpis audytu `USER_MFA_RESET` (kto, kogo, tenant), bez sekretu
+- [ ] ścieżka `updateUser` z `mfaEnabled=false` nie zostawia już sekretu ani aktywnych sesji (usunięta lub ujednolicona z resetem)
+- [ ] OpenAPI: opis i kody odpowiedzi; zgodność z `PublicPathsSecurityConsistencyMvcTest` (endpoint nie jest publiczny)
+
+**Testy:** Integracyjne (MockMvc + Testcontainers): macierz ról (SUPER_ADMIN, ADMIN, SUPERVISOR, AGENT) × tenant (własny, obcy) × cel (zwykły użytkownik, SUPER_ADMIN, ja sam), unieważnienie sesji (refresh i WS), audyt, regresja `updateUser`; `mvn verify -pl app`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, `/verify`, dokumentacja API (`documentation/tech/04-backend.md`).
+
+**Zależności po realizacji:** `Zależy od` BE-347 ✅; `Blokuje` FE-205.
 
 ---
 

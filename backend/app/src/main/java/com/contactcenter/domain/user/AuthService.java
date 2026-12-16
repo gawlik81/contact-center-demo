@@ -115,7 +115,22 @@ public interface AuthService {
      * @return nowy access token z {@code mfaVerified=true}
      * @throws BadCredentialsException gdy kod TOTP nieprawidłowy
      */
-    String verifyMfa(UUID userId, MfaVerifyRequest request, String oldAccessToken);
+    default String verifyMfa(UUID userId, MfaVerifyRequest request, String oldAccessToken) {
+        return verifyMfaWithResult(userId, request, oldAccessToken).accessToken();
+    }
+
+    /**
+     * Jak {@link #verifyMfa}, ale zwraca też informację, czy wystawiony token jest PASSWORD_CHANGE-pending
+     * (administrator wymusił zmianę hasła po rozpoczęciu logowania) - BE-347.
+     */
+    MfaVerifyResult verifyMfaWithResult(UUID userId, MfaVerifyRequest request, String oldAccessToken);
+
+    /**
+     * @param accessToken           nowy access token
+     * @param passwordResetRequired {@code true} gdy token nadal jest tokenem oczekującym na zmianę hasła
+     */
+    record MfaVerifyResult(String accessToken, boolean passwordResetRequired) {
+    }
 
     /**
      * Zmienia hasło użytkownika i wystawia nową parę tokenów.

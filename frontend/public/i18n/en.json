@@ -105,6 +105,7 @@
   },
   "auth": {
     "sessionEnded": "Session ended – please sign in again",
+    "sessionIncomplete": "Sign-in was not completed (MFA code or password change required). Please sign in again.",
     "login": {
       "title": "Sign In",
       "emailLabel": "Email address",
@@ -159,6 +160,9 @@
       "serverError": "A server error occurred. Please try again.",
       "invalidMfaCode": "Invalid verification code.",
       "mfaFailed": "Verification failed. Please try again.",
+      "mfaTooManyAttempts": "Too many incorrect codes. Wait a moment and try again.",
+      "mfaTooManyAttemptsWait": "Too many incorrect codes. Try again in {{ minutes }} min.",
+      "mfaSessionLost": "The sign-in expired. Please sign in again.",
       "currentPasswordWrong": "Current password is incorrect.",
       "passwordPolicyViolation": "New password does not meet security requirements."
     },

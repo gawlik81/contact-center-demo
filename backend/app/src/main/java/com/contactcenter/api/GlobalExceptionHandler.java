@@ -283,7 +283,8 @@ public class GlobalExceptionHandler {
      * Przekroczono limit prób logowania – HTTP 429 Too Many Requests.
      *
      * <p>Nagłówek {@code Retry-After} informuje klienta ile sekund musi czekać
-     * (zgodnie z RFC 6585). Wartość 900 = 15 minut (okno rate limitu).
+     * (zgodnie z RFC 6585). Wartość = realny pozostały czas okna z wyjątku (limiter logowania: 900 = 15 minut,
+     * limiter prób MFA: pozostały TTL licznika, BE-347).
      */
     @ExceptionHandler(RateLimitExceededException.class)
     public ResponseEntity<ProblemDetail> handleRateLimitExceededException(
@@ -294,11 +295,11 @@ public class GlobalExceptionHandler {
         problem.setTitle("Zbyt wiele prób logowania");
         problem.setDetail(ex.getMessage());
         problem.setProperty("timestamp", Instant.now());
-        problem.setProperty("retryAfterSeconds", 900);
+        problem.setProperty("retryAfterSeconds", ex.getRetryAfterSeconds());
 
         log.warn("[API][RateLimit] Przekroczono limit prób logowania: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                .header("Retry-After", "900")
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
                 .body(problem);
     }
 

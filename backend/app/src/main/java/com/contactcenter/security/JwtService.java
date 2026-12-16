@@ -105,12 +105,25 @@ public class JwtService {
      * @param sessionId id sesji logowania; {@code null} = bez claimu (zgodność wsteczna)
      */
     public String issueAccessToken(AppUser user, String tenantName, boolean mfaVerified, UUID sessionId) {
+        return issueAccessToken(user, tenantName, mfaVerified, sessionId, null);
+    }
+
+    /**
+     * Jak {@link #issueAccessToken(AppUser, String, boolean, UUID)}, z claimem {@code pending} (BE-347) gdy logowanie
+     * nie jest dokończone ({@link PendingAuth}); {@code null} = token pełny (bez claimu).
+     */
+    public String issueAccessToken(AppUser user, String tenantName, boolean mfaVerified, UUID sessionId,
+                                   PendingAuth pending) {
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(jwtProperties.accessTokenTtlSeconds());
 
         JwtBuilder builder = Jwts.builder()
                 .subject(user.getEmail())
                 .issuer(jwtProperties.issuer())
+                // BE-347: unique token id. RS256 signing is deterministic, so two tokens with the same claims issued in
+                // the same second would be the SAME string; a token re-issued right after the previous one was
+                // blacklisted (verify -> change-password, login -> change-password) would then be refused as revoked.
+                .id(UUID.randomUUID().toString())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .claim(CLAIM_USER_ID,     user.getId().toString())
@@ -120,6 +133,10 @@ public class JwtService {
 
         if (sessionId != null) {
             builder = builder.claim(JwtParser.CLAIM_SESSION_ID, sessionId.toString());
+        }
+
+        if (pending != null) {
+            builder = builder.claim(JwtParser.CLAIM_PENDING, pending.name());
         }
 
         if (user.getTenantId() != null) {

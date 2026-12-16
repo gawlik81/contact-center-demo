@@ -196,7 +196,7 @@ class StompErrorCodeHandlerTest {
         assertThat(WsErrorCode.HEADER).isEqualTo("code");
         assertThat(WsErrorCode.values()).extracting(Enum::name).containsExactly(
                 "WS_FORBIDDEN", "WS_NO_SESSION", "WS_TOKEN_MISSING", "WS_TOKEN_EXPIRED", "WS_TOKEN_INVALID",
-                "WS_INTERNAL");
+                "WS_INTERNAL", "AUTH_INCOMPLETE");
     }
 
     @Test

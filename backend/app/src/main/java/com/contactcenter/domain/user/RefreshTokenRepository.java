@@ -84,6 +84,20 @@ interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID> {
                                                     @Param("keepSessionId") UUID keepSessionId,
                                                     @Param("now") Instant now);
 
+    /**
+     * BE-347: marks the WHOLE login session (every row of the family, revoked ones too) as having passed TOTP, so the
+     * rows created by later rotations inherit it. Scoped by the user.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE RefreshToken rt SET rt.mfaVerified = true WHERE rt.userId = :userId "
+            + "AND COALESCE(rt.sessionId, rt.id) = :sessionId")
+    int markMfaVerifiedBySessionId(@Param("userId") UUID userId, @Param("sessionId") UUID sessionId);
+
+    /** BE-347: has any row of the user's login session passed TOTP (the state to carry over a token re-issue). */
+    @Query("SELECT CASE WHEN COUNT(rt) > 0 THEN true ELSE false END FROM RefreshToken rt WHERE rt.userId = :userId "
+            + "AND COALESCE(rt.sessionId, rt.id) = :sessionId AND rt.mfaVerified = true")
+    boolean existsMfaVerifiedBySessionId(@Param("userId") UUID userId, @Param("sessionId") UUID sessionId);
+
     /** Policz aktywne tokeny użytkownika (do monitoringu/audit). */
     @Query("SELECT COUNT(rt) FROM RefreshToken rt WHERE rt.userId = :userId AND rt.revoked = false AND rt.expiresAt > :now")
     long countActiveByUserId(@Param("userId") UUID userId, @Param("now") Instant now);

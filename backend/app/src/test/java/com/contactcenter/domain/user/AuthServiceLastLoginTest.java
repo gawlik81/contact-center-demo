@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,8 +79,9 @@ class AuthServiceLastLoginTest {
                 mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
                 loginRateLimiter, userService, pendingLoginTracker,
                 webSocketSessionTerminator, tenantStatusGate,
-                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
-        when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any())).thenReturn("access");
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+                mock(com.contactcenter.security.MfaAttemptLimiter.class));
+        when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any(), any())).thenReturn("access");
         when(jwtService.generateRefreshTokenValue()).thenReturn("refresh");
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
         when(tenantService.findTenantEntity(TENANT_ID))

@@ -28,7 +28,13 @@ public enum WsErrorCode {
     /** Token JWT nieprawidłowy (podpis, issuer, claims, format). */
     WS_TOKEN_INVALID,
     /** Każdy inny/nieoczekiwany błąd przetwarzania ramki; bez szczegółów wewnętrznych w ramce. */
-    WS_INTERNAL;
+    WS_INTERNAL,
+    /**
+     * BE-347: the token belongs to an UNFINISHED login (claim {@code pending}: TOTP or forced password change still
+     * to do). Reported only at CONNECT/STOMP. NOT a signal to refresh the token or to reconnect in a loop: the
+     * client has to finish the login first ({@code POST /api/auth/mfa/verify} or {@code /api/auth/change-password}).
+     */
+    AUTH_INCOMPLETE;
 
     /** Nazwa natywnego nagłówka STOMP z kodem błędu. */
     public static final String HEADER = "code";

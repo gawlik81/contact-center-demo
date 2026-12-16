@@ -223,6 +223,7 @@ describe('computeReconnectDelay / classifyStompError (FE-169)', () => {
       ['WS_TOKEN_EXPIRED', 'TOKEN'],
       ['WS_TOKEN_INVALID', 'TOKEN'],
       ['WS_TOKEN_MISSING', 'TOKEN'],
+      ['AUTH_INCOMPLETE', 'INCOMPLETE'],
       ['WS_NO_SESSION', 'OTHER'],
       ['WS_INTERNAL', 'OTHER'],
     ])('maps %s to %s', (code, kind) => {
@@ -293,6 +294,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
             currentUserId: () => 'u-1',
             currentTenantId: () => 't-1',
             refresh,
+            endIncompleteSession: vi.fn(),
             isAuthenticated: () => authenticated,
           },
         },
@@ -366,6 +368,26 @@ describe('WebSocketService reconnect (FE-169)', () => {
     expect(activate).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
     expect(service.connectionState()).toBe('FORBIDDEN');
+  });
+
+  it('AUTH_INCOMPLETE: no token refresh, no reconnect loop, the session is ended (FE-200)', async () => {
+    errCode('AUTH_INCOMPLETE');
+    drop(); // the server closes the connection after ERROR
+    await vi.advanceTimersByTimeAsync(120000);
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(service.connectionState()).toBe('FORBIDDEN');
+    expect(TestBed.inject(AuthService).endIncompleteSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('AUTH_INCOMPLETE in the close reason alone behaves the same (FE-200)', async () => {
+    client.onWebSocketClose({ reason: 'AUTH_INCOMPLETE' } as never);
+    await vi.advanceTimersByTimeAsync(120000);
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(TestBed.inject(AuthService).endIncompleteSession).toHaveBeenCalledTimes(1);
   });
 
   it('two WS_TOKEN_EXPIRED without a connect between: one refresh, then SESSION_EXPIRED (FE-171)', async () => {

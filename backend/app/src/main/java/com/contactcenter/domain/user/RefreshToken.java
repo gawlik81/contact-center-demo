@@ -63,6 +63,13 @@ public class RefreshToken {
     @Column(name = "session_id")
     private UUID sessionId;
 
+    /**
+     * The login session (family {@code session_id}) has passed TOTP (V161, DB-124). Inherited on rotation.
+     * FALSE for rows created before V161 and for accounts without MFA until verified.
+     */
+    @Column(name = "mfa_verified", nullable = false)
+    private boolean mfaVerified;
+
     @Column(name = "is_revoked", nullable = false)
     private boolean revoked;
 

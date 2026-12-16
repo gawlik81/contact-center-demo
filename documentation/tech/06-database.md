@@ -186,7 +186,7 @@ warstwą zapasową, ten check wyłapuje błędy *przed* zapytaniem SQL.
 |---|---|---|
 | `tenant` | `tenant_id` (UUID) | Klienci SaaS. `status` ENUM→VARCHAR (`ACTIVE/INACTIVE/SUSPENDED`, V019). `config JSONB` – limity (`max_agents`, `max_queues`, `max_campaigns`, `recording_retention_days`, `timezone`), walidowane CHECK-ami. |
 | `app_user` | `user_id` (UUID) | Użytkownicy (ADMIN/SUPERVISOR/AGENT). Nazwa `app_user`, bo `user` jest słowem zarezerwowanym PG. `role`, `status` ENUM→VARCHAR (V019). `skills JSONB` (array, GIN index) – do skill-based routingu. `mfa_secret`, `mfa_enabled`, `is_deleted` (soft delete, V018), `first_name`/`last_name` (V020), `preferred_language` (V050), `is_active` (V018, status konta vs. dostępność – patrz V021 dla statusu OFFLINE). |
-| `refresh_token` | `token_id` (UUID) | Tokeny JWT refresh. `token_hash` (SHA-256 hex, UNIQUE), `expires_at`, `is_revoked`, `user_agent`, `ip_address`. |
+| `refresh_token` | `token_id` (UUID) | Tokeny JWT refresh. `token_hash` (SHA-256 hex, UNIQUE), `expires_at`, `is_revoked`, `user_agent`, `ip_address`, `session_id` (rodzina tokenów = sesja/urządzenie, V152, nullable), `mfa_verified` (BOOLEAN NOT NULL DEFAULT FALSE, V161/DB-124: rodzina `session_id` przeszła TOTP, dziedziczona przy rotacji; istniejące wiersze FALSE celowo). |
 
 **Kluczowe indeksy:**
 - `uq_user_tenant_email` – UNIQUE `(tenant_id, email) WHERE is_deleted=FALSE` – login per tenant.

@@ -310,9 +310,11 @@ class RabbitToWebSocketRelay {
 
     private void handleCallIncoming(CallEvent callEvent) {
         if (callEvent.getAgentId() == null) {
-            log.debug("[WS-Relay] CALL_INCOMING bez agentId – broadcast do agentów tenanta");
-            // Brak przypisanego agenta (np. inbound przed routingiem) → broadcast do wszystkich agentów tenanta
-            broadcaster.sendToTenantAgents(callEvent.getTenantId(), WebSocketEvent.callIncoming(callEvent));
+            // BE-235 (variant A): an inbound call before routing is nobody's yet. Agents are NOT told (the routed
+            // agent rings from the unicast CONTACT_ASSIGNED after routing, like direct transfers do); only
+            // supervisors see the incoming call, as they do for assigned calls.
+            log.debug("[WS-Relay] CALL_INCOMING bez agentId – tylko supervisorzy tenanta");
+            broadcaster.sendToTenantSupervisors(callEvent.getTenantId(), WebSocketEvent.callIncoming(callEvent));
             return;
         }
         // Połączenie przypisane do konkretnego agenta → unicast

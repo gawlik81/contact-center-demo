@@ -348,6 +348,9 @@ class MockTelephonyAdapterTest {
             // Nowa sesja (2nd leg) do target
             assertThat(secondLeg.getCallId()).isNotEqualTo(session.getCallId());
             assertThat(secondLeg.getStatus()).isEqualTo(CallSession.CallStatus.RINGING);
+            // BE-361: bridgeCalls and CallAccessGuard rely on the consultation leg being marked like in the Twilio adapter
+            assertThat(secondLeg.getDirection()).isEqualTo("CONSULTATION");
+            assertThat(secondLeg.getContactId()).isEqualTo(session.getContactId());
             assertThat(secondLeg.getTo()).isEqualTo(target);
         }
 

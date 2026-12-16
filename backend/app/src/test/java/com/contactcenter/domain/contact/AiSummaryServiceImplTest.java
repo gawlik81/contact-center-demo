@@ -101,7 +101,7 @@ class AiSummaryServiceImplTest {
             doNothing().when(contactService).saveAiSummary(any(ContactAiSummary.class));
 
             // when
-            AiSummaryService.AiSummaryResult result = aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID);
+            AiSummaryService.AiSummaryResult result = aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, UUID.randomUUID(), false);
 
             // then
             assertThat(result.summary()).isEqualTo("Klient pytał o status zamówienia.");
@@ -135,7 +135,7 @@ class AiSummaryServiceImplTest {
             doNothing().when(contactService).saveAiSummary(any(ContactAiSummary.class));
 
             // when
-            aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID);
+            aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, UUID.randomUUID(), false);
 
             // then: content fallback gdy brak wiadomości email
             ArgumentCaptor<AiSummaryClient.AiSummarizeRequest> reqCaptor =
@@ -163,7 +163,7 @@ class AiSummaryServiceImplTest {
             doNothing().when(contactService).saveAiSummary(any(ContactAiSummary.class));
 
             // when
-            aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID);
+            aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, UUID.randomUUID(), false);
 
             // then
             ArgumentCaptor<AiSummaryClient.AiSummarizeRequest> reqCaptor =
@@ -189,7 +189,7 @@ class AiSummaryServiceImplTest {
                     .thenReturn(Optional.empty());
 
             // when / then
-            assertThatThrownBy(() -> aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID))
+            assertThatThrownBy(() -> aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, UUID.randomUUID(), false))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessageContaining(CONTACT_ID.toString());
 
@@ -207,7 +207,7 @@ class AiSummaryServiceImplTest {
                     .thenReturn(Optional.empty());
 
             // when / then
-            assertThatThrownBy(() -> aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID))
+            assertThatThrownBy(() -> aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, UUID.randomUUID(), false))
                     .isInstanceOf(AiConfigNotFoundException.class);
 
             verifyNoInteractions(aiSummaryClient);
@@ -228,7 +228,7 @@ class AiSummaryServiceImplTest {
                     .thenThrow(new AiSummaryGenerationException("Serwis AI zwrócił błąd HTTP 503"));
 
             // when / then
-            assertThatThrownBy(() -> aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID))
+            assertThatThrownBy(() -> aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, UUID.randomUUID(), false))
                     .isInstanceOf(AiSummaryGenerationException.class)
                     .hasMessageContaining("HTTP 503");
 
@@ -276,6 +276,62 @@ class AiSummaryServiceImplTest {
     // =========================================================================
     // Pomocnicza fabryka kontaktu
     // =========================================================================
+
+    @Nested
+    @DisplayName("generateSummary() - dostep wg roli i wlasciciela (BE-315)")
+    class AccessTests {
+
+        private static final UUID OWNER = UUID.fromString("33333333-3333-3333-3333-333333333333");
+        private static final UUID OTHER = UUID.fromString("55555555-5555-5555-5555-555555555555");
+
+        private Contact contactOf(UUID agentId) {
+            Contact contact = buildContact("PHONE");
+            contact.setAgentId(agentId);
+            return contact;
+        }
+
+        private void givenProviderWorks() {
+            when(aiConfigService.getDecryptedConfig(TENANT_ID)).thenReturn(Optional.of(validAiConfig));
+            when(contactService.findTranscriptionContent(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of("tekst"));
+            when(aiSummaryClient.summarize(any(AiSummaryClient.AiSummarizeRequest.class)))
+                    .thenReturn(new AiSummaryClient.AiSummarizeResponse("ok", "gpt-4o", 1));
+        }
+
+        @Test
+        @DisplayName("AGENT na cudzym kontakcie: 409, bez konfiguracji AI, bez dostawcy, bez zapisu")
+        void agentOnForeignContactIsRefusedBeforeProviderAndSave() {
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(OTHER)));
+
+            assertThatThrownBy(() -> aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, OWNER, true))
+                    .isInstanceOf(com.contactcenter.domain.exception.ContactAccessDeniedException.class);
+
+            verifyNoInteractions(aiConfigService, aiSummaryClient);
+            verify(contactService, never()).saveAiSummary(any());
+        }
+
+        @Test
+        @DisplayName("AGENT na kontakcie bez agenta (po transferze/w kolejce): tez 409")
+        void agentOnContactWithoutAgentIsRefused() {
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(null)));
+
+            assertThatThrownBy(() -> aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, OWNER, true))
+                    .isInstanceOf(com.contactcenter.domain.exception.ContactAccessDeniedException.class);
+
+            verifyNoInteractions(aiConfigService, aiSummaryClient);
+            verify(contactService, never()).saveAiSummary(any());
+        }
+
+        @Test
+        @DisplayName("AGENT na wlasnym kontakcie: 200 i zapis; SUPERVISOR/ADMIN na cudzym: 200")
+        void ownerAndPrivilegedRolesSucceed() {
+            when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contactOf(OWNER)));
+            givenProviderWorks();
+
+            assertThat(aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, OWNER, true).summary()).isEqualTo("ok");
+            assertThat(aiSummaryService.generateSummary(CONTACT_ID, TENANT_ID, OTHER, false).summary()).isEqualTo("ok");
+            verify(contactService, times(2)).saveAiSummary(any(ContactAiSummary.class));
+        }
+    }
 
     private Contact buildContact(String channel) {
         Contact contact = new Contact();

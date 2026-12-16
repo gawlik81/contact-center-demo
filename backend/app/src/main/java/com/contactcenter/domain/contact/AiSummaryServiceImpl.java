@@ -55,11 +55,14 @@ class AiSummaryServiceImpl implements AiSummaryService {
      */
     @Override
     @Transactional
-    public AiSummaryResult generateSummary(UUID contactId, UUID tenantId) {
+    public AiSummaryResult generateSummary(UUID contactId, UUID tenantId, UUID userId, boolean isAgent) {
         // 1. Pobierz kontakt
         Contact contact = contactService.findContactEntity(contactId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Kontakt nie istnieje: " + contactId));
+
+        // BE-315: access rule first - before the AI config is read, the provider called or anything saved
+        ContactAccessPolicy.requireOwner(contact, userId, isAgent, "generować podsumowania AI");
 
         // 2. Pobierz odszyfrowaną konfigurację AI
         TenantAiConfigDecrypted aiConfig = aiConfigService.getDecryptedConfig(tenantId)

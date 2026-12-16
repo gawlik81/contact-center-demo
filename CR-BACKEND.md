@@ -8506,3 +8506,67 @@ How ringing and answering are triggered today (frontend `incoming-call-alert.ser
 
 ### Summary
 4.5/5 — the three tickets are now closed with no bypass found; remaining items are low (session without `contactId`, metadata `{}` strictness), and BE-235 should ship with this branch to remove the ghost ringing.
+
+## Review: BE-314 — 2026-12-16
+
+Scope: uncommitted worktree `gdpr` (base develop 9144bfa1) - Contact, ContactRepository/Service(Impl), ContactTranscriptionRepository, RecordingService(Impl), TwilioRecordingDownloadServiceImpl, ElevenLabsPostCallService, tests (Be314LateRecordingAfterAnonymizationIntegrationTest, fixed BE-307 tests). Tests were not run (review by reading + SQL/lock analysis).
+
+### Must-fix
+- **domain/email/EmailContactCreator.java:228** `contactService.updateRecordingUrl(...)` now returns `false` for an anonymised contact, but the caller ignores it. The EML (full e-mail body = PII) was already uploaded by `emailEmlService.generateAndUpload`, and the next line (`updateEmlS3Key`, EmailMessageRepository:293) writes `email_message.eml_s3_key` back on a message that `anonymize_customer` had just cleared. Result: orphaned PII object in S3 plus a live pointer to it - the exact failure class of BE-314 on a write path the ticket lists as "all paths". Window is narrow (anonymisation between contact creation and EML generation), but the fix is small: check the boolean, `recordingService.deleteFromS3(s3Key)` and return without `updateEmlS3Key` (and pre-check `isContactAnonymized` before generating). Add a test next to the Twilio/onCallHangup ones.
+
+### Should-fix
+- **domain/recording/RecordingServiceImpl.java:340-355** All new compensations ("object uploaded, write rejected -> delete") depend on `deleteFromS3`, which catches only `S3Exception` and otherwise only logs. A network `SdkClientException` propagates (in onCallHangup it is caught by the outer handler, in Twilio by `downloadAndStore`), and an S3 error leaves an orphaned recording of an anonymised subject with no trace except an ERROR log and no retry. Catch `SdkException`, and for the BE-314 call sites make failure visible (dedicated metric/log marker `GDPR_ORPHAN_S3_OBJECT` with contactId/key) so ops can reconcile; ideally record the key for a retry job.
+- **ContactServiceImpl.java:627, ContactRepository.java:3153 (`updateNotes`), PluginContextImpl.java:178, PATCH `channel_metadata`** After anonymisation `notes` and `channel_metadata` can still be written (agent PATCH, plugin) - PII returns to an anonymised contact. The ticket text says "w granicach ticketu", so not a blocker, but now that the marker exists this is a one-line guard (`AND anonymized_at IS NULL` / 409). Open a follow-up ticket. Same for `ContactHandoverDataService`, which has its own "customer anonymized" check and should be moved to `anonymized_at` (contacts matched by identifier have no `customer_id`).
+- **Be314LateRecordingAfterAnonymizationIntegrationTest.java:352-381** `anonymizationWaitsForTranscriptInFlight` re-implements the repository SQL by hand (`SELECT 1 ... FOR SHARE` + INSERT) instead of exercising `ContactTranscriptionRepository`; if someone changes the lock mode in production code the test stays green. Drive the real repo (e.g. pause inside the transaction via a hook or `pg_sleep` in a wrapped call) and prove the block with `pg_blocking_pids`.
+- **Be314LateRecordingAfterAnonymizationIntegrationTest.java:342, 371** `Thread.sleep(700)` + `isDone()==false` does not prove the writer is blocked on the lock (a slow thread passes too) - a vacuous-pass pattern. Poll `pg_stat_activity.wait_event_type='Lock'` with `pg_blocking_pids(pid)` containing the holder pid, as done (better) in Be314ContactAnonymizedAtMigrationTest.
+
+### Nit
+- **ContactRepository.java:2163 (`isAnonymized`)** no `assertSameTenant(tenantId)` (read-only, RLS GUC is set so it is safe, but every other method in the class asserts; keep it uniform).
+- **TwilioRecordingDownloadServiceImpl.java:178** `resolveContactIdFromConference` widened to package-private only for tests - add a `// visible for testing` comment.
+- **TwilioRecordingDownloadServiceImpl.java ~262-308** `boolean[] anonymizedMeanwhile` captured by a lambda; extract the transcription step into a method returning an enum/boolean (or `AtomicBoolean`) - readability.
+- **ElevenLabsPostCallService.java:153-157** check-then-act: if the anonymisation lands after the `getAnonymizedAt()` check, `saveTranscriptionIfAbsent` correctly returns false but `mergeVoicebotMetadataOrThrow` still writes the VOICEBOT stage metadata (contact_event). Probably harmless (no transcript), but skip the merge when the transcript write was rejected for anonymisation (needs a tri-state result instead of boolean).
+
+### Verified OK (no finding)
+- Race, both directions: late `UPDATE recording_url ... AND anonymized_at IS NULL` vs `anonymize_customer` serialise on the contact row (EvalPlanQual re-check); write-first -> key is seen by the post-lock S3-key SELECT and deleted by GdprServiceImpl after commit; anonymise-first -> 0 rows, caller deletes the object. Transcript: `FOR SHARE` vs anonymiser `FOR UPDATE` conflict correctly, and the later DELETE statement gets a fresh READ COMMITTED snapshot.
+- Deadlocks: Java takes contact(SHARE) -> contact_transcription (and advisory lock first in `saveIfAbsent`, which the anonymiser never takes); anonymiser takes contact(UPDATE, ORDER BY PK) -> transcripts. No cycle; parallel anonymisations lock in the same PK order. Residual (pre-existing, unchanged order vs V160, lock just taken earlier): any code that locks campaign_contact/callback first and then updates contact could AB/BA with the anonymiser.
+- Partitioning: `FOR UPDATE`/`FOR SHARE`/conditional UPDATE by (tenant_id, contact_id) work across partitions; `SELECT * FROM contact` queries mapped to `Contact` pick up the new column; `insertable/updatable=false` keeps full-entity saves from touching the marker.
+- Multi-tenancy: writes keep `assertSameTenant` and the RLS GUC; logs contain only ids / S3 keys (tenant/contact UUIDs), no content or PII.
+- Fallback `scheduleRecordingFallback` and webhook paths all funnel through `downloadAndStoreSync` and are covered by its pre-check + conditional write.
+
+### Positive Observations
+- Marker in a dedicated, descriptively named column (no overloaded `channel_metadata` signal) and the guard is part of the UPDATE itself (atomic), not check-then-write.
+- Tests cover both race directions with real locks plus regression for non-anonymised and metadata-less contacts; hook-based "anonymise during upload/transcription" tests are deterministic.
+
+### Summary
+4/5 - correct and well-reasoned atomicity in both directions with good tests; one missed write path (EML) must be closed and S3 compensation/test determinism need tightening.
+
+## Re-review: BE-314 — 2026-12-16
+
+Scope: uncommitted worktree `gdpr`. Tests run in the foreground (`ContactHandoverDataIntegrationTest, EmailMessageIngestionIntegrationTest, Be314*, EmailContactCreator*, EmailFollowUp*`): **84 tests, 0 failures, BUILD SUCCESS** (Be314Late 16, Be314Eml 5, Be314Migration 7, FollowUp 22+5, Handover 9, EmailContactCreator 2, Ingestion 6x3+...). No stale-class problems in `target`.
+
+### Status of earlier points
+- **Must-fix EmailContactCreator (EML after anonymisation): CLOSED.** Pre-check `isContactAnonymized`, boolean of `updateRecordingUrl` honoured, `deleteOrphaned` instead of `updateEmlS3Key`, second guard after the eml_s3_key write. Be314Eml test (5 cases: before generation, during upload, between the two writes, plain contact, conditional repo write) passes.
+- **deleteFromS3 catching only S3Exception / no trace: CLOSED.** `tryDelete` catches `SdkException`; `GdprOrphanS3Object` (marker `GDPR_ORPHAN_S3_OBJECT`, counter `gdpr.orphan.s3.objects{source}`) logs only contactId + key. No retry yet (acknowledged). Note: `deleteFromS3` (retention) swallows silently as before, by design.
+- **Transcript-lock test re-implemented SQL / Thread.sleep(700): CLOSED.** Real `ContactTranscriptionRepository` in a `TransactionTemplate`, `awaitBlockedBy(pid)` polls `pg_blocking_pids` scoped by `datname = current_database()` with a 50 ms poll and a deadline.
+- **Handover `customer.is_deleted` -> `anonymized_at` (my earlier remark): CLOSED** in `UPSERT_SQL`.
+- Nits (isAnonymized assertSameTenant, "visible for testing" comment, `boolean[]` lambda -> `transcribeAndStore`): closed. Open nit unchanged: ElevenLabs still merges VOICEBOT stage metadata when the transcript write was rejected (harmless).
+- Out of scope per ticket (notes / channel_metadata / plugin writes): not assessed.
+
+### New findings
+- **Should-fix (Medium-Low) EmailMessageRepository.java:301-307 `updateEmlS3Key` NOT EXISTS is check-then-act, not atomic.** Unlike `contact.recording_url` (UPDATE on the contact row), this UPDATE takes no lock on `contact`; under READ COMMITTED the `NOT EXISTS` reads the committed contact, so an anonymiser that holds `FOR UPDATE` on the contact but has not committed is invisible to it (and in an EvalPlanQual re-check the non-target `contact` scan keeps the old snapshot). For the first-message path this is harmless (same key is already in `contact.recording_url`, which the anonymiser collects/deletes). For the **follow-up path** (`EmailFollowUpJoiner.archiveEmlAfterJoin`, key from `generateAndUploadForMessage`, never in `recording_url`): writer commits `eml_s3_key` after the anonymiser collected its S3 keys but before its step 6 UPDATE -> step 6 nulls the pointer, the key was not on the delete list -> **orphaned PII EML in S3 with no pointer**. Window = one statement, so rare, but it is exactly the BE-314 failure class. Fix: take a shared lock in the same transaction, like the handover/transcript code (`SELECT 1 FROM contact WHERE ... AND anonymized_at IS NULL FOR SHARE`, then UPDATE only if a row was returned); lock order contact -> email_message matches the anonymiser, no deadlock. Needs `@Transactional` (the method currently relies on the caller; check `executeUpdate` has a tx).
+- **Should-fix (Low) EmailFollowUpJoiner.java:112 uses `deleteQuietly`, not `deleteOrphaned`.** With the new conditional write, a 0-row result for an anonymised contact is now an expected GDPR compensation, but a failed delete is only an ERROR log without the `GDPR_ORPHAN_S3_OBJECT` marker/counter, so ops cannot alert on it. Distinguish "0 rows because anonymised" (-> `deleteOrphaned`) from other 0-row cases. Also there is no pre-check before generating the follow-up EML (minor; the contact is normally closed/blocked earlier).
+- **Low: fail-open if the RLS GUC is missing.** `NOT EXISTS (... FROM contact ...)` under RLS returns "not anonymised" when the GUC is unset (contact rows invisible). `setTenantContextInDb()` is called, so fine today; just be aware (the same applies to `FOR SHARE OF c` in the handover upsert, which there fails closed: no row -> nothing written).
+- **Low: no test for the new handover `FOR SHARE OF c`** (no `pg_blocking_pids` case in `ContactHandoverDataIntegrationTest`, only the functional "anonymised contact -> nothing written"). If someone drops `FOR SHARE` the suite stays green. Add the same hold-anonymiser/await-blocked pattern as for transcripts.
+- **Nit: `contact` lookups by `(tenant_id, contact_id)` without `started_at`** (handover upsert, NOT EXISTS, transcript lock) probe the PK index of every contact partition; fine today, grows with partition count. Pass `started_at` where the caller has it.
+
+### Verified OK
+- `FOR SHARE OF c` in the handover upsert (`INSERT ... SELECT ... LIMIT 1 FOR SHARE OF c ON CONFLICT DO UPDATE`): valid on the partitioned `contact`; lock order contact(SHARE) -> contact_handover_data matches the anonymiser (contact FOR UPDATE -> delete handover), so no cycle; two writers share-lock compatibly; the FK key-share lock is compatible with SHARE. Row lock only on the one contact row, no partition-wide lock.
+- `updateEmlS3Key` on the follow-up path: the added predicate only rejects when the message's contact is anonymised; non-anonymised follow-ups (EmailFollowUp tests 22+5) unaffected; 0-row result already handled by the joiner (deletes the object).
+- Logs: only contact ids / S3 keys, no addresses or content.
+
+### Positive Observations
+- Compensation is consistent across all four write paths (onCallHangup, Twilio, EML, follow-up) and the failure signal is machine-greppable.
+- Tests are now deterministic (pid-based blocking proof, hooks instead of sleeps).
+
+### Summary
+4.5/5 - the must-fix and all should-fix items are closed and the 84 targeted tests pass; one narrow non-atomic window remains on the follow-up EML pointer (`updateEmlS3Key` without a contact lock) plus a missing alert marker on that path.

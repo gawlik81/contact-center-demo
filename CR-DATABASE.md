@@ -1107,3 +1107,57 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐⭐ 4.5/5 — correct, minimal, well tested; only low-severity hardening items.
+
+## Review: V162 (BE-314) — 2026-12-16
+
+File: `backend/src/main/resources/db/migration/V162__contact_anonymized_at.sql` (new, not applied elsewhere; no applied migration edited).
+
+### Should-fix
+- **V162:600-608 (backfill) + header lines 16-21** The header claims the "migration owner/BYPASSRLS role" sees `audit_log`. That is wrong for the owner: V122:57 sets `FORCE ROW LEVEL SECURITY`, and `pol_audit_log_select` (V012:132) is `tenant_id IS NULL OR tenant_id = current_setting('app.current_tenant_id', TRUE)::UUID`. With the GUC unset only global rows are visible, so a Flyway role that is neither superuser nor BYPASSRLS gets a **silent no-op backfill** - previously anonymised customers stay unprotected (the original bug) with no error. The test passes only because it runs as superuser. Fix: assert in the migration (`DO $$ ... IF NOT (rolsuper OR rolbypassrls) THEN RAISE EXCEPTION/WARNING`), or `SET LOCAL row_security = off` (fails loudly instead of silently), and confirm the prod Flyway role; add a test with a non-bypass role.
+- **V162:600-608** The backfill marks **every** contact with `customer_id` of an anonymised customer, including contacts created after the anonymisation (new calls linked to that customer id), which would then be denied recordings/transcripts. Add `AND c.started_at <= a.anonymized_at` (the function itself only marks the frozen set, so this matches its semantics).
+- **V162:29-30 vs 600-608** `ALTER TABLE contact ADD COLUMN` takes ACCESS EXCLUSIVE on the parent and every partition, held until the migration commits, i.e. through the function replacement and the backfill (join over all contact partitions). `lock_timeout = 5s` only bounds acquiring the lock, not holding it. Move the backfill to a separate migration (V163) or at least keep it trivially cheap and verify `customer_id` is indexed on partitions; run `EXPLAIN` on a production-sized copy.
+
+### Nit
+- **V162:594-597** `COMMENT ON FUNCTION` appends to the existing comment; re-running (e.g. repair) would duplicate the text. Fine with Flyway-once, but prefer a full replacement string.
+- Backfill limits (identifier-only contacts, audit rows purged by retention) are documented in the header - good; consider logging a `RAISE NOTICE` with the number of rows backfilled for the rollout record.
+
+### Verified OK (no finding)
+- Column: `TIMESTAMPTZ NULL`, `ADD COLUMN IF NOT EXISTS` without default (metadata-only, inherited by partitions), descriptive name, no overload of existing columns; no index needed (predicate is always combined with the PK lookup).
+- `anonymize_customer`: body identical to V160 plus the lock and marker; `SECURITY INVOKER` kept; dry run writes/locks nothing; marker set via `COALESCE` (first time kept) on the whole frozen CONTACT set including contacts with nothing to clear (step 1b), tenant predicate present everywhere; `FOR UPDATE OF c ... ORDER BY contact_id, started_at` gives a deterministic lock order across parallel anonymisations and is taken before the S3-key SELECT (later statement sees committed writer rows under READ COMMITTED). Lock order contact -> contact_transcription matches the Java side (contact FOR SHARE -> INSERT), no cycle.
+- No immutable-predicate/partial-index issues (no index added); RLS and tenant_id conventions unaffected.
+
+### Positive Observations
+- Race-proof design documented in the SQL comments; migration test proves the writer-blocks-anonymiser case with a real uncommitted transaction.
+- Test polling `pg_stat_activity ... query LIKE '%anonymize_customer%'` (Be314ContactAnonymizedAtMigrationTest:198) is cluster-wide: a parallel test in another worktree/session can satisfy it (false "blocked"). Scope it with `datname = current_database()` and `pg_blocking_pids` of the writer's pid.
+
+### Summary
+4/5 - sound function change and locking; the backfill has a silent RLS failure mode and over-marks later contacts, and the ALTER's lock scope should be separated from the backfill.
+
+## Re-review: V162 (BE-314) — 2026-12-16
+
+File: `backend/src/main/resources/db/migration/V162__contact_anonymized_at.sql` (uncommitted, not applied). Targeted tests (incl. `Be314ContactAnonymizedAtMigrationTest`, 7 cases) pass: 84/84 in the combined run, BUILD SUCCESS.
+
+### Status of earlier points
+- **Silent no-op backfill under RLS (owner without BYPASSRLS): CLOSED.** Loop over `tenant`, `set_config('app.current_tenant_id', t, TRUE)` per tenant; `tenant` has no RLS (V002), so the loop itself is not filtered; UPDATE and the `audit_log` read run under the tenant policy. Proven by the test with a NOBYPASSRLS role (`SET LOCAL ROLE`).
+- **Backfill over-marking later contacts: CLOSED.** `c.started_at <= a.anonymized_at` with `min(created_at)` per customer.
+- **ACCESS EXCLUSIVE held during backfill: PARTIALLY addressed** (documented in the header, `idx_contact_customer_history` used - exists since V007, not dropped by V093). See new finding 1: the audit_log side of the claim is not accurate.
+- **COMMENT ON FUNCTION appended: CLOSED** (full replacement string). `pg_stat_activity` test scoped: CLOSED (`datname = current_database()` + `pg_blocking_pids`).
+- **FOR UPDATE on contact rows before key collection:** verified, ORDER BY PK, dry run excluded.
+
+### New findings
+- **Should-fix (Medium) V162 header lines 28-32 / backfill DO block: "small set of CUSTOMER_ANONYMIZED rows" via V004/V122 indexes is not true.** The only usable index is `idx_audit_log_tenant_entity (tenant_id, entity_type, created_at DESC)`; `action = 'CUSTOMER_ANONYMIZED'` is a heap filter, so each tenant scans **all CUSTOMER audit rows (every customer create/update) across all audit partitions** while the ACCESS EXCLUSIVE lock on `contact` is held. On a production-size audit_log that can be minutes, not seconds. Fix without changing semantics: collect the anonymised set **before** the `ALTER TABLE` (reads need no lock on contact) into `CREATE TEMP TABLE ... ON COMMIT DROP` (tenant_id, customer_id, anonymized_at) via the same per-tenant loop, then ALTER + function + a cheap UPDATE ... FROM temp table. Alternatively state a verified EXPLAIN on a prod-sized copy in the PR.
+- **Low: `set_config('app.current_tenant_id', '', TRUE)` leaves an empty string, not NULL, for the rest of the transaction.** Harmless today (the DO block is the last statement; the GUC is transaction-local and reverts on commit), but any statement added after it that touches an RLS table would fail on `''::uuid`. Keep the block last (comment it) or reset with `set_config(..., NULL, TRUE)`.
+- **Low: backfill assumes every `tenant` row is listed;** soft-deleted/inactive tenants are included (no status filter), which is what we want. No finding, noted for completeness.
+- **Nit: header line 13 is one very long line** (V160 body + FOR UPDATE + signature...); wrap it. Header still says "No index" and mentions ADD COLUMN lock twice (lines 33-35 duplicate the LOCKING section).
+
+### Verified OK
+- GUC cleanup: transaction-local (`true`), reset at the end; no leakage to the pooled connection after commit/rollback.
+- `RAISE NOTICE` prints only the aggregate count - no PII, no ids.
+- Idempotent (`anonymized_at IS NULL` guard), no applied migration edited, TIMESTAMPTZ NULL without default (metadata-only), conventions (tenant_id predicates everywhere, no partial-index predicates added).
+- Lock order contact -> contact_transcription / handover consistent with Java (no cycles).
+
+### Positive Observations
+- The NOBYPASSRLS backfill test is a real proof of the fixed failure mode, not just a superuser run.
+
+### Summary
+4/5 - the RLS and over-marking defects are fixed and tested; the remaining concern is the unverified cost of the per-tenant audit_log scan inside the ACCESS EXCLUSIVE window (fixable by precomputing the set before the ALTER).

@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 3 | 0 | 5 | 0 | 8 | — |
-| **RAZEM** | | **279** | **2** | **93** | **3** | **377** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 4 | 0 | 5 | 0 | 9 | — |
+| **RAZEM** | | **280** | **2** | **93** | **3** | **378** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -282,7 +282,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ⬜ Do zrobienia |
-| BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ⬜ Do zrobienia |
+| BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ✅ Zrobione |
+| BE-374 | RODO: zapisy notatek, `channel_metadata` i pluginów do kontaktu po anonimizacji przywracają dane osobowe (Must Have) (zależy od BE-314 ✅) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
@@ -14808,8 +14809,8 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 **Priorytet:** Must Have — anonimizacja (art. 17) jest po cichu cofana: nagranie i treść rozmowy wracają do bazy i S3 i są znów dostępne (`/recording`, a po BE-313 także transkrypt)
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-08 na prośbę właściciela, z analizy kodu przy BE-313)
-**Blokuje:** brak; powiązane: BE-307 ✅ (zabezpieczenie w ścieżce ElevenLabs), BE-313 ✅
+**Status:** ✅ Zrobione (2026-12-16; założony 2026-12-08 na prośbę właściciela, z analizy kodu przy BE-313): migracja V162 dodaje `contact.anonymized_at`; `anonymize_customer` oznacza wszystkie kontakty podmiotu i przed zebraniem kluczy S3 blokuje wiersze `contact` (`FOR UPDATE`, `ORDER BY` PK); backfill z `audit_log` `CUSTOMER_ANONYMIZED` w pętli po tenantach z GUC (bez BYPASSRLS), skan audytu do tabeli TEMP przed `ALTER`, oznacza tylko kontakty z `started_at` ≤ pierwsza anonimizacja (kontaktów dopasowanych tylko po identyfikatorze nie da się odtworzyć). Backend: zapisy po anonimizacji są warunkowe i atomowe: `recording_url` (`UPDATE … AND anonymized_at IS NULL`), transkrypt Whisper i ElevenLabs (`FOR SHARE` na `contact`, potem INSERT), backfill `sip_call_id`, EML (`updateEmlS3Key` z `FOR SHARE`, pre-check w `EmailContactCreator`, ścieżka follow-up), dane handover (`anonymized_at` zamiast `customer.is_deleted`, plus `FOR SHARE`); kompensacja S3 (obiekt wysłany przed odrzuceniem zapisu jest usuwany; nieudane usunięcie daje marker `GDPR_ORPHAN_S3_OBJECT` i licznik `gdpr.orphan.s3.objects{source}`); `ElevenLabsPostCallService` (BE-307) używa `anonymized_at` zamiast pustego `channel_metadata`. Testy: `Be314LateRecordingAfterAnonymizationIntegrationTest` (16), `Be314EmlAfterAnonymizationIntegrationTest`, `Be314ContactAnonymizedAtMigrationTest` (7, w tym rola NOBYPASSRLS), testy blokad przez `pg_blocking_pids`; przebiegi celowane 206 i 70 testów, zielone. Code review: `CR-BACKEND.md` „Review: BE-314 — 2026-12-16” 4/5 → „Re-review” 4,5/5; `CR-DATABASE.md` „Review: V162 (BE-314)” 4/5 → „Re-review” 4/5; poprawki z obu przeglądów wprowadzone. `/verify`: FE lint 0 błędów, format OK, 131 plików testów; BE `mvn verify` 5977 testów, 0 F / 0 E, 3 skipped. Uwagi do wydania: `ALTER ADD COLUMN` trzyma ACCESS EXCLUSIVE na `contact` do końca migracji (krok 1 backfillu, skan audytu, jest przed `ALTER`) — wdrażać poza szczytem; na metryce `gdpr.orphan.s3.objects` ustawić alert. Pozostałości: brak ponowień kompensacji S3; metadane etapu VOICEBOT mogą się zapisać po anonimizacji (to nie PII); usuwanie nagrań po stronie Twilio poza zakresem; zapisy notatek, `channel_metadata` i pluginów po anonimizacji → BE-374
+**Blokuje:** BE-374; powiązane: BE-307 ✅ (zabezpieczenie w ścieżce ElevenLabs), BE-313 ✅
 **Agent:** `backend-dev-expert` (przy migracji także `db-schema-architect`)
 
 **Opis:** `anonymize_customer` (ostatnia wersja: V146) zeruje `contact.recording_url`, `notes`, `remote_address`, `channel_metadata`, usuwa transkrypty i podsumowania AI, a po commicie `GdprServiceImpl` kasuje z S3 tylko klucze istniejące w chwili anonimizacji. `TwilioRecordingDownloadServiceImpl#downloadAndStoreSync` nie sprawdza anonimizacji i po niej: (1) wysyła nagranie do S3, (2) ustawia z powrotem `recording_url`, (3) przy włączonym voicebocie Whisper zapisuje transkrypt.
@@ -14832,18 +14833,50 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 **Propozycja:** jawny znacznik, np. `contact.anonymized_at`, ustawiany przez `anonymize_customer` dla **wszystkich** kontaktów podmiotu (także tych, w których nie ma już czego czyścić). Wymaga nowej migracji i ticketu DB. Ten sam warunek zastosować w BE-307.
 
 **Kryteria akceptacji:**
-- [ ] Test integracyjny odtwarzający błąd: anonimizacja → callback nagrania → brak `recording_url`, brak transkryptu, brak obiektu w S3
-- [ ] To samo dla `onCallHangup` oraz dla ścieżki z nazwą konferencji i z jawnym `contactId`
-- [ ] Anonimizacja wykonana w trakcie pobierania, uploadu lub transkrypcji (Whisper do 60 s): zapis jest warunkowy i atomowy względem anonimizacji, a wysłany już obiekt S3 zostaje usunięty (test)
-- [ ] Późny StatusCallback po anonimizacji nie dopisuje `sip_call_id` (test)
-- [ ] Post-call ElevenLabs używa tego samego sygnału (regresja BE-307)
-- [ ] Kontakty niezanonimizowane, także wychodzące, zapisują nagranie i transkrypt jak dotąd
-- [ ] Pominięcie logowane z `contactId`, bez treści i danych osobowych
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] Test integracyjny odtwarzający błąd: anonimizacja → callback nagrania → brak `recording_url`, brak transkryptu, brak obiektu w S3
+- [x] To samo dla `onCallHangup` oraz dla ścieżki z nazwą konferencji i z jawnym `contactId`
+- [x] Anonimizacja wykonana w trakcie pobierania, uploadu lub transkrypcji (Whisper do 60 s): zapis jest warunkowy i atomowy względem anonimizacji, a wysłany już obiekt S3 zostaje usunięty (test)
+- [x] Późny StatusCallback po anonimizacji nie dopisuje `sip_call_id` (test)
+- [x] Post-call ElevenLabs używa tego samego sygnału (regresja BE-307)
+- [x] Kontakty niezanonimizowane, także wychodzące, zapisują nagranie i transkrypt jak dotąd
+- [x] Pominięcie logowane z `contactId`, bez treści i danych osobowych
+- [x] `mvn verify -pl app` zielone (JDK 25) — `/verify`: FE lint 0 błędów, format OK, 131 plików testów; BE `mvn verify` 5977 testów, 0 F / 0 E, 3 skipped
 
 **Nie wchodzi w zakres:** usuwanie nagrań przechowywanych po stronie Twilio (w kodzie nie znalazłem takiego usuwania — do osobnej decyzji właściciela); wyścig ręcznego generowania podsumowania AI z anonimizacją; porządkowanie danych już przywróconych (po sprawdzeniu środowisk).
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
-**Zależności:** `Zależy od` brak; `Blokuje` brak.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-374 (sygnał `anonymized_at` jest podstawą nowego ticketu).
+
+---
+
+### BE-374 – RODO: zapisy notatek, `channel_metadata` i pluginów do kontaktu po anonimizacji przywracają dane osobowe
+
+**Typ:** Bug / RODO
+**Priorytet:** Must Have — anonimizacja (art. 17) jest po cichu cofana: po `anonymize_customer` nadal można zapisać dane osobowe do zanonimizowanego kontaktu
+**Złożoność:** S–M
+**Zależy od:** BE-314 ✅ (sygnał `contact.anonymized_at`, V162)
+**Status:** ⬜ Do zrobienia (założony 2026-12-16 z code review BE-314)
+**Blokuje:** brak; powiązane: BE-307 ✅ (ścieżka ElevenLabs), BE-314 ✅
+**Agent:** `backend-dev-expert`
+
+**Opis:** Po anonimizacji kontaktu (`contact.anonymized_at IS NOT NULL`) nadal można zapisać:
+- `notes` — `ContactServiceImpl.java:627`, `ContactRepository#updateNotes` (około linii 3153),
+- `channel_metadata` — `PATCH /api/contacts/{id}`,
+- dane z pluginów — `PluginContextImpl.java:178`.
+
+PII wraca do zanonimizowanego kontaktu. Ten sam wzorzec dotyczy ścieżki ElevenLabs `mergeVoicebotMetadataOrThrow` — w trakcie realizacji ocenić, czy wchodzi w zakres (metadane etapu VOICEBOT to nie PII, więc decyzja zależy od faktycznej zawartości zapisywanych pól).
+
+**Propozycja:** warunek `AND anonymized_at IS NULL` w UPDATE albo odpowiedź 409 (`CONTACT_ANONYMIZED`) dla API oraz ciche pominięcie z logiem dla ścieżek systemowych (plugin, post-call).
+
+**Kryteria akceptacji:**
+- [ ] Testy integracyjne dla każdej ścieżki: notatki, `PATCH /api/contacts/{id}` z `channel_metadata`, zapis z pluginu, (jeśli w zakresie) `mergeVoicebotMetadataOrThrow`
+- [ ] API zwraca 409 (`CONTACT_ANONYMIZED`) albo zapis jest odrzucony warunkiem `anonymized_at IS NULL`; ścieżki systemowe pomijają zapis z logiem
+- [ ] Brak PII w logach (tylko `contactId`)
+- [ ] Kontakty niezanonimizowane zapisują jak dotąd (test regresji)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** czyszczenie danych już przywróconych na środowiskach; ponowienia kompensacji S3 z BE-314.
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-314 ✅; `Blokuje` brak; powiązane: BE-307 ✅.
 
 ---
 

@@ -1,0 +1,176 @@
+<div class="account-security">
+  <h1 class="account-security__title">{{ 'account.security.title' | transloco }}</h1>
+
+  <section class="panel" aria-labelledby="mfa-heading">
+    <header class="panel__header">
+      <h2 #statusHeading id="mfa-heading" class="panel__title" tabindex="-1">
+        {{ 'account.security.mfaTitle' | transloco }}
+      </h2>
+      @switch (view()) {
+        @case ('enabled') {
+          <span class="status-badge status-badge--on">{{ 'account.security.statusOn' | transloco }}</span>
+        }
+        @case ('disabled') {
+          <span class="status-badge status-badge--off">{{ 'account.security.statusOff' | transloco }}</span>
+        }
+        @case ('setup') {
+          <span class="status-badge status-badge--off">{{ 'account.security.statusOff' | transloco }}</span>
+        }
+      }
+    </header>
+
+    <!-- Polite region: info and neutral notices -->
+    <div class="live" aria-live="polite">
+      @if (infoMessage(); as info) {
+        <p class="notice notice--info">{{ info }}</p>
+      }
+    </div>
+
+    @switch (view()) {
+      @case ('loading') {
+        <div class="skeleton" aria-busy="true">
+          <span class="sr-only">{{ 'common.loading' | transloco }}</span>
+          <div class="skeleton__line skeleton__line--wide"></div>
+          <div class="skeleton__line"></div>
+          <div class="skeleton__button"></div>
+        </div>
+      }
+
+      @case ('loadError') {
+        <div role="alert" class="notice notice--error">
+          <p>{{ 'account.security.errors.loadFailed' | transloco }}</p>
+        </div>
+        <button #retryButton type="button" class="btn btn-secondary" (click)="loadState()">
+          {{ 'common.refresh' | transloco }}
+        </button>
+      }
+
+      @case ('disabled') {
+        <p class="panel__text">{{ 'account.security.disabledIntro' | transloco }}</p>
+        @if (errorMessage(); as error) {
+          <p class="notice notice--error" role="alert">{{ error }}</p>
+        }
+        <div class="panel__actions">
+          <button
+            #startButton
+            type="button"
+            class="btn btn-primary"
+            [disabled]="starting()"
+            [attr.aria-busy]="starting()"
+            (click)="startSetup()"
+          >
+            @if (starting()) {
+              <span class="spinner" aria-hidden="true"></span>
+              {{ 'account.security.starting' | transloco }}
+            } @else {
+              {{ 'account.security.enable' | transloco }}
+            }
+          </button>
+        </div>
+      }
+
+      @case ('setup') {
+        <h3 #setupHeading class="setup__heading" tabindex="-1">
+          {{ 'account.security.setupTitle' | transloco }}
+        </h3>
+        <ol class="setup">
+          <li class="setup__step">
+            <h4 class="setup__step-title">{{ 'account.security.step1Title' | transloco }}</h4>
+            <p class="panel__text">{{ 'account.security.step1Text' | transloco }}</p>
+            @if (setup(); as s) {
+              <div class="setup__qr-row">
+                <img
+                  class="setup__qr"
+                  [src]="s.qrCodeUri"
+                  width="200"
+                  height="200"
+                  [alt]="'account.security.qrAlt' | transloco"
+                />
+                <div class="setup__manual">
+                  <p id="secret-label" class="setup__manual-label">
+                    {{ 'account.security.manualLabel' | transloco }}
+                  </p>
+                  <div class="setup__secret-row">
+                    <code class="setup__secret" aria-labelledby="secret-label">{{ groupedSecret() }}</code>
+                    <button type="button" class="btn btn-secondary" (click)="copySecret()">
+                      {{ 'account.security.copy' | transloco }}
+                    </button>
+                  </div>
+                  <p class="setup__hint">{{ 'account.security.manualHint' | transloco }}</p>
+                  <p class="sr-only" aria-live="polite">{{ copyStatus() }}</p>
+                  @if (copyStatus()) {
+                    <p class="setup__copy-status" aria-hidden="true">{{ copyStatus() }}</p>
+                  }
+                </div>
+              </div>
+            }
+          </li>
+
+          <li class="setup__step">
+            <h4 class="setup__step-title">{{ 'account.security.step2Title' | transloco }}</h4>
+            <form [formGroup]="codeForm" (ngSubmit)="submitCode()" novalidate class="code-form">
+              <div class="form-field">
+                <label for="mfa-setup-code" class="form-label">
+                  {{ 'auth.login.mfaCodeLabel' | transloco }}
+                </label>
+                <input
+                  #codeInput
+                  id="mfa-setup-code"
+                  class="code-input"
+                  type="text"
+                  inputmode="numeric"
+                  enterkeyhint="done"
+                  autocomplete="one-time-code"
+                  formControlName="code"
+                  placeholder="000000"
+                  maxlength="6"
+                  spellcheck="false"
+                  aria-required="true"
+                  [class.input-invalid]="codeInvalid() || !!errorMessage()"
+                  [attr.aria-invalid]="codeInvalid() || !!errorMessage()"
+                  [attr.aria-describedby]="
+                    errorMessage() ? 'mfa-setup-error' : codeInvalid() ? 'mfa-setup-code-error' : null
+                  "
+                  (input)="onCodeInput($event)"
+                />
+                @if (codeInvalid()) {
+                  <span id="mfa-setup-code-error" class="field-error" role="alert">{{ codeErrorMessage() }}</span>
+                }
+              </div>
+
+              @if (errorMessage(); as error) {
+                <p id="mfa-setup-error" class="notice notice--error" role="alert">{{ error }}</p>
+              }
+
+              <div class="panel__actions">
+                <button type="submit" class="btn btn-primary" [disabled]="verifying()" [attr.aria-busy]="verifying()">
+                  @if (verifying()) {
+                    <span class="spinner" aria-hidden="true"></span>
+                    {{ 'auth.login.verifying' | transloco }}
+                  } @else {
+                    {{ 'account.security.activate' | transloco }}
+                  }
+                </button>
+                <button type="button" class="btn btn-secondary" [disabled]="verifying()" (click)="cancelSetup()">
+                  {{ 'common.cancel' | transloco }}
+                </button>
+              </div>
+            </form>
+          </li>
+        </ol>
+      }
+
+      @case ('enabled') {
+        @if (justActivated()) {
+          <!-- Announced by the success toast; no second live region here. -->
+          <p class="notice notice--success">
+            {{ 'account.security.activatedDetail' | transloco }}
+          </p>
+        } @else {
+          <p class="panel__text">{{ 'account.security.enabledIntro' | transloco }}</p>
+        }
+        <p class="panel__text panel__text--muted">{{ 'account.security.disableInfo' | transloco }}</p>
+      }
+    }
+  </section>
+</div>

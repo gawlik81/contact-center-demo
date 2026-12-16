@@ -64,6 +64,43 @@ export class TopNavbarComponent {
     () => this.auth.currentRole() === 'AGENT' && /^\/agent(\/|\?|#|$)/.test(this.url()),
   );
 
+  /**
+   * "Account security" (FE-204) lives under the current role's shell, so the shell (and e.g. the
+   * agent's open call) stays alive while the page is open.
+   */
+  protected readonly accountSecurityLink = computed(() => {
+    switch (this.auth.currentRole()) {
+      case 'SUPER_ADMIN':
+        return '/admin/account/security';
+      case 'ADMIN':
+      case 'SUPERVISOR':
+        return '/supervisor/account/security';
+      case 'AGENT':
+        return '/agent/account/security';
+      default:
+        return null;
+    }
+  });
+
+  protected readonly accountSecurityActive = computed(
+    () => this.url().split(/[?#]/)[0] === this.accountSecurityLink(),
+  );
+
+  /** Plain link semantics (middle click, new tab) with in-app navigation on a normal click. */
+  protected onOpenAccountSecurity(event: MouseEvent, link: string): void {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    void this.router.navigateByUrl(link);
+  }
+
   /** Whether the sidenav is currently open (used for aria-expanded) */
   readonly sidenavOpen = input<boolean>(false);
 

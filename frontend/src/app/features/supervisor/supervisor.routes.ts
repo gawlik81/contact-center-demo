@@ -229,6 +229,14 @@ export const SUPERVISOR_ROUTES: Routes = [
         loadComponent: () =>
           import('./pages/ivr/ivr-editor/ivr-editor.component').then((m) => m.IvrEditorComponent),
       },
+      {
+        path: 'account/security',
+        data: { breadcrumb: 'nav.accountSecurity' },
+        loadComponent: () =>
+          import('../account/security/account-security.component').then(
+            (m) => m.AccountSecurityComponent,
+          ),
+      },
     ],
   },
 ];

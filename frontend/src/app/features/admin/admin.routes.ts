@@ -38,6 +38,14 @@ export const ADMIN_ROUTES: Routes = [
             (m) => m.AdminMetricsPageComponent,
           ),
       },
+      {
+        path: 'account/security',
+        data: { breadcrumb: 'nav.accountSecurity' },
+        loadComponent: () =>
+          import('../account/security/account-security.component').then(
+            (m) => m.AccountSecurityComponent,
+          ),
+      },
     ],
   },
 ];

@@ -16,6 +16,7 @@ import {
   timeout,
   timer,
   TimeoutError,
+  defaultIfEmpty,
 } from 'rxjs';
 import { SKIP_ERROR_TOAST } from '../interceptors/error-handler.interceptor';
 import { NotificationService } from './notification.service';
@@ -246,6 +247,82 @@ export class AuthService {
           return 'authenticated';
         }),
       );
+  }
+
+  /**
+   * Self-service MFA activation (FE-204): the user is already fully logged in, so the current access
+   * token goes as an explicit Bearer (the interceptor skips mfa/verify, so a wrong code (401) never
+   * triggers a refresh or a logout). The reply carries a new access token (`mfaVerified=true` for
+   * the same session family) that replaces the stored one; the refresh token stays. A token still
+   * pending a forced password change is handled like a login with passwordResetRequired.
+   * An access token that expired while the user was typing is refreshed first.
+   */
+  completeMfaSetup(code: string): Observable<LoginOutcome> {
+    const body: MfaVerifyRequest = { code };
+    const generation = this.sessionGeneration;
+    // The token used by the last attempt: tells a refresh that happened meanwhile.
+    let usedToken = '';
+    const current$ = defer(() => {
+      const token = this.tokenService.getAccessToken();
+      // A token that expires within the skew would be rejected by the time the request arrives.
+      if (token && !this.isExpiringSoon(token)) return of(token);
+      return this.refresh().pipe(map((tokens) => tokens.accessToken));
+    });
+    const post$ = current$.pipe(
+      mergeMap((accessToken) => {
+        usedToken = accessToken;
+        return this.http.post<MfaVerifyResponse>(`${environment.apiUrl}/auth/mfa/verify`, body, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+        });
+      }),
+    );
+    return post$.pipe(
+      // mfa/verify is skipped by the interceptor, so a 401 is either a wrong code or a dead
+      // session. One GET /users/me (which goes through the interceptor: refresh, or end the
+      // session) tells which. A token refreshed meanwhile means the code was never judged: retry.
+      catchError((err: unknown) => {
+        if (!(err instanceof HttpErrorResponse) || err.status !== 401) return throwError(() => err);
+        const session$ = this.http
+          .get(`${environment.apiUrl}/users/me`, {
+            context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+          })
+          .pipe(
+            map(() => 'alive' as const),
+            catchError((e: unknown) =>
+              of(
+                e instanceof HttpErrorResponse && (e.status === 401 || e.status === 403)
+                  ? ('gone' as const)
+                  : ('alive' as const),
+              ),
+            ),
+            // Empty: the interceptor already ended the session.
+            defaultIfEmpty('gone' as const),
+          );
+        return session$.pipe(
+          mergeMap((state) => {
+            if (state === 'gone') return throwError(() => new SessionEndedError());
+            if (this.tokenService.getAccessToken() !== usedToken) return post$;
+            return throwError(() => err);
+          }),
+        );
+      }),
+      map((res): LoginOutcome => {
+        // Logged out while the code was being checked: never resurrect the ended session.
+        if (generation !== this.sessionGeneration) throw new SessionEndedError();
+        const refreshToken = this.tokenService.getRefreshToken() ?? '';
+        // A forced password change keeps the refresh token too: the server moves the session family
+        // on change-password, and dropping it here would orphan it (and block logout revocation).
+        this.handleTokens({ accessToken: res.accessToken, refreshToken });
+        return res.passwordResetRequired ? 'passwordChange' : 'authenticated';
+      }),
+    );
+  }
+
+  /** True when the token is expired or will be within 30 s. */
+  private isExpiringSoon(token: string): boolean {
+    const payload = this.tokenService.decodePayload(token);
+    return !payload || payload.exp * 1000 - 30_000 < Date.now();
   }
 
   /**

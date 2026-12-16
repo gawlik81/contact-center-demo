@@ -221,7 +221,8 @@
     "themeLight": "Motyw jasny",
     "themeAuto": "Motyw automatyczny",
     "themeDark": "Motyw ciemny",
-    "roleAria": "Rola: {{ role }}"
+    "roleAria": "Rola: {{ role }}",
+    "accountSecurity": "Bezpieczeństwo konta"
   },
   "role": {
     "superAdmin": "Administrator Główny",
@@ -3517,5 +3518,49 @@
       "botDisabled": "Voicebot jest wyłączony: rozmowy trafiają do konsultantów.",
       "updatedAt": "Stan z godziny {{time}}. Doby liczone wg UTC."
     }
+  },
+  "account": {
+    "security": {
+      "title": "Bezpieczeństwo konta",
+      "mfaTitle": "Weryfikacja dwuetapowa (MFA)",
+      "statusOn": "Włączone",
+      "statusOff": "Wyłączone",
+      "disabledIntro": "Przy logowaniu oprócz hasła będziesz podawać jednorazowy kod z aplikacji uwierzytelniającej na telefonie, np. Google Authenticator, Microsoft Authenticator lub Authy.",
+      "enable": "Włącz MFA",
+      "starting": "Przygotowywanie…",
+      "setupTitle": "Skonfiguruj aplikację uwierzytelniającą",
+      "step1Title": "Dodaj konto do aplikacji",
+      "step1Text": "Zeskanuj kod QR w aplikacji uwierzytelniającej albo wpisz klucz ręcznie.",
+      "qrAlt": "Kod QR do dodania konta w aplikacji uwierzytelniającej. Jeśli nie możesz go zeskanować, użyj klucza obok.",
+      "manualLabel": "Klucz do ręcznego wpisania",
+      "manualHint": "Wybierz w aplikacji opcję wpisania klucza, typ „czasowy” (TOTP). Nie udostępniaj tego klucza nikomu.",
+      "copy": "Kopiuj klucz",
+      "copied": "Klucz skopiowany do schowka.",
+      "copyFailed": "Nie udało się skopiować. Zaznacz klucz i skopiuj go ręcznie.",
+      "step2Title": "Potwierdź kodem z aplikacji",
+      "activate": "Aktywuj MFA",
+      "activated": "MFA zostało włączone.",
+      "activatedDetail": "MFA jest włączone. Przy kolejnym logowaniu podasz kod z aplikacji.",
+      "enabledIntro": "MFA jest włączone na Twoim koncie. Przy logowaniu podajesz kod z aplikacji uwierzytelniającej.",
+      "disableInfo": "Samodzielne wyłączenie MFA nie jest możliwe. Jeśli straciłeś dostęp do aplikacji uwierzytelniającej, poproś administratora o zresetowanie MFA.",
+      "alreadyEnabled": "MFA jest już aktywne na tym koncie.",
+      "errors": {
+        "loadFailed": "Nie udało się sprawdzić stanu MFA. Spróbuj ponownie.",
+        "setupFailed": "Nie udało się rozpocząć konfiguracji MFA. Spróbuj ponownie."
+      }
+    }
+  },
+  "mfaReset": {
+    "action": "Zresetuj MFA",
+    "actionFor": "Zresetuj MFA użytkownika {{ name }}",
+    "confirm": "Zresetować MFA użytkownika {{ name }} ({{ email }})? Użytkownik zostanie wylogowany ze wszystkich urządzeń, a przy następnym logowaniu będzie musiał skonfigurować MFA od nowa.",
+    "confirmLabel": "Zresetuj MFA",
+    "cancelLabel": "Anuluj",
+    "success": "MFA użytkownika {{ name }} zostało zresetowane.",
+    "notEnabled": "Użytkownik {{ name }} nie ma już aktywnego MFA. Odświeżono listę.",
+    "self": "Nie można zresetować MFA własnego konta.",
+    "forbidden": "Brak uprawnień do zresetowania MFA tego użytkownika.",
+    "notFound": "Nie znaleziono użytkownika. Odśwież listę.",
+    "error": "Nie udało się zresetować MFA. Spróbuj ponownie."
   }
 }

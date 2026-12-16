@@ -458,6 +458,7 @@
       "meta": "Model: {{ model }} · liczba tokenów: {{ tokens }}",
       "errorNotConfigured": "Skonfiguruj dostawcę AI w ustawieniach supervisora.",
       "errorUnavailable": "Serwis AI tymczasowo niedostępny. Spróbuj ponownie.",
+      "errorNotAllowed": "Podsumowanie może wygenerować tylko agent, który obsługuje ten kontakt.",
       "errorUnknown": "Nie udało się wygenerować podsumowania. Spróbuj ponownie."
     },
     "voicebotContext": {
@@ -504,6 +505,7 @@
       "limitMaxPhone": "Możesz obsługiwać tylko 1 połączenie telefoniczne jednocześnie.",
       "limitMaxTotal": "Osiągnąłeś maksymalny limit 4 aktywnych kontaktów.",
       "limitGeneral": "Osiągnąłeś limit aktywnych kontaktów.",
+      "endedBeforeAnswer": "Połączenie zakończyło się, zanim udało się je odebrać.",
       "systemNotificationTitle": "Przychodzące połączenie",
       "labelAsync": "Nowy kontakt",
       "goToContact": "Przejdź do kontaktu",

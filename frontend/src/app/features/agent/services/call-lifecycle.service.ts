@@ -7,6 +7,7 @@ import { WebSocketService } from '../../../core/services/websocket.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { isEditableElement } from '../../../shared/utils/focus.util';
 import { currentUrlSignal } from '../../../shared/utils/router-url.util';
+import { AgentStatus } from '../models/agent-status.model';
 import { AgentStatusService } from './agent-status.service';
 import { ContactTabStore } from './contact-tab.store';
 import { IncomingCallAlertService } from './incoming-call-alert.service';
@@ -103,6 +104,9 @@ export class CallLifecycleService {
     const state = this.sessionState();
     if (state === 'ACTIVE') {
       untracked(() => {
+        const current = this.statusService.currentStatus();
+        // Remember the status the answer replaces, in case the backend refuses the answer.
+        this.statusBeforeBusy = current === 'BUSY' ? null : current;
         this.statusService
           .changeStatus('BUSY')
           .pipe(takeUntilDestroyed(this.destroyRef))
@@ -113,6 +117,42 @@ export class CallLifecycleService {
 
   constructor() {
     this.subscribeToCallEvents();
+    // The backend refused the answer: the call is not this agent's (or is already gone).
+    this.softphoneService.answerRefused$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ contactId, status }) => {
+        const tab = this.findPhoneTab(contactId);
+        if (tab) this.tabStore.closeTab(tab.id);
+        this.alerts.dismissAlert();
+        if (status === 404) {
+          // The customer hung up before the answer reached the server.
+          this.notifications.info(this.transloco.translate('agent.incomingCall.endedBeforeAnswer'));
+        }
+        this.restoreStatusBeforeAnswer();
+      });
+  }
+
+  /** Status the agent had when the answer flipped them to BUSY; null when nothing was changed. */
+  private statusBeforeBusy: AgentStatus | null = null;
+
+  /**
+   * The optimistic ACTIVE state already moved the agent to BUSY. Put back what they had (BREAK,
+   * ACW, BUSY with another contact...), never a guessed AVAILABLE.
+   */
+  private restoreStatusBeforeAnswer(attempt = 0): void {
+    const prior = this.statusBeforeBusy;
+    if (prior === null) return;
+    if (this.statusService.isChanging() && attempt < 5) {
+      // The BUSY change is still in flight and a second change would be dropped.
+      setTimeout(() => this.restoreStatusBeforeAnswer(attempt + 1), 200);
+      return;
+    }
+    this.statusBeforeBusy = null;
+    if (prior === 'BUSY' || this.statusService.currentStatus() !== 'BUSY') return;
+    this.statusService
+      .changeStatus(prior, { silent: true })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
   }
 
   // ── Public API ─────────────────────────────────────────────────────────────

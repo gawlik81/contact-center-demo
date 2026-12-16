@@ -1,7 +1,7 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { Subject, of } from 'rxjs';
@@ -24,7 +24,12 @@ describe('CallLifecycleService', () => {
   let router: Router;
   let events$: Subject<WsEvent>;
   const alerts = { dismissAlert: vi.fn(), markCallInProgress: vi.fn() };
-  const statusService = { changeStatus: vi.fn((_s: string) => of(null)) };
+  const statusService = {
+    changeStatus: vi.fn((_s: string, _o?: object) => of(null)),
+    currentStatus: signal('AVAILABLE'),
+    isChanging: signal(false),
+  };
+  const notifications = { info: vi.fn(), warning: vi.fn() };
 
   const ring = (contactId = 'c-1') => {
     store.openTab({
@@ -58,7 +63,7 @@ describe('CallLifecycleService', () => {
         { provide: WebSocketService, useValue: { events$ } },
         { provide: AgentStatusService, useValue: statusService },
         { provide: IncomingCallAlertService, useValue: alerts },
-        { provide: NotificationService, useValue: { info: vi.fn(), warning: vi.fn() } },
+        { provide: NotificationService, useValue: notifications },
         { provide: TranslocoService, useValue: { translate: (k: string) => k } },
       ],
     });
@@ -145,6 +150,59 @@ describe('CallLifecycleService', () => {
       const late = { accept: vi.fn(), reject: vi.fn() };
       softphone['handleIncomingCall'](late as never);
       expect(late.accept).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('answer refused by the backend', () => {
+    const refuse = (status: number) => {
+      const http = TestBed.inject(HttpTestingController);
+      http
+        .expectOne((r) => r.url.endsWith('/telephony/calls/c-1/answer'))
+        .flush({ message: 'no' }, { status, statusText: 'err' });
+      TestBed.tick();
+    };
+
+    const answerFrom = async (prior: string) => {
+      await setup('/agent/desktop');
+      (statusService.currentStatus as unknown as { set: (v: string) => void }).set(prior);
+      ring('c-1');
+      TestBed.tick();
+      service.answerRingingCall();
+      TestBed.tick();
+      // The answer flipped the agent to BUSY.
+      (statusService.currentStatus as unknown as { set: (v: string) => void }).set('BUSY');
+      statusService.changeStatus.mockClear();
+    };
+
+    it('drops the tab and banner, restores the previous status, no notice on 409', async () => {
+      await answerFrom('AFTER_CONTACT');
+      refuse(409);
+      expect(softphone.session()).toBeNull();
+      expect(store.tabs().some((t) => t.contactId === 'c-1')).toBe(false);
+      expect(alerts.dismissAlert).toHaveBeenCalled();
+      expect(statusService.changeStatus).toHaveBeenLastCalledWith('AFTER_CONTACT', {
+        silent: true,
+      });
+      expect(notifications.info).not.toHaveBeenCalled();
+    });
+
+    it('restores BREAK, never a guessed AVAILABLE', async () => {
+      await answerFrom('BREAK');
+      refuse(403);
+      expect(statusService.changeStatus).toHaveBeenCalledTimes(1);
+      expect(statusService.changeStatus).toHaveBeenCalledWith('BREAK', { silent: true });
+    });
+
+    it('leaves a BUSY agent (another contact) as it is', async () => {
+      await answerFrom('BUSY');
+      refuse(409);
+      expect(statusService.changeStatus).not.toHaveBeenCalled();
+    });
+
+    it('tells the agent the call ended before it was answered on 404', async () => {
+      await answerFrom('AVAILABLE');
+      refuse(404);
+      expect(notifications.info).toHaveBeenCalledWith('agent.incomingCall.endedBeforeAnswer');
     });
   });
 

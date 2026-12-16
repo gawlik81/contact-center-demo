@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import pl from '../../../../../public/i18n/pl.json';
 import { SoftphoneService } from './softphone.service';
+import { SKIP_ERROR_TOAST } from '../../../core/interceptors/error-handler.interceptor';
 
 type Handlers = Record<string, (...args: unknown[]) => void>;
 
@@ -124,6 +125,132 @@ describe('SoftphoneService twilioDeviceError', () => {
     http.expectOne((r) => r.url.endsWith('/telephony/calls/c-1/answer')).flush(null);
 
     expect(ids).toEqual(['c-1']);
+  });
+
+  describe('answer refused by the backend', () => {
+    const ring = () =>
+      service.incomingCall({
+        contactId: 'c-1',
+        customerName: 'x',
+        customerPhone: '+48000000000',
+      } as Parameters<SoftphoneService['incomingCall']>[0]);
+
+    it.each([403, 404, 409])('rolls the optimistic ACTIVE state back on %i', (status) => {
+      const answered: string[] = [];
+      const refused: { contactId: string; status: number }[] = [];
+      service.answered$.subscribe((id) => answered.push(id));
+      service.answerRefused$.subscribe((id) => refused.push(id));
+      ring();
+      service.answerCall();
+      expect(service.session()?.state).toBe('ACTIVE');
+
+      http
+        .expectOne((r) => r.url.endsWith('/telephony/calls/c-1/answer'))
+        .flush({ message: 'no' }, { status, statusText: 'err' });
+
+      expect(service.session()).toBeNull();
+      expect(refused).toEqual([{ contactId: 'c-1', status }]);
+      expect(answered).toEqual([]);
+    });
+
+    it('keeps the call on a 5xx (not a refusal)', () => {
+      ring();
+      service.answerCall();
+      http
+        .expectOne((r) => r.url.endsWith('/telephony/calls/c-1/answer'))
+        .flush(null, { status: 500, statusText: 'err' });
+      expect(service.session()?.state).toBe('ACTIVE');
+    });
+
+    it('does not touch a newer session for another contact', () => {
+      ring();
+      service.answerCall();
+      service.session.set({ ...service.session()!, contactId: 'c-2' });
+      http
+        .expectOne((r) => r.url.endsWith('/telephony/calls/c-1/answer'))
+        .flush(null, { status: 409, statusText: 'err' });
+      expect(service.session()?.contactId).toBe('c-2');
+    });
+  });
+
+  describe('hold and mute errors', () => {
+    const startActive = () => {
+      service.incomingCall({
+        contactId: 'c-1',
+        customerName: 'x',
+        customerPhone: '+48000000000',
+      } as Parameters<SoftphoneService['incomingCall']>[0]);
+      service.answerCall();
+      http.expectOne((r) => r.url.endsWith('/answer')).flush(null);
+    };
+
+    it('shows the real mute state again when mute fails', () => {
+      startActive();
+      service.toggleMute();
+      expect(service.session()?.isMuted).toBe(true);
+      http.expectOne((r) => r.url.endsWith('/mute')).flush(null, { status: 500, statusText: 'e' });
+      expect(service.session()?.isMuted).toBe(false);
+    });
+
+    it('returns to ACTIVE when putting on hold fails', () => {
+      startActive();
+      service.toggleHold();
+      expect(service.session()?.state).toBe('ON_HOLD');
+      http.expectOne((r) => r.url.endsWith('/hold')).flush(null, { status: 500, statusText: 'e' });
+      expect(service.session()?.state).toBe('ACTIVE');
+      expect(service.session()?.holdStartedAt).toBeNull();
+    });
+
+    it('stays on hold when taking off hold fails', () => {
+      startActive();
+      service.toggleHold();
+      http.expectOne((r) => r.url.endsWith('/hold')).flush(null);
+      service.toggleHold();
+      expect(service.session()?.state).toBe('ACTIVE');
+      http.expectOne((r) => r.url.endsWith('/hold')).flush(null, { status: 500, statusText: 'e' });
+      expect(service.session()?.state).toBe('ON_HOLD');
+    });
+  });
+
+  describe('quiet call-control requests', () => {
+    const ring = () =>
+      service.incomingCall({
+        contactId: 'c-1',
+        customerName: 'x',
+        customerPhone: '+48000000000',
+      } as Parameters<SoftphoneService['incomingCall']>[0]);
+
+    it('sends SKIP_ERROR_TOAST with hangup, hold and mute but not with answer', () => {
+      ring();
+      service.answerCall();
+      const answer = http.expectOne((r) => r.url.endsWith('/answer'));
+      expect(answer.request.context.get(SKIP_ERROR_TOAST)).toBe(false);
+      answer.flush(null);
+
+      service.toggleMute();
+      const mute = http.expectOne((r) => r.url.endsWith('/mute'));
+      expect(mute.request.context.get(SKIP_ERROR_TOAST)).toBe(true);
+      mute.flush(null);
+
+      service.toggleHold();
+      const hold = http.expectOne((r) => r.url.endsWith('/hold'));
+      expect(hold.request.context.get(SKIP_ERROR_TOAST)).toBe(true);
+      hold.flush(null);
+
+      service.hangupCall();
+      const hangup = http.expectOne((r) => r.url.endsWith('/hangup'));
+      expect(hangup.request.context.get(SKIP_ERROR_TOAST)).toBe(true);
+      hangup.flush(null);
+    });
+
+    it('rejectCall hangup request is quiet and a 403 leaves no session behind', () => {
+      ring();
+      service.rejectCall();
+      const req = http.expectOne((r) => r.url.endsWith('/hangup'));
+      expect(req.request.context.get(SKIP_ERROR_TOAST)).toBe(true);
+      req.flush(null, { status: 403, statusText: 'err' });
+      expect(service.session()).toBeNull();
+    });
   });
 
   describe('retryTwilioDevice', () => {

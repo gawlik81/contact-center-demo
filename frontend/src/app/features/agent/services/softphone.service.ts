@@ -4,6 +4,7 @@ import {
   Observable,
   Subject,
   catchError,
+  map,
   of,
   interval,
   switchMap,
@@ -357,6 +358,13 @@ export class SoftphoneService implements OnDestroy {
   /** Contact id, once the answer request has settled: the contact is the agent's by then. */
   readonly answered$ = this.answeredSubject.asObservable();
 
+  private readonly answerRefusedSubject = new Subject<{ contactId: string; status: number }>();
+  /**
+   * Contact id whose answer the backend refused (4xx), with the HTTP status: 404 means the call
+   * is gone (customer hung up first), anything else that it is not this agent's.
+   */
+  readonly answerRefused$ = this.answerRefusedSubject.asObservable();
+
   answerCall(): void {
     const s = this.session();
     if (!s || s.state !== 'RINGING') return;
@@ -372,8 +380,36 @@ export class SoftphoneService implements OnDestroy {
     }
 
     this.answerCallHttp(s.contactId)
-      .pipe(catchError(() => of(null)))
-      .subscribe(() => this.answeredSubject.next(s.contactId));
+      .pipe(
+        map(() => true),
+        catchError((err: unknown) => {
+          if (err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500) {
+            this.rollbackRefusedAnswer(s.contactId, err.status);
+            return of(false);
+          }
+          return of(true);
+        }),
+      )
+      .subscribe((ok) => {
+        if (ok) this.answeredSubject.next(s.contactId);
+      });
+  }
+
+  /**
+   * The backend refused the answer (403/409/404): the call is not offered to this agent, so the
+   * optimistic ACTIVE state must not stay on screen as a live call that does not exist.
+   */
+  private rollbackRefusedAnswer(contactId: string, status: number): void {
+    const current = this.session();
+    if (current?.contactId !== contactId) return;
+    this.clearTimers();
+    this.session.set(null);
+    try {
+      this.rejectIncomingCall();
+    } catch {
+      this.activeCall = null;
+    }
+    this.answerRefusedSubject.next({ contactId, status });
   }
 
   hangupCall(): void {
@@ -525,7 +561,16 @@ export class SoftphoneService implements OnDestroy {
     const newMuted = !s.isMuted;
     this.session.set({ ...s, isMuted: newMuted });
     this.muteCallHttp(s.contactId, newMuted)
-      .pipe(catchError(() => of(null)))
+      .pipe(
+        catchError(() => {
+          // The server state did not change: show the real mute state again.
+          const cur = this.session();
+          if (cur?.contactId === s.contactId && cur.isMuted === newMuted) {
+            this.session.set({ ...cur, isMuted: !newMuted });
+          }
+          return of(null);
+        }),
+      )
       .subscribe();
   }
 
@@ -536,7 +581,16 @@ export class SoftphoneService implements OnDestroy {
       this.stopDurationTimer();
       this.session.set({ ...s, state: 'ON_HOLD', holdStartedAt: new Date() });
       this.holdCallHttp(s.contactId, true)
-        .pipe(catchError(() => of(null)))
+        .pipe(
+          catchError(() => {
+            const cur = this.session();
+            if (cur?.contactId === s.contactId && cur.state === 'ON_HOLD') {
+              this.session.set({ ...cur, state: 'ACTIVE', holdStartedAt: null });
+              this.startDurationTimer();
+            }
+            return of(null);
+          }),
+        )
         .subscribe();
     } else if (s.state === 'ON_HOLD') {
       const holdMs = s.holdStartedAt ? new Date().getTime() - s.holdStartedAt.getTime() : 0;
@@ -549,7 +603,22 @@ export class SoftphoneService implements OnDestroy {
       });
       this.startDurationTimer();
       this.holdCallHttp(s.contactId, false)
-        .pipe(catchError(() => of(null)))
+        .pipe(
+          catchError(() => {
+            const cur = this.session();
+            if (cur?.contactId === s.contactId && cur.state === 'ACTIVE') {
+              // Still on hold on the server: put the hold clock back where it was.
+              this.stopDurationTimer();
+              this.session.set({
+                ...cur,
+                state: 'ON_HOLD',
+                holdStartedAt: s.holdStartedAt,
+                holdDuration: s.holdDuration,
+              });
+            }
+            return of(null);
+          }),
+        )
         .subscribe();
     }
   }
@@ -810,6 +879,7 @@ export class SoftphoneService implements OnDestroy {
     return this.http.post<void>(
       `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/hangup`,
       null,
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
     );
   }
 
@@ -818,7 +888,7 @@ export class SoftphoneService implements OnDestroy {
     return this.http.post<void>(
       `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/hold`,
       null,
-      { params: { hold: String(hold) } },
+      { params: { hold: String(hold) }, context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
     );
   }
 
@@ -827,7 +897,7 @@ export class SoftphoneService implements OnDestroy {
     return this.http.post<void>(
       `${environment.apiUrl}/telephony/calls/${encodeURIComponent(callId)}/mute`,
       null,
-      { params: { mute: String(mute) } },
+      { params: { mute: String(mute) }, context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
     );
   }
 

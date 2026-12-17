@@ -83,6 +83,16 @@ public @interface Audited {
     String entityIdResultAccessor() default "";
 
     /**
+     * Names of {@link java.util.UUID} method parameters that make up {@code new_value}.
+     *
+     * <p>When non-empty, the method result is NOT serialized: {@code new_value} is exactly
+     * {@code {"<name>": "<uuid>", ...}}. Use it when the result must never reach the audit log
+     * (e.g. a presigned URL to a file with PII, BE-199). Parameters that are not UUIDs are ignored,
+     * so this attribute cannot copy free-text input into the log.
+     */
+    String[] detailParams() default {};
+
+    /**
      * Czy przechwytywać stan encji przed wywołaniem (old_value).
      *
      * <p>Ustaw {@code true} dla operacji UPDATE i DELETE.

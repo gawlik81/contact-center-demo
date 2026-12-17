@@ -1,5 +1,10 @@
 package com.contactcenter.domain.contact;
 
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.infrastructure.aspect.AuditAspect;
+import com.contactcenter.domain.audit.AuditLogService;
+import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.contact.dto.ActiveContactResponse;
 import com.contactcenter.api.contact.dto.ContactFilterParams;
@@ -1470,6 +1475,74 @@ class ContactServiceTest {
 
             assertThat(contactService.getEmailMessageEmlUrl(CONTACT_ID, MSG_1, TENANT_ID, AGENT_ID, true).fileName())
                     .isEqualTo(LEGACY_EML);
+        }
+
+        // ---- BE-199: audit of the EML download --------------------------------------------------
+
+        /** The service behind a real {@code @Audited} advice, as in the application context. */
+        private ContactService audited(AuditLogService auditLogService) {
+            AspectJProxyFactory factory = new AspectJProxyFactory(contactService);
+            factory.setProxyTargetClass(true);
+            factory.addAspect(new AuditAspect(auditLogService, JsonMappers.legacy()));
+            return factory.getProxy();
+        }
+
+        @Test
+        @DisplayName("BE-199: pobranie EML -> EMAIL_EML_DOWNLOADED tylko z contactId i messageId (bez URL, klucza, PII)")
+        void emlDownloadIsAuditedWithIdsOnly() {
+            AuditLogService auditLogService = mock(AuditLogService.class);
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(emailMessageService.findByIdAndContactId(MSG_2, CONTACT_ID, TENANT_ID))
+                    .thenReturn(Optional.of(message(MSG_2, AT_2, "INBOUND", MSG_EML_KEY)));
+            when(recordingService.generatePresignedUrlForKey(eq(MSG_EML_KEY), any(Duration.class)))
+                    .thenReturn(PRESIGNED_URL);
+
+            audited(auditLogService).getEmailMessageEmlUrl(CONTACT_ID, MSG_2, TENANT_ID, AGENT_ID, true);
+
+            ArgumentCaptor<AuditLogEvent> captor = ArgumentCaptor.forClass(AuditLogEvent.class);
+            verify(auditLogService).publishAuditEvent(captor.capture());
+            AuditLogEvent event = captor.getValue();
+            assertThat(event.action()).isEqualTo("EMAIL_EML_DOWNLOADED");
+            assertThat(event.entityType()).isEqualTo("CONTACT");
+            assertThat(event.entityId()).isEqualTo(CONTACT_ID);
+            assertThat(event.tenantId()).isEqualTo(TENANT_ID);
+            assertThat(event.userId()).isEqualTo(AGENT_ID);
+            assertThat(event.oldValue()).isNull();
+            assertThat(event.newValue())
+                    .isEqualTo("{\"contactId\":\"" + CONTACT_ID + "\",\"messageId\":\"" + MSG_2 + "\"}");
+        }
+
+        @Test
+        @DisplayName("BE-199: podgląd email nie jest audytowany")
+        void emailPreviewIsNotAudited() {
+            AuditLogService auditLogService = mock(AuditLogService.class);
+            givenThread(buildEmailContact(CONTACT_ID, "ACTIVE"),
+                    List.of(message(MSG_1, AT_1, "INBOUND", null)), 1, false);
+
+            audited(auditLogService).getEmailPreview(CONTACT_ID, TENANT_ID, AGENT_ID, true);
+
+            verifyNoInteractions(auditLogService);
+        }
+
+        @Test
+        @DisplayName("BE-199: nieudane pobranie (404 / cudzy agent) nie zostawia wpisu audytu")
+        void refusedEmlDownloadIsNotAudited() {
+            AuditLogService auditLogService = mock(AuditLogService.class);
+            ContactService proxy = audited(auditLogService);
+            Contact contact = buildEmailContact(CONTACT_ID, "ACTIVE");
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(emailMessageService.findByIdAndContactId(MSG_3, CONTACT_ID, TENANT_ID)).thenReturn(Optional.empty());
+            when(emailMessageService.findEarliestMessageId(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(MSG_1));
+
+            assertThatThrownBy(() -> proxy.getEmailMessageEmlUrl(CONTACT_ID, MSG_3, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(ResponseStatusException.class);
+
+            contact.setAgentId(OTHER_AGENT);
+            assertThatThrownBy(() -> proxy.getEmailMessageEmlUrl(CONTACT_ID, MSG_3, TENANT_ID, AGENT_ID, true))
+                    .isInstanceOf(InvalidOperationException.class);
+
+            verifyNoInteractions(auditLogService);
         }
 
         private EmailMessage message(UUID id, Instant at, String direction, String emlKey) {

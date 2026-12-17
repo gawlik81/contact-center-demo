@@ -1417,7 +1417,7 @@ formacie `ProblemDetail`:
 
 | Wyjątek | HTTP | Uwagi |
 |---|---|---|
-| `MethodArgumentNotValidException` (@Valid) | 422 | mapa field→message |
+| `MethodArgumentNotValidException` (@Valid) | 422 | mapa field→message; BE-273: **każde** naruszenie body daje to samo 422, także gdy Spring zgłasza je jako `HandlerMethodValidationException`/`ConstraintViolationException` (np. `List<@Valid X>`, constraint na innym parametrze); przy naruszeniu body i parametru naraz wygrywa 422 |
 | `ConstraintViolationException` (@RequestParam/@PathVariable, kontroler z `@Validated`) | 400 | `type` `validation-failed`; `errors` = nazwa parametru HTTP → komunikat (BE-272) |
 | `HandlerMethodValidationException` (constraint na parametrze, kontroler bez `@Validated`; m.in. `ReportsController`, `AdminMetricsController` – `days`/`weeks`) | 400 | ten sam `type` `validation-failed` i kształt co wyżej; od BE-272 (wcześniej `validation-error`) – zmiana kontraktu API |
 | `CrossTenantAccessException` | 403 | komunikat generyczny – nie ujawnia istnienia zasobu |
@@ -1478,6 +1478,10 @@ przechwytywane przez `infrastructure/aspect/AuditAspect`:
    → INSERT do `audit_log`
 
 Błędy audytu nie przerywają operacji biznesowej (logowane jako WARN/ERROR).
+
+`@Audited(detailParams = {...})`: `new_value` zawiera wyłącznie wskazane parametry typu UUID, a wynik metody
+nie jest serializowany. Użyte w `EMAIL_EML_DOWNLOADED` (BE-199: pobranie EML, `contactId` + `messageId`,
+bez presigned URL). Wpis powstaje tylko, gdy metoda zakończy się sukcesem.
 
 ### 4.5 Optimistic locking
 

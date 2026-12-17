@@ -1145,6 +1145,10 @@ class ContactServiceImpl implements ContactService {
     }
 
     @Transactional(readOnly = true)
+    // BE-199: only IDs go to the audit log - never the result (presigned URL to a file with PII).
+    // Published only when the method returns, so refused downloads (403/404/409) leave no entry.
+    @Audited(action = "EMAIL_EML_DOWNLOADED", entityType = "CONTACT", entityIdParamIndex = 0,
+             detailParams = {"contactId", "messageId"})
     @Override
     public ContactRecordingUrlResponse getEmailMessageEmlUrl(UUID contactId, UUID messageId, UUID tenantId,
                                                               UUID userId, boolean isAgent) {

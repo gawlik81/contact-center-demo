@@ -56,6 +56,8 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.validation.method.ParameterErrors;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.http.ProblemDetail;
@@ -87,7 +89,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.stream.Collectors;
 
 /**
  * Globalny handler wyjątków REST API.
@@ -116,31 +117,38 @@ public class GlobalExceptionHandler {
     private static final String PARAM_VALIDATION_DETAIL = "Żądanie zawiera nieprawidłowe parametry";
 
     /**
-     * Błędy walidacji Bean Validation (@Valid, @Validated).
+     * Błędy walidacji Bean Validation body żądania (@Valid, @Validated).
      *
      * <p>Zwraca HTTP 422 z mapą field → message.
+     *
+     * <p>BE-273: a request body violation is always 422 with the same shape, whichever exception Spring
+     * raises for it: this one, {@link HandlerMethodValidationException} (another parameter of the method
+     * carries a constraint, or the body is a {@code List<@Valid X>}) or {@link ConstraintViolationException}
+     * ({@code @Validated} controller where only method validation sees the violation).
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ProblemDetail> handleValidationException(
             MethodArgumentNotValidException ex, WebRequest request) {
 
-        Map<String, String> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
-                .collect(Collectors.toMap(
-                        FieldError::getField,
-                        fe -> fe.getDefaultMessage() != null ? fe.getDefaultMessage() : "invalid",
-                        // W przypadku kilku błędów na tym samym polu – łączymy
-                        (existing, newVal) -> existing + "; " + newVal
-                ));
+        Map<String, TreeSet<String>> collected = new TreeMap<>();
+        ex.getBindingResult().getFieldErrors()
+                .forEach(fe -> collectError(collected, fe.getField(), fe.getDefaultMessage()));
+        return bodyValidationFailedResponse(finishErrors(collected));
+    }
 
+    /** The only place building the 422 response for request body violations. */
+    private ResponseEntity<ProblemDetail> bodyValidationFailedResponse(Map<String, String> errors) {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
         problem.setType(URI.create(ERROR_BASE_URI + "validation-failed"));
         problem.setTitle("Walidacja danych wejściowych nie powiodła się");
         problem.setDetail("Żądanie zawiera nieprawidłowe lub brakujące pola");
         problem.setProperty("timestamp", Instant.now());
-        problem.setProperty("errors", fieldErrors);
+        problem.setProperty("errors", errors);
 
-        log.debug("[API] Błąd walidacji: {}", fieldErrors);
-        return ResponseEntity.unprocessableEntity().body(problem);
+        log.debug("[API] Błąd walidacji: {}", errors);
+        return ResponseEntity.unprocessableEntity()
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem);
     }
 
     /**
@@ -429,7 +437,9 @@ public class GlobalExceptionHandler {
      * lub @PathVariable narusza constraint (np. {@code @Pattern}, {@code @NotNull}).
      * Różni się od {@link MethodArgumentNotValidException} która dotyczy {@code @RequestBody}.
      *
-     * <p>Zwraca HTTP 400 Bad Request (błąd danych wejściowych, nie błąd domenowy).
+     * <p>Zwraca HTTP 400 Bad Request (błąd danych wejściowych, nie błąd domenowy). Exception: when any
+     * violation is on the {@code @RequestBody} parameter, the response is the body 422 (BE-273) and lists
+     * the body fields together with any other violated parameters.
      */
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ProblemDetail> handleConstraintViolationException(
@@ -438,15 +448,25 @@ public class GlobalExceptionHandler {
         // UWAGA (BE-272): defaultMessage/message trafia do odpowiedzi - komunikaty constraintow NIE moga
         // uzywac ${validatedValue} (ujawnialoby wartosc wejsciowa uzytkownika).
         Map<String, TreeSet<String>> collected = new TreeMap<>();
+        boolean bodyViolated = false;
         for (ConstraintViolation<?> cv : ex.getConstraintViolations()) {
-            collectError(collected, extractParamName(cv), cv.getMessage());
+            Parameter parameter = violatedParameter(cv);
+            boolean inBody = parameter != null && parameter.isAnnotationPresent(
+                    org.springframework.web.bind.annotation.RequestBody.class);
+            bodyViolated |= inBody;
+            String bodyField = inBody ? bodyFieldPath(cv) : "";
+            collectError(collected, bodyField.isEmpty() ? extractParamName(cv) : bodyField, cv.getMessage());
         }
-        return validationFailedResponse(finishErrors(collected));
+        return bodyViolated
+                ? bodyValidationFailedResponse(finishErrors(collected))
+                : validationFailedResponse(finishErrors(collected));
     }
 
     /**
      * Naruszenia constraintow na parametrach metody kontrolera bez {@code @Validated} na klasie
-     * (Spring 6.1 built-in method validation) - HTTP 400 (BE-163, BE-272).
+     * (Spring 6.1 built-in method validation) - HTTP 400 (BE-163, BE-272), or the body 422 when any
+     * violation is on a {@code @RequestBody}/{@code @RequestPart} parameter (BE-273); in that case
+     * violations of other parameters are listed in the same {@code errors} map.
      *
      * <p>Ten sam {@code type}/kształt co {@link #handleConstraintViolationException}: obie ścieżki kończą
      * w {@link #validationFailedResponse(Map)}. Klucz = nazwa parametru HTTP (alias z
@@ -458,18 +478,28 @@ public class GlobalExceptionHandler {
             HandlerMethodValidationException ex, WebRequest request) {
 
         Map<String, TreeSet<String>> collected = new TreeMap<>();
-        ex.getParameterValidationResults().forEach(result -> {
+        boolean bodyViolated = false;
+        for (ParameterValidationResult result : ex.getParameterValidationResults()) {
             MethodParameter mp = result.getMethodParameter();
+            boolean inBody = mp.hasParameterAnnotation(org.springframework.web.bind.annotation.RequestBody.class)
+                    || mp.hasParameterAnnotation(org.springframework.web.bind.annotation.RequestPart.class);
+            bodyViolated |= inBody;
             RequestParam rp = mp.getParameterAnnotation(RequestParam.class);
             PathVariable pv = mp.getParameterAnnotation(PathVariable.class);
             String paramName = httpParamName(rp != null ? rp.name() : null, pv != null ? pv.name() : null,
                     mp.getParameterName() != null ? mp.getParameterName() : "parameter" + mp.getParameterIndex());
-            for (MessageSourceResolvable error : result.getResolvableErrors()) {
+            // Object-level errors of a body bean are not reported, same as for MethodArgumentNotValidException
+            Iterable<? extends MessageSourceResolvable> errors = inBody && result instanceof ParameterErrors beanErrors
+                    ? beanErrors.getFieldErrors()
+                    : result.getResolvableErrors();
+            for (MessageSourceResolvable error : errors) {
                 String key = error instanceof FieldError fe ? fe.getField() : paramName;
                 collectError(collected, key, error.getDefaultMessage());
             }
-        });
-        return validationFailedResponse(finishErrors(collected));
+        }
+        return bodyViolated
+                ? bodyValidationFailedResponse(finishErrors(collected))
+                : validationFailedResponse(finishErrors(collected));
     }
 
     /**
@@ -522,15 +552,10 @@ public class GlobalExceptionHandler {
      */
     private static String extractParamName(ConstraintViolation<?> cv) {
         String lastName = null;
-        Path.MethodNode methodNode = null;
         for (Path.Node node : cv.getPropertyPath()) {
-            if (node.getKind() == ElementKind.METHOD) {
-                methodNode = node.as(Path.MethodNode.class);
-            }
             if (node.getKind() == ElementKind.PARAMETER) {
-                var paramNode = node.as(Path.ParameterNode.class);
-                String alias = resolveAlias(cv.getRootBeanClass(), methodNode, paramNode.getParameterIndex());
-                return alias != null ? alias : paramNode.getName();
+                String alias = resolveAlias(violatedParameter(cv));
+                return alias != null ? alias : node.as(Path.ParameterNode.class).getName();
             }
             if (node.getName() != null) {
                 lastName = node.getName();
@@ -539,27 +564,52 @@ public class GlobalExceptionHandler {
         return lastName != null ? lastName : "parameter";
     }
 
-    private static String resolveAlias(Class<?> beanClass, Path.MethodNode methodNode, int index) {
-        if (beanClass == null || methodNode == null) {
+    private static String resolveAlias(Parameter p) {
+        if (p == null) {
             return null;
         }
-        // root bean may be a CGLIB proxy whose overridden method carries no parameter annotations
-        Class<?> userClass = ClassUtils.getUserClass(beanClass);
-        try {
-            Class<?>[] types = methodNode.getParameterTypes().toArray(new Class<?>[0]);
-            // findMethod also sees non-public (package-private) handler methods, unlike Class#getMethod
-            Method m = ReflectionUtils.findMethod(userClass, methodNode.getName(), types);
-            if (m == null) {
-                return null;
+        RequestParam rp = p.getAnnotation(RequestParam.class);
+        PathVariable pv = p.getAnnotation(PathVariable.class);
+        return httpParamName(rp != null ? rp.name().isEmpty() ? rp.value() : rp.name() : null,
+                pv != null ? pv.name().isEmpty() ? pv.value() : pv.name() : null, null);
+    }
+
+    /** Controller method parameter the violation belongs to, or null when it cannot be resolved. */
+    private static Parameter violatedParameter(ConstraintViolation<?> cv) {
+        Class<?> beanClass = cv.getRootBeanClass();
+        Path.MethodNode methodNode = null;
+        for (Path.Node node : cv.getPropertyPath()) {
+            if (node.getKind() == ElementKind.METHOD) {
+                methodNode = node.as(Path.MethodNode.class);
             }
-            Parameter p = m.getParameters()[index];
-            RequestParam rp = p.getAnnotation(RequestParam.class);
-            PathVariable pv = p.getAnnotation(PathVariable.class);
-            return httpParamName(rp != null ? rp.name().isEmpty() ? rp.value() : rp.name() : null,
-                    pv != null ? pv.name().isEmpty() ? pv.value() : pv.name() : null, null);
-        } catch (RuntimeException e) {
-            return null;
+            if (node.getKind() == ElementKind.PARAMETER) {
+                if (beanClass == null || methodNode == null) {
+                    return null;
+                }
+                // root bean may be a CGLIB proxy whose overridden method carries no parameter annotations
+                Class<?> userClass = ClassUtils.getUserClass(beanClass);
+                try {
+                    Class<?>[] types = methodNode.getParameterTypes().toArray(new Class<?>[0]);
+                    // findMethod also sees non-public (package-private) handler methods, unlike Class#getMethod
+                    Method m = ReflectionUtils.findMethod(userClass, methodNode.getName(), types);
+                    return m == null ? null : m.getParameters()[node.as(Path.ParameterNode.class).getParameterIndex()];
+                } catch (RuntimeException e) {
+                    return null;
+                }
+            }
         }
+        return null;
+    }
+
+    /** Dot-joined bean properties below the parameter node; empty for a constraint on the body itself. */
+    private static String bodyFieldPath(ConstraintViolation<?> cv) {
+        StringBuilder path = new StringBuilder();
+        for (Path.Node node : cv.getPropertyPath()) {
+            if (node.getKind() == ElementKind.PROPERTY) {
+                path.append(path.isEmpty() ? "" : ".").append(node.getName());
+            }
+        }
+        return path.toString();
     }
 
     /**

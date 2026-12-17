@@ -44,7 +44,7 @@ function stringify(value: unknown): string {
 /**
  * Builds an entry that satisfies the backend contract for ANY input: non-string messages are
  * stringified, blank message/logger get defaults, level is normalised, message/logger/stack are
- * truncated to the backend limits (one oversized entry would otherwise 400 the whole batch).
+ * truncated to the backend limits (one oversized entry would otherwise 422 the whole batch).
  */
 export function sanitizeLogEntry(input: {
   level: unknown;

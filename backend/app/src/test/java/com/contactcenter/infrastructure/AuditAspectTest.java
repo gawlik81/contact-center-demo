@@ -554,6 +554,7 @@ class AuditAspectTest {
         when(audited.fetchOldValueMethod()).thenReturn(fetchMethod);
         when(audited.entityIdParamIndex()).thenReturn(entityIdParamIndex);
         when(audited.entityIdResultAccessor()).thenReturn(entityIdResultAccessor);
+        when(audited.detailParams()).thenReturn(new String[0]);
         return audited;
     }
 

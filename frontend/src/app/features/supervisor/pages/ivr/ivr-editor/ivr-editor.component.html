@@ -436,49 +436,29 @@
             @if (node.type !== 'SET' && node.type !== 'IF' && node.type !== 'SWITCH') {
               @let isBot = node.type === 'VOICEBOT';
               @let botTexts = 'supervisor.ivr.voicebot.' + (voicebotMode() ?? 'NEUTRAL');
-              <!-- The Whisper path reads the VOICEBOT prompt as is, without substituting variables -->
-              @let promptVariables = availableVariables().length > 0 && !(isBot && voicebotMode() === 'ASR_NLU');
               <div class="form-group">
                 <label class="form-label" [for]="'prompt-' + node.node_id">{{
                   (isBot ? botTexts + '.promptLabel' : 'supervisor.ivrEditor.promptLabel') | transloco
                 }}</label>
-                <div
-                  class="var-field-wrap"
-                  tabindex="-1"
-                  (focusout)="onVarFocusOut($event)"
-                  (keydown)="onVarKeydown($event)"
-                >
+                <app-variable-suggest [entries]="availableVariables()">
                   <textarea
                     [id]="'prompt-' + node.node_id"
                     class="form-control form-control--textarea"
                     [value]="node.prompt ?? ''"
-                    (input)="onVarFieldInput($event, 'prompt')"
+                    (input)="updateSelectedNodeProp('prompt', $any($event.target).value)"
                     rows="3"
                     [placeholder]="'supervisor.ivr.nodeMessagePlaceholder' | transloco"
                     [attr.aria-describedby]="isBot ? 'vb-prompt-hint-' + node.node_id : null"
                   ></textarea>
-                  @if (showVarDropdown() && varDropdownField() === 'prompt' && promptVariables) {
-                    <div class="var-dropdown">
-                      @for (v of availableVariables(); track v) {
-                        <button
-                          class="var-dropdown__item"
-                          type="button"
-                          (mousedown)="$event.preventDefault()"
-                          (click)="insertVariable(v, 'prompt')"
-                        >
-                          {{ '${' + v + '}' }}
-                        </button>
-                      }
-                    </div>
-                  }
-                </div>
+                </app-variable-suggest>
                 @if (isBot) {
                   <p class="form-hint" [id]="'vb-prompt-hint-' + node.node_id">
                     {{ botTexts + '.promptHint' | transloco }}
                   </p>
                 }
-                @if (promptVariables) {
+                @if (availableVariables().length) {
                   <p class="form-hint">{{ 'supervisor.ivr.varHint' | transloco }}</p>
+                  <p class="form-hint">{{ 'supervisor.ivr.variables.customFieldsHint' | transloco }}</p>
                 }
               </div>
             }
@@ -662,15 +642,19 @@
                 <label class="form-label" [for]="'varname-' + node.node_id">{{
                   'supervisor.ivrEditor.variableNameLabel' | transloco
                 }}</label>
-                <input
-                  [id]="'varname-' + node.node_id"
-                  class="form-control"
-                  type="text"
-                  [value]="node.variable_name ?? ''"
-                  (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
-                  placeholder="np. account_number, pin_code"
-                  maxlength="50"
-                />
+                <app-variable-suggest mode="name" [entries]="writableVariables()">
+                  <input
+                    [id]="'varname-' + node.node_id"
+                    class="form-control"
+                    type="text"
+                    [value]="node.variable_name ?? ''"
+                    (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
+                    [placeholder]="
+                      'supervisor.ivr.variables.example' | transloco: { names: 'account_number, pin_code' }
+                    "
+                    maxlength="50"
+                  />
+                </app-variable-suggest>
                 <p class="form-hint">{{ 'supervisor.ivr.nodeDtmfHint' | transloco }}</p>
               </div>
 
@@ -787,53 +771,37 @@
                 <label class="form-label" [for]="'setvar-' + node.node_id">{{
                   'supervisor.ivrEditor.variableNameLabel' | transloco
                 }}</label>
-                <input
-                  [id]="'setvar-' + node.node_id"
-                  class="form-control"
-                  type="text"
-                  [value]="node.variable_name ?? ''"
-                  (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
-                  placeholder="np. priority, channel"
-                  maxlength="50"
-                />
+                <app-variable-suggest mode="name" [entries]="writableVariables()">
+                  <input
+                    [id]="'setvar-' + node.node_id"
+                    class="form-control"
+                    type="text"
+                    [value]="node.variable_name ?? ''"
+                    (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
+                    [placeholder]="'supervisor.ivr.variables.example' | transloco: { names: 'priority, channel' }"
+                    maxlength="50"
+                  />
+                </app-variable-suggest>
               </div>
               <div class="form-group">
                 <label class="form-label" [for]="'setval-' + node.node_id">{{
                   'supervisor.ivr.nodeSetValue' | transloco
                 }}</label>
-                <div
-                  class="var-field-wrap"
-                  tabindex="-1"
-                  (focusout)="onVarFocusOut($event)"
-                  (keydown)="onVarKeydown($event)"
-                >
+                <app-variable-suggest [entries]="availableVariables()">
                   <input
                     [id]="'setval-' + node.node_id"
                     class="form-control"
                     type="text"
                     [value]="node.value ?? ''"
-                    (input)="onVarFieldInput($event, 'value')"
+                    (input)="updateSelectedNodeProp('value', $any($event.target).value)"
                     [placeholder]="'supervisor.ivr.nodeSetValuePlaceholder' | transloco"
                     maxlength="200"
                   />
-                  @if (showVarDropdown() && varDropdownField() === 'value' && availableVariables().length) {
-                    <div class="var-dropdown">
-                      @for (v of availableVariables(); track v) {
-                        <button
-                          class="var-dropdown__item"
-                          type="button"
-                          (mousedown)="$event.preventDefault()"
-                          (click)="insertVariable(v, 'value')"
-                        >
-                          {{ '${' + v + '}' }}
-                        </button>
-                      }
-                    </div>
-                  }
-                </div>
+                </app-variable-suggest>
                 <p class="form-hint">{{ 'supervisor.ivr.nodeSetValueHint' | transloco }}</p>
                 @if (availableVariables().length) {
                   <p class="form-hint">{{ 'supervisor.ivr.varHint' | transloco }}</p>
+                  <p class="form-hint">{{ 'supervisor.ivr.variables.customFieldsHint' | transloco }}</p>
                 }
               </div>
               <div class="form-group">
@@ -852,31 +820,24 @@
                 </select>
               </div>
             }
-
-            @if (node.type === 'IF' || node.type === 'SWITCH') {
-              <datalist id="ivr-variables">
-                @for (v of availableVariables(); track v) {
-                  <option [value]="v"></option>
-                }
-              </datalist>
-            }
-
             <!-- IF: variable_name + operator + compare_value + fixed true/false routing -->
             @if (node.type === 'IF') {
               <div class="form-group">
                 <label class="form-label" [for]="'ifvar-' + node.node_id">{{
                   'supervisor.ivrEditor.variableLabel' | transloco
                 }}</label>
-                <input
-                  [id]="'ifvar-' + node.node_id"
-                  class="form-control"
-                  type="text"
-                  [value]="node.variable_name ?? ''"
-                  (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
-                  placeholder="np. account_number"
-                  maxlength="50"
-                  list="ivr-variables"
-                />
+                <app-variable-suggest mode="name" [entries]="availableVariables()">
+                  <input
+                    [id]="'ifvar-' + node.node_id"
+                    class="form-control"
+                    type="text"
+                    [value]="node.variable_name ?? ''"
+                    (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
+                    [placeholder]="'supervisor.ivr.variables.example' | transloco: { names: 'account_number' }"
+                    maxlength="50"
+                  />
+                </app-variable-suggest>
+                <p class="form-hint">{{ 'supervisor.ivr.variables.customFieldsHint' | transloco }}</p>
               </div>
               <div class="form-group">
                 <label class="form-label" [for]="'ifop-' + node.node_id">{{
@@ -902,38 +863,20 @@
                   <label class="form-label" [for]="'ifcmp-' + node.node_id">{{
                     'supervisor.ivr.nodeCompareValue' | transloco
                   }}</label>
-                  <div
-                    class="var-field-wrap"
-                    tabindex="-1"
-                    (focusout)="onVarFocusOut($event)"
-                    (keydown)="onVarKeydown($event)"
-                  >
+                  <app-variable-suggest [entries]="compareVariables()">
                     <input
                       [id]="'ifcmp-' + node.node_id"
                       class="form-control"
                       type="text"
                       [value]="node.compare_value ?? ''"
-                      (input)="onVarFieldInput($event, 'compare_value')"
+                      (input)="updateSelectedNodeProp('compare_value', $any($event.target).value)"
                       [placeholder]="'supervisor.ivr.nodeCompareValuePlaceholder' | transloco"
                       maxlength="200"
                     />
-                    @if (showVarDropdown() && varDropdownField() === 'compare_value' && compareVariables().length) {
-                      <div class="var-dropdown">
-                        @for (v of compareVariables(); track v) {
-                          <button
-                            class="var-dropdown__item"
-                            type="button"
-                            (mousedown)="$event.preventDefault()"
-                            (click)="insertVariable(v, 'compare_value')"
-                          >
-                            {{ '${' + v + '}' }}
-                          </button>
-                        }
-                      </div>
-                    }
-                  </div>
+                  </app-variable-suggest>
                   @if (availableVariables().length) {
                     <p class="form-hint">{{ 'supervisor.ivr.varHint' | transloco }}</p>
+                    <p class="form-hint">{{ 'supervisor.ivr.variables.customFieldsHint' | transloco }}</p>
                   }
                 </div>
               }
@@ -973,16 +916,18 @@
                 <label class="form-label" [for]="'swvar-' + node.node_id">{{
                   'supervisor.ivrEditor.variableLabel' | transloco
                 }}</label>
-                <input
-                  [id]="'swvar-' + node.node_id"
-                  class="form-control"
-                  type="text"
-                  [value]="node.variable_name ?? ''"
-                  (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
-                  placeholder="np. account_type"
-                  maxlength="50"
-                  list="ivr-variables"
-                />
+                <app-variable-suggest mode="name" [entries]="availableVariables()">
+                  <input
+                    [id]="'swvar-' + node.node_id"
+                    class="form-control"
+                    type="text"
+                    [value]="node.variable_name ?? ''"
+                    (input)="updateSelectedNodeProp('variable_name', $any($event.target).value)"
+                    [placeholder]="'supervisor.ivr.variables.example' | transloco: { names: 'account_type' }"
+                    maxlength="50"
+                  />
+                </app-variable-suggest>
+                <p class="form-hint">{{ 'supervisor.ivr.variables.customFieldsHint' | transloco }}</p>
               </div>
               <div class="form-group">
                 <p class="form-label">{{ 'supervisor.ivrEditor.casesLabel' | transloco }}</p>
@@ -1121,6 +1066,9 @@
                     <code class="hint-code">{{ botPromptExample }}</code>
                   </p>
                 </div>
+              }
+              <!-- Shown in any mode while a refused name is stored, so that it can be removed -->
+              @if (voicebotMode() === 'ELEVENLABS_AGENT' || hasForbiddenInput(node)) {
                 <div class="form-group">
                   <app-bot-name-list
                     kind="input"

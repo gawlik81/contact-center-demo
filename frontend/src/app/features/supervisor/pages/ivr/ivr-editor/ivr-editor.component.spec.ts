@@ -85,6 +85,19 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
   }
 
   const el = (): HTMLElement => fixture.nativeElement;
+  const customer = [
+    'customer_first_name',
+    'customer_last_name',
+    'customer_phone',
+    'customer_email',
+    'customer_external_id',
+    'customer_custom_',
+  ];
+  const offeredNames = () =>
+    Array.from(el().querySelectorAll('[role="option"] code'), (o) =>
+      o.textContent!.trim().replace('…', ''),
+    );
+  const names = (entries: readonly { name: string }[]) => entries.map((e) => e.name);
   const badge = () =>
     el().querySelector('.ivr-node--VOICEBOT .node-var-badge')?.textContent?.trim();
   const select = (): void => {
@@ -210,18 +223,18 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
     expect(updateIvr).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    ['ASR_NLU', false],
-    ['ELEVENLABS_AGENT', true],
-  ] as const)('%s: variable autocomplete on the bot prompt: %s', (mode, offered) => {
-    setup(mode, [bot(), { node_id: 's', type: 'SET', variable_name: 'order', options: [] }]);
-    select();
-    const prompt = el().querySelector<HTMLTextAreaElement>('#prompt-bot')!;
-    prompt.value = 'Order $';
-    prompt.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    expect(!!el().querySelector('.var-dropdown')).toBe(offered);
-  });
+  it.each(['ASR_NLU', 'ELEVENLABS_AGENT'] as const)(
+    '%s: variable autocomplete on the bot prompt',
+    (mode) => {
+      setup(mode, [bot(), { node_id: 's', type: 'SET', variable_name: 'order', options: [] }]);
+      select();
+      const prompt = el().querySelector<HTMLTextAreaElement>('#prompt-bot')!;
+      prompt.value = 'Order $';
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+      fixture.detectChanges();
+      expect(el().querySelector('[role="listbox"]')).not.toBeNull();
+    },
+  );
 
   it('keeps node fields the editor does not know when editing and saving', () => {
     const node = { ...bot(), future_field: ['x'] } as IvrNode;
@@ -279,13 +292,13 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
       expect(list('input').textContent).toContain('{{ivr_account}}');
 
       enter('collected', 'city');
-      enter('input', 'Customer_No');
+      enter('input', 'Client_No');
       list('input').querySelector<HTMLButtonElement>('.bot-list__remove')!.click();
       fixture.detectChanges();
 
       const saved = savedBot();
       expect(saved.bot_variables).toEqual(['order_id', 'city']);
-      expect(saved.bot_input_variables).toEqual(['Customer_No']);
+      expect(saved.bot_input_variables).toEqual(['Client_No']);
     });
 
     it.each([
@@ -329,11 +342,19 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
       expect(component.definition().nodes[1].bot_variables).toBeUndefined();
     });
 
-    it('offers tree variables for the input list', () => {
-      setup('ELEVENLABS_AGENT', [bot(), setNode('s', 'order'), setNode('t', 'bot_x')]);
+    it('offers tree variables, never customer data, for the input list', () => {
+      setup('ELEVENLABS_AGENT', [
+        bot(),
+        setNode('s', 'order'),
+        setNode('t', 'bot_x'),
+        setNode('u', 'Customer_id'),
+      ]);
       select();
-      const options = list('input').querySelectorAll<HTMLOptionElement>('datalist option');
-      expect(Array.from(options, (o) => o.value)).toEqual(['order']);
+      list('input')
+        .querySelector('input')!
+        .dispatchEvent(new Event('focusin', { bubbles: true }));
+      fixture.detectChanges();
+      expect(offeredNames()).toEqual(['order']);
     });
 
     it.each(['ASR_NLU', 'loading'] as const)('%s: no lists, stored values are kept', (mode) => {
@@ -343,7 +364,9 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
       ]);
       select();
       expect(el().querySelector('app-bot-name-list')).toBeNull();
-      expect(component.availableVariables()).toEqual([]);
+      expect(names(component.availableVariables())).toEqual(
+        mode === 'ASR_NLU' ? expect.arrayContaining(['voicebot_intent', ...customer]) : customer,
+      );
       expect(savedBot().bot_variables).toEqual(['city']);
     });
 
@@ -354,39 +377,31 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
         { node_id: 'i', type: 'IF', variable_name: '', options: [] },
         { node_id: 'w', type: 'SWITCH', variable_name: '', options: [] },
       ]);
-      const expected = ['order', 'bot_reason', 'bot_summary', 'bot_city'];
-      expect(component.availableVariables()).toEqual(expected);
+      const expected = ['order', 'bot_reason', 'bot_summary', 'bot_city', ...customer];
+      expect(names(component.availableVariables())).toEqual(expected);
       for (const [node, id] of [
         ['i', 'ifvar-i'],
         ['w', 'swvar-w'],
       ]) {
         component.selectedNodeId.set(node);
         fixture.detectChanges();
-        expect(el().querySelector(`#${id}`)!.getAttribute('list')).toBe('ivr-variables');
-        const options = el().querySelectorAll<HTMLOptionElement>('#ivr-variables option');
-        expect(Array.from(options, (o) => o.value)).toEqual(expected);
+        el()
+          .querySelector(`#${id}`)!
+          .dispatchEvent(new Event('focusin', { bubbles: true }));
+        fixture.detectChanges();
+        expect(offeredNames()).toEqual(expected);
       }
     });
 
-    it('the suggestion list is reachable with the keyboard', () => {
-      setup('ELEVENLABS_AGENT', [bot(), setNode('s', 'order')]);
+    it('write fields offer only names set by other nodes of the tree', () => {
+      setup('ELEVENLABS_AGENT', [bot(), setNode('s', 'order'), setNode('t', 'total')]);
       component.selectedNodeId.set('s');
       fixture.detectChanges();
-      const value = el().querySelector<HTMLInputElement>('#setval-s')!;
-      document.body.appendChild(el());
-      value.focus();
-      value.value = '$';
-      value.dispatchEvent(new Event('input'));
+      el()
+        .querySelector('#setvar-s')!
+        .dispatchEvent(new Event('focusin', { bubbles: true }));
       fixture.detectChanges();
-      value.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      const first = el().querySelector<HTMLButtonElement>('.var-dropdown__item')!;
-      expect(document.activeElement).toBe(first);
-      expect(first.textContent!.trim()).toBe('${order}');
-      first.click();
-      fixture.detectChanges();
-      expect(component.selectedNode()!.value).toBe('${order}');
-      expect(document.activeElement).toBe(value);
-      el().remove();
+      expect(offeredNames()).toEqual(['total']);
     });
 
     it('warns about a bot_ name set by the tree and reads of undeclared bot data', () => {
@@ -423,7 +438,7 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
     it('bot data in a regular expression blocks saving', () => {
       setup('ELEVENLABS_AGENT', [bot(), regexNode]);
       component.selectedNodeId.set('i');
-      expect(component.compareVariables()).toEqual([]);
+      expect(names(component.compareVariables())).toEqual([]);
       component.onSave();
       fixture.detectChanges();
       expect(updateIvr).not.toHaveBeenCalled();
@@ -540,30 +555,111 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
       },
     );
 
-    it('Escape and leaving the field close the variable list', () => {
-      attach([bot(), { node_id: 's', type: 'SET', variable_name: 'order', options: [] }]);
-      component.selectedNodeId.set('s');
-      fixture.detectChanges();
-      const value = q<HTMLInputElement>('#setval-s');
-      const open = (): void => {
-        value.focus();
-        value.value = '$';
-        value.dispatchEvent(new Event('input'));
+    describe('variable dictionary in the fields', () => {
+      const tree = (): IvrNode[] => [
+        bot(),
+        { node_id: 's', type: 'SET', variable_name: 'order', options: [] },
+      ];
+
+      function type(selector: string, value: string, caret = value.length): HTMLInputElement {
+        const field = q<HTMLInputElement>(selector);
+        field.focus();
+        field.value = value;
+        field.setSelectionRange(caret, caret);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
         fixture.detectChanges();
-      };
+        return field;
+      }
 
-      open();
-      press(value, 'ArrowDown');
-      press(q('.var-dropdown__item'), 'Escape');
-      expect(el().querySelector('.var-dropdown')).toBeNull();
-      expect(document.activeElement).toBe(value);
+      function openSet(): void {
+        attach(tree());
+        component.selectedNodeId.set('s');
+        fixture.detectChanges();
+      }
 
-      open();
-      press(value, 'ArrowDown'); // focus inside the list keeps it open
-      expect(el().querySelector('.var-dropdown')).not.toBeNull();
-      saveButton().focus();
-      fixture.detectChanges();
-      expect(el().querySelector('.var-dropdown')).toBeNull();
+      it('inserts at the caret in the middle of the text with Enter', () => {
+        openSet();
+        const value = type('#setval-s', 'a ${bot_su} z', 'a ${bot_su'.length);
+        expect(offeredNames()).toEqual(['${bot_summary}']);
+        press(value, 'Enter');
+        expect(component.selectedNode()!.value).toBe('a ${bot_summary} z');
+        expect(value.selectionStart).toBe('a ${bot_summary}'.length);
+        expect(document.activeElement).toBe(value);
+        expect(el().querySelector('[role="listbox"]')).toBeNull();
+      });
+
+      it('leaves Enter alone after a lone "$" until an arrow picks an option', () => {
+        openSet();
+        const value = type('#setval-s', '5$');
+        const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+        value.dispatchEvent(enter);
+        expect(enter.defaultPrevented).toBe(false);
+        press(value, 'ArrowDown');
+        expect(value.getAttribute('aria-activedescendant')).toBeTruthy();
+        press(value, 'Enter');
+        expect(component.selectedNode()!.value).toBe('5${order}');
+      });
+
+      it('Escape and leaving the field close the list', () => {
+        openSet();
+        const value = type('#setval-s', '$');
+        press(value, 'Escape');
+        expect(el().querySelector('[role="listbox"]')).toBeNull();
+        type('#setval-s', '$');
+        saveButton().focus();
+        fixture.detectChanges();
+        expect(el().querySelector('[role="listbox"]')).toBeNull();
+      });
+
+      it('does not offer what would exceed the field limit', () => {
+        openSet();
+        type('#setval-s', 'x'.repeat(196) + '${');
+        expect(offeredNames()).toEqual([]);
+        expect(q('[role="listbox"]').textContent).toContain(en.supervisor.ivr.variables.tooLong);
+      });
+
+      it('the custom field entry leaves the caret before "}" for the key', () => {
+        openSet();
+        const value = type('#setval-s', 'vip: ${custom_');
+        press(value, 'Enter');
+        expect(component.selectedNode()!.value).toBe('vip: ${customer_custom_}');
+        expect(value.selectionStart).toBe('vip: ${customer_custom_'.length);
+      });
+
+      it('refuses customer data typed into the bot input list, in any case', () => {
+        attach(tree());
+        select();
+        const field = type('#bot-input-bot', 'Customer_custom_segment');
+        press(field, 'Enter');
+        expect(component.selectedNode()!.bot_input_variables).toBeUndefined();
+        expect(q('.bot-list [role="alert"]').textContent).toContain('customer_');
+      });
+
+      it.each(['ELEVENLABS_AGENT', 'ASR_NLU'] as const)(
+        '%s: a stored customer variable is reported, blocks saving and can be removed',
+        (mode) => {
+          setup(mode, [{ ...bot(), bot_input_variables: ['customer_phone'] }]);
+          select();
+          expect(q('[data-testid="bot-list-input"] [role="alert"]').textContent).toContain(
+            'customer_phone',
+          );
+          component.onSave();
+          expect(component.saveErrors()).toHaveLength(1);
+          expect(updateIvr).not.toHaveBeenCalled();
+          q<HTMLButtonElement>('.bot-list__remove').click();
+          expect(component.selectedNode()!.bot_input_variables).toBeUndefined();
+        },
+      );
+
+      it('picking in the bot input list adds the name', () => {
+        attach(tree());
+        select();
+        const field = type('#bot-input-bot', 'ord');
+        press(field, 'ArrowDown');
+        press(field, 'Enter');
+        expect(component.selectedNode()!.bot_input_variables).toEqual(['order']);
+        expect(field.value).toBe('');
+      });
     });
   });
 
@@ -574,6 +670,7 @@ describe('IvrEditorComponent - VOICEBOT node', () => {
       );
     for (const lang of [pl, de, uk]) {
       expect(keys(lang.supervisor.ivr.botData)).toEqual(keys(en.supervisor.ivr.botData));
+      expect(keys(lang.supervisor.ivr.variables)).toEqual(keys(en.supervisor.ivr.variables));
     }
   });
 

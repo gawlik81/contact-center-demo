@@ -9,13 +9,21 @@ import {
   viewChild,
 } from '@angular/core';
 import { TranslocoModule } from '@jsverse/transloco';
-import { BOT_MAX_NAMES, BotListKind, BotNameError, botNameError } from './bot-variables';
+import {
+  BOT_MAX_NAMES,
+  BotListKind,
+  BotNameError,
+  botNameError,
+  isForbiddenInput,
+} from './bot-variables';
+import { VariableEntry } from './variable-dictionary';
+import { VariableSuggestComponent } from './variable-suggest.component';
 
 /** One of the two name lists of the VOICEBOT node: add, remove, preview of the resulting variable. */
 @Component({
   selector: 'app-bot-name-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoModule],
+  imports: [TranslocoModule, VariableSuggestComponent],
   templateUrl: './bot-name-list.component.html',
   styleUrl: './bot-name-list.component.scss',
 })
@@ -24,7 +32,7 @@ export class BotNameListComponent {
   readonly nodeId = input.required<string>();
   readonly names = input.required<readonly string[]>();
   /** Offered in the input; any other name can still be typed. */
-  readonly suggestions = input<readonly string[]>([]);
+  readonly suggestions = input<readonly VariableEntry[]>([]);
   /** Typed but not added text; kept by the parent, so it survives a change of node. */
   readonly pending = input('');
   readonly namesChange = output<string[]>();
@@ -43,6 +51,11 @@ export class BotNameListComponent {
       return name ? botNameError(this.kind(), name, this.names()) : null;
     },
   });
+
+  /** Stored names the backend no longer accepts. */
+  readonly refused = computed(() =>
+    this.kind() === 'input' ? this.names().filter(isForbiddenInput).join(', ') : '',
+  );
 
   preview(name: string): string {
     return this.kind() === 'collected' ? '${bot_' + name + '}' : '{{ivr_' + name + '}}';

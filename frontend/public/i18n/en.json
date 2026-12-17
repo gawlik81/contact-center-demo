@@ -1961,7 +1961,35 @@
       "nodeSetValue": "Value",
       "nodeSetValuePlaceholder": "value or ${other_variable}",
       "nodeSetValueHint": "You can use ${variable_name} to insert a session value.",
-      "varHint": "Type $ to insert a variable from the flow",
+      "varHint": "Type $ to insert a variable from the dictionary",
+      "variables": {
+        "customFieldsHint": "Customer custom fields: ${customer_custom_<key>}, e.g. ${customer_custom_segment}. The key exactly as stored (case-sensitive), simple values only; empty when the customer or the field is missing. Up to 50 fields, each value up to 500 characters. Values are also empty when the number matches more than one customer.",
+        "listLabel": "Variable dictionary",
+        "origin": {
+          "tree": "this IVR",
+          "system": "system",
+          "customer": "customer data",
+          "bot": "from bot"
+        },
+        "desc": {
+          "firstName": "First name of the calling customer",
+          "lastName": "Last name of the calling customer",
+          "phone": "Phone number of the customer",
+          "email": "Email address of the customer",
+          "externalId": "Customer identifier in the external system",
+          "customField": "Customer custom field: type the field key",
+          "transcript": "Text recognised from what the caller said",
+          "intent": "Intent recognised by the voicebot",
+          "confidence": "Confidence of the recognised intent",
+          "turnNumber": "Turn number; set when the voicebot dialog takes more than one turn",
+          "finalResponse": "Last voicebot reply, when it ends the dialog without escalation",
+          "botReason": "Why the bot conversation ended",
+          "botSummary": "Summary of the bot conversation"
+        },
+        "count": "Suggestions: {{ count }}",
+        "tooLong": "No variable fits within the character limit of this field.",
+        "example": "e.g. {{ names }}"
+      },
       "nodeConditionEquals": "equals (=)",
       "nodeConditionNotEquals": "not equal (≠)",
       "nodeConditionStartsWith": "starts with",
@@ -1991,7 +2019,7 @@
         "ASR_NLU": {
           "badge": "ASR + NLU",
           "promptLabel": "Message before recording",
-          "promptHint": "Read before the beep, after which the caller answers. Empty: a default request to speak after the beep (in Polish). ${...} variables are not substituted here.",
+          "promptHint": "Read before the beep, after which the caller answers. Empty: a default request to speak after the beep (in Polish). ${...} variables are replaced with their values.",
           "queueHint": "Used when the escalate output is empty. If none is selected: the default queue.",
           "next": "The conversation ended without escalation. Empty: the default queue.",
           "escalate": "The bot decided a consultant is needed. Empty: the node’s queue, otherwise the default queue.",
@@ -2051,19 +2079,21 @@
           "duplicate_collected": "This name is already on the list.",
           "max_collected": "You can add at most {{ max }} names.",
           "format_input": "Only letters a-z and A-Z, digits and _ are allowed (1-40 characters).",
-          "forbidden_input": "The name cannot start with voicebot_, bot_, cc_ or system__.",
+          "forbidden_input": "The name cannot start with voicebot_, bot_, customer_, cc_ or system__.",
           "duplicate_input": "This name is already on the list.",
           "max_input": "You can add at most {{ max }} names."
         },
         "warnOwnName": "Node \"{{ id }}\": the variable {{ name }} uses the bot data prefix. Set before the bot it blocks bot data of that name, set after the bot it overwrites it.",
         "warnUndeclared": "Node \"{{ id }}\": reads {{ name }}, which no Voicebot node declares. It will be empty.",
+        "storedForbidden": "These variables cannot be passed to the bot: {{ names }}. Remove them, otherwise the tree cannot be saved.",
         "blockedTitle": "The tree cannot be saved",
         "blockedDescription": "Correct the fields below before saving.",
         "saveError": {
           "bot_variables": "Node \"{{ id }}\": the list of data collected by the bot is invalid. Check the names and the limit of 20.",
           "bot_input_variables": "Node \"{{ id }}\": the list of data passed to the bot is invalid. Check the names and the limit of 20.",
           "compare_value": "Node \"{{ id }}\": a bot_* variable cannot be part of a regular expression.",
-          "pending": "Node \"{{ id }}\": the name \"{{ name }}\" typed in a bot data list has not been added. Add it or clear the field."
+          "pending": "Node \"{{ id }}\": the name \"{{ name }}\" typed in a bot data list has not been added. Add it or clear the field.",
+          "forbiddenInput": "Node \"{{ id }}\": the variable \"{{ name }}\" cannot be passed to the bot. Remove it from the list."
         }
       }
     },

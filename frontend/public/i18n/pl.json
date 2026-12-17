@@ -1961,7 +1961,35 @@
       "nodeSetValue": "Wartość",
       "nodeSetValuePlaceholder": "wartość lub ${inna_zmienna}",
       "nodeSetValueHint": "Możesz użyć ${nazwa_zmiennej} by wstawić wartość z sesji.",
-      "varHint": "Wpisz $ aby wstawić zmienną z przepływu",
+      "varHint": "Wpisz $, aby wstawić zmienną ze słownika",
+      "variables": {
+        "customFieldsHint": "Pola dodatkowe klienta: ${customer_custom_<klucz>}, np. ${customer_custom_segment}. Klucz dokładnie jak w danych klienta (wielkość liter ma znaczenie), tylko proste wartości; gdy brak klienta lub pola, wynik jest pusty. Maksymalnie 50 pól, wartość do 500 znaków. Wartości są też puste, gdy numer pasuje do więcej niż jednego klienta.",
+        "listLabel": "Słownik zmiennych",
+        "origin": {
+          "tree": "z tego IVR",
+          "system": "systemowa",
+          "customer": "dane klienta",
+          "bot": "z bota"
+        },
+        "desc": {
+          "firstName": "Imię dzwoniącego klienta",
+          "lastName": "Nazwisko dzwoniącego klienta",
+          "phone": "Numer telefonu klienta",
+          "email": "Adres e-mail klienta",
+          "externalId": "Identyfikator klienta w systemie zewnętrznym",
+          "customField": "Własne pole klienta: dopisz klucz pola",
+          "transcript": "Tekst rozpoznany z wypowiedzi dzwoniącego",
+          "intent": "Intencja rozpoznana przez voicebota",
+          "confidence": "Pewność rozpoznania intencji",
+          "turnNumber": "Numer tury; ustawiany, gdy rozmowa z voicebotem trwa dłużej niż jedną turę",
+          "finalResponse": "Ostatnia odpowiedź voicebota, gdy kończy rozmowę bez eskalacji",
+          "botReason": "Powód zakończenia rozmowy z botem",
+          "botSummary": "Podsumowanie rozmowy z botem"
+        },
+        "count": "Liczba podpowiedzi: {{ count }}",
+        "tooLong": "Żadna zmienna nie zmieści się w limicie znaków pola.",
+        "example": "np. {{ names }}"
+      },
       "nodeConditionEquals": "równa się (=)",
       "nodeConditionNotEquals": "różna od (≠)",
       "nodeConditionStartsWith": "zaczyna się od",
@@ -1991,7 +2019,7 @@
         "ASR_NLU": {
           "badge": "ASR + NLU",
           "promptLabel": "Komunikat przed nagraniem",
-          "promptHint": "Czytany przed sygnałem, po którym rozmówca odpowiada. Puste: „Proszę mówić po sygnale.”. Zmienne ${...} nie są tu podstawiane.",
+          "promptHint": "Czytany przed sygnałem, po którym rozmówca odpowiada. Puste: „Proszę mówić po sygnale.”. Zmienne ${...} są zastępowane wartościami.",
           "queueHint": "Używana przy pustym wyjściu escalate. Bez wyboru: kolejka domyślna.",
           "next": "Rozmowa z botem zakończona bez eskalacji. Puste: kolejka domyślna.",
           "escalate": "Bot uznał, że potrzebny jest konsultant. Puste: kolejka węzła, a bez niej domyślna.",
@@ -2051,19 +2079,21 @@
           "duplicate_collected": "Ta nazwa jest już na liście.",
           "max_collected": "Można dodać najwyżej {{ max }} nazw.",
           "format_input": "Dozwolone są tylko litery a-z i A-Z, cyfry i _ (1-40 znaków).",
-          "forbidden_input": "Nazwa nie może zaczynać się od voicebot_, bot_, cc_ ani system__.",
+          "forbidden_input": "Nazwa nie może zaczynać się od voicebot_, bot_, customer_, cc_ ani system__.",
           "duplicate_input": "Ta nazwa jest już na liście.",
           "max_input": "Można dodać najwyżej {{ max }} nazw."
         },
         "warnOwnName": "Węzeł \"{{ id }}\": zmienna {{ name }} używa prefiksu danych bota. Ustawiona przed botem zablokuje dane bota o tej nazwie, ustawiona po bocie je nadpisze.",
         "warnUndeclared": "Węzeł \"{{ id }}\": odwołanie do {{ name }}, której nie deklaruje żaden węzeł Voicebot. Będzie pusta.",
+        "storedForbidden": "Tych zmiennych nie można przekazywać do bota: {{ names }}. Usuń je, inaczej drzewa nie da się zapisać.",
         "blockedTitle": "Nie można zapisać drzewa",
         "blockedDescription": "Popraw poniższe pola przed zapisem.",
         "saveError": {
           "bot_variables": "Węzeł \"{{ id }}\": nieprawidłowa lista danych zbieranych przez bota. Sprawdź nazwy i limit 20.",
           "bot_input_variables": "Węzeł \"{{ id }}\": nieprawidłowa lista danych przekazywanych do bota. Sprawdź nazwy i limit 20.",
           "compare_value": "Węzeł \"{{ id }}\": zmienna bot_* nie może być częścią wyrażenia regularnego.",
-          "pending": "Węzeł \"{{ id }}\": nazwa \"{{ name }}\" wpisana na liście danych bota nie została dodana. Dodaj ją lub wyczyść pole."
+          "pending": "Węzeł \"{{ id }}\": nazwa \"{{ name }}\" wpisana na liście danych bota nie została dodana. Dodaj ją lub wyczyść pole.",
+          "forbiddenInput": "Węzeł \"{{ id }}\": zmiennej \"{{ name }}\" nie można przekazać do bota. Usuń ją z listy."
         }
       }
     },

@@ -56,9 +56,13 @@
   gap: 6px;
 }
 
-.bot-list__input {
+.bot-list__field {
   flex: 1;
-  min-width: 0;
+}
+
+.bot-list__input {
+  box-sizing: border-box;
+  width: 100%;
   padding: 7px 10px;
   font-size: 0.8rem;
   color: var(--text-1);

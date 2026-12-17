@@ -31,14 +31,16 @@ import {
   VoicebotMode,
 } from '../../../models/ivr.model';
 import { BotNameListComponent } from './bot-name-list.component';
+import { treeEntries, VariableEntry, variableDictionary } from './variable-dictionary';
+import { VariableSuggestComponent } from './variable-suggest.component';
 import {
   BOT_PREFIX,
   BotListKind,
   botNameError,
+  isForbiddenInput,
   botProvidedVariables,
   botReferences,
   treeVariables,
-  unique,
   usesBotDataAsRegex,
 } from './bot-variables';
 
@@ -59,12 +61,18 @@ interface DragState {
 
 const NODE_WIDTH = 200;
 const NODE_HEIGHT_BASE = 80;
-const VAR_FIELD_IDS = { prompt: 'prompt', value: 'setval', compare_value: 'ifcmp' } as const;
 
 @Component({
   selector: 'app-ivr-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoModule, FormsModule, SlicePipe, DecimalPipe, BotNameListComponent],
+  imports: [
+    TranslocoModule,
+    FormsModule,
+    SlicePipe,
+    DecimalPipe,
+    BotNameListComponent,
+    VariableSuggestComponent,
+  ],
   templateUrl: './ivr-editor.component.html',
   styleUrl: './ivr-editor.component.scss',
 })
@@ -162,35 +170,43 @@ export class IvrEditorComponent implements OnInit {
     return JSON.stringify(api, null, 2);
   });
 
-  readonly availableVariables = computed<string[]>(() => {
-    const nodes = this.definition().nodes;
-    const bot = this.voicebotMode() === 'ELEVENLABS_AGENT' ? botProvidedVariables(nodes) : [];
-    return unique([...treeVariables(nodes), ...bot]);
-  });
+  /** The one dictionary of variables a node can read. */
+  readonly availableVariables = computed<VariableEntry[]>(() =>
+    variableDictionary(this.definition().nodes, this.voicebotMode()),
+  );
 
-  /** Bot data is never accepted as a regular expression, so it is not offered for one. */
-  readonly compareVariables = computed<string[]>(() =>
+  /** Bot and customer data never work as a regular expression, so they are not offered for one. */
+  readonly compareVariables = computed<VariableEntry[]>(() =>
     this.selectedNode()?.operator === 'MATCHES_REGEX'
-      ? this.availableVariables().filter((v) => !v.startsWith(BOT_PREFIX))
+      ? this.availableVariables().filter(
+          (v) => v.origin !== 'customer' && !v.name.startsWith(BOT_PREFIX),
+        )
       : this.availableVariables(),
   );
 
-  /** Tree variables that may still be added to `bot_input_variables` of the selected node. */
-  readonly inputSuggestions = computed<string[]>(() => {
-    const selected = this.selectedNode()?.bot_input_variables ?? [];
-    return treeVariables(this.definition().nodes).filter(
-      (name) => !selected.includes(name) && botNameError('input', name, []) === null,
-    );
+  /** For fields that write a variable: names set by the other nodes, not the one being typed. */
+  readonly writableVariables = computed<VariableEntry[]>(() => {
+    const id = this.selectedNodeId();
+    return treeEntries(this.definition().nodes.filter((n) => n.node_id !== id));
   });
 
-  readonly showVarDropdown = signal(false);
-  readonly varDropdownField = signal<'prompt' | 'value' | 'compare_value' | null>(null);
+  /** Variables that may still be added to `bot_input_variables` of the selected node. */
+  readonly inputSuggestions = computed<VariableEntry[]>(() => {
+    const selected = this.selectedNode()?.bot_input_variables ?? [];
+    return treeEntries(this.definition().nodes).filter(
+      (v) => !selected.includes(v.name) && botNameError('input', v.name, []) === null,
+    );
+  });
 
   readonly nodeLabels = IVR_NODE_LABELS;
   readonly voicebotOutputs = ['next', 'escalate', 'fallback'] as const;
   /** Kept out of the translations: Transloco would read the braces as its own parameter. */
   readonly botPromptExample = '{{bot_<key>}}, {{bot_reason}}, {{bot_summary}}';
   readonly inputPromptExample = '{{ivr_<name>}}';
+
+  hasForbiddenInput(node: IvrNodeUI): boolean {
+    return !!node.bot_input_variables?.some(isForbiddenInput);
+  }
 
   getNodeLabel(type: IvrNodeType): string {
     return this.transloco.translate(IVR_NODE_LABELS[type]);
@@ -331,7 +347,16 @@ export class IvrEditorComponent implements OnInit {
     const regex = def.nodes
       .filter(usesBotDataAsRegex)
       .map((n) => this.fieldError(n.node_id, 'compare_value'));
-    return [...pending, ...regex];
+    // Stored before the rule existed: the backend refuses the whole tree
+    const forbidden = def.nodes.flatMap((n) =>
+      (n.bot_input_variables ?? []).filter(isForbiddenInput).map((name) =>
+        this.transloco.translate('supervisor.ivr.botData.saveError.forbiddenInput', {
+          id: n.node_id,
+          name,
+        }),
+      ),
+    );
+    return [...pending, ...regex, ...forbidden];
   }
 
   /** Saving would drop these silently. */
@@ -1034,67 +1059,6 @@ export class IvrEditorComponent implements OnInit {
   isConnectingFromOption(nodeId: string, optionKey: string): boolean {
     const cf = this.connectingFrom();
     return cf?.nodeId === nodeId && cf?.optionKey === optionKey;
-  }
-
-  // ─── Variable autocomplete ──────────────────────────────────────────────────
-
-  onVarFieldInput(event: Event, field: 'prompt' | 'value' | 'compare_value'): void {
-    const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
-    const prop = field as keyof IvrNodeUI;
-    this.updateSelectedNodeProp(prop, value);
-    const lastChar = value.slice(-1);
-    const lastTwo = value.slice(-2);
-    if (lastChar === '$' || lastTwo === '${') {
-      this.varDropdownField.set(field);
-      this.showVarDropdown.set(true);
-    } else {
-      this.showVarDropdown.set(false);
-    }
-  }
-
-  insertVariable(varName: string, field: 'prompt' | 'value' | 'compare_value'): void {
-    const node = this.selectedNode();
-    if (!node) return;
-    const current = String((node[field as keyof IvrNodeUI] as string | undefined) ?? '');
-    let base = current;
-    if (base.endsWith('${')) {
-      base = base.slice(0, -2);
-    } else if (base.endsWith('$')) {
-      base = base.slice(0, -1);
-    }
-    const inserted = base + '${' + varName + '}';
-    this.updateSelectedNodeProp(field as keyof IvrNodeUI, inserted);
-    this.showVarDropdown.set(false);
-    this.varDropdownField.set(null);
-    document.getElementById(`${VAR_FIELD_IDS[field]}-${node.node_id}`)?.focus();
-  }
-
-  /** Keeps the suggestions open while focus moves between the field and the list. */
-  onVarFocusOut(event: FocusEvent): void {
-    const wrap = event.currentTarget as HTMLElement;
-    if (!wrap.contains(event.relatedTarget as Node | null)) {
-      this.showVarDropdown.set(false);
-    }
-  }
-
-  /** Arrow down enters the list, arrows move in it, Escape returns to the field. */
-  onVarKeydown(event: KeyboardEvent): void {
-    if (!this.showVarDropdown()) return;
-    const wrap = event.currentTarget as HTMLElement;
-    const field = wrap.querySelector<HTMLElement>('input, textarea');
-    const items = Array.from(wrap.querySelectorAll<HTMLElement>('.var-dropdown__item'));
-    const index = items.indexOf(event.target as HTMLElement);
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      field?.focus();
-      this.showVarDropdown.set(false);
-    } else if (event.key === 'ArrowDown' && items.length) {
-      event.preventDefault();
-      items[Math.min(index + 1, items.length - 1)].focus();
-    } else if (event.key === 'ArrowUp' && index >= 0) {
-      event.preventDefault();
-      (index === 0 ? field : items[index - 1])?.focus();
-    }
   }
 
   // ─── Utils ───────────────────────────────────────────────────────────────────

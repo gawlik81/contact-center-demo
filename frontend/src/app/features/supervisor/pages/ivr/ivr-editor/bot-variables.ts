@@ -3,15 +3,23 @@ import { IvrNodeUI } from '../../../models/ivr.model';
 /** Rules of the backend for the VOICEBOT node lists (`BotIvrVariables.java`). */
 export const BOT_PREFIX = 'bot_';
 export const BOT_MAX_NAMES = 20;
+/** `customer_custom_<key>`: a custom field of the calling customer. */
+export const CUSTOM_FIELD_PREFIX = 'customer_custom_';
 const COLLECTED_KEY = /^[a-z0-9_]{1,40}$/;
 const INPUT_NAME = /^[A-Za-z0-9_]{1,40}$/;
 const RESERVED_KEYS = ['reason', 'summary'];
-const FORBIDDEN_INPUT_PREFIXES = ['voicebot_', BOT_PREFIX, 'cc_', 'system__'];
+const FORBIDDEN_INPUT_PREFIXES = ['voicebot_', BOT_PREFIX, 'customer_', 'cc_', 'system__'];
 
 /** `collected` = `bot_variables`, `input` = `bot_input_variables`. */
 export type BotListKind = 'collected' | 'input';
 
 export type BotNameError = 'format' | 'reserved' | 'botPrefix' | 'forbidden' | 'duplicate' | 'max';
+
+/** Names that must never be sent to the bot provider (`bot_input_variables`). */
+export function isForbiddenInput(name: string): boolean {
+  const lower = name.toLowerCase();
+  return FORBIDDEN_INPUT_PREFIXES.some((p) => lower.startsWith(p));
+}
 
 export function botNameError(
   kind: BotListKind,
@@ -23,7 +31,7 @@ export function botNameError(
     if (RESERVED_KEYS.includes(name)) return 'reserved';
     // Stricter than the backend, which would accept it and create "bot_bot_<key>"
     if (name.startsWith(BOT_PREFIX)) return 'botPrefix';
-  } else if (FORBIDDEN_INPUT_PREFIXES.some((p) => name.toLowerCase().startsWith(p))) {
+  } else if (isForbiddenInput(name)) {
     return 'forbidden';
   }
   if (existing.includes(name)) return 'duplicate';

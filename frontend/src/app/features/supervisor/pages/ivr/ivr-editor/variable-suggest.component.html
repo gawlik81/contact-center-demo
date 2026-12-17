@@ -1,0 +1,42 @@
+<ng-content />
+@if (open()) {
+  <div
+    #menu
+    class="menu"
+    popover="manual"
+    role="listbox"
+    [id]="listId"
+    [attr.aria-label]="'supervisor.ivr.variables.listLabel' | transloco"
+    (mousedown)="$event.preventDefault()"
+  >
+    @for (entry of matches(); track entry.name) {
+      <!-- Focus stays in the field, which handles the keys (aria-activedescendant) -->
+      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+      <div
+        class="option"
+        role="option"
+        [id]="listId + '-' + $index"
+        [class.option--active]="$index === active()"
+        [attr.aria-selected]="$index === active()"
+        (mousemove)="active.set($index)"
+        (click)="pick(entry)"
+      >
+        <span class="option__head">
+          <code class="option__name">{{ display(entry) }}</code>
+          <span class="option__origin">{{ 'supervisor.ivr.variables.origin.' + entry.origin | transloco }}</span>
+        </span>
+        @if (entry.description) {
+          <span class="option__desc">{{ 'supervisor.ivr.variables.desc.' + entry.description | transloco }}</span>
+        }
+      </div>
+    }
+    @if (tooLong()) {
+      <p class="menu__note">{{ 'supervisor.ivr.variables.tooLong' | transloco }}</p>
+    }
+  </div>
+}
+<span class="status" role="status">
+  @if (open()) {
+    {{ 'supervisor.ivr.variables.count' | transloco: { count: matches().length } }}
+  }
+</span>

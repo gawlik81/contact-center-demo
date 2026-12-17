@@ -1954,7 +1954,35 @@
       "nodeSetValue": "Wert",
       "nodeSetValuePlaceholder": "Wert oder ${andere_variable}",
       "nodeSetValueHint": "Sie können ${variablenname} verwenden, um einen Sitzungswert einzufügen.",
-      "varHint": "Tippen Sie $, um eine Variable aus dem Fluss einzufügen",
+      "varHint": "Tippen Sie $, um eine Variable aus dem Verzeichnis einzufügen",
+      "variables": {
+        "customFieldsHint": "Zusatzfelder des Kunden: ${customer_custom_<schlüssel>}, z. B. ${customer_custom_segment}. Schlüssel genau wie gespeichert (Groß-/Kleinschreibung zählt), nur einfache Werte; leer, wenn Kunde oder Feld fehlt. Höchstens 50 Felder, je Wert bis 500 Zeichen. Die Werte sind auch leer, wenn die Nummer zu mehr als einem Kunden passt.",
+        "listLabel": "Variablenverzeichnis",
+        "origin": {
+          "tree": "aus diesem IVR",
+          "system": "System",
+          "customer": "Kundendaten",
+          "bot": "vom Bot"
+        },
+        "desc": {
+          "firstName": "Vorname des anrufenden Kunden",
+          "lastName": "Nachname des anrufenden Kunden",
+          "phone": "Telefonnummer des Kunden",
+          "email": "E-Mail-Adresse des Kunden",
+          "externalId": "Kundenkennung im externen System",
+          "customField": "Eigenes Kundenfeld: Feldschlüssel ergänzen",
+          "transcript": "Erkannter Text der Anruferäußerung",
+          "intent": "Vom Voicebot erkannte Absicht",
+          "confidence": "Konfidenz der erkannten Absicht",
+          "turnNumber": "Nummer der Runde; gesetzt, wenn der Voicebot-Dialog mehr als eine Runde dauert",
+          "finalResponse": "Letzte Antwort des Voicebots, wenn er den Dialog ohne Eskalation beendet",
+          "botReason": "Warum das Bot-Gespräch endete",
+          "botSummary": "Zusammenfassung des Bot-Gesprächs"
+        },
+        "count": "Vorschläge: {{ count }}",
+        "tooLong": "Keine Variable passt in das Zeichenlimit dieses Feldes.",
+        "example": "z. B. {{ names }}"
+      },
       "nodeConditionEquals": "gleich (=)",
       "nodeConditionNotEquals": "ungleich (≠)",
       "nodeConditionStartsWith": "beginnt mit",
@@ -1984,7 +2012,7 @@
         "ASR_NLU": {
           "badge": "ASR + NLU",
           "promptLabel": "Ansage vor der Aufnahme",
-          "promptHint": "Wird vor dem Signalton vorgelesen, danach antwortet der Anrufer. Leer: Standardaufforderung zum Sprechen (auf Polnisch). Variablen ${...} werden hier nicht ersetzt.",
+          "promptHint": "Wird vor dem Signalton vorgelesen, danach antwortet der Anrufer. Leer: Standardaufforderung zum Sprechen (auf Polnisch). Variablen ${...} werden durch ihre Werte ersetzt.",
           "queueHint": "Wird bei leerem Ausgang escalate verwendet. Ohne Auswahl: Standardwarteschlange.",
           "next": "Gespräch ohne Eskalation beendet. Leer: Standardwarteschlange.",
           "escalate": "Der Bot hält einen Mitarbeiter für nötig. Leer: Warteschlange des Knotens, sonst die Standardwarteschlange.",
@@ -2051,19 +2079,21 @@
           "duplicate_collected": "Dieser Name steht bereits in der Liste.",
           "max_collected": "Höchstens {{ max }} Namen sind möglich.",
           "format_input": "Erlaubt sind nur Buchstaben a-z und A-Z, Ziffern und _ (1-40 Zeichen).",
-          "forbidden_input": "Der Name darf nicht mit voicebot_, bot_, cc_ oder system__ beginnen.",
+          "forbidden_input": "Der Name darf nicht mit voicebot_, bot_, customer_, cc_ oder system__ beginnen.",
           "duplicate_input": "Dieser Name steht bereits in der Liste.",
           "max_input": "Höchstens {{ max }} Namen sind möglich."
         },
         "warnOwnName": "Knoten \"{{ id }}\": Die Variable {{ name }} nutzt das Präfix der Bot-Daten. Vor dem Bot gesetzt blockiert sie die Bot-Daten dieses Namens, danach gesetzt überschreibt sie sie.",
         "warnUndeclared": "Knoten \"{{ id }}\": liest {{ name }}, das kein Voicebot-Knoten deklariert. Der Wert bleibt leer.",
+        "storedForbidden": "Diese Variablen dürfen nicht an den Bot übergeben werden: {{ names }}. Entfernen Sie sie, sonst kann der Baum nicht gespeichert werden.",
         "blockedTitle": "Der Baum kann nicht gespeichert werden",
         "blockedDescription": "Korrigieren Sie vor dem Speichern die folgenden Felder.",
         "saveError": {
           "bot_variables": "Knoten \"{{ id }}\": Die Liste der vom Bot erfassten Daten ist ungültig. Prüfen Sie die Namen und das Limit von 20.",
           "bot_input_variables": "Knoten \"{{ id }}\": Die Liste der an den Bot übergebenen Daten ist ungültig. Prüfen Sie die Namen und das Limit von 20.",
           "compare_value": "Knoten \"{{ id }}\": Eine bot_*-Variable darf nicht Teil eines regulären Ausdrucks sein.",
-          "pending": "Knoten \"{{ id }}\": Der in eine Bot-Datenliste eingegebene Name \"{{ name }}\" wurde nicht hinzugefügt. Fügen Sie ihn hinzu oder leeren Sie das Feld."
+          "pending": "Knoten \"{{ id }}\": Der in eine Bot-Datenliste eingegebene Name \"{{ name }}\" wurde nicht hinzugefügt. Fügen Sie ihn hinzu oder leeren Sie das Feld.",
+          "forbiddenInput": "Knoten \"{{ id }}\": Die Variable \"{{ name }}\" darf nicht an den Bot übergeben werden. Entfernen Sie sie aus der Liste."
         }
       }
     },

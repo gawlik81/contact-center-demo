@@ -430,6 +430,16 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       try {
         call = creator.create(restClient);
       }
+      catch (ApiException e) {
+        // BE-311: the SDK reports a network failure (timeout, reset) as an ApiException without code / status.
+        // That is NOT a rejection by Twilio: treat it as a lost create() response (unknown outcome, no redial).
+        if (!TwilioErrors.isNetworkError(e)) {
+          throw e;
+        }
+        call = recoverCallAfterLostCreate(tenantId, to, twilioFrom, createStartedAt,
+            new ApiConnectionException(e.getMessage(), e));
+        adopted = true;
+      }
       catch (ApiConnectionException e) {
         // BE-232: the response was lost (timeout / connection reset) - Twilio may have created the call. Recover it
         // by lookup instead of failing: failing makes the caller redial = a second call to the customer.
@@ -645,7 +655,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       Call.updater(callSid).setTwiml(new Twiml(twiml)).update(client);
     }
     catch (RuntimeException e) {
-      if (certainlyNotApplied(e)) {
+      if (TwilioErrors.certainlyNotApplied(e)) {
         throw new TelephonyException(callSid, "Twilio nie przekierowało połączenia: " + e.getMessage(), e);
       }
       throw new CallStateUnknownException(callSid,
@@ -661,7 +671,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
       return status == Call.Status.QUEUED || status == Call.Status.RINGING || status == Call.Status.IN_PROGRESS;
     }
     catch (ApiException e) {
-      if (e.getStatusCode() != null && e.getStatusCode() == 404) {
+      if (Integer.valueOf(404).equals(e.getStatusCode())) {
         return false;
       }
       throw new TelephonyException(callSid, "Nie można odczytać stanu połączenia: " + e.getMessage(), e);
@@ -690,15 +700,22 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     }
   }
 
-  /** True when Twilio answered with 4xx or the request never reached it. */
-  private static boolean certainlyNotApplied(RuntimeException e) {
-    if (e instanceof ApiException api && api.getStatusCode() != null) {
-      return api.getStatusCode() >= 400 && api.getStatusCode() < 500;
+  /**
+   * Sets the call to COMPLETED. The update is idempotent, so a network failure (no answer at all) is retried once.
+   * A second network failure is rethrown for the caller to classify.
+   */
+  private void completeCallRetryingOnNetworkError(String callSid, UUID tenantId) {
+    try {
+      Call.updater(callSid).setStatus(Call.UpdateStatus.COMPLETED).update(resolveRestClient(tenantId));
     }
-    Throwable cause = e.getCause();
-    return cause instanceof java.net.ConnectException
-        || cause instanceof java.net.UnknownHostException
-        || cause instanceof org.apache.http.conn.ConnectTimeoutException;
+    catch (ApiException | ApiConnectionException e) {
+      // ApiConnectionException (SDK: no response at all) bypasses "catch ApiException" in callers
+      if (e instanceof ApiException api && !TwilioErrors.isNetworkError(api)) {
+        throw api;
+      }
+      log.warn("[TwilioAdapter] Błąd sieci przy rozłączaniu {} - ponawiam raz: {}", callSid, e.getMessage());
+      Call.updater(callSid).setStatus(Call.UpdateStatus.COMPLETED).update(resolveRestClient(tenantId));
+    }
   }
 
   /**
@@ -1064,16 +1081,27 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
     log.info("[TwilioAdapter] Rozłączam połączenie: callId={}, twilioCallSid={}, tenant={}", callId, twilioCallSid, session.getTenantId());
 
     try {
-      Call.updater(twilioCallSid)
-          .setStatus(Call.UpdateStatus.COMPLETED)
-          .update(resolveRestClient(session.getTenantId()));
-
+      completeCallRetryingOnNetworkError(twilioCallSid, session.getTenantId());
+    }
+    catch (ApiConnectionException e) {
+      log.error("[TwilioAdapter] hangupCall: brak odpowiedzi Twilio po ponowieniu: callId={}, twilioCallSid={}, "
+          + "message={}", callId, twilioCallSid, e.getMessage(), e);
+      throw new CallStateUnknownException(callId,
+          "Twilio nie odpowiedziało na rozłączenie połączenia: " + e.getMessage(), e);
     }
     catch (ApiException e) {
       // Status 20404 = call already completed – traktuj idempotentnie
-      if (e.getCode() == 20404 || e.getStatusCode() == 404) {
+      if (TwilioErrors.isNotFound(e)) {
         log.debug("[TwilioAdapter] Połączenie {} już zakończone po stronie Twilio ({})",
             twilioCallSid, e.getCode());
+      }
+      else if (TwilioErrors.isNetworkError(e)) {
+        // BE-311: Twilio never answered (twice): the call may still be live. Distinct type so the caller does not
+        // report success; the session stays untouched (not ENDED).
+        log.error("[TwilioAdapter] hangupCall: brak odpowiedzi Twilio po ponowieniu: callId={}, twilioCallSid={}, "
+            + "message={}", callId, twilioCallSid, e.getMessage(), e);
+        throw new CallStateUnknownException(callId,
+            "Twilio nie odpowiedziało na rozłączenie połączenia: " + e.getMessage(), e);
       }
       else {
         log.error("[TwilioAdapter] Błąd Twilio API przy hangupCall: callId={}, twilioCallSid={}, code={}, message={}",
@@ -1095,7 +1123,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         log.info("[TwilioAdapter] Noga agenta rozłączona: agentCallSid={}, contactId={}",
             agentCallSid, session.getContactId());
       } catch (ApiException e) {
-        if (e.getCode() == 20404 || e.getStatusCode() == 404) {
+        if (TwilioErrors.isNotFound(e)) {
           log.debug("[TwilioAdapter] Noga agenta {} już zakończona ({})", agentCallSid, e.getCode());
         } else {
           log.warn("[TwilioAdapter] Błąd przy rozłączeniu nogi agenta: agentCallSid={}, code={}, msg={}",
@@ -2054,7 +2082,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
             .update(client);
         log.info("[TwilioAdapter] Bridge: noga Agent1 zakończona: agentCallSid1={}", agentCallSid1);
       } catch (ApiException e) {
-        if (e.getCode() == 20404 || e.getStatusCode() == 404) {
+        if (TwilioErrors.isNotFound(e)) {
           log.debug("[TwilioAdapter] Bridge: noga Agent1 już zakończona (404 ignorowane): agentCallSid1={}",
               agentCallSid1);
         } else {
@@ -2400,7 +2428,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
           log.info("[TwilioAdapter] Noga agenta anulowana po rozłączeniu klienta: " +
                    "agentCallSid={}, callSid={}", existing.getAgentCallSid(), callSid);
         } catch (ApiException e) {
-          if (e.getCode() == 20404 || e.getStatusCode() == 404) {
+          if (TwilioErrors.isNotFound(e)) {
             log.debug("[TwilioAdapter] Noga agenta już zakończona (idempotentne): " +
                       "agentCallSid={}, code={}", existing.getAgentCallSid(), e.getCode());
           } else {

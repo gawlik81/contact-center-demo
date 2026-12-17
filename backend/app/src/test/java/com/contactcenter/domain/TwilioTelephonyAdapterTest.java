@@ -1546,4 +1546,273 @@ class TwilioTelephonyAdapterTest {
             assertThat(adapter.getSession(CALL_SID).orElseThrow().getContactId()).isNull();
         }
     }
+
+    // =========================================================================
+    // BE-311 - network error = ApiException without code / statusCode (no NPE)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-311: blad sieciowy (ApiException bez code/statusCode) nie rzuca NPE")
+    class NetworkErrorWithoutCode {
+
+        private static final String CALL_SID_2 = "CB9876543210fedcba9876543210fedcba";
+        private static final String AGENT2_CALL_SID = "CAagent2234567890abcdef1234567890";
+
+        private ApiException networkError() {
+            ApiException e = new ApiException("Read timed out", new java.net.SocketTimeoutException("Read timed out"));
+            assertThat(e.getCode()).isNull();
+            assertThat(e.getStatusCode()).isNull();
+            return e;
+        }
+
+        private CallUpdater updaterThrowing(RuntimeException ex) {
+            CallUpdater updater = mock(CallUpdater.class);
+            when(updater.setStatus(any())).thenReturn(updater);
+            when(updater.setTwiml(any(Twiml.class))).thenReturn(updater);
+            when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenThrow(ex);
+            return updater;
+        }
+
+        private CallUpdater updaterOk() {
+            CallUpdater updater = mock(CallUpdater.class);
+            when(updater.setStatus(any())).thenReturn(updater);
+            when(updater.setTwiml(any(Twiml.class))).thenReturn(updater);
+            when(updater.update(any(com.twilio.http.TwilioRestClient.class))).thenReturn(mock(Call.class));
+            return updater;
+        }
+
+        private CallSession activeSession(String callId, String agentCallSid) {
+            return CallSession.builder()
+                    .callId(callId)
+                    .tenantId(TENANT_ID)
+                    .from(FROM)
+                    .to(TO)
+                    .status(CallSession.CallStatus.ACTIVE)
+                    .contactId(UUID.randomUUID())
+                    .agentCallSid(agentCallSid)
+                    .customerCallSid(callId)
+                    .startedAt(java.time.Instant.now())
+                    .answeredAt(java.time.Instant.now())
+                    .build();
+        }
+
+        @Test
+        @DisplayName("hangupCall: siec padla dwa razy przy rozlaczaniu nogi klienta -> CallStateUnknownException (nie NPE), sesja nadal ACTIVE")
+        void hangupCustomerLegNetworkErrorTwiceIsStateUnknown() {
+            putSessionIntoRedis(activeSession(CALL_SID, AGENT_CALL_SID));
+
+            CallUpdater failing = updaterThrowing(networkError());
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                mockedCall.when(() -> Call.updater(CALL_SID)).thenReturn(failing);
+
+                assertThatThrownBy(() -> adapter.hangupCall(CALL_SID))
+                        .isInstanceOf(TelephonyAdapter.CallStateUnknownException.class);
+            }
+            // retried once (2 attempts), session left untouched: the call may still be live
+            verify(failing, org.mockito.Mockito.times(2)).update(any(com.twilio.http.TwilioRestClient.class));
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.ACTIVE);
+            verify(eventPublisher, never()).publishHangup(anyString(), any(), any(), any(), anyString(), anyString(),
+                    anyString());
+        }
+
+        @Test
+        @DisplayName("hangupCall: siec padla przy rozlaczaniu nogi agenta -> brak wyjatku, sesja ENDED")
+        void hangupAgentLegNetworkErrorIsSwallowed() {
+            putSessionIntoRedis(activeSession(CALL_SID, AGENT_CALL_SID));
+
+            CallUpdater ok = updaterOk();
+            CallUpdater failing = updaterThrowing(networkError());
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                mockedCall.when(() -> Call.updater(CALL_SID)).thenReturn(ok);
+                mockedCall.when(() -> Call.updater(AGENT_CALL_SID)).thenReturn(failing);
+
+                assertThatNoException().isThrownBy(() -> adapter.hangupCall(CALL_SID));
+            }
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.ENDED);
+        }
+
+        @Test
+        @DisplayName("handleWebhookStatusUpdate(completed): siec padla przy anulowaniu nogi agenta -> brak wyjatku, CALL_HANGUP opublikowany")
+        void webhookHangupAgentLegNetworkErrorIsSwallowed() {
+            putSessionIntoRedis(activeSession(CALL_SID, AGENT_CALL_SID));
+
+            CallUpdater failing = updaterThrowing(networkError());
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                mockedCall.when(() -> Call.updater(AGENT_CALL_SID)).thenReturn(failing);
+
+                assertThatNoException().isThrownBy(() ->
+                        adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "completed", TENANT_ID, "inbound"));
+            }
+            verify(eventPublisher).publishHangup(eq(CALL_SID), any(), eq(TENANT_ID), any(), eq(FROM), eq(TO),
+                    eq("completed"));
+        }
+
+        @Test
+        @DisplayName("bridgeCalls: siec padla przy konczeniu nogi Agent1 -> brak wyjatku, sesja1 TRANSFERRED")
+        void bridgeAgent1LegNetworkErrorIsSwallowed() {
+            adapter.registerIncomingCall(CALL_SID, FROM, TO, TENANT_ID, UUID.randomUUID());
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "in-progress", TENANT_ID, "inbound");
+            CallSession s1 = adapter.getCallSession(CALL_SID).withAgentCallSid(AGENT_CALL_SID);
+            putSessionIntoRedis(s1);
+            adapter.handleWebhookStatusUpdate(CALL_SID_2, TO, "+48111222333", "in-progress", TENANT_ID, "inbound");
+
+            CallUpdater ok = updaterOk();
+            CallUpdater failing = updaterThrowing(networkError());
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                mockedCall.when(() -> Call.updater(anyString())).thenReturn(ok);
+                mockedCall.when(() -> Call.updater(AGENT_CALL_SID)).thenReturn(failing);
+
+                assertThatNoException().isThrownBy(
+                        () -> adapter.bridgeCalls(CALL_SID, CALL_SID_2, UUID.randomUUID()));
+            }
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.TRANSFERRED);
+        }
+
+        @Test
+        @DisplayName("hangupCall: siec padla raz, ponowienie OK -> brak wyjatku, sesja ENDED")
+        void hangupCustomerLegRetriesOnceOnNetworkError() {
+            putSessionIntoRedis(activeSession(CALL_SID, AGENT_CALL_SID));
+            CallUpdater flaky = mock(CallUpdater.class);
+            when(flaky.setStatus(any())).thenReturn(flaky);
+            when(flaky.update(any(com.twilio.http.TwilioRestClient.class)))
+                    .thenThrow(networkError()).thenReturn(mock(Call.class));
+            CallUpdater ok = updaterOk();
+
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                mockedCall.when(() -> Call.updater(CALL_SID)).thenReturn(flaky);
+                mockedCall.when(() -> Call.updater(AGENT_CALL_SID)).thenReturn(ok);
+
+                assertThatNoException().isThrownBy(() -> adapter.hangupCall(CALL_SID));
+            }
+            verify(flaky, org.mockito.Mockito.times(2)).update(any(com.twilio.http.TwilioRestClient.class));
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.ENDED);
+        }
+
+        @Test
+        @DisplayName("hangupCall: ApiConnectionException (omija catch ApiException) dwa razy -> CallStateUnknownException, sesja ACTIVE")
+        void hangupCustomerLegApiConnectionExceptionIsStateUnknown() {
+            putSessionIntoRedis(activeSession(CALL_SID, AGENT_CALL_SID));
+            CallUpdater failing = updaterThrowing(new com.twilio.exception.ApiConnectionException("no response"));
+
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                mockedCall.when(() -> Call.updater(CALL_SID)).thenReturn(failing);
+
+                assertThatThrownBy(() -> adapter.hangupCall(CALL_SID))
+                        .isInstanceOf(TelephonyAdapter.CallStateUnknownException.class)
+                        .hasCauseInstanceOf(com.twilio.exception.ApiConnectionException.class);
+            }
+            verify(failing, org.mockito.Mockito.times(2)).update(any(com.twilio.http.TwilioRestClient.class));
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.ACTIVE);
+        }
+
+        @Test
+        @DisplayName("hangupCall: ApiConnectionException raz, ponowienie OK -> sesja ENDED")
+        void hangupCustomerLegApiConnectionExceptionRetrySucceeds() {
+            putSessionIntoRedis(activeSession(CALL_SID, AGENT_CALL_SID));
+            CallUpdater flaky = mock(CallUpdater.class);
+            when(flaky.setStatus(any())).thenReturn(flaky);
+            when(flaky.update(any(com.twilio.http.TwilioRestClient.class)))
+                    .thenThrow(new com.twilio.exception.ApiConnectionException("no response"))
+                    .thenReturn(mock(Call.class));
+            CallUpdater ok = updaterOk();
+
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                mockedCall.when(() -> Call.updater(CALL_SID)).thenReturn(flaky);
+                mockedCall.when(() -> Call.updater(AGENT_CALL_SID)).thenReturn(ok);
+
+                assertThatNoException().isThrownBy(() -> adapter.hangupCall(CALL_SID));
+            }
+            assertThat(adapter.getCallSession(CALL_SID).getStatus()).isEqualTo(CallSession.CallStatus.ENDED);
+        }
+
+        @Test
+        @DisplayName("isCallLive: siec padla -> TelephonyException (nie NPE, nie 'false')")
+        void isCallLiveNetworkErrorIsTelephonyException() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                var fetcher = mock(com.twilio.rest.api.v2010.account.CallFetcher.class);
+                when(fetcher.fetch(any(com.twilio.http.TwilioRestClient.class))).thenThrow(networkError());
+                mockedCall.when(() -> Call.fetcher(CALL_SID)).thenReturn(fetcher);
+
+                assertThatThrownBy(() -> adapter.isCallLive(TENANT_ID, CALL_SID))
+                        .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
+
+        @Test
+        @DisplayName("initiateCall (BE-238): ApiException z bledu sieci = wynik NIEZNANY (nie TelephonyException), kontakt nie jest oznaczany ERROR")
+        void initiateCallNetworkErrorIsUnknownOutcome() {
+            io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+                    new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+            adapter.setLockSkipMetrics(new LockSkipMetrics(meters));
+            ApiException original = networkError();
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator creator = mock(CallCreator.class);
+                when(creator.setStatusCallback(any(java.net.URI.class))).thenReturn(creator);
+                when(creator.setStatusCallbackMethod(any())).thenReturn(creator);
+                when(creator.setStatusCallbackEvent(anyList())).thenReturn(creator);
+                when(creator.create(any(com.twilio.http.TwilioRestClient.class))).thenThrow(original);
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+                var reader = mock(com.twilio.rest.api.v2010.account.CallReader.class);
+                when(reader.setTo(any(com.twilio.type.PhoneNumber.class))).thenReturn(reader);
+                when(reader.setFrom(any(com.twilio.type.PhoneNumber.class))).thenReturn(reader);
+                when(reader.setPageSize(any(Long.class))).thenReturn(reader);
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class))).thenThrow(networkError());
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(com.twilio.exception.ApiConnectionException.class)
+                        .isNotInstanceOf(TelephonyAdapter.TelephonyException.class)
+                        .hasCause(original);
+            }
+            assertThat(meters.get("dialer.call_state_lost").tags("source", "adapter").counter().count())
+                    .isEqualTo(1.0);
+            verify(contactService, never()).updateContactStatusOnTelephonyEvent(any(), any(), eq("ERROR"), any());
+        }
+
+        @Test
+        @DisplayName("initiateCall: siec padla, ale polaczenie istnieje w Twilio -> przejete, bez wyjatku")
+        void initiateCallNetworkErrorWithExistingCallIsAdopted() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator creator = mock(CallCreator.class);
+                when(creator.setStatusCallback(any(java.net.URI.class))).thenReturn(creator);
+                when(creator.setStatusCallbackMethod(any())).thenReturn(creator);
+                when(creator.setStatusCallbackEvent(anyList())).thenReturn(creator);
+                when(creator.create(any(com.twilio.http.TwilioRestClient.class))).thenThrow(networkError());
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+                Call existing = mock(Call.class);
+                when(existing.getSid()).thenReturn(CALL_SID);
+                when(existing.getDateCreated()).thenReturn(java.time.ZonedDateTime.now());
+                @SuppressWarnings("unchecked")
+                com.twilio.base.Page<Call> page = mock(com.twilio.base.Page.class);
+                when(page.getRecords()).thenReturn(java.util.List.of(existing));
+                var reader = mock(com.twilio.rest.api.v2010.account.CallReader.class);
+                when(reader.setTo(any(com.twilio.type.PhoneNumber.class))).thenReturn(reader);
+                when(reader.setFrom(any(com.twilio.type.PhoneNumber.class))).thenReturn(reader);
+                when(reader.setPageSize(any(Long.class))).thenReturn(reader);
+                when(reader.firstPage(any(com.twilio.http.TwilioRestClient.class))).thenReturn(page);
+                mockedCall.when(Call::reader).thenReturn(reader);
+
+                CallSession session = adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null);
+
+                assertThat(session.getCallId()).isEqualTo(CALL_SID);
+            }
+        }
+
+        @Test
+        @DisplayName("initiateCall: prawdziwe odrzucenie (HTTP 4xx) nadal = TelephonyException")
+        void initiateCallRealRejectionStillTelephonyException() {
+            try (MockedStatic<Call> mockedCall = mockStatic(Call.class)) {
+                CallCreator creator = mock(CallCreator.class);
+                when(creator.setStatusCallback(any(java.net.URI.class))).thenReturn(creator);
+                when(creator.setStatusCallbackMethod(any())).thenReturn(creator);
+                when(creator.setStatusCallbackEvent(anyList())).thenReturn(creator);
+                when(creator.create(any(com.twilio.http.TwilioRestClient.class)))
+                        .thenThrow(new ApiException("Invalid number", 21211, null, 400, null));
+                mockedCall.when(() -> Call.creator(any(), any(), (Twiml) any())).thenReturn(creator);
+
+                assertThatThrownBy(() -> adapter.initiateCall(TENANT_ID, FROM, TO, AGENT_ID, null, null))
+                        .isInstanceOf(TelephonyAdapter.TelephonyException.class);
+            }
+        }
+    }
 }

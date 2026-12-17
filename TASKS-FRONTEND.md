@@ -60,8 +60,9 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 5 | 2 | 1 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 3 | 0 | 3 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 0 | 0 | 3 | — |
+| Bez epiku | Błędy z przeglądów: telefonia (softphone) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **178** | **2** | **28** | **1** | **209** |
+| **Razem** | | **178** | **2** | **29** | **1** | **210** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -161,6 +162,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 - FE-204 – Ekran „Bezpieczeństwo konta”: samodzielne włączenie MFA (Must Have, S–M) — ✅ (Zrobione 2026-12-16; zależy od FE-200 ✅, BE-347 ✅, BE-373 ✅)
 - FE-205 – Przycisk „Zresetuj MFA” przy użytkowniku w panelu administratora i panelu platformy (Must Have, S) — ✅ (Zrobione 2026-12-16; zależy od BE-373 ✅)
+
+**Bez epiku – Błędy z przeglądów: telefonia (softphone)**
+
+- FE-206 – Softphone: obsługa odpowiedzi 502 przy rozłączaniu i inicjowaniu połączenia (`TELEPHONY_UNAVAILABLE`, `CALL_OUTCOME_UNKNOWN`, `TWILIO_NO_RESPONSE`) (Should Have, S) — ⬜ (Do zrobienia; zależy od BE-311 ✅, FE-199)
 
 **Bez epiku – Integracje social: sekrety webhooka Meta**
 
@@ -9238,6 +9243,42 @@ Zakres:
 **Pozostałości:** (1) teksty `de` i `uk` bez przeglądu native speakera; (2) ręczny test na local-demo do wykonania przez właściciela.
 
 **Zależności po realizacji:** `Zależy od` BE-373 ✅; `Blokuje` brak; powiązane: FE-204 ✅.
+
+---
+
+### FE-206 – Softphone: obsługa odpowiedzi 502 przy rozłączaniu i inicjowaniu połączenia
+
+**Typ:** Bug / Feature (obsługa błędów)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-311 ✅ (nowe odpowiedzi 502), FE-199 (`CallUnloadGuardService`; ostrzeżenie przy zamknięciu karty)
+**Status:** ⬜ Do zrobienia (założony 2026-12-17 z code review BE-311, pozostałość nr 1)
+**Blokuje:** brak; powiązane: BE-311 ✅, BE-377
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden` na `frontend/src/app/` — `SoftphoneService`, panel rozmowy agenta)
+
+**Opis:** `SoftphoneService.hangupCall` optymistycznie ustawia stan ENDED i wysyła żądanie bez oczekiwania na odpowiedź, z `SKIP_ERROR_TOAST`, więc agent nie zobaczy błędu, a połączenie po stronie Twilio może pozostać aktywne. BE-311 wprowadził odpowiedzi 502: `TELEPHONY_UNAVAILABLE` (rozłączenie niepotwierdzone po jednym ponowieniu; sesja zostaje ACTIVE), `CALL_OUTCOME_UNKNOWN` (inicjowanie połączenia wychodzącego i ręczne wybieranie) oraz `TWILIO_NO_RESPONSE` (globalnie).
+
+**Zakres:**
+- `hangupCall`: nie „udawać” rozłączenia lokalnie, dopóki backend go nie potwierdził; przy `TELEPHONY_UNAVAILABLE` przywrócić widok aktywnego połączenia, pokazać komunikat (`role="alert"`) i przycisk „Spróbuj ponownie” (ponowienie rozłączenia);
+- `CALL_OUTCOME_UNKNOWN` (inicjowanie połączenia): komunikat, że połączenie mogło zostać nawiązane, oraz odświeżenie stanu (aktywne połączenia/kontakty agenta); bez automatycznego ponawiania wybierania;
+- `TWILIO_NO_RESPONSE`: ogólny komunikat o braku odpowiedzi operatora z możliwością ponowienia;
+- `CallUnloadGuardService` (FE-199): ostrzeżenie przy zamknięciu lub przeładowaniu karty nadal działa, gdy rozłączenie się nie powiodło (rozmowa pozostaje „aktywna” dla strażnika);
+- teksty `pl`, `en`, `de`, `uk`.
+
+**Kryteria akceptacji:**
+- [ ] 502 `TELEPHONY_UNAVAILABLE` przy rozłączaniu: połączenie zostaje widoczne jako aktywne, komunikat z `role="alert"`, działa ponowienie rozłączenia
+- [ ] sukces rozłączenia (204) nadal kończy połączenie jak dotąd; brak lokalnego ENDED przed potwierdzeniem backendu
+- [ ] 502 `CALL_OUTCOME_UNKNOWN`: komunikat „połączenie mogło zostać nawiązane” i odświeżenie stanu, brak automatycznego ponowienia
+- [ ] 502 `TWILIO_NO_RESPONSE`: czytelny komunikat, bez cichego połknięcia błędu
+- [ ] ostrzeżenie `beforeunload` z FE-199 działa po nieudanym rozłączeniu
+- [ ] teksty `pl`, `en`, `de`, `uk`; fokus i obsługa klawiatury przycisku ponowienia
+
+**Testy:** Vitest dla `SoftphoneService` i panelu rozmowy (każdy kod 502, ponowienie, 204, współpraca z `CallUnloadGuardService`); `npm run lint`, `format:check`, `npm run build`.
+
+**Nie wchodzi w zakres:** błędy transferu (BE-377).
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, `/verify`.
+**Zależności:** `Zależy od` BE-311 ✅, FE-199; `Blokuje` brak.
 
 ---
 

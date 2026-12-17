@@ -8960,3 +8960,81 @@ Ocena: **nie must-fix**, ale należy ujednolicić (should-fix, trywialne).
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — brak must-fix; usunięcie `assertSameTenant` jest zgodne z istniejącym wzorcem `save()` i chronione przez FORCE RLS, zalecane tylko ujednolicenie warunkowej kontroli tenanta.
+
+---
+
+## Review: BE-311 — 2026-12-17
+
+Zakres: `TwilioErrors` (nowy), `TwilioTelephonyAdapter` (hangupCall, bridgeCalls, handleWebhookStatusUpdate, isCallLive, initiateCall), `TwilioErrorsTest` (3), `TwilioTelephonyAdapterTest$NetworkErrorWithoutCode` (8). Testy celowane: `TwilioErrorsTest` 3/3, `TwilioTelephonyAdapterTest` 85/85 zielone (przebieg 2026-12-17).
+
+### 🐛 Bugs / Critical Issues
+- **AgentCallController.hangupCall:263-267 + TwilioTelephonyAdapter.hangupCall (noga klienta)** Zmiana z NPE na `TelephonyException` jest poprawna dla kontraktu adaptera, ale kontroler łapie `TelephonyException` i zawsze zwraca 204. Skutek dla konsultanta przy błędzie sieci: UI dostaje sukces, a połączenie w Twilio nadal trwa; sesja zostaje ACTIVE (wyjątek leci przed `saveSession(ENDED)`), noga agenta też nie jest rozłączana (kod jest za wyjątkiem). Przed zmianą był to 500 (NPE), czyli UI przynajmniej widziało błąd. Nie ma żadnego ponowienia (klient HTTP SDK nie ponawia, kontroler też nie). To jest dokładnie przypadek, w którym ponowienie ma sens (błąd przejściowy, operacja idempotentna: update COMPLETED). Opcje: jedno szybkie ponowienie w adapterze tylko dla `isNetworkError`, albo kontroler zwraca 502/503 dla błędu sieciowego zamiast 204. Przy okazji: ten sam wzorzec "połknij TelephonyException i zwróć 204" dotyczy każdego błędu Twilio, więc to nie jest regresja względem 4xx/5xx, ale to NPE-owa ścieżka była jedyną, gdzie błąd był widoczny.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **TwilioErrors.java:isNetworkError** Heurystyka `code == null && status == null` jest zgodna z SDK 10.9.1 (potwierdzone w bytecode: jedyne miejsce `new ApiException(msg, Throwable)` bez code/status to `NetworkHttpClient.makeRequest` po `IOException`; "Server Error, no content" w `CallCreator`/`CallUpdater` ma ustawiony status; `ApiException(RestException)` bierze code/status z JSON). Luka: `ApiException(RestException)` z ciałem błędu bez pól `code`/`status` (np. `{}` albo nietypowa odpowiedź proxy) da oba `null`, i taki błąd zostałby uznany za sieciowy (w `initiateCall` = wynik nieznany zamiast odrzucenia; ryzyko tylko "za ostrożnie", nie dubel połączenia). Dokładniejszy sygnał to `e.getCause() instanceof IOException` (SDK zawsze ustawia IOException jako cause). Sugestia: `code == null && status == null && cause instanceof IOException` (albo samo sprawdzenie cause). Uwaga: istniejący `certainlyNotApplied` (linia ~705) używa już cause (Connect/UnknownHost/ConnectTimeout), więc w klasie są teraz dwa różne sposoby klasyfikacji; warto zebrać je w `TwilioErrors`.
+
+### 🔧 Improvements & Suggestions
+- **TwilioTelephonyAdapter.initiateCall:433-441** Logika poprawna: `new ApiConnectionException(msg, e)` zachowuje oryginał jako cause (diagnostyka), `recoverCallAfterLostCreate` albo adoptuje (jedno dopasowanie, nie powiązane z kontaktem), albo rzuca `ApiConnectionException` i liczy `dialer.call_state_lost{source=adapter}`. Zewnętrzny `catch (ApiException)` (l. 491) go nie łapie (`ApiConnectionException` nie dziedziczy po `ApiException`), kontakt nie jest jeszcze utworzony w tym momencie (persist po create), więc "brak ERROR" jest prawdziwe, ale z konstrukcji. Dialer (`ProgressiveDialerServiceImpl:410`, `ScheduledCallbackExecutor:211`, `DialerController:829`) ma gałąź `RuntimeException` = wynik nieznany (BE-266), więc brak natychmiastowego redialu potwierdzony. Lookup po błędzie sieciowym jest bezpieczny: osobny klient z krótkimi timeoutami (3 s + 4 s), każdy błąd lookupu to `addSuppressed` + UNKNOWN, nigdy nie zastępuje wyjątku. Koszt: do ~7 s dodatkowo w wątku wołającego przy awarii sieci (jak w BE-232). Heurystyka adopcji (To/From + okno czasu) jest odziedziczona z BE-232, bez zmian.
+- **AgentCallController.initiateOutbound:118** Ad hoc połączenie konsultanta: `ApiConnectionException` (nieznany wynik) nie ma dedykowanej obsługi i trafi do ogólnego handlera (500), podczas gdy wcześniej błąd sieciowy dawał `TelephonyException` (w handlerze mapowany na 404 "sesja nie istnieje", co też było mylące). Sprawdzić, jaki komunikat widzi UI; sugestia: osobny handler 502/504 z komunikatem "stan połączenia nieznany, sprawdź przed ponowieniem". Nie blokuje.
+- **Metryki** `call_state_lost{adapter}` + `outcome_unknown{dialer}` liczą to samo zdarzenie na dwóch warstwach (zgodnie z założeniem BE-232/BE-266), tylko do wiedzy autorów dashboardów.
+- **bridgeCalls step 7 / webhook CALL_HANGUP (agent-leg)** Tylko warn, poprawnie: te ścieżki są best-effort, a webhook `completed` od Twilio i tak domknie nogę. OK.
+- **Pozostałe `getCode()`/`getStatusCode()` w `backend/app/src/main`** (ponowny grep): wszystkie pozostałe użycia to argumenty logów (`TwilioRecordingDownloadServiceImpl:196`, `TenantTwilioConfigServiceImpl:176`, adapter l. 323, 493, 500, 1046, 1086, 1090, 1109, 1112, 1255, 1365, 1550, 1794, 2040, 2053, 2072, 2415, 2419, 2624) albo już null-safe (`certainlyNotApplied` l. 705-706 z guardem `!= null`, `isCallLive` l. 674). `StompRejectedException`/`WsCloseReasonDecoratorFactory`/`CloseStatus` to inne typy. Rozpakowania `Integer` bez guardu: brak.
+- **Blind/attended transfer `catch (ApiException)` (adapter l. 1547, 1792, oraz analogiczne w attended)** Nie jest must-fix dla BE-311: nie ma tam porównań, więc NPE nie występuje, błąd sieciowy daje `TelephonyException` (jak każdy błąd Twilio). Różnica semantyczna (sieć = nieznany wynik, transfer mógł się wykonać: klient przekierowany do nowej konferencji, a UI widzi błąd i może ponowić) to osobna kwestia, ale ticket jej nie wymaga. Rekomendacja: follow-up ticket "BE-3xx: transfer/hold/mute przy błędzie sieciowym = wynik nieznany" (nie zmieniać w tym PR; zmiana kontraktu wymaga decyzji UX).
+
+### 🧪 Jakość testów
+- `initiateCallNetworkErrorIsUnknownOutcome`: asercja `isNotInstanceOf(TelephonyException)` jest prawie pusta (`ApiConnectionException` i tak nie jest podklasą `TelephonyException`); `setLockSkipMetrics` jest podane, ale nie ma asercji na `call_state_lost` ani na cause (`getCause()` = oryginalny `ApiException`). `verify(contactService, never()).updateContactStatusOnTelephonyEvent(..."ERROR"...)` przechodzi także bez poprawki, bo kontakt nie jest jeszcze utworzony. Dodać: asercję licznika `call_state_lost{source=adapter}` i cause.
+- Brak testu po stronie dialera (kryterium akceptacji: "bez natychmiastowego ponownego dzwonienia"): żaden test `ProgressiveDialerServiceImpl` nie przepuszcza `ApiConnectionException` pochodzącego z tego mapowania, więc łańcuch adapter→dialer jest sprawdzony tylko częściowo (każda połowa osobno; gałąź dialera ma testy BE-266 z innym wyjątkiem). Dodać jeden test integracyjny/mockowy na `RuntimeException`-ApiConnectionException z cause `ApiException`.
+- `hangupCustomerLegNetworkErrorIsTelephonyException`: nie sprawdza stanu po błędzie (sesja nadal ACTIVE, noga agenta nie ruszana), czyli nie dokumentuje problemu z sekcji Bugs.
+- Test agent-leg/bridge/webhook: asercje skutku są dobre (ENDED, TRANSFERRED, publishHangup), nie weryfikują logu warn (OK).
+- `TwilioErrorsTest`: pokrywa sieć, 20404, 404 po statusie, 400. Brakuje: `ApiException` bez cause i bez code (przypadek z sekcji Architecture), `ApiException` z samym `status=500`.
+- Fixture `networkError()` ma wbudowane asercje null code/status: dobre zabezpieczenie przed zmianą zachowania SDK po aktualizacji.
+
+### ✅ Positive Observations
+- Przyczyna ustalona rzetelnie (bytecode SDK), jedno miejsce prawdy (`TwilioErrors`), konsekwentne użycie w 5 miejscach, `final class` z prywatnym konstruktorem.
+- Zachowano `cause` i `addSuppressed` w ścieżce lost-create; adopcja zachowuje idempotencję dialera.
+- Rozróżnienie "odrzucone 4xx" (TelephonyException, rekord ERROR) vs "nieznane" (ApiConnectionException) jest przetestowane w obie strony.
+- Testy celowane zielone: 3/3 oraz 85/85.
+
+### Podsumowanie must-fix / should-fix / nice-to-have
+- **Must-fix:** brak (blokera nie ma; punkt z hangupCall poniżej to should-fix o wysokim priorytecie).
+- **Should-fix:** (1) hangupCall: decyzja co UI widzi przy błędzie sieciowym nogi klienta (ponowienie raz w adapterze dla `isNetworkError` albo 502 z kontrolera zamiast cichego 204; teraz sesja zostaje ACTIVE bez sygnału); (2) `isNetworkError` zawęzić o `cause instanceof IOException`; (3) wzmocnić test initiateCall (metryka `call_state_lost`, cause) i dodać test łańcucha do dialera.
+- **Nice-to-have:** handler 502/504 dla `ApiConnectionException` w `AgentCallController.initiateOutbound`; ujednolicić `certainlyNotApplied` z `TwilioErrors`; follow-up ticket na transfery (sieć = wynik nieznany); testy `TwilioErrors` dla ApiException bez cause.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — NPE usunięte spójnie i poprawnie, kontrakt initiateCall zweryfikowany w kodzie (adapter i dialer); zostaje niejasny skutek hangupCall dla UI (cichy 204 przy żywej rozmowie) i kilka luk w asercjach testów.
+
+---
+
+## Re-review: BE-311 — 2026-12-17
+
+Zakres: retry w `hangupCall`, `CallStateUnknownException` -> 502, `ApiConnectionException` -> 502, zawężone `isNetworkError`, `certainlyNotApplied` w `TwilioErrors`, nowe testy. Testy celowane (TwilioErrorsTest, TwilioTelephonyAdapterTest, AgentCallControllerAccessMvcTest, ProgressiveDialerServiceTest, ElevenLabsEscalationServiceTest, GlobalExceptionHandler*): 9 klas, 0 failures / 0 errors.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Poprzedni punkt (cichy 204 przy żywej rozmowie) domknięty po stronie BE.
+
+### ⚠️ Security Concerns
+_None identified._ Treść 502 jest ogólna (bez message SDK), szczegóły tylko w logu.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### Weryfikacja punktów zgłoszonych przez koordynatora
+- **Globalna zmiana 404 -> 502 dla `CallStateUnknownException`**: miejsca rzucania: `TwilioTelephonyAdapter.redirectCall` (l. ~661) i nowy `hangupCall` (l. ~1096). `redirectCall` jest wołane wyłącznie z `ElevenLabsEscalationService` (l. 664, 865) i oba wywołania łapią wyjątek lokalnie (UNCONFIRMED), więc do handlera nie dociera. `hangupCall` z HTTP: tylko `AgentCallController.hangupCall`; pozostali wołający (`DialerCallbackHandlerImpl:238`, `IvrEngineServiceImpl:2066/2544`) łapią `Exception`. Czyli jedyny endpoint, który może zwrócić 502 z tego handlera, to hangup, a wcześniej żaden endpoint nie mapował tego typu na 404 w sposób osiągalny. W testach brak asercji na 404 dla tego typu (grep), w FE brak odwołań do 404/kodów dla tych endpointów. 502 jest poprawne.
+- **Globalny handler `ApiConnectionException` -> 502**: bezpośrednio z endpointów może wyjść z: `POST /api/telephony/calls/outbound` (initiateOutbound), ręczny dialer `DialerController` (rzuca `e` ponownie po zwolnieniu rekordu), ścieżki, gdzie SDK samo rzuca ją przy `response == null` (updater/fetcher w hold/mute/transfer, `TenantTwilioConfigServiceImpl`, `TwilioRecordingDownloadServiceImpl` jeśli nie łapią). Przedtem 500, teraz 502: akceptowalne i semantycznie lepsze (bad gateway), FE traktuje 5xx tak samo; nie ma w repo klienta zależnego od 500. Uwaga: treść ("Twilio nie potwierdziło utworzenia połączenia") i kod `CALL_OUTCOME_UNKNOWN` są specyficzne dla initiateCall, a handler jest globalny, więc np. przy hold/mute lub teście konfiguracji Twilio komunikat będzie mylący. Realnie rzadkie: `NetworkHttpClient` rzuca `ApiException` przy IOException, a `ApiConnectionException` tylko gdy odpowiedź jest null. Poprawka tania: neutralny tytuł/detail i kod (`TWILIO_NO_RESPONSE`), a `CALL_OUTCOME_UNKNOWN` tylko dla initiateCall.
+- **Bezpieczeństwo ponowienia**: `update(status=completed)` jest idempotentne; jeśli pierwsza próba zadziałała (timeout po stronie odpowiedzi), druga zwróci 200 albo 404/20404, obie ścieżki są obsłużone (404 = już zakończone). Przed ponowieniem nic nie jest publikowane (`publishHangup`, zapis ENDED i `contactService`/`contactEventService` są dopiero po bloku), a ścieżka `CallStateUnknownException` kończy metodę przed nimi, więc podwójnej publikacji nie ma. Późniejszy webhook `completed` od Twilio publikuje CALL_HANGUP raz, niezależnie od ponowienia. Ponowne wywołanie hangup przez użytkownika po 502 jest bezpieczne (sesja nadal ACTIVE). Pozostałość: jeśli rozmowa naprawdę się zakończyła mimo błędu, sesja zostanie sprzątnięta dopiero przez webhook `completed`; noga agenta nie jest ruszana przy 502 (świadomie, ponowienie ją obejmie).
+
+### 🔧 Improvements & Suggestions
+- **FE (follow-up, should-fix w osobnym tickecie)**: `softphone.hangupCall` ustawia ENDED optymistycznie, używa `SKIP_ERROR_TOAST` i nie ponawia, więc 502 nie jest widoczny, a rozmowa w Twilio może trwać. Backend jest teraz poprawny, ale korzyść pojawi się dopiero po zmianie FE (toast "Nie udało się rozłączyć, spróbuj ponownie" + przywrócenie stanu, albo ponowienie). Do zapisania jako ticket FE.
+- **Retry-throw**: drugi `update()` w `completeCallRetryingOnNetworkError` może rzucić `ApiConnectionException` (nie `ApiException`), która omija `catch (ApiException)` w `hangupCall` i trafi do globalnego handlera jako 502 `CALL_OUTCOME_UNKNOWN` (zły komunikat dla hangup). Skrajnie rzadkie; opcjonalnie złapać `ApiConnectionException` i zmapować na `CallStateUnknownException`.
+- Handler `CallStateUnknownException` jest zadeklarowany pod `TelephonyException` (404); Spring wybiera najbardziej specyficzny, a MVC test to potwierdza (502 vs 204/404).
+- `TwilioErrors.certainlyNotApplied` jako `public static` i `isNetworkError` z `IOException` są zgodne z moimi uwagami; brakuje w `TwilioErrorsTest` przypadków dla `certainlyNotApplied` (4xx, ConnectException, SocketTimeout = false) i `isNetworkError` bez cause = false, jeśli jeszcze nie dodane.
+
+### ✅ Positive Observations
+- Retry ograniczony do jednego, tylko dla błędu sieciowego, przed jakimkolwiek efektem ubocznym; nowy typ wyjątku zamiast przeciążania `TelephonyException`.
+- Testy: MVC (502 z kodem, inne `TelephonyException` nadal 204, outbound 502), łańcuch adapter -> dialer z weryfikacją `CALL_STATE_LOST_SQL` i brakiem ścieżki PENDING/ERROR.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — **must-fix: brak.** Should-fix: ticket FE (toast/ponowienie po 502 przy hangup). Nice-to-have: neutralny komunikat/kod globalnego handlera `ApiConnectionException`, mapowanie `ApiConnectionException` z retry na `CallStateUnknownException`, testy `certainlyNotApplied`.

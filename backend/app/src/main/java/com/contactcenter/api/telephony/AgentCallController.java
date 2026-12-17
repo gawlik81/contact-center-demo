@@ -101,7 +101,8 @@ public class AgentCallController {
                     @ApiResponse(responseCode = "400", description = "Invalid phone number format (not E.164)"),
                     @ApiResponse(responseCode = "401", description = "Missing or invalid JWT token"),
                     @ApiResponse(responseCode = "403", description = "Insufficient role"),
-                    @ApiResponse(responseCode = "500", description = "Telephony adapter error")
+                    @ApiResponse(responseCode = "500", description = "Telephony adapter error"),
+                    @ApiResponse(responseCode = "502", description = "Twilio did not answer (code CALL_OUTCOME_UNKNOWN): the call may exist, do not redial blindly")
             }
     )
     public ResponseEntity<OutboundCallResponse> initiateOutboundCall(
@@ -115,14 +116,21 @@ public class AgentCallController {
         log.info("[AgentCallController] OUTBOUND: to={}, agentId={}, tenant={}, from={}",
                 request.phoneNumber(), agentId, tenantId, maskPhone(resolvedFromNumber));
 
-        CallSession session = telephonyAdapter.initiateCall(
-                tenantId,
-                resolvedFromNumber,
-                request.phoneNumber(),
-                agentId,
-                null,  // campaignId – not applicable for ad hoc calls
-                null   // callbackId – not a scheduled callback
-        );
+        CallSession session;
+        try {
+            session = telephonyAdapter.initiateCall(
+                    tenantId,
+                    resolvedFromNumber,
+                    request.phoneNumber(),
+                    agentId,
+                    null,  // campaignId – not applicable for ad hoc calls
+                    null   // callbackId – not a scheduled callback
+            );
+        } catch (com.twilio.exception.ApiConnectionException e) {
+            // BE-311: no answer from Twilio and the call was not found - it may exist (502 CALL_OUTCOME_UNKNOWN)
+            throw new com.contactcenter.domain.exception.CallOutcomeUnknownException(
+                    "Wynik inicjowania połączenia nieznany", e);
+        }
 
         log.info("[AgentCallController] Połączenie wychodzące zainicjowane: callId={}, contactId={}, agentId={}",
                 session.getCallId(), session.getContactId(), agentId);
@@ -248,7 +256,8 @@ public class AgentCallController {
             description = "Terminates the call. Idempotent – calling on an already-ended call is safe.",
             responses = {
                     @ApiResponse(responseCode = "204", description = "Call terminated"),
-                    @ApiResponse(responseCode = "404", description = "Call session not found")
+                    @ApiResponse(responseCode = "404", description = "Call session not found"),
+                    @ApiResponse(responseCode = "502", description = "Twilio did not answer (code TELEPHONY_UNAVAILABLE): the call may still be live")
             }
     )
     public ResponseEntity<Void> hangupCall(
@@ -263,6 +272,11 @@ public class AgentCallController {
 
         try {
             telephonyAdapter.hangupCall(resolvedCallSid);
+        } catch (TelephonyAdapter.CallStateUnknownException e) {
+            // BE-311: Twilio did not answer (even after a retry) - the call may still be live. Do NOT report
+            // success; GlobalExceptionHandler maps this to 502 TELEPHONY_UNAVAILABLE.
+            log.error("[AgentCallController] hangupCall: state unknown for callId={}: {}", callId, e.getMessage());
+            throw e;
         } catch (TelephonyAdapter.TelephonyException e) {
             // Idempotent – session may already be gone (call already ended)
             log.warn("[AgentCallController] hangupCall failed for callId={}: {}", callId, e.getMessage());

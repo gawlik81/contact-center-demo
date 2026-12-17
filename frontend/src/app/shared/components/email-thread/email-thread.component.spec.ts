@@ -157,4 +157,68 @@ describe('EmailThreadComponent', () => {
     expect(doc).toContain('a &amp; b &lt;i&gt; &quot;q&quot; &#39;r&#39; &amp;amp;');
     expect(doc).not.toContain('<i>');
   });
+
+  describe('remote images (FE-162)', () => {
+    const REMOTE = '<img src="https://cdn.example.com/a.png">';
+    const items = () => Array.from(el().querySelectorAll<HTMLElement>('.email-thread__item'));
+    const bar = (item: number) =>
+      items()[item].querySelector<HTMLButtonElement>('.email-images-bar__button');
+    const imagesAllowed = (item: number) =>
+      items()
+        [item].querySelector('iframe')!
+        .getAttribute('srcdoc')!
+        .includes('img-src data: https:');
+    const toggle = (item: number) => {
+      items()[item].querySelector<HTMLButtonElement>('.email-preview__toggle')!.click();
+      fixture.detectChanges();
+    };
+    const renderBoth = () => {
+      render(TWO.map((m) => ({ ...m, bodyHtml: REMOTE })));
+      toggle(0);
+    };
+
+    it('shows the images of one message only', () => {
+      renderBoth();
+      bar(1)!.click();
+      fixture.detectChanges();
+
+      expect(imagesAllowed(1)).toBe(true);
+      expect(imagesAllowed(0)).toBe(false);
+    });
+
+    it('names the button by the sender, starting with the visible label', () => {
+      renderBoth();
+      const button = bar(1)!;
+      expect(button.getAttribute('aria-label')).toContain(button.textContent!.trim());
+      expect(button.getAttribute('aria-label')).toContain(TWO[1].from);
+    });
+
+    it('forgets the consent when the message is collapsed', () => {
+      renderBoth();
+      bar(1)!.click();
+      fixture.detectChanges();
+      toggle(1);
+      toggle(1);
+
+      expect(imagesAllowed(1)).toBe(false);
+    });
+
+    it('forgets the consent when a newer message collapses it', () => {
+      const messages = TWO.map((m) => ({ ...m, bodyHtml: REMOTE }));
+      render(messages);
+      bar(1)!.click();
+      fixture.detectChanges();
+
+      render([...messages, msg({ messageId: 'newest', bodyHtml: REMOTE })]);
+      expect(items()[1].querySelector('iframe')).toBeNull();
+
+      toggle(1);
+      expect(imagesAllowed(1)).toBe(false);
+    });
+
+    it('has no button for a message without remote images', () => {
+      render([msg({ bodyHtml: '<p>no pictures</p>' })]);
+      expect(el().querySelector('.email-images-bar__button')).toBeNull();
+    });
+  });
 });

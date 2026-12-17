@@ -1,0 +1,14 @@
+<div class="email-images-bar">
+  <span class="email-images-bar__hint" role="status" [id]="hintId">
+    {{ (shown() ? 'emailImages.shownHint' : 'emailImages.blockedHint') | transloco }}
+  </span>
+  <button
+    type="button"
+    class="email-images-bar__button"
+    [attr.aria-label]="(shown() ? 'emailImages.hideFor' : 'emailImages.showFor') | transloco: { sender: sender() }"
+    [attr.aria-describedby]="hintId"
+    (click)="toggled.emit()"
+  >
+    {{ (shown() ? 'emailImages.hide' : 'emailImages.show') | transloco }}
+  </button>
+</div>

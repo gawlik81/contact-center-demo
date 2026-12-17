@@ -1,4 +1,12 @@
 {
+  "emailImages": {
+    "blockedHint": "Images from external servers are blocked. Loading them can tell the sender that the message was opened.",
+    "shownHint": "Images from external servers are on for this message.",
+    "show": "Show images",
+    "hide": "Hide images",
+    "showFor": "Show images in the message from {{sender}}",
+    "hideFor": "Hide images in the message from {{sender}}"
+  },
   "common": {
     "appUpdate": {
       "message": "A new version of the application is available — refresh the page",

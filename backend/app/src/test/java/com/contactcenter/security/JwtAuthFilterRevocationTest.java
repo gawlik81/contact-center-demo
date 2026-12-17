@@ -1,5 +1,6 @@
 package com.contactcenter.security;
 
+import com.contactcenter.domain.tenant.Tenant.TenantStatus;
 import com.contactcenter.domain.tenant.TenantStatusGate;
 import com.contactcenter.security.JwtParser.JwtClaims;
 import org.junit.jupiter.api.AfterEach;
@@ -126,6 +127,27 @@ class JwtAuthFilterRevocationTest {
         when(gate.isBlocked(null)).thenReturn(false);
         run();
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("BE-256: zawieszony tenant (prawdziwa bramka): po invalidate zadanie bez uwierzytelnienia")
+    void suspendedTenantIsRejectedAfterCacheInvalidation() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<TenantStatus> status =
+                new java.util.concurrent.atomic.AtomicReference<>(TenantStatus.ACTIVE);
+        TenantStatusGate realGate = new TenantStatusGate(id -> java.util.Optional.of(status.get()),
+                java.time.Duration.ofSeconds(30), com.github.benmanes.caffeine.cache.Ticker.systemTicker());
+        filter = new JwtAuthFilter(jwtParser, blacklist, userDetailsService, revocation, realGate,
+                new tools.jackson.databind.json.JsonMapper(),
+                new UnauthorizedMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
+        run();
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+
+        status.set(TenantStatus.SUSPENDED);
+        realGate.invalidate(TENANT);
+        SecurityContextHolder.clearContext();
+        run();
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 
     @Test

@@ -708,12 +708,15 @@ class WebSocketSessionLifecycleIntegrationTest {
         onCurrent.session.disconnect();
     }
 
-    @Test
-    @DisplayName("Bramka statusu tenanta: INACTIVE odrzuca CONNECT (WS_TOKEN_INVALID, bez nowego kodu), reaktywacja przywraca "
-            + "dostep po TTL cache; SUPER_ADMIN nie jest blokowany")
-    void inactiveTenantCannotConnectUntilReactivated() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = com.contactcenter.domain.tenant.Tenant.TenantStatus.class,
+            names = {"INACTIVE", "SUSPENDED"})
+    @DisplayName("Bramka statusu tenanta: INACTIVE/SUSPENDED odrzuca CONNECT (WS_TOKEN_INVALID, bez nowego kodu), "
+            + "reaktywacja przywraca dostep po TTL cache; SUPER_ADMIN nie jest blokowany")
+    void blockedTenantCannotConnectUntilReactivated(com.contactcenter.domain.tenant.Tenant.TenantStatus status)
+            throws Exception {
         UUID tenant = UUID.randomUUID();
-        TENANT_STATUS.put(tenant, com.contactcenter.domain.tenant.Tenant.TenantStatus.INACTIVE);
+        TENANT_STATUS.put(tenant, status);
         try {
             Client blocked = new Client(a, token("AGENT", tenant, UUID.randomUUID()));
             assertThat(blocked.awaitErrorCode()).isEqualTo("WS_TOKEN_INVALID");

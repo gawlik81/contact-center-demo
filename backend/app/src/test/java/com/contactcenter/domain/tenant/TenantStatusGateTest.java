@@ -47,8 +47,8 @@ class TenantStatusGateTest {
     }
 
     @Test
-    @DisplayName("INACTIVE blokuje, ACTIVE i SUSPENDED nie; nieznany tenant nie jest blokowany (jak przed BE-249)")
-    void onlyInactiveBlocks() {
+    @DisplayName("BE-256: INACTIVE i SUSPENDED blokuja, ACTIVE nie; nieznany tenant nie jest blokowany")
+    void inactiveAndSuspendedBlock() {
         UUID active = UUID.randomUUID();
         UUID suspended = UUID.randomUUID();
         db.put(TENANT, TenantStatus.INACTIVE);
@@ -57,7 +57,7 @@ class TenantStatusGateTest {
 
         assertThat(gate.isBlocked(TENANT)).isTrue();
         assertThat(gate.isBlocked(active)).isFalse();
-        assertThat(gate.isBlocked(suspended)).isFalse();
+        assertThat(gate.isBlocked(suspended)).isTrue();
         assertThat(gate.isBlocked(UUID.randomUUID())).isFalse();
     }
 
@@ -97,6 +97,22 @@ class TenantStatusGateTest {
         db.put(TENANT, TenantStatus.ACTIVE);
         gate.invalidate(TENANT);
         assertThat(gate.isBlocked(TENANT)).as("reaktywacja przywraca dostep od razu").isFalse();
+    }
+
+    @Test
+    @DisplayName("BE-256: ACTIVE->SUSPENDED: bez inwalidacji stary werdykt do konca TTL, po invalidate blokada od razu")
+    void suspensionBecomesVisibleOnInvalidateOrAfterTtl() {
+        db.put(TENANT, TenantStatus.ACTIVE);
+        assertThat(gate.isBlocked(TENANT)).isFalse();
+
+        db.put(TENANT, TenantStatus.SUSPENDED);
+        assertThat(gate.isBlocked(TENANT)).as("cache jeszcze swiezy").isFalse();
+        gate.invalidate(TENANT);
+        assertThat(gate.isBlocked(TENANT)).isTrue();
+
+        db.put(TENANT, TenantStatus.ACTIVE);
+        advance(Duration.ofSeconds(31));
+        assertThat(gate.isBlocked(TENANT)).isFalse();
     }
 
     @Test

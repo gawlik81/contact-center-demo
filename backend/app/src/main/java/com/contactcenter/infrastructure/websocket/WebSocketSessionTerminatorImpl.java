@@ -149,7 +149,7 @@ public class WebSocketSessionTerminatorImpl implements WebSocketSessionTerminato
         if (tenantId == null) {
             throw new IllegalArgumentException("tenantId and a remote close reason are required");
         }
-        // no marker: the tenant status gate (TenantStatusGate) refuses CONNECT, login, refresh and HTTP for INACTIVE
+        // no marker: the tenant status gate (TenantStatusGate) refuses CONNECT, login, refresh and HTTP for INACTIVE/SUSPENDED
         schedule(eventAt -> runSteps(
                         () -> closer.closeTenant(tenantId, reason),
                         null,

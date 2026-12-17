@@ -9038,3 +9038,33 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — **must-fix: brak.** Should-fix: ticket FE (toast/ponowienie po 502 przy hangup). Nice-to-have: neutralny komunikat/kod globalnego handlera `ApiConnectionException`, mapowanie `ApiConnectionException` z retry na `CallStateUnknownException`, testy `certainlyNotApplied`.
+
+---
+
+## Review: BE-256 (tenant SUSPENDED = pełna blokada) — 2026-12-17
+
+Zakres: niezacommitowany diff w worktree `be256` (8 plików produkcyjnych, 5 testowych). Werdykt: **APPROVE** (4,5/5), brak must-fix.
+
+Zweryfikowane: login, refresh, STOMP CONNECT (przed i po `register`) oraz `JwtAuthFilter` korzystają z jednego predykatu `TenantStatus.blocksAccess()`. Endpointy MFA i zmiany hasła przechodzą przez `JwtAuthFilter`. Publiczne listy organizacji filtrują `status = 'ACTIVE'`. Wyścig zmiana statusu / cache / CONNECT jest domknięty (`invalidateAroundCommit` rejestrowany przed zamknięciem sesji, druga kontrola po `register`, `CLOSE_TENANT` najpierw unieważnia cache, co pokrywa `WebSocketSessionControlBusTest.closeTenantInvalidatesTenantStatusGate`). Testy celowane przeszły (EXIT 0); pełnego `mvn verify` nie uruchamiano.
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+- **[AuthServiceImpl.java:353, SecurityConfig / JwtAuthFilter.java:116] Low (zachowanie sprzed zmiany).** Logout użytkownika zablokowanego tenanta dostaje 401, więc rodzina refresh tokenów nie jest unieważniana i po odwieszeniu nadal działa ("wylogowana" sesja wraca). Przy odwracalnym SUSPENDED istotniejsze niż przy INACTIVE. Follow-up: dopuścić logout dla zablokowanego tenanta albo unieważniać refresh tokeny przy blokadzie (decyzja: test `refresh` celowo zachowuje sesję).
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **[ProgressiveDialerServiceImpl.java:214] Znana luka (dialer), nie must-fix.** `pollAvailableAgents` nie sprawdza statusu tenanta; po zawieszeniu agenci pozostają AVAILABLE do czasu sweepera (grace 90 s + do 30 s), więc dialer może w tym oknie zadzwonić do klientów (wniosek z kodu, niezweryfikowany testem). Tani follow-up: pominąć agentów, gdy `isBlocked(tenantId)`.
+- **[VoicebotLegacyImporter.java:184] Low.** Nadal sprawdza tylko INACTIVE; to import konfiguracji, nie dostęp użytkownika. Dla spójności `getStatus().blocksAccess()`.
+- **[TenantServiceTest, CsvSource] Nit.** Przypadek `SUSPENDED -> INACTIVE` oraz testy negatywne przechodzą także bez poprawki; wykrywają ją `ACTIVE -> SUSPENDED`, `INACTIVE -> SUSPENDED`, testy bramki, login/refresh, filtra i CONNECT.
+- Wdrożenie: tenanci już mający status SUSPENDED stracą dostęp w chwili deployu; warto sprawdzić dane przed wdrożeniem.
+
+### Positive Observations
+- Jedna definicja statusów blokujących; testy login/refresh/filtra używają prawdziwej bramki, nie mocka.
+- Test `TenantServiceTest` pilnuje kolejności: unieważnienie cache przed zamknięciem sesji.
+
+### Summary
+4,5/5 — mała, spójna zmiana bez znalezionego obejścia dla dostępu użytkownika; uwagi mają niski priorytet.

@@ -18,7 +18,7 @@ public enum SessionCloseReason {
     MFA_RESET(true),
     /** The user changed the password himself: the OTHER devices are signed out (BE-249), the current one stays. */
     PASSWORD_CHANGED(true),
-    /** The whole tenant was deactivated. */
+    /** The whole tenant was deactivated or suspended (BE-256). */
     TENANT_DEACTIVATED(true),
     /** Local only: the access token presented at CONNECT has expired. */
     TOKEN_EXPIRED(false),

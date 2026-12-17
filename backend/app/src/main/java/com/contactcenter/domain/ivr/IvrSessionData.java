@@ -102,6 +102,14 @@ public class IvrSessionData {
     @JsonProperty("bot_derived_variables")
     private Set<String> botDerivedVariables = new HashSet<>();
 
+    /** Variables still holding the customer's data ({@code customer_*}): personal data, never logged nor published. */
+    @JsonProperty("customer_data_variables")
+    private Set<String> customerDataVariables = new HashSet<>();
+
+    /** Variables computed by SET from customer data, directly or through other ones. */
+    @JsonProperty("customer_derived_variables")
+    private Set<String> customerDerivedVariables = new HashSet<>();
+
     /**
      * What the bot sessions of the call have told, by key without the {@code bot_} prefix: the newest non-empty value
      * of each (BE-340). Unlike the {@code bot_*} variables it survives the start of the next session, which gets it.
@@ -220,6 +228,33 @@ public class IvrSessionData {
         variables.put(name, value);
         botDataVariables.remove(name);
         botDerivedVariables.remove(name);
+        customerDataVariables.remove(name);
+        customerDerivedVariables.remove(name);
+    }
+
+    /** A variable holding data of the calling customer. */
+    void setCustomerDataVariable(String name, String value) {
+        setVariable(name, value);
+        customerDataVariables.add(name);
+    }
+
+    /** The value just set was computed from customer data. */
+    void markCustomerDerived(String name) {
+        customerDerivedVariables.add(name);
+    }
+
+    /** True when the value is data of the calling customer or was computed from it. */
+    boolean isCustomerData(String name) {
+        return customerDataVariables.contains(name) || customerDerivedVariables.contains(name);
+    }
+
+    /**
+     * True when the value must not leave for the bot provider nor be stored for the consultant: any
+     * {@code customer_*} name and everything computed from customer data.
+     */
+    boolean isWithheldFromBot(String name) {
+        return name != null && (name.regionMatches(true, 0, CustomerIvrVariables.PREFIX, 0,
+                CustomerIvrVariables.PREFIX.length()) || isCustomerData(name));
     }
 
     void rememberBotData(String key, String value) {
@@ -246,7 +281,7 @@ public class IvrSessionData {
         botDataVariables.clear();
     }
 
-    /** A variable computed from sensitive ones (BE-337). */
+    /** A variable computed from sensitive ones: bot data (BE-337) or customer data. */
     void setBotDerivedVariable(String name, String value) {
         setVariable(name, value);
         botDerivedVariables.add(name);
@@ -256,9 +291,10 @@ public class IvrSessionData {
         return botDataVariables.contains(name);
     }
 
-    /** True when the value must not be logged nor published: {@code bot_*} and what was computed from it. */
+    /** True when the value must not be logged nor published: {@code bot_*}, customer data and what comes from them. */
     boolean isSensitiveVariable(String name) {
-        return name != null && (name.startsWith(BotIvrVariables.PREFIX) || botDerivedVariables.contains(name));
+        return name != null && (name.startsWith(BotIvrVariables.PREFIX) || botDerivedVariables.contains(name)
+                || isCustomerData(name));
     }
 
     /**

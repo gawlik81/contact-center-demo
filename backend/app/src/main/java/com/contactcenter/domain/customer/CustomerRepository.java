@@ -102,6 +102,30 @@ class CustomerRepository extends TenantAwareRepository {
     }
 
     /**
+     * Liczy klientów tenanta z podanym numerem telefonu (to samo dopasowanie co {@link #findByPhoneNumber}).
+     *
+     * @param phoneNumber numer telefonu (format E.164)
+     * @param tenantId    UUID tenanta
+     * @return liczba nieusuniętych klientów z tym numerem
+     */
+    @Transactional(readOnly = true)
+    public long countByPhoneNumber(String phoneNumber, UUID tenantId) {
+        setTenantContextInDb(tenantId);
+
+        Number count = (Number) em.createNativeQuery(
+                        """
+                        SELECT COUNT(*) FROM customer
+                        WHERE tenant_id = CAST(:tenantId AS uuid)
+                          AND phone @> to_jsonb(CAST(:phone AS text))
+                          AND is_deleted = false
+                        """)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("phone", phoneNumber)
+                .getSingleResult();
+        return count.longValue();
+    }
+
+    /**
      * Wyszukuje klienta po adresie email w tablicy JSONB {@code email}.
      *
      * <p>Zapytanie używa operatora JSONB {@code @>} (contains), który jest obsługiwany

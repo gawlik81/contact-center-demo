@@ -6,6 +6,9 @@ import com.contactcenter.domain.contact.ContactEventService;
 import com.contactcenter.domain.contact.ContactHandoverDataService;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.queue.QueueService;
+import com.contactcenter.domain.contact.Contact;
+import com.contactcenter.domain.customer.Customer;
+import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.routing.ContactQueuedMessage;
 import com.contactcenter.domain.routing.IncomingCallRoutingService;
 import com.contactcenter.domain.telephony.TelephonyAdapter;
@@ -131,6 +134,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
     @Autowired(required = false)
     ContactHandoverDataService handoverData;
 
+    /** Source of the {@code customer_*} variables; null only in tests. */
+    @Autowired
+    CustomerService customerService;
+
     /** A provider, because the service itself depends on this one. */
     @Autowired
     ObjectProvider<ElevenLabsEscalationService> elevenLabsEscalation;
@@ -170,6 +177,16 @@ class IvrEngineServiceImpl implements IvrEngineService {
      *                  Twilio zarządza timeoutem przez {@code <Gather timeout="N">}
      */
     public void startIvrSession(String callId, UUID tenantId, UUID ivrId, boolean twimlMode) {
+        startIvrSession(callId, tenantId, ivrId, twimlMode, null, null);
+    }
+
+    @Override
+    public void startIvrSession(String callId, UUID tenantId, UUID ivrId, UUID contactId, String callerNumber) {
+        startIvrSession(callId, tenantId, ivrId, false, contactId, callerNumber);
+    }
+
+    private void startIvrSession(String callId, UUID tenantId, UUID ivrId, boolean twimlMode,
+                                 UUID contactId, String callerNumber) {
         log.info("[IVR] Startowanie sesji IVR: callId={}, tenantId={}, ivrId={}, twimlMode={}",
             callId, tenantId, ivrId, twimlMode);
 
@@ -182,7 +199,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 return;
             }
 
-            startIvrSessionWithTree(callId, tenantId, ivrOpt.get(), twimlMode);
+            startIvrSessionWithTree(callId, tenantId, ivrOpt.get(), twimlMode, contactId, callerNumber);
 
         }
         catch (Exception e) {
@@ -201,8 +218,11 @@ class IvrEngineServiceImpl implements IvrEngineService {
      * @param tenantId  UUID tenanta
      * @param ivr       już załadowane drzewo IVR (nie woła resolveIvrTree)
      * @param twimlMode gdy true, wewnętrzny timer DTMF nie jest planowany
+     * @param contactId    kontakt rozmowy, źródło zmiennych {@code customer_*} (może być null)
+     * @param callerNumber numer dzwoniącego, gdy nie ma kontaktu (może być null)
      */
-    private void startIvrSessionWithTree(String callId, UUID tenantId, IvrTree ivr, boolean twimlMode) {
+    private void startIvrSessionWithTree(String callId, UUID tenantId, IvrTree ivr, boolean twimlMode,
+                                         UUID contactId, String callerNumber) {
         IvrDefinition definition = ivr.getDefinition();
 
         if (definition == null || definition.entryNodeId() == null) {
@@ -215,6 +235,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
         IvrSessionData session = new IvrSessionData(callId, ivr.getIvrId(),
             definition.entryNodeId(), tenantId);
         session.setTwimlMode(twimlMode);
+        // Before the entry node, which may already read them
+        applyCustomerData(session, contactId, callerNumber);
         saveSession(session);
 
         // Wykonaj węzeł wejściowy
@@ -384,7 +406,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
             return buildFallbackTwiml();
         }
 
-        startIvrSessionWithTree(callId, tenantId, ivr, true);
+        startIvrSessionWithTree(callId, tenantId, ivr, true, contactId, null);
 
         IvrSessionData session = loadSession(callId);
         // Zapisz contactId w sesji (może być null – w trybie mock brak rekordu contact)
@@ -956,6 +978,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 session = new IvrSessionData(callId, resume.ivrTreeId(), resume.nodeId(), tenantId);
                 session.setContactId(resume.contactId());
                 session.setTwimlMode(true);
+                applyCustomerData(session, resume.contactId(), null);
             }
             forgetBotAnswer(callId);
             session.setVoicebotVisits(Math.max(1, session.getVoicebotVisits()));
@@ -991,6 +1014,54 @@ class IvrEngineServiceImpl implements IvrEngineService {
             twiml[0] = renderPosition(callId, tenantId, resume.baseUrl());
         });
         return twiml[0];
+    }
+
+    /**
+     * Sets the {@code customer_*} variables: the customer linked to the contact, else the one with the caller's
+     * number. When several customers have that number, nobody knows who calls and the variables stay empty, also with
+     * a linked customer: inbound calls are linked to any of them. Only an outbound contact's customer was chosen
+     * explicitly. Never throws and logs no value: the call goes on with empty variables.
+     */
+    private void applyCustomerData(IvrSessionData session, UUID contactId, String callerNumber) {
+        Customer[] customer = new Customer[1];
+        String[] number = {callerNumber};
+        UUID tenantId = session.getTenantId();
+        if (customerService != null && tenantId != null) {
+            try {
+                asTenant(tenantId, () -> {
+                    UUID customerId = null;
+                    boolean outbound = false;
+                    if (contactId != null) {
+                        Optional<Contact> contact = contactService.findContactEntity(contactId, tenantId);
+                        customerId = contact.map(Contact::getCustomerId).orElse(null);
+                        number[0] = contact.map(Contact::getRemoteAddress).orElse(callerNumber);
+                        outbound = contact.map(c -> "OUTBOUND".equals(c.getDirection())).orElse(false);
+                    }
+                    boolean hasNumber = number[0] != null && !number[0].isBlank();
+                    if (hasNumber && !(outbound && customerId != null)
+                            && customerService.countByPhoneNumber(number[0], tenantId) > 1) {
+                        return;
+                    }
+                    if (customerId != null) {
+                        // An anonymized or deleted customer is not looked for again by the number
+                        customer[0] = customerService.findById(customerId, tenantId).orElse(null);
+                    } else if (hasNumber) {
+                        customer[0] = customerService.findByPhoneNumber(number[0], tenantId).orElse(null);
+                    }
+                });
+            } catch (Exception e) {
+                log.warn("[IVR] Customer data not loaded: callId={}, error={}",
+                        session.getCallId(), e.getClass().getSimpleName());
+            }
+        }
+        try {
+            CustomerIvrVariables.apply(session, customer[0], number[0]);
+        } catch (Exception e) {
+            // Unexpected JSONB content, e.g. a number among the phones. Class name only: the message may quote data
+            log.warn("[IVR] Customer data not usable: callId={}, error={}",
+                    session.getCallId(), e.getClass().getSimpleName());
+            CustomerIvrVariables.apply(session, null, null);
+        }
     }
 
     private void rememberForHandover(IvrSessionData session, BotResume resume) {
@@ -1284,9 +1355,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
             + "/api/telephony/webhook/twilio/recording?tenantId=" + tenantId;
 
         // Pierwsza tura: użyj promptu węzła; kolejne tury: użyj odpowiedzi voicebota
+        String prompt = voicebotSession != null ? resolveVariables(node.prompt(), voicebotSession) : node.prompt();
         String sayText = (responseText != null && !responseText.isBlank())
             ? responseText
-            : ((node.prompt() != null && !node.prompt().isBlank()) ? node.prompt() : "Proszę mówić po sygnale.");
+            : ((prompt != null && !prompt.isBlank()) ? prompt : "Proszę mówić po sygnale.");
 
         int maxLength = node.timeoutSeconds() > 0 ? Math.min(node.timeoutSeconds(), 120) : 30;
 
@@ -1999,10 +2071,16 @@ class IvrEngineServiceImpl implements IvrEngineService {
         IvrTree ivr = resolveIvrTree(session.getTenantId(), session.getIvrId()).orElse(null);
 
         if (varName != null && !varName.isBlank()) {
-            if (referencesSensitive(rawValue, session)) {
+            // Both read before the variable is replaced: it may refer to itself
+            boolean fromSensitive = referencesSensitive(rawValue, session);
+            boolean fromCustomer = referencesCustomerData(rawValue, session);
+            if (fromSensitive) {
                 session.setBotDerivedVariable(varName, resolvedValue);
             } else {
                 session.setVariable(varName, resolvedValue);
+            }
+            if (fromCustomer) {
+                session.markCustomerDerived(varName);
             }
             // bot_* and what comes from it is never logged (BE-337), nor what is sent to a bot (BE-340)
             log.info("[IVR] SET: {}='{}' (resolved); callId={}",
@@ -2043,8 +2121,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
         boolean sensitiveCompare = referencesSensitive(node.compareValue(), session);
         boolean result;
         if (sensitiveCompare && "MATCHES_REGEX".equals(operator)) {
-            // Data written by an LLM is never used as a pattern (BE-337)
-            log.warn("[IVR] IF: bot data cannot be a regular expression; callId={}, nodeId={}", callId, node.nodeId());
+            // Data written by an LLM (BE-337) or coming from a customer record is never used as a pattern
+            log.warn("[IVR] IF: bot or customer data cannot be a regular expression; callId={}, nodeId={}", callId, node.nodeId());
             result = false;
         } else {
             result = evaluateCondition(varValue, operator, compareValue, confidential);
@@ -2247,7 +2325,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
      *
      * <p>Wzorzec: {@code ${nazwaZmiennej}} zastępowany wartością z {@code session.getVariables()}.
      * Jeden przebieg: {@code ${...}} wewnątrz wartości nie jest rozwijane. Nieznane zmienne pozostawiane jako
-     * literał, z wyjątkiem {@code bot_*} (pusty tekst, BE-337). Wynik ograniczony do limitu {@code <Say>} Twilio.
+     * literał, z wyjątkiem {@code bot_*} (BE-337) i {@code customer_*} (pusty tekst). Wynik ograniczony do limitu {@code <Say>} Twilio.
      *
      * @param template tekst zawierający opcjonalne wyrażenia {@code ${...}}
      * @param session  aktualny stan sesji IVR ze zmiennymi
@@ -2261,7 +2339,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
             String name = reference.group(1);
             String value = session.getVariables().get(name);
             if (value == null) {
-                value = name.startsWith(BotIvrVariables.PREFIX) ? "" : reference.group();
+                value = name.startsWith(BotIvrVariables.PREFIX) || name.startsWith(CustomerIvrVariables.PREFIX)
+                        ? "" : reference.group();
             }
             reference.appendReplacement(result, Matcher.quoteReplacement(value));
         }
@@ -2272,6 +2351,11 @@ class IvrEngineServiceImpl implements IvrEngineService {
     private static boolean referencesSensitive(String template, IvrSessionData session) {
         return template != null && VARIABLE_REFERENCE.matcher(template).results()
                 .anyMatch(reference -> session.isSensitiveVariable(reference.group(1)));
+    }
+
+    private static boolean referencesCustomerData(String template, IvrSessionData session) {
+        return template != null && VARIABLE_REFERENCE.matcher(template).results()
+                .anyMatch(reference -> session.isCustomerData(reference.group(1)));
     }
 
     /**

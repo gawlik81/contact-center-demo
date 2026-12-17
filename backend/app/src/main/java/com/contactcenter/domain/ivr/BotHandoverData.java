@@ -43,7 +43,8 @@ final class BotHandoverData {
 
         Map<String, String> ivrVariables = new LinkedHashMap<>();
         if (session != null) {
-            inputs.forEach(name -> put(ivrVariables, name, session.getVariable(name), BotDynamicVariables.MAX_VALUE));
+            inputs.stream().filter(name -> !session.isWithheldFromBot(name)).forEach(name ->
+                    put(ivrVariables, name, session.getVariable(name), BotDynamicVariables.MAX_VALUE));
         }
 
         Map<String, String> collected = new LinkedHashMap<>();

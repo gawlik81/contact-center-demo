@@ -49,6 +49,12 @@ public interface IvrEngineService {
     void startIvrSession(String callId, UUID tenantId, UUID ivrId);
 
     /**
+     * Like {@link #startIvrSession(String, UUID, UUID)} for a call with a known contact or caller number, which are
+     * the source of the {@code customer_*} variables of the tree. Both may be null.
+     */
+    void startIvrSession(String callId, UUID tenantId, UUID ivrId, UUID contactId, String callerNumber);
+
+    /**
      * Przetwarza wejście DTMF od dzwoniącego.
      *
      * <p>Rozróżnia dwa tryby pracy:

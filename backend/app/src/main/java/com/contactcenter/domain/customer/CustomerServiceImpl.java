@@ -496,6 +496,12 @@ class CustomerServiceImpl implements CustomerService {
         return customerRepository.findByPhoneNumber(phoneNumber, tenantId);
     }
 
+    @Transactional(readOnly = true)
+    @Override
+    public long countByPhoneNumber(String phoneNumber, UUID tenantId) {
+        return customerRepository.countByPhoneNumber(phoneNumber, tenantId);
+    }
+
     /**
      * Wyszukuje encję klienta po adresie email w tablicy JSONB {@code email}.
      *

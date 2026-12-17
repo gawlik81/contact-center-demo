@@ -27,7 +27,8 @@ public final class BotIvrVariables {
     private static final Pattern KEY = Pattern.compile("[a-z0-9_]{1,40}");
     private static final Pattern INPUT_NAME = Pattern.compile("[A-Za-z0-9_]{1,40}");
     /** Internal and ElevenLabs system variables, which {@code bot_input_variables} must not name (BE-340). */
-    private static final List<String> FORBIDDEN_INPUT_PREFIXES = List.of("voicebot_", PREFIX, "cc_", "system__");
+    private static final List<String> FORBIDDEN_INPUT_PREFIXES = List.of("voicebot_", PREFIX, "cc_", "system__",
+            CustomerIvrVariables.PREFIX);
 
     private BotIvrVariables() {
     }

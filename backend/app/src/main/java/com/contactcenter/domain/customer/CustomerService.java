@@ -167,6 +167,15 @@ public interface CustomerService {
     Optional<Customer> findByPhoneNumber(String phoneNumber, UUID tenantId);
 
     /**
+     * Liczy klientów tenanta z podanym numerem telefonu. Więcej niż jeden oznacza, że
+     * {@link #findByPhoneNumber} wybiera dowolnego z nich.
+     *
+     * @param phoneNumber numer telefonu (format E.164)
+     * @param tenantId    UUID tenanta – filtr RLS
+     */
+    long countByPhoneNumber(String phoneNumber, UUID tenantId);
+
+    /**
      * Wyszukuje encję klienta po adresie email w tablicy JSONB {@code email}.
      *
      * <p>Delegacja do {@code CustomerRepository.findByEmail}, udostępniona

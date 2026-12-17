@@ -57,7 +57,8 @@ class IvrCallListener {
 
         try {
             // Startuj sesję IVR (ivrId=null → użyj aktywnego drzewa dla tenanta)
-            ivrEngineService.startIvrSession(event.getCallId(), tenantId, null);
+            ivrEngineService.startIvrSession(event.getCallId(), tenantId, null,
+                    event.getContactId(), event.getFrom());
 
         } catch (Exception e) {
             log.error("[IvrCallListener] Błąd podczas obsługi call.incoming: callId={}, error={}",

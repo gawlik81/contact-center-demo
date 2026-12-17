@@ -95,7 +95,9 @@ final class BotDynamicVariables {
     static Map<String, String> build(IvrSessionData session, IvrNode node) {
         Map<String, String> values = new LinkedHashMap<>();
         for (String name : list(node.botInputVariables())) {
-            values.put(IVR_PREFIX + name, limited(session.getVariable(name), MAX_VALUE));
+            // Customer data never goes to the provider, also for trees saved before it was forbidden
+            values.put(IVR_PREFIX + name,
+                    session.isWithheldFromBot(name) ? "" : limited(session.getVariable(name), MAX_VALUE));
         }
         putBotData(values, session, "reason", BotIvrVariables.MAX_SUMMARY);
         putBotData(values, session, "summary", BotIvrVariables.MAX_SUMMARY);

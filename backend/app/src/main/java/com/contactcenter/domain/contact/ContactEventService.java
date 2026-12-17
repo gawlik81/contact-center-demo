@@ -127,6 +127,22 @@ public interface ContactEventService {
     void openQueue(UUID contactId, UUID tenantId, UUID queueId, String queueName, Instant queuedAt);
 
     /**
+     * BE-317: like {@link #openQueue} but a no-op when the contact already has an open QUEUE stage (a repeated
+     * request for the same call). The check and the insert run under one advisory lock per contact and stage,
+     * so parallel repeats write at most one stage.
+     *
+     * @return true when a QUEUE stage was already open and nothing was written (the caller must not queue the
+     *         contact again); false when the stage was written, or could not be checked (fail open: queue it)
+     */
+    boolean openQueueIdempotent(UUID contactId, UUID tenantId, UUID queueId, String queueName, Instant queuedAt);
+
+    /**
+     * BE-317: opens an IVR stage after closing a still open one, atomically (a repeated voice request restarts the
+     * IVR flow; parallel repeats must not leave two open IVR stages).
+     */
+    void openIvrReplacingOpen(UUID contactId, UUID tenantId, UUID ivrTreeId, String ivrTreeName);
+
+    /**
      * Zamyka ostatni otwarty etap QUEUE dla kontaktu.
      *
      * @param contactId UUID kontaktu

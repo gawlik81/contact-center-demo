@@ -414,7 +414,10 @@ class IvrEngineServiceImpl implements IvrEngineService {
         if (session != null && contactId != null) {
             session.setContactId(contactId);
             saveSession(session);
-            contactEventService.openIvr(contactId, tenantId, ivr.getIvrId(), ivr.getName());
+            // BE-317: a repeated /voice for the same CallSid restarts the whole flow. Twilio runs the new TwiML from
+            // its first node, so the session above is reset on purpose (the caller hears the menu from the start).
+            // The IVR stage of the first request must not stay open next to the new one (close + open is atomic).
+            contactEventService.openIvrReplacingOpen(contactId, tenantId, ivr.getIvrId(), ivr.getName());
         }
         if (session == null) {
             // Sesja nie istnieje – fallback musiał usunąć sesję i przekazać do kolejki
@@ -465,12 +468,17 @@ class IvrEngineServiceImpl implements IvrEngineService {
             // Fallback na deterministyczny UUID gdy brak rekordu contact (tryb mock)
             UUID resolvedContactId = contactId != null ? contactId : deriveContactId(callSid);
 
+            // BE-317: false when the contact is no longer QUEUED/IVR (updateQueueId touches only those): a late
+            // repeat after an agent took the call or the call ended must not reopen the stage or publish again.
+            boolean stillQueueable = true;
+
             // Zapisz queue_id do DB – wymagane dla retry-routingu w RoutingService
             if (contactId != null) {
                 try {
                     TenantContext.setTenantId(tenantId);
                     int rows = contactService.updateQueueId(contactId, tenantId, queueId);
                     if (rows == 0) {
+                        stillQueueable = false;
                         log.warn("[DirectQueue] updateQueueId: brak zaktualizowanych wierszy: contactId={}, queueId={}",
                             contactId, queueId);
                     }
@@ -482,17 +490,24 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 }
             }
 
-            if (contactId != null && queueOpt.isPresent()) {
-                contactEventService.openQueue(contactId, tenantId,
-                    queueId, queueOpt.get().getName(), Instant.now());
+            // BE-317: a repeated /voice for the same CallSid reaches this point with the contact of the first
+            // request. The QUEUE stage is written once (idempotent, also against parallel repeats) and the contact is
+            // queued once; the TwiML below is still built, because Twilio executes the answer of the repeat.
+            boolean alreadyQueued = contactId != null
+                && (!stillQueueable || contactEventService.openQueueIdempotent(contactId, tenantId,
+                    queueId, queueOpt.get().getName(), Instant.now()));
+
+            if (alreadyQueued) {
+                log.info("[DirectQueue] Powtorzone zadanie, kontakt juz w kolejce - bez ponownej publikacji: "
+                    + "callSid={}, queueId={}, contactId={}", callSid, queueId, resolvedContactId);
+            } else {
+                // Opublikuj event – agenci w kolejce zostaną powiadomieni
+                ContactQueuedMessage message = new ContactQueuedMessage(resolvedContactId, queueId, tenantId, null);
+                rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE_EVENTS, ROUTING_KEY_CONTACT_QUEUED, message);
+
+                log.info("[DirectQueue] Opublikowano ContactQueuedMessage: callSid={}, queueId={}, contactId={}",
+                    callSid, queueId, resolvedContactId);
             }
-
-            // Opublikuj event – agenci w kolejce zostaną powiadomieni
-            ContactQueuedMessage message = new ContactQueuedMessage(resolvedContactId, queueId, tenantId, null);
-            rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE_EVENTS, ROUTING_KEY_CONTACT_QUEUED, message);
-
-            log.info("[DirectQueue] Opublikowano ContactQueuedMessage: callSid={}, queueId={}, contactId={}",
-                callSid, queueId, resolvedContactId);
 
             return buildWaitInConferenceTwiml(resolvedContactId, queueId, tenantId, baseUrl);
 

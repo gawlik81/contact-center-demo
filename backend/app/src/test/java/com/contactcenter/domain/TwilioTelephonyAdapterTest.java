@@ -1479,4 +1479,71 @@ class TwilioTelephonyAdapterTest {
                     TelephonyAdapter.CallStateUnknownException.class);
         }
     }
+
+    // =========================================================================
+    // BE-317: contact of an inbound call created by the status callback
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-317: kontakt tworzony przez StatusCallback (persistContact)")
+    class StatusCallbackContactCreation {
+
+        private com.contactcenter.api.contact.dto.ContactResponse response(UUID contactId) {
+            return new com.contactcenter.api.contact.dto.ContactResponse(contactId, TENANT_ID, null, null, null, null,
+                    null, "PHONE", "INBOUND", "QUEUED", null, null, null, null, null, null, null, null, null, null,
+                    java.util.Map.of(), null, null, null);
+        }
+
+        @Test
+        @DisplayName("brak kontaktu: tworzony przez createContactForCall (ta sama blokada co /voice), sesja dostaje jego id")
+        void createsThroughTheSharedIdempotentPath() {
+            UUID contactId = UUID.randomUUID();
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID)).thenReturn(Optional.empty());
+            when(contactService.createContactForCall(any(), eq(TENANT_ID), eq(false), eq(CALL_SID)))
+                    .thenReturn(new ContactService.CallContact(response(contactId), true));
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "ringing", TENANT_ID, "inbound");
+
+            assertThat(adapter.getSession(CALL_SID).orElseThrow().getContactId()).isEqualTo(contactId);
+            verify(contactService, never()).insertContact(any());
+        }
+
+        @Test
+        @DisplayName("kontakt juz istnieje (utworzony przez /voice): nic nie jest tworzone")
+        void reusesTheExistingContact() {
+            UUID contactId = UUID.randomUUID();
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID)).thenReturn(Optional.of(contactId));
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "ringing", TENANT_ID, "inbound");
+
+            assertThat(adapter.getSession(CALL_SID).orElseThrow().getContactId()).isEqualTo(contactId);
+            verify(contactService, never()).createContactForCall(any(), any(), anyBoolean(), any());
+        }
+
+        @Test
+        @DisplayName("wyscig z /voice: kontakt pojawil sie miedzy odczytem a blokada - uzyty jest ten z /voice")
+        void raceWithVoiceWebhookReusesItsContact() {
+            UUID fromVoice = UUID.randomUUID();
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID)).thenReturn(Optional.empty());
+            when(contactService.createContactForCall(any(), eq(TENANT_ID), eq(false), eq(CALL_SID)))
+                    .thenReturn(new ContactService.CallContact(response(fromVoice), false));
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "ringing", TENANT_ID, "inbound");
+
+            assertThat(adapter.getSession(CALL_SID).orElseThrow().getContactId()).isEqualTo(fromVoice);
+        }
+
+        @Test
+        @DisplayName("timeout blokady / blad bazy: sesja powstaje bez contactId, callback nie rzuca")
+        void lockTimeoutKeepsTheCallHandled() {
+            when(contactService.findContactIdByCallSid(CALL_SID, TENANT_ID)).thenReturn(Optional.empty());
+            when(contactService.createContactForCall(any(), any(), anyBoolean(), any()))
+                    .thenThrow(new org.springframework.jdbc.UncategorizedSQLException("lock", "SELECT",
+                            new java.sql.SQLException("canceling statement due to lock timeout", "55P03")));
+
+            adapter.handleWebhookStatusUpdate(CALL_SID, FROM, TO, "ringing", TENANT_ID, "inbound");
+
+            assertThat(adapter.getSession(CALL_SID).orElseThrow().getContactId()).isNull();
+        }
+    }
 }

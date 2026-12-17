@@ -22,8 +22,11 @@ import java.util.function.UnaryOperator;
  *
  * <p>Operacje zapisu używają natywnego SQL przez {@link jakarta.persistence.EntityManager}
  * – zgodnie z wzorcem {@code ContactRepository}. Każda metoda wywołuje
- * {@link #setTenantContextInDb(UUID)} dla RLS oraz {@link #assertSameTenant(UUID)}
- * przed operacjami zapisu.
+ * {@link #setTenantContextInDb(UUID)} dla RLS. Metody zapisu zdarzenia ({@code save}, {@code saveIfNoneOpen},
+ * {@code replaceOpen}) NIE wołają {@code assertSameTenant} (na wątku webhooka kontekst bywa pusty): gdy
+ * {@code TenantContext} jest ustawiony, musi zgadzać się z tenantem zdarzenia ({@code CrossTenantAccessException}
+ * przed jakąkolwiek blokadą lub zapisem); gdy go brak, zapis chroni RLS (FORCE, GUC {@code app.tenant_id}
+ * ustawiony z tenanta zdarzenia).
  *
  * <p>Po natywnym UPDATE wywoływane jest {@code em.flush(); em.clear()} w celu wyczyszczenia
  * L1 cache Hibernate – trigger DB mógł zmienić {@code duration_seconds}.
@@ -84,6 +87,67 @@ class ContactEventRepository extends TenantAwareRepository {
                 .executeUpdate();
 
         log.debug("[ContactEventRepo] Zdarzenie zapisane: eventId={}", event.getEventId());
+    }
+
+    /** Conditional tenant check shared by {@link #save}, {@link #saveIfNoneOpen} and {@link #replaceOpen}. */
+    private static void requireContextMatches(ContactEvent event) {
+        UUID contextTenant = TenantContext.getTenantIdOrNull();
+        if (contextTenant != null && !contextTenant.equals(event.getTenantId())) {
+            throw new CrossTenantAccessException(event.getEventId(), contextTenant, event.getTenantId());
+        }
+    }
+
+    /**
+     * BE-317: inserts the event unless the contact already has an open ({@code ended_at IS NULL}) event of the same
+     * stage. A transaction-scoped advisory lock per contact and stage serialises the check and the insert, so no
+     * unique index is needed (the table is partitioned).
+     *
+     * @return true when the event was written, false when an open stage already existed
+     */
+    @Transactional
+    public boolean saveIfNoneOpen(ContactEvent event) {
+        // Like save(): no assertSameTenant (the TenantContext is often cleared on the webhook thread), but a context
+        // that is set must match the event, and this is checked before any lock or write.
+        requireContextMatches(event);
+        setTenantContextInDb(event.getTenantId());
+        em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))) l")
+                .setParameter("key", "contact_event_open:" + event.getContactId() + ":" + event.getStage())
+                .getSingleResult();
+        boolean open = !em.createNativeQuery("""
+                SELECT 1 FROM contact_event
+                WHERE contact_id = CAST(:contactId AS uuid) AND tenant_id = CAST(:tenantId AS uuid)
+                  AND stage = :stage AND ended_at IS NULL
+                """)
+                .setParameter("contactId", event.getContactId().toString())
+                .setParameter("tenantId", event.getTenantId().toString())
+                .setParameter("stage", event.getStage())
+                .setMaxResults(1)
+                .getResultList().isEmpty();
+        if (open) {
+            log.info("[ContactEventRepo] Etap {} juz otwarty, pominieto: contactId={}", event.getStage(),
+                    event.getContactId());
+            return false;
+        }
+        save(event);
+        return true;
+    }
+
+    /**
+     * BE-317: closes the open event of the stage (if any) and inserts the new one as one step under the same
+     * per-contact-and-stage advisory lock as {@link #saveIfNoneOpen}, so parallel repeats leave exactly one open
+     * stage (the last writer's) instead of interleaving close and open.
+     */
+    @Transactional
+    public void replaceOpen(ContactEvent event) {
+        // Like save(): no assertSameTenant (the TenantContext is often cleared on the webhook thread), but a context
+        // that is set must match the event, and this is checked before any lock or write.
+        requireContextMatches(event);
+        setTenantContextInDb(event.getTenantId());
+        em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))) l")
+                .setParameter("key", "contact_event_open:" + event.getContactId() + ":" + event.getStage())
+                .getSingleResult();
+        closeLastOpen(event.getContactId(), event.getTenantId(), event.getStage(), Instant.now());
+        save(event);
     }
 
     // =========================================================================

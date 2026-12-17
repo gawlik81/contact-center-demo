@@ -90,6 +90,25 @@ public interface ContactService {
     ContactResponse createContact(CreateContactRequest request, UUID tenantId, boolean ivrEntry);
 
     /**
+     * BE-317: creates the contact of an inbound voice call, at most once per tenant + Call SID.
+     *
+     * <p>Twilio may repeat the voice webhook for one call (also in parallel). Under a transaction-scoped advisory
+     * lock on tenant + {@code callSid} the existing contact of the call ({@code sip_call_id}) is looked up and reused;
+     * only when there is none, a new one is created exactly like {@link #createContact(CreateContactRequest, UUID,
+     * boolean)}. A {@code null}/blank {@code callSid} cannot be deduplicated and always creates a contact.
+     *
+     * @param callSid Twilio Call SID, also stored in the {@code sip_call_id} of the request's channel metadata
+     * @return the contact of the call and whether this request created it
+     */
+    CallContact createContactForCall(CreateContactRequest request, UUID tenantId, boolean ivrEntry, String callSid);
+
+    /**
+     * @param contact the contact of the call
+     * @param created true when the call had no contact and this request created it; false for a repeated request
+     */
+    record CallContact(ContactResponse contact, boolean created) {}
+
+    /**
      * Pobiera szczegóły kontaktu.
      *
      * <p>AGENT może pobierać tylko kontakty, w których jest przypisanym agentem.

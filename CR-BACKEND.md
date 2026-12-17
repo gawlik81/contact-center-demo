@@ -8868,3 +8868,95 @@ M1' fixed. Re-ran the 6-class set in `reversealphabetical` order (Stomp E2E firs
 No remaining must-fix. Follow-up outside this ticket: `AppUser.mfaSecret` is stored and bound as plaintext (encrypt with `EncryptedStringConverter`).
 
 **Final score: 4.5/5** - approve.
+
+## Review: BE-317 — 2026-12-17
+
+Zakres: `ContactServiceImpl#createContactForCall`, `ContactRepository#lockCallSid`, `TwilioWebhookController#handleVoiceWebhook`, testy (`Be317CallSidIdempotencyIntegrationTest` 5/5, `TwilioVoiceCallSidIdempotencyTest` 3/3 uruchomione, zielone; `ElevenLabsPocFlowE2ETest` nie uruchamiany).
+
+### 🐛 Bugs / Critical Issues
+- **IvrEngineServiceImpl#routeDirectlyToQueue (ścieżka QUEUE) — ponowienie `/voice` powtarza efekty uboczne.** Kontakt jest już zdeduplikowany, ale kontroler nadal wywołuje `routeDirectlyToQueue` także dla `created=false`: drugi `ContactEventService.openQueue` (zdublowany etap QUEUE w `contact_event`, bez idempotencji) i drugi `ContactQueuedMessage` (`contact.queued` publikowany dwa razy dla tego samego `contactId`). Kontakt jest jeden, więc nie ma "martwego wpisu", ale routing może dostać zdarzenie dwa razy (zależy od idempotencji konsumenta, której nie zweryfikowałem). Po stronie IVR `startIvrSessionWithTree` nadpisuje sesję Redis (reset węzła, jeśli ponowienie przyjdzie po postępie DTMF). Zalecenie: przekazać `callContact.created()` i przy `false` budować tylko TwiML (bez `openQueue`/publikacji) albo uczynić `openQueue` i konsumenta idempotentnymi.
+
+### ⚠️ Security Concerns
+_None identified._ Klucz blokady zawiera tenanta, `assertSameTenant` + RLS GUC ustawione przed zapytaniem; `CallSid` pochodzi z zweryfikowanego podpisu (`mayActOnCall`), więc nie da się cudzym CallSid zająć blokady innego tenanta (inny klucz).
+
+### 🏗️ Architecture / Pattern Violations
+- **Brak indeksu na `channel_metadata->>'sip_call_id'`** (`ContactRepository.findContactIdByCallSid`, ok. l. 303). Tabela `contact` jest partycjonowana po `started_at`, zapytanie nie ma ograniczenia czasowego, więc przeszukuje wszystkie partycje tenanta po indeksach `tenant_id`, z ewaluacją JSONB na każdym wierszu. Dotąd było to wołane rzadko (status callback), teraz jest na gorącej ścieżce `/voice` **pod advisory lockiem**, więc koszt wydłuża też sekcję krytyczną. Zalecenie: nowa migracja (osobny plik, nie edytować starych) z indeksem wyrażeniowym `(tenant_id, (channel_metadata->>'sip_call_id')) WHERE channel_metadata ? 'sip_call_id'` na tabeli partycjonowanej (predykat IMMUTABLE), oraz opcjonalnie ograniczenie `started_at >= now() - interval` w zapytaniu (np. 7 dni), bo ponowienie Twilio występuje w sekundach.
+- **Status callback bez blokady** (`TwilioTelephonyAdapter` ok. l. 613: check-then-act `findContactIdByCallSid(...).isEmpty()` -> create). Wyścig `/voice` vs status callback (`ringing`/`in-progress`) nadal może utworzyć drugi kontakt; to ta sama klasa błędu, którą naprawia BE-317. Powinno przejść przez `createContactForCall` (should-fix, najlepiej w tym samym PR; inaczej osobny ticket z jawnym odnośnikiem w BE-317 jako "znane ograniczenie").
+
+### 🔧 Improvements & Suggestions
+- **Poprawność blokady — sprawdzona, OK.** `hashtextextended(text, 0)` jest 64-bitowy (`pg_advisory_xact_lock(bigint)`), więc kolizje są praktycznie wykluczone, a gdyby wystąpiły, skutkują tylko zbędną serializacją, nie błędem (po blokadzie i tak następuje lookup po prawdziwym CallSid). `createContactForCall` jest `@Transactional` (REQUIRED); `lockCallSid`, `findContactIdByCallSid` i `insert` dołączają do tej samej transakcji i tego samego połączenia (JPA + JdbcTemplate na jednym DataSource), a `createContact` przez proxy nie otwiera nowej transakcji (REQUIRED, brak `@Async`/after-commit/REQUIRES_NEW w ścieżce; `@Audited` zapisuje w tej samej transakcji). Blokada trzymana do commitu, więc po jej uzyskaniu READ COMMITTED widzi zatwierdzony wiersz (nowa migawka na każde zapytanie). `isActualTransactionActive()` jako straż przed użyciem poza transakcją to dobry pomysł.
+- **Deadlock:** w `createContact` brak innych blokad (insert contact; upsert klienta jest wykonywany PRZED, w kontrolerze, poza transakcją). Jedna blokada na transakcję, więc cykl niemożliwy. Zmiana kolejności (np. dodanie blokady kolejki w `createContact`) wymagałaby ponownej analizy; warto to dopisać w komentarzu.
+- **Stan terminalny przy ponowieniu:** lookup nie filtruje po statusie, więc ponowienie po `ABANDONED`/`COMPLETED` dostanie zamknięty kontakt i TwiML z konferencją zamkniętego kontaktu. Twilio powtarza `/voice` w sekundach, a CallSid jest unikalny dla połączenia, więc ryzyko niskie; wystarczy komentarz/log WARN gdy `status` jest terminalny. **ANONYMIZED:** po anonimizacji `sip_call_id` jest usuwany (BE-314/V162, patrz komentarz w `ContactServiceImpl` ok. l. 1765), więc późne ponowienie nie "ożywi" kontaktu, tylko utworzy nowy; zachowanie akceptowalne, ale warto test/komentarz.
+- **Blank `callSid`:** gałąź bez dedupu tworzy kontakt z `sip_call_id=null` w metadanych; zgodne z poprzednim zachowaniem, OK.
+- **`@Lazy` self-injection:** zgodne z istniejącym wzorcem (`ProgressiveDialerServiceImpl`, setter + `@Autowired @Lazy`). Uzasadnione (inaczej `@Audited` pomijany). Drobiazg: komentarz o REQUIRED jest trafny; nazwa `self` jak w dialerze.
+- **Wydajność puli:** równoległe duplikaty trzymają połączenia Hikari w oczekiwaniu na blokadę; przy zalewie ponowień dla jednego CallSid (mało prawdopodobne) obciąża pulę. Rozważyć `SET LOCAL lock_timeout` (jak `AGENT_LOCK_TIMEOUT` w BE-230) -> w razie przekroczenia tryb degraded zamiast wiszącego webhooka (Twilio ma ~15 s timeout).
+- **Testy — jakość:** integracyjny test z prawdziwym Postgresem i rolą RLS jest mocną stroną. Test równoległy (8 wątków, pula 4 połączeń) jest deterministyczny co do asercji (jeden kontakt, jeden `created`), nie ma sleepów; `go.await()` zwiększa szansę na realny wyścig. Brak negatywnej kontroli: nie ma dowodu, że test pada bez blokady (przy 4 połączeniach wyścig jest prawdopodobny, ale nie gwarantowany) — rozważyć jednorazowe sprawdzenie ręczne bez `lockCallSid`. Brak testu: ponowienie wywołujące `openQueue`/publikację (patrz bug wyżej), brak testu dla statusu terminalnego i anonimizacji. `TwilioVoiceCallSidIdempotencyTest` jedynie weryfikuje mapowanie kontrolera na zamockowany serwis (nie dowodzi idempotencji).
+- **ElevenLabsPocFlowE2ETest:** `@Disabled` usunięte, ale sprawdź czy nieużywany import `Disabled` nie został (lint).
+
+### ✅ Positive Observations
+- Czysty wybór klucza (tenant + CallSid) i wzorzec blokady zgodny z `saveIfAbsent`; `created` w `CallContact` pozwala uniknąć podwójnego `@Audited`.
+- `assertSameTenant` + RLS GUC przed lockiem; tryb degraded kontrolera zachowany i przetestowany.
+- Testy na prawdziwej bazie z ograniczoną rolą, w tym inny tenant z tym samym CallSid.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — blokada i granice transakcji są poprawne, ale brak indeksu na gorącej ścieżce pod lockiem i podwójne efekty uboczne (kolejka) na ponowieniu zostawiają część problemu.
+
+**Must-fix:** brak (wg ticketu zaakceptowalne), ale duplikat `openQueue`/`contact.queued` na ponowieniu najlepiej zamknąć w tym PR.
+**Should-fix:** (1) pominięcie `openQueue`/publikacji gdy `created=false`; (2) indeks wyrażeniowy `sip_call_id` + ewentualne ograniczenie czasowe zapytania; (3) status callback (`TwilioTelephonyAdapter` ok. l. 613) przez ten sam lock lub osobny ticket; (4) `lock_timeout` na advisory locku.
+**Nice-to-have:** test dla stanu terminalnego/anonimizacji, negatywna kontrola testu równoległego, komentarz o kolejności blokad.
+
+---
+
+## Re-review: BE-317 — 2026-12-17
+
+Uruchomione: `Be317CallSidIdempotencyIntegrationTest` 8/8, `TwilioVoiceCallSidIdempotencyTest` 3/3, `IvrEngineCallRetryTest` 3/3 (zielone).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Poprzednie should-fix (1)-(4) zaadresowane.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+- **`persistContact` -> `createContactForCall` (TwilioTelephonyAdapter ~3365).** Transakcja: wywołanie idzie przez proxy `ContactService`, `createContactForCall` jest `@Transactional` i otwiera własną (adapter nie jest transakcyjny; ścieżka z ~2203 też nie), więc wymóg aktywnej transakcji w `lockCallSid` jest spełniony. Kontekst tenanta: `TenantContext.setTenantId` przed wywołaniem, restore w finally — bez zmian. Pola: stare `insertContact` ustawiało `status=QUEUED`, `queuedAt=startedAt=now`, metadata `sip_call_id`; `createContact(ivrEntry=false)` daje to samo (`queued_at=now`, `started_at=now`), `customerId` i `remoteAddress` przeniesione; nic nie zgubiono. Audyt: nowy wpis `CONTACT_CREATED` bez użytkownika (`TenantContext.getUserIdOrNull()` = null) — to samo zachowanie co ścieżka `/voice` (też webhook bez uwierzytelnienia), awaria audytu jest łapana w aspekcie; brak podwójnego audytu, bo audytowany jest tylko prawdziwy create (`self.createContact`). Uznaję za akceptowalne i spójne (poprawa: wcześniej kontakt ze status callbacku nie miał audytu). Różnica semantyczna: gdy status callback wygra wyścig z `/voice` dla trasy IVR, kontakt powstanie jako `QUEUED` (ivrEntry=false), a `/voice` go użyje ponownie — wcześniej były dwa kontakty, teraz jeden o niewłaściwym statusie startowym (IVR vs QUEUED). Niski wpływ; zapisać jako znane ograniczenie. **Brak testu `persistContact`** (should-fix, mały): test na zamockowanym `ContactService` sprawdzający, że wołany jest `createContactForCall(…, false, callSid)` i że wynik `null` przy wyjątku (np. timeout blokady) nie blokuje sesji.
+- **`lock_timeout`**: `set_config(..., true)` jest transakcyjne (równoważne `SET LOCAL`), poprzednia wartość odczytana przez `current_setting` i przywrócona po zdobyciu blokady — poprawne i nie wycieka na kolejne instrukcje tej transakcji (ani na pulę, bo `is_local=true`). `lock_timeout` obejmuje też blokady advisory. Timeout (55P03) przerywa całą transakcję; wyjątek przechodzi przez proxy `@Transactional` (rollback), kontroler łapie go w trybie degraded, `persistContact` w `catch (Exception)` zwraca `null`. Brak pułapki rollback-only, bo wyjątek nie jest połykany wewnątrz transakcji. Test `heldLockTimesOut` to pokrywa. Uwaga drobna: przy trybie degraded na timeoucie dzwoniący trafia do kolejki bez kontaktu (jak przy każdym błędzie DB) — logować WARN z CallSid (jest).
+- **`saveIfNoneOpen`**: klucz `contact_event_open:<contact>:<stage>` ma inny prefiks niż `contact_call_sid:` (brak kolizji przestrzeni), `hashtextextended` 64-bit. Blokada trzymana do końca transakcji repozytorium, a insert jest w niej, więc równoległe powtórzenia widzą otwarty etap po commicie. Kolejność blokad: `contact_event` nie ma FK do `contact`, funkcja nie dotyka wierszy `contact`, więc nie ma interakcji z `FOR SHARE` z BE-314/374 (anonimizacja nie bierze tego advisory locka), cyklu nie ma. Fail-open (wyjątek -> `false` -> publikuj) jest świadomą decyzją, spójną z resztą serwisu.
+
+### 🔧 Improvements & Suggestions
+- **Znana luka potwierdzona:** pierwszy request zatwierdził etap QUEUE, ale padł przed publikacją -> retry nie opublikuje, kontakt zostaje w kolejce bez zdarzenia (do odzyskania tylko przez polling routingu — upewnić się, że istnieje, bo to utrata połączenia). Odnotować w opisie PR; alternatywa: publikować przez outbox lub oprzeć "już w kolejce" na `queued_at`/`status` kontaktu, ale to większa zmiana.
+- **QUEUE retry po zamknięciu etapu:** `saveIfNoneOpen` sprawdza tylko *otwarty* etap; retry po tym jak etap został zamknięty (agent odebrał, kontakt zakończony) otworzy nowy QUEUE i opublikuje `contact.queued` dla przypisanego/zamkniętego kontaktu. Twilio powtarza w sekundach, więc rzadkie, ale bez straży (np. pomijać gdy status kontaktu nie jest QUEUED) to ta sama klasa problemu co wcześniej. Nice-to-have/should-fix lekki.
+- **IVR + równoległe duplikaty:** `closeIvrIfOpen` + `openIvr` nie jest atomowe; dwa równoległe powtórzenia mogą zostawić dwa otwarte etapy IVR. `openQueueIdempotent` jest odporny, IVR nie. Niski priorytet (powtórzenie równoległe + IVR).
+- **Okno 24 h (`findRecentContactIdByCallSid`):** `started_at` to `TIMESTAMPTZ` i klucz partycji, `now() - interval '24 hours'` jest STABLE (runtime/initial pruning działa, nie w predykacie indeksu), więc semantyka UTC/strefy jest poprawna. Kontakt tworzony przez te ścieżki ma `started_at = now`, więc mieści się w oknie. Ryzyko tylko gdyby `request.startedAt` było w przeszłości >24 h (nie w tych wywołaniach). `findContactIdByCallSid` (bez okna) zostaje dla spóźnionych callbacków — dobrze. Zauważ asymetrię: `persistContact` poprzedza `createContactForCall` nieograniczonym `findContactIdByCallSid` (z indeksem V163 tani).
+- **IvrEngineServiceImpl:** BE-343 edytuje ten sam plik (zmiany w `startIvrSession...`/`routeDirectlyToQueue` mogą kolidować przy merge) — ostrzec przy scalaniu.
+
+### ✅ Positive Observations
+- Poprawny set/restore `lock_timeout` z testem przetrzymanej blokady na prawdziwej bazie; test EXPLAIN na użycie indeksu; mutacja bez blokady wykazana.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — wszystkie poprzednie uwagi domknięte; **must-fix: brak**. Should-fix: test `persistContact`; ochrona przed retry po zamknięciu etapu QUEUE (status kontaktu); opisać lukę "commit bez publikacji".
+
+---
+
+## Re-review 2: BE-317 — 2026-12-17
+
+Uruchomione (exit 0): `Be317CallSidIdempotencyIntegrationTest` 9/9, `IvrEngineCallRetryTest` 4/4, `TwilioTelephonyAdapterTest` (klasy zagnieżdżone, w tym `StatusCallbackContactCreation`) zielone.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Domknięte: testy `persistContact`, straż późnego powtórzenia (`updateQueueId` = 0 wierszy), atomowy `openIvrReplacingOpen`/`replaceOpen`, komentarze V163.
+
+### ⚠️ Security Concerns — usunięcie `assertSameTenant` z `saveIfNoneOpen` / `replaceOpen`
+Ocena: **nie must-fix**, ale należy ujednolicić (should-fix, trywialne).
+- Istniejące `save()` (to, czym kończą się `openIvr`/`openQueue`) NIGDY nie wołało `assertSameTenant`; ma świadomy, opisany wariant: gdy `TenantContext` jest ustawiony, porównuje z `event.getTenantId()` (rzuca `CrossTenantAccessException`), gdy pusty (wątek webhooka, `TenantContext.clear()` w finally przed IVR) ufa `tenantId` z zaufanych serwisów. `closeLastOpen` też nie ma asercji. Nowe metody zachowują się więc identycznie jak dotychczasowe ścieżki zapisu; wywołanie `assertSameTenant` rzuca `IllegalStateException` przy pustym kontekście, co (połknięte w `ContactEventServiceImpl`) cicho gubiło etap — to realny regres, więc samo przywrócenie asercji bez ustawiania kontekstu byłoby błędem.
+- Izolacja DB: `contact_event` ma `ENABLE` + `FORCE ROW LEVEL SECURITY` (V085), polityka `USING (tenant_id = current_setting('app.tenant_id', TRUE)::uuid)` (bez `WITH CHECK` USING obejmuje też INSERT), a `setTenantContextInDb(event.getTenantId())` ustawia GUC z tego samego tenantId co wstawiany wiersz. Zapis do "obcego" tenanta przez rozjazd GUC/wiersza jest więc odrzucany przez bazę. Realne ryzyko to tylko błędny `tenantId` przekazany przez wywołującego (GUC i wiersz zgodne), a na webhooku `tenantId` pochodzi z żądania po weryfikacji podpisu i `mayActOnCall`. `contact_event` nie ma FK do `contact`, więc nie ma dodatkowej weryfikacji, że `contactId` należy do tenanta — pre-existing, identycznie jak `save()`.
+- Czy lepiej ustawić `TenantContext` u wywołującego? Tak byłoby czyściej, ale to szersza zmiana w kontrolerze/IVR (kontekst jest czyszczony celowo) i poza zakresem; spójność z `save()` jest akceptowalna.
+- **Zalecenie (should-fix):** w `saveIfNoneOpen` i `replaceOpen` dodać na początku tę samą warunkową kontrolę co w `save()` (`contextTenant != null && !equals(event.getTenantId())` -> `CrossTenantAccessException`) zamiast polegać na kontroli dopiero w końcowym `save()`. W `replaceOpen` `closeLastOpen` wykonuje się przed kontrolą w `save()` (cofnięte rollbackiem, ale kolejność jest myląca). Poprawić też javadoc klasy ("assertSameTenant przed operacjami zapisu"), bo jest nieprawdziwy od początku dla `save()`.
+
+### 🔧 Improvements & Suggestions
+- Luka "commit etapu bez publikacji" ograniczona przez `pollAvailableAgents` (30 s) + porzucanie przeterminowanych — akceptowalne, udokumentować w PR.
+- Straż `stillQueueable` opiera się na `updateQueueId` (tylko QUEUED/IVR) — spójne; gdy `contactId == null` (tryb mock) zachowanie bez zmian.
+
+### ✅ Positive Observations
+- Test 6 równoległych wywołań `replaceOpen` kończący się 1 otwartym etapem; testy `persistContact` i późnego powtórzenia.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — brak must-fix; usunięcie `assertSameTenant` jest zgodne z istniejącym wzorcem `save()` i chronione przez FORCE RLS, zalecane tylko ujednolicenie warunkowej kontroli tenanta.

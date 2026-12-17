@@ -11,6 +11,7 @@ import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.customer.Customer;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.tenant.Tenant;
+import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.domain.contact.ContactService;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.queue.QueueService;
@@ -3364,8 +3365,7 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
    */
   private UUID persistContact(UUID tenantId, String from, String to, String callSid) {
     try {
-      UUID contactId = UUID.randomUUID();
-      Instant now = Instant.now();
+      UUID contactId;
 
       HashMap<String, Object> metadata = new HashMap<>();
       metadata.put("sip_call_id", callSid);
@@ -3382,20 +3382,12 @@ public class TwilioTelephonyAdapter implements TelephonyAdapter {
         // Lookup customer by caller phone number to link the contact to a customer profile
         UUID customerId = resolveCustomerId(from, tenantId);
 
-        Contact contact = Contact.builder()
-            .contactId(contactId)
-            .tenantId(tenantId)
-            .customerId(customerId)
-            .channel("PHONE")
-            .direction("INBOUND")
-            .status("QUEUED")
-            .remoteAddress(from)
-            .queuedAt(now)
-            .startedAt(now)
-            .channelMetadata(metadata)
-            .build();
-
-        contactService.insertContact(contact);
+        // BE-317: the same idempotent creation as the /voice webhook (advisory lock on tenant + CallSid, lookup,
+        // then insert). The status callback can race with a /voice that has not committed its contact yet; without
+        // the shared lock both would insert one and the call would end up with two contacts.
+        CreateContactRequest request = new CreateContactRequest(
+            customerId, null, null, null, "PHONE", "INBOUND", from, null, metadata, null);
+        contactId = contactService.createContactForCall(request, tenantId, false, callSid).contact().contactId();
       } finally {
         TenantContext.clear();
         TenantContext.restore(snapshot);

@@ -688,11 +688,7 @@ class ElevenLabsPocFlowE2ETest {
     }
 
     @Test
-    @Disabled("BUG: the voice webhook is not idempotent on CallSid. A repeated request creates a second contact, while "
-              + "the call session keeps the first one: the caller waits in the conference of the second contact, an "
-              + "answering consultant would be dialled into that of the first (answerCall takes the contact of the "
-              + "session), and the status callback closes only the first. Not specific to the bot. Enable with the fix.")
-    @DisplayName("BUG: ponowione /voice - jeden kontakt na CallSid, ta sama konferencja dla klienta i konsultanta")
+    @DisplayName("ponowione /voice - jeden kontakt na CallSid, ta sama konferencja dla klienta i konsultanta")
     void repeatedVoiceWebhookKeepsOneContact() {
         RetriedCall call = callTheBotTwice();
         assertThat(escalate(call.retry.token)).isEqualTo("transferred");
@@ -710,6 +706,52 @@ class ElevenLabsPocFlowE2ETest {
             softly.assertThat(contactsOf(call.retry.callSid)).as("statuses after the hang-up")
                     .extracting(this::status).containsOnly("ABANDONED");
         });
+    }
+
+    @Test
+    @DisplayName("BE-317: rownolegle duplikaty /voice tego samego CallSid daja jeden kontakt")
+    void parallelVoiceWebhooksKeepOneContact() throws Exception {
+        String callSid = newCallSid();
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        try {
+            List<Future<String>> twiml = new java.util.ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                twiml.add(pool.submit(() -> voice(POC_TENANT, POC_NUMBER, callSid)));
+            }
+            for (Future<String> f : twiml) {
+                assertThat(f.get(30, TimeUnit.SECONDS)).contains("<Connect><Stream");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(contactsOf(callSid)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("BE-317: rozne CallSid od tego samego numeru dzwoniacego nadal daja osobne kontakty")
+    void differentCallSidsOfOneCallerKeepSeparateContacts() {
+        String first = newCallSid();
+        String second = newCallSid();
+
+        voice(POC_TENANT, POC_NUMBER, first);
+        voice(POC_TENANT, POC_NUMBER, second);
+
+        assertThat(contactsOf(first)).hasSize(1);
+        assertThat(contactsOf(second)).hasSize(1);
+        assertThat(contactsOf(first)).isNotEqualTo(contactsOf(second));
+    }
+
+    @Test
+    @DisplayName("BE-317: ponowione /voice na sciezce bez bota (Record/Whisper) tez daje jeden kontakt")
+    void repeatedVoiceWithoutTheBotKeepsOneContact() {
+        String callSid = newCallSid();
+
+        voice(OTHER_TENANT, OTHER_NUMBER, callSid);
+        String retry = voice(OTHER_TENANT, OTHER_NUMBER, callSid);
+
+        assertThat(retry).contains("<Record");
+        assertThat(contactsOf(callSid)).hasSize(1);
     }
 
     /** @param retry the call as seen after the repeated request */

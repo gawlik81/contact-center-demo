@@ -187,6 +187,42 @@ class ContactEventServiceImpl implements ContactEventService {
         }
     }
 
+    @Override
+    public void openIvrReplacingOpen(UUID contactId, UUID tenantId, UUID ivrTreeId, String ivrTreeName) {
+        try {
+            Map<String, Object> meta = new HashMap<>();
+            meta.put("ivr_tree_id",   ivrTreeId != null ? ivrTreeId.toString() : null);
+            meta.put("ivr_tree_name", ivrTreeName);
+            repository.replaceOpen(buildEvent(contactId, tenantId, "IVR", meta));
+        } catch (Exception e) {
+            log.warn("[ContactEventService] Błąd zapisu etapu IVR: contactId={}, error={}",
+                    contactId, e.getMessage());
+        }
+    }
+
+    @Override
+    public boolean openQueueIdempotent(UUID contactId, UUID tenantId, UUID queueId, String queueName,
+                                       Instant queuedAt) {
+        try {
+            Map<String, Object> meta = new HashMap<>();
+            meta.put("queue_id",   queueId != null ? queueId.toString() : null);
+            meta.put("queue_name", queueName);
+            ContactEvent event = ContactEvent.builder()
+                    .eventId(UUID.randomUUID())
+                    .contactId(contactId)
+                    .tenantId(tenantId)
+                    .stage("QUEUE")
+                    .startedAt(queuedAt != null ? queuedAt : Instant.now())
+                    .metadata(meta)
+                    .build();
+            return !repository.saveIfNoneOpen(event);
+        } catch (Exception e) {
+            log.warn("[ContactEventService] Błąd zapisu etapu QUEUE: contactId={}, error={}",
+                    contactId, e.getMessage());
+            return false;
+        }
+    }
+
     /**
      * Zamyka ostatni otwarty etap QUEUE dla kontaktu.
      *

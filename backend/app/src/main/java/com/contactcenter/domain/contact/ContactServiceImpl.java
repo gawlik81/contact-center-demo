@@ -189,6 +189,33 @@ class ContactServiceImpl implements ContactService {
     // Tworzenie kontaktu
     // =========================================================================
 
+    /** Proxy of this bean: the creation below must go through the {@code @Audited} advice (self-invocation skips it). */
+    private ContactService self;
+
+    @Autowired
+    @Lazy
+    public void setSelf(ContactService self) {
+        this.self = self;
+    }
+
+    @Transactional
+    @Override
+    public CallContact createContactForCall(CreateContactRequest request, UUID tenantId, boolean ivrEntry,
+                                            String callSid) {
+        if (callSid == null || callSid.isBlank()) {
+            return new CallContact(self.createContact(request, tenantId, ivrEntry), true);
+        }
+        contactRepository.lockCallSid(callSid, tenantId);
+        Optional<UUID> existing = contactRepository.findRecentContactIdByCallSid(callSid, tenantId);
+        if (existing.isPresent()) {
+            log.info("[ContactService] Powtorzone /voice dla tego samego CallSid, uzyto istniejacego kontaktu: "
+                    + "contactId={}, callSid={}, tenant={}", existing.get(), callSid, tenantId);
+            return new CallContact(getContactInternal(existing.get(), tenantId), false);
+        }
+        // Same transaction (REQUIRED), so the advisory lock is held until the insert is committed
+        return new CallContact(self.createContact(request, tenantId, ivrEntry), true);
+    }
+
     @Transactional
     @Audited(action = "CONTACT_CREATED", entityType = "CONTACT", entityIdResultAccessor = "contactId")
     @Override

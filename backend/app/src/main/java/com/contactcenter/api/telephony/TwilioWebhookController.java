@@ -1,6 +1,5 @@
 package com.contactcenter.api.telephony;
 
-import com.contactcenter.api.contact.dto.ContactResponse;
 import com.contactcenter.api.contact.dto.CreateContactRequest;
 import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.domain.routing.RouteResult;
@@ -254,10 +253,13 @@ public class TwilioWebhookController {
         // dotychczasowe QUEUED+queuedAt=now (REJECT i tak nie trafia do IVR/kolejki,
         // ale kontakt musi mieć poprawny stan dla historii/raportów).
         boolean ivrEntry = route.isIvr();
-        ContactResponse contactResponse = contactService.createContact(contactRequest, tenantId, ivrEntry);
-        contactId = contactResponse.contactId();
-        log.info("[TwilioVoiceWebhook] Rekord contact utworzony: contactId={}, callSid={}",
-            contactId, callSid);
+        // BE-317: idempotent per tenant + CallSid – a repeated /voice (Twilio retry, parallel duplicate) reuses
+        // the contact of the first request, so that the TwiML and the call session point at the same contact.
+        ContactService.CallContact callContact =
+            contactService.createContactForCall(contactRequest, tenantId, ivrEntry, callSid);
+        contactId = callContact.contact().contactId();
+        log.info("[TwilioVoiceWebhook] Rekord contact {}: contactId={}, callSid={}",
+            callContact.created() ? "utworzony" : "uzyty ponownie (ponowione /voice)", contactId, callSid);
 
         // Rejestruj sesję połączenia w adapterze natychmiast po utworzeniu rekordu contact.
         // StatusCallback od Twilio może dotrzeć ze znacznym opóźnieniem lub nie dotrzeć

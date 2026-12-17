@@ -59,6 +59,10 @@ class ContactRepository extends TenantAwareRepository {
   @Value("${agent-assignment.lock-timeout-ms:500}")
   private long agentLockTimeoutMs = 500;
 
+  /** BE-317: how long {@link #lockCallSid} waits for the per-call advisory lock before it gives up. */
+  @Value("${telephony.call-sid-lock.timeout-ms:5000}")
+  private long callSidLockTimeoutMs = 5000;
+
   public ContactRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
     this.jdbcTemplate = jdbcTemplate;
     this.objectMapper = objectMapper;
@@ -307,6 +311,61 @@ class ContactRepository extends TenantAwareRepository {
             FROM contact
             WHERE channel_metadata->>'sip_call_id' = :callSid
               AND tenant_id = CAST(:tenantId AS uuid)
+            """)
+        .setParameter("callSid", callSid)
+        .setParameter("tenantId", tenantId.toString())
+        .setMaxResults(1)
+        .getResultList();
+
+    if (results.isEmpty() || results.get(0) == null) {
+      return Optional.empty();
+    }
+    return Optional.of(UUID.fromString(results.get(0).toString()));
+  }
+
+  /**
+   * BE-317: serialises the creation of the contact of one inbound call. Takes a transaction-scoped advisory lock
+   * keyed on tenant + Call SID (a unique index is impossible: {@code contact} is partitioned), so that concurrent
+   * deliveries of the same voice webhook wait for each other and the later ones see the contact of the first.
+   * Released at commit/rollback of the surrounding transaction, which must also hold the insert.
+   *
+   * @throws IllegalStateException when called outside a transaction (the lock would be released at once)
+   */
+  @Transactional
+  public void lockCallSid(String callSid, UUID tenantId) {
+    assertSameTenant(tenantId);
+    if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+      throw new IllegalStateException("lockCallSid requires an active transaction");
+    }
+    setTenantContextInDb(tenantId);
+    // Bounded wait (like AGENT_LOCK_TIMEOUT of BE-230): a holder that is stuck must not park the webhook thread until
+    // Twilio gives up. On expiry PostgreSQL raises lock_not_available (55P03), the surrounding transaction is aborted
+    // and the voice webhook falls back to its degraded mode. set_config(..., true) is transaction-local; the previous
+    // value is restored once the lock is held.
+    String previous = jdbcTemplate.queryForObject("SELECT current_setting('lock_timeout')", String.class);
+    jdbcTemplate.queryForObject("SELECT set_config('lock_timeout', ?, true)", String.class,
+        Math.max(1, callSidLockTimeoutMs) + "ms");
+    jdbcTemplate.queryForRowSet("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+        "contact_call_sid:" + tenantId + ":" + callSid);
+    jdbcTemplate.queryForObject("SELECT set_config('lock_timeout', ?, true)", String.class, previous);
+  }
+
+  /**
+   * Like {@link #findContactIdByCallSid} but only among contacts started in the last 24 hours, so that the planner can
+   * prune the partitions. For the voice webhook / status callback, where the contact being looked for was created
+   * moments earlier. Not for late callbacks (recordings) that may come after a longer time.
+   */
+  @Transactional(readOnly = true)
+  public Optional<UUID> findRecentContactIdByCallSid(String callSid, UUID tenantId) {
+    setTenantContextInDb(tenantId);
+
+    List<?> results = em.createNativeQuery("""
+            SELECT contact_id
+            FROM contact
+            WHERE channel_metadata->>'sip_call_id' = :callSid
+              AND tenant_id = CAST(:tenantId AS uuid)
+              AND started_at >= now() - interval '24 hours'
+            ORDER BY started_at
             """)
         .setParameter("callSid", callSid)
         .setParameter("tenantId", tenantId.toString())

@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 7 | 0 | 2 | 0 | 9 | — |
-| **RAZEM** | | **284** | **2** | **89** | **3** | **378** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 8 | 0 | 1 | 0 | 9 | — |
+| **RAZEM** | | **285** | **2** | **88** | **3** | **378** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -286,7 +286,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-374 | RODO: zapisy notatek, `channel_metadata` i pluginów do kontaktu po anonimizacji przywracają dane osobowe (Must Have) (zależy od BE-314 ✅) | ✅ Zrobione |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
-| BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
+| BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ✅ Zrobione |
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ✅ Zrobione |
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ✅ Zrobione |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
@@ -14799,7 +14799,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Definicja ukończenia (DoD):** testy jednostkowe, code review.
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
 
-**Ukończone 23/33** · ✅ 23 · 🔧 0 · ⬜ 10 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-315, BE-316, BE-317, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
+**Ukończone 24/33** · ✅ 24 · 🔧 0 · ⬜ 9 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-315, BE-316, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
 
@@ -14965,7 +14965,7 @@ PII wraca do zanonimizowanego kontaktu. Ten sam wzorzec dotyczy ścieżki Eleven
 **Priorytet:** Should Have — skutek ciężki (zgubiona rozmowa: brak dźwięku, osierocony kontakt w kolejce), ale częstość ponowień `/voice` przez Twilio nie jest zmierzona i nie ma przypadku z produkcji ani z lokalnego demo; podnieść do Must Have, jeśli logi pokażą powtórzone `CallSid`
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-09; EPIC-34 nie obejmuje, bo błąd nie dotyczy tylko bota; z BE-309)
+**Status:** ✅ Zrobione (2026-12-17; założony 2026-12-09, z BE-309; gałąź `fix/voice-webhook-callsid-idempotency`): idempotencja po `tenant + CallSid` w `ContactServiceImpl.createContactForCall` (jedna transakcja): `ContactRepository.lockCallSid` (`pg_advisory_xact_lock(hashtextextended('contact_call_sid:'+tenant+':'+callSid, 0))` z lokalnym dla transakcji `lock_timeout`, właściwość `telephony.call-sid-lock.timeout-ms`, domyślnie 5000 ms; po przekroczeniu — tryb degraded), `findRecentContactIdByCallSid` (okno 24 h po `started_at`), ponowne użycie istniejącego kontaktu (`created=false`) albo utworzenie nowego; audyt `CONTACT_CREATED` tylko przy faktycznym utworzeniu; pusty `CallSid` nigdy nie jest deduplikowany. Wołający: `TwilioWebhookController.handleVoiceWebhook` oraz ścieżka StatusCallback `TwilioTelephonyAdapter.persistContact` (wcześniej „sprawdź, potem utwórz” bez blokady). Ponowienia bez podwójnych skutków: `ContactEventService.openQueueIdempotent` / `ContactEventRepository.saveIfNoneOpen` (blokada per kontakt + etap) — `contact.queued` publikowane tylko przy nowo otwartym etapie; spóźnione ponowienie po wyjściu kontaktu z kolejki (`updateQueueId` = 0 wierszy) nie otwiera etapu i nic nie publikuje; IVR: `openIvrReplacingOpen` / `replaceOpen` zamyka i otwiera etap atomowo (reset sesji Redis przy ponowieniu jest poprawny, bo Twilio uruchamia TwiML od początku); nowe metody repozytorium sprawdzają tenant warunkowo jak `save()`, resztę pilnuje RLS FORCE. Migracja `V163__contact_sip_call_id_index.sql`: indeks wyrażeniowy `idx_contact_tenant_sip_call_id` na `contact (tenant_id, (channel_metadata->>'sip_call_id')) WHERE … IS NOT NULL` na rodzicu partycjonowanym, `lock_timeout` 10 s, wycofanie w komentarzu (osobny ticket DB nie powstał — zgodnie z praktyką, V162 też go nie ma). Testy: włączony `repeatedVoiceWebhookKeepsOneContact`; nowe E2E (równoległe, różne `CallSid`, ścieżka IVR); `Be317CallSidIdempotencyIntegrationTest` (10: równoległe duplikaty → 1 kontakt, inny tenant, przekroczenie `lock_timeout`, EXPLAIN z skanem indeksu, `saveIfNoneOpen`/`replaceOpen` na 6 wątkach, obcy tenant); `TwilioVoiceCallSidIdempotencyTest` (3); `IvrEngineCallRetryTest` (4); `TwilioTelephonyAdapterTest.StatusCallbackContactCreation` (4); kontrola mutacyjna: bez blokady test równoległy pada. Code review: `CR-BACKEND.md` „Review: BE-317 — 2026-12-17” 4/5 → „Re-review” 4,5/5 → „Re-review 2” 4,5/5; `CR-DATABASE.md` „Review: V163 (BE-317)” 4/5; poprawki wprowadzone. `/verify`: FE lint 0 błędów, format OK, 137 plików / 2073 testy; BE `mvn verify` 6127 testów, 0 F / 0 E, 2 skipped. Uwagi do wydania: `CREATE INDEX` na partycjonowanej `contact` zakłada blokady SHARE na czas budowy (blokuje zapisy) — wdrożyć poza szczytem; przy dużej tabeli budować per partycja `CONCURRENTLY` + `ON ONLY` / `ATTACH PARTITION`. Luka po awarii między zatwierdzeniem etapu QUEUE a publikacją jest ograniczona przez `RoutingServiceImpl.pollAvailableAgents` (30 s) i porzucanie nieaktualnych wpisów kolejki. Pozostałości: gdy StatusCallback wygra wyścig na trasie IVR, kontakt powstaje jako QUEUED (wcześniej były 2 kontakty); deduplikacja istniejących kontaktów i połączenia wychodzące poza zakresem.
 **Blokuje:** brak; powiązane: BE-309 ✅
 **Agent:** `backend-dev-expert`
 
@@ -14981,11 +14981,11 @@ PII wraca do zanonimizowanego kontaktu. Ten sam wzorzec dotyczy ścieżki Eleven
 **Propozycja:** idempotencja po `CallSid`, a nie po numerze dzwoniącego. `CallSid` jest identyfikatorem połączenia nadawanym przez Twilio i już jest kluczem sesji (`registerIncomingCall`) oraz `sip_call_id`. W webhooku: pod blokadą `pg_advisory_xact_lock` z kluczem `tenant + CallSid` (wzorzec z `ContactTranscriptionRepository#saveIfAbsent`; unikalny indeks odpada przez partycjonowanie) znaleźć istniejący kontakt (`findContactIdByCallSid`) i go użyć, w przeciwnym razie utworzyć. Blokada pokrywa też równoległe duplikaty. Dla ponowienia TwiML ma wskazywać konferencję tego samego kontaktu, a ścieżka bota nadal dostaje nowy token i nowe `register-call` (test `repeatedVoiceWebhookStillReachesTheBot` musi pozostać zielony).
 
 **Kryteria akceptacji:**
-- [ ] Włączony i zielony test `repeatedVoiceWebhookKeepsOneContact` (usunięty `@Disabled`)
-- [ ] Test równoległych duplikatów tego samego `CallSid`: jeden kontakt
-- [ ] Różne `CallSid` (także ten sam numer dzwoniącego) nadal dają osobne kontakty
-- [ ] Ścieżki bez bota (kolejka bezpośrednio, IVR) objęte tym samym zachowaniem; błąd odnalezienia nie powstrzymuje obsługi połączenia (tryb degraded jak dotąd)
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] Włączony i zielony test `repeatedVoiceWebhookKeepsOneContact` (usunięty `@Disabled`)
+- [x] Test równoległych duplikatów tego samego `CallSid`: jeden kontakt
+- [x] Różne `CallSid` (także ten sam numer dzwoniącego) nadal dają osobne kontakty
+- [x] Ścieżki bez bota (kolejka bezpośrednio, IVR) objęte tym samym zachowaniem; błąd odnalezienia nie powstrzymuje obsługi połączenia (tryb degraded jak dotąd)
+- [x] `mvn verify -pl app` zielone (JDK 25) — 6127 testów, 0 F / 0 E, 2 skipped
 
 **Nie wchodzi w zakres:** deduplikacja istniejących kontaktów; połączenia wychodzące.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.

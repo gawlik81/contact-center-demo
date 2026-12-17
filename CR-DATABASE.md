@@ -1161,3 +1161,30 @@ File: `backend/src/main/resources/db/migration/V162__contact_anonymized_at.sql` 
 
 ### Summary
 4/5 - the RLS and over-marking defects are fixed and tested; the remaining concern is the unverified cost of the per-tenant audit_log scan inside the ACCESS EXCLUSIVE window (fixable by precomputing the set before the ALTER).
+
+---
+
+## Review: V163 (BE-317) — 2026-12-17
+
+Plik: `backend/src/main/resources/db/migration/V163__contact_sip_call_id_index.sql` (poprzednik V162 — numeracja ciągła).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Wyrażenie indeksu `channel_metadata->>'sip_call_id'` jest identyczne z zapytaniami, a predykat `IS NOT NULL` jest implikowany przez `= :callSid` (operator STRICT), więc planer może użyć indeksu; potwierdza to test EXPLAIN (`idx_contact_tenant_sip_call_id`, bez Seq Scan). Predykat używa tylko IMMUTABLE (operator `->>` i `IS NOT NULL`) — zgodne z regułą.
+
+### ⚠️ Security Concerns
+_None identified._ `tenant_id` jako pierwsza kolumna wspiera RLS i izolację.
+
+### 🏗️ Architecture / Pattern Violations
+- **Blokada przy `CREATE INDEX` na tabeli partycjonowanej:** `CREATE INDEX` (bez CONCURRENTLY) bierze `SHARE` na rodzicu i na każdej partycji (nie ACCESS EXCLUSIVE): odczyty działają, ale **zapisy (INSERT/UPDATE kontaktów) są blokowane na czas budowy** każdej partycji. `SET LOCAL lock_timeout='10s'` ogranicza tylko czekanie na zdobycie blokady, nie czas budowy. Przy dużej tabeli `contact` (połączenia na produkcji) okno blokady zapisów może trwać minuty = zatrzymanie `/voice`, wstawiania kontaktów i przypisań. Dla małych środowisk OK. Zalecenie do release notes: uruchomić w oknie niskiego ruchu; dla dużych instalacji alternatywa: `CREATE INDEX CONCURRENTLY` per partycja (poza Flyway/ w osobnej migracji niedziałającej w transakcji), potem `CREATE INDEX ... ON ONLY contact` i `ALTER INDEX ... ATTACH PARTITION` (zero blokady zapisu). Sprawdzić rozmiar partycji przed wdrożeniem.
+- `SET LOCAL` działa, bo Flyway uruchamia migrację w transakcji (wzorzec V159) — OK. `IF NOT EXISTS` zapewnia idempotentność; wycofanie: `DROP INDEX IF EXISTS idx_contact_tenant_sip_call_id;` (warto dopisać w komentarzu).
+
+### 🔧 Improvements & Suggestions
+- Indeks obejmuje wszystkie wiersze z `sip_call_id` (każde połączenie głosowe) i rośnie z tabelą; przy retencji/partycjach historycznych ostatecznie dziedziczy ich cykl życia (DROP partycji usuwa indeks) — OK. Rozważyć `WHERE channel_metadata ? 'sip_call_id'` nie jest potrzebne.
+- Przy anonimizacji (BE-314) `sip_call_id` jest usuwany z metadanych, więc wpis indeksu znika wraz z UPDATE — bez wpływu.
+- Komentarz dokumentuje powód i brak unikalności — dobra praktyka.
+
+### ✅ Positive Observations
+- Poprawna nazwa, kolejność kolumn (`tenant_id` pierwsze), IMMUTABLE predykat, idempotencja, komentarz o ograniczeniach partycjonowania, `lock_timeout` zgodny z V159.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — migracja poprawna i bezpieczna schematowo; do release notes: blokada zapisów (SHARE) na czas budowy indeksu na każdej partycji, wdrożyć poza szczytem.

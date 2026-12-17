@@ -4454,3 +4454,28 @@ Standalone, signals, `takeUntilDestroyed`, OnPush, Prettier i lint bez uwag.
 
 ### Ocena
 ⭐⭐⭐⭐½ (4,5/5) — wszystkie punkty z poprzedniego review zamknięte, brak blokerów; zostały trzy drobne uwagi (heurystyka retry, fokus na ścieżkach błędu).
+
+---
+
+## Review: BE-374 frontend (disposition-save.service, disposition-panel) — 2026-12-17
+
+Ran `ng test --include` for `disposition-save.service.spec.ts` and `disposition-panel.component.spec.ts`: 31/31 green.
+
+**Score: 4/5.** No must-fix.
+
+### Correctness
+- `isContactAnonymized` requires `status === 409` AND `err.error.error === 'CONTACT_ANONYMIZED'`; matches the backend ProblemDetail (`error` property from `invalidOperationResponse`). Branch order is right: anonymised first, then plain 409 reconcile via `ContactConflictService`, then generic. A plain 409 (no/other code, null body, string body) falls through correctly; specs cover the regression.
+- Disposition call already uses `SKIP_ERROR_TOAST`, so the warning toast is the only one.
+
+### Should-fix / nits
+- **S1: state flag lifecycle.** `anonymizedIds` is cleared only by `dismissNotesRefused` (clear button or blanking the text). It is not cleared on a successful save, so the id stays in the singleton's set until reload. Harmless (contactIds are unique, set is tiny) but trivial to fix: dismiss in the `next` handler. No cross-contact leak: the flag is keyed by `contactId`.
+- **S2: a11y.** (a) `aria-describedby="disposition-notes-refused"` is set whenever `notesRefused()` is true, but the element renders only when notes are also non-blank, so the textarea can point at a missing id; use the same condition. (b) The notice is not an announced live region: add `role="alert"` (or `aria-live="polite"`) on the notice; the warning toast partially covers screen-reader users but is transient. Focus moves to the textarea after "clear notes" (good). Button is a real `<button type="button">` with visible text and focus-visible style.
+- **S3 (nit):** the notice hides when the agent blanks the text by hand (`onNotesChange` dismisses): consistent. If the agent edits to different non-blank text, the notice persists until the next save attempt, which is correct (it would still be refused).
+- **S4 (nit):** `.btn--secondary` is added inside the panel's scss only; fine, but the hover fallback colour is hard-coded; prefer a token.
+- i18n keys exist in pl/en/de/uk (checked pl, en); texts are clear and use the proper Polish diacritics.
+
+### Positive
+- Dedicated machine-code branch instead of overloading the race-conflict path; the draft is kept; toast + inline remedy gives the agent a way to finish wrap-up.
+
+### Summary
+4/5: correct and well tested; tidy the flag reset on success and the aria-describedby/live-region details.

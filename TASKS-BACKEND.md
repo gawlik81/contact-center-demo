@@ -288,7 +288,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ⬜ Do zrobienia |
-| BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ⬜ Do zrobienia |
+| BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ✅ Zrobione |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
@@ -16055,7 +16055,7 @@ BE-027 + BE-010 → BE-037 (Recording presigned URL)
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12 po BE-342; bez epiku)
+**Status:** ✅ Zrobione (2026-12-17; założony 2026-12-12 po BE-342; bez epiku): `IvrEngineServiceImpl` używa istniejącego `hasTarget(IvrOption)` (opcja istnieje i `nextNodeId` nie jest puste) w węzłach: `MENU` (wybrany klawisz i wyjście `timeout`; klawisz z pustym wyjściem działa jak nieznany klawisz: ponowienie, potem wyjście `timeout`, potem kolejka domyślna), `COLLECT_DTMF` (`timeout` i `success`; zmienna jest zapisywana przed ścieżką zapasową), `IF` (`true` / `false`), `SWITCH` (puste dopasowanie przechodzi do `default`). `QUEUE_TRANSFER` z pustym `queueId` jest traktowany jak brak kolejki. Wartości z samych białych znaków liczą się jako puste. Refaktor bez zmiany zachowania: pozostałe ręczne sprawdzenia (`PLAY_AUDIO`, `SET`, `next` w `VOICEBOT`, `goToFallbackOrDefaultQueue`) też używają `hasTarget`. Bez migracji. Testy: nowa klasa `IvrEngineEmptyExitTest` (22 testy); próba mutacyjna (poprawka cofnięta) wywala 15 z 22; `Ivr*` 139 testów zielone. Code review: `CR-BACKEND.md` „Review: BE-343 — 2026-12-17” 4,5/5 → „Re-review: BE-343” 5/5; wszystkie poprawki wprowadzone. `/verify`: FE lint 0 błędów, format OK, 137 plików / 2073 testy zielone; BE `mvn verify` 6125 testów, 0 F / 0 E, 3 skipped. Pozostałości (bez nowych ticketów): ostrzeżenie lub walidacja w edytorze IVR dla niepodpiętych wyjść byłaby użyteczna (menu z martwym klawiszem odtwarza menu rozmówcy do `maxRetries` razy); nice-to-have: w testach asercja braku zdarzeń logu na poziomie ERROR zamiast dopasowania polskiego tekstu logu
 **Blokuje:** brak
 **Agent:** `backend-dev-expert`
 
@@ -16068,10 +16068,10 @@ BE-027 + BE-010 → BE-037 (Recording presigned URL)
 Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == null`; dla `""` spodziewany błąd formatu UUID (wniosek z lektury kodu, bez testu).
 
 **Kryteria akceptacji:**
-- [ ] puste wyjście działa jak brak wyjścia w każdym z wymienionych węzłów (zapasowa logika danego węzła)
-- [ ] puste dopasowanie w `SWITCH` przechodzi do `default`
-- [ ] `queueId: ""` działa jak brak kolejki
-- [ ] testy jednostkowe dla każdego przypadku
+- [x] puste wyjście działa jak brak wyjścia w każdym z wymienionych węzłów (zapasowa logika danego węzła)
+- [x] puste dopasowanie w `SWITCH` przechodzi do `default`
+- [x] `queueId: ""` działa jak brak kolejki
+- [x] testy jednostkowe dla każdego przypadku
 
 ---
 

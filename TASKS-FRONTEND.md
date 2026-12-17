@@ -57,12 +57,12 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-32 | UX i dostępność stanowiska agenta | 42 | 0 | 15 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 5 | 2 | 1 | 0 | 8 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 6 | 2 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 3 | 0 | 3 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Błędy z przeglądów: telefonia (softphone) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **178** | **2** | **29** | **1** | **210** |
+| **Razem** | | **179** | **2** | **28** | **1** | **210** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -156,7 +156,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 - FE-196 – Edytor IVR: węzeł `VOICEBOT` zgodny z trybem bota (nazwa, podpowiedzi, dosłowne `<b>`, ostrzeżenia; po BE-336; Should, S) — ✅ (Ukończone 2026-12-12)
 - FE-197 – Edytor IVR: zmienne bota `bot_*` (deklaracja w węźle, podpowiadanie `$`, `IF`, `SWITCH`; po BE-337, BE-340, FE-196; Must, M) — ✅ (Ukończone 2026-12-13)
 - FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie (po BE-345; Should, S) — ✅ (Ukończone 2026-12-14)
-- FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy (Should, S) — ⬜ (Do zrobienia)
+- FE-199 – Panel agenta: ostrzeżenie przed przeładowaniem lub zamknięciem karty w trakcie rozmowy (Should, S) — ✅ (Ukończone 2026-12-17)
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -8532,7 +8532,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 5/8** (✅ 5 · 🔧 2 · ⬜ 1 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota), FE-198 (dane z IVR i od bota w panelu agenta), FE-199 (ostrzeżenie przed przeładowaniem karty w rozmowie; ⬜). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+**Ukończone 6/8** (✅ 6 · 🔧 2 · ⬜ 0 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota), FE-198 (dane z IVR i od bota w panelu agenta), FE-199 (ostrzeżenie przed przeładowaniem karty w rozmowie; ✅). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
 
 ### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
 
@@ -8729,16 +8729,16 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-14 po próbie FE-198; EPIC-35)
+**Status:** ✅ Ukończone (2026-12-17; EPIC-35; założony 2026-12-14 po próbie FE-198): `CallUnloadGuardService` (`features/agent/services/`, dostarczany w `AgentShellComponent`): `effect` rejestruje nasłuch `beforeunload` na `window` tylko gdy `SoftphoneService.callOrLegActive()` jest prawdą; handler woła `preventDefault()` i ustawia `returnValue = ''` (natywne pytanie przeglądarki); nasłuch zdejmowany przez `onCleanup` po zakończeniu rozmowy, przy wylogowaniu (zniszczenie shella) i przy zniszczeniu usługi. `SoftphoneService`: `activeCall` oparty na sygnale, nowy `computed` `callOrLegActive = callInProgress() || activeCall != null` (obejmuje okno wybierania ok. 1,5 s, gdy noga Twilio dzwoni, a sesji jeszcze nie ma); `RELOAD_BLOCKERS` w `app.config.ts` używa tego samego sygnału (jedno źródło prawdy); noga czyszczona zdarzeniami Twilio `cancel`/`disconnect`/`reject` (z ochroną tożsamości) i w `finally`, gdy `reject()` rzuci wyjątek. Za rozmowę liczą się: RINGING (przychodząca, wychodząca, konsultacja), ACTIVE, ON_HOLD, TRANSFERRING; nie liczą się ENDED (ACW) i brak sesji; ostrzeżenie przy dzwoniącej, jeszcze nieodebranej rozmowie to świadoma decyzja. Testy: spec strażnika, spec shella z prawdziwym strażnikiem, spec `SoftphoneService` (mapowanie stanów, noga bez sesji, nieaktualna noga: 6 testów); celowane uruchomienia: 370 testów w 21 plikach, wcześniej 1165 testów w 80 plikach. Code review (`CR-FRONTEND.md`): „Review: FE-199 — 2026-12-17” 4/5 → „Re-review” 4,5/5 → „Re-review 2” 5/5, wszystkie uwagi poprawione. `impeccable harden` na `features/agent/services`. `/verify`: FE lint 0 błędów, format OK, 138 plików / 2091 testów, build OK (BE bez zmian). Zachowanie po przeładowaniu lub zamknięciu karty w trakcie rozmowy (ustalone przy zamykaniu): przez `endConferenceOnExit` klient zostaje rozłączony; kontakt kończy się jako COMPLETED (agent odebrał), ABANDONED (przychodząca nieodebrana) lub NOT_REACHED (wychodząca nieodebrana) i nie jest ponownie oferowany; po powrocie agent widzi kartę „rozmowa nie została przywrócona” (`callNotRestored`); kontakt w stanie RINGING jest ponownie oferowany przez `incomingCall`. Pozostałości: nie sprawdzono statusu agenta (BUSY/ACW) po utracie karty — możliwa kontynuacja, bez ticketu
 **Blokuje:** brak
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
 
 **Opis:** Rozmowa agenta działa w otwartej karcie przeglądarki (Twilio Voice w WebRTC), więc przeładowanie lub zamknięcie karty (F5, Ctrl+W) rozłącza klienta bez ostrzeżenia. Dodać zdarzenie `beforeunload`, aktywne tylko gdy jest połączona lub dzwoniąca rozmowa (w tym konsultacja i połączenia wychodzące), z natywnym pytaniem przeglądarki; poza rozmową bez zmian. Sprawdzić, co dzieje się z kontaktem po takim rozłączeniu (status, ponowne zaoferowanie), i opisać to w raporcie; zmiany backendu poza zakresem.
 
 **Kryteria akceptacji:**
-- [ ] w trakcie rozmowy przeładowanie i zamknięcie karty pokazują pytanie przeglądarki; bez rozmowy go nie ma
-- [ ] pytanie znika po zakończeniu rozmowy i po wylogowaniu; brak wycieków nasłuchiwania
-- [ ] testy Vitest; `npm run lint` i `format:check` zielone
+- [x] w trakcie rozmowy przeładowanie i zamknięcie karty pokazują pytanie przeglądarki; bez rozmowy go nie ma
+- [x] pytanie znika po zakończeniu rozmowy i po wylogowaniu; brak wycieków nasłuchiwania
+- [x] testy Vitest; `npm run lint` i `format:check` zielone (pełny `/verify`: 138 plików / 2091 testów, lint 0 błędów, format OK, build OK)
 
 ---
 
@@ -9251,7 +9251,7 @@ Zakres:
 **Typ:** Bug / Feature (obsługa błędów)
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-311 ✅ (nowe odpowiedzi 502), FE-199 (`CallUnloadGuardService`; ostrzeżenie przy zamknięciu karty)
+**Zależy od:** BE-311 ✅ (nowe odpowiedzi 502), FE-199 ✅ (`CallUnloadGuardService`; ostrzeżenie przy zamknięciu karty)
 **Status:** ⬜ Do zrobienia (założony 2026-12-17 z code review BE-311, pozostałość nr 1)
 **Blokuje:** brak; powiązane: BE-311 ✅, BE-377
 **Epic:** Bez epiku

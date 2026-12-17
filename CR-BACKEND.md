@@ -9046,12 +9046,16 @@ _None identified._
 Zakres: niezacommitowany diff w worktree `be256` (8 plików produkcyjnych, 5 testowych). Werdykt: **APPROVE** (4,5/5), brak must-fix.
 
 Zweryfikowane: login, refresh, STOMP CONNECT (przed i po `register`) oraz `JwtAuthFilter` korzystają z jednego predykatu `TenantStatus.blocksAccess()`. Endpointy MFA i zmiany hasła przechodzą przez `JwtAuthFilter`. Publiczne listy organizacji filtrują `status = 'ACTIVE'`. Wyścig zmiana statusu / cache / CONNECT jest domknięty (`invalidateAroundCommit` rejestrowany przed zamknięciem sesji, druga kontrola po `register`, `CLOSE_TENANT` najpierw unieważnia cache, co pokrywa `WebSocketSessionControlBusTest.closeTenantInvalidatesTenantStatusGate`). Testy celowane przeszły (EXIT 0); pełnego `mvn verify` nie uruchamiano.
+## Review: BE-273 (422 dla naruszeń body) + BE-199 (audyt pobrania EML) — 2026-12-17
+
+Zakres: niezacommitowane zmiany w `fix/validation-422-eml-audit`. Testy celowane (`GlobalExceptionHandlerMvcTest`, `FrontendLogControllerMvcTest`, `ContactServiceTest`, `AuditAspectTest`): 165/165 zielone. `mvn verify` nie był uruchamiany.
 
 ### Bugs / Critical Issues
 _None identified._
 
 ### Security Concerns
 - **[AuthServiceImpl.java:353, SecurityConfig / JwtAuthFilter.java:116] Low (zachowanie sprzed zmiany).** Logout użytkownika zablokowanego tenanta dostaje 401, więc rodzina refresh tokenów nie jest unieważniana i po odwieszeniu nadal działa ("wylogowana" sesja wraca). Przy odwracalnym SUSPENDED istotniejsze niż przy INACTIVE. Follow-up: dopuścić logout dla zablokowanego tenanta albo unieważniać refresh tokeny przy blokadzie (decyzja: test `refresh` celowo zachowuje sesję).
+- **[ContactServiceImpl.java:1032] (Medium, sprzed tej zmiany, poza diffem)** `getRecordingUrl` dla kontaktu EMAIL zwraca presigned URL do pliku `.eml`, a `@Audited(action = "RECORDING_URL_REQUESTED")` bez `detailParams` serializuje cały wynik, więc URL trafia do `audit_log.new_value`. Gwarancja BE-199 ("bez URL i klucza") obejmuje tylko nową akcję. BE-142 świadomie zaakceptował to ryzyko (TTL 15 min), ale teraz istnieje tani środek: `detailParams = {"contactId"}`, `entityIdParamIndex = 0`. Osobny ticket.
 
 ### Architecture / Pattern Violations
 _None identified._
@@ -9068,3 +9072,16 @@ _None identified._
 
 ### Summary
 4,5/5 — mała, spójna zmiana bez znalezionego obejścia dla dostępu użytkownika; uwagi mają niski priorytet.
+- **[GlobalExceptionHandler.java:605-613] (Low)** Klucze `errors` nie są identyczne między ścieżkami: `MethodArgumentNotValidException` daje `items[0].name`, ścieżka `ConstraintViolationException` daje `items.name`, a body `List<@Valid X>` daje samo `name` (test to utrwala). Dziś bez skutku dla klientów (jedyne body-lista to `/api/logs`).
+- **[GlobalExceptionHandler.java:455 vs 485] (Low)** `HandlerMethodValidationException` traktuje `@RequestPart` jak body, ścieżka `ConstraintViolationException` tylko `@RequestBody`. Brak dziś constraintów na `@RequestPart`.
+- **[GlobalExceptionHandler.java:492] (Low)** Object-level errory beana z body są teraz pomijane (parytet z `MethodArgumentNotValidException`). Brak dziś constraintów klasowych w DTO; przyszły dałby 422 z pustym `errors` na obu ścieżkach.
+- **[TASKS-BACKEND.md, BE-273 AC3] (Low)** Brak jawnej release note. W produkcji status zmienia się tylko dla `POST /api/logs` (400 na 422) i to warto wpisać. Komentarz w `frontend/src/app/core/models/frontend-log-entry.model.ts:47` nadal mówi o 400.
+
+### Positive Observations
+- `ConstraintViolationException` przechodzi na 422 wyłącznie, gdy parametr metody będącej korzeniem ścieżki ma `@RequestBody`. Walidacja serwisowa, programowa i encji zachowuje się jak przed zmianą (400); w kodzie nie ma `@Validated` serwisów ani constraintów na encjach.
+- Do odpowiedzi trafiają tylko nazwy pól i komunikaty constraintów; brak wartości wejściowych, indeksów i kluczy map na nowej ścieżce; brak `${validatedValue}`.
+- FE: żadne miejsce zależne od `status === 400` nie dotyczy zmienionego endpointu; `logging.service.ts:126` obsługuje cały zakres 4xx.
+- `detailParams` domyślnie puste, więc istniejące użycia `@Audited` bez zmian; przyjmuje tylko UUID. Tenant i user z `TenantContext`; odmowy 403/404/409 nie tworzą wpisu; test sprawdza dokładną treść `new_value`.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — **APPROVE, must-fix: brak.** Uwagi Low oraz osobny ticket na URL w `RECORDING_URL_REQUESTED`.

@@ -225,4 +225,60 @@ class AgentCallControllerAccessMvcTest {
                 .andExpect(status().isConflict());
         mockMvc.perform(post(CALLS + CONTACT + "/bridge/CA222")).andExpect(status().isConflict());
     }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-311: hangup with unknown Twilio state -> 502 TELEPHONY_UNAVAILABLE (not a false 204)")
+    void hangupWithUnknownStateIs502() throws Exception {
+        givenCall(ME, null, "ACTIVE");
+        org.mockito.Mockito.doThrow(new TelephonyAdapter.CallStateUnknownException(SID, "no answer",
+                new RuntimeException())).when(telephonyAdapter).hangupCall(SID);
+
+        mockMvc.perform(post(CALLS + SID + "/hangup"))
+                .andExpect(status().isBadGateway())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.code").value("TELEPHONY_UNAVAILABLE"));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-311: other TelephonyException on hangup keeps the idempotent 204")
+    void hangupWithOtherTelephonyExceptionStays204() throws Exception {
+        givenCall(ME, null, "ACTIVE");
+        org.mockito.Mockito.doThrow(new TelephonyAdapter.TelephonyException(SID, "session gone"))
+                .when(telephonyAdapter).hangupCall(SID);
+
+        mockMvc.perform(post(CALLS + SID + "/hangup")).andExpect(status().isNoContent());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-311: ad hoc outbound call, lost outcome (ApiConnectionException) -> 502 CALL_OUTCOME_UNKNOWN")
+    void outboundWithUnknownOutcomeIs502() throws Exception {
+        when(tenantTwilioConfigService.getDecryptedConfig(any())).thenReturn(Optional.empty());
+        when(twilioProperties.getPhoneNumber()).thenReturn("+48111000111");
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new com.twilio.exception.ApiConnectionException("timeout"));
+
+        mockMvc.perform(post("/api/telephony/calls/outbound")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"phoneNumber\":\"+48987654321\"}"))
+                .andExpect(status().isBadGateway())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.code").value("CALL_OUTCOME_UNKNOWN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("BE-311: ApiConnectionException outside the outbound sites -> neutral 502 TWILIO_NO_RESPONSE")
+    void connectionExceptionElsewhereIsNeutral502() throws Exception {
+        givenCall(ME, null, "ACTIVE");
+        org.mockito.Mockito.doThrow(new com.twilio.exception.ApiConnectionException("no response"))
+                .when(telephonyAdapter).holdCall(SID, true);
+
+        mockMvc.perform(post(CALLS + SID + "/hold"))
+                .andExpect(status().isBadGateway())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.code").value("TWILIO_NO_RESPONSE"));
+    }
 }

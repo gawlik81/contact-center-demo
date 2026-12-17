@@ -177,6 +177,23 @@ class DialerManualCallGateTest {
     }
 
     @Test
+    @DisplayName("BE-311: ApiConnectionException z initiateCall -> CallOutcomeUnknownException (502 CALL_OUTCOME_UNKNOWN), rekord zwolniony, nie ERROR")
+    void connectionExceptionBecomesCallOutcomeUnknown() {
+        when(progressiveDialerService.markRecordAsDialingForAgent(RECORD_ID, CAMPAIGN_ID, TENANT_ID, AGENT_ID))
+                .thenReturn(AgentGate.FREE);
+        when(telephonyAdapter.initiateCall(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new com.twilio.exception.ApiConnectionException("no response"));
+
+        assertThatThrownBy(() -> dialerController.initiateManualCall(request))
+                .isInstanceOf(com.contactcenter.domain.exception.CallOutcomeUnknownException.class)
+                .hasCauseInstanceOf(com.twilio.exception.ApiConnectionException.class);
+
+        verify(progressiveDialerService).releaseManualDialAfterUnknownOutcome(eq(RECORD_ID), eq(CAMPAIGN_ID),
+                eq(TENANT_ID), anyInt(), anyInt());
+        verify(progressiveDialerService, never()).markRecordAsError(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("TelephonyException nadal -> ERROR (trwaly blad), bez cofania do PENDING")
     void telephonyFailureStillMarksError() {
         when(progressiveDialerService.markRecordAsDialingForAgent(RECORD_ID, CAMPAIGN_ID, TENANT_ID, AGENT_ID))

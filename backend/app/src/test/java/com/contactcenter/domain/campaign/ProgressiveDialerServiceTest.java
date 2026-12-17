@@ -448,4 +448,41 @@ class ProgressiveDialerServiceTest {
 
         verify(lockSkipMetrics).recordCallStateLost(LockSkipMetrics.SOURCE_MANUAL);
     }
+
+    // =========================================================================
+    // BE-311: adapter -> dialer chain for a network error on initiateCall
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-311: siec padla przy initiateCall -> wynik nieznany, bez PENDING / ERROR")
+    class NetworkErrorOnInitiateCall {
+
+        @Test
+        @DisplayName("ApiConnectionException(ApiException) z adaptera -> rekord NO_ANSWER/NOT_REACHED z opoznieniem, nie PENDING ani ERROR")
+        void networkErrorReleasesRecordAsNoAnswerFamily() {
+            Campaign campaign = buildRunningCampaign();
+            when(campaignRepository.findRunningProgressiveByTenantId(TENANT_ID)).thenReturn(List.of(campaign));
+            when(jdbcTemplate.queryForList(contains("status IN ('PENDING', 'NO_ANSWER')"),
+                    eq(CAMPAIGN_ID.toString()), eq(TENANT_ID.toString())))
+                    .thenReturn(List.of(buildContactRow("+48123456789", "PENDING")));
+            when(tenantTwilioConfigService.getDecryptedConfig(TENANT_ID)).thenReturn(Optional.empty());
+            // exactly what TwilioTelephonyAdapter throws after BE-311 when the lookup cannot settle the state
+            com.twilio.exception.ApiException original = new com.twilio.exception.ApiException(
+                    "Read timed out", new java.net.SocketTimeoutException("Read timed out"));
+            when(telephonyAdapter.initiateCall(any(), anyString(), anyString(), any(), any(), any()))
+                    .thenThrow(new com.twilio.exception.ApiConnectionException(original.getMessage(), original));
+
+            try {
+                dialerService.initiateDialForAgent(AGENT_ID, TENANT_ID);
+            } catch (com.twilio.exception.ApiConnectionException expectedPropagation) {
+                // the dialer re-throws after releasing the record
+            }
+
+            verify(lockSkipMetrics).recordCallOutcomeUnknown(LockSkipMetrics.SOURCE_DIALER);
+            verify(jdbcTemplate).update(eq(ProgressiveDialerServiceImpl.CALL_STATE_LOST_SQL), any(), any(),
+                    org.mockito.ArgumentMatchers.intThat(delay -> delay >= 1), any(), any(), any());
+            // markContactStatus (ERROR / PENDING / ...) is the only path using the parameterised "SET status = ?"
+            verify(jdbcTemplate, never()).update(contains("SET status = ?"), any(Object[].class));
+        }
+    }
 }

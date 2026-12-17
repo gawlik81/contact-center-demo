@@ -990,6 +990,63 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * BE-311: Twilio gave no answer to an operation on a live call (even after a retry) - HTTP 502. More specific
+     * than the {@link TelephonyAdapter.TelephonyException} handler (404), which would hide that the call may be live.
+     */
+    @ExceptionHandler(TelephonyAdapter.CallStateUnknownException.class)
+    public ResponseEntity<ProblemDetail> handleCallStateUnknownException(
+            TelephonyAdapter.CallStateUnknownException ex, WebRequest request) {
+
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_GATEWAY);
+        problem.setType(URI.create(ERROR_BASE_URI + "telephony-unavailable"));
+        problem.setTitle("Telefonia chwilowo niedostępna");
+        problem.setDetail("Operacja na połączeniu mogła nie zostać wykonana. Spróbuj ponownie.");
+        problem.setProperty("code", "TELEPHONY_UNAVAILABLE");
+        problem.setProperty("timestamp", Instant.now());
+
+        log.warn("[API][Telephony] Stan połączenia nieznany: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(problem);
+    }
+
+    /**
+     * BE-311: an outbound call was requested and its outcome is unknown (the call may exist) - HTTP 502
+     * {@code CALL_OUTCOME_UNKNOWN}. Thrown by the outbound call sites only.
+     */
+    @ExceptionHandler(com.contactcenter.domain.exception.CallOutcomeUnknownException.class)
+    public ResponseEntity<ProblemDetail> handleCallOutcomeUnknownException(
+            com.contactcenter.domain.exception.CallOutcomeUnknownException ex, WebRequest request) {
+
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_GATEWAY);
+        problem.setType(URI.create(ERROR_BASE_URI + "call-outcome-unknown"));
+        problem.setTitle("Wynik połączenia nieznany");
+        problem.setDetail("Twilio nie potwierdziło utworzenia połączenia. Połączenie mogło zostać zrealizowane.");
+        problem.setProperty("code", "CALL_OUTCOME_UNKNOWN");
+        problem.setProperty("timestamp", Instant.now());
+
+        log.warn("[API][Twilio] Wynik połączenia nieznany: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(problem);
+    }
+
+    /**
+     * BE-311: any other Twilio call that got no response (neutral: it says nothing about an outbound call) -
+     * HTTP 502 {@code TWILIO_NO_RESPONSE}.
+     */
+    @ExceptionHandler(com.twilio.exception.ApiConnectionException.class)
+    public ResponseEntity<ProblemDetail> handleTwilioConnectionException(
+            com.twilio.exception.ApiConnectionException ex, WebRequest request) {
+
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_GATEWAY);
+        problem.setType(URI.create(ERROR_BASE_URI + "twilio-no-response"));
+        problem.setTitle("Brak odpowiedzi dostawcy telefonii");
+        problem.setDetail("No response from the telephony provider");
+        problem.setProperty("code", "TWILIO_NO_RESPONSE");
+        problem.setProperty("timestamp", Instant.now());
+
+        log.warn("[API][Twilio] Brak odpowiedzi Twilio: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(problem);
+    }
+
+    /**
      * Sesja połączenia telefonicznego nie istnieje lub operacja niedozwolona – HTTP 404.
      *
      * <p>Rzucany przez {@code TwilioTelephonyAdapter} i {@code MockTelephonyAdapter}

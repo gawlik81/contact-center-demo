@@ -837,6 +837,11 @@ public class DialerController {
             progressiveDialerService.releaseManualDialAfterUnknownOutcome(
                     request.recordId(), request.campaignId(), tenantId,
                     campaign.getMaxAttempts(), campaign.getRetryDelayMinutes());
+            if (e instanceof com.twilio.exception.ApiConnectionException) {
+                // BE-311: 502 CALL_OUTCOME_UNKNOWN (the call may exist)
+                throw new com.contactcenter.domain.exception.CallOutcomeUnknownException(
+                        "Wynik inicjowania połączenia nieznany", e);
+            }
             throw e;
         }
 

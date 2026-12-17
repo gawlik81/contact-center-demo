@@ -4,6 +4,7 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
 } from '@angular/core';
@@ -11,7 +12,8 @@ import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { EmailPreviewMessage } from '../../../core/models/contact.model';
-import { buildSafeEmailSrcdoc } from '../../utils/email-srcdoc.util';
+import { buildSafeEmailSrcdoc, hasRemoteEmailImages } from '../../utils/email-srcdoc.util';
+import { EmailImagesBarComponent } from '../email-images-bar/email-images-bar.component';
 
 export type EmlDownloadState = 'idle' | 'loading' | 'error';
 
@@ -28,7 +30,7 @@ const MAX_BODY_HEIGHT_PX = 480;
 @Component({
   selector: 'app-email-thread',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, NgTemplateOutlet, TranslocoModule],
+  imports: [DatePipe, NgTemplateOutlet, TranslocoModule, EmailImagesBarComponent],
   templateUrl: './email-thread.component.html',
   styleUrl: './email-thread.component.scss',
 })
@@ -48,12 +50,35 @@ export class EmailThreadComponent {
   private readonly toggled = signal<Record<string, boolean>>({});
   private readonly heights = signal<Record<string, number>>({});
 
+  /**
+   * Messages whose remote images the user asked for (FE-162). In memory only; collapsing a message
+   * in any way (by the user, or because a newer message arrived) forgets its consent, and closing
+   * the thread destroys the component.
+   */
+  private readonly imagesShown = linkedSignal<string[], ReadonlySet<string>>({
+    source: () =>
+      this.messages()
+        .filter((m) => this.isExpanded(m))
+        .map((m) => m.messageId),
+    computation: (expanded, previous) => new Set(expanded.filter((id) => previous?.value.has(id))),
+  });
+
+  /** messageIds that have something to show, so only they get the bar. */
+  protected readonly withRemoteImages = computed(
+    () =>
+      new Set(
+        this.messages()
+          .filter((m) => hasRemoteEmailImages(this.sanitizer, m.bodyHtml))
+          .map((m) => m.messageId),
+      ),
+  );
+
   protected readonly collapsible = computed(() => this.messages().length > 1);
 
   /** Per-message memo so a SafeHtml keeps its identity (no iframe reload) while content is unchanged. */
   private readonly srcdocCache = new Map<
     string,
-    { html: string | null; text: string | null; safe: SafeHtml }
+    { html: string | null; text: string | null; images: boolean; safe: SafeHtml }
   >();
 
   /** Srcdoc documents, built only for expanded messages. */
@@ -64,12 +89,18 @@ export class EmailThreadComponent {
       if (!this.isExpanded(m)) continue;
       live.add(m.messageId);
       const cached = this.srcdocCache.get(m.messageId);
-      if (cached && cached.html === m.bodyHtml && cached.text === m.bodyText) {
+      const images = this.areImagesShown(m.messageId);
+      if (
+        cached &&
+        cached.html === m.bodyHtml &&
+        cached.text === m.bodyText &&
+        cached.images === images
+      ) {
         out[m.messageId] = cached.safe;
         continue;
       }
-      const safe = this.buildSrcdoc(m);
-      this.srcdocCache.set(m.messageId, { html: m.bodyHtml, text: m.bodyText, safe });
+      const safe = this.buildSrcdoc(m, images);
+      this.srcdocCache.set(m.messageId, { html: m.bodyHtml, text: m.bodyText, images, safe });
       out[m.messageId] = safe;
     }
     for (const id of this.srcdocCache.keys()) {
@@ -78,9 +109,11 @@ export class EmailThreadComponent {
     return out;
   });
 
-  private buildSrcdoc(m: EmailPreviewMessage): SafeHtml {
+  private buildSrcdoc(m: EmailPreviewMessage, allowRemoteImages: boolean): SafeHtml {
     const label = this.transloco.translate('contactDetailModal.emailNoContent');
-    return buildSafeEmailSrcdoc(this.sanitizer, m.bodyHtml, m.bodyText, label);
+    return buildSafeEmailSrcdoc(this.sanitizer, m.bodyHtml, m.bodyText, label, {
+      allowRemoteImages,
+    });
   }
 
   protected isExpanded(message: EmailPreviewMessage): boolean {
@@ -94,6 +127,18 @@ export class EmailThreadComponent {
   protected toggle(message: EmailPreviewMessage): void {
     const next = !this.isExpanded(message);
     this.toggled.update((t) => ({ ...t, [message.messageId]: next }));
+  }
+
+  protected areImagesShown(messageId: string): boolean {
+    return this.imagesShown().has(messageId);
+  }
+
+  protected toggleImages(messageId: string): void {
+    this.imagesShown.update((current) => {
+      const next = new Set(current);
+      if (!next.delete(messageId)) next.add(messageId);
+      return next;
+    });
   }
 
   protected emlState(messageId: string): EmlDownloadState {

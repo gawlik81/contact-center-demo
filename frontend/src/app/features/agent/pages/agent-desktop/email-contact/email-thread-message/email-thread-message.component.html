@@ -41,16 +41,26 @@
   </div>
 
   <div class="thread-message__body">
-    <iframe
-      #iframe
-      class="thread-message__iframe"
-      [srcdoc]="srcdoc()"
-      [style.height.px]="iframeHeight()"
-      [title]="'agent.emailContact.messageContent' | transloco"
-      sandbox="allow-same-origin allow-popups"
-      (load)="onIframeLoad($event)"
-      [attr.aria-label]="'agent.emailContact.messageContent' | transloco"
-    ></iframe>
+    @if (hasRemoteImages()) {
+      <cc-email-images-bar
+        [shown]="imagesShown()"
+        [sender]="message().fromAddress"
+        (toggled)="imagesShown.set(!imagesShown())"
+      />
+    }
+    <!-- A new frame per toggle: re-assigning srcdoc would add a browser history entry. -->
+    @for (mode of [imagesShown()]; track mode) {
+      <iframe
+        class="thread-message__iframe"
+        [srcdoc]="srcdoc()"
+        [style.height.px]="iframeHeight()"
+        [title]="'agent.emailContact.messageContent' | transloco"
+        sandbox="allow-same-origin allow-popups"
+        referrerpolicy="no-referrer"
+        (load)="onIframeLoad($event)"
+        [attr.aria-label]="'agent.emailContact.messageContent' | transloco"
+      ></iframe>
+    }
   </div>
 
   @if (message().attachments?.length) {

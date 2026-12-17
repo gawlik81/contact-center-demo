@@ -92,14 +92,25 @@
 
         <div class="email-preview__content" [id]="'email-msg-body-' + msg.messageId" [hidden]="!expanded">
           @if (expanded) {
-            <iframe
-              class="email-preview__frame"
-              sandbox="allow-same-origin allow-popups"
-              [srcdoc]="srcdocs()[msg.messageId]"
-              [style.height.px]="frameHeight(msg.messageId)"
-              [title]="'contactDetailModal.emailBodyFrame' | transloco: { sender: msg.from, date: when }"
-              (load)="onFrameLoad(msg.messageId, $event)"
-            ></iframe>
+            @if (withRemoteImages().has(msg.messageId)) {
+              <cc-email-images-bar
+                [shown]="areImagesShown(msg.messageId)"
+                [sender]="msg.from"
+                (toggled)="toggleImages(msg.messageId)"
+              />
+            }
+            <!-- A new frame per toggle: re-assigning srcdoc would add a browser history entry. -->
+            @for (mode of [areImagesShown(msg.messageId)]; track mode) {
+              <iframe
+                class="email-preview__frame"
+                sandbox="allow-same-origin allow-popups"
+                referrerpolicy="no-referrer"
+                [srcdoc]="srcdocs()[msg.messageId]"
+                [style.height.px]="frameHeight(msg.messageId)"
+                [title]="'contactDetailModal.emailBodyFrame' | transloco: { sender: msg.from, date: when }"
+                (load)="onFrameLoad(msg.messageId, $event)"
+              ></iframe>
+            }
             @if (msg.attachments.length > 0) {
               <div class="email-preview__attachments">
                 <strong class="email-preview__attachments-label">

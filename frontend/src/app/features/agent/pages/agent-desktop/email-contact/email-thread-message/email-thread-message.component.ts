@@ -3,23 +3,26 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  ElementRef,
-  ViewChild,
   computed,
   inject,
   input,
+  linkedSignal,
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
-import { buildSafeEmailSrcdoc } from '../../../../../../shared/utils/email-srcdoc.util';
+import {
+  buildSafeEmailSrcdoc,
+  hasRemoteEmailImages,
+} from '../../../../../../shared/utils/email-srcdoc.util';
+import { EmailImagesBarComponent } from '../../../../../../shared/components/email-images-bar/email-images-bar.component';
 import { EmailAttachment, EmailMessage, EmailService } from '../../../../services/email.service';
 
 @Component({
   selector: 'cc-email-thread-message',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoModule, DatePipe],
+  imports: [TranslocoModule, DatePipe, EmailImagesBarComponent],
   templateUrl: './email-thread-message.component.html',
   styleUrl: './email-thread-message.component.scss',
 })
@@ -31,8 +34,6 @@ export class EmailThreadMessageComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly sanitizer = inject(DomSanitizer);
 
-  @ViewChild('iframe') iframeRef?: ElementRef<HTMLIFrameElement>;
-
   protected readonly iframeHeight = signal<number>(200);
 
   protected onIframeLoad(event: Event): void {
@@ -40,13 +41,27 @@ export class EmailThreadMessageComponent {
     try {
       const doc = iframe.contentDocument || iframe.contentWindow?.document;
       if (doc) {
-        const height = doc.documentElement.scrollHeight || doc.body.scrollHeight;
+        // body first: the root is never shorter than the frame, so it could not shrink again.
+        const height = doc.body.scrollHeight || doc.documentElement.scrollHeight;
         this.iframeHeight.set(Math.max(100, height + 16));
       }
     } catch {
       // cross-origin frame – keep default height
     }
   }
+
+  /**
+   * Explicit, per-message consent to load remote images (FE-162). Lives only as long as this
+   * component shows this message; never persisted.
+   */
+  protected readonly imagesShown = linkedSignal({
+    source: () => this.message().id,
+    computation: () => false,
+  });
+
+  protected readonly hasRemoteImages = computed(() =>
+    hasRemoteEmailImages(this.sanitizer, this.message().bodyHtml),
+  );
 
   /**
    * Inbound HTML is untrusted: the body goes through Angular's sanitizer first, the document
@@ -57,7 +72,9 @@ export class EmailThreadMessageComponent {
   protected readonly srcdoc = computed((): SafeHtml => {
     const m = this.message();
     const label = this.transloco.translate('agent.emailThread.noContent');
-    return buildSafeEmailSrcdoc(this.sanitizer, m.bodyHtml, m.bodyText, label);
+    return buildSafeEmailSrcdoc(this.sanitizer, m.bodyHtml, m.bodyText, label, {
+      allowRemoteImages: this.imagesShown(),
+    });
   });
 
   protected downloadAttachment(attachment: EmailAttachment): void {

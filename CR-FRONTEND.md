@@ -4566,3 +4566,35 @@ _None._
 - **`finally` clearing** in the 1.5 s timeout and in `rejectIncomingCall()` closes the stale-leg case from S4; `reject()` throwing no longer leaves a leg behind.
 
 Must-fix: none. Should-fix: none.
+
+---
+
+## Review: FE-186 + FE-162 (uncommitted changes, worktree `fe186`) — 2026-12-17
+
+**Verdict: APPROVE WITH FIXES. No blockers. Score 4/5.** Targeted run (`incoming-call-alert`, `softphone`, `email-thread*` specs): 4 files / 105 tests green; eslint 0 errors (5 pre-existing `no-console` warnings), prettier clean. Browser behaviour of CSP / referrer was not exercised in a real browser (jsdom only).
+
+### 🐛 Bugs / Critical Issues
+- **[Medium] `incoming-call-alert.service.ts`, `handleContactAssigned`, the `tab?.status === 'WRAPPING' && session() === null` branch.** No backend path re-offers an existing `contactId` to a card in ACW. `contact.assigned` comes from routing (`QUEUED` only), from direct transfer (new `contactId`) and from `ContactAssignmentMonitor` (only while `ASSIGNED`); transfer to agent/queue mints a new `contactId`, as the service's own comment says. So for this branch a `CONTACT_ASSIGNED` is in practice a stale resend (the monitor reads the list, then sends without re-checking) or a contact stuck in `ASSIGNED`. The cost of acting on it is high: the card goes back to `ACTIVE` and rings a dead call; answering gets 404, `call-lifecycle.service.ts` `answerRefused$` calls `closeTab`, which runs `drafts.clear`, so the unsaved disposition and notes are lost and the ACW card disappears. `rejectCall` or `CALL_HANGUP` while ringing end the same way. The comment "typed drafts stay" holds only if the call is answered. The window is narrow. Fix: drop the branch (a known card then only gets a data refresh), or revive only after `/agent/me/active-contacts` confirms phase `RINGING`.
+
+### ⚠️ Security Concerns
+- No CSP or sanitizer bypass found. Checked: Angular's allow-list has no `svg`, `style`, `link`, `meta`, `input`, `iframe`, `ping` or `style=`; only `img-src` is relaxed; before consent the policy is unchanged (`data:` only); detection runs on inert documents; relative, backslash and control-character URLs fail closed once consent is given; `srcset`/`sizes` removed; meta, `img` and iframe referrer policy set; a new message id resets consent; the preview `messageId` is a DB UUID, so a sender cannot collide consent through `Message-ID`.
+- **[Low] `email-srcdoc.util.ts`, `toHttpsImageUrl`.** After consent an absolute `https://` URL pointing at this application (or an intranet host) is requested from the agent's browser. GET only, no `Authorization` header, cookies may apply. Optionally drop URLs whose host equals `location.host`.
+- **[Low] `email-thread.component.ts`, `imagesShown`.** Consent is forgotten only on a manual collapse. When a newer message arrives in `messages()`, the previously last one collapses implicitly and keeps consent, so re-expanding it loads images without a click. Same message only.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[Low] `handleContactAssigned`.** A genuine same-contact offer arriving during the 2 s `ENDED` window with the card already `WRAPPING` is ignored (`applyDataIfCallKnown` finds the tab). Moot if the branch above is removed.
+- **[Low] `handleCallOutbound`.** A late enriched `CALL_OUTBOUND` after a quick hang-up and close can still open a ghost card and ring; `closedWithin` is applied to `CALL_INCOMING` only. Outside the ticket's two events.
+- **[Low] `email-thread.component.ts`, `withRemoteImages`.** Sanitizes and parses every message of the thread (up to 100), including collapsed ones, and expanded ones twice. A cheap string pre-check (`/<img|poster|background/i`) would avoid most of it.
+- **[Low] `email-srcdoc.util.ts`.** An `<img srcset>` without `src` gets no bar and stays broken after consent. `[background]` on elements that ignore it (e.g. `div`) shows a bar that loads nothing.
+- **[Low] `email-thread-message.component.ts`, `imagesShown`.** `linkedSignal` recomputes on every new `message` object, not only on an id change, so a thread reload with the same ids re-hides images. Fails in the safe direction; correct the "as long as this component shows this message" comment if relevant.
+
+### ✅ Positive Observations
+- Consent lives in memory only, is per message, and the blocking policy stays the default of the shared builder for both views.
+- A new iframe per toggle avoids history entries; one toggle button keeps keyboard focus.
+- `softphone.incomingCall` idempotency guards the ACTIVE to RINGING regression at the state owner; `closedWithin` is correctly limited to `CALL_INCOMING`, so re-offers through `CONTACT_ASSIGNED` are not suppressed.
+
+### Summary
+4/5. Both features meet their criteria; the one thing worth fixing before merge is the speculative wrap-up revive, whose only realistic trigger destroys the agent's drafts.

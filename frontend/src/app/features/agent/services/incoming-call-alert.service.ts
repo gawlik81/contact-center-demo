@@ -12,7 +12,7 @@ import { AgentRecoveryService } from './agent-recovery.service';
 import { ContactTabStore } from './contact-tab.store';
 import { SoftphoneService } from './softphone.service';
 import { CustomerLookupService } from './customer-lookup.service';
-import { CallDirection, ContactType } from '../models/contact-tab.model';
+import { ContactType } from '../models/contact-tab.model';
 import {
   CallIncomingPayload,
   CallOutboundPayload,
@@ -51,6 +51,13 @@ const PHONE_LIMIT_MESSAGE_KEYS: Record<'MAX_PHONE' | 'MAX_TOTAL', string> = {
 
 /** Window in which further parked contacts are summed into one toast. */
 export const PARK_TOAST_WINDOW_MS = 5000;
+
+/**
+ * A CALL_INCOMING for a contact closed this recently is a late copy of the finished call (e.g. the
+ * enriched event overtaken by the hang-up), not a new one (FE-186). Kept short, and never applied
+ * to CONTACT_ASSIGNED: that event is how the backend offers a contact again.
+ */
+export const STALE_CALL_INCOMING_WINDOW_MS = 10_000;
 
 @Injectable({ providedIn: 'root' })
 export class IncomingCallAlertService implements OnDestroy {
@@ -168,13 +175,18 @@ export class IncomingCallAlertService implements OnDestroy {
       });
   }
 
+  // Idempotency of CALL_INCOMING / CONTACT_ASSIGNED (FE-186). Their payloads carry no id of a
+  // single offer (only `contactId`, and the send timestamp differs on every copy), so they are not
+  // deduplicated by key in WebSocketService; a copy is recognised by what the desktop holds now.
+  // Every new call and every transfer gets a new contactId, also from the same customer.
+
   private handleCallIncoming(payload: CallIncomingPayload): void {
     this.lookupService.evict(payload.customerPhone);
 
-    // If a PHONE tab for this contactId already exists, this is the enriched event from
-    // CallEventEnricher (arrives after CLI lookup, ~100-500ms after the unenriched relay event).
-    // Update the existing tab and session instead of attempting to open a duplicate.
-    if (this.applyEnrichedDataIfTabExists(payload.contactId, payload.customerName)) return;
+    // Known call (the enriched event from CallEventEnricher, ~100-500ms after the unenriched one,
+    // a re-delivery, or CONTACT_ASSIGNED came first): refresh the data, never ring again.
+    if (this.applyDataIfCallKnown(payload.contactId, payload.customerName)) return;
+    if (this.tabStore.closedWithin(payload.contactId, STALE_CALL_INCOMING_WINDOW_MS)) return;
 
     const reason = this.tabStore.openFromCallIncoming(payload);
 
@@ -244,22 +256,16 @@ export class IncomingCallAlertService implements OnDestroy {
   }
 
   /**
-   * Returns true and updates tab/session/alert if a PHONE tab with the given contactId exists.
-   * Used to handle enriched CLI events and CALL_OUTBOUND arriving after CONTACT_ASSIGNED.
-   * Pass `direction` to also correct the tab's direction (used by CALL_OUTBOUND handler).
+   * Returns true when the call already has a PHONE tab or a live softphone session, after
+   * refreshing the displayed name on whatever exists.
    */
-  private applyEnrichedDataIfTabExists(
-    contactId: string,
-    customerName: string,
-    direction?: CallDirection,
-  ): boolean {
-    const existing = this.tabStore
-      .tabs()
-      .find((t) => t.contactId === contactId && t.type === 'PHONE');
-    if (!existing) return false;
+  private applyDataIfCallKnown(contactId: string, customerName: string): boolean {
+    const session = this.softphoneService.session();
+    const hasSession = session?.contactId === contactId && session.state !== 'ENDED';
+    if (!this.findPhoneTab(contactId) && !hasSession) return false;
 
-    this.tabStore.updateTabCustomerInfo(contactId, customerName, direction);
-    this.softphoneService.updateCustomerName(customerName);
+    this.tabStore.updateTabCustomerInfo(contactId, customerName);
+    if (hasSession) this.softphoneService.updateCustomerName(customerName);
     const alert = this.pendingAlert();
     if (alert?.contactId === contactId) {
       this.pendingAlert.set({ ...alert, customerName });
@@ -339,20 +345,18 @@ export class IncomingCallAlertService implements OnDestroy {
     this.showSystemNotification(alert);
   }
 
-  private handleContactAssigned(payload: ContactAssignedPayload): void {
-    // Re-delivery (or an older backend that also sent CALL_INCOMING): the tab already exists, so
-    // only refresh the data; opening it again would trip the phone limit and toast spuriously.
-    if (
-      this.applyEnrichedDataIfTabExists(
-        payload.contactId,
-        normalizeContactName(payload.customerName),
-      )
-    ) {
-      return;
-    }
-    const reason = this.tabStore.openFromContactAssigned(payload);
+  private findPhoneTab(contactId: string) {
+    return this.tabStore.tabs().find((t) => t.contactId === contactId && t.type === 'PHONE');
+  }
 
-    if (reason !== null) {
+  private handleContactAssigned(payload: ContactAssignedPayload): void {
+    // Re-delivery (or CALL_INCOMING came first): the call is known, so only refresh the data.
+    // Also for a card in after-contact work: a new offer (transfer, consultation) has its own
+    // contactId, so such a resend is stale, and ringing it would put the typed disposition at risk.
+    const name = normalizeContactName(payload.customerName);
+    if (this.applyDataIfCallKnown(payload.contactId, name)) return;
+
+    if (this.tabStore.openFromContactAssigned(payload) !== null) {
       this.notifications.warning(this.transloco.translate('agent.incomingCall.limitGeneral'));
       return;
     }

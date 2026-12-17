@@ -103,3 +103,107 @@ describe('EmailThreadMessageComponent body rendering (FE-157)', () => {
     expect(access.srcdoc()).toBe(first);
   });
 });
+
+describe('EmailThreadMessageComponent remote images (FE-162)', () => {
+  const HTML =
+    '<p style="background-image:url(https://css.example.com/a.png)">Hej</p>' +
+    '<img src="https://cdn.example.com/logo.png" srcset="http://cdn.example.com/2x.png 2x">' +
+    '<img src="http://cdn.example.com/banner.png"><img src="/api/contacts">' +
+    '<table><tbody><tr><td background="//cdn.example.com/bg.png">x</td></tr></tbody></table>';
+
+  const render = (m: EmailMessage) => {
+    TestBed.configureTestingModule({
+      imports: [
+        EmailThreadMessageComponent,
+        TranslocoTestingModule.forRoot({
+          langs: { pl: {} },
+          translocoConfig: { availableLangs: ['pl'], defaultLang: 'pl' },
+        }),
+      ],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const f = TestBed.createComponent(EmailThreadMessageComponent);
+    f.componentRef.setInput('message', m);
+    f.detectChanges();
+    return f;
+  };
+  type Fixture = ReturnType<typeof render>;
+  const frame = (f: Fixture) => f.nativeElement.querySelector('iframe') as HTMLIFrameElement;
+  const button = (f: Fixture) =>
+    f.nativeElement.querySelector('.email-images-bar__button') as HTMLButtonElement | null;
+  const body = (f: Fixture) => new DOMParser().parseFromString(frame(f).srcdoc, 'text/html');
+  const csp = (f: Fixture) =>
+    body(f).querySelector('meta[http-equiv]')!.getAttribute('content')!.split('; ');
+
+  it('blocks images until the button is used, then relaxes img-src only', () => {
+    const f = render(message({ bodyHtml: HTML }));
+    expect(csp(f)).toContain('img-src data:');
+    const blocked = csp(f);
+    const first = frame(f);
+
+    button(f)!.click();
+    f.detectChanges();
+
+    expect(csp(f)).toEqual(
+      blocked.map((d) => (d === 'img-src data:' ? 'img-src data: https:' : d)),
+    );
+    expect(frame(f)).not.toBe(first);
+    expect(frame(f).getAttribute('sandbox')).toBe('allow-same-origin allow-popups');
+    expect(body(f).querySelector('meta[name="referrer"]')!.getAttribute('content')).toBe(
+      'no-referrer',
+    );
+  });
+
+  it('loads only absolute https addresses once images are shown', () => {
+    const f = render(message({ bodyHtml: HTML }));
+    button(f)!.click();
+    f.detectChanges();
+
+    const doc = body(f);
+    expect(Array.from(doc.querySelectorAll('img'), (i) => i.getAttribute('src'))).toEqual([
+      'https://cdn.example.com/logo.png',
+      'https://cdn.example.com/banner.png',
+      null,
+    ]);
+    expect(doc.querySelector('[srcset]')).toBeNull();
+    expect(doc.querySelector('td')!.getAttribute('background')).toBe(
+      'https://cdn.example.com/bg.png',
+    );
+    expect(frame(f).srcdoc).not.toContain('css.example.com');
+  });
+
+  it.each([
+    ['text only', '<p>Hej</p>'],
+    ['inline data images', '<img src="data:image/png;base64,AAAA">'],
+    ['cid and relative images', '<img src="cid:logo"><img src="logo.png">'],
+    ['a link to a picture', '<a href="https://example.com/a.png">a</a>'],
+  ])('has no button for %s', (_name, bodyHtml) => {
+    expect(button(render(message({ bodyHtml })))).toBeNull();
+  });
+
+  it('hides them again with the same button', () => {
+    const f = render(message({ bodyHtml: HTML }));
+    const toggle = button(f)!;
+    toggle.click();
+    f.detectChanges();
+    toggle.click();
+    f.detectChanges();
+
+    expect(button(f)).toBe(toggle);
+    expect(csp(f)).toContain('img-src data:');
+  });
+
+  it('does not carry the consent over to another message', () => {
+    const f = render(message({ bodyHtml: HTML }));
+    button(f)!.click();
+    f.detectChanges();
+
+    f.componentRef.setInput('message', message({ id: 'm2', bodyHtml: HTML }));
+    f.detectChanges();
+    expect(csp(f)).toContain('img-src data:');
+
+    f.componentRef.setInput('message', message({ bodyHtml: HTML }));
+    f.detectChanges();
+    expect(csp(f)).toContain('img-src data:');
+  });
+});

@@ -1,4 +1,12 @@
 {
+  "emailImages": {
+    "blockedHint": "Obrazy z zewnętrznych serwerów są zablokowane. Ich pobranie może ujawnić nadawcy, że wiadomość została otwarta.",
+    "shownHint": "Obrazy z zewnętrznych serwerów są włączone dla tej wiadomości.",
+    "show": "Pokaż obrazy",
+    "hide": "Ukryj obrazy",
+    "showFor": "Pokaż obrazy w wiadomości od {{sender}}",
+    "hideFor": "Ukryj obrazy w wiadomości od {{sender}}"
+  },
   "common": {
     "appUpdate": {
       "message": "Dostępna nowa wersja aplikacji — odśwież stronę",

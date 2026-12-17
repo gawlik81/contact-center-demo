@@ -147,7 +147,7 @@ describe('CallLifecycleService', () => {
       await setup('/agent/customers');
       ring();
       service.answerRingingCall();
-      const late = { accept: vi.fn(), reject: vi.fn() };
+      const late = { accept: vi.fn(), reject: vi.fn(), on: vi.fn() };
       softphone['handleIncomingCall'](late as never);
       expect(late.accept).toHaveBeenCalledTimes(1);
     });

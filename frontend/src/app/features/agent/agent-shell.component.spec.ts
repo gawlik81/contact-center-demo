@@ -8,6 +8,7 @@ import { AgentHotkeysService } from './services/agent-hotkeys.service';
 import { AgentRecoveryService } from './services/agent-recovery.service';
 import { AgentStatusService } from './services/agent-status.service';
 import { CallLifecycleService } from './services/call-lifecycle.service';
+import { CallUnloadGuardService } from './services/call-unload-guard.service';
 import { ContactDraftStore } from './services/contact-draft.store';
 import { ContactTabStore } from './services/contact-tab.store';
 import { SoftphoneService } from './services/softphone.service';
@@ -16,6 +17,7 @@ describe('AgentShellComponent logout cleanup', () => {
   const softphone = {
     twilioDeviceReady: signal(true),
     twilioDeviceError: signal(null),
+    callOrLegActive: signal(false),
     resetForLogout: vi.fn(),
     initializeTwilioDevice: vi.fn(),
   };
@@ -50,7 +52,10 @@ describe('AgentShellComponent logout cleanup', () => {
       set: {
         template: '',
         imports: [],
-        providers: [{ provide: AgentHotkeysService, useValue: {} }],
+        providers: [
+          { provide: AgentHotkeysService, useValue: {} },
+          { provide: CallUnloadGuardService, useValue: {} },
+        ],
       },
     });
     await TestBed.compileComponents();
@@ -95,5 +100,77 @@ describe('AgentShellComponent logout cleanup', () => {
     expect(drafts.hasUnsentDraft('c1')).toBe(false);
     expect(drafts.markAccepted('c1')).toBe(true);
     expect(tabs.tabs()).toEqual([]);
+  });
+});
+
+describe('AgentShellComponent call unload guard', () => {
+  const callOrLegActive = signal(false);
+
+  beforeEach(async () => {
+    callOrLegActive.set(false);
+    TestBed.configureTestingModule({
+      imports: [AgentShellComponent],
+      providers: [
+        {
+          provide: WebSocketService,
+          useValue: {
+            connect: vi.fn(),
+            disconnect: vi.fn(),
+            onConnect: vi.fn(() => () => undefined),
+            onReconnect: vi.fn(() => () => undefined),
+            events$: NEVER,
+          },
+        },
+        {
+          provide: AgentStatusService,
+          useValue: { currentStatus: signal('OFFLINE'), initStatus: vi.fn(), stopStatus: vi.fn() },
+        },
+        {
+          provide: SoftphoneService,
+          useValue: {
+            callOrLegActive,
+            twilioDeviceReady: signal(true),
+            twilioDeviceError: signal(null),
+            resetForLogout: vi.fn(),
+            initializeTwilioDevice: vi.fn(),
+          },
+        },
+        {
+          provide: AgentRecoveryService,
+          useValue: { recoverAfterReconnect: vi.fn(), reset: vi.fn() },
+        },
+        { provide: CallLifecycleService, useValue: {} },
+      ],
+    });
+    // The real CallUnloadGuardService stays in the shell's providers (not overridden).
+    TestBed.overrideComponent(AgentShellComponent, {
+      set: {
+        template: '',
+        imports: [],
+        providers: [{ provide: AgentHotkeysService, useValue: {} }, CallUnloadGuardService],
+      },
+    });
+    await TestBed.compileComponents();
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  function unloadPrevented(): boolean {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it('warns before unload during a call while the shell lives, and stops after it is destroyed', () => {
+    const fixture = TestBed.createComponent(AgentShellComponent);
+    fixture.detectChanges();
+    expect(unloadPrevented()).toBe(false);
+
+    callOrLegActive.set(true);
+    TestBed.tick();
+    expect(unloadPrevented()).toBe(true);
+
+    fixture.destroy();
+    expect(unloadPrevented()).toBe(false);
   });
 });

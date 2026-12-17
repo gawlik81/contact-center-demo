@@ -8803,3 +8803,68 @@ Brak.
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zastosowane, refaktor zachowuje zachowanie, testy rozróżniają poprawkę (15/22 pada po jej cofnięciu).
+
+## Review: BE-334 — 2026-12-17
+
+Files: `HibernateEntityStateLogFilter.java`, `logback-spring.xml`, `HibernateDebugLogSecretsIntegrationTest.java` (branch `fix/hibernate-debug-secrets`).
+Targeted run (`HibernateDebugLogSecretsIntegrationTest`, `LogbackAdditivityTest`, `ExpectedStompRejectionLogFilterTest`): green, 6+1+4. Additional run with `StompSubscribeAuthorizationE2ETest` first (`-Dsurefire.runOrder=reversealphabetical`): **`withoutFilterDebugLeaks` FAILS** (see M1).
+
+### Must-fix
+- **M1 — control test is order-dependent (proven by execution).** `HibernateDebugLogSecretsIntegrationTest.withoutFilterDebugLeaks` assumes the shared `LoggerContext` has no `HibernateEntityStateLogFilter`. But the XML of the first Spring Boot context stays in the test JVM (that is exactly why `LogbackAdditivityTest` exists, and `StompSubscribeAuthorizationE2ETest:659` asserts the XML-registered turbo filter is present). Once any `@SpringBootTest` ran earlier in the same fork, the production filter from `logback-spring.xml` is already active, the control sees no leak and fails. Runs Stomp E2E then this class: 1 failure. In a full `mvn verify` the result depends on surefire class order. Fix: in `@BeforeEach` remove every `HibernateEntityStateLogFilter` from `loggerContext.getTurboFilterList()` (remember them), re-add in `@AfterEach`; `installProductionFilter()` adds its own instance. The same assumption applies to tests 2-5 only in the opposite direction (a second instance is harmless there).
+- (Not blocker for the production code - the filter itself is correct; M1 is the only thing preventing a reliable merge.)
+
+### Should-fix
+- **S1 — logger levels not restored.** `debugDoesNotLeakAndKeepsSql` sets `org.hibernate.SQL` to DEBUG and `@AfterEach` only resets `org.hibernate` and `org.hibernate.orm.core`. Save/restore (`getLevel()` then `setLevel(saved)`) for every logger touched, instead of `setLevel(null)`, which also clobbers a level a previous context deliberately set.
+- **S2 — bind TRACE still prints non-converter secrets in dev.** `application-dev.yml` sets `org.hibernate.orm.jdbc.bind: TRACE`. The filter covers only the entity dump; the bind log prints raw parameters for columns WITHOUT `EncryptedStringConverter`: `AppUser.mfaSecret` (plaintext Base32 TOTP seed - the most sensitive one, also stored unencrypted in DB), `AppUser.passwordHash` (bcrypt), `RefreshToken.token` (column `token_hash`, so low risk). The inventory/javadoc says "bind only sees ciphertext" - true only for the converter fields. Either add `mfaSecret` to the converter (separate ticket, needs migration/re-encrypt) or at least state this residual in the ticket/javadoc. Test: add an `AppUser` round trip asserting the entity dump is gone (see S3) and document that bind leaks `mfaSecret` in dev.
+- **S3 — add `AppUser` (and `RefreshToken`) case to the test.** The ticket's claim "covers fields without converter" is only true by reasoning. Note `@ToString(exclude=...)` on `AppUser` does NOT help: `EntityPrinter` uses `Type.toLoggableString` per property, not `toString()`, so passwordHash/mfaSecret really are printed by Hibernate DEBUG (control can prove it). A parameterized control+filter pair for `AppUser` is cheap; `RealHibernateFixture` needs the `app_user` table/beans.
+- **S4 — production wiring is only checked textually.** `productionXmlRegistersTheFilter` parses XML, but nothing proves Spring Boot loads it. Cheap fix: assert on the live context in an existing `@SpringBootTest` (as Stomp E2E does for `ExpectedStompRejectionLogFilter`), or at minimum `JoranConfigurator` load of the XML into a scratch `LoggerContext` and check `getTurboFilterList()` contains the class and that it starts without error. Also add the end-to-end override case `logging.level.org.hibernate=DEBUG` through `Environment` (current test only simulates it with `setLevel`, which is adequate for turbo-filter semantics but not for the wiring).
+
+### Nice-to-have
+- N1 — Fast-path: check `name.startsWith("org.hibernate.")` once, then the list; or just one constant prefix (`PROTECTED_LOGGERS` array with one element is over-general). Cost today is negligible: `level >= INFO` short-circuits first, below INFO is one `equals` + one `startsWith` + string concat (`protectedLogger + "."` allocates on every sub-INFO call - precompute `PREFIX = "org.hibernate.orm.core."`). Net effect is positive since DENY makes `isDebugEnabled()` false and Hibernate skips building the message.
+- N2 — `level == null` branch: logback passes null level for `isXxxEnabled`-style probes of some callers; current code falls through to name check and DENYs - fine/fail-closed, but add a unit test (cheap, no DB) for decide(): INFO/WARN neutral, DEBUG/TRACE deny, child logger, prefix look-alike (`org.hibernate.orm.corefoo`), null level.
+- N3 — Loses `org.hibernate.orm.core` DEBUG such as HHH006588 Opening session / HHH006583 transaction begin and session metrics (`HHH000401` is `org.hibernate.session.metrics`, unaffected). Acceptable, mention in ticket. Use `DENY` message in javadoc is accurate.
+- N4 — Test prints the fake plaintext secrets to console in the control test (harmless, but noisy); detach CONSOLE not necessary.
+- N5 — Stale `target/surefire-reports/...ExploreHibernateLogLeakTest*` (exploration test already removed from sources) - nothing to commit, just be sure no source remains (confirmed: none in `git status`).
+
+### Verification of the main claims (hibernate-core 7.2.25.Final jar)
+- `EntityPrinter` is referenced by exactly one class: `AbstractFlushingEventListener` (logger `org.hibernate.orm.core`, "Listing entities:"). Confirmed live in test output: `TenantVoicebotConfig{... apiKey=sk_PLAINTEXT_..., webhookSecret=...}`.
+- Other Hibernate 7 loggers (`org.hibernate.orm.event`, `.results`, `.results.loading`, `.sql.exec`, `.persistenceContext`, `.jdbc.*`, `org.hibernate.statistics`, `.session.metrics`): templates in the Logging interfaces take entity names/ids (`infoString`), dirty property NAMES, flush counts - not attribute values. No other value-printing class found (no other `EntityPrinter` users; `DomainResultGraphPrinter`/`SqlTreePrinter` print structure; statistics print counts).
+- `org.hibernate.orm.jdbc.bind` and `org.hibernate.orm.jdbc.extract` (`JdbcExtractingLogging`) log the JDBC-level value, i.e. before the converter on read / after on write = ciphertext (AES-GCM base64). The TRACE test (all `org.hibernate` at TRACE, insert+load+update) shows no `PLAINTEXT`. Gap: delete, merge/detached, refresh, HQL/native queries with converter attributes, collections were not exercised; they log through the same loggers, so risk is low, but the test would not catch a new leaking logger on those paths.
+- Loading: `<turboFilter>` at top level of `logback-spring.xml` (no `springProfile` wrapper, same as `ExpectedStompRejectionLogFilter`) is processed by Spring's `SpringBootJoranConfigurator`; Stomp E2E already proves the sibling filter is registered via this path. Turbo filters sit in the context list, independent of `LoggingSystem.setLogLevel` (applies `logging.level.*` after XML), so env `LOGGING_LEVEL_ORG_HIBERNATE_ORM_CORE=TRACE` cannot re-enable. Caveat: a deployment overriding `logging.config`/own `logback.xml` bypasses it; none found in repo compose/Dockerfile.
+- Interaction with `ExpectedStompRejectionLogFilter`: independent (that one only matches ERROR on `StompSubProtocolHandler`, returns NEUTRAL otherwise); chain order irrelevant. Stomp E2E picks its filter with `instanceof` and `hasSize(1)`, unaffected. `LogbackAdditivityTest` (checks only `<logger additivity>`) unaffected.
+
+### Positive
+- Fail-closed design (deny by level, not by message pattern) and the clear javadoc explaining why a turbo filter beats an XML logger level under Spring Boot ordering.
+- Control test that proves the leak is reproducible and asserts the ONLY leaking logger is `org.hibernate.orm.core` - good evidence for the inventory.
+- Real Hibernate + Postgres, real converter, SQL and bind log kept (AC 3), WARN+ preserved.
+
+### Summary
+⭐⭐⭐⭐ (4/5 after M1) — correct and well-reasoned fix; currently 3.5/5 because the control test fails depending on test class order in a full run, and AppUser/mfaSecret residual (bind TRACE in dev, no test) is undocumented.
+
+### Re-review: BE-334 — 2026-12-17
+
+Re-run (reproducer, reversealphabetical, Stomp E2E first, plus HibernateDebugLogSecretsIntegrationTest, HibernateDebugLogAppUserSecretsIntegrationTest, HibernateEntityStateLogFilterTest, LogbackAdditivityTest, ExpectedStompRejectionLogFilterTest): 38 tests, **1 failure** - `HibernateDebugLogAppUserSecretsIntegrationTest.withFilterDoesNotLeak` (line 95, `anyMessageContains(MFA)` is true). The developer's reproducer (voicebot + Stomp only) is green; the new AppUser class was not in it.
+
+**Must-fix**
+- **M1' - AppUser "with filter" test is order-dependent, and its assertion contradicts the documented S2 residual.** After the Stomp E2E ran, the shared context has `org.hibernate.orm.jdbc.bind` explicitly at TRACE (loaded from a Spring context; `HibernateLogCapture` correctly saves/restores it as found, so it stays TRACE during the test). The captured failing event is `org.hibernate.orm.jdbc.bind - binding parameter (8:VARCHAR) <- [FIXTUREMFASECRETBASE32BE334TEST]` - exactly the bind leak the javadoc/yml warning now say the filter does NOT cover. In isolation the bind logger inherits DEBUG from `org.hibernate`, so the test passes. Fix (test only): assert only on events of logger `org.hibernate.orm.core` (and `startsWith` its children) for "no MFA/HASH", and/or have `HibernateLogCapture` pin `org.hibernate.orm.jdbc.bind` to a known level (e.g. INFO) for the duration. Better: assert the documented residual explicitly in a separate test or drop it, so the test no longer asserts "nowhere in any log".
+
+**Verified fixed**
+- M1 (control order-dependence): `HibernateLogCapture` removes every `HibernateEntityStateLogFilter` from the live list and restores the exact previous list in `close()`. Voicebot class: 6/6 green after Stomp E2E. 
+- S1: exact level restore for the 4 touched loggers (null preserved). Note: only those four loggers; a test that sets another logger via `setLevel(String,..)` would leak - restrict `setLevel` to the tracked set or record on first touch.
+- S2: javadoc now accurate, warning added in `application-dev.yml`.
+- S4: real `logback-spring.xml` loaded via Joran into a scratch context; filter instance comes from XML. 
+- Nice-to-have: prefixes precomputed; `HibernateEntityStateLogFilterTest` (5 tests, no Spring); null level now NEUTRAL (matches logback contract, Logger never passes null; acceptable).
+
+**Leak checks requested**
+- Mid-failure state leakage: both integration classes create the capture in `@BeforeEach` and `close()` in `@AfterEach`, which runs after assertion failures (confirmed: after the failing AppUser test, later classes still passed). Residual: `close()` has no try/finally between steps, so an exception in one step (e.g. `scratchContext.stop()`) would skip later restore steps - order is already safe (filters/levels restored before scratch stop). Wrap anyway for robustness; also guard `productionFilterFromXml()` against being called twice (second call would orphan the first scratch context/temp dir).
+- Scratch Joran context: its FILE_BE/FILE_FE rolling appenders point at a temp dir via `LOG_PATH`; `close()` stops the context (appenders, executors) and deletes the dir. After the run no `/tmp/be334-logs*` remain and no stray `logs/` dir was created by it (`backend/app/logs` is git-ignored output of the Spring-context Stomp test). Threads do not outlive the test as long as `close()` runs (it does). Acceptable.
+
+**Score: 3.5/5** (production code 5/5; test suite loses a point for M1'). One test-only fix remains before merge; after it, 4.5/5.
+
+### Re-review 2: BE-334 — 2026-12-17
+
+M1' fixed. Re-ran the 6-class set in `reversealphabetical` order (Stomp E2E first): 39 tests, 0 failures, BUILD SUCCESS; no `/tmp/be334-*` leftovers. `HibernateLogCapture` now pins known levels, tracks every touched logger, restores in nested try/finally, and rejects a second `productionFilterFromXml()`. The AppUser "with filter" assertions are scoped to `org.hibernate.orm.core*`, and `knownLimitationBindTraceShowsPlainColumnMfaSecret` documents the bind residual (S2).
+
+No remaining must-fix. Follow-up outside this ticket: `AppUser.mfaSecret` is stored and bound as plaintext (encrypt with `EncryptedStringConverter`).
+
+**Final score: 4.5/5** - approve.

@@ -53,3 +53,4 @@
 - [BE-256 suspended tenant review](project_be256_suspended_review.md) — 4.5/5 (2026-12-17): logout keeps refresh family, dialer ignores status
 - [BE-273/BE-199 review](project_be273_be199_review.md) — 4.5/5 (2026-12-17): RECORDING_URL_REQUESTED still logs EML presigned URL
 - [FE-186/FE-162 review](project_fe186_fe162_review.md) — 4/5 (2026-12-17): ACW revive branch risks draft loss; no same-contactId re-offer in BE
+- [BE-235 agents topic review](project_be235_agents_topic_review.md) — BE 3.5/5, FE 4.5/5 (2026-12-17): stale FE bundle WS_FORBIDDEN on deploy, 1+N queue fan-out

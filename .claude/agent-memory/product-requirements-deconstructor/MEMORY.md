@@ -41,3 +41,4 @@
 - [Tura 80: EPIC-33 BE-177/178/236, FE-171](project_tura80_epic33.md) — 430/91/7=528, nowe BE-244..248, FE-172, wolne BE-249/FE-173/DB-101
 - [EPIC-34 PoC voicebota ElevenLabs](project_epic34_elevenlabs_poc.md) — BE-301..310, FE-190, wolne BE-311/FE-191, ivrVariables bez konsumenta
 - [EPIC-36 mobile: tickety i MFA](project_epic36_mobile.md) — DB-124..128, BE-347..372, FE-200..203, MOB-001..020
+- [BE-235 i BE-381](project_be235_be381.md) — BE-235 ✅, BE-378..380 na innych gałęziach, wolne BE-382

@@ -4598,3 +4598,40 @@ _None identified._
 
 ### Summary
 4/5. Both features meet their criteria; the one thing worth fixing before merge is the speculative wrap-up revive, whose only realistic trigger destroys the agent's drafts.
+## Review: BE-235 (FE) — 2026-12-17
+
+**Werdykt: APPROVE, 4,5/5** (kod FE); ryzyko wdrożeniowe starego bundla opisane jako B1 w CR-BACKEND.
+
+### Bugs / Critical Issues
+_None identified._ Subskrypcja wg roli czytana przy każdym `onConnect`; reconnect, odświeżenie tokenu, zmiana użytkownika (`disconnect()` czyści tematy) i degradacja roli (`ROLE_CHANGED` -> nowy token) wybierają temat zgodny z aktualnym tokenem. Nieznana rola nie subskrybuje.
+
+### Security Concerns
+_None identified._ `QueueStateService.reset()` w `ngOnDestroy` shella usuwa dane poprzedniego tenanta.
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **[Low] `core/services/websocket.service.ts:808`** — komentarz „it carries colleagues' statuses” jest nieprawdziwy: na temacie `agents` idzie tylko `QUEUE_UPDATE`.
+- **[Low] `features/agent/agent-shell.component.ts:58,139`** — brak testu wczesnego utworzenia `QueueStateService` i wywołania `reset()`; usunięcie obu nie wywróci żadnego testu.
+- **[Low] `transfer-agent-list.component.html:29`** — po „Ponów” przycisk znika i fokus spada na `body` (panel w trakcie rozmowy, obsługa klawiaturą); przenieść fokus na listę/wyszukiwarkę.
+
+### Positive Observations
+- Testy ról (AGENT, SUPERVISOR, ADMIN, SUPER_ADMIN, null, degradacja) i retry padłyby bez zmiany.
+- `transfer-agent-list` i `agent-calendar` nie tracą źródła danych (REST / własny status).
+- Uruchomione: `websocket.service`, `queue-state.service`, `transfer-agent-list`, `agent-shell` — 132 testy zielone. Lint/pełnego zestawu nie uruchamiano.
+
+### Summary
+4,5/5 — mała, poprawna zmiana z dobrymi testami.
+
+---
+
+## Re-review: BE-235 (FE, temat `queue`) — 2026-12-17
+
+**Werdykt: APPROVE, 5/5** w zakresie kodu.
+
+- Wcześniejsze Low zamknięte: błędny komentarz o statusach kolegów usunięty; test shella (wczesne utworzenie `QueueStateService` + `reset()`); fokus po „Ponów” trafia w pole wyszukiwania (input jest poza `@if`) i jest asertowany.
+- `subscribeCore` poprawnie chroni `queue` przed `unregisterTopic`; bez `tenantId` brak subskrypcji tenantowych; reconnect i degradacja roli pokryte testami.
+- Kolejność wdrożenia (BE przed FE) — patrz R1 w CR-BACKEND.
+- **[Low]** subskrypcja `agents` dla SUPERVISOR/ADMIN jest martwa (brak producenta) — usunąć razem z BE w następnym wydaniu.
+- Uruchomione: 4 pliki spec, 134 testy zielone; eslint i prettier dla zmienionych plików czyste.

@@ -13,8 +13,8 @@ import java.util.function.Supplier;
  *       destination {@code /user/{userId}/events} (tylko jeden agent/supervisor)</li>
  *   <li><strong>Broadcast do supervisorów tenanta</strong> – {@link #sendToTenantSupervisors} →
  *       destination {@code /topic/tenant/{tenantId}/supervisor}</li>
- *   <li><strong>Broadcast do agentów tenanta</strong> – {@link #sendToTenantAgents} →
- *       destination {@code /topic/tenant/{tenantId}/agents}</li>
+ *   <li><strong>Broadcast kolejki tenanta</strong> – {@link #sendToTenantQueue} →
+ *       destination {@code /topic/tenant/{tenantId}/queue} (każda rola tenanta, BE-235)</li>
  * </ul>
  *
  * <p>Wyjątki przy wysyłce są logowane, ale nie propagowane – awaria jednej wiadomości
@@ -46,15 +46,15 @@ public interface WebSocketEventBroadcaster {
     void sendToTenantSupervisors(UUID tenantId, WebSocketEvent event);
 
     /**
-     * Wysyła event do wszystkich agentów tenanta (broadcast).
+     * Wysyła event na temat kolejki tenanta (broadcast).
      *
-     * <p>Destination: {@code /topic/tenant/{tenantId}/agents}.
-     * Agenci subskrybują ten topic po zalogowaniu (np. do globalnych powiadomień).
+     * <p>Destination: {@code /topic/tenant/{tenantId}/queue}. Subskrybować może każda rola tego tenanta, także AGENT,
+     * więc trafiają tu wyłącznie dane, które wolno zobaczyć każdemu (dziś tylko {@code QUEUE_UPDATE}).
      *
      * @param tenantId UUID tenanta
      * @param event    event do wysłania
      */
-    void sendToTenantAgents(UUID tenantId, WebSocketEvent event);
+    void sendToTenantQueue(UUID tenantId, WebSocketEvent event);
 
     /**
      * Idempotent PERIODIC snapshot published by a job that runs on EVERY instance (no ShedLock): with the cross-instance
@@ -67,9 +67,9 @@ public interface WebSocketEventBroadcaster {
      *
      * @return {@code true} if this call published
      */
-    default boolean sendToTenantAgentsOncePerWindow(UUID tenantId, String key, Duration window,
+    default boolean sendToTenantQueueOncePerWindow(UUID tenantId, String key, Duration window,
                                                     Supplier<WebSocketEvent> event) {
-        sendToTenantAgents(tenantId, event.get());
+        sendToTenantQueue(tenantId, event.get());
         return true;
     }
 }

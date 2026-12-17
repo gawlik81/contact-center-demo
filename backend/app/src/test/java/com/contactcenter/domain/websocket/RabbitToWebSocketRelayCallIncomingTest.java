@@ -34,7 +34,7 @@ class RabbitToWebSocketRelayCallIncomingTest {
         relay.onCallEvent(incoming(null), "call.incoming");
 
         verify(broadcaster).sendToTenantSupervisors(any(), any());
-        verify(broadcaster, never()).sendToTenantAgents(any(), any());
+        verify(broadcaster, never()).sendToTenantQueue(any(), any());
         verify(broadcaster, never()).sendToUser(any(), any());
         verifyNoMoreInteractions(broadcaster);
     }
@@ -46,6 +46,6 @@ class RabbitToWebSocketRelayCallIncomingTest {
 
         verify(broadcaster).sendToUser(any(UUID.class), any());
         verify(broadcaster).sendToTenantSupervisors(any(), any());
-        verify(broadcaster, never()).sendToTenantAgents(any(), any());
+        verify(broadcaster, never()).sendToTenantQueue(any(), any());
     }
 }

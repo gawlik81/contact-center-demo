@@ -2,12 +2,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   OnInit,
   computed,
   inject,
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -31,6 +33,7 @@ export class TransferAgentListComponent implements OnInit {
   isTransferring = input<boolean>(false);
   agentSelected = output<{ agentId: string; displayName: string; mode: TransferMode }>();
 
+  private readonly searchInput = viewChild.required<ElementRef<HTMLInputElement>>('search');
   private readonly agents = signal<TransferAgentItem[]>([]);
   protected readonly searchQuery = signal('');
   protected readonly loadState = signal<'loading' | 'loaded' | 'error'>('loading');
@@ -42,6 +45,21 @@ export class TransferAgentListComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.load();
+  }
+
+  /** The retry button disappears with the error, so focus moves to the search field first. */
+  protected retry(): void {
+    this.searchInput().nativeElement.focus();
+    this.load();
+  }
+
+  /**
+   * Colleague statuses are a REST snapshot taken when the panel opens (no WebSocket source for an
+   * AGENT, BE-235); `load` also serves as the retry after a failed request.
+   */
+  private load(): void {
+    this.loadState.set('loading');
     this.softphoneService
       .fetchTransferAgents()
       .pipe(takeUntilDestroyed(this.destroyRef))

@@ -728,13 +728,14 @@ class RoutingServiceImpl implements RoutingService {
     }
 
     /**
-     * Broadcasts the current QUEUED contact list to all agents of the tenant.
+     * Broadcasts the current QUEUED contact list on the tenant {@code queue} topic (BE-235: one publication, readable
+     * by every role of the tenant).
      *
      * <p>Called after every routing attempt (both {@code contact.queued} and
      * {@code agent.status.changed} events) so the agent sidebar stays up to date.
      * Errors are swallowed – a failed broadcast must not roll back the routing transaction.
      *
-     * @param tenantId UUID of the tenant whose agents should receive the update
+     * @param tenantId UUID of the tenant whose users should receive the update
      */
     private void broadcastQueueStateToAgents(UUID tenantId) {
         broadcastQueueStateToAgents(tenantId, false);
@@ -748,12 +749,12 @@ class RoutingServiceImpl implements RoutingService {
     private void broadcastQueueStateToAgents(UUID tenantId, boolean fromPoll) {
         try {
             if (fromPoll) {
-                broadcaster.sendToTenantAgentsOncePerWindow(tenantId, "queue-agent-update",
+                broadcaster.sendToTenantQueueOncePerWindow(tenantId, "queue-agent-update",
                         java.time.Duration.ofMillis(pollIntervalMs * 8 / 10), () -> buildQueueUpdate(tenantId));
                 return;
             }
-            broadcaster.sendToTenantAgents(tenantId, buildQueueUpdate(tenantId));
-            log.debug("[RoutingService] Queue update sent to agents: tenantId={}", tenantId);
+            broadcaster.sendToTenantQueue(tenantId, buildQueueUpdate(tenantId));
+            log.debug("[RoutingService] Queue update sent: tenantId={}", tenantId);
         } catch (Exception e) {
             log.warn("[RoutingService] Failed to broadcast queue update to agents: tenantId={}, error={}",
                     tenantId, e.getMessage());

@@ -19,16 +19,19 @@ public final class StompDestinations {
     public static final String USER_EVENTS_FORMAT = "/topic/user/%s/events";
     /** Broadcast to supervisors of a tenant: {@code /topic/tenant/{tenantId}/supervisor}. */
     public static final String TENANT_SUPERVISOR_FORMAT = "/topic/tenant/%s/supervisor";
-    /** Broadcast to every user of a tenant: {@code /topic/tenant/{tenantId}/agents}. */
+    /** Tenant topic for SUPERVISOR/ADMIN only (BE-235): {@code /topic/tenant/{tenantId}/agents}; nothing publishes to it. */
     public static final String TENANT_AGENTS_FORMAT = "/topic/tenant/%s/agents";
+
+    /** Queued-contact snapshot for every role of a tenant: {@code /topic/tenant/{tenantId}/queue} (BE-235). */
+    public static final String TENANT_QUEUE_FORMAT = "/topic/tenant/%s/queue";
 
     static final String UUID_REGEX = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
     static final Pattern USER_EVENTS = Pattern.compile("/topic/user/(" + UUID_REGEX + ")/events");
-    static final Pattern TENANT_TOPIC = Pattern.compile("/topic/tenant/(" + UUID_REGEX + ")/(agents|supervisor)");
+    static final Pattern TENANT_TOPIC = Pattern.compile("/topic/tenant/(" + UUID_REGEX + ")/(agents|queue|supervisor)");
 
     /** Kind of a recognised broadcast destination. */
-    public enum Kind { USER_EVENTS, TENANT_AGENTS, TENANT_SUPERVISOR }
+    public enum Kind { USER_EVENTS, TENANT_AGENTS, TENANT_QUEUE, TENANT_SUPERVISOR }
 
     /** Parsed allow-listed destination: its kind and the id embedded in the path (user id or tenant id). */
     public record Parsed(Kind kind, UUID id) {
@@ -40,7 +43,7 @@ public final class StompDestinations {
     private StompDestinations() {
     }
 
-    /** @return the parsed destination, or {@code null} when it is not one of the three allow-listed shapes. */
+    /** @return the parsed destination, or {@code null} when it is not one of the four allow-listed shapes. */
     public static Parsed parse(String destination) {
         if (destination == null) {
             return null;
@@ -51,7 +54,11 @@ public final class StompDestinations {
         }
         Matcher tenant = TENANT_TOPIC.matcher(destination);
         if (tenant.matches()) {
-            Kind kind = "agents".equals(tenant.group(2)) ? Kind.TENANT_AGENTS : Kind.TENANT_SUPERVISOR;
+            Kind kind = switch (tenant.group(2)) {
+                case "agents" -> Kind.TENANT_AGENTS;
+                case "queue" -> Kind.TENANT_QUEUE;
+                default -> Kind.TENANT_SUPERVISOR;
+            };
             return new Parsed(kind, UUID.fromString(tenant.group(1)));
         }
         return null;

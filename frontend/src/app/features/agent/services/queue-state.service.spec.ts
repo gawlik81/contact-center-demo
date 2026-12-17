@@ -73,4 +73,13 @@ describe('QueueStateService (FE-187)', () => {
     events$.next({ eventType: 'QUEUE_UPDATE', payload: {} });
     expect(service.queueItems()).toEqual([]);
   });
+
+  it('reset() empties the list, so the next login does not see this queue', () => {
+    events$.next({
+      eventType: 'QUEUE_UPDATE',
+      payload: { items: [item('a', GOLDEN.waitingSince)] },
+    });
+    service.reset();
+    expect(service.queueItems()).toEqual([]);
+  });
 });

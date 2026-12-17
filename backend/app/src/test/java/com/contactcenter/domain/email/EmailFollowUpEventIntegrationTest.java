@@ -182,7 +182,7 @@ class EmailFollowUpEventIntegrationTest {
         ArgumentCaptor<WebSocketEvent> captor = ArgumentCaptor.forClass(WebSocketEvent.class);
         verify(broadcaster, times(1)).sendToUser(eq(agentId), captor.capture());
         verify(broadcaster, never()).sendToTenantSupervisors(any(), any());
-        verify(broadcaster, never()).sendToTenantAgents(any(), any());
+        verify(broadcaster, never()).sendToTenantQueue(any(), any());
         WebSocketEvent event = captor.getValue();
         assertThat(event.eventType()).isEqualTo("CONTACT_MESSAGE_RECEIVED");
         assertThat(event.tenantId()).isEqualTo(tenantId);

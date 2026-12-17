@@ -2786,7 +2786,8 @@ do użytku wewnętrznego, np. <code>TwilioTelephonyAdapter</code>) + <code>Twili
 <h3 id="52-websocket--kanały-i-eventy">5.2 WebSocket – kanały i eventy</h3>
 <pre><code>Destinations (broker /topic, /user):
   /topic/tenant/{tenantId}/supervisor   – broadcast KPI/eventy do supervisorów
-  /topic/tenant/{tenantId}/agents       – broadcast do agentów tenanta
+  /topic/tenant/{tenantId}/queue        – snapshot kolejki (QUEUE_UPDATE), wszystkie role tenanta (BE-235)
+  /topic/tenant/{tenantId}/agents       – tylko SUPERVISOR/ADMIN; obecnie bez producenta
   /user/{userId}/events                 – unicast (np. PONG, przydział kontaktu)
 
 App destinations (klient → serwer, prefix /app):

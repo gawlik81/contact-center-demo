@@ -415,8 +415,8 @@ class FullApplicationContextStartupTest {
                 new WebSocketHttpHeaders(), connect, new StompSessionHandlerAdapter() { }).get(15, TimeUnit.SECONDS);
         try {
             LinkedBlockingQueue<String> received = new LinkedBlockingQueue<>();
-            String agentsTopic = "/topic/tenant/" + tenant + "/agents";
-            session.subscribe(agentsTopic, new StompFrameHandler() {
+            String queueTopic = "/topic/tenant/" + tenant + "/queue";
+            session.subscribe(queueTopic, new StompFrameHandler() {
                 @Override
                 public Type getPayloadType(StompHeaders headers) {
                     return String.class;
@@ -428,7 +428,7 @@ class FullApplicationContextStartupTest {
                 }
             });
             SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
-            accessor.setDestination(agentsTopic);
+            accessor.setDestination(queueTopic);
             var probe = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
             org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(
                     () -> !brokerHandler.getSubscriptionRegistry().findSubscriptions(probe).isEmpty());
@@ -439,18 +439,18 @@ class FullApplicationContextStartupTest {
                     com.contactcenter.infrastructure.websocket.WebSocketFanoutProperties.class).effectiveChannel();
             String forged = "{\"eventType\":\"FORGED\",\"payload\":null}";
             RedisTestContainer.stringTemplate().convertAndSend(channel, new WebSocketFanoutEnvelope(1,
-                    "some-other-instance", agentsTopic, tenant, System.currentTimeMillis(), forged).toJson());
+                    "some-other-instance", queueTopic, tenant, System.currentTimeMillis(), forged).toJson());
 
             // an event published by ANOTHER instance reaches the session (through the real Redis channel)
             String remote = "{\"eventType\":\"REMOTE\",\"payload\":null}";
-            WebSocketFanoutEnvelope unsigned = new WebSocketFanoutEnvelope(1, "some-other-instance", agentsTopic,
+            WebSocketFanoutEnvelope unsigned = new WebSocketFanoutEnvelope(1, "some-other-instance", queueTopic,
                     tenant, System.currentTimeMillis(), remote);
             RedisTestContainer.stringTemplate().convertAndSend(channel, unsigned.withSignature(
                     hmacSigner.sign(channel, unsigned.canonicalForSigning())).toJson());
             assertThat(received.poll(15, TimeUnit.SECONDS)).isEqualTo(remote);
 
             // an event from this instance's broadcaster: delivered locally, echo from Redis ignored -> exactly once
-            broadcaster.sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 5, 1));
+            broadcaster.sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 5, 1));
             assertThat(received.poll(15, TimeUnit.SECONDS)).contains("QUEUE_UPDATE");
             assertThat(received.poll(1, TimeUnit.SECONDS)).as("brak duplikatu (echo wlasnej koperty)").isNull();
         } finally {

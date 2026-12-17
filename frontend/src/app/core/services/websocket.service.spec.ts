@@ -30,6 +30,12 @@ import {
 } from './websocket.service';
 import { GOLDEN } from '../utils/ws-golden-fixtures';
 
+/** Role of the signed-in user as seen by the mocked AuthService (decides the tenant topic, BE-235). */
+let role: string | null = 'AGENT';
+beforeEach(() => {
+  role = 'AGENT';
+});
+
 describe('WebSocketService presence ping (FE-164)', () => {
   let service: WebSocketService;
   let client: Client;
@@ -66,6 +72,7 @@ describe('WebSocketService presence ping (FE-164)', () => {
             getAccessToken: () => 't',
             currentUserId: () => 'u-1',
             currentTenantId: () => 't-1',
+            currentRole: () => role,
           },
         },
       ],
@@ -293,6 +300,7 @@ describe('WebSocketService reconnect (FE-169)', () => {
             getAccessToken: () => 't',
             currentUserId: () => 'u-1',
             currentTenantId: () => 't-1',
+            currentRole: () => role,
             refresh,
             endIncompleteSession: vi.fn(),
             isAuthenticated: () => authenticated,
@@ -921,7 +929,58 @@ describe('WebSocketService reconnect (FE-169)', () => {
   it('an AGENT session subscribes only to its own channels, never to /supervisor (AC3)', () => {
     client.onConnect({} as never);
     const topics = subscribeSpy().mock.calls.map((c) => c[0]);
-    expect(topics).toEqual(['/topic/user/u-1/events', '/topic/tenant/t-1/agents']);
+    expect(topics).toEqual(['/topic/user/u-1/events', '/topic/tenant/t-1/queue']);
+  });
+
+  describe('tenant topics by role (BE-235)', () => {
+    const topics = () => subscribeSpy().mock.calls.map((c) => c[0]);
+    const reconnect = async () => {
+      drop();
+      await vi.advanceTimersByTimeAsync(30000);
+      subscribeSpy().mockClear();
+      client.onConnect({} as never);
+    };
+
+    it.each(['SUPERVISOR', 'ADMIN'])('%s subscribes to the queue and the agents topic', (r) => {
+      role = r;
+      client.onConnect({} as never);
+      expect(topics()).toEqual([
+        '/topic/user/u-1/events',
+        '/topic/tenant/t-1/queue',
+        '/topic/tenant/t-1/agents',
+      ]);
+    });
+
+    it.each(['SUPER_ADMIN', null])('role %s does not subscribe to the agents topic', (r) => {
+      role = r;
+      client.onConnect({} as never);
+      expect(topics()).toEqual(['/topic/user/u-1/events', '/topic/tenant/t-1/queue']);
+    });
+
+    it('an AGENT gets the queue topic but never agents, also after a reconnect', async () => {
+      client.onConnect({} as never);
+      await reconnect();
+      expect(topics()).toEqual(['/topic/user/u-1/events', '/topic/tenant/t-1/queue']);
+    });
+
+    it('the role is read on every connect, not remembered from the previous one', async () => {
+      role = 'SUPERVISOR';
+      client.onConnect({} as never);
+      role = 'AGENT';
+      await reconnect();
+      expect(topics()).toEqual(['/topic/user/u-1/events', '/topic/tenant/t-1/queue']);
+    });
+
+    it('a new login after disconnect() follows the new role', () => {
+      role = 'SUPERVISOR';
+      client.onConnect({} as never);
+      service.disconnect();
+      role = 'AGENT';
+      service.connect();
+      subscribeSpy().mockClear();
+      current().onConnect({} as never);
+      expect(topics()).toEqual(['/topic/user/u-1/events', '/topic/tenant/t-1/queue']);
+    });
   });
 
   describe('onReconnect (FE-152)', () => {
@@ -1043,6 +1102,7 @@ describe('WebSocketService resilience (FE-155)', () => {
   });
 
   beforeEach(() => {
+    role = 'SUPERVISOR';
     vi.useFakeTimers();
     connected = false;
     handlers.clear();
@@ -1072,6 +1132,7 @@ describe('WebSocketService resilience (FE-155)', () => {
             getAccessToken: () => 't',
             currentUserId: () => 'u-1',
             currentTenantId: () => 't-1',
+            currentRole: () => role,
             refresh: () => of({}),
           },
         },
@@ -1108,6 +1169,7 @@ describe('WebSocketService resilience (FE-155)', () => {
       }
       const per = (dest: string) => subscribe.mock.calls.filter((c) => c[0] === dest).length;
       expect(per('/topic/user/u-1/events')).toBe(4);
+      expect(per('/topic/tenant/t-1/queue')).toBe(4);
       expect(per('/topic/tenant/t-1/agents')).toBe(4);
       expect(per('/topic/extra')).toBe(4);
     });
@@ -1151,6 +1213,7 @@ describe('WebSocketService resilience (FE-155)', () => {
       open();
       service.unregisterTopic('/topic/user/u-1/events');
       service.unregisterTopic('/topic/tenant/t-1/agents');
+      service.unregisterTopic('/topic/tenant/t-1/queue');
       handles
         .filter((h) => h.dest.startsWith('/topic/user') || h.dest.startsWith('/topic/tenant'))
         .forEach((h) => expect(h.unsubscribe).not.toHaveBeenCalled());
@@ -1184,6 +1247,25 @@ describe('WebSocketService resilience (FE-155)', () => {
       deliver('/topic/tenant/t-1/agents', msg('m-1'));
       deliver('/topic/user/u-1/events', msg('m-2'));
       expect(received).toHaveLength(2);
+    });
+
+    it('QUEUE_UPDATE from the queue topic is delivered once, also after a second onConnect', () => {
+      open();
+      const live = handlers.get('/topic/tenant/t-1/queue') ?? [];
+      const cancelled = handles.filter((h) => h.dest === '/topic/tenant/t-1/queue').slice(0, -1);
+      live.at(-1)?.({
+        body: JSON.stringify({ eventType: 'QUEUE_UPDATE', payload: { items: [] } }),
+      });
+      expect(received.filter((e) => e.eventType === 'QUEUE_UPDATE')).toHaveLength(1);
+      cancelled.forEach((h) => expect(h.unsubscribe).toHaveBeenCalled());
+    });
+
+    it('a SUPERVISOR gets one event when its unicast and the supervisor topic both deliver it', () => {
+      service.registerTopic('/topic/tenant/t-1/supervisor');
+      const own = status('2026-01-01T10:00:00Z');
+      deliver('/topic/user/u-1/events', own);
+      deliver('/topic/tenant/t-1/supervisor', own);
+      expect(received).toHaveLength(1);
     });
 
     it('the same AGENT_STATUS_CHANGED twice is one event; a different statusSince or status passes', () => {
@@ -1333,6 +1415,7 @@ describe('WebSocketService dead-link detection (FE-155)', () => {
             getAccessToken: () => 't',
             currentUserId: () => 'u-1',
             currentTenantId: () => 't-1',
+            currentRole: () => role,
           },
         },
       ],

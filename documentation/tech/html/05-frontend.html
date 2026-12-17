@@ -1430,7 +1430,8 @@ ten sam origin).</p>
     FE->>BE: CONNECT (Authorization: Bearer {accessToken})
     BE-->>FE: CONNECTED
     FE->>BE: SUBSCRIBE /topic/user/{userId}/events
-    FE->>BE: SUBSCRIBE /topic/tenant/{tenantId}/agents
+    FE->>BE: SUBSCRIBE /topic/tenant/{tenantId}/queue
+    Note over FE,BE: SUPERVISOR/ADMIN dodatkowo /topic/tenant/{tenantId}/agents
     FE->>BE: SUBSCRIBE dodatkowe topiki zarejestrowane przez registerTopic()
     BE-->>FE: MESSAGE (WsEvent JSON)
     FE->>FE: events$.next(event)
@@ -1445,7 +1446,8 @@ istotne po silent-refresh.</li>
 <li><strong>Subskrypcje domyślne</strong> po <code>onConnect</code>:<ul>
 <li><code>/topic/user/{userId}/events</code> – zdarzenia unicast do konkretnego użytkownika (np. przypisanie
 kontaktu, przychodzące połączenie).</li>
-<li><code>/topic/tenant/{tenantId}/agents</code> – broadcast do wszystkich agentów tenantu.</li>
+<li><code>/topic/tenant/{tenantId}/queue</code> – snapshot kolejki (<code>QUEUE_UPDATE</code>), wszystkie role tenanta (BE-235).</li>
+<li><code>/topic/tenant/{tenantId}/agents</code> – tylko SUPERVISOR/ADMIN; obecnie bez producenta.</li>
 </ul>
 </li>
 <li><strong><code>registerTopic(destination)</code> / <code>unregisterTopic(destination)</code></strong> – mechanizm dla feature

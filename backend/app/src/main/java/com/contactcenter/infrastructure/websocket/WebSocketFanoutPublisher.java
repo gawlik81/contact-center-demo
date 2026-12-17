@@ -198,6 +198,7 @@ public class WebSocketFanoutPublisher {
         return switch (parsed.kind()) {
             case USER_EVENTS -> "user";
             case TENANT_AGENTS -> "agents";
+            case TENANT_QUEUE -> "queue";
             case TENANT_SUPERVISOR -> "supervisor";
         };
     }

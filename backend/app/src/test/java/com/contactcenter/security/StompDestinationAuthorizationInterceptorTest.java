@@ -74,9 +74,25 @@ class StompDestinationAuthorizationInterceptorTest {
     }
 
     @ParameterizedTest(name = "{0} subskrybuje agents wlasnego tenanta")
-    @ValueSource(strings = {"AGENT", "SUPERVISOR", "ADMIN"})
+    @ValueSource(strings = {"SUPERVISOR", "ADMIN"})
     void ownTenantAgentsAllowed(String role) {
         assertThat(subscribe("/topic/tenant/" + TENANT + "/agents", principal(role))).isNotNull();
+    }
+
+    @ParameterizedTest(name = "{0} subskrybuje queue wlasnego tenanta")
+    @ValueSource(strings = {"AGENT", "SUPERVISOR", "ADMIN"})
+    void ownTenantQueueAllowedForEveryRole(String role) {
+        assertThat(subscribe("/topic/tenant/" + TENANT + "/queue", principal(role))).isNotNull();
+    }
+
+    @Test
+    @DisplayName("BE-235: queue cudzego tenanta i principal bez tenanta - odrzucone")
+    void foreignTenantQueueRejected() {
+        assertThatThrownBy(() -> subscribe("/topic/tenant/" + OTHER_TENANT + "/queue", principal("AGENT")))
+                .isInstanceOf(MessagingException.class);
+        assertThatThrownBy(() -> subscribe("/topic/tenant/" + TENANT + "/queue",
+                new StompPrincipal(USER, null, "SUPER_ADMIN"))).isInstanceOf(MessagingException.class);
+        assertThat(rejected("SUBSCRIBE", "foreign_tenant")).isEqualTo(2);
     }
 
     @ParameterizedTest(name = "{0} subskrybuje {1} wlasnego tenanta")
@@ -88,7 +104,7 @@ class StompDestinationAuthorizationInterceptorTest {
     // ---- SUBSCRIBE: odrzucone ----
 
     @ParameterizedTest(name = "{0} NIE moze subskrybowac {1}")
-    @CsvSource({"AGENT,supervisor"})
+    @CsvSource({"AGENT,supervisor", "AGENT,agents", "SUPER_ADMIN,agents"})
     void supervisorTopicsRejectedForOtherRoles(String role, String suffix) {
         assertThatThrownBy(() -> subscribe("/topic/tenant/" + TENANT + "/" + suffix, principal(role)))
                 .isInstanceOf(MessagingException.class);
@@ -214,6 +230,7 @@ class StompDestinationAuthorizationInterceptorTest {
     @ValueSource(strings = {
             "/topic/tenant/22222222-2222-2222-2222-222222222222/agents",
             "/topic/tenant/11111111-1111-1111-1111-111111111111/agents",
+            "/topic/tenant/11111111-1111-1111-1111-111111111111/queue",
             "/topic/user/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/events",
             "/topic/**", "/topic", "/user/events", "/queue/x", "/app/unknown", "/app/ping/x", "/app/**", "/app/"
     })

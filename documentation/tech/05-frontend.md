@@ -618,7 +618,8 @@ sequenceDiagram
     FE->>BE: CONNECT (Authorization: Bearer {accessToken})
     BE-->>FE: CONNECTED
     FE->>BE: SUBSCRIBE /topic/user/{userId}/events
-    FE->>BE: SUBSCRIBE /topic/tenant/{tenantId}/agents
+    FE->>BE: SUBSCRIBE /topic/tenant/{tenantId}/queue
+    Note over FE,BE: SUPERVISOR/ADMIN dodatkowo /topic/tenant/{tenantId}/agents
     FE->>BE: SUBSCRIBE dodatkowe topiki zarejestrowane przez registerTopic()
     BE-->>FE: MESSAGE (WsEvent JSON)
     FE->>FE: events$.next(event)
@@ -633,7 +634,8 @@ Najważniejsze cechy:
 - **Subskrypcje domyślne** po `onConnect`:
   - `/topic/user/{userId}/events` – zdarzenia unicast do konkretnego użytkownika (np. przypisanie
     kontaktu, przychodzące połączenie).
-  - `/topic/tenant/{tenantId}/agents` – broadcast do wszystkich agentów tenantu.
+  - `/topic/tenant/{tenantId}/queue` – snapshot kolejki (`QUEUE_UPDATE`), wszystkie role tenanta (BE-235).
+  - `/topic/tenant/{tenantId}/agents` – tylko SUPERVISOR/ADMIN; obecnie bez producenta.
 - **`registerTopic(destination)` / `unregisterTopic(destination)`** – mechanizm dla feature
   modułów (np. `SupervisorMetricsService` rejestruje `/topic/tenant/{id}/supervisor-metrics` dla
   zdarzeń `SUPERVISOR_METRICS`, `SocialContactComponent` dla `SOCIAL_MESSAGE_RECEIVED`). Topiki są

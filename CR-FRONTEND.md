@@ -4479,3 +4479,25 @@ Ran `ng test --include` for `disposition-save.service.spec.ts` and `disposition-
 
 ### Summary
 4/5: correct and well tested; tidy the flag reset on success and the aria-describedby/live-region details.
+
+---
+
+## Review: słownik zmiennych w edytorze IVR (variable-dictionary, variable-suggest, ivr-editor) — 2026-12-17
+
+### 🐛 Bugs / Critical Issues
+- **[MEDIUM] ivr-editor.component.ts:183-188, pl/en/de/uk `supervisor.ivr.voicebot.ASR_NLU.promptHint`** Backend (`buildVoicebotRecordTwiml`) podstawia teraz `${...}` w prompcie VOICEBOT, a `promptVariables` dla ASR_NLU nadal zwraca `[]`, komentarz i podpowiedź mówią, że zmienne nie są podstawiane. Usunąć `promptVariables`, poprawić 4 tłumaczenia i spec.
+
+### ⚠️ Security Concerns
+- **[HIGH] ivr-editor.component.ts:205-212** `inputSuggestions` proponuje `customer_*` jako zmienne wejściowe bota (ElevenLabs) bez ostrzeżenia. Zależne od decyzji w CR-BACKEND.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[LOW] `supervisor.ivr.variables.customFieldsHint`** Nie mówi o limitach: 50 pól, 500 znaków; na wejście bota tylko klucze `[A-Za-z0-9_]` do 24 znaków; w polu nazwy zmiennej (maxlength 50) klucz do 34 znaków.
+
+### ✅ Positive Observations
+- Jedno źródło słownika, nazwy `customer_*`, `voicebot_*`, `bot_*` zgodne z backendem; goły prefiks `customer_custom_` odrzucany; nasłuchy sprzątane w `DestroyRef`.
+
+### Summary
+⭐⭐⭐⭐ — czysta unifikacja; do poprawy rozjazd z backendem dla promptu ASR_NLU.

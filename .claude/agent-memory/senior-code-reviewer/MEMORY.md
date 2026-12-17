@@ -49,3 +49,4 @@
 - [FE-197 bot variables review](project_fe197_bot_variables_review.md) — 4.5/5 (2026-12-13): open Lows (dropped invalid name, focus after 400, silent error detail)
 - [BE-345 handover data review](project_be345_handover_review.md) — 4/5 (2026-12-13): contact_event not anonymized, PATCH agentId bypass, Art.15 gap
 - [FE-198 handover panel review](project_fe198_handover_panel_review.md) — 4/5 (2026-12-14): partial responses discarded in apply(), 403-until-assigned edge
+- [IVR customer_* variables review](project_ivr_customer_variables_review.md) — 3.5/5 (2026-12-17): PII to ElevenLabs, ASR_NLU prompt FE mismatch, contactId order

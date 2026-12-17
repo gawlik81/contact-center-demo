@@ -8707,3 +8707,31 @@ Targeted run: `Be374WritesAfterAnonymizationIntegrationTest` 17/17, `ContactServ
 
 ### Summary
 4.5/5 — atomic, tested, contract documented; only observability nits remain.
+
+---
+
+## Review: zmienne `customer_*` w IVR (CustomerIvrVariables, IvrEngineServiceImpl, IvrSessionData, IvrCallListener) — 2026-12-17
+
+### 🐛 Bugs / Critical Issues
+- **[HIGH, istniejące wcześniej] IvrEngineServiceImpl:409-416** `session.setContactId` następuje po wykonaniu łańcucha od węzła wejściowego. Wyszukiwania klienta to nie dotyczy (`contactId` idzie parametrem), ale SET/IF -> QUEUE_TRANSFER od wejścia ma `contactId == null`: brak `saveConference`, komunikat bez kontaktu, sesja usunięta, dzwoniący dostaje TwiML błędu. HANGUP nie zamyka kontaktu. Ścieżka `call.incoming` nie ustawia `contactId` nigdy. Fix: `session.setContactId(contactId)` przed pierwszym `saveSession` w `startIvrSessionWithTree` (~238).
+- **[LOW] IvrEngineServiceImpl:1048** `CustomerIvrVariables.apply` stoi poza `try`; nieoczekiwany typ w JSONB (np. liczba w `phone`) zrywa start połączenia. Objąć `try`, w razie błędu ustawić puste.
+
+### ⚠️ Security Concerns
+- **[HIGH] BotIvrVariables:29 / BotDynamicVariables:97** `bot_input_variables` przyjmuje `customer_*`, więc imię, telefon, e-mail i `custom_fields` mogą trafić do ElevenLabs (oraz do `contact_handover_data`; anonimizacja V162 je obejmuje). Wymaga decyzji: dodać prefiks `customer_` do `FORBIDDEN_INPUT_PREFIXES`, allowlista (np. tylko imię) albo jawna zgoda i ostrzeżenie w UI. Drzewo, które już deklaruje taką nazwę bez SET, zacznie wysyłać dane bez zmiany autora.
+- **[MEDIUM] IvrEngineServiceImpl:1040 / CustomerRepository:75** Dane odczytywane są na podstawie caller ID (webhook przypisuje klienta po numerze), które można podrobić; numer współdzielony daje `LIMIT 1` bez `ORDER BY`, czyli dane przypadkowej osoby. Opisać ryzyko w UI, przy więcej niż jednym dopasowaniu zostawić puste, rozważyć STIR/SHAKEN.
+- **[MEDIUM, istniejące] IvrEngineServiceImpl:2219** `voicebot_transcript` przez `setVariable`: trafia do `ContactQueuedMessage.ivrVariables` i logów INFO z IF/SWITCH. Fix: oznaczyć jako wrażliwą (także `voicebot_final_response_text`, `voicebot_pending_response_text`).
+- **[LOW] CustomerRepository:78** `log.debug` z numerem telefonu jest teraz na ścieżce IVR (dev ma DEBUG).
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Izolacja tenantów poprawna: `findContactEntity`, `findById`, `findByPhoneNumber` filtrują po `tenantId`, `asTenant` czyści kontekst; brak nowych granic wątków.
+
+### 🔧 Improvements & Suggestions
+- **[LOW] IvrEngineServiceImpl:239** Dane klienta trafiają do sesji Redis przy każdym połączeniu, także gdy drzewo ich nie używa. Ładować tylko przy odwołaniu do `customer_` (minimalizacja danych).
+- **[LOW] BotIvrVariables:56** `MATCHES_REGEX` z `${customer_...}` zapisuje się, a w runtime zawsze daje false; odrzucać przy zapisie jak `bot_*`.
+- **[LOW] Testy** Brak asercji dla `bot_input_variables` z `customer_*`, promptu Whisper z `${...}`, kontaktu innego tenanta; `recreatedSessionAfterBot` sprawdza tylko wywołanie lookupu.
+
+### ✅ Positive Observations
+- Flaga `customerDataVariables` przenosi się przez SET i filtruje z logów i zdarzeń; błąd lookupu loguje tylko klasę wyjątku; jednoprzebiegowa interpolacja i `sanitize` blokują wstrzyknięcie `${...}` z danych klienta.
+
+### Summary
+⭐⭐⭐½ — solidna implementacja; przed wydaniem rozstrzygnąć wysyłkę PII do ElevenLabs i niespójność promptu Whisper (CR-FRONTEND).

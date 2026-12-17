@@ -209,7 +209,7 @@ export class ContactTabStore {
   // (reject, disposition saved, returned to the queue, tab closed) must not be reopened by it.
 
   private closeSeq = 0;
-  private readonly closedLog = new Map<string, number>();
+  private readonly closedLog = new Map<string, { seq: number; at: number }>();
 
   /** Position in the close log; pass it to closedSince() after the awaited work. */
   closeMark(): number {
@@ -218,7 +218,13 @@ export class ContactTabStore {
 
   /** contactIds of tabs closed after the mark was taken. */
   closedSince(mark: number): Set<string> {
-    return new Set([...this.closedLog].filter(([, seq]) => seq > mark).map(([id]) => id));
+    return new Set([...this.closedLog].filter(([, c]) => c.seq > mark).map(([id]) => id));
+  }
+
+  /** True when the contact was closed here less than `ms` ago. */
+  closedWithin(contactId: string, ms: number): boolean {
+    const closed = this.closedLog.get(contactId);
+    return closed !== undefined && Date.now() - closed.at < ms;
   }
 
   private noteClosed(tab: ContactTab): void {
@@ -234,7 +240,7 @@ export class ContactTabStore {
     for (const id of contactIds) {
       if (!id) continue;
       this.closedLog.delete(id);
-      this.closedLog.set(id, seq);
+      this.closedLog.set(id, { seq, at: Date.now() });
     }
     // Bounded: only runs in flight matter, and a run lasts seconds.
     while (this.closedLog.size > 100) this.closedLog.delete(this.closedLog.keys().next().value!);

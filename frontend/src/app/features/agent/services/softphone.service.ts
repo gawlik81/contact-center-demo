@@ -374,7 +374,14 @@ export class SoftphoneService implements OnDestroy {
     this.session.set({ ...s, customerName });
   }
 
+  /**
+   * Starts a RINGING session. Idempotent per contact (FE-186): a repeated event for a call that is
+   * still in progress must not reset it (an ACTIVE call would fall back to RINGING).
+   */
   incomingCall(payload: CallIncomingPayload | ContactAssignedPayload): void {
+    const current = this.session();
+    if (current?.contactId === payload.contactId && current.state !== 'ENDED') return;
+
     const customerPhone =
       'customerPhone' in payload ? payload.customerPhone : payload.customerIdentifier;
     const queueName = 'queueName' in payload ? payload.queueName : '';

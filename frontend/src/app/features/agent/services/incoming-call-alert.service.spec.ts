@@ -8,6 +8,7 @@ import {
   IncomingCallAlert,
   IncomingCallAlertService,
   PARK_TOAST_WINDOW_MS,
+  STALE_CALL_INCOMING_WINDOW_MS,
 } from './incoming-call-alert.service';
 import { SoftphoneService } from './softphone.service';
 import { ContactTabStore, MAX_TOTAL_TABS } from './contact-tab.store';
@@ -172,6 +173,157 @@ describe('IncomingCallAlertService', () => {
       expect(store.tabs().filter((t) => t.type === 'PHONE')).toHaveLength(1);
       expect(softphone.incomingCall).toHaveBeenCalledTimes(1);
       expect(notifications.warning).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('duplicated CALL_INCOMING / CONTACT_ASSIGNED (FE-186)', () => {
+    let play: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(async () => {
+      await setup('/agent/desktop');
+      // The softphone mock follows the real one: incomingCall starts a session.
+      softphone.incomingCall.mockImplementation((p: { contactId: string }) =>
+        session.set(ringing(p.contactId)),
+      );
+      play = vi.spyOn(HTMLMediaElement.prototype, 'play');
+      play.mockClear();
+    });
+
+    afterEach(() => {
+      softphone.incomingCall.mockReset();
+      play.mockRestore();
+      vi.useRealTimers();
+    });
+
+    const emitCall = (eventType: 'CALL_INCOMING' | 'CONTACT_ASSIGNED', contactId = 'c-call') =>
+      events$.next({
+        eventType,
+        payload:
+          eventType === 'CALL_INCOMING'
+            ? { contactId, customerName: 'Jan', customerPhone: '+48123456789', queueName: '' }
+            : {
+                contactId,
+                type: 'PHONE',
+                customerName: 'Jan',
+                customerIdentifier: '+48123456789',
+              },
+      } as WsEvent);
+
+    const expectOneRing = () => {
+      expect(store.tabs()).toHaveLength(1);
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(1);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(notifications.warning).not.toHaveBeenCalled();
+    };
+
+    it.each([
+      ['CALL_INCOMING', 'CALL_INCOMING'],
+      ['CONTACT_ASSIGNED', 'CONTACT_ASSIGNED'],
+      ['CALL_INCOMING', 'CONTACT_ASSIGNED'],
+      ['CONTACT_ASSIGNED', 'CALL_INCOMING'],
+    ] as const)('%s then %s opens one tab and rings once', (first, second) => {
+      emitCall(first);
+      emitCall(second);
+      expectOneRing();
+    });
+
+    it.each(['CALL_INCOMING', 'CONTACT_ASSIGNED'] as const)(
+      '%s during the ACTIVE call neither rings nor restarts the session',
+      (eventType) => {
+        emitCall('CONTACT_ASSIGNED');
+        session.set({ ...ringing('c-call'), state: 'ACTIVE' });
+        TestBed.tick();
+
+        emitCall(eventType);
+
+        expectOneRing();
+        expect(session()?.state).toBe('ACTIVE');
+        expect(service.pendingAlert()).toBeNull();
+      },
+    );
+
+    it('ignores a late CALL_INCOMING of a call that was just closed', () => {
+      emitCall('CALL_INCOMING');
+      session.set(null);
+      store.closeByContactId('c-call');
+
+      emitCall('CALL_INCOMING');
+
+      expect(store.tabs()).toEqual([]);
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(1);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it('rings for CALL_INCOMING again once the stale window has passed', () => {
+      vi.useFakeTimers();
+      emitCall('CALL_INCOMING');
+      session.set(null);
+      store.closeByContactId('c-call');
+      vi.advanceTimersByTime(STALE_CALL_INCOMING_WINDOW_MS);
+
+      emitCall('CALL_INCOMING');
+
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(2);
+    });
+
+    it('rings and reopens when the closed contact is assigned again', () => {
+      emitCall('CONTACT_ASSIGNED');
+      session.set(null);
+      store.closeByContactId('c-call');
+
+      emitCall('CONTACT_ASSIGNED');
+
+      expect(store.tabs()).toHaveLength(1);
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(2);
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+
+    it('rings for a new call of the same customer', () => {
+      emitCall('CALL_INCOMING', 'c-first');
+      session.set(null);
+      store.closeByContactId('c-first');
+
+      emitCall('CALL_INCOMING', 'c-second');
+
+      expect(store.tabs()[0].contactId).toBe('c-second');
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the ACW card, disposition draft and note on a resent CONTACT_ASSIGNED', () => {
+      const drafts = TestBed.inject(ContactDraftStore);
+      emitCall('CONTACT_ASSIGNED');
+      session.set(null);
+      store.markAsWrapping(store.tabs()[0].id);
+      const tab = store.tabs()[0];
+      const disposition = { notes: 'call back on Friday' } as Parameters<
+        ContactDraftStore['setDispositionDraft']
+      >[1];
+      drafts.setDispositionDraft('c-call', disposition);
+      drafts.setPhoneNote('c-call', 'asked about the invoice');
+
+      emitCall('CONTACT_ASSIGNED');
+
+      expect(store.tabs()).toHaveLength(1);
+      expect(store.tabs()[0]).toMatchObject({
+        id: tab.id,
+        status: 'WRAPPING',
+        wrappingSince: tab.wrappingSince,
+      });
+      expect(drafts.dispositionDraft('c-call')).toEqual(disposition);
+      expect(drafts.phoneNote('c-call')).toBe('asked about the invoice');
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(1);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the ACW card when a late CALL_INCOMING arrives', () => {
+      emitCall('CALL_INCOMING');
+      session.set(null);
+      store.markAsWrapping(store.tabs()[0].id);
+
+      emitCall('CALL_INCOMING');
+
+      expect(store.tabs()[0].status).toBe('WRAPPING');
+      expect(softphone.incomingCall).toHaveBeenCalledTimes(1);
     });
   });
 

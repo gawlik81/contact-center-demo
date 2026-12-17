@@ -127,6 +127,38 @@ describe('SoftphoneService twilioDeviceError', () => {
     expect(ids).toEqual(['c-1']);
   });
 
+  describe('repeated incomingCall (FE-186)', () => {
+    const offer = (contactId: string) =>
+      service.incomingCall({
+        contactId,
+        customerName: 'x',
+        customerPhone: '+48000000000',
+      } as Parameters<SoftphoneService['incomingCall']>[0]);
+
+    it('does not put an ACTIVE call of the same contact back to RINGING', () => {
+      offer('c-1');
+      service.answerCall();
+      http.expectOne((r) => r.url.endsWith('/telephony/calls/c-1/answer')).flush(null);
+      const active = service.session();
+
+      offer('c-1');
+
+      expect(service.session()).toBe(active);
+      expect(service.session()?.state).toBe('ACTIVE');
+      service.ngOnDestroy();
+    });
+
+    it('rings for another contact and again for the same one once its call is over', () => {
+      offer('c-1');
+      offer('c-2');
+      expect(service.session()).toMatchObject({ contactId: 'c-2', state: 'RINGING' });
+
+      service.session.update((s) => s && { ...s, state: 'ENDED' });
+      offer('c-2');
+      expect(service.session()?.state).toBe('RINGING');
+    });
+  });
+
   describe('answer refused by the backend', () => {
     const ring = () =>
       service.incomingCall({

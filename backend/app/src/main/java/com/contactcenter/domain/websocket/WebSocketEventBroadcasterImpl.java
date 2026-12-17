@@ -55,20 +55,20 @@ class WebSocketEventBroadcasterImpl implements WebSocketEventBroadcaster {
     }
 
     @Override
-    public void sendToTenantAgents(UUID tenantId, WebSocketEvent event) {
-        String destination = StompDestinations.TENANT_AGENTS_FORMAT.formatted(tenantId);
+    public void sendToTenantQueue(UUID tenantId, WebSocketEvent event) {
+        String destination = StompDestinations.TENANT_QUEUE_FORMAT.formatted(tenantId);
         try {
             fanout.publish(destination, tenantId, event);
-            log.debug("[WS-Broadcast] Agent broadcast → tenantId={}, eventType={}",
+            log.debug("[WS-Broadcast] Queue broadcast → tenantId={}, eventType={}",
                     tenantId, event.eventType());
         } catch (Exception e) {
-            log.error("[WS-Broadcast] Błąd broadcast do agentów tenantId={}, eventType={}: {}",
+            log.error("[WS-Broadcast] Błąd broadcast kolejki tenantId={}, eventType={}: {}",
                     tenantId, event.eventType(), e.getMessage(), e);
         }
     }
 
     @Override
-    public boolean sendToTenantAgentsOncePerWindow(UUID tenantId, String key, Duration window,
+    public boolean sendToTenantQueueOncePerWindow(UUID tenantId, String key, Duration window,
                                                    Supplier<WebSocketEvent> event) {
         try {
             if (!onceGate.tryAcquire(key, tenantId, window)) {
@@ -77,7 +77,7 @@ class WebSocketEventBroadcasterImpl implements WebSocketEventBroadcaster {
         } catch (Exception e) {
             log.warn("[WS-Broadcast] Bramka okna nieudana (key={}): {} - publikuję", key, e.toString());
         }
-        sendToTenantAgents(tenantId, event.get());
+        sendToTenantQueue(tenantId, event.get());
         return true;
     }
 }

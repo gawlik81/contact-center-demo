@@ -1912,7 +1912,8 @@ Brak nowych ticketów: wszystkie ryzyka wysokie/średnie są już pokryte przez 
 Każda instancja ma własny `SimpleBroker` (sesje WS są zawsze lokalne). Zdarzenie opublikowane przez
 `WebSocketEventBroadcaster` (jedyny punkt wejścia; `RabbitToWebSocketRelay`, `SupervisorMetricsService`,
 `WaitTimeEstimationServiceImpl`, `ContactAssignmentMonitor` itd. wołają wyłącznie jego) trafia do sesji na KAŻDEJ
-instancji. Destynacje (`/topic/user/{id}/events`, `/topic/tenant/{id}/agents|supervisor`) i frontend bez zmian.
+instancji. Destynacje (`/topic/user/{id}/events`, `/topic/tenant/{id}/queue|agents|supervisor`); od BE-235 snapshot kolejki idzie jedną publikacją na
+`/topic/tenant/{id}/queue`, a `agents` (tylko SUPERVISOR/ADMIN) nie ma producenta.
 
 ```
 broadcaster.sendToX(...)                                  (WebSocketEventBroadcasterImpl: try/catch, nie rzuca)
@@ -1940,7 +1941,7 @@ Redis kanał cc:ws:fanout (websocket.fanout.channel)
   kolejność per sesja), co daje kolejność end-to-end do klienta (test `noDuplicatesAndOrderPreservedEndToEnd`: 40
   zdarzeń, 3 sesje na 2 instancjach, dokładna kolejność). Koszt dekoratora do zmierzenia w BE-184 (razem z
   przepustowością jednego wątku dispatchu: instancja odbiorcza wykonuje całą pracę `SimpleBroker` na jednym wątku -
-  wąskie gardło szeregowe przy tenantach z setkami sesji na `/agents`). Między różnymi nadawcami kolejność nie jest
+  wąskie gardło szeregowe przy tenantach z setkami sesji na `/queue`). Między różnymi nadawcami kolejność nie jest
   określona (competing consumers, zegary). Wspólny kontener BE-179 (2 wątki dispatchu) przestawiałby zdarzenia, dlatego
   fan-out ma własną instancję `PubSubListenerContainer` (`WebSocketFanoutConfig`) z tym samym cyklem życia (bez
   autostartu, `PubSubListenerContainerSupervisor`, recovery 5 s).
@@ -1951,8 +1952,8 @@ Redis kanał cc:ws:fanout (websocket.fanout.channel)
 - *Duplikaty z jobów `@Scheduled` bez locka (review M1)*: "raz" dotyczy zdarzeń z Rabbita i jobów z ShedLock. Jedyny
   job publikujący na WS bez `@SchedulerLock` to `RoutingServiceImpl#pollAvailableAgents` (klasa T; przegląd wszystkich
   `@Scheduled` korzystających z broadcastera: `SupervisorMetricsService`, `ContactAssignmentMonitor`,
-  `WaitTimeEstimationServiceImpl` mają ShedLock). Jego snapshot `QUEUE_AGENT_UPDATE` szedłby z N instancji do każdej
-  sesji N razy, więc poll publikuje przez `WebSocketEventBroadcaster#sendToTenantAgentsOncePerWindow`: bramka
+  `WaitTimeEstimationServiceImpl` mają ShedLock). Jego snapshot `QUEUE_UPDATE` szedłby z N instancji do każdej
+  sesji N razy, więc poll publikuje przez `WebSocketEventBroadcaster#sendToTenantQueueOncePerWindow`: bramka
   `WebSocketOncePerWindowGate` (Redis `SET NX PX`, klucz `ws:once:queue-agent-update:{tenantId}`, okno = 0,8 x
   `dialer.agent-poll-interval-ms`) przepuszcza jedną instancję na okno klastra, pozostałe nie budują nawet snapshotu
   (oszczędzają zapytanie). Wybór: najtańszy poprawny - bez nowego ShedLocka i bez zmiany semantyki jobu; snapshot jest
@@ -2420,7 +2421,8 @@ do użytku wewnętrznego, np. `TwilioTelephonyAdapter`) + `TwilioConfigChangedEv
 ```
 Destinations (broker /topic, /user):
   /topic/tenant/{tenantId}/supervisor   – broadcast KPI/eventy do supervisorów
-  /topic/tenant/{tenantId}/agents       – broadcast do agentów tenanta
+  /topic/tenant/{tenantId}/queue        – snapshot kolejki (QUEUE_UPDATE), wszystkie role tenanta (BE-235)
+  /topic/tenant/{tenantId}/agents       – tylko SUPERVISOR/ADMIN; obecnie bez producenta
   /user/{userId}/events                 – unicast (np. PONG, przydział kontaktu)
 
 App destinations (klient → serwer, prefix /app):

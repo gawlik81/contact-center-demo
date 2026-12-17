@@ -1,5 +1,6 @@
 <div class="transfer-agent-list">
   <input
+    #search
     class="transfer-agent-list__search"
     type="search"
     [placeholder]="'agent.softphone.searchAgentPlaceholder' | transloco"
@@ -11,6 +12,7 @@
   @if (loadState() === 'loading') {
     <div
       class="transfer-agent-list__skeletons"
+      role="status"
       aria-busy="true"
       [attr.aria-label]="'agent.softphone.loadingAgents' | transloco"
     >
@@ -21,9 +23,14 @@
   }
 
   @if (loadState() === 'error') {
-    <p class="transfer-agent-list__error" role="alert">
-      {{ 'agent.softphone.loadAgentsError' | transloco }}
-    </p>
+    <div class="transfer-agent-list__error" role="alert">
+      <p class="transfer-agent-list__error-text">
+        {{ 'agent.softphone.loadAgentsError' | transloco }}
+      </p>
+      <button type="button" class="transfer-agent-list__retry" (click)="retry()">
+        {{ 'agent.softphone.errors.retry' | transloco }}
+      </button>
+    </div>
   }
 
   @if (loadState() === 'loaded') {

@@ -19,6 +19,8 @@ class StompDestinationsTest {
                 .isEqualTo(new StompDestinations.Parsed(StompDestinations.Kind.USER_EVENTS, ID));
         assertThat(StompDestinations.parse(StompDestinations.TENANT_AGENTS_FORMAT.formatted(ID)))
                 .isEqualTo(new StompDestinations.Parsed(StompDestinations.Kind.TENANT_AGENTS, ID));
+        assertThat(StompDestinations.parse(StompDestinations.TENANT_QUEUE_FORMAT.formatted(ID)))
+                .isEqualTo(new StompDestinations.Parsed(StompDestinations.Kind.TENANT_QUEUE, ID));
         assertThat(StompDestinations.parse(StompDestinations.TENANT_SUPERVISOR_FORMAT.formatted(ID)))
                 .isEqualTo(new StompDestinations.Parsed(StompDestinations.Kind.TENANT_SUPERVISOR, ID));
     }

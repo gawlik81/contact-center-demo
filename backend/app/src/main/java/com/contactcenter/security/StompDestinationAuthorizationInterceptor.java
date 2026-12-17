@@ -46,8 +46,9 @@ import java.util.regex.Pattern;
  * <h2>Allow-list SUBSCRIBE (dokładne dopasowanie regex, UUID w kanonicznej małej pisowni)</h2>
  * <ul>
  *   <li>{@code /topic/user/{ownUserId}/events} – każda rola</li>
- *   <li>{@code /topic/tenant/{ownTenantId}/agents} – każda rola z tenantem (także AGENT; zakres to decyzja
- *       produktowa, patrz CR BE-229)</li>
+ *   <li>{@code /topic/tenant/{ownTenantId}/queue} – każda rola z tenantem (BE-235: snapshot kolejki
+ *       {@code QUEUE_UPDATE}); pozostałe zdarzenia AGENT dostaje unicastem</li>
+ *   <li>{@code /topic/tenant/{ownTenantId}/agents} – tylko SUPERVISOR i ADMIN (BE-235, wariant A)</li>
  *   <li>{@code /topic/tenant/{ownTenantId}/supervisor} – tylko SUPERVISOR i ADMIN
  *       (metryki KPI idą tym samym topikiem jako event {@code SUPERVISOR_METRICS};
  *       {@code .../supervisor/metrics} nie jest nigdzie publikowany ani subskrybowany)</li>
@@ -182,7 +183,8 @@ public class StompDestinationAuthorizationInterceptor implements ChannelIntercep
                     || !tenantMatcher.group(1).equals(principal.getTenantId().toString())) {
                 throw reject("SUBSCRIBE", "foreign_tenant", accessor);
             }
-            if (!"agents".equals(tenantMatcher.group(2)) && !SUPERVISOR_ROLES.contains(principal.getRole())) {
+            // BE-235: the queue snapshot is for the whole tenant; "agents" and "supervisor" are supervisory
+            if (!"queue".equals(tenantMatcher.group(2)) && !SUPERVISOR_ROLES.contains(principal.getRole())) {
                 throw reject("SUBSCRIBE", "insufficient_role", accessor);
             }
             return;

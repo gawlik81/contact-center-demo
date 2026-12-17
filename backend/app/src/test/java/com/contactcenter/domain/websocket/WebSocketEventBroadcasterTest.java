@@ -137,19 +137,19 @@ class WebSocketEventBroadcasterTest {
     }
 
     // =========================================================================
-    // Testy sendToTenantAgents (broadcast do agentów)
+    // Testy sendToTenantQueue (broadcast kolejki)
     // =========================================================================
 
     @Nested
-    @DisplayName("sendToTenantAgents – broadcast do agentów tenanta")
+    @DisplayName("sendToTenantQueue – broadcast kolejki tenanta")
     class SendToTenantAgentsTest {
 
         @Test
-        @DisplayName("Przekazuje do fan-outu (lokalny broker + inne instancje) z destination /topic/tenant/{tenantId}/agents")
+        @DisplayName("Przekazuje do fan-outu (lokalny broker + inne instancje) z destination /topic/tenant/{tenantId}/queue")
         void shouldCallConvertAndSendWithAgentsDestination() {
-            broadcaster.sendToTenantAgents(TENANT_ID, sampleEvent);
+            broadcaster.sendToTenantQueue(TENANT_ID, sampleEvent);
 
-            String expectedDestination = "/topic/tenant/" + TENANT_ID + "/agents";
+            String expectedDestination = "/topic/tenant/" + TENANT_ID + "/queue";
             verify(fanout).publish(eq(expectedDestination), eq(TENANT_ID), eq(sampleEvent));
         }
 
@@ -158,11 +158,11 @@ class WebSocketEventBroadcasterTest {
         void agentDestinationShouldDifferFromSupervisorDestination() {
             ArgumentCaptor<String> destinationCaptor = ArgumentCaptor.forClass(String.class);
 
-            broadcaster.sendToTenantAgents(TENANT_ID, sampleEvent);
+            broadcaster.sendToTenantQueue(TENANT_ID, sampleEvent);
 
             verify(fanout).publish(destinationCaptor.capture(), any(UUID.class), any(WebSocketEvent.class));
             assertThat(destinationCaptor.getValue())
-                    .endsWith("/agents")
+                    .endsWith("/queue")
                     .doesNotEndWith("/supervisor");
         }
 
@@ -173,7 +173,7 @@ class WebSocketEventBroadcasterTest {
                     .when(fanout).publish(anyString(), any(), any(WebSocketEvent.class));
 
             assertThatNoException().isThrownBy(
-                    () -> broadcaster.sendToTenantAgents(TENANT_ID, sampleEvent)
+                    () -> broadcaster.sendToTenantQueue(TENANT_ID, sampleEvent)
             );
         }
     }

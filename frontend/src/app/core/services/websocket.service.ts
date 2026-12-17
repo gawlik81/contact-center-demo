@@ -801,16 +801,26 @@ export class WebSocketService {
     const userId = this.auth.currentUserId();
     this.coreTopics.clear();
     if (userId) {
-      this.coreTopics.add(`/topic/user/${userId}/events`);
-      this.subscribeOnce(`/topic/user/${userId}/events`);
+      this.subscribeCore(`/topic/user/${userId}/events`);
     }
 
-    // Broadcast: events sent to all agents of this tenant
     const tenantId = this.auth.currentTenantId();
-    if (tenantId) {
-      this.coreTopics.add(`/topic/tenant/${tenantId}/agents`);
-      this.subscribeOnce(`/topic/tenant/${tenantId}/agents`);
+    if (!tenantId) return;
+
+    // Waiting-contacts snapshot of the tenant (QUEUE_UPDATE), for every role (BE-235).
+    this.subscribeCore(`/topic/tenant/${tenantId}/queue`);
+
+    // SUPERVISOR/ADMIN only (BE-235): the server rejects an AGENT's SUBSCRIBE with WS_FORBIDDEN,
+    // which would end the whole session. An unknown role does not subscribe.
+    const role = this.auth.currentRole();
+    if (role === 'SUPERVISOR' || role === 'ADMIN') {
+      this.subscribeCore(`/topic/tenant/${tenantId}/agents`);
     }
+  }
+
+  private subscribeCore(destination: string): void {
+    this.coreTopics.add(destination);
+    this.subscribeOnce(destination);
   }
 
   /**

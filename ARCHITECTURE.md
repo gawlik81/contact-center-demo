@@ -158,6 +158,7 @@ Angular SPA  <--STOMP over native WebSocket (/ws-native)-->  Spring Boot (WebSoc
                           Routing/Queue/Supervisor services
                           publish events to:
                             /topic/user/{userId}/events
+                            /topic/tenant/{tenantId}/queue
                             /topic/tenant/{tenantId}/agents
                             /topic/tenant/{tenantId}/supervisor
 ```
@@ -784,10 +785,23 @@ Auth: WebSocketAuthInterceptor validates the JWT on STOMP CONNECT and builds a
 
 Subscriptions (server -> client):
   /topic/user/{userId}/events            # per-agent: assignments, call state, notifications
-  /topic/tenant/{tenantId}/agents         # tenant-wide broadcast, also for AGENT role: presence/status changes, CALL_INCOMING
+  /topic/tenant/{tenantId}/queue          # every role of the tenant (BE-235): QUEUE_UPDATE queued-contact snapshot
+  /topic/tenant/{tenantId}/agents         # SUPERVISOR/ADMIN only (BE-235); currently has no publisher
   /topic/tenant/{tenantId}/supervisor     # supervisor: live KPI/dashboard updates
   (Not existing: /topic/tenant/{id}/queue/{queueId} — QUEUE_WAIT_UPDATE goes through .../supervisor. SUBSCRIBE is
    allow-listed per principal, see §6.4; KPI metrics travel on .../supervisor as SUPERVISOR_METRICS.)
+
+AGENT role subscribes its own /topic/user/{userId}/events and its tenant's .../queue, nothing else (BE-235).
+  user topic (unicast): AGENT_STATUS_CHANGED (own only), CONTACT_ASSIGNED, CALL_INCOMING (only when assigned to it),
+  CALL_OUTBOUND, CALL_HANGUP, CALL_TRANSFER_CONSULT, CALL_CONSULT_CANCELLED, CALL_CONSULT_ANSWERED,
+  CALL_BRIDGE_COMPLETE, CONTACT_MESSAGE_RECEIVED, RECORDING_READY.
+  queue topic: QUEUE_UPDATE - one publication per refresh, visible to every role of the tenant.
+CALL_INCOMING without an agent (before routing) goes to supervisors only. Colleague statuses are not pushed to agents;
+the transfer list reads them over REST (GET /api/telephony/transfer/agents).
+Release note (BE-235 deployment): deploy the backend first (all instances), then the frontend; roll back in the
+reverse order (frontend first, then backend). After the backend deploy, and after any rollback, users must reload open
+tabs: an old agent tab still subscribes .../agents, gets WS_FORBIDDEN and stops receiving ALL events until reload.
+A new frontend against an old backend breaks every role (.../queue is refused). There is no compatibility shim.
 
 Representative WsEvent types (server -> client):
   CONTACT_ASSIGNED     { contactId, channel, customerId, customerName, remoteAddress }
@@ -965,12 +979,16 @@ Current public prefixes: `/actuator/health`, `/api-docs`, `/swagger-ui`, `/api/a
 
 **SUBSCRIBE/SEND authorization (BE-229).** `StompDestinationAuthorizationInterceptor` (registered after the auth
 interceptor) enforces an allow-list from the CONNECT principal only (client headers are ignored): SUBSCRIBE
-`/topic/user/{ownUserId}/events`, `/topic/tenant/{ownTenantId}/agents`, `/topic/tenant/{ownTenantId}/supervisor`
-(SUPERVISOR/ADMIN only), exact lowercase-UUID regex; everything else (wildcards, foreign user/tenant, `/user/**`, `/app/**`)
+`/topic/user/{ownUserId}/events` (any role), `/topic/tenant/{ownTenantId}/queue` (any role of that tenant, BE-235),
+`/topic/tenant/{ownTenantId}/agents` and
+`/topic/tenant/{ownTenantId}/supervisor` (SUPERVISOR/ADMIN only; `agents` since BE-235, an AGENT gets
+`insufficient_role`), exact lowercase-UUID regex; everything else (wildcards, foreign user/tenant, `/user/**`, `/app/**`)
 -> ERROR frame + session closed, WARN log and counter `ws.stomp.rejected{command,reason}`. SEND is allowed only to
 `/app/ping` (legacy `/app/agent/status` has no handler and is dropped silently); SEND to `/topic/**` is rejected.
 The command set is default-deny (CONNECT/STOMP via JWT; SUBSCRIBE, UNSUBSCRIBE, SEND, ACK, NACK, DISCONNECT; BEGIN/COMMIT/ABORT rejected).
-Role and tenant are frozen at CONNECT for the lifetime of the session (known debt: no session revocation on logout/role change).
+Role and tenant are frozen at CONNECT for the lifetime of the session, so a role change by an admin closes the
+user's sessions on all instances (`ROLE_CHANGED`, BE-233) and revokes the tokens issued before it; the client has to
+refresh the token and reconnect, and must choose its subscriptions from the role in the new token.
 A new destination must be added to this allow-list (and its tests) together with `WebSocketEventBroadcasterImpl`.
 
 **STOMP ERROR code contract (BE-236, BE <-> FE).** Every rejected frame gets an `ERROR` frame carrying a native header
@@ -2375,7 +2393,7 @@ local-only delivery with a metric. Rolling deployments drop sockets of the resta
 unicast (documented rule: unicast = `/topic/user/{id}/events` through the broadcaster).
 
 **Requirements for BE-175 (Option B).**
-- **R1 (P0, owned by BE-229, delivered in parallel with/ahead of BE-175, not part of BE-175):** SUBSCRIBE allow-list in the inbound interceptor — only `/topic/user/{ownUserId}/events`, `/topic/tenant/{ownTenantId}/agents`,
+- **R1 (P0, owned by BE-229, delivered in parallel with/ahead of BE-175, not part of BE-175):** SUBSCRIBE allow-list in the inbound interceptor — only `/topic/user/{ownUserId}/events`, `/topic/tenant/{ownTenantId}/agents` (BE-235: SUPERVISOR/ADMIN only; plus `.../queue` for every tenant role),
   `/topic/tenant/{ownTenantId}/supervisor[/metrics]` (SUPERVISOR/ADMIN only), strict regex with UUIDs (no `*`, `**`, `?`, `{`, `#`); everything else (including `/app/**` and `/user/**` unless justified) -> ERROR + close;
   negative tests (cross-tenant, cross-user, patterns, role). Replace the no-op `@SubscribeMapping`.
 - `WebSocketEventBroadcasterImpl` publishes an envelope {destination, JSON payload, tenantId, originInstance, ts} to one Redis channel (single choke point; keep method contracts and the
@@ -2414,7 +2432,7 @@ presence listeners must be idempotent (duplicate `SessionDisconnectEvent`s seen)
   burst of WS events cannot starve cache invalidations. The BE-179 container is `@Primary`.
 - *Duplicates from unlocked jobs (review M1):* "exactly once" holds for RabbitMQ events and ShedLock jobs. The only
   job publishing to WebSocket without `@SchedulerLock` is `RoutingServiceImpl#pollAvailableAgents`; its periodic
-  QUEUE_AGENT_UPDATE snapshot goes through `sendToTenantAgentsOncePerWindow` (Redis `SET NX PX` gate, window = 0.8 x poll
+  QUEUE_AGENT_UPDATE snapshot goes through `sendToTenantQueueOncePerWindow` (Redis `SET NX PX` gate, window = 0.8 x poll
   interval, event-driven updates never gated), so each session gets one copy per interval.
 - *Channel/instance id (review S1/S2):* channel = `cc:ws:fanout:<environment>` (default first active profile); instance
   id always carries a random per-process suffix. `/topic/user/{id}/events` envelopes are delivered only to users with a

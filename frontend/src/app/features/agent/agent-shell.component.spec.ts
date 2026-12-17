@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NEVER } from 'rxjs';
+import { NEVER, Subject } from 'rxjs';
 
 import { WebSocketService } from '../../core/services/websocket.service';
 import { AgentShellComponent } from './agent-shell.component';
@@ -11,6 +11,7 @@ import { CallLifecycleService } from './services/call-lifecycle.service';
 import { CallUnloadGuardService } from './services/call-unload-guard.service';
 import { ContactDraftStore } from './services/contact-draft.store';
 import { ContactTabStore } from './services/contact-tab.store';
+import { QueueStateService } from './services/queue-state.service';
 import { SoftphoneService } from './services/softphone.service';
 
 describe('AgentShellComponent logout cleanup', () => {
@@ -23,9 +24,11 @@ describe('AgentShellComponent logout cleanup', () => {
   };
 
   const recovery = { recoverAfterReconnect: vi.fn(), reset: vi.fn() };
+  let events$: Subject<unknown>;
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    events$ = new Subject();
     TestBed.configureTestingModule({
       imports: [AgentShellComponent],
       providers: [
@@ -36,7 +39,7 @@ describe('AgentShellComponent logout cleanup', () => {
             disconnect: vi.fn(),
             onConnect: vi.fn(() => () => undefined),
             onReconnect: vi.fn(() => () => undefined),
-            events$: NEVER,
+            events$,
           },
         },
         {
@@ -75,6 +78,21 @@ describe('AgentShellComponent logout cleanup', () => {
 
     fixture.destroy();
     expect(recovery.reset).toHaveBeenCalled();
+  });
+
+  it('keeps queue snapshots from the start and drops them on logout', () => {
+    const fixture = TestBed.createComponent(AgentShellComponent);
+    fixture.detectChanges();
+    // Sent before anything else asks for the service: only the shell can have created it.
+    events$.next({
+      eventType: 'QUEUE_UPDATE',
+      payload: { items: [{ id: 'q1', waitingSince: '2026-11-04T10:14:00Z' }] },
+    });
+    const queue = TestBed.inject(QueueStateService);
+    expect(queue.queueItems()).toHaveLength(1);
+
+    fixture.destroy();
+    expect(queue.queueItems()).toEqual([]);
   });
 
   it('drops drafts, accepted flags and tabs when the agent area is destroyed', () => {

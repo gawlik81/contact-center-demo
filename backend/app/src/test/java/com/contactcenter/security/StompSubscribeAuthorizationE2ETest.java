@@ -71,6 +71,7 @@ class StompSubscribeAuthorizationE2ETest {
     static final UUID AGENT2 = UUID.fromString("a2a2a2a2-a2a2-a2a2-a2a2-a2a2a2a2a2a2");
     static final UUID SUPER = UUID.fromString("c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1");
     static final UUID SUP1 = UUID.fromString("b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1");
+    static final UUID SUP2 = UUID.fromString("b2b2b2b2-b2b2-b2b2-b2b2-b2b2b2b2b2b2");
 
     @Configuration
     @ImportAutoConfiguration({TomcatServletWebServerAutoConfiguration.class, DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class,
@@ -88,6 +89,7 @@ class StompSubscribeAuthorizationE2ETest {
                 case "agent1" -> claims(T1, AGENT1, "AGENT");
                 case "agent2" -> claims(T2, AGENT2, "AGENT");
                 case "sup1" -> claims(T1, SUP1, "SUPERVISOR");
+                case "sup2" -> claims(T2, SUP2, "SUPERVISOR");
                 case "super" -> claims(null, SUPER, "SUPER_ADMIN");
                 case "expired" -> throw new JwtParser.JwtValidationException("Token JWT wygasl",
                         new io.jsonwebtoken.ExpiredJwtException(null, null, "expired"));
@@ -253,22 +255,23 @@ class StompSubscribeAuthorizationE2ETest {
     }
 
     @Test
-    @DisplayName("wlasne destynacje dzialaja: user, agents; supervisor dla SUPERVISOR; brak odrzucen")
+    @DisplayName("wlasne destynacje dzialaja: user dla AGENT; agents i supervisor dla SUPERVISOR; brak odrzucen")
     void ownSubscriptionsReceiveEvents() throws Exception {
         double before = totalRejected();
         Client agent = new Client("agent1");
         Client sup = new Client("sup1");
         agent.subscribeAndAwaitReceipt("/topic/user/" + AGENT1 + "/events");
-        agent.subscribeAndAwaitReceipt("/topic/tenant/" + T1 + "/agents");
+        sup.subscribeAndAwaitReceipt("/topic/tenant/" + T1 + "/agents");
         sup.subscribeAndAwaitReceipt("/topic/tenant/" + T1 + "/supervisor");
 
         broker.convertAndSend("/topic/user/" + AGENT1 + "/events", "u1");
         broker.convertAndSend("/topic/tenant/" + T1 + "/agents", "a1");
         broker.convertAndSend("/topic/tenant/" + T1 + "/supervisor", "s1");
 
-        List<String> got = List.of(agent.messages.poll(10, TimeUnit.SECONDS), agent.messages.poll(10, TimeUnit.SECONDS));
-        assertThat(got).containsExactlyInAnyOrder("u1", "a1");
-        assertThat(sup.messages.poll(10, TimeUnit.SECONDS)).isEqualTo("s1");
+        assertThat(agent.messages.poll(10, TimeUnit.SECONDS)).isEqualTo("u1");
+        assertThat(agent.messages.poll(300, TimeUnit.MILLISECONDS)).isNull();
+        List<String> got = List.of(sup.messages.poll(10, TimeUnit.SECONDS), sup.messages.poll(10, TimeUnit.SECONDS));
+        assertThat(got).containsExactlyInAnyOrder("a1", "s1");
         assertThat(agent.session.isConnected()).isTrue();
         assertThat(totalRejected()).isEqualTo(before);
         assertThat(REGISTRY.registered).contains("/topic/user/" + AGENT1 + "/events", "/topic/tenant/" + T1 + "/agents");
@@ -278,7 +281,7 @@ class StompSubscribeAuthorizationE2ETest {
     @DisplayName("agent tenanta 1 subskrybuje agents tenanta 2 -> odrzucone (foreign_tenant), brak rejestracji w brokerze")
     void foreignTenantSubscriptionRejected() throws Exception {
         String foreign = "/topic/tenant/" + T2 + "/agents";
-        Client owner = new Client("agent2");
+        Client owner = new Client("sup2");
         owner.subscribeAndAwaitReceipt(foreign);
         REGISTRY.registered.clear();
 
@@ -295,7 +298,7 @@ class StompSubscribeAuthorizationE2ETest {
     @DisplayName("wildcardy -> destination_not_allowed, cudzy user -> foreign_user, /user/** -> destination_not_allowed")
     void wildcardsAndForeignUserRejected() throws Exception {
         Client owner = new Client("agent2");
-        owner.subscribeAndAwaitReceipt("/topic/tenant/" + T2 + "/agents");
+        new Client("sup2").subscribeAndAwaitReceipt("/topic/tenant/" + T2 + "/agents");
         owner.subscribeAndAwaitReceipt("/topic/user/" + AGENT2 + "/events");
 
         String[][] cases = {
@@ -332,10 +335,43 @@ class StompSubscribeAuthorizationE2ETest {
     }
 
     @Test
+    @DisplayName("BE-235: AGENT nie moze subskrybowac agents wlasnego tenanta (insufficient_role), broker nie rejestruje")
+    void agentCannotSubscribeAgentsTopic() throws Exception {
+        String topic = "/topic/tenant/" + T1 + "/agents";
+        Client sup = new Client("sup1");
+        sup.subscribeAndAwaitReceipt(topic);
+        REGISTRY.registered.clear();
+        double before = count("SUBSCRIBE", "insufficient_role");
+
+        Client agent = new Client("agent1");
+        agent.subscribe(topic);
+
+        assertRejected(agent, "SUBSCRIBE", "insufficient_role", before, topic);
+        assertOnlySentinel(sup, topic);
+        assertThat(agent.messages).isEmpty();
+    }
+
+    @Test
+    @DisplayName("BE-235: AGENT subskrybuje queue wlasnego tenanta, cudzego - odrzucone (foreign_tenant)")
+    void agentSubscribesOwnQueueTopicOnly() throws Exception {
+        String own = "/topic/tenant/" + T1 + "/queue";
+        Client agent = new Client("agent1");
+        agent.subscribeAndAwaitReceipt(own);
+        broker.convertAndSend(own, "q1");
+        assertThat(agent.messages.poll(10, TimeUnit.SECONDS)).isEqualTo("q1");
+
+        String foreign = "/topic/tenant/" + T2 + "/queue";
+        double before = count("SUBSCRIBE", "foreign_tenant");
+        Client intruder = new Client("agent1");
+        intruder.subscribe(foreign);
+        assertRejected(intruder, "SUBSCRIBE", "foreign_tenant", before, foreign);
+    }
+
+    @Test
     @DisplayName("SEND wprost na /topic jest odrzucony (destination_not_allowed) i nie dociera do subskrybentow")
     void sendToTopicRejected() throws Exception {
         String topic = "/topic/tenant/" + T2 + "/agents";
-        Client victim = new Client("agent2");
+        Client victim = new Client("sup2");
         victim.subscribeAndAwaitReceipt(topic);
         Client attacker = new Client("agent1");
         double before = count("SEND", "destination_not_allowed");

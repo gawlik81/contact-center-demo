@@ -27,7 +27,8 @@ import java.util.List;
  * <pre>
  * Destinations (SUBSCRIBE dozwolone wyłącznie wg allow-listy BE-229):
  *   /topic/tenant/{tenantId}/supervisor  – broadcast do supervisorów tenanta (SUPERVISOR/ADMIN; niesie też SUPERVISOR_METRICS)
- *   /topic/tenant/{tenantId}/agents      – broadcast do użytkowników tenanta (także AGENT)
+ *   /topic/tenant/{tenantId}/agents      – tylko SUPERVISOR/ADMIN (BE-235), bez producentów
+ *   /topic/tenant/{tenantId}/queue       – snapshot kolejki (QUEUE_UPDATE) dla każdej roli tenanta
  *   /topic/user/{userId}/events          – unicast do konkretnego użytkownika (tylko on sam)
  *
  * App destinations (klient → serwer):

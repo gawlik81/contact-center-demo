@@ -918,14 +918,14 @@ class RoutingServiceTest {
 
             routingService.pollAvailableAgents();
 
-            verify(broadcaster).sendToTenantAgentsOncePerWindow(eq(TENANT_ID), eq("queue-agent-update"),
+            verify(broadcaster).sendToTenantQueueOncePerWindow(eq(TENANT_ID), eq("queue-agent-update"),
                     eq(java.time.Duration.ofMillis(24_000)), any());
-            verify(broadcaster, org.mockito.Mockito.never()).sendToTenantAgents(any(), any());
+            verify(broadcaster, org.mockito.Mockito.never()).sendToTenantQueue(any(), any());
 
             routingService.onAgentAvailabilityRefreshed(
                     new com.contactcenter.domain.user.AgentAvailabilityRefreshedEvent(AGENT_ID, TENANT_ID));
 
-            verify(broadcaster).sendToTenantAgents(eq(TENANT_ID), any());
+            verify(broadcaster).sendToTenantQueue(eq(TENANT_ID), any());
         }
 
         @Test
@@ -946,8 +946,38 @@ class RoutingServiceTest {
             routingService.pollAvailableAgents();
 
             verify(contactService, times(2)).findQueuedContacts(TENANT_ID);
-            verify(broadcaster, times(1)).sendToTenantAgentsOncePerWindow(eq(TENANT_ID), anyString(), any(), any());
-            verify(broadcaster, times(1)).sendToTenantAgents(eq(TENANT_ID), any());
+            verify(broadcaster, times(1)).sendToTenantQueueOncePerWindow(eq(TENANT_ID), anyString(), any(), any());
+            verify(broadcaster, times(1)).sendToTenantQueue(eq(TENANT_ID), any());
+        }
+
+        @Test
+        @DisplayName("BE-235: snapshot kolejki to jedna publikacja na temat queue, bez unicastow do agentow")
+        void queueSnapshotIsPublishedOnceToTheQueueTopic() {
+            routingService.onAgentAvailabilityRefreshed(
+                    new com.contactcenter.domain.user.AgentAvailabilityRefreshedEvent(AGENT_ID, TENANT_ID));
+
+            var event = org.mockito.ArgumentCaptor.forClass(com.contactcenter.domain.websocket.WebSocketEvent.class);
+            verify(broadcaster).sendToTenantQueue(eq(TENANT_ID), event.capture());
+            assertThat(event.getValue().eventType())
+                    .isEqualTo(com.contactcenter.domain.websocket.WebSocketEvent.TYPE_QUEUE_UPDATE);
+            org.mockito.Mockito.verifyNoMoreInteractions(broadcaster);
+        }
+
+        @Test
+        @DisplayName("BE-235: zamknieta bramka okna - nic nie jest budowane ani publikowane")
+        void pollWithClosedGatePublishesNothing() {
+            when(userService.findAvailableAgents()).thenReturn(List.of(
+                    com.contactcenter.domain.user.AppUser.builder().id(AGENT_ID).tenantId(TENANT_ID).build()));
+            when(contactService.findQueuedContacts(any())).thenReturn(List.of());
+            org.springframework.test.util.ReflectionTestUtils.setField(routingService, "pollIntervalMs", 30_000L);
+            when(broadcaster.sendToTenantQueueOncePerWindow(eq(TENANT_ID), anyString(), any(), any()))
+                    .thenReturn(false);
+
+            routingService.pollAvailableAgents();
+
+            verify(broadcaster).sendToTenantQueueOncePerWindow(eq(TENANT_ID), anyString(), any(), any());
+            org.mockito.Mockito.verifyNoMoreInteractions(broadcaster);
+            verify(contactService, org.mockito.Mockito.never()).findQueuedContactsForAgentView(any());
         }
 
         private final java.util.concurrent.atomic.AtomicBoolean dirtyOnce = new java.util.concurrent.atomic.AtomicBoolean();

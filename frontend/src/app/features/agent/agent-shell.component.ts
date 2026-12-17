@@ -18,6 +18,7 @@ import { ContactTabStore } from './services/contact-tab.store';
 import { AgentRecoveryService } from './services/agent-recovery.service';
 import { AgentHotkeysService } from './services/agent-hotkeys.service';
 import { ContactResyncService } from './services/contact-resync.service';
+import { QueueStateService } from './services/queue-state.service';
 import { ContactThreadSyncStore } from './services/contact-thread-sync.store';
 import { ContactMessageListenerService } from './services/contact-message-listener.service';
 import { CallLifecycleService } from './services/call-lifecycle.service';
@@ -53,6 +54,8 @@ export class AgentShellComponent implements OnInit, OnDestroy {
   private readonly tabStore = inject(ContactTabStore);
   private readonly threadSync = inject(ContactThreadSyncStore);
   private readonly resync = inject(ContactResyncService);
+  // Injected here so queue snapshots are kept from connect on, not only once the panel mounts.
+  private readonly queueState = inject(QueueStateService);
   private readonly recoveryService = inject(AgentRecoveryService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -133,6 +136,7 @@ export class AgentShellComponent implements OnInit, OnDestroy {
     this.tabStore.reset();
     this.threadSync.clear();
     this.resync.cancel();
+    this.queueState.reset();
     // A recovery answer still on its way belongs to this session: drop it, and the overflow list.
     this.recoveryService.reset();
   }

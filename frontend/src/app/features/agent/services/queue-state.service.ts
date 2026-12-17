@@ -29,4 +29,9 @@ export class QueueStateService {
       this.queueItems.set(items);
     });
   }
+
+  /** Root singleton: called on logout so the next login never sees the previous tenant's queue. */
+  reset(): void {
+    this.queueItems.set([]);
+  }
 }

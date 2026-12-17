@@ -373,7 +373,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         StringRedisTemplate raw = RedisTestContainer.stringTemplate();
         for (Instance i : all) {
             UUID tenant = UUID.randomUUID();
-            String probe = signed(new WebSocketFanoutEnvelope(1, "probe", agentsTopic(tenant), tenant,
+            String probe = signed(new WebSocketFanoutEnvelope(1, "probe", queueTopic(tenant), tenant,
                     System.currentTimeMillis(), "{\"eventType\":\"PROBE\"}"));
             double before = i.sum(WebSocketFanoutMetrics.RECEIVED);
             await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(200)).until(() -> {
@@ -408,8 +408,8 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         return "/topic/user/" + user + "/events";
     }
 
-    private static String agentsTopic(UUID tenant) {
-        return "/topic/tenant/" + tenant + "/agents";
+    private static String queueTopic(UUID tenant) {
+        return "/topic/tenant/" + tenant + "/queue";
     }
 
     private static String supervisorTopic(UUID tenant) {
@@ -446,20 +446,20 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
     }
 
     @Test
-    @DisplayName("zdarzenie z A trafia do sesji na B dla /topic/user, /topic/tenant/agents i /topic/tenant/supervisor (i B -> A)")
+    @DisplayName("zdarzenie z A trafia do sesji na B dla /topic/user, /topic/tenant/queue i /topic/tenant/supervisor (i B -> A)")
     void eventsPublishedOnOneInstanceReachSessionsOnTheOther() throws Exception {
         UUID tenant = UUID.randomUUID();
         UUID agent = UUID.randomUUID();
         UUID supervisor = UUID.randomUUID();
         Client agentOnB = new Client(b, "AGENT", tenant, agent)
-                .subscribe(userTopic(agent)).subscribe(agentsTopic(tenant));
+                .subscribe(userTopic(agent)).subscribe(queueTopic(tenant));
         Client supervisorOnB = new Client(b, "SUPERVISOR", tenant, supervisor).subscribe(supervisorTopic(tenant));
         Client agentOnA = new Client(a, "AGENT", tenant, agent).subscribe(userTopic(agent));
         double publishedBefore = a.sum(WebSocketFanoutMetrics.PUBLISHED);
         double receivedBefore = b.sum(WebSocketFanoutMetrics.RECEIVED);
 
         a.broadcaster().sendToUser(agent, WebSocketEvent.agentStatusChanged(tenant, agent, "AVAILABLE"));
-        a.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 7, 1));
+        a.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 7, 1));
         a.broadcaster().sendToTenantSupervisors(tenant,
                 new WebSocketEvent("SUPERVISOR_METRICS", tenant, null, Instant.now()));
 
@@ -493,15 +493,15 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
     void sharedConfiguredInstanceIdStillGivesDistinctIds() throws Exception {
         assertThat(a.instanceId()).isNotEqualTo(b.instanceId()).startsWith("shared-id-");
         UUID tenant = UUID.randomUUID();
-        Client onB = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
+        Client onB = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
         double selfBefore = b.counter("ws.fanout.ignored", "reason", "self");
 
-        a.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 4, 0));
+        a.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 4, 0));
 
         assertThat(waitingCount(onB.next())).isEqualTo(4);
         assertThat(b.counter("ws.fanout.ignored", "reason", "self")).isEqualTo(selfBefore);
         // B's own publication is the one counted as "self" on B (its echo from Redis)
-        b.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 5, 0));
+        b.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 5, 0));
         assertThat(waitingCount(onB.next())).isEqualTo(5);
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                 assertThat(b.counter("ws.fanout.ignored", "reason", "self")).isEqualTo(selfBefore + 1));
@@ -511,15 +511,15 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
     @DisplayName("brak duplikatów, komplet i kolejność end-to-end (preservePublishOrder): 40 zdarzeń, sesja lokalna + dwie sesje na drugiej instancji")
     void noDuplicatesAndOrderPreservedEndToEnd() throws Exception {
         UUID tenant = UUID.randomUUID();
-        Client onA = new Client(a, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
-        Client onB1 = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
-        Client onB2 = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
+        Client onA = new Client(a, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
+        Client onB1 = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
+        Client onB2 = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
         List<Integer> expected = java.util.stream.IntStream.range(0, 40).boxed().toList();
 
         for (int i = 0; i < 40; i++) {
-            a.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), i, 0));
+            a.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), i, 0));
         }
-        a.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 999, 0));
+        a.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 999, 0));
 
         for (Client client : List.of(onA, onB1, onB2)) {
             // everything published before the sentinel (a duplicate would show up before it, order is preserved)
@@ -539,17 +539,17 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         UUID t2 = UUID.randomUUID();
         UUID agent1 = UUID.randomUUID();
         UUID agent2 = UUID.randomUUID();
-        Client c1 = new Client(b, "AGENT", t1, agent1).subscribe(agentsTopic(t1)).subscribe(userTopic(agent1));
-        Client c2 = new Client(b, "AGENT", t2, agent2).subscribe(agentsTopic(t2)).subscribe(userTopic(agent2));
+        Client c1 = new Client(b, "AGENT", t1, agent1).subscribe(queueTopic(t1)).subscribe(userTopic(agent1));
+        Client c2 = new Client(b, "AGENT", t2, agent2).subscribe(queueTopic(t2)).subscribe(userTopic(agent2));
         Client sup1 = new Client(b, "SUPERVISOR", t1, UUID.randomUUID()).subscribe(supervisorTopic(t1));
 
         // tenant 1 traffic first, then tenant 2 events: whatever tenant 1 leaked into c2 would arrive BEFORE its own
-        a.broadcaster().sendToTenantAgents(t1, WebSocketEvent.queueUpdate(t1, UUID.randomUUID(), 1, 0));
+        a.broadcaster().sendToTenantQueue(t1, WebSocketEvent.queueUpdate(t1, UUID.randomUUID(), 1, 0));
         a.broadcaster().sendToUser(agent1, WebSocketEvent.agentStatusChanged(t1, agent1, "AVAILABLE"));
         a.broadcaster().sendToTenantSupervisors(t1, new WebSocketEvent("SUPERVISOR_METRICS", t1, null, Instant.now()));
-        a.broadcaster().sendToTenantAgents(t2, WebSocketEvent.queueUpdate(t2, UUID.randomUUID(), 2, 0));
-        a.broadcaster().sendToTenantAgents(t2, WebSocketEvent.queueUpdate(t2, UUID.randomUUID(), 999, 0));
-        a.broadcaster().sendToTenantAgents(t1, WebSocketEvent.queueUpdate(t1, UUID.randomUUID(), 999, 0));
+        a.broadcaster().sendToTenantQueue(t2, WebSocketEvent.queueUpdate(t2, UUID.randomUUID(), 2, 0));
+        a.broadcaster().sendToTenantQueue(t2, WebSocketEvent.queueUpdate(t2, UUID.randomUUID(), 999, 0));
+        a.broadcaster().sendToTenantQueue(t1, WebSocketEvent.queueUpdate(t1, UUID.randomUUID(), 999, 0));
 
         List<String> forT2 = readUntilSentinel(c2, 999);
         assertThat(forT2).hasSize(1);
@@ -561,7 +561,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
 
         // a tenant 2 agent cannot subscribe to the tenant 1 topic on the receiving instance (BE-229 still in force)
         Client intruder = new Client(b, "AGENT", t2, UUID.randomUUID());
-        intruder.session.subscribe(agentsTopic(t1), new StompSessionHandlerAdapter() { });
+        intruder.session.subscribe(queueTopic(t1), new StompSessionHandlerAdapter() { });
         await().atMost(Duration.ofSeconds(20)).until(() -> !intruder.session.isConnected());
         assertThat(intruder.messages).isEmpty();
     }
@@ -572,7 +572,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         UUID t1 = UUID.randomUUID();
         UUID t2 = UUID.randomUUID();
         UUID victimUser = UUID.randomUUID();
-        Client victim = new Client(b, "AGENT", t1, victimUser).subscribe(agentsTopic(t1)).subscribe(userTopic(victimUser));
+        Client victim = new Client(b, "AGENT", t1, victimUser).subscribe(queueTopic(t1)).subscribe(userTopic(victimUser));
         StringRedisTemplate raw = RedisTestContainer.stringTemplate();
         String channel = b.channel();
         String json = "{\"eventType\":\"FORGED\",\"payload\":{\"waitingCount\":13}}";
@@ -585,7 +585,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         }
 
         // tenant in the envelope differs from the tenant in the destination
-        raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, "evil", agentsTopic(t1), t2, now, json)));
+        raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, "evil", queueTopic(t1), t2, now, json)));
         // unicast with a foreign tenant for a user that HAS a session here (principal tenant is t1)
         raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, "evil", userTopic(victimUser), t2, now, json)));
         // unicast without a tenant in the envelope
@@ -595,17 +595,17 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
             raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, "evil", dest, t1, now, json)));
         }
         raw.convertAndSend(channel, "not json at all");
-        raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(9, "evil", agentsTopic(t1), t1, now, json)));
+        raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(9, "evil", queueTopic(t1), t1, now, json)));
         raw.convertAndSend(channel,
-                signed(new WebSocketFanoutEnvelope(1, "evil", agentsTopic(t1), t1, now, "x".repeat(300_000))));
+                signed(new WebSocketFanoutEnvelope(1, "evil", queueTopic(t1), t1, now, "x".repeat(300_000))));
         // an envelope that claims to come from B itself is ignored (no local duplicate)
-        raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, b.instanceId(), agentsTopic(t1), t1, now, json)));
+        raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, b.instanceId(), queueTopic(t1), t1, now, json)));
 
         // control: VALID envelopes from a foreign instance are delivered -> the negatives above are meaningful.
         // Everything forged was published BEFORE them on the same channel and is handled in order by one thread, so
         // the first message the victim sees must be the control (no sleeping needed).
         String legit = "{\"eventType\":\"LEGIT\",\"payload\":{\"waitingCount\":1}}";
-        raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, "peer", agentsTopic(t1), t1, now, legit)));
+        raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, "peer", queueTopic(t1), t1, now, legit)));
         raw.convertAndSend(channel, signed(new WebSocketFanoutEnvelope(1, "peer", userTopic(victimUser), t1, now, legit)));
 
         assertThat(victim.next()).isEqualTo(legit);
@@ -640,8 +640,8 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
     @DisplayName("okresowy snapshot z pollu bez locka (QUEUE_AGENT_UPDATE): 2 instancje, jedna kopia na okno, potem kolejna (M1)")
     void periodicSnapshotFromTwoInstancesIsDeliveredOncePerWindow() throws Exception {
         UUID tenant = UUID.randomUUID();
-        Client onA = new Client(a, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
-        Client onB = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
+        Client onA = new Client(a, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
+        Client onB = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
         Duration window = Duration.ofSeconds(2);
         java.util.concurrent.atomic.AtomicInteger built = new java.util.concurrent.atomic.AtomicInteger();
         java.util.function.Supplier<WebSocketEvent> snapshot = () -> {
@@ -650,18 +650,18 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         };
 
         // both replicas "poll" at the same time
-        boolean fromA = a.broadcaster().sendToTenantAgentsOncePerWindow(tenant, "queue-agent-update", window, snapshot);
-        boolean fromB = b.broadcaster().sendToTenantAgentsOncePerWindow(tenant, "queue-agent-update", window, snapshot);
+        boolean fromA = a.broadcaster().sendToTenantQueueOncePerWindow(tenant, "queue-agent-update", window, snapshot);
+        boolean fromB = b.broadcaster().sendToTenantQueueOncePerWindow(tenant, "queue-agent-update", window, snapshot);
         assertThat(fromA ^ fromB).as("dokladnie jedna instancja publikuje").isTrue();
         assertThat(built.get()).as("pozostala nawet nie buduje snapshotu").isEqualTo(1);
-        a.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 999, 0));
+        a.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 999, 0));
         for (Client c : List.of(onA, onB)) {
             assertThat(readUntilSentinel(c, 999)).as("jedna kopia snapshotu na sesje, " + c.instance.id()).hasSize(1);
         }
 
         // after the window the next poll (any instance) publishes again
         await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(300)).until(() ->
-                b.broadcaster().sendToTenantAgentsOncePerWindow(tenant, "queue-agent-update", window, snapshot));
+                b.broadcaster().sendToTenantQueueOncePerWindow(tenant, "queue-agent-update", window, snapshot));
         assertThat(waitingCount(onA.next())).isEqualTo(10);
         assertThat(waitingCount(onB.next())).isEqualTo(10);
         assertThat(built.get()).isEqualTo(2);
@@ -688,9 +688,9 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         Instance single = start("inst-single", RedisTestContainer.port(), "websocket.fanout.enabled=false",
                 "websocket.fanout.channel=" + channelBase, "websocket.fanout.environment=dis");
         UUID tenant = UUID.randomUUID();
-        Client local = new Client(single, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
+        Client local = new Client(single, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
 
-        single.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 5, 0));
+        single.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 5, 0));
 
         assertThat(waitingCount(local.next())).isEqualTo(5);
         // control on the very same Redis connection path: a probe published AFTER must be the only thing on the channel
@@ -715,10 +715,10 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         Instance b2 = start("inst-b2", proxyPort, fast);
         awaitFanoutReady(a2, b2);
         UUID tenant = UUID.randomUUID();
-        Client onA = new Client(a2, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
-        Client onB = new Client(b2, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
+        Client onA = new Client(a2, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
+        Client onB = new Client(b2, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
 
-        a2.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 1, 0));
+        a2.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 1, 0));
         assertThat(waitingCount(onA.next())).isEqualTo(1);
         assertThat(waitingCount(onB.next())).isEqualTo(1);
 
@@ -727,7 +727,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         double droppedBefore = a2.counter(WebSocketFanoutMetrics.DROPPED, "direction", "publish", "reason", "redis_unavailable");
         for (int i = 0; i < 5; i++) {
             long started = System.nanoTime();
-            a2.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 111, 0));
+            a2.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 111, 0));
             // a blocked publish would wait for the 2 s Redis command timeout; generous bound against GC/JIT noise
             assertThat(Duration.ofNanos(System.nanoTime() - started)).as("publish nie czeka na Redis")
                     .isLessThan(Duration.ofMillis(1500));
@@ -738,7 +738,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
             assertThat(waitingCount(onA.next())).isEqualTo(111);
         }
         // ... the other instance gets only its own event (nothing remote can arrive), no session was dropped
-        b2.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 222, 0));
+        b2.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 222, 0));
         assertThat(waitingCount(onB.next())).as("pierwsze zdarzenie na B to jego wlasne").isEqualTo(222);
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
                 assertThat(a2.counter(WebSocketFanoutMetrics.DROPPED, "direction", "publish", "reason", "redis_unavailable"))
@@ -748,8 +748,8 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
 
         // ---- an instance that BOOTS while Redis is down must start and serve local sessions ----
         Instance c2 = start("inst-c2", proxyPort, fast);
-        Client onC = new Client(c2, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
-        c2.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 333, 0));
+        Client onC = new Client(c2, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
+        c2.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 333, 0));
         assertThat(waitingCount(onC.next())).isEqualTo(333);
         assertThat(c2.fanoutListening()).isFalse();
 
@@ -760,20 +760,20 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
 
         // fan-out resumes without restarting anything: probe until B and C see an event from A
         await().atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(400)).untilAsserted(() -> {
-            a2.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 444, 0));
+            a2.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 444, 0));
             assertThat(onB.messages.stream().anyMatch(m -> m.contains("\"waitingCount\":444"))).isTrue();
             assertThat(onC.messages.stream().anyMatch(m -> m.contains("\"waitingCount\":444"))).isTrue();
         });
         // nothing "from the past": the events published during the outage (111) never reached B or C. A control event
         // sent now arrives after anything stale could have (the same ordered path), so no sleeping is needed.
-        a2.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 555, 0));
+        a2.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 555, 0));
         await().atMost(Duration.ofSeconds(15)).until(() -> onB.messages.stream().anyMatch(m -> m.contains("\"waitingCount\":555")));
         await().atMost(Duration.ofSeconds(15)).until(() -> onC.messages.stream().anyMatch(m -> m.contains("\"waitingCount\":555")));
         for (Client remote : List.of(onB, onC)) {
             assertThat(remote.messages).noneMatch(m -> m.contains("\"waitingCount\":111"));
         }
         assertThat(onB.session.isConnected()).isTrue();
-        assertThat(a2.counter(WebSocketFanoutMetrics.PUBLISHED, "topic", "agents")).isGreaterThanOrEqualTo(2.0);
+        assertThat(a2.counter(WebSocketFanoutMetrics.PUBLISHED, "topic", "queue")).isGreaterThanOrEqualTo(2.0);
     }
 
     // =========================================================================
@@ -784,7 +784,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
     @DisplayName("BE-242: koperta bez podpisu / ze zlym podpisem / z podmieniona trescia jest odrzucana (reason + licznik wspolny), poprawna dociera")
     void unsignedForgedAndTamperedEnvelopesAreRejected() throws Exception {
         UUID tenant = UUID.randomUUID();
-        Client victim = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
+        Client victim = new Client(b, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
         StringRedisTemplate raw = RedisTestContainer.stringTemplate();
         long now = System.currentTimeMillis();
         String forgedJson = "{\"eventType\":\"FORGED\",\"payload\":{\"waitingCount\":13}}";
@@ -795,12 +795,12 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
 
         // (1) a forger WITH Redis access but without the secret, valid tenant and destination
         raw.convertAndSend(b.channel(), signedWith(signerWith("4tt4ck3r-4tt4ck3r-4tt4ck3r-4tt4ck3r-0000"),
-                new WebSocketFanoutEnvelope(1, "evil", agentsTopic(tenant), tenant, now, forgedJson)));
+                new WebSocketFanoutEnvelope(1, "evil", queueTopic(tenant), tenant, now, forgedJson)));
         // (2) no signature at all
         raw.convertAndSend(b.channel(),
-                new WebSocketFanoutEnvelope(1, "evil", agentsTopic(tenant), tenant, now, forgedJson).toJson());
+                new WebSocketFanoutEnvelope(1, "evil", queueTopic(tenant), tenant, now, forgedJson).toJson());
         // (3) a genuine signed envelope whose payload was swapped afterwards (the signature stays)
-        String genuine = signed(new WebSocketFanoutEnvelope(1, "peer", agentsTopic(tenant), tenant, now, legit));
+        String genuine = signed(new WebSocketFanoutEnvelope(1, "peer", queueTopic(tenant), tenant, now, legit));
         raw.convertAndSend(b.channel(), genuine.replace("LEGIT", "FORGE"));
         // control: the genuine one is delivered (and only it): same channel, same single dispatch thread, in order
         raw.convertAndSend(b.channel(), genuine);
@@ -827,19 +827,19 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
                 "websocket.hmac.secret=" + secretB, "websocket.hmac.previous-secret=" + secretA);
         awaitFanoutListening(signsA, signsB);
         UUID tenant = UUID.randomUUID();
-        Client onA = new Client(signsA, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
-        Client onB = new Client(signsB, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
+        Client onA = new Client(signsA, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
+        Client onB = new Client(signsB, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
 
         // the subscription may still be settling: repeat until the first event crosses, then check the exact flow
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(300)).until(() -> {
-            signsA.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 1, 0));
+            signsA.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 1, 0));
             return onB.messages.peek() != null;
         });
         onB.messages.clear();
         onA.messages.clear();
 
-        signsA.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 21, 0));
-        signsB.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 22, 0));
+        signsA.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 21, 0));
+        signsB.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 22, 0));
 
         // late probe events (waitingCount 1) may still be in flight to a socket: only 21 and 22 count
         assertThat(awaitWaitingCounts(onB, 21, 22)).as("B receives A's and its own event").containsExactlyInAnyOrder(21, 22);
@@ -863,12 +863,12 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
                 "websocket.hmac.accept-unsigned=true");
         awaitFanoutListening(sender, strangerSecret, legacySender, transitional);
         UUID tenant = UUID.randomUUID();
-        Client onStranger = new Client(strangerSecret, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
-        Client onTransitional = new Client(transitional, "AGENT", tenant, UUID.randomUUID()).subscribe(agentsTopic(tenant));
+        Client onStranger = new Client(strangerSecret, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
+        Client onTransitional = new Client(transitional, "AGENT", tenant, UUID.randomUUID()).subscribe(queueTopic(tenant));
 
         // `legacySender` (no secret) publishes UNSIGNED envelopes (a pre-BE-242 version during a rolling deploy)
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(300)).until(() -> {
-            legacySender.broadcaster().sendToTenantAgents(tenant,
+            legacySender.broadcaster().sendToTenantQueue(tenant,
                     WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 5, 0));
             return onTransitional.messages.peek() != null;
         });
@@ -876,7 +876,7 @@ class WebSocketFanoutCrossInstanceIntegrationTest {
         assertThat(transitional.counter("ws.channel.signature.unsigned.accepted", "channel", "fanout"))
                 .isGreaterThanOrEqualTo(1);
         // the instance with a different secret rejected the signed envelope of `sender` (and the unsigned ones)
-        sender.broadcaster().sendToTenantAgents(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 6, 0));
+        sender.broadcaster().sendToTenantQueue(tenant, WebSocketEvent.queueUpdate(tenant, UUID.randomUUID(), 6, 0));
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(
                 strangerSecret.counter(WebSocketFanoutMetrics.DROPPED, "direction", "receive", "reason",
                         "bad_signature")).isGreaterThanOrEqualTo(1));

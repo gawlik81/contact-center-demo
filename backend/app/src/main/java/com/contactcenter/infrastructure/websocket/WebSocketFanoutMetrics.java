@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * unreachable Redis or a flood of bad envelopes cannot flood the log.
  *
  * <ul>
- *   <li>{@code ws.fanout.published} - envelopes accepted by Redis (tag {@code topic}: user|agents|supervisor)</li>
+ *   <li>{@code ws.fanout.published} - envelopes accepted by Redis (tag {@code topic}: user|agents|queue|supervisor)</li>
  *   <li>{@code ws.fanout.received} - envelopes from OTHER instances that passed validation (tag {@code topic})</li>
  *   <li>{@code ws.fanout.delivered} - events handed to the local broker (tag {@code origin}: local|remote)</li>
  *   <li>{@code ws.fanout.dropped} - tags {@code direction} (publish|receive) and {@code reason}</li>

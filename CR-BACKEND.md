@@ -9085,3 +9085,55 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — **APPROVE, must-fix: brak.** Uwagi Low oraz osobny ticket na URL w `RECORDING_URL_REQUESTED`.
+## Review: BE-235 (kanał `agents` tylko SUPERVISOR/ADMIN) — 2026-12-17
+
+**Werdykt: APPROVE WITH FIXES, 3,5/5.** Obejścia autoryzacji nie znaleziono; przed wdrożeniem trzeba rozstrzygnąć B1 i B2.
+
+### Bugs / Critical Issues
+- **B1 [High, wdrożenie] `security/StompDestinationAuthorizationInterceptor.java:186`** — otwarte karty agentów ze starym bundlem nadal wysyłają SUBSCRIBE na `/topic/tenant/{id}/agents`. Po restarcie backendu reconnect kończy się `WS_FORBIDDEN`, który FE traktuje jako stan terminalny (`websocket.service.ts`, `handleStompError` -> `halt('FORBIDDEN')`). Agent przestaje dostawać wszystkie zdarzenia (także `CONTACT_ASSIGNED`) do pełnego przeładowania strony; „spróbuj ponownie” w starym bundlu powtarza tę samą subskrypcję. Poprawka: na jedno wydanie cicho porzucać ten SUBSCRIBE dla AGENT (`preSend` zwraca `null`, licznik `ws.stomp.dropped`, jak legacy SEND), a odmowę włączyć w następnym; alternatywnie procedura „najpierw FE + wymuszone przeładowanie wszystkich kart, potem BE”.
+- **B2 [High przy dużych tenantach] `domain/routing/RoutingServiceImpl.java:776-779`** — jeden `QUEUE_UPDATE` to teraz 1 + N publikacji, N = wszyscy aktywni AGENT, także OFFLINE. Każda: ponowna serializacja tego samego snapshotu (do 50 pozycji, szacunkowo ok. 12 KB), HMAC i wpis do wspólnej dla wszystkich tenantów kolejki publikacji Redis (4096 wpisów / 32 MiB, `WebSocketFanoutProperties`) oraz kolejki dyspozytora na odbiorcy (2048). Przy kilkuset-kilku tysiącach agentów lub serii zdarzeń przepełnienie gubi także cudze, krytyczne unicasty (`CONTACT_ASSIGNED`, `CALL_INCOMING`). Wywołania: każde `contact.queued`, każde przejście na AVAILABLE (też z pustą kolejką), każdy hangup, przydział bezpośredni, poll co 30 s; ponowny zapis AVAILABLE przez agenta (BE-166) pozwala to wyzwalać z klienta. Dodatkowo dłuższa pętla poszerza okno, w którym dwa równoległe broadcasty przeplatają się i agent dostaje starszy snapshot jako ostatni. Poprawka (preferowana): osobna destynacja `/topic/tenant/{id}/queue` dla ról tenanta — jedna publikacja, payload to dokładnie to, co agent i tak widzi (wymaga zgody właściciela, bo odchodzi od „tylko unicast”). Minimum: odbiorcy != OFFLINE, debounce/koalescencja per tenant, pomijanie niezmienionego snapshotu, serializacja raz.
+
+### Security Concerns
+_None identified._ Sprawdzone: regex allow-listy (`matches()`, wildcardy/`/user/**`/`/app/**` odrzucone), rola wyłącznie z `StompPrincipal` z CONNECT (po blackliście/revocation), jedyna zmiana roli (`AdminUserServiceImpl:264`) zamyka sesje `ROLE_CHANGED`. `findActiveAgentIds` filtruje jawnie po `tenantId`.
+
+### Architecture / Pattern Violations
+- TenantContext: wszystkie cztery wywołania `broadcastQueueStateToAgents` są przed `TenantContext.clear()`; brak problemu.
+- Na topicu `agents` publikowany był wyłącznie `QUEUE_UPDATE`; `AGENT_STATUS_CHANGED` i `CALL_*` szły już wcześniej unicastem/na `supervisor`, więc agent nie traci żadnego innego zdarzenia.
+
+### Improvements & Suggestions
+- **[Low] `security/StompDestinations.java:22`** — javadoc nadal „Broadcast to every user of a tenant”; zaktualizować.
+- **[Low] `RoutingServiceTest` (`pollSnapshotUnicastsFollowTheWindowGate`)** — sprawdza tylko bramkę otwartą; dodać przypadek `sendToTenantAgentsOncePerWindow == false` -> brak `sendToUser`.
+- **[Low]** brak testu, że błąd jednego unicastu / `findActiveAgentIds` nie przerywa routingu (dziś pokryte jedynie przez try/catch).
+
+### Positive Observations
+- Snapshot budowany raz na broadcast, unicasty respektują bramkę once-per-window.
+- Test E2E `agentCannotSubscribeAgentsTopic` sprawdza rejestr brokera i sentinel; testy interceptora i E2E padłyby bez zmiany.
+- Uruchomione: `RoutingServiceTest`, `StompDestinationAuthorizationInterceptorTest`, `StompSubscribeAuthorizationE2ETest`, `FindAvailableAgentsIntegrationTest`, `WebSocketFanoutCrossInstanceIntegrationTest` — 163 testy, 0 F, 0 E. Pełnego `mvn verify` nie uruchamiano.
+
+### Summary
+3,5/5 — autoryzacja poprawna i przetestowana, ale skutki wdrożeniowe (B1) i koszt fan-outu (B2) wymagają działania.
+
+---
+
+## Re-review: BE-235 (jedna publikacja na `/topic/tenant/{id}/queue`) — 2026-12-17
+
+**Werdykt: APPROVE, 4,5/5.** Kod bez must-fix; do uzupełnienia release note (R1).
+
+### Bugs / Critical Issues
+- **R1 [Medium, wdrożenie] `ARCHITECTURE.md:801`, release note** — opisany jest tylko stary FE + nowy BE. Odwrotna kombinacja jest gorsza: nowy FE subskrybuje `.../queue`, a stary BE odrzuca go jako `destination_not_allowed` -> `WS_FORBIDDEN` -> stan terminalny dla WSZYSTKICH ról (także SUPERVISOR/ADMIN). Dotyczy wdrożenia FE przed BE, rolling deploy z mieszanymi instancjami i rollbacku samego BE. Dopisać: najpierw cały BE, potem FE; rollback w odwrotnej kolejności; po rollbacku przeładować karty. Uwaga: moja wcześniejsza alternatywa „najpierw FE” przy B1 jest po tej zmianie nieaktualna. W czasie mieszanych instancji stare odrzucają też koperty `queue` (`invalid_destination`), więc ich sesje nie dostają tych snapshotów — przejściowe.
+
+### Status wcześniejszych ustaleń
+- **B1** — zaakceptowane przez właściciela (release note, bez shimu). Stare karty SUPERVISOR/ADMIN nadal działają, bo `agents` pozostaje dla nich dozwolony.
+- **B2** — zamknięte: jedna publikacja, `findActiveAgentIds` usunięte, brak pętli per agent; bramka once-per-window zachowana.
+- **Low (javadoc `StompDestinations`, zamknięta bramka w `RoutingServiceTest`)** — zamknięte (`pollWithClosedGatePublishesNothing`).
+- **Low (błąd unicastu nie przerywa routingu)** — nieaktualne.
+
+### Security Concerns
+_None identified._ `queue` tylko dla własnego tenanta (`foreign_tenant` przed sprawdzeniem roli), SUPER_ADMIN bez tenanta odrzucony; testy jednostkowe, E2E i między-instancyjne to pokrywają. Snapshot (nazwy/numery oczekujących) widzi każda rola tenanta — jak dotąd; zawężenie jako osobny ticket.
+
+### Improvements & Suggestions
+- **[Low]** `agents` nie ma już producenta (allow-lista, `TENANT_AGENTS_FORMAT`, `Kind.TENANT_AGENTS`, subskrypcja FE). Zostawić na to wydanie (stare karty supervisorów), potem usunąć — ticket porządkowy.
+- **[Low]** Nieaktualne opisy: `documentation/tech/04-backend.md:1951` (`sendToTenantAgentsOncePerWindow`), `:2419`, `documentation/tech/05-frontend.md:621,636` (+ wygenerowane `html/`).
+
+### Summary
+4,5/5 — prostsze rozwiązanie niż poprzednie, usuwa problem fan-outu. Testów Maven nie uruchamiałem (pełny `mvn verify` trwał osobno); werdykt warunkowy względem jego wyniku.

@@ -12,10 +12,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
+import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -120,7 +122,9 @@ public class AuditAspect {
 
         // 4. Zbuduj i opublikuj zdarzenie audytowe (błędy nie przerywają flow)
         try {
-            String newValue  = serializeToJson(result, audited.entityType());
+            String newValue  = audited.detailParams().length > 0
+                    ? serializeDetailParams(pjp, audited.detailParams())
+                    : serializeToJson(result, audited.entityType());
             UUID   entityId  = extractEntityId(pjp, audited, result);
 
             AuditLogEvent event = new AuditLogEvent(
@@ -234,6 +238,23 @@ public class AuditAspect {
             // Fallback: zwróć podstawowe info zamiast null
             return "{\"type\":\"" + obj.getClass().getSimpleName() + "\",\"error\":\"serialization_failed\"}";
         }
+    }
+
+    /** Builds {@code new_value} from the named UUID parameters only ({@link Audited#detailParams()}). */
+    private String serializeDetailParams(ProceedingJoinPoint pjp, String[] names) {
+        String[] parameterNames = ((MethodSignature) pjp.getSignature()).getParameterNames();
+        Object[] args = pjp.getArgs();
+        ObjectNode node = objectMapper.createObjectNode();
+        for (String name : names) {
+            int index = Arrays.asList(parameterNames).indexOf(name);
+            if (index >= 0 && args[index] instanceof UUID uuid) {
+                node.put(name, uuid.toString());
+            } else {
+                log.warn("[AuditAspect] detailParams: no UUID parameter named '{}' in {}",
+                        name, pjp.getSignature().toShortString());
+            }
+        }
+        return objectMapper.writeValueAsString(node);
     }
 
     /**

@@ -87,11 +87,31 @@ class GlobalExceptionHandlerMvcTest {
         String aliased(@RequestParam("x") @Min(1) int count) {
             return "ok";
         }
+
+        @PostMapping("/body")
+        String body(@RequestBody @Valid Body body) {
+            return "ok";
+        }
+
+        @PostMapping("/body-and-param")
+        String bodyAndParam(@RequestBody @Valid Body body, @RequestParam("n") @Min(1) int n) {
+            return "ok";
+        }
+
+        @PostMapping("/list")
+        String list(@RequestBody @Valid java.util.List<@Valid Body> bodies) {
+            return "ok";
+        }
     }
 
     @RestController
     @RequestMapping("/probe")
     static class ProbeController {
+        @PostMapping("/list")
+        String list(@RequestBody @Valid java.util.List<@Valid Body> bodies) {
+            return "ok";
+        }
+
         @GetMapping("/param")
         String param(@RequestParam String x) {
             return x;
@@ -365,14 +385,72 @@ class GlobalExceptionHandlerMvcTest {
     }
 
     @Test
-    @DisplayName("BE-272: @Valid body + constraint na innym parametrze -> HMVE 400 (nie 422); status bez zmian wzgledem stanu sprzed BE-272")
-    void bodyViolationWithParamConstraintIs400() throws Exception {
-        // Spring 6.1: once any parameter carries a constraint, method validation also covers the @Valid body
-        // (HandlerMethodValidationException, always 400) instead of MethodArgumentNotValidException (422).
-        mockMvc.perform(post("/probe/body-and-param").param("n", "1")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}"))
-                .andExpect(status().isBadRequest())
+    @DisplayName("BE-273: @Valid body + constraint na innym parametrze -> 422 (HandlerMethodValidationException)")
+    void bodyViolationWithParamConstraintIs422() throws Exception {
+        expectBodyViolation(mockMvc.perform(post("/probe/body-and-param").param("n", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}")))
+                .andExpect(jsonPath("$.errors.n").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("BE-273: @Valid body bez constraintow na parametrach -> identyczna odpowiedz 422")
+    void bodyViolationWithoutParamConstraintIs422() throws Exception {
+        expectBodyViolation(mockMvc.perform(post("/probe/json")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}")));
+    }
+
+    @Test
+    @DisplayName("BE-273: kontroler @Validated, oba warianty sygnatury -> 422")
+    void bodyViolationOnValidatedControllerIs422() throws Exception {
+        for (String path : new String[] {"/probe-cvx/body", "/probe-cvx/body-and-param?n=1"}) {
+            expectBodyViolation(mockMvc.perform(post(path)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}")));
+        }
+    }
+
+    @Test
+    @DisplayName("BE-273: body List<@Valid X> (z i bez @Validated na klasie) -> 422 z nazwa pola")
+    void listBodyViolationIs422() throws Exception {
+        for (String path : new String[] {"/probe/list", "/probe-cvx/list"}) {
+            expectBodyViolation(mockMvc.perform(post(path)
+                    .contentType(MediaType.APPLICATION_JSON).content("[{\"name\":\"\"}]")));
+        }
+    }
+
+    @Test
+    @DisplayName("BE-273: naruszenie body i parametru naraz -> 422, errors zawiera oba klucze")
+    void bodyAndParamViolationTogetherIs422() throws Exception {
+        expectBodyViolation(mockMvc.perform(post("/probe/body-and-param").param("n", "0")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}")))
+                .andExpect(jsonPath("$.errors.n").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("BE-273: kontroler @Validated, body i parametr naraz -> 422 (body walidowane przy wiazaniu)")
+    void bodyAndParamViolationOnValidatedControllerIs422() throws Exception {
+        expectBodyViolation(mockMvc.perform(post("/probe-cvx/body-and-param").param("n", "0")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}")));
+    }
+
+    @Test
+    @DisplayName("BE-273: samo naruszenie parametru przy poprawnym body -> nadal 400")
+    void paramViolationWithValidBodyStays400() throws Exception {
+        for (String path : new String[] {"/probe/body-and-param", "/probe-cvx/body-and-param"}) {
+            mockMvc.perform(post(path).param("n", "0")
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"ok\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.n").isNotEmpty());
+        }
+    }
+
+    private static ResultActions expectBodyViolation(ResultActions result) throws Exception {
+        return result.andExpect(status().isUnprocessableEntity())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://contactcenter.io/errors/validation-failed"))
+                .andExpect(jsonPath("$.title").value("Walidacja danych wejściowych nie powiodła się"))
+                .andExpect(jsonPath("$.detail").value("Żądanie zawiera nieprawidłowe lub brakujące pola"))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.message").doesNotExist())
                 .andExpect(jsonPath("$.errors.name").isNotEmpty());
     }
 

@@ -2570,7 +2570,7 @@ formacie <code>ProblemDetail</code>:</p>
 <tbody><tr>
 <td><code>MethodArgumentNotValidException</code> (@Valid)</td>
 <td>422</td>
-<td>mapa field→message</td>
+<td>mapa field→message; BE-273: <strong>każde</strong> naruszenie body daje to samo 422, także gdy Spring zgłasza je jako <code>HandlerMethodValidationException</code>/<code>ConstraintViolationException</code> (np. <code>List&lt;@Valid X&gt;</code>, constraint na innym parametrze); przy naruszeniu body i parametru naraz wygrywa 422</td>
 </tr>
 <tr>
 <td><code>ConstraintViolationException</code> (@RequestParam/@PathVariable, kontroler z <code>@Validated</code>)</td>
@@ -2710,6 +2710,9 @@ możliwe (mapowanie <code>entityType</code> → klasa JPA w <code>ENTITY_CLASS_M
 → INSERT do <code>audit_log</code></li>
 </ol>
 <p>Błędy audytu nie przerywają operacji biznesowej (logowane jako WARN/ERROR).</p>
+<p><code>@Audited(detailParams = {...})</code>: <code>new_value</code> zawiera wyłącznie wskazane parametry typu UUID, a wynik metody
+nie jest serializowany. Użyte w <code>EMAIL_EML_DOWNLOADED</code> (BE-199: pobranie EML, <code>contactId</code> + <code>messageId</code>,
+bez presigned URL). Wpis powstaje tylko, gdy metoda zakończy się sukcesem.</p>
 <h3 id="45-optimistic-locking">4.5 Optimistic locking</h3>
 <p>Encje z <code>@Version</code> (np. <code>Campaign</code>, <code>Queue</code>) – konflikt równoczesnej edycji →
 <code>ObjectOptimisticLockingFailureException</code> → HTTP 409 (klient odświeża i ponawia).</p>

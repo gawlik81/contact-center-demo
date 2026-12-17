@@ -50,12 +50,12 @@ class FrontendLogControllerMvcTest {
     }
 
     @Test
-    @DisplayName("stackTrace > 5000 znakow -> 400 (cala paczka odrzucona) - frontend musi obcinac")
-    void oversizedStackIs400() throws Exception {
+    @DisplayName("stackTrace > 5000 znakow -> 422 (cala paczka odrzucona) - frontend musi obcinac")
+    void oversizedStackIs422() throws Exception {
         mockMvc.perform(post("/api/logs").contentType(MediaType.APPLICATION_JSON)
                         .content("[" + entry("ERROR", "boom", "G", "x".repeat(5001), 1) + "]"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors").exists());
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errors.stackTrace").exists());
     }
 
     @Test
@@ -70,16 +70,16 @@ class FrontendLogControllerMvcTest {
     @DisplayName("jeden nieprawidlowy wpis odrzuca cala paczke (dlatego frontend nie moze wysylac wpisow poza limitami)")
     void oneBadEntryRejectsWholeBatch() throws Exception {
         assertThat(send("[" + entry("INFO", "ok", "G", null, 1) + "," + entry("INFO", "x".repeat(2001), "G", null, 1) + "]"))
-                .isEqualTo(400);
+                .isEqualTo(422);
     }
 
     @Test
-    @DisplayName("message > 2000, brak/pusty logger, pusty message, obiekt jako message, pojedynczy obiekt zamiast tablicy -> 400")
-    void contractViolationsAre400() throws Exception {
-        assertThat(send("[" + entry("ERROR", "x".repeat(2001), "G", null, 1) + "]")).isEqualTo(400);
-        assertThat(send("[{\"level\":\"ERROR\",\"message\":\"m\",\"timestamp\":1}]")).isEqualTo(400);
-        assertThat(send("[" + entry("ERROR", "m", "", null, 1) + "]")).isEqualTo(400);
-        assertThat(send("[" + entry("ERROR", " ", "G", null, 1) + "]")).isEqualTo(400);
+    @DisplayName("message > 2000, brak/pusty logger, pusty message -> 422 (BE-273); obiekt jako message, pojedynczy obiekt zamiast tablicy -> 400")
+    void contractViolationsAreRejected() throws Exception {
+        assertThat(send("[" + entry("ERROR", "x".repeat(2001), "G", null, 1) + "]")).isEqualTo(422);
+        assertThat(send("[{\"level\":\"ERROR\",\"message\":\"m\",\"timestamp\":1}]")).isEqualTo(422);
+        assertThat(send("[" + entry("ERROR", "m", "", null, 1) + "]")).isEqualTo(422);
+        assertThat(send("[" + entry("ERROR", " ", "G", null, 1) + "]")).isEqualTo(422);
         assertThat(send("[{\"level\":\"ERROR\",\"message\":{\"a\":1},\"logger\":\"G\",\"timestamp\":1}]")).isEqualTo(400);
         assertThat(send(entry("ERROR", "m", "G", null, 1))).isEqualTo(400);
     }

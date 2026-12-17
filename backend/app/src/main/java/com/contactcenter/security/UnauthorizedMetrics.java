@@ -32,7 +32,7 @@ public class UnauthorizedMetrics {
         MISSING_TENANT,
         /** Token na blackliście lub unieważniony znacznikiem revoked-since (per user / per sid). */
         REVOKED,
-        /** Tenant nieaktywny ({@code TenantStatusGate}). */
+        /** Tenant nieaktywny lub zawieszony ({@code TenantStatusGate}). */
         TENANT_BLOCKED,
         /** Użytkownik z poprawnego tokenu nie istnieje / jest nieaktywny ({@code UsernameNotFoundException}). */
         USER_NOT_FOUND,

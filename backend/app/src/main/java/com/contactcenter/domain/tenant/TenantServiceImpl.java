@@ -313,9 +313,9 @@ class TenantServiceImpl implements TenantService {
 
         // Zmiana statusu
         boolean statusChanged = false;
-        boolean becameInactive = false;
+        boolean becameBlocked = false;
         if (request.status() != null) {
-            becameInactive = tenant.getStatus() != TenantStatus.INACTIVE && request.status() == TenantStatus.INACTIVE;
+            becameBlocked = tenant.getStatus() != request.status() && request.status().blocksAccess();
             log.info("[TenantService] Zmiana statusu tenanta id={}: {} -> {}",
                     tenantId, tenant.getStatus(), request.status());
             tenant.setStatus(request.status());
@@ -350,15 +350,15 @@ class TenantServiceImpl implements TenantService {
         // Inwaliduj cache metryk admin gdy zmienił się status tenanta
         if (statusChanged) {
             adminMetricsService.evictGlobalMetricsCache();
-            // BE-233: only a real transition to INACTIVE closes sessions (INACTIVE -> INACTIVE must not cause a
-            // reconnect storm).
-            // BE-249: INACTIVE blocks login, refresh, WebSocket CONNECT and HTTP requests of the tenant's users through
-            // the shared TenantStatusGate (the accounts are NOT deactivated - only deactivateTenant does that). This
-            // instance drops its cache entry at once (reactivation works immediately here); other instances learn it
-            // after at most tenant.status-gate.ttl (30 s by default). Open WebSocket sessions are closed at once on
-            // all instances (below).
+            // BE-233/BE-256: a real change to a blocking status (INACTIVE, SUSPENDED) closes sessions; an unchanged
+            // status must not cause a reconnect storm.
+            // BE-249: a blocking status refuses login, refresh, WebSocket CONNECT and HTTP requests of the tenant's users
+            // through the shared TenantStatusGate (the accounts are NOT deactivated - only deactivateTenant does that).
+            // This instance drops its cache entry at once (reactivation works immediately here); other instances drop
+            // theirs on the CLOSE_TENANT event, otherwise after at most tenant.status-gate.ttl (30 s by default). Open
+            // WebSocket sessions are closed at once on all instances (below).
             tenantStatusGate.invalidateAroundCommit(tenantId);
-            if (becameInactive) {
+            if (becameBlocked) {
                 webSocketSessionTerminator.closeTenantSessions(tenantId, SessionCloseReason.TENANT_DEACTIVATED);
             }
         }

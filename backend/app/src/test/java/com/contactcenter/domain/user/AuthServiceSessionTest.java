@@ -84,11 +84,7 @@ class AuthServiceSessionTest {
 
     @BeforeEach
     void setUp() {
-        authService = new AuthServiceImpl(authenticationManager, jwtService, jwtParser, tokenBlacklistService,
-                mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
-                loginRateLimiter, userService, pendingLoginTracker, terminator, tenantStatusGate,
-                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
-                mock(com.contactcenter.security.MfaAttemptLimiter.class));
+        authService = authServiceWith(tenantStatusGate);
         Tenant tenant = new Tenant();
         tenant.setName("T");
         when(tenantService.findTenantEntity(any())).thenReturn(Optional.of(tenant));
@@ -97,6 +93,20 @@ class AuthServiceSessionTest {
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);
         when(jwtService.refreshTokenExpiresAt()).thenReturn(Instant.now().plusSeconds(3600));
         when(refreshTokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+    }
+
+    private AuthService authServiceWith(TenantStatusGate gate) {
+        return new AuthServiceImpl(authenticationManager, jwtService, jwtParser, tokenBlacklistService,
+                mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
+                loginRateLimiter, userService, pendingLoginTracker, terminator, gate,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+                mock(com.contactcenter.security.MfaAttemptLimiter.class));
+    }
+
+    /** A real gate (not a mock) so that the status-to-verdict rule is part of the test. */
+    private static TenantStatusGate gateFor(Tenant.TenantStatus status) {
+        return new TenantStatusGate(id -> Optional.of(status), java.time.Duration.ofSeconds(30),
+                com.github.benmanes.caffeine.cache.Ticker.systemTicker());
     }
 
     @AfterEach
@@ -152,6 +162,39 @@ class AuthServiceSessionTest {
                 .isInstanceOf(DisabledException.class);
 
         verify(jwtService, never()).issueAccessToken(any(), any(), anyBoolean(), any(), any());
+        verify(refreshTokenRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("BE-256: login uzytkownika zawieszonego tenanta = DisabledException, bez tokenow")
+    void loginRejectsSuspendedTenant() {
+        AppUser u = user(TENANT_ID, AppUser.UserRole.AGENT);
+        Authentication auth = mock(Authentication.class);
+        when(auth.getPrincipal()).thenReturn(new com.contactcenter.security.AppUserDetails(u));
+        when(authenticationManager.authenticate(any())).thenReturn(auth);
+        when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(u));
+        AuthService service = authServiceWith(gateFor(Tenant.TenantStatus.SUSPENDED));
+
+        assertThatThrownBy(() -> service.login(new LoginRequest(TENANT_ID.toString(), "a@t.com", "pw"), "1.1.1.1"))
+                .isInstanceOf(DisabledException.class);
+
+        verify(jwtService, never()).issueAccessToken(any(), any(), anyBoolean(), any(), any());
+        verify(refreshTokenRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("BE-256: refresh uzytkownika zawieszonego tenanta = DisabledException, token nie jest rotowany")
+    void refreshRejectsSuspendedTenant() {
+        AppUser u = user(TENANT_ID, AppUser.UserRole.AGENT);
+        RefreshToken old = RefreshToken.builder().id(UUID.randomUUID()).userId(USER_ID).tenantId(TENANT_ID)
+                .token(REFRESH).sessionId(SID).expiresAt(Instant.now().plusSeconds(600)).revoked(false).build();
+        when(refreshTokenRepository.findByToken(REFRESH)).thenReturn(Optional.of(old));
+        when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(u));
+        AuthService service = authServiceWith(gateFor(Tenant.TenantStatus.SUSPENDED));
+
+        assertThatThrownBy(() -> service.refresh(new RefreshRequest(REFRESH))).isInstanceOf(DisabledException.class);
+
+        assertThat(old.isRevoked()).as("sesja wraca po odwieszeniu").isFalse();
         verify(refreshTokenRepository, never()).save(any());
     }
 

@@ -177,7 +177,7 @@ public class WebSocketSessionControlBus {
                 case CLOSE_USER_EXCEPT_SESSION -> closer.closeUserExceptLoginSession(envelope.tenantId(),
                         envelope.userId(), envelope.sid(), envelope.reason(), notAfter);
                 case CLOSE_TENANT -> {
-                    // N5: the tenant status gate learns about the deactivation at once, not after its 30 s TTL
+                    // N5: the tenant status gate learns about the deactivation/suspension at once, not after its 30 s TTL
                     tenantStatusGate.invalidate(envelope.tenantId());
                     closer.closeTenant(envelope.tenantId(), envelope.reason(), notAfter);
                 }

@@ -186,6 +186,14 @@ public class Tenant {
     // =========================================================================
 
     public enum TenantStatus {
-        ACTIVE, INACTIVE, SUSPENDED
+        ACTIVE, INACTIVE, SUSPENDED;
+
+        /**
+         * {@code true} when the users of a tenant in this status may not use the platform at all (BE-256: SUSPENDED
+         * is a full lockout, exactly like INACTIVE).
+         */
+        public boolean blocksAccess() {
+            return this == INACTIVE || this == SUSPENDED;
+        }
     }
 }

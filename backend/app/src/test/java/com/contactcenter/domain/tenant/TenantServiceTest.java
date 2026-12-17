@@ -19,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -444,6 +446,37 @@ class TenantServiceTest {
             tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, TenantStatus.ACTIVE, null));
             tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, TenantStatus.ACTIVE, null));
 
+            verify(webSocketSessionTerminator, never()).closeTenantSessions(any(), any());
+        }
+
+        @ParameterizedTest(name = "{0} -> {1}")
+        @CsvSource({"ACTIVE, SUSPENDED", "SUSPENDED, INACTIVE", "INACTIVE, SUSPENDED"})
+        @DisplayName("BE-256: zmiana statusu na blokujacy uniewaznia cache bramki i zamyka sesje WS tenanta")
+        void shouldCloseSessionsOnChangeToBlockingStatus(TenantStatus from, TenantStatus to) {
+            activeTenant.setStatus(from);
+            when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(activeTenant));
+            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, to, null));
+
+            // the cache entry must be dropped BEFORE sessions are closed (both run after commit, in this order)
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(tenantStatusGate, webSocketSessionTerminator);
+            order.verify(tenantStatusGate).invalidateAroundCommit(TENANT_ID);
+            order.verify(webSocketSessionTerminator).closeTenantSessions(TENANT_ID,
+                    com.contactcenter.domain.websocket.SessionCloseReason.TENANT_DEACTIVATED);
+        }
+
+        @ParameterizedTest(name = "{0} -> {1}")
+        @CsvSource({"SUSPENDED, SUSPENDED", "SUSPENDED, ACTIVE"})
+        @DisplayName("BE-256: brak zmiany lub odwieszenie nie zamyka sesji, ale cache bramki jest uniewazniany")
+        void shouldNotCloseSessionsWhenSuspensionUnchangedOrLifted(TenantStatus from, TenantStatus to) {
+            activeTenant.setStatus(from);
+            when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(activeTenant));
+            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, to, null));
+
+            verify(tenantStatusGate).invalidateAroundCommit(TENANT_ID);
             verify(webSocketSessionTerminator, never()).closeTenantSessions(any(), any());
         }
 

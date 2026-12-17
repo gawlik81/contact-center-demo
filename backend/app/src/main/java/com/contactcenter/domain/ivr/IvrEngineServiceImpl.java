@@ -319,7 +319,8 @@ class IvrEngineServiceImpl implements IvrEngineService {
             // Szukaj opcji dla klawisza DTMF
             IvrOption option = currentNode.findOption(dtmfKey);
 
-            if (option == null) {
+            // An unconnected exit (next_node_id "") counts as no exit (BE-343)
+            if (!hasTarget(option)) {
                 log.info("[IVR] Brak zdefiniowanego wyjścia dla wartości '{}' w węźle: nodeId={}, callId={}",
                         shownKey, currentNode.nodeId(), callId);
                 handleMenuRetryOrTimeoutExit(callId, shownKey, currentNode, session, ivr);
@@ -1636,7 +1637,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 collectNode.nodeId(), callId);
         session.clearDtmfCollection();
         IvrOption timeoutOption = collectNode.findOption("timeout");
-        if (timeoutOption != null) {
+        if (hasTarget(timeoutOption)) {
             transitionToNextNode(callId, timeoutOption.nextNodeId(), session, ivr);
         } else {
             saveSession(session);
@@ -1663,7 +1664,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
 
         // Przejdź do węzła "success"
         IvrOption successOption = collectNode.findOption("success");
-        if (successOption == null) {
+        if (!hasTarget(successOption)) {
             log.warn("[IVR] COLLECT_DTMF: brak opcji 'success' w węźle={}, fallback; callId={}",
                     collectNode.nodeId(), callId);
             saveSession(session);
@@ -1717,7 +1718,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         log.warn("[IVR] Przekroczono liczbę prób (brak dopasowania '{}') dla węzła: nodeId={}, callId={}",
                 shownKey, currentNode.nodeId(), callId);
         IvrOption timeoutOption = currentNode.findOption("timeout");
-        if (timeoutOption != null) {
+        if (hasTarget(timeoutOption)) {
             transitionToNextNode(callId, timeoutOption.nextNodeId(), session, ivr);
         } else {
             fallbackToDefaultQueue(callId, session.getTenantId());
@@ -1755,8 +1756,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         switch (node.type()) {
             case PLAY_AUDIO -> {
                 IvrOption nextOpt = node.findOption("next");
-                if (session.isTwimlMode() && nextOpt != null
-                        && nextOpt.nextNodeId() != null && !nextOpt.nextNodeId().isBlank()) {
+                if (session.isTwimlMode() && hasTarget(nextOpt)) {
                     keepPrompt(callId, node, session);
                     IvrTree ivr2 = resolveIvrTree(session.getTenantId(), session.getIvrId()).orElse(null);
                     if (ivr2 == null) { fallbackToDefaultQueue(callId, session.getTenantId()); return; }
@@ -1919,7 +1919,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
     }
 
     private void executeQueueTransfer(String callId, IvrNode node, IvrSessionData session) {
-        if (node.queueId() == null) {
+        if (node.queueId() == null || node.queueId().isBlank()) {
             log.error("[IVR] Brak queueId w węźle QUEUE_TRANSFER: nodeId={}, callId={}", node.nodeId(), callId);
             fallbackToDefaultQueue(callId, session.getTenantId());
             return;
@@ -2092,7 +2092,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         if (ivr == null) { fallbackToDefaultQueue(callId, session.getTenantId()); return; }
 
         IvrOption nextOpt = node.findOption("next");
-        if (nextOpt == null || nextOpt.nextNodeId() == null || nextOpt.nextNodeId().isBlank()) {
+        if (!hasTarget(nextOpt)) {
             log.warn("[IVR] SET: brak opcji 'next'; callId={}", callId);
             fallbackToDefaultQueue(callId, session.getTenantId());
             return;
@@ -2136,7 +2136,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
         if (ivr == null) { fallbackToDefaultQueue(callId, session.getTenantId()); return; }
 
         IvrOption branch = node.findOption(result ? "true" : "false");
-        if (branch == null) {
+        if (!hasTarget(branch)) {
             log.warn("[IVR] IF: brak opcji '{}'; callId={}", hidden ? HIDDEN : result ? "true" : "false", callId);
             fallbackToDefaultQueue(callId, session.getTenantId());
             return;
@@ -2160,12 +2160,12 @@ class IvrEngineServiceImpl implements IvrEngineService {
         // Szukaj dokładnego dopasowania
         IvrOption matched = varValue != null ? node.findOption(varValue) : null;
 
-        // Fallback do "default"
-        if (matched == null) {
+        // Fallback do "default" (także gdy dopasowana opcja ma puste wyjście - BE-343)
+        if (!hasTarget(matched)) {
             matched = node.findOption("default");
         }
 
-        if (matched == null) {
+        if (!hasTarget(matched)) {
             log.warn("[IVR] SWITCH: brak dopasowania i brak 'default' dla var='{}' value='{}'; callId={}",
                     varName, loggable(varName, varValue, session, ivr), callId);
             fallbackToDefaultQueue(callId, session.getTenantId());
@@ -2285,7 +2285,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
                 session.setVariable("voicebot_final_response_text", resp.responseText());
             }
             IvrOption nextOpt = node.findOption("next");
-            if (nextOpt == null || nextOpt.nextNodeId() == null || nextOpt.nextNodeId().isBlank()) {
+            if (!hasTarget(nextOpt)) {
                 log.warn("[IVR] VOICEBOT: brak opcji 'next'; callId={}", callId);
                 fallbackToDefaultQueue(callId, session.getTenantId());
                 return;
@@ -2313,7 +2313,7 @@ class IvrEngineServiceImpl implements IvrEngineService {
      */
     private void goToFallbackOrDefaultQueue(String callId, IvrNode node, IvrSessionData session, IvrTree ivr) {
         IvrOption fallbackOpt = node.findOption("fallback");
-        if (fallbackOpt != null && fallbackOpt.nextNodeId() != null && !fallbackOpt.nextNodeId().isBlank()) {
+        if (hasTarget(fallbackOpt)) {
             transitionToNextNode(callId, fallbackOpt.nextNodeId(), session, ivr);
         } else {
             fallbackToDefaultQueue(callId, session.getTenantId());

@@ -8735,3 +8735,71 @@ _None identified._ Izolacja tenantów poprawna: `findContactEntity`, `findById`,
 
 ### Summary
 ⭐⭐⭐½ — solidna implementacja; przed wydaniem rozstrzygnąć wysyłkę PII do ElevenLabs i niespójność promptu Whisper (CR-FRONTEND).
+
+---
+
+## Review: BE-343 — 2026-12-17
+
+Zakres: `IvrEngineServiceImpl` (MENU, COLLECT_DTMF, IF, SWITCH, QUEUE_TRANSFER) + nowy `IvrEngineEmptyExitTest` (19 przypadków; `IvrEngineEmptyExitTest` uruchomiony lokalnie, zielony).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Poprawka jest minimalna i używa istniejącego `hasTarget`.
+
+### ⚠️ Security Concerns
+_None identified._ Zmiana nie dotyka zmiennych klienta (`applyCustomerData`, `loggable`, `isConfidential`); logi IF/COLLECT nadal przechodzą przez `loggable`.
+
+### 🏗️ Architecture / Pattern Violations
+- Pozostałe miejsca z ręcznym `nextNodeId() == null || isBlank()` (SET ~l.2096, VOICEBOT `next` ~l.2289, `goToFallbackOrDefaultQueue` ~l.2317, PLAY_AUDIO ~l.1759) działają poprawnie, ale dublują `hasTarget`. Dwa style w jednym pliku to ryzyko kolejnego BE-343.
+
+### 🔧 Improvements & Suggestions
+**Must-fix:** brak.
+
+**Should-fix:**
+1. `IvrEngineEmptyExitTest.collectEmptySuccessFallsBack` – nazwa/DisplayName obiecuje "zmienna zapisana", ale test tego nie sprawdza. Dodać `assertThat(engine.loadSession(CALL).getVariables()).containsEntry("acct", "12")`. Kod jest poprawny (`finishDtmfCollection` zapisuje zmienną i sesję przed `fallbackToDefaultQueue`; log testu to potwierdza), ale to jedyne kryterium z prośby bez asercji.
+2. Wiele testów `assertFellBack` przechodziłoby także bez poprawki, bo `transitionToNextNode("")` sam kończy `fallbackToDefaultQueue`. Rozróżnia je tylko `assertNoMissingNodeError` (log). To działa, ale jest kruche (zależy od polskiego tekstu logu, `MISSING_NODE_LOG`). Mocniej: `verify` braku wywołania `transitionToNextNode` nie jest możliwy (private), więc asercja na `currentNodeId`/`retryCount` tam, gdzie się da (MENU retry już to robi; dobrze).
+3. Brak testu COLLECT_DTMF "timeout z pustym wyjściem przed wyczerpaniem prób" (retry) i MENU `no-input` – licznik prób tam nie jest sprawdzony poza jednym przypadkiem MENU.
+
+**Nice-to-have:**
+- MENU: klawisz z pustym wyjściem = nieznany klawisz (retry → wyjście `timeout` → kolejka domyślna). Semantyka jest spójna z istniejącym zachowaniem dla nieznanego klawisza i z kryterium "puste wyjście = brak wyjścia", więc zostawić. Koszt: dzwoniący może jeszcze `maxRetries` razy usłyszeć menu z martwym klawiszem; warto dodać ostrzeżenie w edytorze (FE) lub walidację zapisu drzewa dla MENU z niepodpiętym klawiszem.
+- `findOption` zwraca pierwszą opcję o danym kluczu: przy zduplikowanym kluczu (pierwszy pusty, drugi podpięty) wygra pusty. Nierealne z edytora; ewentualnie `findOption` mógłby preferować opcję z celem.
+- Ścieżka wyczerpanych prób w MENU (`fallbackToDefaultQueue`) nie robi `saveSession` (COLLECT robi) – sprzed zmiany, bez skutku.
+
+**Weryfikacja punktów z prośby:**
+- Liczniki prób: puste wyjście klawisza przechodzi przez `handleMenuRetryOrTimeoutExit`, więc `incrementRetryCount` + porównanie z `maxRetries` jak dla nieznanego klawisza; `transitionToNextNode` zeruje licznik tylko przy realnym przejściu. Test `menuKeyWithEmptyExitRetries` to sprawdza (retryCount=1, ten sam węzeł).
+- COLLECT success z pustym wyjściem: zmienna zapisana, bufor wyczyszczony, `botReentryNeedsInput=false`, sesja zapisana, potem kolejka domyślna. OK.
+- COLLECT timeout: `clearDtmfCollection` przed sprawdzeniem wyjścia, fallback zapisuje sesję. OK.
+- IF/SWITCH: SWITCH przechodzi do `default` także przy pustym dopasowaniu; brak dopasowania i pusty `default` → kolejka. OK.
+- QUEUE_TRANSFER: blank `queueId` → "brak kolejki" przed `UUID.fromString`. Ścieżka VOICEBOT→`executeQueueTransfer` (syntetyczny węzeł) i `nodeQueueId` już mają sprawdzenie blank. OK.
+- Pozostałe `UUID.fromString` na konfiguracji: `executePlayAudio` (audioId) jest w `try/catch IllegalArgumentException` (pusty string → warn, tekst promptu), więc bezpieczne; `nodeQueueId` – blank-check + catch.
+- VOICEBOT/bot resume: `botExitState`, `resumeAfterBot`, fallback exit już używały `hasTarget`; `escalate` także. Reszta `transitionToNextNode` (SET, PLAY_AUDIO, VOICEBOT next/fallback) ma własne blank-checki. Brak pozostałych miejsc z niezabezpieczonym `transitionToNextNode`.
+- Zmienne klienta: brak interakcji; zmiana nie zmienia przepływu `session.variables`.
+
+### ✅ Positive Observations
+- Minimalny diff, reużycie `hasTarget`, komentarze z numerem ticketu.
+- Testy używają realnego silnika z in-memory Redis/pending-store zamiast mocków logiki; sprawdzają stan sesji, a nie tylko wywołania; są przypadki "niepuste nadal przechodzą" (ochrona przed regresją) i `"   "` (blank).
+- `queueTransferBlankQueueIdFallsBack` sprawdza brak błędu formatu UUID, czyli właśnie wniosek z opisu ticketu.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — poprawka poprawna i kompletna względem kryteriów; do dopięcia asercja zapisu zmiennej w COLLECT i kilka brakujących przypadków retry w testach.
+
+## Re-review: BE-343 — 2026-12-17
+
+### Zakres
+Refaktor `hasTarget` w PLAY_AUDIO, SET, VOICEBOT `next`, `goToFallbackOrDefaultQueue`; nowe testy (22 w klasie). `IvrEngineEmptyExitTest` uruchomiony ponownie: zielony.
+
+### Weryfikacja
+- **Refaktor `hasTarget`:** zachowanie bez zmian. Każde zastąpione wyrażenie `x != null && x.nextNodeId() != null && !isBlank()` (lub jego negacja) jest logicznie równoważne `hasTarget(x)`; PLAY_AUDIO zachowuje warunek `session.isTwimlMode() &&`. Brak pozostałych ręcznych kopii.
+- **Nowe testy:** sensowne. `collectEmptySuccessFallsBack` asercjonuje zmienną z ostatniego zapisu do Redis (`lastSavedSession`, słusznie, bo fallback usuwa sesję); `collectEmptyTimeoutExitRetriesBeforeExhaustion` sprawdza stan sesji (węzeł, retryCount=1, zbieranie trwa); testy MENU `no-input` pokrywają oba przypadki (retry i wyczerpanie).
+- **Mutacja 15/22:** 7 ocalałych to testy "niepuste wyjście nadal przechodzi" i case'y niezależne od poprawki, czyli oczekiwane.
+
+### Asercja na tekst logu: decyzja
+**Akceptuję** (nie must-fix, nie should-fix). Uzasadnienie: bez poprawki puste wyjście kończy się i tak kolejką domyślną, więc jedyną obserwowalną różnicą jest błąd "Następny węzeł nie istnieje" – a to jest dokładnie objaw z ticketu. Tam, gdzie zachowanie się różni (MENU retry, SWITCH→default, COLLECT retry, QUEUE_TRANSFER), testy padają na stanie sesji. Kosztowny spy/captor na prywatnym `transitionToNextNode` nie jest wart zachodu.
+
+### Nice-to-have
+- Wzmocnić tanio i niezależnie od języka: zamiast (lub obok) tekstu logu asercja `logs.list` bez zdarzeń poziomu ERROR (`noneMatch(e -> e.getLevel() == Level.ERROR)`); log "Następny węzeł nie istnieje" jest `log.error`. Odporne na zmianę treści komunikatu.
+
+### Pozostałe must-fix
+Brak.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — wszystkie uwagi zastosowane, refaktor zachowuje zachowanie, testy rozróżniają poprawkę (15/22 pada po jej cofnięciu).

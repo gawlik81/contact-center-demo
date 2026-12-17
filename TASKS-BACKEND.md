@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 4 | 0 | 5 | 0 | 9 | — |
-| **RAZEM** | | **281** | **2** | **92** | **3** | **378** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 7 | 0 | 2 | 0 | 9 | — |
+| **RAZEM** | | **284** | **2** | **89** | **3** | **378** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -287,7 +287,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ⬜ Do zrobienia |
-| BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ⬜ Do zrobienia |
+| BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ✅ Zrobione |
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ✅ Zrobione |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
 
@@ -14999,17 +14999,17 @@ PII wraca do zanonimizowanego kontaktu. Ten sam wzorzec dotyczy ścieżki Eleven
 **Priorytet:** Should Have — wymaga ręcznego włączenia poziomu DEBUG; w sprawdzonych `application*.yml` nie jest włączony
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-10; z BE-331)
+**Status:** ✅ Zrobione (2026-12-17; założony 2026-12-10, z BE-331): inwentarz encji z sekretami: `TenantVoicebotConfig` (`apiKey`, `webhookSecret`; wyciek potwierdzony testem), `TenantTwilioConfig` (4 pola z `EncryptedStringConverter`), `TenantAiConfig` (`apiKeyEncrypted`) oraz bez konwertera `AppUser.passwordHash`, `AppUser.mfaSecret`, `RefreshToken.token`. Źródło wycieku (sprawdzone w jarze Hibernate 7.2.25): jedynym loggerem drukującym odszyfrowany stan encji jest `org.hibernate.orm.core` na DEBUG (`EntityPrinter` z `AbstractFlushingEventListener`, „Listing entities”); pozostałe loggery (`orm.event`, `orm.results`, `results.loading`, `sql.exec`, statystyki) wypisują tylko nazwy, identyfikatory i liczniki, a `jdbc.bind`/`jdbc.extract` pokazują szyfrogram dla pól z konwerterem. Ochrona: `TurboFilter` logbacka `HibernateEntityStateLogFilter` (`infrastructure/logging`), zarejestrowany w `logback-spring.xml`, odrzuca zdarzenia poniżej INFO z `org.hibernate.orm.core*` (WARN i ERROR przechodzą). Wybrano filtr turbo zamiast poziomu `<logger>`, bo Spring Boot stosuje `logging.level.*` i `LOGGING_LEVEL_ORG_HIBERNATE` po XML i nadpisałby poziom ustawiony w XML. Log SQL (`org.hibernate.SQL`) pozostaje dostępny; w `application-dev.yml` przy `org.hibernate.orm.jdbc.bind: TRACE` dodano komentarz ostrzegawczy. Testy: `HibernateDebugLogSecretsIntegrationTest` (6, z przebiegiem kontrolnym bez filtra), `HibernateDebugLogAppUserSecretsIntegrationTest` (3, w tym `knownLimitationBindTraceShowsPlainColumnMfaSecret`), `HibernateEntityStateLogFilterTest` (5), wsparcie testowe `HibernateLogCapture` (ładuje prawdziwy `logback-spring.xml` przez `JoranConfigurator`, przypina poziomy loggerów); zestaw 6 klas recenzenta przechodzi w obu kolejnościach (`alphabetical` i `reversealphabetical`): 39 testów, 0 błędów. Code review: `CR-BACKEND.md`, „Review: BE-334 — 2026-12-17” 3,5/5, „Re-review” 3,5/5 (błąd kolejności testów M1'), „Re-review 2” 4,5/5, poprawki wprowadzone. `/verify`: FE lint 0 błędów, format OK, 137 plików / 2073 testy; BE `mvn verify` 6117 testów, 0 F / 0 E, 3 skipped. Znane ograniczenie: `AppUser.mfaSecret` (ziarno TOTP) jest zapisywany i bindowany jawnym tekstem, więc na `jdbc.bind` TRACE (profil dev) trafia do logu; filtr tego nie obejmuje. Kandydat na osobny ticket (szyfrowanie `mfa_secret`), bez numeru, czeka na decyzję właściciela. Uwaga do wydania: wdrożenie z własnym `logging.config` omija filtr.
 **Blokuje:** brak
 **Agent:** `backend-dev-expert`
 
 **Opis:** Przy `logging.level.org.hibernate=DEBUG` Hibernate wypisuje całe encje, w tym `apiKey` i `webhookSecret` konfiguracji voicebota po odszyfrowaniu (potwierdzone testem przy BE-331). Prawdopodobnie dotyczy to wszystkich encji z polami szyfrowanymi (`EncryptedStringConverter`) — do sprawdzenia.
 
 **Kryteria akceptacji:**
-- [ ] Lista encji z polami szyfrowanymi i potwierdzenie, które z nich wyciekają do logu
-- [ ] Włączenie `org.hibernate=DEBUG` (także przez zmienną środowiskową) nie wypisuje wartości sekretów (np. zablokowany logger drukujący encje w `logback-spring.xml`); test
-- [ ] Log SQL pozostaje dostępny do debugowania
-- [ ] `mvn verify -pl app` zielone
+- [x] Lista encji z polami szyfrowanymi i potwierdzenie, które z nich wyciekają do logu
+- [x] Włączenie `org.hibernate=DEBUG` (także przez zmienną środowiskową) nie wypisuje wartości sekretów (np. zablokowany logger drukujący encje w `logback-spring.xml`); test
+- [x] Log SQL pozostaje dostępny do debugowania
+- [x] `mvn verify -pl app` zielone — 6117 testów, 0 F / 0 E, 3 skipped
 
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`).
 **Zależności:** `Zależy od` brak; `Blokuje` brak.

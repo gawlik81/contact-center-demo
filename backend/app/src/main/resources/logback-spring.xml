@@ -42,6 +42,10 @@
     <!-- BE-236: wycisza duplikat ERROR Springa przy oczekiwanym odrzuceniu SUBSCRIBE/SEND (patrz Javadoc filtra) -->
     <turboFilter class="com.contactcenter.infrastructure.logging.ExpectedStompRejectionLogFilter"/>
 
+    <!-- BE-334: Hibernate DEBUG prints whole entities with decrypted secrets; a turbo filter (not a logger level) so
+         that logging.level.* / LOGGING_LEVEL_ORG_HIBERNATE cannot re-enable it. SQL logging is unaffected. -->
+    <turboFilter class="com.contactcenter.infrastructure.logging.HibernateEntityStateLogFilter"/>
+
     <!-- =========================================================
          Appender: CONSOLE
          ========================================================= -->

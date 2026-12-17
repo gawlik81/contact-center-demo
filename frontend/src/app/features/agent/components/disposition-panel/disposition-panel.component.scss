@@ -249,6 +249,22 @@
     }
   }
 
+  &--secondary {
+    background: transparent;
+    color: var(--text-1);
+    border: 1px solid var(--border-control-hover);
+    padding: 6px 14px;
+
+    &:hover:not(:disabled) {
+      background: var(--accent-soft);
+    }
+
+    &:focus-visible {
+      outline: 3px solid var(--accent-soft);
+      outline-offset: 2px;
+    }
+  }
+
   &__icon {
     width: 18px;
     height: 18px;
@@ -490,4 +506,13 @@
 // ── Fallback warning hint ─────────────────────────────────────────────────────
 .form-field__hint--warn {
   color: var(--warning-text, #bf360c);
+}
+
+// ── BE-374: notes refused because the customer was anonymised ────────────────
+.notes-refused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
 }

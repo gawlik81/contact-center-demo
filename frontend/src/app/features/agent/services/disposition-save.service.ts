@@ -1,4 +1,4 @@
-import { Injectable, Injector, inject, signal } from '@angular/core';
+import { Injectable, Injector, WritableSignal, inject, signal } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, filter, finalize, of, switchMap, take } from 'rxjs';
@@ -8,6 +8,16 @@ import { AgentStatusService } from './agent-status.service';
 import { ContactService } from './contact.service';
 import { ContactConflictService, isConflict } from './contact-conflict.service';
 import { ContactTabStore } from './contact-tab.store';
+
+/** BE-374: `error` code of the 409 returned when notes are written to an anonymised contact. */
+export const CONTACT_ANONYMIZED = 'CONTACT_ANONYMIZED';
+
+/** True for the GDPR 409 (not a race): the customer was anonymised, personal data is refused. */
+export function isContactAnonymized(err: unknown): boolean {
+  if (!isConflict(err)) return false;
+  const body = (err as { error?: { error?: unknown } | null }).error;
+  return !!body && typeof body === 'object' && body.error === CONTACT_ANONYMIZED;
+}
 
 export interface DispositionSaveRequest {
   /** PHONE tab in ACW that is closed once the disposition is saved. */
@@ -38,6 +48,7 @@ export class DispositionSaveService {
   private readonly injector = inject(Injector);
 
   private readonly savingIds = signal<ReadonlySet<string>>(new Set());
+  private readonly anonymizedIds = signal<ReadonlySet<string>>(new Set());
 
   /** Emits after the ACW tab was closed; carries the tab that took over (for focus repair). */
   readonly closed$ = new Subject<{ neighbourTabId: string | null }>();
@@ -45,6 +56,18 @@ export class DispositionSaveService {
   /** Reactive when read in computed/template. */
   isSaving(contactId: string): boolean {
     return this.savingIds().has(contactId);
+  }
+
+  /**
+   * True after the backend refused the notes of this contact because its customer was
+   * anonymised. The form shows an explanation and a "clear notes" action until it is dismissed.
+   */
+  isNotesRefused(contactId: string): boolean {
+    return this.anonymizedIds().has(contactId);
+  }
+
+  dismissNotesRefused(contactId: string): void {
+    this.setIn(this.anonymizedIds, contactId, false);
   }
 
   save(req: DispositionSaveRequest): void {
@@ -55,7 +78,12 @@ export class DispositionSaveService {
       error: (err: unknown) => {
         // The form and its draft stay as they are: the agent retries. The HTTP interceptor is
         // told to stay silent for this call, so this is the one and only toast.
-        if (isConflict(err)) {
+        if (isContactAnonymized(err)) {
+          // GDPR (BE-374): no race, so no reconcile. The form keeps the notes for the agent to
+          // clear; a disposition with blank notes is accepted.
+          this.setIn(this.anonymizedIds, req.contactId, true);
+          this.notifications.warning(this.transloco.translate('agent.disposition.errorAnonymized'));
+        } else if (isConflict(err)) {
           // Changed in parallel (BE-209): say so, reconcile the card with the backend, keep the form.
           void this.conflict.handle('agent.contactConflict.disposition', req.contactId);
         } else {
@@ -64,6 +92,8 @@ export class DispositionSaveService {
         this.setSaving(req.contactId, false);
       },
       next: () => {
+        // Saved (blank notes are accepted): no refusal left to remember for this contact.
+        this.dismissNotesRefused(req.contactId);
         this.notifications.success(this.transloco.translate('agent.disposition.successSave'));
         this.returnToAvailable(req);
       },
@@ -107,7 +137,11 @@ export class DispositionSaveService {
   }
 
   private setSaving(contactId: string, on: boolean): void {
-    this.savingIds.update((cur) => {
+    this.setIn(this.savingIds, contactId, on);
+  }
+
+  private setIn(target: WritableSignal<ReadonlySet<string>>, contactId: string, on: boolean): void {
+    target.update((cur) => {
       const next = new Set(cur);
       if (on) next.add(contactId);
       else next.delete(contactId);

@@ -104,11 +104,24 @@
           class="form-field__textarea"
           rows="4"
           maxlength="1000"
+          [attr.aria-describedby]="showNotesRefused() ? 'disposition-notes-refused' : null"
           [attr.placeholder]="'agent.disposition.notesPlaceholder' | transloco"
           [value]="notes()"
           (input)="onNotesChange($any($event.target).value)"
         ></textarea>
         <span class="form-field__char-count">{{ notes().length }}/1000</span>
+        @if (showNotesRefused()) {
+          <!-- role="alert": appears as the direct result of the agent's own failed save and
+               blocks wrap-up, so it is announced at once (same as the code-required error). -->
+          <div id="disposition-notes-refused" class="notes-refused" role="alert">
+            <span class="form-field__hint form-field__hint--error">
+              {{ 'agent.disposition.errorAnonymized' | transloco }}
+            </span>
+            <button type="button" class="btn btn--secondary" (click)="clearNotes()">
+              {{ 'agent.disposition.clearNotes' | transloco }}
+            </button>
+          </div>
+        }
       </div>
       <!-- AI Summary Section (FE-089) -->
       <app-ai-summary-panel

@@ -445,6 +445,8 @@
       "save": "Save and close",
       "saving": "Saving...",
       "errorSave": "Failed to save disposition. Please try again.",
+      "errorAnonymized": "The customer's data has been anonymised (GDPR). The notes cannot be saved — remove them to finish handling this contact.",
+      "clearNotes": "Clear notes",
       "fallbackNotice": "Showing system dispositions (custom ones could not be loaded).",
       "successSave": "Disposition saved."
     },

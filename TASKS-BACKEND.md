@@ -57,7 +57,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 35 | 0 | 17 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 50 | 0 | 30 | 0 | 80 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 51 | 0 | 31 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361 ✅) | 1 | 0 | 24 | 0 | 25 | ⬜ Nie rozpoczęty |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 9 | 0 | 2 | 0 | 11 | — |
-| **RAZEM** | | **286** | **2** | **90** | **3** | **381** | |
+| **RAZEM** | | **287** | **2** | **91** | **3** | **383** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -213,7 +213,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-253 | BE-228 follow-up (W3): monotoniczna wersja źródła zamiast czasu startu transakcji (zależy od BE-228 ✅; Czeka na DB: DB-101 do nadania; P3, M; tura 81) | ⬜ Do zrobienia |
 | BE-254 | Stabilizacja `StompSubscribeAuthorizationE2ETest.errorCode_forbidden` i `WebSocketSessionLifecycleIntegrationTest.oldTokenCannotReconnectAfterSessionWasClosed` (zależy od brak — istniejący flake wskazany w review BE-233; powiązane BE-249 ✅, BE-250 ✅, BE-268; P2, S, Testing; tura 82) | ✅ Ukończone (2026-12-04) |
 | BE-255 | BE-249 + BE-242 follow-upy z Re-review: N-R1 (drugi przebieg lokalny bez `notAfter`), N-R2 (LRU fan-outu → Caffeine `expireAfterWrite`/pojemność z konfiguracji), N-R3 (identyczne koperty w tej samej ms odrzucane jako replay → `seq`/nonce), N-R4 (tolerancja 5 s), N-R5 (`+@scripting` w ACL Redis) (zależy od BE-249 ✅, BE-242 ✅; powiązane BE-241, BE-245; P2, M; tura 82) | ⬜ Do zrobienia |
-| BE-256 | [DECYZJA PRODUKTOWA] Czy tenant SUSPENDED ma blokować login, refresh i CONNECT (dziś `TenantStatusGate` blokuje tylko INACTIVE) (zależy od BE-249 ✅; powiązane BE-235; Średni, S; tura 82) | ⬜ Do zrobienia |
+| BE-256 | [DECYZJA PRODUKTOWA] Czy tenant SUSPENDED ma blokować login, refresh i CONNECT (dziś `TenantStatusGate` blokuje tylko INACTIVE) (zależy od BE-249 ✅; powiązane BE-235; Średni, S; tura 82) | ✅ Ukończone (2026-12-17; CR APPROVE 4,5/5; 6196 testów) |
 | BE-257 | BE-249 follow-up (poprawka 401): `TenantFilter` zwraca w `detail` komunikat parsera JWT („Nieprawidłowy token: …”) zamiast jednolitego `detail`; nity: entry point jako bean, licznik Micrometer zamiast logu DEBUG dla odmów (zależy od BE-249 ✅; powiązane BE-256, FE-173 ✅; P2, S; tura 82, dopisek 2026-11-28; follow-up BE-271) | ✅ Ukończone (2026-12-04) |
 | BE-258 | BE-244 follow-up: runtime wtyczek — limit sierot per wersja/`pluginKey` (N-A), runbook wyjścia z kwarantanny bez restartu JVM (N-F), 409 bez globalnych liczników (N-G), wywołanie w toku po odwołaniu (N-D), fałszywy FAILED przy reload (N-E), pule load/bulk (N-C), sprzątanie kwarantanny (N5) (zależy od BE-244 ✅; powiązane BE-180, BE-246 ✅, BE-247, BE-183; P2, M; tura 83) | ⬜ Do zrobienia |
 | BE-259 | Publiczny `/plugin-assets/{installationId}/**` woła `findActiveHandle` i `ensureInstallationLoaded` bez `TenantContext` → `CrossTenantAspect` loguje ERROR przy każdym żądaniu assetu (zależy od BE-246 ✅; powiązane BE-247; P2, S; poprawka po turze 83) | ✅ Ukończone (2026-11-29) |
@@ -238,6 +238,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-282 | BE-267 follow-up (b)+(c): tag `outcome` w `dialer.orphaned_dialing.reaped` oraz reguła `COMPLETED` dla utraconego webhooka — dopiero przy wiarygodnym sygnale odebrania (zależy od BE-267 ✅; powiązane BE-232 ✅, BE-266 ✅; P3, S; EPIC-33) | ⬜ |
 | BE-283 | BE-240 follow-up (A1): stanowy `VoiceLoadSnapshot` jako osobny parametr `RoutingEngine#findBestAgent` zamiast komponentu rekordu `RoutingRequest`; usunięcie konstruktora 10-arg (zależy od BE-240 ✅, BE-289 ✅; PO upgrade’ie; P3, S; EPIC-33) | ✅ Ukończone (2026-12-07) |
 | BE-284 | BE-240 follow-up: martwa gałąź `channel IS NULL` w `ContactRepository#existsActivePhoneContactByAgent` (`contact.channel` NOT NULL od V007) (zależy od BE-240 ✅; P3, XS; EPIC-33) | ✅ Ukończone (2026-12-07) |
+| BE-379 | Dialer i routing respektują status tenanta SUSPENDED/INACTIVE (zależy od BE-256 ✅; Should Have, S) | ⬜ Do zrobienia |
+| BE-380 | Webhooki telefonii, social i ElevenLabs dla tenanta SUSPENDED/INACTIVE (zależy od BE-256 ✅; Should Have, M) | ⬜ Do zrobienia — decyzja właściciela |
 
 **EPIC-34 – PoC voicebota ElevenLabs**
 
@@ -10317,7 +10319,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 50/80** · ✅ 50 · 🔧 0 · ⬜ 30 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade Java 25 / Spring Boot 4 (`chore/post-upgrade-cleanup`): BE-279, BE-281, BE-283, BE-284 ⬜ → ✅ (+4 ✅ / −4 ⬜); BE-280 pozostaje ⬜ (decyzja właściciela); wcześniej dopisek 2026-12-06, paczka 2 przed upgrade (`chore/pre-upgrade-cleanup`, od `develop` 20f1df44, zmiany niezacommitowane): BE-267 ✅ i BE-240 ✅ (+2 ✅ / −2 ⬜), nowe BE-282, BE-283, BE-284 ⬜ (+3 ⬜, +3 w mianowniku); następne wolne BE-285, FE-188, DB-108; wcześniej dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+**Ukończone 51/82** · ✅ 51 · 🔧 0 · ⬜ 31 · 🚫 0 (dopisek 2026-12-17: BE-256 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-379 i BE-380 ⬜ (+2 ⬜, +2 w mianowniku); dopisek 2026-12-07, paczka 3 po upgrade Java 25 / Spring Boot 4 (`chore/post-upgrade-cleanup`): BE-279, BE-281, BE-283, BE-284 ⬜ → ✅ (+4 ✅ / −4 ⬜); BE-280 pozostaje ⬜ (decyzja właściciela); wcześniej dopisek 2026-12-06, paczka 2 przed upgrade (`chore/pre-upgrade-cleanup`, od `develop` 20f1df44, zmiany niezacommitowane): BE-267 ✅ i BE-240 ✅ (+2 ✅ / −2 ⬜), nowe BE-282, BE-283, BE-284 ⬜ (+3 ⬜, +3 w mianowniku); następne wolne BE-285, FE-188, DB-108; wcześniej dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
 
 > **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 25) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
 >
@@ -11965,8 +11967,8 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Średni
 **Złożoność:** S (po decyzji)
 **Zależy od:** BE-249 ✅ (`TenantStatusGate`)
-**Status:** ⬜ Do zrobienia — decyzja podjęta 2026-12-07, wariant: pełna blokada (założony 2026-11-26, tura 82; źródło: „Re-review: BE-249 + BE-242”)
-**Blokuje:** brak; powiązane: BE-249 ✅, BE-235 (inna decyzja produktowa dot. WS), BE-233 ✅
+**Status:** ✅ Zrobione (2026-12-17; wariant: pełna blokada, decyzja 2026-12-07; wspólny predykat `TenantStatus.blocksAccess()`; pełny `mvn verify` 6196 testów, 0 F / 0 E / 2 pominięte; CR APPROVE 4,5/5, `CR-BACKEND.md` „Review: BE-256”; założony 2026-11-26, tura 82; źródło: „Re-review: BE-249 + BE-242”)
+**Blokuje:** BE-379, BE-380; powiązane: BE-249 ✅, BE-235 (inna decyzja produktowa dot. WS), BE-233 ✅
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** właściciel produktu → `backend-dev-expert`
 
@@ -11976,13 +11978,17 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Kryteria akceptacji:**
 - [x] Decyzja właściciela zapisana w tickecie (pełna blokada)
-- [ ] `TenantStatusGate` traktuje SUSPENDED jak INACTIVE: login, refresh, CONNECT WS i `JwtAuthFilter` odrzucają (testy dla każdej ścieżki, w tym unieważnienie cache Caffeine 30 s przy zmianie statusu)
-- [ ] Zmiana statusu tenanta na SUSPENDED (i INACTIVE) zamyka aktywne sesje WS tego tenanta (test)
-- [ ] Tryb tylko-do-odczytu: n/d (odrzucony)
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] `TenantStatusGate` traktuje SUSPENDED jak INACTIVE: login, refresh, CONNECT WS i `JwtAuthFilter` odrzucają (testy dla każdej ścieżki, w tym unieważnienie cache Caffeine 30 s przy zmianie statusu)
+- [x] Zmiana statusu tenanta na SUSPENDED (i INACTIVE) zamyka aktywne sesje WS tego tenanta (test)
+- [x] Tryb tylko-do-odczytu: n/d (odrzucony)
+- [x] `mvn verify -pl app` zielone (JDK 25)
 
 **Nie wchodzi w zakres:** zmiany FE, billing.
-**Zależności:** `Zależy od` BE-249 ✅; `Blokuje` brak; powiązane: BE-235, BE-233 ✅.
+**Uwaga do wydania:** tenanci, którzy już mają status SUSPENDED, tracą dostęp w chwili wdrożenia (login, refresh, CONNECT WS, API); przed wdrożeniem sprawdzić statusy tenantów w bazie.
+
+**Pozostałości z code review:** (1) dialer i routing nie sprawdzają statusu tenanta — BE-379; (2) webhooki przychodzące — BE-380; (3) bez ticketu: logout użytkownika zablokowanego tenanta dostaje 401, więc rodzina refresh tokenów nie jest unieważniana i po odwieszeniu sesja nadal działa; (4) bez ticketu: `VoicebotLegacyImporter` sprawdza tylko INACTIVE.
+
+**Zależności:** `Zależy od` BE-249 ✅; `Blokuje` BE-379, BE-380; powiązane: BE-235, BE-233 ✅.
 
 ### BE-257 – BE-249 follow-up (poprawka 401): jednolity `detail` w `TenantFilter` dla `JwtValidationException`, entry point jako bean, licznik odmów
 
@@ -12881,6 +12887,68 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Nie wchodzi w zakres:** zmiany semantyki wyłączności głosowej.
 **Realizacja (2026-12-07):** `ContactRepository#existsActivePhoneContactByAgent`: predykat zawężony do `channel = 'PHONE'` (usunięta martwa gałąź `OR channel IS NULL`; `contact.channel` NOT NULL od V007). Zgodność z indeksem częściowym V151 i parytetem `ContactChannelsSqlParityIntegrationTest` zachowana; `AgentVoiceExclusivity*IntegrationTest` zielone.
 **Zależności:** `Zależy od` BE-240 ✅; `Blokuje` brak; powiązane: BE-230 ✅, DB-100 ✅ (indeks częściowy V151).
+
+---
+
+### BE-379 – Dialer i routing respektują status tenanta SUSPENDED/INACTIVE
+
+**Typ:** Bug / Security (Backend)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-256 ✅ (`TenantStatus.blocksAccess()`, `TenantStatusGate`)
+**Status:** ⬜ Do zrobienia (założony 2026-12-17 z code review BE-256)
+**Blokuje:** brak; powiązane: BE-380
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Agent:** `backend-dev-expert`
+
+**Opis:** `ProgressiveDialerServiceImpl.pollAvailableAgents` nie sprawdza statusu tenanta. Po zawieszeniu lub dezaktywacji sesje WS są zamykane, ale agenci pozostają AVAILABLE około 90–120 s (grace 90 s sweepera + do 30 s przebiegu), więc progressive dialer może w tym oknie nadal dzwonić do klientów. Wniosek z analizy kodu, niepotwierdzony testem ani obserwacją — pierwszy krok to test odtwarzający.
+
+**Oczekiwane zachowanie:** dla tenanta, którego status blokuje dostęp, dialer nie inicjuje nowych połączeń (obie ścieżki: `pollAvailableAgents` i reakcja na zmianę statusu agenta), a routing nie przydziela agentom nowych kontaktów. Trwające rozmowy i webhooki przychodzące są poza zakresem (BE-380).
+
+**Kryteria akceptacji:**
+- [ ] Test odtwarzający: agent AVAILABLE, tenant SUSPENDED, aktywna kampania — przed poprawką dialer inicjuje połączenie
+- [ ] Dla SUSPENDED i INACTIVE dialer nie inicjuje połączeń ani nie rezerwuje rekordów kampanii, także od razu po zmianie statusu (bez czekania na sweeper i TTL cache)
+- [ ] Zaplanowane oddzwonienia i pozostałe automatyczne połączenia wychodzące sprawdzone i objęte tą samą regułą (lista ścieżek w opisie PR)
+- [ ] Routing nie przydziela nowych kontaktów agentom takiego tenanta; kontakty czekające nie przechodzą w `ERROR`
+- [ ] Po przywróceniu statusu ACTIVE dialer i routing działają bez restartu
+- [ ] Inni tenanci bez zmian (test)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** webhooki i trwające połączenia (BE-380), zmiany FE.
+**Zależności:** `Zależy od` BE-256 ✅; `Blokuje` brak; powiązane: BE-380.
+
+---
+
+### BE-380 – Webhooki telefonii, social i ElevenLabs dla tenanta SUSPENDED/INACTIVE
+
+**Typ:** Decyzja produktowa / Security (Backend)
+**Priorytet:** Should Have
+**Złożoność:** M (po decyzji)
+**Zależy od:** BE-256 ✅ (`TenantStatus.blocksAccess()`, `TenantStatusGate`)
+**Status:** ⬜ Do zrobienia — wymaga decyzji właściciela o zachowaniu (założony 2026-12-17 z code review BE-256)
+**Blokuje:** brak; powiązane: BE-379
+**Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
+**Wykonawca:** właściciel produktu → `backend-dev-expert`
+
+**Opis:** BE-256 blokuje dostęp użytkowników, ale nie ruch przychodzący od dostawców. Webhooki Twilio, Meta (Facebook, Instagram, WhatsApp) i ElevenLabs dla tenanta SUSPENDED/INACTIVE są nadal obsługiwane: połączenia i wiadomości napływają, a trwające rozmowy nie są kończone.
+
+**Do decyzji właściciela:**
+1. Nowe połączenie przychodzące: odrzucić (`<Reject/>`), odtworzyć komunikat i rozłączyć, czy przyjmować jak dziś?
+2. Trwające rozmowy w chwili zawieszenia (w tym z botem): kończyć od razu czy pozwolić dokończyć?
+3. Wiadomości social: zapisywać bez routingu, czy odrzucać (odpowiedź 2xx dla dostawcy, żeby nie ponawiał)?
+4. Czy e-mail przychodzący i pobieranie nagrań/statusów po rozmowie mają działać?
+5. Czy SUSPENDED i INACTIVE zachowują się tak samo?
+
+**Kryteria akceptacji:**
+- [ ] Decyzje 1–5 zapisane w tickecie
+- [ ] Inwentarz wszystkich wejść od dostawców (Twilio voice, status, conference, recording, DTMF; Meta; ElevenLabs tools i post-call) z zachowaniem dla każdego
+- [ ] Zachowanie wdrożone zgodnie z decyzją; weryfikacja podpisów i sekretów pozostaje przed sprawdzeniem statusu (brak ujawniania statusu nieuwierzytelnionym)
+- [ ] Webhooki domykające (status, nagranie, post-call) nie zostawiają kontaktów ani licznika sesji bota w stanie otwartym
+- [ ] Testy dla SUSPENDED, INACTIVE i ACTIVE na każdej grupie webhooków
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** dialer i routing (BE-379), billing, zmiany FE.
+**Zależności:** `Zależy od` BE-256 ✅; `Blokuje` brak; powiązane: BE-379.
 
 ---
 

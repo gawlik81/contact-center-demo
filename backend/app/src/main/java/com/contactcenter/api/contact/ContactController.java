@@ -306,7 +306,7 @@ public class ContactController {
             @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
             @ApiResponse(responseCode = "403", description = "Brak uprawnień"),
             @ApiResponse(responseCode = "404", description = "Kontakt nie istnieje"),
-            @ApiResponse(responseCode = "409", description = "AGENT próbuje zaktualizować cudzy kontakt")
+            @ApiResponse(responseCode = "409", description = "AGENT próbuje zaktualizować cudzy kontakt, albo kontakt został zanonimizowany a żądanie zapisuje dane osobowe (remoteAddress / channelMetadata) - pole error=CONTACT_ANONYMIZED; żądanie jest odrzucane w całości, także zmiana statusu (BE-374)")
         }
     )
     public ResponseEntity<ContactResponse> updateContact(
@@ -342,7 +342,7 @@ public class ContactController {
             @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
             @ApiResponse(responseCode = "403", description = "Brak uprawnień"),
             @ApiResponse(responseCode = "404", description = "Kontakt nie istnieje"),
-            @ApiResponse(responseCode = "409", description = "Kontakt jest aktywny lub cudzy (dla AGENT)")
+            @ApiResponse(responseCode = "409", description = "Kontakt jest aktywny lub cudzy (dla AGENT), albo kontakt został zanonimizowany a żądanie niesie niepustą notatkę - pole error=CONTACT_ANONYMIZED; disposition bez notatki (null lub pusta) jest dozwolona (BE-374)")
         }
     )
     public ResponseEntity<ContactResponse> setDisposition(

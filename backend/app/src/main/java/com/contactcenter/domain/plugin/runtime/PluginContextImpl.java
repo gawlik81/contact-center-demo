@@ -175,7 +175,12 @@ final class PluginContextImpl implements PluginContext {
                 ? attributedNote
                 : existingNotes + System.lineSeparator() + attributedNote;
 
-        contactService.updateNotes(contactId, tenantId, updatedNotes);
+        // BE-374: false = the contact is anonymised; the note is skipped (the service counts it), never an error for
+        // the plugin. Logged with ids only - never the note.
+        if (!contactService.updateNotes(contactId, tenantId, updatedNotes)) {
+            log.info("[PluginContext] appendContactNote skipped, contact anonymised: tenant={}, plugin={}, contactId={}",
+                    tenantId, pluginKey, contactId);
+        }
     }
 
     @Override

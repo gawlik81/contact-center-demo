@@ -23,4 +23,13 @@ public record ContactPatch(
         Instant endedAt,
         String remoteAddress,
         Map<String, Object> channelMetadata) {
+
+    /**
+     * BE-374: whether the patch writes a column that may hold personal data of the contact's data subject (the
+     * remote address, the channel metadata). Such a write is refused for an anonymised contact; a change of status,
+     * owner or times is not personal data.
+     */
+    public boolean writesPersonalData() {
+        return remoteAddress != null || channelMetadata != null;
+    }
 }

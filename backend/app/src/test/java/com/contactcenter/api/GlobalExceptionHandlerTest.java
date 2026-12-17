@@ -65,6 +65,17 @@ class GlobalExceptionHandlerTest {
                 .isEqualTo(com.contactcenter.security.AuthErrorMessages.UNIFORM_DETAIL);
     }
 
+    @Test
+    @DisplayName("BE-374: ContactAnonymizedException -> 409 z error=CONTACT_ANONYMIZED, bez wartosci w detail")
+    void contactAnonymized_returns409WithCode() {
+        ResponseEntity<ProblemDetail> response = handler.handleInvalidOperationException(
+                new com.contactcenter.domain.exception.ContactAnonymizedException(RESOURCE_ID), webRequest);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().getProperties()).containsEntry("error", "CONTACT_ANONYMIZED");
+        assertThat(response.getBody().getDetail()).contains(RESOURCE_ID.toString());
+    }
+
     // =========================================================================
     // Testy CrossTenantAccessException – kryterium akceptacji BE-002
     // =========================================================================

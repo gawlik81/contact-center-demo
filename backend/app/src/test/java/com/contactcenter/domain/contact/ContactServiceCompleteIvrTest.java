@@ -24,7 +24,7 @@ class ContactServiceCompleteIvrTest {
         ContactRepository repository = mock(ContactRepository.class);
         ExtensionPointPublisher publisher = mock(ExtensionPointPublisher.class);
         ContactServiceImpl service = new ContactServiceImpl(repository, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
         service.setExtensionPointPublisher(publisher);
         UUID contactId = UUID.randomUUID();
         UUID tenantId = UUID.randomUUID();
@@ -43,7 +43,7 @@ class ContactServiceCompleteIvrTest {
         ContactRepository repository = mock(ContactRepository.class);
         ExtensionPointPublisher publisher = mock(ExtensionPointPublisher.class);
         ContactServiceImpl service = new ContactServiceImpl(repository, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
         service.setExtensionPointPublisher(publisher);
         UUID contactId = UUID.randomUUID();
         UUID tenantId = UUID.randomUUID();

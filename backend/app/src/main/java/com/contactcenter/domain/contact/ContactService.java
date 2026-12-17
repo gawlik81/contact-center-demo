@@ -839,9 +839,10 @@ public interface ContactService {
      * @param contactId UUID kontaktu
      * @param tenantId  UUID tenanta (cross-tenant safety)
      * @param notes     treść transkryptu do zapisania
+     * @return true gdy zapisano; false gdy kontakt jest zanonimizowany (BE-374) - zapis pominięty, nie błąd
      * @throws com.contactcenter.domain.exception.ResourceNotFoundException gdy kontakt nie istnieje
      */
-    void updateNotes(UUID contactId, UUID tenantId, String notes);
+    boolean updateNotes(UUID contactId, UUID tenantId, String notes);
 
     /**
      * Returns all transcripts of the contact, oldest first; rows with identical content are returned once (BE-313).

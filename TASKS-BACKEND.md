@@ -61,7 +61,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361 ✅) | 1 | 0 | 24 | 0 | 25 | ⬜ Nie rozpoczęty |
-| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅) | 2 | 0 | 0 | 0 | 2 | — |
+| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅; BE-375 ⬜) | 2 | 0 | 1 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 8 | 0 | 1 | 0 | 9 | — |
-| **RAZEM** | | **285** | **2** | **88** | **3** | **378** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 9 | 0 | 2 | 0 | 11 | — |
+| **RAZEM** | | **286** | **2** | **90** | **3** | **381** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -281,9 +281,11 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 
 | ID | Nazwa | Status |
 |----|-------|--------|
-| BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ⬜ Do zrobienia |
+| BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ✅ Zrobione |
 | BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ✅ Zrobione |
 | BE-374 | RODO: zapisy notatek, `channel_metadata` i pluginów do kontaktu po anonimizacji przywracają dane osobowe (Must Have) (zależy od BE-314 ✅) | ✅ Zrobione |
+| BE-376 | RODO: zapisy do `contact_event` po anonimizacji kontaktu (Should Have; Must Have, jeśli inwentarz wykaże PII) (zależy od BE-314 ✅, BE-374 ✅) | ⬜ Do zrobienia |
+| BE-377 | Transfer rozmowy: błąd sieciowy Twilio w `catch (ApiException)` traktowany jak odrzucenie, choć wynik jest nieznany (Should Have) (zależy od BE-311 ✅; powiązane: FE-206) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ✅ Zrobione |
@@ -296,6 +298,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-373 | Reset MFA użytkownika przez administratora (Must Have) (zależy od BE-347 ✅; blokuje FE-205 ✅, FE-204 ✅) | ✅ Zrobione |
+| BE-375 | Szyfrowanie `app_user.mfa_secret` (ziarno TOTP) w bazie i w logu bind (Must Have) (zależy od BE-347 ✅, BE-373 ✅; powiązane: BE-334 ✅) | ⬜ Do zrobienia |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -14786,20 +14789,20 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-08, z code review BE-306, `CR-BACKEND.md`)
+**Status:** ✅ Zrobione (2026-12-17; założony 2026-12-08, z code review BE-306; gałąź `fix/twilio-apiexception-npe`): nowa klasa `TwilioErrors` (`domain/telephony`): `isNotFound` (kod 20404 lub HTTP 404, odporne na null), `isNetworkError` (kod i status `null`, przyczyna `IOException`) oraz `certainlyNotApplied` (przeniesione z adaptera). NPE usunięty w `TwilioTelephonyAdapter`: `hangupCall` (noga klienta i agenta), `bridgeCalls` krok 7, `handleWebhookStatusUpdate` (CALL_HANGUP), a dla spójności także `isCallLive`; w reszcie backendu `getCode()` jest tylko logowane, więc tam NPE nie ma. Rozłączenie przy błędzie sieciowym: jedno ponowienie (zmiana na COMPLETED jest idempotentna); jeśli nadal błąd — `CallStateUnknownException` → 502 `TELEPHONY_UNAVAILABLE`, sesja zostaje ACTIVE, zdarzenie rozłączenia nie jest publikowane; pozostałe `TelephonyException` nadal dają 204. `GlobalExceptionHandler` mapuje `CallStateUnknownException` na 502 (wcześniej 404 przez klasę nadrzędną; w praktyce zwraca ją tylko endpoint rozłączenia). `initiateCall` (kontrakt BE-238/BE-232): błąd sieciowy był klasyfikowany jako odrzucenie (kontakt ERROR i rekord kampanii ERROR, choć połączenie mogło wyjść); teraz idzie przez `recoverCallAfterLostCreate` — połączenie jest przejmowane, jeśli istnieje, w przeciwnym razie wynik jest nieznany: `ApiConnectionException`, bez ERROR, metryka `call_state_lost`; dialer ustawia NO_ANSWER/NOT_REACHED z opóźnieniem, bez natychmiastowego ponownego dzwonienia; prawdziwe odrzucenia (4xx) nadal dają `TelephonyException`. API: globalnie `ApiConnectionException` → 502 `TWILIO_NO_RESPONSE`; inicjowanie połączenia wychodzącego (`AgentCallController.initiateOutbound`, ręczne wybieranie w `DialerController`) → nowy `CallOutcomeUnknownException` → 502 `CALL_OUTCOME_UNKNOWN` (wcześniej ogólne 500); OpenAPI zaktualizowane. Testy: `TwilioErrorsTest`; `TwilioTelephonyAdapterTest$NetworkErrorWithoutCode` (`new ApiException(msg, new SocketTimeoutException())`, ponowienie rozłączenia i 502); `ProgressiveDialerServiceTest.NetworkErrorOnInitiateCall` (łańcuch adapter → dialer); testy MVC dla 502 `TELEPHONY_UNAVAILABLE`, `CALL_OUTCOME_UNKNOWN`, `TWILIO_NO_RESPONSE`; `DialerManualCallGateTest`; kontrola mutacyjna kończy się oczekiwanym niepowodzeniem; zestaw celowany: 191 testów. Code review (`CR-BACKEND.md`): „Review: BE-311 — 2026-12-17” 4/5 → „Re-review” 4,5/5, poprawki i nice-to-have naniesione. `/verify`: FE lint 0 błędów, format OK, 137 plików / 2073 testy; BE `mvn verify` 6186 testów, 0 F / 0 E / 2 pominięte. UWAGA DO WYDANIA (zmiana kontraktu API): nowe odpowiedzi 502 — `TELEPHONY_UNAVAILABLE` (rozłączenie), `CALL_OUTCOME_UNKNOWN` (inicjowanie połączenia wychodzącego i ręczne wybieranie), `TWILIO_NO_RESPONSE` (globalnie); klienci API muszą je obsłużyć. POZOSTAŁOŚCI (założone tickety 2026-12-17): (1) frontend `softphone.hangupCall` optymistycznie ustawia ENDED i wysyła żądanie bez oczekiwania z `SKIP_ERROR_TOAST`, więc agent nie zobaczy 502, a połączenie może pozostać aktywne → FE-206 (obsługa `TELEPHONY_UNAVAILABLE`, `CALL_OUTCOME_UNKNOWN`, `TWILIO_NO_RESPONSE`); (2) bloki `catch (ApiException)` przy transferze ślepym i z konsultacją (`transferCall`, `initiateTransfer`) traktują błąd sieciowy jako odrzucenie, choć wynik jest nieznany → BE-377.
 **Blokuje:** brak
 **Agent:** `backend-dev-expert`
 
 **Opis:** W SDK Twilio 10.9.1 `NetworkHttpClient.makeRequest` zamienia `IOException` na `ApiException` z `code` i `statusCode` równymi `null` (potwierdzone w bytecode). `TwilioTelephonyAdapter` porównuje `e.getCode() == 20404` (rozpakowanie `Integer`), więc błąd sieci kończy się NPE zamiast obsługi błędu — m.in. przy rozłączaniu rozmowy przez konsultanta (w chwili przeglądu linie ok. 995, 1019, 1978, 2295; szukać po `getCode() ==`). Przy okazji zweryfikować kontrakt `initiateCall` z BE-238, który zakłada, że `ApiException` oznacza odrzucenie przez Twilio (niezweryfikowane: timeout może być tam klasyfikowany jako odrzucenie).
 
 **Kryteria akceptacji:**
-- [ ] Błąd sieciowy w każdym z tych miejsc nie powoduje NPE i daje ten sam skutek co inne błędy Twilio (test z `new ApiException(msg, new SocketTimeoutException())`)
-- [ ] Kontrakt `initiateCall` dla błędu sieciowego zweryfikowany testem: wynik „nieznany”, bez natychmiastowego ponownego dzwonienia
+- [x] Błąd sieciowy w każdym z tych miejsc nie powoduje NPE i daje ten sam skutek co inne błędy Twilio (test z `new ApiException(msg, new SocketTimeoutException())`)
+- [x] Kontrakt `initiateCall` dla błędu sieciowego zweryfikowany testem: wynik „nieznany”, bez natychmiastowego ponownego dzwonienia
 
 **Definicja ukończenia (DoD):** testy jednostkowe, code review.
-**Zależności:** `Zależy od` brak; `Blokuje` brak.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; pozostałości: BE-377, FE-206.
 
-**Ukończone 24/33** · ✅ 24 · 🔧 0 · ⬜ 9 · 🚫 0 (podsekcje łącznie; ⬜: BE-311, BE-314, BE-315, BE-316, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜)
+**Ukończone 25/33** · ✅ 25 · 🔧 0 · ⬜ 8 · 🚫 0 (podsekcje łącznie; ⬜: BE-314, BE-315, BE-316, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜; dopisek 2026-12-17: BE-311 ✅)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
 
@@ -14854,7 +14857,7 @@ Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania 
 **Priorytet:** Must Have — anonimizacja (art. 17) jest po cichu cofana: po `anonymize_customer` nadal można zapisać dane osobowe do zanonimizowanego kontaktu
 **Złożoność:** S–M
 **Zależy od:** BE-314 ✅ (sygnał `contact.anonymized_at`, V162)
-**Status:** ✅ Zrobione (2026-12-17; założony 2026-12-16 z code review BE-314): `PATCH /api/contacts/{id}` z `remoteAddress` lub `channelMetadata` oraz zapis dyspozycji (`/{id}/disposition`) z niepustymi notatkami na zanonimizowanym kontakcie zwracają 409 `CONTACT_ANONYMIZED`; warunek jest atomowy (`anonymized_at IS NULL` w samym UPDATE), notatki puste są dozwolone, patch mieszany (status plus dane osobowe) jest odrzucany w całości. Ścieżki systemowe pomijają zapis i emitują marker `GDPR_WRITE_SKIPPED` (tylko `contactId`) oraz licznik `gdpr.skipped.writes{source}`: notatki pluginu (`ContactService#updateNotes` / `PluginContextImpl.appendContactNote`) i `updateConferenceSidInMetadata`. Nowe klasy: `ContactAnonymizedException`, `GdprSkippedWrite`; OpenAPI opisuje 409 na `PATCH /{id}` i `/{id}/disposition`. Poza zakresem: `mergeVoicebotMetadataOrThrow` (metadane etapu: conversationId, duration, cost, termination_reason, to nie PII, a `store()` i tak wychodzi wcześniej dla zanonimizowanych kontaktów). Frontend (w ramach BE-374, bez osobnego ticketu FE): `DispositionSaveService` i `DispositionPanel` obsługują 409 `CONTACT_ANONYMIZED` osobno od konfliktu współbieżności, pokazują komunikat i przycisk „wyczyść notatki” (`role="alert"`), i18n pl/en/de/uk; regresja: zwykły 409 nadal pokazuje komunikat konfliktu. Testy: `Be374WritesAfterAnonymizationIntegrationTest` (17, w tym wyścigi z otwartą transakcją `anonymize_customer` i `pg_blocking_pids`), specyfikacje FE 33. Code review: `CR-BACKEND.md` „Review: BE-374 — 2026-12-17” 3,5/5 → „Re-review” 4,5/5; `CR-FRONTEND.md` „Review: BE-374 frontend” 4/5; wszystkie poprawki wprowadzone. `/verify`: FE lint 0 błędów, format OK, 136 plików / 2046 testów zielone; BE `mvn verify` 6086 testów, 0 F / 0 E, 3 skipped. Pozostałości: zapisy do `contact_event` po anonimizacji to kandydat na osobny ticket (bez numeru, nie założony); licznik pominięcia `contact.conference_sid` jest w praktyce nieosiągalny na produkcji, bo anonimizacja ustawia `channel_metadata='{}'` (zabezpieczenie jako defence in depth)
+**Status:** ✅ Zrobione (2026-12-17; założony 2026-12-16 z code review BE-314): `PATCH /api/contacts/{id}` z `remoteAddress` lub `channelMetadata` oraz zapis dyspozycji (`/{id}/disposition`) z niepustymi notatkami na zanonimizowanym kontakcie zwracają 409 `CONTACT_ANONYMIZED`; warunek jest atomowy (`anonymized_at IS NULL` w samym UPDATE), notatki puste są dozwolone, patch mieszany (status plus dane osobowe) jest odrzucany w całości. Ścieżki systemowe pomijają zapis i emitują marker `GDPR_WRITE_SKIPPED` (tylko `contactId`) oraz licznik `gdpr.skipped.writes{source}`: notatki pluginu (`ContactService#updateNotes` / `PluginContextImpl.appendContactNote`) i `updateConferenceSidInMetadata`. Nowe klasy: `ContactAnonymizedException`, `GdprSkippedWrite`; OpenAPI opisuje 409 na `PATCH /{id}` i `/{id}/disposition`. Poza zakresem: `mergeVoicebotMetadataOrThrow` (metadane etapu: conversationId, duration, cost, termination_reason, to nie PII, a `store()` i tak wychodzi wcześniej dla zanonimizowanych kontaktów). Frontend (w ramach BE-374, bez osobnego ticketu FE): `DispositionSaveService` i `DispositionPanel` obsługują 409 `CONTACT_ANONYMIZED` osobno od konfliktu współbieżności, pokazują komunikat i przycisk „wyczyść notatki” (`role="alert"`), i18n pl/en/de/uk; regresja: zwykły 409 nadal pokazuje komunikat konfliktu. Testy: `Be374WritesAfterAnonymizationIntegrationTest` (17, w tym wyścigi z otwartą transakcją `anonymize_customer` i `pg_blocking_pids`), specyfikacje FE 33. Code review: `CR-BACKEND.md` „Review: BE-374 — 2026-12-17” 3,5/5 → „Re-review” 4,5/5; `CR-FRONTEND.md` „Review: BE-374 frontend” 4/5; wszystkie poprawki wprowadzone. `/verify`: FE lint 0 błędów, format OK, 136 plików / 2046 testów zielone; BE `mvn verify` 6086 testów, 0 F / 0 E, 3 skipped. Pozostałości: zapisy do `contact_event` po anonimizacji: osobny ticket BE-376 (założony 2026-12-17); licznik pominięcia `contact.conference_sid` jest w praktyce nieosiągalny na produkcji, bo anonimizacja ustawia `channel_metadata='{}'` (zabezpieczenie jako defence in depth)
 **Blokuje:** brak; powiązane: BE-307 ✅ (ścieżka ElevenLabs), BE-314 ✅
 **Agent:** `backend-dev-expert`
 
@@ -14877,6 +14880,72 @@ PII wraca do zanonimizowanego kontaktu. Ten sam wzorzec dotyczy ścieżki Eleven
 **Nie wchodzi w zakres:** czyszczenie danych już przywróconych na środowiskach; ponowienia kompensacji S3 z BE-314.
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
 **Zależności:** `Zależy od` BE-314 ✅; `Blokuje` brak; powiązane: BE-307 ✅.
+
+---
+
+### BE-376 – RODO: zapisy do `contact_event` po anonimizacji kontaktu (inwentarz pól i warunkowe zapisy)
+
+**Typ:** Bug / RODO (do potwierdzenia inwentarzem)
+**Priorytet:** Should Have — podnieść do Must Have, jeśli inwentarz wykaże dane osobowe w `contact_event` (art. 17: anonimizacja nie może być po cichu cofana)
+**Złożoność:** S
+**Zależy od:** BE-314 ✅ (sygnał `contact.anonymized_at`, V162), BE-374 ✅ (wzorzec warunkowych zapisów)
+**Status:** ⬜ Do zrobienia (założony 2026-12-17 z code review BE-374)
+**Blokuje:** brak; powiązane: BE-314 ✅, BE-374 ✅, BE-307 ✅
+**Agent:** `backend-dev-expert`
+
+**Opis:** BE-374 zablokował zapisy danych osobowych do `contact` po ustawieniu `anonymized_at` (notatki, `channel_metadata`, `remote_address`, pluginy, SID konferencji). Reviewer zauważył, że zapisy do `contact_event` (etapy cyklu życia kontaktu: QUEUE, IVR, VOICEBOT itd., wraz z metadanymi) pozostają bezwarunkowe także po anonimizacji.
+
+Niezweryfikowane (pierwszy krok ticketu to inwentarz):
+- które kolumny i klucze metadanych `contact_event` mogą zawierać dane osobowe (metadane etapów, zmienne IVR, metadane ElevenLabs, numery, treści DTMF);
+- czy `anonymize_customer` (ostatnia wersja: V162) w ogóle czyści `contact_event`, czy zostawia tam dane;
+- którzy pisarze zapisują do `contact_event` po zakończeniu kontaktu (spóźnione callbacki dostawców, post-call).
+
+**Propozycja:**
+1. Inwentarz kolumn/metadanych `contact_event` i wszystkich pisarzy (tabela w raporcie: pole, możliwa zawartość PII tak/nie, pisarz, ścieżka systemowa/API).
+2. Jeśli występuje PII: zapisy warunkowe `contact.anonymized_at IS NULL` wg wzorca BE-314/BE-374 (warunek w zapytaniu albo `FOR SHARE` na wierszu kontaktu); ścieżki systemowe pomijają zapis z markerem logu `GDPR_WRITE_SKIPPED` (tylko `contactId`) i licznikiem `gdpr.skipped.writes{source}`. Rozszerzyć `anonymize_customer` o czyszczenie pól PII w `contact_event`, jeśli go brakuje (nowa migracja, numer = następny wolny w dniu realizacji, obecnie V164 lub wyższy; nie edytować zastosowanych).
+3. Jeśli PII brak: zamknąć ticket z uzasadnieniem opartym o inwentarz (bez zmian w kodzie).
+
+**Kryteria akceptacji:**
+- [ ] Inwentarz pól i pisarzy `contact_event` w raporcie (z werdyktem PII tak/nie dla każdego pola)
+- [ ] Test integracyjny dla każdego pisarza zapisującego PII (zapis po anonimizacji pominięty lub odrzucony; w tym wyścig z otwartą transakcją `anonymize_customer`)
+- [ ] Brak PII w logach (tylko `contactId`)
+- [ ] Test regresji: kontakty niezanonimizowane zapisują zdarzenia jak dotąd
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** czyszczenie danych już zapisanych w `contact_event` na środowiskach (chyba że inwentarz wykaże lukę w `anonymize_customer`, wtedy tylko poprawka funkcji, bez jednorazowego skryptu produkcyjnego); zapisy do `contact` (BE-374 ✅).
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-314 ✅, BE-374 ✅; `Blokuje` brak.
+
+---
+
+### BE-377 – Transfer rozmowy: błąd sieciowy Twilio traktowany jak odrzucenie (wynik nieznany)
+
+**Typ:** Bug (telefonia)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-311 ✅ (`TwilioErrors`, `CallOutcomeUnknownException`, mapowanie 502)
+**Status:** ⬜ Do zrobienia (założony 2026-12-17 z code review BE-311, pozostałość nr 2)
+**Blokuje:** brak; powiązane: BE-311 ✅, FE-206, BE-238 ✅ (kontrakt „nieznany wynik”)
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `TwilioTelephonyAdapter` ścieżki transferu (`transferCall` oraz `initiateTransfer`, w tym transfer ślepy do agenta przez konferencję `transferToAgentViaConference` i transfer z konsultacją; dokładne bloki znaleźć po `catch (ApiException`) traktują każdy `ApiException`, także błąd sieciowy bez kodu (`TwilioErrors.isNetworkError`) i `ApiConnectionException`, jak odrzucenie operacji przez Twilio. Stan po stronie Twilio jest wtedy nieznany (żądanie mogło się wykonać), więc agent dostaje błąd, a klient może już być przekierowany do konferencji lub drugi agent już dzwoni.
+
+**Oczekiwane zachowanie:**
+1. Rozróżnić „pewnie nie zastosowane” (`TwilioErrors.certainlyNotApplied`, np. 4xx) od „wynik nieznany” (kod `null`/`IOException`, `ApiConnectionException`).
+2. Dla wyniku nieznanego: odczytać stan połączenia lub konferencji (np. `isCallLive`, `hasActiveConference`, odczyt statusu połączenia), albo wykonać jedno bezpieczne ponowienie tylko tam, gdzie operacja jest idempotentna; w pozostałych przypadkach 502 z jednoznacznym kodem, spójnie z `CallOutcomeUnknownException` (`CALL_OUTCOME_UNKNOWN`) i `TELEPHONY_UNAVAILABLE` z BE-311.
+3. Nie wycofywać stanu lokalnego (sesja, kontakt) na podstawie samego błędu sieciowego; nigdy nie wykonywać ponownie nieidempotentnego kroku (np. drugie wydzwonienie do agenta) bez sprawdzenia stanu.
+
+**Kryteria akceptacji:**
+- [ ] `ApiException` z kodem i statusem `null` (przyczyna `IOException`, np. `new ApiException(msg, new SocketTimeoutException())`) w ścieżkach transferu nie jest traktowany jak odrzucenie
+- [ ] `ApiConnectionException` w tych ścieżkach daje wynik „nieznany” (odczyt stanu, jedno ponowienie dla operacji idempotentnej albo 502), bez NPE
+- [ ] `ApiException` 4xx (`certainlyNotApplied`) nadal daje odrzucenie jak dotąd
+- [ ] 502 niesie jednoznaczny kod (spójny z BE-311), opisany w OpenAPI
+- [ ] Testy jednostkowe adaptera dla: kod `null`/`IOException`, `ApiConnectionException`, 4xx (każda ścieżka transferu); test, że nieidempotentny krok nie jest powtarzany
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** obsługa 502 w interfejsie agenta (FE-206 dotyczy rozłączania i inicjowania połączenia; ewentualne komunikaty transferu osobno).
+**Definicja ukończenia (DoD):** testy jednostkowe, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-311 ✅; `Blokuje` brak.
 
 ---
 
@@ -14999,7 +15068,7 @@ PII wraca do zanonimizowanego kontaktu. Ten sam wzorzec dotyczy ścieżki Eleven
 **Priorytet:** Should Have — wymaga ręcznego włączenia poziomu DEBUG; w sprawdzonych `application*.yml` nie jest włączony
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ✅ Zrobione (2026-12-17; założony 2026-12-10, z BE-331): inwentarz encji z sekretami: `TenantVoicebotConfig` (`apiKey`, `webhookSecret`; wyciek potwierdzony testem), `TenantTwilioConfig` (4 pola z `EncryptedStringConverter`), `TenantAiConfig` (`apiKeyEncrypted`) oraz bez konwertera `AppUser.passwordHash`, `AppUser.mfaSecret`, `RefreshToken.token`. Źródło wycieku (sprawdzone w jarze Hibernate 7.2.25): jedynym loggerem drukującym odszyfrowany stan encji jest `org.hibernate.orm.core` na DEBUG (`EntityPrinter` z `AbstractFlushingEventListener`, „Listing entities”); pozostałe loggery (`orm.event`, `orm.results`, `results.loading`, `sql.exec`, statystyki) wypisują tylko nazwy, identyfikatory i liczniki, a `jdbc.bind`/`jdbc.extract` pokazują szyfrogram dla pól z konwerterem. Ochrona: `TurboFilter` logbacka `HibernateEntityStateLogFilter` (`infrastructure/logging`), zarejestrowany w `logback-spring.xml`, odrzuca zdarzenia poniżej INFO z `org.hibernate.orm.core*` (WARN i ERROR przechodzą). Wybrano filtr turbo zamiast poziomu `<logger>`, bo Spring Boot stosuje `logging.level.*` i `LOGGING_LEVEL_ORG_HIBERNATE` po XML i nadpisałby poziom ustawiony w XML. Log SQL (`org.hibernate.SQL`) pozostaje dostępny; w `application-dev.yml` przy `org.hibernate.orm.jdbc.bind: TRACE` dodano komentarz ostrzegawczy. Testy: `HibernateDebugLogSecretsIntegrationTest` (6, z przebiegiem kontrolnym bez filtra), `HibernateDebugLogAppUserSecretsIntegrationTest` (3, w tym `knownLimitationBindTraceShowsPlainColumnMfaSecret`), `HibernateEntityStateLogFilterTest` (5), wsparcie testowe `HibernateLogCapture` (ładuje prawdziwy `logback-spring.xml` przez `JoranConfigurator`, przypina poziomy loggerów); zestaw 6 klas recenzenta przechodzi w obu kolejnościach (`alphabetical` i `reversealphabetical`): 39 testów, 0 błędów. Code review: `CR-BACKEND.md`, „Review: BE-334 — 2026-12-17” 3,5/5, „Re-review” 3,5/5 (błąd kolejności testów M1'), „Re-review 2” 4,5/5, poprawki wprowadzone. `/verify`: FE lint 0 błędów, format OK, 137 plików / 2073 testy; BE `mvn verify` 6117 testów, 0 F / 0 E, 3 skipped. Znane ograniczenie: `AppUser.mfaSecret` (ziarno TOTP) jest zapisywany i bindowany jawnym tekstem, więc na `jdbc.bind` TRACE (profil dev) trafia do logu; filtr tego nie obejmuje. Kandydat na osobny ticket (szyfrowanie `mfa_secret`), bez numeru, czeka na decyzję właściciela. Uwaga do wydania: wdrożenie z własnym `logging.config` omija filtr.
+**Status:** ✅ Zrobione (2026-12-17; założony 2026-12-10, z BE-331): inwentarz encji z sekretami: `TenantVoicebotConfig` (`apiKey`, `webhookSecret`; wyciek potwierdzony testem), `TenantTwilioConfig` (4 pola z `EncryptedStringConverter`), `TenantAiConfig` (`apiKeyEncrypted`) oraz bez konwertera `AppUser.passwordHash`, `AppUser.mfaSecret`, `RefreshToken.token`. Źródło wycieku (sprawdzone w jarze Hibernate 7.2.25): jedynym loggerem drukującym odszyfrowany stan encji jest `org.hibernate.orm.core` na DEBUG (`EntityPrinter` z `AbstractFlushingEventListener`, „Listing entities”); pozostałe loggery (`orm.event`, `orm.results`, `results.loading`, `sql.exec`, statystyki) wypisują tylko nazwy, identyfikatory i liczniki, a `jdbc.bind`/`jdbc.extract` pokazują szyfrogram dla pól z konwerterem. Ochrona: `TurboFilter` logbacka `HibernateEntityStateLogFilter` (`infrastructure/logging`), zarejestrowany w `logback-spring.xml`, odrzuca zdarzenia poniżej INFO z `org.hibernate.orm.core*` (WARN i ERROR przechodzą). Wybrano filtr turbo zamiast poziomu `<logger>`, bo Spring Boot stosuje `logging.level.*` i `LOGGING_LEVEL_ORG_HIBERNATE` po XML i nadpisałby poziom ustawiony w XML. Log SQL (`org.hibernate.SQL`) pozostaje dostępny; w `application-dev.yml` przy `org.hibernate.orm.jdbc.bind: TRACE` dodano komentarz ostrzegawczy. Testy: `HibernateDebugLogSecretsIntegrationTest` (6, z przebiegiem kontrolnym bez filtra), `HibernateDebugLogAppUserSecretsIntegrationTest` (3, w tym `knownLimitationBindTraceShowsPlainColumnMfaSecret`), `HibernateEntityStateLogFilterTest` (5), wsparcie testowe `HibernateLogCapture` (ładuje prawdziwy `logback-spring.xml` przez `JoranConfigurator`, przypina poziomy loggerów); zestaw 6 klas recenzenta przechodzi w obu kolejnościach (`alphabetical` i `reversealphabetical`): 39 testów, 0 błędów. Code review: `CR-BACKEND.md`, „Review: BE-334 — 2026-12-17” 3,5/5, „Re-review” 3,5/5 (błąd kolejności testów M1'), „Re-review 2” 4,5/5, poprawki wprowadzone. `/verify`: FE lint 0 błędów, format OK, 137 plików / 2073 testy; BE `mvn verify` 6117 testów, 0 F / 0 E, 3 skipped. Znane ograniczenie: `AppUser.mfaSecret` (ziarno TOTP) jest zapisywany i bindowany jawnym tekstem, więc na `jdbc.bind` TRACE (profil dev) trafia do logu; filtr tego nie obejmuje. Osobny ticket: BE-375 (szyfrowanie `mfa_secret`, założony 2026-12-17). Uwaga do wydania: wdrożenie z własnym `logging.config` omija filtr.
 **Blokuje:** brak
 **Agent:** `backend-dev-expert`
 
@@ -15897,6 +15966,43 @@ Reguły:
 **Pozostałości:** (1) rozdzielczość 1 s znacznika unieważnienia access tokenów; (2) wyrocznia 403/422 (jak `force-reset`); (3) ręczny test na local-demo do wykonania przez właściciela.
 
 **Zależności po realizacji:** `Zależy od` BE-347 ✅; `Blokuje` FE-205, FE-204 (oba ✅ 2026-12-16).
+
+---
+
+### BE-375 – Bezpieczeństwo: szyfrowanie `app_user.mfa_secret` (ziarno TOTP) w bazie i w logu bind
+
+**Typ:** Bug / Bezpieczeństwo (ochrona sekretów w spoczynku)
+**Priorytet:** Must Have — MFA jest już wdrożone (BE-347, BE-373); ziarno TOTP leży w bazie jawnym tekstem, więc każdy z odczytem bazy lub kopią zapasową może generować kody MFA
+**Złożoność:** S–M
+**Zależy od:** BE-347 ✅, BE-373 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-17 z code review BE-334)
+**Blokuje:** brak; powiązane: BE-334 ✅, BE-347 ✅, BE-373 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert` + `db-schema-architect`
+
+**Opis:** `AppUser.mfaSecret` (ziarno TOTP, Base32) jest zwykłym `@Column` bez `EncryptedStringConverter`, w odróżnieniu od sekretów konfiguracji tenanta (`TenantVoicebotConfig`, `TenantTwilioConfig`, `TenantAiConfig`).
+- W bazie ziarno leży jawnym tekstem: dostęp do odczytu bazy albo kopii zapasowej pozwala generować kody MFA.
+- Przy `org.hibernate.orm.jdbc.bind` na TRACE (profil dev w `application-dev.yml`) wartość trafia do logu. Filtr z BE-334 tego nie obejmuje; ograniczenie udokumentowano testem `knownLimitationBindTraceShowsPlainColumnMfaSecret` (`HibernateDebugLogAppUserSecretsIntegrationTest`).
+- Uwaga: `AppUser.passwordHash` i `RefreshToken.token_hash` to skróty (hash), więc ryzyko jest niższe i są poza zakresem tego ticketu.
+
+**Propozycja:**
+1. `@Convert(converter = EncryptedStringConverter.class)` na `AppUser.mfaSecret`.
+2. Migracja danych (następny wolny numer: V164): zaszyfrować istniejące wartości. Do rozstrzygnięcia przy realizacji: czy da się to zrobić w SQL (pgcrypto), czy trzeba w Javie (migracja Flyway w Javie albo zadanie startowe), skoro klucz szyfrujący żyje w aplikacji, a nie w bazie; zmiana nie może wymagać przekazania klucza do bazy. Opisać V164 w tym tickecie; osobny DB-129 zakładać tylko, jeśli prace nad schematem okażą się samodzielnie istotne (wg konwencji: V161 ma DB-124, V162/V163 nie mają osobnych ticketów).
+3. Szerokość kolumny: szyfrogram (prefiks, IV, tag, Base64) jest dłuższy niż ziarno Base32 — sprawdzić typ i długość `app_user.mfa_secret` i w razie potrzeby poszerzyć w tej samej migracji.
+4. Wdrożenie: albo dwutorowy odczyt na czas wdrożenia (rozpoznanie jawnego tekstu vs szyfrogramu w konwerterze lub encji), albo migracja wszystkiego w jednym wydaniu; wybrać i opisać w PR (ryzyko: użytkownicy z MFA tracą logowanie, gdy odczyt zobaczy szyfrogram, którego nie umie odczytać, lub jawny tekst traktowany jak szyfrogram).
+5. Odwrócić twierdzenie w teście `knownLimitationBindTraceShowsPlainColumnMfaSecret` (po zmianie bind TRACE pokazuje wyłącznie szyfrogram) i zmienić nazwę testu.
+
+**Kryteria akceptacji:**
+- [ ] Po migracji w bazie nie ma jawnych ziaren TOTP (test sprawdzający wszystkie wiersze `app_user` z `mfa_secret IS NOT NULL`)
+- [ ] Weryfikacja kodu TOTP działa dla istniejących użytkowników po migracji (test integracyjny: ziarno zapisane przed migracją, logowanie z poprawnym kodem po niej)
+- [ ] Nowe włączenie MFA, reset MFA (BE-373) i logowanie z MFA działają z zaszyfrowanym ziarnem (testy regresji)
+- [ ] Bind TRACE (`org.hibernate.orm.jdbc.bind`) pokazuje wyłącznie szyfrogram; odwrócona asercja w teście `knownLimitationBindTraceShowsPlainColumnMfaSecret`
+- [ ] Brak ziarna w logach i w audycie
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** rotacja klucza szyfrującego; szyfrowanie `passwordHash` i `token_hash` (skróty); kody zapasowe MFA (jeśli istnieją osobno).
+**Definicja ukończenia (DoD):** testy jednostkowe i integracyjne (w tym test migracji), code review (`senior-code-reviewer`; migracja także `CR-DATABASE.md`), `/verify`, notatka do wydania (kolejność wdrożenia, brak cofania migracji bez klucza).
+**Zależności:** `Zależy od` BE-347 ✅, BE-373 ✅; `Blokuje` brak; powiązane: BE-334 ✅.
 
 ---
 

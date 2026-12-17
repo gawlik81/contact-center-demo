@@ -188,6 +188,22 @@ class PluginContextImplTest {
                     .contains("[Plugin: " + PLUGIN_KEY + "]")
                     .contains("CRM sync zakończony");
         }
+
+        @Test
+        @DisplayName("BE-374: kontakt zanonimizowany - zapis pominiety (updateNotes=false), bez wyjatku dla pluginu")
+        void anonymizedContactNoteIsSkippedWithoutException() {
+            UUID contactId = UUID.randomUUID();
+            when(contactService.findContactEntity(contactId, TENANT_A))
+                    .thenReturn(Optional.of(contactEntity(contactId, TENANT_A)));
+            when(contactService.updateNotes(eq(contactId), eq(TENANT_A), org.mockito.ArgumentMatchers.anyString()))
+                    .thenReturn(false);
+
+            PluginContextImpl context = newContext(TENANT_A);
+
+            org.assertj.core.api.Assertions.assertThatCode(() -> context.appendContactNote(contactId, "tajne"))
+                    .doesNotThrowAnyException();
+            verify(contactService).updateNotes(eq(contactId), eq(TENANT_A), org.mockito.ArgumentMatchers.anyString());
+        }
     }
 
     @Nested

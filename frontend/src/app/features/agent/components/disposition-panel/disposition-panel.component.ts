@@ -76,6 +76,12 @@ export class DispositionPanelComponent implements OnInit, OnDestroy {
   protected readonly selectedCode = signal<string>('');
   protected readonly notes = signal<string>('');
   protected readonly isSaving = computed(() => this.saver.isSaving(this.contactId()));
+  /** BE-374: the customer was anonymised, so the backend refused the notes. */
+  private readonly notesRefused = computed(() => this.saver.isNotesRefused(this.contactId()));
+  /** One condition for the notice and the textarea's `aria-describedby`, so the id never dangles. */
+  protected readonly showNotesRefused = computed(
+    () => this.notesRefused() && this.notes().trim() !== '',
+  );
   /** Validation is shown only after the agent tried to save. */
   protected readonly submitAttempted = signal(false);
   protected readonly showCodeError = computed(
@@ -257,7 +263,19 @@ export class DispositionPanelComponent implements OnInit, OnDestroy {
 
   protected onNotesChange(value: string): void {
     this.notes.set(value);
+    if (value.trim() === '') this.saver.dismissNotesRefused(this.contactId());
     this.persistDraft();
+  }
+
+  /** Offered with the anonymisation notice: drops the notes so the disposition can be saved. */
+  protected clearNotes(): void {
+    this.notes.set('');
+    this.persistDraft();
+    this.saver.dismissNotesRefused(this.contactId());
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>('#disposition-notes')?.focus(),
+      { injector: this.injector },
+    );
   }
 
   protected onAiSummaryCopy(summary: string): void {

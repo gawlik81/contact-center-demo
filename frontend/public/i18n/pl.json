@@ -445,6 +445,8 @@
       "save": "Zapisz i zamknij",
       "saving": "Zapisywanie...",
       "errorSave": "Nie udało się zapisać dyspozycji. Spróbuj ponownie.",
+      "errorAnonymized": "Dane klienta zostały zanonimizowane (RODO). Notatki nie mogą zostać zapisane — usuń je, aby zakończyć obsługę kontaktu.",
+      "clearNotes": "Usuń notatki",
       "fallbackNotice": "Wyświetlono dyspozycje systemowe (nie udało się pobrać własnych).",
       "successSave": "Dyspozycja zapisana."
     },

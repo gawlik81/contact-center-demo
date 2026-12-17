@@ -355,6 +355,54 @@ describe('DispositionPanelComponent (inline ACW form)', () => {
       expect(saveBtn(fixture).disabled).toBe(false);
     });
 
+    it('CONTACT_ANONYMIZED keeps the notes, explains and clears them on request (BE-374)', () => {
+      setDisposition.mockReturnValue(
+        throwError(() => ({ status: 409, error: { error: 'CONTACT_ANONYMIZED' } })),
+      );
+      const fixture = mount();
+      const textarea = () => fixture.nativeElement.querySelector('#disposition-notes');
+      textarea().value = 'dane osobowe';
+      textarea().dispatchEvent(new Event('input'));
+      chooseAndSave(fixture);
+      fixture.detectChanges();
+
+      expect(textarea().value).toBe('dane osobowe');
+      const box = fixture.nativeElement.querySelector('#disposition-notes-refused');
+      expect(box).not.toBeNull();
+      expect(store.tabs()).toHaveLength(2);
+
+      expect(box.getAttribute('role')).toBe('alert');
+      expect(textarea().getAttribute('aria-describedby')).toBe('disposition-notes-refused');
+
+      box.querySelector('button').click();
+      fixture.detectChanges();
+      expect(textarea().value).toBe('');
+      expect(fixture.nativeElement.querySelector('#disposition-notes-refused')).toBeNull();
+      expect(drafts.dispositionDraft('c-1')?.notes).toBe('');
+      expect(textarea().getAttribute('aria-describedby')).toBeNull();
+    });
+
+    it('aria-describedby never points at a missing notice (flag set, notes blank) (BE-374)', () => {
+      setDisposition.mockReturnValue(
+        throwError(() => ({ status: 409, error: { error: 'CONTACT_ANONYMIZED' } })),
+      );
+      const fixture = mount();
+      const textarea = () => fixture.nativeElement.querySelector('#disposition-notes');
+      textarea().value = 'x';
+      textarea().dispatchEvent(new Event('input'));
+      chooseAndSave(fixture);
+      fixture.detectChanges();
+      expect(textarea().getAttribute('aria-describedby')).toBe('disposition-notes-refused');
+
+      // Blanking by hand dismisses the flag; re-setting the flag with blank notes must not
+      // render a dangling reference either.
+      textarea().value = '   ';
+      textarea().dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('#disposition-notes-refused')).toBeNull();
+      expect(textarea().getAttribute('aria-describedby')).toBeNull();
+    });
+
     it('a failed status change (the real service completes empty) still closes the tab', () => {
       changeStatus.mockReturnValue(EMPTY);
       const fixture = mount();

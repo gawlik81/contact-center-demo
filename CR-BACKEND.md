@@ -8648,3 +8648,62 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5): wszystkie punkty z pierwszego review zamknięte, blokada bezpieczna (`FOR NO KEY UPDATE`, brak deadlocku z FK ani refresh), bez must-fix; zostają niski priorytet `forcePasswordReset` (odwrócona kolejność blokad), brak testu współbieżnego i poprawka opisu `FOR UPDATE` w dokumentacji.
+
+---
+
+## Review: BE-374 — 2026-12-17
+
+Scope: ContactPatch, ContactRepository (patchIfUnchanged, setDispositionIfNotActive, updateNotes), ContactServiceImpl (updateContact, setDisposition, updateNotes, MeterRegistry setter), PluginContextImpl, ContactAnonymizedException, GdprSkippedWrite, tests. Ran `Be374WritesAfterAnonymizationIntegrationTest`: 11/11 green (24 s).
+
+**Score: 3.5/5** — the atomic-guard design is correct and well tested, but one flow with the shipped frontend turns into a dead end (disposition with empty notes) and a writer of `contact` is left unguarded.
+
+### Must-fix
+- **M1 (frontend break): `setDisposition` guard keys on `notes != null`, but the FE always sends a string.** `DispositionPanel` keeps `notes` as `signal<string>('')`, and `ContactService.setDisposition` sends `{dispositionCode, notes}` with `''` when the agent typed nothing. `DispositionRequest` does not normalise blank to null. For an anonymised contact in wrap-up (customer anonymised while the agent is in ACW, entirely realistic) every disposition save gets 409 `CONTACT_ANONYMIZED`; `DispositionSaveService` treats any 409 as `isConflict` and calls `ContactConflictService.handle('agent.contactConflict.disposition')` ("changed in parallel", form kept). The agent can never close the ACW. Fix: use `notes != null && !notes.isBlank()` in the repository SQL fragment and in the service re-check (and write `NULL` for blank notes on an anonymised contact, or normalise blank to null at the service). Add a test with `notes=""`. Optionally have the FE recognise `error=CONTACT_ANONYMIZED` and show a dedicated message, and retry once without notes.
+- **M2: `updateConferenceSidInMetadata` (ContactRepository ~L338) is the only remaining unguarded writer of `channel_metadata`.** Judged non-PII, and in practice it does not match an anonymised contact because anonymize_customer sets `channel_metadata='{}'` so the `sip_call_id` predicate no longer matches. But that protection is incidental: `sip_call_id` is not guaranteed cleared in every path, and the whole BE-314/BE-374 design is "explicit marker, not metadata shape". Add `AND anonymized_at IS NULL` (zero cost, skip-with-log on 0 rows already exists) so the invariant "no writer touches channel_metadata of an anonymised contact" holds uniformly. Treated as must-fix only because the ticket's own stated goal is that invariant; downgrade to should-fix if you document the decision.
+
+### Should-fix
+- **S1: PATCH is all-or-nothing for mixed patches.** `{status: COMPLETED, remoteAddress: ...}` on an anonymised contact is refused wholly, including the status change. API contract: document in OpenAPI (`@ApiResponse 409 CONTACT_ANONYMIZED` on PATCH and disposition; currently only the unit test of the handler covers it). Consider whether dropping the PII columns and applying the rest is better; if all-or-nothing stays, say so in the Javadoc. Verified the FE never sends `remoteAddress`/`channelMetadata` in a PATCH (no such call in `frontend/src`; BE-361 already forbids agents from writing channel_metadata), so routine call-close flows are not affected.
+- **S2: 0-rows disambiguation order.** For a patch with PII + status/agent where the CAS also failed, an anonymised contact reports `CONTACT_ANONYMIZED` (correct and stable since `anonymized_at` is never cleared). Reverse case (not anonymised at check time, anonymised a moment later) falls to the normal retry 409, and the retry then gets `CONTACT_ANONYMIZED`; fine. `isAnonymized` runs in the same transaction (READ COMMITTED), so no stale-snapshot issue. No change needed, but the `staleContactWrite` path re-reads via `findById` and the added `isAnonymized` is a second extra query only on the failure path — acceptable.
+- **S3: Optional setter `@Autowired(required=false) setMeterRegistry`** works but silently disables the metric if the bean is absent in prod (typo/config drift). Prefer `ObjectProvider<MeterRegistry>` in the constructor (class already `@RequiredArgsConstructor`) or `Optional`; at minimum a test asserting the counter is registered in the Spring context (the integration test does this via `METERS`, good).
+- **S4: Javadoc of `setDispositionIfNotActive`**: the `<p>BE-374…` paragraph sits between `@param expectedAgentId` and `@return`, which terminates the param block and breaks Javadoc rendering of the other params. Move the paragraph above the `@param` tags.
+- **S5: Remaining PII writers to confirm out of scope.** anonymize_customer (V160/V162) clears `remote_address`, `channel_metadata`, `notes`, `recording_url`. Writers checked: `recording_url` update (L2154) already guarded (BE-314), `backfillCallSidInMetadata` guarded (BE-314), notes (guarded now: disposition, updateNotes), remote_address/channel_metadata (guarded in PATCH). Not touched but worth a ticket: `contact_event.metadata` writers (ContactEventRepository L129/187/271) and handover data after anonymisation — separate table, not in BE-374 scope, but the same "late writer revives data" class.
+- **S6: Plugin path log line** (`PluginContextImpl`) logs `tenant`, `pluginKey`, `contactId` only — OK, no note content. `GdprSkippedWrite` logs only ids, `ContactAnonymizedException` message carries id only. No PII leaks found. The `ResourceNotFoundException`-vs-skip logic in `updateNotes` (0 rows -> `isAnonymized` -> false else 404) is correct.
+
+### Nice-to-have
+- Tests: `awaitSomeoneBlockedOnLock` counts any `wait_event_type='Lock'` in the database; if tests ever run in parallel against the same DB it can pass on an unrelated waiter. Narrow with `pid <> pg_backend_pid()` plus `query ILIKE '%UPDATE contact%'`. The assertion after `commit()` (`patch.get(15s)`) is fine and not timing-flaky; the race tests prove real row-lock atomicity (good).
+- Add tests: blank notes (M1), mixed patch (S1), `updateConferenceSidInMetadata` on an anonymised contact (M2), cross-tenant contactId on `updateNotes`.
+- `ContactAnonymizedException extends InvalidOperationException` mapped to 409 via the generic mapping: confirmed by GlobalExceptionHandlerTest; consider an explicit `@ExceptionHandler` or an `ErrorCode` constant shared with the frontend.
+- Frontend: add a `CONTACT_ANONYMIZED` branch in `DispositionSaveService` (currently any 409 = "changed in parallel").
+
+### Positive observations
+- Guard is part of the UPDATE (not check-then-act); relies on row lock semantics of `anonymize_customer`'s `FOR UPDATE` (V162) and is proven by real two-connection tests.
+- Selective guard (`writesPersonalData()`): status/owner/time patches stay allowed so call-close flows are not broken.
+- Multi-tenancy intact: `assertSameTenant` + `setTenantContextInDb` retained, `isAnonymized` is tenant-scoped.
+- System paths skip with a greppable marker plus a counter instead of throwing into plugin code; no PII in logs/exception.
+- Regression tests for non-anonymised and other customers' contacts.
+
+### Summary
+3.5/5 — correct and atomic guard design; fix the empty-notes disposition dead end (M1) and close the conference_sid writer (M2) before merge.
+
+---
+
+## Re-review: BE-374 — 2026-12-17
+
+Targeted run: `Be374WritesAfterAnonymizationIntegrationTest` 17/17, `ContactServiceCompleteIvrTest` 2/2, `ContactServiceRoutingTriggerTest` 3/3 (all green).
+
+**Score: 4.5/5.** Both earlier must-fix items are closed; no must-fix remains.
+
+### Verified closed
+- M1: blank notes: `notes != null && !notes.isBlank()` is applied identically in the SQL fragment and in the service re-check; Javadoc and `@ApiResponse` 409 on PATCH and disposition match the behaviour. Frontend `''` now passes for anonymised contacts.
+- M2: `updateConferenceSidInMetadata` carries `AND anonymized_at IS NULL`; the 0-row disambiguation (second SELECT by `sip_call_id` + `anonymized_at IS NOT NULL`, returns contactId) is tenant-scoped and used only for reporting, so a missing contact still just logs the warn. Callers of the service method are unchanged (void).
+- `ObjectProvider<MeterRegistry>` as a constructor argument: `skippedWriteRegistry()` is null-safe for the `null` passed by the test call sites and uses `getIfAvailable()`, so absence of the bean degrades to log-only. Fine.
+- Javadoc fix and `awaitBlockedBy(holderPid)` race helper: ok.
+
+### Remaining (non-blocking)
+- **N1 (low): the conference_sid skip report is practically unreachable in production.** anonymize_customer sets `channel_metadata='{}'`, so for a really anonymised contact the `sip_call_id` predicate matches nothing, and the code falls to the "not found" warn instead of the GDPR skip counter. The integration test only reaches the branch by restoring `sip_call_id` by hand. Harmless (the guard still protects), but do not rely on `gdpr.skipped.writes{source=contact.conference_sid}` as a signal; say so in a comment.
+- **N2 (low): the 0-row check does a second unpartitioned scan by `channel_metadata->>'sip_call_id'`** (same as the UPDATE, so no new problem; only on the failure path).
+- **N3 (nit):** `ContactServiceImpl` field is a fully-qualified `ObjectProvider<io.micrometer...MeterRegistry>`; import both.
+- Still open from before (separate ticket): `contact_event` / handover data writers after anonymisation.
+
+### Summary
+4.5/5 — atomic, tested, contract documented; only observability nits remain.

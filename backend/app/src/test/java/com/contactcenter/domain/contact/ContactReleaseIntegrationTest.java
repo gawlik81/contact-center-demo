@@ -123,7 +123,7 @@ class ContactReleaseIntegrationTest {
                             mock(com.contactcenter.domain.customer.CustomerService.class), mock(CampaignService.class),
                             mock(CustomDispositionService.class), c.getBean(ContactEventService.class),
                             mock(TelephonyAdapter.class), mock(TelephonyEventPublisher.class),
-                            JsonMappers.legacy(), rabbitTemplate, exclusionStore));
+                            JsonMappers.legacy(), rabbitTemplate, exclusionStore, null));
                 });
         contactService = ctx.getBean(ContactService.class);
         contactRepository = ctx.getBean(ContactRepository.class);

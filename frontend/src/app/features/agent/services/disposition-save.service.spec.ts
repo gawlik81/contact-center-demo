@@ -80,6 +80,51 @@ describe('DispositionSaveService conflict handling (FE-163, BE-209)', () => {
     expect(notify.success).toHaveBeenCalledWith('agent.disposition.successSave');
   });
 
+  it('409 CONTACT_ANONYMIZED: own message, no reconcile, notes kept, flag set and dismissable (BE-374)', async () => {
+    setDisposition.mockReturnValue(
+      throwError(() => ({ status: 409, error: { error: 'CONTACT_ANONYMIZED' } })),
+    );
+    service.save(request);
+    await settle();
+
+    expect(notify.warning).toHaveBeenCalledTimes(1);
+    expect(notify.warning).toHaveBeenCalledWith('agent.disposition.errorAnonymized');
+    expect(notify.error).not.toHaveBeenCalled();
+    expect(recovery.reconcileContact).not.toHaveBeenCalled();
+    expect(service.isNotesRefused('c1')).toBe(true);
+    expect(tabs.tabs().map((t) => t.id)).toEqual(['t1']);
+    expect(drafts.dispositionDraft('c1')).toMatchObject({ notes: 'Wazne notatki' });
+    expect(service.isSaving('c1')).toBe(false);
+
+    service.dismissNotesRefused('c1');
+    expect(service.isNotesRefused('c1')).toBe(false);
+  });
+
+  it('a successful save clears the refusal flag (no ids pile up) (BE-374)', async () => {
+    setDisposition.mockReturnValue(
+      throwError(() => ({ status: 409, error: { error: 'CONTACT_ANONYMIZED' } })),
+    );
+    service.save(request);
+    await settle();
+    expect(service.isNotesRefused('c1')).toBe(true);
+
+    setDisposition.mockReturnValue(of({}));
+    service.save({ ...request, notes: '' });
+    expect(service.isNotesRefused('c1')).toBe(false);
+  });
+
+  it('a plain 409 (other error code) is still the concurrency conflict, not the GDPR case', async () => {
+    setDisposition.mockReturnValue(
+      throwError(() => ({ status: 409, error: { error: 'SOMETHING_ELSE' } })),
+    );
+    service.save(request);
+    await settle();
+
+    expect(notify.warning).toHaveBeenCalledWith('agent.contactConflict.disposition');
+    expect(recovery.reconcileContact).toHaveBeenCalledWith('c1');
+    expect(service.isNotesRefused('c1')).toBe(false);
+  });
+
   it('other errors keep the generic message and do not refresh', () => {
     setDisposition.mockReturnValue(throwError(() => ({ status: 500 })));
     service.save(request);

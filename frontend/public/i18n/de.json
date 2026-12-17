@@ -445,6 +445,8 @@
       "save": "Speichern und schließen",
       "saving": "Speichern...",
       "errorSave": "Disposition konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
+      "errorAnonymized": "Die Kundendaten wurden anonymisiert (DSGVO). Die Notizen können nicht gespeichert werden — entfernen Sie sie, um die Bearbeitung des Kontakts abzuschließen.",
+      "clearNotes": "Notizen löschen",
       "fallbackNotice": "Systemdispositionen werden angezeigt (eigene konnten nicht geladen werden).",
       "successSave": "Disposition gespeichert."
     },

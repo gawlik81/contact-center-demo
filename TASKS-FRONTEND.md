@@ -523,6 +523,7 @@ Zrealizowane: CampaignImportComponent – 4-krokowy wizard (upload drag&drop →
 **Zrealizowane:** 2026-03-20
 **Czeka na BE:** BE-027 ✅
 **Blokuje:** brak
+**Uwaga (2026-12-17):** obsługa 409 `CONTACT_ANONYMIZED` w `DispositionSaveService` i `DispositionPanel` (komunikat plus „wyczyść notatki”) została zrealizowana w ramach BE-374, bez osobnego ticketu FE.
 **Odniesienie PRD:** US-08-04, US-08-05, EPIC-08
 
 **Opis:**

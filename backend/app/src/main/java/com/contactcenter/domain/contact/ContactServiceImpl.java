@@ -49,7 +49,11 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityNotFoundException;
+import com.contactcenter.domain.exception.ContactAnonymizedException;
+import com.contactcenter.domain.gdpr.GdprSkippedWrite;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -122,6 +126,8 @@ class ContactServiceImpl implements ContactService {
     private final ObjectMapper objectMapper;
     private final RabbitTemplate rabbitTemplate;
     private final ReleaseExclusionStore releaseExclusionStore;
+    /** BE-374: counter of writes skipped for anonymised contacts. */
+    private final ObjectProvider<MeterRegistry> meterRegistry;
 
     /**
      * Wymagany do rozwiązywania nazw agentów (resolveAgentName, transfer metadata).
@@ -554,6 +560,11 @@ class ContactServiceImpl implements ContactService {
                 request.endedAt(), request.remoteAddress(),
                 request.channelMetadata() != null ? new HashMap<>(request.channelMetadata()) : null);
         if (contactRepository.patchIfUnchanged(contact, patch) == 0) {
+            // BE-374: the write was refused by the atomic anonymized_at guard (anonymized_at is never cleared, so
+            // this re-check cannot flip back) - tell it apart from "gone" (404) and "changed concurrently" (409 retry).
+            if (patch.writesPersonalData() && contactRepository.isAnonymized(contactId, tenantId)) {
+                throw new ContactAnonymizedException(contactId);
+            }
             throw staleContactWrite(contact, "Nie udało się zaktualizować kontaktu: " + contactId);
         }
 
@@ -621,6 +632,11 @@ class ContactServiceImpl implements ContactService {
         int updated = contactRepository.setDispositionIfNotActive(contactId, tenantId, contact.getStartedAt(),
                 contact.getAgentId(), request.dispositionCode(), request.notes());
         if (updated == 0) {
+            // BE-374: notes are free text; the write is refused atomically for an anonymised contact.
+            if (request.notes() != null && !request.notes().isBlank()
+                    && contactRepository.isAnonymized(contactId, tenantId)) {
+                throw new ContactAnonymizedException(contactId);
+            }
             throw staleContactWrite(contact, "Nie udało się ustawić disposition dla kontaktu: " + contactId);
         }
         contact.setDispositionCode(request.dispositionCode());
@@ -1715,7 +1731,14 @@ class ContactServiceImpl implements ContactService {
     @Override
     @Transactional
     public void updateConferenceSidInMetadata(String callSid, String conferenceSid, UUID tenantId) {
-        contactRepository.updateConferenceSidInMetadata(callSid, conferenceSid, tenantId);
+        UUID skipped = contactRepository.updateConferenceSidInMetadata(callSid, conferenceSid, tenantId);
+        if (skipped != null) {
+            // BE-374: late StatusCallback for an anonymised contact - skipped, not an error for Twilio.
+            // Defence-in-depth only: in production anonymize_customer sets channel_metadata='{}', so a really
+            // anonymised contact no longer matches on sip_call_id and ends in the repository's "not found" warning,
+            // never here. This counter is therefore not a reliable signal of late conference callbacks.
+            GdprSkippedWrite.report(skippedWriteRegistry(), skipped, "contact.conference_sid");
+        }
     }
 
     @Override
@@ -2140,8 +2163,13 @@ class ContactServiceImpl implements ContactService {
 
     @Override
     @Transactional
-    public void updateNotes(UUID contactId, UUID tenantId, String notes) {
-        contactRepository.updateNotes(contactId, tenantId, notes);
+    public boolean updateNotes(UUID contactId, UUID tenantId, String notes) {
+        boolean written = contactRepository.updateNotes(contactId, tenantId, notes);
+        if (!written) {
+            // BE-374: a system path (plugin) must not bring personal data back to an anonymised contact; skipped, not failed.
+            GdprSkippedWrite.report(skippedWriteRegistry(), contactId, "contact.notes");
+        }
+        return written;
     }
 
     @Override
@@ -2267,6 +2295,11 @@ class ContactServiceImpl implements ContactService {
             throw new InvalidOperationException(
                     "Kontakt czeka w kolejce i nie jest już przypisany do agenta: " + contact.getContactId());
         }
+    }
+
+    /** Null when no registry is configured (also when a bare unit-test context supplied no provider). */
+    private MeterRegistry skippedWriteRegistry() {
+        return meterRegistry == null ? null : meterRegistry.getIfAvailable();
     }
 
     private Contact findContactOrThrow(UUID contactId, UUID tenantId) {

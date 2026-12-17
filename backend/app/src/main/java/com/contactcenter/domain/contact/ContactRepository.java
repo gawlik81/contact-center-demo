@@ -335,11 +335,15 @@ class ContactRepository extends TenantAwareRepository {
    * @param callSid       Twilio Call SID (CA...) – identyfikuje rekord contact przez sip_call_id
    * @param conferenceSid Twilio Conference SID (CF...) – zapisywany do channel_metadata
    * @param tenantId      UUID tenanta
+   * @return id of the anonymised contact whose write was skipped (BE-374), or {@code null} otherwise
    */
   @Transactional
-  public void updateConferenceSidInMetadata(String callSid, String conferenceSid, UUID tenantId) {
+  public UUID updateConferenceSidInMetadata(String callSid, String conferenceSid, UUID tenantId) {
     setTenantContextInDb(tenantId);
 
+    // BE-374: no writer touches channel_metadata of an anonymised contact (explicit marker, not metadata shape).
+    // Defence-in-depth: in production anonymize_customer sets channel_metadata='{}', so a really anonymised contact does
+    // not match on sip_call_id and lands in the "not found" warning below; the skip branch is rarely reached.
     int updated = jdbcTemplate.update(
         """
             UPDATE contact
@@ -347,6 +351,7 @@ class ContactRepository extends TenantAwareRepository {
                 updated_at = NOW()
             WHERE channel_metadata->>'sip_call_id' = ?
               AND tenant_id = CAST(? AS uuid)
+              AND anonymized_at IS NULL
             """,
         conferenceSid,
         callSid,
@@ -354,12 +359,20 @@ class ContactRepository extends TenantAwareRepository {
     );
 
     if (updated == 0) {
+      List<UUID> anonymised = jdbcTemplate.queryForList(
+          "SELECT contact_id FROM contact WHERE channel_metadata->>'sip_call_id' = ? "
+              + "AND tenant_id = CAST(? AS uuid) AND anonymized_at IS NOT NULL LIMIT 1",
+          UUID.class, callSid, tenantId.toString());
+      if (!anonymised.isEmpty()) {
+        return anonymised.get(0);
+      }
       log.warn("[ContactRepository] Nie znaleziono kontaktu do aktualizacji conference_sid: " +
                "callSid={}, conferenceSid={}, tenantId={}", callSid, conferenceSid, tenantId);
     } else {
       log.debug("[ContactRepository] Zaktualizowano conference_sid w channel_metadata: " +
                 "callSid={}, conferenceSid={}", callSid, conferenceSid);
     }
+    return null;
   }
 
   /**
@@ -560,7 +573,8 @@ class ContactRepository extends TenantAwareRepository {
    * <p>The status/agent compare-and-set is applied only when the patch itself changes {@code status} or
    * {@code agent_id}; otherwise the row is matched by tenant/id/started_at only.
    *
-   * @return updated rows (0 = not found, other tenant, or (for status/agent patches) status/agent changed concurrently)
+   * @return updated rows (0 = not found, other tenant, anonymised contact for a patch that writes personal data
+   *     (BE-374), or (for status/agent patches) status/agent changed concurrently)
    */
   @Transactional
   public int patchIfUnchanged(Contact snapshot, ContactPatch patch) {
@@ -599,6 +613,12 @@ class ContactRepository extends TenantAwareRepository {
     args.add(snapshot.getContactId().toString());
     args.add(snapshot.getTenantId().toString());
     args.add(java.sql.Timestamp.from(snapshot.getStartedAt()));
+    // BE-374: personal data (remote_address, channel_metadata) must not be written to a contact whose data subject was
+    // anonymised. The guard is part of the UPDATE, so it is atomic against anonymize_customer (same row: one of the two
+    // waits for the other and re-checks the row). Status / agent / time changes are not personal data and stay allowed.
+    if (patch.writesPersonalData()) {
+      sql.append(" AND anonymized_at IS NULL");
+    }
     // CAS on status/agent_id only when the patch touches them. A patch of independent columns
     // (remote_address, channel_metadata, assigned_at, ended_at) does not depend on who owns the contact
     // right now, so a concurrent hold/resume/transfer must not turn it into a spurious 409.
@@ -628,8 +648,13 @@ class ContactRepository extends TenantAwareRepository {
    * {@code QUEUED}/{@code ACTIVE} any more than when the caller validated it, and that is still held by the
    * agent the ownership check was done against.
    *
+   * <p>BE-374: non-blank {@code notes} are free text that may hold personal data, so they are written only while the
+   * contact is not anonymised ({@code anonymized_at IS NULL}, atomic in the same UPDATE). Null or blank notes (the
+   * frontend sends {@code ""} for a disposition without a note) carry nothing and are always written.
+   *
    * @param expectedAgentId owner seen by the caller's ownership check ({@code null} = unowned)
-   * @return updated rows (0 = not found, now QUEUED/ACTIVE, or owner changed concurrently)
+   * @return updated rows (0 = not found, now QUEUED/ACTIVE, owner changed concurrently, or anonymised with
+   *     non-blank notes)
    */
   @Transactional
   public int setDispositionIfNotActive(UUID contactId, UUID tenantId, Instant startedAt, UUID expectedAgentId,
@@ -658,7 +683,8 @@ class ContactRepository extends TenantAwareRepository {
                AND started_at = ?
                AND status NOT IN ('QUEUED', 'ACTIVE')
                AND %s
-            """.formatted(agentCondition), args.toArray());
+               %s
+            """.formatted(agentCondition, notes != null && !notes.isBlank() ? "AND anonymized_at IS NULL" : ""), args.toArray());
 
     em.flush();
     em.clear();
@@ -3148,10 +3174,13 @@ class ContactRepository extends TenantAwareRepository {
    * @param contactId UUID kontaktu
    * @param tenantId  UUID tenanta (cross-tenant safety)
    * @param notes     treść transkryptu do zapisania
+   * @return true gdy zapisano; false gdy kontakt jest zanonimizowany (BE-374) - notatki to tekst wolny, który może
+   *     zawierać dane osobowe, więc nie wracają do zanonimizowanego kontaktu (warunek w samym UPDATE, atomowo
+   *     względem {@code anonymize_customer})
    * @throws com.contactcenter.domain.exception.ResourceNotFoundException gdy kontakt nie istnieje
    */
   @Transactional
-  public void updateNotes(UUID contactId, UUID tenantId, String notes) {
+  public boolean updateNotes(UUID contactId, UUID tenantId, String notes) {
     assertSameTenant(tenantId);
     setTenantContextInDb(tenantId);
 
@@ -3161,14 +3190,20 @@ class ContactRepository extends TenantAwareRepository {
                    updated_at = NOW()
              WHERE contact_id = ?::uuid
                AND tenant_id  = ?::uuid
+               AND anonymized_at IS NULL
             """,
         notes, contactId.toString(), tenantId.toString());
 
     if (updated == 0) {
+      // 0 rows: either no such contact, or it is anonymised (anonymized_at is never cleared, so the re-check is stable).
+      if (isAnonymized(contactId, tenantId)) {
+        return false;
+      }
       throw new com.contactcenter.domain.exception.ResourceNotFoundException(
           "Kontakt nie istnieje: " + contactId);
     }
     log.debug("[ContactRepo] Zaktualizowano notes (transkrypt): contactId={}, length={}", contactId, notes.length());
+    return true;
   }
 
 }

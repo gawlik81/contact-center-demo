@@ -383,3 +383,130 @@ describe('SoftphoneService twilioDeviceError', () => {
     });
   });
 });
+
+describe('SoftphoneService callOrLegActive', () => {
+  let service: SoftphoneService;
+
+  interface Internals {
+    activeCall: unknown;
+  }
+
+  function session(state: string) {
+    return { state } as unknown as ReturnType<SoftphoneService['session']>;
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(SoftphoneService);
+  });
+
+  afterEach(() => service.ngOnDestroy());
+
+  it.each(['RINGING', 'ACTIVE', 'ON_HOLD', 'TRANSFERRING'])('is true for session %s', (state) => {
+    service.session.set(session(state));
+    expect(service.callOrLegActive()).toBe(true);
+    expect(service.isCallInProgress()).toBe(true);
+  });
+
+  it('is false for ENDED and for no session', () => {
+    expect(service.callOrLegActive()).toBe(false);
+    service.session.set(session('ENDED'));
+    expect(service.callOrLegActive()).toBe(false);
+    service.session.set(null);
+    expect(service.callOrLegActive()).toBe(false);
+  });
+
+  it('is true when only a Twilio leg exists (outbound dialling, session still null)', () => {
+    expect(service.session()).toBeNull();
+    (service as unknown as Internals).activeCall = {};
+    expect(service.callOrLegActive()).toBe(true);
+    (service as unknown as Internals).activeCall = null;
+    expect(service.callOrLegActive()).toBe(false);
+  });
+});
+
+describe('SoftphoneService stored Twilio leg', () => {
+  let service: SoftphoneService;
+
+  interface Internals {
+    activeCall: unknown;
+    handleIncomingCall(call: unknown): void;
+  }
+  const internals = () => service as unknown as Internals;
+
+  function fakeCall() {
+    const handlers: Record<string, () => void> = {};
+    return {
+      handlers,
+      on: (event: string, cb: () => void) => {
+        handlers[event] = cb;
+      },
+      accept: vi.fn(),
+      reject: vi.fn(),
+    };
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(SoftphoneService);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    service.ngOnDestroy();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each(['cancel', 'disconnect', 'reject'])('clears the current leg on %s', (event) => {
+    const call = fakeCall();
+    internals().handleIncomingCall(call);
+    expect(service.callOrLegActive()).toBe(true);
+
+    call.handlers[event]();
+
+    expect(service.callOrLegActive()).toBe(false);
+  });
+
+  it('ignores an event of an old leg once a newer one is stored', () => {
+    const oldCall = fakeCall();
+    const newCall = fakeCall();
+    internals().handleIncomingCall(oldCall);
+    internals().handleIncomingCall(newCall);
+
+    oldCall.handlers['cancel']();
+
+    expect(internals().activeCall).toBe(newCall);
+    expect(service.callOrLegActive()).toBe(true);
+  });
+
+  it('clears the leg even when reject() throws on an already cancelled call (no-session timeout)', () => {
+    vi.useFakeTimers();
+    const call = fakeCall();
+    call.reject.mockImplementation(() => {
+      throw new Error('already cancelled');
+    });
+    internals().handleIncomingCall(call);
+
+    vi.advanceTimersByTime(1500);
+
+    expect(call.reject).toHaveBeenCalled();
+    expect(service.callOrLegActive()).toBe(false);
+  });
+
+  it('clears the leg when rejectIncomingCall() hits a throwing reject()', () => {
+    const call = fakeCall();
+    call.reject.mockImplementation(() => {
+      throw new Error('already cancelled');
+    });
+    internals().handleIncomingCall(call);
+
+    service.rejectIncomingCall();
+
+    expect(service.callOrLegActive()).toBe(false);
+  });
+});

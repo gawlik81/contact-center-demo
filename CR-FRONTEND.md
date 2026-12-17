@@ -4501,3 +4501,68 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐ — czysta unifikacja; do poprawy rozjazd z backendem dla promptu ASR_NLU.
+
+---
+
+## Review: FE-199 — 2026-12-17 (call-unload-guard.service.ts, agent-shell.component.ts, specs)
+
+**Score: 4/5.** Clean, small, lifecycle correct (verified by reading and by running the specs: 6/6 green, prettier and eslint clean). The only substantive gap is the choice of signal, which misses the dialing window and differs from the predicate used by `RELOAD_BLOCKERS` in `app.config.ts`.
+
+### Must-fix
+_None._
+
+### Should-fix
+- **S1 [call-unload-guard.service.ts:23] The source is narrower than the existing "call in progress" predicate.** `app.config.ts:45` (RELOAD_BLOCKERS) uses `SoftphoneService.isCallInProgress()` = `callInProgress() || activeCall != null`. `activeCall` is a plain field set in `handleIncomingCall` while `session` is still `null`. This covers the outbound dialing phase: POST `/api/telephony/calls/outbound` -> Twilio rings the agent's device -> `session` is `null` until the `CALL_OUTBOUND` WS event arrives (up to the 1.5 s timer in `handleIncomingCall`). In that window F5 kills the call without a warning. The window is short, but the ticket explicitly lists outbound calls. Fix: make `activeCall` observable (private `signal` mirrored by `activeCall` or an `activeLeg = signal(false)`), and expose one computed (e.g. `anyCallLeg`) used by both the guard and RELOAD_BLOCKERS. The effect cannot use `isCallInProgress()` directly, because `activeCall` is not a signal, so it would not re-run. Alternatively the customer tab can set a short-lived "dialing" flag after the POST.
+- **S2 [spec] Shell integration is not tested.** `agent-shell.component.spec.ts` replaces the service with `{}`, so nothing checks that the shell instantiates the guard. Removing `inject(CallUnloadGuardService)` from the constructor would leave every test green. Add one test: provide a stub with a constructor spy/counter and assert it was created via `createComponent`. The spec for the real service also does not use the real `SoftphoneService.callInProgress` (state mapping RINGING/ACTIVE/ON_HOLD/TRANSFERRING true, ENDED false, null false). A mock signal is OK for the guard, but the mapping that the ticket relies on has no test.
+- **S3 [ticket report] Missing report on what happens to the contact after a disconnect.** The ticket asks for it ("opisać to w raporcie"). From the code: `agent-recovery.service` sets `callNotRestored = true` for `PHONE` + `IN_PROGRESS` (call not restored after reload); a `RINGING` contact is re-offered via `incomingCall`. Please confirm this in the report and in the ticket (the backend is out of scope).
+
+### Nice-to-have
+- **N1 [spec:35-50]** Assert the actual contract: `event.defaultPrevented === true` and `event.returnValue === ''` (currently only the `preventDefault` spy; `returnValue` is untested, although it is the legacy half of the cross-browser combination). A spy on `preventDefault` with `Event` also does not exercise the real default-prevented flag.
+- **N2 [spec:55-62]** `vi.spyOn(window, 'removeEventListener')` is not restored (check `restoreMocks` in the vitest config, otherwise `vi.restoreAllMocks()` in `afterEach`). The "destroy" test uses `TestBed.resetTestingModule()`; it works, but `fixture.destroy()` of a host or `TestBed.inject(EnvironmentInjector).destroy()` expresses "component destroyed" better. Counting `addEventListener` calls would also prove "no double registration" after several `set(true)` / `set(false)` cycles.
+- **N3 [service:21]** No test for the no-window guard (`DOCUMENT` with `defaultView = null`); the guard is correct, cheap to cover.
+- **N4 (UX, decision)** The guard also fires for `RINGING` before "Odbierz". For an incoming call that is still only offered, a reload loses nothing but a re-offer (RINGING is restored by recovery), so the prompt can be seen as noise. For an outbound call (agent leg ringing) it is justified, and the session state does not distinguish the two (`direction` is on the tab, not on the session). Keeping the prompt is the safer choice; just state it as a conscious decision in the report.
+- **N5** The existing `LoggingService` (`core/services/logging.service.ts:28`) registers its own `beforeunload`; no conflict (it does not call `preventDefault`).
+
+### Verified, no issue
+- **Lifecycle / double registration:** `callInProgress` is a `computed<boolean>`, so transitions ACTIVE -> ON_HOLD -> TRANSFERRING do not re-run the effect; one listener per ENDED-to-active transition, cleanup via `onCleanup` on each re-run and on injector destruction. `effect` in the constructor of a component-level `@Injectable()` is bound to the node injector, so it is destroyed with `AgentShellComponent`. Works with zoneless change detection (effects flush in the CD tick; the delay between `session.set` and listener registration is one tick, negligible).
+- **Logout:** soft navigation destroys the shell (`ngOnDestroy` -> `resetForLogout` -> `session.set(null)`), the listener is gone. No `location.href`/`assign` in the logout path (the only ones are `app-update.service` guarded by RELOAD_BLOCKERS, and `social-integrations` OAuth redirect in the admin area, not agent). Note: a hard-navigation logout would still prompt.
+- **Scope of shells:** `SoftphoneService` is imported only from `features/agent/**` and `app.config.ts`; `/agent` is the AGENT role only, supervisor/admin shells never hold a softphone call, so scoping to `AgentShellComponent` is correct. All agent routes are children of the shell, so no call outside its lifetime.
+- **SSR/no window:** `DOCUMENT.defaultView` null guard is correct and better than a direct `window`.
+- **Browsers:** `preventDefault()` + `returnValue = ''` is the standard cross-browser combination (modern Chrome/Firefox/Safari: preventDefault; older Chrome/Edge legacy: returnValue). The prompt appears only after a user gesture on the page, always true during a call. Text is ignored by browsers. A `beforeunload` listener disables bfcache only during a call. `returnValue` is deprecated in typings, but eslint reports nothing.
+- **Conventions:** standalone, `inject()`, signals, component-level provider like `AgentHotkeysService`, English comments, prettier/eslint clean.
+
+---
+
+## Re-review: FE-199 — 2026-12-17
+
+**Score: 4.5/5.** S1, S2, S3 and all nice-to-haves are addressed. No must-fix. Verified: targeted run of `features/agent/services/*.spec.ts`, `agent-shell.component.spec.ts`, `app-update.service.spec.ts` = 22 files / 385 tests green; prettier and eslint clean on all changed files.
+
+### Behaviour-preservation check of the `activeCall` getter/setter -> signal
+- **Setter/getter semantics:** the ~20 assignments `this.activeCall = x` keep working; a signal write is synchronous, so read-after-write (`this.activeCall = call; ... if (this.activeCall === call)`, `rejectIncomingCall` followed by reads) is unchanged. `signal` default equality is `Object.is`, so re-assigning the same leg or `null` over `null` is a no-op and notifies nobody.
+- **Newly reactive reads:** no effect/computed reads `activeCall` indirectly in a way that changes behaviour. The only reactive readers are `callOrLegActive` (guard effect, RELOAD_BLOCKERS is a plain call) and `isCallInProgress()`. The latter is called only from `retryTwilioDevice()` (event handler) and from `doInitializeTwilioDevice` after an `await` (outside any reactive context). `AgentShellComponent.twilioDeviceEffect` calls `initializeTwilioDevice()`, whose synchronous part only writes `twilioDeviceInitializing`, so it does not subscribe to the leg. `endedEffect`, `activeEffect` and `ringingEffect` read session/state signals and wrap the rest in `untracked`, so they do not pick up the leg.
+- **Signal writes in reactive contexts:** the setter is called only from Twilio callbacks, timers, HTTP callbacks and user methods. `resetForLogout()` (called from `ngOnDestroy`) and `destroyTwilioDevice()` write the signal, but not from a computed; writes from effects are allowed in this Angular version anyway.
+- **Test seam:** the spec still sets `service.activeCall` through the private accessor, which works.
+- **RELOAD_BLOCKERS:** `callOrLegActive()` = old `isCallInProgress()` expression (`callInProgress() || activeCall != null`), so the semantics are identical; the "intended outbound window" is now covered in the guard only because the guard becomes reactive to the leg. `isCallInProgress()` is kept as a thin delegate, so the other callers are unchanged. `app-update` spec green.
+
+### Must-fix
+_None._
+
+### Should-fix
+- **S4 [softphone.service.ts, `handleIncomingCall` / no `call.on('disconnect'|'cancel'|'reject')`] A stale leg is now more costly.** The code never listens to the leg's own lifecycle events; `activeCall` is nulled only by explicit service paths. Where a leg ends without one of those paths (e.g. the remote side cancels during the 1.5 s timeout and `call.reject()` on the already-cancelled call throws before `this.activeCall = null` at the line after it, in the `setTimeout` of `handleIncomingCall`), `activeCall` stays non-null with `session === null`. Before, this only blocked auto-reload; now it also keeps the `beforeunload` prompt on for the whole tab lifetime, and the agent cannot clear it. This is the pre-existing risk, amplified by the new guard, and the case is rare. Cheap fix: in `handleIncomingCall` register `call.on('cancel'|'disconnect'|'reject', () => { if (this.activeCall === call) this.activeCall = null; })` (guarded by identity), or put the `activeCall = null` in a `finally` around `call.reject()` at the timeout branch. Not a blocker; can be a follow-up ticket.
+
+### Nice-to-have
+- Add a spec for that stale-leg path (leg set, `reject` throws, `callOrLegActive` ends false) once S4 is done.
+- `call-unload-guard.service.ts` doc comment: one line exceeds the prettier width inside the comment ("deliberate: the customer is already waiting on this tab, and a reload drops them. The listener exists only while") — reflow for readability (prettier does not enforce comments).
+
+---
+
+## Re-review 2: FE-199 — 2026-12-17
+
+**Final score: 5/5.** S4 is closed correctly. Targeted run: `features/agent/services/*.spec.ts` + `agent-shell.component.spec.ts` = 21 files / 370 tests green; prettier clean, eslint 0 errors (only the existing `no-console` warnings).
+
+- **Listener leak:** none. `cancel`/`disconnect`/`reject` handlers are registered on the Twilio `Call` object, one set per `handleIncomingCall`; the closure references only the service and the call, so both go away with the call. No handler is registered on `Device` or `window`.
+- **Identity guard:** `clearIfCurrent` nulls `activeCall` only when it is still that very call, so a late event of an old leg cannot drop a newer one (consult/transfer: the second leg replaces `activeCall`, the first leg's `disconnect` then is a no-op). It never touches the session.
+- **Consult / transfer flows:** `hangupCall` and the cancel/hangup paths prefer `twilioDevice.disconnectAll()` and use `activeCall.disconnect()` only when there is no device, so an `activeCall` cleared early by a leg event does not stop hangup from working. The session lifecycle is still owned by the WS and hangup flows. Remaining effect: if a leg ends by itself while the session is still RINGING, `acceptIncomingCall` logs its existing "brak aktywnego połączenia" warning, which is correct because the call is gone. The guard prompt then stays on until the session ends via WS, as before.
+- **`finally` clearing** in the 1.5 s timeout and in `rejectIncomingCall()` closes the stale-leg case from S4; `reject()` throwing no longer leaves a leg behind.
+
+Must-fix: none. Should-fix: none.

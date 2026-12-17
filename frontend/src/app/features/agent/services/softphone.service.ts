@@ -58,7 +58,16 @@ export class SoftphoneService implements OnDestroy {
 
   // ── Twilio Voice SDK state ─────────────────────────────────────────────────
   private twilioDevice: Device | null = null;
-  private activeCall: TwilioCall | null = null;
+  /** Signal behind `activeCall`, so "a Twilio leg exists" can feed `computed()` / `effect()`. */
+  private readonly activeCallSignal = signal<TwilioCall | null>(null);
+
+  private get activeCall(): TwilioCall | null {
+    return this.activeCallSignal();
+  }
+
+  private set activeCall(call: TwilioCall | null) {
+    this.activeCallSignal.set(call);
+  }
   private tokenRefreshSub: Subscription | null = null;
 
   /** True while Twilio Device is registering or registered */
@@ -124,9 +133,9 @@ export class SoftphoneService implements OnDestroy {
     return this.initializeTwilioDevice();
   }
 
-  /** True while a call exists in any direction (the outbound leg does not set `activeCall`). */
+  /** True while a call exists in any direction (see `callOrLegActive`). */
   isCallInProgress(): boolean {
-    return this.callInProgress() || this.activeCall != null;
+    return this.callOrLegActive();
   }
 
   /** Signal-only view of "a call exists", safe to read from `computed()` in components. */
@@ -134,6 +143,15 @@ export class SoftphoneService implements OnDestroy {
     const s = this.session();
     return s != null && s.state !== 'ENDED';
   });
+
+  /**
+   * A session exists (not ENDED) OR a Twilio leg is held. The leg is set before the session while
+   * an outbound call is being dialled (about 1.5 s), so this is the single source for "do not
+   * unload / reload the page now" (beforeunload guard and RELOAD_BLOCKERS).
+   */
+  readonly callOrLegActive = computed(
+    () => this.callInProgress() || this.activeCallSignal() != null,
+  );
 
   private async doInitializeTwilioDevice(generation: number): Promise<void> {
     const stale = () => generation !== this.initGeneration;
@@ -237,6 +255,18 @@ export class SoftphoneService implements OnDestroy {
   private handleIncomingCall(call: TwilioCall): void {
     this.activeCall = call;
 
+    // The SDK ends a leg on its own (caller cancelled, remote hangup, rejection). Clear the stored
+    // leg then, but only if it is still the current one: an event of an old leg must not drop a
+    // newer one. Session state is untouched here; the existing WS/hangup flows own it.
+    const clearIfCurrent = (): void => {
+      if (this.activeCall === call) {
+        this.activeCall = null;
+      }
+    };
+    call.on('cancel', clearIfCurrent);
+    call.on('disconnect', clearIfCurrent);
+    call.on('reject', clearIfCurrent);
+
     const session = this.session();
 
     if (session === null) {
@@ -248,8 +278,13 @@ export class SoftphoneService implements OnDestroy {
             '[SoftphoneService] Incoming Twilio call received but no active softphone session — rejecting.',
           );
           if (this.activeCall === call) {
-            call.reject();
-            this.activeCall = null;
+            try {
+              call.reject();
+            } catch {
+              // the leg may already be cancelled; it is gone either way
+            } finally {
+              this.activeCall = null;
+            }
           }
         } else if (currentSession.state === 'ACTIVE') {
           if (this.activeCall === call) {
@@ -291,8 +326,13 @@ export class SoftphoneService implements OnDestroy {
     if (!this.activeCall) {
       return;
     }
-    this.activeCall.reject();
-    this.activeCall = null;
+    try {
+      this.activeCall.reject();
+    } catch {
+      // the leg may already be cancelled; it is gone either way
+    } finally {
+      this.activeCall = null;
+    }
   }
 
   // ── Call state machine ─────────────────────────────────────────────────────

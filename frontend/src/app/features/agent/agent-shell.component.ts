@@ -21,6 +21,7 @@ import { ContactResyncService } from './services/contact-resync.service';
 import { ContactThreadSyncStore } from './services/contact-thread-sync.store';
 import { ContactMessageListenerService } from './services/contact-message-listener.service';
 import { CallLifecycleService } from './services/call-lifecycle.service';
+import { CallUnloadGuardService } from './services/call-unload-guard.service';
 import { AcwBannerComponent } from './components/acw-banner/acw-banner.component';
 import { AgentShortcutsCheatSheetComponent } from './components/agent-shortcuts-cheat-sheet/agent-shortcuts-cheat-sheet.component';
 
@@ -34,7 +35,7 @@ import { AgentShortcutsCheatSheetComponent } from './components/agent-shortcuts-
     AgentShortcutsCheatSheetComponent,
   ],
   // Component-level provider: the global keydown listener lives only while the agent shell does.
-  providers: [AgentHotkeysService],
+  providers: [AgentHotkeysService, CallUnloadGuardService],
   template: `
     <!-- Early in the DOM so a keyboard user reaches it without tabbing through the whole page;
          it is position: fixed, so its visual place does not depend on this order. -->
@@ -99,6 +100,8 @@ export class AgentShellComponent implements OnInit, OnDestroy {
   constructor() {
     // Instantiate the component-provided service so the shortcuts are active on every agent route.
     inject(AgentHotkeysService);
+    // Native "leave page?" prompt while a call is ringing or connected; removed on destroy.
+    inject(CallUnloadGuardService);
     // Root service owning call side effects (BUSY / ACW / WS call events) on every agent route.
     inject(CallLifecycleService);
     // Marks inactive e-mail / social cards when a customer message arrives (FE-135).

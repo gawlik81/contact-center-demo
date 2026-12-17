@@ -42,7 +42,7 @@ export const appConfig: ApplicationConfig = {
       provide: RELOAD_BLOCKERS,
       useFactory: () => {
         const injector = inject(Injector);
-        return [() => injector.get(SoftphoneService).isCallInProgress()];
+        return [() => injector.get(SoftphoneService).callOrLegActive()];
       },
     },
     provideTransloco({

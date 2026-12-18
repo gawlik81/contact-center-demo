@@ -111,14 +111,23 @@ class EmailEncryptionServiceImpl implements EmailEncryptionService {
         return true;
     }
 
+    /** The value is a secret: no exception thrown here may carry it, not even a part of it (no cause either). */
     private static byte[] hexToBytes(String hex) {
         if (hex == null || hex.length() % 2 != 0) {
-            throw new IllegalArgumentException("Nieprawidłowy format hex: " + hex);
+            throw invalidHex();
         }
         byte[] bytes = new byte[hex.length() / 2];
         for (int i = 0; i < bytes.length; i++) {
-            bytes[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+            try {
+                bytes[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+            } catch (NumberFormatException e) {
+                throw invalidHex(); // the message of e quotes the offending characters
+            }
         }
         return bytes;
+    }
+
+    private static IllegalArgumentException invalidHex() {
+        return new IllegalArgumentException("Nieprawidłowy format hex w email.encryption-key (EMAIL_ENCRYPTION_KEY)");
     }
 }

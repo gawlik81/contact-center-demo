@@ -173,4 +173,18 @@ class EmailEncryptionServiceTest {
                     .isInstanceOf(EmailEncryptionService.EmailEncryptionException.class);
         }
     }
+
+    @Test
+    @DisplayName("BE-382: błędny klucz nie trafia do wyjątku (ani w całości, ani we fragmencie)")
+    void shouldNotLeakKeyIntoException() {
+        // odd length, and an even-length value with a non-hex pair (parseInt would quote it)
+        for (String key : new String[] {TEST_KEY + "a", "deadbeefZQ" + TEST_KEY.substring(10)}) {
+            Throwable thrown = catchThrowable(() -> new EmailEncryptionServiceImpl(key));
+
+            assertThat(thrown).isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("EMAIL_ENCRYPTION_KEY")
+                    .hasNoCause();
+            assertThat(thrown.getMessage()).doesNotContain("dead", "beef", "ZQ");
+        }
+    }
 }

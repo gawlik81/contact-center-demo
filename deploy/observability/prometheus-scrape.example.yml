@@ -1,0 +1,11 @@
+# Example Prometheus configuration for the Contact Center backend (BE-183).
+# The backend needs METRICS_SCRAPE_PORT=9091 and, in containers, METRICS_SCRAPE_ADDRESS=0.0.0.0.
+# Prometheus must share a network with the backend; do NOT publish the port on the host.
+rule_files:
+  - alert-rules.yml
+
+scrape_configs:
+  - job_name: contact-center # the alert rules and the dashboard rely on this name
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['backend:9091'] # one target per instance

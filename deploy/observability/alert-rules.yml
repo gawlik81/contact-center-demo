@@ -1,0 +1,274 @@
+# Prometheus alert rules of the Contact Center backend (BE-183).
+# Response steps: README.md in this directory (one section per alert, same name).
+# Validate after every change: promtool check rules alert-rules.yml
+#
+# Counters that are created on their first event: increase() cannot see that first event, so rare critical ones are
+# written as "(x unless x offset 10m) > 0 or increase(x[10m]) > 0" (new series, or growth of an existing one).
+groups:
+  - name: contact-center-availability
+    rules:
+      - alert: ContactCenterInstanceDown
+        expr: up{job="contact-center"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend instance {{ $labels.instance }} cannot be scraped"
+
+  - name: contact-center-pools
+    rules:
+      - alert: HikariConnectionsPending
+        expr: hikaricp_connections_pending > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} threads wait for a DB connection ({{ $labels.pool }}, {{ $labels.instance }})"
+      - alert: HikariConnectionTimeouts
+        expr: increase(hikaricp_connections_timeout_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "DB connection requests time out ({{ $labels.pool }}, {{ $labels.instance }})"
+      - alert: AsyncExecutorQueueNearCapacity
+        expr: >
+          executor_queued_tasks{name="applicationTaskExecutor"}
+          / (executor_queued_tasks{name="applicationTaskExecutor"}
+          + executor_queue_remaining_tasks{name="applicationTaskExecutor"}) > 0.8
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "applicationTaskExecutor queue above 80% ({{ $labels.instance }})"
+      - alert: SchedulerOverdue
+        expr: cc_scheduler_overdue_seconds > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Scheduler {{ $labels.name }} is {{ $value }}s late ({{ $labels.instance }})"
+
+  - name: contact-center-jvm
+    rules:
+      - alert: JvmHeapHigh
+        # G1 reports max=-1 for eden and survivor, only pools with a real maximum are summed
+        expr: >
+          sum by (instance) (jvm_memory_used_bytes{job="contact-center", area="heap"})
+          / sum by (instance) (jvm_memory_max_bytes{job="contact-center", area="heap"} > 0) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Heap above 85% ({{ $labels.instance }})"
+
+  - name: contact-center-websocket
+    rules:
+      - alert: WebSocketReconnectStorm
+        expr: >
+          increase(ws_sessions_registered_total[2m]) > 50
+          and increase(ws_sessions_registered_total[2m]) > 0.5 * ws_sessions_active
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Reconnect storm: {{ $value }} STOMP connects in 2 min ({{ $labels.instance }})"
+      - alert: WebSocketConnectInternalErrors
+        # independent of logs: the symptom of an unreachable Redis (token blacklist) at CONNECT
+        expr: >
+          (ws_connect_rejected_total{code="WS_INTERNAL"} unless ws_connect_rejected_total offset 10m) > 0
+          or increase(ws_connect_rejected_total{code="WS_INTERNAL"}[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "STOMP CONNECT fails with WS_INTERNAL ({{ $labels.instance }})"
+      - alert: WebSocketFanoutRedisUnavailable
+        expr: >
+          (ws_fanout_dropped_total{reason="redis_unavailable"} unless ws_fanout_dropped_total offset 10m) > 0
+          or increase(ws_fanout_dropped_total{reason="redis_unavailable"}[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Events are not delivered to other instances ({{ $labels.instance }})"
+      - alert: WebSocketForeignDestination
+        expr: >
+          (ws_stomp_rejected_total{reason=~"foreign_.*"} unless ws_stomp_rejected_total offset 10m) > 0
+          or increase(ws_stomp_rejected_total{reason=~"foreign_.*"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Attempt to use another tenant's or user's destination ({{ $labels.reason }})"
+      - alert: WebSocketBadSignature
+        expr: >
+          (ws_channel_signature_rejected_total{reason="bad_signature"}
+          unless ws_channel_signature_rejected_total offset 10m) > 0
+          or increase(ws_channel_signature_rejected_total{reason="bad_signature"}[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Forged or wrongly keyed envelope on {{ $labels.channel }} ({{ $labels.instance }})"
+      - alert: WebSocketAcceptUnsignedEnabled
+        expr: ws_channel_accept_unsigned == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "WEBSOCKET_HMAC_ACCEPT_UNSIGNED is still enabled ({{ $labels.instance }})"
+
+  - name: contact-center-messaging
+    rules:
+      - alert: RabbitQueueBacklog
+        expr: max by (queue) (cc_rabbitmq_queue_messages) > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} messages wait in {{ $labels.queue }}"
+      - alert: RabbitQueueWithoutConsumers
+        expr: max by (queue) (cc_rabbitmq_queue_consumers) == 0 and max by (queue) (cc_rabbitmq_queue_messages) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.queue }} has messages and no consumer"
+      - alert: RabbitDeadLetters
+        expr: >
+          (spring_rabbitmq_listener_seconds_count{queue="cc.queue.dead-letter"}
+          unless spring_rabbitmq_listener_seconds_count offset 10m) > 0
+          or increase(spring_rabbitmq_listener_seconds_count{queue="cc.queue.dead-letter"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Messages were dead-lettered ({{ $labels.instance }})"
+      - alert: RabbitQueueDepthUnreadable
+        # NaN != NaN
+        expr: cc_rabbitmq_queue_messages != cc_rabbitmq_queue_messages
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Depth of {{ $labels.queue }} cannot be read ({{ $labels.instance }})"
+
+      - alert: PubSubDispatchRejected
+        expr: >
+          (cc_pubsub_dispatch_rejected_total unless cc_pubsub_dispatch_rejected_total offset 10m) > 0
+          or increase(cc_pubsub_dispatch_rejected_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis pub/sub messages dropped on a full queue ({{ $labels.instance }})"
+      - alert: MetricsSamplerStalled
+        expr: time() - cc_metrics_sample_last_success_seconds > 300
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No {{ $labels.source }} backlog sample for {{ $value }}s ({{ $labels.instance }})"
+
+  - name: contact-center-jobs
+    rules:
+      - alert: SchedulerLockError
+        expr: >
+          (scheduler_lock_attempts_total{result="error"} unless scheduler_lock_attempts_total offset 5m) > 0
+          or increase(scheduler_lock_attempts_total{result="error"}[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "ShedLock cannot take {{ $labels.lock }} ({{ $labels.instance }})"
+      - alert: SchedulerLockErrorPersistent
+        expr: increase(scheduler_lock_attempts_total{result="error"}[10m]) > 3
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Job {{ $labels.lock }} is not running ({{ $labels.instance }})"
+      - alert: SchedulerLockNotAcquired
+        # ETL jobs: attempted since start, but no instance took the lock for 30 min (several intervals, default 60s)
+        expr: >
+          sum by (lock) (scheduler_lock_attempts_total{lock=~"EtlSyncServiceImpl_.*"})
+          unless sum by (lock) (increase(
+          scheduler_lock_attempts_total{lock=~"EtlSyncServiceImpl_.*", result="acquired"}[30m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Job {{ $labels.lock }} has not run for 30 min"
+      - alert: SchedulerLockBusyWithSingleReplica
+        # with several replicas "busy" is normal; with one it means an orphaned lock
+        expr: >
+          sum by (lock) (increase(
+          scheduler_lock_attempts_total{lock=~"EtlSyncServiceImpl_.*", result="busy"}[30m])) > 0
+          and on() (count(up{job="contact-center"}) == 1)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.lock }} is locked although only one instance runs"
+      - alert: SchedulerLockExpiredAndTakenOver
+        expr: >
+          (scheduler_lock_expired_total{outcome="taken_over"} unless scheduler_lock_expired_total offset 1h) > 0
+          or increase(scheduler_lock_expired_total{outcome="taken_over"}[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Job {{ $labels.lock }} outlived its lock and ran twice"
+      - alert: RoutingPassesSkipped
+        expr: sum(increase(scheduler_lock_skipped_total{type="routing"}[5m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} routing passes skipped on a busy queue lock in 5 min"
+
+  - name: contact-center-telephony
+    rules:
+      - alert: TwilioWebhookSlow
+        expr: >
+          histogram_quantile(0.95, sum by (le, uri) (rate(
+          http_server_requests_seconds_bucket{uri=~"/api/telephony/webhook/twilio.*"}[5m]))) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 of {{ $labels.uri }} is {{ $value }}s (Twilio gives up at 15s)"
+      - alert: TwilioWebhookErrors
+        expr: >
+          sum by (uri) (increase(
+          http_server_requests_seconds_count{uri=~"/api/telephony/webhook/twilio.*", status=~"5.."}[5m])) > 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.uri }} answers with 5xx"
+      - alert: DialerCallStateLost
+        expr: increase(dialer_call_state_lost_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A placed call lost its state ({{ $labels.source }}, {{ $labels.instance }})"
+      - alert: VoicebotSlotsRejected
+        expr: >
+          (voicebot_slots_rejected_total{reason=~"GLOBAL_CEILING|UNAVAILABLE"}
+          unless voicebot_slots_rejected_total offset 5m) > 0
+          or increase(voicebot_slots_rejected_total{reason=~"GLOBAL_CEILING|UNAVAILABLE"}[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Calls bypass the voicebot: {{ $labels.reason }}"
+
+  - name: contact-center-security
+    rules:
+      # deliberately no alert on reason="no_credentials" or "expired" (scanner noise, normal token refresh)
+      - alert: UnauthorizedRevokedOrBlocked
+        expr: sum by (reason) (increase(security_unauthorized_total{reason=~"revoked|tenant_blocked"}[5m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} requests rejected as {{ $labels.reason }} in 5 min"
+      - alert: AuthUnavailable
+        expr: >
+          (security_unauthorized_total{reason="auth_unavailable"} unless security_unauthorized_total offset 5m) > 0
+          or increase(security_unauthorized_total{reason="auth_unavailable"}[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Authentication cannot be verified, users get 401 ({{ $labels.instance }})"

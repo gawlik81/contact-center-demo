@@ -9347,3 +9347,37 @@ Testy celowane (JDK 25): `DatabaseMigrationCommandTest` 9/9, `SuperAdminBootstra
 
 ### Summary
 3,5/5 — projekt i testy dobre, ale udokumentowana komenda bez profilu potrafi zasiać dane deweloperskie w docelowej bazie.
+
+---
+
+## Review: BE-183 (metryki pojemnosci, Prometheus, port scrape, alerty, dashboard) — 2026-12-18
+
+Zakres: niezacommitowane zmiany na `feature/capacity-metrics` (`infrastructure/metrics/*`, `pom.xml`, `application*.yml`, `WebSocketSessionRegistry`, testy, `deploy/observability/`, DEPLOYMENT.md, ARCHITECTURE.md, documentation/tech). Bez uruchamiania `mvn` (przeczytane raporty surefire implementera: 85 testow w 5 klasach, 0F/0E).
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+- **[Medium — `PrometheusScrapeServer.java` start()]** Dwa polaczenia z niedokonczonym zadaniem (1 bajt) zajmuja oba watki puli i blokuja scrape bez limitu czasu (JDK `HttpServer`: `maxReqTime`/`maxRspTime` i `maxConnections` domyslnie bez limitu; kolejka executora nieograniczona). Sprawdzone programem z ta sama konfiguracja (JDK 25): trzecie zadanie bez odpowiedzi po 45 s. Skutek przy `0.0.0.0` w sieci Docker: dowolny kontener oslepia monitoring (falszywy `ContactCenterInstanceDown`). Poprawka: `Executors.newVirtualThreadPerTaskExecutor()` oraz `-Dsun.net.httpserver.maxReqTime=10 -Dsun.net.httpserver.maxRspTime=30 -Djdk.httpserver.maxConnections=20` (wlasciwosci globalne, ustawic przed pierwszym `HttpServer.create`), test z "wiszacym" klientem.
+- **[Info — DEPLOYMENT.md, probki env]** `METRICS_SCRAPE_ADDRESS=0.0.0.0` wpisane przy pustym porcie: poza Dockerem ustawienie samego portu wystawi metryki na wszystkich interfejsach. Dopisac to ostrzezenie.
+- **[Poza zakresem, sprzed zmiany — `V123` + `JwtAuthFilter`/`AppUserRepository`]** Pod rola bez SUPERUSER/BYPASSRLS uwierzytelnienie nie dziala: po pierwszym `set_tenant_context` na polaczeniu z puli GUC wraca jako `''` i `::uuid` w `pol_app_user_select` rzuca 22P02 (401 `auth_unavailable`); na swiezym polaczeniu uzytkownicy tenantow sa niewidoczni (401). Dotyczy instalacji wg DEPLOYMENT.md §18.1 (`CREATE USER cc_app` bez BYPASSRLS), managed Postgres bez BYPASSRLS i docelowego EPIC-31. Compose (`POSTGRES_USER=ccapp`, superuser) nie jest dotkniety. Analiza statyczna, bez uruchomienia na bazie.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Brak tagow tenant/agent/PII; tagi z wartosci zamknietych; `uri` szablonowe (limit 600 przy ~337 mapowaniach); `SCAN` zamiast `KEYS`; sampler nie dotyka DB, wiec `TenantContext` niepotrzebny; reguly security portu 8080 bez zmian (anonim 401).
+
+### 🔧 Improvements & Suggestions
+- **[Low — `FullApplicationContextStartupTest:191`]** `taskScheduler` jest tam `@MockitoBean`, wiec `cc_scheduler_overdue_seconds` w asercji pochodzi z innych schedulerow. Rejestracja gauge'a dla glownego `cc-scheduler-*` (na nim opiera sie alert `SchedulerOverdue`) nie jest pokryta testem; dodac test kontekstowy z `AsyncConfig` i asercja `name="taskScheduler"`.
+- **[Low — `documentation/tech/04-backend.md:1669`]** "przeniesione do alert-rules.yml" jest nieprawdziwe dla 2 z 4 regul (brak `busy` dla ETL i braku `acquired`). Dodac reguly albo poprawic zdanie.
+- **[Low — dashboard/alerty]** Z dopisku tury 78 brak: `ws.stomp.dropped`, `cc.ewt.stats.fallback`, `cc.pubsub.dispatch.rejected`, `dialer.call_state_lost`.
+- **[Low — `CapacityBacklogMetrics.sampleQueues`]** Zawieszone RPC brokera (np. alarm zasobow) blokuje jedyny watek samplera: gauge'e (takze IVR) trzymaja stare wartosci zamiast `NaN`. Dodac metryke czasu ostatniej udanej probki + alert.
+- **[Low — kryterium akceptacji]** Brak sladu `promtool check rules` (narzedzia brak na maszynie review); uruchomic np. obrazem `prom/prometheus`.
+- **[Low — `.env.local-demo`]** Sledzony plik ma `PROMETHEUS_ENABLED=false`, wiec na local-demo endpoint nie istnieje do recznej zmiany.
+- **[Nit]** `queues` przechowuje `double[]` pisane i czytane przez rozne watki bez bariery pamieci (`AtomicLongArray`/`AtomicReference`); dwa pelne `SCAN` co 30 s na instancje mozna zastapic jednym `ivr:*`.
+
+### ✅ Positive Observations
+- Osobny listener zamiast `management.server.port` lub permit na 8080: healthchecki i lancuch security bez zmian; domyslnie wylaczony, bind na loopback, dokladne dopasowanie sciezki i metody.
+- `NaN` dla nieczytelnych zrodel + jeden timeout brokera na przebieg; odfiltrowane nazwy `amq.`/`spring.gen`.
+- Nazwy metryk i wartosci tagow w PromQL zgodne z kodem (w tym `tasks_scheduled_execution_*` `code_function/code_namespace`, `spring_rabbitmq_listener_*{queue}`, `ws.channel.signature.rejected`); kazdy alert ma sekcje w README.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — APPROVE po rozwazeniu Medium (slow-client na porcie scrape); brak blokerow.

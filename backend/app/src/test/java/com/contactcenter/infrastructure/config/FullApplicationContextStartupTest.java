@@ -8,6 +8,8 @@ import com.contactcenter.domain.user.AppUser.UserRole;
 import com.contactcenter.domain.websocket.WebSocketEvent;
 import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
 import com.contactcenter.infrastructure.cache.PubSubListenerContainer;
+import com.contactcenter.infrastructure.metrics.PrometheusScrapeServer;
+import io.micrometer.core.instrument.MeterRegistry;
 import com.contactcenter.infrastructure.websocket.WebSocketFanoutEnvelope;
 import com.contactcenter.infrastructure.websocket.WebSocketFanoutHealthIndicator;
 import com.contactcenter.infrastructure.websocket.WebSocketFanoutPublisher;
@@ -160,6 +162,10 @@ class FullApplicationContextStartupTest {
         // WEBSOCKET_SESSION_ENV; the context must start with exactly these two supplied
         registry.add("websocket.hmac.secret", () -> "startup-test-hmac-secret-0123456789abcdef");
         registry.add("websocket.session.control.environment", () -> "startup-test");
+
+        // BE-183: metrics-only listener on a free port, fast backlog sampling
+        registry.add("metrics.scrape.port", () -> "0");
+        registry.add("metrics.sample-interval", () -> "500ms");
 
         // prod writes the log to /var/log/... - keep the test hermetic
         registry.add("logging.file.name", () -> "target/full-context-startup-test.log");
@@ -364,6 +370,52 @@ class FullApplicationContextStartupTest {
         ResponseEntity<String> response = rest.getForEntity("/actuator/health", String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).contains("\"status\":\"UP\"");
+    }
+
+    @Autowired
+    private PrometheusScrapeServer scrapeServer;
+    @Autowired
+    private MeterRegistry meterRegistry;
+
+    @Test
+    @DisplayName("BE-183: /actuator/prometheus - na porcie aplikacji anonim 401, port metryk obsluguje tylko scrape")
+    void prometheusEndpointIsNotPublicOnTheApplicationPort() {
+        assertThat(rest.getForEntity("/actuator/prometheus", String.class).getStatusCode().value()).isEqualTo(401);
+
+        String scrapeBase = "http://127.0.0.1:" + scrapeServer.boundPort();
+        ResponseEntity<String> scrape = rest.getForEntity(scrapeBase + "/actuator/prometheus", String.class);
+        assertThat(scrape.getStatusCode().value()).isEqualTo(200);
+        assertThat(rest.getForEntity(scrapeBase + "/actuator/env", String.class).getStatusCode().value())
+                .isEqualTo(404);
+        assertThat(rest.getForEntity(scrapeBase + "/actuator/prometheus/x", String.class).getStatusCode().value())
+                .isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("BE-183: metryki pojemnosci sa w scrape, bez tagow tenantId/agentId")
+    void capacityMetricsAreExposedWithoutTenantTags() {
+        // one HTTP request, so that http.server.requests exists
+        rest.getForEntity("/actuator/health", String.class);
+        String url = "http://127.0.0.1:" + scrapeServer.boundPort() + "/actuator/prometheus";
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(rest.getForObject(url, String.class))
+                        .contains("ws_sessions_active", "ws_sessions_registered_total",
+                                "executor_queued_tasks{", "executor_queue_remaining_tasks{",
+                                "name=\"applicationTaskExecutor\"", "executor_active_threads",
+                                "cc_scheduler_overdue_seconds",
+                                "hikaricp_connections_active", "hikaricp_connections_pending",
+                                "hikaricp_connections_timeout_total",
+                                "cc_rabbitmq_queue_messages{", "queue=\"cc.queue.contact-routing\"",
+                                "queue=\"cc.queue.ws-relay-calls\"", "cc_rabbitmq_queue_consumers",
+                                "cc_ivr_redis_keys{", "scheduler_lock_skipped_total", "voicebot_slots_active",
+                                "http_server_requests_seconds_bucket", "jvm_memory_max_bytes")
+                        .doesNotContain("cc_rabbitmq_queue_messages{application=\"contact-center\",queue=\"spring.gen")
+                        .containsPattern("cc_rabbitmq_queue_messages\\{[^}]*contact-routing\"} \\d")
+                        .containsPattern("cc_ivr_redis_keys\\{[^}]*type=\"session\"} \\d"));
+        assertThat(meterRegistry.getMeters())
+                .flatExtracting(meter -> meter.getId().getTags())
+                .extracting(tag -> tag.getKey().toLowerCase().replace("_", ""))
+                .doesNotContain("tenantid", "agentid", "tenant", "agent", "userid");
     }
 
     @Autowired

@@ -140,7 +140,7 @@ management:
     web:
       exposure:
         # Eksponujemy: health, info, metrics, flyway, liquibase (nie używamy)
-        include: health,info,metrics,flyway,loggers,env
+        include: health,info,metrics,flyway,loggers,env,prometheus
       base-path: /actuator
   endpoint:
     health:
@@ -166,18 +166,39 @@ management:
     # Wyłączamy sprawdzanie dysku
     diskspace:
       enabled: false
-  # Micrometer / Prometheus
-  # Key compatible with Boot 3.x (formerly management.metrics.export.prometheus.enabled)
+  # Micrometer / Prometheus (BE-183). On the main port /actuator/prometheus needs a SUPER_ADMIN token like the rest of
+  # /actuator/**; continuous scraping uses the metrics-only port below (metrics.scrape.*).
   prometheus:
     metrics:
       export:
-        enabled: false
+        enabled: ${PROMETHEUS_ENABLED:true}
   metrics:
     tags:
       application: ${spring.application.name}
+    web:
+      server:
+        # default 100 URI templates is lower than the number of endpoints: later ones (webhooks) would be dropped
+        max-uri-tags: 600
+    distribution:
+      slo:
+        # buckets for latency quantiles (Twilio webhooks: Twilio gives up after 15 s)
+        "[http.server.requests]": 100ms,250ms,500ms,1s,2s,5s,10s,15s
   info:
     env:
       enabled: true
+
+# =============================================================================
+# BE-183: metrics for Prometheus
+# =============================================================================
+metrics:
+  scrape:
+    # Port serving ONLY GET /actuator/prometheus, without authentication. Empty = disabled. Never publish it outside
+    # the internal network (no ports: mapping, no proxy location).
+    port: ${METRICS_SCRAPE_PORT:}
+    # Bind address. The loopback default fits a scraper on the same host; with Docker/Kubernetes use 0.0.0.0.
+    address: ${METRICS_SCRAPE_ADDRESS:127.0.0.1}
+  # how often RabbitMQ queue depth and IVR Redis key counts are sampled
+  sample-interval: ${METRICS_SAMPLE_INTERVAL:30s}
 
 # =============================================================================
 # Informacje o aplikacji (dostępne przez /actuator/info)

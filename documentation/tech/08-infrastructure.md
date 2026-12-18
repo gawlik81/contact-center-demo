@@ -52,7 +52,7 @@ Plik `.env.local-demo` definiuje konfigurację dla local-demo. Najważniejsze gr
 | Social webhooks - limit body | nginx `location ^~ /api/webhooks/` ma `client_max_body_size 1m` (główny strażnik pamięci), aplikacja dodatkowo `SOCIAL_WEBHOOK_MAX_BODY_BYTES` (413) - defense in depth, limity trzymać zgodne |
 | Voicebot | `VOICEBOT_ENABLED`, `VOICEBOT_URL` |
 | Dialer | `DIALER_AGENT_POLL_INTERVAL_MS` |
-| Inne | `SERVER_PORT`, `SPRING_PROFILES_ACTIVE`, `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS`, `LOG_PATH`, `LOG_FILE`, `PROMETHEUS_ENABLED`, `APP_BASE_URL` |
+| Inne | `SERVER_PORT`, `SPRING_PROFILES_ACTIVE`, `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS`, `LOG_PATH`, `LOG_FILE`, `PROMETHEUS_ENABLED`, `METRICS_SCRAPE_PORT`, `METRICS_SCRAPE_ADDRESS`, `METRICS_SAMPLE_INTERVAL`, `APP_BASE_URL` |
 
 ## 8.3 Lokalne porty (po `docker compose up -d` – usługi bazowe)
 

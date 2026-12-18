@@ -1240,9 +1240,8 @@ Rules (see `CLAUDE.md` and `documentation/tech/06-database.md` §1):
 
 > **As-built note:** the items below mix implemented capabilities with future plans.
 > `spring-boot-starter-actuator` is present and `/actuator/health` is used for Docker
-> healthchecks. A Prometheus metrics registry is wired in `application-prod.yml` but is
-> **disabled by default** (`PROMETHEUS_ENABLED=false` in `.env.local-demo`) — it can be
-> turned on but is not part of the running local-demo stack. Distributed tracing
+> healthchecks. A Prometheus registry, alert rules and a Grafana dashboard exist (BE-183,
+> `deploy/observability/`), but Prometheus/Grafana themselves are not part of the compose stacks. Distributed tracing
 > (Jaeger/Tempo/OpenTelemetry), centralized log aggregation (Loki), Alertmanager, and a
 > dedicated metrics dashboard remain **future / not yet implemented**.
 
@@ -1267,16 +1266,17 @@ Boot's default `ProblemDetail`/exception handling provides.
 **Implemented today:**
 - `spring-boot-starter-actuator`, base path `/actuator`, `/actuator/health` used by Docker
   Compose healthchecks.
-- Prometheus registry conditionally enabled (`management.prometheus.metrics.export.enabled:
-  ${PROMETHEUS_ENABLED:false}`) in `application-prod.yml` — present but off by default.
+- Prometheus registry (`micrometer-registry-prometheus`, `PROMETHEUS_ENABLED`, default `true`).
+  `/actuator/prometheus` needs SUPER_ADMIN on the application port; a metrics-only listener for
+  scraping is opt-in (`METRICS_SCRAPE_PORT`, internal network only).
+- Alert rules and dashboard in `deploy/observability/` (BE-183).
 - Application-level dashboards: `admin` module (`AdminMetricsController`, cross-tenant) and
   `supervisor` module (`SupervisorMetricsService`, per-tenant KPIs pushed over WebSocket) —
   these read directly from PostgreSQL/Redis, not from a metrics/observability stack.
 - `EtlStatusController` exposes ETL sync lag per table.
 
-**Future (not implemented):** a `cc_*` Prometheus metric naming convention, Alertmanager
-rules (API latency, RabbitMQ consumer lag, replica lag, agent-availability alerts), and a
-Grafana dashboard layer.
+**Future (not implemented):** deployment of Prometheus/Alertmanager/Grafana, replica-lag and
+agent-availability alerts.
 
 ### 8.4 Error Handling
 
@@ -1536,7 +1536,7 @@ backlog, not a current gap to "fix"):
 | API Gateway (Spring Cloud Gateway / Nginx routing layer) | Central ingress/routing | Nginx does reverse-proxy only; no gateway-level auth/rate-limiting layer |
 | Kubernetes | Container orchestration | Docker Compose only (§7.3 is a future target) |
 | Service mesh | — | Not applicable (modular monolith, no inter-service mesh needed) |
-| Prometheus + Grafana + Loki | Observability stack | Actuator/Prometheus registry present but disabled (`PROMETHEUS_ENABLED=false`); Grafana/Loki not present |
+| Prometheus + Grafana + Loki | Observability stack | Backend metrics, alert rules and dashboard in repo (BE-183); Prometheus/Grafana/Loki not deployed |
 | Micrometer + OpenTelemetry / Jaeger / Tempo | Tracing | Not implemented |
 | CI/CD (GitHub Actions/GitLab CI) | Pipeline | Not implemented — tests run locally |
 | HashiCorp Vault / Sealed Secrets | Secret management | Env vars (`.env*`) + application-level AES-256-GCM encryption for sensitive config fields |

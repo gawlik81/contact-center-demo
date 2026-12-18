@@ -826,7 +826,12 @@ APP_BASE_URL=https://TWOJA_DOMENA
 SPRING_PROFILES_ACTIVE=prod
 SERVER_PORT=8080
 LOG_FILE=/var/log/contact-center/app.log
-PROMETHEUS_ENABLED=false
+PROMETHEUS_ENABLED=true
+# Port tylko z metrykami dla Prometheusa (bez uwierzytelniania, NIE publikuj go); puste = wyłączony. Sekcja 31.3.
+# Adres 0.0.0.0 jest TYLKO dla Dockera (port niepublikowany); poza Dockerem wystawi metryki na wszystkich
+# interfejsach, więc zostaw 127.0.0.1 albo adres sieci wewnętrznej.
+METRICS_SCRAPE_PORT=
+METRICS_SCRAPE_ADDRESS=0.0.0.0
 ```
 
 ### Generowanie silnych haseł
@@ -2300,7 +2305,12 @@ WEBSOCKET_HMAC_SECRET=<wynik: openssl rand -base64 48>
 SERVER_PORT=8080
 LOG_PATH=/var/log/contact-center
 LOG_FILE=/var/log/contact-center/app.log
-PROMETHEUS_ENABLED=false
+PROMETHEUS_ENABLED=true
+# Port tylko z metrykami dla Prometheusa (bez uwierzytelniania, NIE publikuj go); puste = wyłączony. Sekcja 31.3.
+# Adres 0.0.0.0 jest TYLKO dla Dockera (port niepublikowany); poza Dockerem wystawi metryki na wszystkich
+# interfejsach, więc zostaw 127.0.0.1 albo adres sieci wewnętrznej.
+METRICS_SCRAPE_PORT=
+METRICS_SCRAPE_ADDRESS=0.0.0.0
 ```
 
 ```bash
@@ -2925,8 +2935,15 @@ Poza zakresem anonimizacji (BE-346): w metadanych zostają `conversation_id` (od
 - Status Twilio bez `tenantId` w URL-u nie zwalnia slotu (zostają stream-end, post-call i TTL); upewnij się, że StatusCallback numeru niesie `?tenantId=`.
 - Metryki dla operatora (BE-329; nazwy w Micrometerze, w nawiasach w zapisie Prometheusa): gauge `voicebot.slots.active` (`voicebot_slots_active`) to rozmowy z botem w toku na całej platformie, bez tagu tenanta; wartość pochodzi ze wspólnego Redis, więc przy wielu instancjach agreguj przez `max()`, nie `sum()` (`NaN` = Redis nieczytelny). Liczniki `voicebot.slots.rejected` mają tag `reason` (`TENANT_LIMIT`, `GLOBAL_CEILING`, `PAUSED`, `UNAVAILABLE`, `INVALID_LIMIT`).
 - Alert: przyrost `voicebot_slots_rejected_total{reason="GLOBAL_CEILING"}` > 0 (np. `increase(...[5m]) > 0`): osiągnięto sufit platformy `VOICEBOT_GLOBAL_MAX_CONCURRENT_CALLS` i rozmowy omijają bota. Alert warto mieć też na `reason="UNAVAILABLE"` (Redis).
-- Jak te metryki odczytać: wszystko pod `/actuator/**` poza `health` wymaga tokenu `SUPER_ADMIN` (`Authorization: Bearer …`), np. `GET /actuator/metrics/voicebot.slots.active`; Nginx dodatkowo wpuszcza `/actuator` tylko z localhost i sieci Docker. Zapis w formacie Prometheusa (`/actuator/prometheus`, profil `prod`) istnieje tylko przy `PROMETHEUS_ENABLED=true` (domyślnie `false`), a scraper też musi wysłać token `SUPER_ADMIN`. Aplikacja nie ma statycznego tokenu dla scrapera (token dostępowy wygasa), więc ciągłe zbieranie wymaga osobnego rozwiązania (np. proxy odświeżającego token albo osobny port zarządzania), którego jeszcze nie ma.
+- Jak te metryki odczytać: doraźnie `GET /actuator/metrics/voicebot.slots.active` z tokenem `SUPER_ADMIN`; ciągłe zbieranie przez port metryk (sekcja 31.3).
 - Administrator tenanta widzi własne wykorzystanie w `GET /api/supervisor/voicebot-config/usage`.
+
+### 31.3 Metryki, dashboard i alerty (BE-183)
+
+- Na porcie aplikacji (8080) wszystko pod `/actuator/**` poza `health` wymaga tokenu `SUPER_ADMIN` (`Authorization: Bearer …`), także `/actuator/prometheus` (anonim 401, inne role 403). Nginx dodatkowo wpuszcza `/actuator` tylko z localhost i sieci Docker.
+- Ciągłe zbieranie: ustaw `METRICS_SCRAPE_PORT` (np. `9091`) i `METRICS_SCRAPE_ADDRESS=0.0.0.0`. Ten port serwuje wyłącznie `GET /actuator/prometheus`, bez tokenu. Wartość `0.0.0.0` jest tylko dla Dockera: przy instalacji bez kontenerów wystawiłaby metryki na wszystkich interfejsach (zostaw `127.0.0.1` albo adres sieci wewnętrznej). Nie dodawaj dla niego `ports:` w compose ani `location` w Nginx; Prometheus dołącza do sieci Docker backendu i pyta `backend:9091`.
+- `PROMETHEUS_ENABLED` (domyślnie `true`) wyłącza rejestr; `false` przy ustawionym porcie blokuje start. Jeśli w istniejącym pliku env jest `PROMETHEUS_ENABLED=false`, zmień na `true`.
+- Reguły alertów, dashboard Grafany, przykład konfiguracji Prometheusa i kroki reakcji: katalog `deploy/observability/`. Sam Prometheus i Grafana nie są częścią plików compose.
 
 ## 32. Krok 7 — Uruchomienie tunelu ngrok
 

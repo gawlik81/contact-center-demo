@@ -9282,3 +9282,36 @@ Testy celowane: `AuditAspectTest`, `RecordingServiceTest`, `ContactServiceTest`,
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) — APPROVE. Zmiana minimalna i kompletna względem kryteriów ticketu; uwagi dotyczą kodu sprzed zmiany.
+
+## Review: BE-382 (EncryptionSecretGuard: klucze e-mail i social) — 2026-12-18
+
+Zakres: niezacommitowane zmiany w `EncryptionSecretGuard`, `application.yml` (main i test), `EncryptionSecretGuardTest`, `SocialTokenKeyConversionTest`, `docker-compose.local-demo.yml`, `DEPLOYMENT.md`, `documentation/tech/04-backend.md`.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Guard czyta te same właściwości co oba serwisy. Social: 64 hex daje bajty, reszta SHA-256, więc SHA-256 hex niehexowej wartości to identyczny klucz AES (twierdzenie z DEPLOYMENT.md poprawne). SQL czyszczący zgadza się ze schematem (V002, V010, V125, V155), kolumny są nullable, `tenant.config` nie jest cache'owany.
+
+### ⚠️ Security Concerns
+- **[Low, sprzed zmiany — `EmailEncryptionServiceImpl:~140`]** `hexToBytes` wkleja cały klucz do wyjątku przy nieparzystej długości (`"Nieprawidłowy format hex: " + hex`), a `parseInt` cytuje 2 znaki. Na prod bez przełącznika guard to teraz zatrzymuje wcześniej; na dev i local-demo klucz nadal może trafić do logu. Usunąć `+ hex`.
+- Sam guard nie loguje ani nie umieszcza wartości kluczy w wyjątkach.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Wymaganie kluczy także bez używania funkcji jest uzasadnione: `email.enabled` wyłącza tylko polling, social nie ma przełącznika, serwisy są bezwarunkowymi beanami i po cichu przyjmują publiczny default, a ADMIN tenanta konfiguruje integracje w runtime.
+
+### 🔧 Improvements & Suggestions
+- **[Low — `DEPLOYMENT.md`, "Social: własny klucz..."]** Skrót liczony z wartości przepisanej z `.env.prod` może różnić się od tej, którą dostaje JVM (interpolacja `$`, cudzysłowy, komentarz w linii), a brak kanarka oznacza cichy błąd. Lepiej liczyć ze starego, działającego kontenera: `docker exec cc-backend printenv SOCIAL_TOKEN_ENCRYPTION_KEY | tr -d '\n' | sha256sum | cut -d' ' -f1` (klucz nie trafia na ekran ani do historii).
+- **[Low — `DEPLOYMENT.md`, weryfikacja przed startem]** `grep | awk` nie zgłasza zmiennej, której w ogóle brak, a to typowy przypadek przy aktualizacji (konstrukcja sprzed zmiany). Pętla po nazwach ze sprawdzeniem `grep -q "^$v=."`.
+- **[Low — testy]** `realApplicationRefusesDefaultEmailKey` ma w nazwie "application.yml fallbacks", a podaje zera z linii poleceń (test config i tak nadpisuje fallbacki). Poprawić nazwę. Brak asercji, że komunikat nie zawiera wartości klucza, i brak asercji powodu odmowy (`is empty` / `not 64 hex`) w teście parametryzowanym.
+- **[Low — `EncryptionSecretGuard:308`]** Z przełącznikiem przechodzi też pusty lub błędny klucz e-mail (inaczej niż dla `APP_ENCRYPTION_SECRET`), log mówi "allowed", po czym serwis i tak przerywa start. Zachowanie demo bez zmian; wystarczy przeformułować ostrzeżenie.
+- **[Info]** "Dwa różne klucze" z DEPLOYMENT.md nie jest egzekwowane (można porównać oba w guardzie).
+- **[Info]** `EmailEncryptionServiceImpl` akceptuje przez `Integer.parseInt` pary `+f`/`-1` i cyfry Unicode, które guard teraz odrzuca. Wyłącznie teoretyczne; klucz z `openssl rand -hex 32` nie jest dotknięty.
+- **[Info — `DEPLOYMENT.md` krok 5]** Integracje FB/IG po ustawieniu app secret i verify token zostają `INACTIVE` (`updateWebhookSecrets` nie zmienia statusu). Webhooki przychodzące działają (brak filtra statusu), ale panel pokaże nieaktywną integrację.
+
+### ✅ Positive Observations
+- SHA-256 publicznego hasła social (także wielkimi literami) jest odrzucany.
+- Guard nadal działa przed Flyway i pierwszym zapisem; local-demo bez wpływu (przełącznik już ustawiony w compose).
+- Runbook używa `SET row_security = off` i nie usuwa wierszy `social_integration`.
+
+Testy: `EncryptionSecretGuardTest` 20/20, `SocialTokenKeyConversionTest` 1/1, `FullApplicationContextStartupTest` 15/15. Pełne `mvn verify` nie było uruchamiane.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — APPROVE; uwagi Low można domknąć przed commitem, żadna nie blokuje.

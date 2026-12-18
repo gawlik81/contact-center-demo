@@ -2557,8 +2557,8 @@ Profil domyślny: `dev` (`spring.profiles.default`).
 | ETL | `etl.sync.fixed-delay-ms` | `60000` | cykl synchronizacji do DW |
 | S3 | `s3.endpoint` / `bucket` / `retention-days` | MinIO localhost / `contact-center-recordings` / `90` | nagrania |
 | Email | `email.poll-delay-ms` | `60000` | IMAP polling |
-| Email | `email.encryption-key` | (dev: zera) | AES-256 hasła IMAP/SMTP |
-| Social | `social.token-encryption-key` | dev fallback | AES-256 tokeny OAuth |
+| Email | `email.encryption-key` | (dev: zera; prod wymaga własnego) | AES-256 hasła IMAP/SMTP |
+| Social | `social.token-encryption-key` | dev fallback (prod wymaga własnego hex) | AES-256 tokeny OAuth |
 | Voicebot | `voicebot.enabled` | `false` | aktywuje `VoicebotClient` |
 | Retention | `retention.campaign-archive.enabled` / `retention.campaign-archive-cron` | `false` / `0 0 4 * * *` (UTC) | `CampaignArchiveJob` (sekcja 1.25); włączenie wymaga zgody właściciela |
 | Dialer | `dialer.enabled` | `true` | Progressive Dialer + ScheduledCallbackExecutor |

@@ -795,6 +795,12 @@ JWT_REFRESH_EXPIRATION_MS=604800000
 # Brak lub domyślny = backend NIE wystartuje. Utrata klucza = utrata zaszyfrowanych sekretów.
 APP_ENCRYPTION_SECRET=<wynik: openssl rand -base64 32>
 
+# ── Szyfrowanie haseł e-mail i tokenów social (BE-382) ───────
+# WYMAGANE na profilu prod, także gdy e-mail i social nie są używane: po 64 znaki hex, dwa różne klucze.
+# Instalacja, która działała bez nich: NAJPIERW sekcja "EMAIL_ENCRYPTION_KEY i SOCIAL_TOKEN_ENCRYPTION_KEY" niżej.
+EMAIL_ENCRYPTION_KEY=<wynik: openssl rand -hex 32>
+SOCIAL_TOKEN_ENCRYPTION_KEY=<wynik: openssl rand -hex 32>
+
 # ── MinIO (nagrania rozmów) ──────────────────────────────────
 MINIO_ENDPOINT=http://minio:9000
 MINIO_ACCESS_KEY=<min-16-znakow>
@@ -835,12 +841,24 @@ openssl rand -base64 64
 # Klucz szyfrowania sekretów w bazie (APP_ENCRYPTION_SECRET, dokładnie 32 bajty w Base64)
 openssl rand -base64 32
 
+# Klucze haseł e-mail i tokenów social (EMAIL_ENCRYPTION_KEY, SOCIAL_TOKEN_ENCRYPTION_KEY: po 64 znaki hex)
+openssl rand -hex 32
+openssl rand -hex 32
+
 # Sekret HMAC kanałów Redis cc:ws:* (WEBSOCKET_HMAC_SECRET, min. 32 bajty; to polecenie daje 64 znaki)
 openssl rand -base64 48
 
 # Weryfikacja przed startem — sprawdź czy zmienne są wypełnione
-grep -E "^(APP_ENCRYPTION_SECRET|DB_PASSWORD|REDIS_PASSWORD|RABBITMQ_PASSWORD|JWT_SECRET|MINIO_ACCESS_KEY|MINIO_SECRET_KEY)=" .env.prod | \
-  awk -F= '{if ($2=="<"||length($2)<10) print "UWAGA: "$1" jest puste lub za krótkie!"}'
+# Brak jakiegokolwiek komunikatu = wszystkie zmienne są ustawione. Wartości nie są wypisywane.
+for v in APP_ENCRYPTION_SECRET EMAIL_ENCRYPTION_KEY SOCIAL_TOKEN_ENCRYPTION_KEY DB_PASSWORD REDIS_PASSWORD \
+         RABBITMQ_PASSWORD JWT_SECRET MINIO_ACCESS_KEY MINIO_SECRET_KEY; do
+  val=$(grep "^$v=" .env.prod | tail -n 1 | cut -d= -f2-)
+  if [ -z "$val" ]; then
+    echo "UWAGA: $v - brak zmiennej lub pusta!"
+  elif [ "${val#<}" != "$val" ] || [ "${#val}" -lt 10 ]; then
+    echo "UWAGA: $v - niewypełniony szablon lub za krótka wartość!"
+  fi
+done; unset val
 ```
 
 ```bash
@@ -858,7 +876,8 @@ Twilio, AI, voicebota i wtyczek tenantów. Nie trafia do bazy.
 * Przy pierwszym starcie zapisywany jest kanarek klucza (tabela `app_encryption_key_canary`). Każdy następny start z innym
   kluczem kończy się błędem. Wiersz kanarka usuwaj tylko przy świadomej zmianie klucza (procedury niżej).
 * Aplikacja nie ma narzędzia do rotacji ani przeszyfrowania.
-* `APP_ENCRYPTION_ALLOW_DEFAULT_KEY=true` przepuszcza klucz domyślny. Ustawia to tylko `docker-compose.local-demo.yml`.
+* `APP_ENCRYPTION_ALLOW_DEFAULT_KEY=true` przepuszcza klucze domyślne (także e-mail i social). Ustawia to tylko
+  `docker-compose.local-demo.yml`.
   Nigdy nie ustawiaj tego na produkcji.
 
 #### Instalacja, która działała na kluczu domyślnym
@@ -902,8 +921,8 @@ ich odczytać. Trzeba je wpisać ponownie (i najlepiej wymienić u dostawcy). Wy
    które były włączone; zbędne zostaw wyłączone). Sprawdź testem połączenia
    tam, gdzie panel go ma. Do tego czasu funkcje tych integracji dla tenanta nie działają.
 
-Sekrety e-mail (`EMAIL_ENCRYPTION_KEY`) i social (`SOCIAL_TOKEN_ENCRYPTION_KEY`) mają osobne klucze i ta zmiana ich nie
-dotyczy.
+Sekrety e-mail (`EMAIL_ENCRYPTION_KEY`) i social (`SOCIAL_TOKEN_ENCRYPTION_KEY`) mają osobne klucze: następna sekcja
+po tej o `APP_ENCRYPTION_SECRET`.
 
 #### Pierwszy start z błędnym (ale nie domyślnym) kluczem
 
@@ -929,6 +948,94 @@ zaszyfrowane innym. Po przywróceniu właściwego klucza start zakończy się b�
 Kopia zrobiona po wdrożeniu BE-375 zawiera kanarek i sekrety zaszyfrowane kluczem źródła, więc backend z innym kluczem nie
 wystartuje. Ustaw klucz źródła albo, jeśli sekrety źródła nie mają trafić do tego środowiska, przed pierwszym startem
 wykonaj blok SQL z kroku 3 procedury wyżej oraz blok z usunięciem kanarka i wyzerowaniem MFA.
+
+### EMAIL_ENCRYPTION_KEY i SOCIAL_TOKEN_ENCRYPTION_KEY — hasła e-mail i sekrety social (BE-382)
+
+| Zmienna | Co szyfruje (AES-256-GCM) |
+|---|---|
+| `EMAIL_ENCRYPTION_KEY` | hasło IMAP/SMTP tenanta: `tenant.config->>'email_password'` |
+| `SOCIAL_TOKEN_ENCRYPTION_KEY` | `social_integration`: `access_token_encrypted`, `app_secret_encrypted`, `verify_token_encrypted` |
+
+* Format: 64 znaki hex (32 bajty), `openssl rand -hex 32`. Ten sam na wszystkich instancjach, z kopią poza serwerem.
+* Na profilu `prod` backend **nie wystartuje**, gdy któryś klucz jest pusty, domyślny (same zera; dla social także
+  publiczne hasło domyślne i jego SHA-256) lub nie ma 64 znaków hex. Dotyczy to też instalacji bez e-maila i social:
+  nie ma przełącznika wyłączającego te funkcje dla całej instalacji, a administrator tenanta może je skonfigurować w
+  dowolnej chwili. `EMAIL_ENABLED=false` wyłącza tylko pobieranie poczty.
+* Nie ma kanarka ani narzędzia do rotacji: po zmianie klucza stare wartości przestają się odczytywać (błędy
+  deszyfrowania w logu), a aplikacja startuje normalnie.
+
+#### Social: własny klucz, który nie jest 64 znakami hex
+
+Aplikacja używała wtedy SHA-256 z tej wartości. Ustaw ten skrót jako nowy `SOCIAL_TOKEN_ENCRYPTION_KEY`: klucz AES jest
+identyczny, nic nie trzeba wpisywać ponownie. Policz go z **działającego starego kontenera** (przed jego zatrzymaniem i
+przed zmianą `.env.prod`), a nie z wartości przepisanej z pliku: cudzysłowy, `$` czy komentarz w linii mogą sprawić, że
+backend dostawał inną wartość, a błędny skrót wyjdzie dopiero jako błędy deszyfrowania.
+
+```bash
+docker exec cc-backend printenv SOCIAL_TOKEN_ENCRYPTION_KEY >/dev/null \
+  && docker exec cc-backend printenv SOCIAL_TOKEN_ENCRYPTION_KEY | head -c -1 | sha256sum | cut -d' ' -f1
+```
+
+Dotychczasowa wartość nie pojawia się na ekranie ani w historii powłoki. Wypisany skrót **jest nowym kluczem**: traktuj go
+jak sekret. Brak wyniku oznacza, że kontener nie ma tej zmiennej (klucz domyślny). To nie dotyczy hasła domyślnego ani słabych,
+zgadywalnych wartości: te traktuj jak klucz domyślny.
+
+#### Instalacja, która działała na kluczu domyślnym
+
+Dotyczy każdej instalacji zrobionej według wcześniejszej wersji tej instrukcji (szablon `.env.prod` nie zawierał tych
+zmiennych). Wartości zapisane kluczem domyślnym są faktycznie jawne dla każdego, kto ma bazę lub jej kopię: wpisz je
+ponownie, a hasła, tokeny i app secret **wymień u dostawcy**. Aplikacja nie ma narzędzia do przeszyfrowania. Wykonaj
+przy wdrożeniu nowej wersji, tylko dla tego klucza (tych kluczy), który zmieniasz z domyślnego:
+
+1. Przed wdrożeniem zapisz, kogo to dotyczy (role superuser lub `BYPASSRLS`), i przygotuj nowe hasła i tokeny:
+   ```sql
+   SET row_security = off;
+   SELECT tenant_id, name, config->>'email_username' AS email_username, config->>'email_imap_host' AS imap_host,
+          config->>'email_enabled' AS email_enabled
+     FROM tenant WHERE config ? 'email_password';
+   SELECT tenant_id, integration_id, platform, page_id, display_name, webhook_status,
+          access_token_encrypted IS NOT NULL AS has_token,
+          app_secret_encrypted IS NOT NULL AS has_app_secret,
+          verify_token_encrypted IS NOT NULL AS has_verify_token
+     FROM social_integration ORDER BY tenant_id, platform;
+   ```
+2. Zatrzymaj backend (wszystkie instancje) i zrób backup bazy.
+3. Usuń wartości zapisane starym kluczem (rolą superuser lub `BYPASSRLS`; `social_integration` ma FORCE RLS, bez
+   `SET row_security = off` rola bez tych uprawnień po cichu zmieniłaby 0 wierszy). Pozostała konfiguracja skrzynek
+   zostaje, polling tych skrzynek jest wyłączany. Wierszy `social_integration` nie usuwaj: trzymają powiązanie z
+   wiadomościami.
+
+   Tylko gdy zmieniasz `EMAIL_ENCRYPTION_KEY`:
+   ```sql
+   SET row_security = off;
+   UPDATE tenant SET config = (config - 'email_password') || '{"email_enabled": false}'::jsonb
+    WHERE config ? 'email_password';
+   ```
+   Tylko gdy zmieniasz `SOCIAL_TOKEN_ENCRYPTION_KEY`:
+   ```sql
+   SET row_security = off;
+   UPDATE social_integration
+      SET access_token_encrypted = NULL, app_secret_encrypted = NULL, verify_token_encrypted = NULL,
+          token_expires_at = NULL, webhook_status = 'INACTIVE';
+   ```
+4. Ustaw nowe klucze i wdróż nową wersję (stop-all/start).
+5. Wpisz ponownie w panelu:
+   * e-mail: konfiguracja IMAP/SMTP z **nowym hasłem** (puste pole hasła nic nie przywróci) i włączoną obsługą e-mail;
+   * WhatsApp: połącz ponownie z tym samym Phone Number ID i nowym tokenem (aktualizuje istniejący wiersz);
+   * app secret i verify token webhooka: w edycji sekretów integracji (verify token taki sam jak w konsoli Meta);
+   * token Facebook/Instagram: wymiana kodu OAuth jest w tej wersji zaślepką, więc ponowne łączenie z panelu nie
+     odtworzy istniejącej integracji. App secret i verify token można ustawić jak wyżej; wysyłka z tych integracji nie
+     zadziała do czasu nowego tokenu.
+
+   Do tego czasu wysyłka i odbiór e-maili oraz wysyłka i webhooki social dla tych tenantów nie działają (webhooki mogą
+   przechodzić, jeśli ustawiony jest platformowy `*_APP_SECRET`).
+
+Backupy sprzed zmiany nadal zawierają te wartości możliwe do odszyfrowania: dlatego wymiana u dostawcy.
+
+#### Odtworzenie kopii na środowisko z innym kluczem
+
+Ustaw klucze źródła albo, jeśli sekrety źródła nie mają trafić do tego środowiska, przed pierwszym startem wykonaj oba
+bloki SQL z kroku 3.
 
 ### Kanały Redis cc:ws:* — HMAC, rotacja, ACL (BE-242, BE-249)
 
@@ -1317,6 +1424,12 @@ Wejdź na `https://TWOJA_DOMENA` i zaloguj się:
 
 ## 14. Procedura aktualizacji (re-deploy)
 
+### Wydanie wymagające kluczy e-mail i social (BE-382): przed aktualizacją
+
+Bez `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` (64 znaki hex) nowa wersja **nie wystartuje**. Zanim zbudujesz
+i wymienisz kontenery, wykonaj sekcję 8, "EMAIL_ENCRYPTION_KEY i SOCIAL_TOKEN_ENCRYPTION_KEY". Przy zmianie klucza: bez
+rolling deploy (instancje z różnymi kluczami nie odczytają nawzajem swoich wartości).
+
 ### Wydanie z szyfrowaniem sekretów MFA (BE-375, migracje V164 i V165): stop-all, potem start
 
 **Bez rolling deploy.** Stara wersja traktuje zaszyfrowaną wartość jak ziarno TOTP: od startu pierwszej nowej instancji
@@ -1650,6 +1763,7 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 - [ ] Firewall blokuje porty 5432, 6379, 5672, 9000, 8123 z zewnątrz (`ufw status`)
 - [ ] `JWT_SECRET` ma co najmniej 64 znaki losowe (`openssl rand -base64 64`)
 - [ ] `APP_ENCRYPTION_SECRET` to własny klucz (`openssl rand -base64 32`) z kopią poza serwerem
+- [ ] `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` to własne klucze (`openssl rand -hex 32`) z kopią poza serwerem
 - [ ] Wszystkie hasła w `.env.prod` są silne (min. 20 znaków, generowane losowo)
 - [ ] Plik `.env.prod` ma uprawnienia `600` (`chmod 600 .env.prod`)
 - [ ] Certyfikat SSL jest ważny i auto-odnawia się (`certbot renew --dry-run`)
@@ -1666,7 +1780,8 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 > Idealne do prezentacji dla klientów z własnego laptopa/stacji roboczej. **Nie wymaga VPS ani własnej domeny.** Działa na dynamicznym IP dzięki tunelowi ngrok.
 
 > **Demo jest wystawione publicznie.** Jeśli trafiają do niego prawdziwe dane (klienci, konta Twilio, klucze API), ustaw
-> własny `APP_ENCRYPTION_SECRET` przed pierwszym startem. Klucz domyślny, na który pozwala demo, niczego nie chroni.
+> własne `APP_ENCRYPTION_SECRET`, `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` przed pierwszym startem. Klucze
+> domyślne, na które pozwala demo, niczego nie chronią.
 
 ---
 
@@ -2104,6 +2219,12 @@ JWT_REFRESH_EXPIRATION_MS=604800000
 # Demo działa też bez tej zmiennej (docker-compose.local-demo.yml przepuszcza klucz domyślny), ale wtedy sekrety nie są
 # chronione. Ustaw przed PIERWSZYM startem: późniejsza zmiana klucza blokuje start (sekcja 8, APP_ENCRYPTION_SECRET).
 APP_ENCRYPTION_SECRET=<wynik: openssl rand -base64 32>
+
+# ── Hasła e-mail i tokeny social (po 64 znaki hex: openssl rand -hex 32) ───
+# Demo działa też bez nich (jak wyżej). Ustaw przed skonfigurowaniem prawdziwej skrzynki lub konta social; późniejsza
+# zmiana wymaga ponownego wpisania haseł i tokenów (sekcja 8, EMAIL_ENCRYPTION_KEY). Nie wpisuj pustych ani przykładowych.
+# EMAIL_ENCRYPTION_KEY=
+# SOCIAL_TOKEN_ENCRYPTION_KEY=
 
 # ── MinIO / S3 ───────────────────────────────────────────────
 S3_ENDPOINT=http://minio:9000

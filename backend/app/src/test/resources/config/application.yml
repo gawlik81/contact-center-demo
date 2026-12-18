@@ -1,5 +1,10 @@
 # Loaded by every Spring Boot test context on top of application.yml (BE-375): the encryption key of the tests,
 # JpaTestContext.TEST_ENCRYPTION_SECRET. The prod profile refuses to start with the public default of application.yml.
+# BE-382: the same for the e-mail and social keys (64 hex characters).
+email:
+  encryption-key: 101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f
+social:
+  token-encryption-key: 303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f
 app:
   encryption:
     secret: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

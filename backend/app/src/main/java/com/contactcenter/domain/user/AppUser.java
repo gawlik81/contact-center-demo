@@ -1,5 +1,6 @@
 package com.contactcenter.domain.user;
 
+import com.contactcenter.infrastructure.persistence.converter.MfaSecretConverter;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -95,8 +96,14 @@ public class AppUser {
      * TOTP secret zakodowany w Base32.
      * NULL gdy MFA nie zostało skonfigurowane przez użytkownika.
      * Długość 32 znaki (160 bitów = 20 bajtów w Base32).
+     *
+     * <p>BE-375: the column (V164, {@code VARCHAR(255)}) and SQL bind parameters hold only ciphertext.
+     * <strong>The attribute of a loaded entity is the stored value, not the seed</strong>: decrypt it with
+     * {@link MfaSecretConverter#reveal(String)} where the seed is verified. A plaintext seed assigned here is encrypted
+     * on write.
      */
-    @Column(name = "mfa_secret", length = 32)
+    @Convert(converter = MfaSecretConverter.class)
+    @Column(name = "mfa_secret", length = 255)
     private String mfaSecret;
 
     @Column(name = "password_reset_required", nullable = false)

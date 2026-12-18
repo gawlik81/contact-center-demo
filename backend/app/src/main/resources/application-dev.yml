@@ -146,8 +146,8 @@ logging:
     org.springframework.security: DEBUG
     org.flywaydb: DEBUG
     org.hibernate.SQL: DEBUG
-    # WARNING (BE-334): bind TRACE logs raw values of plain columns (app_user.mfa_secret, password_hash,
-    # refresh token hash); only @Convert(EncryptedStringConverter) columns are bound as ciphertext. Dev only.
+    # WARNING (BE-334): bind TRACE logs raw values of plain columns (app_user.password_hash,
+    # refresh token hash); only columns with an encrypting @Convert are bound as ciphertext. Dev only.
     org.hibernate.orm.jdbc.bind: TRACE
     org.springframework.amqp: DEBUG
     # BE-344: at DEBUG the listener adapter prints the whole payload (IVR variables = customer data)

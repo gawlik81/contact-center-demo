@@ -3,7 +3,9 @@ package com.contactcenter.security;
 import com.contactcenter.app.ContactCenterApplication;
 import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.domain.audit.AuditLogService;
+import com.contactcenter.infrastructure.persistence.converter.MfaSecretConverter;
 import com.contactcenter.support.ClickHouseTestContainer;
+import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.contactcenter.support.RabbitMqTestContainer;
 import com.contactcenter.support.RedisTestContainer;
@@ -506,7 +508,34 @@ class MfaResetE2ETest {
         assertThat(name.status()).as("body " + name.body()).isEqualTo(200);
         assertThat(name.body().path("firstName").asText()).isEqualTo("Anna");
         assertThat(name.body().path("mfaEnabled").asBoolean()).isTrue();
-        assertThat(dbMfaSecret(target)).isEqualTo(target.mfaSecret());
+        // the entity was saved, so the seed is now stored encrypted (BE-375) - the same seed
+        assertThat(new MfaSecretConverter(JpaTestContext.TEST_ENCRYPTION_SECRET)
+                .reveal(dbMfaSecret(target))).isEqualTo(target.mfaSecret())
+                .isNotEqualTo(dbMfaSecret(target));
+    }
+
+    @Test
+    @DisplayName("BE-375: uszkodzony sekret psuje tylko weryfikację TOTP tego konta; lista, login i reset działają")
+    void damagedSecretAffectsOnlyTotpVerification() {
+        UUID t = newTenant();
+        Account admin = account("ADMIN", t, false);
+        Account target = account("AGENT", t, true);
+        String damaged = "A".repeat(80);
+        JDBC.update("UPDATE app_user SET mfa_secret = ? WHERE user_id = ?", damaged, target.id());
+        String token = fullToken(admin);
+
+        Resp pending = login(target);
+        Resp verify = call("POST", "/api/auth/mfa/verify", pending.text("accessToken"),
+                java.util.Map.of("code", "000000"));
+        assertThat(verify.status()).as("body " + verify.body()).isEqualTo(409);
+        assertThat(call("GET", "/api/users", token, null).status()).isEqualTo(200);
+        Resp name = call("PATCH", "/api/users/" + target.id(), token, java.util.Map.of("firstName", "Anna"));
+        assertThat(name.status()).as("body " + name.body()).isEqualTo(200);
+        assertThat(dbMfaSecret(target)).isEqualTo(damaged);
+
+        Resp reset = call("POST", "/api/auth/mfa/reset/" + target.id(), token, null);
+        assertThat(reset.status()).as("body " + reset.body()).isEqualTo(204);
+        assertThat(dbMfaSecret(target)).isNull();
     }
 
     // ------------------------------------------------------------------ GET /api/users/me, lists, setup

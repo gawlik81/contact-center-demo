@@ -9183,3 +9183,73 @@ _None identified._
 
 ### Summary
 4/5 — zmiana bezpieczna i poprawnie ograniczona do mappera AMQP; do poprawy opis przyczyny (prawdziwy drut nie byl double/E9) oraz fixture z prawdziwa postacia drutu, bo obecne "legacy" sa znormalizowane przez `readTree`.
+
+## Review: BE-375 (szyfrowanie `app_user.mfa_secret`: MfaSecretConverter, MfaSecretEncryptionBackfill, testy) — 2026-12-18
+
+Zakres: niezacommitowane zmiany w worktree `be375`. Testy celowane (`MfaSecretConverterTest`, `MfaSecretEncryptionMigrationIntegrationTest`, `HibernateDebugLogAppUserSecretsIntegrationTest`, `EntityVersionDefaultsTest`) przechodza. E2E MFA i pelnego `mvn verify` nie uruchamialem.
+
+### 🐛 Bugs / Critical Issues
+- **[B1, High] `MfaSecretEncryptionBackfill.java:133` — jeden uszkodzony rekord moze zablokowac start calej platformy.** `unreadable.size() == ciphertextRows.size()` jest prawda takze dla 1 z 1 (instalacja z jednym kontem MFA, np. tylko SUPER_ADMIN, albo stan tuz po resetach). Komunikat mowi wtedy blednie o zlym kluczu. `singleDamagedValueIsReportedNotOverwritten` przechodzi tylko dlatego, ze obok sa poprawne szyfrogramy. Poprawka: kanarek niezalezny od liczby kont (np. tabela z zaszyfrowana stala zapisana przy pierwszym starcie) albo co najmniej jawny przelacznik awaryjny i komunikat wymieniajacy obie przyczyny oraz userId.
+- **[B2, High] `MfaSecretConverter.java:45` — blad deszyfrowania jednego wiersza wywraca kazde ladowanie encji, nie tylko MFA.** Encje `AppUser` czytaja tez zapytania listujace (`AppUserRepository.java:206`, `:325` — w tym `findAvailableAgents` uzywane przez routing). Jeden zly wiersz moze wiec zatrzymac routing i liste uzytkownikow calego tenanta, a admin MFA reset tez nie dziala (naprawa tylko SQL). Przed BE-375 zadna wartosc w kolumnie nie mogla tego spowodowac. Sugestia: atrybut trzyma wartosc z kolumny, deszyfrowanie dopiero w `AuthServiceImpl.verifyMfa` (jedyny konsument ziarna); wtedy blad dotyka jednego konta i reset dziala. Nie zwracac `null` z konwertera — kolejny `save` nadpisalby szyfrogram NULL-em.
+
+### ⚠️ Security Concerns
+- **[S1, High] `application.yml:486` — publiczny domyslny `APP_ENCRYPTION_SECRET` (32 zera), `application-prod.yml` go nie nadpisuje, a `DEPLOYMENT.md` (sekcja 8, szablon `.env.prod`) w ogole nie wymienia tej zmiennej.** Wdrozenie wedlug dokumentu szyfruje ziarna kluczem publicznym (ochrona at-rest pozorna). Gorzej: po pierwszym starcie ustawienie prawdziwego klucza konczy sie bledem startu (B1/detekcja klucza), a narzedzia do rotacji brak. Tak, ticket powinien robic fail-fast na profilu `prod` (brak zmiennej lub klucz domyslny), PRZED pierwszym zapisem backfillu, oraz dodac zmienna do `DEPLOYMENT.md`. Uwaga: instalacje dzialajace juz na kluczu domyslnym maja nim zaszyfrowane sekrety Twilio/AI/voicebot — przed wlaczeniem fail-fast potrzebna procedura (ponowne wpisanie sekretow albo re-encrypt); warto, by komunikat bledu to mowil.
+- **[S2, Medium] `MfaSecretEncryptionBackfill.java:85,121` — detekcja zlego klucza nie dziala przy pierwszym starcie (zero szyfrogramow) i przy czesciowym rozjechaniu.** Zly klucz przy pierwszym starcie szyfruje wszystkie ziarna (odwracalne tylko, jesli ten klucz sie zachowa). Dwie instancje z roznymi kluczami daja mieszanke i tylko ERROR w logu. Kanarek z B1 (mozna tez probowac odszyfrowac istniejace sekrety z innych tabel) zamyka oba przypadki.
+- **[S3, Low] `MfaSecretConverter.java:45`** — galaz legacy przyjmuje jawne ziarno na zawsze; zalozyc ticket na jej usuniecie po wdrozeniu. GCM bez AAD (szyfrogram mozna przeniesc miedzy wierszami) — akceptowalne, do odnotowania.
+
+### 🏗️ Architecture / Pattern Violations
+- **[A1, High, wdrozenie] Brak opisu niezgodnosci wstecznej.** Stara wersja aplikacji czyta szyfrogram jako ziarno: przy rolling deploy kazda nieprzelaczona instancja odrzuca kody MFA (i zuzywa limit prob z BE-347), a rollback aplikacji blokuje wszystkich uzytkownikow MFA (w tym SUPER_ADMIN). Odczyt dwutorowy chroni tylko kierunek stara->nowa. Poprawka: w `DEPLOYMENT.md` (sekcje 14 i 23) wymagac wdrozenia stop-all/start i opisac, ze rollback wymaga odszyfrowania lub resetu MFA; alternatywnie dwa wydania (najpierw czytnik, potem backfill).
+
+### 🔧 Improvements & Suggestions
+- **[T1, Medium] Brak testu, ze backfill uruchamia sie przy starcie.** Testy wolaja `encryptLegacySecrets()` bezposrednio lub przez refleksje; usuniecie `implements SmartInitializingSingleton` niczego nie wywroci. Dodac test kontekstu: jawne ziarno w bazie -> start -> szyfrogram; oraz zly klucz -> start pada.
+- **[T2, Medium] `MfaSecretEncryptionMigrationIntegrationTest.java:166` jest pozorny (ocena z analizy kodu, bez mutacji).** Ostatni `set_config` ustawia poprawny UUID (`NO_TENANT`), a `count(*) WHERE role='SUPER_ADMIN'` jest widoczny przy kazdym poprawnym UUID, wiec test przechodzi bez `evict`. Asercja powinna sprawdzac `current_setting('app.current_tenant_id', true)` (NULL/pusty) na wszystkich polaczeniach puli.
+- **[T3, Low]** Brak fixture: tenant SUSPENDED/usuniety, uzytkownik `is_deleted`, compare-and-set (zmiana wiersza miedzy odczytem a UPDATE), przypadek 1-z-1 z B1. Kod te wiersze obejmuje, ale nic tego nie pilnuje.
+- **[T4, Low] `JpaTestContext`** — klucz testowy rowny domyslnemu z `application.yml` sprawia, ze testy nie odroznia konwertera z kluczem z konfiguracji od klucza domyslnego; po dodaniu fail-fast (S1) sprawdzic testy na profilu prod.
+- **[I1, Low] `MfaSecretEncryptionBackfill.java`** — log "the rest changed concurrently" zaklada przyczyne; po petli warto ponownie policzyc jawne wartosci. Backfill zmienia `updated_at` (trigger) wszystkich kont MFA. Zalozenie bezposredniego polaczenia z baza (session `set_config`; PgBouncer w trybie transaction by je zlamal).
+
+### ✅ Positive Observations
+- Start: `SmartInitializingSingleton` biegnie po Flyway, przed `SmartLifecycle` (web server, listenery) i schedulerami; wyjatek zrywa start.
+- Pokrycie wierszy pelne: wszyscy tenanci bez filtra statusu (`tenant` bez RLS), uzytkownicy soft-deleted/nieaktywni i SUPER_ADMIN (`tenant_id IS NULL`).
+- Compare-and-set chroni przed podwojnym szyfrowaniem i cofnieciem resetu MFA; `@Version` nie jest potrzebny (wartosc domenowa sie nie zmienia, pozniejszy `save` zaszyfruje ja ponownie).
+- Heurystyka dlugosci jest bezpieczna: jedyne ziarno ma 32 znaki (`MfaService.java:58`), najkrotszy szyfrogram 40.
+- Eviction polaczenia w `finally`; klucz nie trafia do bazy; logi zawieraja tylko liczby i userId; `AuditAspect` i `@ToString` wykluczaja ziarno.
+
+### Summary
+⭐⭐⭐ (3/5) — rdzen mechanizmu poprawny, ale przed merge: S1 (fail-fast + DEPLOYMENT), B1, A1 (opis wdrozenia/rollback) i T1; B2 co najmniej jako swiadoma decyzja lub ticket.
+
+## Re-review: BE-375 (poprawki po review) — 2026-12-18
+
+Ocena z lektury kodu, migracji i testow; `mvn` nie uruchamialem (trwa pelny `mvn verify`, wyniku nie znam). SQL z `DEPLOYMENT.md` sprawdzony ze schematem, nie wykonany.
+
+### Status poprzednich uwag
+- B1 (1 uszkodzony rekord blokuje start): **zamkniete** (kanarek; `onlyEncryptedValueDamaged`).
+- B2 (blad deszyfrowania wywraca ladowanie encji): **zamkniete** (konwerter przepuszcza wartosc, `reveal` tylko w `MfaService`; E2E `damagedSecretAffectsOnlyTotpVerification`).
+- S1 (klucz domyslny na prod): **zamkniete** (`EncryptionSecretGuard`, przed Flyway; zmienna w `DEPLOYMENT.md`).
+- S2 (zly klucz przy pierwszym starcie): **czesciowo** — patrz N2.
+- A1 (kompatybilnosc wsteczna): **zamkniete** (stop-all i rollback opisane; uwaga N1 do SQL).
+- T1-T4, I1: **zamkniete** (test startu w pelnym kontekscie, test puli sprawdza `current_setting` na obu polaczeniach, fixture'y, klucz testowy rozny od domyslnego).
+
+### 🐛 Bugs / Critical Issues
+- **[N1, Medium] `DEPLOYMENT.md` (sekcja 8 krok 3, sekcja 14 krok 4, sekcja 23 opcja 3) — SQL moze po cichu nic nie zrobic.** Cztery tabele konfiguracji i `app_user` maja FORCE RLS z `current_setting(..., TRUE)`. Rola bez superuser/BYPASSRLS (takze wlasciciel) dostaje bez bledu `DELETE 0`; `count(*) ... <= 32` zwraca pozorne 0; `UPDATE app_user` wylacza MFA tylko SUPER_ADMIN (galaz `tenant_id IS NULL`). Opis "rola wlasciciela, ktora widzi wszystkich tenantow" tego nie zabezpiecza. Poprawka: na poczatku kazdego bloku `SET row_security = off;` — PostgreSQL zglosi wtedy blad zamiast filtrowac.
+
+Poza tym SQL zgadza sie ze schematem: nazwy kolumn poprawne, `api_key_encrypted`/`webhook_secret_encrypted`/`installation_config` sa nullable, `enabled = false` spelnia `chk_tvc_enabled_requires_complete`, `DELETE` z twilio/ai nie narusza FK, lista tabel z kluczem jest kompletna.
+
+### ⚠️ Security Concerns
+- **[N2, Low-Medium] `MfaSecretEncryptionBackfill.verifyKey` — pierwszy start ze zlym (niedomyslnym) kluczem** i bez szyfrogramow MFA zapisuje kanarek i szyfruje wszystkie ziarna tym kluczem, nawet gdy Twilio/AI/voicebot sa zaszyfrowane innym. Po przywroceniu wlasciwego klucza start pada; wyjscie: usunac kanarek i wyzerowac MFA (albo zachowac zly klucz). Wystarczy opisac w `DEPLOYMENT.md`; alternatywnie sondowac istniejace sekrety innych tabel.
+- **[N3, Low]** `APP_ENCRYPTION_ALLOW_DEFAULT_KEY=true` jest tylko w `docker-compose.local-demo.yml` (i jego kopii w `DEPLOYMENT.md` czesc C); produkcyjny compose (sekcja 7) go nie ma. Czesc C wystawia jednak demo publicznie przez ngrok — warto tam napisac, ze z prawdziwymi danymi wymagany jest wlasny klucz.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Guard dziala przy kazdej kombinacji zawierajacej `prod`; obraz Dockera wymusza `-Dspring.profiles.active=prod`. Profil o innej nazwie (np. `production`) nie jest chroniony, ale nie laduje tez `application-prod.yml`.
+
+### 🔧 Improvements & Suggestions
+- **[N4, Low] `login.component.ts:300-306`** — 409 trafia w ogolne `auth.errors.mfaFailed`, wiec komunikat "popros administratora o reset MFA" nie dociera do uzytkownika. Kazda proba zuzywa tez limit 5/15 min. Osobny ticket FE (kod bledu + tlumaczenie). Sciezka 409 poza tym poprawna; przy `mfa_enabled=false` nowy setup nadpisuje uszkodzona wartosc.
+- **[N5, Low] `DEPLOYMENT.md` sekcja 8** — `UPDATE tenant_plugin_installation SET installation_config = NULL` zostawia pluginy wlaczone bez konfiguracji (dodac `enabled = false`); `DELETE FROM tenant_twilio_config` usuwa tez pola niesekretne (m.in. numer telefonu, TwiML App SID) — w kroku 1 nakazac ich zapisanie.
+- **[N6, Low]** Brak opisu odtworzenia kopii na srodowisko z innym kluczem (kanarek blokuje start: usunac wiersz i wyczyscic sekrety).
+
+### ✅ Positive Observations
+- Guard jako `BeanFactoryPostProcessor` z testem na prawdziwej aplikacji; porownuje dokladnie te 32 bajty, ktorych uzywa konwerter, i nie przenosi fragmentu sekretu w wyjatku.
+- Kanarek: `ON CONFLICT DO NOTHING` + ponowny odczyt poprawnie rozstrzyga rownolegly pierwszy start, takze z roznymi kluczami.
+- Zapis zaladowanej encji nie zmienia ani nie szyfruje ponownie wartosci; pokryte testem.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — **APPROVE po poprawce N1** (tylko dokumentacja, przed wdrozeniem i najlepiej przed merge) i po zielonym `mvn verify`; reszta to drobne follow-upy.

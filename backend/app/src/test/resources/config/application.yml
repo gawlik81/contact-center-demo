@@ -1,0 +1,5 @@
+# Loaded by every Spring Boot test context on top of application.yml (BE-375): the encryption key of the tests,
+# JpaTestContext.TEST_ENCRYPTION_SECRET. The prod profile refuses to start with the public default of application.yml.
+app:
+  encryption:
+    secret: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

@@ -54,3 +54,4 @@
 - [BE-273/BE-199 review](project_be273_be199_review.md) — 4.5/5 (2026-12-17): RECORDING_URL_REQUESTED still logs EML presigned URL
 - [FE-186/FE-162 review](project_fe186_fe162_review.md) — 4/5 (2026-12-17): ACW revive branch risks draft loss; no same-contactId re-offer in BE
 - [BE-235 agents topic review](project_be235_agents_topic_review.md) — BE 3.5/5, FE 4.5/5 (2026-12-17): stale FE bundle WS_FORBIDDEN on deploy, 1+N queue fan-out
+- [BE-375 MFA secret encryption review](project_be375_review.md) — 3/5, re-review 4/5 (2026-12-18): open RLS silent no-op in DEPLOYMENT SQL

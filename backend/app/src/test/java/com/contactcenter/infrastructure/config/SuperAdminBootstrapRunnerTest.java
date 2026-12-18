@@ -84,6 +84,30 @@ class SuperAdminBootstrapRunnerTest {
 
             verify(userService, never()).createSuperAdminBootstrap(anyString(), anyString());
         }
+
+        @Test
+        @DisplayName("BE-182: inna instancja utworzyła konto w tym samym czasie – start się nie wywraca")
+        void concurrentBootstrap_isNotAnError() throws Exception {
+            when(userService.existsSuperAdmin()).thenReturn(false, true);
+            when(environment.matchesProfiles("dev")).thenReturn(true);
+            when(userService.createSuperAdminBootstrap(anyString(), anyString()))
+                    .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uq_super_admin_email"));
+
+            runner.run(null);
+
+            verify(userService).createSuperAdminBootstrap(anyString(), anyString());
+        }
+
+        @Test
+        @DisplayName("BE-182: naruszenie ograniczenia, gdy konta nadal nie ma, przerywa start")
+        void integrityViolationWithoutSuperAdmin_isRethrown() {
+            when(userService.existsSuperAdmin()).thenReturn(false);
+            when(environment.matchesProfiles("dev")).thenReturn(true);
+            var violation = new org.springframework.dao.DataIntegrityViolationException("other constraint");
+            when(userService.createSuperAdminBootstrap(anyString(), anyString())).thenThrow(violation);
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> runner.run(null)).isSameAs(violation);
+        }
     }
 
     @Nested

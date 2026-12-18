@@ -9315,3 +9315,35 @@ Testy: `EncryptionSecretGuardTest` 20/20, `SocialTokenKeyConversionTest` 1/1, `F
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — APPROVE; uwagi Low można domknąć przed commitem, żadna nie blokuje.
+
+---
+
+## Review: BE-182 (komenda `migrate`, `DB_MIGRATE_ON_START`) — 2026-12-18
+
+Zakres: niezacommitowane zmiany w worktree `be182`. Werdykt: **REQUEST CHANGES** (H1; poprawka mała).
+
+### Bugs / Critical Issues
+- **[High — `DatabaseMigrationCommand.run`, `06-database.md` 1.5, komunikat w `SchemaVersionCheck:46`]** `java -jar app.jar migrate` bez jawnego profilu działa na domyślnym `dev`: dokłada `classpath:db/seed` i zapisuje `V999__dev_seed.sql` (konta ADMIN/SUPERVISOR/AGENT z hasłem `Test@12345`), kończąc kodem 0. Potwierdzone na spakowanym JAR-ze i pustej bazie z samymi `DB_URL/DB_USERNAME/DB_PASSWORD`. Dokumentacja i komunikat odmowy startu każą uruchomić dokładnie tę komendę i nie wspominają o profilu. Na bazie produkcyjnej skutek jest trwały: po `999` w historii następne migracje (`V166+`) są „ignored”, więc instancja prod i job nie przejdą walidacji. Obraz Dockera jest bezpieczny (`-Dspring.profiles.active=prod` w ENTRYPOINT). Poprawka: komenda odmawia działania (kod 1), gdy nie ma jawnie aktywnego profilu (np. listener `ApplicationEnvironmentPreparedEvent`); dopisać `SPRING_PROFILES_ACTIVE=prod` w dokumentacji; dodać test procesu bez profilu. `spring.profiles.default` w default properties nie pomoże, bo `application.yml` ma wyższy priorytet.
+- **[Medium — `DEPLOYMENT.md` sekcja 14]** Po ustawieniu `DB_MIGRATE_ON_START=false` standardowa procedura aktualizacji (kroki 1–5 poniżej nowej sekcji, `up -d` bez `migrate`) podmienia backend na wersję, która odmawia startu i wpada w pętlę restartów, a stary kontener już nie istnieje. Nowy blok nie ma też `git pull` ani `frontend nginx`. Wpleść krok `run --rm --no-deps backend migrate` (z `&&`) w procedurę numerowaną z warunkiem „gdy flaga = false”; dopisać to samo w rollbacku 23.1 nie trzeba (nowszy schemat jest akceptowany).
+
+### Security Concerns
+- **[Low — `06-database.md` 1.5]** Zdanie „aplikacja potrzebuje wtedy tylko SELECT” zakłada, że instancja nie dostaje `SPRING_FLYWAY_USER/PASSWORD`. Udokumentowana komenda compose korzysta z tego samego `env_file: .env.prod`, więc rola z DDL i `BYPASSRLS` trafiłaby też do działającej aplikacji. Opisać przekazanie ich tylko jobowi (`run -e ...` lub osobny plik).
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Improvements & Suggestions
+- **[Low — `ContactCenterApplication.main`]** Literówka (`migrat`, `--migrate`) startuje całą aplikację; w jobie lub `compose run` to druga, pełna instancja ze schedulerami, która się nie kończy. Rozważyć odrzucanie nieznanych argumentów pozycyjnych.
+- **[Low — `SchemaVersionCheck`]** Nieudana migracja z wersją „future” jest akceptowana (sprawdzone), a log mówi „Schema matches this build”, bo licznik obejmuje tylko `FUTURE_SUCCESS`. Liczyć też `FUTURE_FAILED` i ostrzegać.
+- **[Low — testy]** Brak testów dla luki poniżej maksimum, brakującej zastosowanej migracji i `success=false` (zachowanie sprawdziłem osobną sondą: wszystkie trzy są odrzucane). `concurrentBootstrap_isNotAnError` rzuca wyjątek z mocka; tłumaczenie naruszenia `uq_super_admin_email` przy commit nie ma testu integracyjnego.
+
+### Positive Observations
+- Zachowanie domyślne bez zmian: obie dawne strategie wołały tylko `migrate()`, profile bez strategii miały to samo z Boota; `clean` nie jest wywoływany w żadnej ścieżce, `clean-disabled: true` zostaje.
+- Sprawdzenie schematu działa w `FlywayMigrationStrategy`, więc przed JPA; na pustej bazie niczego nie tworzy.
+- Komenda działa ze spakowanego JAR-a (skan `nested:` na profilu prod: 164 migracje, kod 0, 0 wierszy w `app_user`). ENTRYPOINT w formie exec dopina argumenty, więc `run backend migrate` i `docker run <obraz> migrate` je przekażą (obrazu nie budowałem).
+- `spring.flyway.lock-retry-count` istnieje w Boot 4.0.10; `docker-compose.prod.yml` jest opisany w `DEPLOYMENT.md` 7.5 (nie ma go w repo), usługa nazywa się `backend`, `run` nie koliduje z `container_name`.
+
+Testy celowane (JDK 25): `DatabaseMigrationCommandTest` 9/9, `SuperAdminBootstrapRunnerTest` 7/7. `mvn verify` nie był uruchamiany.
+
+### Summary
+3,5/5 — projekt i testy dobre, ale udokumentowana komenda bez profilu potrafi zasiać dane deweloperskie w docelowej bazie.

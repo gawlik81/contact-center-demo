@@ -73,6 +73,82 @@ wykonuje się **ręcznie przez psql** na tabeli `flyway_schema_history` – tak 
 udokumentowano dla `V070` (ręczny `INSERT` z poprawnym checksumem CRC32). To wyjątek,
 nie standardowa praktyka – domyślnie zawsze wystarcza nowy plik `Vxxx__fix_*.sql`.
 
+### 1.5 Zasady migracji przy rolling deploy i wielu instancjach (BE-182)
+
+#### Kto migruje
+
+| Tryb | Ustawienie | Zachowanie |
+|---|---|---|
+| Start migruje (domyślny, local-demo) | `DB_MIGRATE_ON_START=true` | Każda instancja woła `migrate()`; blokada Flyway szereguje je. |
+| Osobny job (zalecany przy > 1 instancji) | `DB_MIGRATE_ON_START=false` | Najpierw `java -jar app.jar migrate` (kod wyjścia 0 albo 1), potem instancje. Instancja tylko sprawdza schemat. |
+
+**Job `migrate`** uruchamia wyłącznie Flyway z konfiguracją profilu (bez serwera WWW, schedulerów, listenerów
+i zadań startowych). **Wymaga jawnie aktywnego profilu**: `SPRING_PROFILES_ACTIVE=prod` (albo
+`--spring.profiles.active=prod`); bez niego kończy się kodem 1 i niczego nie rusza, bo domyślny profil `dev` dokłada
+seed deweloperski (konta ze znanym hasłem). Obraz Dockera ustawia `prod` sam; przy `java -jar` ustaw zmienną:
+
+```bash
+SPRING_PROFILES_ACTIVE=prod java -jar app.jar migrate   # lokalnie na bazie dev: SPRING_PROFILES_ACTIVE=dev
+```
+
+Poza `migrate` i opcjami `--klucz=wartość` aplikacja nie przyjmuje argumentów: literówka (`migrat`, `--migrate`) kończy
+proces kodem 1 zamiast uruchomić całą aplikację. Job potrzebuje tylko bazy: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, opcjonalnie
+`SPRING_FLYWAY_URL`, `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD`. Nie potrzebuje Redis, RabbitMQ, ClickHouse ani
+sekretów aplikacji. Jest idempotentny: po błędzie (np. `lock_timeout`) można go powtórzyć.
+
+**Instancja z `DB_MIGRATE_ON_START=false`** niczego w schemacie nie zmienia i:
+
+* **odmawia startu**, gdy schemat jest starszy niż jej migracje (także pusta baza), gdy zmieniła się suma kontrolna,
+  gdy migracja (także nowsza niż znane tej wersji) jest oznaczona jako nieudana albo gdy brakuje jej migracji z numerem niższym niż najwyższy, który zna;
+* **startuje z ostrzeżeniem**, gdy schemat jest **nowszy** (wersje powyżej najwyższej znanej). To normalny stan
+  starej instancji w trakcie rolling deploy i po rollbacku aplikacji. Tak samo zachowuje się tryb domyślny
+  (Flyway ignoruje migracje „future”).
+
+Wynikają z tego dwie reguły: nowa migracja ma zawsze numer wyższy od wszystkich wydanych (hotfix też) i nie
+używamy migracji powtarzalnych `R__` (ich zmiana zablokowałaby restart starej instancji).
+
+#### Połączenie i rola migracyjna
+
+* Migracje idą **bezpośrednio do PostgreSQL**, nigdy przez pooler w trybie transaction (PgBouncer): ustaw
+  `SPRING_FLYWAY_URL`.
+* Rola migracyjna (`SPRING_FLYWAY_USER`) może być inna niż aplikacyjna. Musi być właścicielem obiektów schematu,
+  mieć `CREATEROLE` (świeża baza, `V012`) i **`BYPASSRLS`** (tabele mają `FORCE ROW LEVEL SECURITY`; bez tego
+  migracja danych po cichu zmieni 0 wierszy). Aplikacja potrzebuje wtedy tylko `SELECT` na
+  `flyway_schema_history`. Dane tej roli dostaje **tylko job**, nie działająca aplikacja: trzymaj je poza
+  `.env.prod` (`DEPLOYMENT.md`, sekcja 14). Podział ról na produkcji: BE-148.
+
+#### Expand / deploy / contract
+
+Po migracji, a przed zakończeniem wdrożenia, **stara wersja działa na nowym schemacie**. Dlatego:
+
+1. **Expand** (wydanie N): tylko zmiany zgodne wstecz. Nowe tabele, kolumny `NULL` lub z `DEFAULT`, indeksy.
+   Kod N czyta stare i nowe, pisze tak, żeby N-1 nadal rozumiało dane.
+2. **Deploy**: wszystkie instancje na N. Uzupełnienie danych (backfill) partiami, powtarzalne.
+3. **Contract** (najwcześniej wydanie N+1, po wycofaniu N-1 z planu rollbacku): `DROP`, `NOT NULL`, zawężenie typu,
+   usunięcie starych funkcji i uprawnień.
+
+W jednym wydaniu **nie wolno**: usuwać ani zmieniać nazwy tabeli/kolumny/funkcji używanej przez N-1, zmieniać typu
+na niezgodny (Hibernate `ddl-auto: validate` wywróci restart N-1), dodawać `NOT NULL` bez `DEFAULT` ani
+ograniczenia, którego zapisy N-1 nie spełniają, zmieniać znaczenia lub formatu istniejących wartości, zaostrzać
+polityk RLS tak, że N-1 traci dostęp.
+
+#### Blokady i długie migracje
+
+* Każdy DDL na istniejącej tabeli zaczyna od `SET LOCAL lock_timeout = '10s';`: lepiej przerwać job i powtórzyć go,
+  niż kolejkować ruch za blokadą `ACCESS EXCLUSIVE`. `lock_timeout` nie czyni zmiany zgodną wstecz.
+* `CREATE INDEX CONCURRENTLY` wymaga `executeInTransaction=false` **oraz**
+  `spring.flyway.postgresql.transactional-lock=false` (inaczej zawiesi się na blokadzie Flyway). Dziś nie używane.
+* Drugi migrator czeka na blokadę Flyway: job do 600 prób co sekundę, instancje migrujące przy starcie domyślnie 50.
+  Dłuższa migracja przy `DB_MIGRATE_ON_START=true` wywróci czekające instancje; to powód, by używać joba.
+
+#### Wyjątki: wydania „stop-all, potem start”
+
+Nie każdą zmianę da się wdrożyć krocząco. Takie wydanie musi być opisane jako wyjątek w `DEPLOYMENT.md`
+(sekcja 14) wraz z procedurą: zatrzymaj wszystkie instancje, backup, job `migrate`, start. Przykład: **BE-375**
+(szyfrowanie ziaren MFA) - stara wersja nie rozumie zaszyfrowanych wartości. Zmiany w danych robione przez
+aplikację przy starcie (backfill MFA, kanarek klucza) wykonuje instancja, nie job; zły `APP_ENCRYPTION_SECRET`
+ujawni się więc dopiero przy starcie instancji, po udanym jobie.
+
 ---
 
 ## 2. Multi-tenancy w bazie danych

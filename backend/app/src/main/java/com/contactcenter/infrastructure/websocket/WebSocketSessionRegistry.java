@@ -48,6 +48,8 @@ import java.util.concurrent.ThreadLocalRandom;
 public class WebSocketSessionRegistry {
 
     public static final String GAUGE_ACTIVE = "ws.sessions.active";
+    /** Authenticated STOMP CONNECTs (BE-183: reconnect-storm alert). */
+    public static final String METRIC_REGISTERED = "ws.sessions.registered";
     public static final String GAUGE_TOMBSTONES = "ws.sessions.tombstones";
     public static final String METRIC_TOMBSTONE_DROPPED = "ws.sessions.tombstone.dropped";
 
@@ -101,6 +103,7 @@ public class WebSocketSessionRegistry {
         this.properties = properties;
         this.meters = meters;
         this.clock = clock;
+        meters.counter(METRIC_REGISTERED); // visible at 0 from startup, so increase() sees the first connects
         // the registry is a singleton bean, so the gauge's strong reference to the map is harmless
         Gauge.builder(GAUGE_ACTIVE, bySession, Map::size)
                 .description("Authenticated WebSocket (STOMP) sessions held by this instance")
@@ -130,6 +133,7 @@ public class WebSocketSessionRegistry {
             meters.counter(METRIC_TOMBSTONE_DROPPED, "reason", "register_refused").increment();
             return null;
         }
+        meters.counter(METRIC_REGISTERED).increment();
         Instant now = clock.instant();
         Instant deadline = null;
         SessionCloseReason reason = null;

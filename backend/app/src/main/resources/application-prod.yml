@@ -144,7 +144,7 @@ management:
   prometheus:
     metrics:
       export:
-        enabled: ${PROMETHEUS_ENABLED:false}
+        enabled: ${PROMETHEUS_ENABLED:true}
 
 # =============================================================================
 # SpringDoc OpenAPI – prod: WYŁĄCZONE (nie eksponujemy API docs publicznie)

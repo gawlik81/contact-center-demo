@@ -53,6 +53,12 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- BE-183: Prometheus registry (/actuator/prometheus and the metrics-only scrape port) -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
         <!-- Bean Validation (Hibernate Validator) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

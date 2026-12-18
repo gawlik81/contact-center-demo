@@ -57,7 +57,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 38 | 0 | 14 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 53 | 0 | 29 | 0 | 82 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361 ✅) | 1 | 0 | 24 | 0 | 25 | ⬜ Nie rozpoczęty |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 11 | 0 | 8 | 0 | 19 | — |
-| **RAZEM** | | **295** | **2** | **91** | **3** | **391** | |
+| **RAZEM** | | **296** | **2** | **90** | **3** | **391** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -172,7 +172,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-180 | Parametryzacja pul wątków (`AsyncConfig`, scheduler, wtyczki) i budżet zasobów per instancja (P1; tura 80: `plugins.lifecycle.max-threads`=16 z BE-178 do potwierdzenia/nadpisania) | ⬜ Do zrobienia |
 | BE-181 | PgBouncer (transaction pooling) + budżet `max_connections`; zgodność z RLS i `set_tenant_context` (P1) | ⬜ Do zrobienia |
 | BE-182 | Flyway przy wielu instancjach: job migracji, expand/contract, test równoległego startu (P1) | ✅ Ukończone (2026-12-18; komenda `migrate`, `DB_MIGRATE_ON_START`; CR 3,5/5, poprawki bez re-review; `mvn verify` 6273 testy, 0 błędów, 2 pominięte) |
-| BE-183 | Metryki pojemności (Micrometer/Prometheus), dashboardy i alerty nasycenia pul (P1) | ⬜ Do zrobienia |
+| BE-183 | Metryki pojemności (Micrometer/Prometheus), dashboardy i alerty nasycenia pul (P1) | ✅ Ukończone (2026-12-18; gałąź `feature/capacity-metrics`; CR 4/5 APPROVE; otwarte AC: walidacja `promtool check rules`) |
 | BE-184 | Harness testów obciążeniowych (k6): 500 agentów WS+REST, baseline jednej instancji; od tury 79 także pomiar kosztu `preservePublishOrder`, przepustowości 1 wątku dispatchu fan-outu i test 5 000 sesji (ADR-14 pyt. 3) oraz pomiar kosztu GETDEL zapowiedzi audio IVR w webhooku DTMF (BE-177 N1, tura 80) (P1) | ⬜ Do zrobienia |
 | BE-185 | Testy obciążeniowe: webhooki Twilio, dialer, N instancji; bramka akceptacji pojemności (P1) | ⬜ Do zrobienia |
 | BE-186 | Voicebot (FastAPI): skalowanie poziome, współbieżność i limity CPU/GPU (P1) | ⬜ Do zrobienia |
@@ -10792,7 +10792,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Should Have (P1)
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia
+**Status:** ✅ Ukończone (2026-12-18; gałąź `feature/capacity-metrics`; jedno kryterium akceptacji niespełnione: `promtool check rules`)
 **Blokuje:** BE-184, BE-195
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert`
@@ -10802,15 +10802,15 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Zakres:** metryki: aktywne sesje WS (gauge, tag `instance`; bez tagu `tenantId` o wysokiej kardynalności — agregat per tenant tylko dla top-N lub w logach), głębokość kolejki `applicationTaskExecutor`, aktywne wątki schedulera, Hikari (active/pending/timeout — wbudowane), opóźnienie jobów `@Scheduled`, lag konsumentów RabbitMQ, liczba pominiętych przebiegów ShedLock, rozmiar mapy/Redis kluczy IVR, czas webhooków Twilio. Dashboard Grafana (JSON w repo, np. `deploy/observability/`) i reguły alertów: Hikari pending > 0 przez 1 min, kolejka executor > 80% pojemności, heap > 85%, reconnect storm WS, lag konsumenta > próg.
 
 **Kryteria akceptacji:**
-- [ ] `/actuator/prometheus` zwraca metryki; dostęp ograniczony (test bezpieczeństwa: anonimowy 401/403 na publicznym porcie)
-- [ ] Wszystkie wymienione metryki zarejestrowane (test jednostkowy `MeterRegistry`), tagi bez kardynalności `tenantId`/`agentId`
-- [ ] Plik dashboardu + plik reguł alertów w repo, zwalidowane (`promtool check rules`)
-- [ ] Dokumentacja: progi alertów i kroki reakcji (runbook link z BE-194)
-- [ ] `mvn verify -pl app` zielone
+- [x] `/actuator/prometheus` zwraca metryki; dostęp ograniczony (test bezpieczeństwa: anonimowy 401/403 na publicznym porcie) — na porcie aplikacji anonim 401, role inne niż `SUPER_ADMIN` 403; ciągłe zbieranie przez osobny port tylko z metrykami (`METRICS_SCRAPE_PORT`, domyślnie wyłączony, bez uwierzytelniania, nie publikować)
+- [x] Wszystkie wymienione metryki zarejestrowane (test jednostkowy `MeterRegistry`), tagi bez kardynalności `tenantId`/`agentId` (`CapacityMetricsTest`, `FullApplicationContextStartupTest`)
+- [ ] Plik dashboardu + plik reguł alertów w repo, zwalidowane (`promtool check rules`) — **NIESPEŁNIONE w części walidacji:** pliki są w `deploy/observability/` (`alert-rules.yml`, `grafana-dashboard.json`), ale brak śladu uruchomienia `promtool check rules` (na maszynie nie ma `promtool` ani obrazu `prom/prometheus`); dashboard nie był też importowany do Grafany, a reguły nie były ładowane do Prometheusa
+- [x] Dokumentacja: progi alertów i kroki reakcji (runbook link z BE-194) — progi i kroki reakcji w `deploy/observability/README.md`, opis konfiguracji w `DEPLOYMENT.md` §31.3; BE-194 ⬜, więc odwołanie z jego runbooków powstanie dopiero tam; progi są startowe, do korekty po BE-185
+- [x] `mvn verify -pl app` zielone (6265 testów, 0 błędów, 2 pominięte)
 
 **Ryzyka:** (R1) kardynalność metryk per tenant (50 tenantów OK, ale nie per agent); (R2) ekspozycja endpointu.
 **Nie wchodzi w zakres:** wdrożenie Prometheus/Grafana w produkcji (infrastruktura klienta), tracing rozproszony.
-**Zależności:** `Zależy od` brak; `Blokuje` BE-184, BE-195; powiązane: ARCHITECTURE.md §8 (alerty).
+**Zależności:** `Zależy od` brak; `Blokuje` BE-184, BE-195 (bloker zdjęty 2026-12-18); runbooki alertów do wykorzystania w BE-194; powiązane: ARCHITECTURE.md §8 (alerty).
 **Dopisek (tura 78):** surowe metryki do spięcia w dashboardach/alertach: `scheduler.lock.skipped{type}` (BE-173; wraz z BE-228), `ws.stomp.rejected{command,reason}` i `ws.stomp.dropped` (BE-229 ✅; alert na `reason=foreign_*` → BE-234), `ws.fanout.*` (BE-175, opcja B), `cc.ewt.stats.fallback` i metryka odrzuceń `PubSubListenerContainer` (BE-179 ✅), `dialer.call_state_lost` (log/licznik BE-173). Powiązane: BE-173 ✅, BE-179 ✅, BE-229 ✅, BE-175, BE-228, BE-234.
 
 **Dopisek (tura 82):** BE-242 ✅ zastąpił planowaną metrykę `ws.fanout.rejected{reason}` wspólną `ws.channel.signature.rejected{channel,reason}` (odstępstwo A3); BE-249 ✅ dołożył `ws.connect.rejected{code}`, `ws.channel.accept_unsigned`, metryki tombstone i sweepu. Dashboardy i alerty BE-183 MUSZĄ używać nowych nazw (alert na martwy Redis niezależny od logów: `ws.connect.rejected{code=WS_INTERNAL}`). Powiązane: BE-242 ✅, BE-249 ✅.
@@ -10818,6 +10818,13 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Dopisek (2026-12-04, BE-257 ✅):** (1) dodanie `micrometer-registry-prometheus` jest warunkiem widoczności metryk w `/actuator/prometheus` — dziś endpoint nie istnieje mimo wpisu w `application-prod.yml`; licznik `security.unauthorized{reason}` z BE-257 ✅ czeka na rejestr (po dodaniu pojawi się jako `security_unauthorized_total{reason}` bez zmian kodu; do tego czasu dostępny w `/actuator/metrics/security.unauthorized`). (2) Alerty na `reason=revoked`, `tenant_blocked`, `auth_unavailable`; NIE na `no_credentials` (szum skanerów). Powiązane: BE-257 ✅.
 
 **Dopisek (2026-12-07, po migracji z PR #103):** dokumentacja (m.in. `DEPLOYMENT.md`) opisuje `/actuator/prometheus`, a zależności `micrometer-registry-prometheus` nadal brak — rozbieżność zamknąć w tym tickecie (bez osobnego zadania na dokumentację).
+
+**Notatka wykonania (2026-12-18, gałąź `feature/capacity-metrics`):**
+- `micrometer-registry-prometheus` (`PROMETHEUS_ENABLED` domyślnie `true`), osobny listener metryk `PrometheusScrapeServer`, gauge'e zaległości RabbitMQ i kluczy IVR (`CapacityBacklogMetrics`), opóźnienie schedulera (`SchedulerLagMetrics`), licznik `ws.sessions.registered`. Reguły alertów, dashboard, przykład scrape i runbook w `deploy/observability/`. Rozbieżność dokumentacji `/actuator/prometheus` (dopisek 2026-12-07) zamknięta.
+- **Code review:** `CR-BACKEND.md`, „Review: BE-183” — 4/5 APPROVE (bez uruchamiania `mvn` przez reviewera). Uwagi Medium (wiszący klienci na porcie metryk) i Low poprawione PO review, **bez ponownego review**. Wyjątki: `promtool` (AC wyżej) i śledzony `.env.local-demo`, który nadal ma `PROMETHEUS_ENABLED=false` (na local-demo endpoint nie powstanie bez ręcznej zmiany).
+- **Release note:** `PROMETHEUS_ENABLED` domyślnie `true`; w istniejących plikach env wartość `false` trzeba zmienić przed ustawieniem `METRICS_SCRAPE_PORT` (inaczej start jest blokowany).
+- **Do zrobienia ręcznie:** `promtool check rules deploy/observability/alert-rules.yml`, import `grafana-dashboard.json` do Grafany i sprawdzenie paneli na działającym Prometheusie.
+- **Obserwacja z review spoza zakresu (bez ticketu; analiza statyczna, nieuruchomiona na bazie):** pod rolą bez SUPERUSER/BYPASSRLS uwierzytelnienie może nie działać (`V123` / `JwtAuthFilter`); compose z superuserem nie jest dotknięty. Szczegóły w CR, istotne dla EPIC-31.
 
 ### BE-184 – Harness testów obciążeniowych (k6): 500 agentów WS+REST, baseline jednej instancji
 
@@ -10846,6 +10853,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Ryzyka:** (R1) generator obciążenia sam jest wąskim gardłem (rozproszenie k6); (R2) dane syntetyczne nie odzwierciedlają rozkładu produkcyjnego.
 **Nie wchodzi w zakres:** webhooki Twilio i dialer (BE-185), strojenie (osobne tickety po wynikach).
 **Zależności:** `Zależy od` BE-183; `Blokuje` BE-185; powiązane: BE-175 ✅, BE-176 ✅, BE-171 ✅, BE-243.
+**Dopisek (2026-12-18, BE-183 ✅):** zależność od BE-183 spełniona. Metryki zbierać przez `METRICS_SCRAPE_PORT`; dashboard i progi z `deploy/observability/` nie były sprawdzone na działającym Prometheusie/Grafanie (`promtool` i import dashboardu do wykonania).
 **Dopisek (tura 80, BE-177 ✅):** do harnessu dochodzi pomiar kosztu GETDEL zapowiedzi audio (`pendingPlayAudioPrompt`) przy KAŻDYM webhooku DTMF IVR (BE-177 N1): liczba wywołań Redis/s i opóźnienie p95 webhooka przy ruchu IVR; wynik rozstrzyga, czy potrzebny jest odczyt bez usuwania lub flaga „brak zapowiedzi” w sesji. Powiązane: BE-177 ✅.
 **Dopisek (tura 79, BE-175 ✅/BE-176 ✅):** do harnessu dochodzą trzy pomiary fan-outu opisane w kryteriach (koszt `preservePublishOrder`, przepustowość 1 wątku dispatchu, 5 000 sesji). Obwiednia 5 000 sesji zależy od odpowiedzi właściciela na pytanie 3 z ADR-14 (otwarte).
 
@@ -11090,6 +11098,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Ryzyka:** (R1) dokument starzeje się szybciej niż kod — wskazanie źródła liczb (skrypt BE-185).
 **Nie wchodzi w zakres:** dokumentacja użytkownika końcowego.
 **Zależności:** `Zależy od` BE-185, BE-187; `Blokuje` brak.
+**Dopisek (2026-12-18, BE-183 ✅):** progi i kroki reakcji dla alertów są w `deploy/observability/README.md` — runbooki w `DEPLOYMENT.md` mają się do nich odwoływać.
 
 ### BE-195 – Ochrona przed „hałaśliwym sąsiadem” (noisy neighbor): limity per tenant (REST, WS, joby)
 
@@ -11113,6 +11122,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Ryzyka:** (R1) fałszywe odrzucenia legalnego ruchu (peak o 9:00); (R2) nowa kolumna/tabela limitów wymaga ticketu DB — zapisać, jeśli wybrano trwałe ustawienia.
 **Nie wchodzi w zakres:** billing/quoty komercyjne.
 **Zależności:** `Zależy od` BE-183; `Blokuje` brak.
+**Dopisek (2026-12-18, BE-183 ✅):** zależność od BE-183 spełniona. Metryki BE-183 celowo nie mają tagu `tenantId`, więc metryka odrzuceń per tenant z kryteriów wymaga własnej kontroli kardynalności.
 
 ### BE-227 – Naprawa martwego `ContactCenterApplicationIT`: test startu pełnego kontekstu (Testcontainers) jako dowód startu dev/prod
 
@@ -11356,6 +11366,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Ryzyka:** (R1) zbyt niski limit pinga uderza w legalne odnowienia obecności (ping po `visibilitychange`/`online`/`focus`, FE-164 ✅); (R2) usunięcie `/user` wymaga pewności, że żaden klient go nie używa (grep FE).
 **Nie wchodzi w zakres:** blacklista JWT (BE-233), zawężenie payloadu (BE-235).
 **Zależności:** `Zależy od` BE-229 ✅, FE-170 ✅ (pkt 4); `Blokuje` brak; powiązane: BE-183, BE-217, BE-210 ✅, BE-236.
+**Dopisek (2026-12-18, BE-183 ✅):** reguła `WebSocketForeignDestination` istnieje w `deploy/observability/alert-rules.yml` (niezwalidowana `promtool`).
 **Dopisek (tura 79):** FE-170 ✅ usunął publish `/app/agent/status` w kliencie (CR OK) — tym samym odblokowuje usunięcie tymczasowego wyjątku legacy `/app/agent/status` z allow-listy `StompDestinationAuthorizationInterceptor` (kryterium 4 jest teraz wykonalne). Status ticketu bez zmian (⬜).
 
 ### BE-236 – Stabilny natywny nagłówek `code` w ramce STOMP ERROR (kontrakt BE ↔ FE zamiast dopasowania po tekście `message`)
@@ -11585,6 +11596,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Ryzyka:** (R1) zbyt restrykcyjny ACL blokuje ShedLock/cache/Rabbit relay — przetestować pełny start na local-demo; (R2) nie edytować `.env.local-demo` (sekrety poza repo).
 **Nie wchodzi w zakres:** HMAC koperty (BE-242), gauge kolejki dispatchu (BE-243).
 **Zależności:** `Zależy od` BE-175 ✅; `Blokuje` brak; powiązane: BE-183.
+**Dopisek (2026-12-18, BE-183 ✅):** reguła `WebSocketFanoutRedisUnavailable` dla `ws.fanout.dropped{reason=redis_unavailable}` istnieje w `deploy/observability/alert-rules.yml` (niezwalidowana `promtool`); przejścia stanu `listening` do sprawdzenia w tym tickecie.
 
 ### BE-242 – HMAC-SHA256 koperty fan-outu WS z obowiązkowym sekretem na prod
 

@@ -58,3 +58,4 @@
 - [BE-378 recording audit review](project_be378_recording_audit_review.md) — 5/5 (2026-12-18): open log leaks of S3 key / Twilio URL, old audit rows unmasked
 - [BE-382 e-mail/social key guard review](project_be382_review.md) — 4/5 (2026-12-18): open Lows (key in EmailEncryption exception, runbook checks)
 - [BE-182 migrate job review](project_be182_migrate_review.md) — 3.5/5 (2026-12-18): no-profile run seeds dev data; update procedure lacks migrate step
+- [BE-183 capacity metrics review](project_be183_metrics_review.md) — 4/5 (2026-12-18): scrape-port slowloris, taskScheduler gauge untested, non-BYPASSRLS auth fails

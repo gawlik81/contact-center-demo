@@ -1666,11 +1666,11 @@ widzi; routing liczy po wyczerpaniu `routing.queue-lock.wait-ms`). `attempts{loc
 PRÓBY (pętla retry co 50 ms daje wiele prób na jeden pominięty przebieg), więc do alertu o pominiętych przebiegach
 routingu służy `skipped{type=routing}`, a dla jobów `@Scheduled` - `attempts{result=busy}` (jedna próba = jeden przebieg).
 
-*Reguły alertów (BE-183 jeszcze nie istnieje - w repo nie ma konfiguracji alertów/Prometheusa; do przeniesienia 1:1):*
+*Reguły alertów (BE-183: w `deploy/observability/alert-rules.yml`, kroki reakcji w `deploy/observability/README.md`; dwie ostatnie obejmują tylko joby ETL):*
 - `increase(scheduler_lock_attempts_total{result="error"}[5m]) > 0` - warning; `> 3` przez 10 min - critical (joby nie są wykonywane);
 - `increase(scheduler_lock_expired_total{outcome="taken_over"}[1h]) > 0` - warning: job przekroczył `lockAtMostFor` i inna instancja go powtórzyła (podnieść `lockAtMostFor` albo skrócić job);
-- `increase(scheduler_lock_attempts_total{result="busy",lock=~"EtlSyncServiceImpl_run.*"}[30m]) > 0` przy JEDNEJ replice - sygnał osieroconej blokady (przy N replikach `busy` jest normalne);
-- brak sukcesu: `increase(scheduler_lock_attempts_total{result="acquired",lock="X"}[<3 interwały joba>]) == 0` - job nie startuje na żadnej instancji.
+- `SchedulerLockBusyWithSingleReplica`: `busy` na blokadach `EtlSyncServiceImpl_*` przez 30 min przy JEDNEJ replice - sygnał osieroconej blokady (przy N replikach `busy` jest normalne);
+- `SchedulerLockNotAcquired`: blokada `EtlSyncServiceImpl_*` próbowana od startu, ale przez 30 min nikt jej nie założył (`acquired`) - job nie działa na żadnej instancji.
 
 *Dług S6 (`argMax` ClickHouse) - rozwiązany wersją ze źródła, nie `KeepAliveLockProvider`.* `ContactDwRow` i
 `CampaignDwRow` niosą `sourceUpdatedAt` (`COALESCE(updated_at, created_at)` wiersza źródłowego, już wcześniej liczone

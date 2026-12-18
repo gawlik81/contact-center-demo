@@ -99,7 +99,7 @@ class ActuatorAccessSecurityMvcTest {
     void tenantRolesAreForbidden(String role) throws Exception {
         String token = bearer(role);
         for (String path : List.of("/actuator", "/actuator/metrics", "/actuator/metrics/jvm.memory.used",
-                "/actuator/loggers", "/actuator/env", "/actuator/info")) {
+                "/actuator/loggers", "/actuator/env", "/actuator/info", "/actuator/prometheus")) {
             mockMvc.perform(get(path).header("Authorization", token)).andExpect(status().isForbidden());
         }
         mockMvc.perform(setLogLevel().header("Authorization", token)).andExpect(status().isForbidden());
@@ -109,7 +109,8 @@ class ActuatorAccessSecurityMvcTest {
     @DisplayName("SUPER_ADMIN: metrics, loggers (GET i POST), env dzialaja (endpointy naprawde istnieja)")
     void superAdminIsAllowed() throws Exception {
         String token = bearer("SUPER_ADMIN");
-        for (String path : List.of("/actuator/metrics", "/actuator/loggers", "/actuator/env")) {
+        for (String path : List.of("/actuator/metrics", "/actuator/loggers", "/actuator/env",
+                "/actuator/prometheus")) {
             mockMvc.perform(get(path).header("Authorization", token)).andExpect(status().isOk());
         }
         mockMvc.perform(setLogLevel().header("Authorization", token)).andExpect(status().isNoContent());
@@ -127,6 +128,7 @@ class ActuatorAccessSecurityMvcTest {
                         .isNotIn(401, 403));
         mockMvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
         mockMvc.perform(setLogLevel()).andExpect(status().isUnauthorized());
     }
 }

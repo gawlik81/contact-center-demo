@@ -8,6 +8,10 @@ numbers/ISO strings are coerced to strings there: the "frozen" tests feed these 
 receives them.
 
 During a rolling deploy old and new instances exchange these messages: a change here (body shape, `__TypeId__`,
-trusted-packages behaviour, number vs ISO instants) is a contract change between instances. Note that
-`AgentStatusChangedEvent.statusSince` is explicitly an ISO string (`@JsonFormat(STRING)`) while other Instants of the same
-message are numbers.
+trusted-packages behaviour, number vs ISO instants) is a contract change between instances.
+
+**BE-280:** every `Instant` is an ISO-8601 string (`WRITE_DATES_AS_TIMESTAMPS` disabled on the AMQP mapper). Before BE-280
+they were plain decimal epoch seconds (`1793787330.123456789`, no precision lost) except
+`AgentStatusChangedEvent.statusSince`; the gain is consistency with STOMP/REST/Redis. The pre-BE-280 messages are in
+`legacy-numeric/` (normalized files, see its README) and in the raw-bytes dual-read test, which feed the dual-read
+tests (consumers read both shapes during a rolling deploy and for messages already queued).

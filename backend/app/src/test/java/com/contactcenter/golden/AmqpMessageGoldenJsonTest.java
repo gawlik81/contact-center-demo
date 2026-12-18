@@ -39,6 +39,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and the way a listener's inferred parameter type is applied must stay compatible. The "frozen message" tests feed
  * the golden file (as an old instance wrote it) to the converter, the way a listener would receive it.
  *
+ * <p>BE-280: producers write every {@code Instant} as an ISO-8601 string. Consumers keep reading BOTH shapes during a
+ * rolling deploy; {@code golden/amqp/legacy-numeric/} holds the pre-BE-280 numeric messages and the "dual-read" tests
+ * below require the same result for the numeric and the ISO form.
+ *
  * <p>ObjectMapper: the converter is the production bean method itself ({@code new JacksonJsonMessageConverter(mapper)}
  * with its own mapper built from {@code JsonMappers.legacyBuilder()}), not the Spring Boot mapper.
  */
@@ -84,7 +88,7 @@ class AmqpMessageGoldenJsonTest {
     private static final Type OBJECT_MAP = new ParameterizedTypeReference<Map<String, Object>>() { }.getType();
 
     @Test
-    @DisplayName("agent.status.changed (AgentStatusChangedEvent): statusSince is an ISO string, timestamp a number, reason present")
+    @DisplayName("agent.status.changed (AgentStatusChangedEvent): statusSince is an ISO string, timestamp too, reason present")
     void agentStatusChangedMessage() throws IOException {
         AgentStatusChangedEvent event = new AgentStatusChangedEvent(AGENT, TENANT, UserStatus.BUSY,
                 UserStatus.AFTER_CONTACT, TS, Instant.parse("2026-11-04T10:15:30.5Z"), "PRESENCE_TIMEOUT");
@@ -117,7 +121,7 @@ class AmqpMessageGoldenJsonTest {
     }
 
     @Test
-    @DisplayName("contact.assigned (ContactAssignedEvent): Instant assignedAt as a number, queueId/strategy present")
+    @DisplayName("contact.assigned (ContactAssignedEvent): Instant assignedAt as ISO-8601, queueId/strategy present")
     void contactAssignedMessage() throws IOException {
         ContactAssignedEvent event = new ContactAssignedEvent(CONTACT, AGENT, QUEUE, TENANT, "LEAST_BUSY", TS,
                 "PHONE", "Jan Kowalski", "+48500000000", "Support PL", CUSTOMER.toString());
@@ -152,7 +156,7 @@ class AmqpMessageGoldenJsonTest {
     }
 
     @Test
-    @DisplayName("call.incoming (CallEvent): nested CustomerCliResult carries @class type ids, Instants as numbers")
+    @DisplayName("call.incoming (CallEvent): nested CustomerCliResult carries @class type ids, Instants as ISO-8601 (BE-280)")
     void callEventMessage() throws IOException {
         GoldenJson.assertMatches("amqp/call-incoming.json", publish(incomingCall()));
     }
@@ -170,5 +174,92 @@ class AmqpMessageGoldenJsonTest {
         assertThat(call.getCustomerInfo()).isEqualTo(incomingCall().getCustomerInfo());
         assertThat(call.getMetadata()).containsEntry("queueName", "Support PL");
         assertThat(call.getPluginDisplayData()).containsEntry("crmTier", "GOLD");
+    }
+
+    // ----- BE-280 dual-read: messages written by instances older than BE-280 (numeric Instants) -----
+
+    @Test
+    @DisplayName("dual-read: legacy numeric CallEvent (timestamp + nested startedAt as numbers) equals its ISO twin")
+    void dualReadCallEventNumericAndIso() throws IOException {
+        CallEvent legacy = (CallEvent) converter.fromMessage(
+                frozen("amqp/legacy-numeric/call-incoming.json", CallEvent.class));
+        CallEvent iso = (CallEvent) converter.fromMessage(frozen("amqp/call-incoming.json", CallEvent.class));
+
+        assertThat(legacy.getTimestamp()).isEqualTo(TS);
+        assertThat(legacy.getTimestamp()).isEqualTo(iso.getTimestamp());
+        assertThat(legacy.getCustomerInfo()).isEqualTo(iso.getCustomerInfo());
+        assertThat(legacy.getCustomerInfo().lastContacts().get(0).startedAt())
+                .isEqualTo(Instant.parse("2026-11-03T08:00:00.250Z"));
+    }
+
+    @Test
+    @DisplayName("dual-read: legacy numeric AgentStatusChangedEvent (numeric timestamp, ISO statusSince) equals its ISO twin")
+    void dualReadAgentStatusNumericAndIso() throws IOException {
+        AgentStatusChangedEvent legacy = (AgentStatusChangedEvent) converter.fromMessage(
+                frozen("amqp/legacy-numeric/agent-status-changed.json", AgentStatusChangedEvent.class));
+        AgentStatusChangedEvent iso = (AgentStatusChangedEvent) converter.fromMessage(
+                frozen("amqp/agent-status-changed.json", AgentStatusChangedEvent.class));
+
+        assertThat(legacy).isEqualTo(iso);
+        assertThat(legacy.timestamp()).isEqualTo(TS);
+        assertThat(legacy.statusSince()).isEqualTo(Instant.parse("2026-11-04T10:15:30.500Z"));
+    }
+
+    @Test
+    @DisplayName("dual-read: legacy numeric ContactAssignedEvent equals its ISO twin")
+    void dualReadContactAssignedNumericAndIso() throws IOException {
+        Object legacy = converter.fromMessage(
+                frozen("amqp/legacy-numeric/contact-assigned.json", ContactAssignedEvent.class));
+        Object iso = converter.fromMessage(frozen("amqp/contact-assigned.json", ContactAssignedEvent.class));
+
+        assertThat(legacy).isEqualTo(iso);
+    }
+
+    @Test
+    @DisplayName("dual-read: a legacy numeric message with statusSince absent/null is still read (minimal form)")
+    void dualReadAgentStatusMinimal() throws IOException {
+        AgentStatusChangedEvent legacy = (AgentStatusChangedEvent) converter.fromMessage(
+                frozen("amqp/legacy-numeric/agent-status-changed-minimal.json", AgentStatusChangedEvent.class));
+
+        assertThat(legacy.timestamp()).isEqualTo(TS);
+        assertThat(legacy.statusSince()).isNull();
+    }
+
+    @Test
+    @DisplayName("dual-read: RAW legacy bytes with a plain-decimal numeric Instant keep nanoseconds exactly")
+    void dualReadRawNumericBytes() throws IOException {
+        String raw = "{\"eventType\":\"CALL_INCOMING\",\"callId\":\"CA-1\",\"tenantId\":\"" + TENANT
+                + "\",\"timestamp\":1793787330.123456789,\"customerInfo\":{\"@class\":"
+                + "\"com.contactcenter.domain.customer.CustomerCliResult\",\"customerId\":\"" + CUSTOMER
+                + "\",\"firstName\":\"Jan\",\"lastName\":\"K\",\"phoneNumber\":\"+48500000000\","
+                + "\"lastContacts\":[{\"@class\":\"com.contactcenter.domain.customer.CustomerCliResult$ContactSummary\","
+                + "\"contactId\":\"" + CONTACT + "\",\"channel\":\"PHONE\",\"status\":\"COMPLETED\","
+                + "\"startedAt\":1793692800.25}]}}";
+        MessageProperties props = new MessageProperties();
+        props.setContentType("application/json");
+        props.setContentEncoding("UTF-8");
+        props.setHeader("__TypeId__", CallEvent.class.getName());
+        props.setInferredArgumentType(CallEvent.class);
+
+        CallEvent call = (CallEvent) converter.fromMessage(new Message(raw.getBytes(StandardCharsets.UTF_8), props));
+
+        assertThat(call.getTimestamp()).isEqualTo(Instant.ofEpochSecond(1793787330L, 123456789L));
+        assertThat(call.getCustomerInfo().lastContacts().get(0).startedAt())
+                .isEqualTo(Instant.ofEpochSecond(1793692800L, 250_000_000L));
+    }
+
+    @Test
+    @DisplayName("new wire form: Instants are exact ISO-8601 strings (nanoseconds kept) and round-trip")
+    void newIsoWireFormRoundTrips() throws IOException {
+        Instant nanos = Instant.parse("2026-11-04T10:15:30.123456789Z");
+        CallEvent event = CallEvent.builder().eventType(CallEvent.EventType.CALL_INCOMING).callId("CA-1")
+                .tenantId(TENANT).timestamp(nanos).build();
+        Message message = converter.toMessage(event, new MessageProperties());
+        message.getMessageProperties().setInferredArgumentType(CallEvent.class);
+
+        JsonNode body = JSON.readTree(message.getBody());
+        assertThat(body.get("timestamp").isString()).isTrue();
+        assertThat(body.get("timestamp").asString()).isEqualTo("2026-11-04T10:15:30.123456789Z");
+        assertThat(((CallEvent) converter.fromMessage(message)).getTimestamp()).isEqualTo(nanos);
     }
 }

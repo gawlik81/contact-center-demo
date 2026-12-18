@@ -12,7 +12,7 @@ export interface QueueItem {
   priority: number;
 }
 
-/** A queue item as it arrives over WS: `waitingSince` is epoch seconds or an ISO string. */
+/** A queue item as it arrives over WS: `waitingSince` is an ISO string (numeric epoch seconds still tolerated). */
 export interface QueueItemWire extends Omit<QueueItem, 'waitingSince'> {
   waitingSince?: ServerInstant | null;
 }

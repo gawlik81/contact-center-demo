@@ -9,6 +9,7 @@ import com.contactcenter.infrastructure.json.JsonMappers;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
@@ -479,14 +480,23 @@ public class RabbitMQConfig {
      * <p>The wire format must stay identical to the one written by Jackson 2 / {@code Jackson2JsonMessageConverter}
      * (old messages may still sit in the queues, instances may run mixed versions during a rolling deploy).
      * The mapper therefore mirrors the former {@code JacksonUtils.enhancedObjectMapper()} (Jackson 2 defaults,
-     * {@code DEFAULT_VIEW_INCLUSION} and {@code FAIL_ON_UNKNOWN_PROPERTIES} off, parameter names detected,
-     * java.time as numeric timestamps). Guarded by {@code AmqpMessageGoldenJsonTest}.
+     * {@code DEFAULT_VIEW_INCLUSION} and {@code FAIL_ON_UNKNOWN_PROPERTIES} off, parameter names detected).
+     *
+     * <p>BE-280: the one deliberate deviation is the {@code Instant} format. Producers write ISO-8601 strings
+     * ({@code WRITE_DATES_AS_TIMESTAMPS} off) instead of the Jackson 2 plain decimal epoch seconds
+     * ({@code 1793787330.123456789}, no precision is lost). The gain is consistency with STOMP, REST and Redis, not
+     * recovered nanoseconds. The very same mapper is used for reading, and {@code InstantDeserializer} accepts BOTH
+     * shapes (JSON number = epoch seconds with fraction, and ISO string), so consumers need no extra code: during a
+     * rolling deploy and for messages already sitting in a queue (or in the DLQ) both forms are read. Old consumers
+     * (this same mapper, before BE-280) read ISO strings as well ({@code AgentStatusChangedEvent.statusSince} has
+     * always been one). Guarded by {@code AmqpMessageGoldenJsonTest}.
      */
     @Bean
     public MessageConverter jacksonMessageConverter() {
         JsonMapper mapper = JsonMappers.legacyBuilder()
                 .disable(MapperFeature.DEFAULT_VIEW_INCLUSION)
                 .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .build();
         return new JacksonJsonMessageConverter(mapper);
     }

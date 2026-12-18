@@ -22,7 +22,7 @@ export type WsEventType =
 export interface WsEvent {
   eventType: WsEventType;
   payload: unknown;
-  /** Server send time (epoch seconds over WS); use parseServerInstant, never `new Date`. */
+  /** Server send time (ISO-8601 string; a numeric epoch-seconds value is still tolerated); use parseServerInstant, never `new Date`. */
   timestamp?: ServerInstant;
 }
 
@@ -32,7 +32,7 @@ export interface CallIncomingPayload {
   customerPhone: string;
   queueName: string;
   customerId?: string;
-  /** Last contacts of a known customer; `startedAt` is epoch seconds over WS. */
+  /** Last contacts of a known customer; `startedAt` is an ISO-8601 string (numeric epoch seconds still tolerated). */
   lastContacts?: CallIncomingLastContact[] | null;
 }
 

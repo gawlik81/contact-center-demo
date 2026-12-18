@@ -263,11 +263,9 @@ public class AuditAspect {
      *
      * <p>Stosowane WYŁĄCZNIE dla {@code entityType} z {@link AuditPiiKeys#MASKED_ENTITY_TYPES}
      * (CUSTOMER, CONTACT) – inne audytowane encje (TENANT, USER, QUEUE, EMAIL_TEMPLATE, RECORDING)
-     * nie niosą tych samych pól PII. W szczególności {@code RECORDING_URL_REQUESTED}
-     * (entityType = CONTACT) NIE jest tu specjalnie wykluczane – jego jedyne pole ryzykowne,
-     * {@code presignedUrl}, po prostu nie występuje na liście {@link AuditPiiKeys#KEYS}
-     * (świadoma decyzja BE-142: TTL 15 min, ryzyko PII niskie – patrz notatka wykonania w
-     * {@code TASKS-BACKEND.md}), więc zostaje nietknięte samą nieobecnością na liście.
+     * nie niosą tych samych pól PII. Akcje, których wynik niesie presigned URL lub klucz S3
+     * ({@code RECORDING_URL_REQUESTED}, {@code EMAIL_EML_DOWNLOADED}), w ogóle nie serializują wyniku
+     * ({@link Audited#detailParams()}, BE-199/BE-378), więc nie zależą od tej listy.
      *
      * <p>Maskowanie jest PŁYTKIE (tylko klucze najwyższego poziomu obiektu) – identycznie jak
      * funkcja SQL {@code fn_mask_pii_jsonb_value} (V098). {@code channelMetadata} jest maskowany

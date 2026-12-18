@@ -281,7 +281,9 @@ class RecordingServiceImpl implements RecordingService {
     }
 
     @Override
-    @Audited(action = "RECORDING_ACCESS", entityType = "RECORDING")
+    // BE-378: only the contact ID goes to the audit log - the result is a presigned URL.
+    @Audited(action = "RECORDING_ACCESS", entityType = "RECORDING", entityIdParamIndex = 0,
+             detailParams = {"contactId"})
     public Optional<String> generatePresignedUrl(UUID contactId, UUID tenantId) {
         Optional<String> recordingUrlOpt = contactService.findRecordingUrl(contactId, tenantId);
 

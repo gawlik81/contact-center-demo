@@ -346,7 +346,7 @@ public record WebSocketEvent(
             String customerPhone,
             String queueName,
             String customerId,
-            List<CustomerCliResult.ContactSummary> lastContacts,
+            List<LastContactPayload> lastContacts,
             java.util.Map<String, Object> pluginDisplayData,
             String pluginWarning
     ) {
@@ -364,7 +364,7 @@ public record WebSocketEvent(
             CustomerCliResult cli = callEvent.getCustomerInfo();
             String customerName;
             String customerId = null;
-            List<CustomerCliResult.ContactSummary> lastContacts = null;
+            List<LastContactPayload> lastContacts = null;
 
             if (cli != null) {
                 // Znany klient – buduj wyświetlaną nazwę
@@ -375,7 +375,8 @@ public record WebSocketEvent(
                     customerName = "Nieznany (" + (customerPhone != null ? customerPhone : "?") + ")";
                 }
                 customerId   = cli.customerId() != null ? cli.customerId().toString() : null;
-                lastContacts = cli.lastContacts();
+                lastContacts = cli.lastContacts() == null ? null
+                        : cli.lastContacts().stream().map(LastContactPayload::from).toList();
             } else {
                 customerName = "Nieznany (" + (customerPhone != null ? customerPhone : "?") + ")";
             }
@@ -405,6 +406,19 @@ public record WebSocketEvent(
                     callEvent.getPluginDisplayData(),
                     callEvent.getPluginWarning()
             );
+        }
+    }
+
+    /**
+     * Wire shape of one {@code CALL_INCOMING.lastContacts[]} item (BE-280). Deliberately a separate record
+     * instead of {@link CustomerCliResult.ContactSummary}: that one carries {@code @JsonTypeInfo(CLASS)} (it is
+     * cached in Redis and sent over AMQP), which leaked {@code "@class": "com.contactcenter...ContactSummary"}
+     * to browsers. No type info here; the frontend never read it.
+     */
+    public record LastContactPayload(UUID contactId, String channel, String status, Instant startedAt) {
+        static LastContactPayload from(CustomerCliResult.ContactSummary summary) {
+            return new LastContactPayload(summary.contactId(), summary.channel(), summary.status(),
+                    summary.startedAt());
         }
     }
 

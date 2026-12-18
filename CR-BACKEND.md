@@ -9137,3 +9137,49 @@ _None identified._ `queue` tylko dla własnego tenanta (`foreign_tenant` przed s
 
 ### Summary
 4,5/5 — prostsze rozwiązanie niż poprzednie, usuwa problem fan-outu. Testów Maven nie uruchamiałem (pełny `mvn verify` trwał osobno); werdykt warunkowy względem jego wyniku.
+
+---
+
+## Review: BE-280 (AMQP Instant -> ISO-8601, dual-read, `@class` usuniete z WS `lastContacts[]`) — 2026-12-17
+
+**Werdykt: APPROVE z drobnymi poprawkami, 4/5.** Zmiana jest bezpieczna w obu kierunkach rolling deploy; zastrzezenia dotycza prawdziwosci uzasadnienia i sily testow dual-read, nie kodu produkcyjnego.
+
+Zweryfikowane niezaleznie: `mvn test -pl app -Dtest=AmqpMessageGoldenJsonTest,WebSocketEventGoldenJsonTest,CallEventEnricherTest,RabbitToWebSocketRelayContactEventTest` (zielone: 12 + 24 testy, 0 F/E) oraz eksperyment na kodzie (scratch, poza repo) z mapperem "stary" (`legacyBuilder()` + DEFAULT_VIEW_INCLUSION/FAIL_ON_UNKNOWN off) vs "nowy" (+ `WRITE_DATES_AS_TIMESTAMPS` off).
+
+### Bugs / Critical Issues
+- **M1 [Medium, poprawnosc uzasadnienia i testu] `RabbitMQConfig.java:484-486`, `golden/amqp/README.md`, `golden/amqp/legacy-numeric/README.md`, `AmqpMessageGoldenJsonTest.java:75-84`** — teza "Jackson 2 pisal Instant jako double w notacji wykladniczej `1.793787330123456E9`, nanosekundy tracone" jest falszywa dla prawdziwego drutu. Eksperyment: stary mapper pisze `{"t":1793787330.123456789}` (BigDecimal, 9 miejsc, bez utraty precyzji). Notacja `E9` to artefakt helpera goldenow: `publish()` robi `JSON.readTree(message.getBody())` (liczba -> `DoubleNode`) i `writeValueAsString`. Konsekwencje: (a) fixture'y `legacy-numeric/*` sa bajt-w-bajt identyczne z dawnymi goldenami (sprawdzone `cmp` z `git show HEAD:`), czyli sa znormalizowanymi `DoubleNode`, NIE "exactly as the instances BEFORE BE-280 put them on the broker"; (b) `frozen()` dodatkowo przepuszcza body przez `readTree`+`writeValueAsBytes`, wiec nawet dopisany fixture z `1793787330.123456789` zostalby zamieniony na double. Test (4) wiec karmi konwerter liczba, ale nie prawdziwa postacia drutu. Dual-read dziala dla prawdziwej postaci (zweryfikowane: `1793787330.123456789` czytane nowym mapperem = `2026-11-04T10:15:30.123456789Z`), wiec to nie jest blokada — ale komentarze i README wprowadzaja w blad, a test nie lapie regresji na prawdziwym formacie. Poprawka: dodac fixture z surowymi bajtami (np. `body` jako string/`rawBody`, bez `readTree`) zawierajacy `"timestamp":1793787330.123456789`; poprawic Javadoc/README ("liczba dziesietna z 9 miejscami"; E9 tylko w goldenach). Prawdziwy zysk zmiany to czytelnosc i spojnosc z STOMP/REST/Redis, nie odzyskanie nanosekund.
+
+### Security Concerns
+_None identified._ Format czasu nie wplywa na autoryzacje; HMAC Redis patrz nizej (nietkniety).
+
+### Architecture / Pattern Violations
+_None identified._
+
+### Weryfikacja punkt po punkcie
+1. **Tylko mapper AMQP? — TAK.**
+   - `jacksonMessageConverter()` jest jedynym `MessageConverter`/`RabbitTemplate`+listener-factory (`RabbitMQConfig:494-500`); mapper jest budowany inline, nie jest beanem, wiec nie wyciekl do innych miejsc.
+   - Koperty Redis/HMAC: `RedisConfig:169` ma wlasny mapper z `WRITE_DATES_AS_TIMESTAMPS` juz wylaczonym; payload fan-outu to bajty z konwertera STOMP (`WebSocketLocalDispatcher`), podpisywane i przekazywane verbatim — bez zmian. `RedisCacheGoldenJsonTest`/`RedisEnvelopeGoldenJsonTest` nietkniete.
+   - Plugin: `ExtensionPointPublisherImpl.publishToQueue` buduje `eventPayload` mapperem Springa (ISO juz wczesniej), `PluginInvocationMessage.publishedAt` (Instant) to jedyne nowe ISO; konsument robi `convertValue` -> OK.
+   - ETL: `etl.lag.alert` wszystkie czasy to `Instant.toString()` (Stringi) — bez zmian.
+   - Python voicebot (`voicebot/app/rabbit.py`): tylko publikuje (`timestamp` ISO `isoformat()`), nie konsumuje AMQP.
+   - DLQ/retry: DLX przenosi surowe bajty; `DeadLetterConsumer` czyta tylko pola-stringi (`readTree`, ID_FIELDS) — odporne. Brak republish/`RepublishMessageRecoverer` w kodzie.
+   - Uwaga zakresowa (Low): wylaczenie `WRITE_DATES_AS_TIMESTAMPS` zmienia tez `LocalDate/LocalDateTime/OffsetDateTime/ZonedDateTime/LocalTime` (tablice/liczby -> stringi) i `java.util.Date` (epoch-ms -> `...+00:00`); `Duration` bez zmian (osobna flaga). Zaden typ publikowany dzis w AMQP (`AgentStatusChangedEvent`, `ContactAssignedEvent`, `CallEvent`, `AuditLogEvent`, `EmailEvent`, `IncomingSocialMessage`, `PluginInvocationMessage`) ich nie ma; eksperyment potwierdza, ze oba mappery czytaja obie postacie. Wolne mapy (`CallEvent.metadata`, `pluginDisplayData`) niosa to, co do nich wlozono — brak znalezionych Instantow.
+2. **Rolling deploy w obie strony — bezpieczny.** Stary mapper czyta ISO do pola `Instant` (z nanosekundami), do `Map<String,Object>` (String) i do `Map<String,String>` (String) — wynik eksperymentu. Nowy mapper czyta stary drut dokladnie (patrz M1). Konsumenci przez Map/JsonNode/Number: `RabbitToWebSocketRelay.onAgentStatusEvent(Map<String,String>)` czyta tylko `userId/tenantId/newStatus/statusSince/reason` (`timestamp` ignorowany; `statusSince` juz byl ISO), `onContactEvent(Map<String,Object>)` uzywa `text()`=`toString()` i nie czyta `assignedAt`, `handleUnknownCallerEvent(Map<String,String>)` bez dat. Grep `(Number)`/`instanceof Number` w `src/main`: zaden nie dotyczy tresci AMQP. Wiadomosci juz w kolejce/DLQ w starej postaci czytane sa poprawnie nowym kodem; nowe wiadomosci czytane sa starym kodem.
+3. **Goldeny — kazda zmiana wyjasniona, nic wiecej.** `amqp/agent-status-changed*.json`: tylko `timestamp` liczba -> ISO; `contact-assigned.json`: tylko `assignedAt`; `call-incoming.json`: tylko `timestamp` i `lastContacts[].startedAt`, `@class` (CustomerCliResult i ContactSummary) ZACHOWANE na AMQP; `websocket/call-incoming-known-customer.json`: tylko usuniecie dwoch `@class`. Inne goldeny (`redis/`, `rest/`, pozostale `websocket/`) niezmienione (git status).
+4. **Testy dual-read** — karmia konwerter liczba (nie ponowna serializacja nowej postaci; fixture'y `legacy-numeric/` identyczne z dawnymi goldenami) i padlyby, gdyby mapper przestal czytac liczby jako Instant; porownanie do "blizniaka" ISO jest sensowne. Ograniczenia: patrz M1 (nie prawdziwa postac drutu) oraz brak testu "stary kod czyta nowa postac" (zweryfikowane tylko moim eksperymentem; nie da sie go w tym repo automatycznie bez starego kodu — rozwazyc test z mapperem bez `.disable(WRITE_DATES_AS_TIMESTAMPS)` czytajacym nowy golden).
+5. **Usuniecie `@class` z WS** — frontend: `grep "@class|ContactSummary" frontend/src` — zero trafien; `CallIncomingLastContact` ma tylko `contactId/channel/status/startedAt`. Inni subskrybenci: brak mobile/Python konsumentow `lastContacts`. `LastContactPayload` uzywany tylko w `CallIncomingPayload.from`; `CustomerCliResult.ContactSummary` zachowuje `@JsonTypeInfo(CLASS)` dla Redis i AMQP (potwierdzone w goldenie AMQP). `CallEventEnricherTest`/`RabbitToWebSocketRelay*Test` zielone.
+6. **Precyzja** — ISO przez `Instant.toString()` bez straty: eksperyment `...30.123456789Z` -> zapis ISO -> odczyt starym i nowym mapperem identyczny. Odczyt starego drutu (BigDecimal 9 miejsc) tez bez straty. Test `newIsoWireFormRoundTrips` pokrywa tylko mikrosekundy (`.123456`).
+
+### Improvements & Suggestions
+- **[Low] `AmqpMessageGoldenJsonTest.newIsoWireFormRoundTrips`** — dodac wartosc z 9 miejscami (`...123456789Z`) i asercje `contains("\"...123456789Z\"")`; obecny `doesNotContain("E9")` jest slabym warunkiem (po zmianie i tak nie ma liczb).
+- **[Low] `frontend/src/app/features/agent/models/ws-event.model.ts:33,36`** — komentarze "epoch seconds over WS" sa nieaktualne wzgledem `server-instant.ts` (ISO); `parseServerInstant` obsluguje oba ksztalty, wiec to tylko mylacy opis.
+- **[Low] `golden/amqp/README.md`** — trailing space po "contract change between instances. " (nit).
+- **[Low] Plan wygaszenia** — README `legacy-numeric/` mowi "po jednym wydaniu": dopisac do TASKS-BACKEND jawny follow-up usuniecia fixture'ow i dual-read testow, zeby nie zostaly na stale.
+
+### Positive Observations
+- Minimalna, dobrze wyizolowana zmiana (jedna flaga + osobny rekord WS zamiast usuwania `@JsonTypeInfo` z DTO wspoldzielonego z Redis/AMQP).
+- Dual-read bez dodatkowego kodu (wbudowany `InstantDeserializer`) — mniej powierzchni na bledy; golden AMQP nadal pilnuje `__TypeId__` i `@class`.
+- README goldenow aktualizowane razem ze zmiana.
+
+### Summary
+4/5 — zmiana bezpieczna i poprawnie ograniczona do mappera AMQP; do poprawy opis przyczyny (prawdziwy drut nie byl double/E9) oraz fixture z prawdziwa postacia drutu, bo obecne "legacy" sa znormalizowane przez `readTree`.

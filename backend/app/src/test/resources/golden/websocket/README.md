@@ -21,8 +21,9 @@ approve it.
   `spring.jackson.use-jackson2-defaults=true`) produces the same bytes. Production wire format did NOT change.
 - Instants (`timestamp`, `statusSince`, `receivedAt`, `lastContacts[].startedAt`) are ISO-8601 strings, exactly like on
   the REST API. Nulls are omitted (`spring.jackson.default-property-inclusion: non_null`).
-- `lastContacts[]` items carry `"@class": "com.contactcenter.domain.customer.CustomerCliResult$ContactSummary"`
-  (`@JsonTypeInfo(use = CLASS)` on a DTO that is also cached in Redis): an internal class name leaks to the client.
+- `lastContacts[]` items no longer carry `@class` (BE-280): the WS payload uses its own `WebSocketEvent.LastContactPayload`
+  instead of `CustomerCliResult.ContactSummary` (which keeps `@JsonTypeInfo(CLASS)` for Redis / AMQP). The frontend never read it.
+- STOMP already writes ISO-8601 instants (since the Boot 4 migration); BE-280 changed only AMQP and `lastContacts[]`.
 - Files are compared with JSONAssert STRICT (field order is not significant); one test additionally pins the exact text
   of the Instant format (`agent-status-changed-reason.json`). The same bytes are signed and forwarded verbatim by
   the Redis fan-out (`payload` of `redis/fanout-envelope.json`), see `redis/README.md`.

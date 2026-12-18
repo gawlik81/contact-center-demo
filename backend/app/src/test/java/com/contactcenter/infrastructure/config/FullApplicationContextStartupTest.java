@@ -1,5 +1,7 @@
 package com.contactcenter.infrastructure.config;
 
+import com.contactcenter.support.JpaTestContext;
+import com.contactcenter.infrastructure.persistence.converter.MfaSecretConverter;
 import com.contactcenter.app.ContactCenterApplication;
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.AppUser.UserRole;
@@ -161,6 +163,22 @@ class FullApplicationContextStartupTest {
 
         // prod writes the log to /var/log/... - keep the test hermetic
         registry.add("logging.file.name", () -> "target/full-context-startup-test.log");
+
+        seedPlaintextMfaSecret();
+    }
+
+    /** BE-375: a plaintext TOTP seed present BEFORE the context starts; only the startup backfill can encrypt it. */
+    private static final UUID LEGACY_MFA_USER = UUID.randomUUID();
+    private static final String LEGACY_MFA_SEED = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+
+    private static void seedPlaintextMfaSecret() {
+        try (HikariDataSource superuser = PostgresTestDatabase.superuserPool(1)) {
+            JdbcTemplate jdbc = new JdbcTemplate(superuser);
+            jdbc.update("INSERT INTO app_user (user_id, tenant_id, role, email, password_hash, mfa_secret) "
+                            + "VALUES (?, ?, 'AGENT', ?, ?, ?)", LEGACY_MFA_USER,
+                    PostgresTestDatabase.insertTenant(jdbc, "BE-375 startup " + LEGACY_MFA_USER),
+                    LEGACY_MFA_USER + "@test.local", "h".repeat(60), LEGACY_MFA_SEED);
+        }
     }
 
     /** Scheduler stub: jobs are registered but never executed. */
@@ -191,8 +209,21 @@ class FullApplicationContextStartupTest {
     void contextStartsOnProdProfile() {
         assertThat(environment.getActiveProfiles()).containsExactly("prod");
         assertThat(environment.getProperty("etl.dw.type")).isEqualTo("clickhouse");
+        // BE-375: the context runs on a configured key, not on the public default that prod refuses
+        assertThat(environment.getProperty("app.encryption.secret")).isEqualTo(JpaTestContext.TEST_ENCRYPTION_SECRET);
         assertThat(context.containsBean("clickhouseDataSource")).isTrue();
         assertThat(context.containsBean("entityManagerFactory")).isTrue();
+    }
+
+    @Test
+    @DisplayName("BE-375: start aplikacji szyfruje jawne ziarno TOTP (rola bez BYPASSRLS)")
+    void startupEncryptsPlaintextMfaSecret() {
+        try (HikariDataSource superuser = PostgresTestDatabase.superuserPool(1)) {
+            String stored = new JdbcTemplate(superuser).queryForObject(
+                    "SELECT mfa_secret FROM app_user WHERE user_id = ?", String.class, LEGACY_MFA_USER);
+            assertThat(context.getBean(MfaSecretConverter.class).reveal(stored))
+                    .isEqualTo(LEGACY_MFA_SEED).isNotEqualTo(stored);
+        }
     }
 
     @Test

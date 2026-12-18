@@ -14,8 +14,9 @@ import org.slf4j.Marker;
  * values - i.e. after {@code EncryptedStringConverter} decrypted them (voicebot {@code apiKey}/{@code webhookSecret},
  * Twilio/AI tokens, ...). Verified against hibernate-core 7.2.25: this is the only Hibernate logger that emitted a
  * secret in a save/load/update round trip with {@code org.hibernate} at TRACE; {@code org.hibernate.SQL} prints SQL text only. {@code org.hibernate.orm.jdbc.bind} (TRACE) logs bound values:
- * for converter fields (encrypted columns) that is ciphertext, but plain columns ({@code app_user.mfa_secret},
- * {@code password_hash}, refresh token hash) are bound as raw values and are NOT covered by this filter.
+ * for converter fields (encrypted columns, incl. {@code app_user.mfa_secret} since BE-375, whose attribute is also
+ * the stored value) that is ciphertext, but
+ * plain columns ({@code password_hash}, refresh token hash) are bound as raw values and are NOT covered by this filter.
  *
  * <p>Why a {@link TurboFilter} instead of a {@code <logger level="INFO">} entry in {@code logback-spring.xml}: Spring
  * Boot applies {@code logging.level.*} (including the {@code LOGGING_LEVEL_ORG_HIBERNATE} environment variable) to the

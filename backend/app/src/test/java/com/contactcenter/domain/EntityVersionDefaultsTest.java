@@ -6,6 +6,7 @@ import com.contactcenter.domain.campaign.Campaign;
 import com.contactcenter.domain.customer.Customer;
 import com.contactcenter.domain.queue.Queue;
 import com.contactcenter.domain.user.AppUser;
+import com.contactcenter.support.JpaTestContext;
 import org.hibernate.SessionFactory;
 import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
@@ -53,7 +54,10 @@ class EntityVersionDefaultsTest {
         StandardServiceRegistryBuilder registry = new StandardServiceRegistryBuilder()
                 .applySetting("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect")
                 .applySetting("hibernate.boot.allow_jdbc_metadata_access", "false")
-                .applySetting("hibernate.temp.use_jdbc_metadata_defaults", "false");
+                .applySetting("hibernate.temp.use_jdbc_metadata_defaults", "false")
+                // AppUser has a converter with a constructor argument (BE-375)
+                .applySetting("hibernate.resource.beans.container",
+                        JpaTestContext.springConverterProperties().get("hibernate.resource.beans.container"));
         MetadataSources sources = new MetadataSources(registry.build())
                 .addAnnotatedClass(Campaign.class).addAnnotatedClass(Customer.class)
                 .addAnnotatedClass(Queue.class).addAnnotatedClass(AppUser.class);

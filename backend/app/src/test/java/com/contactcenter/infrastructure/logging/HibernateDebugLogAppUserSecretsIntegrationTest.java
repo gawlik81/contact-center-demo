@@ -22,14 +22,15 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * BE-334: plain (non-converter) secret columns of {@link AppUser} - {@code password_hash} and {@code mfa_secret} -
- * appear in Hibernate's entity dump too; the filter must hide them. Fixture values only.
+ * BE-334: secret attributes of {@link AppUser} - {@code password_hash} and {@code mfaSecret} - appear in Hibernate's
+ * entity dump (mfaSecret as stored, plaintext for a legacy row); the filter must hide them. BE-375: bind parameters of {@code mfa_secret} are ciphertext.
+ * Fixture values only.
  */
 @DisplayName("BE-334: AppUser secrets in Hibernate DEBUG entity dump")
 class HibernateDebugLogAppUserSecretsIntegrationTest {
 
     private static final String HASH = "$2a$12$FIXTURE_PASSWORD_HASH_FOR_BE334_TEST_ONLY_0123456789abcde".substring(0, 60);
-    private static final String MFA = "FIXTUREMFASECRETBASE32BE334TEST"; // 31 chars, fits length 32
+    private static final String MFA = "FIXTUREMFASECRETBASE32BE334TEST"; // legacy plaintext (<= 32 chars)
 
     @org.springframework.context.annotation.Configuration
     static class NoOpConfig {
@@ -55,6 +56,8 @@ class HibernateDebugLogAppUserSecretsIntegrationTest {
 
     @BeforeEach
     void startCapture() {
+        // a flush in an earlier test encrypted the seed; the attribute (and so the dump) shows the stored value
+        fx.seed().update("UPDATE app_user SET mfa_secret = ? WHERE user_id = ?", MFA, userId);
         logs = new HibernateLogCapture();
     }
 
@@ -100,15 +103,19 @@ class HibernateDebugLogAppUserSecretsIntegrationTest {
     }
 
     @Test
-    @DisplayName("KNOWN LIMITATION: with jdbc.bind at TRACE the plain-column mfa_secret is visible (separate ticket: encrypt mfa_secret)")
-    void knownLimitationBindTraceShowsPlainColumnMfaSecret() {
+    @DisplayName("BE-375: with jdbc.bind at TRACE mfa_secret is bound as ciphertext only")
+    void bindTraceShowsOnlyCiphertextOfMfaSecret() {
         logs.installProductionFilter();
         logs.setLevel("org.hibernate.orm.jdbc.bind", Level.TRACE);
 
         loadAndUpdateUser();
 
+        String stored = fx.seed().queryForObject("SELECT mfa_secret FROM app_user WHERE user_id = ?",
+                String.class, userId);
+        assertThat(stored).isNotEqualTo(MFA);
         assertThat(logs.events()).filteredOn(e -> e.getLoggerName().equals("org.hibernate.orm.jdbc.bind"))
                 .extracting(ILoggingEvent::getFormattedMessage)
-                .anyMatch(m -> m.contains(MFA));
+                .anyMatch(m -> m.contains(stored))
+                .noneMatch(m -> m.contains(MFA));
     }
 }

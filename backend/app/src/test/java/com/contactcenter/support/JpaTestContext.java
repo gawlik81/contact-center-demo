@@ -36,7 +36,12 @@ public final class JpaTestContext {
     private JpaTestContext() {
     }
 
-    /** {@code app.encryption.secret} used by {@link #springConverterProperties()} (base64 of 32 bytes). */
+    /**
+     * {@code app.encryption.secret} of all tests: a configured key, deliberately NOT the public default of
+     * application.yml. {@code src/test/resources/config/application.yml} and {@code application-test.yml} carry the same
+     * value. One key for all tests: the database is shared and a full application context fails to start when the key
+     * canary (BE-375) was written with another key.
+     */
     public static final String TEST_ENCRYPTION_SECRET =
             Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes());
 
@@ -121,6 +126,9 @@ public final class JpaTestContext {
         jpaProperties.put("hibernate.hbm2ddl.auto", "none");
         jpaProperties.put("jakarta.persistence.query.timeout", 5000);
         jpaProperties.putAll(extraJpaProperties);
+        // AppUser has a converter with a constructor argument (BE-375), so every context needs Spring-built converters
+        jpaProperties.putIfAbsent("hibernate.resource.beans.container",
+                springConverterProperties().get("hibernate.resource.beans.container"));
         emfBean.setJpaPropertyMap(jpaProperties);
         emfBean.afterPropertiesSet();
         EntityManagerFactory emf = emfBean.getObject();

@@ -14,6 +14,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -108,6 +110,7 @@ class MfaEnforcementE2ETest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private StringRedisTemplate redis;
     @Autowired private JwtService jwtService;
+    @Autowired private ApplicationContext applicationContext;
     @LocalServerPort private int port;
 
     private static final HikariDataSource OWNER_POOL = PostgresTestDatabase.superuserPool(2);
@@ -320,6 +323,41 @@ class MfaEnforcementE2ETest {
         String legacy = jwtService.issueAccessToken(user, "T", false, UUID.randomUUID());
         assertThat(claims(legacy).has("pending")).isFalse();
         assertFull(protectedCall(legacy));
+    }
+
+    // ------------------------------------------------------------------ BE-375: encrypted TOTP seed
+
+    private static String storedSecret(UUID userId) {
+        return JDBC.queryForObject("SELECT mfa_secret FROM app_user WHERE user_id = ?", String.class, userId);
+    }
+
+    @Test
+    @DisplayName("BE-375: ziarno zapisane przed szyfrowaniem -> po backfillu w bazie szyfrogram, login + TOTP działają")
+    void seedStoredBeforeEncryptionStillVerifiesAfterBackfill() {
+        Account a = agent(true, false);
+        assertThat(storedSecret(a.id())).isEqualTo(a.mfaSecret());
+
+        ReflectionTestUtils.invokeMethod(applicationContext.getBean("mfaSecretEncryptionBackfill"),
+                "encryptLegacySecrets");
+
+        assertThat(storedSecret(a.id())).hasSizeGreaterThan(32).doesNotContain(a.mfaSecret());
+        Resp verified = verify(login(a).text("accessToken"), validCode(a));
+        assertFull(verified);
+        assertFull(protectedCall(verified.text("accessToken")));
+    }
+
+    @Test
+    @DisplayName("BE-375: nowy mfa/setup zapisuje szyfrogram, a kod z ziarna z odpowiedzi przechodzi weryfikację")
+    void newMfaSetupStoresCiphertext() {
+        Account a = agent(false, false);
+        String bearer = login(a).text("accessToken");
+
+        Resp setup = call("GET", "/api/auth/mfa/setup", bearer, null);
+        assertFull(setup);
+        String seed = setup.text("secret");
+
+        assertThat(storedSecret(a.id())).hasSizeGreaterThan(32).doesNotContain(seed);
+        assertFull(verify(bearer, validCode(new Account(a.id(), a.tenantId(), a.email(), seed))));
     }
 
     // ------------------------------------------------------------------ MFA

@@ -1,5 +1,7 @@
 package com.contactcenter.security;
 
+import com.contactcenter.infrastructure.persistence.converter.MfaSecretConverter;
+import com.contactcenter.support.JpaTestContext;
 import dev.samstevens.totp.code.*;
 import dev.samstevens.totp.qr.QrGenerator;
 import dev.samstevens.totp.secret.DefaultSecretGenerator;
@@ -53,7 +55,7 @@ class MfaServiceTest {
         // Domyślnie: żaden kod nie jest jeszcze użyty
         when(redisTemplate.hasKey(anyString())).thenReturn(Boolean.FALSE);
 
-        mfaService = new MfaService(redisTemplate);
+        mfaService = new MfaService(redisTemplate, new MfaSecretConverter(JpaTestContext.TEST_ENCRYPTION_SECRET));
     }
 
     // =========================================================================
@@ -303,6 +305,7 @@ class MfaServiceTest {
 
             MfaService serviceWithFailingQr = new MfaService(
                     redisTemplate,
+                    new MfaSecretConverter(JpaTestContext.TEST_ENCRYPTION_SECRET),
                     new DefaultSecretGenerator(20),
                     verifier,
                     failingGenerator

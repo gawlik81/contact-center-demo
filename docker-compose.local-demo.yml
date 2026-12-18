@@ -13,6 +13,9 @@ services:
     env_file: .env.local-demo
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      # BE-375: profil prod odmawia startu z domyslnym (publicznym) APP_ENCRYPTION_SECRET. Demo lokalne moze na nim
+      # dzialac (tylko ostrzezenie w logu). NIGDY nie ustawiaj tego na produkcji.
+      APP_ENCRYPTION_ALLOW_DEFAULT_KEY: "true"
       # BE-242/BE-249: sekret HMAC kopert kanalow Redis cc:ws:* - WYMAGANY na profilu prod (min. 32 bajty).
       # Wartosc dopisz do .env.local-demo (generowanie: openssl rand -base64 48; DEPLOYMENT.md). Puste = start
       # backendu konczy sie bledem z jasnym komunikatem.

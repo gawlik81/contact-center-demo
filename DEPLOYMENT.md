@@ -790,6 +790,11 @@ JWT_SECRET=<min-64-znakow-losowy-ciag-base64>
 JWT_EXPIRATION_MS=900000
 JWT_REFRESH_EXPIRATION_MS=604800000
 
+# ── Szyfrowanie sekretów w bazie (BE-375) ────────────────────
+# WYMAGANY na profilu prod: Base64 z 32 losowych bajtów, ten sam na wszystkich instancjach, z kopią poza serwerem.
+# Brak lub domyślny = backend NIE wystartuje. Utrata klucza = utrata zaszyfrowanych sekretów.
+APP_ENCRYPTION_SECRET=<wynik: openssl rand -base64 32>
+
 # ── MinIO (nagrania rozmów) ──────────────────────────────────
 MINIO_ENDPOINT=http://minio:9000
 MINIO_ACCESS_KEY=<min-16-znakow>
@@ -827,11 +832,14 @@ openssl rand -base64 32
 # JWT Secret (min. 64 znaki)
 openssl rand -base64 64
 
+# Klucz szyfrowania sekretów w bazie (APP_ENCRYPTION_SECRET, dokładnie 32 bajty w Base64)
+openssl rand -base64 32
+
 # Sekret HMAC kanałów Redis cc:ws:* (WEBSOCKET_HMAC_SECRET, min. 32 bajty; to polecenie daje 64 znaki)
 openssl rand -base64 48
 
 # Weryfikacja przed startem — sprawdź czy zmienne są wypełnione
-grep -E "^(DB_PASSWORD|REDIS_PASSWORD|RABBITMQ_PASSWORD|JWT_SECRET|MINIO_ACCESS_KEY|MINIO_SECRET_KEY)=" .env.prod | \
+grep -E "^(APP_ENCRYPTION_SECRET|DB_PASSWORD|REDIS_PASSWORD|RABBITMQ_PASSWORD|JWT_SECRET|MINIO_ACCESS_KEY|MINIO_SECRET_KEY)=" .env.prod | \
   awk -F= '{if ($2=="<"||length($2)<10) print "UWAGA: "$1" jest puste lub za krótkie!"}'
 ```
 
@@ -839,6 +847,88 @@ grep -E "^(DB_PASSWORD|REDIS_PASSWORD|RABBITMQ_PASSWORD|JWT_SECRET|MINIO_ACCESS_
 # Zabezpiecz plik — dostępny tylko dla root
 chmod 600 .env.prod
 ```
+
+### APP_ENCRYPTION_SECRET — klucz szyfrowania sekretów w bazie (BE-375)
+
+Klucz AES-256-GCM, którym aplikacja szyfruje przed zapisem: ziarna TOTP (`app_user.mfa_secret`) oraz konfiguracje
+Twilio, AI, voicebota i wtyczek tenantów. Nie trafia do bazy.
+
+* Na profilu `prod` backend **nie wystartuje**, gdy zmiennej brakuje, jest pusta, za krótka lub równa publicznej wartości
+  domyślnej (32 bajty zerowe). Odmowa następuje przed migracjami i przed jakimkolwiek zapisem.
+* Przy pierwszym starcie zapisywany jest kanarek klucza (tabela `app_encryption_key_canary`). Każdy następny start z innym
+  kluczem kończy się błędem. Wiersz kanarka usuwaj tylko przy świadomej zmianie klucza (procedury niżej).
+* Aplikacja nie ma narzędzia do rotacji ani przeszyfrowania.
+* `APP_ENCRYPTION_ALLOW_DEFAULT_KEY=true` przepuszcza klucz domyślny. Ustawia to tylko `docker-compose.local-demo.yml`.
+  Nigdy nie ustawiaj tego na produkcji.
+
+#### Instalacja, która działała na kluczu domyślnym
+
+Sekrety zapisane kluczem domyślnym są faktycznie jawne dla każdego, kto ma bazę lub jej kopię, a nowym kluczem nie da się
+ich odczytać. Trzeba je wpisać ponownie (i najlepiej wymienić u dostawcy). Wykonaj przy wdrożeniu nowej wersji:
+
+1. Przed wdrożeniem spisz, których tenantów to dotyczy, i przygotuj wartości z konsol Twilio, ElevenLabs, dostawcy AI
+   i z konfiguracji wtyczek (z aplikacji ich nie odczytasz — API je maskuje). Zapisz też wynik poniższych zapytań:
+   zawierają pola niesekretne, które krok 3 usuwa (numer telefonu, TwiML App SID, model AI itd.), oraz listę włączonych
+   wtyczek:
+   ```sql
+   SET row_security = off;
+   SELECT tenant_id, phone_number, twiml_app_sid, status_callback_url, is_active FROM tenant_twilio_config;
+   SELECT tenant_id, provider, model_name, azure_endpoint, azure_deployment_name, summary_prompt_template, is_active
+     FROM tenant_ai_config;
+   SELECT tenant_id, id, plugin_version_id, enabled FROM tenant_plugin_installation
+    WHERE installation_config IS NOT NULL;
+   SELECT tenant_id, 'twilio' AS src FROM tenant_twilio_config
+   UNION ALL SELECT tenant_id, 'ai' FROM tenant_ai_config
+   UNION ALL SELECT tenant_id, 'voicebot' FROM tenant_voicebot_config
+              WHERE api_key_encrypted IS NOT NULL OR webhook_secret_encrypted IS NOT NULL
+   UNION ALL SELECT tenant_id, 'plugin' FROM tenant_plugin_installation WHERE installation_config IS NOT NULL;
+   ```
+2. Zatrzymaj backend (wszystkie instancje) i zrób backup bazy.
+3. Usuń wartości zapisane starym kluczem (rolą superuser lub `BYPASSRLS`). Tabele mają FORCE RLS: bez
+   `SET row_security = off` rola bez tych uprawnień po cichu zmieniłaby 0 wierszy, z nim dostaje błąd. Voicebot zostaje
+   wyłączony, ale zachowuje `agent_id` i sekret narzędzi; wtyczki z usuniętą konfiguracją są wyłączane:
+   ```sql
+   SET row_security = off;
+   BEGIN;
+   DELETE FROM tenant_twilio_config;
+   DELETE FROM tenant_ai_config;
+   UPDATE tenant_voicebot_config SET enabled = false, api_key_encrypted = NULL, webhook_secret_encrypted = NULL;
+   UPDATE tenant_plugin_installation SET installation_config = NULL, enabled = false
+    WHERE installation_config IS NOT NULL;
+   COMMIT;
+   ```
+4. Ustaw nowy `APP_ENCRYPTION_SECRET`, wdróż nową wersję (procedura stop-all/start, sekcja 14).
+5. Wpisz ponownie w panelu konfiguracje Twilio, AI, voicebota (i włącz go) oraz wtyczek (skonfiguruj, potem włącz te,
+   które były włączone; zbędne zostaw wyłączone). Sprawdź testem połączenia
+   tam, gdzie panel go ma. Do tego czasu funkcje tych integracji dla tenanta nie działają.
+
+Sekrety e-mail (`EMAIL_ENCRYPTION_KEY`) i social (`SOCIAL_TOKEN_ENCRYPTION_KEY`) mają osobne klucze i ta zmiana ich nie
+dotyczy.
+
+#### Pierwszy start z błędnym (ale nie domyślnym) kluczem
+
+Gdy w bazie nie ma jeszcze kanarka ani zaszyfrowanych ziaren, aplikacja nie ma z czym porównać klucza: zapisze kanarek
+i zaszyfruje ziarna MFA kluczem, który dostała, także jeśli konfiguracje Twilio, AI, voicebota lub wtyczek są
+zaszyfrowane innym. Po przywróceniu właściwego klucza start zakończy się błędem kanarka. Do wyboru:
+
+* **zostaw ten klucz** (jest własny i zapisany): konfiguracje zaszyfrowane poprzednim kluczem trzeba wpisać ponownie,
+  jak w procedurze wyżej;
+* **wróć do właściwego klucza**: zatrzymaj backend, usuń kanarek i wyzeruj MFA (ziarna zaszyfrowane błędnym kluczem;
+  użytkownicy konfigurują MFA od nowa), potem uruchom z właściwym kluczem. Alternatywnie przywróć backup sprzed
+  wdrożenia, wtedy MFA zostaje.
+  ```sql
+  SET row_security = off;
+  BEGIN;
+  DELETE FROM app_encryption_key_canary;
+  UPDATE app_user SET mfa_enabled = false, mfa_secret = NULL WHERE mfa_secret IS NOT NULL;
+  COMMIT;
+  ```
+
+#### Odtworzenie kopii na środowisko z innym kluczem
+
+Kopia zrobiona po wdrożeniu BE-375 zawiera kanarek i sekrety zaszyfrowane kluczem źródła, więc backend z innym kluczem nie
+wystartuje. Ustaw klucz źródła albo, jeśli sekrety źródła nie mają trafić do tego środowiska, przed pierwszym startem
+wykonaj blok SQL z kroku 3 procedury wyżej oraz blok z usunięciem kanarka i wyzerowaniem MFA.
 
 ### Kanały Redis cc:ws:* — HMAC, rotacja, ACL (BE-242, BE-249)
 
@@ -1227,6 +1317,23 @@ Wejdź na `https://TWOJA_DOMENA` i zaloguj się:
 
 ## 14. Procedura aktualizacji (re-deploy)
 
+### Wydanie z szyfrowaniem sekretów MFA (BE-375, migracje V164 i V165): stop-all, potem start
+
+**Bez rolling deploy.** Stara wersja traktuje zaszyfrowaną wartość jak ziarno TOTP: od startu pierwszej nowej instancji
+kody MFA są na starych instancjach odrzucane (i zużywają limit 5 prób na 15 minut).
+
+1. Sprawdź, że `APP_ENCRYPTION_SECRET` jest własnym kluczem (sekcja 8). Instalacja na kluczu domyślnym: najpierw
+   procedura z sekcji 8.
+2. Zbuduj obrazy, zatrzymaj **wszystkie** instancje backendu (`docker compose ... stop backend`) i zrób backup bazy.
+3. Uruchom nowe instancje. Przy starcie aplikacja sama szyfruje istniejące ziarna.
+4. Sprawdź (rolą superuser lub `BYPASSRLS`; inna dostanie błąd zamiast pozornego 0). Wynik musi być 0:
+   ```sql
+   SET row_security = off;
+   SELECT count(*) FROM app_user WHERE length(mfa_secret) <= 32;
+   ```
+
+Starsze backupy i WAL nadal zawierają jawne ziarna: usuń je zgodnie z retencją, a przy podejrzeniu wycieku zresetuj MFA.
+
 Gdy wgrasz zmiany do repozytorium, wykonaj na serwerze:
 
 ```bash
@@ -1490,6 +1597,17 @@ docker logs cc-backend 2>&1 | grep -i "twilio\|webhook\|signature"
 
 ## 23. Procedura rollback
 
+> **Rollback poniżej wersji z szyfrowaniem MFA (BE-375):** migracje V164/V165 mogą zostać, ale stary kod nie odczyta
+> zaszyfrowanych ziaren i **użytkownicy z MFA (także SUPER_ADMIN) się nie zalogują**. Kolejność preferencji:
+> 1. napraw błąd i wdróż nowszą wersję (roll forward);
+> 2. przywróć backup sprzed wdrożenia (tracisz dane zapisane po nim);
+> 3. zostań na starym kodzie i wyłącz MFA w SQL (rolą superuser lub `BYPASSRLS`), po czym użytkownicy skonfigurują je
+>    od nowa:
+>    ```sql
+>    SET row_security = off;
+>    UPDATE app_user SET mfa_enabled = false, mfa_secret = NULL WHERE mfa_secret IS NOT NULL;
+>    ```
+
 ### 23.1 Rollback kontenera
 
 ```bash
@@ -1531,6 +1649,7 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 - [ ] `guest` user usunięty z RabbitMQ
 - [ ] Firewall blokuje porty 5432, 6379, 5672, 9000, 8123 z zewnątrz (`ufw status`)
 - [ ] `JWT_SECRET` ma co najmniej 64 znaki losowe (`openssl rand -base64 64`)
+- [ ] `APP_ENCRYPTION_SECRET` to własny klucz (`openssl rand -base64 32`) z kopią poza serwerem
 - [ ] Wszystkie hasła w `.env.prod` są silne (min. 20 znaków, generowane losowo)
 - [ ] Plik `.env.prod` ma uprawnienia `600` (`chmod 600 .env.prod`)
 - [ ] Certyfikat SSL jest ważny i auto-odnawia się (`certbot renew --dry-run`)
@@ -1545,6 +1664,9 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 # CZĘŚĆ C — Demo lokalne z publicznym adresem (Ubuntu + Docker + ngrok)
 
 > Idealne do prezentacji dla klientów z własnego laptopa/stacji roboczej. **Nie wymaga VPS ani własnej domeny.** Działa na dynamicznym IP dzięki tunelowi ngrok.
+
+> **Demo jest wystawione publicznie.** Jeśli trafiają do niego prawdziwe dane (klienci, konta Twilio, klucze API), ustaw
+> własny `APP_ENCRYPTION_SECRET` przed pierwszym startem. Klucz domyślny, na który pozwala demo, niczego nie chroni.
 
 ---
 
@@ -1831,6 +1953,8 @@ services:
       env_file: .env.local-demo
       environment:
          SPRING_PROFILES_ACTIVE: prod
+         # BE-375: tylko demo - pozwala na domyślny klucz szyfrowania na profilu prod (sekcja 8)
+         APP_ENCRYPTION_ALLOW_DEFAULT_KEY: "true"
       depends_on:
          postgres:
             condition: service_healthy
@@ -1975,6 +2099,11 @@ RABBITMQ_SSL_ENABLED=false
 JWT_SECRET=ZMIEN_NA_LOSOWY_CIAG_MIN64_ZNAKI_openssl_rand_base64_64
 JWT_EXPIRATION_MS=900000
 JWT_REFRESH_EXPIRATION_MS=604800000
+
+# ── Szyfrowanie sekretów w bazie (openssl rand -base64 32) ───
+# Demo działa też bez tej zmiennej (docker-compose.local-demo.yml przepuszcza klucz domyślny), ale wtedy sekrety nie są
+# chronione. Ustaw przed PIERWSZYM startem: późniejsza zmiana klucza blokuje start (sekcja 8, APP_ENCRYPTION_SECRET).
+APP_ENCRYPTION_SECRET=<wynik: openssl rand -base64 32>
 
 # ── MinIO / S3 ───────────────────────────────────────────────
 S3_ENDPOINT=http://minio:9000

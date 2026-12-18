@@ -1,5 +1,7 @@
 package com.contactcenter.security;
 
+import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.infrastructure.persistence.converter.MfaSecretConverter;
 import dev.samstevens.totp.code.*;
 import dev.samstevens.totp.exceptions.QrGenerationException;
 import dev.samstevens.totp.qr.QrData;
@@ -70,6 +72,7 @@ public class MfaService {
     private static final String USED_CODE_KEY_PREFIX = "mfa:used:";
 
     private final StringRedisTemplate stringRedisTemplate;
+    private final MfaSecretConverter secretConverter;
 
     private final SecretGenerator secretGenerator;
     private final CodeVerifier codeVerifier;
@@ -79,8 +82,9 @@ public class MfaService {
      * Konstruktor produkcyjny – inicjalizuje TOTP komponenty i wstrzykuje Redis.
      */
     @Autowired
-    public MfaService(StringRedisTemplate stringRedisTemplate) {
+    public MfaService(StringRedisTemplate stringRedisTemplate, MfaSecretConverter secretConverter) {
         this.stringRedisTemplate = stringRedisTemplate;
+        this.secretConverter = secretConverter;
         this.secretGenerator = new DefaultSecretGenerator(SECRET_LENGTH_CHARS);
 
         TimeProvider timeProvider = new SystemTimeProvider();
@@ -95,9 +99,10 @@ public class MfaService {
     /**
      * Konstruktor dla testów – pozwala wstrzyknąć mock TimeProvider i mock Redis.
      */
-    MfaService(StringRedisTemplate stringRedisTemplate, SecretGenerator secretGenerator,
-               CodeVerifier codeVerifier, QrGenerator qrGenerator) {
+    MfaService(StringRedisTemplate stringRedisTemplate, MfaSecretConverter secretConverter,
+               SecretGenerator secretGenerator, CodeVerifier codeVerifier, QrGenerator qrGenerator) {
         this.stringRedisTemplate = stringRedisTemplate;
+        this.secretConverter = secretConverter;
         this.secretGenerator = secretGenerator;
         this.codeVerifier = codeVerifier;
         this.qrGenerator = qrGenerator;
@@ -171,10 +176,12 @@ public class MfaService {
      * Ponowne użycie tego samego kodu w oknie tolerancji jest odrzucane,
      * co zapobiega replay attack gdy atakujący przechwyci kod podczas transmisji.
      *
-     * @param secret TOTP secret użytkownika (Base32)
+     * @param secret TOTP secret użytkownika w postaci zapisanej w {@code app_user.mfa_secret} (BE-375: szyfrogram,
+     *               odszyfrowywany tutaj; jawne Base32 sprzed migracji też jest przyjmowane)
      * @param code   6-cyfrowy kod TOTP podany przez użytkownika
      * @param userId UUID użytkownika – wymagany do izolacji zużytych kodów per user
      * @return true gdy kod jest prawidłowy i nie był jeszcze użyty
+     * @throws InvalidOperationException gdy zapisanego sekretu nie da się odszyfrować (potrzebny reset MFA)
      */
     public boolean verifyCode(String secret, String code, UUID userId) {
         if (secret == null || secret.isBlank() || code == null || code.isBlank()) {
@@ -192,7 +199,7 @@ public class MfaService {
             return false;
         }
 
-        boolean valid = codeVerifier.isValidCode(secret, sanitizedCode);
+        boolean valid = codeVerifier.isValidCode(revealSecret(secret, userId), sanitizedCode);
         log.debug("[MFA] Weryfikacja TOTP: {}", valid ? "sukces" : "nieprawidłowy kod");
 
         if (valid) {
@@ -223,6 +230,16 @@ public class MfaService {
         }
         public MfaException(String message, Throwable cause) {
             super(message, cause);
+        }
+    }
+
+    private String revealSecret(String stored, UUID userId) {
+        try {
+            return secretConverter.reveal(stored);
+        } catch (IllegalStateException e) {
+            log.error("[MFA] Stored TOTP secret cannot be decrypted, an administrator must reset MFA: userId={}", userId);
+            throw new InvalidOperationException("Nie można odczytać konfiguracji MFA tego konta. "
+                    + "Poproś administratora o reset MFA.");
         }
     }
 }

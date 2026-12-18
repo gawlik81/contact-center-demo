@@ -484,6 +484,9 @@ app:
   # DEV: domyślny klucz dev (32 bajty zer) – NIGDY nie używaj w produkcji.
   encryption:
     secret: ${APP_ENCRYPTION_SECRET:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+    # BE-375: profil prod nie startuje z brakującym/domyślnym kluczem (EncryptionSecretGuard). true = wyjątek
+    # WYŁĄCZNIE dla local-demo (docker-compose.local-demo.yml).
+    allow-default-key: ${APP_ENCRYPTION_ALLOW_DEFAULT_KEY:false}
 
 # =============================================================================
 # Walidacja polityk RLS przy starcie – RlsValidationService (BE-138, EPIC-30)

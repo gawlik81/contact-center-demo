@@ -45,7 +45,7 @@ logging:
     org.springframework.security: DEBUG
     org.flywaydb: DEBUG
 
-# Szyfrowanie – klucz testowy (32 bajty zer w Base64)
+# Szyfrowanie – klucz testowy (jak JpaTestContext.TEST_ENCRYPTION_SECRET)
 app:
   encryption:
-    secret: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    secret: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 10 | 0 | 9 | 0 | 19 | — |
-| **RAZEM** | | **293** | **2** | **93** | **3** | **391** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 11 | 0 | 8 | 0 | 19 | — |
+| **RAZEM** | | **294** | **2** | **92** | **3** | **391** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -290,7 +290,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-377 | Transfer rozmowy: błąd sieciowy Twilio w `catch (ApiException)` traktowany jak odrzucenie, choć wynik jest nieznany (Should Have) (zależy od BE-311 ✅; powiązane: FE-206) | ⬜ Do zrobienia |
 | BE-378 | `audit_log` zapisuje presigned URL i klucz S3 pliku EML przy `GET /api/contacts/{id}/recording` kontaktu EMAIL (Should Have) (zależy od BE-199 ✅) | ✅ Zrobione |
 | BE-381 | Zawężenie listy kolejki widocznej dla agenta do przypisanych kolejek; porządkowo usunięcie tematu `/agents` wydanie później (Should Have) (zależy od BE-235 ✅) | ⬜ Do zrobienia |
-| BE-382 | Publiczne domyślne `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY`: odmowa startu na `prod` i procedura migracji (Should Have, przed produkcją; etap 4) (zależy od BE-375 ✅) | ⬜ Do zrobienia |
+| BE-382 | Publiczne domyślne `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY`: odmowa startu na `prod` i procedura migracji (Should Have, przed produkcją; etap 4) (zależy od BE-375 ✅) | ✅ Zrobione |
 | BE-383 | RODO: stare wiersze `audit_log` z `presignedUrl`/`fileName` i ich maskowanie przy anonimizacji (Should Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
 | BE-384 | Klucze S3 i `recordingUrl` Twilio w logach; surowy komunikat w audycie `SOCIAL_TOKEN_REFRESH_FAILED` (Could Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
 | BE-385 | Para kluczy podpisu JWT z repozytorium jako domyślna: odmowa startu na `prod`, własna para i porządek w `DEPLOYMENT.md` (Must Have; etap 4) (zależy od BE-375 ✅) | ⬜ Do zrobienia |
@@ -15112,8 +15112,8 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Priorytet:** Should Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
 **Złożoność:** S–M
 **Zależy od:** BE-375 ✅ (`EncryptionSecretGuard`)
-**Status:** ⬜ Do zrobienia (założony 2026-12-18 z pozostałości BE-375)
-**Blokuje:** brak; powiązane: BE-375 ✅, BE-291
+**Status:** ✅ Zrobione (2026-12-18; założony 2026-12-18 z pozostałości BE-375; gałąź `fix/default-encryption-keys`; code review APPROVE 4/5, `CR-BACKEND.md`, trzy uwagi Low poprawione)
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-385, BE-386, BE-291
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 
@@ -15125,11 +15125,18 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 3. `DEPLOYMENT.md`: obie zmienne we wzorcach `.env.prod`, w generowaniu i kontroli sekretów oraz w liście kontrolnej; procedura dla instalacji z danymi zaszyfrowanymi kluczem domyślnym (spis dotkniętych tenantów, backup, usunięcie wartości z uwzględnieniem RLS, ponowne wpisanie w panelu, wymiana sekretów i tokenów u dostawców).
 
 **Kryteria akceptacji:**
-- [ ] profil `prod`: brak, pusta, domyślna lub błędna wartość każdego z dwóch kluczy zatrzymuje start z komunikatem wskazującym zmienną i sekcję `DEPLOYMENT.md`, bez wypisywania wartości (testy)
-- [ ] z własnymi kluczami start działa, a wcześniej zapisane dane nadal się odszyfrowują (test)
+- [x] profil `prod`: brak, pusta, domyślna lub błędna wartość każdego z dwóch kluczy zatrzymuje start z komunikatem wskazującym zmienną i sekcję `DEPLOYMENT.md`, bez wypisywania wartości (testy)
+- [x] z własnymi kluczami start działa, a wcześniej zapisane dane nadal się odszyfrowują (test)
 - [ ] local-demo startuje z flagą i loguje ostrzeżenie; profile `dev` i testowe bez zmian
-- [ ] `DEPLOYMENT.md` zawiera procedurę migracji z klucza domyślnego i obie zmienne we wzorcach
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] `DEPLOYMENT.md` zawiera procedurę migracji z klucza domyślnego i obie zmienne we wzorcach
+- [x] `mvn verify -pl app` zielone (JDK 25)
+
+**Realizacja (2026-12-18):**
+- `EncryptionSecretGuard` sprawdza oba klucze na `prod`: wymagane 64 znaki hex, także dla social i także gdy funkcja nie jest używana; publiczne wartości (w tym SHA-256 hasła domyślnego social) są odrzucane. Flaga local-demo: rozszerzone `APP_ENCRYPTION_ALLOW_DEFAULT_KEY`.
+- Własny tekstowy klucz social: jego SHA-256 w hex daje ten sam klucz AES (`SocialTokenKeyConversionTest`, procedura w `DEPLOYMENT.md`).
+- `EmailEncryptionServiceImpl` nie umieszcza już klucza ani jego fragmentu w wyjątku.
+- `mvn verify`: 6267 testów, 0 błędów, 2 pominięte; uruchomione przed rebase na `develop`, który dołożył tylko dokumenty.
+- Nieodhaczone: start local-demo z flagą i ostrzeżenie w logu nie były sprawdzane na uruchomionym stosie (zachowanie strażnika z flagą i profili `dev`/`test` pokrywa `EncryptionSecretGuardTest`, bez asercji na log).
 
 **Nie wchodzi w zakres:** rotacja kluczy i narzędzie do przeszyfrowania.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
@@ -15207,7 +15214,7 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Złożoność:** S–M
 **Zależy od:** BE-375 ✅ (wzorzec strażnika startu)
 **Status:** ⬜ Do zrobienia (założony 2026-12-18)
-**Blokuje:** brak; powiązane: BE-375 ✅, BE-382, BE-291
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-291
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 
@@ -15242,7 +15249,7 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Złożoność:** S
 **Zależy od:** brak
 **Status:** ⬜ Do zrobienia (założony 2026-12-18)
-**Blokuje:** brak; powiązane: BE-375 ✅, BE-382, BE-385
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-385
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 

@@ -57,11 +57,11 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 38 | 0 | 14 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 51 | 0 | 31 | 0 | 82 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 52 | 0 | 30 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361 ✅) | 1 | 0 | 24 | 0 | 25 | ⬜ Nie rozpoczęty |
-| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅; BE-375 ⬜) | 2 | 0 | 1 | 0 | 3 | — |
+| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 9 | 0 | 4 | 0 | 13 | — |
-| **RAZEM** | | **290** | **2** | **90** | **3** | **385** | |
+| **RAZEM** | | **292** | **2** | **88** | **3** | **385** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -302,7 +302,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-373 | Reset MFA użytkownika przez administratora (Must Have) (zależy od BE-347 ✅; blokuje FE-205 ✅, FE-204 ✅) | ✅ Zrobione |
-| BE-375 | Szyfrowanie `app_user.mfa_secret` (ziarno TOTP) w bazie i w logu bind (Must Have) (zależy od BE-347 ✅, BE-373 ✅; powiązane: BE-334 ✅) | ⬜ Do zrobienia |
+| BE-375 | Szyfrowanie `app_user.mfa_secret` (ziarno TOTP) w bazie i w logu bind (Must Have) (zależy od BE-347 ✅, BE-373 ✅; powiązane: BE-334 ✅) | ✅ Zrobione |
 
 **Bez epiku – Porządki infrastrukturalne i CI**
 
@@ -16119,7 +16119,7 @@ Reguły:
 **Priorytet:** Must Have — MFA jest już wdrożone (BE-347, BE-373); ziarno TOTP leży w bazie jawnym tekstem, więc każdy z odczytem bazy lub kopią zapasową może generować kody MFA
 **Złożoność:** S–M
 **Zależy od:** BE-347 ✅, BE-373 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-17 z code review BE-334)
+**Status:** ✅ Zrobione (2026-12-18; założony 2026-12-17 z code review BE-334; gałąź `fix/mfa-secret-encryption`): ziarno TOTP szyfrowane w `app_user.mfa_secret` (`MfaSecretConverter`); V164 poszerza kolumnę, przy starcie aplikacja sama szyfruje jawne wartości (`MfaSecretEncryptionBackfill`, klucz nie trafia do bazy), V165 dodaje tabelę kanarka klucza (`app_encryption_key_canary`; następny wolny numer migracji: V166); deszyfrowanie tylko w `MfaService.verifyCode`. `mvn verify`: 6250 testów, 0 błędów, 2 pominięte; po ostatniej zmianie V165 ponownie `MfaSecretEncryptionMigrationIntegrationTest` 11/11. Code review 4/5, uwagi wymagane przed wdrożeniem obsłużone (`CR-BACKEND.md`, `CR-DATABASE.md`). Test `knownLimitationBindTraceShowsPlainColumnMfaSecret` to teraz `bindTraceShowsOnlyCiphertextOfMfaSecret`.
 **Blokuje:** brak; powiązane: BE-334 ✅, BE-347 ✅, BE-373 ✅
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert` + `db-schema-architect`
@@ -16137,12 +16137,28 @@ Reguły:
 5. Odwrócić twierdzenie w teście `knownLimitationBindTraceShowsPlainColumnMfaSecret` (po zmianie bind TRACE pokazuje wyłącznie szyfrogram) i zmienić nazwę testu.
 
 **Kryteria akceptacji:**
-- [ ] Po migracji w bazie nie ma jawnych ziaren TOTP (test sprawdzający wszystkie wiersze `app_user` z `mfa_secret IS NOT NULL`)
-- [ ] Weryfikacja kodu TOTP działa dla istniejących użytkowników po migracji (test integracyjny: ziarno zapisane przed migracją, logowanie z poprawnym kodem po niej)
-- [ ] Nowe włączenie MFA, reset MFA (BE-373) i logowanie z MFA działają z zaszyfrowanym ziarnem (testy regresji)
-- [ ] Bind TRACE (`org.hibernate.orm.jdbc.bind`) pokazuje wyłącznie szyfrogram; odwrócona asercja w teście `knownLimitationBindTraceShowsPlainColumnMfaSecret`
-- [ ] Brak ziarna w logach i w audycie
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] Po migracji w bazie nie ma jawnych ziaren TOTP (test sprawdzający wszystkie wiersze `app_user` z `mfa_secret IS NOT NULL`)
+- [x] Weryfikacja kodu TOTP działa dla istniejących użytkowników po migracji (test integracyjny: ziarno zapisane przed migracją, logowanie z poprawnym kodem po niej)
+- [x] Nowe włączenie MFA, reset MFA (BE-373) i logowanie z MFA działają z zaszyfrowanym ziarnem (testy regresji)
+- [x] Bind TRACE (`org.hibernate.orm.jdbc.bind`) pokazuje wyłącznie szyfrogram; odwrócona asercja w teście `knownLimitationBindTraceShowsPlainColumnMfaSecret`
+- [x] Brak ziarna w logach i w audycie
+- [x] `mvn verify -pl app` zielone (JDK 25)
+
+**Decyzje właściciela (2026-12-18):**
+- Profil `prod` nie startuje przy brakującym lub domyślnym `APP_ENCRYPTION_SECRET`; `APP_ENCRYPTION_ALLOW_DEFAULT_KEY` tylko dla local-demo.
+- Jedno wydanie, wdrożenie stop-all, potem start (bez rolling deploy).
+
+**Uwagi do wydania** (procedury: `DEPLOYMENT.md`, sekcje 8, 14 i 23):
+- przed wdrożeniem potwierdzić, że `APP_ENCRYPTION_SECRET` jest własnym kluczem;
+- instalacja działająca dotąd na kluczu domyślnym: najpierw procedura czyszczenia z `DEPLOYMENT.md` (sekcja 8);
+- stary kod nie odczyta szyfrogramu: po rollbacku konta z MFA (także SUPER_ADMIN) się nie zalogują bez przywrócenia backupu lub wyłączenia MFA;
+- późniejsza zmiana klucza blokuje start aplikacji (kanarek; brak narzędzia do rotacji).
+
+**Znane pozostałości (bez ticketów):**
+- frontend pokazuje ogólny błąd MFA przy 409 dla uszkodzonego ziarna;
+- ścieżkę odczytu jawnego tekstu (legacy) usunąć w późniejszym wydaniu;
+- `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` także mają publiczne wartości domyślne bez zabezpieczenia;
+- stare backupy i WAL nadal zawierają jawne ziarna.
 
 **Nie wchodzi w zakres:** rotacja klucza szyfrującego; szyfrowanie `passwordHash` i `token_hash` (skróty); kody zapasowe MFA (jeśli istnieją osobno).
 **Definicja ukończenia (DoD):** testy jednostkowe i integracyjne (w tym test migracji), code review (`senior-code-reviewer`; migracja także `CR-DATABASE.md`), `/verify`, notatka do wydania (kolejność wdrożenia, brak cofania migracji bez klucza).

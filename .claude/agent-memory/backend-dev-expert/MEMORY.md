@@ -30,6 +30,7 @@
 
 ## Znane pułapki
 
+- [BE-375 szyfrowanie mfa_secret](project_be375_mfa_secret_encryption.md) — set_config zostawia "" w puli, jeden klucz testowy, backfill przy starcie
 - [feedback_stomp_mutable_headers.md](feedback_stomp_mutable_headers.md) – StompHeaderAccessor.wrap + setLeaveMutable(true)
 - [feedback_jdbc_batchupdate_param_count_mismatch.md](feedback_jdbc_batchupdate_param_count_mismatch.md) – batchUpdate array length = liczbie `?`
 - [feedback_hibernate6_null_param_bytea.md](feedback_hibernate6_null_param_bytea.md) – JPQL :param IS NULL+LOWER() → bytea error; fix CAST(:param AS TEXT)

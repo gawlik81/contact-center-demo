@@ -1188,3 +1188,45 @@ _None identified._ `tenant_id` jako pierwsza kolumna wspiera RLS i izolację.
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — migracja poprawna i bezpieczna schematowo; do release notes: blokada zapisów (SHARE) na czas budowy indeksu na każdej partycji, wdrożyć poza szczytem.
+
+## Review: V164__widen_app_user_mfa_secret_for_encryption.sql — 2026-12-18 (BE-375)
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+- **[V164]** Sama migracja nie szyfruje (celowo, klucz poza baza). Jawne ziarna zostaja w starych backupach, WAL i martwych krotkach do czasu vacuum — do odnotowania w release notes.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ (brak nowych tabel/indeksow; RLS `app_user` z V123 bez zmian)
+
+### 🔧 Improvements & Suggestions
+- **[V164]** Migracja jest jednokierunkowa w praktyce: po backfillu starsza aplikacja nie uzyje szyfrogramow, a zwezenie do `VARCHAR(32)` jest niemozliwe bez odszyfrowania/wyzerowania. Opisac rollback (patrz `CR-BACKEND.md`, A1).
+
+### ✅ Positive Observations
+- `VARCHAR(32)` -> `VARCHAR(255)` to zmiana tylko w katalogu (bez przepisywania tabeli), `SET LOCAL lock_timeout = '10s'`, komentarz kolumny opisuje format i regule legacy. Szyfrogram 32-znakowego ziarna ma 80 znakow.
+- Test migracji faktycznie startuje od schematu V163 i uruchamia backfill pod rola bez BYPASSRLS.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — migracja schematowa poprawna; ryzyka leza po stronie aplikacji i wdrozenia.
+
+## Re-review: V164 + V165__create_app_encryption_key_canary.sql — 2026-12-18 (BE-375)
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+_None identified._ Wiersz zawiera tylko szyfrogram stalej; rola `app_user` ma SELECT/INSERT bez UPDATE/DELETE.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Brak `tenant_id`/RLS/`is_deleted` uzasadniony (tabela platformowa, opisane w naglowku); `RlsValidationService` klasyfikuje po `tenant_id`, wiec jej nie obejmuje.
+
+### 🔧 Improvements & Suggestions
+- **[V165, Low]** GRANT tylko dla `app_user`. `V149` nadaje uprawnienia w petli `['app_user','cc_app']` (IF EXISTS). Jesli przyszla rola runtime `cc_app` nie bedzie czlonkiem `app_user` ani objeta default privileges, start padnie na braku uprawnien — przyjac ten sam wzorzec. Odwrotnie, `cc_app` z `DEPLOYMENT.md` 18.1 (`GRANT ALL` przez default privileges) moze tez UPDATE/DELETE, wiec "tylko operator" z naglowka dotyczy tylko `app_user`.
+
+### ✅ Positive Observations
+- Jawne REVOKE neutralizuje `ALTER DEFAULT PRIVILEGES` z V012; uprawnienia sa faktycznie cwiczone przez test backfillu pod rola bedaca czlonkiem `app_user`.
+- Odtworzenie kopii sprzed V165 dziala (kanarek powstaje od nowa); kopia po V165 z innym kluczem konczy sie jawnym bledem zamiast uszkodzeniem danych.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — migracje poprawne.

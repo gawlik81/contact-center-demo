@@ -9253,3 +9253,32 @@ _None identified._ Guard dziala przy kazdej kombinacji zawierajacej `prod`; obra
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — **APPROVE po poprawce N1** (tylko dokumentacja, przed wdrozeniem i najlepiej przed merge) i po zielonym `mvn verify`; reszta to drobne follow-upy.
+## Review: BE-378 (audit URL-i nagrań: tylko contactId) — 2026-12-18
+
+Zakres: niezacommitowane zmiany w `ContactServiceImpl`, `RecordingServiceImpl`, `AuditAspect` (sam Javadoc) i trzech klasach testów.
+
+### 🐛 Bugs / Critical Issues
+_None identified._
+
+### ⚠️ Security Concerns
+- **[Low, poza zmianą — `RecordingServiceImpl:271`, `:277-279`; `ContactServiceImpl:1062`]** Klucz S3 nagrania/EML trafia do logów aplikacji: `generatePresignedUrlForKey` loguje `s3Key` na INFO przy każdym `RECORDING_URL_REQUESTED`, a błędy logują go na ERROR (także w treści `RecordingException`). Sam presigned URL nie jest logowany. Jeśli polityka BE-378 ma obejmować logi, zastąpić `s3Key` przez `contactId` (osobny ticket).
+- **[Low, poza zmianą — `IvrEngineServiceImpl:606`, `:625`; `TwilioRecordingDownloadServiceImpl:362`]** Pełny `recordingUrl` Twilio (nagranie rozmówcy) w logach: INFO i WARN w ścieżce VOICEBOT, DEBUG przy pobieraniu. To URL Twilio, nie presigned, ale nadal URL nagrania.
+- **[Low, poza zakresem ticketu — `audit_log`]** Istniejące wiersze `RECORDING_URL_REQUESTED` mają `presignedUrl` i `fileName`; tych kluczy nie ma w `AuditPiiKeys`/V098, więc anonimizacja RODO ich nie zamaskuje. Klucz S3 zostaje do końca retencji audytu. Jeśli właściciel chce czyszczenia, potrzebny osobny ticket z migracją.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._
+
+### 🔧 Improvements & Suggestions
+- **[Info — `RECORDING_ACCESS`]** Ta akcja wcześniej nie zapisywała URL: wynik to `Optional<String>`, `convertValue(..., ObjectNode.class)` rzuca `MismatchedInputException` (sprawdzone na `JsonMappers.legacy()`), więc do `new_value` szedł fallback `{"type":"Optional","error":"serialization_failed"}`, a dla pustego wyniku `null`. Zmiana jest poprawna (zastępuje śmieciowy wpis przez `contactId`), ale w release note nie należy pisać, że `RECORDING_ACCESS` przeciekał. Dla pustego wyniku `new_value` zmienia się z `null` na `{"contactId":...}`.
+- **[Nit — `RecordingServiceTest:3-8`]** Nowe importy wstawione w środek istniejącej grupy, bez porządku.
+- **[Info]** `mvn verify -pl app` (kryterium akceptacji) nie był uruchamiany w tym przeglądzie.
+
+### ✅ Positive Observations
+- `contactId` ma indeks 0 w obu metodach, nazwa zgadza się w interfejsie i implementacji, kompilacja ma `-parameters`; `entity_id` jest ten sam co przed zmianą. Akcja, `entity_type` i odpowiedzi API bez zmian.
+- Pozostałe akcje `CONTACT_*` serializują `ContactResponse` z `recordingUrl` i `channelMetadata`, ale oba klucze są w `AuditPiiKeys.KEYS` i są maskowane. `EMAIL_EML_DOWNLOADED` używa już `detailParams`. Ręczne publikacje audytu (GDPR export i pozostałe sprawdzone) nie zapisują URL nagrań.
+- Testy przechodzą przez prawdziwy aspekt i porównują dokładną treść `new_value`; bez `detailParams` asercja równości nie mogłaby przejść.
+
+Testy celowane: `AuditAspectTest`, `RecordingServiceTest`, `ContactServiceTest`, `AuditPiiKeysSqlConsistencyTest` — 140 testów, 0 błędów.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — APPROVE. Zmiana minimalna i kompletna względem kryteriów ticketu; uwagi dotyczą kodu sprzed zmiany.

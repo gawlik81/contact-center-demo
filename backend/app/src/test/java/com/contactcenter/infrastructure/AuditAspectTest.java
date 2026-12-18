@@ -477,7 +477,7 @@ class AuditAspectTest {
         }
 
         @Test
-        @DisplayName("RECORDING_URL_REQUESTED (entityType=CONTACT): presignedUrl NIE jest maskowany – klucz spoza AuditPiiKeys (decyzja BE-142)")
+        @DisplayName("Klucz spoza AuditPiiKeys (np. presignedUrl) nie jest maskowany, gdy brak detailParams (BE-142)")
         void recordingUrlRequested_presignedUrlNotInPiiKeys_staysUnmasked() throws Throwable {
             RecordingUrlLikeResult result = new RecordingUrlLikeResult(
                     ENTITY_ID, "http://minio:9000/rec.mp3?X-Amz-Signature=abc", 42);

@@ -1029,7 +1029,9 @@ class ContactServiceImpl implements ContactService {
     // =========================================================================
 
     @Transactional(readOnly = true)
-    @Audited(action = "RECORDING_URL_REQUESTED", entityType = "CONTACT")
+    // BE-378: only the contact ID goes to the audit log - the result carries a presigned URL and the S3 key.
+    @Audited(action = "RECORDING_URL_REQUESTED", entityType = "CONTACT", entityIdParamIndex = 0,
+             detailParams = {"contactId"})
     @Override
     public ContactRecordingUrlResponse getRecordingUrl(UUID contactId, UUID tenantId,
                                                         UUID userId, boolean isAgent) {

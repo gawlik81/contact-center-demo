@@ -35,6 +35,8 @@ import com.contactcenter.security.TenantContext;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -999,10 +1001,53 @@ class ContactServiceTest {
     @DisplayName("getRecordingUrl")
     class GetRecordingUrlTests {
 
+        private static final String TENANT_PREFIX = "11111111-1111-1111-1111-111111111111";
         private static final String S3_KEY =
                 "11111111-1111-1111-1111-111111111111/2026/04/22222222-2222-2222-2222-222222222222.mp3";
         private static final String PRESIGNED_URL =
                 "https://minio.example.com/" + S3_KEY + "?X-Amz-Expires=900&X-Amz-Signature=abc";
+
+        // ---- BE-378: audit of the recording URL request --------------------------------------
+
+        @ParameterizedTest(name = "{0}: new_value = contactId only")
+        @CsvSource({
+                "EMAIL, " + TENANT_PREFIX + "/email/2026/04/message.eml, message/rfc822",
+                "PHONE, " + TENANT_PREFIX + "/2026/04/call.mp3, audio/mpeg"
+        })
+        @DisplayName("BE-378: RECORDING_URL_REQUESTED stores only contactId (no URL, no S3 key)")
+        void recordingUrlRequestIsAuditedWithContactIdOnly(String channel, String s3Key, String contentType) {
+            String url = "https://minio.example.com/" + s3Key + "?X-Amz-Expires=900&X-Amz-Signature=abc";
+            Contact contact = buildContact(CONTACT_ID, "COMPLETED");
+            contact.setChannel(channel);
+            contact.setAgentId(AGENT_ID);
+            contact.setRecordingUrl(s3Key);
+            when(contactRepository.findById(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
+            when(recordingService.generatePresignedUrlForKey(eq(s3Key), any(Duration.class))).thenReturn(url);
+            AuditLogService auditLogService = mock(AuditLogService.class);
+            AspectJProxyFactory factory = new AspectJProxyFactory(contactService);
+            factory.setProxyTargetClass(true);
+            factory.addAspect(new AuditAspect(auditLogService, JsonMappers.legacy()));
+            ContactService proxy = factory.getProxy();
+
+            ContactRecordingUrlResponse response =
+                    proxy.getRecordingUrl(CONTACT_ID, TENANT_ID, AGENT_ID, true);
+
+            // API response is unchanged
+            assertThat(response.presignedUrl()).isEqualTo(url);
+            assertThat(response.fileName()).isEqualTo(s3Key);
+            assertThat(response.contentType()).isEqualTo(contentType);
+
+            ArgumentCaptor<AuditLogEvent> captor = ArgumentCaptor.forClass(AuditLogEvent.class);
+            verify(auditLogService).publishAuditEvent(captor.capture());
+            AuditLogEvent event = captor.getValue();
+            assertThat(event.action()).isEqualTo("RECORDING_URL_REQUESTED");
+            assertThat(event.entityType()).isEqualTo("CONTACT");
+            assertThat(event.entityId()).isEqualTo(CONTACT_ID);
+            assertThat(event.tenantId()).isEqualTo(TENANT_ID);
+            assertThat(event.userId()).isEqualTo(AGENT_ID);
+            assertThat(event.oldValue()).isNull();
+            assertThat(event.newValue()).isEqualTo("{\"contactId\":\"" + CONTACT_ID + "\"}");
+        }
 
         @Test
         @DisplayName("zwraca ContactRecordingUrlResponse gdy kontakt ma nagranie")

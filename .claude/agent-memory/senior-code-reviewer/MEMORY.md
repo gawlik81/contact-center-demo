@@ -55,3 +55,4 @@
 - [FE-186/FE-162 review](project_fe186_fe162_review.md) — 4/5 (2026-12-17): ACW revive branch risks draft loss; no same-contactId re-offer in BE
 - [BE-235 agents topic review](project_be235_agents_topic_review.md) — BE 3.5/5, FE 4.5/5 (2026-12-17): stale FE bundle WS_FORBIDDEN on deploy, 1+N queue fan-out
 - [BE-375 MFA secret encryption review](project_be375_review.md) — 3/5, re-review 4/5 (2026-12-18): open RLS silent no-op in DEPLOYMENT SQL
+- [BE-378 recording audit review](project_be378_recording_audit_review.md) — 5/5 (2026-12-18): open log leaks of S3 key / Twilio URL, old audit rows unmasked

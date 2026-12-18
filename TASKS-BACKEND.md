@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 9 | 0 | 4 | 0 | 13 | — |
-| **RAZEM** | | **292** | **2** | **88** | **3** | **385** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 10 | 0 | 3 | 0 | 13 | — |
+| **RAZEM** | | **293** | **2** | **87** | **3** | **385** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -288,7 +288,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-374 | RODO: zapisy notatek, `channel_metadata` i pluginów do kontaktu po anonimizacji przywracają dane osobowe (Must Have) (zależy od BE-314 ✅) | ✅ Zrobione |
 | BE-376 | RODO: zapisy do `contact_event` po anonimizacji kontaktu (Should Have; Must Have, jeśli inwentarz wykaże PII) (zależy od BE-314 ✅, BE-374 ✅) | ⬜ Do zrobienia |
 | BE-377 | Transfer rozmowy: błąd sieciowy Twilio w `catch (ApiException)` traktowany jak odrzucenie, choć wynik jest nieznany (Should Have) (zależy od BE-311 ✅; powiązane: FE-206) | ⬜ Do zrobienia |
-| BE-378 | `audit_log` zapisuje presigned URL i klucz S3 pliku EML przy `GET /api/contacts/{id}/recording` kontaktu EMAIL (Should Have) (zależy od BE-199 ✅) | ⬜ Do zrobienia |
+| BE-378 | `audit_log` zapisuje presigned URL i klucz S3 pliku EML przy `GET /api/contacts/{id}/recording` kontaktu EMAIL (Should Have) (zależy od BE-199 ✅) | ✅ Zrobione |
 | BE-381 | Zawężenie listy kolejki widocznej dla agenta do przypisanych kolejek; porządkowo usunięcie tematu `/agents` wydanie później (Should Have) (zależy od BE-235 ✅) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
@@ -15042,7 +15042,7 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Priorytet:** Should Have
 **Złożoność:** XS
 **Zależy od:** BE-199 ✅ (atrybut `Audited.detailParams`)
-**Status:** ⬜ Do zrobienia (założony 2026-12-17 z code review BE-273 + BE-199; błąd starszy niż te zmiany)
+**Status:** ✅ Ukończone (2026-12-18; code review APPROVE 5/5, `CR-BACKEND.md`)
 **Blokuje:** brak; powiązane: BE-199 ✅, BE-142 ✅
 **Agent:** `backend-dev-expert`
 
@@ -15051,10 +15051,17 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Sugerowana poprawka:** `detailParams = {"contactId"}` (z `entityIdParamIndex = 0`) na `@Audited` akcji `RECORDING_URL_REQUESTED`. Adnotacja obejmuje też nagrania innych kanałów, więc po zmianie żaden z nich nie zapisuje URL.
 
 **Kryteria akceptacji:**
-- [ ] Wpis `RECORDING_URL_REQUESTED` dla kontaktu EMAIL zawiera w `new_value` tylko `contactId`, bez URL i klucza S3 (test sprawdza dokładną treść)
-- [ ] To samo dla nagrania rozmowy telefonicznej (test)
-- [ ] Akcja, `entity_type` i `entity_id` wpisu bez zmian; odpowiedź API bez zmian
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] Wpis `RECORDING_URL_REQUESTED` dla kontaktu EMAIL zawiera w `new_value` tylko `contactId`, bez URL i klucza S3 (test sprawdza dokładną treść)
+- [x] To samo dla nagrania rozmowy telefonicznej (test)
+- [x] Akcja, `entity_type` i `entity_id` wpisu bez zmian; odpowiedź API bez zmian
+- [x] `mvn verify -pl app` zielone (JDK 25) — mvn verify: zielone (6225 testów, 0 błędów, 2 pominięte)
+
+**Notatka wykonania (2026-12-18):** `RECORDING_URL_REQUESTED` i `RECORDING_ACCESS` zapisują w `new_value` tylko `contactId`. Faktyczny wyciek dotyczył `RECORDING_URL_REQUESTED`; `RECORDING_ACCESS` zapisywał jedynie zaślepkę `serialization_failed`.
+
+**Znane pozostałości (bez ticketów):**
+- istniejące wiersze `audit_log` nadal zawierają `presignedUrl`/`fileName`, a anonimizacja RODO nie maskuje tych kluczy;
+- logi zawierają klucze S3 na INFO/ERROR oraz `recordingUrl` Twilio na INFO/WARN w `IvrEngineServiceImpl`;
+- `SOCIAL_TOKEN_REFRESH_FAILED` wstawia surowe `e.getMessage()` do `new_value` bez escapowania JSON.
 
 **Nie wchodzi w zakres:** czyszczenie istniejących wierszy `audit_log` (jeśli właściciel tego chce, osobny ticket z migracją).
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.

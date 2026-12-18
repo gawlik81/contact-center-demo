@@ -1,6 +1,11 @@
 package com.contactcenter.domain.recording;
 
 import com.contactcenter.domain.contact.ContactService;
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
+import com.contactcenter.infrastructure.json.JsonMappers;
+import com.contactcenter.infrastructure.aspect.AuditAspect;
+import com.contactcenter.domain.audit.AuditLogService;
+import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
 import com.contactcenter.domain.telephony.CallEvent;
 import com.contactcenter.infrastructure.config.S3Properties;
@@ -327,6 +332,59 @@ class RecordingServiceTest {
 
             assertThat(result).isPresent();
             assertThat(result.get()).contains(s3Key);
+        }
+
+        // ---- BE-378: audit of RECORDING_ACCESS ------------------------------------------------
+
+        /** The service behind a real {@code @Audited} advice, as in the application context. */
+        private RecordingService audited(AuditLogService auditLogService) {
+            AspectJProxyFactory factory = new AspectJProxyFactory(recordingService);
+            factory.setProxyTargetClass(true);
+            factory.addAspect(new AuditAspect(auditLogService, JsonMappers.legacy()));
+            return factory.getProxy();
+        }
+
+        private AuditLogEvent publishedEvent(AuditLogService auditLogService) {
+            ArgumentCaptor<AuditLogEvent> captor = ArgumentCaptor.forClass(AuditLogEvent.class);
+            verify(auditLogService).publishAuditEvent(captor.capture());
+            return captor.getValue();
+        }
+
+        private void assertContactIdOnly(AuditLogEvent event) {
+            assertThat(event.action()).isEqualTo("RECORDING_ACCESS");
+            assertThat(event.entityType()).isEqualTo("RECORDING");
+            assertThat(event.entityId()).isEqualTo(CONTACT_ID);
+            assertThat(event.oldValue()).isNull();
+            assertThat(event.newValue()).isEqualTo("{\"contactId\":\"" + CONTACT_ID + "\"}");
+        }
+
+        @Test
+        @DisplayName("BE-378: RECORDING_ACCESS stores only contactId (no URL, no S3 key)")
+        void auditStoresContactIdOnly() throws MalformedURLException {
+            String s3Key = TENANT_ID + "/2026/03/" + CONTACT_ID + ".mp3";
+            String url = "https://minio.test/" + s3Key + "?X-Amz-Signature=abc";
+            when(contactService.findRecordingUrl(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(s3Key));
+            PresignedGetObjectRequest presignedRequest = mock(PresignedGetObjectRequest.class);
+            when(presignedRequest.url()).thenReturn(URI.create(url).toURL());
+            when(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class))).thenReturn(presignedRequest);
+            AuditLogService auditLogService = mock(AuditLogService.class);
+
+            Optional<String> result = audited(auditLogService).generatePresignedUrl(CONTACT_ID, TENANT_ID);
+
+            assertThat(result).contains(url);
+            assertContactIdOnly(publishedEvent(auditLogService));
+        }
+
+        @Test
+        @DisplayName("BE-378: a request with no recording (empty result) is still audited")
+        void emptyResultIsStillAudited() {
+            when(contactService.findRecordingUrl(CONTACT_ID, TENANT_ID)).thenReturn(Optional.empty());
+            AuditLogService auditLogService = mock(AuditLogService.class);
+
+            Optional<String> result = audited(auditLogService).generatePresignedUrl(CONTACT_ID, TENANT_ID);
+
+            assertThat(result).isEmpty();
+            assertContactIdOnly(publishedEvent(auditLogService));
         }
     }
 }

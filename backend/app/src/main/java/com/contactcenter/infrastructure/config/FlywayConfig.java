@@ -2,76 +2,46 @@ package com.contactcenter.infrastructure.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.flywaydb.core.Flyway;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
+
+import java.util.Arrays;
 
 /**
- * Konfiguracja Flyway per profil Spring.
+ * Konfiguracja Flyway.
  *
- * <p>Profil {@code dev}: standardowe migracje + seed danych testowych.
- * Profil {@code prod}: wyłącznie migracje produkcyjne; clean jest zablokowane.
- *
- * <p>Strategia migracji jest wykonywana automatycznie przy starcie aplikacji.
- * Lokalizacja migracji: {@code classpath:db/migration}.
- * Seed (tylko dev): {@code classpath:db/seed}.
+ * <p>Lokalizacje i flagi bezpieczeństwa per profil są w {@code application-{profile}.yml} (seed tylko w dev,
+ * clean zablokowany). Tu tylko decyzja, czy start aplikacji migruje schemat, czy go jedynie sprawdza (BE-182).
  */
 @Slf4j
 @Configuration
 public class FlywayConfig {
 
     /**
-     * Strategia migracji dla profilu DEV.
+     * What happens to the schema at application start (BE-182), for every profile.
      *
-     * <p>Wykonuje standardowe migracje Flyway. Seed jest konfigurowany
-     * bezpośrednio przez {@code spring.flyway.locations} w application-dev.yml.
-     *
-     * @return FlywayMigrationStrategy – standardowa migracja z logowaniem
+     * <p>{@code app.db.migrate-on-start=true} (default): {@code migrate()}, which validates the checksums of the
+     * applied migrations first ({@code spring.flyway.validate-on-migrate=true}). {@code false}: nothing is changed;
+     * the migration job ({@link DatabaseMigrationCommand}) has to run before, see {@link SchemaVersionCheck}.
+     * Either way this happens before JPA and before any bean that uses the database.
      */
     @Bean
-    @Profile("dev")
-    public FlywayMigrationStrategy flywayMigrationStrategyDev() {
+    public FlywayMigrationStrategy flywayMigrationStrategy(
+            @Value("${app.db.migrate-on-start:true}") boolean migrateOnStart) {
         return flyway -> {
-            log.info("[Flyway][DEV] Uruchamianie migracji bazy danych...");
-            log.info("[Flyway][DEV] Lokalizacje: {}", (Object) flyway.getConfiguration().getLocations());
+            if (!migrateOnStart) {
+                SchemaVersionCheck.verify(flyway);
+                return;
+            }
+            log.info("[Flyway] Uruchamianie migracji bazy danych, lokalizacje: {}",
+                    Arrays.toString(flyway.getConfiguration().getLocations()));
             var result = flyway.migrate();
-            log.info("[Flyway][DEV] Migracje zakończone. Zastosowanych: {}, Ignorowanych: {}",
+            log.info("[Flyway] Migracje zakończone. Zastosowanych: {}, ostrzeżeń: {}",
                     result.migrationsExecuted, result.warnings.size());
-        };
-    }
-
-    /**
-     * Strategia migracji dla profilu PROD.
-     *
-     * <p>Wykonuje standardowe migracje z dodatkową ochroną:
-     * <ul>
-     *   <li>clean() jest wyłączone (spring.flyway.clean-disabled=true w application-prod.yml)</li>
-     *   <li>Walidacja sumy kontrolnej przed migracją</li>
-     *   <li>Logowanie wyniku migracji</li>
-     * </ul>
-     *
-     * @return FlywayMigrationStrategy – bezpieczna migracja produkcyjna
-     */
-    /**
-     * Strategia migracji dla profilu PROD.
-     *
-     * <p>Wywołuje wyłącznie {@code migrate()} — Flyway wewnętrznie waliduje sumy kontrolne
-     * już zastosowanych migracji (spring.flyway.validate-on-migrate=true domyślnie)
-     * przed zastosowaniem pending. Jawne {@code validate()} przed {@code migrate()} jest
-     * niepoprawne, bo Flyway traktuje "pending" migracje jako błąd walidacji i blokuje start
-     * przy każdym dodaniu nowej migracji.
-     */
-    @Bean
-    @Profile("prod")
-    public FlywayMigrationStrategy flywayMigrationStrategyProd() {
-        return flyway -> {
-            log.info("[Flyway][PROD] Uruchamianie migracji bazy danych...");
-            var result = flyway.migrate();
-            log.info("[Flyway][PROD] Migracje zakończone. Zastosowanych: {}",
-                    result.migrationsExecuted);
             if (result.migrationsExecuted > 0) {
-                log.info("[Flyway][PROD] Zastosowane migracje: {}",
+                log.info("[Flyway] Zastosowane migracje: {}",
                         result.migrations.stream()
                                 .map(m -> m.version + " - " + m.description)
                                 .toList());

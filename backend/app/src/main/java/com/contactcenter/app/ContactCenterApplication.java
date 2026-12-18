@@ -1,5 +1,6 @@
 package com.contactcenter.app;
 
+import com.contactcenter.infrastructure.config.DatabaseMigrationCommand;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
@@ -40,6 +41,17 @@ public class ContactCenterApplication {
   public static final String DOMAIN_BASE_PACKAGE = "com.contactcenter.domain";
 
   public static void main(String[] args) {
+    var unknown = DatabaseMigrationCommand.unknownArgument(args);
+    if (unknown.isPresent()) {
+      // logging is not initialised yet
+      System.err.println("Unknown argument: " + unknown.get() + ". Supported: '" + DatabaseMigrationCommand.NAME
+          + "' (migrate the database and exit) and Spring '--key=value' options. Nothing was started.");
+      System.exit(1);
+    }
+    // BE-182: `java -jar app.jar migrate` only migrates the database and exits
+    if (DatabaseMigrationCommand.isRequested(args)) {
+      System.exit(DatabaseMigrationCommand.run(args));
+    }
     SpringApplication.run(ContactCenterApplication.class, args);
   }
 }

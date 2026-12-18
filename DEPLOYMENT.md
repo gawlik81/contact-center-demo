@@ -1430,6 +1430,38 @@ Bez `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` (64 znaki hex) nowa w
 i wymienisz kontenery, wykonaj sekcję 8, "EMAIL_ENCRYPTION_KEY i SOCIAL_TOKEN_ENCRYPTION_KEY". Przy zmianie klucza: bez
 rolling deploy (instancje z różnymi kluczami nie odczytają nawzajem swoich wartości).
 
+### Osobny job migracji (BE-182)
+
+Przy więcej niż jednej instancji backendu ustaw w `.env.prod` `DB_MIGRATE_ON_START=false`. Od tej chwili instancja
+nie migruje sama i **nie wystartuje na starszym schemacie**, więc każda aktualizacja musi mieć krok `migrate` przed
+wymianą instancji (krok 3 procedury poniżej). Przy jednej instancji domyślne `true` wystarcza.
+
+`run` tworzy osobny, jednorazowy kontener i nie dotyka działającego backendu (`--no-deps`: PostgreSQL musi już działać);
+kod wyjścia 0 = schemat aktualny, inny = NIE wdrażaj (stare instancje działają dalej). Job wymaga jawnego profilu;
+`docker-compose.prod.yml` i obraz ustawiają `SPRING_PROFILES_ACTIVE=prod`. Z obrazem uruchamianym ręcznie:
+`docker run --rm <env z SPRING_PROFILES_ACTIVE=prod> <obraz> migrate`, w K8s: `args: ["migrate"]` w Jobie (z
+`backoffLimit` i alertem na niepowodzenie), z JAR-em: `SPRING_PROFILES_ACTIVE=prod java -jar app.jar migrate`.
+
+**Osobna rola migracyjna (opcjonalnie).** Nie wpisuj `SPRING_FLYWAY_USER`/`SPRING_FLYWAY_PASSWORD` do `.env.prod`:
+ten plik czyta też działająca aplikacja, a rola ma prawa DDL i `BYPASSRLS`. Zapisz je w osobnym pliku `.env.migrate`
+(`chmod 600`, poza repozytorium; składnia powłoki, wartości w apostrofach):
+
+```bash
+SPRING_FLYWAY_URL='jdbc:postgresql://postgres:5432/contact_center'
+SPRING_FLYWAY_USER='<rola-migracyjna>'
+SPRING_FLYWAY_PASSWORD='<haslo>'
+```
+
+i zastąp w kroku 3 samo polecenie `run ... migrate` poniższym (zmienne trafiają tylko do kontenera joba):
+
+```bash
+( set -a; . ./.env.migrate; set +a
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps \
+    -e SPRING_FLYWAY_URL -e SPRING_FLYWAY_USER -e SPRING_FLYWAY_PASSWORD backend migrate )
+```
+
+Zasady zgodności migracji i wyjątki „stop-all”: `documentation/tech/06-database.md`, sekcja 1.5.
+
 ### Wydanie z szyfrowaniem sekretów MFA (BE-375, migracje V164 i V165): stop-all, potem start
 
 **Bez rolling deploy.** Stara wersja traktuje zaszyfrowaną wartość jak ziarno TOTP: od startu pierwszej nowej instancji
@@ -1452,14 +1484,14 @@ Gdy wgrasz zmiany do repozytorium, wykonaj na serwerze:
 ```bash
 cd /opt/contact-center
 
-# 1. Pobierz nowe zmiany
-git pull origin main
-
-# 2. Zbuduj nowe obrazy
-docker compose -f docker-compose.yml -f docker-compose.prod.yml build
-
-# 3. Zastąp kontenery (zero-downtime dla infrastruktury)
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps backend frontend nginx
+# 1. Pobierz nowe zmiany, 2. zbuduj obrazy, 3. zmigruj bazę i zastąp kontenery.
+#    Jeden łańcuch z &&: po błędzie pobrania, budowania lub migracji nic nie zostaje wymienione.
+#    Linia "run ... migrate" jest potrzebna, gdy w .env.prod jest DB_MIGRATE_ON_START=false; przy domyślnym
+#    true można ją pominąć (backend zmigruje schemat sam przy starcie).
+git pull origin main \
+  && docker compose -f docker-compose.yml -f docker-compose.prod.yml build \
+  && docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps backend migrate \
+  && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps backend frontend nginx
 
 # 4. Sprawdź zdrowie po aktualizacji
 sleep 60

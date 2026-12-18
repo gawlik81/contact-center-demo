@@ -57,3 +57,4 @@
 - [BE-375 MFA secret encryption review](project_be375_review.md) — 3/5, re-review 4/5 (2026-12-18): open RLS silent no-op in DEPLOYMENT SQL
 - [BE-378 recording audit review](project_be378_recording_audit_review.md) — 5/5 (2026-12-18): open log leaks of S3 key / Twilio URL, old audit rows unmasked
 - [BE-382 e-mail/social key guard review](project_be382_review.md) — 4/5 (2026-12-18): open Lows (key in EmailEncryption exception, runbook checks)
+- [BE-182 migrate job review](project_be182_migrate_review.md) — 3.5/5 (2026-12-18): no-profile run seeds dev data; update procedure lacks migrate step

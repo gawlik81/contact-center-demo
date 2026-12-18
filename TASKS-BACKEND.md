@@ -57,7 +57,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
 | EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 38 | 0 | 14 | 0 | 52 | 🔧 W toku |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 52 | 0 | 30 | 0 | 82 | 🔧 W toku |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 53 | 0 | 29 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361 ✅) | 1 | 0 | 24 | 0 | 25 | ⬜ Nie rozpoczęty |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 11 | 0 | 8 | 0 | 19 | — |
-| **RAZEM** | | **294** | **2** | **92** | **3** | **391** | |
+| **RAZEM** | | **295** | **2** | **91** | **3** | **391** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -171,7 +171,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-179 | Cache lokalne: unieważnianie `TwilioRestClient` (Caffeine) i stan `WaitTimeEstimationServiceImpl` (P0) | ✅ Ukończone (2026-11-14, tura 78; CR 3,5/5 → naprawione; Redis pub/sub `cc:cache:invalidate:twilio-client`, WaitTime w Redis) |
 | BE-180 | Parametryzacja pul wątków (`AsyncConfig`, scheduler, wtyczki) i budżet zasobów per instancja (P1; tura 80: `plugins.lifecycle.max-threads`=16 z BE-178 do potwierdzenia/nadpisania) | ⬜ Do zrobienia |
 | BE-181 | PgBouncer (transaction pooling) + budżet `max_connections`; zgodność z RLS i `set_tenant_context` (P1) | ⬜ Do zrobienia |
-| BE-182 | Flyway przy wielu instancjach: job migracji, expand/contract, test równoległego startu (P1) | ⬜ Do zrobienia |
+| BE-182 | Flyway przy wielu instancjach: job migracji, expand/contract, test równoległego startu (P1) | ✅ Ukończone (2026-12-18; komenda `migrate`, `DB_MIGRATE_ON_START`; CR 3,5/5, poprawki bez re-review; `mvn verify` 6273 testy, 0 błędów, 2 pominięte) |
 | BE-183 | Metryki pojemności (Micrometer/Prometheus), dashboardy i alerty nasycenia pul (P1) | ⬜ Do zrobienia |
 | BE-184 | Harness testów obciążeniowych (k6): 500 agentów WS+REST, baseline jednej instancji; od tury 79 także pomiar kosztu `preservePublishOrder`, przepustowości 1 wątku dispatchu fan-outu i test 5 000 sesji (ADR-14 pyt. 3) oraz pomiar kosztu GETDEL zapowiedzi audio IVR w webhooku DTMF (BE-177 N1, tura 80) (P1) | ⬜ Do zrobienia |
 | BE-185 | Testy obciążeniowe: webhooki Twilio, dialer, N instancji; bramka akceptacji pojemności (P1) | ⬜ Do zrobienia |
@@ -8571,6 +8571,7 @@ backend/app/src/test/java/com/contactcenter/
 **Ryzyka:** (R1) cicha utrata funkcji jobów (0 wierszy zamiast błędu) — mitygacja: WP-4 wykrywanie fałszywego `SUCCESS` + WP-5; (R2) DDL partycji pod rolą nie-ownerem; (R3) `refresh_token`/login (pre-tenant, `tenant_id` NULL) — wymaga osobnej polityki lub funkcji **[NIEAKTUALNE — korekta tury 34: `refresh_token` nie ma RLS; psuje się logowanie tenantowe i refresh przez RLS na `app_user`, zob. korekta 1; ścieżki w BE-149]**; (R4) GUC `''` zamiast `NULL` na poolu (DB-074); (R5) błędny `search_path` w `SECURITY DEFINER` = eskalacja uprawnień; (R6) rollback po zastosowaniu zmian uprawnień — tylko przez powrót `DB_USERNAME`, bez DROP ról.
 **Nie wchodzi w zakres:** zmiana modelu multi-tenancy, ponowne projektowanie polityk RLS poza lukami wykrytymi przez harness, wymiana sekretów produkcyjnych przez agenta, włączanie flag retencji na produkcji.
 **Zależności:** `Zależy od` BE-139 (warunek wstępny dla WP-5; WP-1 może ruszyć równolegle z BE-139, bo jego wynik zasila inwentarz), DB-072 ✅, DB-073 ✅, DB-074 ✅, DB-081 ✅, DB-082 ✅, BE-120 ✅, BE-121 ✅, BE-147 ✅; **od tury 34 `Blokuje` DB-083, BE-149, BE-150** (pierwotnie: nic nie zależy od BE-148 formalnie — warunek wdrożeniowy flagi w BE-120 pozostaje adnotacją, uzależnioną od BE-150/DB-083 albo jawnej akceptacji ryzyka). Domknięcie parasola po zamknięciu DB-083/BE-149/BE-150 jest warunkiem procesowym, nie zależnością.
+**Dopisek (2026-12-18, BE-182 ✅):** rolę migracyjną można podać przez `SPRING_FLYWAY_USER/PASSWORD` tylko jobowi `migrate` (`DEPLOYMENT.md` sekcja 14); wymagania roli (właściciel obiektów, `CREATEROLE`, `BYPASSRLS`; aplikacji `SELECT` na `flyway_schema_history`) są w `06-database.md` 1.5 i nie były sprawdzone na osobnej roli.
 
 
 ---
@@ -10339,7 +10340,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 ## EPIC-33 – Skalowanie poziome i pojemność platformy
 
-**Ukończone 52/82** · ✅ 52 · 🔧 0 · ⬜ 30 · 🚫 0 (dopisek 2026-12-17 (BE-280 ⬜ → ✅: +1 ✅ / −1 ⬜); wcześniej: BE-256 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-379 i BE-380 ⬜ (+2 ⬜, +2 w mianowniku); dopisek 2026-12-07, paczka 3 po upgrade Java 25 / Spring Boot 4 (`chore/post-upgrade-cleanup`): BE-279, BE-281, BE-283, BE-284 ⬜ → ✅ (+4 ✅ / −4 ⬜); BE-280 pozostaje ⬜ (decyzja właściciela); wcześniej dopisek 2026-12-06, paczka 2 przed upgrade (`chore/pre-upgrade-cleanup`, od `develop` 20f1df44, zmiany niezacommitowane): BE-267 ✅ i BE-240 ✅ (+2 ✅ / −2 ⬜), nowe BE-282, BE-283, BE-284 ⬜ (+3 ⬜, +3 w mianowniku); następne wolne BE-285, FE-188, DB-108; wcześniej dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
+**Ukończone 53/82** · ✅ 53 · 🔧 0 · ⬜ 29 · 🚫 0 (dopisek 2026-12-18 (BE-182 ⬜ → ✅: +1 ✅ / −1 ⬜); dopisek 2026-12-17 (BE-280 ⬜ → ✅: +1 ✅ / −1 ⬜); wcześniej: BE-256 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-379 i BE-380 ⬜ (+2 ⬜, +2 w mianowniku); dopisek 2026-12-07, paczka 3 po upgrade Java 25 / Spring Boot 4 (`chore/post-upgrade-cleanup`): BE-279, BE-281, BE-283, BE-284 ⬜ → ✅ (+4 ✅ / −4 ⬜); BE-280 pozostaje ⬜ (decyzja właściciela); wcześniej dopisek 2026-12-06, paczka 2 przed upgrade (`chore/pre-upgrade-cleanup`, od `develop` 20f1df44, zmiany niezacommitowane): BE-267 ✅ i BE-240 ✅ (+2 ✅ / −2 ⬜), nowe BE-282, BE-283, BE-284 ⬜ (+3 ⬜, +3 w mianowniku); następne wolne BE-285, FE-188, DB-108; wcześniej dopisek 2026-12-06, pakiet przed upgrade A, gałąź `chore/pre-upgrade-security-native-queries` (po merge `develop` 814a5bc3 z pakietem B), kod zacommitowany i wypchnięty: BE-264 ⬜ → ✅ (+1 ✅ / −1 ⬜), nowe BE-276 ✅ i BE-278 ✅ (+2 ✅, +2 w mianowniku, bez przechodzenia przez ⬜), nowy BE-281 ⬜ (+1 ⬜, +1 w mianowniku); następne wolne BE-282, FE-188, DB-108 (FE-187 zarezerwowany dla równoległej gałęzi); wcześniej dopisek 2026-12-06, pakiet przed upgrade B, gałąź `chore/pre-upgrade-golden-json-tests` (z `develop` 342bd59e po merge PR #98 / BE-275), zmiany niezacommitowane: nowy BE-277 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜) oraz nowe BE-279 ⬜ i BE-280 ⬜ (+2 ⬜, +2 w mianowniku); BE-203 ✅ liczony w EPIC-32; następne wolne BE-281, FE-188, DB-108 (BE-264/BE-276/BE-278 i FE-187 dochodzą w równoległych pakietach); wcześniej dopisek 2026-12-06, BE-275, gałąź `fix/be-275-ws-heartbeat-log-session-id` (z `develop` 186d22d2 po merge PR #97 / BE-274, FE-155), zmiany niezacommitowane: nowy BE-275 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej dopisek 2026-12-05, BE-274 + FE-155, gałąź `feature/fe-155-be-274-ws-heartbeat` (z `develop` 0bcc79d0 po merge PR #96 / FE-181), zmiany niezacommitowane: nowy BE-274 ✅ (+1 ✅, +1 w mianowniku, bez przechodzenia przez ⬜); wcześniej poprawka po turze 83, BE-232, 2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08), zmiany niezacommitowane: BE-232 ✅ (+1 ✅ / −1 ⬜))
 
 > **Poprawka po turze 83, BE-232 (2026-12-05, gałąź `fix/be-232-dialer-call-idempotency` (z `develop` 6707de08 po merge PR #94 / BE-272, FE-184, FE-185), zmiany niezacommitowane; wykonawca `backend-dev-expert`; CR-BACKEND „Review: BE-232” 3/5 → „Re-review: BE-232” 4/5, gotowe do merge; `/verify`: BE `mvn clean verify -pl app` (JDK 25) na bazie a3e5a8cc: 4456 testów, 0F/0E/1S, BUILD SUCCESS; ponowny /verify po rebase na develop 6707de08: 4463 testy, 0F/0E/1S, BUILD SUCCESS; FE bez zmian):** ✅ BE-232 (stan wyjściowy był nieaktualny: reguła „nieznany wynik → nie dzwonić ponownie” wdrożona przez BE-266/BE-238, reaper nie przywraca PENDING od BE-265; brakowało twardej obrony po stronie Twilio i sprawdzenia istnienia połączenia przez reaper; Twilio `Calls.create` nie ma klucza idempotencji i brak deterministycznej korelacji — decyzja: heurystyczny lookup zamiast klucza idempotencji; `TwilioTelephonyAdapter.initiateCall` po `ApiConnectionException` robi jedno zapytanie `Call.reader().setTo().setFrom()` (osobny `NetworkHttpClient`, timeouty `twilio.lookup.*`), dokładnie 1 kandydat → adopcja, 0 lub >1 → UNKNOWN i reguła BE-238/BE-266; `TelephonyAdapter.findOutboundCall` (`CallLookup` FOUND/NOT_FOUND/UNKNOWN); `OrphanedDialingReaper` — „brak kontaktu” zawsze `NO_ANSWER` z min. 5 min, nigdy PENDING, lookup tylko jako telemetria poza transakcją (limit `dialer.dialing-reaper.twilio-lookup.max-per-pass`=5, budżet 60 s, circuit-breaker); metryki `dialer.call_lookup{source,result}` i nowe źródła `adapter`/`reaper` w `dialer.call_state_lost`; ustawienia w `application.yml` z ENV; testy `TwilioTelephonyAdapterTest$LostCreateResponse` (11), `MockTelephonyAdapterTest`, `OrphanedDialingReaperTwilioLookupIntegrationTest` (9), `OrphanedDialingReaperWiringTest` (2); dokumentacja `documentation/tech/04-backend.md`); otwarte ryzyko: dwa równoległe połączenia na ten sam numer z tego samego From w oknie 5 s → UNKNOWN (bezpiecznie); brak indeksu na `channel_metadata->>'sip_call_id'` → DB-107 (powiązane); AKCJA PO MERGE: przebudować obraz backendu local-demo (bez migracji); następne wolne BE-274, FE-186, DB-108.
 >
@@ -10747,7 +10748,8 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Ryzyka:** (R1) cichy wyciek kontekstu tenanta = naruszenie izolacji — dlatego test wyścigowy jest kryterium krytycznym; (R2) `FORCE RLS` + brak kontekstu daje puste wyniki zamiast błędu (wniosek z DB-074: GUC placeholder na poolowanym połączeniu zwraca `''`, nie `NULL`); (R3) Hibernate batch i prepared statements.
 **Nie wchodzi w zakres:** repliki odczytowe (BE-188), zmiana ról (EPIC-31).
-**Zależności:** `Zależy od` BE-180; `Blokuje` BE-188; powiązane: EPIC-31 (DB-083, BE-148), BE-182; BE-156 ✅/BE-159 ✅ (tura 72): `pg_advisory_xact_lock` w `ContactRepository.assignIfQueued` jest transakcyjny, więc zgodny z PgBouncer w trybie transaction pooling (zweryfikowane w CR).
+**Zależności:** `Zależy od` BE-180; `Blokuje` BE-188; powiązane: EPIC-31 (DB-083, BE-148), BE-182 ✅; BE-156 ✅/BE-159 ✅ (tura 72): `pg_advisory_xact_lock` w `ContactRepository.assignIfQueued` jest transakcyjny, więc zgodny z PgBouncer w trybie transaction pooling (zweryfikowane w CR).
+**Dopisek (2026-12-18, BE-182 ✅):** adres bezpośredni dla migracji ustawia się przez `SPRING_FLYWAY_URL` (domyślnie = `spring.datasource.url`); po wprowadzeniu poolera trzeba go ustawić jobowi `migrate` i instancjom migrującym przy starcie.
 **Dopisek (tura 78, BE-173 ✅):** dialer używa `pg_try_advisory_xact_lock(int,int)` (przestrzeń `NAMESPACE_DIALER_CAMPAIGN`, `hashtext(campaignId)`) i blokady per agent (`AGENT_ASSIGNMENT_LOCK_SQL`) — OBIE xact-scoped, więc zgodne z PgBouncer w trybie transaction; zakaz zamiany na `pg_advisory_lock` sesyjny. Routing używa ShedLock (JDBC, `usingDbTime()` — zwykłe transakcje krótkie). Powiązane: BE-173 ✅, DB-100 ✅.
 
 ### BE-182 – Flyway przy wielu instancjach: job migracji, expand/contract, test równoległego startu
@@ -10756,7 +10758,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Priorytet:** Should Have (P1)
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia
+**Status:** ✅ Ukończone (2026-12-18, gałąź `feature/flyway-migrate-job`, zmiany niezacommitowane; notatka wykonania niżej)
 **Blokuje:** BE-187, BE-192
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
 **Wykonawca:** `backend-dev-expert` (+ `db-schema-architect`)
@@ -10764,16 +10766,25 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Opis:** Każda instancja uruchamia Flyway przy starcie (`FlywayConfig`, `spring.flyway.enabled=true` w prod). Flyway na Postgresie używa blokady advisory, więc równoległy start jest bezpieczny, ale pozostałe instancje czekają, a przy `rolling update` STARE instancje działają na NOWYM schemacie. Ticket: (a) tryb „migrate-job” — oddzielny krok wdrożenia (profil `migrate`, `spring.flyway.enabled=false` w runtime, `FlywayMigrationStrategy` uruchamiana w jobie), (b) zasady expand/contract dla migracji w okresie rolling deploy, (c) test równoległego startu.
 
 **Kryteria akceptacji:**
-- [ ] Profil/komenda `migrate` wykonuje migracje i kończy proces z kodem wyjścia 0/≠0; runtime w prod ma Flyway wyłączony za flagą (domyślnie zachowanie bez zmian dla local-demo)
-- [ ] Walidacja `validate-on-migrate` pozostaje; aplikacja runtime weryfikuje zgodność wersji schematu (odmowa startu, gdy schemat jest starszy niż wymagany) — `flyway.validate` lub sprawdzenie `flyway_schema_history`
-- [ ] Test: 3 instancje startujące równolegle na pustej bazie → migracje zastosowane raz, brak błędów
-- [ ] Dokument „Zasady migracji przy rolling deploy” (expand → deploy → contract; zakaz destrukcyjnych zmian w jednej wersji; dotyczy też migracji o `lock_timeout`) w `documentation/tech/06-database.md` (spójnie z regułą Flyway z `CLAUDE.md`)
-- [ ] Połączenie migracyjne używa bezpośredniego URL (nie PgBouncer) i dedykowanej roli (powiązanie z EPIC-31/BE-148)
-- [ ] `mvn verify -pl app` zielone
+- [x] Profil/komenda `migrate` wykonuje migracje i kończy proces z kodem wyjścia 0/≠0; runtime w prod ma Flyway wyłączony za flagą (domyślnie zachowanie bez zmian dla local-demo) — zrealizowane jako argument `migrate` (nie profil) i flaga `app.db.migrate-on-start` / `DB_MIGRATE_ON_START` (domyślnie `true`); przy `false` runtime tylko sprawdza schemat
+- [x] Walidacja `validate-on-migrate` pozostaje; aplikacja runtime weryfikuje zgodność wersji schematu (odmowa startu, gdy schemat jest starszy niż wymagany) — `flyway.validate` lub sprawdzenie `flyway_schema_history` — `SchemaVersionCheck`
+- [x] Test: 3 instancje startujące równolegle na pustej bazie → migracje zastosowane raz, brak błędów — ODSTĘPSTWO: test uruchamia równolegle 3 procesy `migrate`, nie 3 pełne instancje aplikacji; wyścig bootstrapu SUPER_ADMIN pokryty tylko testem z mockiem
+- [x] Dokument „Zasady migracji przy rolling deploy” (expand → deploy → contract; zakaz destrukcyjnych zmian w jednej wersji; dotyczy też migracji o `lock_timeout`) w `documentation/tech/06-database.md` (spójnie z regułą Flyway z `CLAUDE.md`) — sekcja 1.5
+- [x] Połączenie migracyjne używa bezpośredniego URL (nie PgBouncer) i dedykowanej roli (powiązanie z EPIC-31/BE-148) — mechanizm (`SPRING_FLYWAY_URL/USER/PASSWORD`) i dokumentacja; PgBouncer (BE-181) i osobna rola produkcyjna (BE-148) jeszcze nie istnieją
+- [x] `mvn verify -pl app` zielone — 6273 testy, 0 błędów, 2 pominięte
 
 **Ryzyka:** (R1) migracja destrukcyjna (np. V128/V132 z EPIC-30) blokuje starych instancji w trakcie rolling; (R2) job migracji jako SPOF wdrożenia — retry i alert.
 **Nie wchodzi w zakres:** orkiestracja po wielu bazach (BE-192), zmiana istniejących migracji (zakaz edycji zastosowanych).
-**Zależności:** `Zależy od` brak; `Blokuje` BE-187, BE-192; powiązane: BE-181.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-187, BE-192 (warunek z tej strony spełniony; BE-192 czeka jeszcze na BE-189); powiązane: BE-181 (Flyway ma iść z pominięciem poolera), BE-148 (rola migracyjna), BE-191 (migracje nowej komórki wykonuje ten job), BE-375 ✅ (wydanie stop-all jako wyjątek w zasadach).
+
+**Notatka wykonania (2026-12-18):**
+- `DatabaseMigrationCommand`: `java -jar app.jar migrate` ładuje tylko Flyway (bez WWW, schedulerów, Redis, RabbitMQ i sekretów aplikacji), kończy kodem 0/1; bez jawnego profilu niczego nie rusza; nieznany argument = kod 1.
+- `FlywayConfig`: jedna strategia dla wszystkich profili; `SchemaVersionCheck` (tryb `false`) odrzuca schemat starszy, zmienioną sumę kontrolną, lukę, brakującą i nieudaną migrację (także nowszą), a nowszy schemat przyjmuje z ostrzeżeniem.
+- `SuperAdminBootstrapRunner`: równoległy start na pustej bazie nie wywraca instancji, która przegrała zapis konta.
+- Dokumentacja: `documentation/tech/06-database.md` 1.5, `DEPLOYMENT.md` sekcja 14 (krok `migrate`, opcjonalny `.env.migrate`).
+- Weryfikacja: `mvn verify` 6273 testy, 0 błędów, 2 pominięte. Review (`CR-BACKEND.md`, „Review: BE-182”): REQUEST CHANGES 3,5/5; znaleziska poprawione (H: seed deweloperski przy braku profilu; M: brak kroku `migrate` w procedurze aktualizacji; uwagi Low); ponownego review po poprawkach nie było.
+- **Nie sprawdzono:** budowy i uruchomienia obrazu Dockera; poleceń z `DEPLOYMENT.md` na wdrożeniu (`docker-compose.prod.yml` nie ma w repo); joba w Kubernetes; local-demo; połączenia przez PgBouncer; migracji pod osobną rolą bez superusera (wymagania `CREATEROLE`/`BYPASSRLS` tylko opisane); rolling deploy z dwiema wersjami aplikacji (nowszy schemat symulowany w teście); tłumaczenia naruszenia `uq_super_admin_email` w teście integracyjnym.
+- **Poza zakresem:** zwykły start aplikacji (bez `migrate`) bez jawnego profilu nadal działa na domyślnym `dev`.
 
 ### BE-183 – Metryki pojemności (Micrometer/Prometheus), dashboardy i alerty nasycenia pul
 
@@ -10892,7 +10903,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Typ:** Infrastructure (DevOps)
 **Priorytet:** Should Have (P1)
 **Złożoność:** L
-**Zależy od:** BE-175 ✅, BE-171 ✅, BE-182
+**Zależy od:** BE-175 ✅, BE-171 ✅, BE-182 ✅
 **Status:** ⬜ Do zrobienia
 **Blokuje:** BE-191, BE-194
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
@@ -10910,8 +10921,9 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Ryzyka:** (R1) brak klastra testowego w repo — kryteria dla środowiska docelowego do uzgodnienia z właścicielem; (R2) skalowanie w dół ścina sesje WS (PDB + drain).
 **Nie wchodzi w zakres:** provisioning chmury (Terraform: BE-191), zarządzane bazy.
-**Zależności:** `Zależy od` BE-175, BE-171 ✅, BE-182; `Blokuje` BE-191, BE-194; powiązane: BE-186, FE-155.
+**Zależności:** `Zależy od` BE-175, BE-171 ✅, BE-182 ✅; `Blokuje` BE-191, BE-194; powiązane: BE-186, FE-155.
 **Dopisek (tura 77, BE-171 ✅):** zależność od BE-171 spełniona; pozostają BE-175 i BE-182. HPA/`replicas` > 1 dopiero po BE-175 i BE-179 (twarda bramka wdrożeniowa z BE-175); migracja V149 (`shedlock`) przed nową wersją aplikacji.
+**Dopisek (2026-12-18, BE-182 ✅):** job migracji w chart: `args: ["migrate"]`, profil ustawiony jawnie, `backoffLimit` i alert; instancje z `DB_MIGRATE_ON_START=false`. Obraz z tym argumentem nie był jeszcze budowany ani uruchamiany.
 **Dopisek (tura 78, BE-227 ✅):** BE-227 ✅ dostarczył automatyczny DOWÓD STARTU pełnego kontekstu na profilu `prod` (`FullApplicationContextStartupTest`, `@Tag("startup")`, Postgres/Redis/RabbitMQ/ClickHouse Testcontainers, `/actuator/health` UP) — użyć jako bramki w pipeline obrazu i punktu odniesienia dla probes (readiness/startup). **Bramka „>1 replika backendu” (HPA/`replicas` > 1) po turze 78: wymaga jeszcze BE-175 (opcja B ADR-14) i BE-230; BE-173 ✅, BE-179 ✅ spełnione.** Readiness: relay STOMP z oryginalnego kryterium nieaktualny — przy opcji B sprawdzać Redis (`PubSubListenerContainerSupervisor` z BE-179 ✅). Powiązane: BE-227 ✅, BE-175, BE-230.
 
 ### BE-188 – Repliki odczytowe: routing zapytań raportowych na replikę (read-only datasource)
@@ -11014,7 +11026,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 **Typ:** Infrastructure (Backend + DB)
 **Priorytet:** Could Have (P2)
 **Złożoność:** M
-**Zależy od:** BE-189, BE-182
+**Zależy od:** BE-189, BE-182 ✅
 **Status:** ⬜ Do zrobienia
 **Blokuje:** BE-193
 **Epic:** EPIC-33 Skalowanie poziome i pojemność platformy
@@ -11030,7 +11042,7 @@ Pozostawione jako IAE (-> 500, nieosiągalne z wejścia użytkownika):
 
 **Ryzyka:** (R1) migracje długie i blokujące (partycje) — okno serwisowe per komórka; (R2) rozjazd wersji w trakcie awarii.
 **Nie wchodzi w zakres:** provisioning (BE-191).
-**Zależności:** `Zależy od` BE-189, BE-182; `Blokuje` BE-193.
+**Zależności:** `Zależy od` BE-189, BE-182 ✅; `Blokuje` BE-193.
 
 ### BE-193 – Dedykowana komórka dla dużego tenanta: procedura przeniesienia tenanta między komórkami
 

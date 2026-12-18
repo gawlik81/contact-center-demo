@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.env.Environment;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -95,7 +96,17 @@ public class SuperAdminBootstrapRunner implements ApplicationRunner {
             );
         }
 
-        AppUser created = userService.createSuperAdminBootstrap(email, password);
+        AppUser created;
+        try {
+            created = userService.createSuperAdminBootstrap(email, password);
+        } catch (DataIntegrityViolationException e) {
+            // BE-182: several instances starting on an empty database; uq_super_admin_email lets one of them win
+            if (userService.existsSuperAdmin()) {
+                log.info("[SuperAdminBootstrap] SUPER_ADMIN created by another instance – nothing to do.");
+                return;
+            }
+            throw e;
+        }
         log.info("[SuperAdminBootstrap] Utworzono konto SUPER_ADMIN: userId={}, email={}. " +
                 "Wymagana zmiana hasła przy pierwszym logowaniu (passwordResetRequired=true).",
                 created.getId(), created.getEmail());

@@ -59,10 +59,10 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 6 | 2 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 3 | 0 | 3 | ⬜ Nie rozpoczęty |
-| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 0 | 0 | 3 | — |
+| Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia (softphone) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **179** | **2** | **28** | **1** | **210** |
+| **Razem** | | **179** | **2** | **29** | **1** | **211** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -162,6 +162,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 - FE-204 – Ekran „Bezpieczeństwo konta”: samodzielne włączenie MFA (Must Have, S–M) — ✅ (Zrobione 2026-12-16; zależy od FE-200 ✅, BE-347 ✅, BE-373 ✅)
 - FE-205 – Przycisk „Zresetuj MFA” przy użytkowniku w panelu administratora i panelu platformy (Must Have, S) — ✅ (Zrobione 2026-12-16; zależy od BE-373 ✅)
+- FE-207 – Logowanie: komunikat o konieczności resetu MFA przy 409 dla uszkodzonego ziarna (Could Have, XS–S) — ⬜ (Do zrobienia; zależy od BE-375 ✅, FE-200 ✅)
 
 **Bez epiku – Błędy z przeglądów: telefonia (softphone)**
 
@@ -9281,6 +9282,35 @@ Zakres:
 **Nie wchodzi w zakres:** błędy transferu (BE-377).
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, `/verify`.
 **Zależności:** `Zależy od` BE-311 ✅, FE-199; `Blokuje` brak.
+
+---
+
+### FE-207 – Logowanie: czytelny komunikat, gdy zapisane ziarno MFA jest uszkodzone (409)
+
+**Typ:** Bug (UX, logowanie)
+**Priorytet:** Could Have
+**Złożoność:** XS–S
+**Zależy od:** BE-375 ✅, FE-200 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-18 z pozostałości BE-375)
+**Blokuje:** brak; powiązane: FE-205 ✅ (reset MFA), BE-373 ✅
+**Epic:** Bez epiku
+**Agent:** `angular-frontend-expert` (+ `backend-dev-expert` dla kodu błędu)
+
+**Opis:** Gdy `app_user.mfa_secret` nie da się odszyfrować, `MfaService` rzuca `InvalidOperationException`, a `POST /api/auth/mfa/verify` zwraca 409 `invalid-operation`. `login.component.ts` obsługuje tylko 401 i 429, więc pokazuje ogólne `auth.errors.mfaFailed` („Spróbuj ponownie”), choć ponowienie nic nie da.
+
+**Zakres:**
+1. BE: ten przypadek dostaje własny kod w polu `error` odpowiedzi (np. `MFA_SECRET_UNREADABLE`). Sam status nie wystarcza: ten sam endpoint zwraca 409 także przy nieskonfigurowanym MFA.
+2. FE: dla tego kodu osobny komunikat, że konfiguracji MFA nie można odczytać i administrator musi zresetować MFA (pl, en, de, uk). Ten sam kod obsłużyć wszędzie, gdzie FE woła verify (ekran „Bezpieczeństwo konta”, jeśli ścieżka jest tam osiągalna).
+
+**Kryteria akceptacji:**
+- [ ] 409 z kodem uszkodzonego ziarna pokazuje komunikat o resecie MFA przez administratora (test)
+- [ ] pozostałe błędy (401, 429, inne 409) zachowują dotychczasowe komunikaty (testy)
+- [ ] teksty w czterech językach
+- [ ] odpowiedź nie ujawnia ziarna ani szczegółów szyfrowania (test BE)
+- [ ] `/verify`
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-375 ✅, FE-200 ✅; `Blokuje` brak.
 
 ---
 

@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 10 | 0 | 3 | 0 | 13 | — |
-| **RAZEM** | | **293** | **2** | **87** | **3** | **385** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 10 | 0 | 9 | 0 | 19 | — |
+| **RAZEM** | | **293** | **2** | **93** | **3** | **391** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -290,6 +290,12 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-377 | Transfer rozmowy: błąd sieciowy Twilio w `catch (ApiException)` traktowany jak odrzucenie, choć wynik jest nieznany (Should Have) (zależy od BE-311 ✅; powiązane: FE-206) | ⬜ Do zrobienia |
 | BE-378 | `audit_log` zapisuje presigned URL i klucz S3 pliku EML przy `GET /api/contacts/{id}/recording` kontaktu EMAIL (Should Have) (zależy od BE-199 ✅) | ✅ Zrobione |
 | BE-381 | Zawężenie listy kolejki widocznej dla agenta do przypisanych kolejek; porządkowo usunięcie tematu `/agents` wydanie później (Should Have) (zależy od BE-235 ✅) | ⬜ Do zrobienia |
+| BE-382 | Publiczne domyślne `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY`: odmowa startu na `prod` i procedura migracji (Should Have, przed produkcją; etap 4) (zależy od BE-375 ✅) | ⬜ Do zrobienia |
+| BE-383 | RODO: stare wiersze `audit_log` z `presignedUrl`/`fileName` i ich maskowanie przy anonimizacji (Should Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
+| BE-384 | Klucze S3 i `recordingUrl` Twilio w logach; surowy komunikat w audycie `SOCIAL_TOKEN_REFRESH_FAILED` (Could Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
+| BE-385 | Para kluczy podpisu JWT z repozytorium jako domyślna: odmowa startu na `prod`, własna para i porządek w `DEPLOYMENT.md` (Must Have; etap 4) (zależy od BE-375 ✅) | ⬜ Do zrobienia |
+| BE-386 | Domyślny `TELEPHONY_WEBHOOK_SECRET` na `prod`; `DEPLOYMENT.md` ustawia `MINIO_*`, aplikacja czyta `S3_*` (Must Have; etap 4) | ⬜ Do zrobienia |
+| BE-387 | Rola bazy bez superusera i `BYPASSRLS`: odczyt `app_user` bez kontekstu tenanta, 401 dla ważnego tokenu (Should Have; bloker dla takiej roli) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ✅ Zrobione |
@@ -15097,6 +15103,204 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`, aktualizacja `ARCHITECTURE.md` i `documentation/tech`.
 **Zależności:** `Zależy od` BE-235 ✅; `Blokuje` brak.
+
+---
+
+### BE-382 – Bezpieczeństwo: publiczne domyślne `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` bez zabezpieczenia na profilu `prod`
+
+**Typ:** Security (Backend + dokumentacja wdrożenia)
+**Priorytet:** Should Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
+**Złożoność:** S–M
+**Zależy od:** BE-375 ✅ (`EncryptionSecretGuard`)
+**Status:** ⬜ Do zrobienia (założony 2026-12-18 z pozostałości BE-375)
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-291
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `application.yml` ma publiczne wartości domyślne obu kluczy: `email.encryption-key` = 64 znaki `0`, `social.token-encryption-key` = `default-dev-key-change-in-prod-32b!` (serwis robi z niej klucz przez SHA-256). Takie same wartości domyślne są w `@Value` w `EmailEncryptionServiceImpl` i `SocialTokenEncryptionService`. Skutkiem braku zmiennej jest tylko ostrzeżenie w logu. `EncryptionSecretGuard` sprawdza wyłącznie `APP_ENCRYPTION_SECRET`, a wzorce `.env.prod` w `DEPLOYMENT.md` nie zawierają żadnej z tych dwóch zmiennych, więc instalacja według instrukcji szyfruje kluczami publicznymi. Dotyczy to hasła IMAP/SMTP (`tenant.config->>'email_password'`) oraz `social_integration` (`access_token_encrypted`, `app_secret_encrypted`, `verify_token_encrypted`).
+
+**Oczekiwane zachowanie (wzorzec BE-375):**
+1. Na profilu `prod` backend nie startuje (przed Flyway i przed jakimkolwiek zapisem), gdy któryś z kluczy jest pusty, równy publicznej wartości domyślnej albo w złym formacie. E-mail: 64 znaki hex. Social: ustalić, czy na `prod` wymagać 64 znaków hex (dziś dowolny string jest hashowany); zmiana formatu nie może unieważnić danych zaszyfrowanych własnym kluczem tekstowym.
+2. Flaga dopuszczająca klucz domyślny tylko dla local-demo (rozszerzyć `APP_ENCRYPTION_ALLOW_DEFAULT_KEY` albo dodać osobne; ustawiana wyłącznie w `docker-compose.local-demo.yml`).
+3. `DEPLOYMENT.md`: obie zmienne we wzorcach `.env.prod`, w generowaniu i kontroli sekretów oraz w liście kontrolnej; procedura dla instalacji z danymi zaszyfrowanymi kluczem domyślnym (spis dotkniętych tenantów, backup, usunięcie wartości z uwzględnieniem RLS, ponowne wpisanie w panelu, wymiana sekretów i tokenów u dostawców).
+
+**Kryteria akceptacji:**
+- [ ] profil `prod`: brak, pusta, domyślna lub błędna wartość każdego z dwóch kluczy zatrzymuje start z komunikatem wskazującym zmienną i sekcję `DEPLOYMENT.md`, bez wypisywania wartości (testy)
+- [ ] z własnymi kluczami start działa, a wcześniej zapisane dane nadal się odszyfrowują (test)
+- [ ] local-demo startuje z flagą i loguje ostrzeżenie; profile `dev` i testowe bez zmian
+- [ ] `DEPLOYMENT.md` zawiera procedurę migracji z klucza domyślnego i obie zmienne we wzorcach
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** rotacja kluczy i narzędzie do przeszyfrowania.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-375 ✅; `Blokuje` brak.
+
+---
+
+### BE-383 – RODO: stare wiersze `audit_log` z `presignedUrl`/`fileName` (klucz S3) i brak ich maskowania przy anonimizacji
+
+**Typ:** Security / RODO (Backend + migracja)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-378 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-18; źródło: `CR-BACKEND.md`, „Review: BE-378”)
+**Blokuje:** brak; powiązane: BE-378 ✅, BE-142 ✅, BE-199 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert` + `db-schema-architect`
+
+**Opis:** Przed BE-378 akcja `RECORDING_URL_REQUESTED` (`entity_type = 'CONTACT'`) zapisywała w `new_value` cały wynik, w tym `presignedUrl` i `fileName` (równe kluczowi S3 nagrania lub pliku EML). Te wiersze nadal istnieją, a kluczy `presignedUrl` i `fileName` nie ma ani w `AuditPiiKeys`, ani w `fn_mask_pii_jsonb_value` (V098), więc anonimizacja klienta ich nie maskuje.
+
+**Oczekiwane zachowanie:**
+1. Jednorazowe usunięcie lub zamaskowanie `presignedUrl` i `fileName` w istniejących wierszach (nowa migracja; następny wolny numer: V166). Wiersz audytowy zostaje (D10 z BE-142). `RECORDING_ACCESS` nie wymaga czyszczenia (zapisywał tylko zaślepkę).
+2. Anonimizacja RODO maskuje oba klucze: `fn_mask_pii_jsonb_value` (nowa migracja, V098 bez zmian) i `AuditPiiKeys` pozostają identyczne; `AuditPiiKeysSqlConsistencyTest` czyta dziś plik V098, więc trzeba go przestawić na najnowszą definicję.
+
+**Uwaga:** pod rolą aplikacji `UPDATE audit_log` po cichu zmienia 0 wierszy (brak polityki RLS dla UPDATE, patrz nagłówek V098); migracja ma to uwzględnić i sprawdzić wynik.
+**Do potwierdzenia przez właściciela:** usunięcie klucza (rekomendacja) czy placeholder `[MASKED]` w pkt 1.
+
+**Kryteria akceptacji:**
+- [ ] po migracji żaden wiersz `RECORDING_URL_REQUESTED` nie zawiera URL ani klucza S3 (test z wierszami wstawionymi przed migracją, co najmniej dwóch tenantów)
+- [ ] liczba wierszy `audit_log` i pozostałe pola bez zmian
+- [ ] anonimizacja klienta maskuje `presignedUrl` i `fileName` w jego wpisach (test integracyjny z PostgreSQL)
+- [ ] test spójności list Java i SQL zielony
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** logi aplikacji (BE-384), stare backupy.
+**Definicja ukończenia (DoD):** testy, code review (migracja także `CR-DATABASE.md`), `/verify`.
+**Zależności:** `Zależy od` BE-378 ✅; `Blokuje` brak.
+
+---
+
+### BE-384 – Klucze S3 i `recordingUrl` Twilio w logach; surowy komunikat wyjątku w `new_value` audytu `SOCIAL_TOKEN_REFRESH_FAILED`
+
+**Typ:** Security / Logging (Backend)
+**Priorytet:** Could Have
+**Złożoność:** S
+**Zależy od:** BE-378 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-18 z pozostałości BE-378)
+**Blokuje:** brak; powiązane: BE-378 ✅, BE-383
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:**
+1. Klucze S3 nagrań i EML są logowane na INFO/ERROR (także w treści wyjątków), m.in. `RecordingServiceImpl`, `TwilioRecordingDownloadServiceImpl`, `ContactServiceImpl.getRecordingUrl`, `EmailContactCreator`, `EmailEmlService`; klucze załączników także w `EmailAttachmentController` i serwisach e-mail (część przez `EmailAttachmentKeys.forLog`).
+2. `recordingUrl` Twilio: INFO i WARN w `IvrEngineServiceImpl` (callback VOICEBOT), INFO w `TwilioWebhookController` (callback nagrania), DEBUG w `TwilioRecordingDownloadServiceImpl`.
+3. `SocialIntegrationServiceImpl` (odświeżanie tokenu) wstawia surowe `e.getMessage()` do JSON-a przez `String.format`, bez escapowania: cudzysłów lub nowa linia dają niepoprawny JSON (zapis do `audit_log` się nie udaje), a treść może nieść dane od dostawcy.
+
+**Oczekiwane zachowanie:** na INFO i wyżej identyfikator (`contactId`, `messageId`, `callId`) zamiast klucza S3 i URL; znaczniki potrzebne do ręcznego sprzątania osieroconych obiektów (np. `GdprOrphanS3Object`) zostają. `new_value` budowany przez mapper JSON, z typem lub kodem błędu zamiast surowego komunikatu.
+
+**Kryteria akceptacji:**
+- [ ] przegląd wszystkich wywołań logera z kluczem S3 lub `recordingUrl`; na INFO/WARN/ERROR brak klucza i URL, a wyjątki od zachowanej reguły (ręczne sprzątanie) wymienione w notatce wykonania
+- [ ] komunikaty wyjątków z kluczem S3 nie trafiają do logów ani odpowiedzi API
+- [ ] `SOCIAL_TOKEN_REFRESH_FAILED` zapisuje poprawny JSON dla komunikatu z cudzysłowem, ukośnikiem wstecznym, nową linią i `null` (test)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** wiersze `audit_log` (BE-383), retencja i czyszczenie istniejących logów.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-378 ✅; `Blokuje` brak.
+
+---
+
+### BE-385 – Bezpieczeństwo: domyślna para kluczy podpisu JWT pochodzi z repozytorium
+
+**Typ:** Security (Backend + dokumentacja wdrożenia)
+**Priorytet:** Must Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
+**Złożoność:** S–M
+**Zależy od:** BE-375 ✅ (wzorzec strażnika startu)
+**Status:** ⬜ Do zrobienia (założony 2026-12-18)
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-382, BE-291
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** Klucz prywatny `backend/app/src/main/resources/keys/private.pem` (i publiczny `public.pem`) jest śledzony w repozytorium od commita `9b55d4d7` i trafia do artefaktu aplikacji. `application.yml` domyślnie ustawia `JWT_PUBLIC_KEY_LOCATION` i `JWT_PRIVATE_KEY_LOCATION` na `classpath:keys/*.pem`, a `JWT_*_KEY_VALUE` na pusty string. Nic nie zatrzymuje startu na `prod` z tą parą: każdy, kto ma repozytorium lub artefakt, może wystawić token z dowolnymi claims. `DEPLOYMENT.md` każe generować `JWT_SECRET`, którego aplikacja nie czyta (RS256), i nie opisuje własnej pary kluczy.
+
+**Oczekiwane zachowanie (wzorzec BE-375, `EncryptionSecretGuard`):**
+1. Na profilu `prod` backend nie startuje (przed Flyway i przed jakimkolwiek zapisem), gdy efektywny klucz prywatny lub publiczny to klucz z repozytorium. Porównywać sam klucz (np. odcisk klucza publicznego), nie ścieżkę: kopia tego samego PEM podana przez `*_VALUE` lub plik zewnętrzny też ma być odrzucona. Brak klucza, zły format i para niepasująca do siebie również zatrzymują start.
+2. Wyjątek dla local-demo (które działa na profilu `prod`): osobna flaga ustawiana wyłącznie w `docker-compose.local-demo.yml`, z ostrzeżeniem w logu. Profile `dev` i testowe bez zmian.
+3. `DEPLOYMENT.md`: generowanie własnej pary (format PKCS#8 dla prywatnego), przechowywanie poza repozytorium i obrazem, montowanie pliku do kontenera (lub `JWT_*_KEY_VALUE`), ta sama para na wszystkich instancjach, kopia zapasowa; usunięcie `JWT_SECRET` (oraz `JWT_EXPIRATION_MS` i `JWT_REFRESH_EXPIRATION_MS`, jeśli potwierdzi się, że też są martwe: aplikacja czyta `JWT_ACCESS_TOKEN_TTL` i `JWT_REFRESH_TOKEN_TTL`) z obu wzorców `.env`, z generowania, poleceń kontrolnych i listy kontrolnej. To samo w `documentation/tech/08-infrastructure.md`.
+4. Procedura zmiany klucza: po niej wszyscy logują się ponownie. Sama wymiana pary unieważnia tylko access tokeny; refresh token jest wartością w bazie, niezależną od klucza, więc klient odnowiłby sesję po cichu. Procedura musi unieważnić wszystkie wiersze `refresh_token`.
+
+**Uwaga:** klucz z repozytorium należy uznać za skompromitowany na stałe (historia Git). Instalacja, która na nim działała, wymienia parę i unieważnia sesje.
+
+**Kryteria akceptacji:**
+- [ ] profil `prod` z kluczem z repozytorium (z classpath, z pliku i z `*_VALUE`) nie startuje; komunikat wskazuje zmienne i sekcję `DEPLOYMENT.md`, bez treści klucza (testy)
+- [ ] profil `prod` z własną parą startuje i podpisuje oraz weryfikuje tokeny (test)
+- [ ] local-demo startuje z flagą i loguje ostrzeżenie; profile `dev` i testowe bez zmian
+- [ ] `DEPLOYMENT.md` opisuje generowanie, montowanie i zmianę klucza (z unieważnieniem refresh tokenów) i nie wymienia `JWT_SECRET`
+- [ ] po zmianie klucza według procedury stary access token i stary refresh token są odrzucane (test)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** rotacja bez wylogowania (`kid`, wiele kluczy), przepisywanie historii Git.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-375 ✅; `Blokuje` brak.
+
+---
+
+### BE-386 – Bezpieczeństwo i wdrożenie: domyślny `TELEPHONY_WEBHOOK_SECRET` oraz zmienne `MINIO_*` zamiast `S3_*`
+
+**Typ:** Security / Deployment (Backend + dokumentacja wdrożenia)
+**Priorytet:** Must Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-18)
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-382, BE-385
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:**
+1. `application.yml` ma `telephony.webhook.secret: ${TELEPHONY_WEBHOOK_SECRET:dev-secret}`, a `TelephonyWebhookController` tę samą wartość domyślną w `@Value`. Nie ma strażnika na `prod` ani nadpisania w `application-prod.yml`, a `DEPLOYMENT.md` nie wymienia tej zmiennej. Endpoint `POST /api/telephony/webhook` jest publiczny (bez JWT), jedyną kontrolą jest nagłówek `X-Webhook-Secret`, a `tenantId`, `callId` i `agentId` z żądania trafiają do `CallEvent` publikowanego na RabbitMQ. Instalacja według instrukcji przyjmuje więc zdarzenia od każdego, kto zna domyślną wartość z repozytorium (identyfikatory tenantów zwraca publiczne `GET /api/public/tenants`). Kontroler Twilio (`/api/telephony/webhook/twilio`) ma osobną weryfikację podpisu i nie jest tu przedmiotem.
+2. Aplikacja czyta `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` (z wartościami domyślnymi w `application.yml`), a wzorzec `.env.prod` w `DEPLOYMENT.md` §8 ustawia `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`; compose z §7.5 ich nie mapuje. Backend używałby więc domyślnego endpointu (`localhost`) i domyślnych danych dostępu. `MINIO_ACCESS_KEY` i `MINIO_SECRET_KEY` są nadal potrzebne compose (`MINIO_ROOT_*`). Drugi wzorzec (sekcje demo z ngrok) i `documentation/tech/08-infrastructure.md` używają już `S3_*`.
+3. Do sprawdzenia przy okazji: `minio-init` w `docker-compose.yml` ma dane dostępu wpisane na stałe, a §7.5 zmienia je dla MinIO, więc utworzenie bucketu na `prod` może się nie udać.
+
+**Oczekiwane zachowanie:**
+1. Na profilu `prod` brak, pusta lub domyślna wartość `TELEPHONY_WEBHOOK_SECRET` zatrzymuje start (wzorzec BE-375; wyjątek dla local-demo tylko przez flagę w `docker-compose.local-demo.yml`). Alternatywa do decyzji właściciela: jeśli generyczny webhook nie ma żadnego użytkownika, wyłączyć go na `prod`.
+2. `DEPLOYMENT.md`: zmienna sekretu we wzorcach `.env`, generowaniu i liście kontrolnej; wzorzec §8 z `S3_*` (w tym `S3_PUBLIC_ENDPOINT`), spójny z drugim wzorcem i z compose.
+3. `minio-init` korzysta z tych samych danych dostępu co MinIO.
+
+**Kryteria akceptacji:**
+- [ ] profil `prod`: brak, pusty lub domyślny sekret zatrzymuje start z komunikatem bez wartości sekretu (testy), albo endpoint jest na `prod` niedostępny
+- [ ] żądanie z domyślną wartością nie jest przyjmowane na `prod` (test)
+- [ ] local-demo i profile `dev`/testowe działają
+- [ ] instalacja ze wzorca `.env.prod` z §8 łączy backend z MinIO własnymi danymi dostępu, a `minio-init` tworzy bucket (sprawdzone uruchomieniem lub opisane jako niesprawdzone)
+- [ ] w `DEPLOYMENT.md` nie ma zmiennej `MINIO_*`, której nic nie czyta
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** zastąpienie shared secret podpisem HMAC.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-387 – Rola bazy bez superusera i `BYPASSRLS`: żądania z ważnym tokenem dostają 401 (odczyt `app_user` bez kontekstu tenanta)
+
+**Typ:** Bug (Backend + ewentualnie migracja)
+**Priorytet:** Should Have — staje się blokerem (Must Have), jeśli `prod` ma działać na takiej roli (`DEPLOYMENT.md` §18.1, zarządzany PostgreSQL, EPIC-31)
+**Złożoność:** M
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-18)
+**Blokuje:** brak; powiązane: EPIC-31 (DB-083, BE-148, BE-149, BE-150), BE-183
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert` + `db-schema-architect`
+
+**Stan wiedzy:** analiza statyczna kodu i migracji oraz obserwacja z testu pełnego kontekstu (prace przy BE-183). Nie sprawdzone na żywym wdrożeniu. Instalacje z compose (`POSTGRES_USER` jest superuserem) nie są dotknięte.
+
+**Opis:** Polityka `pol_app_user_select` (V123, `app_user` ma FORCE RLS) przepuszcza wiersz, gdy `tenant_id IS NULL` lub `tenant_id = current_setting('app.current_tenant_id', TRUE)::uuid`. `JwtAuthFilter` działa przed `TenantFilter` i ładuje użytkownika przez `UserDetailsServiceImpl` → `UserService.findAuthenticatableUser` → `AppUserRepository`, który celowo nie ustawia kontekstu (rozszerza `JpaRepository`; Javadoc: „Nie polegamy na RLS dla tej tabeli”). Pod rolą podlegającą RLS:
+- na świeżym połączeniu GUC nie istnieje (`NULL`): wiersze użytkowników tenantów są niewidoczne → `UsernameNotFoundException` → 401;
+- na połączeniu z puli, na którym kontekst był już ustawiany lokalnie dla transakcji, GUC ma wartość `''`: rzutowanie na `uuid` daje błąd `22P02` → filtr połyka wyjątek → 401.
+
+**Do ustalenia w pierwszym kroku:** inwentarz wszystkich odczytów i zapisów `app_user` bez kontekstu. Ta sama ścieżka repozytorium dotyczy prawdopodobnie logowania, `refresh` (`appUserRepository.findById`), STOMP CONNECT i `SuperAdminBootstrapRunner`. Test reprodukujący 401 pod rolą ograniczoną przed poprawką.
+
+**Kierunki rozwiązania (do decyzji):** ustawianie kontekstu z `tenantId` ze zweryfikowanego tokenu w tej samej transakcji co odczyt (nie obejmuje ścieżek, które nie znają tenanta, np. refresh po `user_id`); wąska funkcja `SECURITY DEFINER` dla odczytów uwierzytelniania; zmiana polityki nową migracją (`NULLIF(current_setting(...), '')` usuwa `22P02`, ale sam nie czyni wierszy widocznymi). Nie osłabiać izolacji tenantów; V123 bez zmian.
+
+**Kryteria akceptacji:**
+- [ ] test integracyjny pod rolą bez superusera i bez `BYPASSRLS`: logowanie, żądanie REST z tokenem, refresh i STOMP CONNECT działają dla użytkownika tenanta i `SUPER_ADMIN`, także na ponownie użytym połączeniu (pula o rozmiarze 1)
+- [ ] pod tą samą rolą użytkownik tenanta A nie jest widoczny w kontekście tenanta B
+- [ ] inwentarz ścieżek dostępu do `app_user` w notatce wykonania; ścieżki poza zakresem przypisane do ticketów EPIC-31
+- [ ] `DEPLOYMENT.md` §18.1 opisuje, czy taka rola jest obsługiwana
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** przełączenie local-demo i compose na rolę `cc_app` oraz RLS pozostałych tabel (EPIC-31).
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`; migracja także `CR-DATABASE.md`), `/verify`.
+**Zależności:** `Zależy od` brak; `Blokuje` brak.
 
 ---
 

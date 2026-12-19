@@ -9423,3 +9423,39 @@ Testy uruchomione: `JwtKeyGuardTest`, `JwtKeyChangeRevocationIntegrationTest` (T
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — kod strazika i rewokacji poprawny i dobrze przetestowany; do poprawy przed merge: wyciek wartosci `*_LOCATION` do komunikatu, trzy bledy w instrukcji DEPLOYMENT.md (uprawnienia katalogu, `run ... id -u`, mount w demo) i brak testu prod na prawdziwej konfiguracji przy globalnej fladze w surefire.
+
+---
+
+## Review: BE-386 (TelephonyWebhookSecretGuard, TelephonyWebhookController, MinIO compose, DEPLOYMENT.md) — 2026-12-18
+
+### 🐛 Bugs / Critical Issues
+- **TelephonyWebhookController (brak testu)** Kryterium akceptacji "żądanie z domyślną wartością nie jest przyjmowane na prod (test)" nie jest pokryte: nie ma żadnego testu kontrolera (`grep TelephonyWebhookController src/test` = 0). Guard jest testowany, ale 401 dla pustego/brakującego/błędnego nagłówka i dla pustego `webhookSecret` (nowa gałąź) nie. Dodać MockMvc/unit test (brak nagłówka, zły, pusty secret w konfiguracji, poprawny -> 204).
+- **DEPLOYMENT.md "MinIO: S3_* i MINIO_*", ostatni punkt** Twierdzenie "wolumen zachowuje dotychczasowego użytkownika root; zmień hasło przez `mc admin user`" jest prawdopodobnie błędne: root MinIO pochodzi ze zmiennych środowiskowych przy każdym starcie, nie z wolumenu. Realny problem to rotacja root (konfiguracja/IAM szyfrowana poprzednim hasłem), a rozwiązaniem są `MINIO_ROOT_USER_OLD`/`MINIO_ROOT_PASSWORD_OLD`. Nie zweryfikowano uruchomieniem. Poprawić albo oznaczyć jako niesprawdzone.
+
+### ⚠️ Security Concerns
+- **TelephonyWebhookController.verifySecret** `MessageDigest.isEqual` jest stałoczasowe tylko dla równych długości; różna długość zwraca od razu (wyciek długości sekretu). Komentarz "constant time" jest przesadzony. Niskie ryzyko (sekret stałej długości 64 hex), ale wystarczy porównać SHA-256 obu stron albo poprawić komentarz.
+- **Biały znak:** guard robi `trim()`, kontroler nie. Sekret z końcowym spacją/newline w env przejdzie guard, a nagłówek (obcięty przez kontener) nie będzie pasował: fail-closed, ale mylące. Ujednolicić (trim po obu stronach albo guard bez trim).
+- Brak wycieku wartości w logach i komunikatach (sprawdzone w kodzie i teście). Pre-existing: 401 loguje `callId` z żądania (log injection) i `@Valid` body daje 400 przed 401 (nieuwierzytelniony widzi walidację).
+
+### 🏗️ Architecture / Pattern Violations
+- **DEPLOYMENT.md §8 szablon** Ticket wymaga `S3_PUBLIC_ENDPOINT` we wzorcu §8; brak. `S3Properties.publicEndpoint` bez wartości spada na `S3_ENDPOINT=http://minio:9000`, więc presigned URL nagrań na prod wskazuje na hosta niedostępnego dla przeglądarki. Dodać (zgodnie z drugim wzorcem, ~linia 2335).
+- Guard: bramkowanie `@Profile("prod")` identyczne z `EncryptionSecretGuard` (profile `dev`/`test` bez zmian; `prod` + dowolny inny profil aktywuje guard). Brak innych profili prod-podobnych (są tylko application-dev/prod.yml). OK.
+
+### 🔧 Improvements & Suggestions
+- `docker-compose.yml` minio/minio-init: `config` z `.env.local-demo` (bez MINIO_*; są tylko S3_*) renderuje `minio-init` z `MINIO_ACCESS_KEY/SECRET_KEY=minioadmin`, entrypoint `"$$MINIO_ACCESS_KEY"` -> `"$MINIO_ACCESS_KEY"` w powłoce kontenera, poprawnie. Zachowanie demo bez zmian (wcześniej stałe minioadmin), istniejący wolumen nietknięty. Uwaga: kontenery nie zostały uruchomione (tylko `config`).
+- Dodane `S3_REGION`/`S3_PATH_STYLE_ACCESS` do §8 są poprawne (czytane w application.yml:653/659). `S3_ENDPOINT/ACCESS/SECRET/BUCKET` zgodne z application.yml:646-651.
+- Log w §14 `[TelephonyWebhook] Odebrano zdarzenie` istnieje w kontrolerze (linia 88): OK.
+- Blok `minio` w §7.5 compose (linia ~718) nadal bez wartości domyślnych `${MINIO_ACCESS_KEY}`: spójne z szablonem, OK; dodać to samo `environment` dla `minio-init` jest już obsłużone w bazowym compose.
+
+### ✅ Positive Observations
+- BeanFactoryPostProcessor przed Flyway, osobna flaga dla demo (nie wymieszana z kluczami szyfrującymi), brak sekretu w komunikatach, test na brak wycieku i na kolejność (bean nie powstaje).
+- Fail-closed w kontrolerze przy pustym sekrecie; pusty fallback `@Value`.
+- Testy guardu przeszły (`TelephonyWebhookSecretGuardTest`, `EncryptionSecretGuardTest`).
+
+### Ryzyko konfliktu z fix/jwt-default-key (be385)
+- `docker-compose.local-demo.yml`: oba wstawiają blok zaraz po `APP_ENCRYPTION_ALLOW_DEFAULT_KEY` (ten sam punkt) -> konflikt tekstowy, trywialny do scalenia.
+- `DEPLOYMENT.md`: pętla `for v in ...` (be386 ~873, be385 ~863) to ta sama linia -> konflikt; generowanie kluczy (~843-868), punkt wstawienia §14 (~1437) i lista kontrolna (~1801) to te same kotwice; §8 szablon (787 vs 805) sąsiednie. Nowe sekcje (be385 ~1049, be386 ~972) różne miejsca, ale blisko.
+- `application.yml` (main): be385 linia ~511, be386 ~431: bez konfliktu. Test `config/application.yml`: be385 go nie zmienia (brak nakładania; ale tamte testy prod mogą potrzebować własnego wpisu).
+
+### Summary
+⭐⭐⭐⭐ (4/5) Solidny, zgodny ze wzorcem BE-375 guard i poprawne compose; do domknięcia: brak testu kontrolera (AC), brak `S3_PUBLIC_ENDPOINT` w §8, wątpliwe twierdzenie o rotacji roota MinIO, drobny wyciek długości przy porównaniu.

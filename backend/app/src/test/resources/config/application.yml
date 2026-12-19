@@ -8,3 +8,7 @@ social:
 app:
   encryption:
     secret: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+# BE-386: the same for the telephony webhook secret (min. 32 characters; the prod profile refuses the default).
+telephony:
+  webhook:
+    secret: be386-test-webhook-secret-0123456789abcdef

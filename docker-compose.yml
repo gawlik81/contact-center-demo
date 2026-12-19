@@ -103,8 +103,8 @@ services:
     container_name: cc-minio
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
     ports:
       - "9000:9000"   # S3 API
       - "9001:9001"   # Console UI
@@ -129,9 +129,14 @@ services:
     depends_on:
       minio:
         condition: service_healthy
+    # BE-386: te same dane dostepowe co kontener minio (MINIO_ACCESS_KEY / MINIO_SECRET_KEY, domyslnie minioadmin);
+    # przekazane zmienna srodowiskowa kontenera ($$ = zmienna powloki, nie interpolacja compose), bez cytowania w skrypcie.
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
     entrypoint: >
       /bin/sh -c "
-        mc alias set local http://minio:9000 minioadmin minioadmin &&
+        mc alias set local http://minio:9000 \"$$MINIO_ACCESS_KEY\" \"$$MINIO_SECRET_KEY\" &&
         mc mb --ignore-existing local/contact-center-recordings &&
         echo 'Bucket contact-center-recordings ready.'
       "

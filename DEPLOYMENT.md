@@ -613,6 +613,8 @@ services:
       - "8080"
     volumes:
       - backend_logs:/var/log/contact-center
+      # BE-385: własna para kluczy JWT (sekcja 8, "Klucze podpisu JWT"); tylko do odczytu
+      - /opt/contact-center/secrets/jwt:/run/secrets/jwt:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 30s
@@ -784,11 +786,14 @@ RABBITMQ_PASSWORD=<min-20-znakow-losowe-haslo>
 RABBITMQ_VHOST=/
 RABBITMQ_SSL_ENABLED=false
 
-# ── JWT ──────────────────────────────────────────────────────
-# Wygeneruj: openssl rand -base64 64
-JWT_SECRET=<min-64-znakow-losowy-ciag-base64>
-JWT_EXPIRATION_MS=900000
-JWT_REFRESH_EXPIRATION_MS=604800000
+# ── Klucze podpisu JWT (BE-385) ──────────────────────────────
+# WYMAGANA własna para RSA (RS256), ta sama na wszystkich instancjach. Para z repozytorium = backend NIE wystartuje.
+# Generowanie i montowanie: sekcja "Klucze podpisu JWT" niżej. Ścieżki widziane z wnętrza kontenera backendu.
+JWT_PRIVATE_KEY_LOCATION=file:/run/secrets/jwt/private.pem
+JWT_PUBLIC_KEY_LOCATION=file:/run/secrets/jwt/public.pem
+# Czas życia tokenów (opcjonalnie; domyślnie 900 s i 604800 s)
+JWT_ACCESS_TOKEN_TTL=900
+JWT_REFRESH_TOKEN_TTL=604800
 
 # ── Szyfrowanie sekretów w bazie (BE-375) ────────────────────
 # WYMAGANY na profilu prod: Base64 z 32 losowych bajtów, ten sam na wszystkich instancjach, z kopią poza serwerem.
@@ -840,8 +845,7 @@ METRICS_SCRAPE_ADDRESS=0.0.0.0
 # Hasło do bazy danych
 openssl rand -base64 32
 
-# JWT Secret (min. 64 znaki)
-openssl rand -base64 64
+# Klucze podpisu JWT: to NIE jest sekret tekstowy, tylko para RSA (sekcja "Klucze podpisu JWT" niżej)
 
 # Klucz szyfrowania sekretów w bazie (APP_ENCRYPTION_SECRET, dokładnie 32 bajty w Base64)
 openssl rand -base64 32
@@ -856,7 +860,7 @@ openssl rand -base64 48
 # Weryfikacja przed startem — sprawdź czy zmienne są wypełnione
 # Brak jakiegokolwiek komunikatu = wszystkie zmienne są ustawione. Wartości nie są wypisywane.
 for v in APP_ENCRYPTION_SECRET EMAIL_ENCRYPTION_KEY SOCIAL_TOKEN_ENCRYPTION_KEY DB_PASSWORD REDIS_PASSWORD \
-         RABBITMQ_PASSWORD JWT_SECRET MINIO_ACCESS_KEY MINIO_SECRET_KEY; do
+         RABBITMQ_PASSWORD JWT_PRIVATE_KEY_LOCATION JWT_PUBLIC_KEY_LOCATION MINIO_ACCESS_KEY MINIO_SECRET_KEY; do
   val=$(grep "^$v=" .env.prod | tail -n 1 | cut -d= -f2-)
   if [ -z "$val" ]; then
     echo "UWAGA: $v - brak zmiennej lub pusta!"
@@ -1041,6 +1045,112 @@ Backupy sprzed zmiany nadal zawierają te wartości możliwe do odszyfrowania: d
 
 Ustaw klucze źródła albo, jeśli sekrety źródła nie mają trafić do tego środowiska, przed pierwszym startem wykonaj oba
 bloki SQL z kroku 3.
+
+### Klucze podpisu JWT — własna para RSA, montowanie, zmiana klucza (BE-385)
+
+Tokeny dostępu są podpisywane algorytmem RS256 parą kluczy RSA (nie ma tu sekretu tekstowego: zmienne `JWT_SECRET`,
+`JWT_EXPIRATION_MS` i `JWT_REFRESH_EXPIRATION_MS` nie istnieją, aplikacja ich nie czyta; czasy życia ustawiają
+`JWT_ACCESS_TOKEN_TTL` i `JWT_REFRESH_TOKEN_TTL` w sekundach).
+
+W repozytorium (`backend/app/src/main/resources/keys/*.pem`, w historii Git od pierwszego commita) i w każdym zbudowanym
+obrazie jest para kluczy **do testów i trybu dev**. Każdy, kto ma repozytorium lub obraz, może nią wystawić token z
+dowolną rolą i tenantem, więc uznaj ją za skompromitowaną na stałe.
+
+* Na profilu `prod` backend **nie wystartuje**, gdy klucz prywatny lub publiczny to klucz z repozytorium (rozpoznawany po
+  zawartości, nie po ścieżce: kopia pliku w innym miejscu lub w `JWT_*_KEY_VALUE` też jest odrzucana), gdy klucza nie da
+  się wczytać, ma mniej niż 2048 bitów albo klucze nie tworzą pary. Odmowa następuje przed migracjami i przed wydaniem
+  jakiegokolwiek tokenu; komunikat nie zawiera treści klucza.
+* Wyjątek tylko dla demo lokalnego: `APP_JWT_ALLOW_REPOSITORY_KEY=true` (ustawia go wyłącznie
+  `docker-compose.local-demo.yml`; start z ostrzeżeniem w logu). To osobna flaga od `APP_ENCRYPTION_ALLOW_DEFAULT_KEY`.
+  **Nigdy nie ustawiaj jej na produkcji ani na demo dostępnym z internetu** (ngrok): generuj własną parę.
+* Ta sama para musi być na **wszystkich** instancjach (token wystawiony przez jedną musi przejść na drugiej).
+
+#### Generowanie własnej pary
+
+Na zaufanej maszynie (nie w katalogu repozytorium), np. `/opt/contact-center/secrets/jwt/`:
+
+```bash
+umask 077
+mkdir -p /opt/contact-center/secrets/jwt && cd /opt/contact-center/secrets/jwt
+# klucz prywatny RSA 3072 bit w formacie PKCS#8 (wymagany: "-----BEGIN PRIVATE KEY-----"), bez hasła
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out private.pem
+# odpowiadający mu klucz publiczny (X.509 SubjectPublicKeyInfo: "-----BEGIN PUBLIC KEY-----")
+openssl pkey -in private.pem -pubout -out public.pem
+chmod 755 .                 # katalog musi być przechodni dla użytkownika kontenera (umask 077 dał 700)
+chmod 600 private.pem
+chmod 644 public.pem        # klucz publiczny nie jest tajny
+# UID użytkownika kontenera: patrz uwaga o właścicielu pliku niżej; potem: chown <uid> private.pem
+```
+
+Uwagi:
+
+* `openssl genrsa` zapisuje format PKCS#1 (`BEGIN RSA PRIVATE KEY`), którego aplikacja nie czyta. Użyj `genpkey`
+  albo przekonwertuj: `openssl pkcs8 -topk8 -nocrypt -in stary.pem -out private.pem`.
+* Obraz backendu działa jako użytkownik `ccapp` (nie-root; `Dockerfile.backend`: `adduser -S`, UID nadany przez
+  Alpine, nie stały). Musi on wejść do katalogu (`chmod 755` katalogu, jak wyżej) i odczytać oba pliki: `public.pem`
+  (`644`) i `private.pem`. Klucz prywatny zostaje `600`, a jego właścicielem ma być ten UID. Sprawdź UID w swoim
+  obrazie (nadpisz `ENTRYPOINT`, inaczej `id -u` trafi jako argument aplikacji i uruchomi backend):
+  `docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps --entrypoint id backend -u`
+  (dopasuj pliki `-f` do swojej instalacji), potem `chown <uid> private.pem`. Bez tego start kończy się błędem
+  "cannot be read". Nie rób `chmod 644` na kluczu prywatnym.
+* Do `JWT_*_KEY_LOCATION` wpisuj wyłącznie ścieżkę. Treść PEM wklejona w `*_LOCATION` jest rozpoznawana i nigdy nie
+  trafia do komunikatu błędu, ale nadal nie zadziała: treść idzie do `JWT_*_KEY_VALUE`.
+* Kontrola kluczy działa tylko na profilu `prod` (obraz uruchamia go domyślnie). Uruchomienie produkcyjne bez profilu
+  `prod` jest nieobsługiwane: na innym profilu para z repozytorium nie jest odrzucana.
+* Zrób kopię pary poza serwerem (menedżer sekretów, zaszyfrowany backup). Utrata klucza prywatnego = konieczność
+  wygenerowania nowej pary i wylogowania wszystkich.
+* Nie umieszczaj pary w repozytorium, w obrazie (`COPY`) ani w `.env.prod`.
+
+#### Montowanie do kontenera
+
+Montuj katalog tylko do odczytu i wskaż pliki zmiennymi (w `docker-compose.prod.yml` z sekcji 7.5, w usłudze `backend`):
+
+```yaml
+    volumes:
+      - backend_logs:/var/log/contact-center
+      - /opt/contact-center/secrets/jwt:/run/secrets/jwt:ro
+```
+
+oraz w `.env.prod`: `JWT_PRIVATE_KEY_LOCATION=file:/run/secrets/jwt/private.pem` i
+`JWT_PUBLIC_KEY_LOCATION=file:/run/secrets/jwt/public.pem`. Zamiast plików można podać treść PEM w
+`JWT_PRIVATE_KEY_VALUE` / `JWT_PUBLIC_KEY_VALUE` (ma pierwszeństwo przed `*_LOCATION`), co jest wygodne w K8s Secret
+lub menedżerze sekretów, ale wielolinijkowa wartość w pliku `.env` łatwo się psuje; w Dockerze Swarm/K8s montuj plik.
+Sprawdź po starcie, że log nie zawiera ostrzeżenia `The signing key is the PUBLIC key pair from the repository`.
+
+Kontrola pary przed startem (oba polecenia muszą wypisać ten sam skrót; nie wypisują klucza prywatnego):
+
+```bash
+openssl pkey -in private.pem -pubout -outform DER | sha256sum
+openssl pkey -pubin -in public.pem -outform DER | sha256sum
+```
+
+#### Zmiana (rotacja) klucza: wszyscy muszą zalogować się ponownie
+
+Nowa para unieważnia wszystkie tokeny dostępu (podpis przestaje się zgadzać). Refresh tokeny są wartościami w tabeli
+`refresh_token`, niezależnymi od klucza, więc same przeżyłyby zmianę i klient odnowiłby sesję po cichu. Dlatego aplikacja
+zapisuje w bazie skrót klucza publicznego (tabela `jwt_signing_key_state`, V166, sam skrót, bez treści klucza) i **przy
+starcie z innym kluczem unieważnia wszystkie refresh tokeny** wszystkich tenantów i SUPER_ADMIN, w jednej transakcji
+z zapisem nowego skrótu. Nie trzeba nic robić w SQL.
+
+1. Wygeneruj nową parę (jak wyżej) obok starej i zrób kopię.
+2. **Bez rolling deploy:** zatrzymaj wszystkie instancje backendu, podmień pliki (lub zmienne `*_VALUE`), uruchom
+   wszystkie. Instancja ze starym kluczem, która działa dalej, wystawia tokeny odrzucane przez nowe; instancja
+   uruchomiona ponownie ze starym kluczem unieważni sesje jeszcze raz.
+3. W logu pierwszej instancji: `[JWT] The signing key has changed: N refresh tokens revoked`.
+4. Użytkownicy są wylogowani (frontend przekieruje na logowanie przy pierwszym żądaniu). Agentom w trakcie rozmowy
+   sesja głosowa nie jest przerywana po stronie telefonii, ale panel wymaga ponownego logowania: wybierz godzinę poza
+   szczytem.
+5. Instalacja, która działała na kluczu z repozytorium: wykonaj tę procedurę jak najszybciej; do czasu zmiany każdy z
+   dostępem do repozytorium może podszyć się pod dowolnego użytkownika, także SUPER_ADMIN.
+
+Pierwszy start z tą wersją (tabela `jwt_signing_key_state` jest jeszcze pusta): poprzedni klucz nie jest znany, więc przy
+własnym kluczu aplikacja unieważnia wszystkie sesje (jednorazowo), a przy kluczu z repozytorium (demo, dev) ich nie rusza.
+Wiersz tej tabeli usuwaj tylko po to, by świadomie wymusić ponowne logowanie wszystkich przy następnym starcie.
+
+**Powrót do starego obrazu (rollback):** starszy obraz nie zna tabeli `jwt_signing_key_state` i ją ignoruje. Jeśli na
+starym obrazie zmieniono w międzyczasie klucz, a potem wrócisz na nową wersję z kluczem równym zapisanemu skrótowi,
+aplikacja nic nie unieważni, a refresh tokeny z okresu pośredniego przeżyją. W takim przypadku usuń wiersz przed
+startem nowego obrazu: `DELETE FROM jwt_signing_key_state;` (wymusi jednorazowe wylogowanie wszystkich).
 
 ### Kanały Redis cc:ws:* — HMAC, rotacja, ACL (BE-242, BE-249)
 
@@ -1435,6 +1545,20 @@ Bez `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` (64 znaki hex) nowa w
 i wymienisz kontenery, wykonaj sekcję 8, "EMAIL_ENCRYPTION_KEY i SOCIAL_TOKEN_ENCRYPTION_KEY". Przy zmianie klucza: bez
 rolling deploy (instancje z różnymi kluczami nie odczytają nawzajem swoich wartości).
 
+### Wydanie z kontrolą kluczy podpisu JWT (BE-385, migracja V166): przed aktualizacją
+
+Na profilu `prod` nowa wersja **nie wystartuje** z parą kluczy z repozytorium, a to jest domyślna para, jeśli instalacja
+według wcześniejszej wersji tej instrukcji nie ustawiła `JWT_PRIVATE_KEY_LOCATION` i `JWT_PUBLIC_KEY_LOCATION` (stare
+`JWT_SECRET` nic nie robiło). Zanim zbudujesz i wymienisz kontenery:
+
+1. Wykonaj sekcję 8, "Klucze podpisu JWT": wygeneruj własną parę, zamontuj ją i ustaw obie zmienne w `.env.prod`.
+2. **Bez rolling deploy:** zatrzymaj wszystkie instancje backendu, uruchom nowe. Pierwszy start z własnym kluczem
+   unieważnia wszystkie refresh tokeny: **każdy użytkownik musi zalogować się ponownie** (to także skutek każdej późniejszej
+   zmiany klucza). Wybierz godzinę poza szczytem i uprzedź zespół.
+3. Usuń `JWT_SECRET`, `JWT_EXPIRATION_MS` i `JWT_REFRESH_EXPIRATION_MS` z `.env.prod` (nieużywane; czasy życia to
+   `JWT_ACCESS_TOKEN_TTL` i `JWT_REFRESH_TOKEN_TTL`).
+4. Stara para z repozytorium jest skompromitowana na stałe: nie używaj jej nigdzie indziej.
+
 ### Osobny job migracji (BE-182)
 
 Przy więcej niż jednej instancji backendu ustaw w `.env.prod` `DB_MIGRATE_ON_START=false`. Od tej chwili instancja
@@ -1798,7 +1922,7 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 - [ ] Actuator poza `health` tylko dla `SUPER_ADMIN` (`SecurityConfig`; `AGENT`/`SUPERVISOR`/`ADMIN` dostają 403). `/actuator/health` zostaje publiczny dla healthchecków
 - [ ] `guest` user usunięty z RabbitMQ
 - [ ] Firewall blokuje porty 5432, 6379, 5672, 9000, 8123 z zewnątrz (`ufw status`)
-- [ ] `JWT_SECRET` ma co najmniej 64 znaki losowe (`openssl rand -base64 64`)
+- [ ] Klucze podpisu JWT to własna para RSA (`JWT_PRIVATE_KEY_LOCATION`, `JWT_PUBLIC_KEY_LOCATION`), spoza repozytorium i obrazu, plik prywatny `600`, kopia poza serwerem; w logu startu brak ostrzeżenia o kluczu z repozytorium
 - [ ] `APP_ENCRYPTION_SECRET` to własny klucz (`openssl rand -base64 32`) z kopią poza serwerem
 - [ ] `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` to własne klucze (`openssl rand -hex 32`) z kopią poza serwerem
 - [ ] Wszystkie hasła w `.env.prod` są silne (min. 20 znaków, generowane losowo)
@@ -2247,10 +2371,12 @@ RABBITMQ_PASSWORD=LocalRabbit@2026!SecurePass
 RABBITMQ_VHOST=/
 RABBITMQ_SSL_ENABLED=false
 
-# ── JWT (wygeneruj: openssl rand -base64 64) ─────────────────
-JWT_SECRET=ZMIEN_NA_LOSOWY_CIAG_MIN64_ZNAKI_openssl_rand_base64_64
-JWT_EXPIRATION_MS=900000
-JWT_REFRESH_EXPIRATION_MS=604800000
+# ── Klucze podpisu JWT (BE-385) ──────────────────────────────
+# Nie ustawiaj tu JWT_*_KEY_LOCATION, dopóki backend nie ma zamontowanego katalogu z kluczami (docker-compose.local-demo.yml
+# go nie montuje): wskazanie nieistniejącego pliku kończy się odmową startu. Bez tych zmiennych demo działa na parze z
+# repozytorium dzięki APP_JWT_ALLOW_REPOSITORY_KEY (tylko w sieci lokalnej). Demo wystawione do internetu (ngrok) ma mieć
+# WŁASNĄ parę: sekcja 8, "Klucze podpisu JWT" (z własnym plikiem override compose, który montuje katalog, albo
+# przez JWT_*_KEY_VALUE). Zmienne JWT_SECRET / JWT_EXPIRATION_MS / JWT_REFRESH_EXPIRATION_MS nie istnieją.
 
 # ── Szyfrowanie sekretów w bazie (openssl rand -base64 32) ───
 # Demo działa też bez tej zmiennej (docker-compose.local-demo.yml przepuszcza klucz domyślny), ale wtedy sekrety nie są
@@ -2318,7 +2444,7 @@ METRICS_SCRAPE_ADDRESS=0.0.0.0
 chmod 600 .env.local-demo
 ```
 
-> `APP_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` i `S3_PUBLIC_ENDPOINT` uzupełnisz po pierwszym uruchomieniu ngrok — wtedy poznasz przydzielony URL (Krok 7). Jeśli masz statyczną domenę ngrok, możesz wpisać ją od razu — wtedy ustaw wszystkie cztery pola przed pierwszym startem. Wygeneruj silny `JWT_SECRET`: `openssl rand -base64 64`.
+> `APP_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS` i `S3_PUBLIC_ENDPOINT` uzupełnisz po pierwszym uruchomieniu ngrok — wtedy poznasz przydzielony URL (Krok 7). Jeśli masz statyczną domenę ngrok, możesz wpisać ją od razu — wtedy ustaw wszystkie cztery pola przed pierwszym startem. Demo działa na parze kluczy JWT z repozytorium (tylko lokalnie); przy wystawieniu do internetu zamontuj własną parę (sekcja 8, "Klucze podpisu JWT").
 >
 > **Ważne:** `S3_PUBLIC_ENDPOINT` i `APP_BASE_URL` muszą zawsze mieć identyczną wartość. Presigned URL nagrania będzie zawierał ten hostname; Nginx proxy `/contact-center-recordings/` przekazuje żądanie do MinIO zachowując nagłówek `Host`, co pozwala MinIO poprawnie zwalidować podpis AWS SigV4.
 

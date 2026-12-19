@@ -121,8 +121,14 @@ class FullApplicationContextStartupTest {
         }
     }
 
+    /** BE-385: prod refuses the repository key pair, so this context runs on its own generated pair. */
+    private static final com.contactcenter.support.JwtTestKeys JWT_KEYS = com.contactcenter.support.JwtTestKeys.generate();
+
     @DynamicPropertySource
     static void externalDependencies(DynamicPropertyRegistry registry) {
+        registry.add("jwt.public-key-value", JWT_KEYS::publicPem);
+        registry.add("jwt.private-key-value", JWT_KEYS::privatePem);
+
         registry.add("spring.datasource.url", PostgresTestDatabase::jdbcUrl);
         // The application connects like in production: as a role WITHOUT superuser/BYPASSRLS (member of app_user),
         // so RLS and the GRANTs on shedlock (V149) are really exercised. Flyway migrates as the owner (cc_test).

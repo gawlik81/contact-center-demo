@@ -71,6 +71,8 @@ class MfaEnforcementE2ETest {
 
     @DynamicPropertySource
     static void externalDependencies(DynamicPropertyRegistry registry) {
+        // BE-385: the test signs with the repository key pair; prod refuses it unless explicitly allowed
+        registry.add("app.jwt.allow-repository-key", () -> "true");
         registry.add("spring.datasource.url", PostgresTestDatabase::jdbcUrl);
         // The login path reads app_user before any tenant context exists, which the RLS policy of a restricted role
         // does not allow for tenant users; this test is about token handling, so the application connects as the

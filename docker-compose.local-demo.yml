@@ -16,6 +16,10 @@ services:
       # BE-375/BE-382: profil prod odmawia startu z domyslnym (publicznym) APP_ENCRYPTION_SECRET, EMAIL_ENCRYPTION_KEY
       # i SOCIAL_TOKEN_ENCRYPTION_KEY. Demo lokalne moze na nich dzialac (tylko ostrzezenie w logu). NIGDY nie ustawiaj tego na produkcji.
       APP_ENCRYPTION_ALLOW_DEFAULT_KEY: "true"
+      # BE-385: profil prod odmawia startu z para kluczy podpisu JWT z repozytorium (backend/app/src/main/resources/keys).
+      # Demo lokalne dziala na niej (tylko ostrzezenie w logu; kazdy z dostepem do repozytorium moze wystawic token).
+      # Wlasna para: DEPLOYMENT.md, "Klucze podpisu JWT". NIGDY nie ustawiaj tego na produkcji.
+      APP_JWT_ALLOW_REPOSITORY_KEY: "true"
       # BE-242/BE-249: sekret HMAC kopert kanalow Redis cc:ws:* - WYMAGANY na profilu prod (min. 32 bajty).
       # Wartosc dopisz do .env.local-demo (generowanie: openssl rand -base64 48; DEPLOYMENT.md). Puste = start
       # backendu konczy sie bledem z jasnym komunikatem.

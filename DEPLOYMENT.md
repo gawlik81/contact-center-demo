@@ -2,7 +2,7 @@
 
 **Wersja:** 2.0  
 **Data:** 2026-04-21  
-**Stack:** Spring Boot 3.3 · Angular 18 · PostgreSQL 16 · Redis 7 · RabbitMQ 3.13 · MinIO · ClickHouse · Twilio
+**Stack:** Spring Boot 4.0 (Java 25) · Angular 21 · PostgreSQL 16 · Redis 7 · RabbitMQ 3.13 · MinIO · ClickHouse · Twilio
 
 ---
 
@@ -914,6 +914,13 @@ Twilio, AI, voicebota i wtyczek tenantów. Nie trafia do bazy.
 Sekrety zapisane kluczem domyślnym są faktycznie jawne dla każdego, kto ma bazę lub jej kopię, a nowym kluczem nie da się
 ich odczytać. Trzeba je wpisać ponownie (i najlepiej wymienić u dostawcy). Wykonaj przy wdrożeniu nowej wersji:
 
+> **Kolejność względem migracji.** Zapytania i SQL poniżej odwołują się do `tenant_voicebot_config` (tabela z V157).
+> Na schemacie starszym (np. V154, skok opisany w `MIGRACJA-PROD-JAVA25.md`) te instrukcje kończą się błędem
+> `relation "tenant_voicebot_config" does not exist` (a transakcja z kroku 3 się wycofuje). Na takim schemacie:
+> w kroku 1 pomiń zapytanie o `tenant_voicebot_config` (voicebota jeszcze nie ma), a **krok 3 wykonaj dopiero po migracji**
+> (job `migrate`), przy zatrzymanym backendzie, po backupie i **przed** startem nowej wersji. Konfiguracje Twilio, AI i
+> wtyczek (tabele sprzed V154) można spisać wcześniej.
+
 1. Przed wdrożeniem spisz, których tenantów to dotyczy, i przygotuj wartości z konsol Twilio, ElevenLabs, dostawcy AI
    i z konfiguracji wtyczek (z aplikacji ich nie odczytasz — API je maskuje). Zapisz też wynik poniższych zapytań:
    zawierają pola niesekretne, które krok 3 usuwa (numer telefonu, TwiML App SID, model AI itd.), oraz listę włączonych
@@ -1051,6 +1058,12 @@ Dotyczy każdej instalacji zrobionej według wcześniejszej wersji tej instrukcj
 zmiennych). Wartości zapisane kluczem domyślnym są faktycznie jawne dla każdego, kto ma bazę lub jej kopię: wpisz je
 ponownie, a hasła, tokeny i app secret **wymień u dostawcy**. Aplikacja nie ma narzędzia do przeszyfrowania. Wykonaj
 przy wdrożeniu nowej wersji, tylko dla tego klucza (tych kluczy), który zmieniasz z domyślnego:
+
+> **Kolejność względem migracji.** Kolumny `social_integration.app_secret_encrypted` i `verify_token_encrypted` powstają w V155.
+> Na schemacie starszym (np. V154) zapytanie z kroku 1 (kolumny `has_app_secret`, `has_verify_token`) i `UPDATE` z kroku 3
+> dla social kończą się błędem `column ... does not exist`. Na takim schemacie: w kroku 1 pomiń te dwie kolumny, a **krok 3
+> wykonaj po migracji** (job `migrate`), przy zatrzymanym backendzie, po backupie i **przed** startem nowej wersji
+> (`MIGRACJA-PROD-JAVA25.md`, krok okna "Czyszczenie sekretów").
 
 1. Przed wdrożeniem zapisz, kogo to dotyczy (role superuser lub `BYPASSRLS`), i przygotuj nowe hasła i tokeny:
    ```sql
@@ -1595,6 +1608,14 @@ Wejdź na `https://TWOJA_DOMENA` i zaloguj się:
 
 ## 14. Procedura aktualizacji (re-deploy)
 
+> **Aktualizacja z wersji sprzed migracji na Javę 25 / Spring Boot 4 (PR #103, schemat do V154):** użyj osobnego runbooka
+> [`MIGRACJA-PROD-JAVA25.md`](MIGRACJA-PROD-JAVA25.md) (BE-291). Rolling deploy dla tego skoku **nie jest możliwy**
+> (BE-375: dane w innym formacie przy dwóch wersjach naraz; BE-385: zmiana klucza JWT i unieważnienie sesji; do tego
+> `container_name: cc-backend` w `docker-compose.prod.yml` nie pozwala uruchomić drugiej instancji bez zmiany compose;
+> BE-382 i BE-386 dokładają zmiany kluczy/sekretu u wszystkich instancji naraz) wymusza stop-all z oknem serwisowym;
+> runbook zbiera wymagania z sekcji poniżej, backup, kroki z weryfikacją i rollback. BE-182 (osobny job migracji) jest
+> mechanizmem, który rolling deploy umożliwia dla kolejnych wydań.
+
 ### Wydanie wymagające kluczy e-mail i social (BE-382): przed aktualizacją
 
 Bez `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` (64 znaki hex) nowa wersja **nie wystartuje**. Zanim zbudujesz
@@ -1938,6 +1959,9 @@ docker logs cc-backend 2>&1 | grep -i "twilio\|webhook\|signature"
 
 ## 23. Procedura rollback
 
+> Rollback z wydania z Javą 25 / Boot 4 na wersję sprzed PR #103 (obraz Java 21): [`MIGRACJA-PROD-JAVA25.md`](MIGRACJA-PROD-JAVA25.md), sekcja 8
+> (co jest odwracalne, wariant A: sam obraz, wariant B: restore bazy i MinIO).
+
 > **Rollback poniżej wersji z szyfrowaniem MFA (BE-375):** migracje V164/V165 mogą zostać, ale stary kod nie odczyta
 > zaszyfrowanych ziaren i **użytkownicy z MFA (także SUPER_ADMIN) się nie zalogują**. Kolejność preferencji:
 > 1. napraw błąd i wdróż nowszą wersję (roll forward);
@@ -1971,12 +1995,49 @@ docker exec cc-postgres psql -U ccapp -d contact_center \
 
 ### 23.3 Restore bazy z backupu
 
+> **UWAGA: restore zastępuje stan bazy kopią.** Tracisz wszystko zapisane po wykonaniu backupu. Nie odtwarzaj kopii
+> "na wierzch" działającej bazy (`pg_restore --clean`): `--clean` usuwa tylko obiekty z dumpa, a `DROP TABLE` na tabelach,
+> od których zależą nowsze tabele (FK), zawodzi. Bez `--exit-on-error` `pg_restore` idzie dalej i zostawia bazę w stanie
+> mieszanym (obiekty "already exists", zdublowane wiersze, nowsze tabele przy cofniętej historii Flyway). Bezpieczny wzorzec:
+> odtwórz do **nowej, pustej bazy**, sprawdź wynik i dopiero wtedy podmień nazwy.
+
+**Wariant single-server** (compose z sekcji 7.5; kontener `cc-postgres`, rola z `DB_USERNAME`/`POSTGRES_USER`, plik dumpa leży na hoście
+i jest podawany przez stdin). Backend, frontend i każdy inny klient bazy MUSI być zatrzymany. Rola musi być superuserem.
+
 ```bash
-# TYLKO gdy rollback Flyway jest niemożliwy
-pg_restore -h pg-primary -U postgres -d contact_center \
-  --clean --if-exists \
-  /backups/contact_center_pre_deploy.dump
+cd /opt/contact-center
+DBU=$(grep '^DB_USERNAME=' .env.prod | tail -n 1 | cut -d= -f2-)   # nie wypisuj hasła
+DUMP=/backups/contact_center_pre_deploy.dump                         # ścieżka NA HOŚCIE
+
+# 1. Nowa, pusta baza (z template0) i restore z przerwaniem na pierwszym błędzie
+docker exec cc-postgres createdb -U "$DBU" -T template0 contact_center_restore
+docker exec -i cc-postgres pg_restore -U "$DBU" -d contact_center_restore \
+  --exit-on-error --single-transaction < "$DUMP"
+echo "pg_restore exit=$?"        # musi być 0; inaczej NIE podmieniaj bazy, usuń contact_center_restore i zbadaj błąd
+
+# 2. Weryfikacja: wersja schematu musi odpowiadać chwili backupu (np. 154 dla kopii sprzed skoku na Javę 25)
+docker exec cc-postgres psql -U "$DBU" -d contact_center_restore -Atc \
+  "SELECT max(version::int), count(*) FILTER (WHERE NOT success) FROM flyway_schema_history WHERE version ~ '^[0-9]+\$';"
+
+# 3. Podmiana: stara baza zostaje pod nazwą contact_center_old (do usunięcia po okresie obserwacji)
+docker exec cc-postgres psql -U "$DBU" -d postgres -c "ALTER DATABASE contact_center RENAME TO contact_center_old;"
+docker exec cc-postgres psql -U "$DBU" -d postgres -c "ALTER DATABASE contact_center_restore RENAME TO contact_center;"
 ```
+
+**Wariant z osobnym serwerem bazy (`pg-primary`, sekcja 18)**: te same trzy kroki, ale narzędzia klienckie uruchamiane z hosta
+(plik `/backups/...dump` jest lokalny, bez `docker exec`), rola `postgres`:
+
+```bash
+createdb -h pg-primary -U postgres -T template0 contact_center_restore
+pg_restore -h pg-primary -U postgres -d contact_center_restore --exit-on-error --single-transaction /backups/contact_center_pre_deploy.dump
+echo "pg_restore exit=$?"
+psql -h pg-primary -U postgres -d contact_center_restore -Atc "SELECT max(version::int), count(*) FILTER (WHERE NOT success) FROM flyway_schema_history WHERE version ~ '^[0-9]+\$';"
+psql -h pg-primary -U postgres -d postgres -c "ALTER DATABASE contact_center RENAME TO contact_center_old;"
+psql -h pg-primary -U postgres -d postgres -c "ALTER DATABASE contact_center_restore RENAME TO contact_center;"
+```
+
+`ALTER DATABASE ... RENAME` kończy się błędem, jeśli ktoś jest połączony: to zamierzone zabezpieczenie. Ten sam wzorzec
+(z dodatkiem przywrócenia MinIO i ClickHouse z tego samego momentu) opisuje `MIGRACJA-PROD-JAVA25.md`, sekcja 8.3.
 
 ---
 

@@ -328,7 +328,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-288 | Java 21 → 25 (build, runtime, CI) (zależy od BE-287 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
 | BE-289 | `plugin-sdk` na Java 25 i nowe wersje przykładowych pluginów (zależy od BE-288 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
 | BE-290 | Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; weryfikacja na local demo, bez zmian w kodzie; google-lookup niezweryfikowany) |
-| BE-291 | Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback) (zależy od BE-290 ✅) | ⬜ Do zrobienia |
+| BE-291 | Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback) (zależy od BE-290 ✅; powiązane: BE-375 ✅, BE-385 ✅, BE-386 ✅) | ✅ Ukończone (2026-12-19; `MIGRACJA-PROD-JAVA25.md`, sam dokument, nic nie uruchamiano na prod) |
 | BE-292 | Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL (zależy od BE-289 ✅) | ⬜ Do zrobienia |
 | BE-293 | Dług: `commons-compress` 1.25.0 (CVE) (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; commons-compress 1.28.0) |
 | BE-294 | Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify (zależy od BE-289 ✅) | ⬜ Do zrobienia |
@@ -14921,7 +14921,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Definicja ukończenia (DoD):** testy jednostkowe, code review.
 **Zależności:** `Zależy od` brak; `Blokuje` brak; pozostałości: BE-377, FE-206.
 
-**Ukończone 25/33** · ✅ 25 · 🔧 0 · ⬜ 8 · 🚫 0 (podsekcje łącznie; ⬜: BE-314, BE-315, BE-316, BE-144, BE-291, BE-292, BE-294, BE-300; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜; dopisek 2026-12-17: BE-311 ✅)
+**Ukończone 26/33** · ✅ 26 · 🔧 0 · ⬜ 7 · 🚫 0 (podsekcje łącznie; ⬜: BE-314, BE-315, BE-316, BE-144, BE-292, BE-294, BE-300; dopisek 2026-12-19: BE-291 ⬜ → ✅; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜; dopisek 2026-12-17: BE-311 ✅)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
 
@@ -16006,7 +16006,7 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 
 ### Bez epiku – Migracja na Java 25 i Spring Boot 4
 
-**Ukończone 11/14** · ✅ 11 · 🔧 0 · ⬜ 3 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade: BE-293, BE-295, BE-296, BE-297, BE-298 ⬜ → ✅; otwarte: BE-291, BE-292, BE-294)
+**Ukończone 12/14** · ✅ 12 · 🔧 0 · ⬜ 2 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade: BE-293, BE-295, BE-296, BE-297, BE-298 ⬜ → ✅; dopisek 2026-12-19: BE-291 ⬜ → ✅; otwarte: BE-292, BE-294)
 
 > Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-301 (BE-299 ✅ 2026-12-07, BE-300 założony 2026-12-07 — mapowanie natywnych ENUM; BE-299 zajęty 2026-12-07 — Bezpieczeństwo webhooków Meta; wymaga migracji `social_integration`).
 
@@ -16118,16 +16118,20 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Typ:** Documentation / Infrastructure
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-290 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
+**Zależy od:** BE-290 ✅; powiązane (wpływają na wnioski): BE-375 ✅, BE-385 ✅, BE-386 ✅
+**Status:** ✅ Ukończone (2026-12-19; założony 2026-12-07 po migracji z PR #103; gałąź `chore/prod-migration-plan`, zmiany niezacommitowane, tylko dokumentacja; code review 3/5 → poprawki → re-review 4/5 → pozostałe 2 Medium i 3 Low poprawione bez kolejnego review, `CR-BACKEND.md`)
 **Blokuje:** brak
 
-**Opis:** Plan przejścia z Java 21 / Boot 3.3.5 na Java 25 / Boot 4.0.10 na produkcji. Punkt wyjścia: `MIGRACJA-JAVA25.md` (obejmuje local demo). Migracja nie zmieniła schematu DB. Powiązane: BE-292 (wynik pomiaru LZ4).
+**Opis:** Plan przejścia z Java 21 / Boot 3.3.5 na Java 25 / Boot 4.0.10 na produkcji. Punkt wyjścia: `MIGRACJA-JAVA25.md` (obejmuje local demo). Powiązane: BE-292 (wynik pomiaru LZ4). Uwaga: stwierdzenie „migracja nie zmieniła schematu DB” dotyczyło wyłącznie PR #103; po nim doszły migracje V155–V166 (m.in. V162, V163, V164/V165, V166), które runbook uwzględnia (sekcja 3).
+
+**Wynik (2026-12-19):** nowy runbook `MIGRACJA-PROD-JAVA25.md` (stop-all, backup, procedura w oknie, weryfikacja, rollback w wariantach A i B, komunikat dla dostawców wtyczek, sekcja „Czego nie zweryfikowano”) oraz uzupełnienia `DEPLOYMENT.md`, `documentation/tech/08-infrastructure.md`, `documentation/plugin/plugin-development-guide.md`. Wniosek: rolling deploy dla tego skoku jest NIEMOŻLIWY — blokują go BE-375 (szyfrowanie ziarna TOTP), BE-385 (para kluczy JWT, V166, unieważnienie `refresh_token`) i `container_name: cc-backend`; dlatego okno typu stop-all. Zgodność kopert `cc:ws:*` stara/nowa wersja potwierdzona testami golden (52/0). Rekomendacja Redis `noeviction`/`volatile-lru` opisana, bez zmiany w oknie.
 
 **Kryteria akceptacji:**
-- [ ] Opisany rolling deploy z uwzględnieniem zgodności kopert `cc:ws:*` między starą a nową wersją
-- [ ] Opisany backup i procedura rollbacku
-- [ ] Uwzględniona informacja dla dostawców pluginów o wymogu `javac` 25
+- [x] Opisany rolling deploy z uwzględnieniem zgodności kopert `cc:ws:*` między starą a nową wersją — wniosek: rolling deploy NIEMOŻLIWY (BE-375, BE-385, `container_name: cc-backend`); zgodność kopert potwierdzona testami golden 52/0
+- [x] Opisany backup i procedura rollbacku — warianty A (sam obraz) i B (restore z kopii); restore do nowej bazy + RENAME sprawdzony przez reviewera na jednorazowym `postgres:16`; backup/restore MinIO i ClickHouse z tar NIEPRZEĆWICZONE
+- [x] Uwzględniona informacja dla dostawców pluginów o wymogu `javac` 25 — sekcja 9 runbooku i `plugin-development-guide.md` (JDK 25 od daty cutoveru)
+
+**Czego nie sprawdzono (uczciwie):** nic nie było uruchamiane na prod ani na serwerze. Zachowanie starego obrazu na schemacie V166 oraz czas okna rozstrzygnie próba generalna (P3). Wersja prod przyjęta jako sprzed PR #103 (V154) — do potwierdzenia w kroku 4.0. Backup/restore MinIO i ClickHouse z tar nieprzećwiczone; pełna odbudowa ClickHouse z Postgresa niesprawdzona.
 
 ### BE-292 – Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL
 

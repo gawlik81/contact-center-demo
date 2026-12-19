@@ -509,6 +509,10 @@ app:
     # SOCIAL_TOKEN_ENCRYPTION_KEY; EncryptionSecretGuard). true = wyjątek dla wszystkich trzech,
     # WYŁĄCZNIE dla local-demo (docker-compose.local-demo.yml).
     allow-default-key: ${APP_ENCRYPTION_ALLOW_DEFAULT_KEY:false}
+  # BE-385: profil prod nie startuje z parą kluczy JWT z repozytorium (JwtKeyGuard). true = wyjątek (ostrzeżenie w logu),
+  # WYŁĄCZNIE dla local-demo (docker-compose.local-demo.yml). Osobna flaga niż allow-default-key: inne ryzyko.
+  jwt:
+    allow-repository-key: ${APP_JWT_ALLOW_REPOSITORY_KEY:false}
   # BE-182: true (domyślnie) = aplikacja migruje schemat przy starcie. false = tylko sprawdza zgodność i odmawia
   # startu przy starszym schemacie; migracje wykonuje wcześniej komenda `java -jar app.jar migrate`.
   # Zasady: documentation/tech/06-database.md, sekcja 1.5.

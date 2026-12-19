@@ -330,7 +330,7 @@ See [PROGRESS.md](PROGRESS.md) for full task status.
 | `DB_USERNAME` / `DB_PASSWORD` | Database credentials |
 | `REDIS_HOST` / `REDIS_PORT` | Redis connection |
 | `RABBITMQ_HOST` / `_USERNAME` / `_PASSWORD` | RabbitMQ connection |
-| `JWT_PRIVATE_KEY_VALUE` / `JWT_PUBLIC_KEY_VALUE` | RSA keys (PEM string) |
+| `JWT_PRIVATE_KEY_LOCATION` / `JWT_PUBLIC_KEY_LOCATION` (or `JWT_PRIVATE_KEY_VALUE` / `JWT_PUBLIC_KEY_VALUE`) | Own RSA key pair (PKCS#8 / X.509 PEM). `prod` refuses the repository key pair; changing the key logs everyone out (DEPLOYMENT.md, "Klucze podpisu JWT") |
 | `JWT_ISSUER` | JWT `iss` claim |
 | `cors.allowed-origins` | CORS whitelist |
 | `TWILIO_ENABLED` | Enable Twilio adapter (`true`/`false`) |

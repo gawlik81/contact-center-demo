@@ -59,3 +59,4 @@
 - [BE-382 e-mail/social key guard review](project_be382_review.md) — 4/5 (2026-12-18): open Lows (key in EmailEncryption exception, runbook checks)
 - [BE-182 migrate job review](project_be182_migrate_review.md) — 3.5/5 (2026-12-18): no-profile run seeds dev data; update procedure lacks migrate step
 - [BE-183 capacity metrics review](project_be183_metrics_review.md) — 4/5 (2026-12-18): scrape-port slowloris, taskScheduler gauge untested, non-BYPASSRLS auth fails
+- [BE-385 JWT key guard review](project_be385_jwt_key_review.md) — 4/5 (2026-12-18): location echoed in exception, DEPLOYMENT.md perms/entrypoint bugs, surefire env flag

@@ -2567,7 +2567,9 @@ Profil domyślny: `dev` (`spring.profiles.default`).
 
 ### 7.2 Sekrety produkcyjne (ENV vars)
 
-`JWT_PRIVATE_KEY_VALUE` / `JWT_PUBLIC_KEY_VALUE`, `TWILIO_ACCOUNT_SID`,
+`JWT_PRIVATE_KEY_VALUE` / `JWT_PUBLIC_KEY_VALUE` (lub `JWT_*_KEY_LOCATION`; własna para RSA: na `prod` `JwtKeyGuard`
+odrzuca parę z repozytorium, a zmiana klucza unieważnia wszystkie refresh tokeny, `JwtKeyChangeRevocation`, V166, BE-385),
+`TWILIO_ACCOUNT_SID`,
 `TWILIO_AUTH_TOKEN`, `TWILIO_API_KEY_SID/SECRET`, `APP_ENCRYPTION_SECRET`,
 `EMAIL_ENCRYPTION_KEY`, `SOCIAL_TOKEN_ENCRYPTION_KEY`, `S3_ACCESS_KEY/SECRET_KEY`,
 `CORS_ALLOWED_ORIGINS`, `WEBSOCKET_ALLOWED_ORIGINS`. **Nigdy** nie commitować

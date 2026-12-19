@@ -176,6 +176,8 @@ class VoicebotMultiTenantIsolationE2ETest {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
+        // BE-385: the test signs with the repository key pair; prod refuses it unless explicitly allowed
+        registry.add("app.jwt.allow-repository-key", () -> "true");
         registry.add("spring.datasource.url", PostgresTestDatabase::jdbcUrl);
         registry.add("spring.datasource.username", () -> APP_ROLE);
         registry.add("spring.datasource.password", () -> APP_ROLE_PASSWORD);

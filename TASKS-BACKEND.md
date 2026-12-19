@@ -293,7 +293,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-382 | Publiczne domyślne `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY`: odmowa startu na `prod` i procedura migracji (Should Have, przed produkcją; etap 4) (zależy od BE-375 ✅) | ✅ Zrobione |
 | BE-383 | RODO: stare wiersze `audit_log` z `presignedUrl`/`fileName` i ich maskowanie przy anonimizacji (Should Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
 | BE-384 | Klucze S3 i `recordingUrl` Twilio w logach; surowy komunikat w audycie `SOCIAL_TOKEN_REFRESH_FAILED` (Could Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
-| BE-385 | Para kluczy podpisu JWT z repozytorium jako domyślna: odmowa startu na `prod`, własna para i porządek w `DEPLOYMENT.md` (Must Have; etap 4) (zależy od BE-375 ✅) | ⬜ Do zrobienia |
+| BE-385 | Para kluczy podpisu JWT z repozytorium jako domyślna: odmowa startu na `prod`, własna para i porządek w `DEPLOYMENT.md` (Must Have; etap 4) (zależy od BE-375 ✅) | ✅ Zrobione (2026-12-18) |
 | BE-386 | Domyślny `TELEPHONY_WEBHOOK_SECRET` na `prod`; `DEPLOYMENT.md` ustawia `MINIO_*`, aplikacja czyta `S3_*` (Must Have; etap 4) | ⬜ Do zrobienia |
 | BE-387 | Rola bazy bez superusera i `BYPASSRLS`: odczyt `app_user` bez kontekstu tenanta, 401 dla ważnego tokenu (Should Have; bloker dla takiej roli) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
@@ -15237,8 +15237,8 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Priorytet:** Must Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
 **Złożoność:** S–M
 **Zależy od:** BE-375 ✅ (wzorzec strażnika startu)
-**Status:** ⬜ Do zrobienia (założony 2026-12-18)
-**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-291
+**Status:** ✅ Zrobione (2026-12-18; założony 2026-12-18; gałąź `fix/jwt-default-key`, kod niezakomitowany; code review 4/5 APPROVE, `CR-BACKEND.md`, wszystkie uwagi Medium i Low poprawione bez ponownego review)
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-386, BE-291
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 
@@ -15253,12 +15253,21 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Uwaga:** klucz z repozytorium należy uznać za skompromitowany na stałe (historia Git). Instalacja, która na nim działała, wymienia parę i unieważnia sesje.
 
 **Kryteria akceptacji:**
-- [ ] profil `prod` z kluczem z repozytorium (z classpath, z pliku i z `*_VALUE`) nie startuje; komunikat wskazuje zmienne i sekcję `DEPLOYMENT.md`, bez treści klucza (testy)
-- [ ] profil `prod` z własną parą startuje i podpisuje oraz weryfikuje tokeny (test)
+- [x] profil `prod` z kluczem z repozytorium (z classpath, z pliku i z `*_VALUE`) nie startuje; komunikat wskazuje zmienne i sekcję `DEPLOYMENT.md`, bez treści klucza (testy: `JwtKeyGuardTest`, `JwtKeyGuardRealConfigTest`)
+- [x] profil `prod` z własną parą startuje i podpisuje oraz weryfikuje tokeny (test: `JwtKeyGuardTest`, `FullApplicationContextStartupTest`)
 - [ ] local-demo startuje z flagą i loguje ostrzeżenie; profile `dev` i testowe bez zmian
-- [ ] `DEPLOYMENT.md` opisuje generowanie, montowanie i zmianę klucza (z unieważnieniem refresh tokenów) i nie wymienia `JWT_SECRET`
-- [ ] po zmianie klucza według procedury stary access token i stary refresh token są odrzucane (test)
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] `DEPLOYMENT.md` opisuje generowanie, montowanie i zmianę klucza (z unieważnieniem refresh tokenów) i nie wymienia `JWT_SECRET` (treść poprawiona po review; polecenia `openssl`/`chown`/`mount` nie były uruchamiane)
+- [x] po zmianie klucza według procedury stary access token i stary refresh token są odrzucane (testy: `JwtKeyChangeAccessTokenTest`, `JwtKeyChangeRefreshIntegrationTest`, `JwtKeyChangeRevocationIntegrationTest`)
+- [x] `mvn verify -pl app` zielone (JDK 25)
+
+**Realizacja (2026-12-18):**
+- `JwtKeyGuard` (`@Profile("prod")`, `BeanFactoryPostProcessor`, wzorzec `EncryptionSecretGuard`) odmawia startu przed Flyway i przed jakimkolwiek beanem, gdy efektywny klucz to klucz z repozytorium; decyzja po odcisku klucza publicznego (`JwtKeyMaterial`), nie po ścieżce, więc kopia pliku i `*_VALUE` też są odrzucane. Odrzucane także: brak klucza, zły format, para niepasująca, klucz krótszy niż 2048 bitów. Komunikaty bez materiału klucza.
+- Flaga `APP_JWT_ALLOW_REPOSITORY_KEY` (domyślnie wyłączona) ustawiona wyłącznie w `docker-compose.local-demo.yml`; degraduje tylko odmowę „klucz z repozytorium” do ostrzeżenia, nieczytelna lub niepasująca para nigdy nie jest dopuszczona. W surefire flaga jest ustawiona dla testów modułu, a odmowę na prawdziwym `application.yml` dowodzi `JwtKeyGuardRealConfigTest`.
+- `JwtKeyChangeRevocation` + migracja V166 (`jwt_signing_key_state`, globalna tabela bez RLS): przy zmianie odcisku klucza unieważnia wszystkie `refresh_token` w jednej transakcji (`INSERT ... ON CONFLICT DO NOTHING` + `SELECT ... FOR UPDATE`; test z 4 wątkami). Pierwszy start z kluczem z repozytorium zachowuje sesje.
+- `DEPLOYMENT.md` i `documentation/tech/08-infrastructure.md`: generowanie pary (PKCS#8), przechowywanie poza repozytorium, montowanie, ta sama para na wszystkich instancjach, procedura zmiany z zatrzymaniem wszystkich instancji; usunięte `JWT_SECRET`, `JWT_EXPIRATION_MS`, `JWT_REFRESH_EXPIRATION_MS` (martwe; aplikacja czyta `JWT_ACCESS_TOKEN_TTL` i `JWT_REFRESH_TOKEN_TTL`).
+- `mvn verify`: 6322 testy, 0 błędów, 2 pominięte; review 4/5 APPROVE, poprawki po review bez ponownego review.
+- **Uwagi do wydania:** po wdrożeniu z własnym kluczem wszyscy użytkownicy muszą zalogować się ponownie; `JWT_SECRET`, `JWT_EXPIRATION_MS` i `JWT_REFRESH_EXPIRATION_MS` nie były czytane przez aplikację i zniknęły z dokumentacji.
+- Nieodhaczone / niesprawdzone: start local-demo z flagą na żywym stosie (zachowanie flagi i profili `dev`/`test` pokrywają testy); polecenia `openssl`, `chown`, `mount` z `DEPLOYMENT.md` nie były uruchamiane; dokumentacja HTML w `documentation/tech/html` nie była regenerowana; rolling deploy z dwoma kluczami jest tylko zakazany w dokumentacji (nie obsługiwany w kodzie).
 
 **Nie wchodzi w zakres:** rotacja bez wylogowania (`kid`, wiele kluczy), przepisywanie historii Git.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.

@@ -50,7 +50,7 @@ Plugin to plik **JAR** dostarczany przez zewnętrznego dostawcę i wgrywany prze
 
 | Wymaganie | Wersja |
 |---|---|
-| JDK | 21 lub nowszy |
+| JDK | **25** (`javac` 25; SDK jest zbudowany z bytecode 69, `javac` 21 go nie odczyta). Wtyczki zbudowane wcześniej na JDK 21 działają dalej na platformie. **Wymóg JDK 25 obowiązuje od wydania platformy z Javą 25 (data cutoveru podana przez operatora platformy); do tego czasu buduj wtyczki na wersji JDK, na której działa Twoja instalacja platformy**: wtyczka zbudowana na JDK 25 nie uruchomi się na platformie z Javą 21 (`UnsupportedClassVersionError`) |
 | Maven | 3.8+ |
 | `plugin-sdk` JAR | 1.0.0-SNAPSHOT (dostarczany przez platformę lub instalowany lokalnie z repozytorium) |
 
@@ -80,7 +80,8 @@ Plugin to **niezależny projekt Maven** — nie moduł aplikacji hostującej. Mi
   <packaging>jar</packaging>
 
   <properties>
-    <maven.compiler.release>21</maven.compiler.release>
+    <!-- 25 od wydania platformy z Javą 25; na platformie z Javą 21 ustaw 21 (patrz sekcja 2) -->
+    <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 

@@ -91,7 +91,7 @@ przez kontener `cc-nginx` – pozostałe usługi komunikują się wewnętrznie p
 
 ## 8.6 Build obrazów
 
-- Backend: `backend/Dockerfile.backend` – wieloetapowy build Maven → JRE 21.
+- Backend: `backend/Dockerfile.backend` – wieloetapowy build Maven → JRE 25 (Java 25 od PR #103; plan wdrożenia produkcyjnego tego skoku: [`MIGRACJA-PROD-JAVA25.md`](../../MIGRACJA-PROD-JAVA25.md)).
 - Frontend: `frontend/Dockerfile.frontend` – `npm run build` → statyczne pliki serwowane przez
   Nginx w kontenerze.
 - Voicebot: `voicebot/Dockerfile` (jeśli istnieje) – Python + zależności z `requirements.txt`,

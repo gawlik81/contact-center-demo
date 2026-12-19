@@ -319,8 +319,12 @@
             <groupId>org.apache.httpcomponents.client5</groupId>
             <artifactId>httpclient5</artifactId>
         </dependency>
-        <!-- LZ4 codec for the ClickHouse client (compression of HTTP payloads). The ClickHouse poms only declare
-             org.lz4:lz4-java as 'provided', so it is not transitive and we supply it. at.yawk.lz4 is the maintained
+        <!-- LZ4 codec required by the ClickHouse client (clickhouse-jdbc 0.6.5) at runtime. The ClickHouse poms only
+             declare org.lz4:lz4-java as 'provided', so it is not transitive and we supply it. With default settings
+             (URL without parameters) the ETL write path sends uncompressed requests: request compression needs
+             decompress=true; compress=true (default) only makes the server compress responses. The native (JNI)
+             implementation loads on our eclipse-temurin:25-jre-alpine image (measured in BE-292), JavaSafe is used
+             only when /tmp is not writable/executable. at.yawk.lz4 is the maintained
              fork (same net.jpountz.* package, drop-in): org.lz4 1.8.0 is the last release of the old coordinate, its
              Unsafe fallback triggers the JDK 24+ sun.misc.Unsafe::arrayBaseOffset warning, and it carries open CVEs. -->
         <dependency>

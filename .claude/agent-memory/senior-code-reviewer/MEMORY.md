@@ -62,3 +62,4 @@
 - [BE-385 JWT key guard review](project_be385_jwt_key_review.md) — 4/5 (2026-12-18): location echoed in exception, DEPLOYMENT.md perms/entrypoint bugs, surefire env flag
 - [BE-386 review](project_be386_review.md) — 4/5 (2026-12-18): no controller test, S3_PUBLIC_ENDPOINT missing, MinIO rotation claim
 - [BE-291 prod runbook review](project_be291_prod_runbook_review.md) — 3/5 then 4/5 re-review (2026-12-19): open M1 .env.prod overwrite in rollback B, M2 nginx not restarted, L1 23.3 -U postgres
+- [BE-292 LZ4/musl review](project_be292_lz4_musl_review.md) — 4/5 (2026-12-19): JNI loads on alpine, silent JavaSafe fallback; follow-up targets wrong files; run.sh untested

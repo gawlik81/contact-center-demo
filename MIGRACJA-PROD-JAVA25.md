@@ -477,13 +477,12 @@ Zmienne: `CC`, `B`, `REL` z 4.A (sesja SSH z wklejonym blokiem). Każdy krok ma 
 | Dialer / retencja / ETL | kampania testowa; `cc.events/etl.lag` nie rośnie. LZ4 na `eclipse-temurin:25-jre-alpine`: zmierzone w BE-292, patrz niżej ("Uwaga: `/tmp` a LZ4"); ETL domyślnie w ogóle nie kompresuje zapisu do ClickHouse. |
 | Metryki | `/actuator/prometheus` przez port metryk (jeśli ustawiony), alerty z `deploy/observability/`. |
 
-**Uwaga: `/tmp` a LZ4 (BE-292, pomiar 2026-12-19; `documentation/tech/08-infrastructure.md` sekcja 8.9).** Na `eclipse-temurin:25-jre-alpine`
+**Uwaga: `/tmp` a LZ4 (BE-292, pomiar 2026-12-19; `documentation/tech/08-infrastructure.md` sekcja 8.8).** Na `eclipse-temurin:25-jre-alpine`
 biblioteka `lz4-java` ładuje **natywną bibliotekę JNI** (rozpakowuje ją do `/tmp` i stamtąd ładuje); na zwykłym obrazie Alpine
 (musl) nie ma więc spadku do wolniejszego `JavaSafe`. Spadek następuje wyłącznie, gdy `/tmp` nie jest wykonywalny (`noexec`) albo
 rootfs jest tylko do odczytu bez zapisywalnego `/tmp`. Jeśli kontener ma `readOnlyRootFilesystem` (K8s) albo `read_only: true`
 (compose), zapewnij zapisywalny **i wykonywalny** `/tmp` (np. `emptyDir` bez `noexec`; w compose `tmpfs: /tmp` bez opcji `noexec`),
-lub ustaw `-Djava.io.tmpdir`. Nasz `docker-compose.prod.yml` nie ustawia takich ograniczeń, więc nic nie trzeba zmieniać. (Sekcja 8.9
-powstaje w gałęzi BE-292: do czasu jej scalenia odnośnik w tym punkcie może jeszcze nie istnieć w `develop`.)
+lub ustaw `-Djava.io.tmpdir`. Nasz `docker-compose.prod.yml` nie ustawia takich ograniczeń, więc nic nie trzeba zmieniać.
 
 Okres obserwacji przed uznaniem wdrożenia za zakończone ("punkt bez powrotu", patrz niżej): **minimum jedna pełna doba z
 nocnymi zadaniami** (retencja 01:00 UTC, archiwizacja, ETL).

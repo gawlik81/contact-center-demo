@@ -20,6 +20,10 @@ services:
       # Demo lokalne dziala na niej (tylko ostrzezenie w logu; kazdy z dostepem do repozytorium moze wystawic token).
       # Wlasna para: DEPLOYMENT.md, "Klucze podpisu JWT". NIGDY nie ustawiaj tego na produkcji.
       APP_JWT_ALLOW_REPOSITORY_KEY: "true"
+      # BE-386: profil prod odmawia startu z brakujacym, domyslnym lub krotkim (<32 znaki) TELEPHONY_WEBHOOK_SECRET.
+      # Demo go nie ustawia i nie uzywa endpointu POST /api/telephony/webhook (webhooki Twilio maja podpis), wiec
+      # przepuszcza domyslny z ostrzezeniem. Osobna flaga, bo to nie jest klucz szyfrowania. NIGDY na produkcji.
+      TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET: "true"
       # BE-242/BE-249: sekret HMAC kopert kanalow Redis cc:ws:* - WYMAGANY na profilu prod (min. 32 bajty).
       # Wartosc dopisz do .env.local-demo (generowanie: openssl rand -base64 48; DEPLOYMENT.md). Puste = start
       # backendu konczy sie bledem z jasnym komunikatem.

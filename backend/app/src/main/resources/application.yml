@@ -431,8 +431,11 @@ telephony:
   provider: ${TELEPHONY_PROVIDER:twilio}
   webhook:
     # Shared secret weryfikowany w nagłówku X-Webhook-Secret przez TelephonyWebhookController
-    # W prod: ustaw mocny losowy secret przez ENV var TELEPHONY_WEBHOOK_SECRET
+    # W prod WYMAGANY wlasny secret (min. 32 znaki, `openssl rand -hex 32`): TelephonyWebhookSecretGuard (BE-386)
+    # odmawia startu z brakujacym, domyslnym `dev-secret` lub za krotkim. Fallback ponizej tylko dla dev/test.
     secret: ${TELEPHONY_WEBHOOK_SECRET:dev-secret}
+    # Tylko lokalne demo (docker-compose.local-demo.yml): przepuszcza domyslny secret z ostrzezeniem. NIGDY na produkcji.
+    allow-default-secret: ${TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET:false}
   # Domyślny numer wychodzący (fallback gdy kampania nie ma skonfigurowanego numeru).
   # Nadpisywany przez TELEPHONY_OUTBOUND_NUMBER ENV var lub twilio.phone-number.
   outbound-number: ${TELEPHONY_OUTBOUND_NUMBER:+48732096332}

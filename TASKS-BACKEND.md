@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 11 | 0 | 8 | 0 | 19 | — |
-| **RAZEM** | | **296** | **2** | **90** | **3** | **391** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 13 | 0 | 8 | 0 | 21 | — |
+| **RAZEM** | | **298** | **2** | **90** | **3** | **393** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -294,8 +294,10 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-383 | RODO: stare wiersze `audit_log` z `presignedUrl`/`fileName` i ich maskowanie przy anonimizacji (Should Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
 | BE-384 | Klucze S3 i `recordingUrl` Twilio w logach; surowy komunikat w audycie `SOCIAL_TOKEN_REFRESH_FAILED` (Could Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
 | BE-385 | Para kluczy podpisu JWT z repozytorium jako domyślna: odmowa startu na `prod`, własna para i porządek w `DEPLOYMENT.md` (Must Have; etap 4) (zależy od BE-375 ✅) | ✅ Zrobione (2026-12-18) |
-| BE-386 | Domyślny `TELEPHONY_WEBHOOK_SECRET` na `prod`; `DEPLOYMENT.md` ustawia `MINIO_*`, aplikacja czyta `S3_*` (Must Have; etap 4) | ⬜ Do zrobienia |
+| BE-386 | Domyślny `TELEPHONY_WEBHOOK_SECRET` na `prod`; `DEPLOYMENT.md` ustawia `MINIO_*`, aplikacja czyta `S3_*` (Must Have; etap 4) | ✅ Zrobione |
 | BE-387 | Rola bazy bez superusera i `BYPASSRLS`: odczyt `app_user` bez kontekstu tenanta, 401 dla ważnego tokenu (Should Have; bloker dla takiej roli) | ⬜ Do zrobienia |
+| BE-388 | `s3.access-key` / `s3.secret-key` mają na `prod` domyślne `minioadmin`: odmowa startu z domyślnymi danymi S3 (Should Have; etap 4; zależy od BE-386 ✅) | ⬜ Do zrobienia |
+| BE-389 | `TelephonyWebhookController`: `callId` z odrzuconego żądania w logu (log injection); `@Valid` daje 400 przed 401 (Could Have; zależy od BE-386 ✅) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
 | BE-317 | Ponowione `/voice` dla tego samego `CallSid` tworzy drugi kontakt (Should Have) | ✅ Zrobione |
@@ -15237,7 +15239,7 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Priorytet:** Must Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
 **Złożoność:** S–M
 **Zależy od:** BE-375 ✅ (wzorzec strażnika startu)
-**Status:** ✅ Zrobione (2026-12-18; założony 2026-12-18; gałąź `fix/jwt-default-key`, kod niezakomitowany; code review 4/5 APPROVE, `CR-BACKEND.md`, wszystkie uwagi Medium i Low poprawione bez ponownego review)
+**Status:** ✅ Zrobione (2026-12-18; założony 2026-12-18; gałąź `fix/jwt-default-key`; code review 4/5 APPROVE, `CR-BACKEND.md`, wszystkie uwagi Medium i Low poprawione bez ponownego review)
 **Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-386, BE-291
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
@@ -15281,8 +15283,8 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Priorytet:** Must Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-18)
-**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-385
+**Status:** ✅ Zrobione (2026-12-18; założony 2026-12-18; gałąź `fix/telephony-webhook-secret`, kod niezacommitowany w chwili zapisu; code review 4/5, `CR-BACKEND.md`, wszystkie znaleziska Major/Minor poprawione bez ponownego review)
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-385, BE-388, BE-389
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 
@@ -15297,16 +15299,24 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 3. `minio-init` korzysta z tych samych danych dostępu co MinIO.
 
 **Kryteria akceptacji:**
-- [ ] profil `prod`: brak, pusty lub domyślny sekret zatrzymuje start z komunikatem bez wartości sekretu (testy), albo endpoint jest na `prod` niedostępny
-- [ ] żądanie z domyślną wartością nie jest przyjmowane na `prod` (test)
-- [ ] local-demo i profile `dev`/testowe działają
-- [ ] instalacja ze wzorca `.env.prod` z §8 łączy backend z MinIO własnymi danymi dostępu, a `minio-init` tworzy bucket (sprawdzone uruchomieniem lub opisane jako niesprawdzone)
-- [ ] w `DEPLOYMENT.md` nie ma zmiennej `MINIO_*`, której nic nie czyta
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] profil `prod`: brak, pusty, domyślny (`dev-secret`) lub krótszy niż 32 znaki sekret zatrzymuje start z komunikatem bez wartości sekretu (`TelephonyWebhookSecretGuardTest`)
+- [x] żądanie z domyślną wartością nie jest przyjmowane (`TelephonyWebhookControllerTest`: brak nagłówka, zły, pusty sekret w konfiguracji, poprawny sekret daje 204)
+- [ ] local-demo i profile `dev`/testowe działają (profile `dev`/testowe pokrywają testy strażnika i `mvn verify`; local-demo z flagą `TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET` nie było uruchamiane)
+- [ ] instalacja ze wzorca `.env.prod` z §8 łączy backend z MinIO własnymi danymi dostępu, a `minio-init` tworzy bucket (NIESPRAWDZONE uruchomieniem: stos compose nie był startowany, tylko `docker compose config`; `minio-init` w działaniu niesprawdzony)
+- [x] w `DEPLOYMENT.md` nie ma zmiennej `MINIO_*`, której nic nie czyta (`MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` czyta compose: `minio` i `minio-init`; `MINIO_ENDPOINT` / `MINIO_BUCKET` usunięte)
+- [x] `mvn verify -pl app` zielone (JDK 25)
+
+**Realizacja (2026-12-18):**
+- `TelephonyWebhookSecretGuard` (`@Profile("prod")`, `BeanFactoryPostProcessor`, wzorzec BE-375/BE-382): na `prod` odmawia startu przy braku, pustej wartości, `dev-secret` lub wartości krótszej niż 32 znaki; wartość nie trafia do logu ani wyjątku. Osobna flaga `telephony.webhook.allow-default-secret` (`TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET`) tylko w `docker-compose.local-demo.yml`.
+- `TelephonyWebhookController`: pusty fallback `@Value`, pusty sekret w konfiguracji = 401 (fail-closed), porównanie skrótów SHA-256 po `trim()` obu stron (bez wycieku długości); nowy test kontrolera.
+- Compose: `minio` i `minio-init` czytają `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` (domyślnie `minioadmin`); `DEPLOYMENT.md`: wzorzec §8 z `S3_*` (w tym `S3_PUBLIC_ENDPOINT`), sekcje o `TELEPHONY_WEBHOOK_SECRET` i MinIO, procedura przed aktualizacją, lista kontrolna.
+- `mvn verify`: 6315 testów, 0 błędów, 2 pominięte.
+- Niesprawdzone: stos compose nie był uruchamiany (tylko `docker compose config`), `minio-init` w działaniu niesprawdzony; start local-demo z flagą bez uruchomienia. Zachowanie MinIO przy zmianie kluczy na istniejącym wolumenie sprawdzone na jednorazowym kontenerze `minio/minio:latest` (nie na stosie projektu).
+- Poza zakresem, wydzielone: BE-388 (domyślne `minioadmin` w `s3.*` na `prod`), BE-389 (log injection `callId`, 400 przed 401).
 
 **Nie wchodzi w zakres:** zastąpienie shared secret podpisem HMAC.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
-**Zależności:** `Zależy od` brak; `Blokuje` brak.
+**Zależności:** `Zależy od` brak; `Blokuje` brak (BE-388 i BE-389 zależą od BE-386 ✅).
 
 ---
 
@@ -15341,6 +15351,69 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Nie wchodzi w zakres:** przełączenie local-demo i compose na rolę `cc_app` oraz RLS pozostałych tabel (EPIC-31).
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`; migracja także `CR-DATABASE.md`), `/verify`.
 **Zależności:** `Zależy od` brak; `Blokuje` brak.
+
+---
+
+### BE-388 – Bezpieczeństwo: domyślne `minioadmin` w `s3.access-key` / `s3.secret-key` na profilu `prod`
+
+**Typ:** Security (Backend + dokumentacja wdrożenia)
+**Priorytet:** Should Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
+**Złożoność:** S
+**Zależy od:** BE-386 ✅ (wzorzec strażnika i flaga local-demo)
+**Status:** ⬜ Do zrobienia (założony 2026-12-18; z code review BE-386)
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-385, BE-386 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `application.yml` ma `s3.access-key: ${S3_ACCESS_KEY:minioadmin}` i `s3.secret-key: ${S3_SECRET_KEY:minioadmin}`, a `S3Properties` te same wartości domyślne w polach. Na `prod` nie ma strażnika ani nadpisania w `application-prod.yml`. BE-386 poprawił wzorzec `.env.prod` w `DEPLOYMENT.md` (§8 ustawia `S3_*`), ale instalacja bez tych zmiennych nadal startuje i próbuje łączyć się z MinIO jako `minioadmin`/`minioadmin`. Jeśli MinIO działa na domyślnych danych (compose bez `MINIO_*`), nagrania są dostępne dla każdego, kto zna publiczną wartość domyślną; w przeciwnym razie zapis nagrań kończy się odmową dostępu dopiero w czasie pracy.
+
+**Oczekiwane zachowanie:**
+1. Na profilu `prod` brak, pusta lub domyślna (`minioadmin`) wartość `S3_ACCESS_KEY` albo `S3_SECRET_KEY` zatrzymuje start (wzorzec `TelephonyWebhookSecretGuard` z BE-386; komunikat bez wartości). Ustalić, czy sprawdzać także zbyt krótkie wartości.
+2. Wyjątek dla local-demo tylko przez osobną flagę w `docker-compose.local-demo.yml` (local-demo działa na profilu `prod` i na `minioadmin`).
+3. Do ustalenia: instalacje z S3 zarządzanym przez dostawcę (AWS) mają własne klucze, więc strażnik nie może wymagać `S3_ENDPOINT` ani formatu specyficznego dla MinIO.
+4. `DEPLOYMENT.md`: wzmianka w sekcji o MinIO, procedura przed aktualizacją i pozycja listy kontrolnej.
+
+**Kryteria akceptacji:**
+- [ ] profil `prod`: brak, pusta lub domyślna wartość `S3_ACCESS_KEY` / `S3_SECRET_KEY` zatrzymuje start z komunikatem bez wartości (testy)
+- [ ] z własnymi kluczami start działa; profile `dev` i testowe bez zmian
+- [ ] local-demo startuje z flagą i loguje ostrzeżenie (sprawdzone uruchomieniem lub opisane jako niesprawdzone)
+- [ ] `DEPLOYMENT.md` opisuje wymaganie i procedurę dla instalacji na kluczach domyślnych
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** rotacja kluczy MinIO, zmiana `S3Properties` poza wartościami domyślnymi.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-386 ✅; `Blokuje` brak.
+
+---
+
+### BE-389 – `TelephonyWebhookController`: `callId` z odrzuconego żądania w logu oraz walidacja przed uwierzytelnieniem
+
+**Typ:** Security / Bug (Backend)
+**Priorytet:** Could Have
+**Złożoność:** XS–S
+**Zależy od:** BE-386 ✅ (test kontrolera `TelephonyWebhookControllerTest`)
+**Status:** ⬜ Do zrobienia (założony 2026-12-18; z code review BE-386; uwagi wcześniejsze niż BE-386)
+**Blokuje:** brak; powiązane: BE-386 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** W `TelephonyWebhookController.handleWebhook`:
+1. Gałąź odrzucenia (`!verifySecret(secret)`) loguje `callId` z treści żądania (`log.warn("... callId={}", request.callId())`) przed uwierzytelnieniem. Nieuwierzytelniony klient wpisuje do logu dowolny tekst (log injection: znaki nowej linii, fałszywe wpisy). To samo dotyczy `eventType` i `callId` w gałęzi nieznanego typu zdarzenia (tam po uwierzytelnieniu, ale wartości pochodzą z żądania).
+2. Parametr `@Valid @RequestBody WebhookRequest request` jest walidowany przed metodą, więc żądanie bez nagłówka `X-Webhook-Secret` i z niepoprawnym ciałem dostaje 400 z opisem błędów walidacji zamiast 401. Nieuwierzytelniony klient widzi, jakich pól oczekuje endpoint.
+
+**Oczekiwane zachowanie:**
+1. Odrzucone żądanie nie loguje wartości z ciała (ewentualnie tylko po sanitacji: bez znaków sterujących, z ograniczoną długością).
+2. Weryfikacja sekretu przed walidacją ciała: brak lub zły sekret zawsze daje 401, niezależnie od ciała (np. weryfikacja w filtrze albo `@RequestHeader` sprawdzany przed `@Valid` przez pobranie ciała bez walidacji i ręczne `Validator`).
+
+**Kryteria akceptacji:**
+- [ ] żądanie z niepoprawnym ciałem i bez/ze złym sekretem dostaje 401, bez treści błędów walidacji (test)
+- [ ] żądanie z poprawnym sekretem i niepoprawnym ciałem nadal dostaje 400 (test)
+- [ ] w logu odrzuconego żądania nie ma wartości z ciała ani znaków sterujących (test z `callId` zawierającym `\n`)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** zastąpienie shared secret podpisem HMAC, kontrolery Twilio.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-386 ✅; `Blokuje` brak.
 
 ---
 

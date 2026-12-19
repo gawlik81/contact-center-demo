@@ -15,6 +15,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Arrays;
 
@@ -43,7 +46,7 @@ public class TelephonyWebhookController {
 
     private final TelephonyEventPublisher eventPublisher;
 
-    @Value("${telephony.webhook.secret:dev-secret}")
+    @Value("${telephony.webhook.secret:}")
     private String webhookSecret;
 
     // =========================================================================
@@ -114,10 +117,21 @@ public class TelephonyWebhookController {
      * (zgodnie z wymaganiami Twilio / Vonage).
      */
     private boolean verifySecret(String secret) {
-        if (!StringUtils.hasText(secret)) {
+        if (!StringUtils.hasText(secret) || !StringUtils.hasText(webhookSecret)) {
             return false;
         }
-        return webhookSecret.equals(secret);
+        // Surrounding whitespace is ignored on both sides, like in TelephonyWebhookSecretGuard (which trims the
+        // configured value), so a trailing newline in the env value cannot make a valid secret fail.
+        // Digests of both sides have equal length, so the comparison does not leak the secret's length.
+        return MessageDigest.isEqual(sha256(webhookSecret.trim()), sha256(secret.trim()));
+    }
+
+    private static byte[] sha256(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required by the JVM specification", e);
+        }
     }
 
     /**

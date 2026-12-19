@@ -807,10 +807,26 @@ EMAIL_ENCRYPTION_KEY=<wynik: openssl rand -hex 32>
 SOCIAL_TOKEN_ENCRYPTION_KEY=<wynik: openssl rand -hex 32>
 
 # ── MinIO (nagrania rozmów) ──────────────────────────────────
-MINIO_ENDPOINT=http://minio:9000
-MINIO_ACCESS_KEY=<min-16-znakow>
-MINIO_SECRET_KEY=<min-32-znakow>
-MINIO_BUCKET=contact-center-recordings
+# Aplikacja czyta S3_* (BE-386); zmiennych MINIO_ENDPOINT / MINIO_BUCKET nie czyta wcale. Bez S3_ACCESS_KEY i
+# S3_SECRET_KEY używa domyślnego minioadmin/minioadmin i nie zapisze nagrań do MinIO z innymi kluczami.
+S3_ENDPOINT=http://minio:9000
+S3_ACCESS_KEY=<min-16-znakow>
+S3_SECRET_KEY=<min-32-znakow>
+S3_BUCKET=contact-center-recordings
+S3_REGION=us-east-1
+S3_PATH_STYLE_ACCESS=true
+# Adres, który widzi PRZEGLĄDARKA: presigned URL nagrań są generowane z tym hostem (np. https://nagrania.example.com,
+# proxy do minio:9000 z zachowanym nagłówkiem Host). Bez niego spada na S3_ENDPOINT (http://minio:9000, host
+# niedostępny z zewnątrz), więc odtwarzanie nagrań w przeglądarce nie zadziała.
+S3_PUBLIC_ENDPOINT=https://<publiczny-host-nagran>
+# Kontener MinIO (i minio-init, który tworzy bucket) czyta MINIO_*: te same wartości co S3_ACCESS_KEY / S3_SECRET_KEY.
+MINIO_ACCESS_KEY=<ta sama wartość co S3_ACCESS_KEY>
+MINIO_SECRET_KEY=<ta sama wartość co S3_SECRET_KEY>
+
+# ── Webhook telefonii (BE-386) ───────────────────────────────
+# WYMAGANY na profilu prod: min. 32 znaki, brak/domyślny/za krótki = backend NIE wystartuje.
+# Sekcja "TELEPHONY_WEBHOOK_SECRET" niżej: ustaw TĘ SAMĄ wartość po stronie dostawcy telefonii.
+TELEPHONY_WEBHOOK_SECRET=<wynik: openssl rand -hex 32>
 
 # ── ClickHouse (Data Warehouse) ──────────────────────────────
 CLICKHOUSE_URL=jdbc:clickhouse://clickhouse:8123/contact_center_dw
@@ -857,10 +873,14 @@ openssl rand -hex 32
 # Sekret HMAC kanałów Redis cc:ws:* (WEBSOCKET_HMAC_SECRET, min. 32 bajty; to polecenie daje 64 znaki)
 openssl rand -base64 48
 
+# Sekret webhooka telefonii (TELEPHONY_WEBHOOK_SECRET, min. 32 znaki; to polecenie daje 64) i klucze MinIO
+openssl rand -hex 32
+
 # Weryfikacja przed startem — sprawdź czy zmienne są wypełnione
 # Brak jakiegokolwiek komunikatu = wszystkie zmienne są ustawione. Wartości nie są wypisywane.
-for v in APP_ENCRYPTION_SECRET EMAIL_ENCRYPTION_KEY SOCIAL_TOKEN_ENCRYPTION_KEY DB_PASSWORD REDIS_PASSWORD \
-         RABBITMQ_PASSWORD JWT_PRIVATE_KEY_LOCATION JWT_PUBLIC_KEY_LOCATION MINIO_ACCESS_KEY MINIO_SECRET_KEY; do
+for v in APP_ENCRYPTION_SECRET EMAIL_ENCRYPTION_KEY SOCIAL_TOKEN_ENCRYPTION_KEY TELEPHONY_WEBHOOK_SECRET DB_PASSWORD \
+         REDIS_PASSWORD RABBITMQ_PASSWORD JWT_PRIVATE_KEY_LOCATION JWT_PUBLIC_KEY_LOCATION S3_ACCESS_KEY S3_SECRET_KEY \
+         MINIO_ACCESS_KEY MINIO_SECRET_KEY; do
   val=$(grep "^$v=" .env.prod | tail -n 1 | cut -d= -f2-)
   if [ -z "$val" ]; then
     echo "UWAGA: $v - brak zmiennej lub pusta!"
@@ -957,6 +977,42 @@ zaszyfrowane innym. Po przywróceniu właściwego klucza start zakończy się b�
 Kopia zrobiona po wdrożeniu BE-375 zawiera kanarek i sekrety zaszyfrowane kluczem źródła, więc backend z innym kluczem nie
 wystartuje. Ustaw klucz źródła albo, jeśli sekrety źródła nie mają trafić do tego środowiska, przed pierwszym startem
 wykonaj blok SQL z kroku 3 procedury wyżej oraz blok z usunięciem kanarka i wyzerowaniem MFA.
+
+### TELEPHONY_WEBHOOK_SECRET — sekret webhooka telefonii (BE-386)
+
+Sekret jest jedynym uwierzytelnieniem endpointu `POST /api/telephony/webhook` (nagłówek `X-Webhook-Secret`). Endpoint jest
+publiczny (bez JWT) i publikuje zdarzenia połączeń (`CALL_INCOMING`, `CALL_ANSWERED`, ...) na szynę zdarzeń dla podanego
+`tenantId`. Identyfikatory tenantów nie są tajne, więc kto zna sekret, może wstrzykiwać fałszywe zdarzenia połączeń
+dowolnemu tenantowi. Do wydania BE-386 fallbackiem był publiczny `dev-secret`. Webhooki Twilio
+(`/api/telephony/webhook/twilio/**`) tego sekretu nie używają: chroni je podpis `X-Twilio-Signature`.
+
+* Generowanie: `openssl rand -hex 32` (64 znaki). Minimum: **32 znaki**.
+* Na profilu `prod` backend **nie wystartuje**, gdy zmiennej brakuje, jest pusta, równa `dev-secret` lub krótsza niż
+  32 znaki. Odmowa następuje przed migracjami; wartość nie trafia do logu ani do komunikatu błędu.
+* Tę samą wartość ustaw **po stronie dostawcy telefonii / systemu, który wysyła zdarzenia** do
+  `https://TWOJA_DOMENA/api/telephony/webhook`, jako nagłówek `X-Webhook-Secret`. Jeśli nic nie wysyła zdarzeń na ten
+  endpoint (typowa instalacja z samym Twilio), wystarczy ustawić własną wartość po stronie aplikacji.
+* Rotacja: nowa wartość w `.env.prod` i u nadawcy w tym samym oknie; w czasie zmiany nadawca dostanie 401 (zdarzenia są
+  odrzucane, nie kolejkowane).
+* `TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET=true` przepuszcza domyślny secret z ostrzeżeniem w logu. Ustawia to tylko
+  `docker-compose.local-demo.yml`. Nigdy nie ustawiaj tego na produkcji.
+
+### MinIO: S3_* (aplikacja) i MINIO_* (kontener) (BE-386)
+
+* Aplikacja czyta wyłącznie `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` (domyślnie: `minioadmin` /
+  `minioadmin`). Wcześniejszy szablon ustawiał `MINIO_*`, których aplikacja nie czyta, więc po zmianie kluczy MinIO
+  aplikacja nadal łączyła się jako `minioadmin` i dostawała odmowę dostępu przy zapisie nagrań.
+* `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` czyta compose: kontener `minio` (`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`) i
+  `minio-init` (tworzy bucket). Ustaw je na te same wartości co `S3_ACCESS_KEY` / `S3_SECRET_KEY`. Bez nich oba
+  kontenery używają `minioadmin`.
+* Zmiana kluczy na istniejącym wolumenie MinIO: konto root MinIO pochodzi ze zmiennych `MINIO_ROOT_USER` /
+  `MINIO_ROOT_PASSWORD` odczytywanych przy każdym starcie, nie z wolumenu. Wystarczy zmienić `MINIO_*` i `S3_*` i
+  zrestartować `minio`, a stare dane (buckety, obiekty, użytkownicy IAM) zostają. Sprawdzone na obrazie
+  `minio/minio:latest` (RELEASE.2025-09-07T16-13-09Z) na jednorazowym wolumenie: po zmianie root działa nowe hasło,
+  stare jest odrzucane, bucket i dodany użytkownik IAM zostały, także bez `*_OLD`. Jeśli MinIO zgłosi błąd odczytu
+  konfiguracji/IAM po rotacji (instalacje z szyfrowaniem konfiguracji kluczem root, czego tamten test nie obejmował),
+  uruchom raz z `MINIO_ROOT_USER_OLD` / `MINIO_ROOT_PASSWORD_OLD` ustawionymi na poprzednie wartości. Przed rotacją
+  zrób kopię danych.
 
 ### EMAIL_ENCRYPTION_KEY i SOCIAL_TOKEN_ENCRYPTION_KEY — hasła e-mail i sekrety social (BE-382)
 
@@ -1559,6 +1615,17 @@ według wcześniejszej wersji tej instrukcji nie ustawiła `JWT_PRIVATE_KEY_LOCA
    `JWT_ACCESS_TOKEN_TTL` i `JWT_REFRESH_TOKEN_TTL`).
 4. Stara para z repozytorium jest skompromitowana na stałe: nie używaj jej nigdzie indziej.
 
+### Wydanie wymagające własnego TELEPHONY_WEBHOOK_SECRET (BE-386): przed aktualizacją
+
+Bez `TELEPHONY_WEBHOOK_SECRET` (min. 32 znaki, nie `dev-secret`) nowa wersja **nie wystartuje**. Przed wymianą
+kontenerów: wygeneruj wartość (`openssl rand -hex 32`), dopisz do `.env.prod` i ustaw tę samą po stronie nadawcy zdarzeń
+(sekcja 8, "TELEPHONY_WEBHOOK_SECRET"). Instalacja, która działała na domyślnym sekrecie, była otwarta dla każdego, kto
+zna `tenantId`: sprawdź w logu wpisy `[TelephonyWebhook] Odebrano zdarzenie` z nieznanych źródeł.
+
+Przy okazji popraw w `.env.prod` zmienne MinIO: aplikacja czyta `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
+`S3_BUCKET` (sekcja 8, "MinIO: S3_* i MINIO_*"). Jeśli miałeś tylko `MINIO_*`, aplikacja działała na `minioadmin`; ustaw
+`S3_*` na dane faktycznie przyjmowane przez MinIO.
+
 ### Osobny job migracji (BE-182)
 
 Przy więcej niż jednej instancji backendu ustaw w `.env.prod` `DB_MIGRATE_ON_START=false`. Od tej chwili instancja
@@ -1925,6 +1992,8 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 - [ ] Klucze podpisu JWT to własna para RSA (`JWT_PRIVATE_KEY_LOCATION`, `JWT_PUBLIC_KEY_LOCATION`), spoza repozytorium i obrazu, plik prywatny `600`, kopia poza serwerem; w logu startu brak ostrzeżenia o kluczu z repozytorium
 - [ ] `APP_ENCRYPTION_SECRET` to własny klucz (`openssl rand -base64 32`) z kopią poza serwerem
 - [ ] `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` to własne klucze (`openssl rand -hex 32`) z kopią poza serwerem
+- [ ] `TELEPHONY_WEBHOOK_SECRET` to własny sekret (min. 32 znaki, `openssl rand -hex 32`), ten sam u nadawcy zdarzeń
+- [ ] `S3_ACCESS_KEY` / `S3_SECRET_KEY` zgodne z `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY`
 - [ ] Wszystkie hasła w `.env.prod` są silne (min. 20 znaków, generowane losowo)
 - [ ] Plik `.env.prod` ma uprawnienia `600` (`chmod 600 .env.prod`)
 - [ ] Certyfikat SSL jest ważny i auto-odnawia się (`certbot renew --dry-run`)

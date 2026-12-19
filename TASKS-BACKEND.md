@@ -65,13 +65,13 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
-| Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 1 | 0 | 1 | — |
+| Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 2 | 0 | 2 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
-| Bez epiku | Migracja na Java 25 i Spring Boot 4 | 11 | 0 | 3 | 0 | 14 | — |
+| Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 13 | 0 | 8 | 0 | 21 | — |
-| **RAZEM** | | **298** | **2** | **90** | **3** | **393** | |
+| **RAZEM** | | **300** | **2** | **89** | **3** | **394** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -317,6 +317,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-144 | [PORZĄDKOWY] Przepięcie obrazów MinIO z Docker Hub na quay.io z przypiętym tagiem | ⬜ Nie rozpoczęte — blokowany zewnętrznie (licencja AIStor); poza epikiem |
+| BE-390 | ETL do ClickHouse: `DriverManagerDataSource` bez puli, nowe połączenie na każdy `batchUpdate` (zależy od BE-292 ✅) | ⬜ Do zrobienia |
 
 **Bez epiku – Migracja na Java 25 i Spring Boot 4**
 
@@ -329,7 +330,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-289 | `plugin-sdk` na Java 25 i nowe wersje przykładowych pluginów (zależy od BE-288 ✅) | ✅ Ukończone (2026-12-07, PR #103) |
 | BE-290 | Ręczna weryfikacja po migracji (local demo / staging): import CSV, GDPR, webhooki, pluginy, stare wiadomości RabbitMQ (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; weryfikacja na local demo, bez zmian w kodzie; google-lookup niezweryfikowany) |
 | BE-291 | Plan wdrożenia migracji na prod (rolling deploy, koperty `cc:ws:*`, backup, rollback) (zależy od BE-290 ✅; powiązane: BE-375 ✅, BE-385 ✅, BE-386 ✅) | ✅ Ukończone (2026-12-19; `MIGRACJA-PROD-JAVA25.md`, sam dokument, nic nie uruchamiano na prod) |
-| BE-292 | Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL (zależy od BE-289 ✅) | ⬜ Do zrobienia |
+| BE-292 | Pomiar wydajności LZ4 na Alpine (musl) przy dużym ETL (zależy od BE-289 ✅; tytuł skorygowany po pomiarze 2026-12-19, wcześniej „JavaSafe na musl”) | ✅ Ukończone (2026-12-19; zostaje `eclipse-temurin:25-jre-alpine`) |
 | BE-293 | Dług: `commons-compress` 1.25.0 (CVE) (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; commons-compress 1.28.0) |
 | BE-294 | Dług: `org.springframework.lang.@Nullable`/`@NonNull` → JSpecify (zależy od BE-289 ✅) | ⬜ Do zrobienia |
 | BE-295 | Dług: GET z `page=-1` zwraca 409 zamiast 400 (zależy od BE-289 ✅) | ✅ Ukończone (2026-12-07; 400 zamiast 409) |
@@ -14921,7 +14922,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Definicja ukończenia (DoD):** testy jednostkowe, code review.
 **Zależności:** `Zależy od` brak; `Blokuje` brak; pozostałości: BE-377, FE-206.
 
-**Ukończone 26/33** · ✅ 26 · 🔧 0 · ⬜ 7 · 🚫 0 (podsekcje łącznie; ⬜: BE-314, BE-315, BE-316, BE-144, BE-292, BE-294, BE-300; dopisek 2026-12-19: BE-291 ⬜ → ✅; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜; dopisek 2026-12-17: BE-311 ✅)
+**Ukończone 27/34** · ✅ 27 · 🔧 0 · ⬜ 7 · 🚫 0 (podsekcje łącznie; ⬜: BE-314, BE-315, BE-316, BE-144, BE-294, BE-300, BE-390; dopisek 2026-12-19: BE-291 ⬜ → ✅, BE-292 ✅, nowy BE-390 ⬜; dopisek 2026-12-07: BE-299 ✅, nowy BE-300 ⬜; dopisek 2026-12-17: BE-311 ✅)
 
 Tickety, którym nie przypisano numeru EPIC (porządki, infrastruktura, zadania przekrojowe). Pogrupowane tematycznie.
 
@@ -15814,7 +15815,7 @@ Response 200: EmailMessageResponse
 
 ### Bez epiku – Porządki infrastrukturalne i CI
 
-**Ukończone 0/1** · ✅ 0 · 🔧 0 · ⬜ 1 · 🚫 0
+**Ukończone 0/2** · ✅ 0 · 🔧 0 · ⬜ 2 · 🚫 0 (dopisek 2026-12-19: nowy BE-390 ⬜)
 
 > Tickety porządkowe bez epiku (jak DB-055). **BE-144** dopisany 2026-09-21 po code review BE-125 (BE125-07) i weryfikacji dostępności obrazów MinIO;
 > poprzednie zadanie infrastrukturalne tego obszaru: BE-001b (docker-compose, MinIO).
@@ -15872,6 +15873,35 @@ Doraźnie (osobna zmiana, poza zakresem BE-144): `EmailAttachmentStorageServiceM
 **Gdyby mimo to przepiąć na AIStor — lista zmian:** `docker-compose.yml` l. 102 i 127 + sekret licencji i `mc license update` przed `mc mb` w `minio-init`; `EmailAttachmentStorageServiceMinioTest` l. 79–80 + licencja dla Testcontainers; `.github/workflows/ci.yml` (sekret); dokumentacja: `ARCHITECTURE.md` (l. 881, 1235), `documentation/tech/08-infrastructure.md` (l. 22), `DOCKER-COMMANDS.md` (sekcja 8), `DEPLOYMENT.md` §21. **Ryzyko zgodności formatu danych w `minio_data` niesprawdzone** (próba na świeżym wolumenie) — wymaga kopii zapasowej wolumenu przed jakimkolwiek podniesieniem.
 
 **Rekomendacja priorytetu:** biorąc pod uwagę, że problem aktywnie blokuje CI (nie jest już tylko ryzykiem na przyszłość), warto rozważyć podniesienie `Should Have` → `Must Have`. Decyzję i zmianę pola `**Priorytet:**` pozostawiam właścicielowi backlogu.
+
+### BE-390 – ETL do ClickHouse: brak puli połączeń (`DriverManagerDataSource`), nowe połączenie na każdy `batchUpdate`
+
+**Typ:** Refactor / Performance (Backend, ETL)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-292 ✅ (pomiar wskazał ten koszt jako niezmierzony)
+**Status:** ⬜ Do zrobienia (założony 2026-12-19; z pomiaru BE-292)
+**Blokuje:** brak; powiązane: BE-292 ✅, BE-030b
+**Epic:** Bez epiku (porządki infrastruktury / ETL)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Zweryfikowane w kodzie 2026-12-19: `ClickHouseDataSourceConfig` (`etl.dw.type=clickhouse`) tworzy `DriverManagerDataSource` („bez poolingu”, komentarz twierdzi, że ClickHouse nie wymaga Hikari), a `ClickHouseDwWriter` owija go w `new JdbcTemplate(...)` i wywołuje `jdbcTemplate.batchUpdate(...)` w `upsert` (contacts_dw) oraz w czterech metodach wymiarów (kampanie, agenci, kolejki). Każde takie wywołanie bierze połączenie z `DriverManagerDataSource`, czyli otwiera nowe połączenie i nowego klienta HTTP sterownika (`clickhouse-jdbc` 0.6.5, port 8123), a po zapisie je zamyka. `etl.sync.write-batch-size` = 500 (domyślnie), więc przy `fetch-limit` 5000 to ok. 10 połączeń na pobranie. Benchmark BE-292 używał jednego połączenia na cały przebieg, więc ten koszt (prawdopodobnie większy niż koszt LZ4) nie został zmierzony.
+
+**Zakres:**
+1. Zmierzyć koszt: czas i CPU zapisu 1 mln wierszy (jak w `perf/lz4-be292/`, partie po 500) przy połączeniu na batch (stan obecny) vs jedno współdzielone połączenie/pula; zapisać wynik w `documentation/tech/08-infrastructure.md` (nowy podpunkt albo rozszerzenie §8.8).
+2. Wprowadzić pulę (np. `HikariDataSource` z małym `maximumPoolSize`, `connectionTimeout`, walidacją połączeń) albo współdzielony klient sterownika zamiast `DriverManagerDataSource`; zaktualizować komentarz w `ClickHouseDataSourceConfig`.
+3. Zachować dotychczasowe zachowanie przy awarii ClickHouse (`DataWarehouseException`, brak zawieszenia schedulera ETL) i zamykanie zasobów przy zatrzymaniu aplikacji.
+
+**Kryteria akceptacji:**
+- [ ] Pomiar kosztu połączenia na batch zapisany w notatce (liczby przed/po, maszyna i metoda opisane)
+- [ ] `clickhouseDataSource` jest pulą lub współdzielonym klientem; `ClickHouseDwWriter` nie otwiera nowego połączenia przy każdym `batchUpdate`
+- [ ] Test (np. rozszerzenie `ClickHouseDwDedupIntegrationTest` lub osobny test z Testcontainers ClickHouse): kolejne batche korzystają z puli (liczba otwartych połączeń nie rośnie liniowo z liczbą batchy); zapis po restarcie ClickHouse odtwarza połączenie
+- [ ] Brak wycieku połączeń po błędzie zapisu (test ścieżki błędu); pula zamykana przy shutdown
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Nie wchodzi w zakres:** włączanie `decompress=true`, zmiana obrazu runtime (zob. BE-292), zmiany schematu ClickHouse.
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-292 ✅; `Blokuje` brak. Następny wolny numer: BE-391.
 
 ---
 
@@ -16006,7 +16036,7 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 
 ### Bez epiku – Migracja na Java 25 i Spring Boot 4
 
-**Ukończone 12/14** · ✅ 12 · 🔧 0 · ⬜ 2 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade: BE-293, BE-295, BE-296, BE-297, BE-298 ⬜ → ✅; dopisek 2026-12-19: BE-291 ⬜ → ✅; otwarte: BE-292, BE-294)
+**Ukończone 13/14** · ✅ 13 · 🔧 0 · ⬜ 1 · 🚫 0 (dopisek 2026-12-07, paczka 3 po upgrade: BE-293, BE-295, BE-296, BE-297, BE-298 ⬜ → ✅; dopisek 2026-12-19: BE-291 ⬜ → ✅, BE-292 ⬜ → ✅; otwarte: BE-294)
 
 > Dodane 2026-12-07 po zmergowaniu PR #103 (13 commitów, 2026-12-06/07). Weryfikacja końcowa: `mvn verify` 4676 testów, 0 failures, 1 skipped. Local demo sprawdzone ręcznie: dashboardy, raporty, historia/klient, retencja, status i sesja, połączenie przychodzące, kampania wychodząca, e-mail, nagrania. Bez zmian schematu DB. Następne wolne: BE-301 (BE-299 ✅ 2026-12-07, BE-300 założony 2026-12-07 — mapowanie natywnych ENUM; BE-299 zajęty 2026-12-07 — Bezpieczeństwo webhooków Meta; wymaga migracji `social_integration`).
 
@@ -16122,7 +16152,7 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Status:** ✅ Ukończone (2026-12-19; założony 2026-12-07 po migracji z PR #103; gałąź `chore/prod-migration-plan`, zmiany niezacommitowane, tylko dokumentacja; code review 3/5 → poprawki → re-review 4/5 → pozostałe 2 Medium i 3 Low poprawione bez kolejnego review, `CR-BACKEND.md`)
 **Blokuje:** brak
 
-**Opis:** Plan przejścia z Java 21 / Boot 3.3.5 na Java 25 / Boot 4.0.10 na produkcji. Punkt wyjścia: `MIGRACJA-JAVA25.md` (obejmuje local demo). Powiązane: BE-292 (wynik pomiaru LZ4). Uwaga: stwierdzenie „migracja nie zmieniła schematu DB” dotyczyło wyłącznie PR #103; po nim doszły migracje V155–V166 (m.in. V162, V163, V164/V165, V166), które runbook uwzględnia (sekcja 3).
+**Opis:** Plan przejścia z Java 21 / Boot 3.3.5 na Java 25 / Boot 4.0.10 na produkcji. Punkt wyjścia: `MIGRACJA-JAVA25.md` (obejmuje local demo). Powiązane: BE-292 ✅ (wynik pomiaru LZ4, `documentation/tech/08-infrastructure.md` §8.8: na `eclipse-temurin:25-jre-alpine` ładuje się natywne JNI; JavaSafe tylko przy niewykonywalnym `/tmp`). Uwaga: stwierdzenie „migracja nie zmieniła schematu DB” dotyczyło wyłącznie PR #103; po nim doszły migracje V155–V166 (m.in. V162, V163, V164/V165, V166), które runbook uwzględnia (sekcja 3).
 
 **Wynik (2026-12-19):** nowy runbook `MIGRACJA-PROD-JAVA25.md` (stop-all, backup, procedura w oknie, weryfikacja, rollback w wariantach A i B, komunikat dla dostawców wtyczek, sekcja „Czego nie zweryfikowano”) oraz uzupełnienia `DEPLOYMENT.md`, `documentation/tech/08-infrastructure.md`, `documentation/plugin/plugin-development-guide.md`. Wniosek: rolling deploy dla tego skoku jest NIEMOŻLIWY — blokują go BE-375 (szyfrowanie ziarna TOTP), BE-385 (para kluczy JWT, V166, unieważnienie `refresh_token`) i `container_name: cc-backend`; dlatego okno typu stop-all. Zgodność kopert `cc:ws:*` stara/nowa wersja potwierdzona testami golden (52/0). Rekomendacja Redis `noeviction`/`volatile-lru` opisana, bez zmiany w oknie.
 
@@ -16133,20 +16163,27 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 
 **Czego nie sprawdzono (uczciwie):** nic nie było uruchamiane na prod ani na serwerze. Zachowanie starego obrazu na schemacie V166 oraz czas okna rozstrzygnie próba generalna (P3). Wersja prod przyjęta jako sprzed PR #103 (V154) — do potwierdzenia w kroku 4.0. Backup/restore MinIO i ClickHouse z tar nieprzećwiczone; pełna odbudowa ClickHouse z Postgresa niesprawdzona.
 
-### BE-292 – Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL
+### BE-292 – Pomiar wydajności LZ4 na Alpine (musl) przy dużym ETL
+
+> **Korekta po pomiarze (2026-12-19):** pierwotny tytuł brzmiał „Pomiar wydajności LZ4 (JavaSafe na musl) przy dużym ETL”, a opis zakładał, że na musl LZ4 działa w implementacji JavaSafe. Pomiar tego nie potwierdził (patrz „Wynik”); tytuł i opis skorygowane, treść pierwotnego założenia zachowana poniżej jako ślad.
 
 **Typ:** Testing (wydajność)
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-289 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-07; po migracji z PR #103)
-**Blokuje:** brak
+**Status:** ✅ Ukończone (2026-12-19, gałąź `chore/lz4-musl-benchmark`, zmiany niezacommitowane; pomiar + decyzja, bez zmian w kodzie i obrazie; CR 4/5, uwagi poprawione bez ponownego review)
+**Blokuje:** brak; powiązane: BE-291, BE-390
 
-**Opis:** Na obrazie alpine (musl) LZ4 działa w implementacji JavaSafe. Zmierzyć wpływ przy dużym wolumenie ETL i porównać z alternatywą (np. obraz nie-alpine), jeśli narzut okaże się istotny. Powiązane: BE-291.
+**Opis (pierwotny, założony 2026-12-07 — założenie błędne):** ~~Na obrazie alpine (musl) LZ4 działa w implementacji JavaSafe.~~ Zmierzyć wpływ przy dużym wolumenie ETL i porównać z alternatywą (np. obraz nie-alpine), jeśli narzut okaże się istotny. Powiązane: BE-291.
+**Opis (skorygowany po pomiarze):** Zmierzyć, którą implementację LZ4 (`at.yawk.lz4:lz4-java` 1.10.4) wybiera runtime `eclipse-temurin:25-jre-alpine` i jaki ma to wpływ na ETL do ClickHouse w porównaniu z `eclipse-temurin:25-jre` (glibc).
 
 **Kryteria akceptacji:**
-- [ ] Pomiar czasu / przepustowości ETL na dużym zbiorze zapisany w notatce
-- [ ] Decyzja: zostaje JavaSafe na musl albo zmiana (z uzasadnieniem)
+- [x] Pomiar czasu / przepustowości ETL na dużym zbiorze zapisany w notatce — `documentation/tech/08-infrastructure.md` §8.8: mikrobenchmark LZ4 (blok 500 wierszy) oraz insert 1 mln wierszy do ClickHouse 24.3, alpine vs glibc, JNI vs JavaSafe; skrypty w `perf/lz4-be292/`
+- [x] Decyzja zapisana z uzasadnieniem: zostaje `eclipse-temurin:25-jre-alpine`, bez zmian w kodzie i obrazie (kryterium ponownej oceny: włączenie `decompress=true` albo odczyty z ClickHouse)
+
+**Wynik (2026-12-19):** (1) założenie „na musl JavaSafe” jest nieprawdziwe — na `25-jre-alpine` (użytkownik `ccapp`) `LZ4Factory.fastestInstance()` zwraca JNI, tak samo jak na glibc; JavaSafe wybierany jest tylko, gdy `/tmp` jest `noexec` lub rootfs jest read-only bez zapisywalnego `/tmp`; (2) ETL domyślnie NIE kompresuje zapisu (`decompress=false`), więc LZ4 nie jest dziś na ścieżce zapisu; po włączeniu `decompress=true` narzut ścieżki kompresji to ok. 12% CPU klienta (JNI) i ≤26% (JavaSafe), bez wpływu na czas ścienny; (3) kruchość: ładowanie glibcowej `.so` na musl działa „przypadkiem”, a fallback do JavaSafe jest cichy — smoke check `fastestInstance()` = JNI przy każdej aktualizacji lz4-java.
+**Zastrzeżenia (uczciwie):** pomiar na laptopie 4 vCPU (klient i serwer ClickHouse współdzielą rdzenie, różnice czasu ściennego poniżej ~5% to szum); ostatni przebieg `run.sh` był zaszumiony (maszyna obciążona), potwierdził kierunek, nie dokładne liczby (liczby z tabeli pochodzą z cichszego pomiaru); niezmierzony koszt połączenia na batch — wydzielony jako BE-390; code review 4/5, poprawki naniesione bez ponownego review.
+**Zależności:** `Zależy od` BE-289 ✅; `Blokuje` brak; powiązane: BE-291 (`emptyDir` na `/tmp` bez `noexec` w planie wdrożenia), BE-390 (pula połączeń ETL do ClickHouse).
 
 ### BE-293 – Dług: `commons-compress` 1.25.0 (CVE)
 

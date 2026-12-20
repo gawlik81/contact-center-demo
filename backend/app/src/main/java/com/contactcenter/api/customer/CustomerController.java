@@ -1,5 +1,6 @@
 package com.contactcenter.api.customer;
 
+import com.contactcenter.api.customer.dto.AgentCustomerResponse;
 import com.contactcenter.api.customer.dto.CreateCustomerRequest;
 import com.contactcenter.api.customer.dto.CustomerLookupResponse;
 import com.contactcenter.api.customer.dto.CustomerResponse;
@@ -9,6 +10,8 @@ import com.contactcenter.domain.gdpr.GdprService;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -17,6 +20,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -35,13 +41,14 @@ import java.util.UUID;
  * <ul>
  *   <li>POST   /api/customers                – tworzenie profilu (ADMIN/SUPERVISOR)</li>
  *   <li>GET    /api/customers?q=...          – fuzzy search z paginacją (ADMIN/SUPERVISOR)</li>
- *   <li>GET    /api/customers/{id}           – szczegóły klienta (ADMIN/SUPERVISOR)</li>
+ *   <li>GET    /api/customers/{id}           – szczegóły klienta (ADMIN/SUPERVISOR pełne, AGENT ograniczone DTO – BE-363)</li>
  *   <li>PATCH  /api/customers/{id}           – aktualizacja profilu (ADMIN/SUPERVISOR)</li>
  *   <li>DELETE /api/customers/{id}           – anonimizacja RODO (ADMIN/SUPERVISOR)</li>
  * </ul>
  *
  * <p>TenantId pobierany jest z {@link TenantContext} ustawionego przez {@code TenantFilter}.
- * Agenci (ROLE_AGENT) nie mają dostępu do endpointów zarządzania klientami.
+ * Agenci (ROLE_AGENT) mają dostęp tylko do odczytu (lista, lookup, GET /{id} z ograniczonym DTO);
+ * tworzenie, PATCH i DELETE są zabronione.
  */
 @Slf4j
 @RestController
@@ -200,25 +207,35 @@ public class CustomerController {
     // =========================================================================
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR', 'AGENT')")
     @Operation(
         summary = "Szczegóły klienta",
-        description = "Zwraca pełny profil klienta. " +
-                      "Klient musi należeć do tenanta zalogowanego użytkownika.",
+        description = "ADMIN/SUPERVISOR: pełny profil klienta (CustomerResponse). " +
+                      "AGENT: ograniczone DTO karty klienta (AgentCustomerResponse, bez danych administracyjnych). " +
+                      "Klient musi należeć do tenanta zalogowanego użytkownika i nie może być zanonimizowany.",
         responses = {
-            @ApiResponse(responseCode = "200", description = "Dane klienta"),
+            @ApiResponse(responseCode = "200",
+                description = "Dane klienta: CustomerResponse (ADMIN/SUPERVISOR) lub AgentCustomerResponse (AGENT)",
+                content = @Content(mediaType = "application/json",
+                    schema = @Schema(oneOf = {CustomerResponse.class, AgentCustomerResponse.class}))),
             @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
             @ApiResponse(responseCode = "403", description = "Brak uprawnień"),
             @ApiResponse(responseCode = "404", description = "Klient nie istnieje")
         }
     )
-    public ResponseEntity<CustomerResponse> getCustomer(
+    public ResponseEntity<?> getCustomer(
             @Parameter(description = "UUID klienta", required = true)
             @PathVariable UUID id
     ) {
         UUID tenantId = TenantContext.getTenantId();
-        CustomerResponse response = customerService.getCustomer(id, tenantId);
-        return ResponseEntity.ok(response);
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        boolean privileged = authentication != null && authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(a -> a.equals("ROLE_ADMIN") || a.equals("ROLE_SUPERVISOR"));
+        if (privileged) {
+            return ResponseEntity.ok(customerService.getCustomer(id, tenantId));
+        }
+        return ResponseEntity.ok(customerService.getCustomerForAgent(id, tenantId));
     }
 
     // =========================================================================

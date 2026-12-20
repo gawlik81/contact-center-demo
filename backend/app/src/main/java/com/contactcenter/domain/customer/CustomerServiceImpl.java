@@ -4,6 +4,7 @@ import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.customer.dto.CreateCustomerRequest;
 import com.contactcenter.api.customer.dto.CustomerLookupResponse;
+import com.contactcenter.api.customer.dto.AgentCustomerResponse;
 import com.contactcenter.api.customer.dto.CustomerResponse;
 import com.contactcenter.api.customer.dto.UpdateCustomerRequest;
 import com.contactcenter.domain.exception.ConflictException;
@@ -204,6 +205,16 @@ class CustomerServiceImpl implements CustomerService {
     public CustomerResponse getCustomer(UUID customerId, UUID tenantId) {
         Customer customer = findCustomerOrThrow(customerId, tenantId);
         return CustomerResponse.from(customer);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public AgentCustomerResponse getCustomerForAgent(UUID customerId, UUID tenantId) {
+        Customer customer = findCustomerOrThrow(customerId, tenantId);
+        Instant lastContactAt = customerRepository
+                .findLastContactAtForCustomer(customerId, tenantId)
+                .orElse(null);
+        return AgentCustomerResponse.from(customer, lastContactAt);
     }
 
     // =========================================================================

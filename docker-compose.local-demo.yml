@@ -10,7 +10,11 @@ services:
       dockerfile: Dockerfile.backend
     image: cc-backend:local
     container_name: cc-backend
-    env_file: .env.local-demo
+    env_file:
+      - .env.local-demo
+      # Opcjonalny plik z sekretami spoza repozytorium (CC_DEMO_SECRETS_ENV w .env.local-demo); nadpisuje wartosci powyzej.
+      - path: ${CC_DEMO_SECRETS_ENV:-/dev/null}
+        required: false
     environment:
       SPRING_PROFILES_ACTIVE: prod
       # BE-375/BE-382: profil prod odmawia startu z domyslnym (publicznym) APP_ENCRYPTION_SECRET, EMAIL_ENCRYPTION_KEY
@@ -19,11 +23,12 @@ services:
       # BE-385: profil prod odmawia startu z para kluczy podpisu JWT z repozytorium (backend/app/src/main/resources/keys).
       # Demo lokalne dziala na niej (tylko ostrzezenie w logu; kazdy z dostepem do repozytorium moze wystawic token).
       # Wlasna para: DEPLOYMENT.md, "Klucze podpisu JWT". NIGDY nie ustawiaj tego na produkcji.
-      APP_JWT_ALLOW_REPOSITORY_KEY: "true"
+      # Demo dostepne z internetu (ngrok): wlasna para w CC_DEMO_JWT_DIR i false w .env.local-demo.
+      APP_JWT_ALLOW_REPOSITORY_KEY: ${APP_JWT_ALLOW_REPOSITORY_KEY:-true}
       # BE-386: profil prod odmawia startu z brakujacym, domyslnym lub krotkim (<32 znaki) TELEPHONY_WEBHOOK_SECRET.
       # Demo go nie ustawia i nie uzywa endpointu POST /api/telephony/webhook (webhooki Twilio maja podpis), wiec
       # przepuszcza domyslny z ostrzezeniem. Osobna flaga, bo to nie jest klucz szyfrowania. NIGDY na produkcji.
-      TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET: "true"
+      TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET: ${TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET:-true}
       # BE-242/BE-249: sekret HMAC kopert kanalow Redis cc:ws:* - WYMAGANY na profilu prod (min. 32 bajty).
       # Wartosc dopisz do .env.local-demo (generowanie: openssl rand -base64 48; DEPLOYMENT.md). Puste = start
       # backendu konczy sie bledem z jasnym komunikatem.
@@ -70,6 +75,8 @@ services:
       - "8080"
     volumes:
       - backend_logs:/var/log/contact-center
+      # Wlasna para kluczy JWT spoza repozytorium (bez zmiennej: pusty /dev/null, dziala para z repozytorium)
+      - ${CC_DEMO_JWT_DIR:-/dev/null}:/run/secrets/jwt:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 30s

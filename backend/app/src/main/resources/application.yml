@@ -275,6 +275,17 @@ super-admin:
   password: ${SUPER_ADMIN_PASSWORD:}
 
 # =============================================================================
+# Aplikacja mobilna agenta (BE-371, EPIC-36): GET /api/public/mobile/config
+# Domyślnie 0.0.0 = brak ograniczeń (nikt nie jest zmuszany do aktualizacji). Podniesienie min-version
+# wymusza aktualizację klientów starszych niż podana wersja - ustawiaj świadomie.
+# =============================================================================
+mobile:
+  app:
+    android:
+      min-version: ${MOBILE_ANDROID_MIN_VERSION:0.0.0}
+      recommended-version: ${MOBILE_ANDROID_RECOMMENDED_VERSION:0.0.0}
+
+# =============================================================================
 # WebSocket – konfiguracja STOMP endpointu (BE-012)
 # =============================================================================
 websocket:

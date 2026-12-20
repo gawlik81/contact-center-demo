@@ -5029,11 +5029,13 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 ---
 
-## EPIC-36 – Mobilna aplikacja agenta (Android i iOS) (tylko tickety DB)
+## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety DB)
 
-**Ukończone 0/4** — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124, BE-347, FE-200) są w sekcji „Bez epiku”.
+**Ukończone 0/4** — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅ V161, BE-347 ✅, FE-200 ✅) są w sekcji „Bez epiku”.
 
-**Start realizacji:** po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12; dotyczy też ticketów MFA).
+**Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone: DB-125 (bez `push_environment`), DB-126 (tylko FCM); żaden ticket DB nie odłożony w całości.
+
+**Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (tickety BE; żaden z ticketów DB nie jest w tej części — wszystkie czekają na bramkę MOB-003). Stan zgodny z `develop` f12c0010: ostatnia migracja V166, następna V167 — numer nadać w dniu realizacji po sprawdzeniu `origin/develop`.
 
 ### DB-125 – `agent_mobile_device`, `app_user.voice_endpoint`, flaga mobile per tenant
 
@@ -5047,7 +5049,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Fala:** W1
 **Agent:** `db-schema-architect`
 
-**Opis:** Wg §5 planu. Tabela `agent_mobile_device` (RLS ENABLE+FORCE, `USING` i `WITH CHECK` na `app.current_tenant_id`, wzór V157), częściowy unikat `(tenant_id, user_id) WHERE revoked_at IS NULL`, unikat `(tenant_id, installation_id, user_id)`. `app_user.voice_endpoint` (`WEB` domyślnie, CHECK) i `voice_endpoint_changed_at`. Dodatkowo (brak w §5, wymagane przez mitygację R36-02 „flaga per tenant”): `tenant.mobile_app_enabled BOOLEAN NOT NULL DEFAULT FALSE`. Tabela nie przechowuje tokenów push.
+**Opis:** Wg §5 planu. Tabela `agent_mobile_device` (RLS ENABLE+FORCE, `USING` i `WITH CHECK` na `app.current_tenant_id`, wzór V157), częściowy unikat `(tenant_id, user_id) WHERE revoked_at IS NULL`, unikat `(tenant_id, installation_id, user_id)`. `app_user.voice_endpoint` (`WEB` domyślnie, CHECK) i `voice_endpoint_changed_at`. Dodatkowo (brak w §5, wymagane przez mitygację R36-02 „flaga per tenant”): `tenant.mobile_app_enabled BOOLEAN NOT NULL DEFAULT FALSE`. Tabela nie przechowuje tokenów push. `platform` NOT NULL z CHECK `('ANDROID')` (iOS doda osobna migracja, plan §18); **bez** kolumny `push_environment` (potrzebna tylko dla APNs sandbox/produkcja). Ważność urządzenia wynika z żywej rodziny refresh (ADR-18, BE-350): `auth_session_id` łączy się z `refresh_token.session_id`, a wiersze sprzed V152 mają `session_id NULL` (rodzina = `token_id`, `COALESCE(session_id, token_id)`); `refresh_token` jest tabelą globalną bez RLS. Numer migracji: ostatnia V166 (2026-12-20), nadać w dniu realizacji.
 
 **Kryteria akceptacji:**
 - [ ] Test RLS rolą bez `BYPASSRLS`: brak dostępu między tenantami i bez GUC
@@ -5073,7 +5075,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Fala:** W1
 **Agent:** `db-schema-architect`
 
-**Opis:** Kolumny `push_credential_sid_apn`, `push_credential_sid_apn_sandbox`, `push_credential_sid_fcm`, `push_credentials_provisioned_at` (nullable). Sekrety wydawcy (certyfikat VoIP, JSON FCM) nie trafiają do bazy.
+**Opis:** Kolumny `push_credential_sid_fcm`, `push_credentials_provisioned_at` (nullable). Kolumny APN (`push_credential_sid_apn`, `push_credential_sid_apn_sandbox`) odłożone razem z iOS (plan §18). Sekrety wydawcy (certyfikat VoIP, JSON FCM) nie trafiają do bazy.
 
 **Kryteria akceptacji:**
 - [ ] Nowy plik Flyway; `ddl-auto: validate` przechodzi

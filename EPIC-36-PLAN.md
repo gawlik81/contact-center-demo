@@ -1,23 +1,25 @@
-# EPIC-36: Mobilna aplikacja agenta (Android i iOS) — Plan realizacji
+# EPIC-36: Mobilna aplikacja agenta (Android; iOS później) — Plan realizacji
 
 **Branch:** `feature/agent-mobile-app` (propozycja)
 **Data planu:** 2026-12-12
-**Status epica:** zaplanowany, tickety rozpisane (`TASKS-MOBILE.md` i `TASKS-*.md`), nierozpoczęty  
-**Start realizacji:** po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12; dotyczy też ticketów MFA).
+**Status epica:** zaplanowany, tickety rozpisane (`TASKS-MOBILE.md` i `TASKS-*.md`); część przygotowawcza ✅ (BE-363, BE-370, BE-371), następny spike W0  
+**Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (nie zależą od spike'u; w realizacji na `feature/epic36-mobile-prep`).  
+**Zakres v1 (decyzja właściciela 2026-12-20): tylko Android.** iOS odłożony na późniejszą wersję (nie skasowany): lista w §18 „Później: iOS”. React Native bez zmian.  
+**Rewizja 2026-12-20:** dokument uzgodniony ze stanem `develop` (f12c0010); co się zmieniło względem 2026-12-12: MFA i kontrola własności połączeń zrobione (§2.1, §3), kontrakt logowania (§2.1), unieważnienie sesji przy zmianie klucza JWT (BE-385, ADR-22), wymagania sekretów staging/prod (§11), nowe ryzyka (§9), graf i następny krok (§7, §15).
 
 ---
 
 ## 1. Podsumowanie
 
-**Cel:** agent obsługuje telefon z aplikacji na Androidzie i iOS: logowanie, status, odbieranie rozmów (także w tle i na zablokowanym ekranie), wyszukanie klienta i połączenie, akcje wychodzące, dyspozycja.
+**Cel (v1: Android):** agent obsługuje telefon z aplikacji na Androidzie: logowanie, status, odbieranie rozmów (także w tle i na zablokowanym ekranie), wyszukanie klienta i połączenie, akcje wychodzące, dyspozycja.
 
-**Decyzje właściciela (wiążące):** React Native; audio jako VoIP w aplikacji (Twilio Voice); połączenia przychodzące dzwonią od pierwszego wydania także w tle i przy zablokowanym ekranie (push + CallKit / powiadomienie połączenia na Androidzie, APNs + FCM); akcje wychodzące = rekord z kampanii (preview/progressive: dzwoń/pomiń), zaplanowany callback, SMS, e-mail.
+**Decyzje właściciela (wiążące):** React Native; audio jako VoIP w aplikacji (Twilio Voice); połączenia przychodzące dzwonią od pierwszego wydania także w tle i przy zablokowanym ekranie (push FCM + powiadomienie połączenia na pełnym ekranie i foreground service na Androidzie); akcje wychodzące = rekord z kampanii (preview/progressive: dzwoń/pomiń), zaplanowany callback, SMS, e-mail.
 
 **Najważniejszy wniosek z analizy:** to nie jest „tylko nowy frontend”. Obecny backend zakłada agenta z otwartą kartą przeglądarki i żywym WebSocketem. Bez zmian w backendzie telefon w tle nie zadzwoni (§3).
 
 ### 1.1 Zakres MVP
 
-- Logowanie e-mail + hasło, wybór organizacji, MFA (TOTP), wymuszona zmiana hasła, bezpieczne przechowywanie sesji. Tylko rola `AGENT`.
+- Logowanie e-mail + hasło, wybór organizacji, MFA (TOTP; kod przy logowaniu — włączenie MFA odbywa się w web, FE-204), wymuszona zmiana hasła, bezpieczne przechowywanie sesji. Tylko rola `AGENT`.
 - Status agenta: `AVAILABLE`, `BREAK`, `BUSY`, `AFTER_CONTACT`; wylogowanie = `OFFLINE`.
 - Połączenia przychodzące (kolejka, transfer do agenta mobilnego): dzwonienie w tle / zablokowany ekran, odbierz, odrzuć, rozłącz, wycisz, hold, głośnik / Bluetooth.
 - Wyszukiwanie klienta, karta klienta z historią kontaktów, połączenie wychodzące.
@@ -39,22 +41,38 @@ Role SUPERVISOR/ADMIN; obsługa przychodzących e-maili, czatów i social; trans
 
 ### 2.1 Auth
 
-- `POST /api/auth/login|refresh|logout|logout-all`, `mfa/setup|verify`, `change-password`; `POST /api/public/tenants-by-email` (wybór organizacji). Tokeny w **ciele** odpowiedzi/żądania, `Authorization: Bearer`, brak cookie, CSRF wyłączony. Klient natywny może użyć tego bez zmian.
-- Access 15 min, refresh 7 dni z rotacją; `refresh_token.session_id` = rodzina sesji urządzenia (claim `sid`).
-- CORS nie dotyczy klienta natywnego. WebSocket `/ws-native` ma `setAllowedOrigins`, a React Native potrafi dodać nagłówek `Origin` — **do sprawdzenia w spike'u**.
-- **Znalezisko bezpieczeństwa (niezależne od mobile):** claim `mfaVerified` jest wystawiany, ale **żaden filtr ani kontroler go nie czyta**. Przy włączonym MFA `login` zwraca pełny access i refresh token przed podaniem TOTP, więc MFA egzekwuje tylko frontend. Aplikacja mobilna powiększa powierzchnię ataku. Naprawa wymaga jednocześnie przeniesienia flagi MFA na rodzinę refresh tokenów, bo `refresh` zawsze wystawia `mfaVerified=false` (samo dołożenie filtra wylogowywałoby z MFA co 15 min). To samo sprawdzić dla `passwordResetRequired`.
-- `LoginRateLimiter` liczy próby po IP (5) — w sieciach komórkowych (CGNAT) wielu agentów dzieli IP.
+- `POST /api/auth/login|refresh|logout|logout-all`, `GET mfa/setup`, `POST mfa/verify`, `change-password`; `POST /api/public/tenants-by-email` (wybór organizacji). Tokeny w **ciele** odpowiedzi/żądania, `Authorization: Bearer`, brak cookie, CSRF wyłączony. Klient natywny może użyć tego bez zmian.
+- Access RS256 15 min (`JWT_ACCESS_TOKEN_TTL`), refresh 7 dni (`JWT_REFRESH_TOKEN_TTL`) z rotacją; każda rotacja wystawia nowy wiersz z pełnym TTL, więc 7 dni to **bezczynność** (przesuwne), nie cotygodniowe logowanie. `refresh_token.session_id` = rodzina sesji urządzenia (claim `sid`); każdy access ma też `jti`.
+- CORS nie dotyczy klienta natywnego. WebSocket `/ws-native` ma `setAllowedOrigins` (`websocket.allowed-origins`, domyślnie localhost:4200/3000). Spring odrzuca handshake z obcym `Origin` i przepuszcza żądanie bez tego nagłówka; czy klient STOMP React Native go wysyła — **do sprawdzenia w spike'u** (MOB-002).
+- **MFA i wymuszona zmiana hasła są egzekwowane przez serwer (zrobione 2026-12-16: DB-124 V161, BE-347, FE-200; potem BE-373 reset MFA przez administratora, BE-375 szyfrowanie ziarna TOTP, FE-204 włączanie MFA w web).** Wcześniejsze znalezisko („`mfaVerified` nie jest egzekwowane”) jest nieaktualne. Egzekwowanie dotyczy kont z włączonym MFA; wymóg MFA dla każdego agenta mobilnego nie istnieje (Q-15).
+- `LoginRateLimiter` liczy próby po IP (5 / 15 min) — w sieciach komórkowych (CGNAT) wielu agentów dzieli IP (BE-354).
+
+**Kontrakt logowania, MFA, zmiany hasła i refresh (stan `develop` f12c0010; z niego korzysta MOB-006):**
+
+| Krok | Żądanie → odpowiedź |
+|---|---|
+| Organizacja | `POST /api/public/tenants-by-email` → lista tenantów (publiczne) |
+| Logowanie | `POST /api/auth/login` `{tenantId, email, password}` → `{accessToken, refreshToken, tokenType, expiresIn, mfaRequired?, passwordResetRequired?}`. Pola flag występują tylko gdy `true`. Błędy: 401 (dane), 403 `account-disabled` (konto/tenant nieaktywny lub zawieszony), 429 (limit IP) |
+| Token niedokończonego logowania | Gdy `passwordResetRequired` lub `mfaRequired`, access ma claim `pending` (`PASSWORD_CHANGE` albo `MFA`) i wystarcza tylko do kroku kończącego oraz `logout` (POST, dokładna ścieżka). Każde inne wywołanie: **403** `application/problem+json` z `code` = `PASSWORD_CHANGE_REQUIRED` / `MFA_REQUIRED` (nie 401, więc klient nie wchodzi w pętlę refresh). STOMP CONNECT z takim tokenem: ramka ERROR z kodem `AUTH_INCOMPLETE` |
+| Zmiana hasła (pierwszy krok, gdy wymuszona) | `POST /api/auth/change-password` `{currentPassword, newPassword}` (Bearer pending) → nowy `LoginResponse`; `mfaRequired=true`, jeśli konto ma MFA. Unieważnia **wszystkie** refresh tokeny użytkownika (inne urządzenia, w tym web, tracą sesję), bieżąca rodzina `sid` zostaje |
+| TOTP (drugi krok) | `POST /api/auth/mfa/verify` `{code}` (6 cyfr, Bearer pending) → `{accessToken, tokenType, passwordResetRequired?}`; **bez nowego refresh tokenu** — rodzina `sid` staje się zweryfikowana (`refresh_token.mfa_verified`), więc refresh z logowania pozostaje ważny. 401 zły kod; 429 + `Retry-After` po 5 błędnych kodach / 15 min / użytkownik |
+| Odświeżenie | `POST /api/auth/refresh` `{refreshToken}` → `LoginResponse` (nowy refresh; poprzedni natychmiast unieważniony); rodzina dziedziczy `mfa_verified`; rodzina bez TOTP dostaje token `pending` i `mfaRequired=true`. **401** `invalid-token` (nieznany/wygasły/unieważniony, treść jednolita) = sesja skończona; **403** `account-disabled` (użytkownik lub tenant nieaktywny/zawieszony) = sesja skończona; 5xx i błąd sieci **nie** kończą sesji |
+| Wylogowanie | `POST /api/auth/logout` `{refreshToken}` wymaga **ważnego** access w `Authorization` → 204 (zamyka WS tego urządzenia, czarna lista access); `logout-all` — wszystkie urządzenia. Bez ważnego access nie da się wylogować przez API (należy najpierw odświeżyć albo tylko wyczyścić stan lokalnie) |
+| Włączenie MFA | `GET /api/auth/mfa/setup` + `POST mfa/verify` na pełnym tokenie (web: FE-204). Aplikacja MVP nie zapisuje agenta do MFA. Zresetowanie MFA przez administratora (BE-373) unieważnia wszystkie sesje użytkownika |
+| Kod `409` z `mfa/verify` | Także gdy ziarno MFA jest nieczytelne (BE-375); osobny kod błędu dopiero w FE-207 (do tego czasu aplikacja pokazuje ogólny komunikat „skontaktuj się z administratorem”) |
+
+**Zmiana klucza podpisu JWT (BE-385, V166):** przy zmianie odcisku klucza publicznego serwer przy starcie unieważnia **wszystkie** wiersze `refresh_token`. Dla aplikacji oznacza to: pierwszy `refresh` po wdrożeniu ze zmienionym kluczem kończy się 401, a access sprzed zmiany jest odrzucany przez podpis. Wymaganie wobec aplikacji — ADR-22, MOB-006.
 
 ### 2.2 Telefonia i Twilio
 
 - `GET /api/telephony/voice-token` (`TwilioVoiceController`): `VoiceGrant` z `outgoingApplicationSid` i `incomingAllow`, identity zawsze `agent-{userId}`, TTL 3600 s. **Brak `platform`, brak `push_credential_sid`, brak rozróżnienia urządzeń.**
 - `tenant_twilio_config`: konta Twilio per tenant (`account_sid`, `auth_token`, `api_key_sid/secret`, `twiml_app_sid`, numer) z fallbackiem globalnym. **Brak Push Credential SID.**
-- Przychodzące: routing ustawia kontakt `ASSIGNED` i wysyła `CONTACT_ASSIGNED` **tylko WebSocketem**. Twilio dzwoni do `client:agent-{id}` dopiero **po** `POST /api/telephony/calls/{id}/answer` (`TwilioTelephonyAdapter.answerCall` → `dialAgentIntoConference`), a SDK w przeglądarce auto-akceptuje. Telefon w tle nie dostanie więc żadnego sygnału.
+- Przychodzące: routing ustawia kontakt `ASSIGNED` i wysyła `CONTACT_ASSIGNED` **tylko WebSocketem** (unicast `/topic/user/{id}/events`; od BE-235 przypisane `CALL_INCOMING` też idzie unicastem, a `CALL_INCOMING` bez `agentId` tylko do supervisorów). Twilio dzwoni do `client:agent-{id}` dopiero **po** `POST /api/telephony/calls/{id}/answer` (`TwilioTelephonyAdapter.answerCall` → `dialAgentIntoConference`), a SDK w przeglądarce auto-akceptuje. Telefon w tle nie dostanie więc żadnego sygnału.
 - `dialAgentIntoConference` ustawia kontakt `ACTIVE` w chwili **utworzenia** nogi agenta (nie po odebraniu); noga agenta nie ma status callbacku.
 - `ContactAssignmentMonitor`: `ASSIGNED` starsze niż 15 s → 3 ponowienia WS → powrót do `QUEUED`.
 - Rozłączenie klienta przed odebraniem anuluje nogę agenta (`agentCallSid`) — nadaje się do anulowania dzwonienia na telefonie.
-- Web (`softphone.service.ts`, `handleIncomingCall`) **odrzuca** przychodzącą nogę Twilio, gdy nie ma sesji w UI. Przy wspólnej identity karta web mogłaby odrzucić połączenie przeznaczone dla telefonu.
-- `client:agent-{uuid}` jest budowane i parsowane w kilku miejscach adaptera (dial, transfer, TwiML `<Client>`, `UUID.fromString` po prefiksie).
+- Web (`frontend/src/app/features/agent/services/softphone.service.ts`, `handleIncomingCall`) **odrzuca** przychodzącą nogę Twilio, gdy nie ma sesji w UI. Przy wspólnej identity karta web mogłaby odrzucić połączenie przeznaczone dla telefonu.
+- `client:agent-{uuid}` jest budowane i parsowane w kilku miejscach `TwilioTelephonyAdapter` (dial, transfer, TwiML `<Client>`, `UUID.fromString` po prefiksie) oraz identity web w `TwilioVoiceController`.
 - Statusy `BUSY` po odebraniu i `AFTER_CONTACT` po rozłączeniu ustawia **klient webowy** (`call-lifecycle.service.ts`). Serwer robi to tylko dla części ścieżek dialera (`DialerCallbackHandlerImpl`).
 - Outbound ad hoc (`POST /api/telephony/calls/outbound`) dzwoni najpierw do klienta; agent dołącza po webhooku `in-progress`. Kontroler nie przekazuje `customerId` i nie przechodzi przez bramkę `AgentGate` (wyłączność głosową), w przeciwieństwie do dialera.
 
@@ -63,7 +81,8 @@ Role SUPERVISOR/ADMIN; obsługa przychodzących e-maili, czatów i social; trans
 - `AgentPresenceRegistry` + `AgentPresenceSweeper`: obecność = żywa sesja WS (`/app/ping` co 30 s, TTL 90 s). Po 90 s bez sygnału `AVAILABLE/BREAK/AFTER_CONTACT` → `OFFLINE`; `BUSY` bez rozmowy po 10 min. **Uśpiona aplikacja mobilna traci WS w kilka sekund, więc agent zostałby wylogowany z kolejki po ok. 90 s.**
 - Routing bierze agentów po statusie `AVAILABLE` i przydziela też kontakty EMAIL/SOCIAL — aplikacja MVP ich nie obsłuży.
 - `PATCH /api/users/me/status` dopuszcza `AVAILABLE, BUSY, BREAK, AFTER_CONTACT` (nie `OFFLINE`).
-- Sesje są unieważniane przy logout/deaktywacji/zmianie roli/haśle/deaktywacji tenanta (`SessionCloseReason`) — te same miejsca muszą wyrejestrować urządzenie.
+- Sesje są zamykane i unieważniane przy `SessionCloseReason`: `LOGOUT`, `DEACTIVATED`, `ROLE_CHANGED`, `PASSWORD_RESET`, `MFA_RESET`, `PASSWORD_CHANGED` (zostaje bieżące urządzenie), `TENANT_DEACTIVATED` (także zawieszony tenant, BE-256) — te same miejsca muszą unieważnić urządzenie. **Ścieżki bez `SessionCloseReason`:** unieważnienie wszystkich refresh tokenów przy starcie po zmianie klucza JWT (BE-385, czysty SQL), wygaśnięcie TTL i `RefreshTokenCleanupJob`. Dlatego ważność urządzenia nie może opierać się wyłącznie na hakach `SessionCloseReason` — patrz ADR-18/BE-350 (ważność wyprowadzana z żywej rodziny refresh).
+- Subskrypcje STOMP agenta (BE-229, BE-235): `/topic/user/{id}/events` i `/topic/tenant/{id}/queue` (snapshot kolejki, MVP go nie potrzebuje); `/topic/tenant/{id}/agents` i `/supervisor` tylko dla supervisora/admina. Zdarzenia z polami czasu mają `Instant` jako ISO-8601 (BE-280).
 
 ---
 
@@ -74,17 +93,17 @@ Legenda: ✅ jest, ⚠️ jest, wymaga zmiany, ❌ brak.
 | Funkcja | Istniejące | Stan | Do zrobienia |
 |---|---|---|---|
 | Organizacja po e-mailu | `POST /api/public/tenants-by-email` | ✅ | — |
-| Login, refresh, logout | `/api/auth/*` | ⚠️ | egzekwowanie MFA (§2.1); logout wyrejestrowuje urządzenie |
+| Login, refresh, logout | `/api/auth/*` | ⚠️ | MFA i wymuszona zmiana hasła egzekwowane (BE-347 ✅, §2.1); do zrobienia: logout i każde unieważnienie sesji (także zmiana klucza JWT) unieważnia urządzenie (BE-350) |
 | Profil i status | `GET /api/users/me`, `PATCH /api/users/me/status` | ✅ | — |
-| Zdarzenia na żywo | `/ws-native`, `/topic/user/{id}/events`: `AGENT_STATUS_CHANGED`, `CONTACT_ASSIGNED`, `CALL_INCOMING/OUTBOUND/HANGUP`; `/app/ping` | ✅ | tylko dla aplikacji na pierwszym planie; `Origin` do sprawdzenia |
+| Zdarzenia na żywo | `/ws-native`, `/topic/user/{id}/events`: `AGENT_STATUS_CHANGED`, `CONTACT_ASSIGNED`, `CALL_INCOMING/OUTBOUND/HANGUP`; `/app/ping`; CONNECT z tokenem `pending` odrzucany (`AUTH_INCOMPLETE`) | ✅ | tylko dla aplikacji na pierwszym planie; `Origin` do sprawdzenia |
 | Rejestracja urządzenia | — | ❌ | `PUT /api/agent/me/mobile-devices/{installationId}`, `DELETE ...` |
 | Wybór kanału głosowego | — | ❌ | `GET/PUT /api/agent/me/voice-endpoint` (`WEB`/`MOBILE`), zdarzenie WS `VOICE_ENDPOINT_CHANGED` |
 | Token Voice mobilny | `GET /api/telephony/voice-token` | ❌ | `POST /api/telephony/voice-token/mobile` (`installationId`, platforma) z `push_credential_sid`, identity urządzenia, bez grantu outgoing |
 | Dzwonienie przy przydziale | `CONTACT_ASSIGNED` (WS) | ❌ | ring-first: noga agenta przy przydziale + status callback (ADR-17) |
 | Odbierz / odrzuć | `POST /calls/{id}/answer` | ⚠️ | dla MOBILE sterowane callbackiem nogi agenta; odrzucenie/brak odpowiedzi → zwolnienie kontaktu z wykluczeniem (`ReleaseExclusionStore`) |
-| Rozłącz, hold, wycisz | `POST /calls/{id}/hangup\|hold\|mute` | ✅ | sprawdzić kontrolę własności połączenia (kontroler jej nie wykonuje) |
+| Rozłącz, hold, wycisz | `POST /calls/{id}/hangup\|hold\|mute` | ✅ | — (kontrola własności: `CallAccessGuard`, BE-361 ✅) |
 | Stan po restarcie | `GET /api/agent/me/active-contacts`, `assigned-contact` | ✅ | — (obejmuje zaległy ACW) |
-| Wyszukiwanie i karta klienta | `GET /api/customers?q=`, `/{id}`, `/lookup`, `GET /api/contacts/customer/{customerId}` | ✅ | — |
+| Wyszukiwanie i karta klienta | `GET /api/customers?q=`, `/lookup`, `GET /api/contacts/customer/{customerId}` ✅; `GET /api/customers/{id}` tylko `ADMIN`/`SUPERVISOR` ⚠️ | ⚠️ | `GET /{id}` dla `AGENT` z DTO karty (BE-363, w realizacji) |
 | Połączenie do klienta | `POST /api/telephony/calls/outbound` | ⚠️ | bramka `AgentGate`, użycie `customerId`, noga agenta od razu dla MOBILE, nagłówek idempotencji |
 | Rekordy MANUAL: lista i dzwoń | `GET /api/dialer/manual/records`, `POST /api/dialer/manual/call` | ✅ | paginacja (lista zwraca wszystko); ścieżka MOBILE jak wyżej |
 | Pomiń rekord | — | ❌ | `POST /api/dialer/records/{recordId}/skip` (powód) |
@@ -109,13 +128,13 @@ Numeracja kontynuuje `ARCHITECTURE.md` (ostatni: ADR-14). Status wszystkich: **p
 
 **Decyzja:** Expo z config pluginem (prebuild, bez commitowania katalogów `android/`, `ios/`), TypeScript, `@twilio/voice-react-native-sdk` przypięty do 1.8.x. Bez linii `2.0.0-preview` (porzucona).
 
-**Fakty sprawdzone w paczce i dokumentacji (2026-12-12):** najnowsza wersja 1.8.2; od 1.8.0 config plugin Expo i New Architecture; zweryfikowane Expo SDK 52–57 (RN 0.76.9–0.86.3), bare RN 0.83.6; Expo Go nieobsługiwane; CallKit/PushKit nie działają w symulatorze iOS; `voice.register(token)`, iOS dodatkowo `voice.initializePushRegistry()`; Android: SDK dostarcza własny `VoiceFirebaseMessagingService` (przy własnym serwisie FCM trzeba go wyłączyć i przekazywać przez `voice.handleFirebaseMessage`); `minSdk` 24; plugin wymaga `android.googleServicesFile` i ustawienia `apsEnvironment`.
+**Fakty sprawdzone w paczce i dokumentacji (2026-12-12):** najnowsza wersja 1.8.2; od 1.8.0 config plugin Expo i New Architecture; zweryfikowane Expo SDK 52–57 (RN 0.76.9–0.86.3), bare RN 0.83.6; Expo Go nieobsługiwane; `voice.register(token)`; Android: SDK dostarcza własny `VoiceFirebaseMessagingService` (przy własnym serwisie FCM trzeba go wyłączyć i przekazywać przez `voice.handleFirebaseMessage`); `minSdk` 24; plugin wymaga `android.googleServicesFile`. (Fakty dla iOS: §18.)
 
 **Ważne:** SDK 1.8 na Androidzie **nie używa `ConnectionService`/Telecom** (brak odwołań w źródłach); robi powiadomienie pełnoekranowe + foreground service (`microphone`). MVP przyjmuje mechanizm SDK; `ConnectionService` oznaczałby własny moduł natywny (pytanie otwarte Q-2).
 
 ### ADR-17: Ring-first dla agenta mobilnego — dzwoni noga Twilio, nie własny push
 
-**Decyzja:** gdy kanał głosowy agenta to `MOBILE`, backend tworzy nogę `client:<identity>` **w chwili przydziału** (ten sam TwiML konferencji co dziś). Push wysyła Twilio; CallKit / powiadomienie obsługuje SDK. Stan prowadzi **status callback nogi agenta**:
+**Decyzja:** gdy kanał głosowy agenta to `MOBILE`, backend tworzy nogę `client:<identity>` **w chwili przydziału** (ten sam TwiML konferencji co dziś). Push (FCM) wysyła Twilio; powiadomienie połączenia obsługuje SDK. Stan prowadzi **status callback nogi agenta**:
 
 | Zdarzenie | Skutek na serwerze |
 |---|---|
@@ -125,7 +144,7 @@ Numeracja kontynuuje `ARCHITECTURE.md` (ostatni: ADR-14). Status wszystkich: **p
 | klient rozłączył | istniejące anulowanie `agentCallSid` (telefon przestaje dzwonić) |
 | koniec rozmowy | status agenta `AFTER_CONTACT` |
 
-**Dlaczego:** aplikacja po odebraniu z zablokowanego ekranu nie musi mieć ważnego JWT ani działającego JS, żeby rozmowa się zestawiła; na iOS każdy push VoIP musi od razu zgłosić połączenie w CallKit, więc drugi, własny push VoIP dałby podwójne dzwonienie. **Odrzucone:** własny push → `POST /answer` → dopiero połączenie Twilio.
+**Dlaczego:** aplikacja po odebraniu z zablokowanego ekranu nie musi mieć ważnego JWT ani działającego JS, żeby rozmowa się zestawiła. **Odrzucone:** własny push → `POST /answer` → dopiero połączenie Twilio.
 
 Ścieżka `WEB` pozostaje bez zmian. Dane do ekranu połączenia idą jako parametry `client:` (`contactId`, etykieta) i `customParameters` zaproszenia.
 
@@ -135,6 +154,7 @@ Numeracja kontynuuje `ARCHITECTURE.md` (ostatni: ADR-14). Status wszystkich: **p
 - Kanał `WEB` albo `MOBILE` przechowywany po stronie serwera (`app_user.voice_endpoint`). Ostatnie świadome przejęcie wygrywa (przycisk „Odbieraj na tym urządzeniu”); zmiana w trakcie rozmowy = 409.
 - Identity mobilna: `agent_<userId bez myślników>_<8 znaków instalacji>`; web zostaje `agent-{userId}`. Serwer dzwoni wyłącznie do identity aktywnego urządzenia.
 - Jedno aktywne urządzenie mobilne na agenta; nowe logowanie unieważnia poprzednie.
+- Urządzenie jest **ważne tylko wtedy, gdy jego rodzina refresh tokenów (`auth_session_id` = `sid`) ma co najmniej jeden nieunieważniony i niewygasły wiersz `refresh_token`**; warunek sprawdzany przy odczycie (token Voice, obecność, wybór celu połączenia), a haki `SessionCloseReason` dodatkowo ustawiają `revoked_at` i przełączają `voice_endpoint` na `WEB`. Powód: unieważnienie wszystkich refresh tokenów przy zmianie klucza JWT (BE-385), wygaśnięcie TTL i czyszczenie tokenów nie przechodzą przez `SessionCloseReason`, a bez tego telefon po takim zdarzeniu nadal byłby celem dzwonienia.
 - Wszystkie miejsca budujące/parsujące `client:...` przechodzą przez jeden `AgentVoiceAddressResolver`.
 
 **Dlaczego:** Twilio dzwoni na wszystkie rejestracje tej samej identity (limit 10), web odrzuca połączenie bez sesji, a wiązania push żyją do roku i nie ma API do ich usunięcia poza `unregister()` z SDK (telefon po zdalnym wylogowaniu nadal by dzwonił). Dokumentacja Twilio dopuszcza w identity tylko znaki alfanumeryczne i `_` (obecne `agent-{uuid}` z myślnikami działa, ale nie należy tego powielać).
@@ -150,7 +170,7 @@ W web przy kanale `MOBILE`: baner „Rozmowy trafiają na telefon”, bez dzwonk
 - Routing nie przydziela agentowi `MOBILE` kontaktów asynchronicznych (EMAIL/SOCIAL).
 - Przejścia `BUSY`/`AFTER_CONTACT` wykonuje serwer; po dyspozycji aplikacja ustawia `AVAILABLE` jak web.
 
-**Odrzucone:** cichy push jako heartbeat (na iOS niegwarantowany); wydłużenie karencji dla wszystkich (psuje BE-210 w web).
+**Odrzucone:** cichy push jako heartbeat (FCM o normalnym priorytecie i Doze nie gwarantują dostarczenia); wydłużenie karencji dla wszystkich (psuje BE-210 w web).
 
 ### ADR-20: Na kanale MOBILE każde połączenie wychodzące inicjuje agent
 
@@ -159,13 +179,13 @@ W web przy kanale `MOBILE`: baner „Rozmowy trafiają na telefon”, bez dzwonk
 - `PROGRESSIVE`: dialer nie dzwoni sam do agenta `MOBILE`. Tworzy **ofertę** (rezerwacja rekordu z TTL, np. 30 s): „Dzwoń” / „Pomiń”. Oferty tylko dla aplikacji na pierwszym planie (żywa sesja WS).
 - `ScheduledCallbackExecutor` nie dzwoni automatycznie dla agenta `MOBILE`; callback zostaje `PENDING`, telefon ma lokalne przypomnienie.
 
-**Dlaczego:** automatyczne wybieranie + wybudzanie telefonu pushem po odebraniu przez klienta dałoby ciche połączenia (ryzyko prawne i jakościowe). Dzięki tej regule MVP nie potrzebuje własnego kanału push. Na iOS CallKit może pokazać krótko ekran połączenia przychodzącego także dla wychodzącego — sprawdzić w spike'u; alternatywa to `voice.connect()` przez TwiML App (osobna ścieżka w backendzie, dziś nieużywana).
+**Dlaczego:** automatyczne wybieranie + wybudzanie telefonu pushem po odebraniu przez klienta dałoby ciche połączenia (ryzyko prawne i jakościowe). Dzięki tej regule MVP nie potrzebuje własnego kanału push. **Przegląd po decyzji „tylko Android” (2026-12-20):** uzasadnienie reguły (agent inicjuje każde wychodzące; brak auto-dial z wybudzaniem pushem; oferta preview zamiast progressive; callback bez automatu) jest niezależne od platformy i zostaje. Odpada wyłącznie argument CallKit. Mechanizm „auto-akceptacja nogi agenta na pierwszym planie” zostaje jako domyślny, bo korzysta z tej samej ścieżki co ring-first (BE-356) i nie wymaga nowej trasy TwiML. Do sprawdzenia w MOB-002 na Androidzie: czy zaproszenie auto-akceptowane na pierwszym planie nie pokazuje pełnoekranowego powiadomienia ani nie dubluje dzwonka; alternatywa to `voice.connect()` przez TwiML App (osobna ścieżka w backendzie, dziś nieużywana).
 
 ### ADR-21: Push Credential per konto Twilio tenanta, zakładane przez platformę
 
-**Problem:** Push Credential należy do konta Twilio, a certyfikat APNs VoIP i klucz FCM należą do wydawcy aplikacji (jedna aplikacja dla wszystkich tenantów).
+**Problem:** Push Credential należy do konta Twilio, a klucz FCM należy do wydawcy aplikacji (jedna aplikacja dla wszystkich tenantów).
 
-**Decyzja:** platforma przechowuje sekrety wydawcy (secret store / env, nigdy w repo) i przez API (Credentials) zakłada w koncie każdego tenanta poświadczenia: APN produkcyjne, APN sandbox (dev), FCM v1 (JSON service account). SID-y trafiają do `tenant_twilio_config`. Przy odnowieniu certyfikatu poświadczenia są **aktualizowane, nie usuwane** (usunięcie kasuje rejestracje). Bez poświadczeń aplikacja mobilna jest dla tenanta wyłączona z czytelnym błędem.
+**Decyzja:** platforma przechowuje sekrety wydawcy (secret store / env, nigdy w repo) i przez API (Credentials) zakłada w koncie każdego tenanta poświadczenie FCM v1 (JSON service account projektu Firebase). SID trafia do `tenant_twilio_config`. Przy zmianie klucza poświadczenie jest **aktualizowane, nie usuwane** (usunięcie kasuje rejestracje). Bez poświadczeń aplikacja mobilna jest dla tenanta wyłączona z czytelnym błędem.
 
 **Do potwierdzenia w spike'u:** endpoint i format dla FCM v1 (dokumentacja Notify jest wycofana i opisuje tylko klucz serwera; przewodnik Android wskazuje wklejenie całego JSON), regiony inne niż US1, czy właściciel konta tenanta może odczytać klucz prywatny (Q-7).
 
@@ -175,11 +195,13 @@ W web przy kanale `MOBILE`: baner „Rozmowy trafiają na telefon”, bez dzwonk
 
 Istniejące `/api/auth/*`. Refresh token w Keychain / Android Keystore (`expo-secure-store`), access w pamięci, pojedynczy lot odświeżania (rotacja!). `POST /api/auth/logout` + `voice.unregister` + unieważnienie urządzenia. Unieważnienie sesji na serwerze (`SessionCloseReason`) zawsze unieważnia urządzenie, więc telefon przestaje być celem. TTL refresh dla urządzeń mobilnych: Q-3.
 
+**Odrzucony refresh (BE-385 i inne unieważnienia):** gdy `refresh` kończy się 401 `invalid-token` albo 403 `account-disabled`, aplikacja kończy sesję: czyści Keychain/Keystore i pamięć (access, dane klientów), wraca na ekran logowania z komunikatem „sesja wygasła, zaloguj się ponownie” i na ile to możliwe bez ważnego JWT czyści lokalną rejestrację Voice (`voice.unregister` z ostatnim znanym tokenem Voice, jeśli jeszcze ważny — TTL 3600 s; w przeciwnym razie tylko stan lokalny i wyłączenie obsługi pushy). Zdalnego `DELETE` urządzenia i `/logout` nie da się wykonać bez ważnego access, dlatego **serwer jest źródłem prawdy**: urządzenie z martwą rodziną refresh jest nieważne (ADR-18), więc telefon przestaje być celem dzwonienia nawet wtedy, gdy lokalne wyrejestrowanie się nie powiodło. Błąd sieci lub 5xx przy refresh nie kończy sesji (R36-10). Czy `voice.unregister` działa bez świeżego tokenu — do sprawdzenia w MOB-001.
+
 ---
 
 ## 5. Model danych
 
-Numery migracji nadać w dniu realizacji (dziś ostatnia: V157). Każde powiązanie = nowa, opisowa kolumna.
+Numery migracji nadać w dniu realizacji (stan `develop` f12c0010, 2026-12-20: ostatnia V166, następna V167; przed nadaniem numeru sprawdzić `origin/develop`, bo inne gałęzie dokładają migracje). Każde powiązanie = nowa, opisowa kolumna.
 
 ```
 agent_mobile_device                      -- nowa, tenant-scoped
@@ -187,20 +209,18 @@ agent_mobile_device                      -- nowa, tenant-scoped
   tenant_id            uuid NOT NULL FK tenant
   user_id              uuid NOT NULL FK app_user
   installation_id      uuid NOT NULL
-  platform             varchar CHECK (IN 'IOS','ANDROID')
-  push_environment     varchar CHECK (IN 'SANDBOX','PRODUCTION')
+  platform             varchar NOT NULL CHECK (IN 'ANDROID')   -- w v1 jedna wartość; iOS dołoży osobna migracja (§18)
   voice_identity       varchar NOT NULL
-  auth_session_id      uuid              -- rodzina refresh tokenów (claim sid)
+  auth_session_id      uuid              -- rodzina refresh tokenów (claim sid); ważność urządzenia wymaga żywej rodziny (ADR-18)
   app_version, os_version, device_model
   registered_at, last_seen_at, revoked_at, revoke_reason
   UNIQUE (tenant_id, installation_id, user_id)
   UNIQUE (tenant_id, user_id) WHERE revoked_at IS NULL
-  RLS: ENABLE + FORCE, USING + WITH CHECK na app.current_tenant_id (wzór V157)
+  RLS: ENABLE + FORCE, USING + WITH CHECK na app.current_tenant_id (wzór: V157 `tenant_voicebot_config`; testy RLS rolą bez `BYPASSRLS`, patrz R36-12)
 
 app_user                 + voice_endpoint varchar NOT NULL DEFAULT 'WEB' CHECK (IN 'WEB','MOBILE')
                          + voice_endpoint_changed_at timestamptz
-tenant_twilio_config     + push_credential_sid_apn, push_credential_sid_apn_sandbox,
-                           push_credential_sid_fcm, push_credentials_provisioned_at
+tenant_twilio_config     + push_credential_sid_fcm, push_credentials_provisioned_at
 campaign_contact         + preview_reserved_agent_id uuid, preview_reserved_until timestamptz
                            (NIE używać dialing_agent_id; bramka AgentGate i reapery muszą je uwzględnić)
 campaign_record_skip     -- nowa, RLS: tenant_id, campaign_id, record_id, agent_id, reason, skipped_at
@@ -224,7 +244,6 @@ Stan dzwonienia nogi agenta: sesja połączenia w Redis (obok `agentCallSid`). R
 ```
 mobile/                     # własny package.json i lockfile (jak frontend/, bez workspaces)
   app.config.ts             # config plugin Twilio, warianty dev / staging / prod
-  eas.json
   src/
     app/                    # ekrany i nawigacja (expo-router)
     features/{auth,status,calls,customers,outbound,disposition}/
@@ -238,46 +257,60 @@ Logika SDK za interfejsem `VoiceClient` (mockowalna). Modele TS na start kopiowa
 ### 6.2 Build i środowisko (developer na Linux)
 
 - **Android:** lokalnie (Android Studio/SDK, JDK wymagany przez Gradle — inny niż JDK 25 backendu), fizyczny telefon do push.
-- **iOS:** build **wymaga macOS**. Rekomendacja: EAS Build (chmurowy macOS) z dev build instalowanym na iPhonie; Metro działa na Linuksie. Alternatywa: runner `macos-latest` w GitHub Actions. Debugowanie natywne (CallKit, PushKit) praktycznie wymaga dostępu do Maca z Xcode — zapewnić przynajmniej na spike i stabilizację (Q-8).
+- **iOS:** poza v1 (§18).
 - Telefon musi widzieć backend i Twilio musi widzieć webhooki: publiczny HTTPS (ngrok/staging).
 
 ### 6.3 CI
 
-W `ci.yml` job `mobile` z filtrem ścieżek `mobile/**`: `npm ci`, lint, `tsc --noEmit`, Jest, `expo-doctor` na ubuntu; build Android (APK) na ubuntu dla PR; build iOS i wydania przez EAS / macOS uruchamiane ręcznie lub tagiem (koszt). Sekrety podpisywania w EAS / GitHub Secrets.
+W `ci.yml` job `mobile` z filtrem ścieżek `mobile/**`: `npm ci`, lint, `tsc --noEmit`, Jest, `expo-doctor` na ubuntu; build Android (APK) na ubuntu dla PR; wydania (AAB podpisany) ręcznie lub tagiem na ubuntu. Keystore i sekrety podpisywania w GitHub Secrets, nigdy w repozytorium.
 
 ### 6.4 Testy
 
 - **Backend (najważniejsze):** integracyjne (Testcontainers) dla ring-first i tabeli zdarzeń z ADR-17, presence mobilnej, przełączania kanału, ofert dialera, skip, izolacji tenantów dla nowych tabel; wyścigi: podwójne odebranie, rozłączenie klienta w trakcie dzwonienia, callback executor vs „zadzwoń teraz”. Rozszerzyć `MockTelephonyAdapter` o zdarzenia nogi agenta. Regresja ścieżki WEB.
 - **Aplikacja:** Jest + React Native Testing Library (auth/refresh, maszyna stanów połączenia z mockiem `VoiceClient`, dyspozycja).
 - **E2E:** Maestro na emulatorze Android (bez prawdziwego push).
-- **Ręczna macierz na urządzeniach (bramka wydania):** iOS i Android × {pierwszy plan, tło, ubita aplikacja, zablokowany ekran, po restarcie telefonu} × {Wi-Fi, LTE, zmiana sieci, Bluetooth, trwająca rozmowa GSM, tryb Focus/DND, oszczędzanie baterii (Xiaomi/Samsung)}.
+- **Ręczna macierz na urządzeniach (bramka wydania):** Android (co najmniej aktualna wersja systemu na Pixelu/Samsungu i telefon producenta z agresywnym oszczędzaniem baterii) × {pierwszy plan, tło, aplikacja zamknięta przesunięciem z listy ostatnich, po „Wymuś zatrzymanie”, zablokowany ekran, ekran wyłączony > 30 min (Doze), po restarcie telefonu} × {Wi-Fi, LTE, zmiana sieci, Bluetooth, trwająca rozmowa GSM, tryb Nie przeszkadzać, oszczędzanie baterii producenta}.
 
 ---
 
 ## 7. Graf zależności
 
+Zależności wynikają z pól „Zależy od” w ticketach (stan 2026-12-20). Bramką jest MOB-003 (go/no-go po W0); W5 i W6 są wzajemnie niezależne.
+
 ```
-W0 spike (bramka go/no-go)
- └─► W1 baza + urządzenia + sesja
-       ├─► W2 telefonia mobilna (backend) ──► W4 połączenia w aplikacji
-       ├─► W3 aplikacja: fundament ──────────► W4
-       └─► W5 akcje wychodzące (BE + aplikacja, po W3 i W4)
-                 └─► W6 SMS i e-mail (BE częściowo równolegle od W1)
-                       └─► W7 stabilizacja i publikacja
+Bez zależności od spike'u (start przygotowawczy 2026-12-20): BE-363, BE-370, BE-371
+Zrobione: DB-124, BE-347, FE-200 (MFA), BE-361 (własność połączeń), BE-373, BE-375
+
+W0: MOB-001 + BE-348 ─► BE-349 ─► MOB-002 ─► MOB-003 (bramka go/no-go)
+                                                  │
+        ┌─────────────────────────────────────────┼───────────────────────────┐
+        ▼                                         ▼                           ▼
+ W1 DB-125/126 ─► BE-350..354               W3 MOB-004 ─► MOB-005, MOB-006   DB-127 (W5), DB-128 (W6)
+        │             (BE-354 ─► MOB-006)         │
+        ▼                                         │   MOB-007 czeka też na BE-358 (W2)
+ W2 BE-355..362, FE-201/202 ──────────────────────┤   MOB-008 czeka na BE-363
+        │                                         ▼
+        └────────────────────────────────► W4 MOB-010 (BE-352/353), MOB-011 (BE-356/357),
+                                             MOB-012, MOB-013 (BE-360), MOB-014 (BE-362)
+
+W5: BE-364/367 (po DB-127) niezależnie od W4; BE-365/366 po BE-360 (W2) i BE-358;
+    MOB-015/016 po MOB-013 (W4)
+W6: BE-368/369, FE-203 (po DB-128); MOB-017 po MOB-008 (W3), BE-368, BE-370 ✅, BE-391 — bez zależności od W5
+W7: MOB-018 (po MOB-009, MOB-013, BE-371); MOB-019 po MOB-014..018; MOB-020 po MOB-019 i BE-372
 ```
 
 ## 8. Fale wdrożenia
 
 | Fala | Zawartość | Agenci | Kryterium wyjścia |
 |---|---|---|---|
-| **W0 — spike** | minimalna aplikacja Expo + SDK; ring-first z REST na `client:` do ubitej aplikacji na obu platformach; zakładanie Push Credential przez API; Origin WS; zachowanie CallKit przy auto-akceptacji; odrzucenie/no-answer callbacki | backend + mobile | telefon dzwoni w tle i przy blokadzie na iOS i Android; potwierdzone ADR-17/19/20 |
+| **W0 — spike** | minimalna aplikacja Expo + SDK; ring-first z REST na `client:` do zamkniętej aplikacji na Androidzie; zakładanie Push Credential FCM przez API; Origin WS; zachowanie auto-akceptacji nogi na pierwszym planie; odrzucenie/no-answer callbacki; pełnoekranowe powiadomienie na aktualnym Androidzie | backend + mobile | telefon dzwoni w tle i przy blokadzie na aktualnym Androidzie i na telefonie producenta z agresywnym oszczędzaniem baterii (także po Doze); potwierdzone ADR-17/19/20 |
 | **W1 — podstawy** | egzekwowanie MFA; `agent_mobile_device`, `voice_endpoint`, kolumny Twilio; rejestracja urządzeń, provisioning poświadczeń, token mobilny | db-schema-architect, backend | testy izolacji i unieważniania zielone |
 | **W2 — telefonia** | resolver adresów; ring-first + callbacki; monitor przydziałów; presence i routing mobilny; serwerowe `BUSY`/`AFTER_CONTACT`; bramka i `customerId` w outbound; baner w web | backend, angular | pełny cykl na mocku; ścieżka WEB bez regresji |
 | **W3 — aplikacja: fundament** | szkielet, CI, i18n, logowanie/MFA, status, WS, dyspozycja, wyszukiwarka i karta klienta | mobile, ui | działa na emulatorze przeciw staging |
 | **W4 — połączenia** | rejestracja push, przychodzące, ekran rozmowy, outbound z karty klienta, odtwarzanie stanu | mobile, backend | macierz urządzeń dla rozmów |
 | **W5 — wychodzące** | MANUAL dzwoń/pomiń, oferty PROGRESSIVE, callbacki „zadzwoń teraz”, przypomnienia lokalne | db, backend, mobile | testy wyścigów dialera |
 | **W6 — SMS i e-mail** | model i API SMS, RODO/retencja, e-mail powiązany z klientem, ekrany | db, backend, mobile, angular (historia w web) | SMS dostarczony, widoczny w historii |
-| **W7 — wydanie** | dostępność, crash reporting bez PII, `min version`, sklepy, TestFlight / closed testing, dokumentacja | wszyscy | akceptacja w obu sklepach |
+| **W7 — wydanie** | dostępność, crash reporting bez PII, `min version`, Google Play (closed testing → wydanie), dokumentacja | wszyscy | akceptacja w Google Play |
 
 Pierwsze wydanie = W0–W7 (przychodzące w tle są w nim obowiązkowo). Jeśli trzeba wydać wcześniej, kandydatem do drugiego wydania jest tylko W6 lub część „progressive” z W5 — decyzja właściciela.
 
@@ -287,46 +320,68 @@ Pierwsze wydanie = W0–W7 (przychodzące w tle są w nim obowiązkowo). Jeśli 
 
 | ID | Ryzyko | Wpływ | Mitygacja |
 |---|---|---|---|
-| R36-01 | Push nie dochodzi / opóźniony (Doze, producenci Androida, Focus) | krytyczny | spike; no-answer → re-kolejkowanie + `BREAK`; instrukcja dla agentów; metryka czasu do `ringing` |
+| R36-01 | Push nie dochodzi / opóźniony (Doze, tryby oszczędzania baterii producentów, „Wymuś zatrzymanie”) | krytyczny | spike; no-answer → re-kolejkowanie + `BREAK`; instrukcja dla agentów; metryka czasu do `ringing` |
 | R36-02 | Zmiana w ścieżce głosowej psuje agentów web (mocno testowany adapter) | krytyczny | gałąź tylko dla `MOBILE`, flaga per tenant, testy regresji |
 | R36-03 | Własne konta Twilio tenantów bez poświadczeń lub z innym regionem | wysoki | provisioning automatyczny + status w panelu admina |
-| R36-04 | Wygaśnięcie certyfikatu VoIP / klucza APNs | wysoki (cisza u wszystkich) | monitoring daty, procedura aktualizacji poświadczeń |
-| R36-05 | Zgubiony telefon z dostępem do danych klientów | wysoki | krótki access, zdalne unieważnienie, brak trwałego cache PII, egzekwowane MFA |
-| R36-06 | Dane klienta na ekranie blokady i w payloadzie push (Twilio, Apple, Google) | średni (RODO) | domyślnie nazwa kolejki + zamaskowany numer (Q-4) |
-| R36-07 | Odrzucenie przez sklepy (uprawnienia, brak konta demo) | średni | §10, tenant demonstracyjny, deklaracje od razu |
+| R36-04 | ~~Wygaśnięcie certyfikatu VoIP / klucza APNs~~ — odłożone z iOS (§18); dla Androida klucz FCM (service account) według założenia nie wygasa sam (do potwierdzenia w BE-348), rotacja = aktualizacja poświadczenia (BE-351) | — | — |
+| R36-05 | Zgubiony telefon z dostępem do danych klientów | wysoki | krótki access, zdalne unieważnienie (także przy zmianie klucza JWT), brak trwałego cache PII, MFA egzekwowane serwerowo (BE-347 ✅) dla kont z włączonym MFA; wymóg MFA dla wszystkich agentów mobilnych: Q-15 |
+| R36-06 | Dane klienta na ekranie blokady i w payloadzie push (Twilio, Google) | średni (RODO) | domyślnie nazwa kolejki + zamaskowany numer (Q-4) |
+| R36-07 | Odrzucenie przez Google Play (deklaracje uprawnień, brak konta demo) | średni | §10, tenant demonstracyjny, deklaracje od razu |
 | R36-08 | Aktualizacje Expo/RN przed SDK Twilio | średni | przypięte wersje, aktualizacja tylko w obrębie macierzy SDK |
 | R36-09 | Utrata sieci / przełączenie LTE w rozmowie | średni | zdarzenia `reconnecting` SDK w UI; konferencja `endConferenceOnExit` — sprawdzić, co dzieje się z klientem po zerwaniu nogi agenta |
-| R36-10 | Rotacja refresh tokenu przerwana przy słabej sieci → wylogowanie w tle | średni | pojedynczy lot, ponowienia; ewentualnie okno łaski po stronie serwera |
+| R36-10 | Rotacja refresh tokenu przerwana przy słabej sieci → wylogowanie w tle | średni | pojedynczy lot, ponowienia; tylko 401/403 z `refresh` kończy sesję, błąd sieci i 5xx nie; ewentualnie okno łaski po stronie serwera |
 | R36-11 | SMS: koszty, rejestracja nadawcy, nadużycia | średni | limity per tenant/agent, zgoda z `GDPR_CONSENT`, audit log |
+| R36-12 | Staging/prod na roli bazy bez superusera i bez `BYPASSRLS` (np. `cc_app` z `DEPLOYMENT.md` §18.1): żądania z ważnym tokenem dostają 401, bo odczyt `app_user` w `JwtAuthFilter` nie ma kontekstu tenanta (**BE-387**, ⬜). Dotyczy też logowania i `refresh` aplikacji | krytyczny dla stagingu pod rolą ograniczoną | do czasu BE-387 staging i prod na roli z uprawnieniem do obejścia RLS (jak compose) albo BE-387 przed W3; nowe tabele (DB-125/127/128) testować także rolą bez `BYPASSRLS` |
+| R36-14 | Deklaracja `USE_FULL_SCREEN_INTENT` niezatwierdzona (domyślnie przyznawane tylko aplikacjom o podstawowej funkcji połączeń lub alarmu; dotyczy aplikacji celujących w Androida 14+) → brak pełnoekranowego powiadomienia na ekranie blokady | wysoki | zmierzyć w W0 na aktualnym Androidzie (`canUseFullScreenIntent`, zachowanie przy odmowie); deklaracja w W7; plan B: powiadomienie heads-up + instrukcja dla agenta |
+| R36-15 | Konto organizacji Google Play wymaga numeru D-U-N-S (do ok. 30 dni) i zgodności nazwy i adresu z profilem płatności | średni (blokuje W7) | złożyć wniosek o D-U-N-S od razu (§11), nie czekać na W7 |
+| R36-13 | Zmiana klucza JWT (rotacja, awaria, przywrócenie z backupu bez klucza) wylogowuje wszystkie telefony naraz (BE-385) | średni | procedura wdrożeniowa uprzedza agentów; aplikacja kończy sesję czytelnie (ADR-22); ta sama para kluczy na wszystkich instancjach; kopia pary poza serwerem |
 
 ---
 
-## 10. Wymagania sklepów
+## 10. Wymagania Google Play i dystrybucja (Android)
 
-- **Apple:** tryby tła `voip`, `audio`; Push Notifications; opis użycia mikrofonu; każdy push VoIP zgłasza CallKit (robi SDK — nie wysyłać własnych pushy VoIP); polityka prywatności i etykiety prywatności; konto demo i opis, jak recenzent wywoła połączenie; CallKit niedozwolony w sklepie chińskim (wyłączyć ten rynek).
-- **Google Play:** deklaracja `USE_FULL_SCREEN_INTENT` (domyślnie przyznawane tylko aplikacjom, których główną funkcją są połączenia lub alarmy); deklaracja foreground service `microphone`; `POST_NOTIFICATIONS`, `RECORD_AUDIO`, `BLUETOOTH_CONNECT`; Data safety; aktualny wymagany `targetSdk` (sprawdzić w Play Console w dniu wydania).
-- Aplikacja nie zakłada kont, więc nie ma obowiązku usuwania konta w aplikacji; link do polityki i kontakt do administratora organizacji — tak.
-- Dystrybucja: publiczna, unlisted lub Apple Business Manager / Managed Google Play (Q-1).
+Źródła (dostęp 2026-12-20) w §16. Wymagania Apple: §18.
+
+**Wymagania aplikacji:** deklaracja `USE_FULL_SCREEN_INTENT` w Play Console (App content); domyślnie przyznawane tylko aplikacjom, których podstawową funkcją są połączenia lub alarm (dotyczy aplikacji celujących w Androida 14+), pozostałe muszą poprosić użytkownika o zgodę i zadziałać bez niej; deklaracja foreground service `microphone`; `POST_NOTIFICATIONS`, `RECORD_AUDIO`, `BLUETOOTH_CONNECT`; Data safety; polityka prywatności (URL); aktualny wymagany `targetSdk` (sprawdzić w Play Console w dniu wydania); konto demo i opis, jak recenzent wywoła połączenie. Aplikacja nie zakłada kont, więc nie ma obowiązku usuwania konta w aplikacji; link do polityki i kontakt do administratora organizacji — tak.
+
+**Opcje dystrybucji:**
+
+| Opcja | Wymagania | Ograniczenia | Do czego |
+|---|---|---|---|
+| A. APK poza sklepem (ADB / pobranie) | bez konta Play; dev build z Linuksa | od 2026-09-30 weryfikacja deweloperów dla certyfikowanych urządzeń, na start w Indonezji, Singapurze i Tajlandii (blog Google wymienia też Brazylię), **globalnie w 2027**: deweloper musi zweryfikować tożsamość i zarejestrować aplikację; konto pełne (opłata 25 USD; organizacja podaje D-U-N-S) albo „limited distribution” (bez opłaty, do 50 urządzeń, bez dokumentu tożsamości); bez rejestracji instalacja tylko „advanced flow”; ADB działa nadal; urządzenia zarządzane przez przedsiębiorstwo nie wymagają weryfikacji. Brak automatycznych aktualizacji | W0–W6: zespół i pilotaż do 50 urządzeń |
+| B. Zamknięte testy w Google Play | konto Play Console (jednorazowa opłata; organizacja: D-U-N-S); lista testerów | konta osobiste założone po 2023-11-13 muszą przed produkcją przeprowadzić test z min. 12 testerami przez 14 dni ciągłych (strona pomocy nie podaje tego dla kont organizacji) | pilotaż z pierwszymi klientami, bramka W7 |
+| C. Prywatna aplikacja przez Managed Google Play | konto Play Console; **każdy klient** musi używać Managed Google Play i podać Organization ID (do 1000 organizacji na aplikację); publikacja z Play Console albo Custom App Publishing API (szybka weryfikacja, aplikacja nigdy nie stanie się publiczna) | wymóg po stronie klienta (EMM/zarządzane urządzenia); źródła rozbieżne co do formatu AAB/APK — sprawdzić przed budową | klient korporacyjny, który tego żąda |
+| D. Publiczna w Google Play z logowaniem B2B | konto organizacji: D-U-N-S (bezpłatny, do ok. 30 dni; nazwa i adres w profilu płatności zgodne z Dun & Bradstreet), pełna recenzja, deklaracje z góry | aplikacja widoczna publicznie, bezużyteczna bez konta tenanta | docelowo |
+
+**Wymagane od W0 vs dopiero do W7:** do W0 wystarczy opcja A (nic poza Firebase i urządzeniami, §11); konto Play, D-U-N-S i materiały sklepu są potrzebne dopiero do W7, ale D-U-N-S ma kilkutygodniowy czas oczekiwania (R36-15).
 
 ---
 
-## 11. Co musi dostarczyć właściciel
+## 11. Co musi dostarczyć właściciel (v1: Android)
 
-1. Apple Developer Program — konto **organizacji** (wymaga numeru D-U-N-S), dostęp do App Store Connect.
-2. Bundle ID / package name, nazwa, ikona, teksty i zrzuty do sklepów, polityka prywatności (URL), kontakt supportu.
-3. Certyfikat **VoIP Services** (APNs) do Push Credential; dostęp do zarządzania certyfikatami i profilami provisioning.
-4. Konto Google Play Console (organizacja) i projekt Firebase (`google-services.json`, klucz service account FCM v1).
-5. Konto Expo/EAS (płatny plan wg potrzeb) lub zgoda na minuty macOS w GitHub Actions.
-6. Urządzenia testowe: min. 1 fizyczny iPhone (UDID) i 2 telefony Android (w tym jeden producenta z agresywnym oszczędzaniem baterii); najlepiej dostęp do Maca.
-7. Testowe konto Twilio (z numerem z Voice i SMS), najlepiej osobne od produkcji; nadawca SMS dla rynków docelowych.
-8. Publiczne środowisko staging z HTTPS i tenant demonstracyjny dla recenzentów.
-9. Decyzje z §14.
+**Do startu W0 (spike):**
+1. ✅ Nazwa pakietu aplikacji: `com.kmncontactcenter.agent.dev` dla buildów deweloperskich i spike'u (właściciel, 2026-12-20). Nazwa produkcyjna do potwierdzenia przed publikacją (propozycja: `com.kmncontactcenter.agent`; po publikacji nie do zmiany).
+2. Projekt Firebase (konto Google): `google-services.json` aplikacji oraz klucz service account FCM v1 do Push Credential Twilio (BE-348). Klucz tylko w secret store / env, nigdy w repozytorium.
+3. Urządzenia testowe: co najmniej 2 fizyczne telefony Android — jeden na aktualnej wersji systemu (Pixel lub Samsung), drugi producenta z agresywnym oszczędzaniem baterii (Xiaomi, Oppo, Huawei lub Samsung ze „Zoptymalizowanym użyciem baterii”). Emulator nie zastępuje ich w testach push i oszczędzania baterii.
+4. ✅ Testowe konto Twilio: obecne konto i numer właściciela, używane tylko do testów (2026-12-20); subkonto niepotrzebne. SMS dopiero od W6.
+5. Publiczny HTTPS dla telefonu i webhooków Twilio (ngrok lub staging) **z własnymi sekretami** — środowisko dostępne z internetu nie może używać klucza JWT z repozytorium (szczegóły niżej).
+6. Maszyna deweloperska: Linux, Android Studio/SDK, JDK dla Gradle (inny niż JDK 25 backendu). Bez Maca, bez EAS, bez konta Apple.
+
+**Zacząć wcześniej, potrzebne do W7:**
+7. Numer D-U-N-S organizacji i konto organizacji Google Play Console (R36-15; Q-1).
+8. Polityka prywatności (URL), kontakt supportu, ikona, teksty i zrzuty, tenant demonstracyjny z kontem dla recenzenta, testerzy zamkniętych testów (konta Google).
+9. Decyzje z §14 (Q-1 przed zakładaniem konta Play; Q-2, Q-4 przed MOB-011).
+
+**Środowisko stagingu i prod:** staging i prod mają własne sekrety, osobne od local-demo** (backend odmawia startu na profilu `prod` z wartościami domyślnymi; opis i polecenia: `DEPLOYMENT.md` sekcja 8, `MIGRACJA-PROD-JAVA25.md`):
+   - własna para RSA podpisu JWT (PKCS#8): `JWT_PRIVATE_KEY_LOCATION` i `JWT_PUBLIC_KEY_LOCATION` (pliki spoza repozytorium i obrazu) albo `JWT_PRIVATE_KEY_VALUE` / `JWT_PUBLIC_KEY_VALUE`; ta sama para na wszystkich instancjach, kopia poza serwerem (BE-385); flagi `APP_JWT_ALLOW_REPOSITORY_KEY` nie ustawiać (istnieje tylko w `docker-compose.local-demo.yml`); środowisko dostępne z telefonu przez internet nie może używać klucza z repozytorium;
+   - `TELEPHONY_WEBHOOK_SECRET` (min. 32 znaki, ta sama wartość u nadawcy zdarzeń; BE-386), `APP_ENCRYPTION_SECRET` (BE-375), `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` (BE-382), `WEBSOCKET_HMAC_SECRET`, własne `S3_ACCESS_KEY` / `S3_SECRET_KEY` (BE-388 ⬜: strażnik startu jeszcze nie istnieje, domyślne `minioadmin` nie zatrzymuje startu);
+   - rola bazy zgodna z R36-12 (BE-387).
 
 ---
 
 ## 12. Kryteria akceptacji epica
 
-- Ubita aplikacja i zablokowany ekran (iOS i Android): połączenie z kolejki dzwoni, odebranie daje dwukierunkowe audio, kontakt i status agenta są poprawne.
+- Zamknięta aplikacja i zablokowany ekran (Android: aktualna wersja systemu oraz telefon producenta z agresywnym oszczędzaniem baterii): połączenie z kolejki dzwoni, odebranie daje dwukierunkowe audio, kontakt i status agenta są poprawne. Wyjątek do opisania w instrukcji dla agentów: po ręcznym „Wymuś zatrzymanie” Android nie dostarcza FCM do ponownego otwarcia aplikacji (do potwierdzenia w W0).
 - Nieodebrane połączenie wraca do kolejki i trafia do innego agenta.
 - Uśpiona aplikacja nie przełącza agenta na `OFFLINE` przed limitem z ADR-19; logout i unieważnienie sesji natychmiast wyłączają dzwonienie.
 - Web i mobile jednocześnie: dzwoni wyłącznie aktywny kanał.
@@ -348,32 +403,44 @@ cd mobile && npm run lint && npx tsc --noEmit && npm test && npx expo-doctor   #
 
 | ID | Pytanie | Propozycja domyślna |
 |---|---|---|
-| Q-1 | Dystrybucja: publiczna, unlisted, czy prywatna (ABM / Managed Play)? | unlisted / publiczna z logowaniem B2B |
-| Q-2 | Android: wystarczy mechanizm SDK (powiadomienie + foreground service), czy wymagany `ConnectionService` (integracja z systemowym dialerem, moduł natywny)? | mechanizm SDK |
-| Q-3 | TTL sesji mobilnej (dziś 7 dni = cotygodniowe logowanie)? | 30 dni z bezczynnością, unieważnialne |
+| Q-1 | Dystrybucja Androida (§10): A APK poza sklepem, B zamknięte testy, C prywatna przez Managed Google Play, D publiczna z logowaniem B2B. **Rekomendacja:** konto **organizacji** Google Play (D-U-N-S zacząć od razu); pilotaż jako zamknięte testy (B); wydanie publiczne z logowaniem B2B (D); Managed Google Play (C) tylko dla klienta, który tego wymaga; APK (A) wyłącznie dla zespołu i pilotażu do 50 urządzeń (przy globalnej weryfikacji deweloperów w 2027 wymaga rejestracji). Czy firma ma numer D-U-N-S? | B → D, konto organizacji |
+| Q-2 | Android: wystarczy mechanizm SDK (powiadomienie pełnoekranowe + foreground service), czy wymagany `ConnectionService` (integracja z systemowym dialerem, moduł natywny)? Rozstrzyga się po W0 (zachowanie na aktualnym Androidzie i u producenta z oszczędzaniem baterii) | mechanizm SDK |
+| Q-3 | TTL sesji mobilnej (dziś 7 dni **bezczynności**, przesuwne przy każdej rotacji refresh)? | 30 dni bezczynności, unieważnialne |
 | Q-4 | Co widać na ekranie blokady: imię i nazwisko klienta, numer, kolejka? | kolejka + zamaskowany numer |
-| Q-5 | Czy oferty progressive i callbacki mają powiadamiać aplikację w tle (wymaga własnego push i kluczy APNs/FCM w backendzie)? | nie w MVP |
+| Q-5 | Czy oferty progressive i callbacki mają powiadamiać aplikację w tle (wymaga własnego push i klucza FCM w backendzie)? | nie w MVP |
 | Q-6 | Czy dzwoń/pomiń w PROGRESSIVE ma dotyczyć także agentów web? | nie, tylko mobile |
-| Q-7 | Czy akceptowalne jest umieszczanie poświadczeń push platformy w kontach Twilio należących do tenantów? | tak, po weryfikacji, że klucza nie da się odczytać |
-| Q-8 | Jest dostęp do Maca? EAS (płatne) czy GitHub macOS? | EAS + wypożyczony Mac na spike |
+| Q-7 | Czy akceptowalne jest umieszczanie poświadczenia FCM platformy w kontach Twilio należących do tenantów? | tak, po weryfikacji, że klucza nie da się odczytać |
+| Q-8 | ~~Dostęp do Maca / EAS~~ — **zamknięte 2026-12-20**: iOS poza v1; build Androida lokalnie i na ubuntu CI (bez EAS i Maca). Wraca przy iOS (§18) | — |
 | Q-9 | Pomiń: czy wymagany powód, limit, kiedy rekord wraca (i czy liczy się jako próba)? | powód z listy; wraca po 60 min do innych agentów; nie liczy się |
 | Q-10 | SMS: rynki, nadawca (numer czy alfanumeryczny), wymagana zgoda, szablony, odpowiedzi klientów? | numer tenanta, tylko wychodzące, wymagana zgoda |
-| Q-11 | Czy naprawa egzekwowania MFA idzie jako pilny ticket poza epikiem? | tak, pilnie |
+| Q-11 | ~~Czy naprawa egzekwowania MFA idzie jako pilny ticket poza epikiem?~~ **Zamknięte 2026-12-16:** DB-124, BE-347, FE-200 ✅ (potem BE-373, BE-375, FE-204) | — |
 | Q-12 | Czy agent mobilny ma dostawać e-maile/czaty (dziś: nie)? | nie |
 | Q-13 | Po jakim czasie milczenia agent mobilny przechodzi na `OFFLINE`? | 8 h |
-| Q-14 | Minimalne wersje iOS/Android i czy wymagane MDM / blokada zrzutów ekranu? | wg minimum Expo/SDK; bez MDM |
+| Q-14 | Minimalna wersja Androida (SDK Twilio wymaga `minSdk` 24) i czy wymagane MDM / blokada zrzutów ekranu? | wg minimum Expo/SDK; bez MDM |
+| Q-15 | Czy MFA ma być obowiązkowe dla agentów korzystających z aplikacji mobilnej? Dziś MFA jest opcjonalne per użytkownik (włącza je sam użytkownik w web, FE-204; administrator może je tylko zresetować, BE-373); serwer egzekwuje je tylko dla kont, które je mają. Obowiązek wymagałby polityki per tenant/rola i ekranu włączenia MFA w aplikacji | nie w MVP; administrator włącza MFA agentom w web |
 
 ## 15. Następny krok
 
-W0 (spike) przed rozpisaniem szczegółowych ticketów W2 i W4; równolegle właściciel zakłada konta z §11. Potem tickety w TASKS-*.md i ticket bezpieczeństwa (MFA).
+Tickety W0–W7 są rozpisane (§17), zakres v1 = Android. Stan 2026-12-20:
 
-## 16. Źródła (dostęp 2026-12-12)
+1. **✅ Część przygotowawcza (2026-12-20):** BE-363, BE-370, BE-371 na `feature/epic36-mobile-prep`; nie zależą od spike'u ani od platformy.
+2. **Następne: W0 (spike, tylko Android).** MOB-001 i BE-348 mogą ruszyć równolegle, gdy właściciel dostarczy pkt 1–6 z §11 (nazwa pakietu, Firebase, 2 telefony, konto Twilio, HTTPS z własnymi sekretami); potem BE-349, MOB-002 i bramka MOB-003 (doprecyzowuje tickety W2 i W4: ADR-17/20/21).
+3. Równolegle właściciel odpowiada na Q-1 i składa wniosek o D-U-N-S (pkt 7 z §11), bo to najdłuższy czas oczekiwania w epiku.
+4. Reszta epica (W1+) po zakończeniu EPIC-35 i bramce MOB-003.
+
+## 16. Źródła (dostęp 2026-12-12; wpisy Google z 2026-12-20)
 
 - https://github.com/twilio/twilio-voice-react-native (README, CHANGELOG, docs/getting-started-ios.md, getting-started-android-kotlin.md) oraz zawartość paczki npm 1.8.2
 - https://www.twilio.com/docs/iam/access-tokens
 - https://www.twilio.com/docs/voice/sdks/mobile-best-practices
 - https://www.twilio.com/docs/notify/api/credential-resource
 - https://github.com/twilio/voice-quickstart-android
+- https://support.google.com/googleplay/android-developer/answer/13628312 (konto organizacji, D-U-N-S)
+- https://support.google.com/googleplay/android-developer/answer/14151465 (zamknięte testy: 12 testerów, 14 dni, konta osobiste)
+- https://support.google.com/android-developer-console/answer/16561738 (weryfikacja deweloperów Android, terminy, konta full / limited)
+- https://android-developers.googleblog.com/2026/03/android-developer-verification-rolling-out-to-all-developers.html (harmonogram weryfikacji)
+- https://support.google.com/googleplay/work/answer/6145139 i https://developers.google.com/android/work/play/custom-app-api/publish (prywatne aplikacje, Managed Google Play)
+- https://support.google.com/googleplay/android-developer/answer/16965181 (`USE_FULL_SCREEN_INTENT`)
 - https://support.google.com/googleplay/android-developer/answer/16965181
 
 ## 17. Tickety wg fal (dopisane 2026-12-12)
@@ -382,17 +449,40 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 
 | Fala | Zawartość | Tickety |
 |---|---|---|
-| P0 | Pilne: egzekwowanie MFA (poza falami) | DB-124, BE-347, FE-200 |
+| P0 | Pilne: egzekwowanie MFA (poza falami) — **zrobione 2026-12-16**; kontynuacja: BE-373, BE-375, FE-204, FE-205 ✅ | DB-124 ✅, BE-347 ✅, FE-200 ✅ |
 | W0 | Spike, bramka go/no-go | MOB-001, BE-348, BE-349, MOB-002, MOB-003 |
 | W1 | Baza, urządzenia, sesja, kanał | DB-125, DB-126, BE-350, BE-351, BE-352, BE-353, BE-354 |
-| W2 | Telefonia mobilna (backend + web) | BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361, BE-362, FE-201, FE-202 |
+| W2 | Telefonia mobilna (backend + web) | BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, FE-201, FE-202 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
 | W4 | Połączenia w aplikacji | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014 |
 | W5 | Akcje wychodzące | DB-127, BE-364, BE-365, BE-366, BE-367, MOB-015, MOB-016 |
-| W6 | SMS i e-mail | DB-128, BE-368, BE-369, BE-370, FE-203, MOB-017 |
+| W6 | SMS i e-mail | DB-128, BE-368, BE-369, BE-370 ✅, BE-391, FE-203, MOB-017 |
 | W7 | Stabilizacja i publikacja | BE-371, BE-372, MOB-018, MOB-019, MOB-020 |
 
 Korekty względem treści planu (szczegóły w ticketach):
-- Egzekwowanie MFA wyjęte z W1 do pilnych ticketów (§14 pyt. 11). Web dziś pomija krok TOTP (FE-200), więc zdanie z §2.1 „MFA egzekwuje tylko frontend” jest nieaktualne: nie egzekwuje go żadna warstwa.
-- `GET /api/customers/{id}` nie dopuszcza roli `AGENT` (§3 oznacza jako ✅) — BE-363.
+- Egzekwowanie MFA wyjęte z W1 do pilnych ticketów (§14 pyt. 11) i **zrobione** (2026-12-16); pierwotne zdanie z §2.1 o luce zostało zastąpione opisem kontraktu.
+- `GET /api/customers/{id}` nie dopuszcza roli `AGENT` (pierwotnie §3 oznaczał jako ✅) — BE-363.
 - Flaga per tenant z R36-02 nie występuje w modelu §5 — dodana w DB-125, obsługa w BE-351 i FE-202.
+- Stan 2026-12-20: BE-363, BE-370, BE-371 ✅ na `feature/epic36-mobile-prep`; z review nowy BE-391 (idempotencja e-maila, W6, przed MOB-017) i poza epikiem BE-392 (RODO).
+- BE-361 ✅ (2026-12-16): kontrola własności połączenia (`CallAccessGuard`).
+- **Decyzja 2026-12-20 (v1 = Android):** liczba ticketów epica bez zmian — **52 w v1** (MOB 20, BE 25, DB 4, FE 3; po dodaniu BE-391: 53, BE 26), z czego ✅ 4 (BE-361, BE-363, BE-370, BE-371). Żaden ticket nie został odłożony w całości, bo każdy ma też część niezależną od platformy; **zawężone do Androida:** BE-348 (tylko FCM v1), BE-349, BE-351 (tylko FCM), BE-352 (bez środowiska push), BE-371 (tylko `android`), BE-372 (bez alertu certyfikatu APNs), DB-125 (bez `push_environment`), DB-126 (tylko `push_credential_sid_fcm`), MOB-001, MOB-002 (bez pytania CallKit), MOB-003, MOB-005, MOB-010, MOB-011, MOB-013, MOB-014, MOB-018, MOB-019, MOB-020.
+
+## 18. Później: iOS
+
+iOS jest odłożony na późniejszą wersję, nie skasowany. Nie rozwijamy go na zapas; poniżej to, co odpada z v1, i to, co zostaje w kodzie, żeby droga była otwarta.
+
+**Odłożone (cała praca potrzebna wyłącznie iOS):**
+- Konto Apple Developer Program (organizacja, D-U-N-S), App Store Connect, TestFlight, polityka i etykiety prywatności Apple, wyłączenie rynku chińskiego (CallKit), konto demo dla recenzji Apple.
+- Certyfikat VoIP Services, Push Credential APN (produkcyjne i sandbox), kolumny `push_credential_sid_apn`, `push_credential_sid_apn_sandbox`, `agent_mobile_device.push_environment`, ustawienie `apsEnvironment` w config pluginie, alert wygaśnięcia certyfikatu APNs (część BE-372, R36-04).
+- PushKit i CallKit (`voice.initializePushRegistry()`, każdy push VoIP musi od razu zgłosić połączenie w CallKit — dlatego nie wysyłamy własnych pushy VoIP), zachowanie CallKit przy auto-akceptacji nogi wychodzącej (pytanie 1 z MOB-002), tryby tła `voip` i `audio`.
+- Build iOS: wymaga macOS; EAS Build albo runner `macos-latest`, dostęp do Maca z Xcode do debugowania natywnego (dawne Q-8), `eas.json`, koszt minut macOS.
+- iPhone w macierzy testów (dawny pkt „Focus/DND”), VoiceOver, symulator iOS nie obsługuje CallKit/PushKit.
+
+**Zostaje teraz, żeby nie zamknąć drogi (bez dodatkowej pracy ponad to):**
+- `agent_mobile_device.platform` (w v1 jedyna wartość `ANDROID`; iOS rozszerzy CHECK osobną migracją) i parametr `platform` w BE-352 (inne wartości → 422).
+- Interfejs `VoiceClient` z mockiem (MOB-004): logika aplikacji nie zależy od SDK ani platformy.
+- Identity Twilio w formacie niezależnym od platformy (ADR-18), ring-first jako ta sama ścieżka backendu (ADR-17), `AgentVoiceAddressResolver`.
+- Expo z prebuild, bez commitowania katalogów `android/` i `ios/` (ADR-16); konfiguracja `GET /api/public/mobile/config` kluczowana platformą (w v1 tylko `android`).
+- `tenant_twilio_config` rozszerza się o kolumny APN dopiero z iOS.
+
+Wejście w iOS = nowy plan: spike CallKit/PushKit i Push Credential APN, konto Apple, build na macOS, uzupełnienie §10, §11, §14 i ticketów.

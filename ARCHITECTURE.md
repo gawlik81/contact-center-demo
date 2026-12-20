@@ -2482,19 +2482,20 @@ presence listeners must be idempotent (duplicate `SessionDisconnectEvent`s seen)
 
 ---
 
-## 12. EPIC-36 — Agent Mobile App (Planned)
+## 12. EPIC-36 — Agent Mobile App (Planned; v1 = Android)
 
-**Status: planned, not implemented.** Full plan, API gap, data model and risks: `EPIC-36-PLAN.md`.
+**Status: planned, implementation not started** (as of `develop` f12c0010, 2026-12-20; the owner allowed only the preparatory tickets BE-363, BE-370, BE-371 to start, on `feature/epic36-mobile-prep`). Full plan, API gap, data model and risks: `EPIC-36-PLAN.md`.
 
-A React Native (Expo development build) client for the AGENT role on Android and iOS, using the
+A React Native (Expo development build) client for the AGENT role, **Android only in v1** (owner decision 2026-12-20; iOS is postponed, see
+`EPIC-36-PLAN.md` §18: APNs/PushKit/CallKit, macOS builds, App Store), using the
 existing REST API, `/ws-native` STOMP events and Twilio Voice (`@twilio/voice-react-native-sdk` 1.8.x).
 
 ```mermaid
 flowchart LR
     APP[Mobile app] -->|REST + STOMP, Bearer JWT| BE[Spring Boot]
     BE -->|agent leg client:identity, at assignment| TW[Twilio account of the tenant]
-    TW -->|VoIP push| APNS[APNs / FCM]
-    APNS --> APP
+    TW -->|push| FCM[FCM]
+    FCM --> APP
     APP <-->|WebRTC audio| TW
     TW -->|agent leg status callbacks| BE
 ```
@@ -2503,16 +2504,25 @@ flowchart LR
 |-----|----------|
 | ADR-16 | React Native + Expo config plugin + Twilio Voice RN SDK (React Native and VoIP: owner decision) |
 | ADR-17 | Ring-first for mobile agents: the backend creates the Twilio agent leg at assignment; its status callbacks drive contact and agent state. The web path (dial after `/answer`) is unchanged |
-| ADR-18 | One active voice endpoint per agent (`WEB` or `MOBILE`); per-device Twilio identity; one address resolver |
+| ADR-18 | One active voice endpoint per agent (`WEB` or `MOBILE`); per-device Twilio identity; one address resolver; a device is valid only while its refresh-token family is alive (covers JWT key change, expiry and cleanup, which bypass `SessionCloseReason`) |
 | ADR-19 | Mobile presence is based on device registration, not on a live WebSocket; mobile agents get voice contacts only; `BUSY`/`AFTER_CONTACT` are set server-side |
 | ADR-20 | On `MOBILE` every outbound call is agent-initiated (preview offer for progressive campaigns, no auto-dialled callbacks) |
-| ADR-21 | Push Credentials are provisioned by the platform into each tenant's Twilio account |
-| ADR-22 | Existing JWT/refresh flow; refresh token in Keychain/Keystore; session revocation revokes the device |
+| ADR-21 | Push Credentials (FCM v1 in v1) are provisioned by the platform into each tenant's Twilio account |
+| ADR-22 | Existing JWT/refresh flow; refresh token in Keychain/Keystore; session revocation revokes the device; a rejected refresh (401/403) ends the session, clears local state and the local Voice registration as far as possible without a valid JWT |
 
-**New data:** `agent_mobile_device` (RLS), `app_user.voice_endpoint`, push credential SIDs in
+**New data:** `agent_mobile_device` (RLS), `app_user.voice_endpoint`, the FCM push credential SID in
 `tenant_twilio_config`, preview reservation columns on `campaign_contact`, `campaign_record_skip`,
 `sms_message`, channel `SMS`. The backend stores no push tokens (the SDK registers them with Twilio).
 
-**Security prerequisite:** the `mfaVerified` claim is currently issued but not enforced by any
-server-side filter; this must be fixed before the mobile client is released (see §6.2 and
-`EPIC-36-PLAN.md` §2.1).
+**Security prerequisite: met.** MFA and a forced password change are enforced server-side since 2026-12-16
+(BE-347, DB-124 `refresh_token.mfa_verified`, FE-200; BE-373 admin MFA reset, BE-375 encrypted TOTP seed): a token of an
+unfinished login carries the `pending` claim and opens only the finishing step and logout (403 `MFA_REQUIRED` /
+`PASSWORD_CHANGE_REQUIRED`; STOMP CONNECT: `AUTH_INCOMPLETE`). The login, MFA, password-change and refresh contract the
+app uses is described in §6.2 above (enforcement) and `EPIC-36-PLAN.md` §2.1 (contract). MFA is optional per user (mandatory MFA for mobile
+agents: open question Q-15).
+
+**Session invalidation by JWT key change (BE-385):** on a changed signing-key fingerprint the backend revokes every
+refresh token at startup (`jwt_signing_key_state`, V166). The app must treat a rejected refresh as the end of the session
+(ADR-22) and the server must treat a device without a live refresh family as invalid (ADR-18). Staging and prod need their
+own JWT key pair and secrets (`JWT_PRIVATE_KEY_LOCATION`/`JWT_PUBLIC_KEY_LOCATION`, `TELEPHONY_WEBHOOK_SECRET`, encryption
+keys; `DEPLOYMENT.md` section 8), and a database role that can read `app_user` before the tenant context exists (BE-387, open).

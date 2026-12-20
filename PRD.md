@@ -174,7 +174,7 @@ Klient końcowy to osoba kontaktująca się z organizacją przez jeden z obsług
 - Każdy tenant posiada co najmniej jednego Supervisora i jednego Administratora tenanta (rola lokalna, odróżniana od globalnego Administratora systemu).
 - Dostawca telefonii VoIP zostanie wybrany na etapie implementacji; architektura musi umożliwiać wymianę dostawcy bez przepisywania kodu (wzorzec adaptera).
 - Klienci końcowi nie mają dostępu do interfejsu platformy.
-- Administratorzy i Supervisorzy korzystają z przeglądarki (Angular SPA); Agent może dodatkowo korzystać z aplikacji mobilnej na Android i iOS (EPIC-36).
+- Administratorzy i Supervisorzy korzystają z przeglądarki (Angular SPA); Agent może dodatkowo korzystać z aplikacji mobilnej na Androidzie (EPIC-36; pierwsze wydanie tylko Android, iOS w późniejszej wersji).
 
 ---
 
@@ -293,19 +293,19 @@ Klient końcowy to osoba kontaktująca się z organizacją przez jeden z obsług
 
 ### 5.7 Moduł: Aplikacja mobilna agenta (EPIC-36, po MVP)
 
-Aplikacja React Native dla roli Agent (Android, iOS), audio jako VoIP w aplikacji (Twilio Voice). Szczegóły: `EPIC-36-PLAN.md`.
+Aplikacja React Native dla roli Agent, audio jako VoIP w aplikacji (Twilio Voice). **Pierwsze wydanie: tylko Android** (decyzja właściciela 2026-12-20); iOS odłożony na późniejszą wersję (`EPIC-36-PLAN.md` §18). Szczegóły: `EPIC-36-PLAN.md`.
 
 | ID | User Story | Priorytet MoSCoW | Kryteria akceptacji |
 |----|-----------|-----------------|---------------------|
 | US-36-01 | Jako Agent, chcę zalogować się w telefonie i zmieniać swój status | Must Have | Logowanie z wyborem organizacji i MFA; status widoczny dla supervisora jak z web |
-| US-36-02 | Jako Agent, chcę odbierać połączenia także gdy aplikacja jest w tle lub ekran zablokowany | Must Have | Od pierwszego wydania; CallKit (iOS) / powiadomienie połączenia (Android); nieodebrane wraca do kolejki |
+| US-36-02 | Jako Agent, chcę odbierać połączenia także gdy aplikacja jest w tle lub ekran zablokowany | Must Have | Od pierwszego wydania; powiadomienie połączenia na pełnym ekranie (Android); nieodebrane wraca do kolejki |
 | US-36-03 | Jako Agent, chcę wyszukać klienta i do niego zadzwonić | Must Have | Karta klienta z historią; połączenie z numeru tenanta |
 | US-36-04 | Jako Agent, chcę dla rekordu kampanii (preview/progressive) wybrać „dzwoń” lub „pomiń” | Must Have | Rekord nie jest wybierany dwukrotnie; pominięcie zapisane |
 | US-36-05 | Jako Agent, chcę obsłużyć zaplanowany callback | Must Have | Lista własnych callbacków, „zadzwoń”, przełożenie, przypomnienie |
 | US-36-06 | Jako Agent, chcę wysłać klientowi SMS lub e-mail | Must Have | Wiadomość widoczna w historii klienta |
 | US-36-07 | Jako Agent, chcę ustawić dyspozycję po rozmowie | Must Have | Te same kody co w web; zaległa dyspozycja dostępna po restarcie aplikacji |
 
-Na telefonie agent obsługuje wyłącznie kanał głosowy (przychodzące e-maile i czaty pozostają w web). Jednocześnie tylko jedno urządzenie (web albo telefon) odbiera rozmowy. Poza zakresem pierwszego wydania: transfer z telefonu, odsłuch nagrań, SMS przychodzący.
+Na telefonie agent obsługuje wyłącznie kanał głosowy (przychodzące e-maile i czaty pozostają w web). Jednocześnie tylko jedno urządzenie (web albo telefon) odbiera rozmowy. Poza zakresem pierwszego wydania: iOS, transfer z telefonu, odsłuch nagrań, SMS przychodzący.
 
 ---
 

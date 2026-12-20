@@ -173,6 +173,10 @@ public class EmailController {
      *
      * <p>Tworzy nowy wątek emailowy (brak nagłówków In-Reply-To / References).
      * Dostępne dla agentów, supervisorów i administratorów.
+     *
+     * <p>Kontrakt BE-370: {@code bodyHtml} (web) = HTML, {@code toAddress} wymagany, opcjonalny {@code customerId}
+     * wiąże kontakt z klientem; {@code bodyText} (mobile) = tekst escapowany po stronie serwera, {@code customerId}
+     * wymagany, adres wyłącznie z karty klienta. Dokładnie jedno z {@code bodyHtml}/{@code bodyText}.
      */
     @PostMapping("/messages/outbound")
     @PreAuthorize("hasAnyRole('AGENT', 'SUPERVISOR', 'ADMIN')")
@@ -184,11 +188,22 @@ public class EmailController {
         UUID tenantId = TenantContext.getTenantId();
         UUID agentId  = TenantContext.getUserId();
 
-        EmailMessage sent = emailSendService.sendNew(tenantId, request.toAddress(),
-                request.subject(), request.bodyHtml(), agentId, request.attachments());
+        EmailMessage sent;
+        if (request.bodyText() != null && !request.bodyText().isBlank()) {
+            // mobile (BE-370): tekst escapowany po stronie serwera, adres z karty klienta
+            sent = emailSendService.sendNewToCustomer(tenantId, request.customerId(), request.toAddress(),
+                    request.subject(), request.bodyText(), agentId, request.attachments());
+        } else if (request.customerId() != null) {
+            // web (BE-370): HTML i odbiorca bez zmian, kontakt wiazany z klientem
+            sent = emailSendService.sendNewLinkedToCustomer(tenantId, request.customerId(), request.toAddress(),
+                    request.subject(), request.bodyHtml(), agentId, request.attachments());
+        } else {
+            sent = emailSendService.sendNew(tenantId, request.toAddress(),
+                    request.subject(), request.bodyHtml(), agentId, request.attachments());
+        }
 
-        log.info("[EmailController] Email ad hoc wysłany: id={}, to={}, agent={}",
-                sent.getId(), request.toAddress(), agentId);
+        log.info("[EmailController] Email ad hoc wysłany: id={}, agent={}, customer={}",
+                sent.getId(), agentId, request.customerId());
 
         return ResponseEntity.ok(EmailMessageResponse.from(sent));
     }

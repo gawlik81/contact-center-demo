@@ -8745,11 +8745,13 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ---
 
-## EPIC-36 – Mobilna aplikacja agenta (Android i iOS) (tylko tickety FE web)
+## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety FE web)
 
-**Ukończone 0/3** — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124, BE-347, FE-200) są w sekcji „Bez epiku”.
+**Ukończone 0/3** — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
 
-**Start realizacji:** po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12; dotyczy też ticketów MFA).
+**Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Tickety FE web bez zmian zakresu (FE-202: status poświadczeń push dotyczy tylko FCM).
+
+**Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (tickety BE; FE-201..203 czekają na W2/W6). Stan zgodny z `develop` f12c0010.
 
 ### FE-201 – Web: baner „Rozmowy trafiają na telefon” i przejęcie kanału
 
@@ -8763,7 +8765,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Fala:** W2
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
 
-**Opis:** ADR-18: przy `voice_endpoint=MOBILE` baner z przyciskiem „Odbieraj na tym urządzeniu”, bez dzwonka i przycisku „Odbierz” dla kontaktów PHONE; softphone nie odrzuca nóg przeznaczonych dla telefonu. Reakcja na `VOICE_ENDPOINT_CHANGED`.
+**Opis:** ADR-18: przy `voice_endpoint=MOBILE` baner z przyciskiem „Odbieraj na tym urządzeniu”, bez dzwonka i przycisku „Odbierz” dla kontaktów PHONE; softphone (`features/agent/services/softphone.service.ts`, `handleIncomingCall`) nie odrzuca nóg przeznaczonych dla telefonu. Reakcja na `VOICE_ENDPOINT_CHANGED` (zdarzenie na `/topic/user/{id}/events`; golden fixture w `core/utils/ws-golden-fixtures.ts`, czasy ISO-8601 po BE-280). Sprawdzić też `CallUnloadGuardService` (FE-199 ✅): ostrzeżenie przed zamknięciem karty (`SoftphoneService.callOrLegActive()`) nie może zapalać się, gdy rozmowa toczy się na telefonie.
 
 **Kryteria akceptacji:**
 - [ ] Baner pojawia się i znika bez przeładowania

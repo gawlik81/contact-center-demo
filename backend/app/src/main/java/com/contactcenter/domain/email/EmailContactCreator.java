@@ -443,8 +443,33 @@ class EmailContactCreator {
             EmailMessage outboundMsg = outboundMsgOpt.get();
             toAddress = outboundMsg.getToAddress();
 
+            // BE-370: wysyłka z karty klienta niesie customerId w evencie — bierzemy go (po weryfikacji w tenancie;
+            // anonimizacja w międzyczasie => brak powiązania), zamiast zgadywać po adresie.
+            String explicitCustomerId = event.metadata() != null
+                    ? event.metadata().get(EmailEventPublisher.METADATA_CUSTOMER_ID) : null;
+            if (explicitCustomerId != null) {
+                try {
+                    UUID explicit = UUID.fromString(explicitCustomerId);
+                    customerId = customerService.findById(explicit, tenantId)
+                            .map(Customer::getCustomerId)
+                            .orElse(null);
+                    if (customerId == null) {
+                        // RODO: klient zanonimizowany (lub usuniety) miedzy wysylka a tym zdarzeniem. anonymize_customer
+                        // juz przeszla, wiec kontakt z jawnym adresem nie bylby juz przez nia objety. Nie tworzymy go
+                        // (wiadomosc zostaje nieprzypisana - sprzata ja sweep osieroconych wiadomosci, BE-127).
+                        log.warn("[EmailContact] Ad hoc OUTBOUND pominiety - klient zanonimizowany/usuniety przed "
+                                + "zdarzeniem: customerId={}, messageId={}, tenant={}",
+                                explicit, event.messageId(), tenantId);
+                        return;
+                    }
+                } catch (IllegalArgumentException e) {
+                    log.warn("[EmailContact] Ad hoc OUTBOUND – nieprawidłowy customerId w evencie, messageId={}",
+                            event.messageId());
+                }
+            }
+
             // Spróbuj znaleźć klienta po adresie odbiorcy
-            if (toAddress != null) {
+            if (customerId == null && explicitCustomerId == null && toAddress != null) {
                 String emailAddr = extractEmailAddress(toAddress);
                 if (emailAddr != null) {
                     customerId = customerService.findByEmail(emailAddr, tenantId)

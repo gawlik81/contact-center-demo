@@ -308,6 +308,34 @@ class CustomerServiceTest {
                 .hasMessageContaining(CUSTOMER_ID.toString());
     }
 
+    @Test
+    @DisplayName("getCustomerForAgent (BE-363) – ograniczone DTO: karta + lastContactAt, bez pol administracyjnych")
+    void getCustomerForAgent_returnsRestrictedDto() {
+        Customer customer = buildCustomer(CUSTOMER_ID);
+        java.time.Instant last = java.time.Instant.parse("2026-12-01T10:00:00Z");
+        when(customerRepository.findById(CUSTOMER_ID, TENANT_ID)).thenReturn(Optional.of(customer));
+        when(customerRepository.findLastContactAtForCustomer(CUSTOMER_ID, TENANT_ID)).thenReturn(Optional.of(last));
+
+        com.contactcenter.api.customer.dto.AgentCustomerResponse response =
+                customerService.getCustomerForAgent(CUSTOMER_ID, TENANT_ID);
+
+        assertThat(response.customerId()).isEqualTo(CUSTOMER_ID);
+        assertThat(response.lastContactAt()).isEqualTo(last);
+        assertThat(java.util.Arrays.stream(response.getClass().getRecordComponents())
+                .map(java.lang.reflect.RecordComponent::getName).toList())
+                .doesNotContain("tenantId", "gdprConsent", "source", "deleted", "createdAt", "updatedAt");
+    }
+
+    @Test
+    @DisplayName("getCustomerForAgent (BE-363) – 404 (EntityNotFoundException) gdy brak/inny tenant/zanonimizowany")
+    void getCustomerForAgent_throwsWhenNotFound() {
+        when(customerRepository.findById(CUSTOMER_ID, TENANT_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> customerService.getCustomerForAgent(CUSTOMER_ID, TENANT_ID))
+                .isInstanceOf(EntityNotFoundException.class);
+        verify(customerRepository, org.mockito.Mockito.never()).findLastContactAtForCustomer(any(), any());
+    }
+
     // =========================================================================
     // Fuzzy search
     // =========================================================================

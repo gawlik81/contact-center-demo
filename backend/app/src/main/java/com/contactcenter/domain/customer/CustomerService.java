@@ -3,6 +3,7 @@ package com.contactcenter.domain.customer;
 import com.contactcenter.api.PagedResponse;
 import com.contactcenter.api.customer.dto.CreateCustomerRequest;
 import com.contactcenter.api.customer.dto.CustomerLookupResponse;
+import com.contactcenter.api.customer.dto.AgentCustomerResponse;
 import com.contactcenter.api.customer.dto.CustomerResponse;
 import com.contactcenter.api.customer.dto.UpdateCustomerRequest;
 import jakarta.persistence.EntityNotFoundException;
@@ -73,6 +74,13 @@ public interface CustomerService {
      * @throws EntityNotFoundException HTTP 404 gdy klient nie istnieje lub inny tenant
      */
     CustomerResponse getCustomer(UUID customerId, UUID tenantId);
+
+    /**
+     * Jak {@link #getCustomer}, ale zwraca DTO ograniczone do pól karty klienta dla roli AGENT (BE-363).
+     *
+     * @throws EntityNotFoundException HTTP 404 gdy klient nie istnieje, jest zanonimizowany lub inny tenant
+     */
+    AgentCustomerResponse getCustomerForAgent(UUID customerId, UUID tenantId);
 
     /**
      * Aktualizuje dane klienta (PATCH semantics).

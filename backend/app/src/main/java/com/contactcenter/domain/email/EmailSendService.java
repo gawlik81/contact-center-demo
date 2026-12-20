@@ -88,6 +88,28 @@ public interface EmailSendService {
     EmailMessage sendNew(UUID tenantId, String toAddress, String subject, String bodyHtml, UUID agentId,
                          List<EmailReplyRequest.PendingAttachment> attachments);
 
+    /**
+     * Wysyłka z web (BE-370): jak {@link #sendNew} (odbiorca {@code toAddress} i HTML bez zmian), ale z klientem
+     * ({@code customerId}) - kontakt OUTBOUND powstaje powiązany z klientem.
+     *
+     * @throws ResourceNotFoundException gdy klient nie istnieje, jest zanonimizowany lub należy do innego tenanta
+     */
+    EmailMessage sendNewLinkedToCustomer(UUID tenantId, UUID customerId, String toAddress, String subject,
+                                         String bodyHtml, UUID agentId,
+                                         List<EmailReplyRequest.PendingAttachment> attachments);
+
+    /**
+     * Wysyłka z mobile (BE-370): adres wyłącznie z karty klienta (brak {@code toAddress} -> pierwszy poprawny;
+     * podany musi być na karcie, bez rozróżniania wielkości liter), treść {@code bodyText} jako TEKST
+     * escapowany po stronie serwera (nowe linie -> {@code <br>}, część text/plain zachowuje nowe linie).
+     *
+     * @throws ResourceNotFoundException gdy klient nie istnieje, jest zanonimizowany lub należy do innego tenanta
+     * @throws com.contactcenter.domain.exception.BusinessValidationException (HTTP 422) gdy karta nie ma poprawnego
+     *         adresu albo żądany adres nie należy do karty
+     */
+    EmailMessage sendNewToCustomer(UUID tenantId, UUID customerId, String toAddress, String subject, String bodyText,
+                                   UUID agentId, List<EmailReplyRequest.PendingAttachment> attachments);
+
     /** Wyjątek wysyłki email przez SMTP. */
     class EmailSendException extends RuntimeException {
         public EmailSendException(String message) {

@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361 ✅) | 1 | 0 | 24 | 0 | 25 | ⬜ Nie rozpoczęty |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371 ✅) | 4 | 0 | 22 | 0 | 26 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 13 | 0 | 8 | 0 | 21 | — |
-| **RAZEM** | | **300** | **2** | **89** | **3** | **394** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 13 | 0 | 9 | 0 | 22 | — |
+| **RAZEM** | | **303** | **2** | **88** | **3** | **396** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -286,6 +286,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ✅ Zrobione |
 | BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ✅ Zrobione |
 | BE-374 | RODO: zapisy notatek, `channel_metadata` i pluginów do kontaktu po anonimizacji przywracają dane osobowe (Must Have) (zależy od BE-314 ✅) | ✅ Zrobione |
+| BE-392 | RODO: e-mail wysłany tuż przed anonimizacją klienta zachowuje adres i treść do sweepu osieroconych (Should Have) (zależy od BE-370 ✅) | ⬜ Do zrobienia |
 | BE-376 | RODO: zapisy do `contact_event` po anonimizacji kontaktu (Should Have; Must Have, jeśli inwentarz wykaże PII) (zależy od BE-314 ✅, BE-374 ✅) | ⬜ Do zrobienia |
 | BE-377 | Transfer rozmowy: błąd sieciowy Twilio w `catch (ApiException)` traktowany jak odrzucenie, choć wynik jest nieznany (Should Have) (zależy od BE-311 ✅; powiązane: FE-206) | ⬜ Do zrobienia |
 | BE-378 | `audit_log` zapisuje presigned URL i klucz S3 pliku EML przy `GET /api/contacts/{id}/recording` kontaktu EMAIL (Should Have) (zależy od BE-199 ✅) | ✅ Zrobione |
@@ -14243,13 +14244,15 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ---
 
-## EPIC-36 – Mobilna aplikacja agenta (Android i iOS) (tylko tickety BE)
+## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 1/25** (BE-361 ✅ 2026-12-16) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124, BE-347, FE-200) są w sekcji „Bez epiku”.
+**Ukończone 4/26** (BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
-**Start realizacji:** po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12; dotyczy też ticketów MFA).
+**Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
-### BE-348 – SPIKE: Push Credential przez API Twilio (APNs VoIP sandbox/prod, FCM v1)
+**Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (nie zależą od spike'u; ✅ na `feature/epic36-mobile-prep`). Stan ticketów zgodny z `develop` f12c0010 (2026-12-20).
+
+### BE-348 – SPIKE: Push Credential przez API Twilio (FCM v1; APNs odłożone)
 
 **Typ:** Spike
 **Priorytet:** Must Have
@@ -14266,7 +14269,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Założenie do potwierdzenia (§14 pyt. 7):** poświadczenia platformy mogą leżeć w kontach Twilio tenantów, o ile klucza nie da się odczytać.
 
 **Kryteria akceptacji:**
-- [ ] Utworzone i zaktualizowane poświadczenia APN sandbox, APN prod i FCM v1 na testowym koncie
+- [ ] Utworzone i zaktualizowane poświadczenie FCM v1 na testowym koncie (APN sandbox/prod odłożone, plan §18)
 - [ ] Zapisana odpowiedź na pytanie o odczyt klucza i o regiony
 - [ ] Jeśli FCM v1 nie da się założyć przez API: opisana alternatywa
 
@@ -14288,12 +14291,12 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W0
 **Agent:** `backend-dev-expert`
 
-**Opis:** Weryfikacja ADR-17: z REST utworzyć nogę do `client:<identity>` z parametrami, zebrać callbacki `ringing`, `answered`, `no-answer`, odrzucenie, anulowanie po rozłączeniu klienta; identity w formacie `agent_<uuid bez myślników>_<8>`; odebranie z zablokowanego ekranu bez ważnego JWT.
+**Opis:** Weryfikacja ADR-17 (tylko Android): z REST utworzyć nogę do `client:<identity>` z parametrami, zebrać callbacki `ringing`, `answered`, `no-answer`, odrzucenie, anulowanie po rozłączeniu klienta; identity w formacie `agent_<uuid bez myślników>_<8>`; odebranie z zablokowanego ekranu bez ważnego JWT. Telefony: aktualny Android oraz producent z agresywnym oszczędzaniem baterii; stany: aplikacja zamknięta przesunięciem, po „Wymuś zatrzymanie”, ekran wyłączony > 30 min (Doze).
 
 **Kryteria akceptacji:**
-- [ ] Telefon dzwoni na iOS i Androidzie przy ubitej aplikacji i zablokowanym ekranie
+- [ ] Telefon dzwoni na obu telefonach Android przy zamkniętej aplikacji i zablokowanym ekranie (także po Doze); wynik dla „Wymuś zatrzymanie” zapisany
 - [ ] Tabela: zdarzenie → faktycznie otrzymany callback i jego pola (w tym odrzucenie na telefonie)
-- [ ] Anulowanie nogi przestaje dzwonić na obu platformach
+- [ ] Anulowanie nogi przestaje dzwonić na obu telefonach
 - [ ] Zmierzony czas od utworzenia nogi do `ringing`
 
 **Testy:** Ręczne na urządzeniach z publicznym HTTPS.
@@ -14309,16 +14312,17 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** DB-125, BE-347 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-352, BE-353, BE-354, BE-355, BE-358
+**Blokuje:** BE-352, BE-353, BE-354, BE-355, BE-358, BE-372
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
 
-**Opis:** `PUT /api/agent/me/mobile-devices/{installationId}` i `DELETE ...` (tylko `AGENT`, tenant z `mobile_app_enabled`). Jedno aktywne urządzenie na agenta: nowa rejestracja unieważnia poprzednią, także wiersze innych użytkowników z tym samym `installation_id` (współdzielony telefon). Powiązanie z rodziną refresh tokenów (`auth_session_id` = `sid`), identity `agent_<userId bez myślników>_<8 znaków instalacji>`, `last_seen_at`. Każda ścieżka `SessionCloseReason` (logout, logout-all, deaktywacja, zmiana roli/hasła, deaktywacja tenanta) unieważnia urządzenie i przełącza `voice_endpoint` na `WEB`.
+**Opis:** `PUT /api/agent/me/mobile-devices/{installationId}` i `DELETE ...` (tylko `AGENT`, tenant z `mobile_app_enabled`). Jedno aktywne urządzenie na agenta: nowa rejestracja unieważnia poprzednią, także wiersze innych użytkowników z tym samym `installation_id` (współdzielony telefon). Powiązanie z rodziną refresh tokenów (`auth_session_id` = `sid`), identity `agent_<userId bez myślników>_<8 znaków instalacji>`, `last_seen_at`. Każda ścieżka `SessionCloseReason` (`LOGOUT`, `DEACTIVATED`, `ROLE_CHANGED`, `PASSWORD_RESET`, `MFA_RESET`, `PASSWORD_CHANGED` — tu zostaje urządzenie bieżącej rodziny `sid`, `TENANT_DEACTIVATED` — także tenant zawieszony, BE-256) unieważnia urządzenie i przełącza `voice_endpoint` na `WEB`. **Ścieżki bez `SessionCloseReason`:** `JwtKeyChangeRevocation` (BE-385 ✅: przy zmianie klucza JWT czysty SQL unieważnia wszystkie `refresh_token` przy starcie), wygaśnięcie TTL i `RefreshTokenCleanupJob`. Dlatego **ważność urządzenia jest wyprowadzana z rodziny refresh** (`auth_session_id` ma co najmniej jeden nieunieważniony i niewygasły wiersz `refresh_token`) i sprawdzana przy odczycie (token Voice, obecność, wybór celu dzwonienia); `revoked_at`/`voice_endpoint=WEB` ustawiają haki i leniwe sprzątanie, ale poprawność nie może od nich zależeć. Odrzucony `refresh` aplikacji (MOB-006) nie wywoła `DELETE` urządzenia — serwer musi zadziałać sam.
 
 **Kryteria akceptacji:**
 - [ ] Rejestracja jest idempotentna; ponowna rejestracja po unieważnieniu reaktywuje wiersz
 - [ ] Każda ścieżka `SessionCloseReason` unieważnia urządzenie (test na każdą)
+- [ ] Zmiana klucza JWT (start z nowym odciskiem, BE-385), wygaśnięcie i czyszczenie refresh tokenów: urządzenie przestaje być ważne bez żadnego haka (test na prawdziwej bazie; token Voice → 403, obecność `OFFLINE`, brak celu dzwonienia)
 - [ ] Agent nie może wyrejestrować cudzego urządzenia; inne role i tenant bez flagi dostają 403
 - [ ] Identity zawiera wyłącznie znaki alfanumeryczne i `_`
 
@@ -14335,12 +14339,12 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** DB-126, BE-348
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-352, BE-356, FE-202, BE-372
+**Blokuje:** BE-352, BE-356, FE-202
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
 
-**Opis:** Sekrety wydawcy z env/secret store (nigdy repo ani logi). Zakładanie i aktualizacja (nigdy usuwanie przy odnowieniu) poświadczeń APN sandbox/prod i FCM v1 w koncie tenanta (lub globalnym fallbacku), zapis SID-ów. Operacja `SUPER_ADMIN` + status do odczytu (skonfigurowane / brak / błąd, data). Także pole `mobileAppEnabled` (kolumna z DB-125) w odczycie tenanta i `PATCH /api/tenants/{id}` (tylko `SUPER_ADMIN`), konsumowane przez FE-202.
+**Opis:** Sekrety wydawcy z env/secret store (nigdy repo ani logi). Zakładanie i aktualizacja (nigdy usuwanie przy zmianie klucza) poświadczenia FCM v1 w koncie tenanta (lub globalnym fallbacku), zapis SID-ów. Operacja `SUPER_ADMIN` + status do odczytu (skonfigurowane / brak / błąd, data). Także pole `mobileAppEnabled` (kolumna z DB-125) w odczycie tenanta i `PATCH /api/tenants/{id}` (tylko `SUPER_ADMIN`), konsumowane przez FE-202.
 
 **Założenie do potwierdzenia (§14 pyt. 7):** poświadczenia platformy w kontach tenantów są akceptowalne po weryfikacji z BE-348.
 
@@ -14368,7 +14372,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W1
 **Agent:** `backend-dev-expert`
 
-**Opis:** Wejście: `installationId`, platforma, środowisko push. `VoiceGrant` z `push_credential_sid` właściwym dla platformy i środowiska, identity urządzenia, bez grantu outgoing. Istniejący `GET /api/telephony/voice-token` bez zmian.
+**Opis:** Wejście: `installationId`, `platform` (w v1 tylko `ANDROID`; inna wartość → 422). `VoiceGrant` z `push_credential_sid_fcm`, identity urządzenia, bez grantu outgoing. Istniejący `GET /api/telephony/voice-token` bez zmian.
 
 **Kryteria akceptacji:**
 - [ ] Token tylko dla aktywnego, własnego urządzenia; unieważnione → 403
@@ -14418,7 +14422,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W1
 **Agent:** `backend-dev-expert`
 
-**Opis:** Rodzina refresh powiązana z urządzeniem dostaje dłuższy TTL przesuwny (konfigurowalny). `LoginRateLimiter` liczy dziś 5 prób per IP — za NAT operatora agenci blokowaliby się nawzajem: limit dodatkowo/zamiast per (IP, e-mail) z wyższym limitem globalnym per IP.
+**Opis:** Refresh jest już dziś przesuwny (każda rotacja wystawia wiersz z pełnym `JWT_REFRESH_TOKEN_TTL`, czyli 7 dni bezczynności, nie cotygodniowe logowanie). Zmiana: rodzina refresh powiązana z aktywnym urządzeniem mobilnym (`agent_mobile_device.auth_session_id`) dostaje dłuższy TTL (konfigurowalny); pierwszy wiersz powstaje przy logowaniu, zanim urządzenie jest znane, więc wydłużenie następuje przy rejestracji urządzenia (BE-350) i przy każdej kolejnej rotacji (`createRefreshToken` sprawdza wiązanie po `sid`). `LoginRateLimiter` liczy dziś 5 prób per IP — za NAT operatora agenci blokowaliby się nawzajem: limit dodatkowo/zamiast per (IP, e-mail) z wyższym limitem globalnym per IP.
 
 **Założenie do potwierdzenia (§14 pyt. 3):** 30 dni z bezczynnością, unieważnialne; web pozostaje przy 7 dniach.
 
@@ -14448,7 +14452,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** Wszystkie miejsca w adapterze Twilio (dial, transfer, TwiML `<Client>`, `UUID.fromString` po prefiksie) przez resolver: `WEB` → `agent-{userId}`, `MOBILE` → identity aktywnego urządzenia. Bez zmiany zachowania ścieżki web.
 
 **Kryteria akceptacji:**
-- [ ] Grep po `client:` / `agent-` w adapterze nie znajduje budowania poza resolverem
+- [ ] Grep po `client:` / `agent-` w adapterze i w `TwilioVoiceController` (identity web) nie znajduje budowania poza resolverem
 - [ ] Parsowanie obu formatów zwraca ten sam `userId`
 - [ ] Testy adaptera dla WEB przechodzą bez zmian asercji
 
@@ -14470,7 +14474,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W2
 **Agent:** `backend-dev-expert`
 
-**Opis:** ADR-17, tylko dla `voice_endpoint=MOBILE` przy włączonej fladze tenanta. Noga tworzona przy przydziale z parametrami `contactId` i etykietą; status callback w `/api/telephony/webhook/**` (weryfikacja podpisu, `TenantContext` ustaw/wyczyść). `ringing` → stan `RINGING` w sesji Redis, monitor przydziałów pomija; `answered` → `assignAgent`, `ASSIGNED→ACTIVE`, agent `BUSY`. Rozłączenie klienta anuluje nogę. Ścieżka WEB (`dialAgentIntoConference` po `/answer`) bez zmian. Rozszerzyć `MockTelephonyAdapter`.
+**Opis:** ADR-17, tylko dla `voice_endpoint=MOBILE` przy włączonej fladze tenanta. Noga tworzona przy przydziale z parametrami `contactId` i etykietą; status callback w `/api/telephony/webhook/**` (weryfikacja podpisu, `TenantContext` ustaw/wyczyść). `ringing` → stan `RINGING` w sesji Redis, monitor przydziałów pomija; `answered` → `assignAgent`, `ASSIGNED→ACTIVE`, agent `BUSY`. Rozłączenie klienta anuluje nogę. Ścieżka WEB (`dialAgentIntoConference` po `/answer`) bez zmian. Rozszerzyć `MockTelephonyAdapter`. Błąd sieci Twilio przy tworzeniu nogi (`ApiException` bez kodu, BE-311 ✅) = wynik nieznany, nie „odrzucone”: nie zwalniać kontaktu na ślepo (analogicznie BE-377 ⬜ dla transferu); tenant zawieszony lub nieaktywny (BE-256 ✅, BE-379 ⬜) nie dostaje nóg.
 
 **Założenie do potwierdzenia (§14 pyt. 4):** w parametrach połączenia tylko nazwa kolejki i zamaskowany numer (bez imienia i nazwiska).
 
@@ -14525,7 +14529,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W2
 **Agent:** `backend-dev-expert`
 
-**Opis:** ADR-19: dla `MOBILE` sweeper nie wymaga sesji WS; obecność = aktywne urządzenie z ważną sesją i `last_seen_at` młodsze niż `agent.presence.mobile-max-silence`. Endpoint/aktualizacja `last_seen_at` przy wejściu aplikacji na pierwszy plan. Routing nie przydziela EMAIL/SOCIAL. Jeśli MOB-002 wykazał potrzebę zmiany `allowedOrigins` `/ws-native` — tutaj.
+**Opis:** ADR-19: dla `MOBILE` sweeper nie wymaga sesji WS; obecność = aktywne urządzenie z ważną sesją i `last_seen_at` młodsze niż `agent.presence.mobile-max-silence`. Endpoint/aktualizacja `last_seen_at` przy wejściu aplikacji na pierwszy plan. Routing nie przydziela EMAIL/SOCIAL. Jeśli MOB-002 wykazał potrzebę zmiany `allowedOrigins` `/ws-native` (`websocket.allowed-origins`, `WebSocketConfig.registerStompEndpoints`; Spring przepuszcza handshake bez nagłówka `Origin`, obcy `Origin` odrzuca) — tutaj.
 
 **Założenie do potwierdzenia (§14 pyt. 13):** limit milczenia 8 h.
 **Założenie do potwierdzenia (§14 pyt. 12):** agent mobilny nie dostaje e-maili ani czatów.
@@ -14630,7 +14634,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W2
 **Agent:** `backend-dev-expert`
 
-**Opis:** §1.1 planu: połączenia przychodzące obejmują transfer do agenta mobilnego. Transfer z web na agenta `MOBILE` przez resolver i ring-first; brak odpowiedzi wraca do transferującego (dzisiejsze zachowanie).
+**Opis:** §1.1 planu: połączenia przychodzące obejmują transfer do agenta mobilnego. Transfer z web na agenta `MOBILE` przez resolver i ring-first; brak odpowiedzi wraca do transferującego (dzisiejsze zachowanie). Uwzględnić BE-377 ⬜ (błąd sieci Twilio przy transferze to wynik nieznany, nie odrzucenie) i kontrolę własności z BE-361 ✅ (`CallAccessGuard`).
 
 **Kryteria akceptacji:**
 - [ ] Agent mobilny dostaje dzwonienie przy transferze i przejmuje rozmowę
@@ -14649,18 +14653,18 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ✅ Ukończone (2026-12-20; `feature/epic36-mobile-prep`): testy, code review (`CR-BACKEND.md`, poprawki wprowadzone), `/verify`
 **Blokuje:** MOB-008
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
 **Agent:** `backend-dev-expert`
 
-**Opis:** Luka w planie (§3 oznacza jako ✅): `CustomerController` dopuszcza `GET /{id}` tylko dla `ADMIN`/`SUPERVISOR` (lista/szukanie i `lookup` są dla `AGENT`). Dopuścić `AGENT` w obrębie tenanta, z DTO ograniczonym do pól potrzebnych na karcie (bez danych administracyjnych).
+**Opis:** Luka wykryta po rozpisaniu planu (§3 planu poprawiony 2026-12-20): `CustomerController` dopuszcza `GET /{id}` tylko dla `ADMIN`/`SUPERVISOR` (lista/szukanie i `lookup` są dla `AGENT`). Dopuścić `AGENT` w obrębie tenanta, z DTO ograniczonym do pól potrzebnych na karcie (bez danych administracyjnych).
 
 **Kryteria akceptacji:**
-- [ ] `AGENT` dostaje 200 dla klienta swojego tenanta, 404 dla cudzego
-- [ ] `PATCH` / `DELETE` nadal zabronione dla `AGENT`
-- [ ] Odpowiedź dla ADMIN/SUPERVISOR bez zmian
+- [x] `AGENT` dostaje 200 dla klienta swojego tenanta, 404 dla cudzego
+- [x] `PATCH` / `DELETE` nadal zabronione dla `AGENT`
+- [x] Odpowiedź dla ADMIN/SUPERVISOR bez zmian
 
 **Testy:** MockMvc macierz ról i tenantów.
 
@@ -14785,7 +14789,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W6
 **Agent:** `backend-dev-expert`
 
-**Opis:** `POST /api/customers/{id}/sms`, `GET .../sms`, Twilio Messages API per tenant, status callback z weryfikacją podpisu, kontakt kanału `SMS`. Numer tylko z karty klienta, zgoda z `GDPR_CONSENT`, limity per tenant/agent, audit log, `Idempotency-Key`. Sprawdzić obsługę `SMS` w raportach, filtrach i enumie kanału (web).
+**Opis:** `POST /api/customers/{id}/sms`, `GET .../sms`, Twilio Messages API per tenant, status callback z weryfikacją podpisu, kontakt kanału `SMS`. Numer tylko z karty klienta, zgoda z `GDPR_CONSENT`, limity per tenant/agent, audit log, `Idempotency-Key`. Sprawdzić obsługę `SMS` w raportach, filtrach i enumie kanału (web): kanały mają jedno źródło prawdy `ContactChannels` z testem parytetu z predykatami SQL `ContactRepository` (BE-270 ✅), a walidacje `@Pattern` w `ContactController` i `ReportsController`/`AgentReportParams` (BE-201 ✅) też trzeba rozszerzyć. Klient zanonimizowany (kontakt z `anonymized_at`, BE-314 ✅/BE-374 ✅) → wysyłka odrzucona (409 `CONTACT_ANONYMIZED` lub 404 wg wzorca BE-374).
 
 **Założenie do potwierdzenia (§14 pyt. 10):** numer tenanta jako nadawca, tylko wychodzące, wymagana zgoda, bez szablonów i odpowiedzi klientów.
 
@@ -14813,7 +14817,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W6
 **Agent:** `backend-dev-expert`
 
-**Opis:** §5: anonimizacja, eksport i retencja (EPIC-29) obejmują `sms_message`.
+**Opis:** §5: anonimizacja, eksport i retencja (EPIC-29) obejmują `sms_message`. Funkcje SQL `anonymize_customer` i eksportu mają ostatnie wersje w V162 / V160 (nie V146): nowa migracja musi na nich bazować i zachować `contact.anonymized_at` oraz blokadę wierszy z BE-314; zapisy po anonimizacji (status webhook dopisujący treść/numer) mają być pomijane jak w BE-374/BE-376.
 
 **Kryteria akceptacji:**
 - [ ] Anonimizacja klienta czyści treść i numery
@@ -14832,21 +14836,54 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ✅ Ukończone (2026-12-20; `feature/epic36-mobile-prep`): testy, code review (`CR-BACKEND.md`, poprawki wprowadzone), `/verify`
+**Blokuje:** BE-391, MOB-017
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W6
+**Agent:** `backend-dev-expert`
+
+**Opis:** `POST /api/email/messages/outbound`: `customerId` jest dziś ignorowany i nie powstaje kontakt. Kontrakt końcowy (po code review 2026-12-20; web już wysyła `customerId` razem z HTML i wybranym adresem, więc znaczenie `bodyHtml` się NIE zmienia): dokładnie jedno z `bodyHtml` (HTML, jak dotąd) albo nowe `bodyText` (zwykły tekst, escapowany po stronie serwera, `\n` → `<br>`; część `text/plain` zachowuje nowe linie), inaczej 422.
+- `bodyHtml` (+ opcjonalny `customerId`, web): `toAddress` wymagany i dowolny poprawny, treść bez zmian; `customerId` tylko wiąże kontakt OUTBOUND z klientem (klient musi istnieć w tenancie, inaczej 404).
+- `bodyText` (mobile): `customerId` wymagany; adres tylko z karty klienta: brak `toAddress` → pierwszy poprawny (sam adres), podany `toAddress` musi być na karcie (trim, bez wielkości liter), inaczej 422; brak poprawnego adresu na karcie → 422; cudzy tenant / zanonimizowany → 404.
+- Braki pól (`toAddress`, treść, `customerId` dla `bodyText`) → 422 w kształcie walidacji body (`errors.<pole>`).
+- RODO: klient zanonimizowany między wysyłką a zdarzeniem `email.sent` → kontakt nie powstaje (wiadomość zostaje nieprzypisana; sprzątanie przez sweep osieroconych, BE-127).
+- Uwaga (nie w zakresie): brak idempotencji — ponowienie żądania po timeoucie wyśle kolejny e-mail; osobny ticket BE-391, przed MOB-017.
+- Nie w zakresie (BE-392): wiadomość wysłana tuż przed anonimizacją zachowuje jawny adres/treść do czasu sweepu osieroconych; pełne rozwiązanie to anonimizacja wiadomości w tej samej ścieżce co kontakt.
+
+**Kryteria akceptacji:**
+- [x] Wysłany e-mail widoczny w historii klienta (kontakt powiązany z klientem)
+- [x] `customerId` cudzego tenanta → 404; klient bez poprawnego e-maila (`bodyText`) → 422; adres spoza karty (`bodyText`) → 422
+- [x] `bodyText` jest escapowany, `bodyHtml` nie (web bez regresji: ten sam odbiorca i treść z `customerId`)
+- [x] Oba pola treści albo żadne → 422
+- [x] Dotychczasowe wywołania web bez `customerId` działają
+
+**Testy:** Integracyjne.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### BE-391 – E-mail wychodzący: `Idempotency-Key`, ponowienie nie wysyła drugiej wiadomości
+
+**Typ:** Feature
+**Priorytet:** Must Have (przed MOB-017)
+**Złożoność:** S
+**Zależy od:** BE-370 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-20; z code review BE-370)
 **Blokuje:** MOB-017
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W6
 **Agent:** `backend-dev-expert`
 
-**Opis:** `POST /api/email/messages/outbound`: `customerId` jest dziś ignorowany i nie powstaje kontakt. Dla żądania z `customerId`: kontakt w historii, adres z karty klienta (nie z żądania), treść jako tekst z escapowaniem po stronie serwera. Nie zależy od spike'u.
+**Opis:** `POST /api/email/messages/outbound` wysyła SMTP w trakcie żądania. Gdy telefon straci sieć i ponowi żądanie, klient dostanie drugi e-mail. Nagłówek `Idempotency-Key` (opcjonalny; wspólny mechanizm z SMS, BE-368): klucz per tenant i agent, ponowienie zwraca pierwszy wynik bez wysyłki.
 
 **Kryteria akceptacji:**
-- [ ] Wysłany e-mail widoczny w historii klienta
-- [ ] `customerId` cudzego tenanta → 404; klient bez e-maila → 422
-- [ ] HTML w treści jest escapowany
-- [ ] Dotychczasowe wywołania web bez `customerId` działają
+- [ ] Dwa żądania z tym samym kluczem (kolejno i równolegle) wysyłają jeden e-mail i tworzą jeden kontakt
+- [ ] Ten sam klucz z inną treścią → 409; klucz innego tenanta lub agenta nie koliduje
+- [ ] Wysyłka o nieznanym wyniku (timeout SMTP) nie jest ponawiana po cichu
+- [ ] Wywołania bez nagłówka (web) bez zmian
 
-**Testy:** Integracyjne.
+**Testy:** Integracyjne, w tym równoległe żądania.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -14858,17 +14895,17 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ✅ Ukończone (2026-12-20; `feature/epic36-mobile-prep`): testy, code review (`CR-BACKEND.md`, poprawki wprowadzone), `/verify`
 **Blokuje:** MOB-018
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W7
 **Agent:** `backend-dev-expert`
 
-**Opis:** Publiczny (mieści się w `/api/public/`), minimalna i zalecana wersja per platforma z konfiguracji. Zweryfikować `PublicPathsSecurityConsistencyMvcTest`.
+**Opis:** Publiczny (mieści się w `/api/public/`; obie listy publicznych ścieżek i `CrossTenantAspect` już go obejmują), minimalna i zalecana wersja per platforma z konfiguracji `mobile.app.android.{min-version,recommended-version}` (zmienne `MOBILE_ANDROID_MIN_VERSION`, `MOBILE_ANDROID_RECOMMENDED_VERSION`; zmiana wymaga restartu). v1: tylko `android` (klucz `ios` dojdzie razem z klientem iOS, zmiana addytywna). Odpowiedź: `{"android":{"minVersion":"1.9.4","recommendedVersion":"1.10"}}`. Format wersji: liczby rozdzielone kropkami (1–4 segmenty); wartość pusta lub niepoprawna (np. `1.2.3-beta`) daje bezpieczne `0.0.0` (brak ograniczeń) z ostrzeżeniem w logu. Klient porównuje segmentami numerycznie (`1.2` = `1.2.0`).
 
 **Kryteria akceptacji:**
-- [ ] Odpowiada bez JWT, bez danych tenanta
-- [ ] Wartości z konfiguracji, z bezpiecznym domyślnym
+- [x] Odpowiada bez JWT, bez danych tenanta
+- [x] Wartości z konfiguracji, z bezpiecznym domyślnym (`0.0.0`), także dla pustej i niepoprawnej wartości
 
 **Testy:** MockMvc.
 
@@ -14876,24 +14913,23 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ---
 
-### BE-372 – Eksploatacja: retencja urządzeń, metryki push i alert wygaśnięcia certyfikatu APNs
+### BE-372 – Eksploatacja: retencja urządzeń mobilnych i metryki push
 
 **Typ:** Infrastructure
 **Priorytet:** Should Have
-**Złożoność:** M
-**Zależy od:** BE-351, BE-357
+**Złożoność:** S
+**Zależy od:** BE-350, BE-357
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-020
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W7
 **Agent:** `backend-dev-expert`
 
-**Opis:** Czyszczenie unieważnionych urządzeń po okresie retencji; metryki czasu do `ringing` i nieodebranych; monitoring daty ważności certyfikatu VoIP i procedura aktualizacji poświadczeń (R36-01, R36-04).
+**Opis:** Czyszczenie unieważnionych urządzeń po okresie retencji; metryki czasu do `ringing` i nieodebranych (jeśli nie powstały w BE-357 — tam są już zapisane, tu tylko uzupełnienie i panel). Alert wygaśnięcia certyfikatu APNs i procedura odnowienia certyfikatu **odłożone razem z iOS** (plan §18, R36-04); klucz FCM zmienia się przez aktualizację poświadczenia (BE-351).
 
 **Kryteria akceptacji:**
 - [ ] Urządzenia zdezaktywowanych użytkowników usuwane po okresie retencji
-- [ ] Alert z wyprzedzeniem przed wygaśnięciem certyfikatu
-- [ ] Procedura odnowienia opisana w dokumentacji
+- [ ] Metryki czasu do `ringing` i liczby nieodebranych dostępne bez danych osobowych (bez duplikatu z BE-357)
 
 **Testy:** Jednostkowe schedulera i metryk.
 
@@ -16781,3 +16817,26 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 - [x] sprawdzone, czy inne ścieżki zapisują do `contact_event` dane od bota lub z IVR
 - [x] eksport klienta zawiera dane przekazania
 - [x] testy integracyjne, także izolacji tenantów; żadnych wartości w logach
+
+---
+
+### BE-392 – RODO: e-mail wysłany tuż przed anonimizacją klienta zachowuje adres i treść
+
+**Typ:** Bug (RODO)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** BE-370 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-20; z code review BE-370)
+**Blokuje:** brak; powiązane: BE-127, BE-314 ✅, BE-374 ✅
+**Epic:** Bez epiku (RODO)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Kontakt dla e-maila ad hoc powstaje asynchronicznie, po zdarzeniu `email.sent`. Gdy klient zostanie zanonimizowany między wysyłką a zdarzeniem, kontakt nie powstaje (BE-370), ale `email_message` zostaje bez powiązania, z jawnym adresem i treścią, do czasu sweepu osieroconych wiadomości (BE-127). `anonymize_customer` jej nie obejmuje, bo szuka po `customer_id`.
+
+**Kryteria akceptacji:**
+- [ ] Wiadomość klienta zanonimizowanego przed zdarzeniem jest anonimizowana w tym samym przetwarzaniu zdarzenia (adres, temat, treść, załączniki w S3)
+- [ ] Powtórzone zdarzenie nie zmienia wyniku; wiadomości innych klientów bez zmian
+
+**Testy:** Integracyjne (anonimizacja między wysyłką a zdarzeniem).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.

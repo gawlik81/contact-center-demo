@@ -16,6 +16,8 @@ import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -55,6 +57,10 @@ class CustomerControllerTest {
     void setUp() {
         TenantContext.setTenantId(TENANT_ID);
         TenantContext.setUserRole("SUPERVISOR");
+        // BE-363: GET /{id} wybiera DTO wg roli z SecurityContext
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken(
+                        "u", "p", "ROLE_SUPERVISOR"));
         // ServletUriComponentsBuilder.fromCurrentRequest() wymaga aktywnego HttpServletRequest
         MockHttpServletRequest mockRequest = new MockHttpServletRequest();
         mockRequest.setRequestURI("/api/customers");
@@ -64,6 +70,7 @@ class CustomerControllerTest {
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+        SecurityContextHolder.clearContext();
         RequestContextHolder.resetRequestAttributes();
     }
 
@@ -226,12 +233,12 @@ class CustomerControllerTest {
         when(customerService.getCustomer(CUSTOMER_ID, TENANT_ID)).thenReturn(response);
 
         // when
-        ResponseEntity<CustomerResponse> result = customerController.getCustomer(CUSTOMER_ID);
+        ResponseEntity<?> result = customerController.getCustomer(CUSTOMER_ID);
 
         // then
         assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(result.getBody()).isNotNull();
-        assertThat(result.getBody().customerId()).isEqualTo(CUSTOMER_ID);
+        assertThat(((CustomerResponse) result.getBody()).customerId()).isEqualTo(CUSTOMER_ID);
         verify(customerService).getCustomer(CUSTOMER_ID, TENANT_ID);
     }
 

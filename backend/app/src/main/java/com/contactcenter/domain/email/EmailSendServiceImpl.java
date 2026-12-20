@@ -1,6 +1,9 @@
 package com.contactcenter.domain.email;
 
 import com.contactcenter.api.email.dto.EmailReplyRequest;
+import com.contactcenter.domain.customer.Customer;
+import com.contactcenter.domain.customer.CustomerService;
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
@@ -13,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.HtmlUtils;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -35,6 +39,7 @@ class EmailSendServiceImpl implements EmailSendService {
     private final TemplateVariableResolver templateVariableResolver;
     private final EmailAttachmentStorageService attachmentStorageService;
     private final ObjectMapper objectMapper;
+    private final CustomerService customerService;
 
     // =========================================================================
     // Wysyłka odpowiedzi
@@ -168,6 +173,86 @@ class EmailSendServiceImpl implements EmailSendService {
     public EmailMessage sendNew(UUID tenantId, String toAddress, String subject,
                                 String bodyHtml, UUID agentId,
                                 List<EmailReplyRequest.PendingAttachment> attachments) {
+        return doSendNew(tenantId, toAddress, subject, bodyHtml, null, agentId, attachments, null);
+    }
+
+    // =========================================================================
+    // Wysyłka nowej wiadomości do klienta z karty (BE-370)
+    // =========================================================================
+
+    @Override
+    @Transactional
+    public EmailMessage sendNewLinkedToCustomer(UUID tenantId, UUID customerId, String toAddress, String subject,
+                                                String bodyHtml, UUID agentId,
+                                                List<EmailReplyRequest.PendingAttachment> attachments) {
+        // Web: odbiorca i HTML dokladnie jak w sendNew; klient (404 gdy cudzy tenant / zanonimizowany) tylko wiaze kontakt.
+        requireCustomer(tenantId, customerId);
+        return doSendNew(tenantId, toAddress, subject, bodyHtml, null, agentId, attachments, customerId);
+    }
+
+    @Override
+    @Transactional
+    public EmailMessage sendNewToCustomer(UUID tenantId, UUID customerId, String requestedToAddress, String subject,
+                                          String bodyText, UUID agentId,
+                                          List<EmailReplyRequest.PendingAttachment> attachments) {
+        Customer customer = requireCustomer(tenantId, customerId);
+
+        // Adres wylacznie z karty klienta: brak w zadaniu -> pierwszy poprawny; podany musi byc na karcie.
+        List<String> deliverable = deliverableEmails(customer);
+        if (deliverable.isEmpty()) {
+            throw new BusinessValidationException("Klient nie ma poprawnego adresu e-mail");
+        }
+        String toAddress;
+        if (requestedToAddress == null || requestedToAddress.isBlank()) {
+            toAddress = deliverable.get(0);
+        } else {
+            String wanted = requestedToAddress.trim();
+            toAddress = deliverable.stream().filter(a -> a.equalsIgnoreCase(wanted)).findFirst()
+                    .orElseThrow(() -> new BusinessValidationException(
+                            "Adres odbiorcy nie należy do adresów z karty klienta"));
+        }
+
+        // Tresc od klienta API jest tekstem: escapowanie po stronie serwera, nowe linie -> <br>.
+        String text = bodyText == null ? "" : bodyText.replace("\r\n", "\n").replace('\r', '\n');
+        String safeBodyHtml = HtmlUtils.htmlEscape(text).replace("\n", "<br>");
+        // Temat to naglowek, nie HTML: usuwamy znaki nowej linii (header injection).
+        String safeSubject = subject == null ? null : subject.replaceAll("[\\r\\n]+", " ").trim();
+
+        return doSendNew(tenantId, toAddress, safeSubject, safeBodyHtml, text, agentId, attachments, customerId);
+    }
+
+    /** Klient z innego tenanta, nieistniejacy albo zanonimizowany (RODO) -> 404 jak w GET /api/customers/{id}. */
+    private Customer requireCustomer(UUID tenantId, UUID customerId) {
+        return customerService.findById(customerId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Klient nie istnieje lub nie należy do tego tenanta: " + customerId));
+    }
+
+    /** Adresy z karty klienta, ktore przechodza scisle parsowanie RFC 822, w kolejnosci karty; tylko sam adres. */
+    private static List<String> deliverableEmails(Customer customer) {
+        List<String> result = new ArrayList<>();
+        if (customer.getEmail() == null) {
+            return result;
+        }
+        for (String candidate : customer.getEmail()) {
+            if (candidate == null || candidate.isBlank()) {
+                continue;
+            }
+            try {
+                InternetAddress parsed = new InternetAddress(candidate.trim(), true);
+                parsed.validate();
+                result.add(parsed.getAddress());
+            } catch (AddressException e) {
+                // nieprawidlowy wpis na karcie - pomijamy
+            }
+        }
+        return result;
+    }
+
+    private EmailMessage doSendNew(UUID tenantId, String toAddress, String subject,
+                                   String bodyHtml, String plainText, UUID agentId,
+                                   List<EmailReplyRequest.PendingAttachment> attachments,
+                                   UUID customerId) {
 
         // 0. Allow-lista s3Key PRZED jakąkolwiek interakcją z DB/S3/SMTP (BE-143) — cudzy klucz
         //    albo próba path traversal odrzuca CAŁE żądanie, nie tylko wadliwy załącznik.
@@ -195,18 +280,24 @@ class EmailSendServiceImpl implements EmailSendService {
         String newMessageId = "<" + UUID.randomUUID() + "@" + extractDomain(config.getUsername()) + ">";
 
         // 3. Wyślij przez SMTP
-        log.info("[EmailSend] Wysyłam nową wiadomość: to={}, tenant={}, agent={}", toAddress, tenantId, agentId);
+        log.info("[EmailSend] Wysyłam nową wiadomość: tenant={}, agent={}, customer={}", tenantId, agentId, customerId);
 
         try {
-            sendSmtp(config, password, config.getUsername(), toAddress,
-                    subject, bodyHtml, newMessageId, null, null, safeAttachments);
+            if (plainText == null) {
+                sendSmtp(config, password, config.getUsername(), toAddress,
+                        subject, bodyHtml, newMessageId, null, null, safeAttachments);
+            } else {
+                sendSmtp(config, password, config.getUsername(), toAddress,
+                        subject, bodyHtml, newMessageId, null, null, safeAttachments, plainText);
+            }
         } catch (MessagingException e) {
-            log.error("[EmailSend] Błąd SMTP: tenant={}, to={}, error={}",
-                    tenantId, toAddress, e.getMessage(), e);
+            log.error("[EmailSend] Błąd SMTP: tenant={}, customer={}, error={}",
+                    tenantId, customerId, e.getMessage(), e);
             throw new EmailSendException("Wysyłka SMTP nie powiodła się: " + e.getMessage(), e);
         }
 
-        // 4. Zapisz jako OUTBOUND w DB (contactId = null dla ad hoc). BE-134: messageAt = sentAt (jeden Instant).
+        // 4. Zapisz jako OUTBOUND w DB (contactId = null; kontakt powstaje w EmailContactCreator po evencie
+        //    email.sent). BE-134: messageAt = sentAt (jeden Instant).
         String attachmentsJson = buildAttachmentsJson(safeAttachments);
         Instant sentAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         EmailMessage outbound = EmailMessage.builder()
@@ -226,11 +317,15 @@ class EmailSendServiceImpl implements EmailSendService {
 
         EmailMessage saved = saveNewOutbound(outbound);
 
-        // 5. Publikuj event email.sent
-        emailEventPublisher.publishSent(saved, agentId);
+        // 5. Publikuj event email.sent (z customerId, gdy wysyłka z karty klienta — BE-370)
+        if (customerId == null) {
+            emailEventPublisher.publishSent(saved, agentId);
+        } else {
+            emailEventPublisher.publishSent(saved, agentId, customerId);
+        }
 
-        log.info("[EmailSend] Nowa wiadomość wysłana i zapisana: id={}, to={}, agent={}",
-                saved.getId(), toAddress, agentId);
+        log.info("[EmailSend] Nowa wiadomość wysłana i zapisana: id={}, agent={}, customer={}",
+                saved.getId(), agentId, customerId);
 
         return saved;
     }
@@ -263,6 +358,18 @@ class EmailSendServiceImpl implements EmailSendService {
                   String messageId, String inReplyTo, String references,
                   List<EmailReplyRequest.PendingAttachment> attachments)
             throws MessagingException {
+        sendSmtp(config, password, from, to, subject, bodyHtml, messageId, inReplyTo, references, attachments, null);
+    }
+
+    /**
+     * Jak wyzej, z jawna tresci {@code text/plain} (BE-370, {@code bodyText}): zachowuje nowe linie, zamiast
+     * wyprowadzac czesc tekstowa z HTML. {@code null} = czesc tekstowa z {@link #stripHtml} jak dotad.
+     */
+    void sendSmtp(EmailAccountConfig config, String password,
+                  String from, String to, String subject, String bodyHtml,
+                  String messageId, String inReplyTo, String references,
+                  List<EmailReplyRequest.PendingAttachment> attachments, String plainText)
+            throws MessagingException {
 
         Properties props = buildSmtpProperties(config);
         Session session = Session.getInstance(props, new Authenticator() {
@@ -288,7 +395,7 @@ class EmailSendServiceImpl implements EmailSendService {
 
         if (attachments == null || attachments.isEmpty()) {
             // Brak załączników: multipart/alternative (text + html)
-            MimeMultipart alternative = buildAlternativePart(bodyHtml);
+            MimeMultipart alternative = buildAlternativePart(bodyHtml, plainText);
             message.setContent(alternative);
         } else {
             // Z załącznikami: multipart/mixed { multipart/alternative, attachment... }
@@ -296,7 +403,7 @@ class EmailSendServiceImpl implements EmailSendService {
 
             // Part 1: treść (alternative)
             MimeBodyPart alternativePart = new MimeBodyPart();
-            alternativePart.setContent(buildAlternativePart(bodyHtml));
+            alternativePart.setContent(buildAlternativePart(bodyHtml, plainText));
             mixed.addBodyPart(alternativePart);
 
             // Part 2..N: załączniki
@@ -316,11 +423,11 @@ class EmailSendServiceImpl implements EmailSendService {
     /**
      * Buduje część {@code multipart/alternative} z plain text i HTML.
      */
-    private MimeMultipart buildAlternativePart(String bodyHtml) throws MessagingException {
+    private MimeMultipart buildAlternativePart(String bodyHtml, String plainText) throws MessagingException {
         MimeMultipart alternative = new MimeMultipart("alternative");
 
         MimeBodyPart textPart = new MimeBodyPart();
-        textPart.setText(stripHtml(bodyHtml), "UTF-8");
+        textPart.setText(plainText != null ? plainText : stripHtml(bodyHtml), "UTF-8");
         alternative.addBodyPart(textPart);
 
         MimeBodyPart htmlPart = new MimeBodyPart();

@@ -26,6 +26,9 @@ class EmailEventPublisher {
 
     private static final String ROUTING_KEY_PREFIX = "email.";
 
+    /** Klucz w {@code EmailEvent.metadata} z id klienta (BE-370). */
+    static final String METADATA_CUSTOMER_ID = "customerId";
+
     private final RabbitTemplate rabbitTemplate;
 
     // =========================================================================
@@ -139,6 +142,17 @@ class EmailEventPublisher {
     }
 
     /**
+     * Jak {@link #publishSent(EmailMessage, UUID)}, z jawnym klientem (BE-370): {@code customerId} trafia do
+     * {@code metadata["customerId"]} (rekord bez zmian — zdarzenia starego formatu nadal się deserializują).
+     *
+     * @param customerId klient, do którego wysłano wiadomość; null = jak dotąd (dopasowanie po adresie)
+     */
+    public void publishSent(EmailMessage message, UUID agentId, UUID customerId) {
+        publish(buildEvent(EventType.SENT, message, null, agentId,
+                customerId == null ? null : Map.of(METADATA_CUSTOMER_ID, customerId.toString())));
+    }
+
+    /**
      * Publikuje event {@code email.assigned} – wiadomość przypisana do agenta.
      *
      * @param message wiadomość przypisana
@@ -154,6 +168,11 @@ class EmailEventPublisher {
 
     private EmailEvent buildEvent(EventType type, EmailMessage message,
                                    UUID queueId, UUID agentId) {
+        return buildEvent(type, message, queueId, agentId, null);
+    }
+
+    private EmailEvent buildEvent(EventType type, EmailMessage message,
+                                   UUID queueId, UUID agentId, Map<String, String> metadata) {
         return new EmailEvent(
                 type,
                 message.getId(),
@@ -165,7 +184,7 @@ class EmailEventPublisher {
                 message.getSubject(),
                 message.getDirection(),
                 Instant.now(),
-                null,
+                metadata,
                 message.getMessageAt()
         );
     }

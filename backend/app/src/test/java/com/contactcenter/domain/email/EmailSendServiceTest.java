@@ -79,6 +79,8 @@ class EmailSendServiceTest {
     private TemplateVariableResolver templateVariableResolver;
     @Mock
     private EmailAttachmentStorageService attachmentStorageService;
+    @Mock
+    private com.contactcenter.domain.customer.CustomerService customerService;
 
     private EmailSendServiceImpl emailSendService;
 
@@ -92,7 +94,8 @@ class EmailSendServiceTest {
                 emailTemplateService,
                 templateVariableResolver,
                 attachmentStorageService,
-                JsonMappers.legacy()
+                JsonMappers.legacy(),
+                customerService
         );
     }
 

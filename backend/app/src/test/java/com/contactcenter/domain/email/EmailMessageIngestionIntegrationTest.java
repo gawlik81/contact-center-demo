@@ -170,7 +170,7 @@ class EmailMessageIngestionIntegrationTest {
                 mock(EmailFollowUpJoiner.class), com.contactcenter.support.NoOpLockProvider.executor());
         creator = new EmailContactCreator(contactService, customerService, repository, rabbit, emlService);
         sender = new EmailSendServiceImpl(repository, publisher, tenantService, encryption,
-                mock(EmailTemplateService.class), mock(TemplateVariableResolver.class), storage, JsonMappers.legacy());
+                mock(EmailTemplateService.class), mock(TemplateVariableResolver.class), storage, JsonMappers.legacy(), customerService);
     }
 
     @AfterEach
@@ -332,6 +332,137 @@ class EmailMessageIngestionIntegrationTest {
             verify(contactService).updateRecordingUrl(eq(contact.getValue().getContactId()), eq(tenantId),
                     eq("eml/be134.eml"));
             assertThat(row(sent.getId()).get("eml_s3_key")).isEqualTo("eml/be134.eml");
+        }
+
+        @Test
+        @DisplayName("BE-370: sendNewToCustomer -> adres z karty, tekst escapowany, event z customerId -> kontakt z klientem")
+        void sendNewToCustomer_createsContactLinkedToCustomer() throws Exception {
+            when(tenantService.findTenantEntity(tenantId)).thenReturn(Optional.of(tenant));
+            UUID customerId = UUID.randomUUID();
+            com.contactcenter.domain.customer.Customer customer = new com.contactcenter.domain.customer.Customer();
+            customer.setCustomerId(customerId);
+            customer.setTenantId(tenantId);
+            customer.setEmail(new ArrayList<>(List.of("z-karty@example.com")));
+            when(customerService.findById(customerId, tenantId)).thenReturn(Optional.of(customer));
+            EmailSendServiceImpl spied = spy(sender);
+            doNothing().when(spied).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+            doNothing().when(spied).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+
+            EmailMessage sent = spied.sendNewToCustomer(tenantId, customerId, null, "Temat", "<script>x</script>\nlinia 2",
+                    UUID.fromString(AGENT_ID_TEXT), List.of());
+
+            Map<String, Object> stored = jdbc.queryForMap(
+                    "SELECT to_address, body_html FROM email_message WHERE message_id = ?", sent.getId());
+            assertThat(stored.get("to_address")).isEqualTo("z-karty@example.com");
+            assertThat(stored.get("body_html")).isEqualTo("&lt;script&gt;x&lt;/script&gt;<br>linia 2");
+
+            EmailEventPublisher.EmailEvent event = events(EmailEventPublisher.EventType.SENT).get(0);
+            creator.onEmailEvent(event);
+
+            ArgumentCaptor<Contact> contact = ArgumentCaptor.forClass(Contact.class);
+            verify(contactService).insertContact(contact.capture());
+            assertThat(contact.getValue().getCustomerId()).isEqualTo(customerId);
+            assertThat(contact.getValue().getDirection()).isEqualTo("OUTBOUND");
+            assertThat(contact.getValue().getRemoteAddress()).isEqualTo("z-karty@example.com");
+            // wiadomość powiązana z kontaktem (widoczna w historii klienta)
+            assertThat(jdbc.queryForObject("SELECT contact_id FROM email_message WHERE message_id = ?",
+                    UUID.class, sent.getId())).isEqualTo(contact.getValue().getContactId());
+        }
+
+        private com.contactcenter.domain.customer.Customer cardCustomer(UUID customerId, String email) {
+            com.contactcenter.domain.customer.Customer customer = new com.contactcenter.domain.customer.Customer();
+            customer.setCustomerId(customerId);
+            customer.setTenantId(tenantId);
+            customer.setEmail(new ArrayList<>(List.of(email)));
+            return customer;
+        }
+
+        private EmailSendServiceImpl spiedSender() throws Exception {
+            when(tenantService.findTenantEntity(tenantId)).thenReturn(Optional.of(tenant));
+            EmailSendServiceImpl spied = spy(sender);
+            doNothing().when(spied).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+            doNothing().when(spied).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+            return spied;
+        }
+
+        @Test
+        @DisplayName("BE-370 web: HTML + customerId + drugi adres -> baza ma ten adres i HTML bez zmian, kontakt z klientem")
+        void webHtmlWithCustomer_keepsAddressAndHtml_contactLinked() throws Exception {
+            UUID customerId = UUID.randomUUID();
+            when(customerService.findById(customerId, tenantId))
+                    .thenReturn(Optional.of(cardCustomer(customerId, "pierwszy@example.com")));
+            EmailSendServiceImpl spied = spiedSender();
+
+            EmailMessage sent = spied.sendNewLinkedToCustomer(tenantId, customerId, "drugi@example.com", "T",
+                    "<p><b>x</b></p>", UUID.fromString(AGENT_ID_TEXT), List.of());
+
+            Map<String, Object> stored = jdbc.queryForMap(
+                    "SELECT to_address, body_html FROM email_message WHERE message_id = ?", sent.getId());
+            assertThat(stored.get("to_address")).isEqualTo("drugi@example.com");
+            assertThat(stored.get("body_html")).isEqualTo("<p><b>x</b></p>");
+
+            creator.onEmailEvent(events(EmailEventPublisher.EventType.SENT).get(0));
+            ArgumentCaptor<Contact> contact = ArgumentCaptor.forClass(Contact.class);
+            verify(contactService).insertContact(contact.capture());
+            assertThat(contact.getValue().getCustomerId()).isEqualTo(customerId);
+            assertThat(contact.getValue().getRemoteAddress()).isEqualTo("drugi@example.com");
+        }
+
+        @Test
+        @DisplayName("BE-370 RODO: klient zanonimizowany miedzy wysylka a zdarzeniem -> kontakt NIE powstaje, bez fallbacku po adresie")
+        void customerAnonymizedBeforeEvent_noContactCreated() throws Exception {
+            UUID customerId = UUID.randomUUID();
+            when(customerService.findById(customerId, tenantId))
+                    .thenReturn(Optional.of(cardCustomer(customerId, "karta@example.com")));
+            EmailSendServiceImpl spied = spiedSender();
+            EmailMessage sent = spied.sendNewToCustomer(tenantId, customerId, null, "T", "tekst",
+                    UUID.fromString(AGENT_ID_TEXT), List.of());
+
+            // anonymize_customer przeszla zanim konsument obsluzyl zdarzenie
+            when(customerService.findById(customerId, tenantId)).thenReturn(Optional.empty());
+            creator.onEmailEvent(events(EmailEventPublisher.EventType.SENT).get(0));
+
+            verify(contactService, org.mockito.Mockito.never()).insertContact(any());
+            verify(customerService, org.mockito.Mockito.never()).findByEmail(anyString(), any());
+            assertThat(jdbc.queryForObject("SELECT contact_id FROM email_message WHERE message_id = ?",
+                    UUID.class, sent.getId())).isNull();
+        }
+
+        @Test
+        @DisplayName("BE-370: stare zdarzenie bez metadata -> dotychczasowe dopasowanie klienta po adresie")
+        void legacyEventWithoutMetadata_matchesByAddress() throws Exception {
+            UUID customerId = UUID.randomUUID();
+            when(customerService.findByEmail("klient@example.com", tenantId))
+                    .thenReturn(Optional.of(cardCustomer(customerId, "klient@example.com")));
+            EmailSendServiceImpl spied = spiedSender();
+            spied.sendNew(tenantId, "klient@example.com", "T", "<p>x</p>", UUID.fromString(AGENT_ID_TEXT), List.of());
+
+            EmailEventPublisher.EmailEvent event = events(EmailEventPublisher.EventType.SENT).get(0);
+            assertThat(event.metadata()).isNull();
+            creator.onEmailEvent(event);
+
+            ArgumentCaptor<Contact> contact = ArgumentCaptor.forClass(Contact.class);
+            verify(contactService).insertContact(contact.capture());
+            assertThat(contact.getValue().getCustomerId()).isEqualTo(customerId);
+        }
+
+        @Test
+        @DisplayName("BE-370: niepoprawny UUID w metadata -> kontakt bez klienta i bez dopasowania po adresie")
+        void invalidCustomerIdInMetadata_contactWithoutCustomer() throws Exception {
+            EmailSendServiceImpl spied = spiedSender();
+            spied.sendNew(tenantId, "klient@example.com", "T", "<p>x</p>", UUID.fromString(AGENT_ID_TEXT), List.of());
+            EmailEventPublisher.EmailEvent base = events(EmailEventPublisher.EventType.SENT).get(0);
+            EmailEventPublisher.EmailEvent bad = new EmailEventPublisher.EmailEvent(base.eventType(), base.messageId(),
+                    base.tenantId(), base.contactId(), base.agentId(), base.queueId(), base.fromAddress(),
+                    base.subject(), base.direction(), base.timestamp(),
+                    Map.of(EmailEventPublisher.METADATA_CUSTOMER_ID, "not-a-uuid"), base.messageAt());
+
+            creator.onEmailEvent(bad);
+
+            ArgumentCaptor<Contact> contact = ArgumentCaptor.forClass(Contact.class);
+            verify(contactService).insertContact(contact.capture());
+            assertThat(contact.getValue().getCustomerId()).isNull();
+            verify(customerService, org.mockito.Mockito.never()).findByEmail(anyString(), any());
         }
 
         @Test

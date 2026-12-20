@@ -125,6 +125,35 @@ class EmailControllerTest {
         }
 
         @Test
+        @DisplayName("BE-370: bodyHtml + customerId (web) -> sendNewLinkedToCustomer z toAddress i HTML bez zmian")
+        void htmlWithCustomerId_routesToLinkedSend() {
+            UUID customerId = UUID.randomUUID();
+            OutboundEmailRequest request = new OutboundEmailRequest(
+                    "drugi@example.com", "Temat", "<b>Treść</b>", null, customerId, null);
+            when(emailSendService.sendNewLinkedToCustomer(TENANT_ID, customerId, "drugi@example.com", "Temat",
+                    "<b>Treść</b>", AGENT_ID, null)).thenReturn(buildSavedMessage());
+
+            controller.sendOutboundEmail(request);
+
+            verify(emailSendService).sendNewLinkedToCustomer(TENANT_ID, customerId, "drugi@example.com", "Temat",
+                    "<b>Treść</b>", AGENT_ID, null);
+        }
+
+        @Test
+        @DisplayName("BE-370: bodyText (mobile) -> sendNewToCustomer")
+        void textBody_routesToCustomerSend() {
+            UUID customerId = UUID.randomUUID();
+            OutboundEmailRequest request = new OutboundEmailRequest(
+                    null, "Temat", null, "Treść", customerId, null);
+            when(emailSendService.sendNewToCustomer(TENANT_ID, customerId, null, "Temat", "Treść", AGENT_ID, null))
+                    .thenReturn(buildSavedMessage());
+
+            controller.sendOutboundEmail(request);
+
+            verify(emailSendService).sendNewToCustomer(TENANT_ID, customerId, null, "Temat", "Treść", AGENT_ID, null);
+        }
+
+        @Test
         @DisplayName("BE-143: EmailAttachmentAccessDeniedException rzucony przez serwis propaguje się niezłapany "
                 + "(GlobalExceptionHandler zmapuje go na 403 – zob. GlobalExceptionHandlerTest)")
         void attachmentAccessDeniedException_propagatesUncaught() {
@@ -156,7 +185,7 @@ class EmailControllerTest {
                     "email-attachments/" + TENANT_ID + "/pending/" + UUID.randomUUID() + "/f.pdf",
                     "f.pdf", "application/pdf", 10L);
             OutboundEmailRequest request = new OutboundEmailRequest(
-                    "klient@example.com", "Temat", "Treść", null, List.of(attachment));
+                    "klient@example.com", "Temat", "Treść", null, null, List.of(attachment));
 
             when(emailSendService.sendNew(TENANT_ID, "klient@example.com", "Temat", "Treść", AGENT_ID, List.of(attachment)))
                     .thenReturn(buildSavedMessage());
@@ -173,7 +202,7 @@ class EmailControllerTest {
             EmailReplyRequest.PendingAttachment recordingKeyAttachment = new EmailReplyRequest.PendingAttachment(
                     TENANT_ID + "/2026/09/" + UUID.randomUUID() + ".mp3", "nagranie.mp3", "audio/mpeg", 10L);
             OutboundEmailRequest request = new OutboundEmailRequest(
-                    "klient@example.com", "Temat", "Treść", null, List.of(recordingKeyAttachment));
+                    "klient@example.com", "Temat", "Treść", null, null, List.of(recordingKeyAttachment));
 
             when(emailSendService.sendNew(eq(TENANT_ID), eq("klient@example.com"), eq("Temat"), eq("Treść"), eq(AGENT_ID), eq(List.of(recordingKeyAttachment))))
                     .thenThrow(new EmailAttachmentAccessDeniedException(

@@ -209,6 +209,16 @@ public interface CustomerService {
     Optional<Customer> findById(UUID customerId, UUID tenantId);
 
     /**
+     * DB-130: locks (shared, {@code FOR SHARE}) the row of a live customer until the end of the caller's transaction,
+     * so that {@code anonymize_customer} cannot run between the caller's check and its writes that link new data to
+     * the customer. Requires an active transaction ({@code MANDATORY}).
+     *
+     * @return {@code true} when the customer is live and locked; {@code false} when missing, of another tenant or
+     *         anonymised (the caller must then not link anything to it)
+     */
+    boolean lockActiveForShare(UUID customerId, UUID tenantId);
+
+    /**
      * Resolves customer display names ("first last", trimmed) in bulk (one query) within the tenant.
      * Customers that are unknown, anonymized (is_deleted) or have a blank name are absent from the map,
      * so callers can fall back to another label.

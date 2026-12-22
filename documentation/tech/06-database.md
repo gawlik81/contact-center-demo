@@ -713,6 +713,14 @@ Od V162 `anonymize_customer` ustawia też `contact.anonymized_at = COALESCE(anon
 podmiotu (zamrożony zbiór CONTACT); licznik `counts.contact` nadal liczy tylko wiersze, z których usunięto dane.
 Backfill V162 (pętla po tenantach z `app.current_tenant_id`, działa też bez BYPASSRLS) oznaczył kontakty po `customer_id` klientów z wpisem `CUSTOMER_ANONYMIZED` w `audit_log`, utworzone nie później niż pierwszy taki wpis; kontaktów
 dopasowanych tylko po identyfikatorze nie da się odtworzyć.
+Od V170 (DB-130) `anonymize_customer` w trybie rzeczywistym zaczyna od `SELECT 1 FROM customer WHERE customer_id = … AND tenant_id = … FOR NO KEY UPDATE`
+(przed `fn_customer_subject_ids`, blokadą kontaktów i zebraniem wiadomości; dry-run niczego nie blokuje). Konsument `email.sent`
+(`EmailContactCreator`, gałąź ad hoc OUTBOUND z jawnym `customerId`) bierze na tym samym wierszu `FOR SHARE`
+(`CustomerRepository#lockActiveForShare`, `is_deleted = false`) w tej samej transakcji, przed INSERT `contact` i powiązaniem
+`email_message.contact_id`. Te dwa tryby kolidują, więc konsument albo kończy przed zebraniem danych przez anonimizację, albo
+czeka na jej COMMIT i (READ COMMITTED przelicza wiersz) widzi `is_deleted = true` – wtedy anonimizuje wiadomość sam (BE-392) i nie tworzy kontaktu.
+`FOR NO KEY UPDATE` (nie `FOR UPDATE`) świadomie: nie koliduje z `FOR KEY SHARE` brania przez FK przy INSERT/UPDATE dzieci klienta.
+Kolejność blokad każdego piszącego: `customer` → `contact` → `contact_transcription` / `email_message` / `social_message`.
 
 ---
 

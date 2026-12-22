@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -543,6 +544,12 @@ class CustomerServiceImpl implements CustomerService {
     @Override
     public Optional<Customer> findById(UUID customerId, UUID tenantId) {
         return customerRepository.findById(customerId, tenantId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Override
+    public boolean lockActiveForShare(UUID customerId, UUID tenantId) {
+        return customerRepository.lockActiveForShare(customerId, tenantId);
     }
 
     /**

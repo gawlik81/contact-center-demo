@@ -2,7 +2,6 @@ package com.contactcenter.domain.email;
 
 import com.contactcenter.domain.contact.Contact;
 import com.contactcenter.domain.contact.ContactService;
-import com.contactcenter.domain.customer.Customer;
 import com.contactcenter.domain.customer.CustomerService;
 import com.zaxxer.hikari.HikariDataSource;
 import com.contactcenter.support.JpaTestContext;
@@ -20,7 +19,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -96,12 +94,11 @@ class Be392AnonymizedBeforeSentEventIntegrationTest {
         otherCustomer = insertCustomer("Anna", "Nowak");
         message = insertUnlinkedOutbound("klient@example.com");
         otherMessage = insertUnlinkedOutbound("inny@example.com");
-        // The customer lookup of the production service: an anonymised customer (is_deleted) is not found
-        when(customerService.findById(any(), any())).thenAnswer(inv -> {
+        // The customer lock of the production service (real SQL in Be392/DB130 concurrency test): anonymised = not locked
+        when(customerService.lockActiveForShare(any(), any())).thenAnswer(inv -> {
             Boolean deleted = jdbc.query("SELECT is_deleted FROM customer WHERE customer_id = ?",
                     rs -> rs.next() ? rs.getBoolean(1) : null, inv.<UUID>getArgument(0));
-            return deleted == null || deleted ? Optional.<Customer>empty()
-                    : Optional.of(Customer.builder().customerId(inv.getArgument(0)).tenantId(inv.getArgument(1)).build());
+            return deleted != null && !deleted;
         });
         when(contactService.findByChannelMetadataValue(anyString(), anyString(), any())).thenReturn(List.of());
     }

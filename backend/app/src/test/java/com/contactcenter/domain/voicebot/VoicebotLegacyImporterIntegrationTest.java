@@ -165,11 +165,16 @@ class VoicebotLegacyImporterIntegrationTest {
             @Override
             protected void append(ILoggingEvent event) {
                 // one event may reach the appender through several loggers
-                if (list.stream().noneMatch(e -> e == event)) {
-                    super.append(event);
+                synchronized (this) {
+                    if (list.stream().noneMatch(e -> e == event)) {
+                        super.append(event);
+                    }
                 }
             }
         };
+        // Other threads (leftovers of an earlier test, Hikari, Hibernate) log concurrently while assertions stream the
+        // list: a plain ArrayList threw ConcurrentModificationException. CopyOnWriteArrayList iterates on a snapshot.
+        logs.list = new java.util.concurrent.CopyOnWriteArrayList<>();
         logs.start();
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
         // The application's own levels, including the verbose SQL/bind ones of application-dev.yml. Deliberately not
@@ -436,6 +441,8 @@ class VoicebotLegacyImporterIntegrationTest {
                     VoicebotLegacyImporter.Outcome.IMPORTED, VoicebotLegacyImporter.Outcome.ALREADY_CONFIGURED);
         } finally {
             pool.shutdownNow();
+            // no leftover thread may keep logging into the next test's appender
+            org.junit.jupiter.api.Assertions.assertTrue(pool.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
         }
         assertThat(rows(tenant)).isEqualTo(1);
     }
@@ -467,6 +474,8 @@ class VoicebotLegacyImporterIntegrationTest {
                     VoicebotLegacyImporter.Outcome.IMPORTED, VoicebotLegacyImporter.Outcome.ALREADY_CONFIGURED);
         } finally {
             pool.shutdownNow();
+            // no leftover thread may keep logging into the next test's appender
+            org.junit.jupiter.api.Assertions.assertTrue(pool.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
         }
         assertThat(rows(tenant)).isEqualTo(1);
         // the loser's constraint violation is logged by Hibernate: it must be captured and free of secrets

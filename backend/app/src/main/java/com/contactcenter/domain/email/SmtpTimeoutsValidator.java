@@ -10,23 +10,24 @@ import java.time.Duration;
  * {@code connect + read + write} SMTP timeouts, otherwise a retry could meet a still running first request whose
  * IN_PROGRESS row already counts as abandoned (false OUTCOME_UNKNOWN). The application does not start when violated.
  *
- * <p>The sum is the contract, not a hard bound: the read limit applies to every server reply, so a server that
- * answers each command just in time could stretch one send beyond it. The default margin (5 min vs 70 s) covers the
- * handful of replies of one SMTP transaction; a deployment that raises the timeouts must raise stale-after too.
+ * <p>Budget: {@code connect + 12 x read + write} ({@link SmtpTimeouts#MAX_REPLIES}, the replies of one full
+ * TLS/AUTH/MAIL/RCPT/DATA/end transaction). The limits are per reply and per blocked write, and {@code stale-after}
+ * also covers attachment download and database work. Exceeding it never causes a duplicate: the retry only gets a
+ * false 409 OUTCOME_UNKNOWN. Defaults: 10 + 12 x 15 + 30 = 220 s < 300 s.
  */
 @Component
 public class SmtpTimeoutsValidator {
 
     public SmtpTimeoutsValidator(SmtpTimeouts timeouts,
-                                 @Value("${idempotency.stale-after:PT5M}") Duration staleAfter) {
+                                 @Value("${idempotency.stale-after}") Duration staleAfter) {
         validate(timeouts, staleAfter);
     }
 
     /** @throws IllegalStateException when {@code staleAfter} is not strictly greater than the sum of the limits */
     static void validate(SmtpTimeouts timeouts, Duration staleAfter) {
         if (staleAfter == null || staleAfter.compareTo(timeouts.sum()) <= 0) {
-            throw new IllegalStateException("idempotency.stale-after (" + staleAfter + ") must be greater than the sum"
-                    + " of email.smtp.connect-timeout + read-timeout + write-timeout (" + timeouts.sum() + ")."
+            throw new IllegalStateException("idempotency.stale-after (" + staleAfter + ") must be greater than the budget"
+                    + " of email.smtp.connect-timeout + " + SmtpTimeouts.MAX_REPLIES + " x read-timeout + write-timeout (" + timeouts.sum() + ")."
                     + " Raise idempotency.stale-after (IDEMPOTENCY_STALE_AFTER) or lower the SMTP timeouts.");
         }
     }

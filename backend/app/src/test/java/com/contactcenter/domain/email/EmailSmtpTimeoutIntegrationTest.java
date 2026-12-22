@@ -19,6 +19,8 @@ import com.zaxxer.hikari.HikariDataSource;
 import com.contactcenter.domain.email.FakeSmtpServer.Behavior;
 import org.junit.jupiter.api.Assumptions;
 import java.io.IOException;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -117,6 +119,35 @@ class EmailSmtpTimeoutIntegrationTest {
         customerId = UUID.randomUUID();
         TenantContext.setTenantId(tenant);
         TenantContext.setUserId(agent);
+    }
+
+    private Set<Long> threadsBefore;
+
+    @BeforeEach
+    void rememberThreads() {
+        threadsBefore = poolThreadIds();
+    }
+
+    private static Set<Long> poolThreadIds() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.isAlive() && t.getName().matches("pool-\\d+-thread-\\d+"))
+                .map(Thread::getId).collect(Collectors.toSet());
+    }
+
+    /** Angus creates a write-timeout executor per socket; closing the transport must stop it (no leaked threads). */
+    @AfterEach
+    void noLeakedWriteTimeoutThreads() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        Set<Long> leaked;
+        do {
+            leaked = poolThreadIds();
+            leaked.removeAll(threadsBefore);
+            if (leaked.isEmpty()) {
+                return;
+            }
+            Thread.sleep(50);
+        } while (System.nanoTime() < deadline);
+        assertThat(leaked).as("lingering pool-* threads after the SMTP timeout test").isEmpty();
     }
 
     @AfterEach
@@ -238,7 +269,12 @@ class EmailSmtpTimeoutIntegrationTest {
                     s.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), blackHole.getLocalPort()), 200);
                 } catch (SocketTimeoutException e) {
                     saturated = true;
+                } catch (IOException e) {
+                    break; // e.g. refused/reset instead of dropped: this platform cannot simulate a black hole
                 }
+            }
+            if (!saturated && System.getenv("CI") != null) {
+                org.junit.jupiter.api.Assertions.fail("CI must not skip the connect-timeout test: backlog did not saturate");
             }
             Assumptions.assumeTrue(saturated, "this kernel does not drop SYNs on a full backlog");
             controller = controllerFor("127.0.0.1", blackHole.getLocalPort());
@@ -262,6 +298,46 @@ class EmailSmtpTimeoutIntegrationTest {
                     // best effort
                 }
             }
+        }
+    }
+
+    @Test
+    @DisplayName("port bez nasluchu (connection refused): na pewno nie wyslano, klucz zwolniony, retry znow dociera do SMTP")
+    void connectionRefusedReleasesKey() throws Exception {
+        int closedPort;
+        try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closedPort = s.getLocalPort();
+        }
+        controller = controllerFor("127.0.0.1", closedPort);
+
+        assertThatThrownBy(() -> post("k-refused"))
+                .isInstanceOf(EmailSendService.EmailSendException.class)
+                .hasRootCauseInstanceOf(java.net.ConnectException.class);
+        assertThat(keyRows("k-refused")).as("key released").isZero();
+        assertThatThrownBy(() -> post("k-refused")).isInstanceOf(EmailSendService.EmailSendException.class);
+        assertThat(storedMessages()).isZero();
+    }
+
+    @Test
+    @DisplayName("niepoprawny adres odbiorcy w fazie przygotowania (przed SMTP): EmailNotSentException, zero polaczen, klucz zwolniony")
+    void invalidAddressInPrepareReleasesKey() throws Exception {
+        try (FakeSmtpServer server = new FakeSmtpServer(Behavior.ACCEPT_MESSAGE)) {
+            EmailAccountConfig config = EmailAccountConfig.builder().smtpHost("127.0.0.1").smtpPort(server.port())
+                    .username("agent@example.com").build();
+            EmailSendServiceImpl impl = new EmailSendServiceImpl(ctx.getBean(EmailMessageRepository.class),
+                    mock(EmailEventPublisher.class), mock(TenantService.class), mock(EmailEncryptionService.class),
+                    mock(EmailTemplateService.class), mock(TemplateVariableResolver.class),
+                    mock(EmailAttachmentStorageService.class), JsonMappers.legacy(), mock(CustomerService.class),
+                    new SmtpTimeouts(TIMEOUT, TIMEOUT, TIMEOUT));
+
+            assertThatThrownBy(() -> impl.sendSmtp(config, "pw", "agent@example.com", "not an address", "Temat",
+                    "<p>x</p>", "<id@example.com>", null, null, List.of()))
+                    .isInstanceOf(EmailSendServiceImpl.EmailNotSentException.class);
+
+            assertThat(EmailSendFailures.certainlyNotSent(new EmailSendService.EmailSendException("x",
+                    new EmailSendServiceImpl.EmailNotSentException(new jakarta.mail.internet.AddressException("bad")))))
+                    .isTrue();
+            assertThat(server.connections()).isZero();
         }
     }
 }

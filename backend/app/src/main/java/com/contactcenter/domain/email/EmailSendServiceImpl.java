@@ -389,55 +389,62 @@ class EmailSendServiceImpl implements EmailSendService {
             }
         });
 
-        // Phase 1 (prepare): nothing was sent yet; phase 2 (connect): greeting/EHLO/STARTTLS/AUTH, still nothing sent.
-        MimeMessage message = new MimeMessage(session);
-        message.setFrom(new InternetAddress(from));
-        message.addRecipient(Message.RecipientType.TO, new InternetAddress(to));
-        message.setSubject(subject, "UTF-8");
+        // Phase 1 (prepare): addresses, content, saveChanges, getTransport. Nothing has been offered to any server,
+        // so every failure here is "certainly not sent" (BE-401), like a connect() failure below.
+        MimeMessage message;
+        Transport transport;
+        try {
+            message = new MimeMessage(session);
+            message.setFrom(new InternetAddress(from));
+            message.addRecipient(Message.RecipientType.TO, new InternetAddress(to));
+            message.setSubject(subject, "UTF-8");
 
-        // Ustaw nagłówki wątkowania RFC 2822
-        message.setHeader("Message-ID", messageId);
-        if (inReplyTo != null && !inReplyTo.isBlank()) {
-            message.setHeader("In-Reply-To", inReplyTo);
-        }
-        if (references != null && !references.isBlank()) {
-            message.setHeader("References", references);
-        }
-
-        if (attachments == null || attachments.isEmpty()) {
-            // Brak załączników: multipart/alternative (text + html)
-            MimeMultipart alternative = buildAlternativePart(bodyHtml, plainText);
-            message.setContent(alternative);
-        } else {
-            // Z załącznikami: multipart/mixed { multipart/alternative, attachment... }
-            MimeMultipart mixed = new MimeMultipart("mixed");
-
-            // Part 1: treść (alternative)
-            MimeBodyPart alternativePart = new MimeBodyPart();
-            alternativePart.setContent(buildAlternativePart(bodyHtml, plainText));
-            mixed.addBodyPart(alternativePart);
-
-            // Part 2..N: załączniki
-            for (EmailReplyRequest.PendingAttachment attachment : attachments) {
-                MimeBodyPart attachmentPart = buildAttachmentPart(attachment);
-                if (attachmentPart != null) {
-                    mixed.addBodyPart(attachmentPart);
-                }
+            // Ustaw nagłówki wątkowania RFC 2822
+            message.setHeader("Message-ID", messageId);
+            if (inReplyTo != null && !inReplyTo.isBlank()) {
+                message.setHeader("In-Reply-To", inReplyTo);
+            }
+            if (references != null && !references.isBlank()) {
+                message.setHeader("References", references);
             }
 
-            message.setContent(mixed);
-        }
+            if (attachments == null || attachments.isEmpty()) {
+                // Brak załączników: multipart/alternative (text + html)
+                MimeMultipart alternative = buildAlternativePart(bodyHtml, plainText);
+                message.setContent(alternative);
+            } else {
+                // Z załącznikami: multipart/mixed { multipart/alternative, attachment... }
+                MimeMultipart mixed = new MimeMultipart("mixed");
 
-        message.saveChanges();
+                // Part 1: treść (alternative)
+                MimeBodyPart alternativePart = new MimeBodyPart();
+                alternativePart.setContent(buildAlternativePart(bodyHtml, plainText));
+                mixed.addBodyPart(alternativePart);
+
+                // Part 2..N: załączniki
+                for (EmailReplyRequest.PendingAttachment attachment : attachments) {
+                    MimeBodyPart attachmentPart = buildAttachmentPart(attachment);
+                    if (attachmentPart != null) {
+                        mixed.addBodyPart(attachmentPart);
+                    }
+                }
+
+                message.setContent(mixed);
+            }
+
+            message.saveChanges();
+            transport = session.getTransport("smtp");
+        } catch (MessagingException e) {
+            throw new EmailNotSentException(e);
+        }
 
         // Phase 2: connect() covers TCP connect, greeting, EHLO, STARTTLS and AUTH - the server has not been offered
         // the message yet, so ANY failure here (including a read timeout) is "certainly not sent" (BE-401).
-        Transport transport = session.getTransport("smtp");
         try {
             try {
                 transport.connect();
             } catch (MessagingException e) {
-                throw new SmtpNotSentException(e);
+                throw new EmailNotSentException(e);
             }
             // Phase 3: MAIL/RCPT/DATA. From the first command on, a timeout (or any I/O failure) means the server
             // may have accepted the message: the plain MessagingException propagates and is classified as unknown.
@@ -452,12 +459,12 @@ class EmailSendServiceImpl implements EmailSendService {
     }
 
     /**
-     * Marker of an SMTP failure BEFORE the message was handed to the server (connect/handshake/auth phase); see
+     * Marker of a send failure BEFORE the message was handed to the server (prepare or connect/handshake/auth phase); see
      * {@link EmailSendFailures#certainlyNotSent}. Deliberately a distinct type: the exception type of the cause
      * (timeout, connect exception) alone says nothing about the phase.
      */
-    static final class SmtpNotSentException extends MessagingException {
-        SmtpNotSentException(MessagingException cause) {
+    static final class EmailNotSentException extends MessagingException {
+        EmailNotSentException(MessagingException cause) {
             super(cause.getMessage(), cause);
         }
     }

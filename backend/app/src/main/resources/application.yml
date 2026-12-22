@@ -719,13 +719,13 @@ email:
   # Włącza/wyłącza moduł email (IMAP polling + SMTP)
   enabled: ${EMAIL_ENABLED:true}
   # Limity czasu wysyłki SMTP (BE-401). Bez nich zawieszony serwer SMTP blokowałby wątek żądania bez końca.
-  # INWARIANT: idempotency.stale-after > connect + read + write (sprawdza SmtpTimeoutsValidator przy starcie).
+  # INWARIANT: idempotency.stale-after > connect + 12 x read + write (sprawdza SmtpTimeoutsValidator przy starcie).
   # Odbiór IMAP używa osobnej sesji z własnymi limitami i nie podlega tym ustawieniom.
   smtp:
     # Nawiązanie połączenia TCP (ISO-8601, np. PT10S)
     connect-timeout: ${EMAIL_SMTP_CONNECT_TIMEOUT:PT10S}
     # Oczekiwanie na JEDNĄ odpowiedź serwera (stosowane przy każdym odczycie)
-    read-timeout: ${EMAIL_SMTP_READ_TIMEOUT:PT30S}
+    read-timeout: ${EMAIL_SMTP_READ_TIMEOUT:PT15S}
     # Jedno zablokowane zapisanie do gniazda
     write-timeout: ${EMAIL_SMTP_WRITE_TIMEOUT:PT30S}
   attachments:

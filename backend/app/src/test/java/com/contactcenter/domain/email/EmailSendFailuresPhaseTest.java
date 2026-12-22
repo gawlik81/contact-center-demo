@@ -21,7 +21,7 @@ class EmailSendFailuresPhaseTest {
     @DisplayName("blad w fazie connect (nawet timeout odczytu powitania): na pewno nie wyslano")
     void connectPhaseIsCertainlyNotSent() {
         var timeout = new MessagingException("read", new SocketTimeoutException("Read timed out"));
-        assertThat(EmailSendFailures.certainlyNotSent(wrap(new EmailSendServiceImpl.SmtpNotSentException(timeout)))).isTrue();
+        assertThat(EmailSendFailures.certainlyNotSent(wrap(new EmailSendServiceImpl.EmailNotSentException(timeout)))).isTrue();
     }
 
     @Test
@@ -46,5 +46,14 @@ class EmailSendFailuresPhaseTest {
         assertThat(EmailSendFailures.certainlyNotSent(wrap(io))).isFalse();
         var rejected = new SendFailedException("550", null, null, new jakarta.mail.Address[0], new jakarta.mail.Address[0]);
         assertThat(EmailSendFailures.certainlyNotSent(wrap(rejected))).isTrue();
+    }
+
+    @Test
+    @DisplayName("odrzucenie po DATA przy przyjetych RCPT (validSent niepuste): wynik nieznany")
+    void rejectionAfterDataWithAcceptedRecipientIsUnknown() throws Exception {
+        var accepted = new jakarta.mail.Address[]{new jakarta.mail.internet.InternetAddress("a@example.com")};
+        var rejected = new SendFailedException("554 transaction failed", null, accepted, new jakarta.mail.Address[0],
+                new jakarta.mail.Address[0]);
+        assertThat(EmailSendFailures.certainlyNotSent(wrap(rejected))).isFalse();
     }
 }

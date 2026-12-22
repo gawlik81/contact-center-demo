@@ -237,9 +237,11 @@ sequenceDiagram
   `EmailController#outboundFingerprint`, wersja `email-outbound/1`), niezależny od Jacksona i kształtu DTO; (2) odtworzona
   odpowiedź jest czytana z bazy, więc `contactId` może być już uzupełniony (kontakt powstaje asynchronicznie po
   `email.sent`), a pierwsza odpowiedź go nie miała; (3) klucz w stanie `OUTCOME_UNKNOWN` wygasa po TTL (24 h) i po tym
-  czasie ten sam klucz wyśle wiadomość ponownie; (4) inwariant `idempotency.stale-after` > suma limitów SMTP
-  (`email.smtp.connect/read/write-timeout`, domyślnie 10/30/30 s, BE-401; sprawdzany przy starcie, inaczej aplikacja nie
-  wstaje). Faza decyduje o kluczu: błąd w `connect()` (w tym timeout powitania) zwalnia klucz, timeout po rozpoczęciu
+  czasie ten sam klucz wyśle wiadomość ponownie; (4) inwariant `idempotency.stale-after` > `connect + 12 × read + write`
+  (`email.smtp.connect/read/write-timeout`, domyślnie 10/15/30 s, czyli 220 s < 300 s, BE-401; sprawdzany przy starcie,
+  inaczej aplikacja nie wstaje; limity są per odpowiedź/zapis, a `stale-after` obejmuje też załączniki i bazę, więc
+  przekroczenie daje co najwyżej fałszywe 409, nigdy duplikat). Faza decyduje o kluczu: błąd przygotowania i `connect()` (w tym
+  timeout powitania) zwalnia klucz, timeout po rozpoczęciu
   `sendMessage()` (MAIL/RCPT/DATA) daje `OUTCOME_UNKNOWN`; (5) tabela `idempotency_key` świadomie bez `is_deleted` (twardy DELETE po TTL),
   a `updated_at` jest ustawiany jawnie w każdym UPDATE (brak triggera), bo napędza kontrolę „stale IN_PROGRESS”, więc
   surowy SQL musi robić to samo.

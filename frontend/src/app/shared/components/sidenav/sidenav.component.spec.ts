@@ -89,6 +89,7 @@ describe('SidenavComponent nested AI configuration group (FE-192)', () => {
   async function setup(
     r: string,
     url = '/supervisor/dashboard',
+    collapsed = false,
   ): Promise<{ fixture: ComponentFixture<SidenavComponent>; el: HTMLElement }> {
     role = signal<string | null>(r);
     TestBed.configureTestingModule({
@@ -116,7 +117,7 @@ describe('SidenavComponent nested AI configuration group (FE-192)', () => {
     });
     router = TestBed.inject(Router);
     await router.navigateByUrl(url);
-    localStorage.setItem(KEY, 'false');
+    localStorage.setItem(KEY, String(collapsed));
     const fixture = TestBed.createComponent(SidenavComponent);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -229,5 +230,50 @@ describe('SidenavComponent nested AI configuration group (FE-192)', () => {
     first?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(document.activeElement).toBe(group);
     el.remove();
+  });
+
+  it('collapsed rail: clicking a group expands the rail and opens its submenu', async () => {
+    const { fixture, el } = await setup('ADMIN', '/supervisor/dashboard', true);
+    const nav = fixture.componentInstance;
+    expect(nav.isCollapsed()).toBe(true);
+    expect(el.querySelector('.sidenav__submenu')).toBeNull();
+    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('false');
+    button(el, 'Konfiguracja')?.click();
+    fixture.detectChanges();
+    expect(nav.isCollapsed()).toBe(false);
+    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('true');
+    expect(el.querySelector('a[href="/supervisor/settings/email-templates"]')).not.toBeNull();
+  });
+
+  it('collapsed rail: ArrowRight on a group expands the rail and opens it', async () => {
+    const { fixture, el } = await setup('ADMIN', '/supervisor/dashboard', true);
+    const group = button(el, 'Konfiguracja') as HTMLButtonElement;
+    group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.isCollapsed()).toBe(false);
+    expect(el.querySelector('a[href="/supervisor/settings/email-templates"]')).not.toBeNull();
+  });
+
+  it('collapsed rail: a group holding the active route is reopened even if collapsed by hand', async () => {
+    const { fixture, el } = await setup('ADMIN', '/supervisor/settings/email-templates');
+    button(el, 'Konfiguracja')?.click();
+    fixture.detectChanges();
+    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('false');
+    fixture.componentInstance.toggleCollapsed();
+    fixture.detectChanges();
+    button(el, 'Konfiguracja')?.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.isCollapsed()).toBe(false);
+    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('expanded rail: clicking an open group closes it and keeps the rail expanded', async () => {
+    const { fixture, el } = await setup('ADMIN', '/supervisor/settings/email-templates');
+    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('true');
+    button(el, 'Konfiguracja')?.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.isCollapsed()).toBe(false);
+    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('false');
+    expect(el.querySelector('.sidenav__submenu')).toBeNull();
   });
 });

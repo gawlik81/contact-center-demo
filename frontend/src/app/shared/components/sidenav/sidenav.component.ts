@@ -445,6 +445,32 @@ export class SidenavComponent implements OnInit {
    */
   private readonly manuallyCollapsed = signal<Set<string>>(new Set());
 
+  /**
+   * Click/keyboard activation of a top-level group button. In icon-only mode the submenu is not
+   * rendered, so toggling would do nothing visible: expand the rail and force the group open
+   * instead. Focus stays on the group button (same element), so keyboard users keep their place.
+   */
+  protected onSectionActivate(item: NavItem): void {
+    if (this.isCollapsed()) {
+      this.toggleCollapsed();
+      this.openSection(item);
+      return;
+    }
+    this.toggleSection(item);
+  }
+
+  private openSection(item: NavItem): void {
+    this.expandedSections.update((set) =>
+      set.has(item.route) ? set : new Set(set).add(item.route),
+    );
+    this.manuallyCollapsed.update((set) => {
+      if (!set.has(item.route)) return set;
+      const next = new Set(set);
+      next.delete(item.route);
+      return next;
+    });
+  }
+
   protected toggleSection(item: NavItem): void {
     const open = this.isGroupOpen(item);
     this.expandedSections.update((set) => {

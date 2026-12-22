@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22) | 17 | 0 | 6 | 0 | 23 | — |
-| **RAZEM** | | **311** | **2** | **89** | **3** | **405** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; nowy BE-402 ⬜) | 17 | 0 | 7 | 0 | 24 | — |
+| **RAZEM** | | **311** | **2** | **90** | **3** | **406** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -310,6 +310,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ✅ Zrobione |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
 | BE-401 | E-mail: limity czasu SMTP (połączenie, odczyt, zapis) (Should Have, przed MOB-017; zależy od BE-391 ✅; powiązane: MOB-017) | ✅ Ukończone (2026-12-22) |
+| BE-402 | RODO: blokada klienta w pozostałych ścieżkach tworzenia kontaktu e-mail (wyścig z anonimizacją) (Should Have; zależy od DB-130 ✅; powiązane: BE-392 ✅) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -17143,7 +17144,7 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
-**Realizacja (2026-12-22):** w `EmailContactCreator#createAdHocOutboundContact` gałąź „klient zanonimizowany/usunięty przed zdarzeniem” (sygnał: `CustomerService#findById` puste, bo `customer.is_deleted` ustawia wyłącznie `anonymize_customer`) woła teraz `anonymizeMessageOfAnonymizedCustomer`: nowa metoda `EmailMessageRepository#anonymizeUnlinked` (jeden natywny `WITH old AS (... FOR UPDATE) UPDATE ... RETURNING`) daje ten sam wynik co krok EMAIL_MESSAGE w `anonymize_customer` (V146: adresy, cc/bcc, temat, HTML i tekst, lista załączników, `eml_s3_key`; `message_id_header` zostaje jako klucz dedup). Dotyka wyłącznie wiersza z zdarzenia (pełny klucz `(message_id, message_at)` + tenant) i tylko gdy `contact_id IS NULL` (wiadomości z kontaktem należą do `anonymize_customer`); idempotentne (warunek „zostało coś do zanonimizowania”: powtórzone zdarzenie zwraca puste, nic nie zmienia i nie woła S3 drugi raz). Obiekty S3 (załączniki z allow-listy tenanta, `EmailAttachmentKeys`) usuwane best-effort PO commit transakcji listenera (kolejność DB→S3 jak w `GdprServiceImpl`; błąd S3 jest logowany i nie wywołuje ponowienia zdarzenia; ewentualne osierocone `pending/` mógłby zebrać `PendingAttachmentSweepJob` (domyślnie dry-run), bo wiersz już na nie nie wskazuje). TenantContext w listenerze: już poprawny (`restore(Snapshot)` na początku gałęzi `email.sent`, `clear()` w `finally` na wątku RabbitMQ) — bez zmian. Audyt: wpis `CUSTOMER_ANONYMIZED` napisała już `anonymize_customer`; tu tylko log INFO bez PII (osobny wpis wymagałby `user_id` operatora, którego zdarzenie nie niesie). Testy: `Be392AnonymizedBeforeSentEventIntegrationTest` (6, real DB pod rolą bez BYPASSRLS, prawdziwy `anonymize_customer`, `EmailContactCreator` jako bean transakcyjny): anonimizacja między wysyłką a zdarzeniem (w tym asercja luki przed zdarzeniem i usunięcie S3), powtórzone zdarzenie, wiadomość innego klienta nietknięta, zwykła ścieżka bez zmian, wiadomość z kontaktem nietknięta, błąd S3 nie przerywa. **Otwarte (domknięte w DB-130 ✅ 2026-12-22, WYŁĄCZNIE dla gałęzi z jawnym `customerId`; gałąź dopasowania po adresie i `createOutboundContact` (`inbound.getCustomerId()`) obejmie BE-402 (do założenia); ryzyko szczątkowe DLQ opisane w DB-130: `anonymize_customer` V170 bierze `FOR NO KEY UPDATE` na wierszu klienta na początku, konsument `FOR SHARE` w tej samej transakcji, `CustomerService#lockActiveForShare`; opis poniżej to stan przed DB-130):** wyścig odwrotny (konsument czyta klienta jako żywego, `anonymize_customer` zatwierdza bez widzenia wiadomości/kontaktu, konsument zapisuje kontakt i wiąże wiadomość) zostaje. `FOR SHARE` na wierszu klienta go NIE serializuje: `anonymize_customer` (V162, najnowsza definicja) zbiera kontakty i wiadomości najpierw (`FOR UPDATE` na kontaktach tematu), a `UPDATE customer` robi dopiero na końcu, więc blokada konsumenta nie zmienia tego, co funkcja już zamroziła; ponowne sprawdzenie klienta po powiązaniu też zostawia węższe okno. Domknięcie wymaga zmiany funkcji SQL (blokada wiersza klienta NA POCZĄTKU `anonymize_customer`, nowa migracja, zakres DB), więc zostaje otwarte jako **DB-130** (założony 2026-12-22, `TASKS-DATABASE.md`; konsument `email.sent` dostanie wtedy `SELECT ... FOR SHARE` na `customer` przed połączeniem kontaktu); okno to milisekundy. Dodatkowo: jeśli JVM padnie między commitem a `afterCommit`, obiekty S3 zostają (jak w ścieżce `GdprServiceImpl`).
+**Realizacja (2026-12-22):** w `EmailContactCreator#createAdHocOutboundContact` gałąź „klient zanonimizowany/usunięty przed zdarzeniem” (sygnał: `CustomerService#findById` puste, bo `customer.is_deleted` ustawia wyłącznie `anonymize_customer`) woła teraz `anonymizeMessageOfAnonymizedCustomer`: nowa metoda `EmailMessageRepository#anonymizeUnlinked` (jeden natywny `WITH old AS (... FOR UPDATE) UPDATE ... RETURNING`) daje ten sam wynik co krok EMAIL_MESSAGE w `anonymize_customer` (V146: adresy, cc/bcc, temat, HTML i tekst, lista załączników, `eml_s3_key`; `message_id_header` zostaje jako klucz dedup). Dotyka wyłącznie wiersza z zdarzenia (pełny klucz `(message_id, message_at)` + tenant) i tylko gdy `contact_id IS NULL` (wiadomości z kontaktem należą do `anonymize_customer`); idempotentne (warunek „zostało coś do zanonimizowania”: powtórzone zdarzenie zwraca puste, nic nie zmienia i nie woła S3 drugi raz). Obiekty S3 (załączniki z allow-listy tenanta, `EmailAttachmentKeys`) usuwane best-effort PO commit transakcji listenera (kolejność DB→S3 jak w `GdprServiceImpl`; błąd S3 jest logowany i nie wywołuje ponowienia zdarzenia; ewentualne osierocone `pending/` mógłby zebrać `PendingAttachmentSweepJob` (domyślnie dry-run), bo wiersz już na nie nie wskazuje). TenantContext w listenerze: już poprawny (`restore(Snapshot)` na początku gałęzi `email.sent`, `clear()` w `finally` na wątku RabbitMQ) — bez zmian. Audyt: wpis `CUSTOMER_ANONYMIZED` napisała już `anonymize_customer`; tu tylko log INFO bez PII (osobny wpis wymagałby `user_id` operatora, którego zdarzenie nie niesie). Testy: `Be392AnonymizedBeforeSentEventIntegrationTest` (6, real DB pod rolą bez BYPASSRLS, prawdziwy `anonymize_customer`, `EmailContactCreator` jako bean transakcyjny): anonimizacja między wysyłką a zdarzeniem (w tym asercja luki przed zdarzeniem i usunięcie S3), powtórzone zdarzenie, wiadomość innego klienta nietknięta, zwykła ścieżka bez zmian, wiadomość z kontaktem nietknięta, błąd S3 nie przerywa. **Otwarte (domknięte w DB-130 ✅ 2026-12-22, WYŁĄCZNIE dla gałęzi z jawnym `customerId`; gałąź dopasowania po adresie i `createOutboundContact` (`inbound.getCustomerId()`) obejmie BE-402 (⬜, założony 2026-12-22); ryzyko szczątkowe DLQ opisane w DB-130: `anonymize_customer` V170 bierze `FOR NO KEY UPDATE` na wierszu klienta na początku, konsument `FOR SHARE` w tej samej transakcji, `CustomerService#lockActiveForShare`; opis poniżej to stan przed DB-130):** wyścig odwrotny (konsument czyta klienta jako żywego, `anonymize_customer` zatwierdza bez widzenia wiadomości/kontaktu, konsument zapisuje kontakt i wiąże wiadomość) zostaje. `FOR SHARE` na wierszu klienta go NIE serializuje: `anonymize_customer` (V162, najnowsza definicja) zbiera kontakty i wiadomości najpierw (`FOR UPDATE` na kontaktach tematu), a `UPDATE customer` robi dopiero na końcu, więc blokada konsumenta nie zmienia tego, co funkcja już zamroziła; ponowne sprawdzenie klienta po powiązaniu też zostawia węższe okno. Domknięcie wymaga zmiany funkcji SQL (blokada wiersza klienta NA POCZĄTKU `anonymize_customer`, nowa migracja, zakres DB), więc zostaje otwarte jako **DB-130** (założony 2026-12-22, `TASKS-DATABASE.md`; konsument `email.sent` dostanie wtedy `SELECT ... FOR SHARE` na `customer` przed połączeniem kontaktu); okno to milisekundy. Dodatkowo: jeśli JVM padnie między commitem a `afterCommit`, obiekty S3 zostają (jak w ścieżce `GdprServiceImpl`).
 
 ---
 
@@ -17179,3 +17180,36 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 - Odbiór (IMAP) ma osobną sesję (`EmailPollingServiceImpl#connectImap`, stałe 10 s) i nie współdzieli kodu z wysyłką, więc NIE zmieniony.
 - Testy: `SmtpTimeoutsValidatorTest` (7), `EmailSendFailuresPhaseTest` (5), `EmailSmtpTimeoutIntegrationTest` (5, dodatkowo: connection refused, błędny adres w fazie przygotowania, asercja braku wiszących wątków `pool-*`, na CI brak skipu testu SYN; prawdziwa baza z RLS + prawdziwe gniazda, `FakeSmtpServer`): brak powitania => klucz zwolniony i retry wysyła; cisza po DATA => 409 `OUTCOME_UNKNOWN`, brak drugiego połączenia; pełna kolejka accept (SYN odrzucane) => timeout połączenia, klucz zwolniony. Czas każdego żądania < 5 s przy limitach 400 ms.
 
+---
+
+### BE-402 – RODO: blokada klienta w pozostałych ścieżkach tworzenia kontaktu e-mail (wyścig z anonimizacją)
+
+**Typ:** Bug (RODO)
+**Priorytet:** Should Have
+**Złożoność:** M
+**Zależy od:** DB-130 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-22 z przeglądu DB-130, decyzja właściciela)
+**Blokuje:** brak; powiązane: BE-392 ✅, DB-130 ✅, BE-127
+**Epic:** Bez epiku (RODO)
+**Agent:** `backend-dev-expert`
+
+**Opis:** DB-130 zamknął wyścig `email.sent` <-> `anonymize_customer` tylko dla gałęzi z jawnym `customerId` (`EmailContactCreator#createAdHocOutboundContact`: `CustomerService#lockActiveForShare` + V170). Ten sam wyścig istnieje:
+- (a) w gałęzi wyszukiwania klienta po adresie (`EmailContactCreator`, `findByEmail` bez blokady): klient żywy, anonimizacja kończy się przed `insertContact` i `linkMessageToContact`, więc powstaje kontakt z `customer_id` i powiązana wiadomość z jawnym adresem, tematem, treścią i załącznikami S3, których anonimizacja nie widziała;
+- (b) w `createOutboundContact` (`customerId = inbound.getCustomerId()` bez blokady).
+
+Do przejrzenia pod tym samym kątem: tworzenie kontaktów z przychodzących e-maili, wiadomości social i ścieżki głosowe.
+
+Ryzyko resztkowe z DB-130: anonimizacja dłuższa niż okno ponowień AMQP => zdarzenie trafia do DLQ => wiadomość zostaje niepowiązana, z jawnymi danymi do czasu ręcznego ponowienia (ponowienie jest bezpieczne: idempotentne, ścieżka BE-392).
+
+Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `findByEmail`, adres jest już wyczyszczony i nic nie zostanie znalezione; wiadomość zapisuje się bez powiązania (nowa interakcja). W tickecie rozstrzygnąć, czy obejmuje ją sweep osieroconych wiadomości BE-127; wynik opisać w notatce.
+
+**Kryteria akceptacji:**
+- [ ] Ta sama blokada `CustomerService#lockActiveForShare` (kolejność klient -> kontakt -> `email_message`) w (a) i (b); gdy klient jest zanonimizowany, ścieżka BE-392 (`anonymizeMessageOfAnonymizedCustomer`, bez tworzenia kontaktu)
+- [ ] Przegląd pozostałych ścieżek (przychodzące e-maile, social, głosowe) z wynikiem w notatce wykonania: poprawione albo uzasadnione, że wyścigu nie ma
+- [ ] Test współbieżny dla każdej poprawionej ścieżki w obu kolejnościach (wzór `Db130CustomerLockConcurrencyIntegrationTest`): brak jawnych danych w `email_message`/`contact`, brak zakleszczenia
+- [ ] Sprawdzone, czy istnieje alert na wiadomości w DLQ zdarzeń e-mail (`cc.queue.email-events` -> DLX); jeśli nie, dodany albo założony osobny ticket
+- [ ] Procedura ponowienia z DLQ opisana w runbooku (`DEPLOYMENT.md` lub dokument operacyjny)
+
+**Testy:** Testcontainers (współbieżność, rola bez `BYPASSRLS`), `mvn verify -pl app`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, runbook zaktualizowany.

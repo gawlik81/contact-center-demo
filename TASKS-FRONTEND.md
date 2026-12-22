@@ -54,15 +54,15 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-28 | Per-Tenant Plugin (Extension) System | 6 | 0 | 0 | 0 | 6 | ✅ Zakończony |
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 7 | 0 | 0 | 0 | 7 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 3 | 0 | 0 | 1 | 4 | ⚠️ Zamknięty warunkowo |
-| EPIC-32 | UX i dostępność stanowiska agenta | 42 | 0 | 15 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
-| EPIC-33 | Skalowanie poziome i pojemność platformy | 12 | 0 | 5 | 0 | 17 | 🔧 W toku |
+| EPIC-32 | UX i dostępność stanowiska agenta | 44 | 0 | 13 | 0 | 57 | ✅ Zakończony (2026-10-30; backlog otwarty, nie blokował zamknięcia) |
+| EPIC-33 | Skalowanie poziome i pojemność platformy | 13 | 0 | 4 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
-| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 6 | 2 | 0 | 0 | 8 | 🔧 W toku |
+| EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 3 | 0 | 3 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia (softphone) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
-| **Razem** | | **179** | **2** | **29** | **1** | **211** |
+| **Razem** | | **183** | **1** | **26** | **1** | **211** |
 
 ### Otwarte tickety (🔧 / ⬜) wg EPIC
 
@@ -151,8 +151,8 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 
 - FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli (sidenav, trzeci poziom; Must, M; OD-13) — ✅ (Ukończone 2026-12-09)
 - FE-193 – Strona „Voicebot”: formularz konfiguracji, sekrety (jednorazowy ekran rotacji), limit rozmów równoległych, adresy do wklejenia w ElevenLabs (po BE-321, BE-322, FE-192; Must, M) — ✅ (Ukończone)
-- FE-194 – Strona „Voicebot”: „Testuj połączenie”, karta wykorzystania limitu, stany (po BE-329, BE-330, FE-193; Should, S) — 🔧 (W trakcie: kod, testy i poprawki po code review gotowe, czeka na sprawdzenie właściciela na local-demo)
-- FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta, `SUPER_ADMIN` (po BE-320; Must, S) — 🔧 (W trakcie: kod i testy gotowe, czeka na sprawdzenie właściciela na local-demo)
+- FE-194 – Strona „Voicebot”: „Testuj połączenie”, karta wykorzystania limitu, stany (po BE-329 ✅, BE-330 ✅, FE-193 ✅; Should, S) — 🔧 (W trakcie: kod, testy i poprawki po code review gotowe, czeka na sprawdzenie właściciela na local-demo; ręczne sprawdzenie odłożone przez właściciela 2026-12-19)
+- FE-195 – Panel platformy: przełącznik „Agenci AI” w formularzu edycji tenanta, `SUPER_ADMIN` (po BE-320 ✅; Must, S) — ✅ (Ukończone 2026-12-21; właściciel sprawdził ręcznie na local-demo 2026-12-19, wynik OK)
 - FE-196 – Edytor IVR: węzeł `VOICEBOT` zgodny z trybem bota (nazwa, podpowiedzi, dosłowne `<b>`, ostrzeżenia; po BE-336; Should, S) — ✅ (Ukończone 2026-12-12)
 - FE-197 – Edytor IVR: zmienne bota `bot_*` (deklaracja w węźle, podpowiadanie `$`, `IF`, `SWITCH`; po BE-337, BE-340, FE-196; Must, M) — ✅ (Ukończone 2026-12-13)
 - FE-198 – Panel agenta: dane z IVR i od bota przy przekazanej rozmowie (po BE-345; Should, S) — ✅ (Ukończone 2026-12-14)
@@ -8535,7 +8535,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-35 – Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych
 
-**Ukończone 6/8** (✅ 6 · 🔧 2 · ⬜ 0 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota), FE-198 (dane z IVR i od bota w panelu agenta), FE-199 (ostrzeżenie przed przeładowaniem karty w rozmowie; ✅). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
+**Ukończone 7/8** (✅ 7 · 🔧 1 · ⬜ 0 · 🚫 0) — opis epiku, zakres, zakres wyłączony, decyzje projektowe i lista decyzji właściciela (OD-1…OD-19): `TASKS-BACKEND.md`, EPIC-35. Tickety frontendowe: FE-192 (menu i trasy), FE-193 (formularz), FE-194 (test połączenia, wykorzystanie, stany), FE-195 (uprawnienie „agenci AI” w panelu platformy), FE-196 (węzeł `VOICEBOT` w edytorze IVR), FE-197 (zmienne bota), FE-198 (dane z IVR i od bota w panelu agenta), FE-199 (ostrzeżenie przed przeładowaniem karty w rozmowie; ✅). Wszystkie tickety UI wykonuje `angular-frontend-expert` ze skillem `impeccable:impeccable` z poleceniem podanym w tickecie.
 
 ### FE-192 – Menu: „Konfiguracja AI” jako grupa z podpoziomem „Voicebot”, trasy i strażnik roli
 
@@ -8599,8 +8599,8 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Typ:** Feature
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-329, BE-330, FE-193
-**Status:** 🔧 W trakcie (2026-12-10; EPIC-35): implementacja i testy gotowe (`impeccable harden`, detector bez uwag), code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m7 (bez drugiego przeglądu); czeka na sprawdzenie przez właściciela w przeglądarce na local-demo. Przy `aiAgentsAllowed=false` przycisk „Usuń konfigurację” z FE-193 pozostaje aktywny (sprzątanie danych). Karta wykorzystania po 401 (pełna awaria Redis) czeka 5 min do kolejnej próby
+**Zależy od:** BE-329 ✅, BE-330 ✅, FE-193 ✅
+**Status:** 🔧 W trakcie (2026-12-10; EPIC-35; ręczne sprawdzenie przez właściciela na local-demo odłożone 2026-12-19, status bez zmian): implementacja i testy gotowe (`impeccable harden`, detector bez uwag), code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m7 (bez drugiego przeglądu); czeka na sprawdzenie przez właściciela w przeglądarce na local-demo. Przy `aiAgentsAllowed=false` przycisk „Usuń konfigurację” z FE-193 pozostaje aktywny (sprzątanie danych). Karta wykorzystania po 401 (pełna awaria Redis) czeka 5 min do kolejnej próby
 **Blokuje:** brak
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable polish` na `frontend/src/app/features/supervisor/pages/voicebot-config/`)
 
@@ -8619,7 +8619,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - [x] `providerLiveCount` nieobecne → brak pola na karcie (bez błędu); wartość opisana jako orientacyjna
 
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), sprawdzenie w przeglądarce na local-demo.
-**Zależności:** `Zależy od` BE-329, BE-330, FE-193; `Blokuje` brak.
+**Zależności:** `Zależy od` BE-329 ✅, BE-330 ✅, FE-193 ✅; `Blokuje` brak.
 
 ---
 
@@ -8628,20 +8628,20 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** BE-320
-**Status:** 🔧 W trakcie (2026-12-10; EPIC-35): przełącznik w oknach dodawania i edycji tenanta, kolumna „Agenci AI” na liście, potwierdzenie przy wyłączaniu; testy, lint, format i build zielone (`impeccable clarify`, detector bez uwag); code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m5 (bez drugiego przeglądu); czeka na sprawdzenie przez właściciela w przeglądarce na local-demo
+**Zależy od:** BE-320 ✅
+**Status:** ✅ Ukończone (2026-12-21; EPIC-35; wykonane 2026-12-10, właściciel sprawdził ręcznie w przeglądarce na local-demo 2026-12-19, wynik OK): przełącznik w oknach dodawania i edycji tenanta, kolumna „Agenci AI” na liście, potwierdzenie przy wyłączaniu; testy, lint, format i build zielone (`impeccable clarify`, detector bez uwag); code review (`CR-FRONTEND.md`, 4/5) z poprawionymi uwagami M1 i m1–m5 (bez drugiego przeglądu)
 **Blokuje:** brak
 **Agent:** `angular-frontend-expert` (skill `impeccable:impeccable clarify` na `frontend/src/app/features/tenants/`)
 
 **Opis:** W `tenant-edit-modal` (i, jeśli ma sens, `tenant-add-modal` z domyślną wartością wyłączoną) dodać przełącznik „Obsługa przez agentów AI” zasilający `PATCH /api/tenants/{id}` (`aiAgentsEnabled`), rozszerzyć `tenant.model.ts`, pokazać stan w liście/szczegółach tenanta. Tekst pomocy: włączenie udostępnia administratorowi tenanta stronę Konfiguracja AI → Voicebot; wyłączenie nie przerywa trwających rozmów, a nowe trafiają do konsultantów. Widoczne tylko dla `SUPER_ADMIN` (jak reszta modala).
 
 **Kryteria akceptacji:**
-- [ ] Przełącznik odzwierciedla wartość z API i zapisuje zmianę; domyślnie wyłączony dla nowych tenantów
-- [ ] Zmiana wymaga potwierdzenia przy wyłączaniu (tekst o skutkach); błąd zapisu nie zmienia stanu w UI
-- [ ] Teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
+- [x] Przełącznik odzwierciedla wartość z API i zapisuje zmianę; domyślnie wyłączony dla nowych tenantów
+- [x] Zmiana wymaga potwierdzenia przy wyłączaniu (tekst o skutkach); błąd zapisu nie zmienia stanu w UI
+- [x] Teksty w `pl`, `en`, `de`, `uk`; testy Vitest; `npm run lint` i `format:check` zielone
 
 **Definicja ukończenia (DoD):** testy, code review, sprawdzenie w przeglądarce na local-demo.
-**Zależności:** `Zależy od` BE-320; `Blokuje` brak.
+**Zależności:** `Zależy od` BE-320 ✅; `Blokuje` brak.
 
 ---
 

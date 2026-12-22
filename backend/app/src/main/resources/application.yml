@@ -662,6 +662,9 @@ s3:
   # Klucze dostępu (PROD: ENV vars S3_ACCESS_KEY / S3_SECRET_KEY)
   access-key: ${S3_ACCESS_KEY:minioadmin}
   secret-key: ${S3_SECRET_KEY:minioadmin}
+  # BE-388: profil prod nie startuje z brakujacymi, pustymi lub domyslnymi (minioadmin) kluczami (S3CredentialsGuard).
+  # true = start z ostrzezeniem w logu, WYLACZNIE dla local-demo (docker-compose.local-demo.yml). NIGDY na produkcji.
+  allow-default-credentials: ${S3_ALLOW_DEFAULT_CREDENTIALS:false}
   # Nazwa bucketu
   bucket: ${S3_BUCKET:contact-center-recordings}
   # Region (ignorowany przez MinIO, wymagany przez AWS SDK)

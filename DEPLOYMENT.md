@@ -1009,6 +1009,13 @@ dowolnemu tenantowi. Do wydania BE-386 fallbackiem był publiczny `dev-secret`. 
 * Aplikacja czyta wyłącznie `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` (domyślnie: `minioadmin` /
   `minioadmin`). Wcześniejszy szablon ustawiał `MINIO_*`, których aplikacja nie czyta, więc po zmianie kluczy MinIO
   aplikacja nadal łączyła się jako `minioadmin` i dostawała odmowę dostępu przy zapisie nagrań.
+* BE-388: na profilu `prod` backend **nie wystartuje**, gdy `S3_ACCESS_KEY` lub `S3_SECRET_KEY` brakuje, jest puste
+  albo równe `minioadmin` (bez względu na wielkość liter i spacje). Komunikat wskazuje, która zmienna jest zła, nigdy
+  jej wartość. Nie ma minimalnej długości ani wymogu `S3_ENDPOINT`: działa też S3 zarządzany przez dostawcę (np. AWS,
+  własne klucze IAM).
+* `S3_ALLOW_DEFAULT_CREDENTIALS=true` przepuszcza domyślne klucze z ostrzeżeniem w logu. Ustawia to tylko
+  `docker-compose.local-demo.yml`. Nigdy nie ustawiaj tego na produkcji; jako środek doraźny przy aktualizacji
+  instalacji na kluczach domyślnych patrz "Wydanie wymagające własnych kluczy S3" niżej.
 * `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` czyta compose: kontener `minio` (`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`) i
   `minio-init` (tworzy bucket). Ustaw je na te same wartości co `S3_ACCESS_KEY` / `S3_SECRET_KEY`. Bez nich oba
   kontenery używają `minioadmin`.
@@ -1644,8 +1651,30 @@ kontenerów: wygeneruj wartość (`openssl rand -hex 32`), dopisz do `.env.prod`
 zna `tenantId`: sprawdź w logu wpisy `[TelephonyWebhook] Odebrano zdarzenie` z nieznanych źródeł.
 
 Przy okazji popraw w `.env.prod` zmienne MinIO: aplikacja czyta `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
-`S3_BUCKET` (sekcja 8, "MinIO: S3_* i MINIO_*"). Jeśli miałeś tylko `MINIO_*`, aplikacja działała na `minioadmin`; ustaw
+`S3_BUCKET` (sekcja 8, "MinIO: S3_* (aplikacja) i MINIO_* (kontener) (BE-386)"). Jeśli miałeś tylko `MINIO_*`, aplikacja działała na `minioadmin`; ustaw
 `S3_*` na dane faktycznie przyjmowane przez MinIO.
+
+### Wydanie wymagające własnych kluczy S3 (BE-388): przed aktualizacją
+
+Instalacja, w której MinIO działa na `minioadmin` / `minioadmin` (compose bez `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY`),
+ma nagrania dostępne dla każdego, kto zna tę publiczną wartość. Nowa wersja **nie wystartuje** na kluczach domyślnych.
+Przed wymianą kontenerów:
+
+1. Wygeneruj klucze (np. `openssl rand -hex 16` na access key, `openssl rand -hex 32` na secret key).
+2. W `.env.prod` ustaw `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` oraz **te same** wartości w `S3_ACCESS_KEY` /
+   `S3_SECRET_KEY`.
+3. Odtwórz kontener `minio` z nowym środowiskiem: `docker compose ... up -d minio` (compose odtwarza kontener przy
+   zmianie zmiennych; `--force-recreate`, gdy chcesz mieć pewność). Samo `docker compose restart` NIE czyta ponownie
+   `.env.prod`, więc zostałyby stare klucze. Konto root pochodzi ze zmiennych `MINIO_ROOT_*` czytanych przy starcie;
+   bucket i obiekty zostają (zachowanie na istniejącym wolumenie sprawdził autor BE-386 na `minio/minio:latest`; przy
+   BE-388 nie powtarzano tego testu; szczegóły i wyjątek `*_OLD` w sekcji 8, "MinIO: S3_* (aplikacja) i MINIO_* (kontener) (BE-386)").
+   `minio-init` jest jednorazowy: uruchom ponownie (`up minio-init`) tylko, gdy bucket lub polityka wymaga odtworzenia.
+   Następnie odtwórz backend (`up -d backend`), żeby dostał nowe `S3_*`.
+4. Jeśli używasz S3 dostawcy (AWS): ustaw `S3_*` na klucze IAM aplikacji; zmiany po stronie MinIO nie dotyczą.
+
+Środek tymczasowy: `S3_ALLOW_DEFAULT_CREDENTIALS=true` w `.env.prod` pozwala wystartować na kluczach domyślnych (WARN w
+logu), ale nagrania pozostają publicznie dostępne. Flaga przepuszcza też puste klucze (start i tak zakończy się błędem w
+`S3Config`). Usuń flagę w tym samym oknie serwisowym, w którym zmieniasz klucze.
 
 ### Osobny job migracji (BE-182)
 
@@ -2054,7 +2083,7 @@ Przed udostępnieniem systemu na zewnątrz zweryfikuj:
 - [ ] `APP_ENCRYPTION_SECRET` to własny klucz (`openssl rand -base64 32`) z kopią poza serwerem
 - [ ] `EMAIL_ENCRYPTION_KEY` i `SOCIAL_TOKEN_ENCRYPTION_KEY` to własne klucze (`openssl rand -hex 32`) z kopią poza serwerem
 - [ ] `TELEPHONY_WEBHOOK_SECRET` to własny sekret (min. 32 znaki, `openssl rand -hex 32`), ten sam u nadawcy zdarzeń
-- [ ] `S3_ACCESS_KEY` / `S3_SECRET_KEY` zgodne z `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY`
+- [ ] `S3_ACCESS_KEY` / `S3_SECRET_KEY` to własne klucze (nie `minioadmin`), zgodne z `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY`; `S3_ALLOW_DEFAULT_CREDENTIALS` nieustawione
 - [ ] Wszystkie hasła w `.env.prod` są silne (min. 20 znaków, generowane losowo)
 - [ ] Plik `.env.prod` ma uprawnienia `600` (`chmod 600 .env.prod`)
 - [ ] Certyfikat SSL jest ważny i auto-odnawia się (`certbot renew --dry-run`)
@@ -2555,6 +2584,8 @@ APP_BASE_URL=https://PLACEHOLDER_UZUPELNIJ_PO_STARCIE_NGROK
 CORS_ALLOWED_ORIGINS=https://PLACEHOLDER_UZUPELNIJ_PO_STARCIE_NGROK,http://localhost:4200,http://localhost:3000
 WEBSOCKET_ALLOWED_ORIGINS=https://PLACEHOLDER_UZUPELNIJ_PO_STARCIE_NGROK,http://localhost:4200,http://localhost:3000
 SPRING_PROFILES_ACTIVE=prod
+# BE-388: demo na minioadmin przechodzi tylko dzięki S3_ALLOW_DEFAULT_CREDENTIALS=true (domyślne w docker-compose.local-demo.yml).
+# Demo wystawione do internetu (S3_PUBLIC_ENDPOINT publikuje MinIO): ustaw własne MINIO_*/S3_* i S3_ALLOW_DEFAULT_CREDENTIALS=false.
 # BE-242/BE-249: sekret HMAC kanałów Redis cc:ws:* — WYMAGANY na profilu prod (min. 32 bajty), inaczej backend nie wystartuje.
 # Wygeneruj: openssl rand -base64 48   (szczegóły i rotacja: sekcja "Kanały Redis cc:ws:* — HMAC, rotacja, ACL")
 WEBSOCKET_HMAC_SECRET=<wynik: openssl rand -base64 48>

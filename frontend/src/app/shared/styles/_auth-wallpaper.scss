@@ -1,0 +1,39 @@
+// Brand wallpaper for auth screens (KMNSoftware design system, group "Tapety").
+// Theme: the resolved theme is always written to <html data-theme> by ThemeService, so the dark
+// variant (03) is selected via :host-context and the light variant (04) is the default.
+// Format: closest aspect ratio to the viewport, always background-size: cover (never re-cropped).
+// Composition: the mark sits mid-frame, so on wide screens the card is pushed to the empty right
+// side; on portrait the card stays centred.
+$wallpaper-dir: '/brand/wallpapers';
+
+@mixin wallpaper-variant($theme-number, $theme-name) {
+  --auth-wallpaper: url('#{$wallpaper-dir}/tapeta-#{$theme-number}-kontakt-#{$theme-name}-komputer.png');
+
+  @media (min-aspect-ratio: 2/1) {
+    --auth-wallpaper: url('#{$wallpaper-dir}/tapeta-#{$theme-number}-kontakt-#{$theme-name}-ultrawide.png');
+  }
+
+  @media (max-aspect-ratio: 4/5) {
+    --auth-wallpaper: url('#{$wallpaper-dir}/tapeta-#{$theme-number}-kontakt-#{$theme-name}-telefon.png');
+  }
+}
+
+@mixin auth-wallpaper {
+  @include wallpaper-variant('04', 'jasny');
+
+  background-color: var(--bg-app);
+  background-image: var(--auth-wallpaper);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+
+  :host-context([data-theme='dark']) & {
+    @include wallpaper-variant('03', 'ciemny');
+  }
+
+  // Wide screens: leave the mark visible, card in the empty right-hand area.
+  @media (min-aspect-ratio: 5/4) and (min-width: 900px) {
+    justify-content: flex-end;
+    padding-inline-end: clamp(2rem, 8vw, 8rem);
+  }
+}

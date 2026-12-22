@@ -97,7 +97,8 @@ class JwtKeyChangeRefreshIntegrationTest {
                             mock(UserService.class), mock(PendingLoginTracker.class),
                             mock(com.contactcenter.domain.websocket.WebSocketSessionTerminator.class),
                             mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
-                            METERS, mock(com.contactcenter.security.MfaAttemptLimiter.class)));
+                            METERS, mock(com.contactcenter.security.MfaAttemptLimiter.class),
+                            mock(com.contactcenter.infrastructure.persistence.TenantGuc.class)));
                 });
         authService = ctx.getBean(AuthService.class);
     }

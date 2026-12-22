@@ -86,6 +86,9 @@ class PublicPathsSecurityConsistencyMvcTest {
     @MockitoBean
     private UserService userService;
 
+    @MockitoBean
+    private com.contactcenter.infrastructure.persistence.TenantGuc tenantGuc;
+
     static Stream<String> publicPrefixes() {
         return PublicPathsConfig.PUBLIC_PREFIXES.stream();
     }

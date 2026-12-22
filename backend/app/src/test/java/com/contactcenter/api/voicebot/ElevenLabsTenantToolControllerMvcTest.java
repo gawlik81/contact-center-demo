@@ -109,6 +109,9 @@ class ElevenLabsTenantToolControllerMvcTest {
     @MockitoBean
     private UserService userService;
 
+    @MockitoBean
+    private com.contactcenter.infrastructure.persistence.TenantGuc tenantGuc;
+
     @BeforeEach
     void setUp() {
         register(TENANT_A, true, SECRET_A, null, null);

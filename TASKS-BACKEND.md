@@ -55,7 +55,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-28 | Per-Tenant Plugin (Extension) System | 12 | 0 | 0 | 0 | 12 | ✅ Zakończony |
 | EPIC-29 | Partycjonowanie i retencja danych z obsługi kontaktów | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
 | EPIC-30 | Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości | 22 | 0 | 1 | 3 | 26 | ⚠️ Zamknięty warunkowo |
-| EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
+| EPIC-31 | Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) | 0 | 0 | 8 | 0 | 8 | ⬜ Nie rozpoczęty |
 | EPIC-32 | UX i dostępność stanowiska agenta | 38 | 0 | 14 | 0 | 52 | 🔧 W toku |
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 14 | 0 | 8 | 0 | 22 | — |
-| **RAZEM** | | **305** | **2** | **88** | **3** | **398** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 15 | 0 | 7 | 0 | 22 | — |
+| **RAZEM** | | **306** | **2** | **91** | **3** | **402** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -100,6 +100,10 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-148 | Przejście produkcji na rolę połączenia aplikacji BEZ BYPASSRLS i bez superusera (+ rola migrac… | ⬜ Nie rozpoczęte — parasol; WP-1 wykonane |
 | BE-149 | Ścieżki HTTP, audyt, logowanie i lookupy pod rolą aplikacji bez BYPASSRLS (`cc_app`) | ⬜ Nie rozpoczęte — nie rozpoczęty |
 | BE-150 | Joby retencji/partycji, ETL i routing/dialer pod rolą aplikacji bez BYPASSRLS (`cc_app`) | ⬜ Nie rozpoczęte — nie rozpoczęty |
+| BE-395 | Kontekst tenanta na początku każdej transakcji (opcja A+) i CRUD użytkowników pod RLS (F1) | ⬜ Nie rozpoczęte |
+| BE-396 | SUPER_ADMIN działający na użytkownikach tenanta: force reset, reset MFA, status przy wylogowaniu (F6) | ⬜ Nie rozpoczęte |
+| BE-397 | Przegląd repozytoriów spoza `TenantAwareRepository` na tabelach z FORCE RLS pod rolą bez BYPASSRLS (F8) | ⬜ Nie rozpoczęte |
+| BE-398 | `AuditLogConsumer`: pusty napis w `tenantId`/`userId`/`entityId` kończy się `invalid input syntax for type uuid: ""` (F9) | ⬜ Nie rozpoczęte |
 
 **EPIC-32 – UX i dostępność stanowiska agenta**
 
@@ -296,7 +300,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-384 | Klucze S3 i `recordingUrl` Twilio w logach; surowy komunikat w audycie `SOCIAL_TOKEN_REFRESH_FAILED` (Could Have) (zależy od BE-378 ✅) | ⬜ Do zrobienia |
 | BE-385 | Para kluczy podpisu JWT z repozytorium jako domyślna: odmowa startu na `prod`, własna para i porządek w `DEPLOYMENT.md` (Must Have; etap 4) (zależy od BE-375 ✅) | ✅ Zrobione (2026-12-18) |
 | BE-386 | Domyślny `TELEPHONY_WEBHOOK_SECRET` na `prod`; `DEPLOYMENT.md` ustawia `MINIO_*`, aplikacja czyta `S3_*` (Must Have; etap 4) | ✅ Zrobione |
-| BE-387 | Rola bazy bez superusera i `BYPASSRLS`: odczyt `app_user` bez kontekstu tenanta, 401 dla ważnego tokenu (Should Have; bloker dla takiej roli) | ⬜ Do zrobienia |
+| BE-387 | Rola bazy bez superusera i `BYPASSRLS`: odczyt `app_user` bez kontekstu tenanta, 401 dla ważnego tokenu (Should Have; bloker dla takiej roli) | ✅ Zrobione (2026-12-21; zakres: dokumenty + uwierzytelnianie) |
 | BE-388 | `s3.access-key` / `s3.secret-key` mają na `prod` domyślne `minioadmin`: odmowa startu z domyślnymi danymi S3 (Should Have; etap 4; zależy od BE-386 ✅) | ✅ Zrobione (2026-12-21) |
 | BE-389 | `TelephonyWebhookController`: `callId` z odrzuconego żądania w logu (log injection); `@Valid` daje 400 przed 401 (Could Have; zależy od BE-386 ✅) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
@@ -8475,7 +8479,7 @@ backend/app/src/test/java/com/contactcenter/
 
 ## EPIC-31 – Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app)
 
-**Ukończone 0/4** · ✅ 0 · 🔧 0 · ⬜ 4 · 🚫 0
+**Ukończone 0/8** · ✅ 0 · 🔧 0 · ⬜ 8 · 🚫 0 (dopisek 2026-12-21: +4 ⬜ BE-395…BE-398 jako następstwa BE-387 ✅; F2/F3/F4/F5/F7 dopisane do BE-149/BE-150/BE-148 bez nowych ticketów; migracja DB-129 w `TASKS-DATABASE.md`)
 
 ### BE-139 – Testy integracyjne pod rolą bez BYPASSRLS + weryfikacja roli połączenia produkcyjnego
 
@@ -8491,6 +8495,8 @@ backend/app/src/test/java/com/contactcenter/
 **[Tura 33, 2026-10-11] DECYZJA WŁAŚCICIELA „tak, dodaj ticket” → ZAŁOŻONY ticket BE-148** (przejście produkcji na rolę połączenia aplikacji bez BYPASSRLS i bez superusera + osobna rola migracyjna + mechanizm dla jobów krzyżujących tenanty; wariant mechanizmu rozstrzyga pierwszy krok BE-148, nie ten ticket). Dawna „PROPOZYCJA” (tury 31) przestaje być propozycją. BE-139 pozostaje ⬜ i jest WARUNKIEM WSTĘPNYM BE-148 (harness testowy pod rolą bez BYPASSRLS jest narzędziem, którym BE-148 weryfikuje każdy job); wynik harnessu (lista defektów ścieżek pod rolą ograniczoną) zasila inwentarz BE-148. **[Tura 34, 2026-10-11] Po WP-1 i podziale BE-148 harness BE-139 jest warunkiem wstępnym także DB-083, BE-149 i BE-150 (testy każdej ścieżki/joba/funkcji pod rolą `NOSUPERUSER NOBYPASSRLS`); wzorzec do reużycia: `PostgresTestDatabase#createRestrictedLoginRole` (rola `LOGIN NOSUPERUSER NOBYPASSRLS`, `GRANT app_user`). Pozycje [N] z inwentarza WP-1 (listenery RabbitMQ, import klientów, `AdminMetricsServiceImpl`, self-invocation GUC) powinien wyłapać ten harness.**
 **Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) (wydzielony z EPIC-30 w turze 40, decyzja właściciela 2026-10-17; numery ticketów zachowane) [wcześniej: EPIC-30 Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości]
 **Wykonawca:** `test-suite-expert` (+ `backend-dev-expert` dla konfiguracji)
+
+**Dopisek (2026-12-21, BE-387 ✅):** `AppUserRlsRestrictedRoleIntegrationTest` (BE-387) już tworzy rolę `NOSUPERUSER NOBYPASSRLS`, pulę o rozmiarze 1 i „zatrute” połączenie (`''`) — przy budowie harnessu tego ticketu wydzielić z niego wspólne narzędzie zamiast duplikować. Status BE-139 bez zmian (⬜).
 
 **Opis:** cały łańcuch retencji/RODO/jobów działa dziś wyłącznie dlatego, że `ccapp` = superuser + BYPASSRLS; `app_user` (V012) jest `NOLOGIN`, więc nigdy nie była nią uruchamiana aplikacja (DESIGN §2 U8, R1). Brak polityki UPDATE/DELETE na `contact` oznacza, że purge pod rolą ograniczoną usunąłby 0 wierszy po cichu.
 
@@ -8516,6 +8522,8 @@ backend/app/src/test/java/com/contactcenter/
 **Blokuje:** DB-083, BE-149, BE-150 (tura 34; pierwotnie „brak” — adnotacja warunku wdrożeniowego: włączenie `retention.campaign-archive.enabled` na produkcji, zob. BE-120, pozostaje adnotacją)
 **Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) (wydzielony z EPIC-30 w turze 40, decyzja właściciela 2026-10-17; numery ticketów zachowane) [wcześniej: EPIC-30 Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości (uzasadnienie: ticket wynika bezpośrednio z grupy 5 RLS i z jobów retencji EPIC-30; rozszerza mianownik EPIC-30 z 54 do 55; tura 34: +DB-083, BE-149, BE-150 → 58)]
 **Wykonawca:** `backend-dev-expert` + `db-schema-architect` (+ właściciel/DevOps dla `DEPLOYMENT.md`, sekretów i okna wdrożenia; `test-suite-expert` dla WP-5)
+
+**Dopisek (2026-12-21, z BE-387 ✅; F7):** (1) Decyzja o roli produkcyjnej NIE zapadła; do czasu następstw (BE-149, BE-150, BE-395, BE-396, BE-397, DB-129) `DEPLOYMENT.md` §18.1 wymaga od roli aplikacji superusera albo `BYPASSRLS`. Jeśli prod pozostanie na rolę z `BYPASSRLS`, EPIC-31 zostaje defense-in-depth (priorytet Should Have); jeśli ma działać na roli bez `BYPASSRLS` — następstwa stają się Must Have. (2) Wariant „rola aplikacji = właściciel tabel” (Flyway uruchamiany jako `cc_app`, bez osobnej roli migracyjnej) jest alternatywą dla decyzji (a) z tury 34 — do rozstrzygnięcia w WP-2 razem z DB-083; właściciel tabel omija RLS bez `FORCE`, ale `FORCE ROW LEVEL SECURITY` (V123, V125) obejmuje też właściciela, więc wariant NIE zastępuje następstw. (3) Przełączenie local-demo/compose na `cc_app` pozostaje WP-7 (za zgodą właściciela, po następstwach).
 
 **Kontekst (ustalony fakt, tura 31):** rola połączenia aplikacji na PRODUKCJI ma BYPASSRLS / jest superuserem (jak lokalnie `ccapp`). RLS z DB-072/073/074/081 jest tam wyłącznie defense-in-depth i NIE chroni przed błędem aplikacji (izolacja = `TenantAwareRepository`, `assertSameTenant`, `TenantContext`). Po przejściu na rolę bez BYPASSRLS stają się REALNE dwie rzeczy opisane dotąd jako „nie dotyczy produkcji”: (1) „fałszywy `SUCCESS` w `cron_log` pod RLS bez GUC” (BE-120/DB-082: funkcje krzyżujące tenanty widzą 0 kampanii i kończą się sukcesem z 0 wierszy) oraz (2) znalezisko DB-074: placeholder GUC na połączeniu z puli zwraca `''`, nie `NULL`, po pierwszym użyciu (ryzyko dla ścieżek bez kontekstu).
 
@@ -8589,13 +8597,15 @@ backend/app/src/test/java/com/contactcenter/
 **Typ:** Bezpieczeństwo / backend
 **Priorytet:** Should Have
 **Złożoność:** L (proponowana)
-**Zależy od:** BE-148 (decyzja WP-1 ✅, parasol ⬜), DB-083 (funkcje `SECURITY DEFINER` dla tenants-by-email i webhooka social), BE-139 (harness pod rolą bez BYPASSRLS)
+**Zależy od:** BE-148 (decyzja WP-1 ✅, parasol ⬜), DB-083 (funkcje `SECURITY DEFINER` dla tenants-by-email i webhooka social), BE-139 (harness pod rolą bez BYPASSRLS); BE-387 ✅ (pozycje #23–#25, MFA i zmiana hasła zamknięte; zob. dopisek)
 **Status:** ⬜ Nie rozpoczęte (założony 2026-10-11, tura 34, decyzja właściciela (b): podział BE-148)
 **Blokuje:** brak (domknięcie parasola BE-148 — warunek procesowy, nie formalna zależność)
 **Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) (wydzielony z EPIC-30 w turze 40, decyzja właściciela 2026-10-17; numery ticketów zachowane) [wcześniej: EPIC-30 Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości]
 **Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
 
 **Kontekst:** pod `cc_app` (`NOBYPASSRLS`) ścieżki bez GUC dają „0 wierszy” (świeże połączenie) albo błąd 22P02 (po pierwszym użyciu połączenia GUC = `''`) — niedeterministycznie (E4, DB-074). Pozycje z `DESIGN-be148-wp1-inwentarz-java.md` (numery #… tamże; nie edytować pliku). Mechanizm dla ścieżek znających tenanta = jawny GUC w tej samej transakcji (`set_tenant_context`) z identyfikatora z żądania/tokenu/zdarzenia; dla ścieżek z nieznanym tenantem = funkcje `SECURITY DEFINER` z DB-083.
+
+**Dopisek (2026-12-21, BE-387 ✅; F2/F4/F5):** BE-387 zamknął #23 (logowanie tenantowe), #24 (logowanie `SUPER_ADMIN`), #25 (refresh), `setupMfa`/`verifyMfaWithResult`, `changePassword`, `forcePasswordReset`, `resetMfa` przez `TenantGuc` (GUC w tej samej transakcji) oraz migrację V167 (`NULLIF` w politykach `app_user` i `audit_log`) — te pozycje przy realizacji tylko potwierdzić testem harnessu BE-139, nie implementować od nowa. Pozostają w tym tickecie: **F2** (#19: `AuditLogConsumer`/`AuditLogRepository#insertAuditLog` ustawia GUC z `event.tenantId()`, NIL dla zdarzeń globalnych; odczyt endpointu audytu; polityki `audit_log` już odporne na `''` dzięki V167), **F5** (#26 i `existsActiveSuperAdminByEmail`: wyszukiwanie email-first, tenant nieznany z definicji — pętla po tenantach z tabeli `tenant` bez RLS albo funkcja `SECURITY DEFINER` z DB-083; wymaga roli właściciela z `BYPASSRLS`), **F4 (część administracyjna)** (#30 `findAllByDeletedFalse`, #31 `AdminMetricsServiceImpl#countNewUsersByWeekSince` — dotąd [N], po diagnozie BE-387 traktować jako prawdopodobny defekt: pętla per tenant). CRUD użytkowników w kontekście tenanta (F1) i `SUPER_ADMIN` na użytkownikach tenanta (F6) wydzielone do BE-395 i BE-396.
 
 **Uwaga z code review BE-338 (2026-12-11):** `SuperAdminBootstrapRunner` (start aplikacji) odpytuje `app_user` bez GUC tenanta; na połączeniu z puli po wcześniejszym `set_config(..., TRUE)` GUC jest pustym tekstem, a polityka `pol_app_user_select` (V123) rzutuje `''::uuid` (22P02). Pod `cc_app` start aplikacji może więc padać niedeterministycznie; w inwentarzu BE-148 (#17) runner jest oznaczony jako bezpieczny („nieweryfikowane”). Dotąd maskuje to BYPASSRLS oraz `@MockitoBean SuperAdminBootstrapRunner` w dwóch testach E2E voicebota. Do rozważenia: `NULLIF(current_setting(...), '')` w nowej migracji albo jawny GUC w runnerze.
 
@@ -8660,13 +8670,146 @@ backend/app/src/test/java/com/contactcenter/
 
 **Ryzyka:** (R1) cichy błąd routingu `DataSource`/`TransactionManager` ETL (powrót na rolę aplikacji = „0 wierszy”); (R2) wydajność przy wielu tenantach (N transakcji) — pomiar; (R3) czujnik kandydatów sam może być ślepy, jeśli liczy pod RLS — musi pochodzić z definera; (R4) wspólny scheduler 4 wątków i dodatkowa pula.
 **Nie wchodzi w zakres:** ścieżki HTTP/audyt/logowanie (BE-149), migracje i role (DB-083), zmiana modelu CDC, wymiana sekretów, włączanie flag na produkcji.
-**Zależności:** `Zależy od` BE-148, DB-083, BE-139.
+**Zależności:** `Zależy od` BE-148, DB-083, BE-139; BE-387 ✅ (kontekst: `TenantGuc`).
+**Dopisek (2026-12-21, BE-387 ✅; F3/F4):** do zakresu dochodzą ścieżki ponad tenantami, które czytają lub zapisują `app_user` bez kontekstu (diagnoza `documentation/tech/BE-387-diagnosis.md` §3.3): **F3** — `AgentPresenceSweeper` (powiązane: BE-211 ✅/BE-217), `DialerCallbackHandlerImpl` (CTE `UPDATE app_user`) oraz `findAvailableAgents` w `RoutingServiceImpl`/`ProgressiveDialerServiceImpl` (#11, już w zakresie): pętla po aktywnych tenantach z tabeli `tenant` (bez RLS), GUC na każdą iterację (`TenantGuc` z BE-387, `TenantContext.snapshot()/restore()/clear()` w `finally`); **F4** — snapshot wymiaru agentów w `EtlSyncServiceImpl` (JdbcTemplate czyta `app_user`): osobny `DataSource` ETL (#10) albo pętla per tenant — rozstrzygnąć razem z DB-083 (rola ETL z `BYPASSRLS` czyta wszystko). Test ma objąć ≥ 2 tenantów. **Znany dług z 2026-10-28** (logowanie/MFA/`updateLastLoginAt`) zamknięty przez BE-387 ✅ (zapisy w tej samej transakcji z GUC); pozostałe zapisy `app_user` poza logowaniem — w BE-395.
 **Dopisek (tura 75 cd., BE-216 ✅):** wymaganie wynikające z BE-216 — strażnik CDC ETL czyta `pg_stat_activity` (`xact_start`/`backend_xid` sesji piszących). Pod rolą `cc_app` bez uprawnień widzi NULL dla sesji innych ról i degraduje się do samego okna bezpieczeństwa (WARN przy starcie, `ApplicationReadyEvent`). Wymagane: `GRANT pg_read_all_stats TO cc_app` (albo wszyscy writerzy tabel CDC jako ta sama rola); dodatkowo rekomendacja `idle_in_transaction_session_timeout` dla roli aplikacji (zawieszona transakcja `idle in transaction` wstrzymuje kursor ETL). Dotyczy też osobnego `DataSource` ETL (#10). Status BE-150 bez zmian (⬜); powiązane: BE-216 ✅, DB-083.
 **Adnotacja (tura 35, 2026-10-11):** `CampaignArchiveJob`/`CampaignArchiveJobRepository` zmienia też BE-151 (okres archiwizacji per tenant, funkcja SQL z DB-084); brak formalnej zależności — przy równoległej pracy uzgodnić kolejność merge; DB-084 zachowuje sygnaturę funkcji bez parametrów. **Tura 38:** BE-151 ✅ (`760fb263`) — WP-4 BE-120 (flaga w demo) czeka na FE-113 i ponowną zgodę właściciela.
 
 **Adnotacja (tura 36, 2026-10-11):** DB-083 `Zależy od` DB-084 (decyzja P6: DB-084 PRZED DB-083). Czujnik kandydatów archiwizacji kampanii (DB-083 pkt 3(v)) ma predykat identyczny z pętlą funkcji po DB-084 — próg per tenant (`tenant_campaign_archive_setting`, brak wiersza = 180) i `COALESCE(ended_at, updated_at)`; funkcja przełączana na definera przez `ALTER FUNCTION`, nie przez kopię ciała. W BE-150 testy joba pod `cc_app` mają obejmować ≥ 2 tenanty o RÓŻNYCH progach (parytet czujnika z wynikiem przebiegu). Brak nowej formalnej zależności BE-150 od DB-084 (przechodnia przez DB-083).
 
 **Znany dług (inwentarz, 2026-10-28, z code review BE-158):** zapisy na `app_user` w ścieżce logowania/MFA wykonywane zwykłym `JpaRepository` bez ustawienia GUC `app.current_tenant_id` — `AppUserRepository.updateLastLoginAt`/`updateLastLoginAtGlobal` (BE-158), a także starsze `updateMfaSecret`, `enableMfa`, `updatePasswordAndClearReset`. Pod rolą bez BYPASSRLS (`FORCE ROW LEVEL SECURITY`, V123) `login()` nie ma `TenantContext`, więc nawet odczyt `findById` w `AuthServiceImpl.login` nie przechodzi (GUC `''` → błąd rzutowania na uuid) — cała ścieżka logowania wymaga rozwiązania w BE-150 (mechanizm dla operacji przed ustaleniem tenanta, np. funkcja `SECURITY DEFINER` albo ustawienie GUC z `tenantId` z żądania logowania). BE-158 dodał do UPDATE-ów warunek tenanta (`tenant_id = :tenantId`; wariant `...Global` dla SUPER_ADMIN z `tenant_id IS NULL`), ale pod FORCE RLS pozostaje to długiem BE-150 razem z pozostałymi.
+
+### BE-395 – Kontekst tenanta na początku każdej transakcji (opcja A+) i CRUD użytkowników pod RLS
+
+**Typ:** Bezpieczeństwo / backend (refaktor przekrojowy)
+**Priorytet:** Should Have — staje się Must Have, jeśli prod działa na roli bez `BYPASSRLS` (decyzja otwarta 2026-12-21)
+**Złożoność:** L
+**Zależy od:** BE-387 ✅ (`TenantGuc`, V167)
+**Status:** ⬜ Nie rozpoczęte (założony 2026-12-21; następstwo BE-387 ✅, propozycja F1 z `documentation/tech/BE-387-diagnosis.md` §7)
+**Blokuje:** BE-396 (mechanizm); warunek procesowy dla BE-148 (przejście na rolę bez `BYPASSRLS`)
+**Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app)
+**Wykonawca:** `backend-dev-expert` (+ `test-suite-expert`)
+
+**Kontekst:** BE-387 ✅ naprawił tylko uwierzytelnianie (`UserDetailsServiceImpl`, `AuthServiceImpl`). Pod rolą bez `BYPASSRLS` reszta operacji na `app_user` w zalogowanym żądaniu nadal nie ustawia GUC `app.current_tenant_id` (świeże połączenie: 0 wierszy; połączenie z puli po wcześniejszej transakcji: `''` → po V167 0 wierszy zamiast `22P02`, ale dane i tak są niewidoczne).
+
+**Opis:** Zastosować ogólny mechanizm: GUC ustawiany na początku każdej transakcji, w której jest `TenantContext` (opcja A+ z diagnozy §5/§6), oraz objąć nim CRUD użytkowników.
+
+**Zakres:**
+- Mechanizm centralny (np. aspekt/`TransactionSynchronization`/`TenantAwareRepository` wołający `TenantGuc.apply(TenantContext.getTenantId())` przy pierwszym dostępie w transakcji), bez podwójnego ustawiania i bez wycieku poza transakcję (`is_local`); brak `TenantContext` = NIL (fail-closed), nie ostatnia wartość.
+- Pierwszy krok: sprawdzić `setTenantContextInDb` (`@Transactional` na metodzie `protected`, self-invocation — GUC żyje tylko, gdy WOŁAJĄCY jest w transakcji) i istniejące ~265+12 wywołań; zdecydować, czy mechanizm zastępuje je, czy z nimi współistnieje.
+- `UserServiceImpl` (create/list/get/update/delete, status, skills, zapytania agentów z diagnozy §3.2), `AdminUserServiceImpl` (część tenantowa), `UserPreferencesServiceImpl`, zapisy `app_user` poza logowaniem (`updateStatus`, `updatePasswordAndClearReset` itd.).
+- Ścieżki asynchroniczne: `TenantContext.snapshot()/restore()/clear()` w `finally`.
+
+**Kryteria akceptacji:**
+- [ ] test integracyjny pod rolą `NOSUPERUSER NOBYPASSRLS` (pula 1, także „zatrute” połączenie `''`), dane ≥ 2 tenantów: tworzenie, lista, odczyt, edycja, usunięcie, zmiana statusu, umiejętności i zapytania agentów zwracają wyłącznie dane własnego tenanta, bez `22P02` i bez „0 wierszy”
+- [ ] użytkownik tenanta A nigdy nie jest widoczny ani modyfikowalny w kontekście tenanta B
+- [ ] brak kontekstu tenanta w transakcji = brak wierszy (nie błąd 500 ani poprzedni tenant); test negatywny
+- [ ] brak regresji kontraktów API i testów wielotenantowych (`mvn verify -pl app` zielone)
+- [ ] decyzja mechanizm centralny vs. wywołania jawne zapisana w tickecie z uzasadnieniem
+
+**Nie wchodzi w zakres:** joby ponad tenantami (BE-150), audyt i lookupy email-first (BE-149), `SUPER_ADMIN` na użytkownikach tenanta (BE-396), migracje polityk (DB-129).
+**Ryzyka:** (R1) pominięta transakcja (metoda bez `@Transactional`) = ciche „0 wierszy” — mitygacja: test architektury/`IllegalStateException` jak w `TenantGuc`; (R2) zmiana przekrojowa dotyka wielu serwisów — mitygacja: wdrożenie etapami, test per serwis; (R3) wydajność dodatkowego `set_config` na transakcję — pomiar.
+**Definicja ukończenia (DoD):** kod + testy (w tym test pod rolą `NOSUPERUSER NOBYPASSRLS` na danych ≥ 2 tenantów), code review (`senior-code-reviewer`), `/verify`, dokumentacja zaktualizowana.
+
+---
+
+### BE-396 – SUPER_ADMIN działający na użytkownikach tenanta: force reset hasła, reset MFA, zmiana statusu przy wylogowaniu
+
+**Typ:** Bezpieczeństwo / backend
+**Priorytet:** Should Have — staje się Must Have, jeśli prod działa na roli bez `BYPASSRLS` (decyzja otwarta 2026-12-21)
+**Złożoność:** M
+**Zależy od:** BE-387 ✅ (`TenantGuc`, V167), BE-395 (mechanizm kontekstu w transakcji)
+**Status:** ⬜ Nie rozpoczęte (założony 2026-12-21; następstwo BE-387 ✅, propozycja F6 z `documentation/tech/BE-387-diagnosis.md` §7)
+**Blokuje:** brak (warunek procesowy dla BE-148)
+**Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app)
+**Wykonawca:** `backend-dev-expert`
+
+**Kontekst:** BE-387 ✅ ustawia kontekst dla `forcePasswordReset`/`resetMfa` z `callerTenantId` — to działa dla `ADMIN` we własnym tenancie. `SUPER_ADMIN` (`tenant_id IS NULL`, kontekst NIL) działający na użytkowniku innego tenanta nie widzi go pod RLS, bo tenant celu jest nieznany przed odczytem.
+
+**Opis:** Rozwiązać tenant celu przed ustawieniem GUC dla operacji `SUPER_ADMIN` na użytkownikach tenanta (force reset, reset MFA, `logout` → `updateStatus`).
+
+**Zakres:**
+- Ustalić źródło tenanta celu bez odczytu pod RLS: z żądania (np. `tenantId` w ścieżce/ciele), z tokenu lub z tabeli `tenant`/`refresh_token` (bez RLS) — nie przez cross-tenantowy odczyt `app_user`.
+- Ustawić GUC na tenant celu w transakcji operacji (`TenantGuc`), zapisać w audycie, kto i na kim działał.
+- `forcePasswordReset`, `resetMfa` i ścieżka `logout` → `updateStatus` dla `SUPER_ADMIN`.
+- Nie osłabiać izolacji: `ADMIN` nadal ograniczony do własnego tenanta.
+
+**Kryteria akceptacji:**
+- [ ] test pod rolą `NOSUPERUSER NOBYPASSRLS`, ≥ 2 tenantów: `SUPER_ADMIN` resetuje hasło i MFA użytkownika tenanta A i B; zmiana statusu przy wylogowaniu działa
+- [ ] `ADMIN` tenanta A nie może wykonać operacji na użytkowniku tenanta B (test negatywny)
+- [ ] brak 22P02 także na „zatrutym” połączeniu
+- [ ] wpis audytu z tenantem celu
+- [ ] `mvn verify -pl app` zielone
+
+**Nie wchodzi w zakres:** mechanizm centralny (BE-395), `SUPER_ADMIN` na zasobach innych niż użytkownicy.
+**Ryzyka:** (R1) niepewne źródło tenanta celu przy wywołaniu bez parametru tenanta — mitygacja: wymagać `tenantId` w żądaniu albo odczytu z tabeli bez RLS; (R2) rozszerzenie uprawnień `SUPER_ADMIN` — mitygacja: audyt.
+**Definicja ukończenia (DoD):** kod + testy (w tym test pod rolą `NOSUPERUSER NOBYPASSRLS` na danych ≥ 2 tenantów), code review (`senior-code-reviewer`), `/verify`, dokumentacja zaktualizowana.
+
+---
+
+### BE-397 – Przegląd repozytoriów spoza `TenantAwareRepository` na tabelach z FORCE RLS pod rolą bez BYPASSRLS
+
+**Typ:** Bezpieczeństwo / przegląd + testy
+**Priorytet:** Should Have — staje się Must Have, jeśli prod działa na roli bez `BYPASSRLS` (decyzja otwarta 2026-12-21)
+**Złożoność:** M
+**Zależy od:** BE-387 ✅; powiązane: BE-139 (harness), DB-129
+**Status:** ⬜ Nie rozpoczęte (założony 2026-12-21; następstwo BE-387 ✅, propozycja F8 z `documentation/tech/BE-387-diagnosis.md` §7)
+**Blokuje:** brak (warunek procesowy dla BE-148)
+**Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app)
+**Wykonawca:** `backend-dev-expert` + `test-suite-expert`
+
+**Kontekst:** Diagnoza BE-387 §4 wykazała, że poza `app_user` inne tabele z FORCE RLS są czytane przed `TenantFilter` lub przez repozytoria niewymuszające kontekstu (np. `PluginInvocationLogRepository`). Pod rolą bez `BYPASSRLS` takie ścieżki dają „0 wierszy” albo `22P02`.
+
+**Opis:** Systematyczny przegląd wszystkich repozytoriów i zapytań natywnych niebędących `TenantAwareRepository` pod kątem tabel z `FORCE ROW LEVEL SECURITY`; poprawki tam, gdzie test wykaże defekt.
+
+**Zakres:**
+- Inwentarz: lista repozytoriów/serwisów czytających lub zapisujących tabele z RLS bez kontekstu (grep + zapytanie do `pg_policies`/`pg_class.relforcerowsecurity`), z klasyfikacją: kontekst znany / ponad tenantami / przed `TenantFilter`.
+- Test pod rolą ograniczoną dla każdej ścieżki z listy (wspólny harness z BE-139/`AppUserRlsRestrictedRoleIntegrationTest`).
+- Poprawki: `TenantGuc` w transakcji (ścieżki znające tenanta) albo przekazanie do BE-150/BE-149 (ścieżki ponad tenantami); wynik w notatce wykonania.
+
+**Kryteria akceptacji:**
+- [ ] inwentarz w notatce wykonania, każda pozycja sklasyfikowana i przypisana (poprawiona tutaj / BE-149 / BE-150 / BE-395 / OK)
+- [ ] test pod rolą `NOSUPERUSER NOBYPASSRLS` dla każdej pozycji poprawionej tutaj, ≥ 2 tenantów
+- [ ] `PluginInvocationLogRepository` rozstrzygnięty (poprawiony albo uzasadniony jako bezpieczny)
+- [ ] `mvn verify -pl app` zielone
+
+**Nie wchodzi w zakres:** migracja `NULLIF` polityk (DB-129), joby i ETL (BE-150), audyt i lookupy email-first (BE-149).
+**Ryzyka:** (R1) niekompletny inwentarz — mitygacja: generowanie listy z katalogu bazy, nie tylko z kodu; (R2) rozrost zakresu — nowe defekty ponad próg dzielić na osobne tickety.
+**Definicja ukończenia (DoD):** kod + testy (w tym test pod rolą `NOSUPERUSER NOBYPASSRLS` na danych ≥ 2 tenantów), code review (`senior-code-reviewer`), `/verify`, dokumentacja zaktualizowana.
+
+---
+
+### BE-398 – `AuditLogConsumer`: pusty napis w `tenantId`/`userId`/`entityId` kończy się `invalid input syntax for type uuid: ""`
+
+**Typ:** Bug / backend
+**Priorytet:** Should Have (niezależny od decyzji o roli bazy; błąd występuje także na superuserze)
+**Złożoność:** S
+**Zależy od:** BE-387 ✅ (diagnoza §7: obserwacja uboczna)
+**Status:** ⬜ Nie rozpoczęte (założony 2026-12-21; następstwo BE-387 ✅, propozycja F9 z `documentation/tech/BE-387-diagnosis.md` §7)
+**Blokuje:** brak
+**Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app)
+**Wykonawca:** `debug-specialist` / `backend-dev-expert`
+
+**Kontekst:** W logach zwykłych testów (na superuserze) pojawia się `invalid input syntax for type uuid: ""` z `AuditLogConsumer`. To nie jest polityka RLS (superuser omija RLS, także FORCE) — `AuditLogRepository#insertAuditLog` rzutuje jawnie `CAST(:entityId AS uuid)` z `String`, a `AuditLogConsumer` przekazuje `uuid.toString()` lub `null`, więc `""` pochodzi od producenta zdarzenia lub testu wstawiającego pusty napis. Nie zreprodukowane w turze BE-387.
+
+**Opis:** Ustalić producenta pustego napisu i znormalizować go do `null` (lub odrzucić zdarzenie) w jednym miejscu.
+
+**Zakres:**
+- Zreprodukować: znaleźć test/producenta `AuditEvent` z pustym `tenantId`/`userId`/`entityId`.
+- Normalizacja `""` → `null` w `AuditLogConsumer` (lub w fabryce zdarzenia) z logiem poziomu WARN raz na typ zdarzenia; brak połykania innych błędów.
+- Sprawdzić, czy zdarzenie z `tenantId = null` (globalne) nadal przechodzi politykę `audit_log` (V167).
+
+**Kryteria akceptacji:**
+- [ ] ustalone i opisane źródło pustego napisu (producent lub test)
+- [ ] test: zdarzenie z pustym `tenantId`/`userId`/`entityId` zapisuje wiersz z `NULL`, bez wyjątku w logu
+- [ ] log `invalid input syntax for type uuid: ""` znika z przebiegu `mvn verify -pl app`
+- [ ] `mvn verify -pl app` zielone
+
+**Nie wchodzi w zakres:** RLS i rola bazy (BE-149 #19, DB-129), zmiana kontraktu zdarzeń audytu.
+**Ryzyka:** (R1) pusty napis jest sygnałem błędu producenta — normalizacja nie może go maskować bez śladu (log WARN).
+**Definicja ukończenia (DoD):** kod + testy (w tym test pod rolą `NOSUPERUSER NOBYPASSRLS` na danych ≥ 2 tenantów), code review (`senior-code-reviewer`), `/verify`, dokumentacja zaktualizowana.
+
+---
 
 ## EPIC-32 – UX i dostępność stanowiska agenta
 
@@ -15365,8 +15508,8 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Priorytet:** Should Have — staje się blokerem (Must Have), jeśli `prod` ma działać na takiej roli (`DEPLOYMENT.md` §18.1, zarządzany PostgreSQL, EPIC-31)
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-18)
-**Blokuje:** brak; powiązane: EPIC-31 (DB-083, BE-148, BE-149, BE-150), BE-183
+**Status:** ✅ Zrobione (2026-12-21; założony 2026-12-18; zakres zawężony decyzją właściciela 2026-12-21 do „dokumenty + uwierzytelnianie”; gałąź `fix/app-user-rls-auth`, zmiany niezacommitowane; `mvn verify -pl app`: 6335 testów, 0 błędów, 2 pominięte; code review `senior-code-reviewer` APPROVE, backend 4/5, migracja 4,5/5, wpis w `CR-DATABASE.md`)
+**Blokuje:** BE-395, BE-396, BE-397, BE-398, DB-129 (następstwa założone 2026-12-21); powiązane: EPIC-31 (DB-083, BE-148, BE-149, BE-150), BE-183
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert` + `db-schema-architect`
 
@@ -15381,15 +15524,25 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Kierunki rozwiązania (do decyzji):** ustawianie kontekstu z `tenantId` ze zweryfikowanego tokenu w tej samej transakcji co odczyt (nie obejmuje ścieżek, które nie znają tenanta, np. refresh po `user_id`); wąska funkcja `SECURITY DEFINER` dla odczytów uwierzytelniania; zmiana polityki nową migracją (`NULLIF(current_setting(...), '')` usuwa `22P02`, ale sam nie czyni wierszy widocznymi). Nie osłabiać izolacji tenantów; V123 bez zmian.
 
 **Kryteria akceptacji:**
-- [ ] test integracyjny pod rolą bez superusera i bez `BYPASSRLS`: logowanie, żądanie REST z tokenem, refresh i STOMP CONNECT działają dla użytkownika tenanta i `SUPER_ADMIN`, także na ponownie użytym połączeniu (pula o rozmiarze 1)
-- [ ] pod tą samą rolą użytkownik tenanta A nie jest widoczny w kontekście tenanta B
-- [ ] inwentarz ścieżek dostępu do `app_user` w notatce wykonania; ścieżki poza zakresem przypisane do ticketów EPIC-31
-- [ ] `DEPLOYMENT.md` §18.1 opisuje, czy taka rola jest obsługiwana
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] test integracyjny pod rolą bez superusera i bez `BYPASSRLS`: logowanie, żądanie REST z tokenem, refresh i STOMP CONNECT działają dla użytkownika tenanta i `SUPER_ADMIN`, także na ponownie użytym połączeniu (pula o rozmiarze 1) — `AppUserRlsRestrictedRoleIntegrationTest` (5 testów, AGENT/ADMIN/SUPER_ADMIN, także na „zatrutym” połączeniu `''`)
+- [x] pod tą samą rolą użytkownik tenanta A nie jest widoczny w kontekście tenanta B (test izolacji w tej samej klasie)
+- [x] inwentarz ścieżek dostępu do `app_user` w notatce wykonania (`documentation/tech/BE-387-diagnosis.md` §3 i §7); ścieżki poza zakresem przypisane do ticketów EPIC-31 (mapowanie niżej)
+- [x] `DEPLOYMENT.md` §18.1 opisuje wymaganie: rola aplikacji musi być superuserem albo mieć `BYPASSRLS` do czasu następstw BE-387/EPIC-31 (przykład `CREATE USER cc_app … BYPASSRLS`)
+- [x] `mvn verify -pl app` zielone (JDK 25): 6335 testów, 0 błędów, 2 pominięte
+
+
+**Notatka z wykonania (2026-12-21):** pełna wersja w `documentation/tech/BE-387-diagnosis.md` §7.
+- **Diagnoza** (`debug-specialist`) potwierdzona reprodukcją: pod rolą `NOSUPERUSER NOBYPASSRLS` logowanie, REST i refresh tenanta kończą się 401 (GUC `NULL` ukrywa wiersze; GUC `''` na połączeniu z puli → `22P02`, także dla `SUPER_ADMIN`); STOMP CONNECT nie jest dotknięty (nie czyta `app_user`).
+- **`DEPLOYMENT.md` §18.1:** rola aplikacji musi być superuserem albo mieć `BYPASSRLS` do czasu ukończenia następstw / EPIC-31; przykład `CREATE USER cc_app … BYPASSRLS`. Sformułowane jako wymaganie, nie decyzja o roli produkcyjnej (decyzja otwarta 2026-12-21; zarządzany PostgreSQL może nie dawać `BYPASSRLS`).
+- **Migracja `V167__rls_policies_nullif_empty_tenant_guc.sql`:** 4 polityki `app_user` (V123) i 4 polityki `audit_log` (V012/V122) odtworzone z `NULLIF(current_setting('app.current_tenant_id', TRUE), '')::uuid`, poza tym 1:1; blok `DO` weryfikuje 8 polityk (`cmd`, `qual`/`with_check`) i FORCE RLS. V012/V122/V123 bez zmian.
+- **`TenantGuc`** (`infrastructure/persistence`): `set_tenant_context` w tej samej transakcji (`is_local`), NIL UUID dla `SUPER_ADMIN`, `IllegalStateException` bez transakcji. Użyty w `UserDetailsServiceImpl.loadUserByUsername` (filtr JWT i logowanie) oraz w `AuthServiceImpl`: refresh (tenant z `refresh_token`), `setupMfa`, `verifyMfaWithResult`, `changePassword`, `forcePasswordReset`, `resetMfa`.
+- **Testy:** `AppUserRlsRestrictedRoleIntegrationTest` (5), `TenantGucTest` (3); `@MockitoBean TenantGuc` w 10 testach MVC (pierwszy przebieg `verify`: 97 błędów z tej jednej przyczyny, po poprawce brak).
+- **Mapowanie następstw (propozycje F1–F10 z diagnozy §7):** F1 → BE-395; F2 → BE-149 (dopisek; `audit_log` #19); F3 → BE-150 (dopisek; `AgentPresenceSweeper`, `DialerCallbackHandlerImpl`, routing/dialer); F4 → BE-150 (ETL) i BE-149 (`AdminMetricsServiceImpl` #31, #30); F5 → BE-149 (dopisek; #26); F6 → BE-396; F7 → BE-148 (dopisek; wariant „rola = właściciel tabel”, decyzja o roli prod, przełączenie local-demo/compose = WP-2/WP-6/WP-7); F8 → BE-397; F9 → BE-398; F10 → DB-129.
+- **Skutek dla BE-149:** pozycje #23 (logowanie tenantowe), #24 (logowanie `SUPER_ADMIN`), #25 (refresh) oraz MFA/zmiana hasła zamknięte tym ticketem; `SuperAdminBootstrapRunner` bez zmian kodu (V167 usuwa `22P02`).
 
 **Nie wchodzi w zakres:** przełączenie local-demo i compose na rolę `cc_app` oraz RLS pozostałych tabel (EPIC-31).
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`; migracja także `CR-DATABASE.md`), `/verify`.
-**Zależności:** `Zależy od` brak; `Blokuje` brak.
+**Zależności:** `Zależy od` brak; `Blokuje` BE-395, BE-396, BE-397, BE-398, DB-129 (następstwa).
 
 ---
 

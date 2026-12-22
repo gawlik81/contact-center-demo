@@ -1230,3 +1230,29 @@ _None identified._ Brak `tenant_id`/RLS/`is_deleted` uzasadniony (tabela platfor
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) — migracje poprawne.
+
+---
+
+## Review: V167__rls_policies_nullif_empty_tenant_guc.sql (BE-387) — 2026-12-21
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Diffed against V012/V122/V123: 8 policies, names, commands (SELECT/INSERT/UPDATE/DELETE), USING vs WITH CHECK placement, permissive mode and (absent) `TO` clause are identical; the only change is the `NULLIF(..., '')` wrapper. `tenant_id IS NULL OR ...` branch kept.
+
+### ⚠️ Security Concerns
+- **V167 (whole file)** Isolation unchanged: `tenant_id = NULL` is not true, so an empty/unset GUC still hides all tenant rows. Pre-existing and not widened: `tenant_id IS NULL` (SUPER_ADMIN) rows are visible in every tenant context under a restricted role (V123 design). Note for F1: tenant-scoped list queries must always filter by `tenant_id`.
+
+### 🏗️ Architecture / Pattern Violations
+- **other RLS tables** Only app_user/audit_log got NULLIF. All remaining policies (V012 customer, contact, campaign, queue, ...) still do `current_setting(...)::UUID`, so on a poisoned pooled connection any non-tenant-aware query to them throws 22P02 instead of returning 0 rows. Out of scope (F8/EPIC-31) but should be a ticket with a generic migration.
+
+### 🔧 Improvements & Suggestions
+- **V167 DO block** The LIKE checks work (pg_get_expr deparses `NULLIF(` upper-case and `tenant_id IS NULL`) but do not verify `cmd` nor that INSERT has only WITH CHECK / UPDATE has both. Add `cmd = ...` per policy (as V122/V123 do). Count check `LIKE 'pol\_app\_user\_%'` is fine with standard_conforming_strings=on.
+- **DROP/CREATE** Runs in Flyway's single transaction, so there is no window without policies (policies are dropped and recreated atomically; ACCESS EXCLUSIVE on app_user/audit_log for the migration's duration, bounded by lock_timeout 10s). Safe on existing data; no data touched. Runs as owner; FORCE RLS remains (verified in block). Consider `ALTER POLICY ... USING/WITH CHECK` instead — fewer statements, no drop, keeps OIDs; not required.
+- Nit: header comment says `SET LOCAL lock_timeout` is per V123 convention - fine.
+
+### ✅ Positive Observations
+- 1:1 copy discipline, V012/V122/V123 untouched, grep-verified no later policy changes (confirmed: only V012/V122/V123 + V167 touch these policies).
+- Verification block asserts exactly 8 policies and ENABLE+FORCE RLS, rollback on failure.
+- Regression test exercises the policy on a poisoned single-connection pool.
+
+### Summary
+⭐⭐⭐⭐½ (4.5/5) — correct, minimal, safe migration; only the verification block could be stricter.

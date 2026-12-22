@@ -91,6 +91,9 @@ class ElevenLabsToolControllerMvcTest {
     @MockitoBean
     private UserService userService;
 
+    @MockitoBean
+    private com.contactcenter.infrastructure.persistence.TenantGuc tenantGuc;
+
     private ResultActions call(String secret, String body) throws Exception {
         var request = post(URL).contentType(MediaType.APPLICATION_JSON).content(body);
         if (secret != null) {

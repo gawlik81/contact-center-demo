@@ -2,6 +2,7 @@ package com.contactcenter.security;
 
 import com.contactcenter.domain.user.AppUser;
 import com.contactcenter.domain.user.UserService;
+import com.contactcenter.infrastructure.persistence.TenantGuc;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -45,6 +46,8 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     public static final String GLOBAL_PREFIX = "GLOBAL";
 
     private final UserService userService;
+    /** BE-387: RLS variable for the app_user lookup (transaction-local, same transaction as the read). */
+    private final TenantGuc tenantGuc;
 
     /**
      * Ładuje użytkownika na podstawie kombinacji tenantId:email lub GLOBAL:email.
@@ -67,6 +70,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         // Logowanie globalne (SUPER_ADMIN, bez tenanta) – rozpoznawane PRZED próbą
         // sparsowania parts[0] jako UUID, bo GLOBAL_PREFIX nie jest poprawnym UUID.
         if (GLOBAL_PREFIX.equals(parts[0])) {
+            tenantGuc.apply(null);
             AppUser globalUser = userService.findAuthenticatableGlobalUser(email)
                     .orElseThrow(() -> {
                         log.debug("[UserDetails] Użytkownik globalny nie znaleziony lub nieaktywny: email={}", email);
@@ -91,6 +95,9 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         // Nie używamy findByTenantIdAndEmail który ładuje też konta z is_active=false lub is_deleted=true,
         // co umożliwiałoby logowanie na dezaktywowane/usunięte konta (Spring Security weryfikuje
         // isEnabled() ale dopiero po załadowaniu UserDetails – lepiej odrzucać wcześniej).
+        // BE-387: app_user has FORCE RLS; the tenant comes from the verified token (JwtAuthFilter) or from the login
+        // request. Set in THIS transaction (@Transactional above, or the login transaction it joins).
+        tenantGuc.apply(tenantId);
         AppUser user = userService.findAuthenticatableUser(tenantId, email)
                 .orElseThrow(() -> {
                     // Logujemy na DEBUG, nie WARN – żeby nie zdradzać czy konto istnieje (timing attacks)

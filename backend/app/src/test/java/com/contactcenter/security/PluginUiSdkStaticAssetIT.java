@@ -81,6 +81,9 @@ class PluginUiSdkStaticAssetIT {
     @MockitoBean
     private UserService userService;
 
+    @MockitoBean
+    private com.contactcenter.infrastructure.persistence.TenantGuc tenantGuc;
+
     @Test
     @DisplayName("zwraca 200 i treść JS bez nagłówka Authorization")
     void pluginUiSdkJs_isServedPublicly_withoutAuthorizationHeader() throws Exception {

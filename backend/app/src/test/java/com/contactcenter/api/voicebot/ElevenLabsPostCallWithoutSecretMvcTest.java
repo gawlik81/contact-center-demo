@@ -67,6 +67,9 @@ class ElevenLabsPostCallWithoutSecretMvcTest {
     @MockitoBean
     private UserService userService;
 
+    @MockitoBean
+    private com.contactcenter.infrastructure.persistence.TenantGuc tenantGuc;
+
     @Test
     @DisplayName("aplikacja startuje, a dostawa jest odrzucana (503)")
     void rejects() throws Exception {

@@ -37,6 +37,7 @@ class MobileConfigDefaultsMvcTest {
     @MockitoBean private TokenRevocationService tokenRevocationService;
     @MockitoBean private TenantStatusGate tenantStatusGate;
     @MockitoBean private UserService userService;
+    @MockitoBean private com.contactcenter.infrastructure.persistence.TenantGuc tenantGuc;
 
     @Test
     @DisplayName("brak konfiguracji -> 0.0.0 dla android (nikt nie jest zmuszany do aktualizacji)")

@@ -224,6 +224,10 @@ class FullApplicationContextStartupTest {
         // BE-375: the context runs on a configured key, not on the public default that prod refuses
         assertThat(environment.getProperty("app.encryption.secret")).isEqualTo(JpaTestContext.TEST_ENCRYPTION_SECRET);
         assertThat(context.containsBean("clickhouseDataSource")).isTrue();
+        // BE-390: ClickHouse has its own small Hikari pool; the Postgres pool stays the only primary DataSource
+        assertThat(context.getBean("clickhouseDataSource")).isInstanceOfSatisfying(HikariDataSource.class,
+                ch -> assertThat(ch.getPoolName()).isEqualTo("clickhouse-dw"));
+        assertThat(context.getBean(javax.sql.DataSource.class)).isSameAs(context.getBean("dataSource"));
         assertThat(context.containsBean("entityManagerFactory")).isTrue();
     }
 

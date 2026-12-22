@@ -65,13 +65,13 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Ad hoc połączenia i email z panelu agenta | 2 | 0 | 0 | 0 | 2 | — |
-| Bez epiku | Porządki infrastrukturalne i CI | 0 | 0 | 2 | 0 | 2 | — |
+| Bez epiku | Porządki infrastrukturalne i CI | 1 | 0 | 3 | 0 | 4 | — |
 | Bez epiku | Porządki silnika partycji, retencji i audytu | 2 | 0 | 0 | 0 | 2 | — |
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 14 | 0 | 8 | 0 | 22 | — |
-| **RAZEM** | | **304** | **2** | **87** | **3** | **396** | |
+| **RAZEM** | | **305** | **2** | **88** | **3** | **398** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -318,7 +318,8 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | ID | Nazwa | Status |
 |----|-------|--------|
 | BE-144 | [PORZĄDKOWY] Przepięcie obrazów MinIO z Docker Hub na quay.io z przypiętym tagiem | ⬜ Nie rozpoczęte — blokowany zewnętrznie (licencja AIStor); poza epikiem |
-| BE-390 | ETL do ClickHouse: `DriverManagerDataSource` bez puli, nowe połączenie na każdy `batchUpdate` (zależy od BE-292 ✅) | ⬜ Do zrobienia |
+| BE-393 | Health: DataSource hurtowni (ClickHouse) poza `db` i grupą readiness (Could Have; zależy od BE-390 ✅) | ⬜ Do zrobienia |
+| BE-394 | Niestabilny `VoicebotLegacyImporterIntegrationTest.concurrentStartsWithAiAgentsAlreadyEnabled`: `ConcurrentModificationException` w `allLogs()` (Should Have; powiązane: BE-331) | ⬜ Do zrobienia |
 
 **Bez epiku – Migracja na Java 25 i Spring Boot 4**
 
@@ -15860,7 +15861,7 @@ Response 200: EmailMessageResponse
 
 ### Bez epiku – Porządki infrastrukturalne i CI
 
-**Ukończone 0/2** · ✅ 0 · 🔧 0 · ⬜ 2 · 🚫 0 (dopisek 2026-12-19: nowy BE-390 ⬜)
+**Ukończone 1/4** · ✅ 1 · 🔧 0 · ⬜ 3 · 🚫 0 (dopisek 2026-12-21: BE-390 ⬜ → ✅, nowe BE-393 ⬜, BE-394 ⬜; dopisek 2026-12-19: nowy BE-390 ⬜)
 
 > Tickety porządkowe bez epiku (jak DB-055). **BE-144** dopisany 2026-09-21 po code review BE-125 (BE125-07) i weryfikacji dostępności obrazów MinIO;
 > poprzednie zadanie infrastrukturalne tego obszaru: BE-001b (docker-compose, MinIO).
@@ -15925,7 +15926,7 @@ Doraźnie (osobna zmiana, poza zakresem BE-144): `EmailAttachmentStorageServiceM
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-292 ✅ (pomiar wskazał ten koszt jako niezmierzony)
-**Status:** ⬜ Do zrobienia (założony 2026-12-19; z pomiaru BE-292)
+**Status:** ✅ Zrobione (2026-12-21; założony 2026-12-19; z pomiaru BE-292; gałąź `chore/clickhouse-etl-pool`)
 **Blokuje:** brak; powiązane: BE-292 ✅, BE-030b
 **Epic:** Bez epiku (porządki infrastruktury / ETL)
 **Agent:** `backend-dev-expert`
@@ -15938,15 +15939,80 @@ Doraźnie (osobna zmiana, poza zakresem BE-144): `EmailAttachmentStorageServiceM
 3. Zachować dotychczasowe zachowanie przy awarii ClickHouse (`DataWarehouseException`, brak zawieszenia schedulera ETL) i zamykanie zasobów przy zatrzymaniu aplikacji.
 
 **Kryteria akceptacji:**
-- [ ] Pomiar kosztu połączenia na batch zapisany w notatce (liczby przed/po, maszyna i metoda opisane)
-- [ ] `clickhouseDataSource` jest pulą lub współdzielonym klientem; `ClickHouseDwWriter` nie otwiera nowego połączenia przy każdym `batchUpdate`
-- [ ] Test (np. rozszerzenie `ClickHouseDwDedupIntegrationTest` lub osobny test z Testcontainers ClickHouse): kolejne batche korzystają z puli (liczba otwartych połączeń nie rośnie liniowo z liczbą batchy); zapis po restarcie ClickHouse odtwarza połączenie
-- [ ] Brak wycieku połączeń po błędzie zapisu (test ścieżki błędu); pula zamykana przy shutdown
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] Pomiar kosztu połączenia na batch zapisany w notatce (liczby przed/po, maszyna i metoda opisane)
+- [x] `clickhouseDataSource` jest pulą lub współdzielonym klientem; `ClickHouseDwWriter` nie otwiera nowego połączenia przy każdym `batchUpdate`
+- [x] Test (np. rozszerzenie `ClickHouseDwDedupIntegrationTest` lub osobny test z Testcontainers ClickHouse): kolejne batche korzystają z puli (liczba otwartych połączeń nie rośnie liniowo z liczbą batchy); zapis po restarcie ClickHouse odtwarza połączenie
+- [x] Brak wycieku połączeń po błędzie zapisu (test ścieżki błędu); pula zamykana przy shutdown
+- [x] `mvn verify -pl app` zielone (JDK 25): 6333 testy, 0 failures, 1 error w niezwiązanym `VoicebotLegacyImporterIntegrationTest` (`ConcurrentModificationException` w pomocniczej `allLogs()`, wyścig na `ListAppender.list`, błąd istniejący od BE-331, osobny BE-394); po ponownym uruchomieniu klasa 34/34 zielona
 
 **Nie wchodzi w zakres:** włączanie `decompress=true`, zmiana obrazu runtime (zob. BE-292), zmiany schematu ClickHouse.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
-**Zależności:** `Zależy od` BE-292 ✅; `Blokuje` brak. Następny wolny numer: BE-393 (BE-391 i BE-392 zajęte na gałęzi `feature/epic36-mobile-prep`).
+**Zależności:** `Zależy od` BE-292 ✅; `Blokuje` BE-393 (powiązane). Następny wolny numer: BE-395 (BE-391, BE-392: EPIC-36).
+
+**Notatka z wykonania (2026-12-21, gałąź `chore/clickhouse-etl-pool`):**
+- `ClickHouseDataSourceConfig`: `HikariDataSource` (pula `clickhouse-dw`, nie `@Primary`, start leniwy, `initializationFailTimeout=-1`, `minimumIdle=0`, `connectionTestQuery` `SELECT 1`, bo `isValid()` w `clickhouse-jdbc` 0.6.5 to tylko `GET /ping`, `destroyMethod` close). Właściwości `etl.dw.clickhouse.pool.*`: `max-size` 3, `connection-timeout-ms` 2000, `idle-timeout-ms` 600000, `max-lifetime-ms` 1800000 (env `ETL_DW_CLICKHOUSE_POOL_*`).
+- `AdminMetricsServiceImpl`: metryki puli DB w panelu admina pomijają pulę `clickhouse-dw` (test z dwiema pulami).
+- `deploy/observability/alert-rules.yml`: `HikariConnectionsPending` / `HikariConnectionTimeouts` z `pool!="clickhouse-dw"`, nowy alert `DwConnectionTimeouts` (warning); opis w README observability.
+- Pomiar: `documentation/tech/08-infrastructure.md` nowy §8.9 (dawny §8.9 → §8.10), skrypty `perf/clickhouse-pool-be390/`. 300 tys. wierszy, partie po 500, mediany z 3 powtórzeń: połączenie na partię 50,9 s wall / 16,2 s CPU klienta; jedno połączenie 23,9 s / 11,1 s; Hikari 23,5 s / 11,0 s, czyli ok. 2,2× krócej i ok. 47% więcej CPU przy połączeniu na partię; różnica 45,6 ms wall i 8,6 ms CPU na partię; oszczędność ok. 9 s wall i ok. 1,7 s CPU na cykl ETL 100 tys. wierszy. Narzut walidacji nie zmierzony (partie bez przerw).
+- Testy: `ClickHouseDataSourcePoolIntegrationTest` (6, proxy TCP liczący połączenia: brak liniowego wzrostu, odtworzenie po zerwaniu, niedostępny ClickHouse → `DataWarehouseException` bez wycieku, błąd zapisu bez wycieku, kontekst startuje bez ClickHouse, pula zamykana przy shutdown), asercje w `FullApplicationContextStartupTest`, `AdminMetricsServiceImplTest`.
+- Code review `senior-code-reviewer` 4/5: 3 major (metryki admina, alerty, błędne liczby w dokumentacji) + minor, poprawione.
+- Ustalenia poboczne: DW jest w kompozycie health `db` i readiness (BE-393); niestabilny test (BE-394).
+
+---
+
+### BE-393 – Health: DataSource hurtowni (ClickHouse) poza `db` i grupą readiness
+
+**Typ:** Improvement (Backend, observability / wdrożenie)
+**Priorytet:** Could Have (do oceny: Should Have, jeśli w produkcji readiness ma wyłączać instancję z ruchu)
+**Złożoność:** S
+**Zależy od:** BE-390 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-21; z code review BE-390)
+**Blokuje:** brak; powiązane: BE-390 ✅, BE-292 ✅
+**Epic:** Bez epiku (porządki infrastruktury / observability)
+**Agent:** `backend-dev-expert`
+
+**Opis:** Spring Boot automatycznie rejestruje każdy `DataSource` w kompozycie health `db`, a ten wchodzi do grupy `readiness`. Dotyczyło to `clickhouseDataSource` już przed BE-390: awaria ClickHouse daje `readiness` DOWN i może wyłączyć backend z ruchu, choć ETL do hurtowni działa asynchronicznie i nie jest potrzebny do obsługi żądań. Po BE-390 sprawdzenie kosztuje do `connection-timeout` (domyślnie 2 s) i uruchamia pulę `clickhouse-dw` (start leniwy).
+
+**Zakres:**
+1. Wyłączyć `clickhouseDataSource` z kompozytu `db` / grupy `readiness` (np. własny `HealthContributor` dla DW poza grupą readiness, widoczny tylko w `/actuator/health` ze szczegółami albo wcale w liveness).
+2. Osobny wskaźnik zdrowia DW (nie wpływa na readiness); test, że awaria ClickHouse nie zmienia statusu `readiness`.
+3. Wpis w `DEPLOYMENT.md` (co sprawdza readiness, gdzie widać stan DW).
+
+**Kryteria akceptacji:**
+- [ ] Przy niedostępnym ClickHouse `/actuator/health/readiness` zwraca UP (test)
+- [ ] Stan DW widoczny osobno (wskaźnik poza readiness), bez uruchamiania puli przy każdym sprawdzeniu readiness
+- [ ] `DEPLOYMENT.md` opisuje zmianę
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
+**Zależności:** `Zależy od` BE-390 ✅; `Blokuje` brak.
+
+---
+
+### BE-394 – Niestabilny `VoicebotLegacyImporterIntegrationTest.concurrentStartsWithAiAgentsAlreadyEnabled`: `ConcurrentModificationException` w `allLogs()`
+
+**Typ:** Testing (flaky test)
+**Priorytet:** Should Have
+**Złożoność:** XS–S
+**Zależy od:** brak; powiązane: BE-331
+**Status:** ⬜ Do zrobienia (założony 2026-12-21; z `mvn verify` gałęzi BE-390)
+**Blokuje:** brak
+**Epic:** Bez epiku (porządki testów)
+**Agent:** `test-suite-expert`
+
+**Opis:** `allLogs()` (ok. linii 238 testu) iteruje po `ListAppender.list` (zwykłe `ArrayList`), podczas gdy wątki w tle dopisują logi, co daje `ConcurrentModificationException`. Wystąpiło w `mvn verify -pl app` gałęzi BE-390 (2026-12-21); po ponownym uruchomieniu klasa 34/34 zielona. Błąd istnieje od BE-331.
+
+**Zakres:**
+1. Odczyt kopii listy pod synchronizacją albo thread-safe appender (np. kopia `new ArrayList<>(list)` pod tym samym monitorem co zapis).
+2. Przejrzeć inne testy z wzorcem `ListAppender` + odczyt w trakcie pracy wątków i poprawić analogicznie.
+
+**Kryteria akceptacji:**
+- [ ] `allLogs()` nie rzuca `ConcurrentModificationException` przy równoległym dopisywaniu (powtórzenia testu, np. 200 przebiegów w pętli)
+- [ ] Inne testy z tym samym wzorcem sprawdzone (lista w notatce)
+- [ ] `mvn verify -pl app` zielone (JDK 25)
+
+**Definicja ukończenia (DoD):** testy, code review.
+**Zależności:** `Zależy od` brak; `Blokuje` brak; powiązane: BE-331.
 
 ---
 

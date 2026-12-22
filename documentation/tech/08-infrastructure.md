@@ -195,7 +195,7 @@ pojawienie się odczytów z ClickHouse.
 - Jeśli kiedyś włączymy `decompress=true` (mniejszy ruch do ClickHouse, ~46% mniej bajtów), powtórzyć pomiar na docelowym
   łączu; przy ETL w tej samej sieci korzyść jest znikoma.
 
-**Nie zmierzono:** (1) **koszt połączenia na batch** – produkcja używa `JdbcTemplate.batchUpdate` na `DriverManagerDataSource`
+**Nie zmierzono:** (1) **koszt połączenia na batch** (zmierzony później w BE-390, §8.9) – produkcja używa `JdbcTemplate.batchUpdate` na `DriverManagerDataSource`
 (`ClickHouseDataSourceConfig`, bez puli), czyli tworzy nowe połączenie (nowy klient HTTP sterownika) przy każdym wywołaniu,
 co ≤500 wierszy; benchmark używa jednego połączenia na cały przebieg, więc ten koszt (prawdopodobnie większy niż koszt
 LZ4) nie jest pokryty; (2) ścieżki odczytu z kompresją odpowiedzi (backend nie czyta z ClickHouse); (3) wpływu MV z
@@ -204,7 +204,78 @@ LZ4) nie jest pokryty; (2) ścieżki odczytu z kompresją odpowiedzi (backend ni
 mikrobenchmarku); (7) klient i serwer ClickHouse współdzielą 4 vCPU laptopa (po `--cpus=2`), więc różnice czasu ściennego
 poniżej ~5% to szum.
 
-## 8.9 Więcej informacji
+## 8.9 Pula połączeń do ClickHouse – pomiar BE-390
+
+Pomiar BE-390 (2026-12-21): koszt otwierania nowego połączenia (klienta HTTP `clickhouse-jdbc` 0.6.5) przy każdym
+`JdbcTemplate.batchUpdate` w `ClickHouseDwWriter`, czyli stan sprzed BE-390 (`DriverManagerDataSource`), wobec ponownie
+używanego połączenia. Skrypty: [`perf/clickhouse-pool-be390/`](../../perf/clickhouse-pool-be390/) (kontenery jednorazowe
+`be390-*`, poza zwykłym zestawem testów; uruchomienie: `./run.sh`, parametry `ROWS`, `BATCH`, `REPS`).
+
+**Metoda.** Ta sama maszyna i układ co w §8.8: 4 vCPU laptop (x86_64), Docker, klient na `eclipse-temurin:25-jre-alpine`
+(`--cpus=2`, sha256:69c2a26e…), ClickHouse `clickhouse/clickhouse-server:24.3` (sha256:85b97f63…, ten sam tag co
+`docker-compose.yml`, osobny kontener `--cpus=2`, dane na tmpfs), tabela `contacts_dw` z V001 (bez MV). Zapis przez
+`JdbcTemplate.batchUpdate` (jak w `ClickHouseDwWriter`, ten sam INSERT na 13 kolumn), partie po 500 wierszy
+(`etl.sync.write-batch-size`), rozgrzewka 5 partii poza pomiarem. Trzy warianty `DataSource`, ten sam kod:
+`perbatch` = `DriverManagerDataSource` (stan sprzed BE-390), `single` = jedno połączenie na cały przebieg (górna granica),
+`hikari` = `HikariDataSource`, `maximumPoolSize=2` (stan po BE-390). Warianty przeplatane w 3 powtórzeniach.
+
+**Wynik: 300 tys. wierszy (600 partii), 3 powtórzenia – wall / CPU klienta / ms na partię**
+
+| Wariant | Wall [s] | CPU klienta [s] | ms / partię |
+|---|---|---|---|
+| `perbatch` (przed) | 51,40 / 50,85 / 49,23 (mediana 50,85) | 16,22 / 15,50 / 16,17 (mediana 16,17) | 85,7 / 84,8 / 82,1 |
+| `single` (jedno połączenie) | 24,66 / 20,64 / 23,89 (mediana 23,89) | 11,12 / 10,88 / 11,08 (mediana 11,08) | 41,1 / 34,4 / 39,8 |
+| `hikari` (po) | 22,41 / 27,22 / 23,48 (mediana 23,48) | 11,06 / 11,00 / 10,38 (mediana 11,00) | 37,4 / 45,4 / 39,1 |
+
+Dodatkowo pełny przebieg 1 mln wierszy (2000 partii, jedno powtórzenie; drugie `perbatch` 170,9 s): `perbatch` 153,7 s wall /
+33,4 s CPU, `single` 65,4 s / 23,0 s, `hikari` 77,1 s / 23,0 s. Dalszych powtórzeń 1 mln nie robiono (jeden przebieg
+trwa ok. 5 min); 300 tys. × 3 daje powtarzalny wynik.
+
+**Wnioski**
+
+1. Połączenie na partię kosztuje ok. **45,6 ms wall i ok. 8,6 ms CPU klienta na partię** ponad ponownie używane
+   połączenie (mediana `perbatch` 84,8 ms vs `hikari` 39,1 ms na partię; wall 50,85 s vs 23,48 s, CPU 16,17 s vs 11,00 s na 600 partii, czyli ok. +47%).
+   Zapis jest więc ok. **2,2× dłuższy** (wall) bez puli. To większy koszt niż cała ścieżka LZ4 z §8.8 (+12% CPU), czyli
+   hipoteza z BE-292 się potwierdziła.
+2. W serii 300 tys. × 3 pula (`hikari`, rozmiar 2) jest w granicach szumu od jednego współdzielonego połączenia (wall 23,5 vs
+   23,9 s, CPU 11,0 vs 11,1 s; rozrzut wall między powtórzeniami to 20,6–27,2 s). W pojedynczym przebiegu 1 mln `hikari` wyszedł
+   o 18% wolniej niż `single` (77,1 vs 65,4 s wall przy tym samym CPU 23,0 s) - jedno powtórzenie, nie wyciągamy z niego wniosku.
+   Wariant `hikari` w benchmarku pracował bez przerw między partiami, więc **narzut walidacji połączeń (`SELECT 1` po
+   bezczynności > 500 ms, w produkcji ok. raz na zadanie ETL) nie został zmierzony**; to jedno małe zapytanie HTTP na zadanie.
+3. Bezwzględne liczby są ok. 3–4× wolniejsze niż w §8.8 (1 mln wierszy: 65 s vs 17,5 s dla jednego połączenia), bo tu
+   zapis idzie przez `JdbcTemplate.batchUpdate` z lambdą wiążącą (bardziej realistycznie, jak w `ClickHouseDwWriter`),
+   a nie przez gołe `PreparedStatement`. Różnica względna między wariantami jest tym, co istotne.
+4. Dla typowego cyklu ETL (≤100 tys. wierszy, ok. 200 partii) oszczędność to ok. 9 s wall i ok. 1,7 s CPU klienta na
+   cykl co 60 s; wartość praktyczna jest umiarkowana (zysk rośnie przy backlogu), ale zmiana jest tania.
+
+**Zmiana (BE-390).** `ClickHouseDataSourceConfig` tworzy `HikariDataSource` o nazwie puli `clickhouse-dw` (inna niż pula
+PostgreSQL, więc metryki `hikaricp.*{pool=...}` nie kolidują; bean nie jest `@Primary`, głównym `DataSource` zostaje
+PostgreSQL z `PostgresDataSourceConfig`). Pula startuje leniwie, `initializationFailTimeout=-1`, `minimumIdle=0`: aplikacja
+startuje przy niedostępnym ClickHouse, a zapis kończy się `DataWarehouseException` po `connection-timeout-ms`. Połączenia są
+walidowane przy wypożyczeniu zapytaniem `SELECT 1` (`connectionTestQuery`; `isValid()` sterownika 0.6.5 to tylko `GET /ping`, bez sprawdzenia
+poświadczeń i bazy; Hikari waliduje tylko połączenia bezczynne > ok. 500 ms), więc po restarcie ClickHouse martwe połączenie jest wymieniane. Pula jest
+zamykana przy zatrzymaniu kontekstu (`destroyMethod=close`). Właściwości (domyślne wartości w `application.yml`):
+
+| Właściwość | ENV | Domyślnie |
+|---|---|---|
+| `etl.dw.clickhouse.pool.max-size` | `ETL_DW_CLICKHOUSE_POOL_MAX_SIZE` | 3 |
+| `etl.dw.clickhouse.pool.connection-timeout-ms` | `ETL_DW_CLICKHOUSE_POOL_CONNECTION_TIMEOUT_MS` | 2000 |
+| `etl.dw.clickhouse.pool.idle-timeout-ms` | `ETL_DW_CLICKHOUSE_POOL_IDLE_TIMEOUT_MS` | 600000 |
+| `etl.dw.clickhouse.pool.max-lifetime-ms` | `ETL_DW_CLICKHOUSE_POOL_MAX_LIFETIME_MS` | 1800000 |
+
+**Skutki dla monitoringu i zdrowia.** (1) Pula `clickhouse-dw` jest widoczna w metrykach `hikaricp_*{pool="clickhouse-dw"}`; alerty
+`HikariConnectionsPending`/`HikariConnectionTimeouts` wykluczają tę pulę, a awarię DW zgłasza osobny alert `DwConnectionTimeouts`
+(warning, `deploy/observability/alert-rules.yml`); `AdminMetricsServiceImpl` pomija pulę DW przy odczycie `dbPoolActive/Max`.
+(2) `connection-timeout-ms` = 2 s (zamiast 5 s), bo wątek schedulera jest współdzielony przez 5 zadań ETL i liveness, a dawny
+`DriverManagerDataSource` przy odmowie połączenia kończył się natychmiast. (3) DataSource DW wchodził do grupy zdrowia `db`
+(readiness) już przed BE-390; po zmianie sprawdzenie przy niedostępnym ClickHouse może trwać do `connection-timeout-ms`.
+Zachowanie niezmienione (wyłączenie DW z readiness - osobny ticket).
+
+**Ograniczenia pomiaru:** klient i serwer dzielą 4 vCPU laptopa, różnice poniżej ~5% to szum; ClickHouse w sieci Dockera
+(opóźnienie połączenia na loopbacku/bridge jest mniejsze niż w sieci produkcyjnej, więc oszczędność tam może być większa);
+bez MV z V002/V003.
+
+## 8.10 Więcej informacji
 
 - Pełny opis środowisk produkcyjnych/K8s (jeśli aktualny) – [`DEPLOYMENT.md`](../../DEPLOYMENT.md).
 - Komendy referencyjne Dockera – [`DOCKER-COMMANDS.md`](../../DOCKER-COMMANDS.md).

@@ -18,18 +18,25 @@ groups:
   - name: contact-center-pools
     rules:
       - alert: HikariConnectionsPending
-        expr: hikaricp_connections_pending > 0
+        expr: hikaricp_connections_pending{pool!="clickhouse-dw"} > 0
         for: 1m
         labels:
           severity: warning
         annotations:
           summary: "{{ $value }} threads wait for a DB connection ({{ $labels.pool }}, {{ $labels.instance }})"
       - alert: HikariConnectionTimeouts
-        expr: increase(hikaricp_connections_timeout_total[5m]) > 0
+        expr: increase(hikaricp_connections_timeout_total{pool!="clickhouse-dw"}[5m]) > 0
         labels:
           severity: critical
         annotations:
           summary: "DB connection requests time out ({{ $labels.pool }}, {{ $labels.instance }})"
+      # BE-390: the ClickHouse DW pool is not the transactional DB; its outage only delays ETL, so it is a warning
+      - alert: DwConnectionTimeouts
+        expr: increase(hikaricp_connections_timeout_total{pool="clickhouse-dw"}[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "ClickHouse DW connection requests time out, ETL is not writing ({{ $labels.instance }})"
       - alert: AsyncExecutorQueueNearCapacity
         expr: >
           executor_queued_tasks{name="applicationTaskExecutor"}

@@ -20,6 +20,7 @@ import com.contactcenter.domain.plugin.TenantPluginInstallation;
 import com.contactcenter.domain.tenant.Tenant.TenantStatus;
 import com.contactcenter.domain.user.UserService;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
+import com.contactcenter.infrastructure.etl.ClickHouseDataSourceConfig;
 import com.contactcenter.infrastructure.config.RedisConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.persistence.EntityNotFoundException;
@@ -440,8 +441,8 @@ class AdminMetricsServiceImpl implements AdminMetricsService {
         RuntimeMXBean runtimeMXBean = ManagementFactory.getRuntimeMXBean();
         long uptimeSeconds = runtimeMXBean.getUptime() / 1000L;
 
-        int dbPoolActive = (int) findGaugeValue("hikaricp.connections.active");
-        int dbPoolMax = (int) findGaugeValue("hikaricp.connections.max");
+        int dbPoolActive = (int) findMainPoolGaugeValue("hikaricp.connections.active");
+        int dbPoolMax = (int) findMainPoolGaugeValue("hikaricp.connections.max");
 
         String redisStatus = checkRedisStatus();
         // redisAgentSessions = surowa liczba kluczy "session:agent:*" w Redis, CELOWO bez filtra
@@ -740,6 +741,28 @@ class AdminMetricsServiceImpl implements AdminMetricsService {
             depths.add(new QueueDepth(queueName, messageCount));
         }
         return depths;
+    }
+
+    /**
+     * Gauge puli Hikari głównej bazy (PostgreSQL): od BE-390 w rejestrze jest też pula {@code clickhouse-dw},
+     * więc odczyt bez tagu {@code pool} mógłby trafić w nią. Pomijamy pulę DW zamiast zakładać nazwę puli PG
+     * (różni się między profilami).
+     */
+    private double findMainPoolGaugeValue(String meterName) {
+        try {
+            var gauge = meterRegistry.find(meterName).gauges().stream()
+                    .filter(g -> !ClickHouseDataSourceConfig.POOL_NAME.equals(g.getId().getTag("pool")))
+                    .findFirst().orElse(null);
+            if (gauge == null) {
+                log.debug("[AdminMetrics] Metryka Micrometer niedostępna: {} (pula główna)", meterName);
+                return 0.0;
+            }
+            double value = gauge.value();
+            return Double.isNaN(value) ? 0.0 : value;
+        } catch (Exception e) {
+            log.warn("[AdminMetrics] Błąd odczytu metryki Micrometer {}: {}", meterName, e.getMessage());
+            return 0.0;
+        }
     }
 
     /** Odczytuje wartość gauge'a Micrometer po nazwie (bez tagów). 0.0 gdy metryka niedostępna/błąd. */

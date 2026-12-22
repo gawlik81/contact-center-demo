@@ -277,7 +277,33 @@
                   tabindex="-1"
                   (click)="setTheme(opt.mode)"
                 >
-                  <span class="app-menu__check" aria-hidden="true">
+                  <span class="app-menu__icon" aria-hidden="true">
+                    @switch (opt.mode) {
+                      @case ('light') {
+                        <svg viewBox="0 0 24 24" fill="currentColor" focusable="false">
+                          <path
+                            d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 00-1.41 0 .996.996 0 000 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 00-1.41 0 .996.996 0 000 1.41l1.06 1.06c.39.39 1.03.39 1.41 0a.996.996 0 000-1.41l-1.06-1.06zm1.06-12.37l-1.06 1.06a.996.996 0 000 1.41c.39.39 1.03.39 1.41 0l1.06-1.06a.996.996 0 000-1.41-.996.996 0 00-1.41 0zM7.05 18.36l-1.06 1.06a.996.996 0 000 1.41c.39.39 1.03.39 1.41 0l1.06-1.06a.996.996 0 000-1.41c-.39-.39-1.03-.39-1.41 0z"
+                          />
+                        </svg>
+                      }
+                      @case ('auto') {
+                        <svg viewBox="0 0 24 24" fill="currentColor" focusable="false">
+                          <path
+                            d="M20 8h-2.81c-.45-.78-1.07-1.45-1.82-1.96L17 4.41 15.59 3l-2.17 2.17C13 5.06 12.51 5 12 5c-.51 0-1 .06-1.41.17L8.41 3 7 4.41l1.62 1.63C7.88 6.55 7.26 7.22 6.81 8H4v2h2.09c-.05.33-.09.66-.09 1v1H4v2h2v1c0 .34.04.67.09 1H4v2h2.81c1.04 1.79 2.97 3 5.19 3s4.15-1.21 5.19-3H20v-2h-2.09c.05-.33.09-.66.09-1v-1h2v-2h-2v-1c0-.34-.04-.67-.09-1H20V8zm-6 8h-4v-2h4v2zm0-4h-4v-2h4v2z"
+                          />
+                        </svg>
+                      }
+                      @default {
+                        <svg viewBox="0 0 24 24" fill="currentColor" focusable="false">
+                          <path
+                            d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"
+                          />
+                        </svg>
+                      }
+                    }
+                  </span>
+                  <span class="app-menu__label">{{ opt.labelKey | transloco }}</span>
+                  <span class="app-menu__check app-menu__check--trailing" aria-hidden="true">
                     @if (theme.mode() === opt.mode) {
                       <svg
                         viewBox="0 0 24 24"
@@ -292,7 +318,6 @@
                       </svg>
                     }
                   </span>
-                  <span>{{ opt.labelKey | transloco }}</span>
                 </button>
               }
             </div>
@@ -313,7 +338,9 @@
                   tabindex="-1"
                   (click)="selectLanguage(lang)"
                 >
-                  <span class="app-menu__check" aria-hidden="true">
+                  <span class="app-menu__icon app-menu__flag" aria-hidden="true">{{ flags[lang] }}</span>
+                  <span class="app-menu__label">{{ 'language.' + lang | transloco }}</span>
+                  <span class="app-menu__check app-menu__check--trailing" aria-hidden="true">
                     @if (currentLang() === lang) {
                       <svg
                         viewBox="0 0 24 24"
@@ -328,8 +355,6 @@
                       </svg>
                     }
                   </span>
-                  <span class="app-menu__code" aria-hidden="true">{{ lang.toUpperCase() }}</span>
-                  <span>{{ 'language.' + lang | transloco }}</span>
                 </button>
               }
             </div>
@@ -345,7 +370,7 @@
                 [attr.aria-current]="accountSecurityActive() ? 'page' : null"
                 (click)="onOpenAccountSecurity($event, securityLink)"
               >
-                <span class="app-menu__check" aria-hidden="true">
+                <span class="app-menu__icon" aria-hidden="true">
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -358,7 +383,7 @@
                     <path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z" />
                   </svg>
                 </span>
-                <span>{{ 'nav.accountSecurity' | transloco }}</span>
+                <span class="app-menu__label">{{ 'nav.accountSecurity' | transloco }}</span>
               </a>
             }
           </div>

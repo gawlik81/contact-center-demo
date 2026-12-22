@@ -23,6 +23,7 @@ import { LogoComponent } from '../logo/logo.component';
 import { LanguageService } from '../../../core/services/language.service';
 import { SUPPORTED_LANGUAGES, SupportedLanguage } from '../../../core/models/language.model';
 import { VERSION } from '../../../../environments/version';
+import { LANGUAGE_FLAGS } from '../language-switcher/language-switcher.component';
 import { ThemeService, ThemeMode } from '../../../core/services/theme.service';
 import { AgentKpiService } from '../../services/agent-kpi.service';
 import { AgentKpiResponse } from '../../models/agent-kpi.model';
@@ -185,6 +186,7 @@ export class TopNavbarComponent {
 
   protected readonly menuOpen = signal(false);
   protected readonly languages: SupportedLanguage[] = SUPPORTED_LANGUAGES;
+  protected readonly flags = LANGUAGE_FLAGS;
   protected readonly currentLang = this.languageService.currentLang;
   /** Branch name is a developer detail: shown only in dev builds. */
   protected readonly appVersion = isDevMode()

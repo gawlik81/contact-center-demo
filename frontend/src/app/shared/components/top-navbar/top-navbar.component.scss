@@ -1,4 +1,5 @@
 @use '../../styles/breakpoints' as bp;
+@use '../../styles/controls' as controls;
 
 .navbar {
   display: flex;
@@ -6,13 +7,13 @@
   justify-content: space-between;
   height: var(--navbar-h);
   padding: 0 1rem;
-  background: var(--bg-elevated, #ffffff);
-  border-bottom: 1px solid var(--border-1, #e2e8f0);
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border-subtle);
   position: sticky;
   top: 0;
   z-index: 20;
   gap: 0.75rem;
-  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.04));
+  // Design system: panels are separated by a border-subtle line, not by a shadow.
 
   &__left {
     display: flex;
@@ -36,26 +37,26 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: var(--size-control);
+    height: var(--size-control);
     padding: 0.5rem;
     background: none;
     border: 1px solid transparent;
-    border-radius: var(--radius-sm, 6px);
+    border-radius: var(--radius-sm);
     cursor: pointer;
-    color: var(--text-2, #475569);
+    color: var(--text-2);
     transition:
-      background 150ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
-      border-color 150ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+      background 150ms var(--ease-standard),
+      border-color 150ms var(--ease-standard);
     flex-shrink: 0;
 
     &:hover {
-      background: var(--bg-subtle, #f1f5f9);
-      border-color: var(--border-1, #e2e8f0);
+      background: var(--bg-subtle);
+      border-color: var(--border-1);
     }
 
     &:focus-visible {
-      outline: 2px solid var(--accent, #1a56db);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
   }
@@ -74,23 +75,6 @@
     min-width: 0;
   }
 
-  &__logo-wrap {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    border-radius: var(--radius-sm, 6px);
-    background: var(--accent-soft, #e3f2fd);
-    flex-shrink: 0;
-  }
-
-  &__logo {
-    width: 18px;
-    height: 18px;
-    color: var(--accent, #1a56db);
-  }
-
   &__brand-text {
     display: flex;
     flex-direction: column;
@@ -103,18 +87,20 @@
   }
 
   &__brand-name {
-    font-size: 0.875rem;
-    font-weight: 700;
-    color: var(--text-1, #1e2a3a);
-    line-height: 1.2;
-    letter-spacing: -0.01em;
+    // Design system style `name`: 15px/18px, 600.
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text-strong);
+    line-height: 18px;
     white-space: nowrap;
   }
 
   &__brand-sub {
+    // Design system style `caption`: 11px/14px, 400.
     font-size: var(--fs-2xs);
-    color: var(--text-muted, #94a3b8);
-    line-height: 1.2;
+    font-weight: 400;
+    color: var(--text-muted);
+    line-height: 14px;
     white-space: nowrap;
   }
 
@@ -122,7 +108,7 @@
   &__divider {
     width: 1px;
     height: 28px;
-    background: var(--border-1, #e2e8f0);
+    background: var(--border-1);
     flex-shrink: 0;
     margin: 0 0.125rem;
   }
@@ -131,11 +117,13 @@
   &__user-chip {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.25rem 0.625rem 0.25rem 0.375rem;
-    border-radius: var(--radius-full, 9999px);
+    gap: var(--space-2);
+    min-height: var(--size-control);
+    box-sizing: border-box;
+    padding: 0 0.625rem 0 0.375rem;
+    border-radius: var(--radius-full);
     border: 1px solid var(--border-1);
-    background: var(--bg-subtle, #f8fafc);
+    background: var(--bg-subtle);
     // Szerokość musi pomieścić pełny e-mail obok najdłuższej plakietki roli
     // ("ADMINISTRATOR GŁÓWNY" – SUPER_ADMIN, refaktor ról). Plakietka ma
     // flex-shrink: 0, więc bez odpowiedniego zapasu e-mail i tak obcina się
@@ -180,7 +168,7 @@
   &__user-email {
     font-size: 0.8125rem;
     font-weight: 500;
-    color: var(--text-1, #334155);
+    color: var(--text-1);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -189,7 +177,7 @@
 
   &__user-tenant {
     font-size: var(--fs-2xs);
-    color: var(--text-muted, #94a3b8);
+    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -198,18 +186,11 @@
 
   // Logout button
   &__logout {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-height: 2.25rem;
-    padding: 0.375rem 0.75rem;
+    @include controls.button;
     background: none;
     border: 1px solid var(--border-control);
-    border-radius: var(--radius-sm, 6px);
     cursor: pointer;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--text-2, #475569);
+    color: var(--text-2);
     transition:
       background 150ms,
       border-color 150ms,
@@ -217,35 +198,28 @@
     white-space: nowrap;
 
     svg {
-      width: 15px;
-      height: 15px;
+      width: var(--size-icon);
+      height: var(--size-icon);
       flex-shrink: 0;
     }
 
     &:hover {
-      background: var(--danger-soft, #fff1f2);
-      border-color: var(--danger, #dc2626);
-      color: var(--danger-text, #dc2626);
+      background: var(--danger-soft);
+      border-color: var(--danger);
+      color: var(--danger-text);
     }
 
     &:focus-visible {
-      outline: 2px solid var(--accent, #1a56db);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
   }
 
   // Account security link: same footprint as the logout button, neutral (accent) hover.
   &__account {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-height: 2.25rem;
-    padding: 0.375rem 0.75rem;
+    @include controls.button;
     border: 1px solid var(--border-control);
-    border-radius: var(--radius-sm, 6px);
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--text-2, #475569);
+    color: var(--text-2);
     text-decoration: none;
     white-space: nowrap;
     transition:
@@ -254,8 +228,8 @@
       color 150ms;
 
     svg {
-      width: 15px;
-      height: 15px;
+      width: var(--size-icon);
+      height: var(--size-icon);
       flex-shrink: 0;
     }
 
@@ -267,7 +241,7 @@
     }
 
     &:focus-visible {
-      outline: 2px solid var(--accent, #1a56db);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
   }
@@ -315,9 +289,9 @@
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  border-radius: var(--radius-md, 10px);
-  border: 1px solid var(--border-1, #e2e8f0);
-  background: var(--bg-elevated, #ffffff);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-1);
+  background: var(--bg-elevated);
   // Never shrinks below its content: no mid-word clipping, no truncated value.
   min-width: max-content;
   flex: 0 0 auto;
@@ -350,7 +324,7 @@
       color: var(--success-text);
     }
     .kpi-tile__bar-fill {
-      background: var(--success);
+      background: var(--connected);
     }
   }
   &--warning {
@@ -393,7 +367,7 @@
     justify-content: center;
     width: 24px;
     height: 24px;
-    border-radius: var(--radius-sm, 6px);
+    border-radius: var(--radius-sm);
     flex-shrink: 0;
 
     svg {
@@ -415,7 +389,7 @@
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--text-3, #64748b);
+    color: var(--text-3);
     white-space: nowrap;
     line-height: 1.2;
   }
@@ -441,14 +415,14 @@
 
   &__sub {
     font-size: var(--fs-2xs);
-    color: var(--text-3, #94a3b8);
+    color: var(--text-3);
     line-height: 1.2;
     white-space: nowrap;
   }
 
   &__bar {
     height: 2px;
-    background: var(--bg-subtle, #f1f5f9);
+    background: var(--bg-subtle);
     border-radius: 99px;
     overflow: hidden;
     margin-top: 3px;
@@ -458,7 +432,7 @@
   &__bar-fill {
     height: 100%;
     border-radius: 99px;
-    transition: width 360ms var(--ease-out, cubic-bezier(0, 0, 0.2, 1));
+    transition: width 360ms var(--ease-out);
   }
 }
 
@@ -467,45 +441,47 @@
   display: flex;
   align-items: center;
   gap: 1px;
-  background: var(--bg-subtle, #f1f5f9);
+  background: var(--bg-subtle);
   border: 1px solid var(--border-control);
-  border-radius: 8px;
-  padding: 2px;
+  // Segment control: 28px segments + 3px padding + 1px border = 36px (--size-control).
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  padding: 3px;
 
   &__btn {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: var(--size-control-sm);
+    height: var(--size-control-sm);
     border: none;
     background: transparent;
-    border-radius: 6px;
+    border-radius: calc(var(--radius-sm) - 2px);
     cursor: pointer;
-    color: var(--text-muted, #94a3b8);
+    color: var(--text-muted);
     transition:
       background 150ms,
       color 150ms;
     padding: 0;
 
     svg {
-      width: 13px;
-      height: 13px;
+      width: var(--size-icon);
+      height: var(--size-icon);
     }
 
     &:hover:not(&--active) {
-      background: var(--bg-elevated, #ffffff);
-      color: var(--text-2, #475569);
+      background: var(--bg-elevated);
+      color: var(--text-2);
     }
 
     &--active {
-      background: var(--bg-elevated, #ffffff);
-      color: var(--accent, #1a56db);
-      box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.06));
+      background: var(--bg-elevated);
+      color: var(--on-accent-soft);
+      box-shadow: var(--shadow-sm);
     }
 
     &:focus-visible {
-      outline: 2px solid var(--accent, #1a56db);
+      outline: 2px solid var(--accent);
       outline-offset: 1px;
     }
   }
@@ -516,7 +492,7 @@
   display: inline-flex;
   align-items: center;
   padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-full, 9999px);
+  border-radius: var(--radius-full);
   font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -525,26 +501,26 @@
   flex-shrink: 0;
 
   &--super-admin {
-    background: var(--danger-soft, #fee2e2);
-    color: var(--danger-text, #991b1b);
+    background: var(--danger-soft);
+    color: var(--danger-text);
     border: 1px solid oklch(80% 0.08 25);
   }
 
   &--admin {
-    background: var(--warning-soft, #fef9c3);
-    color: var(--warning-text, #854d0e);
+    background: var(--warning-soft);
+    color: var(--warning-text);
     border: 1px solid oklch(88% 0.06 75);
   }
 
   &--supervisor {
-    background: var(--success-soft, #dcfce7);
-    color: var(--success-text, #14532d);
+    background: var(--success-soft);
+    color: var(--success-text);
     border: 1px solid oklch(85% 0.06 155);
   }
 
   &--agent {
-    background: var(--accent-soft, #ede9fe);
-    color: var(--accent-text, #4c1d95);
+    background: var(--accent-soft);
+    color: var(--accent-text);
     border: 1px solid oklch(85% 0.06 290);
   }
 }

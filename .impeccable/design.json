@@ -1,447 +1,541 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-30T05:40:00+00:00",
-  "title": "Design System: Contact Center (nazwa robocza)",
+  "generatedAt": "2026-12-22T10:47:33+00:00",
+  "title": "Design System: KMNContactCenter",
+  "source": "https://claude.ai/artifact/KAceShwi7j2e3gfwwguVuR",
   "extensions": {
     "colorMeta": {
-      "bg-app": {
+      "surface-page": {
         "role": "neutral",
-        "displayName": "Workbench Paper / Papier warsztatowy",
-        "canonical": "oklch(98% 0.004 80)",
-        "darkValue": "oklch(18% 0.012 250)",
+        "displayName": "Papier warsztatowy",
+        "canonical": "#FAF8F5",
+        "darkValue": "#0e1217",
         "tonalRamp": [
-          "oklch(15.0% 0.004 80)",
-          "oklch(26.4% 0.004 80)",
-          "oklch(37.9% 0.004 80)",
-          "oklch(49.3% 0.004 80)",
-          "oklch(60.7% 0.004 80)",
-          "oklch(72.1% 0.004 80)",
-          "oklch(83.6% 0.004 80)",
-          "oklch(95.0% 0.004 80)"
+          "oklch(15.0% 0.005 78)",
+          "oklch(26.4% 0.005 78)",
+          "oklch(37.9% 0.005 78)",
+          "oklch(49.3% 0.005 78)",
+          "oklch(60.7% 0.005 78)",
+          "oklch(72.1% 0.005 78)",
+          "oklch(83.6% 0.005 78)",
+          "oklch(95.0% 0.005 78)"
         ]
       },
-      "bg-sidebar": {
-        "role": "neutral",
-        "displayName": "Papier boczny",
-        "canonical": "oklch(96% 0.004 80)",
-        "darkValue": "oklch(16% 0.012 250)",
-        "tonalRamp": [
-          "oklch(15.0% 0.004 80)",
-          "oklch(26.4% 0.004 80)",
-          "oklch(37.9% 0.004 80)",
-          "oklch(49.3% 0.004 80)",
-          "oklch(60.7% 0.004 80)",
-          "oklch(72.1% 0.004 80)",
-          "oklch(83.6% 0.004 80)",
-          "oklch(95.0% 0.004 80)"
-        ]
-      },
-      "bg-surface": {
-        "role": "neutral",
-        "displayName": "Czysta karta",
-        "canonical": "oklch(100% 0 0)",
-        "darkValue": "oklch(21% 0.012 250)",
-        "tonalRamp": [
-          "oklch(15.0% 0 0)",
-          "oklch(26.4% 0 0)",
-          "oklch(37.9% 0 0)",
-          "oklch(49.3% 0 0)",
-          "oklch(60.7% 0 0)",
-          "oklch(72.1% 0 0)",
-          "oklch(83.6% 0 0)",
-          "oklch(95.0% 0 0)"
-        ]
-      },
-      "bg-elevated": {
+      "surface-raised": {
         "role": "neutral",
         "displayName": "Uniesiony papier",
-        "canonical": "oklch(99% 0.004 80)",
-        "darkValue": "oklch(24% 0.012 250)",
+        "canonical": "#FDFBF9",
+        "darkValue": "#1b2025",
         "tonalRamp": [
-          "oklch(15.0% 0.004 80)",
-          "oklch(26.4% 0.004 80)",
-          "oklch(37.9% 0.004 80)",
-          "oklch(49.3% 0.004 80)",
-          "oklch(60.7% 0.004 80)",
-          "oklch(72.1% 0.004 80)",
-          "oklch(83.6% 0.004 80)",
-          "oklch(95.0% 0.004 80)"
+          "oklch(15.0% 0.003 68)",
+          "oklch(26.4% 0.003 68)",
+          "oklch(37.9% 0.003 68)",
+          "oklch(49.3% 0.003 68)",
+          "oklch(60.7% 0.003 68)",
+          "oklch(72.1% 0.003 68)",
+          "oklch(83.6% 0.003 68)",
+          "oklch(95.0% 0.003 68)"
         ]
       },
-      "bg-subtle": {
+      "surface-toolbar": {
         "role": "neutral",
-        "displayName": "Przetarty papier",
-        "canonical": "oklch(94.5% 0.005 80)",
-        "darkValue": "oklch(22% 0.012 250)",
+        "displayName": "Czysta karta",
+        "canonical": "#FFFFFF",
+        "darkValue": "#14191e",
         "tonalRamp": [
-          "oklch(15.0% 0.005 80)",
-          "oklch(26.4% 0.005 80)",
-          "oklch(37.9% 0.005 80)",
-          "oklch(49.3% 0.005 80)",
-          "oklch(60.7% 0.005 80)",
-          "oklch(72.1% 0.005 80)",
-          "oklch(83.6% 0.005 80)",
-          "oklch(95.0% 0.005 80)"
+          "oklch(15.0% 0.000 90)",
+          "oklch(26.4% 0.000 90)",
+          "oklch(37.9% 0.000 90)",
+          "oklch(49.3% 0.000 90)",
+          "oklch(60.7% 0.000 90)",
+          "oklch(72.1% 0.000 90)",
+          "oklch(83.6% 0.000 90)",
+          "oklch(95.0% 0.000 90)"
         ]
       },
-      "bg-input": {
+      "surface-sunken": {
         "role": "neutral",
-        "displayName": "Tło pola",
-        "canonical": "oklch(98% 0.004 80)",
-        "darkValue": "oklch(23% 0.012 250)",
+        "displayName": "Papier boczny",
+        "canonical": "#F3F1EF",
+        "darkValue": "#090e12",
         "tonalRamp": [
-          "oklch(15.0% 0.004 80)",
-          "oklch(26.4% 0.004 80)",
-          "oklch(37.9% 0.004 80)",
-          "oklch(49.3% 0.004 80)",
-          "oklch(60.7% 0.004 80)",
-          "oklch(72.1% 0.004 80)",
-          "oklch(83.6% 0.004 80)",
-          "oklch(95.0% 0.004 80)"
+          "oklch(15.0% 0.003 68)",
+          "oklch(26.4% 0.003 68)",
+          "oklch(37.9% 0.003 68)",
+          "oklch(49.3% 0.003 68)",
+          "oklch(60.7% 0.003 68)",
+          "oklch(72.1% 0.003 68)",
+          "oklch(83.6% 0.003 68)",
+          "oklch(95.0% 0.003 68)"
         ]
       },
-      "text-1": {
+      "surface-muted": {
         "role": "neutral",
-        "displayName": "Graphite Ink / Grafit",
-        "canonical": "oklch(24% 0.012 250)",
-        "darkValue": "oklch(92% 0.008 250)",
+        "displayName": "Przygaszony papier",
+        "canonical": "#EEECE9",
+        "darkValue": "#161b20",
         "tonalRamp": [
-          "oklch(15.0% 0.012 250)",
-          "oklch(26.4% 0.012 250)",
-          "oklch(37.9% 0.012 250)",
-          "oklch(49.3% 0.012 250)",
-          "oklch(60.7% 0.012 250)",
-          "oklch(72.1% 0.012 250)",
-          "oklch(83.6% 0.012 250)",
-          "oklch(95.0% 0.012 250)"
+          "oklch(15.0% 0.005 78)",
+          "oklch(26.4% 0.005 78)",
+          "oklch(37.9% 0.005 78)",
+          "oklch(49.3% 0.005 78)",
+          "oklch(60.7% 0.005 78)",
+          "oklch(72.1% 0.005 78)",
+          "oklch(83.6% 0.005 78)",
+          "oklch(95.0% 0.005 78)"
         ]
       },
-      "text-2": {
+      "text-strong": {
         "role": "neutral",
-        "displayName": "Grafit 2",
-        "canonical": "oklch(42% 0.012 250)",
-        "darkValue": "oklch(80% 0.008 250)",
+        "displayName": "Grafit mocny",
+        "canonical": "#1B2025",
+        "darkValue": "#e1e5ea",
         "tonalRamp": [
-          "oklch(15.0% 0.012 250)",
-          "oklch(26.4% 0.012 250)",
-          "oklch(37.9% 0.012 250)",
-          "oklch(49.3% 0.012 250)",
-          "oklch(60.7% 0.012 250)",
-          "oklch(72.1% 0.012 250)",
-          "oklch(83.6% 0.012 250)",
-          "oklch(95.0% 0.012 250)"
+          "oklch(15.0% 0.012 248)",
+          "oklch(26.4% 0.012 248)",
+          "oklch(37.9% 0.012 248)",
+          "oklch(49.3% 0.012 248)",
+          "oklch(60.7% 0.012 248)",
+          "oklch(72.1% 0.012 248)",
+          "oklch(83.6% 0.012 248)",
+          "oklch(95.0% 0.012 248)"
         ]
       },
-      "text-3": {
+      "text-default": {
         "role": "neutral",
-        "displayName": "Grafit 3",
-        "canonical": "oklch(47% 0.012 250)",
-        "darkValue": "oklch(74% 0.008 250)",
+        "displayName": "Grafit treści",
+        "canonical": "#484E54",
+        "darkValue": "#babec3",
         "tonalRamp": [
-          "oklch(15.0% 0.012 250)",
-          "oklch(26.4% 0.012 250)",
-          "oklch(37.9% 0.012 250)",
-          "oklch(49.3% 0.012 250)",
-          "oklch(60.7% 0.012 250)",
-          "oklch(72.1% 0.012 250)",
-          "oklch(83.6% 0.012 250)",
-          "oklch(95.0% 0.012 250)"
+          "oklch(15.0% 0.013 248)",
+          "oklch(26.4% 0.013 248)",
+          "oklch(37.9% 0.013 248)",
+          "oklch(49.3% 0.013 248)",
+          "oklch(60.7% 0.013 248)",
+          "oklch(72.1% 0.013 248)",
+          "oklch(83.6% 0.013 248)",
+          "oklch(95.0% 0.013 248)"
         ]
       },
       "text-muted": {
         "role": "neutral",
-        "displayName": "Grafit wyciszony",
-        "canonical": "oklch(51% 0.012 250)",
-        "darkValue": "oklch(68% 0.008 250)",
+        "displayName": "Grafit opisu",
+        "canonical": "#61676D",
+        "darkValue": "#95999d",
         "tonalRamp": [
-          "oklch(15.0% 0.008 250)",
-          "oklch(26.4% 0.008 250)",
-          "oklch(37.9% 0.008 250)",
-          "oklch(49.3% 0.008 250)",
-          "oklch(60.7% 0.008 250)",
-          "oklch(72.1% 0.008 250)",
-          "oklch(83.6% 0.008 250)",
-          "oklch(95.0% 0.008 250)"
+          "oklch(15.0% 0.012 248)",
+          "oklch(26.4% 0.012 248)",
+          "oklch(37.9% 0.012 248)",
+          "oklch(49.3% 0.012 248)",
+          "oklch(60.7% 0.012 248)",
+          "oklch(72.1% 0.012 248)",
+          "oklch(83.6% 0.012 248)",
+          "oklch(95.0% 0.012 248)"
         ]
       },
-      "border-1": {
+      "icon-faint": {
         "role": "neutral",
-        "displayName": "Linia",
-        "canonical": "oklch(91% 0.005 80)",
-        "darkValue": "oklch(28% 0.012 250)",
+        "displayName": "Ozdobny cień ikony",
+        "canonical": "#C0BDB8",
+        "darkValue": "#43484e",
         "tonalRamp": [
-          "oklch(15.0% 0.005 80)",
-          "oklch(26.4% 0.005 80)",
-          "oklch(37.9% 0.005 80)",
-          "oklch(49.3% 0.005 80)",
-          "oklch(60.7% 0.005 80)",
-          "oklch(72.1% 0.005 80)",
-          "oklch(83.6% 0.005 80)",
-          "oklch(95.0% 0.005 80)"
+          "oklch(15.0% 0.008 81)",
+          "oklch(26.4% 0.008 81)",
+          "oklch(37.9% 0.008 81)",
+          "oklch(49.3% 0.008 81)",
+          "oklch(60.7% 0.008 81)",
+          "oklch(72.1% 0.008 81)",
+          "oklch(83.6% 0.008 81)",
+          "oklch(95.0% 0.008 81)"
         ]
       },
-      "border-2": {
+      "border-subtle": {
         "role": "neutral",
-        "displayName": "Linia pomocnicza",
-        "canonical": "oklch(87% 0.005 80)",
-        "darkValue": "oklch(33% 0.012 250)",
+        "displayName": "Linia panelu",
+        "canonical": "#E3E1DE",
+        "darkValue": "#25292f",
         "tonalRamp": [
-          "oklch(15.0% 0.005 80)",
-          "oklch(26.4% 0.005 80)",
-          "oklch(37.9% 0.005 80)",
-          "oklch(49.3% 0.005 80)",
-          "oklch(60.7% 0.005 80)",
-          "oklch(72.1% 0.005 80)",
-          "oklch(83.6% 0.005 80)",
-          "oklch(95.0% 0.005 80)"
+          "oklch(15.0% 0.005 78)",
+          "oklch(26.4% 0.005 78)",
+          "oklch(37.9% 0.005 78)",
+          "oklch(49.3% 0.005 78)",
+          "oklch(60.7% 0.005 78)",
+          "oklch(72.1% 0.005 78)",
+          "oklch(83.6% 0.005 78)",
+          "oklch(95.0% 0.005 78)"
+        ]
+      },
+      "border-dashed": {
+        "role": "neutral",
+        "displayName": "Linia pustego stanu",
+        "canonical": "#D6D4D1",
+        "darkValue": "#31363b",
+        "tonalRamp": [
+          "oklch(15.0% 0.005 78)",
+          "oklch(26.4% 0.005 78)",
+          "oklch(37.9% 0.005 78)",
+          "oklch(49.3% 0.005 78)",
+          "oklch(60.7% 0.005 78)",
+          "oklch(72.1% 0.005 78)",
+          "oklch(83.6% 0.005 78)",
+          "oklch(95.0% 0.005 78)"
         ]
       },
       "border-control": {
         "role": "neutral",
-        "displayName": "Obrys kontrolki (min. 3:1)",
-        "canonical": "oklch(60% 0.008 250)",
-        "darkValue": "oklch(54% 0.012 250)",
+        "displayName": "Obrys kontrolki",
+        "canonical": "#7D8185",
+        "darkValue": "#6a6f76",
         "tonalRamp": [
-          "oklch(15.0% 0.008 250)",
-          "oklch(26.4% 0.008 250)",
-          "oklch(37.9% 0.008 250)",
-          "oklch(49.3% 0.008 250)",
-          "oklch(60.7% 0.008 250)",
-          "oklch(72.1% 0.008 250)",
-          "oklch(83.6% 0.008 250)",
-          "oklch(95.0% 0.008 250)"
+          "oklch(15.0% 0.008 248)",
+          "oklch(26.4% 0.008 248)",
+          "oklch(37.9% 0.008 248)",
+          "oklch(49.3% 0.008 248)",
+          "oklch(60.7% 0.008 248)",
+          "oklch(72.1% 0.008 248)",
+          "oklch(83.6% 0.008 248)",
+          "oklch(95.0% 0.008 248)"
         ]
       },
       "border-control-hover": {
         "role": "neutral",
-        "displayName": "Obrys kontrolki na hover",
-        "canonical": "oklch(48% 0.01 250)",
-        "darkValue": "oklch(68% 0.012 250)",
+        "displayName": "Obrys kontrolki (hover)",
+        "canonical": "#565B60",
+        "darkValue": "#8e9399",
         "tonalRamp": [
-          "oklch(15.0% 0.01 250)",
-          "oklch(26.4% 0.01 250)",
-          "oklch(37.9% 0.01 250)",
-          "oklch(49.3% 0.01 250)",
-          "oklch(60.7% 0.01 250)",
-          "oklch(72.1% 0.01 250)",
-          "oklch(83.6% 0.01 250)",
-          "oklch(95.0% 0.01 250)"
-        ]
-      },
-      "border-strong": {
-        "role": "neutral",
-        "displayName": "Linia mocna",
-        "canonical": "oklch(80% 0.008 80)",
-        "darkValue": "oklch(40% 0.012 250)",
-        "tonalRamp": [
-          "oklch(15.0% 0.008 80)",
-          "oklch(26.4% 0.008 80)",
-          "oklch(37.9% 0.008 80)",
-          "oklch(49.3% 0.008 80)",
-          "oklch(60.7% 0.008 80)",
-          "oklch(72.1% 0.008 80)",
-          "oklch(83.6% 0.008 80)",
-          "oklch(95.0% 0.008 80)"
+          "oklch(15.0% 0.010 248)",
+          "oklch(26.4% 0.010 248)",
+          "oklch(37.9% 0.010 248)",
+          "oklch(49.3% 0.010 248)",
+          "oklch(60.7% 0.010 248)",
+          "oklch(72.1% 0.010 248)",
+          "oklch(83.6% 0.010 248)",
+          "oklch(95.0% 0.010 248)"
         ]
       },
       "accent": {
         "role": "primary",
-        "displayName": "Work-Lamp Blue / Lampa robocza",
-        "canonical": "oklch(55% 0.13 255)",
-        "darkValue": "oklch(70% 0.13 255)",
+        "displayName": "Lampa robocza",
+        "canonical": "#3772BB",
+        "darkValue": "#64a1ee",
         "tonalRamp": [
-          "oklch(15.0% 0.13 255)",
-          "oklch(26.4% 0.13 255)",
-          "oklch(37.9% 0.13 255)",
-          "oklch(49.3% 0.13 255)",
-          "oklch(60.7% 0.13 255)",
-          "oklch(72.1% 0.13 255)",
-          "oklch(83.6% 0.13 255)",
-          "oklch(95.0% 0.13 255)"
-        ]
-      },
-      "accent-soft": {
-        "role": "primary",
-        "displayName": "Lampa robocza – miękka",
-        "canonical": "oklch(94% 0.025 255)",
-        "darkValue": "oklch(30% 0.07 255)",
-        "tonalRamp": [
-          "oklch(15.0% 0.025 255)",
-          "oklch(26.4% 0.025 255)",
-          "oklch(37.9% 0.025 255)",
-          "oklch(49.3% 0.025 255)",
-          "oklch(60.7% 0.025 255)",
-          "oklch(72.1% 0.025 255)",
-          "oklch(83.6% 0.025 255)",
-          "oklch(95.0% 0.025 255)"
-        ]
-      },
-      "accent-text": {
-        "role": "primary",
-        "displayName": "Lampa robocza – tekst",
-        "canonical": "oklch(45% 0.14 255)",
-        "darkValue": "oklch(82% 0.1 255)",
-        "tonalRamp": [
-          "oklch(15.0% 0.14 255)",
-          "oklch(26.4% 0.14 255)",
-          "oklch(37.9% 0.14 255)",
-          "oklch(49.3% 0.14 255)",
-          "oklch(60.7% 0.14 255)",
-          "oklch(72.1% 0.14 255)",
-          "oklch(83.6% 0.14 255)",
-          "oklch(95.0% 0.14 255)"
+          "oklch(15.0% 0.130 255)",
+          "oklch(26.4% 0.130 255)",
+          "oklch(37.9% 0.130 255)",
+          "oklch(49.3% 0.130 255)",
+          "oklch(60.7% 0.130 255)",
+          "oklch(72.1% 0.130 255)",
+          "oklch(83.6% 0.130 255)",
+          "oklch(95.0% 0.130 255)"
         ]
       },
       "on-accent": {
         "role": "primary",
-        "displayName": "Tekst na pełnym akcencie",
-        "canonical": "oklch(100% 0 0)",
-        "darkValue": "oklch(15% 0.02 250)",
-        "tonalRamp": []
+        "displayName": "Tekst na Lampie",
+        "canonical": "#FFFFFF",
+        "darkValue": "#0e1217",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 90)",
+          "oklch(26.4% 0.000 90)",
+          "oklch(37.9% 0.000 90)",
+          "oklch(49.3% 0.000 90)",
+          "oklch(60.7% 0.000 90)",
+          "oklch(72.1% 0.000 90)",
+          "oklch(83.6% 0.000 90)",
+          "oklch(95.0% 0.000 90)"
+        ]
       },
-      "accent-fg": {
+      "accent-soft": {
         "role": "primary",
-        "displayName": "Tekst na Lampie roboczej",
-        "canonical": "oklch(100% 0 0)",
-        "darkValue": "oklch(15% 0.02 250)",
-        "tonalRamp": []
+        "displayName": "Miękka Lampa",
+        "canonical": "#E0ECFC",
+        "darkValue": "#132e50",
+        "tonalRamp": [
+          "oklch(15.0% 0.025 256)",
+          "oklch(26.4% 0.025 256)",
+          "oklch(37.9% 0.025 256)",
+          "oklch(49.3% 0.025 256)",
+          "oklch(60.7% 0.025 256)",
+          "oklch(72.1% 0.025 256)",
+          "oklch(83.6% 0.025 256)",
+          "oklch(95.0% 0.025 256)"
+        ]
       },
-      "on-danger": {
-        "role": "state",
-        "displayName": "Tekst na pełnym danger",
-        "canonical": "oklch(100% 0 0)",
-        "darkValue": "oklch(15% 0.02 250)",
-        "tonalRamp": []
-      },
-      "on-success": {
-        "role": "state",
-        "displayName": "Tekst na pełnym success",
-        "canonical": "oklch(100% 0 0)",
-        "darkValue": "oklch(15% 0.02 250)",
-        "tonalRamp": []
-      },
-      "on-warning": {
-        "role": "state",
-        "displayName": "Tekst na pełnym warning",
-        "canonical": "oklch(22% 0.02 250)",
-        "darkValue": "oklch(15% 0.02 250)",
-        "tonalRamp": []
+      "on-accent-soft": {
+        "role": "primary",
+        "displayName": "Tekst akcentowy",
+        "canonical": "#0C54A0",
+        "darkValue": "#98c7ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.140 255)",
+          "oklch(26.4% 0.140 255)",
+          "oklch(37.9% 0.140 255)",
+          "oklch(49.3% 0.140 255)",
+          "oklch(60.7% 0.140 255)",
+          "oklch(72.1% 0.140 255)",
+          "oklch(83.6% 0.140 255)",
+          "oklch(95.0% 0.140 255)"
+        ]
       },
       "success": {
-        "role": "state",
-        "displayName": "Sukces",
-        "canonical": "oklch(52% 0.12 155)",
-        "darkValue": "oklch(70% 0.12 155)",
+        "role": "secondary",
+        "displayName": "Ciemna zieleń gotowości",
+        "canonical": "#005F2E",
+        "darkValue": "#88d1a2",
         "tonalRamp": [
-          "oklch(15.0% 0.12 155)",
-          "oklch(26.4% 0.12 155)",
-          "oklch(37.9% 0.12 155)",
-          "oklch(49.3% 0.12 155)",
-          "oklch(60.7% 0.12 155)",
-          "oklch(72.1% 0.12 155)",
-          "oklch(83.6% 0.12 155)",
-          "oklch(95.0% 0.12 155)"
+          "oklch(15.0% 0.111 152)",
+          "oklch(26.4% 0.111 152)",
+          "oklch(37.9% 0.111 152)",
+          "oklch(49.3% 0.111 152)",
+          "oklch(60.7% 0.111 152)",
+          "oklch(72.1% 0.111 152)",
+          "oklch(83.6% 0.111 152)",
+          "oklch(95.0% 0.111 152)"
         ]
       },
       "success-soft": {
-        "role": "state",
-        "displayName": "Sukces – miękki",
-        "canonical": "oklch(94% 0.03 155)",
-        "darkValue": "oklch(28% 0.06 155)",
+        "role": "secondary",
+        "displayName": "Miękka zieleń",
+        "canonical": "#DCF2E3",
+        "darkValue": "#09311b",
         "tonalRamp": [
-          "oklch(15.0% 0.03 155)",
-          "oklch(26.4% 0.03 155)",
-          "oklch(37.9% 0.03 155)",
-          "oklch(49.3% 0.03 155)",
-          "oklch(60.7% 0.03 155)",
-          "oklch(72.1% 0.03 155)",
-          "oklch(83.6% 0.03 155)",
-          "oklch(95.0% 0.03 155)"
+          "oklch(15.0% 0.031 156)",
+          "oklch(26.4% 0.031 156)",
+          "oklch(37.9% 0.031 156)",
+          "oklch(49.3% 0.031 156)",
+          "oklch(60.7% 0.031 156)",
+          "oklch(72.1% 0.031 156)",
+          "oklch(83.6% 0.031 156)",
+          "oklch(95.0% 0.031 156)"
         ]
       },
-      "success-text": {
-        "role": "state",
-        "displayName": "Sukces – tekst",
-        "canonical": "oklch(42% 0.12 155)",
-        "darkValue": "oklch(80% 0.1 155)",
+      "connected": {
+        "role": "secondary",
+        "displayName": "Zieleń połączenia",
+        "canonical": "#4B9971",
+        "darkValue": "#499167",
         "tonalRamp": [
-          "oklch(15.0% 0.12 155)",
-          "oklch(26.4% 0.12 155)",
-          "oklch(37.9% 0.12 155)",
-          "oklch(49.3% 0.12 155)",
-          "oklch(60.7% 0.12 155)",
-          "oklch(72.1% 0.12 155)",
-          "oklch(83.6% 0.12 155)",
-          "oklch(95.0% 0.12 155)"
+          "oklch(15.0% 0.099 159)",
+          "oklch(26.4% 0.099 159)",
+          "oklch(37.9% 0.099 159)",
+          "oklch(49.3% 0.099 159)",
+          "oklch(60.7% 0.099 159)",
+          "oklch(72.1% 0.099 159)",
+          "oklch(83.6% 0.099 159)",
+          "oklch(95.0% 0.099 159)"
+        ]
+      },
+      "time": {
+        "role": "tertiary",
+        "displayName": "Fiolet czasu",
+        "canonical": "#5740A1",
+        "darkValue": "#c3b9ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.150 290)",
+          "oklch(26.4% 0.150 290)",
+          "oklch(37.9% 0.150 290)",
+          "oklch(49.3% 0.150 290)",
+          "oklch(60.7% 0.150 290)",
+          "oklch(72.1% 0.150 290)",
+          "oklch(83.6% 0.150 290)",
+          "oklch(95.0% 0.150 290)"
+        ]
+      },
+      "time-soft": {
+        "role": "tertiary",
+        "displayName": "Miękki fiolet czasu",
+        "canonical": "#EEECFF",
+        "darkValue": "#2e274e",
+        "tonalRamp": [
+          "oklch(15.0% 0.025 291)",
+          "oklch(26.4% 0.025 291)",
+          "oklch(37.9% 0.025 291)",
+          "oklch(49.3% 0.025 291)",
+          "oklch(60.7% 0.025 291)",
+          "oklch(72.1% 0.025 291)",
+          "oklch(83.6% 0.025 291)",
+          "oklch(95.0% 0.025 291)"
+        ]
+      },
+      "neutral-soft": {
+        "role": "neutral",
+        "displayName": "Neutralna pigułka",
+        "canonical": "#E8EBEF",
+        "darkValue": "#25292f",
+        "tonalRamp": [
+          "oklch(15.0% 0.006 255)",
+          "oklch(26.4% 0.006 255)",
+          "oklch(37.9% 0.006 255)",
+          "oklch(49.3% 0.006 255)",
+          "oklch(60.7% 0.006 255)",
+          "oklch(72.1% 0.006 255)",
+          "oklch(83.6% 0.006 255)",
+          "oklch(95.0% 0.006 255)"
+        ]
+      },
+      "logo-stem": {
+        "role": "neutral",
+        "displayName": "Trzon znaku (aplikacja)",
+        "canonical": "#1B2025",
+        "darkValue": "#e1e5ea",
+        "tonalRamp": [
+          "oklch(15.0% 0.012 248)",
+          "oklch(26.4% 0.012 248)",
+          "oklch(37.9% 0.012 248)",
+          "oklch(49.3% 0.012 248)",
+          "oklch(60.7% 0.012 248)",
+          "oklch(72.1% 0.012 248)",
+          "oklch(83.6% 0.012 248)",
+          "oklch(95.0% 0.012 248)"
+        ]
+      },
+      "logo-chevron": {
+        "role": "primary",
+        "displayName": "Szewron znaku (aplikacja)",
+        "canonical": "#3772BB",
+        "darkValue": "var(--accent)",
+        "tonalRamp": [
+          "oklch(15.0% 0.130 255)",
+          "oklch(26.4% 0.130 255)",
+          "oklch(37.9% 0.130 255)",
+          "oklch(49.3% 0.130 255)",
+          "oklch(60.7% 0.130 255)",
+          "oklch(72.1% 0.130 255)",
+          "oklch(83.6% 0.130 255)",
+          "oklch(95.0% 0.130 255)"
+        ]
+      },
+      "logo-brand-stem": {
+        "role": "neutral",
+        "displayName": "Trzon znaku (marka)",
+        "canonical": "#0C2A36",
+        "darkValue": "#ffffff",
+        "tonalRamp": [
+          "oklch(15.0% 0.042 228)",
+          "oklch(26.4% 0.042 228)",
+          "oklch(37.9% 0.042 228)",
+          "oklch(49.3% 0.042 228)",
+          "oklch(60.7% 0.042 228)",
+          "oklch(72.1% 0.042 228)",
+          "oklch(83.6% 0.042 228)",
+          "oklch(95.0% 0.042 228)"
+        ]
+      },
+      "logo-brand-tile": {
+        "role": "neutral",
+        "displayName": "Kafelek marki",
+        "canonical": "#0C2A36",
+        "darkValue": "#14414f",
+        "tonalRamp": [
+          "oklch(15.0% 0.042 228)",
+          "oklch(26.4% 0.042 228)",
+          "oklch(37.9% 0.042 228)",
+          "oklch(49.3% 0.042 228)",
+          "oklch(60.7% 0.042 228)",
+          "oklch(72.1% 0.042 228)",
+          "oklch(83.6% 0.042 228)",
+          "oklch(95.0% 0.042 228)"
+        ]
+      },
+      "brand-petrol": {
+        "role": "neutral",
+        "displayName": "Petrol marki KMNSoftware",
+        "canonical": "#0C2A36",
+        "darkValue": "#0C2A36",
+        "tonalRamp": [
+          "oklch(15.0% 0.042 228)",
+          "oklch(26.4% 0.042 228)",
+          "oklch(37.9% 0.042 228)",
+          "oklch(49.3% 0.042 228)",
+          "oklch(60.7% 0.042 228)",
+          "oklch(72.1% 0.042 228)",
+          "oklch(83.6% 0.042 228)",
+          "oklch(95.0% 0.042 228)"
+        ]
+      },
+      "brand-orange": {
+        "role": "tertiary",
+        "displayName": "Pomarańcz marki (tylko znak)",
+        "canonical": "#F25C05",
+        "darkValue": "#F25C05",
+        "tonalRamp": [
+          "oklch(15.0% 0.199 42)",
+          "oklch(26.4% 0.199 42)",
+          "oklch(37.9% 0.199 42)",
+          "oklch(49.3% 0.199 42)",
+          "oklch(60.7% 0.199 42)",
+          "oklch(72.1% 0.199 42)",
+          "oklch(83.6% 0.199 42)",
+          "oklch(95.0% 0.199 42)"
         ]
       },
       "warning": {
-        "role": "state",
-        "displayName": "Ostrzeżenie",
+        "role": "secondary",
+        "displayName": "Bursztyn ostrzeżenia",
         "canonical": "oklch(70% 0.13 70)",
         "darkValue": "oklch(78% 0.13 70)",
         "tonalRamp": [
-          "oklch(15.0% 0.13 70)",
-          "oklch(26.4% 0.13 70)",
-          "oklch(37.9% 0.13 70)",
-          "oklch(49.3% 0.13 70)",
-          "oklch(60.7% 0.13 70)",
-          "oklch(72.1% 0.13 70)",
-          "oklch(83.6% 0.13 70)",
-          "oklch(95.0% 0.13 70)"
+          "oklch(15.0% 0.130 70)",
+          "oklch(26.4% 0.130 70)",
+          "oklch(37.9% 0.130 70)",
+          "oklch(49.3% 0.130 70)",
+          "oklch(60.7% 0.130 70)",
+          "oklch(72.1% 0.130 70)",
+          "oklch(83.6% 0.130 70)",
+          "oklch(95.0% 0.130 70)"
         ]
       },
       "warning-soft": {
-        "role": "state",
-        "displayName": "Ostrzeżenie – miękki",
+        "role": "secondary",
+        "displayName": "Miękki bursztyn",
         "canonical": "oklch(95% 0.04 75)",
         "darkValue": "oklch(32% 0.06 70)",
         "tonalRamp": [
-          "oklch(15.0% 0.04 75)",
-          "oklch(26.4% 0.04 75)",
-          "oklch(37.9% 0.04 75)",
-          "oklch(49.3% 0.04 75)",
-          "oklch(60.7% 0.04 75)",
-          "oklch(72.1% 0.04 75)",
-          "oklch(83.6% 0.04 75)",
-          "oklch(95.0% 0.04 75)"
+          "oklch(15.0% 0.040 75)",
+          "oklch(26.4% 0.040 75)",
+          "oklch(37.9% 0.040 75)",
+          "oklch(49.3% 0.040 75)",
+          "oklch(60.7% 0.040 75)",
+          "oklch(72.1% 0.040 75)",
+          "oklch(83.6% 0.040 75)",
+          "oklch(95.0% 0.040 75)"
         ]
       },
       "warning-text": {
-        "role": "state",
-        "displayName": "Ostrzeżenie – tekst",
+        "role": "secondary",
+        "displayName": "Tekst ostrzeżenia",
         "canonical": "oklch(50% 0.12 60)",
         "darkValue": "oklch(82% 0.1 75)",
         "tonalRamp": [
-          "oklch(15.0% 0.12 60)",
-          "oklch(26.4% 0.12 60)",
-          "oklch(37.9% 0.12 60)",
-          "oklch(49.3% 0.12 60)",
-          "oklch(60.7% 0.12 60)",
-          "oklch(72.1% 0.12 60)",
-          "oklch(83.6% 0.12 60)",
-          "oklch(95.0% 0.12 60)"
+          "oklch(15.0% 0.120 60)",
+          "oklch(26.4% 0.120 60)",
+          "oklch(37.9% 0.120 60)",
+          "oklch(49.3% 0.120 60)",
+          "oklch(60.7% 0.120 60)",
+          "oklch(72.1% 0.120 60)",
+          "oklch(83.6% 0.120 60)",
+          "oklch(95.0% 0.120 60)"
         ]
       },
       "danger": {
-        "role": "state",
-        "displayName": "Błąd",
+        "role": "secondary",
+        "displayName": "Czerwień błędu",
         "canonical": "oklch(55% 0.18 25)",
         "darkValue": "oklch(68% 0.17 25)",
         "tonalRamp": [
-          "oklch(15.0% 0.18 25)",
-          "oklch(26.4% 0.18 25)",
-          "oklch(37.9% 0.18 25)",
-          "oklch(49.3% 0.18 25)",
-          "oklch(60.7% 0.18 25)",
-          "oklch(72.1% 0.18 25)",
-          "oklch(83.6% 0.18 25)",
-          "oklch(95.0% 0.18 25)"
+          "oklch(15.0% 0.180 25)",
+          "oklch(26.4% 0.180 25)",
+          "oklch(37.9% 0.180 25)",
+          "oklch(49.3% 0.180 25)",
+          "oklch(60.7% 0.180 25)",
+          "oklch(72.1% 0.180 25)",
+          "oklch(83.6% 0.180 25)",
+          "oklch(95.0% 0.180 25)"
         ]
       },
       "danger-soft": {
-        "role": "state",
-        "displayName": "Błąd – miękki",
+        "role": "secondary",
+        "displayName": "Miękka czerwień",
         "canonical": "oklch(95% 0.025 25)",
         "darkValue": "oklch(30% 0.08 25)",
         "tonalRamp": [
@@ -456,172 +550,128 @@
         ]
       },
       "danger-text": {
-        "role": "state",
-        "displayName": "Błąd – tekst",
+        "role": "secondary",
+        "displayName": "Tekst błędu",
         "canonical": "oklch(48% 0.18 25)",
         "darkValue": "oklch(80% 0.13 25)",
         "tonalRamp": [
-          "oklch(15.0% 0.18 25)",
-          "oklch(26.4% 0.18 25)",
-          "oklch(37.9% 0.18 25)",
-          "oklch(49.3% 0.18 25)",
-          "oklch(60.7% 0.18 25)",
-          "oklch(72.1% 0.18 25)",
-          "oklch(83.6% 0.18 25)",
-          "oklch(95.0% 0.18 25)"
+          "oklch(15.0% 0.180 25)",
+          "oklch(26.4% 0.180 25)",
+          "oklch(37.9% 0.180 25)",
+          "oklch(49.3% 0.180 25)",
+          "oklch(60.7% 0.180 25)",
+          "oklch(72.1% 0.180 25)",
+          "oklch(83.6% 0.180 25)",
+          "oklch(95.0% 0.180 25)"
         ]
       },
-      "violet": {
+      "on-danger": {
         "role": "secondary",
-        "displayName": "Fiolet",
-        "canonical": "oklch(58% 0.14 290)",
-        "darkValue": "oklch(72% 0.13 290)",
+        "displayName": "Tekst na czerwieni",
+        "canonical": "oklch(100% 0 0)",
+        "darkValue": "oklch(15% 0.02 250)",
         "tonalRamp": [
-          "oklch(15.0% 0.14 290)",
-          "oklch(26.4% 0.14 290)",
-          "oklch(37.9% 0.14 290)",
-          "oklch(49.3% 0.14 290)",
-          "oklch(60.7% 0.14 290)",
-          "oklch(72.1% 0.14 290)",
-          "oklch(83.6% 0.14 290)",
-          "oklch(95.0% 0.14 290)"
+          "oklch(15.0% 0.000 0)",
+          "oklch(26.4% 0.000 0)",
+          "oklch(37.9% 0.000 0)",
+          "oklch(49.3% 0.000 0)",
+          "oklch(60.7% 0.000 0)",
+          "oklch(72.1% 0.000 0)",
+          "oklch(83.6% 0.000 0)",
+          "oklch(95.0% 0.000 0)"
         ]
       },
-      "violet-soft": {
+      "on-warning": {
         "role": "secondary",
-        "displayName": "Fiolet – miękki",
-        "canonical": "oklch(95% 0.025 290)",
-        "darkValue": "oklch(30% 0.07 290)",
+        "displayName": "Tekst na bursztynie",
+        "canonical": "oklch(22% 0.02 250)",
+        "darkValue": "oklch(15% 0.02 250)",
         "tonalRamp": [
-          "oklch(15.0% 0.025 290)",
-          "oklch(26.4% 0.025 290)",
-          "oklch(37.9% 0.025 290)",
-          "oklch(49.3% 0.025 290)",
-          "oklch(60.7% 0.025 290)",
-          "oklch(72.1% 0.025 290)",
-          "oklch(83.6% 0.025 290)",
-          "oklch(95.0% 0.025 290)"
+          "oklch(15.0% 0.020 250)",
+          "oklch(26.4% 0.020 250)",
+          "oklch(37.9% 0.020 250)",
+          "oklch(49.3% 0.020 250)",
+          "oklch(60.7% 0.020 250)",
+          "oklch(72.1% 0.020 250)",
+          "oklch(83.6% 0.020 250)",
+          "oklch(95.0% 0.020 250)"
         ]
       },
-      "violet-text": {
+      "on-success": {
         "role": "secondary",
-        "displayName": "Fiolet – tekst",
-        "canonical": "oklch(45% 0.15 290)",
-        "darkValue": "oklch(82% 0.1 290)",
+        "displayName": "Tekst na zieleni",
+        "canonical": "#FFFFFF",
+        "darkValue": "#0e1217",
         "tonalRamp": [
-          "oklch(15.0% 0.15 290)",
-          "oklch(26.4% 0.15 290)",
-          "oklch(37.9% 0.15 290)",
-          "oklch(49.3% 0.15 290)",
-          "oklch(60.7% 0.15 290)",
-          "oklch(72.1% 0.15 290)",
-          "oklch(83.6% 0.15 290)",
-          "oklch(95.0% 0.15 290)"
-        ]
-      },
-      "neutral": {
-        "role": "state",
-        "displayName": "Neutralny",
-        "canonical": "oklch(60% 0.012 250)",
-        "darkValue": "oklch(60% 0.012 250)",
-        "tonalRamp": [
-          "oklch(15.0% 0.012 250)",
-          "oklch(26.4% 0.012 250)",
-          "oklch(37.9% 0.012 250)",
-          "oklch(49.3% 0.012 250)",
-          "oklch(60.7% 0.012 250)",
-          "oklch(72.1% 0.012 250)",
-          "oklch(83.6% 0.012 250)",
-          "oklch(95.0% 0.012 250)"
-        ]
-      },
-      "neutral-soft": {
-        "role": "state",
-        "displayName": "Neutralny – miękki",
-        "canonical": "oklch(94% 0.006 250)",
-        "darkValue": "oklch(28% 0.012 250)",
-        "tonalRamp": [
-          "oklch(15.0% 0.006 250)",
-          "oklch(26.4% 0.006 250)",
-          "oklch(37.9% 0.006 250)",
-          "oklch(49.3% 0.006 250)",
-          "oklch(60.7% 0.006 250)",
-          "oklch(72.1% 0.006 250)",
-          "oklch(83.6% 0.006 250)",
-          "oklch(95.0% 0.006 250)"
-        ]
-      },
-      "neutral-text": {
-        "role": "state",
-        "displayName": "Neutralny – tekst",
-        "canonical": "oklch(40% 0.012 250)",
-        "darkValue": "oklch(80% 0.012 250)",
-        "tonalRamp": [
-          "oklch(15.0% 0.012 250)",
-          "oklch(26.4% 0.012 250)",
-          "oklch(37.9% 0.012 250)",
-          "oklch(49.3% 0.012 250)",
-          "oklch(60.7% 0.012 250)",
-          "oklch(72.1% 0.012 250)",
-          "oklch(83.6% 0.012 250)",
-          "oklch(95.0% 0.012 250)"
+          "oklch(15.0% 0.000 90)",
+          "oklch(26.4% 0.000 90)",
+          "oklch(37.9% 0.000 90)",
+          "oklch(49.3% 0.000 90)",
+          "oklch(60.7% 0.000 90)",
+          "oklch(72.1% 0.000 90)",
+          "oklch(83.6% 0.000 90)",
+          "oklch(95.0% 0.000 90)"
         ]
       }
     },
     "typographyMeta": {
-      "display": {
-        "displayName": "Display",
-        "purpose": "Wartości KPI na dashboardzie supervisora."
-      },
-      "headline": {
-        "displayName": "Headline",
-        "purpose": "Tytuł strony."
-      },
       "title": {
         "displayName": "Title",
-        "purpose": "Tytuły modali i sekcji."
+        "purpose": "Tytuł pustego stanu lub panelu."
       },
-      "control": {
-        "displayName": "Control",
-        "purpose": "Przyciski i pola formularzy."
+      "name": {
+        "displayName": "Name",
+        "purpose": "Nazwa produktu w nagłówku obok kafelka logo."
+      },
+      "nav": {
+        "displayName": "Nav",
+        "purpose": "Pozycje menu; aktywna w wadze 600."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Tekst bazowy, komórki tabel, nawigacja."
-      },
-      "body-small": {
-        "displayName": "Body small",
-        "purpose": "Metadane, opisy pod polami (--fs-sm, 13 px)."
+        "purpose": "Treść, opisy i pola formularzy."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Etykiety KPI wersalikami, nagłówki grup nawigacji."
+        "purpose": "Przyciski i statusy."
       },
-      "mono": {
-        "displayName": "Mono",
-        "purpose": "ID, numery telefonów, czasy trwania (var(--font-mono))."
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Podpisy pod nazwą i jednostki."
+      },
+      "overline": {
+        "displayName": "Overline",
+        "purpose": "Etykiety sekcji i statystyk, wersalikami."
+      },
+      "value": {
+        "displayName": "Value",
+        "purpose": "Czasy i liczniki, Geist Mono, stała szerokość cyfr."
       }
     },
     "shadows": [
       {
         "name": "shadow-pop",
         "value": "0 12px 40px oklch(20% 0.02 250 / 0.16)",
+        "darkValue": "0 12px 40px oklch(0% 0 0 / 0.5)",
         "purpose": "Modale, menu rozwijane, popovery."
       },
       {
         "name": "shadow-lg",
         "value": "0 8px 24px oklch(20% 0.02 250 / 0.08), 0 2px 6px oklch(20% 0.02 250 / 0.04)",
-        "purpose": "Duże panele nakładane."
+        "darkValue": "0 8px 24px oklch(0% 0 0 / 0.4), 0 2px 6px oklch(0% 0 0 / 0.25)",
+        "purpose": "Duże panele nakładane, karta logowania."
       },
       {
         "name": "shadow-md",
         "value": "0 2px 6px oklch(20% 0.02 250 / 0.05), 0 4px 12px oklch(20% 0.02 250 / 0.04)",
-        "purpose": "Tooltipy, toasty."
+        "darkValue": "0 2px 6px oklch(0% 0 0 / 0.35), 0 4px 12px oklch(0% 0 0 / 0.25)",
+        "purpose": "Małe pływające elementy (tooltipy, toasty)."
       },
       {
         "name": "shadow-sm",
         "value": "0 1px 2px oklch(20% 0.02 250 / 0.04), 0 1px 1px oklch(20% 0.02 250 / 0.03)",
-        "purpose": "Dryf: obecnie na kartach; docelowo zastąpiony przez border-1."
+        "darkValue": "0 1px 2px oklch(0% 0 0 / 0.3)",
+        "purpose": "Dryf na kartach w obrębie strony; do wygaszenia (The Flat-at-Rest Rule)."
       },
       {
         "name": "drawer",
@@ -636,44 +686,34 @@
         "purpose": "Domyślne przejścia stanów."
       },
       {
-        "name": "ease-spring",
-        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "Stara nazwa --ease-out-expo (ta sama krzywa, bez odbicia); w nowym kodzie używaj --ease-out-expo."
+        "name": "ease-out",
+        "value": "cubic-bezier(0, 0, 0.2, 1)",
+        "purpose": "Wejścia."
       },
       {
         "name": "ease-out-expo",
         "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "Wysuwane szuflady i panele; bez odbicia."
+        "purpose": "Wysuwane szuflady i panele, bez odbicia (stara nazwa: ease-spring)."
       },
       {
         "name": "ease-out-quart",
         "value": "cubic-bezier(0.25, 1, 0.5, 1)",
-        "purpose": "Wejścia elementów, łagodne wyhamowanie."
-      },
-      {
-        "name": "ease-out",
-        "value": "cubic-bezier(0, 0, 0.2, 1)",
-        "purpose": "Wejścia elementów."
+        "purpose": "Wysuwane szuflady i panele."
       },
       {
         "name": "duration-fast",
         "value": "120ms",
-        "purpose": "Hover, zmiana koloru."
+        "purpose": "Hover, drobne zmiany tonu."
       },
       {
         "name": "duration-normal",
         "value": "200ms",
-        "purpose": "Fokus pól, drobne przejścia."
+        "purpose": "Standardowe przejścia."
       },
       {
         "name": "duration-slow",
         "value": "300ms",
         "purpose": "Szuflady, panele."
-      },
-      {
-        "name": "pulse-ring",
-        "value": "1.6s ease-out infinite",
-        "purpose": "Pierścień dzwonienia w softphonie; wyłączany przez prefers-reduced-motion."
       }
     ],
     "breakpoints": [
@@ -706,6 +746,135 @@
         "value": "max-height: 720px"
       }
     ],
+    "sizeTokens": [
+      {
+        "name": "size-control",
+        "value": "36px"
+      },
+      {
+        "name": "size-control-sm",
+        "value": "28px"
+      },
+      {
+        "name": "size-control-lg",
+        "value": "44px"
+      },
+      {
+        "name": "size-icon",
+        "value": "16px"
+      },
+      {
+        "name": "size-tile",
+        "value": "32px"
+      },
+      {
+        "name": "size-header",
+        "value": "64px"
+      }
+    ],
+    "controlScale": [
+      {
+        "name": "button",
+        "height": "36px",
+        "token": "size-control",
+        "padding": "0 12px",
+        "gap": "8px",
+        "type": "500 13px/18px",
+        "radius": "radius-sm",
+        "purpose": "Przyciski w formularzach, dialogach i paskach narzędzi."
+      },
+      {
+        "name": "button-small",
+        "height": "28px",
+        "token": "size-control-sm",
+        "padding": "0 8px",
+        "gap": "4px",
+        "type": "500 12px/16px",
+        "radius": "radius-sm",
+        "purpose": "Gęste listy, wiersze tabel, paginacja, akcje przy chipach."
+      },
+      {
+        "name": "button-large",
+        "height": "44px",
+        "token": "size-control-lg",
+        "padding": "0 16px",
+        "gap": "8px",
+        "type": "500 14px/20px",
+        "radius": "radius-sm",
+        "purpose": "Wyłącznie główna akcja ekranów logowania i zmiany hasła."
+      },
+      {
+        "name": "icon-button",
+        "height": "28px",
+        "width": "28px",
+        "token": "size-control-sm",
+        "radius": "radius-sm",
+        "purpose": "Przycisk z samą ikoną."
+      },
+      {
+        "name": "nav-item",
+        "height": "36px",
+        "token": "size-control",
+        "padding": "0 12px",
+        "gap": "12px",
+        "type": "500 15px/20px",
+        "radius": "radius-md",
+        "purpose": "Pozycja menu bocznego."
+      },
+      {
+        "name": "nav-subitem",
+        "height": "28px",
+        "token": "size-control-sm",
+        "padding": "0 10px",
+        "gap": "8px",
+        "type": "13px/18px",
+        "radius": "radius-sm",
+        "purpose": "Podpozycja menu."
+      },
+      {
+        "name": "field",
+        "height": "36px",
+        "token": "size-control",
+        "padding": "0 12px",
+        "type": "400 14px/22px",
+        "radius": "radius-sm",
+        "purpose": "Pole jednowierszowe, select."
+      },
+      {
+        "name": "field-multiline",
+        "padding": "8px 12px",
+        "type": "400 14px/22px",
+        "radius": "radius-sm",
+        "purpose": "Textarea."
+      }
+    ],
+    "controlExceptions": [
+      {
+        "name": "softphone",
+        "value": "odbierz/odrzuć padding 12x28px radius 16px; rozłącz pełna szerokość; kapsuła ikony 36px",
+        "purpose": "Duże cele dotykowe w trakcie połączenia."
+      },
+      {
+        "name": "audio-player-play",
+        "value": "40px (okrągły)",
+        "purpose": "Przycisk odtwarzania nagrania; pozostałe przyciski odtwarzacza 36px."
+      },
+      {
+        "name": "icon-target-min",
+        "value": "24px",
+        "purpose": "Najmniejszy cel ikonowy (WCAG 2.5.8): okruszki, panel AI, górny pasek."
+      },
+      {
+        "name": "ws-banner-action",
+        "value": "44px",
+        "purpose": "Akcja banera połączenia WebSocket."
+      },
+      {
+        "name": "compact-height",
+        "value": "chrome 48+36+36px; zakładki agenta 28px",
+        "purpose": "Viewport <= 720px."
+      }
+    ],
     "chromeTokens": [
       {
         "name": "navbar-h",
@@ -720,32 +889,32 @@
       {
         "name": "desktop-tabbar-h",
         "value": "44px (compact: 36px)",
-        "purpose": "Pasek kart kontaktów."
+        "purpose": "Pasek zakładek pulpitu agenta."
       },
       {
         "name": "sidenav-w",
         "value": "232px",
-        "purpose": "Szerokość nawigacji; zwinięta: --sidenav-collapsed-w 72px."
+        "purpose": "Szerokość nawigacji bocznej."
       },
       {
-        "name": "shell-sidenav-w",
-        "value": "0px poniżej xl; 232px lub 72px od xl",
-        "purpose": "Szerokość zajęta przy lewej krawędzi; od niej startuje karta ACW."
-      },
-      {
-        "name": "shell-reserve-bottom",
-        "value": "0px (z banerem ACW: 4rem, compact: 3rem)",
-        "purpose": "Rezerwa na dole powłoki na pływający baner ACW."
+        "name": "sidenav-collapsed-w",
+        "value": "72px",
+        "purpose": "Nawigacja zwinięta (rail)."
       },
       {
         "name": "desktop-sidebar-w",
         "value": "clamp(13.5rem, 17vw, 16.5rem)",
-        "purpose": "Panel kolejki."
+        "purpose": "Kolumna kolejki agenta."
       },
       {
         "name": "desktop-customer-w",
         "value": "clamp(14rem, 19vw, 17.5rem)",
-        "purpose": "Panel klienta."
+        "purpose": "Panel klienta agenta."
+      },
+      {
+        "name": "shell-reserve-bottom",
+        "value": "0 / 4rem (compact: 3rem) z banerem ACW",
+        "purpose": "Rezerwa pod pływającą kartą ACW."
       }
     ],
     "typeScaleTokens": [
@@ -762,11 +931,20 @@
         "value": "0.8125rem"
       },
       {
+        "name": "font-ui",
+        "value": "'Geist', system-ui, -apple-system, sans-serif"
+      },
+      {
         "name": "font-mono",
         "value": "'Geist Mono', ui-monospace, monospace"
       }
     ],
     "sharedStyles": [
+      {
+        "name": "controls",
+        "path": "frontend/src/app/shared/styles/_controls.scss",
+        "purpose": "Mixiny metryki kontrolek (skala 28/36/44)."
+      },
       {
         "name": "field-focus",
         "path": "frontend/src/app/shared/styles/_focus.scss",
@@ -778,9 +956,19 @@
         "purpose": "Mixin par tło-tekst kanału kontaktu."
       },
       {
+        "name": "contact-badges",
+        "path": "frontend/src/app/shared/styles/_contact-badges.scss",
+        "purpose": "Pigułki stanu i kanału."
+      },
+      {
         "name": "breakpoints",
         "path": "frontend/src/app/shared/styles/_breakpoints.scss",
         "purpose": "Skala xs-xxl i compact-height."
+      },
+      {
+        "name": "logo",
+        "path": "frontend/src/app/shared/components/logo/",
+        "purpose": "cc-logo: mark/tile/horizontal, palety app/brand."
       },
       {
         "name": "sr-only",
@@ -794,92 +982,125 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Główna akcja ekranu, pełna Lampa robocza.",
-      "html": "<button class=\"ds-btn-primary\">Zapisz</button>",
-      "css": ".ds-btn-primary{display:inline-flex;align-items:center;gap:.375rem;padding:.625rem 1.125rem;background:var(--accent);color:var(--accent-fg);border:none;border-radius:var(--radius-sm);font:500 .9375rem/1.2 Geist,system-ui,sans-serif;cursor:pointer;transition:opacity .15s ease}.ds-btn-primary:hover{opacity:.88}.ds-btn-primary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}"
+      "description": "Główna akcja ekranu, pełna Lampa robocza, 36 px.",
+      "html": "<button class=\"ds-btn ds-btn--primary\">Zapisz</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:var(--size-control);padding:0 var(--space-3);border:none;border-radius:var(--radius-sm);font-family:var(--font-ui,Geist,system-ui,sans-serif);font-size:13px;font-weight:500;line-height:18px;cursor:pointer;transition:opacity 150ms var(--ease-standard),background 150ms var(--ease-standard)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.ds-btn--primary{background:var(--accent);color:var(--on-accent)}.ds-btn--primary:hover{opacity:.88}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Akcja drugorzędna na miękkiej Lampie.",
+      "html": "<button class=\"ds-btn ds-btn--secondary\">Podgląd</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:var(--size-control);padding:0 var(--space-3);border:none;border-radius:var(--radius-sm);font-family:var(--font-ui,Geist,system-ui,sans-serif);font-size:13px;font-weight:500;line-height:18px;cursor:pointer;transition:opacity 150ms var(--ease-standard),background 150ms var(--ease-standard)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.ds-btn--secondary{background:var(--accent-soft);color:var(--on-accent-soft)}.ds-btn--secondary:hover{filter:brightness(.96)}"
     },
     {
       "name": "Cancel Button",
       "kind": "button",
-      "refersTo": "button-cancel",
-      "description": "Akcja drugorzędna: przezroczysta z obrysem.",
-      "html": "<button class=\"ds-btn-cancel\">Anuluj</button>",
-      "css": ".ds-btn-cancel{padding:.5625rem 1.125rem;background:transparent;color:var(--text-2);border:1.5px solid var(--border-1);border-radius:var(--radius-sm);font:500 .9375rem/1.2 Geist,system-ui,sans-serif;cursor:pointer;transition:background .15s ease,border-color .15s ease}.ds-btn-cancel:hover{background:var(--neutral-soft);border-color:var(--border-strong)}.ds-btn-cancel:focus-visible{outline:2px solid var(--accent);outline-offset:3px}"
+      "refersTo": "button-primary",
+      "description": "Anuluj / obrysowany: przezroczysty, obrys 1.5 px border-control.",
+      "html": "<button class=\"ds-btn ds-btn--cancel\">Anuluj</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:var(--size-control);padding:0 var(--space-3);border:none;border-radius:var(--radius-sm);font-family:var(--font-ui,Geist,system-ui,sans-serif);font-size:13px;font-weight:500;line-height:18px;cursor:pointer;transition:opacity 150ms var(--ease-standard),background 150ms var(--ease-standard)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.ds-btn--cancel{background:transparent;color:var(--text-default);border:1.5px solid var(--border-control)}.ds-btn--cancel:hover{background:var(--neutral-soft);border-color:var(--border-control-hover)}"
     },
     {
       "name": "Danger Button",
       "kind": "button",
       "refersTo": "button-danger",
-      "description": "Tylko akcje destrukcyjne.",
-      "html": "<button class=\"ds-btn-danger\">Dezaktywuj</button>",
-      "css": ".ds-btn-danger{padding:.625rem 1.125rem;background:var(--danger);color:var(--accent-fg);border:none;border-radius:var(--radius-sm);font:500 .9375rem/1.2 Geist,system-ui,sans-serif;cursor:pointer;transition:opacity .15s ease}.ds-btn-danger:hover{opacity:.88}.ds-btn-danger:focus-visible{outline:2px solid var(--accent);outline-offset:3px}"
+      "description": "Akcje destrukcyjne.",
+      "html": "<button class=\"ds-btn ds-btn--danger\">Usuń</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:var(--size-control);padding:0 var(--space-3);border:none;border-radius:var(--radius-sm);font-family:var(--font-ui,Geist,system-ui,sans-serif);font-size:13px;font-weight:500;line-height:18px;cursor:pointer;transition:opacity 150ms var(--ease-standard),background 150ms var(--ease-standard)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.ds-btn--danger{background:var(--danger);color:var(--on-danger)}.ds-btn--danger:hover{opacity:.88}"
+    },
+    {
+      "name": "Control Scale",
+      "kind": "custom",
+      "refersTo": "button-small",
+      "description": "Trzy wysokości kontrolek: 28 / 36 / 44 px, plus kwadrat ikonowy 28 px.",
+      "html": "<div class=\"ds-scale\"><button class=\"ds-scale__b ds-scale__b--sm\">Mały 28</button><button class=\"ds-scale__b\">Domyślny 36</button><button class=\"ds-scale__b ds-scale__b--lg\">Duży 44</button><button class=\"ds-scale__icon\" aria-label=\"Zamknij\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M18 6 6 18M6 6l12 12\"/></svg></button></div>",
+      "css": ".ds-scale{display:flex;align-items:center;gap:var(--space-3);font-family:var(--font-ui,Geist,system-ui,sans-serif)}.ds-scale__b{display:inline-flex;align-items:center;gap:var(--space-2);min-height:var(--size-control);padding:0 var(--space-3);border:none;border-radius:var(--radius-sm);background:var(--accent);color:var(--on-accent);font:inherit;font-size:13px;font-weight:500;line-height:18px;cursor:pointer}.ds-scale__b--sm{min-height:var(--size-control-sm);padding:0 var(--space-2);gap:var(--space-1);font-size:12px;line-height:16px}.ds-scale__b--lg{min-height:var(--size-control-lg);padding:0 var(--space-4);font-size:14px;line-height:20px}.ds-scale__b:hover{opacity:.88}.ds-scale__icon{display:inline-flex;align-items:center;justify-content:center;width:var(--size-control-sm);height:var(--size-control-sm);padding:0;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--text-muted);cursor:pointer}.ds-scale__icon:hover{background:var(--surface-muted);color:var(--text-strong)}.ds-scale__b:focus-visible,.ds-scale__icon:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
     },
     {
       "name": "Text Input",
       "kind": "input",
       "refersTo": "input",
-      "description": "Pole formularza z obrysem 1.5 px i poświatą fokusu.",
-      "html": "<label class=\"ds-field\"><span class=\"ds-field__label\">E-mail</span><input class=\"ds-input\" placeholder=\"jan@firma.pl\"></label>",
-      "css": ".ds-field{display:flex;flex-direction:column;gap:.375rem;font-family:Geist,system-ui,sans-serif}.ds-field__label{font-size:.875rem;font-weight:500;color:var(--text-1)}.ds-input{padding:.5rem .75rem;border:1.5px solid var(--border-control);border-radius:var(--radius-sm);background:var(--bg-surface);color:var(--text-1);font:400 .9375rem/1.3 Geist,system-ui,sans-serif;outline:none;transition:border-color .2s ease,box-shadow .2s ease}.ds-input::placeholder{color:var(--text-muted)}.ds-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}"
+      "description": "Pole 36 px, obrys 1.5 px border-control, fokus field-focus.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field__label\">Nazwa kampanii</span><input class=\"ds-field__input\" placeholder=\"np. Odnowienia Q1\"></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:6px;font-family:var(--font-ui,Geist,system-ui,sans-serif);width:280px}.ds-field__label{font-size:.875rem;font-weight:500;color:var(--text-strong)}.ds-field__input{min-height:var(--size-control);padding:0 var(--space-3);border:1.5px solid var(--border-control);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--text-strong);font:inherit;font-size:14px;line-height:22px;transition:border-color 180ms var(--ease-standard)}.ds-field__input::placeholder{color:var(--text-muted)}.ds-field__input:hover:not(:focus){border-color:var(--border-control-hover)}.ds-field__input:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-color:var(--accent)}"
     },
     {
       "name": "Sidenav",
       "kind": "nav",
       "refersTo": "nav-item-active",
-      "description": "Nawigacja boczna: aktywna pozycja na miękkiej Lampie roboczej.",
-      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav__link ds-nav__link--active\" href=\"#\"><svg class=\"ds-nav__icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z\"/></svg>Pulpit agenta</a><a class=\"ds-nav__link\" href=\"#\"><svg class=\"ds-nav__icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2\"/></svg>Klienci</a></nav>",
-      "css": ".ds-nav{display:flex;flex-direction:column;gap:2px;padding:10px;width:232px;background:var(--bg-sidebar);font-family:Geist,system-ui,sans-serif}.ds-nav__link{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--radius-md);color:var(--text-2);font-size:.875rem;font-weight:500;text-decoration:none;transition:background 150ms var(--ease-standard),color 150ms var(--ease-standard)}.ds-nav__icon{width:18px;height:18px;color:var(--text-muted)}.ds-nav__link:hover:not(.ds-nav__link--active){background:var(--bg-subtle);color:var(--text-1)}.ds-nav__link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.ds-nav__link--active{background:var(--accent-soft);color:var(--accent-text);font-weight:600}.ds-nav__link--active .ds-nav__icon{color:var(--accent)}"
+      "description": "Menu boczne: pozycje 36 px (nav 15/20), aktywna na miękkiej Lampie, podpozycja 28 px.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav__link ds-nav__link--active\" href=\"#\"><svg class=\"ds-nav__icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg>Pulpit agenta</a><a class=\"ds-nav__link\" href=\"#\"><svg class=\"ds-nav__icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2\"/></svg>Klienci</a><a class=\"ds-nav__sub\" href=\"#\">Oddzwonienia</a></nav>",
+      "css": ".ds-nav{display:flex;flex-direction:column;gap:2px;padding:10px;width:232px;background:var(--surface-sunken);font-family:var(--font-ui,Geist,system-ui,sans-serif)}.ds-nav__link{display:flex;align-items:center;gap:var(--space-3);min-height:var(--size-control);padding:0 var(--space-3);border-radius:var(--radius-md);color:var(--text-default);font-size:15px;font-weight:500;line-height:20px;text-decoration:none;transition:background 150ms var(--ease-standard),color 150ms var(--ease-standard)}.ds-nav__icon{width:18px;height:18px;color:var(--text-muted)}.ds-nav__link:hover:not(.ds-nav__link--active){background:var(--surface-muted);color:var(--text-strong)}.ds-nav__link--active{background:var(--accent-soft);color:var(--on-accent-soft);font-weight:600}.ds-nav__link--active .ds-nav__icon{color:var(--accent)}.ds-nav__link:focus-visible,.ds-nav__sub:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.ds-nav__sub{display:flex;align-items:center;min-height:var(--size-control-sm);padding:0 10px 0 40px;border-radius:var(--radius-sm);color:var(--text-default);font-size:13px;line-height:18px;text-decoration:none}.ds-nav__sub:hover{background:var(--surface-muted);color:var(--text-strong)}"
     },
     {
       "name": "Status & Channel Pills",
       "kind": "chip",
       "refersTo": "badge",
-      "description": "Pigułki stanu i kanału: tło X-soft, tekst X-text.",
-      "html": "<div class=\"ds-pills\"><span class=\"ds-pill ds-pill--phone\">Telefon</span><span class=\"ds-pill ds-pill--email\">E-mail</span><span class=\"ds-pill ds-pill--active\">Aktywny</span><span class=\"ds-pill ds-pill--queued\">W kolejce</span><span class=\"ds-pill ds-pill--failed\">Nieudany</span><span class=\"ds-pill\">Porzucony</span></div>",
-      "css": ".ds-pills{display:flex;flex-wrap:wrap;gap:.375rem}.ds-pill{display:inline-flex;align-items:center;padding:.2em .7em;border-radius:99px;font:600 .71875rem/1.4 Geist,system-ui,sans-serif;white-space:nowrap;background:var(--neutral-soft);color:var(--neutral-text)}.ds-pill--phone{background:var(--accent-soft);color:var(--accent-text)}.ds-pill--email{background:var(--violet-soft);color:var(--violet-text)}.ds-pill--active{background:var(--success-soft);color:var(--success-text)}.ds-pill--queued{background:var(--warning-soft);color:var(--warning-text)}.ds-pill--failed{background:var(--danger-soft);color:var(--danger-text)}"
+      "description": "Stan jako miękka pigułka: X-soft + tekst; success jako ciemny tekst, kropka w connected.",
+      "html": "<div class=\"ds-pills\"><span class=\"ds-pill ds-pill--success\"><span class=\"ds-pill__dot\"></span>Dostępny</span><span class=\"ds-pill ds-pill--warning\">Przerwa</span><span class=\"ds-pill ds-pill--danger\">Nieudany</span><span class=\"ds-pill ds-pill--time\">Po kontakcie</span><span class=\"ds-pill\">Offline</span></div>",
+      "css": ".ds-pills{display:flex;gap:var(--space-2);flex-wrap:wrap;font-family:var(--font-ui,Geist,system-ui,sans-serif)}.ds-pill{display:inline-flex;align-items:center;gap:6px;padding:.2em .7em;border-radius:var(--radius-full);font-size:.71875rem;font-weight:600;background:var(--neutral-soft);color:var(--text-default)}.ds-pill__dot{width:6px;height:6px;border-radius:50%;background:var(--connected)}.ds-pill--success{background:var(--success-soft);color:var(--success)}.ds-pill--warning{background:var(--warning-soft);color:var(--warning-text)}.ds-pill--danger{background:var(--danger-soft);color:var(--danger-text)}.ds-pill--time{background:var(--time-soft);color:var(--time)}"
     },
     {
-      "name": "KPI Card",
+      "name": "Card",
       "kind": "card",
       "refersTo": "card",
-      "description": "Karta metryki: płaska, z obramowaniem (The Flat-at-Rest Rule).",
-      "html": "<div class=\"ds-kpi\"><span class=\"ds-kpi__label\">Dostępni agenci</span><span class=\"ds-kpi__value\">12</span></div>",
-      "css": ".ds-kpi{display:flex;flex-direction:column;gap:4px;padding:20px 16px 16px;background:var(--bg-surface);border:1px solid var(--border-1);border-radius:var(--radius-md);font-family:Geist,system-ui,sans-serif;min-width:160px}.ds-kpi__label{font-size:.75rem;font-weight:500;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em}.ds-kpi__value{font-size:2rem;font-weight:700;line-height:1.1;color:var(--success-text)}"
+      "description": "Karta płaska w spoczynku: radius-md, linia border-subtle, bez cienia.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card__label\">OBSŁUŻONE</div><div class=\"ds-card__value\">128</div></div>",
+      "css": ".ds-card{width:200px;padding:var(--space-4);background:var(--surface-toolbar);border:1px solid var(--border-subtle);border-radius:var(--radius-md);font-family:var(--font-ui,Geist,system-ui,sans-serif)}.ds-card__label{font-size:11px;font-weight:600;line-height:14px;letter-spacing:.06em;color:var(--text-muted)}.ds-card__value{margin-top:var(--space-2);font-family:var(--font-mono,\"Geist Mono\",ui-monospace,monospace);font-size:14px;font-weight:700;line-height:18px;color:var(--on-accent-soft)}"
     },
     {
       "name": "Incoming Call Banner",
       "kind": "custom",
-      "refersTo": "incoming-call-banner",
-      "description": "Sygnaturowy: jedyne miejsce, gdzie interfejs podnosi głos.",
-      "html": "<div class=\"ds-call-banner\"><span class=\"ds-call-banner__dot\"></span><strong>Połączenie przychodzące</strong><span class=\"ds-call-banner__num\">+48 600 123 456</span><button class=\"ds-call-banner__btn\">Odbierz</button></div>",
-      "css": ".ds-call-banner{display:flex;align-items:center;gap:1rem;padding:.75rem 1.5rem;background:var(--danger);color:var(--accent-fg);box-shadow:0 4px 20px color-mix(in oklch,var(--danger) 40%,transparent);font:400 .875rem/1.4 Geist,system-ui,sans-serif}.ds-call-banner__dot{width:10px;height:10px;border-radius:50%;background:currentColor;animation:ds-pulse-dot 1.2s ease-in-out infinite}.ds-call-banner__num{font-family:'Geist Mono',ui-monospace,monospace}.ds-call-banner__btn{margin-left:auto;padding:.375rem 1rem;border:1.5px solid currentColor;border-radius:var(--radius-sm);background:transparent;color:inherit;font:600 .875rem Geist,system-ui,sans-serif;cursor:pointer}.ds-call-banner__btn:hover{background:color-mix(in oklch,currentColor 15%,transparent)}.ds-call-banner__btn:focus-visible{outline:2px solid currentColor;outline-offset:3px}@keyframes ds-pulse-dot{0%,100%{opacity:1}50%{opacity:.4}}@media (prefers-reduced-motion:reduce){.ds-call-banner__dot{animation:none}}"
+      "refersTo": "button-danger",
+      "description": "Sygnaturowy pasek przychodzącego połączenia na pełnym danger.",
+      "html": "<div class=\"ds-incoming\"><span>Połączenie przychodzące: +48 600 100 200</span><button class=\"ds-incoming__btn\">Odbierz</button></div>",
+      "css": ".ds-incoming{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:var(--space-3) var(--space-4);background:var(--danger);color:var(--on-danger);font-family:var(--font-ui,Geist,system-ui,sans-serif);font-size:14px;font-weight:600}.ds-incoming__btn{min-height:var(--size-control);padding:0 var(--space-3);border:1.5px solid currentColor;border-radius:var(--radius-sm);background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}.ds-incoming__btn:hover{background:color-mix(in oklch,currentColor 12%,transparent)}.ds-incoming__btn:focus-visible{outline:2px solid var(--on-danger);outline-offset:2px}"
     }
   ],
   "narrative": {
     "northStar": "The Well-Lit Workbench",
-    "overview": "Interfejs to stół warsztatowy, przy którym agent spędza całą zmianę: tło ma kolor lekko ciepłego papieru, tekst ma kolor chłodnego grafitu, a jedyne mocne światło, czyli Lampa robocza, pada tam, gdzie trzeba działać: na główną akcję, aktywną pozycję nawigacji, fokus i zaznaczenie. Wszystko inne jest ciche, żeby po ośmiu godzinach oczy nadal odróżniały ważne od tła.\n\nNastrój jest **spokojny i precyzyjny**. System jest gęsty, ale nie ciasny: tekst bazowy ma 14 px, kontrolki 15 px, a odstępy idą skokami 4–16 px. Kolory semantyczne (sukces, ostrzeżenie, błąd, fiolet kanału e-mail i statusu „Po kontakcie”) zawsze występują jako trójka „pełny / miękki / tekst”, a stan pokazuje się miękkim tłem z ciemniejszym tekstem, nie krzykliwym wypełnieniem. Wyjątkiem są zdarzenia wymagające natychmiastowej reakcji: przychodzące połączenie dostaje pełny kolor i ruch.\n\nSystem ma pełny motyw ciemny (`[data-theme='dark']`) o tych samych nazwach tokenów: tła przechodzą w grafit o odcieniu 250, a akcenty się rozjaśniają. Każdy nowy komponent musi działać w obu motywach bez dodatkowego kodu, czyli wyłącznie przez tokeny.",
+    "overview": "**Creative North Star: \"The Well-Lit Workbench\" (Dobrze oświetlony warsztat)**\n\nProdukt to KMNContactCenter firmy KMNSoftware; źródłem prawdy dla znaku, tokenów i głosu marki jest design system KMNSoftware, a ten plik odzwierciedla go w repo. Interfejs to stół warsztatowy, przy którym agent spędza całą zmianę: tło ma kolor lekko ciepłego papieru, tekst ma kolor chłodnego grafitu, a jedyne mocne światło, czyli Lampa robocza, pada tam, gdzie trzeba działać: na główną akcję, aktywną pozycję nawigacji, fokus i zaznaczenie. Wszystko inne jest ciche, żeby po ośmiu godzinach oczy nadal odróżniały ważne od tła.\n\nNastrój jest **spokojny i precyzyjny**. System jest gęsty, ale nie ciasny: tekst bazowy ma 14 px, etykiety przycisków 13 px, pozycje menu 15 px, kontrolki mają jedną z trzech wysokości (28 / 36 / 44 px), a odstępy idą skokami 4–16 px. Kolory semantyczne (sukces, ostrzeżenie, błąd, kolor czasu) zawsze występują jako trójka „pełny / miękki / tekst”, a stan pokazuje się miękkim tłem z ciemniejszym tekstem, nie krzykliwym wypełnieniem. Wyjątkiem są zdarzenia wymagające natychmiastowej reakcji: przychodzące połączenie dostaje pełny kolor i ruch.\n\nSystem ma pełny motyw ciemny (`[data-theme='dark']`) o tych samych nazwach tokenów: tła przechodzą w grafit o odcieniu 250, a akcenty się rozjaśniają. Każdy nowy komponent musi działać w obu motywach bez dodatkowego kodu, czyli wyłącznie przez tokeny.",
     "keyCharacteristics": [
       "Ciepłe, papierowe neutralne tła (odcień 80) i chłodny grafitowy tekst (odcień 250).",
       "Jeden akcent, Lampa robocza, zarezerwowany dla akcji, aktywności i fokusu.",
       "Kolory stanu jako miękkie pigułki: miękkie tło i tekst w tym samym odcieniu.",
       "Spokój w spoczynku. Na interakcję element odpowiada zmianą tonu, a nie ruchem.",
       "Geist i Geist Mono, gęsta typografia narzędziowa.",
-      "Dwa motywy (jasny i ciemny) na jednym zestawie nazw tokenów OKLCH."
+      "Trzy wysokości kontrolek (28 / 36 / 44 px) ze wspólnych mixinów, nie z ręcznego paddingu.",
+      "Dwa motywy (jasny i ciemny) na jednym zestawie nazw tokenów (hex z design systemu KMNSoftware).",
+      "Znak „<” rodziny KMN i dwie palety: aplikacji (wnętrze) i marki (logowanie, dokumenty)."
     ],
     "rules": [
       {
         "name": "The Lamp Rule",
-        "body": "Lampa robocza świeci tylko na to, co agent może teraz zrobić lub gdzie właśnie jest: na główną akcję, aktywną pozycję, fokus i zaznaczenie. Nie służy do dekoracji, nagłówków ani ilustracji.",
+        "body": "`accent` świeci tylko na to, co agent może teraz zrobić lub gdzie właśnie jest: na główną akcję, aktywną pozycję, fokus i zaznaczenie. Nie służy do dekoracji, nagłówków ani ilustracji.",
         "section": "colors"
       },
       {
-        "name": "The Triad Rule",
-        "body": "Każdy kolor semantyczny istnieje jako trójka `X` / `X-soft` / `X-text`. Pigułki i odznaki używają `X-soft` jako tła i `X-text` jako tekstu. Pełne `X` jest dla ikon, kropek statusu, przycisków i zdarzeń wymagających reakcji.",
+        "name": "The Two Palettes Rule",
+        "body": "Wnętrze aplikacji używa palety aplikacji (`logo-stem`, `logo-chevron`, `accent`). Logowanie, strona, dokumenty i prezentacje używają palety marki (`brand-petrol`, `brand-orange`). Nie mieszaj ich w jednym widoku. `brand-orange` nie trafia do wnętrza aplikacji (obok statusu agenta wygląda jak ostrzeżenie), nie służy do przycisków, statusów ani tekstu poniżej 24 px (ok. 3,2:1 na jasnym tle). Na ekranach logowania i zmiany hasła paletę marki niesie logotyp (`cc-logo palette=\"brand\"`); przycisk, pola i komunikaty stoją na tokenach aplikacji, bo `brand-orange` nie może być przyciskiem.",
+        "section": "colors"
+      },
+      {
+        "name": "The Accent Text Rule",
+        "body": "Tekst w kolorze akcentu (link, aktywna etykieta, tekst na `accent-soft`) ma `on-accent-soft`. `accent` jest na ikony, ramki, obwódkę fokusu i pełne wypełnienia z tekstem `on-accent`.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dark Green Rule",
+        "body": "`success` to ciemny zielony do tekstu, ikon i ramek albo pełne wypełnienie z tekstem `on-success`. Kropki statusu, paski postępu i serie wykresów używają jaśniejszego `connected`, zawsze z etykietą tekstową obok.",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast Floor Rule",
+        "body": "Tekst ma co najmniej 4,5:1 na każdej powierzchni, na której leży; obrys kontrolki, ikona informacyjna i fokus co najmniej 3:1. `accent` jako tekst nie spełnia 4,5:1 na `surface-sunken` i `surface-muted` w jasnym motywie (4,35 / 4,15), dlatego tekst akcentowy zawsze ma `on-accent-soft` (The Accent Text Rule). `icon-faint` nigdy nie niesie informacji, a `connected` zawsze idzie z tekstem. Nowe wartości sprawdza się skryptem (WCAG), nie na oko.",
         "section": "colors"
       },
       {
         "name": "The Token-Only Rule",
-        "body": "Nowy kod używa wyłącznie tokenów OKLCH z `styles.scss`. Warstwa `--color-*` (hex) i literalne kolory hex w 31 plikach SCSS to dług techniczny do wygaszenia; w agencie i powłoce to głównie fallbacki `var(--token, #hex)` (ok. 200 w 10 plikach: agent 114 linii w 7, powłoka 83 w 3), których nie dodajemy. Nie używaj tokenów, których nie ma w `styles.scss` (np. `--color-primary`). Literalne wartości łamią motyw ciemny.",
+        "body": "Nowy kod używa wyłącznie tokenów z `styles.scss`. Warstwa `--color-*` i fallbacki `var(--token, #hex)` to dług do wygaszenia; fallbacku hex nie dodawaj, bo tokeny są zdefiniowane globalnie. Wyjątki, które wciąż mają literalny hex: moduły tenantów i zmiana hasła (stałe Sass na wartościach jasnego motywu DS), `forbidden` oraz iframe z treścią e-maila (`email-srcdoc.util.ts`), bo to powierzchnie bez motywu. Nie używaj tokenów, których nie ma w `styles.scss`.",
         "section": "colors"
       },
       {
@@ -889,37 +1110,48 @@
       },
       {
         "name": "The Type Floor Rule",
-        "body": "Żaden `font-size` nie schodzi poniżej `--fs-2xs` (0.6875rem, 11 px). Skala: `--fs-2xs` (etykiety wersalikami, pigułki, liczniki, podpisy KPI), `--fs-xs` 0.75rem (drobny tekst czytany), `--fs-sm` 0.8125rem (Body small). Nowy kod używa tokenów `--fs-*`, nie literałów.",
+        "body": "Żaden `font-size` nie schodzi poniżej `--fs-2xs` (11 px). Wyjątek wymaga komentarza w kodzie.",
         "section": "typography"
       },
       {
         "name": "The Real Mono Rule",
-        "body": "Dane o stałej szerokości używają `var(--font-mono)` (`'Geist Mono', ui-monospace, monospace`). Generyczne `monospace`, `Courier New`, `Consolas`, `Fira Mono` i literał `'Geist Mono'` zamiast tokenu to niespójności do usunięcia.",
+        "body": "Dane o stałej szerokości używają `var(--font-mono)`. Generyczne `monospace`, `Courier New`, `Consolas` to niespójności do usunięcia. Detektor `impeccable` zgłasza `Geist Mono` jako overused-font; to świadoma decyzja tego systemu.",
+        "section": "typography"
+      },
+      {
+        "name": "The Voice Rule",
+        "body": "Po polsku, w drugiej osobie, wielka litera tylko na początku zdania i etykiety, wersaliki tylko w `overline` i odznakach, bez emoji i wykrzykników. Pusty stan nazywa brak, a potem mówi, co dalej.",
         "section": "typography"
       },
       {
         "name": "The Flat-at-Rest Rule",
-        "body": "Karty, tabele i panele w obrębie strony nie mają cienia. Rozdziela je ton tła i linia `border-1`. Jeśli element ma cień, to dlatego, że przykrywa coś pod sobą.",
+        "body": "Karty, tabele i panele w obrębie strony nie mają cienia. Rozdziela je ton tła i linia `border-subtle`. Jeśli element ma cień, to dlatego, że przykrywa coś pod sobą.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "**Do** używaj tokenów z `styles.scss` (`--accent`, `--text-1`, `--border-1`, `--radius-sm`…) zamiast literalnych wartości, żeby komponent działał w obu motywach.",
-      "**Do** pokazuj stan jako pigułkę `X-soft` + `X-text` (The Triad Rule).",
-      "**Do** rozdzielaj powierzchnie tonem tła i linią 1 px `border-1`, a cień dawaj tylko nakładkom.",
+      "**Do** używaj tokenów z `styles.scss` (`--accent`, `--text-strong`, `--border-subtle`, `--radius-sm`…) zamiast literalnych wartości, żeby komponent działał w obu motywach.",
+      "**Do** pokazuj stan jako pigułkę: tło `X-soft` i tekst `X-text` (dla sukcesu i czasu tekst to `success` / `time`).",
+      "**Do** rozdzielaj powierzchnie tonem tła i linią 1 px `border-subtle`, a cień dawaj tylko nakładkom.",
       "**Do** odpowiadaj na hover zmianą tła lub krycia (ok. 120–150 ms, `--ease-standard`), a na fokus globalnym obrysem 2 px w kolorze `accent`.",
-      "**Do** pisz dane porównywalne (ID, numery, czasy) w Geist Mono.",
-      "**Do** zostawiaj ruch dla zdarzeń na żywo (dzwonienie, nowy kontakt). Globalny `prefers-reduced-motion` musi go wyłączać.",
-      "Dawaj celom interakcji co najmniej 24 × 24 px (WCAG 2.2 SC 2.5.8), także małym uchwytom, przez powiększony obszar trafienia (::before)."
+      "**Do** buduj każdą kontrolkę na mixinie z `shared/styles/_controls.scss` (28 / 36 / 44 px); własna wysokość tylko dla wyjątków z sekcji Control Scale.",
+      "**Do** pisz tekst akcentowy w `on-accent-soft`, a `accent` zostaw ikonom, ramkom, fokusowi i wypełnieniom.",
+      "**Do** dawaj celom interakcji co najmniej 24 × 24 px (WCAG 2.2 SC 2.5.8), także małym uchwytom i paskom zwijania (powiększ obszar trafienia przez `::before`).",
+      "**Do** pisz dane porównywalne (ID, numery, czasy) w Geist Mono (styl `value`).",
+      "**Do** używaj `brand-orange` wyłącznie w logo i na ekranach palety marki, nigdy we wnętrzu aplikacji.",
+      "**Do** zostawiaj ruch dla zdarzeń na żywo (dzwonienie, nowy kontakt). Globalny `prefers-reduced-motion` musi go wyłączać."
     ],
     "donts": [
+      "**Don't** mieszaj palety aplikacji i palety marki w jednym widoku.",
       "**Don't** dodawaj nowych kolorów hex ani tokenów `--color-*`, bo to warstwa legacy.",
       "**Don't** podnoś kart ani wierszy na hover (`translateY`, rosnący cień). Precyzyjne narzędzia nie podskakują.",
       "**Don't** używaj Lampy roboczej dekoracyjnie: na nagłówkach, tłach sekcji, ilustracjach.",
       "**Don't** dawaj kartom i tabelom w obrębie strony cienia spoczynkowego.",
+      "**Don't** dawaj gradientów dekoracyjnych (tła stanów, awatary, nagłówki modali, przyciski): gradient jest dozwolony tylko w skeletonach ładowania i w sygnaturowym awatarze softphone'u. W kodzie agenta zostaje ok. 13 dekoracyjnych gradientów do usunięcia.",
       "**Don't** używaj pełnego `danger` jako tła poza zdarzeniami wymagającymi natychmiastowej reakcji i akcjami destrukcyjnymi.",
       "**Don't** wprowadzaj drugiej rodziny pisma ani generycznego `monospace`.",
-      "Nie dawaj gradientów dekoracyjnych (tła stanów, awatary, nagłówki modali, przyciski); gradient tylko w skeletonach i sygnaturowym awatarze softphone'u."
+      "**Don't** ustawiaj wysokości przycisku ani pola ręcznym paddingiem lub literałem px.",
+      "**Don't** rysuj kropek, pasków postępu ani wykresów w `success`; to rola `connected`."
     ]
   }
 }

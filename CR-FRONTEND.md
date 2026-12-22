@@ -4635,3 +4635,42 @@ _None identified._
 - Kolejność wdrożenia (BE przed FE) — patrz R1 w CR-BACKEND.
 - **[Low]** subskrypcja `agents` dla SUPERVISOR/ADMIN jest martwa (brak producenta) — usunąć razem z BE w następnym wydaniu.
 - Uruchomione: 4 pliki spec, 134 testy zielone; eslint i prettier dla zmienionych plików czyste.
+
+---
+
+## Review: rebranding KMNSoftware (branch feature/rebranding-kmn, niezacommitowane, vs develop) — 2026-12-22
+
+Zakres: styles.scss (tokeny DS + aliasy), `_controls.scss`, ~90 plików SCSS po skryptowym przepisaniu kontrolek, cc-logo, top-navbar, ekrany auth, index.html, brand.ts, email-srcdoc.util.ts, DESIGN.md/PRODUCT.md. Pominięto .env.local-demo, .claude/, .vscode/, .mcp.json.
+Zweryfikowane uruchomieniem: `ng build` OK, prettier OK na zmienionych plikach, eslint (logo, navbar, auth, brand) czysty, specy logo + navbar + auth (144 testy) zielone.
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Skrypt: brak `@include controls.*` po deklaracjach, które nadpisuje, w tym samym bloku; wszystkie ścieżki `@use` rozwiązują się (build); żaden `var(--x)` w repo nie jest niezdefiniowany poza `--platform-color` (ustawiany inline w social-contact.html:69, z fallbackiem). Oba motywy mają identyczny zestaw tokenów.
+
+### ⚠️ Security Concerns
+_None identified._ email-srcdoc.util.ts (iframe srcdoc, CSP bez zdalnych zasobów) nadal używa literalnych kolorów, bo zmienne CSS tam nie docierają. Zmiana linku na #0c54a0 jest poprawna (iframe zawsze jasny).
+
+### 🏗️ Architecture / Pattern Violations
+- **frontend/src/index.html:2** `lang="pl"` na sztywno, a aplikacja ma pl/en/de/uk i przełącznik języka. Nic nie aktualizuje `document.documentElement.lang` (grep: brak). Dla użytkowników EN/DE/UK czytniki ekranu dobiorą zły głos (WCAG 3.1.1); wcześniej było `en`, więc nie jest to nowe, ale teraz jest jawnie błędne dla większości. Ustawiać `lang` w subskrypcji `langChanges$` Transloco.
+- **frontend/src/app/shared/components/top-navbar/top-navbar.component.html:28** `<cc-logo variant="tile" [label]="brand.fullName">` stoi tuż przed tekstem „Contact Center / KMN Software". Czytnik ekranu odczyta „KMNContactCenter, obraz" i zaraz potem nazwę. Logo przy widocznym tekście powinno być dekoracyjne (`aria-hidden`), albo cc-logo powinno mieć wejście `decorative`. Jednocześnie `brand.name` („Contact Center") różni się od `fullName` – widoczna nazwa produktu w nagłówku to nie „KMNContactCenter"; potwierdzić, że to świadome.
+- **frontend/src/app/shared/components/logo/logo.component.html:12** geometria kafelka (`32`, `32`, `rx=6`) wpisana w szablon, choć `LOGO_TILE_SIZE` istnieje w logo-geometry.ts; rx=6 to `--radius-sm` ręcznie. Użyć stałych (`[attr.width]="tileSize"`), żeby geometria miała jedno źródło.
+- **frontend/src/app/shared/components/logo/logo.component.scss:43** literalne `#fff` (kolor łodygi na kafelku brand). Uzasadnione komentarzem, ale warto dodać token `--logo-brand-on-tile`, żeby uniknąć wyjątku od zasady „tylko tokeny".
+
+### 🔧 Improvements & Suggestions
+- **frontend/src/app/features/agent/pages/agent-desktop/social-contact/social-contact.component.scss:388** `.send-btn` był okrągły (`border-radius: 50%`, 2.5rem), po przepisaniu to kwadrat 36 px z `radius-sm` (mixin ustawia promień, a lokalnego nadpisania brak). Jeśli okrągły przycisk wysyłania był zamierzony, przywrócić; jeśli nie, OK, ale to zmiana wizualna poza „rebrandingiem skali".
+- **icon-buttony 30/32/40 px → 28 px** (admin-user-list.component.scss:456, contacts-report, phone-numbers, routing-rules .scss): zgodne z DS i ≥24 px (WCAG 2.5.8), ale zmniejsza cel dotykowy względem poprzednich; przy EPIC-36 (mobile) pamiętać o wariancie 36/44.
+- **frontend/src/app/features/auth/login/login.component.scss:213** `.btn-ghost` miał `padding: 0.5rem 0` (tekst wyrównany do krawędzi), mixin `button` daje `0 12px` – link „Wróć/Zmień" przesuwa się o 12 px względem pól formularza. Dodać `padding-inline: 0` po `@include`.
+- **login/change-password .scss** pola mają teraz 14 px (było 16 px). Na iOS Safari fokus pola <16 px powoduje auto-zoom; dla ekranów auth rozważyć 16 px na wąskich viewportach.
+- Kontrast (policzony z tokenów): `--connected` jasny #4b9971 na #faf8f5 = 3,25:1 – wystarczy dla kropek (używane tylko jako tło wskaźników, ok), ale NIE wolno użyć go jako koloru tekstu; dopisać do DESIGN.md. Logo-chevron `--accent` na `--accent-soft` (kafelek jasny) = 4,1:1, pomarańcz marki na kafelku ciemnym `#14414f` = 3,3:1 – oba ≥3:1 dla grafiki, ok.
+- **brak manifestu** (`site.webmanifest`): są favicon SVG, ico (16/32/48), apple-touch-icon 180 i `theme-color`, więc dla przeglądarki wystarczy; manifest opcjonalny dopiero przy PWA.
+- Test logo (logo.component.spec.ts) sprawdza dokładny string transformacji `translate(5.808 7) scale(0.225)` – kruche przy korekcie geometrii; asercja na stałe z logo-geometry.ts byłaby trwalsza.
+- Pre-existing: globalne `:focus-visible { border-radius: 4px }` (styles.scss) nadpisuje promień 6 px pól/przycisków w momencie fokusu (krótkie „skurczenie" rogów). Po usunięciu `outline:none` i `box-shadow` z pól auth ten efekt jest teraz widoczny; rozważyć usunięcie `border-radius` z reguły globalnej.
+
+### ✅ Positive Observations
+- `_controls.scss` jest czytelny i zgodny z DESIGN.md (28/36/44, `icon-button($size)`), a skrypt nie wprowadził błędów kolejności ani niezdefiniowanych zmiennych – sprawdzone mechanicznie dla ~255 użyć mixinów.
+- Usunięcie ~296 fallbacków jest bezpieczne: każdy używany token istnieje w obu motywach, a aliasy (`--bg-*`, `--text-1..3`, `--color-*`) są zadeklarowane na każdym selektorze motywu, więc `var()` rozwiązuje się względem właściwego motywu.
+- cc-logo: standalone, OnPush, wejścia `input()`, `computed`, `role="img"` + `aria-label`, kolory z tokenów (działa w obu motywach), sensowne testy; `public/brand` trafia do builda (angular.json `glob **/*` z `public`).
+- Paleta marki rozdzielona od palety aplikacji (`palette="app|brand"`), pomarańcz tylko w logo; ekrany auth przeniesione z literałów Sass na tokeny.
+- Kontrasty tokenów tekstowych w normie (`on-accent-soft` 6,3:1 jasny / 7,8:1 ciemny, `success` 7,9:1, `text-muted` ≥4,8:1).
+
+### Summary
+4/5 — spójny, dobrze zweryfikowany rebranding bez blokerów; do poprawy: `lang` dokumentu, dekoracyjność logo obok tekstu, kilka drobnych zmian wizualnych po skrypcie (send-btn, btn-ghost).

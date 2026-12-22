@@ -1,0 +1,109 @@
+// Control metrics from the KMNSoftware design system (DESIGN.md, tokens `size-control`,
+// `radius-sm`, `space-*`). Components @use this file instead of repeating the numbers. Colours are
+// NOT set here: they stay with each component / variant.
+//
+// Scale (one height per role, never a free-hand padding):
+//   default  36px  --size-control     buttons, text fields, selects, status controls
+//   small    28px  --size-control-sm  dense lists, table rows, pagination, icon buttons, chips
+//   large    44px  --size-control-lg  one-off CTAs on the auth screens only
+// Touch target floor is 24px (WCAG 2.5.8); the smallest control here is 28px.
+//
+//   @use '../../styles/controls' as controls;
+//   .btn { @include controls.button; }
+//   .btn--sm { @include controls.button-small; }
+//   .form-input { @include controls.field; }
+//   textarea.form-input { @include controls.field-multiline; }
+
+/// Button: height 36, padding 0 12, gap 8, label style 500 13px/18px, radius-sm.
+@mixin button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+/// Small button / icon button / chip-like action: height 28.
+@mixin button-small {
+  @include button;
+  gap: var(--space-1);
+  min-height: var(--size-control-sm);
+  padding: 0 var(--space-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/// Large CTA (auth screens): height 44.
+@mixin button-large {
+  @include button;
+  min-height: var(--size-control-lg);
+  padding: 0 var(--space-4);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/// Square icon-only button, small scale (28 x 28) by default; pass `var(--size-control)` for 36.
+@mixin icon-button($size: var(--size-control-sm)) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: $size;
+  min-width: $size;
+  height: $size;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+/// Menu item (sidenav): height 36, padding 0 12, gap 12, radius-md, nav style 500 15px/20px.
+@mixin nav-item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-control);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+/// Nested menu item (second / third level): small scale, 28px, radius-sm.
+@mixin nav-subitem {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control-sm);
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/// Single-line text field / select: height 36, padding 0 12, body 14px.
+@mixin field {
+  box-sizing: border-box;
+  min-height: var(--size-control);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/// Textarea: same radius and type as a field, vertical padding instead of a fixed height.
+@mixin field-multiline {
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  line-height: 22px;
+}

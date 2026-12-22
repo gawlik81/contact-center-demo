@@ -1,4 +1,5 @@
 @use '../../styles/breakpoints' as bp;
+@use '../../styles/controls' as controls;
 
 :host {
   display: block;
@@ -82,8 +83,7 @@
     border: 1.5px solid var(--border-1);
     border-radius: var(--radius-sm);
     gap: 12px;
-    transition: border-color var(--duration-fast, 120ms)
-      var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+    transition: border-color var(--duration-fast) var(--ease-standard);
 
     &:hover {
       border-color: var(--border-strong);
@@ -130,7 +130,7 @@
   display: inline-flex;
   align-items: center;
   padding: 3px 10px;
-  border-radius: var(--radius-full, 9999px);
+  border-radius: var(--radius-full);
   font-size: 0.75rem;
   font-weight: 500;
   white-space: nowrap;
@@ -232,8 +232,8 @@
   background: var(--bg-surface);
   outline: none;
   transition:
-    border-color var(--duration-normal, 200ms) ease,
-    box-shadow var(--duration-normal, 200ms) ease;
+    border-color var(--duration-normal) ease,
+    box-shadow var(--duration-normal) ease;
 
   &:focus {
     border-color: var(--accent);
@@ -276,21 +276,16 @@
 
 // ── Buttons ────────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 0.5625rem 1.125rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   border: none;
   transition:
-    background var(--duration-fast, 120ms) ease,
-    box-shadow var(--duration-fast, 120ms) ease,
-    opacity var(--duration-fast, 120ms) ease;
-  line-height: 1;
+    background var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
 
   &:focus-visible {
     outline: 2px solid var(--accent);
@@ -325,10 +320,10 @@
 }
 
 .btn-secondary {
+  @include controls.button;
   background: transparent;
   color: var(--accent-text);
   border: 1.5px solid var(--accent);
-  font-size: 0.875rem;
 
   &:hover:not(:disabled) {
     background: var(--accent-soft);
@@ -358,8 +353,7 @@
 }
 
 .btn-sm {
-  padding: 0.3125rem 0.75rem;
-  font-size: 0.8125rem;
+  @include controls.button-small;
 }
 
 // ── Spinner ────────────────────────────────────────────────────────────────────
@@ -402,7 +396,7 @@
   min-width: 240px;
   max-height: 300px;
   overflow-y: auto;
-  background: var(--bg-elevated, #fff);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-1);
   border-radius: 6px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);

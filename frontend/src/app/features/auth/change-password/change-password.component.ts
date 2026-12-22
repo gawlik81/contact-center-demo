@@ -12,6 +12,7 @@ import { Router } from '@angular/router';
 import { merge } from 'rxjs';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { BRAND } from '../../../core/brand';
+import { LogoComponent } from '../../../shared/components/logo/logo.component';
 import { AuthService } from '../../../core/services/auth.service';
 
 /** Cross-field validator: newPassword must equal confirmPassword */
@@ -37,7 +38,7 @@ function computeStrength(password: string): number {
 @Component({
   selector: 'app-change-password',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, TranslocoModule],
+  imports: [ReactiveFormsModule, TranslocoModule, LogoComponent],
   templateUrl: './change-password.component.html',
   styleUrl: './change-password.component.scss',
 })

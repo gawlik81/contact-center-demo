@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 .ivr-list {
   padding: 24px;
 }
@@ -234,14 +236,11 @@
 }
 
 .modal__close {
+  @include controls.icon-button;
   background: none;
   border: none;
   cursor: pointer;
-  padding: 4px;
-  border-radius: 4px;
   color: var(--text-2);
-  display: flex;
-  align-items: center;
 
   &:hover {
     background: var(--bg-subtle);
@@ -271,11 +270,9 @@
 }
 
 .form-control {
+  @include controls.field;
   width: 100%;
-  padding: 8px 12px;
   border: 1px solid var(--border-1);
-  border-radius: 6px;
-  font-size: 0.875rem;
   box-sizing: border-box;
   background: var(--bg-surface);
   color: var(--text-1);
@@ -290,13 +287,9 @@
 // ─── Buttons ──────────────────────────────────────────────────────────────────
 
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 0.875rem;
-  font-weight: 500;
   cursor: pointer;
   border: 1px solid transparent;
   transition:
@@ -357,8 +350,7 @@
 }
 
 .btn-sm {
-  padding: 4px 10px;
-  font-size: 0.8rem;
+  @include controls.button-small;
 }
 
 .sr-only {

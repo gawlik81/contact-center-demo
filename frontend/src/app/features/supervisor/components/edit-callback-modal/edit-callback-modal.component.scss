@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 $ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
 $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
@@ -110,8 +112,8 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
   &__close-btn {
     flex-shrink: 0;
-    width: 32px;
-    height: 32px;
+    width: var(--size-control-sm);
+    height: var(--size-control-sm);
     border: none;
     background: color-mix(in oklch, var(--accent) 12%, transparent);
     border-radius: 8px;
@@ -289,14 +291,11 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &__textarea {
-    padding: 11px 12px;
-    font-size: 0.875rem;
+    @include controls.field-multiline;
     color: var(--text-1);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-md);
     resize: vertical;
     font-family: inherit;
-    line-height: 1.6;
     background: var(--bg-surface);
     transition:
       border-color 180ms $ease-standard,
@@ -350,14 +349,10 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 10px 20px;
-  border-radius: var(--radius-md);
-  font-size: 0.9375rem;
-  font-weight: 500;
   font-family: inherit;
   cursor: pointer;
   border: none;

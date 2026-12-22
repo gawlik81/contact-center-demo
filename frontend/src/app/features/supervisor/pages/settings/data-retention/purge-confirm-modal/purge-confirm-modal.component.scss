@@ -1,3 +1,5 @@
+@use '../../../../../../shared/styles/controls' as controls;
+
 .purge-dialog {
   border: none;
   border-radius: var(--radius-md);
@@ -100,12 +102,10 @@
   }
 
   &__confirm-input {
+    @include controls.field;
     width: 100%;
     box-sizing: border-box;
-    padding: 0.5rem 0.75rem;
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-sm);
-    font-size: 0.9375rem;
     font-family: 'Courier New', Courier, monospace;
     color: var(--text-1);
     background: var(--bg-surface);
@@ -146,20 +146,15 @@
 // ── Buttons ──────────────────────────────────────────────────────────────────
 
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
-  padding: 0.625rem 1.125rem;
   transition:
     background 0.15s ease,
     opacity 0.15s ease;
-  line-height: 1;
 
   &:disabled {
     cursor: not-allowed;

@@ -18,13 +18,14 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AuthService, LoginResponse, NoPendingMfaError } from '../../../core/services/auth.service';
 import { PublicTenantService, PublicTenant } from '../services/public-tenant.service';
 import { BRAND } from '../../../core/brand';
+import { LogoComponent } from '../../../shared/components/logo/logo.component';
 
 type LoginStep = 'email' | 'credentials' | 'mfa';
 
 @Component({
   selector: 'app-login',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, TranslocoModule],
+  imports: [ReactiveFormsModule, TranslocoModule, LogoComponent],
   templateUrl: './login.component.html',
   styleUrl: './login.component.scss',
 })

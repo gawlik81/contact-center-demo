@@ -125,7 +125,7 @@
   }
 
   &--green::before {
-    background: var(--success);
+    background: var(--connected);
   }
 
   &--red::before {
@@ -346,7 +346,7 @@
     transition: width 0.3s ease;
 
     &--low {
-      background: var(--success);
+      background: var(--connected);
     }
 
     &--mid {

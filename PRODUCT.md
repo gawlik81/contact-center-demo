@@ -48,12 +48,15 @@ Wyróżnikiem jest połączenie czterech cech, których konkurenci (Genesys, Fiv
   - **Kampania** to outbound, z agentami przypisanymi bezpośrednio, nie przez kolejkę.
   - Pozostałe pojęcia: **disposition code**, **status agenta**, **sticky agent**, **skill-based routing**.
 - Nagrania rozmów są szyfrowane i automatycznie usuwane po okresie retencji ustawionym per tenant.
-- **Otwarte decyzje:** nazwa produktu, logo i marka nie są ustalone. `ContactCenterFrontend` w `index.html` to nazwa robocza.
+- **Marka (ustalona 2026-12-22):** produkt nazywa się **KMNContactCenter**, producent **KMNSoftware**. Źródłem prawdy dla znaku, palet, tokenów i głosu marki jest design system KMNSoftware (https://claude.ai/artifact/KAceShwi7j2e3gfwwguVuR); w repo odzwierciedla go `DESIGN.md`.
 
 ## Brand Commitments
 
 - Interfejs jest domyślnie po polsku. Architektura i18n (Transloco) obsługuje już `pl`, `en`, `de` i `uk`. Żaden tekst nie może być na sztywno w jednym języku.
-- Produkt nie ma jeszcze nazwy, logo ani ustalonego głosu marki. Nie wolno ich wymyślać jako faktów.
+- Znak: wspólny element „<” rodziny KMN; w KMNContactCenter trzon wygina się w C. Logo nie wolno przekolorowywać, obracać ani cieniować.
+- Dwie palety, nigdy w jednym widoku: **paleta aplikacji** (`logo-stem`, `logo-chevron`, `accent`) we wnętrzu aplikacji, **paleta marki** (`brand-petrol`, `brand-orange`) na ekranie logowania, stronie, w dokumentach i prezentacjach. `brand-orange` nie trafia do wnętrza aplikacji.
+- Głos: po polsku, w drugiej osobie, wielka litera tylko na początku, wersaliki tylko w etykietach sekcji i odznakach, bez emoji i wykrzykników. Pusty stan nazywa brak, a potem mówi, co dalej.
+- Nie wolno wymyślać dowodów marki (klientów, wyników, cytatów) jako faktów.
 
 ## Evidence on Hand
 

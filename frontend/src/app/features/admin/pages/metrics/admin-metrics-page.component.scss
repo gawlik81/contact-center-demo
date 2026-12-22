@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 // ── Page layout ────────────────────────────────────────────────────────────────
 .admin-metrics {
   max-width: 1280px;
@@ -52,7 +54,7 @@
   color: var(--text-2);
 
   &__control {
-    height: 36px;
+    height: var(--size-control);
     padding: 0 0.625rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-control);
@@ -69,15 +71,10 @@
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0 0.875rem;
-  height: 36px;
-  font-size: 0.875rem;
-  font-weight: 500;
   border: none;
-  border-radius: var(--radius-sm);
   cursor: pointer;
   transition:
     background-color 0.15s,
@@ -244,7 +241,7 @@
   }
 
   &--green::before {
-    background: var(--success);
+    background: var(--connected);
   }
 
   &--red::before {
@@ -610,7 +607,7 @@
   flex-shrink: 0;
 
   &--up {
-    background: var(--success);
+    background: var(--connected);
   }
 
   &--down {
@@ -736,7 +733,7 @@
 
     &--active {
       opacity: 1;
-      color: var(--accent);
+      color: var(--on-accent-soft);
     }
 
     &--desc {
@@ -869,7 +866,7 @@
     transition: width 0.3s ease;
 
     &--low {
-      background: var(--success);
+      background: var(--connected);
     }
 
     &--mid {

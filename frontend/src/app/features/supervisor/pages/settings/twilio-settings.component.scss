@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 // ── Page layout ────────────────────────────────────────────────────────────────
 .twilio-settings {
   max-width: 720px;
@@ -105,10 +107,8 @@
 }
 
 .form-input {
-  padding: 0.5rem 0.75rem;
+  @include controls.field;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
   color: var(--text-1);
   background: var(--bg-surface);
   outline: none;
@@ -171,21 +171,16 @@
 
 // ── Buttons ────────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 0.5625rem 1.25rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   border: none;
   transition:
     background 0.15s ease,
     box-shadow 0.15s ease,
     border-color 0.15s ease;
-  line-height: 1;
 
   &:focus-visible {
     outline: 2px solid var(--accent);

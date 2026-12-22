@@ -37,7 +37,7 @@
   }
 
   &__action {
-    min-height: 2rem;
+    min-height: var(--size-control-sm);
     padding: 0.25rem 0.75rem;
     font: inherit;
     font-weight: 600;

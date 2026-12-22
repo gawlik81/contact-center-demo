@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 // "Context from the bot" (FE-190). The parent decides the column width / maximum height; the panel
 // scrolls inside it and never pushes the softphone.
 :host {
@@ -132,13 +134,10 @@
   }
 
   &__retry {
-    padding: 6px 12px;
+    @include controls.button-small;
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-2);
-    font: inherit;
-    font-size: var(--fs-sm);
     font-weight: 500;
     cursor: pointer;
 

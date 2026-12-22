@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -82,8 +84,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -126,14 +128,10 @@
 }
 
 .btn {
-  padding: 0.5625rem 1.25rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
+  @include controls.button;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
   transition:
     background 0.13s ease,
     border-color 0.13s ease,
@@ -324,8 +322,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -352,13 +350,11 @@
 }
 
 .add-select {
+  @include controls.field;
   width: 100%;
-  padding: 0.5rem 0.75rem;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--text-1);
-  font-size: 0.9375rem;
   cursor: pointer;
 
   &:focus {

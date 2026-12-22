@@ -1,3 +1,5 @@
+@use '../../../shared/styles/controls' as controls;
+
 .email-images-bar {
   display: flex;
   flex-wrap: wrap;
@@ -16,13 +18,11 @@
   }
 
   &__button {
-    padding: 0.25rem 0.625rem;
-    font: inherit;
+    @include controls.button-small;
     font-weight: 600;
     color: var(--accent-text);
     background: var(--bg-surface);
     border: 1.5px solid var(--accent);
-    border-radius: var(--radius-sm);
     cursor: pointer;
 
     &:hover {

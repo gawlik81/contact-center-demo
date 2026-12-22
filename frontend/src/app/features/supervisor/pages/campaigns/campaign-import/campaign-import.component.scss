@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 // ── Dialog container ───────────────────────────────────────────────────────
 .import-dialog {
   width: 720px;
@@ -34,15 +36,11 @@
 }
 
 .btn-close {
+  @include controls.icon-button;
   background: transparent;
   border: none;
   cursor: pointer;
   color: var(--text-2);
-  padding: 0.25rem;
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   transition:
     color 0.15s ease,
     background 0.15s ease;
@@ -127,7 +125,7 @@
     transition: background 0.2s ease;
 
     &--done {
-      background: var(--success);
+      background: var(--connected);
     }
   }
 }
@@ -458,11 +456,9 @@
 }
 
 .field-select {
+  @include controls.field;
   width: 100%;
-  padding: 0.4375rem 0.75rem;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
   color: var(--text-1);
   background: var(--bg-surface);
   cursor: pointer;
@@ -650,22 +646,17 @@
 
 // ── Buttons ────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   transition:
     background 0.15s ease,
     color 0.15s ease,
     opacity 0.15s ease;
   text-decoration: none;
-  line-height: 1;
-  padding: 0.625rem 1.125rem;
 
   &:disabled {
     cursor: not-allowed;
@@ -699,10 +690,9 @@
 }
 
 .btn-link {
+  @include controls.button-small;
   background: transparent;
   color: var(--accent-text);
-  font-size: 0.875rem;
-  padding: 0.25rem 0.5rem;
 
   &:hover:not(:disabled) {
     text-decoration: underline;

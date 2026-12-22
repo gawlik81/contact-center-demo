@@ -63,7 +63,7 @@ export function buildEmailSrcdoc(
   * { box-sizing: border-box; }
   body { margin: 0; padding: 8px 12px; font-family: sans-serif; font-size: 14px; line-height: 1.5; color: #1e293b; word-break: break-word; }
   img { max-width: 100%; height: auto; }
-  a { color: #1a56db; }
+  a { color: #0c54a0; }
   blockquote { border-left: 3px solid #cbd5e1; margin: 0; padding-left: 1em; color: #64748b; }
 </style>
 </head><body>${content}</body></html>`;

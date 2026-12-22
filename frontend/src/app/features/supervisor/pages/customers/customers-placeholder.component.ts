@@ -14,7 +14,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
     .placeholder-page {
       padding: 2rem;
       text-align: center;
-      color: #666;
+      color: var(--text-muted);
     }
   `,
 })

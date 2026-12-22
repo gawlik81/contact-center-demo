@@ -1,10 +1,12 @@
+@use '../../../../shared/styles/controls' as controls;
+
 // ===== Customer Panel =====
 
 .cp {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg-elevated, #fff);
+  background: var(--bg-elevated);
   overflow-y: auto;
 
   // ── Empty ──────────────────────────────────────────────
@@ -20,8 +22,8 @@
     width: 4rem;
     height: 4rem;
     border-radius: 18px;
-    background: var(--bg-subtle, #f1f5f9);
-    color: var(--text-muted, #94a3b8);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -30,19 +32,19 @@
   &__empty-icon {
     width: 1.625rem;
     height: 1.625rem;
-    color: var(--text-muted, #94a3b8);
+    color: var(--text-muted);
   }
 
   &__empty-title {
     font-size: 0.9375rem;
     font-weight: 600;
-    color: var(--text-1, #1e293b);
+    color: var(--text-1);
     margin: 0;
   }
 
   &__empty-text {
     font-size: 0.8125rem;
-    color: var(--text-3, #64748b);
+    color: var(--text-3);
     margin: 0;
     max-width: 220px;
     line-height: 1.5;
@@ -60,40 +62,37 @@
   &__unknown-icon {
     width: 3rem;
     height: 3rem;
-    color: var(--warning, #f59e0b);
+    color: var(--warning);
     margin-bottom: 0.25rem;
   }
 
   &__unknown-title {
     font-size: 1rem;
     font-weight: 700;
-    color: var(--text-1, #1e293b);
+    color: var(--text-1);
     margin: 0;
   }
 
   &__unknown-phone {
     font-size: 0.9375rem;
-    color: var(--text-2, #475569);
+    color: var(--text-2);
     margin: 0;
     font-variant-numeric: tabular-nums;
   }
 
   &__unknown-desc {
     font-size: 0.8125rem;
-    color: var(--text-muted, #94a3b8);
+    color: var(--text-muted);
     margin: 0 0 0.75rem;
   }
 
   &__cta-btn {
+    @include controls.button;
     display: inline-flex;
     align-items: center;
-    gap: 0.375rem;
-    padding: 0.5rem 1.25rem;
-    background: var(--accent, #1565c0);
-    color: var(--accent-fg, #fff);
+    background: var(--accent);
+    color: var(--accent-fg);
     border: none;
-    border-radius: var(--radius-md, 10px);
-    font-size: 0.875rem;
     font-weight: 600;
     cursor: pointer;
     transition: opacity 150ms;
@@ -109,7 +108,7 @@
     }
 
     &:focus-visible {
-      outline: 2px solid var(--accent, #1a56db);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
   }
@@ -159,8 +158,8 @@
   &__avatar {
     width: 2.75rem;
     height: 2.75rem;
-    border-radius: var(--radius-md, 12px);
-    background: linear-gradient(135deg, var(--violet, #8b5cf6) 0%, var(--accent, #3b82f6) 100%);
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, var(--violet) 0%, var(--accent) 100%);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -180,7 +179,7 @@
   &__customer-name {
     font-size: 1rem;
     font-weight: 700;
-    color: var(--text-1, #1e293b);
+    color: var(--text-1);
     margin: 0 0 0.375rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -192,7 +191,7 @@
     align-items: center;
     gap: 0.375rem;
     font-size: 0.8125rem;
-    color: var(--text-2, #64748b);
+    color: var(--text-2);
     margin: 0 0 0.25rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -202,21 +201,18 @@
       width: 0.875rem;
       height: 0.875rem;
       flex-shrink: 0;
-      color: var(--text-muted, #94a3b8);
+      color: var(--text-muted);
     }
   }
 
   // ── Profile link ───────────────────────────────────────
   &__profile-link {
+    @include controls.button-small;
     display: inline-flex;
     align-items: center;
-    gap: 0.375rem;
-    padding: 0.375rem 0.75rem;
-    background: var(--accent-soft, #f0f9ff);
-    color: var(--accent-text, #0284c7);
+    background: var(--accent-soft);
+    color: var(--accent-text);
     border: 1px solid oklch(85% 0.06 255);
-    border-radius: var(--radius-sm, 6px);
-    font-size: 0.8125rem;
     font-weight: 600;
     cursor: pointer;
     transition: background 150ms;
@@ -231,12 +227,12 @@
     }
 
     &:hover {
-      background: var(--accent-soft, #e0f2fe);
+      background: var(--accent-soft);
       filter: brightness(0.96);
     }
 
     &:focus-visible {
-      outline: 2px solid var(--accent, #0284c7);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
   }
@@ -244,7 +240,7 @@
   // ── Divider ────────────────────────────────────────────
   &__divider {
     height: 1px;
-    background: var(--border-1, #e2e8f0);
+    background: var(--border-1);
     margin-bottom: 0.875rem;
   }
 
@@ -252,7 +248,7 @@
   &__history-title {
     font-size: var(--fs-2xs);
     font-weight: 700;
-    color: var(--text-muted, #94a3b8);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.07em;
     margin: 0 0 0.625rem;
@@ -260,7 +256,7 @@
 
   &__history-empty {
     font-size: 0.8125rem;
-    color: var(--text-muted, #94a3b8);
+    color: var(--text-muted);
     text-align: center;
     padding: 1rem 0;
     margin: 0;
@@ -280,13 +276,13 @@
     align-items: flex-start;
     gap: 0.625rem;
     padding: 8px 10px;
-    background: var(--bg-subtle, #f8fafc);
-    border: 1px solid var(--border-1, #e2e8f0);
-    border-radius: var(--radius-md, 10px);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-md);
     transition: background 150ms;
 
     &:hover {
-      background: var(--bg-app, #f1f5f9);
+      background: var(--bg-app);
     }
   }
 
@@ -299,21 +295,21 @@
     height: 24px;
     border-radius: 6px;
     border: 1px solid var(--border-control);
-    background: var(--bg-elevated, #fff);
-    color: var(--text-muted, #94a3b8);
+    background: var(--bg-elevated);
+    color: var(--text-muted);
     cursor: pointer;
     transition: all 140ms;
     margin-left: auto;
     align-self: center;
 
     &:hover {
-      background: var(--accent-soft, #dbeafe);
-      border-color: var(--accent, #0284c7);
-      color: var(--accent-text, #1d4ed8);
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
 
     &:focus-visible {
-      outline: 2px solid var(--accent, #0284c7);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
@@ -326,7 +322,7 @@
   &__history-channel {
     width: 1.875rem;
     height: 1.875rem;
-    border-radius: var(--radius-sm, 6px);
+    border-radius: var(--radius-sm);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -338,18 +334,18 @@
     }
 
     &--phone {
-      background: var(--accent-soft, #dbeafe);
-      color: var(--accent-text, #1d4ed8);
+      background: var(--accent-soft);
+      color: var(--accent-text);
     }
 
     &--email {
-      background: var(--violet-soft, #f3e8ff);
-      color: var(--violet-text, #7e22ce);
+      background: var(--violet-soft);
+      color: var(--violet-text);
     }
 
     &--social {
-      background: var(--warning-soft, #fef3c7);
-      color: var(--warning-text, #b45309);
+      background: var(--warning-soft);
+      color: var(--warning-text);
     }
 
     // Unknown channel: neutral on purpose (L 94.5/42 light, 22/80 dark: well above 3:1).
@@ -370,7 +366,7 @@
   &__history-disposition {
     font-size: 0.8125rem;
     font-weight: 600;
-    color: var(--text-1, #1e293b);
+    color: var(--text-1);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -378,13 +374,13 @@
 
   &__history-date {
     font-size: 0.75rem;
-    color: var(--text-2, #64748b);
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
 
   &__history-agent {
     font-size: 0.75rem;
-    color: var(--text-2, #64748b);
+    color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -415,7 +411,7 @@
     border: none;
     padding: 0;
     font-size: 0.7rem;
-    color: var(--accent);
+    color: var(--on-accent-soft);
     cursor: pointer;
     margin-top: 2px;
 
@@ -449,8 +445,8 @@
     align-items: center;
     gap: 0.625rem;
     padding: 0.5rem 0.625rem;
-    border-radius: var(--radius-sm, 6px);
-    background: var(--bg-subtle, #f8fafc);
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
   }
 }
 
@@ -467,7 +463,7 @@
 }
 
 .skeleton {
-  background: var(--border-2, #e2e8f0);
+  background: var(--border-2);
   border-radius: 4px;
   animation: skeleton-pulse 1.5s ease-in-out infinite;
 
@@ -481,7 +477,7 @@
   &--icon {
     width: 1.875rem;
     height: 1.875rem;
-    border-radius: var(--radius-sm, 6px);
+    border-radius: var(--radius-sm);
     flex-shrink: 0;
   }
 

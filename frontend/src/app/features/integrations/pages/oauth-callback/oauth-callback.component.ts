@@ -57,14 +57,14 @@ type CallbackState = 'processing' | 'success' | 'error';
         display: flex;
         align-items: center;
         justify-content: center;
-        background: #f9fafb;
+        background: var(--bg-app);
         padding: 1rem;
       }
 
       .callback-card {
-        background: #fff;
+        background: var(--bg-surface);
         border-radius: 16px;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+        box-shadow: var(--shadow-lg);
         padding: 2.5rem 2rem;
         text-align: center;
         max-width: 380px;
@@ -91,34 +91,34 @@ type CallbackState = 'processing' | 'success' | 'error';
           }
 
           &--success {
-            background: #d1fae5;
-            color: #059669;
+            background: var(--success-soft);
+            color: var(--success);
           }
 
           &--error {
-            background: #fee2e2;
-            color: #dc2626;
+            background: var(--danger-soft);
+            color: var(--danger-text);
           }
         }
 
         &__message {
           font-size: 1rem;
-          color: #111827;
+          color: var(--text-strong);
           margin: 0 0 0.5rem;
           line-height: 1.5;
 
           &--success {
-            color: #065f46;
+            color: var(--success);
           }
 
           &--error {
-            color: #991b1b;
+            color: var(--danger-text);
           }
         }
 
         &__hint {
           font-size: 0.8125rem;
-          color: #9ca3af;
+          color: var(--text-muted);
           margin: 0;
         }
       }
@@ -127,8 +127,8 @@ type CallbackState = 'processing' | 'success' | 'error';
         display: inline-block;
         width: 40px;
         height: 40px;
-        border: 3px solid #e5e7eb;
-        border-top-color: #2563eb;
+        border: 3px solid var(--border-subtle);
+        border-top-color: var(--accent);
         border-radius: 50%;
         animation: spin 0.8s linear infinite;
       }

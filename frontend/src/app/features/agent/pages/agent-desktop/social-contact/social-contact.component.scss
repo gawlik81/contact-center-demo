@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 // ===== Design tokens (theme-aware, from styles.scss) =====
 
 $surface: var(--bg-surface);
@@ -124,20 +126,17 @@ $focus-ring: color-mix(in oklch, var(--accent) 28%, transparent);
 // ===== Load more button =====
 
 .load-more-btn {
+  @include controls.button-small;
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0.3125rem 1rem;
   border: 1px solid $border-control;
-  border-radius: 6px;
   background: $surface;
   cursor: pointer;
-  font-size: 0.8125rem;
   color: $text-secondary;
   transition:
-    background var(--duration-fast, 120ms),
-    border-color var(--duration-fast, 120ms),
-    box-shadow var(--duration-fast, 120ms);
+    background var(--duration-fast),
+    border-color var(--duration-fast),
+    box-shadow var(--duration-fast);
 
   svg {
     width: 0.9375rem;
@@ -353,19 +352,16 @@ $focus-ring: color-mix(in oklch, var(--accent) 28%, transparent);
   }
 
   &__textarea {
+    @include controls.field-multiline;
     flex: 1;
     resize: none;
-    padding: 0.5625rem 0.875rem;
     border: 1px solid $border-control;
-    border-radius: 10px;
-    font-size: 0.9375rem;
     font-family: inherit;
     color: $text-primary;
     background: $surface;
-    line-height: 1.5;
     transition:
-      border-color var(--duration-fast, 120ms),
-      box-shadow var(--duration-fast, 120ms);
+      border-color var(--duration-fast),
+      box-shadow var(--duration-fast);
 
     &::placeholder {
       color: $text-muted;
@@ -390,21 +386,16 @@ $focus-ring: color-mix(in oklch, var(--accent) 28%, transparent);
 // ===== Send button =====
 
 .send-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  @include controls.icon-button(var(--size-control));
   border: none;
-  border-radius: 50%;
   background: $brand;
   color: $on-brand;
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    background var(--duration-fast, 120ms),
-    transform var(--duration-fast, 120ms),
-    box-shadow var(--duration-fast, 120ms);
+    background var(--duration-fast),
+    transform var(--duration-fast),
+    box-shadow var(--duration-fast);
 
   svg {
     width: 1.125rem;

@@ -1,3 +1,5 @@
+@use '../../../shared/styles/controls' as controls;
+
 .account-security {
   max-width: 44rem;
 
@@ -208,13 +210,11 @@
 }
 
 .code-input {
-  padding: 0.625rem 0.875rem;
+  @include controls.field;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
   background: var(--bg-input);
   color: var(--text-1);
   font-family: var(--font-mono);
-  font-size: 1.25rem;
   letter-spacing: 0.3em;
   font-variant-numeric: tabular-nums;
 
@@ -240,16 +240,12 @@
 }
 
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
   border: 1.5px solid transparent;
-  border-radius: var(--radius-sm);
   font-family: inherit;
-  font-size: 0.9375rem;
-  font-weight: 500;
-  line-height: 1;
   cursor: pointer;
   text-decoration: none;
   transition:
@@ -274,7 +270,7 @@
 }
 
 .btn-primary {
-  padding: 0.625rem 1.125rem;
+  @include controls.button;
   background: var(--accent);
   color: var(--accent-fg);
   border-color: var(--accent);
@@ -285,7 +281,7 @@
 }
 
 .btn-secondary {
-  padding: 0.625rem 1.125rem;
+  @include controls.button;
   background: var(--bg-surface);
   color: var(--accent-text);
   border-color: var(--border-control);

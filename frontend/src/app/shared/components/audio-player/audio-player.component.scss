@@ -1,10 +1,10 @@
-$bg: #1e293b;
-$bg-track: #334155;
-$bg-fill: #3b82f6;
-$text: #f1f5f9;
-$text-muted: #94a3b8;
-$btn-hover: #2563eb;
-$error: #ef4444;
+$bg: var(--surface-muted);
+$bg-track: var(--border-dashed);
+$bg-fill: var(--accent);
+$text: var(--text-strong);
+$text-muted: var(--text-muted);
+$btn-hover: var(--on-accent-soft);
+$error: var(--danger-text);
 $radius: 10px;
 
 .audio-player {
@@ -35,7 +35,7 @@ $radius: 10px;
     border-radius: 50%;
     border: none;
     background: $bg-fill;
-    color: #fff;
+    color: var(--on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -121,7 +121,7 @@ $radius: 10px;
     &:focus-visible {
       // Visible focus on track
       ~ .audio-player__track-fill {
-        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5);
+        box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 50%, transparent);
       }
     }
   }
@@ -131,8 +131,8 @@ $radius: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: var(--size-control);
+    height: var(--size-control);
     border-radius: 6px;
     color: $text-muted;
     text-decoration: none;
@@ -142,7 +142,7 @@ $radius: 10px;
 
     &:hover {
       color: $text;
-      background: rgba(255, 255, 255, 0.08);
+      background: var(--surface-sunken);
     }
 
     &:focus-visible {

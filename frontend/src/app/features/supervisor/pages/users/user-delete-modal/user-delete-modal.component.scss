@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 .delete-dialog {
   border: none;
   border-radius: var(--radius-md);
@@ -80,19 +82,15 @@
 }
 
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.5625rem 1.125rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   border: none;
   transition:
     background 0.15s ease,
     box-shadow 0.15s ease;
-  line-height: 1;
 
   &:focus-visible {
     outline: 2px solid var(--accent);

@@ -1,4 +1,5 @@
 @use '../../../../shared/styles/focus' as *;
+@use '../../../../shared/styles/controls' as controls;
 $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
 // ── Dialog shell ──────────────────────────────────────────────────────────────
@@ -75,8 +76,8 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
   &__close-btn {
     flex-shrink: 0;
-    width: 32px;
-    height: 32px;
+    width: var(--size-control-sm);
+    height: var(--size-control-sm);
     border: none;
     background: transparent;
     border-radius: 8px;
@@ -247,12 +248,10 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &__input {
-    padding: 11px 12px;
-    font-size: 0.9375rem;
+    @include controls.field;
     color: var(--text-1);
     background: var(--bg-input);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-md);
     font-family: inherit;
     width: 100%;
     transition:
@@ -272,13 +271,11 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &__select {
-    padding: 11px 12px;
+    @include controls.field;
     padding-right: 2rem;
-    font-size: 0.9375rem;
     color: var(--text-1);
     background: var(--bg-input);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-md);
     font-family: inherit;
     width: 100%;
     appearance: none;
@@ -299,14 +296,11 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &__textarea {
-    padding: 11px 12px;
-    font-size: 0.875rem;
+    @include controls.field-multiline;
     color: var(--text-1);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-md);
     resize: vertical;
     font-family: inherit;
-    line-height: 1.6;
     background: var(--bg-input);
     transition:
       border-color 180ms $ease-standard,
@@ -403,14 +397,10 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 10px 20px;
-  border-radius: var(--radius-md);
-  font-size: 0.9375rem;
-  font-weight: 500;
   font-family: inherit;
   cursor: pointer;
   border: none;
@@ -597,17 +587,15 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &__trigger {
+    @include controls.field;
     width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
     border: 1.5px solid var(--border-control);
     background: var(--bg-input);
     color: var(--text-1);
-    font-size: 13px;
     font-family: inherit;
     cursor: pointer;
     transition:

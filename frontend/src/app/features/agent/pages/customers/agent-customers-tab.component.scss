@@ -1,4 +1,5 @@
 @use '../../../../shared/styles/breakpoints' as bp;
+@use '../../../../shared/styles/controls' as controls;
 
 // ===== Host =====
 :host {
@@ -62,13 +63,12 @@
   }
 
   &__input {
+    @include controls.field;
+    padding: 0 2.5rem 0 2.5rem;
     width: 100%;
-    padding: 0.625rem 2.5rem 0.625rem 2.5rem;
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-md);
-    font-size: 0.9375rem;
     color: var(--text-1);
-    background: var(--bg-input, var(--bg-surface));
+    background: var(--bg-input);
     transition: border-color 120ms ease;
     outline: none;
 
@@ -358,8 +358,8 @@
 }
 
 .customer-drawer__close {
-  width: 2rem;
-  height: 2rem;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
   border: none;
   background: transparent;
   border-radius: 6px;
@@ -419,14 +419,11 @@
 }
 
 .drawer-action-btn {
+  @include controls.button;
   width: 100%;
-  padding: 0.625rem 1rem;
   background: var(--accent);
   color: var(--accent-fg);
   border: none;
-  border-radius: var(--radius-md);
-  font-size: 0.9375rem;
-  font-weight: 600;
   cursor: pointer;
   transition: opacity 120ms ease;
 
@@ -475,7 +472,7 @@
   }
 
   &__phone {
-    font-size: 0.8125rem;
+    @include controls.button;
     font-weight: 400;
     opacity: 0.85;
     margin-left: auto;
@@ -532,13 +529,13 @@
 
 .drawer-contact-disposition {
   font-size: 12px;
-  color: var(--text-secondary, #666);
+  color: var(--text-muted);
   font-style: italic;
 }
 
 .drawer-contact-note {
   font-size: 12px;
-  color: var(--text-secondary, #666);
+  color: var(--text-muted);
   margin-top: 4px;
   max-height: 60px;
   overflow: hidden;
@@ -547,22 +544,19 @@
 
 .drawer-section__value--muted {
   font-size: 12px;
-  color: var(--text-secondary, #666);
+  color: var(--text-muted);
   margin: 0;
 }
 
 .drawer-contact-details-btn {
+  @include controls.button-small;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   margin-top: 8px;
-  padding: 4px 0;
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 12px;
-  color: var(--accent);
-  font-weight: 500;
+  color: var(--on-accent-soft);
 
   &:hover {
     text-decoration: underline;

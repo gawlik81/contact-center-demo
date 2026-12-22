@@ -15,35 +15,32 @@ body {
 }
 
 // ── Legacy CSS Custom Properties (Design Tokens) ──────────────────────────────
+// Theme-independent values only. Legacy colour aliases (--color-*) live in the theme-aware alias
+// block further down so they follow [data-theme].
 :root {
-  // Brand colors
-  --color-brand: #1565c0;
-  --color-brand-dark: #0d47a1;
-  --color-brand-light: #e3f2fd;
-  --color-brand-600: #1a56db;
+  // Fixed brand palette (KMNSoftware design system). Never used inside the app UI: the login
+  // screen and documents only. brand-orange must not appear next to agent statuses.
+  --brand-petrol: #0c2a36;
+  --brand-orange: #f25c05;
 
-  // Semantic colors
-  --color-success: #2e7d32;
-  --color-success-bg: #e8f5e9;
-  --color-warning: #e65100;
-  --color-warning-bg: #fff3e0;
-  --color-danger: #c62828;
-  --color-danger-bg: #ffebee;
+  // Spacing, radius and size scale (design system). Names mirror tokens.json.
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-full: 999px;
+  --size-control: 36px;
+  --size-control-sm: 28px; // dense lists, pagination, icon buttons (see shared/styles/_controls.scss)
+  --size-control-lg: 44px; // auth-screen CTA only
+  --size-icon: 16px;
+  --size-tile: 32px;
+  --size-header: 64px;
 
-  // Text
-  --color-text-primary: oklch(24% 0.012 250);
-  --color-text-secondary: oklch(42% 0.012 250);
-  --color-text-muted: oklch(51% 0.012 250);
-
-  // Surface
-  --color-surface: #ffffff;
-  --color-surface-2: #f8fafc;
-  --color-surface-3: #f1f5f9;
-  --color-border: #e2e8f0;
-  --color-border-focus: var(--color-brand-600);
-
-  // Radius (legacy)
-  --radius-full: 9999px;
+  // Typography families. UI face is Geist (owner decision), logotype is drawn as SVG outlines.
+  --font-ui: 'Geist', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
 
   // Transitions
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
@@ -61,8 +58,6 @@ body {
   --fs-2xs: 0.6875rem; // 11px
   --fs-xs: 0.75rem; // 12px
   --fs-sm: 0.8125rem; // 13px
-  // Numeric / measured values (timers, counters).
-  --font-mono: 'Geist Mono', ui-monospace, monospace;
 
   // Chrome heights (FE-123). One place so the shell, the sidenav and the agent desktop agree.
   // Normal: navbar 64 + toolbar 48 + tab bar 44 = 156px. Compact (<= 720px tall viewport,
@@ -110,42 +105,50 @@ html.has-acw-banner {
   }
 }
 
-// ── New Design System Tokens (oklch) ─────────────────────────────────────────
+// ── Design system tokens (KMNSoftware, tokens.json) ──────────────────────────
 :root,
 [data-theme='light'] {
   color-scheme: light;
-  --bg-app: oklch(98% 0.004 80);
-  --bg-sidebar: oklch(96% 0.004 80);
-  --bg-surface: oklch(100% 0 0);
-  --bg-elevated: oklch(99% 0.004 80);
-  --bg-subtle: oklch(94.5% 0.005 80);
-  --bg-input: oklch(98% 0.004 80);
+  // Design system surfaces (KMNSoftware tokens.json)
+  --surface-page: #faf8f5;
+  --surface-raised: #fdfbf9;
+  --surface-toolbar: #ffffff;
+  --surface-sunken: #f3f1ef;
+  --surface-muted: #eeece9;
 
-  --text-1: oklch(24% 0.012 250);
-  --text-2: oklch(42% 0.012 250);
-  --text-3: oklch(47% 0.012 250);
-  --text-muted: oklch(51% 0.012 250);
+  --text-strong: #1b2025;
+  --text-default: #484e54;
+  --text-muted: #61676d;
+  --icon-faint: #c0bdb8;
 
-  --border-1: oklch(91% 0.005 80);
-  --border-2: oklch(87% 0.005 80);
-  --border-strong: oklch(80% 0.008 80);
-  // Control outline (input/select/checkbox): >= 3:1 vs every surface (WCAG 1.4.11)
-  --border-control: oklch(60% 0.008 250);
-  // Control outline on hover / focus-within: darker than rest state, contrast >= --border-control
-  --border-control-hover: oklch(48% 0.01 250);
+  --border-subtle: #e3e1de;
+  --border-dashed: #d6d4d1;
+  --border-control: #7d8185;
+  // App-specific: control outline on hover / focus-within, darker than rest state.
+  --border-control-hover: #565b60;
 
-  --accent: oklch(55% 0.13 255);
-  --accent-soft: oklch(94% 0.025 255);
-  --accent-text: oklch(45% 0.14 255);
-  --on-accent: oklch(100% 0 0);
+  --accent: #3772bb;
+  --on-accent: #ffffff;
+  --accent-soft: #e0ecfc;
+  --on-accent-soft: #0c54a0;
+
+  --success: #005f2e;
+  --success-soft: #dcf2e3;
+  --connected: #4b9971;
+  --time: #5740a1;
+  --time-soft: #eeecff;
+  --neutral-soft: #e8ebef;
+
+  --logo-stem: #1b2025;
+  --logo-chevron: var(--accent);
+  --logo-brand-stem: #0c2a36;
+  --logo-brand-tile: #0c2a36;
+
+  // Status colours: success, warning and danger are design system tokens (same OKLCH values as
+  // the app used before the rebranding).
   --on-danger: oklch(100% 0 0);
-  --on-success: oklch(100% 0 0);
+  --on-success: #ffffff;
   --on-warning: oklch(22% 0.02 250);
-  --accent-fg: var(--on-accent);
-
-  --success: oklch(52% 0.12 155);
-  --success-soft: oklch(94% 0.03 155);
-  --success-text: oklch(42% 0.12 155);
 
   --warning: oklch(70% 0.13 70);
   --warning-soft: oklch(95% 0.04 75);
@@ -155,14 +158,6 @@ html.has-acw-banner {
   --danger-soft: oklch(95% 0.025 25);
   --danger-text: oklch(48% 0.18 25);
 
-  --violet: oklch(58% 0.14 290);
-  --violet-soft: oklch(95% 0.025 290);
-  --violet-text: oklch(45% 0.15 290);
-
-  --neutral: oklch(60% 0.012 250);
-  --neutral-soft: oklch(94% 0.006 250);
-  --neutral-text: oklch(40% 0.012 250);
-
   --shadow-sm: 0 1px 2px oklch(20% 0.02 250 / 0.04), 0 1px 1px oklch(20% 0.02 250 / 0.03);
   --shadow-md: 0 2px 6px oklch(20% 0.02 250 / 0.05), 0 4px 12px oklch(20% 0.02 250 / 0.04);
   --shadow-lg: 0 8px 24px oklch(20% 0.02 250 / 0.08), 0 2px 6px oklch(20% 0.02 250 / 0.04);
@@ -170,42 +165,52 @@ html.has-acw-banner {
 
   --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-lg: 16px;
   --radius-xl: 18px;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg-app: oklch(18% 0.012 250);
-  --bg-sidebar: oklch(16% 0.012 250);
-  --bg-surface: oklch(21% 0.012 250);
-  --bg-elevated: oklch(24% 0.012 250);
-  --bg-subtle: oklch(22% 0.012 250);
-  --bg-input: oklch(23% 0.012 250);
+  // Design system surfaces (KMNSoftware tokens.json)
+  --surface-page: #0e1217;
+  --surface-raised: #1b2025;
+  --surface-toolbar: #14191e;
+  --surface-sunken: #090e12;
+  --surface-muted: #161b20;
 
-  --text-1: oklch(92% 0.008 250);
-  --text-2: oklch(80% 0.008 250);
-  --text-3: oklch(74% 0.008 250);
-  --text-muted: oklch(68% 0.008 250);
+  --text-strong: #e1e5ea;
+  --text-default: #babec3;
+  --text-muted: #95999d;
+  --icon-faint: #43484e;
 
-  --border-1: oklch(28% 0.012 250);
-  --border-2: oklch(33% 0.012 250);
-  --border-strong: oklch(40% 0.012 250);
-  --border-control: oklch(54% 0.012 250);
-  --border-control-hover: oklch(68% 0.012 250);
+  --border-subtle: #25292f;
+  --border-dashed: #31363b;
+  --border-control: #6a6f76;
+  // App-specific: control outline on hover / focus-within, darker than rest state.
+  --border-control-hover: #8e9399;
 
-  --accent: oklch(70% 0.13 255);
-  --accent-soft: oklch(30% 0.07 255);
-  --accent-text: oklch(82% 0.1 255);
-  --on-accent: oklch(15% 0.02 250);
+  --accent: #64a1ee;
+  --on-accent: #0e1217;
+  --accent-soft: #132e50;
+  --on-accent-soft: #98c7ff;
+
+  --success: #88d1a2;
+  --success-soft: #09311b;
+  --connected: #499167;
+  --time: #c3b9ff;
+  --time-soft: #2e274e;
+  --neutral-soft: #25292f;
+
+  --logo-stem: #e1e5ea;
+  --logo-chevron: var(--accent);
+  --logo-brand-stem: #ffffff;
+  --logo-brand-tile: #14414f;
+
+  // Status colours: success, warning and danger are design system tokens (same OKLCH values as
+  // the app used before the rebranding).
   --on-danger: oklch(15% 0.02 250);
-  --on-success: oklch(15% 0.02 250);
+  --on-success: #0e1217;
   --on-warning: oklch(15% 0.02 250);
-  --accent-fg: var(--on-accent);
-
-  --success: oklch(70% 0.12 155);
-  --success-soft: oklch(28% 0.06 155);
-  --success-text: oklch(80% 0.1 155);
 
   --warning: oklch(78% 0.13 70);
   --warning-soft: oklch(32% 0.06 70);
@@ -215,14 +220,6 @@ html.has-acw-banner {
   --danger-soft: oklch(30% 0.08 25);
   --danger-text: oklch(80% 0.13 25);
 
-  --violet: oklch(72% 0.13 290);
-  --violet-soft: oklch(30% 0.07 290);
-  --violet-text: oklch(82% 0.1 290);
-
-  --neutral: oklch(60% 0.012 250);
-  --neutral-soft: oklch(28% 0.012 250);
-  --neutral-text: oklch(80% 0.012 250);
-
   --shadow-sm: 0 1px 2px oklch(0% 0 0 / 0.3);
   --shadow-md: 0 2px 6px oklch(0% 0 0 / 0.35), 0 4px 12px oklch(0% 0 0 / 0.25);
   --shadow-lg: 0 8px 24px oklch(0% 0 0 / 0.4), 0 2px 6px oklch(0% 0 0 / 0.25);
@@ -230,29 +227,74 @@ html.has-acw-banner {
 
   --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-lg: 16px;
   --radius-xl: 18px;
+}
 
-  // Legacy overrides for dark mode compatibility
-  --color-surface: oklch(21% 0.012 250);
-  --color-surface-2: oklch(18% 0.012 250);
-  --color-surface-3: oklch(22% 0.012 250);
-  --color-border: oklch(28% 0.012 250);
-  --color-text-primary: oklch(92% 0.008 250);
-  --color-text-secondary: oklch(80% 0.008 250);
-  --color-text-muted: oklch(68% 0.008 250);
+// ── Aliases: pre-rebranding names mapped onto design system tokens ────────────
+// Declared on every theme selector so var() resolves against the right theme. New code should
+// use the design system names (--surface-*, --text-strong/default/muted, --border-subtle ...).
+:root,
+[data-theme='light'],
+[data-theme='dark'] {
+  --bg-app: var(--surface-page);
+  --bg-sidebar: var(--surface-sunken);
+  --bg-surface: var(--surface-toolbar);
+  --bg-elevated: var(--surface-raised);
+  --bg-subtle: var(--surface-muted);
+  --bg-input: var(--surface-raised);
+
+  --text-1: var(--text-strong);
+  --text-2: var(--text-default);
+  --text-3: var(--text-muted);
+
+  --border-1: var(--border-subtle);
+  --border-2: var(--border-dashed);
+  --border-strong: var(--icon-faint);
+
+  --accent-text: var(--on-accent-soft);
+  --accent-fg: var(--on-accent);
+
+  --success-text: var(--success);
+
+  --violet: var(--time);
+  --violet-soft: var(--time-soft);
+  --violet-text: var(--time);
+
+  --neutral: var(--text-muted);
+  --neutral-text: var(--text-default);
+
+  // Legacy --color-* family
+  --color-brand: var(--accent);
+  --color-brand-dark: var(--on-accent-soft);
+  --color-brand-light: var(--accent-soft);
+  --color-brand-600: var(--accent);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-soft);
+  --color-warning: var(--warning-text);
+  --color-warning-bg: var(--warning-soft);
+  --color-danger: var(--danger-text);
+  --color-danger-bg: var(--danger-soft);
+  --color-text-primary: var(--text-strong);
+  --color-text-secondary: var(--text-default);
+  --color-text-muted: var(--text-muted);
+  --color-surface: var(--surface-toolbar);
+  --color-surface-2: var(--surface-page);
+  --color-surface-3: var(--surface-muted);
+  --color-border: var(--border-subtle);
+  --color-border-focus: var(--accent);
 }
 
 // ── Global animations ─────────────────────────────────────────────────────────
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 oklch(58% 0.13 255 / 0.55);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
   }
   70% {
-    box-shadow: 0 0 0 18px oklch(58% 0.13 255 / 0);
+    box-shadow: 0 0 0 18px color-mix(in srgb, var(--accent) 0%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 0 oklch(58% 0.13 255 / 0);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
   }
 }
 
@@ -279,13 +321,9 @@ html.has-acw-banner {
 
 // ── Body ──────────────────────────────────────────────────────────────────────
 body {
-  font-family:
-    'Geist',
-    system-ui,
-    -apple-system,
-    sans-serif;
-  background: var(--bg-app);
-  color: var(--text-1);
+  font-family: var(--font-ui);
+  background: var(--surface-page);
+  color: var(--text-strong);
   font-size: 14px;
   line-height: 1.45;
   letter-spacing: -0.005em;
@@ -303,7 +341,7 @@ input,
 textarea {
   color-scheme: inherit;
   background: var(--bg-input);
-  color: var(--text-1);
+  color: var(--text-strong);
   border-color: var(--border-control);
 }
 
@@ -342,7 +380,8 @@ select {
 
 // ── Global focus visible ──────────────────────────────────────────────────────
 :focus-visible {
-  outline: 2px solid var(--accent, #1a56db);
-  outline-offset: 3px;
-  border-radius: 4px;
+  // Design system: solid 2px accent ring, offset 2px.
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  // No border-radius here: the outline follows the element's own radius.
 }

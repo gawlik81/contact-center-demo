@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 // ── Page layout ────────────────────────────────────────────────────────────────
 .ai-config {
   max-width: 720px;
@@ -118,10 +120,8 @@
 }
 
 .form-input {
-  padding: 0.5rem 0.75rem;
+  @include controls.field;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
   color: var(--text-1);
   background: var(--bg-surface);
   outline: none;
@@ -153,10 +153,10 @@
 }
 
 .form-textarea {
+  @include controls.field-multiline;
   resize: vertical;
   min-height: 120px;
   font-family: inherit;
-  line-height: 1.5;
 }
 
 .form-error {
@@ -235,21 +235,16 @@
 
 // ── Buttons ────────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 0.5625rem 1.25rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   border: none;
   transition:
     background 0.15s ease,
     box-shadow 0.15s ease,
     border-color 0.15s ease;
-  line-height: 1;
 
   &:focus-visible {
     outline: 2px solid var(--accent);
@@ -283,11 +278,10 @@
 }
 
 .btn-ghost {
+  @include controls.button;
   background: transparent;
   color: var(--accent-text);
   border: 1.5px solid var(--border-control);
-  padding: 0.5rem 0.875rem;
-  font-size: 0.8125rem;
   white-space: nowrap;
 
   &:hover:not(:disabled) {

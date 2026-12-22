@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 // ── Page layout ────────────────────────────────────────────────────────────────
 .phone-numbers {
   max-width: 900px;
@@ -184,13 +186,8 @@
 
 // ── Icon buttons ───────────────────────────────────────────────────────────────
 .icon-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
+  @include controls.icon-button;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   cursor: pointer;
   color: var(--text-2);
@@ -255,15 +252,11 @@
   }
 
   &__close {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    @include controls.icon-button;
     background: none;
     border: none;
     cursor: pointer;
     color: var(--text-2);
-    padding: 0.25rem;
-    border-radius: 4px;
     transition: background 0.15s ease;
 
     &:hover {
@@ -312,10 +305,8 @@
 }
 
 .form-input {
-  padding: 0.5rem 0.75rem;
+  @include controls.field;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
   color: var(--text-1);
   background: var(--bg-surface);
   outline: none;
@@ -433,20 +424,15 @@
 
 // ── Buttons ────────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 0.5625rem 1.25rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   border: none;
   transition:
     background 0.15s ease,
     box-shadow 0.15s ease;
-  line-height: 1;
   white-space: nowrap;
 
   &:focus-visible {

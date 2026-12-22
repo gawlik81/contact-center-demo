@@ -179,7 +179,7 @@ import { CustomerSummary } from '../../models/customer-search.model';
       padding: 0.875rem;
       background: var(--bg-surface);
       border: 1px solid var(--border-1);
-      border-radius: var(--radius-lg, 14px);
+      border-radius: var(--radius-lg);
       box-shadow: var(--shadow-sm);
       transition:
         box-shadow 180ms ease,
@@ -259,9 +259,12 @@ import { CustomerSummary } from '../../models/customer-search.model';
     }
 
     .customer-card__btn {
-      padding: 0.3125rem 0.75rem;
+      box-sizing: border-box;
+      min-height: var(--size-control-sm);
+      padding: 0 var(--space-2);
       border-radius: var(--radius-sm);
-      font-size: 0.75rem;
+      font-size: 12px;
+      line-height: 16px;
       font-weight: 600;
       cursor: pointer;
       border: 1.5px solid transparent;

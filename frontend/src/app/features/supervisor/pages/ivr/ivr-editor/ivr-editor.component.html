@@ -152,7 +152,7 @@
             <svg class="canvas-svg" [attr.width]="canvasSvgWidth" [attr.height]="canvasSvgHeight" aria-hidden="true">
               <defs>
                 <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-                  <polygon points="0 0, 8 3, 0 6" fill="#4a90d9" />
+                  <polygon points="0 0, 8 3, 0 6" style="fill: var(--accent)" />
                 </marker>
               </defs>
               @for (conn of svgConnections(); track conn.fromNodeId + conn.fromOptionKey) {
@@ -362,7 +362,7 @@
                   aria-hidden="true"
                   width="48"
                   height="48"
-                  style="color: #94a3b8"
+                  style="color: var(--text-muted)"
                 >
                   <path
                     d="M12 1c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9-4.03-9-9-9zm0 16c-3.86 0-7-3.14-7-7s3.14-7 7-7 7 3.14 7 7-3.14 7-7 7zm1-11h-2v3H8v2h3v3h2v-3h3v-2h-3V6z"
@@ -1185,7 +1185,7 @@
                 aria-hidden="true"
                 width="16"
                 height="16"
-                style="color: #f59e0b; flex-shrink: 0"
+                style="color: var(--warning-text); flex-shrink: 0"
               >
                 <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
               </svg>

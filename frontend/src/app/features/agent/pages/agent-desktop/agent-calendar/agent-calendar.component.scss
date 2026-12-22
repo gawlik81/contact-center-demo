@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 @use '../../../../../shared/styles/breakpoints' as bp;
 
 // ===== Host =====
@@ -46,8 +48,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 2rem;
-    height: 2rem;
+    width: var(--size-control-sm);
+    height: var(--size-control-sm);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-sm);
     background: var(--bg-surface);
@@ -76,12 +78,10 @@
   }
 
   &__today-btn {
-    padding: 0.3125rem 0.875rem;
+    @include controls.button-small;
     border: 1px solid var(--border-control);
-    border-radius: var(--radius-sm);
     background: var(--bg-surface);
     cursor: pointer;
-    font-size: 0.8125rem;
     font-weight: 500;
     color: var(--text-2);
     transition:
@@ -147,12 +147,11 @@
   }
 
   &__mode-btn {
-    padding: 0.3125rem 0.75rem;
+    @include controls.button-small;
     border: none;
     border-right: 1px solid var(--border-control);
     background: var(--bg-surface);
     cursor: pointer;
-    font-size: 0.8125rem;
     color: var(--text-2);
     transition:
       background 120ms,
@@ -219,7 +218,7 @@
     align-content: start;
     background: var(--bg-surface);
     border: 1px solid var(--border-1);
-    border-radius: var(--radius-lg, 14px);
+    border-radius: var(--radius-lg);
     padding: 0.5rem;
     scrollbar-width: thin;
     scrollbar-color: var(--border-1) transparent;
@@ -253,7 +252,7 @@
   // ── Day column ──────────────────────────────────────────────────────────────
   &__day {
     border: 1px solid var(--border-1);
-    border-radius: var(--radius-md, 10px);
+    border-radius: var(--radius-md);
     display: flex;
     flex-direction: column;
     min-height: 320px;
@@ -519,12 +518,10 @@
   }
 
   &__close {
-    padding: 0.5rem 1.25rem;
+    @include controls.button;
     border: 1px solid var(--border-control);
-    border-radius: var(--radius-sm);
     background: var(--bg-surface);
     cursor: pointer;
-    font-size: 0.875rem;
     color: var(--text-1);
 
     &:hover {

@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 // ── Page layout ─────────────────────────────────────────────────────────────
 
 .ds-page {
@@ -326,11 +328,9 @@
 }
 
 .form-input {
+  @include controls.field;
   width: 100%;
-  padding: 0.4375rem 0.625rem;
-  font-size: 0.9375rem;
   border: 1px solid var(--border-control);
-  border-radius: 0.375rem;
   background: var(--bg-surface);
   color: var(--text-1);
   box-sizing: border-box;
@@ -350,11 +350,9 @@
 }
 
 .form-select {
+  @include controls.field;
   width: 100%;
-  padding: 0.4375rem 0.625rem;
-  font-size: 0.9375rem;
   border: 1px solid var(--border-control);
-  border-radius: 0.375rem;
   background: var(--bg-surface);
   color: var(--text-1);
   box-sizing: border-box;
@@ -392,21 +390,16 @@
 // ── Buttons ───────────────────────────────────────────────────────────────────
 
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
-  font-size: 0.875rem;
-  font-weight: 500;
   border: none;
-  border-radius: 0.375rem;
   cursor: pointer;
   transition:
     background 0.15s,
     color 0.15s,
     opacity 0.15s;
-  padding: 0.5rem 1rem;
-  line-height: 1.25;
   white-space: nowrap;
 
   &:disabled {
@@ -452,14 +445,11 @@
   }
 
   &-sm {
-    font-size: 0.8125rem;
-    padding: 0.375rem 0.75rem;
+    @include controls.button-small;
   }
 
   &-xs {
-    font-size: 0.75rem;
-    padding: 0.25rem 0.5rem;
-    border-radius: 0.25rem;
+    @include controls.button-small;
   }
 }
 

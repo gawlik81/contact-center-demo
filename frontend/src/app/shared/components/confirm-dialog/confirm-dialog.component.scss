@@ -1,4 +1,5 @@
 @use '../../styles/breakpoints' as bp;
+@use '../../styles/controls' as controls;
 
 .confirm-dialog {
   border: none;
@@ -48,14 +49,10 @@
 
 // Button styles matching project conventions
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
-  font-weight: 500;
   cursor: pointer;
   transition:
     background-color 0.15s ease,

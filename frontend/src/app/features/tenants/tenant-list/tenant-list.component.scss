@@ -1,20 +1,22 @@
+@use '../../../shared/styles/controls' as controls;
+
 // ── Variables ─────────────────────────────────────────────────────────────────
-$brand-blue: #1565c0;
-$brand-blue-dark: #0d47a1;
-$text-primary: #212121;
-$text-secondary: #616161;
-$border-color: #e2e8f0;
-$bg-white: #ffffff;
-$bg-row-hover: #f8fafc;
-$danger: #c62828;
-$danger-bg: #ffebee;
-$danger-border: #ef9a9a;
-$success-bg: #e8f5e9;
-$success-text: #2e7d32;
-$warning-bg: #fff8e1;
-$warning-text: #f57f17;
-$inactive-bg: #f5f5f5;
-$inactive-text: #757575;
+$brand-blue: var(--accent);
+$brand-blue-dark: var(--on-accent-soft);
+$text-primary: var(--text-strong);
+$text-secondary: var(--text-muted);
+$border-color: var(--border-subtle);
+$bg-white: var(--surface-raised);
+$bg-row-hover: var(--surface-muted);
+$danger: var(--danger-text);
+$danger-bg: var(--danger-soft);
+$danger-border: color-mix(in srgb, var(--danger) 45%, transparent);
+$success-bg: var(--success-soft);
+$success-text: var(--success);
+$warning-bg: var(--warning-soft);
+$warning-text: var(--warning-text);
+$inactive-bg: var(--neutral-soft);
+$inactive-text: var(--text-default);
 $radius: 6px;
 
 // ── Page layout ────────────────────────────────────────────────────────────────
@@ -64,7 +66,7 @@ $radius: 6px;
 .filter-input,
 .filter-select {
   padding: 0.5rem 0.75rem;
-  border: 1.5px solid $border-color;
+  border: 1.5px solid var(--border-control);
   border-radius: $radius;
   font-size: 0.9375rem;
   color: $text-primary;
@@ -76,7 +78,7 @@ $radius: 6px;
 
   &:focus {
     border-color: $brand-blue;
-    box-shadow: 0 0 0 3px rgba($brand-blue, 0.12);
+    box-shadow: 0 0 0 3px color-mix(in srgb, $brand-blue 12%, transparent);
   }
 }
 
@@ -90,7 +92,7 @@ $radius: 6px;
   border-radius: $radius;
   border: 1px solid $border-color;
   background: $bg-white;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 3px oklch(20% 0.02 250 / 0.06);
 }
 
 .tenant-table {
@@ -99,7 +101,7 @@ $radius: 6px;
   font-size: 0.9375rem;
 
   thead tr {
-    background: #f8fafc;
+    background: var(--surface-sunken);
     border-bottom: 1px solid $border-color;
   }
 
@@ -128,17 +130,17 @@ $radius: 6px;
 
 .tenant-row {
   transition:
-    background var(--duration-fast, 120ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
-    box-shadow var(--duration-fast, 120ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+    background var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
   cursor: pointer;
 
   &:hover {
-    background: var(--color-surface-2, #f8fafc);
-    box-shadow: inset 3px 0 0 var(--color-brand, #1565c0);
+    background: $bg-row-hover;
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 
   &:active {
-    background: var(--color-surface-3, #f1f5f9);
+    background: var(--surface-muted);
   }
 }
 
@@ -202,21 +204,17 @@ $radius: 6px;
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
   border: none;
-  border-radius: $radius;
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   transition:
     background 0.15s ease,
     color 0.15s ease,
     opacity 0.15s ease;
   text-decoration: none;
-  line-height: 1;
 
   &:disabled {
     cursor: not-allowed;
@@ -231,9 +229,9 @@ $radius: 6px;
 }
 
 .btn-primary {
-  padding: 0.625rem 1.125rem;
+  @include controls.button;
   background: $brand-blue;
-  color: #fff;
+  color: var(--on-accent);
 
   &:hover:not(:disabled) {
     background: $brand-blue-dark;
@@ -241,24 +239,21 @@ $radius: 6px;
 }
 
 .btn-outline {
-  padding: 0.5rem 1rem;
+  @include controls.button;
   background: transparent;
-  color: $brand-blue;
+  color: $brand-blue-dark;
   border: 1.5px solid $brand-blue;
 
   &:hover:not(:disabled) {
-    background: rgba($brand-blue, 0.06);
+    background: color-mix(in srgb, $brand-blue 6%, transparent);
   }
 }
 
 .btn-danger-outline {
-  padding: 0.375rem 0.75rem;
+  @include controls.button;
   background: transparent;
   color: $danger;
   border: 1.5px solid $danger-border;
-  border-radius: $radius;
-  font-size: 0.875rem;
-  font-weight: 500;
   cursor: pointer;
   transition: background 0.15s ease;
 
@@ -273,8 +268,7 @@ $radius: 6px;
 }
 
 .btn-sm {
-  padding: 0.375rem 0.75rem;
-  font-size: 0.875rem;
+  @include controls.button-small;
 }
 
 // ── Pagination ─────────────────────────────────────────────────────────────────
@@ -322,9 +316,9 @@ $radius: 6px;
   border-radius: 4px;
   background: linear-gradient(
     90deg,
-    rgba(226, 232, 240, 0.5) 0%,
-    rgba(241, 245, 249, 0.9) 40%,
-    rgba(226, 232, 240, 0.5) 100%
+    var(--surface-muted) 0%,
+    var(--border-subtle) 40%,
+    var(--surface-muted) 100%
   );
   background-size: 200% 100%;
   animation: shimmer 1.4s ease infinite;
@@ -371,7 +365,7 @@ $radius: 6px;
   &__icon {
     width: 48px;
     height: 48px;
-    color: #cbd5e1;
+    color: var(--icon-faint);
     margin-bottom: 1rem;
   }
 

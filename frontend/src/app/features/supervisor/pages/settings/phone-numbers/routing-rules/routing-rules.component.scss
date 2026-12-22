@@ -1,3 +1,5 @@
+@use '../../../../../../shared/styles/controls' as controls;
+
 // ── Container ──────────────────────────────────────────────────────────────────
 .routing-rules {
   padding: 1.25rem 1.5rem;
@@ -170,13 +172,8 @@
 
 // ── Icon buttons ───────────────────────────────────────────────────────────────
 .icon-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
+  @include controls.icon-button;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   cursor: pointer;
   color: var(--text-2);
@@ -210,18 +207,13 @@
 
 // ── Buttons ────────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
-  font-weight: 500;
   cursor: pointer;
   border: none;
   transition: background 0.15s ease;
-  line-height: 1;
   white-space: nowrap;
 
   &:focus-visible {
@@ -235,8 +227,7 @@
   }
 
   &--sm {
-    padding: 0.4375rem 0.875rem;
-    font-size: 0.8125rem;
+    @include controls.button-small;
   }
 }
 

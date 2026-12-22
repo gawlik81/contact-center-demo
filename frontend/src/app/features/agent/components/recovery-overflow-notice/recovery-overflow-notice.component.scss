@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 :host {
   display: block;
   width: 100%;
@@ -43,14 +45,11 @@
 
   &__retry,
   &__return {
-    min-height: 2rem;
-    padding: 0.25rem 0.75rem;
-    font: inherit;
+    @include controls.button-small;
     font-weight: 600;
     color: var(--warning-text);
     background: transparent;
     border: 1px solid currentColor;
-    border-radius: var(--radius-sm);
     cursor: pointer;
 
     &:hover:not([aria-disabled='true']) {
@@ -101,9 +100,6 @@
   }
 
   &__return {
-    min-height: 1.75rem;
     margin-left: auto;
-    padding: 0.125rem 0.625rem;
-    font-size: 0.8125rem;
   }
 }

@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 // ─── Layout ───────────────────────────────────────────────────────────────────
 .reports {
   padding: 1.5rem;
@@ -94,15 +96,10 @@
 
 // ─── Buttons ──────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0 0.875rem;
-  height: 36px;
-  font-size: 0.875rem;
-  font-weight: 500;
   border: none;
-  border-radius: var(--radius-sm);
   cursor: pointer;
   transition:
     background-color 0.15s,
@@ -134,10 +131,10 @@
   }
 
   &-export {
+    @include controls.button;
     background: transparent;
     color: var(--accent-text);
     border: 1px solid var(--accent);
-    font-size: 0.8125rem;
 
     &:not(:disabled):hover {
       background: var(--accent-soft);
@@ -145,10 +142,10 @@
   }
 
   &-pagination {
+    @include controls.button-small;
     background: transparent;
     color: var(--accent-text);
     border: 1px solid var(--border-control);
-    padding: 0 0.75rem;
 
     &:not(:disabled):hover {
       background: var(--accent-soft);

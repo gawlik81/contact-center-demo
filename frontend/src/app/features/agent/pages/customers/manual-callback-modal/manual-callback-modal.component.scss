@@ -1,4 +1,5 @@
 @use '../../../../../shared/styles/focus' as *;
+@use '../../../../../shared/styles/controls' as controls;
 // Manual Callback Dialog
 // Visual style aligned with TenantAddModalComponent — flat accent header, native <dialog>.
 
@@ -173,8 +174,8 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 // ── Close button (white, in dark header) ─────────────────────────────────────
 .btn-close {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
   border: none;
   background: color-mix(in oklch, var(--accent-fg) 12%, transparent);
   border-radius: 8px;
@@ -251,13 +252,11 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .form-input {
-  padding: 0.46rem 0.75rem;
-  font-size: 0.875rem;
+  @include controls.field;
   font-family: inherit;
   color: var(--text-1);
   background: var(--bg-input);
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-md);
   width: 100%;
   transition:
     border-color 180ms $ease-standard,
@@ -275,9 +274,9 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   @include field-focus;
 
   &--textarea {
+    @include controls.field-multiline;
     resize: vertical;
     min-height: 70px;
-    line-height: 1.5;
   }
 }
 
@@ -328,13 +327,12 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .form-select {
-  padding: 0.46rem 2rem 0.46rem 0.75rem;
-  font-size: 0.875rem;
+  @include controls.field;
+  padding: 0 2rem 0 0.75rem;
   font-family: inherit;
   color: var(--text-1);
   background: var(--bg-input);
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-md);
   width: 100%;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23888'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
@@ -379,14 +377,10 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0.5625rem 1.25rem;
-  border-radius: var(--radius-md);
-  font-size: 0.9375rem;
-  font-weight: 500;
   font-family: inherit;
   cursor: pointer;
   border: none;

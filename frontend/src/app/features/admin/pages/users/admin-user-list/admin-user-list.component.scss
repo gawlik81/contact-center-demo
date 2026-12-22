@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 // ── Page layout ────────────────────────────────────────────────────────────────
 .user-list {
   max-width: 1400px;
@@ -43,10 +45,9 @@
 }
 
 .filter-select {
-  padding: 0.5rem 2rem 0.5rem 0.75rem;
+  @include controls.field;
+  padding: 0 2rem 0 0.75rem;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
   color: var(--text-1);
   background: var(--bg-surface)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'%3E%3Cpath fill='%23888' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E")
@@ -186,8 +187,8 @@
   }
 
   &--super-admin {
-    background: var(--danger-soft, #fee2e2);
-    color: var(--danger-text, #991b1b);
+    background: var(--danger-soft);
+    color: var(--danger-text);
   }
 }
 
@@ -261,7 +262,7 @@
   height: 16px;
   border-radius: 50%;
   background: var(--warning-text);
-  color: #fff;
+  color: var(--surface-page);
   font-size: var(--fs-2xs);
   font-weight: 700;
   margin-left: 0.375rem;
@@ -271,21 +272,17 @@
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   transition:
     background 0.15s ease,
     color 0.15s ease,
     opacity 0.15s ease;
   text-decoration: none;
-  line-height: 1;
 
   &:disabled {
     cursor: not-allowed;
@@ -305,7 +302,7 @@
 }
 
 .btn-primary {
-  padding: 0.625rem 1.125rem;
+  @include controls.button;
   background: var(--accent);
   color: var(--accent-fg);
 
@@ -344,15 +341,12 @@
 }
 
 .btn-pagination {
-  padding: 0.4375rem 0.875rem;
+  @include controls.button-small;
   background: var(--bg-surface);
   color: var(--accent-text);
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
 
   &:hover:not(:disabled) {
     background: var(--accent-soft);
@@ -460,14 +454,8 @@
 }
 
 .btn-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
+  @include controls.icon-button;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   cursor: pointer;
   transition:
@@ -625,13 +613,10 @@
 }
 
 .btn-cancel {
-  padding: 0.5625rem 1.125rem;
+  @include controls.button;
   background: transparent;
   color: var(--text-2);
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   transition: background 0.15s ease;
 
@@ -652,17 +637,13 @@
 }
 
 .btn-danger {
-  padding: 0.5625rem 1.125rem;
+  @include controls.button;
   background: var(--danger);
   color: var(--on-danger);
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
   transition: opacity 0.15s ease;
 
   &:hover:not(:disabled) {
@@ -681,17 +662,13 @@
 }
 
 .btn-warning {
-  padding: 0.5625rem 1.125rem;
+  @include controls.button;
   background: var(--warning-text);
-  color: #fff;
+  color: var(--surface-page);
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
   transition: opacity 0.15s ease;
 
   &:hover:not(:disabled) {

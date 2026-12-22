@@ -25,13 +25,7 @@
     </button>
 
     <div class="navbar__brand">
-      <div class="navbar__logo-wrap">
-        <svg class="navbar__logo" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
-          <path
-            d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2zm-9 9H9V9h2v2zm4 0h-2V9h2v2zm4 0h-2V9h2v2z"
-          />
-        </svg>
-      </div>
+      <cc-logo variant="tile" palette="app" [decorative]="true" />
       <div class="navbar__brand-text">
         <span class="navbar__brand-name">{{ brand.name }}</span>
         <span class="navbar__brand-sub">{{ brand.vendor }}</span>

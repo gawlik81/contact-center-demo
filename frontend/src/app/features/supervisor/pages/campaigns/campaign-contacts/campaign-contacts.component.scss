@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 // ── Native dialog reset & backdrop ────────────────────────────────────────────
 .contacts-dialog {
   border: none;
@@ -109,10 +111,8 @@
 }
 
 .filter-select {
-  padding: 0.375rem 0.625rem;
+  @include controls.field;
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
   color: var(--text-1);
   background: var(--bg-surface);
   cursor: pointer;
@@ -295,20 +295,16 @@
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   transition:
     background 0.15s ease,
     color 0.15s ease,
     opacity 0.15s ease;
-  line-height: 1;
 
   &:disabled {
     cursor: not-allowed;
@@ -334,7 +330,7 @@
 }
 
 .btn-secondary {
-  padding: 0.5625rem 1.125rem;
+  @include controls.button;
   background: var(--bg-surface);
   color: var(--accent-text);
   border: 1.5px solid var(--border-control);
@@ -346,15 +342,12 @@
 }
 
 .btn-pagination {
-  padding: 0.4375rem 0.875rem;
+  @include controls.button-small;
   background: var(--bg-surface);
   color: var(--accent-text);
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
 
   &:hover:not(:disabled) {
     background: var(--accent-soft);
@@ -363,13 +356,10 @@
 }
 
 .btn-call {
-  padding: 0.375rem 0.75rem;
+  @include controls.button-small;
   background: var(--accent);
   color: var(--accent-fg);
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.8125rem;
-  font-weight: 500;
   white-space: nowrap;
   min-width: 100px;
 
@@ -522,16 +512,12 @@
 
 // ── Attempts expand button ─────────────────────────────────────────────────────
 .btn-attempts {
+  @include controls.button-small;
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.2rem 0.5rem;
   background: var(--accent-soft);
   color: var(--accent-text);
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.8125rem;
-  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s ease;

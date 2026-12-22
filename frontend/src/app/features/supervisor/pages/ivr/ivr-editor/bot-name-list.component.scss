@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 .bot-list {
   display: flex;
   flex-direction: column;
@@ -61,14 +63,12 @@
 }
 
 .bot-list__input {
+  @include controls.field;
   box-sizing: border-box;
   width: 100%;
-  padding: 7px 10px;
-  font-size: 0.8rem;
   color: var(--text-1);
   background: var(--bg-surface);
   border: 1px solid var(--border-control);
-  border-radius: 6px;
 
   &[aria-invalid='true'] {
     border-color: var(--danger-text);

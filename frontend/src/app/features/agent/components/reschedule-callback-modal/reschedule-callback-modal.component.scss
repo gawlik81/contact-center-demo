@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 $ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
 $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
@@ -30,18 +32,18 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
     align-items: center;
     gap: 14px;
     padding: 20px 20px 20px 24px;
-    background: linear-gradient(
-      135deg,
-      var(--accent) 0%,
-      color-mix(in oklch, var(--accent) 70%, oklch(0% 0 0)) 100%
-    );
+    background: var(--accent);
     position: relative;
 
     &::after {
       content: '';
       position: absolute;
       inset: 0;
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, transparent 60%);
+      background: linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--on-accent) 7%, transparent) 0%,
+        transparent 60%
+      );
       pointer-events: none;
     }
   }
@@ -51,8 +53,8 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
     width: 36px;
     height: 36px;
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.15);
-    color: #fff;
+    background: color-mix(in srgb, var(--on-accent) 15%, transparent);
+    color: var(--on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -71,14 +73,14 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   &__title {
     font-size: 1.0625rem;
     font-weight: 600;
-    color: #ffffff;
+    color: var(--on-accent);
     margin: 0 0 2px;
     letter-spacing: -0.01em;
   }
 
   &__subtitle {
     font-size: 0.8125rem;
-    color: rgba(255, 255, 255, 0.75);
+    color: color-mix(in srgb, var(--on-accent) 75%, transparent);
     margin: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -87,12 +89,12 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
   &__close-btn {
     flex-shrink: 0;
-    width: 32px;
-    height: 32px;
+    width: var(--size-control-sm);
+    height: var(--size-control-sm);
     border: none;
-    background: rgba(255, 255, 255, 0.12);
+    background: color-mix(in srgb, var(--on-accent) 12%, transparent);
     border-radius: 8px;
-    color: rgba(255, 255, 255, 0.85);
+    color: color-mix(in srgb, var(--on-accent) 85%, transparent);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -108,8 +110,8 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     &:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.22);
-      color: #fff;
+      background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+      color: var(--on-accent);
     }
 
     &:active:not(:disabled) {
@@ -117,7 +119,7 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     &:focus-visible {
-      outline: 2px solid rgba(255, 255, 255, 0.7);
+      outline: 2px solid color-mix(in srgb, var(--on-accent) 70%, transparent);
       outline-offset: 2px;
     }
 
@@ -212,12 +214,10 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &__input {
-    padding: 11px 12px;
-    font-size: 0.9375rem;
+    @include controls.field;
     color: var(--text-1);
-    background: var(--bg-input, var(--bg-surface));
+    background: var(--bg-input);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-md);
     font-family: inherit;
     width: 100%;
     transition:
@@ -241,13 +241,11 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &__select {
-    padding: 11px 12px;
+    @include controls.field;
     padding-right: 2rem;
-    font-size: 0.9375rem;
     color: var(--text-1);
-    background: var(--bg-input, var(--bg-surface));
+    background: var(--bg-input);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-md);
     font-family: inherit;
     width: 100%;
     appearance: none;
@@ -272,15 +270,12 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &__textarea {
-    padding: 11px 12px;
-    font-size: 0.875rem;
+    @include controls.field-multiline;
     color: var(--text-1);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-md);
     resize: vertical;
     font-family: inherit;
-    line-height: 1.6;
-    background: var(--bg-input, var(--bg-surface));
+    background: var(--bg-input);
     transition:
       border-color 180ms $ease-standard,
       box-shadow 180ms $ease-standard;
@@ -380,14 +375,10 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 10px 20px;
-  border-radius: var(--radius-md);
-  font-size: 0.9375rem;
-  font-weight: 500;
   font-family: inherit;
   cursor: pointer;
   border: none;
@@ -403,11 +394,7 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &--primary {
-    background: linear-gradient(
-      135deg,
-      var(--accent) 0%,
-      color-mix(in oklch, var(--accent) 70%, oklch(0% 0 0)) 100%
-    );
+    background: var(--accent);
     color: var(--accent-fg);
     box-shadow:
       0 1px 2px color-mix(in oklch, var(--accent) 30%, transparent),
@@ -439,11 +426,7 @@ $ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   &--loading {
-    background: linear-gradient(
-      135deg,
-      var(--accent) 0%,
-      color-mix(in oklch, var(--accent) 70%, oklch(0% 0 0)) 100%
-    ) !important;
+    background: var(--accent) !important;
     opacity: 0.85;
     cursor: wait;
     pointer-events: none;

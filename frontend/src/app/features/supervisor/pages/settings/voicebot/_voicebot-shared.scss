@@ -1,3 +1,5 @@
+@use '../../../../../shared/styles/controls' as controls;
+
 @use '../../../../../shared/styles/breakpoints' as bp;
 
 // Rules shared by the Voicebot page and its cards (component styles are encapsulated).
@@ -38,16 +40,11 @@
   }
 
   .btn {
+    @include controls.button;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    padding: 0.5625rem 1.25rem;
     border: none;
-    border-radius: var(--radius-sm);
-    font-size: 0.9375rem;
-    font-weight: 500;
-    line-height: 1;
     cursor: pointer;
     transition:
       background var(--duration-fast) var(--ease-standard),
@@ -66,8 +63,7 @@
     }
 
     &--small {
-      padding: 0.5rem 0.875rem;
-      font-size: var(--fs-sm);
+      @include controls.button-small;
       flex-shrink: 0;
     }
   }

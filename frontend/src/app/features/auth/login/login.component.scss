@@ -1,21 +1,12 @@
+@use '../../../shared/styles/controls' as controls;
+
 // ── Page layout ───────────────────────────────────────────────────────────────
 .auth-page {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background:
-    radial-gradient(
-      ellipse at 30% 20%,
-      color-mix(in oklch, var(--accent) 8%, transparent) 0%,
-      transparent 60%
-    ),
-    radial-gradient(
-      ellipse at 70% 80%,
-      color-mix(in oklch, var(--accent) 6%, transparent) 0%,
-      transparent 60%
-    ),
-    var(--bg-app);
+  background: var(--bg-app);
   padding: 1rem;
 }
 
@@ -59,27 +50,15 @@
   margin-bottom: 2rem;
 }
 
-.brand-icon {
-  width: 44px;
-  height: 44px;
-  background: var(--accent);
-  box-shadow: 0 2px 8px color-mix(in oklch, var(--accent) 40%, transparent);
-  color: var(--accent-fg);
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 0.875rem;
-  letter-spacing: 0.05em;
-  flex-shrink: 0;
-}
-
-.brand-name {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--text-1);
+// Full logotype in the brand palette (design system: login uses the brand palette).
+.brand-logo {
   margin: 0;
+  line-height: 0;
+  min-width: 0;
+
+  cc-logo {
+    max-width: 100%;
+  }
 }
 
 // ── Step animation ────────────────────────────────────────────────────────────
@@ -170,16 +149,11 @@
 input[type='email'],
 input[type='password'],
 input[type='text'] {
-  padding: 0.625rem 0.875rem;
-  border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 1rem;
+  @include controls.field;
+  border: 1px solid var(--border-control);
   color: var(--text-1);
   background: var(--bg-input);
-  outline: none;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: border-color 0.2s ease;
 
   &::placeholder {
     color: var(--text-muted);
@@ -187,15 +161,10 @@ input[type='text'] {
 
   &:focus {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 15%, transparent);
   }
 
   &.input-invalid {
     border-color: var(--danger);
-
-    &:focus {
-      box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 15%, transparent);
-    }
   }
 }
 
@@ -208,14 +177,11 @@ input[type='text'] {
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 1rem;
-  font-weight: 500;
   cursor: pointer;
   transition:
     background 0.2s ease,
@@ -229,8 +195,8 @@ input[type='text'] {
 }
 
 .btn-primary {
+  @include controls.button-large;
   width: 100%;
-  padding: 0.75rem 1rem;
   background: var(--accent);
   color: var(--accent-fg);
   margin-top: 0.5rem;
@@ -245,10 +211,10 @@ input[type='text'] {
 }
 
 .btn-ghost {
+  @include controls.button;
+  padding-inline: 0;
   background: transparent;
   color: var(--accent-text);
-  padding: 0.5rem 0;
-  font-size: 0.875rem;
 
   &:hover:not(:disabled) {
     text-decoration: underline;

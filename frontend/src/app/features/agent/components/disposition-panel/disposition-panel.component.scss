@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 // Disposition panel (ACW) - inline, non-modal content of a PHONE tab in WRAPPING state.
 // Nothing here may block the rest of the page: no overlay, no backdrop, no fixed positioning.
 
@@ -101,7 +103,7 @@
 .acw {
   &__label {
     font-size: var(--fs-2xs);
-    color: var(--accent, #1565c0);
+    color: var(--on-accent-soft);
     text-transform: uppercase;
     letter-spacing: 0.05em;
     font-weight: 600;
@@ -110,7 +112,7 @@
   &__timer {
     font-size: 1.25rem;
     font-weight: 700;
-    color: var(--accent-text, #0d47a1);
+    color: var(--accent-text);
     font-variant-numeric: tabular-nums;
     line-height: 1;
     font-family: 'Geist Mono', monospace;
@@ -126,32 +128,31 @@
   &__label {
     font-size: 0.875rem;
     font-weight: 600;
-    color: var(--text-1, #212121);
+    color: var(--text-1);
   }
 
   &__required {
-    color: var(--danger, #c62828);
+    color: var(--danger);
     margin-left: 2px;
   }
 
   &__optional {
     font-size: 0.75rem;
     font-weight: 400;
-    color: var(--text-muted, #757575);
+    color: var(--text-muted);
   }
 
   &__select {
+    @include controls.field;
+    padding: 0 36px 0 12px;
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23888'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 10px center;
     background-size: 20px;
-    padding: 10px 36px 10px 12px;
-    font-size: 0.9375rem;
-    color: var(--text-1, #212121);
+    color: var(--text-1);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-sm, 6px);
-    background-color: var(--bg-input, #fff);
+    background-color: var(--bg-input);
     cursor: pointer;
     transition: border-color 150ms;
     font-family: inherit;
@@ -162,25 +163,22 @@
 
     &:focus {
       outline: none;
-      border-color: var(--accent, #1565c0);
-      box-shadow: 0 0 0 3px var(--accent-soft, rgba(21, 101, 192, 0.18));
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
     &[aria-invalid='true'] {
-      border-color: var(--danger, #c62828);
+      border-color: var(--danger);
     }
   }
 
   &__textarea {
-    padding: 10px 12px;
-    font-size: 0.9375rem;
-    color: var(--text-1, #212121);
+    @include controls.field-multiline;
+    color: var(--text-1);
     border: 1.5px solid var(--border-control);
-    border-radius: var(--radius-sm, 6px);
     resize: vertical;
     font-family: inherit;
-    line-height: 1.5;
-    background: var(--bg-input, #fff);
+    background: var(--bg-input);
     transition: border-color 150ms;
 
     &:hover {
@@ -189,41 +187,37 @@
 
     &:focus {
       outline: none;
-      border-color: var(--accent, #1565c0);
-      box-shadow: 0 0 0 3px var(--accent-soft, rgba(21, 101, 192, 0.18));
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
     &::placeholder {
-      color: var(--text-muted, #9e9e9e);
+      color: var(--text-muted);
     }
 
     &.near-limit {
-      border-color: var(--warning, #f59e0b);
-      background: var(--warning-soft, #fffbeb);
+      border-color: var(--warning);
+      background: var(--warning-soft);
     }
   }
 
   &__hint {
     font-size: 0.75rem;
-    color: var(--danger, #c62828);
+    color: var(--danger);
   }
 
   &__char-count {
     font-size: var(--fs-2xs);
-    color: var(--text-muted, #9e9e9e);
+    color: var(--text-muted);
     text-align: right;
   }
 }
 
 // Button
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
-  border-radius: var(--radius-md, 10px);
-  font-size: 0.9375rem;
-  font-weight: 600;
   cursor: pointer;
   border: none;
   transition:
@@ -231,15 +225,15 @@
     opacity 150ms;
 
   &--primary {
-    background: var(--accent, #1565c0);
-    color: var(--accent-fg, #fff);
+    background: var(--accent);
+    color: var(--accent-fg);
 
     &:hover:not(:disabled) {
       opacity: 0.9;
     }
 
     &:focus-visible {
-      outline: 3px solid var(--accent-soft, rgba(21, 101, 192, 0.5));
+      outline: 3px solid var(--accent-soft);
       outline-offset: 2px;
     }
 
@@ -250,10 +244,10 @@
   }
 
   &--secondary {
+    @include controls.button;
     background: transparent;
     color: var(--text-1);
     border: 1px solid var(--border-control-hover);
-    padding: 6px 14px;
 
     &:hover:not(:disabled) {
       background: var(--accent-soft);
@@ -383,7 +377,7 @@
       background: var(--accent);
     }
     .disp-card[data-tone='success'] > & {
-      background: var(--success);
+      background: var(--connected);
     }
     .disp-card[data-tone='warning'] > & {
       background: var(--warning);
@@ -447,53 +441,53 @@
 // ── API tone classes (positive / negative / warning / neutral) ────────────────
 .tone-positive {
   &.disp-card--selected {
-    border-color: var(--success, #2e7d32);
-    background: var(--success-soft, #e8f5e9);
-    color: var(--success-text, #1b5e20);
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--success, #2e7d32) 18%, transparent);
+    border-color: var(--success);
+    background: var(--success-soft);
+    color: var(--success-text);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--connected) 18%, transparent);
   }
 
   .disp-card__dot {
-    background: var(--success, #2e7d32);
+    background: var(--connected);
   }
 }
 
 .tone-negative {
   &.disp-card--selected {
-    border-color: var(--danger, #c62828);
-    background: var(--danger-soft, #ffebee);
-    color: var(--danger-text, #b71c1c);
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger, #c62828) 18%, transparent);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger-text);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 18%, transparent);
   }
 
   .disp-card__dot {
-    background: var(--danger, #c62828);
+    background: var(--danger);
   }
 }
 
 .tone-warning {
   &.disp-card--selected {
-    border-color: var(--warning, #e65100);
-    background: var(--warning-soft, #fff3e0);
-    color: var(--warning-text, #bf360c);
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--warning, #e65100) 18%, transparent);
+    border-color: var(--warning);
+    background: var(--warning-soft);
+    color: var(--warning-text);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--warning) 18%, transparent);
   }
 
   .disp-card__dot {
-    background: var(--warning, #e65100);
+    background: var(--warning);
   }
 }
 
 .tone-neutral {
   &.disp-card--selected {
-    border-color: var(--neutral, #616161);
-    background: var(--neutral-soft, #f5f5f5);
-    color: var(--neutral-text, #424242);
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--neutral, #616161) 18%, transparent);
+    border-color: var(--neutral);
+    background: var(--neutral-soft);
+    color: var(--neutral-text);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--neutral) 18%, transparent);
   }
 
   .disp-card__dot {
-    background: var(--neutral, #616161);
+    background: var(--neutral);
   }
 }
 
@@ -505,7 +499,7 @@
 
 // ── Fallback warning hint ─────────────────────────────────────────────────────
 .form-field__hint--warn {
-  color: var(--warning-text, #bf360c);
+  color: var(--warning-text);
 }
 
 // ── BE-374: notes refused because the customer was anonymised ────────────────

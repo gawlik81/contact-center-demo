@@ -1,0 +1,45 @@
+// Fill colours come from design system tokens (styles.scss), so both themes work.
+:host {
+  display: inline-flex;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.cc-logo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+// Palette: app (default)
+.cc-logo__tile {
+  fill: var(--accent-soft);
+}
+
+.cc-logo__stem {
+  fill: var(--logo-stem);
+}
+
+.cc-logo__chevron {
+  fill: var(--logo-chevron);
+}
+
+// Palette: brand. brand-orange is for the logo only, never inside the app.
+:host(.cc-logo--brand) {
+  .cc-logo__tile {
+    fill: var(--logo-brand-tile);
+  }
+
+  .cc-logo__stem {
+    fill: var(--logo-brand-stem);
+  }
+
+  .cc-logo__chevron {
+    fill: var(--brand-orange);
+  }
+
+  // Brand tile: white stem on the petrol tile in both themes.
+  .cc-logo__stem--on-tile {
+    fill: #fff;
+  }
+}

@@ -26,7 +26,7 @@
   position: fixed;
   inset-block-end: 0.375rem;
   // After the sidenav (rail, expanded, or 0 while it is a drawer): never over its footer toggle.
-  inset-inline-start: calc(var(--shell-sidenav-w, 0px) + 1rem);
+  inset-inline-start: calc(var(--shell-sidenav-w) + 1rem);
   z-index: 800;
   display: flex;
   align-items: center;
@@ -91,7 +91,7 @@
     border: none;
     border-radius: var(--radius-sm);
     padding: 0.5rem 1rem;
-    min-height: 1.75rem;
+    min-height: var(--size-control-sm);
     font-size: 0.875rem;
     font-weight: 600;
     cursor: pointer;

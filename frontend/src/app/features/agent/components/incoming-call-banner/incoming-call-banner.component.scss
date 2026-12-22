@@ -1,3 +1,5 @@
+@use '../../../../shared/styles/controls' as controls;
+
 :host {
   display: block;
 }
@@ -56,13 +58,11 @@
   }
 
   &__cta {
+    @include controls.button;
     flex-shrink: 0;
     background: var(--on-danger);
     color: var(--danger);
     border: none;
-    border-radius: var(--radius-sm);
-    padding: 0.5rem 1rem;
-    font-size: 0.875rem;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -74,13 +74,11 @@
   }
 
   &__reject {
+    @include controls.button;
     flex-shrink: 0;
     background: transparent;
     color: var(--on-danger);
     border: 1px solid var(--on-danger);
-    border-radius: var(--radius-sm);
-    padding: 0.5rem 1rem;
-    font-size: 0.875rem;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -92,16 +90,13 @@
   }
 
   &__close {
+    @include controls.icon-button;
     flex-shrink: 0;
     background: none;
     border: none;
     color: var(--on-danger);
     opacity: 0.7;
     cursor: pointer;
-    padding: 0.25rem;
-    display: flex;
-    align-items: center;
-    border-radius: 4px;
     transition: opacity 0.15s;
 
     &:hover {

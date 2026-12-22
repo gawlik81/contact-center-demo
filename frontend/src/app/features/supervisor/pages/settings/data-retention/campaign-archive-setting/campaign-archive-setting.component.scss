@@ -1,3 +1,5 @@
+@use '../../../../../../shared/styles/controls' as controls;
+
 :host {
   display: block;
 }
@@ -63,13 +65,11 @@
 }
 
 .cas-input {
+  @include controls.field;
   width: 110px;
-  padding: 0.4rem 0.625rem;
   border: 1px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
   color: var(--text-1);
-  background: var(--bg-base, transparent);
+  background: transparent;
 
   &:focus-visible {
     outline: none;
@@ -101,7 +101,7 @@
 
   &--custom {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--on-accent-soft);
   }
 }
 
@@ -142,15 +142,11 @@
 }
 
 .cas-btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.875rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
-  font-weight: 500;
   cursor: pointer;
 
   &:disabled {

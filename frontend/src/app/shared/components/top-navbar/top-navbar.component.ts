@@ -6,6 +6,7 @@ import { filter, map } from 'rxjs';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AuthService } from '../../../core/services/auth.service';
 import { UserRole } from '../../../core/models/jwt-payload.model';
+import { LogoComponent } from '../logo/logo.component';
 import { LanguageSwitcherComponent } from '../language-switcher/language-switcher.component';
 import { ThemeService, ThemeMode } from '../../../core/services/theme.service';
 import { AgentKpiService } from '../../services/agent-kpi.service';
@@ -26,6 +27,7 @@ import { AgentStatusSwitcherComponent } from '../../../features/agent/components
     NgClass,
     DecimalPipe,
     LanguageSwitcherComponent,
+    LogoComponent,
     TranslocoModule,
     AgentStatusSwitcherComponent,
   ],

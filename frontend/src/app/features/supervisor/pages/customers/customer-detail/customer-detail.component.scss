@@ -1,4 +1,5 @@
 @use '../../../../../shared/styles/contact-badges' as *;
+@use '../../../../../shared/styles/controls' as controls;
 
 // ── Header ─────────────────────────────────────────────────────────────────
 .detail-header {
@@ -305,21 +306,17 @@
 
 // ── Buttons ────────────────────────────────────────────────────────────────
 .btn {
+  @include controls.button;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
   border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
-  font-weight: 500;
   cursor: pointer;
   transition:
     background 0.15s ease,
     color 0.15s ease,
     opacity 0.15s ease;
   text-decoration: none;
-  line-height: 1;
 
   &:disabled {
     cursor: not-allowed;
@@ -339,7 +336,7 @@
 }
 
 .btn-primary {
-  padding: 0.625rem 1.125rem;
+  @include controls.button;
   background: var(--accent);
   color: var(--accent-fg);
 
@@ -349,12 +346,10 @@
 }
 
 .btn-back {
-  padding: 0.4375rem 0.875rem;
+  @include controls.button-small;
   background: var(--bg-surface);
   color: var(--text-2);
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
 
   &:hover:not(:disabled) {
     background: var(--bg-subtle);
@@ -364,15 +359,12 @@
 }
 
 .btn-pagination {
-  padding: 0.4375rem 0.875rem;
+  @include controls.button-small;
   background: var(--bg-surface);
   color: var(--accent-text);
   border: 1.5px solid var(--border-control);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
 
   &:hover:not(:disabled) {
     background: var(--accent-soft);
@@ -622,7 +614,7 @@
 }
 
 .btn-gdpr-export {
-  padding: 0.5625rem 1rem;
+  @include controls.button;
   background: var(--accent);
   color: var(--accent-fg);
   flex-shrink: 0;
@@ -633,7 +625,7 @@
 }
 
 .btn-gdpr-anonymize {
-  padding: 0.5625rem 1rem;
+  @include controls.button;
   background: var(--danger);
   color: var(--on-danger);
   flex-shrink: 0;

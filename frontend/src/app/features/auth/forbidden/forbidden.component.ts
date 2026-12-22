@@ -28,29 +28,29 @@ import { AuthService } from '../../../core/services/auth.service';
       align-items: center;
       justify-content: center;
       min-height: 100vh;
-      background: #f5f5f5;
+      background: var(--bg-app);
     }
     .forbidden-card {
-      background: #fff;
+      background: var(--bg-surface);
       padding: 3rem 2rem;
-      border-radius: 8px;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
       text-align: center;
       max-width: 420px;
     }
     .icon {
       font-size: 4rem;
       font-weight: 700;
-      color: #d32f2f;
+      color: var(--danger-text);
       margin-bottom: 0.5rem;
     }
     h1 {
       margin: 0 0 0.5rem;
       font-size: 1.5rem;
-      color: #333;
+      color: var(--text-strong);
     }
     p {
-      color: #666;
+      color: var(--text-muted);
       margin-bottom: 2rem;
     }
     .actions {
@@ -59,23 +59,27 @@ import { AuthService } from '../../../core/services/auth.service';
       justify-content: center;
     }
     button {
-      padding: 0.6rem 1.5rem;
+      box-sizing: border-box;
+      min-height: var(--size-control);
+      padding: 0 var(--space-4);
       border: none;
-      border-radius: 4px;
-      font-size: 0.95rem;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 18px;
       cursor: pointer;
-      background: #1565c0;
-      color: #fff;
+      background: var(--accent);
+      color: var(--on-accent);
     }
     button:hover {
-      background: #0d47a1;
+      background: var(--on-accent-soft);
     }
     button.secondary {
-      background: #e0e0e0;
-      color: #333;
+      background: var(--surface-muted);
+      color: var(--text-strong);
     }
     button.secondary:hover {
-      background: #bdbdbd;
+      background: var(--border-dashed);
     }
   `,
 })

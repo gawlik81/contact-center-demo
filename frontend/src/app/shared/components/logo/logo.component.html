@@ -1,0 +1,29 @@
+<svg
+  class="cc-logo"
+  [attr.viewBox]="viewBox()"
+  [attr.width]="width()"
+  [attr.height]="height()"
+  [attr.role]="decorative() ? null : 'img'"
+  [attr.aria-label]="decorative() ? null : label()"
+  [attr.aria-hidden]="decorative() ? 'true' : null"
+  focusable="false"
+>
+  @switch (variant()) {
+    @case ('tile') {
+      <rect class="cc-logo__tile" [attr.width]="tileSize" [attr.height]="tileSize" [attr.rx]="tileRadius" />
+      <g [attr.transform]="tileMarkTransform">
+        <path class="cc-logo__stem cc-logo__stem--on-tile" [attr.d]="stemPath" />
+        <path class="cc-logo__chevron" [attr.d]="chevronPath" />
+      </g>
+    }
+    @case ('horizontal') {
+      <path class="cc-logo__stem" [attr.d]="stemPath" />
+      <path class="cc-logo__chevron" [attr.d]="chevronPath" />
+      <path class="cc-logo__stem" [attr.d]="textPath" />
+    }
+    @default {
+      <path class="cc-logo__stem" [attr.d]="stemPath" />
+      <path class="cc-logo__chevron" [attr.d]="chevronPath" />
+    }
+  }
+</svg>

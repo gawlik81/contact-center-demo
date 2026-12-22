@@ -9685,3 +9685,30 @@ Test `ClickHouseDataSourcePoolIntegrationTest` uruchomiony: 6/6 zielone, ok. 59 
 
 ### Verdict
 4/5, approve with fixes. Do zrobienia przed merge: Major (AdminMetrics pool filter, alert-rules filter, liczby w §8.9); reszta może iść jako follow-up.
+---
+
+## Review: BE-387 TenantGuc + auth paths (UserDetailsServiceImpl, AuthServiceImpl) — 2026-12-21
+
+### 🐛 Bugs / Critical Issues
+- **AuthServiceImpl.java (resetMfa/forcePasswordReset)** `tenantGuc.apply(callerTenantId)` with null (SUPER_ADMIN) sets NIL; under a restricted role a SUPER_ADMIN cannot see tenant targets (documented as F6). No change on superuser/BYPASSRLS. Not a regression.
+
+### ⚠️ Security Concerns
+- None. Tenant for the GUC comes from the verified JWT (JwtAuthFilter), from `refresh_token.tenant_id` (DB), from principal/TenantContext; at login from the request, but there it only selects which tenant's row the password is checked against (same as before). Missing TenantContext -> NIL (fail-closed).
+
+### 🏗️ Architecture / Pattern Violations
+- **AuthServiceImpl (verifyMfaWithResult)** `tenantGuc.apply` is placed after `mfaAttemptLimiter.checkAndIncrement` - fine (Redis, no txn needed).
+
+### 🔧 Improvements & Suggestions
+- **TenantGuc.java** `isActualTransactionActive()` guard is correct: every call site is inside @Transactional (loadUserByUsername is itself @Transactional(readOnly) on a public method called via the injected proxy from JwtAuthFilter and DaoAuthenticationProvider, so the guard can never fire on the superuser/compose deployment; set_config is allowed in READ ONLY transactions). Extra cost: one round trip per authenticated request (JwtAuthFilter already does one SELECT per request) - acceptable; could be folded into one statement later.
+- Add a unit test for TenantGuc (throws without txn, NIL for null) - currently only covered indirectly by the IT (mocked in unit tests).
+- IT runtime: 80 s in this run (docs claim 2.5-3 min; a stale `AppUserRlsRestrictedRoleReproIT` report of 273 s in target/ is the old file). Acceptable for the suite, one Spring context. Isolation assertions are meaningful (A in B = 0, A in A = 1, NIL = 0, '' = 0, SUPER_ADMIN row visible).
+- Gap: IT does not test ADMIN/SUPER_ADMIN changePassword/setupMfa/verifyMfa paths under the restricted role (only login/request/refresh/STOMP); those added `apply` calls are unproven by test.
+- **DEPLOYMENT.md §18.1** Accurate vs. code/diagnosis; `CREATE USER ... BYPASSRLS` as written works only if executed by a superuser (comment says so). The text "Instalacje z compose używają superusera" matches POSTGRES_USER setup.
+
+### ✅ Positive Observations
+- Uses the existing set_tenant_context (is_local=true): no leak to pooled connections.
+- Fail-fast on missing transaction instead of silent 0 rows.
+- Unit tests updated consistently; 4 targeted suites + IT green.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — correct, low-regression-risk auth fix; minor test gaps.

@@ -109,7 +109,8 @@ class AuthServiceTest {
                 authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService,
                 passwordEncoder, loginRateLimiter, userService, pendingLoginTracker,
-                webSocketSessionTerminator, tenantStatusGate, meters, mfaAttemptLimiter
+                webSocketSessionTerminator, tenantStatusGate, meters, mfaAttemptLimiter,
+                org.mockito.Mockito.mock(com.contactcenter.infrastructure.persistence.TenantGuc.class)
         );
 
         // Wspólne defaulty

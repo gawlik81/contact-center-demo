@@ -10,6 +10,7 @@ import com.contactcenter.api.auth.dto.MfaVerifyRequest;
 import com.contactcenter.api.auth.dto.RefreshRequest;
 import com.contactcenter.api.user.dto.UpdateStatusRequest;
 import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.infrastructure.persistence.TenantGuc;
 import com.contactcenter.infrastructure.aspect.Audited;
 import com.contactcenter.domain.user.AppUser.UserStatus;
 import com.contactcenter.domain.tenant.Tenant;
@@ -80,6 +81,8 @@ class AuthServiceImpl implements AuthService {
     private final TenantStatusGate tenantStatusGate;
     private final MeterRegistry meters;
     private final MfaAttemptLimiter mfaAttemptLimiter;
+    /** BE-387: RLS variable for app_user reads/writes in these (transactional) auth flows. */
+    private final TenantGuc tenantGuc;
 
     /** BE-271: counter of refused {@code /api/auth/refresh} calls, tag {@code reason} from {@link RefreshRejection}. */
     static final String METRIC_REFRESH_REJECTED = "auth.refresh.rejected";
@@ -192,6 +195,8 @@ class AuthServiceImpl implements AuthService {
         AppUserDetails userDetails = (AppUserDetails) authentication.getPrincipal();
 
         // Pobierz pełną encję (potrzebujemy mfaEnabled, passwordResetRequired, id do refresh tokenu)
+        // BE-387: the lookup above already set the tenant variable in this transaction; repeated for the principal's tenant
+        tenantGuc.apply(userDetails.getTenantId());
         AppUser user = appUserRepository.findById(userDetails.getUserId())
                 .orElseThrow(() -> new BadCredentialsException("Nieprawidłowe dane logowania"));
 
@@ -282,6 +287,8 @@ class AuthServiceImpl implements AuthService {
         }
 
         // Pobierz użytkownika i unieważnij stary token (rotation)
+        // BE-387: refresh_token.tenant_id (null = SUPER_ADMIN) is the tenant of the user the token was issued to
+        tenantGuc.apply(refreshToken.getTenantId());
         AppUser user = appUserRepository.findById(refreshToken.getUserId())
                 .orElseThrow(() -> refreshRefused(RefreshRejection.USER_NOT_FOUND));
 
@@ -519,6 +526,7 @@ class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public MfaSetupResponse setupMfa(UUID userId, String userEmail) {
+        tenantGuc.apply(TenantContext.getTenantIdOrNull());
         AppUser user = appUserRepository.findById(userId)
                 .orElseThrow(() -> new InvalidOperationException("Użytkownik nie istnieje"));
 
@@ -559,6 +567,7 @@ class AuthServiceImpl implements AuthService {
     public MfaVerifyResult verifyMfaWithResult(UUID userId, MfaVerifyRequest request, String oldAccessToken) {
         // BE-347: attempt limit (5 per 15 min per user) counted BEFORE the check; 429 once exceeded
         mfaAttemptLimiter.checkAndIncrement(userId);
+        tenantGuc.apply(TenantContext.getTenantIdOrNull());
 
         // BE-373: serialize with an administrator's resetMfa of the same account. The row lock is taken BEFORE the
         // user is read, so the state below (secret, mfa_enabled) is the one committed after any reset we waited for;
@@ -649,6 +658,7 @@ class AuthServiceImpl implements AuthService {
     @Override
     public LoginResponse changePassword(UUID userId, UUID tenantId,
                                         ChangePasswordRequest request, String oldAccessToken) {
+        tenantGuc.apply(tenantId);
         AppUser user = appUserRepository.findById(userId)
                 .orElseThrow(() -> new BadCredentialsException("Użytkownik nie istnieje"));
 
@@ -748,6 +758,8 @@ class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public void forcePasswordReset(UUID targetUserId, UUID callerTenantId, String callerRole) {
+        // BE-387: tenant ADMIN works in its own tenant; SUPER_ADMIN (null) sees no tenant rows under RLS (follow-up)
+        tenantGuc.apply(callerTenantId);
         // Lock order app_user -> refresh_token, the same as resetMfa and verifyMfaWithResult (and changePassword,
         // whose first write is the app_user UPDATE). Without this first step force-reset locked refresh_token rows
         // first and a concurrent reset/verify of the same account could deadlock (HTTP 500).
@@ -790,6 +802,7 @@ class AuthServiceImpl implements AuthService {
     @Override
     public MfaResetResult resetMfa(UUID targetUserId, UUID callerUserId, UUID callerTenantId, String callerRole) {
         boolean superAdmin = "SUPER_ADMIN".equals(callerRole);
+        tenantGuc.apply(callerTenantId); // BE-387 (SUPER_ADMIN target in a tenant: follow-up)
 
         // Row lock first (see AppUserRepository#lockByIdForUpdate): a concurrent reset or TOTP verify of the target
         // waits here, and the state read below is the committed one (a second concurrent reset sees MFA already off).

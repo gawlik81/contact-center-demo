@@ -1878,7 +1878,8 @@ CREATE DATABASE contact_center
        LC_CTYPE 'en_US.UTF-8'
        TEMPLATE template0;
 
-CREATE USER cc_app WITH PASSWORD '<silne-haslo>';
+-- BYPASSRLS jest WYMAGANE (patrz uwaga ponizej); nadaje je wylacznie superuser
+CREATE USER cc_app WITH PASSWORD '<silne-haslo>' BYPASSRLS;
 GRANT CONNECT ON DATABASE contact_center TO cc_app;
 GRANT CREATE ON DATABASE contact_center TO cc_app;
 
@@ -1892,6 +1893,20 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO cc_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO cc_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO cc_app;
 ```
+
+> **Wymaganie (BE-387): rola aplikacyjna musi być superuserem albo mieć atrybut `BYPASSRLS`.**
+> Dopóki nie zostaną dokończone następstwa BE-387 (ścieżki poza uwierzytelnianiem) i EPIC-31 (RLS dla roli
+> ograniczonej), rola bez `BYPASSRLS` (czyli domyślny wynik `CREATE USER ...` bez tego atrybutu: `NOSUPERUSER
+> NOBYPASSRLS`) **nie jest obsługiwana**. Tabele z `FORCE ROW LEVEL SECURITY` (m.in. `app_user`, `audit_log`) są wtedy
+> filtrowane także dla aplikacji, a duża część kodu nie ustawia kontekstu tenanta (`app.current_tenant_id`):
+> zawodzą operacje CRUD na użytkownikach (lista, tworzenie, edycja, usuwanie, preferencje), zapis do `audit_log`
+> (wpisy są odrzucane lub tracone), zadania działające ponad tenantami (dialer, routing, `AgentPresenceSweeper`, ETL,
+> metryki administratora) oraz wyszukiwanie organizacji po e-mailu na ekranie logowania.
+> Uwierzytelnianie (logowanie, `refresh`, żądania z tokenem, MFA, zmiana hasła) działa od BE-387 także bez
+> `BYPASSRLS`, ale to nie wystarcza do uruchomienia aplikacji na takiej roli. Wybór roli produkcyjnej nie jest jeszcze
+> rozstrzygnięty; na zarządzanym PostgreSQL (gdzie `BYPASSRLS` bywa niedostępne) należy to sprawdzić przed
+> wdrożeniem. Instalacje z compose używają superusera (`POSTGRES_USER`) i nie są dotknięte. Diagnoza i inwentarz:
+> `documentation/tech/BE-387-diagnosis.md`.
 
 ### 18.2 Streaming Replica
 

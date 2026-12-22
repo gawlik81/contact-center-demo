@@ -70,6 +70,9 @@ class ElevenLabsStreamEndControllerMvcTest {
     @MockitoBean
     private UserService userService;
 
+    @MockitoBean
+    private com.contactcenter.infrastructure.persistence.TenantGuc tenantGuc;
+
     private ResultActions streamEnded(String callSid) throws Exception {
         return mockMvc.perform(post("/api/telephony/webhook/twilio/voicebot-stream-end?tenantId=" + TENANT)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)

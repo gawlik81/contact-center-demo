@@ -50,6 +50,7 @@ class MobileConfigSecurityMvcTest {
     @MockitoBean private TokenRevocationService tokenRevocationService;
     @MockitoBean private TenantStatusGate tenantStatusGate;
     @MockitoBean private UserService userService;
+    @MockitoBean private com.contactcenter.infrastructure.persistence.TenantGuc tenantGuc;
 
     @Test
     @DisplayName("bez JWT i bez tenanta -> 200 z wartosciami z konfiguracji; niepoprawna wartosc (1.2.3-beta) -> 0.0.0; brak klucza ios")

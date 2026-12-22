@@ -7,6 +7,11 @@ RUN npm ci --prefer-offline
 
 COPY . .
 
+# No .git in the build context: the version shown in the app menu comes from build args.
+ARG APP_VERSION=unknown
+ARG APP_BRANCH=unknown
+ENV APP_VERSION=$APP_VERSION APP_BRANCH=$APP_BRANCH
+
 RUN npm run build -- --configuration production
 
 FROM nginx:1.26-alpine AS runtime

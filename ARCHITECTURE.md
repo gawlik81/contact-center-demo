@@ -2488,7 +2488,7 @@ presence listeners must be idempotent (duplicate `SessionDisconnectEvent`s seen)
 
 A React Native (Expo development build) client for the AGENT role, **Android only in v1** (owner decision 2026-12-20; iOS is postponed, see
 `EPIC-36-PLAN.md` §18: APNs/PushKit/CallKit, macOS builds, App Store), using the
-existing REST API, `/ws-native` STOMP events and Twilio Voice (`@twilio/voice-react-native-sdk` 1.8.x).
+existing REST API, `/ws-native` STOMP events and Twilio Voice (`@twilio/voice-react-native-sdk` 1.9.x, exact version pinned + native patch).
 
 ```mermaid
 flowchart LR
@@ -2502,15 +2502,15 @@ flowchart LR
 
 | ADR | Decision (proposed unless noted) |
 |-----|----------|
-| ADR-16 | React Native + Expo config plugin + Twilio Voice RN SDK (React Native and VoIP: owner decision) |
+| ADR-16 | React Native + Expo config plugin + Twilio Voice RN SDK 1.9.x, exact version pinned (React Native and VoIP: owner decision; 2026-12-22 owner moved the SDK from 1.8.x to 1.9.x with the native patch) |
 | ADR-17 | Ring-first for mobile agents: the backend creates the Twilio agent leg at assignment; its status callbacks drive contact and agent state. The web path (dial after `/answer`) is unchanged |
 | ADR-18 | One active voice endpoint per agent (`WEB` or `MOBILE`); per-device Twilio identity; one address resolver; a device is valid only while its refresh-token family is alive (covers JWT key change, expiry and cleanup, which bypass `SessionCloseReason`) |
 | ADR-19 | Mobile presence is based on device registration, not on a live WebSocket; mobile agents get voice contacts only; `BUSY`/`AFTER_CONTACT` are set server-side |
 | ADR-20 | On `MOBILE` every outbound call is agent-initiated (preview offer for progressive campaigns, no auto-dialled callbacks) |
 | ADR-21 | Push Credentials (FCM v1 in v1) are provisioned by the platform into each tenant's Twilio account |
-| ADR-22 | Existing JWT/refresh flow; refresh token in Keychain/Keystore; session revocation revokes the device; a rejected refresh (401/403) ends the session, clears local state and the local Voice registration as far as possible without a valid JWT |
+| ADR-22 | Existing JWT/refresh flow; refresh token in Keychain/Keystore; session revocation revokes the device; a rejected refresh (401/403) ends the session, clears local state and the local Voice registration as far as possible without a valid JWT; `voice.unregister` works only with a fresh Voice token (an expired one reports success but leaves the push binding), so logout fetches a fresh token first and the app ignores invites when it has no session |
 | ADR-23 | Lost mobile agent during a call (owner direction 2026-12-21): the backend detects it (STOMP heartbeat on `/ws-native`), removes the agent leg after N seconds and handles the customer (message + queue or callback) instead of letting Twilio cut the customer off after ~65 s of silence; a `MOBILE` agent leg does not use `endConferenceOnExit=true`; N, message text and queue vs callback are open (Q-16, Q-17) |
-| ADR-24 | Incoming-call ring: the Twilio Voice RN SDK 1.8.2 gives no usable ring on Android, so a native `patch-package` patch plays the device default ringtone with vibration (follows ringer mode, no Do Not Disturb bypass), skips the ring for `intent=outbound` invites and stops it on accept/reject/cancel; SDK version pinned, ring re-verified on every SDK upgrade |
+| ADR-24 | Incoming-call ring: the Twilio Voice RN SDK (1.8.2, confirmed on 1.9.0; target 1.9.x) gives no usable ring on Android, so a native `patch-package` patch plays the device default ringtone with vibration (follows ringer mode, no Do Not Disturb bypass), skips the ring for `intent=outbound` invites (and auto-accepts them natively, regardless of screen/app state) and stops it on accept/reject/cancel; SDK version pinned, ring re-verified on every SDK upgrade |
 
 **New data:** `agent_mobile_device` (RLS), `app_user.voice_endpoint`, the FCM push credential SID in
 `tenant_twilio_config`, preview reservation columns on `campaign_contact`, `campaign_record_skip`,

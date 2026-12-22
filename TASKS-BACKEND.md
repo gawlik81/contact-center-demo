@@ -14733,13 +14733,14 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W2
 **Agent:** `backend-dev-expert`
 
-**Opis:** `POST /api/telephony/calls/outbound` i `POST /api/dialer/manual/call`: bramka wyłączności głosowej także dla ad hoc, `customerId` zapisywany na kontakcie (z walidacją tenanta), nagłówek `Idempotency-Key`; dla `MOBILE` równolegle noga agenta z `intent=outbound` (ADR-20), brak odpowiedzi klienta anuluje nogę.
+**Opis:** `POST /api/telephony/calls/outbound` i `POST /api/dialer/manual/call`: bramka wyłączności głosowej także dla ad hoc, `customerId` zapisywany na kontakcie (z walidacją tenanta), nagłówek `Idempotency-Key`; dla `MOBILE` równolegle noga agenta z `intent=outbound` (ADR-20), brak odpowiedzi klienta anuluje nogę. **Siatka bezpieczeństwa (spike 1.9.0, 2026-12-22):** natywna auto-akceptacja (MOB-022) może zawieść, np. telefon zablokowany; noga agenta `intent=outbound` nieodebrana w ciągu kilku sekund (wartość ustawialna) → błąd do agenta / aplikacji (zdarzenie WS, stan kontaktu), a nie ciche czekanie do `no-answer` po 25 s.
 
 **Kryteria akceptacji:**
 - [ ] Drugie równoległe połączenie tego samego agenta → 409
 - [ ] Powtórzone żądanie z tym samym kluczem nie tworzy drugiego połączenia
 - [ ] `customerId` z innego tenanta → 404
 - [ ] Klient nie odbiera → noga agenta anulowana, kontakt z poprawnym wynikiem
+- [ ] Noga agenta `intent=outbound` nieodebrana w ciągu kilku sekund → agent / aplikacja dostają błąd (nie ciche czekanie), noga zdjęta, kontakt z poprawnym wynikiem
 - [ ] Web bez nagłówka idempotencji działa jak dotąd
 
 **Testy:** Integracyjne (mock), wyścig dwóch żądań.
@@ -15130,10 +15131,11 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Fala:** W2
 **Agent:** `backend-dev-expert`
 
-**Opis:** Spike (MOB-002 Q4, BE-349): po „Wymuś zatrzymanie” aplikacja nie dostaje pusha, Twilio nie wysyła `ringing`, a noga kończy się `no-answer` po ok. 20 s; po ponownym otwarciu aplikacji telefon dzwoni znowu bez ponownej rejestracji. `ringing` oznacza, że telefon dostał zaproszenie (czas do `ringing` na S24: 1,1–2,6 s także przy ubitym procesie i głębokim Doze). Reguła (ADR-17): brak `ringing` w ciągu ok. 5 s od utworzenia nogi agenta (wartość ustawialna; po drugim telefonie sprawdzić zapas) = telefon nieosiągalny → przestać czekać na limit dzwonienia, zdjąć nogę, skierować kontakt do innego agenta (jak BE-357, z wykluczeniem), agent → niegotowy (`BREAK` z powodem `UNREACHABLE`), oznaczenie widoczne dla supervisora (pole / zdarzenie WS; wyświetla FE-208) i przy następnym uruchomieniu aplikacji (MOB-023). Nie mylić z DND (tam `ringing` przychodzi, ale agent nic nie słyszy: BE-357). Metryka liczby `UNREACHABLE` bez danych osobowych (do BE-372).
+**Opis:** Spike (MOB-002 Q4, BE-349): po „Wymuś zatrzymanie” aplikacja nie dostaje pusha, Twilio nie wysyła `ringing`, a noga kończy się `no-answer` po ok. 20 s; po ponownym otwarciu aplikacji telefon dzwoni znowu bez ponownej rejestracji. `ringing` oznacza, że telefon dostał zaproszenie (czas do `ringing` na S24: 1,1–2,6 s także przy ubitym procesie i głębokim Doze). Reguła (ADR-17): brak `ringing` w ciągu ok. 5 s od utworzenia nogi agenta (wartość ustawialna; po drugim telefonie sprawdzić zapas) = telefon nieosiągalny → przestać czekać na limit dzwonienia, zdjąć nogę, skierować kontakt do innego agenta (jak BE-357, z wykluczeniem), agent → niegotowy (`BREAK` z powodem `UNREACHABLE`), oznaczenie widoczne dla supervisora (pole / zdarzenie WS; wyświetla FE-208) i przy następnym uruchomieniu aplikacji (MOB-023). **Zmierzone sygnały (spike W0, 2026-12-22):** (a) brak zarejestrowanego urządzenia dla identity → od razu `no-answer` z SIP 480, w czasie poniżej 1 s, bez `ringing`; (b) telefon zarejestrowany, ale nieosiągalny („Wymuś zatrzymanie”, brak pusha) → bez `ringing`, `no-answer` po ok. 20 s, SIP 487. Oba przypadki mają kończyć się tą samą obsługą (kontakt dalej, agent niegotowy); przypadek 480 można obsłużyć natychmiast, bez czekania na okno. Nie mylić z DND (tam `ringing` przychodzi, ale agent nic nie słyszy: BE-357). Metryka liczby `UNREACHABLE` bez danych osobowych (do BE-372).
 
 **Kryteria akceptacji:**
 - [ ] Brak `ringing` w oknie (domyślnie 5 s): noga zdjęta, kontakt do innego agenta (wykluczenie, bez pętli), agent `BREAK` z powodem `UNREACHABLE`
+- [ ] `no-answer` z SIP 480 bez `ringing` (brak zarejestrowanego urządzenia, poniżej 1 s) obsłużone od razu, tak samo jak brak `ringing` w oknie; `no-answer` z SIP 487 po ok. 20 s bez `ringing` kończy się tą samą obsługą
 - [ ] `ringing` po oknie, ale przed limitem: spóźniony callback nie psuje stanu (idempotencja; wyścig z wejściem w `RINGING`)
 - [ ] Zdarzenie / pole dla supervisora ustawione i czyszczone, gdy agent wraca (aplikacja na pierwszym planie, `last_seen_at`)
 - [ ] Agent `WEB` i tenant bez flagi: bez zmian

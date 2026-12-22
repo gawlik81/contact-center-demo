@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349 ✅) | 6 | 0 | 22 | 0 | 28 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391 ✅) | 7 | 0 | 21 | 0 | 28 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -70,7 +70,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 15 | 0 | 7 | 0 | 22 | — |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; nowy BE-401 ⬜) | 16 | 0 | 7 | 0 | 23 | — |
 | **RAZEM** | | **306** | **2** | **91** | **3** | **402** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
@@ -309,6 +309,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ✅ Zrobione |
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ✅ Zrobione |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
+| BE-401 | E-mail: limity czasu SMTP (połączenie, odczyt, zapis) (Should Have, przed MOB-017; zależy od BE-391 ✅; powiązane: MOB-017) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -14390,7 +14391,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 6/28** (BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 7/28** (BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -15022,7 +15023,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** S
 **Zależy od:** BE-370 ✅
 **Status:** ✅ Ukończone (2026-12-22; `feature/email-outbound-idempotency-gdpr`; założony 2026-12-20 z code review BE-370)
-**Blokuje:** MOB-017
+**Blokuje:** MOB-017; powiązane: BE-401 (limity czasu SMTP)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W6
 **Agent:** `backend-dev-expert`
@@ -15042,7 +15043,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 ---
 
 **Realizacja (2026-12-22):** wspólny mechanizm `domain.idempotency` (`IdempotencyService`, `IdempotencyKeyRepository`, `IdempotencyKeyPurgeJob`) i tabela **`idempotency_key`** (migracja **V169**, bez osobnego ticketu DB, jak V158-V160; klucz główny `(tenant_id, user_id, operation, idempotency_key)`, `request_hash` SHA-256, `state` `IN_PROGRESS`/`COMPLETED`/`OUTCOME_UNKNOWN`, `response_ref` jsonb z samymi id, `expires_at`; RLS ENABLE+FORCE z `NULLIF(current_setting(...), '')::uuid`, FK do `tenant` i `app_user` z CASCADE). Rezerwacja to `INSERT ... ON CONFLICT` w osobnej transakcji (REQUIRES_NEW) PRZED wysyłką, więc równoległe żądania na dowolnych instancjach nie wyślą dwóch e-maili (bez blokad w pamięci); przegrany czeka do `idempotency.in-progress-wait` (5 s) na wynik pierwszego. `EmailController#sendOutboundEmail` przyjmuje opcjonalny nagłówek `Idempotency-Key` (1-255 znaków ASCII bez spacji, inaczej 422); bez nagłówka ścieżka jest dokładnie dotychczasowa. **Kody odpowiedzi:** powtórka = 200 z tym samym ciałem + `Idempotent-Replayed: true` (wynik odtworzony po `messageId`+`messageAt`); wszystkie odmowy to **409** z polem `code`: `KEY_REUSED_WITH_DIFFERENT_REQUEST` (inna treść), `REQUEST_IN_PROGRESS`, `OUTCOME_UNKNOWN`, `RESULT_UNAVAILABLE`. **Nieznany wynik:** błąd po możliwej wysyłce (np. błąd/timeout SMTP po przekazaniu danych, błąd zapisu po wysyłce) oraz `IN_PROGRESS` starsze niż `idempotency.stale-after` (5 min, instancja padła) zostawiają klucz w `OUTCOME_UNKNOWN`: ponowienie dostaje 409 `OUTCOME_UNKNOWN` i NIE wysyła (409, nie 5xx: to stan zasobu zależny od poprzedniej próby, klient ma sprawdzić wysłane i użyć nowego klucza). Błąd, po którym wiadomość na pewno nie wyszła (`EmailSendFailures#certainlyNotSent`: walidacja/404/403 załącznika, brak konta SMTP, brak możliwości odszyfrowania hasła, odmowa logowania SMTP, brak połączenia), zwalnia klucz. **TTL i sprzątanie:** `idempotency.ttl` 24 h; wygasły klucz jest od razu wolny, nocny `IdempotencyKeyPurgeJob` (03:15 UTC, ShedLock, pętla per aktywny tenant z `TenantContext`) usuwa wiersze. Testy: `IdempotencyServiceIntegrationTest` (13, real DB pod rolą bez BYPASSRLS: kolejno, 4 wątki równolegle, inna treść, inny agent/tenant, zwolnienie klucza, nieznany wynik, stale IN_PROGRESS, wygasły, RLS, purge), `EmailOutboundIdempotencyIntegrationTest` (8, prawdziwy kontroler + `EmailSendServiceImpl` + baza, tylko SMTP podstawiony), `EmailOutboundIdempotencyMvcTest` (4). **Poprawki po code review (2026-12-22):** (1) faza zamiast typu: każdy błąd PO przyjęciu wiadomości przez SMTP (zapis wiersza, `publishSent`) jest opakowany w `EmailPostSendFailureException`, a `EmailSendFailures#certainlyNotSent` zwraca dla niego `false` niezależnie od typu przyczyny (404/422/403 po wysyłce nie zwalniają klucza); test na wszystkich trzech typach. (2) odcisk żądania to kanoniczna, jawna lista pól (`RequestFingerprint`, wersja `email-outbound/1`, długość+bajty, `null` różny od `""`, brak listy = pusta lista, kolejność załączników), niezależna od Jacksona i DTO; test złotego skrótu. (4) odrzucenie wszystkich odbiorców przez serwer (`SendFailedException` bez przyjętych adresów, np. 5xx RCPT) zwalnia klucz; `IdempotencyService` ma kontrolę terminu przy powtórnej rezerwacji. **Kontrakt dla MOB-017:** odtworzona odpowiedź jest czytana z bazy, więc `contactId` może być już ustawiony (pierwsza odpowiedź go nie miała); klucz w `OUTCOME_UNKNOWN` wygasa po TTL 24 h i potem ten sam klucz wyśle ponownie; `idempotency.stale-after` musi być większe niż najdłuższa wysyłka SMTP; V169 świadomie bez `is_deleted`, `updated_at` ustawiany jawnie w kodzie (brak triggera, napędza kontrolę stale).
-**Otwarte:** wysyłka SMTP nie ma ustawionych timeoutów (`mail.smtp.connectiontimeout/timeout/writetimeout`), więc zawieszone połączenie trzyma żądanie w nieskończoność; poza zakresem BE-391, do osobnej decyzji.
+**Zamknięcie (2026-12-22):** commity `9fc42b83` (BE-391), `dfaab2d9` (BE-392), `65e87b6c` (poprawki z code review); `mvn verify` 6402 testy, 0 błędów; code review APPROVE, poprawki wprowadzone; migracja V169 (`idempotency_key`); V168 zostaje zarezerwowana pod DB-129.
+**Otwarte:** wysyłka SMTP nie ma ustawionych timeoutów (`mail.smtp.connectiontimeout/timeout/writetimeout`), więc zawieszone połączenie trzyma żądanie w nieskończoność; poza zakresem BE-391, **założony BE-401** (decyzja właściciela 2026-12-22, Should Have, przed MOB-017).
 
 ### BE-371 – Minimalna wersja aplikacji: `GET /api/public/mobile/config`
 
@@ -17123,7 +17125,7 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 **Złożoność:** M
 **Zależy od:** BE-370 ✅
 **Status:** ✅ Ukończone (2026-12-22; `feature/email-outbound-idempotency-gdpr`; założony 2026-12-20 z code review BE-370)
-**Blokuje:** brak; powiązane: BE-127, BE-314 ✅, BE-374 ✅
+**Blokuje:** DB-130 (wyścig odwrotny, patrz „Otwarte”); powiązane: BE-127, BE-314 ✅, BE-374 ✅
 **Epic:** Bez epiku (RODO)
 **Agent:** `backend-dev-expert`
 
@@ -17137,4 +17139,31 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
-**Realizacja (2026-12-22):** w `EmailContactCreator#createAdHocOutboundContact` gałąź „klient zanonimizowany/usunięty przed zdarzeniem” (sygnał: `CustomerService#findById` puste, bo `customer.is_deleted` ustawia wyłącznie `anonymize_customer`) woła teraz `anonymizeMessageOfAnonymizedCustomer`: nowa metoda `EmailMessageRepository#anonymizeUnlinked` (jeden natywny `WITH old AS (... FOR UPDATE) UPDATE ... RETURNING`) daje ten sam wynik co krok EMAIL_MESSAGE w `anonymize_customer` (V146: adresy, cc/bcc, temat, HTML i tekst, lista załączników, `eml_s3_key`; `message_id_header` zostaje jako klucz dedup). Dotyka wyłącznie wiersza z zdarzenia (pełny klucz `(message_id, message_at)` + tenant) i tylko gdy `contact_id IS NULL` (wiadomości z kontaktem należą do `anonymize_customer`); idempotentne (warunek „zostało coś do zanonimizowania”: powtórzone zdarzenie zwraca puste, nic nie zmienia i nie woła S3 drugi raz). Obiekty S3 (załączniki z allow-listy tenanta, `EmailAttachmentKeys`) usuwane best-effort PO commit transakcji listenera (kolejność DB→S3 jak w `GdprServiceImpl`; błąd S3 jest logowany i nie wywołuje ponowienia zdarzenia; ewentualne osierocone `pending/` mógłby zebrać `PendingAttachmentSweepJob` (domyślnie dry-run), bo wiersz już na nie nie wskazuje). TenantContext w listenerze: już poprawny (`restore(Snapshot)` na początku gałęzi `email.sent`, `clear()` w `finally` na wątku RabbitMQ) — bez zmian. Audyt: wpis `CUSTOMER_ANONYMIZED` napisała już `anonymize_customer`; tu tylko log INFO bez PII (osobny wpis wymagałby `user_id` operatora, którego zdarzenie nie niesie). Testy: `Be392AnonymizedBeforeSentEventIntegrationTest` (6, real DB pod rolą bez BYPASSRLS, prawdziwy `anonymize_customer`, `EmailContactCreator` jako bean transakcyjny): anonimizacja między wysyłką a zdarzeniem (w tym asercja luki przed zdarzeniem i usunięcie S3), powtórzone zdarzenie, wiadomość innego klienta nietknięta, zwykła ścieżka bez zmian, wiadomość z kontaktem nietknięta, błąd S3 nie przerywa. **Otwarte (sprawdzone po code review, nie domknięte):** wyścig odwrotny (konsument czyta klienta jako żywego, `anonymize_customer` zatwierdza bez widzenia wiadomości/kontaktu, konsument zapisuje kontakt i wiąże wiadomość) zostaje. `FOR SHARE` na wierszu klienta go NIE serializuje: `anonymize_customer` (V162, najnowsza definicja) zbiera kontakty i wiadomości najpierw (`FOR UPDATE` na kontaktach tematu), a `UPDATE customer` robi dopiero na końcu, więc blokada konsumenta nie zmienia tego, co funkcja już zamroziła; ponowne sprawdzenie klienta po powiązaniu też zostawia węższe okno. Domknięcie wymaga zmiany funkcji SQL (blokada wiersza klienta NA POCZĄTKU `anonymize_customer`, nowa migracja, zakres DB), więc zostaje otwarte; okno to milisekundy. Dodatkowo: jeśli JVM padnie między commitem a `afterCommit`, obiekty S3 zostają (jak w ścieżce `GdprServiceImpl`).
+**Realizacja (2026-12-22):** w `EmailContactCreator#createAdHocOutboundContact` gałąź „klient zanonimizowany/usunięty przed zdarzeniem” (sygnał: `CustomerService#findById` puste, bo `customer.is_deleted` ustawia wyłącznie `anonymize_customer`) woła teraz `anonymizeMessageOfAnonymizedCustomer`: nowa metoda `EmailMessageRepository#anonymizeUnlinked` (jeden natywny `WITH old AS (... FOR UPDATE) UPDATE ... RETURNING`) daje ten sam wynik co krok EMAIL_MESSAGE w `anonymize_customer` (V146: adresy, cc/bcc, temat, HTML i tekst, lista załączników, `eml_s3_key`; `message_id_header` zostaje jako klucz dedup). Dotyka wyłącznie wiersza z zdarzenia (pełny klucz `(message_id, message_at)` + tenant) i tylko gdy `contact_id IS NULL` (wiadomości z kontaktem należą do `anonymize_customer`); idempotentne (warunek „zostało coś do zanonimizowania”: powtórzone zdarzenie zwraca puste, nic nie zmienia i nie woła S3 drugi raz). Obiekty S3 (załączniki z allow-listy tenanta, `EmailAttachmentKeys`) usuwane best-effort PO commit transakcji listenera (kolejność DB→S3 jak w `GdprServiceImpl`; błąd S3 jest logowany i nie wywołuje ponowienia zdarzenia; ewentualne osierocone `pending/` mógłby zebrać `PendingAttachmentSweepJob` (domyślnie dry-run), bo wiersz już na nie nie wskazuje). TenantContext w listenerze: już poprawny (`restore(Snapshot)` na początku gałęzi `email.sent`, `clear()` w `finally` na wątku RabbitMQ) — bez zmian. Audyt: wpis `CUSTOMER_ANONYMIZED` napisała już `anonymize_customer`; tu tylko log INFO bez PII (osobny wpis wymagałby `user_id` operatora, którego zdarzenie nie niesie). Testy: `Be392AnonymizedBeforeSentEventIntegrationTest` (6, real DB pod rolą bez BYPASSRLS, prawdziwy `anonymize_customer`, `EmailContactCreator` jako bean transakcyjny): anonimizacja między wysyłką a zdarzeniem (w tym asercja luki przed zdarzeniem i usunięcie S3), powtórzone zdarzenie, wiadomość innego klienta nietknięta, zwykła ścieżka bez zmian, wiadomość z kontaktem nietknięta, błąd S3 nie przerywa. **Otwarte (sprawdzone po code review, nie domknięte):** wyścig odwrotny (konsument czyta klienta jako żywego, `anonymize_customer` zatwierdza bez widzenia wiadomości/kontaktu, konsument zapisuje kontakt i wiąże wiadomość) zostaje. `FOR SHARE` na wierszu klienta go NIE serializuje: `anonymize_customer` (V162, najnowsza definicja) zbiera kontakty i wiadomości najpierw (`FOR UPDATE` na kontaktach tematu), a `UPDATE customer` robi dopiero na końcu, więc blokada konsumenta nie zmienia tego, co funkcja już zamroziła; ponowne sprawdzenie klienta po powiązaniu też zostawia węższe okno. Domknięcie wymaga zmiany funkcji SQL (blokada wiersza klienta NA POCZĄTKU `anonymize_customer`, nowa migracja, zakres DB), więc zostaje otwarte jako **DB-130** (założony 2026-12-22, `TASKS-DATABASE.md`; konsument `email.sent` dostanie wtedy `SELECT ... FOR SHARE` na `customer` przed połączeniem kontaktu); okno to milisekundy. Dodatkowo: jeśli JVM padnie między commitem a `afterCommit`, obiekty S3 zostają (jak w ścieżce `GdprServiceImpl`).
+
+---
+
+### BE-401 – E-mail: limity czasu SMTP (połączenie, odczyt, zapis)
+
+**Typ:** Bug (niezawodność)
+**Priorytet:** Should Have (przed MOB-017)
+**Złożoność:** S
+**Zależy od:** BE-391 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-22 decyzją właściciela, z „Otwarte” w BE-391)
+**Blokuje:** brak; powiązane: MOB-017, BE-391 ✅
+**Epic:** Bez epiku (niezawodność; powiązane: EPIC-36)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `EmailSendServiceImpl` nie ustawia `mail.smtp.connectiontimeout`, `mail.smtp.timeout` ani `mail.smtp.writetimeout`. Zawieszony serwer SMTP blokuje wątek żądania bez końca i kończy się „nieznanym wynikiem” (stan `OUTCOME_UNKNOWN` z BE-391: ponowienie z tym samym kluczem dostaje 409 i nie wysyła). Limity czasu zamieniają zawieszenie w przewidywalny błąd i pozwalają odróżnić „na pewno nie wysłano” (limit połączenia) od „możliwe, że wysłano” (limit po rozpoczęciu wysyłki).
+
+**Kryteria akceptacji:**
+- [ ] Konfigurowalne limity z wartościami domyślnymi: połączenie 10 s, odczyt 30 s, zapis 30 s (właściwości aplikacji, nie wartości w kodzie)
+- [ ] Przekroczenie limitu połączenia = na pewno nie wysłano: klucz idempotencji zwolniony (`EmailSendFailures#certainlyNotSent` = true), ponowienie z tym samym kluczem wysyła
+- [ ] Przekroczenie limitu po rozpoczęciu wysyłki (odczyt, zapis) = `OUTCOME_UNKNOWN`: ponowienie dostaje 409 `OUTCOME_UNKNOWN` i nie wysyła
+- [ ] Walidacja przy starcie: `idempotency.stale-after` jest większe niż suma limitów (połączenie + odczyt + zapis); w przeciwnym razie aplikacja nie startuje, z czytelnym komunikatem
+- [ ] Te same limity obowiązują wszędzie, gdzie ten sam klient SMTP jest używany (wysyłka web i mobile; odbiór poczty, jeśli korzysta z tej samej konfiguracji sesji — sprawdzić i opisać w notatce wykonania)
+- [ ] Testy z niereagującym serwerem SMTP (gniazdo, które przyjmuje połączenie i milczy; oraz adres, który nie odpowiada na połączenie): oba przypadki kończą się w czasie limitu, z poprawnym stanem klucza
+
+**Testy:** Integracyjne (podstawiony serwer TCP udający zawieszony SMTP) i jednostkowe walidacji konfiguracji.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, opis limitów w `DEPLOYMENT.md` lub dokumentacji konfiguracji.

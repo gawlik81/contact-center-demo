@@ -167,7 +167,7 @@ class EmailOutboundIdempotencyIntegrationTest {
                 isNull(), isNull(), anyList(), anyString());
 
         IdempotencyService idempotency = new IdempotencyService(ctx.getBean(IdempotencyKeyRepository.class),
-                JsonMappers.legacy(), Duration.ofHours(24), Duration.ofSeconds(10), Duration.ofMinutes(5),
+                Duration.ofHours(24), Duration.ofSeconds(10), Duration.ofMinutes(5),
                 Duration.ofMillis(20));
         return new EmailController(ctx.getBean(EmailMessageService.class), impl, tenants, encryption,
                 mock(EmailPollingService.class), idempotency);
@@ -324,5 +324,41 @@ class EmailOutboundIdempotencyIntegrationTest {
                 Integer.class)).isZero();
         assertThat(post(controller, "k-422", mobileRequest("Tresc")).getBody()).isNotNull();
         assertThat(smtpSends).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("SMTP przyjelo, zapis/event rzuca wyjatek typu 'przed wysylka' (404/422/403): klucz NIE jest zwolniony, retry nie wysyla")
+    void failureAfterSmtpNeverReleasesKeyWhateverItsType() {
+        RuntimeException[] afterSend = {
+                new com.contactcenter.domain.exception.ResourceNotFoundException("x"),
+                new com.contactcenter.domain.exception.BusinessValidationException("x"),
+                new com.contactcenter.domain.exception.CrossTenantAccessException(UUID.randomUUID(), tenant, UUID.randomUUID())};
+        int expectedSends = 0;
+        for (RuntimeException failure : afterSend) {
+            String key = "after-send-" + failure.getClass().getSimpleName();
+            org.mockito.Mockito.doThrow(failure).when(publisher).publishSent(any(), any(), any());
+
+            assertThatThrownBy(() -> post(controller, key, mobileRequest("Tresc")))
+                    .isInstanceOf(EmailSendService.EmailPostSendFailureException.class).hasCause(failure);
+            expectedSends++;
+            assertThatThrownBy(() -> post(controller, key, mobileRequest("Tresc")))
+                    .isInstanceOfSatisfying(IdempotencyConflictException.class,
+                            e -> assertThat(e.getCode()).isEqualTo(Code.OUTCOME_UNKNOWN));
+            assertThat(smtpSends).as("retry must not reach SMTP (%s)", failure.getClass().getSimpleName())
+                    .hasValue(expectedSends);
+        }
+    }
+
+    @Test
+    @DisplayName("serwer odrzucil wszystkich odbiorcow (SendFailedException bez przyjetych adresow): klucz zwolniony, retry wysyla")
+    void rejectedRecipientReleasesKey() {
+        smtpFailure = new jakarta.mail.SendFailedException("550 no such user", null, new jakarta.mail.Address[0],
+                new jakarta.mail.Address[0], new jakarta.mail.Address[0]);
+        assertThatThrownBy(() -> post(controller, "k-rcpt", mobileRequest("Tresc")))
+                .isInstanceOf(EmailSendService.EmailSendException.class);
+        smtpFailure = null;
+
+        assertThat(post(controller, "k-rcpt", mobileRequest("Tresc")).getBody()).isNotNull();
+        assertThat(smtpSends).hasValue(2);
     }
 }

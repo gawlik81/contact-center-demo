@@ -450,6 +450,13 @@ class EmailContactCreator {
             // anonimizacja w międzyczasie => brak powiązania), zamiast zgadywać po adresie.
             String explicitCustomerId = event.metadata() != null
                     ? event.metadata().get(EmailEventPublisher.METADATA_CUSTOMER_ID) : null;
+            // UWAGA (BE-392): sygnal "klient nie znaleziony" (findById puste) opiera sie na tym, ze customer.is_deleted
+            // ustawia WYLACZNIE anonimizacja RODO (anonymize_customer; w CustomerServiceImpl nie ma innego soft delete).
+            // Gdy kiedys powstanie zwykle soft delete klienta, ta galaz nieodwracalnie zanonimizowalaby wiadomosc:
+            // wtedy trzeba sprawdzac jawny znacznik anonimizacji, nie is_deleted.
+            // Znane, nie domkniete okno (BE-392, otwarte): klient odczytany tu jako zywy moze byc zanonimizowany przez
+            // anonymize_customer, zanim ten kontakt zostanie zapisany; anonymize_customer blokuje wiersz klienta dopiero
+            // NA KONCU (po zebraniu kontaktow/wiadomosci), wiec FOR SHARE na kliencie tego nie serializuje.
             if (explicitCustomerId != null) {
                 try {
                     UUID explicit = UUID.fromString(explicitCustomerId);

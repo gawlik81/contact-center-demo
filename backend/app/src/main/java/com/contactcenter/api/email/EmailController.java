@@ -13,6 +13,7 @@ import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.idempotency.IdempotencyScope;
 import com.contactcenter.domain.idempotency.IdempotencyService;
+import com.contactcenter.domain.idempotency.RequestFingerprint;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.security.TenantContext;
@@ -243,10 +244,27 @@ public class EmailController {
         return sent;
     }
 
+    /**
+     * Canonical form of the request for {@code Idempotency-Key}: an explicit field list in a fixed order (attachments
+     * in order, a missing list equals an empty one), independent of the DTO shape and of Jackson. A new optional field
+     * of {@link OutboundEmailRequest} does NOT enter it unless added here together with a new version tag.
+     */
+    static String outboundFingerprint(OutboundEmailRequest r) {
+        RequestFingerprint f = RequestFingerprint.of("email-outbound/1")
+                .add(r.toAddress()).add(r.subject()).add(r.bodyHtml()).add(r.bodyText()).add(r.customerId());
+        List<EmailReplyRequest.PendingAttachment> attachments = r.attachments() == null ? List.of() : r.attachments();
+        f.add(attachments.size());
+        for (EmailReplyRequest.PendingAttachment a : attachments) {
+            f.add(a == null ? null : a.s3Key()).add(a == null ? null : a.filename())
+                    .add(a == null ? null : a.contentType()).add(a == null ? null : a.sizeBytes());
+        }
+        return f.hex();
+    }
+
     private IdempotencyScope idempotencyScope(UUID tenantId, UUID agentId, String key, OutboundEmailRequest request) {
         try {
             return new IdempotencyScope(tenantId, agentId, OPERATION_EMAIL_OUTBOUND, key,
-                    idempotencyService.fingerprint(request));
+                    outboundFingerprint(request));
         } catch (IllegalArgumentException e) {
             throw new BusinessValidationException("Nagłówek Idempotency-Key musi mieć od 1 do "
                     + IdempotencyScope.MAX_KEY_LENGTH + " drukowalnych znaków ASCII bez spacji");

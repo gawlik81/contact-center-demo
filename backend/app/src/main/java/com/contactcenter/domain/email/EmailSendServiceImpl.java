@@ -296,32 +296,41 @@ class EmailSendServiceImpl implements EmailSendService {
             throw new EmailSendException("Wysyłka SMTP nie powiodła się: " + e.getMessage(), e);
         }
 
-        // 4. Zapisz jako OUTBOUND w DB (contactId = null; kontakt powstaje w EmailContactCreator po evencie
-        //    email.sent). BE-134: messageAt = sentAt (jeden Instant).
-        String attachmentsJson = buildAttachmentsJson(safeAttachments);
-        Instant sentAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
-        EmailMessage outbound = EmailMessage.builder()
-                .tenantId(tenantId)
-                .contactId(null)
-                .direction(EmailMessage.Direction.OUTBOUND.name())
-                .fromAddress(config.getUsername())
-                .toAddress(toAddress)
-                .subject(subject)
-                .bodyHtml(bodyHtml)
-                .messageIdHeader(newMessageId)
-                .sentAt(sentAt)
-                .messageAt(sentAt)
-                .deliveryStatus(EmailMessage.DeliveryStatus.SENT.name())
-                .attachments(attachmentsJson)
-                .build();
+        // Od tego miejsca wiadomosc JUZ wyszla: kazdy blad to EmailPostSendFailureException, wiec zadanie z
+        // Idempotency-Key nie zwolni klucza (BE-391, bez wzgledu na typ wyjatku).
+        EmailMessage saved;
+        try {
+            // 4. Zapisz jako OUTBOUND w DB (contactId = null; kontakt powstaje w EmailContactCreator po evencie
+            //    email.sent). BE-134: messageAt = sentAt (jeden Instant).
+            String attachmentsJson = buildAttachmentsJson(safeAttachments);
+            Instant sentAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            EmailMessage outbound = EmailMessage.builder()
+                    .tenantId(tenantId)
+                    .contactId(null)
+                    .direction(EmailMessage.Direction.OUTBOUND.name())
+                    .fromAddress(config.getUsername())
+                    .toAddress(toAddress)
+                    .subject(subject)
+                    .bodyHtml(bodyHtml)
+                    .messageIdHeader(newMessageId)
+                    .sentAt(sentAt)
+                    .messageAt(sentAt)
+                    .deliveryStatus(EmailMessage.DeliveryStatus.SENT.name())
+                    .attachments(attachmentsJson)
+                    .build();
 
-        EmailMessage saved = saveNewOutbound(outbound);
+            saved = saveNewOutbound(outbound);
 
-        // 5. Publikuj event email.sent (z customerId, gdy wysyłka z karty klienta — BE-370)
-        if (customerId == null) {
-            emailEventPublisher.publishSent(saved, agentId);
-        } else {
-            emailEventPublisher.publishSent(saved, agentId, customerId);
+            // 5. Publikuj event email.sent (z customerId, gdy wysyłka z karty klienta — BE-370)
+            if (customerId == null) {
+                emailEventPublisher.publishSent(saved, agentId);
+            } else {
+                emailEventPublisher.publishSent(saved, agentId, customerId);
+            }
+        } catch (RuntimeException e) {
+            log.error("[EmailSend] Blad po wyslaniu SMTP (wiadomosc wyszla): tenant={}, agent={}, error={}",
+                    tenantId, agentId, e.getMessage(), e);
+            throw new EmailPostSendFailureException("Wiadomość wysłana, ale nie udało się jej zapisać: " + e.getMessage(), e);
         }
 
         log.info("[EmailSend] Nowa wiadomość wysłana i zapisana: id={}, agent={}, customer={}",

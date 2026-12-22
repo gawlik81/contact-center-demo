@@ -106,11 +106,6 @@ class EmailOutboundIdempotencyMvcTest {
 
     private static final String BODY = "{\"customerId\":\"" + CUSTOMER + "\",\"subject\":\"Temat\",\"bodyText\":\"Tresc\"}";
 
-    @BeforeEach
-    void stubFingerprint() {
-        when(idempotencyService.fingerprint(any())).thenReturn("hash");
-    }
-
     @Test
     @WithMockUser(roles = "AGENT")
     @DisplayName("pierwsze zadanie z kluczem -> 200 bez Idempotent-Replayed; replay -> 200 z Idempotent-Replayed: true")

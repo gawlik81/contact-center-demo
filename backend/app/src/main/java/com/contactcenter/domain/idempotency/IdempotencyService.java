@@ -3,13 +3,8 @@ package com.contactcenter.domain.idempotency;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -40,19 +35,17 @@ import java.util.function.Supplier;
 public class IdempotencyService {
 
     private final IdempotencyKeyRepository repository;
-    private final ObjectMapper fingerprintMapper;
     private final Duration ttl;
     private final Duration inProgressWait;
     private final Duration staleAfter;
     private final Duration pollInterval;
 
-    public IdempotencyService(IdempotencyKeyRepository repository, ObjectMapper objectMapper,
+    public IdempotencyService(IdempotencyKeyRepository repository,
                        @Value("${idempotency.ttl:PT24H}") Duration ttl,
                        @Value("${idempotency.in-progress-wait:PT5S}") Duration inProgressWait,
                        @Value("${idempotency.stale-after:PT5M}") Duration staleAfter,
                        @Value("${idempotency.poll-interval:PT0.1S}") Duration pollInterval) {
         this.repository = repository;
-        this.fingerprintMapper = objectMapper;
         this.ttl = ttl;
         this.inProgressWait = inProgressWait;
         this.staleAfter = staleAfter;
@@ -61,19 +54,6 @@ public class IdempotencyService {
 
     /** Result of {@link #execute}: the value and whether it is a replay of an earlier request. */
     public record Outcome<T>(T value, boolean replayed) {}
-
-    /**
-     * SHA-256 (hex) of the JSON form of the request. Records serialise their components in a fixed order, so equal
-     * requests give equal fingerprints. The hash is stored instead of the request (no PII in the table).
-     */
-    public String fingerprint(Object request) {
-        try {
-            byte[] json = fingerprintMapper.writeValueAsBytes(request);
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 
     /**
      * @param scope       identity of the request
@@ -93,6 +73,10 @@ public class IdempotencyService {
             }
             Optional<IdempotencyRecord> existing = repository.find(scope);
             if (existing.isEmpty()) {
+                if (System.nanoTime() >= deadline) {
+                    throw new IdempotencyConflictException(IdempotencyConflictException.Code.REQUEST_IN_PROGRESS,
+                            "Nie udało się zarezerwować klucza idempotentności. Ponów z tym samym kluczem.");
+                }
                 continue; // released or expired between the two statements: try to reserve again
             }
             IdempotencyRecord record = existing.get();

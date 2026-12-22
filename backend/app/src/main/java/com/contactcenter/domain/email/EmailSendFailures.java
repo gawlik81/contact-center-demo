@@ -4,6 +4,7 @@ import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import jakarta.mail.AuthenticationFailedException;
+import jakarta.mail.SendFailedException;
 import org.eclipse.angus.mail.util.MailConnectException;
 
 /**
@@ -20,6 +21,10 @@ public final class EmailSendFailures {
 
     /** @return true when the failure happened before any SMTP data was sent */
     public static boolean certainlyNotSent(RuntimeException e) {
+        // Decided by PHASE first: whatever the type, a failure after the SMTP server accepted the message is final.
+        if (e instanceof EmailSendService.EmailPostSendFailureException) {
+            return false;
+        }
         if (e instanceof ResourceNotFoundException
                 || e instanceof BusinessValidationException
                 || e instanceof EmailAttachmentAccessDeniedException
@@ -33,8 +38,15 @@ public final class EmailSendFailures {
             return cause == null
                     || cause instanceof EmailEncryptionService.EmailEncryptionException
                     || cause instanceof AuthenticationFailedException
-                    || cause instanceof MailConnectException;
+                    || cause instanceof MailConnectException
+                    || isRejectedWithoutDelivery(cause);
         }
         return false;
+    }
+
+    /** The server refused every recipient (or the data) and accepted the message for none of them. */
+    private static boolean isRejectedWithoutDelivery(Throwable cause) {
+        return cause instanceof SendFailedException sf
+                && (sf.getValidSentAddresses() == null || sf.getValidSentAddresses().length == 0);
     }
 }

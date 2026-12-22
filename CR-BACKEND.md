@@ -9712,3 +9712,54 @@ Test `ClickHouseDataSourcePoolIntegrationTest` uruchomiony: 6/6 zielone, ok. 59 
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) — correct, low-regression-risk auth fix; minor test gaps.
+
+---
+
+## Review: BE-391 (Idempotency-Key for POST /api/email/messages/outbound: `domain/idempotency/*`, `EmailController`, `EmailSendFailures`, `GlobalExceptionHandler`) + BE-392 (`EmailContactCreator`, `EmailMessageRepository#anonymizeUnlinked`) — 2026-12-22
+
+### 🐛 Bugs / Critical Issues
+- _No blockers._ Reservation (`reserve`, REQUIRES_NEW, `INSERT ... ON CONFLICT ... WHERE expires_at <= NOW()`) is committed before the SMTP call; the PK decides between instances; final state (`markCompleted` / `markOutcomeUnknown` / `release`) is written in its own transactions, so it survives a rollback of the service transaction. Verified by reading the code and the parallel tests (side effect held 400-500 ms, so the race is real).
+- **EmailSendFailures.java:23-27 (M, latent)** "Certainly not sent" is decided by exception TYPE, not by PHASE. `ResourceNotFoundException`, `BusinessValidationException`, `CrossTenantAccessException` are treated as pre-SMTP, but `EmailSendServiceImpl#doSendNew` (steps 4-5, after `Transport.send`) calls `saveNewOutbound`/`publishSent` which can throw RuntimeExceptions of the same family (e.g. `assertSameTenant` -> `CrossTenantAccessException`). Scenario: SMTP delivers, save throws `CrossTenantAccessException`, key is RELEASED, mobile retry sends a second e-mail (the exact thing BE-391 forbids). Today I found no concrete post-send throw of those types, so it is latent. Fix: make the phase explicit (e.g. wrap everything after `sendSmtp` in a `PostSendFailureException`, or set a flag on the service result) and have `certainlyNotSent` return true only for pre-SMTP failures; add a test where `saveNewOutbound` throws `BusinessValidationException` after a successful send and assert OUTCOME_UNKNOWN.
+
+### ⚠️ Security Concerns
+- **IdempotencyService.java:69-76 (M)** The request hash is `SHA-256(spring ObjectMapper JSON of OutboundEmailRequest)`. It depends on (a) the global Jackson config (inclusion, naming, module set) and (b) the exact DTO shape. Scenario: a deploy adds `cc` to `OutboundEmailRequest` (or flips `default-property-inclusion`); a mobile retry of a request first sent before the deploy now hashes differently -> 409 `KEY_REUSED_WITH_DIFFERENT_REQUEST` for a legitimate retry (fail-safe, not a double send, but breaks the feature across rolling deploys, where two versions also coexist). Fix: hash a purpose-built canonical string (fixed field list in fixed order, length-prefixed, trimmed nulls) or use a dedicated mapper; add a golden-hash unit test so a DTO change is a conscious decision. Collisions between different requests are not possible (SHA-256 over all fields incl. attachments list, `customerId`, `toAddress`, both bodies); the same request cannot differ (records serialise in declaration order, lists keep order). Case/whitespace variants of the same address are treated as different requests (strict, acceptable).
+- Replay scoping is fine: key PK = tenant + user + operation + key, replay loads by `(message_id, message_at)` under the tenant GUC, so another agent/tenant never sees the result. Logs carry no key/PII (tenant, user ids only).
+
+### 🏗️ Architecture / Pattern Violations
+- None against CLAUDE.md: repository extends `TenantAwareRepository`, every write calls `assertSameTenant` + `setTenantContextInDb`; purge job sets `TenantContext` per tenant and clears in `finally`; ShedLock present; no new public endpoint; Flyway V169 is new (V168 untouched).
+
+### 🔧 Improvements & Suggestions
+- **EmailController.java:206-213 / IdempotencyService COMPLETED branch (L)** Replay is not byte-identical to the first response: the first body is built from the entity right after `saveNewOutbound` (`contactId = null`), the replay re-reads the row, and `EmailContactCreator` links `contact_id` asynchronously after `email.sent`. A retry after a few seconds returns `contactId != null`. Harmless, but the Javadoc/ticket say "same body". Either document it or accept it in the MOB-017 contract.
+- **EmailSendFailures.java:30-36 (L)** `SMTPAddressFailedException` / `SMTPSendFailedException` with a 5xx on RCPT (rejected before DATA) fall into "unknown", so a bad recipient blocks the key for 24 h and the mobile client must mint a new key. Safe direction; consider classifying `SMTPAddressFailedException` as not sent.
+- **IdempotencyService.java:140-146 + release/markUnknown swallow (L)** If `release` fails (DB blip) after a certain non-send, the key stays IN_PROGRESS: 409 REQUEST_IN_PROGRESS for 5 min, then OUTCOME_UNKNOWN until TTL (24 h) although nothing was sent. Safe, but worth a metric/ERROR alert (already ERROR-logged).
+- **No SMTP timeouts (L, acknowledged in ticket)** With `stale-after` = 5 min and an unbounded SMTP call, a request still running at minute 5 makes a retry get OUTCOME_UNKNOWN while the first one may complete successfully (state later flips to COMPLETED, since `markCompleted` matches IN_PROGRESS). Still safe; set `mail.smtp.*timeout` before MOB-017 ships, and keep `stale-after` > SMTP timeout + margin (state this invariant in `application.yml`).
+- **IdempotencyService.java:92-95 (L)** `continue` after `find` returns empty has no deadline check or backoff; reachable only when the row disappears between two statements, so it terminates, but add `if (System.nanoTime() >= deadline) throw` for defence.
+- **Expired OUTCOME_UNKNOWN is reusable after 24 h** by design; a retry after 24 h resends. Mention in MOB-017 contract.
+- **IdempotencyKeyPurgeJob.java:27** iterates `getActiveTenants()` only; keys of suspended tenants wait until reactivation/cascade (negligible).
+
+### BE-392
+- **EmailContactCreator.java:455-470 (M)** Signal check: `customerService.findById` is empty for cross-tenant, hard-deleted and `is_deleted` customers. In this codebase `DELETE /api/customers/{id}` is the GDPR anonymisation (no other soft-delete path found in `CustomerServiceImpl`), tenant comes from the event/listener context, so the signal is correct today. It becomes destructive (irreversible message anonymisation) the day another non-GDPR soft delete is added. Add a comment at the call site, or check `anonymized_at`/GDPR marker explicitly if one exists on `customer`.
+- **EmailContactCreator.java:450-475 (M, residual race, not closed by BE-392)** The check "customer exists" and the later contact creation are not atomic with `anonymize_customer`. Scenario: consumer reads customer (alive) -> `anonymize_customer` commits (finds no contact/message link) -> consumer commits contact + `contact_id` on the message. The message and contact keep PII of an anonymised customer and nothing sweeps them (BE-392 only covers "event arrives after"). Narrow window (ms), same class as the original bug. Mitigation: re-check the customer after linking (same transaction, `SELECT ... FOR SHARE` on the customer row before creating the contact), or a periodic reconciliation. At minimum, record it as an open item.
+- `anonymizeUnlinked` matches V146 step 6 exactly (same eight columns, `message_id_header` kept), is tenant + full-key scoped, requires `contact_id IS NULL`, and the "something left to anonymise" guard uses `IS DISTINCT FROM` (stricter/NULL-safe than V146's `<>`), so it is idempotent and a repeat returns empty. `FOR UPDATE` in the CTE serialises concurrent redeliveries. Good.
+- S3 deletion: allow-list (`isOwnedByTenant`, `isRecordingKeyOwnedByTenant`) applied, afterCommit, failure logged with `forLog(key)` and swallowed (no redelivery loop, as in `GdprServiceImpl`). Residual (L): if the JVM dies between commit and afterCommit, a redelivery finds the row already anonymised (returns empty) and the S3 objects are orphaned permanently; `PendingAttachmentSweepJob` is dry-run by default, so the GDPR subject's attachments can persist. Same trade-off as GDPR path; note it in the runbook or persist the keys for retry.
+- Audit: no new audit row (anonymize_customer already wrote CUSTOMER_ANONYMIZED); log has ids only, no PII. Consistent.
+
+### Tests
+- `IdempotencyServiceIntegrationTest` / `EmailOutboundIdempotencyIntegrationTest`: real PostgreSQL, non-BYPASSRLS role (`createRestrictedLoginRole`), latch-released parallel threads with a held side effect (500 ms / 400 ms), so the concurrency is genuine, not serialised by accident. RLS test and purge-per-tenant covered.
+- Gaps: (1) no test of `EmailSendFailures` phase problem above; (2) no multi-"instance" test (two service instances over the same DB), although the mechanism is DB-only; (3) `Be392...IntegrationTest` is sequential (anonymise, then event) - the genuine concurrent window (see race above) is untested; (4) no golden-hash test for the fingerprint.
+
+### ✅ Positive Observations
+- Clean separation: reservation, completion, release all REQUIRES_NEW with `state = 'IN_PROGRESS' AND request_hash = :hash` guards, so a late writer cannot overwrite a newer life of the key.
+- DB clock only (`NOW()`, `updated_at`) for stale/expiry: no instance clock skew.
+- Fail-safe defaults: everything not provably "not sent" stays OUTCOME_UNKNOWN; Errors/instance death end in stale -> unknown, never in a resend.
+- Header validated before any reservation (422), `@Valid` failures never reserve a key, no behaviour change without header (covered by test).
+- Specific 409 `code` property and `Idempotent-Replayed` header give the mobile client actionable semantics.
+
+### Summary
+⭐⭐⭐⭐ (4/5) — APPROVE with fixes. No merge blockers; recommended before merge: fix the phase-vs-type classification (EmailSendFailures) and pin the request fingerprint; BE-392 residual race should be recorded as an open item.
+
+### Follow-up (2026-12-22): fixes for BE-391/BE-392 review
+- EmailSendFailures phase-vs-type: fixed (`EmailPostSendFailureException` wraps all post-SMTP failures; `certainlyNotSent` returns false for it; test over 404/422/403).
+- Request hash: fixed (`RequestFingerprint` canonical form, `email-outbound/1`, golden-hash test `EmailOutboundFingerprintTest`).
+- BE-392 residual race: NOT closed. `anonymize_customer` (V162) updates the customer row last, after freezing the subject set, so `FOR SHARE` on the customer in the consumer does not serialise; closing it needs a SQL change (lock customer first), left as an open DB item. Comment added at the call site, including the `is_deleted`-only-by-GDPR assumption.
+- Low items: 5xx recipient rejection treated as not sent; deadline check in the reserve loop; `stale-after` invariant documented in `application.yml` and `07-data-flows.md`; replay differences and V169 notes documented in the BE-391 ticket.

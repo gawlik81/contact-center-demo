@@ -4,7 +4,6 @@ import com.contactcenter.domain.email.EmailMessage;
 import com.contactcenter.domain.idempotency.IdempotencyConflictException.Code;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
-import com.contactcenter.infrastructure.json.JsonMappers;
 import com.contactcenter.security.TenantContext;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
@@ -95,7 +94,7 @@ class IdempotencyServiceIntegrationTest {
     }
 
     private IdempotencyService serviceWith(Duration inProgressWait, Duration staleAfter) {
-        return new IdempotencyService(repository, JsonMappers.legacy(), Duration.ofHours(24), inProgressWait, staleAfter,
+        return new IdempotencyService(repository, Duration.ofHours(24), inProgressWait, staleAfter,
                 Duration.ofMillis(20));
     }
 

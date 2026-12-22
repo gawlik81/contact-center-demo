@@ -233,6 +233,14 @@ sequenceDiagram
   `RESULT_UNAVAILABLE` (wynik usunięty przez retencję). Błąd, po którym wiadomość na pewno nie wyszła (walidacja,
   brak konta SMTP, odmowa logowania SMTP, brak połączenia), zwalnia klucz: ponowienie wysyła. Klucze wygasają po
   `idempotency.ttl` (24 h) i są sprzątane nocą przez `IdempotencyKeyPurgeJob`. Bez nagłówka zachowanie bez zmian.
+  Szczegóły kontraktu (MOB-017): (1) odcisk żądania to kanoniczny SHA-256 jawnej listy pól (`RequestFingerprint`,
+  `EmailController#outboundFingerprint`, wersja `email-outbound/1`), niezależny od Jacksona i kształtu DTO; (2) odtworzona
+  odpowiedź jest czytana z bazy, więc `contactId` może być już uzupełniony (kontakt powstaje asynchronicznie po
+  `email.sent`), a pierwsza odpowiedź go nie miała; (3) klucz w stanie `OUTCOME_UNKNOWN` wygasa po TTL (24 h) i po tym
+  czasie ten sam klucz wyśle wiadomość ponownie; (4) inwariant `idempotency.stale-after` > najdłuższa wysyłka SMTP
+  (timeouty SMTP nie są dziś ustawione); (5) tabela `idempotency_key` świadomie bez `is_deleted` (twardy DELETE po TTL),
+  a `updated_at` jest ustawiany jawnie w każdym UPDATE (brak triggera), bo napędza kontrolę „stale IN_PROGRESS”, więc
+  surowy SQL musi robić to samo.
 - Szablony (`email_template`) wsparte przez `TemplateVariableResolver` +
   `PredefinedTemplateVariable` – zmienne typu `${customer.firstName}`, `${agent.name}` itd.,
   walidowane przy `preview` (HTTP 422 jeśli brakuje zmiennej).

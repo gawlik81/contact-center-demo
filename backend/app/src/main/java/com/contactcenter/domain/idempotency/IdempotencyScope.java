@@ -8,7 +8,7 @@ import java.util.UUID;
  *
  * @param operation   name of the operation, e.g. {@code EMAIL_OUTBOUND} (later {@code SMS_OUTBOUND}), max 64 chars
  * @param key         the client's {@code Idempotency-Key}, 1..255 printable ASCII characters
- * @param requestHash fingerprint of the request, see {@link IdempotencyService#fingerprint(Object)}
+ * @param requestHash fingerprint of the request, see {@link RequestFingerprint}
  */
 public record IdempotencyScope(UUID tenantId, UUID userId, String operation, String key, String requestHash) {
 

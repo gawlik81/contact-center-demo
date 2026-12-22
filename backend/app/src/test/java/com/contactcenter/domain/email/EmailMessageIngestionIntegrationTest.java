@@ -344,6 +344,7 @@ class EmailMessageIngestionIntegrationTest {
             customer.setTenantId(tenantId);
             customer.setEmail(new ArrayList<>(List.of("z-karty@example.com")));
             when(customerService.findById(customerId, tenantId)).thenReturn(Optional.of(customer));
+            when(customerService.lockActiveForShare(customerId, tenantId)).thenReturn(true);
             EmailSendServiceImpl spied = spy(sender);
             doNothing().when(spied).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
             doNothing().when(spied).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
@@ -391,6 +392,7 @@ class EmailMessageIngestionIntegrationTest {
             UUID customerId = UUID.randomUUID();
             when(customerService.findById(customerId, tenantId))
                     .thenReturn(Optional.of(cardCustomer(customerId, "pierwszy@example.com")));
+            when(customerService.lockActiveForShare(customerId, tenantId)).thenReturn(true);
             EmailSendServiceImpl spied = spiedSender();
 
             EmailMessage sent = spied.sendNewLinkedToCustomer(tenantId, customerId, "drugi@example.com", "T",
@@ -420,6 +422,7 @@ class EmailMessageIngestionIntegrationTest {
 
             // anonymize_customer przeszla zanim konsument obsluzyl zdarzenie
             when(customerService.findById(customerId, tenantId)).thenReturn(Optional.empty());
+            when(customerService.lockActiveForShare(customerId, tenantId)).thenReturn(false);
             creator.onEmailEvent(events(EmailEventPublisher.EventType.SENT).get(0));
 
             verify(contactService, org.mockito.Mockito.never()).insertContact(any());

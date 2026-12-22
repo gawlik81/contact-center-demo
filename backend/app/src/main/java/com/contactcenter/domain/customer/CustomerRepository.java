@@ -4,6 +4,7 @@ import com.contactcenter.infrastructure.persistence.NativeRowValues;
 import com.contactcenter.domain.repository.TenantAwareRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -58,6 +59,33 @@ class CustomerRepository extends TenantAwareRepository {
             return Optional.empty();
         }
         return Optional.of(customer);
+    }
+
+    /**
+     * DB-130 / BE-392: takes a shared row lock ({@code FOR SHARE}) on a live (not anonymised) customer of the tenant.
+     *
+     * <p>Pairs with {@code anonymize_customer} (V170), which takes {@code FOR NO KEY UPDATE} on the same row first:
+     * the two conflict, so a writer that links new data to the customer either finishes before the anonymisation
+     * collects the customer's contacts/messages, or waits for its COMMIT and then sees {@code is_deleted = true}
+     * (READ COMMITTED re-evaluates the locked row). {@code FOR SHARE} (not {@code FOR KEY SHARE}) is deliberate:
+     * the latter would not conflict with {@code FOR NO KEY UPDATE}. The lock lives until the end of the caller's
+     * transaction, hence {@code MANDATORY}: no transaction = no lock = a silent race.
+     * Lock order of every writer: customer -&gt; contact -&gt; email_message; the lock is held for the caller's whole
+     * transaction (for the {@code email.sent} consumer including the EML build and the S3 put).
+     *
+     * @return {@code true} when the customer exists, belongs to the tenant, is not anonymised and is now locked;
+     *         {@code false} when there is no such row (missing, other tenant, {@code is_deleted = true})
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockActiveForShare(UUID customerId, UUID tenantId) {
+        setTenantContextInDb(tenantId);
+        return !em.createNativeQuery(
+                        "SELECT 1 FROM customer WHERE customer_id = :customerId AND tenant_id = :tenantId "
+                                + "AND is_deleted = false FOR SHARE")
+                .setParameter("customerId", customerId)
+                .setParameter("tenantId", tenantId)
+                .getResultList()
+                .isEmpty();
     }
 
     /**

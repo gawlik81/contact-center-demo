@@ -50,8 +50,8 @@ Legenda: ✅ ukończone · 🔧 w toku · ⬜ nie rozpoczęte · 🚫 N/A (zamkn
 | EPIC-35 | Konfiguracja voicebota per tenant (tylko tickety DB) | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony (DB-108 → V156, DB-109 → V157) |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety DB) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony (DB-124 → V161) |
-| Bez epiku | Bez epiku (tematy poza numerowanymi epikami; DB-130 ⬜ 2026-12-22) | 23 | 0 | 1 | 0 | 24 | 🔧 W toku |
-| **RAZEM** | | **96** | **0** | **16** | **3** | **115** | |
+| Bez epiku | Bez epiku (tematy poza numerowanymi epikami; DB-130 ✅ 2026-12-22) | 24 | 0 | 0 | 0 | 24 | ✅ Zakończony |
+| **RAZEM** | | **97** | **0** | **15** | **3** | **115** | |
 
 Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) ma dwa tickety DB: DB-088 (założony 2026-10-31 z BE-157 — indeks częściowy pod `findActiveContactsForAgent`, ⬜ backlog bramkowany wolumenem) i DB-089 (2026-11-04, ✅ — kolumna `app_user.status_changed_at` pod BE-153; migracja V144); następny wolny: DB-090. BE-155 (tura 2026-10-28) zakończony BEZ migracji. EPIC-33 (skalowanie poziome, założony 2026-11-04, tura 67) ma cztery tickety DB: DB-090 (P0, tabela `shedlock`), DB-091 (P1), DB-092 i DB-093 (P2); DB-094 i DB-095 (tura 68, 2026-11-04, bugfix `fix/email-thread-preview-eml`, bez epiku, oba ✅ — V145 `email_message.eml_s3_key` i V146 funkcje RODO); następny wolny: DB-096. Tura 73 (2026-11-07): nowy DB-098 (EPIC-32 jako backlog, domena ETL/DW z EPIC-10 — indeksy wyrażeniowe `COALESCE(updated_at, created_at)` pod CDC/lag ETL; wynik CR BE-212, ⬜, bramkowany wolumenem); następny wolny: DB-099. Tura 74 (2026-11-08): bez nowych ticketów DB; DB-098 podniesiony do Should Have (zależność od BE-213 ✅ — każdy batch CDC to osobny skan z top-N sortem); następny wolny: DB-099. Tura 77 (2026-11-13): DB-090 ✅ (V149) i nowy DB-099 ✅ (V150, EPIC-32 jako backlog). Tura 78 (2026-11-14): nowy DB-100 ✅ (EPIC-33; V151 `campaign_contact.dialing_agent_id` + dwa indeksy częściowe, pod BE-173 ✅; numer nadany i zamknięty w tej samej turze); następny wolny: DB-101. Tura 82 (2026-11-26): nowy DB-102 ✅ (EPIC-33; V152 `refresh_token.session_id` pod BE-249 ✅; numer nadany i zamknięty w tej samej turze; DB-101 NIE został użyty — zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253/BE-237, które odwołują się do „DB-101 (do nadania)”); następny wolny: DB-103 (V153 wolna; DB-101 nadal do nadania przy pierwszej potrzebie migracji). Tura 83 (2026-11-28): nowy DB-103 ✅ (EPIC-33; V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅; numer nadany i zamknięty w tej samej turze) i nowy DB-104 ⬜ (zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje; zależy od DB-103 ✅); DB-101 nadal niewykorzystany (warunkowo dla BE-247/BE-251/BE-253/BE-237); następny wolny: DB-105 (V154 wolna). Poprawka po turze 83, BE-237 (2026-12-03): nowy DB-105 ✅ (EPIC-33; V154 `scheduled_callback_failed_status` — DROP + ADD `chk_scheduled_callback_status` z `FAILED`, `SET LOCAL lock_timeout = '10s'`; zrealizowany razem z BE-237 ✅; numer nadany i zamknięty w tej samej turze); DB-101 okazał się NIEPOTRZEBNY dla BE-237 (rezerwacja agenta przy callbacku zrealizowana predykatem na istniejącym `scheduled_callback.updated_at`, bez nowej tabeli/kolumny) — nie jest zamykany, zostaje do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253); DB-104 przesunięty na kolejną wolną migrację (V155); następny wolny: DB-106 (V155 wolna). EPIC-35 (2026-12-09, konfiguracja voicebota per tenant): nowe DB-108 ⬜ (`tenant.ai_agents_enabled`) i DB-109 ⬜ (tabela `tenant_voicebot_config`); V155 jest już zajęta przez `social_integration_webhook_secrets`, więc numery migracji nadać w dniu realizacji (najbliższa wolna po V155; DB-104/DB-106/DB-107 też planują migracje); następny wolny: DB-110. Dopisek (2026-12-14): migracje V158, V159 (BE-345) i V160 (BE-346) w ramach EPIC-35 wprowadzone w ticketach BE bez osobnych ticketów DB; następny wolny numer ticketu nadal DB-110. Dopisek (2026-12-22): migracja V169 (BE-391, tabela `idempotency_key`) wprowadzona w tickecie BE bez osobnego ticketu DB; V168 pozostaje zarezerwowana pod DB-129.
 
@@ -100,7 +100,7 @@ Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-
 
 **Bez epiku – RODO**
 
-- DB-130 – RODO: `anonymize_customer` blokuje wiersz klienta na początku (wyścig z `email.sent`, BE-392) – ⬜ (2026-12-22)
+- DB-130 – RODO: `anonymize_customer` blokuje wiersz klienta na początku (wyścig z `email.sent`, BE-392) – ✅ (2026-12-22)
 
 ---
 
@@ -5185,7 +5185,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 ## Bez epiku – tematy poza numerowanymi epikami
 
-**Ukończone 23/24** (⬜ nie rozpoczęte: 1 — DB-130, założony 2026-12-22; wcześniejszy zapis „21/21” był nieaktualny względem tabeli indeksu) — status epiku: 🔧 W toku
+**Ukończone 24/24** (DB-130 ✅ 2026-12-22, V170; wcześniejszy zapis „21/21” był nieaktualny względem tabeli indeksu) — status epiku: ✅ Zakończony
 
 ### Temat: Fundament i infrastruktura bazy (DB-001 – DB-004)
 
@@ -5809,7 +5809,7 @@ Rodzic `contact` po V093 też bez redundancji prefiksowej.
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-392 ✅
-**Status:** ⬜ Nie rozpoczęte (założony 2026-12-22 z „Otwarte” w BE-392; decyzja właściciela)
+**Status:** ✅ 2026-12-22 (założony tego dnia z „Otwarte” w BE-392; decyzja właściciela)
 **Blokuje:** brak; powiązane: BE-392 ✅, BE-127, DB-129 (V168 zarezerwowana pod DB-129)
 **Epic:** Bez epiku (RODO)
 **Wykonawca:** `db-schema-architect` (część konsumenta: `backend-dev-expert`)
@@ -5821,12 +5821,24 @@ Rodzic `contact` po V093 też bez redundancji prefiksowej.
 2. Konsument `email.sent` robi `SELECT ... FOR SHARE` na wierszu `customer` przed połączeniem kontaktu z klientem i ponownie sprawdza `is_deleted`; zablokowany do końca anonimizacji widzi klienta jako zanonimizowanego i idzie ścieżką BE-392.
 
 **Kryteria akceptacji:**
-- [ ] Test współbieżny (real DB, rola bez `BYPASSRLS`): `anonymize_customer` i konsument `email.sent` uruchomione równolegle dla tego samego klienta, w obu kolejnościach dojścia do blokady; w żadnym przebiegu nie zostaje wiadomość ani kontakt z jawnymi danymi osobowymi
-- [ ] Brak zmiany wyniku dla pozostałych ścieżek anonimizacji (testy istniejące `anonymize_customer`, w tym BE-314, BE-374, BE-392, zielone bez modyfikacji; licznik i tryb dry-run bez zmian)
-- [ ] Zastosowane migracje (V162 i inne) nie edytowane; łańcuch Flyway przechodzi na świeżej bazie
-- [ ] Brak zakleszczenia: kolejność blokad (klient przed kontaktami) opisana w migracji i sprawdzona testem
+- [x] Test współbieżny (real DB, rola bez `BYPASSRLS`): `anonymize_customer` i konsument `email.sent` uruchomione równolegle dla tego samego klienta, w obu kolejnościach dojścia do blokady; w żadnym przebiegu nie zostaje wiadomość ani kontakt z jawnymi danymi osobowymi
+- [x] Brak zmiany wyniku dla pozostałych ścieżek anonimizacji (testy istniejące `anonymize_customer`, w tym BE-314, BE-374, BE-392, zielone bez modyfikacji; licznik i tryb dry-run bez zmian)
+- [x] Zastosowane migracje (V162 i inne) nie edytowane; łańcuch Flyway przechodzi na świeżej bazie
+- [x] Brak zakleszczenia: kolejność blokad (klient przed kontaktami) opisana w migracji i sprawdzona testem
 
 **Testy:** Testcontainers (współbieżność), `mvn verify -pl app`.
+
+**Notatka z realizacji (2026-12-22):**
+- Migracja `V170__anonymize_customer_lock_customer_first.sql`: kopia definicji z V162 (najnowsza, żadna późniejsza jej nie zmienia), jedyna zmiana to blok `PERFORM 1 FROM customer WHERE customer_id = p AND tenant_id = p FOR NO KEY UPDATE` jako pierwsza instrukcja trybu rzeczywistego (po guardzie `p_dry_run IS NULL`, przed `fn_customer_subject_ids`, blokadą kontaktów i zebraniem wiadomości/kluczy S3) oraz rozszerzony `COMMENT ON FUNCTION`. Dry-run nadal niczego nie blokuje.
+- Tryb `FOR NO KEY UPDATE` zamiast `FOR UPDATE` (świadomie): koliduje z `FOR SHARE` konsumenta (serializacja), ale nie z `FOR KEY SHARE` brania przez FK przy każdym INSERT/UPDATE dzieci klienta (contact, scheduled_callback itd.), więc nie wstrzymuje pozostałych piszących na czas anonimizacji; to ten sam tryb co końcowy `UPDATE customer`.
+- Kolejność blokad: `customer` -> `contact` -> `contact_transcription` / `email_message` / `social_message`. Konsument `email.sent`: `customer FOR SHARE` -> INSERT `contact` -> UPDATE `email_message`. Pozostałe ścieżki (`updateEmlS3Key`, `attachToOpenAssignedContact`) blokują `contact` i nie sięgają do `customer`, więc inwersji nie tworzą.
+- Konsument (`EmailContactCreator#createAdHocOutboundContact`): `CustomerService#lockActiveForShare` (`CustomerRepository`, natywne `SELECT 1 FROM customer WHERE customer_id = :id AND tenant_id = :tenantId AND is_deleted = false FOR SHARE`, `Propagation.MANDATORY`) zastąpiło zwykły odczyt `findById`; wołane w transakcji listenera (`onEmailEvent` jest `@Transactional`, `insertContact` i `emailMessageRepository.update` dołączają do niej, `REQUIRED`), przed `insertContact` i powiązaniem `email_message.contact_id`. Brak wiersza (brak / `is_deleted` / inny tenant) = ścieżka BE-392. Ścieżka bez jawnego `customerId` (dopasowanie po adresie) bez zmian.
+- Test: `Db130CustomerLockConcurrencyIntegrationTest` (real DB, rola bez `BYPASSRLS`, prawdziwy `anonymize_customer`), obie kolejności deterministycznie (latch + `pg_blocking_pids`, bez `sleep` jako synchronizacji): konsument pierwszy (anonimizacja czeka, potem obejmuje nowy kontakt i wiadomość) oraz anonimizacja pierwsza (konsument czeka, idzie ścieżką BE-392, bez kontaktu); brak zakleszczenia, brak jawnych danych w `email_message`/`contact`.
+- Zakres domknięcia (precyzyjnie): BE-392 jest domknięty WYŁĄCZNIE dla gałęzi z jawnym `customerId` w evencie `email.sent` (ad hoc OUTBOUND). Gałąź dopasowania po adresie odbiorcy oraz `createOutboundContact` (`inbound.getCustomerId()`) nie biorą blokady klienta: obejmie je BE-402 (⬜, założony 2026-12-22; w nim też alert DLQ i runbook ponowienia).
+- Ryzyko szczątkowe (DLQ): anonimizacja dłuższa niż okno ponowień RabbitMQ => zdarzenie trafia do DLQ => wiadomość zostaje niepowiązana, z jawnymi danymi osobowymi, do ponownego odtworzenia (replay jest bezpieczny: idempotentny, ścieżka BE-392). Timeout 5 s zostaje (decyzja po code review).
+- Testy dodatkowe: dry run `anonymize_customer` nie blokuje się na `FOR SHARE` konsumenta; timeout oczekiwania na blokadę propaguje wyjątek, nic nie zapisuje, a ponowne dostarczenie po COMMIT anonimizacji idzie ścieżką BE-392; dwóch konsumentów `FOR SHARE` nie blokuje się nawzajem.
+- Uwaga eksploatacyjna: globalny timeout zapytań JPA (5 s) obejmuje też oczekiwanie konsumenta na blokadę; dłuższa anonimizacja kończy zdarzenie wyjątkiem i ponowieniem RabbitMQ (zdarzenie jest idempotentne).
+
 
 **Definicja ukończenia (DoD):** migracja + zmiana konsumenta + testy, code review (`CR-DATABASE.md`), dokumentacja `documentation/tech/06-database.md` zaktualizowana.
 **Zależności:** `Zależy od` BE-392 ✅; `Blokuje` brak.

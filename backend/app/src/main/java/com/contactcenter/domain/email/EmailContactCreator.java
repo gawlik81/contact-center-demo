@@ -454,15 +454,17 @@ class EmailContactCreator {
             // ustawia WYLACZNIE anonimizacja RODO (anonymize_customer; w CustomerServiceImpl nie ma innego soft delete).
             // Gdy kiedys powstanie zwykle soft delete klienta, ta galaz nieodwracalnie zanonimizowalaby wiadomosc:
             // wtedy trzeba sprawdzac jawny znacznik anonimizacji, nie is_deleted.
-            // Znane, nie domkniete okno (BE-392, otwarte): klient odczytany tu jako zywy moze byc zanonimizowany przez
-            // anonymize_customer, zanim ten kontakt zostanie zapisany; anonymize_customer blokuje wiersz klienta dopiero
-            // NA KONCU (po zebraniu kontaktow/wiadomosci), wiec FOR SHARE na kliencie tego nie serializuje.
+            // Protokol blokad (DB-130, domyka okno BE-392): ten odczyt jest jednoczesnie blokada FOR SHARE na wierszu
+            // klienta, w TEJ SAMEJ transakcji (listener @Transactional) co insertContact i powiazanie wiadomosci
+            // (email_message.contact_id), PRZED obiema. anonymize_customer (V170) zaczyna od FOR NO KEY UPDATE na tym
+            // wierszu, zanim zbierze kontakty/wiadomosci. Dwie kolejnosci: (a) konsument pierwszy - anonimizacja czeka na
+            // jego COMMIT i potem widzi nowy kontakt i wiadomosc; (b) anonimizacja pierwsza - konsument czeka na jej
+            // COMMIT, a SELECT ... FOR SHARE (READ COMMITTED) przelicza wiersz, widzi is_deleted = true i idzie sciezka
+            // BE-392 ponizej. Kolejnosc blokad: customer -> contact -> email_message.
             if (explicitCustomerId != null) {
                 try {
                     UUID explicit = UUID.fromString(explicitCustomerId);
-                    customerId = customerService.findById(explicit, tenantId)
-                            .map(Customer::getCustomerId)
-                            .orElse(null);
+                    customerId = customerService.lockActiveForShare(explicit, tenantId) ? explicit : null;
                     if (customerId == null) {
                         // RODO: klient zanonimizowany (lub usuniety) miedzy wysylka a tym zdarzeniem. anonymize_customer
                         // juz przeszla, wiec kontakt z jawnym adresem nie bylby juz przez nia objety. Nie tworzymy go,

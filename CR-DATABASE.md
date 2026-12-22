@@ -1282,3 +1282,34 @@ _None identified._ RLS ENABLE + FORCE, policy with `NULLIF(current_setting('app.
 
 ### Summary
 ⭐⭐⭐⭐⭐ (5/5) — correct, minimal and RLS-safe schema; only a documentation nit.
+
+---
+
+## Review: V170__anonymize_customer_lock_customer_first.sql (DB-130) — 2026-12-22
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Diffed against V162: the function body is identical except (a) the new `IF NOT p_dry_run THEN PERFORM 1 FROM customer WHERE customer_id = p_customer_id AND tenant_id = p_tenant_id FOR NO KEY UPDATE; END IF;` block (V170:79-103), (b) one extra line in `COMMENT ON FUNCTION`, (c) the header; the V162 column/backfill part is correctly not repeated. Signature, `RETURNS JSONB`, `LANGUAGE plpgsql`, no `SECURITY DEFINER`, no `SET search_path` (as in V162), no GRANT/REVOKE in V162, so `CREATE OR REPLACE` keeps owner and ACL. V162 is the latest definition (V096/V098/V102/V145/V146/V158/V160/V162 are the only others; none after V162).
+- Lock semantics verified: `FOR NO KEY UPDATE` conflicts with `FOR SHARE` (consumer) and `FOR UPDATE`, does not conflict with `FOR KEY SHARE` (FK checks of contact/callback/campaign_contact inserts) - correct choice, and identical to the mode of the final `UPDATE customer` (step 9), so no lock upgrade inside the function.
+- READ COMMITTED, consumer first: the wait ends at the consumer's COMMIT; the row was only share-locked (not updated), so no EvalPlanQual is needed, and every later statement of the (volatile) plpgsql function takes a fresh snapshot, so `fn_customer_subject_ids`, `contact ... FOR UPDATE` and the message collection see the committed contact and the `email_message.contact_id` link. Correct.
+- Anonymisation first: the consumer's `SELECT ... is_deleted=false FOR SHARE` waits, then follows the update chain and re-evaluates the WHERE on the new tuple version (EPQ): `is_deleted=true` -> zero rows. Correct. If the anonymisation rolls back, the row is still live and the consumer proceeds - correct.
+- Dry run: lock block skipped, nothing locked, behaviour unchanged. NULL guard still first.
+- Deadlocks (grepped Java + SQL for UPDATE customer): `CustomerServiceImpl.save/updateCustomFields/anonymize(deprecated)`, `CustomerImportServiceImpl` batch UPDATEs, `PluginContextImpl -> updateCustomFields` take `customer` without having taken a `contact` lock first in the same tx, so no customer<->contact inversion with the new order. Previously (V162) the order was contact -> customer, V170 removes that inversion risk rather than adding one. Two concurrent consumers (FOR SHARE + FOR SHARE) are compatible; the waiting anonymiser does not form a cycle with them.
+
+### ⚠️ Security Concerns
+_None identified._ RLS unchanged; the lock statement runs under the caller's tenant GUC and is additionally filtered by `tenant_id = p_tenant_id`. If the row is hidden by RLS it is silently not locked (same as every other statement in the function); real-role test covers the visible case.
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ New file, applied migrations untouched, V168 left free, numbering OK.
+
+### 🔧 Improvements & Suggestions
+- **V170:79-103 (L)** Lock-hold time of the consumer is long: `FOR SHARE` is taken at the start of `onEmailEvent` and held until its COMMIT, i.e. across `generateAndStoreEml` (EML build + S3 put). `FOR SHARE` conflicts with every non-key `UPDATE customer` (UI edit, CSV import), so a customer edit waits for the in-flight e-mail event (bounded by the 5 s JPA timeout, then it fails). Acceptable; mention in the operational note, or move the lock closer to `insertContact` is NOT possible without weakening the protocol, so just document it.
+- **V170:79 (L)** Writer starvation is theoretical: a stream of new `FOR SHARE` lockers can keep joining the multixact while the anonymiser waits (PG has no fairness queue for row share locks). Not realistic for one customer's outbound e-mails; no action.
+- The header says "other paths locking contact before customer: see DB-130 realisation note" - the note lists only two paths (`updateEmlS3Key`, `attachToOpenAssignedContact`); good enough, but the claim "nobody takes contact first and customer after" is only verified for e-mail/GDPR code, not for voice/dialer. My grep found no `UPDATE customer` outside the customer package, so it holds today.
+
+### ✅ Positive Observations
+- Minimal, auditable diff; the choice of `NO KEY UPDATE` over `UPDATE` is explained with the FK `KEY SHARE` interplay, which is exactly the trap here.
+- Dry-run and NULL-guard ordering preserved; lock before the frozen subject set (progressive narrowing rule of V098 respected).
+- Lock order documented in the migration for future writers.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — correct, minimal, semantically verified under READ COMMITTED in both orders; only operational notes. APPROVE.

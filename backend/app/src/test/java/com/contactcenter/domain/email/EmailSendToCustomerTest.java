@@ -63,7 +63,7 @@ class EmailSendToCustomerTest {
     void setUp() throws Exception {
         service = spy(new EmailSendServiceImpl(emailMessageRepository, emailEventPublisher, tenantService,
                 encryptionService, emailTemplateService, templateVariableResolver, attachmentStorageService,
-                JsonMappers.legacy(), customerService));
+                JsonMappers.legacy(), customerService, SmtpTimeouts.defaults()));
         doNothing().when(service).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
         doNothing().when(service).sendSmtp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
 

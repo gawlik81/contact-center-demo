@@ -95,7 +95,8 @@ class EmailSendServiceTest {
                 templateVariableResolver,
                 attachmentStorageService,
                 JsonMappers.legacy(),
-                customerService
+                customerService,
+                SmtpTimeouts.defaults()
         );
     }
 

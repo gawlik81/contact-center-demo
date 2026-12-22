@@ -5,7 +5,6 @@ import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import jakarta.mail.AuthenticationFailedException;
 import jakarta.mail.SendFailedException;
-import org.eclipse.angus.mail.util.MailConnectException;
 
 /**
  * Classifies a failed outbound e-mail request for idempotency (BE-391): did the message certainly NOT leave?
@@ -36,9 +35,9 @@ public final class EmailSendFailures {
             // no cause: no SMTP account / password cannot be decrypted (both before SMTP);
             // login or connection failure: the server never got the message
             return cause == null
+                    || cause instanceof EmailSendServiceImpl.SmtpNotSentException // connect phase (BE-401)
                     || cause instanceof EmailEncryptionService.EmailEncryptionException
                     || cause instanceof AuthenticationFailedException
-                    || cause instanceof MailConnectException
                     || isRejectedWithoutDelivery(cause);
         }
         return false;
@@ -47,6 +46,16 @@ public final class EmailSendFailures {
     /** The server refused every recipient (or the data) and accepted the message for none of them. */
     private static boolean isRejectedWithoutDelivery(Throwable cause) {
         return cause instanceof SendFailedException sf
+                && !hasIoCause(sf) // an I/O failure (timeout, reset) is not a server answer: unknown outcome
                 && (sf.getValidSentAddresses() == null || sf.getValidSentAddresses().length == 0);
+    }
+
+    private static boolean hasIoCause(Throwable t) {
+        for (Throwable c = t.getCause(); c != null && c != c.getCause(); c = c.getCause()) {
+            if (c instanceof java.io.IOException) {
+                return true;
+            }
+        }
+        return false;
     }
 }

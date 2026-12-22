@@ -40,6 +40,7 @@ class EmailSendServiceImpl implements EmailSendService {
     private final EmailAttachmentStorageService attachmentStorageService;
     private final ObjectMapper objectMapper;
     private final CustomerService customerService;
+    private final SmtpTimeouts smtpTimeouts;
 
     // =========================================================================
     // Wysyłka odpowiedzi
@@ -388,6 +389,7 @@ class EmailSendServiceImpl implements EmailSendService {
             }
         });
 
+        // Phase 1 (prepare): nothing was sent yet; phase 2 (connect): greeting/EHLO/STARTTLS/AUTH, still nothing sent.
         MimeMessage message = new MimeMessage(session);
         message.setFrom(new InternetAddress(from));
         message.addRecipient(Message.RecipientType.TO, new InternetAddress(to));
@@ -426,8 +428,41 @@ class EmailSendServiceImpl implements EmailSendService {
             message.setContent(mixed);
         }
 
-        Transport.send(message);
+        message.saveChanges();
+
+        // Phase 2: connect() covers TCP connect, greeting, EHLO, STARTTLS and AUTH - the server has not been offered
+        // the message yet, so ANY failure here (including a read timeout) is "certainly not sent" (BE-401).
+        Transport transport = session.getTransport("smtp");
+        try {
+            try {
+                transport.connect();
+            } catch (MessagingException e) {
+                throw new SmtpNotSentException(e);
+            }
+            // Phase 3: MAIL/RCPT/DATA. From the first command on, a timeout (or any I/O failure) means the server
+            // may have accepted the message: the plain MessagingException propagates and is classified as unknown.
+            transport.sendMessage(message, message.getAllRecipients());
+        } finally {
+            try {
+                transport.close();
+            } catch (MessagingException e) {
+                log.debug("[EmailSend] Zamknięcie transportu SMTP nie powiodło się: {}", e.getMessage());
+            }
+        }
     }
+
+    /**
+     * Marker of an SMTP failure BEFORE the message was handed to the server (connect/handshake/auth phase); see
+     * {@link EmailSendFailures#certainlyNotSent}. Deliberately a distinct type: the exception type of the cause
+     * (timeout, connect exception) alone says nothing about the phase.
+     */
+    static final class SmtpNotSentException extends MessagingException {
+        SmtpNotSentException(MessagingException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+
 
     /**
      * Buduje część {@code multipart/alternative} z plain text i HTML.
@@ -494,8 +529,7 @@ class EmailSendServiceImpl implements EmailSendService {
             props.put("mail.smtp.ssl.trust", "*");
             props.put("mail.smtp.auth", "true");
         }
-        props.put("mail.smtp.timeout", "15000");
-        props.put("mail.smtp.connectiontimeout", "10000");
+        smtpTimeouts.applyTo(props);
         return props;
     }
 

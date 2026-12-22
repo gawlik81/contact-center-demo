@@ -1028,6 +1028,30 @@ dowolnemu tenantowi. Do wydania BE-386 fallbackiem był publiczny `dev-secret`. 
   uruchom raz z `MINIO_ROOT_USER_OLD` / `MINIO_ROOT_PASSWORD_OLD` ustawionymi na poprzednie wartości. Przed rotacją
   zrób kopię danych.
 
+### Limity czasu SMTP (BE-401)
+
+Wysyłka e-maila (`POST /api/email/messages/outbound`, odpowiedzi, szablony; web i mobile) ma limity czasu, żeby zawieszony
+serwer SMTP nie blokował wątku żądania bez końca. Wartości w formacie ISO-8601:
+
+| Zmienna | Właściwość | Domyślnie | Co limituje |
+|---|---|---|---|
+| `EMAIL_SMTP_CONNECT_TIMEOUT` | `email.smtp.connect-timeout` | `PT10S` | nawiązanie połączenia TCP |
+| `EMAIL_SMTP_READ_TIMEOUT` | `email.smtp.read-timeout` | `PT30S` | oczekiwanie na JEDNĄ odpowiedź serwera |
+| `EMAIL_SMTP_WRITE_TIMEOUT` | `email.smtp.write-timeout` | `PT30S` | jedno zablokowane zapisanie do gniazda |
+
+* **Inwariant:** `idempotency.stale-after` (`IDEMPOTENCY_STALE_AFTER`, domyślnie `PT5M`) musi być **większe** niż
+  connect + read + write (domyślnie 70 s). W przeciwnym razie backend **nie wystartuje** (komunikat nazywa obie
+  właściwości). Podnosząc limity, podnieś też `IDEMPOTENCY_STALE_AFTER`. Suma jest kontraktem, nie twardą górną granicą:
+  limit odczytu działa na każdą odpowiedź serwera, więc serwer odpowiadający na każde polecenie tuż przed limitem może
+  wydłużyć jedną wysyłkę; domyślny zapas (5 min wobec 70 s) pokrywa kilka odpowiedzi jednej transakcji SMTP.
+* **Klasyfikacja dla `Idempotency-Key`:** liczy się faza, nie typ wyjątku. Każdy błąd w `connect()` (TCP, powitanie, EHLO,
+  STARTTLS, logowanie), także timeout odczytu powitania, oznacza „na pewno nie wysłano": klucz jest zwalniany, ponowienie
+  wysyła. Timeout po rozpoczęciu `sendMessage()` (MAIL/RCPT/DATA, także oczekiwanie na odpowiedź po DATA) to
+  „wynik nieznany": ponowienie dostaje 409 `OUTCOME_UNKNOWN` i nie wysyła (świadomie ostrożnie także dla timeoutu przed
+  samym DATA).
+* Limity dotyczą tylko wysyłki SMTP. Odbiór poczty (IMAP: polling i test połączenia `POST /api/email/config/test`) ma
+  osobną sesję i własne, stałe limity 10 s; nie podlegają tym właściwościom.
+
 ### EMAIL_ENCRYPTION_KEY i SOCIAL_TOKEN_ENCRYPTION_KEY — hasła e-mail i sekrety social (BE-382)
 
 | Zmienna | Co szyfruje (AES-256-GCM) |

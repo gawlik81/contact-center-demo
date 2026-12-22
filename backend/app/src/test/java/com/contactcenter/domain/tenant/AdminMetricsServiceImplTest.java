@@ -951,6 +951,34 @@ class AdminMetricsServiceImplTest {
         }
 
         @Test
+        @DisplayName("BE-390: pula clickhouse-dw w rejestrze nie podmienia metryk puli głównej")
+        void shouldIgnoreClickHouseDwPoolGauges() {
+            // given - obie pule zarejestrowane, DW pierwsza (kolejność nie może mieć znaczenia)
+            Double dwActive = 1.0;
+            Double dwMax = 3.0;
+            meterRegistry.clear();
+            meterRegistry.gauge("hikaricp.connections.active",
+                    java.util.List.of(io.micrometer.core.instrument.Tag.of("pool", "clickhouse-dw")), dwActive);
+            meterRegistry.gauge("hikaricp.connections.max",
+                    java.util.List.of(io.micrometer.core.instrument.Tag.of("pool", "clickhouse-dw")), dwMax);
+            meterRegistry.gauge("hikaricp.connections.active",
+                    java.util.List.of(io.micrometer.core.instrument.Tag.of("pool", "ContactCenter-HikariPool-Prod")),
+                    dbPoolActiveValue);
+            meterRegistry.gauge("hikaricp.connections.max",
+                    java.util.List.of(io.micrometer.core.instrument.Tag.of("pool", "ContactCenter-HikariPool-Prod")),
+                    dbPoolMaxValue);
+            mockRedisPing(true);
+            mockRabbitExecute(true);
+
+            // when
+            var metrics = adminMetricsService.getSystemResourceMetrics();
+
+            // then
+            assertThat(metrics.dbPoolActive()).isEqualTo(4);
+            assertThat(metrics.dbPoolMax()).isEqualTo(20);
+        }
+
+        @Test
         @DisplayName("powinien zwrócić redisStatus=UP gdy ping odpowiada PONG")
         void shouldReturnRedisUpWhenPingSucceeds() {
             mockRedisPing(true);

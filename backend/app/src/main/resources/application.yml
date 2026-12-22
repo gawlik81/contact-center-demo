@@ -552,6 +552,18 @@ rls:
 # ETL – pipeline synchronizacji danych do Data Warehouse (BE-030)
 # =============================================================================
 etl:
+  dw:
+    # BE-390: pula połączeń do ClickHouse (etl.dw.type=clickhouse), pool name "clickhouse-dw" (metryki hikaricp.*{pool}).
+    # Scheduler ETL jest jednowątkowy, więc zwykle używane jest 1 połączenie; max-size to zapas na równoległe wywołania.
+    # connection-timeout-ms ogranicza, jak długo zapis czeka na połączenie przy niedostępnym ClickHouse (potem
+    # DataWarehouseException). Celowo niski (2 s): wątek schedulera jest współdzielony przez 5 zadań ETL + liveness;
+    # dawny DriverManagerDataSource przy odmowie połączenia kończył się natychmiast. Start aplikacji nie wymaga działającego ClickHouse.
+    clickhouse:
+      pool:
+        max-size: ${ETL_DW_CLICKHOUSE_POOL_MAX_SIZE:3}
+        connection-timeout-ms: ${ETL_DW_CLICKHOUSE_POOL_CONNECTION_TIMEOUT_MS:2000}
+        idle-timeout-ms: ${ETL_DW_CLICKHOUSE_POOL_IDLE_TIMEOUT_MS:600000}
+        max-lifetime-ms: ${ETL_DW_CLICKHOUSE_POOL_MAX_LIFETIME_MS:1800000}
   sync:
     # Opóźnienie między zakończeniem jednego cyklu a startem kolejnego (ms).
     # fixedDelay: 60000 = 60 sekund. W prod możesz wydłużyć do 300000 (5 min).

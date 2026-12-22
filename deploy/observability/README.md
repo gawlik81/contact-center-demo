@@ -46,6 +46,10 @@ Sprawdź kontener i `/actuator/health`, logi startu, czy `METRICS_SCRAPE_ADDRESS
 Panel „DB connections”. Znajdź długie zapytania i transakcje (`pg_stat_activity`, `state <> 'idle'`, sortuj po `xact_start`).
 Sprawdź limit `max_connections` i sumę pul wszystkich instancji. Dopiero potem zwiększaj `DB_POOL_MAX_SIZE`.
 
+### DwConnectionTimeouts (warning, pula `clickhouse-dw`)
+ClickHouse (hurtownia ETL) nie przyjmuje połączeń: zapisy ETL kończą się `DataWarehouseException`, a opóźnienie DW rośnie (zob.
+alert `etl.lag`). Sprawdź kontener/usługę ClickHouse i `CLICKHOUSE_URL`. Nie dotyczy transakcyjnej bazy PostgreSQL.
+
 ### AsyncExecutorQueueNearCapacity (kolejka > 80% z 500)
 Po zapełnieniu zadania `@Async` (audyt, importy, retencja, pobieranie nagrań) są odrzucane. Sprawdź, czy trwa duży import
 albo purge, czy pula DB nie jest nasycona; wstrzymaj importy, dodaj instancję.

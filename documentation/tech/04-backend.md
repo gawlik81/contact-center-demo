@@ -455,7 +455,7 @@ Pakiet: `com.contactcenter.domain.email`.
 | GET | `/api/email/contacts/{contactId}/message` | auth | wiadomość powiązana z kontaktem |
 | GET | `/api/email/threads/{messageIdHeader}` | auth | wątek wiadomości |
 | POST | `/api/email/messages/{id}/reply` | auth | odpowiedź na wiadomość |
-| POST | `/api/email/messages/outbound` | AGENT/SUPERVISOR/ADMIN | nowa wiadomość wychodząca |
+| POST | `/api/email/messages/outbound` | AGENT/SUPERVISOR/ADMIN | nowa wiadomość wychodząca; opcjonalny nagłówek `Idempotency-Key` (BE-391, patrz `07-data-flows.md`) |
 | GET | `/api/email/config` | SUPERVISOR/ADMIN | konfiguracja IMAP/SMTP tenanta |
 | PUT | `/api/email/config` | SUPERVISOR/ADMIN | zapis konfiguracji |
 | POST | `/api/email/config/test` | SUPERVISOR/ADMIN | test połączenia |
@@ -1564,9 +1564,9 @@ wersja w property `shedlock.version` w `backend/pom.xml`), tabela platformowa `s
 - Rolling deploy: instancje starej wersji (bez ShedLock) nie biorą blokad - w oknie wdrożenia joby mogą wykonać się
   podwójnie; przed wdrożeniem V149 musi być zastosowana.
 
-**Klasyfikacja WSZYSTKICH metod `@Scheduled`** (weryfikacja: `grep -rnE '^\s*@Scheduled\b' backend/app/src/main` = 28 wierszy
+**Klasyfikacja WSZYSTKICH metod `@Scheduled`** (weryfikacja: `grep -rnE '^\s*@Scheduled\b' backend/app/src/main` = 29 wierszy
 tabeli). S = singleton globalny (ShedLock), I = per instancja (bez blokady, świadomie), T = shardowalny per
-tenant/kampania/kolejka (BE-173, zrealizowane: blokada per kampania/kolejka wewnątrz przebiegu, patrz „Dialer i routing" niżej). Podsumowanie: **S = 24, I = 2, T = 2**.
+tenant/kampania/kolejka (BE-173, zrealizowane: blokada per kampania/kolejka wewnątrz przebiegu, patrz „Dialer i routing" niżej). Podsumowanie: **S = 25, I = 2, T = 2**.
 
 | # | Metoda | Harmonogram | Kl. | Blokada / klucze property | atMost / atLeast | Idempotencja przy wygaśnięciu blokady w trakcie przebiegu | Stan |
 |---|--------|-------------|-----|---------------------------|------------------|-----------------------------------------------------------|------|
@@ -1598,6 +1598,7 @@ tenant/kampania/kolejka (BE-173, zrealizowane: blokada per kampania/kolejka wewn
 | 26 | `PluginRuntimeSyncServiceImpl#syncTick` | fixedDelay `plugins.sync.tick-ms` (5 s); pełna rekoncyliacja co `plugins.sync.reconcile-interval-ms` (30 s) i po każdej (re)subskrypcji kanału Redis | I | brak `@SchedulerLock` (świadomie): rekoncyliuje pamięć KAŻDEJ instancji | - | Idempotentna, tylko odczyty DB + `load`/`unload` jednoinstalacyjne (single-flight per instalacja); ochrona przed nakładaniem się przebiegów `AtomicBoolean` | zrealizowane (BE-178) |
 | 27 | `WebSocketSessionCloser#sweep` | fixedDelay `websocket.session.sweep-interval-ms` (5 s) | I | brak `@SchedulerLock` (świadomie): zamyka sesje WS trzymane przez KAŻDĄ instancję (rejestr lokalny) | - | Idempotentna: wpisy są atomowo zdejmowane z rejestru (`takeExpired`), więc sesja jest zamykana raz; ramka `ERROR` + zamknięcie transportu | zrealizowane (BE-233) |
 | 28 | `ShedLockOrphanCleanupJob#run` | cron 03:45 UTC (`shedlock.cleanup.cron`) | S | `ShedLockOrphanCleanupJob_run` | PT10M / PT5M | Pojedynczy `DELETE` wierszy `shedlock` rodzin dynamicznych (`RoutingQueue_*`, `EmailPolling_pollInbox_*`) z `lock_until` starszym niż `shedlock.cleanup.retention-days` (7); powtórka nic nie zmienia | zrealizowane (BE-228) |
+| 29 | `IdempotencyKeyPurgeJob#run` | cron 03:15 UTC (`idempotency.purge-cron`) | S | `IdempotencyKeyPurgeJob_run` | PT30M / PT5M | `DELETE ... WHERE expires_at <= NOW()` per aktywny tenant (RLS, `TenantContext` ustawiany i czyszczony w każdej iteracji); powtórka nic nie zmienia. Wygasły klucz i tak jest ignorowany przez `IdempotencyService` | zrealizowane (BE-391) |
 
 Klasa **I** zawiera dwie pozycje (#26, rekoncyliacja runtime wtyczek, BE-178, oraz #27, zamykanie sesji WS po terminie życia, BE-233 - stan w pamięci KAŻDEJ instancji, więc blokada byłaby błędem); poza nią żadna metoda `@Scheduled` nie wymaga wykonywania na każdej instancji (drugi taki przypadek to
 przebieg startowy `AgentPresenceSweeper#onApplicationReady`, nie `@Scheduled`). Inne mechanizmy czasowe poza

@@ -6,6 +6,7 @@ import com.contactcenter.domain.exception.AiConfigNotFoundException;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.AiSummaryGenerationException;
 import com.contactcenter.domain.exception.ConflictException;
+import com.contactcenter.domain.idempotency.IdempotencyConflictException;
 import com.contactcenter.domain.user.MfaFieldNotSupportedException;
 import com.contactcenter.domain.user.MfaResetConflictException;
 import com.contactcenter.domain.plugin.runtime.PluginActivationException;
@@ -944,6 +945,24 @@ public class GlobalExceptionHandler {
         problem.setProperty("timestamp", Instant.now());
 
         log.info("[API] Reset MFA odrzucony: code={}", ex.getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * {@code Idempotency-Key} refused (BE-391) - HTTP 409 with a {@code code} the client can act on:
+     * {@code KEY_REUSED_WITH_DIFFERENT_REQUEST}, {@code REQUEST_IN_PROGRESS} (retry later),
+     * {@code OUTCOME_UNKNOWN} (do not resend blindly), {@code RESULT_UNAVAILABLE}.
+     */
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<ProblemDetail> handleIdempotencyConflict(IdempotencyConflictException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setType(URI.create(ERROR_BASE_URI + "idempotency-conflict"));
+        problem.setTitle("Konflikt klucza idempotentności");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", ex.getCode().name());
+        problem.setProperty("timestamp", Instant.now());
+
+        log.info("[API] Konflikt klucza idempotentności: code={}", ex.getCode());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 

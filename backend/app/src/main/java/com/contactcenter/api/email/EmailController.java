@@ -9,7 +9,10 @@ import com.contactcenter.api.email.dto.OutboundEmailRequest;
 import com.contactcenter.domain.email.*;
 import com.contactcenter.domain.email.EmailMessage;
 import com.contactcenter.domain.email.EmailMessageService;
+import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
+import com.contactcenter.domain.idempotency.IdempotencyScope;
+import com.contactcenter.domain.idempotency.IdempotencyService;
 import com.contactcenter.domain.tenant.Tenant;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.security.TenantContext;
@@ -26,6 +29,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,11 +57,18 @@ import java.util.UUID;
 @Tag(name = "Email", description = "Zarządzanie wiadomościami email i konfiguracją IMAP/SMTP")
 public class EmailController {
 
+    /** Opcjonalny nagłówek żądania: ponowienie z tym samym kluczem nie wysyła drugiej wiadomości (BE-391). */
+    static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    /** Nagłówek odpowiedzi: wynik pochodzi z pierwszego żądania z tym kluczem, nic nie zostało wysłane. */
+    static final String IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
+    static final String OPERATION_EMAIL_OUTBOUND = "EMAIL_OUTBOUND";
+
     private final EmailMessageService emailMessageService;
     private final EmailSendService emailSendService;
     private final TenantService tenantService;
     private final EmailEncryptionService encryptionService;
     private final EmailPollingService emailPollingService;
+    private final IdempotencyService idempotencyService;
 
     // =========================================================================
     // Wiadomości
@@ -181,13 +192,38 @@ public class EmailController {
     @PostMapping("/messages/outbound")
     @PreAuthorize("hasAnyRole('AGENT', 'SUPERVISOR', 'ADMIN')")
     @Operation(summary = "Wyślij nowy email ad hoc",
-               description = "Wysyła nową wiadomość email do klienta bez powiązania z istniejącym wątkiem")
+               description = "Wysyła nową wiadomość email do klienta bez powiązania z istniejącym wątkiem. "
+                       + "Opcjonalny nagłówek Idempotency-Key (1-255 znaków ASCII): ponowienie tego samego żądania "
+                       + "zwraca pierwszy wynik bez drugiej wysyłki (nagłówek odpowiedzi Idempotent-Replayed: true); "
+                       + "ten sam klucz z inną treścią, żądanie w toku albo wysyłka o nieznanym wyniku to 409 z polem code.")
     public ResponseEntity<EmailMessageResponse> sendOutboundEmail(
+            @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @Valid @RequestBody OutboundEmailRequest request) {
 
         UUID tenantId = TenantContext.getTenantId();
         UUID agentId  = TenantContext.getUserId();
 
+        if (idempotencyKey == null) {
+            // web: bez nagłówka zachowanie bez zmian (BE-370)
+            return ResponseEntity.ok(EmailMessageResponse.from(sendOutbound(tenantId, agentId, request)));
+        }
+
+        IdempotencyScope scope = idempotencyScope(tenantId, agentId, idempotencyKey, request);
+        IdempotencyService.Outcome<EmailMessage> outcome = idempotencyService.execute(scope,
+                () -> sendOutbound(tenantId, agentId, request),
+                sent -> Map.of("messageId", sent.getId().toString(), "messageAt", sent.getMessageAt().toString()),
+                ref -> emailMessageService.findById(UUID.fromString(ref.get("messageId")),
+                        Instant.parse(ref.get("messageAt"))),
+                EmailSendFailures::certainlyNotSent);
+
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (outcome.replayed()) {
+            response.header(IDEMPOTENT_REPLAYED_HEADER, "true");
+        }
+        return response.body(EmailMessageResponse.from(outcome.value()));
+    }
+
+    private EmailMessage sendOutbound(UUID tenantId, UUID agentId, OutboundEmailRequest request) {
         EmailMessage sent;
         if (request.bodyText() != null && !request.bodyText().isBlank()) {
             // mobile (BE-370): tekst escapowany po stronie serwera, adres z karty klienta
@@ -204,8 +240,17 @@ public class EmailController {
 
         log.info("[EmailController] Email ad hoc wysłany: id={}, agent={}, customer={}",
                 sent.getId(), agentId, request.customerId());
+        return sent;
+    }
 
-        return ResponseEntity.ok(EmailMessageResponse.from(sent));
+    private IdempotencyScope idempotencyScope(UUID tenantId, UUID agentId, String key, OutboundEmailRequest request) {
+        try {
+            return new IdempotencyScope(tenantId, agentId, OPERATION_EMAIL_OUTBOUND, key,
+                    idempotencyService.fingerprint(request));
+        } catch (IllegalArgumentException e) {
+            throw new BusinessValidationException("Nagłówek Idempotency-Key musi mieć od 1 do "
+                    + IdempotencyScope.MAX_KEY_LENGTH + " drukowalnych znaków ASCII bez spacji");
+        }
     }
 
     // =========================================================================

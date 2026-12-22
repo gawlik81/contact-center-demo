@@ -5,6 +5,7 @@ import com.contactcenter.domain.email.EmailEncryptionService;
 import com.contactcenter.domain.email.EmailMessage;
 import com.contactcenter.domain.email.EmailMessageService;
 import com.contactcenter.domain.email.EmailPollingService;
+import com.contactcenter.domain.idempotency.IdempotencyService;
 import com.contactcenter.domain.email.EmailSendService;
 import com.contactcenter.domain.exception.BusinessValidationException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
@@ -66,6 +67,7 @@ class EmailOutboundCustomerMvcTest {
     @MockitoBean private TenantService tenantService;
     @MockitoBean private EmailEncryptionService encryptionService;
     @MockitoBean private EmailPollingService emailPollingService;
+    @MockitoBean private IdempotencyService idempotencyService;
 
     private MockedStatic<TenantContext> tenantContext;
 

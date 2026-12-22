@@ -42,6 +42,12 @@ class EmailMessageServiceImpl implements EmailMessageService {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<EmailMessage> findById(UUID messageId, java.time.Instant messageAt) {
+        return emailMessageRepository.findById(messageId, messageAt);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Page<EmailMessage> findByContactId(UUID contactId, UUID tenantId, Pageable pageable) {
         return emailMessageRepository.findByContactId(contactId, tenantId, pageable);
     }

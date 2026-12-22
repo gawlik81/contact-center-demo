@@ -15021,7 +15021,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have (przed MOB-017)
 **Złożoność:** S
 **Zależy od:** BE-370 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-20; z code review BE-370)
+**Status:** ✅ Ukończone (2026-12-22; `feature/email-outbound-idempotency-gdpr`; założony 2026-12-20 z code review BE-370)
 **Blokuje:** MOB-017
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W6
@@ -15030,16 +15030,18 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** `POST /api/email/messages/outbound` wysyła SMTP w trakcie żądania. Gdy telefon straci sieć i ponowi żądanie, klient dostanie drugi e-mail. Nagłówek `Idempotency-Key` (opcjonalny; wspólny mechanizm z SMS, BE-368): klucz per tenant i agent, ponowienie zwraca pierwszy wynik bez wysyłki.
 
 **Kryteria akceptacji:**
-- [ ] Dwa żądania z tym samym kluczem (kolejno i równolegle) wysyłają jeden e-mail i tworzą jeden kontakt
-- [ ] Ten sam klucz z inną treścią → 409; klucz innego tenanta lub agenta nie koliduje
-- [ ] Wysyłka o nieznanym wyniku (timeout SMTP) nie jest ponawiana po cichu
-- [ ] Wywołania bez nagłówka (web) bez zmian
+- [x] Dwa żądania z tym samym kluczem (kolejno i równolegle) wysyłają jeden e-mail i tworzą jeden kontakt
+- [x] Ten sam klucz z inną treścią → 409; klucz innego tenanta lub agenta nie koliduje
+- [x] Wysyłka o nieznanym wyniku (timeout SMTP) nie jest ponawiana po cichu
+- [x] Wywołania bez nagłówka (web) bez zmian
 
 **Testy:** Integracyjne, w tym równoległe żądania.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
 ---
+
+**Realizacja (2026-12-22):** wspólny mechanizm `domain.idempotency` (`IdempotencyService`, `IdempotencyKeyRepository`, `IdempotencyKeyPurgeJob`) i tabela **`idempotency_key`** (migracja **V169**, bez osobnego ticketu DB, jak V158-V160; klucz główny `(tenant_id, user_id, operation, idempotency_key)`, `request_hash` SHA-256, `state` `IN_PROGRESS`/`COMPLETED`/`OUTCOME_UNKNOWN`, `response_ref` jsonb z samymi id, `expires_at`; RLS ENABLE+FORCE z `NULLIF(current_setting(...), '')::uuid`, FK do `tenant` i `app_user` z CASCADE). Rezerwacja to `INSERT ... ON CONFLICT` w osobnej transakcji (REQUIRES_NEW) PRZED wysyłką, więc równoległe żądania na dowolnych instancjach nie wyślą dwóch e-maili (bez blokad w pamięci); przegrany czeka do `idempotency.in-progress-wait` (5 s) na wynik pierwszego. `EmailController#sendOutboundEmail` przyjmuje opcjonalny nagłówek `Idempotency-Key` (1-255 znaków ASCII bez spacji, inaczej 422); bez nagłówka ścieżka jest dokładnie dotychczasowa. **Kody odpowiedzi:** powtórka = 200 z tym samym ciałem + `Idempotent-Replayed: true` (wynik odtworzony po `messageId`+`messageAt`); wszystkie odmowy to **409** z polem `code`: `KEY_REUSED_WITH_DIFFERENT_REQUEST` (inna treść), `REQUEST_IN_PROGRESS`, `OUTCOME_UNKNOWN`, `RESULT_UNAVAILABLE`. **Nieznany wynik:** błąd po możliwej wysyłce (np. błąd/timeout SMTP po przekazaniu danych, błąd zapisu po wysyłce) oraz `IN_PROGRESS` starsze niż `idempotency.stale-after` (5 min, instancja padła) zostawiają klucz w `OUTCOME_UNKNOWN`: ponowienie dostaje 409 `OUTCOME_UNKNOWN` i NIE wysyła (409, nie 5xx: to stan zasobu zależny od poprzedniej próby, klient ma sprawdzić wysłane i użyć nowego klucza). Błąd, po którym wiadomość na pewno nie wyszła (`EmailSendFailures#certainlyNotSent`: walidacja/404/403 załącznika, brak konta SMTP, brak możliwości odszyfrowania hasła, odmowa logowania SMTP, brak połączenia), zwalnia klucz. **TTL i sprzątanie:** `idempotency.ttl` 24 h; wygasły klucz jest od razu wolny, nocny `IdempotencyKeyPurgeJob` (03:15 UTC, ShedLock, pętla per aktywny tenant z `TenantContext`) usuwa wiersze. Testy: `IdempotencyServiceIntegrationTest` (13, real DB pod rolą bez BYPASSRLS: kolejno, 4 wątki równolegle, inna treść, inny agent/tenant, zwolnienie klucza, nieznany wynik, stale IN_PROGRESS, wygasły, RLS, purge), `EmailOutboundIdempotencyIntegrationTest` (8, prawdziwy kontroler + `EmailSendServiceImpl` + baza, tylko SMTP podstawiony), `EmailOutboundIdempotencyMvcTest` (4). **Otwarte:** wysyłka SMTP nie ma ustawionych timeoutów (`mail.smtp.connectiontimeout/timeout/writetimeout`), więc zawieszone połączenie trzyma żądanie w nieskończoność; poza zakresem BE-391, do osobnej decyzji.
 
 ### BE-371 – Minimalna wersja aplikacji: `GET /api/public/mobile/config`
 

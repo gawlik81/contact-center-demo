@@ -8,6 +8,7 @@ import com.contactcenter.domain.email.EmailEncryptionService;
 import com.contactcenter.domain.email.EmailMessage;
 import com.contactcenter.domain.email.EmailMessageService;
 import com.contactcenter.domain.email.EmailPollingService;
+import com.contactcenter.domain.idempotency.IdempotencyService;
 import com.contactcenter.domain.email.EmailSendService;
 import com.contactcenter.domain.tenant.TenantService;
 import com.contactcenter.security.TenantContext;
@@ -69,6 +70,7 @@ class EmailControllerTest {
     @Mock private TenantService tenantService;
     @Mock private EmailEncryptionService encryptionService;
     @Mock private EmailPollingService emailPollingService;
+    @Mock private IdempotencyService idempotencyService;
 
     private EmailController controller;
     private MockedStatic<TenantContext> tenantContextMock;
@@ -76,7 +78,7 @@ class EmailControllerTest {
     @BeforeEach
     void setUp() {
         controller = new EmailController(
-                emailMessageService, emailSendService, tenantService, encryptionService, emailPollingService);
+                emailMessageService, emailSendService, tenantService, encryptionService, emailPollingService, idempotencyService);
         tenantContextMock = mockStatic(TenantContext.class);
         tenantContextMock.when(TenantContext::getTenantId).thenReturn(TENANT_ID);
         tenantContextMock.when(TenantContext::getUserId).thenReturn(AGENT_ID);
@@ -133,7 +135,7 @@ class EmailControllerTest {
             when(emailSendService.sendNewLinkedToCustomer(TENANT_ID, customerId, "drugi@example.com", "Temat",
                     "<b>Treść</b>", AGENT_ID, null)).thenReturn(buildSavedMessage());
 
-            controller.sendOutboundEmail(request);
+            controller.sendOutboundEmail(null, request);
 
             verify(emailSendService).sendNewLinkedToCustomer(TENANT_ID, customerId, "drugi@example.com", "Temat",
                     "<b>Treść</b>", AGENT_ID, null);
@@ -148,7 +150,7 @@ class EmailControllerTest {
             when(emailSendService.sendNewToCustomer(TENANT_ID, customerId, null, "Temat", "Treść", AGENT_ID, null))
                     .thenReturn(buildSavedMessage());
 
-            controller.sendOutboundEmail(request);
+            controller.sendOutboundEmail(null, request);
 
             verify(emailSendService).sendNewToCustomer(TENANT_ID, customerId, null, "Temat", "Treść", AGENT_ID, null);
         }
@@ -190,7 +192,7 @@ class EmailControllerTest {
             when(emailSendService.sendNew(TENANT_ID, "klient@example.com", "Temat", "Treść", AGENT_ID, List.of(attachment)))
                     .thenReturn(buildSavedMessage());
 
-            ResponseEntity<EmailMessageResponse> response = controller.sendOutboundEmail(request);
+            ResponseEntity<EmailMessageResponse> response = controller.sendOutboundEmail(null, request);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             verify(emailSendService).sendNew(TENANT_ID, "klient@example.com", "Temat", "Treść", AGENT_ID, List.of(attachment));
@@ -208,7 +210,7 @@ class EmailControllerTest {
                     .thenThrow(new EmailAttachmentAccessDeniedException(
                             "Załącznik wskazuje na obiekt S3 spoza dozwolonego zakresu tenanta"));
 
-            assertThatThrownBy(() -> controller.sendOutboundEmail(request))
+            assertThatThrownBy(() -> controller.sendOutboundEmail(null, request))
                     .isInstanceOf(EmailAttachmentAccessDeniedException.class);
         }
     }

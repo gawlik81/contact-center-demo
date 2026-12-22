@@ -220,6 +220,19 @@ sequenceDiagram
 
 - `POST /api/email/messages/outbound` – wysłanie nowej wiadomości (ad-hoc, np. z widoku klienta
   `adhoc-email-modal`), bez istniejącego wątku.
+- **`Idempotency-Key` (BE-391, opcjonalny nagłówek, 1-255 znaków ASCII bez spacji; wspólny mechanizm
+  `domain.idempotency`, tabela `idempotency_key`, V169; SMS (BE-368) użyje go z inną nazwą operacji).**
+  Klucz jest unikalny per tenant + agent + operacja (`EMAIL_OUTBOUND`). Rezerwacja (INSERT na kluczu głównym,
+  commit niezależny od wysyłki) poprzedza wysyłkę SMTP, więc dwa równoległe żądania (także na różnych instancjach)
+  nie wyślą dwóch e-maili. Powtórka z tym samym kluczem i tą samą treścią (SHA-256 żądania) zwraca pierwszy wynik
+  (200 + nagłówek `Idempotent-Replayed: true`), bez SMTP i bez drugiego zdarzenia `email.sent` (czyli bez drugiego
+  kontaktu). Odpowiedzi 409 mają pole `code`: `KEY_REUSED_WITH_DIFFERENT_REQUEST` (ten sam klucz, inna treść),
+  `REQUEST_IN_PROGRESS` (pierwsze żądanie trwa dłużej niż `idempotency.in-progress-wait`, ponów z tym samym kluczem),
+  `OUTCOME_UNKNOWN` (pierwsze żądanie mogło wysłać wiadomość, ale zakończyło się błędem po możliwej wysyłce albo
+  instancja padła w trakcie; NIE jest powtarzane po cichu, sprawdź wysłane i użyj nowego klucza),
+  `RESULT_UNAVAILABLE` (wynik usunięty przez retencję). Błąd, po którym wiadomość na pewno nie wyszła (walidacja,
+  brak konta SMTP, odmowa logowania SMTP, brak połączenia), zwalnia klucz: ponowienie wysyła. Klucze wygasają po
+  `idempotency.ttl` (24 h) i są sprzątane nocą przez `IdempotencyKeyPurgeJob`. Bez nagłówka zachowanie bez zmian.
 - Szablony (`email_template`) wsparte przez `TemplateVariableResolver` +
   `PredefinedTemplateVariable` – zmienne typu `${customer.firstName}`, `${agent.name}` itd.,
   walidowane przy `preview` (HTTP 422 jeśli brakuje zmiennej).

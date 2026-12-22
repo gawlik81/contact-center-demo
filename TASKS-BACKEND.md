@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; nowy BE-401 ⬜) | 16 | 0 | 7 | 0 | 23 | — |
-| **RAZEM** | | **306** | **2** | **91** | **3** | **402** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22) | 17 | 0 | 6 | 0 | 23 | — |
+| **RAZEM** | | **311** | **2** | **89** | **3** | **405** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -309,7 +309,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ✅ Zrobione |
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ✅ Zrobione |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
-| BE-401 | E-mail: limity czasu SMTP (połączenie, odczyt, zapis) (Should Have, przed MOB-017; zależy od BE-391 ✅; powiązane: MOB-017) | ⬜ Do zrobienia |
+| BE-401 | E-mail: limity czasu SMTP (połączenie, odczyt, zapis) (Should Have, przed MOB-017; zależy od BE-391 ✅; powiązane: MOB-017) | ✅ Ukończone (2026-12-22) |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 

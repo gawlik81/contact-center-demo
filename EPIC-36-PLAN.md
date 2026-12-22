@@ -2,10 +2,11 @@
 
 **Branch:** `feature/agent-mobile-app` (propozycja)
 **Data planu:** 2026-12-12
-**Status epica:** zaplanowany, tickety rozpisane (`TASKS-MOBILE.md` i `TASKS-*.md`); część przygotowawcza ✅ (BE-363, BE-370, BE-371), następny spike W0  
+**Status epica:** zaplanowany, tickety rozpisane (`TASKS-MOBILE.md` i `TASKS-*.md`); część przygotowawcza ✅ (BE-363, BE-370, BE-371); spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17) 2026-12-22 (§19); **bramka MOB-003 otwarta** — czeka na test na drugim telefonie innego producenta  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (nie zależą od spike'u; w realizacji na `feature/epic36-mobile-prep`).  
 **Zakres v1 (decyzja właściciela 2026-12-20): tylko Android.** iOS odłożony na późniejszą wersję (nie skasowany): lista w §18 „Później: iOS”. React Native bez zmian.  
-**Rewizja 2026-12-20:** dokument uzgodniony ze stanem `develop` (f12c0010); co się zmieniło względem 2026-12-12: MFA i kontrola własności połączeń zrobione (§2.1, §3), kontrakt logowania (§2.1), unieważnienie sesji przy zmianie klucza JWT (BE-385, ADR-22), wymagania sekretów staging/prod (§11), nowe ryzyka (§9), graf i następny krok (§7, §15).
+**Rewizja 2026-12-20:** dokument uzgodniony ze stanem `develop` (f12c0010); co się zmieniło względem 2026-12-12: MFA i kontrola własności połączeń zrobione (§2.1, §3), kontrakt logowania (§2.1), unieważnienie sesji przy zmianie klucza JWT (BE-385, ADR-22), wymagania sekretów staging/prod (§11), nowe ryzyka (§9), graf i następny krok (§7, §15).  
+**Rewizja 2026-12-22 (wyniki spike'u W0 na jednym telefonie):** §19 (wyniki, decyzje właściciela, stan bramki), ADR-23 i ADR-24 (§4), uzupełnione ADR-17, ADR-20, ADR-22, ryzyka R36-01, R36-06, R36-09, R36-14 i nowe R36-16…R36-18 (§9), pytania Q-2, Q-16, Q-17 (§14), graf, fale i tabela ticketów (§7, §8, §17): nowe MOB-021…MOB-025, BE-399, BE-400, FE-208.
 
 ---
 
@@ -148,6 +149,14 @@ Numeracja kontynuuje `ARCHITECTURE.md` (ostatni: ADR-14). Status wszystkich: **p
 
 Ścieżka `WEB` pozostaje bez zmian. Dane do ekranu połączenia idą jako parametry `client:` (`contactId`, etykieta) i `customParameters` zaproszenia.
 
+**Potwierdzone w spike'u W0 (BE-349, S24, 2026-12-20…22; szczegóły §19):**
+- `ringing` oznacza, że telefon **dostał zaproszenie**. Po „Wymuś zatrzymanie” Twilio wysyła tylko `initiated` → `no-answer` (po ok. 20 s), bez `ringing`. Reguła dla ring-first (BE-356/BE-400): brak `ringing` w ciągu ok. 5 s od utworzenia nogi = telefon nieosiągalny → nie czekać na limit dzwonienia, skierować kontakt dalej, agent nie jest gotowy, widoczne dla supervisora.
+- Mapowanie callbacków nogi agenta: odebrane → `completed` (sip 200); brak odpowiedzi → `no-answer` (487); odrzucone na telefonie → **`busy` (600)**, więc `busy` na nodze agenta = „odrzucone przez agenta”; anulowane przez serwer / rozłączenie klienta → `canceled` (487). Aplikacja nie odróżnia anulowania od braku odpowiedzi (oba to błąd 31008) — rozróżnia tylko backend.
+- Zakończenie **odebranej** nogi: REST `Status=canceled` po odebraniu nie ma skutku, trzeba `Status=completed`; wyścig anulowania z odebraniem musi być obsłużony (BE-356).
+- Czas od utworzenia nogi do `ringing`: 1,1–2,6 s w stanach: pierwszy plan, tło, zablokowany ekran, ubity proces, wymuszony głęboki Doze, dane komórkowe. Od odebrania do `connected`: 0,6–0,9 s.
+- Połączenie przychodzące działa z **wygasłym** tokenem dostępowym (liczy się tylko żywa rejestracja); token jest potrzebny do `register()` i połączeń wychodzących z aplikacji.
+- Nie działa (do rozwiązania w aplikacji): dzwonek SDK — ADR-24. Poza zasięgiem aplikacji: Nie przeszkadzać (R36-17), „Wymuś zatrzymanie” (R36-01), utrata sieci w trakcie rozmowy (ADR-23).
+
 ### ADR-18: Jeden aktywny kanał głosowy i osobna identity per urządzenie
 
 **Decyzja:**
@@ -181,6 +190,8 @@ W web przy kanale `MOBILE`: baner „Rozmowy trafiają na telefon”, bez dzwonk
 
 **Dlaczego:** automatyczne wybieranie + wybudzanie telefonu pushem po odebraniu przez klienta dałoby ciche połączenia (ryzyko prawne i jakościowe). Dzięki tej regule MVP nie potrzebuje własnego kanału push. **Przegląd po decyzji „tylko Android” (2026-12-20):** uzasadnienie reguły (agent inicjuje każde wychodzące; brak auto-dial z wybudzaniem pushem; oferta preview zamiast progressive; callback bez automatu) jest niezależne od platformy i zostaje. Odpada wyłącznie argument CallKit. Mechanizm „auto-akceptacja nogi agenta na pierwszym planie” zostaje jako domyślny, bo korzysta z tej samej ścieżki co ring-first (BE-356) i nie wymaga nowej trasy TwiML. Do sprawdzenia w MOB-002 na Androidzie: czy zaproszenie auto-akceptowane na pierwszym planie nie pokazuje pełnoekranowego powiadomienia ani nie dubluje dzwonka; alternatywa to `voice.connect()` przez TwiML App (osobna ścieżka w backendzie, dziś nieużywana).
 
+**Wynik MOB-002 (2026-12-21, S24): ADR-20 zostaje.** Auto-akceptacja nogi `intent=outbound` na pierwszym planie: `accept()` w JS 4 ms po zaproszeniu, `connected` po 0,77 s, bez heads-up i bez pełnego ekranu. `voice.connect()` działa (`connected` po 1,07 s), ale omija backend (brak `Idempotency-Key` i rekordu próby przed połączeniem, routing przeniesiony do TwiML App) — niepotrzebne. Luki podejścia „auto-akceptacja w JS”, które musi domknąć produkcja (MOB-022): zaproszenie odebrane w tle nie jest akceptowane po powrocie aplikacji (deduplikacja), przy zimnym starcie `AppState` nie jest jeszcze `active`, możliwe podwójne `accept()` przy synchronizacji; po stronie natywnej SDK nadal uruchamia dzwonek przy `intent=outbound` (jedna wibracja przy każdym wychodzącym) — dlatego auto-akceptacja i pominięcie dzwonka dla `intent=outbound` mają być zrobione natywnie, w tej samej łatce co dzwonek (ADR-24).
+
 ### ADR-21: Push Credential per konto Twilio tenanta, zakładane przez platformę
 
 **Problem:** Push Credential należy do konta Twilio, a klucz FCM należy do wydawcy aplikacji (jedna aplikacja dla wszystkich tenantów).
@@ -195,7 +206,25 @@ W web przy kanale `MOBILE`: baner „Rozmowy trafiają na telefon”, bez dzwonk
 
 Istniejące `/api/auth/*`. Refresh token w Keychain / Android Keystore (`expo-secure-store`), access w pamięci, pojedynczy lot odświeżania (rotacja!). `POST /api/auth/logout` + `voice.unregister` + unieważnienie urządzenia. Unieważnienie sesji na serwerze (`SessionCloseReason`) zawsze unieważnia urządzenie, więc telefon przestaje być celem. TTL refresh dla urządzeń mobilnych: Q-3.
 
-**Odrzucony refresh (BE-385 i inne unieważnienia):** gdy `refresh` kończy się 401 `invalid-token` albo 403 `account-disabled`, aplikacja kończy sesję: czyści Keychain/Keystore i pamięć (access, dane klientów), wraca na ekran logowania z komunikatem „sesja wygasła, zaloguj się ponownie” i na ile to możliwe bez ważnego JWT czyści lokalną rejestrację Voice (`voice.unregister` z ostatnim znanym tokenem Voice, jeśli jeszcze ważny — TTL 3600 s; w przeciwnym razie tylko stan lokalny i wyłączenie obsługi pushy). Zdalnego `DELETE` urządzenia i `/logout` nie da się wykonać bez ważnego access, dlatego **serwer jest źródłem prawdy**: urządzenie z martwą rodziną refresh jest nieważne (ADR-18), więc telefon przestaje być celem dzwonienia nawet wtedy, gdy lokalne wyrejestrowanie się nie powiodło. Błąd sieci lub 5xx przy refresh nie kończy sesji (R36-10). Czy `voice.unregister` działa bez świeżego tokenu — do sprawdzenia w MOB-001.
+**Odrzucony refresh (BE-385 i inne unieważnienia):** gdy `refresh` kończy się 401 `invalid-token` albo 403 `account-disabled`, aplikacja kończy sesję: czyści Keychain/Keystore i pamięć (access, dane klientów), wraca na ekran logowania z komunikatem „sesja wygasła, zaloguj się ponownie” i na ile to możliwe bez ważnego JWT czyści lokalną rejestrację Voice (`voice.unregister` z ostatnim znanym tokenem Voice, jeśli jeszcze ważny — TTL 3600 s; w przeciwnym razie tylko stan lokalny i wyłączenie obsługi pushy). Zdalnego `DELETE` urządzenia i `/logout` nie da się wykonać bez ważnego access, dlatego **serwer jest źródłem prawdy**: urządzenie z martwą rodziną refresh jest nieważne (ADR-18), więc telefon przestaje być celem dzwonienia nawet wtedy, gdy lokalne wyrejestrowanie się nie powiodło. Błąd sieci lub 5xx przy refresh nie kończy sesji (R36-10). Czy `voice.unregister` działa bez świeżego tokenu — **nie sprawdzone w spike'u W0** (2026-12-22), pozostaje otwarte kryterium MOB-001; do sprawdzenia przy MOB-010 albo na drugim telefonie.
+
+### ADR-23: Utrata nogi agenta mobilnego w trakcie rozmowy
+
+**Problem (spike W0, MOB-002 Q2, R36-09):** przy długiej utracie sieci aplikacja poddaje się po ok. 25 s (błąd 31530), a Twilio kończy nogę agenta dopiero po ok. 63–65 s jako zwykłe `completed` (sip 200). Agent ma `endConferenceOnExit=true`, więc konferencja się kończy i klient po ok. 65 s ciszy zostaje rozłączony. Nic w callbackach ani w powodzie końca konferencji nie odróżnia tego od rozłączenia przez agenta. Krótsze zakłócenia są bezpieczne: przełączenie Wi-Fi → dane komórkowe i przerwa 10 s nie przerywają rozmowy.
+
+**Decyzja właściciela (2026-12-21, kierunek na bramkę MOB-003):** dla nóg agenta mobilnego backend sam wykrywa utraconego agenta (heartbeat STOMP na `/ws-native` w czasie aktywnej rozmowy), po N sekundach zdejmuje nogę agenta i zajmuje się klientem (komunikat i powrót do kolejki albo callback) zamiast pozwolić Twilio odciąć klienta. Po odzyskaniu sieci aplikacja zgłasza kod błędu `disconnected`, żeby próbę poprawnie sklasyfikować.
+
+**Skutki:** noga agenta `MOBILE` nie może mieć `endConferenceOnExit=true` (zdjęcie nogi przez backend kończyłoby konferencję, zanim klient dostanie komunikat); zwykłe rozłączenie przez agenta musi kończyć rozmowę jawnie po stronie backendu (propozycja, do potwierdzenia w BE-399). Heartbeat musi działać także, gdy aplikacja jest w tle w trakcie rozmowy (foreground service SDK utrzymuje proces — do zmierzenia).
+
+**Otwarte (Q-16, Q-17):** wartość N (musi być wyraźnie mniejsza niż ok. 63 s), treść komunikatu dla klienta, powrót do kolejki czy callback. Tickety: BE-399 (backend), MOB-025 (aplikacja).
+
+### ADR-24: Dzwonek połączenia przychodzącego — natywna łatka SDK Twilio
+
+**Problem (spike W0, MOB-002):** SDK 1.8.2 na Androidzie nie daje użytecznego dzwonka. Kanał powiadomienia ma dźwięk `silent`; właściwy dzwonek to `SoundPool` z `USAGE_VOICE_COMMUNICATION` odtwarzany po `AudioSwitch.activate()` (słuchawka, tryb rozmowy), a SDK zatrzymuje go, gdy pełnoekranowa intencja otwiera aktywność. Właściciel słyszał „jeden sygnał”, bez wibracji, także w słuchawce.
+
+**Decyzja (sprawdzona na S24, testy R3–R5 na słuch: tło, zablokowany ekran, ubity proces):** natywna łatka SDK przez `patch-package` — klasa dzwonka odtwarza domyślny dzwonek telefonu (`MediaPlayer`, `USAGE_NOTIFICATION_RINGTONE`, w pętli) z powtarzaną wibracją (`VibrationAttributes.USAGE_RINGTONE`), zgodnie z trybem dzwonka (normalny / wibracje / cichy), bez omijania „Nie przeszkadzać”; `AudioSwitch.activate()` przeniesione z `incomingCall` do akceptacji; dzwonek nie jest zatrzymywany przez ścieżkę pełnoekranową/dotknięcia powiadomienia; zatrzymanie przy odebraniu, odrzuceniu, anulowaniu, błędzie połączenia i zniszczeniu serwisu; bezpiecznik 120 s. Dwukierunkowe audio po odebraniu działa. Musi to być kod natywny, bo przy ubitej aplikacji JS nie startuje.
+
+**Wymagania produkcyjne ponad spike:** (1) nie uruchamiać dzwonka dla zaproszeń `intent=outbound` (R6: jedna wibracja przy każdym auto-akceptowanym wychodzącym); (2) przycisk głośności/zasilania wycisza dzwonek (jak w systemowej aplikacji telefonu); (3) Android 15+/17 „AudioHardening” odmawia audio focus aplikacji w tle (zapytanie zwraca 0), ale odtwarzanie działa — nie traktować odmowy focusu jako błędu; (4) przypięta wersja SDK, ponowna weryfikacja dzwonka po każdej aktualizacji (R36-16), rozważyć zgłoszenie do Twilio / PR; (5) zdarzenie `notificationTapped` bywa emitowane bez dotknięcia (na zablokowanym ekranie przy samej intencji pełnoekranowej) — nie opierać na nim logiki aplikacji. Ticket: MOB-021 (dzwonek), MOB-022 (auto-akceptacja wychodzących natywnie).
 
 ---
 
@@ -279,7 +308,7 @@ Zależności wynikają z pól „Zależy od” w ticketach (stan 2026-12-20). Br
 
 ```
 Bez zależności od spike'u (start przygotowawczy 2026-12-20): BE-363, BE-370, BE-371
-Zrobione: DB-124, BE-347, FE-200 (MFA), BE-361 (własność połączeń), BE-373, BE-375
+Zrobione: DB-124, BE-347, FE-200 (MFA), BE-361 (własność połączeń), BE-373, BE-375; W0 na jednym telefonie: MOB-001, BE-348, BE-349, MOB-002 (2026-12-22)
 
 W0: MOB-001 + BE-348 ─► BE-349 ─► MOB-002 ─► MOB-003 (bramka go/no-go)
                                                   │
@@ -293,6 +322,11 @@ W0: MOB-001 + BE-348 ─► BE-349 ─► MOB-002 ─► MOB-003 (bramka go/no-g
         └────────────────────────────────► W4 MOB-010 (BE-352/353), MOB-011 (BE-356/357),
                                              MOB-012, MOB-013 (BE-360), MOB-014 (BE-362)
 
+Nowe po spike'u W0 (2026-12-22): W2 BE-399 (po BE-356, BE-358) i BE-400 (po BE-356, BE-357) ─► FE-208 (po BE-400);
+    W4 MOB-021 dzwonek (po MOB-004) ─► MOB-011 i MOB-022 (auto-akceptacja natywna) ─► MOB-013;
+    MOB-024 prywatność ekranu blokady (po MOB-004) ─► MOB-011; MOB-023 gotowość: DND/pełny ekran/bateria (po MOB-007, MOB-010);
+    MOB-025 utrata sieci w rozmowie (po MOB-012, MOB-007, BE-399); MOB-023 i MOB-025 ─► MOB-014
+
 W5: BE-364/367 (po DB-127) niezależnie od W4; BE-365/366 po BE-360 (W2) i BE-358;
     MOB-015/016 po MOB-013 (W4)
 W6: BE-368/369, FE-203 (po DB-128); MOB-017 po MOB-008 (W3), BE-368, BE-370 ✅, BE-391 — bez zależności od W5
@@ -303,7 +337,7 @@ W7: MOB-018 (po MOB-009, MOB-013, BE-371); MOB-019 po MOB-014..018; MOB-020 po M
 
 | Fala | Zawartość | Agenci | Kryterium wyjścia |
 |---|---|---|---|
-| **W0 — spike** | minimalna aplikacja Expo + SDK; ring-first z REST na `client:` do zamkniętej aplikacji na Androidzie; zakładanie Push Credential FCM przez API; Origin WS; zachowanie auto-akceptacji nogi na pierwszym planie; odrzucenie/no-answer callbacki; pełnoekranowe powiadomienie na aktualnym Androidzie | backend + mobile | telefon dzwoni w tle i przy blokadzie na aktualnym Androidzie i na telefonie producenta z agresywnym oszczędzaniem baterii (także po Doze); potwierdzone ADR-17/19/20 |
+| **W0 — spike** | minimalna aplikacja Expo + SDK; ring-first z REST na `client:` do zamkniętej aplikacji na Androidzie; zakładanie Push Credential FCM przez API; Origin WS; zachowanie auto-akceptacji nogi na pierwszym planie; odrzucenie/no-answer callbacki; pełnoekranowe powiadomienie na aktualnym Androidzie | backend + mobile | telefon dzwoni w tle i przy blokadzie na aktualnym Androidzie i na telefonie producenta z agresywnym oszczędzaniem baterii (także po Doze); potwierdzone ADR-17/19/20. **Stan 2026-12-22:** S24 (Android 17) spełnione, z łatką dzwonka (ADR-24); **drugi telefon: brak — bramka MOB-003 otwarta** |
 | **W1 — podstawy** | egzekwowanie MFA; `agent_mobile_device`, `voice_endpoint`, kolumny Twilio; rejestracja urządzeń, provisioning poświadczeń, token mobilny | db-schema-architect, backend | testy izolacji i unieważniania zielone |
 | **W2 — telefonia** | resolver adresów; ring-first + callbacki; monitor przydziałów; presence i routing mobilny; serwerowe `BUSY`/`AFTER_CONTACT`; bramka i `customerId` w outbound; baner w web | backend, angular | pełny cykl na mocku; ścieżka WEB bez regresji |
 | **W3 — aplikacja: fundament** | szkielet, CI, i18n, logowanie/MFA, status, WS, dyspozycja, wyszukiwarka i karta klienta | mobile, ui | działa na emulatorze przeciw staging |
@@ -320,20 +354,23 @@ Pierwsze wydanie = W0–W7 (przychodzące w tle są w nim obowiązkowo). Jeśli 
 
 | ID | Ryzyko | Wpływ | Mitygacja |
 |---|---|---|---|
-| R36-01 | Push nie dochodzi / opóźniony (Doze, tryby oszczędzania baterii producentów, „Wymuś zatrzymanie”) | krytyczny | spike; no-answer → re-kolejkowanie + `BREAK`; instrukcja dla agentów; metryka czasu do `ringing` |
+| R36-01 | Push nie dochodzi / opóźniony (Doze, tryby oszczędzania baterii producentów, „Wymuś zatrzymanie”) | krytyczny | spike; no-answer → re-kolejkowanie + `BREAK`; instrukcja dla agentów; metryka czasu do `ringing`. **Wynik W0 (S24):** czas do `ringing` 1,1–2,6 s także przy ubitym procesie i wymuszonym głębokim Doze; po „Wymuś zatrzymanie” telefon nie dzwoni i nie ma `ringing` (reguła ~5 s: BE-400, instrukcja: MOB-023, MOB-020). **Nie sprawdzone:** drugi telefon z agresywnym oszczędzaniem baterii, Samsung „uśpione aplikacje”, naturalny głęboki Doze — otwarte na bramce MOB-003 |
 | R36-02 | Zmiana w ścieżce głosowej psuje agentów web (mocno testowany adapter) | krytyczny | gałąź tylko dla `MOBILE`, flaga per tenant, testy regresji |
 | R36-03 | Własne konta Twilio tenantów bez poświadczeń lub z innym regionem | wysoki | provisioning automatyczny + status w panelu admina |
 | R36-04 | ~~Wygaśnięcie certyfikatu VoIP / klucza APNs~~ — odłożone z iOS (§18); dla Androida klucz FCM (service account) według założenia nie wygasa sam (do potwierdzenia w BE-348), rotacja = aktualizacja poświadczenia (BE-351) | — | — |
 | R36-05 | Zgubiony telefon z dostępem do danych klientów | wysoki | krótki access, zdalne unieważnienie (także przy zmianie klucza JWT), brak trwałego cache PII, MFA egzekwowane serwerowo (BE-347 ✅) dla kont z włączonym MFA; wymóg MFA dla wszystkich agentów mobilnych: Q-15 |
-| R36-06 | Dane klienta na ekranie blokady i w payloadzie push (Twilio, Google) | średni (RODO) | domyślnie nazwa kolejki + zamaskowany numer (Q-4) |
+| R36-06 | Dane klienta na ekranie blokady i w payloadzie push (Twilio, Google) | średni (RODO) | domyślnie nazwa kolejki + zamaskowany numer (Q-4). **Wynik W0:** `MainActivity` SDK ma na stałe `FLAG_SHOW_WHEN_LOCKED`, więc podczas rozmowy cały interfejs aplikacji jest widoczny nad blokadą (potwierdzone zrzutem) — nad blokadą wolno pokazać wyłącznie ekran rozmowy; MOB-024 przed MOB-011 |
 | R36-07 | Odrzucenie przez Google Play (deklaracje uprawnień, brak konta demo) | średni | §10, tenant demonstracyjny, deklaracje od razu |
 | R36-08 | Aktualizacje Expo/RN przed SDK Twilio | średni | przypięte wersje, aktualizacja tylko w obrębie macierzy SDK |
-| R36-09 | Utrata sieci / przełączenie LTE w rozmowie | średni | zdarzenia `reconnecting` SDK w UI; konferencja `endConferenceOnExit` — sprawdzić, co dzieje się z klientem po zerwaniu nogi agenta |
+| R36-09 | Utrata sieci / przełączenie LTE w rozmowie | wysoki (klient odcięty po ok. 65 s ciszy) | zdarzenia `reconnecting` SDK w UI. **Zmierzone w W0:** przełączenie Wi-Fi → dane i przerwa 10 s nie przerywają rozmowy; długa utrata: aplikacja poddaje się po ok. 25 s (31530), Twilio kończy nogę po ok. 63–65 s jako zwykłe `completed` 200, a `endConferenceOnExit=true` kończy konferencję — klient odcięty, nie do odróżnienia od rozłączenia przez agenta. **Decyzja właściciela 2026-12-21:** ADR-23 (wykrycie po stronie backendu przez heartbeat `/ws-native`, zdjęcie nogi po N s, obsługa klienta; po powrocie sieci aplikacja zgłasza kod `disconnected`); BE-399, MOB-025; parametry w Q-16, Q-17 |
 | R36-10 | Rotacja refresh tokenu przerwana przy słabej sieci → wylogowanie w tle | średni | pojedynczy lot, ponowienia; tylko 401/403 z `refresh` kończy sesję, błąd sieci i 5xx nie; ewentualnie okno łaski po stronie serwera |
 | R36-11 | SMS: koszty, rejestracja nadawcy, nadużycia | średni | limity per tenant/agent, zgoda z `GDPR_CONSENT`, audit log |
 | R36-12 | Staging/prod na roli bazy bez superusera i bez `BYPASSRLS` (np. `cc_app` z `DEPLOYMENT.md` §18.1): żądania z ważnym tokenem dostają 401, bo odczyt `app_user` w `JwtAuthFilter` nie ma kontekstu tenanta (**BE-387**, ⬜). Dotyczy też logowania i `refresh` aplikacji | krytyczny dla stagingu pod rolą ograniczoną | do czasu BE-387 staging i prod na roli z uprawnieniem do obejścia RLS (jak compose) albo BE-387 przed W3; nowe tabele (DB-125/127/128) testować także rolą bez `BYPASSRLS` |
-| R36-14 | Deklaracja `USE_FULL_SCREEN_INTENT` niezatwierdzona (domyślnie przyznawane tylko aplikacjom o podstawowej funkcji połączeń lub alarmu; dotyczy aplikacji celujących w Androida 14+) → brak pełnoekranowego powiadomienia na ekranie blokady | wysoki | zmierzyć w W0 na aktualnym Androidzie (`canUseFullScreenIntent`, zachowanie przy odmowie); deklaracja w W7; plan B: powiadomienie heads-up + instrukcja dla agenta |
+| R36-14 | Deklaracja `USE_FULL_SCREEN_INTENT` niezatwierdzona (domyślnie przyznawane tylko aplikacjom o podstawowej funkcji połączeń lub alarmu; dotyczy aplikacji celujących w Androida 14+) → brak pełnoekranowego powiadomienia na ekranie blokady | wysoki | zmierzyć w W0 na aktualnym Androidzie (`canUseFullScreenIntent`, zachowanie przy odmowie); deklaracja w W7; plan B: powiadomienie heads-up + instrukcja dla agenta. **Zmierzone w W0 (S24, Android 17):** po odmowie ekran się budzi, ale pojawia się tylko mała plakietka „Połączenie przychodzące” bez przycisków; odebranie wymagało odblokowania (właściciel odebrał po ok. 18 s). Aplikacja sprawdza `NotificationManager.canUseFullScreenIntent()` przy starcie i po wznowieniu i prowadzi agenta do ustawień (MOB-023) |
 | R36-15 | Konto organizacji Google Play wymaga numeru D-U-N-S (do ok. 30 dni) i zgodności nazwy i adresu z profilem płatności | średni (blokuje W7) | złożyć wniosek o D-U-N-S od razu (§11), nie czekać na W7 |
+| R36-16 | Łatka natywna SDK Twilio (dzwonek, ADR-24) to koszt utrzymania przy każdej aktualizacji SDK; zmiana zachowania `VoiceService` w nowej wersji (np. 1.9.0 przebudowuje Androida) może po cichu wyłączyć dzwonek | wysoki | SDK przypięte do sprawdzonej wersji (ADR-16), ponowna próba dzwonka na telefonach z bramki po każdej aktualizacji (część MOB-019), `patch-package` w `postinstall` z kontrolą w CI, rozważyć zgłoszenie do Twilio / PR; ocena SDK 1.9.0 w MOB-003 |
+| R36-17 | „Nie przeszkadzać” (DND): agent nie dostaje dźwięku, wibracji ani włączenia ekranu, a Twilio nadal zgłasza `ringing` (test R7, S24) | wysoki | **decyzja właściciela 2026-12-22:** respektować DND, bez uprawnienia do omijania; aplikacja pokazuje wyraźne ostrzeżenie, gdy agent jest „dostępny” przy włączonym DND (MOB-023); brak odpowiedzi → kontakt wraca do kolejki, agent `BREAK` (BE-357, ADR-17), supervisor widzi przyczynę |
+| R36-18 | Telefon nieosiągalny dla pushy: „Wymuś zatrzymanie”, brak sieci, wyłączona aplikacja — bez `ringing` | wysoki | reguła ~5 s bez `ringing` (BE-400): kontakt dalej, agent niegotowy, widoczny dla supervisora (FE-208); instrukcja w onboardingu (MOB-023, MOB-020); po ponownym otwarciu aplikacja dzwoni bez ponownej rejestracji |
 | R36-13 | Zmiana klucza JWT (rotacja, awaria, przywrócenie z backupu bez klucza) wylogowuje wszystkie telefony naraz (BE-385) | średni | procedura wdrożeniowa uprzedza agentów; aplikacja kończy sesję czytelnie (ADR-22); ta sama para kluczy na wszystkich instancjach; kopia pary poza serwerem |
 
 ---
@@ -381,7 +418,7 @@ Pierwsze wydanie = W0–W7 (przychodzące w tle są w nim obowiązkowo). Jeśli 
 
 ## 12. Kryteria akceptacji epica
 
-- Zamknięta aplikacja i zablokowany ekran (Android: aktualna wersja systemu oraz telefon producenta z agresywnym oszczędzaniem baterii): połączenie z kolejki dzwoni, odebranie daje dwukierunkowe audio, kontakt i status agenta są poprawne. Wyjątek do opisania w instrukcji dla agentów: po ręcznym „Wymuś zatrzymanie” Android nie dostarcza FCM do ponownego otwarcia aplikacji (do potwierdzenia w W0).
+- Zamknięta aplikacja i zablokowany ekran (Android: aktualna wersja systemu oraz telefon producenta z agresywnym oszczędzaniem baterii): połączenie z kolejki dzwoni, odebranie daje dwukierunkowe audio, kontakt i status agenta są poprawne. Wyjątek do opisania w instrukcji dla agentów: po ręcznym „Wymuś zatrzymanie” Android nie dostarcza FCM do ponownego otwarcia aplikacji (potwierdzone w W0, backend wykrywa to regułą ~5 s bez `ringing`, BE-400); z włączonym „Nie przeszkadzać” agent nic nie usłyszy (R36-17).
 - Nieodebrane połączenie wraca do kolejki i trafia do innego agenta.
 - Uśpiona aplikacja nie przełącza agenta na `OFFLINE` przed limitem z ADR-19; logout i unieważnienie sesji natychmiast wyłączają dzwonienie.
 - Web i mobile jednocześnie: dzwoni wyłącznie aktywny kanał.
@@ -404,7 +441,7 @@ cd mobile && npm run lint && npx tsc --noEmit && npm test && npx expo-doctor   #
 | ID | Pytanie | Propozycja domyślna |
 |---|---|---|
 | Q-1 | Dystrybucja Androida (§10): A APK poza sklepem, B zamknięte testy, C prywatna przez Managed Google Play, D publiczna z logowaniem B2B. **Rekomendacja:** konto **organizacji** Google Play (D-U-N-S zacząć od razu); pilotaż jako zamknięte testy (B); wydanie publiczne z logowaniem B2B (D); Managed Google Play (C) tylko dla klienta, który tego wymaga; APK (A) wyłącznie dla zespołu i pilotażu do 50 urządzeń (przy globalnej weryfikacji deweloperów w 2027 wymaga rejestracji). Czy firma ma numer D-U-N-S? | B → D, konto organizacji |
-| Q-2 | Android: wystarczy mechanizm SDK (powiadomienie pełnoekranowe + foreground service), czy wymagany `ConnectionService` (integracja z systemowym dialerem, moduł natywny)? Rozstrzyga się po W0 (zachowanie na aktualnym Androidzie i u producenta z oszczędzaniem baterii) | mechanizm SDK |
+| Q-2 | Android: wystarczy mechanizm SDK (powiadomienie pełnoekranowe + foreground service), czy wymagany `ConnectionService` (integracja z systemowym dialerem, moduł natywny)? Rozstrzyga się po W0 (zachowanie na aktualnym Androidzie i u producenta z oszczędzaniem baterii). **Stan po W0 (S24):** powiadomienie pełnoekranowe i foreground service SDK działają, ale dzwonek SDK jest nieużyteczny — potrzebna natywna łatka (ADR-24, R36-16); `ConnectionService` niepotrzebny na S24; ostateczna odpowiedź po drugim telefonie | mechanizm SDK + łatka dzwonka |
 | Q-3 | TTL sesji mobilnej (dziś 7 dni **bezczynności**, przesuwne przy każdej rotacji refresh)? | 30 dni bezczynności, unieważnialne |
 | Q-4 | Co widać na ekranie blokady: imię i nazwisko klienta, numer, kolejka? | kolejka + zamaskowany numer |
 | Q-5 | Czy oferty progressive i callbacki mają powiadamiać aplikację w tle (wymaga własnego push i klucza FCM w backendzie)? | nie w MVP |
@@ -417,6 +454,8 @@ cd mobile && npm run lint && npx tsc --noEmit && npm test && npx expo-doctor   #
 | Q-12 | Czy agent mobilny ma dostawać e-maile/czaty (dziś: nie)? | nie |
 | Q-13 | Po jakim czasie milczenia agent mobilny przechodzi na `OFFLINE`? | 8 h |
 | Q-14 | Minimalna wersja Androida (SDK Twilio wymaga `minSdk` 24) i czy wymagane MDM / blokada zrzutów ekranu? | wg minimum Expo/SDK; bez MDM |
+| Q-16 | Utrata sieci agenta w rozmowie (ADR-23, decyzja kierunkowa 2026-12-21): po ilu sekundach N bez heartbeatu `/ws-native` backend zdejmuje nogę agenta? Ograniczenie: Twilio kończy martwą nogę po ok. 63–65 s, a aplikacja poddaje się po ok. 25 s | N poniżej 40 s, ustawialne per tenant (do pomiaru w BE-399) |
+| Q-17 | Co dostaje klient po utracie agenta: treść komunikatu (pl/en/de/uk) oraz powrót do kolejki czy callback? | komunikat „Przepraszamy, połączenie z konsultantem zostało przerwane”, powrót na początek kolejki; callback dopiero gdy kolejka zamknięta |
 | Q-15 | Czy MFA ma być obowiązkowe dla agentów korzystających z aplikacji mobilnej? Dziś MFA jest opcjonalne per użytkownik (włącza je sam użytkownik w web, FE-204; administrator może je tylko zresetować, BE-373); serwer egzekwuje je tylko dla kont, które je mają. Obowiązek wymagałby polityki per tenant/rola i ekranu włączenia MFA w aplikacji | nie w MVP; administrator włącza MFA agentom w web |
 
 ## 15. Następny krok
@@ -424,7 +463,7 @@ cd mobile && npm run lint && npx tsc --noEmit && npm test && npx expo-doctor   #
 Tickety W0–W7 są rozpisane (§17), zakres v1 = Android. Stan 2026-12-20:
 
 1. **✅ Część przygotowawcza (2026-12-20):** BE-363, BE-370, BE-371 na `feature/epic36-mobile-prep`; nie zależą od spike'u ani od platformy.
-2. **Następne: W0 (spike, tylko Android).** MOB-001 i BE-348 mogą ruszyć równolegle, gdy właściciel dostarczy pkt 1–6 z §11 (nazwa pakietu, Firebase, 2 telefony, konto Twilio, HTTPS z własnymi sekretami); potem BE-349, MOB-002 i bramka MOB-003 (doprecyzowuje tickety W2 i W4: ADR-17/20/21).
+2. **W0 (spike, tylko Android) — zrobione na jednym telefonie 2026-12-22** (MOB-001, BE-348, BE-349, MOB-002; wyniki §19). **Następne: test na drugim telefonie innego producenta z agresywnym oszczędzaniem baterii** (powtórzyć próby dzwonienia wraz z łatką dzwonka i głębokim Doze, `voice.unregister` bez świeżego tokenu), potem bramka MOB-003 (doprecyzowuje tickety W2 i W4: ADR-17/20/21/23/24). Właściciel nie ma obecnie drugiego telefonu — bramka czeka.
 3. Równolegle właściciel odpowiada na Q-1 i składa wniosek o D-U-N-S (pkt 7 z §11), bo to najdłuższy czas oczekiwania w epiku.
 4. Reszta epica (W1+) po zakończeniu EPIC-35 i bramce MOB-003.
 
@@ -450,11 +489,11 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 | Fala | Zawartość | Tickety |
 |---|---|---|
 | P0 | Pilne: egzekwowanie MFA (poza falami) — **zrobione 2026-12-16**; kontynuacja: BE-373, BE-375, FE-204, FE-205 ✅ | DB-124 ✅, BE-347 ✅, FE-200 ✅ |
-| W0 | Spike, bramka go/no-go | MOB-001, BE-348, BE-349, MOB-002, MOB-003 |
+| W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 (otwarta: drugi telefon) |
 | W1 | Baza, urządzenia, sesja, kanał | DB-125, DB-126, BE-350, BE-351, BE-352, BE-353, BE-354 |
-| W2 | Telefonia mobilna (backend + web) | BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, FE-201, FE-202 |
+| W2 | Telefonia mobilna (backend + web) | BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
-| W4 | Połączenia w aplikacji | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014 |
+| W4 | Połączenia w aplikacji | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025 |
 | W5 | Akcje wychodzące | DB-127, BE-364, BE-365, BE-366, BE-367, MOB-015, MOB-016 |
 | W6 | SMS i e-mail | DB-128, BE-368, BE-369, BE-370 ✅, BE-391, FE-203, MOB-017 |
 | W7 | Stabilizacja i publikacja | BE-371, BE-372, MOB-018, MOB-019, MOB-020 |
@@ -465,6 +504,7 @@ Korekty względem treści planu (szczegóły w ticketach):
 - Flaga per tenant z R36-02 nie występuje w modelu §5 — dodana w DB-125, obsługa w BE-351 i FE-202.
 - Stan 2026-12-20: BE-363, BE-370, BE-371 ✅ na `feature/epic36-mobile-prep`; z review nowy BE-391 (idempotencja e-maila, W6, przed MOB-017) i poza epikiem BE-392 (RODO).
 - BE-361 ✅ (2026-12-16): kontrola własności połączenia (`CallAccessGuard`).
+- **2026-12-22 (po spike'u W0):** MOB-001, BE-348, BE-349, MOB-002 ✅ na jednym telefonie (otwarte: drugi telefon, `voice.unregister` bez świeżego tokenu). Nowe tickety: MOB-021 (dzwonek, ADR-24), MOB-022 (auto-akceptacja wychodzących natywnie), MOB-023 (gotowość: DND, pełny ekran, bateria, force stop), MOB-024 (prywatność ekranu blokady), MOB-025 (utrata sieci w rozmowie, aplikacja), BE-399 (utrata nogi agenta, ADR-23), BE-400 (telefon nieosiągalny), FE-208 (supervisor widzi nieosiągalnego agenta). Edytowane: BE-356, BE-357, BE-358 (Origin), MOB-011, MOB-013, MOB-014, MOB-020 i pola „Blokuje” sąsiadów. Liczba ticketów epica: 52 w v1 + BE-391 + 8 = 61 (MOB 25, BE 28, DB 4, FE 4), z czego ✅ 8 (BE-361, BE-363, BE-370, BE-371, MOB-001, BE-348, BE-349, MOB-002).
 - **Decyzja 2026-12-20 (v1 = Android):** liczba ticketów epica bez zmian — **52 w v1** (MOB 20, BE 25, DB 4, FE 3; po dodaniu BE-391: 53, BE 26), z czego ✅ 4 (BE-361, BE-363, BE-370, BE-371). Żaden ticket nie został odłożony w całości, bo każdy ma też część niezależną od platformy; **zawężone do Androida:** BE-348 (tylko FCM v1), BE-349, BE-351 (tylko FCM), BE-352 (bez środowiska push), BE-371 (tylko `android`), BE-372 (bez alertu certyfikatu APNs), DB-125 (bez `push_environment`), DB-126 (tylko `push_credential_sid_fcm`), MOB-001, MOB-002 (bez pytania CallKit), MOB-003, MOB-005, MOB-010, MOB-011, MOB-013, MOB-014, MOB-018, MOB-019, MOB-020.
 
 ## 18. Później: iOS
@@ -486,3 +526,39 @@ iOS jest odłożony na późniejszą wersję, nie skasowany. Nie rozwijamy go na
 - `tenant_twilio_config` rozszerza się o kolumny APN dopiero z iOS.
 
 Wejście w iOS = nowy plan: spike CallKit/PushKit i Push Credential APN, konto Apple, build na macOS, uzupełnienie §10, §11, §14 i ticketów.
+
+## 19. Wyniki spike'u W0 (Android, Samsung Galaxy S24, Android 17; 2026-12-20…22)
+
+Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repozytorium zostają wnioski). SDK Twilio Voice RN 1.8.2, Expo 57 / RN 0.86, `targetSdk` 36. SDK 1.9.0 (2026-12-17) przebudowuje Androida i dopuszcza Expo 58 — do oceny w MOB-003.
+
+### 19.1 Co potwierdzono
+
+| Obszar | Wynik |
+|---|---|
+| BE-348: Push Credential FCM v1 | Zakładanie przez istniejące API Credentials (`Type=fcm`, `Secret` = cały JSON service account); aktualizacja zachowuje SID; odczyt nie zwraca sekretu (zachowanie obserwowane, nie gwarantowane); walidacja tylko strukturalna. Odpowiedź na Q-7: właściciel konta nie odczyta klucza przez API, ale może go nadpisać lub usunąć |
+| BE-349: dzwonienie (nogę tworzy REST na `client:`) | Dzwoni na pierwszym planie, w tle, przy zablokowanym ekranie, przy ubitym procesie (FCM uruchamia proces; JS gotowy ok. 2 s później), po 45 min bezczynności (lekki Doze) i przy wymuszonym głębokim Doze, także na danych komórkowych. Czas do `ringing` 1,1–2,6 s; do `connected` po odebraniu 0,6–0,9 s. Anulowanie, brak odpowiedzi i odrzucenie działają i usuwają powiadomienie. Parametry w `To` (`?contactId=…`) docierają do JS jako `customParameters` |
+| Callbacki, mapowanie | ADR-17 (uzupełnienie): odebrane `completed` 200, brak odpowiedzi `no-answer` 487, odrzucone `busy` 600, anulowane `canceled` 487; `Status=canceled` po odebraniu nie działa — `Status=completed` |
+| MOB-002 Q1: auto-akceptacja `intent=outbound` | ADR-20 zostaje; luki podejścia JS: MOB-022 |
+| MOB-002 Q2: sieć | ADR-23 |
+| MOB-002 Q3: `Origin` na `/ws-native` | RN Android (OkHttp) wysyła `Origin` zbudowany z adresu (`wss://host` → `https://host`). Demo z własnym hostem: 101; obcy `Origin`: 403; brak `Origin`: 101. **Bez zmiany kodu**; origin samego API musi być na liście `WEBSOCKET_ALLOWED_ORIGINS` w każdym środowisku (kryterium w BE-358). `Origin` jest tylko zabezpieczeniem przeglądarkowym, uwierzytelnia JWT w STOMP CONNECT |
+| MOB-002 Q4: „Wymuś zatrzymanie” | Brak pusha, brak `ringing`, `no-answer` po ok. 20 s; po ponownym otwarciu aplikacja dzwoni bez ponownej rejestracji (R36-18, BE-400) |
+| MOB-002 Q4: pełny ekran | R36-14 (zmierzone); MOB-023 |
+| Dzwonek | ADR-24 (blokada naprawiona łatką; MOB-021) |
+| „Nie przeszkadzać” | R36-17, decyzja właściciela 2026-12-22 |
+
+### 19.2 Decyzje właściciela
+
+- **2026-12-21 (R36-09, utrata sieci):** ADR-23 — backend wykrywa utraconego agenta mobilnego i obsługuje klienta; parametry N, komunikat, kolejka/callback otwarte (Q-16, Q-17).
+- **2026-12-22 („Nie przeszkadzać”):** respektować DND, bez uprawnienia do jego omijania; w aplikacji ostrzeżenie dla „dostępnego” agenta przy włączonym DND; brak odpowiedzi → kontakt do kolejki i agent `BREAK` (już w ADR-17; BE-357 uzupełnione o DND, „Wymuś zatrzymanie” i utratę sieci).
+
+### 19.3 Otwarte (blokują bramkę MOB-003)
+
+1. **Drugi telefon innego producenta z agresywnym oszczędzaniem baterii** — brak (właściciel nie ma obecnie). Na nim powtórzyć: dzwonienie w każdym stanie, dzwonek z łatką (ADR-24), naturalny głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje”. **Bramka MOB-003 nie może być zamknięta bez tego** (kryterium W0 z §8).
+2. `voice.unregister` bez świeżego tokenu — nie sprawdzone (MOB-001).
+3. Ocena SDK 1.9.0 (ADR-16 przypina 1.8.x; 1.9.0 zmienia moment `notificationTapped` i typy błędów).
+
+### 19.4 Zasoby Twilio po spike'u (nota operacyjna, nie ticket)
+
+- Aplikacja TwiML `cc-mobile-spike` została założona tylko na potrzeby spike'u (alternatywa `voice.connect()`, niepotrzebna wg MOB-002 Q1) — **usunąć po zakończeniu W0** (przy zamknięciu MOB-003).
+- Push Credential FCM i klucz API na koncie deweloperskim zostają (potrzebne do dalszych prób i do W1–W4).
+- Wyniki surowe (logi, tokeny FCM, SID-y połączeń i konta) nie trafiają do repozytorium (jest publiczne).

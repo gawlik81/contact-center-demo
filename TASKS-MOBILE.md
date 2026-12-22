@@ -3,6 +3,7 @@
 
 **Data:** 2026-12-12
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20); iOS odłożony — `EPIC-36-PLAN.md` §18. Tickety zawężone do Androida: MOB-001, 002, 003, 005, 010, 011, 013, 014, 018, 019, 020. Żaden ticket aplikacji nie został odłożony w całości.  
+**2026-12-22:** spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17): MOB-001 i MOB-002 ✅; bramka MOB-003 otwarta (drugi telefon). Z wniosków spike'u nowe tickety MOB-021…MOB-025 (wyniki i decyzje: `EPIC-36-PLAN.md` §19, ADR-23, ADR-24).  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -20,12 +21,12 @@
 | W1 | — |
 | W2 | — |
 | W3 | MOB-004, MOB-005, MOB-006, MOB-007, MOB-008, MOB-009 |
-| W4 | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014 |
+| W4 | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 0/20**
+**Ukończone 2/25** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003 czeka na drugi telefon)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -35,7 +36,7 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; Samsung Galaxy S24, Android 17); **otwarte:** drugi telefon innego producenta oraz `voice.unregister` bez świeżego tokenu (obie pozycje blokują bramkę MOB-003, patrz kryteria)
 **Blokuje:** BE-349, MOB-002
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -46,10 +47,11 @@
 **Założenie do potwierdzenia (§14 pyt. 14):** minimalne wersje systemów wg minimum Expo/SDK.
 
 **Kryteria akceptacji:**
-- [ ] Dev build działa na obu telefonach Android (wersje systemu zapisane)
-- [ ] `voice.register()` z poświadczeniem FCM kończy się sukcesem na obu telefonach; rozmowa testowa ma dwukierunkowe audio
-- [ ] Notatka: wersje Expo/RN/SDK, kroki budowania z Linuksa, uprawnienia (mikrofon, powiadomienia, pełny ekran), napotkane ograniczenia
-- [ ] Sprawdzone: czy `voice.unregister` działa bez świeżego tokenu Voice (MOB-006, pkt 6)
+- [x] Dev build działa na telefonie z aktualnym Androidem (S24, Android 17, API 37) — wersje zapisane: Expo 57 / RN 0.86 / SDK Twilio 1.8.2, build debug bez `expo-dev-client`
+- [ ] **Otwarte:** dev build działa także na telefonie innego producenta z agresywnym oszczędzaniem baterii (właściciel nie ma obecnie drugiego telefonu)
+- [x] `voice.register()` z poświadczeniem FCM kończy się sukcesem (S24); rozmowa testowa ma dwukierunkowe audio (po odebraniu: sygnał w obu kierunkach, mikrofon sprawdzony poziomem sygnału)
+- [x] Notatka: wersje Expo/RN/SDK, kroki budowania z Linuksa, uprawnienia (mikrofon, powiadomienia, pełny ekran), napotkane ograniczenia — dostarczone lokalnie, poza repozytorium (wnioski: `EPIC-36-PLAN.md` §19); w szczególności blokada dzwonka SDK i jej łatka (ADR-24)
+- [ ] **Otwarte:** sprawdzone, czy `voice.unregister` działa bez świeżego tokenu Voice (MOB-006, pkt 6) — nie sprawdzone w spike'u
 
 **Testy:** Ręczne na urządzeniach.
 
@@ -63,7 +65,7 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-001, BE-349
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; S24, Android 17); wyniki w `EPIC-36-PLAN.md` §19; **otwarte:** zachowanie na drugim telefonie (pytanie 4, tabela stan × telefon) — blokuje bramkę MOB-003
 **Blokuje:** MOB-003
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -72,9 +74,10 @@
 **Opis:** Pytania z planu po zawężeniu do Androida (pytanie CallKit odłożone, plan §18): (1) czy zaproszenie nogi agenta przy wychodzącym, auto-akceptowane na pierwszym planie, nie pokazuje pełnoekranowego powiadomienia ani nie dubluje dzwonka, i czy alternatywa `voice.connect()` jest potrzebna — **ADR-20 jest ponownie przejrzany: reguła „agent inicjuje każde wychodzące” zostaje niezależnie od platformy, rozstrzygany jest tylko mechanizm** (plan §4, ADR-20); (2) co dzieje się z klientem w konferencji po zerwaniu nogi agenta (`endConferenceOnExit`, R36-09); (3) jaki nagłówek `Origin` wysyła klient STOMP React Native i czy `/ws-native` go przyjmuje; (4) pełnoekranowe powiadomienie na aktualnym Androidzie: wynik `canUseFullScreenIntent` w dev buildzie, zachowanie na ekranie blokady po zgodzie i po odmowie (R36-14), oraz zachowanie po „Wymuś zatrzymanie” i po Doze (ekran wyłączony > 30 min) na obu telefonach.
 
 **Kryteria akceptacji:**
-- [ ] Decyzja zapisana dla każdego z czterech pytań, z dowodem (log / nagranie ekranu)
-- [ ] Jeśli `Origin` wymaga zmiany w backendzie: opisana zmiana dopisana do BE-358
-- [ ] Tabela: stan aplikacji × telefon × wynik (dzwoni / opóźnienie / nie dzwoni), w tym czas od utworzenia nogi do dzwonienia
+- [x] Decyzja zapisana dla każdego z czterech pytań, z dowodem (log / nagranie ekranu; dowody lokalnie): (1) ADR-20 zostaje, `voice.connect()` niepotrzebne, luki auto-akceptacji w JS → MOB-022; (2) klient odcięty po ok. 65 s ciszy → ADR-23, BE-399, MOB-025; (3) `Origin` = origin API, bez zmiany kodu → kryterium w BE-358; (4) pełny ekran, „Wymuś zatrzymanie”, Doze → R36-14, R36-18, MOB-023, BE-400
+- [x] Jeśli `Origin` wymaga zmiany w backendzie: opisana zmiana dopisana do BE-358 (brak zmiany kodu; dopisana notatka o `WEBSOCKET_ALLOWED_ORIGINS`)
+- [x] Tabela: stan aplikacji × telefon × wynik (dzwoni / opóźnienie / nie dzwoni), w tym czas od utworzenia nogi do dzwonienia — dla S24 (1,1–2,6 s)
+- [ ] **Otwarte:** ta sama tabela dla telefonu innego producenta z agresywnym oszczędzaniem baterii, z łatką dzwonka i głębokim Doze
 
 **Testy:** Ręczne na urządzeniach.
 
@@ -88,7 +91,7 @@
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-348, BE-349, MOB-002
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ⬜ Do zrobienia (założony 2026-12-12; 2026-12-22: zależności ✅, **zablokowana** — czeka na test na drugim telefonie innego producenta, którego właściciel obecnie nie ma; nie zamykać bez niego)
 **Blokuje:** DB-125, DB-126, BE-356, MOB-004, MOB-011, DB-127, DB-128
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -97,9 +100,13 @@
 **Opis:** Podsumowanie W0 (tylko Android): potwierdzenie lub zmiana ADR-17, ADR-20, ADR-21; korekta ticketów W2 i W4 (§15 planu zakłada ich doprecyzowanie po spike'u). Bramka go/no-go wymaga dowodu, że telefon dzwoni przy zamkniętej aplikacji i zablokowanym ekranie na aktualnym Androidzie **oraz** na telefonie producenta z agresywnym oszczędzaniem baterii (także po Doze), z wynikiem pełnoekranowego powiadomienia (R36-14). Wynik ADR-20 po przeglądzie z MOB-002. Zmiana zakresu na iOS = osobny plan (§18). Kod spike'ów nie przechodzi do produkcji.
 
 **Kryteria akceptacji:**
-- [ ] `EPIC-36-PLAN.md` i `ARCHITECTURE.md` §12 zaktualizowane o wyniki
-- [ ] Tickety W2 i W4 przejrzane i poprawione
-- [ ] Zapisana decyzja właściciela
+- [x] Wyniki spike'u na S24 wpisane do `EPIC-36-PLAN.md` (§19, ADR-23, ADR-24) i `ARCHITECTURE.md` §12 (2026-12-22); po teście na drugim telefonie uzupełnić
+- [ ] **Test na drugim telefonie (innego producenta, agresywne oszczędzanie baterii):** powtórzone próby dzwonienia (pierwszy plan, tło, zablokowany ekran, ubity proces), dzwonek z łatką (ADR-24: dźwięk, wibracja, zatrzymanie przy odebraniu/anulowaniu), głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje” producenta; wynik w tabeli stan × telefon
+- [ ] `voice.unregister` bez świeżego tokenu sprawdzone (otwarte kryterium MOB-001)
+- [ ] Ocena SDK 1.9.0 (przebudowany Android, inne `notificationTapped` i typy błędów) i decyzja: zostać przy przypiętym 1.8.x (ADR-16) czy migrować; łatka dzwonka (ADR-24, R36-16) sprawdzona na wybranej wersji
+- [ ] Tickety W2 i W4 przejrzane i poprawione (po spike'u na S24 dopisane BE-399, BE-400, FE-208, MOB-021…MOB-025 oraz zmiany BE-356, BE-357, BE-358, MOB-011, MOB-013, MOB-014, MOB-020; po drugim telefonie przejrzeć ponownie)
+- [ ] Zapisana decyzja właściciela (kierunkowe decyzje już są: R36-09 2026-12-21, DND 2026-12-22)
+- [ ] Sprzątanie: usunięta aplikacja TwiML `cc-mobile-spike` z konta deweloperskiego (założona tylko na spike; Push Credential i klucz API dla developmentu zostają)
 
 **Testy:** Nie dotyczy (dokumentacja).
 
@@ -114,7 +121,7 @@
 **Złożoność:** M
 **Zależy od:** MOB-003
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-005, MOB-006
+**Blokuje:** MOB-005, MOB-006, MOB-021, MOB-024
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`
@@ -202,7 +209,7 @@
 **Złożoność:** M
 **Zależy od:** MOB-006, BE-358
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-009, MOB-010
+**Blokuje:** MOB-009, MOB-010, MOB-023, MOB-025
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
@@ -277,12 +284,12 @@
 **Złożoność:** M
 **Zależy od:** MOB-007, BE-352, BE-353
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-011
+**Blokuje:** MOB-011, MOB-023
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
 
-**Opis:** Implementacja interfejsu na SDK: uprawnienia (mikrofon, powiadomienia, Bluetooth, pełny ekran), FCM, `PUT` urządzenia, token mobilny, `voice.register`, odnowienie tokenu, przycisk „Odbieraj na tym urządzeniu”, `unregister` przy wylogowaniu i metoda `unregister` wywoływana także przy odrzuconym refresh (MOB-006, pkt 6; błąd wyrejestrowania nie blokuje czyszczenia sesji).
+**Opis:** Implementacja interfejsu na SDK: uprawnienia (mikrofon, powiadomienia, Bluetooth, pełny ekran), FCM, `PUT` urządzenia, token mobilny, `voice.register`, odnowienie tokenu, przycisk „Odbieraj na tym urządzeniu”, `unregister` przy wylogowaniu i metoda `unregister` wywoływana także przy odrzuconym refresh (MOB-006, pkt 6; błąd wyrejestrowania nie blokuje czyszczenia sesji). Czy `voice.unregister` działa bez świeżego tokenu — nie sprawdzone w spike'u (otwarte kryterium MOB-001); jeśli nie, zostaje czyszczenie lokalne i opieranie się na unieważnieniu po stronie serwera (ADR-22).
 
 **Kryteria akceptacji:**
 - [ ] Po zalogowaniu telefon jest zarejestrowany i może przejąć kanał
@@ -300,14 +307,14 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** MOB-010, BE-356, BE-357, MOB-003
+**Zależy od:** MOB-010, BE-356, BE-357, MOB-003, MOB-021, MOB-024
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-012
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
 
-**Opis:** Powiadomienie pełnoekranowe + foreground service (Android; CallKit/iOS: plan §18); obsługa odmowy uprawnienia pełnoekranowego (heads-up + instrukcja); odbierz / odrzuć / anulowanie; `customParameters` na ekranie połączenia. Nie wysyłać własnych pushy VoIP.
+**Opis:** Powiadomienie pełnoekranowe + foreground service (Android; CallKit/iOS: plan §18); obsługa odmowy uprawnienia pełnoekranowego (heads-up + instrukcja; po odmowie spike pokazał tylko małą plakietkę bez przycisków, MOB-023); odbierz / odrzuć / anulowanie; `customParameters` na ekranie połączenia. Nie wysyłać własnych pushy VoIP. **Po spike'u W0:** dzwonek robi MOB-021 (SDK 1.8.2 nie ma użytecznego dzwonka), ekran blokady nie może odsłaniać reszty aplikacji (MOB-024); zdarzenie `notificationTapped` bywa emitowane bez dotknięcia (zablokowany ekran, sama intencja pełnoekranowa) — nie opierać na nim logiki; po zimnym starcie zaproszenie nie przychodzi jako zdarzenie, trzeba odczytać `getCallInvites()` (i `getCalls()`); bez zgody na mikrofon SDK pomija połączenie przychodzące (błąd 31401 do JS, bez powiadomienia i dzwonka).
 
 **Założenie do potwierdzenia (§14 pyt. 2):** na Androidzie mechanizm SDK, bez `ConnectionService`.
 **Założenie do potwierdzenia (§14 pyt. 4):** na ekranie blokady kolejka i zamaskowany numer.
@@ -317,6 +324,7 @@
 - [ ] Odrzucenie i brak odpowiedzi → agent widzi status `BREAK` z wyjaśnieniem
 - [ ] Rozłączenie klienta natychmiast kończy dzwonienie
 - [ ] Na ekranie blokady brak imienia i nazwiska klienta
+- [ ] Dzwonek, wibracja i ich zatrzymanie działają w każdym stanie aplikacji (MOB-021); nad blokadą widoczny tylko ekran rozmowy (MOB-024)
 
 **Testy:** Jest: maszyna stanów połączenia; ręcznie na urządzeniach.
 
@@ -331,7 +339,7 @@
 **Złożoność:** M
 **Zależy od:** MOB-011, BE-361 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-013
+**Blokuje:** MOB-013, MOB-025
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
@@ -355,7 +363,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-008, MOB-012, BE-360
+**Zależy od:** MOB-008, MOB-012, BE-360, MOB-022
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-014, MOB-015, MOB-016, MOB-018
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -380,7 +388,7 @@
 **Typ:** Testing
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-013, BE-362
+**Zależy od:** MOB-013, BE-362, MOB-023, MOB-025
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-019
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -543,7 +551,7 @@
 **Fala:** W7
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert` + właściciel (konta)
 
-**Opis:** §10 planu (Google Play): `USE_FULL_SCREEN_INTENT` (deklaracja, R36-14), foreground service `microphone`, Data safety, polityka prywatności, konto demo z opisem wywołania połączenia, instrukcja dla agentów (oszczędzanie baterii producentów, „Wymuś zatrzymanie”, uprawnienie pełnoekranowe). Wymaga konta organizacji Google Play (D-U-N-S, R36-15).
+**Opis:** §10 planu (Google Play): `USE_FULL_SCREEN_INTENT` (deklaracja, R36-14), foreground service `microphone`, Data safety, polityka prywatności, konto demo z opisem wywołania połączenia, instrukcja dla agentów (oszczędzanie baterii producentów, „Wymuś zatrzymanie” — po nim telefon nie dzwoni do ponownego otwarcia aplikacji, „Nie przeszkadzać” — agent nic nie usłyszy i nie zobaczy, uprawnienie pełnoekranowe; treść zgodna z ostrzeżeniami z MOB-023); lista zależności SDK i łatki natywnej (ADR-24) w dokumentacji wydania. Wymaga konta organizacji Google Play (D-U-N-S, R36-15).
 
 **Założenie do potwierdzenia (§14 pyt. 1):** rekomendacja: zamknięte testy → publiczna z logowaniem B2B (konto organizacji).
 **Założenie do potwierdzenia (§14 pyt. 14):** minimalna wersja Androida wg minimum Expo/SDK (`minSdk` 24).
@@ -559,3 +567,135 @@
 
 ---
 
+### MOB-021 – Dzwonek połączeń przychodzących: natywna łatka SDK Twilio (ADR-24)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** L
+**Zależy od:** MOB-004, MOB-003
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
+**Blokuje:** MOB-011, MOB-022
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4
+**Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert` (kod natywny Kotlin/Java w łatce)
+
+**Opis:** SDK Twilio Voice 1.8.2 na Androidzie nie ma użytecznego dzwonka (blokada ze spike'u W0: kanał powiadomienia z dźwiękiem `silent`; właściwy dzwonek to `SoundPool` z `USAGE_VOICE_COMMUNICATION` po `AudioSwitch.activate()`, czyli w słuchawce, zatrzymywany przez pełnoekranową intencję — właściciel słyszał „jeden sygnał”). Produkcyjna wersja sprawdzonej łatki (`patch-package`, plik w `mobile/patches/`, nakładany w `postinstall`; spike: klasa `SpikeRinger`): domyślny dzwonek telefonu (`RingtoneManager`, na końcu dzwonek z zasobów SDK) przez `MediaPlayer` z `USAGE_NOTIFICATION_RINGTONE` w pętli + powtarzana wibracja (`VibrationAttributes.USAGE_RINGTONE`), zgodnie z trybem dzwonka (normalny = dźwięk + wibracja, wibracje = tylko wibracja, cichy = nic), **bez** omijania „Nie przeszkadzać”; `AudioSwitch.activate()` przeniesione z `incomingCall` do akceptacji (`deactivate()` nie wywoływane przy odrzuceniu/anulowaniu, gdy nic nie aktywowano); dzwonek nie jest zatrzymywany przez ścieżkę pełnoekranową ani dotknięcie powiadomienia; zatrzymanie przy odebraniu (JS, powiadomienie, brak zgody na mikrofon), odrzuceniu, anulowaniu / braku odpowiedzi, `onConnected` / `onConnectFailure` / `onDisconnected`, zdjęciu powiadomienia, `VoiceService.onDestroy`; drugie zaproszenie najpierw wycisza poprzednie; bezpiecznik 120 s. Dzwonek musi być natywny: przy ubitej aplikacji JS nie startuje.
+
+**Wymagania ponad spike:** (1) nie uruchamiać dzwonka dla zaproszeń z `customParameters.intent=outbound` (spike R6: jedna wibracja przy każdym auto-akceptowanym wychodzącym; parametr czytany natywnie w `VoiceService.incomingCall`) — wspólnie z MOB-022; (2) przycisk głośności / zasilania wycisza dzwonek; (3) audio focus: Android 15+/17 („AudioHardening”) odmawia focusu aplikacji w tle (żądanie zwraca 0), ale odtwarzanie działa — brak focusu nie jest błędem; (4) SDK przypięte do sprawdzonej wersji, test dzwonka po każdej aktualizacji SDK (R36-16), opis łatki i procedury aktualizacji w README `mobile/`, rozważyć zgłoszenie problemu / PR do Twilio; (5) nie opierać logiki na zdarzeniu `notificationTapped` (bywa emitowane bez dotknięcia). Wersja SDK (1.8.x czy 1.9.0) wynika z bramki MOB-003.
+
+**Kryteria akceptacji:**
+- [ ] Telefon dzwoni (domyślny dzwonek, w pętli) i wibruje w stanach: aplikacja w tle, zablokowany ekran, ubity proces (nie „Wymuś zatrzymanie”); sprawdzone na słuch na S24 i telefonie drugiej klasy z bramki MOB-003
+- [ ] Tryb dzwonka (normalny / wibracje / cichy) zmienia zachowanie; „Nie przeszkadzać” nie jest omijane (R36-17)
+- [ ] Dzwonek cichnie po odebraniu, odrzuceniu, anulowaniu, braku odpowiedzi, błędzie połączenia, po naciśnięciu przycisku głośności/zasilania i po 120 s; po odebraniu jest dwukierunkowe audio (głos w słuchawce / zgodnie z trasą audio)
+- [ ] Zaproszenie `intent=outbound` nie wywołuje ani dźwięku, ani wibracji
+- [ ] `patch-package` stosowany w `postinstall`, CI sprawdza, że łatka nakłada się na przypiętą wersję SDK (job `mobile`, MOB-005); procedura po aktualizacji SDK opisana
+
+**Testy:** Jednostkowe części logiki w Kotlinie tam, gdzie się da (stan dzwonka, zatrzymania); ręcznie na urządzeniach, na słuch (scenariusze R3–R7 ze spike'u: `EPIC-36-PLAN.md` §19).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### MOB-022 – Auto-akceptacja nogi `intent=outbound`: odporna, natywna w SDK
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** MOB-021
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
+**Blokuje:** MOB-013
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4
+**Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`
+
+**Opis:** ADR-20 zostaje (spike MOB-002, S24: `accept()` w JS 4 ms po zaproszeniu, `connected` po 0,77 s, bez heads-up i bez pełnego ekranu; `voice.connect()` niepotrzebne). Podejście z JS ma luki: zaproszenie odebrane w tle nie jest akceptowane po powrocie aplikacji (deduplikacja), przy zimnym starcie `AppState` nie jest jeszcze `active`, możliwe podwójne `accept()` przy synchronizacji zdarzenia i `getCallInvites()`. Produkcja: akceptacja zaproszeń z `customParameters.intent=outbound` robiona natywnie w tej samej łatce SDK co dzwonek (MOB-021; bez dzwonka i bez wibracji), z ochroną przed podwójnym `accept()` i regułą, kiedy zaproszenie jest jeszcze ważne (np. odrzucone, gdy minęło więcej niż kilka sekund od utworzenia nogi lub gdy użytkownik nie zainicjował wychodzącego). JS tylko dostaje zdarzenie `connected`. Zaproszenia bez `intent=outbound` zachowują się jak dzwonek z MOB-021.
+
+**Kryteria akceptacji:**
+- [ ] Wychodzące (`intent=outbound`) łączy się bez dzwonka, wibracji i pełnego ekranu, z aplikacją na pierwszym planie i po zimnym starcie aplikacji
+- [ ] Zaproszenie odebrane w tle nie zostaje „zawieszone”: jest zaakceptowane albo jednoznacznie odrzucone, a backend dostaje spójny callback nogi agenta
+- [ ] Brak podwójnego `accept()` (test zdarzenie + `getCallInvites()` w jednym wyścigu)
+- [ ] Zaproszenie bez `intent=outbound` nie jest auto-akceptowane
+
+**Testy:** Jest (logika po stronie JS: mock SDK); ręcznie na urządzeniach (pierwszy plan, tło, zimny start).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### MOB-023 – Gotowość telefonu do dzwonienia: „Nie przeszkadzać”, pełny ekran, oszczędzanie baterii, „Wymuś zatrzymanie”
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** MOB-007, MOB-010
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0; decyzja właściciela o „Nie przeszkadzać” z 2026-12-22)
+**Blokuje:** MOB-014
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4
+**Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`clarify`, `harden`)
+
+**Opis:** Aplikacja sprawdza i pokazuje agentowi, że telefon może nie zadzwonić (wnioski spike'u W0, R36-14, R36-17, R36-18): (1) **„Nie przeszkadzać”** (decyzja właściciela 2026-12-22): respektujemy DND, nie prosimy o uprawnienie do jego omijania; gdy agent jest „dostępny” (lub próbuje być) przy włączonym DND, wyraźne ostrzeżenie z prowadzeniem do ustawień; odczyt stanu DND/trybu dzwonka (`NotificationManager.getCurrentInterruptionFilter()`, tryb dzwonka); z DND agent nie dostaje dźwięku, wibracji ani włączenia ekranu, mimo że Twilio zgłasza `ringing`. (2) **Uprawnienie pełnoekranowe (Android 14+):** `NotificationManager.canUseFullScreenIntent()` przy starcie i po wznowieniu; przy odmowie pojawia się tylko mała plakietka bez przycisków i odebranie wymaga odblokowania (w spike'u ok. 18 s) — ostrzeżenie i przycisk do odpowiedniego ustawienia systemowego. (3) **Oszczędzanie baterii producenta** i **„Wymuś zatrzymanie”**: instrukcja przy pierwszym uruchomieniu; po „Wymuś zatrzymanie” telefon nie dzwoni do ponownego otwarcia aplikacji (rejestracja zostaje ważna), czego aplikacja nie wykryje — wykrywa to backend (BE-400); aplikacja po ponownym otwarciu odświeża stan i pokazuje, że była nieosiągalna, jeśli backend to zgłosi. Teksty `pl/en/de/uk`; ten sam komplet ostrzeżeń w instrukcji z MOB-020.
+
+**Kryteria akceptacji:**
+- [ ] Przy włączonym DND i statusie „dostępny” widoczne ostrzeżenie z przejściem do ustawień; aplikacja nie prosi o omijanie DND
+- [ ] Przy odmowie uprawnienia pełnoekranowego widoczne ostrzeżenie i przejście do ustawienia; ostrzeżenie znika po przyznaniu, bez restartu
+- [ ] Onboarding zawiera krótkie instrukcje: oszczędzanie baterii producenta i „Wymuś zatrzymanie”
+- [ ] Ostrzeżenia mają `pl`, `en`, `de`, `uk`, są dostępne (czytnik ekranu, kontrast), nie blokują pracy
+
+**Testy:** Jest (maszyna stanów ostrzeżeń, mock modułu natywnego); ręcznie na urządzeniach (DND, odmowa pełnego ekranu).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### MOB-024 – Prywatność ekranu blokady: nad blokadą tylko ekran rozmowy
+
+**Typ:** Feature / Bezpieczeństwo
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** MOB-004
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
+**Blokuje:** MOB-011
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4
+**Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`
+
+**Opis:** `MainActivity` w SDK 1.8.2 ma na stałe `FLAG_SHOW_WHEN_LOCKED` i `FLAG_KEEP_SCREEN_ON`: podczas połączenia cała aplikacja (karty klientów, historia) jest widoczna i używalna bez odblokowania (potwierdzone zrzutem w spike'u). Produkcja pokaże dane klientów (R36-06). Wymagane: nad blokadą wolno pokazać wyłącznie ekran połączenia (odbierz/odrzuć, w rozmowie rozłącz/wycisz) z minimalnymi danymi (kolejka + zamaskowany numer, §14 pyt. 4); pozostała nawigacja i ekrany z danymi wymagają odblokowania telefonu (np. osobna aktywność ekranu połączenia z flagą `showWhenLocked`, zdejmowanie flag w głównej aktywności, albo `setShowWhenLocked(false)` poza rozmową; rozwiązanie wybiera implementacja). `FLAG_KEEP_SCREEN_ON` tylko na czas rozmowy.
+
+**Kryteria akceptacji:**
+- [ ] Przy zablokowanym telefonie podczas połączenia widoczny jest tylko ekran połączenia; próba przejścia dalej (np. do karty klienta) wymaga odblokowania
+- [ ] Po zakończeniu rozmowy aplikacja nie jest dostępna bez odblokowania; ekran nie zostaje włączony bez końca
+- [ ] Odebranie z zablokowanego ekranu nadal działa bez odblokowania (kryterium MOB-011)
+- [ ] Zrzut ekranu z zablokowanego telefonu nie zawiera imienia i nazwiska klienta ani danych z karty
+
+**Testy:** Ręcznie na urządzeniach (zablokowany ekran, odebranie, rozmowa, powrót); Jest dla logiki wyboru ekranu.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### MOB-025 – Utrata sieci w rozmowie: heartbeat na `/ws-native` i raport kodu `disconnected` (ADR-23)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** MOB-012, MOB-007, BE-399
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0; decyzja właściciela R36-09 z 2026-12-21)
+**Blokuje:** MOB-014
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4
+**Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`harden`)
+
+**Opis:** Część aplikacyjna ADR-23. (1) W trakcie aktywnej rozmowy aplikacja utrzymuje heartbeat STOMP na `/ws-native` także w tle (proces trzyma foreground service SDK; do zmierzenia na urządzeniach), tak aby backend mógł wykryć utraconego agenta (BE-399). (2) Po odzyskaniu sieci aplikacja zgłasza backendowi kod błędu zakończenia połączenia (`disconnected`, spike: 31530 po ok. 25 s długiej utraty), żeby próba została poprawnie sklasyfikowana. (3) UI: stan `reconnecting` (SDK `reconnecting` 53001/53405 → `reconnected`) i czytelne zakończenie, gdy rozmowa została zdjęta przez backend (informacja dla agenta, że klient dostał komunikat / wraca do kolejki albo callback — zależnie od Q-17). Zmierzone w spike'u: przełączenie Wi-Fi → dane i przerwa 10 s nie przerywają rozmowy.
+
+**Kryteria akceptacji:**
+- [ ] W rozmowie heartbeat idzie co ustalony interwał, także przy aplikacji w tle i zablokowanym ekranie
+- [ ] Po utracie sieci dłuższej niż N (Q-16) i powrocie aplikacja zgłasza kod `disconnected`; agent widzi, że rozmowa została zakończona i co stało się z klientem
+- [ ] Przełączenie Wi-Fi → dane i przerwa 10 s nie wywołują fałszywego zgłoszenia utraty
+- [ ] Zgłoszenie jest idempotentne (powtórzenie po ponownym połączeniu nie zmienia stanu)
+
+**Testy:** Jest (maszyna stanów połączenia, mock SDK i WS); ręcznie na urządzeniach (`svc wifi/data` przez adb, przerwy 10 s i 90 s).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---

@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371 ✅) | 4 | 0 | 22 | 0 | 26 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349 ✅) | 6 | 0 | 22 | 0 | 28 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -14390,7 +14390,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 4/26** (BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 6/28** (BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14402,7 +14402,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** brak
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ✅ Ukończone (2026-12-20; wyniki lokalnie, poza repozytorium; wnioski: `EPIC-36-PLAN.md` §19): FCM v1 zakłada się przez API Credentials (`POST chat.twilio.com/v2/Credentials`, `Type=fcm`, `Secret` = cały JSON service account); aktualizacja zachowuje SID; odczyt nigdy nie zwraca sekretu (zachowanie obserwowane, nie gwarantowane), więc tenant nie odczyta klucza przez API, ale może go nadpisać lub usunąć; walidacja tylko strukturalna. Do sprawdzenia w Console: czy sekret jest widoczny w UI i w debuggerze Twilio, oraz inne regiony niż US1
 **Blokuje:** BE-349, MOB-003, BE-351
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -14413,9 +14413,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Założenie do potwierdzenia (§14 pyt. 7):** poświadczenia platformy mogą leżeć w kontach Twilio tenantów, o ile klucza nie da się odczytać.
 
 **Kryteria akceptacji:**
-- [ ] Utworzone i zaktualizowane poświadczenie FCM v1 na testowym koncie (APN sandbox/prod odłożone, plan §18)
-- [ ] Zapisana odpowiedź na pytanie o odczyt klucza i o regiony
-- [ ] Jeśli FCM v1 nie da się założyć przez API: opisana alternatywa
+- [x] Utworzone i zaktualizowane poświadczenie FCM v1 na testowym koncie (APN sandbox/prod odłożone, plan §18)
+- [x] Zapisana odpowiedź na pytanie o odczyt klucza (nie przez API) i o regiony (częściowo: region US1; inne regiony nie sprawdzone)
+- [x] Jeśli FCM v1 nie da się założyć przez API: opisana alternatywa (nie dotyczy — da się)
 
 **Testy:** Ręczne przeciw testowemu kontu Twilio.
 
@@ -14429,7 +14429,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-001, BE-348
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; Samsung Galaxy S24, Android 17; wyniki w `EPIC-36-PLAN.md` §19 i ADR-17): czas do `ringing` 1,1–2,6 s w stanach: pierwszy plan, tło, zablokowany ekran, ubity proces, wymuszony głęboki Doze, dane komórkowe; mapowanie callbacków potwierdzone; **otwarte:** telefon innego producenta z agresywnym oszczędzaniem baterii (blokuje bramkę MOB-003)
 **Blokuje:** MOB-002, MOB-003
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -14438,10 +14438,11 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** Weryfikacja ADR-17 (tylko Android): z REST utworzyć nogę do `client:<identity>` z parametrami, zebrać callbacki `ringing`, `answered`, `no-answer`, odrzucenie, anulowanie po rozłączeniu klienta; identity w formacie `agent_<uuid bez myślników>_<8>`; odebranie z zablokowanego ekranu bez ważnego JWT. Telefony: aktualny Android oraz producent z agresywnym oszczędzaniem baterii; stany: aplikacja zamknięta przesunięciem, po „Wymuś zatrzymanie”, ekran wyłączony > 30 min (Doze).
 
 **Kryteria akceptacji:**
-- [ ] Telefon dzwoni na obu telefonach Android przy zamkniętej aplikacji i zablokowanym ekranie (także po Doze); wynik dla „Wymuś zatrzymanie” zapisany
-- [ ] Tabela: zdarzenie → faktycznie otrzymany callback i jego pola (w tym odrzucenie na telefonie)
-- [ ] Anulowanie nogi przestaje dzwonić na obu telefonach
-- [ ] Zmierzony czas od utworzenia nogi do `ringing`
+- [x] Telefon dzwoni przy zamkniętej aplikacji i zablokowanym ekranie (także po Doze) na S24 (Android 17); wynik dla „Wymuś zatrzymanie” zapisany (brak pusha i brak `ringing`, `no-answer` po ok. 20 s; po ponownym otwarciu dzwoni bez ponownej rejestracji)
+- [ ] **Otwarte:** to samo na drugim telefonie (inny producent, agresywne oszczędzanie baterii)
+- [x] Tabela: zdarzenie → faktycznie otrzymany callback i jego pola (w tym odrzucenie na telefonie): odebrane `completed` 200; brak odpowiedzi `no-answer` 487; odrzucone `busy` 600; anulowane `canceled` 487; `ringing` = telefon dostał zaproszenie
+- [x] Anulowanie nogi przestaje dzwonić (S24); uwaga: `Status=canceled` po odebraniu nie działa, trzeba `Status=completed`
+- [x] Zmierzony czas od utworzenia nogi do `ringing`: 1,1–2,6 s
 
 **Testy:** Ręczne na urządzeniach z publicznym HTTPS.
 
@@ -14613,12 +14614,14 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** L
 **Zależy od:** BE-351, BE-355, MOB-003
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-357, BE-359, BE-360, BE-362, MOB-011
+**Blokuje:** BE-357, BE-359, BE-360, BE-362, MOB-011, BE-399, BE-400
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
 
 **Opis:** ADR-17, tylko dla `voice_endpoint=MOBILE` przy włączonej fladze tenanta. Noga tworzona przy przydziale z parametrami `contactId` i etykietą; status callback w `/api/telephony/webhook/**` (weryfikacja podpisu, `TenantContext` ustaw/wyczyść). `ringing` → stan `RINGING` w sesji Redis, monitor przydziałów pomija; `answered` → `assignAgent`, `ASSIGNED→ACTIVE`, agent `BUSY`. Rozłączenie klienta anuluje nogę. Ścieżka WEB (`dialAgentIntoConference` po `/answer`) bez zmian. Rozszerzyć `MockTelephonyAdapter`. Błąd sieci Twilio przy tworzeniu nogi (`ApiException` bez kodu, BE-311 ✅) = wynik nieznany, nie „odrzucone”: nie zwalniać kontaktu na ślepo (analogicznie BE-377 ⬜ dla transferu); tenant zawieszony lub nieaktywny (BE-256 ✅, BE-379 ⬜) nie dostaje nóg.
+
+**Semantyka callbacków nogi agenta (spike W0, BE-349; `EPIC-36-PLAN.md` ADR-17):** `ringing` = telefon dostał zaproszenie (brak `ringing` po „Wymuś zatrzymanie”: BE-400); odebrane → `completed` sip 200; brak odpowiedzi → `no-answer` 487; odrzucone na telefonie → `busy` sip 600 (na nodze agenta znaczy „odrzucone przez agenta”); anulowane przez serwer → `canceled` 487. **Zakończenie odebranej nogi:** REST `Status=canceled` po odebraniu nie ma skutku — użyć `Status=completed`; anulowanie przy rozłączeniu klienta ma wybrać `canceled` (jeszcze dzwoni) albo `completed` (już odebrane) i obsłużyć wyścig z odebraniem. Do callbacków należy `sequence_number` (porządkowanie). Połączenie przychodzące działa z wygasłym tokenem dostępowym (liczy się żywa rejestracja), więc brak świeżego tokenu nie jest przyczyną braku dzwonienia.
 
 **Założenie do potwierdzenia (§14 pyt. 4):** w parametrach połączenia tylko nazwa kolejki i zamaskowany numer (bez imienia i nazwiska).
 
@@ -14628,8 +14631,10 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Callback z błędnym podpisem → 403
 - [ ] Parametry nie zawierają imienia, nazwiska ani pełnego numeru
 - [ ] Agent `WEB` i tenant bez flagi: zachowanie identyczne jak dziś
+- [ ] Zakończenie nogi, którą agent już odebrał (rozłączenie klienta), używa `Status=completed`; nogę, która jeszcze dzwoni, `canceled`; wyścig obu kończy się jednym stanem
+- [ ] Odrzucenie (`busy`) i brak odpowiedzi (`no-answer`) są rozróżnione w modelu próby (wsparcie dla BE-357)
 
-**Testy:** Integracyjne na `MockTelephonyAdapter`: ring→answer, klient rozłącza w trakcie dzwonienia, podwójne odebranie.
+**Testy:** Integracyjne na `MockTelephonyAdapter`: ring→answer, klient rozłącza w trakcie dzwonienia, podwójne odebranie, anulowanie tuż po odebraniu.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -14642,17 +14647,18 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-356
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-362, MOB-011, BE-372
+**Blokuje:** BE-362, MOB-011, BE-372, BE-400
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
 
-**Opis:** `no-answer` / `busy` / `failed` / odrzucenie → kontakt do `QUEUED` z wykluczeniem agenta (`ReleaseExclusionStore`), agent → `BREAK`, zdarzenia WS. `ContactAssignmentMonitor`: nie ponawia WS dla dzwoniącej nogi, sprząta nogę bez żadnego callbacku po limicie (zabezpieczenie). Metryka czasu do `ringing` i liczby nieodebranych.
+**Opis:** `no-answer` / `busy` / `failed` / odrzucenie → kontakt do `QUEUED` z wykluczeniem agenta (`ReleaseExclusionStore`), agent → `BREAK`, zdarzenia WS. `ContactAssignmentMonitor`: nie ponawia WS dla dzwoniącej nogi, sprząta nogę bez żadnego callbacku po limicie (zabezpieczenie). Metryka czasu do `ringing` i liczby nieodebranych. **Po spike'u W0 jawnie obejmuje przypadki, w których agent nie usłyszy telefonu mimo `ringing` albo wcale nie dostanie zaproszenia:** „Nie przeszkadzać” (decyzja właściciela 2026-12-22: DND respektowane; brak dźwięku, wibracji i włączenia ekranu, a Twilio zgłasza `ringing`), „Wymuś zatrzymanie” (brak `ringing`, patrz BE-400), brak sieci / wyłączony telefon, odrzucenie (`busy` 600). Każdy z nich kończy się tak samo: kontakt do `QUEUED` z wykluczeniem agenta i agent → `BREAK`, z zapisanym powodem (`NO_ANSWER`, `REJECTED`, `UNREACHABLE`), widocznym dla agenta i supervisora; DND/force stop agent usuwa sam po stronie telefonu (MOB-023).
 
 **Kryteria akceptacji:**
 - [ ] Nieodebrane połączenie trafia do innego agenta, nie wraca do tego samego
 - [ ] Brak callbacków przez limit czasu: noga anulowana, kontakt w `QUEUED`
 - [ ] Wyścig `answered` vs timeout kończy się jednym spójnym stanem
+- [ ] Brak odpowiedzi przy włączonym DND, po „Wymuś zatrzymanie” i przy braku sieci daje ten sam skutek (kontakt do innego agenta, agent `BREAK` z powodem), a nie pętlę ponownego dzwonienia do tego samego telefonu
 - [ ] Metryki bez danych osobowych
 
 **Testy:** Integracyjne wyścigów; jednostkowe monitora.
@@ -14668,12 +14674,12 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** BE-350, BE-353
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-007, BE-365
+**Blokuje:** MOB-007, BE-365, BE-399
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W2
 **Agent:** `backend-dev-expert`
 
-**Opis:** ADR-19: dla `MOBILE` sweeper nie wymaga sesji WS; obecność = aktywne urządzenie z ważną sesją i `last_seen_at` młodsze niż `agent.presence.mobile-max-silence`. Endpoint/aktualizacja `last_seen_at` przy wejściu aplikacji na pierwszy plan. Routing nie przydziela EMAIL/SOCIAL. Jeśli MOB-002 wykazał potrzebę zmiany `allowedOrigins` `/ws-native` (`websocket.allowed-origins`, `WebSocketConfig.registerStompEndpoints`; Spring przepuszcza handshake bez nagłówka `Origin`, obcy `Origin` odrzuca) — tutaj.
+**Opis:** ADR-19: dla `MOBILE` sweeper nie wymaga sesji WS; obecność = aktywne urządzenie z ważną sesją i `last_seen_at` młodsze niż `agent.presence.mobile-max-silence`. Endpoint/aktualizacja `last_seen_at` przy wejściu aplikacji na pierwszy plan. Routing nie przydziela EMAIL/SOCIAL. Jeśli MOB-002 wykazał potrzebę zmiany `allowedOrigins` `/ws-native` (`websocket.allowed-origins`, `WebSocketConfig.registerStompEndpoints`; Spring przepuszcza handshake bez nagłówka `Origin`, obcy `Origin` odrzuca) — tutaj. **Wynik MOB-002 (2026-12-21): zmiana kodu niepotrzebna.** Klient React Native na Androidzie (OkHttp) wysyła `Origin` zbudowany z adresu połączenia (`wss://host` → `https://host`); demo z własnym hostem: 101, obcy `Origin`: 403, brak `Origin`: 101. Aplikacja zawsze wysyła więc origin samego API, który musi być na liście `WEBSOCKET_ALLOWED_ORIGINS` w każdym środowisku (dziś spełnione na demo, gdzie web i API mają wspólny host); gdyby API przeniesiono na osobny host, dopisać jego origin. `Origin` chroni tylko przed CSRF z przeglądarki (klient natywny ustawi dowolny), uwierzytelnienie to JWT w STOMP CONNECT.
 
 **Założenie do potwierdzenia (§14 pyt. 13):** limit milczenia 8 h.
 **Założenie do potwierdzenia (§14 pyt. 12):** agent mobilny nie dostaje e-maili ani czatów.
@@ -14682,6 +14688,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Uśpiona aplikacja nie przełącza agenta na `OFFLINE` przed limitem; po limicie przełącza
 - [ ] Kontakty EMAIL/SOCIAL nie są przydzielane agentowi `MOBILE`
 - [ ] Karencje agentów web (w tym BE-210) bez zmian
+- [ ] Origin samego API jest na liście `WEBSOCKET_ALLOWED_ORIGINS` w konfiguracji staging i prod (sprawdzone i opisane w dokumentacji wdrożenia); handshake bez `Origin` i z origin API → 101, z obcym → 403 (test integracyjny)
 
 **Testy:** Jednostkowe i integracyjne sweepera i routingu ze sterowanym zegarem.
 
@@ -15076,6 +15083,62 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Metryki czasu do `ringing` i liczby nieodebranych dostępne bez danych osobowych (bez duplikatu z BE-357)
 
 **Testy:** Jednostkowe schedulera i metryk.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### BE-399 – Agent mobilny traci sieć w rozmowie: wykrycie, zdjęcie nogi i obsługa klienta (ADR-23)
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** L
+**Zależy od:** BE-356, BE-358, MOB-003
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0; decyzja właściciela R36-09 z 2026-12-21)
+**Blokuje:** MOB-025
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W2
+**Agent:** `backend-dev-expert`
+
+**Opis:** ADR-23. Spike (MOB-002 Q2): po długiej utracie sieci aplikacja poddaje się po ok. 25 s, Twilio kończy martwą nogę agenta po ok. 63–65 s jako zwykłe `completed` 200, a `endConferenceOnExit=true` na nodze agenta kończy konferencję — klient po ok. 65 s ciszy zostaje odcięty, nie do odróżnienia od rozłączenia przez agenta. Dla nóg agenta z `voice_endpoint=MOBILE` backend ma sam wykryć utraconego agenta i zająć się klientem. Wykrycie: heartbeat STOMP na `/ws-native` (aplikacja utrzymuje go w trakcie rozmowy, MOB-025); brak heartbeatu przez N sekund przy aktywnej rozmowie = agent utracony (N: Q-16, propozycja poniżej 40 s, ustawialne; nie dłużej niż sensowne przed ok. 63 s Twilio). Obsługa: zdjęcie nogi agenta (`Status=completed`), komunikat dla klienta (treść: Q-17) i powrót do kolejki albo callback (Q-17); stan agenta i próba klasyfikowane jako utrata połączenia agenta (nie „rozłączył agent”). **Skutek dla TwiML:** noga agenta `MOBILE` nie może mieć `endConferenceOnExit=true` (zdjęcie nogi kończyłoby konferencję przed komunikatem); zwykłe rozłączenie przez agenta (callback `completed` nogi bez stanu „utracony”) musi nadal kończyć rozmowę jawnie po stronie backendu — **propozycja do potwierdzenia w implementacji** (nie zmieniać nogi agenta `WEB`). Po odzyskaniu sieci aplikacja zgłasza kod `disconnected` (endpoint zgłoszenia ustala ten ticket; idempotentny), co koryguje klasyfikację próby. Krótkie zakłócenia (przełączenie Wi-Fi → dane, przerwa 10 s) nie mogą wyzwalać zdjęcia nogi. Sprawdzić, czy heartbeat WS przeżywa tło aplikacji w trakcie rozmowy; jeśli nie, alternatywny sygnał (np. status callback nogi lub jawny ping z aplikacji) do ustalenia w tym tickecie.
+
+**Założenie do potwierdzenia (Q-16, Q-17):** wartość N, treść komunikatu i kolejka vs callback — decyzje otwarte.
+
+**Kryteria akceptacji:**
+- [ ] Utrata sieci agenta mobilnego dłuższa niż N w rozmowie: noga agenta zdjęta, klient słyszy komunikat i trafia do kolejki / callbacku wg decyzji Q-17, nie jest odcięty po ciszy
+- [ ] Przełączenie Wi-Fi → dane komórkowe i przerwa 10 s nie zdejmują nogi
+- [ ] Rozłączenie przez agenta nadal kończy rozmowę (także przy `endConferenceOnExit=false` na nodze `MOBILE`); agent `WEB` bez zmian
+- [ ] Powtórzone / spóźnione zgłoszenie `disconnected` z aplikacji jest idempotentne; próba ma poprawną klasyfikację
+- [ ] Wyścig: agent wraca w momencie zdjęcia nogi → jeden spójny stan kontaktu i agenta
+- [ ] Komunikat dla klienta w `pl/en/de/uk` (język wg kontaktu / kolejki)
+
+**Testy:** Integracyjne na `MockTelephonyAdapter` (zegar sterowany): brak heartbeatu, powrót heartbeatu, rozłączenie agenta, wyścigi; jednostkowe detektora; ręcznie z telefonem (`svc wifi/data` przez adb, przerwy 10 s i 90 s).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### BE-400 – Telefon agenta nieosiągalny: brak `ringing` w ok. 5 s = kontakt dalej, agent niegotowy, widoczne dla supervisora
+
+**Typ:** Feature
+**Priorytet:** Must Have
+**Złożoność:** M
+**Zależy od:** BE-356, BE-357, MOB-003
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
+**Blokuje:** FE-208
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W2
+**Agent:** `backend-dev-expert`
+
+**Opis:** Spike (MOB-002 Q4, BE-349): po „Wymuś zatrzymanie” aplikacja nie dostaje pusha, Twilio nie wysyła `ringing`, a noga kończy się `no-answer` po ok. 20 s; po ponownym otwarciu aplikacji telefon dzwoni znowu bez ponownej rejestracji. `ringing` oznacza, że telefon dostał zaproszenie (czas do `ringing` na S24: 1,1–2,6 s także przy ubitym procesie i głębokim Doze). Reguła (ADR-17): brak `ringing` w ciągu ok. 5 s od utworzenia nogi agenta (wartość ustawialna; po drugim telefonie sprawdzić zapas) = telefon nieosiągalny → przestać czekać na limit dzwonienia, zdjąć nogę, skierować kontakt do innego agenta (jak BE-357, z wykluczeniem), agent → niegotowy (`BREAK` z powodem `UNREACHABLE`), oznaczenie widoczne dla supervisora (pole / zdarzenie WS; wyświetla FE-208) i przy następnym uruchomieniu aplikacji (MOB-023). Nie mylić z DND (tam `ringing` przychodzi, ale agent nic nie słyszy: BE-357). Metryka liczby `UNREACHABLE` bez danych osobowych (do BE-372).
+
+**Kryteria akceptacji:**
+- [ ] Brak `ringing` w oknie (domyślnie 5 s): noga zdjęta, kontakt do innego agenta (wykluczenie, bez pętli), agent `BREAK` z powodem `UNREACHABLE`
+- [ ] `ringing` po oknie, ale przed limitem: spóźniony callback nie psuje stanu (idempotencja; wyścig z wejściem w `RINGING`)
+- [ ] Zdarzenie / pole dla supervisora ustawione i czyszczone, gdy agent wraca (aplikacja na pierwszym planie, `last_seen_at`)
+- [ ] Agent `WEB` i tenant bez flagi: bez zmian
+
+**Testy:** Integracyjne na `MockTelephonyAdapter` (zegar sterowany): brak `ringing`, spóźnione `ringing`, powrót agenta; ręcznie z telefonem po „Wymuś zatrzymanie”.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 

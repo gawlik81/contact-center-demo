@@ -58,7 +58,7 @@ Liczniki z pola `**Status:**` każdego ticketu (🔲 „Do zrobienia” liczone 
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 13 | 0 | 4 | 0 | 17 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) | 7 | 1 | 0 | 0 | 8 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 3 | 0 | 3 | ⬜ Nie rozpoczęty |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety FE web) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; FE-200 ✅, FE-204 ✅, FE-205 ✅) | 3 | 0 | 1 | 0 | 4 | — |
 | Bez epiku | Błędy z przeglądów: telefonia (softphone) | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Fundament aplikacji; Ad hoc połączenia i email z panelu agenta; poprawki po upgrade; sekrety webhooka Meta | 9 | 0 | 0 | 0 | 9 | ✅ Zakończony |
@@ -8747,7 +8747,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety FE web)
 
-**Ukończone 0/3** — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
+**Ukończone 0/4** (nowy FE-208 ze spike'u W0, 2026-12-22) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅; potem FE-204 ✅, FE-205 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Tickety FE web bez zmian zakresu (FE-202: status poświadczeń push dotyczy tylko FCM).
 
@@ -8824,6 +8824,31 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - [ ] `pl`, `en`, `de`, `uk`
 
 **Testy:** Vitest; `npm run lint`, `npm run build`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### FE-208 – Web: supervisor widzi agenta mobilnego nieosiągalnego (brak `ringing`)
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-400
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
+**Blokuje:** brak
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W2
+**Agent:** `angular-frontend-expert` (skill `impeccable:impeccable harden`)
+
+**Opis:** Spike W0: po „Wymuś zatrzymanie” telefon agenta nie dostaje pusha i nie dzwoni, a agent nie dostaje żadnego ostrzeżenia (R36-18). BE-400 oznacza takiego agenta (brak `ringing` w ok. 5 s → `BREAK` z powodem `UNREACHABLE`). W widoku agentów supervisora (lista agentów / status na żywo) pokazać ten powód czytelnie (np. „Telefon nieosiągalny”), z krótką podpowiedzią (aplikacja zatrzymana, brak sieci, „Nie przeszkadzać” nie jest tym samym — tam powód to brak odpowiedzi). Dane z pola / zdarzenia ustalonego w BE-400; golden fixture zdarzenia w `core/utils/ws-golden-fixtures.ts`.
+
+**Kryteria akceptacji:**
+- [ ] Supervisor widzi powód `UNREACHABLE` przy agencie na `BREAK` i znika on po powrocie agenta, bez przeładowania
+- [ ] Bez zmian dla agentów `WEB` i innych powodów `BREAK`
+- [ ] `pl`, `en`, `de`, `uk`; dostępność z klawiatury
+
+**Testy:** Vitest (serwis statusu, komponent, golden fixture zdarzenia); `npm run lint`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 

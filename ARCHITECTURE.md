@@ -2484,7 +2484,7 @@ presence listeners must be idempotent (duplicate `SessionDisconnectEvent`s seen)
 
 ## 12. EPIC-36 — Agent Mobile App (Planned; v1 = Android)
 
-**Status: planned, implementation not started** (as of `develop` f12c0010, 2026-12-20; the owner allowed only the preparatory tickets BE-363, BE-370, BE-371 to start, on `feature/epic36-mobile-prep`). Full plan, API gap, data model and risks: `EPIC-36-PLAN.md`.
+**Status: planned; the W0 spike ran on one phone (Samsung Galaxy S24, Android 17) on 2026-12-22, the go/no-go gate MOB-003 is open until the second-phone test (another brand, aggressive battery saving).** Production implementation has not started; only the preparatory tickets BE-363, BE-370, BE-371 are done (`feature/epic36-mobile-prep`). Full plan, spike results (section 19), API gap, data model and risks: `EPIC-36-PLAN.md`.
 
 A React Native (Expo development build) client for the AGENT role, **Android only in v1** (owner decision 2026-12-20; iOS is postponed, see
 `EPIC-36-PLAN.md` §18: APNs/PushKit/CallKit, macOS builds, App Store), using the
@@ -2509,6 +2509,8 @@ flowchart LR
 | ADR-20 | On `MOBILE` every outbound call is agent-initiated (preview offer for progressive campaigns, no auto-dialled callbacks) |
 | ADR-21 | Push Credentials (FCM v1 in v1) are provisioned by the platform into each tenant's Twilio account |
 | ADR-22 | Existing JWT/refresh flow; refresh token in Keychain/Keystore; session revocation revokes the device; a rejected refresh (401/403) ends the session, clears local state and the local Voice registration as far as possible without a valid JWT |
+| ADR-23 | Lost mobile agent during a call (owner direction 2026-12-21): the backend detects it (STOMP heartbeat on `/ws-native`), removes the agent leg after N seconds and handles the customer (message + queue or callback) instead of letting Twilio cut the customer off after ~65 s of silence; a `MOBILE` agent leg does not use `endConferenceOnExit=true`; N, message text and queue vs callback are open (Q-16, Q-17) |
+| ADR-24 | Incoming-call ring: the Twilio Voice RN SDK 1.8.2 gives no usable ring on Android, so a native `patch-package` patch plays the device default ringtone with vibration (follows ringer mode, no Do Not Disturb bypass), skips the ring for `intent=outbound` invites and stops it on accept/reject/cancel; SDK version pinned, ring re-verified on every SDK upgrade |
 
 **New data:** `agent_mobile_device` (RLS), `app_user.voice_endpoint`, the FCM push credential SID in
 `tenant_twilio_config`, preview reservation columns on `campaign_contact`, `campaign_record_skip`,
@@ -2526,3 +2528,11 @@ refresh token at startup (`jwt_signing_key_state`, V166). The app must treat a r
 (ADR-22) and the server must treat a device without a live refresh family as invalid (ADR-18). Staging and prod need their
 own JWT key pair and secrets (`JWT_PRIVATE_KEY_LOCATION`/`JWT_PUBLIC_KEY_LOCATION`, `TELEPHONY_WEBHOOK_SECRET`, encryption
 keys; `DEPLOYMENT.md` section 8), and a database role that can read `app_user` before the tenant context exists (BE-387, open).
+
+**W0 spike findings that shape the design (details: `EPIC-36-PLAN.md` section 19):**
+- Ring-first works on the S24 in every app state (foreground, background, locked, killed process, forced deep Doze): Twilio `ringing` 1.1-2.6 s after the leg is created. `ringing` means the phone received the invite; after a force stop there is no push and no `ringing` (rule: no `ringing` within ~5 s = phone unreachable, BE-400). Agent-leg callbacks: answered `completed` 200, no answer `no-answer` 487, rejected `busy` 600, cancelled `canceled` 487; an answered leg must be ended with `Status=completed` (`canceled` has no effect).
+- Do Not Disturb silences everything on the phone while Twilio still reports `ringing`; owner decision 2026-12-22: DND is respected (no bypass permission), the app warns an "available" agent, and a no-answer sends the contact back to the queue and the agent to `BREAK` (ADR-17).
+- Without the full-screen-intent permission (Android 14+) only a small button-less "incoming call" pill appears; the app checks `canUseFullScreenIntent()` and guides the agent to settings.
+- The SDK activity is shown over the lock screen; only the call screen may be visible there (privacy, MOB-024).
+- Outbound auto-accept (ADR-20 unchanged) works in JS in 4 ms but has gaps; it moves into the patched SDK together with the ring (MOB-022).
+- `/ws-native` accepts the React Native `Origin` (the API's own origin); no code change, the API's origin must be in `WEBSOCKET_ALLOWED_ORIGINS` (BE-358).

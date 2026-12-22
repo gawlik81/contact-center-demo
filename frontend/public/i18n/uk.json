@@ -217,7 +217,6 @@
     "settingsDataRetention": "Зберігання даних",
     "retentionPendingBadge": "{{ count }} категорій даних очікують на видалення",
     "toggleSidenav": "Перемкнути бічну навігацію",
-    "themeGroup": "Тема інтерфейсу",
     "themeLight": "Світла тема",
     "themeAuto": "Автоматична тема",
     "themeDark": "Темна тема",
@@ -230,7 +229,11 @@
     "oauthCallback": "OAuth Callback",
     "breadcrumbNav": "Шлях навігації",
     "skipToContent": "Перейти до вмісту",
-    "accountSecurity": "Безпека облікового запису"
+    "accountSecurity": "Безпека облікового запису",
+    "appMenu": "Меню застосунку",
+    "appMenuTheme": "Колірна тема",
+    "appMenuLanguage": "Мова",
+    "appMenuVersion": "Версія застосунку"
   },
   "role": {
     "superAdmin": "Головний адміністратор",

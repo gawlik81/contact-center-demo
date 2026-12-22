@@ -435,7 +435,7 @@ Wspólny komponent `shared/components/logo` (selektor `cc-logo`, inline SVG, kol
 
 - **Style:** 36 px (mixin `field`), padding 0 × 12 px, styl `body` (14/22), obrys 1.5 px `border-control`, tło `surface-raised` (alias `bg-input`), promień `radius-sm`. `textarea` używa `field-multiline` (padding 8 × 12 px). Natywne `select` mają chevron w SVG, który dziedziczy kolor w obu motywach.
 - **Hover:** obrys przechodzi w `border-control-hover`.
-- **Focus:** mixin `field-focus` (`shared/styles/_focus.scss`): obrys 2 px `accent` odsunięty o 2 px i ramka `accent`, zgodnie z globalnym `:focus-visible`. Ekrany auth używają tego samego fokusu (ramka `accent` plus globalny obrys); tło ekranów auth jest płaskie (`bg-app`), bez gradientów, a pola mają wysokość `field` (36 px).
+- **Focus:** mixin `field-focus` (`shared/styles/_focus.scss`): obrys 2 px `accent` odsunięty o 2 px i ramka `accent`, zgodnie z globalnym `:focus-visible`. Ekrany auth używają tego samego fokusu (ramka `accent` plus globalny obrys); tło ekranów auth (logowanie, zmiana hasła) to tapeta marki z systemu designu KMNSoftware (grupa „Tapety”, `public/brand/wallpapers/`): wariant ciemny (03) lub jasny (04) według motywu oraz wariant `komputer`, `ultrawide` lub `telefon` według proporcji okna, zawsze `background-size: cover` i `bg-app` jako kolor zastępczy; karta zostaje na pełnym tle `bg-surface` (na szerokich ekranach po prawej stronie, by nie przykrywać znaku), a pola mają wysokość `field` (36 px).
 - **Error:** obrys `danger`, a przy fokusie poświata 3 px `danger` na 15–20% krycia. Komunikat błędu pod polem w `danger-text`.
 - **Label:** 0.875rem / 500, `text-strong`.
 

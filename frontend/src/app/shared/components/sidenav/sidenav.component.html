@@ -29,11 +29,11 @@
             class="sidenav__link sidenav__link--section"
             [class.sidenav__link--section-active]="isChildActive(item)"
             [attr.aria-label]="item.ariaLabel | transloco"
-            [attr.aria-expanded]="isCollapsed() ? null : isGroupOpen(item)"
+            [attr.aria-expanded]="!isCollapsed() && isGroupOpen(item)"
             [attr.aria-controls]="!isCollapsed() && isGroupOpen(item) ? submenuId(item.route) : null"
             [attr.title]="isCollapsed() ? (item.label | transloco) : null"
             [attr.data-tooltip]="isCollapsed() ? (item.label | transloco) : null"
-            (click)="toggleSection(item)"
+            (click)="onSectionActivate(item)"
           >
             <svg class="sidenav__icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
               <path [attr.d]="item.svgPath" />

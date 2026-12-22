@@ -239,13 +239,10 @@ describe('TopNavbarComponent copy (FE-119)', () => {
     expect(root.querySelector('.navbar__hamburger')?.getAttribute('aria-label')).toBe(
       dict.nav.toggleSidenav,
     );
-    expect(root.querySelector('.theme-switcher')?.getAttribute('aria-label')).toBe(
-      dict.nav.themeGroup,
+    expect(root.querySelector('.app-menu__trigger')?.getAttribute('aria-label')).toBe(
+      dict.nav.appMenu,
     );
     expect(root.querySelector('.navbar__logout')?.getAttribute('aria-label')).toBe(dict.nav.logout);
-    expect(root.querySelector('.lang-switcher__trigger')?.getAttribute('aria-label')).toBe(
-      dict.language.select,
-    );
   });
 });
 

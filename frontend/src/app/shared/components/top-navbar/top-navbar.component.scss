@@ -50,6 +50,11 @@
       border-color 150ms var(--ease-standard);
     flex-shrink: 0;
 
+    // Desktop: the sidenav is always visible, so the toggle would be inert.
+    @include bp.up(xl) {
+      display: none;
+    }
+
     &:hover {
       background: var(--bg-subtle);
       border-color: var(--border-1);
@@ -102,15 +107,6 @@
     color: var(--text-muted);
     line-height: 14px;
     white-space: nowrap;
-  }
-
-  // Divider
-  &__divider {
-    width: 1px;
-    height: 28px;
-    background: var(--border-1);
-    flex-shrink: 0;
-    margin: 0 0.125rem;
   }
 
   // User chip
@@ -212,43 +208,6 @@
     &:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
-    }
-  }
-
-  // Account security link: same footprint as the logout button, neutral (accent) hover.
-  &__account {
-    @include controls.button;
-    border: 1px solid var(--border-control);
-    color: var(--text-2);
-    text-decoration: none;
-    white-space: nowrap;
-    transition:
-      background 150ms,
-      border-color 150ms,
-      color 150ms;
-
-    svg {
-      width: var(--size-icon);
-      height: var(--size-icon);
-      flex-shrink: 0;
-    }
-
-    &:hover,
-    &--active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent-text);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-    }
-  }
-
-  &__account-label {
-    @include bp.down(xl) {
-      display: none;
     }
   }
 
@@ -436,54 +395,160 @@
   }
 }
 
-// ── Theme Switcher ─────────────────────────────────────────────────────────────
-.theme-switcher {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-control);
-  // Segment control: 28px segments + 3px padding + 1px border = 36px (--size-control).
-  box-sizing: border-box;
-  border-radius: var(--radius-sm);
-  padding: 3px;
+// ── App menu ───────────────────────────────────────────────────────────────────
+.app-menu {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
 
-  &__btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--size-control-sm);
-    height: var(--size-control-sm);
-    border: none;
-    background: transparent;
-    border-radius: calc(var(--radius-sm) - 2px);
+  &__trigger {
+    @include controls.button;
+    width: var(--size-control);
+    padding: 0;
+    background: none;
+    border: 1px solid var(--border-control);
+    color: var(--text-2);
     cursor: pointer;
-    color: var(--text-muted);
     transition:
       background 150ms,
+      border-color 150ms,
       color 150ms;
-    padding: 0;
 
     svg {
       width: var(--size-icon);
       height: var(--size-icon);
     }
 
-    &:hover:not(&--active) {
+    &:hover,
+    &--open {
       background: var(--bg-elevated);
-      color: var(--text-2);
-    }
-
-    &--active {
-      background: var(--bg-elevated);
-      color: var(--on-accent-soft);
-      box-shadow: var(--shadow-sm);
+      border-color: var(--border-control-hover);
+      color: var(--text-1);
     }
 
     &:focus-visible {
       outline: 2px solid var(--accent);
-      outline-offset: 1px;
+      outline-offset: 2px;
     }
+  }
+
+  &__panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 200;
+    width: 15rem;
+    max-width: calc(100vw - 1rem);
+    padding: var(--space-1) 0 0;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    animation: appMenuIn 0.12s ease;
+  }
+
+  &__heading {
+    margin: 0;
+    padding: var(--space-2) var(--space-3) var(--space-1);
+    font-size: var(--fs-2xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  &__separator {
+    height: 1px;
+    margin: var(--space-1) 0;
+    background: var(--border-subtle);
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    box-sizing: border-box;
+    min-height: var(--size-control);
+    padding: 0 var(--space-3);
+    background: none;
+    border: 0;
+    font: inherit;
+    font-size: 0.875rem;
+    text-align: left;
+    text-decoration: none;
+    color: var(--text-1);
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--bg-elevated);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    &[aria-checked='true'],
+    &--active {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-weight: 500;
+    }
+  }
+
+  &__check {
+    display: inline-flex;
+    width: var(--size-icon);
+    flex-shrink: 0;
+
+    svg {
+      width: var(--size-icon);
+      height: var(--size-icon);
+    }
+  }
+
+  &__code {
+    min-width: 1.75rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  // Read-only footer: muted, set apart from the actionable items above.
+  &__version {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin: var(--space-1) 0 0;
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--border-subtle);
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
+  }
+
+  &__version-value {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+}
+
+@keyframes appMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-menu__panel {
+    animation: none;
   }
 }
 

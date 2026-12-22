@@ -225,12 +225,15 @@
     "settingsDataRetention": "Datenaufbewahrung",
     "retentionPendingBadge": "{{ count }} Datenkategorien warten auf Löschung",
     "toggleSidenav": "Seitennavigation umschalten",
-    "themeGroup": "Oberflächendesign",
     "themeLight": "Helles Design",
     "themeAuto": "Automatisches Design",
     "themeDark": "Dunkles Design",
     "roleAria": "Rolle: {{ role }}",
-    "accountSecurity": "Kontosicherheit"
+    "accountSecurity": "Kontosicherheit",
+    "appMenu": "Anwendungsmenü",
+    "appMenuTheme": "Farbdesign",
+    "appMenuLanguage": "Sprache",
+    "appMenuVersion": "Anwendungsversion"
   },
   "role": {
     "superAdmin": "Hauptadministrator",

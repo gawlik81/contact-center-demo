@@ -45,9 +45,10 @@ describe('TopNavbarComponent account security link (FE-204)', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    return (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
-      'a.navbar__account',
-    );
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.app-menu__trigger')!.click();
+    fixture.detectChanges();
+    return root.querySelector<HTMLAnchorElement>('a[role="menuitem"]');
   }
 
   it.each([
@@ -59,6 +60,6 @@ describe('TopNavbarComponent account security link (FE-204)', () => {
     const link = await linkFor(role);
     expect(link).not.toBeNull();
     expect(link!.getAttribute('href')).toBe(href);
-    expect(link!.getAttribute('aria-label')).toBe('Bezpieczeństwo konta');
+    expect(link!.textContent?.trim()).toBe('Bezpieczeństwo konta');
   });
 });

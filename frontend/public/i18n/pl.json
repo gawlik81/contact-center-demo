@@ -225,12 +225,15 @@
     "settingsDataRetention": "Retencja danych",
     "retentionPendingBadge": "{{ count }} kategorii danych oczekuje na usunięcie",
     "toggleSidenav": "Przełącz nawigację boczną",
-    "themeGroup": "Motyw interfejsu",
     "themeLight": "Motyw jasny",
     "themeAuto": "Motyw automatyczny",
     "themeDark": "Motyw ciemny",
     "roleAria": "Rola: {{ role }}",
-    "accountSecurity": "Bezpieczeństwo konta"
+    "accountSecurity": "Bezpieczeństwo konta",
+    "appMenu": "Menu aplikacji",
+    "appMenuTheme": "Motyw kolorystyczny",
+    "appMenuLanguage": "Język",
+    "appMenuVersion": "Wersja aplikacji"
   },
   "role": {
     "superAdmin": "Administrator Główny",

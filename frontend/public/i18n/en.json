@@ -225,12 +225,15 @@
     "settingsDataRetention": "Data Retention",
     "retentionPendingBadge": "{{ count }} data categories pending deletion",
     "toggleSidenav": "Toggle side navigation",
-    "themeGroup": "Interface theme",
     "themeLight": "Light theme",
     "themeAuto": "Automatic theme",
     "themeDark": "Dark theme",
     "roleAria": "Role: {{ role }}",
-    "accountSecurity": "Account security"
+    "accountSecurity": "Account security",
+    "appMenu": "Application menu",
+    "appMenuTheme": "Colour theme",
+    "appMenuLanguage": "Language",
+    "appMenuVersion": "Application version"
   },
   "role": {
     "superAdmin": "Super Admin",

@@ -1,4 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  Injector,
+  isDevMode,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { DecimalPipe, NgClass } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
@@ -7,7 +20,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AuthService } from '../../../core/services/auth.service';
 import { UserRole } from '../../../core/models/jwt-payload.model';
 import { LogoComponent } from '../logo/logo.component';
-import { LanguageSwitcherComponent } from '../language-switcher/language-switcher.component';
+import { LanguageService } from '../../../core/services/language.service';
+import { SUPPORTED_LANGUAGES, SupportedLanguage } from '../../../core/models/language.model';
+import { VERSION } from '../../../../environments/version';
 import { ThemeService, ThemeMode } from '../../../core/services/theme.service';
 import { AgentKpiService } from '../../services/agent-kpi.service';
 import { AgentKpiResponse } from '../../models/agent-kpi.model';
@@ -23,14 +38,10 @@ import { AgentStatusSwitcherComponent } from '../../../features/agent/components
 @Component({
   selector: 'cc-top-navbar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    NgClass,
-    DecimalPipe,
-    LanguageSwitcherComponent,
-    LogoComponent,
-    TranslocoModule,
-    AgentStatusSwitcherComponent,
-  ],
+  imports: [NgClass, DecimalPipe, LogoComponent, TranslocoModule, AgentStatusSwitcherComponent],
+  host: {
+    '(document:click)': 'onDocumentClick($event)',
+  },
   templateUrl: './top-navbar.component.html',
   styleUrl: './top-navbar.component.scss',
 })
@@ -100,6 +111,7 @@ export class TopNavbarComponent {
       return;
     }
     event.preventDefault();
+    this.closeMenu(true);
     void this.router.navigateByUrl(link);
   }
 
@@ -162,6 +174,108 @@ export class TopNavbarComponent {
 
   setTheme(mode: ThemeMode): void {
     this.theme.setMode(mode);
+  }
+
+  // ── App menu (theme, language, account security, version) ──────────────────────────────────
+
+  private readonly languageService = inject(LanguageService);
+  private readonly injector = inject(Injector);
+  private readonly menuRoot = viewChild<ElementRef<HTMLElement>>('appMenu');
+  private readonly menuTrigger = viewChild<ElementRef<HTMLButtonElement>>('menuTrigger');
+
+  protected readonly menuOpen = signal(false);
+  protected readonly languages: SupportedLanguage[] = SUPPORTED_LANGUAGES;
+  protected readonly currentLang = this.languageService.currentLang;
+  /** Branch name is a developer detail: shown only in dev builds. */
+  protected readonly appVersion = isDevMode()
+    ? `${VERSION.version} (${VERSION.branch})`
+    : VERSION.version;
+  protected readonly themeOptions: { mode: ThemeMode; labelKey: string }[] = [
+    { mode: 'light', labelKey: 'nav.themeLight' },
+    { mode: 'auto', labelKey: 'nav.themeAuto' },
+    { mode: 'dark', labelKey: 'nav.themeDark' },
+  ];
+
+  protected toggleMenu(): void {
+    if (this.menuOpen()) {
+      this.closeMenu(true);
+    } else {
+      this.openMenu();
+    }
+  }
+
+  protected onTriggerArrow(event: Event): void {
+    event.preventDefault();
+    if (!this.menuOpen()) this.openMenu();
+  }
+
+  private openMenu(): void {
+    this.menuOpen.set(true);
+    afterNextRender(
+      () => {
+        const items = this.menuItems();
+        const checkedTheme = items.find(
+          (el) =>
+            el.getAttribute('role') === 'menuitemradio' &&
+            el.getAttribute('aria-checked') === 'true',
+        );
+        (checkedTheme ?? items[0])?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private closeMenu(restoreFocus: boolean): void {
+    this.menuOpen.set(false);
+    if (restoreFocus) this.menuTrigger()?.nativeElement.focus();
+  }
+
+  private menuItems(): HTMLElement[] {
+    const root = this.menuRoot()?.nativeElement;
+    return root ? Array.from(root.querySelectorAll<HTMLElement>('[role^="menuitem"]')) : [];
+  }
+
+  protected onMenuKeydown(event: KeyboardEvent): void {
+    const items = this.menuItems();
+    if (!items.length) return;
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    let next: number;
+    switch (event.key) {
+      case 'ArrowDown':
+        next = (index + 1) % items.length;
+        break;
+      case 'ArrowUp':
+        next = (index - 1 + items.length) % items.length;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = items.length - 1;
+        break;
+      case 'Tab':
+        // Hand focus back to the trigger (default not prevented) so tabbing continues from it.
+        this.closeMenu(true);
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    items[next].focus();
+  }
+
+  protected onEscape(): void {
+    if (this.menuOpen()) this.closeMenu(true);
+  }
+
+  protected onDocumentClick(event: MouseEvent): void {
+    if (!this.menuOpen()) return;
+    const root = this.menuRoot()?.nativeElement;
+    if (root && !root.contains(event.target as Node)) this.closeMenu(false);
+  }
+
+  protected selectLanguage(lang: SupportedLanguage): void {
+    this.languageService.setLanguage(lang);
   }
 
   getRoleBadgeClass(role: UserRole | null): string {

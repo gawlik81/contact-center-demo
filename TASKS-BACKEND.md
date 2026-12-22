@@ -290,7 +290,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-311 | NPE przy `ApiException` z błędu sieciowego Twilio | ✅ Zrobione |
 | BE-314 | RODO: spóźnione nagranie i transkrypt wracają po anonimizacji (Must Have) | ✅ Zrobione |
 | BE-374 | RODO: zapisy notatek, `channel_metadata` i pluginów do kontaktu po anonimizacji przywracają dane osobowe (Must Have) (zależy od BE-314 ✅) | ✅ Zrobione |
-| BE-392 | RODO: e-mail wysłany tuż przed anonimizacją klienta zachowuje adres i treść do sweepu osieroconych (Should Have) (zależy od BE-370 ✅) | ⬜ Do zrobienia |
+| BE-392 | RODO: e-mail wysłany tuż przed anonimizacją klienta zachowuje adres i treść do sweepu osieroconych (Should Have) (zależy od BE-370 ✅) | ✅ Ukończone (2026-12-22) |
 | BE-376 | RODO: zapisy do `contact_event` po anonimizacji kontaktu (Should Have; Must Have, jeśli inwentarz wykaże PII) (zależy od BE-314 ✅, BE-374 ✅) | ⬜ Do zrobienia |
 | BE-377 | Transfer rozmowy: błąd sieciowy Twilio w `catch (ApiException)` traktowany jak odrzucenie, choć wynik jest nieznany (Should Have) (zależy od BE-311 ✅; powiązane: FE-206) | ⬜ Do zrobienia |
 | BE-378 | `audit_log` zapisuje presigned URL i klucz S3 pliku EML przy `GET /api/contacts/{id}/recording` kontaktu EMAIL (Should Have) (zależy od BE-199 ✅) | ✅ Zrobione |
@@ -17121,7 +17121,7 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 **Priorytet:** Should Have
 **Złożoność:** M
 **Zależy od:** BE-370 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-20; z code review BE-370)
+**Status:** ✅ Ukończone (2026-12-22; `feature/email-outbound-idempotency-gdpr`; założony 2026-12-20 z code review BE-370)
 **Blokuje:** brak; powiązane: BE-127, BE-314 ✅, BE-374 ✅
 **Epic:** Bez epiku (RODO)
 **Agent:** `backend-dev-expert`
@@ -17129,9 +17129,11 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 **Opis:** Kontakt dla e-maila ad hoc powstaje asynchronicznie, po zdarzeniu `email.sent`. Gdy klient zostanie zanonimizowany między wysyłką a zdarzeniem, kontakt nie powstaje (BE-370), ale `email_message` zostaje bez powiązania, z jawnym adresem i treścią, do czasu sweepu osieroconych wiadomości (BE-127). `anonymize_customer` jej nie obejmuje, bo szuka po `customer_id`.
 
 **Kryteria akceptacji:**
-- [ ] Wiadomość klienta zanonimizowanego przed zdarzeniem jest anonimizowana w tym samym przetwarzaniu zdarzenia (adres, temat, treść, załączniki w S3)
-- [ ] Powtórzone zdarzenie nie zmienia wyniku; wiadomości innych klientów bez zmian
+- [x] Wiadomość klienta zanonimizowanego przed zdarzeniem jest anonimizowana w tym samym przetwarzaniu zdarzenia (adres, temat, treść, załączniki w S3)
+- [x] Powtórzone zdarzenie nie zmienia wyniku; wiadomości innych klientów bez zmian
 
 **Testy:** Integracyjne (anonimizacja między wysyłką a zdarzeniem).
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Realizacja (2026-12-22):** w `EmailContactCreator#createAdHocOutboundContact` gałąź „klient zanonimizowany/usunięty przed zdarzeniem” (sygnał: `CustomerService#findById` puste, bo `customer.is_deleted` ustawia wyłącznie `anonymize_customer`) woła teraz `anonymizeMessageOfAnonymizedCustomer`: nowa metoda `EmailMessageRepository#anonymizeUnlinked` (jeden natywny `WITH old AS (... FOR UPDATE) UPDATE ... RETURNING`) daje ten sam wynik co krok EMAIL_MESSAGE w `anonymize_customer` (V146: adresy, cc/bcc, temat, HTML i tekst, lista załączników, `eml_s3_key`; `message_id_header` zostaje jako klucz dedup). Dotyka wyłącznie wiersza z zdarzenia (pełny klucz `(message_id, message_at)` + tenant) i tylko gdy `contact_id IS NULL` (wiadomości z kontaktem należą do `anonymize_customer`); idempotentne (warunek „zostało coś do zanonimizowania”: powtórzone zdarzenie zwraca puste, nic nie zmienia i nie woła S3 drugi raz). Obiekty S3 (załączniki z allow-listy tenanta, `EmailAttachmentKeys`) usuwane best-effort PO commit transakcji listenera (kolejność DB→S3 jak w `GdprServiceImpl`; błąd S3 jest logowany i nie wywołuje ponowienia zdarzenia; ewentualne osierocone `pending/` mógłby zebrać `PendingAttachmentSweepJob` (domyślnie dry-run), bo wiersz już na nie nie wskazuje). TenantContext w listenerze: już poprawny (`restore(Snapshot)` na początku gałęzi `email.sent`, `clear()` w `finally` na wątku RabbitMQ) — bez zmian. Audyt: wpis `CUSTOMER_ANONYMIZED` napisała już `anonymize_customer`; tu tylko log INFO bez PII (osobny wpis wymagałby `user_id` operatora, którego zdarzenie nie niesie). Testy: `Be392AnonymizedBeforeSentEventIntegrationTest` (6, real DB pod rolą bez BYPASSRLS, prawdziwy `anonymize_customer`, `EmailContactCreator` jako bean transakcyjny): anonimizacja między wysyłką a zdarzeniem (w tym asercja luki przed zdarzeniem i usunięcie S3), powtórzone zdarzenie, wiadomość innego klienta nietknięta, zwykła ścieżka bez zmian, wiadomość z kontaktem nietknięta, błąd S3 nie przerywa. **Ograniczenie (poza zakresem):** wyścig odwrotny (klient anonimizowany DOKŁADNIE między sprawdzeniem `findById` a `insertContact` w tym samym zdarzeniu) zostawia kontakt z `customer_id` już zanonimizowanego klienta; kontakt powstały po `anonymize_customer` nie jest przez nią objęty (osobna sprawa, nie BE-392).

@@ -14,6 +14,8 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -42,6 +44,7 @@ class EmailContactCreator {
     private final EmailMessageRepository emailMessageRepository;
     private final RabbitTemplate rabbitTemplate;
     private final EmailEmlService emailEmlService;
+    private final EmailAttachmentStorageService attachmentStorageService;
 
     // =========================================================================
     // RabbitMQ Listener
@@ -455,11 +458,13 @@ class EmailContactCreator {
                             .orElse(null);
                     if (customerId == null) {
                         // RODO: klient zanonimizowany (lub usuniety) miedzy wysylka a tym zdarzeniem. anonymize_customer
-                        // juz przeszla, wiec kontakt z jawnym adresem nie bylby juz przez nia objety. Nie tworzymy go
-                        // (wiadomosc zostaje nieprzypisana - sprzata ja sweep osieroconych wiadomosci, BE-127).
+                        // juz przeszla, wiec kontakt z jawnym adresem nie bylby juz przez nia objety. Nie tworzymy go,
+                        // a wiadomosc (adres, temat, tresc, zalaczniki w S3), ktorej anonymize_customer nie znalazla,
+                        // bo nie miala jeszcze kontaktu, anonimizujemy tutaj, w tym samym przetwarzaniu zdarzenia (BE-392).
                         log.warn("[EmailContact] Ad hoc OUTBOUND pominiety - klient zanonimizowany/usuniety przed "
                                 + "zdarzeniem: customerId={}, messageId={}, tenant={}",
                                 explicit, event.messageId(), tenantId);
+                        anonymizeMessageOfAnonymizedCustomer(tenantId, event);
                         return;
                     }
                 } catch (IllegalArgumentException e) {
@@ -518,6 +523,76 @@ class EmailContactCreator {
 
         // Generuj EML (best-effort)
         generateAndStoreEml(event.messageId(), event.messageAt(), outboundContactId, tenantId);
+    }
+
+    /**
+     * BE-392: anonimizuje wiadomosc ad hoc, ktorej klient zostal zanonimizowany miedzy wyslaniem a zdarzeniem
+     * {@code email.sent}. Taki sam wynik jak krok EMAIL_MESSAGE w {@code anonymize_customer} (V146); idempotentne
+     * (powtorzone zdarzenie nic nie zmienia i nie usuwa niczego z S3 drugi raz); dotyka wylacznie wiadomosci z tego
+     * zdarzenia (pelny klucz {@code (message_id, message_at)} + tenant, tylko bez kontaktu).
+     *
+     * <p>Kolejnosc jak w {@code GdprServiceImpl}: wiersz w bazie najpierw, obiekty S3 best-effort PO commit
+     * transakcji listenera (blad S3 nie wywoluje ponowien zdarzenia; ewentualne pending-owe zalaczniki, ktorych
+     * wiersz juz nie wskazuje, moglby zebrac {@code PendingAttachmentSweepJob}, domyslnie dry-run). Audyt: wpis {@code CUSTOMER_ANONYMIZED} napisala juz
+     * {@code anonymize_customer}; tu tylko log bez PII.
+     */
+    private void anonymizeMessageOfAnonymizedCustomer(UUID tenantId, EmailEventPublisher.EmailEvent event) {
+        if (event.messageId() == null) {
+            return;
+        }
+        Instant messageAt = event.messageAt();
+        if (messageAt == null) {
+            // zdarzenie sprzed BE-134: klucz partycji z wiersza
+            messageAt = emailMessageRepository.findById(event.messageId()).map(EmailMessage::getMessageAt).orElse(null);
+            if (messageAt == null) {
+                log.warn("[EmailContact] Nie znaleziono wiadomosci do anonimizacji: messageId={}", event.messageId());
+                return;
+            }
+        }
+        Optional<EmailMessageRepository.AnonymizedContent> removed =
+                emailMessageRepository.anonymizeUnlinked(event.messageId(), messageAt, tenantId);
+        if (removed.isEmpty()) {
+            log.info("[EmailContact] Wiadomosc klienta zanonimizowanego juz zanonimizowana (lub brak): messageId={}",
+                    event.messageId());
+            return;
+        }
+        List<String> keys = new java.util.ArrayList<>(
+                EmailAttachmentKeys.extractS3Keys(event.messageId(), removed.get().attachmentsJson()).stream()
+                        .filter(k -> EmailAttachmentKeys.isOwnedByTenant(tenantId, k)).toList());
+        String eml = removed.get().emlS3Key();
+        if (eml != null && !eml.isBlank() && EmailAttachmentKeys.isRecordingKeyOwnedByTenant(tenantId, eml)) {
+            keys.add(eml);
+        }
+        log.info("[EmailContact] Wiadomosc ad hoc klienta zanonimizowanego przed zdarzeniem zanonimizowana: "
+                + "messageId={}, tenant={}, obiektyS3={}", event.messageId(), tenantId, keys.size());
+        deleteS3AfterCommit(tenantId, event.messageId(), keys);
+    }
+
+    private void deleteS3AfterCommit(UUID tenantId, UUID messageId, List<String> keys) {
+        if (keys.isEmpty()) {
+            return;
+        }
+        Runnable delete = () -> {
+            for (String key : keys) {
+                try {
+                    attachmentStorageService.delete(key);
+                } catch (RuntimeException e) {
+                    // wiersz jest juz zanonimizowany; obiekt zostaje do recznego sprzatniecia (jak w GdprServiceImpl)
+                    log.error("[EmailContact] Nie udalo sie usunac obiektu S3 po anonimizacji wiadomosci: messageId={}, "
+                            + "tenant={}, key={}", messageId, tenantId, EmailAttachmentKeys.forLog(key), e);
+                }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    delete.run();
+                }
+            });
+        } else {
+            delete.run();
+        }
     }
 
     /**

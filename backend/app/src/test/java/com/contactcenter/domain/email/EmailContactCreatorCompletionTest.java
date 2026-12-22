@@ -49,7 +49,8 @@ class EmailContactCreatorCompletionTest {
     @DisplayName("kontakt otwarty -> completeContactIfOpen wywolane; 0 wierszy nie rzuca wyjatku")
     void completesOpenContactAndToleratesLostRace() {
         EmailContactCreator creator = new EmailContactCreator(contactService, customerService,
-                emailMessageRepository, rabbitTemplate, emailEmlService);
+                emailMessageRepository, rabbitTemplate, emailEmlService,
+                org.mockito.Mockito.mock(EmailAttachmentStorageService.class));
         Contact contact = Contact.builder().contactId(CONTACT_ID).tenantId(TENANT_ID).status("ACTIVE")
                 .startedAt(Instant.now()).build();
         when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));
@@ -64,7 +65,8 @@ class EmailContactCreatorCompletionTest {
     @DisplayName("kontakt juz COMPLETED -> brak zapisu")
     void terminalContactIsNotWritten() {
         EmailContactCreator creator = new EmailContactCreator(contactService, customerService,
-                emailMessageRepository, rabbitTemplate, emailEmlService);
+                emailMessageRepository, rabbitTemplate, emailEmlService,
+                org.mockito.Mockito.mock(EmailAttachmentStorageService.class));
         Contact contact = Contact.builder().contactId(CONTACT_ID).tenantId(TENANT_ID).status("COMPLETED")
                 .startedAt(Instant.now()).build();
         when(contactService.findContactEntity(CONTACT_ID, TENANT_ID)).thenReturn(Optional.of(contact));

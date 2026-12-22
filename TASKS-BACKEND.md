@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 13 | 0 | 9 | 0 | 22 | — |
-| **RAZEM** | | **303** | **2** | **88** | **3** | **396** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu | 14 | 0 | 8 | 0 | 22 | — |
+| **RAZEM** | | **304** | **2** | **87** | **3** | **396** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -268,7 +268,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-331 | Migracja konfiguracji z env: import tenanta PoC, wygaszenie `ELEVENLABS_*` | ✅ Zrobione |
 | BE-332 | Testy end-to-end izolacji tenantów, sekretów i limitów | ✅ Zrobione |
 | BE-333 | Usunięcie tras globalnych i fallbacku env (BRAMKOWANY, po jednym wydaniu) | ⬜ Do zrobienia |
-| BE-335 | Właściciel: sprawdzić minimalne uprawnienia klucza ElevenLabs (`convai_read`) | ⬜ Do zrobienia |
+| BE-335 | Właściciel: sprawdzić minimalne uprawnienia klucza ElevenLabs (`convai_read`) | ⬜ Do zrobienia (ręczne sprawdzenie odłożone przez właściciela 2026-12-19) |
 | BE-336 | Węzeł `VOICEBOT` z agentem ElevenLabs: wyjścia `next`/`escalate`/`fallback` i komunikat TTS | ✅ Zrobione |
 | BE-337 | Dane zebrane przez bota jako zmienne IVR (`bot_*`) | ✅ Zrobione |
 | BE-338 | Narzędzie bota `save_data`: dane dla wyjść `next` i `fallback` | ✅ Zrobione |
@@ -297,7 +297,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-385 | Para kluczy podpisu JWT z repozytorium jako domyślna: odmowa startu na `prod`, własna para i porządek w `DEPLOYMENT.md` (Must Have; etap 4) (zależy od BE-375 ✅) | ✅ Zrobione (2026-12-18) |
 | BE-386 | Domyślny `TELEPHONY_WEBHOOK_SECRET` na `prod`; `DEPLOYMENT.md` ustawia `MINIO_*`, aplikacja czyta `S3_*` (Must Have; etap 4) | ✅ Zrobione |
 | BE-387 | Rola bazy bez superusera i `BYPASSRLS`: odczyt `app_user` bez kontekstu tenanta, 401 dla ważnego tokenu (Should Have; bloker dla takiej roli) | ⬜ Do zrobienia |
-| BE-388 | `s3.access-key` / `s3.secret-key` mają na `prod` domyślne `minioadmin`: odmowa startu z domyślnymi danymi S3 (Should Have; etap 4; zależy od BE-386 ✅) | ⬜ Do zrobienia |
+| BE-388 | `s3.access-key` / `s3.secret-key` mają na `prod` domyślne `minioadmin`: odmowa startu z domyślnymi danymi S3 (Should Have; etap 4; zależy od BE-386 ✅) | ✅ Zrobione (2026-12-21) |
 | BE-389 | `TelephonyWebhookController`: `callId` z odrzuconego żądania w logu (log injection); `@Valid` daje 400 przed 401 (Could Have; zależy od BE-386 ✅) | ⬜ Do zrobienia |
 | BE-315 | Endpointy kontaktu bez sprawdzenia właściciela, w tym `ai-summary` (Must Have) (zależy od BE-313 ✅) | ✅ Zrobione |
 | BE-316 | `AGENT` przypisuje sobie kontakt bez agenta (`PATCH`, `answer`) (Must Have) (zależy od brak) | ✅ Zrobione |
@@ -13464,13 +13464,13 @@ Kolejność (potwierdzić z BE-301): (1) zapis kontekstu, (2) przekierowanie po�
 
 **Typ:** Chore
 **Priorytet:** Should Have (przed podłączeniem pierwszej zewnętrznej firmy)
-**Status:** ⬜ Do zrobienia (założony 2026-12-10; z BE-318)
-**Zależy od:** BE-330
+**Status:** ⬜ Do zrobienia (założony 2026-12-10; z BE-318; ręczne sprawdzenie przez właściciela odłożone 2026-12-19, status bez zmian)
+**Zależy od:** BE-330 ✅
 **Blokuje:** brak
 
 **Opis:** Utworzyć klucz z samym `convai_read`, użyć „Testuj połączenie” i wykonać jedną rozmowę testową (`register-call`). Jeśli brakuje uprawnienia, dodawać po jednym. Wynik dopisać do `DEPLOYMENT.md` (instrukcja dla tenanta).
 
-**Zależności:** `Zależy od` BE-330; `Blokuje` brak.
+**Zależności:** `Zależy od` BE-330 ✅; `Blokuje` brak.
 
 ---
 
@@ -15294,7 +15294,7 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Kryteria akceptacji:**
 - [x] profil `prod` z kluczem z repozytorium (z classpath, z pliku i z `*_VALUE`) nie startuje; komunikat wskazuje zmienne i sekcję `DEPLOYMENT.md`, bez treści klucza (testy: `JwtKeyGuardTest`, `JwtKeyGuardRealConfigTest`)
 - [x] profil `prod` z własną parą startuje i podpisuje oraz weryfikuje tokeny (test: `JwtKeyGuardTest`, `FullApplicationContextStartupTest`)
-- [ ] local-demo startuje z flagą i loguje ostrzeżenie; profile `dev` i testowe bez zmian
+- [x] local-demo startuje z flagą i loguje ostrzeżenie; profile `dev` i testowe bez zmian (local-demo sprawdzone na żywym stosie 2026-12-19: start z `APP_JWT_ALLOW_REPOSITORY_KEY` i ostrzeżenie w logu; od 2026-12-20 local-demo ma własny klucz JWT spoza repozytorium, commit `25f04da6`, flaga ustawiona na `false` w `.env.local-demo`)
 - [x] `DEPLOYMENT.md` opisuje generowanie, montowanie i zmianę klucza (z unieważnieniem refresh tokenów) i nie wymienia `JWT_SECRET` (treść poprawiona po review; polecenia `openssl`/`chown`/`mount` nie były uruchamiane)
 - [x] po zmianie klucza według procedury stary access token i stary refresh token są odrzucane (testy: `JwtKeyChangeAccessTokenTest`, `JwtKeyChangeRefreshIntegrationTest`, `JwtKeyChangeRevocationIntegrationTest`)
 - [x] `mvn verify -pl app` zielone (JDK 25)
@@ -15306,7 +15306,8 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 - `DEPLOYMENT.md` i `documentation/tech/08-infrastructure.md`: generowanie pary (PKCS#8), przechowywanie poza repozytorium, montowanie, ta sama para na wszystkich instancjach, procedura zmiany z zatrzymaniem wszystkich instancji; usunięte `JWT_SECRET`, `JWT_EXPIRATION_MS`, `JWT_REFRESH_EXPIRATION_MS` (martwe; aplikacja czyta `JWT_ACCESS_TOKEN_TTL` i `JWT_REFRESH_TOKEN_TTL`).
 - `mvn verify`: 6322 testy, 0 błędów, 2 pominięte; review 4/5 APPROVE, poprawki po review bez ponownego review.
 - **Uwagi do wydania:** po wdrożeniu z własnym kluczem wszyscy użytkownicy muszą zalogować się ponownie; `JWT_SECRET`, `JWT_EXPIRATION_MS` i `JWT_REFRESH_EXPIRATION_MS` nie były czytane przez aplikację i zniknęły z dokumentacji.
-- Nieodhaczone / niesprawdzone: start local-demo z flagą na żywym stosie (zachowanie flagi i profili `dev`/`test` pokrywają testy); polecenia `openssl`, `chown`, `mount` z `DEPLOYMENT.md` nie były uruchamiane; dokumentacja HTML w `documentation/tech/html` nie była regenerowana; rolling deploy z dwoma kluczami jest tylko zakazany w dokumentacji (nie obsługiwany w kodzie).
+- Aktualizacja 2026-12-19/20: start local-demo z flagą sprawdzony na żywym stosie, ostrzeżenie zalogowane (kryterium odhaczone); od 2026-12-20 local-demo ma własny klucz JWT spoza repozytorium (commit `25f04da6`, flaga `APP_JWT_ALLOW_REPOSITORY_KEY=false` w `.env.local-demo`).
+- Wcześniej nieodhaczone, teraz sprawdzone (patrz wyżej) / nadal niesprawdzone: start local-demo z flagą na żywym stosie (zachowanie flagi i profili `dev`/`test` pokrywają testy); polecenia `openssl`, `chown`, `mount` z `DEPLOYMENT.md` nie były uruchamiane; dokumentacja HTML w `documentation/tech/html` nie była regenerowana; rolling deploy z dwoma kluczami jest tylko zakazany w dokumentacji (nie obsługiwany w kodzie).
 
 **Nie wchodzi w zakres:** rotacja bez wylogowania (`kid`, wiele kluczy), przepisywanie historii Git.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
@@ -15338,8 +15339,8 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Kryteria akceptacji:**
 - [x] profil `prod`: brak, pusty, domyślny (`dev-secret`) lub krótszy niż 32 znaki sekret zatrzymuje start z komunikatem bez wartości sekretu (`TelephonyWebhookSecretGuardTest`)
 - [x] żądanie z domyślną wartością nie jest przyjmowane (`TelephonyWebhookControllerTest`: brak nagłówka, zły, pusty sekret w konfiguracji, poprawny sekret daje 204)
-- [ ] local-demo i profile `dev`/testowe działają (profile `dev`/testowe pokrywają testy strażnika i `mvn verify`; local-demo z flagą `TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET` nie było uruchamiane)
-- [ ] instalacja ze wzorca `.env.prod` z §8 łączy backend z MinIO własnymi danymi dostępu, a `minio-init` tworzy bucket (NIESPRAWDZONE uruchomieniem: stos compose nie był startowany, tylko `docker compose config`; `minio-init` w działaniu niesprawdzony)
+- [x] local-demo i profile `dev`/testowe działają (profile `dev`/testowe pokrywają testy strażnika i `mvn verify`; local-demo wystartowało z flagą `TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET` i zalogowało ostrzeżenie, sprawdzone 2026-12-19; od 2026-12-20 local-demo ma własny sekret webhooków spoza repozytorium, commit `25f04da6`, flaga ustawiona na `false` w `.env.local-demo`)
+- [x] instalacja ze wzorca `.env.prod` z §8 łączy backend z MinIO własnymi danymi dostępu, a `minio-init` tworzy bucket (2026-12-19: na stosie local-demo `minio-init` utworzył bucket; cały wzorzec `.env.prod` z §8 z własnymi kluczami nie był uruchamiany osobno, local-demo działa na `minioadmin` za flagą z BE-388)
 - [x] w `DEPLOYMENT.md` nie ma zmiennej `MINIO_*`, której nic nie czyta (`MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` czyta compose: `minio` i `minio-init`; `MINIO_ENDPOINT` / `MINIO_BUCKET` usunięte)
 - [x] `mvn verify -pl app` zielone (JDK 25)
 
@@ -15348,7 +15349,7 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 - `TelephonyWebhookController`: pusty fallback `@Value`, pusty sekret w konfiguracji = 401 (fail-closed), porównanie skrótów SHA-256 po `trim()` obu stron (bez wycieku długości); nowy test kontrolera.
 - Compose: `minio` i `minio-init` czytają `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` (domyślnie `minioadmin`); `DEPLOYMENT.md`: wzorzec §8 z `S3_*` (w tym `S3_PUBLIC_ENDPOINT`), sekcje o `TELEPHONY_WEBHOOK_SECRET` i MinIO, procedura przed aktualizacją, lista kontrolna.
 - `mvn verify`: 6315 testów, 0 błędów, 2 pominięte.
-- Niesprawdzone: stos compose nie był uruchamiany (tylko `docker compose config`), `minio-init` w działaniu niesprawdzony; start local-demo z flagą bez uruchomienia. Zachowanie MinIO przy zmianie kluczy na istniejącym wolumenie sprawdzone na jednorazowym kontenerze `minio/minio:latest` (nie na stosie projektu).
+- Aktualizacja 2026-12-19: stos local-demo uruchomiony, start z flagą `TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET` z ostrzeżeniem w logu i `minio-init` z utworzonym bucketem sprawdzone; od 2026-12-20 local-demo ma własny sekret webhooków spoza repozytorium (commit `25f04da6`). Wcześniej niesprawdzone: stos compose nie był uruchamiany (tylko `docker compose config`), `minio-init` w działaniu niesprawdzony; start local-demo z flagą bez uruchomienia. Zachowanie MinIO przy zmianie kluczy na istniejącym wolumenie sprawdzone na jednorazowym kontenerze `minio/minio:latest` (nie na stosie projektu).
 - Poza zakresem, wydzielone: BE-388 (domyślne `minioadmin` w `s3.*` na `prod`), BE-389 (log injection `callId`, 400 przed 401).
 
 **Nie wchodzi w zakres:** zastąpienie shared secret podpisem HMAC.
@@ -15397,8 +15398,8 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 **Priorytet:** Should Have — przed wdrożeniem na produkcję (etap 4, przygotowanie produkcji)
 **Złożoność:** S
 **Zależy od:** BE-386 ✅ (wzorzec strażnika i flaga local-demo)
-**Status:** ⬜ Do zrobienia (założony 2026-12-18; z code review BE-386)
-**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-385, BE-386 ✅
+**Status:** ✅ Zrobione (2026-12-21; założony 2026-12-18; z code review BE-386; gałąź `fix/s3-default-credentials`, w chwili zapisu niezacommitowane; code review `senior-code-reviewer` (`CR-BACKEND.md`): 1 bloker i uwagi poprawione; kryterium startu local-demo z flagą niesprawdzone, wymaga `cc-rebuild`)
+**Blokuje:** brak; powiązane: BE-375 ✅, BE-382 ✅, BE-385 ✅, BE-386 ✅
 **Epic:** Bez epiku
 **Agent:** `backend-dev-expert`
 
@@ -15411,11 +15412,19 @@ Niezweryfikowane (pierwszy krok ticketu to inwentarz):
 4. `DEPLOYMENT.md`: wzmianka w sekcji o MinIO, procedura przed aktualizacją i pozycja listy kontrolnej.
 
 **Kryteria akceptacji:**
-- [ ] profil `prod`: brak, pusta lub domyślna wartość `S3_ACCESS_KEY` / `S3_SECRET_KEY` zatrzymuje start z komunikatem bez wartości (testy)
-- [ ] z własnymi kluczami start działa; profile `dev` i testowe bez zmian
-- [ ] local-demo startuje z flagą i loguje ostrzeżenie (sprawdzone uruchomieniem lub opisane jako niesprawdzone)
-- [ ] `DEPLOYMENT.md` opisuje wymaganie i procedurę dla instalacji na kluczach domyślnych
-- [ ] `mvn verify -pl app` zielone (JDK 25)
+- [x] profil `prod`: brak, pusta lub domyślna wartość `S3_ACCESS_KEY` / `S3_SECRET_KEY` zatrzymuje start z komunikatem bez wartości (testy: `S3CredentialsGuardTest`, 20; `S3CredentialsGuardRealConfigTest`, 5, na prawdziwym `application.yml`)
+- [x] z własnymi kluczami start działa; profile `dev` i testowe bez zmian (testowe klucze S3 w `backend/app/src/test/resources/config/application.yml`)
+- [ ] local-demo startuje z flagą i loguje ostrzeżenie (NIESPRAWDZONE uruchomieniem: wymaga `cc-rebuild`; demo ma `S3_*=minioadmin`, więc bez flagi by nie wstało; flaga `${S3_ALLOW_DEFAULT_CREDENTIALS:-true}` w `docker-compose.local-demo.yml`, zachowanie pokrywają testy)
+- [x] `DEPLOYMENT.md` opisuje wymaganie i procedurę dla instalacji na kluczach domyślnych (sekcja MinIO, procedura przed aktualizacją, lista kontrolna, uwaga dla demo wystawionego przez ngrok; polecenia `up -d minio` / `--force-recreate` nie były uruchamiane)
+- [x] `mvn verify -pl app` zielone (JDK 25): 6351 testów, 0 błędów, 2 pominięte
+
+**Realizacja (2026-12-21):**
+- `S3CredentialsGuard` (`@Profile("prod")`, `BeanFactoryPostProcessor`, wzorzec `TelephonyWebhookSecretGuard` z BE-386): na `prod` odmawia startu przy braku, pustej wartości lub `minioadmin` w `S3_ACCESS_KEY` albo `S3_SECRET_KEY`; porównanie po `trim()` i bez rozróżniania wielkości liter; bez minimalnej długości (klucze AWS i dostawców bywają krótkie) i bez wymogu `S3_ENDPOINT` (S3 zarządzane przez dostawcę); komunikat nie zawiera wartości.
+- Flaga `S3_ALLOW_DEFAULT_CREDENTIALS` / `s3.allow-default-credentials` (domyślnie `false`); w `docker-compose.local-demo.yml` `${S3_ALLOW_DEFAULT_CREDENTIALS:-true}`; z flagą strażnik loguje tylko ostrzeżenie (bez wartości).
+- Testy: `S3CredentialsGuardTest` (20) i `S3CredentialsGuardRealConfigTest` (5, prawdziwy `application.yml`); klucze testowe S3 dodane do `backend/app/src/test/resources/config/application.yml` (bloker z code review: bez nich kontekst testowy na profilu `prod` odmawiał startu).
+- `DEPLOYMENT.md`: sekcja MinIO, procedura przed aktualizacją (`up -d minio` / `--force-recreate`), pozycja listy kontrolnej, uwaga dla demo wystawionego przez ngrok.
+- Code review `senior-code-reviewer`: 1 bloker (brak kluczy w testowym `application.yml`) i uwagi, wszystkie poprawione. `mvn verify -pl app`: 6351 testów, 0 błędów, 2 pominięte (JDK 25).
+- Niesprawdzone: start local-demo z flagą na żywym stosie (wymaga `cc-rebuild`); polecenia `docker compose` z `DEPLOYMENT.md`.
 
 **Nie wchodzi w zakres:** rotacja kluczy MinIO, zmiana `S3Properties` poza wartościami domyślnymi.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
@@ -15937,7 +15946,7 @@ Doraźnie (osobna zmiana, poza zakresem BE-144): `EmailAttachmentStorageServiceM
 
 **Nie wchodzi w zakres:** włączanie `decompress=true`, zmiana obrazu runtime (zob. BE-292), zmiany schematu ClickHouse.
 **Definicja ukończenia (DoD):** testy, code review (`senior-code-reviewer`), `/verify`.
-**Zależności:** `Zależy od` BE-292 ✅; `Blokuje` brak. Następny wolny numer: BE-391.
+**Zależności:** `Zależy od` BE-292 ✅; `Blokuje` brak. Następny wolny numer: BE-393 (BE-391 i BE-392 zajęte na gałęzi `feature/epic36-mobile-prep`).
 
 ---
 
@@ -16207,7 +16216,7 @@ Implementacja faktycznie powstała 2026-10-01 na gałęzi `feature/epic-30-be131
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** BE-289 ✅
-**Status:** ✅ Ukończone (2026-12-19, gałąź `chore/lz4-musl-benchmark`, zmiany niezacommitowane; pomiar + decyzja, bez zmian w kodzie i obrazie; CR 4/5, uwagi poprawione bez ponownego review)
+**Status:** ✅ Ukończone (2026-12-19, gałąź `chore/lz4-musl-benchmark`, scalone (PR #141); pomiar + decyzja, bez zmian w kodzie i obrazie; CR 4/5, uwagi poprawione bez ponownego review)
 **Blokuje:** brak; powiązane: BE-291, BE-390
 
 **Opis (pierwotny, założony 2026-12-07 — założenie błędne):** ~~Na obrazie alpine (musl) LZ4 działa w implementacji JavaSafe.~~ Zmierzyć wpływ przy dużym wolumenie ETL i porównać z alternatywą (np. obraz nie-alpine), jeśli narzut okaże się istotny. Powiązane: BE-291.

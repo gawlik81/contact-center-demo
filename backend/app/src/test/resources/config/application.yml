@@ -12,3 +12,7 @@ app:
 telephony:
   webhook:
     secret: be386-test-webhook-secret-0123456789abcdef
+# BE-388: the same for the S3 keys (the prod profile refuses missing, blank and minioadmin values).
+s3:
+  access-key: be388-test-access-key
+  secret-key: be388-test-secret-key-0123456789abcdef

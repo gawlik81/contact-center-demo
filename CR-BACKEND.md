@@ -9631,3 +9631,27 @@ Zakres: `CustomerController`/`CustomerServiceImpl`/`AgentCustomerResponse`, `Ema
 - **BE-363:** jawny schemat Swagger (`oneOf` `CustomerResponse`/`AgentCustomerResponse`); importy w `CustomerControllerTest`.
 - **Testy dodane:** regresja web (HTML + `customerId` + drugi adres: odbiorca i treść bez zmian, kontakt z klientem — serwis, MVC i integracja na bazie), `bodyText` (escapowanie, adres spoza karty 422, oba pola/żadne 422, `customerId` wymagany), text/plain z nowymi liniami, stare zdarzenie bez `metadata`, niepoprawny UUID w `metadata`, anonimizacja przed zdarzeniem.
 - **Nie zrobione (świadomie):** idempotencja (`Idempotency-Key`) — uwaga w BE-370; ograniczenie listy klientów dla AGENT i allow-lista `customFields` — decyzja właściciela.
+
+## Review: BE-388 S3CredentialsGuard (+ S3CredentialsGuardTest, application.yml, docker-compose.local-demo.yml, DEPLOYMENT.md) — 2026-12-21
+
+### Bugs / Critical Issues
+- **backend/app/src/test/resources/config/application.yml (not touched by the diff)** BLOCKER. Every Spring test context on profile `prod` now fails: the test config sets encryption/email/social/telephony secrets (BE-375/382/386) but no `s3.access-key` / `s3.secret-key` / flag. Verified: `mvn test -pl app -Dtest=MfaEnforcementE2ETest` gives 19 errors, "S3_ACCESS_KEY is the public default; S3_SECRET_KEY is the public default". Same expected for FullApplicationContextStartupTest, MfaResetE2ETest, VoicebotMultiTenantIsolationE2ETest, ElevenLabsPocFlowE2ETest and DatabaseMigrationCommandTest (spawns prod with test classpath). Fix: add `s3.access-key` / `s3.secret-key` (non-default test values) to the test config, like BE-386 did.
+
+### Security Concerns
+- **docker-compose.local-demo.yml:35** The flag defaults to true and the demo's own S3_* are minioadmin; demo exposes MinIO (9000 published, nginx proxy of the bucket via ngrok S3_PUBLIC_ENDPOINT). Accepted by design, but comment/DEPLOYMENT should say that an ngrok-exposed demo should set own keys + `S3_ALLOW_DEFAULT_CREDENTIALS=false` (as done for JWT).
+
+### Architecture / Pattern Violations
+- **S3CredentialsGuard.java:57,70** Reads `Environment.getProperty("s3.access-key")`; `S3Properties` is bound by the Binder (relaxed: `S3_ACCESSKEY`, `s3.accessKey` in SPRING_APPLICATION_JSON) so the guard can in theory see a different value than S3Config uses. Absent property fails closed ("is not set"), and application.yml always supplies the placeholder, so the S3Properties field defaults (`minioadmin`) cannot be reached unnoticed. Low risk; optional hardening: `Binder.get(environment).bind("s3.access-key", String.class)`.
+- Env / yml / `CC_DEMO_SECRETS_ENV` (compose env_file) all end up as OS env S3_ACCESS_KEY, so all are covered. Empty env var resolves to "" (not the default) so is refused: OK.
+
+### Improvements & Suggestions
+- **S3CredentialsGuardTest** Hand-built contexts only; no real-config test (compare JwtKeyGuardRealConfigTest, BE-385). Add `ApplicationContextRunner` + `ConfigDataApplicationContextInitializer` + profile prod: (a) defaults refused, (b) property name `s3.allow-default-credentials` wired, (c) own keys start. Catches a typo in yml key / guard moved out of scan. Needed: yes (the blocker above would also have been caught by a full-suite run).
+- **DEPLOYMENT.md:1667 and :1654** "sekcja 8" is wrong: "MinIO: S3_* (aplikacja)..." is at line 1007, under section 8 only by numbering of "## 8" (737-1402), OK, but heading text cited is abbreviated; use the full heading. Nit.
+- **DEPLOYMENT.md step 3 (~1666)** Restarting only `minio` is fine, but `minio-init` is one-shot and `S3_*` in backend need the new env: say `docker compose ... up -d minio` (recreate, not `restart`, because env changes need container recreation). `restart` does NOT re-read compose env. Likely major doc bug: change to `up -d --force-recreate minio`.
+- Message/doc: flag also accepts blank keys (then S3Config AwsBasicCredentials.create throws anyway); doc says "domyslne" only.
+
+### Positive Observations
+- Message never contains values (tested); case/space-insensitive; reports both keys; fails in BeanFactoryPostProcessor; consistent with siblings; no min length (AWS-friendly), justified.
+
+### Summary
+3/5 until the blocker (prod-profile test contexts) is fixed; then 4/5.

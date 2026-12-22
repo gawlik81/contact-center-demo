@@ -29,6 +29,11 @@ services:
       # Demo go nie ustawia i nie uzywa endpointu POST /api/telephony/webhook (webhooki Twilio maja podpis), wiec
       # przepuszcza domyslny z ostrzezeniem. Osobna flaga, bo to nie jest klucz szyfrowania. NIGDY na produkcji.
       TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET: ${TELEPHONY_WEBHOOK_ALLOW_DEFAULT_SECRET:-true}
+      # BE-388: profil prod odmawia startu z brakujacymi lub domyslnymi (minioadmin) S3_ACCESS_KEY / S3_SECRET_KEY.
+      # Demo dziala na minioadmin (MinIO z docker-compose.yml bez MINIO_*), wiec przepuszcza je z ostrzezeniem.
+      # Osobna flaga: inne ryzyko niz klucze szyfrowania (dostep do nagran). NIGDY na produkcji.
+      # Demo dostepne z internetu (S3_PUBLIC_ENDPOINT/ngrok): wlasne MINIO_*/S3_* w .env.local-demo i false.
+      S3_ALLOW_DEFAULT_CREDENTIALS: ${S3_ALLOW_DEFAULT_CREDENTIALS:-true}
       # BE-242/BE-249: sekret HMAC kopert kanalow Redis cc:ws:* - WYMAGANY na profilu prod (min. 32 bajty).
       # Wartosc dopisz do .env.local-demo (generowanie: openssl rand -base64 48; DEPLOYMENT.md). Puste = start
       # backendu konczy sie bledem z jasnym komunikatem.

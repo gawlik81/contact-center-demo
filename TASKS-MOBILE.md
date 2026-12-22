@@ -694,11 +694,11 @@
 **Fala:** W4
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`harden`)
 
-**Opis:** Część aplikacyjna ADR-23. (1) W trakcie aktywnej rozmowy aplikacja utrzymuje heartbeat STOMP na `/ws-native` także w tle (proces trzyma foreground service SDK; do zmierzenia na urządzeniach), tak aby backend mógł wykryć utraconego agenta (BE-399). (2) Po odzyskaniu sieci aplikacja zgłasza backendowi kod błędu zakończenia połączenia (`disconnected`, spike: 31530 po ok. 25 s długiej utraty), żeby próba została poprawnie sklasyfikowana. (3) UI: stan `reconnecting` (SDK `reconnecting` 53001/53405 → `reconnected`) i czytelne zakończenie, gdy rozmowa została zdjęta przez backend (informacja dla agenta, że klient dostał komunikat / wraca do kolejki albo callback — zależnie od Q-17). Zmierzone w spike'u: przełączenie Wi-Fi → dane i przerwa 10 s nie przerywają rozmowy.
+**Opis:** Część aplikacyjna ADR-23. (1) W trakcie aktywnej rozmowy aplikacja utrzymuje heartbeat STOMP na `/ws-native` także w tle (proces trzyma foreground service SDK; do zmierzenia na urządzeniach), tak aby backend mógł wykryć utraconego agenta (BE-399). (2) Po odzyskaniu sieci aplikacja zgłasza backendowi kod błędu zakończenia połączenia (`disconnected`, spike: 31530 po ok. 25 s długiej utraty), żeby próba została poprawnie sklasyfikowana. (3) UI: stan `reconnecting` (SDK `reconnecting` 53001/53405 → `reconnected`) i czytelne zakończenie, gdy rozmowa została zdjęta przez backend (informacja dla agenta, że klient dostał komunikat i wraca do kolejki z priorytetem — decyzja 2026-12-22, Q-17 zamknięte). Zmierzone w spike'u: przełączenie Wi-Fi → dane i przerwa 10 s nie przerywają rozmowy.
 
 **Kryteria akceptacji:**
 - [ ] W rozmowie heartbeat idzie co ustalony interwał, także przy aplikacji w tle i zablokowanym ekranie
-- [ ] Po utracie sieci dłuższej niż N (Q-16) i powrocie aplikacja zgłasza kod `disconnected`; agent widzi, że rozmowa została zakończona i co stało się z klientem
+- [ ] Po utracie sieci dłuższej niż N (30 s, decyzja 2026-12-22, Q-16) i powrocie aplikacja zgłasza kod `disconnected`; agent widzi, że rozmowa została zakończona i co stało się z klientem
 - [ ] Przełączenie Wi-Fi → dane i przerwa 10 s nie wywołują fałszywego zgłoszenia utraty
 - [ ] Zgłoszenie jest idempotentne (powtórzenie po ponownym połączeniu nie zmienia stanu)
 

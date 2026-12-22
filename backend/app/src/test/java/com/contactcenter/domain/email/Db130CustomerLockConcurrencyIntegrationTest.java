@@ -136,43 +136,61 @@ class Db130CustomerLockConcurrencyIntegrationTest {
 
     // ---------------------------------------------------------------------------------------------------------
 
+    /** The FIRST insertContact call parks the consumer transaction (after it took FOR SHARE) until released. */
+    private final class HeldConsumer {
+        final CountDownLatch lockTaken = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicLong pid = new AtomicLong();
+        final AtomicInteger calls = new AtomicInteger();
+
+        void install() {
+            when(contactService.insertContact(any(Contact.class))).thenAnswer(inv -> {
+                // runs AFTER the customer FOR SHARE and INSIDE the consumer transaction (txBoundJdbc joins it)
+                boolean first = calls.incrementAndGet() == 1;
+                if (first) {
+                    pid.set(txBoundJdbc.queryForObject("SELECT pg_backend_pid()", Long.class));
+                }
+                insertContactInConsumerTransaction(inv.getArgument(0));
+                if (first) {
+                    lockTaken.countDown();
+                    assertThat(release.await(3 * WAIT_SECONDS, TimeUnit.SECONDS)).as("consumer released").isTrue();
+                }
+                return inv.getArgument(0);
+            });
+        }
+    }
+
     @Test
     @DisplayName("konsument pierwszy: anonimizacja czeka na COMMIT konsumenta i anonimizuje tez nowy kontakt i wiadomosc")
     void consumerFirst_anonymisationWaitsAndThenCoversNewContactAndMessage() throws Exception {
-        CountDownLatch lockTaken = new CountDownLatch(1);
-        CountDownLatch releaseConsumer = new CountDownLatch(1);
-        AtomicLong consumerPid = new AtomicLong();
-        when(contactService.insertContact(any(Contact.class))).thenAnswer(inv -> {
-            // runs AFTER the customer FOR SHARE and INSIDE the consumer transaction (txBoundJdbc joins it)
-            consumerPid.set(txBoundJdbc.queryForObject("SELECT pg_backend_pid()", Long.class));
-            insertContactInConsumerTransaction(inv.getArgument(0));
-            lockTaken.countDown();
-            assertThat(releaseConsumer.await(3 * WAIT_SECONDS, TimeUnit.SECONDS)).as("consumer released").isTrue();
-            return inv.getArgument(0);
-        });
+        HeldConsumer held = new HeldConsumer();
+        held.install();
+        try {
+            Future<?> consumer = executor.submit(() -> sentEvent(messageId, messageAt));
+            assertThat(held.lockTaken.await(WAIT_SECONDS, TimeUnit.SECONDS))
+                    .as("consumer reached insertContact (it must have taken FOR SHARE before)").isTrue();
+            assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ?", tenant))
+                    .as("the insert is part of the still open consumer transaction (not visible to others)").isZero();
 
-        Future<?> consumer = executor.submit(() -> sentEvent());
-        assertThat(lockTaken.await(WAIT_SECONDS, TimeUnit.SECONDS))
-                .as("consumer reached insertContact (it must have taken FOR SHARE before)").isTrue();
-        assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ?", tenant))
-                .as("the insert is part of the still open consumer transaction (not visible to others)").isZero();
+            try (Connection anonymiser = restrictedPool.getConnection()) {
+                anonymiser.setAutoCommit(false);
+                long anonymiserPid = backendPid(anonymiser);
+                Future<?> anonymisation = executor.submit(() -> {
+                    anonymizeCustomerOn(anonymiser, false);
+                    anonymiser.commit();
+                    return null;
+                });
 
-        try (Connection anonymiser = restrictedPool.getConnection()) {
-            anonymiser.setAutoCommit(false);
-            long anonymiserPid = backendPid(anonymiser);
-            Future<?> anonymisation = executor.submit(() -> {
-                anonymizeCustomerOn(anonymiser);
-                anonymiser.commit();
-                return null;
-            });
+                awaitBlockedBy(anonymiserPid, held.pid.get(), anonymisation, "anonymize_customer");
+                assertThat(anonymisation.isDone()).as("anonymisation must wait for the consumer's COMMIT").isFalse();
+                assertThat(messageRow().get("subject")).as("nothing anonymised yet").isEqualTo("Umowa Kowalski");
 
-            awaitBlockedBy(anonymiserPid, consumerPid.get(), anonymisation, "anonymize_customer");
-            assertThat(anonymisation.isDone()).as("anonymisation must wait for the consumer's COMMIT").isFalse();
-            assertThat(messageRow().get("subject")).as("nothing anonymised yet").isEqualTo("Umowa Kowalski");
-
-            releaseConsumer.countDown();
-            consumer.get(WAIT_SECONDS, TimeUnit.SECONDS);
-            anonymisation.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                held.release.countDown();
+                consumer.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                anonymisation.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            }
+        } finally {
+            held.release.countDown(); // a failing assertion must not leave the consumer parked
         }
 
         // the anonymisation saw the consumer's committed contact and message link
@@ -182,6 +200,106 @@ class Db130CustomerLockConcurrencyIntegrationTest {
                 .as("new contact anonymised").isNull();
         assertThat(messageRow().get("contact_id")).as("message linked to the new contact").isNotNull();
         assertNoClearTextLeft();
+    }
+
+    @Test
+    @DisplayName("dry run anonymize_customer nie blokuje sie na FOR SHARE konsumenta (nie bierze blokady klienta)")
+    void dryRunDoesNotBlockOnConsumerLock() throws Exception {
+        HeldConsumer held = new HeldConsumer();
+        held.install();
+        try {
+            Future<?> consumer = executor.submit(() -> sentEvent(messageId, messageAt));
+            assertThat(held.lockTaken.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Future<String> dryRun = executor.submit(() -> {
+                try (Connection conn = restrictedPool.getConnection()) {
+                    conn.setAutoCommit(false);
+                    String result = anonymizeCustomerOn(conn, true);
+                    conn.commit();
+                    return result;
+                }
+            });
+            assertThat(dryRun.get(WAIT_SECONDS, TimeUnit.SECONDS))
+                    .as("dry run finished while the consumer still holds FOR SHARE").contains("\"dry_run\"");
+            assertThat(consumer.isDone()).as("consumer still parked").isFalse();
+            assertThat(jdbc.queryForObject("SELECT is_deleted FROM customer WHERE customer_id = ?", Boolean.class, customer))
+                    .as("dry run changes nothing").isFalse();
+
+            held.release.countDown();
+            consumer.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            held.release.countDown();
+        }
+        assertThat(messageRow().get("contact_id")).as("consumer completed normally").isNotNull();
+    }
+
+    @Test
+    @DisplayName("dwa konsumenty FOR SHARE tego samego klienta nie blokuja sie nawzajem")
+    void twoConsumersDoNotBlockEachOther() throws Exception {
+        UUID secondMessageId = UUID.randomUUID();
+        Instant secondMessageAt = messageAt.plusSeconds(1);
+        insertMessage(secondMessageId, secondMessageAt);
+        HeldConsumer held = new HeldConsumer();
+        held.install();
+        try {
+            Future<?> first = executor.submit(() -> sentEvent(messageId, messageAt));
+            assertThat(held.lockTaken.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Future<?> second = executor.submit(() -> sentEvent(secondMessageId, secondMessageAt));
+            second.get(WAIT_SECONDS, TimeUnit.SECONDS); // would time out if FOR SHARE blocked FOR SHARE
+            assertThat(first.isDone()).as("first consumer still parked while the second finished").isFalse();
+
+            held.release.countDown();
+            first.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            held.release.countDown();
+        }
+        assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ? AND customer_id = ?", tenant, customer))
+                .isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("timeout oczekiwania na blokade propaguje wyjatek (retry RabbitMQ), nic nie zapisuje; ponowne dostarczenie idzie sciezka BE-392")
+    void lockWaitTimeoutPropagatesAndRedeliveryTakesBe392Path() throws Exception {
+        AtomicInteger insertCalls = new AtomicInteger();
+        when(contactService.insertContact(any(Contact.class))).thenAnswer(inv -> {
+            insertCalls.incrementAndGet();
+            return inv.getArgument(0);
+        });
+
+        try (Connection anonymiser = restrictedPool.getConnection()) {
+            anonymiser.setAutoCommit(false);
+            anonymizeCustomerOn(anonymiser, false); // holds FOR NO KEY UPDATE until COMMIT, longer than the 5 s JPA timeout
+
+            // the harness has the application's global 5 s JPA query timeout: the consumer's FOR SHARE gives up
+            Future<?> consumer = executor.submit(() -> sentEvent(messageId, messageAt));
+            Throwable thrown = org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> consumer.get(3 * WAIT_SECONDS, TimeUnit.SECONDS)).getCause();
+            assertThat(isTimeout(thrown)).as("timeout propagates (not swallowed), was: %s", thrown).isTrue();
+
+            assertThat(insertCalls.get()).as("nothing written by the failed attempt").isZero();
+            assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ?", tenant)).isZero();
+            assertThat(messageRow().get("contact_id")).isNull();
+            assertThat(messageRow().get("subject")).as("message untouched").isEqualTo("Umowa Kowalski");
+
+            anonymiser.commit();
+        }
+
+        // redelivery after the anonymisation committed: customer is_deleted -> BE-392 path
+        sentEvent(messageId, messageAt);
+        assertThat(insertCalls.get()).isZero();
+        assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ?", tenant)).isZero();
+        assertNoClearTextLeft();
+    }
+
+    private static boolean isTimeout(Throwable t) {
+        for (; t != null; t = t.getCause()) {
+            if (t.getClass().getSimpleName().contains("Timeout")
+                    || (t instanceof java.sql.SQLException sql && "57014".equals(sql.getSQLState()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test
@@ -197,9 +315,9 @@ class Db130CustomerLockConcurrencyIntegrationTest {
         try (Connection anonymiser = restrictedPool.getConnection()) {
             anonymiser.setAutoCommit(false);
             long anonymiserPid = backendPid(anonymiser);
-            anonymizeCustomerOn(anonymiser); // lock on the customer row is held until COMMIT below
+            anonymizeCustomerOn(anonymiser, false); // lock on the customer row is held until COMMIT below
 
-            consumer = executor.submit(() -> sentEvent());
+            consumer = executor.submit(() -> sentEvent(messageId, messageAt));
             awaitAnyBlockedBy(anonymiserPid, consumer, "email.sent consumer");
             assertThat(consumer.isDone()).as("consumer must wait for the anonymisation's COMMIT").isFalse();
 
@@ -216,7 +334,15 @@ class Db130CustomerLockConcurrencyIntegrationTest {
 
     // ---------------------------------------------------------------------------------------------------------
 
-    private void sentEvent() {
+    private void insertMessage(UUID id, Instant at) {
+        jdbc.update("INSERT INTO email_message (message_id, message_at, tenant_id, contact_id, direction, from_address, "
+                        + "to_address, subject, body_html, message_id_header, sent_at, delivery_status, attachments) "
+                        + "VALUES (?, ?, ?, NULL, 'OUTBOUND', 'agent@example.com', 'klient@example.com', "
+                        + "'Umowa Kowalski', ?, ?, ?, 'SENT', '[]'::jsonb)",
+                id, java.sql.Timestamp.from(at), tenant, CLEAR_BODY, "<" + id + "@example.com>", java.sql.Timestamp.from(at));
+    }
+
+    private void sentEvent(UUID messageId, Instant messageAt) {
         creator.onEmailEvent(new EmailEventPublisher.EmailEvent(EmailEventPublisher.EventType.SENT, messageId, tenant,
                 null, UUID.randomUUID(), null, "agent@example.com", "Umowa Kowalski", "OUTBOUND", Instant.now(),
                 Map.of(EmailEventPublisher.METADATA_CUSTOMER_ID, customer.toString()), messageAt));
@@ -229,16 +355,18 @@ class Db130CustomerLockConcurrencyIntegrationTest {
                 c.getContactId(), c.getTenantId(), c.getCustomerId(), c.getRemoteAddress());
     }
 
-    private void anonymizeCustomerOn(Connection conn) throws Exception {
+    private String anonymizeCustomerOn(Connection conn, boolean dryRun) throws Exception {
         try (PreparedStatement ps = conn.prepareStatement("SELECT set_tenant_context(CAST(? AS uuid))::text")) {
             ps.setString(1, tenant.toString());
             ps.execute();
         }
-        try (PreparedStatement ps = conn.prepareStatement("SELECT anonymize_customer(?, ?, NULL, FALSE)::text")) {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT anonymize_customer(?, ?, NULL, ?)::text")) {
             ps.setObject(1, customer);
             ps.setObject(2, tenant);
+            ps.setBoolean(3, dryRun);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
+                return rs.getString(1);
             }
         }
     }

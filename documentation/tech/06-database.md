@@ -721,6 +721,7 @@ Od V170 (DB-130) `anonymize_customer` w trybie rzeczywistym zaczyna od `SELECT 1
 czeka na jej COMMIT i (READ COMMITTED przelicza wiersz) widzi `is_deleted = true` – wtedy anonimizuje wiadomość sam (BE-392) i nie tworzy kontaktu.
 `FOR NO KEY UPDATE` (nie `FOR UPDATE`) świadomie: nie koliduje z `FOR KEY SHARE` brania przez FK przy INSERT/UPDATE dzieci klienta.
 Kolejność blokad każdego piszącego: `customer` → `contact` → `contact_transcription` / `email_message` / `social_message`.
+Blokada `FOR SHARE` konsumenta trwa do końca całej transakcji `onEmailEvent` (łącznie z budową EML i zapisem do S3), więc równoległa anonimizacja czeka tak długo; globalny timeout zapytań JPA (5 s) przerywa oczekiwanie konsumenta wyjątkiem (ponowienie RabbitMQ, zdarzenie idempotentne).
 
 ---
 

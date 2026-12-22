@@ -213,6 +213,10 @@ public interface CustomerService {
      * so that {@code anonymize_customer} cannot run between the caller's check and its writes that link new data to
      * the customer. Requires an active transaction ({@code MANDATORY}).
      *
+     * <p>Lock order of every writer: customer -&gt; contact -&gt; email_message. The share lock is held until the end of
+     * the caller's whole transaction (for the {@code email.sent} consumer: the whole {@code onEmailEvent}, including
+     * the EML build and the S3 put), so a concurrent anonymisation waits that long.
+     *
      * @return {@code true} when the customer is live and locked; {@code false} when missing, of another tenant or
      *         anonymised (the caller must then not link anything to it)
      */

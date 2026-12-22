@@ -168,7 +168,7 @@ class EmailMessageIngestionIntegrationTest {
         poller = new EmailPollingServiceImpl(tenantService, repository, routing, publisher,
                 encryption, storage, JsonMappers.legacy(),
                 mock(EmailFollowUpJoiner.class), com.contactcenter.support.NoOpLockProvider.executor());
-        creator = new EmailContactCreator(contactService, customerService, repository, rabbit, emlService);
+        creator = new EmailContactCreator(contactService, customerService, repository, rabbit, emlService, storage);
         sender = new EmailSendServiceImpl(repository, publisher, tenantService, encryption,
                 mock(EmailTemplateService.class), mock(TemplateVariableResolver.class), storage, JsonMappers.legacy(), customerService);
     }

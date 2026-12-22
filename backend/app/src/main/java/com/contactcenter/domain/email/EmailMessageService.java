@@ -31,6 +31,12 @@ public interface EmailMessageService {
     Optional<EmailMessage> findById(UUID messageId);
 
     /**
+     * Pobiera wiadomość po pełnym kluczu {@code (message_id, message_at)} (partition pruning do jednej partycji).
+     * Używane do odtworzenia wyniku wysyłki przy powtórzonym {@code Idempotency-Key} (BE-391).
+     */
+    Optional<EmailMessage> findById(UUID messageId, java.time.Instant messageAt);
+
+    /**
      * Pobiera historię wiadomości dla kontaktu (paginacja).
      *
      * @param contactId UUID kontaktu

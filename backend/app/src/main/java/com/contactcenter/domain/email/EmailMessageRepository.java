@@ -338,6 +338,70 @@ class EmailMessageRepository extends TenantAwareRepository {
         return updated == 1;
     }
 
+    /** What {@link #anonymizeUnlinked} removed from the row: the S3 objects that still have to be deleted. */
+    record AnonymizedContent(String attachmentsJson, String emlS3Key) {}
+
+    /**
+     * Anonymises ONE message that no contact owns (BE-392): the message of an ad hoc e-mail whose customer was
+     * anonymised between the send and the {@code email.sent} event, so {@code anonymize_customer} (which finds
+     * messages through the customer's contacts) never saw it.
+     *
+     * <p>Same result as the {@code EMAIL_MESSAGE} step of {@code anonymize_customer} (V146): addresses, cc/bcc, subject,
+     * HTML and text body, attachments list and {@code eml_s3_key} are replaced; {@code message_id_header} (the IMAP
+     * dedup key) stays. Idempotent: the row is touched only while something is left to anonymise, so a repeated call
+     * returns empty and changes nothing. Only a row with {@code contact_id IS NULL} qualifies: a message that belongs to
+     * a contact is the business of {@code anonymize_customer}. Full key {@code (message_id, message_at)} and
+     * {@code tenant_id}: no other message can be touched.
+     *
+     * @return the S3 keys the row pointed at (to delete after commit), empty when nothing was left to anonymise
+     */
+    @Transactional
+    public Optional<AnonymizedContent> anonymizeUnlinked(UUID messageId, Instant messageAt, UUID tenantId) {
+        assertSameTenant(tenantId, messageId);
+        setTenantContextInDb();
+        requireStorableMessageAt(messageAt);
+        List<?> rows = em.createNativeQuery("""
+                WITH old AS (
+                    SELECT message_id, message_at, CAST(attachments AS text) AS attachments_json, eml_s3_key
+                      FROM email_message
+                     WHERE tenant_id  = CAST(:tenantId AS uuid)
+                       AND message_id = CAST(:messageId AS uuid)
+                       AND message_at = CAST(:messageAt AS timestamptz)
+                       AND contact_id IS NULL
+                       AND (from_address IS DISTINCT FROM 'anonymized@example.com'
+                            OR to_address IS DISTINCT FROM 'anonymized@example.com'
+                            OR cc_address IS NOT NULL OR bcc_address IS NOT NULL
+                            OR subject IS DISTINCT FROM '[ANONYMIZED]' OR body_html IS NOT NULL
+                            OR body_text IS DISTINCT FROM '[Dane osobowe usuniete zgodnie z RODO Art. 17]'
+                            OR attachments IS DISTINCT FROM CAST('[]' AS jsonb) OR eml_s3_key IS NOT NULL)
+                       FOR UPDATE
+                )
+                UPDATE email_message m SET
+                    from_address = 'anonymized@example.com',
+                    to_address   = 'anonymized@example.com',
+                    cc_address   = NULL,
+                    bcc_address  = NULL,
+                    subject      = '[ANONYMIZED]',
+                    body_html    = NULL,
+                    body_text    = '[Dane osobowe usuniete zgodnie z RODO Art. 17]',
+                    attachments  = CAST('[]' AS jsonb),
+                    eml_s3_key   = NULL
+                  FROM old
+                 WHERE m.tenant_id = CAST(:tenantId AS uuid)
+                   AND m.message_id = old.message_id AND m.message_at = old.message_at
+                RETURNING old.attachments_json, old.eml_s3_key
+                """)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("messageId", messageId.toString())
+                .setParameter("messageAt", messageAt)
+                .getResultList();
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        Object[] row = (Object[]) rows.get(0);
+        return Optional.of(new AnonymizedContent((String) row[0], (String) row[1]));
+    }
+
     /** Distinct non-null EML keys of the contact's messages (retention cleanup). */
     @Transactional(readOnly = true)
     public List<String> findEmlKeysByContactId(UUID tenantId, UUID contactId) {

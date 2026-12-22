@@ -50,10 +50,10 @@ Legenda: ✅ ukończone · 🔧 w toku · ⬜ nie rozpoczęte · 🚫 N/A (zamkn
 | EPIC-35 | Konfiguracja voicebota per tenant (tylko tickety DB) | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony (DB-108 → V156, DB-109 → V157) |
 | EPIC-36 | Mobilna aplikacja agenta (tylko tickety DB) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony (DB-124 → V161) |
-| Bez epiku | Bez epiku (tematy poza numerowanymi epikami) | 23 | 0 | 0 | 0 | 23 | ✅ Zakończony |
-| **RAZEM** | | **96** | **0** | **15** | **3** | **114** | |
+| Bez epiku | Bez epiku (tematy poza numerowanymi epikami; DB-130 ⬜ 2026-12-22) | 23 | 0 | 1 | 0 | 24 | 🔧 W toku |
+| **RAZEM** | | **96** | **0** | **16** | **3** | **115** | |
 
-Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) ma dwa tickety DB: DB-088 (założony 2026-10-31 z BE-157 — indeks częściowy pod `findActiveContactsForAgent`, ⬜ backlog bramkowany wolumenem) i DB-089 (2026-11-04, ✅ — kolumna `app_user.status_changed_at` pod BE-153; migracja V144); następny wolny: DB-090. BE-155 (tura 2026-10-28) zakończony BEZ migracji. EPIC-33 (skalowanie poziome, założony 2026-11-04, tura 67) ma cztery tickety DB: DB-090 (P0, tabela `shedlock`), DB-091 (P1), DB-092 i DB-093 (P2); DB-094 i DB-095 (tura 68, 2026-11-04, bugfix `fix/email-thread-preview-eml`, bez epiku, oba ✅ — V145 `email_message.eml_s3_key` i V146 funkcje RODO); następny wolny: DB-096. Tura 73 (2026-11-07): nowy DB-098 (EPIC-32 jako backlog, domena ETL/DW z EPIC-10 — indeksy wyrażeniowe `COALESCE(updated_at, created_at)` pod CDC/lag ETL; wynik CR BE-212, ⬜, bramkowany wolumenem); następny wolny: DB-099. Tura 74 (2026-11-08): bez nowych ticketów DB; DB-098 podniesiony do Should Have (zależność od BE-213 ✅ — każdy batch CDC to osobny skan z top-N sortem); następny wolny: DB-099. Tura 77 (2026-11-13): DB-090 ✅ (V149) i nowy DB-099 ✅ (V150, EPIC-32 jako backlog). Tura 78 (2026-11-14): nowy DB-100 ✅ (EPIC-33; V151 `campaign_contact.dialing_agent_id` + dwa indeksy częściowe, pod BE-173 ✅; numer nadany i zamknięty w tej samej turze); następny wolny: DB-101. Tura 82 (2026-11-26): nowy DB-102 ✅ (EPIC-33; V152 `refresh_token.session_id` pod BE-249 ✅; numer nadany i zamknięty w tej samej turze; DB-101 NIE został użyty — zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253/BE-237, które odwołują się do „DB-101 (do nadania)”); następny wolny: DB-103 (V153 wolna; DB-101 nadal do nadania przy pierwszej potrzebie migracji). Tura 83 (2026-11-28): nowy DB-103 ✅ (EPIC-33; V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅; numer nadany i zamknięty w tej samej turze) i nowy DB-104 ⬜ (zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje; zależy od DB-103 ✅); DB-101 nadal niewykorzystany (warunkowo dla BE-247/BE-251/BE-253/BE-237); następny wolny: DB-105 (V154 wolna). Poprawka po turze 83, BE-237 (2026-12-03): nowy DB-105 ✅ (EPIC-33; V154 `scheduled_callback_failed_status` — DROP + ADD `chk_scheduled_callback_status` z `FAILED`, `SET LOCAL lock_timeout = '10s'`; zrealizowany razem z BE-237 ✅; numer nadany i zamknięty w tej samej turze); DB-101 okazał się NIEPOTRZEBNY dla BE-237 (rezerwacja agenta przy callbacku zrealizowana predykatem na istniejącym `scheduled_callback.updated_at`, bez nowej tabeli/kolumny) — nie jest zamykany, zostaje do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253); DB-104 przesunięty na kolejną wolną migrację (V155); następny wolny: DB-106 (V155 wolna). EPIC-35 (2026-12-09, konfiguracja voicebota per tenant): nowe DB-108 ⬜ (`tenant.ai_agents_enabled`) i DB-109 ⬜ (tabela `tenant_voicebot_config`); V155 jest już zajęta przez `social_integration_webhook_secrets`, więc numery migracji nadać w dniu realizacji (najbliższa wolna po V155; DB-104/DB-106/DB-107 też planują migracje); następny wolny: DB-110. Dopisek (2026-12-14): migracje V158, V159 (BE-345) i V160 (BE-346) w ramach EPIC-35 wprowadzone w ticketach BE bez osobnych ticketów DB; następny wolny numer ticketu nadal DB-110.
+Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) ma dwa tickety DB: DB-088 (założony 2026-10-31 z BE-157 — indeks częściowy pod `findActiveContactsForAgent`, ⬜ backlog bramkowany wolumenem) i DB-089 (2026-11-04, ✅ — kolumna `app_user.status_changed_at` pod BE-153; migracja V144); następny wolny: DB-090. BE-155 (tura 2026-10-28) zakończony BEZ migracji. EPIC-33 (skalowanie poziome, założony 2026-11-04, tura 67) ma cztery tickety DB: DB-090 (P0, tabela `shedlock`), DB-091 (P1), DB-092 i DB-093 (P2); DB-094 i DB-095 (tura 68, 2026-11-04, bugfix `fix/email-thread-preview-eml`, bez epiku, oba ✅ — V145 `email_message.eml_s3_key` i V146 funkcje RODO); następny wolny: DB-096. Tura 73 (2026-11-07): nowy DB-098 (EPIC-32 jako backlog, domena ETL/DW z EPIC-10 — indeksy wyrażeniowe `COALESCE(updated_at, created_at)` pod CDC/lag ETL; wynik CR BE-212, ⬜, bramkowany wolumenem); następny wolny: DB-099. Tura 74 (2026-11-08): bez nowych ticketów DB; DB-098 podniesiony do Should Have (zależność od BE-213 ✅ — każdy batch CDC to osobny skan z top-N sortem); następny wolny: DB-099. Tura 77 (2026-11-13): DB-090 ✅ (V149) i nowy DB-099 ✅ (V150, EPIC-32 jako backlog). Tura 78 (2026-11-14): nowy DB-100 ✅ (EPIC-33; V151 `campaign_contact.dialing_agent_id` + dwa indeksy częściowe, pod BE-173 ✅; numer nadany i zamknięty w tej samej turze); następny wolny: DB-101. Tura 82 (2026-11-26): nowy DB-102 ✅ (EPIC-33; V152 `refresh_token.session_id` pod BE-249 ✅; numer nadany i zamknięty w tej samej turze; DB-101 NIE został użyty — zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253/BE-237, które odwołują się do „DB-101 (do nadania)”); następny wolny: DB-103 (V153 wolna; DB-101 nadal do nadania przy pierwszej potrzebie migracji). Tura 83 (2026-11-28): nowy DB-103 ✅ (EPIC-33; V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅; numer nadany i zamknięty w tej samej turze) i nowy DB-104 ⬜ (zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje; zależy od DB-103 ✅); DB-101 nadal niewykorzystany (warunkowo dla BE-247/BE-251/BE-253/BE-237); następny wolny: DB-105 (V154 wolna). Poprawka po turze 83, BE-237 (2026-12-03): nowy DB-105 ✅ (EPIC-33; V154 `scheduled_callback_failed_status` — DROP + ADD `chk_scheduled_callback_status` z `FAILED`, `SET LOCAL lock_timeout = '10s'`; zrealizowany razem z BE-237 ✅; numer nadany i zamknięty w tej samej turze); DB-101 okazał się NIEPOTRZEBNY dla BE-237 (rezerwacja agenta przy callbacku zrealizowana predykatem na istniejącym `scheduled_callback.updated_at`, bez nowej tabeli/kolumny) — nie jest zamykany, zostaje do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253); DB-104 przesunięty na kolejną wolną migrację (V155); następny wolny: DB-106 (V155 wolna). EPIC-35 (2026-12-09, konfiguracja voicebota per tenant): nowe DB-108 ⬜ (`tenant.ai_agents_enabled`) i DB-109 ⬜ (tabela `tenant_voicebot_config`); V155 jest już zajęta przez `social_integration_webhook_secrets`, więc numery migracji nadać w dniu realizacji (najbliższa wolna po V155; DB-104/DB-106/DB-107 też planują migracje); następny wolny: DB-110. Dopisek (2026-12-14): migracje V158, V159 (BE-345) i V160 (BE-346) w ramach EPIC-35 wprowadzone w ticketach BE bez osobnych ticketów DB; następny wolny numer ticketu nadal DB-110. Dopisek (2026-12-22): migracja V169 (BE-391, tabela `idempotency_key`) wprowadzona w tickecie BE bez osobnego ticketu DB; V168 pozostaje zarezerwowana pod DB-129.
 
 ### Otwarte tickety (⬜ / 🔧) wg EPIC
 
@@ -97,6 +97,10 @@ Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-
 
 - DB-094 – Kolumna `email_message.eml_s3_key`: klucz S3 archiwum EML per wiadomość (follow-upy e-mail) – ✅ (2026-11-04, tura 68; V145)
 - DB-095 – Funkcje RODO `anonymize_customer` / `export_customer_data` obejmują `email_message.eml_s3_key` (art. 17 / art. 15) – ✅ (2026-11-04, tura 68; V146)
+
+**Bez epiku – RODO**
+
+- DB-130 – RODO: `anonymize_customer` blokuje wiersz klienta na początku (wyścig z `email.sent`, BE-392) – ⬜ (2026-12-22)
 
 ---
 
@@ -5181,7 +5185,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 ## Bez epiku – tematy poza numerowanymi epikami
 
-**Ukończone 21/21** — status epiku: ✅ Zakończony
+**Ukończone 23/24** (⬜ nie rozpoczęte: 1 — DB-130, założony 2026-12-22; wcześniejszy zapis „21/21” był nieaktualny względem tabeli indeksu) — status epiku: 🔧 W toku
 
 ### Temat: Fundament i infrastruktura bazy (DB-001 – DB-004)
 
@@ -5796,6 +5800,36 @@ Rodzic `contact` po V093 też bez redundancji prefiksowej.
 
 **Notatka wykonania (2026-12-16):** migracja V161 zastosowana razem z BE-347 (jedno wydanie). Wszystkie kryteria akceptacji spełnione. Po wdrożeniu rolling: stare instancje wstawiają wiersze z `FALSE` (wartość domyślna) — patrz uwagi do wydania w BE-347. Następny wolny numer migracji: V162; następny wolny DB: DB-129.
 **Zależności po realizacji:** `Zależy od` brak; `Blokuje` BE-347 ✅ (zrobione).
+
+---
+
+### DB-130 – RODO: `anonymize_customer` blokuje wiersz klienta na początku (wyścig z `email.sent`, BE-392)
+
+**Typ:** Bug (RODO)
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** BE-392 ✅
+**Status:** ⬜ Nie rozpoczęte (założony 2026-12-22 z „Otwarte” w BE-392; decyzja właściciela)
+**Blokuje:** brak; powiązane: BE-392 ✅, BE-127, DB-129 (V168 zarezerwowana pod DB-129)
+**Epic:** Bez epiku (RODO)
+**Wykonawca:** `db-schema-architect` (część konsumenta: `backend-dev-expert`)
+
+**Opis:** W V162 `anonymize_customer` aktualizuje wiersz `customer` dopiero na końcu, po zablokowaniu kontaktów (`FOR UPDATE` na kontaktach tematu) i zebraniu wiadomości. Konsument `email.sent` (`EmailContactCreator`, BE-392), który sprawdza „klient istnieje”, może w tym oknie zobaczyć klienta jako żywego, zapisać kontakt i powiązać z nim wiadomość już po tym, jak funkcja zebrała dane do anonimizacji: dane osobowe wiadomości i kontaktu zostają (art. 17). `SELECT ... FOR SHARE` na `customer` po stronie konsumenta samo w sobie nie wystarcza, bo funkcja nie blokuje wiersza klienta na początku.
+
+**Naprawa:**
+1. Nowa migracja (numer nadany w dniu realizacji, sprawdzić tuż przed startem żywą bazę i wszystkie gałęzie; NIE V168, zarezerwowana pod DB-129; V169 zajęta przez BE-391) redefiniuje `anonymize_customer` (najnowsza definicja z V162, bez zmiany zachowania poza kolejnością blokad) tak, by na początku wykonywała `SELECT ... FROM customer WHERE ... FOR UPDATE` na wierszu klienta, przed zebraniem kontaktów i wiadomości.
+2. Konsument `email.sent` robi `SELECT ... FOR SHARE` na wierszu `customer` przed połączeniem kontaktu z klientem i ponownie sprawdza `is_deleted`; zablokowany do końca anonimizacji widzi klienta jako zanonimizowanego i idzie ścieżką BE-392.
+
+**Kryteria akceptacji:**
+- [ ] Test współbieżny (real DB, rola bez `BYPASSRLS`): `anonymize_customer` i konsument `email.sent` uruchomione równolegle dla tego samego klienta, w obu kolejnościach dojścia do blokady; w żadnym przebiegu nie zostaje wiadomość ani kontakt z jawnymi danymi osobowymi
+- [ ] Brak zmiany wyniku dla pozostałych ścieżek anonimizacji (testy istniejące `anonymize_customer`, w tym BE-314, BE-374, BE-392, zielone bez modyfikacji; licznik i tryb dry-run bez zmian)
+- [ ] Zastosowane migracje (V162 i inne) nie edytowane; łańcuch Flyway przechodzi na świeżej bazie
+- [ ] Brak zakleszczenia: kolejność blokad (klient przed kontaktami) opisana w migracji i sprawdzona testem
+
+**Testy:** Testcontainers (współbieżność), `mvn verify -pl app`.
+
+**Definicja ukończenia (DoD):** migracja + zmiana konsumenta + testy, code review (`CR-DATABASE.md`), dokumentacja `documentation/tech/06-database.md` zaktualizowana.
+**Zależności:** `Zależy od` BE-392 ✅; `Blokuje` brak.
 
 ---
 

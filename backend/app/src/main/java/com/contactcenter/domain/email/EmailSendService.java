@@ -110,6 +110,17 @@ public interface EmailSendService {
     EmailMessage sendNewToCustomer(UUID tenantId, UUID customerId, String toAddress, String subject, String bodyText,
                                    UUID agentId, List<EmailReplyRequest.PendingAttachment> attachments);
 
+    /**
+     * Failure AFTER the SMTP server accepted the message (saving the row, publishing {@code email.sent}; BE-391): the
+     * e-mail has left, so the request must never be repeated automatically. The original failure is the cause; the HTTP
+     * mapping is that of {@link EmailSendException} (500), as before for these rare failures of the second half.
+     */
+    class EmailPostSendFailureException extends EmailSendException {
+        public EmailPostSendFailureException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     /** Wyjątek wysyłki email przez SMTP. */
     class EmailSendException extends RuntimeException {
         public EmailSendException(String message) {

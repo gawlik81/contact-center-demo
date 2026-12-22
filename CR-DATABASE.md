@@ -1256,3 +1256,29 @@ _None identified._ Diffed against V012/V122/V123: 8 policies, names, commands (S
 
 ### Summary
 ⭐⭐⭐⭐½ (4.5/5) — correct, minimal, safe migration; only the verification block could be stricter.
+
+---
+
+## Review: V169__create_idempotency_key.sql (BE-391) — 2026-12-22
+
+### 🐛 Bugs / Critical Issues
+_None identified._ PK `(tenant_id, user_id, operation, idempotency_key)` is what makes the reservation race-free; `ON CONFLICT` target matches it; CHECK on `state` matches the Java enum.
+
+### ⚠️ Security Concerns
+_None identified._ RLS ENABLE + FORCE, policy with `NULLIF(current_setting('app.current_tenant_id', TRUE), '')::uuid` in USING and WITH CHECK (consistent with V167, correct GUC name). FKs to `tenant` and `app_user` with ON DELETE CASCADE (rows are ephemeral, no PII: hash + ids). `idempotency_key` is client-controlled but only ever bound as a parameter.
+
+### 🏗️ Architecture / Pattern Violations
+- **V169:22-35 (L)** Project convention asks for `is_deleted` on every table; absent here. Justified (hard-deleted, TTL'd, purge job), but the header comment does not say it is a deliberate deviation. Add one line. `(tenant_id, pk)` composite index is satisfied by the PK prefix.
+- File name/number OK (V168 left for DB-129), no edit of applied migrations, GRANT pattern same as V158.
+
+### 🔧 Improvements & Suggestions
+- **V169:38** Index `(tenant_id, expires_at)` serves the per-tenant purge; no predicate, so no immutability problem. Fine.
+- No `CHECK (response_ref IS NOT NULL)` for COMPLETED, and `response_ref` is NULLed on takeover only in the upsert; acceptable.
+- `updated_at` has no trigger; the code sets it explicitly in every UPDATE (verified in `transition` and `RESERVE_SQL`). Document that raw SQL must do the same since `updated_at` drives the stale-IN_PROGRESS check.
+
+### ✅ Positive Observations
+- Reuse of expired rows inside the upsert (`WHERE k.expires_at <= NOW()`) avoids a purge-vs-insert race entirely.
+- Comments on table/columns state the no-PII contract.
+
+### Summary
+⭐⭐⭐⭐⭐ (5/5) — correct, minimal and RLS-safe schema; only a documentation nit.

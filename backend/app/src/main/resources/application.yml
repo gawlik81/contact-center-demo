@@ -265,6 +265,21 @@ auth:
     grace-days: ${AUTH_REFRESH_TOKEN_CLEANUP_GRACE_DAYS:7}
 
 # =============================================================================
+# Klucze idempotentności (BE-391, nagłówek Idempotency-Key; tabela idempotency_key, IdempotencyService)
+# =============================================================================
+idempotency:
+  # Jak długo klucz chroni przed ponowną wysyłką; po upływie wiersz jest ignorowany i sprzątany przez job.
+  ttl: ${IDEMPOTENCY_TTL:PT24H}
+  # Ile drugie żądanie z tym samym kluczem czeka na pierwsze (równoległe), zanim dostanie 409 REQUEST_IN_PROGRESS.
+  in-progress-wait: ${IDEMPOTENCY_IN_PROGRESS_WAIT:PT5S}
+  # INWARIANT: stale-after MUSI być większe niż najdłuższa możliwa wysyłka SMTP (timeouty SMTP + zapas), inaczej
+  # powtórka dostanie OUTCOME_UNKNOWN, gdy pierwsze żądanie jeszcze trwa (bezpiecznie, ale fałszywy alarm).
+  # IN_PROGRESS starsze niż to = instancja prawdopodobnie padła w trakcie wysyłki: wynik nieznany (409 OUTCOME_UNKNOWN).
+  stale-after: ${IDEMPOTENCY_STALE_AFTER:PT5M}
+  poll-interval: ${IDEMPOTENCY_POLL_INTERVAL:PT0.1S}
+  purge-cron: ${IDEMPOTENCY_PURGE_CRON:0 15 3 * * *}
+
+# =============================================================================
 # Super Admin – bootstrap globalnego administratora platformy przy starcie
 # (SuperAdminBootstrapRunner, refaktor ról SUPER_ADMIN/ADMIN/SUPERVISOR/AGENT)
 # Uruchamiany we wszystkich profilach. W dev: fallback gdy zmienne puste.

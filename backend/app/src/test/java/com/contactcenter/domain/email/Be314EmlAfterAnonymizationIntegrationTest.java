@@ -112,7 +112,7 @@ class Be314EmlAfterAnonymizationIntegrationTest {
         });
         afterRecordingUrlWrite = () -> { };
         creator = new EmailContactCreator(contactService, mock(CustomerService.class), repository,
-                mock(RabbitTemplate.class), eml);
+                mock(RabbitTemplate.class), eml, mock(EmailAttachmentStorageService.class));
     }
 
     @AfterEach

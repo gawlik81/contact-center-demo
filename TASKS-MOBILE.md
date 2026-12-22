@@ -469,8 +469,9 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-008, BE-368, BE-370 ✅, BE-391
+**Zależy od:** MOB-008, BE-368, BE-370 ✅, BE-391 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Powiązane:** BE-401 (limity czasu SMTP; Should Have, przed MOB-017)
 **Blokuje:** MOB-019
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W6

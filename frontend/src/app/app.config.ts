@@ -2,6 +2,7 @@ import {
   APP_INITIALIZER,
   ApplicationConfig,
   ErrorHandler,
+  provideAppInitializer,
   inject,
   Injector,
   provideBrowserGlobalErrorListeners,
@@ -23,6 +24,7 @@ import { RELOAD_BLOCKERS } from './core/services/app-update.service';
 import { AppErrorHandler } from './core/app-error-handler';
 import { TranslocoHttpLoader } from './core/transloco-http-loader';
 import { SoftphoneService } from './features/agent/services/softphone.service';
+import { ThemeService } from './core/services/theme.service';
 import { LanguageService } from './core/services/language.service';
 import { environment } from '../environments/environment';
 
@@ -54,6 +56,10 @@ export const appConfig: ApplicationConfig = {
         prodMode: environment.production,
       },
       loader: TranslocoHttpLoader,
+    }),
+    // Apply the stored theme on every route, including /auth/* where no navbar injects it.
+    provideAppInitializer(() => {
+      inject(ThemeService);
     }),
     {
       provide: APP_INITIALIZER,

@@ -232,39 +232,118 @@ describe('SidenavComponent nested AI configuration group (FE-192)', () => {
     el.remove();
   });
 
-  it('collapsed rail: clicking a group expands the rail and opens its submenu', async () => {
+  const flyout = (el: HTMLElement): HTMLElement | null => el.querySelector('.sidenav-flyout');
+
+  it('collapsed rail: clicking a group opens a flyout and keeps the rail collapsed', async () => {
     const { fixture, el } = await setup('ADMIN', '/supervisor/dashboard', true);
     const nav = fixture.componentInstance;
     expect(nav.isCollapsed()).toBe(true);
-    expect(el.querySelector('.sidenav__submenu')).toBeNull();
-    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('false');
-    button(el, 'Konfiguracja')?.click();
+    expect(flyout(el)).toBeNull();
+    const group = button(el, 'Konfiguracja') as HTMLButtonElement;
+    expect(group.getAttribute('aria-expanded')).toBe('false');
+    expect(group.getAttribute('aria-haspopup')).toBe('true');
+    expect(group.hasAttribute('title')).toBe(false);
+    group.click();
     fixture.detectChanges();
-    expect(nav.isCollapsed()).toBe(false);
-    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('true');
-    expect(el.querySelector('a[href="/supervisor/settings/email-templates"]')).not.toBeNull();
+    expect(nav.isCollapsed()).toBe(true);
+    const fly = flyout(el) as HTMLElement;
+    expect(fly).not.toBeNull();
+    expect(fly.querySelector('a[href="/supervisor/settings/email-templates"]')).not.toBeNull();
+    expect(fly.querySelector('.sidenav-flyout__title')?.textContent).toContain('Konfiguracja');
+    expect(group.getAttribute('aria-expanded')).toBe('true');
+    expect(group.getAttribute('aria-controls')).toBe(fly.id);
+    // a second click on a click-opened flyout closes it
+    group.click();
+    fixture.detectChanges();
+    expect(flyout(el)).toBeNull();
+    expect(nav.isCollapsed()).toBe(true);
   });
 
-  it('collapsed rail: ArrowRight on a group expands the rail and opens it', async () => {
+  it('collapsed rail: ArrowRight opens the flyout and focuses its first item', async () => {
     const { fixture, el } = await setup('ADMIN', '/supervisor/dashboard', true);
+    document.body.appendChild(el);
     const group = button(el, 'Konfiguracja') as HTMLButtonElement;
+    group.focus();
     group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     fixture.detectChanges();
-    expect(fixture.componentInstance.isCollapsed()).toBe(false);
-    expect(el.querySelector('a[href="/supervisor/settings/email-templates"]')).not.toBeNull();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.isCollapsed()).toBe(true);
+    const fly = flyout(el) as HTMLElement;
+    expect(fly).not.toBeNull();
+    expect(document.activeElement).toBe(fly.querySelector('a'));
+    el.remove();
   });
 
-  it('collapsed rail: a group holding the active route is reopened even if collapsed by hand', async () => {
-    const { fixture, el } = await setup('ADMIN', '/supervisor/settings/email-templates');
+  it('collapsed rail: Escape closes the flyout and focuses the group button', async () => {
+    const { fixture, el } = await setup('ADMIN', '/supervisor/dashboard', true);
+    document.body.appendChild(el);
+    const group = button(el, 'Konfiguracja') as HTMLButtonElement;
+    group.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const first = (flyout(el) as HTMLElement).querySelector<HTMLElement>('a') as HTMLElement;
+    first.focus();
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(flyout(el)).toBeNull();
+    expect(document.activeElement).toBe(group);
+    el.remove();
+  });
+
+  it('collapsed rail: nested group expands inline inside the flyout', async () => {
+    const { fixture, el } = await setup('ADMIN', '/supervisor/dashboard', true);
     button(el, 'Konfiguracja')?.click();
     fixture.detectChanges();
-    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('false');
-    fixture.componentInstance.toggleCollapsed();
+    const fly = flyout(el) as HTMLElement;
+    expect(fly.querySelector('a[href$="/ai-config/voicebot"]')).toBeNull();
+    fly.querySelector<HTMLButtonElement>('button[aria-label="Konfiguracja AI"]')?.click();
     fixture.detectChanges();
+    expect(fly.querySelector('a[href$="/ai-config/voicebot"]')).not.toBeNull();
+  });
+
+  it('collapsed rail: hover opens after the intent delay, leaving closes after the grace period', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, el } = await setup('ADMIN', '/supervisor/dashboard', true);
+      const group = button(el, 'Konfiguracja') as HTMLButtonElement;
+      group.dispatchEvent(new MouseEvent('mouseenter'));
+      vi.advanceTimersByTime(50);
+      fixture.detectChanges();
+      expect(flyout(el)).toBeNull();
+      vi.advanceTimersByTime(100);
+      fixture.detectChanges();
+      expect(flyout(el)).not.toBeNull();
+      group.dispatchEvent(new MouseEvent('mouseleave'));
+      vi.advanceTimersByTime(100);
+      fixture.detectChanges();
+      expect(flyout(el)).not.toBeNull();
+      // pointer reaching the flyout cancels the pending close
+      (flyout(el) as HTMLElement).dispatchEvent(new MouseEvent('mouseenter'));
+      vi.advanceTimersByTime(400);
+      fixture.detectChanges();
+      expect(flyout(el)).not.toBeNull();
+      (flyout(el) as HTMLElement).dispatchEvent(new MouseEvent('mouseleave'));
+      vi.advanceTimersByTime(300);
+      fixture.detectChanges();
+      expect(flyout(el)).toBeNull();
+      expect(fixture.componentInstance.isCollapsed()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('collapsed rail: clicking outside closes the flyout; following a link closes it too', async () => {
+    const { fixture, el } = await setup('ADMIN', '/supervisor/dashboard', true);
     button(el, 'Konfiguracja')?.click();
     fixture.detectChanges();
-    expect(fixture.componentInstance.isCollapsed()).toBe(false);
-    expect(button(el, 'Konfiguracja')?.getAttribute('aria-expanded')).toBe('true');
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    fixture.detectChanges();
+    expect(flyout(el)).toBeNull();
+    button(el, 'Konfiguracja')?.click();
+    fixture.detectChanges();
+    (flyout(el) as HTMLElement).querySelector<HTMLElement>('a')?.click();
+    fixture.detectChanges();
+    expect(flyout(el)).toBeNull();
   });
 
   it('expanded rail: clicking an open group closes it and keeps the rail expanded', async () => {

@@ -3,6 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <title>KMNContactCenter</title>
+    <script>
+      // Apply the saved theme before first paint (mirrors ThemeService) to avoid a flash.
+      try {
+        var m = localStorage.getItem('kmn-theme');
+        if (m !== 'light' && m !== 'dark') m = 'auto';
+        document.documentElement.dataset.theme =
+          m === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : m;
+      } catch (e) {}
+    </script>
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#faf8f5" media="(prefers-color-scheme: light)" />

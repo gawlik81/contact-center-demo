@@ -98,6 +98,10 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.frontend
+      args:
+        # Set by the caller, e.g. APP_VERSION=$(git describe --tags --always --dirty)
+        APP_VERSION: ${APP_VERSION:-unknown}
+        APP_BRANCH: ${APP_BRANCH:-unknown}
     image: cc-frontend:local
     container_name: cc-frontend
     restart: unless-stopped

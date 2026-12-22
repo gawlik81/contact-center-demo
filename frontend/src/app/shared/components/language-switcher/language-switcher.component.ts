@@ -12,7 +12,7 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { LanguageService } from '../../../core/services/language.service';
 import { SUPPORTED_LANGUAGES, SupportedLanguage } from '../../../core/models/language.model';
 
-const LANGUAGE_FLAGS: Record<SupportedLanguage, string> = {
+export const LANGUAGE_FLAGS: Record<SupportedLanguage, string> = {
   pl: '🇵🇱',
   en: '🇬🇧',
   de: '🇩🇪',

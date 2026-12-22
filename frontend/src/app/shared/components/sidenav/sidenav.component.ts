@@ -1,15 +1,20 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   effect,
+  ElementRef,
+  HostListener,
   inject,
+  Injector,
   input,
   OnInit,
   output,
   PLATFORM_ID,
   signal,
+  viewChild,
 } from '@angular/core';
 import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -285,6 +290,22 @@ const ALERT_BADGE_ROUTE = '/admin/dashboard';
  */
 const RETENTION_BADGE_ROUTE = '/supervisor/settings';
 
+/** Viewport width from which the sidenav is a static column (icon rail possible). Mirrors bp xl. */
+const DESKTOP_QUERY = '(min-width: 1280px)';
+
+/** Hover intent before a flyout opens, and grace period so the pointer can cross the gap. */
+const FLYOUT_OPEN_DELAY_MS = 120;
+const FLYOUT_CLOSE_DELAY_MS = 250;
+
+/** DOM id of the collapsed-rail flyout – referenced by the trigger's aria-controls. */
+const FLYOUT_ID = 'sidenav-flyout';
+
+interface FlyoutPosition {
+  top: number;
+  left: number;
+  maxHeight: number;
+}
+
 @Component({
   selector: 'cc-sidenav',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -299,6 +320,7 @@ export class SidenavComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly injector = inject(Injector);
 
   /** Exposed for the template – avoids duplicating the route string in the `@if` guard */
   protected readonly retentionBadgeRoute = RETENTION_BADGE_ROUTE;
@@ -314,6 +336,16 @@ export class SidenavComponent implements OnInit {
 
   /** Whether the sidenav is in icon-only collapsed mode (desktop only) */
   readonly isCollapsed = signal<boolean>(this._loadCollapsedState());
+
+  /**
+   * True while the viewport is wide enough for the static sidenav column. In the tablet/mobile
+   * drawer the stored collapsed preference is ignored: the drawer always shows labels.
+   * Without matchMedia (SSR, jsdom) we assume desktop.
+   */
+  private readonly isDesktop = signal<boolean>(this._initialDesktop());
+
+  /** Icon-only rail actually in effect: collapsed preference AND desktop layout. */
+  readonly isRail = computed(() => this.isCollapsed() && this.isDesktop());
 
   readonly navItems = computed<NavItem[]>(() => {
     const role: UserRole | null = this.auth.currentRole();
@@ -429,6 +461,7 @@ export class SidenavComponent implements OnInit {
   }
 
   onLinkClick(): void {
+    this.closeFlyout();
     // On mobile/tablet close after navigation
     this.closeRequest.emit();
   }
@@ -445,30 +478,230 @@ export class SidenavComponent implements OnInit {
    */
   private readonly manuallyCollapsed = signal<Set<string>>(new Set());
 
+  // ---- Collapsed-rail flyout ----
+
+  protected readonly flyoutId = FLYOUT_ID;
+
+  /** Group whose flyout is currently open (icon-only rail only). */
+  protected readonly flyoutItem = signal<NavItem | null>(null);
+  protected readonly flyoutPos = signal<FlyoutPosition>({ top: 0, left: 0, maxHeight: 0 });
+  private readonly flyoutEl = viewChild<ElementRef<HTMLElement>>('flyoutEl');
+  private flyoutTrigger: HTMLElement | null = null;
+  /** Opened by click/keyboard: a repeated click on the trigger closes it. Hover-opened ones stay. */
+  private flyoutPinned = false;
+  private openTimer: ReturnType<typeof setTimeout> | null = null;
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private readonly _timersCleanup = this.destroyRef.onDestroy(() => this.clearTimers());
+
+  private readonly _flyoutGuardEffect = effect(() => {
+    // Leaving the rail (expand / drawer layout) must never leave an orphaned flyout behind.
+    if (!this.isRail() && this.flyoutItem()) this.closeFlyout();
+  });
+
   /**
-   * Click/keyboard activation of a top-level group button. In icon-only mode the submenu is not
-   * rendered, so toggling would do nothing visible: expand the rail and force the group open
-   * instead. Focus stays on the group button (same element), so keyboard users keep their place.
+   * Click/keyboard activation of a top-level group button. In the icon rail it opens (or closes)
+   * the flyout and never changes the collapsed state; otherwise it toggles the inline submenu.
+   * `event.detail === 0` means keyboard (or programmatic) activation: focus moves into the flyout.
    */
-  protected onSectionActivate(item: NavItem): void {
-    if (this.isCollapsed()) {
-      this.toggleCollapsed();
-      this.openSection(item);
+  protected onSectionActivate(item: NavItem, event: Event): void {
+    if (!this.isRail()) {
+      this.toggleSection(item);
       return;
     }
-    this.toggleSection(item);
+    const trigger = event.currentTarget as HTMLElement;
+    if (this.flyoutItem()?.route === item.route && this.flyoutPinned) {
+      this.closeFlyout();
+      return;
+    }
+    const byKeyboard = (event as MouseEvent).detail === 0;
+    this.openFlyout(item, trigger, { pin: true, focusFirst: byKeyboard });
   }
 
-  private openSection(item: NavItem): void {
-    this.expandedSections.update((set) =>
-      set.has(item.route) ? set : new Set(set).add(item.route),
-    );
-    this.manuallyCollapsed.update((set) => {
-      if (!set.has(item.route)) return set;
-      const next = new Set(set);
-      next.delete(item.route);
-      return next;
+  protected onGroupPointerEnter(item: NavItem, event: Event): void {
+    if (!this.isRail()) return;
+    this.clearTimers();
+    if (this.flyoutItem()?.route === item.route) return;
+    const trigger = event.currentTarget as HTMLElement;
+    // Already browsing flyouts: switch at once instead of making the user wait again.
+    const delay = this.flyoutItem() ? 0 : FLYOUT_OPEN_DELAY_MS;
+    this.openTimer = setTimeout(() => {
+      this.openTimer = null;
+      this.openFlyout(item, trigger, { pin: false, focusFirst: false });
+    }, delay);
+  }
+
+  protected onFlyoutPointerEnter(): void {
+    this.clearTimers();
+  }
+
+  /** Mouse left the group icon or the flyout: close after a grace period (diagonal travel). */
+  protected scheduleFlyoutClose(): void {
+    if (this.openTimer) {
+      clearTimeout(this.openTimer);
+      this.openTimer = null;
+    }
+    if (!this.flyoutItem() || this.closeTimer) return;
+    this.closeTimer = setTimeout(() => {
+      this.closeTimer = null;
+      this.closeFlyout();
+    }, FLYOUT_CLOSE_DELAY_MS);
+  }
+
+  /** Group trigger keys specific to the rail; everything else bubbles to {@link onNavKeydown}. */
+  protected onGroupKeydown(item: NavItem, event: KeyboardEvent): void {
+    if (!this.isRail()) return;
+    const trigger = event.currentTarget as HTMLElement;
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.openFlyout(item, trigger, { pin: true, focusFirst: true });
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeFlyout();
+    }
+  }
+
+  private openFlyout(
+    item: NavItem,
+    trigger: HTMLElement,
+    opts: { pin: boolean; focusFirst: boolean },
+  ): void {
+    this.clearTimers();
+    this.flyoutTrigger = trigger;
+    this.flyoutPinned = opts.pin || (this.flyoutItem()?.route === item.route && this.flyoutPinned);
+    this.flyoutItem.set(item);
+    this.positionFlyout();
+    if (opts.focusFirst) {
+      afterNextRender(
+        () => this.flyoutEl()?.nativeElement.querySelector<HTMLElement>('a, button')?.focus(),
+        { injector: this.injector },
+      );
+    }
+  }
+
+  private closeFlyout(returnFocus = false): void {
+    this.clearTimers();
+    const trigger = this.flyoutTrigger;
+    this.flyoutItem.set(null);
+    this.flyoutTrigger = null;
+    this.flyoutPinned = false;
+    if (returnFocus) trigger?.focus();
+  }
+
+  private clearTimers(): void {
+    if (this.openTimer) clearTimeout(this.openTimer);
+    if (this.closeTimer) clearTimeout(this.closeTimer);
+    this.openTimer = this.closeTimer = null;
+  }
+
+  /** Fixed placement right of the rail, aligned with the trigger, clamped into the viewport. */
+  private positionFlyout(): void {
+    const trigger = this.flyoutTrigger;
+    if (!trigger || !isPlatformBrowser(this.platformId)) return;
+    const rect = trigger.getBoundingClientRect();
+    const rail = trigger.closest('.sidenav')?.getBoundingClientRect();
+    const margin = 8;
+    this.flyoutPos.set({
+      top: Math.max(margin, rect.top),
+      left: (rail?.right ?? rect.right) + 4,
+      maxHeight: window.innerHeight - margin * 2,
     });
+    afterNextRender(
+      () => {
+        const el = this.flyoutEl()?.nativeElement;
+        if (!el) return;
+        const h = el.getBoundingClientRect().height;
+        const top = Math.max(margin, Math.min(rect.top, window.innerHeight - margin - h));
+        if (top !== this.flyoutPos().top) this.flyoutPos.update((p) => ({ ...p, top }));
+      },
+      { injector: this.injector },
+    );
+  }
+
+  @HostListener('window:resize')
+  @HostListener('window:scroll')
+  protected onViewportChange(): void {
+    if (this.isPlatformBrowserReady()) this.isDesktop.set(this._initialDesktop());
+    if (this.flyoutItem()) this.positionFlyout();
+  }
+
+  /** Nav list scrolled (many items on a short screen): keep the flyout glued to its trigger. */
+  protected onNavScroll(): void {
+    if (this.flyoutItem()) this.positionFlyout();
+  }
+
+  @HostListener('document:pointerdown', ['$event'])
+  protected onDocumentPointerDown(event: Event): void {
+    if (!this.flyoutItem()) return;
+    const target = event.target as Node | null;
+    if (
+      target &&
+      (this.flyoutEl()?.nativeElement.contains(target) || this.flyoutTrigger?.contains(target))
+    ) {
+      return;
+    }
+    this.closeFlyout();
+  }
+
+  protected onFlyoutFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget as Node | null;
+    if (!next) return;
+    if (this.flyoutEl()?.nativeElement.contains(next) || this.flyoutTrigger?.contains(next)) return;
+    this.closeFlyout();
+  }
+
+  /** Keyboard inside the flyout: arrows move, ArrowLeft/Escape close (or step out of a nested group). */
+  protected onFlyoutKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    const root = this.flyoutEl()?.nativeElement;
+    if (!target || !root) return;
+    const focusables = Array.from(root.querySelectorAll<HTMLElement>('a, button'));
+    const idx = focusables.indexOf(target);
+    if (idx < 0) return;
+    const isGroup = target.hasAttribute('aria-expanded');
+    const expanded = target.getAttribute('aria-expanded') === 'true';
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        focusables[Math.min(idx + 1, focusables.length - 1)].focus();
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        focusables[Math.max(idx - 1, 0)].focus();
+        break;
+      case 'Home':
+        event.preventDefault();
+        focusables[0].focus();
+        break;
+      case 'End':
+        event.preventDefault();
+        focusables[focusables.length - 1].focus();
+        break;
+      case 'ArrowRight':
+        if (isGroup && !expanded) {
+          event.preventDefault();
+          target.click();
+        }
+        break;
+      case 'ArrowLeft': {
+        event.preventDefault();
+        if (isGroup && expanded) {
+          target.click();
+          break;
+        }
+        const parent = this.parentGroupButton(target);
+        if (parent) parent.focus();
+        else this.closeFlyout(true);
+        break;
+      }
+      case 'Escape':
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeFlyout(true);
+        break;
+    }
   }
 
   protected toggleSection(item: NavItem): void {
@@ -613,6 +846,11 @@ export class SidenavComponent implements OnInit {
         break;
       }
       case 'Escape': {
+        if (this.flyoutItem()) {
+          event.preventDefault();
+          this.closeFlyout(true);
+          break;
+        }
         const group = this.parentGroupButton(target);
         if (group) {
           event.preventDefault();
@@ -622,6 +860,17 @@ export class SidenavComponent implements OnInit {
         break;
       }
     }
+  }
+
+  private isPlatformBrowserReady(): boolean {
+    return isPlatformBrowser(this.platformId);
+  }
+
+  private _initialDesktop(): boolean {
+    if (!isPlatformBrowser(this.platformId) || typeof window.matchMedia !== 'function') {
+      return true;
+    }
+    return window.matchMedia(DESKTOP_QUERY).matches;
   }
 
   private _loadCollapsedState(): boolean {

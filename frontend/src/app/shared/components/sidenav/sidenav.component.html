@@ -11,9 +11,11 @@
   class="sidenav"
   [class.sidenav--open]="isOpen()"
   [class.sidenav--collapsed]="isCollapsed()"
+  [class.sidenav--rail]="isRail()"
   role="navigation"
   [attr.aria-label]="'nav.mainNav' | transloco"
   (keydown)="onNavKeydown($event)"
+  (scroll)="onNavScroll()"
 >
   <div class="sidenav__header">
     <span class="sidenav__title">{{ 'nav.menu' | transloco }}</span>
@@ -29,11 +31,22 @@
             class="sidenav__link sidenav__link--section"
             [class.sidenav__link--section-active]="isChildActive(item)"
             [attr.aria-label]="item.ariaLabel | transloco"
-            [attr.aria-expanded]="!isCollapsed() && isGroupOpen(item)"
-            [attr.aria-controls]="!isCollapsed() && isGroupOpen(item) ? submenuId(item.route) : null"
-            [attr.title]="isCollapsed() ? (item.label | transloco) : null"
-            [attr.data-tooltip]="isCollapsed() ? (item.label | transloco) : null"
-            (click)="onSectionActivate(item)"
+            [class.sidenav__link--flyout-open]="isRail() && flyoutItem()?.route === item.route"
+            [attr.aria-haspopup]="isRail() ? 'true' : null"
+            [attr.aria-expanded]="isRail() ? flyoutItem()?.route === item.route : isGroupOpen(item)"
+            [attr.aria-controls]="
+              isRail()
+                ? flyoutItem()?.route === item.route
+                  ? flyoutId
+                  : null
+                : isGroupOpen(item)
+                  ? submenuId(item.route)
+                  : null
+            "
+            (click)="onSectionActivate(item, $event)"
+            (keydown)="onGroupKeydown(item, $event)"
+            (mouseenter)="onGroupPointerEnter(item, $event)"
+            (mouseleave)="scheduleFlyoutClose()"
           >
             <svg class="sidenav__icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
               <path [attr.d]="item.svgPath" />
@@ -59,7 +72,7 @@
             </svg>
           </button>
 
-          @if (!isCollapsed() && isGroupOpen(item)) {
+          @if (!isRail() && isGroupOpen(item)) {
             <ng-container
               [ngTemplateOutlet]="submenuTpl"
               [ngTemplateOutletContext]="{ $implicit: item.children, level: 1, id: submenuId(item.route) }"
@@ -75,8 +88,8 @@
             routerLinkActive="sidenav__link--active"
             [routerLinkActiveOptions]="{ exact: true }"
             [attr.aria-label]="item.ariaLabel | transloco"
-            [attr.title]="isCollapsed() ? (item.label | transloco) : null"
-            [attr.data-tooltip]="isCollapsed() ? (item.label | transloco) : null"
+            [attr.title]="isRail() ? (item.label | transloco) : null"
+            [attr.data-tooltip]="isRail() ? (item.label | transloco) : null"
             (click)="onLinkClick()"
             #rla="routerLinkActive"
             [attr.aria-current]="rla.isActive ? 'page' : null"
@@ -123,6 +136,31 @@
     </button>
   </div>
 </nav>
+
+<!-- Flyout for groups in the icon-only rail. Lives outside <nav>: the nav clips overflow and its
+     will-change makes it the containing block of fixed descendants. -->
+@if (flyoutItem(); as fly) {
+  <div
+    #flyoutEl
+    class="sidenav-flyout"
+    [id]="flyoutId"
+    role="group"
+    [attr.aria-label]="fly.ariaLabel | transloco"
+    [style.top.px]="flyoutPos().top"
+    [style.left.px]="flyoutPos().left"
+    [style.max-height.px]="flyoutPos().maxHeight"
+    (mouseenter)="onFlyoutPointerEnter()"
+    (mouseleave)="scheduleFlyoutClose()"
+    (keydown)="onFlyoutKeydown($event)"
+    (focusout)="onFlyoutFocusOut($event)"
+  >
+    <div class="sidenav-flyout__title" aria-hidden="true">{{ fly.label | transloco }}</div>
+    <ng-container
+      [ngTemplateOutlet]="submenuTpl"
+      [ngTemplateOutletContext]="{ $implicit: fly.children, level: 1, id: submenuId(fly.route) }"
+    />
+  </div>
+}
 
 <!-- Recursive submenu (FE-192: supports nested groups, e.g. Konfiguracja -> Konfiguracja AI -> Voicebot) -->
 <ng-template #submenuTpl let-children let-level="level" let-id="id">

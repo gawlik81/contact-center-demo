@@ -40,6 +40,7 @@ class EmailSendServiceImpl implements EmailSendService {
     private final EmailAttachmentStorageService attachmentStorageService;
     private final ObjectMapper objectMapper;
     private final CustomerService customerService;
+    private final SmtpTimeouts smtpTimeouts;
 
     // =========================================================================
     // Wysyłka odpowiedzi
@@ -388,46 +389,87 @@ class EmailSendServiceImpl implements EmailSendService {
             }
         });
 
-        MimeMessage message = new MimeMessage(session);
-        message.setFrom(new InternetAddress(from));
-        message.addRecipient(Message.RecipientType.TO, new InternetAddress(to));
-        message.setSubject(subject, "UTF-8");
+        // Phase 1 (prepare): addresses, content, saveChanges, getTransport. Nothing has been offered to any server,
+        // so every failure here is "certainly not sent" (BE-401), like a connect() failure below.
+        MimeMessage message;
+        Transport transport;
+        try {
+            message = new MimeMessage(session);
+            message.setFrom(new InternetAddress(from));
+            message.addRecipient(Message.RecipientType.TO, new InternetAddress(to));
+            message.setSubject(subject, "UTF-8");
 
-        // Ustaw nagłówki wątkowania RFC 2822
-        message.setHeader("Message-ID", messageId);
-        if (inReplyTo != null && !inReplyTo.isBlank()) {
-            message.setHeader("In-Reply-To", inReplyTo);
-        }
-        if (references != null && !references.isBlank()) {
-            message.setHeader("References", references);
-        }
-
-        if (attachments == null || attachments.isEmpty()) {
-            // Brak załączników: multipart/alternative (text + html)
-            MimeMultipart alternative = buildAlternativePart(bodyHtml, plainText);
-            message.setContent(alternative);
-        } else {
-            // Z załącznikami: multipart/mixed { multipart/alternative, attachment... }
-            MimeMultipart mixed = new MimeMultipart("mixed");
-
-            // Part 1: treść (alternative)
-            MimeBodyPart alternativePart = new MimeBodyPart();
-            alternativePart.setContent(buildAlternativePart(bodyHtml, plainText));
-            mixed.addBodyPart(alternativePart);
-
-            // Part 2..N: załączniki
-            for (EmailReplyRequest.PendingAttachment attachment : attachments) {
-                MimeBodyPart attachmentPart = buildAttachmentPart(attachment);
-                if (attachmentPart != null) {
-                    mixed.addBodyPart(attachmentPart);
-                }
+            // Ustaw nagłówki wątkowania RFC 2822
+            message.setHeader("Message-ID", messageId);
+            if (inReplyTo != null && !inReplyTo.isBlank()) {
+                message.setHeader("In-Reply-To", inReplyTo);
+            }
+            if (references != null && !references.isBlank()) {
+                message.setHeader("References", references);
             }
 
-            message.setContent(mixed);
+            if (attachments == null || attachments.isEmpty()) {
+                // Brak załączników: multipart/alternative (text + html)
+                MimeMultipart alternative = buildAlternativePart(bodyHtml, plainText);
+                message.setContent(alternative);
+            } else {
+                // Z załącznikami: multipart/mixed { multipart/alternative, attachment... }
+                MimeMultipart mixed = new MimeMultipart("mixed");
+
+                // Part 1: treść (alternative)
+                MimeBodyPart alternativePart = new MimeBodyPart();
+                alternativePart.setContent(buildAlternativePart(bodyHtml, plainText));
+                mixed.addBodyPart(alternativePart);
+
+                // Part 2..N: załączniki
+                for (EmailReplyRequest.PendingAttachment attachment : attachments) {
+                    MimeBodyPart attachmentPart = buildAttachmentPart(attachment);
+                    if (attachmentPart != null) {
+                        mixed.addBodyPart(attachmentPart);
+                    }
+                }
+
+                message.setContent(mixed);
+            }
+
+            message.saveChanges();
+            transport = session.getTransport("smtp");
+        } catch (MessagingException e) {
+            throw new EmailNotSentException(e);
         }
 
-        Transport.send(message);
+        // Phase 2: connect() covers TCP connect, greeting, EHLO, STARTTLS and AUTH - the server has not been offered
+        // the message yet, so ANY failure here (including a read timeout) is "certainly not sent" (BE-401).
+        try {
+            try {
+                transport.connect();
+            } catch (MessagingException e) {
+                throw new EmailNotSentException(e);
+            }
+            // Phase 3: MAIL/RCPT/DATA. From the first command on, a timeout (or any I/O failure) means the server
+            // may have accepted the message: the plain MessagingException propagates and is classified as unknown.
+            transport.sendMessage(message, message.getAllRecipients());
+        } finally {
+            try {
+                transport.close();
+            } catch (MessagingException e) {
+                log.debug("[EmailSend] Zamknięcie transportu SMTP nie powiodło się: {}", e.getMessage());
+            }
+        }
     }
+
+    /**
+     * Marker of a send failure BEFORE the message was handed to the server (prepare or connect/handshake/auth phase); see
+     * {@link EmailSendFailures#certainlyNotSent}. Deliberately a distinct type: the exception type of the cause
+     * (timeout, connect exception) alone says nothing about the phase.
+     */
+    static final class EmailNotSentException extends MessagingException {
+        EmailNotSentException(MessagingException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+
 
     /**
      * Buduje część {@code multipart/alternative} z plain text i HTML.
@@ -494,8 +536,7 @@ class EmailSendServiceImpl implements EmailSendService {
             props.put("mail.smtp.ssl.trust", "*");
             props.put("mail.smtp.auth", "true");
         }
-        props.put("mail.smtp.timeout", "15000");
-        props.put("mail.smtp.connectiontimeout", "10000");
+        smtpTimeouts.applyTo(props);
         return props;
     }
 

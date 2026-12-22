@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; nowy BE-401 ⬜) | 16 | 0 | 7 | 0 | 23 | — |
-| **RAZEM** | | **306** | **2** | **91** | **3** | **402** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22) | 17 | 0 | 6 | 0 | 23 | — |
+| **RAZEM** | | **311** | **2** | **89** | **3** | **405** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -309,7 +309,7 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-334 | `logging.level.org.hibernate=DEBUG` wypisuje sekrety z encji jawnym tekstem (Should Have) | ✅ Zrobione |
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ✅ Zrobione |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
-| BE-401 | E-mail: limity czasu SMTP (połączenie, odczyt, zapis) (Should Have, przed MOB-017; zależy od BE-391 ✅; powiązane: MOB-017) | ⬜ Do zrobienia |
+| BE-401 | E-mail: limity czasu SMTP (połączenie, odczyt, zapis) (Should Have, przed MOB-017; zależy od BE-391 ✅; powiązane: MOB-017) | ✅ Ukończone (2026-12-22) |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -17149,7 +17149,7 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 **Priorytet:** Should Have (przed MOB-017)
 **Złożoność:** S
 **Zależy od:** BE-391 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-22 decyzją właściciela, z „Otwarte” w BE-391)
+**Status:** ✅ 2026-12-22 (założony tego dnia decyzją właściciela, z „Otwarte” w BE-391)
 **Blokuje:** brak; powiązane: MOB-017, BE-391 ✅
 **Epic:** Bez epiku (niezawodność; powiązane: EPIC-36)
 **Agent:** `backend-dev-expert`
@@ -17157,13 +17157,21 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 **Opis:** `EmailSendServiceImpl` nie ustawia `mail.smtp.connectiontimeout`, `mail.smtp.timeout` ani `mail.smtp.writetimeout`. Zawieszony serwer SMTP blokuje wątek żądania bez końca i kończy się „nieznanym wynikiem” (stan `OUTCOME_UNKNOWN` z BE-391: ponowienie z tym samym kluczem dostaje 409 i nie wysyła). Limity czasu zamieniają zawieszenie w przewidywalny błąd i pozwalają odróżnić „na pewno nie wysłano” (limit połączenia) od „możliwe, że wysłano” (limit po rozpoczęciu wysyłki).
 
 **Kryteria akceptacji:**
-- [ ] Konfigurowalne limity z wartościami domyślnymi: połączenie 10 s, odczyt 30 s, zapis 30 s (właściwości aplikacji, nie wartości w kodzie)
-- [ ] Przekroczenie limitu połączenia = na pewno nie wysłano: klucz idempotencji zwolniony (`EmailSendFailures#certainlyNotSent` = true), ponowienie z tym samym kluczem wysyła
-- [ ] Przekroczenie limitu po rozpoczęciu wysyłki (odczyt, zapis) = `OUTCOME_UNKNOWN`: ponowienie dostaje 409 `OUTCOME_UNKNOWN` i nie wysyła
-- [ ] Walidacja przy starcie: `idempotency.stale-after` jest większe niż suma limitów (połączenie + odczyt + zapis); w przeciwnym razie aplikacja nie startuje, z czytelnym komunikatem
-- [ ] Te same limity obowiązują wszędzie, gdzie ten sam klient SMTP jest używany (wysyłka web i mobile; odbiór poczty, jeśli korzysta z tej samej konfiguracji sesji — sprawdzić i opisać w notatce wykonania)
-- [ ] Testy z niereagującym serwerem SMTP (gniazdo, które przyjmuje połączenie i milczy; oraz adres, który nie odpowiada na połączenie): oba przypadki kończą się w czasie limitu, z poprawnym stanem klucza
+- [x] Konfigurowalne limity z wartościami domyślnymi: połączenie 10 s, odczyt 30 s, zapis 30 s (właściwości aplikacji, nie wartości w kodzie)
+- [x] Przekroczenie limitu połączenia = na pewno nie wysłano: klucz idempotencji zwolniony (`EmailSendFailures#certainlyNotSent` = true), ponowienie z tym samym kluczem wysyła
+- [x] Przekroczenie limitu po rozpoczęciu wysyłki (odczyt, zapis) = `OUTCOME_UNKNOWN`: ponowienie dostaje 409 `OUTCOME_UNKNOWN` i nie wysyła
+- [x] Walidacja przy starcie: `idempotency.stale-after` jest większe niż suma limitów (połączenie + odczyt + zapis); w przeciwnym razie aplikacja nie startuje, z czytelnym komunikatem
+- [x] Te same limity obowiązują wszędzie, gdzie ten sam klient SMTP jest używany (wysyłka web i mobile; odbiór poczty, jeśli korzysta z tej samej konfiguracji sesji — sprawdzić i opisać w notatce wykonania)
+- [x] Testy z niereagującym serwerem SMTP (gniazdo, które przyjmuje połączenie i milczy; oraz adres, który nie odpowiada na połączenie): oba przypadki kończą się w czasie limitu, z poprawnym stanem klucza
 
 **Testy:** Integracyjne (podstawiony serwer TCP udający zawieszony SMTP) i jednostkowe walidacji konfiguracji.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, opis limitów w `DEPLOYMENT.md` lub dokumentacji konfiguracji.
+
+**Notatka wykonania (2026-12-22):**
+- Właściwości `email.smtp.connect-timeout` / `read-timeout` / `write-timeout` (`EMAIL_SMTP_*`, domyślnie `PT10S`/`PT15S`/`PT30S`; odczyt 15 s = wartość sprzed BE-401) w komponencie `SmtpTimeouts`, stosowane w jedynym miejscu budującym sesję SMTP (`EmailSendServiceImpl#buildSmtpProperties`): `mail.smtp.connectiontimeout/timeout/writetimeout` oraz `quitwait=false` (zamknięcie nie czeka na QUIT) (i to samo dla `mail.smtps.*`, choć transport to zawsze `smtp` z `ssl.enable`). Dotychczasowe stałe w kodzie zastąpione. Nie ma innego miejsca z sesją SMTP (`POST /api/email/config/test` testuje tylko IMAP).
+- Faza jawna zamiast typu wyjątku: `Transport.send` zastąpiony przez `connect()` + `sendMessage()`. Każdy błąd przygotowania (adresy, treść, `saveChanges`, `getTransport`; decyzja właściciela: błędny adres nie blokuje klucza na 24 h) i `connect()` (TCP, powitanie, EHLO, STARTTLS, AUTH, także timeout odczytu) jest opakowany w `EmailNotSentException` => `certainlyNotSent` = true. Wszystko od `sendMessage()` (MAIL/RCPT/DATA) to wynik nieznany, nawet gdy przyczyną jest `SocketTimeoutException`. Usunięto klasyfikację po samym `MailConnectException`, a `SendFailedException` z przyczyną I/O nie jest już traktowany jak odmowa serwera. Świadomie ostrożnie: timeout przed samym DATA (np. na RCPT) też daje `OUTCOME_UNKNOWN`.
+- `SmtpTimeoutsValidator`: start odmawiany, gdy `idempotency.stale-after` <= connect + 12 × read + write (N = 12 odpowiedzi pełnej transakcji; domyślnie 220 s < 300 s; komunikat nazywa właściwości i budżet); limity niedodatnie lub > `Integer.MAX_VALUE` ms też odrzucane. Budżet jest zapasem, nie twardą granicą (limity per odpowiedź, `stale-after` obejmuje też załączniki i bazę); przekroczenie daje tylko fałszywe 409, nigdy duplikat (`DEPLOYMENT.md`). Test: realne domyślne wartości z `application.yml` przechodzą walidator.
+- Odbiór (IMAP) ma osobną sesję (`EmailPollingServiceImpl#connectImap`, stałe 10 s) i nie współdzieli kodu z wysyłką, więc NIE zmieniony.
+- Testy: `SmtpTimeoutsValidatorTest` (7), `EmailSendFailuresPhaseTest` (5), `EmailSmtpTimeoutIntegrationTest` (5, dodatkowo: connection refused, błędny adres w fazie przygotowania, asercja braku wiszących wątków `pool-*`, na CI brak skipu testu SYN; prawdziwa baza z RLS + prawdziwe gniazda, `FakeSmtpServer`): brak powitania => klucz zwolniony i retry wysyła; cisza po DATA => 409 `OUTCOME_UNKNOWN`, brak drugiego połączenia; pełna kolejka accept (SYN odrzucane) => timeout połączenia, klucz zwolniony. Czas każdego żądania < 5 s przy limitach 400 ms.
+

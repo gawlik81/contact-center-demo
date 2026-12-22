@@ -152,7 +152,7 @@ class EmailOutboundIdempotencyIntegrationTest {
 
         EmailSendServiceImpl impl = spy(new EmailSendServiceImpl(ctx.getBean(EmailMessageRepository.class), publisher,
                 tenants, encryption, mock(EmailTemplateService.class), mock(TemplateVariableResolver.class),
-                mock(EmailAttachmentStorageService.class), JsonMappers.legacy(), customers));
+                mock(EmailAttachmentStorageService.class), JsonMappers.legacy(), customers, SmtpTimeouts.defaults()));
         // the only stand-in: the SMTP call (counts sends, can be slow or fail)
         doAnswer(inv -> {
             smtpSends.incrementAndGet();

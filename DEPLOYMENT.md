@@ -1028,6 +1028,32 @@ dowolnemu tenantowi. Do wydania BE-386 fallbackiem był publiczny `dev-secret`. 
   uruchom raz z `MINIO_ROOT_USER_OLD` / `MINIO_ROOT_PASSWORD_OLD` ustawionymi na poprzednie wartości. Przed rotacją
   zrób kopię danych.
 
+### Limity czasu SMTP (BE-401)
+
+Wysyłka e-maila (`POST /api/email/messages/outbound`, odpowiedzi, szablony; web i mobile) ma limity czasu, żeby zawieszony
+serwer SMTP nie blokował wątku żądania bez końca. Wartości w formacie ISO-8601:
+
+| Zmienna | Właściwość | Domyślnie | Co limituje |
+|---|---|---|---|
+| `EMAIL_SMTP_CONNECT_TIMEOUT` | `email.smtp.connect-timeout` | `PT10S` | nawiązanie połączenia TCP |
+| `EMAIL_SMTP_READ_TIMEOUT` | `email.smtp.read-timeout` | `PT15S` | oczekiwanie na JEDNĄ odpowiedź serwera |
+| `EMAIL_SMTP_WRITE_TIMEOUT` | `email.smtp.write-timeout` | `PT30S` | jedno zablokowane zapisanie do gniazda |
+
+* **Inwariant:** `idempotency.stale-after` (`IDEMPOTENCY_STALE_AFTER`, domyślnie `PT5M`) musi być **większe** niż
+  budżet `connect + 12 × read + write` (domyślnie 10 + 12 × 15 + 30 = 220 s; 12 = liczba odpowiedzi serwera w pełnej
+  transakcji TLS/AUTH/MAIL/RCPT/DATA/koniec danych/QUIT). W przeciwnym razie backend **nie wystartuje** (komunikat nazywa
+  obie właściwości). Podnosząc limity, podnieś też `IDEMPOTENCY_STALE_AFTER`. Limity działają na każdą odpowiedź i na
+  każde zablokowane zapisanie, więc budżet jest zapasem, nie twardą granicą; `stale-after` liczy się od rezerwacji klucza,
+  czyli obejmuje też pobranie załączników i pracę bazy. Przekroczenie budżetu nigdy nie powoduje duplikatu: ponowienie
+  dostaje najwyżej fałszywe 409 `OUTCOME_UNKNOWN`. Zamknięcie sesji nie czeka na odpowiedź na QUIT (`quitwait=false`).
+* **Klasyfikacja dla `Idempotency-Key`:** liczy się faza, nie typ wyjątku. Każdy błąd przygotowania wiadomości (np. niepoprawny adres) i w `connect()` (TCP, powitanie, EHLO,
+  STARTTLS, logowanie), także timeout odczytu powitania, oznacza „na pewno nie wysłano": klucz jest zwalniany, ponowienie
+  wysyła. Timeout po rozpoczęciu `sendMessage()` (MAIL/RCPT/DATA, także oczekiwanie na odpowiedź po DATA) to
+  „wynik nieznany": ponowienie dostaje 409 `OUTCOME_UNKNOWN` i nie wysyła (świadomie ostrożnie także dla timeoutu przed
+  samym DATA).
+* Limity dotyczą tylko wysyłki SMTP. Odbiór poczty (IMAP: polling i test połączenia `POST /api/email/config/test`) ma
+  osobną sesję i własne, stałe limity 10 s; nie podlegają tym właściwościom.
+
 ### EMAIL_ENCRYPTION_KEY i SOCIAL_TOKEN_ENCRYPTION_KEY — hasła e-mail i sekrety social (BE-382)
 
 | Zmienna | Co szyfruje (AES-256-GCM) |

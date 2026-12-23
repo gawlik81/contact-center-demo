@@ -44,9 +44,18 @@ public final class AgentAssignmentLock {
      *         for longer than the timeout (nothing was acquired, the transaction is still usable)
      */
     public static boolean tryAcquire(JdbcTemplate jdbcTemplate, UUID tenantId, UUID agentId, long timeoutMs) {
+        return tryAcquireKey(jdbcTemplate, AdvisoryLockKeys.agentAssignmentKey(tenantId, agentId), timeoutMs);
+    }
+
+    /**
+     * The same bounded acquisition for ANY text key hashed with {@link AdvisoryLockKeys#AGENT_ASSIGNMENT_LOCK_SQL}
+     * ({@code pg_advisory_xact_lock(hashtextextended(key, 0))}): used by the mobile device registry's per-agent lock
+     * ({@code amd:user:...}, BE-353) so that a stuck holder cannot pin a pool connection per waiting request.
+     * Same contract as {@link #tryAcquire}.
+     */
+    public static boolean tryAcquireKey(JdbcTemplate jdbcTemplate, String key, long timeoutMs) {
         long effectiveMs = Math.max(1, timeoutMs);
-        Boolean acquired = jdbcTemplate.execute((ConnectionCallback<Boolean>) con -> acquire(con,
-                AdvisoryLockKeys.agentAssignmentKey(tenantId, agentId), effectiveMs));
+        Boolean acquired = jdbcTemplate.execute((ConnectionCallback<Boolean>) con -> acquire(con, key, effectiveMs));
         return Boolean.TRUE.equals(acquired);
     }
 

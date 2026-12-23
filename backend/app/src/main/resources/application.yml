@@ -275,6 +275,9 @@ mobile-device:
   retention-cron: ${MOBILE_DEVICE_RETENTION_CRON:0 45 3 * * *}
   # Nie częściej niż co tyle zapisujemy last_seen_at jednego urządzenia.
   last-seen-write-interval: ${MOBILE_DEVICE_LAST_SEEN_WRITE_INTERVAL:PT60S}
+  # Ograniczony czas oczekiwania GET/PUT /api/agent/me/voice-endpoint na blokadę rejestru agenta (amd:user); po
+  # przekroczeniu 503 + Retry-After (BE-353).
+  registry-lock-timeout-ms: ${MOBILE_DEVICE_REGISTRY_LOCK_TIMEOUT_MS:2000}
 
 # =============================================================================
 # Klucze idempotentności (BE-391, nagłówek Idempotency-Key; tabela idempotency_key, IdempotencyService)

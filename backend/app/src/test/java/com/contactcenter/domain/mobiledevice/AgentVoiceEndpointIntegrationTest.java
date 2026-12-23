@@ -81,7 +81,7 @@ class AgentVoiceEndpointIntegrationTest {
                     c.registerBean(VoiceEndpointEventPublisher.class,
                             () -> new VoiceEndpointEventPublisher(BROADCASTER));
                     c.registerBean(VoiceEndpointRepository.class,
-                            () -> new VoiceEndpointRepository(c.getBean(JdbcTemplate.class), 500));
+                            () -> new VoiceEndpointRepository(c.getBean(JdbcTemplate.class), 500, 300));
                     c.registerBean("mobileDeviceService", MobileDeviceServiceImpl.class,
                             () -> new MobileDeviceServiceImpl(c.getBean(AgentMobileDeviceRepository.class),
                                     c.getBean(VoiceEndpointEventPublisher.class), Duration.ofSeconds(60),
@@ -623,6 +623,291 @@ class AgentVoiceEndpointIntegrationTest {
                 assertMobileImpliesLiveDevice(agent, "round " + round);
             }
         } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ---- registration resets a stale MOBILE (owner decision 2026-12-23) -----------------------------------------
+
+    private void assertResetToWebWithOneEvent(UUID user) {
+        assertThat(column(user)).isEqualTo("WEB");
+        List<WebSocketEvent> events = eventsTo(user);
+        assertThat(events).hasSize(1);
+        assertThat(payload(events.get(0)).endpoint()).isEqualTo("WEB");
+        assertThat(payload(events.get(0)).reason()).isEqualTo("DEVICE_UNAVAILABLE");
+        assertThat(payload(events.get(0)).changedAt()).isEqualTo(changedAt(user));
+    }
+
+    @Test
+    @DisplayName("rejestracja: kolumna MOBILE bez żadnego urządzenia -> WEB + DEVICE_UNAVAILABLE, urządzenie aktywne")
+    void registrationResetsStaleMobileWithoutDevice() {
+        forceColumn(agent, "MOBILE");
+
+        registerDevice(agent, installation, sid);
+
+        assertResetToWebWithOneEvent(agent);
+        assertThat(devices.findActiveDevice(tenant, agent)).isPresent();
+    }
+
+    @Test
+    @DisplayName("rejestracja: MOBILE i martwa rodzina starego urządzenia -> WEB, dokładnie jedno zdarzenie")
+    void registrationResetsStaleMobileWithDeadDevice() {
+        registerDevice(agent, installation, sid);
+        service.switchTo(tenant, agent, VoiceEndpoint.MOBILE);
+        owner.update("UPDATE refresh_token SET is_revoked = TRUE WHERE user_id = ?", agent);
+        clearInvocations(BROADCASTER);
+        UUID newSid = UUID.randomUUID();
+        insertFamily(agent, tenant, newSid);
+
+        registerDevice(agent, UUID.randomUUID(), newSid);
+
+        assertResetToWebWithOneEvent(agent);
+        assertThat(devices.findActiveDevice(tenant, agent)).isPresent();
+    }
+
+    @Test
+    @DisplayName("rejestracja: ponowna rejestracja tego samego urządzenia przy MOBILE i żywym urządzeniu zostawia MOBILE")
+    void registrationKeepsMobileWithLiveDevice() {
+        mobileAgent(agent, installation, sid);
+
+        registerDevice(agent, installation, sid);
+
+        assertThat(column(agent)).isEqualTo("MOBILE");
+        verify(BROADCASTER, never()).sendToUser(any(), any());
+    }
+
+    @Test
+    @DisplayName("rejestracja przy kolumnie WEB: bez zmiany i bez zdarzenia")
+    void registrationOnWebSendsNothing() {
+        registerDevice(agent, installation, sid);
+        assertThat(column(agent)).isEqualTo("WEB");
+        verify(BROADCASTER, never()).sendToUser(any(), any());
+    }
+
+    // ---- M1: GET vs PUT / registration with a dead device ---------------------------------------------------
+
+    /** Agent with a device whose refresh family is dead and a stale MOBILE column. */
+    private UUID staleMobileAgent() {
+        UUID user = insertUser(tenant);
+        UUID userSid = UUID.randomUUID();
+        insertFamily(user, tenant, userSid);
+        registerDevice(user, UUID.randomUUID(), userSid);
+        service.switchTo(tenant, user, VoiceEndpoint.MOBILE);
+        owner.update("UPDATE refresh_token SET is_revoked = TRUE WHERE user_id = ?", user);
+        return user;
+    }
+
+    @Test
+    @DisplayName("M1: GET vs PUT tego samego agenta z martwym urządzeniem (20 rund): bez 40P01, ograniczone czasy")
+    void getVersusPutWithDeadDevice() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 20; round++) {
+                UUID user = staleMobileAgent();
+                CountDownLatch go = new CountDownLatch(1);
+                Future<VoiceEndpointState> get = pool.submit(() -> {
+                    go.await();
+                    return service.get(tenant, user);
+                });
+                Future<Object> put = pool.submit(() -> {
+                    go.await();
+                    try {
+                        return service.switchTo(tenant, user, VoiceEndpoint.MOBILE);
+                    } catch (VoiceEndpointConflictException e) {
+                        return e.getCode();              // NO_ACTIVE_DEVICE: legal (device is dead)
+                    }
+                });
+                go.countDown();
+                assertThat(get.get(15, TimeUnit.SECONDS).endpoint()).as("round %s", round).isEqualTo(VoiceEndpoint.WEB);
+                put.get(15, TimeUnit.SECONDS);
+                assertThat(column(user)).as("round %s", round).isEqualTo("WEB");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("M1: GET vs rejestracja tego samego agenta z martwym urządzeniem (20 rund): bez 40P01")
+    void getVersusRegistrationWithDeadDevice() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 20; round++) {
+                UUID user = staleMobileAgent();
+                UUID newSid = UUID.randomUUID();
+                insertFamily(user, tenant, newSid);
+                CountDownLatch go = new CountDownLatch(1);
+                Future<VoiceEndpointState> get = pool.submit(() -> {
+                    go.await();
+                    return service.get(tenant, user);
+                });
+                Future<?> reg = pool.submit(() -> {
+                    go.await();
+                    registerDevice(user, UUID.randomUUID(), newSid);
+                    return null;
+                });
+                go.countDown();
+                get.get(15, TimeUnit.SECONDS);
+                reg.get(15, TimeUnit.SECONDS);
+                assertThat(column(user)).as("round %s: stale MOBILE reset by registration or repair", round)
+                        .isEqualTo("WEB");
+                assertThat(devices.findActiveDevice(tenant, user)).isPresent();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("GET (naprawa) vs leniwe sprzątanie (20 rund): dokładnie jedno zdarzenie DEVICE_UNAVAILABLE")
+    void getRepairVersusSweepSendsOneEvent() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 20; round++) {
+                UUID user = staleMobileAgent();
+                clearInvocations(BROADCASTER);
+                CountDownLatch go = new CountDownLatch(1);
+                Future<?> get = pool.submit(() -> {
+                    go.await();
+                    return service.get(tenant, user);
+                });
+                Future<?> sweep = pool.submit(() -> {
+                    go.await();
+                    return devices.findActiveDevice(tenant, user);
+                });
+                go.countDown();
+                get.get(15, TimeUnit.SECONDS);
+                sweep.get(15, TimeUnit.SECONDS);
+
+                assertThat(column(user)).as("round %s", round).isEqualTo("WEB");
+                assertThat(eventsTo(user)).as("round %s: exactly one event", round).hasSize(1);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ---- bounded wait on the registry lock -----------------------------------------------------------------
+
+    private Connection holdRegistryLock() throws Exception {
+        Connection holder = superuserPool.getConnection();
+        holder.setAutoCommit(false);
+        try (var ps = holder.prepareStatement(AdvisoryLockKeys.AGENT_ASSIGNMENT_LOCK_SQL)) {
+            ps.setString(1, AgentMobileDeviceRepository.agentLockKey(tenant, agent));
+            ps.execute();
+        }
+        return holder;
+    }
+
+    @Test
+    @DisplayName("zajęta blokada rejestru agenta: PUT i GET (kolumna MOBILE) kończą się w limicie wyjątkiem 503, WEB bez blokady")
+    void registryLockWaitIsBounded() throws Exception {
+        registerDevice(agent, installation, sid);
+        service.switchTo(tenant, agent, VoiceEndpoint.MOBILE);
+        Connection holder = holdRegistryLock();
+        try {
+            long start = System.nanoTime();
+            assertThatThrownBy(() -> service.switchTo(tenant, agent, VoiceEndpoint.WEB))
+                    .isInstanceOf(AgentLockTimeoutException.class);
+            assertThatThrownBy(() -> service.get(tenant, agent)).isInstanceOf(AgentLockTimeoutException.class);
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+            assertThat(column(agent)).isEqualTo("MOBILE");
+
+            forceColumn(agent, "WEB");                    // a WEB row takes no lock: answered at once
+            assertThat(service.get(tenant, agent).endpoint()).isEqualTo(VoiceEndpoint.WEB);
+        } finally {
+            holder.rollback();
+            holder.close();
+        }
+        assertThat(service.switchTo(tenant, agent, VoiceEndpoint.MOBILE).endpoint()).isEqualTo(VoiceEndpoint.MOBILE);
+    }
+
+    // ---- tenant-wide revoke over several chunks --------------------------------------------------------------
+
+    @Test
+    @DisplayName("odwołanie całego tenanta w kilku porcjach (porcja obniżona do 3, 8 agentów): wszyscy na WEB, po jednym zdarzeniu")
+    void tenantWideRevokeAcrossChunks() {
+        AgentMobileDeviceRepository repo = org.springframework.test.util.AopTestUtils
+                .getTargetObject(ctx.getBean(AgentMobileDeviceRepository.class));
+        List<UUID> users = new java.util.ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            UUID user = insertUser(tenant);
+            UUID userSid = UUID.randomUUID();
+            insertFamily(user, tenant, userSid);
+            mobileAgent(user, UUID.randomUUID(), userSid);
+            users.add(user);
+        }
+        clearInvocations(BROADCASTER);
+        repo.setSwitchChunkForTest(3);
+        try {
+            devices.revokeDevicesOfTenantMobileAppDisabled(tenant);
+        } finally {
+            repo.setSwitchChunkForTest(1000);
+        }
+        for (UUID user : users) {
+            assertSwitchedToWebEvent(user);
+        }
+    }
+
+    // ---- T1: deterministic fresh snapshot of the two-statement revoke -------------------------------------------
+
+    @Test
+    @DisplayName("T1: odwołanie czeka na FOR SHARE urządzenia; po commicie PUT widzi świeży snapshot -> WEB + jedno zdarzenie")
+    void revokeWaitsForSwitchAndUndoesIt() throws Exception {
+        registerDevice(agent, installation, sid);
+        UUID deviceId = devices.findActiveDevice(tenant, agent).orElseThrow().deviceId();
+        AgentMobileDeviceRepository deviceRepo = ctx.getBean(AgentMobileDeviceRepository.class);
+        VoiceEndpointRepository voiceRepo = ctx.getBean(VoiceEndpointRepository.class);
+        var txm = ctx.getBean(org.springframework.transaction.PlatformTransactionManager.class);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        try {
+            // tx1: what PUT MOBILE does (FOR SHARE on the live device, MOBILE written), NOT committed yet
+            Future<?> tx1 = pool.submit(() -> {
+                new org.springframework.transaction.support.TransactionTemplate(txm).executeWithoutResult(st -> {
+                    Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+                    assertThat(deviceRepo.lockLiveDevice(tenant, agent, deviceId, now)).isTrue();
+                    assertThat(voiceRepo.update(tenant, agent, VoiceEndpoint.MOBILE, now)).isTrue();
+                    locked.countDown();
+                    try {
+                        commit.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            });
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(column(agent)).as("uncommitted MOBILE is invisible").isEqualTo("WEB");
+
+            Future<Integer> revoke = pool.submit(
+                    () -> devices.revokeDevicesOfSession(tenant, agent, sid, SessionCloseReason.LOGOUT));
+            // the revoke is really blocked on the device row (a lock wait of a backend running the revoke UPDATE)
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            boolean waiting = false;
+            while (!waiting && System.nanoTime() < deadline) {
+                Integer n = owner.queryForObject("SELECT count(*) FROM pg_stat_activity "
+                        + "WHERE wait_event_type = 'Lock' AND query LIKE '%revoke_reason%'", Integer.class);
+                waiting = n != null && n > 0;
+                if (!waiting) {
+                    Thread.sleep(50);
+                }
+            }
+            assertThat(waiting).as("revoke must be waiting for the FOR SHARE lock").isTrue();
+            assertThat(revoke.isDone()).isFalse();
+
+            commit.countDown();
+            tx1.get(15, TimeUnit.SECONDS);
+            assertThat(revoke.get(15, TimeUnit.SECONDS)).isEqualTo(1);
+
+            assertThat(column(agent)).as("fresh snapshot of statement 2 sees the committed MOBILE").isEqualTo("WEB");
+            List<WebSocketEvent> events = eventsTo(agent);
+            assertThat(events).hasSize(1);
+            assertThat(payload(events.get(0)).endpoint()).isEqualTo("WEB");
+            assertThat(payload(events.get(0)).reason()).isEqualTo("DEVICE_UNAVAILABLE");
+            assertThat(payload(events.get(0)).changedAt()).isEqualTo(changedAt(agent));
+        } finally {
+            commit.countDown();
             pool.shutdownNow();
         }
     }

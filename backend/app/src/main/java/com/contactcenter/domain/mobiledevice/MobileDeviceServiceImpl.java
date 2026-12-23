@@ -100,12 +100,28 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
             throw new ConflictException("Sesja logowania wygasła - zaloguj się ponownie, aby zarejestrować urządzenie");
         }
 
+        // liveness BEFORE the revocations (the agent's own device being replaced still counts): decides below whether a
+        // MOBILE left in the column is stale. Read under the agent lock, so no switch of this agent interleaves.
+        boolean hadLiveDevice = repository.findLiveActiveByUser(cmd.tenantId(), cmd.userId(), now).isPresent();
+
         // a phone is used by one agent at a time: other agents' rows of this installation are revoked, and those
         // agents fall back to the web channel; the agent's own other device is replaced (the channel stays MOBILE)
         RevokeResult shared = revoke(Scope.INSTALLATION_OTHER_USERS, cmd.tenantId(), cmd.userId(),
                 cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, true, now);
         RevokeResult own = revoke(Scope.USER_OTHER_INSTALLATIONS, cmd.tenantId(), cmd.userId(),
                 cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, false, now);
+
+        if (!hadLiveDevice) {
+            // owner decision 2026-12-23: a MOBILE with no live device before this registration is stale (hook lost,
+            // device died without a write); the agent must choose the phone again (ADR-18, last conscious takeover)
+            Instant at = now.truncatedTo(ChronoUnit.MICROS);
+            if (repository.resetStaleMobile(cmd.tenantId(), cmd.userId(), at)) {
+                events.publish(cmd.tenantId(), List.of(cmd.userId()), VoiceEndpoint.WEB, at,
+                        VoiceEndpointEventPublisher.REASON_DEVICE_UNAVAILABLE);
+                log.info("[MobileDevice] Rejestracja zresetowała nieaktualny kanał MOBILE na WEB: tenant={}, userId={}",
+                        cmd.tenantId(), cmd.userId());
+            }
+        }
 
         Instant threshold = now.minus(lastSeenWriteInterval);
         Optional<AgentMobileDevice> existing = repository.findByInstallation(cmd.tenantId(), cmd.userId(),

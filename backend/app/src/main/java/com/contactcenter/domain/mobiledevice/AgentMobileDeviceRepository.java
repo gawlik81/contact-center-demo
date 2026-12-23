@@ -95,6 +95,16 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
     /** Users per {@link #SWITCH_TO_WEB_SQL} statement (a tenant-wide revocation can touch thousands of agents). */
     private static final int SWITCH_CHUNK = 1000;
 
+    /** Mutable only for the chunk boundary test (package private setter); production uses {@link #SWITCH_CHUNK}. */
+    private volatile int switchChunk = SWITCH_CHUNK;
+
+    void setSwitchChunkForTest(int chunk) {
+        if (chunk < 1) {
+            throw new IllegalArgumentException("chunk must be >= 1");
+        }
+        this.switchChunk = chunk;
+    }
+
     /**
      * Locks ONE live device row (FOR SHARE) and says whether it is still live. Used by the voice endpoint switch:
      * a concurrent revocation of the same device then waits for the switch to commit (and undoes it afterwards, see
@@ -207,7 +217,31 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
      */
     @Transactional
     void lockAgent(UUID tenantId, UUID userId) {
-        advisoryLock("amd:user:" + tenantId + ":" + userId);
+        advisoryLock(agentLockKey(tenantId, userId));
+    }
+
+    /** Text hashed by the per-agent registry lock (shared with the bounded variant in {@code VoiceEndpointRepository}). */
+    static String agentLockKey(UUID tenantId, UUID userId) {
+        return "amd:user:" + tenantId + ":" + userId;
+    }
+
+    /**
+     * Registration of a device resets a STALE {@code MOBILE} (owner decision 2026-12-23, ADR-18 "the last conscious
+     * takeover wins"): the caller decides that the agent had no live device before this registration; the column is
+     * then put back on {@code WEB} so that the agent has to choose the phone consciously. Runs AFTER the revocations
+     * of the registration (device row first, then {@code app_user}: the order of the sweeps) and under the agent lock.
+     *
+     * @return whether the column was changed (the caller sends the event)
+     */
+    @Transactional
+    boolean resetStaleMobile(UUID tenantId, UUID userId, Instant now) {
+        setTenantContextInDb(tenantId);
+        return em.createNativeQuery("""
+                        UPDATE app_user SET voice_endpoint = 'WEB', voice_endpoint_changed_at = :now
+                        WHERE tenant_id = CAST(:tenantId AS uuid) AND user_id = CAST(:userId AS uuid)
+                          AND voice_endpoint = 'MOBILE'""")
+                .setParameter("tenantId", tenantId.toString()).setParameter("userId", userId.toString())
+                .setParameter("now", now).executeUpdate() > 0;
     }
 
     /** See {@link #LOCK_LIVE_DEVICE_SQL}. @return true when the device is still live and now row-locked */
@@ -367,8 +401,9 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
         }
         List<String> ids = owners.stream().map(Object::toString).distinct().toList();
         List<UUID> switched = new java.util.ArrayList<>();
-        for (int from = 0; from < ids.size(); from += SWITCH_CHUNK) {
-            List<String> chunk = ids.subList(from, Math.min(ids.size(), from + SWITCH_CHUNK));
+        int step = switchChunk;
+        for (int from = 0; from < ids.size(); from += step) {
+            List<String> chunk = ids.subList(from, Math.min(ids.size(), from + step));
             for (Object id : em.createNativeQuery(SWITCH_TO_WEB_SQL)
                     .setParameter("tenantId", tenantId.toString()).setParameter("now", now)
                     .setParameter("ids", "{" + String.join(",", chunk) + "}").getResultList()) {

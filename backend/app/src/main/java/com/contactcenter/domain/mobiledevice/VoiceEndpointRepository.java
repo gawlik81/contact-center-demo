@@ -29,12 +29,38 @@ class VoiceEndpointRepository extends TenantAwareRepository {
 
     private final JdbcTemplate jdbcTemplate;
     private final long agentLockTimeoutMs;
+    private final long registryLockTimeoutMs;
 
-    /** @param agentLockTimeoutMs the same bound as the routing and dialer paths (BE-230 S5) */
+    /**
+     * @param agentLockTimeoutMs    the same bound as the routing and dialer paths (BE-230 S5)
+     * @param registryLockTimeoutMs bound of the wait for the registry lock {@code amd:user} (a registration holds it
+     *                              for the length of its transaction, a few statements)
+     */
+    @org.springframework.beans.factory.annotation.Autowired
     VoiceEndpointRepository(JdbcTemplate jdbcTemplate,
-                            @Value("${agent-assignment.lock-timeout-ms:500}") long agentLockTimeoutMs) {
+                            @Value("${agent-assignment.lock-timeout-ms:500}") long agentLockTimeoutMs,
+                            @Value("${mobile-device.registry-lock-timeout-ms:2000}") long registryLockTimeoutMs) {
         this.jdbcTemplate = jdbcTemplate;
         this.agentLockTimeoutMs = agentLockTimeoutMs;
+        this.registryLockTimeoutMs = registryLockTimeoutMs;
+    }
+
+    VoiceEndpointRepository(JdbcTemplate jdbcTemplate, long agentLockTimeoutMs) {
+        this(jdbcTemplate, agentLockTimeoutMs, 2000);
+    }
+
+    /**
+     * The per-agent registry lock ({@code amd:user}, same key as registration) with a BOUNDED wait: a stuck holder
+     * would otherwise pin one pool connection per waiting GET/PUT. Savepoint-based, the transaction stays usable.
+     *
+     * @throws AgentLockTimeoutException the lock was held longer than the bound (nothing written)
+     */
+    @Transactional
+    void lockAgentBounded(UUID tenantId, UUID userId) {
+        if (!AgentAssignmentLock.tryAcquireKey(jdbcTemplate, AgentMobileDeviceRepository.agentLockKey(tenantId,
+                userId), registryLockTimeoutMs)) {
+            throw new AgentLockTimeoutException("Agent jest chwilowo zajęty inną operacją - spróbuj ponownie");
+        }
     }
 
     /** The column pair of an ACTIVE, not deleted agent of THIS tenant; empty for anybody else. */

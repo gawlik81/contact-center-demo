@@ -20,7 +20,9 @@ import java.util.UUID;
  * <ol>
  *   <li>advisory {@code amd:user:{tenant}:{user}} (the same key as registration; registration takes the installation
  *       lock before it, the switch never does) - serialises the switch with this agent's own registration and with
- *       a second switch;</li>
+ *       a second switch. The wait is BOUNDED ({@code lock_timeout} in a savepoint, 503 on expiry). {@link #get} takes
+ *       it FIRST whenever the column says {@code MOBILE} (before the liveness check, whose sweep locks the device
+ *       row); a {@code WEB} row stays lock free;</li>
  *   <li>advisory per-agent assignment lock ({@code AgentAssignmentLock}) with a bounded wait, and under it the voice
  *       load probe - a call cannot be routed to the agent between the probe and the write;</li>
  *   <li>row lock (FOR SHARE) of the live device, for {@code MOBILE} - a revocation of that device by ANOTHER
@@ -66,8 +68,16 @@ public class AgentVoiceEndpointServiceImpl implements AgentVoiceEndpointService 
     @Transactional
     public VoiceEndpointState get(UUID tenantId, UUID userId) {
         VoiceEndpointRepository.Row row = requireAgent(tenantId, userId);
-        // the lazy sweep of findActiveDevice may switch the agent to WEB itself (it publishes its own event)
-        boolean live = mobileDevices.findActiveDevice(tenantId, userId).isPresent();
+        if (row.endpoint() != VoiceEndpoint.MOBILE) {
+            // WEB needs no repair and takes no lock after this point; the lazy sweep of findActiveDevice (device row
+            // first, app_user only when the column is not WEB) is the same order as every other sweep
+            return new VoiceEndpointState(row.endpoint(), row.changedAt(), isLive(tenantId, userId));
+        }
+        // MOBILE: the agent lock FIRST (bounded wait), only then the liveness check, whose lazy sweep takes the device
+        // row (review BE-353 M1: sweep-then-lock deadlocked with a PUT / registration of the same agent)
+        voiceRepository.lockAgentBounded(tenantId, userId);
+        row = requireAgent(tenantId, userId);          // a hook may have switched the agent before we got the lock
+        boolean live = isLive(tenantId, userId);       // may switch the agent to WEB itself (publishes its own event)
         if (row.endpoint() == VoiceEndpoint.MOBILE && !live) {
             return repairStaleMobile(tenantId, userId);
         }
@@ -79,7 +89,7 @@ public class AgentVoiceEndpointServiceImpl implements AgentVoiceEndpointService 
     public VoiceEndpointState switchTo(UUID tenantId, UUID userId, VoiceEndpoint target) {
         java.util.Objects.requireNonNull(target, "target voice endpoint is required");
         requireAgent(tenantId, userId);
-        deviceRepository.lockAgent(tenantId, userId);
+        voiceRepository.lockAgentBounded(tenantId, userId);
         // read under the agent lock: only this agent's switches write MOBILE, hooks only write WEB
         VoiceEndpointRepository.Row current = requireAgent(tenantId, userId);
         if (target == VoiceEndpoint.WEB && current.endpoint() == VoiceEndpoint.WEB) {
@@ -114,16 +124,17 @@ public class AgentVoiceEndpointServiceImpl implements AgentVoiceEndpointService 
         events.publish(tenantId, List.of(userId), target, now, VoiceEndpointEventPublisher.REASON_USER_SELECTED);
         log.info("[VoiceEndpoint] Zmiana kanału głosowego: tenant={}, userId={}, endpoint={}", tenantId, userId,
                 target);
-        return new VoiceEndpointState(target, now, target == VoiceEndpoint.MOBILE || isLive(tenantId, userId));
+        // MOBILE was written only after a live device was locked above; WEB needs ONE liveness read for the flag
+        boolean live = target == VoiceEndpoint.MOBILE || isLive(tenantId, userId);
+        return new VoiceEndpointState(target, now, live);
     }
 
-    /** Column says MOBILE, no live device: switch to WEB under the agent lock, re-verifying first. */
+    /**
+     * Column says MOBILE, no live device (verified by the caller under the agent lock, which registration also needs,
+     * so no device can appear meanwhile): switch to WEB. When a sweep or a hook was faster the {@code update} changes
+     * nothing and no second event is sent.
+     */
     private VoiceEndpointState repairStaleMobile(UUID tenantId, UUID userId) {
-        deviceRepository.lockAgent(tenantId, userId);
-        if (mobileDevices.findActiveDevice(tenantId, userId).isPresent()) {
-            VoiceEndpointRepository.Row row = requireAgent(tenantId, userId);
-            return new VoiceEndpointState(row.endpoint(), row.changedAt(), true);
-        }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (voiceRepository.update(tenantId, userId, VoiceEndpoint.WEB, now)) {
             events.publish(tenantId, List.of(userId), VoiceEndpoint.WEB, now,

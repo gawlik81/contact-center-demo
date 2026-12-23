@@ -68,7 +68,7 @@ class AgentVoiceEndpointServiceImplTest {
         assertThat(state.endpoint()).isEqualTo(VoiceEndpoint.MOBILE);
         assertThat(state.changedAt()).isEqualTo(NOW_MICROS);
         InOrder order = inOrder(devices, voice, mobile);
-        order.verify(devices).lockAgent(TENANT, USER);
+        order.verify(voice).lockAgentBounded(TENANT, USER);
         order.verify(voice).hasVoiceLoadUnderLock(TENANT, USER);
         order.verify(mobile).findActiveDevice(TENANT, USER);
         order.verify(devices).lockLiveDevice(TENANT, USER, DEVICE, NOW_MICROS);
@@ -129,6 +129,38 @@ class AgentVoiceEndpointServiceImplTest {
     }
 
     @Test
+    @DisplayName("M1: GET przy kolumnie MOBILE blokuje agenta PRZED sprawdzeniem żywości (sprzątanie), WEB bez blokady")
+    void getLocksBeforeLivenessWhenMobile() {
+        when(voice.find(TENANT, USER)).thenReturn(
+                Optional.of(new VoiceEndpointRepository.Row(VoiceEndpoint.MOBILE, NOW_MICROS)));
+        when(mobile.findActiveDevice(TENANT, USER)).thenReturn(Optional.of(device()));
+
+        VoiceEndpointState state = service.get(TENANT, USER);
+
+        assertThat(state.endpoint()).isEqualTo(VoiceEndpoint.MOBILE);
+        InOrder order = inOrder(voice, mobile);
+        order.verify(voice).lockAgentBounded(TENANT, USER);
+        order.verify(mobile).findActiveDevice(TENANT, USER);
+
+        // WEB row: lock free
+        when(voice.find(TENANT, USER)).thenReturn(Optional.of(new VoiceEndpointRepository.Row(VoiceEndpoint.WEB, null)));
+        org.mockito.Mockito.clearInvocations(voice);
+        service.get(TENANT, USER);
+        verify(voice, never()).lockAgentBounded(any(), any());
+    }
+
+    @Test
+    @DisplayName("GET: zajęta blokada rejestru = wyjątek 503 przed jakimkolwiek sprzątaniem")
+    void getLockTimeoutBeforeSweep() {
+        when(voice.find(TENANT, USER)).thenReturn(
+                Optional.of(new VoiceEndpointRepository.Row(VoiceEndpoint.MOBILE, NOW_MICROS)));
+        org.mockito.Mockito.doThrow(new AgentLockTimeoutException("busy")).when(voice).lockAgentBounded(TENANT, USER);
+
+        assertThatThrownBy(() -> service.get(TENANT, USER)).isInstanceOf(AgentLockTimeoutException.class);
+        verifyNoInteractions(mobile);
+    }
+
+    @Test
     @DisplayName("null jako cel i nieznany użytkownik są odrzucane przed jakąkolwiek blokadą")
     void guards() {
         assertThatThrownBy(() -> service.switchTo(TENANT, USER, null)).isInstanceOf(NullPointerException.class);
@@ -136,6 +168,6 @@ class AgentVoiceEndpointServiceImplTest {
         when(voice.find(TENANT, stranger)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.switchTo(TENANT, stranger, VoiceEndpoint.WEB))
                 .isInstanceOf(com.contactcenter.domain.exception.CrossTenantAccessException.class);
-        verify(devices, never()).lockAgent(any(), any());
+        verify(voice, never()).lockAgentBounded(any(), any());
     }
 }

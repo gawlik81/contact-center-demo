@@ -1564,7 +1564,7 @@ wersja w property `shedlock.version` w `backend/pom.xml`), tabela platformowa `s
 - Rolling deploy: instancje starej wersji (bez ShedLock) nie biorą blokad - w oknie wdrożenia joby mogą wykonać się
   podwójnie; przed wdrożeniem V149 musi być zastosowana.
 
-**Klasyfikacja WSZYSTKICH metod `@Scheduled`** (weryfikacja: `grep -rnE '^\s*@Scheduled\b' backend/app/src/main` = 29 wierszy
+**Klasyfikacja WSZYSTKICH metod `@Scheduled`** (weryfikacja: `grep -rnE '^\s*@Scheduled\b' backend/app/src/main` = 30 wierszy
 tabeli). S = singleton globalny (ShedLock), I = per instancja (bez blokady, świadomie), T = shardowalny per
 tenant/kampania/kolejka (BE-173, zrealizowane: blokada per kampania/kolejka wewnątrz przebiegu, patrz „Dialer i routing" niżej). Podsumowanie: **S = 25, I = 2, T = 2**.
 
@@ -1599,6 +1599,7 @@ tenant/kampania/kolejka (BE-173, zrealizowane: blokada per kampania/kolejka wewn
 | 27 | `WebSocketSessionCloser#sweep` | fixedDelay `websocket.session.sweep-interval-ms` (5 s) | I | brak `@SchedulerLock` (świadomie): zamyka sesje WS trzymane przez KAŻDĄ instancję (rejestr lokalny) | - | Idempotentna: wpisy są atomowo zdejmowane z rejestru (`takeExpired`), więc sesja jest zamykana raz; ramka `ERROR` + zamknięcie transportu | zrealizowane (BE-233) |
 | 28 | `ShedLockOrphanCleanupJob#run` | cron 03:45 UTC (`shedlock.cleanup.cron`) | S | `ShedLockOrphanCleanupJob_run` | PT10M / PT5M | Pojedynczy `DELETE` wierszy `shedlock` rodzin dynamicznych (`RoutingQueue_*`, `EmailPolling_pollInbox_*`) z `lock_until` starszym niż `shedlock.cleanup.retention-days` (7); powtórka nic nie zmienia | zrealizowane (BE-228) |
 | 29 | `IdempotencyKeyPurgeJob#run` | cron 03:15 UTC (`idempotency.purge-cron`) | S | `IdempotencyKeyPurgeJob_run` | PT30M / PT5M | `DELETE ... WHERE expires_at <= NOW()` per aktywny tenant (RLS, `TenantContext` ustawiany i czyszczony w każdej iteracji); powtórka nic nie zmienia. Wygasły klucz i tak jest ignorowany przez `IdempotencyService` | zrealizowane (BE-391) |
+| 30 | `MobileDeviceRetentionJob#run` | cron 03:45 UTC (`mobile-device.retention-cron`) | S | `MobileDeviceRetentionJob_run` | PT30M / PT5M | Per tenant (wszystkie, RLS, `TenantContext` ustawiany i czyszczony w każdej iteracji): unieważnia aktywne urządzenia z martwą rodziną refresh i usuwa wiersze unieważnione dawniej niż `mobile-device.retention` (90 dni); powtórka nic nie zmienia | zrealizowane (BE-350) |
 
 Klasa **I** zawiera dwie pozycje (#26, rekoncyliacja runtime wtyczek, BE-178, oraz #27, zamykanie sesji WS po terminie życia, BE-233 - stan w pamięci KAŻDEJ instancji, więc blokada byłaby błędem); poza nią żadna metoda `@Scheduled` nie wymaga wykonywania na każdej instancji (drugi taki przypadek to
 przebieg startowy `AgentPresenceSweeper#onApplicationReady`, nie `@Scheduled`). Inne mechanizmy czasowe poza

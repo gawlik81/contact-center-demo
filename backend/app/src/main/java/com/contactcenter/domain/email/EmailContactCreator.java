@@ -94,7 +94,17 @@ class EmailContactCreator {
         TenantContext.restore(snapshot);
 
         try {
-            UUID contactId = createContact(tenantId, queueId, event);
+            // BE-402: same customer lock protocol as the ad hoc OUTBOUND branch (see lookupAndLockCustomerByAddress)
+            AddressCustomer sender = lookupAndLockCustomerByAddress(event.fromAddress(), tenantId, "INBOUND");
+            if (sender.anonymised()) {
+                // the sender was anonymised while this event was in flight: no contact is created for them and the
+                // already stored message (address, subject, body, attachments) is anonymised here (BE-392 path)
+                log.warn("[EmailContact] Inbound e-mail pominiety - nadawca zanonimizowany przed zdarzeniem: "
+                        + "customerId={}, messageId={}, tenant={}", sender.customerId(), messageId, tenantId);
+                anonymizeMessageOfAnonymizedCustomer(tenantId, event);
+                return;
+            }
+            UUID contactId = createContact(tenantId, queueId, event, sender.customerId());
             linkMessageToContact(messageId, event.messageAt(), contactId, tenantId);
             generateAndStoreEml(messageId, event.messageAt(), contactId, tenantId);
             publishContactQueued(contactId, queueId, tenantId);
@@ -117,26 +127,12 @@ class EmailContactCreator {
      * @param tenantId UUID tenanta
      * @param queueId  UUID kolejki docelowej
      * @param event    event email (źródło danych do channelMetadata)
+     * @param customerId UUID klienta znalezionego po adresie nadawcy i zablokowanego {@code FOR SHARE} (BE-402) lub null
      * @return UUID nowo utworzonego kontaktu
      */
-    private UUID createContact(UUID tenantId, UUID queueId, EmailEventPublisher.EmailEvent event) {
+    private UUID createContact(UUID tenantId, UUID queueId, EmailEventPublisher.EmailEvent event, UUID customerId) {
         UUID contactId = UUID.randomUUID();
         Instant now = Instant.now();
-
-        // Szukaj klienta po adresie email nadawcy
-        UUID customerId = null;
-        String rawFrom = event.fromAddress();
-        if (rawFrom != null) {
-            String emailAddr = extractEmailAddress(rawFrom);
-            if (emailAddr != null) {
-                customerId = customerService.findByEmail(emailAddr, tenantId)
-                        .map(Customer::getCustomerId)
-                        .orElse(null);
-                if (customerId != null) {
-                    log.info("[EmailContact] Znaleziono klienta: customerId={}, emailAddr={}", customerId, emailAddr);
-                }
-            }
-        }
 
         Map<String, Object> channelMetadata = new HashMap<>();
         channelMetadata.put("emailMessageId", event.messageId() != null ? event.messageId().toString() : null);
@@ -309,7 +305,18 @@ class EmailContactCreator {
         TenantContext.restore(snapshot);
 
         try {
-            contactService.findContactEntity(contactId, tenantId).ifPresent(contact -> {
+            Optional<Contact> inboundOpt = contactService.findContactEntity(contactId, tenantId);
+
+            // BE-402: the customer lock goes FIRST, before completeContactIfOpen locks the inbound contact row:
+            // lock order customer -> contact (anonymize_customer takes the customer row first, then the contacts), so
+            // taking the contact first and the customer second would be a lock-order inversion (deadlock).
+            boolean customerActive = true;
+            UUID inboundCustomerId = inboundOpt.map(Contact::getCustomerId).orElse(null);
+            if (inboundCustomerId != null) {
+                customerActive = customerService.lockActiveForShare(inboundCustomerId, tenantId);
+            }
+
+            inboundOpt.ifPresent(contact -> {
                 if (!"COMPLETED".equals(contact.getStatus()) && !"ABANDONED".equals(contact.getStatus())) {
                     // BE-159: targeted conditional write (not COMPLETED/ABANDONED yet) instead of a
                     // full-entity overwrite from a possibly stale snapshot
@@ -322,7 +329,7 @@ class EmailContactCreator {
             });
 
             // Utwórz kontakt OUTBOUND EMAIL
-            createOutboundContact(tenantId, contactId, event);
+            createOutboundContact(tenantId, contactId, inboundOpt, customerActive, event);
 
         } finally {
             TenantContext.clear();
@@ -337,11 +344,12 @@ class EmailContactCreator {
      *
      * @param tenantId        UUID tenanta
      * @param inboundContactId UUID kontaktu przychodzącego (powiązanego z oryginalną wiadomością)
+     * @param inboundOpt      kontakt przychodzący wczytany w {@code handleEmailSent} (przed blokadą klienta)
+     * @param customerActive  wynik {@code lockActiveForShare} dla klienta kontaktu przychodzącego (true gdy brak klienta)
      * @param event           event email.sent z RabbitMQ
      */
-    private void createOutboundContact(UUID tenantId, UUID inboundContactId,
-                                        EmailEventPublisher.EmailEvent event) {
-        Optional<Contact> inboundOpt = contactService.findContactEntity(inboundContactId, tenantId);
+    private void createOutboundContact(UUID tenantId, UUID inboundContactId, Optional<Contact> inboundOpt,
+                                        boolean customerActive, EmailEventPublisher.EmailEvent event) {
         if (inboundOpt.isEmpty()) {
             log.warn("[EmailContact] Nie można utworzyć kontaktu OUTBOUND – brak kontaktu przychodzącego: {}",
                     inboundContactId);
@@ -362,6 +370,15 @@ class EmailContactCreator {
         }
 
         UUID customerId = inbound.getCustomerId();
+        if (!customerActive) {
+            // BE-402: customer anonymised between the send and this event (the lock was taken in handleEmailSent,
+            // before the inbound contact was touched). anonymize_customer is done, so a new contact with the clear
+            // recipient address would not be covered by it: no contact, the message is anonymised here (BE-392).
+            log.warn("[EmailContact] Reply OUTBOUND pominiety - klient zanonimizowany/usuniety przed zdarzeniem: "
+                    + "customerId={}, messageId={}, tenant={}", customerId, event.messageId(), tenantId);
+            anonymizeMessageOfAnonymizedCustomer(tenantId, event);
+            return;
+        }
 
         // Pobierz adres odbiorcy z wiadomości OUTBOUND
         String recipientAddress = null;
@@ -482,18 +499,17 @@ class EmailContactCreator {
                 }
             }
 
-            // Spróbuj znaleźć klienta po adresie odbiorcy
+            // Spróbuj znaleźć klienta po adresie odbiorcy (BE-402: lookup + ta sama blokada FOR SHARE co wyżej)
             if (customerId == null && explicitCustomerId == null && toAddress != null) {
-                String emailAddr = extractEmailAddress(toAddress);
-                if (emailAddr != null) {
-                    customerId = customerService.findByEmail(emailAddr, tenantId)
-                            .map(Customer::getCustomerId)
-                            .orElse(null);
-                    if (customerId != null) {
-                        log.info("[EmailContact] Ad hoc OUTBOUND – znaleziono klienta: customerId={}, email={}",
-                                customerId, emailAddr);
-                    }
+                AddressCustomer found = lookupAndLockCustomerByAddress(toAddress, tenantId, "OUTBOUND ad hoc");
+                if (found.anonymised()) {
+                    log.warn("[EmailContact] Ad hoc OUTBOUND pominiety - klient znaleziony po adresie zanonimizowany "
+                            + "przed zdarzeniem: customerId={}, messageId={}, tenant={}",
+                            found.customerId(), event.messageId(), tenantId);
+                    anonymizeMessageOfAnonymizedCustomer(tenantId, event);
+                    return;
                 }
+                customerId = found.customerId();
             }
         }
 
@@ -602,6 +618,42 @@ class EmailContactCreator {
         } else {
             delete.run();
         }
+    }
+
+    /**
+     * Result of {@link #lookupAndLockCustomerByAddress}: no customer for the address, a live customer (row now locked
+     * {@code FOR SHARE} in the current transaction), or a customer found by the lookup that turned out to be
+     * anonymised by the time the lock was granted.
+     */
+    private record AddressCustomer(UUID customerId, boolean anonymised) {
+        static AddressCustomer none() {
+            return new AddressCustomer(null, false);
+        }
+    }
+
+    /**
+     * BE-402: customer lookup by e-mail address followed by the DB-130 lock ({@link CustomerService#lockActiveForShare})
+     * in the SAME transaction as the writes that follow (contact insert, {@code email_message.contact_id} link, EML).
+     * The plain lookup is a snapshot: the customer can be anonymised right after it, and the writes would then attach
+     * new data (address, subject, body, S3 attachments) to a customer that {@code anonymize_customer} already
+     * processed. After the lock either the anonymisation has not collected the customer's data yet (it waits for our
+     * COMMIT and covers what we write) or it is committed ({@code is_deleted = true}: {@code anonymised} is returned).
+     * Lock order: customer -&gt; contact -&gt; email_message.
+     */
+    private AddressCustomer lookupAndLockCustomerByAddress(String rawAddress, UUID tenantId, String what) {
+        String emailAddr = extractEmailAddress(rawAddress);
+        if (emailAddr == null || emailAddr.isBlank()) {
+            return AddressCustomer.none();
+        }
+        UUID found = customerService.findByEmail(emailAddr, tenantId).map(Customer::getCustomerId).orElse(null);
+        if (found == null) {
+            return AddressCustomer.none();
+        }
+        if (!customerService.lockActiveForShare(found, tenantId)) {
+            return new AddressCustomer(found, true);
+        }
+        log.info("[EmailContact] {} - znaleziono klienta: customerId={}", what, found);
+        return new AddressCustomer(found, false);
     }
 
     /**

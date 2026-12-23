@@ -10013,3 +10013,40 @@ Scope: `git diff origin/develop..HEAD` (ec70abe4, 4087e920). Ran in the worktree
 - **I6 applied.** Tenant/user consistency guard explained in the `MobileDeviceServiceImpl` javadoc. **I7:** TODO(BE-351) comment added.
 - **Tests (gaps a, c).** `MobileDeviceSessionCallSitesTest` drives the REAL `AuthServiceImpl` (logout, logoutAll, changePassword, resetMfa) and `AdminUserServiceImpl` (deactivation, role change, forced password reset) through the real decorator and asserts the revoker method + reason (the decorator class and constructor are now public for this). `UserServiceImpl.deleteUser` and `TenantServiceImpl` call sites are covered only by their own unit tests with a mocked terminator. Hook-vs-registration concurrency test (15 rounds, 20 s bounded waits): no deadlock/error, at most one active device. Existing tests that seeded a device on an already dead family now insert the row directly (register refuses a dead family).
 - **Hand-offs (not implemented):** I1 -> BE-353 (take the `amd:user:{tenant}:{user}` lock, or re-check the device in the same transaction as the `voice_endpoint` UPDATE; the shared-phone rule rewrites another agent's `voice_endpoint`); S2 -> BE-354/FE-201 (never expose other agents' installation ids; now noted in the code docs); TTL extension of mobile families -> BE-354 (reword the BE-350 criterion as noted above); S1 (reuse the claims verified by JwtAuthFilter instead of re-parsing) left as hardening.
+
+## Review: commit 0769d754 (BE-350 Q1, tenant mobileAppEnabled true -> false revokes devices) - 2026-12-23
+
+> **Zastosowano (2026-12-23):** M1 (unieważnienie przed flagą przy false -> true + test na prawdziwej bazie), L1 (licznik `mobile.device.revoke.hook.failed`, liczba unieważnionych w logach), test semantyki po commicie; M2 przekazane do BE-353 (TASKS-BACKEND.md); L2-L4 bez zmian.
+
+### Bugs / Critical Issues
+- **AgentMobileDeviceRepository.java:56-58 (TENANT_APP_ENABLED) + TenantServiceImpl.java:365-369 (M1, Medium)** The flag is a *live* predicate, so the claim "devices previously swept stay revoked" holds only if a sweep or the hook actually ran. If the after-commit hook fails (logged only) and SUPER_ADMIN flips the flag back to true before any read has swept the rows, the ACTIVE rows with a live refresh family become live again (resurrection), and `voice_endpoint` was never put back to WEB in between. For a deliberate off decision this is the wrong failure mode. Fix: on false -> true in `updateTenant` also call a cheap `revokeDevicesOfTenantMobileAppDisabled` (idempotent) before/after enabling, or make the hook failure retriable (retention job already sweeps `TENANT_DEAD`, but only while the flag is off); at minimum document it and add a test.
+- **Same place (M2, Medium-Low)** While the hook is down, agents of the tenant keep `voice_endpoint = MOBILE` until some read of that tenant's devices triggers the lazy sweep (the sweep uses reason `SESSION_ENDED`, not `MOBILE_APP_DISABLED`). Routing that reads `voice_endpoint` (BE-353) must not trust it without the liveness check. Make sure BE-353 uses `findActiveDevice`, not the column alone; add this to the BE-353 ticket.
+
+### Security Concerns
+- _None identified._ `tenant` is a global table with no RLS (V002, no `ENABLE ROW LEVEL SECURITY`; V171 comment says class GLOBAL), so the new EXISTS is readable under the restricted app role with or without the tenant GUC; `assertSuperAdminForMobileApp` still gates the flag change.
+
+### Architecture / Pattern Violations
+- **TenantServiceImpl.java:~624-639 (L1)** Failure of the hook is swallowed with `log.error` only (no metric, no audit of the revoked count). The device revocation count/reason is not in the `TENANT_MOBILE_APP_CHANGED` audit entry. Suggest a counter (`mobile.device.revoke.hook.failed`) so an operator can see the M1 window.
+
+### Improvements & Suggestions
+- **AgentMobileDeviceRepository.java:56 (L2, performance)** The EXISTS is correlated on `d.tenant_id`, evaluated per device row (PK lookup on `tenant`, buffer hit, cheap; up to 1000 rows per `findLiveDevices` page). `MobileDevicePlanIntegrationTest:97` already runs EXPLAIN over `LIVE_ACTIVE_BASE`, so the plan is covered, but only add an assertion on it if you want the guard. Cheaper form: `EXISTS (SELECT 1 FROM tenant t WHERE t.tenant_id = CAST(:tenantId AS uuid) AND ...)` is not usable in `USER_DEAD`/`TENANT_DEAD` unchanged (they have no `:tenantId` guarantee), so leave as is.
+- **MobileDeviceServiceImpl.java:~248 (L3)** `TODO(BE-353)` for VOICE_ENDPOINT_CHANGED is fine; note the revoke runs after commit with no TenantContext, correct because `revoke` sets the GUC itself.
+- **AgentMobileDeviceRepository.java:134-137 (L4)** Javadoc is accurate: a dependency of the device service on `TenantService` would close TenantServiceImpl -> MobileDeviceRevoker (= MobileDeviceServiceImpl) -> TenantService. Keep the native read.
+
+### Verified (no finding)
+- **Circular dependency:** none. `MobileDeviceServiceImpl` depends only on `AgentMobileDeviceRepository`; `TenantServiceImpl` already depended on it transitively through `webSocketSessionTerminator` (`MobileDeviceRevokingSessionTerminator` -> `MobileDeviceRevoker`). No `@Lazy` needed.
+- **After-commit:** `publishAfterCommit` runs on commit, skipped on rollback, and runs immediately when no synchronization is active (no-tx call: the repository save was already committed by its own tx, so ordering is still correct). REQUIRES_NEW inside `afterCommit` is valid (outer connection still bound until completion, the known two-connections-per-thread note).
+- **Other writers of the flag:** only `TenantServiceImpl.updateTenant` (`setMobileAppEnabled`); `createTenant` uses the column default FALSE (no devices can exist), tenant deactivation/suspension is already handled by `revokeDevicesOfTenant` via the terminator, `TenantRepository` native queries only read it. Audit `TENANT_MOBILE_APP_CHANGED` is published after commit as well.
+- **Re-enable (false -> true):** no revoke, devices already revoked stay so (expected), registration allowed again, except the M1 caveat.
+
+### Tests
+- `TenantServiceTest` covers only the no-transaction branch (action runs immediately); the after-commit semantics (rollback => no revoke, commit => revoke) are not exercised. Add a test with `TransactionSynchronizationManager.initSynchronization()` and a simulated rollback/commit, or one `@Transactional` integration test with the real revoker (Low).
+- `MobileDeviceIntegrationTest` is good: real DB, other-tenant isolation, idempotency, dead-without-hook, lazy sweep. Missing: the false -> true resurrection case (M1), which is exactly the one that would pin the intended semantics. Non-SUPER_ADMIN is not retested here (pre-existing gate).
+- `VoicebotLegacyImporterIntegrationTest` mock bean is a minimal, correct fix for the new constructor dependency.
+
+### Positive Observations
+- Defence in depth: the flag in the liveness predicate means a failed hook never leaves a usable device; swept via the existing lazy and retention paths with no new job.
+- Hook is scoped to the true -> false transition only, with a clean matrix test, and does not fail the PATCH.
+
+### Summary
+⭐⭐⭐⭐ (4/5) - APPROVE with fixes: sound and well tested, but the dynamic predicate lets a failed-hook device come back to life on re-enable (M1); close it with a revoke on false -> true (or documented + tested) and add after-commit tests.

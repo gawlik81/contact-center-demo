@@ -372,6 +372,27 @@ class MobileDeviceIntegrationTest {
     }
 
     @Test
+    @DisplayName("BE-350 M1: wyłączenie bez hooka, potem włączenie: urządzenie nie wskrzesza (unieważnienie przed flagą)")
+    void deviceDoesNotResurrectOnReEnable() {
+        service.register(register(agent, installation, sid));
+        setVoiceEndpointMobile(agent);
+        // the disable hook failed / was skipped: only the flag changed, no read swept the row
+        owner.update("UPDATE tenant SET mobile_app_enabled = FALSE WHERE tenant_id = ?", tenant);
+        assertThat(activeRows(agent)).isEqualTo(1);
+        assertThat(voiceEndpoint(agent)).isEqualTo("MOBILE");
+
+        // what TenantServiceImpl does on false -> true, before the flag is committed as true
+        assertThat(service.revokeDevicesOfTenantMobileAppDisabled(tenant)).isEqualTo(1);
+        owner.update("UPDATE tenant SET mobile_app_enabled = TRUE WHERE tenant_id = ?", tenant);
+
+        assertThat(service.findActiveDevice(tenant, agent)).isEmpty();
+        assertThat(service.findLiveDevices(tenant, null, 10)).isEmpty();
+        assertThat(activeRows(agent)).isZero();
+        assertThat(device(agent, installation).get("revoke_reason")).isEqualTo("MOBILE_APP_DISABLED");
+        assertThat(voiceEndpoint(agent)).isEqualTo("WEB");
+    }
+
+    @Test
     @DisplayName("I2: rejestracja z martwą rodziną sesji: ConflictException, poprzednie dobre urządzenie nietknięte")
     void registerWithDeadFamilyIsRefused() {
         service.register(register(agent, installation, sid));

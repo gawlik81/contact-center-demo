@@ -85,6 +85,9 @@ class TenantServiceImpl implements TenantService {
     /** BE-350: unieważnia urządzenia mobilne tenanta po wyłączeniu aplikacji mobilnej (true -> false). */
     private final MobileDeviceRevoker mobileDeviceRevoker;
 
+    /** BE-350: licznik porażek haka unieważniania urządzeń (okno M1 widoczne dla operatora). */
+    private final io.micrometer.core.instrument.MeterRegistry meters;
+
     /**
      * Wstrzykiwany przez setter z {@code @Lazy} aby uniknąć cyklicznej zależności.
      *
@@ -351,6 +354,15 @@ class TenantServiceImpl implements TenantService {
         if (request.mobileAppEnabled() != null) {
             assertSuperAdminForMobileApp(tenantId);
             if (request.mobileAppEnabled() != previousMobileApp) {
+                if (request.mobileAppEnabled()) {
+                    // BE-350 (review 0769d754, M1): false -> true. Wiersze, które byly ACTIVE przed wylaczeniem
+                    // (hak po commicie mogl zawiesc, a zaden odczyt ich nie posprzatal), unieważniamy ZANIM flaga
+                    // stanie sie true (jej zapis idzie dopiero z commitem tej transakcji) - brak okna, w którym
+                    // zyja. Idempotentne; blad przerywa PATCH (bezpieczniej niz wskrzeszenie urzadzen).
+                    int revoked = mobileDeviceRevoker.revokeDevicesOfTenantMobileAppDisabled(tenantId);
+                    log.info("[TenantService] Wlaczenie aplikacji mobilnej: tenant={}, wczesniej aktywne urzadzenia "
+                            + "unieważnione={}", tenantId, revoked);
+                }
                 tenant.setMobileAppEnabled(request.mobileAppEnabled());
                 mobileAppChanged = true;
             }
@@ -631,8 +643,11 @@ class TenantServiceImpl implements TenantService {
     private void revokeMobileDevicesAfterCommit(UUID tenantId) {
         publishAfterCommit(() -> {
             try {
-                mobileDeviceRevoker.revokeDevicesOfTenantMobileAppDisabled(tenantId);
+                int revoked = mobileDeviceRevoker.revokeDevicesOfTenantMobileAppDisabled(tenantId);
+                log.info("[TenantService] Aplikacja mobilna wylaczona: tenant={}, unieważnione urzadzenia={}",
+                        tenantId, revoked);
             } catch (RuntimeException e) {
+                meters.counter("mobile.device.revoke.hook.failed", "scope", "tenant_app_disabled").increment();
                 log.error("[TenantService] Nie udalo sie unieważnić urządzeń mobilnych po wyłączeniu aplikacji "
                         + "(ważność wynika z flagi tenanta): tenant={}, error={}", tenantId, e.toString());
             }

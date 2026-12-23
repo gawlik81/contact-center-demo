@@ -14601,6 +14601,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Przekazane z BE-350 ✅ (2026-12-23):**
 - [ ] Zdarzenie `VOICE_ENDPOINT_CHANGED` wysyłane także z automatycznych przełączeń na `WEB`: haki zamknięcia sesji, leniwe sprzątanie urządzeń, wyłączenie `mobileAppEnabled`, wymiana urządzenia przy współdzielonym telefonie (w kodzie `TODO(BE-353)`)
 - [ ] (I1) Przepisanie `voice_endpoint` innego agenta przy współdzielonym telefonie bierze blokadę `amd:user:{tenant}:{user}` albo ponownie sprawdza urządzenie w tej samej transakcji; „`MOBILE` wymaga aktywnego urządzenia” (`MobileDeviceService.findActiveDevice`) nie może być omijane wyścigiem
+- [ ] BE-353 nie ufa samej kolumnie `voice_endpoint`: stan MOBILE weryfikowany przez `findActiveDevice` (żywotność), bo przy nieudanym haku kolumna może zostać MOBILE do leniwego sprzątania (review 0769d754, M2)
 
 **Testy:** Integracyjne, `WebSocketEventGoldenJsonTest`.
 

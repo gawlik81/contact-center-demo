@@ -265,6 +265,18 @@ auth:
     grace-days: ${AUTH_REFRESH_TOKEN_CLEANUP_GRACE_DAYS:7}
 
 # =============================================================================
+# Urządzenia mobilne agenta (BE-350, tabela agent_mobile_device, MobileDeviceService)
+# =============================================================================
+mobile-device:
+  # Twarde usuwanie wierszy unieważnionych dawniej niż okres retencji (device_model/os_version/installation_id to dane
+  # quasi-osobowe). ISO-8601.
+  retention: ${MOBILE_DEVICE_RETENTION:P90D}
+  # Zadanie retencji (domyślnie 03:45 UTC).
+  retention-cron: ${MOBILE_DEVICE_RETENTION_CRON:0 45 3 * * *}
+  # Nie częściej niż co tyle zapisujemy last_seen_at jednego urządzenia.
+  last-seen-write-interval: ${MOBILE_DEVICE_LAST_SEEN_WRITE_INTERVAL:PT60S}
+
+# =============================================================================
 # Klucze idempotentności (BE-391, nagłówek Idempotency-Key; tabela idempotency_key, IdempotencyService)
 # =============================================================================
 idempotency:

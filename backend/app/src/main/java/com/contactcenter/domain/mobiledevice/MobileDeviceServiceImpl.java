@@ -1,0 +1,273 @@
+package com.contactcenter.domain.mobiledevice;
+
+import com.contactcenter.domain.exception.BusinessValidationException;
+import com.contactcenter.domain.exception.CrossTenantAccessException;
+import com.contactcenter.domain.websocket.SessionCloseReason;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import com.contactcenter.domain.mobiledevice.AgentMobileDeviceRepository.RevokeResult;
+import com.contactcenter.domain.mobiledevice.AgentMobileDeviceRepository.Scope;
+
+/**
+ * {@link MobileDeviceService}, {@link MobileDeviceRevoker} and {@link MobileDeviceRetention} on top of
+ * {@link AgentMobileDeviceRepository}. See the repository for the row level security rules.
+ *
+ * <p>No refresh token, access token or push token is ever logged or stored here: only ids of the tenant, the agent and
+ * the device.
+ */
+@Slf4j
+@Service
+public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDeviceRevoker, MobileDeviceRetention {
+
+    /** Platforms the registry accepts (CHECK chk_amd_platform; iOS needs its own migration). */
+    static final Set<String> SUPPORTED_PLATFORMS = Set.of("ANDROID");
+    private static final String AGENT_ROLE = "AGENT";
+
+    private final AgentMobileDeviceRepository repository;
+    private final Duration lastSeenWriteInterval;
+    private final Duration retention;
+    private final Clock clock;
+
+    @Autowired
+    public MobileDeviceServiceImpl(AgentMobileDeviceRepository repository,
+                                   @Value("${mobile-device.last-seen-write-interval:PT60S}") Duration lastSeenWriteInterval,
+                                   @Value("${mobile-device.retention:P90D}") Duration retention) {
+        this(repository, lastSeenWriteInterval, retention, Clock.systemUTC());
+    }
+
+    MobileDeviceServiceImpl(AgentMobileDeviceRepository repository, Duration lastSeenWriteInterval,
+                            Duration retention, Clock clock) {
+        if (lastSeenWriteInterval == null || lastSeenWriteInterval.isNegative()) {
+            throw new IllegalStateException("mobile-device.last-seen-write-interval must not be negative");
+        }
+        if (retention == null || retention.isNegative() || retention.isZero()) {
+            throw new IllegalStateException("mobile-device.retention must be positive");
+        }
+        this.repository = repository;
+        this.lastSeenWriteInterval = lastSeenWriteInterval;
+        this.retention = retention;
+        this.clock = clock;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // MobileDeviceService
+    // ------------------------------------------------------------------------------------------------------------
+
+    @Override
+    @Transactional
+    public MobileDeviceView register(RegisterMobileDeviceCommand cmd) {
+        String platform = cmd.platform() == null ? null : cmd.platform().trim().toUpperCase(java.util.Locale.ROOT);
+        if (platform == null || !SUPPORTED_PLATFORMS.contains(platform)) {
+            throw new BusinessValidationException("Nieobsługiwana platforma urządzenia");
+        }
+        if (cmd.authSessionId() == null) {
+            throw new BusinessValidationException(
+                    "Sesja logowania nie ma identyfikatora - zaloguj się ponownie, aby zarejestrować urządzenie");
+        }
+        requireMobileApp(cmd.tenantId(), cmd.userId());
+
+        repository.lockRegistration(cmd.tenantId(), cmd.installationId(), cmd.userId());
+        Instant now = clock.instant();
+
+        // a phone is used by one agent at a time: other agents' rows of this installation are revoked, and those
+        // agents fall back to the web channel; the agent's own other device is replaced (the channel stays MOBILE)
+        RevokeResult shared = repository.revoke(Scope.INSTALLATION_OTHER_USERS, cmd.tenantId(), cmd.userId(),
+                cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, true, now);
+        RevokeResult own = repository.revoke(Scope.USER_OTHER_INSTALLATIONS, cmd.tenantId(), cmd.userId(),
+                cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, false, now);
+
+        Instant threshold = now.minus(lastSeenWriteInterval);
+        Optional<AgentMobileDevice> existing = repository.findByInstallation(cmd.tenantId(), cmd.userId(),
+                cmd.installationId());
+        AgentMobileDevice device;
+        boolean reactivated = false;
+        if (existing.isPresent()) {
+            device = existing.get();
+            reactivated = device.isRevoked();
+            device.refresh(platform, cmd.authSessionId(), cmd.appVersion(), cmd.osVersion(), cmd.deviceModel(), now,
+                    threshold);
+            device = repository.update(cmd.tenantId(), device);
+        } else {
+            device = repository.insert(cmd.tenantId(), AgentMobileDevice.register(cmd.tenantId(), cmd.userId(),
+                    cmd.installationId(), platform, cmd.authSessionId(), cmd.appVersion(), cmd.osVersion(),
+                    cmd.deviceModel(), now));
+        }
+        log.info("[MobileDevice] Zarejestrowano urządzenie: tenant={}, userId={}, deviceId={}, reactivated={}, "
+                        + "replacedOwn={}, replacedOtherAgents={}", cmd.tenantId(), cmd.userId(), device.getId(),
+                reactivated, own.revoked(), shared.revoked());
+        return MobileDeviceView.of(device);
+    }
+
+    @Override
+    @Transactional
+    public void unregister(UUID tenantId, UUID userId, UUID installationId) {
+        requireMobileApp(tenantId, userId);
+        repository.lockRegistration(tenantId, installationId, userId);
+        // scoped to the CALLER's user id: an installation id of another agent matches nothing (and is not revealed)
+        RevokeResult r = repository.revoke(Scope.USER_INSTALLATION, tenantId, userId, installationId, null,
+                MobileDeviceRevokeReasons.UNREGISTERED, true, clock.instant());
+        log.info("[MobileDevice] Wyrejestrowano urządzenie: tenant={}, userId={}, revoked={}", tenantId, userId,
+                r.revoked());
+    }
+
+    @Override
+    @Transactional
+    public Optional<MobileDeviceView> findActiveDevice(UUID tenantId, UUID userId) {
+        Instant now = clock.instant();
+        Optional<AgentMobileDevice> live = repository.findLiveActiveByUser(tenantId, userId, now);
+        if (live.isPresent()) {
+            return live.map(MobileDeviceView::of);
+        }
+        // no live device: an active row with a dead family is stale, clean it up so the agent is back on WEB
+        RevokeResult swept = repository.revoke(Scope.USER_DEAD, tenantId, userId, null, null,
+                MobileDeviceRevokeReasons.SESSION_ENDED, true, now);
+        if (swept.revoked() > 0) {
+            log.info("[MobileDevice] Urządzenie bez żywej sesji unieważnione przy odczycie: tenant={}, userId={}",
+                    tenantId, userId);
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    @Transactional
+    public Optional<MobileDeviceView> findActiveDevice(UUID tenantId, UUID userId, UUID installationId) {
+        Optional<AgentMobileDevice> live = repository.findLiveActiveByInstallation(tenantId, userId, installationId,
+                clock.instant());
+        if (live.isEmpty()) {
+            findActiveDevice(tenantId, userId); // lazy cleanup of a stale row of the agent
+        }
+        return live.map(MobileDeviceView::of);
+    }
+
+    @Override
+    @Transactional
+    public List<MobileDeviceView> findLiveDevices(UUID tenantId) {
+        return repository.findLiveActiveByTenant(tenantId, clock.instant()).stream().map(MobileDeviceView::of)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public boolean touchLastSeen(UUID tenantId, UUID userId, UUID installationId) {
+        Instant now = clock.instant();
+        return repository.touchLastSeen(tenantId, userId, installationId, now, now.minus(lastSeenWriteInterval));
+    }
+
+    @Override
+    @Transactional
+    public boolean isSessionBoundToActiveDevice(UUID tenantId, UUID userId, UUID sessionId) {
+        if (tenantId == null || userId == null || sessionId == null) {
+            return false;
+        }
+        return repository.existsActiveBoundToSession(tenantId, userId, sessionId);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // MobileDeviceRevoker
+    // ------------------------------------------------------------------------------------------------------------
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int revokeDevicesOfUser(UUID tenantId, UUID userId, SessionCloseReason reason) {
+        if (tenantId == null || userId == null) {
+            return 0;
+        }
+        return logRevoked("user", tenantId, reason, repository.revoke(Scope.USER, tenantId, userId, null, null,
+                MobileDeviceRevokeReasons.of(reason), true, clock.instant()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int revokeDevicesOfSession(UUID tenantId, UUID userId, UUID sessionId, SessionCloseReason reason) {
+        if (tenantId == null || userId == null || sessionId == null) {
+            return 0;
+        }
+        return logRevoked("session", tenantId, reason, repository.revoke(Scope.USER_SESSION, tenantId, userId, null,
+                sessionId, MobileDeviceRevokeReasons.of(reason), true, clock.instant()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int revokeDevicesExceptSession(UUID tenantId, UUID userId, UUID keepSessionId, SessionCloseReason reason) {
+        if (tenantId == null || userId == null || keepSessionId == null) {
+            return 0;
+        }
+        return logRevoked("user-except-session", tenantId, reason, repository.revoke(Scope.USER_EXCEPT_SESSION,
+                tenantId, userId, null, keepSessionId, MobileDeviceRevokeReasons.of(reason), true, clock.instant()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int revokeDevicesOfTenant(UUID tenantId, SessionCloseReason reason) {
+        if (tenantId == null) {
+            return 0;
+        }
+        return logRevoked("tenant", tenantId, reason, repository.revoke(Scope.TENANT, tenantId, null, null, null,
+                MobileDeviceRevokeReasons.of(reason), true, clock.instant()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int revokeDevicesOfDeadSession(UUID tenantId, UUID userId, UUID sessionId) {
+        if (tenantId == null || userId == null || sessionId == null) {
+            return 0;
+        }
+        RevokeResult r = repository.revoke(Scope.USER_SESSION_IF_DEAD, tenantId, userId, null, sessionId,
+                MobileDeviceRevokeReasons.SESSION_ENDED, true, clock.instant());
+        if (r.revoked() > 0) {
+            log.info("[MobileDevice] Urządzenie unieważnione po odrzuconym refresh (martwa rodzina): tenant={}, "
+                    + "userId={}", tenantId, userId);
+        }
+        return r.revoked();
+    }
+
+    private int logRevoked(String scope, UUID tenantId, SessionCloseReason reason, RevokeResult r) {
+        if (r.revoked() > 0) {
+            log.info("[MobileDevice] Unieważniono urządzenia: scope={}, tenant={}, reason={}, count={}, "
+                    + "switchedToWeb={}", scope, tenantId, reason, r.revoked(), r.switchedToWeb());
+        }
+        return r.revoked();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // MobileDeviceRetention
+    // ------------------------------------------------------------------------------------------------------------
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Result purgeTenant(UUID tenantId) {
+        Instant now = clock.instant();
+        int swept = repository.revoke(Scope.TENANT_DEAD, tenantId, null, null, null,
+                MobileDeviceRevokeReasons.SESSION_ENDED, true, now).revoked();
+        int deleted = repository.deleteRevokedBefore(tenantId, now.minus(retention));
+        return new Result(swept, deleted);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+
+    /** The tenant has the mobile app on and the user is an active AGENT of that tenant (tenant/user consistency). */
+    private void requireMobileApp(UUID tenantId, UUID userId) {
+        if (!repository.isMobileAppEnabled(tenantId)) {
+            throw new AccessDeniedException("Aplikacja mobilna nie jest włączona dla tego tenanta");
+        }
+        String role = repository.findActiveUserRole(tenantId, userId)
+                .orElseThrow(() -> new CrossTenantAccessException(userId, tenantId, null));
+        if (!AGENT_ROLE.equals(role)) {
+            throw new AccessDeniedException("Urządzenie mobilne mogą rejestrować tylko agenci");
+        }
+    }
+}

@@ -246,6 +246,20 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     }
 
     @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int revokeDevicesOfTenantMobileAppDisabled(UUID tenantId) {
+        if (tenantId == null) {
+            return 0;
+        }
+        // TODO(BE-353): VOICE_ENDPOINT_CHANGED event for the agents switched back to WEB here
+        RevokeResult r = repository.revoke(Scope.TENANT, tenantId, null, null, null,
+                MobileDeviceRevokeReasons.MOBILE_APP_DISABLED, true, clock.instant());
+        log.info("[MobileDevice] Aplikacja mobilna wyłączona: tenant={}, revoked={}, switchedToWeb={}", tenantId,
+                r.revoked(), r.switchedToWeb());
+        return r.revoked();
+    }
+
+    @Override
     @Transactional
     public boolean hasActiveDeviceOnSession(UUID tenantId, UUID userId, UUID sessionId) {
         return isSessionBoundToActiveDevice(tenantId, userId, sessionId);
@@ -290,7 +304,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
 
     // ------------------------------------------------------------------------------------------------------------
 
-    /** TODO(BE-351): replace the native read by {@code Tenant.mobileAppEnabled} when BE-351 is merged. */
+    /** Native read on purpose, see {@link AgentMobileDeviceRepository#isMobileAppEnabled}. */
     private void requireMobileAppEnabled(UUID tenantId) {
         if (!repository.isMobileAppEnabled(tenantId)) {
             throw new AccessDeniedException("Aplikacja mobilna nie jest włączona dla tego tenanta");

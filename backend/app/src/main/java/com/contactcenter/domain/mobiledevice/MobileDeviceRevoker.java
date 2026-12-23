@@ -35,6 +35,12 @@ public interface MobileDeviceRevoker {
     int revokeDevicesOfTenant(UUID tenantId, SessionCloseReason reason);
 
     /**
+     * Every device of the tenant after SUPER_ADMIN switched the mobile app off (reason
+     * {@link MobileDeviceRevokeReasons#MOBILE_APP_DISABLED}); the agents go back to {@code WEB}.
+     */
+    int revokeDevicesOfTenantMobileAppDisabled(UUID tenantId);
+
+    /**
      * Cheap pre-check for {@link #revokeDevicesOfDeadSession}: is an ACTIVE device bound to the family? Joins the
      * caller's transaction (no second connection), so a refused refresh of an agent without a device never opens the
      * {@code REQUIRES_NEW} transaction.

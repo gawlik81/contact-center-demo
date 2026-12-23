@@ -25,5 +25,7 @@ class MobileDeviceRevokeReasonsTest {
         assertThat(MobileDeviceRevokeReasons.REPLACED.length()).isLessThanOrEqualTo(32);
         assertThat(MobileDeviceRevokeReasons.UNREGISTERED.length()).isLessThanOrEqualTo(32);
         assertThat(MobileDeviceRevokeReasons.SESSION_ENDED.length()).isLessThanOrEqualTo(32);
+        assertThat(MobileDeviceRevokeReasons.MOBILE_APP_DISABLED.length())
+                .isLessThanOrEqualTo(MobileDeviceRevokeReasons.MAX_LENGTH);
     }
 }

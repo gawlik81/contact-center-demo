@@ -15,6 +15,9 @@ public final class MobileDeviceRevokeReasons {
     /** The refresh family is dead (key change, expiry, cleanup) and a sweep noticed it. */
     public static final String SESSION_ENDED = "SESSION_ENDED";
 
+    /** SUPER_ADMIN switched {@code tenant.mobile_app_enabled} off (BE-350). */
+    public static final String MOBILE_APP_DISABLED = "MOBILE_APP_DISABLED";
+
     /** Column length of {@code revoke_reason}. */
     public static final int MAX_LENGTH = 32;
 

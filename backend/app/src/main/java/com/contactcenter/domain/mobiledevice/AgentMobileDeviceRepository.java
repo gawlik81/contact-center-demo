@@ -29,7 +29,7 @@ import java.util.UUID;
  * deactivated, soft-deleted or re-roled agent keeps a live refresh family (refresh is refused by the user check, the
  * tokens are not revoked), so without this predicate a lost session-close hook would leave the device live for the
  * whole refresh TTL (review BE-350, M1). The predicate is part of every liveness read and of the dead-row sweeps
- * ({@code USER_DEAD}, {@code TENANT_DEAD}); {@code app_user} is under the same row level security variable, which each
+ * ({@code USER_DEAD}, {@code TENANT_DEAD}), as is the tenant flag {@link #TENANT_APP_ENABLED}; {@code app_user} is under the same row level security variable, which each
  * method sets first.
  */
 @Repository
@@ -48,10 +48,19 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
                     WHERE u.user_id = d.user_id AND u.tenant_id = d.tenant_id
                       AND u.is_active = TRUE AND u.is_deleted = FALSE AND u.role = 'AGENT')""";
 
+    /**
+     * The tenant still has the mobile app switched on (BE-350, owner decision Q1). {@code tenant} is a global table (no
+     * RLS). With the flag off every device of the tenant is dead even when the revocation hook failed; registration
+     * stays refused (403) and the lazy sweeps below clean the rows up.
+     */
+    static final String TENANT_APP_ENABLED = """
+            EXISTS (SELECT 1 FROM tenant t
+                    WHERE t.tenant_id = d.tenant_id AND t.mobile_app_enabled = TRUE)""";
+
     static final String LIVE_ACTIVE_BASE = """
             SELECT d.* FROM agent_mobile_device d
             WHERE d.tenant_id = CAST(:tenantId AS uuid) AND d.revoked_at IS NULL
-              AND\s""" + FAMILY_LIVE + " AND " + AGENT_ACTIVE;
+              AND\s""" + FAMILY_LIVE + " AND " + AGENT_ACTIVE + " AND " + TENANT_APP_ENABLED;
 
     /**
      * Revokes the matching ACTIVE rows and (when {@code :switchEndpoint}) puts agents left without an active device
@@ -104,9 +113,11 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
          * sweep on read).
          */
         USER_DEAD("d.user_id = CAST(:userId AS uuid) AND (d.auth_session_id IS NULL OR NOT " + FAMILY_LIVE
-                + " OR NOT " + AGENT_ACTIVE + ")"),
+                + " OR NOT " + AGENT_ACTIVE
+                + " OR NOT " + TENANT_APP_ENABLED + ")"),
         /** As {@link #USER_DEAD} for the whole tenant (retention sweep). */
-        TENANT_DEAD("d.auth_session_id IS NULL OR NOT " + FAMILY_LIVE + " OR NOT " + AGENT_ACTIVE),
+        TENANT_DEAD("d.auth_session_id IS NULL OR NOT " + FAMILY_LIVE + " OR NOT " + AGENT_ACTIVE
+                + " OR NOT " + TENANT_APP_ENABLED),
         TENANT("TRUE");
 
         private final String predicate;
@@ -120,6 +131,11 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
     record RevokeResult(int revoked, int switchedToWeb) {
     }
 
+    /**
+     * Registration guard. Deliberately a native read (not {@code TenantService}): the same flag is part of the liveness
+     * SQL ({@link #TENANT_APP_ENABLED}), so one source of truth, and a dependency of the device service on
+     * {@code TenantService} would close a bean cycle (TenantServiceImpl -> MobileDeviceRevoker -> device service).
+     */
     @Transactional
     boolean isMobileAppEnabled(UUID tenantId) {
         // tenant is a global table (no RLS); an unknown tenant means "not enabled"

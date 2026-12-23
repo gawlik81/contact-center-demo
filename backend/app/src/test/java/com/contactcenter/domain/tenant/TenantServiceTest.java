@@ -71,6 +71,9 @@ class TenantServiceTest {
     @Mock
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private com.contactcenter.domain.mobiledevice.MobileDeviceRevoker mobileDeviceRevoker;
+
     @InjectMocks
     private TenantServiceImpl tenantService;
 
@@ -738,6 +741,44 @@ class TenantServiceTest {
 
             assertThat(activeTenant.isMobileAppEnabled()).isTrue();
             verifyNoInteractions(auditLogService);
+        }
+
+        @Test
+        @DisplayName("BE-350: true -> false unieważnia urządzenia tenanta (bez aktywnej transakcji: od razu)")
+        void disablingRevokesDevices() {
+            activeTenant.setMobileAppEnabled(true);
+            callerIs("SUPER_ADMIN");
+
+            TenantResponse response = tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, null, false));
+
+            assertThat(response.mobileAppEnabled()).isFalse();
+            verify(mobileDeviceRevoker).revokeDevicesOfTenantMobileAppDisabled(TENANT_ID);
+        }
+
+        @Test
+        @DisplayName("BE-350: błąd rewokatora nie przerywa aktualizacji (ważność wynika z flagi tenanta)")
+        void revokerFailureDoesNotFailTheUpdate() {
+            activeTenant.setMobileAppEnabled(true);
+            callerIs("SUPER_ADMIN");
+            org.mockito.Mockito.doThrow(new IllegalStateException("pool exhausted"))
+                    .when(mobileDeviceRevoker).revokeDevicesOfTenantMobileAppDisabled(TENANT_ID);
+
+            TenantResponse response = tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, null, false));
+
+            assertThat(response.mobileAppEnabled()).isFalse();
+        }
+
+        @Test
+        @DisplayName("BE-350: false -> true, false -> false i true -> true nie unieważniają urządzeń")
+        void otherTransitionsDoNotRevoke() {
+            callerIs("SUPER_ADMIN");
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, false)); // f->f
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, true));  // f->t
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, true));  // t->t
+
+            org.mockito.Mockito.verifyNoInteractions(mobileDeviceRevoker);
         }
 
         @Test

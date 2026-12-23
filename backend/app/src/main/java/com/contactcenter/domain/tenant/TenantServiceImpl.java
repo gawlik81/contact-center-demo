@@ -12,6 +12,7 @@ import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.audit.AuditLogEvent;
 import com.contactcenter.domain.audit.AuditLogService;
+import com.contactcenter.domain.mobiledevice.MobileDeviceRevoker;
 import com.contactcenter.domain.retention.RetentionPolicyService;
 import com.contactcenter.domain.voicebot.VoicebotConfigChangedEvent;
 import org.springframework.context.ApplicationEventPublisher;
@@ -80,6 +81,9 @@ class TenantServiceImpl implements TenantService {
 
     /** BE-320: zdarzenie unieważniające cache konfiguracji voicebota (dostarczane po commicie). */
     private final ApplicationEventPublisher eventPublisher;
+
+    /** BE-350: unieważnia urządzenia mobilne tenanta po wyłączeniu aplikacji mobilnej (true -> false). */
+    private final MobileDeviceRevoker mobileDeviceRevoker;
 
     /**
      * Wstrzykiwany przez setter z {@code @Lazy} aby uniknąć cyklicznej zależności.
@@ -360,6 +364,9 @@ class TenantServiceImpl implements TenantService {
         }
         if (mobileAppChanged) {
             recordMobileAppChange(tenantId, previousMobileApp, saved.isMobileAppEnabled());
+            if (previousMobileApp && !saved.isMobileAppEnabled()) {
+                revokeMobileDevicesAfterCommit(tenantId);
+            }
         }
 
         // Inwaliduj cache metryk admin gdy zmienił się status tenanta
@@ -612,6 +619,24 @@ class TenantServiceImpl implements TenantService {
                     role, TenantContext.getUserIdOrNull(), tenantId);
             throw new AccessDeniedException("Flage aplikacji mobilnej moze zmieniac wylacznie SUPER_ADMIN");
         }
+    }
+
+    /**
+     * BE-350 (decyzja właściciela Q1): po wyłączeniu aplikacji mobilnej wszystkie urządzenia tenanta zostają
+     * unieważnione, a agenci wracają na kanał WEB. Wykonywane PO commicie (rollback = urządzenia nietknięte), we
+     * własnej transakcji rewokatora; błąd jest tylko logowany, bo ważność urządzenia wynika też z flagi tenanta
+     * w predykacie żywotności (urządzenia są martwe nawet gdy ta operacja zawiedzie, a wiersze posprząta leniwy sweep
+     * i retencja).
+     */
+    private void revokeMobileDevicesAfterCommit(UUID tenantId) {
+        publishAfterCommit(() -> {
+            try {
+                mobileDeviceRevoker.revokeDevicesOfTenantMobileAppDisabled(tenantId);
+            } catch (RuntimeException e) {
+                log.error("[TenantService] Nie udalo sie unieważnić urządzeń mobilnych po wyłączeniu aplikacji "
+                        + "(ważność wynika z flagi tenanta): tenant={}, error={}", tenantId, e.toString());
+            }
+        });
     }
 
     /** BE-351: audyt TENANT_MOBILE_APP_CHANGED (stara i nowa wartość flagi, nic więcej), publikowany po commicie. */

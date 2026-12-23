@@ -331,6 +331,47 @@ class MobileDeviceIntegrationTest {
     }
 
     @Test
+    @DisplayName("BE-350 Q1: wyłączenie aplikacji unieważnia urządzenia tylko tego tenanta, powód MOBILE_APP_DISABLED, kanał WEB")
+    void disablingTheAppRevokesOnlyThatTenantsDevices() {
+        service.register(register(agent, installation, sid));
+        setVoiceEndpointMobile(agent);
+        UUID otherTenant = newTenant(true);
+        UUID otherAgent = insertUser(otherTenant, "AGENT");
+        UUID otherSid = UUID.randomUUID();
+        insertFamily(otherAgent, otherTenant, otherSid, false, Duration.ofDays(7));
+        service.register(new RegisterMobileDeviceCommand(otherTenant, otherAgent, UUID.randomUUID(), "ANDROID",
+                otherSid, null, null, null));
+        setVoiceEndpointMobile(otherAgent);
+
+        assertThat(service.revokeDevicesOfTenantMobileAppDisabled(tenant)).isEqualTo(1);
+
+        assertThat(device(agent, installation).get("revoke_reason")).isEqualTo("MOBILE_APP_DISABLED");
+        assertThat(voiceEndpoint(agent)).isEqualTo("WEB");
+        assertThat(activeRows(otherAgent)).isEqualTo(1);
+        assertThat(voiceEndpoint(otherAgent)).isEqualTo("MOBILE");
+        assertThat(service.findActiveDevice(otherTenant, otherAgent)).isPresent();
+        assertThat(service.revokeDevicesOfTenantMobileAppDisabled(tenant)).as("idempotent").isZero();
+    }
+
+    @Test
+    @DisplayName("BE-350 Q1: flaga tenanta w predykacie żywotności: bez hooka urządzenie jest martwe, sweep je sprząta")
+    void deviceIsDeadWithoutTheHookWhenTheFlagIsOff() {
+        service.register(register(agent, installation, sid));
+        setVoiceEndpointMobile(agent);
+        owner.update("UPDATE tenant SET mobile_app_enabled = FALSE WHERE tenant_id = ?", tenant);
+
+        assertThat(service.findActiveDevice(tenant, agent)).isEmpty();
+        assertThat(service.findLiveDevices(tenant, null, 10)).isEmpty();
+        assertThatThrownBy(() -> service.register(register(agent, installation, sid)))
+                .isInstanceOf(AccessDeniedException.class);
+        // the read above already swept the dead row lazily (like for a dead family)
+        assertThat(activeRows(agent)).isZero();
+        assertThat(device(agent, installation).get("revoke_reason")).isEqualTo("SESSION_ENDED");
+        assertThat(voiceEndpoint(agent)).isEqualTo("WEB");
+        assertThat(service.purgeTenant(tenant).sweptDead()).isZero();
+    }
+
+    @Test
     @DisplayName("I2: rejestracja z martwą rodziną sesji: ConflictException, poprzednie dobre urządzenie nietknięte")
     void registerWithDeadFamilyIsRefused() {
         service.register(register(agent, installation, sid));

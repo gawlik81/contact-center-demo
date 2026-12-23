@@ -2484,7 +2484,7 @@ presence listeners must be idempotent (duplicate `SessionDisconnectEvent`s seen)
 
 ## 12. EPIC-36 — Agent Mobile App (Planned; v1 = Android)
 
-**Status: planned; the W0 spike ran on one phone (Samsung Galaxy S24, Android 17) on 2026-12-22, the go/no-go gate MOB-003 is open until the second-phone test (another brand, aggressive battery saving).** Production implementation has not started; only the preparatory tickets BE-363, BE-370, BE-371 are done (`feature/epic36-mobile-prep`). Full plan, spike results (section 19), API gap, data model and risks: `EPIC-36-PLAN.md`.
+**Status: planned; the W0 spike ran on one phone (Samsung Galaxy S24, Android 17) on 2026-12-22, the go/no-go gate MOB-003 was passed conditionally by the owner on 2026-12-23: backend and database work (waves W1–W2) may start, while the second-phone test (another brand, aggressive battery saving) became ticket MOB-026 and must be done before the app work (W3) starts.** Production implementation has not started; only the preparatory tickets BE-363, BE-370, BE-371 are done (`feature/epic36-mobile-prep`). Full plan, spike results (section 19), API gap, data model and risks: `EPIC-36-PLAN.md`.
 
 A React Native (Expo development build) client for the AGENT role, **Android only in v1** (owner decision 2026-12-20; iOS is postponed, see
 `EPIC-36-PLAN.md` §18: APNs/PushKit/CallKit, macOS builds, App Store), using the

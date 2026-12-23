@@ -14614,7 +14614,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** BE-351, BE-355, MOB-003
+**Zależy od:** BE-351, BE-355, MOB-003 ✅ (warunkowo, 2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-357, BE-359, BE-360, BE-362, MOB-011, BE-399, BE-400
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -15100,7 +15100,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** BE-356, BE-358, MOB-003
+**Zależy od:** BE-356, BE-358, MOB-003 ✅ (warunkowo, 2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0; decyzja właściciela R36-09 z 2026-12-21)
 **Blokuje:** MOB-025
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -15134,7 +15134,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-356, BE-357, MOB-003
+**Zależy od:** BE-356, BE-357, MOB-003 ✅ (warunkowo, 2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
 **Blokuje:** FE-208
 **Epic:** EPIC-36 Mobilna aplikacja agenta

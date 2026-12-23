@@ -4,6 +4,7 @@
 **Data:** 2026-12-12
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20); iOS odłożony — `EPIC-36-PLAN.md` §18. Tickety zawężone do Androida: MOB-001, 002, 003, 005, 010, 011, 013, 014, 018, 019, 020. Żaden ticket aplikacji nie został odłożony w całości.  
 **2026-12-22:** spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17): MOB-001 i MOB-002 ✅; bramka MOB-003 otwarta (drugi telefon). Z wniosków spike'u nowe tickety MOB-021…MOB-025 (wyniki i decyzje: `EPIC-36-PLAN.md` §19, ADR-23, ADR-24).  
+**2026-12-23:** właściciel zaliczył bramkę MOB-003 **warunkowo** (status 🔧): prace backendowe i bazodanowe (W1–W2) mogą ruszać, a test na drugim telefonie przeniesiono do nowego ticketu MOB-026, który musi być ✅ **przed startem W3** (MOB-004 i dalsze). Uzasadnienie i ryzyko resztkowe: `EPIC-36-PLAN.md` §19.6.  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -17,7 +18,7 @@
 
 | Fala | Tickety |
 |---|---|
-| W0 | MOB-001, MOB-002, MOB-003 |
+| W0 | MOB-001, MOB-002, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-026 (warunek przed W3) |
 | W1 | — |
 | W2 | — |
 | W3 | MOB-004, MOB-005, MOB-006, MOB-007, MOB-008, MOB-009 |
@@ -26,7 +27,7 @@
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 2/25** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003 czeka na drugi telefon)
+**Ukończone 2/26** (MOB-001, MOB-002 ✅ 2026-12-22); MOB-003 🔧 warunkowo zaliczona 2026-12-23 (nie liczona jako ✅, dopóki MOB-026 nie jest ✅); MOB-026 ⬜ (warunek przed W3)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -36,7 +37,7 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; Samsung Galaxy S24, Android 17); **otwarte tylko:** drugi telefon innego producenta (blokuje bramkę MOB-003, patrz kryteria); `voice.unregister` sprawdzone 2026-12-22
+**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; Samsung Galaxy S24, Android 17); **otwarte tylko:** drugi telefon innego producenta (od 2026-12-23 w MOB-026, warunek przed W3; bramka MOB-003 zaliczona warunkowo); `voice.unregister` sprawdzone 2026-12-22
 **Blokuje:** BE-349, MOB-002
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -65,7 +66,7 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-001, BE-349
-**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; S24, Android 17); wyniki w `EPIC-36-PLAN.md` §19; **otwarte:** zachowanie na drugim telefonie (pytanie 4, tabela stan × telefon) — blokuje bramkę MOB-003
+**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; S24, Android 17); wyniki w `EPIC-36-PLAN.md` §19; **otwarte:** zachowanie na drugim telefonie (pytanie 4, tabela stan × telefon) — od 2026-12-23 warunek przed W3 (MOB-026; bramka MOB-003 zaliczona warunkowo)
 **Blokuje:** MOB-003
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -91,7 +92,7 @@
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-348, BE-349, MOB-002
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; 2026-12-22: zależności ✅, **zablokowana** — czeka na test na drugim telefonie innego producenta, którego właściciel obecnie nie ma; nie zamykać bez niego)
+**Status:** 🔧 Warunkowo zaliczona 2026-12-23 (decyzja właściciela; założony 2026-12-12). Status 🔧 (legenda `PROGRESS.md`: „w trakcie / wymaga poprawek”) wybrany celowo zamiast ✅: bramka jest przekroczona dla backendu i bazy, ale nie jest w pełni zamknięta i nie wchodzi do liczników ✅, dopóki warunek (MOB-026) nie jest spełniony. Tickety zależne od MOB-003 uznają ją za zaliczoną (`MOB-003 ✅ (warunkowo, 2026-12-23)`) — z wyjątkiem startu W3, który wymaga dodatkowo MOB-026
 **Blokuje:** DB-125, DB-126, BE-356, MOB-004, MOB-011, DB-127, DB-128
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -101,12 +102,12 @@
 
 **Kryteria akceptacji:**
 - [x] Wyniki spike'u na S24 wpisane do `EPIC-36-PLAN.md` (§19, ADR-23, ADR-24) i `ARCHITECTURE.md` §12 (2026-12-22); po teście na drugim telefonie uzupełnić
-- [ ] **Test na drugim telefonie (innego producenta, agresywne oszczędzanie baterii), z SDK 1.9.x + łatką:** powtórzone próby dzwonienia (pierwszy plan, tło, zablokowany ekran, ubity proces), dzwonek z łatką (ADR-24: dźwięk, wibracja, zatrzymanie przy odebraniu/anulowaniu), głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje” producenta; **ponownie sprawdzić tryby dzwonka VIBRATE/SILENT i „Nie przeszkadzać” (R7)** — na S24 testowane na 1.8.2 (ta sama klasa dzwonka), nie powtórzone na 1.9.0; wynik w tabeli stan × telefon
+- [ ] **(PRZENIESIONE do MOB-026, warunek przed W3 — decyzja właściciela 2026-12-23)** Test na drugim telefonie (innego producenta, agresywne oszczędzanie baterii), z SDK 1.9.x + łatką: powtórzone próby dzwonienia (pierwszy plan, tło, zablokowany ekran, ubity proces), dzwonek z łatką (ADR-24: dźwięk, wibracja, zatrzymanie przy odebraniu/anulowaniu), głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje” producenta; **ponownie sprawdzić tryby dzwonka VIBRATE/SILENT i „Nie przeszkadzać” (R7)** — na S24 testowane na 1.8.2 (ta sama klasa dzwonka), nie powtórzone na 1.9.0; wynik w tabeli stan × telefon
 - [x] `voice.unregister` bez świeżego tokenu sprawdzone (2026-12-22): z wygasłym tokenem nie działa (sukces w SDK, push zostaje), ze świeżym działa; skutki w ADR-22 i MOB-010
 - [x] Ocena SDK 1.9.0 i decyzja (właściciel, 2026-12-22): **SDK 1.9.x (dokładna wersja) + natywna łatka**; łatka dzwonka (ADR-24, R36-16) sprawdzona na 1.9.0 na S24 (`EPIC-36-PLAN.md` §19.5, ADR-16)
-- [ ] Tickety W2 i W4 przejrzane i poprawione (po spike'u na S24 dopisane BE-399, BE-400, FE-208, MOB-021…MOB-025 oraz zmiany BE-356, BE-357, BE-358, MOB-011, MOB-013, MOB-014, MOB-020; po drugim telefonie przejrzeć ponownie)
-- [ ] Zapisana decyzja właściciela (kierunkowe decyzje już są: R36-09 2026-12-21, DND 2026-12-22)
-- [ ] Sprzątanie: usunięta aplikacja TwiML `cc-mobile-spike` z konta deweloperskiego (założona tylko na spike; Push Credential i klucz API dla developmentu zostają)
+- [x] Tickety W2 i W4 przejrzane i poprawione po spike'u na S24 (ponowny przegląd po drugim telefonie — w MOB-026) (po spike'u na S24 dopisane BE-399, BE-400, FE-208, MOB-021…MOB-025 oraz zmiany BE-356, BE-357, BE-358, MOB-011, MOB-013, MOB-014, MOB-020; po drugim telefonie przejrzeć ponownie)
+- [x] Zapisana decyzja właściciela: kierunkowe R36-09 (2026-12-21), DND (2026-12-22) oraz **warunkowe zaliczenie bramki (2026-12-23)** — `EPIC-36-PLAN.md` §19.6
+- [ ] **(PRZENIESIONE do MOB-026)** Sprzątanie: usunięta aplikacja TwiML `cc-mobile-spike` z konta deweloperskiego (założona tylko na spike; Push Credential i klucz API dla developmentu zostają)
 
 **Testy:** Nie dotyczy (dokumentacja).
 
@@ -119,8 +120,8 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-003
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Zależy od:** MOB-003 (warunkowo zaliczona 2026-12-23), MOB-026 (test na drugim telefonie — warunek przed startem W3)
+**Status:** ⬜ Do zrobienia (założony 2026-12-12; start dopiero po MOB-026 ✅)
 **Blokuje:** MOB-005, MOB-006, MOB-021, MOB-024
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
@@ -309,7 +310,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** MOB-010, BE-356, BE-357, MOB-003, MOB-021, MOB-024
+**Zależy od:** MOB-010, BE-356, BE-357, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-021, MOB-024
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-012
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -577,7 +578,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** MOB-004, MOB-003
+**Zależy od:** MOB-004, MOB-003 (warunkowo zaliczona 2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
 **Blokuje:** MOB-011, MOB-022
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -707,3 +708,31 @@
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
 ---
+
+---
+
+### MOB-026 – Test na drugim telefonie innego producenta: warunek przed startem W3
+
+**Typ:** Spike / test na urządzeniu
+**Priorytet:** Must Have
+**Złożoność:** S
+**Zależy od:** MOB-003 (warunkowo zaliczona 2026-12-23); test używa łatki dzwonka ze spike'u (ADR-24), nie ticketu MOB-021 (unikamy cyklu: MOB-021 zależy od MOB-004, a ten od MOB-026)
+**Status:** ⬜ Do zrobienia (założony 2026-12-23, z decyzji właściciela o warunkowym zaliczeniu bramki MOB-003; czeka na drugi telefon, którego właściciel obecnie nie ma — nie blokuje W1–W2)
+**Blokuje:** MOB-004 (a przez niego całą falę W3 i dalsze)
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W0 (warunek przed W3)
+**Agent:** `claude` / `general-purpose` (test ręczny na urządzeniu) ze skillem `fullstack-dev-skills:react-native-expert`
+
+**Opis:** Pozostałe kryteria bramki MOB-003 przeniesione do osobnego ticketu: spike W0 był na jednym telefonie (Samsung Galaxy S24, Android 17). Test na telefonie innego producenta z agresywnym oszczędzaniem baterii trzeba zrobić **przed startem W3**, bo dopiero wynik może zmienić założenia aplikacji. Jeśli drugi telefon zawiedzie, poprawki mają dotyczyć aplikacji, łatki SDK lub konfiguracji (nie backendu): backend i baza (W1–W2) są niezależne od zachowania konkretnego telefonu. Ryzyko resztkowe: jeśli drugi telefon nie potrafi niezawodnie dzwonić w tle, może zmienić się decyzja produktowa o obsługiwanych urządzeniach (`EPIC-36-PLAN.md` §19.6, R36-01); wykonana praca backendowa pozostaje ważna.
+
+**Kryteria akceptacji:**
+- [ ] Wynik testu na drugim telefonie (innego producenta, agresywne oszczędzanie baterii), z SDK 1.9.x + łatką: powtórzone próby dzwonienia (pierwszy plan, tło, zablokowany ekran, ubity proces), dzwonek z łatką (ADR-24: dźwięk, wibracja, zatrzymanie przy odebraniu/anulowaniu), głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje” producenta; wyniki wpisane do `EPIC-36-PLAN.md` §19 (tabela stan × telefon)
+- [ ] Ponownie sprawdzone tryby dzwonka VIBRATE/SILENT i „Nie przeszkadzać” (R7) na SDK 1.9.x + łatka (na S24 testowane na 1.8.2)
+- [ ] Decyzja: „go” dla W3 albo lista poprawek w aplikacji / łatce / konfiguracji (bez zmian backendu); przy braku niezawodnego dzwonienia w tle — decyzja właściciela o liście obsługiwanych urządzeń
+- [ ] Tickety W2 i W4 przejrzane ponownie po drugim telefonie (BE-356, BE-357, BE-358, BE-399, BE-400, MOB-011, MOB-013, MOB-014, MOB-021…MOB-025) i poprawione
+- [ ] Zaktualizowane R36-01 w `EPIC-36-PLAN.md` (status mitygacji) i `ARCHITECTURE.md` §12
+- [ ] Sprzątanie: usunięta aplikacja TwiML `cc-mobile-spike` z konta deweloperskiego (założona tylko na spike; Push Credential i klucz API dla developmentu zostają)
+
+**Testy:** Nie dotyczy (test ręczny na urządzeniu, dokumentacja).
+
+**Definicja ukończenia (DoD):** kryteria spełnione, wyniki udokumentowane, decyzja zapisana.

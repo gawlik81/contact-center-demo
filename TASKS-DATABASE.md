@@ -5084,7 +5084,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Typ:** Schema (migracja DDL)
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-003
+**Zależy od:** MOB-003 ✅ (warunkowo, 2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-350
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -5110,7 +5110,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Typ:** Schema (migracja DDL)
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** MOB-003
+**Zależy od:** MOB-003 ✅ (warunkowo, 2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-351
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -5134,7 +5134,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Typ:** Schema (migracja DDL)
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-003
+**Zależy od:** MOB-003 ✅ (warunkowo, 2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-364, BE-365
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -5161,7 +5161,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Typ:** Schema (migracja DDL)
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-003
+**Zależy od:** MOB-003 ✅ (warunkowo, 2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-368
 **Epic:** EPIC-36 Mobilna aplikacja agenta

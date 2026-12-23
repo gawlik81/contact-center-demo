@@ -2,7 +2,7 @@
 
 **Branch:** `feature/agent-mobile-app` (propozycja)
 **Data planu:** 2026-12-12
-**Status epica:** zaplanowany, tickety rozpisane (`TASKS-MOBILE.md` i `TASKS-*.md`); część przygotowawcza ✅ (BE-363, BE-370, BE-371); spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17) 2026-12-22 (§19); **bramka MOB-003 otwarta** — czeka na test na drugim telefonie innego producenta  
+**Status epica:** zaplanowany, tickety rozpisane (`TASKS-MOBILE.md` i `TASKS-*.md`); część przygotowawcza ✅ (BE-363, BE-370, BE-371); spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17) 2026-12-22 (§19); **bramka MOB-003 zaliczona warunkowo 2026-12-23** (decyzja właściciela; §19.6) — test na drugim telefonie innego producenta przeniesiony do MOB-026 i obowiązkowy przed startem W3 (aplikacja)  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (nie zależą od spike'u; w realizacji na `feature/epic36-mobile-prep`).  
 **Zakres v1 (decyzja właściciela 2026-12-20): tylko Android.** iOS odłożony na późniejszą wersję (nie skasowany): lista w §18 „Później: iOS”. React Native bez zmian.  
 **Rewizja 2026-12-20:** dokument uzgodniony ze stanem `develop` (f12c0010); co się zmieniło względem 2026-12-12: MFA i kontrola własności połączeń zrobione (§2.1, §3), kontrakt logowania (§2.1), unieważnienie sesji przy zmianie klucza JWT (BE-385, ADR-22), wymagania sekretów staging/prod (§11), nowe ryzyka (§9), graf i następny krok (§7, §15).  
@@ -314,7 +314,7 @@ W `ci.yml` job `mobile` z filtrem ścieżek `mobile/**`: `npm ci`, lint, `tsc --
 
 ## 7. Graf zależności
 
-Zależności wynikają z pól „Zależy od” w ticketach (stan 2026-12-20). Bramką jest MOB-003 (go/no-go po W0); W5 i W6 są wzajemnie niezależne.
+Zależności wynikają z pól „Zależy od” w ticketach (stan 2026-12-20). Bramką jest MOB-003 (go/no-go po W0; od 2026-12-23 zaliczona warunkowo — W1–W2 mogą ruszać, a start W3 wymaga dodatkowo MOB-026, testu na drugim telefonie); W5 i W6 są wzajemnie niezależne.
 
 ```
 Bez zależności od spike'u (start przygotowawczy 2026-12-20): BE-363, BE-370, BE-371
@@ -364,7 +364,7 @@ Pierwsze wydanie = W0–W7 (przychodzące w tle są w nim obowiązkowo). Jeśli 
 
 | ID | Ryzyko | Wpływ | Mitygacja |
 |---|---|---|---|
-| R36-01 | Push nie dochodzi / opóźniony (Doze, tryby oszczędzania baterii producentów, „Wymuś zatrzymanie”) | krytyczny | spike; no-answer → re-kolejkowanie + `BREAK`; instrukcja dla agentów; metryka czasu do `ringing`. **Wynik W0 (S24):** czas do `ringing` 1,1–2,6 s także przy ubitym procesie i wymuszonym głębokim Doze; po „Wymuś zatrzymanie” telefon nie dzwoni i nie ma `ringing` (reguła ~5 s: BE-400, instrukcja: MOB-023, MOB-020). **Nie sprawdzone:** drugi telefon z agresywnym oszczędzaniem baterii, Samsung „uśpione aplikacje”, naturalny głęboki Doze — otwarte na bramce MOB-003 |
+| R36-01 | Push nie dochodzi / opóźniony (Doze, tryby oszczędzania baterii producentów, „Wymuś zatrzymanie”) | krytyczny | spike; no-answer → re-kolejkowanie + `BREAK`; instrukcja dla agentów; metryka czasu do `ringing`. **Wynik W0 (S24):** czas do `ringing` 1,1–2,6 s także przy ubitym procesie i wymuszonym głębokim Doze; po „Wymuś zatrzymanie” telefon nie dzwoni i nie ma `ringing` (reguła ~5 s: BE-400, instrukcja: MOB-023, MOB-020). **Nie sprawdzone:** drugi telefon z agresywnym oszczędzaniem baterii, Samsung „uśpione aplikacje”, naturalny głęboki Doze — otwarte; **od 2026-12-23 w MOB-026 (warunek przed W3, bramka MOB-003 zaliczona warunkowo)**. Mitygacja po decyzji: backend (no-answer → re-kolejkowanie + `BREAK`, reguła ~5 s BE-400) nie zależy od telefonu i może powstawać; jeśli drugi telefon zawiedzie, poprawki w aplikacji / łatce / konfiguracji, a w razie braku niezawodnego dzwonienia w tle — decyzja produktowa o liście obsługiwanych urządzeń; ryzyko wciąż otwarte do MOB-026 |
 | R36-02 | Zmiana w ścieżce głosowej psuje agentów web (mocno testowany adapter) | krytyczny | gałąź tylko dla `MOBILE`, flaga per tenant, testy regresji |
 | R36-03 | Własne konta Twilio tenantów bez poświadczeń lub z innym regionem | wysoki | provisioning automatyczny + status w panelu admina |
 | R36-04 | ~~Wygaśnięcie certyfikatu VoIP / klucza APNs~~ — odłożone z iOS (§18); dla Androida klucz FCM (service account) według założenia nie wygasa sam (do potwierdzenia w BE-348), rotacja = aktualizacja poświadczenia (BE-351) | — | — |
@@ -471,12 +471,12 @@ cd mobile && npm run lint && npx tsc --noEmit && npm test && npx expo-doctor   #
 
 ## 15. Następny krok
 
-Tickety W0–W7 są rozpisane (§17), zakres v1 = Android. Stan 2026-12-20:
+Tickety W0–W7 są rozpisane (§17), zakres v1 = Android. Stan 2026-12-20 (uzupełnione 2026-12-23, pkt 2 i 4):
 
 1. **✅ Część przygotowawcza (2026-12-20):** BE-363, BE-370, BE-371 na `feature/epic36-mobile-prep`; nie zależą od spike'u ani od platformy.
-2. **W0 (spike, tylko Android) — zrobione na jednym telefonie 2026-12-22** (MOB-001, BE-348, BE-349, MOB-002; wyniki §19). **Następne: test na drugim telefonie innego producenta z agresywnym oszczędzaniem baterii** (powtórzyć próby dzwonienia wraz z łatką dzwonka na SDK 1.9.x i głębokim Doze; powtórzyć też tryby VIBRATE/SILENT i DND na 1.9.0), potem bramka MOB-003 (doprecyzowuje tickety W2 i W4: ADR-17/20/21/23/24). Właściciel nie ma obecnie drugiego telefonu — bramka czeka.
+2. **W0 (spike, tylko Android) — zrobione na jednym telefonie 2026-12-22** (MOB-001, BE-348, BE-349, MOB-002; wyniki §19). **Następne: test na drugim telefonie innego producenta z agresywnym oszczędzaniem baterii** (powtórzyć próby dzwonienia wraz z łatką dzwonka na SDK 1.9.x i głębokim Doze; powtórzyć też tryby VIBRATE/SILENT i DND na 1.9.0), potem bramka MOB-003 (doprecyzowuje tickety W2 i W4: ADR-17/20/21/23/24). Właściciel nie ma obecnie drugiego telefonu. **Decyzja 2026-12-23:** bramka MOB-003 zaliczona warunkowo; test na drugim telefonie = MOB-026, warunek przed startem W3 (§19.6).
 3. Równolegle właściciel odpowiada na Q-1 i składa wniosek o D-U-N-S (pkt 7 z §11), bo to najdłuższy czas oczekiwania w epiku.
-4. Reszta epica (W1+) po zakończeniu EPIC-35 i bramce MOB-003.
+4. Reszta epica (W1+) po zakończeniu EPIC-35 i bramce MOB-003 (zaliczona warunkowo 2026-12-23: backend i baza W1–W2 mogą ruszać; aplikacja W3 dopiero po MOB-026).
 
 ## 16. Źródła (dostęp 2026-12-12; wpisy Google z 2026-12-20)
 
@@ -500,7 +500,7 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 | Fala | Zawartość | Tickety |
 |---|---|---|
 | P0 | Pilne: egzekwowanie MFA (poza falami) — **zrobione 2026-12-16**; kontynuacja: BE-373, BE-375, FE-204, FE-205 ✅ | DB-124 ✅, BE-347 ✅, FE-200 ✅ |
-| W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 (otwarta: drugi telefon) |
+| W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 🔧 (warunkowo zaliczona 2026-12-23), MOB-026 ⬜ (test na drugim telefonie, warunek przed W3) |
 | W1 | Baza, urządzenia, sesja, kanał | DB-125, DB-126, BE-350, BE-351, BE-352, BE-353, BE-354 |
 | W2 | Telefonia mobilna (backend + web) | BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
@@ -561,11 +561,12 @@ Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repoz
 
 - **2026-12-21 (R36-09, utrata sieci):** ADR-23 — backend wykrywa utraconego agenta mobilnego i obsługuje klienta; parametry N, komunikat, kolejka/callback otwarte (Q-16, Q-17).
 - **2026-12-22 (R36-09, ADR-23 — zamknięcie Q-16 i Q-17):** N = 30 s (konfigurowalne; aplikacja poddaje się po ok. 25 s, przerwy do 10 s rozmowa przeżywa); komunikat dla klienta „Przepraszamy, połączenie z konsultantem zostało przerwane. Łączymy z kolejnym wolnym konsultantem.”; powrót do kolejki z priorytetem (początek kolejki), przy długim braku agentów zwykłe przepełnienie kolejki (bez osobnego callbacku); skutek uboczny zaakceptowany: noga `MOBILE` bez `endConferenceOnExit=true`, zwykłe rozłączenie kończy rozmowę jawnie po stronie backendu (BE-399); `WEB` bez zmian.
+- **2026-12-23 (bramka MOB-003 warunkowo):** patrz §19.6.
 - **2026-12-22 („Nie przeszkadzać”):** respektować DND, bez uprawnienia do jego omijania; w aplikacji ostrzeżenie dla „dostępnego” agenta przy włączonym DND; brak odpowiedzi → kontakt do kolejki i agent `BREAK` (już w ADR-17; BE-357 uzupełnione o DND, „Wymuś zatrzymanie” i utratę sieci).
 
-### 19.3 Otwarte (blokują bramkę MOB-003)
+### 19.3 Otwarte (od 2026-12-23: warunek przed startem W3 — MOB-026; nie blokują W1–W2)
 
-1. **Drugi telefon innego producenta z agresywnym oszczędzaniem baterii** — brak (właściciel nie ma obecnie). Na nim powtórzyć: dzwonienie w każdym stanie, dzwonek z łatką (ADR-24), naturalny głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje”. **Bramka MOB-003 nie może być zamknięta bez tego** (kryterium W0 z §8).
+1. **Drugi telefon innego producenta z agresywnym oszczędzaniem baterii** — brak (właściciel nie ma obecnie). Na nim powtórzyć: dzwonienie w każdym stanie, dzwonek z łatką (ADR-24), naturalny głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje”. ~~Bramka MOB-003 nie może być zamknięta bez tego~~ — **zmienione 2026-12-23 (§19.6):** bramka zaliczona warunkowo, test = MOB-026, obowiązkowy przed W3.
 2. ~~`voice.unregister` bez świeżego tokenu~~ — sprawdzone 2026-12-22 (§19.5, ADR-22); zamknięte.
 3. ~~Ocena SDK 1.9.0~~ — zrobiona 2026-12-22, decyzja: 1.9.x + łatka (ADR-16, §19.5); zamknięte.
 
@@ -578,12 +579,20 @@ Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repoz
 - **1.9.0 + łatka:** pętla dzwonka z wibracją w tle, na zablokowanym ekranie i przy ubitym procesie; dzwonek trwa mimo ścieżki pełnoekranowej; cichnie po odebraniu i anulowaniu; dwukierunkowe audio działa; zimny start z pusha działa (bez „not bound”); brak dzwonka i wibracji dla `intent=outbound`.
 - **Auto-akceptacja `intent=outbound` (W6/W7):** telefon zablokowany, aplikacja w tle → dzwonek poprawnie pominięty, ale auto-akceptacja w JS pominięta (`app=background`), a zaproszenia nie oceniono ponownie po tym, jak ścieżka pełnoekranowa uaktywniła aplikację → `no-answer` po 25 s, agent bez żadnego sygnału (cichy błąd). Aplikacja na ekranie: auto-akceptacja działa, `accept()` po 163 ms, `connected` po 0,7 s, bez dzwonka, sygnału i wibracji. Wniosek: auto-akceptacja musi być **natywna** (w łatce) i działać niezależnie od stanu ekranu i aplikacji (MOB-022, obowiązkowe) + siatka bezpieczeństwa w backendzie (BE-360/BE-400: noga agenta `intent=outbound` nieodebrana w ciągu kilku sekund → błąd do agenta/aplikacji, nie ciche czekanie).
 - **`voice.unregister`:** z wygasłym tokenem SDK zgłasza sukces, a powiązanie pusha zostaje (telefon dzwonił); ze świeżym tokenem działa (brak `ringing`, `no-answer` SIP 480 w <1 s). Skutki w ADR-22 i MOB-010.
-- Nie powtórzono na 1.9.0: tryby dzwonka VIBRATE/SILENT i DND (R7) — testowane na 1.8.2 na tej samej klasie dzwonka; powtórzyć na drugim telefonie (kryterium MOB-003).
+- Nie powtórzono na 1.9.0: tryby dzwonka VIBRATE/SILENT i DND (R7) — testowane na 1.8.2 na tej samej klasie dzwonka; powtórzyć na drugim telefonie (kryterium MOB-026).
 
 **Decyzja właściciela (2026-12-22): SDK 1.9.x (dokładna wersja) + natywna łatka** (ADR-16, ADR-24, R36-16). Znany problem R8 w buildzie release: R36-19.
 
 ### 19.4 Zasoby Twilio po spike'u (nota operacyjna, nie ticket)
 
-- Aplikacja TwiML `cc-mobile-spike` została założona tylko na potrzeby spike'u (alternatywa `voice.connect()`, niepotrzebna wg MOB-002 Q1) — **usunąć po zakończeniu W0** (przy zamknięciu MOB-003).
+- Aplikacja TwiML `cc-mobile-spike` została założona tylko na potrzeby spike'u (alternatywa `voice.connect()`, niepotrzebna wg MOB-002 Q1) — **usunąć po zakończeniu W0** (od 2026-12-23: w MOB-026, razem z testem na drugim telefonie).
 - Push Credential FCM i klucz API na koncie deweloperskim zostają (potrzebne do dalszych prób i do W1–W4).
 - Wyniki surowe (logi, tokeny FCM, SID-y połączeń i konta) nie trafiają do repozytorium (jest publiczne).
+
+### 19.6 Decyzja właściciela 2026-12-23: bramka MOB-003 zaliczona warunkowo
+
+- **Decyzja:** bramka go/no-go MOB-003 jest zaliczona **warunkowo** (status ticketu 🔧, nie ✅). Prace backendowe i bazodanowe, które nie zależą od zachowania konkretnego telefonu (fale W1–W2: rejestracja urządzeń, tokeny, zakładanie Push Credential, ring-first dla nogi agenta mobilnego, obecność i routing, obsługa utraconego agenta — DB-125…DB-128, BE-350…BE-362, BE-399, BE-400, FE-201, FE-202, FE-208) mogą ruszać od razu (z zachowaniem pozostałych zależności i reguły „po EPIC-35”).
+- **Nowy warunek bramki:** test na drugim telefonie innego producenta z agresywnym oszczędzaniem baterii (SDK 1.9.x + łatka; dzwonienie w każdym stanie, Doze, pełny ekran, „uśpione aplikacje”, ponowne sprawdzenie VIBRATE/SILENT/DND) = **MOB-026**, który musi być ✅ **przed startem W3** (MOB-004 zależy od MOB-026). Razem z nim przesunięte: ponowny przegląd ticketów W2 i W4 po drugim telefonie oraz sprzątanie aplikacji TwiML `cc-mobile-spike`.
+- **Uzasadnienie:** backend i baza nie zależą od zachowania konkretnego telefonu; jeśli drugi telefon zawiedzie, poprawki mają dotyczyć aplikacji, łatki SDK lub konfiguracji, nie backendu. Właściciel nie ma obecnie drugiego telefonu, więc czekanie wstrzymałoby całą pracę serwerową bez korzyści.
+- **Ryzyko resztkowe:** jeśli drugi telefon nie potrafi niezawodnie dzwonić w tle, może się zmienić decyzja produktowa o obsługiwanych urządzeniach (lista wspieranych modeli / wymagane ustawienia baterii, instrukcja MOB-020); praca backendowa i bazodanowa pozostaje ważna. Ryzyko R36-01 pozostaje otwarte do MOB-026.
+- **Liczby:** MOB 25 → 26 (MOB-026), MOB-003 🔧; ✅ w MOB bez zmian (2/26). Następny wolny numer MOB: MOB-027.

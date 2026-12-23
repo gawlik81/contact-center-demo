@@ -105,7 +105,8 @@ Alert dotyczy wspólnej kolejki `cc.queue.dead-letter`, więc obejmuje też zdar
 **Ponowienie zdarzenia e-mail z DLQ (BE-402).** `DeadLetterConsumer` opróżnia DLQ, więc samej wiadomości nie da się wskrzesić
 z brokera; zostają `messageId` i `tenantId` z logu. Zdarzenie odtwarzasz z wiersza `email_message` i publikujesz ponownie
 (UI RabbitMQ, „Publish message”, exchange `cc.events`, `content_type: application/json`, bez nagłówka `__TypeId__`;
-odbiorca wnioskuje typ z parametru metody). Ciało to rekord `EmailEvent`: `eventType`, `messageId`, `tenantId`, `contactId`,
+odbiorca wnioskuje typ z parametru metody `@RabbitListener`: `JacksonJsonMessageConverter` ma domyślnie
+`TypePrecedence.INFERRED`, a `content_type` musi zawierać `json`). Ciało to rekord `EmailEvent`: `eventType`, `messageId`, `tenantId`, `contactId`,
 `agentId`, `queueId`, `fromAddress`, `subject`, `direction`, `timestamp`, `metadata` (dla wysyłki z karty klienta
 `{"customerId": "…"}`), `messageAt` (pełny klucz wiadomości, `email_message.message_at`).
 - `email.sent` (routing key `email.sent`): ponowienie jest idempotentne. Ad hoc: kontakt już istnieje dla `emailMessageId`
@@ -113,6 +114,13 @@ odbiorca wnioskuje typ z parametru metody). Ciało to rekord `EmailEvent`: `even
   zanonimizowany, zdarzenie idzie ścieżką BE-392: bez kontaktu, wiadomość zostaje zanonimizowana.
 - `email.queued` (routing key `email.queued`): bez strażnika duplikatów. Ponów tylko wtedy, gdy
   `SELECT contact_id FROM email_message WHERE message_id = … AND message_at = …` zwraca `NULL`; inaczej powstałby drugi kontakt.
+- Tryb awarii `email.queued` (BE-402): konsument bierze blokadę `FOR SHARE` na kliencie nadawcy. Gdy trwa długa
+  `anonymize_customer` tego klienta i oczekiwanie na blokadę przekroczy 5 s (limit zapytania JPA), zdarzenie jest ponawiane,
+  po wyczerpaniu ponowień trafia do DLQ i **nie powstaje kontakt** (mail nie dociera do agenta, poza ogólnym alertem
+  `RabbitDeadLetters` nikt nie jest powiadamiany). Wiadomość leży wtedy z jawnymi danymi, więc **wymazanie danych klienta jest
+  niepełne do czasu ponowienia zdarzenia albo sweepa osieroconych wiadomości (BE-127)**. Osobno: nowy mail od nadawcy
+  zanonimizowanego w trakcie przetwarzania jest świadomie pomijany (bez kontaktu); widać to w metryce
+  `email.event.skipped{reason="customer_anonymised",path="inbound|reply|adhoc"}` oraz w logu `warn`.
 - Dopóki zdarzenie nie zostanie przetworzone, wiadomość leży bez kontaktu z jawnymi danymi. Jeśli klient ma być
   zanonimizowany przed ponowieniem, ponowienie jest nadal bezpieczne (ścieżka BE-392); bez ponowienia dane usunie dopiero sweep
   osieroconych wiadomości po okresie retencji (BE-127).

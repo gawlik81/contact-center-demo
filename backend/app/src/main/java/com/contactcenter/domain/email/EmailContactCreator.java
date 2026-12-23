@@ -8,10 +8,12 @@ import com.contactcenter.domain.routing.ContactQueuedMessage;
 import com.contactcenter.domain.routing.RoutingService;
 import com.contactcenter.infrastructure.config.RabbitMQConfig;
 import com.contactcenter.security.TenantContext;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -36,7 +38,6 @@ import java.util.UUID;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 class EmailContactCreator {
 
     private final ContactService contactService;
@@ -45,6 +46,39 @@ class EmailContactCreator {
     private final RabbitTemplate rabbitTemplate;
     private final EmailEmlService emailEmlService;
     private final EmailAttachmentStorageService attachmentStorageService;
+    private final MeterRegistry meters;
+
+    @Autowired
+    EmailContactCreator(ContactService contactService, CustomerService customerService,
+                        EmailMessageRepository emailMessageRepository, RabbitTemplate rabbitTemplate,
+                        EmailEmlService emailEmlService, EmailAttachmentStorageService attachmentStorageService,
+                        MeterRegistry meters) {
+        this.contactService = contactService;
+        this.customerService = customerService;
+        this.emailMessageRepository = emailMessageRepository;
+        this.rabbitTemplate = rabbitTemplate;
+        this.emailEmlService = emailEmlService;
+        this.attachmentStorageService = attachmentStorageService;
+        this.meters = meters;
+    }
+
+    /** Convenience constructor (tests that do not observe metrics): counters go to a throw-away registry. */
+    EmailContactCreator(ContactService contactService, CustomerService customerService,
+                        EmailMessageRepository emailMessageRepository, RabbitTemplate rabbitTemplate,
+                        EmailEmlService emailEmlService, EmailAttachmentStorageService attachmentStorageService) {
+        this(contactService, customerService, emailMessageRepository, rabbitTemplate, emailEmlService,
+                attachmentStorageService, new SimpleMeterRegistry());
+    }
+
+    /** Metric: events dropped because the customer was anonymised concurrently (BE-402); tag {@code path}. */
+    static final String METRIC_EVENT_SKIPPED = "email.event.skipped";
+    static final String PATH_INBOUND = "inbound";
+    static final String PATH_REPLY = "reply";
+    static final String PATH_ADHOC = "adhoc";
+
+    private void countSkippedAnonymised(String path) {
+        meters.counter(METRIC_EVENT_SKIPPED, "reason", "customer_anonymised", "path", path).increment();
+    }
 
     // =========================================================================
     // RabbitMQ Listener
@@ -98,7 +132,12 @@ class EmailContactCreator {
             AddressCustomer sender = lookupAndLockCustomerByAddress(event.fromAddress(), tenantId, "INBOUND");
             if (sender.anonymised()) {
                 // the sender was anonymised while this event was in flight: no contact is created for them and the
-                // already stored message (address, subject, body, attachments) is anonymised here (BE-392 path)
+                // already stored message (address, subject, body, attachments) is anonymised here (BE-392 path).
+                // KNOWN BEHAVIOUR (BE-402, owner decision pending): a genuinely NEW mail from such a sender is NOT
+                // routed to an agent (no contact), whereas the same mail arriving after the anonymisation commit would
+                // be queued as a contact without a customer. GDPR-safe, but a ticket is lost, hence the counter
+                // email.event.skipped{reason=customer_anonymised,path=inbound} and the warn log.
+                countSkippedAnonymised(PATH_INBOUND);
                 log.warn("[EmailContact] Inbound e-mail pominiety - nadawca zanonimizowany przed zdarzeniem: "
                         + "customerId={}, messageId={}, tenant={}", sender.customerId(), messageId, tenantId);
                 anonymizeMessageOfAnonymizedCustomer(tenantId, event);
@@ -310,6 +349,11 @@ class EmailContactCreator {
             // BE-402: the customer lock goes FIRST, before completeContactIfOpen locks the inbound contact row:
             // lock order customer -> contact (anonymize_customer takes the customer row first, then the contacts), so
             // taking the contact first and the customer second would be a lock-order inversion (deadlock).
+            // ASSUMPTION (pinned, BE-402): inboundCustomerId comes from an UNLOCKED read of the inbound contact. It is
+            // reliable only because anonymize_customer (V170) NEVER nulls contact.customer_id (it clears
+            // remote_address/notes/channel_metadata/recording_url and sets anonymized_at). If a future migration nulls
+            // customer_id on anonymisation, a null here silently skips the lock and the reply path would create a
+            // contact with a clear recipientAddress for an anonymised customer - revisit this block then.
             boolean customerActive = true;
             UUID inboundCustomerId = inboundOpt.map(Contact::getCustomerId).orElse(null);
             if (inboundCustomerId != null) {
@@ -357,6 +401,9 @@ class EmailContactCreator {
         }
         Contact inbound = inboundOpt.get();
 
+        // BE-402 (deliberate order): the duplicate guard stays BEFORE the customerActive check. A redelivery of an event that
+        // was already processed must stay a pure no-op and must not count as "skipped" (email.event.skipped) nor
+        // re-run the anonymisation step; the extra query on a redelivery for an anonymised customer is cheap.
         // Guard przed duplikatami – sprawdź czy kontakt OUTBOUND dla tego inboundContactId
         // już istnieje. Zabezpiecza przed wielokrotnym wywołaniem email.sent dla tej samej
         // wiadomości (np. retry kolejki RabbitMQ lub wielokrotny klik w UI).
@@ -376,6 +423,7 @@ class EmailContactCreator {
             // recipient address would not be covered by it: no contact, the message is anonymised here (BE-392).
             log.warn("[EmailContact] Reply OUTBOUND pominiety - klient zanonimizowany/usuniety przed zdarzeniem: "
                     + "customerId={}, messageId={}, tenant={}", customerId, event.messageId(), tenantId);
+            countSkippedAnonymised(PATH_REPLY);
             anonymizeMessageOfAnonymizedCustomer(tenantId, event);
             return;
         }
@@ -479,8 +527,16 @@ class EmailContactCreator {
             // COMMIT, a SELECT ... FOR SHARE (READ COMMITTED) przelicza wiersz, widzi is_deleted = true i idzie sciezka
             // BE-392 ponizej. Kolejnosc blokad: customer -> contact -> email_message.
             if (explicitCustomerId != null) {
+                // only the parsing is guarded: a failure of the lock itself must NOT be reported as "invalid
+                // customerId" nor fall through to creating a contact without the lock
+                UUID explicit = null;
                 try {
-                    UUID explicit = UUID.fromString(explicitCustomerId);
+                    explicit = UUID.fromString(explicitCustomerId);
+                } catch (IllegalArgumentException e) {
+                    log.warn("[EmailContact] Ad hoc OUTBOUND – nieprawidłowy customerId w evencie, messageId={}",
+                            event.messageId());
+                }
+                if (explicit != null) {
                     customerId = customerService.lockActiveForShare(explicit, tenantId) ? explicit : null;
                     if (customerId == null) {
                         // RODO: klient zanonimizowany (lub usuniety) miedzy wysylka a tym zdarzeniem. anonymize_customer
@@ -490,12 +546,10 @@ class EmailContactCreator {
                         log.warn("[EmailContact] Ad hoc OUTBOUND pominiety - klient zanonimizowany/usuniety przed "
                                 + "zdarzeniem: customerId={}, messageId={}, tenant={}",
                                 explicit, event.messageId(), tenantId);
+                        countSkippedAnonymised(PATH_ADHOC);
                         anonymizeMessageOfAnonymizedCustomer(tenantId, event);
                         return;
                     }
-                } catch (IllegalArgumentException e) {
-                    log.warn("[EmailContact] Ad hoc OUTBOUND – nieprawidłowy customerId w evencie, messageId={}",
-                            event.messageId());
                 }
             }
 
@@ -506,6 +560,7 @@ class EmailContactCreator {
                     log.warn("[EmailContact] Ad hoc OUTBOUND pominiety - klient znaleziony po adresie zanonimizowany "
                             + "przed zdarzeniem: customerId={}, messageId={}, tenant={}",
                             found.customerId(), event.messageId(), tenantId);
+                    countSkippedAnonymised(PATH_ADHOC);
                     anonymizeMessageOfAnonymizedCustomer(tenantId, event);
                     return;
                 }

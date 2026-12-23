@@ -7,6 +7,8 @@ import com.contactcenter.domain.customer.CustomerService;
 import com.contactcenter.support.JpaTestContext;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -50,9 +52,15 @@ import static org.mockito.Mockito.when;
  *   <li>ad hoc OUTBOUND, customer found by the recipient address (lookup + lock);</li>
  *   <li>inbound {@code email.queued}, customer found by the sender address (lookup + lock);</li>
  *   <li>reply {@code email.sent} ({@code createOutboundContact}), customer taken from the inbound contact. The stand-in
- *       for {@code completeContactIfOpen} really UPDATEs the inbound contact row, so a lock-order inversion
- *       (contact before customer) would surface as a PostgreSQL deadlock.</li>
+ *       for {@code completeContactIfOpen} really UPDATEs the inbound contact row, and in the consumer-first tests the
+ *       consumer PARKS right after that UPDATE, before the anonymiser starts. With the correct order (customer lock
+ *       before the contact UPDATE) the anonymiser blocks on the customer row and everything finishes; with the
+ *       inverted order (contact first) the anonymiser takes the customer lock, waits for the contact, and the
+ *       consumer's later {@code FOR SHARE} closes the cycle: PostgreSQL {@code deadlock_detected} fails the test.</li>
  * </ol>
+ * Also covered: two consumers holding {@code FOR SHARE} on the same customer at once (no blocking), an address with no
+ * customer (normal flow), and redelivery of events for an already anonymised customer (idempotent, no contact,
+ * metric {@code email.event.skipped}).
  */
 @DisplayName("BE-402: blokada klienta w pozostalych sciezkach e-mail vs anonymize_customer (real DB)")
 class Be402CustomerLockPathsConcurrencyIntegrationTest {
@@ -69,6 +77,7 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
     private static JdbcTemplate txBoundJdbc;
     private static AnnotationConfigApplicationContext ctx;
     private static EmailContactCreator creator;
+    private static final MeterRegistry meters = new SimpleMeterRegistry();
     private static final ContactService contactService = mock(ContactService.class);
     private static final EmailAttachmentStorageService storage = mock(EmailAttachmentStorageService.class);
 
@@ -93,7 +102,7 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
                     CustomerLockTestSupport.register(c);
                     c.registerBean(EmailContactCreator.class, () -> new EmailContactCreator(contactService,
                             c.getBean(CustomerService.class), c.getBean(EmailMessageRepository.class),
-                            mock(RabbitTemplate.class), mock(EmailEmlService.class), storage));
+                            mock(RabbitTemplate.class), mock(EmailEmlService.class), storage, meters));
                 });
         creator = ctx.getBean(EmailContactCreator.class);
     }
@@ -186,12 +195,14 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
     }
 
     @Test
-    @DisplayName("reply email.sent (createOutboundContact), konsument pierwszy: brak zakleszczenia, nowy kontakt zanonimizowany")
+    @DisplayName("reply email.sent, konsument zaparkowany PO UPDATE kontaktu: anonimizacja czeka na klienta, brak zakleszczenia")
     void replyOutbound_consumerFirst() throws Exception {
         insertInboundContact();
         insertMessage("OUTBOUND", "agent@example.com", CUSTOMER_EMAIL, inboundContactId);
-        stubInboundContactAccess();
-        consumerFirst(() -> replyEvent());
+        Parker parker = new Parker();
+        stubInboundContactAccess(parker);
+        stubPlainInsert();
+        driveConsumerFirst(() -> replyEvent(), parker);
 
         assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ? AND customer_id = ?", tenant, customer))
                 .as("inbound + new outbound contact").isEqualTo(2);
@@ -203,13 +214,101 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
     void replyOutbound_anonymisationFirst() throws Exception {
         insertInboundContact();
         insertMessage("OUTBOUND", "agent@example.com", CUSTOMER_EMAIL, inboundContactId);
-        stubInboundContactAccess();
+        stubInboundContactAccess(null);
         AtomicInteger inserts = countInserts();
         anonymisationFirst(() -> replyEvent());
 
         assertThat(inserts.get()).as("no outbound contact for an anonymised customer").isZero();
         assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ?", tenant))
                 .as("only the (anonymised) inbound contact").isEqualTo(1);
+        assertNoClearTextLeft();
+    }
+
+    @Test
+    @DisplayName("dwa konsumenty rownoczesnie: oba trzymaja FOR SHARE na tym samym kkliencie, bez blokowania")
+    void twoConsumers_shareLockCompatible() throws Exception {
+        UUID messageId2 = UUID.randomUUID();
+        Instant messageAt2 = messageAt.plusSeconds(1);
+        insertMessage(messageId, messageAt, "INBOUND", CUSTOMER_EMAIL, "agent@example.com", null);
+        insertMessage(messageId2, messageAt2, "INBOUND", CUSTOMER_EMAIL, "agent@example.com", null);
+        CountDownLatch bothHoldingLock = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        when(contactService.insertContact(any(Contact.class))).thenAnswer(inv -> {
+            insertContactInConsumerTransaction(inv.getArgument(0));
+            bothHoldingLock.countDown();
+            assertThat(release.await(3 * WAIT_SECONDS, TimeUnit.SECONDS)).as("released").isTrue();
+            return inv.getArgument(0);
+        });
+        try {
+            Future<?> first = executor.submit(() -> queuedEvent(messageId, messageAt));
+            Future<?> second = executor.submit(() -> queuedEvent(messageId2, messageAt2));
+            // both consumers are parked INSIDE their transactions, i.e. both hold FOR SHARE on the customer row at
+            // once: had the second one blocked on the first, it would never reach insertContact
+            assertThat(bothHoldingLock.await(WAIT_SECONDS, TimeUnit.SECONDS))
+                    .as("both consumers hold FOR SHARE concurrently (no blocking between them)").isTrue();
+            release.countDown();
+            first.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            second.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+        }
+        assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ? AND customer_id = ?", tenant, customer))
+                .isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("inbound email.queued, adres bez klienta: normalny przeplyw, kontakt bez klienta, bez metryki pominiecia")
+    void inboundQueued_noCustomerForAddress() throws Exception {
+        jdbc.update("DELETE FROM customer WHERE customer_id = ?", customer);
+        insertMessage(messageId, messageAt, "INBOUND", CUSTOMER_EMAIL, "agent@example.com", null);
+        stubPlainInsert();
+        double before = skipped("inbound");
+
+        queuedEvent(messageId, messageAt);
+
+        assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ? AND customer_id IS NULL", tenant)).isEqualTo(1);
+        assertThat(messageRow().get("contact_id")).as("message linked").isNotNull();
+        assertThat(skipped("inbound")).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("redelivery email.sent ad hoc (jawny customerId) dla zanonimizowanego klienta: idempotentne, bez kontaktu")
+    void adHocExplicitCustomer_redeliveryAfterAnonymisation() throws Exception {
+        insertMessage("OUTBOUND", "agent@example.com", CUSTOMER_EMAIL, null);
+        anonymiseCommitted();
+        AtomicInteger inserts = countInserts();
+        double before = skipped("adhoc");
+        EmailEventPublisher.EmailEvent event = new EmailEventPublisher.EmailEvent(EmailEventPublisher.EventType.SENT,
+                messageId, tenant, null, UUID.randomUUID(), null, "agent@example.com", "Umowa Kowalski", "OUTBOUND",
+                Instant.now(), Map.of(EmailEventPublisher.METADATA_CUSTOMER_ID, customer.toString()), messageAt);
+
+        creator.onEmailEvent(event);
+        creator.onEmailEvent(event); // redelivery
+
+        assertThat(inserts.get()).isZero();
+        assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ?", tenant)).isZero();
+        assertThat(skipped("adhoc")).as("each skipped delivery is counted").isEqualTo(before + 2);
+        org.mockito.Mockito.verifyNoInteractions(storage);
+        assertNoClearTextLeft();
+    }
+
+    @Test
+    @DisplayName("redelivery email.sent (reply) dla zanonimizowanego klienta: idempotentne, bez kontaktu OUTBOUND")
+    void replyOutbound_redeliveryAfterAnonymisation() throws Exception {
+        insertInboundContact();
+        insertMessage("OUTBOUND", "agent@example.com", CUSTOMER_EMAIL, inboundContactId);
+        stubInboundContactAccess(null);
+        anonymiseCommitted();
+        AtomicInteger inserts = countInserts();
+        double before = skipped("reply");
+
+        replyEvent();
+        replyEvent(); // redelivery
+
+        assertThat(inserts.get()).isZero();
+        assertThat(count("SELECT count(*) FROM contact WHERE tenant_id = ?", tenant))
+                .as("only the (anonymised) inbound contact").isEqualTo(1);
+        assertThat(skipped("reply")).isEqualTo(before + 2);
         assertNoClearTextLeft();
     }
 
@@ -220,26 +319,49 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
      * anonymisation must block on it, and after the release both finish. Asserts the blocking, not the outcome.
      */
     private void consumerFirst(Runnable event) throws Exception {
-        CountDownLatch lockTaken = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicLong consumerPid = new AtomicLong();
+        Parker parker = new Parker();
         AtomicInteger calls = new AtomicInteger();
         when(contactService.insertContact(any(Contact.class))).thenAnswer(inv -> {
             boolean first = calls.incrementAndGet() == 1;
             if (first) {
-                consumerPid.set(txBoundJdbc.queryForObject("SELECT pg_backend_pid()", Long.class));
+                parker.recordPid();
             }
             insertContactInConsumerTransaction(inv.getArgument(0));
             if (first) {
-                lockTaken.countDown();
-                assertThat(release.await(3 * WAIT_SECONDS, TimeUnit.SECONDS)).as("consumer released").isTrue();
+                parker.park();
             }
             return inv.getArgument(0);
         });
+        driveConsumerFirst(event, parker);
+    }
+
+    /** Parks the consumer thread (inside its transaction) at a chosen point until released. */
+    private static final class Parker {
+        final CountDownLatch parked = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicLong consumerPid = new AtomicLong();
+
+        void recordPid() {
+            consumerPid.set(txBoundJdbc.queryForObject("SELECT pg_backend_pid()", Long.class));
+        }
+
+        void park() throws InterruptedException {
+            recordPid();
+            parked.countDown();
+            assertThat(release.await(3 * WAIT_SECONDS, TimeUnit.SECONDS)).as("consumer released").isTrue();
+        }
+    }
+
+    /**
+     * Runs the consumer until it parks, then starts the anonymiser, which must block on the consumer (it holds the
+     * customer FOR SHARE); after the release both must finish. A lock-order inversion makes one of the futures fail
+     * with a PostgreSQL deadlock after the release.
+     */
+    private void driveConsumerFirst(Runnable event, Parker parker) throws Exception {
         try {
             Future<?> consumer = executor.submit(event);
-            assertThat(lockTaken.await(WAIT_SECONDS, TimeUnit.SECONDS))
-                    .as("consumer reached insertContact (it holds FOR SHARE by then)").isTrue();
+            assertThat(parker.parked.await(WAIT_SECONDS, TimeUnit.SECONDS))
+                    .as("consumer reached the parking point (it must already hold FOR SHARE on the customer)").isTrue();
             try (Connection anonymiser = restrictedPool.getConnection()) {
                 anonymiser.setAutoCommit(false);
                 long anonymiserPid = backendPid(anonymiser);
@@ -248,15 +370,15 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
                     anonymiser.commit();
                     return null;
                 });
-                awaitBlockedBy(anonymiserPid, consumerPid.get(), anonymisation, "anonymize_customer");
+                awaitBlockedBy(anonymiserPid, parker.consumerPid.get(), anonymisation, "anonymize_customer");
                 assertThat(anonymisation.isDone()).as("anonymisation waits for the consumer's COMMIT").isFalse();
 
-                release.countDown();
+                parker.release.countDown();
                 consumer.get(WAIT_SECONDS, TimeUnit.SECONDS);
                 anonymisation.get(WAIT_SECONDS, TimeUnit.SECONDS);
             }
         } finally {
-            release.countDown();
+            parker.release.countDown();
         }
     }
 
@@ -274,6 +396,14 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
             anonymiser.commit();
         }
         consumer.get(WAIT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** insertContact stand-in that really inserts in the consumer's transaction (no parking). */
+    private void stubPlainInsert() {
+        when(contactService.insertContact(any(Contact.class))).thenAnswer(inv -> {
+            insertContactInConsumerTransaction(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
     }
 
     private AtomicInteger countInserts() {
@@ -294,6 +424,10 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
     }
 
     private void queuedEvent() {
+        queuedEvent(messageId, messageAt);
+    }
+
+    private void queuedEvent(UUID messageId, Instant messageAt) {
         creator.onEmailEvent(new EmailEventPublisher.EmailEvent(EmailEventPublisher.EventType.QUEUED, messageId, tenant,
                 null, null, UUID.randomUUID(), "Jan Kowalski <" + CUSTOMER_EMAIL + ">", "Umowa Kowalski", "INBOUND",
                 Instant.now(), null, messageAt));
@@ -306,6 +440,11 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
     }
 
     private void insertMessage(String direction, String from, String to, UUID contactId) {
+        insertMessage(messageId, messageAt, direction, from, to, contactId);
+    }
+
+    private void insertMessage(UUID messageId, Instant messageAt, String direction, String from, String to,
+                               UUID contactId) {
         jdbc.update("INSERT INTO email_message (message_id, message_at, tenant_id, contact_id, direction, from_address, "
                         + "to_address, subject, body_html, message_id_header, sent_at, delivery_status, attachments) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, 'Umowa Kowalski', ?, ?, ?, 'SENT', CAST(? AS jsonb))",
@@ -322,14 +461,18 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
     }
 
     /** Stand-ins reading the committed inbound contact and really UPDATE-ing its row inside the consumer's tx. */
-    private void stubInboundContactAccess() {
+    private void stubInboundContactAccess(Parker parkAfterUpdate) {
         when(contactService.findContactEntity(any(), any())).thenAnswer(inv -> Optional.of(Contact.builder()
                 .contactId(inboundContactId).tenantId(tenant).customerId(customer).channel("EMAIL")
                 .direction("INBOUND").status("ACTIVE").remoteAddress(CUSTOMER_EMAIL).build()));
         when(contactService.completeContactIfOpen(any(Contact.class), any())).thenAnswer(inv -> {
             txBoundJdbc.queryForObject("SELECT set_tenant_context(CAST(? AS uuid))::text", String.class, tenant.toString());
-            return txBoundJdbc.update("UPDATE contact SET status = 'COMPLETED', ended_at = now() "
+            boolean updated = txBoundJdbc.update("UPDATE contact SET status = 'COMPLETED', ended_at = now() "
                     + "WHERE contact_id = ? AND tenant_id = ?", inboundContactId, tenant) > 0;
+            if (parkAfterUpdate != null) {
+                parkAfterUpdate.park(); // the inbound contact row is now locked by this transaction
+            }
+            return updated;
         });
     }
 
@@ -339,6 +482,21 @@ class Be402CustomerLockPathsConcurrencyIntegrationTest {
                         + "remote_address, started_at) VALUES (?, ?, ?, 'EMAIL', ?, ?, ?, now())",
                 c.getContactId(), c.getTenantId(), c.getCustomerId(), c.getDirection(), c.getStatus(),
                 c.getRemoteAddress());
+    }
+
+    /** Runs and COMMITS anonymize_customer on its own connection (state before a (re)delivered event). */
+    private void anonymiseCommitted() throws Exception {
+        try (Connection c = restrictedPool.getConnection()) {
+            c.setAutoCommit(false);
+            anonymizeCustomerOn(c);
+            c.commit();
+        }
+    }
+
+    private double skipped(String path) {
+        io.micrometer.core.instrument.Counter c = meters.find(EmailContactCreator.METRIC_EVENT_SKIPPED)
+                .tags("reason", "customer_anonymised", "path", path).counter();
+        return c == null ? 0 : c.count();
     }
 
     private void anonymizeCustomerOn(Connection conn) throws Exception {

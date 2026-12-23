@@ -8758,7 +8758,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** BE-353 (→ BE-350 ✅)
+**Zależy od:** BE-353 ✅ (2026-12-23; → BE-350 ✅)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** brak
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -8772,6 +8772,11 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 - [ ] Przy `MOBILE` brak dzwonka i powiadomień przeglądarki dla PHONE; e-mail/czat bez zmian
 - [ ] 409 przy przejęciu w trakcie rozmowy ma komunikat
 - [ ] `pl`, `en`, `de`, `uk`; dostępność z klawiatury
+
+**Przekazane z BE-353 ✅ (2026-12-23):**
+- [ ] Kontrakt: `GET`/`PUT /api/agent/me/voice-endpoint` (body PUT `{endpoint: WEB|MOBILE}`, odpowiedź `{endpoint, changedAt, mobileDeviceAvailable}`) oraz zdarzenie `VOICE_ENDPOINT_CHANGED` na `/topic/user/{id}/events` z payloadem `{endpoint, changedAt, reason: USER_SELECTED|DEVICE_UNAVAILABLE}` (`changedAt` w mikrosekundach ISO-8601); dodać golden fixture do `core/utils/ws-golden-fixtures.ts` zgodny z fixture backendu
+- [ ] Ponowne `GET` przy ponownym połączeniu WebSocket oraz przy powrocie fokusu na kartę / okresowo (zdarzenie może zginąć; kolumna po stronie serwera bywa nieaktualna, a `GET` ją naprawia)
+- [ ] Komunikaty dla `409 CALL_IN_PROGRESS` i `409 NO_ACTIVE_DEVICE`; `503` z `Retry-After` jako „spróbuj ponownie”
 
 **Testy:** Vitest (serwis statusu, softphone, golden fixture zdarzenia); `npm run lint`, `npm run build`.
 

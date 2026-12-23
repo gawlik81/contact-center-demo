@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350 ✅) | 9 | 0 | 19 | 0 | 28 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353 ✅) | 10 | 0 | 18 | 0 | 28 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **314** | **2** | **89** | **3** | **408** | |
+| **RAZEM** | | **315** | **2** | **88** | **3** | **408** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14584,8 +14584,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** BE-350 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Zależy od:** BE-350 ✅ (→ DB-125 ✅)
+**Status:** ✅ Ukończone (2026-12-23; gałąź `feature/epic36-voice-endpoint`, commity `39b5371e` (implementacja), `ef42b130` (poprawki z code review); `mvn verify`: Tests run 6759, Failures 0, Errors 0, Skipped 2; code review APPROVE z poprawkami 4/5, poprawki zastosowane; bez migracji)
 **Blokuje:** BE-355, BE-358, FE-201, MOB-010
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
@@ -14594,18 +14594,29 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** ADR-18: ostatnie świadome przejęcie wygrywa; zmiana przy trwającej lub dzwoniącej rozmowie = 409; `MOBILE` wymaga aktywnego urządzenia. Zdarzenie na `/topic/user/{id}/events` z golden JSON.
 
 **Kryteria akceptacji:**
-- [ ] Przełączenie zapisuje `voice_endpoint` i czas oraz wysyła zdarzenie do wszystkich sesji użytkownika
-- [ ] 409 w trakcie rozmowy; 409/422 bez aktywnego urządzenia
-- [ ] Golden JSON zdarzenia dodany do testów kontraktu
+- [x] Przełączenie zapisuje `voice_endpoint` i czas oraz wysyła zdarzenie do wszystkich sesji użytkownika
+- [x] 409 w trakcie rozmowy; 409/422 bez aktywnego urządzenia
+- [x] Golden JSON zdarzenia dodany do testów kontraktu
 
 **Przekazane z BE-350 ✅ (2026-12-23):**
-- [ ] Zdarzenie `VOICE_ENDPOINT_CHANGED` wysyłane także z automatycznych przełączeń na `WEB`: haki zamknięcia sesji, leniwe sprzątanie urządzeń, wyłączenie `mobileAppEnabled`, wymiana urządzenia przy współdzielonym telefonie (w kodzie `TODO(BE-353)`)
-- [ ] (I1) Przepisanie `voice_endpoint` innego agenta przy współdzielonym telefonie bierze blokadę `amd:user:{tenant}:{user}` albo ponownie sprawdza urządzenie w tej samej transakcji; „`MOBILE` wymaga aktywnego urządzenia” (`MobileDeviceService.findActiveDevice`) nie może być omijane wyścigiem
-- [ ] BE-353 nie ufa samej kolumnie `voice_endpoint`: stan MOBILE weryfikowany przez `findActiveDevice` (żywotność), bo przy nieudanym haku kolumna może zostać MOBILE do leniwego sprzątania (review 0769d754, M2)
+- [x] Zdarzenie `VOICE_ENDPOINT_CHANGED` wysyłane także z automatycznych przełączeń na `WEB`: haki zamknięcia sesji, leniwe sprzątanie urządzeń, wyłączenie `mobileAppEnabled`, wymiana urządzenia przy współdzielonym telefonie (w kodzie `TODO(BE-353)`)
+- [x] (I1) Przepisanie `voice_endpoint` innego agenta przy współdzielonym telefonie bierze blokadę `amd:user:{tenant}:{user}` albo ponownie sprawdza urządzenie w tej samej transakcji; „`MOBILE` wymaga aktywnego urządzenia” (`MobileDeviceService.findActiveDevice`) nie może być omijane wyścigiem
+- [x] BE-353 nie ufa samej kolumnie `voice_endpoint`: stan MOBILE weryfikowany przez `findActiveDevice` (żywotność), bo przy nieudanym haku kolumna może zostać MOBILE do leniwego sprzątania (review 0769d754, M2)
 
 **Testy:** Integracyjne, `WebSocketEventGoldenJsonTest`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Realizacja (2026-12-23):**
+- **API:** `GET`/`PUT /api/agent/me/voice-endpoint` (rola `AGENT`), body PUT `{endpoint: WEB|MOBILE}`, odpowiedź `{endpoint (efektywny), changedAt, mobileDeviceAvailable}`; `409 CALL_IN_PROGRESS`, `409 NO_ACTIVE_DEVICE`, `503` + `Retry-After` przy przekroczeniu blokady; PUT idempotentny; GET naprawia nieaktualne `MOBILE` (weryfikacja przez `MobileDeviceService.findActiveDevice`, nie samą kolumną).
+- **Zdarzenie `VOICE_ENDPOINT_CHANGED`** na `/topic/user/{id}/events`: payload `{endpoint, changedAt (mikrosekundy = kolumna), reason: USER_SELECTED|DEVICE_UNAVAILABLE}`, wysyłane po commicie, golden JSON w testach kontraktu; publikowane z każdego automatycznego przełączenia na `WEB` (haki zamknięcia sesji, leniwe sprzątanie, odświeżenie martwej sesji, wyłączenie `mobileAppEnabled`, wymiana urządzenia przy współdzielonym telefonie, wyrejestrowanie, retencja).
+- **I1 (wyścig przy współdzielonym telefonie):** unieważnienie = dwa osobne zapytania (świeży snapshot) + `FOR SHARE` na urządzeniu w PUT; deterministyczny test dwóch połączeń (nie przechodzi ze starym pojedynczym CTE).
+- **Poprawki z review:** M1 odwrócona kolejność blokad w GET (deadlock); ograniczone oczekiwanie na `amd:user` (`mobile-device.registry-lock-timeout-ms`, domyślnie 2000 ms → 503 + `Retry-After`); duży fan-out przez mały ograniczony executor ze `TenantContext` snapshot/restore/clear.
+- **Decyzja właściciela 2026-12-23:** rejestracja resetuje nieaktualne `MOBILE`: jeśli kolumna agenta to `MOBILE`, a przed tą rejestracją nie było żywego urządzenia, rejestracja przełącza na `WEB` (`DEVICE_UNAVAILABLE`) i agent musi świadomie przejąć kanał ponownie (ADR-18); wymiana własnego urządzenia przy żywym urządzeniu zachowuje `MOBILE`.
+- **Znane ograniczenie:** `RefreshTokenCleanupJob`, wygaśnięcie TTL i zmiana klucza JWT nic nie zapisują, więc kolumna może być nieaktualna do najbliższego `findActiveDevice`/GET; BE-355 i BE-358 zawsze przez `findActiveDevice`.
+- **Przekazane dalej:** BE-355, BE-358 (żywotność przez `findActiveDevice`), FE-201 (GET/PUT i zdarzenie, re-GET), MOB-010 (zdarzenie jako podpowiedź + re-GET).
+
+**Zależności po realizacji:** `Zależy od` BE-350 ✅; `Blokuje` BE-355, BE-358, FE-201, MOB-010.
 
 ---
 
@@ -14647,7 +14658,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Refactor
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353
+**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-356, BE-362
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14666,6 +14677,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Przekazane z BE-350 ✅ (2026-12-23):**
 - [ ] Iteracja po urządzeniach przez `MobileDeviceService.findLiveDevices(tenant, afterDeviceId, limit ≤ 1000)` (stronicowanie keyset); `findActiveDevice` wołane tylko dla agentów z `voice_endpoint=MOBILE`
 - [ ] Agent `MOBILE` bez żywego urządzenia: test fallbacku (rozszerza kryterium powyżej)
+
+**Przekazane z BE-353 ✅ (2026-12-23):** o kanale decyduje `MobileDeviceService.findActiveDevice` (żywotność), nigdy sama kolumna `voice_endpoint`. Znane ograniczenie: `RefreshTokenCleanupJob`, wygaśnięcie TTL i zmiana klucza JWT nic nie zapisują, więc kolumna może zostać `MOBILE` do najbliższego `findActiveDevice`/GET.
 
 **Testy:** Jednostkowe resolvera; regresja testów telefonii.
 
@@ -14738,7 +14751,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353
+**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-007, BE-365, BE-399
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14758,6 +14771,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Origin samego API jest na liście `WEBSOCKET_ALLOWED_ORIGINS` w konfiguracji staging i prod (sprawdzone i opisane w dokumentacji wdrożenia); handshake bez `Origin` i z origin API → 101, z obcym → 403 (test integracyjny)
 
 **Przekazane z BE-350 ✅ (2026-12-23):** ścieżki sweepera bez `TenantContext` przekazują `tenantId` jawnie do `MobileDeviceService` (`findLiveDevices`, `touchLastSeen`); nie polegać na `TenantContext`.
+
+**Przekazane z BE-353 ✅ (2026-12-23):** obecność i routing opierać na `MobileDeviceService.findActiveDevice` (żywotność), nigdy na samej kolumnie `voice_endpoint`. Znane ograniczenie: `RefreshTokenCleanupJob`, wygaśnięcie TTL i zmiana klucza JWT nic nie zapisują, więc kolumna może być nieaktualna do najbliższego `findActiveDevice`/GET.
 
 **Testy:** Jednostkowe i integracyjne sweepera i routingu ze sterowanym zegarem.
 

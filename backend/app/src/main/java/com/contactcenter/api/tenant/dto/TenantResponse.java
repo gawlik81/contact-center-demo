@@ -41,6 +41,11 @@ public record TenantResponse(
                 example = "false")
         boolean aiAgentsEnabled,
 
+        @Schema(description = "Wlacznik aplikacji mobilnej agenta dla tenanta (EPIC-36). Tylko do odczytu dla " +
+                              "ADMIN/SUPERVISOR - zmienia go wylacznie SUPER_ADMIN przez PATCH /api/tenants/{id}.",
+                example = "false")
+        boolean mobileAppEnabled,
+
         @Schema(description = "Czas utworzenia (UTC)")
         Instant createdAt,
 
@@ -70,6 +75,7 @@ public record TenantResponse(
                 tenant.getConfig(),
                 limits,
                 tenant.isAiAgentsEnabled(),
+                tenant.isMobileAppEnabled(),
                 tenant.getCreatedAt(),
                 tenant.getUpdatedAt()
         );

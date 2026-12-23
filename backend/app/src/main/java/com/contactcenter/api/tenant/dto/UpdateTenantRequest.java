@@ -39,12 +39,26 @@ public record UpdateTenantRequest(
                           "konfiguracji ani nie przerywa rozmów w toku.",
             example = "true"
         )
-        Boolean aiAgentsEnabled
+        Boolean aiAgentsEnabled,
+
+        @Schema(
+            description = "Wlacznik aplikacji mobilnej agenta (EPIC-36, BE-351). Null = bez zmiany. Tylko SUPER_ADMIN. " +
+                          "Zmiana jest audytowana (TENANT_MOBILE_APP_CHANGED); nie zaklada poswiadczen push " +
+                          "(osobna operacja PUT /api/tenants/{id}/push-credentials/fcm).",
+            example = "true"
+        )
+        Boolean mobileAppEnabled
 
 ) {
 
-    /** Żądanie bez zmiany uprawnienia 'agenci AI'. */
+    /** Żądanie bez zmiany uprawnienia 'agenci AI' i flagi aplikacji mobilnej. */
     public UpdateTenantRequest(String name, TenantStatus status, TenantResourceLimitsDto limits) {
-        this(name, status, limits, null);
+        this(name, status, limits, null, null);
+    }
+
+    /** Żądanie bez zmiany flagi aplikacji mobilnej. */
+    public UpdateTenantRequest(String name, TenantStatus status, TenantResourceLimitsDto limits,
+                               Boolean aiAgentsEnabled) {
+        this(name, status, limits, aiAgentsEnabled, null);
     }
 }

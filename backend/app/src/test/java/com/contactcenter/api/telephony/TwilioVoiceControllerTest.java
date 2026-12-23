@@ -1,7 +1,8 @@
 package com.contactcenter.api.telephony;
 
-import com.contactcenter.domain.tenant.TenantTwilioConfigDecrypted;
-import com.contactcenter.domain.tenant.TenantTwilioConfigService;
+import com.contactcenter.domain.tenant.ResolvedTwilioAccount;
+import com.contactcenter.domain.tenant.ResolvedTwilioAccount.Source;
+import com.contactcenter.domain.tenant.TwilioAccountResolver;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.TenantContext;
 import org.junit.jupiter.api.*;
@@ -13,37 +14,38 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
-@DisplayName("TwilioVoiceController – per-tenant Access Token")
+@DisplayName("TwilioVoiceController – Access Token z jednego konta Twilio (BE-351 A1)")
 @ExtendWith(MockitoExtension.class)
 class TwilioVoiceControllerTest {
 
     private static final UUID TENANT_ID = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
     private static final UUID USER_ID   = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000002");
 
-    @Mock private TenantTwilioConfigService tenantTwilioConfigService;
+    // apiKeySecret musi mieć >= 32 znaki (256 bitów) dla HS256 używanego przez Twilio SDK
+    private static final ResolvedTwilioAccount GLOBAL = new ResolvedTwilioAccount(Source.GLOBAL,
+            "ACglobal12345678901234567890123456", "globalAuthToken", "SKglobal000000000000000000000000000",
+            "globalApiKeySecretThatIsLongEnough32", "APglobal00000000000000000000000000", null, null);
+    private static final ResolvedTwilioAccount TENANT = new ResolvedTwilioAccount(Source.TENANT,
+            "ACperTenant123456789012345678901234", "perTenantAuthToken", "SKperTenant000000000000000000000000",
+            "perTenantApiKeySecretThatIsLongEnough32", "APperTenant0000000000000000000000000", null, null);
+
+    @Mock private TwilioAccountResolver twilioAccountResolver;
     @Mock private RedisTemplate<String, Object> redisTemplate;
 
-    private TwilioProperties twilioProperties;
     private TwilioVoiceController controller;
 
     @BeforeEach
     void setUp() {
-        twilioProperties = new TwilioProperties();
-        twilioProperties.setAccountSid("ACglobal12345678901234567890123456");
-        twilioProperties.setApiKeySid("SKglobal000000000000000000000000000");
-        // apiKeySecret musi mieć >= 32 znaki (256 bitów) dla HS256 używanego przez Twilio SDK
-        twilioProperties.setApiKeySecret("globalApiKeySecretThatIsLongEnough32");
-        twilioProperties.setTwimlAppSid("APglobal00000000000000000000000000");
-
-        controller = new TwilioVoiceController(twilioProperties, redisTemplate, tenantTwilioConfigService);
+        controller = new TwilioVoiceController(new TwilioProperties(), redisTemplate, twilioAccountResolver);
         ReflectionTestUtils.setField(controller, "holdMusicUrl", "");
 
         TenantContext.setTenantId(TENANT_ID);
@@ -55,76 +57,97 @@ class TwilioVoiceControllerTest {
         TenantContext.clear();
     }
 
+    /** Payload of the JWT: iss = API key SID, sub = Account SID, grants.voice.outgoing.application_sid = TwiML app. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> claims(String jwt) throws Exception {
+        String payload = new String(Base64.getUrlDecoder().decode(jwt.split("\\.")[1]), StandardCharsets.UTF_8);
+        return new tools.jackson.databind.json.JsonMapper().readValue(payload, Map.class);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String twimlApp(Map<String, Object> claims) {
+        Map<String, Object> grants = (Map<String, Object>) claims.get("grants");
+        Map<String, Object> voice = (Map<String, Object>) grants.get("voice");
+        Map<String, Object> outgoing = (Map<String, Object>) voice.get("outgoing");
+        return (String) outgoing.get("application_sid");
+    }
+
     @Nested
     @DisplayName("getVoiceToken() – wybór konfiguracji")
     class VoiceTokenTests {
 
         @Test
-        @DisplayName("używa globalnych credentials gdy brak per-tenant konfiguracji")
-        void getVoiceToken_noPerTenantConfig_usesGlobal() {
-            when(tenantTwilioConfigService.getDecryptedConfig(TENANT_ID))
-                    .thenReturn(Optional.empty());
+        @DisplayName("konto globalne: iss/sub/TwiML app wszystko z konta globalnego")
+        void getVoiceToken_global_usesGlobalOnly() throws Exception {
+            when(twilioAccountResolver.resolve(TENANT_ID)).thenReturn(Optional.of(GLOBAL));
 
-            ResponseEntity<Map<String, String>> response = controller.getVoiceToken();
-
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            assertThat(response.getBody()).containsKey("token");
-            assertThat(response.getBody()).containsKey("identity");
-            assertThat(response.getBody().get("identity")).isEqualTo("agent-" + USER_ID);
-        }
-
-        @Test
-        @DisplayName("używa per-tenant credentials gdy konfiguracja istnieje")
-        void getVoiceToken_perTenantConfig_usesPerTenant() {
-            TenantTwilioConfigDecrypted config = new TenantTwilioConfigDecrypted(
-                    "ACperTenant123456789012345678901234",
-                    "perTenantAuthToken",
-                    "SKperTenant000000000000000000000000",
-                    // apiKeySecret musi mieć >= 32 znaki (256 bitów) dla HS256
-                    "perTenantApiKeySecretThatIsLongEnough32",
-                    "APperTenant0000000000000000000000000",
-                    "+48123456789",
-                    null
-            );
-            when(tenantTwilioConfigService.getDecryptedConfig(TENANT_ID))
-                    .thenReturn(Optional.of(config));
-
-            ResponseEntity<Map<String, String>> response = controller.getVoiceToken();
-
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            assertThat(response.getBody()).containsKey("token");
-            // Token zawiera accountSid w payloadzie – sprawdzamy że nie rzuca wyjątku
-            // (dowód że per-tenant credentials zostały użyte)
-        }
-
-        @Test
-        @DisplayName("fallback do globalnego apiKeySid gdy per-tenant config go nie ma")
-        void getVoiceToken_partialPerTenantConfig_fallsBackForMissingFields() {
-            // Config ma accountSid ale brak apiKeySid/apiKeySecret
-            TenantTwilioConfigDecrypted config = new TenantTwilioConfigDecrypted(
-                    "ACperTenant123456789012345678901234",
-                    "perTenantAuthToken",
-                    null,   // brak apiKeySid → fallback do globalnego
-                    null,   // brak apiKeySecret → fallback do globalnego
-                    null,   // brak twimlAppSid → fallback do globalnego
-                    "+48123456789",
-                    null
-            );
-            when(tenantTwilioConfigService.getDecryptedConfig(TENANT_ID))
-                    .thenReturn(Optional.of(config));
-
-            // Nie powinno rzucić wyjątku – użyje globalnych apiKeySid/Secret/twimlAppSid
             ResponseEntity<Map<String, String>> response = controller.getVoiceToken();
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getBody().get("identity")).isEqualTo("agent-" + USER_ID);
+            Map<String, Object> claims = claims(response.getBody().get("token"));
+            assertThat(claims.get("iss")).isEqualTo(GLOBAL.apiKeySid());
+            assertThat(claims.get("sub")).isEqualTo(GLOBAL.accountSid());
+            assertThat(twimlApp(claims)).isEqualTo(GLOBAL.twimlAppSid());
+        }
+
+        @Test
+        @DisplayName("konto tenanta: iss/sub/TwiML app wszystko z konfiguracji tenanta (bez zmiany dla poprawnej konfiguracji)")
+        void getVoiceToken_tenant_usesTenantOnly() throws Exception {
+            when(twilioAccountResolver.resolve(TENANT_ID)).thenReturn(Optional.of(TENANT));
+
+            ResponseEntity<Map<String, String>> response = controller.getVoiceToken();
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            Map<String, Object> claims = claims(response.getBody().get("token"));
+            assertThat(claims.get("iss")).isEqualTo(TENANT.apiKeySid());
+            assertThat(claims.get("sub")).isEqualTo(TENANT.accountSid());
+            assertThat(twimlApp(claims)).isEqualTo(TENANT.twimlAppSid());
+        }
+
+        @Test
+        @DisplayName("tenant z kontem, ale bez klucza API: 404 TWILIO_APIKEY_MISSING (nie token z kluczem globalnym - dawny blad)")
+        void getVoiceToken_tenantWithoutApiKey_isNotMixedWithGlobalKey() {
+            ResolvedTwilioAccount noKey = new ResolvedTwilioAccount(Source.TENANT, TENANT.accountSid(),
+                    TENANT.authToken(), null, null, null, null, null);
+            when(twilioAccountResolver.resolve(TENANT_ID)).thenReturn(Optional.of(noKey));
+
+            ResponseEntity<Map<String, String>> response = controller.getVoiceToken();
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(response.getBody()).containsEntry("code", "TWILIO_APIKEY_MISSING");
+        }
+
+        @Test
+        @DisplayName("tenant z kluczem API, ale bez TwiML app: aplikacja NIE jest dobierana z konta globalnego (inne konto)")
+        void getVoiceToken_tenantWithoutTwimlApp_noGlobalApp() throws Exception {
+            ResolvedTwilioAccount noApp = new ResolvedTwilioAccount(Source.TENANT, TENANT.accountSid(),
+                    TENANT.authToken(), TENANT.apiKeySid(), TENANT.apiKeySecret(), null, null, null);
+            when(twilioAccountResolver.resolve(TENANT_ID)).thenReturn(Optional.of(noApp));
+
+            ResponseEntity<Map<String, String>> response = controller.getVoiceToken();
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            Map<String, Object> claims = claims(response.getBody().get("token"));
+            assertThat(claims.get("sub")).isEqualTo(TENANT.accountSid());
+            assertThat(claims.toString()).doesNotContain(GLOBAL.twimlAppSid());
+        }
+
+        @Test
+        @DisplayName("brak jakiegokolwiek konta Twilio: 404 TWILIO_NOT_CONFIGURED")
+        void getVoiceToken_noAccount() {
+            when(twilioAccountResolver.resolve(TENANT_ID)).thenReturn(Optional.empty());
+
+            ResponseEntity<Map<String, String>> response = controller.getVoiceToken();
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(response.getBody()).containsEntry("code", "TWILIO_NOT_CONFIGURED");
         }
 
         @Test
         @DisplayName("identity zawiera userId z TenantContext")
         void getVoiceToken_identityContainsUserId() {
-            when(tenantTwilioConfigService.getDecryptedConfig(any()))
-                    .thenReturn(Optional.empty());
+            when(twilioAccountResolver.resolve(TENANT_ID)).thenReturn(Optional.of(GLOBAL));
 
             ResponseEntity<Map<String, String>> response = controller.getVoiceToken();
 

@@ -70,6 +70,15 @@ public class Tenant {
     @Builder.Default
     private boolean aiAgentsEnabled = false;
 
+    /**
+     * Per-tenant switch of the mobile agent app (EPIC-36, DB-125/V171, BE-351). Set ONLY by SUPER_ADMIN through
+     * {@code PATCH /api/tenants/{id}}; a column and not a key of {@link #config} for the same reason as
+     * {@link #aiAgentsEnabled} (config is editable by the tenant's ADMIN). Default {@code false}.
+     */
+    @Column(name = "mobile_app_enabled", nullable = false)
+    @Builder.Default
+    private boolean mobileAppEnabled = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

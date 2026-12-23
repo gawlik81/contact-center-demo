@@ -2516,6 +2516,20 @@ flowchart LR
 `tenant_twilio_config`, preview reservation columns on `campaign_contact`, `campaign_record_skip`,
 `sms_message`, channel `SMS`. The backend stores no push tokens (the SDK registers them with Twilio).
 
+**Push Credential provisioning (BE-351).** `PUT /api/tenants/{id}/push-credentials/fcm` (SUPER_ADMIN) creates or updates
+the FCM v1 credential in the tenant's own Twilio account (complete `tenant_twilio_config`) or, without one, in the global
+fallback account; `GET .../push-credentials` returns CONFIGURED / MISSING / ERROR / UNKNOWN (status unreadable, not a failed
+provisioning) with a date and `signingKeyConfigured`. Parallel PUTs for one Twilio account are serialized by a Redis lock
+(`push-credential:fcm:lock:{sha256(accountSid)}`; the loser gets 409 `PUSH_PROVISIONING_IN_PROGRESS`). The publisher's
+service-account JSON comes only from `MOBILE_PUSH_FCM_SERVICE_ACCOUNT_KEY` (never stored, logged, audited or returned).
+Update-in-place keeps the SID (found by stored SID, else by friendly name; never deleted). Changing the tenant's Twilio
+ACCOUNT SID clears `push_credential_sid_fcm` and `push_credentials_provisioned_at` in the same transaction (rotating a
+token or API key within the same account keeps them). `TwilioAccountResolver` decides the account for the whole credential
+set from ONE source (tenant OR global, never field by field); the app path calls `PushCredentialService.requireFcmCredential`,
+which returns the credential together with that account (the token must be signed with its API key): 409
+`PUSH_NOT_CONFIGURED` when missing, 404 `TWILIO_APIKEY_MISSING` when the account has no API key (no fallback to another
+account's key).
+
 **Security prerequisite: met.** MFA and a forced password change are enforced server-side since 2026-12-16
 (BE-347, DB-124 `refresh_token.mfa_verified`, FE-200; BE-373 admin MFA reset, BE-375 encrypted TOTP seed): a token of an
 unfinished login carries the `pending` claim and opens only the finishing step and logout (403 `MFA_REQUIRED` /

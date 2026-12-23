@@ -1,7 +1,7 @@
 package com.contactcenter.api.telephony;
 
-import com.contactcenter.domain.tenant.TenantTwilioConfigDecrypted;
-import com.contactcenter.domain.tenant.TenantTwilioConfigService;
+import com.contactcenter.domain.tenant.ResolvedTwilioAccount;
+import com.contactcenter.domain.tenant.TwilioAccountResolver;
 import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.TenantContext;
 import com.twilio.jwt.accesstoken.AccessToken;
@@ -14,7 +14,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.util.StringUtils;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -60,7 +59,7 @@ public class TwilioVoiceController {
 
     private final TwilioProperties twilioProperties;
     private final RedisTemplate<String, Object> redisTemplate;
-    private final TenantTwilioConfigService tenantTwilioConfigService;
+    private final TwilioAccountResolver twilioAccountResolver;
 
     // =========================================================================
     // Voice Token
@@ -116,36 +115,30 @@ public class TwilioVoiceController {
 
         log.debug("[TwilioVoice] Generowanie Access Token dla identity={}, tenant={}", identity, tenantId);
 
-        TenantTwilioConfigDecrypted perTenantConfig = tenantTwilioConfigService
-                .getDecryptedConfig(tenantId)
-                .orElse(null);
+        // ONE source for the whole credential set (tenant OR global, never field by field): a token signed with an
+        // API key of another account than the Account SID is rejected by Twilio (BE-351 review A1).
+        ResolvedTwilioAccount account = twilioAccountResolver.resolve(tenantId).orElse(null);
 
-        String accountSid   = resolve(perTenantConfig != null ? perTenantConfig.accountSid()   : null, twilioProperties.getAccountSid());
-        String apiKeySid    = resolve(perTenantConfig != null ? perTenantConfig.apiKeySid()    : null, twilioProperties.getApiKeySid());
-        String apiKeySecret = resolve(perTenantConfig != null ? perTenantConfig.apiKeySecret() : null, twilioProperties.getApiKeySecret());
-        String twimlAppSid  = resolve(perTenantConfig != null ? perTenantConfig.twimlAppSid()  : null, twilioProperties.getTwimlAppSid());
-
-        log.debug("[TwilioVoice] Używam {} konfiguracji Twilio dla tenant={}",
-                perTenantConfig != null ? "per-tenant" : "globalnej", tenantId);
-
-        if (!StringUtils.hasText(accountSid)) {
+        if (account == null) {
             log.info("[TwilioVoice] Brak konfiguracji Twilio (accountSid) dla tenant={} – Voice SDK wyłączony", tenantId);
             return ResponseEntity.status(404).<Map<String, String>>body(Map.of("code", "TWILIO_NOT_CONFIGURED"));
         }
-        if (!StringUtils.hasText(apiKeySid) || !StringUtils.hasText(apiKeySecret)) {
+        log.debug("[TwilioVoice] Używam {} konfiguracji Twilio dla tenant={}",
+                account.source() == ResolvedTwilioAccount.Source.TENANT ? "per-tenant" : "globalnej", tenantId);
+        if (!account.hasApiKey()) {
             log.warn("[TwilioVoice] Konfiguracja Twilio dla tenant={} nie zawiera API Key (apiKeySid/apiKeySecret) – " +
                     "Voice SDK wyłączony. Dodaj API Key w konsoli Twilio i uzupełnij konfigurację tenanta.", tenantId);
             return ResponseEntity.status(404).<Map<String, String>>body(Map.of("code", "TWILIO_APIKEY_MISSING"));
         }
 
         VoiceGrant grant = new VoiceGrant();
-        grant.setOutgoingApplicationSid(twimlAppSid);
+        grant.setOutgoingApplicationSid(account.twimlAppSid());
         grant.setIncomingAllow(true);
 
         AccessToken token = new AccessToken.Builder(
-                accountSid,
-                apiKeySid,
-                apiKeySecret != null ? apiKeySecret.getBytes(StandardCharsets.UTF_8) : new byte[0]
+                account.accountSid(),
+                account.apiKeySid(),
+                account.apiKeySecret().getBytes(StandardCharsets.UTF_8)
         )
                 .identity(identity)
                 .ttl(VOICE_TOKEN_TTL_SECONDS)
@@ -159,10 +152,6 @@ public class TwilioVoiceController {
                 "token", jwt,
                 "identity", identity
         ));
-    }
-
-    private static String resolve(String perTenant, String global) {
-        return StringUtils.hasText(perTenant) ? perTenant : global;
     }
 
     // =========================================================================

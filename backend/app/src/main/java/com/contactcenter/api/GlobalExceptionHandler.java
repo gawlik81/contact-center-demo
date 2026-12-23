@@ -28,6 +28,7 @@ import com.contactcenter.domain.exception.AgentLockTimeoutException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.exception.ContactAccessDeniedException;
+import com.contactcenter.domain.exception.PushCredentialException;
 import com.contactcenter.domain.exception.RateLimitExceededException;
 import com.contactcenter.domain.exception.ResourceLimitExceededException;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
@@ -1178,6 +1179,29 @@ public class GlobalExceptionHandler {
 
         log.warn("[API][Twilio] Błąd Twilio API: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(problem);
+    }
+
+    /**
+     * BE-351: Push Credential of the mobile app unusable / not provisionable - HTTP 409 (502 when Twilio failed) with
+     * the stable {@code code} (PUSH_NOT_CONFIGURED for the app path). The detail never contains a secret.
+     */
+    @ExceptionHandler(PushCredentialException.class)
+    public ResponseEntity<ProblemDetail> handlePushCredentialException(PushCredentialException ex) {
+
+        HttpStatus status = switch (ex.getCode()) {
+            case PUSH_PROVISIONING_FAILED -> HttpStatus.BAD_GATEWAY;
+            case TWILIO_APIKEY_MISSING -> HttpStatus.NOT_FOUND;
+            default -> HttpStatus.CONFLICT;
+        };
+        ProblemDetail problem = ProblemDetail.forStatus(status);
+        problem.setType(URI.create(ERROR_BASE_URI + "push-credential"));
+        problem.setTitle("Poświadczenia push aplikacji mobilnej");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", ex.getCode().name());
+        problem.setProperty("timestamp", Instant.now());
+
+        log.warn("[API][PushCredential] code={}", ex.getCode());
+        return ResponseEntity.status(status).body(problem);
     }
 
     /**

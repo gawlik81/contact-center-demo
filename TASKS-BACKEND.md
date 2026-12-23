@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391 ✅) | 7 | 0 | 21 | 0 | 28 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351 ✅) | 8 | 0 | 20 | 0 | 28 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **312** | **2** | **91** | **3** | **408** | |
+| **RAZEM** | | **313** | **2** | **90** | **3** | **408** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14394,7 +14394,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 7/28** (BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 8/28** (BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14484,6 +14484,12 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Test jednostkowy: każda nazwa `SessionCloseReason` mieści się w `revoke_reason VARCHAR(32)`
 - [ ] Mapowanie JPA encji urządzenia + test ładowania kontekstu potwierdza `ddl-auto: validate` dla `agent_mobile_device`
 
+**Uwagi z BE-351 i decyzji właściciela (2026-12-23):**
+- Po scaleniu BE-351 (`feature/epic36-push-credential`): zapytanie natywne o flagę tenanta zastąpić `Tenant.mobileAppEnabled`.
+- Wyłączenie `mobileAppEnabled` przez `SUPER_ADMIN` (`PATCH /api/tenants/{id}`, audyt `TENANT_MOBILE_APP_CHANGED` z BE-351) unieważnia wszystkie urządzenia agentów tego tenanta i przełącza ich `voice_endpoint` na `WEB` (dodatkowe kryterium akceptacji, test na prawdziwej bazie).
+- Ważność urządzenia sprawdzana także względem stanu agenta (dezaktywowany lub ze zmienioną rolą), nie tylko po rodzinie refresh; błąd haka unieważniania nie może zostawić urządzenia „żywego”.
+- `installationId` nigdy nie jest widoczny dla supervisora ani admina (żaden odczyt, DTO, log ani audyt go nie ujawnia); znajomość cudzego `installationId` pozwala wyrejestrować jego urządzenie przez regułę współdzielonego telefonu.
+
 **Testy:** Integracyjne z izolacją tenantów; jednostkowe generatora identity.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
@@ -14495,9 +14501,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** DB-126 ✅ (V172, 2026-12-23), BE-348 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; zależność DB spełniona 2026-12-23)
-**Blokuje:** BE-352, BE-356, FE-202
+**Zależy od:** DB-126 ✅ (V172, 2026-12-23), BE-348 ✅ (pole `mobile_app_enabled` pochodzi z DB-125 ✅, V171)
+**Status:** ✅ Ukończone (2026-12-23; gałąź `feature/epic36-push-credential`, commity `59d08fe2` (`mobileAppEnabled` w odczycie tenanta i `PATCH /api/tenants/{id}`, audyt `TENANT_MOBILE_APP_CHANGED`), `ba1f6479` (provisioning Push Credential FCM), `e2c91b28` (poprawki z code review); `mvn verify`: Tests run 6597, Failures 0, Errors 0, Skipped 2; code review REQUEST CHANGES 4/5, poprawki zastosowane; bez migracji; założony 2026-12-12)
+**Blokuje:** BE-352 (podpis tokenu Voice tylko kontem z `requireFcmCredential(...).account()`), BE-356, BE-372, FE-202 (kontrakt statusu + ostrzeżenie D3); po scaleniu także BE-350 (unieważnianie urządzeń przy wyłączeniu `mobileAppEnabled`)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
@@ -14507,11 +14513,25 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Założenie do potwierdzenia (§14 pyt. 7):** poświadczenia platformy w kontach tenantów są akceptowalne po weryfikacji z BE-348.
 
 **Kryteria akceptacji:**
-- [ ] Operacja jest idempotentna (drugie wywołanie aktualizuje, nie tworzy duplikatu)
-- [ ] Brak sekretów w odpowiedziach, logach i audycie
-- [ ] Zmiana poświadczeń konta Twilio tenanta (Account SID / klucze) czyści `push_credential_sid_fcm` i `push_credentials_provisioned_at` w tej samej transakcji (CHECK z V172 wymusza tylko „oba albo żadne”, więc nie wykryje nieaktualnego SID-u po zmianie konta); test: zmiana konta → status „brak”, ponowny provisioning zapisuje nową parę
-- [ ] Tenant bez poświadczeń: czytelny kod błędu `PUSH_NOT_CONFIGURED` dla aplikacji
-- [ ] Zmiana konta Twilio tenanta unieważnia stare SID-y
+- [x] Operacja jest idempotentna (drugie wywołanie aktualizuje, nie tworzy duplikatu)
+- [x] Brak sekretów w odpowiedziach, logach i audycie
+- [x] Zmiana poświadczeń konta Twilio tenanta (Account SID / klucze) czyści `push_credential_sid_fcm` i `push_credentials_provisioned_at` w tej samej transakcji (CHECK z V172 wymusza tylko „oba albo żadne”, więc nie wykryje nieaktualnego SID-u po zmianie konta); test: zmiana konta → status „brak”, ponowny provisioning zapisuje nową parę
+- [x] Tenant bez poświadczeń: czytelny kod błędu `PUSH_NOT_CONFIGURED` dla aplikacji
+- [x] Zmiana konta Twilio tenanta unieważnia stare SID-y
+
+**Decyzje właściciela (2026-12-23):**
+- **D1:** SID-y (`push_credential_sid_fcm`, `push_credentials_provisioned_at`) czyszczone tylko przy zmianie Account SID; sama rotacja sekretu (auth token, API key) zachowuje parę.
+- **D2:** tenant z własnym kontem Twilio bez API key: aplikacja mobilna niedostępna, `404 TWILIO_APIKEY_MISSING`, bez fallbacku na klucz globalny.
+- **D3:** `mobileAppEnabled` można włączyć bez założonego poświadczenia; FE-202 pokazuje ostrzeżenie (na podstawie `signingKeyConfigured` i stanu).
+- **D4:** SID poświadczenia dla konta globalnego nie jest w bazie: wyszukiwany w Twilio po nazwie z cache (bez kolumny w DB).
+- **Otwarte (nie rozstrzygnięte):** `EPIC-36-PLAN.md` §14 pyt. 7 — właściciel ma sprawdzić w Twilio Console, czy sekret FCM jest widoczny w UI/debuggerze.
+
+**Notatka wykonania (2026-12-23):**
+- **API:** `GET /api/tenants/{id}/push-credentials` (status `CONFIGURED`/`MISSING`/`ERROR`/`UNKNOWN`, `provisionedAt`, `account` `TENANT`/`GLOBAL`, `publisherKeyConfigured`, `signingKeyConfigured`, `lastErrorCode`/`lastErrorAt`, `statusReadErrorCode`); `PUT /api/tenants/{id}/push-credentials/fcm` (`SUPER_ADMIN`, idempotentne, blokada Redis per konto → `409 PUSH_PROVISIONING_IN_PROGRESS`); `PATCH /api/tenants/{id}` z `mobileAppEnabled` (`SUPER_ADMIN`).
+- **Kody błędów:** `409` `PUSH_NOT_CONFIGURED`, `PUSH_PUBLISHER_KEY_MISSING`, `PUSH_PUBLISHER_KEY_INVALID`, `PUSH_TENANT_ACCOUNT_CHANGED`, `PUSH_PROVISIONING_IN_PROGRESS`; `404 TWILIO_APIKEY_MISSING`; `502 PUSH_PROVISIONING_FAILED`.
+- **Konfiguracja:** `mobile.push.fcm.service-account-key` (env `MOBILE_PUSH_FCM_SERVICE_ACCOUNT_KEY`), `credential-friendly-name`, `global-sid-cache-seconds` 600, `global-sid-negative-cache-seconds` 45, `lock-seconds` 90.
+- **`TwilioAccountResolver`:** jedno źródło konta (`TENANT` albo `GLOBAL`, nigdy mieszane pola). **Zmiana zachowania `TwilioVoiceController` (token web):** tenant z własnym kontem bez API key dostaje `404 TWILIO_APIKEY_MISSING` (wcześniej niepoprawny token: SID tenanta + klucz globalny); tenant z kluczem, ale bez aplikacji TwiML, nie dostaje już globalnej aplikacji TwiML.
+- `HttpWireLogFilter` blokuje logi Apache HTTP (wire/nagłówki) poniżej INFO; `TwilioTelephonyAdapter` bez zmian; bez migracji.
 
 **Testy:** Jednostkowe z mockiem API Twilio; integracyjne zapisu SID i uprawnień.
 
@@ -14541,6 +14561,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Testy:** Integracyjne + dekodowanie grantu w teście jednostkowym.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+
+**Uwaga (BE-351 ✅, 2026-12-23):** token mobilny podpisywać wyłącznie kontem z `requireFcmCredential(...).account()` (`FcmCredentialRef`: `credentialSid` + `account`), nigdy polami z różnych kont; zmapować `404 TWILIO_APIKEY_MISSING` oraz `409 PUSH_NOT_CONFIGURED` i pozostałe kody `PUSH_*` z BE-351.
 
 ---
 
@@ -14594,6 +14617,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Testy:** Jednostkowe limitera; integracyjne TTL przy rotacji.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+
+**Uwaga (decyzja właściciela 2026-12-23):** `installationId` nie jest nigdzie widoczny dla supervisora ani admina; dotyczy także odpowiedzi i logów sesji mobilnej.
 
 ---
 

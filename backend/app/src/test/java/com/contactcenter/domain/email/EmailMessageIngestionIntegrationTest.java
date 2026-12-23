@@ -437,6 +437,7 @@ class EmailMessageIngestionIntegrationTest {
             UUID customerId = UUID.randomUUID();
             when(customerService.findByEmail("klient@example.com", tenantId))
                     .thenReturn(Optional.of(cardCustomer(customerId, "klient@example.com")));
+            when(customerService.lockActiveForShare(customerId, tenantId)).thenReturn(true);
             EmailSendServiceImpl spied = spiedSender();
             spied.sendNew(tenantId, "klient@example.com", "T", "<p>x</p>", UUID.fromString(AGENT_ID_TEXT), List.of());
 
@@ -447,6 +448,24 @@ class EmailMessageIngestionIntegrationTest {
             ArgumentCaptor<Contact> contact = ArgumentCaptor.forClass(Contact.class);
             verify(contactService).insertContact(contact.capture());
             assertThat(contact.getValue().getCustomerId()).isEqualTo(customerId);
+        }
+
+        @Test
+        @DisplayName("BE-402 RODO: klient znaleziony po adresie, ale zanonimizowany przed blokada -> kontakt NIE powstaje")
+        void addressLookupCustomerAnonymizedBeforeLock_noContactCreated() throws Exception {
+            UUID customerId = UUID.randomUUID();
+            when(customerService.findByEmail("klient@example.com", tenantId))
+                    .thenReturn(Optional.of(cardCustomer(customerId, "klient@example.com")));
+            when(customerService.lockActiveForShare(customerId, tenantId)).thenReturn(false);
+            EmailSendServiceImpl spied = spiedSender();
+            EmailMessage sent = spied.sendNew(tenantId, "klient@example.com", "T", "<p>x</p>",
+                    UUID.fromString(AGENT_ID_TEXT), List.of());
+
+            creator.onEmailEvent(events(EmailEventPublisher.EventType.SENT).get(0));
+
+            verify(contactService, org.mockito.Mockito.never()).insertContact(any());
+            assertThat(jdbc.queryForObject("SELECT contact_id FROM email_message WHERE message_id = ?",
+                    UUID.class, sent.getId())).isNull();
         }
 
         @Test

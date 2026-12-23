@@ -3272,6 +3272,7 @@ Poza zakresem anonimizacji (BE-346): w metadanych zostają `conversation_id` (od
 - Ciągłe zbieranie: ustaw `METRICS_SCRAPE_PORT` (np. `9091`) i `METRICS_SCRAPE_ADDRESS=0.0.0.0`. Ten port serwuje wyłącznie `GET /actuator/prometheus`, bez tokenu. Wartość `0.0.0.0` jest tylko dla Dockera: przy instalacji bez kontenerów wystawiłaby metryki na wszystkich interfejsach (zostaw `127.0.0.1` albo adres sieci wewnętrznej). Nie dodawaj dla niego `ports:` w compose ani `location` w Nginx; Prometheus dołącza do sieci Docker backendu i pyta `backend:9091`.
 - `PROMETHEUS_ENABLED` (domyślnie `true`) wyłącza rejestr; `false` przy ustawionym porcie blokuje start. Jeśli w istniejącym pliku env jest `PROMETHEUS_ENABLED=false`, zmień na `true`.
 - Reguły alertów, dashboard Grafany, przykład konfiguracji Prometheusa i kroki reakcji: katalog `deploy/observability/`. Sam Prometheus i Grafana nie są częścią plików compose.
+- Ponowienie zdarzenia e-mail z DLQ (alert `RabbitDeadLetters`; `DeadLetterConsumer` opróżnia DLQ, więc zdarzenie odtwarza się z wiersza `email_message`; ponowienie `email.sent` jest idempotentne): `deploy/observability/README.md`, sekcja `RabbitDeadLetters`.
 
 ## 32. Krok 7 — Uruchomienie tunelu ngrok
 

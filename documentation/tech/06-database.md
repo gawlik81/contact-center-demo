@@ -714,12 +714,15 @@ podmiotu (zamrożony zbiór CONTACT); licznik `counts.contact` nadal liczy tylko
 Backfill V162 (pętla po tenantach z `app.current_tenant_id`, działa też bez BYPASSRLS) oznaczył kontakty po `customer_id` klientów z wpisem `CUSTOMER_ANONYMIZED` w `audit_log`, utworzone nie później niż pierwszy taki wpis; kontaktów
 dopasowanych tylko po identyfikatorze nie da się odtworzyć.
 Od V170 (DB-130) `anonymize_customer` w trybie rzeczywistym zaczyna od `SELECT 1 FROM customer WHERE customer_id = … AND tenant_id = … FOR NO KEY UPDATE`
-(przed `fn_customer_subject_ids`, blokadą kontaktów i zebraniem wiadomości; dry-run niczego nie blokuje). Konsument `email.sent`
-(`EmailContactCreator`, gałąź ad hoc OUTBOUND z jawnym `customerId`) bierze na tym samym wierszu `FOR SHARE`
+(przed `fn_customer_subject_ids`, blokadą kontaktów i zebraniem wiadomości; dry-run niczego nie blokuje). Konsument zdarzeń e-mail
+(`EmailContactCreator`: `email.sent` ad hoc OUTBOUND z jawnym `customerId` (DB-130) i z klientem znalezionym po adresie odbiorcy,
+`email.sent` jako odpowiedź (`createOutboundContact`, klient z kontaktu przychodzącego; blokada przed zamknięciem tego kontaktu)
+oraz `email.queued` z klientem znalezionym po adresie nadawcy (BE-402)) bierze na tym samym wierszu `FOR SHARE`
 (`CustomerRepository#lockActiveForShare`, `is_deleted = false`) w tej samej transakcji, przed INSERT `contact` i powiązaniem
 `email_message.contact_id`. Te dwa tryby kolidują, więc konsument albo kończy przed zebraniem danych przez anonimizację, albo
 czeka na jej COMMIT i (READ COMMITTED przelicza wiersz) widzi `is_deleted = true` – wtedy anonimizuje wiadomość sam (BE-392) i nie tworzy kontaktu.
 `FOR NO KEY UPDATE` (nie `FOR UPDATE`) świadomie: nie koliduje z `FOR KEY SHARE` brania przez FK przy INSERT/UPDATE dzieci klienta.
+Poza protokołem zostają ścieżki głosowe i REST tworzące kontakt z `customer_id` (bez treści wiadomości; gorąca ścieżka rozmowy, blokada mogłaby zerwać połączenie) oraz social (kontakt bez `customer_id`); uzasadnienie w BE-402.
 Kolejność blokad każdego piszącego: `customer` → `contact` → `contact_transcription` / `email_message` / `social_message`.
 Blokada `FOR SHARE` konsumenta trwa do końca całej transakcji `onEmailEvent` (łącznie z budową EML i zapisem do S3), więc równoległa anonimizacja czeka tak długo; globalny timeout zapytań JPA (5 s) przerywa oczekiwanie konsumenta wyjątkiem (ponowienie RabbitMQ, zdarzenie idempotentne).
 

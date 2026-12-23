@@ -331,7 +331,77 @@ class Db125Db126MobileDeviceMigrationsTest {
                 Boolean.class)).isTrue();
     }
 
+    @Test
+    @DisplayName("V171: definicje indeksow - czesciowe predykaty i unikat (tenant, instalacja, uzytkownik) nie moga zniknac")
+    void indexDefinitions() {
+        String oneActive = indexDef("uq_amd_one_active_per_user");
+        assertThat(oneActive).contains("UNIQUE INDEX").contains("(tenant_id, user_id)").contains("WHERE (revoked_at IS NULL)");
+        String authSession = indexDef("idx_amd_auth_session");
+        assertThat(authSession).doesNotContain("UNIQUE").contains("(tenant_id, auth_session_id)")
+                .contains("auth_session_id IS NOT NULL").contains("revoked_at IS NULL");
+        String tenantInstallationUser = jdbc.queryForObject("SELECT pg_get_indexdef(conindid) FROM pg_constraint "
+                + "WHERE conname = 'uq_amd_tenant_installation_user'", String.class);
+        assertThat(tenantInstallationUser).contains("UNIQUE INDEX").contains("(tenant_id, installation_id, user_id)")
+                .doesNotContain("WHERE");
+    }
+
+    @Test
+    @DisplayName("V171: chk_amd_voice_identity - tylko [A-Za-z0-9_], 1-121 znakow (format Twilio Voice); format mobilny przechodzi")
+    void voiceIdentityCheck() {
+        UUID t = insertTenant("DB-125 identity");
+        UUID u = insertUser(t, "vi");
+        String inst = UUID.randomUUID().toString();
+        String valid = "agent_" + u.toString().replace("-", "") + "_" + inst.substring(0, 8);
+        assertThat(jdbc.update(identitySql(t, u, inst, valid))).isEqualTo(1);
+        jdbc.update("DELETE FROM agent_mobile_device WHERE tenant_id = ?", t);
+        assertThat(jdbc.update(identitySql(t, u, inst, "A".repeat(121)))).isEqualTo(1);
+        jdbc.update("DELETE FROM agent_mobile_device WHERE tenant_id = ?", t);
+        for (String bad : List.of("agent-" + u, "client:agent_x", "agent x", "agent_\u0105", "", "A".repeat(122))) {
+            assertViolates("chk_amd_voice_identity", identitySql(t, u, inst, bad));
+        }
+    }
+
+    @Test
+    @DisplayName("V171: voice_endpoint VARCHAR(16), CHECK dodany inline w ADD COLUMN nadal odrzuca niepoprawne wartosci")
+    void voiceEndpointInlineCheck() {
+        assertThat(jdbc.queryForObject("SELECT character_maximum_length FROM information_schema.columns "
+                + "WHERE table_name = 'app_user' AND column_name = 'voice_endpoint'", Integer.class)).isEqualTo(16);
+        assertThat(jdbc.queryForObject("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conname = 'chk_app_user_voice_endpoint' AND convalidated", String.class))
+                .contains("WEB").contains("MOBILE");
+        UUID t = insertTenant("DB-125 inline check");
+        UUID u = insertUser(t, "ic");
+        assertViolates("chk_app_user_voice_endpoint", "UPDATE app_user SET voice_endpoint = 'TELEPHONE' WHERE user_id = '" + u + "'");
+    }
+
+    @Test
+    @DisplayName("V172: chk_ttc_push_credential_pair - SID i provisioned_at oba NULL albo oba ustawione")
+    void twilioPushCredentialPairCheck() {
+        UUID t = insertTenant("DB-126 pair");
+        jdbc.update("INSERT INTO tenant_twilio_config (tenant_id, account_sid, auth_token) VALUES (?, 'ACpair', 'enc')", t);
+        assertViolates("chk_ttc_push_credential_pair", "UPDATE tenant_twilio_config SET push_credential_sid_fcm = 'CRx' "
+                + "WHERE tenant_id = '" + t + "'");
+        assertViolates("chk_ttc_push_credential_pair", "UPDATE tenant_twilio_config SET push_credentials_provisioned_at = now() "
+                + "WHERE tenant_id = '" + t + "'");
+        assertThat(jdbc.update("UPDATE tenant_twilio_config SET push_credential_sid_fcm = 'CRx', "
+                + "push_credentials_provisioned_at = now() WHERE tenant_id = ?", t)).isEqualTo(1);
+        assertViolates("chk_ttc_push_credential_pair", "UPDATE tenant_twilio_config SET push_credential_sid_fcm = NULL "
+                + "WHERE tenant_id = '" + t + "'");
+        assertThat(jdbc.update("UPDATE tenant_twilio_config SET push_credential_sid_fcm = NULL, "
+                + "push_credentials_provisioned_at = NULL WHERE tenant_id = ?", t)).isEqualTo(1);
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private static String indexDef(String name) {
+        return jdbc.queryForObject("SELECT indexdef FROM pg_indexes WHERE tablename = 'agent_mobile_device' AND indexname = ?",
+                String.class, name);
+    }
+
+    private static String identitySql(UUID tenant, UUID user, String installation, String identity) {
+        return "INSERT INTO agent_mobile_device (tenant_id, user_id, installation_id, platform, voice_identity) VALUES ('"
+                + tenant + "', '" + user + "', '" + installation + "', 'ANDROID', '" + identity + "')";
+    }
 
     private static String deviceSql(UUID tenant, UUID user, UUID installation) {
         return "INSERT INTO agent_mobile_device (tenant_id, user_id, installation_id, platform, voice_identity) VALUES ('"

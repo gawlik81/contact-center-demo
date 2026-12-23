@@ -28,6 +28,14 @@
 -- pierwszej zmiany. Stala wartosc domyslna nie przepisuje tabeli (PostgreSQL 11+).
 -- tenant.mobile_app_enabled: BOOLEAN NOT NULL DEFAULT FALSE; tabela tenant jest globalna (klasa GLOBAL, bez RLS), flage
 -- ustawia tylko SUPER_ADMIN (BE-351). Brak backfillu TRUE.
+--
+-- Swiadome odstepstwo od niezmiennika projektu (is_deleted / created_at / updated_at): agent_mobile_device NIE ma
+-- is_deleted ani updated_at, a created_at zastepuje registered_at. Cykl zycia niosa registered_at / last_seen_at /
+-- revoked_at: wiersze sa uniewazniane (revoked_at), nie usuwane miekko; twarde usuwanie wylacznie retencyjne.
+-- Ta sama zasada co przy idempotency_key (V169).
+--
+-- voice_identity: tylko znaki dozwolone przez Twilio Voice (alfanumeryczne i _, max 121), CHECK chk_amd_voice_identity.
+-- Format mobilny (ADR-18): agent_<userId bez myslnikow>_<8 znakow instalacji>; web (agent-{userId}) tu nie trafia.
 -- =============================================================================
 
 SET LOCAL lock_timeout = '10s';
@@ -49,6 +57,7 @@ CREATE TABLE agent_mobile_device (
     revoke_reason    VARCHAR(32),
     CONSTRAINT chk_amd_platform CHECK (platform IN ('ANDROID')),
     CONSTRAINT chk_amd_revoke_pair CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL)),
+    CONSTRAINT chk_amd_voice_identity CHECK (voice_identity ~ '^[A-Za-z0-9_]{1,121}$'),
     CONSTRAINT uq_amd_tenant_installation_user UNIQUE (tenant_id, installation_id, user_id)
 );
 
@@ -67,12 +76,12 @@ CREATE POLICY agent_mobile_device_isolation ON agent_mobile_device
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON agent_mobile_device TO app_user;
 
+-- CHECK inline w ADD COLUMN: PostgreSQL waliduje go razem z dodaniem kolumny (stala wartosc domyslna, bez osobnego
+-- przebiegu ADD CONSTRAINT po calej tabeli pod ACCESS EXCLUSIVE).
 ALTER TABLE app_user
-    ADD COLUMN IF NOT EXISTS voice_endpoint            VARCHAR(8) NOT NULL DEFAULT 'WEB',
+    ADD COLUMN IF NOT EXISTS voice_endpoint            VARCHAR(16) NOT NULL DEFAULT 'WEB'
+        CONSTRAINT chk_app_user_voice_endpoint CHECK (voice_endpoint IN ('WEB', 'MOBILE')),
     ADD COLUMN IF NOT EXISTS voice_endpoint_changed_at TIMESTAMPTZ;
-
-ALTER TABLE app_user
-    ADD CONSTRAINT chk_app_user_voice_endpoint CHECK (voice_endpoint IN ('WEB', 'MOBILE'));
 
 ALTER TABLE tenant
     ADD COLUMN IF NOT EXISTS mobile_app_enabled BOOLEAN NOT NULL DEFAULT FALSE;

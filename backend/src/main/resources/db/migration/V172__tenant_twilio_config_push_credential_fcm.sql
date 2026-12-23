@@ -13,7 +13,9 @@ SET LOCAL lock_timeout = '10s';
 
 ALTER TABLE tenant_twilio_config
     ADD COLUMN IF NOT EXISTS push_credential_sid_fcm         VARCHAR(64),
-    ADD COLUMN IF NOT EXISTS push_credentials_provisioned_at TIMESTAMPTZ;
+    ADD COLUMN IF NOT EXISTS push_credentials_provisioned_at TIMESTAMPTZ,
+    ADD CONSTRAINT chk_ttc_push_credential_pair
+        CHECK ((push_credential_sid_fcm IS NULL) = (push_credentials_provisioned_at IS NULL));
 
 COMMENT ON COLUMN tenant_twilio_config.push_credential_sid_fcm IS
     'DB-126: SID Push Credential FCM (zasob Twilio, nie sekret) w koncie tenanta; NULL = niezaprowizjonowane. Sekret wydawcy nie jest przechowywany w bazie.';

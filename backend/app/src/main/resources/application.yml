@@ -295,6 +295,13 @@ super-admin:
 # wymusza aktualizację klientów starszych niż podana wersja - ustawiaj świadomie.
 # =============================================================================
 mobile:
+  # BE-351: klucz wydawcy push (caly JSON service account projektu Firebase platformy) - SEKRET, wylacznie z ENV /
+  # secret store, bez wartosci domyslnej. Trafia tylko do Twilio (Credentials API); nigdy do bazy, logow ani odpowiedzi.
+  push:
+    fcm:
+      service-account-key: ${MOBILE_PUSH_FCM_SERVICE_ACCOUNT_KEY:}
+      credential-friendly-name: ${MOBILE_PUSH_FCM_CREDENTIAL_NAME:contact-center-agent-fcm}
+      global-sid-cache-seconds: ${MOBILE_PUSH_FCM_GLOBAL_SID_CACHE_SECONDS:600}
   app:
     android:
       min-version: ${MOBILE_ANDROID_MIN_VERSION:0.0.0}

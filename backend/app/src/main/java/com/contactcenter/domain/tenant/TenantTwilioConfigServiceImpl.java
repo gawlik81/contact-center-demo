@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -56,6 +57,10 @@ class TenantTwilioConfigServiceImpl implements TenantTwilioConfigService {
                         .tenantId(tenantId)
                         .build());
 
+        // BE-351: a Push Credential SID belongs to one Twilio account; when the account credentials change the stored
+        // SID/date are cleared in this same transaction (re-provisioning by SUPER_ADMIN stores a new pair).
+        boolean accountChanged = config.getConfigId() != null && accountCredentialsChange(config, request);
+
         config.setAccountSid(request.accountSid());
         // Secrets: only overwrite when a new non-empty value is explicitly provided.
         // Empty/null means "keep existing" — the frontend sends empty for masked fields.
@@ -70,6 +75,12 @@ class TenantTwilioConfigServiceImpl implements TenantTwilioConfigService {
         config.setPhoneNumber(request.phoneNumber());
         config.setStatusCallbackUrl(request.statusCallbackUrl());
         config.setActive(true);
+        if (accountChanged && config.getPushCredentialSidFcm() != null) {
+            config.setPushCredentialSidFcm(null);
+            config.setPushCredentialsProvisionedAt(null);
+            log.info("[TenantTwilioConfigService] Zmiana poswiadczen konta Twilio - wyczyszczono Push Credential: tenant={}",
+                    tenantId);
+        }
 
         TenantTwilioConfig saved = configRepository.save(config);
         log.info("[TenantTwilioConfigService] Zapisano konfigurację Twilio: tenant={}", tenantId);
@@ -77,6 +88,22 @@ class TenantTwilioConfigServiceImpl implements TenantTwilioConfigService {
         eventPublisher.publishEvent(new TwilioConfigChangedEvent(tenantId));
 
         return TenantTwilioConfigResponse.from(saved);
+    }
+
+    /**
+     * True when the request replaces the Twilio account or its keys: another Account SID or API key SID, or a
+     * non-empty auth token / API key secret that differs from the stored one (empty = "keep existing").
+     */
+    private static boolean accountCredentialsChange(TenantTwilioConfig stored, TenantTwilioConfigRequest request) {
+        return !Objects.equals(blankToNull(stored.getAccountSid()), blankToNull(request.accountSid()))
+                || !Objects.equals(blankToNull(stored.getApiKeySid()), blankToNull(request.apiKeySid()))
+                || (StringUtils.hasText(request.authToken()) && !request.authToken().equals(stored.getAuthToken()))
+                || (StringUtils.hasText(request.apiKeySecret())
+                    && !request.apiKeySecret().equals(stored.getApiKeySecret()));
+    }
+
+    private static String blankToNull(String value) {
+        return StringUtils.hasText(value) ? value : null;
     }
 
     // =========================================================================

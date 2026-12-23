@@ -2516,6 +2516,14 @@ flowchart LR
 `tenant_twilio_config`, preview reservation columns on `campaign_contact`, `campaign_record_skip`,
 `sms_message`, channel `SMS`. The backend stores no push tokens (the SDK registers them with Twilio).
 
+**Push Credential provisioning (BE-351).** `PUT /api/tenants/{id}/push-credentials/fcm` (SUPER_ADMIN) creates or updates
+the FCM v1 credential in the tenant's own Twilio account (complete `tenant_twilio_config`) or, without one, in the global
+fallback account; `GET .../push-credentials` returns CONFIGURED / MISSING / ERROR with a date. The publisher's
+service-account JSON comes only from `MOBILE_PUSH_FCM_SERVICE_ACCOUNT_KEY` (never stored, logged, audited or returned).
+Update-in-place keeps the SID (found by stored SID, else by friendly name; never deleted). Changing the tenant's Twilio
+account credentials clears `push_credential_sid_fcm` and `push_credentials_provisioned_at` in the same transaction. The
+app path calls `PushCredentialService.requireFcmCredentialSid` (409 `PUSH_NOT_CONFIGURED` when missing).
+
 **Security prerequisite: met.** MFA and a forced password change are enforced server-side since 2026-12-16
 (BE-347, DB-124 `refresh_token.mfa_verified`, FE-200; BE-373 admin MFA reset, BE-375 encrypted TOTP seed): a token of an
 unfinished login carries the `pending` claim and opens only the finishing step and logout (403 `MFA_REQUIRED` /

@@ -132,6 +132,95 @@ class TenantTwilioConfigServiceTest {
     }
 
     // =========================================================================
+    // BE-351: zmiana konta Twilio czysci Push Credential
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-351: zmiana poswiadczen konta czysci SID i date Push Credential")
+    class PushCredentialInvalidation {
+
+        private static final String OTHER_ACCOUNT_SID = "AC" + "11223344556677889900aabbccddeeff";
+
+        private TenantTwilioConfig provisioned() {
+            TenantTwilioConfig config = TenantTwilioConfig.builder()
+                    .configId(UUID.randomUUID()).tenantId(TENANT_ID)
+                    .accountSid(VALID_ACCOUNT_SID).authToken(VALID_AUTH_TOKEN)
+                    .apiKeySid("SK" + "a".repeat(32)).apiKeySecret("fake-api-secret")
+                    .pushCredentialSidFcm("CR" + "b".repeat(32))
+                    .pushCredentialsProvisionedAt(java.time.Instant.parse("2026-12-20T10:00:00Z"))
+                    .build();
+            when(configRepository.findByTenantId(TENANT_ID)).thenReturn(Optional.of(config));
+            when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            return config;
+        }
+
+        private void save(String accountSid, String authToken, String apiKeySid, String apiKeySecret, String phone) {
+            service.saveConfig(TENANT_ID, new TenantTwilioConfigRequest(
+                    accountSid, authToken, apiKeySid, apiKeySecret, null, phone, null));
+        }
+
+        private void assertCleared(TenantTwilioConfig c) {
+            assertThat(c.getPushCredentialSidFcm()).isNull();
+            assertThat(c.getPushCredentialsProvisionedAt()).isNull();
+        }
+
+        private void assertKept(TenantTwilioConfig c) {
+            assertThat(c.getPushCredentialSidFcm()).isEqualTo("CR" + "b".repeat(32));
+            assertThat(c.getPushCredentialsProvisionedAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("inny Account SID: obie kolumny wyczyszczone razem (para spelnia CHECK both-or-none)")
+        void accountSidChangeClearsPair() {
+            TenantTwilioConfig config = provisioned();
+
+            save(OTHER_ACCOUNT_SID, "", "SK" + "a".repeat(32), "", null);
+
+            assertCleared(config);
+        }
+
+        @Test
+        @DisplayName("inny API key SID lub nowy, rozny sekret (token / API key): czyszczenie")
+        void keyChangesClearPair() {
+            TenantTwilioConfig config = provisioned();
+            save(VALID_ACCOUNT_SID, "", "SK" + "c".repeat(32), "", null);
+            assertCleared(config);
+
+            TenantTwilioConfig second = provisioned();
+            save(VALID_ACCOUNT_SID, "new-auth-token", "SK" + "a".repeat(32), "", null);
+            assertCleared(second);
+
+            TenantTwilioConfig third = provisioned();
+            save(VALID_ACCOUNT_SID, "", "SK" + "a".repeat(32), "new-api-secret", null);
+            assertCleared(third);
+        }
+
+        @Test
+        @DisplayName("te same poswiadczenia (puste sekrety = zachowaj; identyczne wartosci) i zmiana tylko numeru: bez czyszczenia")
+        void unchangedAccountKeepsPair() {
+            TenantTwilioConfig config = provisioned();
+
+            save(VALID_ACCOUNT_SID, "", "SK" + "a".repeat(32), "", "+48221234567");
+            assertKept(config);
+
+            save(VALID_ACCOUNT_SID, VALID_AUTH_TOKEN, "SK" + "a".repeat(32), "fake-api-secret", null);
+            assertKept(config);
+        }
+
+        @Test
+        @DisplayName("czyszczenie w tym samym zapisie: encja zapisana raz, z wyzerowana para")
+        void clearedInTheSameSave() {
+            provisioned();
+
+            save(OTHER_ACCOUNT_SID, "", "SK" + "a".repeat(32), "", null);
+
+            ArgumentCaptor<TenantTwilioConfig> saved = ArgumentCaptor.forClass(TenantTwilioConfig.class);
+            verify(configRepository, times(1)).save(saved.capture());
+            assertCleared(saved.getValue());
+        }
+    }
+
+    // =========================================================================
     // getConfig() – masking
     // =========================================================================
 

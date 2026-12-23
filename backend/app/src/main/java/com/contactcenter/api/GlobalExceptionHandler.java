@@ -1181,6 +1181,28 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * BE-351: Push Credential of the mobile app unusable / not provisionable - HTTP 409 (502 when Twilio failed) with
+     * the stable {@code code} (PUSH_NOT_CONFIGURED for the app path). The detail never contains a secret.
+     */
+    @ExceptionHandler(com.contactcenter.domain.exception.PushCredentialException.class)
+    public ResponseEntity<ProblemDetail> handlePushCredentialException(
+            com.contactcenter.domain.exception.PushCredentialException ex) {
+
+        HttpStatus status = ex.getCode()
+                == com.contactcenter.domain.exception.PushCredentialException.Code.PUSH_PROVISIONING_FAILED
+                ? HttpStatus.BAD_GATEWAY : HttpStatus.CONFLICT;
+        ProblemDetail problem = ProblemDetail.forStatus(status);
+        problem.setType(URI.create(ERROR_BASE_URI + "push-credential"));
+        problem.setTitle("Poświadczenia push aplikacji mobilnej");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", ex.getCode().name());
+        problem.setProperty("timestamp", Instant.now());
+
+        log.warn("[API][PushCredential] code={}", ex.getCode());
+        return ResponseEntity.status(status).body(problem);
+    }
+
+    /**
      * Błąd zewnętrznego API WhatsApp Business (Meta Graph API) – HTTP 502 Bad Gateway.
      *
      * <p>Rzucany przez {@code WhatsAppAdapter} gdy wysyłka wiadomości przez Cloud API

@@ -535,6 +535,7 @@ iOS jest odłożony na późniejszą wersję, nie skasowany. Nie rozwijamy go na
 - Identity Twilio w formacie niezależnym od platformy (ADR-18), ring-first jako ta sama ścieżka backendu (ADR-17), `AgentVoiceAddressResolver`.
 - Expo z prebuild, bez commitowania katalogów `android/` i `ios/` (ADR-16); konfiguracja `GET /api/public/mobile/config` kluczowana platformą (w v1 tylko `android`).
 - `tenant_twilio_config` rozszerza się o kolumny APN dopiero z iOS.
+- Uwaga do migracji iOS (review DB-125, 2026-12-23): `agent_mobile_device.platform` ma CHECK `chk_amd_platform` (`'ANDROID'`) — iOS wymaga `DROP CONSTRAINT` + `ADD CONSTRAINT` z `'IOS'` (CHECK był inline w V171) razem z `push_environment` i kolumnami APN; numer migracji nadać w dniu realizacji (prod ma `out-of-order: false`).
 
 Wejście w iOS = nowy plan: spike CallKit/PushKit i Push Credential APN, konto Apple, build na macOS, uzupełnienie §10, §11, §14 i ticketów.
 

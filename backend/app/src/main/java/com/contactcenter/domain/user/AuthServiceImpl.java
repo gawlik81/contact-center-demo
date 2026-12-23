@@ -137,6 +137,11 @@ class AuthServiceImpl implements AuthService {
         }
         UUID family = token.getSessionId() != null ? token.getSessionId() : token.getId();
         try {
+            // cheap probe in THIS transaction first: an agent without a device (the common case) never opens the
+            // REQUIRES_NEW transaction, i.e. never holds a second pool connection on this public endpoint
+            if (!mobileDeviceRevoker.hasActiveDeviceOnSession(token.getTenantId(), token.getUserId(), family)) {
+                return;
+            }
             mobileDeviceRevoker.revokeDevicesOfDeadSession(token.getTenantId(), token.getUserId(), family);
         } catch (RuntimeException e) {
             log.warn("[Auth] Nie udało się unieważnić urządzenia mobilnego martwej sesji: {}", e.toString());

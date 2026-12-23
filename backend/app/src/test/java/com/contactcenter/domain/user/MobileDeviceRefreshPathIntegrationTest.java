@@ -176,7 +176,10 @@ class MobileDeviceRefreshPathIntegrationTest {
     }
 
     private void registerDevice() {
-        devices.register(new RegisterMobileDeviceCommand(tenant, agent, installation, "ANDROID", sid, "1", "14", "P"));
+        // inserted directly: the family may already be dead (register now refuses a dead family), that is the point
+        owner.update("INSERT INTO agent_mobile_device (tenant_id, user_id, installation_id, platform, voice_identity, "
+                + "auth_session_id) VALUES (?, ?, ?, 'ANDROID', ?, ?)", tenant, agent, installation,
+                "agent_" + agent.toString().replace("-", "") + "_" + installation.toString().substring(0, 8), sid);
         owner.update("UPDATE app_user SET voice_endpoint = 'MOBILE' WHERE user_id = ?", agent);
     }
 

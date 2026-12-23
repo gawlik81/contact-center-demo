@@ -47,6 +47,7 @@ class MobileDeviceServiceImplTest {
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(repository.isMobileAppEnabled(TENANT)).thenReturn(true);
         when(repository.findActiveUserRole(TENANT, USER)).thenReturn(Optional.of("AGENT"));
+        when(repository.isFamilyLive(USER, SID, NOW)).thenReturn(true);
         when(repository.revoke(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(new RevokeResult(0, 0));
     }
@@ -128,10 +129,58 @@ class MobileDeviceServiceImplTest {
         when(repository.isMobileAppEnabled(TENANT)).thenReturn(false);
 
         assertThatThrownBy(() -> service.register(command("ANDROID", SID))).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.unregister(TENANT, USER, INSTALLATION))
-                .isInstanceOf(AccessDeniedException.class);
         verify(repository, never()).insert(any(), any());
         verify(repository, never()).revoke(any(), any(), any(), any(), any(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    @DisplayName("unregister działa także przy wyłączonej aplikacji mobilnej (M2), ale tylko dla aktywnego agenta")
+    void unregisterDoesNotNeedTheFlag() {
+        when(repository.isMobileAppEnabled(TENANT)).thenReturn(false);
+
+        service.unregister(TENANT, USER, INSTALLATION);
+
+        verify(repository, never()).isMobileAppEnabled(any());
+        verify(repository).revoke(eq(Scope.USER_INSTALLATION), eq(TENANT), eq(USER), eq(INSTALLATION), eq(null),
+                eq(MobileDeviceRevokeReasons.UNREGISTERED), eq(true), eq(NOW));
+
+        when(repository.findActiveUserRole(TENANT, USER)).thenReturn(Optional.of("SUPERVISOR"));
+        assertThatThrownBy(() -> service.unregister(TENANT, USER, INSTALLATION))
+                .isInstanceOf(AccessDeniedException.class);
+        when(repository.findActiveUserRole(TENANT, USER)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.unregister(TENANT, USER, INSTALLATION))
+                .isInstanceOf(CrossTenantAccessException.class);
+    }
+
+    @Test
+    @DisplayName("rejestracja martwej rodziny: 409 (ConflictException), bez unieważniania poprzedniego urządzenia")
+    void deadFamilyIsRefused() {
+        when(repository.isFamilyLive(USER, SID, NOW)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.register(command("ANDROID", SID)))
+                .isInstanceOf(com.contactcenter.domain.exception.ConflictException.class);
+        verify(repository, never()).insert(any(), any());
+        verify(repository, never()).revoke(any(), any(), any(), any(), any(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    @DisplayName("findActiveDevice bez aktywnego wiersza: tylko odczyty, zero zapisu (bezpieczne w readOnly)")
+    void findActiveDeviceWithoutRowDoesNotWrite() {
+        when(repository.findLiveActiveByUser(TENANT, USER, NOW)).thenReturn(Optional.empty());
+        when(repository.existsActiveByUser(TENANT, USER)).thenReturn(false);
+
+        assertThat(service.findActiveDevice(TENANT, USER)).isEmpty();
+
+        verify(repository, never()).revoke(any(), any(), any(), any(), any(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    @DisplayName("findLiveDevices: limit poza 1..1000 jest odrzucany")
+    void liveDevicesPageSizeIsBounded() {
+        assertThatThrownBy(() -> service.findLiveDevices(TENANT, null, 0))
+                .isInstanceOf(BusinessValidationException.class);
+        assertThatThrownBy(() -> service.findLiveDevices(TENANT, null, 1001))
+                .isInstanceOf(BusinessValidationException.class);
     }
 
     @Test

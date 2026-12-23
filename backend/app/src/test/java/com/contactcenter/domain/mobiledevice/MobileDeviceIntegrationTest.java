@@ -311,9 +311,37 @@ class MobileDeviceIntegrationTest {
 
         assertThatThrownBy(() -> service.register(register(agent, installation, sid)))
                 .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.unregister(tenant, agent, installation))
-                .isInstanceOf(AccessDeniedException.class);
         assertThat(deviceRows(agent)).isZero();
+    }
+
+    @Test
+    @DisplayName("M2: przy wyłączonej aplikacji mobilnej DELETE nadal działa: 204 i urządzenie unieważnione, kanał WEB")
+    void unregisterWorksWhenTheFlagIsOff() {
+        service.register(register(agent, installation, sid));
+        setVoiceEndpointMobile(agent);
+        owner.update("UPDATE tenant SET mobile_app_enabled = FALSE WHERE tenant_id = ?", tenant);
+
+        service.unregister(tenant, agent, installation);
+
+        assertThat(device(agent, installation).get("revoked_at")).isNotNull();
+        assertThat(device(agent, installation).get("revoke_reason")).isEqualTo("UNREGISTERED");
+        assertThat(voiceEndpoint(agent)).isEqualTo("WEB");
+        assertThatThrownBy(() -> service.register(register(agent, installation, sid)))
+                .as("registration still needs the flag").isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("I2: rejestracja z martwą rodziną sesji: ConflictException, poprzednie dobre urządzenie nietknięte")
+    void registerWithDeadFamilyIsRefused() {
+        service.register(register(agent, installation, sid));
+        UUID deadSid = UUID.randomUUID();
+        insertFamily(agent, tenant, deadSid, true, Duration.ofDays(7));
+
+        assertThatThrownBy(() -> service.register(register(agent, UUID.randomUUID(), deadSid)))
+                .isInstanceOf(com.contactcenter.domain.exception.ConflictException.class);
+
+        assertThat(activeRows(agent)).isEqualTo(1);
+        assertThat(device(agent, installation).get("revoked_at")).isNull();
     }
 
     @Test
@@ -480,7 +508,7 @@ class MobileDeviceIntegrationTest {
 
         assertThat(revoked).isGreaterThanOrEqualTo(1);
         assertThat(device(agent, installation).get("revoked_at")).as("no hook ran").isNull();
-        assertThat(service.findLiveDevices(tenant)).as("read only: no device is live").isEmpty();
+        assertThat(service.findLiveDevices(tenant, null, 100)).as("read only: no device is live").isEmpty();
         assertThat(device(agent, installation).get("revoked_at")).as("a pure read does not need the hook").isNull();
         assertThat(service.findActiveDevice(tenant, agent, installation)).isEmpty();
         // the read above swept the stale row: revoked + back on WEB
@@ -546,7 +574,10 @@ class MobileDeviceIntegrationTest {
         UUID agentB = insertUser(tenant, "AGENT");
         insertFamily(agentB, tenant, sharedSid, false, Duration.ofDays(7));
         insertFamily(agent, tenant, sharedSid, true, Duration.ofDays(7));        // the agent's own family is dead
-        service.register(register(agent, installation, sharedSid));
+        owner.update("""
+                INSERT INTO agent_mobile_device (tenant_id, user_id, installation_id, platform, voice_identity,
+                    auth_session_id) VALUES (?, ?, ?, 'ANDROID', 'agent_probe', ?)""", tenant, agent, installation,
+                sharedSid);                      // seeded directly: register would refuse a dead family
 
         assertThat(service.findActiveDevice(tenant, agent)).isEmpty();
     }
@@ -591,10 +622,10 @@ class MobileDeviceIntegrationTest {
         assertThat(onThreadWithoutContext(() -> service.findActiveDevice(tenant, agent)))
                 .map(MobileDeviceView::deviceId).contains(view.deviceId());
         assertThat(onThreadWithoutContext(() -> service.findActiveDevice(tenant, agent, installation))).isPresent();
-        assertThat(onThreadWithoutContext(() -> service.findLiveDevices(tenant))).extracting(MobileDeviceView::deviceId)
+        assertThat(onThreadWithoutContext(() -> service.findLiveDevices(tenant, null, 100))).extracting(MobileDeviceView::deviceId)
                 .containsExactly(view.deviceId());
         assertThat(onThreadWithoutContext(() -> service.isSessionBoundToActiveDevice(tenant, agent, sid))).isTrue();
-        assertThat(onThreadWithoutContext(() -> service.findLiveDevices(newTenant(true)))).isEmpty();
+        assertThat(onThreadWithoutContext(() -> service.findLiveDevices(newTenant(true), null, 100))).isEmpty();
     }
 
     private static <T> T onThreadWithoutContext(Callable<T> work) throws Exception {
@@ -713,5 +744,124 @@ class MobileDeviceIntegrationTest {
         verify(delegate).closeUserSessions(org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.eq(SessionCloseReason.LOGOUT));
         assertThat(Optional.empty()).isEmpty();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // M1: the owner must still be an active AGENT, even when no hook ran
+    // ---------------------------------------------------------------------------------------------------------
+
+    @ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "UPDATE app_user SET is_active = FALSE WHERE user_id = ?",
+            "UPDATE app_user SET is_deleted = TRUE WHERE user_id = ?",
+            "UPDATE app_user SET role = 'SUPERVISOR' WHERE user_id = ?"})
+    @DisplayName("M1: agent dezaktywowany / usunięty / ze zmienioną rolą, hak NIE zadziałał: urządzenie nieważne i sprzątane")
+    void ownerNoLongerActiveAgentKillsDeviceWithoutHook(String change) {
+        service.register(register(agent, installation, sid));
+        setVoiceEndpointMobile(agent);
+        assertThat(service.findActiveDevice(tenant, agent, installation)).isPresent();
+
+        owner.update(change, agent);          // no session close hook, the refresh family stays alive
+
+        assertThat(service.findLiveDevices(tenant, null, 100)).as("not live for the presence sweeper").isEmpty();
+        assertThat(device(agent, installation).get("revoked_at")).as("the pure read did not write").isNull();
+        assertThat(service.findActiveDevice(tenant, agent, installation)).isEmpty();
+        assertThat(device(agent, installation).get("revoked_at")).as("swept on read").isNotNull();
+        assertThat(device(agent, installation).get("revoke_reason")).isEqualTo("SESSION_ENDED");
+        assertThat(voiceEndpoint(agent)).isEqualTo("WEB");
+    }
+
+    @Test
+    @DisplayName("M1: retencja (TENANT_DEAD) zamiata też urządzenie nieaktywnego agenta z żywą rodziną")
+    void retentionSweepsDeviceOfDeactivatedAgent() {
+        service.register(register(agent, installation, sid));
+        UUID healthy = insertUser(tenant, "AGENT");
+        UUID healthySid = UUID.randomUUID();
+        insertFamily(healthy, tenant, healthySid, false, Duration.ofDays(7));
+        service.register(new RegisterMobileDeviceCommand(tenant, healthy, UUID.randomUUID(), "ANDROID", healthySid,
+                null, null, null));
+        owner.update("UPDATE app_user SET is_active = FALSE WHERE user_id = ?", agent);
+
+        assertThat(service.purgeTenant(tenant).sweptDead()).isEqualTo(1);
+
+        assertThat(activeRows(agent)).isZero();
+        assertThat(activeRows(healthy)).isEqualTo(1);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // I3 read-only safety, I8 paging, hook vs registration
+    // ---------------------------------------------------------------------------------------------------------
+
+    @Test
+    @DisplayName("I3: findActiveDevice bez urządzenia i z żywym urządzeniem działa w transakcji readOnly (zero zapisu)")
+    void findActiveDeviceIsSafeInReadOnlyTransaction() {
+        org.springframework.transaction.support.TransactionTemplate readOnly =
+                new org.springframework.transaction.support.TransactionTemplate(
+                        ctx.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        readOnly.setReadOnly(true);
+
+        Optional<MobileDeviceView> none1 = readOnly.execute(st -> service.findActiveDevice(tenant, agent));
+        Optional<MobileDeviceView> none2 = readOnly.execute(st -> service.findActiveDevice(tenant, agent,
+                installation));
+        assertThat(none1).isEmpty();
+        assertThat(none2).isEmpty();
+
+        service.register(register(agent, installation, sid));
+        Optional<MobileDeviceView> live = readOnly.execute(st -> service.findActiveDevice(tenant, agent));
+        List<MobileDeviceView> page = readOnly.execute(st -> service.findLiveDevices(tenant, null, 10));
+        assertThat(live).isPresent();
+        assertThat(page).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("I8: findLiveDevices stronicuje keysetem po device_id bez dubli i luk")
+    void liveDevicesArePaged() {
+        java.util.Set<UUID> expected = new java.util.HashSet<>();
+        for (int i = 0; i < 5; i++) {
+            UUID u = insertUser(tenant, "AGENT");
+            UUID s = UUID.randomUUID();
+            insertFamily(u, tenant, s, false, Duration.ofDays(7));
+            expected.add(service.register(new RegisterMobileDeviceCommand(tenant, u, UUID.randomUUID(), "ANDROID", s,
+                    null, null, null)).deviceId());
+        }
+        java.util.List<UUID> seen = new java.util.ArrayList<>();
+        UUID after = null;
+        while (true) {
+            List<MobileDeviceView> page = service.findLiveDevices(tenant, after, 2);
+            page.forEach(v -> seen.add(v.deviceId()));
+            if (page.size() < 2) {
+                break;
+            }
+            after = page.get(page.size() - 1).deviceId();
+        }
+
+        assertThat(seen).hasSize(5).doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(expected);
+        assertThat(seen).isSortedAccordingTo(java.util.Comparator.comparing(UUID::toString));
+    }
+
+    @Test
+    @DisplayName("hak vs rejestracja (współbieżnie, 15 rund): bez zakleszczeń i błędów, nigdy więcej niż jedno aktywne urządzenie")
+    void hookRacingWithRegistrationStaysConsistent() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 15; round++) {
+                UUID inst = UUID.randomUUID();
+                CountDownLatch go = new CountDownLatch(1);
+                Future<?> registration = pool.submit(() -> {
+                    go.await();
+                    return service.register(register(agent, inst, sid));
+                });
+                Future<?> hook = pool.submit(() -> {
+                    go.await();
+                    return service.revokeDevicesOfSession(tenant, agent, sid, SessionCloseReason.LOGOUT);
+                });
+                go.countDown();
+                registration.get(20, TimeUnit.SECONDS);
+                hook.get(20, TimeUnit.SECONDS);
+                assertThat(activeRows(agent)).as("round %s", round).isLessThanOrEqualTo(1);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

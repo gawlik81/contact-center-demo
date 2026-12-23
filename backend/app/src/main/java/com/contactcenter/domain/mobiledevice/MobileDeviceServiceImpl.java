@@ -1,6 +1,7 @@
 package com.contactcenter.domain.mobiledevice;
 
 import com.contactcenter.domain.exception.BusinessValidationException;
+import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.websocket.SessionCloseReason;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +27,11 @@ import com.contactcenter.domain.mobiledevice.AgentMobileDeviceRepository.Scope;
  * {@link MobileDeviceService}, {@link MobileDeviceRevoker} and {@link MobileDeviceRetention} on top of
  * {@link AgentMobileDeviceRepository}. See the repository for the row level security rules.
  *
+ * <p>Tenant/user consistency: {@code assertSameTenant} runs only when a {@code TenantContext} exists (the repository's
+ * {@code guardTenant}); on the paths without one (refresh, jobs, hooks) the guard is {@code findActiveUserRole}, which
+ * only returns a user that is active, not deleted and belongs to THE tenant of the call, before any write. On insert
+ * the entity is built from the same command, so a tenant comparison there would be a tautology.
+ *
  * <p>No refresh token, access token or push token is ever logged or stored here: only ids of the tenant, the agent and
  * the device.
  */
@@ -36,6 +42,8 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     /** Platforms the registry accepts (CHECK chk_amd_platform; iOS needs its own migration). */
     static final Set<String> SUPPORTED_PLATFORMS = Set.of("ANDROID");
     private static final String AGENT_ROLE = "AGENT";
+    /** Upper bound of one {@link #findLiveDevices} page. */
+    static final int MAX_PAGE_SIZE = 1000;
 
     private final AgentMobileDeviceRepository repository;
     private final Duration lastSeenWriteInterval;
@@ -78,10 +86,16 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
             throw new BusinessValidationException(
                     "Sesja logowania nie ma identyfikatora - zaloguj się ponownie, aby zarejestrować urządzenie");
         }
-        requireMobileApp(cmd.tenantId(), cmd.userId());
+        requireMobileAppEnabled(cmd.tenantId());
+        requireActiveAgent(cmd.tenantId(), cmd.userId());
 
         repository.lockRegistration(cmd.tenantId(), cmd.installationId(), cmd.userId());
         Instant now = clock.instant();
+        // a family that died between the JwtAuthFilter and here would give a born-dead row (and would replace the
+        // agent's previous good device for nothing): refuse, the app has to log in again
+        if (!repository.isFamilyLive(cmd.userId(), cmd.authSessionId(), now)) {
+            throw new ConflictException("Sesja logowania wygasła - zaloguj się ponownie, aby zarejestrować urządzenie");
+        }
 
         // a phone is used by one agent at a time: other agents' rows of this installation are revoked, and those
         // agents fall back to the web channel; the agent's own other device is replaced (the channel stays MOBILE)
@@ -115,7 +129,9 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     @Override
     @Transactional
     public void unregister(UUID tenantId, UUID userId, UUID installationId) {
-        requireMobileApp(tenantId, userId);
+        // no mobile_app_enabled check on purpose: when SUPER_ADMIN switches the app off the agent must still be able
+        // to drop the device (review BE-350, M2); only an active AGENT of the tenant may call it
+        requireActiveAgent(tenantId, userId);
         repository.lockRegistration(tenantId, installationId, userId);
         // scoped to the CALLER's user id: an installation id of another agent matches nothing (and is not revealed)
         RevokeResult r = repository.revoke(Scope.USER_INSTALLATION, tenantId, userId, installationId, null,
@@ -132,7 +148,13 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         if (live.isPresent()) {
             return live.map(MobileDeviceView::of);
         }
-        // no live device: an active row with a dead family is stale, clean it up so the agent is back on WEB
+        // no live device: an active row whose family is dead or whose owner is no longer an active agent is stale,
+        // clean it up so the agent is back on WEB. The write happens ONLY when such a row exists, so that agents
+        // without a device (the common case) cost one index probe and the method stays usable in read-only
+        // transactions for them.
+        if (!repository.existsActiveByUser(tenantId, userId)) {
+            return Optional.empty();
+        }
         RevokeResult swept = repository.revoke(Scope.USER_DEAD, tenantId, userId, null, null,
                 MobileDeviceRevokeReasons.SESSION_ENDED, true, now);
         if (swept.revoked() > 0) {
@@ -155,9 +177,12 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
 
     @Override
     @Transactional
-    public List<MobileDeviceView> findLiveDevices(UUID tenantId) {
-        return repository.findLiveActiveByTenant(tenantId, clock.instant()).stream().map(MobileDeviceView::of)
-                .toList();
+    public List<MobileDeviceView> findLiveDevices(UUID tenantId, UUID afterDeviceId, int limit) {
+        if (limit < 1 || limit > MAX_PAGE_SIZE) {
+            throw new BusinessValidationException("limit must be 1.." + MAX_PAGE_SIZE);
+        }
+        return repository.findLiveActiveByTenant(tenantId, afterDeviceId, limit, clock.instant()).stream()
+                .map(MobileDeviceView::of).toList();
     }
 
     @Override
@@ -221,6 +246,12 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     }
 
     @Override
+    @Transactional
+    public boolean hasActiveDeviceOnSession(UUID tenantId, UUID userId, UUID sessionId) {
+        return isSessionBoundToActiveDevice(tenantId, userId, sessionId);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int revokeDevicesOfDeadSession(UUID tenantId, UUID userId, UUID sessionId) {
         if (tenantId == null || userId == null || sessionId == null) {
@@ -259,11 +290,15 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
 
     // ------------------------------------------------------------------------------------------------------------
 
-    /** The tenant has the mobile app on and the user is an active AGENT of that tenant (tenant/user consistency). */
-    private void requireMobileApp(UUID tenantId, UUID userId) {
+    /** TODO(BE-351): replace the native read by {@code Tenant.mobileAppEnabled} when BE-351 is merged. */
+    private void requireMobileAppEnabled(UUID tenantId) {
         if (!repository.isMobileAppEnabled(tenantId)) {
             throw new AccessDeniedException("Aplikacja mobilna nie jest włączona dla tego tenanta");
         }
+    }
+
+    /** The user is an active, not deleted AGENT of that tenant (tenant/user consistency). */
+    private void requireActiveAgent(UUID tenantId, UUID userId) {
         String role = repository.findActiveUserRole(tenantId, userId)
                 .orElseThrow(() -> new CrossTenantAccessException(userId, tenantId, null));
         if (!AGENT_ROLE.equals(role)) {

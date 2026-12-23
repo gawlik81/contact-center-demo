@@ -24,6 +24,13 @@ import java.util.UUID;
  * row. {@code refresh_token} is global (no RLS), so the check is a plain {@code EXISTS} inside the same statement.
  * Queries by {@code auth_session_id} always carry {@code revoked_at IS NULL} so that they can use the partial index
  * {@code idx_amd_auth_session}.
+ *
+ * <p>The agent must also still be an ACTIVE, not deleted {@code AGENT} of the tenant ({@link #AGENT_ACTIVE}): a
+ * deactivated, soft-deleted or re-roled agent keeps a live refresh family (refresh is refused by the user check, the
+ * tokens are not revoked), so without this predicate a lost session-close hook would leave the device live for the
+ * whole refresh TTL (review BE-350, M1). The predicate is part of every liveness read and of the dead-row sweeps
+ * ({@code USER_DEAD}, {@code TENANT_DEAD}); {@code app_user} is under the same row level security variable, which each
+ * method sets first.
  */
 @Repository
 class AgentMobileDeviceRepository extends TenantAwareRepository {
@@ -35,10 +42,16 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
                       AND (rt.session_id = d.auth_session_id OR rt.token_id = d.auth_session_id)
                       AND rt.is_revoked = FALSE AND rt.expires_at > :now)""";
 
+    /** The owner is still an active, not deleted AGENT of the tenant of the device. */
+    static final String AGENT_ACTIVE = """
+            EXISTS (SELECT 1 FROM app_user u
+                    WHERE u.user_id = d.user_id AND u.tenant_id = d.tenant_id
+                      AND u.is_active = TRUE AND u.is_deleted = FALSE AND u.role = 'AGENT')""";
+
     static final String LIVE_ACTIVE_BASE = """
             SELECT d.* FROM agent_mobile_device d
             WHERE d.tenant_id = CAST(:tenantId AS uuid) AND d.revoked_at IS NULL
-              AND\s""" + FAMILY_LIVE;
+              AND\s""" + FAMILY_LIVE + " AND " + AGENT_ACTIVE;
 
     /**
      * Revokes the matching ACTIVE rows and (when {@code :switchEndpoint}) puts agents left without an active device
@@ -86,9 +99,14 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
         /** Rows of the agent bound to this family when the family is dead (lazy sweep on a refused refresh). */
         USER_SESSION_IF_DEAD("d.user_id = CAST(:userId AS uuid) AND d.auth_session_id = CAST(:sessionId AS uuid) "
                 + "AND NOT " + FAMILY_LIVE),
-        /** Active rows of the agent whose family is dead or unknown (lazy sweep on read). */
-        USER_DEAD("d.user_id = CAST(:userId AS uuid) AND (d.auth_session_id IS NULL OR NOT " + FAMILY_LIVE + ")"),
-        TENANT_DEAD("d.auth_session_id IS NULL OR NOT " + FAMILY_LIVE),
+        /**
+         * Active rows of the agent whose family is dead or unknown, or whose owner is no longer an active AGENT (lazy
+         * sweep on read).
+         */
+        USER_DEAD("d.user_id = CAST(:userId AS uuid) AND (d.auth_session_id IS NULL OR NOT " + FAMILY_LIVE
+                + " OR NOT " + AGENT_ACTIVE + ")"),
+        /** As {@link #USER_DEAD} for the whole tenant (retention sweep). */
+        TENANT_DEAD("d.auth_session_id IS NULL OR NOT " + FAMILY_LIVE + " OR NOT " + AGENT_ACTIVE),
         TENANT("TRUE");
 
         private final String predicate;
@@ -166,10 +184,45 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
                 "userId", userId.toString(), "installationId", installationId.toString()).stream().findFirst();
     }
 
+    /**
+     * One keyset page (ordered by {@code device_id}, rows after {@code afterDeviceId}) of the tenant's live devices.
+     * There is deliberately no unbounded variant: a tenant may have thousands of agents.
+     */
     @Transactional
-    List<AgentMobileDevice> findLiveActiveByTenant(UUID tenantId, Instant now) {
+    List<AgentMobileDevice> findLiveActiveByTenant(UUID tenantId, UUID afterDeviceId, int limit, Instant now) {
         setTenantContextInDb(tenantId);
-        return liveList(LIVE_ACTIVE_BASE, tenantId, now);
+        if (afterDeviceId == null) {
+            return liveList(LIVE_ACTIVE_BASE + " ORDER BY d.device_id LIMIT " + limit, tenantId, now);
+        }
+        return liveList(LIVE_ACTIVE_BASE + " AND d.device_id > CAST(:after AS uuid) ORDER BY d.device_id LIMIT "
+                + limit, tenantId, now, "after", afterDeviceId.toString());
+    }
+
+    /**
+     * Cheap probe (partial unique index {@code uq_amd_one_active_per_user}): does the agent have ANY active row,
+     * live or not? Lets a read-only caller skip the sweep write when there is nothing to sweep.
+     */
+    @Transactional
+    boolean existsActiveByUser(UUID tenantId, UUID userId) {
+        setTenantContextInDb(tenantId);
+        return !em.createNativeQuery("""
+                        SELECT 1 FROM agent_mobile_device d
+                        WHERE d.tenant_id = CAST(:tenantId AS uuid) AND d.user_id = CAST(:userId AS uuid)
+                          AND d.revoked_at IS NULL LIMIT 1""")
+                .setParameter("tenantId", tenantId.toString()).setParameter("userId", userId.toString())
+                .getResultList().isEmpty();
+    }
+
+    /** Is the refresh family ({@code sid}, or {@code token_id} of a pre-V152 family) of the user alive right now? */
+    @Transactional
+    boolean isFamilyLive(UUID userId, UUID sessionId, Instant now) {
+        return !em.createNativeQuery("""
+                        SELECT 1 FROM refresh_token rt
+                        WHERE rt.user_id = CAST(:userId AS uuid)
+                          AND (rt.session_id = CAST(:sid AS uuid) OR rt.token_id = CAST(:sid AS uuid))
+                          AND rt.is_revoked = FALSE AND rt.expires_at > :now LIMIT 1""")
+                .setParameter("userId", userId.toString()).setParameter("sid", sessionId.toString())
+                .setParameter("now", now).getResultList().isEmpty();
     }
 
     @SuppressWarnings("unchecked")

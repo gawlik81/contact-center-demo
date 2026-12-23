@@ -6,7 +6,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Registered device. Carries no tokens or secrets. */
+/**
+ * Registered device of the CALLER. Carries no tokens or secrets. {@code installationId} is returned only to the
+ * agent who owns the device: it must never appear in a supervisor or admin view (it lets another agent revoke the
+ * device through the shared-phone rule).
+ */
 @Schema(description = "Zarejestrowane urządzenie mobilne agenta")
 public record MobileDeviceResponse(
         UUID deviceId,

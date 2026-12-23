@@ -3,7 +3,13 @@ package com.contactcenter.domain.mobiledevice;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Read model of a mobile device handed to the API and to the consumers (token Voice, presence, call routing). */
+/**
+ * Read model of a mobile device handed to the API and to the consumers (token Voice, presence, call routing).
+ *
+ * <p>PRIVACY: {@code installationId} identifies a phone and is a capability (knowing it lets another agent revoke the
+ * device through the shared-phone rule). It must NEVER be shown to anyone but the owner: no supervisor or admin
+ * list, panel or export may map it.
+ */
 public record MobileDeviceView(
         UUID deviceId,
         UUID userId,

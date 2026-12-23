@@ -128,4 +128,20 @@ class MobileDeviceRevokingSessionTerminatorTest {
         }
         verify(revoker, never()).revokeDevicesOfUser(any(), any(), any());
     }
+
+    @Test
+    @DisplayName("delegat rzuca przy zdalnym powodzie: hak urządzenia i tak jest zarejestrowany i działa po commicie")
+    void failingDelegateDoesNotSkipRevocation() {
+        TransactionSynchronizationManager.initSynchronization();
+        doThrow(new IllegalStateException("ws close failed")).when(delegate).closeUserSessions(any(), any(), any());
+
+        try {
+            terminator.closeUserSessions(TENANT, USER, SessionCloseReason.DEACTIVATED);
+        } catch (IllegalStateException expected) {
+            // propagated to the caller, as before
+        }
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+        verify(revoker).revokeDevicesOfUser(TENANT, USER, SessionCloseReason.DEACTIVATED);
+    }
 }

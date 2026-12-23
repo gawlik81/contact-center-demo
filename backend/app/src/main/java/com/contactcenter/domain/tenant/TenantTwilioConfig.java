@@ -54,8 +54,9 @@ public class TenantTwilioConfig {
     /**
      * SID of the FCM Push Credential the platform created in THIS Twilio account (BE-351, V172). A Twilio resource id,
      * not a secret; the publisher's service-account JSON is never stored. Null = not provisioned. Cleared (together
-     * with {@link #pushCredentialsProvisionedAt}) whenever the account credentials change - the SID belongs to the old
-     * account. The DB CHECK only enforces "both or none".
+     * with {@link #pushCredentialsProvisionedAt}) only when the ACCOUNT SID changes - the SID belongs to the old account;
+     * rotating the auth token or the API key within the same account keeps it (owner decision, BE-351 review M2).
+     * The DB CHECK only enforces "both or none".
      */
     @Column(name = "push_credential_sid_fcm", length = 64)
     private String pushCredentialSidFcm;
@@ -85,4 +86,3 @@ public class TenantTwilioConfig {
         updatedAt = Instant.now();
     }
 }
-

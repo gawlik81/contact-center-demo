@@ -35,6 +35,9 @@ class TenantTwilioConfigServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private PushCredentialErrorStore pushCredentialErrorStore;
+
     @InjectMocks
     private TenantTwilioConfigServiceImpl service;
 
@@ -49,7 +52,7 @@ class TenantTwilioConfigServiceTest {
         @Test
         @DisplayName("tworzy nowy rekord gdy nie istnieje")
         void saveConfig_noExisting_createsNew() {
-            when(configRepository.findByTenantId(TENANT_ID)).thenReturn(Optional.empty());
+            when(configRepository.findByTenantIdForUpdate(TENANT_ID)).thenReturn(Optional.empty());
             when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             TenantTwilioConfigRequest request = new TenantTwilioConfigRequest(
@@ -71,7 +74,7 @@ class TenantTwilioConfigServiceTest {
                     .accountSid("ACold")
                     .authToken("old-token")
                     .build();
-            when(configRepository.findByTenantId(TENANT_ID)).thenReturn(Optional.of(existing));
+            when(configRepository.findByTenantIdForUpdate(TENANT_ID)).thenReturn(Optional.of(existing));
             when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             TenantTwilioConfigRequest request = new TenantTwilioConfigRequest(
@@ -85,7 +88,7 @@ class TenantTwilioConfigServiceTest {
         @Test
         @DisplayName("publikuje TwilioConfigChangedEvent po zapisie")
         void saveConfig_publishesChangedEvent() {
-            when(configRepository.findByTenantId(TENANT_ID)).thenReturn(Optional.empty());
+            when(configRepository.findByTenantIdForUpdate(TENANT_ID)).thenReturn(Optional.empty());
             when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             service.saveConfig(TENANT_ID, new TenantTwilioConfigRequest(
@@ -122,7 +125,7 @@ class TenantTwilioConfigServiceTest {
         @Test
         @DisplayName("akceptuje null phoneNumber (pole opcjonalne)")
         void saveConfig_nullPhoneNumber_accepted() {
-            when(configRepository.findByTenantId(TENANT_ID)).thenReturn(Optional.empty());
+            when(configRepository.findByTenantIdForUpdate(TENANT_ID)).thenReturn(Optional.empty());
             when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             assertThatNoException().isThrownBy(() ->
@@ -136,7 +139,7 @@ class TenantTwilioConfigServiceTest {
     // =========================================================================
 
     @Nested
-    @DisplayName("BE-351: zmiana poswiadczen konta czysci SID i date Push Credential")
+    @DisplayName("BE-351: tylko zmiana Account SID czysci SID i date Push Credential (decyzja D1)")
     class PushCredentialInvalidation {
 
         private static final String OTHER_ACCOUNT_SID = "AC" + "11223344556677889900aabbccddeeff";
@@ -149,7 +152,7 @@ class TenantTwilioConfigServiceTest {
                     .pushCredentialSidFcm("CR" + "b".repeat(32))
                     .pushCredentialsProvisionedAt(java.time.Instant.parse("2026-12-20T10:00:00Z"))
                     .build();
-            when(configRepository.findByTenantId(TENANT_ID)).thenReturn(Optional.of(config));
+            when(configRepository.findByTenantIdForUpdate(TENANT_ID)).thenReturn(Optional.of(config));
             when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
             return config;
         }
@@ -180,19 +183,32 @@ class TenantTwilioConfigServiceTest {
         }
 
         @Test
-        @DisplayName("inny API key SID lub nowy, rozny sekret (token / API key): czyszczenie")
-        void keyChangesClearPair() {
+        @DisplayName("D1: rotacja sekretu w tym samym koncie (token, API key SID, sekret API key) zachowuje pare")
+        void secretRotationKeepsPair() {
             TenantTwilioConfig config = provisioned();
             save(VALID_ACCOUNT_SID, "", "SK" + "c".repeat(32), "", null);
-            assertCleared(config);
+            assertKept(config);
 
             TenantTwilioConfig second = provisioned();
             save(VALID_ACCOUNT_SID, "new-auth-token", "SK" + "a".repeat(32), "", null);
-            assertCleared(second);
+            assertKept(second);
+            assertThat(second.getAuthToken()).isEqualTo("new-auth-token");
 
             TenantTwilioConfig third = provisioned();
             save(VALID_ACCOUNT_SID, "", "SK" + "a".repeat(32), "new-api-secret", null);
-            assertCleared(third);
+            assertKept(third);
+            assertThat(third.getApiKeySecret()).isEqualTo("new-api-secret");
+        }
+
+        @Test
+        @DisplayName("zmiana poswiadczen (nie samego numeru) kasuje zapamietany blad provisioningu; zmiana numeru nie")
+        void credentialChangeForgetsRememberedError() {
+            provisioned();
+            save(VALID_ACCOUNT_SID, "", "SK" + "a".repeat(32), "", "+48221234567");
+            verify(pushCredentialErrorStore, never()).clear(any());
+
+            save(VALID_ACCOUNT_SID, "new-auth-token", "SK" + "a".repeat(32), "", null);
+            verify(pushCredentialErrorStore).clear(TENANT_ID);
         }
 
         @Test

@@ -302,6 +302,8 @@ mobile:
       service-account-key: ${MOBILE_PUSH_FCM_SERVICE_ACCOUNT_KEY:}
       credential-friendly-name: ${MOBILE_PUSH_FCM_CREDENTIAL_NAME:contact-center-agent-fcm}
       global-sid-cache-seconds: ${MOBILE_PUSH_FCM_GLOBAL_SID_CACHE_SECONDS:600}
+      global-sid-negative-cache-seconds: ${MOBILE_PUSH_FCM_GLOBAL_SID_NEGATIVE_CACHE_SECONDS:45}
+      lock-seconds: ${MOBILE_PUSH_FCM_LOCK_SECONDS:90}
   app:
     android:
       min-version: ${MOBILE_ANDROID_MIN_VERSION:0.0.0}

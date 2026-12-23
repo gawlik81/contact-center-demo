@@ -53,7 +53,7 @@ class PushCredentialControllerMvcTest {
 
     private static PushCredentialStatus configured(String outcome) {
         return new PushCredentialStatus(PushCredentialStatus.State.CONFIGURED, Instant.parse("2026-12-23T10:00:00Z"),
-                PushCredentialStatus.Account.TENANT, true, null, null, outcome);
+                PushCredentialStatus.Account.TENANT, true, true, null, null, null, outcome);
     }
 
     @Test
@@ -69,6 +69,7 @@ class PushCredentialControllerMvcTest {
                 .andExpect(jsonPath("$.provisionedAt").value("2026-12-23T10:00:00Z"))
                 .andExpect(jsonPath("$.account").value("TENANT"))
                 .andExpect(jsonPath("$.publisherKeyConfigured").value(true))
+                .andExpect(jsonPath("$.signingKeyConfigured").value(true))
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(body).doesNotContainIgnoringCase("sid").doesNotContainIgnoringCase("secret")
@@ -93,8 +94,8 @@ class PushCredentialControllerMvcTest {
     @DisplayName("status ERROR niesie kod bledu, nie tresc bledu Twilio")
     void errorStatus() throws Exception {
         when(service.getFcmStatus(TENANT_ID)).thenReturn(new PushCredentialStatus(PushCredentialStatus.State.ERROR,
-                null, PushCredentialStatus.Account.TENANT, true, "TWILIO_20003", Instant.parse("2026-12-23T11:00:00Z"),
-                null));
+                null, PushCredentialStatus.Account.TENANT, true, true, "TWILIO_20003",
+                Instant.parse("2026-12-23T11:00:00Z"), null, null));
 
         mockMvc.perform(get("/api/tenants/{id}/push-credentials", TENANT_ID))
                 .andExpect(status().isOk())
@@ -146,5 +147,44 @@ class PushCredentialControllerMvcTest {
         mockMvc.perform(get("/api/tenants/{id}/push-credentials", TENANT_ID))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("PUSH_NOT_CONFIGURED")));
+    }
+
+    @Test
+    @WithMockUser(roles = "SUPER_ADMIN")
+    @DisplayName("UNKNOWN (odczyt statusu nieudany) niesie statusReadErrorCode, a nie lastErrorAt")
+    void unknownStatus() throws Exception {
+        when(service.getFcmStatus(TENANT_ID)).thenReturn(new PushCredentialStatus(PushCredentialStatus.State.UNKNOWN,
+                null, PushCredentialStatus.Account.GLOBAL, true, false, null, null, "TWILIO_20003", null));
+
+        mockMvc.perform(get("/api/tenants/{id}/push-credentials", TENANT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNKNOWN"))
+                .andExpect(jsonPath("$.statusReadErrorCode").value("TWILIO_20003"))
+                .andExpect(jsonPath("$.signingKeyConfigured").value(false))
+                .andExpect(jsonPath("$.lastErrorAt").doesNotExist());
+    }
+
+    @Test
+    @WithMockUser(roles = "SUPER_ADMIN")
+    @DisplayName("rownolegle zakladanie: 409 PUSH_PROVISIONING_IN_PROGRESS")
+    void provisioningInProgressIs409() throws Exception {
+        when(service.provisionFcm(TENANT_ID))
+                .thenThrow(new PushCredentialException(Code.PUSH_PROVISIONING_IN_PROGRESS, "trwa"));
+
+        mockMvc.perform(put("/api/tenants/{id}/push-credentials/fcm", TENANT_ID))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PUSH_PROVISIONING_IN_PROGRESS"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SUPER_ADMIN")
+    @DisplayName("TWILIO_APIKEY_MISSING (sciezka tokenu mobilnego) mapowany na 404 z kodem jak token webowy")
+    void apiKeyMissingIs404() throws Exception {
+        when(service.getFcmStatus(TENANT_ID))
+                .thenThrow(new PushCredentialException(Code.TWILIO_APIKEY_MISSING, "brak klucza API"));
+
+        mockMvc.perform(get("/api/tenants/{id}/push-credentials", TENANT_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TWILIO_APIKEY_MISSING"));
     }
 }

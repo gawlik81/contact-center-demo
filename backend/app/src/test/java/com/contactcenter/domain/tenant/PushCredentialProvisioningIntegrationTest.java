@@ -49,6 +49,7 @@ class PushCredentialProvisioningIntegrationTest {
 
     private static final String ACCOUNT_A = "AC" + "a1b2c3d4e5f60718293a4b5c6d7e8f90";
     private static final String ACCOUNT_B = "AC" + "0f9e8d7c6b5a49382716a5b4c3d2e1f0";
+    private static final String API_KEY_SID = "SK" + "d".repeat(32);
     private static final String SID_1 = "CR" + "1".repeat(32);
     private static final String SID_2 = "CR" + "2".repeat(32);
     private static final String FAKE_KEY_JSON = "{\"type\":\"service_account\",\"project_id\":\"fake\","
@@ -76,11 +77,13 @@ class PushCredentialProvisioningIntegrationTest {
                 pool,
                 new Class<?>[]{TenantTwilioConfig.class},
                 new Class<?>[]{TenantTwilioConfigRepository.class, TenantTwilioConfigServiceImpl.class,
-                        PushCredentialServiceImpl.class, FcmServiceAccountValidator.class},
+                        PushCredentialServiceImpl.class, FcmServiceAccountValidator.class,
+                        TwilioAccountResolverImpl.class},
                 c -> {
                     c.getBeanFactory().registerSingleton("tenantRepository", alwaysExisting());
                     c.getBeanFactory().registerSingleton("pushCredentialGateway", gateway);
                     c.getBeanFactory().registerSingleton("pushCredentialErrorStore", mock(PushCredentialErrorStore.class));
+                    c.getBeanFactory().registerSingleton("pushCredentialLock", new InMemoryPushCredentialLock());
                     c.getBeanFactory().registerSingleton("auditLogService", mock(AuditLogService.class));
                     c.getBeanFactory().registerSingleton("mobilePushProperties", pushProperties);
                     c.getBeanFactory().registerSingleton("twilioProperties", new TwilioProperties());
@@ -134,7 +137,8 @@ class PushCredentialProvisioningIntegrationTest {
     }
 
     private static TenantTwilioConfigRequest request(String accountSid) {
-        return new TenantTwilioConfigRequest(accountSid, "fake-auth-token", null, null, null, null, null);
+        return new TenantTwilioConfigRequest(accountSid, "fake-auth-token", API_KEY_SID, "fake-api-key-secret", null,
+                null, null);
     }
 
     private Map<String, Object> columns() {
@@ -162,7 +166,12 @@ class PushCredentialProvisioningIntegrationTest {
         assertThat(status.provisionedAt()).isEqualTo(((Timestamp) row.get("at")).toInstant());
         assertThat(TenantContext.getTenantId()).isEqualTo(actorTenant);
         assertThat(TenantContext.getUserRole()).isEqualTo("SUPER_ADMIN");
-        assertThat(pushService.requireFcmCredentialSid(tenant)).isEqualTo(SID_1);
+        PushCredentialService.FcmCredentialRef ref = pushService.requireFcmCredential(tenant);
+        assertThat(ref.credentialSid()).isEqualTo(SID_1);
+        // the credential's account IS the signing account: same Account SID and API key, from the tenant row
+        assertThat(ref.account().source()).isEqualTo(ResolvedTwilioAccount.Source.TENANT);
+        assertThat(ref.account().accountSid()).isEqualTo(ACCOUNT_A);
+        assertThat(ref.account().apiKeySid()).isEqualTo(API_KEY_SID);
     }
 
     @Test
@@ -198,7 +207,7 @@ class PushCredentialProvisioningIntegrationTest {
         assertThat(cleared.get("sid")).isNull();
         assertThat(cleared.get("at")).isNull();
         assertThat(pushService.getFcmStatus(tenant).state()).isEqualTo(PushCredentialStatus.State.MISSING);
-        assertThatThrownBy(() -> pushService.requireFcmCredentialSid(tenant))
+        assertThatThrownBy(() -> pushService.requireFcmCredential(tenant))
                 .isInstanceOfSatisfying(PushCredentialException.class,
                         e -> assertThat(e.getCode()).isEqualTo(PushCredentialException.Code.PUSH_NOT_CONFIGURED));
 
@@ -212,6 +221,40 @@ class PushCredentialProvisioningIntegrationTest {
     }
 
     @Test
+    @DisplayName("D1: rotacja sekretow w tym samym koncie (token, klucz API) zachowuje SID i date w bazie")
+    void secretRotationKeepsPair() {
+        twilioHasNothingYet(SID_1);
+        pushService.provisionFcm(tenant);
+
+        asTenantAdmin();
+        configService.saveConfig(tenant, new TenantTwilioConfigRequest(
+                ACCOUNT_A, "rotated-auth-token", "SK" + "e".repeat(32), "rotated-api-key-secret", null, null, null));
+        asSuperAdmin();
+
+        assertThat(columns().get("sid")).isEqualTo(SID_1);
+        assertThat(columns().get("at")).isNotNull();
+        assertThat(pushService.getFcmStatus(tenant).state()).isEqualTo(PushCredentialStatus.State.CONFIGURED);
+        // the tenant is still signed by ITS OWN (rotated) key: no mixing with another source
+        assertThat(pushService.requireFcmCredential(tenant).account().apiKeySid()).isEqualTo("SK" + "e".repeat(32));
+    }
+
+    @Test
+    @DisplayName("D2: tenant z kontem bez klucza API: TWILIO_APIKEY_MISSING (baza, prawdziwy resolver)")
+    void tenantWithoutApiKeyHasNoMobile() {
+        twilioHasNothingYet(SID_1);
+        pushService.provisionFcm(tenant);
+        asTenantAdmin();
+        configService.saveConfig(tenant, new TenantTwilioConfigRequest(
+                ACCOUNT_A, "fake-auth-token", null, "", null, null, null));
+        asSuperAdmin();
+
+        assertThatThrownBy(() -> pushService.requireFcmCredential(tenant))
+                .isInstanceOfSatisfying(PushCredentialException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(PushCredentialException.Code.TWILIO_APIKEY_MISSING));
+        assertThat(pushService.getFcmStatus(tenant).signingKeyConfigured()).isFalse();
+    }
+
+    @Test
     @DisplayName("zapis konfiguracji bez zmiany konta (inny numer, te same poswiadczenia) zachowuje SID i date")
     void unrelatedConfigChangeKeepsPair() {
         twilioHasNothingYet(SID_1);
@@ -219,7 +262,7 @@ class PushCredentialProvisioningIntegrationTest {
 
         asTenantAdmin();
         configService.saveConfig(tenant, new TenantTwilioConfigRequest(
-                ACCOUNT_A, "", null, "", null, "+48221234567", null));
+                ACCOUNT_A, "", API_KEY_SID, "", null, "+48221234567", null));
         asSuperAdmin();
 
         assertThat(columns().get("sid")).isEqualTo(SID_1);

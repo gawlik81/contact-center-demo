@@ -7,11 +7,12 @@ import com.contactcenter.domain.exception.PushCredentialException.Code;
 import com.contactcenter.domain.exception.ResourceNotFoundException;
 import com.contactcenter.domain.exception.TwilioApiException;
 import com.contactcenter.domain.tenant.PushCredentialGateway.RemoteCredential;
+import com.contactcenter.domain.tenant.ResolvedTwilioAccount.Source;
 import com.contactcenter.infrastructure.config.MobilePushProperties;
-import com.contactcenter.infrastructure.config.TwilioProperties;
 import com.contactcenter.security.TenantContext;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Expiry;
 import com.twilio.exception.ApiConnectionException;
 import com.twilio.exception.ApiException;
 import com.twilio.http.TwilioRestClient;
@@ -31,18 +32,21 @@ import java.util.UUID;
 /**
  * BE-351 / ADR-21. Design notes:
  * <ul>
- *   <li><b>Account:</b> a tenant with its own complete Twilio configuration (API key trio or Account SID + auth token,
- *       the same rule {@code TwilioTelephonyAdapter} uses) gets the credential in THAT account and the SID is stored in
- *       {@code tenant_twilio_config}. Any other tenant uses the global fallback account; there is no row to store a
- *       per-tenant SID in (no migration in this ticket), so the SID of the global account is found again through
- *       Twilio by the friendly name and cached briefly.</li>
+ *   <li><b>Account:</b> decided by ONE {@link TwilioAccountResolver} (shared with the Voice token endpoint and BE-352):
+ *       a tenant with its own complete Twilio configuration gets the credential in THAT account and the SID is stored in
+ *       {@code tenant_twilio_config}; any other tenant uses the global fallback account, where there is no row to store
+ *       a per-tenant SID in (no migration), so the SID is found again through Twilio by the friendly name and cached
+ *       briefly (also "not found", so a missing credential does not turn every read into a Twilio call).</li>
+ *   <li><b>Concurrency:</b> a Redis lock per TARGET account ({@link PushCredentialLock}) wraps find + create/update; a
+ *       second caller does not wait but gets 409 {@code PUSH_PROVISIONING_IN_PROGRESS} (an admin operation; waiting would
+ *       hold a request thread for up to the Twilio timeouts) and retries. A Redis outage fails closed (nothing created).</li>
  *   <li><b>No external I/O inside a transaction:</b> the config is read, Twilio is called without a transaction, then
- *       a short transaction stores the SID - after re-checking that the account credentials are still the ones used.</li>
+ *       a short transaction (row locked {@code FOR UPDATE}) stores the SID - after re-checking the Account SID.</li>
  *   <li><b>Idempotent, never deleting:</b> known SID -> update in place; unknown / vanished -> find by friendly name ->
  *       update; else create. Deleting would drop device registrations (ADR-21).</li>
  *   <li><b>Secrets:</b> the service-account JSON is read from {@link MobilePushProperties} and passed to the gateway
- *       only. Logs, audit entries, exception messages and the status hold codes, flags and dates - never the secret and
- *       never Twilio's error text.</li>
+ *       only. Logs, audit entries, exception messages and the status hold codes, flags and dates - never the secret,
+ *       never Twilio's error text, never a cause (any RuntimeException from the SDK path is reduced to a stable code).</li>
  * </ul>
  */
 @Slf4j
@@ -54,38 +58,65 @@ class PushCredentialServiceImpl implements PushCredentialService {
     static final String AUDIT_FAILED = "TENANT_PUSH_CREDENTIAL_PROVISIONING_FAILED";
     private static final String GLOBAL_CACHE_KEY = "global";
 
+    private final TwilioAccountResolver accountResolver;
     private final TenantTwilioConfigRepository configRepository;
     private final TenantRepository tenantRepository;
     private final PushCredentialGateway gateway;
     private final MobilePushProperties pushProperties;
-    private final TwilioProperties twilioProperties;
     private final FcmServiceAccountValidator validator;
     private final PushCredentialErrorStore errorStore;
+    private final PushCredentialLock lock;
     private final AuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
-    private final Cache<String, RemoteCredential> globalCredentialCache;
+    /** Global-account credential lookups: a hit lives {@code globalSidCacheSeconds}, "not found" the shorter negative TTL. */
+    private final Cache<String, Optional<RemoteCredential>> globalCredentialCache;
 
-    PushCredentialServiceImpl(TenantTwilioConfigRepository configRepository,
+    private final Object globalClientMonitor = new Object();
+    private TwilioRestClient globalClient;
+    private ClientKey globalClientKey;
+
+    PushCredentialServiceImpl(TwilioAccountResolver accountResolver,
+                              TenantTwilioConfigRepository configRepository,
                               TenantRepository tenantRepository,
                               PushCredentialGateway gateway,
                               MobilePushProperties pushProperties,
-                              TwilioProperties twilioProperties,
                               FcmServiceAccountValidator validator,
                               PushCredentialErrorStore errorStore,
+                              PushCredentialLock lock,
                               AuditLogService auditLogService,
                               PlatformTransactionManager transactionManager) {
+        this.accountResolver = accountResolver;
         this.configRepository = configRepository;
         this.tenantRepository = tenantRepository;
         this.gateway = gateway;
         this.pushProperties = pushProperties;
-        this.twilioProperties = twilioProperties;
         this.validator = validator;
         this.errorStore = errorStore;
+        this.lock = lock;
         this.auditLogService = auditLogService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        long hitNanos = Duration.ofSeconds(Math.max(1, pushProperties.getGlobalSidCacheSeconds())).toNanos();
+        long missNanos = Duration.ofSeconds(Math.max(1, pushProperties.getGlobalSidNegativeCacheSeconds())).toNanos();
         this.globalCredentialCache = Caffeine.newBuilder()
                 .maximumSize(1)
-                .expireAfterWrite(Duration.ofSeconds(Math.max(1, pushProperties.getGlobalSidCacheSeconds())))
+                .expireAfter(new Expiry<String, Optional<RemoteCredential>>() {
+                    @Override
+                    public long expireAfterCreate(String key, Optional<RemoteCredential> value, long currentTime) {
+                        return value.isPresent() ? hitNanos : missNanos;
+                    }
+
+                    @Override
+                    public long expireAfterUpdate(String key, Optional<RemoteCredential> value, long currentTime,
+                                                  long currentDuration) {
+                        return value.isPresent() ? hitNanos : missNanos;
+                    }
+
+                    @Override
+                    public long expireAfterRead(String key, Optional<RemoteCredential> value, long currentTime,
+                                                long currentDuration) {
+                        return currentDuration;
+                    }
+                })
                 .build();
     }
 
@@ -101,37 +132,57 @@ class PushCredentialServiceImpl implements PushCredentialService {
         String secret = pushProperties.getServiceAccountKey();
         validator.validate(secret);
 
-        Optional<AccountSnapshot> own = ownAccount(tenantId);
-        TwilioRestClient client = own.map(PushCredentialServiceImpl::buildClient)
-                .orElseGet(this::globalClient);
+        ResolvedTwilioAccount account = accountResolver.resolve(tenantId)
+                .orElseThrow(() -> new PushCredentialException(Code.PUSH_NOT_CONFIGURED,
+                        "Brak konta Twilio dla tenanta (ani własnej konfiguracji, ani globalnego konta)"));
         String friendlyName = pushProperties.getCredentialFriendlyName();
+        String accountLabel = account.source().name();
 
+        String lockToken = acquireLock(account.accountSid());
         UpsertResult result;
         try {
-            result = upsert(client, own.map(AccountSnapshot::storedSid).orElse(null), friendlyName, secret);
-        } catch (ApiException | ApiConnectionException e) {
+            result = upsert(clientFor(account), account.pushCredentialSidFcm(), friendlyName, secret);
+        } catch (RuntimeException e) {
+            // Any failure of the SDK path (ApiException, ApiConnectionException, AuthenticationException, parsing, ...)
+            // is reduced to a stable code: Twilio's message and the exception itself are deliberately not propagated
+            // (not under our control; may quote the request).
             String code = failureCode(e);
             errorStore.record(tenantId, code);
             publishAudit(tenantId, AUDIT_FAILED, "{\"platform\":\"FCM\",\"error\":\"" + code + "\"}");
-            log.warn("[PushCredential] Provisioning FCM nieudany: tenant={}, account={}, error={}",
-                    tenantId, own.isPresent() ? "TENANT" : "GLOBAL", code);
-            // Twilio's message and the exception are deliberately not propagated (not under our control).
+            log.warn("[PushCredential] Provisioning FCM nieudany: tenant={}, account={}, error={}, exception={}",
+                    tenantId, accountLabel, code, e.getClass().getSimpleName());
             throw new PushCredentialException(Code.PUSH_PROVISIONING_FAILED,
-                    "Twilio nie zalozylo poswiadczenia push (" + code + ")");
+                    "Twilio nie założyło poświadczenia push (" + code + ")");
+        } finally {
+            lock.release(account.accountSid(), lockToken);
         }
 
-        if (own.isPresent()) {
-            storeSid(tenantId, own.get(), result.credential().sid());
+        if (account.source() == Source.TENANT) {
+            storeSid(tenantId, account, result.credential().sid());
         } else {
-            globalCredentialCache.put(GLOBAL_CACHE_KEY, result.credential());
+            globalCredentialCache.put(GLOBAL_CACHE_KEY, Optional.of(result.credential()));
         }
         errorStore.clear(tenantId);
         publishAudit(tenantId, AUDIT_PROVISIONED, "{\"platform\":\"FCM\",\"account\":\""
-                + (own.isPresent() ? "TENANT" : "GLOBAL") + "\",\"outcome\":\"" + result.outcome() + "\"}");
+                + accountLabel + "\",\"outcome\":\"" + result.outcome() + "\"}");
         log.info("[PushCredential] Provisioning FCM: tenant={}, account={}, outcome={}",
-                tenantId, own.isPresent() ? "TENANT" : "GLOBAL", result.outcome());
+                tenantId, accountLabel, result.outcome());
 
-        return statusOf(tenantId, ownAccount(tenantId)).withOutcome(result.outcome());
+        return statusOf(tenantId, accountResolver.resolve(tenantId)).withOutcome(result.outcome());
+    }
+
+    /** Takes the per-account lock; busy -> 409 PUSH_PROVISIONING_IN_PROGRESS, store failure -> fail closed (502). */
+    private String acquireLock(String accountSid) {
+        Optional<String> token;
+        try {
+            token = lock.tryAcquire(accountSid);
+        } catch (RuntimeException e) {
+            log.warn("[PushCredential] Blokada provisioningu niedostepna (Redis): error={}", e.getClass().getSimpleName());
+            throw new PushCredentialException(Code.PUSH_PROVISIONING_FAILED,
+                    "Nie można teraz założyć poświadczeń push (blokada niedostępna). Spróbuj ponownie za chwilę");
+        }
+        return token.orElseThrow(() -> new PushCredentialException(Code.PUSH_PROVISIONING_IN_PROGRESS,
+                "Zakładanie poświadczeń push dla tego konta Twilio już trwa. Spróbuj ponownie za chwilę"));
     }
 
     private UpsertResult upsert(TwilioRestClient client, String knownSid, String friendlyName, String secret) {
@@ -156,19 +207,20 @@ class PushCredentialServiceImpl implements PushCredentialService {
     }
 
     /**
-     * Stores SID + date in a short transaction, only when the account credentials are still the ones the credential was
-     * created with (they may have been changed meanwhile; then the new account has no credential yet and the SID would
-     * be stale from the first moment).
+     * Stores SID + date in a short transaction (config row locked {@code FOR UPDATE}, so a concurrent
+     * {@code saveConfig} cannot overwrite the pair with a stale full-row UPDATE), only when the Account SID is still the
+     * one the credential was created in. Rotating a secret of the same account does not matter: the credential stays
+     * valid for it.
      */
-    private void storeSid(UUID tenantId, AccountSnapshot used, String sid) {
+    private void storeSid(UUID tenantId, ResolvedTwilioAccount used, String sid) {
         TenantContext.Snapshot previous = TenantContext.snapshot();
         try {
             // The caller is a SUPER_ADMIN of another tenant; the repository asserts the context tenant on save.
             TenantContext.setTenantId(tenantId);
             transactionTemplate.executeWithoutResult(status -> {
-                TenantTwilioConfig config = configRepository.findByTenantId(tenantId)
+                TenantTwilioConfig config = configRepository.findByTenantIdForUpdate(tenantId)
                         .orElseThrow(PushCredentialServiceImpl::accountChanged);
-                if (!used.sameAccountAs(config)) {
+                if (!Objects.equals(used.accountSid(), config.getAccountSid())) {
                     throw accountChanged();
                 }
                 config.setPushCredentialSidFcm(sid);
@@ -183,7 +235,7 @@ class PushCredentialServiceImpl implements PushCredentialService {
 
     private static PushCredentialException accountChanged() {
         return new PushCredentialException(Code.PUSH_TENANT_ACCOUNT_CHANGED,
-                "Poswiadczenia konta Twilio tenanta zmienily sie w trakcie operacji - powtorz zakladanie");
+                "Konto Twilio tenanta zmieniło się w trakcie operacji - powtórz zakładanie poświadczeń");
     }
 
     // =========================================================================
@@ -194,136 +246,133 @@ class PushCredentialServiceImpl implements PushCredentialService {
     public PushCredentialStatus getFcmStatus(UUID tenantId) {
         assertSuperAdmin();
         assertTenantExists(tenantId);
-        return statusOf(tenantId, ownAccount(tenantId));
+        return statusOf(tenantId, accountResolver.resolve(tenantId));
     }
 
-    private PushCredentialStatus statusOf(UUID tenantId, Optional<AccountSnapshot> own) {
+    private PushCredentialStatus statusOf(UUID tenantId, Optional<ResolvedTwilioAccount> account) {
         boolean keyConfigured = StringUtils.hasText(pushProperties.getServiceAccountKey());
-        Optional<PushCredentialErrorStore.LastError> lastError = errorStore.find(tenantId)
-                // An error older than the last change of the account credentials describes another account.
-                .filter(err -> own.map(a -> a.configUpdatedAt() == null || !err.at().isBefore(a.configUpdatedAt()))
-                        .orElse(true));
+        boolean signingKey = account.map(ResolvedTwilioAccount::hasApiKey).orElse(false);
+        PushCredentialStatus.Account kind = account.map(a -> a.source() == Source.TENANT)
+                .orElse(false) ? PushCredentialStatus.Account.TENANT : PushCredentialStatus.Account.GLOBAL;
+        // A remembered error is dropped by TenantTwilioConfigService when the account credentials change, so whatever
+        // is stored here still describes the current account.
+        Optional<PushCredentialErrorStore.LastError> lastError = errorStore.find(tenantId);
+        String lastErrorCode = lastError.map(PushCredentialErrorStore.LastError::code).orElse(null);
+        Instant lastErrorAt = lastError.map(PushCredentialErrorStore.LastError::at).orElse(null);
 
         PushCredentialStatus.State state;
         Instant provisionedAt;
-        if (own.isPresent()) {
-            provisionedAt = own.get().storedSid() != null ? own.get().provisionedAt() : null;
-            state = own.get().storedSid() != null ? PushCredentialStatus.State.CONFIGURED
-                    : PushCredentialStatus.State.MISSING;
-        } else {
+        if (account.isPresent() && account.get().source() == Source.TENANT) {
+            ResolvedTwilioAccount own = account.get();
+            boolean stored = own.pushCredentialSidFcm() != null;
+            provisionedAt = stored ? own.pushCredentialsProvisionedAt() : null;
+            state = stored ? PushCredentialStatus.State.CONFIGURED : PushCredentialStatus.State.MISSING;
+        } else if (account.isPresent()) {
             try {
-                Optional<RemoteCredential> global = lookupGlobal();
+                Optional<RemoteCredential> global = lookupGlobal(account.get());
                 provisionedAt = global.map(RemoteCredential::updatedAt).orElse(null);
                 state = global.isPresent() ? PushCredentialStatus.State.CONFIGURED : PushCredentialStatus.State.MISSING;
-            } catch (ApiException | ApiConnectionException e) {
+            } catch (RuntimeException e) {
+                // Reading the status failed: that is not a failed provisioning, so no lastErrorAt = now. A genuine
+                // earlier provisioning error (if any) is still reported as it was.
                 String code = failureCode(e);
-                return new PushCredentialStatus(PushCredentialStatus.State.ERROR, null,
-                        PushCredentialStatus.Account.GLOBAL, keyConfigured, code, Instant.now(), null);
+                log.warn("[PushCredential] Odczyt statusu z globalnego konta Twilio nieudany: tenant={}, error={}, "
+                        + "exception={}", tenantId, code, e.getClass().getSimpleName());
+                return new PushCredentialStatus(PushCredentialStatus.State.UNKNOWN, null, kind, keyConfigured,
+                        signingKey, lastErrorCode, lastErrorAt, code, null);
             }
+        } else {
+            provisionedAt = null;
+            state = PushCredentialStatus.State.MISSING;
         }
         if (lastError.isPresent()) {
             state = PushCredentialStatus.State.ERROR;
         }
-        return new PushCredentialStatus(state, provisionedAt,
-                own.isPresent() ? PushCredentialStatus.Account.TENANT : PushCredentialStatus.Account.GLOBAL,
-                keyConfigured,
-                lastError.map(PushCredentialErrorStore.LastError::code).orElse(null),
-                lastError.map(PushCredentialErrorStore.LastError::at).orElse(null),
-                null);
+        return new PushCredentialStatus(state, provisionedAt, kind, keyConfigured, signingKey, lastErrorCode,
+                lastErrorAt, null, null);
     }
 
     @Override
-    public String requireFcmCredentialSid(UUID tenantId) {
-        Optional<AccountSnapshot> own = ownAccount(tenantId);
+    public FcmCredentialRef requireFcmCredential(UUID tenantId) {
+        ResolvedTwilioAccount account = accountResolver.resolve(tenantId)
+                .orElseThrow(PushCredentialServiceImpl::notConfigured);
+        if (!account.hasApiKey()) {
+            // The credential would sit in this account but no key exists to sign the token with; falling back to another
+            // account's key would produce a token Twilio rejects (and a push that never arrives, unseen by the app).
+            log.info("[PushCredential] Konto Twilio bez klucza API - aplikacja mobilna niedostepna: tenant={}, account={}",
+                    tenantId, account.source());
+            throw new PushCredentialException(Code.TWILIO_APIKEY_MISSING,
+                    "Aplikacja mobilna jest niedostępna: konto Twilio tenanta nie ma klucza API");
+        }
         String sid;
-        if (own.isPresent()) {
-            sid = own.get().storedSid();
+        if (account.source() == Source.TENANT) {
+            sid = account.pushCredentialSidFcm();
         } else {
             try {
-                sid = lookupGlobal().map(RemoteCredential::sid).orElse(null);
-            } catch (ApiException | ApiConnectionException e) {
-                log.warn("[PushCredential] Odczyt poswiadczenia z globalnego konta Twilio nieudany: tenant={}, error={}",
-                        tenantId, failureCode(e));
-                throw new TwilioApiException("Nie udalo sie sprawdzic poswiadczen push w Twilio");
+                sid = lookupGlobal(account).map(RemoteCredential::sid).orElse(null);
+            } catch (RuntimeException e) {
+                log.warn("[PushCredential] Odczyt poswiadczenia z globalnego konta Twilio nieudany: tenant={}, error={}, "
+                        + "exception={}", tenantId, failureCode(e), e.getClass().getSimpleName());
+                throw new TwilioApiException("Nie udało się sprawdzić poświadczeń push w Twilio");
             }
         }
         if (!StringUtils.hasText(sid)) {
-            throw new PushCredentialException(Code.PUSH_NOT_CONFIGURED,
-                    "Aplikacja mobilna nie jest skonfigurowana dla tego tenanta (brak poswiadczen push)");
+            throw notConfigured();
         }
-        return sid;
+        return new FcmCredentialRef(sid, account);
     }
 
-    /** SID of the credential in the global fallback account (found by friendly name, cached briefly). */
-    private Optional<RemoteCredential> lookupGlobal() {
-        RemoteCredential cached = globalCredentialCache.getIfPresent(GLOBAL_CACHE_KEY);
-        if (cached != null) {
-            return Optional.of(cached);
-        }
-        if (!StringUtils.hasText(twilioProperties.getAccountSid())) {
-            return Optional.empty();
-        }
-        Optional<RemoteCredential> found = gateway.findFcm(buildGlobalClient(), pushProperties.getCredentialFriendlyName());
-        found.ifPresent(c -> globalCredentialCache.put(GLOBAL_CACHE_KEY, c));
-        return found;
+    private static PushCredentialException notConfigured() {
+        return new PushCredentialException(Code.PUSH_NOT_CONFIGURED,
+                "Aplikacja mobilna nie jest skonfigurowana dla tego tenanta (brak poświadczeń push)");
+    }
+
+    /**
+     * Credential of the global fallback account (found by friendly name). Hit AND "not found" are cached (different
+     * TTLs); the loader runs once per miss even under concurrent callers, and a failure is not cached.
+     */
+    private Optional<RemoteCredential> lookupGlobal(ResolvedTwilioAccount global) {
+        return globalCredentialCache.get(GLOBAL_CACHE_KEY,
+                key -> gateway.findFcm(clientFor(global), pushProperties.getCredentialFriendlyName()));
     }
 
     // =========================================================================
-    // Twilio accounts
+    // Twilio clients
     // =========================================================================
 
-    /** The tenant's own complete Twilio configuration, or empty = the tenant runs on the global fallback account. */
-    private Optional<AccountSnapshot> ownAccount(UUID tenantId) {
-        return configRepository.findByTenantId(tenantId)
-                .filter(c -> hasApiKey(c.getAccountSid(), c.getApiKeySid(), c.getApiKeySecret())
-                        || (StringUtils.hasText(c.getAccountSid()) && StringUtils.hasText(c.getAuthToken())))
-                .map(c -> new AccountSnapshot(c.getAccountSid(), c.getAuthToken(), c.getApiKeySid(),
-                        c.getApiKeySecret(), c.getPushCredentialSidFcm(), c.getPushCredentialsProvisionedAt(),
-                        c.getUpdatedAt()));
+    private TwilioRestClient clientFor(ResolvedTwilioAccount account) {
+        if (account.source() == Source.GLOBAL) {
+            return globalClient(account);
+        }
+        // Per provisioning of a tenant account (rare admin operation): not cached, the account may change any time.
+        return build(account);
     }
 
-    private static boolean hasApiKey(String accountSid, String apiKeySid, String apiKeySecret) {
-        return StringUtils.hasText(accountSid) && StringUtils.hasText(apiKeySid) && StringUtils.hasText(apiKeySecret);
+    /** One client for the global account for the life of the process (rebuilt only if its credentials changed). */
+    private TwilioRestClient globalClient(ResolvedTwilioAccount account) {
+        ClientKey key = new ClientKey(account.accountSid(), account.authToken(), account.apiKeySid(),
+                account.apiKeySecret());
+        synchronized (globalClientMonitor) {
+            if (globalClient == null || !key.equals(globalClientKey)) {
+                globalClient = build(account);
+                globalClientKey = key;
+            }
+            return globalClient;
+        }
     }
 
-    private static TwilioRestClient buildClient(AccountSnapshot a) {
-        if (hasApiKey(a.accountSid(), a.apiKeySid(), a.apiKeySecret())) {
+    private static TwilioRestClient build(ResolvedTwilioAccount a) {
+        if (a.hasApiKey()) {
             return new TwilioRestClient.Builder(a.apiKeySid(), a.apiKeySecret()).accountSid(a.accountSid()).build();
         }
         return new TwilioRestClient.Builder(a.accountSid(), a.authToken()).build();
     }
 
-    private TwilioRestClient globalClient() {
-        if (!StringUtils.hasText(twilioProperties.getAccountSid())) {
-            throw new PushCredentialException(Code.PUSH_NOT_CONFIGURED,
-                    "Brak konta Twilio dla tenanta (ani wlasnej konfiguracji, ani globalnego konta)");
-        }
-        return buildGlobalClient();
-    }
-
-    private TwilioRestClient buildGlobalClient() {
-        if (StringUtils.hasText(twilioProperties.getApiKeySid())
-                && StringUtils.hasText(twilioProperties.getApiKeySecret())) {
-            return new TwilioRestClient.Builder(twilioProperties.getApiKeySid(), twilioProperties.getApiKeySecret())
-                    .accountSid(twilioProperties.getAccountSid()).build();
-        }
-        return new TwilioRestClient.Builder(twilioProperties.getAccountSid(), twilioProperties.getAuthToken()).build();
-    }
-
-    /** What the provisioning used; compared again before the SID is stored. Holds secrets: never logged, no toString use. */
-    private record AccountSnapshot(String accountSid, String authToken, String apiKeySid, String apiKeySecret,
-                                   String storedSid, Instant provisionedAt, Instant configUpdatedAt) {
-
-        boolean sameAccountAs(TenantTwilioConfig c) {
-            return Objects.equals(accountSid, c.getAccountSid())
-                    && Objects.equals(authToken, c.getAuthToken())
-                    && Objects.equals(apiKeySid, c.getApiKeySid())
-                    && Objects.equals(apiKeySecret, c.getApiKeySecret());
-        }
-
+    /** Holds secrets for an equality check only: never logged. */
+    private record ClientKey(String accountSid, String authToken, String apiKeySid, String apiKeySecret) {
         @Override
         public String toString() {
-            return "AccountSnapshot[redacted]";
+            return "ClientKey[redacted]";
         }
     }
 
@@ -331,19 +380,22 @@ class PushCredentialServiceImpl implements PushCredentialService {
     // Helpers
     // =========================================================================
 
-    /** Stable, secret-free description of a Twilio failure: HTTP-ish code of the API error or "NO_RESPONSE". */
+    /** Stable, secret-free description of a failure: the API error code, NO_RESPONSE (network) or UNEXPECTED. */
     private static String failureCode(RuntimeException e) {
         if (e instanceof ApiException api) {
             return "TWILIO_" + (api.getCode() != null ? api.getCode() : api.getStatusCode());
         }
-        return "TWILIO_NO_RESPONSE";
+        if (e instanceof ApiConnectionException) {
+            return "TWILIO_NO_RESPONSE";
+        }
+        return "TWILIO_UNEXPECTED";
     }
 
     private static void assertSuperAdmin() {
         String role = TenantContext.getUserRole();
         if (!"SUPER_ADMIN".equals(role)) {
             log.warn("[PushCredential] Odmowa: rola={}, user={}", role, TenantContext.getUserIdOrNull());
-            throw new AccessDeniedException("Poswiadczenia push zaklada wylacznie SUPER_ADMIN");
+            throw new AccessDeniedException("Poświadczenia push zakłada wyłącznie SUPER_ADMIN");
         }
     }
 

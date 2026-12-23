@@ -31,15 +31,16 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @PreAuthorize("hasRole('SUPER_ADMIN')")
 @SecurityRequirement(name = "Bearer Authentication")
-@Tag(name = "Tenant Push Credentials", description = "Poswiadczenia push aplikacji mobilnej w koncie Twilio tenanta (tylko SUPER_ADMIN)")
+@Tag(name = "Tenant Push Credentials", description = "Poświadczenia push aplikacji mobilnej w koncie Twilio tenanta (tylko SUPER_ADMIN)")
 public class PushCredentialController {
 
     private final PushCredentialService pushCredentialService;
 
     @GetMapping
     @Operation(
-        summary = "Status poswiadczenia push FCM tenanta",
-        description = "Zwraca CONFIGURED / MISSING / ERROR z data ostatniego zalozenia. Nigdy nie zwraca sekretu ani SID.",
+        summary = "Status poświadczenia push FCM tenanta",
+        description = "Zwraca CONFIGURED / MISSING / ERROR / UNKNOWN z datą ostatniego założenia oraz flagę signingKeyConfigured "
+                      + "(czy konto ma klucz API do podpisu tokenów). Nigdy nie zwraca sekretu ani SID.",
         responses = {
             @ApiResponse(responseCode = "200", description = "Status"),
             @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
@@ -54,18 +55,20 @@ public class PushCredentialController {
 
     @PutMapping("/fcm")
     @Operation(
-        summary = "Zaloz lub zaktualizuj poswiadczenie push FCM w koncie Twilio tenanta",
-        description = "Idempotentne: powtorne wywolanie aktualizuje to samo poswiadczenie (nie tworzy duplikatu, nigdy nie " +
-                      "usuwa). Klucz wydawcy pochodzi ze zmiennej srodowiskowej platformy, nie z zadania. Tenant bez " +
-                      "wlasnej konfiguracji Twilio uzywa globalnego konta. Odpowiedz zawiera outcome CREATED/UPDATED.",
+        summary = "Załóż lub zaktualizuj poświadczenie push FCM w koncie Twilio tenanta",
+        description = "Idempotentne: powtórne wywołanie aktualizuje to samo poświadczenie (nie tworzy duplikatu, nigdy nie " +
+                      "usuwa). Równoległe wywołania dla tego samego konta Twilio są wykluczane blokadą (drugie dostaje 409 " +
+                      "PUSH_PROVISIONING_IN_PROGRESS - ponów po chwili). Klucz wydawcy pochodzi ze zmiennej środowiskowej " +
+                      "platformy, nie z żądania. Tenant bez własnej konfiguracji Twilio używa globalnego konta. Odpowiedź " +
+                      "zawiera outcome CREATED/UPDATED.",
         responses = {
-            @ApiResponse(responseCode = "200", description = "Poswiadczenie zalozone/zaktualizowane"),
+            @ApiResponse(responseCode = "200", description = "Poświadczenie założone/zaktualizowane"),
             @ApiResponse(responseCode = "401", description = "Brak uwierzytelnienia"),
             @ApiResponse(responseCode = "403", description = "Brak roli SUPER_ADMIN"),
             @ApiResponse(responseCode = "404", description = "Tenant nie istnieje"),
-            @ApiResponse(responseCode = "409", description = "PUSH_PUBLISHER_KEY_MISSING / PUSH_PUBLISHER_KEY_INVALID / " +
-                    "PUSH_TENANT_ACCOUNT_CHANGED / PUSH_NOT_CONFIGURED (brak konta Twilio)"),
-            @ApiResponse(responseCode = "502", description = "PUSH_PROVISIONING_FAILED - Twilio odrzucilo lub nie odpowiedzialo")
+            @ApiResponse(responseCode = "409", description = "PUSH_PUBLISHER_KEY_MISSING / PUSH_PUBLISHER_KEY_INVALID / PUSH_TENANT_ACCOUNT_CHANGED / " +
+                    "PUSH_NOT_CONFIGURED (brak konta Twilio) / PUSH_PROVISIONING_IN_PROGRESS"),
+            @ApiResponse(responseCode = "502", description = "PUSH_PROVISIONING_FAILED - Twilio odrzuciło lub nie odpowiedziało")
         }
     )
     public ResponseEntity<PushCredentialStatusResponse> provisionFcm(

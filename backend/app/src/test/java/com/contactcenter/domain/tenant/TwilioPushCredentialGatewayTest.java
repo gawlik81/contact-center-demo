@@ -91,4 +91,41 @@ class TwilioPushCredentialGatewayTest {
 
         assertThat(gateway.findFcm(clientAnswering(page, 200), "nonexistent")).isEmpty();
     }
+
+    @Test
+    @DisplayName("L2: duplikaty o tej samej nazwie - wybor deterministyczny (najstarszy), ostrzezenie z liczba bez sekretow")
+    void duplicatesPickOldestAndWarn() {
+        String older = "CR" + "5".repeat(32);
+        String newer = "CR" + "0".repeat(32);
+        String page = """
+                {"credentials":[
+                  {"sid":"%s","friendly_name":"contact-center-agent-fcm","type":"fcm","date_created":"2026-12-22T10:00:00Z"},
+                  {"sid":"%s","friendly_name":"contact-center-agent-fcm","type":"fcm","date_created":"2026-12-20T10:00:00Z"}],
+                 "meta":{"page":0,"page_size":1000,"first_page_url":"https://x","previous_page_url":null,"url":"https://x",
+                         "next_page_url":null,"key":"credentials"}}""".formatted(newer, older);
+
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(TwilioPushCredentialGateway.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            TwilioRestClient client = clientAnswering(page, 200);
+            Optional<RemoteCredential> found = gateway.findFcm(client, "contact-center-agent-fcm");
+
+            assertThat(found).hasValueSatisfying(c -> assertThat(c.sid()).isEqualTo(older));
+            assertThat(gateway.findFcm(clientAnswering(page, 200), "contact-center-agent-fcm").get().sid())
+                    .isEqualTo(older); // stable on repeat
+            assertThat(appender.list).anySatisfy(e -> {
+                assertThat(e.getLevel()).isEqualTo(ch.qos.logback.classic.Level.WARN);
+                assertThat(e.getFormattedMessage()).contains("count=2").doesNotContain(older, newer);
+            });
+            ArgumentCaptor<Request> request = ArgumentCaptor.forClass(Request.class);
+            verify(client).request(request.capture());
+            assertThat(request.getValue().getQueryParams()).containsEntry("PageSize", java.util.List.of("1000"));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
 }

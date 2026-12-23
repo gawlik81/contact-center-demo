@@ -19,17 +19,29 @@ public interface PushCredentialService {
      *
      * @throws PushCredentialException PUSH_PUBLISHER_KEY_MISSING / _INVALID, PUSH_TENANT_ACCOUNT_CHANGED,
      *                                 PUSH_NOT_CONFIGURED (no Twilio account at all), PUSH_PROVISIONING_FAILED
+     *                                 PUSH_PROVISIONING_IN_PROGRESS (another call for the same account is running)
      * @throws org.springframework.security.access.AccessDeniedException when the caller is not SUPER_ADMIN
      */
     PushCredentialStatus provisionFcm(UUID tenantId);
 
-    /** SUPER_ADMIN read of the status (CONFIGURED / MISSING / ERROR with date); never returns a secret. */
+    /** SUPER_ADMIN read of the status (CONFIGURED / MISSING / ERROR / UNKNOWN with date); never returns a secret. */
     PushCredentialStatus getFcmStatus(UUID tenantId);
 
     /**
-     * App path (BE-352): the SID of the FCM credential to put in the Voice grant for this tenant.
+     * App path (BE-352): the FCM credential to put in the Voice grant for this tenant TOGETHER with the Twilio account
+     * it lives in. The access token MUST be signed with {@link FcmCredentialRef#account()} (its API key, its Account
+     * SID, its TwiML app): a credential is valid only for tokens of its own account, and the pair is returned as one
+     * object so that the two cannot be mixed. There is no fallback to another account's API key.
      *
-     * @throws PushCredentialException PUSH_NOT_CONFIGURED when the tenant's account has no credential
+     * @throws PushCredentialException TWILIO_APIKEY_MISSING (404) when the tenant's account has no API key;
+     *                                 PUSH_NOT_CONFIGURED (409) when it has no credential
      */
-    String requireFcmCredentialSid(UUID tenantId);
+    FcmCredentialRef requireFcmCredential(UUID tenantId);
+
+    /**
+     * @param credentialSid FCM Push Credential SID (CR...)
+     * @param account       the account that holds it and must sign the token; always has an API key
+     */
+    record FcmCredentialRef(String credentialSid, ResolvedTwilioAccount account) {
+    }
 }

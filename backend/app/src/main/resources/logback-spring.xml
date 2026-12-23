@@ -46,6 +46,11 @@
          that logging.level.* / LOGGING_LEVEL_ORG_HIBERNATE cannot re-enable it. SQL logging is unaffected. -->
     <turboFilter class="com.contactcenter.infrastructure.logging.HibernateEntityStateLogFilter"/>
 
+    <!-- BE-351: Twilio requests (Push Credential create/update) carry the FCM service-account JSON as a form field; the
+         Apache HTTP wire/headers loggers would print bodies and Authorization at DEBUG. A turbo filter (not a level) so
+         that the actuator loggers endpoint / logging.level.* cannot switch it back on. -->
+    <turboFilter class="com.contactcenter.infrastructure.logging.HttpWireLogFilter"/>
+
     <!-- =========================================================
          Appender: CONSOLE
          ========================================================= -->

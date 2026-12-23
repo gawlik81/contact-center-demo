@@ -17,6 +17,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
@@ -39,6 +41,7 @@ class TenantTwilioConfigServiceImpl implements TenantTwilioConfigService {
 
     private final TenantTwilioConfigRepository configRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final PushCredentialErrorStore pushCredentialErrorStore;
 
     // =========================================================================
     // Zapis (upsert)
@@ -52,14 +55,19 @@ class TenantTwilioConfigServiceImpl implements TenantTwilioConfigService {
             validatePhoneNumber(request.phoneNumber());
         }
 
-        TenantTwilioConfig config = configRepository.findByTenantId(tenantId)
+        // Row lock (BE-351 review A3): serializes with PushCredentialService#storeSid, which writes the credential pair.
+        TenantTwilioConfig config = configRepository.findByTenantIdForUpdate(tenantId)
                 .orElseGet(() -> TenantTwilioConfig.builder()
                         .tenantId(tenantId)
                         .build());
 
-        // BE-351: a Push Credential SID belongs to one Twilio account; when the account credentials change the stored
-        // SID/date are cleared in this same transaction (re-provisioning by SUPER_ADMIN stores a new pair).
-        boolean accountChanged = config.getConfigId() != null && accountCredentialsChange(config, request);
+        // BE-351: a Push Credential SID belongs to one Twilio ACCOUNT; only a different Account SID clears the stored
+        // SID/date, in this same transaction (re-provisioning by SUPER_ADMIN stores a new pair). Rotating the auth
+        // token or the API key within the same account keeps it (owner decision D1): the credential is still valid.
+        boolean existing = config.getConfigId() != null;
+        boolean accountChanged = existing && accountSidChanges(config, request);
+        // Any credential change makes a remembered provisioning ERROR describe the old credentials: forget it.
+        boolean credentialsChanged = existing && accountCredentialsChange(config, request);
 
         config.setAccountSid(request.accountSid());
         // Secrets: only overwrite when a new non-empty value is explicitly provided.
@@ -78,16 +86,38 @@ class TenantTwilioConfigServiceImpl implements TenantTwilioConfigService {
         if (accountChanged && config.getPushCredentialSidFcm() != null) {
             config.setPushCredentialSidFcm(null);
             config.setPushCredentialsProvisionedAt(null);
-            log.info("[TenantTwilioConfigService] Zmiana poswiadczen konta Twilio - wyczyszczono Push Credential: tenant={}",
+            log.info("[TenantTwilioConfigService] Zmiana Account SID Twilio - wyczyszczono Push Credential: tenant={}",
                     tenantId);
         }
 
         TenantTwilioConfig saved = configRepository.save(config);
         log.info("[TenantTwilioConfigService] Zapisano konfigurację Twilio: tenant={}", tenantId);
+        if (credentialsChanged) {
+            clearPushErrorAfterCommit(tenantId);
+        }
 
         eventPublisher.publishEvent(new TwilioConfigChangedEvent(tenantId));
 
         return TenantTwilioConfigResponse.from(saved);
+    }
+
+    /** True when the request names another Account SID (the only change that invalidates the Push Credential). */
+    private static boolean accountSidChanges(TenantTwilioConfig stored, TenantTwilioConfigRequest request) {
+        return !Objects.equals(blankToNull(stored.getAccountSid()), blankToNull(request.accountSid()));
+    }
+
+    /** Redis is not transactional: forget the remembered provisioning error only once the change is committed. */
+    private void clearPushErrorAfterCommit(UUID tenantId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    pushCredentialErrorStore.clear(tenantId);
+                }
+            });
+        } else {
+            pushCredentialErrorStore.clear(tenantId);
+        }
     }
 
     /**
@@ -141,6 +171,7 @@ class TenantTwilioConfigServiceImpl implements TenantTwilioConfigService {
 
         configRepository.delete(config);
         log.info("[TenantTwilioConfigService] Usunięto konfigurację Twilio: tenant={}", tenantId);
+        clearPushErrorAfterCommit(tenantId);
 
         eventPublisher.publishEvent(new TwilioConfigChangedEvent(tenantId));
     }

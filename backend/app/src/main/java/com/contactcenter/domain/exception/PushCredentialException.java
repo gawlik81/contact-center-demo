@@ -17,7 +17,14 @@ public class PushCredentialException extends RuntimeException {
         /** The tenant's Twilio account credentials changed while provisioning ran; nothing was stored (409). */
         PUSH_TENANT_ACCOUNT_CHANGED,
         /** Twilio refused or did not answer the credential create/update (502). */
-        PUSH_PROVISIONING_FAILED
+        PUSH_PROVISIONING_FAILED,
+        /** Another provisioning for the same Twilio account is running right now; nothing was done, retry shortly (409). */
+        PUSH_PROVISIONING_IN_PROGRESS,
+        /**
+         * The tenant's Twilio account (own or global) has no API key, so no Voice access token can be signed for the
+         * mobile app; there is deliberately no fallback to another account's key (404, same code as the web token).
+         */
+        TWILIO_APIKEY_MISSING
     }
 
     private final Code code;

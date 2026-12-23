@@ -31,4 +31,14 @@ public class MobilePushProperties {
 
     /** How long the SID discovered in the global fallback account is cached (seconds). */
     private int globalSidCacheSeconds = 600;
+
+    /**
+     * How long "the global account has no FCM credential" is remembered (seconds), so a misconfigured / not yet
+     * provisioned global account does not make every status read and mobile token list the Twilio credentials again.
+     * Short on purpose: a successful PUT replaces it at once, and another instance sees the new credential after it.
+     */
+    private int globalSidNegativeCacheSeconds = 45;
+
+    /** TTL of the per-account provisioning lock in Redis (seconds); a safety net for a crashed instance. */
+    private int lockSeconds = 90;
 }

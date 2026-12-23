@@ -21,7 +21,7 @@ class PushCredentialErrorStore {
     record LastError(String code, Instant at) {
     }
 
-    private static final String KEY_PREFIX = "cc:push-credential:fcm:last-error:";
+    private static final String KEY_PREFIX = "push-credential:fcm:last-error:";
     private static final Duration TTL = Duration.ofDays(30);
 
     private final StringRedisTemplate redis;

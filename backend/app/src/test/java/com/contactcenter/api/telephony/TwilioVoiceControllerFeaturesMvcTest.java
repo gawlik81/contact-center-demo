@@ -45,7 +45,7 @@ class TwilioVoiceControllerFeaturesMvcTest {
 
     @MockitoBean private TwilioProperties twilioProperties;
     @MockitoBean private RedisTemplate<String, Object> redisTemplate;
-    @MockitoBean private com.contactcenter.domain.tenant.TenantTwilioConfigService tenantTwilioConfigService;
+    @MockitoBean private com.contactcenter.domain.tenant.TwilioAccountResolver twilioAccountResolver;
 
     @Test
     @WithMockUser(roles = "SUPER_ADMIN")

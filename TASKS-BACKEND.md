@@ -70,8 +70,8 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Migracja na Java 25 i Spring Boot 4 | 13 | 0 | 1 | 0 | 14 | — |
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
-| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23) | 18 | 0 | 6 | 0 | 24 | — |
-| **RAZEM** | | **312** | **2** | **89** | **3** | **406** | |
+| Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
+| **RAZEM** | | **312** | **2** | **91** | **3** | **408** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -310,7 +310,9 @@ Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcj
 | BE-343 | IVR: puste wyjście w `MENU`, `COLLECT_DTMF`, `IF`, `SWITCH` pomija zapasową logikę węzła (Should Have) | ✅ Zrobione |
 | BE-344 | Zdarzenie o kontakcie w kolejce ze zmiennymi IVR odrzucane przez relay WebSocket, a treść trafia do logów (Must Have) | ✅ Zrobione |
 | BE-401 | E-mail: limity czasu SMTP (połączenie, odczyt, zapis) (Should Have, przed MOB-017; zależy od BE-391 ✅; powiązane: MOB-017) | ✅ Ukończone (2026-12-22) |
-| BE-402 | RODO: blokada klienta w pozostałych ścieżkach tworzenia kontaktu e-mail (wyścig z anonimizacją) (Should Have; zależy od DB-130 ✅; powiązane: BE-392 ✅) | ✅ Zrobione 2026-12-23 |
+| BE-402 | RODO: blokada klienta w pozostałych ścieżkach tworzenia kontaktu e-mail (wyścig z anonimizacją) (Should Have; zależy od DB-130 ✅; powiązane: BE-392 ✅; blokuje: BE-403) | ✅ Zrobione 2026-12-23 |
+| BE-403 | RODO: blokada klienta w ścieżkach głosowych i REST (best-effort) oraz strażnik duplikatów `email.queued` (Should Have; zależy od BE-402 ✅, DB-130 ✅) | ⬜ Do zrobienia |
+| BE-404 | Klient: `findByEmail` deterministyczny przy wielu klientach o tym samym adresie (Should Have; zależy od: brak; powiązane: BE-402 ✅) | ⬜ Do zrobienia |
 
 **Bez epiku – Bezpieczeństwo MFA (pilne, powiązane z EPIC-36)**
 
@@ -17189,7 +17191,7 @@ Do sprawdzenia przy okazji: `executeQueueTransfer` sprawdza tylko `queueId == nu
 **Złożoność:** M
 **Zależy od:** DB-130 ✅
 **Status:** ✅ Zrobione 2026-12-23 (założony 2026-12-22 z przeglądu DB-130, decyzja właściciela)
-**Blokuje:** brak; powiązane: BE-392 ✅, DB-130 ✅, BE-127
+**Blokuje:** BE-403; powiązane: BE-404, BE-392 ✅, DB-130 ✅, BE-127
 **Epic:** Bez epiku (RODO)
 **Agent:** `backend-dev-expert`
 
@@ -17221,10 +17223,66 @@ Znany przypadek poza zakresem blokady: jeśli anonimizacja skończy się przed `
   - (c1) przychodzące e-maile (`email.queued`, `createContact`): ten sam wzorzec, `findByEmail` po adresie nadawcy + blokada. Klient zanonimizowany => kontaktu nie tworzymy (nic do zroutowania, dane i tak wymazane), wiadomość anonimizuje ścieżka BE-392 (idempotentnie; zwykle zrobiła to już `anonymize_customer` przez dopasowanie po adresie).
 - **Uzasadnione bez zmiany kodu:**
   - (c2) social (`SocialMessageServiceImpl#createSocialContact`): kontakt powstaje bez `customer_id`, wiadomości nie są wiązane z klientem po identyfikatorze, więc nie ma wiersza klienta do zablokowania. Zakres anonimizacji wyznacza dopasowanie po identyfikatorach w momencie wywołania (to samo co przypadek poza zakresem niżej: dane, które pojawiają się po zebraniu zbioru, to nowa interakcja).
-  - (c3) głos/telefonia (`TwilioTelephonyAdapter` OUTBOUND `persistOutboundContact`, `TwilioWebhookController`, `MockTelephonyAdapter`, `ContactServiceImpl#createContact` / `createTransferContact` kopiujące `customer_id`): kontakt z `customer_id` bez treści wiadomości; ryzyko to `customer_id` + numer w `remote_address` nowego kontaktu, a nie treść. Blokada `FOR SHARE` w ścieżce głosowej jest ryzykowna: to gorąca ścieżka żywego połączenia (webhook Twilio ma 15 s, a timeout zapytań JPA 5 s przy długiej anonimizacji zakończyłby się wyjątkiem i utratą kontaktu rozmowy). **Nie zmieniono, zaproponowano osobny ticket** (BE-403, do decyzji właściciela): blokada best-effort w tej ścieżce z krótkim `lock_timeout` i degradacją do `customer_id = NULL` zamiast błędu rozmowy, albo domknięcie po stronie `anonymize_customer` (ponowne zebranie kontaktów tematu tuż przed końcem, DB).
+  - (c3) głos/telefonia (`TwilioTelephonyAdapter` OUTBOUND `persistOutboundContact`, `TwilioWebhookController`, `MockTelephonyAdapter`, `ContactServiceImpl#createContact` / `createTransferContact` kopiujące `customer_id`): kontakt z `customer_id` bez treści wiadomości; ryzyko to `customer_id` + numer w `remote_address` nowego kontaktu, a nie treść. Blokada `FOR SHARE` w ścieżce głosowej jest ryzykowna: to gorąca ścieżka żywego połączenia (webhook Twilio ma 15 s, a timeout zapytań JPA 5 s przy długiej anonimizacji zakończyłby się wyjątkiem i utratą kontaktu rozmowy). **Nie zmieniono, zaproponowano osobny ticket** (BE-403, założony 2026-12-23 po akceptacji właściciela: wariant A, blokada best-effort z krótkim `lock_timeout` i degradacją do `customer_id = NULL`): blokada best-effort w tej ścieżce z krótkim `lock_timeout` i degradacją do `customer_id = NULL` zamiast błędu rozmowy, albo domknięcie po stronie `anonymize_customer` (ponowne zebranie kontaktów tematu tuż przed końcem, DB).
 - **Alert DLQ (kryterium 4):** istnieje. `RabbitDeadLetters` (`deploy/observability/alert-rules.yml`) obejmuje wspólną kolejkę `cc.queue.dead-letter`, do której przez `cc.dlx` trafia też `cc.queue.email-events`; nowego alertu nie dodano (osobny per kolejka wymagałby metryki z `x-death`, której nie ma; źródło widać w logu `DeadLetterConsumer`). **Ustalenie:** `DeadLetterConsumer` opróżnia DLQ, więc „ponowienie z DLQ” z założenia ticketu nie jest możliwe: wiadomość trzeba odtworzyć z `email_message` i opublikować ponownie.
 - **Runbook (kryterium 5):** `deploy/observability/README.md`, sekcja `RabbitDeadLetters` (odtworzenie zdarzenia z wiersza `email_message`, publikacja na `cc.events`, idempotentność: `email.sent` tak (strażniki `emailMessageId` / `inboundContactId` + ścieżka BE-392), `email.queued` NIE (brak strażnika; ponowić tylko gdy `contact_id IS NULL`)); odsyłacz w `DEPLOYMENT.md` §31.3.
 - **Przypadek poza zakresem blokady (anonimizacja kończy się przed `findByEmail`):** adres klienta jest już wyczyszczony, `findByEmail` nic nie znajduje, wiadomość zapisuje się bez powiązania (nowa interakcja z nowo przekazanymi danymi, nie dane objęte wcześniejszą anonimizacją). Sweep osieroconych wiadomości BE-127 obejmuje ją: usuwa wiadomości email/social z `contact_id IS NULL` starsze niż cutoff retencji `CONTACT_INTERACTIONS` (nie od razu, a po okresie retencji). Decyzja: bez zmiany kodu; to samo dotyczy szczątkowego przypadku DLQ (wiadomość niepowiązana do czasu ponowienia).
 - **Testy:** nowy `Be402CustomerLockPathsConcurrencyIntegrationTest` (6, real DB, rola bez `BYPASSRLS`, prawdziwy `anonymize_customer`, `EmailContactCreator` jako bean transakcyjny; `pg_blocking_pids`, ograniczone oczekiwania, latche zwalniane w `finally`): ad hoc po adresie, inbound `email.queued` i reply `createOutboundContact`, każdy w obu kolejnościach; stand-in `completeContactIfOpen` naprawdę robi `UPDATE` wiersza kontaktu przychodzącego, więc inwersja kolejności blokad ujawniłaby zakleszczenie; asercje: brak jawnych danych w `email_message`/`contact`, brak zakleszczenia. Poprawiony `EmailMessageIngestionIntegrationTest` (stub `lockActiveForShare`) + nowy test klienta znalezionego po adresie i zanonimizowanego przed blokadą.
-- **Zachowanie znane, decyzja właściciela otwarta (po review 2026-12-23):** zupełnie NOWY mail od nadawcy zanonimizowanego współbieżnie (klient znaleziony po adresie, blokada widzi `is_deleted`) NIE tworzy kontaktu (nie trafia do agenta), a jego wiadomość jest anonimizowana; ten sam mail, który dotrze po commicie anonimizacji, tworzy kontakt bez klienta. Zachowanie bez zmian (routing nie ruszony), ale policzone: metryka `email.event.skipped{reason="customer_anonymised",path="inbound|reply|adhoc"}` + log `warn`; opisane w kodzie (`EmailContactCreator#onEmailEvent`) i w runbooku. Tryb awarii `email.queued` (oczekiwanie na blokadę > 5 s => ponowienia => DLQ, brak kontaktu, wymazanie niepełne do ponowienia albo sweepa BE-127) nazwany wprost w runbooku. Zaobserwowane przy review: ponowione `email.queued` po commicie anonimizacji (adres zdarzenia jawny, klient nieznaleziony) tworzy kontakt z jawnym `remote_address` ze zdarzenia; do rozważenia w osobnym tickecie razem z `findByEmail` `LIMIT 1` bez `ORDER BY` (przy dwóch klientach o tym samym adresie blokowany jest dowolny).
+- **Zachowanie znane, decyzja właściciela 2026-12-23: bez zmiany, nowy mail od nadawcy anonimizowanego współbieżnie NIE tworzy kontaktu (ścieżka BE-392, policzone metryką `email.event.skipped`); duplikaty i `LIMIT 1` przeniesione do BE-403 i BE-404 (po review 2026-12-23):** zupełnie NOWY mail od nadawcy zanonimizowanego współbieżnie (klient znaleziony po adresie, blokada widzi `is_deleted`) NIE tworzy kontaktu (nie trafia do agenta), a jego wiadomość jest anonimizowana; ten sam mail, który dotrze po commicie anonimizacji, tworzy kontakt bez klienta. Zachowanie bez zmian (routing nie ruszony), ale policzone: metryka `email.event.skipped{reason="customer_anonymised",path="inbound|reply|adhoc"}` + log `warn`; opisane w kodzie (`EmailContactCreator#onEmailEvent`) i w runbooku. Tryb awarii `email.queued` (oczekiwanie na blokadę > 5 s => ponowienia => DLQ, brak kontaktu, wymazanie niepełne do ponowienia albo sweepa BE-127) nazwany wprost w runbooku. Zaobserwowane przy review: ponowione `email.queued` po commicie anonimizacji (adres zdarzenia jawny, klient nieznaleziony) tworzy kontakt z jawnym `remote_address` ze zdarzenia; strażnik duplikatów i ten przypadek: BE-403; `findByEmail` `LIMIT 1` bez `ORDER BY` (przy dwóch klientach o tym samym adresie blokowany jest dowolny): BE-404.
 - **Znana konsekwencja:** blokada `FOR SHARE` trwa do końca transakcji `onEmailEvent` (łącznie z EML i zapisem do S3), jak w DB-130; dłuższa anonimizacja kończy zdarzenie timeoutem 5 s i ponowieniem RabbitMQ.
+
+---
+
+### BE-403 – RODO: blokada klienta w ścieżkach głosowych i REST (best-effort) oraz strażnik duplikatów `email.queued`
+
+**Typ:** Bug (RODO)
+**Priorytet:** Should Have
+**Złożoność:** S/M
+**Zależy od:** BE-402 ✅, DB-130 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-23 z przeglądu BE-402, decyzja właściciela: wariant A)
+**Blokuje:** brak; powiązane: BE-404, BE-392 ✅, BE-127
+**Epic:** Bez epiku (RODO)
+**Agent:** `backend-dev-expert`
+
+**Opis:** BE-402 objął blokadą `CustomerService#lockActiveForShare` ścieżki e-mail. Ścieżki, które tworzą kontakt z `customer_id` bez blokady klienta, zostały poza zakresem: `persistOutboundContact` (`TwilioTelephonyAdapter`, OUTBOUND), `TwilioWebhookController`, `MockTelephonyAdapter`, `ContactServiceImpl#createContact` (REST) i `createTransferContact`. Pełne oczekiwanie na blokadę jest tu niedopuszczalne: to gorąca ścieżka żywego połączenia (webhook Twilio ma 15 s, timeout zapytań JPA 5 s); długa anonimizacja zakończyłaby się wyjątkiem i utratą kontaktu rozmowy.
+
+**Wariant A (zatwierdzony 2026-12-23):** blokada `FOR SHARE` best-effort z krótkim, konfigurowalnym `lock_timeout`. Przy przekroczeniu limitu albo gdy klient jest zanonimizowany kontakt powstaje z `customer_id = NULL` zamiast błędu rozmowy (rozmowa nie jest przerywana).
+
+**Dodatkowo (strażnik duplikatów):** zdarzenie `email.queued` ponowione z kolejki nieudanych wiadomości (ręcznie odtworzone z `email_message`) nie może utworzyć drugiego kontaktu. Dziś chroni tylko zasada z runbooka „ponawiaj tylko gdy `contact_id IS NULL`”. Strażnik obejmuje też ponowienie po commicie anonimizacji (klient nieznaleziony, jawny `remote_address` ze zdarzenia nie może trafić do nowego kontaktu).
+
+**Kryteria akceptacji:**
+- [ ] Blokada best-effort (`FOR SHARE` + krótki konfigurowalny `lock_timeout`) w `persistOutboundContact`, `TwilioWebhookController`, `MockTelephonyAdapter`, `ContactServiceImpl#createContact` i `createTransferContact`; przekroczenie limitu lub klient zanonimizowany => kontakt z `customer_id = NULL`, rozmowa nie jest przerywana
+- [ ] Kolejność blokad zgodna z `anonymize_customer` (klient -> kontakt -> `email_message`), brak zakleszczenia
+- [ ] Testy współbieżne w obu kolejnościach (wzór `Be402CustomerLockPathsConcurrencyIntegrationTest`, rola bez `BYPASSRLS`)
+- [ ] Pomiar wpływu blokady na czas odpowiedzi webhooka, wynik w notatce wykonania
+- [ ] Metryka degradacji (kontakt utworzony bez klienta z powodu limitu blokady lub anonimizacji), opisana w runbooku
+- [ ] Strażnik duplikatów `email.queued` w kodzie (ponowienie nie tworzy drugiego kontaktu; także po commicie anonimizacji), test
+- [ ] Runbook `deploy/observability/README.md` (sekcja `RabbitDeadLetters`) zaktualizowany: usunięta ręczna zasada „tylko gdy `contact_id IS NULL`”
+
+**Testy:** Testcontainers (współbieżność), `mvn verify -pl app`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review, runbook zaktualizowany.
+
+---
+
+### BE-404 – Klient: `findByEmail` deterministyczny przy wielu klientach o tym samym adresie
+
+**Typ:** Bug
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** brak
+**Status:** ⬜ Do zrobienia (założony 2026-12-23 z przeglądu BE-402, decyzja właściciela)
+**Blokuje:** brak; powiązane: BE-402 ✅
+**Epic:** Bez epiku
+**Agent:** `backend-dev-expert`
+
+**Opis:** `CustomerRepository.findByEmail` używa `LIMIT 1` bez `ORDER BY`. Gdy dwóch klientów ma ten sam adres, przepływ e-mail łączy i blokuje dowolnego z nich, a drugiego nigdy nie blokuje (wyścig RODO z BE-402 zostaje dla drugiego klienta). Błąd istniał przed BE-402.
+
+**Kryteria akceptacji:**
+- [ ] Zdefiniowana i opisana w kodzie deterministyczna reguła wyboru (np. ostatnio aktywny / najnowszy `created_at`, z rozstrzygnięciem remisu po `id`)
+- [ ] Rozstrzygnięte i zaimplementowane: blokada wszystkich dopasowanych klientów albo odrzucenie niejednoznaczności (wynik opisany w notatce wykonania)
+- [ ] Testy: dwóch klientów o tym samym adresie (kolejność wyboru powtarzalna, blokada/anonimizacja drugiego klienta nie zostawia jawnych danych)
+
+**Testy:** Testcontainers, `mvn verify -pl app`.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.

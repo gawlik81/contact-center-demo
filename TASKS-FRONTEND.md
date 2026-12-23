@@ -8777,6 +8777,9 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
+
+**Uwaga (decyzja właściciela 2026-12-23):** `installationId` urządzeń agentów nigdy nie jest pokazywany supervisorowi ani adminowi (także w baner/diagnostyce).
+
 ---
 
 ### FE-202 – Panel platformy: włączenie aplikacji mobilnej dla tenanta i status poświadczeń push
@@ -8784,7 +8787,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Typ:** Feature
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-351
+**Zależy od:** BE-351 ✅ (2026-12-23; kontrakt: `GET /api/tenants/{id}/push-credentials`, `PUT .../push-credentials/fcm`, `PATCH /api/tenants/{id}` z `mobileAppEnabled`)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** brak
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -8801,6 +8804,9 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Testy:** Vitest; `npm run lint`, `npm run build`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+
+**Uwagi z BE-351 ✅ (2026-12-23, decyzja właściciela D3):** `mobileAppEnabled` można włączyć bez poświadczenia, ale panel pokazuje ostrzeżenie (brak poświadczenia lub `signingKeyConfigured=false`; 404 `TWILIO_APIKEY_MISSING` oznacza brak API key konta tenanta). Kontrakt statusu: `CONFIGURED`/`MISSING`/`ERROR`/`UNKNOWN` (`UNKNOWN` = status nieodczytany, nie błąd provisioningu; pole `statusReadErrorCode`), `provisionedAt`, `account` `TENANT`/`GLOBAL`, `publisherKeyConfigured`, `signingKeyConfigured`, `lastErrorCode`/`lastErrorAt`. Kody błędów PUT: 409 `PUSH_PUBLISHER_KEY_MISSING`/`PUSH_PUBLISHER_KEY_INVALID`/`PUSH_TENANT_ACCOUNT_CHANGED`/`PUSH_PROVISIONING_IN_PROGRESS`, 502 `PUSH_PROVISIONING_FAILED`.
 
 ---
 

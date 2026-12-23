@@ -130,6 +130,16 @@ class VoicebotLegacyImporterIntegrationTest {
         }
 
         @org.springframework.context.annotation.Bean
+        com.contactcenter.domain.mobiledevice.MobileDeviceRevoker mobileDeviceRevoker() {
+            return Mockito.mock(com.contactcenter.domain.mobiledevice.MobileDeviceRevoker.class);
+        }
+
+        @org.springframework.context.annotation.Bean
+        io.micrometer.core.instrument.MeterRegistry meterRegistry() {
+            return new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        }
+
+        @org.springframework.context.annotation.Bean
         com.contactcenter.domain.tenant.TenantStatusGate statusGate() {
             return Mockito.mock(com.contactcenter.domain.tenant.TenantStatusGate.class);
         }

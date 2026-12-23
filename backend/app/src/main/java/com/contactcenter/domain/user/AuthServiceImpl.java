@@ -10,6 +10,7 @@ import com.contactcenter.api.auth.dto.MfaVerifyRequest;
 import com.contactcenter.api.auth.dto.RefreshRequest;
 import com.contactcenter.api.user.dto.UpdateStatusRequest;
 import com.contactcenter.domain.exception.InvalidOperationException;
+import com.contactcenter.domain.mobiledevice.MobileDeviceRevoker;
 import com.contactcenter.infrastructure.persistence.TenantGuc;
 import com.contactcenter.infrastructure.aspect.Audited;
 import com.contactcenter.domain.user.AppUser.UserStatus;
@@ -84,6 +85,13 @@ class AuthServiceImpl implements AuthService {
     /** BE-387: RLS variable for app_user reads/writes in these (transactional) auth flows. */
     private final TenantGuc tenantGuc;
 
+    /**
+     * BE-350: lazy cleanup of the mobile device of a dead refresh family. Field injection on purpose (optional, absent
+     * in unit tests that build the service by hand); device validity does not depend on it (ADR-18).
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MobileDeviceRevoker mobileDeviceRevoker;
+
     /** BE-271: counter of refused {@code /api/auth/refresh} calls, tag {@code reason} from {@link RefreshRejection}. */
     static final String METRIC_REFRESH_REJECTED = "auth.refresh.rejected";
     /** BE-373: refused MFA reset (tag {@code reason}: FOREIGN_TENANT, SUPER_ADMIN_TARGET). */
@@ -115,6 +123,29 @@ class AuthServiceImpl implements AuthService {
 
     private void countRefreshRejected(RefreshRejection reason) {
         meters.counter(METRIC_REFRESH_REJECTED, "reason", reason.tag()).increment();
+    }
+
+    /**
+     * BE-350: a refused refresh is the moment a dead family (expired, revoked by a key change or by cleanup) is noticed
+     * without any hook; the mobile device bound to it is revoked, in its own transaction (this one is about to roll
+     * back) and with the tenant taken from the token owner, because the public refresh path has no TenantContext.
+     * A family that is still alive (a replayed, already rotated token) leaves the device alone.
+     */
+    private void revokeDeviceOfDeadFamily(RefreshToken token) {
+        if (mobileDeviceRevoker == null || token.getTenantId() == null) {
+            return;
+        }
+        UUID family = token.getSessionId() != null ? token.getSessionId() : token.getId();
+        try {
+            // cheap probe in THIS transaction first: an agent without a device (the common case) never opens the
+            // REQUIRES_NEW transaction, i.e. never holds a second pool connection on this public endpoint
+            if (!mobileDeviceRevoker.hasActiveDeviceOnSession(token.getTenantId(), token.getUserId(), family)) {
+                return;
+            }
+            mobileDeviceRevoker.revokeDevicesOfDeadSession(token.getTenantId(), token.getUserId(), family);
+        } catch (RuntimeException e) {
+            log.warn("[Auth] Nie udało się unieważnić urządzenia mobilnego martwej sesji: {}", e.toString());
+        }
     }
 
     private InvalidTokenException refreshRefused(RefreshRejection reason) {
@@ -282,6 +313,7 @@ class AuthServiceImpl implements AuthService {
         if (!refreshToken.isValid()) {
             log.warn("[Auth] Użyto wygasłego lub unieważnionego refresh tokenu. userId={}",
                     refreshToken.getUserId());
+            revokeDeviceOfDeadFamily(refreshToken);
             throw refreshRefused(refreshToken.isRevoked() ? RefreshRejection.REVOKED_TOKEN
                     : RefreshRejection.EXPIRED_TOKEN);
         }

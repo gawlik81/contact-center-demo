@@ -25,6 +25,7 @@ import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry;
 import org.springframework.boot.amqp.autoconfigure.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.flywaydb.core.Flyway;
@@ -291,7 +292,7 @@ class FullApplicationContextStartupTest {
         assertThat(inspected).as("beany jobów z @SchedulerLock").containsExactlyInAnyOrder(
                 "AgentBreakActivator", "AgentPresenceSweeper", "CampaignArchiveJob", "CampaignWindowActivator",
                 "ContactAssignmentMonitor", "DialerCallbackHandlerImpl", "EtlSyncServiceImpl",
-                "IdempotencyKeyPurgeJob", "OrphanedDialingReaper", "PartitionMaintenanceJob", "PartitionReclaimJob", "PendingAttachmentSweepJob",
+                "IdempotencyKeyPurgeJob", "MobileDeviceRetentionJob", "OrphanedDialingReaper", "PartitionMaintenanceJob", "PartitionReclaimJob", "PendingAttachmentSweepJob",
                 "RecordingRetentionJob", "RefreshTokenCleanupJob", "RetentionEvaluationJob",
                 "ScheduledCallbackExecutor", "ShedLockOrphanCleanupJob", "SocialIntegrationServiceImpl", "SupervisorMetricsService",
                 "WaitTimeEstimationServiceImpl");
@@ -336,9 +337,9 @@ class FullApplicationContextStartupTest {
     @Test
     @DisplayName("wszystkie metody @Scheduled zarejestrowały się w schedulerze (zamockowanym, więc żaden job nie ruszył)")
     void scheduledMethodsAreRegisteredButNotExecuted() {
-        // Exact: 29 @Scheduled methods in the code base (EtlSyncServiceImpl 5, the other 24 beans 1 each, incl. the
+        // Exact: 30 @Scheduled methods in the code base (EtlSyncServiceImpl 5, the other 25 beans 1 each, incl. the
         // per-instance plugin runtime reconciliation of BE-178, the WS session sweep of BE-233 and
-        // ShedLockOrphanCleanupJob of BE-228, IdempotencyKeyPurgeJob of BE-391; all
+        // ShedLockOrphanCleanupJob of BE-228, IdempotencyKeyPurgeJob of BE-391, MobileDeviceRetentionJob of BE-350; all
         // env gates - dialer/email/agent-presence/agent-breaks - are ON by default, also on prod). Beyond the
         // constant, every @Scheduled method found on the beans of the context must have been registered.
         int annotated = 0;
@@ -348,8 +349,8 @@ class FullApplicationContextStartupTest {
                     m -> m.isAnnotationPresent(org.springframework.scheduling.annotation.Scheduled.class));
             annotated += n[0];
         }
-        assertThat(annotated).as("metody @Scheduled na beanach kontekstu").isEqualTo(29);
-        assertThat(scheduledPostProcessor.getScheduledTasks()).hasSize(29);
+        assertThat(annotated).as("metody @Scheduled na beanach kontekstu").isEqualTo(30);
+        assertThat(scheduledPostProcessor.getScheduledTasks()).hasSize(30);
     }
 
     @Test
@@ -372,6 +373,18 @@ class FullApplicationContextStartupTest {
         assertThat(rlsValidationService.findCommandCoverageViolations(tables)).isEmpty();
         // the ApplicationReadyEvent listener must not throw either
         rlsValidationService.validateRlsPolicies();
+    }
+
+    @Test
+    @DisplayName("BE-350: terminator sesji wstrzykiwany do serwisów to dekorator unieważniający urządzenia mobilne; AuthService ma hak martwej rodziny")
+    void sessionTerminatorIsTheDeviceRevokingDecorator() {
+        Object terminator = context.getBean(com.contactcenter.domain.websocket.WebSocketSessionTerminator.class);
+        assertThat(AopUtils.getTargetClass(terminator).getSimpleName()).isEqualTo("MobileDeviceRevokingSessionTerminator");
+        assertThat(context.getBeansOfType(com.contactcenter.domain.websocket.WebSocketSessionTerminator.class))
+                .hasSize(2);
+        Object auth = context.getBean(com.contactcenter.domain.user.AuthService.class);
+        assertThat(ReflectionTestUtils.getField((Object) AopTestUtils.getUltimateTargetObject(auth), "mobileDeviceRevoker"))
+                .isNotNull();
     }
 
     @Test

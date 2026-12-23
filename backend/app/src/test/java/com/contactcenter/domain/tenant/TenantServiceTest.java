@@ -71,6 +71,13 @@ class TenantServiceTest {
     @Mock
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private com.contactcenter.domain.mobiledevice.MobileDeviceRevoker mobileDeviceRevoker;
+
+    @org.mockito.Spy
+    private io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+
     @InjectMocks
     private TenantServiceImpl tenantService;
 
@@ -738,6 +745,100 @@ class TenantServiceTest {
 
             assertThat(activeTenant.isMobileAppEnabled()).isTrue();
             verifyNoInteractions(auditLogService);
+        }
+
+        @Test
+        @DisplayName("BE-350: true -> false unieważnia urządzenia tenanta (bez aktywnej transakcji: od razu)")
+        void disablingRevokesDevices() {
+            activeTenant.setMobileAppEnabled(true);
+            callerIs("SUPER_ADMIN");
+
+            TenantResponse response = tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, null, false));
+
+            assertThat(response.mobileAppEnabled()).isFalse();
+            verify(mobileDeviceRevoker).revokeDevicesOfTenantMobileAppDisabled(TENANT_ID);
+        }
+
+        @Test
+        @DisplayName("BE-350: błąd rewokatora nie przerywa aktualizacji (ważność wynika z flagi tenanta)")
+        void revokerFailureDoesNotFailTheUpdate() {
+            activeTenant.setMobileAppEnabled(true);
+            callerIs("SUPER_ADMIN");
+            org.mockito.Mockito.doThrow(new IllegalStateException("pool exhausted"))
+                    .when(mobileDeviceRevoker).revokeDevicesOfTenantMobileAppDisabled(TENANT_ID);
+
+            TenantResponse response = tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, null, false));
+
+            assertThat(response.mobileAppEnabled()).isFalse();
+            assertThat(meters.get("mobile.device.revoke.hook.failed").tag("scope", "tenant_app_disabled")
+                    .counter().count()).isEqualTo(1.0);
+        }
+
+        @Test
+        @DisplayName("BE-350 M1: false -> true unieważnia wcześniej aktywne urządzenia PRZED zapisem flagi")
+        void enablingRevokesLeftoverDevicesBeforeFlagIsSaved() {
+            callerIs("SUPER_ADMIN");
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(mobileDeviceRevoker, tenantRepository);
+            when(mobileDeviceRevoker.revokeDevicesOfTenantMobileAppDisabled(TENANT_ID)).thenAnswer(inv -> {
+                assertThat(activeTenant.isMobileAppEnabled()).as("flag still off during revoke").isFalse();
+                return 2;
+            });
+
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, true));
+
+            order.verify(mobileDeviceRevoker).revokeDevicesOfTenantMobileAppDisabled(TENANT_ID);
+            order.verify(tenantRepository).save(any(Tenant.class));
+            assertThat(activeTenant.isMobileAppEnabled()).isTrue();
+        }
+
+        @Test
+        @DisplayName("BE-350 M1: błąd unieważnienia przy włączaniu przerywa PATCH, flaga bez zmiany")
+        void enablingFailsWhenRevokeFails() {
+            callerIs("SUPER_ADMIN");
+            org.mockito.Mockito.doThrow(new IllegalStateException("db down"))
+                    .when(mobileDeviceRevoker).revokeDevicesOfTenantMobileAppDisabled(TENANT_ID);
+
+            assertThatThrownBy(() -> tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, null, true)))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(activeTenant.isMobileAppEnabled()).isFalse();
+            verify(tenantRepository, org.mockito.Mockito.never()).save(any(Tenant.class));
+        }
+
+        @Test
+        @DisplayName("BE-350: semantyka po commicie - rollback = brak unieważnienia, commit = unieważnienie")
+        void afterCommitSemantics() {
+            activeTenant.setMobileAppEnabled(true);
+            callerIs("SUPER_ADMIN");
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            try {
+                tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, false));
+                verifyNoInteractions(mobileDeviceRevoker);
+                // rollback: synchronizacje dostają tylko afterCompletion(ROLLED_BACK), nie afterCommit
+                org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                        .forEach(sync -> sync.afterCompletion(
+                                org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK));
+                verifyNoInteractions(mobileDeviceRevoker);
+
+                org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                        .forEach(org.springframework.transaction.support.TransactionSynchronization::afterCommit);
+                verify(mobileDeviceRevoker).revokeDevicesOfTenantMobileAppDisabled(TENANT_ID);
+            } finally {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        @Test
+        @DisplayName("BE-350: false -> false i true -> true nie unieważniają urządzeń")
+        void otherTransitionsDoNotRevoke() {
+            callerIs("SUPER_ADMIN");
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, false)); // f->f
+            activeTenant.setMobileAppEnabled(true);
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, true));  // t->t
+
+            org.mockito.Mockito.verifyNoInteractions(mobileDeviceRevoker);
         }
 
         @Test

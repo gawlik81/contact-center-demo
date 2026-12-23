@@ -29,6 +29,7 @@ import com.contactcenter.domain.exception.AgentLockTimeoutException;
 import com.contactcenter.domain.exception.CrossTenantAccessException;
 import com.contactcenter.domain.exception.InvalidOperationException;
 import com.contactcenter.domain.exception.ContactAccessDeniedException;
+import com.contactcenter.domain.exception.MobileAccessDeniedException;
 import com.contactcenter.domain.exception.PushCredentialException;
 import com.contactcenter.domain.exception.RateLimitExceededException;
 import com.contactcenter.domain.exception.ResourceLimitExceededException;
@@ -198,6 +199,22 @@ public class GlobalExceptionHandler {
 
         // WARNING z detalami – do analizy security (surowy s3Key już zsanityzowany przez wołającego)
         log.warn("[API][EmailAttachment][Security] Odmowa dostępu do załącznika: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem);
+    }
+
+    /**
+     * Odmowa aplikacji mobilnej (BE-352) – nadal HTTP 403, ale z stabilnym kodem w polu {@code code}, żeby aplikacja
+     * odróżniła "zarejestruj urządzenie ponownie" od "aplikacja wyłączona przez administratora".
+     */
+    @ExceptionHandler(MobileAccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleMobileAccessDenied(MobileAccessDeniedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+        problem.setType(URI.create(ERROR_BASE_URI + "access-denied"));
+        problem.setTitle("Brak uprawnień do zasobu");
+        problem.setDetail("Nie masz uprawnień do wykonania tej operacji");
+        problem.setProperty("code", ex.getCode().name());
+        problem.setProperty("timestamp", Instant.now());
+        log.warn("[API][Security] Odmowa aplikacji mobilnej: {}", ex.getCode());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem);
     }
 

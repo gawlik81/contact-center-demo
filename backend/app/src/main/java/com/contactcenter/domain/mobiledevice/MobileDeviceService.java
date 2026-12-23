@@ -68,4 +68,10 @@ public interface MobileDeviceService {
 
     /** Is an ACTIVE device bound to this refresh family (the family gets the longer mobile TTL, BE-354). */
     boolean isSessionBoundToActiveDevice(UUID tenantId, UUID userId, UUID sessionId);
+
+    /**
+     * Is the tenant's mobile app switched on (BE-352: tells "app disabled by admin" from "device not live" when no
+     * live device is found). Native read, the same flag as in the liveness SQL; unknown tenant = {@code false}.
+     */
+    boolean isMobileAppEnabled(UUID tenantId);
 }

@@ -67,7 +67,7 @@ class MobileVoiceTokenIntegrationTest {
                 "CRfake00000000000000000000000000cc", Instant.now());
         when(credentials.requireFcmCredential(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new FcmCredentialRef("CRfake00000000000000000000000000cc", account));
-        tokens = new MobileVoiceTokenService(devices, credentials);
+        tokens = new MobileVoiceTokenService(devices, credentials, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     }
 
     @AfterAll
@@ -116,7 +116,8 @@ class MobileVoiceTokenIntegrationTest {
     @DisplayName("inna rodzina sesji (np. sesja web): odmowa")
     void otherSession() {
         assertThatThrownBy(() -> tokens.issue(tenant, agent, UUID.randomUUID(), installation, "ANDROID"))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOfSatisfying(com.contactcenter.domain.exception.MobileAccessDeniedException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_DEVICE_SESSION_MISMATCH));
     }
 
     @Test
@@ -124,7 +125,8 @@ class MobileVoiceTokenIntegrationTest {
     void revokedDevice() {
         devices.unregister(tenant, agent, installation);
         assertThatThrownBy(() -> tokens.issue(tenant, agent, sid, installation, "ANDROID"))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOfSatisfying(com.contactcenter.domain.exception.MobileAccessDeniedException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_DEVICE_NOT_ACTIVE));
     }
 
     @Test
@@ -132,7 +134,8 @@ class MobileVoiceTokenIntegrationTest {
     void deadRefreshFamily() {
         owner.update("UPDATE refresh_token SET is_revoked = true WHERE session_id = ?", sid);
         assertThatThrownBy(() -> tokens.issue(tenant, agent, sid, installation, "ANDROID"))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOfSatisfying(com.contactcenter.domain.exception.MobileAccessDeniedException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_DEVICE_NOT_ACTIVE));
     }
 
     @Test
@@ -142,7 +145,8 @@ class MobileVoiceTokenIntegrationTest {
         owner.update("INSERT INTO app_user (user_id, tenant_id, role, email, password_hash) VALUES (?, ?, 'AGENT', ?, ?)",
                 other, tenant, "be352-" + other + "@example.test", "x".repeat(60));
         assertThatThrownBy(() -> tokens.issue(tenant, other, sid, installation, "ANDROID"))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOfSatisfying(com.contactcenter.domain.exception.MobileAccessDeniedException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_DEVICE_NOT_ACTIVE));
     }
 
     @Test
@@ -150,6 +154,7 @@ class MobileVoiceTokenIntegrationTest {
     void appDisabled() {
         owner.update("UPDATE tenant SET mobile_app_enabled = false WHERE tenant_id = ?", tenant);
         assertThatThrownBy(() -> tokens.issue(tenant, agent, sid, installation, "ANDROID"))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOfSatisfying(com.contactcenter.domain.exception.MobileAccessDeniedException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(com.contactcenter.domain.exception.MobileAccessDeniedException.Code.MOBILE_APP_DISABLED));
     }
 }

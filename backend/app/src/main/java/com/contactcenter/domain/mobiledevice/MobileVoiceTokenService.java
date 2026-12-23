@@ -1,14 +1,18 @@
 package com.contactcenter.domain.mobiledevice;
 
 import com.contactcenter.domain.exception.BusinessValidationException;
+import com.contactcenter.domain.exception.MobileAccessDeniedException;
+import com.contactcenter.domain.exception.MobileAccessDeniedException.Code;
+import com.contactcenter.domain.exception.PushCredentialException;
 import com.contactcenter.domain.tenant.PushCredentialService;
 import com.contactcenter.domain.tenant.PushCredentialService.FcmCredentialRef;
 import com.contactcenter.domain.tenant.ResolvedTwilioAccount;
 import com.twilio.jwt.accesstoken.AccessToken;
 import com.twilio.jwt.accesstoken.VoiceGrant;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -39,21 +43,27 @@ public class MobileVoiceTokenService {
     /** Same TTL as the web token (1 hour); the app renews it before expiry (MOB-010). */
     public static final int VOICE_TOKEN_TTL_SECONDS = 3600;
 
+    /** Counters: issued tokens and refusals (tag {@code code}: MOBILE_* or PUSH_* / TWILIO_APIKEY_MISSING). */
+    static final String METRIC_ISSUED = "mobile.voice.token.issued";
+    static final String METRIC_DENIED = "mobile.voice.token.denied";
+
     private final MobileDeviceService mobileDeviceService;
     private final PushCredentialService pushCredentialService;
     private final Clock clock;
+    private final MeterRegistry meters;
 
     @Autowired
     public MobileVoiceTokenService(MobileDeviceService mobileDeviceService,
-                                   PushCredentialService pushCredentialService) {
-        this(mobileDeviceService, pushCredentialService, Clock.systemUTC());
+                                   PushCredentialService pushCredentialService, MeterRegistry meters) {
+        this(mobileDeviceService, pushCredentialService, Clock.systemUTC(), meters);
     }
 
     MobileVoiceTokenService(MobileDeviceService mobileDeviceService, PushCredentialService pushCredentialService,
-                            Clock clock) {
+                            Clock clock, MeterRegistry meters) {
         this.mobileDeviceService = mobileDeviceService;
         this.pushCredentialService = pushCredentialService;
         this.clock = clock;
+        this.meters = meters != null ? meters : new SimpleMeterRegistry();
     }
 
     /** Issued token; {@code token} is a secret, do not log. */
@@ -67,8 +77,10 @@ public class MobileVoiceTokenService {
     /**
      * @param sessionId session family ({@code sid}) of the access token of this request
      * @throws BusinessValidationException unsupported platform or access token without {@code sid} (422)
-     * @throws AccessDeniedException no active, live device of the caller for this installation, or it belongs to
-     *         another session family (403)
+     * @throws MobileAccessDeniedException 403 with a stable code: {@code MOBILE_APP_DISABLED} (tenant switch off),
+     *         {@code MOBILE_DEVICE_NOT_ACTIVE} (no live own device for the installation, or the registered platform
+     *         differs: the app must re-register), {@code MOBILE_DEVICE_SESSION_MISMATCH} (device bound to another
+     *         session family)
      * @throws com.contactcenter.domain.exception.PushCredentialException TWILIO_APIKEY_MISSING (404),
      *         PUSH_NOT_CONFIGURED (409)
      */
@@ -82,17 +94,23 @@ public class MobileVoiceTokenService {
         }
 
         MobileDeviceView device = mobileDeviceService.findActiveDevice(tenantId, userId, installationId)
-                .orElseThrow(() -> {
-                    log.info("[MobileVoiceToken] Odmowa: brak aktywnego urządzenia, tenant={}, user={}", tenantId, userId);
-                    return new AccessDeniedException("Urządzenie nie jest aktywne");
-                });
-        if (!normalized.equals(device.platform()) || !sessionId.equals(device.authSessionId())) {
-            log.info("[MobileVoiceToken] Odmowa: urządzenie niezwiązane z tą sesją/platformą, tenant={}, user={}",
-                    tenantId, userId);
-            throw new AccessDeniedException("Urządzenie nie jest powiązane z bieżącą sesją");
+                .orElseThrow(() -> denied(mobileDeviceService.isMobileAppEnabled(tenantId)
+                        ? Code.MOBILE_DEVICE_NOT_ACTIVE : Code.MOBILE_APP_DISABLED, tenantId, userId, installationId));
+        if (!normalized.equals(device.platform())) {
+            // the row registered for this installation is another platform: nothing to use, registering fixes it
+            throw denied(Code.MOBILE_DEVICE_NOT_ACTIVE, tenantId, userId, installationId);
+        }
+        if (!sessionId.equals(device.authSessionId())) {
+            throw denied(Code.MOBILE_DEVICE_SESSION_MISMATCH, tenantId, userId, installationId);
         }
 
-        FcmCredentialRef ref = pushCredentialService.requireFcmCredential(tenantId);
+        FcmCredentialRef ref;
+        try {
+            ref = pushCredentialService.requireFcmCredential(tenantId);
+        } catch (PushCredentialException e) {
+            meters.counter(METRIC_DENIED, "code", e.getCode().name()).increment();
+            throw e;
+        }
         ResolvedTwilioAccount account = ref.account();
 
         VoiceGrant grant = new VoiceGrant();
@@ -113,8 +131,17 @@ public class MobileVoiceTokenService {
             // best effort: a failed "last seen" write must not deny a valid token
             log.debug("[MobileVoiceToken] touchLastSeen nie powiodło się: {}", e.getClass().getSimpleName());
         }
+        meters.counter(METRIC_ISSUED).increment();
         log.info("[MobileVoiceToken] Token wydany, tenant={}, user={}, identity={}", tenantId, userId,
                 device.voiceIdentity());
         return new IssuedToken(token.toJwt(), device.voiceIdentity(), VOICE_TOKEN_TTL_SECONDS, expiresAt);
+    }
+
+    /** Counts and logs a refusal (installation id is the caller's own UUID, not a secret) and builds the 403. */
+    private MobileAccessDeniedException denied(Code code, UUID tenantId, UUID userId, UUID installationId) {
+        meters.counter(METRIC_DENIED, "code", code.name()).increment();
+        log.info("[MobileVoiceToken] Odmowa {}: tenant={}, user={}, installation={}", code, tenantId, userId,
+                installationId);
+        return new MobileAccessDeniedException(code, "Odmowa tokenu Voice aplikacji mobilnej");
     }
 }

@@ -2,11 +2,13 @@ package com.contactcenter.api.telephony;
 
 import com.contactcenter.api.GlobalExceptionHandler;
 import com.contactcenter.domain.exception.BusinessValidationException;
+import com.contactcenter.domain.exception.MobileAccessDeniedException;
 import com.contactcenter.domain.exception.PushCredentialException;
 import com.contactcenter.domain.exception.PushCredentialException.Code;
 import com.contactcenter.domain.mobiledevice.MobileVoiceTokenService;
 import com.contactcenter.domain.mobiledevice.MobileVoiceTokenService.IssuedToken;
-import com.contactcenter.security.JwtParser;
+import com.contactcenter.security.AccessTokenSessionResolver;
+import com.contactcenter.security.JwtTestTokens;
 import com.contactcenter.security.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +52,17 @@ class MobileVoiceTokenControllerMvcTest {
     @EnableMethodSecurity(prePostEnabled = true)
     @Import({MobileVoiceTokenController.class, GlobalExceptionHandler.class})
     static class MinimalBootConfig {
+        /** Real parser and real signed access tokens: the {@code sid} extraction is NOT mocked (BE-352 M2). */
+        @org.springframework.context.annotation.Bean
+        JwtTestTokens jwtTestTokens() {
+            return new JwtTestTokens();
+        }
+
+        /** Built by hand: a JwtParser BEAN would run its key-loading @PostConstruct. */
+        @org.springframework.context.annotation.Bean
+        AccessTokenSessionResolver sessionResolver(JwtTestTokens tokens) {
+            return new AccessTokenSessionResolver(tokens.parser());
+        }
     }
 
     private static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
@@ -61,15 +74,15 @@ class MobileVoiceTokenControllerMvcTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private MobileVoiceTokenService service;
-    @MockitoBean private JwtParser jwtParser;
+    @Autowired private JwtTestTokens jwtTokens;
+    private String accessToken;
 
     @BeforeEach
     void setUp() {
         TenantContext.setTenantId(TENANT);
         TenantContext.setUserId(USER);
         TenantContext.setUserRole("AGENT");
-        when(jwtParser.parseQuiet("tok")).thenReturn(new JwtParser.JwtClaims(TENANT, USER, "AGENT", "a@b",
-                Instant.now().plusSeconds(60), Instant.now(), SID));
+        accessToken = jwtTokens.accessToken(TENANT, USER, SID);
     }
 
     @AfterEach
@@ -78,8 +91,16 @@ class MobileVoiceTokenControllerMvcTest {
     }
 
     private org.springframework.test.web.servlet.ResultActions call(String body) throws Exception {
-        return mockMvc.perform(post(URL).header("Authorization", "Bearer tok")
-                .contentType(MediaType.APPLICATION_JSON).content(body));
+        return callWith("Bearer " + accessToken, body);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions callWith(String authorization, String body)
+            throws Exception {
+        var request = post(URL).contentType(MediaType.APPLICATION_JSON).content(body);
+        if (authorization != null) {
+            request = request.header("Authorization", authorization);
+        }
+        return mockMvc.perform(request);
     }
 
     @Test
@@ -99,10 +120,47 @@ class MobileVoiceTokenControllerMvcTest {
 
     @Test
     @WithMockUser(roles = "AGENT")
-    @DisplayName("403: urządzenie nieaktywne / unieważnione / z innej sesji")
-    void forbidden() throws Exception {
+    @DisplayName("403 z kodem: MOBILE_DEVICE_NOT_ACTIVE / SESSION_MISMATCH / APP_DISABLED, bez szczegółów w treści")
+    void forbiddenWithCodes() throws Exception {
+        for (MobileAccessDeniedException.Code code : MobileAccessDeniedException.Code.values()) {
+            org.mockito.Mockito.doThrow(new MobileAccessDeniedException(code, "wewnetrzny opis " + INSTALLATION))
+                    .when(service).issue(any(), any(), any(), any(), any());
+            call(BODY).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(code.name()))
+                    .andExpect(jsonPath("$.detail").value("Nie masz uprawnień do wykonania tej operacji"));
+        }
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("403 bez kodu: zwykła odmowa (np. rola) pozostaje ogólna")
+    void genericForbiddenHasNoCode() throws Exception {
         when(service.issue(any(), any(), any(), any(), any())).thenThrow(new AccessDeniedException("no"));
-        call(BODY).andExpect(status().isForbidden());
+        call(BODY).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").doesNotExist());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("prawdziwy access token bez sid: serwis dostaje sid=null (-> 422), nie 500")
+    void tokenWithoutSid() throws Exception {
+        when(service.issue(TENANT, USER, null, INSTALLATION, "ANDROID"))
+                .thenThrow(new BusinessValidationException("brak sid"));
+        callWith("Bearer " + jwtTokens.accessToken(TENANT, USER, null), BODY)
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("śmieci / inny schemat / brak nagłówka: sid=null, serwis (422), nigdy sid z niezweryfikowanego tokenu")
+    void garbageAuthorization() throws Exception {
+        when(service.issue(TENANT, USER, null, INSTALLATION, "ANDROID"))
+                .thenThrow(new BusinessValidationException("brak sid"));
+        callWith("Bearer not.a.jwt", BODY).andExpect(status().isUnprocessableEntity());
+        callWith("Basic abc", BODY).andExpect(status().isUnprocessableEntity());
+        callWith(null, BODY).andExpect(status().isUnprocessableEntity());
+        callWith("Bearer " + jwtTokens.foreignToken(TENANT, USER, SID), BODY)
+                .andExpect(status().isUnprocessableEntity());
+        verify(service, never()).issue(any(), any(), org.mockito.ArgumentMatchers.eq(SID), any(), any());
     }
 
     @Test

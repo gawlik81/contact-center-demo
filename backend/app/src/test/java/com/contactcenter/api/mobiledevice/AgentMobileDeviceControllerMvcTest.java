@@ -4,7 +4,7 @@ import com.contactcenter.api.GlobalExceptionHandler;
 import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.domain.mobiledevice.MobileDeviceView;
 import com.contactcenter.domain.mobiledevice.RegisterMobileDeviceCommand;
-import com.contactcenter.security.JwtParser;
+import com.contactcenter.security.AccessTokenSessionResolver;
 import com.contactcenter.security.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,7 +63,7 @@ class AgentMobileDeviceControllerMvcTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private MobileDeviceService service;
-    @MockitoBean private JwtParser jwtParser;
+    @MockitoBean private AccessTokenSessionResolver sessionResolver;
 
     @BeforeEach
     void setUp() {
@@ -86,8 +86,7 @@ class AgentMobileDeviceControllerMvcTest {
     @WithMockUser(roles = "AGENT")
     @DisplayName("PUT: agent rejestruje urządzenie; sid pochodzi z access tokenu, user i tenant z kontekstu")
     void register() throws Exception {
-        when(jwtParser.parseQuiet("tok")).thenReturn(new JwtParser.JwtClaims(TENANT, USER, "AGENT", "a@b",
-                Instant.now().plusSeconds(60), Instant.now(), SID));
+        when(sessionResolver.sessionIdOf(any())).thenReturn(SID);
         when(service.register(any())).thenReturn(view());
 
         mockMvc.perform(put(URL).header("Authorization", "Bearer tok").contentType(MediaType.APPLICATION_JSON)

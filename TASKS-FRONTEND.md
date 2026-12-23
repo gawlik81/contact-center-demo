@@ -8758,7 +8758,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** BE-353
+**Zależy od:** BE-353 (→ BE-350 ✅)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** brak
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -8778,7 +8778,7 @@ Wspólny wynik `/impeccable shape` z FE-121 (decyzje właściciela 2026-10-23):
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
 
-**Uwaga (decyzja właściciela 2026-12-23):** `installationId` urządzeń agentów nigdy nie jest pokazywany supervisorowi ani adminowi (także w baner/diagnostyce).
+**Uwaga (decyzja właściciela 2026-12-23):** `installationId` urządzeń agentów nigdy nie jest pokazywany supervisorowi ani adminowi (także w baner/diagnostyce). BE-350 ✅ (2026-12-23) nie wystawia `installationId` w żadnym odczycie dla innych użytkowników; FE-201 nie dodaje go do UI.
 
 ---
 

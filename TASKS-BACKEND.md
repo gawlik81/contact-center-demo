@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351 ✅) | 8 | 0 | 20 | 0 | 28 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350 ✅) | 9 | 0 | 19 | 0 | 28 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **313** | **2** | **90** | **3** | **408** | |
+| **RAZEM** | | **314** | **2** | **89** | **3** | **408** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14460,8 +14460,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** DB-125 ✅ (V171, 2026-12-23), BE-347 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; zależność DB spełniona 2026-12-23)
-**Blokuje:** BE-352, BE-353, BE-354, BE-355, BE-358, BE-372
+**Status:** ✅ Ukończone (2026-12-23; gałąź `feature/epic36-mobile-devices`, commity `b7a3a3ca` (implementacja), `74b5ffde` (tabela `@Scheduled`), `f7eefd24` (poprawki z code review), `0769d754` (decyzja właściciela Q1: wyłączenie `mobileAppEnabled` unieważnia urządzenia tenanta); `mvn verify`: Tests run 6701, Failures 0, Errors 0, Skipped 2; code review APPROVE z poprawkami 4/5, poprawki zastosowane; bez migracji; założony 2026-12-12)
+**Blokuje:** BE-352, BE-353, BE-354, BE-355, BE-358, BE-372 (po BE-350 ✅ odblokowane przez tę zależność)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
@@ -14469,26 +14469,38 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** `PUT /api/agent/me/mobile-devices/{installationId}` i `DELETE ...` (tylko `AGENT`, tenant z `mobile_app_enabled`). Jedno aktywne urządzenie na agenta: nowa rejestracja unieważnia poprzednią, także wiersze innych użytkowników z tym samym `installation_id` (współdzielony telefon). Powiązanie z rodziną refresh tokenów (`auth_session_id` = `sid`), identity `agent_<userId bez myślników>_<8 znaków instalacji>`, `last_seen_at`. Każda ścieżka `SessionCloseReason` (`LOGOUT`, `DEACTIVATED`, `ROLE_CHANGED`, `PASSWORD_RESET`, `MFA_RESET`, `PASSWORD_CHANGED` — tu zostaje urządzenie bieżącej rodziny `sid`, `TENANT_DEACTIVATED` — także tenant zawieszony, BE-256) unieważnia urządzenie i przełącza `voice_endpoint` na `WEB`. **Ścieżki bez `SessionCloseReason`:** `JwtKeyChangeRevocation` (BE-385 ✅: przy zmianie klucza JWT czysty SQL unieważnia wszystkie `refresh_token` przy starcie), wygaśnięcie TTL i `RefreshTokenCleanupJob`. Dlatego **ważność urządzenia jest wyprowadzana z rodziny refresh** (`auth_session_id` ma co najmniej jeden nieunieważniony i niewygasły wiersz `refresh_token`) i sprawdzana przy odczycie (token Voice, obecność, wybór celu dzwonienia); `revoked_at`/`voice_endpoint=WEB` ustawiają haki i leniwe sprzątanie, ale poprawność nie może od nich zależeć. Odrzucony `refresh` aplikacji (MOB-006) nie wywoła `DELETE` urządzenia — serwer musi zadziałać sam.
 
 **Kryteria akceptacji:**
-- [ ] Rejestracja jest idempotentna; ponowna rejestracja po unieważnieniu reaktywuje wiersz
-- [ ] Każda ścieżka `SessionCloseReason` unieważnia urządzenie (test na każdą)
-- [ ] Zmiana klucza JWT (start z nowym odciskiem, BE-385), wygaśnięcie i czyszczenie refresh tokenów: urządzenie przestaje być ważne bez żadnego haka (test na prawdziwej bazie; token Voice → 403, obecność `OFFLINE`, brak celu dzwonienia)
-- [ ] Agent nie może wyrejestrować cudzego urządzenia; inne role i tenant bez flagi dostają 403
-- [ ] Identity zawiera wyłącznie znaki alfanumeryczne i `_`
-- [ ] Odczyt `agent_mobile_device` na ścieżkach bez `TenantContext` (odświeżanie tokenu w publicznym `/api/auth/refresh`, rotacja refresh, `JwtKeyChangeRevocation`, `RefreshTokenCleanupJob`, leniwe sprzątanie): tenant ustawiany z właściciela tokenu/wiersza (`set_config('app.current_tenant_id', ..., true)` w transakcji); inaczej FORCE RLS zwraca 0 wierszy bez błędu i urządzenie wygląda na nieistniejące (review DB-125, M1). Test integracyjny na prawdziwej bazie, rola bez `BYPASSRLS`: „refresh bez `TenantContext` przedłuża TTL i unieważnia urządzenie”
-- [ ] Sonda żywotności rodziny refresh filtruje `user_id = ? AND (session_id = ? OR token_id = ?)` (rodzina sprzed V152 ma `session_id NULL`); `refresh_token` nie ma indeksu po `session_id` — plan zapytania sprawdzony `EXPLAIN` (dopisać indeks migracją tylko jeśli plan tego wymaga; numer ≥ V173)
-- [ ] Zapytania po `auth_session_id` zawierają `revoked_at IS NULL` (tylko wtedy używają częściowego `idx_amd_auth_session`)
-- [ ] Reaktywacja po unieważnieniu robi `UPDATE` tego samego wiersza i zachowuje tę samą identity (bez nowego wiersza)
-- [ ] `assertSameTenant` przed zapisem dla zgodności `user`/`tenant`, plus test niezgodności
-- [ ] Retencja unieważnionych urządzeń (review DB-125, A2): twarde usuwanie wierszy z `revoked_at` starszym niż 90 dni (konfigurowalne; zadanie okresowe po tenantach z `TenantContext`), bo `app_user` jest tylko soft-deleted i `ON DELETE CASCADE` prawie nie zadziała, a `device_model`/`os_version`/`installation_id` to dane quasi-osobowe; test jednostkowy i integracyjny
-- [ ] Zapis `last_seen_at` ograniczony (nie częściej niż raz na 60 s na urządzenie; kolumna zostaje bez indeksu)
-- [ ] Test jednostkowy: każda nazwa `SessionCloseReason` mieści się w `revoke_reason VARCHAR(32)`
-- [ ] Mapowanie JPA encji urządzenia + test ładowania kontekstu potwierdza `ddl-auto: validate` dla `agent_mobile_device`
+- [x] Rejestracja jest idempotentna; ponowna rejestracja po unieważnieniu reaktywuje wiersz
+- [x] Każda ścieżka `SessionCloseReason` unieważnia urządzenie (test na każdą)
+- [x] Zmiana klucza JWT (start z nowym odciskiem, BE-385), wygaśnięcie i czyszczenie refresh tokenów: urządzenie przestaje być ważne bez żadnego haka (test na prawdziwej bazie; token Voice → 403, obecność `OFFLINE`, brak celu dzwonienia)
+- [x] Agent nie może wyrejestrować cudzego urządzenia; inne role i tenant bez flagi dostają 403
+- [x] Identity zawiera wyłącznie znaki alfanumeryczne i `_`
+- [x] Odczyt `agent_mobile_device` na ścieżkach bez `TenantContext` (odświeżanie tokenu w publicznym `/api/auth/refresh`, rotacja refresh, `JwtKeyChangeRevocation`, `RefreshTokenCleanupJob`, leniwe sprzątanie): tenant ustawiany z właściciela tokenu/wiersza (`set_config('app.current_tenant_id', ..., true)` w transakcji); inaczej FORCE RLS zwraca 0 wierszy bez błędu i urządzenie wygląda na nieistniejące (review DB-125, M1). Test integracyjny na prawdziwej bazie, rola bez `BYPASSRLS`: „refresh bez `TenantContext` unieważnia urządzenie martwej rodziny i czyta wiązanie”; przedłużenie TTL: BE-354
+- [x] Sonda żywotności rodziny refresh filtruje `user_id = ? AND (session_id = ? OR token_id = ?)` (rodzina sprzed V152 ma `session_id NULL`); `refresh_token` nie ma indeksu po `session_id` — plan zapytania sprawdzony `EXPLAIN` (dopisać indeks migracją tylko jeśli plan tego wymaga; numer ≥ V173)
+- [x] Zapytania po `auth_session_id` zawierają `revoked_at IS NULL` (tylko wtedy używają częściowego `idx_amd_auth_session`)
+- [x] Reaktywacja po unieważnieniu robi `UPDATE` tego samego wiersza i zachowuje tę samą identity (bez nowego wiersza)
+- [x] `assertSameTenant` przed zapisem dla zgodności `user`/`tenant`, plus test niezgodności
+- [x] Retencja unieważnionych urządzeń (review DB-125, A2): twarde usuwanie wierszy z `revoked_at` starszym niż 90 dni (konfigurowalne; zadanie okresowe po tenantach z `TenantContext`), bo `app_user` jest tylko soft-deleted i `ON DELETE CASCADE` prawie nie zadziała, a `device_model`/`os_version`/`installation_id` to dane quasi-osobowe; test jednostkowy i integracyjny
+- [x] Zapis `last_seen_at` ograniczony (nie częściej niż raz na 60 s na urządzenie; kolumna zostaje bez indeksu)
+- [x] Test jednostkowy: każda nazwa `SessionCloseReason` mieści się w `revoke_reason VARCHAR(32)`
+- [x] Mapowanie JPA encji urządzenia + test ładowania kontekstu potwierdza `ddl-auto: validate` dla `agent_mobile_device`
 
 **Uwagi z BE-351 i decyzji właściciela (2026-12-23):**
-- Po scaleniu BE-351 (`feature/epic36-push-credential`): zapytanie natywne o flagę tenanta zastąpić `Tenant.mobileAppEnabled`.
+- BE-351 ✅ scalone (PR #154): flaga tenanta czytana z `Tenant.mobileAppEnabled` / kolumny `mobile_app_enabled`.
 - Wyłączenie `mobileAppEnabled` przez `SUPER_ADMIN` (`PATCH /api/tenants/{id}`, audyt `TENANT_MOBILE_APP_CHANGED` z BE-351) unieważnia wszystkie urządzenia agentów tego tenanta i przełącza ich `voice_endpoint` na `WEB` (dodatkowe kryterium akceptacji, test na prawdziwej bazie).
 - Ważność urządzenia sprawdzana także względem stanu agenta (dezaktywowany lub ze zmienioną rolą), nie tylko po rodzinie refresh; błąd haka unieważniania nie może zostawić urządzenia „żywego”.
 - `installationId` nigdy nie jest widoczny dla supervisora ani admina (żaden odczyt, DTO, log ani audyt go nie ujawnia); znajomość cudzego `installationId` pozwala wyrejestrować jego urządzenie przez regułę współdzielonego telefonu.
+
+**Realizacja (2026-12-23):**
+- **API:** `PUT /api/agent/me/mobile-devices/{installationId}` i `DELETE ...` (rola `AGENT`; PUT wymaga `mobileAppEnabled` tenanta, DELETE działa także bez flagi; 403/422/409 = martwa rodzina sesji).
+- **`MobileDeviceService` (dla BE-352/353/354/355/358):** `findActiveDevice(tenant, user[, installation])`, `findLiveDevices(tenant, afterDeviceId, limit ≤ 1000)` (stronicowanie keyset), `touchLastSeen` (zapis co najwyżej raz na 60 s), `isSessionBoundToActiveDevice`, `hasActiveDeviceOnSession`, `register`, `unregister`. Wszystkie z jawnym `tenantId`, działają bez `TenantContext` (`set_tenant_context` w transakcji, lokalnie).
+- **Żywotność urządzenia w SQL:** żywa rodzina refresh (`user_id` + `session_id` LUB `token_id`, nieodwołana, niewygasła) ORAZ aktywny agent (`is_active`, nieusunięty, rola `AGENT`) ORAZ tenant z `mobile_app_enabled`; leniwe sprzątanie (`SESSION_ENDED`, `voice_endpoint` → `WEB`).
+- **Haki zamknięcia sesji:** dekorator `@Primary` `MobileDeviceRevokingSessionTerminator` (po commicie, `REQUIRES_NEW`, nigdy nie rzuca wyjątku).
+- **Retencja:** `MobileDeviceRetentionJob` (ShedLock, 03:45 UTC, `P90D` konfigurowalne, wszystkie tenanty). Klucze: `mobile-device.retention`, `mobile-device.last-seen-write-interval`.
+- **Bez migracji:** `EXPLAIN` na 120 tys. wierszy `refresh_token` pokazuje użycie indeksu (~0,1 ms).
+- **Decyzje właściciela 2026-12-23:** Q1 wyłączenie flagi = unieważnienie wszystkich urządzeń tenanta (`MOBILE_APP_DISABLED`), agenci na `WEB`; Q2 żywotność wymaga też aktywnego agenta (bez polegania na haku best-effort); Q3 `installationId` nigdy nie jest widoczny dla supervisorów i adminów.
+- **Przekazane dalej:** BE-353 (zdarzenie `VOICE_ENDPOINT_CHANGED` z automatycznych przełączeń na `WEB`; `TODO(BE-353)` w kodzie), BE-354, BE-355, BE-358, FE-201 (zob. ich uwagi).
+
+**Zależności po realizacji:** `Zależy od` DB-125 ✅, BE-347 ✅; `Blokuje` BE-352, BE-353, BE-354, BE-355, BE-358, BE-372.
 
 **Testy:** Integracyjne z izolacją tenantów; jednostkowe generatora identity.
 
@@ -14544,7 +14556,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** BE-350, BE-351
+**Zależy od:** BE-350 ✅, BE-351 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-010
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14572,7 +14584,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** BE-350
+**Zależy od:** BE-350 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-355, BE-358, FE-201, MOB-010
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14586,6 +14598,10 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] 409 w trakcie rozmowy; 409/422 bez aktywnego urządzenia
 - [ ] Golden JSON zdarzenia dodany do testów kontraktu
 
+**Przekazane z BE-350 ✅ (2026-12-23):**
+- [ ] Zdarzenie `VOICE_ENDPOINT_CHANGED` wysyłane także z automatycznych przełączeń na `WEB`: haki zamknięcia sesji, leniwe sprzątanie urządzeń, wyłączenie `mobileAppEnabled`, wymiana urządzenia przy współdzielonym telefonie (w kodzie `TODO(BE-353)`)
+- [ ] (I1) Przepisanie `voice_endpoint` innego agenta przy współdzielonym telefonie bierze blokadę `amd:user:{tenant}:{user}` albo ponownie sprawdza urządzenie w tej samej transakcji; „`MOBILE` wymaga aktywnego urządzenia” (`MobileDeviceService.findActiveDevice`) nie może być omijane wyścigiem
+
 **Testy:** Integracyjne, `WebSocketEventGoldenJsonTest`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
@@ -14597,7 +14613,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-350 (→ DB-125 ✅)
+**Zależy od:** BE-350 ✅ (→ DB-125 ✅)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-006
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14619,7 +14635,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
 
-**Uwaga (decyzja właściciela 2026-12-23):** `installationId` nie jest nigdzie widoczny dla supervisora ani admina; dotyczy także odpowiedzi i logów sesji mobilnej.
+**Przekazane z BE-350 ✅ (2026-12-23):** przedłużenie TTL sesji mobilnej korzysta z `MobileDeviceService.isSessionBoundToActiveDevice` (BE-350 unieważnia urządzenie martwej rodziny i czyta wiązanie bez `TenantContext`, ale TTL przedłuża dopiero to zadanie).
+
+**Uwaga (decyzja właściciela 2026-12-23):** `installationId` nie jest nigdzie widoczny dla supervisora ani admina; dotyczy także odpowiedzi i logów sesji mobilnej; żaden odczyt ani DTO nie ujawnia `installationId` innych użytkowników.
 
 ---
 
@@ -14628,7 +14646,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Refactor
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-350 (→ DB-125 ✅), BE-353
+**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-356, BE-362
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14643,6 +14661,10 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Testy adaptera dla WEB przechodzą bez zmian asercji
 - [ ] Parsowanie `userId` z identity `MOBILE` (`agent_<userId bez myślników>_<8 znaków instalacji>`, format ADR-18 wymuszany CHECK-iem `^[A-Za-z0-9_]{1,121}$` w `agent_mobile_device.voice_identity`; odtworzenie UUID z 32 znaków hex); nieprawidłowy format → jawny błąd, nie wyjątek z `UUID.fromString`
 - [ ] Agent z `voice_endpoint=MOBILE` bez żywego urządzenia (unieważnione/wygasłe): zdefiniowany fallback (adres `WEB` albo brak celu dzwonienia, zgodnie z BE-350/BE-358) i test
+
+**Przekazane z BE-350 ✅ (2026-12-23):**
+- [ ] Iteracja po urządzeniach przez `MobileDeviceService.findLiveDevices(tenant, afterDeviceId, limit ≤ 1000)` (stronicowanie keyset); `findActiveDevice` wołane tylko dla agentów z `voice_endpoint=MOBILE`
+- [ ] Agent `MOBILE` bez żywego urządzenia: test fallbacku (rozszerza kryterium powyżej)
 
 **Testy:** Jednostkowe resolvera; regresja testów telefonii.
 
@@ -14715,7 +14737,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-350 (→ DB-125 ✅), BE-353
+**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-007, BE-365, BE-399
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14733,6 +14755,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Karencje agentów web (w tym BE-210) bez zmian
 - [ ] Sweeper obecności i aktualizacja `last_seen_at` czytają/zapisują `agent_mobile_device` także bez `TenantContext` (zadanie okresowe, publiczne odświeżanie tokenu): tenant ustawiany z wiersza/właściciela tokenu (`set_config('app.current_tenant_id', ..., true)` w transakcji); inaczej FORCE RLS zwraca 0 wierszy i agent mobilny błędnie wypada na `OFFLINE` (review DB-125, M1). Test integracyjny, rola bez `BYPASSRLS`: „sweeper bez `TenantContext` widzi urządzenia swoich tenantów”
 - [ ] Origin samego API jest na liście `WEBSOCKET_ALLOWED_ORIGINS` w konfiguracji staging i prod (sprawdzone i opisane w dokumentacji wdrożenia); handshake bez `Origin` i z origin API → 101, z obcym → 403 (test integracyjny)
+
+**Przekazane z BE-350 ✅ (2026-12-23):** ścieżki sweepera bez `TenantContext` przekazują `tenantId` jawnie do `MobileDeviceService` (`findLiveDevices`, `touchLastSeen`); nie polegać na `TenantContext`.
 
 **Testy:** Jednostkowe i integracyjne sweepera i routingu ze sterowanym zegarem.
 
@@ -15118,7 +15142,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Infrastructure
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-350, BE-357
+**Zależy od:** BE-350 ✅, BE-357
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-020
 **Epic:** EPIC-36 Mobilna aplikacja agenta

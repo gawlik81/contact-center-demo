@@ -340,11 +340,26 @@ class TenantServiceImpl implements TenantService {
             }
         }
 
+        // BE-351: flaga aplikacji mobilnej - tak samo jak 'agenci AI' tylko SUPER_ADMIN (osobna asercja, bo komunikat
+        // i audyt dotycza innej flagi).
+        boolean mobileAppChanged = false;
+        boolean previousMobileApp = tenant.isMobileAppEnabled();
+        if (request.mobileAppEnabled() != null) {
+            assertSuperAdminForMobileApp(tenantId);
+            if (request.mobileAppEnabled() != previousMobileApp) {
+                tenant.setMobileAppEnabled(request.mobileAppEnabled());
+                mobileAppChanged = true;
+            }
+        }
+
         tenant.setUpdatedAt(Instant.now());
         Tenant saved = tenantRepository.save(tenant);
 
         if (aiAgentsChanged) {
             recordAiAgentsChange(tenantId, previousAiAgents, saved.isAiAgentsEnabled());
+        }
+        if (mobileAppChanged) {
+            recordMobileAppChange(tenantId, previousMobileApp, saved.isMobileAppEnabled());
         }
 
         // Inwaliduj cache metryk admin gdy zmienił się status tenanta
@@ -587,6 +602,40 @@ class TenantServiceImpl implements TenantService {
                     role, TenantContext.getUserIdOrNull(), tenantId);
             throw new AccessDeniedException("Uprawnienie 'agenci AI' może zmieniać wyłącznie SUPER_ADMIN");
         }
+    }
+
+    /** Zmiana flagi aplikacji mobilnej dozwolona wyłącznie dla roli SUPER_ADMIN (BE-351). */
+    private void assertSuperAdminForMobileApp(UUID tenantId) {
+        String role = TenantContext.getUserRole();
+        if (!"SUPER_ADMIN".equals(role)) {
+            log.warn("[TenantService] Odmowa zmiany flagi aplikacji mobilnej: rola={}, user={}, tenant={}",
+                    role, TenantContext.getUserIdOrNull(), tenantId);
+            throw new AccessDeniedException("Flage aplikacji mobilnej moze zmieniac wylacznie SUPER_ADMIN");
+        }
+    }
+
+    /** BE-351: audyt TENANT_MOBILE_APP_CHANGED (stara i nowa wartość flagi, nic więcej), publikowany po commicie. */
+    private void recordMobileAppChange(UUID tenantId, boolean oldValue, boolean newValue) {
+        log.info("[TenantService] Zmiana flagi aplikacji mobilnej: tenant={}, {} -> {}", tenantId, oldValue, newValue);
+        AuditLogEvent event = new AuditLogEvent(
+                TenantContext.getTenantIdOrNull(),
+                TenantContext.getUserIdOrNull(),
+                "TENANT_MOBILE_APP_CHANGED",
+                "TENANT",
+                tenantId,
+                "{\"mobileAppEnabled\":" + oldValue + "}",
+                "{\"mobileAppEnabled\":" + newValue + "}",
+                null,
+                null,
+                Instant.now());
+        publishAfterCommit(() -> {
+            try {
+                auditLogService.publishAuditEvent(event);
+            } catch (RuntimeException e) {
+                log.error("[TenantService] Nie udalo sie opublikowac audytu TENANT_MOBILE_APP_CHANGED: tenant={}, error={}",
+                        tenantId, e.getMessage());
+            }
+        });
     }
 
     /**

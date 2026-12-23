@@ -683,6 +683,81 @@ class TenantServiceTest {
     }
 
     // =========================================================================
+    // BE-351: flaga aplikacji mobilnej (tenant.mobile_app_enabled)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("BE-351: flaga aplikacji mobilnej (mobileAppEnabled)")
+    class MobileAppFlag {
+
+        @BeforeEach
+        void stubTenant() {
+            when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(activeTenant));
+            when(tenantRepository.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
+        }
+
+        private void callerIs(String role) {
+            TenantContext.setUserRole(role);
+            TenantContext.setUserId(USER_ID);
+        }
+
+        @Test
+        @DisplayName("domyslnie wylaczona; odczyt tenanta zwraca pole")
+        void defaultIsFalseAndReadable() {
+            assertThat(Tenant.builder().name("x").build().isMobileAppEnabled()).isFalse();
+            assertThat(TenantResponse.from(activeTenant).mobileAppEnabled()).isFalse();
+        }
+
+        @Test
+        @DisplayName("SUPER_ADMIN wlacza: zapis, odpowiedz, audyt TENANT_MOBILE_APP_CHANGED ze stara i nowa wartoscia")
+        void superAdminEnables() {
+            callerIs("SUPER_ADMIN");
+
+            TenantResponse response = tenantService.updateTenant(TENANT_ID,
+                    new UpdateTenantRequest(null, null, null, null, true));
+
+            assertThat(response.mobileAppEnabled()).isTrue();
+            assertThat(activeTenant.isMobileAppEnabled()).isTrue();
+            org.mockito.ArgumentCaptor<com.contactcenter.domain.audit.AuditLogEvent> audit =
+                    org.mockito.ArgumentCaptor.forClass(com.contactcenter.domain.audit.AuditLogEvent.class);
+            verify(auditLogService).publishAuditEvent(audit.capture());
+            assertThat(audit.getValue().action()).isEqualTo("TENANT_MOBILE_APP_CHANGED");
+            assertThat(audit.getValue().entityId()).isEqualTo(TENANT_ID);
+            assertThat(audit.getValue().oldValue()).isEqualTo("{\"mobileAppEnabled\":false}");
+            assertThat(audit.getValue().newValue()).isEqualTo("{\"mobileAppEnabled\":true}");
+        }
+
+        @Test
+        @DisplayName("ta sama wartosc = brak audytu; null = bez zmiany")
+        void sameValueAndNullAreNoOps() {
+            activeTenant.setMobileAppEnabled(true);
+            callerIs("SUPER_ADMIN");
+
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, true));
+            tenantService.updateTenant(TENANT_ID, new UpdateTenantRequest(null, null, null, null, null));
+
+            assertThat(activeTenant.isMobileAppEnabled()).isTrue();
+            verifyNoInteractions(auditLogService);
+        }
+
+        @Test
+        @DisplayName("ADMIN / SUPERVISOR / brak roli: AccessDenied, flaga bez zmiany, brak audytu")
+        void otherRolesDenied() {
+            for (String role : new String[]{"ADMIN", "SUPERVISOR", "AGENT", null}) {
+                TenantContext.clear();
+                if (role != null) {
+                    callerIs(role);
+                }
+                assertThatThrownBy(() -> tenantService.updateTenant(TENANT_ID,
+                        new UpdateTenantRequest(null, null, null, null, true)))
+                        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            }
+            assertThat(activeTenant.isMobileAppEnabled()).isFalse();
+            verifyNoInteractions(auditLogService);
+        }
+    }
+
+    // =========================================================================
     // BE-320: uprawnienie platformy "agenci AI" (tenant.ai_agents_enabled)
     // =========================================================================
 

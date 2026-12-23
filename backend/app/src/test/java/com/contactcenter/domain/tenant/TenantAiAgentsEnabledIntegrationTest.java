@@ -106,4 +106,23 @@ class TenantAiAgentsEnabledIntegrationTest {
         assertThat(page).filteredOn(t -> t.getId().equals(on)).singleElement().extracting(Tenant::isAiAgentsEnabled)
                 .isEqualTo(true);
     }
+
+    @Test
+    @DisplayName("BE-351: natywne zapytania list hydratuja tez mobileAppEnabled (kolumna V171), zapis przez JPA dziala")
+    void nativeListQueriesHydrateMobileAppFlag() {
+        String marker = "BE351nq" + UUID.randomUUID().toString().substring(0, 8);
+        UUID id = tenantWithFlag(marker, false);
+        seed.update("UPDATE tenant SET mobile_app_enabled = TRUE WHERE tenant_id = ?", id);
+
+        assertThat(repository.findAllByOptionalFilters(marker, null)).singleElement()
+                .extracting(Tenant::isMobileAppEnabled).isEqualTo(true);
+        assertThat(repository.findPageByOptionalFilters(marker, null, PageRequest.of(0, 10)).getContent())
+                .singleElement().extracting(Tenant::isMobileAppEnabled).isEqualTo(true);
+
+        Tenant loaded = repository.findById(id).orElseThrow();
+        loaded.setMobileAppEnabled(false);
+        repository.save(loaded);
+        assertThat(seed.queryForObject("SELECT mobile_app_enabled FROM tenant WHERE tenant_id = ?", Boolean.class, id))
+                .isFalse();
+    }
 }

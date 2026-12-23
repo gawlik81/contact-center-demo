@@ -85,7 +85,7 @@ class TenantControllerAiAgentsMvcTest {
 
     private static TenantResponse response(boolean aiAgentsEnabled) {
         return new TenantResponse(TENANT_ID, "Acme", TenantStatus.ACTIVE, Map.of("timezone", "Europe/Warsaw"),
-                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), aiAgentsEnabled, Instant.now(), Instant.now());
+                new TenantResourceLimitsDto(100, 50, 20, "Europe/Warsaw"), aiAgentsEnabled, false, Instant.now(), Instant.now());
     }
 
     @Test

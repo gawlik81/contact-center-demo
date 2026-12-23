@@ -14459,8 +14459,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** DB-125, BE-347 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Zależy od:** DB-125 ✅ (V171, 2026-12-23), BE-347 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-12; zależność DB spełniona 2026-12-23)
 **Blokuje:** BE-352, BE-353, BE-354, BE-355, BE-358, BE-372
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
@@ -14474,6 +14474,15 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Zmiana klucza JWT (start z nowym odciskiem, BE-385), wygaśnięcie i czyszczenie refresh tokenów: urządzenie przestaje być ważne bez żadnego haka (test na prawdziwej bazie; token Voice → 403, obecność `OFFLINE`, brak celu dzwonienia)
 - [ ] Agent nie może wyrejestrować cudzego urządzenia; inne role i tenant bez flagi dostają 403
 - [ ] Identity zawiera wyłącznie znaki alfanumeryczne i `_`
+- [ ] Odczyt `agent_mobile_device` na ścieżkach bez `TenantContext` (odświeżanie tokenu w publicznym `/api/auth/refresh`, rotacja refresh, `JwtKeyChangeRevocation`, `RefreshTokenCleanupJob`, leniwe sprzątanie): tenant ustawiany z właściciela tokenu/wiersza (`set_config('app.current_tenant_id', ..., true)` w transakcji); inaczej FORCE RLS zwraca 0 wierszy bez błędu i urządzenie wygląda na nieistniejące (review DB-125, M1). Test integracyjny na prawdziwej bazie, rola bez `BYPASSRLS`: „refresh bez `TenantContext` przedłuża TTL i unieważnia urządzenie”
+- [ ] Sonda żywotności rodziny refresh filtruje `user_id = ? AND (session_id = ? OR token_id = ?)` (rodzina sprzed V152 ma `session_id NULL`); `refresh_token` nie ma indeksu po `session_id` — plan zapytania sprawdzony `EXPLAIN` (dopisać indeks migracją tylko jeśli plan tego wymaga; numer ≥ V173)
+- [ ] Zapytania po `auth_session_id` zawierają `revoked_at IS NULL` (tylko wtedy używają częściowego `idx_amd_auth_session`)
+- [ ] Reaktywacja po unieważnieniu robi `UPDATE` tego samego wiersza i zachowuje tę samą identity (bez nowego wiersza)
+- [ ] `assertSameTenant` przed zapisem dla zgodności `user`/`tenant`, plus test niezgodności
+- [ ] Retencja unieważnionych urządzeń (review DB-125, A2): twarde usuwanie wierszy z `revoked_at` starszym niż 90 dni (konfigurowalne; zadanie okresowe po tenantach z `TenantContext`), bo `app_user` jest tylko soft-deleted i `ON DELETE CASCADE` prawie nie zadziała, a `device_model`/`os_version`/`installation_id` to dane quasi-osobowe; test jednostkowy i integracyjny
+- [ ] Zapis `last_seen_at` ograniczony (nie częściej niż raz na 60 s na urządzenie; kolumna zostaje bez indeksu)
+- [ ] Test jednostkowy: każda nazwa `SessionCloseReason` mieści się w `revoke_reason VARCHAR(32)`
+- [ ] Mapowanie JPA encji urządzenia + test ładowania kontekstu potwierdza `ddl-auto: validate` dla `agent_mobile_device`
 
 **Testy:** Integracyjne z izolacją tenantów; jednostkowe generatora identity.
 
@@ -14486,8 +14495,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** DB-126, BE-348
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Zależy od:** DB-126 ✅ (V172, 2026-12-23), BE-348 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-12; zależność DB spełniona 2026-12-23)
 **Blokuje:** BE-352, BE-356, FE-202
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
@@ -14500,6 +14509,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Kryteria akceptacji:**
 - [ ] Operacja jest idempotentna (drugie wywołanie aktualizuje, nie tworzy duplikatu)
 - [ ] Brak sekretów w odpowiedziach, logach i audycie
+- [ ] Zmiana poświadczeń konta Twilio tenanta (Account SID / klucze) czyści `push_credential_sid_fcm` i `push_credentials_provisioned_at` w tej samej transakcji (CHECK z V172 wymusza tylko „oba albo żadne”, więc nie wykryje nieaktualnego SID-u po zmianie konta); test: zmiana konta → status „brak”, ponowny provisioning zapisuje nową parę
 - [ ] Tenant bez poświadczeń: czytelny kod błędu `PUSH_NOT_CONFIGURED` dla aplikacji
 - [ ] Zmiana konta Twilio tenanta unieważnia stare SID-y
 
@@ -14564,7 +14574,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** BE-350
+**Zależy od:** BE-350 (→ DB-125 ✅)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-006
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14579,6 +14589,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Sesja mobilna wygasa po 30 dniach bezczynności (konfiguracja), web bez zmian
 - [ ] Nieudane próby jednego konta nie blokują innych kont z tego samego IP przed limitem globalnym
 - [ ] Brute force jednego konta nadal jest blokowany
+- [ ] Wiązanie rodziny refresh z urządzeniem (`createRefreshToken` po `sid`) czyta `agent_mobile_device` także na ścieżce bez `TenantContext` (publiczny `/api/auth/refresh`): tenant z właściciela tokenu, `set_config('app.current_tenant_id', ..., true)` w transakcji; inaczej FORCE RLS zwraca 0 wierszy i TTL cicho zostaje 7-dniowy (review DB-125, M1). Test integracyjny, rola bez `BYPASSRLS`: „refresh bez `TenantContext` przedłuża TTL” (to ten ticket jest właścicielem logiki TTL; warunek wspólny z BE-350)
 
 **Testy:** Jednostkowe limitera; integracyjne TTL przy rotacji.
 
@@ -14591,7 +14602,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Refactor
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-350, BE-353
+**Zależy od:** BE-350 (→ DB-125 ✅), BE-353
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-356, BE-362
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14604,6 +14615,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Grep po `client:` / `agent-` w adapterze i w `TwilioVoiceController` (identity web) nie znajduje budowania poza resolverem
 - [ ] Parsowanie obu formatów zwraca ten sam `userId`
 - [ ] Testy adaptera dla WEB przechodzą bez zmian asercji
+- [ ] Parsowanie `userId` z identity `MOBILE` (`agent_<userId bez myślników>_<8 znaków instalacji>`, format ADR-18 wymuszany CHECK-iem `^[A-Za-z0-9_]{1,121}$` w `agent_mobile_device.voice_identity`; odtworzenie UUID z 32 znaków hex); nieprawidłowy format → jawny błąd, nie wyjątek z `UUID.fromString`
+- [ ] Agent z `voice_endpoint=MOBILE` bez żywego urządzenia (unieważnione/wygasłe): zdefiniowany fallback (adres `WEB` albo brak celu dzwonienia, zgodnie z BE-350/BE-358) i test
 
 **Testy:** Jednostkowe resolvera; regresja testów telefonii.
 
@@ -14676,7 +14689,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-350, BE-353
+**Zależy od:** BE-350 (→ DB-125 ✅), BE-353
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-007, BE-365, BE-399
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14692,6 +14705,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Uśpiona aplikacja nie przełącza agenta na `OFFLINE` przed limitem; po limicie przełącza
 - [ ] Kontakty EMAIL/SOCIAL nie są przydzielane agentowi `MOBILE`
 - [ ] Karencje agentów web (w tym BE-210) bez zmian
+- [ ] Sweeper obecności i aktualizacja `last_seen_at` czytają/zapisują `agent_mobile_device` także bez `TenantContext` (zadanie okresowe, publiczne odświeżanie tokenu): tenant ustawiany z wiersza/właściciela tokenu (`set_config('app.current_tenant_id', ..., true)` w transakcji); inaczej FORCE RLS zwraca 0 wierszy i agent mobilny błędnie wypada na `OFFLINE` (review DB-125, M1). Test integracyjny, rola bez `BYPASSRLS`: „sweeper bez `TenantContext` widzi urządzenia swoich tenantów”
 - [ ] Origin samego API jest na liście `WEBSOCKET_ALLOWED_ORIGINS` w konfiguracji staging i prod (sprawdzone i opisane w dokumentacji wdrożenia); handshake bez `Origin` i z origin API → 101, z obcym → 403 (test integracyjny)
 
 **Testy:** Jednostkowe i integracyjne sweepera i routingu ze sterowanym zegarem.
@@ -15046,7 +15060,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 ---
 
 **Realizacja (2026-12-22):** wspólny mechanizm `domain.idempotency` (`IdempotencyService`, `IdempotencyKeyRepository`, `IdempotencyKeyPurgeJob`) i tabela **`idempotency_key`** (migracja **V169**, bez osobnego ticketu DB, jak V158-V160; klucz główny `(tenant_id, user_id, operation, idempotency_key)`, `request_hash` SHA-256, `state` `IN_PROGRESS`/`COMPLETED`/`OUTCOME_UNKNOWN`, `response_ref` jsonb z samymi id, `expires_at`; RLS ENABLE+FORCE z `NULLIF(current_setting(...), '')::uuid`, FK do `tenant` i `app_user` z CASCADE). Rezerwacja to `INSERT ... ON CONFLICT` w osobnej transakcji (REQUIRES_NEW) PRZED wysyłką, więc równoległe żądania na dowolnych instancjach nie wyślą dwóch e-maili (bez blokad w pamięci); przegrany czeka do `idempotency.in-progress-wait` (5 s) na wynik pierwszego. `EmailController#sendOutboundEmail` przyjmuje opcjonalny nagłówek `Idempotency-Key` (1-255 znaków ASCII bez spacji, inaczej 422); bez nagłówka ścieżka jest dokładnie dotychczasowa. **Kody odpowiedzi:** powtórka = 200 z tym samym ciałem + `Idempotent-Replayed: true` (wynik odtworzony po `messageId`+`messageAt`); wszystkie odmowy to **409** z polem `code`: `KEY_REUSED_WITH_DIFFERENT_REQUEST` (inna treść), `REQUEST_IN_PROGRESS`, `OUTCOME_UNKNOWN`, `RESULT_UNAVAILABLE`. **Nieznany wynik:** błąd po możliwej wysyłce (np. błąd/timeout SMTP po przekazaniu danych, błąd zapisu po wysyłce) oraz `IN_PROGRESS` starsze niż `idempotency.stale-after` (5 min, instancja padła) zostawiają klucz w `OUTCOME_UNKNOWN`: ponowienie dostaje 409 `OUTCOME_UNKNOWN` i NIE wysyła (409, nie 5xx: to stan zasobu zależny od poprzedniej próby, klient ma sprawdzić wysłane i użyć nowego klucza). Błąd, po którym wiadomość na pewno nie wyszła (`EmailSendFailures#certainlyNotSent`: walidacja/404/403 załącznika, brak konta SMTP, brak możliwości odszyfrowania hasła, odmowa logowania SMTP, brak połączenia), zwalnia klucz. **TTL i sprzątanie:** `idempotency.ttl` 24 h; wygasły klucz jest od razu wolny, nocny `IdempotencyKeyPurgeJob` (03:15 UTC, ShedLock, pętla per aktywny tenant z `TenantContext`) usuwa wiersze. Testy: `IdempotencyServiceIntegrationTest` (13, real DB pod rolą bez BYPASSRLS: kolejno, 4 wątki równolegle, inna treść, inny agent/tenant, zwolnienie klucza, nieznany wynik, stale IN_PROGRESS, wygasły, RLS, purge), `EmailOutboundIdempotencyIntegrationTest` (8, prawdziwy kontroler + `EmailSendServiceImpl` + baza, tylko SMTP podstawiony), `EmailOutboundIdempotencyMvcTest` (4). **Poprawki po code review (2026-12-22):** (1) faza zamiast typu: każdy błąd PO przyjęciu wiadomości przez SMTP (zapis wiersza, `publishSent`) jest opakowany w `EmailPostSendFailureException`, a `EmailSendFailures#certainlyNotSent` zwraca dla niego `false` niezależnie od typu przyczyny (404/422/403 po wysyłce nie zwalniają klucza); test na wszystkich trzech typach. (2) odcisk żądania to kanoniczna, jawna lista pól (`RequestFingerprint`, wersja `email-outbound/1`, długość+bajty, `null` różny od `""`, brak listy = pusta lista, kolejność załączników), niezależna od Jacksona i DTO; test złotego skrótu. (4) odrzucenie wszystkich odbiorców przez serwer (`SendFailedException` bez przyjętych adresów, np. 5xx RCPT) zwalnia klucz; `IdempotencyService` ma kontrolę terminu przy powtórnej rezerwacji. **Kontrakt dla MOB-017:** odtworzona odpowiedź jest czytana z bazy, więc `contactId` może być już ustawiony (pierwsza odpowiedź go nie miała); klucz w `OUTCOME_UNKNOWN` wygasa po TTL 24 h i potem ten sam klucz wyśle ponownie; `idempotency.stale-after` musi być większe niż najdłuższa wysyłka SMTP; V169 świadomie bez `is_deleted`, `updated_at` ustawiany jawnie w kodzie (brak triggera, napędza kontrolę stale).
-**Zamknięcie (2026-12-22):** commity `9fc42b83` (BE-391), `dfaab2d9` (BE-392), `65e87b6c` (poprawki z code review); `mvn verify` 6402 testy, 0 błędów; code review APPROVE, poprawki wprowadzone; migracja V169 (`idempotency_key`); V168 zostaje zarezerwowana pod DB-129.
+**Zamknięcie (2026-12-22):** commity `9fc42b83` (BE-391), `dfaab2d9` (BE-392), `65e87b6c` (poprawki z code review); `mvn verify` 6402 testy, 0 błędów; code review APPROVE, poprawki wprowadzone; migracja V169 (`idempotency_key`); V168 zostaje zarezerwowana pod DB-129 (rezerwacja wycofana 2026-12-23: prod ma `out-of-order: false`, DB-129 dostaje pierwszy wolny numer ≥ V173).
 **Otwarte:** wysyłka SMTP nie ma ustawionych timeoutów (`mail.smtp.connectiontimeout/timeout/writetimeout`), więc zawieszone połączenie trzyma żądanie w nieskończoność; poza zakresem BE-391, **założony BE-401** (decyzja właściciela 2026-12-22, Should Have, przed MOB-017).
 
 ### BE-371 – Minimalna wersja aplikacji: `GET /api/public/mobile/config`

@@ -48,12 +48,12 @@ Legenda: ✅ ukończone · 🔧 w toku · ⬜ nie rozpoczęte · 🚫 N/A (zamkn
 | EPIC-32 | UX i dostępność stanowiska agenta (tylko tickety DB) | 4 | 0 | 2 | 0 | 6 | 🔧 W toku (DB-089, DB-096, DB-097, DB-099 ✅; DB-088 i DB-098 ⬜ backlog, bramkowane wolumenem; DB-088 częściowo pokryty przez V148) |
 | EPIC-33 | Skalowanie poziome i pojemność platformy (tylko tickety DB) | 5 | 0 | 6 | 0 | 11 | 🔧 W toku (poprawka po turze 83, BE-272 (2026-12-05): nowy DB-107 ⬜ — indeks wyrażeniowy `(tenant_id, (channel_metadata->>'sip_call_id'))` na `contact` pod `findContactIdByCallSid`, bramkowany wolumenem; następny wolny DB-108; wcześniej poprawka po turze 83, BE-265 (2026-12-03): nowy DB-106 ⬜ — indeks `scheduled_callback (tenant_id, campaign_contact_record_id)` pod `EXISTS` reguły BE-265, bramkowany wolumenem, migracja V155 w chwili realizacji; poprzednio poprawka po turze 83, BE-237 (2026-12-03): DB-105 ✅ — V154 `chk_scheduled_callback_status` z `FAILED`, razem z BE-237 ✅, numer nadany i zamknięty w tej samej turze; DB-101 NIEPOTRZEBNY dla BE-237 (nie zamknięty); DB-103 ✅ — V153 `degraded_reason` pod BE-245/BE-246, numer nadany i zamknięty w turze 83; DB-104 ⬜ — zaostrzenie CHECK po wdrożeniu na wszystkie instancje; DB-090 ✅ P0, DB-100 ✅ P0 — V151 pod BE-173, numer nadany i zamknięty w turze 78; DB-102 ✅ — V152 pod BE-249, numer nadany i zamknięty w turze 82; DB-091 P1, DB-092/DB-093 P2 ⬜) |
 | EPIC-35 | Konfiguracja voicebota per tenant (tylko tickety DB) | 2 | 0 | 0 | 0 | 2 | ✅ Zakończony (DB-108 → V156, DB-109 → V157) |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety DB) | 0 | 0 | 4 | 0 | 4 | ⬜ Nie rozpoczęty |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety DB) | 2 | 0 | 2 | 0 | 4 | 🔧 W toku (DB-125 → V171, DB-126 → V172 ✅ 2026-12-23; DB-127, DB-128 ⬜) |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36) | 1 | 0 | 0 | 0 | 1 | ✅ Zakończony (DB-124 → V161) |
 | Bez epiku | Bez epiku (tematy poza numerowanymi epikami; DB-130 ✅ 2026-12-22) | 24 | 0 | 0 | 0 | 24 | ✅ Zakończony |
-| **RAZEM** | | **97** | **0** | **15** | **3** | **115** | |
+| **RAZEM** | | **99** | **0** | **13** | **3** | **115** | |
 
-Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) ma dwa tickety DB: DB-088 (założony 2026-10-31 z BE-157 — indeks częściowy pod `findActiveContactsForAgent`, ⬜ backlog bramkowany wolumenem) i DB-089 (2026-11-04, ✅ — kolumna `app_user.status_changed_at` pod BE-153; migracja V144); następny wolny: DB-090. BE-155 (tura 2026-10-28) zakończony BEZ migracji. EPIC-33 (skalowanie poziome, założony 2026-11-04, tura 67) ma cztery tickety DB: DB-090 (P0, tabela `shedlock`), DB-091 (P1), DB-092 i DB-093 (P2); DB-094 i DB-095 (tura 68, 2026-11-04, bugfix `fix/email-thread-preview-eml`, bez epiku, oba ✅ — V145 `email_message.eml_s3_key` i V146 funkcje RODO); następny wolny: DB-096. Tura 73 (2026-11-07): nowy DB-098 (EPIC-32 jako backlog, domena ETL/DW z EPIC-10 — indeksy wyrażeniowe `COALESCE(updated_at, created_at)` pod CDC/lag ETL; wynik CR BE-212, ⬜, bramkowany wolumenem); następny wolny: DB-099. Tura 74 (2026-11-08): bez nowych ticketów DB; DB-098 podniesiony do Should Have (zależność od BE-213 ✅ — każdy batch CDC to osobny skan z top-N sortem); następny wolny: DB-099. Tura 77 (2026-11-13): DB-090 ✅ (V149) i nowy DB-099 ✅ (V150, EPIC-32 jako backlog). Tura 78 (2026-11-14): nowy DB-100 ✅ (EPIC-33; V151 `campaign_contact.dialing_agent_id` + dwa indeksy częściowe, pod BE-173 ✅; numer nadany i zamknięty w tej samej turze); następny wolny: DB-101. Tura 82 (2026-11-26): nowy DB-102 ✅ (EPIC-33; V152 `refresh_token.session_id` pod BE-249 ✅; numer nadany i zamknięty w tej samej turze; DB-101 NIE został użyty — zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253/BE-237, które odwołują się do „DB-101 (do nadania)”); następny wolny: DB-103 (V153 wolna; DB-101 nadal do nadania przy pierwszej potrzebie migracji). Tura 83 (2026-11-28): nowy DB-103 ✅ (EPIC-33; V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅; numer nadany i zamknięty w tej samej turze) i nowy DB-104 ⬜ (zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje; zależy od DB-103 ✅); DB-101 nadal niewykorzystany (warunkowo dla BE-247/BE-251/BE-253/BE-237); następny wolny: DB-105 (V154 wolna). Poprawka po turze 83, BE-237 (2026-12-03): nowy DB-105 ✅ (EPIC-33; V154 `scheduled_callback_failed_status` — DROP + ADD `chk_scheduled_callback_status` z `FAILED`, `SET LOCAL lock_timeout = '10s'`; zrealizowany razem z BE-237 ✅; numer nadany i zamknięty w tej samej turze); DB-101 okazał się NIEPOTRZEBNY dla BE-237 (rezerwacja agenta przy callbacku zrealizowana predykatem na istniejącym `scheduled_callback.updated_at`, bez nowej tabeli/kolumny) — nie jest zamykany, zostaje do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253); DB-104 przesunięty na kolejną wolną migrację (V155); następny wolny: DB-106 (V155 wolna). EPIC-35 (2026-12-09, konfiguracja voicebota per tenant): nowe DB-108 ⬜ (`tenant.ai_agents_enabled`) i DB-109 ⬜ (tabela `tenant_voicebot_config`); V155 jest już zajęta przez `social_integration_webhook_secrets`, więc numery migracji nadać w dniu realizacji (najbliższa wolna po V155; DB-104/DB-106/DB-107 też planują migracje); następny wolny: DB-110. Dopisek (2026-12-14): migracje V158, V159 (BE-345) i V160 (BE-346) w ramach EPIC-35 wprowadzone w ticketach BE bez osobnych ticketów DB; następny wolny numer ticketu nadal DB-110. Dopisek (2026-12-22): migracja V169 (BE-391, tabela `idempotency_key`) wprowadzona w tickecie BE bez osobnego ticketu DB; V168 pozostaje zarezerwowana pod DB-129.
+Uwagi do statusów epików: EPIC-30 – zamknięty warunkowo wg PROGRESS.md (DB-069 odłożony z wyzwalaczem wolumenowym; pozostałe zrealizowane lub N/A); EPIC-31 – osobny epik wydzielony z EPIC-30, wstrzymany (DB-083 `⬜`). EPIC-17, EPIC-18, EPIC-24 nie mają ticketów DB. EPIC-32 (UX agenta) ma dwa tickety DB: DB-088 (założony 2026-10-31 z BE-157 — indeks częściowy pod `findActiveContactsForAgent`, ⬜ backlog bramkowany wolumenem) i DB-089 (2026-11-04, ✅ — kolumna `app_user.status_changed_at` pod BE-153; migracja V144); następny wolny: DB-090. BE-155 (tura 2026-10-28) zakończony BEZ migracji. EPIC-33 (skalowanie poziome, założony 2026-11-04, tura 67) ma cztery tickety DB: DB-090 (P0, tabela `shedlock`), DB-091 (P1), DB-092 i DB-093 (P2); DB-094 i DB-095 (tura 68, 2026-11-04, bugfix `fix/email-thread-preview-eml`, bez epiku, oba ✅ — V145 `email_message.eml_s3_key` i V146 funkcje RODO); następny wolny: DB-096. Tura 73 (2026-11-07): nowy DB-098 (EPIC-32 jako backlog, domena ETL/DW z EPIC-10 — indeksy wyrażeniowe `COALESCE(updated_at, created_at)` pod CDC/lag ETL; wynik CR BE-212, ⬜, bramkowany wolumenem); następny wolny: DB-099. Tura 74 (2026-11-08): bez nowych ticketów DB; DB-098 podniesiony do Should Have (zależność od BE-213 ✅ — każdy batch CDC to osobny skan z top-N sortem); następny wolny: DB-099. Tura 77 (2026-11-13): DB-090 ✅ (V149) i nowy DB-099 ✅ (V150, EPIC-32 jako backlog). Tura 78 (2026-11-14): nowy DB-100 ✅ (EPIC-33; V151 `campaign_contact.dialing_agent_id` + dwa indeksy częściowe, pod BE-173 ✅; numer nadany i zamknięty w tej samej turze); następny wolny: DB-101. Tura 82 (2026-11-26): nowy DB-102 ✅ (EPIC-33; V152 `refresh_token.session_id` pod BE-249 ✅; numer nadany i zamknięty w tej samej turze; DB-101 NIE został użyty — zarezerwowany warunkowo dla BE-246/BE-247/BE-251/BE-253/BE-237, które odwołują się do „DB-101 (do nadania)”); następny wolny: DB-103 (V153 wolna; DB-101 nadal do nadania przy pierwszej potrzebie migracji). Tura 83 (2026-11-28): nowy DB-103 ✅ (EPIC-33; V153 `tenant_plugin_installation.degraded_reason` pod BE-245 ✅/BE-246 ✅; numer nadany i zamknięty w tej samej turze) i nowy DB-104 ⬜ (zaostrzenie CHECK `degraded_reason` po wdrożeniu nowego kodu na wszystkie instancje; zależy od DB-103 ✅); DB-101 nadal niewykorzystany (warunkowo dla BE-247/BE-251/BE-253/BE-237); następny wolny: DB-105 (V154 wolna). Poprawka po turze 83, BE-237 (2026-12-03): nowy DB-105 ✅ (EPIC-33; V154 `scheduled_callback_failed_status` — DROP + ADD `chk_scheduled_callback_status` z `FAILED`, `SET LOCAL lock_timeout = '10s'`; zrealizowany razem z BE-237 ✅; numer nadany i zamknięty w tej samej turze); DB-101 okazał się NIEPOTRZEBNY dla BE-237 (rezerwacja agenta przy callbacku zrealizowana predykatem na istniejącym `scheduled_callback.updated_at`, bez nowej tabeli/kolumny) — nie jest zamykany, zostaje do nadania przy pierwszej realnej potrzebie (BE-247/BE-251/BE-253); DB-104 przesunięty na kolejną wolną migrację (V155); następny wolny: DB-106 (V155 wolna). EPIC-35 (2026-12-09, konfiguracja voicebota per tenant): nowe DB-108 ⬜ (`tenant.ai_agents_enabled`) i DB-109 ⬜ (tabela `tenant_voicebot_config`); V155 jest już zajęta przez `social_integration_webhook_secrets`, więc numery migracji nadać w dniu realizacji (najbliższa wolna po V155; DB-104/DB-106/DB-107 też planują migracje); następny wolny: DB-110. Dopisek (2026-12-14): migracje V158, V159 (BE-345) i V160 (BE-346) w ramach EPIC-35 wprowadzone w ticketach BE bez osobnych ticketów DB; następny wolny numer ticketu nadal DB-110. Dopisek (2026-12-22): migracja V169 (BE-391, tabela `idempotency_key`) wprowadzona w tickecie BE bez osobnego ticketu DB; V168 pozostaje zarezerwowana pod DB-129. Dopisek (2026-12-23): rezerwacja V168 wycofana (prod ma `out-of-order: false`); DB-125 → V171, DB-126 → V172, DB-129 dostaje pierwszy wolny numer ≥ V173.
 
 ### Otwarte tickety (⬜ / 🔧) wg EPIC
 
@@ -4351,7 +4351,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app) (wydzielony z EPIC-30 w turze 40, decyzja właściciela 2026-10-17; numery ticketów zachowane) [wcześniej: EPIC-30 Retencja wiadomości, domknięcie harmonogramów i partycjonowanie tabel wiadomości (mianownik EPIC-30 55 → 58 razem z BE-149 i BE-150)]
 **Wykonawca:** `db-schema-architect` (+ `test-suite-expert` dla testów pod rolą; sekrety i tworzenie ról z hasłami: właściciel/DevOps)
 
-**Dopisek (2026-12-21, BE-387 ✅):** migracja `V167__rls_policies_nullif_empty_tenant_guc.sql` (BE-387) jest zastosowana w repozytorium — numery migracji tego ticketu liczyć od V168 (V168 zarezerwowana pod DB-129; sprawdzić tuż przed startem). V167 odtworzyła polityki `app_user` i `audit_log` z `NULLIF`; pozostałe tabele z RLS → DB-129. Wniosek dla pkt 3(i) tenants-by-email: tabela `app_user` ma FORCE RLS, więc funkcja definera musi mieć właściciela z `BYPASSRLS` (bez zmian względem pkt 1a). Wariant „rola aplikacji = właściciel tabel” (F7) — zob. dopisek w BE-148.
+**Dopisek (2026-12-21, BE-387 ✅):** migracja `V167__rls_policies_nullif_empty_tenant_guc.sql` (BE-387) jest zastosowana w repozytorium — numer migracji tego ticketu: pierwszy wolny numer w dniu realizacji (≥ V173; sprawdzić tuż przed startem żywą bazę i wszystkie gałęzie). **Korekta 2026-12-23 (code review DB-125/DB-126, A4):** V168 NIE jest już zarezerwowana — prod ma Flyway `out-of-order: false` (`application-prod.yml`), więc V168 dodana po zastosowanych V169–V172 nie przeszłaby walidacji i zablokowałaby start aplikacji. V167 odtworzyła polityki `app_user` i `audit_log` z `NULLIF`; pozostałe tabele z RLS → DB-129. Wniosek dla pkt 3(i) tenants-by-email: tabela `app_user` ma FORCE RLS, więc funkcja definera musi mieć właściciela z `BYPASSRLS` (bez zmian względem pkt 1a). Wariant „rola aplikacji = właściciel tabel” (F7) — zob. dopisek w BE-148.
 
 **Kontekst:** decyzja (a) właściciela, wariant MIESZANY (zob. BE-148, sekcja „TURA 34”). Podstawa faktów: `DESIGN-be148-wp1-analiza-db.md` (nie edytować). Numery migracji: KOLEJNE WOLNE po ostatnim zastosowanym/istniejącym pliku (stan zweryfikowany 2026-10-11: `select max(version::int) from flyway_schema_history` = 135 i ostatni plik w `backend/src/main/resources/db/migration` = V135) — numer sprawdzić ponownie tuż przed startem (żywa baza i wszystkie gałęzie), nie wpisywać na sztywno. Baza produkcyjna = własny PostgreSQL, `ccapp` = bootstrap-superuser (decyzja (c)); `ccapp` zostaje rolą migracyjną/właścicielem, BEZ `REASSIGN OWNED`.
 
@@ -4389,7 +4389,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Typ:** Bezpieczeństwo / migracja (DB)
 **Priorytet:** Should Have — staje się Must Have, jeśli prod działa na roli bez `BYPASSRLS` (decyzja otwarta 2026-12-21)
 **Złożoność:** M
-**Zależy od:** BE-387 ✅ (wzorzec V167)
+**Zależy od:** BE-387 ✅ (wzorzec V167); kolejność numerów migracji: po V171/V172 (DB-125 ✅, DB-126 ✅)
 **Status:** ⬜ Nie rozpoczęte (założony 2026-12-21; następstwo BE-387 ✅, propozycja F10 z `documentation/tech/BE-387-diagnosis.md` §7)
 **Blokuje:** brak formalnie; warunek procesowy dla BE-148 (przejście produkcji na rolę bez `BYPASSRLS`) i dla testów BE-149/BE-150/BE-397 pod rolą ograniczoną
 **Epic:** EPIC-31 Hardening RLS – rola aplikacji bez BYPASSRLS (cc_app)
@@ -4397,7 +4397,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 **Kontekst:** V167 (BE-387) odtworzyła tylko polityki `app_user` (V123) i `audit_log` (V012/V122). Pozostałe tabele z RLS (V012 i dalsze: `customer`, `contact`, `campaign`, `queue`, … ) mają nadal `current_setting('app.current_tenant_id', TRUE)::uuid` bez `NULLIF`. Po zatwierdzonej transakcji, która ustawiła GUC lokalnie, połączenie z puli zachowuje wartość `''`; pod rolą bez `BYPASSRLS` każde zapytanie do takiej tabeli kończy się wtedy `22P02` zamiast „0 wierszy”. Na superuserze i roli z `BYPASSRLS` polityka nie jest wyliczana, więc błąd jest dziś niewidoczny.
 
-**Opis:** Generyczna migracja (kolejny wolny numer po V167, domyślnie V168; sprawdzić tuż przed startem — żywa baza i wszystkie gałęzie) odtwarzająca polityki z `NULLIF(current_setting('app.current_tenant_id', TRUE), '')::uuid`, semantyką poza tym identyczną (`cmd`, `USING`, `WITH CHECK`, `FORCE ROW LEVEL SECURITY`).
+**Opis:** Generyczna migracja (numer: pierwszy wolny w dniu realizacji, ≥ V173 — NIE V168: prod ma `out-of-order: false`, a V169–V172 są już zajęte; sprawdzić tuż przed startem — żywa baza i wszystkie gałęzie) odtwarzająca polityki z `NULLIF(current_setting('app.current_tenant_id', TRUE), '')::uuid`, semantyką poza tym identyczną (`cmd`, `USING`, `WITH CHECK`, `FORCE ROW LEVEL SECURITY`).
 
 **Zakres:**
 - Inwentarz polityk z `pg_policies` wymagających zmiany (wyrażenie `qual`/`with_check` zawiera `current_setting('app.current_tenant_id'` bez `NULLIF`), w tym tabele partycjonowane (polityki na rodzicu; partycje bez własnych polityk — DB-080).
@@ -5073,7 +5073,7 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety DB)
 
-**Ukończone 0/4** — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅ V161, BE-347 ✅, FE-200 ✅) są w sekcji „Bez epiku”.
+**Ukończone 2/4** (DB-125, DB-126 ✅ 2026-12-23; DB-127, DB-128 ⬜) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅ V161, BE-347 ✅, FE-200 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone: DB-125 (bez `push_environment`), DB-126 (tylko FCM); żaden ticket DB nie odłożony w całości.
 
@@ -5085,8 +5085,8 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-003 ✅ (warunkowo, 2026-12-23)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-350
+**Status:** ✅ 2026-12-23 (założony 2026-12-12; migracja V171)
+**Blokuje:** BE-350 (DB-125 ✅)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `db-schema-architect`
@@ -5094,14 +5094,21 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Opis:** Wg §5 planu. Tabela `agent_mobile_device` (RLS ENABLE+FORCE, `USING` i `WITH CHECK` na `app.current_tenant_id`, wzór V157), częściowy unikat `(tenant_id, user_id) WHERE revoked_at IS NULL`, unikat `(tenant_id, installation_id, user_id)`. `app_user.voice_endpoint` (`WEB` domyślnie, CHECK) i `voice_endpoint_changed_at`. Dodatkowo (brak w §5, wymagane przez mitygację R36-02 „flaga per tenant”): `tenant.mobile_app_enabled BOOLEAN NOT NULL DEFAULT FALSE`. Tabela nie przechowuje tokenów push. `platform` NOT NULL z CHECK `('ANDROID')` (iOS doda osobna migracja, plan §18); **bez** kolumny `push_environment` (potrzebna tylko dla APNs sandbox/produkcja). Ważność urządzenia wynika z żywej rodziny refresh (ADR-18, BE-350): `auth_session_id` łączy się z `refresh_token.session_id`, a wiersze sprzed V152 mają `session_id NULL` (rodzina = `token_id`, `COALESCE(session_id, token_id)`); `refresh_token` jest tabelą globalną bez RLS. Numer migracji: ostatnia V166 (2026-12-20), nadać w dniu realizacji.
 
 **Kryteria akceptacji:**
-- [ ] Test RLS rolą bez `BYPASSRLS`: brak dostępu między tenantami i bez GUC
-- [ ] Drugie aktywne urządzenie tego samego użytkownika narusza unikat
-- [ ] Istniejący użytkownicy mają `WEB`, tenanci `mobile_app_enabled=FALSE`
-- [ ] Tabela ujęta w `RlsValidationService`
+- [x] Test RLS rolą bez `BYPASSRLS`: brak dostępu między tenantami i bez GUC
+- [x] Drugie aktywne urządzenie tego samego użytkownika narusza unikat
+- [x] Istniejący użytkownicy mają `WEB`, tenanci `mobile_app_enabled=FALSE`
+- [x] Tabela ujęta w `RlsValidationService`
 
 **Testy:** Testy migracji i RLS (Testcontainers).
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Notatka z realizacji (2026-12-23):** commity `db62c948` (DB-125 i DB-126 w jednej serii), `e2d5b1f0` (poprawki z code review). Migracja `V171__create_agent_mobile_device.sql`: tabela `agent_mobile_device` (RLS ENABLE+FORCE, `USING` i `WITH CHECK` na `app.current_tenant_id`, GRANT jak V158), częściowy unikat `(tenant_id, user_id) WHERE revoked_at IS NULL`, unikat `(tenant_id, installation_id, user_id)`, indeks `idx_amd_auth_session`; `app_user.voice_endpoint VARCHAR(16) NOT NULL DEFAULT 'WEB'` z CHECK `WEB/MOBILE` i `voice_endpoint_changed_at`; `tenant.mobile_app_enabled BOOLEAN NOT NULL DEFAULT FALSE`.
+- Poprawki po code review (APPROVE, V171 4/5): CHECK-i inline (bez osobnych `ALTER TABLE ... ADD CONSTRAINT`, żeby nie brać zbędnych blokad), `voice_identity` z CHECK `^[A-Za-z0-9_]{1,121}$` zgodnym z formatem ADR-18 `agent_<userId bez myślników>_<8 znaków instalacji>`, testy definicji indeksów (`pg_indexes`/`pg_get_indexdef`, w tym `idx_amd_auth_session`).
+- Decyzje: (1) brak kolumn z tokenem push — SDK rejestruje token bezpośrednio w Twilio (plan §5); (2) brak encji JPA w tym tickecie — mapowanie w BE-350, BE-351, BE-353; (3) `auth_session_id` bez FK (`refresh_token` jest tabelą globalną, a część wierszy ma `session_id NULL`); (4) `RlsValidationService` wybiera tabele z katalogu, więc nowa tabela jest ujęta bez zmian w kodzie; (5) świadome odstępstwo od niezmiennika „każda tabela ma `is_deleted`, `created_at`, `updated_at`” (`registered_at` zastępuje `created_at`, unieważnienie to `revoked_at`).
+- Test: `Db125Db126MobileDeviceMigrationsTest` (14 testów, wspólny z DB-126): RLS rolą bez `BYPASSRLS`, unikaty, CHECK-i, wartości domyślne istniejących użytkowników i tenantów, kaskada z `app_user`, definicje indeksów. Pełne `mvn verify -pl app`: zielone, 0 błędów (surefire XML łącznie 6449 testów, 2 pominięte).
+- **Ustalenia z code review przeniesione do BE-350/BE-354/BE-358** (nie są częścią DB-125): (M1) ścieżki odświeżania sesji i sprzątania czytają `agent_mobile_device` bez `TenantContext`, a przy FORCE RLS dostają 0 wierszy bez błędu; (A2) brak reguły retencji unieważnionych wierszy (`device_model`, `os_version`, `installation_id` to dane quasi-osobowe, a `app_user` jest tylko soft-deleted, więc `ON DELETE CASCADE` prawie nie działa); (indeks) `refresh_token` nie ma indeksu po `session_id`. (A4) numer V168 dla DB-129 wycofany — patrz DB-129.
+**Zależności po realizacji:** `Zależy od` MOB-003 ✅ (warunkowo); `Blokuje` BE-350 (jego zależność DB-125 ✅ spełniona).
 
 ---
 
@@ -5111,8 +5118,8 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** MOB-003 ✅ (warunkowo, 2026-12-23)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** BE-351
+**Status:** ✅ 2026-12-23 (założony 2026-12-12; migracja V172)
+**Blokuje:** BE-351 (DB-126 ✅)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `db-schema-architect`
@@ -5120,12 +5127,15 @@ Skutki (DB-060 F1): (1) `anonymize_customer` (V013) ustawia `customer.is_deleted
 **Opis:** Kolumny `push_credential_sid_fcm`, `push_credentials_provisioned_at` (nullable). Kolumny APN (`push_credential_sid_apn`, `push_credential_sid_apn_sandbox`) odłożone razem z iOS (plan §18). Sekrety wydawcy (certyfikat VoIP, JSON FCM) nie trafiają do bazy.
 
 **Kryteria akceptacji:**
-- [ ] Nowy plik Flyway; `ddl-auto: validate` przechodzi
-- [ ] Istniejące konfiguracje Twilio bez zmian (NULL)
+- [x] Nowy plik Flyway; `ddl-auto: validate` przechodzi
+- [x] Istniejące konfiguracje Twilio bez zmian (NULL)
 
 **Testy:** Test migracji.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+**Notatka z realizacji (2026-12-23):** migracja `V172__tenant_twilio_config_push_credential_fcm.sql` (commit `7c8c697b`, poprawki `e2d5b1f0`): kolumny `push_credential_sid_fcm` i `push_credentials_provisioned_at` (nullable), CHECK „para” — oba pola wypełnione albo oba NULL (dodany po code review; APPROVE, V172 4,5/5). Istniejące konfiguracje bez zmian (NULL). Sekrety wydawcy nie trafiają do bazy. Test: `Db125Db126MobileDeviceMigrationsTest` (wspólny z DB-125). Uwaga dla BE-351: CHECK pilnuje tylko „oba albo żadne”, więc zmiana poświadczeń konta Twilio tenanta musi czyścić SID FCM i `provisioned_at` w tej samej transakcji (dopisane do kryteriów BE-351).
+**Zależności po realizacji:** `Zależy od` MOB-003 ✅ (warunkowo); `Blokuje` BE-351 (jego zależność DB-126 ✅ spełniona).
 
 ---
 
@@ -5810,14 +5820,14 @@ Rodzic `contact` po V093 też bez redundancji prefiksowej.
 **Złożoność:** S
 **Zależy od:** BE-392 ✅
 **Status:** ✅ 2026-12-22 (założony tego dnia z „Otwarte” w BE-392; decyzja właściciela)
-**Blokuje:** BE-403 (zależy od DB-130 ✅); powiązane: BE-392 ✅, BE-402 ✅, BE-127, DB-129 (V168 zarezerwowana pod DB-129)
+**Blokuje:** BE-403 (zależy od DB-130 ✅); powiązane: BE-392 ✅, BE-402 ✅, BE-127, DB-129 (numer migracji DB-129: pierwszy wolny w dniu realizacji, ≥ V173; V168 nie jest zarezerwowana)
 **Epic:** Bez epiku (RODO)
 **Wykonawca:** `db-schema-architect` (część konsumenta: `backend-dev-expert`)
 
 **Opis:** W V162 `anonymize_customer` aktualizuje wiersz `customer` dopiero na końcu, po zablokowaniu kontaktów (`FOR UPDATE` na kontaktach tematu) i zebraniu wiadomości. Konsument `email.sent` (`EmailContactCreator`, BE-392), który sprawdza „klient istnieje”, może w tym oknie zobaczyć klienta jako żywego, zapisać kontakt i powiązać z nim wiadomość już po tym, jak funkcja zebrała dane do anonimizacji: dane osobowe wiadomości i kontaktu zostają (art. 17). `SELECT ... FOR SHARE` na `customer` po stronie konsumenta samo w sobie nie wystarcza, bo funkcja nie blokuje wiersza klienta na początku.
 
 **Naprawa:**
-1. Nowa migracja (numer nadany w dniu realizacji, sprawdzić tuż przed startem żywą bazę i wszystkie gałęzie; NIE V168, zarezerwowana pod DB-129; V169 zajęta przez BE-391) redefiniuje `anonymize_customer` (najnowsza definicja z V162, bez zmiany zachowania poza kolejnością blokad) tak, by na początku wykonywała `SELECT ... FROM customer WHERE ... FOR UPDATE` na wierszu klienta, przed zebraniem kontaktów i wiadomości.
+1. Nowa migracja (numer nadany w dniu realizacji, sprawdzić tuż przed startem żywą bazę i wszystkie gałęzie; NIE V168 — wycofana rezerwacja, patrz DB-129; V169 zajęta przez BE-391) redefiniuje `anonymize_customer` (najnowsza definicja z V162, bez zmiany zachowania poza kolejnością blokad) tak, by na początku wykonywała `SELECT ... FROM customer WHERE ... FOR UPDATE` na wierszu klienta, przed zebraniem kontaktów i wiadomości.
 2. Konsument `email.sent` robi `SELECT ... FOR SHARE` na wierszu `customer` przed połączeniem kontaktu z klientem i ponownie sprawdza `is_deleted`; zablokowany do końca anonimizacji widzi klienta jako zanonimizowanego i idzie ścieżką BE-392.
 
 **Kryteria akceptacji:**

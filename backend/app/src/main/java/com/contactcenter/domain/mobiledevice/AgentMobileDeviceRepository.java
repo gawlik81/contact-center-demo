@@ -63,25 +63,51 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
               AND\s""" + FAMILY_LIVE + " AND " + AGENT_ACTIVE + " AND " + TENANT_APP_ENABLED;
 
     /**
-     * Revokes the matching ACTIVE rows and (when {@code :switchEndpoint}) puts agents left without an active device
-     * back on the web channel, all in ONE statement. Returns (revoked rows, switched users). The agent keeps
-     * {@code MOBILE} only while another active device remains (the NOT EXISTS excludes the rows revoked here, which
-     * the statement snapshot still sees as active).
+     * Statement 1 of a revocation: revokes the matching ACTIVE rows and returns the owner of every revoked row.
+     * The switch back to the web channel is a SEPARATE statement ({@link #SWITCH_TO_WEB_SQL}) on purpose: under READ
+     * COMMITTED a statement works on the snapshot taken at its start, so a single statement that revoked a device
+     * and switched {@code voice_endpoint} could not see a {@code MOBILE} written by a concurrent
+     * {@code PUT /voice-endpoint} that held the device row (BE-353, review BE-350 I1). The second statement takes a
+     * fresh snapshot AFTER the wait for that device row, so it sees the committed {@code MOBILE} and undoes it.
      */
     private static final String REVOKE_TEMPLATE = """
             WITH revoked AS (
                 UPDATE agent_mobile_device d SET revoked_at = :now, revoke_reason = :reason
                 WHERE d.tenant_id = CAST(:tenantId AS uuid) AND d.revoked_at IS NULL AND (%s)
-                RETURNING d.device_id, d.user_id),
-            switched AS (
+                RETURNING d.user_id)
+            SELECT user_id FROM revoked""";
+
+    /**
+     * Statement 2: puts the given agents back on the web channel when they are left without an ACTIVE device (the
+     * rows revoked by statement 1 are already visible as revoked in this transaction). Returns the users really
+     * switched, so that the caller can notify exactly them.
+     */
+    private static final String SWITCH_TO_WEB_SQL = """
+            WITH switched AS (
                 UPDATE app_user u SET voice_endpoint = 'WEB', voice_endpoint_changed_at = :now
-                WHERE CAST(:switchEndpoint AS boolean) AND u.tenant_id = CAST(:tenantId AS uuid)
-                  AND u.voice_endpoint <> 'WEB' AND u.user_id IN (SELECT user_id FROM revoked)
+                WHERE u.tenant_id = CAST(:tenantId AS uuid) AND u.user_id = ANY(CAST(:ids AS uuid[]))
+                  AND u.voice_endpoint <> 'WEB'
                   AND NOT EXISTS (SELECT 1 FROM agent_mobile_device a
-                                  WHERE a.tenant_id = u.tenant_id AND a.user_id = u.user_id AND a.revoked_at IS NULL
-                                    AND a.device_id NOT IN (SELECT device_id FROM revoked))
-                RETURNING 1)
-            SELECT (SELECT count(*) FROM revoked), (SELECT count(*) FROM switched)""";
+                                  WHERE a.tenant_id = u.tenant_id AND a.user_id = u.user_id AND a.revoked_at IS NULL)
+                RETURNING u.user_id)
+            SELECT user_id FROM switched""";
+
+    /** Users per {@link #SWITCH_TO_WEB_SQL} statement (a tenant-wide revocation can touch thousands of agents). */
+    private static final int SWITCH_CHUNK = 1000;
+
+    /**
+     * Locks ONE live device row (FOR SHARE) and says whether it is still live. Used by the voice endpoint switch:
+     * a concurrent revocation of the same device then waits for the switch to commit (and undoes it afterwards, see
+     * {@link #REVOKE_TEMPLATE}), and a revocation that committed first makes this return empty. Same liveness
+     * predicates as every other read.
+     */
+    private static final String LOCK_LIVE_DEVICE_SQL = """
+            SELECT d.device_id FROM agent_mobile_device d
+            WHERE d.tenant_id = CAST(:tenantId AS uuid) AND d.device_id = CAST(:deviceId AS uuid)
+              AND d.user_id = CAST(:userId AS uuid) AND d.revoked_at IS NULL
+              AND\s""" + FAMILY_LIVE + " AND " + AGENT_ACTIVE + " AND " + TENANT_APP_ENABLED + """
+
+            FOR SHARE OF d""";
 
     static final String BOUND_TO_SESSION_SQL = """
             SELECT 1 FROM agent_mobile_device d
@@ -128,7 +154,13 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
     }
 
     /** Result of a revocation statement. */
-    record RevokeResult(int revoked, int switchedToWeb) {
+    record RevokeResult(int revoked, List<UUID> switchedUserIds) {
+
+        static final RevokeResult NONE = new RevokeResult(0, List.of());
+
+        int switchedToWeb() {
+            return switchedUserIds.size();
+        }
     }
 
     /**
@@ -164,7 +196,27 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
     void lockRegistration(UUID tenantId, UUID installationId, UUID userId) {
         // fixed order (installation, then agent) keeps concurrent registrations deadlock free
         advisoryLock("amd:installation:" + tenantId + ":" + installationId);
+        lockAgent(tenantId, userId);
+    }
+
+    /**
+     * The per-agent registry lock ({@code amd:user:{tenant}:{user}}, transaction scoped). Taken by registration (after
+     * the installation lock) and by the voice endpoint switch (BE-353), so the two never interleave for one agent.
+     * Lock order across the module: installation, then agent registry, then the assignment lock
+     * ({@code AgentAssignmentLock}), then row locks.
+     */
+    @Transactional
+    void lockAgent(UUID tenantId, UUID userId) {
         advisoryLock("amd:user:" + tenantId + ":" + userId);
+    }
+
+    /** See {@link #LOCK_LIVE_DEVICE_SQL}. @return true when the device is still live and now row-locked */
+    @Transactional
+    boolean lockLiveDevice(UUID tenantId, UUID userId, UUID deviceId, Instant now) {
+        setTenantContextInDb(tenantId);
+        return !em.createNativeQuery(LOCK_LIVE_DEVICE_SQL)
+                .setParameter("tenantId", tenantId.toString()).setParameter("deviceId", deviceId.toString())
+                .setParameter("userId", userId.toString()).setParameter("now", now).getResultList().isEmpty();
     }
 
     private void advisoryLock(String key) {
@@ -302,12 +354,28 @@ class AgentMobileDeviceRepository extends TenantAwareRepository {
         setTenantContextInDb(tenantId);
         jakarta.persistence.Query q = em.createNativeQuery(REVOKE_TEMPLATE.formatted(scope.predicate))
                 .setParameter("tenantId", tenantId.toString()).setParameter("now", now)
-                .setParameter("reason", reason).setParameter("switchEndpoint", switchEndpoint);
+                .setParameter("reason", reason);
         bindIfUsed(q, scope.predicate, "userId", userId);
         bindIfUsed(q, scope.predicate, "installationId", installationId);
         bindIfUsed(q, scope.predicate, "sessionId", sessionId);
-        Object[] counts = (Object[]) q.getSingleResult();
-        return new RevokeResult(((Number) counts[0]).intValue(), ((Number) counts[1]).intValue());
+        List<?> owners = q.getResultList();
+        if (owners.isEmpty()) {
+            return RevokeResult.NONE;
+        }
+        if (!switchEndpoint) {
+            return new RevokeResult(owners.size(), List.of());
+        }
+        List<String> ids = owners.stream().map(Object::toString).distinct().toList();
+        List<UUID> switched = new java.util.ArrayList<>();
+        for (int from = 0; from < ids.size(); from += SWITCH_CHUNK) {
+            List<String> chunk = ids.subList(from, Math.min(ids.size(), from + SWITCH_CHUNK));
+            for (Object id : em.createNativeQuery(SWITCH_TO_WEB_SQL)
+                    .setParameter("tenantId", tenantId.toString()).setParameter("now", now)
+                    .setParameter("ids", "{" + String.join(",", chunk) + "}").getResultList()) {
+                switched.add(UUID.fromString(id.toString()));
+            }
+        }
+        return new RevokeResult(owners.size(), List.copyOf(switched));
     }
 
     private static void bindIfUsed(jakarta.persistence.Query q, String predicate, String name, UUID value) {

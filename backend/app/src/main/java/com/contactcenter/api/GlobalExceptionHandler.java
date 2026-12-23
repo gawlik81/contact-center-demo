@@ -8,6 +8,7 @@ import com.contactcenter.domain.exception.AiSummaryGenerationException;
 import com.contactcenter.domain.exception.ConflictException;
 import com.contactcenter.domain.idempotency.IdempotencyConflictException;
 import com.contactcenter.domain.user.MfaFieldNotSupportedException;
+import com.contactcenter.domain.mobiledevice.VoiceEndpointConflictException;
 import com.contactcenter.domain.user.MfaResetConflictException;
 import com.contactcenter.domain.plugin.runtime.PluginActivationException;
 import com.contactcenter.domain.plugin.runtime.PluginActivationRefusedException;
@@ -933,6 +934,20 @@ public class GlobalExceptionHandler {
 
         log.debug("[API] Pole mfaEnabled w PATCH użytkownika odrzucone");
         return ResponseEntity.badRequest().body(problem);
+    }
+
+    /** BE-353: voice channel switch refused - HTTP 409 with {@code code} (CALL_IN_PROGRESS, NO_ACTIVE_DEVICE). */
+    @ExceptionHandler(VoiceEndpointConflictException.class)
+    public ResponseEntity<ProblemDetail> handleVoiceEndpointConflict(VoiceEndpointConflictException ex) {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setType(URI.create(ERROR_BASE_URI + "voice-endpoint-conflict"));
+        problem.setTitle("Zmiana kanału głosowego niemożliwa");
+        problem.setDetail(ex.getMessage());
+        problem.setProperty("code", ex.getCode().name());
+        problem.setProperty("timestamp", Instant.now());
+
+        log.info("[API] Zmiana kanału głosowego odrzucona: code={}", ex.getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
     /** BE-373: MFA reset refused by the state of the account - HTTP 409 with {@code code} (MFA_RESET_SELF, MFA_NOT_ENABLED). */

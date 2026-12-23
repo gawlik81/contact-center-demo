@@ -38,18 +38,20 @@ class MobileDeviceServiceImplTest {
     private static final UUID SID = UUID.randomUUID();
 
     private AgentMobileDeviceRepository repository;
+    private VoiceEndpointEventPublisher events;
     private MobileDeviceServiceImpl service;
 
     @BeforeEach
     void setUp() {
         repository = mock(AgentMobileDeviceRepository.class);
-        service = new MobileDeviceServiceImpl(repository, Duration.ofSeconds(60), Duration.ofDays(90),
+        events = mock(VoiceEndpointEventPublisher.class);
+        service = new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(60), Duration.ofDays(90),
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(repository.isMobileAppEnabled(TENANT)).thenReturn(true);
         when(repository.findActiveUserRole(TENANT, USER)).thenReturn(Optional.of("AGENT"));
         when(repository.isFamilyLive(USER, SID, NOW)).thenReturn(true);
         when(repository.revoke(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
-                .thenReturn(new RevokeResult(0, 0));
+                .thenReturn(RevokeResult.NONE);
     }
 
     private RegisterMobileDeviceCommand command(String platform, UUID sid) {
@@ -63,7 +65,7 @@ class MobileDeviceServiceImplTest {
 
         assertThat(service.touchLastSeen(TENANT, USER, INSTALLATION)).isTrue();
 
-        MobileDeviceServiceImpl every10s = new MobileDeviceServiceImpl(repository, Duration.ofSeconds(10),
+        MobileDeviceServiceImpl every10s = new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(10),
                 Duration.ofDays(90), Clock.fixed(NOW, ZoneOffset.UTC));
         every10s.touchLastSeen(TENANT, USER, INSTALLATION);
         verify(repository).touchLastSeen(TENANT, USER, INSTALLATION, NOW, NOW.minusSeconds(10));
@@ -224,9 +226,9 @@ class MobileDeviceServiceImplTest {
     @Test
     @DisplayName("konfiguracja: ujemny interwał last_seen i niedodatnia retencja są odrzucane")
     void invalidConfiguration() {
-        assertThatThrownBy(() -> new MobileDeviceServiceImpl(repository, Duration.ofSeconds(-1), Duration.ofDays(90)))
+        assertThatThrownBy(() -> new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(-1), Duration.ofDays(90)))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> new MobileDeviceServiceImpl(repository, Duration.ofSeconds(60), Duration.ZERO))
+        assertThatThrownBy(() -> new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(60), Duration.ZERO))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

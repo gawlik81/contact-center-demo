@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -46,19 +47,20 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     static final int MAX_PAGE_SIZE = 1000;
 
     private final AgentMobileDeviceRepository repository;
+    private final VoiceEndpointEventPublisher events;
     private final Duration lastSeenWriteInterval;
     private final Duration retention;
     private final Clock clock;
 
     @Autowired
-    public MobileDeviceServiceImpl(AgentMobileDeviceRepository repository,
+    public MobileDeviceServiceImpl(AgentMobileDeviceRepository repository, VoiceEndpointEventPublisher events,
                                    @Value("${mobile-device.last-seen-write-interval:PT60S}") Duration lastSeenWriteInterval,
                                    @Value("${mobile-device.retention:P90D}") Duration retention) {
-        this(repository, lastSeenWriteInterval, retention, Clock.systemUTC());
+        this(repository, events, lastSeenWriteInterval, retention, Clock.systemUTC());
     }
 
-    MobileDeviceServiceImpl(AgentMobileDeviceRepository repository, Duration lastSeenWriteInterval,
-                            Duration retention, Clock clock) {
+    MobileDeviceServiceImpl(AgentMobileDeviceRepository repository, VoiceEndpointEventPublisher events,
+                            Duration lastSeenWriteInterval, Duration retention, Clock clock) {
         if (lastSeenWriteInterval == null || lastSeenWriteInterval.isNegative()) {
             throw new IllegalStateException("mobile-device.last-seen-write-interval must not be negative");
         }
@@ -66,6 +68,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
             throw new IllegalStateException("mobile-device.retention must be positive");
         }
         this.repository = repository;
+        this.events = events;
         this.lastSeenWriteInterval = lastSeenWriteInterval;
         this.retention = retention;
         this.clock = clock;
@@ -99,9 +102,9 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
 
         // a phone is used by one agent at a time: other agents' rows of this installation are revoked, and those
         // agents fall back to the web channel; the agent's own other device is replaced (the channel stays MOBILE)
-        RevokeResult shared = repository.revoke(Scope.INSTALLATION_OTHER_USERS, cmd.tenantId(), cmd.userId(),
+        RevokeResult shared = revoke(Scope.INSTALLATION_OTHER_USERS, cmd.tenantId(), cmd.userId(),
                 cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, true, now);
-        RevokeResult own = repository.revoke(Scope.USER_OTHER_INSTALLATIONS, cmd.tenantId(), cmd.userId(),
+        RevokeResult own = revoke(Scope.USER_OTHER_INSTALLATIONS, cmd.tenantId(), cmd.userId(),
                 cmd.installationId(), null, MobileDeviceRevokeReasons.REPLACED, false, now);
 
         Instant threshold = now.minus(lastSeenWriteInterval);
@@ -134,7 +137,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         requireActiveAgent(tenantId, userId);
         repository.lockRegistration(tenantId, installationId, userId);
         // scoped to the CALLER's user id: an installation id of another agent matches nothing (and is not revealed)
-        RevokeResult r = repository.revoke(Scope.USER_INSTALLATION, tenantId, userId, installationId, null,
+        RevokeResult r = revoke(Scope.USER_INSTALLATION, tenantId, userId, installationId, null,
                 MobileDeviceRevokeReasons.UNREGISTERED, true, clock.instant());
         log.info("[MobileDevice] Wyrejestrowano urządzenie: tenant={}, userId={}, revoked={}", tenantId, userId,
                 r.revoked());
@@ -155,7 +158,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         if (!repository.existsActiveByUser(tenantId, userId)) {
             return Optional.empty();
         }
-        RevokeResult swept = repository.revoke(Scope.USER_DEAD, tenantId, userId, null, null,
+        RevokeResult swept = revoke(Scope.USER_DEAD, tenantId, userId, null, null,
                 MobileDeviceRevokeReasons.SESSION_ENDED, true, now);
         if (swept.revoked() > 0) {
             log.info("[MobileDevice] Urządzenie bez żywej sesji unieważnione przy odczycie: tenant={}, userId={}",
@@ -211,7 +214,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         if (tenantId == null || userId == null) {
             return 0;
         }
-        return logRevoked("user", tenantId, reason, repository.revoke(Scope.USER, tenantId, userId, null, null,
+        return logRevoked("user", tenantId, reason, revoke(Scope.USER, tenantId, userId, null, null,
                 MobileDeviceRevokeReasons.of(reason), true, clock.instant()));
     }
 
@@ -221,7 +224,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         if (tenantId == null || userId == null || sessionId == null) {
             return 0;
         }
-        return logRevoked("session", tenantId, reason, repository.revoke(Scope.USER_SESSION, tenantId, userId, null,
+        return logRevoked("session", tenantId, reason, revoke(Scope.USER_SESSION, tenantId, userId, null,
                 sessionId, MobileDeviceRevokeReasons.of(reason), true, clock.instant()));
     }
 
@@ -231,7 +234,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         if (tenantId == null || userId == null || keepSessionId == null) {
             return 0;
         }
-        return logRevoked("user-except-session", tenantId, reason, repository.revoke(Scope.USER_EXCEPT_SESSION,
+        return logRevoked("user-except-session", tenantId, reason, revoke(Scope.USER_EXCEPT_SESSION,
                 tenantId, userId, null, keepSessionId, MobileDeviceRevokeReasons.of(reason), true, clock.instant()));
     }
 
@@ -241,7 +244,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         if (tenantId == null) {
             return 0;
         }
-        return logRevoked("tenant", tenantId, reason, repository.revoke(Scope.TENANT, tenantId, null, null, null,
+        return logRevoked("tenant", tenantId, reason, revoke(Scope.TENANT, tenantId, null, null, null,
                 MobileDeviceRevokeReasons.of(reason), true, clock.instant()));
     }
 
@@ -251,8 +254,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         if (tenantId == null) {
             return 0;
         }
-        // TODO(BE-353): VOICE_ENDPOINT_CHANGED event for the agents switched back to WEB here
-        RevokeResult r = repository.revoke(Scope.TENANT, tenantId, null, null, null,
+        RevokeResult r = revoke(Scope.TENANT, tenantId, null, null, null,
                 MobileDeviceRevokeReasons.MOBILE_APP_DISABLED, true, clock.instant());
         log.info("[MobileDevice] Aplikacja mobilna wyłączona: tenant={}, revoked={}, switchedToWeb={}", tenantId,
                 r.revoked(), r.switchedToWeb());
@@ -271,7 +273,7 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         if (tenantId == null || userId == null || sessionId == null) {
             return 0;
         }
-        RevokeResult r = repository.revoke(Scope.USER_SESSION_IF_DEAD, tenantId, userId, null, sessionId,
+        RevokeResult r = revoke(Scope.USER_SESSION_IF_DEAD, tenantId, userId, null, sessionId,
                 MobileDeviceRevokeReasons.SESSION_ENDED, true, clock.instant());
         if (r.revoked() > 0) {
             log.info("[MobileDevice] Urządzenie unieważnione po odrzuconym refresh (martwa rodzina): tenant={}, "
@@ -296,13 +298,29 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Result purgeTenant(UUID tenantId) {
         Instant now = clock.instant();
-        int swept = repository.revoke(Scope.TENANT_DEAD, tenantId, null, null, null,
+        int swept = revoke(Scope.TENANT_DEAD, tenantId, null, null, null,
                 MobileDeviceRevokeReasons.SESSION_ENDED, true, now).revoked();
         int deleted = repository.deleteRevokedBefore(tenantId, now.minus(retention));
         return new Result(swept, deleted);
     }
 
     // ------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Every revocation goes through here: the agents switched back to {@code WEB} by it (hooks, lazy sweeps, the
+     * tenant flag, a shared phone, unregister, retention) get {@code VOICE_ENDPOINT_CHANGED} after the commit
+     * (BE-353).
+     */
+    private RevokeResult revoke(Scope scope, UUID tenantId, UUID userId, UUID installationId, UUID sessionId,
+                                String reason, boolean switchEndpoint, Instant now) {
+        // microseconds: what the column stores, so the event carries exactly voice_endpoint_changed_at
+        Instant at = now.truncatedTo(ChronoUnit.MICROS);
+        RevokeResult result = repository.revoke(scope, tenantId, userId, installationId, sessionId, reason,
+                switchEndpoint, at);
+        events.publish(tenantId, result.switchedUserIds(), VoiceEndpoint.WEB, at,
+                VoiceEndpointEventPublisher.REASON_DEVICE_UNAVAILABLE);
+        return result;
+    }
 
     /** Native read on purpose, see {@link AgentMobileDeviceRepository#isMobileAppEnabled}. */
     private void requireMobileAppEnabled(UUID tenantId) {

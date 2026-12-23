@@ -3,7 +3,7 @@
 What the broker's messaging converter writes to STOMP clients (`/topic/user/{id}/events`, tenant topics): the
 `WebSocketEvent` envelope `{eventType, tenantId, payload, timestamp}` for CONTACT_ASSIGNED, CALL_INCOMING,
 AGENT_STATUS_CHANGED (with/without `reason` and `statusSince`), the dialer AFTER_CONTACT status change,
-CONTACT_MESSAGE_RECEIVED and PONG. `timestamp` is fixed in the tests (production uses `Instant.now()`).
+CONTACT_MESSAGE_RECEIVED, VOICE_ENDPOINT_CHANGED (BE-353: `endpoint` WEB|MOBILE, `changedAt`, `reason` USER_SELECTED|DEVICE_UNAVAILABLE) and PONG. `timestamp` is fixed in the tests (production uses `Instant.now()`).
 
 Pinned on purpose: ISO-8601 instants with the exact fractional digits, null vs absent optional fields, nested lists,
 `@class` type ids (if any) inside payload objects, plugin data maps.

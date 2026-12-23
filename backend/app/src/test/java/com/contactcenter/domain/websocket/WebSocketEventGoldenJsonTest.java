@@ -293,6 +293,21 @@ class WebSocketEventGoldenJsonTest {
     }
 
     @Test
+    @DisplayName("VOICE_ENDPOINT_CHANGED (BE-353): endpoint, changedAt (microseconds) and reason, chosen by the agent")
+    void voiceEndpointChanged() {
+        GoldenJson.assertMatches("websocket/voice-endpoint-changed.json", wire(WebSocketEvent.voiceEndpointChanged(
+                TENANT, "MOBILE", Instant.parse("2026-11-04T10:15:29.987654Z"), "USER_SELECTED")));
+    }
+
+    @Test
+    @DisplayName("VOICE_ENDPOINT_CHANGED (BE-353): automatic switch back to WEB (device no longer valid)")
+    void voiceEndpointChangedDeviceUnavailable() {
+        GoldenJson.assertMatches("websocket/voice-endpoint-changed-device-unavailable.json",
+                wire(WebSocketEvent.voiceEndpointChanged(TENANT, "WEB",
+                        Instant.parse("2026-11-04T10:15:29.987654Z"), "DEVICE_UNAVAILABLE")));
+    }
+
+    @Test
     @DisplayName("CALL_OUTBOUND: customerPhone is the destination number")
     void callOutbound() {
         CallEvent call = incomingCall().eventType(CallEvent.EventType.CALL_OUTBOUND).build();

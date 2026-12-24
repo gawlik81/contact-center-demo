@@ -74,7 +74,8 @@ class AuthServiceResetMfaTest {
         authService = new AuthServiceImpl(authenticationManager, jwtService, jwtParser, tokenBlacklistService,
                 mfaService, appUserRepository, refreshTokenRepository, tenantService, passwordEncoder,
                 loginRateLimiter, userService, pendingLoginTracker, terminator, tenantStatusGate,
-                meters, mfaAttemptLimiter, org.mockito.Mockito.mock(com.contactcenter.infrastructure.persistence.TenantGuc.class));
+                meters, mfaAttemptLimiter, org.mockito.Mockito.mock(com.contactcenter.infrastructure.persistence.TenantGuc.class),
+                org.mockito.Mockito.mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class));
     }
 
     private AppUser target(UUID tenant, UserRole role, boolean mfa) {

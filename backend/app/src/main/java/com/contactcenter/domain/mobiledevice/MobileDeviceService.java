@@ -70,6 +70,14 @@ public interface MobileDeviceService {
     boolean isSessionBoundToActiveDevice(UUID tenantId, UUID userId, UUID sessionId);
 
     /**
+     * BE-354: sliding inactivity TTL (property {@code auth.mobile-session.refresh-token-ttl}, default 30 days) of a
+     * refresh family bound to an ACTIVE device of the agent; empty when the family is not bound (web TTL applies).
+     * Reads under the tenant of the caller's arguments (sets the RLS variable itself), so it works on the public
+     * refresh path without {@code TenantContext}. Needs a transaction (joins the caller's).
+     */
+    java.util.Optional<java.time.Duration> mobileRefreshTtl(UUID tenantId, UUID userId, UUID sessionId);
+
+    /**
      * Is the tenant's mobile app switched on (BE-352: tells "app disabled by admin" from "device not live" when no
      * live device is found). Native read, the same flag as in the liveness SQL; unknown tenant = {@code false}.
      * Best effort: the flag is read separately from the device lookup (no shared snapshot), so the "disabled"

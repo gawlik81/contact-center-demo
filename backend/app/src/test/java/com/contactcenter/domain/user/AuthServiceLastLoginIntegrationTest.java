@@ -102,7 +102,8 @@ class AuthServiceLastLoginIntegrationTest {
                             mock(com.contactcenter.domain.tenant.TenantStatusGate.class),
                             new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
                             mock(com.contactcenter.security.MfaAttemptLimiter.class),
-                            mock(com.contactcenter.infrastructure.persistence.TenantGuc.class)));
+                            mock(com.contactcenter.infrastructure.persistence.TenantGuc.class),
+                mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class)));
                 });
         authService = ctx.getBean(AuthService.class);
     }

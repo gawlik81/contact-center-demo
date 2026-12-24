@@ -73,8 +73,8 @@ public class UserDetailsServiceImpl implements UserDetailsService {
             tenantGuc.apply(null);
             AppUser globalUser = userService.findAuthenticatableGlobalUser(email)
                     .orElseThrow(() -> {
-                        log.debug("[UserDetails] Użytkownik globalny nie znaleziony lub nieaktywny: email={}", email);
-                        return new UsernameNotFoundException("Użytkownik nie znaleziony: " + email);
+                        log.debug("[UserDetails] Użytkownik globalny nie znaleziony lub nieaktywny: email={}", EmailMasking.mask(email));
+                        return new UsernameNotFoundException("Użytkownik nie znaleziony: " + EmailMasking.mask(email));
                     });
 
             log.debug("[UserDetails] Załadowano użytkownika globalnego: id={}, role={}",
@@ -101,9 +101,9 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         AppUser user = userService.findAuthenticatableUser(tenantId, email)
                 .orElseThrow(() -> {
                     // Logujemy na DEBUG, nie WARN – żeby nie zdradzać czy konto istnieje (timing attacks)
-                    log.debug("[UserDetails] Użytkownik nie znaleziony lub nieaktywny: tenant={}, email={}", tenantId, email);
+                    log.debug("[UserDetails] Użytkownik nie znaleziony lub nieaktywny: tenant={}, email={}", tenantId, EmailMasking.mask(email));
                     return new UsernameNotFoundException(
-                            "Użytkownik nie znaleziony: " + email
+                            "Użytkownik nie znaleziony: " + EmailMasking.mask(email)
                     );
                 });
 

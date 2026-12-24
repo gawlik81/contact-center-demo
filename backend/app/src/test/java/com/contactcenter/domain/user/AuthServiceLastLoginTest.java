@@ -81,7 +81,8 @@ class AuthServiceLastLoginTest {
                 webSocketSessionTerminator, tenantStatusGate,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
                 mock(com.contactcenter.security.MfaAttemptLimiter.class),
-                mock(com.contactcenter.infrastructure.persistence.TenantGuc.class));
+                mock(com.contactcenter.infrastructure.persistence.TenantGuc.class),
+                mock(com.contactcenter.domain.mobiledevice.MobileDeviceService.class));
         when(jwtService.issueAccessToken(any(), any(), anyBoolean(), any(), any())).thenReturn("access");
         when(jwtService.generateRefreshTokenValue()).thenReturn("refresh");
         when(jwtService.getAccessTokenTtlSeconds()).thenReturn(900L);

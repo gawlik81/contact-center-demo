@@ -263,6 +263,21 @@ auth:
     # wcześniej niż (teraz - grace-days). Świeżo unieważnione tokeny zostają, aby replay
     # starego tokenu po rotacji dalej był logowany jako "unieważniony" (diagnostyka).
     grace-days: ${AUTH_REFRESH_TOKEN_CLEANUP_GRACE_DAYS:7}
+  # BE-354: sesja aplikacji mobilnej. Rodzina refresh powiązana z AKTYWNYM urządzeniem mobilnym ma przesuwny TTL
+  # bezczynności (każda rotacja wystawia wiersz z pełnym TTL); web zostaje przy jwt.refresh-token-ttl-seconds.
+  # ISO-8601. Uwaga: grace-days (wyżej) jest celowo KRÓTSZE niż ten TTL i nie wolno go podnosić do 30 dni (rotacja co
+  # 15 min przy otwartej aplikacji = tysiące unieważnionych wierszy na urządzenie). Skutek: unieważniony wiersz starszy niż
+  # grace-days znika, więc powtórka takiego tokenu daje "nieznany" zamiast "unieważniony" - obie odpowiedzi to 401, zmienia
+  # się tylko diagnostyka. Wiersze żywe (niewygasłe, nieunieważnione) czyszczenie nigdy nie usuwa.
+  mobile-session:
+    refresh-token-ttl: ${AUTH_MOBILE_SESSION_REFRESH_TTL:P30D}
+  # BE-354: limit prób logowania (Redis, jedno okno): per (IP, konto), per konto i per IP - sufit dla całego adresu (wielu
+  # agentów za jednym NAT operatora nie blokuje się nawzajem; udane logowanie odejmuje próbę od licznika IP).
+  login-rate-limit:
+    max-attempts-per-account-and-ip: ${AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT_AND_IP:5}   # brute force jednego konta z jednego adresu
+    max-attempts-per-account: ${AUTH_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT:100}               # botnet: łącznie dla konta, niezależnie od IP
+    max-attempts-per-ip: ${AUTH_LOGIN_MAX_ATTEMPTS_PER_IP:50}
+    window-seconds: ${AUTH_LOGIN_RATE_WINDOW_SECONDS:900}
 
 # =============================================================================
 # Urządzenia mobilne agenta (BE-350, tabela agent_mobile_device, MobileDeviceService)
@@ -820,6 +835,19 @@ logging:
 # =============================================================================
 server:
   shutdown: graceful
+  # BE-354 (review M2): prawdziwy adres klienta za reverse proxy (nginx dopisuje X-Forwarded-For). Bez tego
+  # getRemoteAddr() to zawsze adres proxy i limit prób logowania per IP jest jednym limitem dla całej platformy.
+  # Nagłówek jest honorowany TYLKO gdy połączenie przychodzi z zaufanego proxy (internal-proxies); port backendu
+  # NIE może być osiągalny z zewnątrz (docker: expose, nie ports), inaczej X-Forwarded-For da się podrobić.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      # Regex adresów zaufanych proxy. Domyślnie loopback + sieci prywatne (m.in. sieć docker bridge z nginx).
+      # Na produkcji zawęź do podsieci proxy, np. SERVER_TRUSTED_PROXIES=172\.20\.0\.\d+
+      internal-proxies: ${SERVER_TRUSTED_PROXIES:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|127\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[0-1])\.\d+\.\d+|0:0:0:0:0:0:0:1|::1}
+      # host i port zostają z żądania (Host od nginx); nie ufamy X-Forwarded-Host/Port od klienta
+      host-header:
+      port-header:
 
 # =============================================================================
 # Voicebot – mikrousługa Python ASR+NLU (BE-014)

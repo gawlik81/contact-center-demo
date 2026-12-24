@@ -90,6 +90,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
             .headers(h -> h
                 .frameOptions(fo -> fo.sameOrigin())
+                // HSTS is owned by nginx, see below
+                .httpStrictTransportSecurity(hsts -> hsts.disable())
             );
         return http.build();
     }
@@ -112,6 +114,13 @@ public class SecurityConfig {
 
             // CORS – skonfigurowany dla Angular SPA
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+
+            // HSTS (BE-354, review N5): owned by nginx on the real https host, NOT by Spring. Since the backend honours
+            // X-Forwarded-Proto from the trusted proxy, every request looks secure to it, and Spring Security's default
+            // would send "Strict-Transport-Security: max-age=31536000 ; includeSubDomains" for ANY host that reaches the
+            // backend (the demo nginx hard-codes X-Forwarded-Proto https even for plain http): a year-long pin on the
+            // host and all its subdomains, decided by a header nobody chose. nginx sets it where the real scheme is known.
+            .headers(h -> h.httpStrictTransportSecurity(hsts -> hsts.disable()))
 
             // Sesje: STATELESS – JWT eliminuje potrzebę sesji HTTP
             .sessionManagement(session ->

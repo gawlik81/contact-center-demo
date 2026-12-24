@@ -226,9 +226,9 @@ class MobileDeviceServiceImplTest {
     @Test
     @DisplayName("konfiguracja: ujemny interwał last_seen i niedodatnia retencja są odrzucane")
     void invalidConfiguration() {
-        assertThatThrownBy(() -> new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(-1), Duration.ofDays(90)))
+        assertThatThrownBy(() -> new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(-1), Duration.ofDays(90), Duration.ofDays(30), Duration.ofDays(7), Clock.systemUTC()))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(60), Duration.ZERO))
+        assertThatThrownBy(() -> new MobileDeviceServiceImpl(repository, events, Duration.ofSeconds(60), Duration.ZERO, Duration.ofDays(30), Duration.ofDays(7), Clock.systemUTC()))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

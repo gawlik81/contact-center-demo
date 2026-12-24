@@ -8,6 +8,7 @@
 **2026-12-24:** MOB-026 ✅ (test na Xiaomi Redmi Note 14 Pro+ 5G, HyperOS 3.0, Android 16: telefon dzwoni we wszystkich stanach poza „Wymuś zatrzymanie”, zgodnie z Androidem); właściciel zdecydował **GO dla W3**; bramka MOB-003 ✅ w pełni zaliczona; MOB-004 odblokowany. Wyniki: `EPIC-36-PLAN.md` §19.7. Z obserwacji nowy ticket MOB-027 (wskazówka o głośności dzwonka) oraz dopiski w MOB-011, MOB-014, MOB-021, MOB-022, MOB-023, MOB-025 i w BE-355, BE-356, BE-358, BE-400.  
 **2026-12-24:** MOB-004 ✅ (szkielet `mobile/`: Expo 58.1.5 / React Native 0.88.2, warianty dev/staging/prod, i18n, klient API, `VoiceClient` z mockiem; start sprawdzony na telefonie przez USB przeciw lokalnemu demo, Samsung Galaxy S24). Decyzje właściciela: kryterium uruchomienia na telefonie z lokalnym demo zamiast emulatora przeciw staging (emulator → MOB-005), Expo 58 zamiast 57, nazwa „KMN Agent”, czcionka Geist od MOB-006. Odblokowane: MOB-005, MOB-006, MOB-021, MOB-024. Dopiski z code review w MOB-005, MOB-006, MOB-010; opis stosu i bramka SDK: `EPIC-36-PLAN.md` §6.1 i §19.8.  
 **2026-12-24:** MOB-005 ✅ (CI dla `mobile/`: filtr ścieżek, lint/typy/testy, debug APK arm64+x86_64, start na emulatorze, bramka `Mobile (gate)`; ręczny workflow `mobile-release` z podpisem z sekretów albo plikiem oznaczonym jako testowy); pierwszy przebieg CI na PR #163 w całości zielony (APK 99 MB z arm64-v8a i x86_64 zbudowany w ok. 9 min, start na emulatorze API 35 w ok. 2 min, bramka `Mobile (gate)` zielona). Zostaje jedno sprawdzenie po merge: pierwsze ręczne uruchomienie `mobile-release` (kryterium build release, próba w MOB-020). Decyzje właściciela: prawdziwy klucz upload dopiero w MOB-020 (na razie build testowy), start emulatora przy każdym PR zmieniającym `mobile/**`, bez filtra ścieżek na jobach Backend i Frontend. Nowy ticket MOB-028 (podbicie akcji GitHub i dependabot). Dopiski w MOB-010 i MOB-020.  
+**2026-12-24:** MOB-006 ✅ (logowanie, wybór organizacji, MFA, wymuszona zmiana hasła i bezpieczna sesja w `mobile/`; test na telefonie przez USB przeciw lokalnemu demo, Samsung Galaxy S24; NIE sprawdzone na telefonie: kod MFA, wymuszona zmiana hasła i wybór z dwiema organizacjami — pokryte tylko testami Jest, bo lokalne demo nie ma takich danych i właściciel wybrał zakres podstawowy). Kryterium „tenant bez flagi `mobile_app_enabled` dostaje komunikat” NIE jest spełnione i przechodzi do MOB-010 (wymaga BE-407). Z przeglądu nowe tickety backendowe BE-406 (okno tolerancji przy rotacji refresh) i BE-407 (kody 403 przy rejestracji urządzenia + `mobileAppEnabled` przy wyborze organizacji), oba przed MOB-010; MOB-010 przejmuje też kolejkę ponowień `/logout` i test 30-dniowej sesji. Odblokowane: MOB-007, MOB-008. Decyzje właściciela: bez FLAG_SECURE / MDM / biometrii, MFA nieobowiązkowe na mobile, logo w MOB-006, wylogowanie offline w v1 przyjęte (lokalne czyszczenie + jedna próba `/logout`).  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -24,13 +25,13 @@
 | W0 | MOB-001, MOB-002, MOB-003 (✅ 2026-12-24; warunkowo od 2026-12-23), MOB-026 (✅ 2026-12-24) |
 | W1 | — |
 | W2 | — |
-| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006, MOB-007, MOB-008, MOB-009, MOB-028 (Could Have, po MOB-005) |
-| W4 | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
+| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006 (✅ 2026-12-24), MOB-007, MOB-008, MOB-009, MOB-028 (Could Have, po MOB-005) |
+| W4 | BE-406, BE-407 (backend, przed MOB-010), MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 6/28** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005 ✅ 2026-12-24); pozostałe 22 ⬜ (w tym nowe MOB-027, MOB-028)
+**Ukończone 7/28** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005, MOB-006 ✅ 2026-12-24); pozostałe 21 ⬜ (w tym nowe MOB-027, MOB-028)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -188,8 +189,8 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-004 ✅ (2026-12-24), BE-347 ✅, BE-354 ✅ (2026-12-24)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; zależności i kontrakt zaktualizowane 2026-12-20; MOB-004 ✅ 2026-12-24)
-**Blokuje:** MOB-007, MOB-008
+**Status:** ✅ Zrobione (2026-12-24; założony 2026-12-12, zależności i kontrakt zaktualizowane 2026-12-20; gałąź `feature/epic36-mobile-login`); jedno kryterium (tenant bez flagi aplikacji mobilnej) PRZENIESIONE do MOB-010, a ręczna próba ze zmienionym kluczem JWT zostaje otwarta (zob. kryteria)
+**Blokuje:** MOB-007, MOB-008 (zależność ✅ od 2026-12-24); kryterium „tenant bez flagi” przeniesione do MOB-010
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`shape`, `harden`)
@@ -209,24 +210,35 @@
 **Założenie do potwierdzenia (§14 pyt. 15):** MFA nie jest obowiązkowe dla agentów mobilnych; aplikacja nie włącza MFA (robi to użytkownik w web, FE-204).
 
 **Uwaga z BE-354 ✅ (2026-12-24; kontrakt sesji mobilnej):**
-- Sesja mobilna ma przesuwny TTL bezczynności 30 dni (każde udane odświeżenie przesuwa go od nowa), web zostaje przy 7 dniach; aplikacja nie zakłada stałego terminu wygaśnięcia refresh.
+- Sesja mobilna ma przesuwny TTL bezczynności 30 dni (każde udane odświeżenie przesuwa go od nowa), web zostaje przy 7 dniach; aplikacja nie zakłada stałego terminu wygaśnięcia refresh. 30 dni działa tylko dla rodziny związanej z aktywnym urządzeniem, czyli od MOB-010; do tego czasu sesja aplikacji ma webowe 7 dni (CR MOB-006 A3), więc testy MOB-006 nie sprawdzają 30 dni.
 - Po wyłączeniu aplikacji mobilnej dla tenanta (`MOBILE_APP_DISABLED`) serwer unieważnia rodzinę refresh telefonu od razu: kolejne odświeżenie dostaje 401 → koniec sesji wg punktu 6 (ekran logowania, czyszczenie danych); po innych powodach unieważnienia urządzenia (podmiana, wyrejestrowanie) sesja żyje najwyżej tyle co sesja web (7 dni).
 - `POST /api/auth/login` ma limit prób (okno 15 min): 5 na (adres, konto), 50 na adres (udane logowanie odejmuje próbę), 100 na konto niezależnie od adresu; po przekroczeniu `429` z `Retry-After`. Aplikacja pokazuje odliczanie (jak przy `mfa/verify`), a nie ogólny błąd sieci; ten sam adres operatora (CGNAT) dzieli sufit 50 z innymi agentami, więc `429` bywa chwilowe i nie oznacza złych danych.
 - Po BE-405 (twardy limit sesji 180 dni od logowania) odświeżenie po przekroczeniu limitu da 401 (powód `SESSION_MAX_LIFETIME`, bez osobnego kodu dla aplikacji): ten sam ekran „sesja wygasła” i ponowne logowanie; test z tym przypadkiem dopisać, gdy BE-405 będzie ✅.
 
+**Zrealizowano (2026-12-24):**
+- Ekrany w `mobile/`: logowanie (e-mail → wybór organizacji → hasło), zmiana hasła (reguły na żywo), kod weryfikacyjny (6 cyfr, automatyczne wysłanie, odliczanie przy 429 z liczbami mnogimi), sesja (przywracanie, „Brak połączenia z serwerem” z ponowieniami co 5/15/30/60 s), sekcja konta na ekranie głównym (profil z `/api/users/me`, wylogowanie); logo marki (geometria przeniesiona dosłownie z `logo-geometry.ts` web, `react-native-svg` 15.16.0) obok „KMN Agent” i na ekranach sesji; czcionki Geist i Geist Mono (`expo-font`); zapamiętywany język (SecureStore); reguła ESLint `no-console`; polyfill `@formatjs/intl-pluralrules` (pl/en/de/uk), bo Hermes nie ma `Intl.PluralRules`; `.impeccable/config.json` z wyjątkiem detektora dla GeistMono.
+- Menedżer sesji: refresh token tylko w `expo-secure-store` (Keystore Androida), access w pamięci, tokeny `pending` (MFA / zmiana hasła) tylko w pamięci i nigdy nie zapisywane (także po claimie JWT `pending`); pojedynczy lot odświeżania; 401 → jedno odświeżenie i ponowienie, 403 nigdy nie odświeża; odświeżenie kończy sesję tylko przy 401/403 (inne 4xx, 5xx, błąd sieci, timeout i nieczytelne 200 zostawiają sesję); zapis rotowanego tokenu przed użyciem; wygaśnięcie liczone od chwili odbioru + (exp − iat), niezależnie od zegara telefonu; idempotentne `restore()`; przy końcu sesji najpierw stan końcowy, potem lokalne czyszczenie (Keystore, dane lokalne), a część zdalna (hak Voice, `/logout`) w tle — nowe logowanie czeka tylko na czyszczenie lokalne; rola inna niż AGENT → wylogowanie z komunikatem; 403 `MOBILE_APP_DISABLED` w dowolnym miejscu → wylogowanie z komunikatem; 401 przy logowaniu = błędne dane (nie „sesja wygasła”).
+- Nowe zależności: `expo-secure-store` ~58.0.4, `expo-font` ~58.0.12, `@expo-google-fonts/geist` ~0.4.2, `@expo-google-fonts/geist-mono` ~0.4.3, `@formatjs/intl-pluralrules` ~8.0.0, `react-native-svg` 15.16.0.
+- Weryfikacja: lint, `tsc` i Prettier czyste; Jest 248 testów w 18 zestawach (w tym 6 z MOB-005); `expo-doctor` 20/20; debug APK 62 MB zbudowany lokalnie. Code review (`CR-FRONTEND.md`): APPROVE Z POPRAWKAMI 4/5 (3 Medium, 5 Low, 1 Info), wszystko poprawione → ponowny przegląd APPROVE 4,5/5 → 2 nowe Low poprawione (logowanie nie czeka na zdalne czyszczenie; nieznany `pending` przy odświeżeniu kończy sesję).
+- **Test na telefonie 2026-12-24** (Samsung Galaxy S24, Android 17, USB, lokalne demo, bez zmian danych demo): logowanie kontem AGENT z demo; złe hasło → czytelny komunikat o błędnych danych, klawiatura zostaje (sprawdzone przyciskiem i klawiszem ✓ na klawiaturze); ekran konta z profilem; tryb jasny i ciemny oraz skala czcionki 1,3 OK; logo w obu motywach; „Wymuś zatrzymanie” + ponowne uruchomienie → od razu ekran konta, wybrany język zachowany, zimny start 0,6 s; zimny start przy niedostępnym serwerze → „Brak połączenia z serwerem” z odliczaniem i automatyczny powrót po powrocie serwera (ok. 31 s, zgodnie z harmonogramem ponowień); wylogowanie → tokeny refresh po stronie serwera unieważnione (sprawdzone w bazie); konto SUPERVISOR → komunikat o roli, jego refresh token także unieważniony po stronie serwera; menedżer haseł proponuje autouzupełnianie. Obserwacja: TTL sesji 7 dni (TTL web) — 30-dniowy przesuwny TTL mobilny zacznie działać dopiero po powiązaniu urządzenia w MOB-010.
+- **NIE sprawdzone na telefonie** (brak danych w demo; właściciel wybrał zakres podstawowy): wpisanie kodu MFA, wymuszona zmiana hasła, wybór organizacji przy dwóch tenantach — pokryte wyłącznie testami Jest.
+- **Decyzje właściciela 2026-12-24:** bez FLAG_SECURE, MDM i biometrii; MFA nieobowiązkowe na mobile; logo dodane w MOB-006; wylogowanie offline w v1 przyjęte (lokalne czyszczenie + jedna próba `/logout`), kolejka ponowień `/logout` przechodzi do MOB-010; kryterium „tenant bez `mobile_app_enabled` dostaje komunikat” NIE spełnione → MOB-010 (zależy od BE-407).
+- **Nowe tickety backendowe z tego ticketu:** BE-406 (zgubiona odpowiedź przy rotacji refresh wylogowuje użytkownika, choć rodzina i powiązanie urządzenia żyją; test „server rotated, answer lost” w `session-manager.test.ts` odwróci się po BE-406) i BE-407 (kody 403 `MOBILE_APP_DISABLED` / `MOBILE_ROLE_NOT_ALLOWED` przy rejestracji urządzenia i `mobileAppEnabled` w odpowiedzi wyboru organizacji); oba Must Have przed MOB-010.
+
 **Kryteria akceptacji:**
-- [ ] Konto z MFA nie wchodzi do aplikacji bez kodu; do czasu kodu żadne wywołanie poza `mfa/verify`/`logout` nie jest wysyłane, a WS nie jest łączony
-- [ ] Wymuszona zmiana hasła przed MFA: kolejność hasło → TOTP zgodna z serwerem
-- [ ] Równoległe 401 wywołują dokładnie jeden refresh; błąd sieci i 5xx nie wylogowują
-- [ ] **Odrzucony refresh (401 `invalid-token` i 403 `account-disabled`) kończy sesję: ekran logowania, wyczyszczony SecureStore, pamięć i lokalne przypomnienia, wywołane `VoiceClient.unregister` (z obsługą jego błędu); brak wywołań `/logout` i `DELETE` urządzenia bez ważnego access**
-- [ ] **Po zmianie klucza JWT na serwerze (test na stagingu/local-demo z podmienionym kluczem) pierwsze odświeżenie kończy sesję czytelnie, a serwer nie dzwoni już na to urządzenie (sprawdzenie z BE-350: urządzenie z martwą rodziną refresh jest nieważne)**
-- [ ] Inna rola niż AGENT i tenant bez flagi dostają czytelny komunikat
-- [ ] Tokeny nie pojawiają się w logach ani w AsyncStorage
-- [ ] Ekrany używają czcionki Geist / Geist Mono; nieprawidłowe hasło (401 przy logowaniu) daje komunikat o błędnych danych, a nie „sesja wygasła”; liczby mnogie w `pl`/`uk` działają na Hermesie
+- [x] Konto z MFA nie wchodzi do aplikacji bez kodu; do czasu kodu żadne wywołanie poza `mfa/verify`/`logout` nie jest wysyłane, a WS nie jest łączony (testy Jest; na telefonie nie sprawdzane)
+- [x] Wymuszona zmiana hasła przed MFA: kolejność hasło → TOTP zgodna z serwerem (testy Jest; na telefonie nie sprawdzane)
+- [x] Równoległe 401 wywołują dokładnie jeden refresh; błąd sieci i 5xx nie wylogowują (testy Jest; na telefonie sprawdzony tylko zimny start bez serwera: komunikat z odliczaniem i automatyczny powrót)
+- [x] **Odrzucony refresh (401 `invalid-token` i 403 `account-disabled`) kończy sesję: ekran logowania, wyczyszczony SecureStore, pamięć i lokalne przypomnienia, wywołane `VoiceClient.unregister` (z obsługą jego błędu); brak wywołań `/logout` i `DELETE` urządzenia bez ważnego access** (testy Jest; na telefonie nie sprawdzane — sprawdzone tylko świadome wylogowanie i unieważnienie tokenów po stronie serwera)
+- [ ] **Po zmianie klucza JWT na serwerze (test na stagingu/local-demo z podmienionym kluczem) pierwsze odświeżenie kończy sesję czytelnie, a serwer nie dzwoni już na to urządzenie (sprawdzenie z BE-350: urządzenie z martwą rodziną refresh jest nieważne)** — NIE sprawdzone (część aplikacji pokrywają testy Jest odrzuconego refresh); ręczna próba wymaga urządzenia powiązanego z rodziną, więc zostaje do MOB-010 (zob. tam kryterium „zmiana klucza JWT”)
+- [x] Inna rola niż AGENT dostaje czytelny komunikat (telefon: konto SUPERVISOR → komunikat o roli i unieważniony refresh token po stronie serwera; testy Jest)
+- [ ] Tenant bez flagi `mobile_app_enabled` dostaje czytelny komunikat — **PRZENIESIONE do MOB-010** (NIE spełnione w MOB-006: wymaga BE-407, czyli `mobileAppEnabled` przy wyborze organizacji i kodów 403 przy rejestracji urządzenia; w MOB-006 działa tylko wylogowanie z komunikatem po 403 `MOBILE_APP_DISABLED`, pokryte testami Jest)
+- [x] Tokeny nie pojawiają się w logach ani w AsyncStorage (reguła ESLint `no-console`, refresh tylko w SecureStore, `pending` tylko w pamięci; testy Jest; na telefonie nie sprawdzane)
+- [x] Ekrany używają czcionki Geist / Geist Mono; nieprawidłowe hasło (401 przy logowaniu) daje komunikat o błędnych danych, a nie „sesja wygasła”; liczby mnogie w `pl`/`uk` działają na Hermesie (telefon: błędne hasło ✓; liczby mnogie: polyfill `@formatjs/intl-pluralrules` + testy Jest, odliczenie 429 na telefonie nie wywołane)
 
-**Testy:** Jest: maszyna stanów auth/refresh — ścieżki: bez MFA, MFA, hasło+MFA, `429`, `403 MFA_REQUIRED` bez odświeżania, refresh 200/401/403/timeout, równoległe 401, odrzucony refresh z błędem `unregister` (mock `VoiceClient`); ręcznie: zmiana klucza JWT na stagingu.
+**Testy:** Jest: maszyna stanów auth/refresh — ścieżki: bez MFA, MFA, hasło+MFA, `429`, `403 MFA_REQUIRED` bez odświeżania, refresh 200/401/403/timeout, równoległe 401, odrzucony refresh z błędem `unregister` (mock `VoiceClient`) — ✅ (248 testów / 18 zestawów); ręcznie: zmiana klucza JWT na stagingu — nie wykonane (→ MOB-010).
 
-**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+**Definicja ukończenia (DoD):** kryteria i testy spełnione (z wyjątkami opisanymi wyżej), code review ✅ (APPROVE 4,5/5).
 
 ---
 
@@ -235,7 +247,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-006, BE-358
+**Zależy od:** MOB-006 ✅ (2026-12-24), BE-358
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-009, MOB-010, MOB-023, MOB-025
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -260,7 +272,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-006, BE-363 ✅
+**Zależy od:** MOB-006 ✅ (2026-12-24), BE-363 ✅
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-013, MOB-017
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -310,8 +322,8 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-007, BE-352 ✅ (2026-12-24), BE-353 ✅ (2026-12-23)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Zależy od:** MOB-007, BE-352 ✅ (2026-12-24), BE-353 ✅ (2026-12-23), BE-406 (okno tolerancji przy rotacji refresh), BE-407 (kody 403 i `mobileAppEnabled` przy wyborze organizacji)
+**Status:** ⬜ Do zrobienia (założony 2026-12-12; 2026-12-24 dopisane BE-406, BE-407 i kryteria przejęte z MOB-006)
 **Blokuje:** MOB-011, MOB-023
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4
@@ -322,6 +334,12 @@
 **Uwaga (BE-353 ✅, 2026-12-23):** zdarzenie `VOICE_ENDPOINT_CHANGED` traktować jako podpowiedź i po nim (oraz po powrocie na pierwszy plan i po ponownym połączeniu) pobrać `GET /api/agent/me/voice-endpoint`; źródłem prawdy jest odpowiedź GET, nie payload zdarzenia. Rejestracja urządzenia na serwerze resetuje nieaktualne `MOBILE` do `WEB` (decyzja właściciela), więc po rejestracji agent świadomie naciska „Odbieraj na tym urządzeniu” (`PUT`).
 
 **Uwaga (BE-352 ✅, 2026-12-24):** `POST /api/telephony/voice-token/mobile` (`{installationId, platform: "ANDROID"}`, token Voice 3600 s, tylko `incoming`) zwraca przy 403 jeden z kodów w polu `code` (decyzja właściciela O2): `MOBILE_DEVICE_NOT_ACTIVE` i `MOBILE_DEVICE_SESSION_MISMATCH` → zarejestrować urządzenie ponownie (`PUT`) w bieżącej sesji i ponowić; `MOBILE_APP_DISABLED` → pokazać „Aplikacja wyłączona przez administratora”, bez pętli rejestracji. 422 (brak sesji w tokenie dostępu albo `platform` inna niż `ANDROID`) → traktować jak błąd sesji (odświeżyć token dostępu i ponowić raz, potem wylogować lokalnie). 409 `PUSH_NOT_CONFIGURED` / `PUSH_*` i 404 `TWILIO_APIKEY_MISSING` → instrukcja dla agenta; 502 `PUSH_PROVISIONING_FAILED` → ponowić z backoffem, bez ponownej rejestracji. Token nie jest odwoływalny (O1), więc o dzwonieniu decyduje stan urządzenia w bazie, nie ważność tokenu.
+
+**Przejęte z MOB-006 i nowe wymagania sesji (2026-12-24):**
+- **Tenant bez flagi `mobile_app_enabled`** (kryterium przeniesione z MOB-006, zależy od BE-407): ekran wyboru organizacji blokuje logowanie komunikatem przed hasłem (na podstawie `mobileAppEnabled` z odpowiedzi wyboru organizacji), a `PUT` urządzenia z 403 `MOBILE_APP_DISABLED` / `MOBILE_ROLE_NOT_ALLOWED` daje czytelny komunikat bez pętli rejestracji. Po MOB-006 aplikacja wylogowuje się z komunikatem po każdym 403 `MOBILE_APP_DISABLED`.
+- **Kolejka ponowień `/logout`** (wylogowanie offline w v1 przyjęte przez właściciela 2026-12-24: lokalne czyszczenie + jedna próba): token odwołania w SecureStore pod kluczem „do unieważnienia”, ponawiany przy starcie i po powrocie sieci, usuwany po sukcesie lub po 401/403 (serwer i tak unieważnił rodzinę).
+- **Okno tolerancji refresh (BE-406):** po jego wdrożeniu test „server rotated, answer lost” w `mobile/__tests__/services/auth/session-manager.test.ts` zmienia oczekiwanie (ponowienie ze starym tokenem w oknie zwraca tego samego następcę, sesja zostaje); do tego czasu test dokumentuje obecne zachowanie (wylogowanie).
+- **Sesja 30-dniowa:** przesuwny TTL mobilny (BE-354) zaczyna działać dopiero, gdy rodzina refresh jest powiązana z urządzeniem, czyli od tego ticketu; w MOB-006 sesja ma 7 dni (TTL web).
 
 **Uwaga o artefakcie CI (MOB-005, 2026-12-24):** CI publikuje debug APK jako artefakt `mobile-dev-debug-apk` (retencja 7 dni; dostępny dla każdego, kto ma dostęp do przebiegów Actions w repozytorium). Od tego ticketu build zawiera wartości z `google-services.json` (identyfikatory projektu Firebase); przy podpinaniu FCM utrzymać krótką retencję i ocenić, czy artefakt nadal publikować (np. tylko dla PR z etykietą), a sam plik `google-services.json` dostarczać z sekretu CI, nigdy z repozytorium.
 
@@ -335,6 +353,11 @@
 - [ ] Po zdalnym unieważnieniu sesji (także zmianie klucza JWT) telefon przestaje dzwonić, nawet gdy lokalne `unregister` się nie powiodło
 - [ ] Świadome wylogowanie pobiera świeży token Voice bezpośrednio przed `voice.unregister`; po nim kolejne połączenie na to identity kończy się natychmiastowym `no-answer` (SIP 480), bez dzwonienia (test ręczny)
 - [ ] Aplikacja bez sesji (po odrzuconym refresh, po wylogowaniu) odrzuca lub ignoruje przychodzące zaproszenia Voice i nie pokazuje ekranu połączenia ani nie dzwoni; zdarzenie sukcesu `unregister` nie jest uznawane za dowód wyrejestrowania (test jednostkowy na mocku SDK + ręczny po odrzuconym refresh)
+- [ ] Tenant bez `mobile_app_enabled` (przejęte z MOB-006): ekran wyboru organizacji blokuje logowanie czytelnym komunikatem przed hasłem (`mobileAppEnabled` z BE-407), a 403 `MOBILE_APP_DISABLED` i `MOBILE_ROLE_NOT_ALLOWED` przy `PUT` urządzenia mają osobne komunikaty, bez pętli rejestracji (test jednostkowy na mocku API + ręczny z wyłączoną flagą w demo)
+- [ ] Wylogowanie bez sieci: sesja lokalna wyczyszczona od razu, token odwołania trafia do kolejki w SecureStore i jest ponawiany przy starcie i po powrocie sieci; po sukcesie lub 401/403 wpis znika (test jednostkowy + ręczny w trybie samolotowym)
+- [ ] Odpowiedź odświeżenia zgubiona w sieci (BE-406): ponowienie ze starym tokenem w oknie tolerancji nie wylogowuje; test „server rotated, answer lost” w `session-manager.test.ts` odwrócony i zielony
+- [ ] Test ręczny po powiązaniu urządzenia: po odświeżeniu sesji wiersz `refresh_token` rodziny powiązanej z urządzeniem ma `expires_at` ok. 30 dni od teraz (zapytanie do bazy local-demo), a sesja webowa nadal 7 dni; po 30 dniach bezczynności (zegar sterowany lub wiersz zestarzony w bazie) odświeżenie daje 401 i ekran „sesja wygasła”
+- [ ] Ręczna próba ze zmienionym kluczem JWT (przeniesiona z MOB-006): pierwsze odświeżenie kończy sesję czytelnie, a serwer nie dzwoni już na to urządzenie (rodzina refresh martwa → urządzenie nieważne, BE-350)
 
 **Testy:** Jest z mockiem SDK; ręcznie na urządzeniach.
 

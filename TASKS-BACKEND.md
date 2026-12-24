@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353 ✅) | 10 | 0 | 18 | 0 | 28 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352 ✅) | 11 | 0 | 17 | 0 | 28 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **315** | **2** | **88** | **3** | **408** | |
+| **RAZEM** | | **316** | **2** | **87** | **3** | **408** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14394,7 +14394,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 8/28** (BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 11/28** (BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14557,8 +14557,8 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-350 ✅, BE-351 ✅
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
-**Blokuje:** MOB-010
+**Status:** ✅ Ukończone (2026-12-24; założony 2026-12-12; gałąź `feature/epic36-mobile-voice-token`, commity `4d7a3efd` (implementacja), `499ffe0b` (poprawki z code review: kody odmowy, testy `sid` i konta), `9e2e5554` (przegląd celowany), `a21f614f` (odczyt sesji tylko ze zweryfikowanych claimów tokenu + testy filtra); `mvn verify -pl app` na gałęzi po rebase: Tests run 6796, Failures 0, Errors 0, Skipped 2, 19:43 min; code review APPROVE z poprawkami 4/5, poprawki zastosowane; bez migracji)
+**Blokuje:** MOB-010 (BE-355 i BE-358 zyskują wymaganie O1, zob. niżej)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
@@ -14566,14 +14566,20 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Opis:** Wejście: `installationId`, `platform` (w v1 tylko `ANDROID`; inna wartość → 422). `VoiceGrant` z `push_credential_sid_fcm`, identity urządzenia, bez grantu outgoing. Istniejący `GET /api/telephony/voice-token` bez zmian.
 
 **Kryteria akceptacji:**
-- [ ] Token tylko dla aktywnego, własnego urządzenia; unieważnione → 403
-- [ ] Brak poświadczeń → `PUSH_NOT_CONFIGURED`
-- [ ] TTL i claimy zgodne z kontraktem w OpenAPI; web token identyczny jak dotąd
+- [x] Token tylko dla aktywnego, własnego urządzenia; unieważnione → 403 (kody `MOBILE_DEVICE_NOT_ACTIVE`, `MOBILE_DEVICE_SESSION_MISMATCH`, `MOBILE_APP_DISABLED`, decyzja O2)
+- [x] Brak poświadczeń → `PUSH_NOT_CONFIGURED` (409; `TWILIO_APIKEY_MISSING` → 404, `PUSH_PROVISIONING_FAILED` → 502)
+- [x] TTL i claimy zgodne z kontraktem w OpenAPI; web token identyczny jak dotąd (TTL 3600 s, decyzja O1; `TwilioVoiceController` bez zmian)
 
 **Testy:** Integracyjne + dekodowanie grantu w teście jednostkowym.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
+
+**Zrealizowano (2026-12-24):** `POST /api/telephony/voice-token/mobile` (`MobileVoiceTokenController`, `MobileVoiceTokenService`, DTO; rola `AGENT`; body `{installationId, platform}`, `platform` tylko `ANDROID`, inna wartość lub brak sesji w tokenie dostępu → 422; `Cache-Control: no-store`). Token Voice tylko z grantem `incoming` (bez `outgoing` i `application_sid`), `push_credential_sid` z `FcmCredentialRef.credentialSid()`, podpisany wyłącznie kontem z `PushCredentialService.requireFcmCredential(...).account()` (jedno konto, bez fallbacku po polach), identity z wiersza urządzenia (ADR-18), TTL 3600 s. `AccessTokenSessionResolver` (wspólny z `AgentMobileDeviceController`) czyta `sid` wyłącznie ze zweryfikowanych claimów, które `JwtAuthFilter` zostawia w atrybucie żądania (bez drugiej weryfikacji RS256, bez fallbacku na nagłówek; brak atrybutu → 422, fail-closed). `MobileAccessDeniedException` (rozszerza `AccessDeniedException`, nadal 403) z kodem w ProblemDetail; zła rola pozostaje zwykłym 403 bez `code`. Metryki: `mobile.voice.token.issued`, `mobile.voice.token.denied{code}` (kody `MOBILE_*`, `PUSH_*`, `TWILIO_APIKEY_MISSING`), `mobile.voice.token.error` (nieoczekiwane błędy przy wystawianiu, wyjątek leci dalej → 500). W OpenAPI opisane także 401 i 502 (502 = ponowić z backoffem, nie rejestrować urządzenia od nowa).
+
+**Decyzje właściciela (2026-12-23):**
+- **O1:** TTL zostaje 3600 s. Token Voice w Twilio nie da się unieważnić, więc po wylogowaniu, unieważnieniu urządzenia, dezaktywacji agenta lub `mobileAppEnabled=false` pozostaje ważny do `exp`. Dlatego **połączenia są kierowane wyłącznie do urządzeń żywych w bazie** (`voice_endpoint = MOBILE` + `MobileDeviceService.findActiveDevice` / `findLiveDevices`), nigdy według „identity jest zarejestrowane w Twilio” — twarde wymaganie dla BE-355 i BE-358 (dopisane w ich kryteriach).
+- **O2:** trzy osobne, stabilne kody przy HTTP 403 (`code` w ProblemDetail): `MOBILE_DEVICE_NOT_ACTIVE` (brak żywego własnego urządzenia lub inna platforma niż zarejestrowana: zarejestrować ponownie), `MOBILE_DEVICE_SESSION_MISMATCH` (urządzenie związane z inną rodziną sesji: zarejestrować ponownie w tej sesji), `MOBILE_APP_DISABLED` (tenant z `mobileAppEnabled=false`: komunikat „wyłączone przez administratora”, bez pętli ponownej rejestracji). Wykrycie `MOBILE_APP_DISABLED` jest „best effort” (flaga czytana osobno, możliwy kod NOT_ACTIVE tuż po wyłączeniu). MOB-010 obsługuje te kody (dopisane w jego kryteriach).
 
 **Uwaga (BE-351 ✅, 2026-12-23):** token mobilny podpisywać wyłącznie kontem z `requireFcmCredential(...).account()` (`FcmCredentialRef`: `credentialSid` + `account`), nigdy polami z różnych kont; zmapować `404 TWILIO_APIKEY_MISSING` oraz `409 PUSH_NOT_CONFIGURED` i pozostałe kody `PUSH_*` z BE-351.
 
@@ -14658,7 +14664,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Refactor
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23)
+**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23), BE-352 ✅ (2026-12-24; wymaganie O1)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** BE-356, BE-362
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14670,6 +14676,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Kryteria akceptacji:**
 - [ ] Grep po `client:` / `agent-` w adapterze i w `TwilioVoiceController` (identity web) nie znajduje budowania poza resolverem
 - [ ] Parsowanie obu formatów zwraca ten sam `userId`
+- [ ] Adres `MOBILE` budowany tylko dla urządzenia żywego w bazie (`MobileDeviceService.findActiveDevice`), nigdy na podstawie samej rejestracji identity w Twilio (decyzja O1 z BE-352 ✅: token Voice 3600 s nie jest odwoływalny); test: unieważnione urządzenie z ważnym jeszcze tokenem nie dostaje połączenia
 - [ ] Testy adaptera dla WEB przechodzą bez zmian asercji
 - [ ] Parsowanie `userId` z identity `MOBILE` (`agent_<userId bez myślników>_<8 znaków instalacji>`, format ADR-18 wymuszany CHECK-iem `^[A-Za-z0-9_]{1,121}$` w `agent_mobile_device.voice_identity`; odtworzenie UUID z 32 znaków hex); nieprawidłowy format → jawny błąd, nie wyjątek z `UUID.fromString`
 - [ ] Agent z `voice_endpoint=MOBILE` bez żywego urządzenia (unieważnione/wygasłe): zdefiniowany fallback (adres `WEB` albo brak celu dzwonienia, zgodnie z BE-350/BE-358) i test
@@ -14751,7 +14758,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23)
+**Zależy od:** BE-350 ✅ (→ DB-125 ✅), BE-353 ✅ (2026-12-23), BE-352 ✅ (2026-12-24; wymaganie O1)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-007, BE-365, BE-399
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -14766,6 +14773,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Kryteria akceptacji:**
 - [ ] Uśpiona aplikacja nie przełącza agenta na `OFFLINE` przed limitem; po limicie przełącza
 - [ ] Kontakty EMAIL/SOCIAL nie są przydzielane agentowi `MOBILE`
+- [ ] Routing połączeń tylko do urządzeń żywych w bazie (`voice_endpoint = MOBILE` + `findActiveDevice` / `findLiveDevices`), nigdy według tego, że identity jest zarejestrowane w Twilio (decyzja O1 z BE-352 ✅: token Voice żyje 3600 s i nie da się go odwołać); test: urządzenie unieważnione, z jeszcze ważnym tokenem Voice, nie jest wybierane
 - [ ] Karencje agentów web (w tym BE-210) bez zmian
 - [ ] Sweeper obecności i aktualizacja `last_seen_at` czytają/zapisują `agent_mobile_device` także bez `TenantContext` (zadanie okresowe, publiczne odświeżanie tokenu): tenant ustawiany z wiersza/właściciela tokenu (`set_config('app.current_tenant_id', ..., true)` w transakcji); inaczej FORCE RLS zwraca 0 wierszy i agent mobilny błędnie wypada na `OFFLINE` (review DB-125, M1). Test integracyjny, rola bez `BYPASSRLS`: „sweeper bez `TenantContext` widzi urządzenia swoich tenantów”
 - [ ] Origin samego API jest na liście `WEBSOCKET_ALLOWED_ORIGINS` w konfiguracji staging i prod (sprawdzone i opisane w dokumentacji wdrożenia); handshake bez `Origin` i z origin API → 101, z obcym → 403 (test integracyjny)

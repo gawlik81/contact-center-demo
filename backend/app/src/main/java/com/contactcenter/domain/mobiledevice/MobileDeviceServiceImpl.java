@@ -220,6 +220,11 @@ public class MobileDeviceServiceImpl implements MobileDeviceService, MobileDevic
         return repository.existsActiveBoundToSession(tenantId, userId, sessionId);
     }
 
+    @Override
+    public boolean isMobileAppEnabled(UUID tenantId) {
+        return tenantId != null && repository.isMobileAppEnabled(tenantId);
+    }
+
     // ------------------------------------------------------------------------------------------------------------
     // MobileDeviceRevoker
     // ------------------------------------------------------------------------------------------------------------

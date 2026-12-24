@@ -283,7 +283,7 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-007, BE-352, BE-353 ✅ (2026-12-23)
+**Zależy od:** MOB-007, BE-352 ✅ (2026-12-24), BE-353 ✅ (2026-12-23)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** MOB-011, MOB-023
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -294,8 +294,11 @@
 
 **Uwaga (BE-353 ✅, 2026-12-23):** zdarzenie `VOICE_ENDPOINT_CHANGED` traktować jako podpowiedź i po nim (oraz po powrocie na pierwszy plan i po ponownym połączeniu) pobrać `GET /api/agent/me/voice-endpoint`; źródłem prawdy jest odpowiedź GET, nie payload zdarzenia. Rejestracja urządzenia na serwerze resetuje nieaktualne `MOBILE` do `WEB` (decyzja właściciela), więc po rejestracji agent świadomie naciska „Odbieraj na tym urządzeniu” (`PUT`).
 
+**Uwaga (BE-352 ✅, 2026-12-24):** `POST /api/telephony/voice-token/mobile` (`{installationId, platform: "ANDROID"}`, token Voice 3600 s, tylko `incoming`) zwraca przy 403 jeden z kodów w polu `code` (decyzja właściciela O2): `MOBILE_DEVICE_NOT_ACTIVE` i `MOBILE_DEVICE_SESSION_MISMATCH` → zarejestrować urządzenie ponownie (`PUT`) w bieżącej sesji i ponowić; `MOBILE_APP_DISABLED` → pokazać „Aplikacja wyłączona przez administratora”, bez pętli rejestracji. 422 (brak sesji w tokenie dostępu albo `platform` inna niż `ANDROID`) → traktować jak błąd sesji (odświeżyć token dostępu i ponowić raz, potem wylogować lokalnie). 409 `PUSH_NOT_CONFIGURED` / `PUSH_*` i 404 `TWILIO_APIKEY_MISSING` → instrukcja dla agenta; 502 `PUSH_PROVISIONING_FAILED` → ponowić z backoffem, bez ponownej rejestracji. Token nie jest odwoływalny (O1), więc o dzwonieniu decyduje stan urządzenia w bazie, nie ważność tokenu.
+
 **Kryteria akceptacji:**
 - [ ] Po zalogowaniu telefon jest zarejestrowany i może przejąć kanał
+- [ ] Kody 403 `MOBILE_DEVICE_NOT_ACTIVE` / `MOBILE_DEVICE_SESSION_MISMATCH` (ponowna rejestracja w bieżącej sesji i ponowienie), `MOBILE_APP_DISABLED` (komunikat „wyłączone przez administratora”, bez pętli) i 422 (błąd sesji) są obsłużone osobno (test jednostkowy na mocku API)
 - [ ] Odmowa uprawnień i `PUSH_NOT_CONFIGURED` mają instrukcję dla agenta
 - [ ] Po zdalnym unieważnieniu sesji (także zmianie klucza JWT) telefon przestaje dzwonić, nawet gdy lokalne `unregister` się nie powiodło
 - [ ] Świadome wylogowanie pobiera świeży token Voice bezpośrednio przed `voice.unregister`; po nim kolejne połączenie na to identity kończy się natychmiastowym `no-answer` (SIP 480), bez dzwonienia (test ręczny)

@@ -150,6 +150,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         );
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
+                // claims zweryfikowane powyżej (BE-352): kontrolery mobilne czytają z nich sid bez drugiej weryfikacji
+                request.setAttribute(AccessTokenSessionResolver.VERIFIED_CLAIMS_ATTRIBUTE, claims);
 
                 log.trace("[JwtAuthFilter] SecurityContext ustawiony: userId={}, tenantId={}, role={}",
                         claims.userId(), claims.tenantId(), claims.role());

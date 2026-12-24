@@ -10134,3 +10134,115 @@ _None identified._ Helper lives in `support/` next to `ShedLockTestInstance`, fi
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) - APPROVE after one small addition: diagnosis and helper are correct and do not hide regressions, but `RoutingQueueLockIntegrationTest.taskFailureReleasesTheLock` has the same flake and is not covered.
+
+---
+
+## Review: BE-352 — POST /api/telephony/voice-token/mobile (MobileVoiceTokenController, MobileVoiceTokenService, DTOs, 3 test classes) — 2026-12-23
+
+**Branch:** feature/epic36-mobile-voice-token (453bcb6b, on develop 5e5614d6) | **Reviewer:** senior-code-reviewer agent
+**Verdict:** APPROVE with fixes (no blocker). Tests were not run (read-only review).
+
+### Bugs / Critical Issues
+- _None identified._ Tenant, user and sid are taken from the verified access token; the device lookup is `(tenant, user, installation)`, so another agent's identity or installation cannot be obtained (identity comes from the device row, never from the request). Cross-agent, cross-session, platform-mismatch, revoked, dead-family and flag-off paths are covered by the integration test on a real DB under a non-BYPASSRLS role.
+
+### Security Concerns
+- **MobileVoiceTokenService.java:~99-113 (M1, Medium-Low) Token outlives the session by up to 1 h.** Liveness is checked once at issue time; the signed token stays valid to Twilio for 3600 s after logout, device revocation, agent deactivation or `mobileAppEnabled=false` (the access token is 900 s, the Voice token is 4x longer). A revoked device that still holds a token can keep its Twilio registration (and receive a push or a leg) until `exp`. The race between `findActiveDevice` and signing is milliseconds and acceptable; the real window is the TTL. Mitigation is only valid if BE-355/BE-358 route calls by DB liveness (`voice_endpoint = MOBILE` + `findLiveDevices`), not by "identity is registered in Twilio". Document that as a hard requirement in BE-355, and take the TTL question to the owner (see O1).
+- **MobileVoiceTokenController.java:68-77 (L1)** The `sid` is re-parsed from the raw Authorization header with `parseQuiet` although `JwtAuthFilter` already verified it. Safe (signature, exp and issuer are checked again, so the claim cannot be forged) but it costs a second RS256 verify per call and duplicates `AgentMobileDeviceController:86`. Prefer reading the claim from what the filter already put in the request or `SecurityContext`, or extract one shared helper used by both controllers. Not blocking.
+- Verified OK, no finding: token/keys/credential SID never logged (info logs carry tenant, user, identity only; the identity is not a secret); `toString` of `IssuedToken`, `MobileVoiceTokenResponse`, `ResolvedTwilioAccount` redacted; 403 body is the generic one (no oracle for "device exists but not yours"); `Cache-Control: no-store` set; no `outgoing` grant so a stolen token cannot place calls through a TwiML app; HS256 with the API key secret, `iss` = key SID, `sub` = account SID are Twilio's required shape.
+
+### Architecture / Pattern Violations
+- **MobileVoiceTokenControllerMvcTest.java:67-81 (M2, Medium) The `sid` extraction is mocked away.** `jwtParser.parseQuiet("tok")` is stubbed, so no test proves that a real access token's `sid` reaches the service, nor the missing-header / non-Bearer / garbage-token paths (which must give 422, not 500 or a bypass). Add 2-3 cases with a real `JwtParser` (or a signed test token): token without `sid` -> 422, malformed header -> 422, valid `sid` forwarded.
+- **MobileVoiceTokenServiceTest.java:~54-57 and MobileVoiceTokenIntegrationTest.java:~60-64 (M3, Medium) The "ONE account" claim is not actually proven for the GLOBAL case.** Both fixtures use `Source.TENANT` and set `account.pushCredentialSidFcm()` equal to `ref.credentialSid()` (`CRfake...cc` in both). Consequences: (a) an implementation that read `account.pushCredentialSidFcm()` instead of `ref.credentialSid()` would pass, yet it is `null` for the GLOBAL account (the SID there is looked up by name) and would produce a token with no push credential; (b) nothing exercises a GLOBAL account at all. Fix: add a GLOBAL case with `pushCredentialSidFcm = null`, `ref.credentialSid() = CR...global`, and in the TENANT case make `ref.credentialSid()` differ from `account.pushCredentialSidFcm()` (or assert the token carries `ref.credentialSid()` and none of the other fields). Also add a pair of distinct accounts and assert that `iss`, `sub` and the HMAC all match the one returned by `requireFcmCredential` (and that the signature does NOT verify with the other account's secret).
+- **MobileVoiceTokenController.java:42-52 (L2, contract)** OpenAPI lists 403/404/409/422 but not **502**. For the GLOBAL account `requireFcmCredential` performs a remote Twilio lookup on a cache miss and maps failures to `TwilioApiException` -> 502 (`PushCredentialServiceImpl:311-316`, `GlobalExceptionHandler:1170`). Add `@ApiResponse(502)` and tell MOB-010 to retry with backoff on 502 (not to re-register). Also no 401/400 in the list.
+
+### Improvements & Suggestions
+- **MobileVoiceTokenService.java:~92-103 + GlobalExceptionHandler:208 (M4, contract) All 403s are indistinguishable.** "Role is not AGENT", "device revoked/unknown", "other session family" and "platform mismatch" all return the same `access-denied` ProblemDetail without a `code`. MOB-010 must react differently: revoked or foreign-session device -> re-register (`PUT /api/agent/me/mobile-devices/{id}`), role denial -> stop. Add a stable `code` (e.g. `MOBILE_DEVICE_NOT_ACTIVE` for no live device, `MOBILE_DEVICE_SESSION_MISMATCH` for other session) via a dedicated exception type (still 403), keep the body free of detail. Same remark for BE-354 so the app has one consistent rule. Currently an app can only blindly re-register on any 403.
+- **MobileVoiceTokenService.java:~101-102 (L3)** The info log on denial omits the `installationId`; support will not be able to correlate "agent says the token is refused". Add it (a UUID that the owner decided is never shown in the UI, but logs are fine and the caller's own).
+- **MobileVoiceTokenService.java:~115 (L4)** `expiresAt` is computed from the injected clock while Twilio stamps `exp` from its own wall clock (the test even compensates with a 60 s window). They can differ by a few ms; harmless, but computing `exp` once and passing it to the builder (if `AccessToken.Builder` exposes an expiration; otherwise decode `exp` from the issued JWT) would make the response exact for the app's renewal timer.
+- **touchLastSeen best effort (OK):** correct that it must not deny a valid token. It is called from a non-transactional method so a failure cannot poison an outer transaction. Log at `debug` is fine. Note the repository only writes once per 60 s, so calling it per token request is cheap.
+- **Platform check order (OK):** unsupported platform -> 422 before touching the DB; supported-but-different from the device row -> 403. Consistent with TASKS wording ("inna wartość -> 422").
+- **No test for `GET /api/telephony/voice-token` unchanged (L5):** the DoD says the web token is identical as before; the diff does not touch `TwilioVoiceController`, which is the real proof, but one existing test running is enough. Not blocking.
+
+### TTL vs Twilio maximum and BE-354
+- 3600 s is within Twilio's limit (access token max 24 h, Voice SDK recommends short tokens) and equals the web token. The mobile session is 7 days (refresh) and the access token 900 s, so the token's lifetime is not bounded by the access token; the app must renew from the Voice token's own `exp` (MOB-010), not on access-token refresh. BE-354 (device re-bind on refresh) will change `auth_session_id`? If refresh rotation keeps the same `session_id` family (it does: family is the `sid`), the binding check survives rotation; if BE-354 introduces a new family on rebind, the token endpoint will 403 until the app re-registers - confirm in BE-354 and put it in the MOB-010 contract.
+
+### Rate limit recommendation
+- **Not needed now.** For TENANT accounts and for GLOBAL cache hits the endpoint is local (JWT sign, one indexed DB read, one throttled write). Caveat to the premise: for the GLOBAL account a cache miss makes a **Twilio REST call**, but `PushCredentialServiceImpl` already single-flights the loader and caches hit (10 min) and not-found, so abuse cost is bounded; only a failure is not cached (during a Twilio outage each request retries upstream once per miss, still serialized). The agent is authenticated, device-bound and one device per agent, so abuse is self-DoS only. Revisit if the app is observed looping on 403/502; then a per-user soft limit (about 30/min, 429 + `Retry-After`) via the existing RateLimit mechanism is a 1-hour add-on. Add a counter metric on issued/denied instead now.
+
+### Multi-tenancy
+- Compliant: explicit `tenantId` on all service calls (works without `TenantContext` as the device service contract says), no entity exposed, no new repository, `findActiveDevice` runs under `set_tenant_context` per its contract, cross-agent and cross-tenant (`foreignInstallation`) tested on a real DB.
+
+### Open questions for the owner (decisions, not defects)
+- **O1:** Is a 1 h Voice token acceptable given M1, or do we want a shorter TTL (e.g. 10-15 min; MOB-010 renews silently while a live session exists) so that a revoked device loses its Twilio registration quickly? Cost: more token calls (4-6/h/device), still local. Recommendation: keep 3600 for v1 if BE-355/358 route by DB liveness (verified there), else shorten.
+- **O2:** Should a token request after a **tenant switches `mobileAppEnabled=false`** return 403 (current, via liveness) or a dedicated code so the app can show "mobile app disabled by admin" instead of a re-register loop? Related to M4.
+
+### Verified (no finding)
+- Filter chain/public paths: the endpoint is authenticated (not public), nothing to add to `PublicPathsConfig`; `@PreAuthorize("hasRole('AGENT')")` blocks SUPER_ADMIN/ADMIN/SUPERVISOR (tested in `otherRoles`).
+- Error mapping: `TWILIO_APIKEY_MISSING` -> 404, `PUSH_NOT_CONFIGURED` -> 409, other `PUSH_*` -> 409 (default branch; `PUSH_PROVISIONING_FAILED` -> 502) with `code` property - consistent with BE-351 and the TASKS note.
+- Request validation: `installationId` `@NotNull UUID` (malformed -> 400 by Jackson), `platform` `@NotBlank @Size(max=16)`, normalized with `Locale.ROOT`.
+
+### Positive Observations
+- Single source of truth for the signing material: only `ref.account()` is used, no field-by-field fallback; identity comes from the stored device row (ADR-18), not recomputed from the request.
+- Liveness reuse (`findActiveDevice`) closes revoked-session/inactive-agent/flag-off in one place; integration test on real PostgreSQL under a restricted role.
+- Decoded-claims unit test including HMAC verification and "no outgoing/application_sid" assertion.
+
+### Summary
+⭐⭐⭐⭐ (4/5) - APPROVE with fixes: security model is sound and well-tested on the device guards; close M2 (real `sid` extraction untested) and M3 (GLOBAL / distinct-credential-SID case unproven) and add distinguishable 403 codes (M4) before MOB-010 depends on the contract.
+
+### BE-352 review: fixes applied (2026-12-23)
+**Owner decisions:**
+- **O1:** keep TTL 3600 s. Hard requirement for BE-355/BE-358 (recorded here, TASKS files untouched): calls are routed ONLY to devices that are live in the database (`voice_endpoint = MOBILE` + `findLiveDevices`), never by "identity is registered in Twilio", because a Twilio Voice token cannot be revoked and stays valid to `exp` after logout, revocation or deactivation.
+- **O2/M4:** three distinct stable codes on HTTP 403 (ProblemDetail `code`): `MOBILE_DEVICE_NOT_ACTIVE` (no live own device, or the registered platform differs: re-register), `MOBILE_DEVICE_SESSION_MISMATCH` (device bound to another session family: re-register in this session), `MOBILE_APP_DISABLED` (tenant `mobileAppEnabled=false`: show "disabled by admin", no re-register loop). Wrong role stays the generic 403 without `code`. Platform mismatch maps to NOT_ACTIVE (registering again fixes it).
+
+**Applied:**
+- **M2:** real signed access tokens (`JwtTestTokens` + production `JwtService`) in `MobileVoiceTokenControllerMvcTest` (sid forwarded, no sid -> 422, garbage / non-Bearer / missing / foreign-key token -> sid=null, never trusted) and `AccessTokenSessionResolverTest` (incl. `JwtAuthFilter`: valid token publishes claims, garbage / no header leave no authentication, so the 401 comes from the entry point).
+- **M3:** GLOBAL case with `pushCredentialSidFcm = null` and a different `ref.credentialSid()`; TENANT fixture now has a different own FCM sid; two distinct accounts assert `iss`, `sub`, `push_credential_sid` and that HMAC verifies only with the returned account's secret.
+- **M4/O2:** `MobileAccessDeniedException` (extends `AccessDeniedException`, so still 403), local handler in `GlobalExceptionHandler`, `MobileDeviceService.isMobileAppEnabled` (reuses the repository native read, no `TenantService` dependency) to tell DISABLED from NOT_ACTIVE; documented in OpenAPI.
+- **L1:** one `AccessTokenSessionResolver` for `MobileVoiceTokenController` and `AgentMobileDeviceController`; `JwtAuthFilter` leaves the verified claims in a request attribute (no second RS256 verify), header parse with verification is only a fallback.
+- **L2:** 401 and 502 documented in OpenAPI (502 = retry with backoff, do not re-register).
+- **L3:** denial log carries `installation` (own UUID; no tokens or keys are logged).
+- **L5:** already covered by `TwilioVoiceControllerTest` (iss/sub/TwiML app/identity of the web token); `TwilioVoiceController` untouched, no new test.
+- **Metrics:** `mobile.voice.token.issued` and `mobile.voice.token.denied{code}` (codes MOBILE_* and PUSH_* / TWILIO_APIKEY_MISSING).
+- **L4:** left as is (harmless, ms differences).
+
+## Review: BE-352 review-fix commit 84e431d9 (JwtAuthFilter claims attribute, AccessTokenSessionResolver, MobileAccessDeniedException) - 2026-12-24
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+- **AccessTokenSessionResolver.java:34-44 (M1, defence in depth)** The fallback (header -> `parseQuiet`) verifies only signature/exp/iss. It skips the blacklist, the revocation marker, the tenant status and the pending/MFA check that `JwtAuthFilter` does. It is reachable only if a request gets to the controller with an Authentication but without the attribute: `JwtAuthFilter` line 87 returns early when the SecurityContext already holds an Authentication (not set by this filter today), or a `@WebMvcTest` with `addFilters=false`. In production the chain always sets both together, so this is not exploitable now. Still, the Javadoc says "can never be taken from an unverified token", and that is only true for signature. Fix: in the fallback return `null` (fail closed: token endpoint -> 422, registration -> 4xx) or restrict it to tests (`JwtTestTokens` could set the attribute). If kept, correct the Javadoc to "signature-verified only".
+- **JwtAuthFilter.java:153-154 (verified, no finding)** The attribute is set only inside the `else` branch, right after `setAuthentication`, so only after: parse (signature/exp/iss), blacklist + revocation marker, tenant status gate, user load, and the pending-token check (a denied pending token never reaches it; the response is written and the chain stops). Public paths, missing header, parse failure, revoked and tenant-blocked all leave it unset. A client cannot set request attributes (they are server-side; the HTTP header or body cannot populate them). Forward/include/error dispatch reuse the same request object with the same already-verified principal; async dispatch is not re-filtered (OncePerRequestFilter default), and Tomcat recycles the request. The Authentication-already-set early return means no stale attribute from another request. Filter order, `PublicPathsConfig` and the early returns are unchanged (2-line diff). The WebSocket handshake path uses the STOMP interceptor, not this attribute.
+- **MobileAccessDeniedException / GlobalExceptionHandler.java:204-218 (verified)** Spring picks the most specific `@ExceptionHandler`, so only this exception gets the `code`; all other `AccessDeniedException`s (`@PreAuthorize` role mismatch) still go to the generic handler, so a wrong role stays a plain 403 with no `code`. `ExceptionTranslationFilter` / `AccessDeniedHandler` are unaffected: the exception is thrown from the controller and resolved by the advice before the filter sees it. Caveat: if `MobileVoiceTokenService` is ever called from a method-security-proxied or filter context, the subclass would be translated by the filter into a plain 403 without code (not the case today). ProblemDetail shape equals the generic one plus `code`; the message carries no ids.
+- **Codes vs oracle (L-info)** `MOBILE_APP_DISABLED` vs `MOBILE_DEVICE_NOT_ACTIVE` reveals the tenant flag only to an authenticated AGENT of that same tenant (tenantId from the verified token, RLS-less native read by that tenant id). Acceptable; no cross-tenant leak.
+
+### Architecture / Pattern Violations
+- **MobileDeviceService.java:74-76 / MobileDeviceServiceImpl.java:204-207 (L2)** `isMobileAppEnabled` is a second DB read on the denial path only (no hot-path cost) and is not wrapped in the same snapshot as `findActiveDevice`, so a flag flip between the two calls can report `MOBILE_DEVICE_NOT_ACTIVE` for a just-disabled tenant. Harmless (the app re-registers and then gets APP_DISABLED), but document it as "best effort, eventually consistent".
+- **MobileVoiceTokenController.java (nit)** Blank line left after the removed `java.util.UUID` import (double blank before the class Javadoc); format only.
+
+### Improvements & Suggestions
+- **MobileVoiceTokenService.java:111-117 (L3)** `PUSH_*` denials are counted but the 404/409/502 path of `ref.account()` / token build is not; metrics are consistent for denials that come from `requireFcmCredential` only. Fine, but an unexpected `RuntimeException` in the Twilio token build is neither issued nor denied; consider a third `error` counter or rely on the HTTP 5xx metric (state which).
+- **Metrics tags (verified)** `code` is an enum name (`MOBILE_*`, `PUSH_*`/`TWILIO_APIKEY_MISSING`): bounded, no tenant/user/installation/PII in tags. `issued` has no tags. OK. Installation id in the INFO log is the caller's own UUID, acceptable.
+- **Merge points with BE-353** (`feature/epic36-voice-endpoint`, checked in worktree be353): BE-353 does not touch the `MobileDeviceService` interface, but changes `MobileDeviceServiceImpl` (+66/-33). Expect a textual conflict only if hunks overlap near `isSessionBoundToActiveDevice` (~l.197-207 here; BE-353 has the repo `isMobileAppEnabled` at AgentMobileDeviceRepository:182 vs :140 here, so that file will also shift). Both branches rely on the same repository method; keep one copy. Re-run `MobileVoiceTokenServiceTest` and `AgentMobileDeviceControllerMvcTest` after the merge.
+- **AccessTokenSessionResolver (empty "Bearer ")** Handled: `"Bearer "` with nothing or spaces -> `token.isEmpty()` -> `null`; `"Bearer"` without space -> `null`. Case-sensitive prefix matches `JwtAuthFilter`. Good.
+
+### Tests
+- `JwtTestTokens` uses the production `JwtService`/`JwtParser` with in-memory keys (a public class in `src/test`, not shipped), so real RS256 tokens exercise sid extraction and the "foreign key -> not trusted" case. Good.
+- **M2** MVC tests use `addFilters=false`, so they never set the request attribute: they exercise only the fallback branch. The attribute path (the production path) is covered only if `AccessTokenSessionResolverTest` sets the attribute by hand. Missing: a filter-level test that `JwtAuthFilter` (a) sets the attribute for a valid token, (b) does NOT set it for blacklisted/revoked, tenant-blocked, pending-denied, and invalid tokens (401), and (c) a client-supplied header cannot fill it. Add to `JwtAuthFilterTest` (4 short cases) so a refactor of the filter cannot silently break the resolver contract.
+- Resolver tests asserting "attribute wins over header" (attribute sid differs from header sid) would pin the precedence.
+
+### Positive Observations
+- One resolver replaces two copy-pasted private methods; the second RS256 verify per request is gone.
+- Codes are an enum with stable names, message free of identifiers, documented in OpenAPI incl. 401/502 and the retry guidance (no re-register loop on APP_DISABLED / 502).
+- Platform mismatch is deliberately mapped to NOT_ACTIVE (re-register fixes it), and metrics/log are emitted from one `denied()` helper.
+
+### Summary
+⭐⭐⭐⭐ (4/5) - APPROVE: the attribute is set only after full verification and cannot be spoofed; remaining items are the fail-open-ish resolver fallback (M1, defence in depth), missing filter-level tests of the attribute (M2), and BE-353 merge care.
+
+### BE-352 targeted review (84e431d9): fixes applied (2026-12-24)
+- **M1:** `AccessTokenSessionResolver` fails closed: only the filter-verified claims attribute is read, no header fallback (no `JwtParser` dependency any more); missing attribute -> `null` -> 422. Javadoc corrected. MVC tests set the attribute through `JwtTestTokens.verifiedBy(token)`; new test: a valid header token without the attribute is not trusted.
+- **M2:** new `JwtAuthFilterClaimsAttributeTest` (valid token sets the attribute; revoked, tenant-blocked, pending/MFA-denied, garbage/foreign/no header do not; an attribute pre-set by the request is overwritten by the filter's claims). `AccessTokenSessionResolverTest`: attribute wins over the header.
+- **L2:** `MOBILE_APP_DISABLED` detection documented as best effort (flag read separately) in `MobileDeviceService` and `MobileVoiceTokenService`.
+- **L3:** counter `mobile.voice.token.error` for unexpected errors while issuing (exception still propagates, 500); expected denials/validation are not counted as errors.
+- **Nit:** double blank line removed from `MobileVoiceTokenController`.
+- **BE-353 merge:** rebased onto develop 33ba8589; one `isMobileAppEnabled` in the repository, the service delegates to it; both `GlobalExceptionHandler` handlers kept.

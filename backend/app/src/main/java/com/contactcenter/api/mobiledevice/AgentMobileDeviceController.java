@@ -4,7 +4,7 @@ import com.contactcenter.api.mobiledevice.dto.MobileDeviceResponse;
 import com.contactcenter.api.mobiledevice.dto.RegisterMobileDeviceRequest;
 import com.contactcenter.domain.mobiledevice.MobileDeviceService;
 import com.contactcenter.domain.mobiledevice.RegisterMobileDeviceCommand;
-import com.contactcenter.security.JwtParser;
+import com.contactcenter.security.AccessTokenSessionResolver;
 import com.contactcenter.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -14,10 +14,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -42,10 +40,8 @@ import java.util.UUID;
 @Tag(name = "Agent Mobile Devices", description = "Rejestracja urządzeń mobilnych agenta (aplikacja mobilna)")
 public class AgentMobileDeviceController {
 
-    private static final String BEARER_PREFIX = "Bearer ";
-
     private final MobileDeviceService mobileDeviceService;
-    private final JwtParser jwtParser;
+    private final AccessTokenSessionResolver sessionResolver;
 
     @PutMapping("/{installationId}")
     @Operation(summary = "Zarejestruj urządzenie mobilne (idempotentnie)",
@@ -62,7 +58,7 @@ public class AgentMobileDeviceController {
         UUID tenantId = TenantContext.getTenantId();
         UUID userId = TenantContext.getUserId();
         var device = mobileDeviceService.register(new RegisterMobileDeviceCommand(tenantId, userId, installationId,
-                request.platform(), sessionIdOf(httpRequest), request.appVersion(), request.osVersion(),
+                request.platform(), sessionResolver.sessionIdOf(httpRequest), request.appVersion(), request.osVersion(),
                 request.deviceModel()));
         return ResponseEntity.ok(MobileDeviceResponse.from(device));
     }
@@ -75,15 +71,5 @@ public class AgentMobileDeviceController {
     public ResponseEntity<Void> unregister(@PathVariable UUID installationId) {
         mobileDeviceService.unregister(TenantContext.getTenantId(), TenantContext.getUserId(), installationId);
         return ResponseEntity.noContent().build();
-    }
-
-    /** Claim {@code sid} of the (already verified) access token of this request; {@code null} when it has none. */
-    private UUID sessionIdOf(HttpServletRequest request) {
-        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (!StringUtils.hasText(header) || !header.startsWith(BEARER_PREFIX)) {
-            return null;
-        }
-        JwtParser.JwtClaims claims = jwtParser.parseQuiet(header.substring(BEARER_PREFIX.length()).trim());
-        return claims == null ? null : claims.sessionId();
     }
 }

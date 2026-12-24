@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "geistmono",
+        "createdAt": "2026-12-24T12:21:31.927Z",
+        "reason": "DESIGN.md declares Geist Mono; GeistMono is its Android font-family name (space not allowed in xml family names), MOB-006"
+      }
+    ]
+  }
+}

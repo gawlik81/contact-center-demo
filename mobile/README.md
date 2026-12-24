@@ -16,8 +16,13 @@ importuje. Kto doda Drawer, JS Stack albo animacje Reanimated, musi dodać je ja
 `exclude`. Pilnuje tego ESLint (`no-restricted-imports` w `eslint.config.js`: te moduły, `expo-router/drawer`,
 `expo-router/js-stack`, `JSStack`, `@react-navigation/stack|drawer`); regułę zdejmuje się razem z wyłączeniem.
 
-**Czcionka:** na razie systemowy Roboto. TODO (MOB-006, decyzja właściciela 2026-12-24): Geist i Geist Mono z design
-systemu (`expo-font`), wtedy też styl `value` dla danych o stałej szerokości.
+**Czcionka:** Geist i Geist Mono z design systemu (MOB-006, decyzja właściciela 2026-12-24), wbudowane w APK
+config pluginem `expo-font` (rodziny Androida `Geist` i `GeistMono`, pliki z `@expo-google-fonts/*`). Styl `value`
+(`src/shared/ui/theme.ts`) jest dla danych o stałej szerokości (liczniki, kody).
+
+**Logo:** `src/shared/ui/Logo.tsx` rysuje znak i logotyp przez `react-native-svg`. Geometria jest kopią
+`frontend/src/app/shared/components/logo/logo-geometry.ts` (`src/shared/ui/logo-geometry.ts`, nie przerysowywać).
+Kolory pochodzą z tokenów motywu: paleta marki na ekranach logowania, paleta aplikacji wewnątrz.
 
 ## Układ
 
@@ -151,6 +156,32 @@ widzą. Przed MOB-020:
   uruchomiona przez Gradle;
 - w MOB-020 sekrety przechodzą z poziomu repozytorium do GitHub Environment (np. `android-release`) z wymaganymi
   recenzentami i ograniczeniem do gałęzi `main`, a job release dostaje `environment: android-release`.
+
+## Sesja i logowanie (MOB-006)
+
+- Kroki: e-mail → organizacja (gdy kilka) → hasło → wymuszona zmiana hasła i/lub kod TOTP, gdy serwer ich żąda.
+  Aplikacja nie włącza MFA (to robi się w web). Tylko rola `AGENT`; inne role są od razu wylogowywane.
+- Refresh token leży tylko w `expo-secure-store` (Android Keystore), access token tylko w pamięci. Logowanie
+  niedokończone (MFA / zmiana hasła) nie jest zapisywane. Odświeżanie jest pojedyncze (single flight). Nowy
+  refresh token jest zapisywany, zanim zostanie użyty nowy access token.
+- Odmowa odświeżenia (tylko 401 i 403) kończy sesję: najpierw ekran logowania, potem w tle czyszczenie Keystore,
+  pamięci i danych oraz wyrejestrowanie Voice (best effort). Nic nie jest już wysyłane. Każda inna odpowiedź
+  (inne 4xx np. z proxy, 5xx, sieć, timeout, nieczytelne 200) sesję zachowuje (ekran „Brak połączenia z serwerem”).
+- Znane ograniczenie: gdy odpowiedź na odświeżenie zginie, a serwer zdążył obrócić token, ponowienie dostaje 401 i
+  sesja się kończy, choć rodzina tokenów (i wiązanie urządzenia) na serwerze żyje do wygaśnięcia. Backend nie ma
+  jeszcze okna tolerancji rotacji; doda je BE-406 (przed MOB-010).
+- Komunikat „aplikacja mobilna wyłączona w organizacji” aplikacja już obsługuje (403 `MOBILE_APP_DISABLED`), ale
+  przy logowaniu i rejestracji urządzenia backend jeszcze tego kodu nie wysyła. Doda go BE-407 (oraz flagę
+  `mobileAppEnabled` w `tenants-by-email`), a kryterium przechodzi do MOB-010. Wylogowanie bez sieci czyści tylko
+  telefon (akceptowane w v1); ponawianie `/logout` później to MOB-010.
+- Czas życia sesji: do MOB-010 (rejestracja urządzenia) obowiązuje webowe 7 dni. 30 dni bezczynności (BE-354)
+  dotyczy dopiero sesji związanej z aktywnym urządzeniem.
+- Wygaśnięcie access tokenu liczone jest od chwili odbioru + czas życia z tokenu (`exp - iat`), więc zły zegar
+  telefonu nie psuje sesji.
+- Wybrany język też jest w SecureStore (`cc.app.language`), czytany synchronicznie przy starcie.
+- Hermes nie ma `Intl.PluralRules`, więc formy liczby mnogiej (pl/uk) daje polyfill `@formatjs/intl-pluralrules`
+  (`src/shared/i18n/plural-rules.ts`).
+- `console.*` jest zakazane (ESLint `no-console`), bo tokeny, hasła i kody nie mogą trafić do logcat.
 
 ## Znane ryzyka zależności (`npm audit`, 2026-12-24, Expo 58)
 

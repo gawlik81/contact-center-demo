@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { changeAppLanguage } from '@/shared/i18n';
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from '@/shared/models/language.model';
 
 import { radius, space, touchTarget, type, useThemeColors } from './theme';
@@ -12,7 +13,7 @@ export interface LanguagePickerProps {
 
 /**
  * Single choice of the UI language (Material segmented choice, wrapping for long names). The choice
- * is not stored yet: the next start follows the device language again.
+ * is kept for the next start (src/shared/i18n/language-store.ts).
  */
 export function LanguagePicker({ label }: LanguagePickerProps) {
   const { t, i18n } = useTranslation();
@@ -28,7 +29,7 @@ export function LanguagePicker({ label }: LanguagePickerProps) {
             key={language}
             testID={`language-${language}`}
             onPress={() => {
-              if (!selected) void i18n.changeLanguage(language);
+              if (!selected) void changeAppLanguage(language);
             }}
             accessibilityRole="radio"
             accessibilityState={{ checked: selected }}

@@ -10,9 +10,102 @@
   "home": {
     "serverHeading": "Serwer",
     "serverAddress": "Adres serwera",
-    "signInHeading": "Logowanie",
-    "signInPending": "Logowanie nie jest jeszcze dostępne. Ta wersja sprawdza tylko połączenie z serwerem.",
-    "languageHeading": "Język"
+    "accountHeading": "Konto",
+    "name": "Imię i nazwisko",
+    "email": "E-mail",
+    "organization": "Organizacja",
+    "languageHeading": "Język",
+    "signOut": "Wyloguj się"
+  },
+  "auth": {
+    "email": {
+      "title": "Zaloguj się",
+      "description": "Podaj służbowy adres e-mail. Na jego podstawie znajdziemy Twoją organizację.",
+      "label": "Adres e-mail",
+      "required": "Podaj adres e-mail.",
+      "invalid": "To nie jest poprawny adres e-mail.",
+      "next": "Dalej"
+    },
+    "organization": {
+      "title": "Wybierz organizację",
+      "description": "Ten adres e-mail należy do kilku organizacji. Wybierz tę, w której pracujesz.",
+      "label": "Organizacje",
+      "required": "Wybierz organizację.",
+      "next": "Dalej"
+    },
+    "password": {
+      "title": "Podaj hasło",
+      "account": "Konto",
+      "organization": "Organizacja",
+      "change": "Zmień",
+      "label": "Hasło",
+      "required": "Podaj hasło.",
+      "tooShort": "Hasło ma co najmniej 8 znaków.",
+      "submit": "Zaloguj się"
+    },
+    "changePassword": {
+      "title": "Ustaw nowe hasło",
+      "description": "Administrator poprosił o zmianę hasła. Po zmianie pozostałe urządzenia zostaną wylogowane.",
+      "current": "Obecne hasło",
+      "new": "Nowe hasło",
+      "confirm": "Powtórz nowe hasło",
+      "rulesHeading": "Nowe hasło musi mieć:",
+      "ruleLength": "co najmniej 8 znaków",
+      "ruleDigit": "co najmniej jedną cyfrę",
+      "ruleUpper": "co najmniej jedną wielką literę",
+      "ruleMet": "spełnione",
+      "ruleNotMet": "niespełnione",
+      "currentRequired": "Podaj obecne hasło.",
+      "weak": "Nowe hasło nie spełnia wymagań.",
+      "mismatch": "Hasła nie są takie same.",
+      "submit": "Zmień hasło"
+    },
+    "mfa": {
+      "title": "Kod weryfikacyjny",
+      "description": "Wpisz 6-cyfrowy kod z aplikacji uwierzytelniającej.",
+      "label": "Kod",
+      "invalidFormat": "Kod ma 6 cyfr.",
+      "submit": "Zweryfikuj"
+    },
+    "secretShow": "Pokaż",
+    "secretHide": "Ukryj",
+    "back": "Wstecz",
+    "cancel": "Anuluj logowanie",
+    "errors": {
+      "invalidCredentials": "Nieprawidłowy e-mail lub hasło.",
+      "accountDisabled": "Konto lub organizacja są nieaktywne. Skontaktuj się z administratorem.",
+      "wrongCurrentPassword": "Obecne hasło jest nieprawidłowe.",
+      "wrongCode": "Nieprawidłowy kod. Sprawdź kod w aplikacji i wpisz go ponownie.",
+      "mfaUnavailable": "Nie można sprawdzić kodu dla tego konta. Skontaktuj się z administratorem.",
+      "tooManySignIns": "Za dużo prób logowania. Limit obejmuje też inne osoby w tej samej sieci, więc nie musi to oznaczać błędnego hasła.",
+      "tooManyCodes": "Za dużo błędnych kodów."
+    },
+    "retryInMinutes_one": "Spróbuj ponownie za {{count}} minutę.",
+    "retryInMinutes_few": "Spróbuj ponownie za {{count}} minuty.",
+    "retryInMinutes_many": "Spróbuj ponownie za {{count}} minut.",
+    "retryInMinutes_other": "Spróbuj ponownie za {{count}} minuty.",
+    "retryInSeconds_one": "Spróbuj ponownie za {{count}} sekundę.",
+    "retryInSeconds_few": "Spróbuj ponownie za {{count}} sekundy.",
+    "retryInSeconds_many": "Spróbuj ponownie za {{count}} sekund.",
+    "retryInSeconds_other": "Spróbuj ponownie za {{count}} sekundy.",
+    "notice": {
+      "sessionExpired": "Sesja wygasła. Zaloguj się ponownie.",
+      "signedOut": "Wylogowano.",
+      "roleNotAllowed": "Ta aplikacja jest przeznaczona dla agentów. Inne role korzystają z aplikacji w przeglądarce.",
+      "signInTimedOut": "Logowanie nie zostało dokończone na czas. Zaloguj się ponownie."
+    }
+  },
+  "session": {
+    "restoring": "Wczytuję sesję…",
+    "unreachableTitle": "Brak połączenia z serwerem",
+    "unreachableDescription": "Sesja jest zachowana. Połączymy się ponownie automatycznie.",
+    "retrying": "Łączę z serwerem…",
+    "nextAttempt_one": "Kolejna próba za {{count}} sekundę.",
+    "nextAttempt_few": "Kolejna próba za {{count}} sekundy.",
+    "nextAttempt_many": "Kolejna próba za {{count}} sekund.",
+    "nextAttempt_other": "Kolejna próba za {{count}} sekundy.",
+    "retryNow": "Spróbuj teraz",
+    "signOut": "Wyloguj się"
   },
   "connection": {
     "checking": "Sprawdzam połączenie z serwerem…",

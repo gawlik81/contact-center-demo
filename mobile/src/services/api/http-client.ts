@@ -26,7 +26,7 @@ export interface RequestOptions {
 export interface HttpClientOptions {
   /** Origin of the API, e.g. `https://api.example.com` (no trailing path). */
   baseUrl: string;
-  /** Access token for the `Authorization` header; MOB-006 adds the single-flight refresh. */
+  /** Access token for the `Authorization` header (the session client passes it per request). */
   getAccessToken?: () => string | null;
   /** Value of `Accept-Language` (backend messages follow the app language). */
   getLanguage?: () => string | null;

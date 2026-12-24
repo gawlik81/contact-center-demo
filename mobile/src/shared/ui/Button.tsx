@@ -5,8 +5,13 @@ import { radius, space, touchTarget, type, useThemeColors } from './theme';
 export interface ButtonProps {
   label: string;
   onPress: () => void;
-  /** `filled` for the one main action of a screen, `tonal` for the others (Material 3). */
-  variant?: 'filled' | 'tonal';
+  /**
+   * `filled` for the one main action of a screen, `tonal` for the others, `text` for a quiet way
+   * out (back, cancel) next to them (Material 3).
+   */
+  variant?: 'filled' | 'tonal' | 'text';
+  /** Full width of the parent: the main action of a form screen. */
+  block?: boolean;
   disabled?: boolean;
   /** Shows a spinner and blocks presses (prevents double submission). */
   busy?: boolean;
@@ -20,13 +25,16 @@ export function Button({
   variant = 'filled',
   disabled = false,
   busy = false,
+  block = false,
   accessibilityHint,
   testID,
 }: ButtonProps) {
   const colors = useThemeColors();
   const inactive = disabled || busy;
-  const background = variant === 'filled' ? colors.accent : colors.accentSoft;
+  const background =
+    variant === 'filled' ? colors.accent : variant === 'tonal' ? colors.accentSoft : 'transparent';
   const foreground = variant === 'filled' ? colors.onAccent : colors.onAccentSoft;
+  const inactiveBackground = variant === 'text' ? 'transparent' : colors.surfaceMuted;
 
   return (
     <Pressable
@@ -38,7 +46,12 @@ export function Button({
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: inactive, busy }}
       android_ripple={{ color: foreground, foreground: true }}
-      style={[styles.button, { backgroundColor: inactive ? colors.surfaceMuted : background }]}
+      style={[
+        styles.button,
+        block && styles.block,
+        variant === 'text' && styles.text,
+        { backgroundColor: inactive ? inactiveBackground : background },
+      ]}
     >
       <View style={styles.content}>
         {busy ? <ActivityIndicator size="small" color={colors.textMuted} /> : null}
@@ -59,6 +72,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     overflow: 'hidden',
   },
+  block: {
+    alignSelf: 'stretch',
+  },
+  text: {
+    paddingHorizontal: space[3],
+  },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -68,5 +87,7 @@ const styles = StyleSheet.create({
   label: {
     ...type.label,
     textAlign: 'center',
+    // Long labels (German, large font scale) wrap inside the button instead of overflowing it.
+    flexShrink: 1,
   },
 });

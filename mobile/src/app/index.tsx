@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useDisplayName } from '@/features/account/use-profile';
+import { session, useSession } from '@/features/auth/use-session';
 import { useServerCheck } from '@/features/connection/use-server-check';
 import { apiClient } from '@/services/api/client';
 import { appEnv, appVersion } from '@/shared/config/env';
@@ -18,12 +21,16 @@ import {
 } from '@/shared/ui';
 
 /**
- * Start screen of the skeleton (MOB-004): proves the build talks to the configured backend and
- * shows the app language. MOB-006 replaces it with the sign-in flow.
+ * Start screen of a signed-in agent (MOB-006): who is signed in and where, the server check and the
+ * language. Agent status and live events come with MOB-007.
  */
 export default function HomeScreen() {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const state = useSession();
+  const user = state.kind === 'signedIn' ? state.user : null;
+  const displayName = useDisplayName(session.client, user?.userId ?? '');
+  const [signingOut, setSigningOut] = useState(false);
   const { status, retry } = useServerCheck(apiClient);
   const checking = status.state === 'checking';
   const failed = status.state === 'failed';
@@ -42,6 +49,26 @@ export default function HomeScreen() {
             />
           ) : null}
         </View>
+
+        <Section title={t('home.accountHeading')} testID="account-section">
+          {displayName ? (
+            <Field label={t('home.name')} value={displayName} colors={colors} />
+          ) : null}
+          <Field label={t('home.email')} value={user?.email ?? ''} colors={colors} />
+          {user?.tenantName ? (
+            <Field label={t('home.organization')} value={user.tenantName} colors={colors} />
+          ) : null}
+          <Button
+            testID="sign-out"
+            label={t('home.signOut')}
+            variant="tonal"
+            busy={signingOut}
+            onPress={() => {
+              setSigningOut(true);
+              void session.signOut();
+            }}
+          />
+        </Section>
 
         <Section title={t('home.serverHeading')} testID="server-section">
           <View style={styles.field}>
@@ -96,12 +123,6 @@ export default function HomeScreen() {
           />
         </Section>
 
-        <Section title={t('home.signInHeading')}>
-          <Text style={[styles.body, { color: colors.textDefault }]}>
-            {t('home.signInPending')}
-          </Text>
-        </Section>
-
         <Section title={t('home.languageHeading')}>
           <LanguagePicker label={t('home.languageHeading')} />
         </Section>
@@ -111,6 +132,17 @@ export default function HomeScreen() {
         </Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function Field({ label, value, colors }: { label: string; value: string; colors: ThemeColors }) {
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.caption, { color: colors.textMuted }]}>{label}</Text>
+      <Text selectable style={[styles.body, { color: colors.textStrong }]}>
+        {value}
+      </Text>
+    </View>
   );
 }
 

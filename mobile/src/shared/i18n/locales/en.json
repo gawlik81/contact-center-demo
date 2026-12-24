@@ -10,9 +10,96 @@
   "home": {
     "serverHeading": "Server",
     "serverAddress": "Server address",
-    "signInHeading": "Sign-in",
-    "signInPending": "Sign-in is not available yet. This version only checks the connection to the server.",
-    "languageHeading": "Language"
+    "accountHeading": "Account",
+    "name": "Name",
+    "email": "Email",
+    "organization": "Organization",
+    "languageHeading": "Language",
+    "signOut": "Sign out"
+  },
+  "auth": {
+    "email": {
+      "title": "Sign in",
+      "description": "Enter your work email. We use it to find your organization.",
+      "label": "Email address",
+      "required": "Enter your email address.",
+      "invalid": "This is not a valid email address.",
+      "next": "Next"
+    },
+    "organization": {
+      "title": "Choose your organization",
+      "description": "This email belongs to several organizations. Choose the one you work for.",
+      "label": "Organizations",
+      "required": "Choose an organization.",
+      "next": "Next"
+    },
+    "password": {
+      "title": "Enter your password",
+      "account": "Account",
+      "organization": "Organization",
+      "change": "Change",
+      "label": "Password",
+      "required": "Enter your password.",
+      "tooShort": "The password has at least 8 characters.",
+      "submit": "Sign in"
+    },
+    "changePassword": {
+      "title": "Set a new password",
+      "description": "Your administrator asked you to change your password. Your other devices will be signed out.",
+      "current": "Current password",
+      "new": "New password",
+      "confirm": "Repeat the new password",
+      "rulesHeading": "The new password needs:",
+      "ruleLength": "at least 8 characters",
+      "ruleDigit": "at least one digit",
+      "ruleUpper": "at least one capital letter",
+      "ruleMet": "met",
+      "ruleNotMet": "not met",
+      "currentRequired": "Enter your current password.",
+      "weak": "The new password does not meet the requirements.",
+      "mismatch": "The passwords do not match.",
+      "submit": "Change password"
+    },
+    "mfa": {
+      "title": "Verification code",
+      "description": "Enter the 6-digit code from your authenticator app.",
+      "label": "Code",
+      "invalidFormat": "The code has 6 digits.",
+      "submit": "Verify"
+    },
+    "secretShow": "Show",
+    "secretHide": "Hide",
+    "back": "Back",
+    "cancel": "Cancel sign-in",
+    "errors": {
+      "invalidCredentials": "Wrong email or password.",
+      "accountDisabled": "The account or the organization is inactive. Contact your administrator.",
+      "wrongCurrentPassword": "The current password is wrong.",
+      "wrongCode": "Wrong code. Check the code in your app and enter it again.",
+      "mfaUnavailable": "The code cannot be checked for this account. Contact your administrator.",
+      "tooManySignIns": "Too many sign-in attempts. The limit also counts other people on the same network, so it does not have to mean a wrong password.",
+      "tooManyCodes": "Too many wrong codes."
+    },
+    "retryInMinutes_one": "Try again in {{count}} minute.",
+    "retryInMinutes_other": "Try again in {{count}} minutes.",
+    "retryInSeconds_one": "Try again in {{count}} second.",
+    "retryInSeconds_other": "Try again in {{count}} seconds.",
+    "notice": {
+      "sessionExpired": "Your session has expired. Sign in again.",
+      "signedOut": "You are signed out.",
+      "roleNotAllowed": "This app is for agents. Other roles use the app in the browser.",
+      "signInTimedOut": "The sign-in was not finished in time. Sign in again."
+    }
+  },
+  "session": {
+    "restoring": "Loading your session…",
+    "unreachableTitle": "No connection to the server",
+    "unreachableDescription": "Your session is kept. We will reconnect automatically.",
+    "retrying": "Connecting to the server…",
+    "nextAttempt_one": "Next attempt in {{count}} second.",
+    "nextAttempt_other": "Next attempt in {{count}} seconds.",
+    "retryNow": "Try now",
+    "signOut": "Sign out"
   },
   "connection": {
     "checking": "Checking the connection to the server…",

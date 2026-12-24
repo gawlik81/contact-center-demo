@@ -60,7 +60,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | EPIC-33 | Skalowanie poziome i pojemność platformy | 54 | 0 | 28 | 0 | 82 | 🔧 W toku |
 | EPIC-34 | PoC voicebota ElevenLabs | 10 | 2 | 0 | 0 | 12 | 🔧 W toku |
 | EPIC-35 | Konfiguracja voicebota per tenant (Konfiguracja AI → Voicebot) i limit rozmów równoległych | 24 | 0 | 2 | 0 | 26 | 🔧 W toku |
-| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354 ✅; nowy ⬜ BE-405) | 12 | 0 | 17 | 0 | 29 | 🔧 W toku |
+| EPIC-36 | Mobilna aplikacja agenta (tylko tickety BE; BE-361, BE-363, BE-370, BE-371, BE-348, BE-349, BE-391, BE-351, BE-350, BE-353, BE-352, BE-354 ✅; nowe ⬜ BE-405, BE-406, BE-407) | 12 | 0 | 19 | 0 | 31 | 🔧 W toku |
 | Bez epiku | Bezpieczeństwo MFA (pilne, powiązane z EPIC-36; BE-347 ✅, BE-373 ✅, BE-375 ✅) | 3 | 0 | 0 | 0 | 3 | — |
 | Bez epiku | Infrastruktura i Fundament | 6 | 0 | 0 | 0 | 6 | — |
 | Bez epiku | RODO / GDPR (przekrojowe) | 1 | 0 | 0 | 0 | 1 | — |
@@ -71,7 +71,7 @@ Tickety pogrupowane per EPIC (kolejność numeryczna, w obrębie epiku wg ID ros
 | Bez epiku | Bezpieczeństwo webhooków (Meta) | 1 | 0 | 0 | 0 | 1 | — |
 | Bez epiku | Dług techniczny: mapowanie natywnych ENUM PostgreSQL | 0 | 0 | 1 | 0 | 1 | — |
 | Bez epiku | Błędy z przeglądów: telefonia, RODO i kontrola dostępu (BE-392 ✅ 2026-12-22; BE-401 ✅ 2026-12-22; BE-402 ✅ 2026-12-23; nowe BE-403, BE-404 ⬜ 2026-12-23) | 18 | 0 | 8 | 0 | 26 | — |
-| **RAZEM** | | **317** | **2** | **87** | **3** | **409** | |
+| **RAZEM** | | **317** | **2** | **89** | **3** | **411** | |
 
 Status epiku „⚠️ Zamknięty warunkowo” (EPIC-30) wg `PROGRESS.md` (sekcja „Kryteria zamknięcia EPIC-30”): kod i testy ukończone, DB-069/BE-137 odłożone z wyzwalaczem wolumenowym, weryfikacje WP-4 opcjonalne. Tickety `🔲 Do zrobienia` (BE-T001…BE-T004, EPIC-18) liczone jako ⬜.
 
@@ -14394,7 +14394,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 ## EPIC-36 – Mobilna aplikacja agenta (Android; iOS później) (tylko tickety BE)
 
-**Ukończone 12/29** (BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
+**Ukończone 12/31** (nowe ⬜ BE-406, BE-407 z MOB-006 ✅ 2026-12-24; BE-354 ✅ 2026-12-24 (TTL sesji mobilnej 30 dni i limit logowań odporny na CGNAT; nowy ⬜ BE-405); BE-352 ✅ 2026-12-24 (token Voice dla aplikacji mobilnej); BE-353 ✅ 2026-12-23 (kanał głosowy agenta); BE-350 ✅ 2026-12-23 (urządzenia mobilne); BE-351 ✅ 2026-12-23 (Push Credential FCM, `mobileAppEnabled`); BE-361 ✅ 2026-12-16; BE-363, BE-370, BE-371 ✅ 2026-12-20; BE-348, BE-349 ✅ 2026-12-22 na jednym telefonie; BE-391 ✅ 2026-12-22 (`Idempotency-Key`, V169); nowe ⬜ BE-399, BE-400 ze spike'u W0) — plan, ADR, fale i pytania otwarte: `EPIC-36-PLAN.md`; tickety aplikacji: `TASKS-MOBILE.md`. Pilne tickety bezpieczeństwa MFA (DB-124 ✅, BE-347 ✅, FE-200 ✅, 2026-12-16; dalej BE-373 ✅, BE-375 ✅) są w sekcji „Bez epiku”.
 
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20; iOS odłożony, `EPIC-36-PLAN.md` §18). Zawężone do Androida: BE-348, BE-349, BE-351, BE-352, BE-371, BE-372; żaden ticket BE nie odłożony w całości.
 
@@ -14461,7 +14461,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** DB-125 ✅ (V171, 2026-12-23), BE-347 ✅
 **Status:** ✅ Ukończone (2026-12-23; gałąź `feature/epic36-mobile-devices`, commity `b7a3a3ca` (implementacja), `74b5ffde` (tabela `@Scheduled`), `f7eefd24` (poprawki z code review), `0769d754` (decyzja właściciela Q1: wyłączenie `mobileAppEnabled` unieważnia urządzenia tenanta); `mvn verify`: Tests run 6701, Failures 0, Errors 0, Skipped 2; code review APPROVE z poprawkami 4/5, poprawki zastosowane; bez migracji; założony 2026-12-12)
-**Blokuje:** BE-352, BE-353, BE-354, BE-355, BE-358, BE-372 (po BE-350 ✅ odblokowane przez tę zależność)
+**Blokuje:** BE-352, BE-353, BE-354, BE-355, BE-358, BE-372 (po BE-350 ✅ odblokowane przez tę zależność), BE-407
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
@@ -14500,7 +14500,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - **Decyzje właściciela 2026-12-23:** Q1 wyłączenie flagi = unieważnienie wszystkich urządzeń tenanta (`MOBILE_APP_DISABLED`), agenci na `WEB`; Q2 żywotność wymaga też aktywnego agenta (bez polegania na haku best-effort); Q3 `installationId` nigdy nie jest widoczny dla supervisorów i adminów.
 - **Przekazane dalej:** BE-353 (zdarzenie `VOICE_ENDPOINT_CHANGED` z automatycznych przełączeń na `WEB`; `TODO(BE-353)` w kodzie), BE-354, BE-355, BE-358, FE-201 (zob. ich uwagi).
 
-**Zależności po realizacji:** `Zależy od` DB-125 ✅, BE-347 ✅; `Blokuje` BE-352, BE-353, BE-354, BE-355, BE-358, BE-372.
+**Zależności po realizacji:** `Zależy od` DB-125 ✅, BE-347 ✅; `Blokuje` BE-352, BE-353, BE-354, BE-355, BE-358, BE-372; dopisane 2026-12-24: BE-407 (kody 403 przy rejestracji urządzenia).
 
 **Testy:** Integracyjne z izolacją tenantów; jednostkowe generatora identity.
 
@@ -14515,7 +14515,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** M
 **Zależy od:** DB-126 ✅ (V172, 2026-12-23), BE-348 ✅ (pole `mobile_app_enabled` pochodzi z DB-125 ✅, V171)
 **Status:** ✅ Ukończone (2026-12-23; gałąź `feature/epic36-push-credential`, commity `59d08fe2` (`mobileAppEnabled` w odczycie tenanta i `PATCH /api/tenants/{id}`, audyt `TENANT_MOBILE_APP_CHANGED`), `ba1f6479` (provisioning Push Credential FCM), `e2c91b28` (poprawki z code review); `mvn verify`: Tests run 6597, Failures 0, Errors 0, Skipped 2; code review REQUEST CHANGES 4/5, poprawki zastosowane; bez migracji; założony 2026-12-12)
-**Blokuje:** BE-352 (podpis tokenu Voice tylko kontem z `requireFcmCredential(...).account()`), BE-356, BE-372, FE-202 (kontrakt statusu + ostrzeżenie D3); po scaleniu także BE-350 (unieważnianie urządzeń przy wyłączeniu `mobileAppEnabled`)
+**Blokuje:** BE-352 (podpis tokenu Voice tylko kontem z `requireFcmCredential(...).account()`), BE-356, BE-372, FE-202 (kontrakt statusu + ostrzeżenie D3); po scaleniu także BE-350 (unieważnianie urządzeń przy wyłączeniu `mobileAppEnabled`); BE-407 (pole `mobileAppEnabled` przy wyborze organizacji; dopisane 2026-12-24)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
@@ -14633,7 +14633,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Złożoność:** S
 **Zależy od:** BE-350 ✅ (→ DB-125 ✅)
 **Status:** ✅ Ukończone (2026-12-24; założony 2026-12-12; gałąź `feature/epic36-mobile-session-ttl`; bez migracji; pełny `mvn verify -pl app`: Tests run 6831, Failures 0, Errors 0, Skipped 2 (20:05); code review: pierwsze podejście 3,5/5 „zmiany potrzebne” (M1–M3, S1–S4, A1–A3), wszystkie poprawione; re-review 4/5 (N1–N6), poprawione; zob. `CR-BACKEND.md` „Review: BE-354” i „Re-review (BE-354 review fixes)”)
-**Blokuje:** MOB-006 (BE-405 rozszerza ten ticket o twardy limit sesji; zob. niżej)
+**Blokuje:** MOB-006 ✅ (BE-405 rozszerza ten ticket o twardy limit sesji; zob. niżej), BE-406 (okno tolerancji przy rotacji refresh; dopisane 2026-12-24)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W1
 **Agent:** `backend-dev-expert`
@@ -14673,7 +14673,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 
 **Uwaga (decyzja właściciela 2026-12-23):** `installationId` nie jest nigdzie widoczny dla supervisora ani admina; dotyczy także odpowiedzi i logów sesji mobilnej; żaden odczyt ani DTO nie ujawnia `installationId` innych użytkowników.
 
-**Zależności po realizacji:** `Zależy od` BE-350 ✅; `Blokuje` MOB-006 (dalej BE-405 przez rozszerzenie).
+**Zależności po realizacji:** `Zależy od` BE-350 ✅; `Blokuje` MOB-006 ✅ (dalej BE-405 przez rozszerzenie); dopisane 2026-12-24: BE-406.
 
 ---
 
@@ -15293,6 +15293,67 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Testy:** Integracyjne TTL i limitu (jak `MobileSessionTtlIntegrationTest`), jednostkowe obliczenia `expires_at`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; `DEPLOYMENT.md` (zmienna), `documentation/tech/04-backend.md`; kontrakt błędu uzupełniony w MOB-006 (aplikacja traktuje 401 jak koniec sesji).
+
+---
+
+### BE-406 – Auth: okno tolerancji przy rotacji refresh tokenu (zgubiona odpowiedź)
+
+**Typ:** Bug (niezawodność)
+**Priorytet:** Must Have (przed MOB-010)
+**Złożoność:** S
+**Zależy od:** BE-354 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-24, z testu MOB-006 i code review; zatwierdzony przez właściciela)
+**Blokuje:** MOB-010
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4 (przed MOB-010; niezależny od MOB-007…MOB-009)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `AuthServiceImpl.refresh` rotuje token przy każdym użyciu: stary wiersz jest unieważniany, a klient dostaje następcę. Gdy odpowiedź zginie (słaba sieć mobilna) albo aplikacja zostanie ubita przed zapisem nowego tokenu, ponowienie ze starym tokenem dostaje 401 `REVOKED_TOKEN` i użytkownik jest wylogowany, choć rodzina refresh i powiązanie urządzenia na serwerze nadal żyją. Rozwiązanie: krótkie, konfigurowalne okno (np. 30–60 s) po rotacji, w którym okazanie właśnie obróconego tokenu zwraca tego samego następcę (idempotentnie, bez drugiej rotacji) zamiast 401. Po oknie zachowanie jak dziś: 401. Ponowne użycie po oknie nie tworzy nowego następcy.
+
+**Kryteria akceptacji:**
+- [ ] W oknie tolerancji (domyślnie 30–60 s, konfigurowalne zmienną środowiskową) okazanie świeżo obróconego tokenu zwraca tego samego następcę (ten sam refresh i równoważny access), bez drugiej rotacji i bez przesuwania TTL ponad pierwotną rotację
+- [ ] Po oknie okazanie starego tokenu daje 401 jak dotychczas i nie tworzy nowego następcy; zachowanie wykrywania ponownego użycia (unieważnienie rodziny) po oknie bez zmian
+- [ ] Bezpieczne współbieżnie: dwa równoległe ponowienia tego samego starego tokenu dostają tego samego następcę (test z dwoma wątkami na prawdziwej bazie)
+- [ ] Następca z okna nie jest wydawany dla rodziny już unieważnionej (wylogowanie, `MOBILE_APP_DISABLED`, reset hasła/MFA, deaktywacja konta lub tenanta) ani po przekroczeniu limitu sesji
+- [ ] Metryka (np. `auth.refresh.grace.hit`) i log bez wartości tokenów (ani pełnych, ani prefiksów)
+- [ ] Testy: „rotacja, odpowiedź zgubiona, ponowienie w oknie → ten sam następca” oraz „po oknie → 401”, plus ścieżka bez `TenantContext` i rola bez `BYPASSRLS`
+- [ ] Test mobilny w `mobile/__tests__/services/auth/session-manager.test.ts` („server rotated, answer lost”) odwrócony po wdrożeniu (sesja zostaje; powiązane kryterium w MOB-010)
+
+**Testy:** Integracyjne na prawdziwej bazie, zegar sterowany (jak `MobileSessionTtlIntegrationTest`); jednostkowe logiki okna.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; `DEPLOYMENT.md` (zmienna okna), `documentation/tech/04-backend.md`, OpenAPI bez zmian kontraktu (opisać zachowanie).
+
+**Zależności:** `Zależy od` BE-354 ✅; `Blokuje` MOB-010.
+
+---
+
+### BE-407 – Mobile: kody 403 przy rejestracji urządzenia i flaga aplikacji przy wyborze organizacji
+
+**Typ:** Feature (UX)
+**Priorytet:** Must Have (przed MOB-010)
+**Złożoność:** S
+**Zależy od:** BE-350 ✅, BE-351 ✅
+**Status:** ⬜ Do zrobienia (założony 2026-12-24, z MOB-006; zatwierdzony przez właściciela)
+**Blokuje:** MOB-010 (przejmuje z MOB-006 kryterium „tenant bez flagi dostaje komunikat”)
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4 (przed MOB-010; niezależny od MOB-007…MOB-009)
+**Agent:** `backend-dev-expert`
+
+**Opis:** `PUT /api/agent/me/mobile-devices/{id}` (`MobileDeviceServiceImpl.requireMobileAppEnabled` i `requireActiveAgent`) rzuca zwykły `AccessDeniedException`, więc `GlobalExceptionHandler` zwraca 403 bez pola `code`; aplikacja nie odróżni „aplikacja wyłączona w tenancie” od „to nie agent”. Do tego aplikacja chce zablokować logowanie jeszcze przed hasłem, jeśli tenant nie ma włączonej aplikacji mobilnej.
+
+**Kryteria akceptacji:**
+- [ ] `requireMobileAppEnabled` rzuca `MobileAccessDeniedException` (jak w `MobileVoiceTokenService`): 403 ProblemDetail z `code` = `MOBILE_APP_DISABLED`
+- [ ] `requireActiveAgent` rzuca `MobileAccessDeniedException` z `code` = `MOBILE_ROLE_NOT_ALLOWED`
+- [ ] Odpowiedź `POST /api/public/tenants-by-email` zawiera `mobileAppEnabled` per organizacja, żeby aplikacja zablokowała logowanie przed hasłem; sprawdzone, że to nie ujawnia więcej niż dotychczas zwraca endpoint (ten sam zestaw organizacji dla danego e-maila, jedna dodatkowa flaga ustawień tenanta) i że nie ułatwia wyliczania kont; jeśli ocena jest negatywna — decyzja właściciela przed wdrożeniem
+- [ ] Istniejące kody 403 z tokenu Voice (BE-352) bez zmian
+- [ ] Testy: 403 z `MOBILE_APP_DISABLED` i `MOBILE_ROLE_NOT_ALLOWED` na `PUT` urządzenia (MVC + serwis), `mobileAppEnabled` w odpowiedzi wyboru organizacji dla tenanta z flagą i bez; kontrakt publicznego endpointu pokryty `PublicPathsSecurityConsistencyMvcTest`
+- [ ] OpenAPI zaktualizowane (kody 403, pole `mobileAppEnabled`)
+
+**Testy:** Jednostkowe serwisu, MVC kontrolera i endpointu publicznego, integracyjne na prawdziwej bazie dla flagi tenanta.
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review; OpenAPI, `documentation/tech/04-backend.md`; MOB-010 korzysta z nowych kodów.
+
+**Zależności:** `Zależy od` BE-350 ✅, BE-351 ✅; `Blokuje` MOB-010.
 
 ---
 

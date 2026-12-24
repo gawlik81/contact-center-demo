@@ -1,0 +1,49 @@
+{
+  "app": {
+    "subtitle": "Aplikacja agenta",
+    "version": "Wersja {{version}}"
+  },
+  "variant": {
+    "development": "DEV",
+    "staging": "STAGING"
+  },
+  "home": {
+    "serverHeading": "Serwer",
+    "serverAddress": "Adres serwera",
+    "signInHeading": "Logowanie",
+    "signInPending": "Logowanie nie jest jeszcze dostępne. Ta wersja sprawdza tylko połączenie z serwerem.",
+    "languageHeading": "Język"
+  },
+  "connection": {
+    "checking": "Sprawdzam połączenie z serwerem…",
+    "ok": "Serwer odpowiada.",
+    "networkDevHint": "Telefon przez USB: przekieruj port poleceniem „adb reverse tcp:8080 tcp:80” (lokalne demo przez nginx) albo „adb reverse tcp:8080 tcp:8080” (sam backend).",
+    "unexpected": "Serwer odpowiedział nieoczekiwanie (kod {{status}}). Sprawdź adres serwera.",
+    "invalid": "Odpowiedź serwera jest nieczytelna. Sprawdź adres serwera.",
+    "retry": "Sprawdź ponownie"
+  },
+  "language": {
+    "pl": "Polski",
+    "en": "English",
+    "de": "Deutsch",
+    "uk": "Українська"
+  },
+  "notFound": {
+    "title": "Nie znaleziono",
+    "message": "Nie ma takiego ekranu.",
+    "goHome": "Wróć do ekranu głównego"
+  },
+  "errors": {
+    "network": "Brak połączenia z serwerem. Sprawdź sieć i spróbuj ponownie.",
+    "timeout": "Serwer nie odpowiedział na czas. Spróbuj ponownie.",
+    "server": "Serwer zgłosił błąd. Spróbuj ponownie za chwilę.",
+    "forbidden": "Nie masz uprawnień do tej operacji.",
+    "notFound": "Nie znaleziono danych.",
+    "validation": "Popraw zaznaczone pola.",
+    "rateLimited": "Za dużo prób. Spróbuj ponownie za {{seconds}} s.",
+    "rateLimitedLater": "Za dużo prób. Odczekaj chwilę i spróbuj ponownie.",
+    "sessionExpired": "Sesja wygasła. Zaloguj się ponownie.",
+    "mobileAppDisabled": "Aplikacja mobilna została wyłączona przez administratora.",
+    "unexpected": "Coś poszło nie tak. Spróbuj ponownie."
+  }
+}

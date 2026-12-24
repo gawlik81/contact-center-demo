@@ -1,0 +1,49 @@
+{
+  "app": {
+    "subtitle": "Agenten-App",
+    "version": "Version {{version}}"
+  },
+  "variant": {
+    "development": "DEV",
+    "staging": "STAGING"
+  },
+  "home": {
+    "serverHeading": "Server",
+    "serverAddress": "Serveradresse",
+    "signInHeading": "Anmeldung",
+    "signInPending": "Die Anmeldung ist noch nicht verfügbar. Diese Version prüft nur die Verbindung zum Server.",
+    "languageHeading": "Sprache"
+  },
+  "connection": {
+    "checking": "Verbindung zum Server wird geprüft…",
+    "ok": "Der Server antwortet.",
+    "networkDevHint": "Telefon über USB: Leiten Sie den Port mit „adb reverse tcp:8080 tcp:80“ (lokale Demo hinter nginx) oder „adb reverse tcp:8080 tcp:8080“ (nur Backend) weiter.",
+    "unexpected": "Unerwartete Antwort des Servers (Code {{status}}). Prüfen Sie die Serveradresse.",
+    "invalid": "Die Antwort des Servers ist nicht lesbar. Prüfen Sie die Serveradresse.",
+    "retry": "Erneut prüfen"
+  },
+  "language": {
+    "pl": "Polski",
+    "en": "English",
+    "de": "Deutsch",
+    "uk": "Українська"
+  },
+  "notFound": {
+    "title": "Nicht gefunden",
+    "message": "Diesen Bildschirm gibt es nicht.",
+    "goHome": "Zurück zum Startbildschirm"
+  },
+  "errors": {
+    "network": "Keine Verbindung zum Server. Prüfen Sie das Netzwerk und versuchen Sie es erneut.",
+    "timeout": "Der Server hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.",
+    "server": "Der Server hat einen Fehler gemeldet. Versuchen Sie es gleich noch einmal.",
+    "forbidden": "Sie haben keine Berechtigung für diese Aktion.",
+    "notFound": "Die Daten wurden nicht gefunden.",
+    "validation": "Korrigieren Sie die markierten Felder.",
+    "rateLimited": "Zu viele Versuche. Versuchen Sie es in {{seconds}} s erneut.",
+    "rateLimitedLater": "Zu viele Versuche. Warten Sie einen Moment und versuchen Sie es erneut.",
+    "sessionExpired": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.",
+    "mobileAppDisabled": "Die mobile App wurde von Ihrem Administrator deaktiviert.",
+    "unexpected": "Etwas ist schiefgelaufen. Versuchen Sie es erneut."
+  }
+}

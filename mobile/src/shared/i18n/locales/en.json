@@ -1,0 +1,49 @@
+{
+  "app": {
+    "subtitle": "Agent app",
+    "version": "Version {{version}}"
+  },
+  "variant": {
+    "development": "DEV",
+    "staging": "STAGING"
+  },
+  "home": {
+    "serverHeading": "Server",
+    "serverAddress": "Server address",
+    "signInHeading": "Sign-in",
+    "signInPending": "Sign-in is not available yet. This version only checks the connection to the server.",
+    "languageHeading": "Language"
+  },
+  "connection": {
+    "checking": "Checking the connection to the server…",
+    "ok": "The server is responding.",
+    "networkDevHint": "Phone over USB: forward the port with “adb reverse tcp:8080 tcp:80” (local demo behind nginx) or “adb reverse tcp:8080 tcp:8080” (backend only).",
+    "unexpected": "The server gave an unexpected answer (code {{status}}). Check the server address.",
+    "invalid": "The server response could not be read. Check the server address.",
+    "retry": "Check again"
+  },
+  "language": {
+    "pl": "Polski",
+    "en": "English",
+    "de": "Deutsch",
+    "uk": "Українська"
+  },
+  "notFound": {
+    "title": "Not found",
+    "message": "This screen does not exist.",
+    "goHome": "Back to the home screen"
+  },
+  "errors": {
+    "network": "Cannot reach the server. Check your network and try again.",
+    "timeout": "The server did not respond in time. Try again.",
+    "server": "The server reported an error. Try again in a moment.",
+    "forbidden": "You do not have permission for this action.",
+    "notFound": "The data was not found.",
+    "validation": "Correct the highlighted fields.",
+    "rateLimited": "Too many attempts. Try again in {{seconds}} s.",
+    "rateLimitedLater": "Too many attempts. Wait a moment and try again.",
+    "sessionExpired": "Your session has expired. Sign in again.",
+    "mobileAppDisabled": "The mobile app has been turned off by your administrator.",
+    "unexpected": "Something went wrong. Try again."
+  }
+}

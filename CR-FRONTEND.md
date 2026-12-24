@@ -4674,3 +4674,86 @@ _None identified._ email-srcdoc.util.ts (iframe srcdoc, CSP bez zdalnych zasobó
 
 ### Summary
 4/5 — spójny, dobrze zweryfikowany rebranding bez blokerów; do poprawy: `lang` dokumentu, dekoracyjność logo obok tekstu, kilka drobnych zmian wizualnych po skrypcie (send-btn, btn-ghost).
+
+---
+
+## Review: MOB-004 szkielet `mobile/` (Expo 57 / RN 0.86, branch feature/epic36-mobile-skeleton) — 2026-12-24
+
+Zakres: wszystkie pliki pod `mobile/` (nieśledzone), poza `node_modules/` i `android/`. Uruchomione: `npm run lint` (0 błędów), `npx tsc --noEmit` (0 błędów), `npm run format:check` (czysto), `npm test` (6 suites / 66 testów, zielone), `npm audit`. Nie uruchamiano `expo-doctor` (kryterium z ticketu, wymaga sieci; do potwierdzenia przez autora).
+
+### 🐛 Bugs / Critical Issues
+_None identified._ Brak blokerów.
+
+### ⚠️ Security Concerns
+- **Repo publiczne, lista plików do commita** (`git status --porcelain --untracked-files=all mobile`, bez node_modules i android/): 54 pliki, wszystkie źródła/konfiguracja/testy/README/`package-lock.json`. Żaden nie jest sekretem; `.gitignore` poprawnie pokrywa `android/` (zawiera `debug.keystore`, nie trafi do repo), `*.keystore`, `*.jks`, `*.p8`, `*.p12`, `*.pem`, `*.key`, `google-services.json`, `.env*`, `*.apk/aab`. Brak sekretów w kodzie (grep). Uwaga: `package-lock.json` jest śledzony (słusznie, ADR-16), ale jest w `.prettierignore` – OK.
+- **mobile/src/services/api/http-client.ts:92** `fetch` domyślnie podąża za redirectami (w tym https→http). OkHttp zdejmuje `Authorization` przy zmianie hosta, ale nie przy downgrade na ten sam host w tym samym schemacie portu/ścieżki; backend nie wystawia redirectów API, więc ryzyko niskie. Rozważyć odrzucanie odpowiedzi, której `response.url` nie zaczyna się od `baseUrl` (jedna linia, test), albo `redirect: 'error'` jeśli RN je wspiera. Token nie wyjdzie na obcy host przez `path` (walidacja `/` + `//` + sklejanie z `baseUrl` – poprawne, przetestowane).
+- **mobile/app.config.ts:99 / debug manifest szablonu** `usesCleartextTraffic="true"` jest w manifeście **każdego** buildu Debug (także staging/production Debug). Zabezpieczeniem jest tylko wymuszenie https w `resolveApiBaseUrl` (poprawne i fail-fast). Release: brak `network_security_config` i brak `usesCleartextTraffic` = Android 9+ blokuje cały HTTP (potwierdzone w wygenerowanym manifeście). Dobrze. Skutek uboczny do udokumentowania: Release wariantu `development` nie połączy się z `http://localhost`. Przy MOB-010 (Twilio, własne połączenia WS/HTTP SDK) pamiętać, że debug-APK stagingu ma cleartext.
+- **Podpis Release** (`android/app/build.gradle:111,116` wygenerowany szablon): `signingConfig signingConfigs.debug` także dla `release`. Plik jest ignorowany, ale `scripts/build-apk.sh Release` produkuje APK podpisany kluczem debug – nie do dystrybucji. Dopisać ostrzeżenie w README/skrypcie, a w MOB-005/release dodać config plugin podpisu z sekretów CI (nie z repo).
+- **npm audit**: 11 (8 high) łącznie, 6 przy `--omit=dev`. Realnie: `decode-uri-component` (przez `expo-router → query-string 7`) trafia do bundla – DoS przy złośliwym deep linku (scheme `kmnagent*`), wpływ niski; reszta (`minimatch`, `@expo/fingerprint`, `parse5/jsdom` przez `jest-expo`) to narzędzia buildu/testów. Brak poprawki bez breaking change (`expo-router@58`). Zapisać jako znane ryzyko w README/PROGRESS i sprawdzić przy kolejnym SDK; nie blokuje.
+- `no-console` zezwala na `warn`/`error` (eslint.config.js:13). `console.error(err)` na `HttpError` nie wycieka tokenu (komunikaty sterylne, test to potwierdza), ale przy MOB-006 (tokeny, voice token) rozważyć zakaz całkowity lub `no-restricted-syntax` na `console.*` z argumentami nie-literalnymi.
+
+### 🏗️ Architecture / Pattern Violations
+- **Rozbieżność z ticketem**: kryterium „startuje na emulatorze przeciw staging” zastąpione ustaleniem „telefon USB + lokalne demo” (decyzja właściciela) – OK, ale TASKS-MOBILE.md MOB-004 nadal ma stare brzmienie; zaktualizować przy zamknięciu.
+- **Zależności natywne bez użycia** (package.json): `react-native-reanimated 4.5.1`, `react-native-worklets 0.10.1`, `react-native-gesture-handler`, `expo-font`, `expo-linking`(wymagane przez router – OK), `expo-system-ui` (OK dla `userInterfaceStyle` na Androidzie). W `src/` nic nie importuje reanimated/worklets/gesture-handler/expo-font; dla `expo-router 57` reanimated i gesture-handler to **opcjonalne** peery. Reanimated 4 + worklets dokładają natywny C++ (New Architecture), czas budowy na 4 CPU i ryzyko konfliktu `libc++_shared.so` / `pickFirst` z `@twilio/voice-react-native-sdk` w MOB-010 – bez żadnej korzyści teraz. Zalecenie: usunąć reanimated, worklets, gesture-handler, expo-font do czasu faktycznej potrzeby (Expo Go nie jest używany, więc nic ich nie wymaga). Jeśli zostają, uzasadnić w README i sprawdzić czy W0-spike z Twilio SDK 1.9.0 budował się z nimi (z opisu: spike nie miał ich).
+- **Wersje**: pin dokładny tylko dla `expo`, `react*`, `react-native`, reanimated, worklets; reszta `~`. Zgodne z `expo install` – akceptowalne. `@types/jest 29.5.14` + `jest ~29.7` spójne.
+- Commitlint: `commitlint.config.js` to samo `config-conventional` bez `scope-enum`, więc scope `mobile` przechodzi bez zmian. Prettier (`mobile/.prettierrc`) = root minus override `*.html`; printWidth 100, singleQuote – zgodne.
+
+### 🔧 Improvements & Suggestions
+- **mobile/src/shared/i18n/api-error-message.ts:45** każdy 422 → „Popraw zaznaczone pola”. Backend zwraca 422 także dla `ResourceLimitExceeded` (type `resource-limit-exceeded`, bez `errors`) – komunikat byłby fałszywy. `isValidationError` (api-error.ts, ~linia 118) sprawdza tylko status. Zawęzić: `status === 422 && problemTypeSlug(problem) === 'validation-failed'` (lub niepuste `errors`); reszta 422 → `errors.unexpected`/dedykowany klucz. Dodać test.
+- **api-error-message.ts:41-42** 401 → „Sesja wygasła”, także dla błędnego hasła przy logowaniu (`bad-credentials`, 401). MOB-006 ma to nadpisać (komentarz tak mówi) – dopilnować w ticketach MOB-006 (kryterium: login rozróżnia 401 bad-credentials od wygaśnięcia). 403 `account-disabled` vs ogólne „brak uprawnień” – analogicznie, rozważyć mapowanie po `problemTypeSlug`.
+- **Brak testów `app.config.ts`**: walidacja wariantów i https (jedyny strażnik przed cleartext w staging/prod) nie ma testu; logika jest czysta – wydzielić `resolveVariant/resolveApiBaseUrl` do modułu i dać testy (http dla staging → błąd; http://evil.com w dev → błąd; URL ze ścieżką → błąd; `10.0.2.2` w dev → OK). Plugin `withEmbeddedDebugBundle.js` też bez testu (min. test na fixture build.gradle: wstawia raz, idempotentny, rzuca gdy brak bloku `react {`).
+- **mobile/src/services/api/http-client.ts:103** nagłówek `Content-Type` sprawdzany tylko dla błędów; 2xx z `text/html` (portal captive) i poprawnym JSON-em przejdzie – akceptowalne, ale `InvalidResponseError` dla HTML już działa. OK.
+- **http-client.ts:155** `buildUrl`: ścieżka zawierająca `#` dostanie parametry po fragmencie (`?` dopisane po `#...`). Nieużywane dziś, ale tanio odrzucić `#` w `path` obok `//`.
+- **http-client.ts** komunikaty błędów zawierają `path`; jeśli kiedyś ktoś wstawi ID klienta/numer w ścieżkę (PII), trafi do logów/raportów. Tylko adnotacja w README: identyfikatory w ścieżce, nie dane osobowe (zgodne z backendem).
+- **problem-detail.ts:73** `stringRecord` pisze `result[key]` na zwykłym obiekcie; klucz `__proto__` z JSON-a jest ignorowany przez silnik (prymityw), więc bezpieczne; `Object.create(null)` albo `Map` byłoby czystsze.
+- **LanguagePicker** – wybór języka nie jest zapamiętany (opisane w komentarzu); dopisać ticket/kryterium (MOB-006/007), żeby nie zginęło. `accessibilityRole="radiogroup"` + `radio` + `checked` – poprawnie.
+- **Button.tsx:30** `accessibilityLabel={label}` powiela etykietę widoczną (zbędne, TalkBack i tak czyta Text); nie szkodzi. `alignSelf: 'flex-start'` – przycisk nie rozciąga się na szerokość; dla głównej akcji na telefonie rozważyć pełną szerokość (decyzja designu).
+- `README`/`build-apk.sh`: ścieżka JDK17 hardkodowana (`/usr/lib/jvm/java-17-openjdk-amd64`) z nadpisaniem przez `CC_GRADLE_JAVA_HOME` – OK; doprecyzować w README że Release = podpis debug (patrz wyżej).
+- Brak testu kontraktowego modeli względem backendu (wiernie przepisane ręcznie – sprawdziłem `LoginResponse`, `MobileConfigResponse`, `MobileDeviceResponse`, `VoiceEndpointResponse`, `MobileVoiceTokenResponse`, `RegisterMobileDeviceRequest`: pola i nullowalność zgodne; `expiresIn` w backendzie `long` nie-null, a w TS opcjonalne `expiresIn?` – lekko luźniej, bezpiecznie). `RegisterMobileDeviceRequest` w backendzie nie ma `installationId` (jest w ścieżce) – model zgodny.
+
+### ✅ Positive Observations
+- Walidacja wariantu/URL w `app.config.ts` fail-fast (https wymagane dla staging/prod, cleartext tylko dev + allow-lista hostów, origin bez ścieżki) plus druga linia obrony w `readAppEnv` w runtime; `allowBackup: false`, zablokowane uprawnienia storage/overlay.
+- Klient HTTP: token nigdy w komunikatach błędów, ścieżka musi zaczynać się od pojedynczego `/` (brak wycieku tokenu na obcy host), timeout + abort rozróżnione (`TimeoutError` vs `RequestAbortedError`), parsowanie `Retry-After` (sekundy i data HTTP) zgodne z RFC 9110 i z nagłówkiem + polem `retryAfterSeconds` backendu, body błędu HTML od proxy nie jest parsowane ani pokazywane, `parseProblemDetail` odrzuca pola o złym typie.
+- Mapowanie ProblemDetail zgodne z backendem: `application/problem+json`, `type` = `https://contactcenter.io/errors/<slug>`, `code` dla `MobileAccessDeniedException`, `errors` jako mapa pole → komunikat w 422 (BE-273), `retryAfterSeconds`.
+- i18n pl/en/de/uk: 35 kluczy w każdym pliku, zero różnic zestawu kluczy, typowane klucze (`i18next.d.ts`), polskie znaki poprawne, ukraiński i niemiecki kompletne (formalne „Sie”).
+- Dostępność: `accessibilityRole="header"`, `accessibilityLiveRegion="polite"` na statusie, cele dotyku 48 dp, `accessibilityState` busy/disabled, radiogroup z `accessibilityLanguage`.
+- Testy: 66 zielonych, w tym testy bezpieczeństwa klienta (brak tokenu w błędzie, publiczny endpoint bez tokenu), smoke na prawdziwych trasach `renderRouter`, fetch mock z obsługą problem+json.
+- `.gitignore` obejmuje sekrety i artefakty; `android/` generowany (`expo prebuild --clean`), nie commitowany (ADR-16).
+
+### Summary
+4/5 — solidny, bezpieczny szkielet bez blokerów; do poprawy przed merge: usunąć nieużywane natywne zależności (reanimated/worklets/gesture-handler/expo-font), zawęzić mapowanie 422, dodać testy `app.config.ts`; zapisać znane ryzyka (npm audit, podpis Release kluczem debug).
+
+### Re-review MOB-004 (Expo 58.1.5 / RN 0.88.2) — 2026-12-24
+
+Zakres: poprawki po pierwszym przeglądzie + zmiana na Expo 58. Uruchomione w `mobile/`: `npm run lint` (0), `npx tsc --noEmit` (0), `npm test` (8 suites / 106 testów, zielone). Nie budowano APK.
+
+**Werdykt: zatwierdzone, bez blokerów. 4,5/5.** Wszystkie uwagi z pierwszego przeglądu zamknięte (reanimated/worklets/gesture-handler/expo-font usunięte, 422 zawężone, testy `app.config`/pluginu, `#` w ścieżce, redirect, README o podpisie Release i audycie).
+
+#### 1. Autolinking `exclude` — bezpieczny
+- `expo-router/build`: `react-native-gesture-handler` importuje tylko `react-navigation/stack/views/GestureHandlerNative.js` (osiągalny wyłącznie przez `JSStack`/`StackClient` JS-owy stos) oraz `react-navigation/drawer` i `layouts/Drawer*`; `reanimated` poza tym tylko `testing-library/mocks.js` (w `try/catch`, tylko Jest). `build/index.js`, `exports.js`, `layouts/Stack.js`, `StackClient.js` nie odwołują się do JSStack/Drawer; natywny `Stack` idzie przez `fork/native-stack` + `react-native-screens`.
+- `react-native-screens`: moduły `reanimated/` i `gesture-handler/` nie są `require`-owane z żadnego innego pliku paczki (tylko przez jawne subścieżki `react-native-screens/reanimated|gesture-handler`, których nic w `expo-router` nie importuje). `ScreenStack` używa wyłącznie kontekstu, bez natywnego GH.
+- Żadna z pozostałych paczek (`expo-*`, safe-area-context) nie robi `require` na te trzy moduły.
+- Dowód empiryczny: `android/build/generated/autolinking/autolinking.json` (11:56, po zmianie package.json) zawiera tylko `expo`, `react-native-safe-area-context`, `react-native-screens`.
+- Uwaga: pakiety nadal są w `node_modules` (peery `expo-router`, `"peer": true` w lockfile) — to potrzebne Jestowi/Metro i jest OK; native strona jest wyłączona. Ryzyko przyszłe: dodanie `expo-router/drawer`, `JSStack`, `@react-navigation/stack` lub `react-native-screens/reanimated` da crash dopiero w runtime na telefonie (brak natywnego modułu), nie w tsc/Jest.
+
+#### 2. Twilio Voice RN SDK 1.9.x
+Pakiet nie jest zainstalowany (`node_modules/@twilio` brak; zgodnie z planem dopiero MOB-010), więc zgodności z RN 0.88 / compileSdk 37 **nie da się zweryfikować lokalnie**; opiera się wyłącznie na twierdzeniu z README paczki przytoczonym w `mobile/README.md` (Expo 52–58, RN ≤ 0.88.2). Zalecenie: pierwszy build po dodaniu SDK w MOB-010 = bramka (compileSdk 37 + `libc++_shared`/pickFirst + New Architecture); powtórzyć podzbiór MOB-026 na Expo 58 (już w README).
+
+#### 3. Nowy kod i testy
+Poprawne: `config/app-variant.js` (https wymagane poza dev+allowlista hostów, brak credentiali/ścieżki/query/hash, `Object.hasOwn` odsiewa `__proto__`/`toString`, `scheme`/package spójne), `embedDebugBundle` (idempotentny, rzuca przy braku `react {`), mapowanie 422 (`validation-failed` lub niepuste `errors`), odrzucanie `#` w ścieżce, odpowiedź z innego originu odrzucona. Testy pokrywają te przypadki.
+
+- **Low — http-client.ts `originOf`/`baseOrigin`**: regex hosta `[^/?#:]+` nie obsługuje IPv6 (`[::1]`) → `null`. Gdy `baseOrigin === null`, każda odpowiedź z niesparsowalnym `url` przechodzi (`null !== null` = false). Przy walidowanym `apiBaseUrl` nieosiągalne, ale `createHttpClient` powinien rzucić od razu, gdy `originOf(baseUrl) === null` (jedna linia + test).
+- **Low — kolejność kontroli redirectu**: sprawdzenie origin następuje po wysłaniu żądania, więc to obrona przed *użyciem* odpowiedzi, nie przed wysłaniem tokenu; wyciekowi na inny host zapobiega OkHttp (zdejmuje `Authorization` przy zmianie hosta/schematu). Dopisać to jednym zdaniem w komentarzu, żeby nikt nie uznał kontroli za gwarancję.
+- **Low — testy `app-variant`**: dodać przypadki `http://localhost.evil.com`, `http://localhost@evil.com`, `http://[::1]:8080` (dev; dziś odrzucone, ale niepokryte) i `HTTP://LOCALHOST:8080` (normalizacja).
+- **Info — `AUDIT`**: README podaje 24 pozycje dev-only; potwierdzone, że `decode-uri-component` z `query-string` zniknął z listy runtime na Expo 58 nie sprawdzałem (brak sieci/`npm audit`) — do potwierdzenia przez autora.
+
+#### 4. Nic wrażliwego w nieśledzonych plikach
+61 plików pod `mobile/` (po odfiltrowaniu `node_modules`), żaden z `android/`, kluczy, `.env*`, APK, `google-services.json`; `.gitignore` obejmuje `/android/` (w tym `debug.keystore`) i wzorce sekretów. Grep na klucze/tokeny/ścieżki domowe: czysto (jedyne trafienie to typ `password: string` w `auth.model.ts`).
+
+#### 5. Wersje i lockfile
+`expo/bundledNativeModules.json` vs `package.json`: zero rozbieżności. `npm ls --depth=0` bez błędów, `react 19.3.0`/`react-native 0.88.2`/`expo 58.1.5` zdeduplikowane, 1368 wpisów `resolved` wszystkie z `registry.npmjs.org`. Piny: dokładne tylko dla `expo`, `react*`, `react-native` (reszta `~`, zgodne z `expo install`). Nie uruchamiano `expo-doctor`/`expo install --check` (sieć).
+
+#### Pozostałe zalecenia (nieblokujące)
+1. Reguła ESLint `no-restricted-imports` na `expo-router/drawer`, `**/layouts/JSStack`, `@react-navigation/stack`, `react-native-screens/(reanimated|gesture-handler)`, `react-native-reanimated`, `react-native-gesture-handler`, `react-native-worklets` — zamienia ryzyko runtime-crash (pkt 1) w błąd lintu; przy tym uzasadnienie `exclude` w README.
+2. Poprawki Low z pkt 3.
+3. Zaktualizować `TASKS-MOBILE.md` MOB-004 (kryterium emulator → telefon USB + demo lokalne; Expo 58).

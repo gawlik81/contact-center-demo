@@ -6,6 +6,7 @@
 **2026-12-22:** spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17): MOB-001 i MOB-002 ✅; bramka MOB-003 otwarta (drugi telefon). Z wniosków spike'u nowe tickety MOB-021…MOB-025 (wyniki i decyzje: `EPIC-36-PLAN.md` §19, ADR-23, ADR-24).  
 **2026-12-23:** właściciel zaliczył bramkę MOB-003 **warunkowo** (status 🔧): prace backendowe i bazodanowe (W1–W2) mogą ruszać, a test na drugim telefonie przeniesiono do nowego ticketu MOB-026, który musi być ✅ **przed startem W3** (MOB-004 i dalsze). Uzasadnienie i ryzyko resztkowe: `EPIC-36-PLAN.md` §19.6.  
 **2026-12-24:** MOB-026 ✅ (test na Xiaomi Redmi Note 14 Pro+ 5G, HyperOS 3.0, Android 16: telefon dzwoni we wszystkich stanach poza „Wymuś zatrzymanie”, zgodnie z Androidem); właściciel zdecydował **GO dla W3**; bramka MOB-003 ✅ w pełni zaliczona; MOB-004 odblokowany. Wyniki: `EPIC-36-PLAN.md` §19.7. Z obserwacji nowy ticket MOB-027 (wskazówka o głośności dzwonka) oraz dopiski w MOB-011, MOB-014, MOB-021, MOB-022, MOB-023, MOB-025 i w BE-355, BE-356, BE-358, BE-400.  
+**2026-12-24:** MOB-004 ✅ (szkielet `mobile/`: Expo 58.1.5 / React Native 0.88.2, warianty dev/staging/prod, i18n, klient API, `VoiceClient` z mockiem; start sprawdzony na telefonie przez USB przeciw lokalnemu demo, Samsung Galaxy S24). Decyzje właściciela: kryterium uruchomienia na telefonie z lokalnym demo zamiast emulatora przeciw staging (emulator → MOB-005), Expo 58 zamiast 57, nazwa „KMN Agent”, czcionka Geist od MOB-006. Odblokowane: MOB-005, MOB-006, MOB-021, MOB-024. Dopiski z code review w MOB-005, MOB-006, MOB-010; opis stosu i bramka SDK: `EPIC-36-PLAN.md` §6.1 i §19.8.  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -22,13 +23,13 @@
 | W0 | MOB-001, MOB-002, MOB-003 (✅ 2026-12-24; warunkowo od 2026-12-23), MOB-026 (✅ 2026-12-24) |
 | W1 | — |
 | W2 | — |
-| W3 | MOB-004, MOB-005, MOB-006, MOB-007, MOB-008, MOB-009 |
+| W3 | MOB-004 (✅ 2026-12-24), MOB-005, MOB-006, MOB-007, MOB-008, MOB-009 |
 | W4 | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 4/27** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026 ✅ 2026-12-24); pozostałe 23 ⬜ (w tym nowy MOB-027)
+**Ukończone 5/27** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004 ✅ 2026-12-24); pozostałe 22 ⬜ (w tym nowy MOB-027)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -122,8 +123,8 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-003 ✅ (2026-12-24), MOB-026 ✅ (2026-12-24)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; od 2026-12-24 odblokowany: bramka MOB-003 i MOB-026 ✅, decyzja właściciela „GO dla W3”)
-**Blokuje:** MOB-005, MOB-006, MOB-021, MOB-024
+**Status:** ✅ Zrobione 2026-12-24 (założony 2026-12-12; odblokowany 2026-12-24: bramka MOB-003 i MOB-026 ✅, decyzja właściciela „GO dla W3”; gałąź `feature/epic36-mobile-skeleton`)
+**Blokuje:** MOB-005, MOB-006, MOB-021, MOB-024 (zależność ✅ od 2026-12-24)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`
@@ -131,11 +132,15 @@
 **Opis:** Układ z §6.1 (własny lockfile), expo-router, warianty dev/staging/prod, i18n `pl/en/de/uk`, klient HTTP z obsługą ProblemDetail (`application/problem+json`; pole `code` m.in. `MFA_REQUIRED`, `PASSWORD_CHANGE_REQUIRED`; błędy walidacji zawsze 422, BE-273), modele TS skopiowane z web, interfejs `VoiceClient` (mock). `.gitignore` dla sekretów; commitlint scope `mobile`.
 
 **Kryteria akceptacji:**
-- [ ] `npm run lint`, `npx tsc --noEmit`, `npm test`, `npx expo-doctor` przechodzą
-- [ ] Aplikacja startuje na emulatorze przeciw staging
-- [ ] Brak `google-services.json`, `*.p8`, `*.p12`, keystore w repo
+- [x] `npm run lint`, `npx tsc --noEmit`, `npm test`, `npx expo-doctor` przechodzą (Jest + RNTL 117 testów, lint/tsc/prettier czyste, expo-doctor 20/20)
+- [x] Aplikacja (build dev) startuje na fizycznym telefonie przez USB przeciw lokalnemu demo (`adb reverse tcp:8080 tcp:80` przez nginx) i pokazuje „Serwer odpowiada.” (decyzja właściciela 2026-12-24 zamiast emulatora przeciw staging; Samsung Galaxy S24: nazwa pod ikoną „KMN Agent (dev)”, tryb ciemny czytelny, przełączanie języka, skala czcionki 1,3 bez rozjechania układu)
+- [x] Brak `google-services.json`, `*.p8`, `*.p12`, keystore w repo
 
-**Testy:** Jest + RNTL (smoke, klient API).
+**Przeniesione do MOB-005:** pierwotne kryterium „aplikacja startuje na emulatorze przeciw staging” — aplikacja nie ma środowiska staging, a dotychczasowe buildy są tylko arm64; emulator (x86_64) wejdzie w CI przez `CC_ANDROID_ARCHS=arm64-v8a,x86_64`.
+
+**Zrealizowano (2026-12-24):** Expo 58.1.5 / React Native 0.88.2 / React 19.3.0 (Hermes, New Architecture; compileSdk 37, targetSdk 36, minSdk 24); expo-router z natywnym `Stack`; `react-native-reanimated`, `react-native-worklets` i `react-native-gesture-handler` wyłączone z autolinkingu (expo-router 58 ściąga je tranzytywnie przez Drawer) + reguła ESLint `no-restricted-imports` pilnująca tego; warianty dev/staging/prod w `config/app-variant.js` (staging i prod wymagają `https`, dev tylko `localhost`/`127.0.0.1`/`10.0.2.2`, IPv6 nieobsługiwane), nazwa „KMN Agent” (+ „(dev)”/„(staging)”); i18n `pl/en/de/uk`; klient HTTP z ProblemDetail (błędy pól 422 tylko dla `validation-failed` lub niepustych `errors`, kody 403 aplikacji mobilnej, `Retry-After`, odrzucenie odpowiedzi z obcego origin); interfejs `VoiceClient` + `MockVoiceClient` (SDK Twilio dopiero w MOB-010); ekran sprawdzenia połączenia z `GET /api/public/mobile/config`; debug APK 57 MB (arm64, `scripts/build-apk.sh`, ok. 22 min przy ograniczonym Gradle). Code review: APPROVE 4/5, po poprawkach ponowny przegląd APPROVE 4,5/5. Opis uruchamiania i ograniczeń: `mobile/README.md`. Wniosek z testu na telefonie: nagłówek w aplikacji („KMN Agent”) poprawiony i pokryty testami, na telefonie będzie widoczny po następnym buildzie.
+
+**Testy:** Jest + RNTL (smoke, klient API); ręcznie: telefon przez USB (S24) przeciw lokalnemu demo.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -146,8 +151,8 @@
 **Typ:** Infrastructure
 **Priorytet:** Should Have
 **Złożoność:** S
-**Zależy od:** MOB-004
-**Status:** ⬜ Do zrobienia (założony 2026-12-12)
+**Zależy od:** MOB-004 ✅ (2026-12-24)
+**Status:** ⬜ Do zrobienia (założony 2026-12-12; odblokowany 2026-12-24)
 **Blokuje:** brak
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
@@ -155,9 +160,13 @@
 
 **Opis:** §6.3: filtr ścieżek `mobile/**`; build APK na ubuntu dla PR; wydania (AAB) ręcznie lub tagiem na ubuntu.
 
+**Dopiski po MOB-004 ✅ (2026-12-24):** (1) `scripts/build-apk.sh` w CI z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, żeby APK działał na emulatorze x86_64 (tu trafiło pierwotne kryterium MOB-004 „start na emulatorze”; aplikacja nie ma środowiska staging, więc przeciw lokalnemu serwerowi albo mockowi); lokalnie budowane są tylko arm64 (ok. 22 min, 57 MB). (2) Build release jest dziś podpisany kluczem debug z szablonu Expo (ostrzeżenie w `mobile/README.md`); właściwy podpis z sekretów CI. (3) `npm audit` w `mobile/`: 24 pozycje, wszystkie w zależnościach deweloperskich — monitorować i nie blokować CI na nich bez decyzji.
+
 **Kryteria akceptacji:**
 - [ ] PR zmieniający tylko `mobile/**` uruchamia job mobile, inne go nie uruchamiają
 - [ ] Keystore i sekrety podpisywania tylko w GitHub Secrets
+- [ ] Job buduje APK z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, a start aplikacji na emulatorze x86_64 jest sprawdzony (przeniesione z MOB-004)
+- [ ] Build release nie jest podpisany kluczem debug (podpis z sekretów CI) albo jest wyraźnie oznaczony jako testowy
 
 **Testy:** Przebieg CI na PR.
 
@@ -170,8 +179,8 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-004, BE-347 ✅, BE-354 ✅ (2026-12-24)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; zależności i kontrakt zaktualizowane 2026-12-20)
+**Zależy od:** MOB-004 ✅ (2026-12-24), BE-347 ✅, BE-354 ✅ (2026-12-24)
+**Status:** ⬜ Do zrobienia (założony 2026-12-12; zależności i kontrakt zaktualizowane 2026-12-20; MOB-004 ✅ 2026-12-24)
 **Blokuje:** MOB-007, MOB-008
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
@@ -185,6 +194,8 @@
 5. Refresh token w Keychain/Keystore (`expo-secure-store`), access w pamięci, pojedynczy lot odświeżania (rotacja). Wynik `refresh`: 200 → zapis nowego refresh przed użyciem access; **401 lub 403 → koniec sesji** (punkt 6); błąd sieci / timeout / 5xx → sesja zostaje, ponowienie z backoffem.
 6. **Odrzucony refresh (m.in. po zmianie klucza JWT, BE-385, unieważnieniu sesji, deaktywacji konta lub tenanta, zresetowaniu MFA/hasła przez administratora):** ekran logowania z komunikatem „sesja wygasła”; wyczyszczenie Keychain/Keystore, pamięci (access, dane klientów, szkice), lokalnych przypomnień i kolejki żądań; wyrejestrowanie Voice na ile to możliwe bez ważnego JWT (`VoiceClient.unregister` z ostatnim znanym tokenem Voice, jeśli jeszcze ważny; w przeciwnym razie tylko lokalny stan i wyłączenie obsługi pushy). Aplikacja **nie** próbuje `/logout` ani `DELETE` urządzenia bez ważnego access (zwróciłyby 401); to serwer unieważnia wiązanie urządzenia razem z sesją (BE-350, ADR-18), więc telefon przestaje być celem dzwonienia także przy nieudanym lokalnym wyrejestrowaniu.
 7. Wylogowanie świadome: `voice.unregister` + `DELETE` urządzenia + `POST /api/auth/logout` (wymaga ważnego access, a przy wygasłym najpierw refresh; gdy refresh jest odrzucony — jak w punkcie 6).
+
+**Dopiski po MOB-004 ✅ (2026-12-24):** (1) czcionka Geist i Geist Mono z design systemu (`expo-font`; decyzja właściciela 2026-12-24; dziś systemowy Roboto, `mobile/README.md`), w tym styl `value` dla danych o stałej szerokości; (2) logowanie musi odróżnić złe dane logowania (401 przy `POST /api/auth/login`) od wygaśnięcia sesji (401 przy odświeżaniu): 401 przy logowaniu nie może uruchamiać ścieżki „sesja wygasła” (pkt 6); (3) rozważyć pełny zakaz `no-console` w ESLint, gdy w aplikacji pojawią się tokeny; (4) zapamiętywanie wybranego języka (dziś i18n bierze język systemu); (5) sprawdzić na Hermesie, czy działa `Intl.PluralRules` dla `pl`/`uk` (liczby mnogie), w razie braku dodać polyfill.
 
 **Założenie do potwierdzenia (§14 pyt. 14):** bez MDM i bez blokady zrzutów ekranu; bez biometrii (poza zakresem).
 **Założenie do potwierdzenia (§14 pyt. 15):** MFA nie jest obowiązkowe dla agentów mobilnych; aplikacja nie włącza MFA (robi to użytkownik w web, FE-204).
@@ -203,6 +214,7 @@
 - [ ] **Po zmianie klucza JWT na serwerze (test na stagingu/local-demo z podmienionym kluczem) pierwsze odświeżenie kończy sesję czytelnie, a serwer nie dzwoni już na to urządzenie (sprawdzenie z BE-350: urządzenie z martwą rodziną refresh jest nieważne)**
 - [ ] Inna rola niż AGENT i tenant bez flagi dostają czytelny komunikat
 - [ ] Tokeny nie pojawiają się w logach ani w AsyncStorage
+- [ ] Ekrany używają czcionki Geist / Geist Mono; nieprawidłowe hasło (401 przy logowaniu) daje komunikat o błędnych danych, a nie „sesja wygasła”; liczby mnogie w `pl`/`uk` działają na Hermesie
 
 **Testy:** Jest: maszyna stanów auth/refresh — ścieżki: bez MFA, MFA, hasło+MFA, `429`, `403 MFA_REQUIRED` bez odświeżania, refresh 200/401/403/timeout, równoległe 401, odrzucony refresh z błędem `unregister` (mock `VoiceClient`); ręcznie: zmiana klucza JWT na stagingu.
 
@@ -303,7 +315,10 @@
 
 **Uwaga (BE-352 ✅, 2026-12-24):** `POST /api/telephony/voice-token/mobile` (`{installationId, platform: "ANDROID"}`, token Voice 3600 s, tylko `incoming`) zwraca przy 403 jeden z kodów w polu `code` (decyzja właściciela O2): `MOBILE_DEVICE_NOT_ACTIVE` i `MOBILE_DEVICE_SESSION_MISMATCH` → zarejestrować urządzenie ponownie (`PUT`) w bieżącej sesji i ponowić; `MOBILE_APP_DISABLED` → pokazać „Aplikacja wyłączona przez administratora”, bez pętli rejestracji. 422 (brak sesji w tokenie dostępu albo `platform` inna niż `ANDROID`) → traktować jak błąd sesji (odświeżyć token dostępu i ponowić raz, potem wylogować lokalnie). 409 `PUSH_NOT_CONFIGURED` / `PUSH_*` i 404 `TWILIO_APIKEY_MISSING` → instrukcja dla agenta; 502 `PUSH_PROVISIONING_FAILED` → ponowić z backoffem, bez ponownej rejestracji. Token nie jest odwoływalny (O1), więc o dzwonieniu decyduje stan urządzenia w bazie, nie ważność tokenu.
 
+**Bramka SDK po MOB-004 ✅ (2026-12-24):** szkielet jest na Expo 58.1.5 / React Native 0.88.2 (compileSdk 37, targetSdk 36, New Architecture), ale `@twilio/voice-react-native-sdk` 1.9.x nie jest jeszcze podpięty; Twilio deklaruje 1.9.0 dla Expo 52–58 i RN do 0.88.2 tylko w README paczki, bez testu w tym repozytorium. **Pierwszy build z SDK jest bramką:** sprawdzić zgodność z RN 0.88, compileSdk 37, `libc++_shared` (`pickFirst`) i New Architecture. Spike W0 dzwonił na Expo 57, więc po podpięciu SDK powtórzyć na Expo 58 podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na Samsungu S24 i Xiaomi Redmi. Jeśli bramka nie przejdzie: decyzja właściciela o przypięciu starszego Expo (57) — ADR-16, `EPIC-36-PLAN.md` §19.8.
+
 **Kryteria akceptacji:**
+- [ ] Pierwszy build z `@twilio/voice-react-native-sdk` 1.9.x na Expo 58 / RN 0.88.2 przechodzi (compileSdk 37, `libc++_shared`, New Architecture), a podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) powtórzony na S24 i Redmi daje wyniki jak w §19.7
 - [ ] Po zalogowaniu telefon jest zarejestrowany i może przejąć kanał
 - [ ] Kody 403 `MOBILE_DEVICE_NOT_ACTIVE` / `MOBILE_DEVICE_SESSION_MISMATCH` (ponowna rejestracja w bieżącej sesji i ponowienie), `MOBILE_APP_DISABLED` (komunikat „wyłączone przez administratora”, bez pętli) i 422 (błąd sesji) są obsłużone osobno (test jednostkowy na mocku API)
 - [ ] Odmowa uprawnień i `PUSH_NOT_CONFIGURED` mają instrukcję dla agenta
@@ -596,8 +611,8 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** L
-**Zależy od:** MOB-004, MOB-003 (warunkowo zaliczona 2026-12-23)
-**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
+**Zależy od:** MOB-004 ✅ (2026-12-24), MOB-003 ✅ (2026-12-24; warunkowo od 2026-12-23)
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0; MOB-004 ✅ 2026-12-24)
 **Blokuje:** MOB-011, MOB-022
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4
@@ -682,8 +697,8 @@
 **Typ:** Feature / Bezpieczeństwo
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-004
-**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0)
+**Zależy od:** MOB-004 ✅ (2026-12-24)
+**Status:** ⬜ Do zrobienia (założony 2026-12-22, ze spike'u W0; MOB-004 ✅ 2026-12-24)
 **Blokuje:** MOB-011
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W4

@@ -7,6 +7,7 @@
 **2026-12-23:** właściciel zaliczył bramkę MOB-003 **warunkowo** (status 🔧): prace backendowe i bazodanowe (W1–W2) mogą ruszać, a test na drugim telefonie przeniesiono do nowego ticketu MOB-026, który musi być ✅ **przed startem W3** (MOB-004 i dalsze). Uzasadnienie i ryzyko resztkowe: `EPIC-36-PLAN.md` §19.6.  
 **2026-12-24:** MOB-026 ✅ (test na Xiaomi Redmi Note 14 Pro+ 5G, HyperOS 3.0, Android 16: telefon dzwoni we wszystkich stanach poza „Wymuś zatrzymanie”, zgodnie z Androidem); właściciel zdecydował **GO dla W3**; bramka MOB-003 ✅ w pełni zaliczona; MOB-004 odblokowany. Wyniki: `EPIC-36-PLAN.md` §19.7. Z obserwacji nowy ticket MOB-027 (wskazówka o głośności dzwonka) oraz dopiski w MOB-011, MOB-014, MOB-021, MOB-022, MOB-023, MOB-025 i w BE-355, BE-356, BE-358, BE-400.  
 **2026-12-24:** MOB-004 ✅ (szkielet `mobile/`: Expo 58.1.5 / React Native 0.88.2, warianty dev/staging/prod, i18n, klient API, `VoiceClient` z mockiem; start sprawdzony na telefonie przez USB przeciw lokalnemu demo, Samsung Galaxy S24). Decyzje właściciela: kryterium uruchomienia na telefonie z lokalnym demo zamiast emulatora przeciw staging (emulator → MOB-005), Expo 58 zamiast 57, nazwa „KMN Agent”, czcionka Geist od MOB-006. Odblokowane: MOB-005, MOB-006, MOB-021, MOB-024. Dopiski z code review w MOB-005, MOB-006, MOB-010; opis stosu i bramka SDK: `EPIC-36-PLAN.md` §6.1 i §19.8.  
+**2026-12-24:** MOB-005 ✅ (CI dla `mobile/`: filtr ścieżek, lint/typy/testy, debug APK arm64+x86_64, start na emulatorze, bramka `Mobile (gate)`; ręczny workflow `mobile-release` z podpisem z sekretów albo plikiem oznaczonym jako testowy); pierwszy przebieg CI na PR #163 w całości zielony (APK 99 MB z arm64-v8a i x86_64 zbudowany w ok. 9 min, start na emulatorze API 35 w ok. 2 min, bramka `Mobile (gate)` zielona). Zostaje jedno sprawdzenie po merge: pierwsze ręczne uruchomienie `mobile-release` (kryterium build release, próba w MOB-020). Decyzje właściciela: prawdziwy klucz upload dopiero w MOB-020 (na razie build testowy), start emulatora przy każdym PR zmieniającym `mobile/**`, bez filtra ścieżek na jobach Backend i Frontend. Nowy ticket MOB-028 (podbicie akcji GitHub i dependabot). Dopiski w MOB-010 i MOB-020.  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -23,13 +24,13 @@
 | W0 | MOB-001, MOB-002, MOB-003 (✅ 2026-12-24; warunkowo od 2026-12-23), MOB-026 (✅ 2026-12-24) |
 | W1 | — |
 | W2 | — |
-| W3 | MOB-004 (✅ 2026-12-24), MOB-005, MOB-006, MOB-007, MOB-008, MOB-009 |
+| W3 | MOB-004 (✅ 2026-12-24), MOB-005 (✅ 2026-12-24; po merge zostaje ręczny przebieg `mobile-release`), MOB-006, MOB-007, MOB-008, MOB-009, MOB-028 (Could Have, po MOB-005) |
 | W4 | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 5/27** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004 ✅ 2026-12-24); pozostałe 22 ⬜ (w tym nowy MOB-027)
+**Ukończone 6/28** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026, MOB-004, MOB-005 ✅ 2026-12-24); pozostałe 22 ⬜ (w tym nowe MOB-027, MOB-028)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -152,8 +153,8 @@
 **Priorytet:** Should Have
 **Złożoność:** S
 **Zależy od:** MOB-004 ✅ (2026-12-24)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; odblokowany 2026-12-24)
-**Blokuje:** brak
+**Status:** ✅ Zrobione 2026-12-24 (założony 2026-12-12; odblokowany 2026-12-24; gałąź `feature/epic36-mobile-ci`, PR #163: pierwszy przebieg CI w całości zielony; zostaje jedno sprawdzenie po merge: pierwsze ręczne uruchomienie `mobile-release`, patrz kryterium build release i próba w MOB-020)
+**Blokuje:** MOB-020 (próba `mobile-release`, klucz upload), MOB-028
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`
@@ -163,12 +164,19 @@
 **Dopiski po MOB-004 ✅ (2026-12-24):** (1) `scripts/build-apk.sh` w CI z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, żeby APK działał na emulatorze x86_64 (tu trafiło pierwotne kryterium MOB-004 „start na emulatorze”; aplikacja nie ma środowiska staging, więc przeciw lokalnemu serwerowi albo mockowi); lokalnie budowane są tylko arm64 (ok. 22 min, 57 MB). (2) Build release jest dziś podpisany kluczem debug z szablonu Expo (ostrzeżenie w `mobile/README.md`); właściwy podpis z sekretów CI. (3) `npm audit` w `mobile/`: 24 pozycje, wszystkie w zależnościach deweloperskich — monitorować i nie blokować CI na nich bez decyzji.
 
 **Kryteria akceptacji:**
-- [ ] PR zmieniający tylko `mobile/**` uruchamia job mobile, inne go nie uruchamiają
-- [ ] Keystore i sekrety podpisywania tylko w GitHub Secrets
-- [ ] Job buduje APK z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, a start aplikacji na emulatorze x86_64 jest sprawdzony (przeniesione z MOB-004)
-- [ ] Build release nie jest podpisany kluczem debug (podpis z sekretów CI) albo jest wyraźnie oznaczony jako testowy
+- [x] PR zmieniający tylko `mobile/**` uruchamia job mobile, inne go nie uruchamiają (własny filtr `git diff` w jobie `Detect changed areas`; sprawdzony lokalnie na prawdziwej historii: #162 → mobile=true, #161 → false, zmiana samych docs → false; `mobile/**/*.md` pominięte, zmiana `ci.yml` uruchamia mobile)
+- [x] Keystore i sekrety podpisywania tylko w GitHub Secrets (`CC_UPLOAD_*` czytane w Gradle w czasie budowy przez plugin `mobile/plugins/withReleaseSigning.js`, żadnych wartości w plikach; test Jest; częściowy komplet sekretów = błąd workflow)
+- [x] Job buduje APK z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, a start aplikacji na emulatorze x86_64 jest sprawdzony (przeniesione z MOB-004) — potwierdzone w CI na PR #163 (2026-12-24): `Mobile (Android debug APK)` 9 min 4 s (Gradle BUILD SUCCESSFUL w 8 min 5 s; APK 99 MB z `arm64-v8a` i `x86_64`), `Mobile (emulator start check)` 2 min 17 s (API 35 x86_64: `MainActivity` wystartowała, proces żywy po 20 s, bez awarii i błędu JS); skrypt `mobile/scripts/ci-emulator-smoke.sh` dodatkowo przetestowany lokalnie na 9 scenariuszach z atrapą `adb`
+- [ ] Build release nie jest podpisany kluczem debug (podpis z sekretów CI) albo jest wyraźnie oznaczony jako testowy (bez sekretów workflow `mobile-release.yml` daje artefakt `…-TEST-debug-signed`; weryfikacja `apksigner`/`keytool`) — **czeka na pierwsze ręczne uruchomienie `mobile-release` po merge** (próba z jednorazowym keystore w MOB-020; workflow_dispatch działa tylko z gałęzi domyślnej; lokalnie sprawdzone: plugin, test Jest, `expo prebuild`)
+- [x] Bramka `Mobile (gate)` działa na prawdziwym PR: zielona dla PR z `mobile/**` (job mobile zakończone) i dla PR bez `mobile/**` (joby pominięte) — PR #163 (z `mobile/**`): `Detect changed areas` 8 s (mobile=true), `Mobile (lint, types, tests)` 54 s, `Mobile (gate)` 4 s, wszystko zielone, także `Backend (Maven)` 23 min 38 s i `Frontend (Angular)` 2 min 39 s. Druga połowa (PR bez `mobile/**`, joby pominięte) potwierdzona tylko pośrednio testem filtra na historii (#161 → mobile=false); na prawdziwym PR potwierdzi ją pierwszy PR bez zmian w `mobile/`
 
-**Testy:** Przebieg CI na PR.
+**Zrealizowano (2026-12-24, potwierdzone w CI na PR #163):** `.github/workflows/ci.yml`: `permissions: contents: read`, `cancel-in-progress` tylko dla PR; job `changes` (własny filtr `git diff`: baza PR `${GITHUB_SHA}^1`, push `event.before`, nieznana baza → uruchom wszystko); `Mobile (lint, types, tests)` (npm ci, lint, tsc, `format:check`, `jest --ci`, `expo-doctor@1.21.9`, `npm audit` tylko jako ostrzeżenie); `Mobile (Android debug APK)` (JDK 17, `setup-gradle` przypięte do SHA v4.4.4, cache tylko do odczytu na PR, sprawdzenie ABI `arm64-v8a` + `x86_64` przez `unzip -Z1`, artefakt `mobile-dev-debug-apk`, retencja 7 dni); `Mobile (emulator start check)` (`reactivecircus/android-emulator-runner` v2.38.0 przypięty do SHA, API 35 `google_apis` x86_64, `mobile/scripts/ci-emulator-smoke.sh`); `Mobile (gate)` (`if: always()`, zbiera wyniki). Nowy `.github/workflows/mobile-release.yml` (`workflow_dispatch`, staging/production, APK + AAB tylko `arm64-v8a`). `scripts/build-apk.sh`: zapasowe wykrywanie JDK, `CC_GRADLE_TASKS`, `CC_UPLOAD_*` ukryte przed `npm ci` i `expo prebuild`. Opis: `mobile/README.md`, sekcja „CI (GitHub Actions)”. Code review (`CR-FRONTEND.md`): APPROVE Z POPRAWKAMI (1 High: przestarzały pin emulator-runnera; 4 Medium; 8 Low) → wszystko poprawione → ponowny przegląd APPROVE 4,5/5. Świadomie przyjęta uwaga Low: PR zmieniający wyłącznie `.md` w `mobile/` pomija `format:check` dla `mobile/README.md` (wyłapie go następny PR dotykający kodu mobile). Lokalnie: `actionlint` 1.7.12 i `shellcheck` 0.11.0 czyste na obu workflow, lint/tsc/format czyste, Jest 123/123, `expo-doctor` 20/20.
+
+**Decyzje właściciela (2026-12-24):** podpis release prawdziwym kluczem upload odłożony do MOB-020 (na razie build testowy); start emulatora przy każdym PR zmieniającym `mobile/**`; bez filtra ścieżek na jobach Backend i Frontend; kryteria wymagające prawdziwego przebiegu CI odhaczane po zielonym CI na PR (w tym samym PR).
+
+**Do zrobienia po merge (właściciel):** w ochronie gałęzi (branch protection) dodać `Mobile (gate)` jako wymagany status (sam wystarczy: bramka zależy od `Detect changed areas` i zawiera jego wynik; wymagać jej zamiast poszczególnych jobów mobile, bo te bywają pominięte); `mobile-release` pojawi się na liście workflow dopiero po scaleniu do gałęzi domyślnej.
+
+**Testy:** przebieg CI na PR #163 zielony (czasy: APK ok. 9 min, emulator ok. 2 min, bramka 4 s); lokalnie: `actionlint`, `shellcheck`, filtr ścieżek na historii, skrypt emulatora na atrapie `adb`, Jest.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -314,6 +322,8 @@
 **Uwaga (BE-353 ✅, 2026-12-23):** zdarzenie `VOICE_ENDPOINT_CHANGED` traktować jako podpowiedź i po nim (oraz po powrocie na pierwszy plan i po ponownym połączeniu) pobrać `GET /api/agent/me/voice-endpoint`; źródłem prawdy jest odpowiedź GET, nie payload zdarzenia. Rejestracja urządzenia na serwerze resetuje nieaktualne `MOBILE` do `WEB` (decyzja właściciela), więc po rejestracji agent świadomie naciska „Odbieraj na tym urządzeniu” (`PUT`).
 
 **Uwaga (BE-352 ✅, 2026-12-24):** `POST /api/telephony/voice-token/mobile` (`{installationId, platform: "ANDROID"}`, token Voice 3600 s, tylko `incoming`) zwraca przy 403 jeden z kodów w polu `code` (decyzja właściciela O2): `MOBILE_DEVICE_NOT_ACTIVE` i `MOBILE_DEVICE_SESSION_MISMATCH` → zarejestrować urządzenie ponownie (`PUT`) w bieżącej sesji i ponowić; `MOBILE_APP_DISABLED` → pokazać „Aplikacja wyłączona przez administratora”, bez pętli rejestracji. 422 (brak sesji w tokenie dostępu albo `platform` inna niż `ANDROID`) → traktować jak błąd sesji (odświeżyć token dostępu i ponowić raz, potem wylogować lokalnie). 409 `PUSH_NOT_CONFIGURED` / `PUSH_*` i 404 `TWILIO_APIKEY_MISSING` → instrukcja dla agenta; 502 `PUSH_PROVISIONING_FAILED` → ponowić z backoffem, bez ponownej rejestracji. Token nie jest odwoływalny (O1), więc o dzwonieniu decyduje stan urządzenia w bazie, nie ważność tokenu.
+
+**Uwaga o artefakcie CI (MOB-005, 2026-12-24):** CI publikuje debug APK jako artefakt `mobile-dev-debug-apk` (retencja 7 dni; dostępny dla każdego, kto ma dostęp do przebiegów Actions w repozytorium). Od tego ticketu build zawiera wartości z `google-services.json` (identyfikatory projektu Firebase); przy podpinaniu FCM utrzymać krótką retencję i ocenić, czy artefakt nadal publikować (np. tylko dla PR z etykietą), a sam plik `google-services.json` dostarczać z sekretu CI, nigdy z repozytorium.
 
 **Bramka SDK po MOB-004 ✅ (2026-12-24):** szkielet jest na Expo 58.1.5 / React Native 0.88.2 (compileSdk 37, targetSdk 36, New Architecture), ale `@twilio/voice-react-native-sdk` 1.9.x nie jest jeszcze podpięty; Twilio deklaruje 1.9.0 dla Expo 52–58 i RN do 0.88.2 tylko w README paczki, bez testu w tym repozytorium. **Pierwszy build z SDK jest bramką:** sprawdzić zgodność z RN 0.88, compileSdk 37, `libc++_shared` (`pickFirst`) i New Architecture. Spike W0 dzwonił na Expo 57, więc po podpięciu SDK powtórzyć na Expo 58 podzbiór testów MOB-026 (tło, zablokowany ekran, ubity proces, tryby dzwonka) na Samsungu S24 i Xiaomi Redmi. Jeśli bramka nie przejdzie: decyzja właściciela o przypięciu starszego Expo (57) — ADR-16, `EPIC-36-PLAN.md` §19.8.
 
@@ -582,7 +592,7 @@
 **Typ:** Release
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-019, BE-372, BE-405 (twardy limit sesji mobilnej 180 dni; DB-131 → BE-405, dodane 2026-12-24)
+**Zależy od:** MOB-019, MOB-005 (workflow `mobile-release`), BE-372, BE-405 (twardy limit sesji mobilnej 180 dni; DB-131 → BE-405, dodane 2026-12-24)
 **Status:** ⬜ Do zrobienia (założony 2026-12-12)
 **Blokuje:** brak
 **Epic:** EPIC-36 Mobilna aplikacja agenta
@@ -590,6 +600,8 @@
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert` + właściciel (konta)
 
 **Opis:** §10 planu (Google Play): `USE_FULL_SCREEN_INTENT` (deklaracja, R36-14), foreground service `microphone`, Data safety, polityka prywatności, konto demo z opisem wywołania połączenia, instrukcja dla agentów (oszczędzanie baterii producentów, „Wymuś zatrzymanie” — po nim telefon nie dzwoni do ponownego otwarcia aplikacji, „Nie przeszkadzać” — agent nic nie usłyszy i nie zobaczy, uprawnienie pełnoekranowe; treść zgodna z ostrzeżeniami z MOB-023); lista zależności SDK i łatki natywnej (ADR-24) w dokumentacji wydania. Wymaga konta organizacji Google Play (D-U-N-S, R36-15).
+
+**Dopiski po MOB-005 (2026-12-24):** workflow `.github/workflows/mobile-release.yml` istnieje, ale bez sekretów daje tylko artefakt testowy (`…-TEST-debug-signed`); prawdziwy klucz upload wchodzi tu (decyzja właściciela). Kolejność: (1) przed podpisem produkcyjnym jedna próba `mobile-release` z jednorazowym keystore z `keytool -genkeypair`, ustawionym jako sekrety (sprawdza całą ścieżkę podpisu bez ryzyka dla prawdziwego klucza); (2) sekrety `CC_UPLOAD_*` przenieść do GitHub Environment `android-release` z wymaganymi recenzentami i ograniczeniem do gałęzi `main`; (3) wyzwalanie tagiem odłożone tutaj (tagi `v*` należą do release-please), na razie `workflow_dispatch`; (4) AAB jest na razie tylko `arm64-v8a` — zdecydować o ABI dla Google Play (np. dodać `x86_64`/`armeabi-v7a`).
 
 **Założenie do potwierdzenia (§14 pyt. 1):** rekomendacja: zamknięte testy → publiczna z logowaniem B2B (konto organizacji).
 **Założenie do potwierdzenia (§14 pyt. 14):** minimalna wersja Androida wg minimum Expo/SDK (`minSdk` 24).
@@ -599,6 +611,7 @@
 - [ ] Konfiguracja buildu release: reguły keep dla SDK Twilio (albo minifikacja wyłączona dla SDK) — znany problem 1.9.0 z R8 (R36-19); sprawdzone przed pilotażem (MOB-019)
 - [ ] Akceptacja w Google Play (deklaracje zatwierdzone)
 - [ ] README `mobile/` i instrukcja wydania
+- [ ] Próba `mobile-release` z jednorazowym keystore (`keytool -genkeypair`) przeszła przed użyciem prawdziwego klucza; `CC_UPLOAD_*` w GitHub Environment `android-release` (wymagani recenzenci, tylko gałąź `main`); ABI w AAB dla Google Play zdecydowane
 
 **Testy:** Ręczne (recenzja sklepów).
 
@@ -798,6 +811,32 @@
 - [ ] Dołączone do instrukcji z MOB-020 (jedno zdanie o głośności dzwonka)
 
 **Testy:** Jest (maszyna stanów ostrzeżeń, mock modułu natywnego); ręcznie na urządzeniach (głośność 0, 1/15, połowa, max).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---
+
+### MOB-028 – CI: podbicie akcji GitHub i dependabot dla `github-actions`
+
+**Typ:** Chore (utrzymanie)
+**Priorytet:** Could Have (nie blokuje EPIC-36)
+**Złożoność:** S
+**Zależy od:** MOB-005
+**Status:** ⬜ Do zrobienia (założony 2026-12-24, decyzja właściciela po code review MOB-005)
+**Blokuje:** brak
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W3 (poza ścieżką krytyczną)
+**Agent:** `claude` / `general-purpose`
+
+**Opis:** Wszystkie workflow w repozytorium używają akcji `actions/*@v4` (m.in. `actions/checkout`, `actions/setup-node`), a aktualne wersje główne to v6–v7. Podbić je osobnym PR-em we wszystkich workflow (`ci.yml`, `release.yml`, `mobile-release.yml` i pozostałe w `.github/workflows/`), zachowując akcje firm trzecich przypięte do pełnego SHA (z komentarzem z wersją). Dodać `.github/dependabot.yml` z ekosystemem `github-actions` (co tydzień), żeby podbicia przychodziły same. Sprawdzić, czy runtime Node akcji nie jest przestarzały (ostrzeżenia w logach przebiegów) i czy nowe wersje nie zmieniają zachowania `upload-artifact`/`download-artifact` (artefakt `mobile-dev-debug-apk`). Wyniki code review MOB-005 (`CR-FRONTEND.md`) zalecały osobny ticket, bo podbicie w całym repozytorium wykracza poza zakres MOB-005.
+
+**Kryteria akceptacji:**
+- [ ] Wszystkie akcje `actions/*` w `.github/workflows/` w aktualnych wersjach głównych; akcje firm trzecich przypięte do pełnego SHA
+- [ ] `.github/dependabot.yml` z `package-ecosystem: github-actions`, harmonogram tygodniowy
+- [ ] `actionlint` czysty; pełny przebieg CI zielony (Backend, Frontend, Mobile), w tym `upload-artifact`/`download-artifact` w jobach mobile
+- [ ] Brak ostrzeżeń o przestarzałym runtime Node w logach przebiegu
+
+**Testy:** Przebieg CI na PR; `actionlint`.
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 

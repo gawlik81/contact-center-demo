@@ -24,8 +24,9 @@ systemu (`expo-font`), wtedy też styl `value` dla danych o stałej szerokości.
 ```
 app.config.ts              konfiguracja Expo
 config/app-variant.js      warianty dev / staging / prod (APP_VARIANT), adres API (CC_API_BASE_URL), walidacja
-plugins/                   config pluginy Expo (bundle JS w APK debug)
+plugins/                   config pluginy Expo (bundle JS w APK debug, podpis release z CC_UPLOAD_*)
 scripts/build-apk.sh       prebuild + Gradle (JDK 17, limity zasobów)
+scripts/ci-emulator-smoke.sh  kontrola startu APK na emulatorze (CI)
 src/app/                   ekrany i nawigacja (expo-router)
 src/features/              logika ekranów (connection; dalej auth, status, calls…)
 src/services/api/          klient HTTP, ProblemDetail, typowane błędy
@@ -55,6 +56,7 @@ są odrzucane, bo kontrola origin w kliencie HTTP (`originOf`) ich nie obsługuj
 npm ci
 npm run lint && npx tsc --noEmit && npm test && npx expo-doctor
 npm run apk                  # APK debug wariantu development (arm64); CC_ANDROID_ARCHS=arm64-v8a,x86_64 dla emulatora
+CC_GRADLE_TASKS=":app:assembleRelease :app:bundleRelease" bash scripts/build-apk.sh   # APK + AAB release
 ```
 
 Wynik: `android/app/build/outputs/apk/debug/app-debug.apk` (ok. kilkadziesiąt MB, bundle JS w środku, działa bez Metro).
@@ -75,9 +77,80 @@ adb -s <serial> shell am start -n com.kmncontactcenter.agent.dev/.MainActivity
 Na HyperOS instalacja przez USB wymaga w opcjach programisty „Instaluj przez USB” i „Debugowanie USB (ustawienia
 zabezpieczeń)”. Praca nad JS bez przebudowy: `npm start` + `adb -s <serial> reverse tcp:8081 tcp:8081`.
 
-**Podpis:** `scripts/build-apk.sh Release` podpisuje APK **kluczem debug** z szablonu Expo (`android/` jest
-generowany). Taki APK nadaje się tylko do testów, nie do dystrybucji ani Google Play. Właściwy podpis z sekretów CI:
-MOB-005 / MOB-020.
+**Podpis:** bez zmiennych `CC_UPLOAD_*` `scripts/build-apk.sh Release` podpisuje APK **kluczem debug** z szablonu
+Expo (`android/` jest generowany). Taki APK nadaje się tylko do testów, nie do dystrybucji ani Google Play. Podpis
+kluczem uploadu: `plugins/withReleaseSigning.js` czyta przy buildzie `CC_UPLOAD_STORE_FILE`,
+`CC_UPLOAD_STORE_PASSWORD`, `CC_UPLOAD_KEY_ALIAS` i `CC_UPLOAD_KEY_PASSWORD` (w CI z GitHub Secrets, sekcja CI);
+w `app/build.gradle` nie trafia żadna wartość. Gdy jest `CC_UPLOAD_STORE_FILE`, a brakuje pozostałych, build kończy
+się błędem.
+
+## CI (GitHub Actions)
+
+`.github/workflows/ci.yml` (MOB-005). Joby mobilne startują tylko wtedy, gdy push lub PR zmienia `mobile/**`
+(poza plikami `*.md`) albo sam `ci.yml`. Decyduje job `changes`: `git diff` od pierwszego rodzica commitu merge PR
+(baza, na którą PR jest scalany) albo od poprzedniego stanu gałęzi przy pushu; gdy bazy nie da się ustalić, startuje
+wszystko. Joby Backend i Frontend działają jak wcześniej, bez filtra. Workflow ma uprawnienia tylko `contents: read`,
+a przy PR nowszy przebieg anuluje starszy (pushe do `develop`/`main` zawsze kończą się do końca).
+
+**Branch protection:** jako wymagany check ustawić **`Mobile (gate)`** (nie poszczególne joby mobilne). Gate przechodzi,
+gdy joby mobilne zakończyły się sukcesem albo zostały pominięte (`mobile=false`), i nie przechodzi, gdy któryś
+zakończył się błędem lub został anulowany. Ustawienie zmienia właściciel w GitHub (Settings → Branches).
+
+| Job                             | Co robi                                                                                                                                                                                             |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Mobile (lint, types, tests)`   | `npm ci`, ESLint, `tsc --noEmit`, Prettier `--check`, Jest, `npx expo-doctor@1.21.9` (przypięty, podbijać razem z SDK; sieć), `npm audit` tylko jako raport (ostrzeżenie, nigdy błąd)               |
+| `Mobile (Android debug APK)`    | `scripts/build-apk.sh Debug` z `CC_ANDROID_ARCHS=arm64-v8a,x86_64`, JDK 17 (Temurin), cache Gradle (zapis tylko z pushy do `develop`/`main`), kontrola ABI, artefakt `mobile-dev-debug-apk` (7 dni) |
+| `Mobile (emulator start check)` | pobiera APK, emulator x86_64 (API 35, `google_apis`, KVM), `scripts/ci-emulator-smoke.sh`; artefakt `mobile-emulator-start-check` (logcat, zrzut ekranu, `window.xml`, 7 dni)                       |
+| `Mobile (gate)`                 | zbiera wyniki powyższych (`if: always()`); jedyny check mobilny do branch protection                                                                                                                |
+
+Kontrola startu (`scripts/ci-emulator-smoke.sh`): instalacja, `am start` aktywności
+`com.kmncontactcenter.agent.dev/.MainActivity`, po 20 s (`CC_SMOKE_WAIT_SECONDS`) błąd, gdy proces nie żyje,
+aktywność nie jest na pierwszym planie (jedna ponowna próba), w logcat jest awaria Java/natywna, ANR albo linia
+`E ReactNativeJS` (błąd JS w buildzie debug nie zamyka aplikacji, tylko pokazuje czerwony ekran), w zrzucie UI nie ma
+węzła aplikacji z tekstem albo jest nakładka błędu React Native. Zrzut `uiautomator dump` ma 3 próby; gdy wszystkie
+zawiodą, job kończy się błędem. W CI nie ma backendu, więc aplikacja pokazuje „brak połączenia”: sprawdzamy tylko, że
+startuje bez awarii.
+
+Aplikacja nie ma dziś żadnego `console.error` (ESLint `no-console` je dopuszcza), więc każde takie wywołanie, także
+ostrzeżenie Reacta, zatrzyma ten job. Znane i nieszkodliwe linie można przepuścić zmienną
+`CC_SMOKE_JS_ERROR_ALLOW` (rozszerzone wyrażenie regularne `grep -E`, domyślnie puste; ustawiać w `env` kroku
+emulatora w `ci.yml`, z komentarzem dlaczego). Awarii Java/natywnych i ANR ta lista nie obejmuje.
+
+Dlaczego dwie architektury w jednym APK, a nie samo x86_64: artefakt działa i na emulatorze, i na telefonie (arm64),
+kosztem dłuższej kompilacji natywnej (CMake dla obu ABI). Gdy czas buildu zacznie przeszkadzać, job emulatora może
+dostać osobny build tylko x86_64.
+
+**Artefakt APK debug:** wariant development (API `http://localhost:8080`), klucz debug, bez sekretów. Repozytorium
+jest publiczne, więc artefakt może pobrać każdy zalogowany użytkownik GitHub: stąd krótka retencja. **Od MOB-010**
+APK zawiera wartości z `google-services.json`; wtedy trzeba ponownie zdecydować o publikacji tego artefaktu.
+
+**Build release:** osobny, ręczny workflow `.github/workflows/mobile-release.yml` (Actions → „Mobile release build” →
+Run workflow: wariant `staging`/`production` i `https://` origin API). Buduje APK i AAB release, sprawdza podpis
+(`apksigner`, `keytool`) i publikuje artefakt na 7 dni. Nie działa przy PR (drugi build trwałby tyle samo co pierwszy).
+APK i AAB release są na razie **tylko arm64-v8a** (bez `CC_ANDROID_ARCHS`, domyślna wartość z `config/app-variant.js`).
+
+| Sekret GitHub (repozytorium)       | Zawartość                               | Zmienna buildu             |
+| ---------------------------------- | --------------------------------------- | -------------------------- |
+| `ANDROID_UPLOAD_KEYSTORE_BASE64`   | keystore uploadu (`.jks`), `base64 -w0` | `CC_UPLOAD_STORE_FILE`     |
+| `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | hasło keystore                          | `CC_UPLOAD_STORE_PASSWORD` |
+| `ANDROID_UPLOAD_KEY_ALIAS`         | alias klucza                            | `CC_UPLOAD_KEY_ALIAS`      |
+| `ANDROID_UPLOAD_KEY_PASSWORD`      | hasło klucza                            | `CC_UPLOAD_KEY_PASSWORD`   |
+
+Bez tych sekretów (stan 2026-12-24, decyzja właściciela) build release jest podpisany kluczem debug i oznaczony jako
+**testowy**: nazwa artefaktu kończy się na `-TEST-debug-signed`, a podsumowanie joba ma ostrzeżenie. Taki build nie
+trafia do Google Play ani do agentów. Klucz uploadu generuje właściciel przed pierwszym wydaniem (MOB-020); keystore
+nigdy nie trafia do repozytorium (`.gitignore`: `*.jks`, `*.keystore`). Ustawione tylko niektóre z czterech sekretów
+kończą workflow błędem; przy komplecie sekretów błędem kończy się też build podpisany kluczem debug.
+
+`scripts/build-apk.sh` przekazuje `CC_UPLOAD_*` tylko do Gradle: `npm ci` i `expo prebuild` (config pluginy) ich nie
+widzą. Przed MOB-020:
+
+- ścieżkę z podpisem trzeba raz przejść na próbnym keystore (`keytool -genkeypair -v -keystore throwaway.jks
+-alias upload -keyalg RSA -keysize 2048 -validity 1`, poza repozytorium, potem usunąć): lokalnie z `CC_UPLOAD_*`
+  albo w workflow z próbnymi sekretami, które potem trzeba skasować; dziś ta gałąź `app/build.gradle` nie była jeszcze
+  uruchomiona przez Gradle;
+- w MOB-020 sekrety przechodzą z poziomu repozytorium do GitHub Environment (np. `android-release`) z wymaganymi
+  recenzentami i ograniczeniem do gałęzi `main`, a job release dostaje `environment: android-release`.
 
 ## Znane ryzyka zależności (`npm audit`, 2026-12-24, Expo 58)
 

@@ -10204,3 +10204,37 @@ _None identified._ Helper lives in `support/` next to `ShedLockTestInstance`, fi
 - **L5:** already covered by `TwilioVoiceControllerTest` (iss/sub/TwiML app/identity of the web token); `TwilioVoiceController` untouched, no new test.
 - **Metrics:** `mobile.voice.token.issued` and `mobile.voice.token.denied{code}` (codes MOBILE_* and PUSH_* / TWILIO_APIKEY_MISSING).
 - **L4:** left as is (harmless, ms differences).
+
+## Review: BE-352 review-fix commit 84e431d9 (JwtAuthFilter claims attribute, AccessTokenSessionResolver, MobileAccessDeniedException) - 2026-12-24
+
+### Bugs / Critical Issues
+_None identified._
+
+### Security Concerns
+- **AccessTokenSessionResolver.java:34-44 (M1, defence in depth)** The fallback (header -> `parseQuiet`) verifies only signature/exp/iss. It skips the blacklist, the revocation marker, the tenant status and the pending/MFA check that `JwtAuthFilter` does. It is reachable only if a request gets to the controller with an Authentication but without the attribute: `JwtAuthFilter` line 87 returns early when the SecurityContext already holds an Authentication (not set by this filter today), or a `@WebMvcTest` with `addFilters=false`. In production the chain always sets both together, so this is not exploitable now. Still, the Javadoc says "can never be taken from an unverified token", and that is only true for signature. Fix: in the fallback return `null` (fail closed: token endpoint -> 422, registration -> 4xx) or restrict it to tests (`JwtTestTokens` could set the attribute). If kept, correct the Javadoc to "signature-verified only".
+- **JwtAuthFilter.java:153-154 (verified, no finding)** The attribute is set only inside the `else` branch, right after `setAuthentication`, so only after: parse (signature/exp/iss), blacklist + revocation marker, tenant status gate, user load, and the pending-token check (a denied pending token never reaches it; the response is written and the chain stops). Public paths, missing header, parse failure, revoked and tenant-blocked all leave it unset. A client cannot set request attributes (they are server-side; the HTTP header or body cannot populate them). Forward/include/error dispatch reuse the same request object with the same already-verified principal; async dispatch is not re-filtered (OncePerRequestFilter default), and Tomcat recycles the request. The Authentication-already-set early return means no stale attribute from another request. Filter order, `PublicPathsConfig` and the early returns are unchanged (2-line diff). The WebSocket handshake path uses the STOMP interceptor, not this attribute.
+- **MobileAccessDeniedException / GlobalExceptionHandler.java:204-218 (verified)** Spring picks the most specific `@ExceptionHandler`, so only this exception gets the `code`; all other `AccessDeniedException`s (`@PreAuthorize` role mismatch) still go to the generic handler, so a wrong role stays a plain 403 with no `code`. `ExceptionTranslationFilter` / `AccessDeniedHandler` are unaffected: the exception is thrown from the controller and resolved by the advice before the filter sees it. Caveat: if `MobileVoiceTokenService` is ever called from a method-security-proxied or filter context, the subclass would be translated by the filter into a plain 403 without code (not the case today). ProblemDetail shape equals the generic one plus `code`; the message carries no ids.
+- **Codes vs oracle (L-info)** `MOBILE_APP_DISABLED` vs `MOBILE_DEVICE_NOT_ACTIVE` reveals the tenant flag only to an authenticated AGENT of that same tenant (tenantId from the verified token, RLS-less native read by that tenant id). Acceptable; no cross-tenant leak.
+
+### Architecture / Pattern Violations
+- **MobileDeviceService.java:74-76 / MobileDeviceServiceImpl.java:204-207 (L2)** `isMobileAppEnabled` is a second DB read on the denial path only (no hot-path cost) and is not wrapped in the same snapshot as `findActiveDevice`, so a flag flip between the two calls can report `MOBILE_DEVICE_NOT_ACTIVE` for a just-disabled tenant. Harmless (the app re-registers and then gets APP_DISABLED), but document it as "best effort, eventually consistent".
+- **MobileVoiceTokenController.java (nit)** Blank line left after the removed `java.util.UUID` import (double blank before the class Javadoc); format only.
+
+### Improvements & Suggestions
+- **MobileVoiceTokenService.java:111-117 (L3)** `PUSH_*` denials are counted but the 404/409/502 path of `ref.account()` / token build is not; metrics are consistent for denials that come from `requireFcmCredential` only. Fine, but an unexpected `RuntimeException` in the Twilio token build is neither issued nor denied; consider a third `error` counter or rely on the HTTP 5xx metric (state which).
+- **Metrics tags (verified)** `code` is an enum name (`MOBILE_*`, `PUSH_*`/`TWILIO_APIKEY_MISSING`): bounded, no tenant/user/installation/PII in tags. `issued` has no tags. OK. Installation id in the INFO log is the caller's own UUID, acceptable.
+- **Merge points with BE-353** (`feature/epic36-voice-endpoint`, checked in worktree be353): BE-353 does not touch the `MobileDeviceService` interface, but changes `MobileDeviceServiceImpl` (+66/-33). Expect a textual conflict only if hunks overlap near `isSessionBoundToActiveDevice` (~l.197-207 here; BE-353 has the repo `isMobileAppEnabled` at AgentMobileDeviceRepository:182 vs :140 here, so that file will also shift). Both branches rely on the same repository method; keep one copy. Re-run `MobileVoiceTokenServiceTest` and `AgentMobileDeviceControllerMvcTest` after the merge.
+- **AccessTokenSessionResolver (empty "Bearer ")** Handled: `"Bearer "` with nothing or spaces -> `token.isEmpty()` -> `null`; `"Bearer"` without space -> `null`. Case-sensitive prefix matches `JwtAuthFilter`. Good.
+
+### Tests
+- `JwtTestTokens` uses the production `JwtService`/`JwtParser` with in-memory keys (a public class in `src/test`, not shipped), so real RS256 tokens exercise sid extraction and the "foreign key -> not trusted" case. Good.
+- **M2** MVC tests use `addFilters=false`, so they never set the request attribute: they exercise only the fallback branch. The attribute path (the production path) is covered only if `AccessTokenSessionResolverTest` sets the attribute by hand. Missing: a filter-level test that `JwtAuthFilter` (a) sets the attribute for a valid token, (b) does NOT set it for blacklisted/revoked, tenant-blocked, pending-denied, and invalid tokens (401), and (c) a client-supplied header cannot fill it. Add to `JwtAuthFilterTest` (4 short cases) so a refactor of the filter cannot silently break the resolver contract.
+- Resolver tests asserting "attribute wins over header" (attribute sid differs from header sid) would pin the precedence.
+
+### Positive Observations
+- One resolver replaces two copy-pasted private methods; the second RS256 verify per request is gone.
+- Codes are an enum with stable names, message free of identifiers, documented in OpenAPI incl. 401/502 and the retry guidance (no re-register loop on APP_DISABLED / 502).
+- Platform mismatch is deliberately mapped to NOT_ACTIVE (re-register fixes it), and metrics/log are emitted from one `denied()` helper.
+
+### Summary
+⭐⭐⭐⭐ (4/5) - APPROVE: the attribute is set only after full verification and cannot be spoofed; remaining items are the fail-open-ish resolver fallback (M1, defence in depth), missing filter-level tests of the attribute (M2), and BE-353 merge care.

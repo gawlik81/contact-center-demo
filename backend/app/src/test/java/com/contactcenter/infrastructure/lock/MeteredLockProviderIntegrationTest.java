@@ -1,6 +1,7 @@
 package com.contactcenter.infrastructure.lock;
 
 import com.contactcenter.support.PostgresTestDatabase;
+import com.contactcenter.support.ShedLockTestSupport;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -86,6 +87,9 @@ class MeteredLockProviderIntegrationTest {
         SimpleLock lockA = a.lock(config(name, Duration.ofMinutes(1))).orElseThrow();
         assertThat(b.lock(config(name, Duration.ofMinutes(1)))).as("trzymana przez A").isEmpty();
         lockA.unlock();
+        // lock_until is TIMESTAMP(3), rounded to the nearest ms (up to 0.5 ms in the future):
+        // wait until the DB clock has passed it (no flaky "busy")
+        ShedLockTestSupport.awaitLockExpired(jdbc, name);
         Optional<SimpleLock> afterUnlock = b.lock(config(name, Duration.ofMinutes(1)));
         assertThat(afterUnlock).isPresent();
         afterUnlock.get().unlock();

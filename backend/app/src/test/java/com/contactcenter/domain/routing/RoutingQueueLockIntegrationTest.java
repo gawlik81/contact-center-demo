@@ -13,6 +13,7 @@ import com.contactcenter.domain.websocket.WebSocketEventBroadcaster;
 import com.contactcenter.infrastructure.lock.LockSkipMetrics;
 import com.contactcenter.support.PostgresTestDatabase;
 import com.contactcenter.support.ShedLockTestInstance;
+import com.contactcenter.support.ShedLockTestSupport;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import net.javacrumbs.shedlock.core.LockingTaskExecutor;
@@ -113,6 +114,8 @@ class RoutingQueueLockIntegrationTest {
 
             release.countDown();
             assertThat(holder.get(10, TimeUnit.SECONDS)).isTrue();
+            // TIMESTAMP(3) rounding window, see the helper
+            ShedLockTestSupport.awaitLockExpired(poolA, "RoutingQueue_" + queue);
             assertThat(b.runLocked(queue, Duration.ZERO, () -> ranOnB.set(true))).as("free again").isTrue();
             assertThat(ranOnB).isTrue();
         } finally {
@@ -187,6 +190,7 @@ class RoutingQueueLockIntegrationTest {
         } catch (IllegalStateException expected) {
             assertThat(expected).hasMessage("boom");
         }
+        ShedLockTestSupport.awaitLockExpired(poolA, "RoutingQueue_" + queue); // TIMESTAMP(3) rounding window
         assertThat(instance(poolB, 0).runLocked(queue, Duration.ZERO, () -> { })).isTrue();
     }
 

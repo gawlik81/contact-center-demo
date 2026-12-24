@@ -2,6 +2,7 @@ package com.contactcenter.infrastructure.config;
 
 import com.contactcenter.support.PostgresTestDatabase;
 import com.contactcenter.support.ShedLockTestInstance;
+import com.contactcenter.support.ShedLockTestSupport;
 import com.zaxxer.hikari.HikariDataSource;
 import net.javacrumbs.shedlock.core.LockConfiguration;
 import net.javacrumbs.shedlock.core.LockProvider;
@@ -131,6 +132,7 @@ class ShedLockProviderIntegrationTest {
         assertThat(runs).hasValue(1);
 
         // after the first run finished (lockAtLeastFor = 0) the lock is free again
+        ShedLockTestSupport.awaitLockExpired(jdbc, name); // TIMESTAMP(3) rounding window, see the helper
         LockingTaskExecutor.TaskResult<Boolean> third = instanceB.executeWithLock(
                 (LockingTaskExecutor.TaskWithResult<Boolean>) () -> true,
                 config(name, Duration.ofSeconds(30), Duration.ZERO));
@@ -222,6 +224,7 @@ class ShedLockProviderIntegrationTest {
             } finally {
                 lock.get().unlock();
             }
+            ShedLockTestSupport.awaitLockExpired(jdbc, name); // TIMESTAMP(3) rounding window, see the helper
             assertThat(utcProvider.lock(config(name, Duration.ofSeconds(30), Duration.ZERO))).isPresent();
         }
     }

@@ -49,6 +49,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         },
       ],
       './plugins/withEmbeddedDebugBundle.js',
+      './plugins/withReleaseSigning.js',
     ],
     experiments: {
       typedRoutes: true,

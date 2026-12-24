@@ -8,7 +8,12 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded PR runs are cancelled; pushes to develop/main always finish (cache writes, history).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Every job only checks out and builds; none needs a write scope (release-please: release.yml).
+permissions:
+  contents: read
 
 jobs:
   backend:
@@ -65,3 +70,232 @@ jobs:
       - name: Build (production)
         working-directory: frontend
         run: npm run build:prod
+
+  # ---------------------------------------------------------------------------------------------
+  # Mobile app (mobile/, EPIC-36, MOB-005). Runs only when mobile/** (without *.md) or this
+  # workflow changes; the backend and frontend jobs above are not filtered. Branch protection
+  # requires "Mobile (gate)", which also passes when the mobile jobs were skipped.
+  # ---------------------------------------------------------------------------------------------
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      mobile: ${{ steps.filter.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Filter paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          # PR: first parent of the merge commit under test (the base it was merged onto) vs that
+          # merge commit; push: previous tip vs new tip (fetch-depth 0 keeps both in the clone).
+          if [ "$EVENT_NAME" = pull_request ]; then base="${GITHUB_SHA}^1"; else base="$PUSH_BEFORE_SHA"; fi
+          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "Base commit '${base}' unknown (new branch or force push): running everything"
+            echo "mobile=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Markdown under mobile/ (README, notes) does not need the mobile jobs.
+          matched="$(git diff --name-only "$base" "$GITHUB_SHA" \
+            | grep -E '^(mobile/|\.github/workflows/ci\.yml$)' | grep -vE '^mobile/.*\.md$' || true)"
+          if [ -n "$matched" ]; then
+            echo "Mobile changes:"; head -20 <<< "$matched"
+            echo "mobile=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No mobile changes"
+            echo "mobile=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  mobile:
+    name: Mobile (lint, types, tests)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Test
+        run: npm test -- --ci
+
+      # expo-doctor is not a dependency (package.json is left alone): pinned here so a new release
+      # cannot fail unrelated PRs; bump with the Expo SDK. It checks against the SDK (network).
+      - name: Expo doctor
+        run: npx --yes expo-doctor@1.21.9
+
+      # Report only (TASKS-MOBILE MOB-005 note 3: all findings are in dev tooling; blocking on them
+      # needs an owner decision). Never fails the job.
+      - name: npm audit (report only)
+        run: |
+          npm audit || echo "::warning title=npm audit (mobile)::npm audit reports vulnerabilities; see the step log (report only, MOB-005)"
+
+  mobile-android:
+    name: Mobile (Android debug APK)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      APP_VARIANT: development
+      # arm64-v8a for phones, x86_64 for the emulator start check below (one APK for both).
+      CC_ANDROID_ARCHS: arm64-v8a,x86_64
+      # GitHub-hosted runner: 4 vCPU / 16 GB, nothing else running (local default: 2 workers, 3g).
+      CC_GRADLE_WORKERS: '4'
+      CC_GRADLE_XMX: 5g
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Set up JDK 17 (Gradle)
+        id: java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Caches ~/.gradle; PRs read the cache written by pushes to develop/main.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Build debug APK
+        working-directory: mobile
+        env:
+          CC_GRADLE_JAVA_HOME: ${{ steps.java.outputs.path }}
+        run: bash scripts/build-apk.sh Debug
+
+      - name: Check APK ABIs
+        working-directory: mobile
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          entries="$(unzip -Z1 "$apk")"
+          for abi in arm64-v8a x86_64; do
+            grep -q "^lib/${abi}/" <<< "$entries" || { echo "::error::APK has no lib/${abi}"; exit 1; }
+          done
+          ls -lh "$apk"
+
+      # Development variant (API http://localhost:8080), debug-signed, no secrets inside. The repo
+      # is public, so logged-in users can download artifacts: keep the retention short. From MOB-010
+      # on the APK embeds google-services.json values: reconsider publishing this artifact then.
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-dev-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  mobile-emulator:
+    name: Mobile (emulator start check)
+    needs: mobile-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: mobile-dev-debug-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The action runs each line of `script` as its own `sh -c`, so the check lives in a script.
+      - name: Start the app on an x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash mobile/scripts/ci-emulator-smoke.sh apk/app-debug.apk smoke-out
+
+      - name: Upload start check logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-emulator-start-check
+          path: smoke-out/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The one mobile check to require in branch protection: passes when the mobile jobs succeeded or
+  # were skipped (mobile=false), fails when any of them failed or was cancelled.
+  mobile-gate:
+    name: Mobile (gate)
+    if: always()
+    needs: [changes, mobile, mobile-android, mobile-emulator]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the mobile job results
+        env:
+          MOBILE: ${{ needs.changes.outputs.mobile }}
+          CHANGES: ${{ needs.changes.result }}
+          CHECKS: ${{ needs.mobile.result }}
+          ANDROID: ${{ needs.mobile-android.result }}
+          EMULATOR: ${{ needs.mobile-emulator.result }}
+        run: |
+          echo "mobile=${MOBILE:-?} changes=$CHANGES checks=$CHECKS android=$ANDROID emulator=$EMULATOR"
+          [ "$CHANGES" = success ] || { echo "::error::Detect changed areas: $CHANGES"; exit 1; }
+          if [ "$MOBILE" = true ]; then
+            for result in "$CHECKS" "$ANDROID" "$EMULATOR"; do
+              [ "$result" = success ] || { echo "::error::A mobile job ended with: $result"; exit 1; }
+            done
+          else
+            for result in "$CHECKS" "$ANDROID" "$EMULATOR"; do
+              [ "$result" = skipped ] || { echo "::error::Unexpected mobile job result: $result"; exit 1; }
+            done
+          fi

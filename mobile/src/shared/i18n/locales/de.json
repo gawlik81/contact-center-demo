@@ -17,6 +17,19 @@
     "languageHeading": "Sprache",
     "signOut": "Abmelden"
   },
+  "tabs": {
+    "status": "Status",
+    "customers": "Kunden",
+    "account": "Konto"
+  },
+  "status": {
+    "placeholderTitle": "Hier ändern Sie bald Ihren Status",
+    "placeholderText": "Bald legen Sie hier Ihren Arbeitsstatus fest und sehen Ereignisse live. Ändern Sie Ihren Status bis dahin in der Web-App."
+  },
+  "customers": {
+    "placeholderTitle": "Hier suchen Sie bald Kunden",
+    "placeholderText": "Bald finden Sie hier Kunden und ihren Kontaktverlauf. Suchen Sie Kunden bis dahin in der Web-App."
+  },
   "auth": {
     "email": {
       "title": "Anmelden",

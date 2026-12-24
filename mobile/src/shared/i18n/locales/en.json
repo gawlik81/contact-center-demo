@@ -17,6 +17,19 @@
     "languageHeading": "Language",
     "signOut": "Sign out"
   },
+  "tabs": {
+    "status": "Status",
+    "customers": "Customers",
+    "account": "Account"
+  },
+  "status": {
+    "placeholderTitle": "Status changes will be here",
+    "placeholderText": "Soon you will set your work status here and see live events. For now, change your status in the web app."
+  },
+  "customers": {
+    "placeholderTitle": "Customer search will be here",
+    "placeholderText": "Soon you will find a customer and their contact history here. For now, search for customers in the web app."
+  },
   "auth": {
     "email": {
       "title": "Sign in",

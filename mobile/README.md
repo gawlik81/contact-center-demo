@@ -32,13 +32,24 @@ config/app-variant.js      warianty dev / staging / prod (APP_VARIANT), adres AP
 plugins/                   config pluginy Expo (bundle JS w APK debug, podpis release z CC_UPLOAD_*)
 scripts/build-apk.sh       prebuild + Gradle (JDK 17, limity zasobów)
 scripts/ci-emulator-smoke.sh  kontrola startu APK na emulatorze (CI)
-src/app/                   ekrany i nawigacja (expo-router)
+src/app/                   ekrany i nawigacja (expo-router): logowanie, sesja, +not-found
+src/app/(tabs)/            po zalogowaniu: dolne zakładki Status (index, `/`), Klienci (customers/, własny Stack), Konto (account)
 src/features/              logika ekranów (connection; dalej auth, status, calls…)
 src/services/api/          klient HTTP, ProblemDetail, typowane błędy
 src/services/voice/        interfejs VoiceClient + mock
 src/shared/{config,i18n,models,ui}/
 __tests__/                 Jest + React Native Testing Library
 ```
+
+**Nawigacja po zalogowaniu (MOB-007, decyzja właściciela 2026-12-25):** dolne zakładki z `expo-router/js-tabs`
+(JS, bez nowego modułu natywnego: korzysta tylko z `react-native-screens`, jak natywny `Stack`). Główny `Stack` w
+`src/app/_layout.tsx` pilnuje stanów sesji (`Stack.Protected`); po zalogowaniu pokazuje grupę `(tabs)` bez własnego
+nagłówka, a każda zakładka ma swój. Status to `(tabs)/index.tsx`, więc `/` (zimny start, „Wróć do ekranu głównego”)
+otwiera Status. Zakładka Klienci ma własny `Stack` (`customers/_layout.tsx`), w którym MOB-008 doda kartę klienta
+`customers/[id]`. Wygląd nagłówków daje wspólne `headerOptions()` (`src/shared/ui/navigation-options.ts`), ikony
+zakładek `NavIcon` (`react-native-svg`). Pasek ma 80 dp (Material 3) i rośnie z etykietą do skali czcionki 1,5.
+Wstecz na innej zakładce wraca do Statusu. Link do zakładki przy zimnym starcie nie jest zapamiętywany: strażnik
+sesji zastępuje go ekranem sesji, a po zalogowaniu otwiera się Status.
 
 Modele w `src/shared/models` są ręcznie kopiowane z web (`frontend/src/app/...`) i DTO backendu; każdy plik
 wskazuje źródło. W ścieżkach API są tylko identyfikatory, nigdy dane osobowe (ścieżka trafia do komunikatów błędów).

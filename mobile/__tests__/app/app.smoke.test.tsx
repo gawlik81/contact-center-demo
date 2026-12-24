@@ -1,4 +1,6 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
 import { REFRESH_TOKEN_KEY } from '@/services/auth';
@@ -10,6 +12,7 @@ import { LANGUAGE_KEY } from '@/shared/i18n/language-store';
 
 import { FakeServer, PROBLEMS, networkDown, ok, problem } from '../support/fake-server';
 import { secureStoreValues } from '../support/secure-store';
+import { TABS, findSignedInHome, openTab, tabButton } from '../support/tabs';
 import { accessToken, refreshToken } from '../support/tokens';
 
 // The real route files under src/app.
@@ -37,17 +40,26 @@ beforeEach(async () => {
 type JsonNode = { type: string; props: Record<string, unknown>; children: JsonNode[] | null };
 
 /** Titles of the native stack headers on screen (react-native-screens host props). */
-function headerTitles(): unknown[] {
+function nativeHeaderTitles(): unknown[] {
   const titles: unknown[] = [];
   const visit = (node: unknown) => {
     if (Array.isArray(node)) return node.forEach(visit);
     if (typeof node !== 'object' || node === null) return;
     const host = node as JsonNode;
-    if (host.type === 'RNSScreenStackHeaderConfig') titles.push(host.props.title);
+    if (host.type === 'RNSScreenStackHeaderConfig' && host.props.hidden !== true) {
+      titles.push(host.props.title);
+    }
     host.children?.forEach(visit);
   };
   visit(screen.toJSON());
   return titles;
+}
+
+/** Style of the bottom tab bar: the view around the `tablist` that holds the tab buttons. */
+function tabBarStyle(): ViewStyle {
+  let node = tabButton('status').parent;
+  while (node && node.props.role !== 'tablist') node = node.parent;
+  return StyleSheet.flatten(node?.parent?.props.style) as ViewStyle;
 }
 
 /** A stored session that the server accepts at start (cold start of a signed-in agent). */
@@ -74,19 +86,87 @@ describe('app smoke', () => {
     expect(server.requests).toHaveLength(0);
   });
 
-  it('a stored session opens the home screen: account and a reachable server', async () => {
+  it('a stored session opens the Status tab, the first of three bottom tabs', async () => {
+    storedSession();
+
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+    await findSignedInHome();
+
+    for (const { name, label } of TABS) {
+      expect(tabButton(name)).toHaveAccessibleName(label);
+      expect(within(tabButton(name)).getByText(label)).toBeOnTheScreen();
+    }
+    expect(tabButton('status')).toBeSelected();
+    expect(tabButton('customers')).not.toBeSelected();
+    expect(tabButton('account')).not.toBeSelected();
+    // The tab header names the screen; the root stack header stays hidden (one header only).
+    expect(screen.getByRole('heading', { name: 'Status' })).toBeOnTheScreen();
+    expect(nativeHeaderTitles()).toEqual([]);
+    expect(screen.getByText('Zmiana statusu będzie tutaj')).toBeOnTheScreen();
+    // The bar grows with the label (Material 3: 80 dp at font scale 1, label scale capped at 1.5),
+    // so a large system font does not clip the labels.
+    const fontScale = Math.min(Dimensions.get('window').fontScale, 1.5);
+    expect(tabBarStyle().height).toBe(12 + 32 + 4 + Math.ceil(16 * fontScale) + 16);
+    // Tabs are lazy: the account screen (profile, server check) loads when it is opened.
+    expect(server.calls('GET /api/public/mobile/config')).toHaveLength(0);
+  });
+
+  it('the Account tab shows the account and a reachable server', async () => {
     storedSession();
     server.on('GET /api/public/mobile/config', ok(CONFIG));
 
     await renderRouter(APP_DIR, { initialUrl: '/' });
+    await findSignedInHome();
+    await openTab('account');
 
     expect(await screen.findByText('Serwer odpowiada.')).toBeOnTheScreen();
     expect(await screen.findByText('Anna Nowak')).toBeOnTheScreen();
     expect(screen.getByText('anna.agent@example.com')).toBeOnTheScreen();
     expect(screen.getByText('Żółta Łódź sp. z o.o.')).toBeOnTheScreen();
     expect(screen.getByText('http://localhost:8080')).toBeOnTheScreen();
-    // Header title (native header, a host prop only): the plain product name (S24 2026-12-24).
-    expect(headerTitles()).toEqual(['KMN Agent']);
+    expect(tabButton('account')).toBeSelected();
+    expect(screen.getByRole('heading', { name: 'Konto' })).toBeOnTheScreen();
+  });
+
+  it('the Customers tab has its own stack header', async () => {
+    storedSession();
+
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+    await findSignedInHome();
+    await openTab('customers');
+
+    expect(await screen.findByTestId('customers-placeholder')).toBeOnTheScreen();
+    expect(tabButton('customers')).toBeSelected();
+    expect(nativeHeaderTitles()).toEqual(['Klienci']);
+  });
+
+  it('a link opens its tab when signed in', async () => {
+    storedSession();
+
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+    await findSignedInHome();
+    await act(() => router.navigate('/customers'));
+
+    expect(await screen.findByTestId('customers-placeholder')).toBeOnTheScreen();
+    expect(tabButton('customers')).toBeSelected();
+  });
+
+  it('a cold start on a tab link waits for the session, then opens the Status tab', async () => {
+    // The session guard replaces the link while the stored session is restored (as before tabs).
+    storedSession();
+
+    await renderRouter(APP_DIR, { initialUrl: '/account' });
+
+    await findSignedInHome();
+    expect(tabButton('status')).toBeSelected();
+  });
+
+  it('a deep link into the tabs shows the sign-in screen when signed out', async () => {
+    await renderRouter(APP_DIR, { initialUrl: '/account' });
+
+    expect(await screen.findByTestId('sign-in-email')).toBeOnTheScreen();
+    expect(screen.queryByTestId('tab-status')).toBeNull();
+    expect(server.requests).toHaveLength(0);
   });
 
   it('a refused stored session (key change, revoked) shows "session expired" on the sign-in screen', async () => {
@@ -120,16 +200,20 @@ describe('app smoke', () => {
 
     await fireEvent.press(screen.getByTestId('session-retry'));
 
+    await findSignedInHome();
+    await openTab('account');
     expect(await screen.findByText('Serwer odpowiada.')).toBeOnTheScreen();
   });
 
-  it('explains an unreachable server on the home screen and checks again on demand', async () => {
+  it('explains an unreachable server on the Account tab and checks again on demand', async () => {
     storedSession();
     server
       .once('GET /api/public/mobile/config', networkDown())
       .on('GET /api/public/mobile/config', ok(CONFIG));
 
     await renderRouter(APP_DIR, { initialUrl: '/' });
+    await findSignedInHome();
+    await openTab('account');
 
     expect(
       await screen.findByText('Brak połączenia z serwerem. Sprawdź sieć i spróbuj ponownie.'),
@@ -146,6 +230,8 @@ describe('app smoke', () => {
     server.on('GET /api/public/mobile/config', problem(404, { title: 'Not Found' }));
 
     await renderRouter(APP_DIR, { initialUrl: '/' });
+    await findSignedInHome();
+    await openTab('account');
 
     expect(
       await screen.findByText(
@@ -169,5 +255,15 @@ describe('app smoke', () => {
     await renderRouter(APP_DIR, { initialUrl: '/does-not-exist' });
 
     expect(await screen.findByText('Nie ma takiego ekranu.')).toBeOnTheScreen();
+  });
+
+  it('the not-found screen leads a signed-in agent back to the Status tab', async () => {
+    storedSession();
+
+    await renderRouter(APP_DIR, { initialUrl: '/does-not-exist' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Wróć do ekranu głównego' }));
+
+    await findSignedInHome();
+    expect(tabButton('status')).toBeSelected();
   });
 });

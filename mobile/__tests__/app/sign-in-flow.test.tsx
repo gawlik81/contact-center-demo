@@ -11,6 +11,7 @@ import i18n from '@/shared/i18n';
 
 import { FakeServer, PROBLEMS, noContent, ok, problem } from '../support/fake-server';
 import { secureStoreValues } from '../support/secure-store';
+import { findSignedInHome, openTab } from '../support/tabs';
 import { accessToken, refreshToken } from '../support/tokens';
 
 jest.mock('@/services/auth/session', () =>
@@ -57,7 +58,7 @@ async function enterPassword(password = 'Secret123') {
 const full = () => ({ accessToken: accessToken(), refreshToken: refreshToken() });
 
 describe('sign-in flow', () => {
-  it('one organization: e-mail -> password -> home', async () => {
+  it('one organization: e-mail -> password -> the Status tab', async () => {
     const tokens = full();
     server.once('POST /api/auth/login', ok(tokens));
 
@@ -65,7 +66,7 @@ describe('sign-in flow', () => {
     expect(await screen.findByText(TENANT.name)).toBeOnTheScreen();
     await enterPassword();
 
-    expect(await screen.findByText('Serwer odpowiada.')).toBeOnTheScreen();
+    await findSignedInHome();
     expect(server.json(server.calls('POST /api/public/tenants-by-email')[0]!)).toEqual({
       email: 'anna@example.com',
     });
@@ -87,7 +88,7 @@ describe('sign-in flow', () => {
     await fireEvent.press(screen.getByTestId('sign-in-organization-next'));
     await enterPassword();
 
-    await screen.findByText('Serwer odpowiada.');
+    await findSignedInHome();
     expect(server.json(server.calls('POST /api/auth/login')[0]!)).toMatchObject({
       tenantId: OTHER.id,
     });
@@ -186,7 +187,7 @@ describe('sign-in flow', () => {
     expect(screen.getByTestId('verify-code-submit')).toBeEnabled();
     await fireEvent.changeText(screen.getByTestId('verify-code-input'), '654321');
 
-    expect(await screen.findByText('Serwer odpowiada.')).toBeOnTheScreen();
+    await findSignedInHome();
   });
 
   it('a wrong code clears the field and says so', async () => {
@@ -212,7 +213,7 @@ describe('sign-in flow', () => {
     expect(screen.getByTestId('verify-code-input')).toHaveDisplayValue('');
   });
 
-  it('forced password change, then MFA, then home', async () => {
+  it('forced password change, then MFA, then the Status tab', async () => {
     server
       .once(
         'POST /api/auth/login',
@@ -245,7 +246,7 @@ describe('sign-in flow', () => {
     await fireEvent.press(screen.getByTestId('change-password-submit'));
     await fireEvent.changeText(await screen.findByTestId('verify-code-input'), '123456');
 
-    expect(await screen.findByText('Serwer odpowiada.')).toBeOnTheScreen();
+    await findSignedInHome();
   });
 
   it('cancelling an unfinished login goes back to the e-mail step', async () => {
@@ -267,13 +268,14 @@ describe('sign-in flow', () => {
     expect(server.calls('POST /api/auth/logout')).toHaveLength(1);
   });
 
-  it('sign-out returns to the sign-in screen with a neutral "signed out"', async () => {
+  it('sign-out on the Account tab returns to the sign-in screen with a neutral "signed out"', async () => {
     server.once('POST /api/auth/login', ok(full()));
     await enterEmail();
     await enterPassword();
-    await screen.findByText('Serwer odpowiada.');
+    await findSignedInHome();
+    await openTab('account');
 
-    await fireEvent.press(screen.getByTestId('sign-out'));
+    await fireEvent.press(await screen.findByTestId('sign-out'));
 
     // The sign-in screen comes first; Keystore, Voice and /logout follow in the background.
     expect(await screen.findByText('Wylogowano.')).toBeOnTheScreen();

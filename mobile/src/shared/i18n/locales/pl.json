@@ -17,6 +17,19 @@
     "languageHeading": "Język",
     "signOut": "Wyloguj się"
   },
+  "tabs": {
+    "status": "Status",
+    "customers": "Klienci",
+    "account": "Konto"
+  },
+  "status": {
+    "placeholderTitle": "Zmiana statusu będzie tutaj",
+    "placeholderText": "Wkrótce ustawisz tu status pracy i zobaczysz zdarzenia na żywo. Na razie zmieniaj status w aplikacji web."
+  },
+  "customers": {
+    "placeholderTitle": "Wyszukiwanie klientów będzie tutaj",
+    "placeholderText": "Wkrótce znajdziesz tu klienta i jego historię kontaktów. Na razie szukaj klientów w aplikacji web."
+  },
   "auth": {
     "email": {
       "title": "Zaloguj się",

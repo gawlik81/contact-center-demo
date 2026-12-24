@@ -2,12 +2,13 @@
 
 **Branch:** `feature/agent-mobile-app` (propozycja)
 **Data planu:** 2026-12-12
-**Status epica:** zaplanowany, tickety rozpisane (`TASKS-MOBILE.md` i `TASKS-*.md`); część przygotowawcza ✅ (BE-363, BE-370, BE-371); spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17) 2026-12-22 (§19); **bramka MOB-003 zaliczona warunkowo 2026-12-23** (decyzja właściciela; §19.6) — test na drugim telefonie innego producenta przeniesiony do MOB-026 i obowiązkowy przed startem W3 (aplikacja)  
+**Status epica:** zaplanowany, tickety rozpisane (`TASKS-MOBILE.md` i `TASKS-*.md`); część przygotowawcza ✅ (BE-363, BE-370, BE-371); spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17) 2026-12-22 (§19); **bramka MOB-003 zaliczona warunkowo 2026-12-23** (decyzja właściciela; §19.6) — test na drugim telefonie innego producenta przeniesiony do MOB-026; **MOB-026 ✅ 2026-12-24** (Xiaomi Redmi Note 14 Pro+ z HyperOS 3.0: dzwoni we wszystkich stanach poza „Wymuś zatrzymanie”, §19.7), decyzja właściciela **GO dla W3**, bramka MOB-003 zaliczona w pełni  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (nie zależą od spike'u; w realizacji na `feature/epic36-mobile-prep`).  
 **Zakres v1 (decyzja właściciela 2026-12-20): tylko Android.** iOS odłożony na późniejszą wersję (nie skasowany): lista w §18 „Później: iOS”. React Native bez zmian.  
 **Rewizja 2026-12-20:** dokument uzgodniony ze stanem `develop` (f12c0010); co się zmieniło względem 2026-12-12: MFA i kontrola własności połączeń zrobione (§2.1, §3), kontrakt logowania (§2.1), unieważnienie sesji przy zmianie klucza JWT (BE-385, ADR-22), wymagania sekretów staging/prod (§11), nowe ryzyka (§9), graf i następny krok (§7, §15).  
 **Rewizja 2026-12-22 (wyniki spike'u W0 na jednym telefonie):** §19 (wyniki, decyzje właściciela, stan bramki), ADR-23 i ADR-24 (§4), uzupełnione ADR-17, ADR-20, ADR-22, ryzyka R36-01, R36-06, R36-09, R36-14 i nowe R36-16…R36-18 (§9), pytania Q-2, Q-16, Q-17 (§14), graf, fale i tabela ticketów (§7, §8, §17): nowe MOB-021…MOB-025, BE-399, BE-400, FE-208.  
 **Uzupełnienie 2026-12-22 (ocena SDK 1.9.0, decyzja właściciela):** SDK 1.9.x (dokładna wersja) + łatka zamiast 1.8.x (ADR-16, ADR-24, R36-16), `voice.unregister` sprawdzone (ADR-22), sygnał 480 (ADR-17, BE-400), natywna auto-akceptacja obowiązkowa (MOB-022, BE-360), nowe ryzyko R36-19 (R8 w buildzie release), §19.5.
+**Uzupełnienie 2026-12-24 (test na drugim telefonie, MOB-026 ✅):** §19.7 (wyniki Xiaomi Redmi Note 14 Pro+, tabela stan × telefon, tryby dzwonka, obserwacje), R36-01 (status mitygacji), decyzja właściciela GO dla W3; nowy MOB-027 (wskazówka o głośności dzwonka); aplikacja TwiML `cc-mobile-spike` usunięta.  
 
 ---
 
@@ -314,7 +315,7 @@ W `ci.yml` job `mobile` z filtrem ścieżek `mobile/**`: `npm ci`, lint, `tsc --
 
 ## 7. Graf zależności
 
-Zależności wynikają z pól „Zależy od” w ticketach (stan 2026-12-20). Bramką jest MOB-003 (go/no-go po W0; od 2026-12-23 zaliczona warunkowo — W1–W2 mogą ruszać, a start W3 wymaga dodatkowo MOB-026, testu na drugim telefonie); W5 i W6 są wzajemnie niezależne.
+Zależności wynikają z pól „Zależy od” w ticketach (stan 2026-12-20). Bramką jest MOB-003 (go/no-go po W0; od 2026-12-23 zaliczona warunkowo — W1–W2 mogły ruszać, a start W3 wymagał dodatkowo MOB-026, testu na drugim telefonie; **od 2026-12-24 MOB-026 ✅, bramka zaliczona w pełni, W3 może ruszać**); W5 i W6 są wzajemnie niezależne.
 
 ```
 Bez zależności od spike'u (start przygotowawczy 2026-12-20): BE-363, BE-370, BE-371
@@ -334,7 +335,7 @@ W0: MOB-001 + BE-348 ─► BE-349 ─► MOB-002 ─► MOB-003 (bramka go/no-g
 
 Nowe po spike'u W0 (2026-12-22): W2 BE-399 (po BE-356, BE-358) i BE-400 (po BE-356, BE-357) ─► FE-208 (po BE-400);
     W4 MOB-021 dzwonek (po MOB-004) ─► MOB-011 i MOB-022 (auto-akceptacja natywna) ─► MOB-013;
-    MOB-024 prywatność ekranu blokady (po MOB-004) ─► MOB-011; MOB-023 gotowość: DND/pełny ekran/bateria (po MOB-007, MOB-010);
+    MOB-024 prywatność ekranu blokady (po MOB-004) ─► MOB-011; MOB-023 gotowość: DND/pełny ekran/bateria (po MOB-007, MOB-010) ─► MOB-027 wskazówka o głośności dzwonka (po MOB-023) ─► MOB-014;
     MOB-025 utrata sieci w rozmowie (po MOB-012, MOB-007, BE-399); MOB-023 i MOB-025 ─► MOB-014
 
 W5: BE-364/367 (po DB-127) niezależnie od W4; BE-365/366 po BE-360 (W2) i BE-358;
@@ -364,7 +365,7 @@ Pierwsze wydanie = W0–W7 (przychodzące w tle są w nim obowiązkowo). Jeśli 
 
 | ID | Ryzyko | Wpływ | Mitygacja |
 |---|---|---|---|
-| R36-01 | Push nie dochodzi / opóźniony (Doze, tryby oszczędzania baterii producentów, „Wymuś zatrzymanie”) | krytyczny | spike; no-answer → re-kolejkowanie + `BREAK`; instrukcja dla agentów; metryka czasu do `ringing`. **Wynik W0 (S24):** czas do `ringing` 1,1–2,6 s także przy ubitym procesie i wymuszonym głębokim Doze; po „Wymuś zatrzymanie” telefon nie dzwoni i nie ma `ringing` (reguła ~5 s: BE-400, instrukcja: MOB-023, MOB-020). **Nie sprawdzone:** drugi telefon z agresywnym oszczędzaniem baterii, Samsung „uśpione aplikacje”, naturalny głęboki Doze — otwarte; **od 2026-12-23 w MOB-026 (warunek przed W3, bramka MOB-003 zaliczona warunkowo)**. Mitygacja po decyzji: backend (no-answer → re-kolejkowanie + `BREAK`, reguła ~5 s BE-400) nie zależy od telefonu i może powstawać; jeśli drugi telefon zawiedzie, poprawki w aplikacji / łatce / konfiguracji, a w razie braku niezawodnego dzwonienia w tle — decyzja produktowa o liście obsługiwanych urządzeń; ryzyko wciąż otwarte do MOB-026 |
+| R36-01 | Push nie dochodzi / opóźniony (Doze, tryby oszczędzania baterii producentów, „Wymuś zatrzymanie”) | krytyczny | spike; no-answer → re-kolejkowanie + `BREAK`; instrukcja dla agentów; metryka czasu do `ringing`. **Wynik W0 (S24):** czas do `ringing` 1,1–2,6 s także przy ubitym procesie i wymuszonym głębokim Doze; po „Wymuś zatrzymanie” telefon nie dzwoni i nie ma `ringing` (reguła ~5 s: BE-400, instrukcja: MOB-023, MOB-020). **Nie sprawdzone:** drugi telefon z agresywnym oszczędzaniem baterii, Samsung „uśpione aplikacje”, naturalny głęboki Doze — otwarte; **od 2026-12-23 w MOB-026 (warunek przed W3, bramka MOB-003 zaliczona warunkowo)**. Mitygacja po decyzji: backend (no-answer → re-kolejkowanie + `BREAK`, reguła ~5 s BE-400) nie zależy od telefonu i może powstawać; jeśli drugi telefon zawiedzie, poprawki w aplikacji / łatce / konfiguracji, a w razie braku niezawodnego dzwonienia w tle — decyzja produktowa o liście obsługiwanych urządzeń; ryzyko wciąż otwarte do MOB-026. **Status mitygacji po MOB-026 (2026-12-24, Xiaomi Redmi Note 14 Pro+, HyperOS 3.0, Android 16): sprawdzone** — telefon dzwoni (dzwonek + wibracja, pełny ekran) w pierwszym planie, w tle, na zablokowanym ekranie, po ubiciu procesu, przy wymuszonym głębokim Doze i w trybie ograniczonym HyperOS („Ogranicz aplikacje w tle”, Autostart wyłączony, domyślnie dla aplikacji z ADB; zimny start do ok. 6 s); nie dzwoni po „Wymuś zatrzymanie” (zgodnie z Androidem, BE-400). Decyzja właściciela: GO dla W3. **Ryzyko resztkowe (otwarte):** inni producenci niż Samsung i Xiaomi, naturalny głęboki Doze na odłączonym telefonie > 30 min (w teście tylko wymuszony `dumpsys deviceidle force-idle`), „Wymuś zatrzymanie” (instrukcja MOB-023 / MOB-020, wykrywanie BE-400), okno ~5 s „brak `ringing`” w BE-400 potwierdzone pomiarem na obu telefonach (`ringing` 1,0–2,6 s, §19.7) |
 | R36-02 | Zmiana w ścieżce głosowej psuje agentów web (mocno testowany adapter) | krytyczny | gałąź tylko dla `MOBILE`, flaga per tenant, testy regresji |
 | R36-03 | Własne konta Twilio tenantów bez poświadczeń lub z innym regionem | wysoki | provisioning automatyczny + status w panelu admina |
 | R36-04 | ~~Wygaśnięcie certyfikatu VoIP / klucza APNs~~ — odłożone z iOS (§18); dla Androida klucz FCM (service account) według założenia nie wygasa sam (do potwierdzenia w BE-348), rotacja = aktualizacja poświadczenia (BE-351) | — | — |
@@ -474,9 +475,9 @@ cd mobile && npm run lint && npx tsc --noEmit && npm test && npx expo-doctor   #
 Tickety W0–W7 są rozpisane (§17), zakres v1 = Android. Stan 2026-12-20 (uzupełnione 2026-12-23, pkt 2 i 4):
 
 1. **✅ Część przygotowawcza (2026-12-20):** BE-363, BE-370, BE-371 na `feature/epic36-mobile-prep`; nie zależą od spike'u ani od platformy.
-2. **W0 (spike, tylko Android) — zrobione na jednym telefonie 2026-12-22** (MOB-001, BE-348, BE-349, MOB-002; wyniki §19). **Następne: test na drugim telefonie innego producenta z agresywnym oszczędzaniem baterii** (powtórzyć próby dzwonienia wraz z łatką dzwonka na SDK 1.9.x i głębokim Doze; powtórzyć też tryby VIBRATE/SILENT i DND na 1.9.0), potem bramka MOB-003 (doprecyzowuje tickety W2 i W4: ADR-17/20/21/23/24). Właściciel nie ma obecnie drugiego telefonu. **Decyzja 2026-12-23:** bramka MOB-003 zaliczona warunkowo; test na drugim telefonie = MOB-026, warunek przed startem W3 (§19.6).
+2. **W0 (spike, tylko Android) — zrobione na jednym telefonie 2026-12-22** (MOB-001, BE-348, BE-349, MOB-002; wyniki §19). **Następne: test na drugim telefonie innego producenta z agresywnym oszczędzaniem baterii** (powtórzyć próby dzwonienia wraz z łatką dzwonka na SDK 1.9.x i głębokim Doze; powtórzyć też tryby VIBRATE/SILENT i DND na 1.9.0), potem bramka MOB-003 (doprecyzowuje tickety W2 i W4: ADR-17/20/21/23/24). **Decyzja 2026-12-23:** bramka MOB-003 zaliczona warunkowo; test na drugim telefonie = MOB-026, warunek przed startem W3 (§19.6). **Zrobione 2026-12-24:** MOB-026 ✅ na Xiaomi Redmi Note 14 Pro+ (§19.7), GO dla W3, bramka MOB-003 w pełni zaliczona.
 3. Równolegle właściciel odpowiada na Q-1 i składa wniosek o D-U-N-S (pkt 7 z §11), bo to najdłuższy czas oczekiwania w epiku.
-4. Reszta epica (W1+) po zakończeniu EPIC-35 i bramce MOB-003 (zaliczona warunkowo 2026-12-23: backend i baza W1–W2 mogą ruszać; aplikacja W3 dopiero po MOB-026).
+4. Reszta epica (W1+) po zakończeniu EPIC-35 i bramce MOB-003 (zaliczona warunkowo 2026-12-23: backend i baza W1–W2 mogą ruszać; aplikacja W3 dopiero po MOB-026; MOB-026 ✅ 2026-12-24, W3 może ruszać).
 
 ## 16. Źródła (dostęp 2026-12-12; wpisy Google z 2026-12-20)
 
@@ -500,11 +501,11 @@ DB/BE/FE w `TASKS-*.md`, aplikacja w `TASKS-MOBILE.md`.
 | Fala | Zawartość | Tickety |
 |---|---|---|
 | P0 | Pilne: egzekwowanie MFA (poza falami) — **zrobione 2026-12-16**; kontynuacja: BE-373, BE-375, FE-204, FE-205 ✅ | DB-124 ✅, BE-347 ✅, FE-200 ✅ |
-| W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 🔧 (warunkowo zaliczona 2026-12-23), MOB-026 ⬜ (test na drugim telefonie, warunek przed W3) |
+| W0 | Spike, bramka go/no-go | MOB-001 ✅, BE-348 ✅, BE-349 ✅, MOB-002 ✅ (S24, 2026-12-22), MOB-003 ✅ (zaliczona warunkowo 2026-12-23, w pełni 2026-12-24), MOB-026 ✅ (2026-12-24, test na drugim telefonie) |
 | W1 | Baza, urządzenia, sesja, kanał | DB-125, DB-126, BE-350, BE-351, BE-352, BE-353, BE-354 |
 | W2 | Telefonia mobilna (backend + web) | BE-355, BE-356, BE-357, BE-358, BE-359, BE-360, BE-361 ✅, BE-362, BE-399, BE-400, FE-201, FE-202, FE-208 |
 | W3 | Aplikacja: fundament | MOB-004, MOB-005, MOB-006, MOB-007, BE-363, MOB-008, MOB-009 |
-| W4 | Połączenia w aplikacji | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025 |
+| W4 | Połączenia w aplikacji | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | Akcje wychodzące | DB-127, BE-364, BE-365, BE-366, BE-367, MOB-015, MOB-016 |
 | W6 | SMS i e-mail | DB-128, BE-368, BE-369, BE-370 ✅, BE-391, FE-203, MOB-017 |
 | W7 | Stabilizacja i publikacja | BE-371, BE-372, MOB-018, MOB-019, MOB-020 |
@@ -565,9 +566,9 @@ Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repoz
 - **2026-12-23 (bramka MOB-003 warunkowo):** patrz §19.6.
 - **2026-12-22 („Nie przeszkadzać”):** respektować DND, bez uprawnienia do jego omijania; w aplikacji ostrzeżenie dla „dostępnego” agenta przy włączonym DND; brak odpowiedzi → kontakt do kolejki i agent `BREAK` (już w ADR-17; BE-357 uzupełnione o DND, „Wymuś zatrzymanie” i utratę sieci).
 
-### 19.3 Otwarte (od 2026-12-23: warunek przed startem W3 — MOB-026; nie blokują W1–W2)
+### 19.3 Otwarte (stan 2026-12-23; punkt 1 zamknięty 2026-12-24 w MOB-026, §19.7)
 
-1. **Drugi telefon innego producenta z agresywnym oszczędzaniem baterii** — brak (właściciel nie ma obecnie). Na nim powtórzyć: dzwonienie w każdym stanie, dzwonek z łatką (ADR-24), naturalny głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje”. ~~Bramka MOB-003 nie może być zamknięta bez tego~~ — **zmienione 2026-12-23 (§19.6):** bramka zaliczona warunkowo, test = MOB-026, obowiązkowy przed W3.
+1. ~~**Drugi telefon innego producenta z agresywnym oszczędzaniem baterii** — brak (właściciel nie ma obecnie).~~ **Zamknięte 2026-12-24 (MOB-026, §19.7).** Na nim powtórzyć: dzwonienie w każdym stanie, dzwonek z łatką (ADR-24), naturalny głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje”. ~~Bramka MOB-003 nie może być zamknięta bez tego~~ — **zmienione 2026-12-23 (§19.6):** bramka zaliczona warunkowo, test = MOB-026, obowiązkowy przed W3.
 2. ~~`voice.unregister` bez świeżego tokenu~~ — sprawdzone 2026-12-22 (§19.5, ADR-22); zamknięte.
 3. ~~Ocena SDK 1.9.0~~ — zrobiona 2026-12-22, decyzja: 1.9.x + łatka (ADR-16, §19.5); zamknięte.
 
@@ -586,7 +587,7 @@ Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repoz
 
 ### 19.4 Zasoby Twilio po spike'u (nota operacyjna, nie ticket)
 
-- Aplikacja TwiML `cc-mobile-spike` została założona tylko na potrzeby spike'u (alternatywa `voice.connect()`, niepotrzebna wg MOB-002 Q1) — **usunąć po zakończeniu W0** (od 2026-12-23: w MOB-026, razem z testem na drugim telefonie).
+- Aplikacja TwiML `cc-mobile-spike` została założona tylko na potrzeby spike'u (alternatywa `voice.connect()`, niepotrzebna wg MOB-002 Q1) — **usunąć po zakończeniu W0** (od 2026-12-23: w MOB-026, razem z testem na drugim telefonie). **Usunięta 2026-12-24** z konta deweloperskiego.
 - Push Credential FCM i klucz API na koncie deweloperskim zostają (potrzebne do dalszych prób i do W1–W4).
 - Wyniki surowe (logi, tokeny FCM, SID-y połączeń i konta) nie trafiają do repozytorium (jest publiczne).
 
@@ -596,4 +597,45 @@ Spike jednorazowy (kod, wyniki i logi tylko lokalnie, poza repozytorium; w repoz
 - **Nowy warunek bramki:** test na drugim telefonie innego producenta z agresywnym oszczędzaniem baterii (SDK 1.9.x + łatka; dzwonienie w każdym stanie, Doze, pełny ekran, „uśpione aplikacje”, ponowne sprawdzenie VIBRATE/SILENT/DND) = **MOB-026**, który musi być ✅ **przed startem W3** (MOB-004 zależy od MOB-026). Razem z nim przesunięte: ponowny przegląd ticketów W2 i W4 po drugim telefonie oraz sprzątanie aplikacji TwiML `cc-mobile-spike`.
 - **Uzasadnienie:** backend i baza nie zależą od zachowania konkretnego telefonu; jeśli drugi telefon zawiedzie, poprawki mają dotyczyć aplikacji, łatki SDK lub konfiguracji, nie backendu. Właściciel nie ma obecnie drugiego telefonu, więc czekanie wstrzymałoby całą pracę serwerową bez korzyści.
 - **Ryzyko resztkowe:** jeśli drugi telefon nie potrafi niezawodnie dzwonić w tle, może się zmienić decyzja produktowa o obsługiwanych urządzeniach (lista wspieranych modeli / wymagane ustawienia baterii, instrukcja MOB-020); praca backendowa i bazodanowa pozostaje ważna. Ryzyko R36-01 pozostaje otwarte do MOB-026.
-- **Liczby:** MOB 25 → 26 (MOB-026), MOB-003 🔧; ✅ w MOB bez zmian (2/26). Następny wolny numer MOB: MOB-027.
+- **Liczby:** MOB 25 → 26 (MOB-026), MOB-003 🔧; ✅ w MOB bez zmian (2/26). Następny wolny numer MOB: MOB-027. **Aktualizacja 2026-12-24:** MOB-026 ✅ i MOB-003 ✅ (4/26 ✅), a z obserwacji MOB-026 nowy MOB-027 (4/27 ✅); następny wolny numer MOB: MOB-028.
+
+### 19.7 Test na drugim telefonie (MOB-026, 2026-12-24): Xiaomi Redmi Note 14 Pro+ 5G
+
+**Urządzenie i build:** Xiaomi Redmi Note 14 Pro+ 5G (24115RA8EG), HyperOS 3.0, Android 16 (API 36). Aplikacja: build spike'u `spike/mobile-voice-190`, czyli `@twilio/voice-react-native-sdk` 1.9.0 + łatka dzwonka (`SpikeRinger`, ADR-24), pakiet developerski, zainstalowana przez ADB. Na HyperOS instalacja przez USB wymaga w opcjach programisty „Instaluj przez USB” (konto Mi i karta SIM) oraz „Debugowanie USB (ustawienia zabezpieczeń)”. Połączenia tworzone przez REST Twilio na `client:<identity>`; telefon dostał osobną identity, bo S24 był nadal zarejestrowany na poprzedniej i przy wspólnej identity **dzwoniły oba telefony** (potwierdzenie ADR-18 i wymogu BE-355 / BE-358: dzwonimy wyłącznie na identity aktywnego urządzenia). Ustawienia domyślne po instalacji: Autostart wyłączony, oszczędzanie baterii „Oszczędzanie baterii (zalecane)”, uprawnienie pełnoekranowe przyznane. Test zrobił właściciel razem z agentem 09:30–09:57. Czasy liczone od utworzenia nogi do dzwonka / pełnego ekranu. Brak SID-ów, numerów, tokenów i numerów seryjnych (repozytorium jest publiczne).
+
+**Tabela stan × telefon (dzwonienie przychodzące, SDK 1.9.0 + łatka):**
+
+| Stan telefonu / aplikacji | Samsung Galaxy S24 (Android 17, 2026-12-22) | Xiaomi Redmi Note 14 Pro+ (HyperOS 3.0, Android 16, 2026-12-24) |
+|---|---|---|
+| Pierwszy plan | ✅ dzwonek + wibracja; `ringing` 1,1–2,6 s | ✅ pętla dzwonka + wibracja, ok. 2 s, audio dwukierunkowe |
+| Tło (Home) | ✅ | ✅ powiadomienie heads-up, ok. 1 s |
+| Zablokowany ekran | ✅ pełny ekran | ✅ pełny ekran, odebranie bez odblokowania, ok. 2 s |
+| Zamknięta przesunięciem z ostatnich (proces ubity, `stopped=false`) | ✅ zimny start z pusha | ✅ zimny start z pusha, pełny ekran, ok. 3 s |
+| Głęboki Doze wymuszony (`dumpsys deviceidle force-idle`, symulacja odłączenia baterii) | ✅ | ✅ zimny start, pełny ekran, ok. 3 s |
+| Tryb ograniczony HyperOS („Ogranicz aplikacje w tle”) + Autostart wyłączony (domyślnie dla aplikacji z ADB) + proces ubity, standby bucket 40 (rare) | nie dotyczy (inny producent) | ✅ zimny start, pełny ekran, ok. 6 s |
+| „Wymuś zatrzymanie” (`am force-stop`, `stopped=true`) | ❌ brak pusha i dzwonka (zgodnie z Androidem) | ❌ brak pusha i dzwonka (zgodnie z Androidem) |
+| Czas do Twilio `ringing` (od utworzenia nogi) | 1,1–2,6 s | 1,0–2,5 s (w tym tryb ograniczony z ubitym procesem 2,4 s); po „Wymuś zatrzymanie” brak, `no-answer` po ok. 20,7 s |
+| Naturalny głęboki Doze (telefon odłączony > 30 min) | częściowo (45 min lekki Doze) | **nie sprawdzone** (decyzja właściciela) |
+
+Dzwonek (pętla) i wibracja zatrzymywały się przy odebraniu, przy anulowaniu przez dzwoniącego i po limicie braku odpowiedzi, a powiadomienie znikało, za każdym razem. Dotknięcie powiadomienia lub pełnego ekranu nie zatrzymuje dzwonka (zgodnie z projektem ADR-24).
+
+**Tryby dzwonka (SDK 1.9.0 + łatka, Redmi):**
+
+| Tryb | Wynik |
+|---|---|
+| Normalny | dźwięk + wibracja |
+| Wibracje (`RINGER_MODE_VIBRATE`) | tylko wibracja |
+| HyperOS „Tryb cichy” z wyłączonymi „Wibracjami w trybie cichym” | system nadal zgłasza aplikacji `RINGER_MODE_VIBRATE`; łatka uruchomiła wibrację, ale HyperOS ją stłumił (właściciel: brak wibracji). **Bez zmian w łatce** |
+| „Nie przeszkadzać” (`zen_mode=1`) | aplikacja widzi `SILENT`; brak dźwięku i wibracji; pełny ekran nadal się pokazuje |
+
+**Obserwacje i skutki dla ticketów:**
+- (a) HyperOS odmawia przejściowego audio focusu aplikacji w tle i przy ubitym procesie (`requestAudioFocus` zwraca 0; na pierwszym planie 1): dzwonek gra, ale inna aplikacja (np. muzyka) nie jest wyciszana. → MOB-021 (wymóg 3).
+- (b) Dzwonek podąża za głośnością dzwonka systemu; telefon ustawiony na 1/15 był cichy. → nowy MOB-027 (wskazówka dla agenta).
+- (c) Po „Wymuś zatrzymanie” agent nie dostaje rozmów do ponownego otwarcia aplikacji (jak na S24). Pokrywają to MOB-023 (ostrzeżenie, instrukcja, komunikat po ponownym otwarciu), MOB-020 (instrukcja) i BE-400 (wykrywanie po stronie backendu); bez nowego ticketu.
+- (d) Jedna identity na dwóch urządzeniach = dzwonią oba. Potwierdza ADR-18; kryteria w BE-355, BE-356, BE-358 i MOB-014.
+- (e) Tryb ograniczony HyperOS dodaje ok. 3 s do czasu do pełnego ekranu na telefonie (zimny start do ok. 6 s), ale nie do `ringing`: Twilio `ringing` na Redmi 1,0–2,5 s we wszystkich osiągalnych stanach (pierwszy plan 1,6 s, tło 1,4, zablokowany 1,0, ubity 2,5, Doze 1,8, tryb ograniczony z żywym procesem 1,7, z ubitym 2,4, VIBRATE 1,1/1,7, cichy 1,7, DND 1,8; pomiar odpytywaniem statusu REST co 0,4 s). Okno „brak `ringing`” ok. 5 s (ADR-17, BE-400) potwierdzone na obu telefonach (S24 1,1–2,6 s), zostaje 5 s. Po „Wymuś zatrzymanie” brak `ringing`, `no-answer` po ok. 20,7 s (SIP 487).
+- Domyślne ustawienia aplikacji z ADB na HyperOS (Autostart wyłączony, oszczędzanie baterii zalecane) nie uniemożliwiły dzwonienia → instrukcja dla Xiaomi (MOB-023, MOB-020) opisuje je jako zalecane, nie jako warunek.
+
+**Decyzja właściciela 2026-12-24:** **GO dla W3** (aplikacja mobilna); MOB-026 ✅, bramka MOB-003 zaliczona w pełni. Lista obsługiwanych urządzeń bez zmian. Sprzątanie: aplikacja TwiML `cc-mobile-spike` usunięta z konta deweloperskiego (Push Credential i klucz API dla developmentu zostają).
+
+**Ryzyko resztkowe (R36-01):** inni producenci niż Samsung i Xiaomi (np. Huawei, OnePlus, Oppo — nie testowane), naturalny Doze > 30 min na odłączonym telefonie (nie zrobiono), „Wymuś zatrzymanie” (ograniczenie platformy, łagodzone instrukcją i BE-400). Pełna macierz urządzeń na produkcyjnej aplikacji: MOB-014 i MOB-019.

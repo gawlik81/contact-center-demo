@@ -5,6 +5,7 @@
 **Zakres v1: tylko Android** (decyzja właściciela 2026-12-20); iOS odłożony — `EPIC-36-PLAN.md` §18. Tickety zawężone do Androida: MOB-001, 002, 003, 005, 010, 011, 013, 014, 018, 019, 020. Żaden ticket aplikacji nie został odłożony w całości.  
 **2026-12-22:** spike W0 zrobiony na jednym telefonie (Samsung Galaxy S24, Android 17): MOB-001 i MOB-002 ✅; bramka MOB-003 otwarta (drugi telefon). Z wniosków spike'u nowe tickety MOB-021…MOB-025 (wyniki i decyzje: `EPIC-36-PLAN.md` §19, ADR-23, ADR-24).  
 **2026-12-23:** właściciel zaliczył bramkę MOB-003 **warunkowo** (status 🔧): prace backendowe i bazodanowe (W1–W2) mogą ruszać, a test na drugim telefonie przeniesiono do nowego ticketu MOB-026, który musi być ✅ **przed startem W3** (MOB-004 i dalsze). Uzasadnienie i ryzyko resztkowe: `EPIC-36-PLAN.md` §19.6.  
+**2026-12-24:** MOB-026 ✅ (test na Xiaomi Redmi Note 14 Pro+ 5G, HyperOS 3.0, Android 16: telefon dzwoni we wszystkich stanach poza „Wymuś zatrzymanie”, zgodnie z Androidem); właściciel zdecydował **GO dla W3**; bramka MOB-003 ✅ w pełni zaliczona; MOB-004 odblokowany. Wyniki: `EPIC-36-PLAN.md` §19.7. Z obserwacji nowy ticket MOB-027 (wskazówka o głośności dzwonka) oraz dopiski w MOB-011, MOB-014, MOB-021, MOB-022, MOB-023, MOB-025 i w BE-355, BE-356, BE-358, BE-400.  
 **Plan:** `EPIC-36-PLAN.md` · **Architektura:** `ARCHITECTURE.md` §12 · **PRD:** §5.7  
 **Start realizacji:** reszta epica po zakończeniu EPIC-35 (decyzja właściciela 2026-12-12). **2026-12-20:** właściciel zezwolił na start części przygotowawczej: BE-363, BE-370, BE-371 (✅ na `feature/epic36-mobile-prep`; od nich zależą MOB-008, MOB-017 i MOB-018). Stan ticketów zgodny z `develop` f12c0010; MFA (DB-124, BE-347, FE-200) i BE-361 są zrobione.
 
@@ -18,16 +19,16 @@
 
 | Fala | Tickety |
 |---|---|
-| W0 | MOB-001, MOB-002, MOB-003 (warunkowo zaliczona 2026-12-23), MOB-026 (warunek przed W3) |
+| W0 | MOB-001, MOB-002, MOB-003 (✅ 2026-12-24; warunkowo od 2026-12-23), MOB-026 (✅ 2026-12-24) |
 | W1 | — |
 | W2 | — |
 | W3 | MOB-004, MOB-005, MOB-006, MOB-007, MOB-008, MOB-009 |
-| W4 | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025 |
+| W4 | MOB-010, MOB-011, MOB-012, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025, MOB-027 |
 | W5 | MOB-015, MOB-016 |
 | W6 | MOB-017 |
 | W7 | MOB-018, MOB-019, MOB-020 |
 
-**Ukończone 2/26** (MOB-001, MOB-002 ✅ 2026-12-22); MOB-003 🔧 warunkowo zaliczona 2026-12-23 (nie liczona jako ✅, dopóki MOB-026 nie jest ✅); MOB-026 ⬜ (warunek przed W3)
+**Ukończone 4/27** (MOB-001, MOB-002 ✅ 2026-12-22; MOB-003, MOB-026 ✅ 2026-12-24); pozostałe 23 ⬜ (w tym nowy MOB-027)
 
 ## EPIC-36 – Mobilna aplikacja agenta
 
@@ -37,7 +38,7 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** brak
-**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; Samsung Galaxy S24, Android 17); **otwarte tylko:** drugi telefon innego producenta (od 2026-12-23 w MOB-026, warunek przed W3; bramka MOB-003 zaliczona warunkowo); `voice.unregister` sprawdzone 2026-12-22
+**Status:** ✅ Zrealizowane (2026-12-22 na Samsung Galaxy S24, Android 17; drugi telefon — Xiaomi Redmi Note 14 Pro+ 5G, HyperOS 3.0, Android 16 — 2026-12-24 w MOB-026); `voice.unregister` sprawdzone 2026-12-22
 **Blokuje:** BE-349, MOB-002
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -49,7 +50,7 @@
 
 **Kryteria akceptacji:**
 - [x] Dev build działa na telefonie z aktualnym Androidem (S24, Android 17, API 37) — wersje zapisane: Expo 57 / RN 0.86 / SDK Twilio 1.8.2, build debug bez `expo-dev-client`
-- [ ] **Otwarte:** dev build działa także na telefonie innego producenta z agresywnym oszczędzaniem baterii (właściciel nie ma obecnie drugiego telefonu)
+- [x] Dev build działa także na telefonie innego producenta z agresywnym oszczędzaniem baterii (2026-12-24, MOB-026: Xiaomi Redmi Note 14 Pro+ 5G, HyperOS 3.0, Android 16, build `spike/mobile-voice-190` na SDK 1.9.0 + łatka; instalacja przez ADB wymaga na HyperOS opcji „Instaluj przez USB”, konta Mi i karty SIM oraz „Debugowanie USB (ustawienia zabezpieczeń)”)
 - [x] `voice.register()` z poświadczeniem FCM kończy się sukcesem (S24); rozmowa testowa ma dwukierunkowe audio (po odebraniu: sygnał w obu kierunkach, mikrofon sprawdzony poziomem sygnału)
 - [x] Notatka: wersje Expo/RN/SDK, kroki budowania z Linuksa, uprawnienia (mikrofon, powiadomienia, pełny ekran), napotkane ograniczenia — dostarczone lokalnie, poza repozytorium (wnioski: `EPIC-36-PLAN.md` §19); w szczególności blokada dzwonka SDK i jej łatka (ADR-24)
 - [x] Sprawdzone, czy `voice.unregister` działa bez świeżego tokenu Voice (MOB-006, pkt 6) — 2026-12-22: z wygasłym tokenem SDK zgłasza sukces, ale powiązanie pusha zostaje (telefon dzwonił); ze świeżym tokenem działa (brak `ringing`, natychmiastowe `no-answer`, SIP 480). Skutki: MOB-010, ADR-22
@@ -66,7 +67,7 @@
 **Priorytet:** Must Have
 **Złożoność:** M
 **Zależy od:** MOB-001, BE-349
-**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; S24, Android 17); wyniki w `EPIC-36-PLAN.md` §19; **otwarte:** zachowanie na drugim telefonie (pytanie 4, tabela stan × telefon) — od 2026-12-23 warunek przed W3 (MOB-026; bramka MOB-003 zaliczona warunkowo)
+**Status:** ✅ Zrealizowane na jednym telefonie (2026-12-22; S24, Android 17); wyniki w `EPIC-36-PLAN.md` §19; drugi telefon (pytanie 4, tabela stan × telefon) sprawdzony 2026-12-24 w MOB-026 (`EPIC-36-PLAN.md` §19.7)
 **Blokuje:** MOB-003
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -92,7 +93,7 @@
 **Priorytet:** Must Have
 **Złożoność:** S
 **Zależy od:** BE-348, BE-349, MOB-002
-**Status:** 🔧 Warunkowo zaliczona 2026-12-23 (decyzja właściciela; założony 2026-12-12). Status 🔧 (legenda `PROGRESS.md`: „w trakcie / wymaga poprawek”) wybrany celowo zamiast ✅: bramka jest przekroczona dla backendu i bazy, ale nie jest w pełni zamknięta i nie wchodzi do liczników ✅, dopóki warunek (MOB-026) nie jest spełniony. Tickety zależne od MOB-003 uznają ją za zaliczoną (`MOB-003 ✅ (warunkowo, 2026-12-23)`) — z wyjątkiem startu W3, który wymaga dodatkowo MOB-026
+**Status:** ✅ Zaliczona w pełni 2026-12-24 (po MOB-026 ✅ i decyzji właściciela „GO dla W3”; wcześniej, 2026-12-23, zaliczona warunkowo ze statusem 🔧: backend i baza W1–W2 mogły ruszać, a start W3 wymagał dodatkowo MOB-026). Tickety zależne od MOB-003 mają w polu „Zależy od” zapis „MOB-003 ✅ (warunkowo, 2026-12-23)” — to zapis historyczny, od 2026-12-24 bramka jest zaliczona bez warunku
 **Blokuje:** DB-125, DB-126, BE-356, MOB-004, MOB-011, DB-127, DB-128
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0
@@ -101,13 +102,13 @@
 **Opis:** Podsumowanie W0 (tylko Android): potwierdzenie lub zmiana ADR-17, ADR-20, ADR-21; korekta ticketów W2 i W4 (§15 planu zakłada ich doprecyzowanie po spike'u). Bramka go/no-go wymaga dowodu, że telefon dzwoni przy zamkniętej aplikacji i zablokowanym ekranie na aktualnym Androidzie **oraz** na telefonie producenta z agresywnym oszczędzaniem baterii (także po Doze), z wynikiem pełnoekranowego powiadomienia (R36-14). Wynik ADR-20 po przeglądzie z MOB-002. Zmiana zakresu na iOS = osobny plan (§18). Kod spike'ów nie przechodzi do produkcji.
 
 **Kryteria akceptacji:**
-- [x] Wyniki spike'u na S24 wpisane do `EPIC-36-PLAN.md` (§19, ADR-23, ADR-24) i `ARCHITECTURE.md` §12 (2026-12-22); po teście na drugim telefonie uzupełnić
-- [ ] **(PRZENIESIONE do MOB-026, warunek przed W3 — decyzja właściciela 2026-12-23)** Test na drugim telefonie (innego producenta, agresywne oszczędzanie baterii), z SDK 1.9.x + łatką: powtórzone próby dzwonienia (pierwszy plan, tło, zablokowany ekran, ubity proces), dzwonek z łatką (ADR-24: dźwięk, wibracja, zatrzymanie przy odebraniu/anulowaniu), głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje” producenta; **ponownie sprawdzić tryby dzwonka VIBRATE/SILENT i „Nie przeszkadzać” (R7)** — na S24 testowane na 1.8.2 (ta sama klasa dzwonka), nie powtórzone na 1.9.0; wynik w tabeli stan × telefon
+- [x] Wyniki spike'u na S24 wpisane do `EPIC-36-PLAN.md` (§19, ADR-23, ADR-24) i `ARCHITECTURE.md` §12 (2026-12-22); wyniki z drugiego telefonu uzupełnione 2026-12-24 (`EPIC-36-PLAN.md` §19.7, `ARCHITECTURE.md` §12)
+- [x] **(PRZENIESIONE do MOB-026, zrobione 2026-12-24 — wyniki w `EPIC-36-PLAN.md` §19.7)** Test na drugim telefonie (innego producenta, agresywne oszczędzanie baterii), z SDK 1.9.x + łatką: powtórzone próby dzwonienia (pierwszy plan, tło, zablokowany ekran, ubity proces), dzwonek z łatką (ADR-24: dźwięk, wibracja, zatrzymanie przy odebraniu/anulowaniu), głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje” producenta; **ponownie sprawdzić tryby dzwonka VIBRATE/SILENT i „Nie przeszkadzać” (R7)** — na S24 testowane na 1.8.2 (ta sama klasa dzwonka), nie powtórzone na 1.9.0; wynik w tabeli stan × telefon
 - [x] `voice.unregister` bez świeżego tokenu sprawdzone (2026-12-22): z wygasłym tokenem nie działa (sukces w SDK, push zostaje), ze świeżym działa; skutki w ADR-22 i MOB-010
 - [x] Ocena SDK 1.9.0 i decyzja (właściciel, 2026-12-22): **SDK 1.9.x (dokładna wersja) + natywna łatka**; łatka dzwonka (ADR-24, R36-16) sprawdzona na 1.9.0 na S24 (`EPIC-36-PLAN.md` §19.5, ADR-16)
-- [x] Tickety W2 i W4 przejrzane i poprawione po spike'u na S24 (ponowny przegląd po drugim telefonie — w MOB-026) (po spike'u na S24 dopisane BE-399, BE-400, FE-208, MOB-021…MOB-025 oraz zmiany BE-356, BE-357, BE-358, MOB-011, MOB-013, MOB-014, MOB-020; po drugim telefonie przejrzeć ponownie)
+- [x] Tickety W2 i W4 przejrzane i poprawione po spike'u na S24 (ponowny przegląd po drugim telefonie zrobiony 2026-12-24 w MOB-026) (po spike'u na S24 dopisane BE-399, BE-400, FE-208, MOB-021…MOB-025 oraz zmiany BE-356, BE-357, BE-358, MOB-011, MOB-013, MOB-014, MOB-020; po drugim telefonie przejrzeć ponownie)
 - [x] Zapisana decyzja właściciela: kierunkowe R36-09 (2026-12-21), DND (2026-12-22) oraz **warunkowe zaliczenie bramki (2026-12-23)** — `EPIC-36-PLAN.md` §19.6
-- [ ] **(PRZENIESIONE do MOB-026)** Sprzątanie: usunięta aplikacja TwiML `cc-mobile-spike` z konta deweloperskiego (założona tylko na spike; Push Credential i klucz API dla developmentu zostają)
+- [x] **(PRZENIESIONE do MOB-026, zrobione 2026-12-24)** Sprzątanie: usunięta aplikacja TwiML `cc-mobile-spike` z konta deweloperskiego (założona tylko na spike; Push Credential i klucz API dla developmentu zostają)
 
 **Testy:** Nie dotyczy (dokumentacja).
 
@@ -120,8 +121,8 @@
 **Typ:** Feature
 **Priorytet:** Must Have
 **Złożoność:** M
-**Zależy od:** MOB-003 (warunkowo zaliczona 2026-12-23), MOB-026 (test na drugim telefonie — warunek przed startem W3)
-**Status:** ⬜ Do zrobienia (założony 2026-12-12; start dopiero po MOB-026 ✅)
+**Zależy od:** MOB-003 ✅ (2026-12-24), MOB-026 ✅ (2026-12-24)
+**Status:** ⬜ Do zrobienia (założony 2026-12-12; od 2026-12-24 odblokowany: bramka MOB-003 i MOB-026 ✅, decyzja właściciela „GO dla W3”)
 **Blokuje:** MOB-005, MOB-006, MOB-021, MOB-024
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W3
@@ -328,11 +329,14 @@
 **Założenie do potwierdzenia (§14 pyt. 4):** na ekranie blokady kolejka i zamaskowany numer.
 
 **Kryteria akceptacji:**
-- [ ] Dzwoni i daje dwukierunkowe audio w każdym stanie aplikacji na Androidzie (obie klasy telefonów z W0)
+- [ ] Dzwoni i daje dwukierunkowe audio w każdym stanie aplikacji na Androidzie (obie klasy telefonów z W0: S24 i Xiaomi Redmi Note 14 Pro+ z HyperOS; stany ze spike'u: pierwszy plan, tło, zablokowany ekran, ubity proces, głęboki Doze, tryb ograniczony HyperOS — `EPIC-36-PLAN.md` §19.7)
 - [ ] Odrzucenie i brak odpowiedzi → agent widzi status `BREAK` z wyjaśnieniem
 - [ ] Rozłączenie klienta natychmiast kończy dzwonienie
 - [ ] Na ekranie blokady brak imienia i nazwiska klienta
 - [ ] Dzwonek, wibracja i ich zatrzymanie działają w każdym stanie aplikacji (MOB-021); nad blokadą widoczny tylko ekran rozmowy (MOB-024)
+- [ ] Pełnoekranowe powiadomienie na zablokowanym telefonie pozwala odebrać bez odblokowania (S24 i Redmi); czas od utworzenia nogi do pełnego ekranu w spike'u: do ok. 3 s, w trybie ograniczonym HyperOS (zabijany proces, „Ogranicz aplikacje w tle”, Autostart wyłączony) ok. 6 s — mieści się w czasie dzwonienia, ale ma zapas tylko przy rozsądnym limicie no-answer (BE-400)
+
+**Uwaga z MOB-026 (2026-12-24):** na HyperOS aplikacja zainstalowana z ADB ma domyślnie Autostart wyłączony i „Oszczędzanie baterii (zalecane)”, a mimo to push i zimny start działają (także w trybie „Ogranicz aplikacje w tle”); uprawnienie pełnoekranowe było domyślnie przyznane. „Wymuś zatrzymanie” nadal nie dzwoni (zgodnie z Androidem; MOB-023, BE-400).
 
 **Testy:** Jest: maszyna stanów połączenia; ręcznie na urządzeniach.
 
@@ -384,6 +388,7 @@
 - [ ] Jedno dotknięcie = jedno połączenie (także przy powtórzeniu po błędzie sieci)
 - [ ] Klient po odebraniu słyszy agenta bez ciszy
 - [ ] Po zakończeniu otwiera się dyspozycja
+- [ ] Połączenie wychodzące (auto-akceptacja `intent=outbound`) sprawdzone także na telefonie z HyperOS (Redmi): w MOB-026 nie testowano ścieżki wychodzącej, tylko przychodzące; tryb ograniczony i zimny start sprawdzić razem z MOB-022
 
 **Testy:** Jest; ręcznie na urządzeniach.
 
@@ -409,6 +414,8 @@
 - [ ] Wypełniona macierz z wynikami i wersjami systemów
 - [ ] Każda porażka ma ticket lub udokumentowane ograniczenie
 - [ ] Równoległe web + mobile: dzwoni tylko aktywny kanał
+- [ ] Dwa telefony zarejestrowane na jednym koncie agenta: dzwoni wyłącznie urządzenie aktywne (osobna identity per urządzenie, ADR-18; w MOB-026 dwa telefony na jednej identity dzwoniły oba — to potwierdza wymóg routingu w BE-355 / BE-358)
+- [ ] Wiersze z MOB-026 (S24 i Redmi: pierwszy plan, tło, zablokowany ekran, ubity proces, głęboki Doze wymuszony `dumpsys deviceidle force-idle`, tryb ograniczony HyperOS, „Wymuś zatrzymanie”) powtórzone na produkcyjnej aplikacji; **jeszcze nie sprawdzone:** naturalny głęboki Doze na odłączonym telefonie > 30 min (w MOB-026 tylko Doze wymuszony), inni producenci niż Samsung i Xiaomi
 
 **Testy:** Ręczne.
 
@@ -592,10 +599,11 @@
 
 **Opis:** SDK Twilio Voice (1.8.2, potwierdzone na 1.9.0; produkcja: 1.9.x) na Androidzie nie ma użytecznego dzwonka (blokada ze spike'u W0: kanał powiadomienia z dźwiękiem `silent`; właściwy dzwonek to `SoundPool` z `USAGE_VOICE_COMMUNICATION` po `AudioSwitch.activate()`, czyli w słuchawce, zatrzymywany przez pełnoekranową intencję — właściciel słyszał „jeden sygnał”). Produkcyjna wersja sprawdzonej łatki (`patch-package`, plik w `mobile/patches/`, nakładany w `postinstall`; spike: klasa `SpikeRinger`): domyślny dzwonek telefonu (`RingtoneManager`, na końcu dzwonek z zasobów SDK) przez `MediaPlayer` z `USAGE_NOTIFICATION_RINGTONE` w pętli + powtarzana wibracja (`VibrationAttributes.USAGE_RINGTONE`), zgodnie z trybem dzwonka (normalny = dźwięk + wibracja, wibracje = tylko wibracja, cichy = nic), **bez** omijania „Nie przeszkadzać”; `AudioSwitch.activate()` przeniesione z `incomingCall` do akceptacji (`deactivate()` nie wywoływane przy odrzuceniu/anulowaniu, gdy nic nie aktywowano); dzwonek nie jest zatrzymywany przez ścieżkę pełnoekranową ani dotknięcie powiadomienia; zatrzymanie przy odebraniu (JS, powiadomienie, brak zgody na mikrofon), odrzuceniu, anulowaniu / braku odpowiedzi, `onConnected` / `onConnectFailure` / `onDisconnected`, zdjęciu powiadomienia, `VoiceService.onDestroy`; drugie zaproszenie najpierw wycisza poprzednie; bezpiecznik 120 s. Dzwonek musi być natywny: przy ubitej aplikacji JS nie startuje.
 
-**Wymagania ponad spike:** (1) nie uruchamiać dzwonka dla zaproszeń z `customParameters.intent=outbound` (spike R6: jedna wibracja przy każdym auto-akceptowanym wychodzącym; parametr czytany natywnie w `VoiceService.incomingCall`) — wspólnie z MOB-022; (2) przycisk głośności / zasilania wycisza dzwonek; (3) audio focus: Android 15+/17 („AudioHardening”) odmawia focusu aplikacji w tle (żądanie zwraca 0), ale odtwarzanie działa — brak focusu nie jest błędem; (4) SDK przypięte do sprawdzonej wersji, test dzwonka po każdej aktualizacji SDK (R36-16), opis łatki i procedury aktualizacji w README `mobile/`, rozważyć zgłoszenie problemu / PR do Twilio; (5) nie opierać logiki na zdarzeniu `notificationTapped` (bywa emitowane bez dotknięcia). Wersja SDK: **1.9.x, dokładna, przypięta** (decyzja właściciela 2026-12-22, ADR-16); port łatki na 1.9.0 sprawdzony na S24 (zmiany tylko w `VoiceApplicationProxy`); kod 1.9.0 do uwzględnienia w łatce: ścieżka pełnoekranowa przez aktywność pośredniczącą, `notificationTapped` tylko po uwidocznieniu aplikacji.
+**Wymagania ponad spike:** (1) nie uruchamiać dzwonka dla zaproszeń z `customParameters.intent=outbound` (spike R6: jedna wibracja przy każdym auto-akceptowanym wychodzącym; parametr czytany natywnie w `VoiceService.incomingCall`) — wspólnie z MOB-022; (2) przycisk głośności / zasilania wycisza dzwonek; (3) audio focus: Android 15+/17 („AudioHardening”) odmawia focusu aplikacji w tle (żądanie zwraca 0), ale odtwarzanie działa — brak focusu nie jest błędem; **potwierdzone na HyperOS (Redmi, Android 16, MOB-026):** `requestAudioFocus` zwraca 1 na pierwszym planie, a 0 w tle i przy ubitym procesie — dzwonek gra, ale inna aplikacja (muzyka) nie jest wyciszana; nie traktować tego jako błędu i nie obiecywać agentowi wyciszenia innych dźwięków; (4) SDK przypięte do sprawdzonej wersji, test dzwonka po każdej aktualizacji SDK (R36-16), opis łatki i procedury aktualizacji w README `mobile/`, rozważyć zgłoszenie problemu / PR do Twilio; (5) nie opierać logiki na zdarzeniu `notificationTapped` (bywa emitowane bez dotknięcia). Wersja SDK: **1.9.x, dokładna, przypięta** (decyzja właściciela 2026-12-22, ADR-16); port łatki na 1.9.0 sprawdzony na S24 (zmiany tylko w `VoiceApplicationProxy`); kod 1.9.0 do uwzględnienia w łatce: ścieżka pełnoekranowa przez aktywność pośredniczącą, `notificationTapped` tylko po uwidocznieniu aplikacji.
 
 **Kryteria akceptacji:**
-- [ ] Telefon dzwoni (domyślny dzwonek, w pętli) i wibruje w stanach: aplikacja w tle, zablokowany ekran, ubity proces (nie „Wymuś zatrzymanie”); sprawdzone na słuch na S24 i telefonie drugiej klasy z bramki MOB-003
+- [ ] Telefon dzwoni (domyślny dzwonek, w pętli) i wibruje w stanach: aplikacja w tle, zablokowany ekran, ubity proces (nie „Wymuś zatrzymanie”); sprawdzone na słuch na S24 i telefonie drugiej klasy z bramki MOB-003 (Redmi / HyperOS: wynik ze spike'u w `EPIC-36-PLAN.md` §19.7 — powtórzyć na produkcyjnej łatce)
+- [ ] Dzwonek podąża za głośnością dzwonka systemu (na Redmi ustawioną na 1/15 był cichy — to nie błąd łatki; wskazówka dla agenta: MOB-027) oraz za trybem dzwonka na HyperOS: „Tryb cichy” z wyłączonymi „Wibracjami w trybie cichym” system zgłasza aplikacji jako `RINGER_MODE_VIBRATE`, łatka uruchamia wibrację, a HyperOS ją tłumi — zachowanie systemu, bez zmian w łatce
 - [ ] Tryb dzwonka (normalny / wibracje / cichy) zmienia zachowanie; „Nie przeszkadzać” nie jest omijane (R36-17)
 - [ ] Dzwonek cichnie po odebraniu, odrzuceniu, anulowaniu, braku odpowiedzi, błędzie połączenia, po naciśnięciu przycisku głośności/zasilania i po 120 s; po odebraniu jest dwukierunkowe audio (głos w słuchawce / zgodnie z trasą audio)
 - [ ] Zaproszenie `intent=outbound` nie wywołuje ani dźwięku, ani wibracji
@@ -629,6 +637,7 @@
 - [ ] Zaproszenie odebrane w tle nie zostaje „zawieszone”: jest zaakceptowane albo jednoznacznie odrzucone, a backend dostaje spójny callback nogi agenta
 - [ ] Brak podwójnego `accept()` (test zdarzenie + `getCallInvites()` w jednym wyścigu)
 - [ ] Zaproszenie bez `intent=outbound` nie jest auto-akceptowane
+- [ ] Natywna auto-akceptacja sprawdzona także na Redmi (HyperOS): ubity proces i tryb ograniczony („Ogranicz aplikacje w tle”, Autostart wyłączony), gdzie zimny start od pusha trwał do ok. 6 s (MOB-026 testował tylko ścieżkę przychodzącą)
 
 **Testy:** Jest (logika po stronie JS: mock SDK); ręcznie na urządzeniach (pierwszy plan, tło, zimny start).
 
@@ -648,7 +657,7 @@
 **Fala:** W4
 **Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`clarify`, `harden`)
 
-**Opis:** Aplikacja sprawdza i pokazuje agentowi, że telefon może nie zadzwonić (wnioski spike'u W0, R36-14, R36-17, R36-18): (1) **„Nie przeszkadzać”** (decyzja właściciela 2026-12-22): respektujemy DND, nie prosimy o uprawnienie do jego omijania; gdy agent jest „dostępny” (lub próbuje być) przy włączonym DND, wyraźne ostrzeżenie z prowadzeniem do ustawień; odczyt stanu DND/trybu dzwonka (`NotificationManager.getCurrentInterruptionFilter()`, tryb dzwonka); z DND agent nie dostaje dźwięku, wibracji ani włączenia ekranu, mimo że Twilio zgłasza `ringing`. (2) **Uprawnienie pełnoekranowe (Android 14+):** `NotificationManager.canUseFullScreenIntent()` przy starcie i po wznowieniu; przy odmowie pojawia się tylko mała plakietka bez przycisków i odebranie wymaga odblokowania (w spike'u ok. 18 s) — ostrzeżenie i przycisk do odpowiedniego ustawienia systemowego. (3) **Oszczędzanie baterii producenta** i **„Wymuś zatrzymanie”**: instrukcja przy pierwszym uruchomieniu; po „Wymuś zatrzymanie” telefon nie dzwoni do ponownego otwarcia aplikacji (rejestracja zostaje ważna), czego aplikacja nie wykryje — wykrywa to backend (BE-400); aplikacja po ponownym otwarciu odświeża stan i pokazuje, że była nieosiągalna, jeśli backend to zgłosi. Teksty `pl/en/de/uk`; ten sam komplet ostrzeżeń w instrukcji z MOB-020.
+**Opis:** Aplikacja sprawdza i pokazuje agentowi, że telefon może nie zadzwonić (wnioski spike'u W0, R36-14, R36-17, R36-18): (1) **„Nie przeszkadzać”** (decyzja właściciela 2026-12-22): respektujemy DND, nie prosimy o uprawnienie do jego omijania; gdy agent jest „dostępny” (lub próbuje być) przy włączonym DND, wyraźne ostrzeżenie z prowadzeniem do ustawień; odczyt stanu DND/trybu dzwonka (`NotificationManager.getCurrentInterruptionFilter()`, tryb dzwonka); z DND agent nie dostaje dźwięku, wibracji ani włączenia ekranu, mimo że Twilio zgłasza `ringing`. (2) **Uprawnienie pełnoekranowe (Android 14+):** `NotificationManager.canUseFullScreenIntent()` przy starcie i po wznowieniu; przy odmowie pojawia się tylko mała plakietka bez przycisków i odebranie wymaga odblokowania (w spike'u ok. 18 s) — ostrzeżenie i przycisk do odpowiedniego ustawienia systemowego. (3) **Oszczędzanie baterii producenta** i **„Wymuś zatrzymanie”**: instrukcja przy pierwszym uruchomieniu; po „Wymuś zatrzymanie” telefon nie dzwoni do ponownego otwarcia aplikacji (rejestracja zostaje ważna), czego aplikacja nie wykryje — wykrywa to backend (BE-400); aplikacja po ponownym otwarciu odświeża stan i pokazuje, że była nieosiągalna, jeśli backend to zgłosi. Teksty `pl/en/de/uk`; ten sam komplet ostrzeżeń w instrukcji z MOB-020. **Po MOB-026 (HyperOS, 2026-12-24):** instrukcja dla Xiaomi / HyperOS: aplikacja po instalacji ma domyślnie Autostart wyłączony i „Oszczędzanie baterii (zalecane)”, a mimo to dzwoni także w trybie „Ogranicz aplikacje w tle” (do ok. 3 s dłuższy start), więc te ustawienia są zalecane, nie warunkiem; jedyny stan, w którym telefon na pewno nie dzwoni, to „Wymuś zatrzymanie” (do ponownego otwarcia aplikacji). Ostrzeżenie o „Wymuś zatrzymanie” i komunikat po ponownym otwarciu już tu są (ta sama obsługa po stronie backendu: BE-400). Wskazówkę o głośności dzwonka robi MOB-027.
 
 **Kryteria akceptacji:**
 - [ ] Przy włączonym DND i statusie „dostępny” widoczne ostrzeżenie z przejściem do ustawień; aplikacja nie prosi o omijanie DND
@@ -681,6 +690,7 @@
 - [ ] Po zakończeniu rozmowy aplikacja nie jest dostępna bez odblokowania; ekran nie zostaje włączony bez końca
 - [ ] Odebranie z zablokowanego ekranu nadal działa bez odblokowania (kryterium MOB-011)
 - [ ] Zrzut ekranu z zablokowanego telefonu nie zawiera imienia i nazwiska klienta ani danych z karty
+- [ ] Sprawdzone na obu telefonach (S24 i Redmi / HyperOS): na Redmi pełnoekranowe powiadomienie dało się odebrać bez odblokowania (MOB-026), więc to samo dotyczy ograniczenia widoku nad blokadą
 
 **Testy:** Ręcznie na urządzeniach (zablokowany ekran, odebranie, rozmowa, powrót); Jest dla logiki wyboru ekranu.
 
@@ -708,7 +718,9 @@
 - [ ] Przełączenie Wi-Fi → dane i przerwa 10 s nie wywołują fałszywego zgłoszenia utraty
 - [ ] Zgłoszenie jest idempotentne (powtórzenie po ponownym połączeniu nie zmienia stanu)
 
-**Testy:** Jest (maszyna stanów połączenia, mock SDK i WS); ręcznie na urządzeniach (`svc wifi/data` przez adb, przerwy 10 s i 90 s).
+**Uwaga z MOB-026:** heartbeat w tle nie był sprawdzany na Redmi (HyperOS). Zmierzyć go na tym telefonie przy zablokowanym ekranie i w trybie ograniczonym („Ogranicz aplikacje w tle”), bo producent może ograniczać pracę procesu w tle bardziej niż Samsung.
+
+**Testy:** Jest (maszyna stanów połączenia, mock SDK i WS); ręcznie na urządzeniach (`svc wifi/data` przez adb, przerwy 10 s i 90 s; także Redmi z HyperOS).
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 
@@ -721,8 +733,8 @@
 **Typ:** Spike / test na urządzeniu
 **Priorytet:** Must Have
 **Złożoność:** S
-**Zależy od:** MOB-003 (warunkowo zaliczona 2026-12-23); test używa łatki dzwonka ze spike'u (ADR-24), nie ticketu MOB-021 (unikamy cyklu: MOB-021 zależy od MOB-004, a ten od MOB-026)
-**Status:** ⬜ Do zrobienia (założony 2026-12-23, z decyzji właściciela o warunkowym zaliczeniu bramki MOB-003; czeka na drugi telefon, którego właściciel obecnie nie ma — nie blokuje W1–W2)
+**Zależy od:** MOB-003 (warunkowo zaliczona 2026-12-23, od 2026-12-24 ✅); test używa łatki dzwonka ze spike'u (ADR-24), nie ticketu MOB-021 (unikamy cyklu: MOB-021 zależy od MOB-004, a ten od MOB-026)
+**Status:** ✅ Zrobione 2026-12-24 (test właściciela z agentem na Xiaomi Redmi Note 14 Pro+ 5G, HyperOS 3.0, Android 16, 09:30–09:57; decyzja właściciela: **GO dla W3**; założony 2026-12-23). Wyniki: `EPIC-36-PLAN.md` §19.7
 **Blokuje:** MOB-004 (a przez niego całą falę W3 i dalsze)
 **Epic:** EPIC-36 Mobilna aplikacja agenta
 **Fala:** W0 (warunek przed W3)
@@ -731,13 +743,41 @@
 **Opis:** Pozostałe kryteria bramki MOB-003 przeniesione do osobnego ticketu: spike W0 był na jednym telefonie (Samsung Galaxy S24, Android 17). Test na telefonie innego producenta z agresywnym oszczędzaniem baterii trzeba zrobić **przed startem W3**, bo dopiero wynik może zmienić założenia aplikacji. Jeśli drugi telefon zawiedzie, poprawki mają dotyczyć aplikacji, łatki SDK lub konfiguracji (nie backendu): backend i baza (W1–W2) są niezależne od zachowania konkretnego telefonu. Ryzyko resztkowe: jeśli drugi telefon nie potrafi niezawodnie dzwonić w tle, może zmienić się decyzja produktowa o obsługiwanych urządzeniach (`EPIC-36-PLAN.md` §19.6, R36-01); wykonana praca backendowa pozostaje ważna.
 
 **Kryteria akceptacji:**
-- [ ] Wynik testu na drugim telefonie (innego producenta, agresywne oszczędzanie baterii), z SDK 1.9.x + łatką: powtórzone próby dzwonienia (pierwszy plan, tło, zablokowany ekran, ubity proces), dzwonek z łatką (ADR-24: dźwięk, wibracja, zatrzymanie przy odebraniu/anulowaniu), głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje” producenta; wyniki wpisane do `EPIC-36-PLAN.md` §19 (tabela stan × telefon)
-- [ ] Ponownie sprawdzone tryby dzwonka VIBRATE/SILENT i „Nie przeszkadzać” (R7) na SDK 1.9.x + łatka (na S24 testowane na 1.8.2)
-- [ ] Decyzja: „go” dla W3 albo lista poprawek w aplikacji / łatce / konfiguracji (bez zmian backendu); przy braku niezawodnego dzwonienia w tle — decyzja właściciela o liście obsługiwanych urządzeń
-- [ ] Tickety W2 i W4 przejrzane ponownie po drugim telefonie (BE-356, BE-357, BE-358, BE-399, BE-400, MOB-011, MOB-013, MOB-014, MOB-021…MOB-025) i poprawione
-- [ ] Zaktualizowane R36-01 w `EPIC-36-PLAN.md` (status mitygacji) i `ARCHITECTURE.md` §12
-- [ ] Sprzątanie: usunięta aplikacja TwiML `cc-mobile-spike` z konta deweloperskiego (założona tylko na spike; Push Credential i klucz API dla developmentu zostają)
+- [x] Wynik testu na drugim telefonie (innego producenta, agresywne oszczędzanie baterii), z SDK 1.9.x + łatką: powtórzone próby dzwonienia (pierwszy plan, tło, zablokowany ekran, ubity proces), dzwonek z łatką (ADR-24: dźwięk, wibracja, zatrzymanie przy odebraniu/anulowaniu), głęboki Doze, pełnoekranowe powiadomienie, „uśpione aplikacje” producenta; wyniki wpisane do `EPIC-36-PLAN.md` §19.7 (tabela stan × telefon). **Wynik:** Xiaomi Redmi Note 14 Pro+ dzwoni (dzwonek + wibracja, pełny ekran) w pierwszym planie, w tle, na zablokowanym ekranie, po ubiciu procesu, przy wymuszonym głębokim Doze i w trybie ograniczonym HyperOS (czas do dzwonka 1–6 s); nie dzwoni tylko po „Wymuś zatrzymanie” (zgodnie z Androidem, jak S24). **Nie zrobiono (decyzja właściciela):** naturalny Doze na odłączonym telefonie > 30 min
+- [x] Ponownie sprawdzone tryby dzwonka VIBRATE/SILENT i „Nie przeszkadzać” (R7) na SDK 1.9.x + łatka (na S24 testowane na 1.8.2): tryb normalny = dźwięk + wibracja; wibracje = tylko wibracja; „Tryb cichy” HyperOS z wyłączonymi „Wibracjami w trybie cichym” = system zgłasza VIBRATE, wibracja uruchomiona przez łatkę jest tłumiona przez HyperOS (bez zmian w łatce); „Nie przeszkadzać” = aplikacja widzi SILENT, brak dźwięku i wibracji, pełny ekran nadal się pokazuje
+- [x] Decyzja (właściciel, 2026-12-24): **GO dla W3**; poprawki w aplikacji / łatce / konfiguracji nie są potrzebne, lista obsługiwanych urządzeń bez zmian (przy braku niezawodnego dzwonienia w tle byłaby decyzja właściciela o liście urządzeń — nie zaszła)
+- [x] Tickety W2 i W4 przejrzane ponownie po drugim telefonie (BE-356, BE-357, BE-358, BE-399, BE-400, MOB-011, MOB-013, MOB-014, MOB-021…MOB-025) i poprawione: dopiski w BE-355, BE-356, BE-358, BE-400, MOB-011, MOB-013, MOB-014, MOB-021, MOB-022, MOB-023, MOB-024, MOB-025; nowy MOB-027; BE-357 i BE-399 bez zmian
+- [x] Zaktualizowane R36-01 w `EPIC-36-PLAN.md` (status mitygacji: Xiaomi sprawdzone, ryzyko resztkowe — inni producenci, naturalny Doze, „Wymuś zatrzymanie”) i `ARCHITECTURE.md` §12
+- [x] Sprzątanie: usunięta aplikacja TwiML `cc-mobile-spike` z konta deweloperskiego (2026-12-24; założona tylko na spike; Push Credential i klucz API dla developmentu zostają)
 
 **Testy:** Nie dotyczy (test ręczny na urządzeniu, dokumentacja).
 
 **Definicja ukończenia (DoD):** kryteria spełnione, wyniki udokumentowane, decyzja zapisana.
+
+---
+
+### MOB-027 – Wskazówka o głośności dzwonka: agent wie, że telefon będzie cichy
+
+**Typ:** Feature
+**Priorytet:** Should Have
+**Złożoność:** S
+**Zależy od:** MOB-023
+**Status:** ⬜ Do zrobienia (założony 2026-12-24, z obserwacji w MOB-026)
+**Blokuje:** MOB-014
+**Epic:** EPIC-36 Mobilna aplikacja agenta
+**Fala:** W4
+**Agent:** `claude` / `general-purpose` ze skillem `fullstack-dev-skills:react-native-expert`; UI ze skillem `impeccable:impeccable` (`clarify`)
+
+**Opis:** W MOB-026 dzwonek z łatki (ADR-24) podążał za głośnością dzwonka systemu: telefon ustawiony na 1/15 dzwonił bardzo cicho, choć wszystko działało poprawnie (push, pełny ekran, wibracja). Agent, który ma głośność dzwonka na zero albo blisko zera, przegapi rozmowę, a backend zobaczy `ringing` (BE-357 skończy to jako brak odpowiedzi). Aplikacja czyta głośność dzwonka (`AudioManager.getStreamVolume(STREAM_RING)` względem `getStreamMaxVolume`) przy starcie, po wznowieniu i przy zmianie statusu agenta na „dostępny” i pokazuje ostrzeżenie (nie blokujące) z podpowiedzią, jak ją podnieść; ostrzeżenie dodaje się do zestawu z MOB-023 (DND, pełny ekran, oszczędzanie baterii) i znika bez restartu po zmianie. Nie zmieniamy głośności sami i nie prosimy o dodatkowe uprawnienia. Próg „za cicho” (np. poniżej 30%) jest ustawieniem w aplikacji; przy trybie dzwonka „wibracje” lub „cichy” obowiązuje to, co robi MOB-023 (odczyt trybu dzwonka).
+
+**Kryteria akceptacji:**
+- [ ] Przy głośności dzwonka poniżej progu i statusie „dostępny” widoczne ostrzeżenie z podpowiedzią; po podniesieniu głośności znika bez restartu
+- [ ] Aplikacja nie zmienia głośności i nie prosi o dodatkowe uprawnienia
+- [ ] Ostrzeżenie ma `pl`, `en`, `de`, `uk`, jest dostępne (czytnik ekranu, kontrast), nie blokuje pracy
+- [ ] Dołączone do instrukcji z MOB-020 (jedno zdanie o głośności dzwonka)
+
+**Testy:** Jest (maszyna stanów ostrzeżeń, mock modułu natywnego); ręcznie na urządzeniach (głośność 0, 1/15, połowa, max).
+
+**Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
+
+---

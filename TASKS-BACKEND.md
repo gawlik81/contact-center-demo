@@ -14684,6 +14684,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 **Przekazane z BE-350 ✅ (2026-12-23):**
 - [ ] Iteracja po urządzeniach przez `MobileDeviceService.findLiveDevices(tenant, afterDeviceId, limit ≤ 1000)` (stronicowanie keyset); `findActiveDevice` wołane tylko dla agentów z `voice_endpoint=MOBILE`
 - [ ] Agent `MOBILE` bez żywego urządzenia: test fallbacku (rozszerza kryterium powyżej)
+- [ ] Uwaga z MOB-026 (2026-12-24): dwa telefony zarejestrowane na jednej identity dzwonią oba (potwierdzone na S24 i Redmi, gdy oba były na `agent_spiketest`). Resolver zwraca zawsze identity **jednego** aktywnego urządzenia (osobna identity per urządzenie, ADR-18); test: agent z dwoma urządzeniami (jedno unieważnione lub nieaktywne) → adres dotyczy wyłącznie urządzenia aktywnego
 
 **Przekazane z BE-353 ✅ (2026-12-23):** o kanale decyduje `MobileDeviceService.findActiveDevice` (żywotność), nigdy sama kolumna `voice_endpoint`. Znane ograniczenie: `RefreshTokenCleanupJob`, wygaśnięcie TTL i zmiana klucza JWT nic nie zapisują, więc kolumna może zostać `MOBILE` do najbliższego `findActiveDevice`/GET.
 
@@ -14719,6 +14720,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Agent `WEB` i tenant bez flagi: zachowanie identyczne jak dziś
 - [ ] Zakończenie nogi, którą agent już odebrał (rozłączenie klienta), używa `Status=completed`; nogę, która jeszcze dzwoni, `canceled`; wyścig obu kończy się jednym stanem
 - [ ] Odrzucenie (`busy`) i brak odpowiedzi (`no-answer`) są rozróżnione w modelu próby (wsparcie dla BE-357)
+- [ ] Noga agenta tworzona wyłącznie na identity aktywnego urządzenia z `AgentVoiceAddressResolver` (BE-355); inne zarejestrowane urządzenie tego agenta nie dostaje zaproszenia (MOB-026: jedna identity na dwóch telefonach = dzwonią oba). Przegląd po MOB-026: semantyka callbacków bez zmian (czasy do dzwonka na S24 1,1–2,6 s, na Redmi do ok. 3 s, w trybie ograniczonym HyperOS ok. 6 s do pełnego ekranu: `EPIC-36-PLAN.md` §19.7)
 
 **Testy:** Integracyjne na `MockTelephonyAdapter`: ring→answer, klient rozłącza w trakcie dzwonienia, podwójne odebranie, anulowanie tuż po odebraniu.
 
@@ -14774,6 +14776,7 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] Uśpiona aplikacja nie przełącza agenta na `OFFLINE` przed limitem; po limicie przełącza
 - [ ] Kontakty EMAIL/SOCIAL nie są przydzielane agentowi `MOBILE`
 - [ ] Routing połączeń tylko do urządzeń żywych w bazie (`voice_endpoint = MOBILE` + `findActiveDevice` / `findLiveDevices`), nigdy według tego, że identity jest zarejestrowane w Twilio (decyzja O1 z BE-352 ✅: token Voice żyje 3600 s i nie da się go odwołać); test: urządzenie unieważnione, z jeszcze ważnym tokenem Voice, nie jest wybierane
+- [ ] Routing wskazuje tylko urządzenie aktywne (żywa sesja, `last_seen_at` w limicie): drugie urządzenie tego samego agenta (np. poprzedni telefon, który nadal ma ważne wiązanie pusha w Twilio) nie jest celem dzwonienia; test z dwoma urządzeniami (MOB-026: dwa telefony na jednej identity dzwoniły oba — odpowiada za to wyłącznie osobna identity per urządzenie, ADR-18)
 - [ ] Karencje agentów web (w tym BE-210) bez zmian
 - [ ] Sweeper obecności i aktualizacja `last_seen_at` czytają/zapisują `agent_mobile_device` także bez `TenantContext` (zadanie okresowe, publiczne odświeżanie tokenu): tenant ustawiany z wiersza/właściciela tokenu (`set_config('app.current_tenant_id', ..., true)` w transakcji); inaczej FORCE RLS zwraca 0 wierszy i agent mobilny błędnie wypada na `OFFLINE` (review DB-125, M1). Test integracyjny, rola bez `BYPASSRLS`: „sweeper bez `TenantContext` widzi urządzenia swoich tenantów”
 - [ ] Origin samego API jest na liście `WEBSOCKET_ALLOWED_ORIGINS` w konfiguracji staging i prod (sprawdzone i opisane w dokumentacji wdrożenia); handshake bez `Origin` i z origin API → 101, z obcym → 403 (test integracyjny)
@@ -15239,8 +15242,9 @@ IVR nie czeka na post-call ani na analizę rozmowy po stronie ElevenLabs.
 - [ ] `ringing` po oknie, ale przed limitem: spóźniony callback nie psuje stanu (idempotencja; wyścig z wejściem w `RINGING`)
 - [ ] Zdarzenie / pole dla supervisora ustawione i czyszczone, gdy agent wraca (aplikacja na pierwszym planie, `last_seen_at`)
 - [ ] Agent `WEB` i tenant bez flagi: bez zmian
+- [x] Okno „brak `ringing`” (domyślnie 5 s) zweryfikowane po MOB-026 (2026-12-24, pomiar `ringing` z odpytywania statusu REST co 0,4 s): S24 1,1–2,6 s, Redmi 1,0–2,5 s we wszystkich osiągalnych stanach, także w trybie ograniczonym HyperOS z ubitym procesem (2,4 s); po „Wymuś zatrzymanie” brak `ringing`, `no-answer` po ok. 20,7 s (SIP 487). Domyślne 5 s zostaje
 
-**Testy:** Integracyjne na `MockTelephonyAdapter` (zegar sterowany): brak `ringing`, spóźnione `ringing`, powrót agenta; ręcznie z telefonem po „Wymuś zatrzymanie”.
+**Testy:** Integracyjne na `MockTelephonyAdapter` (zegar sterowany): brak `ringing`, spóźnione `ringing`, powrót agenta; ręcznie z telefonem po „Wymuś zatrzymanie” (S24 i Redmi) oraz w trybie ograniczonym HyperOS (telefon ma być uznany za osiągalny; `ringing` 1,0–2,5 s).
 
 **Definicja ukończenia (DoD):** kryteria i testy spełnione, code review.
 

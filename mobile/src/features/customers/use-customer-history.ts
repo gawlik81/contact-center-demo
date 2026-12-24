@@ -1,0 +1,152 @@
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+
+import type { HttpClient } from '@/services/api';
+import {
+  HISTORY_PAGE_SIZE,
+  getContactHistory,
+  isCustomerId,
+  type ContactHistoryEntry,
+} from '@/services/customers';
+import type { ErrorMessage } from '@/shared/i18n/api-error-message';
+
+import { CustomerController } from './controller-base';
+import { customerMemory, type CustomerMemory } from './customer-memory';
+
+export interface CustomerHistoryState {
+  /**
+   * The first page: `idle` = no data (cleared at the end of the session), `error` = it failed
+   * (nothing loaded; `retry()`), `ready` = loaded (an empty `items` is an empty history).
+   */
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  /** Newest first, each contact once. Kept when a next page fails. */
+  items: readonly ContactHistoryEntry[];
+  /** From the last page loaded; null when the server did not say. */
+  totalElements: number | null;
+  /** The server has more pages (`loadMore()`). */
+  hasMore: boolean;
+  loadingMore: boolean;
+  /** Failure of the first page (`status: 'error'`) or of the next one (`status: 'ready'`). */
+  error: ErrorMessage | null;
+}
+
+const CLEARED: CustomerHistoryState = {
+  status: 'idle',
+  items: [],
+  totalElements: null,
+  hasMore: false,
+  loadingMore: false,
+  error: null,
+};
+
+const LOADING: CustomerHistoryState = { ...CLEARED, status: 'loading' };
+const NONE: CustomerHistoryState = { ...CLEARED, status: 'ready' };
+
+/**
+ * Paged contact history of one customer (`GET /api/contacts/customer/{id}`, newest first, offset
+ * paging). New contacts of the customer shift the pages while the agent scrolls: a contact that
+ * moves onto the next page is shown once (by `contactId`). The end is the server's `last` flag
+ * (or a short / empty page). A failed next page keeps the loaded items; `loadMore()` or `retry()`
+ * asks for the same page again.
+ */
+export class CustomerHistoryController extends CustomerController<CustomerHistoryState> {
+  /** Next page to ask for (0-based). */
+  private nextPage = 0;
+
+  constructor(
+    private readonly client: HttpClient,
+    memory: CustomerMemory,
+    private readonly customerId: string,
+    private readonly pageSize: number = HISTORY_PAGE_SIZE,
+  ) {
+    // An id that is not a UUID has no contacts (the backend would answer 400).
+    super(memory, isCustomerId(customerId) ? LOADING : NONE);
+  }
+
+  loadMore = (): void => {
+    const state = this.getSnapshot();
+    if (state.status !== 'ready' || !state.hasMore || state.loadingMore) return;
+    this.setState({ ...state, loadingMore: true, error: null });
+    this.load();
+  };
+
+  /** Repeats what failed: the first page, or the next one. */
+  retry = (): void => {
+    const state = this.getSnapshot();
+    if (state.status === 'error' || state.status === 'idle') {
+      if (!isCustomerId(this.customerId)) return;
+      this.nextPage = 0;
+      this.setState(LOADING);
+      this.load();
+    } else if (state.error !== null) {
+      this.loadMore();
+    }
+  };
+
+  protected clearedState(): CustomerHistoryState {
+    this.nextPage = 0;
+    return CLEARED;
+  }
+
+  protected resume(): void {
+    const state = this.getSnapshot();
+    if ((state.status === 'loading' || state.loadingMore) && !this.busy) this.load();
+  }
+
+  private load(): void {
+    if (!this.attached) return;
+    const page = this.nextPage;
+    this.run(
+      (signal) =>
+        getContactHistory(this.client, this.customerId, page, { size: this.pageSize, signal }),
+      (result) => {
+        const state = this.getSnapshot();
+        const seen = new Set(state.items.map((item) => item.contactId));
+        const fresh = result.items.filter((item) => {
+          if (seen.has(item.contactId)) return false;
+          seen.add(item.contactId);
+          return true;
+        });
+        this.nextPage = page + 1;
+        this.setState({
+          status: 'ready',
+          items: fresh.length > 0 ? [...state.items, ...fresh] : state.items,
+          totalElements: result.totalElements,
+          hasMore: !result.last,
+          loadingMore: false,
+          error: null,
+        });
+      },
+      (error) => {
+        const state = this.getSnapshot();
+        this.setState(
+          state.status === 'loading'
+            ? { ...CLEARED, status: 'error', error }
+            : { ...state, loadingMore: false, error },
+        );
+      },
+    );
+  }
+}
+
+/**
+ * Contact history on the customer card (MOB-008): first page on mount, `loadMore()` at the end of
+ * the list, `retry()` after an error. Data is memory only ({@link CustomerMemory}).
+ */
+export function useCustomerHistory(
+  client: HttpClient,
+  customerId: string,
+  options: { memory?: CustomerMemory; pageSize?: number } = {},
+) {
+  const { memory = customerMemory, pageSize } = options;
+  const controller = useMemo(
+    () => new CustomerHistoryController(client, memory, customerId, pageSize),
+    [client, memory, customerId, pageSize],
+  );
+  const state = useSyncExternalStore(
+    controller.subscribe,
+    controller.getSnapshot,
+    controller.getSnapshot,
+  );
+  useEffect(() => controller.attach(), [controller]);
+  return { ...state, loadMore: controller.loadMore, retry: controller.retry };
+}

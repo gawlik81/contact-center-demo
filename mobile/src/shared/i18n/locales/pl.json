@@ -153,6 +153,82 @@
     "invalid": "Odpowiedź serwera jest nieczytelna. Sprawdź adres serwera.",
     "retry": "Sprawdź ponownie"
   },
+  "customers": {
+    "title": "Klienci",
+    "search": {
+      "label": "Szukaj klienta",
+      "placeholder": "Imię, nazwisko, telefon lub e-mail",
+      "hint": "Wpisz co najmniej 2 znaki.",
+      "phoneHint": "Numer telefonu i adres e-mail wpisz w całości, np. +48 000 000 000.",
+      "loading": "Szukam…",
+      "emptyTitle": "Brak wyników",
+      "emptyDescription": "Nie znaleziono klienta dla „{{query}}”. Sprawdź pisownię albo wpisz pełny numer telefonu lub adres e-mail.",
+      "errorTitle": "Nie udało się wyszukać klientów",
+      "retry": "Spróbuj ponownie",
+      "limited_one": "Pokazano {{count}} wynik. Doprecyzuj wyszukiwanie, aby zobaczyć inne.",
+      "limited_few": "Pokazano pierwsze {{count}} wyniki. Doprecyzuj wyszukiwanie, aby zobaczyć inne.",
+      "limited_many": "Pokazano pierwszych {{count}} wyników. Doprecyzuj wyszukiwanie, aby zobaczyć inne.",
+      "limited_other": "Pokazano pierwsze {{count}} wyniku. Doprecyzuj wyszukiwanie, aby zobaczyć inne.",
+      "noName": "Klient bez nazwy",
+      "lastContact": "Ostatni kontakt: {{date}}",
+      "noContacts": "Brak kontaktów"
+    },
+    "card": {
+      "title": "Karta klienta",
+      "loading": "Wczytuję kartę klienta…",
+      "notFoundTitle": "Nie znaleziono klienta",
+      "notFoundDescription": "Ten klient nie istnieje albo nie masz do niego dostępu.",
+      "errorTitle": "Nie udało się wczytać karty klienta",
+      "retry": "Spróbuj ponownie",
+      "back": "Wróć do wyszukiwania",
+      "phones": "Telefon",
+      "emails": "E-mail",
+      "externalId": "Identyfikator zewnętrzny",
+      "noPhones": "Brak numeru telefonu",
+      "noEmails": "Brak adresu e-mail"
+    },
+    "history": {
+      "title": "Historia kontaktów",
+      "empty": "Brak kontaktów z tym klientem.",
+      "loadMore": "Pokaż starsze",
+      "loadingMore": "Wczytuję starsze kontakty…",
+      "end": "To wszystkie kontakty.",
+      "errorTitle": "Nie udało się wczytać historii kontaktów",
+      "moreError": "Nie udało się wczytać starszych kontaktów.",
+      "retry": "Spróbuj ponownie",
+      "agent": "Agent: {{name}}",
+      "noDisposition": "Bez dyspozycji",
+      "ongoing": "W toku",
+      "duration": "{{minutes}} min {{seconds}} s",
+      "channel": {
+        "PHONE": "Telefon",
+        "EMAIL": "E-mail",
+        "CHAT": "Czat",
+        "SOCIAL_FACEBOOK": "Facebook",
+        "SOCIAL_INSTAGRAM": "Instagram",
+        "SOCIAL_WHATSAPP": "WhatsApp",
+        "SOCIAL": "Media społecznościowe",
+        "OTHER": "Inny kanał"
+      },
+      "direction": {
+        "INBOUND": "Przychodzący",
+        "OUTBOUND": "Wychodzący"
+      },
+      "status": {
+        "IVR": "W IVR",
+        "QUEUED": "W kolejce",
+        "ASSIGNED": "Przydzielony",
+        "ACTIVE": "Trwa",
+        "ON_HOLD": "Wstrzymany",
+        "COMPLETED": "Zakończony",
+        "ABANDONED": "Porzucony",
+        "ERROR": "Błąd",
+        "NOT_REACHED": "Nieodebrany",
+        "TRANSFERRED": "Przekazany",
+        "OTHER": "Inny status"
+      }
+    }
+  },
   "language": {
     "pl": "Polski",
     "en": "English",

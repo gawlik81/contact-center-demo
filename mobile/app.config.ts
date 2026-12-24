@@ -2,6 +2,28 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import { resolveAppVariant } from './config/app-variant';
 
+const fontFile = (pkg: string, face: string) =>
+  `./node_modules/@expo-google-fonts/${pkg}/${face}/${pkg === 'geist' ? 'Geist' : 'GeistMono'}_${face}.ttf`;
+
+/** Faces of the DESIGN.md type roles: Geist 400/500/600, Geist Mono 500/700 (`value`). */
+const GEIST = {
+  fontFamily: 'Geist',
+  fontDefinitions: [
+    { path: fontFile('geist', '400Regular'), weight: 400 },
+    { path: fontFile('geist', '500Medium'), weight: 500 },
+    { path: fontFile('geist', '600SemiBold'), weight: 600 },
+    { path: fontFile('geist', '700Bold'), weight: 700 },
+  ],
+};
+const GEIST_MONO = {
+  fontFamily: 'GeistMono',
+  fontDefinitions: [
+    { path: fontFile('geist-mono', '400Regular'), weight: 400 },
+    { path: fontFile('geist-mono', '500Medium'), weight: 500 },
+    { path: fontFile('geist-mono', '700Bold'), weight: 700 },
+  ],
+};
+
 /**
  * Expo config of the agent app. Variants and their validation: config/app-variant.js.
  *
@@ -36,6 +58,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       'expo-router',
       'expo-localization',
+      // Refresh token and the chosen language (MOB-006). No biometrics (owner decision
+      // 2026-12-24, EPIC-36-PLAN §14 q14), so the Face ID text and the permission are not added.
+      ['expo-secure-store', { faceIDPermission: false }],
+      // Geist / Geist Mono embedded at build time as Android font families (DESIGN.md): no
+      // runtime loading, `fontWeight` picks the face. Names used by src/shared/ui/theme.ts.
+      ['expo-font', { android: { fonts: [GEIST, GEIST_MONO] } }],
       [
         'expo-build-properties',
         {

@@ -15,8 +15,10 @@ module.exports = defineConfig([
   },
   {
     rules: {
-      // Tokens and personal data must never reach the device log (MOB-006, R36-06).
-      'no-console': ['error', { allow: ['warn', 'error'] }],
+      // Tokens, passwords, codes and personal data must never reach the device log (MOB-006,
+      // R36-06): no console at all, also not warn / error (they reach logcat in release builds).
+      // Crash reporting without PII comes with MOB-018.
+      'no-console': 'error',
       // These native modules are excluded from autolinking (package.json expo.autolinking.exclude,
       // see README "Moduły natywne wyłączone z autolinkingu"): importing them would crash at
       // runtime, as would the expo-router layouts that need them.

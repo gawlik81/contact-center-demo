@@ -2,15 +2,39 @@ import '@/shared/i18n';
 
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { session, useSession } from '@/features/auth/use-session';
+import type { SessionState } from '@/services/auth';
 import { APP_NAME } from '@/shared/config/brand';
-import { useThemeColors } from '@/shared/ui';
+import { fonts, useThemeColors } from '@/shared/ui';
+
+/** The one screen each session state may show; any other screen redirects there. */
+function homeOf(state: SessionState): string {
+  switch (state.kind) {
+    case 'restoring':
+    case 'unreachable':
+      return 'session';
+    case 'signedOut':
+      return 'sign-in/index';
+    case 'pending':
+      return state.step === 'passwordChange' ? 'change-password' : 'verify-code';
+    case 'signedIn':
+      return 'index';
+  }
+}
 
 export default function RootLayout() {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const state = useSession();
+  const redirectTo = homeOf(state);
+
+  useEffect(() => {
+    void session.restore();
+  }, []);
 
   return (
     <SafeAreaProvider>
@@ -19,12 +43,45 @@ export default function RootLayout() {
         screenOptions={{
           headerStyle: { backgroundColor: colors.surfaceRaised },
           headerTintColor: colors.textStrong,
-          headerTitleStyle: { fontWeight: '600' },
+          headerTitleStyle: { fontFamily: fonts.ui, fontWeight: '600' },
           headerShadowVisible: false,
           contentStyle: { backgroundColor: colors.surfacePage },
         }}
       >
-        <Stack.Screen name="index" options={{ title: APP_NAME }} />
+        {/* Signed in. */}
+        <Stack.Protected guard={state.kind === 'signedIn'} redirectTo={redirectTo}>
+          <Stack.Screen name="index" options={{ title: APP_NAME }} />
+        </Stack.Protected>
+
+        {/* Cold start and a stored session waiting for the server. */}
+        <Stack.Protected
+          guard={state.kind === 'restoring' || state.kind === 'unreachable'}
+          redirectTo={redirectTo}
+        >
+          <Stack.Screen name="session" options={{ headerShown: false, animation: 'fade' }} />
+        </Stack.Protected>
+
+        {/* Sign-in: e-mail -> organization (when several) -> password. */}
+        <Stack.Protected guard={state.kind === 'signedOut'} redirectTo={redirectTo}>
+          <Stack.Screen name="sign-in/index" options={{ headerShown: false, animation: 'fade' }} />
+          <Stack.Screen name="sign-in/organization" options={{ headerShown: false }} />
+          <Stack.Screen name="sign-in/password" options={{ headerShown: false }} />
+        </Stack.Protected>
+
+        {/* Unfinished login (BE-347): forced password change first, then the TOTP code. */}
+        <Stack.Protected
+          guard={state.kind === 'pending' && state.step === 'passwordChange'}
+          redirectTo={redirectTo}
+        >
+          <Stack.Screen name="change-password" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected
+          guard={state.kind === 'pending' && state.step === 'mfa'}
+          redirectTo={redirectTo}
+        >
+          <Stack.Screen name="verify-code" options={{ headerShown: false }} />
+        </Stack.Protected>
+
         <Stack.Screen name="+not-found" options={{ title: t('notFound.title') }} />
       </Stack>
     </SafeAreaProvider>

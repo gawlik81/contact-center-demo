@@ -10,9 +10,96 @@
   "home": {
     "serverHeading": "Server",
     "serverAddress": "Serveradresse",
-    "signInHeading": "Anmeldung",
-    "signInPending": "Die Anmeldung ist noch nicht verfügbar. Diese Version prüft nur die Verbindung zum Server.",
-    "languageHeading": "Sprache"
+    "accountHeading": "Konto",
+    "name": "Name",
+    "email": "E-Mail",
+    "organization": "Organisation",
+    "languageHeading": "Sprache",
+    "signOut": "Abmelden"
+  },
+  "auth": {
+    "email": {
+      "title": "Anmelden",
+      "description": "Geben Sie Ihre geschäftliche E-Mail-Adresse ein. Damit finden wir Ihre Organisation.",
+      "label": "E-Mail-Adresse",
+      "required": "Geben Sie Ihre E-Mail-Adresse ein.",
+      "invalid": "Das ist keine gültige E-Mail-Adresse.",
+      "next": "Weiter"
+    },
+    "organization": {
+      "title": "Organisation wählen",
+      "description": "Diese E-Mail-Adresse gehört zu mehreren Organisationen. Wählen Sie die, für die Sie arbeiten.",
+      "label": "Organisationen",
+      "required": "Wählen Sie eine Organisation.",
+      "next": "Weiter"
+    },
+    "password": {
+      "title": "Passwort eingeben",
+      "account": "Konto",
+      "organization": "Organisation",
+      "change": "Ändern",
+      "label": "Passwort",
+      "required": "Geben Sie Ihr Passwort ein.",
+      "tooShort": "Das Passwort hat mindestens 8 Zeichen.",
+      "submit": "Anmelden"
+    },
+    "changePassword": {
+      "title": "Neues Passwort festlegen",
+      "description": "Ihr Administrator hat eine Passwortänderung angefordert. Ihre anderen Geräte werden abgemeldet.",
+      "current": "Aktuelles Passwort",
+      "new": "Neues Passwort",
+      "confirm": "Neues Passwort wiederholen",
+      "rulesHeading": "Das neue Passwort braucht:",
+      "ruleLength": "mindestens 8 Zeichen",
+      "ruleDigit": "mindestens eine Ziffer",
+      "ruleUpper": "mindestens einen Großbuchstaben",
+      "ruleMet": "erfüllt",
+      "ruleNotMet": "nicht erfüllt",
+      "currentRequired": "Geben Sie Ihr aktuelles Passwort ein.",
+      "weak": "Das neue Passwort erfüllt die Anforderungen nicht.",
+      "mismatch": "Die Passwörter stimmen nicht überein.",
+      "submit": "Passwort ändern"
+    },
+    "mfa": {
+      "title": "Bestätigungscode",
+      "description": "Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App ein.",
+      "label": "Code",
+      "invalidFormat": "Der Code hat 6 Ziffern.",
+      "submit": "Bestätigen"
+    },
+    "secretShow": "Anzeigen",
+    "secretHide": "Verbergen",
+    "back": "Zurück",
+    "cancel": "Anmeldung abbrechen",
+    "errors": {
+      "invalidCredentials": "E-Mail-Adresse oder Passwort falsch.",
+      "accountDisabled": "Das Konto oder die Organisation ist inaktiv. Wenden Sie sich an Ihren Administrator.",
+      "wrongCurrentPassword": "Das aktuelle Passwort ist falsch.",
+      "wrongCode": "Falscher Code. Prüfen Sie den Code in Ihrer App und geben Sie ihn erneut ein.",
+      "mfaUnavailable": "Der Code kann für dieses Konto nicht geprüft werden. Wenden Sie sich an Ihren Administrator.",
+      "tooManySignIns": "Zu viele Anmeldeversuche. Das Limit zählt auch andere Personen im selben Netz, ein falsches Passwort muss es also nicht sein.",
+      "tooManyCodes": "Zu viele falsche Codes."
+    },
+    "retryInMinutes_one": "Versuchen Sie es in {{count}} Minute erneut.",
+    "retryInMinutes_other": "Versuchen Sie es in {{count}} Minuten erneut.",
+    "retryInSeconds_one": "Versuchen Sie es in {{count}} Sekunde erneut.",
+    "retryInSeconds_other": "Versuchen Sie es in {{count}} Sekunden erneut.",
+    "notice": {
+      "sessionExpired": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.",
+      "signedOut": "Sie sind abgemeldet.",
+      "roleNotAllowed": "Diese App ist für Agenten. Andere Rollen nutzen die App im Browser.",
+      "signInTimedOut": "Die Anmeldung wurde nicht rechtzeitig abgeschlossen. Melden Sie sich erneut an."
+    }
+  },
+  "session": {
+    "restoring": "Sitzung wird geladen…",
+    "unreachableTitle": "Keine Verbindung zum Server",
+    "unreachableDescription": "Ihre Sitzung bleibt erhalten. Die Verbindung wird automatisch wiederhergestellt.",
+    "retrying": "Verbindung zum Server wird hergestellt…",
+    "nextAttempt_one": "Nächster Versuch in {{count}} Sekunde.",
+    "nextAttempt_other": "Nächster Versuch in {{count}} Sekunden.",
+    "retryNow": "Jetzt versuchen",
+    "signOut": "Abmelden"
   },
   "connection": {
     "checking": "Verbindung zum Server wird geprüft…",

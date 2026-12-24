@@ -19,25 +19,63 @@ function placeholders(text: string): string[] {
   return [...text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? '').sort();
 }
 
+const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
+
+/** Keys with the plural suffix removed (a plural text counts once). */
+function baseKeys(language: keyof typeof resources): string[] {
+  return [
+    ...new Set(keys(resources[language].translation).map((k) => k.replace(PLURAL_SUFFIX, ''))),
+  ].sort();
+}
+
+/** Text of `key`; for a plural key its `_other` form. */
+function text(language: string, key: string): string {
+  return (i18n.getResource(language, 'translation', key) ??
+    i18n.getResource(language, 'translation', `${key}_other`)) as string;
+}
+
 describe('translations', () => {
-  const plKeys = keys(resources.pl.translation).sort();
+  const plKeys = baseKeys('pl');
 
   it.each(['en', 'de', 'uk'] as const)('%s has exactly the Polish keys', (language) => {
-    expect(keys(resources[language].translation).sort()).toEqual(plKeys);
+    expect(baseKeys(language)).toEqual(plKeys);
   });
+
+  it.each(['pl', 'en', 'de', 'uk'] as const)(
+    '%s has exactly the plural forms of its language',
+    (language) => {
+      const categories = [
+        ...new Intl.PluralRules(language).resolvedOptions().pluralCategories,
+      ].sort();
+      const plural = keys(resources[language].translation).filter((k) => PLURAL_SUFFIX.test(k));
+      const groups = new Map<string, string[]>();
+      for (const key of plural) {
+        const base = key.replace(PLURAL_SUFFIX, '');
+        groups.set(base, [...(groups.get(base) ?? []), key.slice(base.length + 1)]);
+      }
+      expect(groups.size).toBeGreaterThan(0);
+      for (const [base, forms] of groups) expect([base, forms.sort()]).toEqual([base, categories]);
+    },
+  );
 
   it.each(['en', 'de', 'uk'] as const)('%s keeps the placeholders of every text', (language) => {
     for (const key of plKeys) {
-      const text = (lang: string) => i18n.getResource(lang, 'translation', key) as string;
       // The key goes along so a failure names the text.
-      expect([key, placeholders(text(language))]).toEqual([key, placeholders(text('pl'))]);
+      expect([key, placeholders(text(language, key))]).toEqual([
+        key,
+        placeholders(text('pl', key)),
+      ]);
     }
   });
 
   it('has no empty texts', () => {
-    for (const language of Object.keys(resources)) {
-      for (const key of plKeys) {
-        expect((i18n.getResource(language, 'translation', key) as string).trim()).not.toBe('');
+    for (const language of Object.keys(resources) as (keyof typeof resources)[]) {
+      for (const key of keys(resources[language].translation)) {
+        expect([
+          language,
+          key,
+          (i18n.getResource(language, 'translation', key) as string).trim(),
+        ]).not.toEqual([language, key, '']);
       }
     }
   });

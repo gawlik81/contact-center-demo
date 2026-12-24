@@ -3,6 +3,7 @@ import type { VoiceClient } from './voice-client';
 
 export * from './mock-voice-client';
 export * from './voice-client';
+export * from './voice-session';
 
 /**
  * The VoiceClient of this build. Mock until MOB-010 adds the Twilio Voice SDK (it needs the

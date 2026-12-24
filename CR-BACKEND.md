@@ -10238,3 +10238,11 @@ _None identified._
 
 ### Summary
 ⭐⭐⭐⭐ (4/5) - APPROVE: the attribute is set only after full verification and cannot be spoofed; remaining items are the fail-open-ish resolver fallback (M1, defence in depth), missing filter-level tests of the attribute (M2), and BE-353 merge care.
+
+### BE-352 targeted review (84e431d9): fixes applied (2026-12-24)
+- **M1:** `AccessTokenSessionResolver` fails closed: only the filter-verified claims attribute is read, no header fallback (no `JwtParser` dependency any more); missing attribute -> `null` -> 422. Javadoc corrected. MVC tests set the attribute through `JwtTestTokens.verifiedBy(token)`; new test: a valid header token without the attribute is not trusted.
+- **M2:** new `JwtAuthFilterClaimsAttributeTest` (valid token sets the attribute; revoked, tenant-blocked, pending/MFA-denied, garbage/foreign/no header do not; an attribute pre-set by the request is overwritten by the filter's claims). `AccessTokenSessionResolverTest`: attribute wins over the header.
+- **L2:** `MOBILE_APP_DISABLED` detection documented as best effort (flag read separately) in `MobileDeviceService` and `MobileVoiceTokenService`.
+- **L3:** counter `mobile.voice.token.error` for unexpected errors while issuing (exception still propagates, 500); expected denials/validation are not counted as errors.
+- **Nit:** double blank line removed from `MobileVoiceTokenController`.
+- **BE-353 merge:** rebased onto develop 33ba8589; one `isMobileAppEnabled` in the repository, the service delegates to it; both `GlobalExceptionHandler` handlers kept.

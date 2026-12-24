@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-
 /**
  * Voice token for the mobile app (BE-352, EPIC-36). Authenticated, AGENT only; the web endpoint
  * {@code GET /api/telephony/voice-token} is a different controller and stays unchanged.

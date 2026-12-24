@@ -50,4 +50,19 @@ public final class JwtTestTokens {
     public String foreignToken(UUID tenantId, UUID userId, UUID sessionId) {
         return new JwtTestTokens().accessToken(tenantId, userId, sessionId);
     }
+
+    /**
+     * Request post-processor that does what {@link JwtAuthFilter} does for a valid token in MVC tests running with
+     * {@code addFilters=false}: puts the verified claims in the request attribute. Tokens that do not verify add
+     * nothing (as in production, where the filter would not authenticate the request).
+     */
+    public org.springframework.test.web.servlet.request.RequestPostProcessor verifiedBy(String token) {
+        return request -> {
+            JwtParser.JwtClaims claims = jwtParser.parseQuiet(token);
+            if (claims != null) {
+                request.setAttribute(AccessTokenSessionResolver.VERIFIED_CLAIMS_ATTRIBUTE, claims);
+            }
+            return request;
+        };
+    }
 }

@@ -61,7 +61,7 @@ class MobileVoiceTokenControllerMvcTest {
         /** Built by hand: a JwtParser BEAN would run its key-loading @PostConstruct. */
         @org.springframework.context.annotation.Bean
         AccessTokenSessionResolver sessionResolver(JwtTestTokens tokens) {
-            return new AccessTokenSessionResolver(tokens.parser());
+            return new AccessTokenSessionResolver();
         }
     }
 
@@ -99,6 +99,10 @@ class MobileVoiceTokenControllerMvcTest {
         var request = post(URL).contentType(MediaType.APPLICATION_JSON).content(body);
         if (authorization != null) {
             request = request.header("Authorization", authorization);
+            if (authorization.startsWith("Bearer ")) {
+                // what JwtAuthFilter does for a token that verifies (addFilters=false here)
+                request = request.with(jwtTokens.verifiedBy(authorization.substring("Bearer ".length())));
+            }
         }
         return mockMvc.perform(request);
     }
@@ -159,6 +163,18 @@ class MobileVoiceTokenControllerMvcTest {
         callWith("Basic abc", BODY).andExpect(status().isUnprocessableEntity());
         callWith(null, BODY).andExpect(status().isUnprocessableEntity());
         callWith("Bearer " + jwtTokens.foreignToken(TENANT, USER, SID), BODY)
+                .andExpect(status().isUnprocessableEntity());
+        verify(service, never()).issue(any(), any(), org.mockito.ArgumentMatchers.eq(SID), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "AGENT")
+    @DisplayName("poprawny token w nagłówku, ale bez zweryfikowanych claims z filtra: sid=null (fail closed, 422)")
+    void headerWithoutVerifiedAttributeIsNotTrusted() throws Exception {
+        when(service.issue(TENANT, USER, null, INSTALLATION, "ANDROID"))
+                .thenThrow(new BusinessValidationException("brak sid"));
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(BODY)
+                        .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isUnprocessableEntity());
         verify(service, never()).issue(any(), any(), org.mockito.ArgumentMatchers.eq(SID), any(), any());
     }

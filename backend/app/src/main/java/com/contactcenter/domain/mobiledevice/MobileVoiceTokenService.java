@@ -34,6 +34,10 @@ import java.util.UUID;
  * active agent, tenant app enabled - all checked by {@link MobileDeviceService#findActiveDevice}) and that is bound to
  * the session family of the access token used for the request. This service does not switch {@code voice_endpoint}.
  *
+ * <p>Detecting {@code MOBILE_APP_DISABLED} is best effort: the tenant flag is read separately from the device
+ * lookup (no shared snapshot), so a flip between the two reads can yield {@code MOBILE_DEVICE_NOT_ACTIVE}; the app
+ * then re-registers and gets {@code MOBILE_APP_DISABLED}.
+ *
  * <p>Never log the token, the keys or the push credential SID.
  */
 @Slf4j
@@ -43,9 +47,11 @@ public class MobileVoiceTokenService {
     /** Same TTL as the web token (1 hour); the app renews it before expiry (MOB-010). */
     public static final int VOICE_TOKEN_TTL_SECONDS = 3600;
 
-    /** Counters: issued tokens and refusals (tag {@code code}: MOBILE_* or PUSH_* / TWILIO_APIKEY_MISSING). */
+    /** Counters: issued tokens, refusals (tag {@code code}: MOBILE_* or PUSH_* / TWILIO_APIKEY_MISSING) and errors. */
     static final String METRIC_ISSUED = "mobile.voice.token.issued";
     static final String METRIC_DENIED = "mobile.voice.token.denied";
+    /** Unexpected failures while building the token (not a refusal): alert on this one. */
+    static final String METRIC_ERROR = "mobile.voice.token.error";
 
     private final MobileDeviceService mobileDeviceService;
     private final PushCredentialService pushCredentialService;
@@ -85,6 +91,18 @@ public class MobileVoiceTokenService {
      *         PUSH_NOT_CONFIGURED (409)
      */
     public IssuedToken issue(UUID tenantId, UUID userId, UUID sessionId, UUID installationId, String platform) {
+        try {
+            return doIssue(tenantId, userId, sessionId, installationId, platform);
+        } catch (MobileAccessDeniedException | BusinessValidationException | PushCredentialException e) {
+            throw e; // expected outcomes, already mapped to 4xx/502 (denials are counted where they are raised)
+        } catch (RuntimeException e) {
+            meters.counter(METRIC_ERROR).increment();
+            log.error("[MobileVoiceToken] Nieoczekiwany błąd wydania tokenu, tenant={}, user={}", tenantId, userId, e);
+            throw e;
+        }
+    }
+
+    private IssuedToken doIssue(UUID tenantId, UUID userId, UUID sessionId, UUID installationId, String platform) {
         String normalized = platform == null ? null : platform.trim().toUpperCase(Locale.ROOT);
         if (normalized == null || !MobileDeviceServiceImpl.SUPPORTED_PLATFORMS.contains(normalized)) {
             throw new BusinessValidationException("Nieobsługiwana platforma urządzenia");

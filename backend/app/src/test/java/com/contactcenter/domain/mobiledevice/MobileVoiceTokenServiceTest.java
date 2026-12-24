@@ -243,4 +243,22 @@ class MobileVoiceTokenServiceTest {
         when(devices.touchLastSeen(TENANT, USER, INSTALLATION)).thenThrow(new IllegalStateException("db"));
         assertThat(service.issue(TENANT, USER, SID, INSTALLATION, "ANDROID").token()).isNotBlank();
     }
+
+    @Test
+    @DisplayName("nieoczekiwany błąd przy budowie tokenu: licznik error, wyjątek propagowany, brak issued/denied")
+    void unexpectedErrorCounted() {
+        when(credentials.requireFcmCredential(TENANT)).thenThrow(new IllegalStateException("boom"));
+        assertThatThrownBy(() -> service.issue(TENANT, USER, SID, INSTALLATION, "ANDROID"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(meters.get(MobileVoiceTokenService.METRIC_ERROR).counter().count()).isEqualTo(1);
+        assertThat(meters.find(MobileVoiceTokenService.METRIC_ISSUED).counter()).isNull();
+    }
+
+    @Test
+    @DisplayName("odmowy i błędy walidacji nie zwiększają licznika error")
+    void expectedOutcomesNotCountedAsErrors() {
+        assertThatThrownBy(() -> service.issue(TENANT, USER, SID, INSTALLATION, "WINDOWS"))
+                .isInstanceOf(com.contactcenter.domain.exception.BusinessValidationException.class);
+        assertThat(meters.find(MobileVoiceTokenService.METRIC_ERROR).counter()).isNull();
+    }
 }

@@ -72,6 +72,8 @@ public interface MobileDeviceService {
     /**
      * Is the tenant's mobile app switched on (BE-352: tells "app disabled by admin" from "device not live" when no
      * live device is found). Native read, the same flag as in the liveness SQL; unknown tenant = {@code false}.
+     * Best effort: the flag is read separately from the device lookup (no shared snapshot), so the "disabled"
+     * detection can lag a concurrent flip by one request.
      */
     boolean isMobileAppEnabled(UUID tenantId);
 }

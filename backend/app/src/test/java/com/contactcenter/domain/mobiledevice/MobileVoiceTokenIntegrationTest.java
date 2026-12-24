@@ -57,7 +57,8 @@ class MobileVoiceTokenIntegrationTest {
         ctx = JpaTestContext.create(restrictedPool, new Class<?>[]{AgentMobileDevice.class},
                 new Class<?>[]{AgentMobileDeviceRepository.class}, c -> c.registerBean("mobileDeviceService",
                         MobileDeviceServiceImpl.class, () -> new MobileDeviceServiceImpl(
-                                c.getBean(AgentMobileDeviceRepository.class), Duration.ofSeconds(60),
+                                c.getBean(AgentMobileDeviceRepository.class), mock(VoiceEndpointEventPublisher.class),
+                                Duration.ofSeconds(60),
                                 Duration.ofDays(90))));
         devices = ctx.getBean(MobileDeviceServiceImpl.class);
         PushCredentialService credentials = mock(PushCredentialService.class);

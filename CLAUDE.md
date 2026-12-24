@@ -69,6 +69,19 @@ mvn verify -pl app                         # weryfikacja bez pakowania
 cd app && mvn spring-boot:run -Dspring-boot.run.profiles=dev  # uruchomienie lokalne
 ```
 
+#### Kiedy pełny `mvn verify`
+
+Pełny `mvn verify -pl app` trwa 17–28 min (~560 klas, jeden fork) — najdłuższa operacja w projekcie. CI powtarza go dla każdego PR i pusha na `develop`.
+
+- **W trakcie pracy** (implementacja, każda runda poprawek po review): uruchamiaj celowane klasy `-Dtest=A,B,…` — testy zmienionego kodu plus strażnicy, których obszaru dotyka zmiana:
+  - nowy bean / zależność / konfiguracja → `FullApplicationContextStartupTest`
+  - nowa encja lub pakiet domenowy → `EntityScanCompletenessIntegrationTest`
+  - nowe zadanie `@Scheduled` → `SchedulerLockCoverageTest`
+  - wyjątki walidacji w serwisach/kontrolerach → `IllegalArgumentContractTest`
+  - nowy publiczny endpoint → `PublicPathsSecurityConsistencyMvcTest`
+- **Pełny verify: raz na gałąź**, po ostatniej rundzie poprawek, przed końcowym commitem i PR. Powtórz go tylko wtedy, gdy później zmienił się kod (rebase z konfliktami w kodzie, nowa poprawka); zmiana samych docs/PROGRESS go nie wymaga.
+- **Jeden pełny build naraz** na maszynie (4 CPU) — równoległe buildy spowalniają się wzajemnie; kolejny czeka w kolejce. Maven zawsze na pierwszym planie.
+
 ### Frontend (uruchamiać z `frontend/`)
 
 ```bash

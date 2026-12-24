@@ -10106,3 +10106,31 @@ Tests run in this worktree: AgentVoiceEndpointIntegrationTest (25), AgentVoiceEn
 > - **Style:** a single liveness read for the PUT response flag; `GlobalExceptionHandler` import moved after `domain.idempotency`.
 > - **Hand-offs (no code):** BE-355/BE-358 must use `findActiveDevice`, never the column; FE-201 re-GETs on WS reconnect and on focus/periodically; the mobile app (MOB-010) treats `VOICE_ENDPOINT_CHANGED` as a hint and re-GETs.
 
+
+---
+
+## Review: fix/metered-lock-flaky-test (ShedLockTestSupport + 3 integration tests) — 2026-12-24
+
+### 🐛 Bugs / Critical Issues
+- **RoutingQueueLockIntegrationTest.java:~194 (`taskFailureReleasesTheLock`)** same unlock -> immediate re-lock pattern (A on poolA fails and releases, then `instance(poolB, 0).runLocked(...)` with wait 0 and `isTrue()`), NOT covered by the fix. Same ~3% flake window. Add `ShedLockTestSupport.awaitLockExpired(new JdbcTemplate(poolA), "RoutingQueue_" + queue)` before the second call.
+
+### ⚠️ Security Concerns
+_None identified._
+
+### 🏗️ Architecture / Pattern Violations
+_None identified._ Helper lives in `support/` next to `ShedLockTestInstance`, final class + private ctor, consistent.
+
+### 🔧 Improvements & Suggestions
+- Diagnosis verified: V149 `lock_until TIMESTAMP(3)`; ShedLock 6.10.0 `PostgresSqlServerTimeStatementsSource` unlock = `SET lock_until = timezone('utc', CURRENT_TIMESTAMP)` (tx start, micros -> rounded to ms on store, up to +0.5 ms), lock = `WHERE lock_until <= timezone('utc', CURRENT_TIMESTAMP)`. Correct root cause.
+- Helper correctness verified: `timezone('utc', clock_timestamp())` is the same naive-UTC domain the provider writes (explicit tz conversion, independent of session TimeZone, also the Warsaw-session test). `clock_timestamp() >= lock_until` guarantees any later tx start (`CURRENT_TIMESTAMP`) is >= lock_until, so the `<=` check cannot be rejected. Missing row -> TRUE is right (provider inserts). Awaitility: 5 s / 1 ms poll fine; a DataAccessException propagates (not swallowed) - good.
+- Minor: `RoutingQueueLockIntegrationTest` builds `new JdbcTemplate(poolA)` inline; fine (cheap), but a `awaitLockExpired(DataSource, name)` overload would remove the import. Optional.
+- Minor: comment in `MeteredLockProviderIntegrationTest` says "rounded up to 0.5 ms" - rounding is to nearest ms (i.e. up to +0.5 ms ahead); wording only.
+- Production: no change needed. Window <= 0.5 ms after a release; `@Scheduled` jobs fire seconds apart (a skipped run is just a skipped tick, counted in lock-skip metrics), `RoutingQueueLock` retries every 50 ms with bounded wait; with wait 0 a skip just means the next routing pass takes it. Do NOT "fix" by changing the column to TIMESTAMP(6) (V149 is applied; new migration not worth it for a 0.5 ms window).
+
+### ✅ Positive Observations
+- Fix does not mask regressions: "busy while held" assertions, busy/acquired counters and `isPresent()` after the wait are unchanged; helper waits only on the DB clock, never on app state, and does not touch the busy-while-held path (the first `b.lock` -> empty assertion stays before unlock).
+- Other tests checked: `ShedLockOrphanCleanupJobIntegrationTest.lockOfARecreatedQueue...` backdates lock_until by 30 days (safe); lockAtMostFor/lockAtLeastFor tests poll with retries; `ShedLockProviderIntegrationTest` end-of-test unlocks have no re-lock; EtlSync/Email/RefreshToken/ContactAssignment ShedLock tests use await-based retries.
+- Targeted run: MeteredLockProviderIntegrationTest 4/4, ShedLockProviderIntegrationTest 8/8, RoutingQueueLockIntegrationTest 8/8 pass.
+
+### Summary
+⭐⭐⭐⭐ (4/5) - APPROVE after one small addition: diagnosis and helper are correct and do not hide regressions, but `RoutingQueueLockIntegrationTest.taskFailureReleasesTheLock` has the same flake and is not covered.
